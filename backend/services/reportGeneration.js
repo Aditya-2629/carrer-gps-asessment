@@ -21,6 +21,7 @@ import { buildDeterministicOptimizations } from '../agents/linkedin/linkedinSynt
 import { buildDeterministicThoughtLeadership } from '../agents/linkedin/linkedinThoughtLeadershipEvaluator.js'
 import { generateDynamicActionPlan, buildDeterministicActionPlan } from './dynamicActionPlanAgent.js'
 import { sanitizeReportObject, synthesizeWhyItWorks } from '../utils/humanizeReportCopy.js'
+import { derive90dFunnelFromAnswers, getRoleTechBenchmark90d } from '../utils/funnelPhaseEngine.js'
 
 export function safeParseJson(rawContent) {
   if (!rawContent || typeof rawContent !== 'string') return null
@@ -400,6 +401,9 @@ export function deriveFunnelFromAnswers(answers = {}) {
   const targetCallbackRate = Math.min(25, Math.max(5, Math.ceil(appToScreenRate * 1.35)))
   const targetScreenToTech = Math.min(85, Math.max(40, Math.ceil(screenToTechRate * 1.25)))
 
+  const funnelDiagnosis = derive90dFunnelFromAnswers(answers, answers.atsScore || 70)
+  const roleBenchmark = getRoleTechBenchmark90d(answers.targetRole || 'Software Engineer', answers.experienceYears || 3)
+
   return {
     applications_count: totalAppsMonthly,
     applications30d: totalAppsMonthly,
@@ -430,6 +434,12 @@ export function deriveFunnelFromAnswers(answers = {}) {
     biggest_leak_stage,
     leak_title: stateMachine.title,
     diagnosis_message: stateMachine.diagnosis,
+    funnelDiagnosis,
+    roleBenchmark,
+    easyApplyPct: funnelDiagnosis.easyApplyPct,
+    longApplyPct: funnelDiagnosis.longApplyPct,
+    easyApplyTrap: funnelDiagnosis.easyApplyTrap,
+    phase90d: funnelDiagnosis.phase,
   }
 }
 
@@ -467,16 +477,32 @@ export function normalizeAtlasShapes(report, answers = {}) {
   report.bottleneckStageId = stateMachine.bottleneckStageId
   report.current_phase_id = stateMachine.bottleneckStageId
 
+  const funnelDiagnosis = funnel.funnelDiagnosis || derive90dFunnelFromAnswers(answers)
+  const roleBenchmark = funnel.roleBenchmark || getRoleTechBenchmark90d(targetRole, answers.experienceYears || 3)
+
+  report.funnel_diagnosis = funnelDiagnosis
+  report.roleBenchmark = roleBenchmark
+  report.easyApplyPct = funnelDiagnosis.easyApplyPct
+  report.longApplyPct = funnelDiagnosis.longApplyPct
+  report.easyApplyTrap = funnelDiagnosis.easyApplyTrap
+  report.funnel_phase_90d = funnelDiagnosis.phase
+
   report.phase = {
-    id: stateMachine.bottleneckStageId,
-    bottleneckStageId: stateMachine.bottleneckStageId,
-    name: stateMachine.phaseName,
-    shortName: stateMachine.shortName,
-    stuckDescription: stateMachine.diagnosis,
+    id: funnelDiagnosis.phaseNumber || stateMachine.bottleneckStageId,
+    bottleneckStageId: funnelDiagnosis.phaseNumber || stateMachine.bottleneckStageId,
+    name: funnelDiagnosis.phaseName || stateMachine.phaseName,
+    shortName: `Phase ${funnelDiagnosis.phaseNumber || stateMachine.bottleneckStageId}`,
+    trigger: funnelDiagnosis.trigger,
+    target: funnelDiagnosis.target,
+    stuckDescription: funnelDiagnosis.bottleneckSummary || stateMachine.diagnosis,
+    focusArea: funnelDiagnosis.focusArea,
     whyItMatters: stateMachine.whyItMatters,
     metricGoal: stateMachine.metricGoal,
-    recoveryTarget: stateMachine.recoveryTarget,
-    isPhase2Healthy: stateMachine.isPhase2Healthy,
+    recoveryTarget: funnelDiagnosis.target || stateMachine.recoveryTarget,
+    isPhase2Healthy: funnelDiagnosis.phaseNumber >= 2,
+    easyApplyTrap: funnelDiagnosis.easyApplyTrap,
+    easyApplyPct: funnelDiagnosis.easyApplyPct,
+    longApplyPct: funnelDiagnosis.longApplyPct,
   }
 
   report.primary_bottleneck = {
@@ -690,6 +716,9 @@ export function performLocalPreTriage(params = {}) {
     3
   )
 
+  const funnelDiagnosis = derive90dFunnelFromAnswers(answers, overallScore)
+  const roleBenchmark = getRoleTechBenchmark90d(targetRole, experienceYears)
+
   return {
     targetRole,
     experienceYears: isNaN(experienceYears) ? 3 : experienceYears,
@@ -705,6 +734,8 @@ export function performLocalPreTriage(params = {}) {
     clusters: clusterResult.clusters,
     rawClusters: clusterResult.clusters,
     bulletPoints: allBullets.slice(0, 8),
+    funnelDiagnosis,
+    roleBenchmark,
     deterministicScores: {
       overall: overallScore,
       marketAlignment: marketCoverage,
@@ -765,6 +796,9 @@ STRICT COPYWRITING RULES:
    - "primaryBottleneck.diagnosis": Explain WHY this stage is stalling using candidate's actual funnel and resume/interview signals (1-2 crisp sentences).
    - "primaryBottleneck.recommendedPivot": State the CONCRETE TACTICAL FIX + MEASURABLE TARGET (never duplicate diagnosis text).`
 
+  const fd = triage.funnelDiagnosis || {}
+  const rb = triage.roleBenchmark || {}
+
   const userPrompt = `CANDIDATE CONTEXT:
 Target Role: ${triage.targetRole}
 Deterministic ATS Health Score: ${triage.deterministicScores.overall}/100 (Market: ${triage.deterministicScores.marketAlignment}%, Metrics: ${triage.deterministicScores.impactAndMetrics}%)
@@ -772,6 +806,14 @@ Quantified Bullets: ${triage.quantifiedCount}/${triage.totalBullets} (${triage.m
 Verified Skills: ${JSON.stringify(triage.verifiedSkills.slice(0, 15))}
 Competency Clusters: ${JSON.stringify(triage.clusters.map((c) => ({ name: c.name, tools: c.tools, demand: c.demandPercentage })))}
 LinkedIn SEO Score: ${recruiterSeo.seoScore}/100 (${recruiterSeo.status})
+
+90-DAY FUNNEL PHASE (36 / 16 / 6 RULES):
+- Current Phase: ${fd.phase || 'Phase 1'} (${fd.phaseName || 'Resume -> Screening Call'})
+- Trigger: ${fd.trigger || 'Calls (90d) < 36'}
+- Target Benchmark: ${fd.target || 'ATS >= 75, Apps >= 4,000 (90d), Long/Direct >= 60%, Calls >= 36'}
+- 90-Day Metrics: ${fd.totalApps90d || 0} Apps (${fd.easyApplyPct || 0}% Easy Apply, ${fd.longApplyPct || 0}% Long/Direct ATS), ${fd.calls90d || 0} Calls (Target >= 36), ${fd.techRounds90d || 0} Tech Rounds (Target >= 16), ${fd.finalRounds90d || 0} Final Loops (Target >= 6)
+- Easy Apply Trap: ${fd.easyApplyTrap ? 'ACTIVE (over 60% Easy Apply - recommend shifting to Long/Direct ATS)' : 'NO'}
+- Role Target (${rb.canonicalRole || triage.targetRole}, ${rb.experienceTier || '3-5'} YOE): ${rb.targetApps90d || 4500} apps (90d), ${rb.recommendedLongPct || '65-75%'} Long/Direct ATS, Target Calls: ${rb.expectedCalls90d || 42}
 
 SAMPLE CANDIDATE BULLETS TO REWRITE (Pick top 3 weakest):
 ${JSON.stringify((resumeJson?.experience || resumeJson?.experiences || []).slice(0, 2).flatMap((e) => (e.bullets || e.bulletPoints || []).slice(0, 2)))}
@@ -1040,6 +1082,8 @@ export async function generateReportBundle(params = {}, options = {}) {
       signals: params.signals || params.resumeAgent?.signals || {},
       bottleneck: triage?.deterministicScores || {},
       funnelStages,
+      funnelDiagnosis: triage?.funnelDiagnosis || funnelStages?.funnelDiagnosis,
+      roleBenchmark: triage?.roleBenchmark || funnelStages?.roleBenchmark,
       options,
     }).catch((planErr) => {
       console.warn('[ReportGen] Dynamic action plan generation error:', planErr.message)

@@ -33,6 +33,7 @@ import {
   JEV_INTENT_CACHE,
   JEV_CHAT_INTENTS,
 } from '../agents/resume/scoring/jevChatIntentClassifier.js'
+import { derive90dFunnelFromAnswers, getRoleTechBenchmark90d } from '../utils/funnelPhaseEngine.js'
 
 /**
  * Guardrail: Converts any accidental LLM raw JSON responses into clean conversational Markdown.
@@ -333,6 +334,15 @@ export function extractCandidateDossier(user = {}) {
     equityExpectation: '0.05% - 0.25% or $25k-$60k annual RSU grant',
   }
 
+  const funnelDiagnosis =
+    report.funnel_diagnosis ||
+    report.funnel_stages?.funnelDiagnosis ||
+    derive90dFunnelFromAnswers(answers, user?.careerHealthScore || 70)
+  const roleBenchmark =
+    report.roleBenchmark ||
+    report.funnel_stages?.roleBenchmark ||
+    getRoleTechBenchmark90d(targetRole, answers.experienceYears || 3)
+
   return {
     candidateName,
     firstName,
@@ -345,6 +355,8 @@ export function extractCandidateDossier(user = {}) {
     missingSkills,
     discrepancies,
     funnel,
+    funnelDiagnosis,
+    roleBenchmark,
     primaryBottleneck,
     careerGpsPhase,
     marketIntelligence,
@@ -378,6 +390,8 @@ export const buildChatbotSystemPrompt = (dossier = {}, extraContext = '', intent
     offers: 0,
     biggestLeak: 'Top of Funnel',
   }
+  const funnelDiagnosis = dossier.funnelDiagnosis || {}
+  const roleBenchmark = dossier.roleBenchmark || {}
   const discrepanciesStr = Array.isArray(dossier.discrepancies)
     ? dossier.discrepancies.join('; ')
     : String(dossier.discrepancies || 'None detected')
@@ -467,7 +481,10 @@ You are chatting with ${candidateName}, who is targeting "${targetRole}" (${seni
 CANDIDATE SUMMARY (USE REAL FACTS ONLY — NEVER MAKE UP EXPERIENCE):
 - Target Role: ${targetRole} (${seniorityTier})
 - Score: ${careerHealthScore}/100
-- Hiring Stage: Phase ${careerGpsPhase.number} (${careerGpsPhase.name})
+- 90-Day Funnel Phase: ${funnelDiagnosis.phase || `Phase ${careerGpsPhase.number}`} (${funnelDiagnosis.phaseName || careerGpsPhase.name})
+- 90-Day Funnel Numbers: ${funnelDiagnosis.totalApps90d ?? funnel.applications} apps (${funnelDiagnosis.easyApplyPct ?? 0}% Easy Apply, ${funnelDiagnosis.longApplyPct ?? 100}% Long/Direct) → ${funnelDiagnosis.calls90d ?? funnel.recruiterScreens} screens → ${funnelDiagnosis.techRounds90d ?? funnel.technicalRounds} techs → ${funnelDiagnosis.finalRounds90d ?? 0} finals → ${funnelDiagnosis.offers90d ?? funnel.offers} offers
+- Easy Apply Trap Status: ${funnelDiagnosis.easyApplyTrap ? 'TRIGGERED (>= 60% Easy Apply volume. Candidate must shift to 60-75% Long/Direct ATS + referrals)' : 'Balanced application mix'}
+- Market Benchmark (90d): Target ~${roleBenchmark.targetApps90d || '4,000+'} apps, ${roleBenchmark.expectedCalls90d || '36+'} calls, ${roleBenchmark.expectedTech90d || '16+'} tech rounds, ${roleBenchmark.expectedFinal90d || '6+'} finals
 - Recent Experience:
 ${expSummary}
 - Verified Skills: ${verifiedSkillsStr || 'N/A'}
@@ -500,7 +517,8 @@ RULES & PLAIN-ENGLISH STYLE (MANDATORY):
 2. ZERO GUARANTEES: Never promise or guarantee a job offer or interview.
 3. VISA ADVICE: For visa questions (OPT, STEM, H-1B), share helpful tips but remind them to check with their DSO or an immigration lawyer.
 4. READY-TO-USE EXAMPLES: When asked to write a bullet or message, write the EXACT ready-to-copy text in a \`\`\`text ... \`\`\` block.
-5. NEXT STEP: End every response with 1 simple, natural next step or question.${intentSpecializedBlock}${extraContextBlock}`
+5. NEXT STEP: End every response with 1 simple, natural next step or question.
+6. 90-DAY FUNNEL COACHING: If the candidate asks why they are not getting calls or offers, cite their 90-day funnel phase (${funnelDiagnosis.phase || 'Phase 1'}: ${funnelDiagnosis.phaseName || 'Resume to Screening'}) and concrete numbers (${funnelDiagnosis.calls90d ?? funnel.recruiterScreens} calls vs benchmark 36). If Easy Apply is high (${funnelDiagnosis.easyApplyPct || 0}%), tell them plainly to stop clicking Easy Apply and switch to tailored company site applications with matching keywords.${intentSpecializedBlock}${extraContextBlock}`
 }
 
 /**

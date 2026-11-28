@@ -1,5 +1,6 @@
 import { llmGateway } from '../ai/gateway/llmGateway.js'
 import { classifyRoleArchetype } from '../agents/core/roleArchetypeClassifier.js'
+import { derive90dFunnelFromAnswers, getRoleTechBenchmark90d } from '../utils/funnelPhaseEngine.js'
 
 function safeParseJson(rawContent) {
   if (!rawContent || typeof rawContent !== 'string') return null
@@ -432,6 +433,9 @@ export async function generateDynamicActionPlan({
     presentCompany,
   })
 
+  const funnelDiagnosis = options.funnelDiagnosis || funnelStages?.funnelDiagnosis || derive90dFunnelFromAnswers(answers, options.atsScore || fallback.atsScore || 70)
+  const roleBenchmark = options.roleBenchmark || funnelStages?.roleBenchmark || getRoleTechBenchmark90d(targetRole, answers.experienceYears || 3)
+
   const systemPrompt = `You are the Lead Career Strategist and Technical Recruiter at Career GPS.
 Your task is to generate a highly actionable, candidate-specific 7-Day Rapid Triage Plan, a 30/60/90 Day Milestone Pathway, and an executive 6-Second Recruiter Verdict.
 Zero generic advice, zero corporate fluff.
@@ -439,8 +443,16 @@ Zero generic advice, zero corporate fluff.
 PLAIN-ENGLISH STYLE RULE (MANDATORY):
 Write in simple, clear, everyday English that anyone can read and understand in one glance. Use short sentences and common words. Strictly ban AI/corporate buzzwords (no leverage, utilize, spearhead, holistic, synergy, paradigm, trajectory, delve, foster, robust, elevate, optimize, ecosystem, actionable insights, or stiff academic phrasing).
 
+90-DAY FUNNEL PHASE TAILORING (36 / 16 / 6 BENCHMARK RULES):
+Tailor the 7-day quick plan and 30/60/90 milestones directly to candidate's diagnosed funnel phase:
+- Phase 1 (Resume -> Screening Call; calls < 36): Primary bottleneck is top-of-funnel conversion. Focus Day 1-7 heavily on fixing ATS keywords, quantifying resume bullets, and escaping the Easy Apply trap by moving to 60-75% Long/Direct ATS applications + hiring manager messaging.
+- Phase 2 (Screening -> Technical Round; calls >= 36 but tech < 16): Candidate gets calls but fails initial recruiter screens. Focus Day 1-7 on the 60-second verbal pitch, concise project impact explanations, and clearing phone screen gates.
+- Phase 3 (Technical -> Final Round; tech >= 16 but final < 6): Candidate passes screens but drops in technical rounds. Focus Day 1-7 on live coding structure, system design depth, and architecture trade-offs.
+- Phase 4 (Final Round -> Offer; final >= 6): Candidate makes finals but misses offers. Focus Day 1-7 on executive presence, cultural alignment, objection handling, and compensation negotiation.
+${funnelDiagnosis.easyApplyTrap ? '- EASY APPLY TRAP WARNING: Candidate is submitting >= 60% Easy Apply applications with near-zero conversion. Explicitly mandate shifting to tailored direct company ATS applications and targeted networking in Day 1-7.' : ''}
+
 CANDIDATE-SPECIFIC REQUIREMENTS:
-1. recruiterVerdict: Synthesize an executive 2-3 sentence recruiter diagnostic explaining why the candidate is getting screened out or stalled, directly addressing their funnel numbers and unquantified bullets.
+1. recruiterVerdict: Synthesize an executive 2-3 sentence recruiter diagnostic explaining why the candidate is getting screened out or stalled, directly addressing their funnel numbers, 90-day phase (${funnelDiagnosis.phase}: ${funnelDiagnosis.phaseName}), and unquantified bullets.
 2. booleanSearchString: Provide an exact LinkedIn boolean query targeting relevant hiring managers for ${targetRole} combined with candidate core skills.
 3. coldOutreachScript: A ready-to-send 3-line outreach DM (under 45 words) tailored to candidate's targetRole, recent company, and top win.
 4. sevenDayQuickPlan: 7 days of deep, problem-specific tasks. Each day's "action" MUST be 35-55 words (2-3 concrete sentences) naming the candidate's exact missing skills, unverified skills-only tools, weak resume bullets/summary gaps, or LinkedIn sections to fix, exact daily execution steps, a concrete "deliverable", and a measurable "metricTarget".
@@ -450,14 +462,20 @@ Respond in STRICT JSON format matching the schema provided.`
   const userPrompt = `CANDIDATE DIAGNOSTIC CONTEXT:
 Target Role: ${targetRole}
 Recent Company Context: ${presentCompany}
-Bottleneck Phase & Funnel Rates: Phase ${bottleneckPhase} (${callbackRate}% callback vs 5.0% target; ${bottleneck.title || 'Screening & ATS Alignment'} — ${bottleneck.diagnosis || 'Applications drop before recruiter screens.'})
-Funnel Metrics:
-- 30-Day Application Volume: ${apps30d}
-- 90-Day Applications Submitted: ${apps90d}
-- Recruiter Screens: ${screens}
-- Technical Rounds: ${techs}
-- Final Loops: ${funnelStages.finalRounds || 0}
-- Written Offers: ${offers}
+90-Day Funnel Phase: ${funnelDiagnosis.phase} (${funnelDiagnosis.phaseName})
+Phase Trigger: ${funnelDiagnosis.triggerReason} | Target: ${funnelDiagnosis.targetGoal}
+90-Day Funnel Rates: Call Rate: ${funnelDiagnosis.callRatePct}% | Screen->Tech: ${funnelDiagnosis.screenToTechPct}% | Tech->Final: ${funnelDiagnosis.techToFinalPct}%
+Application Volume & Mix (90 Days):
+- Total Applications (90d): ${funnelDiagnosis.totalApps90d} (30-day volume: ${apps30d})
+- Easy Apply: ${funnelDiagnosis.easyApplyCount90d} (${funnelDiagnosis.easyApplyPct}%)
+- Long / Direct ATS Apply: ${funnelDiagnosis.longDirectApps90d} (${funnelDiagnosis.longApplyPct}%)
+- Easy Apply Trap Status: ${funnelDiagnosis.easyApplyTrap ? 'CRITICAL TRAP (>=60% Easy Apply, shift to 60-75% Long/Direct)' : 'Healthy application mix'}
+Funnel Stage Counts:
+- Recruiter Screens: ${funnelDiagnosis.calls90d} (target: 36+)
+- Technical Rounds: ${funnelDiagnosis.techRounds90d} (target: 16+)
+- Final Rounds: ${funnelDiagnosis.finalRounds90d} (target: 6+)
+- Written Offers: ${funnelDiagnosis.offers90d}
+Market Benchmark (${roleBenchmark.targetRole || targetRole}, ${roleBenchmark.experienceTier || 'Mid'}): Target Apps (90d): ${roleBenchmark.targetApps90d} | Min ATS: ${roleBenchmark.minAtsTarget} | Calls: ${roleBenchmark.expectedCalls90d} | Tech: ${roleBenchmark.expectedTech90d} | Final: ${roleBenchmark.expectedFinal90d}
 Weak/Hurting Resume Areas & Summary Gaps:
 - Unquantified Resume Bullets: ${fallback.unquantifiedBulletsCount} of ${fallback.totalBulletsCount}
 - Section Audit Gaps: ${weakResumeAreas.join('; ') || 'Executive summary & quantified experience bullets need calibration'}
