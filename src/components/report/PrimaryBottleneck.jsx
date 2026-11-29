@@ -38,30 +38,38 @@ function safeText(val, fallback = '') {
   return fallback
 }
 
-const SIX_HIRING_PHASES = [
-  { id: 1, name: 'Resume & ATS Pre-Screen', shortName: '1. Resume/ATS' },
-  { id: 2, name: 'Recruiter Gatekeeper', shortName: '2. Screens' },
-  { id: 3, name: 'Technical Rounds', shortName: '3. Tech Defense' },
-  { id: 4, name: 'Final Loops', shortName: '4. Final Loops' },
-  { id: 5, name: 'Offer Closing', shortName: '5. Offer Close' },
-  { id: 6, name: 'Leveling & Comp', shortName: '6. Comp/Sign' },
+const FOUR_HIRING_PHASES = [
+  { id: 1, name: 'Resume & Screening Calls', shortName: '1. Resume/Screens', rule: 'Calls < 36' },
+  { id: 2, name: 'Screening to Tech Rounds', shortName: '2. Tech Defense', rule: 'Tech < 16' },
+  { id: 3, name: 'Tech to Final Loops', shortName: '3. Final Loops', rule: 'Final < 6' },
+  { id: 4, name: 'Final Loops to Offers', shortName: '4. Offer Close', rule: 'Final >= 6' },
 ]
 
 export default function PrimaryBottleneck({ reportData, onNavigateSection, isTeaserLocked = false, bookingUrl = '', onOpenUnlockModal }) {
+  const phaseId = Number(
+    reportData?.phase?.id ??
+    reportData?.bottleneckStageId ??
+    reportData?.current_phase_id ??
+    reportData?.primary_bottleneck?.phaseId ??
+    reportData?.primary_bottleneck?.id ??
+    1
+  )
   const phase = reportData?.phase ?? {
-    id: 1,
-    name: 'Resume → Screening Call',
-    shortName: 'Top of Funnel',
+    id: phaseId,
+    name: phaseId === 1 ? 'Resume → Screening Call' : (phaseId === 2 ? 'Screening → Technical Round' : (phaseId === 3 ? 'Technical → Final Round' : 'Final Round → Offer')),
+    shortName: `Phase ${phaseId}`,
     stuckDescription: 'Not getting or getting very few recruiter screening calls.',
-    metricGoal: 'Achieve >5% application-to-screen callback conversion.',
+    metricGoal: 'Achieve consistent progression to next interview round.',
     confidence: 'High',
   }
 
   const isPhase2Healthy = Boolean(
-    reportData?.funnel_stages?.isPhase2Healthy ||
-    reportData?.funnel_stages?.stateMachine?.isPhase2Healthy ||
-    Number(phase?.id || reportData?.phase?.id) >= 3 ||
-    /technical|final|offer/i.test(phase?.name || phase?.shortName || reportData?.phase?.name || '')
+    phaseId >= 2 && (
+      reportData?.funnel_stages?.isPhase2Healthy ||
+      reportData?.funnel_stages?.stateMachine?.isPhase2Healthy ||
+      phaseId >= 3 ||
+      /technical|final|offer/i.test(phase?.name || phase?.shortName || reportData?.phase?.name || '')
+    )
   )
 
   let primaryBottleneck = reportData?.primary_bottleneck ?? (
@@ -125,8 +133,16 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
   }
 
   // Top 3 Prioritized Actions
-  const topActions = Array.isArray(reportData?.top_actions) && reportData.top_actions.length > 0
+  const topActions = (Array.isArray(reportData?.priority_actions) && reportData.priority_actions.length > 0)
+    ? reportData.priority_actions.slice(0, 3)
+    : (Array.isArray(reportData?.priorityActions) && reportData.priorityActions.length > 0)
+    ? reportData.priorityActions.slice(0, 3)
+    : (Array.isArray(reportData?.top_actions) && reportData.top_actions.length > 0)
     ? reportData.top_actions.slice(0, 3)
+    : (Array.isArray(reportData?.topActions) && reportData.topActions.length > 0)
+    ? reportData.topActions.slice(0, 3)
+    : (Array.isArray(reportData?.action_plan?.priorityActions) && reportData.action_plan.priorityActions.length > 0)
+    ? reportData.action_plan.priorityActions.slice(0, 3)
     : (isPhase2Healthy
         ? [
             {
@@ -134,6 +150,11 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
               category: 'Technical Interview Mastery',
               whyItMatters: 'Later-stage rounds evaluate scalable architecture, failure mode defense, and trade-off justification.',
               whatToDo: 'Prepare end-to-end architectural walkthroughs highlighting failure modes, caching strategies, and data consistency tradeoffs.',
+              steps: [
+                'Create a 1-page system architecture diagram of your primary project highlighting caching, queuing, and database partitions.',
+                'Prepare 3 explicit trade-off defenses explaining why you selected your primary stack over alternative frameworks.',
+                'Rehearse explaining distributed failure modes including network partitions, cache stampedes, and service degradation out loud.'
+              ],
               resourceTool: 'Crafture Technical Deep-Dive Framework',
               duration: '4–6 hours',
               successMetric: 'Pass rate on system design and technical rounds >= 40%',
@@ -143,6 +164,11 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
               category: 'Panel Communication',
               whyItMatters: 'Hiring managers evaluate engineering maturity, ambiguity resolution, and cross-functional leadership.',
               whatToDo: 'Structure 5 comprehensive STAR stories emphasizing technical complexity, tradeoff ownership, and verified business outcomes.',
+              steps: [
+                'Draft 5 structured STAR (Situation, Task, Action, Result) stories detailing complex production bugs, outages, and cross-functional decisions.',
+                'Replace team-level "we" statements with explicit personal ownership explaining exactly what you designed, diagnosed, or deployed.',
+                'Conclude every STAR story with a verified business metric such as latency reduction, cost savings, or uptime improvements.'
+              ],
               resourceTool: 'STAR Interview Coach',
               duration: '2–3 hours',
               successMetric: 'Consistent positive signals in panel debriefs',
@@ -152,6 +178,11 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
               category: 'Technical Execution',
               whyItMatters: 'Communicating architectural decisions out loud prevents cognitive overload during live coding.',
               whatToDo: 'Practice walking through algorithm trade-offs and edge cases out loud before writing production-grade code.',
+              steps: [
+                'Set a 20-minute timer and solve medium domain coding problems while verbalizing trade-offs and edge cases out loud.',
+                'Draft test cases covering empty arrays, null values, and scale boundaries before writing production code.',
+                'Analyze Big-O time and space complexity and explain potential optimization avenues to the interviewer.'
+              ],
               resourceTool: 'Live Technical Simulator',
               duration: '45 mins / day',
               successMetric: 'Zero friction in live technical problem-solving sessions',
@@ -163,6 +194,11 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
               category: 'Resume Optimization',
               whyItMatters: 'Recruiters screen for business ROI and verifiable scale metrics within 6 seconds.',
               whatToDo: 'Rewrite your 5 most recent role bullets using Google XYZ formula (Accomplished [X], as measured by [Y], by doing [Z]).',
+              steps: [
+                'Rewrite your 5 most recent work experience bullets using the Google XYZ formula: Accomplished [X], measured by [Y], by doing [Z].',
+                'Embed hard production numbers, cost savings, or query speedups into your latest role to substantiate technical claims.',
+                'Replace passive task descriptions with strong active engineering verbs like "architected", "deployed", or "automated".'
+              ],
               resourceTool: 'Crafture STAR Bullet Rewriter',
               duration: '3–5 hours',
               successMetric: '100% of top role bullets contain verified hard numbers',
@@ -172,6 +208,11 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
               category: 'Networking Velocity',
               whyItMatters: 'Employee referrals and direct messages convert to interviews at 4x the rate of cold portals.',
               whatToDo: 'Identify 5 engineering hiring managers or alumni at target companies weekly and send personalized 50-word notes.',
+              steps: [
+                'Stop submitting quick 1-click Easy Apply applications and redirect 70% of weekly volume to direct corporate ATS portals.',
+                'Build a list of 25 engineering managers and technical recruiters at target firms using LinkedIn boolean searches.',
+                'Send 5 concise, 50-word direct outreach notes weekly to hiring leads referencing open job requisition IDs and your core domain expertise.'
+              ],
               resourceTool: 'LinkedIn InMail Framework',
               duration: '45 mins / day',
               successMetric: '5 targeted outreach messages sent weekly with >= 15% response rate',
@@ -181,6 +222,11 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
               category: 'ATS Optimization',
               whyItMatters: 'ATS parsers check for keyword frequency and density matching job descriptions.',
               whatToDo: 'Incorporate core technical stack keywords evidenced in your actual work experience into bullet descriptions.',
+              steps: [
+                'Strip all multi-column text tables, visual rating bars, and graphics, converting the document into a strict single-column ATS layout.',
+                'Weave high-priority technical skills directly into project bullets rather than leaving them isolated in keyword lists.',
+                'Validate that core technical competencies appear at least 2 to 3 times naturally across experience descriptions for ATS indexing.'
+              ],
               resourceTool: 'Crafture JD Skill Matcher',
               duration: '1–2 hours',
               successMetric: 'Match score >= 75% on target job descriptions',
@@ -194,7 +240,7 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
         <div>
           <span className="text-xs font-mono text-amber-600 dark:text-amber-400 block">
-            6-Phase Root Cause Diagnosis
+            90-Day Funnel Phase Diagnosis
           </span>
           <h2
             className="text-2xl sm:text-3xl font-semibold text-[var(--text-primary)] tracking-tight"
@@ -204,16 +250,16 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
           </h2>
         </div>
         <p className="text-xs sm:text-sm text-[var(--text-muted)] font-medium">
-          Clear separation between your pipeline drop-off location and the underlying root cause
+          Deterministic 36 / 16 / 6 funnel benchmarks calibrated to your role &amp; experience tier
         </p>
       </div>
 
-      {/* 6-Phase Pipeline Stepper with Micro-Motion */}
+      {/* 4-Phase Pipeline Stepper with Micro-Motion */}
       <div className="p-4 sm:p-5 rounded-2xl bg-[var(--surface-card)] border border-[var(--border-default)] shadow-xs">
         <div className="flex items-center justify-between mb-3 text-xs">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-            <span className="font-semibold text-[var(--text-primary)]">6-Phase Hiring Pipeline Stepper</span>
+            <span className="font-semibold text-[var(--text-primary)]">4-Phase Hiring Pipeline Stepper (36 / 16 / 6 Benchmark)</span>
           </div>
           <span className="text-[11px] font-mono text-[var(--text-muted)]">
             Bottleneck identified at Phase {Number(phase.id || 1)}
@@ -226,12 +272,12 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
             <motion.div
               className="h-full bg-gradient-to-r from-[#15803D] via-[#22C55E] to-rose-500 rounded-full"
               initial={{ width: '0%' }}
-              animate={{ width: `${Math.min(100, Math.max(10, ((Number(phase.id || 1) - 1) / 5) * 100))}%` }}
+              animate={{ width: `${Math.min(100, Math.max(10, ((Number(phase.id || 1) - 1) / 3) * 100))}%` }}
               transition={{ duration: 0.8, ease: 'easeOut' }}
             />
           </div>
 
-          {SIX_HIRING_PHASES.map((p) => {
+          {FOUR_HIRING_PHASES.map((p) => {
             const currentPhaseNum = Number(phase.id || 1)
             const isCompleted = p.id < currentPhaseNum
             const isCurrent = p.id === currentPhaseNum
@@ -495,15 +541,34 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
                     </p>
                   </div>
 
-                  {/* Concrete What To Do */}
-                  <div className="p-3 rounded-lg bg-[var(--surface-sunken)] border border-[var(--border-subtle)] space-y-1">
-                    <span className="text-[10px] font-mono text-[var(--text-muted)] block">
-                      What To Do:
-                    </span>
-                    <p className="text-xs font-medium text-[var(--text-primary)] leading-relaxed">
-                      {action.whatToDo}
-                    </p>
-                  </div>
+                  {/* Concrete What To Do: 3-Bullet Checklist */}
+                  {(() => {
+                    const rawSteps = action.steps || action.actions || action.bullets || (
+                      typeof action.whatToDo === 'string' && action.whatToDo.includes('. ')
+                        ? action.whatToDo.split(/(?<=\.)\s+/).filter(Boolean)
+                        : null
+                    )
+                    const stepsList = Array.isArray(rawSteps) && rawSteps.length > 0 ? rawSteps : [action.whatToDo]
+
+                    return (
+                      <div className="p-3 rounded-lg bg-[var(--surface-sunken)] border border-[var(--border-subtle)] space-y-2">
+                        <div className="flex items-center justify-between text-[10px] font-mono text-[var(--text-muted)]">
+                          <span>Action Steps:</span>
+                          <span className="text-emerald-700 dark:text-emerald-400 font-semibold">{stepsList.length} Step{stepsList.length > 1 ? 's' : ''}</span>
+                        </div>
+                        <ul className="space-y-1.5 list-none pl-0">
+                          {stepsList.map((step, sIdx) => (
+                            <li key={sIdx} className="text-xs text-[var(--text-primary)] flex items-start gap-2 leading-relaxed font-normal">
+                              <span className="w-4 h-4 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-mono text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5 border border-emerald-500/20">
+                                {sIdx + 1}
+                              </span>
+                              <span>{step}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )
+                  })()}
                 </div>
 
                 {/* Action Metadata: Resource, Duration, Metric */}

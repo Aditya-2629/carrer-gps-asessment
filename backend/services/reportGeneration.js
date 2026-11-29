@@ -21,6 +21,8 @@ import { buildDeterministicOptimizations } from '../agents/linkedin/linkedinSynt
 import { buildDeterministicThoughtLeadership } from '../agents/linkedin/linkedinThoughtLeadershipEvaluator.js'
 import { generateDynamicActionPlan, buildDeterministicActionPlan } from './dynamicActionPlanAgent.js'
 import { sanitizeReportObject, synthesizeWhyItWorks } from '../utils/humanizeReportCopy.js'
+import { derive90dFunnelFromAnswers, getRoleTechBenchmark90d, diagnoseFunnelPhase90d } from '../utils/funnelPhaseEngine.js'
+import { matchCandidateSituations } from '../utils/situationalPlaybookEngine.js'
 
 export function safeParseJson(rawContent) {
   if (!rawContent || typeof rawContent !== 'string') return null
@@ -243,100 +245,59 @@ export function extractQuantMetric(val, fallbackNum = 0, defaultPeriod = 'month'
 
 export function resolveBottleneckStateMachine({
   totalApps = 0,
+  totalApps90d = 0,
+  easyApplyCount90d = 0,
   totalScreens = 0,
   screens = 0,
   technicalRounds = 0,
   finalRounds = 0,
   offers = 0,
-  targetRole = 'Professional',
+  atsScore = 70,
+  targetRole = 'Software Engineer',
+  experienceYears = 3,
 } = {}) {
   const effectiveScreens = Number(totalScreens || screens || 0)
-  const appToScreenRate = totalApps > 0 ? (effectiveScreens / totalApps) * 100 : 0
-  const screenToTechRate = effectiveScreens > 0 ? (technicalRounds / effectiveScreens) * 100 : 0
-  const techToFinalRate = technicalRounds > 0 ? (finalRounds / technicalRounds) * 100 : 0
-  const finalToOfferRate = finalRounds > 0 ? (offers / finalRounds) * 100 : 0
+  const effectiveApps90d = Number(totalApps90d || (totalApps > 0 ? totalApps * 3 : 0))
 
-  let bottleneckStageId = 2
-  let shortName = 'Screening'
-  let phaseName = 'Screening Velocity'
-  let title = 'Top-of-Funnel ATS Keyword Filtering & Low Screen Velocity'
-  let whyItMatters = 'Recruiters scan applications in under 10 seconds. Missing target keywords and unquantified achievements cause automated ATS drop-off before recruiter review.'
-  let diagnosis = `You submitted ${totalApps.toLocaleString()} applications yielding only ${totalScreens.toLocaleString()} recruiter screens (${appToScreenRate.toFixed(1)}% conversion rate vs 5.0% benchmark), indicating ATS keyword filtering or unquantified task bullets.`
-  let metricGoal = 'Achieve >= 5.0% application-to-screen callback conversion.'
-  let recoveryTarget = 'Deploy single-column Google XYZ achievements with verified technical stack to elevate callback velocity to >= 5.0%.'
-  const isPhase2Healthy = appToScreenRate >= 5.0
+  const diagnosis = diagnoseFunnelPhase90d({
+    totalApps90d: effectiveApps90d,
+    easyApplyCount90d,
+    calls90d: effectiveScreens,
+    techRounds90d: technicalRounds,
+    finalRounds90d: finalRounds,
+    offers90d: offers,
+    atsScore,
+  })
 
-  if (offers >= 1) {
-    bottleneckStageId = 6
-    shortName = 'Onboarding & BGV'
-    phaseName = 'Offer to Onboarding & Background Verification'
-    title = 'Offer Acceptance, Onboarding Buffers & BGV Clarity'
-    whyItMatters = 'Securing an offer transitions the search to background check verification, notice period buffers, and signing terms.'
-    diagnosis = `You have secured ${offers} formal offer(s). Transition focus to background verification clearance and onboarding start dates.`
-    metricGoal = 'Complete background verification and onboarding transition smoothly.'
-    recoveryTarget = 'Prepare verified employment documentation, address verification buffers, and finalize start dates.'
-  } else if (finalRounds >= 1 && offers === 0) {
-    bottleneckStageId = 5
-    shortName = 'Offer Conversion'
-    phaseName = 'Final Round to Offer Conversion'
-    title = 'Final Round Executive Conversion & Value Alignment'
-    whyItMatters = 'Reaching final onsite loops demonstrates strong engineering fundamentals, but converting to written offers requires executive ROI framing and culture fit alignment.'
-    diagnosis = `Reaching ${finalRounds} final round(s) with 0 written offers indicates strong technical baseline but closing friction at the executive decision gate.`
-    metricGoal = 'Convert final interview rounds into formal competitive offers.'
-    recoveryTarget = 'Rehearse executive storytelling, business impact demonstration, and compensation leverage.'
-  } else if (isPhase2Healthy && screenToTechRate >= 40 && techToFinalRate < 35 && technicalRounds >= 1) {
-    bottleneckStageId = 4
-    shortName = 'Final Loops'
-    phaseName = 'Technical to Final Round Advancement'
-    title = 'System Architecture & Technical Panel Conversion'
-    whyItMatters = 'Coding challenges are cleared, but conversion drops during deeper architectural design, failure mode defense, and live panel questioning.'
-    diagnosis = `Technical-to-final conversion is ${techToFinalRate.toFixed(1)}% (benchmark: >= 35%). Live problem-solving friction and trade-off defense limit panel advancement.`
-    metricGoal = 'Advance >35% of technical rounds to final onsite panels.'
-    recoveryTarget = 'Focus on scalable system design trade-offs, failure mode diagnosis, and end-to-end operational defense.'
-  } else if (isPhase2Healthy && screenToTechRate < 40) {
-    bottleneckStageId = 3
-    shortName = 'Technical Loops'
-    phaseName = 'Screening to Technical Round Conversion'
-    title = 'Recruiter Screen to Technical Handoff Friction'
-    whyItMatters = `Resume is successfully clearing ATS filters and generating recruiter screens (${appToScreenRate.toFixed(1)}% callback, beating the 5.0% benchmark), but conversation drops before live technical rounds.`
-    diagnosis = `Screening callback is healthy at ${appToScreenRate.toFixed(1)}%, but converting only ${screenToTechRate.toFixed(1)}% to technical rounds indicates elevator pitch friction, leveling misalignment, or salary framing disconnect.`
-    metricGoal = 'Convert >= 40% of recruiter screens into live technical rounds.'
-    recoveryTarget = 'Refine 60-second verbal elevator pitch, salary expectation alignment, and architectural scope articulation.'
-  } else {
-    // Phase 2 bottleneck
-    bottleneckStageId = 2
-    shortName = 'Screening'
-    phaseName = 'Application to Screening Velocity'
-    title = 'Top-of-Funnel ATS Keyword Filtering & Low Screen Velocity'
-    whyItMatters = 'Applications are not yielding sufficient recruiter screening calls (< 5.0% callback rate).'
-    diagnosis = `Callback rate is ${appToScreenRate.toFixed(1)}% across ${totalApps} applications (industry benchmark: >= 5.0%), triggering automated ATS drops.`
-    metricGoal = 'Elevate application-to-screen callback rate to >= 5.0%.'
-    recoveryTarget = 'Deploy single-column Google XYZ achievements with verified technical stack to elevate callback velocity to >= 5.0%.'
-  }
+  const roleBenchmark = getRoleTechBenchmark90d(targetRole, experienceYears)
+  const isPhase2Healthy = diagnosis.phaseNumber >= 2
+  const bottleneckStageId = diagnosis.phaseNumber
 
   return {
     bottleneckStageId,
     id: bottleneckStageId,
-    shortName,
-    phaseName,
-    name: phaseName,
-    title,
-    whyItMatters,
-    diagnosis,
-    evidence: diagnosis,
-    metricGoal,
-    recoveryTarget,
+    phaseId: bottleneckStageId,
+    shortName: `Phase ${bottleneckStageId}`,
+    phaseName: diagnosis.phaseName,
+    name: diagnosis.phaseName,
+    title: diagnosis.title,
+    whyItMatters: diagnosis.whyItMatters,
+    diagnosis: diagnosis.bottleneckSummary,
+    evidence: diagnosis.bottleneckSummary,
+    metricGoal: diagnosis.target,
+    recoveryTarget: diagnosis.target,
     isPhase2Healthy,
-    rates: {
-      appToScreenRate: Math.round(appToScreenRate * 10) / 10,
-      screenToTechRate: Math.round(screenToTechRate * 10) / 10,
-      techToFinalRate: Math.round(techToFinalRate * 10) / 10,
-      finalToOfferRate: Math.round(finalToOfferRate * 10) / 10,
-    },
+    trigger: diagnosis.trigger,
+    target: diagnosis.target,
+    focusArea: diagnosis.focusArea,
+    biggest_leak_stage: diagnosis.biggest_leak_stage,
+    rates: diagnosis.rates,
+    funnelDiagnosis: diagnosis,
+    roleBenchmark,
   }
 }
 
-export function deriveFunnelFromAnswers(answers = {}) {
+export function deriveFunnelFromAnswers(answers = {}, resumeJson = null) {
   const f90 = (answers.funnel90d && typeof answers.funnel90d === 'object') ? answers.funnel90d : {}
 
   const apps30d = parseRangeOrNumber(
@@ -352,53 +313,71 @@ export function deriveFunnelFromAnswers(answers = {}) {
   )
 
   const recruiterScreens = parseRangeOrNumber(
-    f90.recruiterScreens ?? f90.screens ?? answers.recruiterScreens ?? answers.humanScreen ?? 0
+    answers.recruiterScreens ?? f90.recruiterScreens ?? answers.humanScreen ?? f90.screens ?? answers.screens ?? 0
   )
   const assessments = parseRangeOrNumber(
-    f90.assessments ?? answers.assessments ?? answers.oas ?? 0
+    answers.assessments ?? f90.assessments ?? answers.oas ?? 0
   )
   const aiInterviews = parseRangeOrNumber(
-    f90.aiInterviews ?? answers.aiInterviews ?? 0
+    answers.aiInterviews ?? f90.aiInterviews ?? 0
   )
   const technicalRounds = parseRangeOrNumber(
-    f90.technicalRounds ?? f90.technicals ?? answers.technicalRounds ?? answers.technical ?? 0
+    answers.technicalRounds ?? f90.technicalRounds ?? f90.technicals ?? answers.technical ?? 0
   )
   const finalRounds = parseRangeOrNumber(
-    f90.finalRounds ?? f90.finals ?? answers.finalRounds ?? answers.finals ?? 0
+    answers.finalRounds ?? f90.finalRounds ?? f90.finals ?? answers.finals ?? 0
   )
   const offers = parseRangeOrNumber(
-    f90.offers ?? answers.offers ?? 0
+    answers.offers ?? f90.offers ?? 0
   )
   const outreach = parseRangeOrNumber(
     answers.outreach ?? answers.recruiter_outreach_count ?? answers.coldEmails ?? 0
   )
 
-  const totalScreens = (recruiterScreens + assessments + aiInterviews > 0)
-    ? (recruiterScreens + assessments + aiInterviews)
-    : recruiterScreens
+  // Strictly human recruiter screening calls (Calls 90d), NOT assessments/OAs or AI interviews
+  const totalScreens = recruiterScreens
+
+  const rj = resumeJson || answers?.resumeJson || answers?.canonicalResume || {}
+  const resolvedExpYears = Number(
+    rj?.totalExperienceYears ??
+    rj?.candidate?.totalExperienceYears ??
+    answers.experienceYears ??
+    answers.yoe ??
+    3
+  )
+  const experienceYears = isNaN(resolvedExpYears) ? 3 : resolvedExpYears
+
+  const sanitizedAnswersForFunnel = {
+    ...answers,
+    recruiterScreens,
+    screens: recruiterScreens,
+    humanScreen: recruiterScreens,
+    calls90d: recruiterScreens,
+    funnel90d: {
+      ...f90,
+      recruiterScreens,
+      screens: recruiterScreens,
+    },
+  }
+
+  const funnelDiagnosis = derive90dFunnelFromAnswers(sanitizedAnswersForFunnel, answers.atsScore || 70)
+  const roleBenchmark = getRoleTechBenchmark90d(answers.targetRole || 'Software Engineer', experienceYears)
 
   const stateMachine = resolveBottleneckStateMachine({
     totalApps: totalAppsMonthly,
+    totalApps90d,
+    easyApplyCount90d: funnelDiagnosis.easyApplyCount90d,
     totalScreens,
     technicalRounds,
     finalRounds,
     offers,
-    targetRole: answers.targetRole || 'Professional',
+    atsScore: answers.atsScore || 70,
+    targetRole: answers.targetRole || 'Software Engineer',
+    experienceYears,
   })
 
-  const appToScreenRate = totalAppsMonthly > 0 ? (totalScreens / totalAppsMonthly) * 100 : 0
-  const screenToTechRate = totalScreens > 0 ? (technicalRounds / totalScreens) * 100 : 0
-  const techToFinalRate = technicalRounds > 0 ? (finalRounds / technicalRounds) * 100 : 0
-  const finalToOfferRate = finalRounds > 0 ? (offers / finalRounds) * 100 : 0
-
-  let biggest_leak_stage = 'top_of_funnel'
-  if (stateMachine.bottleneckStageId === 3) biggest_leak_stage = 'recruiter_screen'
-  else if (stateMachine.bottleneckStageId === 4) biggest_leak_stage = 'technical_round'
-  else if (stateMachine.bottleneckStageId === 5) biggest_leak_stage = 'final_round_drop'
-  else if (stateMachine.bottleneckStageId === 6) biggest_leak_stage = 'offer_onboarding'
-
-  const targetCallbackRate = Math.min(25, Math.max(5, Math.ceil(appToScreenRate * 1.35)))
-  const targetScreenToTech = Math.min(85, Math.max(40, Math.ceil(screenToTechRate * 1.25)))
+  const targetCallbackRate = Math.min(25, Math.max(5, Math.ceil((funnelDiagnosis.rates?.appToScreenRate || 0) * 1.35)))
+  const targetScreenToTech = Math.min(85, Math.max(40, Math.ceil((funnelDiagnosis.rates?.screenToTechRate || 0) * 1.25)))
 
   return {
     applications_count: totalAppsMonthly,
@@ -414,22 +393,23 @@ export function deriveFunnelFromAnswers(answers = {}) {
     finalRounds,
     offers,
     outreach_count: outreach,
-    rates: {
-      appToScreenRate: Math.round(appToScreenRate * 10) / 10,
-      screenToTechRate: Math.round(screenToTechRate * 10) / 10,
-      techToFinalRate: Math.round(techToFinalRate * 10) / 10,
-      finalToOfferRate: Math.round(finalToOfferRate * 10) / 10,
-    },
+    rates: funnelDiagnosis.rates,
     targets: {
       targetCallbackRate,
       targetScreenToTech,
     },
-    bottleneckStageId: stateMachine.bottleneckStageId,
+    bottleneckStageId: funnelDiagnosis.phaseNumber,
     stateMachine,
-    isPhase2Healthy: stateMachine.isPhase2Healthy,
-    biggest_leak_stage,
-    leak_title: stateMachine.title,
-    diagnosis_message: stateMachine.diagnosis,
+    isPhase2Healthy: funnelDiagnosis.phaseNumber >= 2,
+    biggest_leak_stage: funnelDiagnosis.biggest_leak_stage,
+    leak_title: funnelDiagnosis.title,
+    diagnosis_message: funnelDiagnosis.bottleneckSummary,
+    funnelDiagnosis,
+    roleBenchmark,
+    easyApplyPct: funnelDiagnosis.easyApplyPct,
+    longApplyPct: funnelDiagnosis.longApplyPct,
+    easyApplyTrap: funnelDiagnosis.easyApplyTrap,
+    phase90d: funnelDiagnosis.phase,
   }
 }
 
@@ -455,52 +435,80 @@ export function normalizeAtlasShapes(report, answers = {}) {
   }
 
   const targetRole = answers.targetRole || report.target_role || report.targetRole || 'Professional'
-  const stateMachine = funnel.stateMachine || resolveBottleneckStateMachine({
-    totalApps: funnel.totalAppsMonthly,
-    totalScreens: funnel.totalScreens,
-    technicalRounds: funnel.technicalRounds,
-    finalRounds: funnel.finalRounds,
-    offers: funnel.offers,
-    targetRole,
-  })
+  const resolvedExpYears = Number(
+    report.resumeJson?.totalExperienceYears ??
+    report.resume_agent?.canonicalResume?.totalExperienceYears ??
+    report.canonicalResume?.totalExperienceYears ??
+    answers.experienceYears ??
+    report.experience_years ??
+    3
+  )
+  const experienceYears = isNaN(resolvedExpYears) ? 3 : resolvedExpYears
+  report.experience_years = experienceYears
 
-  report.bottleneckStageId = stateMachine.bottleneckStageId
-  report.current_phase_id = stateMachine.bottleneckStageId
+  const funnelDiagnosis = funnel.funnelDiagnosis || derive90dFunnelFromAnswers(answers, answers.atsScore || 70)
+  const roleBenchmark = funnel.roleBenchmark || getRoleTechBenchmark90d(targetRole, experienceYears)
+
+  const phaseId = funnelDiagnosis.phaseNumber
+  report.bottleneckStageId = phaseId
+  report.current_phase_id = phaseId
+
+  if (report.funnel_stages) {
+    report.funnel_stages.bottleneckStageId = phaseId
+    report.funnel_stages.phaseNumber = phaseId
+    report.funnel_stages.phaseId = phaseId
+  }
+
+  report.funnel_diagnosis = funnelDiagnosis
+  report.roleBenchmark = roleBenchmark
+  report.easyApplyPct = funnelDiagnosis.easyApplyPct
+  report.longApplyPct = funnelDiagnosis.longApplyPct
+  report.easyApplyTrap = funnelDiagnosis.easyApplyTrap
+  report.funnel_phase_90d = funnelDiagnosis.phase
 
   report.phase = {
-    id: stateMachine.bottleneckStageId,
-    bottleneckStageId: stateMachine.bottleneckStageId,
-    name: stateMachine.phaseName,
-    shortName: stateMachine.shortName,
-    stuckDescription: stateMachine.diagnosis,
-    whyItMatters: stateMachine.whyItMatters,
-    metricGoal: stateMachine.metricGoal,
-    recoveryTarget: stateMachine.recoveryTarget,
-    isPhase2Healthy: stateMachine.isPhase2Healthy,
+    id: phaseId,
+    bottleneckStageId: phaseId,
+    name: funnelDiagnosis.phaseName,
+    shortName: `Phase ${phaseId}`,
+    phaseNumber: phaseId,
+    trigger: funnelDiagnosis.trigger,
+    target: funnelDiagnosis.target,
+    stuckDescription: funnelDiagnosis.bottleneckSummary,
+    focusArea: funnelDiagnosis.focusArea,
+    whyItMatters: funnelDiagnosis.whyItMatters,
+    metricGoal: funnelDiagnosis.target,
+    recoveryTarget: funnelDiagnosis.target,
+    isPhase2Healthy: phaseId >= 2,
+    easyApplyTrap: funnelDiagnosis.easyApplyTrap,
+    easyApplyPct: funnelDiagnosis.easyApplyPct,
+    longApplyPct: funnelDiagnosis.longApplyPct,
   }
 
   report.primary_bottleneck = {
-    id: stateMachine.bottleneckStageId,
-    bottleneckStageId: stateMachine.bottleneckStageId,
-    title: stateMachine.title,
-    whyItMatters: stateMachine.whyItMatters,
-    evidence: stateMachine.evidence,
-    diagnosis: stateMachine.diagnosis,
-    recoveryTarget: stateMachine.recoveryTarget,
-    metricGoal: stateMachine.metricGoal,
-    isPhase2Healthy: stateMachine.isPhase2Healthy,
+    id: phaseId,
+    bottleneckStageId: phaseId,
+    title: funnelDiagnosis.title,
+    whyItMatters: funnelDiagnosis.whyItMatters,
+    evidence: funnelDiagnosis.bottleneckSummary,
+    diagnosis: funnelDiagnosis.bottleneckSummary,
+    recoveryTarget: funnelDiagnosis.target,
+    metricGoal: funnelDiagnosis.target,
+    isPhase2Healthy: phaseId >= 2,
+    trigger: funnelDiagnosis.trigger,
+    target: funnelDiagnosis.target,
   }
   report.primaryBottleneck = report.primary_bottleneck
 
   if (!report.career_journey || typeof report.career_journey !== 'object') {
     report.career_journey = {
-      current_phase_id: stateMachine.bottleneckStageId,
-      phase_name: stateMachine.phaseName,
-      guide_message: `Detected primary constraint at Phase ${stateMachine.bottleneckStageId}: ${stateMachine.shortName}. Focus your 7-day sprint here to unlock interview progression.`,
+      current_phase_id: phaseId,
+      phase_name: funnelDiagnosis.phaseName,
+      guide_message: `Detected primary constraint at Phase ${phaseId}: ${funnelDiagnosis.phaseName}. Focus your 7-day sprint here to unlock interview progression.`,
     }
   } else {
-    report.career_journey.current_phase_id = stateMachine.bottleneckStageId
-    report.career_journey.phase_name = stateMachine.phaseName
+    report.career_journey.current_phase_id = phaseId
+    report.career_journey.phase_name = funnelDiagnosis.phaseName
   }
 
   const effectiveLeakTitle = report.funnel_stages.leak_title || funnel.leak_title
@@ -690,6 +698,9 @@ export function performLocalPreTriage(params = {}) {
     3
   )
 
+  const funnelDiagnosis = derive90dFunnelFromAnswers(answers, overallScore)
+  const roleBenchmark = getRoleTechBenchmark90d(targetRole, experienceYears)
+
   return {
     targetRole,
     experienceYears: isNaN(experienceYears) ? 3 : experienceYears,
@@ -705,6 +716,8 @@ export function performLocalPreTriage(params = {}) {
     clusters: clusterResult.clusters,
     rawClusters: clusterResult.clusters,
     bulletPoints: allBullets.slice(0, 8),
+    funnelDiagnosis,
+    roleBenchmark,
     deterministicScores: {
       overall: overallScore,
       marketAlignment: marketCoverage,
@@ -765,6 +778,9 @@ STRICT COPYWRITING RULES:
    - "primaryBottleneck.diagnosis": Explain WHY this stage is stalling using candidate's actual funnel and resume/interview signals (1-2 crisp sentences).
    - "primaryBottleneck.recommendedPivot": State the CONCRETE TACTICAL FIX + MEASURABLE TARGET (never duplicate diagnosis text).`
 
+  const fd = triage.funnelDiagnosis || {}
+  const rb = triage.roleBenchmark || {}
+
   const userPrompt = `CANDIDATE CONTEXT:
 Target Role: ${triage.targetRole}
 Deterministic ATS Health Score: ${triage.deterministicScores.overall}/100 (Market: ${triage.deterministicScores.marketAlignment}%, Metrics: ${triage.deterministicScores.impactAndMetrics}%)
@@ -772,6 +788,14 @@ Quantified Bullets: ${triage.quantifiedCount}/${triage.totalBullets} (${triage.m
 Verified Skills: ${JSON.stringify(triage.verifiedSkills.slice(0, 15))}
 Competency Clusters: ${JSON.stringify(triage.clusters.map((c) => ({ name: c.name, tools: c.tools, demand: c.demandPercentage })))}
 LinkedIn SEO Score: ${recruiterSeo.seoScore}/100 (${recruiterSeo.status})
+
+90-DAY FUNNEL PHASE (36 / 16 / 6 RULES):
+- Current Phase: ${fd.phase || 'Phase 1'} (${fd.phaseName || 'Resume -> Screening Call'})
+- Trigger: ${fd.trigger || 'Calls (90d) < 36'}
+- Target Benchmark: ${fd.target || 'ATS >= 75, Apps >= 4,000 (90d), Long/Direct >= 60%, Calls >= 36'}
+- 90-Day Metrics: ${fd.totalApps90d || 0} Apps (${fd.easyApplyPct || 0}% Easy Apply, ${fd.longApplyPct || 0}% Long/Direct ATS), ${fd.calls90d || 0} Calls (Target >= 36), ${fd.techRounds90d || 0} Tech Rounds (Target >= 16), ${fd.finalRounds90d || 0} Final Loops (Target >= 6)
+- Easy Apply Trap: ${fd.easyApplyTrap ? 'ACTIVE (over 60% Easy Apply - recommend shifting to Long/Direct ATS)' : 'NO'}
+- Role Target (${rb.canonicalRole || triage.targetRole}, ${rb.experienceTier || '3-5'} YOE): ${rb.targetApps90d || 4500} apps (90d), ${rb.recommendedLongPct || '65-75%'} Long/Direct ATS, Target Calls: ${rb.expectedCalls90d || 42}
 
 SAMPLE CANDIDATE BULLETS TO REWRITE (Pick top 3 weakest):
 ${JSON.stringify((resumeJson?.experience || resumeJson?.experiences || []).slice(0, 2).flatMap((e) => (e.bullets || e.bulletPoints || []).slice(0, 2)))}
@@ -1040,6 +1064,8 @@ export async function generateReportBundle(params = {}, options = {}) {
       signals: params.signals || params.resumeAgent?.signals || {},
       bottleneck: triage?.deterministicScores || {},
       funnelStages,
+      funnelDiagnosis: triage?.funnelDiagnosis || funnelStages?.funnelDiagnosis,
+      roleBenchmark: triage?.roleBenchmark || funnelStages?.roleBenchmark,
       options,
     }).catch((planErr) => {
       console.warn('[ReportGen] Dynamic action plan generation error:', planErr.message)
@@ -1055,6 +1081,10 @@ export async function generateReportBundle(params = {}, options = {}) {
     report.strategicRoadmap = dynamicActionPlan.milestonePathway
     report.roadmap = dynamicActionPlan.milestonePathway
   }
+  if (dynamicActionPlan?.priorityActions || dynamicActionPlan?.top_actions) {
+    report.priorityActions = dynamicActionPlan.priorityActions || dynamicActionPlan.top_actions
+    report.top_actions = dynamicActionPlan.priorityActions || dynamicActionPlan.top_actions
+  }
   if (dynamicActionPlan) {
     report.action_plan = dynamicActionPlan
     report.dynamic_action_plan = dynamicActionPlan
@@ -1068,6 +1098,28 @@ export async function generateReportBundle(params = {}, options = {}) {
     if (dynamicActionPlan.coldOutreachScript) {
       report.coldOutreachScript = dynamicActionPlan.coldOutreachScript
     }
+    if (dynamicActionPlan.matchedSituations) {
+      report.matched_situations = dynamicActionPlan.matchedSituations
+      report.matchedSituations = dynamicActionPlan.matchedSituations
+    }
+  }
+
+  if (!report.matched_situations) {
+    report.matched_situations = matchCandidateSituations({
+      targetRole,
+      experienceYears: resumeJson?.totalExperienceYears ?? resumeJson?.candidate?.totalExperienceYears ?? answers.experienceYears ?? 3,
+      answers,
+      funnelDiagnosis: report.funnel_diagnosis || triage?.funnelDiagnosis || {},
+      roleBenchmark: triage?.roleBenchmark || {},
+      keywordAlignment: report.resume_agent?.keywordAlignment || {},
+      missingSkills: params.missingSkills || triage?.clustering?.missingSkills || [],
+      skillsOnlyUnverified: report.resume_agent?.keywordAlignment?.skillsOnlyUnverified || [],
+      verifiedSkills: triage?.verifiedSkills || [],
+      linkedinSignals: user?.linkedinActivitySignals || {},
+      signals: params.signals || {},
+      resumeJson,
+    })
+    report.matchedSituations = report.matched_situations
   }
 
   report.user_answers = answers

@@ -46,10 +46,38 @@ async function loadCareerReportPdfComponent() {
   return _cachedComponentPromise
 }
 
+class ConcurrencyLimiter {
+  constructor(limit = 2) {
+    this.limit = limit
+    this.running = 0
+    this.queue = []
+  }
+
+  async run(fn) {
+    if (this.running >= this.limit) {
+      await new Promise((resolve) => this.queue.push(resolve))
+    }
+    this.running++
+    try {
+      return await fn()
+    } finally {
+      this.running--
+      if (this.queue.length > 0) {
+        const next = this.queue.shift()
+        next()
+      }
+    }
+  }
+}
+
+export const pdfRenderLimiter = new ConcurrencyLimiter(2)
+
 export async function renderCareerReportPdfBuffer(reportData = {}) {
-  const CareerReportPdf = await loadCareerReportPdfComponent()
-  const doc = React.createElement(CareerReportPdf, { reportData: reportData || {} })
-  return await renderToBuffer(doc)
+  return pdfRenderLimiter.run(async () => {
+    const CareerReportPdf = await loadCareerReportPdfComponent()
+    const doc = React.createElement(CareerReportPdf, { reportData: reportData || {} })
+    return await renderToBuffer(doc)
+  })
 }
 
 export default renderCareerReportPdfBuffer

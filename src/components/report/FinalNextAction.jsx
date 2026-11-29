@@ -67,14 +67,10 @@ export default function FinalNextAction({
   )
   const parsedBottleneckPhase = bottleneckTitle.match(/Phase\s*(\d+)/i)?.[1]
   const phaseId = Number(
-    reportData?.primary_bottleneck?.phaseId ||
-    reportData?.primary_bottleneck?.stageId ||
-    parsedBottleneckPhase ||
-    reportData?.funnel_stages?.bottleneckStageId ||
-    reportData?.funnel_stages?.stateMachine?.stageNum ||
-    reportData?.current_phase_id ||
-    reportData?.phase?.id ||
-    reportData?.career_journey?.current_phase_id ||
+    reportData?.phase?.id ??
+    reportData?.current_phase_id ??
+    reportData?.primary_bottleneck?.id ??
+    reportData?.funnel_stages?.bottleneckStageId ??
     1
   )
   const currentPhase = reportData?.phase || reportData?.career_journey?.current_phase || {}

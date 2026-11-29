@@ -8,6 +8,15 @@
  */
 
 export const JEV_BULLET_CACHE = new Map()
+export const MAX_CACHE_SIZE = 500
+
+export function setJevBulletCache(key, val) {
+  if (!JEV_BULLET_CACHE.has(key) && JEV_BULLET_CACHE.size >= MAX_CACHE_SIZE) {
+    const oldestKey = JEV_BULLET_CACHE.keys().next().value
+    if (oldestKey) JEV_BULLET_CACHE.delete(oldestKey)
+  }
+  JEV_BULLET_CACHE.set(key, val)
+}
 
 let _gatewayInstance = null
 async function getLlmGateway() {
@@ -101,7 +110,7 @@ export async function triageBulletWithJev(bulletText = '', targetRole = 'Profess
             score,
             reason: `Jev classified bullet quality as ${ans.choice}`
           }
-          JEV_BULLET_CACHE.set(cacheKey, result)
+          setJevBulletCache(cacheKey, result)
           return result
         }
       }
@@ -164,7 +173,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
       reason: parsed.reason || 'Recruiter impact triage'
     }
 
-    JEV_BULLET_CACHE.set(cacheKey, result)
+    setJevBulletCache(cacheKey, result)
     return result
   } catch (_err) {
     // Deterministic fallback based on metrics and action verbs
@@ -184,7 +193,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
       score,
       reason: hasMetric ? 'Contains measurable outcome metrics' : 'Missing business outcome metrics'
     }
-    JEV_BULLET_CACHE.set(cacheKey, result)
+    setJevBulletCache(cacheKey, result)
     return result
   }
 }

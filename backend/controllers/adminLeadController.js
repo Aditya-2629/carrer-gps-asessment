@@ -207,7 +207,7 @@ export function calculateLeadMetrics(user) {
     email: user.email,
     phone: user.answers?.phone || candidate.phone || '',
     jobTitle: user.answers?.currentRole || rj.experiences?.[0]?.role || '',
-    yoe: user.answers?.experience || rj.years_of_experience || null,
+    yoe: (rj.totalExperienceYears ? `${rj.totalExperienceYears} yrs` : null) || rj.years_of_experience || user.answers?.experience || null,
     targetRole,
     atsScore: overallScore,
     overallScore,

@@ -1,0 +1,294 @@
+{
+  "sprint": [
+    {
+      "Track / Phase": "Phase 1",
+      "Day": "Day 1",
+      "Sprint Focus": "ATS Parse & Keyword Repair",
+      "Exact Non-Generic Tasks (What To Do)": "Convert resume to 1-column linear DOCX/PDF; inject top 12 missing market JD skills into dated Work Experience bullets with metrics.",
+      "Concrete Output / Example Deliverable": "Updated master resume with ATS >= 80 and 0 Skills-Only orphans for core stack.",
+      "Daily Quota / Target": "1 Master Resume + 12 bullets upgraded"
+    },
+    {
+      "Track / Phase": "Phase 1",
+      "Day": "Day 2",
+      "Sprint Focus": "LinkedIn Boolean SEO Overhaul",
+      "Exact Non-Generic Tasks (What To Do)": "Rewrite Headline with 3 Boolean titles + top 4 tools; add 3-para About with email CTA; pin Top 3 market skills; set custom URL.",
+      "Concrete Output / Example Deliverable": "Headline: 'Role A | Role B | Core Stack | Top Metric' + clean /in/name URL.",
+      "Daily Quota / Target": "Headline + About + Top 3 Skills live"
+    },
+    {
+      "Track / Phase": "Phase 1",
+      "Day": "Day 3",
+      "Sprint Focus": "Kill Easy Apply Trap & Setup Freshness",
+      "Exact Non-Generic Tasks (What To Do)": "Bookmark 24h-fresh Direct ATS queries (Greenhouse/Lever/Ashby) + E-Verify sponsor filter if on OPT/H1B.",
+      "Concrete Output / Example Deliverable": "3 saved search links (< 24h posted) replacing stale job-board scrolling.",
+      "Daily Quota / Target": "50 Direct ATS apps (< 24h old)"
+    },
+    {
+      "Track / Phase": "Phase 1",
+      "Day": "Day 4",
+      "Sprint Focus": "High-Volume Direct Portal Push",
+      "Exact Non-Generic Tasks (What To Do)": "Submit 55 applications: max 15 Easy Apply, min 40 Long/Direct Company ATS portals; log every submission.",
+      "Concrete Output / Example Deliverable": "Zero 2-week-old reposts; 70%+ Long/Direct ratio maintained.",
+      "Daily Quota / Target": "55 Apps (70%+ Long/Direct)"
+    },
+    {
+      "Track / Phase": "Phase 1",
+      "Day": "Day 5",
+      "Sprint Focus": "Hiring Manager & Alumni DM Blitz",
+      "Exact Non-Generic Tasks (What To Do)": "Send 15 tailored 50-word DMs referencing exact Req #ID + 1 metric win to Hiring Managers & team engineers.",
+      "Concrete Output / Example Deliverable": "DM: 'Applied Req #123. Cut API latency 40% in Go/K8s—happy to connect!'",
+      "Daily Quota / Target": "15 Targeted DMs sent"
+    },
+    {
+      "Track / Phase": "Phase 1",
+      "Day": "Day 6",
+      "Sprint Focus": "OA & Assessment Follow-Up",
+      "Exact Non-Generic Tasks (What To Do)": "Audit pending OAs/assessments from last 14 days; complete any open tests and message recruiters immediately upon 100% pass.",
+      "Concrete Output / Example Deliverable": "Recruiter ping within 1 hr of finishing OA with score & stack match.",
+      "Daily Quota / Target": "All open OAs cleared + 10 follow-ups"
+    },
+    {
+      "Track / Phase": "Phase 1",
+      "Day": "Day 7",
+      "Sprint Focus": "Funnel Audit & Week 2 Calibration",
+      "Exact Non-Generic Tasks (What To Do)": "Review 7-day callback rate: if Direct ATS > Easy Apply, double down on top-converting portal & role title.",
+      "Concrete Output / Example Deliverable": "Target >= 50-60 apps/day pace (~4,000+ / 90d) to break 36-call Phase 1 gate.",
+      "Daily Quota / Target": "380+ Weekly Apps; >= 5 Calls"
+    },
+    {
+      "Track / Phase": "Phase 2",
+      "Day": "Day 1",
+      "Sprint Focus": "Script 60-Second Recruiter Pitch",
+      "Exact Non-Generic Tasks (What To Do)": "Write & record a 45-60 sec intro: Current Role + YOE -> Top 3 Stack -> #1 Metric Win -> Why This Company.",
+      "Concrete Output / Example Deliverable": "Audio recording under 60s with zero rambling about college/old jobs.",
+      "Daily Quota / Target": "1 Scripted Pitch (<= 60s)"
+    },
+    {
+      "Track / Phase": "Phase 2",
+      "Day": "Day 2",
+      "Sprint Focus": "Lock Visa & Salary Scripts",
+      "Exact Non-Generic Tasks (What To Do)": "Prepare word-for-word answers for work auth ('H1B 15-day transfer' / 'No sponsorship needed') and P50-P75 salary band.",
+      "Concrete Output / Example Deliverable": "Written 2-line scripts tested aloud so zero hesitation happens on live calls.",
+      "Daily Quota / Target": "2 Objection Scripts memorized"
+    },
+    {
+      "Track / Phase": "Phase 2",
+      "Day": "Day 3",
+      "Sprint Focus": "Deep-Dive Top 2 Resume Projects",
+      "Exact Non-Generic Tasks (What To Do)": "Write 3-bullet 'How I Built It' cheat-sheets (Problem -> Architecture -> Scale/Metric) for your latest 2 projects.",
+      "Concrete Output / Example Deliverable": "1-page cheat-sheet open on second monitor during every recruiter screen.",
+      "Daily Quota / Target": "2 Project Cheat-Sheets"
+    },
+    {
+      "Track / Phase": "Phase 2",
+      "Day": "Day 4",
+      "Sprint Focus": "Mock 15-Min Recruiter Screen",
+      "Exact Non-Generic Tasks (What To Do)": "Run 2 timed 15-minute mock recruiter screens (recording audio) and cut any filler words or defensive phrasing.",
+      "Concrete Output / Example Deliverable": "Identify & fix top 2 hesitations before your next live recruiter call.",
+      "Daily Quota / Target": "2 Timed Mock Screens"
+    },
+    {
+      "Track / Phase": "Phase 2",
+      "Day": "Day 5",
+      "Sprint Focus": "Speed-Follow-Up & Warm Pings",
+      "Exact Non-Generic Tasks (What To Do)": "Send post-screen thank-you + 2-bullet summary within 2 hours of every call; follow up on ghosted screens from Day -5.",
+      "Concrete Output / Example Deliverable": "Email: 'Thanks for chatting—attached quick summary of my [X] experience for HM.'",
+      "Daily Quota / Target": "100% calls followed up in 2h"
+    },
+    {
+      "Track / Phase": "Phase 2",
+      "Day": "Day 6",
+      "Sprint Focus": "OA Speed & Edge-Case Prep",
+      "Exact Non-Generic Tasks (What To Do)": "Practice 3 timed 30-min HackerRank/SQL/domain screening tests to ensure 90%+ OA pass rate.",
+      "Concrete Output / Example Deliverable": "No silly edge-case timeouts on automated pre-screens.",
+      "Daily Quota / Target": "3 Timed Screening Drills"
+    },
+    {
+      "Track / Phase": "Phase 2",
+      "Day": "Day 7",
+      "Sprint Focus": "Screen-to-Tech Conversion Review",
+      "Exact Non-Generic Tasks (What To Do)": "Check how many calls converted to live Tech Panels; refine pitch on the exact question where calls stalled.",
+      "Concrete Output / Example Deliverable": "Target >= 40% screen-to-tech conversion (>= 16 Tech / 90d).",
+      "Daily Quota / Target": "Audit 100% of week's screens"
+    },
+    {
+      "Track / Phase": "Phase 3",
+      "Day": "Day 1",
+      "Sprint Focus": "Diagnose Exact Tech Panel Drop",
+      "Exact Non-Generic Tasks (What To Do)": "List last 3 failed technical rounds and pinpoint exact failure: Live Coding, SQL, System Design, or Domain Case.",
+      "Concrete Output / Example Deliverable": "Focus 80% of prep time on the #1 recurring failure mode only.",
+      "Daily Quota / Target": "1 Failure Audit Sheet"
+    },
+    {
+      "Track / Phase": "Phase 3",
+      "Day": "Day 2",
+      "Sprint Focus": "Live Coding / SQL Think-Aloud Drill",
+      "Exact Non-Generic Tasks (What To Do)": "Solve 3 medium role-specific problems speaking every step aloud (Clarify -> Brute -> Optimize -> Test).",
+      "Concrete Output / Example Deliverable": "Record screen + voice to catch silent pauses > 15 seconds.",
+      "Daily Quota / Target": "3 Timed Think-Aloud Problems"
+    },
+    {
+      "Track / Phase": "Phase 3",
+      "Day": "Day 3",
+      "Sprint Focus": "Production Architecture Deep-Dive",
+      "Exact Non-Generic Tasks (What To Do)": "Map 1 real system you built: Data flow, DB choice, caching, failure mode, and what you would redesign at 10x scale.",
+      "Concrete Output / Example Deliverable": "Whiteboard/Excalidraw diagram ready to explain in 5 minutes.",
+      "Daily Quota / Target": "1 Architecture Diagram + Defense"
+    },
+    {
+      "Track / Phase": "Phase 3",
+      "Day": "Day 4",
+      "Sprint Focus": "Build 5-Story 'I-Owned' STAR Bank",
+      "Exact Non-Generic Tasks (What To Do)": "Write 5 crisp STAR stories (Conflict, Outage, Deadline, Trade-off, Mentorship) using 'I' instead of 'we'.",
+      "Concrete Output / Example Deliverable": "Every story ends with a concrete number (% latency, $ saved, SLA).",
+      "Daily Quota / Target": "5 Written STAR Stories"
+    },
+    {
+      "Track / Phase": "Phase 3",
+      "Day": "Day 5",
+      "Sprint Focus": "Full 45-Min Live Mock Panel",
+      "Exact Non-Generic Tasks (What To Do)": "Do a realistic 45-minute live technical mock with a senior peer/mentor under real interview pressure.",
+      "Concrete Output / Example Deliverable": "Written scorecard on code cleanliness, trade-offs, and communication.",
+      "Daily Quota / Target": "1 Full 45-Min Mock Panel"
+    },
+    {
+      "Track / Phase": "Phase 3",
+      "Day": "Day 6",
+      "Sprint Focus": "Domain & Debugging Edge Cases",
+      "Exact Non-Generic Tasks (What To Do)": "Review top 10 production failure scenarios in your stack (e.g., K8s CrashLoop, Spark OOM, LLM hallucination evals).",
+      "Concrete Output / Example Deliverable": "Ready-to-cite real troubleshooting examples for senior panels.",
+      "Daily Quota / Target": "10 Production Scenarios"
+    },
+    {
+      "Track / Phase": "Phase 3",
+      "Day": "Day 7",
+      "Sprint Focus": "Panel Follow-Up & Final Prep",
+      "Exact Non-Generic Tasks (What To Do)": "Send sharp technical follow-up notes after panels; lock readiness for Final Onsite loop (>= 6 Finals / 90d).",
+      "Concrete Output / Example Deliverable": "Zero unanswered technical questions left hanging post-interview.",
+      "Daily Quota / Target": "Ready for Final Loop"
+    },
+    {
+      "Track / Phase": "Phase 4",
+      "Day": "Day 1",
+      "Sprint Focus": "Executive ROI & Business Alignment",
+      "Exact Non-Generic Tasks (What To Do)": "Translate your top 3 technical wins into business outcomes (revenue, retention, cost, compliance) for VP/Director rounds.",
+      "Concrete Output / Example Deliverable": "3 executive 90-second stories with zero low-level jargon.",
+      "Daily Quota / Target": "3 Executive Stories"
+    },
+    {
+      "Track / Phase": "Phase 4",
+      "Day": "Day 2",
+      "Sprint Focus": "Strategic VP Question Bank",
+      "Exact Non-Generic Tasks (What To Do)": "Prepare 5 high-signal questions for Hiring Managers & VPs about 90-day goals, team bottlenecks, and success metrics.",
+      "Concrete Output / Example Deliverable": "Shows senior ownership rather than passive candidate energy.",
+      "Daily Quota / Target": "5 Strategic Questions"
+    },
+    {
+      "Track / Phase": "Phase 4",
+      "Day": "Day 3",
+      "Sprint Focus": "Comp Research & Anchor Range",
+      "Exact Non-Generic Tasks (What To Do)": "Pull P50-P75 base + bonus + equity data (Levels.fyi / H1BGrader) for your target role, level, and metro.",
+      "Concrete Output / Example Deliverable": "Written Walk-Away, Target, and Anchor numbers before any offer call.",
+      "Daily Quota / Target": "Comp Sheet Locked"
+    },
+    {
+      "Track / Phase": "Phase 4",
+      "Day": "Day 4",
+      "Sprint Focus": "Reference & BGV Readiness",
+      "Exact Non-Generic Tasks (What To Do)": "Line up 2 former managers/leads with pre-briefed talking points and verify employment dates match LinkedIn/resume 100%.",
+      "Concrete Output / Example Deliverable": "Zero BGV discrepancies or last-minute reference delays.",
+      "Daily Quota / Target": "2 References Confirmed"
+    },
+    {
+      "Track / Phase": "Phase 4",
+      "Day": "Day 5",
+      "Sprint Focus": "Mock Offer Negotiation Drill",
+      "Exact Non-Generic Tasks (What To Do)": "Role-play 3 counter-offer scenarios (sign-on bonus, base bump, equity refresh, remote flexibility) without sounding adversarial.",
+      "Concrete Output / Example Deliverable": "Exact script: 'Excited to join—if we can get base to $X or add $Y sign-on, I sign today.'",
+      "Daily Quota / Target": "3 Counter Scripts"
+    },
+    {
+      "Track / Phase": "Phase 4",
+      "Day": "Day 6",
+      "Sprint Focus": "Competing Pipeline Acceleration",
+      "Exact Non-Generic Tasks (What To Do)": "Ping active Phase 3/4 recruiters with 'Final stage elsewhere—can we schedule final loop this week?' to create offer leverage.",
+      "Concrete Output / Example Deliverable": "Parallel final rounds create real negotiation leverage.",
+      "Daily Quota / Target": "All active loops accelerated"
+    },
+    {
+      "Track / Phase": "Phase 4",
+      "Day": "Day 7",
+      "Sprint Focus": "Final Offer Audit & Close",
+      "Exact Non-Generic Tasks (What To Do)": "Compare total comp (base + bonus + RSU + benefits + visa/relocation) and close cleanly in writing.",
+      "Concrete Output / Example Deliverable": "Signed written offer at or above Target Comp.",
+      "Daily Quota / Target": "Offer Closed"
+    }
+  ],
+  "roadmap": [
+    {
+      "Horizon": "Days 1-30",
+      "Target Phase Focus": "Phase 1 -> Phase 2",
+      "Strategic Objective": "Fix ATS & Break the 12-Call/Month Floor",
+      "Weekly / Monthly Execution Plan (Non-Generic)": "Week 1: Rebuild 1-column resume + top 15 market JD skills in bullets + LinkedIn Boolean SEO. Weeks 2-4: Run daily <24h Direct ATS batching + 15 HM/alumni DMs/wk + OA immediate follow-ups.",
+      "Channel & Volume Mix": "1,400+ apps (65% Long/Direct ATS, <=35% Easy Apply) + 60 DMs",
+      "Concrete Milestone / Gate": "ATS >= 80; >= 15 Recruiter Calls in Month 1"
+    },
+    {
+      "Horizon": "Days 1-30",
+      "Target Phase Focus": "Visa / OPT Track",
+      "Strategic Objective": "Eliminate Auto-Rejects via Sponsor Filtering",
+      "Weekly / Monthly Execution Plan (Non-Generic)": "Build a 150-company target list from H1BGrader/MyVisaJobs verified sponsors; pitch 29-mo STEM OPT or 15-day H1B transfer upfront on every screen.",
+      "Channel & Volume Mix": "100% of Long/Direct apps sent to verified sponsors",
+      "Concrete Milestone / Gate": "Screen callback rate >= 1.2% on sponsor list"
+    },
+    {
+      "Horizon": "Days 1-30",
+      "Target Phase Focus": "Consultancy / Solo",
+      "Strategic Objective": "Clean Up Bloated Vendor Resume & Own Pipeline",
+      "Weekly / Monthly Execution Plan (Non-Generic)": "Strip un-defendable tools from vendor resume; write 60-sec defense for every remaining project; launch parallel solo corporate ATS tracker.",
+      "Channel & Volume Mix": "75% Solo Direct Corporate ATS + 25% Verified W2",
+      "Concrete Milestone / Gate": "Zero early technical credibility drops"
+    },
+    {
+      "Horizon": "Days 31-60",
+      "Target Phase Focus": "Phase 2 -> Phase 3",
+      "Strategic Objective": "Scale Calls to 36+ & Convert Screens to 16+ Tech",
+      "Weekly / Monthly Execution Plan (Non-Generic)": "Audit Month 1 call conversion: double down on top-2 converting job titles/portals. Lock 60-sec pitch + comp script. Run 2 live coding/SQL/system mocks/wk + build 5 'I-owned' STAR stories.",
+      "Channel & Volume Mix": "1,400+ apps (70% Long/Direct) + 60 DMs + 8 Tech Mocks",
+      "Concrete Milestone / Gate": "Cumulative Calls >= 36; Tech Rounds >= 16"
+    },
+    {
+      "Horizon": "Days 31-60",
+      "Target Phase Focus": "Portfolio & Depth",
+      "Strategic Objective": "Ship 1 Production-Grade Proof Project (If Gap/Junior)",
+      "Weekly / Monthly Execution Plan (Non-Generic)": "Deploy 1 live repo/dashboard solving a real role problem (e.g., RAG eval pipeline, dbt+Snowflake warehouse, K8s Terraform) and pin in LinkedIn Featured.",
+      "Channel & Volume Mix": "1 Live GitHub/Portfolio Asset + 3 LinkedIn Posts",
+      "Concrete Milestone / Gate": "Pin in Featured -> Lift DM/screen pass rate"
+    },
+    {
+      "Horizon": "Days 31-60",
+      "Target Phase Focus": "OA & Screen Fix",
+      "Strategic Objective": "Convert 100% OA Passes into Human Interviews",
+      "Weekly / Monthly Execution Plan (Non-Generic)": "Pair every passed CodeSignal/HackerRank with an immediate recruiter LinkedIn DM + 2-bullet stack match so auto-tests don't sit unreviewed.",
+      "Channel & Volume Mix": "100% OA follow-up within 2 hours of completion",
+      "Concrete Milestone / Gate": "Screen-to-Tech conversion >= 42%"
+    },
+    {
+      "Horizon": "Days 61-90",
+      "Target Phase Focus": "Phase 3 -> Phase 4",
+      "Strategic Objective": "Clear 6+ Final Loops & Negotiate Multiple Offers",
+      "Weekly / Monthly Execution Plan (Non-Generic)": "Keep baseline pipeline warm (1,300+ apps) while shifting 60% of energy to System Design / VP Executive ROI / Comp Negotiation. Accelerate parallel loops to stack competing offers.",
+      "Channel & Volume Mix": "1,300+ apps (4,100+ total 90d) + Competing Final Loops",
+      "Concrete Milestone / Gate": "Final Rounds >= 6; 1-3 Written Offers Closed"
+    },
+    {
+      "Horizon": "Days 61-90",
+      "Target Phase Focus": "Offer Closing",
+      "Strategic Objective": "Maximize Total Comp & Clear BGV Smoothly",
+      "Weekly / Monthly Execution Plan (Non-Generic)": "Use Levels.fyi P75 anchor + competing final loops to negotiate base, sign-on bonus, and RSU refreshers; pre-verify all dates & references before signing.",
+      "Channel & Volume Mix": "Written Counter-Offer + 2 Pre-Briefed Manager Refs",
+      "Concrete Milestone / Gate": "Signed Offer >= Target Comp + Clean BGV"
+    }
+  ]
+}

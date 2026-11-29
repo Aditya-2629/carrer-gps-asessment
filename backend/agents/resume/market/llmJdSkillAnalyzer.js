@@ -370,6 +370,17 @@ export const CORE_ROLE_ANCHORS = {
 
 // In-memory cache for normalized taxonomy terms
 export const TAXONOMY_CANONICAL_CACHE = new Map()
+export const MAX_CACHE_SIZE = 500
+
+export function setTaxonomyCanonicalCache(term, canonical) {
+  const low = String(term || '').toLowerCase().trim()
+  if (!low) return
+  if (!TAXONOMY_CANONICAL_CACHE.has(low) && TAXONOMY_CANONICAL_CACHE.size >= MAX_CACHE_SIZE) {
+    const oldestKey = TAXONOMY_CANONICAL_CACHE.keys().next().value
+    if (oldestKey) TAXONOMY_CANONICAL_CACHE.delete(oldestKey)
+  }
+  TAXONOMY_CANONICAL_CACHE.set(low, canonical)
+}
 
 // Pre-seed known synonyms and noise terms into cache
 Object.entries(CANONICAL_SYNONYMS).forEach(([term, canon]) => {
@@ -525,7 +536,7 @@ export async function normalizeTaxonomyWithLLM(rawTerms = [], timeoutMs = 20000)
     for (const item of items) {
       if (item?.term) {
         const canonical = typeof item.canonical === 'string' ? item.canonical.trim() : ''
-        TAXONOMY_CANONICAL_CACHE.set(item.term.toLowerCase(), canonical)
+        setTaxonomyCanonicalCache(item.term, canonical)
         resultMap.set(item.term, canonical)
       }
     }
@@ -533,7 +544,7 @@ export async function normalizeTaxonomyWithLLM(rawTerms = [], timeoutMs = 20000)
     console.warn('[LlmJdAnalyzer] Step 2 taxonomy normalization failed, falling back to deterministic dictionary:', err.message)
     for (const term of uniqueUncached) {
       const fallback = normalizeCanonicalSkill(term) || ''
-      TAXONOMY_CANONICAL_CACHE.set(term.toLowerCase(), fallback)
+      setTaxonomyCanonicalCache(term, fallback)
       resultMap.set(term, fallback)
     }
   }

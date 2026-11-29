@@ -352,6 +352,17 @@ const startServer = async () => {
       console.log(`Server is currently listening on port ${PORT}`)
     })
 
+    server.on('error', (err) => {
+      if (err.code === 'EADDRINUSE') {
+        console.error(`\n[Server Error] Port ${PORT} is already in use by another process.`)
+        console.error(`To release port ${PORT} on Windows PowerShell, run:`)
+        console.error(`  Get-Process -Id (Get-NetTCPConnection -LocalPort ${PORT}).OwningProcess | Stop-Process -Force\n`)
+      } else {
+        console.error('[Server Error]', err)
+      }
+      process.exit(1)
+    })
+
     // Graceful Shutdown on SIGTERM (Render/Kubernetes) and SIGINT (Ctrl+C)
     const shutdown = async (signal) => {
       console.log(`\n[Server] Received ${signal}. Initiating graceful shutdown...`)

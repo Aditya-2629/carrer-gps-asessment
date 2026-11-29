@@ -9,6 +9,7 @@
  */
 
 import mongoose from 'mongoose'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import LlmCallLog from '../models/LlmCallLog.js'
 import User from '../models/User.js'
 import AppSettings, { getGlobalSettings } from '../models/AppSettings.js'
@@ -136,8 +137,52 @@ export class CostTracker {
     this.runs = new Map() // reqId -> Array<Record>
     this.runUserMap = new Map() // runId -> userId
     this.runSessionMap = new Map() // runId -> sessionId
+    this.als = new AsyncLocalStorage()
     this.activeRunId = null
     this.maxRuns = maxRuns
+  }
+
+  /**
+   * Runs an asynchronous or synchronous function within an AsyncLocalStorage context
+   * so concurrent candidate pipeline runs never clobber each other's runId/userId.
+   *
+   * @param {Object} context
+   * @param {string} context.runId
+   * @param {string} [context.userId]
+   * @param {string} [context.sessionId]
+   * @param {Function} fn
+   * @returns {*}
+   */
+  runWithContext({ runId, userId = null, sessionId = null }, fn) {
+    const cleanRunId = runId ? String(runId) : null
+    const cleanUserId = userId ? String(userId) : null
+    const cleanSessionId = sessionId && typeof sessionId === 'string' ? sessionId.trim().slice(0, 128) : null
+
+    if (cleanRunId) {
+      this._ensureRunCapacity(cleanRunId)
+      if (cleanUserId && mongoose.Types.ObjectId.isValid(cleanUserId)) {
+        this.runUserMap.set(cleanRunId, cleanUserId)
+      }
+      if (cleanSessionId) {
+        this.runSessionMap.set(cleanRunId, cleanSessionId)
+      }
+    }
+
+    const store = {
+      runId: cleanRunId,
+      userId: cleanUserId,
+      sessionId: cleanSessionId,
+    }
+
+    return this.als.run(store, fn)
+  }
+
+  /**
+   * Returns the current AsyncLocalStorage context store if present.
+   * @returns {{ runId: string|null, userId: string|null, sessionId: string|null }|null}
+   */
+  getActiveContext() {
+    return this.als.getStore() || null
   }
 
   /**
@@ -167,6 +212,12 @@ export class CostTracker {
    */
   setActiveRunId(runId, userId = null, sessionId = null) {
     if (runId && typeof runId === 'string') {
+      const store = this.als.getStore()
+      if (store) {
+        store.runId = runId
+        if (userId) store.userId = String(userId)
+        if (sessionId) store.sessionId = String(sessionId)
+      }
       this.activeRunId = runId
       if (userId && mongoose.Types.ObjectId.isValid(String(userId))) {
         this.runUserMap.set(runId, String(userId))
@@ -180,6 +231,10 @@ export class CostTracker {
   _resolveUserId(explicitUserId, resolvedReqId) {
     if (explicitUserId && mongoose.Types.ObjectId.isValid(String(explicitUserId))) {
       return String(explicitUserId)
+    }
+    const store = this.als.getStore()
+    if (store?.userId && mongoose.Types.ObjectId.isValid(String(store.userId))) {
+      return String(store.userId)
     }
     if (resolvedReqId && this.runUserMap.has(resolvedReqId)) {
       return this.runUserMap.get(resolvedReqId)
@@ -298,11 +353,12 @@ export class CostTracker {
   }
 
   /**
-   * Gets the currently active run ID.
+   * Gets the currently active run ID. Prioritizes the current AsyncLocalStorage store if present.
    * @returns {string|null}
    */
   getActiveRunId() {
-    return this.activeRunId
+    const store = this.als.getStore()
+    return store?.runId || this.activeRunId || null
   }
 
   /**
@@ -366,8 +422,9 @@ export class CostTracker {
     costError = null,
   } = {}) {
     try {
+      const store = this.als.getStore()
       const explicitRunId = runId || (reqId && !String(reqId).startsWith('span_') ? reqId : null)
-      const resolvedReqId = explicitRunId || this.activeRunId || reqId || 'default_run'
+      const resolvedReqId = explicitRunId || store?.runId || this.activeRunId || reqId || 'default_run'
       const pTokens = Math.max(0, parseInt(promptTokens, 10) || 0)
       const cTokens = Math.max(0, parseInt(completionTokens, 10) || 0)
       const totalTokens = pTokens + cTokens
@@ -470,8 +527,9 @@ export class CostTracker {
     costUsd = null,
   } = {}) {
     try {
+      const store = this.als.getStore()
       const explicitRunId = runId || (reqId && !String(reqId).startsWith('span_') ? reqId : null)
-      const resolvedReqId = explicitRunId || this.activeRunId || reqId || 'default_run'
+      const resolvedReqId = explicitRunId || store?.runId || this.activeRunId || reqId || 'default_run'
       const finalCostUsd = typeof costUsd === 'number' && costUsd >= 0 ? costUsd : 0
 
       const usdToInr = parseFloat(process.env.USD_TO_INR_RATE) || _latestEffectiveRate || this.pricing.usd_to_inr || 94
@@ -526,7 +584,8 @@ export class CostTracker {
    * @returns {Object}
    */
   getRunSummary(reqId = null) {
-    const targetReqId = reqId || this.activeRunId || 'default_run'
+    const store = this.als.getStore()
+    const targetReqId = reqId || store?.runId || this.activeRunId || 'default_run'
     const records = this.runs.get(targetReqId) || []
 
     let totalPromptTokens = 0
@@ -638,9 +697,15 @@ export class CostTracker {
   reset(reqId = null) {
     if (reqId) {
       this.runs.delete(reqId)
+      this.runUserMap.delete(reqId)
+      this.runSessionMap.delete(reqId)
       if (this.activeRunId === reqId) this.activeRunId = null
+      const store = this.als.getStore()
+      if (store && store.runId === reqId) store.runId = null
     } else {
       this.runs.clear()
+      this.runUserMap.clear()
+      this.runSessionMap.clear()
       this.activeRunId = null
     }
   }

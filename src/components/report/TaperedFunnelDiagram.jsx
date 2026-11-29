@@ -118,16 +118,16 @@ export default function TaperedFunnelDiagram({
         name: 'Applications',
         shortName: 'Apps',
         count: applications,
-        unit: 'sent / month',
+        unit: 'sent (90d)',
         icon: PaperPlaneTilt,
         stepLabel: '100% baseline',
         conversionNote: 'Outbound applications volume',
-        targetLabel: '30–60 apps / mo recommended',
+        targetLabel: 'Target: ≥ 4,000 apps (90d)',
         color: '#15803D', // Stage 1: Forest Green
         gradient: ['#15803D', '#166534'],
-        isBottleneck: phaseId === 1 && numScreenRate < 5.0,
+        isBottleneck: phaseId === 1,
         diagnosis:
-          'Top of funnel volume. Increasing keyword alignment and targeted applications multiplies all downstream interviews.',
+          'Top of funnel volume and ATS alignment. Shifting away from Easy Apply (<40%) to direct company portals (>=60%) multiplies recruiter screening calls.',
       },
       {
         id: 'screens',
@@ -138,14 +138,14 @@ export default function TaperedFunnelDiagram({
         unit: 'recruiter calls',
         icon: PhoneCall,
         stepLabel: `${screenRate}% callback`,
-        conversionNote: `Callback rate from applications (${screens}/${applications.toLocaleString()})`,
-        targetLabel: 'Target: ≥ 5.0% ATS bar',
-        targetNum: 5.0,
+        conversionNote: `Screening calls (${screens}/${applications.toLocaleString()})`,
+        targetLabel: 'Target: ≥ 36 calls (90d)',
+        targetNum: 36,
         color: '#16A34A', // Stage 2: Vibrant Green
         gradient: ['#16A34A', '#15803D'],
-        isBottleneck: phaseId === 1 || (phaseId === 2 && numScreenRate < 5.0),
+        isBottleneck: phaseId === 2,
         diagnosis:
-          'Initial recruiter phone & video screens. A callback rate below 5.0% points to ATS keyword misses or generic headline positioning.',
+          'Initial recruiter phone & video screens. Converting screens into technical rounds requires a 60-second verbal pitch and role alignment.',
       },
       {
         id: 'tech',
@@ -157,13 +157,13 @@ export default function TaperedFunnelDiagram({
         icon: Code,
         stepLabel: `${techRate}% pass rate`,
         conversionNote: `Panel pass rate (${technicalRounds} rounds reached)`,
-        targetLabel: 'Target: ≥ 40% panel pass',
-        targetNum: 40,
+        targetLabel: 'Target: ≥ 16 rounds (90d)',
+        targetNum: 16,
         color: '#10B981', // Stage 3: Emerald
         gradient: ['#10B981', '#059669'],
         isBottleneck: phaseId === 3,
         diagnosis:
-          'Live coding, system design & technical assessments. Below 40% indicates interview defense script or architectural storytelling gaps.',
+          'Live coding, system design & technical assessments. Reaching 16+ technical rounds and converting to finals requires structured trade-off defense.',
       },
       {
         id: 'offers',
@@ -175,13 +175,13 @@ export default function TaperedFunnelDiagram({
         icon: Trophy,
         stepLabel: `${offerRate}% offer rate`,
         conversionNote: `Final-to-offer rate (${offers} offer${offers === 1 ? '' : 's'})`,
-        targetLabel: 'Target: ≥ 30% closing',
-        targetNum: 30,
+        targetLabel: 'Target: ≥ 6 finals → Offer',
+        targetNum: 6,
         color: '#0D9488', // Stage 4: Teal-Emerald
         gradient: ['#0D9488', '#0F766E'],
-        isBottleneck: phaseId === 4 || phaseId === 5,
+        isBottleneck: phaseId === 4,
         diagnosis:
-          'Final loops to formal offer letters. Below 30% indicates executive closing friction, culture fit nuances, or negotiation stalls.',
+          'Final loops to formal offer letters. Converting final rounds requires executive alignment, 30-60-90 day impact framing, and smart negotiation.',
       },
     ]
   }, [applications, screens, technicalRounds, offers, phaseId, screenRate, techRate, offerRate])
