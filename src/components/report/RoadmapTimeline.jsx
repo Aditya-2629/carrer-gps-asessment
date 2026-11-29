@@ -62,6 +62,11 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
         title: 'Target Keyword & Competency Audit',
         tag: 'ATS Keywords',
         action: `Audit current resume against top 10 target ${targetRole} job descriptions to isolate missing high-demand tools (${topSkills}).`,
+        steps: [
+          `Audit current resume against top 10 target ${targetRole} job descriptions to isolate missing high-demand tools (${topSkills}).`,
+          'Strip out all multi-column text tables, visual rating bars, and graphics, converting to a clean single-column ATS layout.',
+          'Run the updated document through plain-text parsers to confirm titles and core competency sections extract cleanly.'
+        ],
         deliverable: '10-JD Keyword Frequency Matrix with priority missing tools highlighted.',
         metricTarget: '5-8 high-yield keywords identified',
       },
@@ -70,6 +75,11 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
         title: 'Google XYZ Bullet Restructuring',
         tag: 'XYZ Metrics',
         action: 'Rewrite top 4 work experience bullets into Accomplished [X] as measured by [Y] by doing [Z] syntax with hard production numbers.',
+        steps: [
+          'Rewrite top 4 work experience bullets using the Google XYZ formula: Accomplished [X], measured by [Y], by doing [Z].',
+          'Embed verified production metrics, query runtime speedups, or dollar cost savings into your latest role description.',
+          'Replace passive phrases like "worked on" with active engineering outcome verbs like "architected", "deployed", or "automated".'
+        ],
         deliverable: '4 restructured bullets with verified production metrics.',
         metricTarget: '100% rewritten bullets quantified ($ or %)',
       },
@@ -78,6 +88,11 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
         title: 'Single-Column ATS Layout Calibration',
         tag: 'Formatting',
         action: 'Export resume into clean single-column format with zero multi-column tables, text boxes, or graphical headers.',
+        steps: [
+          'Export resume into clean single-column format with zero multi-column tables, text boxes, or graphical headers.',
+          `Weave secondary technical competencies directly into project descriptions rather than leaving them isolated in keyword lists.`,
+          'Verify that primary technical keywords appear at least 2 to 3 times across experience descriptions for ATS frequency weighting.'
+        ],
         deliverable: 'Plain-text parseable ATS-compliant resume document.',
         metricTarget: 'Zero ATS parsing errors',
       },
@@ -86,6 +101,11 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
         title: 'LinkedIn Recruiter SEO Alignment',
         tag: 'LinkedIn SEO',
         action: `Update headline with 3 exact industry keywords for ${targetRole} and weave ${topSkills} naturally into About and Skills sections.`,
+        steps: [
+          `Update your LinkedIn headline with 3 exact industry keywords for ${targetRole} to boost recruiter search rankings.`,
+          `Write a 3-paragraph About summary highlighting your total years of experience, core technical stack, and measurable career outcomes.`,
+          'Pin 2 featured case studies or architecture teardowns to your profile with public repository or dashboard walkthrough links.'
+        ],
         deliverable: 'Updated 15-20 word searchable headline + 50 prioritized skills.',
         metricTarget: 'Search appearance lift within 7 days',
       },
@@ -94,6 +114,11 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
         title: 'Outbound Sourcing Account List',
         tag: 'Outbound Sourcing',
         action: 'Build a targeted list of 25 companies actively hiring in your domain using LinkedIn Search & Apollo.',
+        steps: [
+          'Build a targeted list of 25 companies actively hiring in your domain using LinkedIn Search & Apollo.',
+          'Identify 2 hiring managers, engineering directors, or lead recruiters per target company and record verified profile URLs.',
+          'Filter out third-party staffing agencies and dead job postings to focus exclusively on direct corporate teams.'
+        ],
         deliverable: '25-Company target outreach tracker with verified manager names.',
         metricTarget: '25 engineering leads identified',
       },
@@ -102,6 +127,11 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
         title: 'Tailored Portal Application Sprint',
         tag: 'Portal Sprint',
         action: 'Submit 10 customized applications directly via company ATS portals with tailored cover notes instead of Easy Apply blasts.',
+        steps: [
+          'Stop submitting quick one-click Easy Apply applications and redirect 70% of outbound volume to direct corporate ATS portals.',
+          'Submit 10 customized applications directly through company career portals within 24 hours of job postings going live.',
+          'Send 5 concise, 50-word direct messages to hiring managers referencing the specific job requisition ID and your core domain expertise.'
+        ],
         deliverable: '10 documented applications logged with timestamped URLs.',
         metricTarget: '10 direct ATS submissions',
       },
@@ -110,6 +140,11 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
         title: 'Weekly Funnel Calibration & Review',
         tag: 'Funnel Calibration',
         action: 'Analyze Week 1 response rates, log profile views, and prepare follow-up touches for submitted applications.',
+        steps: [
+          'Analyze Week 1 response rates to calculate callback velocity from direct corporate ATS submissions versus general job boards.',
+          'Send polite 5-day follow-up messages to recruiters and engineering managers who reviewed your profile or opened outreach.',
+          'Calibrate next week\'s application pipeline by doubling down on top-performing employer tiers and refining outreach notes.'
+        ],
         deliverable: 'Weekly conversion report & 7-day outbound follow-up calendar.',
         metricTarget: `Screen callback rate target >= ${targetCallbackRate}%`,
       },
@@ -121,6 +156,11 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
         title: '60-Second Verbal Elevator Pitch',
         tag: 'Elevator Pitch',
         action: `Script and rehearse a crisp 60-second verbal pitch highlighting your target positioning in ${targetRole} and architectural scale.`,
+        steps: [
+          `Script and rehearse a crisp 60-second verbal pitch highlighting your target positioning in ${targetRole} and architectural scale.`,
+          'Record yourself delivering the pitch out loud and trim verbal filler phrases, keeping the total spoken length under 85 words.',
+          'Anchor the narrative around a flagship technical achievement to immediately establish credible engineering depth.'
+        ],
         deliverable: 'Recorded audio/video rehearsal of 60-second elevator story.',
         metricTarget: '<75 words, zero filler phrases',
       },
@@ -129,6 +169,11 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
         title: 'Compensation & Leveling Alignment Sheet',
         tag: 'Comp Defense',
         action: `Benchmark total compensation bands (base, bonus, equity) on Levels.fyi for ${targetRole} to prevent screening disqualification.`,
+        steps: [
+          `Benchmark total compensation bands (base, bonus, equity) on Levels.fyi for ${targetRole} to prevent screening disqualification.`,
+          'Script a neutral compensation answer for initial recruiter calls: "I am targeting competitive market rates for senior roles, currently $X–$Y base."',
+          'Rehearse deflecting early compensation anchors so you maintain full bargaining room for later final round negotiations.'
+        ],
         deliverable: '1-page market compensation cheat sheet with scripted salary response.',
         metricTarget: 'Scripted compensation guardrail',
       },
@@ -137,6 +182,11 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
         title: 'Top 5 Behavioral STAR Stories',
         tag: 'Behavioral STAR',
         action: 'Draft 5 structured STAR (Situation, Task, Action, Result) stories focusing on cross-functional alignment and system trade-offs.',
+        steps: [
+          'Draft 5 structured STAR (Situation, Task, Action, Result) stories focusing on difficult production bugs, outages, and cross-functional trade-offs.',
+          'Shift all story narratives from team-level "we" statements to explicit personal actions ("I diagnosed the bottleneck", "I rewrote the query").',
+          'Ensure every STAR story concludes with a concrete business outcome, such as latency reduction or cost efficiency.'
+        ],
         deliverable: '5 STAR story cards with quantified business impact.',
         metricTarget: '5 verified STAR story cards',
       },
@@ -145,6 +195,11 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
         title: 'Recruiter Screening Mock Rehearsal',
         tag: 'Screening Mock',
         action: 'Execute a timed 15-minute mock recruiter phone screen focusing on conversational cadence and confident delivery.',
+        steps: [
+          'Execute a timed 15-minute mock recruiter phone screen focusing on conversational cadence and confident delivery.',
+          'Practice crisp answers for "why are you looking to leave your current role" emphasizing growth and technical scope.',
+          'Conduct a recorded mock screening session with a peer or mentor to calibrate pacing, tone, and technical clarity.'
+        ],
         deliverable: 'Self-evaluation score sheet against standard recruiter scorecard.',
         metricTarget: 'Pass >= 80% on rubric',
       },
@@ -153,6 +208,11 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
         title: 'Technical Scope & Scale Deep Dive',
         tag: 'Scale Defense',
         action: `Prepare concrete explanations for data volume, query latency, or throughput metrics handled in primary projects using ${topSkills}.`,
+        steps: [
+          `Prepare concrete explanations for data volume, query latency, or throughput metrics handled in primary projects using ${topSkills}.`,
+          'Draft a 1-page architecture diagram of your flagship project showing data flow, component boundaries, and storage choices.',
+          'Prepare 3 specific trade-off justifications explaining why you selected your primary stack over alternative frameworks.'
+        ],
         deliverable: 'System scale & complexity reference sheet.',
         metricTarget: 'Clear mastery of request rates & SLAs',
       },
@@ -161,6 +221,11 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
         title: 'Active Pipeline Multi-Threading',
         tag: 'Multi-Threading',
         action: 'Directly message 8 engineering leads at companies where you have open applications with a 50-word note on recent technical work.',
+        steps: [
+          'Directly message 8 engineering leads at companies where you have open applications with a 50-word note on recent technical work.',
+          'Prepare 3 insightful questions to ask interviewers regarding team technical debt, release cadence, and engineering roadmap priorities.',
+          'Send a same-day follow-up email after every screening conversation reiterating excitement and referencing a technical discussion point.'
+        ],
         deliverable: '8 personalized outreach messages sent to hiring managers.',
         metricTarget: '1-2 direct hiring manager responses',
       },
@@ -169,6 +234,11 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
         title: 'Conversion Audit & Week 2 Strategy',
         tag: 'Conversion Audit',
         action: 'Evaluate screen-to-technical pass rate and calibrate answers for upcoming phone screens.',
+        steps: [
+          'Evaluate screen-to-technical pass rate to identify any specific drop-off questions or friction points in live calls.',
+          'Refine your verbal pitch and STAR story bank based on real feedback received during live recruiter conversations.',
+          'Set up next week\'s interview calendar and lock in dedicated preparation blocks for upcoming technical assessment rounds.'
+        ],
         deliverable: 'Updated screening answer ledger & interview schedule.',
         metricTarget: 'Screen-to-tech conversion >= 60%',
       },
@@ -180,6 +250,11 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
         title: 'Core Technical Assessment Drill',
         tag: 'Technical Drill',
         action: `Complete 3 timed problem-solving sets covering core algorithms, system design, or data modeling relevant to ${targetRole}.`,
+        steps: [
+          `Complete 3 timed problem-solving sets covering core algorithms, system design, or data modeling relevant to ${targetRole}.`,
+          'Set a strict 20-minute timer and solve medium-difficulty problems without consulting documentation or autocomplete.',
+          'Write out test cases covering edge cases (null inputs, empty arrays, scale boundaries) before starting actual implementation.'
+        ],
         deliverable: 'Documented code solutions with time/space complexity analysis.',
         metricTarget: 'Complete within 35 min with clean tests',
       },
@@ -188,6 +263,11 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
         title: 'Primary Project Architecture Blueprint',
         tag: 'Architecture Blueprint',
         action: 'Draft a 1-page system architecture diagram for your flagship project outlining components, API contracts, and trade-offs.',
+        steps: [
+          'Draft a 1-page system architecture diagram for your flagship project outlining components, API contracts, and trade-offs.',
+          'Document trade-offs between SQL versus NoSQL storage for high-concurrency read-heavy versus write-heavy workloads.',
+          'Rehearse explaining distributed failure scenarios, such as network partitions, cache stampedes, and database failover.'
+        ],
         deliverable: '1-page system architecture diagram (draw.io or Excalidraw).',
         metricTarget: 'Ready to present visually in <3 minutes',
       },
@@ -196,6 +276,11 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
         title: 'Live Technical Verbalization Rehearsal',
         tag: 'Live Verbalization',
         action: 'Conduct a recorded mock technical interview speaking your reasoning and trade-offs out loud before typing any code.',
+        steps: [
+          'Conduct a recorded mock technical interview speaking your reasoning and trade-offs out loud before typing any code.',
+          'Analyze the Big-O time and space complexity for each solution and explain potential optimization paths out loud.',
+          'Refactor code into production-grade modular functions with clear input contracts and exception handling.'
+        ],
         deliverable: 'Recorded 45-minute technical mock session with self-critique notes.',
         metricTarget: 'Zero silent pauses (>15s) in live coding',
       },
@@ -204,6 +289,11 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
         title: 'Failure Mode & Edge Case Defense',
         tag: 'Incident Defense',
         action: 'Document 3 critical production failure scenarios and debugging post-mortems you owned, articulating root causes.',
+        steps: [
+          'Document 3 critical production failure scenarios and debugging post-mortems you owned, articulating root causes.',
+          'Gather detailed feedback on communication pacing, edge-case coverage, and how well you handled ambiguous requirements.',
+          'Review recordings to eliminate verbal crutches and improve structured step-by-step reasoning.'
+        ],
         deliverable: '3 production debugging / incident post-mortem cards.',
         metricTarget: 'Clear observability & recovery metrics',
       },
@@ -212,6 +302,11 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
         title: 'Domain Deep-Dive Drill',
         tag: 'Domain Deep Dive',
         action: `Practice technical deep dives into ${topSkills}: latency optimization, caching strategies, and concurrency patterns.`,
+        steps: [
+          `Practice technical deep dives into ${topSkills}: latency optimization, caching strategies, and concurrency patterns.`,
+          'Prepare talking points on how you monitored production services using Prometheus, Datadog, or CloudWatch metrics.',
+          'Draft a concise summary of a major production outage you resolved, detailing root cause analysis and permanent remediation.'
+        ],
         deliverable: 'Technical deep-dive notes on 5 core architectural trade-offs.',
         metricTarget: '>= 2 architectural trade-offs articulated',
       },
@@ -220,6 +315,11 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
         title: 'Peer / Senior Mock Interview',
         tag: 'Panel Mock',
         action: 'Schedule and execute a 60-minute mock technical screen with a senior engineer or mentor focusing on panel questions.',
+        steps: [
+          'Schedule and execute a 60-minute mock technical screen with a senior engineer or mentor focusing on panel questions.',
+          'Prepare answers for deep technical probes regarding memory management, concurrency control, and API rate limiting.',
+          'Document 3 architectural mistakes made during early iterations and how you redesigned the system for better resilience.'
+        ],
         deliverable: 'Objective feedback rubric with targeted remediation items.',
         metricTarget: 'Panel pass score >= 75%',
       },
@@ -228,6 +328,11 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
         title: 'Panel Readiness Calibration',
         tag: 'Panel Readiness',
         action: 'Synthesize all technical mock feedback into a final pre-interview checklist for upcoming loops.',
+        steps: [
+          'Synthesize all technical mock feedback into a final pre-interview checklist for upcoming loops.',
+          'Update your personal technical interview cheat sheet with recurring algorithmic patterns and system design formulas.',
+          'Plan next week\'s study schedule targeting your weakest technical domain competencies.'
+        ],
         deliverable: 'Pre-interview technical readiness checklist.',
         metricTarget: `Technical round pass rate target >= ${targetScreenToTech}%`,
       },
@@ -547,9 +652,44 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId = 2, onNav
                     {item.title}
                   </h4>
 
-                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed font-normal">
-                    {item.action}
-                  </p>
+                  {(() => {
+                    const rawSteps = item.steps || item.actions || item.bullets || (
+                      typeof item.action === 'string' && item.action.includes('. ')
+                        ? item.action.split(/(?<=\.)\s+/).filter(Boolean)
+                        : null
+                    )
+                    const stepsList = Array.isArray(rawSteps) && rawSteps.length > 0 ? rawSteps : [item.action]
+
+                    return (
+                      <div className="space-y-2 pt-0.5">
+                        {stepsList.length > 1 ? (
+                          <ul className="space-y-1.5 list-none pl-0">
+                            {stepsList.map((step, sIdx) => (
+                              <li key={sIdx} className="text-xs text-[var(--text-secondary)] flex items-start gap-2 leading-relaxed font-normal">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0 mt-1.5" />
+                                <span>{step}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="text-xs text-[var(--text-secondary)] leading-relaxed font-normal">
+                            {item.action}
+                          </p>
+                        )}
+
+                        {item.exampleScript && (
+                          <div className="p-2.5 rounded-lg bg-[var(--surface-sunken)] border border-[var(--border-subtle)] space-y-1 text-xs">
+                            <span className="text-[10px] font-mono font-semibold text-emerald-700 dark:text-emerald-400 block">
+                              Tactical Example Script:
+                            </span>
+                            <p className="text-[11px] font-mono text-[var(--text-primary)] leading-relaxed">
+                              "{item.exampleScript}"
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })()}
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-default)] text-xs font-mono">

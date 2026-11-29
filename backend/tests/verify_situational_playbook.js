@@ -58,11 +58,22 @@ assert.ok(matchedIdsA.includes('SIT-18'), 'Must match SIT-18 (Phase 1 stuck)')
 assert.equal(planA.sevenDayQuickPlan.length, 7, 'Case A must have 7 daily sprint tasks')
 assert.equal(planA.sevenDayQuickPlan[0].title, 'ATS Parse & Keyword Repair', 'Day 1 should focus on ATS Parse & Keyword Repair')
 assert.ok(planA.sevenDayQuickPlan[0].action.includes('1-column'), 'Day 1 action should specify 1-column layout')
+for (let i = 0; i < 7; i++) {
+  assert.equal(planA.sevenDayQuickPlan[i].steps.length, 3, `Case A Day ${i + 1} must have exactly 3 bulleted steps`)
+}
+
+assert.equal(planA.priorityActions.length, 3, 'Case A must have exactly 3 priority actions')
+for (let i = 0; i < 3; i++) {
+  assert.equal(planA.priorityActions[i].steps.length, 3, `Case A Priority Action ${i + 1} must have exactly 3 bulleted steps`)
+}
 
 assert.equal(planA.milestonePathway.length, 3, 'Case A must have 3 milestone cards')
+for (let i = 0; i < 3; i++) {
+  assert.ok(planA.milestonePathway[i].actions.length >= 3, `Case A Milestone ${i + 1} must have at least 3 bulleted actions`)
+}
 assert.equal(planA.milestonePathway[0].phaseFocus, 'Visa / OPT Track', 'Case A 30-day milestone should be Visa / OPT Track')
 assert.ok(planA.milestonePathway[0].stage.includes('Eliminate Auto-Rejects'), '30-day stage should address sponsor filtering')
-console.log('✔ Case A verified successfully')
+console.log('✔ Case A verified successfully (3 bullets per card confirmed)')
 
 // 3. Test Profile B: H1B / Senior Backend Engineer / Phase 2 / Screen Drop
 console.log('\n--- Testing Case B: H1B Senior Backend Engineer (Phase 2) ---')
@@ -101,8 +112,15 @@ assert.ok(matchedIdsB.includes('SIT-22'), 'Must match SIT-22 (Intro pitch strugg
 
 assert.equal(planB.sevenDayQuickPlan.length, 7)
 assert.equal(planB.sevenDayQuickPlan[0].title, 'Script 60-Second Recruiter Pitch', 'Case B Day 1 should focus on 60-second pitch')
+for (let i = 0; i < 7; i++) {
+  assert.equal(planB.sevenDayQuickPlan[i].steps.length, 3, `Case B Day ${i + 1} must have exactly 3 bulleted steps`)
+}
+assert.equal(planB.priorityActions.length, 3, 'Case B must have exactly 3 priority actions')
+for (let i = 0; i < 3; i++) {
+  assert.equal(planB.priorityActions[i].steps.length, 3, `Case B Priority Action ${i + 1} must have exactly 3 bulleted steps`)
+}
 assert.ok(planB.recruiterVerdict.includes('H1B'), 'Verdict must address H1B visa transfer')
-console.log('✔ Case B verified successfully')
+console.log('✔ Case B verified successfully (3 bullets per card confirmed)')
 
 // 4. Test Profile C: US Citizen / Principal Product Manager / Phase 4 / Final Round Drop
 console.log('\n--- Testing Case C: US Citizen Principal Product Manager (Phase 4) ---')
@@ -138,8 +156,15 @@ assert.ok(matchedIdsC.includes('SIT-07'), 'Must match SIT-07 (Senior 6-8+ YOE)')
 
 assert.equal(planC.sevenDayQuickPlan.length, 7)
 assert.equal(planC.sevenDayQuickPlan[0].title, 'Executive ROI & Business Alignment', 'Case C Day 1 should focus on Executive ROI & Business Alignment')
+for (let i = 0; i < 7; i++) {
+  assert.equal(planC.sevenDayQuickPlan[i].steps.length, 3, `Case C Day ${i + 1} must have exactly 3 bulleted steps`)
+}
+assert.equal(planC.priorityActions.length, 3, 'Case C must have exactly 3 priority actions')
+for (let i = 0; i < 3; i++) {
+  assert.equal(planC.priorityActions[i].steps.length, 3, `Case C Priority Action ${i + 1} must have exactly 3 bulleted steps`)
+}
 assert.equal(planC.milestonePathway[2].phaseFocus, 'Offer Closing', 'Case C 90d milestone should focus on Offer Closing')
-console.log('✔ Case C verified successfully')
+console.log('✔ Case C verified successfully (3 bullets per card confirmed)')
 
 // 5. Verify Distinction Across All 3 Profiles
 console.log('\n--- Verifying Profile Distinction ---')
@@ -159,6 +184,15 @@ const allTexts = [
   ...planA.sevenDayQuickPlan.map(s => s.action),
   ...planB.sevenDayQuickPlan.map(s => s.action),
   ...planC.sevenDayQuickPlan.map(s => s.action),
+  ...planA.sevenDayQuickPlan.flatMap(s => s.steps || []),
+  ...planB.sevenDayQuickPlan.flatMap(s => s.steps || []),
+  ...planC.sevenDayQuickPlan.flatMap(s => s.steps || []),
+  ...planA.priorityActions.flatMap(a => a.steps || []),
+  ...planB.priorityActions.flatMap(a => a.steps || []),
+  ...planC.priorityActions.flatMap(a => a.steps || []),
+  ...planA.milestonePathway.flatMap(m => m.actions || []),
+  ...planB.milestonePathway.flatMap(m => m.actions || []),
+  ...planC.milestonePathway.flatMap(m => m.actions || []),
 ]
 
 for (const text of allTexts) {

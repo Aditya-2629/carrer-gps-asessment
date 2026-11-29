@@ -224,8 +224,9 @@ CANDIDATE-SPECIFIC REQUIREMENTS:
 1. recruiterVerdict: Synthesize an executive 2-3 sentence recruiter diagnostic explaining why the candidate is getting screened out or stalled, directly addressing their funnel numbers, 90-day phase (${funnelDiagnosis.phase}: ${funnelDiagnosis.phaseName}), and unquantified bullets.
 2. booleanSearchString: Provide an exact LinkedIn boolean query targeting relevant hiring managers for ${targetRole} combined with candidate core skills.
 3. coldOutreachScript: A ready-to-send 3-line outreach DM (under 45 words) tailored to candidate's targetRole, recent company, and top win.
-4. sevenDayQuickPlan: 7 days of deep, problem-specific tasks. Each day's "action" MUST be 35-55 words (2-3 concrete sentences) naming the candidate's exact missing skills, unverified skills-only tools, weak resume bullets/summary gaps, or LinkedIn sections to fix, exact daily execution steps, a concrete "deliverable", and a measurable "metricTarget".
-5. milestonePathway: 30, 60, and 90-day connected milestones. Each milestone MUST be 45-70 words total across "goal" + 2-3 specific problem-calibrated "actions" tied directly to the candidate's bottleneck phase and funnel math, plus a clear "successSignal" KPI.
+4. priorityActions: Exactly 3 high-ROI prioritized actions. Each action MUST have a "title", "category", "whyItMatters", "whatToDo", and a "steps" array containing EXACTLY 3 distinct, non-generic bullet points (20-35 words each) naming exact tools, metrics, or execution steps.
+5. sevenDayQuickPlan: 7 days of deep, problem-specific tasks. Each day MUST have a "title", an "action" summary, a "steps" array containing EXACTLY 3 distinct, non-generic bullet points (20-35 words each) naming exact skills, resume bullets, or LinkedIn sections to fix, a concrete "deliverable", and a measurable "metricTarget".
+6. milestonePathway: 30, 60, and 90-day connected milestones. Each milestone MUST have a "goal" + an "actions" array of at least 3 specific problem-calibrated bullet points (20-35 words each) tied directly to the candidate's bottleneck phase and funnel math, plus a clear "successSignal" KPI.
 Respond in STRICT JSON format matching the schema provided.`
 
   const userPrompt = `CANDIDATE DIAGNOSTIC CONTEXT:
@@ -262,15 +263,35 @@ OUTPUT JSON SCHEMA:
   "recruiterVerdict": "2-3 crisp sentences diagnosing the candidate's exact screening bottleneck based on funnel numbers and unquantified bullets",
   "booleanSearchString": "LinkedIn boolean query targeting hiring managers (e.g. (\\"Engineering Manager\\" OR \\"Director of Engineering\\") AND (\\"Software Engineer\\") AND (\\"Python\\" OR \\"AWS\\"))",
   "coldOutreachScript": "Under 45-word 3-line DM referencing recent company and top achievement",
+  "priorityActions": [
+    {
+      "title": "Action title (e.g. Quantify Top 5 Resume Bullets with Domain Metric Proof)",
+      "category": "Resume Achievement Calibration",
+      "whyItMatters": "Recruiters scan applications in under 10 seconds...",
+      "whatToDo": "Rewrite top 5 achievement bullets using Google XYZ syntax...",
+      "steps": [
+        "Concrete step 1 naming exact tools, metrics, or execution steps (20-35 words)",
+        "Concrete step 2 (20-35 words)",
+        "Concrete step 3 (20-35 words)"
+      ],
+      "resourceTool": "Crafture XYZ Achievement Formatter",
+      "duration": "2–3 hours",
+      "successMetric": "100% of top role bullets contain verified hard numbers"
+    }
+  ],
   "sevenDayQuickPlan": [
     {
       "day": 1,
       "title": "Short punchy day title (e.g. Target Keyword & Competency Audit)",
-      "action": "35-55 words (2-3 concrete sentences) naming exact skills, resume bullets, or LinkedIn sections to fix and exact execution steps",
+      "action": "Summary of today's execution",
+      "steps": [
+        "Concrete step 1 (20-35 words)",
+        "Concrete step 2 (20-35 words)",
+        "Concrete step 3 (20-35 words)"
+      ],
       "deliverable": "Tangible artifact produced today",
       "metricTarget": "Measurable benchmark or quantifiable goal"
-    },
-    ... Day 2 through Day 7
+    }
   ],
   "milestonePathway": [
     {
@@ -372,11 +393,17 @@ OUTPUT JSON SCHEMA:
       parsed.milestonePathway.length >= 3
     ) {
       console.log(`[DynamicActionPlanAgent] ✔ Generated dynamic AI action plan in ${Date.now() - startTime}ms`)
+      const resolvedPriorityActions = (Array.isArray(parsed.priorityActions) && parsed.priorityActions.length >= 3)
+        ? parsed.priorityActions.slice(0, 3)
+        : (fallback.priorityActions || fallback.top_actions || [])
+
       return {
         recruiterVerdict: parsed.recruiterVerdict || parsed.sixSecondRecruiterVerdict || fallback.recruiterVerdict,
         sixSecondRecruiterVerdict: parsed.sixSecondRecruiterVerdict || parsed.recruiterVerdict || fallback.sixSecondRecruiterVerdict,
         booleanSearchString: parsed.booleanSearchString || fallback.booleanSearchString,
         coldOutreachScript: parsed.coldOutreachScript || fallback.coldOutreachScript,
+        priorityActions: resolvedPriorityActions,
+        top_actions: resolvedPriorityActions,
         unquantifiedBulletsCount: fallback.unquantifiedBulletsCount,
         totalBulletsCount: fallback.totalBulletsCount,
         missingSkillsPriority: fallback.missingSkillsPriority,

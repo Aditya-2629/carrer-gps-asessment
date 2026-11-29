@@ -1068,6 +1068,10 @@ export async function generateReportBundle(params = {}, options = {}) {
     report.strategicRoadmap = dynamicActionPlan.milestonePathway
     report.roadmap = dynamicActionPlan.milestonePathway
   }
+  if (dynamicActionPlan?.priorityActions || dynamicActionPlan?.top_actions) {
+    report.priorityActions = dynamicActionPlan.priorityActions || dynamicActionPlan.top_actions
+    report.top_actions = dynamicActionPlan.priorityActions || dynamicActionPlan.top_actions
+  }
   if (dynamicActionPlan) {
     report.action_plan = dynamicActionPlan
     report.dynamic_action_plan = dynamicActionPlan

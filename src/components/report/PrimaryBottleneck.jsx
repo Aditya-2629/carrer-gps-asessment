@@ -133,6 +133,11 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
               category: 'Technical Interview Mastery',
               whyItMatters: 'Later-stage rounds evaluate scalable architecture, failure mode defense, and trade-off justification.',
               whatToDo: 'Prepare end-to-end architectural walkthroughs highlighting failure modes, caching strategies, and data consistency tradeoffs.',
+              steps: [
+                'Create a 1-page system architecture diagram of your primary project highlighting caching, queuing, and database partitions.',
+                'Prepare 3 explicit trade-off defenses explaining why you selected your primary stack over alternative frameworks.',
+                'Rehearse explaining distributed failure modes including network partitions, cache stampedes, and service degradation out loud.'
+              ],
               resourceTool: 'Crafture Technical Deep-Dive Framework',
               duration: '4–6 hours',
               successMetric: 'Pass rate on system design and technical rounds >= 40%',
@@ -142,6 +147,11 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
               category: 'Panel Communication',
               whyItMatters: 'Hiring managers evaluate engineering maturity, ambiguity resolution, and cross-functional leadership.',
               whatToDo: 'Structure 5 comprehensive STAR stories emphasizing technical complexity, tradeoff ownership, and verified business outcomes.',
+              steps: [
+                'Draft 5 structured STAR (Situation, Task, Action, Result) stories detailing complex production bugs, outages, and cross-functional decisions.',
+                'Replace team-level "we" statements with explicit personal ownership explaining exactly what you designed, diagnosed, or deployed.',
+                'Conclude every STAR story with a verified business metric such as latency reduction, cost savings, or uptime improvements.'
+              ],
               resourceTool: 'STAR Interview Coach',
               duration: '2–3 hours',
               successMetric: 'Consistent positive signals in panel debriefs',
@@ -151,6 +161,11 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
               category: 'Technical Execution',
               whyItMatters: 'Communicating architectural decisions out loud prevents cognitive overload during live coding.',
               whatToDo: 'Practice walking through algorithm trade-offs and edge cases out loud before writing production-grade code.',
+              steps: [
+                'Set a 20-minute timer and solve medium domain coding problems while verbalizing trade-offs and edge cases out loud.',
+                'Draft test cases covering empty arrays, null values, and scale boundaries before writing production code.',
+                'Analyze Big-O time and space complexity and explain potential optimization avenues to the interviewer.'
+              ],
               resourceTool: 'Live Technical Simulator',
               duration: '45 mins / day',
               successMetric: 'Zero friction in live technical problem-solving sessions',
@@ -162,6 +177,11 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
               category: 'Resume Optimization',
               whyItMatters: 'Recruiters screen for business ROI and verifiable scale metrics within 6 seconds.',
               whatToDo: 'Rewrite your 5 most recent role bullets using Google XYZ formula (Accomplished [X], as measured by [Y], by doing [Z]).',
+              steps: [
+                'Rewrite your 5 most recent work experience bullets using the Google XYZ formula: Accomplished [X], measured by [Y], by doing [Z].',
+                'Embed hard production numbers, cost savings, or query speedups into your latest role to substantiate technical claims.',
+                'Replace passive task descriptions with strong active engineering verbs like "architected", "deployed", or "automated".'
+              ],
               resourceTool: 'Crafture STAR Bullet Rewriter',
               duration: '3–5 hours',
               successMetric: '100% of top role bullets contain verified hard numbers',
@@ -171,6 +191,11 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
               category: 'Networking Velocity',
               whyItMatters: 'Employee referrals and direct messages convert to interviews at 4x the rate of cold portals.',
               whatToDo: 'Identify 5 engineering hiring managers or alumni at target companies weekly and send personalized 50-word notes.',
+              steps: [
+                'Stop submitting quick 1-click Easy Apply applications and redirect 70% of weekly volume to direct corporate ATS portals.',
+                'Build a list of 25 engineering managers and technical recruiters at target firms using LinkedIn boolean searches.',
+                'Send 5 concise, 50-word direct outreach notes weekly to hiring leads referencing open job requisition IDs and your core domain expertise.'
+              ],
               resourceTool: 'LinkedIn InMail Framework',
               duration: '45 mins / day',
               successMetric: '5 targeted outreach messages sent weekly with >= 15% response rate',
@@ -180,6 +205,11 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
               category: 'ATS Optimization',
               whyItMatters: 'ATS parsers check for keyword frequency and density matching job descriptions.',
               whatToDo: 'Incorporate core technical stack keywords evidenced in your actual work experience into bullet descriptions.',
+              steps: [
+                'Strip all multi-column text tables, visual rating bars, and graphics, converting the document into a strict single-column ATS layout.',
+                'Weave high-priority technical skills directly into project bullets rather than leaving them isolated in keyword lists.',
+                'Validate that core technical competencies appear at least 2 to 3 times naturally across experience descriptions for ATS indexing.'
+              ],
               resourceTool: 'Crafture JD Skill Matcher',
               duration: '1–2 hours',
               successMetric: 'Match score >= 75% on target job descriptions',
@@ -494,15 +524,40 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
                     </p>
                   </div>
 
-                  {/* Concrete What To Do */}
-                  <div className="p-3 rounded-lg bg-[var(--surface-sunken)] border border-[var(--border-subtle)] space-y-1">
-                    <span className="text-[10px] font-mono text-[var(--text-muted)] block">
-                      What To Do:
-                    </span>
-                    <p className="text-xs font-medium text-[var(--text-primary)] leading-relaxed">
-                      {action.whatToDo}
-                    </p>
-                  </div>
+                  {/* Concrete What To Do: 3-Bullet Checklist */}
+                  {(() => {
+                    const rawSteps = action.steps || action.actions || action.bullets || (
+                      typeof action.whatToDo === 'string' && action.whatToDo.includes('. ')
+                        ? action.whatToDo.split(/(?<=\.)\s+/).filter(Boolean)
+                        : null
+                    )
+                    const stepsList = Array.isArray(rawSteps) && rawSteps.length > 0 ? rawSteps : [action.whatToDo]
+
+                    return (
+                      <div className="p-3 rounded-lg bg-[var(--surface-sunken)] border border-[var(--border-subtle)] space-y-2">
+                        <div className="flex items-center justify-between text-[10px] font-mono text-[var(--text-muted)]">
+                          <span>Action Steps:</span>
+                          <span className="text-emerald-700 dark:text-emerald-400 font-semibold">{stepsList.length} Step{stepsList.length > 1 ? 's' : ''}</span>
+                        </div>
+                        {stepsList.length > 1 ? (
+                          <ul className="space-y-1.5 list-none pl-0">
+                            {stepsList.map((step, sIdx) => (
+                              <li key={sIdx} className="text-xs text-[var(--text-primary)] flex items-start gap-2 leading-relaxed font-normal">
+                                <span className="w-4 h-4 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-mono text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5 border border-emerald-500/20">
+                                  {sIdx + 1}
+                                </span>
+                                <span>{step}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="text-xs font-medium text-[var(--text-primary)] leading-relaxed">
+                            {action.whatToDo}
+                          </p>
+                        )}
+                      </div>
+                    )
+                  })()}
                 </div>
 
                 {/* Action Metadata: Resource, Duration, Metric */}
