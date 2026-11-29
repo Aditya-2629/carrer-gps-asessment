@@ -96,9 +96,9 @@ export default function FunnelAndConversionSection({
       count: totalAppsMonthly,
       unit: 'sent / month',
       icon: PaperPlaneTilt,
-      color: '#15803D',
+      color: phaseId === 1 ? '#F43F5E' : '#15803D',
       isDropOffGate: phaseId === 1,
-      dropOffLabel: 'Phase 1 Gate: Drop-off before recruiter screens',
+      dropOffLabel: 'Phase 1 Gate: Drop-off before recruiter screens (Calls < 36 benchmark)',
     },
     {
       id: 2,
@@ -109,7 +109,7 @@ export default function FunnelAndConversionSection({
       icon: PhoneCall,
       color: phaseId === 2 ? '#F43F5E' : '#94A3B8',
       isDropOffGate: phaseId === 2,
-      dropOffLabel: 'Phase 2 Gate: Drop-off after recruiter screens',
+      dropOffLabel: 'Phase 2 Gate: Drop-off after recruiter screens (Tech < 16 benchmark)',
     },
     {
       id: 3,
@@ -131,7 +131,7 @@ export default function FunnelAndConversionSection({
       icon: Code,
       color: phaseId === 3 ? '#F43F5E' : '#94A3B8',
       isDropOffGate: phaseId === 3,
-      dropOffLabel: 'Phase 3 Gate: Live coding / System design panel friction',
+      dropOffLabel: 'Phase 3 Gate: Live coding / System design panel friction (Final < 6 benchmark)',
     },
     {
       id: 5,
@@ -142,7 +142,7 @@ export default function FunnelAndConversionSection({
       icon: UsersThree,
       color: phaseId === 4 ? '#F43F5E' : '#CBD5E1',
       isDropOffGate: phaseId === 4,
-      dropOffLabel: 'Phase 4 Gate: Final loop closing friction',
+      dropOffLabel: 'Phase 4 Gate: Final loop closing friction to written offer',
     },
     {
       id: 6,
@@ -151,9 +151,9 @@ export default function FunnelAndConversionSection({
       count: offers,
       unit: joiningStatus === 'No Offer Yet' ? 'offers' : joiningStatus,
       icon: Trophy,
-      color: offers > 0 ? '#10B981' : (phaseId === 5 ? '#F43F5E' : '#94A3B8'),
-      isDropOffGate: phaseId === 5,
-      dropOffLabel: 'Phase 5 Gate: Offer verification & negotiation',
+      color: offers > 0 ? '#10B981' : '#94A3B8',
+      isDropOffGate: false,
+      dropOffLabel: 'Offer Secured & Leveling',
     },
   ]
 

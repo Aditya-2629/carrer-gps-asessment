@@ -248,6 +248,9 @@ export function diagnoseFunnelPhase90d({
   const ats = Math.max(0, Math.min(100, Number(atsScore) || 70))
 
   const callRatePct = totalApps > 0 ? Number(((calls / totalApps) * 100).toFixed(1)) : 0
+  const screenToTechPct = calls > 0 ? Number(((techRounds / calls) * 100).toFixed(1)) : 0
+  const techToFinalPct = techRounds > 0 ? Number(((finalRounds / techRounds) * 100).toFixed(1)) : 0
+  const finalToOfferPct = finalRounds > 0 ? Number(((offers / finalRounds) * 100).toFixed(1)) : 0
 
   let phase = 'Phase 1'
   let phaseNumber = 1
@@ -256,6 +259,9 @@ export function diagnoseFunnelPhase90d({
   let target = 'ATS >= 75, Apps >= 4,000 (90d), Long/Direct >= 60%, Calls >= 36'
   let bottleneckSummary = 'Resume & Top-of-Funnel Drop: Getting fewer than 36 recruiter calls in 90 days.'
   let focusArea = 'Resume optimization, high-frequency ATS keyword alignment, and shifting away from Easy Apply.'
+  let biggest_leak_stage = 'resume_ats_screening'
+  let title = 'Top-of-Funnel ATS Keyword Filtering & Low Screen Velocity'
+  let whyItMatters = 'Recruiters scan applications in under 10 seconds. Missing target keywords and unquantified achievements cause automated ATS drops before recruiter review.'
 
   // Exact 36 / 16 / 6 rules
   if (calls < 36) {
@@ -266,6 +272,9 @@ export function diagnoseFunnelPhase90d({
     target = 'ATS >= 75, Apps >= 4,000 (90d), Long/Direct >= 60%, Calls >= 36'
     bottleneckSummary = 'Resume & Top-of-Funnel Drop: Getting fewer than 36 recruiter calls in 90 days.'
     focusArea = 'Resume optimization, high-frequency ATS keyword alignment, and shifting away from Easy Apply.'
+    biggest_leak_stage = 'resume_ats_screening'
+    title = 'Top-of-Funnel ATS Keyword Filtering & Low Screen Velocity'
+    whyItMatters = 'Recruiters scan applications in under 10 seconds. Missing target keywords and unquantified achievements cause automated ATS drops before recruiter review.'
   } else if (techRounds < 16) {
     phase = 'Phase 2'
     phaseNumber = 2
@@ -274,6 +283,9 @@ export function diagnoseFunnelPhase90d({
     target = 'Calls >= 36, Tech Rounds >= 16'
     bottleneckSummary = 'Screen-to-Tech Drop: Clearing initial phone screens but dropping out before technical rounds.'
     focusArea = 'Recruiter screen pitch, verbal elevator pitch, and basic technical/OA screen clearance.'
+    biggest_leak_stage = 'recruiter_screen'
+    title = 'Recruiter Screen to Technical Handoff Friction'
+    whyItMatters = 'Applications generate recruiter screens, but conversation drops before live technical rounds due to 60-second elevator pitch or scope alignment.'
   } else if (finalRounds < 6) {
     phase = 'Phase 3'
     phaseNumber = 3
@@ -282,6 +294,9 @@ export function diagnoseFunnelPhase90d({
     target = 'Tech Rounds >= 16, Final Rounds >= 6'
     bottleneckSummary = 'Technical-to-Final Drop: Advancing to technical evaluations but stalling before final executive loops.'
     focusArea = 'Live coding execution, system architecture defense, and STAR engineering trade-offs.'
+    biggest_leak_stage = 'technical_round'
+    title = 'System Architecture & Technical Panel Conversion'
+    whyItMatters = 'Clearing coding challenges, but conversion drops during deeper architectural design, failure mode defense, and live panel questioning.'
   } else {
     phase = 'Phase 4'
     phaseNumber = 4
@@ -290,6 +305,9 @@ export function diagnoseFunnelPhase90d({
     target = 'Final Rounds >= 6 -> Offer'
     bottleneckSummary = 'Final-Round Closing: Clearing technical panels but needing closing leverage and negotiation to secure formal offers.'
     focusArea = 'Executive stakeholder buy-in, 30-60-90 day impact roadmap, and multi-offer salary negotiation.'
+    biggest_leak_stage = 'final_round_offer'
+    title = 'Final Round Executive Conversion & Offer Closing'
+    whyItMatters = 'Reaching final onsite loops demonstrates strong fundamentals, but converting to written offers requires executive alignment and closing negotiation.'
   }
 
   const easyApplyTrap = easyApplyPct >= 60
@@ -298,13 +316,18 @@ export function diagnoseFunnelPhase90d({
     : 'Application mix is healthy (under 60% Easy Apply).'
 
   return {
+    id: phaseNumber,
+    bottleneckStageId: phaseNumber,
     phase,
     phaseNumber,
     phaseName,
+    title,
+    whyItMatters,
     trigger,
     target,
     bottleneckSummary,
     focusArea,
+    biggest_leak_stage,
     totalApps90d: totalApps,
     easyApplyCount90d: easyApps,
     longDirectApps90d,
@@ -316,6 +339,15 @@ export function diagnoseFunnelPhase90d({
     offers90d: offers,
     atsScore: ats,
     callRatePct,
+    screenToTechPct,
+    techToFinalPct,
+    finalToOfferPct,
+    rates: {
+      appToScreenRate: callRatePct,
+      screenToTechRate: screenToTechPct,
+      techToFinalRate: techToFinalPct,
+      finalToOfferRate: finalToOfferPct,
+    },
     easyApplyTrap,
     easyApplyRecommendation,
   }

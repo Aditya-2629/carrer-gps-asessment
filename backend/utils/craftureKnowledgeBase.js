@@ -29,101 +29,77 @@ export const CRAFTURE_BRAND = {
 export const CAREER_GPS_PHASES = {
   PHASE_1: {
     number: 1,
-    name: 'Resume → Application Readiness',
-    key: 'phase_1_application_readiness',
-    objective: 'Establish ATS keyword alignment, parseable architecture, and authentic metric-driven positioning.',
+    name: 'Resume → Screening Call',
+    key: 'phase_1_resume_screening',
+    objective: 'Establish ATS keyword alignment, quantified Google XYZ achievements, and escape the Easy Apply trap (>=60% Long/Direct) to generate 36+ recruiter screening calls in 90 days.',
+    benchmark: 'Calls (90d) >= 36, Target Apps ~4,000+, ATS >= 75-80, Long/Direct >= 60%',
     typicalBottlenecks: [
-      'Image-based or multi-column PDFs failing ATS parsers',
-      'Missing core technical and functional market keywords',
-      'Task-focused bullet points lacking quantified outcomes',
+      'Calls (90d) < 36 due to missing high-frequency market keywords',
+      'Over-reliance on low-conversion Easy Apply job boards (>=60% Easy Apply Trap)',
+      'Unquantified task bullets without measurable business outcomes',
     ],
     tacticalFixes: [
-      'Single-column linear typography with standard section headings',
+      'Single-column linear ATS layout with high-frequency market skill alignment',
       'Google XYZ metric structure: Accomplished [X], measured by [Y], by doing [Z]',
-      'Strict elimination of English stop-word keyword stuffing',
+      'Shift application mix to 60-75% Long/Direct company portals + targeted referral outreach',
     ],
   },
   PHASE_2: {
     number: 2,
-    name: 'Application → Recruiter Screening Call',
-    key: 'phase_2_screening_conversion',
-    objective: 'Convert top-of-funnel submissions into initial recruiter screening calls through targeted velocity and outbound channels.',
+    name: 'Screening → Technical Round',
+    key: 'phase_2_screening_technical',
+    objective: 'Convert initial recruiter screens into formal technical coding/OA evaluations through crisp 60-second verbal pitches and scope clarity.',
+    benchmark: 'Tech Rounds (90d) >= 16, Screen-to-Tech conversion >= 40%',
     typicalBottlenecks: [
-      'Over-reliance on low-conversion "Easy Apply" job portals (<2% conversion)',
-      'Submitting applications without warm internal referrals or hiring manager touchpoints',
-      'Low targeted submission volume (<30 applications per week)',
+      'Tech Rounds (90d) < 16 despite receiving 36+ recruiter screening calls',
+      'Inability to clearly articulate career trajectory and motivations in 60-90 seconds',
+      'Misalignment on salary expectations, leveling, or work authorization',
     ],
     tacticalFixes: [
-      'Direct company portal applications combined with 50-word InMail to team leads',
-      'Targeted referral outreach to university alumni and past colleagues',
-      'Maintaining a steady velocity of 40-60 precision-tailored applications weekly',
+      'Structured 60-second verbal elevator pitch highlighting top verified wins',
+      'Pre-scripted, factual answers regarding visa status and market compensation bands',
+      'Proactive alignment on core tech stack requirements before phone screen handoff',
     ],
   },
   PHASE_3: {
     number: 3,
-    name: 'Screening Call → Technical / Role Interview',
-    key: 'phase_3_technical_clearance',
-    objective: 'Substantiate resume claims with poise and convert recruiter screens into formal technical or functional assessments.',
+    name: 'Technical → Final Round',
+    key: 'phase_3_technical_final',
+    objective: 'Clear live coding, system design, and technical problem-solving panel rounds through concrete production trade-offs.',
+    benchmark: 'Final Rounds (90d) >= 6, Tech-to-Final conversion >= 35%',
     typicalBottlenecks: [
-      'Inability to clearly articulate career trajectory and motivations in 90 seconds',
-      'Discrepancies between LinkedIn profile claims and resume bullet details',
-      'Hesitation or vagueness when asked about work authorization or compensation expectations',
+      'Final Rounds (90d) < 6 despite clearing 16+ technical rounds',
+      'Theoretical answers without sharing real production constraints and trade-offs',
+      'Rushing into implementation without clarifying functional scope and edge cases',
     ],
     tacticalFixes: [
-      'Structured 90-second "Tell Me About Yourself" executive pitch',
-      'Pre-scripted, factual answers regarding visa status (e.g. F-1 STEM OPT with valid EAD)',
-      'Proactive defense of stranded technical keywords using verified project context',
+      'Structured STAR format (Situation, Task, Action, Result) emphasizing concrete business outcomes',
+      'Explicit architectural trade-off matrices (e.g. latency vs storage, simplicity vs scale)',
+      'Live problem decomposition with active stakeholder communication',
     ],
   },
   PHASE_4: {
     number: 4,
-    name: 'First Interview → Subsequent / Final Rounds',
-    key: 'phase_4_final_round_conversion',
-    objective: 'Clear rigorous technical system design, coding, or case study evaluations with architectural trade-off justification.',
+    name: 'Final Round → Offer',
+    key: 'phase_4_final_offer',
+    objective: 'Close executive loops, establish culture alignment, negotiate total compensation, and secure written job offers.',
+    benchmark: 'Offers (90d) >= 1-2, Final-to-Offer conversion >= 25%',
     typicalBottlenecks: [
-      'Giving purely theoretical answers without sharing real production constraints',
-      'Failing to articulate why an architecture or tool was chosen over industry alternatives',
-      'Rushing into implementation without clarifying functional scope and edge cases',
-    ],
-    tacticalFixes: [
-      'Structured STAR format (Situation, Task, Action, Result) emphasizing the business outcome',
-      'Explicit trade-off matrices (e.g., latency vs. storage cost, simplicity vs. scalability)',
-      'Live problem decomposition with active stakeholder communication',
-    ],
-  },
-  PHASE_5: {
-    number: 5,
-    name: 'Final Round → Written Offer',
-    key: 'phase_5_offer_negotiation',
-    objective: 'Demonstrate executive fit, culture alignment, and cross-functional leadership to secure competitive written job offers.',
-    typicalBottlenecks: [
-      'Appearing disconnected from the hiring manager’s core business and revenue objectives',
+      'Reaching 6+ final rounds with 0 written offers due to closing friction or executive fit',
       'Passive stance during final executive interviews rather than consultative partnership',
       'Premature concessions on base salary, equity, or start date before a formal offer is drafted',
     ],
     tacticalFixes: [
-      'Consultative 30-60-90 day strategic vision presentation',
+      'Consultative 30-60-90 day strategic vision presentation for hiring executives',
       'Inquiring into unblocking team bottlenecks and executive KPIs',
       'Batched, objective counter-offers backed by verified market salary bands',
     ],
   },
-  PHASE_6: {
-    number: 6,
-    name: 'Offer → Background Verification & Joining',
-    key: 'phase_6_onboarding_documentation',
-    objective: 'Ensure seamless background verification clearance, immigration compliance, and high-impact day-one onboarding.',
-    typicalBottlenecks: [
-      'Discrepancies in employment dates, official job titles, or entity names on third-party checks',
-      'Delay in securing work authorization transfers (H-1B change of employer, STEM OPT I-20 updates)',
-      'Lack of day-one transition and relationship management at the new organization',
-    ],
-    tacticalFixes: [
-      'Complete alignment between payroll documentation (W-2s, 1099s), resume, and LinkedIn',
-      'Timely coordination with immigration counsel for petition filing with USCIS',
-      'Structured first 30-day onboarding relationship mapping and milestone delivery',
-    ],
-  },
 }
+
+// Aliases for backward compatibility
+CAREER_GPS_PHASES.PHASE_5 = CAREER_GPS_PHASES.PHASE_4
+CAREER_GPS_PHASES.PHASE_6 = CAREER_GPS_PHASES.PHASE_4
 
 export const CRAFTURE_PROGRAMS = {
   starter: {
@@ -182,7 +158,7 @@ export const CRAFTURE_SAFETY_RULES = {
 }
 
 /**
- * Maps any candidate bottleneck, leak stage, or query to the official 6-Phase Career GPS Framework.
+ * Maps any candidate bottleneck, leak stage, or query to the official 4-Phase 90-Day Career GPS Framework.
  *
  * @param {string} text - Diagnostic bottleneck, leak description, or candidate question
  * @returns {object} Phase object from CAREER_GPS_PHASES
@@ -190,26 +166,24 @@ export const CRAFTURE_SAFETY_RULES = {
 export function mapToCareerGpsPhase(text = '') {
   const norm = String(text || '').toLowerCase()
 
-  if (/\b(phase\s*6|background check|verificat\w*|joining|onboarding|w-2|1099|documentation|i-20|h-1b transfer\w*)/i.test(norm)) {
-    return CAREER_GPS_PHASES.PHASE_6
-  }
-  if (/\b(phase\s*5|offers?|negotiat\w*|compensation|salary|equity|bonus|counter-offer\w*|executive round)/i.test(norm)) {
-    return CAREER_GPS_PHASES.PHASE_5
-  }
-  if (/\b(phase\s*4|technical|system design|coding|case study|panel|trade-off\w*|star method|subsequent round\w*)/i.test(norm)) {
+  // Phase 4: Final Round -> Offer Closing & Compensation
+  if (/\b(phase\s*[456]|offers?|negotiat\w*|compensation|salary|equity|bonus|counter-offer\w*|executive round|final.*offer|joining|onboarding)\b/i.test(norm)) {
     return CAREER_GPS_PHASES.PHASE_4
   }
-  if (/\b(phase\s*3|substantiat\w*|first interview|initial interview|role interview)/i.test(norm)) {
+  // Phase 3: Technical -> Final Round (System Design, Live Coding, Technical Assessments)
+  if (/\b(phase\s*3|technical|system design|coding|case study|panel|trade-off\w*|star method|tech.*round\w*|live problem)\b/i.test(norm)) {
     return CAREER_GPS_PHASES.PHASE_3
   }
-  if (/\b(phase\s*2|application\w*|apply\w*|recruiter screen\w*|screening call\w*|recruiter call\w*|portal|easy apply|outreach|inmail|ghosting)/i.test(norm)) {
+  // Phase 2: Screening -> Technical Round (Recruiter Screens, Elevator Pitch, Initial Gate)
+  if (/\b(phase\s*2|screening.*tech|recruiter screen\w*|screening call\w*|recruiter call\w*|phone screen\w*|elevator pitch)\b/i.test(norm)) {
     return CAREER_GPS_PHASES.PHASE_2
   }
-  if (/\b(phase\s*1|resume|ats|keyword\w*|formatting|single-column|readability|applicant tracking)/i.test(norm)) {
+  // Phase 1: Resume -> Screening Call (Top of Funnel, ATS keywords, Easy Apply trap, low calls)
+  if (/\b(phase\s*1|resume|ats|keyword\w*|formatting|single-column|readability|applicant tracking|application\w*|apply\w*|portal|easy apply|outreach|inmail|ghosting)\b/i.test(norm)) {
     return CAREER_GPS_PHASES.PHASE_1
   }
 
-  // Default to Phase 1 for general foundational optimization
+  // Default to Phase 1 (Resume -> Screening Call)
   return CAREER_GPS_PHASES.PHASE_1
 }
 

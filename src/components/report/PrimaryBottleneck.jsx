@@ -38,13 +38,11 @@ function safeText(val, fallback = '') {
   return fallback
 }
 
-const SIX_HIRING_PHASES = [
-  { id: 1, name: 'Resume & ATS Pre-Screen', shortName: '1. Resume/ATS' },
-  { id: 2, name: 'Recruiter Gatekeeper', shortName: '2. Screens' },
-  { id: 3, name: 'Technical Rounds', shortName: '3. Tech Defense' },
-  { id: 4, name: 'Final Loops', shortName: '4. Final Loops' },
-  { id: 5, name: 'Offer Closing', shortName: '5. Offer Close' },
-  { id: 6, name: 'Leveling & Comp', shortName: '6. Comp/Sign' },
+const FOUR_HIRING_PHASES = [
+  { id: 1, name: 'Resume & Screening Calls', shortName: '1. Resume/Screens', rule: 'Calls < 36' },
+  { id: 2, name: 'Screening to Tech Rounds', shortName: '2. Tech Defense', rule: 'Tech < 16' },
+  { id: 3, name: 'Tech to Final Loops', shortName: '3. Final Loops', rule: 'Final < 6' },
+  { id: 4, name: 'Final Loops to Offers', shortName: '4. Offer Close', rule: 'Final >= 6' },
 ]
 
 export default function PrimaryBottleneck({ reportData, onNavigateSection, isTeaserLocked = false, bookingUrl = '', onOpenUnlockModal }) {
@@ -194,7 +192,7 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
         <div>
           <span className="text-xs font-mono text-amber-600 dark:text-amber-400 block">
-            6-Phase Root Cause Diagnosis
+            90-Day Funnel Phase Diagnosis
           </span>
           <h2
             className="text-2xl sm:text-3xl font-semibold text-[var(--text-primary)] tracking-tight"
@@ -204,16 +202,16 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
           </h2>
         </div>
         <p className="text-xs sm:text-sm text-[var(--text-muted)] font-medium">
-          Clear separation between your pipeline drop-off location and the underlying root cause
+          Deterministic 36 / 16 / 6 funnel benchmarks calibrated to your role &amp; experience tier
         </p>
       </div>
 
-      {/* 6-Phase Pipeline Stepper with Micro-Motion */}
+      {/* 4-Phase Pipeline Stepper with Micro-Motion */}
       <div className="p-4 sm:p-5 rounded-2xl bg-[var(--surface-card)] border border-[var(--border-default)] shadow-xs">
         <div className="flex items-center justify-between mb-3 text-xs">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-            <span className="font-semibold text-[var(--text-primary)]">6-Phase Hiring Pipeline Stepper</span>
+            <span className="font-semibold text-[var(--text-primary)]">4-Phase Hiring Pipeline Stepper (36 / 16 / 6 Benchmark)</span>
           </div>
           <span className="text-[11px] font-mono text-[var(--text-muted)]">
             Bottleneck identified at Phase {Number(phase.id || 1)}
@@ -226,12 +224,12 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
             <motion.div
               className="h-full bg-gradient-to-r from-[#15803D] via-[#22C55E] to-rose-500 rounded-full"
               initial={{ width: '0%' }}
-              animate={{ width: `${Math.min(100, Math.max(10, ((Number(phase.id || 1) - 1) / 5) * 100))}%` }}
+              animate={{ width: `${Math.min(100, Math.max(10, ((Number(phase.id || 1) - 1) / 3) * 100))}%` }}
               transition={{ duration: 0.8, ease: 'easeOut' }}
             />
           </div>
 
-          {SIX_HIRING_PHASES.map((p) => {
+          {FOUR_HIRING_PHASES.map((p) => {
             const currentPhaseNum = Number(phase.id || 1)
             const isCompleted = p.id < currentPhaseNum
             const isCurrent = p.id === currentPhaseNum
