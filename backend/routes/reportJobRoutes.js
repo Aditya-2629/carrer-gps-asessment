@@ -19,6 +19,7 @@ import User from '../models/User.js'
 import VisitorSession from '../models/VisitorSession.js'
 import { generateReportBundle } from '../services/reportGeneration.js'
 import { sendCandidatePreviewEmail } from '../utils/adminEmails.js'
+import { pdfRenderLimiter } from '../utils/renderCareerReportPdf.js'
 import { userSessionGuard } from '../utils/userAuth.js'
 import { getGlobalSettings } from '../models/AppSettings.js'
 import { costTracker } from '../utils/costTracker.js'
@@ -122,14 +123,16 @@ const running = (globalThis.__reportJobRunning ||= new Set())
 async function processJob(jobId, userId, semanticProfile, options = {}) {
   if (running.has(jobId)) return
   running.add(jobId)
-  costTracker.setActiveRunId(jobId, userId, options.sessionId || null)
-  try {
-    const job = await ReportJob.findById(jobId)
-    if (!job) return
-    job.status = 'running'
-    pushEvent(job, 'job_started', 'Job started — spinning up your agent team…', 'all')
-    pushEvent(job, 'agents_running', 'Deploying Resume, LinkedIn & Atlas agents in parallel…', 'all')
-    await job.save()
+
+  return costTracker.runWithContext({ runId: jobId, userId, sessionId: options.sessionId || null }, async () => {
+    costTracker.setActiveRunId(jobId, userId, options.sessionId || null)
+    try {
+      const job = await ReportJob.findById(jobId)
+      if (!job) return
+      job.status = 'running'
+      pushEvent(job, 'job_started', 'Job started — spinning up your agent team…', 'all')
+      pushEvent(job, 'agents_running', 'Deploying Resume, LinkedIn & Atlas agents in parallel…', 'all')
+      await job.save()
 
     // ── Fast-Catch Wait Gate (Zero Fake Fallbacks) ─────────────────────────
     const targetRole =
@@ -231,7 +234,7 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
     Promise.all([User.findById(userId).lean(), getGlobalSettings()])
       .then(([u, settings]) => {
         if (u && settings?.teaserModeEnabled && !u.reportUnlocked) {
-          return sendCandidatePreviewEmail({ user: u, aiReport: cleanReport, settings })
+          return pdfRenderLimiter.run(() => sendCandidatePreviewEmail({ user: u, aiReport: cleanReport, settings }))
         }
       })
       .catch(() => {})
@@ -259,7 +262,10 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
       bus.removeAllListeners(jobId)
     }, 60_000)
   }
+  })
 }
+
+export const runJobInBackground = processJob
 
 // ─── Poll fallback ───────────────────────────────────────────────────────────
 router.get('/:id', async (req, res) => {

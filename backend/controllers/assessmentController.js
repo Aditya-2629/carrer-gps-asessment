@@ -370,44 +370,47 @@ export const saveAnswers = async (req, res) => {
   }
 
   const pipelineRunId = String(userId)
-  costTracker.setActiveRunId(pipelineRunId)
+  const sessionId = req.body?.sessionId || req.headers['x-session-id'] || null
 
-  // Parse answers JSON string if sent via multipart/form-data
-  if (typeof answers === 'string') {
-    try {
-      answers = JSON.parse(answers)
-    } catch (e) {
-      return res.status(400).json({ message: 'Invalid answers JSON format.' })
-    }
-  }
+  return costTracker.runWithContext({ runId: pipelineRunId, userId, sessionId }, async () => {
+    costTracker.setActiveRunId(pipelineRunId, userId, sessionId)
 
-  // Parse semanticProfile JSON string if sent via multipart/form-data
-  if (typeof semanticProfile === 'string') {
-    try {
-      semanticProfile = JSON.parse(semanticProfile)
-    } catch (e) {
-      console.warn('Could not parse semanticProfile JSON in saveAnswers:', e)
-    }
-  }
-
-  try {
-    const user = await User.findById(userId)
-
-    if (!user) {
-      return res.status(404).json({ message: 'User not found.' })
-    }
-
-    if (!user.isVerified) {
-      return res.status(401).json({ message: 'Unauthorized. Email not verified.' })
-    }
-
-    // Save answers & AI-semantic profile (sanitized to valid 12-step form keys)
-    const sanitizedAnswers = {}
-    for (const [k, v] of Object.entries(answers || {})) {
-      if (VALID_FORM_KEYS.has(k)) {
-        sanitizedAnswers[k] = v
+    // Parse answers JSON string if sent via multipart/form-data
+    if (typeof answers === 'string') {
+      try {
+        answers = JSON.parse(answers)
+      } catch (e) {
+        return res.status(400).json({ message: 'Invalid answers JSON format.' })
       }
     }
+
+    // Parse semanticProfile JSON string if sent via multipart/form-data
+    if (typeof semanticProfile === 'string') {
+      try {
+        semanticProfile = JSON.parse(semanticProfile)
+      } catch (e) {
+        console.warn('Could not parse semanticProfile JSON in saveAnswers:', e)
+      }
+    }
+
+    try {
+      const user = await User.findById(userId)
+
+      if (!user) {
+        return res.status(404).json({ message: 'User not found.' })
+      }
+
+      if (!user.isVerified) {
+        return res.status(401).json({ message: 'Unauthorized. Email not verified.' })
+      }
+
+      // Save answers & AI-semantic profile (sanitized to valid 12-step form keys)
+      const sanitizedAnswers = {}
+      for (const [k, v] of Object.entries(answers || {})) {
+        if (VALID_FORM_KEYS.has(k)) {
+          sanitizedAnswers[k] = v
+        }
+      }
     user.answers = sanitizedAnswers
     if (semanticProfile) {
       user.semanticProfile = semanticProfile
@@ -678,6 +681,7 @@ export const saveAnswers = async (req, res) => {
     console.error('Error in saveAnswers controller:', error)
     return res.status(400).json({ message: error.message || 'Internal server error.' })
   }
+  })
 }
 
 // Generate report and notify admin
@@ -713,45 +717,48 @@ export const generateReport = async (req, res) => {
     }
   }
 
-  try {
-    const reportRunId = String(userId)
-    const sessionId = req.body?.sessionId || req.headers['x-session-id'] || null
+  const reportRunId = String(userId)
+  const sessionId = req.body?.sessionId || req.headers['x-session-id'] || null
+
+  return costTracker.runWithContext({ runId: reportRunId, userId, sessionId }, async () => {
     costTracker.setActiveRunId(reportRunId, userId, sessionId)
 
-    const reportStartTime = Date.now()
-    console.log(`[AssessmentController] Starting Single-Pass High-Speed Report Generation for user ${userId}...`)
+    try {
+      const reportStartTime = Date.now()
+      console.log(`[AssessmentController] Starting Single-Pass High-Speed Report Generation for user ${userId}...`)
 
-    // Reset unlock/delivery flags for every new report run
-    await User.updateOne(
-      { _id: userId },
-      { $set: { reportUnlocked: false, unlockedAt: null, deliveredAt: null } }
-    ).catch(() => {})
+      // Reset unlock/delivery flags for every new report run
+      await User.updateOne(
+        { _id: userId },
+        { $set: { reportUnlocked: false, unlockedAt: null, deliveredAt: null } }
+      ).catch(() => {})
 
-    // Phase 4: Single-Pass High-Speed Report Generation (<8s target)
-    const { user, aiReport } = await generateReportBundle({ userId, semanticProfile, runId: reportRunId })
-    await costTracker.reconcileCandidateCosts({ userId, sessionId }).catch(() => {})
-    const totalElapsed = Date.now() - reportStartTime
-    console.log(`[AssessmentController] Report successfully finalized and saved to MongoDB in ${totalElapsed}ms.`)
-    costTracker.printRunSummary(reportRunId)
+      // Phase 4: Single-Pass High-Speed Report Generation (<8s target)
+      const { user, aiReport } = await generateReportBundle({ userId, semanticProfile, runId: reportRunId })
+      await costTracker.reconcileCandidateCosts({ userId, sessionId }).catch(() => {})
+      const totalElapsed = Date.now() - reportStartTime
+      console.log(`[AssessmentController] Report successfully finalized and saved to MongoDB in ${totalElapsed}ms.`)
+      costTracker.printRunSummary(reportRunId)
 
-    const rawPayload = {
-      ...aiReport,
-      linkedinActivityData: user?.linkedinActivityData || aiReport?.linkedin_activity_data || null,
-      linkedinActivitySignals: user?.linkedinActivitySignals || aiReport?.linkedin_activity_signals || null,
+      const rawPayload = {
+        ...aiReport,
+        linkedinActivityData: user?.linkedinActivityData || aiReport?.linkedin_activity_data || null,
+        linkedinActivitySignals: user?.linkedinActivitySignals || aiReport?.linkedin_activity_signals || null,
+      }
+      const responsePayload = redactReportForTeaser(rawPayload, {
+        teaserModeEnabled: Boolean(settings?.teaserModeEnabled),
+        reportUnlocked: Boolean(user?.reportUnlocked),
+      })
+      if (settings?.teaserModeEnabled && !user?.reportUnlocked) {
+        sendCandidatePreviewEmail({ user, aiReport, settings }).catch(() => {})
+      }
+      return res.status(200).json(responsePayload)
+    } catch (error) {
+      console.error('Error in generateReport controller:', error)
+      const status = error.statusCode || 400
+      return res.status(status).json({ message: error.message || 'Failed to generate AI report. Please try again.' })
     }
-    const responsePayload = redactReportForTeaser(rawPayload, {
-      teaserModeEnabled: Boolean(settings?.teaserModeEnabled),
-      reportUnlocked: Boolean(user?.reportUnlocked),
-    })
-    if (settings?.teaserModeEnabled && !user?.reportUnlocked) {
-      sendCandidatePreviewEmail({ user, aiReport, settings }).catch(() => {})
-    }
-    return res.status(200).json(responsePayload)
-  } catch (error) {
-    console.error('Error in generateReport controller:', error)
-    const status = error.statusCode || 400
-    return res.status(status).json({ message: error.message || 'Failed to generate AI report. Please try again.' })
-  }
+  })
 }
 
 // Live Server-Sent Events (SSE) Report Stream
@@ -978,81 +985,84 @@ RULES:
     ]
 
     const chatReqId = `chat_${userId || 'anon'}_${Date.now()}`
-    costTracker.setActiveRunId(chatReqId, userId)
 
-    let replyText = ''
-    try {
-      // Priority 1: OpenRouter Paid Tier (1.05M Context, Instant 1.5s Response)
-      const response = await llmGateway.generate({
-        purpose: 'assessment_report',
-        task: 'report_chatbot',
-        stage: 'REPORT_CHATBOT',
-        reqId: chatReqId,
-        preferredProvider: 'openrouter',
-        model: 'google/gemini-3.5-flash-lite',
-        messages: chatMessages,
-        responseFormat: 'text',
-        temperature: 0.3,
-        maxTokens: 800,
-        timeoutMs: 25000,
-      })
-      replyText = response?.text || ''
-    } catch (openRouterErr) {
-      console.warn('[ChatController] OpenRouter primary failed, trying fallback:', openRouterErr.message)
+    return costTracker.runWithContext({ runId: chatReqId, userId }, async () => {
+      costTracker.setActiveRunId(chatReqId, userId)
+
+      let replyText = ''
       try {
-        const fallbackResponse = await llmGateway.generate({
+        // Priority 1: OpenRouter Paid Tier (1.05M Context, Instant 1.5s Response)
+        const response = await llmGateway.generate({
           purpose: 'assessment_report',
           task: 'report_chatbot',
           stage: 'REPORT_CHATBOT',
           reqId: chatReqId,
-          preferredProvider: 'gemini',
-          model: 'gemini-3.5-flash-lite',
+          preferredProvider: 'openrouter',
+          model: 'google/gemini-3.5-flash-lite',
           messages: chatMessages,
           responseFormat: 'text',
           temperature: 0.3,
           maxTokens: 800,
-          timeoutMs: 20000,
+          timeoutMs: 25000,
         })
-        replyText = fallbackResponse?.text || ''
-      } catch (geminiErr) {
-        replyText = `Regarding your primary bottleneck with **${primaryBottleneck}**: to fix this immediately, update your LinkedIn Experience section to include your tenure at **${recentCompany}** (${recentRole}) matching your resume dates. This eliminates background check discrepancies.\n\nWould you like me to generate the exact description bullets to paste into your LinkedIn role?`
-      }
-    }
-
-    let cleanAnswer = (replyText || '').trim()
-
-    // 1. Strip outer code fences if the model wrapped the entire JSON in ```
-    const outerMatch = cleanAnswer.match(/^```(?:markdown|text|json|plaintext)?\s*([\s\S]*?)\s*```$/i)
-    if (outerMatch) {
-      cleanAnswer = outerMatch[1].trim()
-    }
-
-    // 2. Extract structured coach_response and format copy_block for CopyableSnippetCard
-    if (cleanAnswer.startsWith('{') && cleanAnswer.endsWith('}')) {
-      try {
-        const parsed = JSON.parse(cleanAnswer)
-        if (parsed.coach_response || parsed.copy_block) {
-          const responseText = (parsed.coach_response || parsed.answer || parsed.reply || '').trim()
-          const copySnippet = parsed.copy_block
-            ? `\n\n\`\`\`text\n${parsed.copy_block.replace(/^```(?:text)?\s*|\s*```$/gi, '').trim()}\n\`\`\``
-            : ''
-          cleanAnswer = `${responseText}${copySnippet}`
-        } else if (parsed.answer || parsed.reply) {
-          cleanAnswer = (parsed.answer || parsed.reply).trim()
+        replyText = response?.text || ''
+      } catch (openRouterErr) {
+        console.warn('[ChatController] OpenRouter primary failed, trying fallback:', openRouterErr.message)
+        try {
+          const fallbackResponse = await llmGateway.generate({
+            purpose: 'assessment_report',
+            task: 'report_chatbot',
+            stage: 'REPORT_CHATBOT',
+            reqId: chatReqId,
+            preferredProvider: 'gemini',
+            model: 'gemini-3.5-flash-lite',
+            messages: chatMessages,
+            responseFormat: 'text',
+            temperature: 0.3,
+            maxTokens: 800,
+            timeoutMs: 20000,
+          })
+          replyText = fallbackResponse?.text || ''
+        } catch (geminiErr) {
+          replyText = `Regarding your primary bottleneck with **${primaryBottleneck}**: to fix this immediately, update your LinkedIn Experience section to include your tenure at **${recentCompany}** (${recentRole}) matching your resume dates. This eliminates background check discrepancies.\n\nWould you like me to generate the exact description bullets to paste into your LinkedIn role?`
         }
-      } catch (_) {}
-    }
+      }
 
-    costTracker.printRunSummary(chatReqId)
+      let cleanAnswer = (replyText || '').trim()
 
-    return res.status(200).json({
-      answer: cleanAnswer,
-      reply: cleanAnswer,
-      sender: 'Atlas',
-      routedIntent: intent.label || intent.id,
-      sectionLink: intent.section ? (intent.section.startsWith('#') ? intent.section : `#${intent.section}`) : '#overview',
-      suggestCall: true,
-      timestamp: new Date().toISOString(),
+      // 1. Strip outer code fences if the model wrapped the entire JSON in ```
+      const outerMatch = cleanAnswer.match(/^```(?:markdown|text|json|plaintext)?\s*([\s\S]*?)\s*```$/i)
+      if (outerMatch) {
+        cleanAnswer = outerMatch[1].trim()
+      }
+
+      // 2. Extract structured coach_response and format copy_block for CopyableSnippetCard
+      if (cleanAnswer.startsWith('{') && cleanAnswer.endsWith('}')) {
+        try {
+          const parsed = JSON.parse(cleanAnswer)
+          if (parsed.coach_response || parsed.copy_block) {
+            const responseText = (parsed.coach_response || parsed.answer || parsed.reply || '').trim()
+            const copySnippet = parsed.copy_block
+              ? `\n\n\`\`\`text\n${parsed.copy_block.replace(/^```(?:text)?\s*|\s*```$/gi, '').trim()}\n\`\`\``
+              : ''
+            cleanAnswer = `${responseText}${copySnippet}`
+          } else if (parsed.answer || parsed.reply) {
+            cleanAnswer = (parsed.answer || parsed.reply).trim()
+          }
+        } catch (_) {}
+      }
+
+      costTracker.printRunSummary(chatReqId)
+
+      return res.status(200).json({
+        answer: cleanAnswer,
+        reply: cleanAnswer,
+        sender: 'Atlas',
+        routedIntent: intent.label || intent.id,
+        sectionLink: intent.section ? (intent.section.startsWith('#') ? intent.section : `#${intent.section}`) : '#overview',
+        suggestCall: true,
+        timestamp: new Date().toISOString(),
+      })
     })
   } catch (error) {
     console.error('Error in chatResume controller:', error)

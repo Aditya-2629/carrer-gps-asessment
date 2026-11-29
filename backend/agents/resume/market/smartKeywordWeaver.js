@@ -7,7 +7,7 @@ import { isLazySuffixAppend, buildFivePartPlaybookRewrite, applyLightVerbFix } f
 
 // In-memory cache for rewritten bullets (hash -> rewritten result)
 export const BULLET_REWRITE_CACHE = new Map()
-const MAX_CACHE_SIZE = 1000
+export const MAX_CACHE_SIZE = 500
 
 export function getRewriteHash(bulletId, originalText, skills = []) {
   const normSkills = [...skills].map((s) => (typeof s === 'string' ? s : s?.skill || s?.keyword || s?.name || '').toLowerCase().trim()).filter(Boolean).sort().join('|')

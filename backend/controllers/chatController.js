@@ -863,90 +863,93 @@ export async function handleChatMessage(req, res) {
     ]
 
     const chatReqId = `chat_${user._id}_${Date.now()}`
-    costTracker.setActiveRunId(chatReqId)
 
-    let replyText = ''
-    try {
-      // Priority 1: OpenRouter Gemini 3.5 Flash Lite
-      const response = await llmGateway.generate({
-        purpose: 'assessment_report',
-        task: 'report_chatbot',
-        stage: 'REPORT_CHATBOT',
-        reqId: chatReqId,
-        preferredProvider: 'openrouter',
-        model: 'google/gemini-3.5-flash-lite',
-        messages,
-        responseFormat: 'text',
-        temperature: 0.3,
-        maxTokens: 800,
-        timeoutMs: 20000,
-      })
-      replyText = response.text
-    } catch (openRouterErr) {
-      console.warn('[ChatController] Chatbot primary model failed, falling back to Groq:', openRouterErr.message)
+    return costTracker.runWithContext({ runId: chatReqId, userId: user._id }, async () => {
+      costTracker.setActiveRunId(chatReqId, user._id)
+
+      let replyText = ''
       try {
-        // Priority 2: Groq OpenAI GPT-OSS 120B
-        const fallbackResponse = await llmGateway.generate({
+        // Priority 1: OpenRouter Gemini 3.5 Flash Lite
+        const response = await llmGateway.generate({
           purpose: 'assessment_report',
           task: 'report_chatbot',
           stage: 'REPORT_CHATBOT',
           reqId: chatReqId,
-          preferredProvider: 'groq',
-          model: 'openai/gpt-oss-120b',
+          preferredProvider: 'openrouter',
+          model: 'google/gemini-3.5-flash-lite',
           messages,
           responseFormat: 'text',
           temperature: 0.3,
           maxTokens: 800,
-          timeoutMs: 15000,
+          timeoutMs: 20000,
         })
-        replyText = fallbackResponse.text
-      } catch (groqErr) {
-        console.warn('[ChatController] Groq fallback failed, falling back to DeepSeek Chat:', groqErr.message)
-        // Priority 3: OpenRouter DeepSeek Chat
+        replyText = response.text
+      } catch (openRouterErr) {
+        console.warn('[ChatController] Chatbot primary model failed, falling back to Groq:', openRouterErr.message)
         try {
-          const tertiaryResponse = await llmGateway.generate({
+          // Priority 2: Groq OpenAI GPT-OSS 120B
+          const fallbackResponse = await llmGateway.generate({
             purpose: 'assessment_report',
             task: 'report_chatbot',
             stage: 'REPORT_CHATBOT',
             reqId: chatReqId,
-            preferredProvider: 'openrouter',
-            model: 'deepseek/deepseek-chat',
+            preferredProvider: 'groq',
+            model: 'openai/gpt-oss-120b',
             messages,
             responseFormat: 'text',
             temperature: 0.3,
-            maxTokens: 1500,
-            timeoutMs: 20000,
+            maxTokens: 800,
+            timeoutMs: 15000,
           })
-          replyText = tertiaryResponse.text
-        } catch (tertiaryErr) {
-          replyText = `I'm analyzing your profile for **${dossier.targetRole}**. The most critical priority right now is addressing **${dossier.primaryBottleneck}** with hands-on proof for **${dossier.verifiedSkills.slice(0, 3).join(', ') || 'your core stack'}**.\n\nWhich section of your report would you like to drill down on first?`
+          replyText = fallbackResponse.text
+        } catch (groqErr) {
+          console.warn('[ChatController] Groq fallback failed, falling back to DeepSeek Chat:', groqErr.message)
+          // Priority 3: OpenRouter DeepSeek Chat
+          try {
+            const tertiaryResponse = await llmGateway.generate({
+              purpose: 'assessment_report',
+              task: 'report_chatbot',
+              stage: 'REPORT_CHATBOT',
+              reqId: chatReqId,
+              preferredProvider: 'openrouter',
+              model: 'deepseek/deepseek-chat',
+              messages,
+              responseFormat: 'text',
+              temperature: 0.3,
+              maxTokens: 1500,
+              timeoutMs: 20000,
+            })
+            replyText = tertiaryResponse.text
+          } catch (tertiaryErr) {
+            replyText = `I'm analyzing your profile for **${dossier.targetRole}**. The most critical priority right now is addressing **${dossier.primaryBottleneck}** with hands-on proof for **${dossier.verifiedSkills.slice(0, 3).join(', ') || 'your core stack'}**.\n\nWhich section of your report would you like to drill down on first?`
+          }
         }
       }
-    }
 
-    let cleanAnswer = formatJsonChatResponse(replyText || '')
+      let cleanAnswer = formatJsonChatResponse(replyText || '')
 
-    // Strip outer code fences if wrapped entirely in ```
-    const outerMatch = cleanAnswer.match(/^```(?:markdown|text|json|plaintext)?\s*([\s\S]*?)\s*```$/i)
-    if (outerMatch) {
-      cleanAnswer = formatJsonChatResponse(outerMatch[1].trim())
-    }
+      // Strip outer code fences if wrapped entirely in ```
+      const outerMatch = cleanAnswer.match(/^```(?:markdown|text|json|plaintext)?\s*([\s\S]*?)\s*```$/i)
+      if (outerMatch) {
+        cleanAnswer = formatJsonChatResponse(outerMatch[1].trim())
+      }
 
-    const shouldSuggestCall =
-      /(\b(call|strategy session|book|coach|coaching|referral|mock|interview prep|negotiate|offer|elite|human|consultant|pricing|program)\b)/i.test(
-        rawQuestion + ' ' + cleanAnswer
-      )
+      const shouldSuggestCall =
+        /(\b(call|strategy session|book|coach|coaching|referral|mock|interview prep|negotiate|offer|elite|human|consultant|pricing|program)\b)/i.test(
+          rawQuestion + ' ' + cleanAnswer
+        )
 
-    costTracker.printRunSummary(chatReqId)
+      costTracker.printRunSummary(chatReqId)
 
-    return res.status(200).json({
-      answer: cleanAnswer,
-      reply: cleanAnswer,
-      sender: 'Atlas',
-      routedIntent: intent.id,
-      sectionLink: intent.section,
-      suggestCall: shouldSuggestCall,
-      timestamp: new Date().toISOString(),
+      return res.status(200).json({
+        answer: cleanAnswer,
+        reply: cleanAnswer,
+        sender: 'Atlas',
+        routedIntent: intent.id,
+        sectionLink: intent.section,
+        suggestCall: shouldSuggestCall,
+        timestamp: new Date().toISOString(),
+      })
     })
   } catch (err) {
     console.error('[ChatController] Error generating chat response:', err.message)

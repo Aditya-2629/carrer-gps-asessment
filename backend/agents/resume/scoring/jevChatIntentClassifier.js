@@ -16,6 +16,15 @@
  */
 
 export const JEV_INTENT_CACHE = new Map()
+export const MAX_CACHE_SIZE = 500
+
+export function setJevIntentCache(key, val) {
+  if (!JEV_INTENT_CACHE.has(key) && JEV_INTENT_CACHE.size >= MAX_CACHE_SIZE) {
+    const oldestKey = JEV_INTENT_CACHE.keys().next().value
+    if (oldestKey) JEV_INTENT_CACHE.delete(oldestKey)
+  }
+  JEV_INTENT_CACHE.set(key, val)
+}
 
 export const JEV_CHAT_INTENTS = [
   'REWRITE_BULLET',
@@ -232,7 +241,7 @@ export async function classifyChatIntentWithJev(question = '', options = {}) {
             source: 'jev',
             latencyMs: Date.now() - startTime,
           }
-          JEV_INTENT_CACHE.set(norm, result)
+          setJevIntentCache(norm, result)
           return result
         }
       }
@@ -276,7 +285,7 @@ Output strictly valid JSON: { "intent": "<CHOICE>", "confidence": 0.95 }`,
             source: 'gemini_fallback',
             latencyMs: Date.now() - startTime,
           }
-          JEV_INTENT_CACHE.set(norm, result)
+          setJevIntentCache(norm, result)
           return result
         }
       }
@@ -293,7 +302,7 @@ Output strictly valid JSON: { "intent": "<CHOICE>", "confidence": 0.95 }`,
     source: 'heuristic_fallback',
     latencyMs: Date.now() - startTime,
   }
-  JEV_INTENT_CACHE.set(norm, result)
+  setJevIntentCache(norm, result)
   return result
 }
 
