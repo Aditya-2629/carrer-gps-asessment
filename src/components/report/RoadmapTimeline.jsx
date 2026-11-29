@@ -523,7 +523,7 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId = 2, onNav
   }
 
   const defaultPhases = [phase30, phase60, phase90]
-  const aiMilestones =
+  const rawAiMilestones =
     (Array.isArray(reportData?.milestonePathway) && reportData.milestonePathway.length >= 3)
       ? reportData.milestonePathway
       : (Array.isArray(reportData?.action_plan?.milestonePathway) && reportData.action_plan.milestonePathway.length >= 3)
@@ -531,6 +531,23 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId = 2, onNav
       : (Array.isArray(roadmapData) && roadmapData.length >= 3)
       ? roadmapData
       : defaultPhases
+
+  const aiMilestones = rawAiMilestones.map((p, idx) => {
+    const fallbackPhase = defaultPhases[idx] || {}
+    let actionsList = Array.isArray(p.actions) ? p.actions.filter(Boolean) : []
+    if (actionsList.length < 3 && typeof p.plan === 'string' && p.plan.length > 20) {
+      const splitPlan = p.plan.split(/(?<=[.!?])\s+/).filter(Boolean)
+      actionsList = [...actionsList, ...splitPlan]
+    }
+    if (actionsList.length < 3 && Array.isArray(fallbackPhase.actions)) {
+      actionsList = [...actionsList, ...fallbackPhase.actions.slice(actionsList.length)]
+    }
+    return {
+      ...fallbackPhase,
+      ...p,
+      actions: actionsList.slice(0, 3),
+    }
+  })
 
   return (
     <section
@@ -772,21 +789,26 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId = 2, onNav
                   </p>
                 </div>
 
-                {/* Actions */}
-                <ul className="space-y-1.5 list-none pl-0 text-[11px] font-medium text-[var(--text-primary)]">
-                  {(p.actions || []).map((act, aIdx) => (
-                    <li key={aIdx} className="flex items-start gap-2 leading-relaxed">
-                      <Check
-                        size={13}
-                        weight="bold"
-                        className={`shrink-0 mt-0.5 ${
-                          p.active || p.isGoal ? 'text-emerald-600 dark:text-emerald-400' : 'text-[var(--text-muted)]'
-                        }`}
-                      />
-                      <span>{act}</span>
-                    </li>
-                  ))}
-                </ul>
+                {/* Actions: 3 Problem-Calibrated Tactical Bullets */}
+                <div className="space-y-1.5 pt-1">
+                  <span className="text-[10px] font-mono font-semibold text-emerald-700 dark:text-emerald-400 block uppercase tracking-wider">
+                    Core Action Steps:
+                  </span>
+                  <ul className="space-y-2 list-none pl-0 text-[11px] font-medium text-[var(--text-primary)]">
+                    {(p.actions || []).map((act, aIdx) => (
+                      <li key={aIdx} className="flex items-start gap-2 leading-relaxed">
+                        <Check
+                          size={13}
+                          weight="bold"
+                          className={`shrink-0 mt-0.5 ${
+                            p.active || p.isGoal ? 'text-emerald-600 dark:text-emerald-400' : 'text-[var(--text-muted)]'
+                          }`}
+                        />
+                        <span className="text-xs text-[var(--text-secondary)] font-normal">{act}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               </div>
 
               {/* Deliverable & Success Signal Footers */}

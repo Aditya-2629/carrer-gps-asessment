@@ -313,22 +313,22 @@ export function deriveFunnelFromAnswers(answers = {}, resumeJson = null) {
   )
 
   const recruiterScreens = parseRangeOrNumber(
-    f90.recruiterScreens ?? f90.screens ?? answers.recruiterScreens ?? answers.humanScreen ?? 0
+    answers.recruiterScreens ?? f90.recruiterScreens ?? answers.humanScreen ?? f90.screens ?? answers.screens ?? 0
   )
   const assessments = parseRangeOrNumber(
-    f90.assessments ?? answers.assessments ?? answers.oas ?? 0
+    answers.assessments ?? f90.assessments ?? answers.oas ?? 0
   )
   const aiInterviews = parseRangeOrNumber(
-    f90.aiInterviews ?? answers.aiInterviews ?? 0
+    answers.aiInterviews ?? f90.aiInterviews ?? 0
   )
   const technicalRounds = parseRangeOrNumber(
-    f90.technicalRounds ?? f90.technicals ?? answers.technicalRounds ?? answers.technical ?? 0
+    answers.technicalRounds ?? f90.technicalRounds ?? f90.technicals ?? answers.technical ?? 0
   )
   const finalRounds = parseRangeOrNumber(
-    f90.finalRounds ?? f90.finals ?? answers.finalRounds ?? answers.finals ?? 0
+    answers.finalRounds ?? f90.finalRounds ?? f90.finals ?? answers.finals ?? 0
   )
   const offers = parseRangeOrNumber(
-    f90.offers ?? answers.offers ?? 0
+    answers.offers ?? f90.offers ?? 0
   )
   const outreach = parseRangeOrNumber(
     answers.outreach ?? answers.recruiter_outreach_count ?? answers.coldEmails ?? 0
@@ -347,7 +347,20 @@ export function deriveFunnelFromAnswers(answers = {}, resumeJson = null) {
   )
   const experienceYears = isNaN(resolvedExpYears) ? 3 : resolvedExpYears
 
-  const funnelDiagnosis = derive90dFunnelFromAnswers(answers, answers.atsScore || 70)
+  const sanitizedAnswersForFunnel = {
+    ...answers,
+    recruiterScreens,
+    screens: recruiterScreens,
+    humanScreen: recruiterScreens,
+    calls90d: recruiterScreens,
+    funnel90d: {
+      ...f90,
+      recruiterScreens,
+      screens: recruiterScreens,
+    },
+  }
+
+  const funnelDiagnosis = derive90dFunnelFromAnswers(sanitizedAnswersForFunnel, answers.atsScore || 70)
   const roleBenchmark = getRoleTechBenchmark90d(answers.targetRole || 'Software Engineer', experienceYears)
 
   const stateMachine = resolveBottleneckStateMachine({

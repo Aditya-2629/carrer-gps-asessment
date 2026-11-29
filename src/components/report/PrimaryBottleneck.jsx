@@ -124,8 +124,10 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
   }
 
   // Top 3 Prioritized Actions
-  const topActions = Array.isArray(reportData?.top_actions) && reportData.top_actions.length > 0
+  const topActions = (Array.isArray(reportData?.top_actions) && reportData.top_actions.length > 0)
     ? reportData.top_actions.slice(0, 3)
+    : (Array.isArray(reportData?.priorityActions) && reportData.priorityActions.length > 0)
+    ? reportData.priorityActions.slice(0, 3)
     : (isPhase2Healthy
         ? [
             {
@@ -539,22 +541,16 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
                           <span>Action Steps:</span>
                           <span className="text-emerald-700 dark:text-emerald-400 font-semibold">{stepsList.length} Step{stepsList.length > 1 ? 's' : ''}</span>
                         </div>
-                        {stepsList.length > 1 ? (
-                          <ul className="space-y-1.5 list-none pl-0">
-                            {stepsList.map((step, sIdx) => (
-                              <li key={sIdx} className="text-xs text-[var(--text-primary)] flex items-start gap-2 leading-relaxed font-normal">
-                                <span className="w-4 h-4 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-mono text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5 border border-emerald-500/20">
-                                  {sIdx + 1}
-                                </span>
-                                <span>{step}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <p className="text-xs font-medium text-[var(--text-primary)] leading-relaxed">
-                            {action.whatToDo}
-                          </p>
-                        )}
+                        <ul className="space-y-1.5 list-none pl-0">
+                          {stepsList.map((step, sIdx) => (
+                            <li key={sIdx} className="text-xs text-[var(--text-primary)] flex items-start gap-2 leading-relaxed font-normal">
+                              <span className="w-4 h-4 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-mono text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5 border border-emerald-500/20">
+                                {sIdx + 1}
+                              </span>
+                              <span>{step}</span>
+                            </li>
+                          ))}
+                        </ul>
                       </div>
                     )
                   })()}

@@ -384,7 +384,15 @@ export function derive90dFunnelFromAnswers(answers = {}, atsScore = 70) {
   }
 
   const calls90d = Number(
-    f90.recruiterScreens ?? f90.screens ?? answers.recruiterScreens ?? answers.recruiterCalls ?? answers.screeningCalls ?? answers.calls90d ?? answers.humanScreen ?? 0
+    answers.recruiterScreens ??
+    f90.recruiterScreens ??
+    answers.humanScreen ??
+    answers.recruiterCalls ??
+    answers.screeningCalls ??
+    answers.calls90d ??
+    f90.screens ??
+    answers.screens ??
+    0
   )
   const techRounds90d = Number(
     f90.technicalRounds ?? f90.technicals ?? answers.technicalRounds ?? answers.interviewsHeld ?? answers.interviews ?? answers.techInterviews ?? answers.techRounds90d ?? answers.technical ?? 0

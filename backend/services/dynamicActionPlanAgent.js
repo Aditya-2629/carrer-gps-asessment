@@ -58,6 +58,122 @@ const ARCHETYPE_TEAM_LABELS = {
  * and recruiter diagnostics. Tailored dynamically to the candidate's targetRole,
  * skills, resume proof density, and funnel friction.
  */
+function normalizeThreeStepPriorityActions(actions = [], fallbackActions = []) {
+  const result = []
+  for (let i = 0; i < 3; i++) {
+    const act = actions[i] || fallbackActions[i] || {}
+    const fb = fallbackActions[i] || {}
+
+    let rawSteps = Array.isArray(act.steps) ? act.steps.filter((s) => typeof s === 'string' && s.trim().length > 0) : []
+    if (rawSteps.length < 3 && typeof act.whatToDo === 'string' && act.whatToDo.length > 30) {
+      const splitSentences = act.whatToDo.split(/(?<=[.!?])\s+/).filter(Boolean)
+      rawSteps = [...rawSteps, ...splitSentences]
+    }
+
+    const fbSteps = Array.isArray(fb.steps) && fb.steps.length >= 3 ? fb.steps : [
+      'Audit your current assets against domain standards and target job descriptions.',
+      'Implement concrete changes using verified production metrics and Google XYZ syntax.',
+      'Review output against target criteria and track stage conversion velocity.'
+    ]
+
+    const finalSteps = []
+    for (let sIdx = 0; sIdx < 3; sIdx++) {
+      finalSteps.push(rawSteps[sIdx] || fbSteps[sIdx] || fbSteps[0])
+    }
+
+    result.push({
+      ...fb,
+      ...act,
+      title: act.title || fb.title || `Priority Action ${i + 1}`,
+      category: act.category || fb.category || 'Strategic Optimization',
+      whyItMatters: act.whyItMatters || fb.whyItMatters || 'Essential for advancing through your current hiring stage.',
+      whatToDo: act.whatToDo || fb.whatToDo || finalSteps.join(' '),
+      steps: finalSteps,
+      resourceTool: act.resourceTool || fb.resourceTool || 'Career GPS Toolkit',
+      duration: act.duration || fb.duration || '1–2 hours',
+      successMetric: act.successMetric || fb.successMetric || '100% completion of action steps',
+      roiScore: act.roiScore || fb.roiScore || (95 - i * 5),
+    })
+  }
+  return result
+}
+
+function normalizeThreeActionMilestones(milestones = [], fallbackMilestones = []) {
+  const result = []
+  for (let i = 0; i < 3; i++) {
+    const m = milestones[i] || fallbackMilestones[i] || {}
+    const fb = fallbackMilestones[i] || {}
+
+    let rawActions = Array.isArray(m.actions) ? m.actions.filter((a) => typeof a === 'string' && a.trim().length > 0) : []
+    if (rawActions.length < 3 && typeof m.plan === 'string' && m.plan.length > 20) {
+      const splitSentences = m.plan.split(/(?<=[.!?])\s+/).filter(Boolean)
+      rawActions = [...rawActions, ...splitSentences]
+    }
+
+    const fbActions = Array.isArray(fb.actions) && fb.actions.length >= 3 ? fb.actions : [
+      'Execute core milestone objectives with measurable weekly quotas and tracking.',
+      'Refine application and interview artifacts using empirical recruiter feedback.',
+      'Track stage conversion gates to confirm advancement to the next phase.'
+    ]
+
+    const finalActions = []
+    for (let aIdx = 0; aIdx < 3; aIdx++) {
+      finalActions.push(rawActions[aIdx] || fbActions[aIdx] || fbActions[0])
+    }
+
+    result.push({
+      ...fb,
+      ...m,
+      period: m.period || fb.period || (i === 0 ? '30 Days' : i === 1 ? '60 Days' : '90 Days'),
+      stage: m.stage || fb.stage || `Stage ${i + 1}`,
+      goal: m.goal || fb.goal || 'Achieve benchmark conversion targets.',
+      actions: finalActions,
+      deliverable: m.deliverable || fb.deliverable || 'Execution scorecard',
+      successSignal: m.successSignal || fb.successSignal || 'Stage KPI met',
+      active: m.active ?? fb.active ?? (i === 0),
+      isGoal: m.isGoal ?? fb.isGoal ?? (i === 2),
+    })
+  }
+  return result
+}
+
+function normalizeSevenDayQuickPlan(days = [], fallbackDays = []) {
+  const result = []
+  for (let i = 0; i < 7; i++) {
+    const d = days[i] || fallbackDays[i] || {}
+    const fb = fallbackDays[i] || {}
+
+    let rawSteps = Array.isArray(d.steps) ? d.steps.filter((s) => typeof s === 'string' && s.trim().length > 0) : []
+    if (rawSteps.length < 3 && typeof d.action === 'string' && d.action.length > 20) {
+      const splitSentences = d.action.split(/(?<=[.!?])\s+/).filter(Boolean)
+      rawSteps = [...rawSteps, ...splitSentences]
+    }
+
+    const fbSteps = Array.isArray(fb.steps) && fb.steps.length >= 3 ? fb.steps : [
+      'Audit the primary focus area for today against benchmark criteria.',
+      'Implement concrete changes naming exact tools, metrics, and evidence.',
+      'Review output against target criteria before closing the sprint day.'
+    ]
+
+    const finalSteps = []
+    for (let sIdx = 0; sIdx < 3; sIdx++) {
+      finalSteps.push(rawSteps[sIdx] || fbSteps[sIdx] || fbSteps[0])
+    }
+
+    result.push({
+      ...fb,
+      ...d,
+      day: d.day || i + 1,
+      title: d.title || fb.title || `Day ${i + 1} Execution`,
+      action: d.action || fb.action || finalSteps.join(' '),
+      steps: finalSteps,
+      deliverable: d.deliverable || fb.deliverable || 'Day deliverable',
+      metricTarget: d.metricTarget || fb.metricTarget || '100% completed',
+    })
+  }
+  return result
+}
+
 export function buildDeterministicActionPlan({
   targetRole = 'Software Engineer',
   verifiedSkills = [],
@@ -125,8 +241,18 @@ export function buildDeterministicActionPlan({
     bulletAudit,
   })
 
+  const normalizedPriority = normalizeThreeStepPriorityActions(playbookPlan.priorityActions || [], [])
+  const normalizedMilestones = normalizeThreeActionMilestones(playbookPlan.milestonePathway || [], [])
+  const normalizedSevenDay = normalizeSevenDayQuickPlan(playbookPlan.sevenDayQuickPlan || [], [])
+
   return {
     ...playbookPlan,
+    priorityActions: normalizedPriority,
+    top_actions: normalizedPriority,
+    milestonePathway: normalizedMilestones,
+    strategicRoadmap: normalizedMilestones,
+    roadmap: normalizedMilestones,
+    sevenDayQuickPlan: normalizedSevenDay,
     unquantifiedBulletsCount: playbookPlan.unquantifiedBulletsCount,
     totalBulletsCount: playbookPlan.totalBulletsCount,
     missingSkillsPriority: finalMissingList.slice(0, 5),
@@ -393,30 +519,60 @@ OUTPUT JSON SCHEMA:
       parsed.milestonePathway.length >= 3
     ) {
       console.log(`[DynamicActionPlanAgent] ✔ Generated dynamic AI action plan in ${Date.now() - startTime}ms`)
-      const resolvedPriorityActions = (Array.isArray(parsed.priorityActions) && parsed.priorityActions.length >= 3)
-        ? parsed.priorityActions.slice(0, 3)
-        : (fallback.priorityActions || fallback.top_actions || [])
+      const normalizedPriorityActions = normalizeThreeStepPriorityActions(
+        parsed.priorityActions,
+        fallback.priorityActions || fallback.top_actions || []
+      )
+      const normalizedMilestones = normalizeThreeActionMilestones(
+        parsed.milestonePathway,
+        fallback.milestonePathway || fallback.strategicRoadmap || []
+      )
+      const normalizedSevenDayPlan = normalizeSevenDayQuickPlan(
+        parsed.sevenDayQuickPlan,
+        fallback.sevenDayQuickPlan || []
+      )
 
       return {
         recruiterVerdict: parsed.recruiterVerdict || parsed.sixSecondRecruiterVerdict || fallback.recruiterVerdict,
         sixSecondRecruiterVerdict: parsed.sixSecondRecruiterVerdict || parsed.recruiterVerdict || fallback.sixSecondRecruiterVerdict,
         booleanSearchString: parsed.booleanSearchString || fallback.booleanSearchString,
         coldOutreachScript: parsed.coldOutreachScript || fallback.coldOutreachScript,
-        priorityActions: resolvedPriorityActions,
-        top_actions: resolvedPriorityActions,
+        priorityActions: normalizedPriorityActions,
+        top_actions: normalizedPriorityActions,
         unquantifiedBulletsCount: fallback.unquantifiedBulletsCount,
         totalBulletsCount: fallback.totalBulletsCount,
         missingSkillsPriority: fallback.missingSkillsPriority,
-        sevenDayQuickPlan: parsed.sevenDayQuickPlan.slice(0, 7),
-        milestonePathway: parsed.milestonePathway.slice(0, 3),
+        sevenDayQuickPlan: normalizedSevenDayPlan,
+        milestonePathway: normalizedMilestones,
+        strategicRoadmap: normalizedMilestones,
+        roadmap: normalizedMilestones,
         matchedSituations: fallback.matchedSituations || [],
         isDynamic: true,
       }
     }
   }
 
+  const normalizedFallbackPriority = normalizeThreeStepPriorityActions(
+    fallback.priorityActions || fallback.top_actions || [],
+    []
+  )
+  const normalizedFallbackMilestones = normalizeThreeActionMilestones(
+    fallback.milestonePathway || fallback.strategicRoadmap || [],
+    []
+  )
+  const normalizedFallbackSevenDay = normalizeSevenDayQuickPlan(
+    fallback.sevenDayQuickPlan || [],
+    []
+  )
+
   return {
     ...fallback,
+    priorityActions: normalizedFallbackPriority,
+    top_actions: normalizedFallbackPriority,
+    milestonePathway: normalizedFallbackMilestones,
+    strategicRoadmap: normalizedFallbackMilestones,
+    roadmap: normalizedFallbackMilestones,
+    sevenDayQuickPlan: normalizedFallbackSevenDay,
     matchedSituations: fallback.matchedSituations || [],
     isDynamic: false,
   }

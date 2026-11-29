@@ -258,7 +258,7 @@ export function computeCareerGpsScore({
   const rawApps30d = extractQuantMetric(ans.apps30d ?? (ans.appsWeek ? ans.appsWeek * 4.33 : null), 30, 'month').rawNum
   const f90 = (ans.funnel90d && typeof ans.funnel90d === 'object') ? ans.funnel90d : {}
 
-  const screens = parseRangeOrNumber(f90.recruiterScreens ?? f90.screens ?? ans.recruiterScreens ?? ans.interviews ?? ans.humanScreen ?? 0)
+  const screens = parseRangeOrNumber(ans.recruiterScreens ?? f90.recruiterScreens ?? ans.humanScreen ?? f90.screens ?? ans.screens ?? ans.interviews ?? 0)
   const techs = parseRangeOrNumber(f90.technicalRounds ?? f90.technicals ?? ans.technicalRounds ?? 0)
   const finals = parseRangeOrNumber(f90.finalRounds ?? f90.finals ?? ans.finalRounds ?? 0)
   const offers = parseRangeOrNumber(f90.offers ?? ans.offers ?? 0)
@@ -460,7 +460,7 @@ export function detectHiringPhase({ answers = {}, resumeAgent = null, linkedinAg
 
   // 1. Funnel Metric Normalization (30-Day Pace & 90-Day Totals)
   const apps30d = extractQuantMetric(ans.apps30d ?? (ans.appsWeek ? ans.appsWeek * 4.33 : null), 0, 'month').rawNum
-  const recruiterScreens = Number(ans.funnel90d?.recruiterScreens ?? ans.funnel90d?.screens ?? ans.recruiterScreens ?? ans.screens ?? ans.interviews ?? ans.humanScreen ?? 0)
+  const recruiterScreens = Number(ans.recruiterScreens ?? ans.funnel90d?.recruiterScreens ?? ans.humanScreen ?? ans.funnel90d?.screens ?? ans.screens ?? ans.interviews ?? 0)
   const assessments = Number(ans.funnel90d?.assessments ?? ans.assessments ?? ans.oas ?? ans.oa ?? 0)
   const aiInterviews = Number(ans.funnel90d?.aiInterviews ?? ans.aiInterviews ?? 0)
 
