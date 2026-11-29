@@ -1,14 +1,14 @@
 // ─── Live API Layer connected to Node.js Backend ───
 import axios from 'axios'
-import { getAttribution, getVisitorSessionId } from './analytics'
-import { buildSemanticAssessmentPayload } from './assessmentSteps'
-import { getResumeFileFromStorage } from './resumeStorage'
-import { sanitizeFormData } from '../store/useAppStore'
+import { getAttribution, getVisitorSessionId } from './analytics.js'
+import { buildSemanticAssessmentPayload } from './assessmentSteps.js'
+import { getResumeFileFromStorage } from './resumeStorage.js'
+import { sanitizeFormData } from '../store/useAppStore.js'
 
 // Reads VITE_API_URL from environment at build time.
 // In development: falls back to localhost:5000
 // In production (Render): set VITE_API_URL = https://your-backend.onrender.com/api
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
+const API_BASE = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) || 'http://localhost:5000/api'
 
 const client = axios.create({
   baseURL: API_BASE,
@@ -508,6 +508,7 @@ export function normalizeReportData(data) {
   })
 
   return {
+    ...data,
     career_health_score: (typeof data.career_health_score === 'object' && data.career_health_score !== null
       ? data.career_health_score.overall
       : data.career_health_score) ?? 60,
@@ -538,6 +539,34 @@ export function normalizeReportData(data) {
     user_answers: data.user_answers ?? null,
     semantic_profile: data.semantic_profile ?? null,
     summary: data.summary || 'Your custom AI assessment report has been successfully generated and compiled based on your 31 answers.',
+    // Explicit preservation & aliases for funnel diagnosis, phase, and dynamic action plans
+    phase: data.phase ?? (data.primary_bottleneck ? { id: data.primary_bottleneck.phaseId || data.primary_bottleneck.id, name: data.primary_bottleneck.phaseName } : null),
+    bottleneckStageId: data.bottleneckStageId ?? data.phase?.id ?? 1,
+    current_phase_id: data.current_phase_id ?? data.phase?.id ?? 1,
+    primary_bottleneck: data.primary_bottleneck ?? data.primaryBottleneck ?? null,
+    primaryBottleneck: data.primaryBottleneck ?? data.primary_bottleneck ?? null,
+    priority_actions: data.priority_actions ?? data.priorityActions ?? data.top_actions ?? data.topActions ?? null,
+    priorityActions: data.priorityActions ?? data.priority_actions ?? data.top_actions ?? data.topActions ?? null,
+    top_actions: data.top_actions ?? data.topActions ?? data.priority_actions ?? data.priorityActions ?? null,
+    topActions: data.topActions ?? data.top_actions ?? data.priority_actions ?? data.priorityActions ?? null,
+    sevenDayQuickPlan: data.sevenDayQuickPlan ?? data.seven_day_quick_plan ?? null,
+    milestonePathway: data.milestonePathway ?? data.milestone_pathway ?? data.strategicRoadmap ?? null,
+    strategicRoadmap: data.strategicRoadmap ?? data.milestonePathway ?? null,
+    action_plan: data.action_plan ?? data.dynamic_action_plan ?? null,
+    dynamic_action_plan: data.dynamic_action_plan ?? data.action_plan ?? null,
+    funnel_diagnosis: data.funnel_diagnosis ?? data.funnelDiagnosis ?? data.phase?.diagnosis ?? null,
+    funnelDiagnosis: data.funnelDiagnosis ?? data.funnel_diagnosis ?? data.phase?.diagnosis ?? null,
+    roleBenchmark: data.roleBenchmark ?? data.role_benchmark ?? data.funnel_stages?.roleBenchmark ?? null,
+    role_benchmark: data.role_benchmark ?? data.roleBenchmark ?? data.funnel_stages?.roleBenchmark ?? null,
+    matched_situations: data.matched_situations ?? data.matchedSituations ?? null,
+    matchedSituations: data.matchedSituations ?? data.matched_situations ?? null,
+    recruiterVerdict: data.recruiterVerdict ?? data.sixSecondRecruiterVerdict ?? null,
+    sixSecondRecruiterVerdict: data.sixSecondRecruiterVerdict ?? data.recruiterVerdict ?? null,
+    booleanSearchString: data.booleanSearchString ?? null,
+    coldOutreachScript: data.coldOutreachScript ?? null,
+    easyApplyPct: data.easyApplyPct ?? data.funnel_diagnosis?.easyApplyPct ?? null,
+    longApplyPct: data.longApplyPct ?? data.funnel_diagnosis?.longApplyPct ?? null,
+    easyApplyTrap: data.easyApplyTrap ?? data.funnel_diagnosis?.easyApplyTrap ?? null,
   }
 }
 

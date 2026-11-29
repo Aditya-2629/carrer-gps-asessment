@@ -134,6 +134,8 @@ export default function FunnelAndConversionSection({
   // 3. Drop-Off Gate Resolution (strictly consistent across all components)
   const phaseId = Number(
     reportData?.phase?.id ??
+    reportData?.bottleneckStageId ??
+    reportData?.primary_bottleneck?.phaseId ??
     reportData?.primary_bottleneck?.id ??
     reportData?.current_phase_id ??
     reportData?.funnel_stages?.bottleneckStageId ??

@@ -46,7 +46,14 @@ const FOUR_HIRING_PHASES = [
 ]
 
 export default function PrimaryBottleneck({ reportData, onNavigateSection, isTeaserLocked = false, bookingUrl = '', onOpenUnlockModal }) {
-  const phaseId = Number(reportData?.phase?.id ?? reportData?.current_phase_id ?? 1)
+  const phaseId = Number(
+    reportData?.phase?.id ??
+    reportData?.bottleneckStageId ??
+    reportData?.current_phase_id ??
+    reportData?.primary_bottleneck?.phaseId ??
+    reportData?.primary_bottleneck?.id ??
+    1
+  )
   const phase = reportData?.phase ?? {
     id: phaseId,
     name: phaseId === 1 ? 'Resume → Screening Call' : (phaseId === 2 ? 'Screening → Technical Round' : (phaseId === 3 ? 'Technical → Final Round' : 'Final Round → Offer')),
@@ -57,10 +64,12 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
   }
 
   const isPhase2Healthy = Boolean(
-    reportData?.funnel_stages?.isPhase2Healthy ||
-    reportData?.funnel_stages?.stateMachine?.isPhase2Healthy ||
-    phaseId >= 3 ||
-    /technical|final|offer/i.test(phase?.name || phase?.shortName || reportData?.phase?.name || '')
+    phaseId >= 2 && (
+      reportData?.funnel_stages?.isPhase2Healthy ||
+      reportData?.funnel_stages?.stateMachine?.isPhase2Healthy ||
+      phaseId >= 3 ||
+      /technical|final|offer/i.test(phase?.name || phase?.shortName || reportData?.phase?.name || '')
+    )
   )
 
   let primaryBottleneck = reportData?.primary_bottleneck ?? (
@@ -124,10 +133,16 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
   }
 
   // Top 3 Prioritized Actions
-  const topActions = (Array.isArray(reportData?.top_actions) && reportData.top_actions.length > 0)
-    ? reportData.top_actions.slice(0, 3)
+  const topActions = (Array.isArray(reportData?.priority_actions) && reportData.priority_actions.length > 0)
+    ? reportData.priority_actions.slice(0, 3)
     : (Array.isArray(reportData?.priorityActions) && reportData.priorityActions.length > 0)
     ? reportData.priorityActions.slice(0, 3)
+    : (Array.isArray(reportData?.top_actions) && reportData.top_actions.length > 0)
+    ? reportData.top_actions.slice(0, 3)
+    : (Array.isArray(reportData?.topActions) && reportData.topActions.length > 0)
+    ? reportData.topActions.slice(0, 3)
+    : (Array.isArray(reportData?.action_plan?.priorityActions) && reportData.action_plan.priorityActions.length > 0)
+    ? reportData.action_plan.priorityActions.slice(0, 3)
     : (isPhase2Healthy
         ? [
             {

@@ -340,9 +340,18 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
   }
 }
 
-export default function RoadmapTimeline({ roadmapData, currentPhaseId = 2, onNavigateSection: _onNavigateSection, reportData }) {
+export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigateSection: _onNavigateSection, reportData }) {
   const [activeView, setActiveView] = useState('7day')
-  const effectivePhaseId = Number(reportData?.phase?.id || reportData?.career_journey?.current_phase_id || currentPhaseId || 1)
+  const effectivePhaseId = Number(
+    reportData?.phase?.id ??
+    reportData?.bottleneckStageId ??
+    reportData?.current_phase_id ??
+    reportData?.primary_bottleneck?.phaseId ??
+    reportData?.primary_bottleneck?.id ??
+    reportData?.career_journey?.current_phase_id ??
+    currentPhaseId ??
+    1
+  )
   const targetRole =
     reportData?.resume_agent?.candidateSnapshot?.targetRole ||
     reportData?.resume_json?.target_role ||
@@ -360,6 +369,8 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId = 2, onNav
   const sevenDayPlan =
     (Array.isArray(reportData?.sevenDayQuickPlan) && reportData.sevenDayQuickPlan.length > 0)
       ? reportData.sevenDayQuickPlan
+      : (Array.isArray(reportData?.seven_day_quick_plan) && reportData.seven_day_quick_plan.length > 0)
+      ? reportData.seven_day_quick_plan
       : (Array.isArray(reportData?.action_plan?.sevenDayQuickPlan) && reportData.action_plan.sevenDayQuickPlan.length > 0)
       ? reportData.action_plan.sevenDayQuickPlan
       : getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, reportData?.funnel_stages?.rates || {})
@@ -526,6 +537,10 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId = 2, onNav
   const rawAiMilestones =
     (Array.isArray(reportData?.milestonePathway) && reportData.milestonePathway.length >= 3)
       ? reportData.milestonePathway
+      : (Array.isArray(reportData?.milestone_pathway) && reportData.milestone_pathway.length >= 3)
+      ? reportData.milestone_pathway
+      : (Array.isArray(reportData?.strategicRoadmap) && reportData.strategicRoadmap.length >= 3)
+      ? reportData.strategicRoadmap
       : (Array.isArray(reportData?.action_plan?.milestonePathway) && reportData.action_plan.milestonePathway.length >= 3)
       ? reportData.action_plan.milestonePathway
       : (Array.isArray(roadmapData) && roadmapData.length >= 3)

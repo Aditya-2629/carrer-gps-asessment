@@ -1406,7 +1406,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
                   <div id="sprint-roadmap" className="space-y-10 mt-10">
                     <RoadmapTimeline
                       roadmapData={reportData.roadmap}
-                      currentPhaseId={reportData.career_journey?.current_phase_id}
+                      currentPhaseId={reportData?.phase?.id ?? reportData?.current_phase_id ?? reportData?.career_journey?.current_phase_id ?? 1}
                       reportData={reportData}
                     />
                   </div>
