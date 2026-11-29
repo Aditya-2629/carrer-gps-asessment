@@ -1,6 +1,10 @@
 import { llmGateway } from '../ai/gateway/llmGateway.js'
 import { classifyRoleArchetype } from '../agents/core/roleArchetypeClassifier.js'
 import { derive90dFunnelFromAnswers, getRoleTechBenchmark90d } from '../utils/funnelPhaseEngine.js'
+import {
+  matchCandidateSituations,
+  buildDynamicPlaybookPlan,
+} from '../utils/situationalPlaybookEngine.js'
 
 function safeParseJson(rawContent) {
   if (!rawContent || typeof rawContent !== 'string') return null
@@ -76,7 +80,6 @@ export function buildDeterministicActionPlan({
     .map((s) => (typeof s === 'string' ? s : s?.name || s?.skill || s?.keyword || ''))
     .map((s) => s.trim())
     .filter(Boolean)
-  const skillsStr = verifiedSkillsList.slice(0, 4).join(', ') || archetype.mandatoryTools.slice(0, 3).join(', ') || 'core domain tools'
 
   // Candidate-Specific Missing Skills
   const missingCandidates = [
@@ -93,7 +96,6 @@ export function buildDeterministicActionPlan({
     .filter(Boolean)
   const fallbackMissing = archetype.mandatoryTools.filter((t) => !verifiedSkillsList.some((v) => t.toLowerCase().includes(v.toLowerCase()))).slice(0, 3)
   const finalMissingList = missingSkillsList.length > 0 ? missingSkillsList : (fallbackMissing.length > 0 ? fallbackMissing : ['System Architecture', 'CI/CD Automation', 'Scalability Metrics'])
-  const missingSkillsStr = finalMissingList.slice(0, 3).join(', ')
 
   // Extract Experience and Company Context
   const expList = Array.isArray(resumeJson?.experience)
@@ -103,276 +105,34 @@ export function buildDeterministicActionPlan({
   const rawCompany = presentCompany || latestRole.company || latestRole.employer || latestRole.companyName || 'your most recent role'
   const cleanCompany = String(rawCompany).split('|')[0].trim() || 'your latest company'
 
-  // Extract all bullets for quantification and win extraction
-  const allBullets = []
-  for (const e of expList) {
-    const bList = Array.isArray(e.bullets) ? e.bullets : (Array.isArray(e.bulletPoints) ? e.bulletPoints : (Array.isArray(e.highlights) ? e.highlights : []))
-    for (const b of bList) {
-      const text = typeof b === 'string' ? b : b?.text || b?.bullet || ''
-      if (text && text.trim()) allBullets.push(text.trim())
-    }
-  }
-  const projList = Array.isArray(resumeJson?.projects) ? resumeJson.projects : []
-  for (const p of projList) {
-    const bList = Array.isArray(p.bullets) ? p.bullets : (Array.isArray(p.bulletPoints) ? p.bulletPoints : (Array.isArray(p.highlights) ? p.highlights : []))
-    for (const b of bList) {
-      const text = typeof b === 'string' ? b : b?.text || b?.bullet || ''
-      if (text && text.trim()) allBullets.push(text.trim())
-    }
-  }
+  const funnelDiagnosis = options.funnelDiagnosis || funnelStages?.funnelDiagnosis || derive90dFunnelFromAnswers(answers, options.atsScore || 70)
+  const roleBenchmark = options.roleBenchmark || funnelStages?.roleBenchmark || getRoleTechBenchmark90d(targetRole, answers.experienceYears || resumeJson?.totalExperienceYears || 3)
 
-  // Calculate unquantified bullets count
-  const auditList = Array.isArray(bulletAudit) ? bulletAudit : []
-  let unquantifiedCount = 0
-  let totalBullets = 0
-  const quantRollup = signals?.quantificationRollup || signals?.quantification || resumeJson?.quantification || {}
-  if (auditList.length > 0) {
-    totalBullets = auditList.length
-    unquantifiedCount = auditList.filter((b) => !b.hasQuantifier && !b.isQuantified).length
-  } else if (Number(quantRollup?.totalBullets) > 0) {
-    totalBullets = Number(quantRollup.totalBullets)
-    const quantifiedBullets = Number(quantRollup.quantifiedBullets || 0)
-    unquantifiedCount = Math.max(0, totalBullets - quantifiedBullets)
-  } else {
-    totalBullets = Math.max(1, allBullets.length)
-    const quantifiedBullets = allBullets.filter((b) => /\d+[%kKmMbB]?|\$\d+/g.test(b)).length
-    unquantifiedCount = Math.max(0, totalBullets - quantifiedBullets)
-  }
-
-  // Extract Top Verified Win from Resume Bullets
-  let topVerifiedWin = ''
-  for (const text of allBullets) {
-    if (/\d+%?|\$\d+/i.test(text) && text.length > 20) {
-      topVerifiedWin = text.replace(/^[•\-*▪–—·\s]+/, '').trim()
-      break
-    }
-  }
-  if (!topVerifiedWin && allBullets.length > 0) {
-    topVerifiedWin = allBullets[0].replace(/^[•\-*▪–—·\s]+/, '').trim()
-  }
-  if (!topVerifiedWin) {
-    topVerifiedWin = `architected core systems for ${targetRole} driving 25%+ efficiency and throughput gains`
-  }
-  const winSummary = topVerifiedWin.length > 70 ? topVerifiedWin.slice(0, 70).replace(/\s+\S*$/, '') + '...' : topVerifiedWin
-
-  // Real Funnel Numbers
-  const effectiveApps30d = Number(
-    apps30d ||
-    answers.applicationsLast30Days ||
-    answers.apps30d ||
-    answers.applications_count ||
-    answers.applicationsCount ||
-    funnelStages.applications30d ||
-    (funnelStages.applications90d ? Math.round(Number(funnelStages.applications90d) / 3) : 0) ||
-    (funnelStages.applicationsCount ? Math.round(Number(funnelStages.applicationsCount) / 3) : 0) ||
-    15
-  )
-  const effectiveApps90d = Number(
-    funnelStages.applications90d ||
-    funnelStages.applicationsCount ||
-    funnelStages.applications ||
-    answers.applications90d ||
-    answers.applicationsCount ||
-    answers.applications_count ||
-    answers.applications ||
-    effectiveApps30d * 3 ||
-    45
-  )
-  const effectiveScreens = Number(
-    screens ||
-    funnelStages.recruiterScreens ||
-    funnelStages.recruiterScreenCount ||
-    funnelStages.screens ||
-    answers.recruiterScreens ||
-    answers.recruiterScreenCount ||
-    answers.screens ||
-    0
-  )
-  const effectiveTechs = Number(funnelStages.technicalRounds || answers.technicalRounds || 0)
-  const effectiveOffers = Number(funnelStages.offers || answers.offers || 0)
-  const callbackRate = effectiveApps90d > 0
-    ? ((effectiveScreens / effectiveApps90d) * 100).toFixed(1)
-    : (effectiveApps30d > 0 ? ((effectiveScreens / effectiveApps30d) * 100).toFixed(1) : '0.0')
-  const dropOffGate = funnelStages.biggest_leak_stage || funnelStages.leak_title || bottleneck.title || 'Screening Callback Gate'
-
-  // Contact Anomaly Detection
-  const contactMerged = Boolean(signals?.contactMerge?.isContactMerged || signals?.isContactMerged)
-
-  // Dynamic Boolean Search String
-  const hiringTitles = ARCHETYPE_HIRING_TITLES[archetype.key] || ARCHETYPE_HIRING_TITLES.SOFTWARE_ENG
-  const titleQuery = hiringTitles.slice(0, 3).map((t) => `"${t}"`).join(' OR ')
-  const roleQuery = `"${targetRole}"`
-  const topTwoSkills = verifiedSkillsList.slice(0, 2)
-  const skillQuery = topTwoSkills.length > 0
-    ? topTwoSkills.map((s) => `"${s}"`).join(' OR ')
-    : `"${archetype.mandatoryTools[0]}"`
-  const booleanSearchString = `(${titleQuery}) AND (${roleQuery}) AND (${skillQuery})`
-
-  // Dynamic 3-Line Cold Outreach Script
-  const archetypeTeamLabel = ARCHETYPE_TEAM_LABELS[archetype.key] || 'engineering'
-  const topSkillSummary = topTwoSkills.join(' and ') || archetype.mandatoryTools[0]
-  const coldOutreachScript = `Hi [Name], saw you're leading ${archetypeTeamLabel} at [Company]. At ${cleanCompany}, I recently ${winSummary.replace(/\.$/, '')} using ${topSkillSummary}. Given your team's scale, would love to connect and share notes if you are exploring talent in ${targetRole}.`
-
-  // 6-Second Recruiter Verdict
-  let recruiterVerdict = ''
-  if (contactMerged) {
-    recruiterVerdict = `P0 ATS Parser Anomaly: Contact information is merged directly into your summary/experience stream in the extracted resume text. Automated parsing engines at Workday, Greenhouse, and Taleo will fail to index your email and phone, leading to silent automated disqualification before human recruiters see your background. Re-anchor contact details in a strict single-column header.`
-  } else if (effectiveApps90d >= 35 && effectiveScreens <= 2) {
-    recruiterVerdict = `Top-of-Funnel Conversion Leak: Your volume of ${effectiveApps90d.toLocaleString()} applications is converting into only ${effectiveScreens} screens (${callbackRate}% callback vs 8-12% benchmark). Technical recruiters scan resumes in 6 seconds looking for verified ${targetRole} keywords and operational outcomes. Without quantified metrics in top bullets, automated ATS filters and screening coordinators pass over your profile.`
-  } else if (effectiveScreens >= 3 && effectiveTechs <= 1) {
-    recruiterVerdict = `Screen-to-Technical Clearance Leak: You are successfully booking initial recruiter phone screens (${effectiveScreens} screens) but dropping out before technical or panel evaluations (${effectiveTechs} passed). Hiring teams are not hearing deep hands-on architectural ownership or clear trade-off defense for ${targetRole} during the 15-minute qualification screen.`
-  } else if (effectiveTechs >= 2 && effectiveOffers === 0) {
-    recruiterVerdict = `Final-Round Closing Deficit: You are advancing through technical rounds (${effectiveTechs} cleared) but stalling at final decision loops without written offers. Final interview panels evaluate strategic business impact, executive communication, and leveling calibration rather than purely technical execution.`
-  } else if (unquantifiedCount > 0 && totalBullets > 0 && (unquantifiedCount / totalBullets) >= 0.5) {
-    recruiterVerdict = `Proof Density Deficit: ${unquantifiedCount} of your ${totalBullets} resume bullets describe passive job duties rather than verified operational outcomes. In a competitive ${targetRole} market, technical recruiters discard duty-based bullets within 6 seconds because they lack proof of scale, throughput, or business ROI.`
-  } else {
-    recruiterVerdict = `Market Positioning Calibration: In a competitive market for ${targetRole}, recruiters prioritize candidates with verified evidence in ${missingSkillsStr}. Bolstering quantified metrics and tailoring keywords to tier-1 job descriptions will lift your current ${callbackRate}% callback rate into the target >= 8.0% range.`
-  }
-
-  // 7-Day Quick Plan
-  const day3Title = contactMerged
-    ? 'P0 Contact Header & ATS Parser Safety Fix'
-    : `Layout & ATS Calibration for ${dropOffGate}`
-  const day3Action = contactMerged
-    ? 'Isolate email, phone number, and LinkedIn URL into a clean, unstyled single-column top header to eliminate silent parser drop-offs across automated ATS engines.'
-    : `Export resume into a clean single-column format with zero multi-column tables, eliminating parser drop-offs at the ${dropOffGate}.`
-  const day3Deliverable = contactMerged
-    ? 'ATS-verified single-column resume with cleanly parsed contact metadata.'
-    : 'Plain-text parseable ATS-compliant resume document.'
-  const day3Metric = 'Zero ATS contact parsing truncation errors across automated scanners.'
-
-  const isHighVolumeLowCallback = effectiveApps90d >= 100 && Number(callbackRate) <= 1.0
-
-  const sevenDayQuickPlan = [
-    {
-      day: 1,
-      title: 'Missing Skill Integration & ATS Audit',
-      action: `Cross-reference your resume against target ${targetRole} job descriptions to integrate verified evidence for your missing skills: ${missingSkillsStr}.`,
-      deliverable: `Keyword Alignment Ledger mapping ${missingSkillsStr} into active role bullets.`,
-      metricTarget: 'Zero unverified core skills across top 3 target job descriptions.',
-    },
-    {
-      day: 2,
-      title: `Action-Verb & Metric Overhaul (${unquantifiedCount}/${totalBullets} Bullets)`,
-      action: `Restructure ${unquantifiedCount} unquantified bullets (${totalBullets - unquantifiedCount}/${totalBullets} bullets quantified) at ${cleanCompany} into Google XYZ syntax (Accomplished [X] measured by [Y] by doing [Z]) with hard operational numbers.`,
-      deliverable: `${Math.min(unquantifiedCount || 4, 4)} restructured bullets for ${cleanCompany} containing verified metrics ($ or %).`,
-      metricTarget: `${totalBullets - unquantifiedCount}/${totalBullets} bullets quantified -> target 100% quantified impact.`,
-    },
-    {
-      day: 3,
-      title: day3Title,
-      action: day3Action,
-      deliverable: day3Deliverable,
-      metricTarget: day3Metric,
-    },
-    {
-      day: 4,
-      title: 'LinkedIn Recruiter SEO Alignment',
-      action: `Deploy boolean search string (${booleanSearchString}). Update headline with 3 exact industry keywords for ${targetRole} and weave ${missingSkillsStr} naturally into About and Skills sections.`,
-      deliverable: 'Updated 15-20 word searchable headline + 50 prioritized skills.',
-      metricTarget: 'LinkedIn Search Appearance score lift within 7 days.',
-    },
-    {
-      day: 5,
-      title: isHighVolumeLowCallback ? 'High-Intent Outreach Sprint (Cap at 15/wk)' : 'Direct Hiring Manager Outreach Sprint',
-      action: isHighVolumeLowCallback
-        ? `Cap untargeted mass applications and pivot to high-intent referrals (max 15/week). Identify 10 hiring leaders (${hiringTitles.slice(0, 2).join(' or ')}) actively hiring for ${targetRole} and send this ready-to-send 3-line DM: "${coldOutreachScript}"`
-        : `Identify 10 hiring leaders (${hiringTitles.slice(0, 2).join(' or ')}) actively hiring for ${targetRole} and send this ready-to-send 3-line DM: "${coldOutreachScript}"`,
-      deliverable: '10 personalized hiring manager DMs sent using the custom cold outreach script (capped at 15 referrals/week).',
-      metricTarget: 'At least 2 warm recruiter/hiring manager conversation replies.',
-    },
-    {
-      day: 6,
-      title: `${archetype.label} Case Study & Defense Sheet`,
-      action: `Draft a 1-page ${archetype.portfolioArtifact} covering your core work (${winSummary}), articulating failure modes and tradeoffs.`,
-      deliverable: `1-page technical defense document (${archetype.dayAssessmentPrep}).`,
-      metricTarget: 'Verbalize trade-offs and operational impact in under 3 minutes.',
-    },
-    {
-      day: 7,
-      title: `Funnel Calibration at ${dropOffGate}`,
-      action: `Review response rates for submitted applications (${effectiveApps90d.toLocaleString()} apps at ${callbackRate}% callback), audit profile views, and calibrate outbound targeting at the ${dropOffGate}.`,
-      deliverable: 'Weekly conversion report & 7-day outbound follow-up schedule.',
-      metricTarget: Number(callbackRate) >= 5.0
-        ? `Screening maintained at ${callbackRate}%+; technical pass target >= ${Math.min(85, Math.max(40, Math.ceil((effectiveScreens > 0 ? (Number(funnelStages?.technicalRounds ?? 0) / effectiveScreens) * 100 : 0) * 1.25)))}%.`
-        : `Screen callback rate target >= ${Math.min(25, Math.max(5, Math.ceil(Number(callbackRate) * 1.35)))}%.`,
-    },
-  ]
-
-  const numCallback = Number(callbackRate) || 0
-  const isPhase2Healthy = numCallback >= 5.0
-  const currentScreenToTech = effectiveScreens > 0 ? Math.round((Number(funnelStages?.technicalRounds ?? 0) / effectiveScreens) * 100) : 0
-  const targetCallbackRate = Math.min(25, Math.max(5, Math.ceil(numCallback * 1.35)))
-  const targetScreenToTech = Math.min(85, Math.max(40, Math.ceil(currentScreenToTech * 1.25)))
-
-  const milestonePathway = [
-    {
-      period: '30 Days',
-      stage: isPhase2Healthy ? 'Screening Retention & Technical Loop Launch' : 'Asset Calibration & Outbound Sourcing Engine',
-      goal: isPhase2Healthy
-        ? `Maintain healthy ${callbackRate}% screening velocity (beating 5.0% benchmark) while shifting focus to elevating recruiter screen-to-technical conversion from ${currentScreenToTech}% to >= ${targetScreenToTech}%.`
-        : (isHighVolumeLowCallback
-          ? `Transition from low-yield volume (${effectiveApps90d.toLocaleString()} applications yielding ${effectiveScreens} screens at ${callbackRate}% callback) to targeted outreach, capping volume at 15 targeted referrals/week to lift conversion to >= ${targetCallbackRate}% and reliably secure 3-5 recruiter screens monthly.`
-          : `Transition from low-yield volume (${effectiveApps30d} monthly applications yielding ${effectiveScreens} screens at ${callbackRate}% callback) to targeted outreach, lifting conversion to >= ${targetCallbackRate}% to reliably secure 3-5 recruiter screens monthly.`),
-      actions: [
-        `Deploy single-column Google XYZ resume embedding verified ${missingSkillsStr} to overcome ATS drop-offs at the ${dropOffGate}.`,
-        `Deploy LinkedIn Boolean search query (${booleanSearchString}) to source 30 target companies actively hiring for ${targetRole}.`,
-        `Submit 10-15 high-intent applications weekly directly via company portals while multi-threading with the 3-line hiring manager outreach script.`,
-      ],
-      deliverable: 'ATS-Calibrated Resume + 30 Target Account Outbound Tracker',
-      successSignal: isPhase2Healthy
-        ? `Screen callback maintained at ${callbackRate}%+; recruiter-to-tech conversion >= ${targetScreenToTech}%.`
-        : `Screen callback rate >= ${targetCallbackRate}% with 3-5 recruiter screens booked monthly.`,
-      active: true,
-    },
-    {
-      period: '60 Days',
-      stage: 'Recruiter Screen Mastery & Technical Loop Velocity',
-      goal: `Convert recruiter screens into live technical rounds (${archetype.interviewMechanism}) and advance through panel assessments at >= ${targetScreenToTech}%.`,
-      actions: [
-        `Engage 10 ${hiringTitles[0]}s weekly using personalized outreach notes embedding your top wins.`,
-        `Complete 15 timed practical problem sets and system architecture defense sessions in ${skillsStr}.`,
-        'Conduct 2 weekly mock technical interviews focusing on verbalizing trade-offs out loud.',
-      ],
-      deliverable: 'Multi-Threaded Active Pipeline of 3+ Concurrent Technical Interview Loops',
-      successSignal: `Consistent conversion of >= ${targetScreenToTech}% from recruiter screen to live technical round.`,
-      active: false,
-    },
-    {
-      period: '90 Days',
-      stage: 'Final Rounds, Offer Leverage & Negotiation',
-      goal: 'Advance through onsite interview loops and secure a competitive, written job offer.',
-      actions: [
-        'Execute comprehensive system architecture and behavioral STAR interviews with hiring managers and directors.',
-        `Benchmark total compensation bands (Base, Bonus, Equity) on Levels.fyi and market databases for ${targetRole}.`,
-        'Negotiate starting terms using competing interview timeline leverage and structured counter-offer scripts.',
-      ],
-      deliverable: 'Minimum 1 Formal Written Offer with Verified Compensation Package',
-      successSignal: 'Signed target offer matching market compensation baseline.',
-      isGoal: true,
-      active: false,
-    },
-  ]
+  const playbookPlan = buildDynamicPlaybookPlan({
+    targetRole,
+    experienceYears: answers.experienceYears ?? resumeJson?.totalExperienceYears ?? 3,
+    answers,
+    funnelDiagnosis,
+    roleBenchmark,
+    keywordAlignment: resumeJson?.keywordAlignment || options.keywordAlignment || {},
+    missingSkills: finalMissingList,
+    skillsOnlyUnverified: options.skillsOnlyUnverified || [],
+    verifiedSkills: verifiedSkillsList,
+    linkedinSignals: options.linkedinSignals || {},
+    signals,
+    resumeJson,
+    presentCompany: cleanCompany,
+    bulletAudit,
+  })
 
   return {
-    recruiterVerdict,
-    sixSecondRecruiterVerdict: recruiterVerdict,
-    booleanSearchString,
-    coldOutreachScript,
-    unquantifiedBulletsCount: unquantifiedCount,
-    totalBulletsCount: totalBullets,
+    ...playbookPlan,
+    unquantifiedBulletsCount: playbookPlan.unquantifiedBulletsCount,
+    totalBulletsCount: playbookPlan.totalBulletsCount,
     missingSkillsPriority: finalMissingList.slice(0, 5),
-    sevenDayQuickPlan,
-    milestonePathway,
   }
 }
 
-/**
- * Dedicated Dynamic Action Plan Agent
- * Calls llmGateway.generate in parallel with report synthesis to return an exact,
- * AI-generated 7-Day Quick Plan, 30/60/90 Day Milestone Pathway, and Recruiter Verdict
- * tailored to candidate bottlenecks.
- */
 export async function generateDynamicActionPlan({
   targetRole = 'Software Engineer',
   answers = {},
@@ -418,6 +178,9 @@ export async function generateDynamicActionPlan({
     linkedinGapParts.push(`connections ${linkedinSignals.connectionsCount} (<500)`)
   }
 
+  const funnelDiagnosis = options.funnelDiagnosis || funnelStages?.funnelDiagnosis || derive90dFunnelFromAnswers(answers, options.atsScore || 70)
+  const roleBenchmark = options.roleBenchmark || funnelStages?.roleBenchmark || getRoleTechBenchmark90d(targetRole, answers.experienceYears || 3)
+
   const fallback = buildDeterministicActionPlan({
     targetRole,
     verifiedSkills,
@@ -431,14 +194,20 @@ export async function generateDynamicActionPlan({
     screens,
     resumeJson,
     presentCompany,
+    options: {
+      ...options,
+      skillsOnlyUnverified: skillsOnlyList,
+      funnelDiagnosis,
+      roleBenchmark,
+    },
   })
-
-  const funnelDiagnosis = options.funnelDiagnosis || funnelStages?.funnelDiagnosis || derive90dFunnelFromAnswers(answers, options.atsScore || fallback.atsScore || 70)
-  const roleBenchmark = options.roleBenchmark || funnelStages?.roleBenchmark || getRoleTechBenchmark90d(targetRole, answers.experienceYears || 3)
 
   const systemPrompt = `You are the Lead Career Strategist and Technical Recruiter at Career GPS.
 Your task is to generate a highly actionable, candidate-specific 7-Day Rapid Triage Plan, a 30/60/90 Day Milestone Pathway, and an executive 6-Second Recruiter Verdict.
 Zero generic advice, zero corporate fluff.
+
+GROUNDING IN SITUATIONAL PLAYBOOK (MANDATORY):
+Review the candidate's MATCHED SITUATIONAL DIAGNOSES (PLAYBOOK). Ground your 7-day plan, 30/60/90 day milestones, and recruiter verdict directly in these specific root causes, concrete fixes, and interview scripts. Zero corporate fluff, zero generic career advice. Strictly ban AI buzzwords: no leverage, utilize, spearhead, holistic, synergy, paradigm, trajectory, delve, foster, robust, elevate, optimize, ecosystem.
 
 PLAIN-ENGLISH STYLE RULE (MANDATORY):
 Write in simple, clear, everyday English that anyone can read and understand in one glance. Use short sentences and common words. Strictly ban AI/corporate buzzwords (no leverage, utilize, spearhead, holistic, synergy, paradigm, trajectory, delve, foster, robust, elevate, optimize, ecosystem, actionable insights, or stiff academic phrasing).
@@ -475,6 +244,9 @@ Funnel Stage Counts:
 - Technical Rounds: ${funnelDiagnosis.techRounds90d} (target: 16+)
 - Final Rounds: ${funnelDiagnosis.finalRounds90d} (target: 6+)
 - Written Offers: ${funnelDiagnosis.offers90d}
+MATCHED SITUATIONAL PLAYBOOK DIAGNOSES:
+${(fallback.matchedSituations || []).map((s) => `• [${s.id}] ${s.area} | Trigger: ${s.trigger}\n  Diagnosis: ${s.diagnosis}\n  Root Cause: ${s.rootCause}\n  Actionable Fix: ${s.actionableFix}\n  Script/Example: ${s.exampleScript}\n  Exit KPI: ${s.exitKpi}`).join('\n\n')}
+
 Market Benchmark (${roleBenchmark.targetRole || targetRole}, ${roleBenchmark.experienceTier || 'Mid'}): Target Apps (90d): ${roleBenchmark.targetApps90d} | Min ATS: ${roleBenchmark.minAtsTarget} | Calls: ${roleBenchmark.expectedCalls90d} | Tech: ${roleBenchmark.expectedTech90d} | Final: ${roleBenchmark.expectedFinal90d}
 Weak/Hurting Resume Areas & Summary Gaps:
 - Unquantified Resume Bullets: ${fallback.unquantifiedBulletsCount} of ${fallback.totalBulletsCount}
@@ -610,6 +382,7 @@ OUTPUT JSON SCHEMA:
         missingSkillsPriority: fallback.missingSkillsPriority,
         sevenDayQuickPlan: parsed.sevenDayQuickPlan.slice(0, 7),
         milestonePathway: parsed.milestonePathway.slice(0, 3),
+        matchedSituations: fallback.matchedSituations || [],
         isDynamic: true,
       }
     }
@@ -617,6 +390,7 @@ OUTPUT JSON SCHEMA:
 
   return {
     ...fallback,
+    matchedSituations: fallback.matchedSituations || [],
     isDynamic: false,
   }
 }

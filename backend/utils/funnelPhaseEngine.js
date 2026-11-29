@@ -360,7 +360,7 @@ export function derive90dFunnelFromAnswers(answers = {}, atsScore = 70) {
   const f90 = (answers.funnel90d && typeof answers.funnel90d === 'object') ? answers.funnel90d : {}
 
   const apps30d = Number(answers.apps30d || answers.applications_count || 0)
-  const explicitApps90d = Number(f90.applications90d || answers.applications90d || 0)
+  const explicitApps90d = Number(f90.applications90d || answers.applications90d || answers.totalApps90d || 0)
   const totalApps90d = explicitApps90d > 0 ? explicitApps90d : (apps30d > 0 ? apps30d * 3 : 0)
 
   // Derive Easy Apply count
@@ -384,16 +384,16 @@ export function derive90dFunnelFromAnswers(answers = {}, atsScore = 70) {
   }
 
   const calls90d = Number(
-    f90.recruiterScreens ?? f90.screens ?? answers.recruiterScreens ?? answers.recruiterCalls ?? answers.screeningCalls ?? answers.humanScreen ?? 0
+    f90.recruiterScreens ?? f90.screens ?? answers.recruiterScreens ?? answers.recruiterCalls ?? answers.screeningCalls ?? answers.calls90d ?? answers.humanScreen ?? 0
   )
   const techRounds90d = Number(
-    f90.technicalRounds ?? f90.technicals ?? answers.technicalRounds ?? answers.interviewsHeld ?? answers.interviews ?? answers.techInterviews ?? answers.technical ?? 0
+    f90.technicalRounds ?? f90.technicals ?? answers.technicalRounds ?? answers.interviewsHeld ?? answers.interviews ?? answers.techInterviews ?? answers.techRounds90d ?? answers.technical ?? 0
   )
   const finalRounds90d = Number(
-    f90.finalRounds ?? f90.finals ?? answers.finalRounds ?? answers.finalRoundInterviews ?? answers.finals ?? 0
+    f90.finalRounds ?? f90.finals ?? answers.finalRounds ?? answers.finalRoundInterviews ?? answers.finalRounds90d ?? answers.finals ?? 0
   )
   const offers90d = Number(
-    f90.offers ?? answers.offers ?? answers.offersCount ?? 0
+    f90.offers ?? answers.offers ?? answers.offersCount ?? answers.offers90d ?? 0
   )
 
   return diagnoseFunnelPhase90d({

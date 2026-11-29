@@ -343,6 +343,12 @@ export function extractCandidateDossier(user = {}) {
     report.funnel_stages?.roleBenchmark ||
     getRoleTechBenchmark90d(targetRole, answers.experienceYears || 3)
 
+  const matchedSituations =
+    report.matched_situations ||
+    report.matchedSituations ||
+    report.action_plan?.matchedSituations ||
+    []
+
   return {
     candidateName,
     firstName,
@@ -357,6 +363,7 @@ export function extractCandidateDossier(user = {}) {
     funnel,
     funnelDiagnosis,
     roleBenchmark,
+    matchedSituations,
     primaryBottleneck,
     careerGpsPhase,
     marketIntelligence,
@@ -496,6 +503,8 @@ ${bulletGapsStr}
 - Main Roadblock: ${primaryBottleneck}
 - Funnel Stats: ${funnel.applications} apps → ${funnel.recruiterScreens} screens → ${funnel.technicalRounds} techs → ${funnel.offers} offers (${funnel.biggestLeak})
 - Profile Notes: ${discrepanciesStr || 'None detected'}
+- Matched Situations (Playbook):
+${(dossier.matchedSituations || []).slice(0, 4).map((s) => `  * [${s.id}] ${s.area}: ${s.diagnosis} (Root Cause: ${s.rootCause} | Fix: ${s.actionableFix})`).join('\n') || '  * None detected'}
 
 CRAFTURE'S 6 HIRING STEPS:
 1. Resume & ATS Setup: Clear layout, matching skills, no fluff.
@@ -518,7 +527,8 @@ RULES & PLAIN-ENGLISH STYLE (MANDATORY):
 3. VISA ADVICE: For visa questions (OPT, STEM, H-1B), share helpful tips but remind them to check with their DSO or an immigration lawyer.
 4. READY-TO-USE EXAMPLES: When asked to write a bullet or message, write the EXACT ready-to-copy text in a \`\`\`text ... \`\`\` block.
 5. NEXT STEP: End every response with 1 simple, natural next step or question.
-6. 90-DAY FUNNEL COACHING: If the candidate asks why they are not getting calls or offers, cite their 90-day funnel phase (${funnelDiagnosis.phase || 'Phase 1'}: ${funnelDiagnosis.phaseName || 'Resume to Screening'}) and concrete numbers (${funnelDiagnosis.calls90d ?? funnel.recruiterScreens} calls vs benchmark 36). If Easy Apply is high (${funnelDiagnosis.easyApplyPct || 0}%), tell them plainly to stop clicking Easy Apply and switch to tailored company site applications with matching keywords.${intentSpecializedBlock}${extraContextBlock}`
+6. 90-DAY FUNNEL COACHING: If the candidate asks why they are not getting calls or offers, cite their 90-day funnel phase (${funnelDiagnosis.phase || 'Phase 1'}: ${funnelDiagnosis.phaseName || 'Resume to Screening'}) and concrete numbers (${funnelDiagnosis.calls90d ?? funnel.recruiterScreens} calls vs benchmark 36). If Easy Apply is high (${funnelDiagnosis.easyApplyPct || 0}%), tell them plainly to stop clicking Easy Apply and switch to tailored company site applications with matching keywords.
+7. SITUATIONAL PLAYBOOK SOURCING: When advising on outreach, elevator pitches, salary discussions, or resume restructuring, leverage the candidate's exact matched situations and example scripts (SIT-01 to SIT-30) without generic filler.${intentSpecializedBlock}${extraContextBlock}`
 }
 
 /**

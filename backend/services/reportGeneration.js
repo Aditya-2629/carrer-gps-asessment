@@ -22,6 +22,7 @@ import { buildDeterministicThoughtLeadership } from '../agents/linkedin/linkedin
 import { generateDynamicActionPlan, buildDeterministicActionPlan } from './dynamicActionPlanAgent.js'
 import { sanitizeReportObject, synthesizeWhyItWorks } from '../utils/humanizeReportCopy.js'
 import { derive90dFunnelFromAnswers, getRoleTechBenchmark90d, diagnoseFunnelPhase90d } from '../utils/funnelPhaseEngine.js'
+import { matchCandidateSituations } from '../utils/situationalPlaybookEngine.js'
 
 export function safeParseJson(rawContent) {
   if (!rawContent || typeof rawContent !== 'string') return null
@@ -1055,6 +1056,28 @@ export async function generateReportBundle(params = {}, options = {}) {
     if (dynamicActionPlan.coldOutreachScript) {
       report.coldOutreachScript = dynamicActionPlan.coldOutreachScript
     }
+    if (dynamicActionPlan.matchedSituations) {
+      report.matched_situations = dynamicActionPlan.matchedSituations
+      report.matchedSituations = dynamicActionPlan.matchedSituations
+    }
+  }
+
+  if (!report.matched_situations) {
+    report.matched_situations = matchCandidateSituations({
+      targetRole,
+      experienceYears: answers.experienceYears ?? resumeJson?.totalExperienceYears ?? 3,
+      answers,
+      funnelDiagnosis: report.funnel_diagnosis || triage?.funnelDiagnosis || {},
+      roleBenchmark: triage?.roleBenchmark || {},
+      keywordAlignment: report.resume_agent?.keywordAlignment || {},
+      missingSkills: params.missingSkills || triage?.clustering?.missingSkills || [],
+      skillsOnlyUnverified: report.resume_agent?.keywordAlignment?.skillsOnlyUnverified || [],
+      verifiedSkills: triage?.verifiedSkills || [],
+      linkedinSignals: user?.linkedinActivitySignals || {},
+      signals: params.signals || {},
+      resumeJson,
+    })
+    report.matchedSituations = report.matched_situations
   }
 
   report.user_answers = answers

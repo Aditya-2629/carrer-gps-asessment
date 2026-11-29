@@ -1,0 +1,829 @@
+{
+  "Playbook Overview": [
+    [
+      "Crafture Career GPS — AI Situational Solutions & 7/30/60/90 Playbook",
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    [
+      "Complete Q1-Q12 & Phase 1-4 training playbook: zero generic fluff, concrete scripts, 7-day sprints, and 30/60/90-day roadmaps.",
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    [
+      "Situational Issue-Fixes",
+      null,
+      "7-Day Tactical Steps",
+      null,
+      "30-60-90 Milestones",
+      null
+    ],
+    [
+      29,
+      null,
+      28,
+      null,
+      8,
+      null
+    ],
+    [
+      "Covers Q1-Q12 & All 4 Phases",
+      null,
+      "7 Days x All 4 Phases",
+      null,
+      "90-Day 4,000+ Apps Blueprint",
+      null
+    ],
+    [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    [
+      "Phase",
+      "Issue Scenarios",
+      "7-Day Sprint Actions",
+      "Total Playbook Items",
+      "90-Day Gate Rule",
+      "Primary Focus"
+    ],
+    [
+      "Phase 1",
+      17,
+      7,
+      24,
+      "Calls (90d) < 36",
+      "Resume keywords, LinkedIn SEO, cut Easy Apply < 35%, HM DMs"
+    ],
+    [
+      "Phase 2",
+      8,
+      7,
+      15,
+      "Calls >= 36 & Tech < 16",
+      "60-sec pitch, visa/salary scripts, project cheat-sheets, OA follow-ups"
+    ],
+    [
+      "Phase 3",
+      3,
+      7,
+      10,
+      "Tech >= 16 & Final < 6",
+      "Live coding/SQL think-aloud, system design trade-offs, 'I-owned' STAR"
+    ],
+    [
+      "Phase 4",
+      1,
+      7,
+      8,
+      "Final >= 6",
+      "VP ROI framing, competing loops, Levels.fyi comp close, BGV"
+    ],
+    [
+      "Total",
+      29,
+      28,
+      57,
+      "All 4 Phases",
+      "100% Questionnaire + Funnel Coverage"
+    ]
+  ],
+  "Issue & Solution Matrix": [
+    [
+      "Crafture Career GPS — Situational Issue & Solution Matrix (Q1-Q12 Complete Coverage)",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    [
+      "Zero generic advice. Every row maps a specific questionnaire/funnel signal to an exact root cause, non-obvious fix, and ready-to-use example.",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    [
+      "ID",
+      "Questionnaire Area",
+      "Trigger Situation",
+      "Phase",
+      "Sharp Diagnosis (What Candidate Feels)",
+      "Hidden Root Cause (Why It Fails)",
+      "High-ROI Actionable Fix (Zero Fluff)",
+      "Detailed Concrete Example / Script / Rewrite",
+      "Exit Metric / KPI"
+    ],
+    [
+      "SIT-01",
+      "Q1: Work Auth",
+      "F1 OPT / STEM OPT applying blindly to all jobs",
+      "Phase 1",
+      "You apply to 4,000+ roles and get auto-rejected in 24 hours even when your tech stack matches 90%.",
+      "Workday/Greenhouse auto-disqualifies 'Requires Sponsorship = Yes' on non-E-Verify or defense/cleared roles before a human sees your resume.",
+      "Filter 100% of applications to verified H1B/E-Verify sponsors (MyVisaJobs + H1BGrader top 500) and target W2 contract/vendor-friendly mid-market firms.",
+      "Search Boolean: site:greenhouse.io OR site:lever.co ('Data Engineer' OR 'Backend') AND ('sponsor' OR 'STEM OPT') -clearance -citizen; pitch 29-month OPT runway.",
+      "Cut instant auto-rejects by 50%; >= 36 calls / 90d"
+    ],
+    [
+      "SIT-02",
+      "Q1: Work Auth",
+      "H1B candidate getting dropped at final HR screen",
+      "Phase 2",
+      "Recruiters sound excited for 10 minutes, then ask about visa transfer and ghost you.",
+      "Hiring managers fear 6-week H1B transfer delays or high legal fees when not briefed upfront with a clean timeline.",
+      "State 'Active H1B, transfer-ready in 10-15 business days via premium processing, zero Cap-Subject wait' in your first 60 seconds.",
+      "Script: 'I am on an active H1B with I-140 approved; transfer takes ~2 weeks under premium processing, and I can start on receipt notice.'",
+      "Screen-to-Tech >= 45% (16+ Tech / 90d)"
+    ],
+    [
+      "SIT-03",
+      "Q1: Work Auth",
+      "H4 EAD / J2 EAD / Green Card missing 'No Sponsorship' clarity",
+      "Phase 1",
+      "You do not need sponsorship, yet recruiters skip your profile because your recent jobs are overseas or Indian consultancies.",
+      "Recruiters assume visa risk in 3 seconds if US work status is hidden and experience looks offshore.",
+      "Put 'US Work Authorized (No Sponsorship Required)' right next to your US phone/city in the resume header and LinkedIn About CTA.",
+      "Header line: 'Dallas, TX (Open to Relocate) | US Work Authorized - No Sponsorship Needed | linkedin.com/in/name'",
+      "Recruiter callback rate >= 1.5%"
+    ],
+    [
+      "SIT-04",
+      "Q1: Work Auth",
+      "US Citizen / Green Card with low callback despite no visa barrier",
+      "Phase 1",
+      "You have full US work auth, yet fresh grads or OPT candidates get more calls than you.",
+      "Your resume reads like a 2018 duty list ('Responsible for maintaining...') without modern cloud/AI keywords or numbers.",
+      "Mirror the top 15 market JD keywords in your last 2 roles and convert every passive duty bullet into Action + Stack + Number.",
+      "Before: 'Responsible for SQL reporting.' -> After: 'Built 14 Power BI + Snowflake KPI dashboards (DAX), cutting weekly finance close by 11 hrs/wk.'",
+      "ATS Score >= 82; Calls >= 55 / 90d"
+    ],
+    [
+      "SIT-05",
+      "Q2: Target Role",
+      "Hybrid / confused role title ('Software / Data / AI')",
+      "Phase 1",
+      "You target 3 different roles with 1 general resume, so none of them rank in the top 10% of ATS matches.",
+      "ATS ranks exact title + top-20 keyword density per requisition; a jack-of-all-trades resume loses to specialist resumes every time.",
+      "Lock 1 primary title per resume version and match the exact target title in Headline, Summary first line, and most recent role.",
+      "If targeting AI Analyst: Title = 'AI & Data Analyst', top skills = SQL, Python, Power BI, LLM/RAG, A/B Testing (drop unrelated Java/Spring noise).",
+      "Top-20 keyword match >= 70%"
+    ],
+    [
+      "SIT-06",
+      "Q2: Target Role",
+      "Skills listed ONLY in bottom Skills bank (Not in bullets)",
+      "Phase 1",
+      "You listed 30+ skills at the bottom, yet ATS scores you low and recruiters doubt hands-on depth.",
+      "Modern ATS (Greenhouse/Lever/iCIMS) and tech screeners weight skills 3x higher when evidenced inside dated Work Experience bullets.",
+      "Take your top 10 Skills-Only keywords (e.g., Snowflake, dbt, Docker, CI/CD) and weave each into a specific work bullet with a metric.",
+      "Weave 'Snowflake + dbt': 'Migrated 42 legacy ETL jobs to Snowflake + dbt models, cutting pipeline runtime from 3.5 hrs to 28 mins (-87%).'",
+      "Demonstrated skills >= 65% of total"
+    ],
+    [
+      "SIT-07",
+      "Q2: Target Role",
+      "Senior 6-8+ Yrs candidate getting junior/mid screens",
+      "Phase 2",
+      "Recruiters keep pitching you $95k-$110k mid-level roles below your experience.",
+      "Your bullets describe individual task execution ('wrote scripts', 'fixed bugs') instead of architecture, scale, cost, or mentoring.",
+      "Lead top 3 bullets of your latest role with system scale, cross-team ownership, SLA targets, and dollar/latency impact.",
+      "Rewrite: 'Architected multi-region Kafka + Kubernetes event pipeline handling 18M events/day at 99.98% SLA, cutting AWS compute by $14k/mo.'",
+      "Target comp alignment >= 80% of screens"
+    ],
+    [
+      "SIT-09",
+      "Q3-Q4: Volume",
+      "Low volume (< 1,500 apps / 90d) waiting on 'perfect' jobs",
+      "Phase 1",
+      "You spend 45 minutes customizing each resume and only send 10 apps/day, then wonder why pipeline is dry.",
+      "At a 1.2%-1.8% US market screen rate, < 1,500 apps mathematically yields only 15-22 calls in 90 days (< 36 Phase 1 gate).",
+      "Pre-build 2 locked role-specific master resumes and push to 45-60 targeted applications/day (4,000+ / 90d) using batch portal workflows.",
+      "Daily split: 30 Direct ATS company portals (fresh < 24h postings) + 15 Niche/LinkedIn Long Apply + 5 warm referrals = 50/day (4,500/90d).",
+      "Total Apps >= 4,200 / 90d"
+    ],
+    [
+      "SIT-10",
+      "Q3-Q4: Match %",
+      "Spray-and-pray (< 40% role match) across 4,000+ apps",
+      "Phase 1",
+      "You hit 4,500+ applications in 90 days, yet got under 20 recruiter calls.",
+      "Applying to 30% match roles (e.g., Senior Java roles as a Python Data Analyst) burns your daily quota on zero-probability requisitions.",
+      "Use strict search filters ('Past 24 hours', exact role cluster, YOE <= yours + 2) so 75%+ of your 4,000+ apps match your core stack.",
+      "LinkedIn filter: 'Data Analyst' OR 'BI Analyst' NOT ('Senior Manager' OR 'Principal' OR 'Director'), Posted: Past 24 hours.",
+      "Role Match >= 75%; Call Rate >= 1.2%"
+    ],
+    [
+      "SIT-11",
+      "Q5: Easy Apply Trap",
+      "65%+ LinkedIn Easy Apply reliance (Low callback)",
+      "Phase 1",
+      "You click Easy Apply 50 times a day because it is fast, and barely get 1-2 calls a week.",
+      "Easy Apply posts get 800-2,000+ clicks in 4 hours; recruiters stop reviewing after the first 50-80 applicants.",
+      "Cap Easy Apply at <= 35% of total apps; shift 65%+ to Company Career Portals (Greenhouse, Lever, Ashby, Workday) posted < 24h ago.",
+      "Morning rule (8-10 AM EST): Apply ONLY to Greenhouse/Lever/Ashby jobs posted < 12h ago via Google search, then Easy Apply only if < 50 applicants.",
+      "Long/Direct Share >= 65%; Calls >= 50/90d"
+    ],
+    [
+      "SIT-12",
+      "Q5: Job Boards",
+      "Only using Dice / Monster / Indeed (Getting spammed by fake vendors)",
+      "Phase 1",
+      "Your phone rings with irrelevant 3-month C2C vendor calls that go nowhere.",
+      "Open job boards are heavily scraped by third-party staffing layers; direct hiring managers rarely post there first.",
+      "Use BuiltIn, Wellfound, HiringCafe, and direct company ATS boards for 70% of your pipeline; keep Dice/Indeed strictly for verified W2.",
+      "Direct ATS query: site:jobs.ashbyhq.com OR site:boards.greenhouse.io 'Analytics Engineer' 'Remote' (captures startups before LinkedIn saturation).",
+      "Direct client interviews >= 70% of calls"
+    ],
+    [
+      "SIT-13",
+      "Q6: Consultancy",
+      "C2C Bench Marketing consultancy taking % cut with fake/bloated resume",
+      "Phase 2",
+      "Vendor submits your resume, you get calls, but hiring managers reject you in 5 minutes for mismatched depth.",
+      "Consultancy padded your resume with 8 years of tools you cannot defend live, destroying technical screen credibility.",
+      "Audit every bullet on the vendor resume; keep ONLY stacks you can explain in 90 seconds of architecture + trade-offs, and run parallel solo W2.",
+      "Before screen: Write 3 bullet-proof 60-sec stories for the top 3 projects on the submitted resume so zero surprises happen on the call.",
+      "Screen-to-Tech >= 40%"
+    ],
+    [
+      "SIT-14",
+      "Q6: Consultancy",
+      "100% Solo search without structured pipeline tracking",
+      "Phase 1",
+      "You apply randomly across 5 sites and forget which resume version or recruiter you spoke to.",
+      "No follow-up cadence means 30% of warm recruiter threads die after 1 missed email or unreturned assessment.",
+      "Track every Direct/Long application and send a 3-line follow-up to the hiring manager/recruiter within 2 hours of applying.",
+      "Follow-up note: 'Hi [Name], just applied for [Role] on [Company] careers. Built [X metric] using [Top 2 Skills] — happy to share a quick walkthrough.'",
+      "2x screen conversion on followed-up apps"
+    ],
+    [
+      "SIT-15",
+      "Q6: Consultancy",
+      "Relying only on W2 Staffing Agencies without direct portal apps",
+      "Phase 1",
+      "You wait for staffing recruiters to call you instead of attacking direct company requisitions.",
+      "Staffing agencies only hold ~20% of US tech requisitions and prioritize lowest-rate candidates on MSP portals.",
+      "Keep W2 agencies as 25% bonus channel, but drive 75% of your 4,000+ 90-day volume directly into corporate ATS + referrals.",
+      "Weekly split: 250 Direct Corporate ATS + 80 LinkedIn/Wellfound + 40 Agency W2 submissions = 370/wk (~4,440/90d).",
+      "Direct FTE/W2 calls >= 36 / 90d"
+    ],
+    [
+      "SIT-16",
+      "Q7: Outreach",
+      "0-5 outreach messages/week (Zero referrals)",
+      "Phase 1",
+      "You submit 4,000+ apps silently into the ATS black hole and never message a single human.",
+      "ATS-only applicants convert at ~0.7%-1.0%; referred or recruiter-messaged candidates convert at 4%-8%.",
+      "Send 15 tailored 50-word DMs/emails per week to Hiring Managers + Senior Engineers at target companies right after applying.",
+      "DM template: 'Hi [Name], applied for [Role] (#ID). Shipped [1 specific metric/stack] at [Prev Co]. Would love 10 mins or a quick referral if aligned!'",
+      "15 DMs/wk -> 4+ warm referrals/mo"
+    ],
+    [
+      "SIT-17",
+      "Q7: Outreach",
+      "Sending generic 'Hi, please refer me, resume attached' DMs",
+      "Phase 1",
+      "You message 30 people a week and get left on Seen with 0 replies.",
+      "Generic asks force busy engineers to open your PDF and guess why you fit—95% ignore it.",
+      "Put the exact Job ID + 1 line of proof (your best matching metric + 2 core skills) in the very first sentence.",
+      "Bad: 'Looking for roles, pls refer.' -> Good: 'Applying for Req #4821 (Backend Go/K8s). Cut API p99 latency 42% at 50k RPS—open to referring?'",
+      "DM reply rate >= 20%"
+    ],
+    [
+      "SIT-18",
+      "Q8-Q9: Phase 1",
+      "Phase 1 Stuck: 4,000+ Apps but Calls < 36 in 90 days",
+      "Phase 1",
+      "Your applications go in every day, yet your phone barely rings (under 3 calls/week).",
+      "Combination of high Easy Apply (>55%), ATS keyword gaps (<75 score), or weak LinkedIn headline visibility.",
+      "Execute 7-Day Phase 1 Reset: fix top 10 missing market keywords in bullets, update LinkedIn Headline with 3 Boolean titles, cut Easy Apply < 35%.",
+      "LinkedIn Headline: 'Data Analyst | SQL, Power BI (DAX), Snowflake, Python | Built Executive BI Saving 15+ Hrs/Wk'",
+      "Calls cross >= 36 / 90d (Phase 2)"
+    ],
+    [
+      "SIT-19",
+      "Q8-Q9: Phase 2",
+      "Phase 2 Stuck: Calls >= 36, but Tech Rounds < 16 in 90 days",
+      "Phase 2",
+      "Recruiters call you often, ask 4 questions, say 'we will get back to you', and ghost.",
+      "Your 60-second intro is rambling, salary/visa answer sounds uncertain, or you fail to connect your project to their JD.",
+      "Script a tight 4-part 60-second pitch (Role+YOE -> Core Stack -> #1 Metric Win -> Why This Role) and state comp/visa cleanly.",
+      "Pitch formula: 'I am a [Role] with [X] yrs in [3 tools]. Recently [1 metric win]. Looking for [Target Role] where I can own [JD priority].'",
+      "Tech Rounds >= 16 / 90d (Phase 3)"
+    ],
+    [
+      "SIT-20",
+      "Q8-Q9: Phase 3",
+      "Phase 3 Stuck: Tech Rounds >= 16, but Final Rounds < 6 in 90 days",
+      "Phase 3",
+      "You pass recruiter calls and OAs, then fail live coding, SQL, or system design panels.",
+      "You explain textbook theory instead of walking through production trade-offs, edge cases, and failure handling from real projects.",
+      "Drill 2 timed mocks/week on your exact weak spot (live SQL/Python, system design trade-offs, or debugging) using structured thinking out loud.",
+      "System Design frame: Clarify scale (QPS/GB) -> API/Schema -> Bottleneck -> Trade-off (e.g. Redis cache vs DB read replica + eviction policy).",
+      "Final Rounds >= 6 / 90d (Phase 4)"
+    ],
+    [
+      "SIT-21",
+      "Q8-Q9: Phase 4",
+      "Phase 4 Stuck: Final Rounds >= 6 in 90 days, but 0 Offers",
+      "Phase 4",
+      "You reach final VP/Director rounds repeatedly and lose at the very last step to 'another candidate'.",
+      "At the final gate, technical skill is assumed—you lose on executive ownership, business ROI framing, or late salary/visa friction.",
+      "Prepare 5 leadership/conflict STAR stories tied to revenue/cost, ask 3 strategic questions to the VP, and anchor comp range cleanly.",
+      "VP Question: 'Looking at the first 90 days in this role, what is the #1 bottleneck or metric you need this hire to move first?'",
+      "Convert >= 1-2 Offers"
+    ],
+    [
+      "SIT-22",
+      "Q10: Interview",
+      "Rambling or freezing on 'Tell me about yourself'",
+      "Phase 2",
+      "You talk for 4 minutes covering college and old jobs, and lose the recruiter's attention in minute 1.",
+      "Recruiters check 3 boxes in 60 seconds: relevant title, right tools, and communication clarity.",
+      "Use the 3-step 45-second rule: Present (current role + top win) -> Past (relevant stack) -> Future (why this exact team).",
+      "Timer rule: Record yourself on phone—if your intro crosses 65 seconds, cut everything older than 3 years.",
+      "Pass 60%+ of recruiter screens"
+    ],
+    [
+      "SIT-23",
+      "Q10: Interview",
+      "Stalling on live coding / SQL / technical whiteboard",
+      "Phase 3",
+      "You know the syntax in your IDE, but freeze when an interviewer watches you code live.",
+      "Coding silently without clarifying inputs/edge cases makes interviewers think you are stuck.",
+      "Follow 4-step live protocol: Restate problem + 2 edge cases -> Brute force in 2 mins -> Optimize -> Dry run with sample input.",
+      "SQL drill: Practice 3 window-function + CTE problems daily (ROW_NUMBER, LAG/LEAD, retention cohorts) under a 15-min timer.",
+      "Clear 50%+ of live tech panels"
+    ],
+    [
+      "SIT-24",
+      "Q10: Interview",
+      "Weak STAR / Behavioral stories (sounding like 'we did' not 'I did')",
+      "Phase 3",
+      "Behavioral rounds feel easy to you, yet interviewers reject you for 'lack of senior ownership'.",
+      "Saying 'our team built' hides what YOU personally designed, decided, or fixed when things broke.",
+      "Build a 5-story STAR bank (Conflict, Failure, Tight Deadline, Architecture Trade-off, Cross-Team Impact) using strict 'I' ownership.",
+      "Result format: 'I owned the Redis migration, chose Lua scripting over client locks, cutting checkout errors by 94% ($180k/mo saved).'",
+      "Pass behavioral/bar-raiser rounds"
+    ],
+    [
+      "SIT-25",
+      "Q10: Interview",
+      "Dropping out on Salary Expectations question",
+      "Phase 2",
+      "You either quote too high and get screened out, or quote too low and look junior.",
+      "Giving a single rigid number before knowing total comp/level triggers immediate mismatch.",
+      "Research Levels.fyi / Glassdoor P50-P75 for the metro + role and give a researched market range anchored on total scope.",
+      "Script: 'Based on market benchmarks for [Role] in [Location], I am targeting $X-$Y base depending on total comp and scope. Does that align?'",
+      "Zero early comp disqualifications"
+    ],
+    [
+      "SIT-26",
+      "Q11-Q12: Past Fix",
+      "Paid for generic resume template / AI writer, still 0 calls",
+      "Phase 1",
+      "Your resume looks super pretty (2-column Canva PDF), yet ATS rejects it everywhere.",
+      "Multi-column tables, icons, and progress bars scramble Taleo/Workday text extraction AND pretty templates still lack role JD keywords.",
+      "Switch to single-column linear DOCX/PDF and inject the exact missing keywords from 50 real JDs in your role x YOE bucket.",
+      "Test by copying all text from your PDF into Notepad—if columns mix or headers scramble, rebuild in 1-column linear layout immediately.",
+      "100% clean ATS parse + >= 78 score"
+    ],
+    [
+      "SIT-27",
+      "Q11-Q12: Past Fix",
+      "LinkedIn profile is invisible in recruiter searches",
+      "Phase 1",
+      "You get < 5 profile views/week and zero inbound recruiter InMails.",
+      "Headline has only 1 job title ('Software Engineer at XYZ'), About section is 2 lines, and Top 3 skills don't match Boolean searches.",
+      "Put 2-3 Boolean titles in Headline, write a 3-para metric-backed About with CTA, pin top 3 market skills, and set custom URL.",
+      "Headline: 'Full Stack Engineer | React, TypeScript, Node.js, AWS | Built Microservices Serving 1M+ Users'",
+      "Profile views 3x+ in 14 days"
+    ],
+    [
+      "SIT-28",
+      "Q11-Q12: Past Fix",
+      "Cleared OA / HackerRank (100% test cases), still rejected",
+      "Phase 2",
+      "You pass every automated coding test, yet never get invited to the live human interview.",
+      "Companies send automated OAs to 500 applicants, then filter the 100% scorers by resume relevance, location, and visa.",
+      "Right after submitting an OA with 100%, message the recruiter on LinkedIn with your submission confirmation + 1-line stack match.",
+      "Note: 'Hi [Recruiter], just completed the [Company] OA (all test cases passed). Excited for [Role]—bringing 4 yrs in [Stack].'",
+      "Convert 40%+ of passed OAs to live calls"
+    ],
+    [
+      "SIT-29",
+      "Q11-Q12: Past Fix",
+      "Career gap (> 6 months) causing recruiter hesitation",
+      "Phase 2",
+      "Recruiters keep asking 'what have you been doing since last year?' and move on.",
+      "Unexplained gaps trigger assumptions of skill rust or visa trouble.",
+      "Add a 2-line 'Independent Engineering / Consulting' or 'AI Upskilling & Open-Source' block with shipped deliverables + live GitHub.",
+      "Example: 'Independent AI Builder (2025-Present): Shipped 2 production RAG pipelines (FastAPI + LangGraph) with automated evals on GitHub.'",
+      "Eliminate gap-based screen drops"
+    ],
+    [
+      "SIT-30",
+      "Q11-Q12: Past Fix",
+      "Applying to stale jobs (> 7 days old) with 500+ applicants",
+      "Phase 1",
+      "You spend hours applying to big-brand LinkedIn jobs posted 2 weeks ago and never hear back.",
+      "By day 3, recruiters already have 15-20 qualified candidates in screen—late applicants are rarely opened.",
+      "Enforce the '< 24 Hours Freshness Rule' using LinkedIn `f_TPR=r86400` and Google `past 24h` ATS queries.",
+      "Bookmark URL with `&f_TPR=r86400` (last 24h) or `&f_TPR=r43200` (last 12h) and apply before 11 AM local company time.",
+      "3x higher callback per 100 apps"
+    ]
+  ],
+  "7-Day Tactical Sprint": [
+    [
+      "Crafture Career GPS — Detailed 7-Day Tactical Sprint (Phase 1 to Phase 4)",
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    [
+      "Day-by-day execution playbook tailored to the candidate's detected phase—zero vague advice.",
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    [
+      "Track / Phase",
+      "Day",
+      "Sprint Focus",
+      "Exact Non-Generic Tasks (What To Do)",
+      "Concrete Output / Example Deliverable",
+      "Daily Quota / Target"
+    ],
+    [
+      "Phase 1",
+      "Day 1",
+      "ATS Parse & Keyword Repair",
+      "Convert resume to 1-column linear DOCX/PDF; inject top 12 missing market JD skills into dated Work Experience bullets with metrics.",
+      "Updated master resume with ATS >= 80 and 0 Skills-Only orphans for core stack.",
+      "1 Master Resume + 12 bullets upgraded"
+    ],
+    [
+      "Phase 1",
+      "Day 2",
+      "LinkedIn Boolean SEO Overhaul",
+      "Rewrite Headline with 3 Boolean titles + top 4 tools; add 3-para About with email CTA; pin Top 3 market skills; set custom URL.",
+      "Headline: 'Role A | Role B | Core Stack | Top Metric' + clean /in/name URL.",
+      "Headline + About + Top 3 Skills live"
+    ],
+    [
+      "Phase 1",
+      "Day 3",
+      "Kill Easy Apply Trap & Setup Freshness",
+      "Bookmark 24h-fresh Direct ATS queries (Greenhouse/Lever/Ashby) + E-Verify sponsor filter if on OPT/H1B.",
+      "3 saved search links (< 24h posted) replacing stale job-board scrolling.",
+      "50 Direct ATS apps (< 24h old)"
+    ],
+    [
+      "Phase 1",
+      "Day 4",
+      "High-Volume Direct Portal Push",
+      "Submit 55 applications: max 15 Easy Apply, min 40 Long/Direct Company ATS portals; log every submission.",
+      "Zero 2-week-old reposts; 70%+ Long/Direct ratio maintained.",
+      "55 Apps (70%+ Long/Direct)"
+    ],
+    [
+      "Phase 1",
+      "Day 5",
+      "Hiring Manager & Alumni DM Blitz",
+      "Send 15 tailored 50-word DMs referencing exact Req #ID + 1 metric win to Hiring Managers & team engineers.",
+      "DM: 'Applied Req #123. Cut API latency 40% in Go/K8s—happy to connect!'",
+      "15 Targeted DMs sent"
+    ],
+    [
+      "Phase 1",
+      "Day 6",
+      "OA & Assessment Follow-Up",
+      "Audit pending OAs/assessments from last 14 days; complete any open tests and message recruiters immediately upon 100% pass.",
+      "Recruiter ping within 1 hr of finishing OA with score & stack match.",
+      "All open OAs cleared + 10 follow-ups"
+    ],
+    [
+      "Phase 1",
+      "Day 7",
+      "Funnel Audit & Week 2 Calibration",
+      "Review 7-day callback rate: if Direct ATS > Easy Apply, double down on top-converting portal & role title.",
+      "Target >= 50-60 apps/day pace (~4,000+ / 90d) to break 36-call Phase 1 gate.",
+      "380+ Weekly Apps; >= 5 Calls"
+    ],
+    [
+      "Phase 2",
+      "Day 1",
+      "Script 60-Second Recruiter Pitch",
+      "Write & record a 45-60 sec intro: Current Role + YOE -> Top 3 Stack -> #1 Metric Win -> Why This Company.",
+      "Audio recording under 60s with zero rambling about college/old jobs.",
+      "1 Scripted Pitch (<= 60s)"
+    ],
+    [
+      "Phase 2",
+      "Day 2",
+      "Lock Visa & Salary Scripts",
+      "Prepare word-for-word answers for work auth ('H1B 15-day transfer' / 'No sponsorship needed') and P50-P75 salary band.",
+      "Written 2-line scripts tested aloud so zero hesitation happens on live calls.",
+      "2 Objection Scripts memorized"
+    ],
+    [
+      "Phase 2",
+      "Day 3",
+      "Deep-Dive Top 2 Resume Projects",
+      "Write 3-bullet 'How I Built It' cheat-sheets (Problem -> Architecture -> Scale/Metric) for your latest 2 projects.",
+      "1-page cheat-sheet open on second monitor during every recruiter screen.",
+      "2 Project Cheat-Sheets"
+    ],
+    [
+      "Phase 2",
+      "Day 4",
+      "Mock 15-Min Recruiter Screen",
+      "Run 2 timed 15-minute mock recruiter screens (recording audio) and cut any filler words or defensive phrasing.",
+      "Identify & fix top 2 hesitations before your next live recruiter call.",
+      "2 Timed Mock Screens"
+    ],
+    [
+      "Phase 2",
+      "Day 5",
+      "Speed-Follow-Up & Warm Pings",
+      "Send post-screen thank-you + 2-bullet summary within 2 hours of every call; follow up on ghosted screens from Day -5.",
+      "Email: 'Thanks for chatting—attached quick summary of my [X] experience for HM.'",
+      "100% calls followed up in 2h"
+    ],
+    [
+      "Phase 2",
+      "Day 6",
+      "OA Speed & Edge-Case Prep",
+      "Practice 3 timed 30-min HackerRank/SQL/domain screening tests to ensure 90%+ OA pass rate.",
+      "No silly edge-case timeouts on automated pre-screens.",
+      "3 Timed Screening Drills"
+    ],
+    [
+      "Phase 2",
+      "Day 7",
+      "Screen-to-Tech Conversion Review",
+      "Check how many calls converted to live Tech Panels; refine pitch on the exact question where calls stalled.",
+      "Target >= 40% screen-to-tech conversion (>= 16 Tech / 90d).",
+      "Audit 100% of week's screens"
+    ],
+    [
+      "Phase 3",
+      "Day 1",
+      "Diagnose Exact Tech Panel Drop",
+      "List last 3 failed technical rounds and pinpoint exact failure: Live Coding, SQL, System Design, or Domain Case.",
+      "Focus 80% of prep time on the #1 recurring failure mode only.",
+      "1 Failure Audit Sheet"
+    ],
+    [
+      "Phase 3",
+      "Day 2",
+      "Live Coding / SQL Think-Aloud Drill",
+      "Solve 3 medium role-specific problems speaking every step aloud (Clarify -> Brute -> Optimize -> Test).",
+      "Record screen + voice to catch silent pauses > 15 seconds.",
+      "3 Timed Think-Aloud Problems"
+    ],
+    [
+      "Phase 3",
+      "Day 3",
+      "Production Architecture Deep-Dive",
+      "Map 1 real system you built: Data flow, DB choice, caching, failure mode, and what you would redesign at 10x scale.",
+      "Whiteboard/Excalidraw diagram ready to explain in 5 minutes.",
+      "1 Architecture Diagram + Defense"
+    ],
+    [
+      "Phase 3",
+      "Day 4",
+      "Build 5-Story 'I-Owned' STAR Bank",
+      "Write 5 crisp STAR stories (Conflict, Outage, Deadline, Trade-off, Mentorship) using 'I' instead of 'we'.",
+      "Every story ends with a concrete number (% latency, $ saved, SLA).",
+      "5 Written STAR Stories"
+    ],
+    [
+      "Phase 3",
+      "Day 5",
+      "Full 45-Min Live Mock Panel",
+      "Do a realistic 45-minute live technical mock with a senior peer/mentor under real interview pressure.",
+      "Written scorecard on code cleanliness, trade-offs, and communication.",
+      "1 Full 45-Min Mock Panel"
+    ],
+    [
+      "Phase 3",
+      "Day 6",
+      "Domain & Debugging Edge Cases",
+      "Review top 10 production failure scenarios in your stack (e.g., K8s CrashLoop, Spark OOM, LLM hallucination evals).",
+      "Ready-to-cite real troubleshooting examples for senior panels.",
+      "10 Production Scenarios"
+    ],
+    [
+      "Phase 3",
+      "Day 7",
+      "Panel Follow-Up & Final Prep",
+      "Send sharp technical follow-up notes after panels; lock readiness for Final Onsite loop (>= 6 Finals / 90d).",
+      "Zero unanswered technical questions left hanging post-interview.",
+      "Ready for Final Loop"
+    ],
+    [
+      "Phase 4",
+      "Day 1",
+      "Executive ROI & Business Alignment",
+      "Translate your top 3 technical wins into business outcomes (revenue, retention, cost, compliance) for VP/Director rounds.",
+      "3 executive 90-second stories with zero low-level jargon.",
+      "3 Executive Stories"
+    ],
+    [
+      "Phase 4",
+      "Day 2",
+      "Strategic VP Question Bank",
+      "Prepare 5 high-signal questions for Hiring Managers & VPs about 90-day goals, team bottlenecks, and success metrics.",
+      "Shows senior ownership rather than passive candidate energy.",
+      "5 Strategic Questions"
+    ],
+    [
+      "Phase 4",
+      "Day 3",
+      "Comp Research & Anchor Range",
+      "Pull P50-P75 base + bonus + equity data (Levels.fyi / H1BGrader) for your target role, level, and metro.",
+      "Written Walk-Away, Target, and Anchor numbers before any offer call.",
+      "Comp Sheet Locked"
+    ],
+    [
+      "Phase 4",
+      "Day 4",
+      "Reference & BGV Readiness",
+      "Line up 2 former managers/leads with pre-briefed talking points and verify employment dates match LinkedIn/resume 100%.",
+      "Zero BGV discrepancies or last-minute reference delays.",
+      "2 References Confirmed"
+    ],
+    [
+      "Phase 4",
+      "Day 5",
+      "Mock Offer Negotiation Drill",
+      "Role-play 3 counter-offer scenarios (sign-on bonus, base bump, equity refresh, remote flexibility) without sounding adversarial.",
+      "Exact script: 'Excited to join—if we can get base to $X or add $Y sign-on, I sign today.'",
+      "3 Counter Scripts"
+    ],
+    [
+      "Phase 4",
+      "Day 6",
+      "Competing Pipeline Acceleration",
+      "Ping active Phase 3/4 recruiters with 'Final stage elsewhere—can we schedule final loop this week?' to create offer leverage.",
+      "Parallel final rounds create real negotiation leverage.",
+      "All active loops accelerated"
+    ],
+    [
+      "Phase 4",
+      "Day 7",
+      "Final Offer Audit & Close",
+      "Compare total comp (base + bonus + RSU + benefits + visa/relocation) and close cleanly in writing.",
+      "Signed written offer at or above Target Comp.",
+      "Offer Closed"
+    ]
+  ],
+  "30-60-90 Day Roadmap": [
+    [
+      "Crafture Career GPS — Detailed 30 / 60 / 90-Day Career Execution Roadmap",
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    [
+      "Full 90-day progression blueprint aligned to 4,000+ applications, Long/Direct ratio, and 36 / 16 / 6 phase gates.",
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    [
+      "Horizon",
+      "Target Phase Focus",
+      "Strategic Objective",
+      "Weekly / Monthly Execution Plan (Non-Generic)",
+      "Channel & Volume Mix",
+      "Concrete Milestone / Gate"
+    ],
+    [
+      "Days 1-30",
+      "Phase 1 -> Phase 2",
+      "Fix ATS & Break the 12-Call/Month Floor",
+      "Week 1: Rebuild 1-column resume + top 15 market JD skills in bullets + LinkedIn Boolean SEO. Weeks 2-4: Run daily <24h Direct ATS batching + 15 HM/alumni DMs/wk + OA immediate follow-ups.",
+      "1,400+ apps (65% Long/Direct ATS, <=35% Easy Apply) + 60 DMs",
+      "ATS >= 80; >= 15 Recruiter Calls in Month 1"
+    ],
+    [
+      "Days 1-30",
+      "Visa / OPT Track",
+      "Eliminate Auto-Rejects via Sponsor Filtering",
+      "Build a 150-company target list from H1BGrader/MyVisaJobs verified sponsors; pitch 29-mo STEM OPT or 15-day H1B transfer upfront on every screen.",
+      "100% of Long/Direct apps sent to verified sponsors",
+      "Screen callback rate >= 1.2% on sponsor list"
+    ],
+    [
+      "Days 1-30",
+      "Consultancy / Solo",
+      "Clean Up Bloated Vendor Resume & Own Pipeline",
+      "Strip un-defendable tools from vendor resume; write 60-sec defense for every remaining project; launch parallel solo corporate ATS tracker.",
+      "75% Solo Direct Corporate ATS + 25% Verified W2",
+      "Zero early technical credibility drops"
+    ],
+    [
+      "Days 31-60",
+      "Phase 2 -> Phase 3",
+      "Scale Calls to 36+ & Convert Screens to 16+ Tech",
+      "Audit Month 1 call conversion: double down on top-2 converting job titles/portals. Lock 60-sec pitch + comp script. Run 2 live coding/SQL/system mocks/wk + build 5 'I-owned' STAR stories.",
+      "1,400+ apps (70% Long/Direct) + 60 DMs + 8 Tech Mocks",
+      "Cumulative Calls >= 36; Tech Rounds >= 16"
+    ],
+    [
+      "Days 31-60",
+      "Portfolio & Depth",
+      "Ship 1 Production-Grade Proof Project (If Gap/Junior)",
+      "Deploy 1 live repo/dashboard solving a real role problem (e.g., RAG eval pipeline, dbt+Snowflake warehouse, K8s Terraform) and pin in LinkedIn Featured.",
+      "1 Live GitHub/Portfolio Asset + 3 LinkedIn Posts",
+      "Pin in Featured -> Lift DM/screen pass rate"
+    ],
+    [
+      "Days 31-60",
+      "OA & Screen Fix",
+      "Convert 100% OA Passes into Human Interviews",
+      "Pair every passed CodeSignal/HackerRank with an immediate recruiter LinkedIn DM + 2-bullet stack match so auto-tests don't sit unreviewed.",
+      "100% OA follow-up within 2 hours of completion",
+      "Screen-to-Tech conversion >= 42%"
+    ],
+    [
+      "Days 61-90",
+      "Phase 3 -> Phase 4",
+      "Clear 6+ Final Loops & Negotiate Multiple Offers",
+      "Keep baseline pipeline warm (1,300+ apps) while shifting 60% of energy to System Design / VP Executive ROI / Comp Negotiation. Accelerate parallel loops to stack competing offers.",
+      "1,300+ apps (4,100+ total 90d) + Competing Final Loops",
+      "Final Rounds >= 6; 1-3 Written Offers Closed"
+    ],
+    [
+      "Days 61-90",
+      "Offer Closing",
+      "Maximize Total Comp & Clear BGV Smoothly",
+      "Use Levels.fyi P75 anchor + competing final loops to negotiate base, sign-on bonus, and RSU refreshers; pre-verify all dates & references before signing.",
+      "Written Counter-Offer + 2 Pre-Briefed Manager Refs",
+      "Signed Offer >= Target Comp + Clean BGV"
+    ]
+  ]
+}
