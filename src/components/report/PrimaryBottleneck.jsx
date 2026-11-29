@@ -46,19 +46,20 @@ const FOUR_HIRING_PHASES = [
 ]
 
 export default function PrimaryBottleneck({ reportData, onNavigateSection, isTeaserLocked = false, bookingUrl = '', onOpenUnlockModal }) {
+  const phaseId = Number(reportData?.phase?.id ?? reportData?.current_phase_id ?? 1)
   const phase = reportData?.phase ?? {
-    id: 1,
-    name: 'Resume → Screening Call',
-    shortName: 'Top of Funnel',
+    id: phaseId,
+    name: phaseId === 1 ? 'Resume → Screening Call' : (phaseId === 2 ? 'Screening → Technical Round' : (phaseId === 3 ? 'Technical → Final Round' : 'Final Round → Offer')),
+    shortName: `Phase ${phaseId}`,
     stuckDescription: 'Not getting or getting very few recruiter screening calls.',
-    metricGoal: 'Achieve >5% application-to-screen callback conversion.',
+    metricGoal: 'Achieve consistent progression to next interview round.',
     confidence: 'High',
   }
 
   const isPhase2Healthy = Boolean(
     reportData?.funnel_stages?.isPhase2Healthy ||
     reportData?.funnel_stages?.stateMachine?.isPhase2Healthy ||
-    Number(phase?.id || reportData?.phase?.id) >= 3 ||
+    phaseId >= 3 ||
     /technical|final|offer/i.test(phase?.name || phase?.shortName || reportData?.phase?.name || '')
   )
 

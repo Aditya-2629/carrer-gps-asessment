@@ -259,7 +259,7 @@ export function computeCareerGpsScore({
   const f90 = (ans.funnel90d && typeof ans.funnel90d === 'object') ? ans.funnel90d : {}
 
   const screens = parseRangeOrNumber(f90.recruiterScreens ?? f90.screens ?? ans.recruiterScreens ?? ans.interviews ?? ans.humanScreen ?? 0)
-  const techs = parseRangeOrNumber(f90.technicalRounds ?? f90.technicals ?? f90.assessments ?? ans.technicalRounds ?? ans.assessments ?? 0)
+  const techs = parseRangeOrNumber(f90.technicalRounds ?? f90.technicals ?? ans.technicalRounds ?? 0)
   const finals = parseRangeOrNumber(f90.finalRounds ?? f90.finals ?? ans.finalRounds ?? 0)
   const offers = parseRangeOrNumber(f90.offers ?? ans.offers ?? 0)
 
@@ -464,8 +464,8 @@ export function detectHiringPhase({ answers = {}, resumeAgent = null, linkedinAg
   const assessments = Number(ans.funnel90d?.assessments ?? ans.assessments ?? ans.oas ?? ans.oa ?? 0)
   const aiInterviews = Number(ans.funnel90d?.aiInterviews ?? ans.aiInterviews ?? 0)
 
-  const totalScreens = recruiterScreens + assessments + aiInterviews
-  const screens90d = totalScreens
+  const totalScreens = recruiterScreens
+  const screens90d = recruiterScreens
   const screens30d = Math.max(Math.round(screens90d / 3), Number(ans.screens30d || 0))
 
   const techs90d = Number(ans.funnel90d?.technicalRounds ?? ans.funnel90d?.technicals ?? ans.funnel90d?.techs ?? ans.technicalRounds ?? ans.technical ?? 0)
@@ -609,9 +609,7 @@ export function synthesizeRootCauseAndActions({
 
   const rawApps30 = parseNum(ans.apps30d) || (parseNum(ans.appsWeek) * 4) || 0
   const rawApps90 = parseNum(ans.applications90d) || parseNum(ans.funnel90d?.applications90d) || (rawApps30 * 3) || 0
-  const rawScreens90 = (parseNum(ans.recruiterScreens) || parseNum(ans.funnel90d?.recruiterScreens) || 0) +
-                       (parseNum(ans.assessments) || parseNum(ans.funnel90d?.assessments) || 0) +
-                       (parseNum(ans.aiInterviews) || parseNum(ans.funnel90d?.aiInterviews) || 0) || parseNum(ans.interviews) || 0
+  const rawScreens90 = parseNum(ans.recruiterScreens) || parseNum(ans.funnel90d?.recruiterScreens) || parseNum(ans.screens) || parseNum(ans.interviews) || 0
   const rawFinals90 = parseNum(ans.finalRounds) || parseNum(ans.funnel90d?.finalRounds) || parseNum(ans.finals) || parseNum(ans.funnel90d?.finals) || 0
   const rawTechs90 = parseNum(ans.technicalRounds) || parseNum(ans.funnel90d?.technicalRounds) || parseNum(ans.technical) || 0
   const appToScreenRate = rawApps90 > 0 ? ((rawScreens90 / rawApps90) * 100) : 0

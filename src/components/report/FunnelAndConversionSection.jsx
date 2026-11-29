@@ -8,7 +8,7 @@ import {
   Trophy,
   Cpu,
 } from '@phosphor-icons/react'
-import { useReportGuideStore, GUIDE_EMOTIONS } from '../../store/useReportGuideStore'
+import { useReportGuideStore } from '../../store/useReportGuideStore'
 import CrafturePoseMascot from '../common/CrafturePoseMascot'
 import TaperedFunnelDiagram from './TaperedFunnelDiagram'
 
@@ -37,55 +37,108 @@ export default function FunnelAndConversionSection({
     return Math.max(0, Math.round(num))
   }
 
-  const f90 = answers.funnel90d || {}
-  const rawApps30d = answers.apps30d != null
-    ? answers.apps30d
-    : (answers.appsWeek != null
-      ? Math.round(Number(answers.appsWeek) * 4.33)
-      : (f90.applications90d != null ? f90.applications90d : (answers.applications_count != null ? answers.applications_count : 0)))
-  const apps30d = parseFunnelCount(rawApps30d, 0)
-  const totalAppsMonthly = apps30d > 0 ? apps30d : parseFunnelCount(f90.applications90d ?? answers.applications_count, 0)
+  const f90 = answers.funnel90d || reportData?.funnel_stages || reportData?.funnel_diagnosis || {}
+  const roleBenchmark = reportData?.roleBenchmark || reportData?.funnel_stages?.roleBenchmark || {}
 
-  // Real counts strictly from inputs — no fake fallbacks or artificial minimums
-  const screens = parseFunnelCount(f90.recruiterScreens ?? f90.screens ?? answers.interviews ?? answers.humanScreen ?? 0, 0)
-  const assessments = parseFunnelCount(f90.assessments ?? 0, 0)
-  const aiInterviews = parseFunnelCount(f90.aiInterviews ?? 0, 0)
-  const combinedScreens = screens + assessments + aiInterviews
-  const technicalRounds = parseFunnelCount(f90.technicalRounds ?? 0, 0)
-  const finalRounds = parseFunnelCount(f90.finalRounds ?? f90.finals ?? 0, 0)
-  const offers = parseFunnelCount(f90.offers ?? 0, 0)
+  // 90-Day Application Count (strictly 90-day volume, never divided by 3)
+  const rawApps90d =
+    reportData?.funnel_diagnosis?.totalApps90d ??
+    reportData?.funnel_stages?.applications90d ??
+    f90.applications90d ??
+    answers.applications90d ??
+    answers.totalApps90d ??
+    (answers.apps30d != null ? Number(answers.apps30d) * 3 : (answers.appsWeek != null ? Math.round(Number(answers.appsWeek) * 13) : 0))
+  const totalApps90d = parseFunnelCount(rawApps90d, 0)
+
+  // Real counts strictly from inputs — strictly recruiter calls, NOT combined with OAs or AI interviews
+  const screens = parseFunnelCount(
+    reportData?.funnel_diagnosis?.calls90d ??
+    reportData?.funnel_stages?.recruiterScreens ??
+    reportData?.funnel_stages?.recruiter_calls_count ??
+    f90.recruiterScreens ??
+    f90.screens ??
+    answers.recruiterScreens ??
+    answers.calls90d ??
+    answers.interviews ??
+    answers.humanScreen ??
+    0,
+    0
+  )
+  const assessments = parseFunnelCount(f90.assessments ?? answers.assessments ?? answers.oas ?? 0, 0)
+  const aiInterviews = parseFunnelCount(f90.aiInterviews ?? answers.aiInterviews ?? 0, 0)
+  const technicalRounds = parseFunnelCount(
+    reportData?.funnel_diagnosis?.techRounds90d ??
+    reportData?.funnel_stages?.technicalRounds ??
+    f90.technicalRounds ??
+    answers.technicalRounds ??
+    0,
+    0
+  )
+  const finalRounds = parseFunnelCount(
+    reportData?.funnel_diagnosis?.finalRounds90d ??
+    reportData?.funnel_stages?.finalRounds ??
+    f90.finalRounds ??
+    f90.finals ??
+    answers.finalRounds ??
+    0,
+    0
+  )
+  const offers = parseFunnelCount(
+    reportData?.funnel_diagnosis?.offers90d ??
+    reportData?.funnel_stages?.offers ??
+    f90.offers ??
+    answers.offers ??
+    0,
+    0
+  )
   const joiningStatus = String(f90.joiningStatus || answers.joiningStatus || 'No Offer Yet')
 
-  // 2. Conversion Velocity Rates
-  const screenRate = totalAppsMonthly > 0 ? ((combinedScreens / totalAppsMonthly) * 100).toFixed(1) : '0.0'
+  // Dynamic 90-Day Market Benchmarks
+  const targetApps = Number(roleBenchmark.targetApps90d || 4000)
+  const targetCalls = Number(roleBenchmark.expectedCalls90d || 36)
+  const targetTech = Number(roleBenchmark.expectedTech90d || 16)
+  const targetFinals = Number(roleBenchmark.expectedFinal90d || 6)
+
+  const targetAppsLabel = `Target: ≥ ${targetApps.toLocaleString()} apps / 90d`
+  const targetCallsLabel = `Calls Target: ≥ ${targetCalls} / 90d`
+  const targetTechLabel = `Tech Target: ≥ ${targetTech} / 90d`
+  const targetFinalLabel = `Final Target: ≥ ${targetFinals} / 90d`
+
+  // 2. Conversion Velocity Rates (90-Day Math)
+  const screenRate = totalApps90d > 0 ? ((screens / totalApps90d) * 100).toFixed(1) : '0.0'
+  const screenToTechRate = screens > 0 ? ((technicalRounds / screens) * 100).toFixed(0) : '0'
   const techToFinalRate = technicalRounds > 0 ? ((finalRounds / technicalRounds) * 100).toFixed(0) : '0'
   const finalToOfferRate = finalRounds > 0 ? ((offers / finalRounds) * 100).toFixed(0) : '0'
 
   const numScreenRate = Number(screenRate)
-  const screenRateColor = numScreenRate >= 5.0
+  const screenRateColor = screens >= targetCalls
     ? 'text-emerald-500'
-    : numScreenRate >= 2.0
+    : screens >= Math.round(targetCalls * 0.6)
     ? 'text-amber-500'
     : 'text-rose-500'
 
   const numTechRate = Number(techToFinalRate)
-  const techRateColor = numTechRate >= 40
+  const techRateColor = technicalRounds >= targetTech
     ? 'text-emerald-500'
-    : numTechRate >= 25
+    : technicalRounds >= Math.round(targetTech * 0.5)
     ? 'text-amber-500'
     : 'text-rose-500'
 
   const numOfferRate = Number(finalToOfferRate)
-  const offerRateColor = numOfferRate >= 30
+  const offerRateColor = offers > 0
     ? 'text-emerald-500'
-    : numOfferRate >= 15
+    : finalRounds >= targetFinals
     ? 'text-amber-500'
-    : numOfferRate > 0
-    ? 'text-rose-500'
-    : 'text-[var(--text-muted)]'
+    : 'text-rose-500'
 
-  // 3. Drop-Off Gate Resolution
-  const phaseId = Number(storeReport?.phase?.id ?? 1)
+  // 3. Drop-Off Gate Resolution (strictly consistent across all components)
+  const phaseId = Number(
+    reportData?.phase?.id ??
+    reportData?.primary_bottleneck?.id ??
+    reportData?.current_phase_id ??
+    reportData?.funnel_stages?.bottleneckStageId ??
+    1
+  )
 
   // Funnel stages with quiet neutral slate ramp, highlighting ONLY the detected Drop-Off Gate in #F43F5E
   const FUNNEL_STAGES = [
@@ -93,12 +146,13 @@ export default function FunnelAndConversionSection({
       id: 1,
       name: 'Applications',
       shortName: 'Apps',
-      count: totalAppsMonthly,
-      unit: 'sent / month',
+      count: totalApps90d,
+      unit: 'sent / 90d',
       icon: PaperPlaneTilt,
       color: phaseId === 1 ? '#F43F5E' : '#15803D',
       isDropOffGate: phaseId === 1,
-      dropOffLabel: 'Phase 1 Gate: Drop-off before recruiter screens (Calls < 36 benchmark)',
+      dropOffLabel: `Phase 1 Gate: Drop-off before recruiter screens (${targetCallsLabel})`,
+      targetLabel: targetAppsLabel,
     },
     {
       id: 2,
@@ -109,7 +163,8 @@ export default function FunnelAndConversionSection({
       icon: PhoneCall,
       color: phaseId === 2 ? '#F43F5E' : '#94A3B8',
       isDropOffGate: phaseId === 2,
-      dropOffLabel: 'Phase 2 Gate: Drop-off after recruiter screens (Tech < 16 benchmark)',
+      dropOffLabel: `Phase 2 Gate: Drop-off after recruiter screens (${targetTechLabel})`,
+      targetLabel: targetCallsLabel,
     },
     {
       id: 3,
@@ -121,6 +176,7 @@ export default function FunnelAndConversionSection({
       color: (phaseId === 2 && (assessments > 0 || aiInterviews > 0)) ? '#F43F5E' : '#CBD5E1',
       isDropOffGate: phaseId === 2 && (assessments > 0 || aiInterviews > 0),
       dropOffLabel: 'OA / CodeSignal Assessment Drop-off',
+      targetLabel: 'Complementary',
     },
     {
       id: 4,
@@ -131,7 +187,8 @@ export default function FunnelAndConversionSection({
       icon: Code,
       color: phaseId === 3 ? '#F43F5E' : '#94A3B8',
       isDropOffGate: phaseId === 3,
-      dropOffLabel: 'Phase 3 Gate: Live coding / System design panel friction (Final < 6 benchmark)',
+      dropOffLabel: `Phase 3 Gate: Live coding / System design panel friction (${targetFinalLabel})`,
+      targetLabel: targetTechLabel,
     },
     {
       id: 5,
@@ -143,6 +200,7 @@ export default function FunnelAndConversionSection({
       color: phaseId === 4 ? '#F43F5E' : '#CBD5E1',
       isDropOffGate: phaseId === 4,
       dropOffLabel: 'Phase 4 Gate: Final loop closing friction to written offer',
+      targetLabel: targetFinalLabel,
     },
     {
       id: 6,
@@ -154,12 +212,9 @@ export default function FunnelAndConversionSection({
       color: offers > 0 ? '#10B981' : '#94A3B8',
       isDropOffGate: false,
       dropOffLabel: 'Offer Secured & Leveling',
+      targetLabel: '1-3 written offers',
     },
   ]
-
-  // Sankey Layout Geometry (6 columns across width 760)
-  const sankeyCols = [40, 180, 320, 460, 600, 720]
-  const sankeyYMid = 75
 
   return (
     <section id="funnel-sankey" className="space-y-6 break-before-page page-break-before-always">
@@ -179,12 +234,12 @@ export default function FunnelAndConversionSection({
               Inside the hiring funnel
             </span>
             <h2 className="text-2xl sm:text-3xl font-semibold text-[var(--text-primary)] tracking-tight">
-              Monthly Funnel Outcomes &amp; Conversion Velocity
+              90-Day Funnel Outcomes &amp; Conversion Velocity
             </h2>
           </div>
         </div>
         <p className="text-xs sm:text-sm text-[var(--text-secondary)] font-medium">
-          Benchmarked against 1,000+ technical candidate pipelines in your target role
+          Benchmarked against 90-day technical hiring standards ({roleBenchmark.targetRole || 'Software Engineer'}, {roleBenchmark.experienceTier || '3-5'} YOE)
         </p>
       </div>
 
@@ -203,27 +258,28 @@ export default function FunnelAndConversionSection({
 
         {/* Responsive Tapered Trapezoid SVG Funnel (Applications → Recruiter Screens → Tech Rounds → Job Offers) */}
         <TaperedFunnelDiagram
-          applications={totalAppsMonthly}
-          screens={combinedScreens}
+          applications={totalApps90d}
+          screens={screens}
           technicalRounds={technicalRounds}
           offers={offers}
           phaseId={phaseId}
           screenRate={screenRate}
           techRate={techToFinalRate}
           offerRate={finalToOfferRate}
-          leakTitle={storeReport?.phase?.shortName || 'Recruiter Screens'}
-          leakDiagnosis={rejectionData?.insight || storeReport?.primary_bottleneck || ''}
+          leakTitle={storeReport?.phase?.shortName || storeReport?.phase?.name || 'Recruiter Screens'}
+          leakDiagnosis={rejectionData?.insight || storeReport?.primary_bottleneck?.diagnosis || storeReport?.primary_bottleneck?.title || ''}
         />
 
         {/* ── Active Leak Alert Banner ── */}
         {(() => {
           const activeGate = FUNNEL_STAGES.find((s) => s.isDropOffGate) || FUNNEL_STAGES[0]
-          const leakTitle = storeReport?.phase?.shortName || activeGate.name
+          const leakTitle = storeReport?.phase?.shortName || storeReport?.phase?.name || activeGate.name
           const leakDiagnosis =
             rejectionData?.insight ||
             activeGate.dropOffLabel ||
             storeReport?.phase?.stuckDescription ||
-            storeReport?.primary_bottleneck ||
+            storeReport?.primary_bottleneck?.diagnosis ||
+            storeReport?.primary_bottleneck?.title ||
             'Candidate pipeline experiences significant conversion friction at this stage.'
           return (
             <div className="p-4 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 flex items-start gap-3">
@@ -245,52 +301,52 @@ export default function FunnelAndConversionSection({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="p-4 sm:p-5 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] space-y-3">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-[var(--text-primary)]">Screen Callback Rate</span>
+              <span className="font-semibold text-[var(--text-primary)]">90-Day Recruiter Screening Calls</span>
               <div className="flex items-center gap-1.5 font-mono tabular-nums">
-                <span className={`font-semibold ${screenRateColor}`}>{screenRate}%</span>
-                <span className="text-[var(--text-muted)]">/ 5.0% target</span>
+                <span className={`font-semibold ${screenRateColor}`}>{screens} calls ({screenRate}%)</span>
+                <span className="text-[var(--text-muted)]">/ {targetCalls} target</span>
               </div>
             </div>
             <div className="relative w-full h-2 rounded-full bg-slate-200 dark:bg-[#102118] overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${
-                  numScreenRate >= 5 ? 'bg-emerald-500' : numScreenRate >= 2 ? 'bg-amber-500' : 'bg-rose-500'
+                  screens >= targetCalls ? 'bg-emerald-500' : screens >= Math.round(targetCalls * 0.6) ? 'bg-amber-500' : 'bg-rose-500'
                 }`}
-                style={{ width: `${Math.min(100, Math.max(0, (numScreenRate / 5) * 100))}%` }}
+                style={{ width: `${Math.min(100, Math.max(5, (screens / targetCalls) * 100))}%` }}
               />
             </div>
             <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)]">
-              <span>Top-quartile ATS threshold</span>
-              <span className={`font-medium tabular-nums ${numScreenRate >= 5 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
-                {numScreenRate >= 5
-                  ? `+${(numScreenRate - 5).toFixed(1)}% above bar`
-                  : `${(numScreenRate - 5).toFixed(1)}% below bar`}
+              <span>{targetCallsLabel}</span>
+              <span className={`font-medium tabular-nums ${screens >= targetCalls ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                {screens >= targetCalls
+                  ? `+${screens - targetCalls} calls above target`
+                  : `${targetCalls - screens} calls below target`}
               </span>
             </div>
           </div>
 
           <div className="p-4 sm:p-5 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] space-y-3">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-[var(--text-primary)]">Technical Pass Rate</span>
+              <span className="font-semibold text-[var(--text-primary)]">90-Day Technical Interview Rounds</span>
               <div className="flex items-center gap-1.5 font-mono tabular-nums">
-                <span className={`font-semibold ${techRateColor}`}>{techToFinalRate}%</span>
-                <span className="text-[var(--text-muted)]">/ 40% target</span>
+                <span className={`font-semibold ${techRateColor}`}>{technicalRounds} rounds ({screenToTechRate}%)</span>
+                <span className="text-[var(--text-muted)]">/ {targetTech} target</span>
               </div>
             </div>
             <div className="relative w-full h-2 rounded-full bg-slate-200 dark:bg-[#102118] overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${
-                  numTechRate >= 40 ? 'bg-emerald-500' : numTechRate >= 25 ? 'bg-amber-500' : 'bg-rose-500'
+                  technicalRounds >= targetTech ? 'bg-emerald-500' : technicalRounds >= Math.round(targetTech * 0.5) ? 'bg-amber-500' : 'bg-rose-500'
                 }`}
-                style={{ width: `${Math.min(100, Math.max(0, (numTechRate / 40) * 100))}%` }}
+                style={{ width: `${Math.min(100, Math.max(5, (technicalRounds / targetTech) * 100))}%` }}
               />
             </div>
             <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)]">
-              <span>Onsite qualification benchmark</span>
-              <span className={`font-medium tabular-nums ${numTechRate >= 40 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
-                {numTechRate >= 40
-                  ? `+${(numTechRate - 40).toFixed(0)}% above bar`
-                  : `${(numTechRate - 40).toFixed(0)}% below bar`}
+              <span>{targetTechLabel}</span>
+              <span className={`font-medium tabular-nums ${technicalRounds >= targetTech ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                {technicalRounds >= targetTech
+                  ? `+${technicalRounds - targetTech} rounds above target`
+                  : `${targetTech - technicalRounds} rounds below target`}
               </span>
             </div>
           </div>
@@ -300,37 +356,37 @@ export default function FunnelAndConversionSection({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-[var(--border-default)]">
           <div className="p-3.5 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)]">
             <span className="text-[10px] font-mono font-medium text-[var(--text-muted)] block">
-              Application → Screen conversion
+              90-Day Application Volume
             </span>
-            <div className="flex items-baseline gap-2 mt-1">
+            <div className="flex items-baseline justify-between gap-2 mt-1">
+              <span className="text-xl font-semibold font-mono tabular-nums text-[var(--text-primary)]">
+                {totalApps90d.toLocaleString()}
+              </span>
+              <span className="text-[11px] text-[var(--text-muted)] font-mono">{targetAppsLabel}</span>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)]">
+            <span className="text-[10px] font-mono font-medium text-[var(--text-muted)] block">
+              Recruiter Screening Calls
+            </span>
+            <div className="flex items-baseline justify-between gap-2 mt-1">
               <span className={`text-xl font-semibold font-mono tabular-nums ${screenRateColor}`}>
-                {screenRate}%
+                {screens}
               </span>
-              <span className="text-[11px] text-[var(--text-muted)]">Target: &gt;5.0%</span>
+              <span className="text-[11px] text-[var(--text-muted)] font-mono">{targetCallsLabel}</span>
             </div>
           </div>
 
           <div className="p-3.5 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)]">
             <span className="text-[10px] font-mono font-medium text-[var(--text-muted)] block">
-              Technical → Final conversion
+              Tech &amp; Final Loops
             </span>
-            <div className="flex items-baseline gap-2 mt-1">
+            <div className="flex items-baseline justify-between gap-2 mt-1">
               <span className={`text-xl font-semibold font-mono tabular-nums ${techRateColor}`}>
-                {techToFinalRate}%
+                {technicalRounds} <span className="text-xs font-normal text-[var(--text-muted)]">tech</span> → {finalRounds} <span className="text-xs font-normal text-[var(--text-muted)]">finals</span>
               </span>
-              <span className="text-[11px] text-[var(--text-muted)]">Target: &gt;40%</span>
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)]">
-            <span className="text-[10px] font-mono font-medium text-[var(--text-muted)] block">
-              Final round → Offer conversion
-            </span>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className={`text-xl font-semibold font-mono tabular-nums ${offerRateColor}`}>
-                {finalToOfferRate}%
-              </span>
-              <span className="text-[11px] text-[var(--text-muted)]">Target: &gt;30%</span>
+              <span className="text-[11px] text-[var(--text-muted)] font-mono">{targetFinalLabel}</span>
             </div>
           </div>
         </div>

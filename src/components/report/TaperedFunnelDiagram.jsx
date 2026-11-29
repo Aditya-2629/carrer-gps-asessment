@@ -118,7 +118,7 @@ export default function TaperedFunnelDiagram({
         name: 'Applications',
         shortName: 'Apps',
         count: applications,
-        unit: 'sent / month',
+        unit: 'sent (90d)',
         icon: PaperPlaneTilt,
         stepLabel: '100% baseline',
         conversionNote: 'Outbound applications volume',

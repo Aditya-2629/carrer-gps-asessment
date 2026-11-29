@@ -297,7 +297,7 @@ export function resolveBottleneckStateMachine({
   }
 }
 
-export function deriveFunnelFromAnswers(answers = {}) {
+export function deriveFunnelFromAnswers(answers = {}, resumeJson = null) {
   const f90 = (answers.funnel90d && typeof answers.funnel90d === 'object') ? answers.funnel90d : {}
 
   const apps30d = parseRangeOrNumber(
@@ -334,12 +334,21 @@ export function deriveFunnelFromAnswers(answers = {}) {
     answers.outreach ?? answers.recruiter_outreach_count ?? answers.coldEmails ?? 0
   )
 
-  const totalScreens = (recruiterScreens + assessments + aiInterviews > 0)
-    ? (recruiterScreens + assessments + aiInterviews)
-    : recruiterScreens
+  // Strictly human recruiter screening calls (Calls 90d), NOT assessments/OAs or AI interviews
+  const totalScreens = recruiterScreens
+
+  const rj = resumeJson || answers?.resumeJson || answers?.canonicalResume || {}
+  const resolvedExpYears = Number(
+    rj?.totalExperienceYears ??
+    rj?.candidate?.totalExperienceYears ??
+    answers.experienceYears ??
+    answers.yoe ??
+    3
+  )
+  const experienceYears = isNaN(resolvedExpYears) ? 3 : resolvedExpYears
 
   const funnelDiagnosis = derive90dFunnelFromAnswers(answers, answers.atsScore || 70)
-  const roleBenchmark = getRoleTechBenchmark90d(answers.targetRole || 'Software Engineer', answers.experienceYears || 3)
+  const roleBenchmark = getRoleTechBenchmark90d(answers.targetRole || 'Software Engineer', experienceYears)
 
   const stateMachine = resolveBottleneckStateMachine({
     totalApps: totalAppsMonthly,
@@ -351,7 +360,7 @@ export function deriveFunnelFromAnswers(answers = {}) {
     offers,
     atsScore: answers.atsScore || 70,
     targetRole: answers.targetRole || 'Software Engineer',
-    experienceYears: answers.experienceYears || 3,
+    experienceYears,
   })
 
   const targetCallbackRate = Math.min(25, Math.max(5, Math.ceil((funnelDiagnosis.rates?.appToScreenRate || 0) * 1.35)))
@@ -413,13 +422,29 @@ export function normalizeAtlasShapes(report, answers = {}) {
   }
 
   const targetRole = answers.targetRole || report.target_role || report.targetRole || 'Professional'
-  const experienceYears = Number(answers.experienceYears || report.experience_years || 3)
+  const resolvedExpYears = Number(
+    report.resumeJson?.totalExperienceYears ??
+    report.resume_agent?.canonicalResume?.totalExperienceYears ??
+    report.canonicalResume?.totalExperienceYears ??
+    answers.experienceYears ??
+    report.experience_years ??
+    3
+  )
+  const experienceYears = isNaN(resolvedExpYears) ? 3 : resolvedExpYears
+  report.experience_years = experienceYears
+
   const funnelDiagnosis = funnel.funnelDiagnosis || derive90dFunnelFromAnswers(answers, answers.atsScore || 70)
   const roleBenchmark = funnel.roleBenchmark || getRoleTechBenchmark90d(targetRole, experienceYears)
 
   const phaseId = funnelDiagnosis.phaseNumber
   report.bottleneckStageId = phaseId
   report.current_phase_id = phaseId
+
+  if (report.funnel_stages) {
+    report.funnel_stages.bottleneckStageId = phaseId
+    report.funnel_stages.phaseNumber = phaseId
+    report.funnel_stages.phaseId = phaseId
+  }
 
   report.funnel_diagnosis = funnelDiagnosis
   report.roleBenchmark = roleBenchmark
@@ -1065,7 +1090,7 @@ export async function generateReportBundle(params = {}, options = {}) {
   if (!report.matched_situations) {
     report.matched_situations = matchCandidateSituations({
       targetRole,
-      experienceYears: answers.experienceYears ?? resumeJson?.totalExperienceYears ?? 3,
+      experienceYears: resumeJson?.totalExperienceYears ?? resumeJson?.candidate?.totalExperienceYears ?? answers.experienceYears ?? 3,
       answers,
       funnelDiagnosis: report.funnel_diagnosis || triage?.funnelDiagnosis || {},
       roleBenchmark: triage?.roleBenchmark || {},
