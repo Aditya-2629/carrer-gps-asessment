@@ -392,7 +392,33 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
   const discrepancies = []
   const missingSkills = []
   const missingSections = []
-  const linkedInEdu = Array.isArray(profile.education) ? profile.education : []
+  const rawLinkedInEdu = Array.isArray(profile.education)
+    ? profile.education
+    : Array.isArray(profile.educations)
+    ? profile.educations
+    : Array.isArray(profile.schools)
+    ? profile.schools
+    : Array.isArray(profile.educationHistory)
+    ? profile.educationHistory
+    : Array.isArray(profile.academicHistory)
+    ? profile.academicHistory
+    : []
+
+  const linkedInEdu = rawLinkedInEdu
+    .map((edu) => {
+      if (typeof edu === 'string') {
+        const cleanEdu = edu.trim()
+        return cleanEdu ? { school: cleanEdu, degree: '', fieldOfStudy: null, dates: '' } : null
+      }
+      if (!edu || typeof edu !== 'object') return null
+      const school = edu.schoolName || edu.school || edu.institution || edu.university || edu.organization || edu.name || edu.title || ''
+      const degree = edu.degree || edu.degreeName || edu.qualification || edu.program || ''
+      const fieldOfStudy = edu.fieldOfStudy || edu.major || edu.field || null
+      const dates = edu.dates || edu.period || edu.dateRange || ''
+      if (!school && !degree) return null
+      return { school, degree, fieldOfStudy, dates }
+    })
+    .filter(Boolean)
 
   // ── 0. Visual & Trust Presence Audit ─────────────────────────────────────
   const hasPhoto = Boolean(profile.hasPicture && profile.pictureUrl)
@@ -911,7 +937,15 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
   }
 
   // Red Flag 4 & 5: Education Discrepancies
-  const resumeEdu = Array.isArray(canonicalResume.education) ? canonicalResume.education : []
+  const resumeEdu = (
+    Array.isArray(canonicalResume.education)
+      ? canonicalResume.education
+      : Array.isArray(canonicalResume.educations)
+      ? canonicalResume.educations
+      : Array.isArray(canonicalResume.academicHistory)
+      ? canonicalResume.academicHistory
+      : []
+  )
   const fullResumeText = JSON.stringify(canonicalResume || {}).toLowerCase()
 
   if (linkedInEdu.length > 0 && resumeEdu.length > 0) {
@@ -920,10 +954,12 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
       if (!lSchoolNorm) continue
 
       let matchedResumeEdu = resumeEdu.find((re) => {
-        const rSchoolNorm = normalizeName(re.institution || re.school || re.degree)
-        const rInstNorm = normalizeName(re.institution || re.school)
-        const rDegNorm = normalizeName(re.degree)
-        const normDegR = normalizeDegreeTitle(re.degree)
+        const reInst = typeof re === 'string' ? re : (re.institution || re.school || re.university || re.schoolName || re.organization || re.name || '')
+        const reDeg = typeof re === 'string' ? '' : (re.degree || re.degreeName || re.qualification || re.program || '')
+        const rSchoolNorm = normalizeName(reInst || reDeg)
+        const rInstNorm = normalizeName(reInst)
+        const rDegNorm = normalizeName(reDeg)
+        const normDegR = normalizeDegreeTitle(reDeg)
         const normDegL = normalizeDegreeTitle(lEdu.degree)
         const degreesMatch = Boolean(normDegR && normDegL && (normDegR === normDegL || normDegR.includes(normDegL) || normDegL.includes(normDegR)))
         return (
@@ -934,8 +970,8 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
               rSchoolNorm.split(' ')[0] === lSchoolNorm.split(' ')[0])) ||
           (rInstNorm && (rInstNorm.includes(lSchoolNorm) || lSchoolNorm.includes(rInstNorm))) ||
           (rDegNorm && (rDegNorm.includes(lSchoolNorm) || lSchoolNorm.includes(rDegNorm))) ||
-          checkAcronymMatch(re.institution || re.school, lEdu.school) ||
-          checkAcronymMatch(re.degree, lEdu.school)
+          checkAcronymMatch(reInst, lEdu.school) ||
+          checkAcronymMatch(reDeg, lEdu.school)
         )
       })
 
@@ -963,7 +999,10 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
       if (!matchedResumeEdu) {
         // Red Flag 4: Unlisted LinkedIn Degree Missing from Resume
         const rSummary =
-          resumeEdu.map((e) => e.institution || e.school || e.degree).filter(Boolean).join(', ') || 'Listed resume education'
+          resumeEdu.map((e) => {
+            if (typeof e === 'string') return e
+            return e.institution || e.school || e.university || e.schoolName || e.degree || ''
+          }).filter(Boolean).join(', ') || 'Listed resume education'
         const unlistedEduObs = {
           id: `edu_unlisted_${missingSections.length + 1}`,
           type: 'education_mismatch',
@@ -988,7 +1027,7 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
             severity: 'medium',
             title: `Missing Field of Study for ${lEdu.degree || 'Degree'} at ${lEdu.school}`,
             company: 'Education',
-            resumeClaim: matchedResumeEdu.degree || 'Bachelor\'s with specified major',
+            resumeClaim: (typeof matchedResumeEdu === 'string' ? matchedResumeEdu : matchedResumeEdu.degree) || 'Bachelor\'s with specified major',
             linkedinClaim: `Degree: "${lEdu.degree}", Field of Study: Not Specified (null)`,
             diagnosis: `Leaving the Field of Study blank prevents LinkedIn Recruiter filters for technical degrees (e.g. Computer Science, Electrical Engineering) from qualifying your profile.`,
             recommendation: `Edit the education entry for ${lEdu.school} on LinkedIn to explicitly set the Field of Study.`,
@@ -999,21 +1038,60 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
       }
     }
   } else if (resumeEdu.length > 0 && linkedInEdu.length === 0) {
-    const institutions = resumeEdu.map((e) => e.institution || e.school).filter(Boolean).join(', ')
-    const degree = resumeEdu[0]?.degree || 'Degree'
-    const eduOmission = {
-      id: `section_missing_education_${missingSections.length + 1}`,
-      type: 'missing_education',
-      severity: 'medium',
-      title: 'Education Section Missing or Incomplete on LinkedIn',
-      company: 'Education',
-      resumeClaim: `${degree} from ${institutions || 'University'}`,
-      linkedinClaim: 'No education entries listed on LinkedIn profile',
-      diagnosis: `Your resume lists degrees from ${institutions || 'University'}, but your LinkedIn Education section is absent. Many recruiter automated screening pipelines filter strictly on verified education credentials.`,
-      recommendation: `Add your complete education background (${institutions || 'University'}) to your LinkedIn profile.`,
+    const isPartialOrFallbackScrape = Boolean(
+      profile.inferredFromResume ||
+      profile.apifyQuotaFallback ||
+      profile.isFallback ||
+      profile.isFallbackScrape ||
+      profile.isGhostProfile ||
+      (!profile.experiences?.length && !profile.skills?.length)
+    )
+
+    const institutionList = resumeEdu
+      .map((e) => {
+        if (typeof e === 'string') return e.trim()
+        return e.institution || e.school || e.university || e.schoolName || e.organization || e.name || ''
+      })
+      .map((s) => String(s || '').trim())
+      .filter((s) => s && !/^(university|college|school|institution|degree|n\/?a)$/i.test(s))
+
+    const institutions = institutionList.join(', ')
+
+    const degreeList = resumeEdu
+      .map((e) => {
+        if (typeof e === 'string') {
+          const m = e.match(/\b(bachelor['’]?s?|master['’]?s?|b\.?\s*tech|m\.?\s*tech|b\.?\s*s|m\.?\s*s|ph\.?\s*d|associate)\b[^\n,]*/i)
+          return m ? m[0].trim() : ''
+        }
+        return e.degree || e.degreeName || e.qualification || e.program || ''
+      })
+      .map((s) => String(s || '').trim())
+      .filter((s) => s && !/^(degree|qualification|program|n\/?a)$/i.test(s))
+
+    const degree = degreeList[0] || ''
+
+    // NEVER emit a generic "Degree from University" fallback!
+    // If no concrete university or degree name is parsed from resumeEdu, OR if the LinkedIn profile
+    // was a partial/fallback scrape, skip creating the missing_education discrepancy.
+    if (!isPartialOrFallbackScrape && (institutions || degree)) {
+      const resumeClaimText = degree && institutions
+        ? `${degree} from ${institutions}`
+        : degree || institutions
+
+      const eduOmission = {
+        id: `section_missing_education_${missingSections.length + 1}`,
+        type: 'missing_education',
+        severity: 'medium',
+        title: 'Education Section Missing or Incomplete on LinkedIn',
+        company: 'Education',
+        resumeClaim: resumeClaimText,
+        linkedinClaim: 'No education entries listed on LinkedIn profile',
+        diagnosis: `Your resume lists ${resumeClaimText}, but your LinkedIn Education section is absent. Many recruiter automated screening pipelines filter strictly on verified education credentials.`,
+        recommendation: `Add your complete education background (${institutions || degree}) to your LinkedIn profile.`,
+      }
+      missingSections.push(eduOmission)
+      discrepancies.push(eduOmission)
     }
-    missingSections.push(eduOmission)
-    discrepancies.push(eduOmission)
   }
 
   // Certifications

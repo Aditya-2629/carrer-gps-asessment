@@ -98,25 +98,51 @@ export function mapApifyProfileToCanonical(profile = {}, formattedUrl = '', acto
     }
   })
 
-  const rawEducation = profile.education || profile.educations || []
-  const education = rawEducation.map((edu) => {
-    const dates =
-      edu.period ||
-      edu.dateRange ||
-      [
-        edu.startDate?.text || (edu.startDate?.year ? String(edu.startDate.year) : edu.startDate),
-        edu.endDate?.text || (edu.endDate?.year ? String(edu.endDate.year) : edu.endDate),
-      ]
-        .filter(Boolean)
-        .join(' – ')
+  const rawEducation = Array.isArray(profile.education)
+    ? profile.education
+    : Array.isArray(profile.educations)
+    ? profile.educations
+    : Array.isArray(profile.schools)
+    ? profile.schools
+    : Array.isArray(profile.educationHistory)
+    ? profile.educationHistory
+    : Array.isArray(profile.academicHistory)
+    ? profile.academicHistory
+    : []
 
-    return {
-      school: edu.schoolName || edu.school || edu.institution || edu.university || 'N/A',
-      degree: edu.degree || edu.degreeName || edu.qualification || '',
-      fieldOfStudy: edu.fieldOfStudy || edu.major || null,
-      dates,
-    }
-  })
+  const education = rawEducation
+    .map((edu) => {
+      if (typeof edu === 'string') {
+        const cleanEdu = edu.trim()
+        return {
+          school: cleanEdu || 'N/A',
+          degree: '',
+          fieldOfStudy: null,
+          dates: '',
+        }
+      }
+      if (!edu || typeof edu !== 'object') {
+        return null
+      }
+      const dates =
+        edu.dates ||
+        edu.period ||
+        edu.dateRange ||
+        [
+          edu.startDate?.text || (edu.startDate?.year ? String(edu.startDate.year) : edu.startDate),
+          edu.endDate?.text || (edu.endDate?.year ? String(edu.endDate.year) : edu.endDate),
+        ]
+          .filter(Boolean)
+          .join(' – ')
+
+      return {
+        school: edu.schoolName || edu.school || edu.institution || edu.university || edu.organization || edu.name || edu.title || 'N/A',
+        degree: edu.degree || edu.degreeName || edu.qualification || edu.program || '',
+        fieldOfStudy: edu.fieldOfStudy || edu.major || edu.field || null,
+        dates: typeof dates === 'string' ? dates : '',
+      }
+    })
+    .filter((e) => e && (e.school !== 'N/A' || e.degree))
 
   const rawCerts = Array.isArray(profile.certifications)
     ? profile.certifications
