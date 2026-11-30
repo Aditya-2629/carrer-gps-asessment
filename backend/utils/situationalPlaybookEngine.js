@@ -14,10 +14,10 @@ const PLAYBOOK_SITUATIONS = [
     "area": "Q1: Work Auth",
     "trigger": "F1 OPT / STEM OPT applying blindly to all jobs",
     "phase": "Phase 1",
-    "diagnosis": "You apply to 4,000+ roles and get auto-rejected in 24 hours even when your tech stack matches 90%.",
-    "rootCause": "Workday/Greenhouse auto-disqualifies 'Requires Sponsorship = Yes' on non-E-Verify or defense/cleared roles before a human sees your resume.",
-    "actionableFix": "Filter 100% of applications to verified H1B/E-Verify sponsors (MyVisaJobs + H1BGrader top 500) and target W2 contract/vendor-friendly mid-market firms.",
-    "exampleScript": "Search Boolean: site:greenhouse.io OR site:lever.co ('Data Engineer' OR 'Backend') AND ('sponsor' OR 'STEM OPT') -clearance -citizen; pitch 29-month OPT runway.",
+    "diagnosis": "You apply to 4,000+ roles and get auto-rejected immediately even when your tech stack matches 90%.",
+    "rootCause": "Enterprise ATS systems auto-disqualify 'Requires Sponsorship = Yes' on non-E-Verify or cleared roles before a human sees your resume.",
+    "actionableFix": "Filter 100% of applications to verified H1B/E-Verify sponsors (MyVisaJobs + H1BGrader) and target W2 contract/vendor-friendly mid-market firms across company portals and Dice.",
+    "exampleScript": "Multi-portal search: Check E-Verify employers on Company Career Portals, Dice, and LinkedIn with JDC keyword matching; pitch 29-month OPT runway.",
     "exitKpi": "Cut instant auto-rejects by 50%; >= 36 calls / 90d"
   },
   {
@@ -70,9 +70,9 @@ const PLAYBOOK_SITUATIONS = [
     "trigger": "Skills listed ONLY in bottom Skills bank (Not in bullets)",
     "phase": "Phase 1",
     "diagnosis": "You listed 30+ skills at the bottom, yet ATS scores you low and recruiters doubt hands-on depth.",
-    "rootCause": "Modern ATS (Greenhouse/Lever/iCIMS) and tech screeners weight skills 3x higher when evidenced inside dated Work Experience bullets.",
-    "actionableFix": "Take your top 10 Skills-Only keywords (e.g., Snowflake, dbt, Docker, CI/CD) and weave each into a specific work bullet with a metric.",
-    "exampleScript": "Weave 'Snowflake + dbt': 'Migrated 42 legacy ETL jobs to Snowflake + dbt models, cutting pipeline runtime from 3.5 hrs to 28 mins (-87%).'",
+    "rootCause": "Modern ATS parsers and technical screeners weight skills 3x higher when evidenced inside dated Work Experience bullets.",
+    "actionableFix": "Use the JDC (Job Description Copying) method: take top missing market skills (e.g., Snowflake, dbt, Docker, CI/CD) and weave each directly into dated work bullets with paired acronyms like 'Continuous Integration and Continuous Delivery (CI/CD)'.",
+    "exampleScript": "JDC acronym pairing: 'Engineered Continuous Integration and Continuous Delivery (CI/CD) pipelines in Docker and GitHub Actions, cutting release cycles from 4 hours to 18 minutes (-92%).'",
     "exitKpi": "Demonstrated skills >= 65% of total"
   },
   {
@@ -93,8 +93,8 @@ const PLAYBOOK_SITUATIONS = [
     "phase": "Phase 1",
     "diagnosis": "You spend 45 minutes customizing each resume and only send 10 apps/day, then wonder why pipeline is dry.",
     "rootCause": "At a 1.2%-1.8% US market screen rate, < 1,500 apps mathematically yields only 15-22 calls in 90 days (< 36 Phase 1 gate).",
-    "actionableFix": "Pre-build 2 locked role-specific master resumes and push to 45-60 targeted applications/day (4,000+ / 90d) using batch portal workflows.",
-    "exampleScript": "Daily split: 30 Direct ATS company portals (fresh < 24h postings) + 15 Niche/LinkedIn Long Apply + 5 warm referrals = 50/day (4,500/90d).",
+    "actionableFix": "Pre-build 2 locked role-specific master resumes and push to 45-60 targeted applications/day (4,000+ / 90d) using multi-portal workflows across company portals, Dice, and Monster.",
+    "exampleScript": "Daily multi-portal split: 25 Company Career Portals + 15 LinkedIn/Dice Long Apply + 5 warm referrals + 5 follow-ups = 50/day (4,500/90d).",
     "exitKpi": "Total Apps >= 4,200 / 90d"
   },
   {
@@ -104,8 +104,8 @@ const PLAYBOOK_SITUATIONS = [
     "phase": "Phase 1",
     "diagnosis": "You hit 4,500+ applications in 90 days, yet got under 20 recruiter calls.",
     "rootCause": "Applying to 30% match roles (e.g., Senior Java roles as a Python Data Analyst) burns your daily quota on zero-probability requisitions.",
-    "actionableFix": "Use strict search filters ('Past 24 hours', exact role cluster, YOE <= yours + 2) so 75%+ of your 4,000+ apps match your core stack.",
-    "exampleScript": "LinkedIn filter: 'Data Analyst' OR 'BI Analyst' NOT ('Senior Manager' OR 'Principal' OR 'Director'), Posted: Past 24 hours.",
+    "actionableFix": "Use strict role cluster filters (exact title, YOE <= yours + 2) and apply JDC tailoring across company portals so 75%+ of your 4,000+ apps match your core stack.",
+    "exampleScript": "Search filter: 'Data Analyst' OR 'BI Analyst' NOT ('Senior Manager' OR 'Principal' OR 'Director') across company career portals, Dice, and LinkedIn.",
     "exitKpi": "Role Match >= 75%; Call Rate >= 1.2%"
   },
   {
@@ -115,8 +115,8 @@ const PLAYBOOK_SITUATIONS = [
     "phase": "Phase 1",
     "diagnosis": "You click Easy Apply 50 times a day because it is fast, and barely get 1-2 calls a week.",
     "rootCause": "Easy Apply posts get 800-2,000+ clicks in 4 hours; recruiters stop reviewing after the first 50-80 applicants.",
-    "actionableFix": "Cap Easy Apply at <= 35% of total apps; shift 65%+ to Company Career Portals (Greenhouse, Lever, Ashby, Workday) posted < 24h ago.",
-    "exampleScript": "Morning rule (8-10 AM EST): Apply ONLY to Greenhouse/Lever/Ashby jobs posted < 12h ago via Google search, then Easy Apply only if < 50 applicants.",
+    "actionableFix": "Cap Easy Apply at <= 25% of total apps; shift 75%+ to Company Career Portals, Dice, Monster, and direct referral channels using JDC tailoring.",
+    "exampleScript": "Morning multi-portal rule (8-10 AM EST): Submit JDC-tailored applications on 5 company career portals, then search Dice and LinkedIn for direct manager postings.",
     "exitKpi": "Long/Direct Share >= 65%; Calls >= 50/90d"
   },
   {
@@ -127,7 +127,7 @@ const PLAYBOOK_SITUATIONS = [
     "diagnosis": "Your phone rings with irrelevant 3-month C2C vendor calls that go nowhere.",
     "rootCause": "Open job boards are heavily scraped by third-party staffing layers; direct hiring managers rarely post there first.",
     "actionableFix": "Use BuiltIn, Wellfound, HiringCafe, and direct company ATS boards for 70% of your pipeline; keep Dice/Indeed strictly for verified W2.",
-    "exampleScript": "Direct ATS query: site:jobs.ashbyhq.com OR site:boards.greenhouse.io 'Analytics Engineer' 'Remote' (captures startups before LinkedIn saturation).",
+    "exampleScript": "Multi-portal sourcing: Target company career portals directly alongside BuiltIn, Wellfound, Dice, and warm referral outreach.",
     "exitKpi": "Direct client interviews >= 70% of calls"
   },
   {
@@ -201,10 +201,10 @@ const PLAYBOOK_SITUATIONS = [
     "area": "Q8-Q9: Phase 2",
     "trigger": "Phase 2 Stuck: Calls >= 36, but Tech Rounds < 16 in 90 days",
     "phase": "Phase 2",
-    "diagnosis": "Recruiters call you often, ask 4 questions, say 'we will get back to you', and ghost.",
-    "rootCause": "Your 60-second intro is rambling, salary/visa answer sounds uncertain, or you fail to connect your project to their JD.",
-    "actionableFix": "Script a tight 4-part 60-second pitch (Role+YOE -> Core Stack -> #1 Metric Win -> Why This Role) and state comp/visa cleanly.",
-    "exampleScript": "Pitch formula: 'I am a [Role] with [X] yrs in [3 tools]. Recently [1 metric win]. Looking for [Target Role] where I can own [JD priority].'",
+    "diagnosis": "Recruiters call you often, ask screening questions, say 'we will get back to you', and ghost.",
+    "rootCause": "Slow response to recruiter calls, rambling project explanations, or spoken dates and titles contradicting the resume.",
+    "actionableFix": "Answer/return recruiter calls within 15-30 minutes, keep an on-screen Resume-to-Voice verification sheet, and explain projects using the 5-Part formula (Overview -> Problem -> Tech Stack -> Your Contribution -> Results).",
+    "exampleScript": "5-Part formula: 'We built [Project] because [Business Problem]. I used [Tech Stack] and personally designed [My Contribution], improving [Metric] by [X%].'",
     "exitKpi": "Tech Rounds >= 16 / 90d (Phase 3)"
   },
   {
@@ -213,9 +213,9 @@ const PLAYBOOK_SITUATIONS = [
     "trigger": "Phase 3 Stuck: Tech Rounds >= 16, but Final Rounds < 6 in 90 days",
     "phase": "Phase 3",
     "diagnosis": "You pass recruiter calls and OAs, then fail live coding, SQL, or system design panels.",
-    "rootCause": "You explain textbook theory instead of walking through production trade-offs, edge cases, and failure handling from real projects.",
-    "actionableFix": "Drill 2 timed mocks/week on your exact weak spot (live SQL/Python, system design trade-offs, or debugging) using structured thinking out loud.",
-    "exampleScript": "System Design frame: Clarify scale (QPS/GB) -> API/Schema -> Bottleneck -> Trade-off (e.g. Redis cache vs DB read replica + eviction policy).",
+    "rootCause": "Lack of zero-proxy independent coding fluency, explaining textbook theory instead of real production trade-offs, or confusing personal code with team work.",
+    "actionableFix": "Commit to 100% zero-proxy independent coding, complete the 10-Area Company Research Checklist before panels, and map individual ownership in a Contribution Matrix.",
+    "exampleScript": "Contribution Matrix: 'The overall platform handled payments, but I personally authored the distributed idempotent ledger in Go and Postgres, cutting duplicate charges to zero.'",
     "exitKpi": "Final Rounds >= 6 / 90d (Phase 4)"
   },
   {
@@ -224,7 +224,7 @@ const PLAYBOOK_SITUATIONS = [
     "trigger": "Phase 4 Stuck: Final Rounds >= 6 in 90 days, but 0 Offers",
     "phase": "Phase 4",
     "diagnosis": "You reach final VP/Director rounds repeatedly and lose at the very last step to 'another candidate'.",
-    "rootCause": "At the final gate, technical skill is assumed\u2014you lose on executive ownership, business ROI framing, or late salary/visa friction.",
+    "rootCause": "At the final gate, technical skill is assumed—you lose on executive ownership, business ROI framing, or late salary/visa friction.",
     "actionableFix": "Prepare 5 leadership/conflict STAR stories tied to revenue/cost, ask 3 strategic questions to the VP, and anchor comp range cleanly.",
     "exampleScript": "VP Question: 'Looking at the first 90 days in this role, what is the #1 bottleneck or metric you need this hire to move first?'",
     "exitKpi": "Convert >= 1-2 Offers"
@@ -234,10 +234,10 @@ const PLAYBOOK_SITUATIONS = [
     "area": "Q10: Interview",
     "trigger": "Rambling or freezing on 'Tell me about yourself'",
     "phase": "Phase 2",
-    "diagnosis": "You talk for 4 minutes covering college and old jobs, and lose the recruiter's attention in minute 1.",
-    "rootCause": "Recruiters check 3 boxes in 60 seconds: relevant title, right tools, and communication clarity.",
-    "actionableFix": "Use the 3-step 45-second rule: Present (current role + top win) -> Past (relevant stack) -> Future (why this exact team).",
-    "exampleScript": "Timer rule: Record yourself on phone\u2014if your intro crosses 65 seconds, cut everything older than 3 years.",
+    "diagnosis": "You talk for 4 minutes covering college and old jobs, losing the recruiter's attention in minute 1.",
+    "rootCause": "Recruiters evaluate role match, technical scope, and communication clarity in the first 60 seconds.",
+    "actionableFix": "Use the PREP method (Point -> Reason -> Example -> Point) and keep the 60-second pitch strictly under 85 words: Current Role + YOE -> Core Stack -> Top Metric -> Why This Team.",
+    "exampleScript": "Pitch: 'I am a [Target Role] with [X] yrs specializing in [Core Tools]. Most recently at [Company], I [1 metric win]. I want to bring this hands-on experience to your [Team/Problem].'",
     "exitKpi": "Pass 60%+ of recruiter screens"
   },
   {
@@ -245,10 +245,10 @@ const PLAYBOOK_SITUATIONS = [
     "area": "Q10: Interview",
     "trigger": "Stalling on live coding / SQL / technical whiteboard",
     "phase": "Phase 3",
-    "diagnosis": "You know the syntax in your IDE, but freeze when an interviewer watches you code live.",
-    "rootCause": "Coding silently without clarifying inputs/edge cases makes interviewers think you are stuck.",
-    "actionableFix": "Follow 4-step live protocol: Restate problem + 2 edge cases -> Brute force in 2 mins -> Optimize -> Dry run with sample input.",
-    "exampleScript": "SQL drill: Practice 3 window-function + CTE problems daily (ROW_NUMBER, LAG/LEAD, retention cohorts) under a 15-min timer.",
+    "diagnosis": "You know syntax in your local editor, but freeze or hesitate when an interviewer watches you code live.",
+    "rootCause": "Coding silently without clarifying inputs, or relying on external assistance rather than independent problem decomposition.",
+    "actionableFix": "Follow the 4-step think-aloud protocol: 1. Restate & clarify 2 edge cases -> 2. State brute force approach -> 3. Optimize Big-O -> 4. Implement cleanly and trace test cases.",
+    "exampleScript": "Think-aloud starter: 'Before typing code, let me clarify inputs and constraints. If the input array is empty or negative, should we return 0 or throw? Great, here is how I will approach this...'",
     "exitKpi": "Clear 50%+ of live tech panels"
   },
   {
@@ -257,9 +257,9 @@ const PLAYBOOK_SITUATIONS = [
     "trigger": "Weak STAR / Behavioral stories (sounding like 'we did' not 'I did')",
     "phase": "Phase 3",
     "diagnosis": "Behavioral rounds feel easy to you, yet interviewers reject you for 'lack of senior ownership'.",
-    "rootCause": "Saying 'our team built' hides what YOU personally designed, decided, or fixed when things broke.",
-    "actionableFix": "Build a 5-story STAR bank (Conflict, Failure, Tight Deadline, Architecture Trade-off, Cross-Team Impact) using strict 'I' ownership.",
-    "exampleScript": "Result format: 'I owned the Redis migration, chose Lua scripting over client locks, cutting checkout errors by 94% ($180k/mo saved).'",
+    "rootCause": "Saying 'we built' hides what YOU personally designed, decided, or fixed when production broke.",
+    "actionableFix": "Build a Contribution Matrix separating team scope from your exact code, and practice explaining complex technical systems using simple 5th-grade plain English (Feynman technique).",
+    "exampleScript": "Ownership statement: 'While the team owned the frontend app, I was solely responsible for designing the database indexing strategy and query caching in Redis, which dropped latency by 65%.'",
     "exitKpi": "Pass behavioral/bar-raiser rounds"
   },
   {
@@ -279,9 +279,9 @@ const PLAYBOOK_SITUATIONS = [
     "trigger": "Paid for generic resume template / AI writer, still 0 calls",
     "phase": "Phase 1",
     "diagnosis": "Your resume looks super pretty (2-column Canva PDF), yet ATS rejects it everywhere.",
-    "rootCause": "Multi-column tables, icons, and progress bars scramble Taleo/Workday text extraction AND pretty templates still lack role JD keywords.",
-    "actionableFix": "Switch to single-column linear DOCX/PDF and inject the exact missing keywords from 50 real JDs in your role x YOE bucket.",
-    "exampleScript": "Test by copying all text from your PDF into Notepad\u2014if columns mix or headers scramble, rebuild in 1-column linear layout immediately.",
+    "rootCause": "Multi-column tables, icons, headers, footers, and text boxes scramble ATS parsers, while the text still lacks exact JD keywords.",
+    "actionableFix": "Switch to single-column linear plain-text format (Arial/Calibri, 10-12pt, standard margins), maintain 1 consistent master resume, and pair acronyms (e.g. 'Search Engine Optimization (SEO)', 'Continuous Integration and Continuous Delivery (CI/CD)').",
+    "exampleScript": "Hygiene test: Copy all resume text into plain Notepad. If section headers scramble or text merges into one paragraph, reformat to strict single-column layout immediately.",
     "exitKpi": "100% clean ATS parse + >= 78 score"
   },
   {
@@ -300,10 +300,10 @@ const PLAYBOOK_SITUATIONS = [
     "area": "Q11-Q12: Past Fix",
     "trigger": "Cleared OA / HackerRank (100% test cases), still rejected",
     "phase": "Phase 2",
-    "diagnosis": "You pass every automated coding test, yet never get invited to the live human interview.",
-    "rootCause": "Companies send automated OAs to 500 applicants, then filter the 100% scorers by resume relevance, location, and visa.",
-    "actionableFix": "Right after submitting an OA with 100%, message the recruiter on LinkedIn with your submission confirmation + 1-line stack match.",
-    "exampleScript": "Note: 'Hi [Recruiter], just completed the [Company] OA (all test cases passed). Excited for [Role]\u2014bringing 4 yrs in [Stack].'",
+    "diagnosis": "You pass automated coding tests or assessment emails, yet never get invited to the live human interview.",
+    "rootCause": "Delaying assessment links or submitting without direct recruiter follow-up lets your score sit unreviewed in an automated applicant tracking queue.",
+    "actionableFix": "Never skip or delay email assessments (complete within 24-48 hours), then immediately send a concise 2-sentence note to the recruiter confirming 100% test cases passed.",
+    "exampleScript": "Note: 'Hi [Recruiter], just completed the assessment link for [Role] (100% test cases passed). Looking forward to discussing how my experience in [Core Stack] aligns with the team!'",
     "exitKpi": "Convert 40%+ of passed OAs to live calls"
   },
   {
@@ -320,12 +320,12 @@ const PLAYBOOK_SITUATIONS = [
   {
     "id": "SIT-30",
     "area": "Q11-Q12: Past Fix",
-    "trigger": "Applying to stale jobs (> 7 days old) with 500+ applicants",
+    "trigger": "Applying only to single job boards or stale listings with 500+ applicants",
     "phase": "Phase 1",
-    "diagnosis": "You spend hours applying to big-brand LinkedIn jobs posted 2 weeks ago and never hear back.",
-    "rootCause": "By day 3, recruiters already have 15-20 qualified candidates in screen\u2014late applicants are rarely opened.",
-    "actionableFix": "Enforce the '< 24 Hours Freshness Rule' using LinkedIn `f_TPR=r86400` and Google `past 24h` ATS queries.",
-    "exampleScript": "Bookmark URL with `&f_TPR=r86400` (last 24h) or `&f_TPR=r43200` (last 12h) and apply before 11 AM local company time.",
+    "diagnosis": "You spend hours applying to big-brand LinkedIn jobs posted days ago and never hear back.",
+    "rootCause": "Over-relying on a single job board drowns your resume in huge applicant pools where recruiters stop reviewing after the first batch.",
+    "actionableFix": "Diversify across Company Career Portals, Dice, Monster, CareerBuilder, and LinkedIn, tailoring keywords directly from the JD using JDC method.",
+    "exampleScript": "Maintain a multi-portal pipeline: 50% Company ATS portals, 25% Dice & niche boards, 25% LinkedIn/referrals with exact JD keyword match.",
     "exitKpi": "3x higher callback per 100 apps"
   }
 ];
@@ -334,95 +334,95 @@ const PLAYBOOK_SPRINT_STEPS_BY_PHASE = {
   "Phase 1": [
     {
       "day": "Day 1",
-      "focus": "ATS Parse & Keyword Repair",
-      "tasks": "Convert resume to 1-column linear DOCX/PDF; inject top 12 missing market JD skills into dated Work Experience bullets with metrics.",
-      "deliverable": "Updated master resume with ATS >= 80 and 0 Skills-Only orphans for core stack.",
+      "focus": "Single-Column Plain Layout & JDC Acronym Repair",
+      "tasks": "Convert resume to a strict 1-column linear plain-text layout (Arial/Calibri, 10-12pt, standard margins, no tables/columns/headers/footers). Keep 1 consistent master resume and pair all acronyms (e.g. 'Search Engine Optimization (SEO)', 'Continuous Integration and Continuous Delivery (CI/CD)').",
+      "deliverable": "1 clean, consistent master resume with ATS score >= 80, 0 Skills-Only orphans, and verified acronym pairings.",
       "target": "1 Master Resume + 12 bullets upgraded"
     },
     {
       "day": "Day 2",
-      "focus": "LinkedIn Boolean SEO Overhaul",
-      "tasks": "Rewrite Headline with 3 Boolean titles + top 4 tools; add 3-para About with email CTA; pin Top 3 market skills; set custom URL.",
+      "focus": "LinkedIn Boolean SEO & Recruiter Discovery",
+      "tasks": "Rewrite Headline with 3 Boolean titles + top 4 tools; write a 3-paragraph About section with an email call-to-action; pin top 3 market skills; verify public custom URL.",
       "deliverable": "Headline: 'Role A | Role B | Core Stack | Top Metric' + clean /in/name URL.",
       "target": "Headline + About + Top 3 Skills live"
     },
     {
       "day": "Day 3",
-      "focus": "Kill Easy Apply Trap & Setup Freshness",
-      "tasks": "Bookmark 24h-fresh Direct ATS queries (Greenhouse/Lever/Ashby) + E-Verify sponsor filter if on OPT/H1B.",
-      "deliverable": "3 saved search links (< 24h posted) replacing stale job-board scrolling.",
-      "target": "50 Direct ATS apps (< 24h old)"
+      "focus": "Multi-Portal Setup & Job Channel Diversification",
+      "tasks": "Setup direct application pipelines across Company Career Portals, LinkedIn, Dice, and CareerBuilder with target company lists. Diversify beyond single job boards.",
+      "deliverable": "Multi-portal tracker with 30 target company career pages bookmarked (no relying on single job boards).",
+      "target": "30 Target Company Portals Saved"
     },
     {
       "day": "Day 4",
-      "focus": "High-Volume Direct Portal Push",
-      "tasks": "Submit 55 applications: max 15 Easy Apply, min 40 Long/Direct Company ATS portals; log every submission.",
-      "deliverable": "Zero 2-week-old reposts; 70%+ Long/Direct ratio maintained.",
-      "target": "55 Apps (70%+ Long/Direct)"
+      "focus": "High-Volume Multi-Portal Push & Autofill Audit",
+      "tasks": "Submit 50+ applications across direct company portals and LinkedIn; audit every autofilled field in Workday, Greenhouse, and Lever to eliminate blank or automatic 'N/A' entries.",
+      "deliverable": "Zero unverified autofill fields; 70%+ Direct Company Portal ratio logged in tracker.",
+      "target": "50+ Multi-Portal Apps (70%+ Direct)"
     },
     {
       "day": "Day 5",
-      "focus": "Hiring Manager & Alumni DM Blitz",
-      "tasks": "Send 15 tailored 50-word DMs referencing exact Req #ID + 1 metric win to Hiring Managers & team engineers.",
-      "deliverable": "DM: 'Applied Req #123. Cut API latency 40% in Go/K8s\u2014happy to connect!'",
+      "focus": "Hiring Manager & Team Engineer Direct Outreach",
+      "tasks": "Send 15 tailored 50-word direct messages referencing the exact Job Req ID + 1 verified metric win to hiring managers and team leads.",
+      "deliverable": "DM: 'Applied to Req #123. Improved [metric] by [X%] in [Tech Stack]—would love to connect.'",
       "target": "15 Targeted DMs sent"
     },
     {
       "day": "Day 6",
-      "focus": "OA & Assessment Follow-Up",
-      "tasks": "Audit pending OAs/assessments from last 14 days; complete any open tests and message recruiters immediately upon 100% pass.",
-      "deliverable": "Recruiter ping within 1 hr of finishing OA with score & stack match.",
-      "target": "All open OAs cleared + 10 follow-ups"
+      "focus": "Rapid Email Assessment & OA Clearance",
+      "tasks": "Audit and complete all pending email assessments and coding links immediately (within 24-48 hours); send prompt follow-up notes to recruiters with score confirmation.",
+      "deliverable": "Zero neglected assessment emails; recruiter follow-up sent within 1 hour of completing test.",
+      "target": "100% open OAs cleared + 10 follow-ups"
     },
     {
       "day": "Day 7",
-      "focus": "Funnel Audit & Week 2 Calibration",
-      "tasks": "Review 7-day callback rate: if Direct ATS > Easy Apply, double down on top-converting portal & role title.",
-      "deliverable": "Target >= 50-60 apps/day pace (~4,000+ / 90d) to break 36-call Phase 1 gate.",
+      "focus": "Funnel Velocity & Callback Calibration",
+      "tasks": "Review 7-day callback rates across company portals vs job boards; double down on highest-converting role titles and domain keywords.",
+      "deliverable": "Weekly funnel dashboard: maintain 50-60 apps/day pace (~4,000+ / 90d) to break 36-call Phase 1 gate.",
       "target": "380+ Weekly Apps; >= 5 Calls"
     }
   ],
   "Phase 2": [
     {
       "day": "Day 1",
-      "focus": "Script 60-Second Recruiter Pitch",
-      "tasks": "Write & record a 45-60 sec intro: Current Role + YOE -> Top 3 Stack -> #1 Metric Win -> Why This Company.",
-      "deliverable": "Audio recording under 60s with zero rambling about college/old jobs.",
-      "target": "1 Scripted Pitch (<= 60s)"
+      "focus": "Call Discipline & 15-30 Min Response SLA",
+      "tasks": "Establish strict recruiter phone protocol: answer or return calls within 15-30 minutes; reply to emails within 1-2 hours; use quiet room and headset (never take calls while driving or distracted).",
+      "deliverable": "Zero missed recruiter calls; fast response SLA so recruiters do not move to the next candidate.",
+      "target": "15-30 Min Callback SLA Established"
     },
     {
       "day": "Day 2",
-      "focus": "Lock Visa & Salary Scripts",
-      "tasks": "Prepare word-for-word answers for work auth ('H1B 15-day transfer' / 'No sponsorship needed') and P50-P75 salary band.",
-      "deliverable": "Written 2-line scripts tested aloud so zero hesitation happens on live calls.",
-      "target": "2 Objection Scripts memorized"
+      "focus": "Resume-to-Voice Verification Sheet",
+      "tasks": "Create a 1-page on-screen verification sheet containing exact employment dates, company names, job titles, 3 key metrics per role, and exact work authorization status.",
+      "deliverable": "Verification sheet open on screen during every call so verbal answers match the resume 100% with zero hesitation.",
+      "target": "1-Page Verification Sheet Ready"
     },
     {
       "day": "Day 3",
-      "focus": "Deep-Dive Top 2 Resume Projects",
-      "tasks": "Write 3-bullet 'How I Built It' cheat-sheets (Problem -> Architecture -> Scale/Metric) for your latest 2 projects.",
-      "deliverable": "1-page cheat-sheet open on second monitor during every recruiter screen.",
-      "target": "2 Project Cheat-Sheets"
+      "focus": "5-Part Project Explanation Framework",
+      "tasks": "Structure your top 2 projects using the 5-Part formula: 1. Overview -> 2. Business Problem -> 3. Tech Stack -> 4. Your Exact Contribution -> 5. Business Results & Metrics.",
+      "deliverable": "Rehearse walking through your flagship project in 2 minutes hitting all 5 parts without rambling.",
+      "target": "2 Flagship Projects Structured in 5 Parts"
     },
     {
       "day": "Day 4",
-      "focus": "Mock 15-Min Recruiter Screen",
-      "tasks": "Run 2 timed 15-minute mock recruiter screens (recording audio) and cut any filler words or defensive phrasing.",
-      "deliverable": "Identify & fix top 2 hesitations before your next live recruiter call.",
-      "target": "2 Timed Mock Screens"
+      "focus": "PREP Method Behavioral & Phone Screen Drill",
+      "tasks": "Practice answering behavioral and screening questions using PREP (Point -> Reason -> Example -> Point); eliminate filler words and defensive explanations.",
+      "deliverable": "Record 2 timed mock screening rounds; verify every answer lands in 45-60 seconds.",
+      "target": "2 Timed Mock Screens Recorded"
     },
     {
       "day": "Day 5",
-      "focus": "Speed-Follow-Up & Warm Pings",
-      "tasks": "Send post-screen thank-you + 2-bullet summary within 2 hours of every call; follow up on ghosted screens from Day -5.",
-      "deliverable": "Email: 'Thanks for chatting\u2014attached quick summary of my [X] experience for HM.'",
-      "target": "100% calls followed up in 2h"
+      "focus": "Recruiter Follow-Up & Outreach Speed",
+      "tasks": "Send professional thank-you follow-up email within 2-4 hours of screening calls; prepare 5-day polite follow-up email for pending status updates.",
+      "deliverable": "Ready-to-use email templates: 2-4 hour post-call summary + 5-day polite status check.",
+      "target": "100% calls followed up in 2-4h"
     },
     {
       "day": "Day 6",
-      "focus": "OA Speed & Edge-Case Prep",
-      "tasks": "Practice 3 timed 30-min HackerRank/SQL/domain screening tests to ensure 90%+ OA pass rate.",
-      "deliverable": "No silly edge-case timeouts on automated pre-screens.",
+      "focus": "Rapid Assessment & Screen Gate Prep",
+      "tasks": "Take any technical assessment or quiz links immediately; practice 3 timed domain screening tests to guarantee 90%+ pass rate.",
+      "deliverable": "No delayed assessment links; 100% test case pass on technical quizzes.",
       "target": "3 Timed Screening Drills"
     },
     {
@@ -436,38 +436,38 @@ const PLAYBOOK_SPRINT_STEPS_BY_PHASE = {
   "Phase 3": [
     {
       "day": "Day 1",
-      "focus": "Diagnose Exact Tech Panel Drop",
-      "tasks": "List last 3 failed technical rounds and pinpoint exact failure: Live Coding, SQL, System Design, or Domain Case.",
-      "deliverable": "Focus 80% of prep time on the #1 recurring failure mode only.",
-      "target": "1 Failure Audit Sheet"
+      "focus": "Zero-Proxy & Independent Coding Fluency",
+      "tasks": "Commit to 100% independent live coding (zero AI screen assistants or external proxies); practice structured verbal problem solving (Clarify -> Brute -> Optimize -> Test).",
+      "deliverable": "Establish genuine confidence under live scrutiny without relying on shortcuts.",
+      "target": "Zero-Proxy Live Coding Fluency"
     },
     {
       "day": "Day 2",
-      "focus": "Live Coding / SQL Think-Aloud Drill",
-      "tasks": "Solve 3 medium role-specific problems speaking every step aloud (Clarify -> Brute -> Optimize -> Test).",
-      "deliverable": "Record screen + voice to catch silent pauses > 15 seconds.",
-      "target": "3 Timed Think-Aloud Problems"
+      "focus": "10-Area Company Research Checklist",
+      "tasks": "Complete the 10-Area Research Checklist (Company, Product, Customers, Business Model, Tech Stack, JD Responsibilities, Team, Role Expectations, News, Industry Trends) before interviews.",
+      "deliverable": "1-page company dossier + 60-second company overview pitch + LinkedIn outreach to 1-2 team engineers.",
+      "target": "1 Full Company Dossier Completed"
     },
     {
       "day": "Day 3",
-      "focus": "Production Architecture Deep-Dive",
-      "tasks": "Map 1 real system you built: Data flow, DB choice, caching, failure mode, and what you would redesign at 10x scale.",
-      "deliverable": "Whiteboard/Excalidraw diagram ready to explain in 5 minutes.",
-      "target": "1 Architecture Diagram + Defense"
+      "focus": "Contribution Matrix & Ownership Clarity",
+      "tasks": "Map your technical achievements in a Contribution Matrix, cleanly separating what the team built from what code, schemas, and design decisions you personally owned.",
+      "deliverable": "Eliminate all ambiguous 'we' phrasing; answer every technical panel question with confident 'I designed / I implemented' evidence.",
+      "target": "Contribution Matrix for Top 2 Roles"
     },
     {
       "day": "Day 4",
-      "focus": "Build 5-Story 'I-Owned' STAR Bank",
-      "tasks": "Write 5 crisp STAR stories (Conflict, Outage, Deadline, Trade-off, Mentorship) using 'I' instead of 'we'.",
-      "deliverable": "Every story ends with a concrete number (% latency, $ saved, SLA).",
-      "target": "5 Written STAR Stories"
+      "focus": "Feynman Technique & Eliminating Fillers",
+      "tasks": "Practice explaining complex distributed systems or data pipelines in simple, 5th-grade plain English; record and cut verbal fillers ('umm', 'actually', 'basically').",
+      "deliverable": "Deliver clear 3-minute architectural explanations without confusing jargon or pauses.",
+      "target": "3 Recorded Feynman Teardowns"
     },
     {
       "day": "Day 5",
-      "focus": "Full 45-Min Live Mock Panel",
-      "tasks": "Do a realistic 45-minute live technical mock with a senior peer/mentor under real interview pressure.",
-      "deliverable": "Written scorecard on code cleanliness, trade-offs, and communication.",
-      "target": "1 Full 45-Min Mock Panel"
+      "focus": "Technical Interview Rig & Hardware Check",
+      "tasks": "Audit your technical interview setup: eye-level HD webcam, directional microphone/headset, dual monitors, and phone 5G hotspot ready for instant failover.",
+      "deliverable": "Zero technical glitches, echo, or connectivity drops during live coding rounds.",
+      "target": "Interview Hardware Rig Certified"
     },
     {
       "day": "Day 6",
@@ -542,7 +542,7 @@ const PLAYBOOK_ROADMAP = [
     "horizon": "Days 1-30",
     "phaseFocus": "Phase 1 -> Phase 2",
     "objective": "Fix ATS & Break the 12-Call/Month Floor",
-    "executionPlan": "Week 1: Rebuild 1-column resume + top 15 market JD skills in bullets + LinkedIn Boolean SEO. Weeks 2-4: Run daily <24h Direct ATS batching + 15 HM/alumni DMs/wk + OA immediate follow-ups.",
+    "executionPlan": "Week 1: Rebuild 1-column plain resume + top 15 market JD skills with acronym pairing + LinkedIn Boolean SEO. Weeks 2-4: Run multi-portal Direct ATS batching across company portals and job boards + 15 HM/alumni DMs/wk + rapid OA completion.",
     "volumeMix": "1,400+ apps (65% Long/Direct ATS, <=35% Easy Apply) + 60 DMs",
     "milestoneGate": "ATS >= 80; >= 15 Recruiter Calls in Month 1"
   },
@@ -919,41 +919,41 @@ function buildThreeStepsForDay(phaseKey, dayIdx, domain, yoeTier, isVisa, highEa
     switch (dayIdx) {
       case 0: // Day 1
         return [
-          `Audit current resume against top 10 target ${cleanRole} job descriptions to isolate critical missing keywords like ${missingText} from work experience bullets.`,
-          `Strip out all multi-column text tables, visual rating bars, and graphics, converting the document into a strict single-column ATS layout.`,
-          `Run the updated document through automated plain-text parsers to confirm job titles, company names, and dates extract with 100% accuracy.`
+          `Convert resume to a strict 1-column linear plain-text format (Arial or Calibri, 10-12pt, standard margins) with zero tables, columns, text boxes, headers, or footers.`,
+          `Pair all acronyms with full spelled-out names (e.g. 'Search Engine Optimization (SEO)', 'Continuous Integration and Continuous Delivery (CI/CD)') so ATS parsers match both forms.`,
+          `Audit missing market JD keywords like ${missingText} and inject them directly into dated work experience bullets with metrics.`
         ];
       case 1: // Day 2
         return [
           `Rewrite top 5 achievement bullets using Google XYZ syntax (Accomplished [X], measured by [Y], by doing [Z]) with verified production numbers.`,
           `Embed concrete domain metrics like ${domain.metricExample} into your most recent role to prove quantifiable business impact and scale.`,
-          `Replace passive task descriptions like "worked on" or "responsible for" with strong active engineering verbs like "architected", "deployed", or "automated".`
+          `Remove passive phrases like "worked on" or "responsible for" and replace them with strong active engineering verbs like "architected", "deployed", or "automated".`
         ];
       case 2: // Day 3
         return [
-          `Review the skills section and identify any tools listed without supporting evidence in work history, prioritizing ${missingText} for bullet inclusion.`,
+          `Build a multi-portal tracking pipeline across Company Career Portals, LinkedIn, Dice, Monster, and CareerBuilder with 30 target company career pages.`,
           `Weave secondary technical competencies like ${domain.secondaryTools} directly into existing project bullets rather than leaving them isolated in keyword lists.`,
           `Ensure every primary technology keyword appears at least 2 to 3 times across summary, experience, and projects for ATS frequency weighting.`
         ];
       case 3: // Day 4
         return [
           `Update your LinkedIn headline to a searchable format (${cleanRole} | ${topTool} | ${secondTool}) to boost recruiter search rankings.`,
-          `Write a 3-paragraph About summary highlighting your total years of experience, core technical stack, and measurable career outcomes.`,
-          `Pin 2 featured case studies or architecture teardowns to your LinkedIn profile with public repository or dashboard walkthrough links.`
+          `Write a 3-paragraph About summary highlighting your total years of experience, core technical stack, and measurable career outcomes with an email CTA.`,
+          `Audit all autofilled fields in job applications (Workday, Greenhouse, Lever) to fix blank entries or automatic 'N/A' errors.`
         ];
       case 4: // Day 5
         return [
           `Build a target company tracker of 30 actively hiring organizations in your domain using LinkedIn Search, Apollo, and ${isVisa ? 'USCIS E-Verify databases' : 'industry job trackers'}.`,
           `Identify 2 hiring managers, engineering directors, or lead recruiters per target company and record their verified profile URLs and open req IDs.`,
-          `Filter out all third-party staffing agencies and dead job board postings to focus exclusively on direct corporate engineering teams.`
+          `Send 5 personalized 50-word direct messages to hiring managers referencing the specific job requisition ID and your core domain expertise.`
         ];
       case 5: // Day 6
         return [
+          `Audit and complete all pending email assessments and coding links immediately (within 24-48 hours) rather than letting them linger in your inbox.`,
+          `Send a prompt 2-sentence confirmation message to the recruiter confirming 100% test cases passed and reiterating fit for the role.`,
           highEasyApply
             ? `Stop submitting quick one-click Easy Apply applications completely and redirect 70% of your weekly application volume to direct corporate ATS portals.`
-            : `Submit 10 customized applications directly via company ATS portals within 24 hours of job postings going live.`,
-          `Send 5 personalized 50-word direct messages to hiring managers referencing the specific job requisition ID and your core domain expertise.`,
-          `Include a crisp 2-line value proposition demonstrating how your hands-on background in ${topTool} directly solves their open engineering challenges.`
+            : `Submit 10 customized applications directly via company career portals and major platforms using JDC keyword tailoring.`
         ];
       case 6: // Day 7
         return [
@@ -972,39 +972,39 @@ function buildThreeStepsForDay(phaseKey, dayIdx, domain, yoeTier, isVisa, highEa
     switch (dayIdx) {
       case 0: // Day 1
         return [
-          `Draft a structured 60-second verbal elevator pitch answering "tell me about yourself", focused on ${cleanRole} positioning and production scope.`,
-          `Record yourself delivering the pitch out loud and trim all filler phrases, keeping the total spoken length strictly under 85 words.`,
-          `Highlight your primary technical project (${domain.projectExample}) as the central proof point of your engineering capability.`
+          `Establish strict recruiter phone protocol: answer or return recruiter calls within 15-30 minutes and reply to recruiter emails within 1-2 hours.`,
+          `Ensure all phone screens are taken in a quiet room with a dedicated headset (never take calls while driving, walking, or distracted).`,
+          `Deliver a calm, confident tone and avoid sounding rushed, anxious, or defensive on initial screening questions.`
         ];
       case 1: // Day 2
         return [
-          `Benchmark market compensation bands on Levels.fyi and Blind for ${cleanRole} at your experience level to establish firm salary guardrails.`,
-          `Script a neutral compensation answer for initial recruiter screening calls: "I am targeting competitive market rates for senior roles, currently $X–$Y base."`,
-          `Rehearse deflecting early compensation anchors so you maintain full bargaining room for later final round negotiations.`
+          `Create a 1-page on-screen Resume-to-Voice verification sheet with exact employment dates, company names, job titles, and work authorization status.`,
+          `List 3 verifiable metric achievements for each role on the cheat sheet so spoken answers match the written resume 100% with zero hesitation.`,
+          `Keep the verification sheet open on your second monitor during every call to eliminate date mismatches or stumbling on basic timeline questions.`
         ];
       case 2: // Day 3
         return [
-          `Write 5 structured STAR (Situation, Task, Action, Result) stories focusing on difficult production bugs, outages, and cross-functional trade-offs.`,
-          `Shift all story narratives from team-level "we" statements to explicit individual actions ("I diagnosed the bottleneck", "I rewrote the query").`,
-          `Ensure every STAR story concludes with a concrete business outcome, such as ${domain.metricExample}.`
+          `Structure your top 2 projects using the 5-Part formula: 1. Overview -> 2. Business Problem -> 3. Tech Stack -> 4. Your Contribution -> 5. Results & Metrics.`,
+          `Practice walking through the flagship project (${domain.projectExample}) in 2 minutes hitting all 5 parts without rambling about irrelevant details.`,
+          `Highlight ${topTool} and ${secondTool} as key architectural choices and explain why they solved the core business problem.`
         ];
       case 3: // Day 4
         return [
-          `Map out the top 10 standard recruiter screening questions and draft bulleted answer talking points for each.`,
-          `Practice crisp answers for "why are you looking to leave your current role" emphasizing growth and technical scope rather than frustration.`,
-          `Conduct a recorded 15-minute mock screening session with a peer or mentor to calibrate pacing, tone, and technical clarity.`
+          `Practice answering behavioral and screening questions using PREP (Point -> Reason -> Example -> Point) to deliver structured 45-60 second answers.`,
+          `Rehearse answers for "why are you looking to leave your current role" emphasizing growth and technical scope rather than compensation or frustration.`,
+          `Record 2 timed 15-minute mock recruiter screens with a peer to eliminate filler words ('umm', 'like') and calibrate pacing.`
         ];
       case 4: // Day 5
         return [
-          `Prepare a 1-page technical architecture diagram of your flagship project showing data flow, component boundaries, and storage choices.`,
-          `Prepare 3 specific trade-off justifications explaining why you chose ${topTool} over alternative frameworks or database engines.`,
-          `Rehearse walking through the architectural diagram in 3 minutes without getting bogged down in low-level syntax.`
+          `Send a concise, professional thank-you follow-up email within 2-4 hours of every screening call summarizing your relevant fit in 2 bullets.`,
+          `Prepare a polite 5-day follow-up email template to check status on stalled or ghosted recruiter conversations.`,
+          `Benchmark market compensation bands on Levels.fyi for ${cleanRole} at your experience level to state salary expectations cleanly without hesitation.`
         ];
       case 5: // Day 6
         return [
-          `Complete 2 practice screening calls or live mock interviews focusing on active listening and concise 90-second answers.`,
-          `Prepare 3 insightful questions to ask the interviewer regarding team technical debt, release cadence, and engineering roadmap priorities.`,
-          `Send a same-day follow-up email after every screening conversation reiterating your excitement and referencing a specific technical discussion point.`
+          `Complete any technical screening quiz or assessment links immediately upon receipt with 100% test case coverage.`,
+          `Practice 3 timed domain screening exercises focusing on core concepts in ${topTool} to guarantee rapid pass rates.`,
+          `Prepare 3 insightful questions to ask recruiters regarding team technical challenges, release cadence, and engineering priorities.`
         ];
       case 6: // Day 7
         return [
@@ -1023,45 +1023,45 @@ function buildThreeStepsForDay(phaseKey, dayIdx, domain, yoeTier, isVisa, highEa
     switch (dayIdx) {
       case 0: // Day 1
         return [
-          `Practice thinking out loud while solving live problems: ${domain.interviewFocus}.`,
-          `Set a strict 20-minute timer and solve a medium-difficulty problem without consulting documentation or autocomplete.`,
-          `Write out test cases covering edge cases (null inputs, empty arrays, scale boundaries) before starting actual implementation.`
+          `Commit to 100% zero-proxy independent coding fluency—never use AI screen assistants, secondary helpers, or external proxies during live rounds.`,
+          `Follow the 4-step think-aloud protocol: 1. Clarify constraints -> 2. State brute force approach -> 3. Optimize Big-O -> 4. Implement cleanly and trace test cases.`,
+          `Practice verbalizing your thought process out loud while solving live problems: ${domain.interviewFocus}.`
         ];
       case 1: // Day 2
         return [
-          `Create a 1-page system architecture blueprint covering load balancing, caching layers, database indexing, and message queues.`,
-          `Document trade-offs between SQL versus NoSQL storage for high-concurrency read-heavy versus write-heavy workloads.`,
-          `Rehearse explaining distributed failure scenarios, such as network partitions, cache stampedes, and database failover.`
+          `Complete the 10-Area Company Research Checklist (Company, Product, Customers, Business Model, Tech Stack, JD Responsibilities, Team, Role Expectations, News, Trends).`,
+          `Formulate a crisp 60-second company pitch showing deep understanding of their product architecture and market challenges.`,
+          `Send a brief, polite networking message on LinkedIn to 1-2 senior engineers on the target team expressing genuine interest in their tech stack.`
         ];
       case 2: // Day 3
         return [
-          `Drill 3 timed problem-solving exercises focusing on clean modular structure, descriptive variable naming, and optimal time complexity.`,
-          `Analyze the Big-O time and space complexity for each solution and explain potential optimization paths out loud.`,
-          `Refactor the code into production-grade modular functions with clear input contracts and error handling.`
+          `Map your technical achievements in a Contribution Matrix, cleanly separating what the team built from what code, schemas, and design decisions you personally owned.`,
+          `Eliminate all ambiguous 'we' phrasing and practice answering technical panel questions with confident 'I designed / I implemented' evidence.`,
+          `Create a 1-page architecture diagram for your primary project (${domain.projectExample}) detailing distributed design decisions and storage trade-offs.`
         ];
       case 3: // Day 4
         return [
-          `Conduct a 45-minute live technical mock interview with a senior peer focusing on system trade-offs and code modularity.`,
-          `Gather detailed feedback on communication pacing, edge-case coverage, and how well you handled ambiguous requirements.`,
-          `Review recording to eliminate verbal crutches and improve structured step-by-step reasoning.`
+          `Practice the Feynman Technique: explain complex distributed systems or data pipelines in simple, 5th-grade plain English without confusing jargon.`,
+          `Record your architectural teardown and strictly eliminate verbal crutches and fillers ('umm', 'actually', 'basically').`,
+          `Rehearse distributed failure scenarios such as cache stampedes, database read replica lag, and network partition handling.`
         ];
       case 4: // Day 5
         return [
-          `Deep-dive into domain-specific system patterns: distributed caching with Redis, event streaming with Kafka, or data pipelines with dbt.`,
-          `Prepare talking points on how you monitored production services using Prometheus, Datadog, or CloudWatch metrics.`,
-          `Draft a concise summary of a major production outage you resolved, detailing root cause analysis and permanent remediation.`
+          `Audit your technical interview setup: eye-level HD webcam, directional microphone/headset, dual monitors, and phone 5G hotspot ready for instant failover.`,
+          `Test screen-sharing and coding environments in browser-based interview platforms (CoderPad, HackerRank, CodeSignal) to ensure zero friction.`,
+          `Prepare talking points on how you monitored production services using Prometheus, Datadog, or CloudWatch metrics.`
         ];
       case 5: // Day 6
         return [
-          `Rehearse your flagship project walkthrough (${domain.projectExample}), focusing on engineering challenges and scale limits.`,
-          `Prepare answers for deep technical probes regarding memory management, concurrency control, and API rate limiting.`,
-          `Document 3 architectural mistakes made during early iterations and how you redesigned the system for better resilience.`
+          `Drill 3 timed problem-solving exercises under a 30-minute timer, explicitly writing test cases for edge cases (null inputs, empty collections, scale boundaries).`,
+          `Analyze the Big-O time and space complexity for each solution and explain potential optimization paths out loud.`,
+          `Refactor the code into production-grade modular functions with clear input contracts and clean error handling.`
         ];
       case 6: // Day 7
         return [
+          `Send high-signal technical follow-up notes after panels referencing specific architecture points discussed during the interview.`,
           `Evaluate technical interview pass rates and isolate areas where code explanation or system design questions felt unpolished.`,
-          `Update your personal technical interview cheat sheet with recurring algorithmic patterns and system design formulas.`,
-          `Plan next week's study schedule targeting your weakest technical domain competencies.`
+          `Lock readiness for Final Onsite loop (>= 6 Finals / 90d) with zero unresolved technical questions.`
         ];
       default:
         return [
@@ -1149,10 +1149,10 @@ function buildDynamicPriorityActions({
   if (phaseKey === 'Phase 1') {
     return [
       {
-        title: `Quantify Top 5 Resume Bullets with ${domain.label} Metric Proof`,
-        category: 'Resume Achievement Calibration',
-        whyItMatters: 'Recruiters scan applications in under 10 seconds. Achievement bullets lacking quantified scale and business ROI trigger immediate automated screening drops.',
-        whatToDo: `Rewrite your top 5 work experience bullets using Google XYZ syntax (Accomplished [X], measured by [Y], by doing [Z]) with verified production numbers and ${topTool} proof.`,
+        title: `Add Numbers and Results to Your Top 5 Bullets`,
+        category: 'Resume Numbers & Results',
+        whyItMatters: 'Recruiters scan resumes in 7 seconds. Bullets without numbers get skipped immediately.',
+        whatToDo: `Rewrite your top 5 work experience bullets using clear action verbs, real numbers, and ${topTool} proof.`,
         steps: [
           `Rewrite your 5 most recent work experience bullets using the Google XYZ formula: Accomplished [X], measured by [Y], by doing [Z].`,
           `Embed verifiable domain proof such as ${domain.metricExample} to substantiate your technical claims with concrete scale.`,
@@ -1165,19 +1165,19 @@ function buildDynamicPriorityActions({
       },
       {
         title: highEasyApply
-          ? 'Halt Easy Apply Blasts & Switch to Direct ATS Portals'
-          : 'Direct Company ATS Sourcing & Hiring Manager Outreach',
-        category: 'Application Channel Optimization',
+          ? 'Stop Easy Apply and Apply on Company Sites'
+          : 'Apply on Company Sites and Message Hiring Managers',
+        category: 'Application Method',
         whyItMatters: highEasyApply
-          ? 'Easy Apply boards produce an 8-12x lower callback rate than direct portals, drowning your profile in queues of 400+ generic applicants.'
-          : 'Applying within 24 hours directly through company career portals coupled with targeted hiring manager outreach yields 4x higher callback rates.',
+          ? 'Easy Apply has hundreds of applicants per job. Applying directly gets 4x more calls.'
+          : 'Applying on company career sites and messaging managers gets 4x more callbacks.',
         whatToDo: highEasyApply
           ? 'Shift at least 70% of outbound job search volume from one-click job boards to direct company ATS career portals and targeted manager DMs.'
-          : 'Identify 30 target company career portals and submit tailored applications within 24 hours of job postings going live.',
+          : 'Identify 30 target company career portals and submit tailored applications using JDC keyword tailoring.',
         steps: [
           highEasyApply
             ? `Stop using 1-click Easy Apply completely and redirect 70% of outbound volume to direct corporate ATS portals.`
-            : `Submit all applications directly through corporate ATS portals (Workday, Greenhouse, Lever) within 24 hours of posting.`,
+            : `Submit all applications directly through corporate ATS portals (Workday, Greenhouse, Lever) and major platforms using JDC keyword tailoring.`,
           `Build a list of 25 engineering managers and recruiters at target firms using LinkedIn boolean searches and Apollo.`,
           `Send 5 concise, 50-word direct messages weekly to hiring leads referencing the specific job requisition ID and your core domain expertise.`
         ],
@@ -1187,14 +1187,14 @@ function buildDynamicPriorityActions({
         roiScore: 90
       },
       {
-        title: `ATS Keyword Alignment & Single-Column Layout Overhaul`,
-        category: 'ATS Parse & Indexing Safety',
-        whyItMatters: 'Multi-column formatting, text boxes, and missing keywords cause automated ATS parsers to misread dates, job titles, and essential tools.',
-        whatToDo: `Convert resume to a clean single-column format and integrate missing market skills (${missingText}) directly into work experience descriptions.`,
+        title: `Use a Clean 1-Column Layout and Match Job Keywords`,
+        category: 'Resume Layout & ATS Safety',
+        whyItMatters: 'Tables, two columns, and text boxes confuse resume scanners and cause them to drop your application.',
+        whatToDo: `Convert your resume to a clean 1-column layout and add missing job skills (${missingText}) into your job bullets.`,
         steps: [
           `Strip all multi-column text tables, visual rating bars, and graphics, converting the document into a strict single-column ATS layout.`,
-          `Weave high-frequency market keywords like ${missingText} directly into project descriptions rather than leaving them isolated in skills lists.`,
-          `Validate your plain-text ATS parse to ensure all dates, job titles, and core technical competencies extract cleanly with zero errors.`
+          `Pair all acronyms with their full written names (e.g. 'Search Engine Optimization (SEO)', 'Continuous Integration and Continuous Delivery (CI/CD)') for maximum search safety.`,
+          `Weave high-frequency market keywords like ${missingText} directly into project descriptions rather than leaving them isolated in skills lists.`
         ],
         resourceTool: 'Crafture Single-Column ATS Calibrator',
         duration: '1–2 hours',
@@ -1205,10 +1205,10 @@ function buildDynamicPriorityActions({
   } else if (phaseKey === 'Phase 2') {
     return [
       {
-        title: `Master the 60-Second Technical Pitch for ${cleanRole}`,
-        category: 'Phone Screen Mastery',
-        whyItMatters: 'Initial recruiter phone screens decide whether you advance in the first 90 seconds. Rambling or vague answers cause silent disqualification.',
-        whatToDo: `Craft and rehearse a tight 60-second verbal elevator pitch emphasizing your target role positioning, ${topTool} mastery, and production scale.`,
+        title: `Practice Your 1-Minute Intro Pitch for ${cleanRole}`,
+        category: 'Phone Call Intro',
+        whyItMatters: 'Recruiters decide whether to move you forward in the first 90 seconds. Rambling answers get you rejected.',
+        whatToDo: `Practice a 1-minute verbal intro highlighting your target role, ${topTool} skills, and top project win.`,
         steps: [
           `Draft a concise 60-second verbal pitch answering "tell me about yourself", focused on your ${cleanRole} specialization and technical scale.`,
           `Record and rehearse the pitch out loud to trim verbal filler phrases, keeping the total spoken length strictly under 85 words.`,
@@ -1220,47 +1220,47 @@ function buildDynamicPriorityActions({
         roiScore: 95
       },
       {
-        title: 'Recruiter Phone Gate Rubric & Comp Band Guardrails',
-        category: 'Screening Gate Strategy',
-        whyItMatters: 'Prematurely disclosing compensation requirements or giving vague answers on work authorization or relocation causes early screening drop-offs.',
-        whatToDo: 'Prepare standard scripted answers for compensation, relocation, and role expectations using Levels.fyi market data.',
+        title: 'Answer Calls Fast and Keep a 1-Page Fact Sheet Open',
+        category: 'Phone Call Routine',
+        whyItMatters: 'Slow replies or mixing up your job dates on the phone will get you disqualified right away.',
+        whatToDo: 'Establish a 15-30 minute callback response protocol and keep an on-screen verification sheet during all recruiter conversations.',
         steps: [
-          `Benchmark market compensation bands on Levels.fyi and Blind for ${cleanRole} at your experience level to establish firm salary guardrails.`,
-          `Script a neutral compensation answer for initial recruiter screening calls: "I am targeting competitive market rates for senior roles, currently $X–$Y base."`,
-          `Prepare clear, structured responses for transition reasons, target start dates, and specific company interest.`
+          `Answer or return all recruiter calls within 15-30 minutes and reply to recruiter emails within 1-2 hours in a quiet room with a headset.`,
+          `Keep a 1-page verification sheet on screen containing exact dates, company names, titles, 3 key metrics per role, and work authorization status.`,
+          `Rehearse deflecting early compensation anchors cleanly: "I am targeting competitive market rates for senior roles, currently $X–$Y base."`
         ],
-        resourceTool: 'Levels.fyi Market Comp Matrix',
+        resourceTool: 'Resume-to-Voice Verification Sheet',
         duration: '1 hour',
-        successMetric: 'Zero disqualifications due to premature compensation anchoring',
+        successMetric: 'Zero disqualifications due to response delay or timeline hesitation',
         roiScore: 90
       },
       {
-        title: 'Behavioral STAR Story Bank with Individual Ownership',
-        category: 'Interview Communication',
-        whyItMatters: 'Recruiters and hiring managers drop candidates who speak in generic team-level "we" statements instead of explaining individual ownership.',
-        whatToDo: 'Draft 5 structured STAR stories detailing personal architecture ownership, difficult production trade-offs, and measurable outcomes.',
+        title: 'Explain Projects in 5 Simple Steps',
+        category: 'Storytelling',
+        whyItMatters: 'Recruiters want to hear what YOU personally built, not just what your team did.',
+        whatToDo: 'Structure projects into 5 clear parts (Overview, Problem, Stack, Contribution, Results) and use PREP for behavioral questions.',
         steps: [
-          `Write 5 structured STAR (Situation, Task, Action, Result) stories focusing on difficult production bugs, outages, and cross-functional trade-offs.`,
-          `Shift all story narratives from team-level "we" statements to explicit individual actions ("I diagnosed the bottleneck", "I rewrote the query").`,
-          `Ensure every STAR story concludes with a concrete business outcome, such as ${domain.metricExample}.`
+          `Structure your top 2 projects using the 5-Part formula: Overview -> Business Problem -> Tech Stack -> Your Contribution -> Results.`,
+          `Apply the PREP method (Point, Reason, Example, Point) to all behavioral questions to deliver crisp, focused 60-second answers.`,
+          `Send a professional thank-you follow-up email within 2-4 hours of every screening call summarizing your relevant fit in 2 bullets.`
         ],
-        resourceTool: 'STAR Story Architecture Matrix',
+        resourceTool: '5-Part Project & PREP Framework',
         duration: '2–3 hours',
-        successMetric: '5 polished STAR stories ready with verifiable individual impact',
+        successMetric: 'Screen-to-technical round conversion rate >= 40%',
         roiScore: 85
       }
     ];
   } else if (phaseKey === 'Phase 3') {
     return [
       {
-        title: `Live Technical Problem-Solving & Verbalization Mastery`,
-        category: 'Live Technical Execution',
-        whyItMatters: 'Technical interviewers evaluate thought process, modular code design, and trade-off verbalization more than memorized solutions.',
-        whatToDo: `Practice solving live technical challenges out loud: ${domain.interviewFocus}.`,
+        title: `Solve Live Problems Out Loud by Yourself`,
+        category: 'Live Problem Solving',
+        whyItMatters: 'Interviewers care most about how you think through problems and explain your choices out loud.',
+        whatToDo: `Practice solving live technical challenges out loud without any external assistance: ${domain.interviewFocus}.`,
         steps: [
-          `Practice thinking out loud while solving live technical problems: ${domain.interviewFocus}.`,
-          `Set a strict 20-minute timer and solve practical domain problem sets without consulting documentation or autocomplete.`,
-          `Write out test cases covering edge cases (null inputs, empty collections, scale boundaries) before starting actual implementation.`
+          `Commit to 100% zero-proxy independent live coding, verbalizing your thought process out loud: ${domain.interviewFocus}.`,
+          `Follow the 4-step think-aloud protocol: clarify constraints and edge cases, explain brute force, optimize Big-O, and trace test inputs.`,
+          `Set a strict 20-minute timer and solve practical domain problem sets without consulting documentation or autocomplete.`
         ],
         resourceTool: 'Technical Problem-Solving Framework',
         duration: '1 hour / day',
@@ -1268,33 +1268,33 @@ function buildDynamicPriorityActions({
         roiScore: 95
       },
       {
-        title: 'System Architecture Blueprint & Trade-Off Defense',
-        category: 'System Design Deep Dive',
-        whyItMatters: 'Senior technical rounds probe failure modes, scalability bottlenecks, caching strategies, and data consistency trade-offs.',
-        whatToDo: `Create a 1-page system architecture diagram of your primary project (${domain.projectExample}) detailing distributed design decisions.`,
+        title: 'Research the Company and Prepare a 1-Minute Pitch',
+        category: 'Company Preparation',
+        whyItMatters: 'Senior teams reject candidates who know nothing about their product or technical challenges.',
+        whatToDo: `Complete the 10-Area Research Checklist and prepare a 60-second company pitch before every technical interview.`,
         steps: [
-          `Create a 1-page system architecture blueprint covering load balancing, caching layers, database indexing, and message queues.`,
-          `Document trade-offs between SQL versus NoSQL storage for high-concurrency read-heavy versus write-heavy workloads.`,
-          `Rehearse explaining distributed failure scenarios, such as network partitions, cache stampedes, and database failover.`
+          `Complete the 10-Area Research Checklist (Company, Product, Customers, Business Model, Tech Stack, JD Responsibilities, Team, Role Expectations, News, Trends).`,
+          `Formulate a 60-second company pitch demonstrating deep understanding of their product challenges and engineering architecture.`,
+          `Send a brief, polite networking message on LinkedIn to 1-2 senior engineers on the target team expressing genuine interest in their tech stack.`
         ],
-        resourceTool: '1-Page System Architecture Canvas',
-        duration: '3–4 hours',
-        successMetric: 'Clear pass signal on system design and architectural defense rounds',
+        resourceTool: '10-Area Company Research Checklist',
+        duration: '2 hours',
+        successMetric: 'Clear pass signal on company alignment and engineering culture fit',
         roiScore: 90
       },
       {
-        title: 'Timed Domain Coding Challenges & Clean Code Standards',
-        category: 'Code Quality & Modularity',
-        whyItMatters: 'Writing messy, monolithic code without modular functions or error handling raises red flags for engineering hiring panels.',
-        whatToDo: 'Complete 10 timed coding assessments emphasizing clean architecture, modular helper functions, and Big-O efficiency analysis.',
+        title: 'Show What You Built and Explain Systems Simply',
+        category: 'Simple Technical Explanations',
+        whyItMatters: 'Using confusing jargon or saying "we" instead of "I" makes engineers doubt your skills.',
+        whatToDo: 'Map your individual ownership in a Contribution Matrix and practice the Feynman Technique to explain complex systems simply.',
         steps: [
-          `Drill 3 timed problem-solving exercises focusing on clean modular structure, descriptive variable naming, and optimal time complexity.`,
-          `Analyze the Big-O time and space complexity for each solution and explain potential optimization paths out loud.`,
-          `Refactor code into production-grade modular functions with clear input contracts and exception handling.`
+          `Map technical achievements in a Contribution Matrix, cleanly separating team scope from the code, schemas, and design decisions you personally owned.`,
+          `Practice explaining complex distributed systems or data pipelines in simple, 5th-grade plain English, eliminating verbal fillers.`,
+          `Certify your technical interview setup: eye-level HD webcam, directional microphone/headset, dual monitors, and phone 5G hotspot ready.`
         ],
-        resourceTool: 'Production Code Style & Algorithmic Rubric',
-        duration: '45 mins / day',
-        successMetric: 'Production-ready code delivered within timed interview windows',
+        resourceTool: 'Contribution Matrix & Feynman Teardown',
+        duration: '2–3 hours',
+        successMetric: 'Unanimous senior engineering panel pass on individual ownership and architecture defense',
         roiScore: 85
       }
     ];
@@ -1302,9 +1302,9 @@ function buildDynamicPriorityActions({
     // Phase 4
     return [
       {
-        title: 'Executive Presence & VP Stakeholder Alignment',
-        category: 'Executive Final Round',
-        whyItMatters: 'Final rounds with engineering directors and VPs assess culture fit, strategic vision, technical leadership, and communication poise.',
+        title: 'Connect Your Work to Business Results for Leaders',
+        category: 'Leader Interview',
+        whyItMatters: 'Directors and VPs look for culture fit, clear communication, and how your code helps the business.',
         whatToDo: 'Prepare executive-level responses linking technical solutions to business ROI, team mentoring, and product roadmap priorities.',
         steps: [
           `Research executive interviewers on LinkedIn and understand department-level strategic priorities before your final round loop.`,
@@ -1317,9 +1317,9 @@ function buildDynamicPriorityActions({
         roiScore: 95
       },
       {
-        title: 'Multi-Offer Timing & Total Comp Negotiation Scripting',
-        category: 'Offer Negotiation',
-        whyItMatters: 'Accepting initial offer numbers without counter-offering leaves $15k–$40k in base salary and equity on the table.',
+        title: 'Compare Job Offers and Ask for Better Pay',
+        category: 'Salary Negotiation',
+        whyItMatters: 'Taking the first offer without asking leaves $15k to $40k in salary and stock on the table.',
         whatToDo: 'Benchmark total compensation packages on Levels.fyi and rehearse scripted counter-offer negotiations with the lead recruiter.',
         steps: [
           `Compile a detailed total compensation target sheet with base salary, signing bonus, equity grants, and vesting schedules.`,
@@ -1332,9 +1332,9 @@ function buildDynamicPriorityActions({
         roiScore: 90
       },
       {
-        title: 'Reference Advocate Priming & Day-1 Onboarding Blueprint',
-        category: 'Closing & Onboarding',
-        whyItMatters: 'Unprepared references or sluggish background check clearances can delay or derail offer confirmation.',
+        title: 'Prepare Your References and Plan Your First 30 Days',
+        category: 'Offer Closing & Start Date',
+        whyItMatters: 'Unprepared references or slow background checks can delay or hurt your job offer.',
         whatToDo: 'Brief 3 senior references on key projects discussed during interviews and draft a 30-day onboarding impact plan.',
         steps: [
           `Reach out to 3 professional references (former managers and lead engineers) to brief them on your target role and key talking points.`,
@@ -1359,25 +1359,91 @@ function buildThreeMilestoneActions(period, phaseKey, domain, yoeTier, isVisa, c
   const topTool = domain.primaryTools[0] || 'Core Stack';
   const secondTool = domain.primaryTools[1] || 'Cloud Architecture';
 
-  if (period === '30 Days') {
-    return [
-      `Rewrite experience achievements in Google XYZ format highlighting ${topTool}, ${secondTool}, and verified production outcomes.`,
-      `Build a target list of 30 actively hiring companies using LinkedIn Search, Apollo, and ${isVisa ? 'USCIS E-Verify databases' : 'industry job trackers'}.`,
-      `Submit 15 customized applications weekly directly through company ATS portals rather than generic Easy Apply job boards.`
-    ];
-  } else if (period === '60 Days') {
-    return [
-      `Engage 10 engineering managers and internal recruiters weekly using personalized 50-word LinkedIn InMail outreach messages.`,
-      `Conduct 5 structured mock interviews focusing on verbalizing reasoning out loud: ${domain.interviewFocus}.`,
-      `Prepare a 1-page architecture diagram for your primary project (${domain.projectExample}) detailing database trade-offs and scaling limits.`
-    ];
+  if (phaseKey === 'Phase 1') {
+    if (period === '30 Days') {
+      return [
+        `Rebuild your resume into a strict 1-column linear plain-text format (Arial/Calibri, 10-12pt) and pair all acronyms like Continuous Integration and Continuous Delivery (CI/CD) to pass ATS checks.`,
+        `Audit all autofilled application fields in Workday, Greenhouse, and Lever to eliminate missing data and prevent automated 'N/A' parsing errors.`,
+        `Build a multi-portal pipeline across Company Career Portals, LinkedIn, Dice, and CareerBuilder, targeting 50-60 applications daily (~1,400 monthly).`
+      ];
+    } else if (period === '60 Days') {
+      return [
+        `Scale your multi-portal application cadence to reach 2,800+ cumulative submissions, maintaining at least 70% direct company portal applications over Easy Apply.`,
+        `Complete every email assessment or coding questionnaire immediately upon receipt (within 24-48 hours) and send a 2-sentence confirmation note to the recruiter.`,
+        `Send 15 weekly tailored 50-word direct messages to engineering managers and alumni referencing specific requisition IDs to generate 4+ referral leads monthly.`
+      ];
+    } else {
+      // 90 Days
+      return [
+        `Surpass the 4,000+ total application benchmark to generate 36+ recruiter screens and achieve a minimum 5% to 8% top-of-funnel callback conversion rate.`,
+        `Calibrate application keywords weekly using JDC method to match evolving market requirements across ${topTool} and ${secondTool} job postings.`,
+        `Transition pipeline momentum from Phase 1 top-of-funnel sourcing into Phase 2 recruiter screens and technical assessment loops.`
+      ];
+    }
+  } else if (phaseKey === 'Phase 2') {
+    if (period === '30 Days') {
+      return [
+        `Establish strict phone discipline: return all recruiter calls within 15-30 minutes and reply to recruiter emails within 1-2 hours in a quiet room with a headset.`,
+        `Keep a 1-page Resume-to-Voice verification sheet on screen listing exact employment dates, titles, and 3 verified metric wins per role so verbal answers match 100%.`,
+        `Structure your top 2 projects using the 5-Part formula (Overview -> Business Problem -> Tech Stack -> Your Contribution -> Results) under 2 minutes.`
+      ];
+    } else if (period === '60 Days') {
+      return [
+        `Master the PREP method (Point -> Reason -> Example -> Point) for behavioral questions to deliver crisp, confident answers without rambling or filler words.`,
+        `Send a structured thank-you follow-up email within 2-4 hours after every recruiter screen summarizing your relevant experience in 2 bullet points.`,
+        `Follow up politely on any pending screens after 5 business days using a scripted status-check email template to revive stalled opportunities.`
+      ];
+    } else {
+      // 90 Days
+      return [
+        `Convert at least 40% of recruiter screening calls into live technical interview panels, accumulating 16+ technical rounds over the 90-day window.`,
+        `Benchmark market compensation bands on Levels.fyi for ${cleanRole} to communicate salary expectations confidently without premature concessions.`,
+        `Advance qualified technical round pipelines into final on-site loops with engineering managers, directors, and VPs.`
+      ];
+    }
+  } else if (phaseKey === 'Phase 3') {
+    if (period === '30 Days') {
+      return [
+        `Commit to 100% zero-proxy independent coding fluency during live technical rounds, speaking your thought process aloud before writing code.`,
+        `Follow the 4-step live problem solving protocol: clarify requirements and edge cases, state brute-force approach, optimize Big-O complexity, and trace tests.`,
+        `Complete the 10-Area Company Research Checklist before every panel to understand products, customers, tech stack, and recent company news.`
+      ];
+    } else if (period === '60 Days') {
+      return [
+        `Map all technical projects in a Contribution Matrix, cleanly separating what the team built from what code, schemas, and design decisions you personally owned.`,
+        `Practice the Feynman Technique to explain complex distributed systems or data pipelines in simple, 5th-grade plain English without verbal fillers.`,
+        `Certify your technical interview setup: eye-level HD webcam, directional microphone/headset, dual monitors, and phone 5G hotspot ready for instant failover.`
+      ];
+    } else {
+      // 90 Days
+      return [
+        `Surpass the 16+ technical round threshold and secure 6+ final loop onsite rounds with engineering directors and VPs.`,
+        `Deliver flawless system architecture defenses detailing caching, database indexing, and fault tolerance for high-concurrency production workloads.`,
+        `Transition successful technical debriefs into executive leadership interviews and multiple simultaneous written offer negotiations.`
+      ];
+    }
   } else {
-    // 90 Days
-    return [
-      `Execute comprehensive system architecture and behavioral STAR interviews with engineering directors and VPs.`,
-      `Benchmark total compensation bands (Base, Bonus, Equity) on Levels.fyi and Blind for ${cleanRole} at your experience level.`,
-      `Negotiate starting compensation terms using competing interview timelines and structured recruiter counter-offer scripts.`
-    ];
+    // Phase 4
+    if (period === '30 Days') {
+      return [
+        `Research executive interviewers on LinkedIn to understand department-level strategic priorities before your final round loop.`,
+        `Frame all technical project explanations around business ROI, revenue enablement, and operational cost savings for VP and Director panels.`,
+        `Prepare 5 insightful strategic questions to ask executive interviewers regarding engineering vision and organizational scale.`
+      ];
+    } else if (period === '60 Days') {
+      return [
+        `Compile a detailed total compensation target sheet with base salary, signing bonus, equity grants, and vesting schedules from Levels.fyi.`,
+        `Prepare counter-offer scripts using competing interview timelines and market compensation data to negotiate starting compensation terms.`,
+        `Practice stating your compensation requirements confidently without premature concessions or nervous filler words.`
+      ];
+    } else {
+      // 90 Days
+      return [
+        `Prime 3 professional references (former managers and lead engineers) with a 1-page cheat sheet summarizing highlighted interview achievements.`,
+        `Negotiate final offer terms to achieve a 10% to 20% compensation increase across base salary, equity, and sign-on incentives.`,
+        `Finalize written offer letters and draft a 30-60-90 day onboarding impact plan to ensure seamless background checks and immediate Day-1 impact.`
+      ];
+    }
   }
 }
 
@@ -1532,11 +1598,9 @@ function buildDynamicPlaybookPlan({
   const recruiterVerdict = `Based on your 90-day search metrics and background in ${targetRole} (${yoe} YOE), here is the direct diagnosis:\n\n${diagnosesList}\n\nRoot Cause: ${primaryRootCause}\nImmediate Pivot: ${primaryFix}`;
   const sixSecondRecruiterVerdict = `${topSits[0]?.diagnosis || 'Resume keywords are not indexed in work experience bullets.'} Immediate Pivot: ${primaryFix}`;
 
-  // 8. Build dynamic Boolean Search String for LinkedIn Recruiter / Google X-Ray
-  const cleanRole = targetRole.replace(/[^a-zA-Z0-9 ]/g, ' ').trim();
-  const topTech = (verifiedSkills.length > 0 ? verifiedSkills : (missingSkills.length > 0 ? missingSkills : domain.primaryTools)).slice(0, 3);
-  const techTerms = topTech.map(t => `"${t}"`).join(' AND ');
-  const booleanSearchString = `site:linkedin.com/in/ ("${cleanRole}") AND (${techTerms}) AND ("United States" OR "Remote") -intitle:jobs`;
+  // 8. Build dynamic Hiring Manager Search Query for LinkedIn
+  const hiringManagerSearchQuery = getHiringManagerSearchQuery(targetRole);
+  const booleanSearchString = hiringManagerSearchQuery;
 
   // 9. Pick the best concrete outreach script from matched situations
   const outreachSit = matched.find(m => m.exampleScript && m.exampleScript.length > 20 && (m.id === 'SIT-17' || m.id === 'SIT-01' || m.id === 'SIT-02' || m.id === 'SIT-07')) || matched[0];
@@ -1571,6 +1635,7 @@ function buildDynamicPlaybookPlan({
     milestonePathway,
     strategicRoadmap: milestonePathway,
     roadmap: milestonePathway,
+    hiringManagerSearchQuery,
     booleanSearchString,
     coldOutreachScript,
     unquantifiedBulletsCount: unquantifiedCount,
@@ -1583,6 +1648,122 @@ function buildDynamicPlaybookPlan({
   };
 }
 
+function getHiringManagerSearchQuery(targetRole = '') {
+  const role = String(targetRole || '').trim();
+  const lower = role.toLowerCase();
+
+  // 1. AI Analyst / Data Analyst / BI
+  if (
+    lower.includes('ai analyst') ||
+    lower.includes('data analyst') ||
+    lower.includes('bi analyst') ||
+    lower.includes('bi developer') ||
+    lower.includes('business intelligence') ||
+    (lower.includes('analytics') && !lower.includes('business systems')) ||
+    (lower.includes('analyst') && !lower.includes('business') && !lower.includes('qa') && !lower.includes('test') && !lower.includes('security'))
+  ) {
+    return '("Analytics Manager" OR "Head of Data" OR "Director of Analytics" OR "Data Science Manager" OR "BI Manager") AND ("Hiring" OR "Data" OR "Analytics")';
+  }
+
+  // 2. AI / ML / GenAI Engineer (check before general software/engineer)
+  if (
+    lower.includes('genai') ||
+    lower.includes('generative ai') ||
+    lower.includes('machine learning') ||
+    lower.includes('ml ') ||
+    lower.endsWith('ml') ||
+    lower.includes('ai ') ||
+    lower.includes('ai engineer') ||
+    lower.includes('deep learning') ||
+    lower.includes('llm') ||
+    lower.includes('nlp') ||
+    lower.includes('computer vision')
+  ) {
+    return '("Head of AI" OR "ML Engineering Manager" OR "Director of AI" OR "VP of Engineering") AND ("Hiring" OR "AI" OR "Machine Learning" OR "LLM")';
+  }
+
+  // 3. Data Engineer
+  if (lower.includes('data engineer') || lower.includes('data platform') || lower.includes('big data') || lower.includes('etl developer')) {
+    return '("Data Engineering Manager" OR "Head of Data Platform" OR "Director of Data Engineering") AND ("Hiring" OR "Data")';
+  }
+
+  // 4. DevOps / Cloud / Security
+  if (
+    lower.includes('devops') ||
+    lower.includes('cloud') ||
+    lower.includes('sre') ||
+    lower.includes('site reliability') ||
+    lower.includes('infrastructure') ||
+    lower.includes('platform engineer') ||
+    lower.includes('security') ||
+    lower.includes('cyber') ||
+    lower.includes('infosec')
+  ) {
+    return '("DevOps Manager" OR "Head of Infrastructure" OR "Director of Cloud" OR "CISO") AND ("Hiring" OR "Cloud" OR "SRE")';
+  }
+
+  // 5. QA / SDET
+  if (
+    lower.includes('qa') ||
+    lower.includes('sdet') ||
+    lower.includes('quality') ||
+    lower.includes('test') ||
+    lower.includes('testing') ||
+    lower.includes('automation engineer')
+  ) {
+    return '("QA Manager" OR "Director of Quality Engineering" OR "Engineering Manager") AND ("Hiring" OR "QA" OR "Automation")';
+  }
+
+  // 6. Product / Project Manager
+  if (
+    lower.includes('product manager') ||
+    lower.includes('project manager') ||
+    lower.includes('program manager') ||
+    lower.includes('scrum') ||
+    lower.includes('product owner') ||
+    lower.includes('pmo')
+  ) {
+    return '("Director of Product" OR "VP of Product" OR "Head of Product" OR "PMO Director") AND ("Hiring" OR "Product")';
+  }
+
+  // 7. Business Analyst / ERP
+  if (
+    lower.includes('business analyst') ||
+    lower.includes('erp') ||
+    lower.includes('business systems') ||
+    lower.includes('sap') ||
+    lower.includes('salesforce')
+  ) {
+    return '("Director of Business Systems" OR "IT Director" OR "ERP Manager" OR "Analytics Manager") AND ("Hiring")';
+  }
+
+  // 8. Software / Full Stack / Backend / Frontend Engineer
+  if (
+    lower.includes('software') ||
+    lower.includes('full stack') ||
+    lower.includes('fullstack') ||
+    lower.includes('backend') ||
+    lower.includes('back-end') ||
+    lower.includes('frontend') ||
+    lower.includes('front-end') ||
+    lower.includes('web') ||
+    lower.includes('developer') ||
+    lower.includes('engineer') ||
+    lower.includes('architect') ||
+    lower.includes('mobile') ||
+    lower.includes('ios') ||
+    lower.includes('android') ||
+    lower.includes('programmer') ||
+    lower.includes('coder')
+  ) {
+    return '("Engineering Manager" OR "Director of Engineering" OR "VP of Engineering" OR "Head of Engineering") AND ("Hiring" OR "Software" OR "Engineering")';
+  }
+
+  // 9. Dynamic fallback for any other role
+  const cleanRoleName = role.replace(/[^a-zA-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim() || 'Role';
+  return `("${cleanRoleName} Manager" OR "Head of ${cleanRoleName}" OR "Director of ${cleanRoleName}") AND ("Hiring")`;
+}
+
 export {
   PLAYBOOK_SITUATIONS,
   PLAYBOOK_SPRINT_STEPS_BY_PHASE,
@@ -1591,7 +1772,8 @@ export {
   matchCandidateSituations,
   buildDynamicPriorityActions,
   buildDynamicPlaybookPlan,
-  interpolateCandidateTokens
+  interpolateCandidateTokens,
+  getHiringManagerSearchQuery
 };
 
 export default {
@@ -1602,5 +1784,6 @@ export default {
   matchCandidateSituations,
   buildDynamicPriorityActions,
   buildDynamicPlaybookPlan,
-  interpolateCandidateTokens
+  interpolateCandidateTokens,
+  getHiringManagerSearchQuery
 };

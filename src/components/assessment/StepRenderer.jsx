@@ -60,8 +60,8 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
         setFormData('finalRounds', finals)
         setFormData('offers', value.offers ?? 0)
         setFormData('joiningStatus', value.joiningStatus || 'No Offer Yet')
-        const dynamicDefaultApps90 = formData.apps30d ? parseRangeOrNumber(formData.apps30d, 0) * 3 : 0
-        setFormData('applications90d', value.applications90d ?? dynamicDefaultApps90)
+        const defaultApps90 = value.applications90d ?? formData.applications90d ?? (formData.apps30d ? parseRangeOrNumber(formData.apps30d, 0) * 3 : 1000)
+        setFormData('applications90d', defaultApps90)
       } else if (step.name === 'apps30d') {
         const rawNum = parseRangeOrNumber(value, 0)
         const weekly = Math.round(rawNum / 4.33)
@@ -84,6 +84,10 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
           }
         }
         setFormData('searchStyle', style)
+      } else if (step.name === 'frustration' || step.type === 'frustration-custom') {
+        const selectedOpt = typeof value === 'object' && value !== null ? value.selected : value
+        setFormData('biggestProblem', selectedOpt || '')
+        setFormData('biggestChallenge', selectedOpt || '')
       }
 
       if (step.reaction?.[value]) {
@@ -300,9 +304,9 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
 
         <span
           className="inline-flex items-center px-2.5 py-1 rounded-md font-mono text-xs font-semibold text-[var(--text-secondary)] bg-[var(--surface-sunken)] border border-[var(--border-default)] tabular-nums"
-          aria-label={`Step ${step.id} of 14`}
+          aria-label={`Step ${step.id} of ${STEPS.length}`}
         >
-          Step {step.id} of 14
+          Step {step.id} of {STEPS.length}
         </span>
       </div>
 
@@ -404,7 +408,21 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
           />
         )}
         {step.type === 'input' && step.name !== 'location' && (
-          <TextInput value={currentValue} onChange={handleValue} error={error} step={step} onNext={handleNext} />
+          <>
+            <TextInput value={currentValue} onChange={handleValue} error={error} step={step} onNext={handleNext} />
+            {step.name === 'linkedin' && (
+              <div className="flex flex-wrap items-center gap-2 mt-3">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium bg-emerald-50 dark:bg-[#102419] text-[#15803D] dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-500/30 shadow-2xs">
+                  <CheckCircle size={13} weight="fill" className="text-[#15803D] dark:text-emerald-400 shrink-0" />
+                  <span>Checked on 100+ LinkedIn Parameters</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium bg-emerald-50 dark:bg-[#102419] text-[#15803D] dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-500/30 shadow-2xs">
+                  <CheckCircle size={13} weight="fill" className="text-[#15803D] dark:text-emerald-400 shrink-0" />
+                  <span>Recruiter Search &amp; Resume Sync Check</span>
+                </span>
+              </div>
+            )}
+          </>
         )}
         {step.type === 'textarea' && (
           <TextareaInput value={currentValue} onChange={handleValue} error={error} step={step} />

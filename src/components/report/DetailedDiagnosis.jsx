@@ -386,13 +386,13 @@ export default function DetailedDiagnosis({ reportData, initialTab = 'resume' })
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
         <div>
           <span className="text-xs font-mono text-[var(--text-muted)] block">
-            Deep-Dive Diagnostics
+            Detailed Profile Review
           </span>
           <h2
             className="text-2xl sm:text-3xl font-semibold text-[var(--text-primary)] tracking-tight"
             style={{ fontFamily: 'var(--font-head)' }}
           >
-            Detailed Career Diagnosis
+            Detailed Profile Review
           </h2>
         </div>
         <p className="text-xs sm:text-sm text-[var(--text-muted)] font-medium">
@@ -522,7 +522,7 @@ export default function DetailedDiagnosis({ reportData, initialTab = 'resume' })
                 <div className="p-5 rounded-2xl bg-[var(--primary-light)] border border-[var(--primary)]/25 space-y-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-[var(--primary)] flex items-center gap-1.5">
                     <Brain size={16} weight="fill" />
-                    <span>Atlas AI Executive Resume Diagnosis</span>
+                    <span>Atlas Resume Review</span>
                   </span>
                   <p className="text-xs sm:text-sm text-[var(--text-primary)] leading-relaxed font-medium">
                     {critiqueText}
@@ -813,43 +813,43 @@ export default function DetailedDiagnosis({ reportData, initialTab = 'resume' })
                 </div>
               </div>
 
-              {/* Hidden Gem #4: 1-Click Live Boolean Job Search Launchpad */}
+              {/* Hidden Gem #4: 1-Click Live Multi-Portal Job Search Launchpad */}
               <div className="space-y-3 pt-2">
                 <div className="flex items-center justify-between">
                   <h4 className="text-sm font-bold uppercase tracking-wider text-[var(--text-primary)] flex items-center gap-2">
                     <Lightning size={16} className="text-amber-500" weight="fill" />
-                    <span>Launch Targeted Job Searches (Last 24 Hours)</span>
+                    <span>Launch Multi-Portal Targeted Job Searches</span>
                   </h4>
-                  <span className="text-[11px] text-[var(--text-muted)] font-mono">Bypass 400+ applicant queues</span>
+                  <span className="text-[11px] text-[var(--text-muted)] font-mono">Company Portals + LinkedIn + Dice + Tech</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <a
-                    href={`https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent((reportData?.resume_agent?.candidateSnapshot?.targetRole || 'Software Engineer') + ' ' + (skillsList[0] || ''))}&f_TPR=r86400`}
+                    href={`https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent((reportData?.resume_agent?.candidateSnapshot?.targetRole || 'Software Engineer') + ' ' + (skillsList[0] || ''))}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="p-3.5 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] hover:border-blue-500 hover:text-blue-500 transition-all flex items-center justify-between group no-underline"
                   >
                     <div>
                       <span className="text-xs font-bold text-[var(--text-primary)] group-hover:text-blue-500 block">
-                        LinkedIn (Past 24h)
+                        LinkedIn Targeted Search
                       </span>
-                      <span className="text-[10px] text-[var(--text-muted)] block">Fresh roles posted today</span>
+                      <span className="text-[10px] text-[var(--text-muted)] block">Filtered by target role & core skill</span>
                     </div>
                     <ArrowSquareOut size={14} className="text-[var(--text-muted)] group-hover:text-blue-500" />
                   </a>
 
                   <a
-                    href={`https://www.google.com/search?q=${encodeURIComponent(`(site:boards.greenhouse.io OR site:jobs.lever.co OR site:myworkdayjobs.com) "${reportData?.resume_agent?.candidateSnapshot?.targetRole || 'Software Engineer'}" "${skillsList[0] || 'React'}"`)}`}
+                    href={`https://www.dice.com/jobs?q=${encodeURIComponent(reportData?.resume_agent?.candidateSnapshot?.targetRole || 'Software Engineer')}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="p-3.5 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] hover:border-emerald-500 hover:text-emerald-500 transition-all flex items-center justify-between group no-underline"
                   >
                     <div>
                       <span className="text-xs font-bold text-[var(--text-primary)] group-hover:text-emerald-500 block">
-                        Direct ATS Boards (Greenhouse/Lever)
+                        Dice Tech Sourcing
                       </span>
-                      <span className="text-[10px] text-[var(--text-muted)] block">Skip recruiters & apply directly</span>
+                      <span className="text-[10px] text-[var(--text-muted)] block">Direct technical & engineering postings</span>
                     </div>
                     <ArrowSquareOut size={14} className="text-[var(--text-muted)] group-hover:text-emerald-500" />
                   </a>
@@ -858,6 +858,18 @@ export default function DetailedDiagnosis({ reportData, initialTab = 'resume' })
                     href={`https://wellfound.com/jobs?role=${encodeURIComponent(reportData?.resume_agent?.candidateSnapshot?.targetRole || 'Software Engineer')}`}
                     target="_blank"
                     rel="noopener noreferrer"
+                    className="p-3.5 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] hover:border-emerald-500 hover:text-emerald-600 transition-all flex items-center justify-between group no-underline"
+                  >
+                    <div>
+                      <span className="text-xs font-bold text-[var(--text-primary)] group-hover:text-emerald-600 block">
+                        Wellfound / Startup Portals
+                      </span>
+                      <span className="text-[10px] text-[var(--text-muted)] block">High-growth direct company teams</span>
+                    </div>
+                    <ArrowSquareOut size={14} className="text-[var(--text-muted)] group-hover:text-emerald-600" />
+                  </a>
+                </div>
+              </div>
                     className="p-3.5 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] hover:border-emerald-500 hover:text-emerald-600 transition-all flex items-center justify-between group no-underline"
                   >
                     <div>
@@ -894,10 +906,10 @@ export default function DetailedDiagnosis({ reportData, initialTab = 'resume' })
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl bg-[var(--surface-sunken)] border border-[var(--border-default)]">
                   <div>
                     <h4 className="text-base font-bold text-[var(--text-primary)]" style={{ fontFamily: 'var(--font-head)' }}>
-                      Interview Readiness & Behavioral Diagnosis
+                      Interview Readiness &amp; Practice Stories
                     </h4>
                     <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                      How effectively your career story and technical impact translate into senior interview panels
+                      How well your background and project stories work in interviews
                     </p>
                   </div>
                   <div className="flex items-center gap-3">

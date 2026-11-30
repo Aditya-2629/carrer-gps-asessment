@@ -17,7 +17,7 @@ import LlmCallLog from '../models/LlmCallLog.js'
 import AppSettings, { getGlobalSettings, DEFAULT_MESSAGE_TEMPLATES, normalizeSocialLinksConfig } from '../models/AppSettings.js'
 import { buildCandidateResumeDocx } from '../services/docxResumeService.js'
 import { isR2Configured, uploadToR2 } from '../services/r2StorageService.js'
-import { sendResendEmail, sendCandidateUnlockedEmail } from '../utils/adminEmails.js'
+import { sendResendEmail, sendCandidateUnlockedEmail, resolvePublicFrontendUrl } from '../utils/adminEmails.js'
 import { DEFAULT_PRICING, getEffectiveUsdToInrRate } from '../utils/costTracker.js'
 
 const INR_PER_USD = 94
@@ -1053,7 +1053,7 @@ export async function deliverFullReport(req, res) {
     user.deliveredAt = now
     await user.save()
 
-    const frontendBase = (process.env.FRONTEND_URL || 'https://carrer-gps-asessment.onrender.com').replace(/\/+$/, '')
+    const frontendBase = resolvePublicFrontendUrl()
     const reportUrl = `${frontendBase}/report/${user._id}`
     const candidateName =
       user.resumeJson?.candidate?.name ||

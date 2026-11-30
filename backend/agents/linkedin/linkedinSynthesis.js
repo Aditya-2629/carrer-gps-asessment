@@ -21,6 +21,7 @@ import {
   buildTask2AboutAndFeaturedPrompt,
 } from './linkedinSynthesis.prompt.js'
 import { getDynamicFewShotExamples } from '../../services/promptExampleService.js'
+import { getHiringManagerSearchQuery } from '../../utils/situationalPlaybookEngine.js'
 
 /**
  * Dynamically derives 5 Open-to-Work titles based on the candidate's actual target role.
@@ -667,10 +668,10 @@ export function buildDeterministicOptimizations(
       items: top3PinnedSkills,
     },
     {
-      category: 'Recruiter Boolean String',
-      trick: '3. Optimize for Recruiter Boolean Search Strings',
-      advice: 'Technical recruiters find candidates using exact boolean operators. Ensure your profile headline and about section match this search query:',
-      items: [`("${targetRole}") AND (${(effectiveSkills.slice(0, 4)).map((s) => `"${s}"`).join(' OR ') || `"${effectiveSkills[0] || targetRole}"`})`],
+      category: 'HIRING MANAGER SEARCH',
+      trick: '3. Find Hiring Managers on LinkedIn',
+      advice: 'Copy this search into LinkedIn People Search and filter by your target company to find the exact manager hiring for your role:',
+      items: [getHiringManagerSearchQuery(targetRole)],
     },
     {
       category: 'Featured Media Architecture',
@@ -1166,10 +1167,10 @@ export async function runLinkedInSynthesis(
           items: topHardSkills,
         },
         {
-          category: 'Recruiter Boolean String',
-          trick: '3. Optimize for Recruiter Boolean Search Strings',
-          advice: 'Technical recruiters find candidates using exact boolean operators. Ensure your profile headline and about section match this search query:',
-          items: [booleanQuery],
+          category: 'HIRING MANAGER SEARCH',
+          trick: '3. Find Hiring Managers on LinkedIn',
+          advice: 'Copy this search into LinkedIn People Search and filter by your target company to find the exact manager hiring for your role:',
+          items: [getHiringManagerSearchQuery(targetRole)],
         },
         {
           category: 'Featured Media Architecture',

@@ -254,66 +254,66 @@ export function diagnoseFunnelPhase90d({
 
   let phase = 'Phase 1'
   let phaseNumber = 1
-  let phaseName = 'Resume -> Screening Call'
+  let phaseName = 'Resume to Recruiter Calls'
   let trigger = 'Calls (90d) < 36'
   let target = 'ATS >= 75, Apps >= 4,000 (90d), Long/Direct >= 60%, Calls >= 36'
-  let bottleneckSummary = 'Resume & Top-of-Funnel Drop: Getting fewer than 36 recruiter calls in 90 days.'
-  let focusArea = 'Resume optimization, high-frequency ATS keyword alignment, and shifting away from Easy Apply.'
+  let bottleneckSummary = 'Getting fewer than 36 recruiter calls in 90 days.'
+  let focusArea = 'Fixing resume layout, adding matching job keywords, and stopping Easy Apply.'
   let biggest_leak_stage = 'resume_ats_screening'
-  let title = 'Top-of-Funnel ATS Keyword Filtering & Low Screen Velocity'
-  let whyItMatters = 'Recruiters scan applications in under 10 seconds. Missing target keywords and unquantified achievements cause automated ATS drops before recruiter review.'
+  let title = 'Not Enough Recruiter Calls (Under 36 in 90 Days)'
+  let whyItMatters = 'Recruiters scan resumes in 7 seconds. If keywords or numbers are missing, you get skipped before a human calls.'
 
   // Exact 36 / 16 / 6 rules
   if (calls < 36) {
     phase = 'Phase 1'
     phaseNumber = 1
-    phaseName = 'Resume -> Screening Call'
+    phaseName = 'Resume to Recruiter Calls'
     trigger = 'Calls (90d) < 36'
     target = 'ATS >= 75, Apps >= 4,000 (90d), Long/Direct >= 60%, Calls >= 36'
-    bottleneckSummary = 'Resume & Top-of-Funnel Drop: Getting fewer than 36 recruiter calls in 90 days.'
-    focusArea = 'Resume optimization, high-frequency ATS keyword alignment, and shifting away from Easy Apply.'
+    bottleneckSummary = 'Getting fewer than 36 recruiter calls in 90 days.'
+    focusArea = 'Fixing resume layout, adding matching job keywords, and stopping Easy Apply.'
     biggest_leak_stage = 'resume_ats_screening'
-    title = 'Top-of-Funnel ATS Keyword Filtering & Low Screen Velocity'
-    whyItMatters = 'Recruiters scan applications in under 10 seconds. Missing target keywords and unquantified achievements cause automated ATS drops before recruiter review.'
+    title = 'Not Enough Recruiter Calls (Under 36 in 90 Days)'
+    whyItMatters = 'Recruiters scan resumes in 7 seconds. If keywords or numbers are missing, you get skipped before a human calls.'
   } else if (techRounds < 16) {
     phase = 'Phase 2'
     phaseNumber = 2
-    phaseName = 'Screening -> Technical Round'
+    phaseName = 'Screening to Technical Rounds'
     trigger = 'Calls >= 36 AND Tech Rounds < 16'
     target = 'Calls >= 36, Tech Rounds >= 16'
-    bottleneckSummary = 'Screen-to-Tech Drop: Clearing initial phone screens but dropping out before technical rounds.'
-    focusArea = 'Recruiter screen pitch, verbal elevator pitch, and basic technical/OA screen clearance.'
+    bottleneckSummary = 'Passing initial recruiter calls, but not getting invited to technical interviews.'
+    focusArea = 'Your 1-minute intro pitch, call discipline, and basic tech screening questions.'
     biggest_leak_stage = 'recruiter_screen'
-    title = 'Recruiter Screen to Technical Handoff Friction'
-    whyItMatters = 'Applications generate recruiter screens, but conversation drops before live technical rounds due to 60-second elevator pitch or scope alignment.'
+    title = 'Dropping Out After First Recruiter Calls'
+    whyItMatters = 'Recruiters call you, but you do not move to real interviews. A rambling 1-minute intro or mismatched dates cause this.'
   } else if (finalRounds < 6) {
     phase = 'Phase 3'
     phaseNumber = 3
-    phaseName = 'Technical -> Final Round'
+    phaseName = 'Technical to Final Rounds'
     trigger = 'Tech Rounds >= 16 AND Final Rounds < 6'
     target = 'Tech Rounds >= 16, Final Rounds >= 6'
-    bottleneckSummary = 'Technical-to-Final Drop: Advancing to technical evaluations but stalling before final executive loops.'
-    focusArea = 'Live coding execution, system architecture defense, and STAR engineering trade-offs.'
+    bottleneckSummary = 'Passing phone calls, but getting eliminated during technical interview rounds.'
+    focusArea = 'Solving problems out loud, explaining your system setup simply, and showing what you built.'
     biggest_leak_stage = 'technical_round'
-    title = 'System Architecture & Technical Panel Conversion'
-    whyItMatters = 'Clearing coding challenges, but conversion drops during deeper architectural design, failure mode defense, and live panel questioning.'
+    title = 'Getting Stuck in Technical Rounds'
+    whyItMatters = 'You clear basic tests, but struggle when explaining real project trade-offs or personal ownership to senior engineers.'
   } else {
     phase = 'Phase 4'
     phaseNumber = 4
-    phaseName = 'Final Round -> Offer'
+    phaseName = 'Final Rounds to Offers'
     trigger = 'Final Rounds >= 6'
     target = 'Final Rounds >= 6 -> Offer'
-    bottleneckSummary = 'Final-Round Closing: Clearing technical panels but needing closing leverage and negotiation to secure formal offers.'
-    focusArea = 'Executive stakeholder buy-in, 30-60-90 day impact roadmap, and multi-offer salary negotiation.'
+    bottleneckSummary = 'Reaching final interview rounds, but missing out on formal job offers.'
+    focusArea = 'Talking to team leaders, asking smart questions, and negotiating your salary.'
     biggest_leak_stage = 'final_round_offer'
-    title = 'Final Round Executive Conversion & Offer Closing'
-    whyItMatters = 'Reaching final onsite loops demonstrates strong fundamentals, but converting to written offers requires executive alignment and closing negotiation.'
+    title = 'Reaching Final Rounds Without Offers'
+    whyItMatters = 'You reach the finish line, but other candidates get chosen. Connecting your work to business results and negotiating pay solves this.'
   }
 
   const easyApplyTrap = easyApplyPct >= 60
   const easyApplyRecommendation = easyApplyTrap
-    ? 'Easy Apply share is 60%+ (Easy Apply Trap). Shift to 60–75% Long/Direct ATS applications + referrals to dramatically improve callback rates.'
-    : 'Application mix is healthy (under 60% Easy Apply).'
+    ? 'Over 60% of your applications are Easy Apply. Apply directly on company career sites with matching keywords to get calls.'
+    : 'Good application mix (under 60% Easy Apply).'
 
   return {
     id: phaseNumber,
@@ -359,9 +359,9 @@ export function diagnoseFunnelPhase90d({
 export function derive90dFunnelFromAnswers(answers = {}, atsScore = 70) {
   const f90 = (answers.funnel90d && typeof answers.funnel90d === 'object') ? answers.funnel90d : {}
 
-  const apps30d = Number(answers.apps30d || answers.applications_count || 0)
   const explicitApps90d = Number(f90.applications90d || answers.applications90d || answers.totalApps90d || 0)
-  const totalApps90d = explicitApps90d > 0 ? explicitApps90d : (apps30d > 0 ? apps30d * 3 : 0)
+  const legacyApps30d = Number(answers.apps30d || 0)
+  const totalApps90d = explicitApps90d > 0 ? explicitApps90d : (legacyApps30d > 0 ? legacyApps30d * 3 : Number(answers.applications_count || 0))
 
   // Derive Easy Apply count
   let easyApplyCount90d = Number(answers.easyApplyCount90d || f90.easyApplyCount90d || 0)

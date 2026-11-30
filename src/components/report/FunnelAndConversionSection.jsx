@@ -236,7 +236,7 @@ export default function FunnelAndConversionSection({
               Inside the hiring funnel
             </span>
             <h2 className="text-2xl sm:text-3xl font-semibold text-[var(--text-primary)] tracking-tight">
-              90-Day Funnel Outcomes &amp; Conversion Velocity
+              Your 90-Day Numbers &amp; How Fast You Move Forward
             </h2>
           </div>
         </div>
@@ -250,11 +250,11 @@ export default function FunnelAndConversionSection({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-[#15803D] dark:bg-emerald-400" />
-            Tapered Pipeline Funnel &amp; Bottleneck Gate
+            Your Hiring Funnel &amp; Where You Get Stuck
           </span>
 
           <span className="text-xs font-mono px-2.5 py-1 rounded-md bg-[var(--surface-sunken)] border border-[var(--border-default)] text-[var(--text-secondary)]">
-            Detected Leak Point: <strong className="text-rose-600 dark:text-rose-400 font-semibold">Phase {phaseId}</strong>
+            Where You Get Stuck: <strong className="text-rose-600 dark:text-rose-400 font-semibold">Phase {phaseId}</strong>
           </span>
         </div>
 
@@ -289,7 +289,7 @@ export default function FunnelAndConversionSection({
               <div className="space-y-1">
                 <span className="text-xs font-semibold text-rose-700 dark:text-rose-300 font-mono flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-rose-600 dark:bg-rose-400 inline-block" />
-                  Primary Funnel Friction Leak: {leakTitle}
+                  Main Problem in Your Funnel: {leakTitle}
                 </span>
                 <p className="text-xs sm:text-sm text-[var(--text-primary)] font-medium leading-relaxed">
                   {leakDiagnosis}

@@ -160,11 +160,10 @@ export function getRandomAnswerForStep(step, answersSoFar = {}) {
     }
 
     case 'funnel-grid': {
-      const parsedApps30 = answersSoFar?.apps30d ? parseInt(String(answersSoFar.apps30d).replace(/\D/g, ''), 10) : 0
-      const default90 = (parsedApps30 && !isNaN(parsedApps30) && parsedApps30 > 0) ? parsedApps30 * 3 : 120
+      const default90 = [1000, 2000, 3000, 4000][Math.floor(Math.random() * 4)]
       return {
         applications90d: default90,
-        recruiterScreens: Math.floor(1 + Math.random() * 4),
+        recruiterScreens: Math.floor(2 + Math.random() * 6),
         assessments: Math.floor(1 + Math.random() * 3),
         aiInterviews: Math.floor(Math.random() * 2),
         technicalRounds: Math.floor(1 + Math.random() * 3),

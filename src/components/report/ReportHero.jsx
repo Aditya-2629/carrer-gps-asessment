@@ -142,7 +142,7 @@ export default function ReportHero({ reportData, user }) {
     },
     {
       id: 'recovery',
-      label: 'Projected Upside',
+      label: 'Points You Can Gain',
       valueNode: (
         <span className="flex items-baseline text-emerald-600 dark:text-emerald-400">
           <span>+</span>
@@ -151,7 +151,7 @@ export default function ReportHero({ reportData, user }) {
         </span>
       ),
       value: `+${Math.max(16, 92 - overall)} pts`,
-      caption: 'Target: 90+ Index',
+      caption: 'Goal: 90+ Index',
       color: 'text-emerald-600 dark:text-emerald-400',
       onClick: () => {
         setActiveMetric('recovery')

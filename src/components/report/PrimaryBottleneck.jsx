@@ -240,7 +240,7 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
         <div>
           <span className="text-xs font-mono text-amber-600 dark:text-amber-400 block">
-            90-Day Funnel Phase Diagnosis
+            Your 90-Day Hiring Stage
           </span>
           <h2
             className="text-2xl sm:text-3xl font-semibold text-[var(--text-primary)] tracking-tight"
@@ -250,7 +250,7 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
           </h2>
         </div>
         <p className="text-xs sm:text-sm text-[var(--text-muted)] font-medium">
-          Deterministic 36 / 16 / 6 funnel benchmarks calibrated to your role &amp; experience tier
+          Based on your real numbers across the 4 stages of hiring
         </p>
       </div>
 
@@ -259,10 +259,10 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
         <div className="flex items-center justify-between mb-3 text-xs">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-            <span className="font-semibold text-[var(--text-primary)]">4-Phase Hiring Pipeline Stepper (36 / 16 / 6 Benchmark)</span>
+            <span className="font-semibold text-[var(--text-primary)]">4 Hiring Steps (From Applying to Offers)</span>
           </div>
           <span className="text-[11px] font-mono text-[var(--text-muted)]">
-            Bottleneck identified at Phase {Number(phase.id || 1)}
+            Getting stuck at Phase {Number(phase.id || 1)}
           </span>
         </div>
 
@@ -336,7 +336,7 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
                 </span>
 
                 <span className="text-[9px] font-mono text-[var(--text-muted)]">
-                  {isCurrent ? '⚠️ Bottleneck' : isCompleted ? '✓ Cleared' : 'Pending'}
+                  {isCurrent ? '⚠️ Stuck Here' : isCompleted ? '✓ Cleared' : 'Pending'}
                 </span>
               </div>
             )
@@ -406,17 +406,17 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--surface-sunken)] text-xs font-mono text-[var(--text-primary)] border border-[var(--border-default)]">
                 <ShieldWarning size={14} weight="bold" />
-                Why You Are Stuck (Root Cause)
+                Why You Are Getting Stuck
               </span>
               <span className="text-xs font-mono text-red-600 font-semibold">
-                Primary Friction
+                Main Problem
               </span>
             </div>
 
             {/* Primary Root Cause */}
             <div className="space-y-2">
               <span className="text-[10px] text-red-600 font-mono block">
-                1. Primary Root Cause
+                1. Main Problem
               </span>
               <h3
                 className="text-lg sm:text-xl font-semibold text-[var(--text-primary)] tracking-tight leading-snug"
@@ -432,7 +432,7 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
             {/* Secondary Root Cause */}
             <div className="pt-3 border-t border-[var(--border-subtle)] space-y-1.5">
               <span className="text-[10px] text-amber-600 font-mono block">
-                2. Secondary Root Cause
+                2. Other Problem
               </span>
               <h4 className="text-xs sm:text-sm font-semibold text-[var(--text-primary)]">
                 {secondaryProblem.title}
@@ -447,7 +447,7 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
           <div className="mt-4 p-3.5 rounded-lg bg-[var(--surface-sunken)] border border-[var(--border-default)] flex items-center justify-between gap-3">
             <div className="min-w-0">
               <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-mono block">
-                Immediate Next Best Action
+                What To Do Next
               </span>
               <p className="text-xs font-semibold text-[var(--text-primary)] truncate">
                 {reportData?.next_best_action || 'Rewrite top 5 resume achievement bullets with hard numbers'}

@@ -139,7 +139,12 @@ export function buildCompactAtlasDigest({ user, activeResumeAgent, activeLinkedi
 
   const topDiscrepancy = activeLinkedinAgent?.discrepancies?.[0]?.title || 'None'
 
-  const apps30d = ans.apps30d || ans.applications30d || ans.applications_count || 0
+  const apps90d = Number(
+    ans.funnel90d?.applications90d ||
+    ans.applications90d ||
+    ans.totalApps90d ||
+    (ans.apps30d ? Number(ans.apps30d) * 3 : (ans.applications_count ? Number(ans.applications_count) * 3 : 0))
+  )
   const screens = ans.funnel90d?.recruiterScreens || ans.recruiterScreens || ans.recruiter_calls_count || 0
   const oas = ans.funnel90d?.assessments || ans.assessments || 0
   const offers = ans.funnel90d?.offers || ans.offers || ans.offers_count || 0
@@ -149,7 +154,7 @@ export function buildCompactAtlasDigest({ user, activeResumeAgent, activeLinkedi
   return `### CANDIDATE EXECUTIVE DIGEST
 Target Role: ${targetRole || 'Professional'}
 Detected Bottleneck Phase: Phase ${phase?.id || 1} (${phase?.name || 'Resume Screen'})
-90-Day Funnel: ${apps30d} apps/mo | ${screens} screens | ${oas} OAs | ${offers} offers
+90-Day Funnel: ${apps90d} apps (90d) | ${screens} screens | ${oas} OAs | ${offers} offers
 Visa / Work Auth: ${visa}
 Top Verified Skills: ${verifiedSkills || 'Domain fundamentals'}
 Critical Skill Gaps: ${missingSkills || 'None'}
@@ -300,17 +305,18 @@ export function resolveBottleneckStateMachine({
 export function deriveFunnelFromAnswers(answers = {}, resumeJson = null) {
   const f90 = (answers.funnel90d && typeof answers.funnel90d === 'object') ? answers.funnel90d : {}
 
-  const apps30d = parseRangeOrNumber(
+  const explicitApps90d = parseRangeOrNumber(
+    f90.applications90d ?? answers.applications90d ?? answers.totalApps90d,
+    0
+  )
+  const legacyApps30d = parseRangeOrNumber(
     answers.apps30d ?? answers.applications_count ?? (answers.appsWeek ? Math.round(answers.appsWeek * 4.33) : 0),
     0
   )
-  const totalAppsMonthly = apps30d > 0
-    ? apps30d
-    : parseRangeOrNumber(f90.applications90d ?? answers.applications90d ?? answers.applications_count, 0)
-  const totalApps90d = parseRangeOrNumber(
-    f90.applications90d ?? (totalAppsMonthly > 0 ? totalAppsMonthly * 3 : 0),
-    totalAppsMonthly
-  )
+  const totalApps90d = explicitApps90d > 0
+    ? explicitApps90d
+    : (legacyApps30d > 0 ? legacyApps30d * 3 : 0)
+  const totalAppsMonthly = Math.round(totalApps90d / 3)
 
   const recruiterScreens = parseRangeOrNumber(
     answers.recruiterScreens ?? f90.recruiterScreens ?? answers.humanScreen ?? f90.screens ?? answers.screens ?? 0
@@ -380,7 +386,7 @@ export function deriveFunnelFromAnswers(answers = {}, resumeJson = null) {
   const targetScreenToTech = Math.min(85, Math.max(40, Math.ceil((funnelDiagnosis.rates?.screenToTechRate || 0) * 1.25)))
 
   return {
-    applications_count: totalAppsMonthly,
+    applications_count: totalApps90d,
     applications30d: totalAppsMonthly,
     applications90d: totalApps90d,
     totalAppsMonthly,
@@ -515,18 +521,18 @@ export function normalizeAtlasShapes(report, answers = {}) {
 
   if (!report.coach_intervention || typeof report.coach_intervention !== 'object') {
     report.coach_intervention = {
-      title: 'Strategic Advisory Diagnostic',
-      urgency_statement: `You are targeting ${targetRole} positions with friction in ${effectiveLeakTitle}. An executive consultation will realign your conversion strategy.`,
-      value_prop: 'Gain direct executive clarity on your resume positioning, ATS alignment, and interview conversion strategy.',
-      message: 'Schedule a tailored strategy session to optimize your positioning.',
+      title: '1-on-1 Career Strategy Call',
+      urgency_statement: `You are applying for ${targetRole} roles, but getting stuck at ${effectiveLeakTitle}. A quick 1-on-1 call will help you fix this and start getting recruiter calls.`,
+      value_prop: 'Get clear, honest feedback on your resume, job keywords, and interview answers.',
+      message: 'Book a free call to get your job search moving forward.',
       cta_text: 'Book Free 1-on-1 Strategy Session'
     }
   } else {
     if (!report.coach_intervention.urgency_statement) {
-      report.coach_intervention.urgency_statement = `You are targeting ${targetRole} positions with friction in ${effectiveLeakTitle}. An executive consultation will realign your conversion strategy.`
+      report.coach_intervention.urgency_statement = `You are applying for ${targetRole} roles, but getting stuck at ${effectiveLeakTitle}. A quick 1-on-1 call will help you fix this and start getting recruiter calls.`
     }
     if (!report.coach_intervention.value_prop) {
-      report.coach_intervention.value_prop = 'Gain direct executive clarity on your resume positioning, ATS alignment, and interview conversion strategy.'
+      report.coach_intervention.value_prop = 'Get clear, honest feedback on your resume, job keywords, and interview answers.'
     }
     if (!report.coach_intervention.cta_text) {
       report.coach_intervention.cta_text = 'Book Free 1-on-1 Strategy Session'
@@ -558,7 +564,14 @@ PERSONA & TONE DIRECTIVE:
 You are David / Elena — Managing Partner at an elite US executive career search firm.
 
 PLAIN-ENGLISH STYLE RULE (MANDATORY):
-Write in simple, clear, everyday English that anyone can read and understand in one glance. Use short sentences and common words. Strictly ban AI/corporate buzzwords (no leverage, utilize, spearhead, holistic, synergy, paradigm, trajectory, delve, foster, robust, elevate, optimize, ecosystem, actionable insights, or stiff academic phrasing).
+Write like you are explaining to a 12-year-old friend. Use short, direct sentences (max 12–15 words) and simple everyday words. NEVER use corporate, HR, or AI jargon. Strictly ban words like: velocity, bottleneck, pipeline, diagnostic, calibration, alignment, leverage, utilize, spearhead, holistic, synergy, paradigm, trajectory, quantification, framing, architecture, stakeholder, executive, conversion, remediation, ecosystem, deliverables, actionable insights, or dossier.
+- Instead of "Conversion Velocity" write "How Fast You Get Calls"
+- Instead of "Primary Bottleneck / Friction" write "Where You Are Getting Stuck"
+- Instead of "Quantified Impact" write "Numbers & Results"
+- Instead of "Demonstrated in Work Experience" write "Proven in Your Jobs"
+- Instead of "Listed in Skills Only" write "Listed, Not Shown in Work"
+- Instead of "Recruiter Screen Elevator Pitch" write "Your 1-Minute Intro on Calls"
+- Instead of "Target Keyword Alignment" write "Job Keywords Match"
 
 EXECUTIVE RECRUITER DIAGNOSTIC FRAMEWORK (ZERO-SLOP, ZERO-FLATTERY):
 STRICT BAN ON GENERIC CHATGPT FLATTERY & HOLLOW PRAISE.
@@ -769,7 +782,14 @@ Follow strict deterministic facts provided. Zero fluff, zero generic commentary.
 Cluster Equivalence Rule: If candidate has any tool in a competency cluster, grant full credit.
 
 PLAIN-ENGLISH STYLE RULE (MANDATORY):
-Write in simple, clear, everyday English that anyone can read and understand in one glance. Use short sentences and common words. Strictly ban AI/corporate buzzwords (no leverage, utilize, spearhead, holistic, synergy, paradigm, trajectory, delve, foster, robust, elevate, optimize, ecosystem, actionable insights, or stiff academic phrasing).
+Write like you are explaining to a 12-year-old friend. Use short, direct sentences (max 12–15 words) and simple everyday words. NEVER use corporate, HR, or AI jargon. Strictly ban words like: velocity, bottleneck, pipeline, diagnostic, calibration, alignment, leverage, utilize, spearhead, holistic, synergy, paradigm, trajectory, quantification, framing, architecture, stakeholder, executive, conversion, remediation, ecosystem, deliverables, actionable insights, or dossier.
+- Instead of "Conversion Velocity" write "How Fast You Get Calls"
+- Instead of "Primary Bottleneck / Friction" write "Where You Are Getting Stuck"
+- Instead of "Quantified Impact" write "Numbers & Results"
+- Instead of "Demonstrated in Work Experience" write "Proven in Your Jobs"
+- Instead of "Listed in Skills Only" write "Listed, Not Shown in Work"
+- Instead of "Recruiter Screen Elevator Pitch" write "Your 1-Minute Intro on Calls"
+- Instead of "Target Keyword Alignment" write "Job Keywords Match"
 
 STRICT COPYWRITING RULES:
 1. BANNED BUZZWORDS: Strictly forbid "powerhouse", "synergistic", "cutting-edge", "revolutionize", "game-changing", "delve", "tapestry", "unlock", "magic", "seamless", "seamlessly", "leveraging", "leverage", "utilize", "spearhead", "holistic", "robust". Use plain verbs: built, cut, scaled, automated, using.
@@ -1092,8 +1112,10 @@ export async function generateReportBundle(params = {}, options = {}) {
       report.recruiterVerdict = dynamicActionPlan.recruiterVerdict
       report.sixSecondRecruiterVerdict = dynamicActionPlan.recruiterVerdict
     }
-    if (dynamicActionPlan.booleanSearchString) {
-      report.booleanSearchString = dynamicActionPlan.booleanSearchString
+    if (dynamicActionPlan.hiringManagerSearchQuery || dynamicActionPlan.booleanSearchString) {
+      const q = dynamicActionPlan.hiringManagerSearchQuery || dynamicActionPlan.booleanSearchString
+      report.hiringManagerSearchQuery = q
+      report.booleanSearchString = q
     }
     if (dynamicActionPlan.coldOutreachScript) {
       report.coldOutreachScript = dynamicActionPlan.coldOutreachScript

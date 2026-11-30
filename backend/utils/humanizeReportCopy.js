@@ -11,6 +11,39 @@
  */
 
 const AI_BUZZWORD_REPLACEMENTS = [
+  { regex: /\bconversion velocity\b/gi, replace: 'how fast you get calls' },
+  { regex: /\bpipeline velocity\b/gi, replace: 'how fast you move forward' },
+  { regex: /\bcallback velocity\b/gi, replace: 'callback speed' },
+  { regex: /\bprimary bottleneck\b/gi, replace: 'main problem' },
+  { regex: /\bbottlenecks\b/gi, replace: 'problems' },
+  { regex: /\bbottleneck\b/gi, replace: 'problem' },
+  { regex: /\bfriction points?\b/gi, replace: 'stuck points' },
+  { regex: /\bfriction\b/gi, replace: 'problem' },
+  { regex: /\bremediation\b/gi, replace: 'fix' },
+  { regex: /\bremediating\b/gi, replace: 'fixing' },
+  { regex: /\bremediate\b/gi, replace: 'fix' },
+  { regex: /\bcalibrations?\b/gi, replace: 'updates' },
+  { regex: /\bcalibrating\b/gi, replace: 'updating' },
+  { regex: /\bcalibrate\b/gi, replace: 'update' },
+  { regex: /\bquantification\b/gi, replace: 'numbers & results' },
+  { regex: /\bquantified impact\b/gi, replace: 'numbers and results' },
+  { regex: /\bquantified\b/gi, replace: 'backed by numbers' },
+  { regex: /\bquantify\b/gi, replace: 'add numbers to' },
+  { regex: /\bstakeholders\b/gi, replace: 'managers and teams' },
+  { regex: /\bstakeholder\b/gi, replace: 'manager' },
+  { regex: /\barchitectures\b/gi, replace: 'system setups' },
+  { regex: /\barchitecture\b/gi, replace: 'system setup' },
+  { regex: /\barchitectural\b/gi, replace: 'system design' },
+  { regex: /\balignment\b/gi, replace: 'match' },
+  { regex: /\baligning\b/gi, replace: 'matching' },
+  { regex: /\balign\b/gi, replace: 'match' },
+  { regex: /\bdeliverables\b/gi, replace: 'completed work' },
+  { regex: /\bdeliverable\b/gi, replace: 'completed work' },
+  { regex: /\bexecutive dossier\b/gi, replace: 'candidate profile' },
+  { regex: /\bdossier\b/gi, replace: 'profile summary' },
+  { regex: /\bdiagnostic synthesis\b/gi, replace: 'report summary' },
+  { regex: /\bdiagnostics?\b/gi, replace: 'review' },
+  { regex: /\becosystems?\b/gi, replace: 'tools' },
   { regex: /\bpowerhouse\s+/gi, replace: '' },
   { regex: /\bcutting-edge\s+/gi, replace: 'modern ' },
   { regex: /\bcutting edge\s+/gi, replace: 'modern ' },
@@ -49,10 +82,6 @@ const AI_BUZZWORD_REPLACEMENTS = [
   { regex: /\btrajectory\b/gi, replace: 'path' },
   { regex: /\bactionable insights\b/gi, replace: 'practical steps' },
   { regex: /\bactionable insight\b/gi, replace: 'practical step' },
-  { regex: /\bexecutive dossier\b/gi, replace: 'candidate profile' },
-  { regex: /\bdiagnostic synthesis\b/gi, replace: 'report summary' },
-  { regex: /\bpipeline velocity\b/gi, replace: 'pipeline speed' },
-  { regex: /\bcallback velocity\b/gi, replace: 'callback speed' },
   { regex: /\bunveiling\b/gi, replace: 'revealing' },
   { regex: /\bunveiled\b/gi, replace: 'revealed' },
   { regex: /\bunveil\b/gi, replace: 'reveal' },
@@ -184,7 +213,7 @@ export function synthesizeWhyItWorks(original = '', rewritten = '', existingWhyI
   }
 
   if (!rewritten || rewritten === original) {
-    return 'Maintains verified technical stack while highlighting domain expertise.'
+    return 'Shows your core technical tools and main job results.'
   }
 
   const cleanOrig = String(original || '').trim().replace(/^[•\-*▪–—·\s]+/, '')
@@ -199,15 +228,15 @@ export function synthesizeWhyItWorks(original = '', rewritten = '', existingWhyI
   const verbChanged = origFirstWord.toLowerCase() !== rwFirstWord.toLowerCase()
 
   if (verbChanged && !hadMetric && hasMetric) {
-    return `Replaces passive opener ('${origFirstWord}') with active verb ('${rwFirstWord}') and anchors quantified production metrics.`
+    return `Uses a strong action word ('${rwFirstWord}') and adds numbers to show your real results.`
   }
   if (!hadMetric && hasMetric) {
-    return `Anchors technical scope with verified production metrics to pass recruiter 6-second scans.`
+    return `Adds clear numbers and results so recruiters see your impact right away.`
   }
   if (verbChanged) {
-    return `Leads with decisive action verb ('${rwFirstWord}') and clearly defines technical ownership and deliverables.`
+    return `Starts with a strong action word ('${rwFirstWord}') and shows exactly what you built.`
   }
-  return `Clarifies technical execution mechanism and operational scope using verified stack components.`
+  return `Shows exactly what you built and the tools you used.`
 }
 
 export default {

@@ -594,10 +594,10 @@ export default function ReportChatbot({ hideLauncher = false }) {
   // Dynamic initial greeting message
   const initialGreeting = useMemo(() => {
     const companyClause = latestCompany
-      ? `verified your track record at **${latestCompany}**`
-      : `verified your professional experience`
+      ? `looked at your work at **${latestCompany}**`
+      : `looked at your work experience`
 
-    return `Hey **${firstName}**! I'm **Atlas from Crafture, your Career GPS Partner**. We've analyzed your **${targetRole}** profile (**${overallScore}/100**), ${companyClause}, and isolated your primary funnel choke point: **${bottleneckTitle}**.\n\nWhether you need Google XYZ bullet rewrites, our 6-Phase Framework roadmap, or 1-on-1 coaching details, we're here to build your competitive edge. Where should we start?`
+    return `Hey **${firstName}**! I'm **Atlas, your career coach at Crafture**. We reviewed your **${targetRole}** profile (**${overallScore}/100**), ${companyClause}, and found where you are getting stuck: **${bottleneckTitle}**.\n\nAsk me anything! I can rewrite your resume bullets, practice interview questions, or help you get more recruiter calls. What should we tackle first?`
   }, [firstName, targetRole, overallScore, latestCompany, bottleneckTitle])
 
   const [open, setOpen] = useState(false)
@@ -992,7 +992,7 @@ export default function ReportChatbot({ hideLauncher = false }) {
                   <span>Atlas • Crafture Career GPS</span>
                   <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20 flex items-center gap-1">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-                    Active Diagnostic
+                    Active Review
                   </span>
                 </div>
                 <div className="text-[10px] text-[var(--text-muted)] truncate max-w-[160px] sm:max-w-[280px]">

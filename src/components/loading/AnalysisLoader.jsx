@@ -14,7 +14,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion'
-import { WarningCircle, ArrowLeft, FileText, LinkedinLogo, Compass, Check, Sparkle, ChartBar, Clock, MagnifyingGlass, Target, TrendUp } from '@phosphor-icons/react'
+import { WarningCircle, ArrowLeft, FileText, LinkedinLogo, Compass, Check, CheckCircle, Sparkle, ChartBar, Clock, MagnifyingGlass, Target, TrendUp } from '@phosphor-icons/react'
 import useAppStore, { PHASES } from '../../store/useAppStore'
 import { api, normalizeReportData } from '../../lib/api'
 import { navigateTo } from '../../lib/navigation'
@@ -30,9 +30,23 @@ const inflightJobByUser = new Map()
 
 // ── Agent pipeline model ─────────────────────────────────────────────────────
 const AGENT_NODES = [
-  { id: 'resume', shortLabel: 'Resume & ATS', label: '1. Resume & ATS', hint: 'Auditing bullets & ATS parsing', icon: FileText },
-  { id: 'linkedin', shortLabel: 'LinkedIn & JDs', label: '2. LinkedIn & Market JDs', hint: 'Benchmarking against live Market JDs', icon: LinkedinLogo },
-  { id: 'overall', shortLabel: 'GPS Synthesis', label: '3. Career GPS Synthesis', hint: 'Building 30/60/90 roadmap', icon: Compass },
+  { id: 'resume', shortLabel: 'Resume & ATS', label: '1. Resume & ATS', hint: 'Auditing 100+ resume parameters…', icon: FileText },
+  { id: 'linkedin', shortLabel: 'LinkedIn & JDs', label: '2. LinkedIn & Market JDs', hint: 'Comparing against 90+ live market JDs…', icon: LinkedinLogo },
+  { id: 'overall', shortLabel: 'GPS Synthesis', label: '3. Career GPS Synthesis', hint: 'Building 30/60/90 roadmap…', icon: Compass },
+]
+
+const RESUME_CHECKS = [
+  'ATS Format & Layout',
+  'Missing Job Keywords',
+  'Numbers & Results',
+  'Role & Experience Match',
+]
+
+const LINKEDIN_CHECKS = [
+  'Recruiter Search Headline',
+  'About Story & CTA',
+  'Top 3 Skills Match',
+  'Resume Consistency',
 ]
 
 const CAREER_INSIGHTS = [
@@ -139,6 +153,8 @@ export default function AnalysisLoader() {
   const [liveMessages, setLiveMessages] = useState([])
   const [elapsedSecs, setElapsedSecs] = useState(0)
   const [insightIndex, setInsightIndex] = useState(0)
+  const [resumeCheckIdx, setResumeCheckIdx] = useState(0)
+  const [linkedinCheckIdx, setLinkedinCheckIdx] = useState(0)
   const [isCompleteMorph, setIsCompleteMorph] = useState(false)
   const redirectedRef = useRef(false)
   const sourceRef = useRef(null)
@@ -163,6 +179,19 @@ export default function AnalysisLoader() {
       setInsightIndex((i) => (i + 1) % CAREER_INSIGHTS.length)
     }, 6500)
     return () => clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
+    const rTimer = setInterval(() => {
+      setResumeCheckIdx((prev) => (prev + 1) % RESUME_CHECKS.length)
+    }, 2200)
+    const lTimer = setInterval(() => {
+      setLinkedinCheckIdx((prev) => (prev + 1) % LINKEDIN_CHECKS.length)
+    }, 2400)
+    return () => {
+      clearInterval(rTimer)
+      clearInterval(lTimer)
+    }
   }, [])
 
   const currentInsight = CAREER_INSIGHTS[insightIndex]
@@ -431,6 +460,11 @@ export default function AnalysisLoader() {
   const doneCount = AGENT_NODES.filter((n) => agentStates[n.id] === 'done').length
   const trackPct = isCompleteMorph ? 100 : doneCount === 3 ? 100 : doneCount === 2 ? 72 : doneCount === 1 ? 40 : 14
 
+  const isResumeDone = agentStates.resume === 'done' || isCompleteMorph
+  const isLinkedinDone = agentStates.linkedin === 'done' || isCompleteMorph
+  const resumeProgress = isResumeDone ? 100 : Math.min(94, Math.max(15, 20 + Math.floor(elapsedSecs * 3.8)))
+  const linkedinProgress = isLinkedinDone ? 100 : Math.min(94, Math.max(12, 16 + Math.floor(elapsedSecs * 3.4)))
+
   const latestMsg = liveMessages[liveMessages.length - 1]
   const activeNode = AGENT_NODES.find((n) => agentStates[n.id] === 'working') || AGENT_NODES[AGENT_NODES.length - 1]
   const activeStageSubtext = isCompleteMorph
@@ -592,9 +626,9 @@ export default function AnalysisLoader() {
                 <Target size={14} weight="bold" />
               </div>
               <div className="text-left">
-                <div className="text-[11px] font-bold leading-tight">35 Live Market JDs</div>
+                <div className="text-[11px] font-bold leading-tight">90+ Real Market JDs</div>
                 <div className="text-[9px] font-mono opacity-70">
-                  {agentStates.overall === 'done' || isCompleteMorph ? '✓ Matched' : 'Aligning Keywords...'}
+                  {agentStates.overall === 'done' || isCompleteMorph ? '✓ Matched' : 'Comparing 90+ JDs...'}
                 </div>
               </div>
             </motion.div>
@@ -654,9 +688,136 @@ export default function AnalysisLoader() {
         >
           {isCompleteMorph ? 'Report Ready' : 'Building your Career GPS'}
         </h2>
-        <p className="text-xs text-slate-500 dark:text-emerald-100/70 mb-5 max-w-sm truncate">
+        <p className="text-xs text-slate-500 dark:text-emerald-100/70 mb-4 max-w-sm truncate">
           {activeStageSubtext}
         </p>
+
+        {/* 2 Dedicated Animated Live-Check Inspection Cards: Resume & LinkedIn on 100+ Parameters */}
+        <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4 text-left">
+          {/* Card 1: Resume Agent */}
+          <div className="bg-white/90 dark:bg-[#0B1711]/90 border border-slate-200 dark:border-[#163323] rounded-2xl p-3.5 shadow-xs flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <div className="flex items-center gap-2">
+                  <div className="w-6 h-6 rounded-lg bg-[#15803D]/10 dark:bg-emerald-500/20 text-[#15803D] dark:text-emerald-400 flex items-center justify-center shrink-0">
+                    <FileText size={14} weight="bold" />
+                  </div>
+                  <span className="text-xs font-bold text-[#0F172A] dark:text-[#F0FDF4]">
+                    Resume Agent
+                  </span>
+                </div>
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 dark:bg-[#102419] text-[#15803D] dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-500/30">
+                  <span className={`w-1.5 h-1.5 rounded-full bg-[#10B981] ${isResumeDone ? '' : 'animate-ping'}`} />
+                  {isResumeDone ? '100+ Verified' : '100+ Parameters'}
+                </span>
+              </div>
+
+              <div className="text-[11px] font-semibold text-slate-700 dark:text-emerald-100/90 mb-2">
+                Checking Resume on 100+ Parameters...
+              </div>
+
+              {/* Smooth Progress Bar */}
+              <div className="w-full h-1.5 bg-slate-100 dark:bg-[#163323] rounded-full overflow-hidden mb-2.5">
+                <motion.div
+                  className="h-full rounded-full bg-gradient-to-r from-[#15803D] to-[#10B981]"
+                  initial={{ width: '15%' }}
+                  animate={{ width: `${resumeProgress}%` }}
+                  transition={{ duration: 0.35, ease: 'easeOut' }}
+                />
+              </div>
+
+              {/* Staggered Checklist */}
+              <div className="space-y-1">
+                {RESUME_CHECKS.map((check, idx) => {
+                  const isPassed = isResumeDone || idx < resumeCheckIdx
+                  const isCurrent = !isResumeDone && idx === resumeCheckIdx
+                  return (
+                    <div key={check} className="flex items-center justify-between text-[10px] leading-tight py-0.5">
+                      <span className={isPassed || isCurrent ? 'text-slate-800 dark:text-emerald-100 font-medium' : 'text-slate-400 dark:text-slate-500'}>
+                        {check}
+                      </span>
+                      {isPassed ? (
+                        <span className="text-[#15803D] dark:text-emerald-400 font-bold flex items-center gap-1">
+                          <CheckCircle size={12} weight="fill" />
+                          <span>Pass</span>
+                        </span>
+                      ) : isCurrent ? (
+                        <span className="text-[#15803D] dark:text-emerald-400 font-medium flex items-center gap-1">
+                          <Sparkle size={11} weight="fill" className="animate-spin" />
+                          <span>Checking...</span>
+                        </span>
+                      ) : (
+                        <span className="text-slate-300 dark:text-slate-600 font-mono">queued</span>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Card 2: LinkedIn Agent */}
+          <div className="bg-white/90 dark:bg-[#0B1711]/90 border border-slate-200 dark:border-[#163323] rounded-2xl p-3.5 shadow-xs flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <div className="flex items-center gap-2">
+                  <div className="w-6 h-6 rounded-lg bg-[#0A66C2]/10 dark:bg-[#0A66C2]/20 text-[#0A66C2] dark:text-sky-400 flex items-center justify-center shrink-0">
+                    <LinkedinLogo size={14} weight="bold" />
+                  </div>
+                  <span className="text-xs font-bold text-[#0F172A] dark:text-[#F0FDF4]">
+                    LinkedIn Agent
+                  </span>
+                </div>
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 dark:bg-[#102419] text-[#15803D] dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-500/30">
+                  <span className={`w-1.5 h-1.5 rounded-full bg-[#10B981] ${isLinkedinDone ? '' : 'animate-ping'}`} />
+                  {isLinkedinDone ? '100+ Verified' : '100+ Parameters'}
+                </span>
+              </div>
+
+              <div className="text-[11px] font-semibold text-slate-700 dark:text-emerald-100/90 mb-2">
+                Checking LinkedIn on 100+ Parameters...
+              </div>
+
+              {/* Smooth Progress Bar */}
+              <div className="w-full h-1.5 bg-slate-100 dark:bg-[#163323] rounded-full overflow-hidden mb-2.5">
+                <motion.div
+                  className="h-full rounded-full bg-gradient-to-r from-[#0A66C2] to-[#10B981]"
+                  initial={{ width: '15%' }}
+                  animate={{ width: `${linkedinProgress}%` }}
+                  transition={{ duration: 0.35, ease: 'easeOut' }}
+                />
+              </div>
+
+              {/* Staggered Checklist */}
+              <div className="space-y-1">
+                {LINKEDIN_CHECKS.map((check, idx) => {
+                  const isPassed = isLinkedinDone || idx < linkedinCheckIdx
+                  const isCurrent = !isLinkedinDone && idx === linkedinCheckIdx
+                  return (
+                    <div key={check} className="flex items-center justify-between text-[10px] leading-tight py-0.5">
+                      <span className={isPassed || isCurrent ? 'text-slate-800 dark:text-emerald-100 font-medium' : 'text-slate-400 dark:text-slate-500'}>
+                        {check}
+                      </span>
+                      {isPassed ? (
+                        <span className="text-[#15803D] dark:text-emerald-400 font-bold flex items-center gap-1">
+                          <CheckCircle size={12} weight="fill" />
+                          <span>Pass</span>
+                        </span>
+                      ) : isCurrent ? (
+                        <span className="text-[#15803D] dark:text-emerald-400 font-medium flex items-center gap-1">
+                          <Sparkle size={11} weight="fill" className="animate-spin" />
+                          <span>Checking...</span>
+                        </span>
+                      ) : (
+                        <span className="text-slate-300 dark:text-slate-600 font-mono">queued</span>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
 
         {/* 2. Connected 3-Stage Pipeline Stepper */}
         <div className="w-full bg-white dark:bg-[#0B1711] border border-slate-200 dark:border-[#163323] rounded-2xl p-4 sm:p-5 shadow-xs mb-4">

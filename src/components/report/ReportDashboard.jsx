@@ -1285,7 +1285,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
               onClick={handleDownloadPdf}
               disabled={isDownloadingPdf}
               className="min-h-[44px] px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] hover:opacity-90 disabled:opacity-60 text-white shadow-xs transition-opacity flex items-center gap-1.5 cursor-pointer"
-              title={isTeaserLocked ? 'Download preview diagnostic report as PDF' : 'Download full diagnostic report as PDF'}
+              title={isTeaserLocked ? 'Download preview report as PDF' : 'Download full report as PDF'}
             >
               <DownloadSimple size={14} weight="bold" />
               <span>
@@ -1480,7 +1480,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
             Crafture Career GPS • Confidential Candidate Career Intelligence
           </p>
           <p className="text-[11px]">
-            Proprietary scoring and ATS diagnostic algorithms. &copy; {new Date().getFullYear()} Crafture Inc. All rights reserved.
+            Personalized career scoring and ATS review. &copy; {new Date().getFullYear()} Crafture Inc. All rights reserved.
           </p>
         </footer>
       </main>

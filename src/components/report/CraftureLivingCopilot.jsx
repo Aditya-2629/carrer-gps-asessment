@@ -189,6 +189,50 @@ export default function CraftureLivingCopilot({
   const [isAsleep, setIsAsleep] = useState(false)
   const [isStageHovered, setIsStageHovered] = useState(false)
 
+  // Freely draggable position state with localStorage persistence
+  const [mascotPos, setMascotPos] = useState(() => {
+    if (typeof window === 'undefined') return { x: 0, y: 0 }
+    try {
+      const saved = localStorage.getItem('cgps_mascot_pos')
+      if (saved) {
+        const parsed = JSON.parse(saved)
+        if (typeof parsed?.x === 'number' && typeof parsed?.y === 'number') {
+          return parsed
+        }
+      }
+    } catch (_e) {}
+    return { x: 0, y: 0 }
+  })
+  const isDraggingRef = useRef(false)
+  const [isDragging, setIsDragging] = useState(false)
+  const [dragConstraints, setDragConstraints] = useState({ top: -500, bottom: 10, left: -800, right: 10 })
+
+  useEffect(() => {
+    const updateConstraints = () => {
+      if (typeof window === 'undefined') return
+      const w = window.innerWidth || 360
+      const h = window.innerHeight || 640
+      const mascotW = w < 640 ? 120 : 160
+      const mascotH = w < 640 ? 120 : 160
+      const bottomOffset = isAssessment ? 70 : 90
+      const rightOffset = w < 640 ? 16 : 28
+
+      const maxUp = -(h - bottomOffset - mascotH)
+      const maxLeft = -(w - rightOffset - mascotW)
+
+      setDragConstraints({
+        top: Math.min(-40, maxUp),
+        bottom: 10,
+        left: Math.min(-40, maxLeft),
+        right: 10,
+      })
+    }
+
+    updateConstraints()
+    window.addEventListener('resize', updateConstraints)
+    return () => window.removeEventListener('resize', updateConstraints)
+  }, [isAssessment])
+
   // Preload all animated clips and pose assets for 0ms zero-flicker switching
   useEffect(() => {
     preloadMascotAssets()
@@ -928,7 +972,7 @@ export default function CraftureLivingCopilot({
 
   const handleMascotClick = (e) => {
     e.stopPropagation()
-    if (isCelebratingRef.current) return
+    if (isCelebratingRef.current || isDraggingRef.current || isDragging) return
 
     if (clickTimeoutRef.current) {
       clearTimeout(clickTimeoutRef.current)
@@ -946,6 +990,7 @@ export default function CraftureLivingCopilot({
 
   const handleMascotDoubleClick = (e) => {
     e.stopPropagation()
+    if (isDraggingRef.current || isDragging) return
     if (clickTimeoutRef.current) {
       clearTimeout(clickTimeoutRef.current)
       clickTimeoutRef.current = null
@@ -959,7 +1004,35 @@ export default function CraftureLivingCopilot({
       aria-label="Crafture Living Copilot Companion"
     >
       {/* ─── Studio-Grade Forest Green Mascot (Locked 148px x 148px / mobile 112px x 112px) ─── */}
-      <div className="relative pointer-events-auto flex flex-col items-center origin-bottom-right">
+      <motion.div
+        drag
+        dragMomentum={false}
+        dragElastic={0.08}
+        dragConstraints={dragConstraints}
+        whileDrag={{ scale: 1.06 }}
+        onDragStart={() => {
+          isDraggingRef.current = true
+          setIsDragging(true)
+        }}
+        onDragEnd={(_e, info) => {
+          const newX = (mascotPos?.x || 0) + info.offset.x
+          const newY = (mascotPos?.y || 0) + info.offset.y
+          const clamped = {
+            x: Math.max(dragConstraints.left, Math.min(dragConstraints.right, newX)),
+            y: Math.max(dragConstraints.top, Math.min(dragConstraints.bottom, newY)),
+          }
+          setMascotPos(clamped)
+          try {
+            localStorage.setItem('cgps_mascot_pos', JSON.stringify(clamped))
+          } catch (_e) {}
+          setTimeout(() => {
+            isDraggingRef.current = false
+            setIsDragging(false)
+          }, 100)
+        }}
+        animate={{ x: mascotPos?.x || 0, y: mascotPos?.y || 0 }}
+        className="relative pointer-events-auto flex flex-col items-center origin-bottom-right cursor-grab active:cursor-grabbing touch-none"
+      >
         {/* Mascot Click Area & Locked Stage */}
         <div
           ref={mascotContainerRef}
@@ -967,8 +1040,8 @@ export default function CraftureLivingCopilot({
           onDoubleClick={handleMascotDoubleClick}
           onMouseEnter={() => setIsStageHovered(true)}
           onMouseLeave={() => setIsStageHovered(false)}
-          className="relative w-[112px] h-[112px] sm:w-[148px] sm:h-[148px] flex items-center justify-center cursor-pointer select-none group/mascot"
-          title="Click to chat with Atlas"
+          className="relative w-[112px] h-[112px] sm:w-[148px] sm:h-[148px] flex items-center justify-center select-none group/mascot"
+          title="Click to chat with Atlas · Drag to move"
         >
           {/* Tight radial-gradient elliptical floor shadow underneath */}
           <div
@@ -1016,13 +1089,16 @@ export default function CraftureLivingCopilot({
             <motion.div
               initial={{ opacity: 0, y: 4 }}
               whileHover={{ opacity: 1, y: 0 }}
-              className="absolute -bottom-1 right-0 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 px-2.5 py-0.5 rounded-md bg-slate-900/90 dark:bg-white/90 text-white dark:text-slate-900 text-xs font-mono tracking-tight shadow-md whitespace-nowrap pointer-events-none z-20"
+              className="absolute -bottom-1 right-0 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 px-2.5 py-0.5 rounded-md bg-slate-900/90 dark:bg-white/90 text-white dark:text-slate-900 text-[11px] font-mono tracking-tight shadow-md whitespace-nowrap pointer-events-none z-20 flex items-center gap-1.5"
             >
-              {isAsleep ? 'Paused — scroll or hover to wake' : 'Consult Atlas'}
+              <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
+              <span>
+                {isDragging ? 'Dragging...' : isAsleep ? 'Paused — scroll to wake' : 'Consult Atlas • Drag me'}
+              </span>
             </motion.div>
           )}
         </div>
-      </div>
+      </motion.div>
     </div>
   )
 }
