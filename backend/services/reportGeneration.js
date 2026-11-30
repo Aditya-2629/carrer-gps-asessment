@@ -139,7 +139,12 @@ export function buildCompactAtlasDigest({ user, activeResumeAgent, activeLinkedi
 
   const topDiscrepancy = activeLinkedinAgent?.discrepancies?.[0]?.title || 'None'
 
-  const apps30d = ans.apps30d || ans.applications30d || ans.applications_count || 0
+  const apps90d = Number(
+    ans.funnel90d?.applications90d ||
+    ans.applications90d ||
+    ans.totalApps90d ||
+    (ans.apps30d ? Number(ans.apps30d) * 3 : (ans.applications_count ? Number(ans.applications_count) * 3 : 0))
+  )
   const screens = ans.funnel90d?.recruiterScreens || ans.recruiterScreens || ans.recruiter_calls_count || 0
   const oas = ans.funnel90d?.assessments || ans.assessments || 0
   const offers = ans.funnel90d?.offers || ans.offers || ans.offers_count || 0
@@ -149,7 +154,7 @@ export function buildCompactAtlasDigest({ user, activeResumeAgent, activeLinkedi
   return `### CANDIDATE EXECUTIVE DIGEST
 Target Role: ${targetRole || 'Professional'}
 Detected Bottleneck Phase: Phase ${phase?.id || 1} (${phase?.name || 'Resume Screen'})
-90-Day Funnel: ${apps30d} apps/mo | ${screens} screens | ${oas} OAs | ${offers} offers
+90-Day Funnel: ${apps90d} apps (90d) | ${screens} screens | ${oas} OAs | ${offers} offers
 Visa / Work Auth: ${visa}
 Top Verified Skills: ${verifiedSkills || 'Domain fundamentals'}
 Critical Skill Gaps: ${missingSkills || 'None'}
@@ -300,17 +305,18 @@ export function resolveBottleneckStateMachine({
 export function deriveFunnelFromAnswers(answers = {}, resumeJson = null) {
   const f90 = (answers.funnel90d && typeof answers.funnel90d === 'object') ? answers.funnel90d : {}
 
-  const apps30d = parseRangeOrNumber(
+  const explicitApps90d = parseRangeOrNumber(
+    f90.applications90d ?? answers.applications90d ?? answers.totalApps90d,
+    0
+  )
+  const legacyApps30d = parseRangeOrNumber(
     answers.apps30d ?? answers.applications_count ?? (answers.appsWeek ? Math.round(answers.appsWeek * 4.33) : 0),
     0
   )
-  const totalAppsMonthly = apps30d > 0
-    ? apps30d
-    : parseRangeOrNumber(f90.applications90d ?? answers.applications90d ?? answers.applications_count, 0)
-  const totalApps90d = parseRangeOrNumber(
-    f90.applications90d ?? (totalAppsMonthly > 0 ? totalAppsMonthly * 3 : 0),
-    totalAppsMonthly
-  )
+  const totalApps90d = explicitApps90d > 0
+    ? explicitApps90d
+    : (legacyApps30d > 0 ? legacyApps30d * 3 : 0)
+  const totalAppsMonthly = Math.round(totalApps90d / 3)
 
   const recruiterScreens = parseRangeOrNumber(
     answers.recruiterScreens ?? f90.recruiterScreens ?? answers.humanScreen ?? f90.screens ?? answers.screens ?? 0
@@ -380,7 +386,7 @@ export function deriveFunnelFromAnswers(answers = {}, resumeJson = null) {
   const targetScreenToTech = Math.min(85, Math.max(40, Math.ceil((funnelDiagnosis.rates?.screenToTechRate || 0) * 1.25)))
 
   return {
-    applications_count: totalAppsMonthly,
+    applications_count: totalApps90d,
     applications30d: totalAppsMonthly,
     applications90d: totalApps90d,
     totalAppsMonthly,

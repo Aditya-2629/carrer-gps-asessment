@@ -60,8 +60,8 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
         setFormData('finalRounds', finals)
         setFormData('offers', value.offers ?? 0)
         setFormData('joiningStatus', value.joiningStatus || 'No Offer Yet')
-        const dynamicDefaultApps90 = formData.apps30d ? parseRangeOrNumber(formData.apps30d, 0) * 3 : 0
-        setFormData('applications90d', value.applications90d ?? dynamicDefaultApps90)
+        const defaultApps90 = value.applications90d ?? formData.applications90d ?? (formData.apps30d ? parseRangeOrNumber(formData.apps30d, 0) * 3 : 1000)
+        setFormData('applications90d', defaultApps90)
       } else if (step.name === 'apps30d') {
         const rawNum = parseRangeOrNumber(value, 0)
         const weekly = Math.round(rawNum / 4.33)

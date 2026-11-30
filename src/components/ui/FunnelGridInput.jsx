@@ -19,8 +19,8 @@ const NUMERIC_STAGES = [
     sublabel: 'Estimated total jobs applied in 90 days',
     icon: PaperPlaneTilt,
     color: '#3b82f6',
-    presets: [15, 45, 90, 180, 300],
-    defaultFallback: 60,
+    presets: [1000, 2000, 3000, 4000, 6000],
+    defaultFallback: 1000,
   },
   {
     key: 'recruiterScreens',
@@ -87,13 +87,11 @@ const JOINING_STATUS_OPTIONS = [
 export default function FunnelGridInput({ value, onChange, error }) {
   const { formData } = useAppStore()
 
-  // Pass apps30d through directly without * 3 inflation
-  const apps30dNum = parseRangeOrNumber(formData.apps30d, 0)
-  const defaultMonthlyApps = apps30dNum > 0 ? apps30dNum : 0
-
   const currentObj = typeof value === 'object' && value !== null ? value : {}
+  const defaultApps90 = currentObj.applications90d ?? (formData.applications90d || (formData.apps30d ? parseRangeOrNumber(formData.apps30d, 0) * 3 : 1000))
+
   const [funnelData, setFunnelData] = useState({
-    applications90d: currentObj.applications90d ?? defaultMonthlyApps,
+    applications90d: defaultApps90,
     recruiterScreens: currentObj.recruiterScreens ?? currentObj.screens ?? 0,
     assessments: currentObj.assessments ?? 0,
     aiInterviews: currentObj.aiInterviews ?? 0,
@@ -234,7 +232,7 @@ export default function FunnelGridInput({ value, onChange, error }) {
       </div>
 
       <p className="text-[11px] text-[var(--text-muted)] text-center italic">
-        📊 Tip: Even ballpark estimates allow our 6-Phase Engine to calculate your exact drop-off conversion rate.
+        📊 Tip: Even ballpark estimates allow our 90-Day Funnel Engine to calculate your exact drop-off conversion rate.
       </p>
     </div>
   )

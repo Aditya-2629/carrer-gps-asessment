@@ -359,9 +359,9 @@ export function diagnoseFunnelPhase90d({
 export function derive90dFunnelFromAnswers(answers = {}, atsScore = 70) {
   const f90 = (answers.funnel90d && typeof answers.funnel90d === 'object') ? answers.funnel90d : {}
 
-  const apps30d = Number(answers.apps30d || answers.applications_count || 0)
   const explicitApps90d = Number(f90.applications90d || answers.applications90d || answers.totalApps90d || 0)
-  const totalApps90d = explicitApps90d > 0 ? explicitApps90d : (apps30d > 0 ? apps30d * 3 : 0)
+  const legacyApps30d = Number(answers.apps30d || 0)
+  const totalApps90d = explicitApps90d > 0 ? explicitApps90d : (legacyApps30d > 0 ? legacyApps30d * 3 : Number(answers.applications_count || 0))
 
   // Derive Easy Apply count
   let easyApplyCount90d = Number(answers.easyApplyCount90d || f90.easyApplyCount90d || 0)

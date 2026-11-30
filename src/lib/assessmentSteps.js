@@ -1,14 +1,14 @@
-// ─── Career GPS Experience & Assessment Steps (V2 Clean 9-Question Schema) ───
+// ─── Career GPS Experience & Assessment Steps (V2 Clean 8-Question Schema) ───
 // Architecture:
-// 1. Initial Setup: Resume Upload + LinkedIn URL + Contact Coordinates
-// 2. 9 Focused Questions with auto-detected 90-Day Funnel Diagnostics & Root Cause Analysis.
+// 1. Initial Setup: Resume Upload + LinkedIn URL + Contact Coordinates (Steps 1–3)
+// 2. 8 Focused Questions with auto-detected 90-Day Funnel Diagnostics & Root Cause Analysis (Steps 4–11).
 
 export const CHAPTERS = [
   { id: 1, number: '00', title: 'Setup & Digital Coordinates', icon: '🎒', subtitle: 'Resume, LinkedIn & Phone', range: [1, 3] },
   { id: 2, number: '01', title: 'Work Authorization Status', icon: '🎯', subtitle: 'Visa & Location Status', range: [4, 4] },
-  { id: 3, number: '02', title: 'Search Engine, Sourcing & Support', icon: '⚡', subtitle: 'Volume, Channels & Consultancy', range: [5, 9] },
-  { id: 4, number: '03', title: 'Inside the Hiring Funnel', icon: '🏟️', subtitle: '90-Day Conversion & Rates', range: [10, 10] },
-  { id: 5, number: '04', title: 'Remediation & Root Cause', icon: '🚀', subtitle: 'Past Attempts & Core Problem', range: [11, 12] },
+  { id: 3, number: '02', title: 'Search Engine, Sourcing & Support', icon: '⚡', subtitle: 'Channels, Strategy & Help', range: [5, 8] },
+  { id: 4, number: '03', title: 'Inside the Hiring Funnel', icon: '🏟️', subtitle: '90-Day Conversion & Rates', range: [9, 9] },
+  { id: 5, number: '04', title: 'Remediation & Root Cause', icon: '🚀', subtitle: 'Past Attempts & Core Problem', range: [10, 11] },
 ]
 
 export const EXPERIENCE = {
@@ -60,7 +60,7 @@ export const EXPERIENCE = {
     scene: 'border-checkpoint',
     sceneTitle: 'Work Authorization',
     chapter: 'Work Authorization Status',
-    kicker: 'QUESTION 1 OF 9',
+    kicker: 'QUESTION 1 OF 8',
     title: 'What is your work authorization status?',
     helper: 'Used strictly to check recruiter visa filters — never lowers your score.',
     visual: 'us-border',
@@ -69,23 +69,10 @@ export const EXPERIENCE = {
   // Question 2
   5: {
     questionNumber: 2,
-    scene: 'apps',
-    sceneTitle: '30-Day Application Pace',
-    chapter: 'Search Engine, Sourcing & Support',
-    kicker: 'QUESTION 2 OF 9',
-    title: 'How many job applications have you submitted in the last 30 days?',
-    helper: 'Pick a preset or enter your estimated count to check your application pace.',
-    visual: 'apps',
-    icon: '🚀',
-    presets: ['0–5', '10–25', '30–60', '60–120', '150+'],
-  },
-  // Question 3
-  6: {
-    questionNumber: 3,
     scene: 'target-scope',
     sceneTitle: 'Targeting Precision',
     chapter: 'Search Engine, Sourcing & Support',
-    kicker: 'QUESTION 3 OF 9',
+    kicker: 'QUESTION 2 OF 8',
     title: 'Approximately what percentage of those applications closely match your target role and experience?',
     helper: 'High-volume applying to mismatched roles triggers automated ATS filters and skews your conversion signal.',
     visual: 'split-road',
@@ -97,25 +84,25 @@ export const EXPERIENCE = {
       'Under 20% (Applying Everywhere 🎲)': 'Spray & pray pattern detected · High automated rejection risk 🎲',
     },
   },
-  // Question 4
-  7: {
-    questionNumber: 4,
+  // Question 3
+  6: {
+    questionNumber: 3,
     scene: 'search-methods',
     sceneTitle: 'Sourcing Channels',
     chapter: 'Search Engine, Sourcing & Support',
-    kicker: 'QUESTION 4 OF 9',
+    kicker: 'QUESTION 3 OF 8',
     title: 'Which methods are you currently using to find opportunities? (Select all that apply)',
     helper: 'Select all channels currently in your job hunt pipeline.',
     visual: 'split-road',
     icon: '🔍',
   },
-  // Question 5
-  8: {
-    questionNumber: 5,
+  // Question 4
+  7: {
+    questionNumber: 4,
     scene: 'support-team',
     sceneTitle: 'External Help & Recruiters',
     chapter: 'Search Engine, Sourcing & Support',
-    kicker: 'QUESTION 5 OF 9',
+    kicker: 'QUESTION 4 OF 8',
     title: 'Are you currently using any staffing agency, recruiter, or outside help in your job search?',
     helper: 'Tells us if you are applying on your own, working with recruiters, or using coaching.',
     visual: 'support-team',
@@ -128,49 +115,49 @@ export const EXPERIENCE = {
       'Yes — Resume Writer / Career Coach / Interview Prep Service 🎯': 'Outside coaching and interview prep active 🎯',
     },
   },
-  // Question 6
-  9: {
-    questionNumber: 6,
+  // Question 5
+  8: {
+    questionNumber: 5,
     scene: 'outreach',
     sceneTitle: 'Networking & Referral Pace',
     chapter: 'Search Engine, Sourcing & Support',
-    kicker: 'QUESTION 6 OF 9',
+    kicker: 'QUESTION 5 OF 8',
     title: 'How many personalized messages and referral requests do you send?',
     helper: 'Weekly direct outreach to recruiters/managers + monthly internal employee referral asks.',
     visual: 'outreach',
     icon: '🤝',
   },
-  // Question 7
-  10: {
-    questionNumber: 7,
+  // Question 6
+  9: {
+    questionNumber: 6,
     scene: 'phone-screen',
     sceneTitle: '90-Day 8-Stage Funnel',
     chapter: 'Inside the Hiring Funnel',
-    kicker: 'QUESTION 7 OF 9',
+    kicker: 'QUESTION 6 OF 8',
     title: 'In the last 90 days, approximately how many times did you reach each stage?',
     helper: 'Tap presets or type counts across all 8 stages from screens to offers and onboarding.',
     visual: 'phone-screen',
     icon: '📊',
   },
-  // Question 8
-  11: {
-    questionNumber: 8,
+  // Question 7
+  10: {
+    questionNumber: 7,
     scene: 'time-bank',
     sceneTitle: 'Past Optimization Attempts',
     chapter: 'Remediation & Root Cause',
-    kicker: 'QUESTION 8 OF 9',
+    kicker: 'QUESTION 7 OF 8',
     title: 'What have you already tried to improve your career/job search?',
     helper: 'Select everything you have tested so we avoid recommending tactics you have already exhausted.',
     visual: 'time-bank',
     icon: '🛠️',
   },
-  // Question 9 (Final Merged Question)
-  12: {
-    questionNumber: 9,
+  // Question 8 (Final Merged Question)
+  11: {
+    questionNumber: 8,
     scene: 'phone-compass',
     sceneTitle: 'Core Problem to Solve',
     chapter: 'Remediation & Root Cause',
-    kicker: 'QUESTION 9 OF 9',
+    kicker: 'QUESTION 8 OF 8',
     title: 'What is your biggest problem in your job search right now?',
     helper: 'Pick the one that hurts most right now — we already calculate your exact stage from your 90-day numbers.',
     visual: 'phone-compass',
@@ -252,31 +239,14 @@ export const RAW_STEPS = [
     visual: EXPERIENCE[4].visual,
     icon: EXPERIENCE[4].icon,
   },
-  // Q3: apps30d
+  // Q2: targetedMatchPct
   {
     id: 5,
     questionNumber: 2,
-    name: 'apps30d',
-    type: 'preset-or-number',
-    label: EXPERIENCE[5].title,
-    sublabel: EXPERIENCE[5].helper,
-    presets: EXPERIENCE[5].presets,
-    required: true,
-    chapter: EXPERIENCE[5].chapter,
-    scene: EXPERIENCE[5].scene,
-    sceneTitle: EXPERIENCE[5].sceneTitle,
-    kicker: EXPERIENCE[5].kicker,
-    visual: EXPERIENCE[5].visual,
-    icon: EXPERIENCE[5].icon,
-  },
-  // Q4: targetedMatchPct
-  {
-    id: 6,
-    questionNumber: 3,
     name: 'targetedMatchPct',
     type: 'checkbox',
-    label: EXPERIENCE[6].title,
-    sublabel: EXPERIENCE[6].helper,
+    label: EXPERIENCE[5].title,
+    sublabel: EXPERIENCE[5].helper,
     options: [
       '80%–100% (Highly Targeted 🎯)',
       '50%–79% (Moderately Targeted ⚖️)',
@@ -291,22 +261,22 @@ export const RAW_STEPS = [
     },
     required: true,
     autoAdvance: false,
-    chapter: EXPERIENCE[6].chapter,
-    scene: EXPERIENCE[6].scene,
-    sceneTitle: EXPERIENCE[6].sceneTitle,
-    kicker: EXPERIENCE[6].kicker,
-    visual: EXPERIENCE[6].visual,
-    icon: EXPERIENCE[6].icon,
-    reaction: EXPERIENCE[6].reaction,
+    chapter: EXPERIENCE[5].chapter,
+    scene: EXPERIENCE[5].scene,
+    sceneTitle: EXPERIENCE[5].sceneTitle,
+    kicker: EXPERIENCE[5].kicker,
+    visual: EXPERIENCE[5].visual,
+    icon: EXPERIENCE[5].icon,
+    reaction: EXPERIENCE[5].reaction,
   },
-  // Q5: searchMethods
+  // Q3: searchMethods
   {
-    id: 7,
-    questionNumber: 4,
+    id: 6,
+    questionNumber: 3,
     name: 'searchMethods',
     type: 'checkbox',
-    label: EXPERIENCE[7].title,
-    sublabel: EXPERIENCE[7].helper,
+    label: EXPERIENCE[6].title,
+    sublabel: EXPERIENCE[6].helper,
     options: [
       'LinkedIn Easy Apply',
       'Company Career Portals (Direct ATS)',
@@ -324,21 +294,21 @@ export const RAW_STEPS = [
       'Vendors / Staffing Agencies': '💼',
     },
     required: true,
-    chapter: EXPERIENCE[7].chapter,
-    scene: EXPERIENCE[7].scene,
-    sceneTitle: EXPERIENCE[7].sceneTitle,
-    kicker: EXPERIENCE[7].kicker,
-    visual: EXPERIENCE[7].visual,
-    icon: EXPERIENCE[7].icon,
+    chapter: EXPERIENCE[6].chapter,
+    scene: EXPERIENCE[6].scene,
+    sceneTitle: EXPERIENCE[6].sceneTitle,
+    kicker: EXPERIENCE[6].kicker,
+    visual: EXPERIENCE[6].visual,
+    icon: EXPERIENCE[6].icon,
   },
-  // Q5: externalHelp (Consultancies & External Support)
+  // Q4: externalHelp (Consultancies & External Support)
   {
-    id: 8,
-    questionNumber: 5,
+    id: 7,
+    questionNumber: 4,
     name: 'externalHelp',
     type: 'radio',
-    label: EXPERIENCE[8].title,
-    sublabel: EXPERIENCE[8].helper,
+    label: EXPERIENCE[7].title,
+    sublabel: EXPERIENCE[7].helper,
     options: [
       'No — 100% Solo (Applying & networking on my own) 🚶',
       'Yes — Freelancing / Independent Contractor / Direct Client Gigs 💻',
@@ -353,9 +323,25 @@ export const RAW_STEPS = [
       'Yes — W2 Staffing / Placement Agency 💼': '💼',
       'Yes — Resume Writer / Career Coach / Interview Prep Service 🎯': '🎯',
     },
-    reaction: EXPERIENCE[8].reaction,
+    reaction: EXPERIENCE[7].reaction,
     required: true,
     autoAdvance: true,
+    chapter: EXPERIENCE[7].chapter,
+    scene: EXPERIENCE[7].scene,
+    sceneTitle: EXPERIENCE[7].sceneTitle,
+    kicker: EXPERIENCE[7].kicker,
+    visual: EXPERIENCE[7].visual,
+    icon: EXPERIENCE[7].icon,
+  },
+  // Q5: outreach & referralsMonth
+  {
+    id: 8,
+    questionNumber: 5,
+    name: 'outreach',
+    type: 'outreach-referral',
+    label: EXPERIENCE[8].title,
+    sublabel: EXPERIENCE[8].helper,
+    required: true,
     chapter: EXPERIENCE[8].chapter,
     scene: EXPERIENCE[8].scene,
     sceneTitle: EXPERIENCE[8].sceneTitle,
@@ -363,12 +349,12 @@ export const RAW_STEPS = [
     visual: EXPERIENCE[8].visual,
     icon: EXPERIENCE[8].icon,
   },
-  // Q6: outreach & referralsMonth
+  // Q6: funnel90d (8-Stage Funnel Grid)
   {
     id: 9,
     questionNumber: 6,
-    name: 'outreach',
-    type: 'outreach-referral',
+    name: 'funnel90d',
+    type: 'funnel-grid',
     label: EXPERIENCE[9].title,
     sublabel: EXPERIENCE[9].helper,
     required: true,
@@ -379,30 +365,14 @@ export const RAW_STEPS = [
     visual: EXPERIENCE[9].visual,
     icon: EXPERIENCE[9].icon,
   },
-  // Q7: funnel90d (8-Stage Funnel Grid)
+  // Q7: alreadyTried (Past Optimization Attempts)
   {
     id: 10,
     questionNumber: 7,
-    name: 'funnel90d',
-    type: 'funnel-grid',
-    label: EXPERIENCE[10].title,
-    sublabel: EXPERIENCE[10].helper,
-    required: true,
-    chapter: EXPERIENCE[10].chapter,
-    scene: EXPERIENCE[10].scene,
-    sceneTitle: EXPERIENCE[10].sceneTitle,
-    kicker: EXPERIENCE[10].kicker,
-    visual: EXPERIENCE[10].visual,
-    icon: EXPERIENCE[10].icon,
-  },
-  // Q8: alreadyTried (Past Optimization Attempts)
-  {
-    id: 11,
-    questionNumber: 8,
     name: 'alreadyTried',
     type: 'checkbox',
-    label: EXPERIENCE[11].title,
-    sublabel: EXPERIENCE[11].helper,
+    label: EXPERIENCE[10].title,
+    sublabel: EXPERIENCE[10].helper,
     options: [
       'Rewrote resume for ATS',
       'Optimized LinkedIn profile',
@@ -420,22 +390,22 @@ export const RAW_STEPS = [
       'Nothing structured yet': '🌱',
     },
     required: true,
-    chapter: EXPERIENCE[11].chapter,
-    scene: EXPERIENCE[11].scene,
-    sceneTitle: EXPERIENCE[11].sceneTitle,
-    kicker: EXPERIENCE[11].kicker,
-    visual: EXPERIENCE[11].visual,
-    icon: EXPERIENCE[11].icon,
+    chapter: EXPERIENCE[10].chapter,
+    scene: EXPERIENCE[10].scene,
+    sceneTitle: EXPERIENCE[10].sceneTitle,
+    kicker: EXPERIENCE[10].kicker,
+    visual: EXPERIENCE[10].visual,
+    icon: EXPERIENCE[10].icon,
   },
-  // Q9: frustration / biggestProblem (Merged Final Step)
+  // Q8: frustration / biggestProblem (Merged Final Step)
   {
-    id: 12,
-    questionNumber: 9,
+    id: 11,
+    questionNumber: 8,
     name: 'frustration',
     type: 'frustration-custom',
     isSubmitStep: true,
-    label: EXPERIENCE[12].title,
-    sublabel: EXPERIENCE[12].helper,
+    label: EXPERIENCE[11].title,
+    sublabel: EXPERIENCE[11].helper,
     options: [
       'I apply to lots of jobs, but almost nobody calls me back',
       "Recruiters call me, but I don't reach technical interviews",
@@ -451,13 +421,13 @@ export const RAW_STEPS = [
       "I rely on a consultancy or don't have a clear daily plan": '🧭',
     },
     required: true,
-    chapter: EXPERIENCE[12].chapter,
-    scene: EXPERIENCE[12].scene,
-    sceneTitle: EXPERIENCE[12].sceneTitle,
-    kicker: EXPERIENCE[12].kicker,
-    visual: EXPERIENCE[12].visual,
-    icon: EXPERIENCE[12].icon,
-    reaction: EXPERIENCE[12].reaction,
+    chapter: EXPERIENCE[11].chapter,
+    scene: EXPERIENCE[11].scene,
+    sceneTitle: EXPERIENCE[11].sceneTitle,
+    kicker: EXPERIENCE[11].kicker,
+    visual: EXPERIENCE[11].visual,
+    icon: EXPERIENCE[11].icon,
+    reaction: EXPERIENCE[11].reaction,
   },
 ]
 
@@ -473,7 +443,6 @@ export const SEMANTIC_REGISTRY = {
   location: { field: 'location', semanticKey: 'search_parameter_location', answerType: 'category' },
   targetRole: { field: 'targetRole', semanticKey: 'target_job_title', answerType: 'text' },
   experience: { field: 'experience', semanticKey: 'candidate_experience_tier', answerType: 'category' },
-  apps30d: { field: 'apps30d', semanticKey: 'applications_submitted_30_days', answerType: 'count' },
   targetedMatchPct: { field: 'targetedMatchPct', semanticKey: 'targeted_application_percentage', answerType: 'category' },
   searchMethods: { field: 'searchMethods', semanticKey: 'job_search_channels', answerType: 'multi_select' },
   externalHelp: { field: 'externalHelp', semanticKey: 'external_consultancy_support', answerType: 'category' },
