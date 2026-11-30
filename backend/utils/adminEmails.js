@@ -113,8 +113,16 @@ export async function sendResendEmail({
   }
 }
 
+export function resolvePublicFrontendUrl() {
+  const envUrl = (process.env.PUBLIC_REPORT_URL || process.env.FRONTEND_URL || '').trim()
+  if (!envUrl || /localhost|127\.0\.0\.1|carrer-gps-asessment\.onrender\.com/i.test(envUrl)) {
+    return 'https://carrer-gps-asess.onrender.com'
+  }
+  return envUrl.replace(/\/+$/, '')
+}
+
 function extractReportMeta(user, aiReport, settings = {}) {
-  const frontendBase = (process.env.FRONTEND_URL || 'https://carrer-gps-asessment.onrender.com').replace(/\/+$/, '')
+  const frontendBase = resolvePublicFrontendUrl()
   const reportUrl = `${frontendBase}/report/${user._id}`
   const candidateName =
     user.resumeJson?.candidate?.name ||

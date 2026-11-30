@@ -18,7 +18,7 @@ export const EXPERIENCE = {
     sceneTitle: 'Resume Inspection',
     chapter: 'Setup & Digital Coordinates',
     kicker: 'INITIAL SETUP',
-    title: "First things first — upload your current resume.",
+    title: "upload your current resume.",
     helper: 'We review your work history, skills, and contact info in seconds.',
     visual: 'resume-scanner',
     icon: '📄',

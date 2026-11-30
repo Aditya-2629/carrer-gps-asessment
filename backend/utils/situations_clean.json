@@ -314,8 +314,8 @@
     "Phase": "Phase 1",
     "Sharp Diagnosis (What Candidate Feels)": "You spend hours applying to big-brand LinkedIn jobs posted 2 weeks ago and never hear back.",
     "Hidden Root Cause (Why It Fails)": "By day 3, recruiters already have 15-20 qualified candidates in screen—late applicants are rarely opened.",
-    "High-ROI Actionable Fix (Zero Fluff)": "Enforce the '< 24 Hours Freshness Rule' using LinkedIn `f_TPR=r86400` and Google `past 24h` ATS queries.",
-    "Detailed Concrete Example / Script / Rewrite": "Bookmark URL with `&f_TPR=r86400` (last 24h) or `&f_TPR=r43200` (last 12h) and apply before 11 AM local company time.",
+    "High-ROI Actionable Fix (Zero Fluff)": "Apply through multi-portal distribution (Company Career Portals + LinkedIn + Dice + Monster + CareerBuilder) and tailor top skills with JDC (Job Description Copying).",
+    "Detailed Concrete Example / Script / Rewrite": "Multi-portal routine: Bookmark target company career portals, Dice, and Monster; copy JD keywords directly into work bullets before applying.",
     "Exit Metric / KPI": "3x higher callback per 100 apps"
   }
 ]

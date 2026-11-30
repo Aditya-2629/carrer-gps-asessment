@@ -129,7 +129,7 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
         action: 'Submit 10 customized applications directly via company ATS portals with tailored cover notes instead of Easy Apply blasts.',
         steps: [
           'Stop submitting quick one-click Easy Apply applications and redirect 70% of outbound volume to direct corporate ATS portals.',
-          'Submit 10 customized applications directly through company career portals within 24 hours of job postings going live.',
+          'Submit 10 customized applications directly through company career portals, Dice, and Monster using JDC keyword tailoring.',
           'Send 5 concise, 50-word direct messages to hiring managers referencing the specific job requisition ID and your core domain expertise.'
         ],
         deliverable: '10 documented applications logged with timestamped URLs.',
