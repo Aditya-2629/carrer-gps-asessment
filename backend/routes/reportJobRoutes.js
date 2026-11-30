@@ -183,7 +183,7 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
       }
 
       if (activeCatchPromise) {
-        pushEvent(job, 'market_benchmarking', `Benchmarking live Market JDs for ${targetRole}…`, 'market')
+        pushEvent(job, 'market_benchmarking', `Comparing your profile against 90+ live market JDs for ${targetRole}…`, 'market')
         await job.save().catch(() => {})
         try {
           // 50s safety timeout so jobs never hang indefinitely

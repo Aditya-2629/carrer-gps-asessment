@@ -408,7 +408,21 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
           />
         )}
         {step.type === 'input' && step.name !== 'location' && (
-          <TextInput value={currentValue} onChange={handleValue} error={error} step={step} onNext={handleNext} />
+          <>
+            <TextInput value={currentValue} onChange={handleValue} error={error} step={step} onNext={handleNext} />
+            {step.name === 'linkedin' && (
+              <div className="flex flex-wrap items-center gap-2 mt-3">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium bg-emerald-50 dark:bg-[#102419] text-[#15803D] dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-500/30 shadow-2xs">
+                  <CheckCircle size={13} weight="fill" className="text-[#15803D] dark:text-emerald-400 shrink-0" />
+                  <span>Checked on 100+ LinkedIn Parameters</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium bg-emerald-50 dark:bg-[#102419] text-[#15803D] dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-500/30 shadow-2xs">
+                  <CheckCircle size={13} weight="fill" className="text-[#15803D] dark:text-emerald-400 shrink-0" />
+                  <span>Recruiter Search &amp; Resume Sync Check</span>
+                </span>
+              </div>
+            )}
+          </>
         )}
         {step.type === 'textarea' && (
           <TextareaInput value={currentValue} onChange={handleValue} error={error} step={step} />
