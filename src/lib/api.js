@@ -568,6 +568,7 @@ export function normalizeReportData(data) {
     easyApplyPct: data.easyApplyPct ?? data.funnel_diagnosis?.easyApplyPct ?? null,
     longApplyPct: data.longApplyPct ?? data.funnel_diagnosis?.longApplyPct ?? null,
     easyApplyTrap: data.easyApplyTrap ?? data.funnel_diagnosis?.easyApplyTrap ?? null,
+    writingQualityAudit: data.writingQualityAudit ?? data.dashboard?.writingQualityAudit ?? data.resume_agent?.writingQualityAudit ?? data.resume_agent?.dashboard?.writingQualityAudit ?? null,
   }
 }
 

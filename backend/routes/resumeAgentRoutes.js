@@ -243,7 +243,7 @@ router.post('/confirm-metric', userSessionGuard, async (req, res) => {
 
     // 2. Fast Single-Bullet LLM Regeneration
     const systemPrompt = `You are a senior technical recruiter and executive resume writer.
-Your job is to rewrite a single resume bullet point by incorporating the candidate's confirmed metric into a powerful Google XYZ / 5-Part formula:
+Your job is to rewrite a single resume bullet point by incorporating the candidate's confirmed metric into a powerful STAR Method (Situation, Task, Action, Result) flow:
 [Active Ownership Verb] + [Hard Skill / Mechanism] + [Collaboration / Scope] + [Confirmed Metric] + [Measurable Business Outcome].
 
 STRICT CONSTRAINTS:
@@ -316,7 +316,7 @@ Write the single 18-32 word publication-ready bullet now.`
     }
 
     if (!whyItWorks) {
-      whyItWorks = `Restructured into verified Google XYZ format incorporating candidate-confirmed metric of ${metricCalc.confirmedMetric} with measurable outcome.`
+      whyItWorks = `Restructured into verified STAR Method format incorporating candidate-confirmed metric of ${metricCalc.confirmedMetric} with measurable outcome.`
     }
 
     // 4. Sanitize and validate via replaceUnverifiedNumericTokens with candidate-confirmed status

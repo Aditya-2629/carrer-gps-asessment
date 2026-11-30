@@ -313,7 +313,7 @@ export async function sendCandidatePreviewEmail({ user, aiReport, settings = {} 
         </tr>
       </table>
       <p style="margin:0 0 18px;font-size:14px;line-height:1.6;color:#334155;">
-        Your <strong>Preview Report PDF</strong> is attached to this email. Your full Google XYZ bullet rewrites, 30/60/90-day execution roadmap, and updated ATS <code>.docx</code> resume unlock during your free 1:1 strategy call.
+        Your <strong>Preview Report PDF</strong> is attached to this email. Your full STAR Method bullet rewrites, 30/60/90-day execution roadmap, and updated ATS <code>.docx</code> resume unlock during your free 1:1 strategy call.
       </p>
       <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:8px 0 16px;">
         <tr>
@@ -408,7 +408,7 @@ export async function sendCandidateUnlockedEmail({ user, aiReport, settings = {}
             <div style="font-size:12px;font-weight:700;color:#15803D;text-transform:uppercase;">Career Health Score</div>
             <div style="font-size:22px;font-weight:800;color:#0F172A;margin-top:2px;">${meta.scoreVal}/100</div>
             <div style="font-size:13px;color:#334155;margin-top:6px;">
-              Included: All Google XYZ bullet rewrites, full LinkedIn Studio SEO, 7-Day &amp; 30/60/90 roadmap${docxBuffer ? ', and your updated ATS resume' : ''}.
+              Included: All STAR Method bullet rewrites, full LinkedIn Studio SEO, 7-Day &amp; 30/60/90 roadmap${docxBuffer ? ', and your updated ATS resume' : ''}.
             </div>
           </td>
         </tr>
@@ -455,7 +455,7 @@ export async function sendCandidateUnlockedEmail({ user, aiReport, settings = {}
     includeReport
       ? `Your complete Crafture Career GPS Report for ${meta.targetRole} (Career Health Score: ${meta.scoreVal}/100) is now 100% unlocked!`
       : `Your tailored ATS resume for ${meta.targetRole} is attached!`,
-    includeReport ? 'Included: All Google XYZ bullet rewrites, full LinkedIn Studio SEO, 7-Day & 30/60/90 roadmap.' : '',
+    includeReport ? 'Included: All STAR Method bullet rewrites, full LinkedIn Studio SEO, 7-Day & 30/60/90 roadmap.' : '',
     includeReport ? '' : '',
     includeReport ? `View Full Interactive Report -> ${meta.reportUrl}` : '',
     '',

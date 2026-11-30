@@ -31,7 +31,7 @@ export const CAREER_GPS_PHASES = {
     number: 1,
     name: 'Resume → Screening Call',
     key: 'phase_1_resume_screening',
-    objective: 'Establish ATS keyword alignment, quantified Google XYZ achievements, and escape the Easy Apply trap (>=60% Long/Direct) to generate 36+ recruiter screening calls in 90 days.',
+    objective: 'Establish ATS keyword alignment, quantified STAR Method achievements, and escape the Easy Apply trap (>=60% Long/Direct) to generate 36+ recruiter screening calls in 90 days.',
     benchmark: 'Calls (90d) >= 36, Target Apps ~4,000+, ATS >= 75-80, Long/Direct >= 60%',
     typicalBottlenecks: [
       'Calls (90d) < 36 due to missing high-frequency market keywords',
@@ -40,7 +40,7 @@ export const CAREER_GPS_PHASES = {
     ],
     tacticalFixes: [
       'Single-column linear ATS layout with high-frequency market skill alignment',
-      'Google XYZ metric structure: Accomplished [X], measured by [Y], by doing [Z]',
+      'STAR Method metric structure: Situation, Task, Action, Result with clear numbers and outcomes',
       'Shift application mix to 60-75% Long/Direct company portals + targeted referral outreach',
     ],
   },
@@ -246,7 +246,7 @@ export function getCraftureFaqContext(query = '') {
   if (/\b(phase|framework|journey|6 phases|choke point|pipeline|leak)\b/i.test(q)) {
     snippets.push(`
 [CRAFTURE 6-PHASE CAREER GPS FRAMEWORK]
-- Phase 1: Resume → Application Readiness (ATS architecture, linear typography, Google XYZ bullets)
+- Phase 1: Resume → Application Readiness (ATS architecture, linear typography, STAR Method bullets)
 - Phase 2: Application → Screening Call (Velocity, warm alumni referrals, 50-word InMail to team leads)
 - Phase 3: Screening Call → Technical / Role Interview (90-sec executive pitch, experience substantiation)
 - Phase 4: First Interview → Subsequent / Final Rounds (STAR format, architectural trade-offs, proof artifacts)

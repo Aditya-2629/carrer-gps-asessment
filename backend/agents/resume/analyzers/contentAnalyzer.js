@@ -12,6 +12,8 @@
  * - NO LLM calls.
  */
 
+import { computeWritingQualityAudit } from '../signals/precomputedSignals.js'
+
 export const CONTENT_ANALYZER_VERSION = '1.0'
 
 // Vague action verbs that carry little signal without context
@@ -178,10 +180,13 @@ export function analyzeContent(resumeFacts, signals, canonicalResume) {
     })
   }
 
+  const writingQualityAudit = computeWritingQualityAudit(canonicalResume)
+
   return {
     version: CONTENT_ANALYZER_VERSION,
     observations,
     evidence,
+    writingQualityAudit,
   }
 }
 

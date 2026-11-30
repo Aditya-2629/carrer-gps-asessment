@@ -12,7 +12,7 @@
  *
  * Injects a structured "Deterministic Pre-Audit Dossier" into ONE strong
  * recruiter-level reasoning call focused strictly on high-conviction diagnosis,
- * prioritization, full 5-part Google XYZ rewrites with calibrated metrics, and recruiter synthesis.
+ * prioritization, full STAR Method (Situation, Task, Action, Result) rewrites with calibrated metrics, and recruiter synthesis.
  */
 
 import crypto from 'crypto'
@@ -701,8 +701,8 @@ Generate 5 to 7 high-conviction issues in the "issues" array that deeply diagnos
 
 2. Vague / Unquantified Impact & Seniority Upgrade:
    - Flag bullets that undercut senior positioning or lack tangible operational impact.
-   - Rewrite them into punchy, executive-grade engineering bullets following the Google XYZ standard:
-     "Accomplished [X], evidenced by [Y], by executing [Z]."
+   - Rewrite them into punchy, executive-grade engineering bullets following the STAR Method standard (Situation, Task, Action, Result):
+     "Accomplished [Result] in [Situation/Task] by executing [Action with exact tools]."
    - CRITICAL 5-PART RESUME PLAYBOOK MANDATE (18–32 WORDS, ZERO PLACEHOLDERS):
      * ZERO INVENTED NUMBERS MANDATE: Strictly PROHIBIT inventing synthetic percentages (e.g. 22%, 18%, 35%, 24%), hours saved (e.g. 15+ hours), uptime (e.g. 99.9%), or user counts not explicitly stated in the source resume bullet. Any unverified number is considered a hallucination and is strictly banned.
      * SELECTIVE INJECTION RULE: PRESERVE verified metrics verbatim! If a candidate bullet already contains a verified metric (e.g. 25%, 30+ queries, $2M, 3x, 100,000+ users, 2.5 seconds), PRESERVE that exact metric and outcome! Do NOT inject a synthetic metric on top of it — only tighten its action verb, technical mechanism, and structure.
@@ -810,11 +810,11 @@ Compare candidate resume phrasing against TARGET JOB DESCRIPTION and marketEvide
 ==================================================
 5. PER-BULLET AUDIT UPGRADES ("bulletUpgrades")
 ==================================================
-In addition to the 5 to 7 primary issues, systematically audit and rewrite EVERY weak, unquantified, passive, or responsibility-only bullet point across the candidate's experience and flagship projects (do NOT cap at 8 — every unquantified or weak bullet in the resume must receive a Google XYZ rewrite in "bulletUpgrades").
-Provide a clean critique and Google XYZ rewrite for each in the "bulletUpgrades" array:
+In addition to the 5 to 7 primary issues, systematically audit and rewrite EVERY weak, unquantified, passive, or responsibility-only bullet point across the candidate's experience and flagship projects (do NOT cap at 8 — every unquantified or weak bullet in the resume must receive a STAR Method rewrite in "bulletUpgrades").
+Provide a clean critique and STAR Method rewrite for each in the "bulletUpgrades" array:
 - Set "status": "warn" (or "fix").
 - Set "reason": A specific 1-sentence recruiter critique of why this bullet is weak or unquantified.
-- Set "rewrittenText": Complete Google XYZ rewrite (18–32 words) with strong action verb, verified skills, and concrete qualitative or verified outcome. STRICTLY NO invented numbers (zero 22%, 18%, 35%, 15+ hrs), NO lazy suffix appends, and NO [ADD: ...] placeholders.
+- Set "rewrittenText": Complete STAR Method rewrite (18–32 words) with strong action verb, verified skills, and concrete qualitative or verified outcome. STRICTLY NO invented numbers (zero 22%, 18%, 35%, 15+ hrs), NO lazy suffix appends, and NO [ADD: ...] placeholders.
 
 ==================================================
 6. PROFESSIONAL SUMMARY AUDIT & REWRITE MANDATE ("summaryOptimization")
@@ -1646,7 +1646,7 @@ export async function executeModeC({
           diagnosis: `The bullet highlights engineering effort without specifying measurable results or scale.`,
           whyItMatters: 'Hiring managers prioritize bullets with concrete results and system impact.',
           recommendation: 'Add metrics or outcomes detailing the impact (e.g. latency, users, throughput, or team efficiency).',
-          correctedText: ResumeAgentValidator.buildGoogleXYZRewrite(text),
+          correctedText: ResumeAgentValidator.buildStarMethodRewrite(text),
           metricDiscoveryQuestions: ['What were the measurable outcomes or scale of this work?'],
           correctionType: 'rewrite',
           confidence: 0.94,
@@ -1779,7 +1779,7 @@ export async function executeModeC({
 
           const runBatchChunk = async (chunkBullets, chunkIdx) => {
             const batchPrompt = `You are a Principal Technical Recruiter and Executive Resume Architect.
-For each candidate bullet below, generate a distinct, high-impact Google XYZ rewrite (Accomplished [X] measured by [Y] by doing [Z], 18-30 words) tailored to the bullet's ACTUAL tools, domain, and company.
+For each candidate bullet below, generate a distinct, high-impact STAR Method rewrite (Situation, Task, Action, Result, 18-30 words) tailored to the bullet's ACTUAL tools, domain, and company.
 TARGET ROLE: ${effectiveRole}
 CANDIDATE STACK: ${(canonicalResume.skills || []).slice(0, 10).join(', ')}
 ${alreadyUsedList ? `ALREADY USED METRICS IN THIS RESUME (DO NOT REUSE ANY OF THESE NUMBERS OR METRIC TYPES): ${alreadyUsedList}` : ''}
@@ -1952,7 +1952,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
             }
           }
 
-          // Complete XYZ fallback only for any bullet that missed LLM generation (zero 1-word swaps!)
+          // Complete STAR Method fallback only for any bullet that missed LLM generation (zero 1-word swaps!)
           for (const b of unrewrittenBullets) {
             if (!rewrittenBulletIds.has(b.bulletId)) {
               const orig = b.originalText || bulletMap.get(b.bulletId) || ''
@@ -2049,7 +2049,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
           console.log(`[ModeC] Bullet repetition detector flagged ${repResult.repairTargets.length} bullets for targeted repair.`)
           const repairPrompt = `You are a Principal Technical Recruiter and Executive Resume Architect.
 The following candidate bullets contain repetitive opening verbs, duplicate metrics, or repeated boilerplate clauses across the resume.
-Rewrite each bullet completely from scratch following the Google XYZ formula (18–30 words) with maximum linguistic diversity.
+Rewrite each bullet completely from scratch following the STAR Method formula (18–30 words) with maximum linguistic diversity.
 
 TARGET ROLE: ${effectiveRole}
 CANDIDATE STACK: ${(canonicalResume.skills || []).slice(0, 10).join(', ')}

@@ -72,7 +72,7 @@ function normalizeThreeStepPriorityActions(actions = [], fallbackActions = []) {
 
     const fbSteps = Array.isArray(fb.steps) && fb.steps.length >= 3 ? fb.steps : [
       'Audit your current assets against domain standards and target job descriptions.',
-      'Implement concrete changes using verified production metrics and Google XYZ syntax.',
+      'Implement concrete changes using verified production metrics and the STAR Method (Situation, Task, Action, Result).',
       'Review output against target criteria and track stage conversion velocity.'
     ]
 
@@ -417,13 +417,13 @@ OUTPUT JSON SCHEMA:
       "title": "Action title (e.g. Quantify Top 5 Resume Bullets with Domain Metric Proof)",
       "category": "Resume Achievement Calibration",
       "whyItMatters": "Recruiters scan applications in under 10 seconds...",
-      "whatToDo": "Rewrite top 5 achievement bullets using Google XYZ syntax...",
+      "whatToDo": "Rewrite top 5 achievement bullets using STAR Method (Situation, Task, Action, Result)...",
       "steps": [
         "Concrete step 1 naming exact tools, metrics, or execution steps (20-35 words)",
         "Concrete step 2 (20-35 words)",
         "Concrete step 3 (20-35 words)"
       ],
-      "resourceTool": "Crafture XYZ Achievement Formatter",
+      "resourceTool": "Crafture STAR Achievement Formatter",
       "duration": "2–3 hours",
       "successMetric": "100% of top role bullets contain verified hard numbers"
     }

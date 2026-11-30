@@ -121,7 +121,7 @@ function renderInlineFormatting(str) {
 }
 
 /**
- * Detects if a text block contains a bullet rewrite with Original Bullet and Optimized Google XYZ Bullet
+ * Detects if a text block contains a bullet rewrite with Original Bullet and Optimized STAR Method Bullet
  */
 function tryParseBulletDiff(text) {
   if (!text) return null
@@ -143,14 +143,14 @@ function tryParseBulletDiff(text) {
     }
   }
 
-  // Format 2: Agent synthesis format with Original Bullet and Optimized Google XYZ Bullet
+  // Format 2: Agent synthesis format with Original Bullet and Optimized STAR Method Bullet
   const hasOriginal = /(?:\*\*Original Bullet\*\*|Original Bullet:)/i.test(text)
-  const hasOptimized = /(?:\*\*Optimized (?:Google )?XYZ Bullet\*\*|Optimized Bullet:)/i.test(text)
+  const hasOptimized = /(?:\*\*Optimized (?:Google )?(?:XYZ|STAR(?: Method)?) Bullet\*\*|Optimized Bullet:)/i.test(text)
 
   if (hasOriginal && hasOptimized) {
     const beforeMatch = text.match(/(?:\*\*Original Bullet\*\*|Original Bullet:)\s*[:\n-]*\s*([^\n*#]+)/i)
-    const codeBlockMatch = text.match(/(?:\*\*Optimized (?:Google )?XYZ Bullet\*\*|Optimized Bullet:)\s*[:\n-]*\s*```(?:text)?\s*([\s\S]*?)```/i)
-    const plainAfterMatch = text.match(/(?:\*\*Optimized (?:Google )?XYZ Bullet\*\*|Optimized Bullet:)\s*[:\n-]*\s*([^\n*#]+)/i)
+    const codeBlockMatch = text.match(/(?:\*\*Optimized (?:Google )?(?:XYZ|STAR(?: Method)?) Bullet\*\*|Optimized Bullet:)\s*[:\n-]*\s*```(?:text)?\s*([\s\S]*?)```/i)
+    const plainAfterMatch = text.match(/(?:\*\*Optimized (?:Google )?(?:XYZ|STAR(?: Method)?) Bullet\*\*|Optimized Bullet:)\s*[:\n-]*\s*([^\n*#]+)/i)
     const kwMatch = text.match(/(?:\*\*Weaved Market Keywords\*\*|Weaved Market Keywords:)\s*[:\n-]*\s*([^\n*#]+)/i)
     const impactMatch = text.match(/(?:\*\*Impact Metric Calibration\*\*|Impact Metric Calibration:)\s*[:\n-]*\s*([^\n*#]+)/i)
 
@@ -682,8 +682,8 @@ export default function ReportChatbot({ hideLauncher = false }) {
         id: 'bullet',
         label: shortCompany ? `✍️ Rewrite ${shortCompany} bullet` : '✍️ Rewrite top impact bullet',
         prompt: latestCompany
-          ? `Rewrite my weakest resume bullet at ${latestCompany} with stronger Google XYZ impact metrics.`
-          : 'Rewrite my weakest resume bullet with stronger Google XYZ impact metrics.',
+          ? `Rewrite my weakest resume bullet at ${latestCompany} with stronger STAR Method impact metrics.`
+          : 'Rewrite my weakest resume bullet with stronger STAR Method impact metrics.',
       },
       {
         id: 'interview',
@@ -731,12 +731,12 @@ export default function ReportChatbot({ hideLauncher = false }) {
 
       // Dynamic Contextual Follow-Up Suggestions Lifecycle
       const q = question.toLowerCase()
-      if (/bullet|rewrite|impact|quantif|xyz/i.test(q)) {
+      if (/bullet|rewrite|impact|quantif|xyz|star/i.test(q)) {
         setFollowUpChips([
           {
             id: 'rewrite-another',
             label: '✍️ Rewrite another bullet',
-            prompt: 'Show me my second weakest resume bullet point and rewrite it with Google XYZ metrics.',
+            prompt: 'Show me my second weakest resume bullet point and rewrite it with STAR Method metrics.',
           },
           {
             id: 'mock-drill',
@@ -775,7 +775,7 @@ export default function ReportChatbot({ hideLauncher = false }) {
           {
             id: 'rewrite-bullet-choke',
             label: '✍️ Rewrite top impact bullet',
-            prompt: 'Rewrite my weakest resume bullet with stronger Google XYZ impact metrics.',
+            prompt: 'Rewrite my weakest resume bullet with stronger STAR Method impact metrics.',
           },
           {
             id: 'plan-choke',

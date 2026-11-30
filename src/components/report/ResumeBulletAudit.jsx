@@ -355,7 +355,7 @@ export default function ResumeBulletAudit({
         emotion: item.verdict === 'helping' ? GUIDE_EMOTIONS.VICTORY : GUIDE_EMOTIONS.ALERT,
         headline: item.verdict === 'helping'
           ? `Helping line: Strong technical action and verified scale.`
-          : `Hurting line: ${item.critique || 'Lacks quantified metric or Google XYZ outcome structure.'}`,
+          : `Hurting line: ${item.critique || 'Lacks quantified metric or STAR Method outcome structure.'}`,
         metricChip: item.verdict === 'helping' ? '🟢 Helping Bullet' : '🔴 Hurting Bullet',
       })
     }
@@ -375,7 +375,7 @@ export default function ResumeBulletAudit({
         emotion: item.verdict === 'helping' ? GUIDE_EMOTIONS.VICTORY : GUIDE_EMOTIONS.ALERT,
         headline: item.verdict === 'helping'
           ? `Helping line: Strong technical action and verified scale.`
-          : `Hurting line: ${item.critique || 'Lacks quantified metric or Google XYZ outcome structure.'}`,
+          : `Hurting line: ${item.critique || 'Lacks quantified metric or STAR Method outcome structure.'}`,
         metricChip: item.verdict === 'helping' ? '🟢 Helping Bullet' : '🔴 Hurting Bullet',
       })
     }, 180)

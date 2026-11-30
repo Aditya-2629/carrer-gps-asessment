@@ -1211,6 +1211,25 @@ export async function generateReportBundle(params = {}, options = {}) {
     }
   }
 
+  // Ensure writingQualityAudit is mirrored across canonical keys
+  const writingQualityAudit =
+    report.resume_agent?.dashboard?.writingQualityAudit ||
+    report.dashboard?.writingQualityAudit ||
+    report.writingQualityAudit ||
+    null
+  if (writingQualityAudit) {
+    report.writingQualityAudit = writingQualityAudit
+    if (report.resume_agent) {
+      report.resume_agent.writingQualityAudit = writingQualityAudit
+      if (report.resume_agent.dashboard) {
+        report.resume_agent.dashboard.writingQualityAudit = writingQualityAudit
+      }
+    }
+    if (report.dashboard) {
+      report.dashboard.writingQualityAudit = writingQualityAudit
+    }
+  }
+
   if (liveLinkedinData || user?.linkedinData) {
     report.linkedin_json = liveLinkedinData || user?.linkedinData
   }

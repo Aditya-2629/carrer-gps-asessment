@@ -35,7 +35,7 @@ Score the report across 7 Weighted Quality Dimensions (Total 100):
    - HEAVILY PENALIZES unverified/invented percentages, fake scale claims, or repetitive canned suffixes (e.g., repeating "~20–35% latency" or "cutting p99 query latency by 32%").
    - Strong qualitative bullets without % MUST score high (>= 12/15) if technical/business impact is clear!
 5. domain_role_relevance (0–15): Strictly level-appropriate and aligned with the candidate's target role and domain.
-6. recruiter_readability (0–10): Scannable, 18–32 words, Google XYZ syntax, zero walls of text.
+6. recruiter_readability (0–10): Scannable, 18–32 words, STAR Method syntax, zero walls of text.
 7. natural_human_writing (0–5): Sounds like a senior engineering peer; zero robotic AI buzzwords ("spearheaded", "leveraged", "synergistic", "cutting-edge", "results-driven", "passionate").
 
 Scoring Guidelines:

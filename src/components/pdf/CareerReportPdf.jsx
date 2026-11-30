@@ -653,7 +653,7 @@ export default function CareerReportPdf({ reportData = {} }) {
     : Array.isArray(reportData?.resume_agent?.priorityActions) && reportData.resume_agent.priorityActions.length > 0
     ? reportData.resume_agent.priorityActions.slice(0, 3)
     : [
-        { priority: 1, title: 'Quantify Experience Bullets', action: 'Restructure top achievement bullets using Google XYZ syntax with hard metrics.', reason: 'Increases recruiter scan velocity and interview conversion.' },
+        { priority: 1, title: 'Quantify Experience Bullets', action: 'Restructure top achievement bullets using STAR Method with hard metrics.', reason: 'Increases recruiter scan velocity and interview conversion.' },
         { priority: 2, title: 'Align Technical Keywords to Market', action: 'Incorporate verified domain tools into both Experience and Skills clusters.', reason: 'Matches recruiter Boolean search strings and ATS filters.' },
         { priority: 3, title: 'Optimize LinkedIn Headline & About', action: 'Deploy proof-first headline and 4-part value narrative to boost inbound recruiter discovery.', reason: 'Improves semantic ranking on LinkedIn Recruiter searches.' },
       ]
@@ -686,7 +686,7 @@ export default function CareerReportPdf({ reportData = {} }) {
         },
         {
           day: 2,
-          title: 'Google XYZ Bullet Overhaul (Phase 2 Recovery)',
+          title: 'STAR Method Bullet Overhaul (Phase 2 Recovery)',
           action: `Rewrite your weakest unquantified work bullets using Accomplished [X] as measured by [Y] by doing [Z] syntax. Anchor each deliverable with scope, throughput, or operational metrics.`,
           deliverable: 'Quantified Core Experience Bullets',
           metricTarget: '100% rewritten bullets with verified KPIs',
@@ -940,7 +940,7 @@ export default function CareerReportPdf({ reportData = {} }) {
         bulletId,
         original,
         rewritten: rewritten.trim(),
-        whyItWorks: b.whyItWorks || b.why || b.reason || b.critique || 'Restructures bullet into verified Google XYZ format: Action + Technical Mechanism + Measurable Impact.',
+        whyItWorks: b.whyItWorks || b.why || b.reason || b.critique || 'Restructures bullet into verified STAR Method format: Situation/Task + Action + Measurable Result.',
         critique: b.critique || b.issue || b.reason || null,
         metricOpportunities: Array.isArray(b.metricOpportunities) ? b.metricOpportunities : [],
         evidenceStatus: b.evidenceStatus || null,
@@ -1802,7 +1802,7 @@ export default function CareerReportPdf({ reportData = {} }) {
             5. SIDE-BY-SIDE BULLET REWRITES
             ───────────────────────────────────────────────────────────── */}
         <View style={styles.sectionTitleRow} minPresenceAhead={90} wrap={false}>
-          <Text style={styles.sectionTitle}>High-Impact Bullet Rewrites (Google XYZ Framework)</Text>
+          <Text style={styles.sectionTitle}>High-Impact Bullet Rewrites (STAR Method Framework)</Text>
           <Text style={styles.sectionTag}>FULL SUITE</Text>
         </View>
 
@@ -1834,7 +1834,7 @@ export default function CareerReportPdf({ reportData = {} }) {
                       CALCULATED IMPACT
                     </Text>
                   )}
-                  <Text style={styles.tagNeutral}>GOOGLE XYZ SYNTAX</Text>
+                  <Text style={styles.tagNeutral}>STAR METHOD SYNTAX</Text>
                 </View>
               </View>
 
@@ -1868,7 +1868,7 @@ export default function CareerReportPdf({ reportData = {} }) {
                   )}
                   <Text style={{ fontSize: 6.8, color: '#166534' }}>
                     <Text style={{ fontFamily: 'Helvetica-Bold', color: '#14532D' }}>Why it works: </Text>
-                    {safeStr(b.whyItWorks || b.why || 'Restructures task description into verified Google XYZ format: Action + Technical Tool + Measurable Outcome.')}
+                    {safeStr(b.whyItWorks || b.why || 'Restructures task description into verified STAR Method format: Situation/Task + Action + Measurable Result.')}
                   </Text>
                 </View>
               )}

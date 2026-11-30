@@ -283,11 +283,12 @@ CRITICAL WORKFLOW & NATURAL SKILL WEAVING RULES
    - Use plain, strong action verbs: built, cut, automated, migrated, engineered, architected, delivered, optimized.
 
 3. ENGINEERING MECHANISM BULLET FORMULA & ZERO-PLACEHOLDER RULE:
-   ENGINEERING MECHANISM BULLET FORMULA:
-   Every rewritten bullet MUST synthesize:
-   1. Architectural Context: What system broke, lacked scale, or needed modernizing?
-   2. Specific Mechanism: What exact library, protocol, indexing strategy, or configuration did you engineer? (e.g. "tuned Redis connection pooling", NOT "optimized database")
-   3. Operational Outcome: Latency reduction, scale handled, release velocity, or verified reliability gain.
+   STAR METHOD (SITUATION, TASK, ACTION, RESULT) BULLET FLOW:
+   Bullet evaluation must check which STAR element is missing (Situation/Task, Action, or Result) and rewrite every weak bullet using natural, plain-English STAR flow:
+   1. Action: Start with a strong action verb (built, engineered, automated, designed, deployed, led).
+   2. Situation / Task Context: Clear problem, architecture challenge, or system bottleneck addressed.
+   3. Tool / Mechanism: Exact technologies, libraries, or methods used.
+   4. Result: Measurable outcome or verified impact (18–30 words, zero AI buzzwords, ready to paste).
    - ZERO-PLACEHOLDER RULE & TWO-LAYER IMPACT CONTRACT: Never output bracketed placeholders like "[ADD: ...]" or "[INSERT METRIC]". In Layer A (rewrittenText / correctedText), generate complete, professional sentences focused on concrete technical mechanisms and qualitative system outcomes without fabricating fake numbers or percentages. In Layer B, provide 2–3 targeted discovery opportunities inside metricOpportunities.
 
 4. 6-SECOND RECRUITER READ:
@@ -790,7 +791,7 @@ Recommendation: "Reduce prominence for tools that are not supported by existing 
 
 GOOD (for unquantified technical bullet):
 Diagnosis: "The bullet describes optimizing database queries with indexing, but omits the measurable performance improvement."
-Recommendation: "Quantify the outcome using the Google X-Y-Z formula by answering: By how much did query execution time or dashboard load latency drop? (e.g., lead with 'Reduced query latency by [X]% by...') while keeping your existing index and caching details."
+Recommendation: "Quantify the outcome using the STAR Method (Situation, Task, Action, Result) by answering: By how much did query execution time or dashboard load latency drop? (e.g., lead with 'Reduced query latency by [X]% by...') while keeping your existing index and caching details."
 
 ==================================================
 16. DASHBOARD & METADATA
@@ -887,7 +888,7 @@ Use this exact structure:
 ==================================================
 Use these as reference for what good output looks like. Do NOT copy these verbatim.
 
---- EXAMPLE: Good correctedText (passive → active, lead with result, Google X-Y-Z) ---
+--- EXAMPLE: Good correctedText (passive → active, lead with result, STAR Method) ---
 ORIGINAL BULLET: "Was responsible for developing the authentication module using JWT and bcrypt."
 correctedText: "Built the authentication module using JWT and bcrypt."
 
@@ -949,7 +950,7 @@ Rules:
   operations), use judgment based on where the candidate's strongest evidence is.
 - NEVER tell a non-IT candidate to "add technical metrics" or compare their resume
   to software-engineering norms. A great teacher bullet and a great engineer bullet
-  follow the same X-Y-Z structure but carry different Y.
+  follow the same STAR structure (Situation/Task, Action, Result) but carry different results.
 
 ==================================================
 21. US MARKET ALIGNMENT (V3.1 - MANDATORY)
