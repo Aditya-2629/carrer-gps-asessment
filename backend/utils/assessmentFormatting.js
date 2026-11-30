@@ -7,7 +7,7 @@ export const VALID_FORM_KEYS = new Set([
   'opportunityType', 'targetRole', 'apps30d', 'appsWeek', 'targetedMatchPct',
   'searchMethods', 'searchStyle', 'externalHelp', 'outreach', 'referralsMonth', 'funnel90d',
   'applications90d', 'recruiterScreens', 'assessments', 'aiInterviews', 'technicalRounds', 'finalRounds', 'offers', 'joiningStatus',
-  'interviews', 'humanScreen', 'DropOffStage', 'biggestChallenge', 'alreadyTried', 'frustration',
+  'interviews', 'humanScreen', 'DropOffStage', 'biggestChallenge', 'biggestProblem', 'alreadyTried', 'frustration',
   'helpNeed', 'visa', 'location', 'experience', 'profileStage',
   'name', 'email', 'phone', 'linkedin', 'linkedinData',
   'searchDuration', 'prepLevel', 'SwitchReason',

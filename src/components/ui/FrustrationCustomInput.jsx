@@ -64,7 +64,7 @@ export default function FrustrationCustomInput({ value, onChange, options = [], 
       {/* Optional Custom Note */}
       <div className="pt-2 border-t border-[var(--border-subtle)]">
         <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1.5">
-          Optional: Add any specific context, frustration, or detail in your own words:
+          Add any extra detail in your own words (Optional):
         </label>
         <textarea
           rows={2}

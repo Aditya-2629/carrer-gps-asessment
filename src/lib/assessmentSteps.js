@@ -1,14 +1,14 @@
-// ─── Career GPS Experience & Assessment Steps (V2 12-Question Schema) ───
+// ─── Career GPS Experience & Assessment Steps (V2 Clean 9-Question Schema) ───
 // Architecture:
-// 1. Initial Setup: Resume Upload + LinkedIn URL
-// 2. 12 Exact V2 Questions incorporating Yash's 6-Phase Framework & 8-Stage 90-Day Funnel.
+// 1. Initial Setup: Resume Upload + LinkedIn URL + Contact Coordinates
+// 2. 9 Focused Questions with auto-detected 90-Day Funnel Diagnostics & Root Cause Analysis.
 
 export const CHAPTERS = [
   { id: 1, number: '00', title: 'Setup & Digital Coordinates', icon: '🎒', subtitle: 'Resume, LinkedIn & Phone', range: [1, 3] },
-  { id: 2, number: '01', title: 'Work Authorization Status', icon: '🎯', subtitle: 'parameter & Visa', range: [4, 4] },
+  { id: 2, number: '01', title: 'Work Authorization Status', icon: '🎯', subtitle: 'Visa & Location Status', range: [4, 4] },
   { id: 3, number: '02', title: 'Search Engine, Sourcing & Support', icon: '⚡', subtitle: 'Volume, Channels & Consultancy', range: [5, 9] },
-  { id: 4, number: '03', title: 'Inside the Hiring Funnel', icon: '🏟️', subtitle: '90-Day Conversion & Stuck Stage', range: [10, 12] },
-  { id: 5, number: '04', title: 'Remediation & Root Cause', icon: '🚀', subtitle: 'Past Attempts & Core Problem', range: [13, 14] },
+  { id: 4, number: '03', title: 'Inside the Hiring Funnel', icon: '🏟️', subtitle: '90-Day Conversion & Rates', range: [10, 10] },
+  { id: 5, number: '04', title: 'Remediation & Root Cause', icon: '🚀', subtitle: 'Past Attempts & Core Problem', range: [11, 12] },
 ]
 
 export const EXPERIENCE = {
@@ -40,53 +40,52 @@ export const EXPERIENCE = {
       default: 'LinkedIn profile linked · Ready for review 🔗',
     },
   },
-  // Question 1
+  // Setup 3
   3: {
+    scene: 'phone-screen',
+    sceneTitle: 'Contact Coordinates',
+    chapter: 'Setup & Digital Coordinates',
+    kicker: 'INITIAL SETUP',
+    title: 'What is your primary contact or WhatsApp number?',
+    helper: 'Auto-detected from your resume — adjust if your WhatsApp number is different.',
+    visual: 'phone-screen',
+    icon: '📱',
+    reaction: {
+      default: 'Contact coordinates verified 📱',
+    },
+  },
+  // Question 1
+  4: {
     questionNumber: 1,
     scene: 'border-checkpoint',
     sceneTitle: 'Work Authorization',
-    chapter: 'Work Authorization & Target Role',
-    kicker: 'QUESTION 1 OF 12',
+    chapter: 'Work Authorization Status',
+    kicker: 'QUESTION 1 OF 9',
     title: 'What is your work authorization status?',
     helper: 'Used strictly to check recruiter visa filters — never lowers your score.',
     visual: 'us-border',
     icon: '🛂',
   },
   // Question 2
-  4: {
-    questionNumber: 2,
-    scene: 'map-search',
-    sceneTitle: 'Target Role & Level',
-    chapter: 'Work Authorization & Target Role',
-    kicker: 'QUESTION 2 OF 12',
-    title: 'What is your target job title?',
-    helper: 'Pre-filled from your resume if found. Adjust your target title and years of experience.',
-    visual: 'map-pins',
-    icon: '🎯',
-    reaction: {
-      default: 'Target role and experience level saved 🎯',
-    },
-  },
-  // Question 3
   5: {
-    questionNumber: 3,
+    questionNumber: 2,
     scene: 'apps',
     sceneTitle: '30-Day Application Pace',
     chapter: 'Search Engine, Sourcing & Support',
-    kicker: 'QUESTION 3 OF 12',
+    kicker: 'QUESTION 2 OF 9',
     title: 'How many job applications have you submitted in the last 30 days?',
     helper: 'Pick a preset or enter your estimated count to check your application pace.',
     visual: 'apps',
     icon: '🚀',
     presets: ['0–5', '10–25', '30–60', '60–120', '150+'],
   },
-  // Question 4
+  // Question 3
   6: {
-    questionNumber: 4,
+    questionNumber: 3,
     scene: 'target-scope',
     sceneTitle: 'Targeting Precision',
     chapter: 'Search Engine, Sourcing & Support',
-    kicker: 'QUESTION 4 OF 12',
+    kicker: 'QUESTION 3 OF 9',
     title: 'Approximately what percentage of those applications closely match your target role and experience?',
     helper: 'High-volume applying to mismatched roles triggers automated ATS filters and skews your conversion signal.',
     visual: 'split-road',
@@ -98,25 +97,25 @@ export const EXPERIENCE = {
       'Under 20% (Applying Everywhere 🎲)': 'Spray & pray pattern detected · High automated rejection risk 🎲',
     },
   },
-  // Question 5
+  // Question 4
   7: {
-    questionNumber: 5,
+    questionNumber: 4,
     scene: 'search-methods',
     sceneTitle: 'Sourcing Channels',
     chapter: 'Search Engine, Sourcing & Support',
-    kicker: 'QUESTION 5 OF 12',
+    kicker: 'QUESTION 4 OF 9',
     title: 'Which methods are you currently using to find opportunities? (Select all that apply)',
     helper: 'Select all channels currently in your job hunt pipeline.',
     visual: 'split-road',
     icon: '🔍',
   },
-  // Question 6
+  // Question 5
   8: {
-    questionNumber: 6,
+    questionNumber: 5,
     scene: 'support-team',
     sceneTitle: 'External Help & Recruiters',
     chapter: 'Search Engine, Sourcing & Support',
-    kicker: 'QUESTION 6 OF 12',
+    kicker: 'QUESTION 5 OF 9',
     title: 'Are you currently using any staffing agency, recruiter, or outside help in your job search?',
     helper: 'Tells us if you are applying on your own, working with recruiters, or using coaching.',
     visual: 'support-team',
@@ -129,83 +128,51 @@ export const EXPERIENCE = {
       'Yes — Resume Writer / Career Coach / Interview Prep Service 🎯': 'Outside coaching and interview prep active 🎯',
     },
   },
-  // Question 7
+  // Question 6
   9: {
-    questionNumber: 7,
+    questionNumber: 6,
     scene: 'outreach',
     sceneTitle: 'Networking & Referral Pace',
     chapter: 'Search Engine, Sourcing & Support',
-    kicker: 'QUESTION 7 OF 12',
+    kicker: 'QUESTION 6 OF 9',
     title: 'How many personalized messages and referral requests do you send?',
     helper: 'Weekly direct outreach to recruiters/managers + monthly internal employee referral asks.',
     visual: 'outreach',
     icon: '🤝',
   },
-  // Question 8
+  // Question 7
   10: {
-    questionNumber: 8,
+    questionNumber: 7,
     scene: 'phone-screen',
     sceneTitle: '90-Day 8-Stage Funnel',
     chapter: 'Inside the Hiring Funnel',
-    kicker: 'QUESTION 8 OF 12',
+    kicker: 'QUESTION 7 OF 9',
     title: 'In the last 90 days, approximately how many times did you reach each stage?',
     helper: 'Tap presets or type counts across all 8 stages from screens to offers and onboarding.',
     visual: 'phone-screen',
     icon: '📊',
   },
-  // Question 9
+  // Question 8
   11: {
-    questionNumber: 9,
-    scene: 'rejection-inbox',
-    sceneTitle: 'Primary Stuck Stage',
-    chapter: 'Inside the Hiring Funnel',
-    kicker: 'QUESTION 9 OF 12',
-    title: 'Where do you feel you usually get stuck in the hiring journey?',
-    helper: 'Select the exact phase where opportunities consistently stall or go cold.',
-    visual: 'rejection-inbox',
-    icon: '🛑',
-    reaction: {
-      'Phase 1: Application → Screening — Applying, but getting almost no calls': 'Phase 1 bottleneck: Resume ATS visibility & recruiter hook 🛑',
-      'Phase 2: Screening → Technical — Getting recruiter calls/assessments, but not reaching technical rounds': 'Phase 2 bottleneck: Recruiter screen pitch & OA passing rate 📞',
-      'Phase 3: Technical → Final Round — Reaching technical rounds, but failing to reach final rounds': 'Phase 3 bottleneck: Live coding, system design & technical depth 💻',
-      'Phase 4: Final Round → Offer — Reaching final rounds, but not getting offers': 'Phase 4 bottleneck: Executive buy-in & value differentiation 🎯',
-      'Phase 5: Offer → Joining — Got an offer, but joining/onboarding/background check got stuck': 'Phase 5 bottleneck: Background clearance & onboarding execution 🤝',
-      'Phase 6: Resume / Readiness — Haven’t started applying consistently yet': 'Phase 6: Core documents & daily application readiness prep 📄',
-    },
-  },
-  // Question 10
-  12: {
-    questionNumber: 10,
-    scene: 'border-checkpoint',
-    sceneTitle: 'Primary Hiring Friction',
-    chapter: 'Inside the Hiring Funnel',
-    kicker: 'QUESTION 10 OF 12',
-    title: 'What is the biggest challenge you face during interviews or screenings?',
-    helper: 'Pinpoint the single most painful friction point in your current job hunt.',
-    visual: 'us-border',
-    icon: '⚠️',
-  },
-  // Question 11
-  13: {
-    questionNumber: 11,
+    questionNumber: 8,
     scene: 'time-bank',
     sceneTitle: 'Past Optimization Attempts',
     chapter: 'Remediation & Root Cause',
-    kicker: 'QUESTION 11 OF 12',
+    kicker: 'QUESTION 8 OF 9',
     title: 'What have you already tried to improve your career/job search?',
     helper: 'Select everything you have tested so we avoid recommending tactics you have already exhausted.',
     visual: 'time-bank',
     icon: '🛠️',
   },
-  // Question 12
-  14: {
-    questionNumber: 12,
+  // Question 9 (Final Merged Question)
+  12: {
+    questionNumber: 9,
     scene: 'phone-compass',
-    sceneTitle: 'Top Priority Goal',
+    sceneTitle: 'Core Problem to Solve',
     chapter: 'Remediation & Root Cause',
-    kicker: 'QUESTION 12 OF 12',
-    title: 'What do you believe is your #1 career/job-search problem to solve right now?',
-    helper: 'Pick the option that resonates most — and feel free to add a brief custom note below.',
+    kicker: 'QUESTION 9 OF 9',
+    title: 'What is your biggest problem in your job search right now?',
+    helper: 'Pick the one that hurts most right now — we already calculate your exact stage from your 90-day numbers.',
     visual: 'phone-compass',
     icon: '🧭',
     reaction: {
@@ -258,18 +225,16 @@ export const RAW_STEPS = [
     name: 'phone',
     type: 'phone',
     isSetup: true,
-    label: 'What is your primary contact or WhatsApp number?',
-    sublabel: 'Auto-detected from your resume — adjust if your WhatsApp number is different.',
+    label: EXPERIENCE[3].title,
+    sublabel: EXPERIENCE[3].helper,
     required: false,
-    chapter: 'Setup & Digital Coordinates',
-    scene: 'phone-screen',
-    sceneTitle: 'Contact Coordinates',
-    kicker: 'INITIAL SETUP',
-    visual: 'phone-screen',
-    icon: '📱',
-    reaction: {
-      default: 'Contact coordinates verified 📱',
-    },
+    chapter: EXPERIENCE[3].chapter,
+    scene: EXPERIENCE[3].scene,
+    sceneTitle: EXPERIENCE[3].sceneTitle,
+    kicker: EXPERIENCE[3].kicker,
+    visual: EXPERIENCE[3].visual,
+    icon: EXPERIENCE[3].icon,
+    reaction: EXPERIENCE[3].reaction,
   },
   // Q1: visa & location
   {
@@ -277,15 +242,15 @@ export const RAW_STEPS = [
     questionNumber: 1,
     name: 'visa',
     type: 'visa-location',
-    label: EXPERIENCE[3].title,
-    sublabel: EXPERIENCE[3].helper,
+    label: EXPERIENCE[4].title,
+    sublabel: EXPERIENCE[4].helper,
     required: true,
-    chapter: EXPERIENCE[3].chapter,
-    scene: EXPERIENCE[3].scene,
-    sceneTitle: EXPERIENCE[3].sceneTitle,
-    kicker: EXPERIENCE[3].kicker,
-    visual: EXPERIENCE[3].visual,
-    icon: EXPERIENCE[3].icon,
+    chapter: EXPERIENCE[4].chapter,
+    scene: EXPERIENCE[4].scene,
+    sceneTitle: EXPERIENCE[4].sceneTitle,
+    kicker: EXPERIENCE[4].kicker,
+    visual: EXPERIENCE[4].visual,
+    icon: EXPERIENCE[4].icon,
   },
   // Q3: apps30d
   {
@@ -366,10 +331,10 @@ export const RAW_STEPS = [
     visual: EXPERIENCE[7].visual,
     icon: EXPERIENCE[7].icon,
   },
-  // Q6: externalHelp (Consultancies & External Support)
+  // Q5: externalHelp (Consultancies & External Support)
   {
     id: 8,
-    questionNumber: 6,
+    questionNumber: 5,
     name: 'externalHelp',
     type: 'radio',
     label: EXPERIENCE[8].title,
@@ -398,7 +363,7 @@ export const RAW_STEPS = [
     visual: EXPERIENCE[8].visual,
     icon: EXPERIENCE[8].icon,
   },
-  // Q7: outreach & referralsMonth
+  // Q6: outreach & referralsMonth
   {
     id: 9,
     questionNumber: 6,
@@ -414,7 +379,7 @@ export const RAW_STEPS = [
     visual: EXPERIENCE[9].visual,
     icon: EXPERIENCE[9].icon,
   },
-  // Q8: funnel90d (8-Stage Funnel Grid)
+  // Q7: funnel90d (8-Stage Funnel Grid)
   {
     id: 10,
     questionNumber: 7,
@@ -430,79 +395,14 @@ export const RAW_STEPS = [
     visual: EXPERIENCE[10].visual,
     icon: EXPERIENCE[10].icon,
   },
-  // Q9: DropOffStage (6 Phases)
+  // Q8: alreadyTried (Past Optimization Attempts)
   {
     id: 11,
     questionNumber: 8,
-    name: 'DropOffStage',
-    type: 'radio',
-    label: EXPERIENCE[11].title,
-    sublabel: EXPERIENCE[11].helper,
-    options: [
-      'Phase 1: Application → Screening — Applying, but getting almost no calls',
-      'Phase 2: Screening → Technical — Getting recruiter calls/assessments, but not reaching technical rounds',
-      'Phase 3: Technical → Final Round — Reaching technical rounds, but failing to reach final rounds',
-      'Phase 4: Final Round → Offer — Reaching final rounds, but not getting offers',
-      'Phase 5: Offer → Joining — Got an offer, but joining/onboarding/background check got stuck',
-      'Phase 6: Resume / Readiness — Haven’t started applying consistently yet',
-    ],
-    optionIcons: {
-      'Phase 1: Application → Screening — Applying, but getting almost no calls': '🛑',
-      'Phase 2: Screening → Technical — Getting recruiter calls/assessments, but not reaching technical rounds': '📞',
-      'Phase 3: Technical → Final Round — Reaching technical rounds, but failing to reach final rounds': '💻',
-      'Phase 4: Final Round → Offer — Reaching final rounds, but not getting offers': '🏆',
-      'Phase 5: Offer → Joining — Got an offer, but joining/onboarding/background check got stuck': '🤝',
-      'Phase 6: Resume / Readiness — Haven’t started applying consistently yet': '📄',
-    },
-    required: true,
-    autoAdvance: false,
-    chapter: EXPERIENCE[11].chapter,
-    scene: EXPERIENCE[11].scene,
-    sceneTitle: EXPERIENCE[11].sceneTitle,
-    kicker: EXPERIENCE[11].kicker,
-    visual: EXPERIENCE[11].visual,
-    icon: EXPERIENCE[11].icon,
-    reaction: EXPERIENCE[11].reaction,
-  },
-  // Q10: biggestChallenge
-  {
-    id: 12,
-    questionNumber: 9,
-    name: 'biggestChallenge',
-    type: 'radio',
-    label: EXPERIENCE[12].title,
-    sublabel: EXPERIENCE[12].helper,
-    options: [
-      'Getting ghosted before talking to any human recruiter',
-      'Struggling to pitch my background or explain projects clearly on screening calls',
-      'Failing online coding tests, live technical problem-solving, or system design',
-      'Relying on external/proxy support or lacking confidence & setup clarity',
-      'Stalling in HR/final rounds over salary, visa sponsorship, or behavioral questions',
-    ],
-    optionIcons: {
-      'Getting ghosted before talking to any human recruiter': '👻',
-      'Struggling to pitch my background or explain projects clearly on screening calls': '🗣️',
-      'Failing online coding tests, live technical problem-solving, or system design': '💻',
-      'Relying on external/proxy support or lacking confidence & setup clarity': '🛡️',
-      'Stalling in HR/final rounds over salary, visa sponsorship, or behavioral questions': '🛂',
-    },
-    required: true,
-    autoAdvance: false,
-    chapter: EXPERIENCE[12].chapter,
-    scene: EXPERIENCE[12].scene,
-    sceneTitle: EXPERIENCE[12].sceneTitle,
-    kicker: EXPERIENCE[12].kicker,
-    visual: EXPERIENCE[12].visual,
-    icon: EXPERIENCE[12].icon,
-  },
-  // Q11: alreadyTried
-  {
-    id: 13,
-    questionNumber: 10,
     name: 'alreadyTried',
     type: 'checkbox',
-    label: EXPERIENCE[13].title,
-    sublabel: EXPERIENCE[13].helper,
+    label: EXPERIENCE[11].title,
+    sublabel: EXPERIENCE[11].helper,
     options: [
       'Rewrote resume for ATS',
       'Optimized LinkedIn profile',
@@ -520,42 +420,44 @@ export const RAW_STEPS = [
       'Nothing structured yet': '🌱',
     },
     required: true,
-    chapter: EXPERIENCE[13].chapter,
-    scene: EXPERIENCE[13].scene,
-    sceneTitle: EXPERIENCE[13].sceneTitle,
-    kicker: EXPERIENCE[13].kicker,
-    visual: EXPERIENCE[13].visual,
-    icon: EXPERIENCE[13].icon,
+    chapter: EXPERIENCE[11].chapter,
+    scene: EXPERIENCE[11].scene,
+    sceneTitle: EXPERIENCE[11].sceneTitle,
+    kicker: EXPERIENCE[11].kicker,
+    visual: EXPERIENCE[11].visual,
+    icon: EXPERIENCE[11].icon,
   },
-  // Q12: frustration & helpNeed
+  // Q9: frustration / biggestProblem (Merged Final Step)
   {
-    id: 14,
-    questionNumber: 11,
+    id: 12,
+    questionNumber: 9,
     name: 'frustration',
     type: 'frustration-custom',
     isSubmitStep: true,
-    label: EXPERIENCE[14].title,
-    sublabel: EXPERIENCE[14].helper,
+    label: EXPERIENCE[12].title,
+    sublabel: EXPERIENCE[12].helper,
     options: [
-      'My resume/LinkedIn is not getting noticed',
-      'I get calls but fail to convert them into interviews',
-      'I freeze or underperform in technical/final interviews',
-      'I do not have a structured daily system or mentor',
+      'I apply to lots of jobs, but almost nobody calls me back',
+      "Recruiters call me, but I don't reach technical interviews",
+      'I get stuck in coding tests, SQL, or technical rounds',
+      'I reach final rounds, but struggle with salary, visa, or behavioral questions',
+      "I rely on a consultancy or don't have a clear daily plan",
     ],
     optionIcons: {
-      'My resume/LinkedIn is not getting noticed': '🕳️',
-      'I get calls but fail to convert them into interviews': '📞',
-      'I freeze or underperform in technical/final interviews': '🧊',
-      'I do not have a structured daily system or mentor': '🧭',
+      'I apply to lots of jobs, but almost nobody calls me back': '📭',
+      "Recruiters call me, but I don't reach technical interviews": '📞',
+      'I get stuck in coding tests, SQL, or technical rounds': '💻',
+      'I reach final rounds, but struggle with salary, visa, or behavioral questions': '🤝',
+      "I rely on a consultancy or don't have a clear daily plan": '🧭',
     },
     required: true,
-    chapter: EXPERIENCE[14].chapter,
-    scene: EXPERIENCE[14].scene,
-    sceneTitle: EXPERIENCE[14].sceneTitle,
-    kicker: EXPERIENCE[14].kicker,
-    visual: EXPERIENCE[14].visual,
-    icon: EXPERIENCE[14].icon,
-    reaction: EXPERIENCE[14].reaction,
+    chapter: EXPERIENCE[12].chapter,
+    scene: EXPERIENCE[12].scene,
+    sceneTitle: EXPERIENCE[12].sceneTitle,
+    kicker: EXPERIENCE[12].kicker,
+    visual: EXPERIENCE[12].visual,
+    icon: EXPERIENCE[12].icon,
+    reaction: EXPERIENCE[12].reaction,
   },
 ]
 
@@ -578,8 +480,6 @@ export const SEMANTIC_REGISTRY = {
   outreach: { field: 'outreach', semanticKey: 'personalized_messages_per_week', answerType: 'frequency' },
   referralsMonth: { field: 'referralsMonth', semanticKey: 'referral_requests_per_month', answerType: 'frequency' },
   funnel90d: { field: 'funnel90d', semanticKey: 'funnel_stages_reached_90_days', answerType: 'object' },
-  DropOffStage: { field: 'DropOffStage', semanticKey: 'primary_pipeline_dropoff_stage', answerType: 'category' },
-  biggestChallenge: { field: 'biggestChallenge', semanticKey: 'primary_process_obstacle', answerType: 'category' },
   alreadyTried: { field: 'alreadyTried', semanticKey: 'past_remediation_actions', answerType: 'multi_select' },
   frustration: { field: 'frustration', semanticKey: 'biggest_perceived_problem', answerType: 'text' },
 }

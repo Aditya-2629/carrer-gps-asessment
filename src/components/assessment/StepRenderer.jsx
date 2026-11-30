@@ -84,6 +84,10 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
           }
         }
         setFormData('searchStyle', style)
+      } else if (step.name === 'frustration' || step.type === 'frustration-custom') {
+        const selectedOpt = typeof value === 'object' && value !== null ? value.selected : value
+        setFormData('biggestProblem', selectedOpt || '')
+        setFormData('biggestChallenge', selectedOpt || '')
       }
 
       if (step.reaction?.[value]) {
@@ -300,9 +304,9 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
 
         <span
           className="inline-flex items-center px-2.5 py-1 rounded-md font-mono text-xs font-semibold text-[var(--text-secondary)] bg-[var(--surface-sunken)] border border-[var(--border-default)] tabular-nums"
-          aria-label={`Step ${step.id} of 14`}
+          aria-label={`Step ${step.id} of ${STEPS.length}`}
         >
-          Step {step.id} of 14
+          Step {step.id} of {STEPS.length}
         </span>
       </div>
 
