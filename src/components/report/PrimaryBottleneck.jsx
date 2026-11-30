@@ -82,7 +82,7 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
       : {
           title: reportData?.critical_issues?.[0]?.title || 'Top-of-Page ATS Filtering & Lack of Quantified Impact',
           whyItMatters: reportData?.critical_issues?.[0]?.whyItMatters || 'Recruiters scan applications in under 10 seconds. Generic task bullets without hard numbers trigger automated filtering.',
-          evidence: reportData?.critical_issues?.[0]?.diagnosis || 'Achievement bullets lack hard numbers and Google XYZ outcome structure.',
+          evidence: reportData?.critical_issues?.[0]?.diagnosis || 'Achievement bullets lack hard numbers and STAR Method outcome structure.',
         }
   )
 
@@ -109,7 +109,7 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
       title: 'Top-of-Page ATS Keyword Alignment & Metric Gaps',
       category: 'ats_readability',
       whyItMatters: 'Recruiters scan applications in under 10 seconds. Missing metrics and generic task bullets cause automated screening drops before humans review.',
-      evidence: reportData?.resume_agent?.issues?.[0]?.diagnosis || 'Resume bullets lack quantified metrics and Google XYZ achievement structure.',
+      evidence: reportData?.resume_agent?.issues?.[0]?.diagnosis || 'Resume bullets lack quantified metrics and STAR Method achievement structure.',
     }
   }
 
@@ -193,9 +193,9 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
               title: 'Quantify Top 5 Resume Bullets',
               category: 'Resume Optimization',
               whyItMatters: 'Recruiters screen for business ROI and verifiable scale metrics within 6 seconds.',
-              whatToDo: 'Rewrite your 5 most recent role bullets using Google XYZ formula (Accomplished [X], as measured by [Y], by doing [Z]).',
+              whatToDo: 'Rewrite your 5 most recent role bullets using STAR Method (Situation, Task, Action, Result).',
               steps: [
-                'Rewrite your 5 most recent work experience bullets using the Google XYZ formula: Accomplished [X], measured by [Y], by doing [Z].',
+                'Rewrite your 5 most recent work experience bullets using the STAR Method: Situation, Task, Action, Result.',
                 'Embed hard production numbers, cost savings, or query speedups into your latest role to substantiate technical claims.',
                 'Replace passive task descriptions with strong active engineering verbs like "architected", "deployed", or "automated".'
               ],

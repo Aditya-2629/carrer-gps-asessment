@@ -373,16 +373,328 @@ export function computePrecomputedSignals(resumeInput) {
     bulletSignalsMap[entry.bulletId] = sig
   }
 
-  // 5. Compute Rollup and Contact Merge
+  // 5. Compute Rollup, Contact Merge, and Writing Quality Audit
   const contactMerge = computeContactMergeSignal(summaryText)
   const quantification = computeQuantificationRollup(bulletSignalsList)
+  const writingQualityAudit = computeWritingQualityAudit(resumeInput, bulletSignalsList)
 
   return {
     bulletSignals: bulletSignalsMap,
     bulletSignalsList,
     contactMerge,
     quantification,
+    writingQualityAudit,
     skillDictionary,
+  }
+}
+
+export const AI_BUZZWORD_REPLACEMENTS = {
+  spearheaded: 'led',
+  spearhead: 'lead',
+  spearheading: 'leading',
+  leveraged: 'used',
+  leverage: 'use',
+  leveraging: 'using',
+  utilized: 'used',
+  utilize: 'use',
+  utilizing: 'using',
+  synergistic: 'collaborative',
+  synergized: 'partnered',
+  holistic: 'complete',
+  paradigm: 'approach',
+  'cutting-edge': 'modern',
+  'results-driven': 'proven',
+  orchestrated: 'managed',
+  orchestrating: 'managing',
+  orchestrate: 'manage',
+  robust: 'reliable',
+  delved: 'researched',
+  delve: 'research',
+  fostered: 'built',
+  foster: 'build',
+  elevated: 'improved',
+  elevate: 'improve',
+  seamlessly: 'smoothly',
+  'mission-critical': 'essential',
+  'best-in-class': 'top-tier',
+  'world-class': 'high-standard',
+  tapestry: 'blend',
+}
+
+export const STAR_VERB_ALTERNATIVES = {
+  developed: ['Built', 'Engineered', 'Architected', 'Created', 'Deployed'],
+  develop: ['Build', 'Engineer', 'Architect', 'Create', 'Deploy'],
+  managed: ['Directed', 'Oversaw', 'Guided', 'Led', 'Coordinated'],
+  manage: ['Direct', 'Oversee', 'Guide', 'Lead', 'Coordinate'],
+  created: ['Authored', 'Established', 'Designed', 'Launched', 'Built'],
+  create: ['Author', 'Establish', 'Design', 'Launch', 'Build'],
+  built: ['Engineered', 'Architected', 'Constructed', 'Designed', 'Delivered'],
+  build: ['Engineer', 'Architect', 'Construct', 'Design', 'Deliver'],
+  implemented: ['Executed', 'Deployed', 'Configured', 'Integrated', 'Rolled out'],
+  implement: ['Execute', 'Deploy', 'Configure', 'Integrate', 'Roll out'],
+  worked: ['Engineered', 'Collaborated', 'Delivered', 'Built', 'Resolved'],
+  work: ['Engineer', 'Collaborate', 'Deliver', 'Build', 'Resolve'],
+  led: ['Directed', 'Guided', 'Mentored', 'Oversaw', 'Steered'],
+  lead: ['Direct', 'Guide', 'Mentor', 'Oversee', 'Steer'],
+  analyzed: ['Evaluated', 'Investigated', 'Modeled', 'Quantified', 'Audited'],
+  analyze: ['Evaluate', 'Investigate', 'Model', 'Quantify', 'Audit'],
+  designed: ['Architected', 'Engineered', 'Modeled', 'Formulated', 'Drafted'],
+  design: ['Architect', 'Engineer', 'Model', 'Formulate', 'Draft'],
+  maintained: ['Sustained', 'Supported', 'Preserved', 'Upgraded', 'Monitored'],
+  maintain: ['Sustain', 'Support', 'Preserve', 'Upgrade', 'Monitor'],
+  automated: ['Streamlined', 'Programmed', 'Scripted', 'Optimized', 'Accelerated'],
+  automate: ['Streamline', 'Program', 'Script', 'Optimize', 'Accelerate'],
+  improved: ['Boosted', 'Elevated', 'Refined', 'Enhanced', 'Strengthened'],
+  improve: ['Boost', 'Refine', 'Enhance', 'Strengthen', 'Advance'],
+  supported: ['Facilitated', 'Assisted', 'Reinforced', 'Maintained', 'Partnered'],
+  conducted: ['Performed', 'Executed', 'Led', 'Administered', 'Carried out'],
+  assisted: ['Collaborated with', 'Contributed to', 'Co-developed', 'Supported'],
+}
+
+export const WEAK_OPENER_FIXES = {
+  'responsible for': 'Managed, led, or owned',
+  'worked on': 'Engineered, built, or delivered',
+  'helped': 'Assisted, co-developed, or partnered to',
+  'assisted': 'Collaborated on, contributed to, or supported',
+  'participated in': 'Contributed to, co-designed, or executed',
+  'duties included': 'Owned, executed, or delivered',
+  'tasked with': 'Led, directed, or delivered',
+  'involved in': 'Drove, delivered, or contributed to',
+  'supported': 'Facilitated, maintained, or reinforced',
+  'contributed to': 'Co-engineered, authored, or implemented',
+  'handled': 'Resolved, administered, or operated',
+}
+
+/**
+ * Computes a structured Writing Quality Audit across resume text and bullets:
+ * 1. AI Buzzwords (with count, matched words, and simple plain-English swaps)
+ * 2. Repetitive opening verbs/phrases (used >= 3 times) with fresh STAR verb alternatives
+ * 3. Power Phrase Mismatches (weak/passive openers, gerund -ing openings, tense mismatches)
+ *
+ * @param {Object} resumeInput
+ * @param {Array<Object>} [bulletSignalsList=[]]
+ * @returns {Object} WritingQualityAudit
+ */
+export function computeWritingQualityAudit(resumeInput, bulletSignalsList = []) {
+  // Collect all bullets to audit
+  const bullets = []
+  if (Array.isArray(bulletSignalsList) && bulletSignalsList.length > 0) {
+    for (const b of bulletSignalsList) {
+      if (b && (b.text || b.bulletId)) {
+        bullets.push({
+          id: b.bulletId,
+          text: b.text || '',
+          isCurrentRole: Boolean(b.isCurrentRole),
+          openingWord: b.openingWord || '',
+          weakVerbIssue: b.weakVerbIssue,
+          weakVerbMatch: b.weakVerbMatch,
+          tenseIssue: b.tenseIssue,
+        })
+      }
+    }
+  }
+
+  // If bulletSignalsList had no text or was empty, pull from resumeInput directly
+  if (bullets.length === 0 || !bullets[0]?.text) {
+    const rawExp = resumeInput?.experiences || resumeInput?.experience || resumeInput?.work_experience || []
+    if (Array.isArray(rawExp)) {
+      for (const exp of rawExp) {
+        if (!exp) continue
+        const isCurrent = exp.isCurrent === true || /present|current|now/i.test(exp.endDate || exp.dates || '')
+        for (const b of (exp.bullets || [])) {
+          const text = typeof b === 'string' ? b : b?.text || ''
+          if (text) {
+            bullets.push({
+              id: b.id || `${exp.id || 'exp'}_b`,
+              text,
+              isCurrentRole: isCurrent,
+              openingWord: text.trim().replace(/^[•\-*▪–—\s]+/, '').split(/\s+/)[0] || '',
+            })
+          }
+        }
+      }
+    }
+    if (Array.isArray(resumeInput?.projects)) {
+      for (const proj of resumeInput.projects) {
+        if (!proj) continue
+        for (const b of (proj.bullets || [])) {
+          const text = typeof b === 'string' ? b : b?.text || ''
+          if (text) {
+            bullets.push({
+              id: b.id || `${proj.id || 'proj'}_b`,
+              text,
+              isCurrentRole: false,
+              openingWord: text.trim().replace(/^[•\-*▪–—\s]+/, '').split(/\s+/)[0] || '',
+            })
+          }
+        }
+      }
+    }
+  }
+
+  // Also extract summary text if present
+  const summaryText = typeof resumeInput?.summary_001 === 'string'
+    ? resumeInput.summary_001
+    : (typeof resumeInput?.summary === 'string' ? resumeInput.summary : resumeInput?.summary?.text || '')
+  const allTexts = [...bullets.map((b) => b.text), summaryText].filter(Boolean)
+
+  // 1. AI BUZZWORD DETECTION
+  const buzzwordMatchesMap = new Map()
+  let totalBuzzwords = 0
+
+  for (const [buzzword, plainReplacement] of Object.entries(AI_BUZZWORD_REPLACEMENTS)) {
+    const escaped = escapeRegex(buzzword)
+    const regex = new RegExp(`\\b${escaped}\\b`, 'gi')
+
+    for (const text of allTexts) {
+      const matches = text.match(regex)
+      if (matches && matches.length > 0) {
+        totalBuzzwords += matches.length
+        if (!buzzwordMatchesMap.has(buzzword)) {
+          // Extract snippet (up to 90 chars around the word)
+          const snippetMatch = text.match(new RegExp(`(?:\\S+\\s+){0,3}${escaped}(?:\\s+\\S+){0,4}`, 'i'))
+          const snippet = snippetMatch ? `"...${snippetMatch[0].trim()}..."` : ''
+          buzzwordMatchesMap.set(buzzword, {
+            word: buzzword,
+            replacement: plainReplacement,
+            count: 0,
+            snippets: [],
+          })
+        }
+        const record = buzzwordMatchesMap.get(buzzword)
+        record.count += matches.length
+        if (record.snippets.length < 2) {
+          const snippetMatch = text.match(new RegExp(`(?:\\S+\\s+){0,3}${escaped}(?:\\s+\\S+){0,4}`, 'i'))
+          if (snippetMatch) {
+            record.snippets.push(`"...${snippetMatch[0].trim()}..."`)
+          }
+        }
+      }
+    }
+  }
+
+  const aiBuzzwords = {
+    count: totalBuzzwords,
+    matches: Array.from(buzzwordMatchesMap.values()).sort((a, b) => b.count - a.count),
+  }
+
+  // 2. REPETITIVE OPENING VERBS & PHRASES (>= 3 times)
+  const openerCounts = new Map()
+  for (const b of bullets) {
+    const clean = (b.text || '')
+      .trim()
+      .replace(/^[•\-*▪–—\s]+/, '')
+      .replace(/^(?:Action|Challenge|Result|Context|Task|Situation|Impact)\s*[:\-–—]\s*/i, '')
+    const firstWord = clean.match(/^([A-Za-z]+)/)?.[1]
+    if (firstWord && firstWord.length > 2) {
+      const stem = getVerbStem(firstWord).toLowerCase()
+      const canonicalKey = firstWord.charAt(0).toUpperCase() + firstWord.slice(1).toLowerCase()
+      const entry = openerCounts.get(stem) || { phrase: canonicalKey, count: 0, rawWords: new Set() }
+      entry.count++
+      entry.rawWords.add(firstWord)
+      openerCounts.set(stem, entry)
+    }
+  }
+
+  const repetitiveList = []
+  let totalRepeatsCount = 0
+  for (const [stem, data] of openerCounts.entries()) {
+    if (data.count >= 3) {
+      totalRepeatsCount += data.count
+      const keyLower = stem.toLowerCase()
+      const alternatives = STAR_VERB_ALTERNATIVES[keyLower] || ['Built', 'Engineered', 'Architected', 'Delivered', 'Designed']
+      repetitiveList.push({
+        phrase: `${data.phrase} (${data.count}x)`,
+        rawPhrase: data.phrase,
+        count: data.count,
+        alternatives: alternatives.slice(0, 4),
+      })
+    }
+  }
+  repetitiveList.sort((a, b) => b.count - a.count)
+
+  const repetitivePhrases = {
+    count: repetitiveList.length,
+    totalInstances: totalRepeatsCount,
+    repeats: repetitiveList,
+  }
+
+  // 3. POWER VERBS & TENSE CHECK (Weak openers, gerunds, tense mismatches)
+  const mismatchItems = []
+
+  for (const b of bullets) {
+    const clean = (b.text || '')
+      .trim()
+      .replace(/^[•\-*▪–—\s]+/, '')
+      .replace(/^(?:Action|Challenge|Result|Context|Task|Situation|Impact)\s*[:\-–—]\s*/i, '')
+    if (clean.length < 10) continue
+
+    const snippet = clean.length > 70 ? clean.slice(0, 67) + '...' : clean
+    const firstWord = clean.match(/^([A-Za-z]+)/)?.[1] || ''
+    const lowerClean = clean.toLowerCase()
+
+    // Check weak openers (e.g. "Responsible for", "Worked on", "Helped", "Assisted")
+    let foundWeakOpener = null
+    for (const [weakOpener, fix] of Object.entries(WEAK_OPENER_FIXES)) {
+      if (lowerClean.startsWith(weakOpener)) {
+        foundWeakOpener = { opener: weakOpener, fix }
+        break
+      }
+    }
+
+    if (foundWeakOpener) {
+      mismatchItems.push({
+        type: 'weak_opener',
+        bulletId: b.id,
+        issue: `Weak opener: "${foundWeakOpener.opener}"`,
+        snippet,
+        suggestedFix: foundWeakOpener.fix,
+      })
+      continue
+    }
+
+    // Check gerund opening (-ing)
+    if (/^[A-Za-z]+ing$/i.test(firstWord)) {
+      const stem = getVerbStem(firstWord)
+      const pastTenseSuggestion = stem.endsWith('e') ? `${stem}d` : `${stem}ed`
+      mismatchItems.push({
+        type: 'gerund_opener',
+        bulletId: b.id,
+        issue: `Starts with "-ing" gerund: "${firstWord}"`,
+        snippet,
+        suggestedFix: `Use past tense STAR verb (e.g., "${pastTenseSuggestion.charAt(0).toUpperCase() + pastTenseSuggestion.slice(1).toLowerCase()}")`,
+      })
+      continue
+    }
+
+    // Check tense in past roles (present tense used in past job)
+    if (!b.isCurrentRole && firstWord) {
+      const lowerWord = firstWord.toLowerCase()
+      const isPast = lowerWord.endsWith('ed') || IRREGULAR_PAST_VERBS.has(lowerWord)
+      if (!isPast && COMMON_PRESENT_VERBS.has(lowerWord)) {
+        const pastTense = lowerWord.endsWith('e') ? `${lowerWord}d` : `${lowerWord}ed`
+        mismatchItems.push({
+          type: 'tense_mismatch',
+          bulletId: b.id,
+          issue: `Present tense in past role: "${firstWord}"`,
+          snippet,
+          suggestedFix: `Change to past tense: "${pastTense.charAt(0).toUpperCase() + pastTense.slice(1).toLowerCase()}"`,
+        })
+      }
+    }
+  }
+
+  const powerPhraseMismatches = {
+    count: mismatchItems.length,
+    items: mismatchItems.slice(0, 8),
+  }
+
+  return {
+    aiBuzzwords,
+    repetitivePhrases,
+    powerPhraseMismatches,
+    totalIssues: totalBuzzwords + repetitiveList.length + mismatchItems.length,
+    isClean: totalBuzzwords === 0 && repetitiveList.length === 0 && mismatchItems.length === 0,
   }
 }
 
@@ -442,4 +754,5 @@ export default {
   computeQuantificationRollup,
   computePrecomputedSignals,
   formatPrecomputedSignalsForPrompt,
+  computeWritingQualityAudit,
 }

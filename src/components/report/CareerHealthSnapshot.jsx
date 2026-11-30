@@ -111,7 +111,7 @@ export default function CareerHealthSnapshot({ reportData, onNavigateSection }) 
       icon: FileText,
       color: resumeArea.points >= 18 ? 'var(--emerald)' : resumeArea.points >= 13 ? '#f59e0b' : '#ef4444',
       badgeClass: resumeArea.points >= 18 ? 'bg-emerald-500/10 text-[var(--emerald)] border-emerald-500/20' : 'bg-amber-500/10 text-amber-500 border-amber-500/20',
-      explanation: 'Evaluates target-role keyword alignment, Google XYZ impact quantification, ATS readability, and section completeness.',
+      explanation: 'Evaluates target-role keyword alignment, STAR Method impact quantification, ATS readability, and section completeness.',
       targetSection: 'resume-ai',
       checks: resumeArea.checks || [],
     },

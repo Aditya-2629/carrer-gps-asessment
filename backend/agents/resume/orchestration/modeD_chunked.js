@@ -537,7 +537,7 @@ export async function executeModeD({
       if (correctedText && typeof correctedText === 'string') {
         const claims = ResumeAgentValidator.detectUnsupportedClaims({ issues: [{ ...iss, correctedText, evidence: [ev] }] }, canonicalResume)
         if (claims && claims.length > 0) {
-          correctedText = ResumeAgentValidator.buildGoogleXYZRewrite(ev.originalText)
+          correctedText = ResumeAgentValidator.buildStarMethodRewrite(ev.originalText)
           correctionType = 'rewrite'
         }
       }
@@ -593,7 +593,7 @@ export async function executeModeD({
 
     if ((issueDef.severity === 'medium' || issueDef.severity === 'high') && (!issueDef.correctedText || issueDef.correctedText === 'null')) {
       const evQuote = issueDef.evidence?.[0]?.originalText || issueDef.title
-      issueDef.correctedText = ResumeAgentValidator.buildGoogleXYZRewrite(evQuote)
+      issueDef.correctedText = ResumeAgentValidator.buildStarMethodRewrite(evQuote)
       issueDef.correctionType = 'rewrite'
     }
 
@@ -633,7 +633,7 @@ export async function executeModeD({
             diagnosis: `Bullet lists ${sig.technologyCount} technologies without demonstrating what was built or achieved.`,
             whyItMatters: 'Hiring managers look for evidence of how technologies were applied to solve problems.',
             recommendation: 'Highlight the primary framework used and add the concrete system or feature delivered.',
-            correctedText: ResumeAgentValidator.buildGoogleXYZRewrite(foundText),
+            correctedText: ResumeAgentValidator.buildStarMethodRewrite(foundText),
             metricDiscoveryQuestions: ['What was the primary service or feature delivered using these technologies?'],
             correctionType: 'rewrite',
             confidence: 0.95,
@@ -705,7 +705,7 @@ export async function executeModeD({
                 diagnosis: `The bullet "${text.length > 60 ? text.slice(0, 57) + '...' : text}" highlights implementation work without specifying the measurable impact or scale.`,
                 whyItMatters: 'Senior technical recruiters prioritize bullets that showcase concrete results, throughput improvements, or business value over generic task lists.',
                 recommendation: 'Add metrics detailing the outcome (e.g. latency reduced, scale handled, team efficiency gained, or dollars saved).',
-                correctedText: ResumeAgentValidator.buildGoogleXYZRewrite(text),
+                correctedText: ResumeAgentValidator.buildStarMethodRewrite(text),
                 metricDiscoveryQuestions: ['What were the measurable performance or business outcomes of this project?'],
                 correctionType: 'rewrite',
                 confidence: 0.94,
@@ -719,7 +719,7 @@ export async function executeModeD({
                 diagnosis: `The bullet "${text.length > 60 ? text.slice(0, 57) + '...' : text}" mentions implementation tasks without detailing the system scope, architecture choices, or production constraints.`,
                 whyItMatters: 'Hiring managers look for depth on technical decisions, complexity, and specific tools used to solve engineering problems.',
                 recommendation: 'Specify the architecture components, tools evaluated, or production scale involved in this implementation.',
-                correctedText: ResumeAgentValidator.buildGoogleXYZRewrite(text),
+                correctedText: ResumeAgentValidator.buildStarMethodRewrite(text),
                 metricDiscoveryQuestions: ['What specific architectural challenges or technical constraints did you solve?'],
                 correctionType: 'rewrite',
                 confidence: 0.93,
@@ -777,7 +777,7 @@ export async function executeModeD({
             diagnosis: `While this bullet highlights engineering contribution, adding details on architectural tradeoffs or team scope would strengthen senior positioning.`,
             whyItMatters: 'Senior technical hiring managers evaluate candidates on system design decisions and leadership scope, not just task completion.',
             recommendation: 'Explicitly mention the system complexity, tools evaluated, or cross-functional ownership.',
-            correctedText: ResumeAgentValidator.buildGoogleXYZRewrite(text),
+            correctedText: ResumeAgentValidator.buildStarMethodRewrite(text),
             metricDiscoveryQuestions: ['What architectural decisions or tradeoffs were made during this implementation?'],
             correctionType: 'rewrite',
             confidence: 0.93,
@@ -813,7 +813,7 @@ export async function executeModeD({
   for (const iss of combinedIssues) {
     if ((iss.severity === 'medium' || iss.severity === 'high') && (!iss.correctedText || iss.correctedText === 'null')) {
       const evQuote = (Array.isArray(iss.evidence) && iss.evidence[0]?.originalText) || iss.evidence?.originalText || iss.title
-      iss.correctedText = ResumeAgentValidator.buildGoogleXYZRewrite(evQuote)
+      iss.correctedText = ResumeAgentValidator.buildStarMethodRewrite(evQuote)
       iss.correctionType = 'rewrite'
     }
   }
@@ -914,7 +914,7 @@ export async function executeModeD({
             originalText: replacement.text,
           }]
           if (iss.correctedText) {
-            iss.correctedText = ResumeAgentValidator.buildGoogleXYZRewrite(replacement.text)
+            iss.correctedText = ResumeAgentValidator.buildStarMethodRewrite(replacement.text)
           }
         }
       }

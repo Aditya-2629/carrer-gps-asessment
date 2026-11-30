@@ -2,8 +2,8 @@
  * Resume Skills Engine
  *
  * Distills and operationalizes core frameworks from ResumeSkills:
- * - resume-bullet-writer: Google X-Y-Z formula ("Accomplished [X] as measured by [Y] by doing [Z]"),
- *   STAR/CAR frameworks, categorized power verbs, duty-to-achievement conversion.
+ * - resume-bullet-writer: STAR Method (Situation, Task, Action, Result),
+ *   categorized power verbs, duty-to-achievement conversion.
  * - resume-quantifier: 6-dimensional metric discovery (Money, Time, Percentages, Volume/Scale, Quality, Frequency).
  * - tech-resume-optimizer: Technical depth vs business impact, anti-tool-dumping, engineering ownership.
  * - resume-ats-optimizer: ATS readability, active verb starts, scannability, bullet length.
@@ -169,6 +169,7 @@ export function analyzeBulletSkills(text) {
       metricDiscoveryQuestions: [],
       isOverlyLong: false,
       length: 0,
+      starReady: false,
       xyzReady: false,
     }
   }
@@ -231,7 +232,8 @@ export function analyzeBulletSkills(text) {
   }
 
   const isOverlyLong = trimmed.length > 220 || words.length > 35
-  const xyzReady = startsWithPowerVerb && detectedMetricDimensions.length > 0 && !dutyMatch
+  const starReady = startsWithPowerVerb && detectedMetricDimensions.length > 0 && !dutyMatch
+  const xyzReady = starReady
 
   return {
     hasDutyVerb: !!dutyMatch,
@@ -246,6 +248,7 @@ export function analyzeBulletSkills(text) {
     isOverlyLong,
     length: trimmed.length,
     wordCount: words.length,
+    starReady,
     xyzReady,
   }
 }
@@ -284,7 +287,7 @@ export function formatSkillGuidanceForPrompt(bullets) {
   if (highPriorityOpportunities.length === 0) return ''
 
   const lines = [
-    '## RESUME SKILL FRAMEWORK GUIDANCE (Google X-Y-Z & Metric Discovery)',
+    '## RESUME SKILL FRAMEWORK GUIDANCE (STAR Method & Metric Discovery)',
     'Use these transformation signals to sharpen issue recommendations and correctedText rewrites:',
     ...highPriorityOpportunities.slice(0, 8),
   ]

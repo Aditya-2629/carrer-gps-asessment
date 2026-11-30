@@ -6,7 +6,7 @@
  * and zero-downtime Gemini / heuristic fallback.
  *
  * Supported Intent Taxonomy:
- * - REWRITE_BULLET: Bullet rewriting, phrasing improvements, Google XYZ quantification
+ * - REWRITE_BULLET: Bullet rewriting, phrasing improvements, STAR Method quantification
  * - EXPLAIN_SCORE: Career health score breakdown, ATS match %, pillar scoring, bottlenecks
  * - INTERVIEW_PREP: Behavioral STAR preparation, mock drills, architectural trade-offs, missing tool defense
  * - SALARY_BENCHMARK: Compensation bands, base salary ranges, equity expectations, negotiation leverage
@@ -44,7 +44,8 @@ const SEED_INTENT_LOOKUPS = [
   { q: 'fix bullet', intent: 'REWRITE_BULLET' },
   { q: 'bullet rewrite', intent: 'REWRITE_BULLET' },
   { q: 'rewrite my resume bullet', intent: 'REWRITE_BULLET' },
-  { q: 'google xyz bullet', intent: 'REWRITE_BULLET' },
+  { q: 'star method bullet', intent: 'REWRITE_BULLET' },
+  { q: 'rewrite my bullet', intent: 'REWRITE_BULLET' },
   { q: 'quantify this bullet', intent: 'REWRITE_BULLET' },
 
   // Score Explanation
@@ -111,7 +112,7 @@ for (const item of SEED_INTENT_LOOKUPS) {
 export function classifyChatIntentHeuristically(question = '') {
   const q = String(question || '').toLowerCase().trim()
 
-  if (/\b(bullet|bullets|rewrite|quantif|xyz format|action verb|impact metric|phrasing)\b/i.test(q)) {
+  if (/\b(bullet|bullets|rewrite|quantif|star format|star method|action verb|impact metric|phrasing)\b/i.test(q)) {
     return 'REWRITE_BULLET'
   }
   if (/\b(score|rating|points|why is my score|score breakdown|ats match|rubric|health score)\b/i.test(q)) {
@@ -208,7 +209,7 @@ export async function classifyChatIntentWithJev(question = '', options = {}) {
                   type: 'choice',
                   instructions: `Classify the candidate question: "${clean}" into exactly one intent choice.`,
                   criteria: {
-                    REWRITE_BULLET: 'User requests resume bullet rewriting, phrasing improvements, or Google XYZ metric quantification',
+                    REWRITE_BULLET: 'User requests resume bullet rewriting, phrasing improvements, or STAR Method metric quantification',
                     EXPLAIN_SCORE: 'Inquiries into why Career Health Score is at a specific number, ATS match %, or funnel bottlenecks',
                     INTERVIEW_PREP: 'Behavioral questions, STAR answers, mock interviews, or interview defense for missing tools',
                     SALARY_BENCHMARK: 'Compensation bands, base salary ranges, equity expectations, and negotiation leverage',

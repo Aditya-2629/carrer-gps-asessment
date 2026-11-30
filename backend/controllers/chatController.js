@@ -427,7 +427,7 @@ export const buildChatbotSystemPrompt = (dossier = {}, extraContext = '', intent
 You are fulfilling a bullet rewrite request.
 Format your output clearly with:
 1. **Original Bullet**: Note the identified issue or passive phrasing.
-2. **Optimized Google XYZ Bullet**: Write the exact polished bullet enclosed in \`\`\`text ... \`\`\`.
+2. **Optimized STAR Method Bullet**: Write the exact polished bullet enclosed in \`\`\`text ... \`\`\`.
    - Formula: [Strong Action Verb] + [Context/Architecture/Scale] + [Measurable Business Outcome ($ / % / throughput / latency)].
 3. **Weaved Market Keywords**: List which high-penetration target skills were naturally integrated.
 4. **Impact Metric Calibration**: Explain why the chosen metric establishes seniority and credibility.`

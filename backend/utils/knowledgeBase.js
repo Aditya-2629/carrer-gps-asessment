@@ -10,7 +10,7 @@ Use the following facts to base your analysis and recommendations. Do not contra
 - Multi-Domain Scope: Crafture serves candidates across Engineering, Data & AI, Product & Design, Healthcare & Clinical Operations, Finance & Accounting, Sales & GTM, and Legal. Never describe Crafture as serving only IT or software candidates.
 
 #### THE 6-PHASE CRAFTURE CAREER GPS FRAMEWORK
-1. Phase 1: Resume → Application Readiness (ATS keyword alignment, single-column linear layout, Google XYZ impact metrics).
+1. Phase 1: Resume → Application Readiness (ATS keyword alignment, single-column linear layout, STAR Method impact metrics).
 2. Phase 2: Application → Screening Call (Targeted velocity of 40–60 apps/week, warm alumni referrals, 50-word InMail to team leads).
 3. Phase 3: Screening Call → Technical / Role Interview (Substantiating experience, 90-second executive pitch, visa clarity).
 4. Phase 4: First Interview → Subsequent / Final Rounds (STAR format with quantified business outcomes, architectural/strategic trade-offs).
@@ -21,7 +21,7 @@ Use the following facts to base your analysis and recommendations. Do not contra
 - PROBLEM: ATS systems (Workday, Greenhouse, Lever, iCIMS) parse linear text left-to-right. Multi-column tables, text boxes, and embedded graphic headers are dropped or merged into garbled text.
   SOLUTION: Strict single-column hierarchy with standard section headers (Professional Experience, Technical Skills, Education).
 - PROBLEM: Missing exact semantic keywords leads to automated triage rejection.
-  SOLUTION: Ground bullets in verified competencies and exact market terminology. Every bullet must follow the Google XYZ formula: Accomplished [X], measured by [Y], by doing [Z].
+  SOLUTION: Ground bullets in verified competencies and exact market terminology. Every bullet must follow the STAR Method (Situation, Task, Action, Result) with strong action verbs and verified outcomes.
 - PROBLEM: Candidates on F-1 OPT or STEM OPT face recruiter uncertainty if work authorization is ambiguous.
   SOLUTION: Clearly state work authorization window on the resume (e.g. "Authorized to work in the U.S. via F-1 STEM OPT; does not require immediate sponsorship"). Note: Crafture provides educational guidance only, not formal legal or immigration advice.
 

@@ -123,8 +123,8 @@ export function build7DayRapidTriageSprint(
       {
         day: 'Day 1',
         title: 'Document Calibration',
-        action: `Rewrite top 5 resume achievement bullets in Google XYZ format with quantified business outcomes and high ${skillsStr} keyword density.`,
-        deliverable: '5 Calibrated Google XYZ Impact Bullets',
+        action: `Rewrite top 5 resume achievement bullets in STAR Method format with quantified business outcomes and high ${skillsStr} keyword density.`,
+        deliverable: '5 Calibrated STAR Method Impact Bullets',
       },
       {
         day: 'Day 2',
@@ -333,7 +333,7 @@ export function buildGamifiedMissionBoard(priorityActions = [], phaseId = 1, can
   // 6 Calibrated Mission Cards calculated from candidate phase & score
   const missions = [
     {
-      title: 'Rewrite top 5 bullets using Google XYZ format',
+      title: 'Rewrite top 5 bullets using STAR Method format',
       xp: '+25 XP',
       impact: 'High Impact',
       category: 'Resume & ATS',
@@ -507,7 +507,7 @@ export function build30_60_90MilestonePathway(
       stage: 'Asset Calibration & Outbound Sourcing Engine',
       goal: 'Overcome ATS keyword drop-offs and generate consistent top-of-funnel interview volume.',
       actions: [
-        `Calibrate resume in single-column format using Google XYZ metrics with verified ${skillsStr} keyword density.`,
+        `Calibrate resume in single-column format using STAR Method metrics with verified ${skillsStr} keyword density.`,
         'Deploy LinkedIn Sales Navigator & Apollo to build an account list of 30 target US companies actively hiring.',
         'Execute 15 targeted applications weekly directly through company ATS career portals rather than Easy Apply boards.',
       ],
@@ -568,7 +568,7 @@ export function buildStandard4WeekRoadmap(
       theme: 'Positioning & Asset Calibration',
       goal: `Calibrate resume bullets and LinkedIn profile for ${role} with high ${skillsStr} density.`,
       tasks: [
-        `Rewrite experience achievements in Google XYZ format highlighting ${skillsStr} outcomes.`,
+        `Rewrite experience achievements in STAR Method format highlighting ${skillsStr} outcomes.`,
         'Verify single-column ATS parsable resume layout with zero table/column ingestion errors.',
         'Reconstruct LinkedIn headline with role keywords, core stack, and scale metrics.',
       ],

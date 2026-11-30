@@ -42,7 +42,7 @@ function extractTopSkills(reportData, fallback = 'Core Tech Stack') {
 
 const DEFAULT_DAY_TAGS = [
   'ATS Keywords',
-  'XYZ Metrics',
+  'STAR Metrics',
   'Formatting',
   'LinkedIn SEO',
   'Outbound Sourcing',
@@ -72,11 +72,11 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
       },
       {
         day: 2,
-        title: 'Google XYZ Bullet Restructuring',
-        tag: 'XYZ Metrics',
-        action: 'Rewrite top 4 work experience bullets into Accomplished [X] as measured by [Y] by doing [Z] syntax with hard production numbers.',
+        title: 'STAR Method Bullet Restructuring',
+        tag: 'STAR Metrics',
+        action: 'Rewrite top 4 work experience bullets into STAR Method (Situation, Task, Action, Result) syntax with hard production numbers.',
         steps: [
-          'Rewrite top 4 work experience bullets using the Google XYZ formula: Accomplished [X], measured by [Y], by doing [Z].',
+          'Rewrite top 4 work experience bullets using the STAR Method: Situation, Task, Action, Result.',
           'Embed verified production metrics, query runtime speedups, or dollar cost savings into your latest role description.',
           'Replace passive phrases like "worked on" with active engineering outcome verbs like "architected", "deployed", or "automated".'
         ],
@@ -387,8 +387,8 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigat
       goal: 'Overcome ATS keyword drop-offs and generate consistent top-of-funnel interview volume.',
       actions: [
         isDataRole
-          ? 'Rewrite experience achievements in Google XYZ format highlighting SQL, Snowflake/BigQuery, Power BI/Tableau, and automated ETL outcomes.'
-          : `Calibrate resume in single-column format using Google XYZ metrics with verified ${topSkills} keyword density.`,
+          ? 'Rewrite experience achievements in STAR Method format highlighting SQL, Snowflake/BigQuery, Power BI/Tableau, and automated ETL outcomes.'
+          : `Calibrate resume in single-column format using STAR Method metrics with verified ${topSkills} keyword density.`,
         'Deploy LinkedIn Sales Navigator & Apollo to build an account list of 30 target US companies actively hiring.',
         isSponsorshipRequired
           ? 'Filter target employer lists via USCIS H-1B Employer Hub and E-Verify databases before submitting.'
@@ -438,7 +438,7 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigat
       goal: 'Elevate recruiter screen pass rate from <30% to >75% and clear automated technical assessments.',
       actions: [
         isDataRole
-          ? 'Rewrite experience achievements in Google XYZ format highlighting SQL, Snowflake/BigQuery, Power BI/Tableau, and automated ETL outcomes.'
+          ? 'Rewrite experience achievements in STAR Method format highlighting SQL, Snowflake/BigQuery, Power BI/Tableau, and automated ETL outcomes.'
           : `Script and rehearse a 60-second verbal elevator pitch highlighting verified ${topSkills} and architecture scale.`,
         isDataRole
           ? 'Drill 10 timed SQL and data analysis assessments covering window functions and aggregate metrics.'

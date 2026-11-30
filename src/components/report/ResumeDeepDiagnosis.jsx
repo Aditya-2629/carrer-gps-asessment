@@ -22,6 +22,7 @@ import {
 } from '@phosphor-icons/react'
 import ResumeScoreCard from './ResumeScoreCard.jsx'
 import ResumeKeywordAlignment from './ResumeKeywordAlignment.jsx'
+import ResumeWritingQuality from './ResumeWritingQuality.jsx'
 import ResumeBulletAudit from './ResumeBulletAudit.jsx'
 import InterviewDefenseSheet from './InterviewDefenseSheet.jsx'
 import InterviewDefenseInteractive from './InterviewDefenseInteractive.jsx'
@@ -891,6 +892,9 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
           )}
         </div>
       )}
+
+      {/* Words & Style Check (AI Buzzwords, Repetitive Verbs, Power Verbs & Tenses) */}
+      <ResumeWritingQuality reportData={reportData} resumeAgent={resumeAgent} />
 
       {/* Line-by-line bullet audit with interactive experience dropdowns */}
       <div id="resume-bullets" className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-2xl p-5 sm:p-6">

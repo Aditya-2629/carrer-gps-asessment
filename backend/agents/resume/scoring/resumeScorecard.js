@@ -25,6 +25,7 @@ import { extractCleanPhoneNumber } from '../resumeAgent.normalizer.js'
 import { computeKeywordAlignment } from '../market/keywordAlignment.js'
 import { synthesizeWhyItWorks } from '../../../utils/humanizeReportCopy.js'
 import { normalizeMetricOpportunities, generateFallbackMetricOpportunities } from '../impact/impactContract.js'
+import { computeWritingQualityAudit } from '../signals/precomputedSignals.js'
 
 export const SCORECARD_VERSION = 'resume-scorecard-v3'
 
@@ -794,7 +795,7 @@ export function generateDeterministicRewrite(bulletText, sig, isCurrentRole, tar
     clean = clean.replace(new RegExp(`^${openingWord}\\b`, 'i'), targetVerb)
   }
 
-  // 4. Domain Archetype & Google XYZ Architectural Mechanism Enforcement
+  // 4. Domain Archetype & STAR Method Architectural Mechanism Enforcement
   const isHealthcare = /nurse|nursing|clinical|health|patient|medical|hospital/i.test(targetRole) || /patient|clinical|triage|bedside|vitals|ehr|hipaa|medication/i.test(clean)
   const isFinance = /finance|accounting|accountant|cpa|auditor|financial|tax|treasury|controller/i.test(targetRole) || /gaap|reconciliation|general ledger|month-end|financial statements|audit|tax|invoice|fp&a/i.test(clean)
   const isSalesMarketing = /sales|marketing|account executive|business development|growth|crm/i.test(targetRole) || /pipeline|quota|crm|lead generation|conversion rate|campaign|b2b/i.test(clean)
@@ -1293,6 +1294,8 @@ export function computeScorecard({
     },
   }
 
+  const writingQualityAudit = precomputedSignals?.writingQualityAudit || computeWritingQualityAudit(canonicalResume, bulletSignalsList)
+
   return {
     version: SCORECARD_VERSION,
     computedAt: new Date().toISOString(),
@@ -1303,6 +1306,7 @@ export function computeScorecard({
     grades,
     dimensions: grades, // alias for backwards compatibility
     sectionAudit,
+    writingQualityAudit,
     quantification: effectiveQuant,
     bulletStats: effectiveQuant,
     checks,

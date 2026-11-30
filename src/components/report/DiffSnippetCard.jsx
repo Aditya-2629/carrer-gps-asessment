@@ -5,7 +5,7 @@ import { Copy, Check, ArrowRight } from '@phosphor-icons/react'
  * DiffSnippetCard
  *
  * Interactive Before/After Comparison Card for Resume Bullets:
- * - Visual color separation: Original (rose/amber) vs Optimized Google XYZ (emerald).
+ * - Visual color separation: Original (rose/amber) vs Optimized STAR Method (emerald).
  * - Score delta visualization: e.g. 42 ➔ 88 (+46 pts).
  * - 1-Click "Copy Optimized Bullet" action with 2-second confirmation.
  * - Word & character count metrics with keyword pill tags.
@@ -70,7 +70,7 @@ export function DiffSnippetCard({
         <div className="flex items-center gap-2">
           <span className="flex items-center gap-1.5 text-[10px] font-mono text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">
             <Check size={12} weight="bold" />
-            XYZ Standard Bullet Rewrite
+            STAR Method Bullet Rewrite
           </span>
         </div>
         <div className="flex items-center gap-1 text-[11px] font-mono font-semibold tabular-nums">
@@ -99,12 +99,12 @@ export function DiffSnippetCard({
           </div>
         )}
 
-        {/* Row 2: Optimized Google XYZ Bullet (After) */}
+        {/* Row 2: Optimized STAR Method Bullet (After) */}
         <div className="p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 dark:bg-emerald-950/25">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block"></span>
-              Optimized Google XYZ (Action + Scale + Outcome)
+              Optimized STAR Method (Situation + Action + Result)
             </span>
             <span className="text-[10px] text-[var(--text-muted)] font-mono tabular-nums">
               {charCount} chars • {wordCount} words

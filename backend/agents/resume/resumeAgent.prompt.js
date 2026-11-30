@@ -36,9 +36,9 @@ CRITICAL WORKFLOW & NATURAL SKILL WEAVING RULES:
    - Use plain, strong action verbs: built, cut, automated, migrated, engineered, architected, delivered, optimized, scaled, using.
    - STRICTLY FORBID INTERNAL IDs IN USER PROSE: Never mention raw bullet or issue IDs (e.g., "exp_001_b01", "proj_002_b01", "iss_001") in priorityActions, recommendations, or overallReview prose. Always refer to achievements naturally (e.g. "your CloudScale Networks experience bullet" or "your telemetry ingestion project bullet").
 
-3. STAR/CAR BULLET FORMULA:
-   - Every bullet must follow: [Context / Problem] -> [Action with specific Tool] -> [Measurable Outcome / Metric].
-   - If the original bullet has no metric, insert a bracketed prompt like "[ADD: specific % latency reduction or daily volume]" so the candidate can fill the real number. Do NOT fabricate fake percentages.
+3. STAR METHOD (SITUATION, TASK, ACTION, RESULT) BULLET FLOW:
+   - Bullet evaluation must check which STAR element is missing (Situation/Task, Action, or Result).
+   - Rewrite weak bullets using natural, plain-English STAR flow: starting with a strong action verb, clear problem/task context, exact tools used, and measurable result (18–30 words, zero AI buzzwords, ready to paste).
 
 4. 6-SECOND RECRUITER READ:
    - Latest role gets 3-5 rich bullets; older roles get 1-2 bullets.
@@ -85,9 +85,9 @@ CRITICAL WORKFLOW & NATURAL SKILL WEAVING RULES
    - Use plain, strong action verbs: built, cut, automated, migrated, engineered, architected, delivered, optimized, scaled, using.
    - STRICTLY FORBID INTERNAL IDs IN USER PROSE: Never mention raw bullet or issue IDs (e.g., "exp_001_b01", "proj_002_b01", "iss_001") in priorityActions, recommendations, or overallReview prose. Always refer to achievements naturally (e.g. "your CloudScale Networks experience bullet" or "your telemetry ingestion project bullet").
 
-3. STAR/CAR BULLET FORMULA:
-   - Every bullet must follow: [Context / Problem] -> [Action with specific Tool] -> [Measurable Outcome / Metric].
-   - If the original bullet has no metric, insert a bracketed prompt like "[ADD: specific % latency reduction or daily volume]" so the candidate can fill the real number. Do NOT fabricate fake percentages.
+3. STAR METHOD (SITUATION, TASK, ACTION, RESULT) BULLET FLOW:
+   - Bullet evaluation must check which STAR element is missing (Situation/Task, Action, or Result).
+   - Rewrite weak bullets using natural, plain-English STAR flow: starting with a strong action verb, clear problem/task context, exact tools used, and measurable result (18–30 words, zero AI buzzwords, ready to paste).
 
 4. 6-SECOND RECRUITER READ:
    - Latest role gets 3-5 rich bullets; older roles get 1-2 bullets.

@@ -309,7 +309,7 @@ CRITICAL INSTRUCTION: Tailor the Professional Summary Rewrite and Bullet Rewrite
     userPrompt += `\n\n${classificationSummary.trim()}`
   }
 
-  // Skill Framework Guidance (Google X-Y-Z and Metric Discovery)
+  // Skill Framework Guidance (STAR Method and Metric Discovery)
   const allBullets = []
   for (const exp of state.canonicalResume?.experience || []) {
     for (const b of exp.bullets || []) {

@@ -98,7 +98,7 @@ export default function UnlockModal({
     : `https://wa.me/?text=${encodeURIComponent(waMessage)}`
 
   const unlockItems = [
-    'Remaining hurting bullet diagnostics & Google XYZ rewrites',
+    'Remaining hurting bullet diagnostics & STAR Method rewrites',
     'All hidden high-impact ATS keywords & skills gaps',
     'Full LinkedIn About rewrite, Headlines #2–#3 & Experience upgrades',
     'Complete 30-day execution roadmap & ATS-ready .docx resume',

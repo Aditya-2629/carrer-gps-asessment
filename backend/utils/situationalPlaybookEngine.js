@@ -925,7 +925,7 @@ function buildThreeStepsForDay(phaseKey, dayIdx, domain, yoeTier, isVisa, highEa
         ];
       case 1: // Day 2
         return [
-          `Rewrite top 5 achievement bullets using Google XYZ syntax (Accomplished [X], measured by [Y], by doing [Z]) with verified production numbers.`,
+          `Rewrite top 5 achievement bullets using STAR Method (Situation, Task, Action, Result) with verified production numbers and metrics.`,
           `Embed concrete domain metrics like ${domain.metricExample} into your most recent role to prove quantifiable business impact and scale.`,
           `Remove passive phrases like "worked on" or "responsible for" and replace them with strong active engineering verbs like "architected", "deployed", or "automated".`
         ];
@@ -1154,11 +1154,11 @@ function buildDynamicPriorityActions({
         whyItMatters: 'Recruiters scan resumes in 7 seconds. Bullets without numbers get skipped immediately.',
         whatToDo: `Rewrite your top 5 work experience bullets using clear action verbs, real numbers, and ${topTool} proof.`,
         steps: [
-          `Rewrite your 5 most recent work experience bullets using the Google XYZ formula: Accomplished [X], measured by [Y], by doing [Z].`,
+          `Rewrite your 5 most recent work experience bullets using the STAR Method: Situation, Task, Action, and measurable Result.`,
           `Embed verifiable domain proof such as ${domain.metricExample} to substantiate your technical claims with concrete scale.`,
           `Remove passive phrases like "worked on" or "responsible for" and replace them with strong active engineering verbs like "architected", "deployed", or "automated".`
         ],
-        resourceTool: 'Crafture XYZ Achievement Formatter',
+        resourceTool: 'Crafture STAR Achievement Formatter',
         duration: '2–3 hours',
         successMetric: '100% of top role bullets contain verified hard numbers ($ or %)',
         roiScore: 95

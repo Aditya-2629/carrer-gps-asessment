@@ -81,14 +81,13 @@ export class ResumeAgentValidator {
 
 
   /**
-   * Generates a concrete Google X-Y-Z framework rewrite for an issue evidence bullet.
-   * "Accomplished [X] as measured by [Y] by doing [Z]"
+   * Generates a concrete STAR Method (Situation, Task, Action, Result) framework rewrite for an issue evidence bullet.
    * Enforces zero bracketed placeholders and zero fabricated digits.
    * Uses only technologies, tools, and facts directly present in originalText.
    */
-  static buildGoogleXYZRewrite(originalText) {
+  static buildStarMethodRewrite(originalText) {
     if (!originalText || typeof originalText !== 'string') {
-      return 'Accomplished key deliverables by executing core engineering responsibilities and optimizing system workflows.'
+      return 'Delivered core project milestones by engineering scalable technical solutions and streamlining workflows.'
     }
 
     // 1. Clean bullet prefixes and framework markers
@@ -125,6 +124,10 @@ export class ResumeAgentValidator {
 
     // 4. Transform standard bullet using applyLightVerbFix instead of canned 5-part playbook
     return applyLightVerbFix(clean)
+  }
+
+  static buildGoogleXYZRewrite(originalText) {
+    return ResumeAgentValidator.buildStarMethodRewrite(originalText)
   }
 
   /**
@@ -949,7 +952,7 @@ export class ResumeAgentValidator {
 
     // Guarantee Concrete Recruiter Rewrites:
     // Ensure every issue of severity "medium" or "high" returns a non-null correctedText
-    // using the Google X-Y-Z framework with at most one [ADD: metric] slot.
+    // using the STAR Method (Situation, Task, Action, Result) with at most one [ADD: metric] slot.
     for (let idx = 0; idx < clusteredIssues.length; idx++) {
       const iss = clusteredIssues[idx]
       iss.id = `iss_${String(idx + 1).padStart(3, '0')}`
@@ -957,7 +960,7 @@ export class ResumeAgentValidator {
       if ((iss.severity === 'medium' || iss.severity === 'high') && (!iss.correctedText || iss.correctedText === 'null')) {
         const primaryEvidence = (Array.isArray(iss.evidence) && iss.evidence[0]) || iss.evidence || {}
         const evText = primaryEvidence.originalText || iss.title || ''
-        iss.correctedText = ResumeAgentValidator.buildGoogleXYZRewrite(evText)
+        iss.correctedText = ResumeAgentValidator.buildStarMethodRewrite(evText)
         iss.correctionType = 'rewrite'
       }
     }

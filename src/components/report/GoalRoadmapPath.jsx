@@ -17,7 +17,7 @@ export default function GoalRoadmapPath({ data, currentPhaseId = 2 }) {
 
   const ROADMAP_STEPS = [
     {
-      ...getStepData(0, 'Positioning & Asset Calibration', ['ATS Keyword Alignment', 'Google XYZ Bullet Rewrites', 'LinkedIn Authority & SEO']),
+      ...getStepData(0, 'Positioning & Asset Calibration', ['ATS Keyword Alignment', 'STAR Method Bullet Rewrites', 'LinkedIn Authority & SEO']),
       active: currentPhaseId === 1 || currentPhaseId === 6 || currentPhaseId <= 1,
       badge: 'Step 1',
     },
