@@ -386,13 +386,13 @@ export default function DetailedDiagnosis({ reportData, initialTab = 'resume' })
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
         <div>
           <span className="text-xs font-mono text-[var(--text-muted)] block">
-            Deep-Dive Diagnostics
+            Detailed Profile Review
           </span>
           <h2
             className="text-2xl sm:text-3xl font-semibold text-[var(--text-primary)] tracking-tight"
             style={{ fontFamily: 'var(--font-head)' }}
           >
-            Detailed Career Diagnosis
+            Detailed Profile Review
           </h2>
         </div>
         <p className="text-xs sm:text-sm text-[var(--text-muted)] font-medium">
@@ -522,7 +522,7 @@ export default function DetailedDiagnosis({ reportData, initialTab = 'resume' })
                 <div className="p-5 rounded-2xl bg-[var(--primary-light)] border border-[var(--primary)]/25 space-y-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-[var(--primary)] flex items-center gap-1.5">
                     <Brain size={16} weight="fill" />
-                    <span>Atlas AI Executive Resume Diagnosis</span>
+                    <span>Atlas Resume Review</span>
                   </span>
                   <p className="text-xs sm:text-sm text-[var(--text-primary)] leading-relaxed font-medium">
                     {critiqueText}
@@ -906,10 +906,10 @@ export default function DetailedDiagnosis({ reportData, initialTab = 'resume' })
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl bg-[var(--surface-sunken)] border border-[var(--border-default)]">
                   <div>
                     <h4 className="text-base font-bold text-[var(--text-primary)]" style={{ fontFamily: 'var(--font-head)' }}>
-                      Interview Readiness & Behavioral Diagnosis
+                      Interview Readiness &amp; Practice Stories
                     </h4>
                     <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                      How effectively your career story and technical impact translate into senior interview panels
+                      How well your background and project stories work in interviews
                     </p>
                   </div>
                   <div className="flex items-center gap-3">

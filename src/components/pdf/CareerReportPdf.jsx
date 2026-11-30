@@ -1026,7 +1026,7 @@ export default function CareerReportPdf({ reportData = {} }) {
     <Document
       title={`Career GPS Report - ${candidateName}`}
       author="Crafture Career GPS"
-      subject="Executive Candidate Diagnostic Report"
+      subject="Career GPS Report"
       keywords="Career GPS, ATS Audit, Resume Analysis, LinkedIn Studio"
     >
       {/* ─────────────────────────────────────────────────────────────
@@ -1038,13 +1038,13 @@ export default function CareerReportPdf({ reportData = {} }) {
       <Page size="A4" style={styles.page} wrap>
         {/* Fixed Running Header on every page */}
         <View fixed style={styles.header}>
-          <Text style={styles.headerLeft}>Crafture Career GPS • Executive Diagnostic Report</Text>
+          <Text style={styles.headerLeft}>Crafture Career GPS • Career Report</Text>
           <Text style={styles.headerRight}>{candidateName} | {reportDate}</Text>
         </View>
 
         {/* Fixed Running Footer with dynamic Page X of Y on every page */}
         <View fixed style={styles.footer}>
-          <Text style={styles.footerLeft}>Crafture Career GPS • Confidential Diagnostic Report</Text>
+          <Text style={styles.footerLeft}>Crafture Career GPS • Career Report</Text>
           <Text
             style={styles.footerRight}
             render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`}
@@ -1052,7 +1052,7 @@ export default function CareerReportPdf({ reportData = {} }) {
         </View>
 
         {/* ─────────────────────────────────────────────────────────────
-            1. EXECUTIVE COVER & 6-PHASE HIRING JOURNEY
+            1. OVERVIEW & HIRING JOURNEY
             ───────────────────────────────────────────────────────────── */}
         {/* Unified Editorial Hero Banner */}
         <EditorialBanner imageSrc={pdfHeroBanner}>
@@ -1060,7 +1060,7 @@ export default function CareerReportPdf({ reportData = {} }) {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <Image src={craftureLogo} style={{ width: 18, height: 18, borderRadius: 3 }} />
             <Text style={{ fontSize: 7, fontFamily: 'Helvetica-Bold', color: '#15803D', letterSpacing: 0.6, textTransform: 'uppercase' }}>
-              CRAFTURE CAREER GPS • EXECUTIVE REPORT
+              CRAFTURE CAREER GPS • CAREER REPORT
             </Text>
           </View>
 
@@ -1076,7 +1076,7 @@ export default function CareerReportPdf({ reportData = {} }) {
 
           {/* 1-Line Diagnostic Summary */}
           <Text style={{ fontSize: 7.2, color: '#334155', lineHeight: 1.32 }}>
-            Comprehensive multi-agent career diagnostic auditing resume ATS readability, market keyword alignment, and LinkedIn inbound discovery.
+            Clear report reviewing your resume keywords, job search numbers, and LinkedIn profile.
           </Text>
 
           {/* Fixed Non-Wrapping Health Index Pill */}
@@ -1137,7 +1137,7 @@ export default function CareerReportPdf({ reportData = {} }) {
             <View style={styles.kpiTile}>
               <Text style={styles.kpiTileLabel}>Outbound</Text>
               <Text style={styles.kpiTileVal}>{pOutbound}<Text style={{ fontSize: 7.5, color: '#94A3B8' }}>/25</Text></Text>
-              <Text style={styles.kpiTileSub}>Funnel Velocity</Text>
+              <Text style={styles.kpiTileSub}>Hiring Funnel Speed</Text>
             </View>
           </View>
           <View style={styles.col4}>
@@ -1217,7 +1217,7 @@ export default function CareerReportPdf({ reportData = {} }) {
                     textAnchor="middle"
                     fill={isCurrent ? '#DC2626' : isCompleted ? '#16A34A' : '#94A3B8'}
                   >
-                    {isCurrent ? 'BOTTLENECK' : isCompleted ? 'DONE' : 'PENDING'}
+                    {isCurrent ? 'STUCK HERE' : isCompleted ? 'DONE' : 'PENDING'}
                   </Text>
                 </React.Fragment>
               )
@@ -1226,7 +1226,7 @@ export default function CareerReportPdf({ reportData = {} }) {
 
           {/* Concise 1-Line Diagnosis Callout Underneath */}
           <View style={{ backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA', borderRadius: 4, padding: 5, marginTop: 4, flexDirection: 'row', alignItems: 'center', gap: 6 }} wrap={false}>
-            <Text style={{ fontSize: 6.5, fontFamily: 'Helvetica-Bold', color: '#DC2626' }}>BOTTLENECK DIAGNOSIS:</Text>
+            <Text style={{ fontSize: 6.5, fontFamily: 'Helvetica-Bold', color: '#DC2626' }}>WHERE YOU GET STUCK:</Text>
             <Text style={{ fontSize: 7, color: '#991B1B', flex: 1 }}>
               {isPhase2Healthy
                 ? `Screening callback speed is healthy at ${screenRate}% (exceeding 5.0% benchmark). Pipeline conversion stalls at ${currentPhaseName} (${techPassRate}% technical pass rate vs 40% target). ${safeStr(reportData?.recruiterVerdict || reportData?.sixSecondRecruiterVerdict || bottleneck.diagnosis || 'Advancing to onsite panels requires sharper technical storytelling and clear system design choices.')}`
@@ -1482,7 +1482,7 @@ export default function CareerReportPdf({ reportData = {} }) {
           <View style={{ marginTop: 4, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 4, padding: 7 }}>
             <View style={[styles.rowBetween, { marginBottom: 2 }]}>
               <Text style={{ fontSize: 7.2, fontFamily: 'Helvetica-Bold', color: '#0F172A' }}>
-                Application-to-Screen Callback Velocity
+                How Fast You Get Recruiter Calls
               </Text>
               <Text style={{ fontSize: 7.2, fontFamily: 'Courier-Bold', color: Number(screenRate) < 5 ? '#DC2626' : '#16A34A' }}>
                 {screenRate}% Actual vs 5.0% Industry Benchmark
@@ -1493,7 +1493,7 @@ export default function CareerReportPdf({ reportData = {} }) {
             </View>
             <Text style={{ fontSize: 6.8, color: Number(screenRate) < 5 ? '#DC2626' : '#16A34A', marginTop: 2 }}>
               {Number(screenRate) < 5
-                ? `CRITICAL BOTTLENECK: Actual callback (${screenRate}%) is lagging behind the 5.0% competitive baseline. High application volume without interview conversion indicates automated ATS keyword drop-off.`
+                ? `MAIN PROBLEM: Actual callback (${screenRate}%) is lagging behind the 5.0% competitive baseline. High application volume without interview conversion indicates automated ATS keyword drop-off.`
                 : `HEALTHY PIPELINE: Callback rate (${screenRate}%) meets or exceeds the competitive 5.0% benchmark.`}
             </Text>
           </View>
@@ -1726,17 +1726,17 @@ export default function CareerReportPdf({ reportData = {} }) {
           </View>
         </View>
 
-        {/* ATS Technical Keyword Alignment Matrix */}
+        {/* Job Keywords Match Matrix */}
         <View style={styles.sectionTitleRow} minPresenceAhead={90} wrap={false}>
-          <Text style={styles.sectionTitle}>ATS Technical Keyword Alignment Matrix</Text>
-          <Text style={styles.sectionTag}>MARKET ALIGNMENT</Text>
+          <Text style={styles.sectionTitle}>Job Keywords Match</Text>
+          <Text style={styles.sectionTag}>SKILLS MATCH</Text>
         </View>
 
         <View style={styles.grid3} wrap={false}>
           <View style={styles.col3}>
             <View style={styles.card}>
               <View style={[styles.rowBetween, { marginBottom: 3 }]}>
-                <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#16A34A' }}>DEMONSTRATED IN WORK EXPERIENCE</Text>
+                <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#16A34A' }}>PROVEN IN YOUR JOBS</Text>
                 <Text style={styles.tagPass}>{verifiedKeywords.length}</Text>
               </View>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3 }}>
@@ -2164,7 +2164,7 @@ export default function CareerReportPdf({ reportData = {} }) {
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
               <Image src={craftureLogo} style={{ width: 15, height: 15, borderRadius: 3 }} />
               <Text style={{ fontSize: 7, fontFamily: 'Helvetica-Bold', color: '#15803D', letterSpacing: 0.6, textTransform: 'uppercase' }}>
-                {isReportUnlocked ? 'FULL REPORT UNLOCKED • NEXT STEPS' : 'EXECUTIVE PREVIEW • UNLOCK FULL ROADMAP'}
+                {isReportUnlocked ? 'FULL REPORT UNLOCKED • NEXT STEPS' : 'PREVIEW • UNLOCK FULL ROADMAP'}
               </Text>
             </View>
 
@@ -2176,8 +2176,8 @@ export default function CareerReportPdf({ reportData = {} }) {
 
             <Text style={{ fontSize: 7.8, color: '#334155', lineHeight: 1.38, marginTop: 4 }}>
               {isReportUnlocked
-                ? `Your full Career GPS diagnostic is unlocked. Book your complimentary 1:1 strategy session to implement your 30/60/90 roadmap live, access free career tools, and connect with our tech community.`
-                : `This is a short executive preview. To unlock your complete bottleneck breakdown, full 7-day & 30/60/90 roadmap, rewritten resume bullets, free career tools & personalized guidance — book your free 1:1 strategy call.`}
+                ? `Your full Career GPS report is unlocked. Book your free 1:1 strategy session to put your 30/60/90 roadmap to work, access free career tools, and connect with our tech community.`
+                : `This is a short preview. To unlock your complete problem breakdown, full 7-day & 30/60/90 roadmap, rewritten resume bullets, free career tools & personalized guidance — book your free 1:1 strategy call.`}
             </Text>
 
             {/* Primary Action Row */}

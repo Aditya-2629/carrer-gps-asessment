@@ -585,16 +585,16 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigat
           />
           <div>
             <span className="text-xs font-mono font-medium text-[#15803D] dark:text-emerald-400 block">
-              Action roadmap &amp; milestones
+              Your Step-by-Step Action Plan
             </span>
             <h2
               className="text-2xl sm:text-3xl font-semibold text-[var(--text-primary)] tracking-tight"
               style={{ fontFamily: 'var(--font-head)' }}
             >
-              Action Plan &amp; Milestone Pathway
+              Your Weekly Plan &amp; 30-60-90 Day Goals
             </h2>
             <p className="text-xs sm:text-sm text-[var(--text-secondary)] font-medium mt-0.5">
-              Calibrated to {targetRole} hiring expectations and conversion bottlenecks
+              Tailored for {targetRole} roles and where you are getting stuck
             </p>
           </div>
         </div>
@@ -632,7 +632,7 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigat
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-[#15803D] dark:bg-emerald-400" />
             <span className="text-xs font-semibold text-[var(--text-primary)]">
-              7-Day Tactical Sprints (Immediate Bottleneck Remediation)
+              7-Day Quick Fix Plan (Fix Your Main Problem First)
             </span>
           </div>
           <span className="text-[11px] font-mono font-medium px-2.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50 text-emerald-800 dark:text-emerald-300">
@@ -727,7 +727,7 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigat
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-default)] text-xs font-mono">
                   {item.deliverable && (
                     <div className="flex items-start gap-1.5">
-                      <span className="text-[var(--text-muted)] font-sans shrink-0">Artifact:</span>
+                      <span className="text-[var(--text-muted)] font-sans shrink-0">What you finish:</span>
                       <span className="text-[var(--text-secondary)] font-medium">{item.deliverable}</span>
                     </div>
                   )}
@@ -750,11 +750,11 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigat
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-600 dark:bg-emerald-400" />
             <span className="text-xs font-semibold text-[var(--text-primary)]">
-              30 / 60 / 90 Day Compounding Milestones
+              Your 30, 60, and 90-Day Goals
             </span>
           </div>
           <span className="text-[11px] font-mono font-medium px-2.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50 text-emerald-700 dark:text-emerald-300">
-            Pipeline Acceleration
+            Moving Forward Fast
           </span>
         </div>
 
@@ -830,13 +830,13 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigat
               <div className="space-y-2 pt-2 border-t border-[var(--border-default)] text-xs font-mono">
                 {p.deliverable && (
                   <div className="space-y-0.5">
-                    <span className="text-[var(--text-muted)] font-sans block text-xs">Key deliverable:</span>
+                    <span className="text-[var(--text-muted)] font-sans block text-xs">What you finish:</span>
                     <p className="text-[var(--text-secondary)] font-medium leading-tight">{p.deliverable}</p>
                   </div>
                 )}
                 {p.successSignal && (
                   <div className="space-y-0.5 pt-1">
-                    <span className="text-emerald-600 dark:text-emerald-400 font-sans block text-xs font-medium">Success signal:</span>
+                    <span className="text-emerald-600 dark:text-emerald-400 font-sans block text-xs font-medium">How you know it worked:</span>
                     <p className="text-[var(--text-secondary)] font-medium leading-tight">{p.successSignal}</p>
                   </div>
                 )}

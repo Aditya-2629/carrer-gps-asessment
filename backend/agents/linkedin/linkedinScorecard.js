@@ -49,9 +49,9 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     addIssue(
       'high',
       'branding',
-      'LinkedIn headline is missing',
-      'Recruiters filter candidate searches by headline text. An empty or default headline leaves the profile invisible.',
-      'Write a headline in the format: Target Role | Core Stack & Domain | Measurable Outcome.'
+      'Your headline is missing',
+      'Recruiters search LinkedIn by headline words. An empty headline makes you invisible.',
+      'Write a headline with: Target Job Title | Core Tools | Top Result.'
     )
   } else if (headline.isTooShort) {
     branding -= 20
@@ -59,9 +59,9 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     addIssue(
       'medium',
       'branding',
-      'Headline is too short for searchability',
-      `"${headline.text}" gives recruiters minimal keyword surface. Recruiter searches combine role + stack keywords.`,
-      'Expand to 8-15 words: "Target Role | Core Skills & Cloud | Quantified Win".'
+      'Your headline is too short',
+      `"${headline.text}" has very few keywords. Recruiters search for specific job titles and skills.`,
+      'Add your main skills and tools: "Job Title | Key Tools & Cloud | Top Result".'
     )
   } else if (headline.isTooLong) {
     branding -= 10
@@ -69,9 +69,9 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     addIssue(
       'low',
       'branding',
-      'Headline exceeds optimal length',
-      `At ${headline.length} characters, your headline truncates on mobile and search result cards.`,
-      'Keep your core value proposition within the first 120 characters before mobile truncation.'
+      'Your headline is too long',
+      `At ${headline.length} characters, your headline gets cut off on phones.`,
+      'Put your most important job title and skills in the first 120 characters.'
     )
   }
 
@@ -81,9 +81,9 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     addIssue(
       'high',
       'branding',
-      'About section is empty',
-      'The About section is the primary long-form narrative indexed by LinkedIn search. An empty About severely reduces keyword discoverability.',
-      'Write a 3-paragraph story: The Hook → Quantified Proof from your career → Call to connect.'
+      'Your About section is empty',
+      'The About section helps recruiters find you on LinkedIn. Leaving it empty hurts your search ranking.',
+      'Write 3 short paragraphs: Your background, your biggest wins with numbers, and how to reach you.'
     )
   } else if (about.isThin) {
     branding -= 15
@@ -91,9 +91,9 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     addIssue(
       'medium',
       'branding',
-      'About section is thin',
-      `Only ~${about.length} characters. Recruiters skim for depth and proof of technical ownership.`,
-      'Expand to 800-1500 characters highlighting 2-3 specific project wins with concrete outcomes.'
+      'Your About section is too short',
+      `Only ~${about.length} characters. Recruiters want to read about your real projects.`,
+      'Write a few short paragraphs showing 2-3 projects and the tools you used.'
     )
   } else if (!about.hasMetrics) {
     branding -= 10
@@ -101,9 +101,9 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     addIssue(
       'low',
       'branding',
-      'About section lacks quantified proof',
-      'Text-only claims read as unverified. Quantified metrics (e.g., scale, latency reduction, user counts) build immediate credibility.',
-      'Weave 2-3 verified metrics into your About narrative.'
+      'Your About section has no numbers',
+      'Words without numbers are hard to trust. Adding numbers and results builds quick credibility.',
+      'Add 2-3 real numbers (like percent improvements or project scale) to your About story.'
     )
   }
 
@@ -115,9 +115,9 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     addIssue(
       'medium',
       'visibility',
-      'Connection network is below recruiter benchmark',
-      `${visibility.connectionsCount ?? 0} connections is below the 200 threshold where LinkedIn algorithms grant full search distribution.`,
-      'Send personalized connection requests to colleagues, alumni, and tech recruiters to reach 200-500 connections.'
+      'You have fewer than 200 connections',
+      `${visibility.connectionsCount ?? 0} connections is low. LinkedIn shows your profile more often when you have over 200 connections.`,
+      'Connect with coworkers, school alumni, and recruiters to reach 200+ connections.'
     )
   } else if (visibility.connectionBracket === '200-500' || visibility.connectionBracket === '200-499') {
     visScore -= 5
@@ -125,9 +125,9 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     addIssue(
       'low',
       'visibility',
-      'Approaching the 500+ connections threshold',
-      `At ${visibility.connectionsCount} connections, you are close to the "500+" badge recruiters subconsciously view as established.`,
-      'A few weeks of consistent networking will place you into the 500+ tier.'
+      'Almost at 500+ connections',
+      `You have ${visibility.connectionsCount} connections. Profiles with 500+ connections look more established to recruiters.`,
+      'Send a few connection requests each week to reach the 500+ mark.'
     )
   }
 
@@ -137,9 +137,9 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     addIssue(
       'medium',
       'visibility',
-      'No recommendations on profile',
-      'Zero recommendations removes third-party social proof. Recruiters look for peer and manager endorsements.',
-      'Request 1-2 brief recommendations from former leads or senior teammates highlighting collaboration and technical delivery.'
+      'No recommendations on your profile',
+      'Recommendations give proof from real people who worked with you.',
+      'Ask 1 or 2 past coworkers or managers to write a short note about your work.'
     )
   }
 
@@ -149,9 +149,9 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     addIssue(
       'low',
       'visibility',
-      'LinkedIn URL is not customized',
-      'An uncustomized alphanumeric URL looks unpolished on your resume and communication channels.',
-      'Claim a clean custom URL in LinkedIn profile settings (e.g. linkedin.com/in/firstnamelastname).'
+      'Your LinkedIn link has random numbers',
+      'A link with random numbers looks messy on your resume.',
+      'Change your custom link in LinkedIn settings to your name (like linkedin.com/in/yourname).'
     )
   }
 
@@ -161,9 +161,9 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     addIssue(
       'medium',
       'visibility',
-      'Headline does not match target job role',
-      `Targeting "${targetRole}" but headline does not contain target role keywords. Recruiters filtering for ${targetRole} will miss you.`,
-      `Incorporate "${targetRole}" directly into your headline.`
+      'Your headline does not match your target job',
+      `You want "${targetRole}" jobs, but your headline does not say "${targetRole}". Recruiters will skip your profile.`,
+      `Add "${targetRole}" directly to the start of your headline.`
     )
   }
 
@@ -175,9 +175,9 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     addIssue(
       'high',
       'completeness',
-      'No experience entries found',
-      'An empty experience section prevents recruiter evaluation and eliminates experience keyword matching.',
-      'Add your core employment history with structured bullet points.'
+      'No jobs listed on your profile',
+      'An empty work history means recruiters cannot see what you have done.',
+      'Add your past jobs with short bullet points explaining your work.'
     )
   } else if (completeness.expWithDescription < Math.min(2, completeness.experienceCount)) {
     compScore -= 20
@@ -185,9 +185,9 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     addIssue(
       'medium',
       'completeness',
-      'Experience entries lack detailed descriptions',
-      'Multiple roles have empty or thin descriptions without technical context.',
-      'Add 2-3 metric-driven bullets to each experience entry, matching your resume.'
+      'Job descriptions are too short',
+      'Your jobs have empty or very short notes without mentioning your tools.',
+      'Add 2-3 bullets with numbers and tools to each job.'
     )
   }
 
@@ -197,9 +197,9 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     addIssue(
       'low',
       'completeness',
-      'Education section is empty',
-      'Recruiter enterprise filters often filter by degree or institution.',
-      'Add your highest academic qualification and institution.'
+      'Your education section is empty',
+      'Many recruiters filter candidates by degree or school.',
+      'Add your school, degree, and graduation year.'
     )
   }
 
@@ -209,9 +209,9 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     addIssue(
       'medium',
       'completeness',
-      'Skills list is sparse',
-      `Only ${completeness.skillsCount} skills listed. LinkedIn ranks candidates in recruiter searches based on skill match counts.`,
-      'Add at least 10-15 key technical skills directly aligned with your target domain.'
+      'You have fewer than 5 skills listed',
+      `Only ${completeness.skillsCount} skills listed. Recruiters search for candidates by matching skills.`,
+      'Add at least 10-15 tools and skills for your target job.'
     )
   } else if (completeness.skillsCount < 10) {
     compScore -= 10
@@ -219,9 +219,9 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     addIssue(
       'low',
       'completeness',
-      'Skills list below optimal depth',
-      `${completeness.skillsCount} skills listed. Top-ranking candidates typically feature 15-25 curated skills.`,
-      'Add 5-10 additional relevant technologies to increase search keyword breadth.'
+      'You have fewer than 10 skills listed',
+      `${completeness.skillsCount} skills listed. Strong profiles usually list 15-20 relevant skills.`,
+      'Add 5-10 more tools and skills you use.'
     )
   }
 

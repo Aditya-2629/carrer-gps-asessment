@@ -56,7 +56,7 @@ assert.ok(matchedIdsA.includes('SIT-11'), 'Must match SIT-11 (Easy Apply trap)')
 assert.ok(matchedIdsA.includes('SIT-18'), 'Must match SIT-18 (Phase 1 stuck)')
 
 assert.equal(planA.sevenDayQuickPlan.length, 7, 'Case A must have 7 daily sprint tasks')
-assert.equal(planA.sevenDayQuickPlan[0].title, 'ATS Parse & Keyword Repair', 'Day 1 should focus on ATS Parse & Keyword Repair')
+assert.equal(planA.sevenDayQuickPlan[0].title, 'Single-Column Plain Layout & JDC Acronym Repair', 'Day 1 should focus on Single-Column Plain Layout & JDC Acronym Repair')
 assert.ok(planA.sevenDayQuickPlan[0].action.includes('1-column'), 'Day 1 action should specify 1-column layout')
 for (let i = 0; i < 7; i++) {
   assert.equal(planA.sevenDayQuickPlan[i].steps.length, 3, `Case A Day ${i + 1} must have exactly 3 bulleted steps`)
@@ -111,7 +111,7 @@ assert.ok(matchedIdsB.includes('SIT-19'), 'Must match SIT-19 (Phase 2 stuck)')
 assert.ok(matchedIdsB.includes('SIT-22'), 'Must match SIT-22 (Intro pitch struggle)')
 
 assert.equal(planB.sevenDayQuickPlan.length, 7)
-assert.equal(planB.sevenDayQuickPlan[0].title, 'Script 60-Second Recruiter Pitch', 'Case B Day 1 should focus on 60-second pitch')
+assert.equal(planB.sevenDayQuickPlan[0].title, 'Call Discipline & 15-30 Min Response SLA', 'Case B Day 1 should focus on Call Discipline & 15-30 Min Response SLA')
 for (let i = 0; i < 7; i++) {
   assert.equal(planB.sevenDayQuickPlan[i].steps.length, 3, `Case B Day ${i + 1} must have exactly 3 bulleted steps`)
 }

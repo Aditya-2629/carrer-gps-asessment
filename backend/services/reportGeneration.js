@@ -521,18 +521,18 @@ export function normalizeAtlasShapes(report, answers = {}) {
 
   if (!report.coach_intervention || typeof report.coach_intervention !== 'object') {
     report.coach_intervention = {
-      title: 'Strategic Advisory Diagnostic',
-      urgency_statement: `You are targeting ${targetRole} positions with friction in ${effectiveLeakTitle}. An executive consultation will realign your conversion strategy.`,
-      value_prop: 'Gain direct executive clarity on your resume positioning, ATS alignment, and interview conversion strategy.',
-      message: 'Schedule a tailored strategy session to optimize your positioning.',
+      title: '1-on-1 Career Strategy Call',
+      urgency_statement: `You are applying for ${targetRole} roles, but getting stuck at ${effectiveLeakTitle}. A quick 1-on-1 call will help you fix this and start getting recruiter calls.`,
+      value_prop: 'Get clear, honest feedback on your resume, job keywords, and interview answers.',
+      message: 'Book a free call to get your job search moving forward.',
       cta_text: 'Book Free 1-on-1 Strategy Session'
     }
   } else {
     if (!report.coach_intervention.urgency_statement) {
-      report.coach_intervention.urgency_statement = `You are targeting ${targetRole} positions with friction in ${effectiveLeakTitle}. An executive consultation will realign your conversion strategy.`
+      report.coach_intervention.urgency_statement = `You are applying for ${targetRole} roles, but getting stuck at ${effectiveLeakTitle}. A quick 1-on-1 call will help you fix this and start getting recruiter calls.`
     }
     if (!report.coach_intervention.value_prop) {
-      report.coach_intervention.value_prop = 'Gain direct executive clarity on your resume positioning, ATS alignment, and interview conversion strategy.'
+      report.coach_intervention.value_prop = 'Get clear, honest feedback on your resume, job keywords, and interview answers.'
     }
     if (!report.coach_intervention.cta_text) {
       report.coach_intervention.cta_text = 'Book Free 1-on-1 Strategy Session'
@@ -564,7 +564,14 @@ PERSONA & TONE DIRECTIVE:
 You are David / Elena — Managing Partner at an elite US executive career search firm.
 
 PLAIN-ENGLISH STYLE RULE (MANDATORY):
-Write in simple, clear, everyday English that anyone can read and understand in one glance. Use short sentences and common words. Strictly ban AI/corporate buzzwords (no leverage, utilize, spearhead, holistic, synergy, paradigm, trajectory, delve, foster, robust, elevate, optimize, ecosystem, actionable insights, or stiff academic phrasing).
+Write like you are explaining to a 12-year-old friend. Use short, direct sentences (max 12–15 words) and simple everyday words. NEVER use corporate, HR, or AI jargon. Strictly ban words like: velocity, bottleneck, pipeline, diagnostic, calibration, alignment, leverage, utilize, spearhead, holistic, synergy, paradigm, trajectory, quantification, framing, architecture, stakeholder, executive, conversion, remediation, ecosystem, deliverables, actionable insights, or dossier.
+- Instead of "Conversion Velocity" write "How Fast You Get Calls"
+- Instead of "Primary Bottleneck / Friction" write "Where You Are Getting Stuck"
+- Instead of "Quantified Impact" write "Numbers & Results"
+- Instead of "Demonstrated in Work Experience" write "Proven in Your Jobs"
+- Instead of "Listed in Skills Only" write "Listed, Not Shown in Work"
+- Instead of "Recruiter Screen Elevator Pitch" write "Your 1-Minute Intro on Calls"
+- Instead of "Target Keyword Alignment" write "Job Keywords Match"
 
 EXECUTIVE RECRUITER DIAGNOSTIC FRAMEWORK (ZERO-SLOP, ZERO-FLATTERY):
 STRICT BAN ON GENERIC CHATGPT FLATTERY & HOLLOW PRAISE.
@@ -775,7 +782,14 @@ Follow strict deterministic facts provided. Zero fluff, zero generic commentary.
 Cluster Equivalence Rule: If candidate has any tool in a competency cluster, grant full credit.
 
 PLAIN-ENGLISH STYLE RULE (MANDATORY):
-Write in simple, clear, everyday English that anyone can read and understand in one glance. Use short sentences and common words. Strictly ban AI/corporate buzzwords (no leverage, utilize, spearhead, holistic, synergy, paradigm, trajectory, delve, foster, robust, elevate, optimize, ecosystem, actionable insights, or stiff academic phrasing).
+Write like you are explaining to a 12-year-old friend. Use short, direct sentences (max 12–15 words) and simple everyday words. NEVER use corporate, HR, or AI jargon. Strictly ban words like: velocity, bottleneck, pipeline, diagnostic, calibration, alignment, leverage, utilize, spearhead, holistic, synergy, paradigm, trajectory, quantification, framing, architecture, stakeholder, executive, conversion, remediation, ecosystem, deliverables, actionable insights, or dossier.
+- Instead of "Conversion Velocity" write "How Fast You Get Calls"
+- Instead of "Primary Bottleneck / Friction" write "Where You Are Getting Stuck"
+- Instead of "Quantified Impact" write "Numbers & Results"
+- Instead of "Demonstrated in Work Experience" write "Proven in Your Jobs"
+- Instead of "Listed in Skills Only" write "Listed, Not Shown in Work"
+- Instead of "Recruiter Screen Elevator Pitch" write "Your 1-Minute Intro on Calls"
+- Instead of "Target Keyword Alignment" write "Job Keywords Match"
 
 STRICT COPYWRITING RULES:
 1. BANNED BUZZWORDS: Strictly forbid "powerhouse", "synergistic", "cutting-edge", "revolutionize", "game-changing", "delve", "tapestry", "unlock", "magic", "seamless", "seamlessly", "leveraging", "leverage", "utilize", "spearhead", "holistic", "robust". Use plain verbs: built, cut, scaled, automated, using.

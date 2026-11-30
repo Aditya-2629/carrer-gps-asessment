@@ -1149,10 +1149,10 @@ function buildDynamicPriorityActions({
   if (phaseKey === 'Phase 1') {
     return [
       {
-        title: `Quantify Top 5 Resume Bullets with ${domain.label} Metric Proof`,
-        category: 'Resume Achievement Calibration',
-        whyItMatters: 'Recruiters scan applications in under 10 seconds. Achievement bullets lacking quantified scale and business ROI trigger immediate automated screening drops.',
-        whatToDo: `Rewrite your top 5 work experience bullets using Google XYZ syntax (Accomplished [X], measured by [Y], by doing [Z]) with verified production numbers and ${topTool} proof.`,
+        title: `Add Numbers and Results to Your Top 5 Bullets`,
+        category: 'Resume Numbers & Results',
+        whyItMatters: 'Recruiters scan resumes in 7 seconds. Bullets without numbers get skipped immediately.',
+        whatToDo: `Rewrite your top 5 work experience bullets using clear action verbs, real numbers, and ${topTool} proof.`,
         steps: [
           `Rewrite your 5 most recent work experience bullets using the Google XYZ formula: Accomplished [X], measured by [Y], by doing [Z].`,
           `Embed verifiable domain proof such as ${domain.metricExample} to substantiate your technical claims with concrete scale.`,
@@ -1165,12 +1165,12 @@ function buildDynamicPriorityActions({
       },
       {
         title: highEasyApply
-          ? 'Halt Easy Apply Blasts & Switch to Direct ATS Portals'
-          : 'Multi-Portal Direct ATS Sourcing & Manager Outreach',
-        category: 'Application Channel Optimization',
+          ? 'Stop Easy Apply and Apply on Company Sites'
+          : 'Apply on Company Sites and Message Hiring Managers',
+        category: 'Application Method',
         whyItMatters: highEasyApply
-          ? 'Easy Apply boards produce an 8-12x lower callback rate than direct portals, drowning your profile in queues of 400+ generic applicants.'
-          : 'Multi-portal application distribution (Company Career Portals + LinkedIn + Dice + Monster + CareerBuilder) combined with targeted outreach yields 4x higher callback rates.',
+          ? 'Easy Apply has hundreds of applicants per job. Applying directly gets 4x more calls.'
+          : 'Applying on company career sites and messaging managers gets 4x more callbacks.',
         whatToDo: highEasyApply
           ? 'Shift at least 70% of outbound job search volume from one-click job boards to direct company ATS career portals and targeted manager DMs.'
           : 'Identify 30 target company career portals and submit tailored applications using JDC keyword tailoring.',
@@ -1187,10 +1187,10 @@ function buildDynamicPriorityActions({
         roiScore: 90
       },
       {
-        title: `ATS Keyword Alignment & Single-Column Layout Overhaul`,
-        category: 'ATS Parse & Indexing Safety',
-        whyItMatters: 'Multi-column formatting, text boxes, and missing keywords cause automated ATS parsers to misread dates, job titles, and essential tools.',
-        whatToDo: `Convert resume to a clean single-column format and integrate missing market skills (${missingText}) directly into work experience descriptions.`,
+        title: `Use a Clean 1-Column Layout and Match Job Keywords`,
+        category: 'Resume Layout & ATS Safety',
+        whyItMatters: 'Tables, two columns, and text boxes confuse resume scanners and cause them to drop your application.',
+        whatToDo: `Convert your resume to a clean 1-column layout and add missing job skills (${missingText}) into your job bullets.`,
         steps: [
           `Strip all multi-column text tables, visual rating bars, and graphics, converting the document into a strict single-column ATS layout.`,
           `Pair all acronyms with their full written names (e.g. 'Search Engine Optimization (SEO)', 'Continuous Integration and Continuous Delivery (CI/CD)') for maximum search safety.`,
@@ -1205,10 +1205,10 @@ function buildDynamicPriorityActions({
   } else if (phaseKey === 'Phase 2') {
     return [
       {
-        title: `Master the 60-Second Technical Pitch for ${cleanRole}`,
-        category: 'Phone Screen Mastery',
-        whyItMatters: 'Initial recruiter phone screens decide whether you advance in the first 90 seconds. Rambling or vague answers cause silent disqualification.',
-        whatToDo: `Craft and rehearse a tight 60-second verbal elevator pitch emphasizing your target role positioning, ${topTool} mastery, and production scale.`,
+        title: `Practice Your 1-Minute Intro Pitch for ${cleanRole}`,
+        category: 'Phone Call Intro',
+        whyItMatters: 'Recruiters decide whether to move you forward in the first 90 seconds. Rambling answers get you rejected.',
+        whatToDo: `Practice a 1-minute verbal intro highlighting your target role, ${topTool} skills, and top project win.`,
         steps: [
           `Draft a concise 60-second verbal pitch answering "tell me about yourself", focused on your ${cleanRole} specialization and technical scale.`,
           `Record and rehearse the pitch out loud to trim verbal filler phrases, keeping the total spoken length strictly under 85 words.`,
@@ -1220,9 +1220,9 @@ function buildDynamicPriorityActions({
         roiScore: 95
       },
       {
-        title: 'Call Discipline & Resume-to-Voice Verification Sheet',
-        category: 'Screening Gate Strategy',
-        whyItMatters: 'Slow responses to recruiters or verbal dates and titles that contradict your resume cause immediate disqualification.',
+        title: 'Answer Calls Fast and Keep a 1-Page Fact Sheet Open',
+        category: 'Phone Call Routine',
+        whyItMatters: 'Slow replies or mixing up your job dates on the phone will get you disqualified right away.',
         whatToDo: 'Establish a 15-30 minute callback response protocol and keep an on-screen verification sheet during all recruiter conversations.',
         steps: [
           `Answer or return all recruiter calls within 15-30 minutes and reply to recruiter emails within 1-2 hours in a quiet room with a headset.`,
@@ -1235,9 +1235,9 @@ function buildDynamicPriorityActions({
         roiScore: 90
       },
       {
-        title: '5-Part Project Structure & PREP Behavioral Stories',
-        category: 'Interview Communication',
-        whyItMatters: 'Recruiters and hiring managers drop candidates who speak in generic team-level "we" statements instead of explaining individual ownership.',
+        title: 'Explain Projects in 5 Simple Steps',
+        category: 'Storytelling',
+        whyItMatters: 'Recruiters want to hear what YOU personally built, not just what your team did.',
         whatToDo: 'Structure projects into 5 clear parts (Overview, Problem, Stack, Contribution, Results) and use PREP for behavioral questions.',
         steps: [
           `Structure your top 2 projects using the 5-Part formula: Overview -> Business Problem -> Tech Stack -> Your Contribution -> Results.`,
@@ -1253,9 +1253,9 @@ function buildDynamicPriorityActions({
   } else if (phaseKey === 'Phase 3') {
     return [
       {
-        title: `Zero-Proxy Live Problem Solving & Think-Aloud Mastery`,
-        category: 'Live Technical Execution',
-        whyItMatters: 'Technical interviewers evaluate thought process, modular code design, and trade-off verbalization more than memorized solutions.',
+        title: `Solve Live Problems Out Loud by Yourself`,
+        category: 'Live Problem Solving',
+        whyItMatters: 'Interviewers care most about how you think through problems and explain your choices out loud.',
         whatToDo: `Practice solving live technical challenges out loud without any external assistance: ${domain.interviewFocus}.`,
         steps: [
           `Commit to 100% zero-proxy independent live coding, verbalizing your thought process out loud: ${domain.interviewFocus}.`,
@@ -1268,9 +1268,9 @@ function buildDynamicPriorityActions({
         roiScore: 95
       },
       {
-        title: '10-Area Company Research & 60-Second Company Pitch',
-        category: 'Technical Panel Preparation',
-        whyItMatters: 'Senior engineering panels expect candidates to understand the company architecture, business model, and operational challenges.',
+        title: 'Research the Company and Prepare a 1-Minute Pitch',
+        category: 'Company Preparation',
+        whyItMatters: 'Senior teams reject candidates who know nothing about their product or technical challenges.',
         whatToDo: `Complete the 10-Area Research Checklist and prepare a 60-second company pitch before every technical interview.`,
         steps: [
           `Complete the 10-Area Research Checklist (Company, Product, Customers, Business Model, Tech Stack, JD Responsibilities, Team, Role Expectations, News, Trends).`,
@@ -1283,9 +1283,9 @@ function buildDynamicPriorityActions({
         roiScore: 90
       },
       {
-        title: 'Contribution Matrix & Feynman Architecture Defense',
-        category: 'Code Quality & Modularity',
-        whyItMatters: 'Speaking in ambiguous "we" statements or using over-complicated jargon raises red flags for senior engineering hiring panels.',
+        title: 'Show What You Built and Explain Systems Simply',
+        category: 'Simple Technical Explanations',
+        whyItMatters: 'Using confusing jargon or saying "we" instead of "I" makes engineers doubt your skills.',
         whatToDo: 'Map your individual ownership in a Contribution Matrix and practice the Feynman Technique to explain complex systems simply.',
         steps: [
           `Map technical achievements in a Contribution Matrix, cleanly separating team scope from the code, schemas, and design decisions you personally owned.`,
@@ -1302,9 +1302,9 @@ function buildDynamicPriorityActions({
     // Phase 4
     return [
       {
-        title: 'Executive Presence & VP Stakeholder Alignment',
-        category: 'Executive Final Round',
-        whyItMatters: 'Final rounds with engineering directors and VPs assess culture fit, strategic vision, technical leadership, and communication poise.',
+        title: 'Connect Your Work to Business Results for Leaders',
+        category: 'Leader Interview',
+        whyItMatters: 'Directors and VPs look for culture fit, clear communication, and how your code helps the business.',
         whatToDo: 'Prepare executive-level responses linking technical solutions to business ROI, team mentoring, and product roadmap priorities.',
         steps: [
           `Research executive interviewers on LinkedIn and understand department-level strategic priorities before your final round loop.`,
@@ -1317,9 +1317,9 @@ function buildDynamicPriorityActions({
         roiScore: 95
       },
       {
-        title: 'Multi-Offer Timing & Total Comp Negotiation Scripting',
-        category: 'Offer Negotiation',
-        whyItMatters: 'Accepting initial offer numbers without counter-offering leaves $15k–$40k in base salary and equity on the table.',
+        title: 'Compare Job Offers and Ask for Better Pay',
+        category: 'Salary Negotiation',
+        whyItMatters: 'Taking the first offer without asking leaves $15k to $40k in salary and stock on the table.',
         whatToDo: 'Benchmark total compensation packages on Levels.fyi and rehearse scripted counter-offer negotiations with the lead recruiter.',
         steps: [
           `Compile a detailed total compensation target sheet with base salary, signing bonus, equity grants, and vesting schedules.`,
@@ -1332,9 +1332,9 @@ function buildDynamicPriorityActions({
         roiScore: 90
       },
       {
-        title: 'Reference Advocate Priming & Day-1 Onboarding Blueprint',
-        category: 'Closing & Onboarding',
-        whyItMatters: 'Unprepared references or sluggish background check clearances can delay or derail offer confirmation.',
+        title: 'Prepare Your References and Plan Your First 30 Days',
+        category: 'Offer Closing & Start Date',
+        whyItMatters: 'Unprepared references or slow background checks can delay or hurt your job offer.',
         whatToDo: 'Brief 3 senior references on key projects discussed during interviews and draft a 30-day onboarding impact plan.',
         steps: [
           `Reach out to 3 professional references (former managers and lead engineers) to brief them on your target role and key talking points.`,

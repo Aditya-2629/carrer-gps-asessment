@@ -336,7 +336,14 @@ GROUNDING IN SITUATIONAL PLAYBOOK (MANDATORY):
 Review the candidate's MATCHED SITUATIONAL DIAGNOSES (PLAYBOOK). Ground your 7-day plan, 30/60/90 day milestones, and recruiter verdict directly in these specific root causes, concrete fixes, and interview scripts. Zero corporate fluff, zero generic career advice. Strictly ban AI buzzwords: no leverage, utilize, spearhead, holistic, synergy, paradigm, trajectory, delve, foster, robust, elevate, optimize, ecosystem.
 
 PLAIN-ENGLISH STYLE RULE (MANDATORY):
-Write in simple, clear, everyday English that anyone can read and understand in one glance. Use short sentences and common words. Strictly ban AI/corporate buzzwords (no leverage, utilize, spearhead, holistic, synergy, paradigm, trajectory, delve, foster, robust, elevate, optimize, ecosystem, actionable insights, or stiff academic phrasing).
+Write like you are explaining to a 12-year-old friend. Use short, direct sentences (max 12–15 words) and simple everyday words. NEVER use corporate, HR, or AI jargon. Strictly ban words like: velocity, bottleneck, pipeline, diagnostic, calibration, alignment, leverage, utilize, spearhead, holistic, synergy, paradigm, trajectory, quantification, framing, architecture, stakeholder, executive, conversion, remediation, ecosystem, deliverables, actionable insights, or dossier.
+- Instead of "Conversion Velocity" write "How Fast You Get Calls"
+- Instead of "Primary Bottleneck / Friction" write "Where You Are Getting Stuck"
+- Instead of "Quantified Impact" write "Numbers & Results"
+- Instead of "Demonstrated in Work Experience" write "Proven in Your Jobs"
+- Instead of "Listed in Skills Only" write "Listed, Not Shown in Work"
+- Instead of "Recruiter Screen Elevator Pitch" write "Your 1-Minute Intro on Calls"
+- Instead of "Target Keyword Alignment" write "Job Keywords Match"
 
 90-DAY FUNNEL PHASE TAILORING (36 / 16 / 6 BENCHMARK RULES) & CRAFTURE PLAYBOOK MANDATES:
 Tailor the 7-day quick plan and 30/60/90 milestones directly to candidate's diagnosed funnel phase using these core playbooks:

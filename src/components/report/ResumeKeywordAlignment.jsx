@@ -293,7 +293,7 @@ export default function ResumeKeywordAlignment({
           </span>
           <div>
             <div className="text-xs font-mono text-[var(--text-muted)]">
-              ATS Target Keyword Alignment
+              Job Keywords Match
             </div>
             <div className="text-sm font-semibold text-slate-900 dark:text-[#F0FDF4]">
               {targetRole || 'Target Role Alignment'}
@@ -316,34 +316,34 @@ export default function ResumeKeywordAlignment({
         <ShareBar
           items={[
             {
-              label: 'Demonstrated in Work Experience',
+              label: 'Proven in Your Jobs',
               value: (cleanMatched.length + cleanSkillsOnly.length + uniqueMissing.length) > 0 ? cleanMatched.length : 21,
               color: '#10B981',
             },
             {
-              label: 'Listed in Skills Only (Not Demonstrated in Bullets)',
+              label: 'Listed, Not Shown in Work',
               value: (cleanMatched.length + cleanSkillsOnly.length + uniqueMissing.length) > 0 ? cleanSkillsOnly.length : 25,
               color: '#F59E0B',
             },
             {
-              label: 'Missing Target/Market Keywords (Not Evidenced in Resume)',
+              label: 'Missing Job Keywords',
               value: (cleanMatched.length + cleanSkillsOnly.length + uniqueMissing.length) > 0 ? uniqueMissing.length : 5,
               color: '#F43F5E',
             },
           ]}
-          title="Candidate Keyword Inventory Breakdown"
-          caption="Distribution of job description target skills across demonstrated experience vs listed or missing keywords"
+          title="Your Skills & Keywords Breakdown"
+          caption="Shows which job skills are proven in your jobs, listed without proof, or missing"
           defaultExpanded={true}
           className="w-full"
         />
       </div>
 
-      {/* ── Section 1: Demonstrated in Work Experience (Green Checked Badges) ── */}
+      {/* ── Section 1: Proven in Your Jobs (Green Checked Badges) ── */}
       <div className="p-4 rounded-2xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/50 space-y-2">
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
             <CheckCircle size={16} weight="fill" className="text-emerald-600 dark:text-emerald-400" />
-            Demonstrated in Work Experience ({cleanMatched.length} Target Skills)
+            Proven in Your Jobs ({cleanMatched.length} Skills)
           </span>
           <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 bg-emerald-100/80 dark:bg-emerald-900/60 px-2 py-0.5 rounded-md">
             Full ATS Impact Credit
@@ -456,13 +456,13 @@ export default function ResumeKeywordAlignment({
         </div>
       )}
 
-      {/* ── Section 3: Listed in Skills Only (Not Demonstrated in Bullets) ── */}
+      {/* ── Section 3: Listed, Not Shown in Work ── */}
       {cleanSkillsOnly.length > 0 && (
         <div className="p-4 rounded-2xl bg-amber-50/40 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/50 space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
               <Warning size={16} weight="fill" className="text-amber-500" />
-              Listed in Skills Only (Not Demonstrated in Bullets) ({cleanSkillsOnly.length})
+              Listed, Not Shown in Work ({cleanSkillsOnly.length})
             </span>
           </div>
           <p className="text-[11px] text-amber-900/80 dark:text-amber-300/80 leading-relaxed">
