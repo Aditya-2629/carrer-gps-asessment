@@ -328,6 +328,8 @@ export async function generateDynamicActionPlan({
     },
   })
 
+  const hiringManagerSearchQuery = fallback.hiringManagerSearchQuery || fallback.booleanSearchString || `("${targetRole} Manager" OR "Head of ${targetRole}") AND ("Hiring")`
+
   const systemPrompt = `You are the Lead Career Strategist and Technical Recruiter at Career GPS.
 Your task is to generate a highly actionable, candidate-specific 7-Day Rapid Triage Plan, a 30/60/90 Day Milestone Pathway, and an executive 6-Second Recruiter Verdict.
 Zero generic advice, zero corporate fluff.
@@ -368,7 +370,7 @@ ${funnelDiagnosis.easyApplyTrap ? '- EASY APPLY TRAP WARNING: Candidate is submi
 
 CANDIDATE-SPECIFIC REQUIREMENTS:
 1. recruiterVerdict: Synthesize an executive 2-3 sentence recruiter diagnostic explaining why the candidate is getting screened out or stalled, directly addressing their funnel numbers, 90-day phase (${funnelDiagnosis.phase}: ${funnelDiagnosis.phaseName}), and unquantified bullets.
-2. booleanSearchString: Provide an exact LinkedIn boolean query targeting relevant hiring managers for ${targetRole} combined with candidate core skills.
+2. hiringManagerSearchQuery (and booleanSearchString): Exact LinkedIn boolean query targeting relevant hiring managers for ${targetRole} (use this ground truth: ${hiringManagerSearchQuery}).
 3. coldOutreachScript: A ready-to-send 3-line outreach DM (under 45 words) tailored to candidate's targetRole, recent company, and top win.
 4. priorityActions: Exactly 3 high-ROI prioritized actions. Each action MUST have a "title", "category", "whyItMatters", "whatToDo", and a "steps" array containing EXACTLY 3 distinct, non-generic bullet points (20-35 words each) naming exact tools, metrics, or execution steps.
 5. sevenDayQuickPlan: 7 days of deep, problem-specific tasks. Each day MUST have a "title", an "action" summary, a "steps" array containing EXACTLY 3 distinct, non-generic bullet points (20-35 words each) naming exact skills, resume bullets, or LinkedIn sections to fix, a concrete "deliverable", and a measurable "metricTarget".
@@ -407,7 +409,8 @@ LinkedIn Audit Gaps: ${linkedinGapParts.join('; ') || 'Featured section empty, h
 OUTPUT JSON SCHEMA:
 {
   "recruiterVerdict": "2-3 crisp sentences diagnosing the candidate's exact screening bottleneck based on funnel numbers and unquantified bullets",
-  "booleanSearchString": "LinkedIn boolean query targeting hiring managers (e.g. (\\"Engineering Manager\\" OR \\"Director of Engineering\\") AND (\\"Software Engineer\\") AND (\\"Python\\" OR \\"AWS\\"))",
+  "hiringManagerSearchQuery": ${JSON.stringify(hiringManagerSearchQuery)},
+  "booleanSearchString": ${JSON.stringify(hiringManagerSearchQuery)},
   "coldOutreachScript": "Under 45-word 3-line DM referencing recent company and top achievement",
   "priorityActions": [
     {
@@ -552,10 +555,13 @@ OUTPUT JSON SCHEMA:
         fallback.sevenDayQuickPlan || []
       )
 
+      const resolvedQuery = parsed.hiringManagerSearchQuery || parsed.booleanSearchString || fallback.hiringManagerSearchQuery || fallback.booleanSearchString
+
       return {
         recruiterVerdict: parsed.recruiterVerdict || parsed.sixSecondRecruiterVerdict || fallback.recruiterVerdict,
         sixSecondRecruiterVerdict: parsed.sixSecondRecruiterVerdict || parsed.recruiterVerdict || fallback.sixSecondRecruiterVerdict,
-        booleanSearchString: parsed.booleanSearchString || fallback.booleanSearchString,
+        hiringManagerSearchQuery: resolvedQuery,
+        booleanSearchString: resolvedQuery,
         coldOutreachScript: parsed.coldOutreachScript || fallback.coldOutreachScript,
         priorityActions: normalizedPriorityActions,
         top_actions: normalizedPriorityActions,

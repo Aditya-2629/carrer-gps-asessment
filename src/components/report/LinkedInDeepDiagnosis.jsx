@@ -36,6 +36,7 @@ import ResumeScoreCard from './ResumeScoreCard.jsx'
 import FeedbackThumbs from './FeedbackThumbs.jsx'
 import useAppStore from '../../store/useAppStore'
 import CrafturePoseMascot from '../common/CrafturePoseMascot'
+import { getHiringManagerSearchQuery } from '../../lib/hiringManagerQuery'
 
 const severityChip = {
   high: 'bg-red-500/10 text-red-600 border border-red-500/20',
@@ -1072,10 +1073,10 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
     ...recommendedSkills.filter(isConcreteTechSkill),
   ])).filter(isConcreteTechSkill).slice(0, 4)
 
-  const booleanRolePrefix = isDataAnalystRole
-    ? '("Data Analyst" OR "Business Intelligence Analyst")'
-    : `("${resolvedTargetRole}")`
-  const booleanQueryStr = `${booleanRolePrefix} AND (${hardCandidateSkills.map((s) => `"${s}"`).join(' OR ')})`
+  const candidateHiringManagerQuery =
+    reportData?.hiringManagerSearchQuery ||
+    reportData?.booleanSearchString ||
+    getHiringManagerSearchQuery(resolvedTargetRole || targetRole)
 
   const enforcedVisibilityTricks = [
     {
@@ -1091,10 +1092,11 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
       items: top3SkillsForTricks,
     },
     {
-      category: 'Recruiter Boolean String',
-      trick: '3. Optimize for Recruiter Boolean Search Strings',
-      advice: 'Technical recruiters find candidates using exact boolean operators. Ensure your profile headline and about section match this search query:',
-      items: [booleanQueryStr],
+      category: 'HIRING MANAGER SEARCH',
+      trick: '3. Find Hiring Managers on LinkedIn',
+      advice: 'Copy this search into LinkedIn People Search and filter by your target company to find the exact manager hiring for your role:',
+      items: [candidateHiringManagerQuery],
+      isHiringManagerSearch: true,
     },
     {
       category: 'Featured Media Architecture',
@@ -2381,29 +2383,73 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
                   </div>
 
                   {Array.isArray(trick.items) && trick.items.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 pt-1.5 border-t border-[var(--border-default)]">
-                      {trick.items.map((it, itIdx) => {
-                        const itemText = safeText(it)
-                        const copyTrickKey = `trick_${idx}_${itIdx}`
-                        const isCopied = copiedId === copyTrickKey
+                    <div className="pt-2 border-t border-[var(--border-default)]">
+                      {trick.isHiringManagerSearch || trick.category === 'HIRING MANAGER SEARCH' ? (
+                        <div className="space-y-2">
+                          {trick.items.map((it, itIdx) => {
+                            const itemText = safeText(it)
+                            const copyTrickKey = `trick_${idx}_${itIdx}`
+                            const isCopied = copiedId === copyTrickKey
 
-                        return (
-                          <button
-                            key={itIdx}
-                            type="button"
-                            onClick={() => handleCopy(itemText, copyTrickKey)}
-                            className={`print-keep px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all cursor-pointer ${
-                              isCopied
-                                ? 'bg-emerald-600 text-white'
-                                : 'bg-[var(--surface-card)] hover:bg-[var(--surface-card)]/80 text-[var(--text-primary)] border border-[var(--border-default)]'
-                            }`}
-                            title="Click to copy"
-                          >
-                            {isCopied ? <Check size={11} weight="bold" /> : <Copy size={11} className="opacity-60" />}
-                            <span>{itemText}</span>
-                          </button>
-                        )
-                      })}
+                            return (
+                              <div key={itIdx} className="flex flex-col gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopy(itemText, copyTrickKey)}
+                                  className={`w-full text-left print-keep px-3 py-2 rounded-lg text-[11px] font-semibold flex items-center justify-between gap-2 transition-all cursor-pointer ${
+                                    isCopied
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-[var(--surface-card)] hover:bg-[var(--surface-card)]/80 text-[var(--text-primary)] border border-[var(--border-default)]'
+                                  }`}
+                                  title="Click to copy search query"
+                                >
+                                  <span className="font-mono text-[10.5px] leading-relaxed break-words">{itemText}</span>
+                                  <span className="shrink-0 flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10 uppercase tracking-wider">
+                                    {isCopied ? <Check size={11} weight="bold" /> : <Copy size={11} className="opacity-70" />}
+                                    {isCopied ? 'Copied' : 'Copy'}
+                                  </span>
+                                </button>
+                                <div className="flex items-center gap-2">
+                                  <a
+                                    href={`https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(itemText)}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#0a66c2]/10 hover:bg-[#0a66c2]/20 text-[#0a66c2] dark:text-[#70b5f9] border border-[#0a66c2]/30 transition-all cursor-pointer shadow-xs"
+                                    title="Open search in LinkedIn People Search"
+                                  >
+                                    <span>Search on LinkedIn →</span>
+                                  </a>
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          {trick.items.map((it, itIdx) => {
+                            const itemText = safeText(it)
+                            const copyTrickKey = `trick_${idx}_${itIdx}`
+                            const isCopied = copiedId === copyTrickKey
+
+                            return (
+                              <button
+                                key={itIdx}
+                                type="button"
+                                onClick={() => handleCopy(itemText, copyTrickKey)}
+                                className={`print-keep px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all cursor-pointer ${
+                                  isCopied
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'bg-[var(--surface-card)] hover:bg-[var(--surface-card)]/80 text-[var(--text-primary)] border border-[var(--border-default)]'
+                                }`}
+                                title="Click to copy"
+                              >
+                                {isCopied ? <Check size={11} weight="bold" /> : <Copy size={11} className="opacity-60" />}
+                                <span>{itemText}</span>
+                              </button>
+                            )
+                          })}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

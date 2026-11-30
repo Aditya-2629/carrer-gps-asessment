@@ -441,7 +441,7 @@ FEATURED PROJECTS & SHOWCASES:
   * "transferable": Cross-functional delivery, technical leadership, and strategic planning.
 
 RECRUITER VISIBILITY TACTICS:
-- 4 hyper-specific tactics: Open to Work Titles (5 titles), Recruiter Boolean Search string, Top 3 Pinned Skills strategy, Custom Vanity URL & conversion.
+- 4 hyper-specific tactics: Open to Work Titles (5 titles), Top 3 Pinned Skills strategy, Hiring Manager LinkedIn Search Query, Showcase High-Impact Artifacts.
 
 REQUIRED JSON SCHEMA (RETURN ONLY VALID JSON):
 {
@@ -510,10 +510,10 @@ REQUIRED JSON SCHEMA (RETURN ONLY VALID JSON):
       "items": ["Title 1", "Title 2", "Title 3", "Title 4", "Title 5"]
     },
     {
-      "category": "Recruiter Boolean Search",
-      "trick": "2. Optimize for Recruiter Boolean Search Strings",
-      "advice": "How recruiters query candidate profiles",
-      "items": ["(\\"Target Role\\") AND (\\"Skill 1\\" OR \\"Skill 2\\")"]
+      "category": "HIRING MANAGER SEARCH",
+      "trick": "3. Find Hiring Managers on LinkedIn",
+      "advice": "Copy this search into LinkedIn People Search and filter by your target company to find the exact manager hiring for your role:",
+      "items": ["(\"Analytics Manager\" OR \"Head of Data\" OR \"Director of Analytics\") AND (\"Hiring\" OR \"Data\")"]
     },
     {
       "category": "Top 3 Pinned Skills Strategy",
