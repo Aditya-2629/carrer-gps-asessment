@@ -481,7 +481,6 @@ export function normalizeReportData(data) {
     'teal': 'https://tealhq.com',
     'otta': 'https://otta.com',
     'lemlist': 'https://lemlist.com',
-    'pramp': 'https://pramp.com',
     'levels': 'https://levels.fyi',
   }
 
@@ -562,6 +561,7 @@ export function normalizeReportData(data) {
     matchedSituations: data.matchedSituations ?? data.matched_situations ?? null,
     recruiterVerdict: data.recruiterVerdict ?? data.sixSecondRecruiterVerdict ?? null,
     sixSecondRecruiterVerdict: data.sixSecondRecruiterVerdict ?? data.recruiterVerdict ?? null,
+    hiringManagerSearches: Array.isArray(data.hiringManagerSearches) ? data.hiringManagerSearches : null,
     hiringManagerSearchQuery: data.hiringManagerSearchQuery ?? data.booleanSearchString ?? null,
     booleanSearchString: data.booleanSearchString ?? data.hiringManagerSearchQuery ?? null,
     coldOutreachScript: data.coldOutreachScript ?? null,

@@ -28,11 +28,36 @@ export function cleanRewriteText(text) {
 }
 
 const FIVE_PARTS = [
-  { key: 'actionVerb', label: 'Action' },
-  { key: 'hardSkill', label: 'Hard Skill' },
-  { key: 'collaboration', label: 'Collab' },
-  { key: 'metric', label: 'Metric' },
-  { key: 'outcome', label: 'Outcome' },
+  {
+    key: 'actionVerb',
+    label: 'Action',
+    whatItMeans: 'Starts with a strong action verb like Built, Cut, or Led.',
+    whyItMatters: 'Shows you drove the work instead of just watching.',
+  },
+  {
+    key: 'hardSkill',
+    label: 'Hard Skill',
+    whatItMeans: 'Names a real tool, coding language, or technical skill.',
+    whyItMatters: 'Helps ATS bots and recruiters match you to the job.',
+  },
+  {
+    key: 'collaboration',
+    label: 'Collab',
+    whatItMeans: 'Shows you worked with a team, clients, or other departments.',
+    whyItMatters: 'Proves you can ship work with other people, not just solo.',
+  },
+  {
+    key: 'metric',
+    label: 'Metric',
+    whatItMeans: 'Includes a real number like %, $, time saved, or scale.',
+    whyItMatters: 'Numbers prove how big your work was in 2 seconds.',
+  },
+  {
+    key: 'outcome',
+    label: 'Outcome',
+    whatItMeans: 'Explains the final result or win for the company or users.',
+    whyItMatters: 'Shows why your work mattered, not just what tasks you did.',
+  },
 ]
 
 export default function ResumeBulletAudit({
@@ -505,21 +530,50 @@ export default function ResumeBulletAudit({
                 </div>
 
                 {/* 5-Part Compact Anatomy Indicators */}
-                <div className="flex flex-wrap items-center gap-1">
-                  {FIVE_PARTS.map(({ key, label }) => {
+                <div className="flex flex-wrap items-center gap-1 overflow-visible">
+                  {FIVE_PARTS.map(({ key, label, whatItMeans, whyItMatters }) => {
                     const active = Boolean(item.fivePartFlags?.[key])
                     return (
-                      <span
-                        key={key}
-                        className={`text-[10px] sm:text-xs font-semibold px-1.5 sm:px-2 py-0.5 rounded border transition-colors ${
-                          active
-                            ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/50 font-mono'
-                            : 'bg-[var(--surface-sunken)] text-[var(--text-muted)] border-[var(--border-default)] font-mono'
-                        }`}
-                        title={`${label}: ${active ? 'Present' : 'Missing'}`}
-                      >
-                        {active ? '✓' : '✕'} {label}
-                      </span>
+                      <div key={key} className="relative group/pill inline-flex">
+                        <span
+                          tabIndex={0}
+                          className={`text-[10px] sm:text-xs font-semibold px-1.5 sm:px-2 py-0.5 rounded border transition-colors cursor-help focus:outline-none focus:ring-2 focus:ring-emerald-500/40 ${
+                            active
+                              ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/50 font-mono'
+                              : 'bg-[var(--surface-sunken)] text-[var(--text-muted)] border-[var(--border-default)] font-mono'
+                          }`}
+                        >
+                          {active ? '✓' : '✕'} {label}
+                        </span>
+
+                        {/* Instant Custom Hover & Focus Tooltip */}
+                        <div
+                          role="tooltip"
+                          className="opacity-0 invisible group-hover/pill:opacity-100 group-hover/pill:visible group-focus-within/pill:opacity-100 group-focus-within/pill:visible transition-opacity duration-100 absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-50 w-60 pointer-events-none"
+                        >
+                          <div className="bg-slate-900 text-white text-[11px] rounded-xl p-2.5 shadow-xl border border-slate-700/70 space-y-1.5 text-left">
+                            <div className="flex items-center justify-between gap-2 pb-1 border-b border-slate-700/60">
+                              <span className="font-bold text-white">{label}</span>
+                              <span
+                                className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded ${
+                                  active
+                                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                    : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                                }`}
+                              >
+                                {active ? '✓ Found' : '✕ Missing'}
+                              </span>
+                            </div>
+                            <p className="text-slate-200 leading-snug">
+                              {whatItMeans}
+                            </p>
+                            <p className="text-slate-300 leading-snug">
+                              <span className="text-emerald-400 font-semibold">Why it matters: </span>
+                              {whyItMatters}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
                     )
                   })}
 

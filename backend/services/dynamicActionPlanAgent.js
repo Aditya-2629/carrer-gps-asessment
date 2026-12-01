@@ -328,14 +328,17 @@ export async function generateDynamicActionPlan({
     },
   })
 
-  const hiringManagerSearchQuery = fallback.hiringManagerSearchQuery || fallback.booleanSearchString || `("${targetRole} Manager" OR "Head of ${targetRole}") AND ("Hiring")`
+  const hiringManagerSearches = Array.isArray(fallback.hiringManagerSearches) && fallback.hiringManagerSearches.length > 0
+    ? fallback.hiringManagerSearches
+    : [`${targetRole} Manager`, `Head of ${targetRole}`, `Director of ${targetRole}`]
+  const hiringManagerSearchQuery = fallback.hiringManagerSearchQuery || fallback.booleanSearchString || hiringManagerSearches[0]
 
   const systemPrompt = `You are the Lead Career Strategist and Technical Recruiter at Career GPS.
 Your task is to generate a highly actionable, candidate-specific 7-Day Rapid Triage Plan, a 30/60/90 Day Milestone Pathway, and an executive 6-Second Recruiter Verdict.
 Zero generic advice, zero corporate fluff.
 
 GROUNDING IN SITUATIONAL PLAYBOOK (MANDATORY):
-Review the candidate's MATCHED SITUATIONAL DIAGNOSES (PLAYBOOK). Ground your 7-day plan, 30/60/90 day milestones, and recruiter verdict directly in these specific root causes, concrete fixes, and interview scripts. Zero corporate fluff, zero generic career advice. Strictly ban AI buzzwords: no leverage, utilize, spearhead, holistic, synergy, paradigm, trajectory, delve, foster, robust, elevate, optimize, ecosystem.
+Review the candidate's MATCHED SITUATIONAL DIAGNOSES (PLAYBOOK). Ground your 7-day plan, 30/60/90 day milestones, and recruiter verdict directly in these specific root causes, concrete fixes, and interview scripts. Zero corporate fluff, zero generic career advice. Strictly ban AI buzzwords: no leverage, utilize, spearhead, holistic, synergy, paradigm, trajectory, delve, foster, robust, elevate, optimize, ecosystem. NEVER suggest Pramp or peer mock interview platforms; suggest solo self-recorded 15-minute call practice instead.
 
 PLAIN-ENGLISH STYLE RULE (MANDATORY):
 Write like you are explaining to a 12-year-old friend. Use short, direct sentences (max 12–15 words) and simple everyday words. NEVER use corporate, HR, or AI jargon. Strictly ban words like: velocity, bottleneck, pipeline, diagnostic, calibration, alignment, leverage, utilize, spearhead, holistic, synergy, paradigm, trajectory, quantification, framing, architecture, stakeholder, executive, conversion, remediation, ecosystem, deliverables, actionable insights, or dossier.
@@ -347,30 +350,31 @@ Write like you are explaining to a 12-year-old friend. Use short, direct sentenc
 - Instead of "Recruiter Screen Elevator Pitch" write "Your 1-Minute Intro on Calls"
 - Instead of "Target Keyword Alignment" write "Job Keywords Match"
 
-90-DAY FUNNEL PHASE TAILORING (36 / 16 / 6 BENCHMARK RULES) & CRAFTURE PLAYBOOK MANDATES:
+90-DAY FUNNEL PHASE TAILORING & CRAFTURE PLAYBOOK MANDATES:
 Tailor the 7-day quick plan and 30/60/90 milestones directly to candidate's diagnosed funnel phase using these core playbooks:
-- Phase 1 (Resume -> Screening Call; calls < 36): Primary bottleneck is top-of-funnel conversion.
+- Phase 1 (Resume -> Screening Call): Primary bottleneck is top-of-funnel conversion — getting more recruiter calls and assessments from applications.
   * JDC Method & Acronym Pairing: match exact keywords from target JDs, always pairing acronyms (e.g. 'Search Engine Optimization (SEO)', 'Continuous Integration and Continuous Delivery (CI/CD)').
   * Single-Column Plain-Text Layout: enforce clean 1-column linear formatting (Arial/Calibri, no tables, icons, headers, or footers; maintain 1 consistent master resume).
   * Rapid Assessment Clearance: never skip or delay email assessments (complete within 24-48 hours + follow up with recruiter).
   * Application Hygiene: audit autofill applications to fix blank fields and automatic 'N/A' errors; diversify across multi-portal pipelines (Company Career Portals, LinkedIn, Dice, Monster, CareerBuilder).
-- Phase 2 (Screening -> Technical Round; calls >= 36 but tech < 16): Candidate gets calls but fails recruiter screens.
+- Phase 2 (Screening -> Technical Round): Candidate gets calls/assessments but fails to turn them into live technical interviews.
   * Call Discipline: answer or return recruiter calls within 15-30 minutes, reply to emails in 1-2 hours, use a quiet room and headset (never take calls driving), and never sound desperate.
   * Resume-to-Voice Verification Sheet: keep an on-screen cheatsheet with exact dates, titles, 3 key metrics per role, and work-auth status so verbal answers match the resume 100%.
   * 5-Part Project Structure: explain projects in 5 steps (Overview -> Business Problem -> Tech Stack -> Your Contribution -> Results).
   * PREP Behavioral Method: answer behavioral questions with Point -> Reason -> Example -> Point under 60 seconds.
   * Follow-Up Discipline: send thank-you email within 2-4 hours; send polite status check after 5 business days.
-- Phase 3 (Technical -> Final Round; tech >= 16 but final < 6): Candidate passes screens but drops in technical rounds.
+- Phase 3 (Technical -> Final Round): Candidate passes screens but drops before or at final rounds.
   * Zero-Proxy Fluency: 100% independent live coding with think-aloud structure (Clarify -> Brute -> Optimize -> Test); zero AI bots or live proxies.
   * 10-Area Company Research Checklist: research Company, Product, Customers, Business Model, Tech Stack, JD duties, Team, Role expectations, News, Insights + formulate a 60-second company pitch.
   * Contribution Matrix: cleanly separate personal code and architectural decisions from team-level work (strict 'I designed / I implemented').
   * Feynman Technique & Rig Check: explain complex architectures simply in plain 5th-grade English, cut filler words ('umm', 'actually', 'basically'), and certify hardware rig (eye-level webcam, directional mic, backup 5G hotspot).
-- Phase 4 (Final Round -> Offer; final >= 6): Candidate makes finals but misses offers. Focus Day 1-7 on executive presence, business ROI, strategic questions for VPs, competing timeline leverage, and total comp negotiation.
-${funnelDiagnosis.easyApplyTrap ? '- EASY APPLY TRAP WARNING: Candidate is submitting >= 60% Easy Apply applications with near-zero conversion. Explicitly mandate shifting to tailored direct company ATS applications and targeted networking in Day 1-7.' : ''}
+- Phase 4 (Final Round -> Offer): Candidate makes finals but misses offers. Focus Day 1-7 on finding why final interviews are not turning into job offers, executive presence, business ROI, strategic questions for VPs, competing timeline leverage, and total comp negotiation.
+${funnelDiagnosis.easyApplyTrap ? '- EASY APPLY TRAP WARNING: Candidate relies heavily on Easy Apply with low conversion. Explicitly mandate shifting to tailored direct company ATS applications and targeted networking in Day 1-7.' : ''}
+- STRICT PRIVACY RULE: NEVER quote internal threshold numbers or rules (such as 35/36, 13/16, 4/5, 4,000 apps, or the 60% Easy Apply rule) to the candidate in any output field. Only give practical, plain-English steps.
 
 CANDIDATE-SPECIFIC REQUIREMENTS:
 1. recruiterVerdict: Synthesize an executive 2-3 sentence recruiter diagnostic explaining why the candidate is getting screened out or stalled, directly addressing their funnel numbers, 90-day phase (${funnelDiagnosis.phase}: ${funnelDiagnosis.phaseName}), and unquantified bullets.
-2. hiringManagerSearchQuery (and booleanSearchString): Exact LinkedIn boolean query targeting relevant hiring managers for ${targetRole} (use this ground truth: ${hiringManagerSearchQuery}).
+2. hiringManagerSearchQuery (and booleanSearchString): Short, clean LinkedIn hiring manager title for ${targetRole} (use this ground truth: ${hiringManagerSearchQuery}). Never output long Boolean AND ("Hiring") queries.
 3. coldOutreachScript: A ready-to-send 3-line outreach DM (under 45 words) tailored to candidate's targetRole, recent company, and top win.
 4. priorityActions: Exactly 3 high-ROI prioritized actions. Each action MUST have a "title", "category", "whyItMatters", "whatToDo", and a "steps" array containing EXACTLY 3 distinct, non-generic bullet points (20-35 words each) naming exact tools, metrics, or execution steps.
 5. sevenDayQuickPlan: 7 days of deep, problem-specific tasks. Each day MUST have a "title", an "action" summary, a "steps" array containing EXACTLY 3 distinct, non-generic bullet points (20-35 words each) naming exact skills, resume bullets, or LinkedIn sections to fix, a concrete "deliverable", and a measurable "metricTarget".
@@ -387,12 +391,20 @@ Application Volume & Mix (90 Days):
 - Total Applications (90d): ${funnelDiagnosis.totalApps90d} (30-day volume: ${apps30d})
 - Easy Apply: ${funnelDiagnosis.easyApplyCount90d} (${funnelDiagnosis.easyApplyPct}%)
 - Long / Direct ATS Apply: ${funnelDiagnosis.longDirectApps90d} (${funnelDiagnosis.longApplyPct}%)
-- Easy Apply Trap Status: ${funnelDiagnosis.easyApplyTrap ? 'CRITICAL TRAP (>=60% Easy Apply, shift to 60-75% Long/Direct)' : 'Healthy application mix'}
+- Easy Apply Trap Status: ${funnelDiagnosis.easyApplyTrap ? 'ACTIVE (mostly Easy Apply - shift to direct company portals)' : 'Healthy application mix'}
 Funnel Stage Counts:
-- Recruiter Screens: ${funnelDiagnosis.calls90d} (target: 36+)
-- Technical Rounds: ${funnelDiagnosis.techRounds90d} (target: 16+)
-- Final Rounds: ${funnelDiagnosis.finalRounds90d} (target: 6+)
+- Recruiter Screens: ${funnelDiagnosis.calls90d}
+- Assessments / AI Interviews: ${(funnelDiagnosis.assessments90d || 0) + (funnelDiagnosis.aiInterviews90d || 0)}
+- Technical Rounds: ${funnelDiagnosis.techRounds90d}
+- Final Rounds: ${funnelDiagnosis.finalRounds90d}
 - Written Offers: ${funnelDiagnosis.offers90d}
+Candidate Search Habits & Pain Points:
+- Targeted JD Match %: ${Array.isArray(answers.targetedMatchPct) ? answers.targetedMatchPct.join(', ') : (answers.targetedMatchPct || 'Not specified')}
+- Search Channels Used: ${Array.isArray(answers.searchMethods) ? answers.searchMethods.join(', ') : (answers.searchMethods || 'Not specified')}
+- External Help / Agency: ${answers.externalHelp || 'Solo'}
+- Weekly Outreach / Monthly Referrals: ${answers.outreach || '0'} DMs/wk | ${answers.referralsMonth || '0'} referrals/mo
+- Already Tried: ${Array.isArray(answers.alreadyTried) ? answers.alreadyTried.join(', ') : (answers.alreadyTried || 'None')}
+- Biggest Frustration / Challenge: ${answers.frustration || answers.biggestChallenge || 'Not specified'}
 MATCHED SITUATIONAL PLAYBOOK DIAGNOSES:
 ${(fallback.matchedSituations || []).map((s) => `• [${s.id}] ${s.area} | Trigger: ${s.trigger}\n  Diagnosis: ${s.diagnosis}\n  Root Cause: ${s.rootCause}\n  Actionable Fix: ${s.actionableFix}\n  Script/Example: ${s.exampleScript}\n  Exit KPI: ${s.exitKpi}`).join('\n\n')}
 
@@ -560,6 +572,7 @@ OUTPUT JSON SCHEMA:
       return {
         recruiterVerdict: parsed.recruiterVerdict || parsed.sixSecondRecruiterVerdict || fallback.recruiterVerdict,
         sixSecondRecruiterVerdict: parsed.sixSecondRecruiterVerdict || parsed.recruiterVerdict || fallback.sixSecondRecruiterVerdict,
+        hiringManagerSearches: fallback.hiringManagerSearches || hiringManagerSearches,
         hiringManagerSearchQuery: resolvedQuery,
         booleanSearchString: resolvedQuery,
         coldOutreachScript: parsed.coldOutreachScript || fallback.coldOutreachScript,

@@ -213,12 +213,14 @@ export function getRoleTechBenchmark90d(targetRole = 'Software Engineer', experi
 }
 
 /**
- * Deterministically diagnoses the candidate's 90-day hiring phase using the exact 36 / 16 / 6 rules.
+ * Deterministically diagnoses the candidate's 90-day hiring phase.
  *
  * @param {Object} params
  * @param {number} params.totalApps90d - Total applications submitted in 90 days
  * @param {number} params.easyApplyCount90d - Easy apply count in 90 days
  * @param {number} params.calls90d - Initial recruiter screening calls in 90 days
+ * @param {number} [params.assessments90d=0] - Online assessments / OAs in 90 days
+ * @param {number} [params.aiInterviews90d=0] - AI / automated interviews in 90 days
  * @param {number} params.techRounds90d - Technical rounds / coding tests cleared in 90 days
  * @param {number} params.finalRounds90d - Final round panel interviews in 90 days
  * @param {number} [params.offers90d=0] - Formal offers received
@@ -229,6 +231,8 @@ export function diagnoseFunnelPhase90d({
   totalApps90d = 0,
   easyApplyCount90d = 0,
   calls90d = 0,
+  assessments90d = 0,
+  aiInterviews90d = 0,
   techRounds90d = 0,
   finalRounds90d = 0,
   offers90d = 0,
@@ -242,78 +246,82 @@ export function diagnoseFunnelPhase90d({
   const longApplyPct = totalApps > 0 ? Math.round((longDirectApps90d / totalApps) * 100) : 0
 
   const calls = Math.max(0, Number(calls90d) || 0)
-  const techRounds = Math.max(0, Number(techRounds90d) || 0)
-  const finalRounds = Math.max(0, Number(finalRounds90d) || 0)
+  const assessments = Math.max(0, Number(assessments90d) || 0)
+  const aiInterviews = Math.max(0, Number(aiInterviews90d) || 0)
+  const screensAndAssessments = calls + assessments + aiInterviews
+  const tech = Math.max(0, Number(techRounds90d) || 0)
+  const finals = Math.max(0, Number(finalRounds90d) || 0)
   const offers = Math.max(0, Number(offers90d) || 0)
   const ats = Math.max(0, Math.min(100, Number(atsScore) || 70))
 
   const callRatePct = totalApps > 0 ? Number(((calls / totalApps) * 100).toFixed(1)) : 0
-  const screenToTechPct = calls > 0 ? Number(((techRounds / calls) * 100).toFixed(1)) : 0
-  const techToFinalPct = techRounds > 0 ? Number(((finalRounds / techRounds) * 100).toFixed(1)) : 0
-  const finalToOfferPct = finalRounds > 0 ? Number(((offers / finalRounds) * 100).toFixed(1)) : 0
+  const screenToTechPct = calls > 0 ? Number(((tech / calls) * 100).toFixed(1)) : 0
+  const techToFinalPct = tech > 0 ? Number(((finals / tech) * 100).toFixed(1)) : 0
+  const finalToOfferPct = finals > 0 ? Number(((offers / finals) * 100).toFixed(1)) : 0
 
   let phase = 'Phase 1'
   let phaseNumber = 1
   let phaseName = 'Resume to Recruiter Calls'
-  let trigger = 'Calls (90d) < 36'
-  let target = 'ATS >= 75, Apps >= 4,000 (90d), Long/Direct >= 60%, Calls >= 36'
-  let bottleneckSummary = 'Getting fewer than 36 recruiter calls in 90 days.'
-  let focusArea = 'Fixing resume layout, adding matching job keywords, and stopping Easy Apply.'
+  let trigger = 'Resume and profile not generating enough screening calls and assessments'
+  let target = 'Get more recruiter calls and assessments from your applications.'
+  let bottleneckSummary = 'Your resume and profile are not generating enough screening calls and assessments yet.'
+  let focusArea = 'Fixing resume layout, adding matching job keywords, and applying directly on company sites.'
   let biggest_leak_stage = 'resume_ats_screening'
-  let title = 'Not Enough Recruiter Calls (Under 36 in 90 Days)'
-  let whyItMatters = 'Recruiters scan resumes in 7 seconds. If keywords or numbers are missing, you get skipped before a human calls.'
+  let title = 'Not Getting Enough Recruiter Calls & Assessments'
+  let whyItMatters = 'Recruiters scan resumes in seconds. If job keywords or clear results are missing, you get skipped before a human calls.'
 
-  // Exact 36 / 16 / 6 rules
-  if (calls < 36) {
-    phase = 'Phase 1'
-    phaseNumber = 1
-    phaseName = 'Resume to Recruiter Calls'
-    trigger = 'Calls (90d) < 36'
-    target = 'ATS >= 75, Apps >= 4,000 (90d), Long/Direct >= 60%, Calls >= 36'
-    bottleneckSummary = 'Getting fewer than 36 recruiter calls in 90 days.'
-    focusArea = 'Fixing resume layout, adding matching job keywords, and stopping Easy Apply.'
-    biggest_leak_stage = 'resume_ats_screening'
-    title = 'Not Enough Recruiter Calls (Under 36 in 90 Days)'
-    whyItMatters = 'Recruiters scan resumes in 7 seconds. If keywords or numbers are missing, you get skipped before a human calls.'
-  } else if (techRounds < 16) {
-    phase = 'Phase 2'
-    phaseNumber = 2
-    phaseName = 'Screening to Technical Rounds'
-    trigger = 'Calls >= 36 AND Tech Rounds < 16'
-    target = 'Calls >= 36, Tech Rounds >= 16'
-    bottleneckSummary = 'Passing initial recruiter calls, but not getting invited to technical interviews.'
-    focusArea = 'Your 1-minute intro pitch, call discipline, and basic tech screening questions.'
-    biggest_leak_stage = 'recruiter_screen'
-    title = 'Dropping Out After First Recruiter Calls'
-    whyItMatters = 'Recruiters call you, but you do not move to real interviews. A rambling 1-minute intro or mismatched dates cause this.'
-  } else if (finalRounds < 6) {
-    phase = 'Phase 3'
-    phaseNumber = 3
-    phaseName = 'Technical to Final Rounds'
-    trigger = 'Tech Rounds >= 16 AND Final Rounds < 6'
-    target = 'Tech Rounds >= 16, Final Rounds >= 6'
-    bottleneckSummary = 'Passing phone calls, but getting eliminated during technical interview rounds.'
-    focusArea = 'Solving problems out loud, explaining your system setup simply, and showing what you built.'
-    biggest_leak_stage = 'technical_round'
-    title = 'Getting Stuck in Technical Rounds'
-    whyItMatters = 'You clear basic tests, but struggle when explaining real project trade-offs or personal ownership to senior engineers.'
-  } else {
+  // Gapless Phase 1-4 decision tree
+  if (finals >= 5) {
     phase = 'Phase 4'
     phaseNumber = 4
     phaseName = 'Final Rounds to Offers'
-    trigger = 'Final Rounds >= 6'
-    target = 'Final Rounds >= 6 -> Offer'
-    bottleneckSummary = 'Reaching final interview rounds, but missing out on formal job offers.'
+    trigger = 'Reaching final rounds, not converting into job offers'
+    target = 'Find why final interviews are not turning into job offers and close the deal.'
+    bottleneckSummary = 'You are reaching final interview rounds, but they are not turning into job offers yet.'
     focusArea = 'Talking to team leaders, asking smart questions, and negotiating your salary.'
     biggest_leak_stage = 'final_round_offer'
-    title = 'Reaching Final Rounds Without Offers'
+    title = 'Final Rounds Not Turning Into Offers'
     whyItMatters = 'You reach the finish line, but other candidates get chosen. Connecting your work to business results and negotiating pay solves this.'
+  } else if (tech > 16 || (tech >= 16 && finals >= 4)) {
+    phase = 'Phase 3'
+    phaseNumber = 3
+    phaseName = 'Technical to Final Rounds'
+    trigger = 'Getting technical rounds, stuck before or at final rounds'
+    target = 'Turn your technical interviews into final rounds.'
+    bottleneckSummary = 'You are reaching technical interviews, but getting stuck before or at final rounds.'
+    focusArea = 'Solving problems out loud, explaining your system setup simply, and showing what you built.'
+    biggest_leak_stage = 'technical_round'
+    title = 'Getting Stuck in Technical Rounds'
+    whyItMatters = 'You clear early screens, but struggle when explaining real project trade-offs or personal ownership to senior engineers.'
+  } else if (screensAndAssessments >= 36 || tech >= 13) {
+    phase = 'Phase 2'
+    phaseNumber = 2
+    phaseName = 'Screening to Technical Rounds'
+    trigger = 'Getting calls and assessments, stuck converting into technical interviews'
+    target = 'Turn your recruiter calls and assessments into live technical interviews.'
+    bottleneckSummary = 'You are getting recruiter calls and assessments, but they are not turning into live technical interviews.'
+    focusArea = 'Your 1-minute intro pitch, call discipline, and basic tech screening questions.'
+    biggest_leak_stage = 'recruiter_screen'
+    title = 'Calls & Assessments Not Turning Into Technical Rounds'
+    whyItMatters = 'Recruiters call you, but you do not move to real interviews. A rambling 1-minute intro or mismatched dates cause this.'
+  } else {
+    // screensAndAssessments <= 35 && tech <= 12 (fallback)
+    phase = 'Phase 1'
+    phaseNumber = 1
+    phaseName = 'Resume to Recruiter Calls'
+    trigger = 'Resume and profile not generating enough screening calls and assessments'
+    target = 'Get more recruiter calls and assessments from your applications.'
+    bottleneckSummary = 'Your resume and profile are not generating enough screening calls and assessments yet.'
+    focusArea = 'Fixing resume layout, adding matching job keywords, and applying directly on company sites.'
+    biggest_leak_stage = 'resume_ats_screening'
+    title = 'Not Getting Enough Recruiter Calls & Assessments'
+    whyItMatters = 'Recruiters scan resumes in seconds. If job keywords or clear results are missing, you get skipped before a human calls.'
   }
 
   const easyApplyTrap = easyApplyPct >= 60
   const easyApplyRecommendation = easyApplyTrap
-    ? 'Over 60% of your applications are Easy Apply. Apply directly on company career sites with matching keywords to get calls.'
-    : 'Good application mix (under 60% Easy Apply).'
+    ? 'Most of your applications are Easy Apply. Apply directly on company career sites with matching keywords to get more calls.'
+    : 'Good mix of direct company applications.'
 
   return {
     id: phaseNumber,
@@ -334,8 +342,11 @@ export function diagnoseFunnelPhase90d({
     easyApplyPct,
     longApplyPct,
     calls90d: calls,
-    techRounds90d: techRounds,
-    finalRounds90d: finalRounds,
+    assessments90d: assessments,
+    aiInterviews90d: aiInterviews,
+    screensAndAssessments90d: screensAndAssessments,
+    techRounds90d: tech,
+    finalRounds90d: finals,
     offers90d: offers,
     atsScore: ats,
     callRatePct,
@@ -394,6 +405,12 @@ export function derive90dFunnelFromAnswers(answers = {}, atsScore = 70) {
     answers.screens ??
     0
   )
+  const assessments90d = Number(
+    f90.assessments ?? answers.assessments ?? answers.oas ?? f90.oas ?? 0
+  )
+  const aiInterviews90d = Number(
+    f90.aiInterviews ?? answers.aiInterviews ?? 0
+  )
   const techRounds90d = Number(
     f90.technicalRounds ?? f90.technicals ?? answers.technicalRounds ?? answers.interviewsHeld ?? answers.interviews ?? answers.techInterviews ?? answers.techRounds90d ?? answers.technical ?? 0
   )
@@ -408,6 +425,8 @@ export function derive90dFunnelFromAnswers(answers = {}, atsScore = 70) {
     totalApps90d,
     easyApplyCount90d,
     calls90d,
+    assessments90d,
+    aiInterviews90d,
     techRounds90d,
     finalRounds90d,
     offers90d,

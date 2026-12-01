@@ -483,6 +483,7 @@ export function computeWritingQualityAudit(resumeInput, bulletSignalsList = []) 
       if (b && (b.text || b.bulletId)) {
         bullets.push({
           id: b.bulletId,
+          section: /^proj/i.test(String(b.bulletId || '')) ? 'Projects' : 'Experience',
           text: b.text || '',
           isCurrentRole: Boolean(b.isCurrentRole),
           openingWord: b.openingWord || '',
@@ -506,6 +507,7 @@ export function computeWritingQualityAudit(resumeInput, bulletSignalsList = []) 
           if (text) {
             bullets.push({
               id: b.id || `${exp.id || 'exp'}_b`,
+              section: 'Experience',
               text,
               isCurrentRole: isCurrent,
               openingWord: text.trim().replace(/^[•\-*▪–—\s]+/, '').split(/\s+/)[0] || '',
@@ -522,6 +524,7 @@ export function computeWritingQualityAudit(resumeInput, bulletSignalsList = []) 
           if (text) {
             bullets.push({
               id: b.id || `${proj.id || 'proj'}_b`,
+              section: 'Projects',
               text,
               isCurrentRole: false,
               openingWord: text.trim().replace(/^[•\-*▪–—\s]+/, '').split(/\s+/)[0] || '',
@@ -689,12 +692,81 @@ export function computeWritingQualityAudit(resumeInput, bulletSignalsList = []) 
     items: mismatchItems.slice(0, 8),
   }
 
+  // 4. STAR METHOD COMPLETENESS AUDIT (Action + Result + Situation/Task)
+  const starMethodAudit = computeStarMethodAudit(bullets)
+
   return {
     aiBuzzwords,
     repetitivePhrases,
     powerPhraseMismatches,
+    starMethodAudit,
     totalIssues: totalBuzzwords + repetitiveList.length + mismatchItems.length,
-    isClean: totalBuzzwords === 0 && repetitiveList.length === 0 && mismatchItems.length === 0,
+    isClean: totalBuzzwords === 0 && repetitiveList.length === 0 && mismatchItems.length === 0 && starMethodAudit.nonStarCount === 0,
+  }
+}
+
+const STAR_OUTCOME_PHRASE_REGEX = /\b(?:reducing|reduced|resulting in|which improved|improving|improved|cutting|cut\b.*\bby|boosted|boosting|saved|saving|increasing|increased|eliminating|eliminated|accelerating|accelerated|achieving|achieved|lowering|lowered|doubling|tripling|zero downtime|on-time|ahead of schedule)\b/i
+const STAR_CONTEXT_REGEX = /\b(?:for|across|during|within|to\s+(?:solve|support|automate|enable|improve|scale|handle|streamline|power|build|migrate|deliver|reduce|track)|for\s+(?:users|customers|clients|teams|enterprise|production|internal)|team|platform|system|application|service|pipeline|workflow)\b/i
+
+/**
+ * Audits every bullet in Experience and Projects for STAR Method completeness:
+ * - Action (A): strong active verb (not passive opener or -ing gerund)
+ * - Result (R): measurable metric/number or clear outcome phrase
+ * - Situation / Task (S/T): context, scope, system, or purpose
+ */
+export function computeStarMethodAudit(bullets = []) {
+  const validBullets = bullets.filter((b) => (b?.text || '').trim().length >= 8)
+  const flaggedBullets = []
+
+  for (const b of validBullets) {
+    const clean = (b.text || '')
+      .trim()
+      .replace(/^[•\-*▪–—\s]+/, '')
+      .replace(/^(?:Action|Challenge|Result|Context|Task|Situation|Impact)\s*[:\-–—]\s*/i, '')
+    const lowerClean = clean.toLowerCase()
+    const firstWord = clean.match(/^([A-Za-z]+)/)?.[1] || ''
+
+    // Action (A): not passive opener and not -ing gerund
+    const hasWeakOpener = Object.keys(WEAK_OPENER_FIXES).some((w) => lowerClean.startsWith(w)) || WEAK_OPENER_REGEX.test(clean)
+    const isGerund = /^[A-Za-z]+ing$/i.test(firstWord)
+    const hasAction = Boolean(firstWord) && !hasWeakOpener && !isGerund
+
+    // Result (R): measurable metric/number OR clear outcome phrase
+    const hasMetric = QUANTIFIER_PATTERNS.some((pattern) => new RegExp(pattern.source, pattern.flags).test(clean))
+    const hasOutcomePhrase = STAR_OUTCOME_PHRASE_REGEX.test(clean) || QUALITATIVE_OUTCOME_REGEX.test(clean)
+    const hasResult = hasMetric || hasOutcomePhrase
+
+    // Situation / Task (S/T): context, scope, system, or purpose
+    const wordCount = clean.split(/\s+/).filter(Boolean).length
+    const hasContext = STAR_CONTEXT_REGEX.test(clean) || wordCount >= 12
+
+    if (!hasAction || !hasResult) {
+      const missing = []
+      if (!hasAction) missing.push('Action')
+      if (!hasContext && !hasResult && hasAction) {
+        missing.push('Context & Result')
+      } else if (!hasResult) {
+        missing.push('Result')
+      }
+      flaggedBullets.push({
+        text: clean,
+        section: b.section || (/^proj/i.test(String(b.id || '')) ? 'Projects' : 'Experience'),
+        missing,
+      })
+    }
+  }
+
+  const totalBullets = validBullets.length
+  const nonStarCount = flaggedBullets.length
+  const compliantCount = Math.max(0, totalBullets - nonStarCount)
+  const complianceRate = totalBullets > 0 ? Math.round((compliantCount / totalBullets) * 100) : 100
+
+  return {
+    totalBullets,
+    compliantCount,
+    nonStarCount,
+    complianceRate,
+    flaggedBullets,
   }
 }
 
@@ -755,4 +827,5 @@ export default {
   computePrecomputedSignals,
   formatPrecomputedSignalsForPrompt,
   computeWritingQualityAudit,
+  computeStarMethodAudit,
 }

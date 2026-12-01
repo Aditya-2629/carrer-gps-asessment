@@ -512,8 +512,8 @@ REQUIRED JSON SCHEMA (RETURN ONLY VALID JSON):
     {
       "category": "HIRING MANAGER SEARCH",
       "trick": "3. Find Hiring Managers on LinkedIn",
-      "advice": "Copy this search into LinkedIn People Search and filter by your target company to find the exact manager hiring for your role:",
-      "items": ["(\"Analytics Manager\" OR \"Head of Data\" OR \"Director of Analytics\") AND (\"Hiring\" OR \"Data\")"]
+      "advice": "Search any title below on LinkedIn, then pick your target Company filter to see real hiring managers.",
+      "items": ["Analytics Manager", "Head of Data", "Director of Analytics"]
     },
     {
       "category": "Top 3 Pinned Skills Strategy",

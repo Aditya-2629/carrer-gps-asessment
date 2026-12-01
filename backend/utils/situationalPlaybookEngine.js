@@ -565,10 +565,10 @@ const PLAYBOOK_ROADMAP = [
   {
     "horizon": "Days 31-60",
     "phaseFocus": "Phase 2 -> Phase 3",
-    "objective": "Scale Calls to 36+ & Convert Screens to 16+ Tech",
+    "objective": "Turn Recruiter Calls & Assessments into Technical Rounds",
     "executionPlan": "Audit Month 1 call conversion: double down on top-2 converting job titles/portals. Lock 60-sec pitch + comp script. Run 2 live coding/SQL/system mocks/wk + build 5 'I-owned' STAR stories.",
-    "volumeMix": "1,400+ apps (70% Long/Direct) + 60 DMs + 8 Tech Mocks",
-    "milestoneGate": "Cumulative Calls >= 36; Tech Rounds >= 16"
+    "volumeMix": "Consistent direct applications + 60 DMs + 8 Tech Mocks",
+    "milestoneGate": "Steady conversion from screens to technical rounds"
   },
   {
     "horizon": "Days 31-60",
@@ -589,10 +589,10 @@ const PLAYBOOK_ROADMAP = [
   {
     "horizon": "Days 61-90",
     "phaseFocus": "Phase 3 -> Phase 4",
-    "objective": "Clear 6+ Final Loops & Negotiate Multiple Offers",
-    "executionPlan": "Keep baseline pipeline warm (1,300+ apps) while shifting 60% of energy to System Design / VP Executive ROI / Comp Negotiation. Accelerate parallel loops to stack competing offers.",
-    "volumeMix": "1,300+ apps (4,100+ total 90d) + Competing Final Loops",
-    "milestoneGate": "Final Rounds >= 6; 1-3 Written Offers Closed"
+    "objective": "Clear Final Loops & Negotiate Multiple Offers",
+    "executionPlan": "Keep baseline pipeline warm while shifting focus to System Design, VP Executive ROI, and Comp Negotiation. Accelerate parallel loops to stack competing offers.",
+    "volumeMix": "Steady direct apps + Competing Final Loops",
+    "milestoneGate": "Final Rounds converted into Written Offers"
   },
   {
     "horizon": "Days 61-90",
@@ -740,12 +740,26 @@ function matchCandidateSituations({
   const offers = Number(fun.offers90d ?? ans.offers90d ?? ans.offersReceived ?? ans.offers ?? 0);
   const easyApplyPct = Number(fun.easyApplyPct ?? ans.easyApplyPct ?? 0);
   
-  const extHelp = String(ans.externalHelp || ans.external_help || ans.recruiter_type || '').toLowerCase();
-  const outreachWk = Number(ans.outreachWeekly ?? ans.outreachCount ?? ans.dmsPerWeek ?? 0);
-  const outreachType = String(ans.outreachType || ans.outreachStrategy || '').toLowerCase();
-  const interviewIssue = String(ans.interviewFriction || ans.interviewStruggle || ans.interview_challenge || '').toLowerCase();
-  const pastFixes = String(ans.pastFixes || ans.pastModifications || '').toLowerCase();
-  const channels = String(ans.jobChannels || ans.jobBoards || '').toLowerCase();
+  const parseCountOrRange = (val) => {
+    if (typeof val === 'number' && !isNaN(val)) return val;
+    const str = String(val || '').trim();
+    if (!str) return 0;
+    const rangeMatch = str.match(/(\d+)\s*[–—-]\s*(\d+)/);
+    if (rangeMatch) return Math.round((Number(rangeMatch[1]) + Number(rangeMatch[2])) / 2);
+    const numMatch = str.match(/(\d+)/);
+    return numMatch ? Number(numMatch[1]) : 0;
+  };
+  const joinField = (val) => (Array.isArray(val) ? val.join(' ') : String(val || '')).toLowerCase();
+
+  const extHelp = joinField(ans.externalHelp || ans.external_help || ans.recruiter_type);
+  const outreachWk = parseCountOrRange(ans.outreach ?? ans.outreachWeekly ?? ans.outreachCount ?? ans.dmsPerWeek ?? 0);
+  const referralsMo = parseCountOrRange(ans.referralsMonth ?? ans.referrals ?? ans.referralsPerMonth ?? 0);
+  const targetedMatchText = joinField(ans.targetedMatchPct || ans.matchPreference || '');
+  const targetedMatchPctNum = parseCountOrRange(ans.targetedMatchPct);
+  const outreachType = joinField(ans.outreachType || ans.outreachStrategy);
+  const interviewIssue = joinField([ans.biggestChallenge, ans.frustration, ans.biggestProblem, ans.customFrustration, ans.interviewFriction, ans.interviewStruggle, ans.interview_challenge].filter(Boolean));
+  const pastFixes = joinField(ans.alreadyTried || ans.pastFixes || ans.pastModifications);
+  const channels = joinField(ans.searchMethods || ans.jobChannels || ans.jobBoards);
 
   // Helper to add a matched situation with interpolation
   const addMatch = (sitId, customReason = '') => {
@@ -811,8 +825,18 @@ function matchCandidateSituations({
     addMatch('SIT-09', `Application volume (${totalApps} apps) is below the 90-day threshold (1,500+) for statistical callback velocity.`);
   }
 
-  if (ans.matchPreference === 'broad' || ans.sprayAndPray === true || (keywordAlignment?.matchRate && keywordAlignment.matchRate < 45)) {
-    addMatch('SIT-10', 'Low keyword match (<45%) or generic blast across divergent sub-disciplines.');
+  if (
+    ans.matchPreference === 'broad' ||
+    ans.sprayAndPray === true ||
+    targetedMatchText.includes('under 20') ||
+    targetedMatchText.includes('20%–49%') ||
+    targetedMatchText.includes('20-49') ||
+    targetedMatchText.includes('broad') ||
+    targetedMatchText.includes('everywhere') ||
+    (targetedMatchPctNum > 0 && targetedMatchPctNum < 50) ||
+    (keywordAlignment?.matchRate && keywordAlignment.matchRate < 45)
+  ) {
+    addMatch('SIT-10', 'Low JD tailoring (<50% match) or applying broadly without matching job keywords.');
   }
 
   if (easyApplyPct >= 50 || ans.applicationMethod === 'easy_apply' || channels.includes('easy apply')) {
@@ -837,8 +861,8 @@ function matchCandidateSituations({
   // -------------------------------------------------------------
   // Q7: Outreach (SIT-16, SIT-17)
   // -------------------------------------------------------------
-  if (outreachWk < 6 || ans.outreachVolume === 'low' || ans.outreachActive === false) {
-    addMatch('SIT-16', 'Minimal direct hiring manager / alumni outreach (< 6 messages/week).');
+  if (outreachWk < 6 || referralsMo <= 1 || ans.outreachVolume === 'low' || ans.outreachActive === false) {
+    addMatch('SIT-16', `Low direct outreach (${outreachWk}/wk) and referral volume (${referralsMo}/mo).`);
   }
 
   if (outreachType.includes('generic') || ans.outreachTemplated === true) {
@@ -849,14 +873,15 @@ function matchCandidateSituations({
   // Q8-Q9: 90-Day Funnel Phase Diagnosis (SIT-18 to SIT-21)
   // -------------------------------------------------------------
   const phase = fun.phase || '';
-  if (phase === 'Phase 1' || (totalApps >= 1000 && calls < 36)) {
-    addMatch('SIT-18', `Phase 1 Bottleneck: ${totalApps} applications generated only ${calls} calls (Target: 36 calls). ATS parse or keyword deficit.`);
-  } else if (phase === 'Phase 2' || (calls >= 36 && tech < 16)) {
-    addMatch('SIT-19', `Phase 2 Bottleneck: ${calls} screening calls converted to only ${tech} technical rounds (Target: 16 tech rounds). Screening story or pitch gap.`);
-  } else if (phase === 'Phase 3' || (tech >= 16 && finalRounds < 6)) {
-    addMatch('SIT-20', `Phase 3 Bottleneck: ${tech} technical rounds converted to only ${finalRounds} final rounds (Target: 6 final rounds). Live coding/architecture gap.`);
-  } else if (phase === 'Phase 4' || (finalRounds >= 6 && offers === 0)) {
-    addMatch('SIT-21', `Phase 4 Bottleneck: ${finalRounds} final loops reached with 0 offers. Executive presence, behavioral depth, or salary negotiation friction.`);
+  const screensAndAssessments = calls + Number(fun.assessments90d ?? ans.assessments ?? ans.funnel90d?.assessments ?? 0) + Number(fun.aiInterviews90d ?? ans.aiInterviews ?? ans.funnel90d?.aiInterviews ?? 0);
+  if (phase === 'Phase 4' || finalRounds >= 5) {
+    addMatch('SIT-21', `Phase 4 Focus: ${finalRounds} final loops reached with ${offers} offers. Executive presence, behavioral depth, or salary negotiation friction.`);
+  } else if (phase === 'Phase 3' || tech > 16 || (tech >= 16 && finalRounds >= 4)) {
+    addMatch('SIT-20', `Phase 3 Focus: ${tech} technical rounds converted to ${finalRounds} final rounds. Live coding or architecture explanation gap.`);
+  } else if (phase === 'Phase 2' || screensAndAssessments >= 36 || tech >= 13) {
+    addMatch('SIT-19', `Phase 2 Focus: ${calls} screening calls and ${screensAndAssessments - calls} assessments converted to ${tech} technical rounds. Screening story or pitch gap.`);
+  } else if (phase === 'Phase 1' || (screensAndAssessments <= 35 && tech <= 12)) {
+    addMatch('SIT-18', `Phase 1 Focus: ${totalApps} applications generated ${calls} calls and ${screensAndAssessments - calls} assessments. ATS parse or keyword deficit.`);
   }
 
   // -------------------------------------------------------------
@@ -992,7 +1017,7 @@ function buildThreeStepsForDay(phaseKey, dayIdx, domain, yoeTier, isVisa, highEa
         return [
           `Practice answering behavioral and screening questions using PREP (Point -> Reason -> Example -> Point) to deliver structured 45-60 second answers.`,
           `Rehearse answers for "why are you looking to leave your current role" emphasizing growth and technical scope rather than compensation or frustration.`,
-          `Record 2 timed 15-minute mock recruiter screens with a peer to eliminate filler words ('umm', 'like') and calibrate pacing.`
+          `Record 2 solo 15-minute timed recruiter screen practices on your phone or laptop and play them back to catch filler words ('umm', 'like') and check your pacing.`
         ];
       case 4: // Day 5
         return [
@@ -1061,13 +1086,13 @@ function buildThreeStepsForDay(phaseKey, dayIdx, domain, yoeTier, isVisa, highEa
         return [
           `Send high-signal technical follow-up notes after panels referencing specific architecture points discussed during the interview.`,
           `Evaluate technical interview pass rates and isolate areas where code explanation or system design questions felt unpolished.`,
-          `Lock readiness for Final Onsite loop (>= 6 Finals / 90d) with zero unresolved technical questions.`
+          `Lock readiness for Final Onsite loops with zero unresolved technical questions.`
         ];
       default:
         return [
           `Solve 2 timed algorithmic or domain problem sets while verbalizing reasoning out loud.`,
           `Review distributed system design fundamentals including caching, sharding, and message queues.`,
-          `Conduct a peer mock technical interview and address communication gaps.`
+          `Run a solo self-recorded 30-minute technical walkthrough and review where your explanation needs clearer structure.`
         ];
     }
   } else {
@@ -1375,7 +1400,7 @@ function buildThreeMilestoneActions(period, phaseKey, domain, yoeTier, isVisa, c
     } else {
       // 90 Days
       return [
-        `Surpass the 4,000+ total application benchmark to generate 36+ recruiter screens and achieve a minimum 5% to 8% top-of-funnel callback conversion rate.`,
+        `Keep up steady direct applications across company portals to generate more recruiter calls and assessments.`,
         `Calibrate application keywords weekly using JDC method to match evolving market requirements across ${topTool} and ${secondTool} job postings.`,
         `Transition pipeline momentum from Phase 1 top-of-funnel sourcing into Phase 2 recruiter screens and technical assessment loops.`
       ];
@@ -1396,7 +1421,7 @@ function buildThreeMilestoneActions(period, phaseKey, domain, yoeTier, isVisa, c
     } else {
       // 90 Days
       return [
-        `Convert at least 40% of recruiter screening calls into live technical interview panels, accumulating 16+ technical rounds over the 90-day window.`,
+        `Turn your recruiter screening calls and assessments into consistent live technical interview panels.`,
         `Benchmark market compensation bands on Levels.fyi for ${cleanRole} to communicate salary expectations confidently without premature concessions.`,
         `Advance qualified technical round pipelines into final on-site loops with engineering managers, directors, and VPs.`
       ];
@@ -1417,7 +1442,7 @@ function buildThreeMilestoneActions(period, phaseKey, domain, yoeTier, isVisa, c
     } else {
       // 90 Days
       return [
-        `Surpass the 16+ technical round threshold and secure 6+ final loop onsite rounds with engineering directors and VPs.`,
+        `Turn your technical interview rounds into consistent final loop onsite rounds with engineering directors and VPs.`,
         `Deliver flawless system architecture defenses detailing caching, database indexing, and fault tolerance for high-concurrency production workloads.`,
         `Transition successful technical debriefs into executive leadership interviews and multiple simultaneous written offer negotiations.`
       ];
@@ -1599,7 +1624,8 @@ function buildDynamicPlaybookPlan({
   const sixSecondRecruiterVerdict = `${topSits[0]?.diagnosis || 'Resume keywords are not indexed in work experience bullets.'} Immediate Pivot: ${primaryFix}`;
 
   // 8. Build dynamic Hiring Manager Search Query for LinkedIn
-  const hiringManagerSearchQuery = getHiringManagerSearchQuery(targetRole);
+  const hiringManagerSearches = getHiringManagerSearches(targetRole);
+  const hiringManagerSearchQuery = hiringManagerSearches[0];
   const booleanSearchString = hiringManagerSearchQuery;
 
   // 9. Pick the best concrete outreach script from matched situations
@@ -1635,6 +1661,7 @@ function buildDynamicPlaybookPlan({
     milestonePathway,
     strategicRoadmap: milestonePathway,
     roadmap: milestonePathway,
+    hiringManagerSearches,
     hiringManagerSearchQuery,
     booleanSearchString,
     coldOutreachScript,
@@ -1648,7 +1675,7 @@ function buildDynamicPlaybookPlan({
   };
 }
 
-function getHiringManagerSearchQuery(targetRole = '') {
+function getHiringManagerSearches(targetRole = '') {
   const role = String(targetRole || '').trim();
   const lower = role.toLowerCase();
 
@@ -1662,7 +1689,7 @@ function getHiringManagerSearchQuery(targetRole = '') {
     (lower.includes('analytics') && !lower.includes('business systems')) ||
     (lower.includes('analyst') && !lower.includes('business') && !lower.includes('qa') && !lower.includes('test') && !lower.includes('security'))
   ) {
-    return '("Analytics Manager" OR "Head of Data" OR "Director of Analytics" OR "Data Science Manager" OR "BI Manager") AND ("Hiring" OR "Data" OR "Analytics")';
+    return ['Analytics Manager', 'Head of Data', 'Director of Analytics'];
   }
 
   // 2. AI / ML / GenAI Engineer (check before general software/engineer)
@@ -1679,12 +1706,12 @@ function getHiringManagerSearchQuery(targetRole = '') {
     lower.includes('nlp') ||
     lower.includes('computer vision')
   ) {
-    return '("Head of AI" OR "ML Engineering Manager" OR "Director of AI" OR "VP of Engineering") AND ("Hiring" OR "AI" OR "Machine Learning" OR "LLM")';
+    return ['Head of AI', 'Machine Learning Manager', 'Director of AI'];
   }
 
   // 3. Data Engineer
   if (lower.includes('data engineer') || lower.includes('data platform') || lower.includes('big data') || lower.includes('etl developer')) {
-    return '("Data Engineering Manager" OR "Head of Data Platform" OR "Director of Data Engineering") AND ("Hiring" OR "Data")';
+    return ['Data Engineering Manager', 'Head of Data Platform', 'Director of Data Engineering'];
   }
 
   // 4. DevOps / Cloud / Security
@@ -1699,7 +1726,7 @@ function getHiringManagerSearchQuery(targetRole = '') {
     lower.includes('cyber') ||
     lower.includes('infosec')
   ) {
-    return '("DevOps Manager" OR "Head of Infrastructure" OR "Director of Cloud" OR "CISO") AND ("Hiring" OR "Cloud" OR "SRE")';
+    return ['DevOps Manager', 'Head of Cloud Infrastructure', 'Director of Security'];
   }
 
   // 5. QA / SDET
@@ -1711,7 +1738,7 @@ function getHiringManagerSearchQuery(targetRole = '') {
     lower.includes('testing') ||
     lower.includes('automation engineer')
   ) {
-    return '("QA Manager" OR "Director of Quality Engineering" OR "Engineering Manager") AND ("Hiring" OR "QA" OR "Automation")';
+    return ['QA Manager', 'Director of Quality Engineering', 'Engineering Manager'];
   }
 
   // 6. Product / Project Manager
@@ -1723,7 +1750,7 @@ function getHiringManagerSearchQuery(targetRole = '') {
     lower.includes('product owner') ||
     lower.includes('pmo')
   ) {
-    return '("Director of Product" OR "VP of Product" OR "Head of Product" OR "PMO Director") AND ("Hiring" OR "Product")';
+    return ['Director of Product', 'VP of Product', 'Head of Product'];
   }
 
   // 7. Business Analyst / ERP
@@ -1734,7 +1761,7 @@ function getHiringManagerSearchQuery(targetRole = '') {
     lower.includes('sap') ||
     lower.includes('salesforce')
   ) {
-    return '("Director of Business Systems" OR "IT Director" OR "ERP Manager" OR "Analytics Manager") AND ("Hiring")';
+    return ['Business Systems Manager', 'ERP Manager', 'IT Director'];
   }
 
   // 8. Software / Full Stack / Backend / Frontend Engineer
@@ -1756,12 +1783,16 @@ function getHiringManagerSearchQuery(targetRole = '') {
     lower.includes('programmer') ||
     lower.includes('coder')
   ) {
-    return '("Engineering Manager" OR "Director of Engineering" OR "VP of Engineering" OR "Head of Engineering") AND ("Hiring" OR "Software" OR "Engineering")';
+    return ['Engineering Manager', 'Director of Engineering', 'VP of Engineering'];
   }
 
   // 9. Dynamic fallback for any other role
   const cleanRoleName = role.replace(/[^a-zA-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim() || 'Role';
-  return `("${cleanRoleName} Manager" OR "Head of ${cleanRoleName}" OR "Director of ${cleanRoleName}") AND ("Hiring")`;
+  return [`${cleanRoleName} Manager`, `Head of ${cleanRoleName}`, `Director of ${cleanRoleName}`];
+}
+
+function getHiringManagerSearchQuery(targetRole = '') {
+  return getHiringManagerSearches(targetRole)[0];
 }
 
 export {
@@ -1773,6 +1804,7 @@ export {
   buildDynamicPriorityActions,
   buildDynamicPlaybookPlan,
   interpolateCandidateTokens,
+  getHiringManagerSearches,
   getHiringManagerSearchQuery
 };
 
@@ -1785,5 +1817,6 @@ export default {
   buildDynamicPriorityActions,
   buildDynamicPlaybookPlan,
   interpolateCandidateTokens,
+  getHiringManagerSearches,
   getHiringManagerSearchQuery
 };

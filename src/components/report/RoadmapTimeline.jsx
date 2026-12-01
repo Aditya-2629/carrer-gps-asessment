@@ -198,7 +198,7 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
         steps: [
           'Execute a timed 15-minute mock recruiter phone screen focusing on conversational cadence and confident delivery.',
           'Practice crisp answers for "why are you looking to leave your current role" emphasizing growth and technical scope.',
-          'Conduct a recorded mock screening session with a peer or mentor to calibrate pacing, tone, and technical clarity.'
+          'Record a solo 15-minute recruiter call practice on your phone or laptop and review it for pacing, tone, and clarity.'
         ],
         deliverable: 'Self-evaluation score sheet against standard recruiter scorecard.',
         metricTarget: 'Pass >= 80% on rubric',
@@ -312,11 +312,11 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
       },
       {
         day: 6,
-        title: 'Peer / Senior Mock Interview',
+        title: 'Self-Recorded Technical Mock',
         tag: 'Panel Mock',
-        action: 'Schedule and execute a 60-minute mock technical screen with a senior engineer or mentor focusing on panel questions.',
+        action: 'Record a solo 45-minute timed technical interview session, speaking your solution out loud, and review your clarity.',
         steps: [
-          'Schedule and execute a 60-minute mock technical screen with a senior engineer or mentor focusing on panel questions.',
+          'Record a solo 45-minute timed technical interview session, speaking your solution out loud, and review your clarity.',
           'Prepare answers for deep technical probes regarding memory management, concurrency control, and API rate limiting.',
           'Document 3 architectural mistakes made during early iterations and how you redesigned the system for better resilience.'
         ],
@@ -491,7 +491,7 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigat
       goal: isDataRole ? 'Overcome analytical round drop-offs by mastering live SQL verbalization and data grain trade-offs.' : 'Overcome technical drop-offs by mastering live coding verbalization and system trade-offs.',
       actions: [
         isDataRole
-          ? 'Conduct 4 mock interviews on StrataScratch/Pramp verbalizing query optimization, partitioning, and indexing trade-offs.'
+          ? 'Run 4 solo timed mock interviews on StrataScratch, recording yourself explaining query optimization, partitioning, and indexing trade-offs.'
           : `Conduct 4 mock interviews verbalizing trade-offs and reasoning out loud: ${archetype.interviewMechanism}.`,
         isDataRole
           ? `Draft data architecture one-pagers showing warehouse modeling, ETL pipelines, and BI reporting grain using ${topSkills}.`

@@ -102,10 +102,12 @@ export function mapApifyProfileToCanonical(profile = {}, formattedUrl = '', acto
     ? profile.education
     : Array.isArray(profile.educations)
     ? profile.educations
-    : Array.isArray(profile.schools)
-    ? profile.schools
     : Array.isArray(profile.educationHistory)
     ? profile.educationHistory
+    : Array.isArray(profile.schools)
+    ? profile.schools
+    : Array.isArray(profile.academicBackground)
+    ? profile.academicBackground
     : Array.isArray(profile.academicHistory)
     ? profile.academicHistory
     : []
@@ -114,8 +116,9 @@ export function mapApifyProfileToCanonical(profile = {}, formattedUrl = '', acto
     .map((edu) => {
       if (typeof edu === 'string') {
         const cleanEdu = edu.trim()
+        if (!cleanEdu) return null
         return {
-          school: cleanEdu || 'N/A',
+          school: cleanEdu,
           degree: '',
           fieldOfStudy: null,
           dates: '',
@@ -135,14 +138,23 @@ export function mapApifyProfileToCanonical(profile = {}, formattedUrl = '', acto
           .filter(Boolean)
           .join(' – ')
 
+      const school = String(
+        edu.schoolName || edu.school || edu.institution || edu.university || edu.college || edu.organization || edu.name || edu.title || ''
+      ).trim()
+      const degree = String(
+        edu.degree || edu.degreeName || edu.qualification || edu.title || edu.program || ''
+      ).trim()
+
+      if (!school && !degree) return null
+
       return {
-        school: edu.schoolName || edu.school || edu.institution || edu.university || edu.organization || edu.name || edu.title || 'N/A',
-        degree: edu.degree || edu.degreeName || edu.qualification || edu.program || '',
+        school,
+        degree,
         fieldOfStudy: edu.fieldOfStudy || edu.major || edu.field || null,
         dates: typeof dates === 'string' ? dates : '',
       }
     })
-    .filter((e) => e && (e.school !== 'N/A' || e.degree))
+    .filter((e) => e && (e.school || e.degree))
 
   const rawCerts = Array.isArray(profile.certifications)
     ? profile.certifications

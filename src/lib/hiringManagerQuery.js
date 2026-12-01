@@ -1,11 +1,12 @@
 /**
- * Role-specific LinkedIn search query generator targeting Hiring Managers.
+ * Role-specific LinkedIn search titles targeting Hiring Managers (3 clean, clickable searches)
+ * and YOE-aware Open to Work title generator.
  */
-export function getHiringManagerSearchQuery(targetRole = '') {
+export function getHiringManagerSearches(targetRole = '') {
   const role = String(targetRole || '').trim()
   const lower = role.toLowerCase()
 
-  // 1. AI Analyst / Data Analyst / BI
+  // 1. AI / Data Analyst / BI
   if (
     lower.includes('ai analyst') ||
     lower.includes('data analyst') ||
@@ -15,10 +16,10 @@ export function getHiringManagerSearchQuery(targetRole = '') {
     (lower.includes('analytics') && !lower.includes('business systems')) ||
     (lower.includes('analyst') && !lower.includes('business') && !lower.includes('qa') && !lower.includes('test') && !lower.includes('security'))
   ) {
-    return '("Analytics Manager" OR "Head of Data" OR "Director of Analytics" OR "Data Science Manager" OR "BI Manager") AND ("Hiring" OR "Data" OR "Analytics")'
+    return ['Analytics Manager', 'Head of Data', 'Director of Analytics']
   }
 
-  // 2. AI / ML / GenAI Engineer
+  // 2. AI / ML / GenAI Engineer (check before general software/engineer)
   if (
     lower.includes('genai') ||
     lower.includes('generative ai') ||
@@ -32,12 +33,12 @@ export function getHiringManagerSearchQuery(targetRole = '') {
     lower.includes('nlp') ||
     lower.includes('computer vision')
   ) {
-    return '("Head of AI" OR "ML Engineering Manager" OR "Director of AI" OR "VP of Engineering") AND ("Hiring" OR "AI" OR "Machine Learning" OR "LLM")'
+    return ['Head of AI', 'Machine Learning Manager', 'Director of AI']
   }
 
   // 3. Data Engineer
   if (lower.includes('data engineer') || lower.includes('data platform') || lower.includes('big data') || lower.includes('etl developer')) {
-    return '("Data Engineering Manager" OR "Head of Data Platform" OR "Director of Data Engineering") AND ("Hiring" OR "Data")'
+    return ['Data Engineering Manager', 'Head of Data Platform', 'Director of Data Engineering']
   }
 
   // 4. DevOps / Cloud / Security
@@ -52,7 +53,7 @@ export function getHiringManagerSearchQuery(targetRole = '') {
     lower.includes('cyber') ||
     lower.includes('infosec')
   ) {
-    return '("DevOps Manager" OR "Head of Infrastructure" OR "Director of Cloud" OR "CISO") AND ("Hiring" OR "Cloud" OR "SRE")'
+    return ['DevOps Manager', 'Head of Cloud Infrastructure', 'Director of Security']
   }
 
   // 5. QA / SDET
@@ -64,7 +65,7 @@ export function getHiringManagerSearchQuery(targetRole = '') {
     lower.includes('testing') ||
     lower.includes('automation engineer')
   ) {
-    return '("QA Manager" OR "Director of Quality Engineering" OR "Engineering Manager") AND ("Hiring" OR "QA" OR "Automation")'
+    return ['QA Manager', 'Director of Quality Engineering', 'Engineering Manager']
   }
 
   // 6. Product / Project Manager
@@ -76,7 +77,7 @@ export function getHiringManagerSearchQuery(targetRole = '') {
     lower.includes('product owner') ||
     lower.includes('pmo')
   ) {
-    return '("Director of Product" OR "VP of Product" OR "Head of Product" OR "PMO Director") AND ("Hiring" OR "Product")'
+    return ['Director of Product', 'VP of Product', 'Head of Product']
   }
 
   // 7. Business Analyst / ERP
@@ -87,7 +88,7 @@ export function getHiringManagerSearchQuery(targetRole = '') {
     lower.includes('sap') ||
     lower.includes('salesforce')
   ) {
-    return '("Director of Business Systems" OR "IT Director" OR "ERP Manager" OR "Analytics Manager") AND ("Hiring")'
+    return ['Business Systems Manager', 'ERP Manager', 'IT Director']
   }
 
   // 8. Software / Full Stack / Backend / Frontend Engineer
@@ -109,10 +110,116 @@ export function getHiringManagerSearchQuery(targetRole = '') {
     lower.includes('programmer') ||
     lower.includes('coder')
   ) {
-    return '("Engineering Manager" OR "Director of Engineering" OR "VP of Engineering" OR "Head of Engineering") AND ("Hiring" OR "Software" OR "Engineering")'
+    return ['Engineering Manager', 'Director of Engineering', 'VP of Engineering']
   }
 
   // 9. Dynamic fallback for any other role
   const cleanRoleName = role.replace(/[^a-zA-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim() || 'Role'
-  return `("${cleanRoleName} Manager" OR "Head of ${cleanRoleName}" OR "Director of ${cleanRoleName}") AND ("Hiring")`
+  return [`${cleanRoleName} Manager`, `Head of ${cleanRoleName}`, `Director of ${cleanRoleName}`]
+}
+
+export function getHiringManagerSearchQuery(targetRole = '') {
+  return getHiringManagerSearches(targetRole)[0]
+}
+
+/**
+ * Generates 5 YOE-aware Open to Work job titles.
+ * Never outputs Senior/Lead/Staff/Principal for 0-2 yrs,
+ * and never outputs Lead/Staff/Principal for 3-5 yrs.
+ */
+export function deriveOpenToWorkTitlesByYoe(targetRole = '', yoeInput = 3) {
+  const roleStr = String(targetRole || 'Software Engineer').trim()
+  const cleanBase = roleStr
+    .replace(/^(?:Senior|Sr\.?|Lead|Staff|Principal|Junior|Jr\.?|Associate|Mid-Level|Executive|Head of|VP of)\s+/i, '')
+    .replace(/\s+(?:I|II|III|IV|Lead|Specialist)$/i, '')
+    .trim() || 'Software Engineer'
+
+  const yoe = Math.max(0, Number(yoeInput) || 0)
+  const lower = cleanBase.toLowerCase()
+
+  // Pick a close role variant & domain name
+  let closeVariant = `${cleanBase} Engineer`
+  let domain = cleanBase
+
+  if (lower.includes('ai analyst')) {
+    closeVariant = 'Data & AI Analyst'
+    domain = 'Analytics'
+  } else if (lower.includes('data analyst') || lower.includes('bi')) {
+    closeVariant = 'Business Intelligence Analyst'
+    domain = 'Data & Analytics'
+  } else if (lower.includes('data engineer')) {
+    closeVariant = 'Analytics Data Engineer'
+    domain = 'Data Engineering'
+  } else if (lower.includes('data scientist')) {
+    closeVariant = 'Applied Data Scientist'
+    domain = 'Data Science'
+  } else if (lower.includes('ai') || lower.includes('ml') || lower.includes('machine learning')) {
+    closeVariant = 'Applied AI Engineer'
+    domain = 'AI & Machine Learning'
+  } else if (lower.includes('full stack') || lower.includes('fullstack')) {
+    closeVariant = 'Software Engineer'
+    domain = 'Engineering'
+  } else if (lower.includes('frontend') || lower.includes('front-end')) {
+    closeVariant = 'UI Software Engineer'
+    domain = 'Frontend Engineering'
+  } else if (lower.includes('backend') || lower.includes('back-end')) {
+    closeVariant = 'API & Systems Engineer'
+    domain = 'Backend Engineering'
+  } else if (lower.includes('software')) {
+    closeVariant = 'Full Stack Developer'
+    domain = 'Engineering'
+  } else if (lower.includes('devops') || lower.includes('cloud') || lower.includes('sre')) {
+    closeVariant = 'Site Reliability Engineer'
+    domain = 'Cloud Infrastructure'
+  } else if (lower.includes('qa') || lower.includes('sdet')) {
+    closeVariant = 'Quality Automation Engineer'
+    domain = 'Quality Engineering'
+  } else if (lower.includes('product manager')) {
+    closeVariant = 'Technical Product Manager'
+    domain = 'Product'
+  } else if (lower.includes('business analyst')) {
+    closeVariant = 'Business Systems Analyst'
+    domain = 'Business Systems'
+  } else {
+    closeVariant = `${cleanBase} Specialist`
+    domain = cleanBase
+  }
+
+  if (yoe <= 2) {
+    return Array.from(new Set([
+      cleanBase,
+      `Junior ${cleanBase}`,
+      `Associate ${cleanBase}`,
+      `${cleanBase} I`,
+      closeVariant,
+    ])).slice(0, 5)
+  }
+
+  if (yoe <= 5) {
+    return Array.from(new Set([
+      cleanBase,
+      `${cleanBase} II`,
+      `${cleanBase} Specialist`,
+      closeVariant,
+      `Applied ${cleanBase}`,
+    ])).slice(0, 5)
+  }
+
+  if (yoe <= 8) {
+    return Array.from(new Set([
+      `Senior ${cleanBase}`,
+      `${cleanBase} III`,
+      `Lead ${cleanBase}`,
+      `Senior ${closeVariant.replace(/^Senior\s+/i, '')}`,
+      `${cleanBase} Lead`,
+    ])).slice(0, 5)
+  }
+
+  return Array.from(new Set([
+    `Lead ${cleanBase}`,
+    `Principal ${cleanBase}`,
+    `Staff ${cleanBase}`,
+    `Head of ${domain}`,
+    `Director of ${domain}`,
+  ])).slice(0, 5)
 }
