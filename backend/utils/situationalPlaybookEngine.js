@@ -221,7 +221,7 @@ const PLAYBOOK_SITUATIONS = [
   {
     "id": "SIT-21",
     "area": "Q8-Q9: Phase 4",
-    "trigger": "Phase 4 Stuck: Final Rounds >= 6 in 90 days, but 0 Offers",
+    "trigger": "Phase 4 Stuck: Reaching final rounds with 0 offers",
     "phase": "Phase 4",
     "diagnosis": "You reach final VP/Director rounds repeatedly and lose at the very last step to 'another candidate'.",
     "rootCause": "At the final gate, technical skill is assumed—you lose on executive ownership, business ROI framing, or late salary/visa friction.",
@@ -327,6 +327,72 @@ const PLAYBOOK_SITUATIONS = [
     "actionableFix": "Diversify across Company Career Portals, Dice, Monster, CareerBuilder, and LinkedIn, tailoring keywords directly from the JD using JDC method.",
     "exampleScript": "Maintain a multi-portal pipeline: 50% Company ATS portals, 25% Dice & niche boards, 25% LinkedIn/referrals with exact JD keyword match.",
     "exitKpi": "3x higher callback per 100 apps"
+  },
+  {
+    "id": "SIT-31",
+    "area": "Phase 4: Behavioral & Human Connection",
+    "trigger": "Phase 4: Weak 'Why this job / company' answers, robotic replies, or no 24-hour follow-up",
+    "phase": "Phase 4",
+    "diagnosis": "You reach final rounds, but answers sound robotic and you miss building a real human connection with the hiring manager.",
+    "rootCause": "In final rounds, leaders hire people they trust to work with every day. Generic answers and zero follow-up lose to warmer candidates.",
+    "actionableFix": "Prepare short STAR stories, research the team's real projects, listen actively, send a thank-you note within 24 hours, and ask the 5 Closing Questions: (1) \"What would success look like for someone in this position during the first 90 days?\" (2) \"What are the most important challenges the person joining this role will need to solve?\" (3) \"How does this team collaborate with other departments?\" (4) \"What qualities have made people successful in this position?\" (5) \"Is there anything about my experience or qualifications that you would like me to clarify before we conclude?\"",
+    "exampleScript": "Closing Question: \"What would success look like for someone in this position during the first 90 days?\" + \"Is there anything about my experience or qualifications that you would like me to clarify before we conclude?\"",
+    "exitKpi": "Strong hiring manager trust and 24-hour thank-you sent"
+  },
+  {
+    "id": "SIT-32",
+    "area": "Phase 4: Salary & Expectations",
+    "trigger": "Phase 4: Salary, location, or sponsorship expectations causing late-stage friction",
+    "phase": "Phase 4",
+    "diagnosis": "Final rounds go well, then talks stall when pay, work location, or visa terms come up.",
+    "rootCause": "Rigid demands, asking far above budget without market proof, or emotional negotiation makes teams worry about offer acceptance.",
+    "actionableFix": "Research the real market pay range and set three numbers: target, acceptable, and minimum. Focus on total pay (base, bonus, stock, benefits). Share must-haves honestly while staying flexible where you can.",
+    "exampleScript": "Script: \"Based on market data for this role, I am targeting $X-$Y in total pay. I am excited about this team and open to looking at the full package together.\"",
+    "exitKpi": "Clean pay alignment with zero late surprises"
+  },
+  {
+    "id": "SIT-33",
+    "area": "Phase 4: Decision & Document Readiness",
+    "trigger": "Phase 4: Offer delay, decision paralysis, or missing HR/reference documents",
+    "phase": "Phase 4",
+    "diagnosis": "Offers get delayed or pulled because decisions drag on, references are surprised, or HR forms miss deadlines.",
+    "rootCause": "Waiting for an imaginary better offer or leaving ID proofs, visa papers, NDAs, and references unprepared slows down HR.",
+    "actionableFix": "Set your decision rules before the offer arrives. Keep ID, visa, and degree papers ready, complete e-signatures on time, and brief 2-3 references in advance.",
+    "exampleScript": "Reference prep: \"Hi [Name], I am in final rounds for [Role] at [Company]. Could I list you as a reference? Here are the 2 projects we worked on that I highlighted.\"",
+    "exitKpi": "All HR forms and references ready within 24 hours"
+  },
+  {
+    "id": "SIT-34",
+    "area": "Phase 4: Career Gap or Job Hopping",
+    "trigger": "Phase 4: Employment gaps or frequent job switches raising final-round concern",
+    "phase": "Phase 4",
+    "diagnosis": "Final interviewers hesitate because of gaps on your timeline or short stays at past jobs.",
+    "rootCause": "Defensive answers or blaming past managers make leaders worry you might leave quickly again.",
+    "actionableFix": "Explain transitions around skill growth, lessons learned, and your 2-3 year plan with this team. Never criticize past employers.",
+    "exampleScript": "Script: \"I took time to build [Skill/Project] and am now looking for a 2-3 year home where I can grow and solve [Team Problem].\"",
+    "exitKpi": "Clear, positive transition story in every final round"
+  },
+  {
+    "id": "SIT-35",
+    "area": "Phase 5: Offer Delayed / BGC / Joining Blocked",
+    "trigger": "Offer received but delayed, blocked by background check, notice period, or visa/relocation",
+    "phase": "Phase 4",
+    "diagnosis": "You have an offer, but background checks, notice period, visa paperwork, or relocation is slowing down your start date.",
+    "rootCause": "Mismatched dates on forms, unbriefed past HR/references, slow portal replies, or verbal promises not yet in writing.",
+    "actionableFix": "Cross-check all job dates, titles, and degrees using only genuine history (never fabricate documents). Brief past HR and references, finish BGC/e-sign forms before deadlines, keep one fast reply channel with HR, and confirm visa/location terms in writing before resigning.",
+    "exampleScript": "HR check-in: \"Hi [HR Name], I submitted all background check forms and alerted my references today. Please let me know right away if anything else is needed to keep our start date on track.\"",
+    "exitKpi": "Clean background check and confirmed written start date"
+  },
+  {
+    "id": "SIT-36",
+    "area": "Phase 5: Offer Acceptance & Day-1 Readiness",
+    "trigger": "Offer received — evaluating terms and preparing for Day 1 onboarding",
+    "phase": "Phase 4",
+    "diagnosis": "You have a job offer and need to review terms carefully, decide cleanly, and get ready for Day 1.",
+    "rootCause": "Relying on verbal promises, overthinking decisions, or waiting until the last day to check laptop, login, and transition logistics.",
+    "actionableFix": "Read the full written offer (pay, benefits, conditions) before accepting or resigning. Use a simple 4-part decision matrix (pay, growth, visa, team culture), plan a transition budget, and complete Day-1 equipment and onboarding checks early.",
+    "exampleScript": "Checklist: 1. Written offer reviewed -> 2. Resignation timed cleanly -> 3. Transition budget set -> 4. Day-1 laptop/login tested early.",
+    "exitKpi": "Smooth offer sign-off and zero Day-1 surprises"
   }
 ];
 
@@ -870,18 +936,38 @@ function matchCandidateSituations({
   }
 
   // -------------------------------------------------------------
-  // Q8-Q9: 90-Day Funnel Phase Diagnosis (SIT-18 to SIT-21)
+  // Q8-Q9: 90-Day Funnel Phase Diagnosis (SIT-18 to SIT-21 + Phase 4/5)
   // -------------------------------------------------------------
   const phase = fun.phase || '';
+  const joiningStatus = String(ans.funnel90d?.joiningStatus || ans.joiningStatus || '').toLowerCase();
   const screensAndAssessments = calls + Number(fun.assessments90d ?? ans.assessments ?? ans.funnel90d?.assessments ?? 0) + Number(fun.aiInterviews90d ?? ans.aiInterviews ?? ans.funnel90d?.aiInterviews ?? 0);
   if (phase === 'Phase 4' || finalRounds >= 5) {
     addMatch('SIT-21', `Phase 4 Focus: ${finalRounds} final loops reached with ${offers} offers. Executive presence, behavioral depth, or salary negotiation friction.`);
+    addMatch('SIT-31', 'Phase 4 Behavioral & Human Connection: Prepare structured stories, 5 Closing Questions, and 24-hour thank-you follow-ups.');
+    if (interviewIssue.includes('salary') || interviewIssue.includes('comp') || interviewIssue.includes('visa') || interviewIssue.includes('negotiate') || interviewIssue.includes('behavior')) {
+      addMatch('SIT-32', 'Phase 4 Salary & Expectations: Align on target/acceptable/minimum total pay and non-negotiables calmly.');
+    }
+    if (pastFixes.includes('nothing') || interviewIssue.includes('offer') || interviewIssue.includes('delay') || finalRounds >= 5) {
+      addMatch('SIT-33', 'Phase 4 Decision & Document Readiness: Pre-brief references and keep ID/visa/HR forms ready.');
+    }
+    if (ans.hasCareerGap === true || ans.careerGapMonths >= 6 || resumeJson?.hasCareerGap === true || interviewIssue.includes('gap') || interviewIssue.includes('switch')) {
+      addMatch('SIT-34', 'Phase 4 Career Gap / Job-Hopping: Frame transitions around growth and 2-3 year direction without criticizing past employers.');
+    }
   } else if (phase === 'Phase 3' || tech > 16 || (tech >= 16 && finalRounds >= 4)) {
     addMatch('SIT-20', `Phase 3 Focus: ${tech} technical rounds converted to ${finalRounds} final rounds. Live coding or architecture explanation gap.`);
   } else if (phase === 'Phase 2' || screensAndAssessments >= 36 || tech >= 13) {
     addMatch('SIT-19', `Phase 2 Focus: ${calls} screening calls and ${screensAndAssessments - calls} assessments converted to ${tech} technical rounds. Screening story or pitch gap.`);
   } else if (phase === 'Phase 1' || (screensAndAssessments <= 35 && tech <= 12)) {
     addMatch('SIT-18', `Phase 1 Focus: ${totalApps} applications generated ${calls} calls and ${screensAndAssessments - calls} assessments. ATS parse or keyword deficit.`);
+  }
+
+  // -------------------------------------------------------------
+  // Phase 5 Offer-to-Joining Dynamic Trigger (without changing 4-Phase label)
+  // -------------------------------------------------------------
+  if (joiningStatus.includes('delayed') || joiningStatus.includes('blocked')) {
+    addMatch('SIT-35', 'Offer Delayed / Joining Blocked: Resolve BGC date/title verification, notice period, visa/relocation terms, and HR communication.');
+  } else if (offers > 0 || joiningStatus.includes('offer received') || joiningStatus.includes('onboarding')) {
+    addMatch('SIT-36', 'Offer Received: Review written terms, use a 4-part decision matrix, set transition budget, and complete Day-1 readiness checks.');
   }
 
   // -------------------------------------------------------------
@@ -1100,51 +1186,51 @@ function buildThreeStepsForDay(phaseKey, dayIdx, domain, yoeTier, isVisa, highEa
     switch (dayIdx) {
       case 0: // Day 1
         return [
-          `Research executive interviewers (VPs, Directors, Chief Architects) on LinkedIn and read their recent publications or company blog posts.`,
-          `Align your personal value thesis with the department's top business goals, such as revenue growth, cost reduction, or platform modernization.`,
-          `Draft 5 high-level strategic questions tailored to senior leadership regarding business vision and product strategy.`
+          `Research the company, team, and recent projects, and write down clear answers to "Why this job?", "Why this company?", and "Why are you leaving?".`,
+          `Prepare your 5 Closing Questions to ask final interviewers, starting with: "What would success look like for someone in this position during the first 90 days?".`,
+          `Include: "Is there anything about my experience or qualifications that you would like me to clarify before we conclude?" so you catch doubts early.`
         ];
       case 1: // Day 2
         return [
-          `Structure 5 advanced executive behavioral stories demonstrating cross-team conflict resolution, mentoring, and architectural leadership.`,
-          `Frame all achievements around business return on investment, operational efficiency gains, and executive stakeholder buy-in.`,
-          `Rehearse responding to difficult situational questions, such as managing scope creep or handling missed project deadlines.`
+          `Practice 5 short STAR stories showing how you solved hard problems, worked with teams, and handled disagreements without sounding scripted.`,
+          `Frame each story around simple business results like money saved, faster delivery, or happier users.`,
+          `Prepare a calm, honest 2-sentence explanation for any job switch or career gap focused on growth and your 2-3 year plan, without blaming past employers.`
         ];
       case 2: // Day 3
         return [
-          `Compile a detailed total compensation target sheet with base salary, signing bonus, equity grants, and vesting schedules.`,
-          `Prepare counter-offer scripts using competing interview timelines and market compensation data from Levels.fyi.`,
-          `Practice stating your compensation requirements confidently without premature concessions or nervous filler words.`
+          `Look up real market pay for ${cleanRole} and write down three numbers: your target pay, acceptable pay, and walk-away minimum.`,
+          `Look at the full pay package (base pay, bonus, stock, benefits, and remote/hybrid flexibility) instead of arguing over one number.`,
+          `Share your must-haves (like visa sponsorship or location) calmly and honestly while staying flexible where you can.`
         ];
       case 3: // Day 4
         return [
-          `Draft a comprehensive 30-60-90 day onboarding impact plan outlining quick wins, stakeholder mapping, and technical delivery goals.`,
-          `Review the plan to ensure it addresses key team pain points identified during earlier technical interview rounds.`,
-          `Format the onboarding document into a clean 1-page executive summary ready to share during final round interviews.`
+          `Run a 30-minute solo self-recorded mock final interview practicing warm, active listening and natural answers.`,
+          `Write a simple 1-page plan for your first 30, 60, and 90 days showing how you will learn fast and help the team.`,
+          `Send a short, thoughtful thank-you email within 24 hours after every final interview mentioning one topic you discussed.`
         ];
       case 4: // Day 5
         return [
-          `Conduct an executive presence rehearsal with an experienced leader focusing on posture, concise storytelling, and executive cadence.`,
-          `Practice answering open-ended culture questions ("why our company?", "what is your leadership philosophy?") with authentic examples.`,
-          `Prepare clear explanations for any career transitions, employment gaps, or short tenures on your resume.`
+          `Write down your exact decision rules (pay, growth, visa, team culture) before an offer arrives so you do not delay or stall.`,
+          `Gather your ID proofs, degree papers, and visa documents in one folder so you never miss HR form or e-signature deadlines.`,
+          `Double-check that your resume job dates and titles match your real payroll records 100% (never guess or make up dates).`
         ];
       case 5: // Day 6
         return [
-          `Reach out to 3 professional references (former managers and lead engineers) to brief them on your target role and key talking points.`,
-          `Provide each reference with a 1-page cheat sheet summarizing the projects and achievements you highlighted during interviews.`,
-          `Confirm their contact details, preferred reach-out times, and availability for upcoming background checks.`
+          `Contact 2-3 former managers or senior teammates and ask permission before listing them as references.`,
+          `Send each reference a 1-page summary of the role and the 2 projects you talked about most in interviews.`,
+          `Confirm their best email and phone number so background checks move fast with zero surprises.`
         ];
       case 6: // Day 7
         return [
-          `Review final round feedback, evaluate formal offer letters against market baselines, and plan negotiation conversations.`,
-          `Execute scripted negotiation points for base salary and equity adjustments with the lead recruiter.`,
-          `Finalize employment agreement details, signing timelines, and formal onboarding start dates.`
+          `Review every detail of any written offer (base pay, bonus, benefits, start date, contingencies) before you accept or resign.`,
+          `If negotiating, make one polite, data-backed request focused on total pay and keep one clear communication channel with HR.`,
+          `Once signed, plan your resignation timing, notice period, and Day-1 setup checks early.`
         ];
       default:
         return [
-          `Prepare executive STAR stories highlighting leadership, cross-functional collaboration, and business ROI.`,
-          `Benchmark total compensation packages and prepare scripted negotiation talking points.`,
-          `Brief 3 professional references on target role requirements and key achievements.`
+          `Practice warm behavioral stories, the 5 Closing Questions, and send thank-you notes within 24 hours.`,
+          `Set your target, acceptable, and minimum pay numbers and share must-haves calmly.`,
+          `Brief 2-3 references and prepare genuine ID, degree, and visa documents early.`
         ];
     }
   }
@@ -1324,52 +1410,156 @@ function buildDynamicPriorityActions({
       }
     ];
   } else {
-    // Phase 4
+    // Phase 4 (and Offer-to-Joining dynamic override when offer/delay is present)
+    const cleanRole = String(targetRole || 'Software Engineer').replace(/[^a-zA-Z0-9 ]/g, ' ').trim();
+    const joinStatus = String(ctx.answers?.funnel90d?.joiningStatus || ctx.answers?.joiningStatus || '').toLowerCase();
+    const offerCount = Number(ctx.funnelDiagnosis?.offers90d ?? ctx.answers?.funnel90d?.offers ?? ctx.answers?.offers ?? 0);
+
+    if (joinStatus.includes('delayed') || joinStatus.includes('blocked')) {
+      return [
+        {
+          title: 'Clear Background Verification & HR Forms Fast',
+          category: 'Background Check & Docs',
+          whyItMatters: 'Date mismatches, missing e-signatures, or surprised past HR contacts are the #1 reason offers get delayed.',
+          whatToDo: 'Verify all past job dates, titles, and degrees using genuine history, brief references, and finish BGC portal forms early.',
+          steps: [
+            `Cross-check every job date, title, and degree against your real records (provide only genuine history and never fabricate documents).`,
+            `Alert your previous HR team and 2-3 references in advance so they respond quickly when the background check team calls.`,
+            `Watch your background check portal daily and complete all e-signatures, ID uploads, and NDA forms before deadlines.`
+          ],
+          resourceTool: 'BGC & Document Readiness Checklist',
+          duration: '1–2 hours',
+          successMetric: 'Zero background check holds or missing HR forms',
+          roiScore: 98
+        },
+        {
+          title: 'Manage Notice Period, Visa & Location Terms in Writing',
+          category: 'Joining & Logistics',
+          whyItMatters: 'Verbal promises about start dates, sponsorship, or remote work often fall apart if not written down before you resign.',
+          whatToDo: 'Confirm written sponsorship and work-location terms before resigning, and agree on your notice period and start date.',
+          steps: [
+            `Review your full written offer (pay, benefits, contingencies, visa sponsorship, and onsite/hybrid/remote terms) before giving notice.`,
+            `Plan your resignation cleanly and negotiate an early release or revised start date transparently if needed.`,
+            `Confirm relocation, housing, or travel logistics early so nothing blocks your first day.`
+          ],
+          resourceTool: 'Written Offer & Relocation Checklist',
+          duration: '1 hour',
+          successMetric: 'Written start date and work terms confirmed',
+          roiScore: 94
+        },
+        {
+          title: 'Keep One Clear Communication Channel with HR',
+          category: 'HR Follow-Up',
+          whyItMatters: 'Slow or scattered email replies make HR think you lost interest or are hiding a problem.',
+          whatToDo: 'Reply quickly on one clean email thread with HR and the hiring manager, and flag any genuine delay right away.',
+          steps: [
+            `Use one responsive email thread with HR and the hiring manager so no questions or document requests get lost.`,
+            `Notify HR immediately if a third-party transcript or past employer verification is taking extra days.`,
+            `Prepare your Day-1 laptop, login, and onboarding checks ahead of your confirmed start date.`
+          ],
+          resourceTool: 'HR Check-In Template',
+          duration: '30 mins / day',
+          successMetric: 'Fast HR replies and smooth Day-1 start',
+          roiScore: 88
+        }
+      ];
+    }
+
+    if (offerCount > 0 || joinStatus.includes('offer received') || joinStatus.includes('onboarding')) {
+      return [
+        {
+          title: 'Review Full Written Offer & Use a Decision Matrix',
+          category: 'Offer Evaluation',
+          whyItMatters: 'Waiting too long for an imaginary better offer or trusting verbal promises can cost you a great role.',
+          whatToDo: 'Read the full written offer and score it on pay, growth, visa support, and team culture to decide cleanly.',
+          steps: [
+            `Read the full written offer (base pay, bonus, benefits, and any contingencies) instead of relying on verbal promises.`,
+            `Score the role on a simple 4-part decision matrix (pay, growth, visa stability, team culture) to avoid decision paralysis.`,
+            `If negotiating, make one calm, data-backed ask on total pay and reply before the offer deadline.`
+          ],
+          resourceTool: '4-Part Offer Decision Matrix',
+          duration: '1–2 hours',
+          successMetric: 'Confident offer decision before deadline',
+          roiScore: 96
+        },
+        {
+          title: 'Timing Your Resignation & Background Check Prep',
+          category: 'BGC & Resignation',
+          whyItMatters: 'Resigning before reading contingencies or leaving references unbriefed can create unnecessary stress.',
+          whatToDo: 'Check offer contingencies, brief references, verify real job dates, and give notice cleanly.',
+          steps: [
+            `Verify your past job dates, titles, and degrees using genuine records and finish all e-signatures and HR forms on time.`,
+            `Brief 2-3 references and previous HR contacts so background verification finishes smoothly.`,
+            `Give notice cleanly after confirming written terms and align on your exact start date.`
+          ],
+          resourceTool: 'Offer-to-Joining Checklist',
+          duration: '1–2 hours',
+          successMetric: 'Smooth resignation and fast BGC clearance',
+          roiScore: 92
+        },
+        {
+          title: 'Complete Transition Budget & Day-1 Readiness Checks',
+          category: 'Day-1 Readiness',
+          whyItMatters: 'Planning your budget and checking laptop/login details early lets you start Day 1 calm and focused.',
+          whatToDo: 'Set a transition budget, confirm onsite/hybrid/remote logistics, and test Day-1 onboarding steps early.',
+          steps: [
+            `Set a simple transition budget covering any gap between paychecks, relocation, or commuting costs.`,
+            `Confirm your work setup (onsite, hybrid, or remote) and shipping address for your work laptop.`,
+            `Complete all pre-start HR portal tasks and test your login details before Day 1.`
+          ],
+          resourceTool: 'Day-1 Readiness Checklist',
+          duration: '1 hour',
+          successMetric: 'Zero Day-1 blockers',
+          roiScore: 86
+        }
+      ];
+    }
+
     return [
       {
-        title: 'Connect Your Work to Business Results for Leaders',
-        category: 'Leader Interview',
-        whyItMatters: 'Directors and VPs look for culture fit, clear communication, and how your code helps the business.',
-        whatToDo: 'Prepare executive-level responses linking technical solutions to business ROI, team mentoring, and product roadmap priorities.',
+        title: 'Build Real Human Connection & Ask the 5 Closing Questions',
+        category: 'Final Interview Connection',
+        whyItMatters: 'In final rounds, leaders hire people they trust and want to work with every day, not robotic answer machines.',
+        whatToDo: 'Prepare honest stories for "Why this job?", ask the 5 Closing Questions, and send a 24-hour thank-you note.',
         steps: [
-          `Research executive interviewers on LinkedIn and understand department-level strategic priorities before your final round loop.`,
-          `Frame all technical project explanations around business ROI, revenue enablement, and operational cost savings.`,
-          `Prepare 5 insightful strategic questions to ask executive interviewers regarding engineering vision and organizational scale.`
+          `Research the company and team, and practice natural answers to "Why this job?", "Why this company?", and "Why are you leaving?".`,
+          `Ask key Closing Questions like "What would success look like for someone in this position during the first 90 days?" and "Is there anything about my experience or qualifications that you would like me to clarify before we conclude?".`,
+          `Send a short, personal thank-you note within 24 hours referencing one real topic from your conversation.`
         ],
-        resourceTool: 'Executive Leadership Debrief Guide',
+        resourceTool: '5 Closing Questions & 24h Follow-Up Guide',
         duration: '2 hours',
-        successMetric: 'Unanimous hire recommendation in final round debrief',
+        successMetric: 'Strong hiring manager trust and clear final feedback',
         roiScore: 95
       },
       {
-        title: 'Compare Job Offers and Ask for Better Pay',
+        title: 'Set Your 3 Pay Numbers & Negotiate Calmly',
         category: 'Salary Negotiation',
-        whyItMatters: 'Taking the first offer without asking leaves $15k to $40k in salary and stock on the table.',
-        whatToDo: 'Benchmark total compensation packages on Levels.fyi and rehearse scripted counter-offer negotiations with the lead recruiter.',
+        whyItMatters: 'Rigid demands or emotional reactions can stall an offer, while smart preparation protects your total pay.',
+        whatToDo: 'Set your target, acceptable, and minimum pay numbers, focus on total pay, and share must-haves honestly.',
         steps: [
-          `Compile a detailed total compensation target sheet with base salary, signing bonus, equity grants, and vesting schedules.`,
-          `Prepare counter-offer scripts using competing interview timelines and market compensation data from Levels.fyi.`,
-          `Practice stating your compensation requirements confidently without premature concessions or nervous filler words.`
+          `Research real market pay for ${cleanRole} and set three numbers: target, acceptable, and walk-away minimum.`,
+          `Focus on total pay (base, bonus, stock, benefits, flexibility) instead of fighting emotionally over one number.`,
+          `State non-negotiables like visa sponsorship or location calmly while staying flexible where you can.`
         ],
-        resourceTool: 'Levels.fyi Negotiation Playbook',
+        resourceTool: 'Total Pay & Negotiation Script',
         duration: '1–2 hours',
-        successMetric: 'Base salary or equity lift of 10%–20% above initial written offer',
+        successMetric: 'Clean offer alignment without late-stage friction',
         roiScore: 90
       },
       {
-        title: 'Prepare Your References and Plan Your First 30 Days',
-        category: 'Offer Closing & Start Date',
-        whyItMatters: 'Unprepared references or slow background checks can delay or hurt your job offer.',
-        whatToDo: 'Brief 3 senior references on key projects discussed during interviews and draft a 30-day onboarding impact plan.',
+        title: 'Prepare References, Documents & Transition Story',
+        category: 'Offer & BGC Readiness',
+        whyItMatters: 'Unprepared references, missing ID/visa papers, or weak gap answers can delay or lose an offer.',
+        whatToDo: 'Brief 2-3 references, organize genuine ID/visa/degree papers, and frame any career gaps positively.',
         steps: [
-          `Reach out to 3 professional references (former managers and lead engineers) to brief them on your target role and key talking points.`,
-          `Provide each reference with a 1-page cheat sheet summarizing the projects and achievements you highlighted during interviews.`,
-          `Draft a 30-60-90 day onboarding impact plan outlining quick wins, stakeholder mapping, and technical delivery goals.`
+          `Contact 2-3 references in advance with a 1-page summary of the projects you highlighted in interviews.`,
+          `Keep ID proofs, degree papers, and visa documents ready so you never miss HR e-signature or form deadlines.`,
+          `Explain any career gaps or short job stays around growth and your 2-3 year plan without criticizing past employers.`
         ],
-        resourceTool: 'Reference Preparation & 30-Day Impact Plan',
-        duration: '1–2 hours',
-        successMetric: 'Rapid reference clearance with seamless Day-1 offer confirmation',
-        roiScore: 85
+        resourceTool: 'Reference & Document Prep Kit',
+        duration: '1 hour',
+        successMetric: 'Zero HR delays when the offer arrives',
+        roiScore: 86
       }
     ];
   }
@@ -1451,22 +1641,22 @@ function buildThreeMilestoneActions(period, phaseKey, domain, yoeTier, isVisa, c
     // Phase 4
     if (period === '30 Days') {
       return [
-        `Research executive interviewers on LinkedIn to understand department-level strategic priorities before your final round loop.`,
-        `Frame all technical project explanations around business ROI, revenue enablement, and operational cost savings for VP and Director panels.`,
-        `Prepare 5 insightful strategic questions to ask executive interviewers regarding engineering vision and organizational scale.`
+        `Practice warm, natural answers to "Why this job?", "Why this company?", and "Why are you leaving?", plus the 5 Closing Questions for final interviewers.`,
+        `Send a short, personal thank-you note within 24 hours after every final interview referencing one specific topic you discussed.`,
+        `Frame any career gaps or short job stays around skill growth and your 2-3 year plan without criticizing past employers.`
       ];
     } else if (period === '60 Days') {
       return [
-        `Compile a detailed total compensation target sheet with base salary, signing bonus, equity grants, and vesting schedules from Levels.fyi.`,
-        `Prepare counter-offer scripts using competing interview timelines and market compensation data to negotiate starting compensation terms.`,
-        `Practice stating your compensation requirements confidently without premature concessions or nervous filler words.`
+        `Set your target, acceptable, and walk-away minimum pay numbers using real market data, and evaluate total pay (base, bonus, stock, benefits).`,
+        `Share non-negotiables like visa sponsorship or location calmly while staying flexible where you can, and avoid delaying offers with decision paralysis.`,
+        `Brief 2-3 former managers or teammates in advance with a 1-page summary of your highlighted projects so references are ready.`
       ];
     } else {
       // 90 Days
       return [
-        `Prime 3 professional references (former managers and lead engineers) with a 1-page cheat sheet summarizing highlighted interview achievements.`,
-        `Negotiate final offer terms to achieve a 10% to 20% compensation increase across base salary, equity, and sign-on incentives.`,
-        `Finalize written offer letters and draft a 30-60-90 day onboarding impact plan to ensure seamless background checks and immediate Day-1 impact.`
+        `Review every written offer detail (pay, benefits, contingencies, visa/location terms) before resigning—never rely on verbal promises.`,
+        `Cross-check past job dates, titles, and degrees using genuine records, finish BGC/e-signature forms before deadlines, and keep one fast HR thread.`,
+        `Set your transition budget, confirm notice period and start date cleanly, and complete Day-1 equipment and login checks early.`
       ];
     }
   }
@@ -1526,6 +1716,7 @@ function buildDynamicPlaybookPlan({
   const tokenCtx = {
     targetRole,
     experienceYears: yoe,
+    answers,
     funnelDiagnosis,
     missingSkills,
     skillsOnlyUnverified,

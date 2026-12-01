@@ -12,7 +12,7 @@ import { buildDeterministicActionPlan } from '../services/dynamicActionPlanAgent
 console.log('--- Starting Situational Solutions Playbook Engine Verification ---')
 
 // 1. Verify static registry completeness
-assert.equal(PLAYBOOK_SITUATIONS.length, 29, 'Expected 29 situational playbook rules')
+assert.equal(PLAYBOOK_SITUATIONS.length, 35, 'Expected 35 situational playbook rules')
 assert.equal(Object.keys(PLAYBOOK_SPRINT_STEPS_BY_PHASE).length, 4, 'Expected 4 sprint phases')
 for (const [phase, steps] of Object.entries(PLAYBOOK_SPRINT_STEPS_BY_PHASE)) {
   assert.equal(steps.length, 7, `Expected 7 sprint days for ${phase}`)
