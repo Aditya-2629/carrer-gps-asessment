@@ -10,6 +10,8 @@ import {
   Robot,
   CheckCircle,
   Clock,
+  Minus,
+  Plus,
 } from '@phosphor-icons/react'
 
 const NUMERIC_STAGES = [
@@ -19,7 +21,8 @@ const NUMERIC_STAGES = [
     sublabel: 'Estimated total jobs applied in 90 days',
     icon: PaperPlaneTilt,
     color: '#3b82f6',
-    presets: [1000, 2000, 3000, 4000, 6000],
+    presets: [500, 1000, 2000, 4000, 6000],
+    step: 100,
     defaultFallback: 1000,
   },
   {
@@ -28,7 +31,8 @@ const NUMERIC_STAGES = [
     sublabel: 'Initial HR, talent acquisition, or vendor calls',
     icon: PhoneCall,
     color: 'var(--primary)',
-    presets: [0, 1, 3, 5, 10, 15],
+    presets: [0, 5, 15, 25, 40, 60],
+    step: 1,
     defaultFallback: 2,
   },
   {
@@ -37,7 +41,8 @@ const NUMERIC_STAGES = [
     sublabel: 'HackerRank, CodeSignal, or OA tests',
     icon: Code,
     color: '#06b6d4',
-    presets: [0, 1, 2, 5, 10],
+    presets: [0, 2, 5, 10, 20, 30],
+    step: 1,
     defaultFallback: 1,
   },
   {
@@ -46,7 +51,8 @@ const NUMERIC_STAGES = [
     sublabel: 'HireVue or one-way recorded AI screenings',
     icon: Robot,
     color: '#0D9488',
-    presets: [0, 1, 2, 5, 10],
+    presets: [0, 2, 5, 10, 15, 25],
+    step: 1,
     defaultFallback: 0,
   },
   {
@@ -55,7 +61,8 @@ const NUMERIC_STAGES = [
     sublabel: 'System design, live coding, or architecture rounds',
     icon: Code,
     color: '#15803D',
-    presets: [0, 1, 2, 4, 8],
+    presets: [0, 3, 8, 13, 18, 25],
+    step: 1,
     defaultFallback: 1,
   },
   {
@@ -64,7 +71,8 @@ const NUMERIC_STAGES = [
     sublabel: 'Hiring manager, director, or onsite panel rounds',
     icon: UsersThree,
     color: '#ec4899',
-    presets: [0, 1, 2, 3, 5],
+    presets: [0, 1, 3, 5, 8, 12],
+    step: 1,
     defaultFallback: 0,
   },
   {
@@ -73,7 +81,8 @@ const NUMERIC_STAGES = [
     sublabel: 'Formal written or verbal offers',
     icon: Trophy,
     color: 'var(--emerald)',
-    presets: [0, 1, 2, 3],
+    presets: [0, 1, 2, 3, 5],
+    step: 1,
     defaultFallback: 0,
   },
 ]
@@ -88,7 +97,9 @@ export default function FunnelGridInput({ value, onChange, error }) {
   const { formData } = useAppStore()
 
   const currentObj = typeof value === 'object' && value !== null ? value : {}
-  const defaultApps90 = currentObj.applications90d ?? (formData.applications90d || (formData.apps30d ? parseRangeOrNumber(formData.apps30d, 0) * 3 : 1000))
+  const defaultApps90 =
+    currentObj.applications90d ??
+    (formData.applications90d || (formData.apps30d ? parseRangeOrNumber(formData.apps30d, 0) * 3 : 1000))
 
   const [funnelData, setFunnelData] = useState({
     applications90d: defaultApps90,
@@ -134,19 +145,58 @@ export default function FunnelGridInput({ value, onChange, error }) {
     onChange(updated)
   }
 
+  const appsCount = Number(funnelData.applications90d || 0)
+  const screensAndOAs =
+    Number(funnelData.recruiterScreens || 0) +
+    Number(funnelData.assessments || 0) +
+    Number(funnelData.aiInterviews || 0)
+  const techCount = Number(funnelData.technicalRounds || 0)
+  const finalCount = Number(funnelData.finalRounds || 0)
+  const offersCount = Number(funnelData.offers || 0)
+  const appToScreenPct = appsCount > 0 ? ((screensAndOAs / appsCount) * 100).toFixed(1) : '0.0'
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
+      {/* Live 90-Day Funnel Summary Strip */}
+      <div className="p-3.5 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono tabular-nums text-[var(--text-primary)]">
+          <span className="px-2 py-0.5 rounded-full bg-[var(--surface-base)] border border-[var(--border-default)] font-semibold">
+            {appsCount.toLocaleString()} Apps
+          </span>
+          <span className="text-[var(--text-muted)]">→</span>
+          <span className="px-2 py-0.5 rounded-full bg-[var(--surface-base)] border border-[var(--border-default)] font-semibold">
+            {screensAndOAs} Screens/OAs
+          </span>
+          <span className="text-[var(--text-muted)]">→</span>
+          <span className="px-2 py-0.5 rounded-full bg-[var(--surface-base)] border border-[var(--border-default)] font-semibold">
+            {techCount} Tech
+          </span>
+          <span className="text-[var(--text-muted)]">→</span>
+          <span className="px-2 py-0.5 rounded-full bg-[var(--surface-base)] border border-[var(--border-default)] font-semibold">
+            {finalCount} Final
+          </span>
+          <span className="text-[var(--text-muted)]">→</span>
+          <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 font-semibold">
+            {offersCount} Offers
+          </span>
+        </div>
+        <span className="text-[11px] font-mono font-semibold text-emerald-700 dark:text-emerald-400 shrink-0 tabular-nums">
+          ~{appToScreenPct}% App-to-Screen Rate
+        </span>
+      </div>
+
       {/* 7 Counter Stages */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 my-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {NUMERIC_STAGES.map((stg) => {
           const Icon = stg.icon
           const count = funnelData[stg.key] ?? 0
+          const step = stg.step || 1
           return (
             <div
               key={stg.key}
-              className="p-4 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] hover:border-[var(--border-hover)] transition-all flex flex-col justify-between shadow-xs"
+              className="p-4 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] hover:border-[var(--border-hover)] transition-all flex flex-col justify-between gap-3 shadow-xs"
             >
-              <div className="flex items-center justify-between gap-3 mb-3">
+              <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div
                     className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
@@ -164,20 +214,41 @@ export default function FunnelGridInput({ value, onChange, error }) {
                   </div>
                 </div>
 
-                <input
-                  type="number"
-                  min="0"
-                  max="9999"
-                  value={count}
-                  onChange={(e) => handleNumericChange(stg.key, e.target.value)}
-                  className="w-16 px-2 py-1.5 text-center font-bold font-mono text-sm rounded-lg bg-[var(--surface-base)] border border-[var(--border-default)] text-[var(--text-primary)] focus:ring-2 focus:ring-[var(--primary)] focus:border-[var(--primary)] focus:outline-none shrink-0"
-                  aria-label={`${stg.label} count`}
-                />
+                {/* Sleek Pill Stepper Control ([-] input [+]) */}
+                <div className="inline-flex items-center rounded-full bg-[var(--surface-base)] border border-[var(--border-default)] focus-within:ring-2 focus-within:ring-[var(--primary)] focus-within:border-[var(--primary)] shrink-0 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => handleNumericChange(stg.key, Math.max(0, Number(count) - step))}
+                    className="px-2 py-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-sunken)] transition-colors cursor-pointer"
+                    aria-label={`Decrease ${stg.label}`}
+                  >
+                    <Minus size={13} weight="bold" />
+                  </button>
+                  <input
+                    type="number"
+                    min="0"
+                    max="99999"
+                    value={count}
+                    onChange={(e) => handleNumericChange(stg.key, e.target.value)}
+                    className="w-24 py-1.5 pr-3 text-right font-bold font-mono tabular-nums text-sm bg-transparent text-[var(--text-primary)] focus:outline-none"
+                    aria-label={`${stg.label} count`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleNumericChange(stg.key, Number(count) + step)}
+                    className="px-2 py-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-sunken)] transition-colors cursor-pointer"
+                    aria-label={`Increase ${stg.label}`}
+                  >
+                    <Plus size={13} weight="bold" />
+                  </button>
+                </div>
               </div>
 
-              {/* Presets Row */}
-              <div className="flex items-center gap-1.5 pt-2 border-t border-[var(--border-subtle)]/60">
-                <span className="text-[11px] text-[var(--text-muted)] font-mono mr-1">Presets:</span>
+              {/* Stacked Quick Select Presets Row */}
+              <div className="pt-2.5 border-t border-[var(--border-subtle)]/60 space-y-1.5">
+                <span className="block text-[11px] text-[var(--text-muted)] font-medium">
+                  Quick select:
+                </span>
                 <div className="flex flex-wrap gap-1.5">
                   {stg.presets.map((preset) => {
                     const isSelected = count === preset
@@ -186,13 +257,13 @@ export default function FunnelGridInput({ value, onChange, error }) {
                         key={preset}
                         type="button"
                         onClick={() => handleNumericChange(stg.key, preset)}
-                        className={`px-2.5 py-1 text-xs rounded-md transition-colors font-medium font-mono cursor-pointer ${
+                        className={`rounded-full px-2.5 py-1 text-xs tabular-nums transition-colors font-medium font-mono cursor-pointer ${
                           isSelected
-                            ? 'bg-[var(--primary)] text-white font-bold'
+                            ? 'bg-[var(--primary)] text-white font-bold shadow-2xs'
                             : 'bg-[var(--surface-base)] border border-[var(--border-default)] hover:border-[var(--primary)] text-[var(--text-secondary)]'
                         }`}
                       >
-                        {preset}
+                        {preset.toLocaleString()}
                       </button>
                     )
                   })}
@@ -232,7 +303,7 @@ export default function FunnelGridInput({ value, onChange, error }) {
       </div>
 
       <p className="text-[11px] text-[var(--text-muted)] text-center italic">
-        📊 Tip: Even ballpark estimates allow our 90-Day Funnel Engine to calculate your exact drop-off conversion rate.
+        📊 Tip: Even ballpark estimates allow our Career GPS engine to calculate your exact conversion rates.
       </p>
     </div>
   )

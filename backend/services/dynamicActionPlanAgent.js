@@ -398,6 +398,13 @@ Funnel Stage Counts:
 - Technical Rounds: ${funnelDiagnosis.techRounds90d}
 - Final Rounds: ${funnelDiagnosis.finalRounds90d}
 - Written Offers: ${funnelDiagnosis.offers90d}
+Candidate Search Habits & Pain Points:
+- Targeted JD Match %: ${Array.isArray(answers.targetedMatchPct) ? answers.targetedMatchPct.join(', ') : (answers.targetedMatchPct || 'Not specified')}
+- Search Channels Used: ${Array.isArray(answers.searchMethods) ? answers.searchMethods.join(', ') : (answers.searchMethods || 'Not specified')}
+- External Help / Agency: ${answers.externalHelp || 'Solo'}
+- Weekly Outreach / Monthly Referrals: ${answers.outreach || '0'} DMs/wk | ${answers.referralsMonth || '0'} referrals/mo
+- Already Tried: ${Array.isArray(answers.alreadyTried) ? answers.alreadyTried.join(', ') : (answers.alreadyTried || 'None')}
+- Biggest Frustration / Challenge: ${answers.frustration || answers.biggestChallenge || 'Not specified'}
 MATCHED SITUATIONAL PLAYBOOK DIAGNOSES:
 ${(fallback.matchedSituations || []).map((s) => `• [${s.id}] ${s.area} | Trigger: ${s.trigger}\n  Diagnosis: ${s.diagnosis}\n  Root Cause: ${s.rootCause}\n  Actionable Fix: ${s.actionableFix}\n  Script/Example: ${s.exampleScript}\n  Exit KPI: ${s.exitKpi}`).join('\n\n')}
 

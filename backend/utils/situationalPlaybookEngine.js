@@ -740,12 +740,26 @@ function matchCandidateSituations({
   const offers = Number(fun.offers90d ?? ans.offers90d ?? ans.offersReceived ?? ans.offers ?? 0);
   const easyApplyPct = Number(fun.easyApplyPct ?? ans.easyApplyPct ?? 0);
   
-  const extHelp = String(ans.externalHelp || ans.external_help || ans.recruiter_type || '').toLowerCase();
-  const outreachWk = Number(ans.outreachWeekly ?? ans.outreachCount ?? ans.dmsPerWeek ?? 0);
-  const outreachType = String(ans.outreachType || ans.outreachStrategy || '').toLowerCase();
-  const interviewIssue = String(ans.interviewFriction || ans.interviewStruggle || ans.interview_challenge || '').toLowerCase();
-  const pastFixes = String(ans.pastFixes || ans.pastModifications || '').toLowerCase();
-  const channels = String(ans.jobChannels || ans.jobBoards || '').toLowerCase();
+  const parseCountOrRange = (val) => {
+    if (typeof val === 'number' && !isNaN(val)) return val;
+    const str = String(val || '').trim();
+    if (!str) return 0;
+    const rangeMatch = str.match(/(\d+)\s*[–—-]\s*(\d+)/);
+    if (rangeMatch) return Math.round((Number(rangeMatch[1]) + Number(rangeMatch[2])) / 2);
+    const numMatch = str.match(/(\d+)/);
+    return numMatch ? Number(numMatch[1]) : 0;
+  };
+  const joinField = (val) => (Array.isArray(val) ? val.join(' ') : String(val || '')).toLowerCase();
+
+  const extHelp = joinField(ans.externalHelp || ans.external_help || ans.recruiter_type);
+  const outreachWk = parseCountOrRange(ans.outreach ?? ans.outreachWeekly ?? ans.outreachCount ?? ans.dmsPerWeek ?? 0);
+  const referralsMo = parseCountOrRange(ans.referralsMonth ?? ans.referrals ?? ans.referralsPerMonth ?? 0);
+  const targetedMatchText = joinField(ans.targetedMatchPct || ans.matchPreference || '');
+  const targetedMatchPctNum = parseCountOrRange(ans.targetedMatchPct);
+  const outreachType = joinField(ans.outreachType || ans.outreachStrategy);
+  const interviewIssue = joinField([ans.biggestChallenge, ans.frustration, ans.biggestProblem, ans.customFrustration, ans.interviewFriction, ans.interviewStruggle, ans.interview_challenge].filter(Boolean));
+  const pastFixes = joinField(ans.alreadyTried || ans.pastFixes || ans.pastModifications);
+  const channels = joinField(ans.searchMethods || ans.jobChannels || ans.jobBoards);
 
   // Helper to add a matched situation with interpolation
   const addMatch = (sitId, customReason = '') => {
@@ -811,8 +825,18 @@ function matchCandidateSituations({
     addMatch('SIT-09', `Application volume (${totalApps} apps) is below the 90-day threshold (1,500+) for statistical callback velocity.`);
   }
 
-  if (ans.matchPreference === 'broad' || ans.sprayAndPray === true || (keywordAlignment?.matchRate && keywordAlignment.matchRate < 45)) {
-    addMatch('SIT-10', 'Low keyword match (<45%) or generic blast across divergent sub-disciplines.');
+  if (
+    ans.matchPreference === 'broad' ||
+    ans.sprayAndPray === true ||
+    targetedMatchText.includes('under 20') ||
+    targetedMatchText.includes('20%–49%') ||
+    targetedMatchText.includes('20-49') ||
+    targetedMatchText.includes('broad') ||
+    targetedMatchText.includes('everywhere') ||
+    (targetedMatchPctNum > 0 && targetedMatchPctNum < 50) ||
+    (keywordAlignment?.matchRate && keywordAlignment.matchRate < 45)
+  ) {
+    addMatch('SIT-10', 'Low JD tailoring (<50% match) or applying broadly without matching job keywords.');
   }
 
   if (easyApplyPct >= 50 || ans.applicationMethod === 'easy_apply' || channels.includes('easy apply')) {
@@ -837,8 +861,8 @@ function matchCandidateSituations({
   // -------------------------------------------------------------
   // Q7: Outreach (SIT-16, SIT-17)
   // -------------------------------------------------------------
-  if (outreachWk < 6 || ans.outreachVolume === 'low' || ans.outreachActive === false) {
-    addMatch('SIT-16', 'Minimal direct hiring manager / alumni outreach (< 6 messages/week).');
+  if (outreachWk < 6 || referralsMo <= 1 || ans.outreachVolume === 'low' || ans.outreachActive === false) {
+    addMatch('SIT-16', `Low direct outreach (${outreachWk}/wk) and referral volume (${referralsMo}/mo).`);
   }
 
   if (outreachType.includes('generic') || ans.outreachTemplated === true) {
