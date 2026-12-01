@@ -742,10 +742,56 @@ export async function getCandidateDossier(req, res) {
       }
     })
 
+    const ans = user.answers || {}
+    const f90 = (ans.funnel90d && typeof ans.funnel90d === 'object') ? ans.funnel90d : {}
+    const questionnaireAnswers = {
+      setupAndProfile: {
+        fullName: ans.name || leadInfo.candidateName || null,
+        email: user.email || null,
+        phone: ans.phone || leadInfo.phone || null,
+        targetRole: ans.targetRole || null,
+        experience: ans.experience || null,
+        location: ans.location || null,
+        linkedinUrl: user.linkedinUrl || ans.linkedin || null,
+        visaStatus: ans.visa || ans.visaStatus || null,
+      },
+      searchAndOutreach: {
+        targetedMatchPct: ans.targetedMatchPct || null,
+        searchMethods: ans.searchMethods || [],
+        externalHelp: ans.externalHelp || null,
+        outreachPerWeek: ans.outreach || null,
+        referralsPerMonth: ans.referralsMonth || null,
+      },
+      funnel90d: {
+        applications90d: f90.applications90d ?? ans.applications90d ?? ans.apps30d ?? null,
+        recruiterScreens: f90.recruiterScreens ?? f90.screens ?? ans.recruiterScreens ?? null,
+        assessments: f90.assessments ?? ans.assessments ?? null,
+        aiInterviews: f90.aiInterviews ?? ans.aiInterviews ?? null,
+        technicalRounds: f90.technicalRounds ?? f90.technicals ?? ans.technicalRounds ?? null,
+        finalRounds: f90.finalRounds ?? f90.finals ?? ans.finalRounds ?? null,
+        offers: f90.offers ?? ans.offers ?? null,
+        joiningStatus: f90.joiningStatus || null,
+      },
+      challengesAndHistory: {
+        biggestChallenge: ans.biggestChallenge || null,
+        alreadyTried: ans.alreadyTried || [],
+        frustration: ans.frustration || null,
+        dropOffStage: ans.DropOffStage || null,
+      },
+      rawAnswers: {
+        ...ans,
+        leadPipeline: undefined,
+        callBooked: undefined,
+        linkedinData: undefined,
+        linkedinActivityData: undefined,
+      },
+    }
+
     return res.status(200).json({
       success: true,
       lead: leadWithCost,
       candidate: leadWithCost,
+      questionnaireAnswers,
       costUsd,
       aiCostUsd: costUsd,
       openrouterCostUsd,

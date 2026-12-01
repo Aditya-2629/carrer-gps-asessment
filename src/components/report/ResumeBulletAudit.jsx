@@ -637,7 +637,12 @@ export default function ResumeBulletAudit({
                         )}
 
                         {/* Strategic Recruiter Rewrite with Clean Red-Cut -> Green-New Diff & CopyButton */}
-                        {item.rewritten && item.original !== item.rewritten ? (
+                        {isHelping && (!item.rewritten || item.original === item.rewritten || item.keepAsIs) ? (
+                          <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-900/50 text-xs text-emerald-800 dark:text-emerald-300 flex items-center gap-2 font-semibold">
+                            <CheckCircle size={15} weight="fill" className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                            <span>✓ Strong bullet — keep as-is</span>
+                          </div>
+                        ) : item.rewritten && item.original !== item.rewritten ? (
                           <div className="p-3.5 bg-[var(--surface-sunken)] border border-[var(--border-default)] rounded-xl space-y-3">
                             <div className="flex items-center justify-between gap-2 flex-wrap">
                               <div className="flex items-center gap-2 flex-wrap">

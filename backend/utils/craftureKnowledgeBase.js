@@ -31,70 +31,150 @@ export const CAREER_GPS_PHASES = {
     number: 1,
     name: 'Resume → Screening Call',
     key: 'phase_1_resume_screening',
-    objective: 'Establish ATS keyword alignment, quantified STAR Method achievements, and escape the Easy Apply trap (>=60% Long/Direct) to generate 36+ recruiter screening calls in 90 days.',
-    benchmark: 'Calls (90d) >= 36, Target Apps ~4,000+, ATS >= 75-80, Long/Direct >= 60%',
+    objective: 'Match job keywords, show clear STAR Method results, and apply directly on company portals to get more recruiter calls and assessments.',
     typicalBottlenecks: [
-      'Calls (90d) < 36 due to missing high-frequency market keywords',
-      'Over-reliance on low-conversion Easy Apply job boards (>=60% Easy Apply Trap)',
-      'Unquantified task bullets without measurable business outcomes',
+      'Resume missing key skills and tools from job descriptions',
+      'Relying too much on 1-click Easy Apply instead of direct company sites',
+      'Bullets list daily duties without clear actions or measurable results',
     ],
     tacticalFixes: [
-      'Single-column linear ATS layout with high-frequency market skill alignment',
-      'STAR Method metric structure: Situation, Task, Action, Result with clear numbers and outcomes',
-      'Shift application mix to 60-75% Long/Direct company portals + targeted referral outreach',
+      'Use a clean 1-column resume layout with exact job keywords',
+      'Rewrite bullets with the STAR Method (Situation, Task, Action, Result) and real numbers',
+      'Apply directly on company career portals and send short notes to hiring managers',
     ],
   },
   PHASE_2: {
     number: 2,
     name: 'Screening → Technical Round',
     key: 'phase_2_screening_technical',
-    objective: 'Convert initial recruiter screens into formal technical coding/OA evaluations through crisp 60-second verbal pitches and scope clarity.',
-    benchmark: 'Tech Rounds (90d) >= 16, Screen-to-Tech conversion >= 40%',
+    objective: 'Turn recruiter calls and assessments into live technical interviews with a crisp 1-minute intro and clear project stories.',
     typicalBottlenecks: [
-      'Tech Rounds (90d) < 16 despite receiving 36+ recruiter screening calls',
-      'Inability to clearly articulate career trajectory and motivations in 60-90 seconds',
-      'Misalignment on salary expectations, leveling, or work authorization',
+      'Getting recruiter calls or assessments, but dropping before live technical rounds',
+      'Rambling or unclear 1-minute intro on phone screens',
+      'Mismatch or confusion around salary expectations, job dates, or visa status',
     ],
     tacticalFixes: [
-      'Structured 60-second verbal elevator pitch highlighting top verified wins',
-      'Pre-scripted, factual answers regarding visa status and market compensation bands',
-      'Proactive alignment on core tech stack requirements before phone screen handoff',
+      'Practice a clear 60-second intro showing your role, core skills, and top result',
+      'Keep a 1-page fact sheet with exact job dates, titles, and visa status open on calls',
+      'Finish online assessments quickly and follow up politely with the recruiter',
     ],
   },
   PHASE_3: {
     number: 3,
     name: 'Technical → Final Round',
     key: 'phase_3_technical_final',
-    objective: 'Clear live coding, system design, and technical problem-solving panel rounds through concrete production trade-offs.',
-    benchmark: 'Final Rounds (90d) >= 6, Tech-to-Final conversion >= 35%',
+    objective: 'Turn live coding, SQL, and system design rounds into final interviews by explaining your thinking and personal work clearly.',
     typicalBottlenecks: [
-      'Final Rounds (90d) < 6 despite clearing 16+ technical rounds',
-      'Theoretical answers without sharing real production constraints and trade-offs',
-      'Rushing into implementation without clarifying functional scope and edge cases',
+      'Coding silently without explaining edge cases or trade-offs out loud',
+      'Saying "we built" instead of showing what you personally built and owned',
+      'Knowing textbook definitions without explaining real project trade-offs',
     ],
     tacticalFixes: [
-      'Structured STAR format (Situation, Task, Action, Result) emphasizing concrete business outcomes',
-      'Explicit architectural trade-off matrices (e.g. latency vs storage, simplicity vs scale)',
-      'Live problem decomposition with active stakeholder communication',
+      'Talk through requirements, edge cases, and step-by-step logic out loud',
+      'Separate your personal code and design choices from team work',
+      'Explain complex systems in simple, plain English',
     ],
   },
   PHASE_4: {
     number: 4,
     name: 'Final Round → Offer',
     key: 'phase_4_final_offer',
-    objective: 'Close executive loops, establish culture alignment, negotiate total compensation, and secure written job offers.',
-    benchmark: 'Offers (90d) >= 1-2, Final-to-Offer conversion >= 25%',
+    objective: 'Turn final interviews into job offers by building human trust, asking smart closing questions, aligning on pay, and preparing references.',
     typicalBottlenecks: [
-      'Reaching 6+ final rounds with 0 written offers due to closing friction or executive fit',
-      'Passive stance during final executive interviews rather than consultative partnership',
-      'Premature concessions on base salary, equity, or start date before a formal offer is drafted',
+      'Robotic behavioral answers, weak "Why this company?" stories, or no 24-hour thank-you note',
+      'Rigid salary, location, or sponsorship demands without market research',
+      'Offer delays from decision paralysis, unprepared references, or missing HR/visa documents',
     ],
     tacticalFixes: [
-      'Consultative 30-60-90 day strategic vision presentation for hiring executives',
-      'Inquiring into unblocking team bottlenecks and executive KPIs',
-      'Batched, objective counter-offers backed by verified market salary bands',
+      'Share warm, honest STAR stories, send a 24-hour thank-you note, and ask the 5 Closing Questions',
+      'Set 3 pay numbers (target, acceptable, minimum) and focus on total pay calmly',
+      'Brief 2-3 references early and keep genuine ID, degree, and visa papers ready',
     ],
   },
+}
+
+// 4-Tier Root Cause Classification & Priority Order (Root Cause Diagnosis Guide)
+export const ROOT_CAUSE_PRIORITY_TIERS = [
+  {
+    tier: 1,
+    name: 'Critical Blocker',
+    description: 'Issues that stop hiring right away, such as work authorization mismatch, unresolved background check (BGC) errors, or a missing required qualification.',
+  },
+  {
+    tier: 2,
+    name: 'High-Priority Root Cause',
+    description: 'The main reason you are getting stuck in your current phase (for example: weak resume keywords in Phase 1, rambling intros in Phase 2, silent coding in Phase 3, or weak closing/pay alignment in Phase 4).',
+  },
+  {
+    tier: 3,
+    name: 'Supporting Root Cause',
+    description: 'Habits that slow down results across every stage: low networking/referrals, no 24-hour follow-ups, messy job tracking, or poor interview audio/camera setup.',
+  },
+  {
+    tier: 4,
+    name: 'External Constraint',
+    description: 'Things outside your control—like hiring freezes, sponsorship limits, or slow employer timelines—kept separate from actions you can fix today.',
+  },
+]
+
+// Phase 1-4 Root Cause -> Problem -> Fix Matrix (5th-grade plain English)
+export const PHASE_ROOT_CAUSE_MATRIX = {
+  1: [
+    { problem: 'Few calls from applications', rootCause: 'Missing job keywords or messy multi-column layout', fix: 'Use a clean 1-column resume and match exact job keywords.' },
+    { problem: 'No replies on Easy Apply', rootCause: 'Relying on crowded 1-click boards instead of company sites', fix: 'Apply directly on company portals and message hiring managers.' },
+    { problem: 'Bullets sound like job duties', rootCause: 'No clear action verb or measurable result', fix: 'Rewrite bullets with the STAR Method (Action + Result).' },
+  ],
+  2: [
+    { problem: 'Recruiters call, no tech round', rootCause: 'Rambling intro or unclear fit in the first 60 seconds', fix: 'Practice a 60-second intro and keep a 1-page fact sheet open.' },
+    { problem: 'Assessments do not advance', rootCause: 'Slow submission or no follow-up note after finishing', fix: 'Finish tests within 24-48 hours and send a short note to the recruiter.' },
+  ],
+  3: [
+    { problem: 'Fail live coding or SQL rounds', rootCause: 'Coding silently or skipping edge cases', fix: 'Think out loud: clarify inputs, state your plan, then code and test.' },
+    { problem: 'Rejected for "lack of ownership"', rootCause: 'Saying "we did" instead of showing what you built', fix: 'Explain the exact code, design choices, and bugs you fixed yourself.' },
+  ],
+  4: [
+    { problem: 'Lose at final manager round', rootCause: 'Robotic answers, weak company fit, or no follow-up', fix: 'Research the team, ask the 5 Closing Questions, and send a 24-hour thank-you.' },
+    { problem: 'Stall on salary or visa talk', rootCause: 'Rigid demands without market research or tact', fix: 'Set target/acceptable/minimum total pay and share must-haves calmly.' },
+    { problem: 'Offer delayed or BGC blocked', rootCause: 'Unbriefed references, missing HR forms, or date mismatches', fix: 'Brief references early, use genuine job dates, and finish forms before deadlines.' },
+  ],
+}
+
+// Experience-Level Diagnostic Lens (Root Cause Diagnosis Guide)
+export const EXPERIENCE_DIAGNOSTIC_LENS = {
+  '0-1': {
+    label: '0–1 yr (Entry-Level / New Grad)',
+    focus: 'Show hands-on projects, internships, clean fundamentals, and coachability. Never claim senior or lead titles.',
+  },
+  '1-3': {
+    label: '1–3 yrs (Early Career)',
+    focus: 'Prove you can ship real production work independently, pair tools with real outcomes, and explain your own contributions clearly.',
+  },
+  '3-5': {
+    label: '3–5 yrs (Mid-Level)',
+    focus: 'Show measurable business results, end-to-end ownership of features/pipelines, and solid trade-off reasoning.',
+  },
+  '5+': {
+    label: '5+ yrs (Senior / Lead)',
+    focus: 'Show system-level architecture, mentoring, cross-team impact, business ROI, and calm leadership in final rounds.',
+  },
+}
+
+export function getDiagnosticLensForProfile(phaseNumber = 1, yoe = 3) {
+  const numYoe = Number(yoe) || 0
+  const expLens =
+    numYoe <= 1
+      ? EXPERIENCE_DIAGNOSTIC_LENS['0-1']
+      : numYoe <= 3
+      ? EXPERIENCE_DIAGNOSTIC_LENS['1-3']
+      : numYoe <= 5
+      ? EXPERIENCE_DIAGNOSTIC_LENS['3-5']
+      : EXPERIENCE_DIAGNOSTIC_LENS['5+']
+  const matrix = PHASE_ROOT_CAUSE_MATRIX[Number(phaseNumber)] || PHASE_ROOT_CAUSE_MATRIX[1]
+  return {
+    priorityTiers: ROOT_CAUSE_PRIORITY_TIERS,
+    phaseMatrix: matrix,
+    experienceLens: expLens,
+  }
 }
 
 // Aliases for backward compatibility
@@ -269,8 +349,12 @@ export function getCraftureFaqContext(query = '') {
 export default {
   CRAFTURE_BRAND,
   CAREER_GPS_PHASES,
+  ROOT_CAUSE_PRIORITY_TIERS,
+  PHASE_ROOT_CAUSE_MATRIX,
+  EXPERIENCE_DIAGNOSTIC_LENS,
   CRAFTURE_PROGRAMS,
   CRAFTURE_SAFETY_RULES,
   mapToCareerGpsPhase,
+  getDiagnosticLensForProfile,
   getCraftureFaqContext,
 }

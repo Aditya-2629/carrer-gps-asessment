@@ -5,6 +5,7 @@ import {
   matchCandidateSituations,
   buildDynamicPlaybookPlan,
 } from '../utils/situationalPlaybookEngine.js'
+import { getDiagnosticLensForProfile } from '../utils/craftureKnowledgeBase.js'
 
 function safeParseJson(rawContent) {
   if (!rawContent || typeof rawContent !== 'string') return null
@@ -368,7 +369,16 @@ Tailor the 7-day quick plan and 30/60/90 milestones directly to candidate's diag
   * 10-Area Company Research Checklist: research Company, Product, Customers, Business Model, Tech Stack, JD duties, Team, Role expectations, News, Insights + formulate a 60-second company pitch.
   * Contribution Matrix: cleanly separate personal code and architectural decisions from team-level work (strict 'I designed / I implemented').
   * Feynman Technique & Rig Check: explain complex architectures simply in plain 5th-grade English, cut filler words ('umm', 'actually', 'basically'), and certify hardware rig (eye-level webcam, directional mic, backup 5G hotspot).
-- Phase 4 (Final Round -> Offer): Candidate makes finals but misses offers. Focus Day 1-7 on finding why final interviews are not turning into job offers, executive presence, business ROI, strategic questions for VPs, competing timeline leverage, and total comp negotiation.
+- Phase 4 (Final Round -> Offer): Candidate reaches final rounds without offers. Address these 4 areas dynamically:
+  * Behavioral & Human Connection: Prepare warm STAR stories, answer "Why this job/company/leaving?" clearly, send a 24-hour thank-you note, and ask the 5 Closing Questions: (1) "What would success look like for someone in this position during the first 90 days?" (2) "What are the most important challenges the person joining this role will need to solve?" (3) "How does this team collaborate with other departments?" (4) "What qualities have made people successful in this position?" (5) "Is there anything about my experience or qualifications that you would like me to clarify before we conclude?"
+  * Salary & Expectations: Set target, acceptable, and minimum pay numbers; focus on total compensation; share non-negotiables calmly.
+  * Decision & Document Readiness: Set offer decision rules upfront, brief 2-3 references in advance, and keep ID/visa/degree papers ready.
+  * Career Gap / Job-Hopping: Frame transitions around growth and 2-3 year direction without criticizing past employers.
+- Offer-to-Joining Guidance (when candidate has an offer or joining delay):
+  * If delayed/blocked: cross-check job dates/titles/degrees using genuine history only (never fabricate documents), brief past HR/references, monitor BGC portals, confirm written visa/location terms before resigning, and keep one fast HR email thread.
+  * If evaluating/onboarding: review full written offer terms (never rely on verbal promises), score with a 4-part decision matrix, set a transition budget, and complete Day-1 equipment/login checks early.
+- ROOT CAUSE PRIORITY ORDER: Always order issues by (1) Critical Blocker (visa/BGC/missing required credential), (2) High-Priority Root Cause (current phase bottleneck), (3) Supporting Root Cause (networking/follow-up/setup), (4) External Constraint (kept separate from candidate-controlled steps).
+- PERSONALIZATION & ANTI-REPETITION RULE: Keep Crafture's playbook strategy and exact candidate numbers intact, but rewrite every pointer naturally in the candidate's own context (naming their latest company "${presentCompany}", top missing skills, YOE level, and stated frustration/challenge). Never repeat identical boilerplate phrases across cards. Keep 100% 5th-grade plain English, zero corporate/AI buzzwords, and zero internal Phase thresholds.
 ${funnelDiagnosis.easyApplyTrap ? '- EASY APPLY TRAP WARNING: Candidate relies heavily on Easy Apply with low conversion. Explicitly mandate shifting to tailored direct company ATS applications and targeted networking in Day 1-7.' : ''}
 - STRICT PRIVACY RULE: NEVER quote internal threshold numbers or rules (such as 35/36, 13/16, 4/5, 4,000 apps, or the 60% Easy Apply rule) to the candidate in any output field. Only give practical, plain-English steps.
 
@@ -398,6 +408,8 @@ Funnel Stage Counts:
 - Technical Rounds: ${funnelDiagnosis.techRounds90d}
 - Final Rounds: ${funnelDiagnosis.finalRounds90d}
 - Written Offers: ${funnelDiagnosis.offers90d}
+- Offer & Joining Status: ${answers?.funnel90d?.joiningStatus || answers?.joiningStatus || 'No Offer Yet'}
+- Diagnostic Experience Lens (${getDiagnosticLensForProfile(funnelDiagnosis.phaseNumber, answers.experienceYears ?? resumeJson?.totalExperienceYears ?? 3).experienceLens.label}): ${getDiagnosticLensForProfile(funnelDiagnosis.phaseNumber, answers.experienceYears ?? resumeJson?.totalExperienceYears ?? 3).experienceLens.focus}
 Candidate Search Habits & Pain Points:
 - Targeted JD Match %: ${Array.isArray(answers.targetedMatchPct) ? answers.targetedMatchPct.join(', ') : (answers.targetedMatchPct || 'Not specified')}
 - Search Channels Used: ${Array.isArray(answers.searchMethods) ? answers.searchMethods.join(', ') : (answers.searchMethods || 'Not specified')}

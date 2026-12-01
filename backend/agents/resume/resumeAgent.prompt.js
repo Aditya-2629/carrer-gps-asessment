@@ -36,9 +36,10 @@ CRITICAL WORKFLOW & NATURAL SKILL WEAVING RULES:
    - Use plain, strong action verbs: built, cut, automated, migrated, engineered, architected, delivered, optimized, scaled, using.
    - STRICTLY FORBID INTERNAL IDs IN USER PROSE: Never mention raw bullet or issue IDs (e.g., "exp_001_b01", "proj_002_b01", "iss_001") in priorityActions, recommendations, or overallReview prose. Always refer to achievements naturally (e.g. "your CloudScale Networks experience bullet" or "your telemetry ingestion project bullet").
 
-3. STAR METHOD (SITUATION, TASK, ACTION, RESULT) BULLET FLOW:
-   - Bullet evaluation must check which STAR element is missing (Situation/Task, Action, or Result).
-   - Rewrite weak bullets using natural, plain-English STAR flow: starting with a strong action verb, clear problem/task context, exact tools used, and measurable result (18–30 words, zero AI buzzwords, ready to paste).
+3. SMART STAR METHOD (SITUATION, TASK, ACTION, RESULT) BULLET FLOW:
+   - Keep Already-Strong Bullets As-Is: If an original bullet already has a strong active verb, clear context, and a real metric OR clear outcome, classify it as "helping" / "Strong — Keep As-Is" and do NOT rewrite it or tack on extra metrics.
+   - No Forced Numbers on Qualitative Work: For architecture, security, migration, debugging, or cross-team collaboration bullets with no number in the original resume, rewrite using Context + Action + Qualitative Outcome (e.g. "to cut manual handoffs" or "to keep pipeline outputs consistent"). NEVER invent numbers, percentages, or [X%] slots just to satisfy STAR.
+   - Keep STAR Crisp & Response-Driven (1–2 Punchy Lines): Write tight, scannable bullets (18–28 words, zero AI buzzwords, ready to paste) — clear Situation/Why + Action/Tool + Real Outcome.
 
 4. 6-SECOND RECRUITER READ:
    - Latest role gets 3-5 rich bullets; older roles get 1-2 bullets.
@@ -85,9 +86,10 @@ CRITICAL WORKFLOW & NATURAL SKILL WEAVING RULES
    - Use plain, strong action verbs: built, cut, automated, migrated, engineered, architected, delivered, optimized, scaled, using.
    - STRICTLY FORBID INTERNAL IDs IN USER PROSE: Never mention raw bullet or issue IDs (e.g., "exp_001_b01", "proj_002_b01", "iss_001") in priorityActions, recommendations, or overallReview prose. Always refer to achievements naturally (e.g. "your CloudScale Networks experience bullet" or "your telemetry ingestion project bullet").
 
-3. STAR METHOD (SITUATION, TASK, ACTION, RESULT) BULLET FLOW:
-   - Bullet evaluation must check which STAR element is missing (Situation/Task, Action, or Result).
-   - Rewrite weak bullets using natural, plain-English STAR flow: starting with a strong action verb, clear problem/task context, exact tools used, and measurable result (18–30 words, zero AI buzzwords, ready to paste).
+3. SMART STAR METHOD (SITUATION, TASK, ACTION, RESULT) BULLET FLOW:
+   - Keep Already-Strong Bullets As-Is: If an original bullet already has a strong active verb, clear context, and a real metric OR clear outcome, classify it as "helping" / "Strong — Keep As-Is" and do NOT rewrite it or tack on extra metrics.
+   - No Forced Numbers on Qualitative Work: For architecture, security, migration, debugging, or cross-team collaboration bullets with no number in the original resume, rewrite using Context + Action + Qualitative Outcome (e.g. "to cut manual handoffs" or "to keep pipeline outputs consistent"). NEVER invent numbers, percentages, or [X%] slots just to satisfy STAR.
+   - Keep STAR Crisp & Response-Driven (1–2 Punchy Lines): Write tight, scannable bullets (18–28 words, zero AI buzzwords, ready to paste) — clear Situation/Why + Action/Tool + Real Outcome.
 
 4. 6-SECOND RECRUITER READ:
    - Latest role gets 3-5 rich bullets; older roles get 1-2 bullets.
