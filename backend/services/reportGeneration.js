@@ -1120,6 +1120,9 @@ export async function generateReportBundle(params = {}, options = {}) {
       report.recruiterVerdict = dynamicActionPlan.recruiterVerdict
       report.sixSecondRecruiterVerdict = dynamicActionPlan.recruiterVerdict
     }
+    if (Array.isArray(dynamicActionPlan.hiringManagerSearches) && dynamicActionPlan.hiringManagerSearches.length > 0) {
+      report.hiringManagerSearches = dynamicActionPlan.hiringManagerSearches
+    }
     if (dynamicActionPlan.hiringManagerSearchQuery || dynamicActionPlan.booleanSearchString) {
       const q = dynamicActionPlan.hiringManagerSearchQuery || dynamicActionPlan.booleanSearchString
       report.hiringManagerSearchQuery = q

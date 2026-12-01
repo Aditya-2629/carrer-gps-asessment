@@ -328,7 +328,10 @@ export async function generateDynamicActionPlan({
     },
   })
 
-  const hiringManagerSearchQuery = fallback.hiringManagerSearchQuery || fallback.booleanSearchString || `("${targetRole} Manager" OR "Head of ${targetRole}") AND ("Hiring")`
+  const hiringManagerSearches = Array.isArray(fallback.hiringManagerSearches) && fallback.hiringManagerSearches.length > 0
+    ? fallback.hiringManagerSearches
+    : [`${targetRole} Manager`, `Head of ${targetRole}`, `Director of ${targetRole}`]
+  const hiringManagerSearchQuery = fallback.hiringManagerSearchQuery || fallback.booleanSearchString || hiringManagerSearches[0]
 
   const systemPrompt = `You are the Lead Career Strategist and Technical Recruiter at Career GPS.
 Your task is to generate a highly actionable, candidate-specific 7-Day Rapid Triage Plan, a 30/60/90 Day Milestone Pathway, and an executive 6-Second Recruiter Verdict.
@@ -371,7 +374,7 @@ ${funnelDiagnosis.easyApplyTrap ? '- EASY APPLY TRAP WARNING: Candidate relies h
 
 CANDIDATE-SPECIFIC REQUIREMENTS:
 1. recruiterVerdict: Synthesize an executive 2-3 sentence recruiter diagnostic explaining why the candidate is getting screened out or stalled, directly addressing their funnel numbers, 90-day phase (${funnelDiagnosis.phase}: ${funnelDiagnosis.phaseName}), and unquantified bullets.
-2. hiringManagerSearchQuery (and booleanSearchString): Exact LinkedIn boolean query targeting relevant hiring managers for ${targetRole} (use this ground truth: ${hiringManagerSearchQuery}).
+2. hiringManagerSearchQuery (and booleanSearchString): Short, clean LinkedIn hiring manager title for ${targetRole} (use this ground truth: ${hiringManagerSearchQuery}). Never output long Boolean AND ("Hiring") queries.
 3. coldOutreachScript: A ready-to-send 3-line outreach DM (under 45 words) tailored to candidate's targetRole, recent company, and top win.
 4. priorityActions: Exactly 3 high-ROI prioritized actions. Each action MUST have a "title", "category", "whyItMatters", "whatToDo", and a "steps" array containing EXACTLY 3 distinct, non-generic bullet points (20-35 words each) naming exact tools, metrics, or execution steps.
 5. sevenDayQuickPlan: 7 days of deep, problem-specific tasks. Each day MUST have a "title", an "action" summary, a "steps" array containing EXACTLY 3 distinct, non-generic bullet points (20-35 words each) naming exact skills, resume bullets, or LinkedIn sections to fix, a concrete "deliverable", and a measurable "metricTarget".
@@ -562,6 +565,7 @@ OUTPUT JSON SCHEMA:
       return {
         recruiterVerdict: parsed.recruiterVerdict || parsed.sixSecondRecruiterVerdict || fallback.recruiterVerdict,
         sixSecondRecruiterVerdict: parsed.sixSecondRecruiterVerdict || parsed.recruiterVerdict || fallback.sixSecondRecruiterVerdict,
+        hiringManagerSearches: fallback.hiringManagerSearches || hiringManagerSearches,
         hiringManagerSearchQuery: resolvedQuery,
         booleanSearchString: resolvedQuery,
         coldOutreachScript: parsed.coldOutreachScript || fallback.coldOutreachScript,

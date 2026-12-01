@@ -36,7 +36,7 @@ import ResumeScoreCard from './ResumeScoreCard.jsx'
 import FeedbackThumbs from './FeedbackThumbs.jsx'
 import useAppStore from '../../store/useAppStore'
 import CrafturePoseMascot from '../common/CrafturePoseMascot'
-import { getHiringManagerSearchQuery } from '../../lib/hiringManagerQuery'
+import { getHiringManagerSearches, deriveOpenToWorkTitlesByYoe } from '../../lib/hiringManagerQuery'
 
 const severityChip = {
   high: 'bg-red-500/10 text-red-600 border border-red-500/20',
@@ -1028,27 +1028,7 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
   // ── Deterministic Role-Accurate Visibility Tricks (Guarantees Page 24 & Page 25 consistency)
   const resolvedTargetRole = targetRole || 'Data Analyst'
   const isDataAnalystRole = /data\s+analyst|business\s+intelligence|bi\s+analyst|analytics/i.test(resolvedTargetRole)
-
-  const baseTitle = resolvedTargetRole.replace(/^(?:Senior|Lead|Staff|Principal|Junior|Associate|Mid-Level)\s+/i, '').trim() || resolvedTargetRole
-  const otwTitles = isDataAnalystRole
-    ? ['Data Analyst', 'Senior Data Analyst', 'Business Intelligence Analyst', 'Product Data Analyst', 'Analytics Specialist']
-    : /data\s+scientist|machine\s+learning|ai\s+engineer|ml\s+engineer/i.test(resolvedTargetRole)
-    ? [
-        resolvedTargetRole,
-        `Senior ${baseTitle}`,
-        'Applied AI / ML Engineer',
-        'Lead Data Scientist',
-        `Staff ${baseTitle}`,
-      ]
-    : /data\s+engineer/i.test(resolvedTargetRole)
-    ? ['Data Engineer', 'Senior Data Engineer', 'Lead Data Engineer', 'Analytics & BigQuery Data Engineer', 'Cloud Data Architect']
-    : [
-        resolvedTargetRole,
-        `Senior ${baseTitle}`,
-        `Lead ${baseTitle}`,
-        `${baseTitle} II`,
-        `Principal ${baseTitle}`,
-      ]
+  const otwTitles = deriveOpenToWorkTitlesByYoe(resolvedTargetRole, Number(yoe))
 
   const cleanConcreteCandidateSkills = (
     Array.isArray(top3PinnedSkills) && top3PinnedSkills.length >= 3
@@ -1073,10 +1053,10 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
     ...recommendedSkills.filter(isConcreteTechSkill),
   ])).filter(isConcreteTechSkill).slice(0, 4)
 
-  const candidateHiringManagerQuery =
-    reportData?.hiringManagerSearchQuery ||
-    reportData?.booleanSearchString ||
-    getHiringManagerSearchQuery(resolvedTargetRole || targetRole)
+  const candidateHiringManagerSearches =
+    Array.isArray(reportData?.hiringManagerSearches) && reportData.hiringManagerSearches.length > 0
+      ? reportData.hiringManagerSearches.slice(0, 3)
+      : getHiringManagerSearches(resolvedTargetRole || targetRole)
 
   const enforcedVisibilityTricks = [
     {
@@ -1094,8 +1074,8 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
     {
       category: 'HIRING MANAGER SEARCH',
       trick: '3. Find Hiring Managers on LinkedIn',
-      advice: 'Copy this search into LinkedIn People Search and filter by your target company to find the exact manager hiring for your role:',
-      items: [candidateHiringManagerQuery],
+      advice: 'Search any title below on LinkedIn, then pick your target Company filter to see real hiring managers.',
+      items: candidateHiringManagerSearches,
       isHiringManagerSearch: true,
     },
     {
@@ -2392,32 +2372,40 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
                             const isCopied = copiedId === copyTrickKey
 
                             return (
-                              <div key={itIdx} className="flex flex-col gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => handleCopy(itemText, copyTrickKey)}
-                                  className={`w-full text-left print-keep px-3 py-2 rounded-lg text-[11px] font-semibold flex items-center justify-between gap-2 transition-all cursor-pointer ${
-                                    isCopied
-                                      ? 'bg-emerald-600 text-white'
-                                      : 'bg-[var(--surface-card)] hover:bg-[var(--surface-card)]/80 text-[var(--text-primary)] border border-[var(--border-default)]'
-                                  }`}
-                                  title="Click to copy search query"
-                                >
-                                  <span className="font-mono text-[10.5px] leading-relaxed break-words">{itemText}</span>
-                                  <span className="shrink-0 flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10 uppercase tracking-wider">
+                              <div
+                                key={itIdx}
+                                className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--surface-card)] border border-[var(--border-default)]"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <span className="w-5 h-5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-[10px] font-mono font-bold flex items-center justify-center shrink-0">
+                                    {itIdx + 1}
+                                  </span>
+                                  <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                                    {itemText}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopy(itemText, copyTrickKey)}
+                                    className={`print-keep px-2 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 transition-all cursor-pointer uppercase tracking-wider ${
+                                      isCopied
+                                        ? 'bg-emerald-600 text-white'
+                                        : 'bg-[var(--surface-sunken)] hover:bg-black/10 dark:hover:bg-white/10 text-[var(--text-primary)] border border-[var(--border-default)]'
+                                    }`}
+                                    title="Copy search title"
+                                  >
                                     {isCopied ? <Check size={11} weight="bold" /> : <Copy size={11} className="opacity-70" />}
                                     {isCopied ? 'Copied' : 'Copy'}
-                                  </span>
-                                </button>
-                                <div className="flex items-center gap-2">
+                                  </button>
                                   <a
                                     href={`https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(itemText)}`}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#0a66c2]/10 hover:bg-[#0a66c2]/20 text-[#0a66c2] dark:text-[#70b5f9] border border-[#0a66c2]/30 transition-all cursor-pointer shadow-xs"
-                                    title="Open search in LinkedIn People Search"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#0a66c2]/10 hover:bg-[#0a66c2]/20 text-[#0a66c2] dark:text-[#70b5f9] border border-[#0a66c2]/30 transition-all cursor-pointer"
+                                    title={`Search "${itemText}" on LinkedIn People Search`}
                                   >
-                                    <span>Search on LinkedIn →</span>
+                                    <span>Search →</span>
                                   </a>
                                 </div>
                               </div>

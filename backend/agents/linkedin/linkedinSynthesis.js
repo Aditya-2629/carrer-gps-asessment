@@ -21,11 +21,11 @@ import {
   buildTask2AboutAndFeaturedPrompt,
 } from './linkedinSynthesis.prompt.js'
 import { getDynamicFewShotExamples } from '../../services/promptExampleService.js'
-import { getHiringManagerSearchQuery } from '../../utils/situationalPlaybookEngine.js'
+import { getHiringManagerSearches } from '../../utils/situationalPlaybookEngine.js'
 
 /**
- * Dynamically derives 5 Open-to-Work titles based on the candidate's actual target role.
- * Never defaults or hardcodes roles for candidates.
+ * Dynamically derives 5 YOE-aware Open-to-Work titles based on the candidate's actual target role and experience.
+ * Never outputs Senior/Lead/Staff/Principal for 0-2 yrs, and never outputs Lead/Staff/Principal for 3-5 yrs.
  */
 export function deriveOpenToWorkTitles(targetRole, resumeContext = {}) {
   const rawRole =
@@ -37,26 +37,103 @@ export function deriveOpenToWorkTitles(targetRole, resumeContext = {}) {
     ''
   const roleStr = typeof rawRole === 'string' ? rawRole.trim() : (rawRole?.title || String(rawRole || '')).trim()
   const cleanBase = roleStr
-    .replace(/^(?:Senior|Lead|Staff|Principal|Junior|Associate|Mid-Level|Executive|Head of|VP of)\s+/i, '')
+    .replace(/^(?:Senior|Sr\.?|Lead|Staff|Principal|Junior|Jr\.?|Associate|Mid-Level|Executive|Head of|VP of)\s+/i, '')
+    .replace(/\s+(?:I|II|III|IV|Lead|Specialist)$/i, '')
     .trim() || 'Target Role'
 
-  const baseTitle = roleStr || cleanBase || 'Target Role'
+  const rawYoe =
+    resumeContext?.totalExperienceYears ??
+    resumeContext?.canonicalResume?.totalExperienceYears ??
+    resumeContext?.experienceYears ??
+    resumeContext?.yoe ??
+    3
+  const yoeNum = typeof rawYoe === 'number'
+    ? rawYoe
+    : parseInt(String(rawYoe).match(/\d+/)?.[0] || '3', 10)
+  const yoe = Math.max(0, isNaN(yoeNum) ? 3 : yoeNum)
+  const lower = cleanBase.toLowerCase()
 
-  const adjacentRoles = Array.isArray(resumeContext?.adjacentRoles) ? resumeContext.adjacentRoles.filter(Boolean) : []
+  let closeVariant = `${cleanBase} Specialist`
+  let domain = cleanBase
 
-  const titles = [
-    baseTitle,
-    ...adjacentRoles,
-    `Senior ${cleanBase}`,
+  if (lower.includes('ai analyst')) {
+    closeVariant = 'Data & AI Analyst'
+    domain = 'Analytics'
+  } else if (lower.includes('data analyst') || lower.includes('bi')) {
+    closeVariant = 'Business Intelligence Analyst'
+    domain = 'Data & Analytics'
+  } else if (lower.includes('data engineer')) {
+    closeVariant = 'Analytics Data Engineer'
+    domain = 'Data Engineering'
+  } else if (lower.includes('data scientist')) {
+    closeVariant = 'Applied Data Scientist'
+    domain = 'Data Science'
+  } else if (lower.includes('ai') || lower.includes('ml') || lower.includes('machine learning')) {
+    closeVariant = 'Applied AI Engineer'
+    domain = 'AI & Machine Learning'
+  } else if (lower.includes('full stack') || lower.includes('fullstack')) {
+    closeVariant = 'Software Engineer'
+    domain = 'Engineering'
+  } else if (lower.includes('frontend') || lower.includes('front-end')) {
+    closeVariant = 'UI Software Engineer'
+    domain = 'Frontend Engineering'
+  } else if (lower.includes('backend') || lower.includes('back-end')) {
+    closeVariant = 'API & Systems Engineer'
+    domain = 'Backend Engineering'
+  } else if (lower.includes('software')) {
+    closeVariant = 'Full Stack Developer'
+    domain = 'Engineering'
+  } else if (lower.includes('devops') || lower.includes('cloud') || lower.includes('sre')) {
+    closeVariant = 'Site Reliability Engineer'
+    domain = 'Cloud Infrastructure'
+  } else if (lower.includes('qa') || lower.includes('sdet')) {
+    closeVariant = 'Quality Automation Engineer'
+    domain = 'Quality Engineering'
+  } else if (lower.includes('product manager')) {
+    closeVariant = 'Technical Product Manager'
+    domain = 'Product'
+  } else if (lower.includes('business analyst')) {
+    closeVariant = 'Business Systems Analyst'
+    domain = 'Business Systems'
+  }
+
+  if (yoe <= 2) {
+    return Array.from(new Set([
+      cleanBase,
+      `Junior ${cleanBase}`,
+      `Associate ${cleanBase}`,
+      `${cleanBase} I`,
+      closeVariant,
+    ])).slice(0, 5)
+  }
+
+  if (yoe <= 5) {
+    return Array.from(new Set([
+      cleanBase,
+      `${cleanBase} II`,
+      `${cleanBase} Specialist`,
+      closeVariant,
+      `Applied ${cleanBase}`,
+    ])).slice(0, 5)
+  }
+
+  if (yoe <= 8) {
+    return Array.from(new Set([
+      `Senior ${cleanBase}`,
+      `${cleanBase} III`,
+      `Lead ${cleanBase}`,
+      `Senior ${closeVariant.replace(/^Senior\s+/i, '')}`,
+      `${cleanBase} Lead`,
+    ])).slice(0, 5)
+  }
+
+  return Array.from(new Set([
     `Lead ${cleanBase}`,
     `Principal ${cleanBase}`,
     `Staff ${cleanBase}`,
-    `${cleanBase} Specialist`,
-    `${cleanBase} Consultant`,
-  ]
-
-  const uniqueTitles = Array.from(new Set(titles.map((t) => t.trim()))).filter(Boolean)
-  return uniqueTitles.slice(0, 5)
+    `Head of ${domain}`,
+    `Director of ${domain}`,
+  ])).slice(0, 5)
 }
 
 /**
@@ -651,7 +728,7 @@ export function buildDeterministicOptimizations(
     'Canva Banner: Use 1584x396px resolution, high-contrast dark theme, and leave the lower-left 30% area clear for mobile avatar overlap.',
   ]
 
-  const openToWorkTitles = deriveOpenToWorkTitles(targetRole)
+  const openToWorkTitles = deriveOpenToWorkTitles(targetRole, effectiveResumeContext)
   const top3Tools = top3PinnedSkills
 
   const visibilityTricks = [
@@ -670,8 +747,8 @@ export function buildDeterministicOptimizations(
     {
       category: 'HIRING MANAGER SEARCH',
       trick: '3. Find Hiring Managers on LinkedIn',
-      advice: 'Copy this search into LinkedIn People Search and filter by your target company to find the exact manager hiring for your role:',
-      items: [getHiringManagerSearchQuery(targetRole)],
+      advice: 'Search any title below on LinkedIn, then pick your target Company filter to see real hiring managers.',
+      items: getHiringManagerSearches(targetRole),
     },
     {
       category: 'Featured Media Architecture',
@@ -1136,7 +1213,7 @@ export async function runLinkedInSynthesis(
     if (Array.isArray(rawTricks) && rawTricks.length > 0) {
       visibilityTricks = rawTricks
     } else {
-      const otwTitles = deriveOpenToWorkTitles(targetRole)
+      const otwTitles = deriveOpenToWorkTitles(targetRole, resumeContext)
       const topHardSkills = (top3PinnedSkills.length >= 3 ? top3PinnedSkills : fallback.top3PinnedSkills)
         .filter(isValidSkill)
         .map(formatSkillName)
@@ -1169,8 +1246,8 @@ export async function runLinkedInSynthesis(
         {
           category: 'HIRING MANAGER SEARCH',
           trick: '3. Find Hiring Managers on LinkedIn',
-          advice: 'Copy this search into LinkedIn People Search and filter by your target company to find the exact manager hiring for your role:',
-          items: [getHiringManagerSearchQuery(targetRole)],
+          advice: 'Search any title below on LinkedIn, then pick your target Company filter to see real hiring managers.',
+          items: getHiringManagerSearches(targetRole),
         },
         {
           category: 'Featured Media Architecture',

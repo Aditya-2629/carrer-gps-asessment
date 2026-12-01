@@ -1600,7 +1600,8 @@ function buildDynamicPlaybookPlan({
   const sixSecondRecruiterVerdict = `${topSits[0]?.diagnosis || 'Resume keywords are not indexed in work experience bullets.'} Immediate Pivot: ${primaryFix}`;
 
   // 8. Build dynamic Hiring Manager Search Query for LinkedIn
-  const hiringManagerSearchQuery = getHiringManagerSearchQuery(targetRole);
+  const hiringManagerSearches = getHiringManagerSearches(targetRole);
+  const hiringManagerSearchQuery = hiringManagerSearches[0];
   const booleanSearchString = hiringManagerSearchQuery;
 
   // 9. Pick the best concrete outreach script from matched situations
@@ -1636,6 +1637,7 @@ function buildDynamicPlaybookPlan({
     milestonePathway,
     strategicRoadmap: milestonePathway,
     roadmap: milestonePathway,
+    hiringManagerSearches,
     hiringManagerSearchQuery,
     booleanSearchString,
     coldOutreachScript,
@@ -1649,7 +1651,7 @@ function buildDynamicPlaybookPlan({
   };
 }
 
-function getHiringManagerSearchQuery(targetRole = '') {
+function getHiringManagerSearches(targetRole = '') {
   const role = String(targetRole || '').trim();
   const lower = role.toLowerCase();
 
@@ -1663,7 +1665,7 @@ function getHiringManagerSearchQuery(targetRole = '') {
     (lower.includes('analytics') && !lower.includes('business systems')) ||
     (lower.includes('analyst') && !lower.includes('business') && !lower.includes('qa') && !lower.includes('test') && !lower.includes('security'))
   ) {
-    return '("Analytics Manager" OR "Head of Data" OR "Director of Analytics" OR "Data Science Manager" OR "BI Manager") AND ("Hiring" OR "Data" OR "Analytics")';
+    return ['Analytics Manager', 'Head of Data', 'Director of Analytics'];
   }
 
   // 2. AI / ML / GenAI Engineer (check before general software/engineer)
@@ -1680,12 +1682,12 @@ function getHiringManagerSearchQuery(targetRole = '') {
     lower.includes('nlp') ||
     lower.includes('computer vision')
   ) {
-    return '("Head of AI" OR "ML Engineering Manager" OR "Director of AI" OR "VP of Engineering") AND ("Hiring" OR "AI" OR "Machine Learning" OR "LLM")';
+    return ['Head of AI', 'Machine Learning Manager', 'Director of AI'];
   }
 
   // 3. Data Engineer
   if (lower.includes('data engineer') || lower.includes('data platform') || lower.includes('big data') || lower.includes('etl developer')) {
-    return '("Data Engineering Manager" OR "Head of Data Platform" OR "Director of Data Engineering") AND ("Hiring" OR "Data")';
+    return ['Data Engineering Manager', 'Head of Data Platform', 'Director of Data Engineering'];
   }
 
   // 4. DevOps / Cloud / Security
@@ -1700,7 +1702,7 @@ function getHiringManagerSearchQuery(targetRole = '') {
     lower.includes('cyber') ||
     lower.includes('infosec')
   ) {
-    return '("DevOps Manager" OR "Head of Infrastructure" OR "Director of Cloud" OR "CISO") AND ("Hiring" OR "Cloud" OR "SRE")';
+    return ['DevOps Manager', 'Head of Cloud Infrastructure', 'Director of Security'];
   }
 
   // 5. QA / SDET
@@ -1712,7 +1714,7 @@ function getHiringManagerSearchQuery(targetRole = '') {
     lower.includes('testing') ||
     lower.includes('automation engineer')
   ) {
-    return '("QA Manager" OR "Director of Quality Engineering" OR "Engineering Manager") AND ("Hiring" OR "QA" OR "Automation")';
+    return ['QA Manager', 'Director of Quality Engineering', 'Engineering Manager'];
   }
 
   // 6. Product / Project Manager
@@ -1724,7 +1726,7 @@ function getHiringManagerSearchQuery(targetRole = '') {
     lower.includes('product owner') ||
     lower.includes('pmo')
   ) {
-    return '("Director of Product" OR "VP of Product" OR "Head of Product" OR "PMO Director") AND ("Hiring" OR "Product")';
+    return ['Director of Product', 'VP of Product', 'Head of Product'];
   }
 
   // 7. Business Analyst / ERP
@@ -1735,7 +1737,7 @@ function getHiringManagerSearchQuery(targetRole = '') {
     lower.includes('sap') ||
     lower.includes('salesforce')
   ) {
-    return '("Director of Business Systems" OR "IT Director" OR "ERP Manager" OR "Analytics Manager") AND ("Hiring")';
+    return ['Business Systems Manager', 'ERP Manager', 'IT Director'];
   }
 
   // 8. Software / Full Stack / Backend / Frontend Engineer
@@ -1757,12 +1759,16 @@ function getHiringManagerSearchQuery(targetRole = '') {
     lower.includes('programmer') ||
     lower.includes('coder')
   ) {
-    return '("Engineering Manager" OR "Director of Engineering" OR "VP of Engineering" OR "Head of Engineering") AND ("Hiring" OR "Software" OR "Engineering")';
+    return ['Engineering Manager', 'Director of Engineering', 'VP of Engineering'];
   }
 
   // 9. Dynamic fallback for any other role
   const cleanRoleName = role.replace(/[^a-zA-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim() || 'Role';
-  return `("${cleanRoleName} Manager" OR "Head of ${cleanRoleName}" OR "Director of ${cleanRoleName}") AND ("Hiring")`;
+  return [`${cleanRoleName} Manager`, `Head of ${cleanRoleName}`, `Director of ${cleanRoleName}`];
+}
+
+function getHiringManagerSearchQuery(targetRole = '') {
+  return getHiringManagerSearches(targetRole)[0];
 }
 
 export {
@@ -1774,6 +1780,7 @@ export {
   buildDynamicPriorityActions,
   buildDynamicPlaybookPlan,
   interpolateCandidateTokens,
+  getHiringManagerSearches,
   getHiringManagerSearchQuery
 };
 
@@ -1786,5 +1793,6 @@ export default {
   buildDynamicPriorityActions,
   buildDynamicPlaybookPlan,
   interpolateCandidateTokens,
+  getHiringManagerSearches,
   getHiringManagerSearchQuery
 };
