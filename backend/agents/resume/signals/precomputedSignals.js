@@ -388,6 +388,43 @@ export function computePrecomputedSignals(resumeInput) {
   }
 }
 
+export const ING_ADJECTIVE_OR_NOUN_SKIP = new Set([
+  'recurring', 'existing', 'incoming', 'ongoing', 'remaining', 'missing',
+  'leading', 'training', 'marketing', 'engineering', 'accounting',
+  'consulting', 'pricing', 'billing', 'reporting',
+])
+
+export const ING_TO_PAST_VERB_MAP = {
+  managing: 'Managed',
+  building: 'Built',
+  leading: 'Led',
+  developing: 'Developed',
+  creating: 'Created',
+  designing: 'Designed',
+  analyzing: 'Analyzed',
+  automating: 'Automated',
+  running: 'Ran',
+  driving: 'Drove',
+  supporting: 'Supported',
+  coordinating: 'Coordinated',
+  writing: 'Wrote',
+  testing: 'Tested',
+  implementing: 'Implemented',
+  maintaining: 'Maintained',
+  optimizing: 'Optimized',
+  deploying: 'Deployed',
+  integrating: 'Integrated',
+  architecting: 'Architected',
+  streamlining: 'Streamlined',
+  improving: 'Improved',
+  reducing: 'Reduced',
+  scaling: 'Scaled',
+  delivering: 'Delivered',
+  monitoring: 'Monitored',
+  migrating: 'Migrated',
+  configuring: 'Configured',
+}
+
 export const AI_BUZZWORD_REPLACEMENTS = {
   spearheaded: 'led',
   spearhead: 'lead',
@@ -656,17 +693,21 @@ export function computeWritingQualityAudit(resumeInput, bulletSignalsList = []) 
       continue
     }
 
-    // Check gerund opening (-ing)
+    // Check -ing verb opener (skip adjectives/nouns like "Recurring", "Existing", "Reporting", etc.)
     if (/^[A-Za-z]+ing$/i.test(firstWord)) {
-      const stem = getVerbStem(firstWord)
-      const pastTenseSuggestion = stem.endsWith('e') ? `${stem}d` : `${stem}ed`
-      mismatchItems.push({
-        type: 'gerund_opener',
-        bulletId: b.id,
-        issue: `Starts with "-ing" gerund: "${firstWord}"`,
-        snippet,
-        suggestedFix: `Use past tense STAR verb (e.g., "${pastTenseSuggestion.charAt(0).toUpperCase() + pastTenseSuggestion.slice(1).toLowerCase()}")`,
-      })
+      const lowerFirst = firstWord.toLowerCase()
+      if (!ING_ADJECTIVE_OR_NOUN_SKIP.has(lowerFirst)) {
+        const mappedPast = ING_TO_PAST_VERB_MAP[lowerFirst]
+        mismatchItems.push({
+          type: 'gerund_opener',
+          bulletId: b.id,
+          issue: `Starts with "-ing" word: "${firstWord}"`,
+          snippet,
+          suggestedFix: mappedPast
+            ? `Change to past-tense verb: "${mappedPast}"`
+            : 'Start with a strong past-tense verb (e.g., "Built", "Led", "Managed")',
+        })
+      }
       continue
     }
 

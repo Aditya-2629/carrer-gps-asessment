@@ -64,6 +64,43 @@ const WEAK_OPENERS = {
   'involved in': 'Engineered / Spearheaded / Rolled out',
 }
 
+const ING_ADJECTIVE_OR_NOUN_SKIP = new Set([
+  'recurring', 'existing', 'incoming', 'ongoing', 'remaining', 'missing',
+  'leading', 'training', 'marketing', 'engineering', 'accounting',
+  'consulting', 'pricing', 'billing', 'reporting',
+])
+
+const ING_TO_PAST_VERB_MAP = {
+  managing: 'Managed',
+  building: 'Built',
+  leading: 'Led',
+  developing: 'Developed',
+  creating: 'Created',
+  designing: 'Designed',
+  analyzing: 'Analyzed',
+  automating: 'Automated',
+  running: 'Ran',
+  driving: 'Drove',
+  supporting: 'Supported',
+  coordinating: 'Coordinated',
+  writing: 'Wrote',
+  testing: 'Tested',
+  implementing: 'Implemented',
+  maintaining: 'Maintained',
+  optimizing: 'Optimized',
+  deploying: 'Deployed',
+  integrating: 'Integrated',
+  architecting: 'Architected',
+  streamlining: 'Streamlined',
+  improving: 'Improved',
+  reducing: 'Reduced',
+  scaling: 'Scaled',
+  delivering: 'Delivered',
+  monitoring: 'Monitored',
+  migrating: 'Migrated',
+  configuring: 'Configured',
+}
+
 const STAR_METRIC_REGEX = /(?:\d+(?:\.\d+)?%|\$\s?\d[\d,.]*[KMBkmb]?|\b\d+(?:\.\d+)?\s?(?:x|X|times|ms|sec|secs|seconds|mins|minutes|hours|hrs|days|users|clients|customers|requests|req\/s|rps|qps|rows|records|GB|TB|MB|K|M|B)\b|\b\d{1,3}(?:,\d{3})+\b)/i
 const STAR_OUTCOME_REGEX = /\b(?:reducing|reduced|resulting in|which improved|improving|improved|cutting|cut\b.*\bby|boosted|boosting|saved|saving|increasing|increased|eliminating|eliminated|accelerating|accelerated|achieving|achieved|lowering|lowered|doubling|tripling|zero downtime|on-time|ahead of schedule)\b/i
 const STAR_CONTEXT_REGEX = /\b(?:for|across|during|within|to\s+(?:solve|support|automate|enable|improve|scale|handle|streamline|power|build|migrate|deliver|reduce|track)|for\s+(?:users|customers|clients|teams|enterprise|production|internal)|team|platform|system|application|service|pipeline|workflow)\b/i
@@ -237,12 +274,18 @@ function computeClientWritingQuality(bullets = []) {
 
     const firstWord = clean.match(/^([A-Za-z]+)/)?.[1] || ''
     if (/^[A-Za-z]+ing$/i.test(firstWord)) {
-      mismatches.push({
-        type: 'gerund_opener',
-        issue: `Starts with "-ing" gerund: "${firstWord}"`,
-        snippet,
-        suggestedFix: 'Change to past-tense STAR verb (e.g., "Engineered", "Built")',
-      })
+      const lowerFirst = firstWord.toLowerCase()
+      if (!ING_ADJECTIVE_OR_NOUN_SKIP.has(lowerFirst)) {
+        const mappedPast = ING_TO_PAST_VERB_MAP[lowerFirst]
+        mismatches.push({
+          type: 'gerund_opener',
+          issue: `Starts with "-ing" word: "${firstWord}"`,
+          snippet,
+          suggestedFix: mappedPast
+            ? `Change to past-tense verb: "${mappedPast}"`
+            : 'Start with a strong past-tense verb (e.g., "Built", "Led", "Managed")',
+        })
+      }
     }
   }
 
@@ -513,7 +556,7 @@ export default function ResumeWritingQuality({ reportData, resumeAgent }) {
               </h4>
             </div>
             <span
-              className={`text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md border tabular-nums ${
+              className={`text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md border tabular-nums whitespace-nowrap shrink-0 ${
                 powerPhraseMismatches.count > 0
                   ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
                   : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
@@ -523,7 +566,7 @@ export default function ResumeWritingQuality({ reportData, resumeAgent }) {
             </span>
           </div>
           <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-            Passive openers like "Responsible for" or "-ing" verbs weaken your engineering impact.
+            Passive openers like "Responsible for" or "-ing" words make your work sound passive.
           </p>
 
           <div className="space-y-2.5 flex-1 pt-1">
@@ -540,10 +583,10 @@ export default function ResumeWritingQuality({ reportData, resumeAgent }) {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400">
-                      {mismatch.issue}
+                      {String(mismatch.issue || '').replace(/Starts with "-ing" gerund:/i, 'Starts with "-ing" word:')}
                     </span>
-                    <span className="text-[9px] uppercase font-mono px-1.5 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border-default)] text-[var(--text-muted)]">
-                      {mismatch.type === 'weak_opener' ? 'Passive' : mismatch.type === 'gerund_opener' ? 'Gerund' : 'Tense'}
+                    <span className="text-[9px] uppercase font-mono px-1.5 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border-default)] text-[var(--text-muted)] whitespace-nowrap shrink-0">
+                      {mismatch.type === 'weak_opener' ? 'Passive' : mismatch.type === 'gerund_opener' ? '-ING OPENER' : 'Tense'}
                     </span>
                   </div>
                   {mismatch.snippet && (
