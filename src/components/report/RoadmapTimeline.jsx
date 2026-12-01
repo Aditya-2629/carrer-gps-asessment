@@ -340,7 +340,7 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
   }
 }
 
-export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigateSection: _onNavigateSection, reportData }) {
+export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigateSection: _onNavigateSection, reportData, isTeaserLocked = false }) {
   const [activeView, setActiveView] = useState('7day')
   const effectivePhaseId = Number(
     reportData?.phase?.id ??
