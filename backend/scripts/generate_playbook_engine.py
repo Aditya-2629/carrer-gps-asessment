@@ -557,7 +557,7 @@ function buildThreeStepsForDay(phaseKey, dayIdx, domain, yoeTier, isVisa, highEa
         return [
           `Solve 2 timed algorithmic or domain problem sets while verbalizing reasoning out loud.`,
           `Review distributed system design fundamentals including caching, sharding, and message queues.`,
-          `Conduct a peer mock technical interview and address communication gaps.`
+          `Run a solo self-recorded 30-minute technical walkthrough and review where your explanation needs clearer structure.`
         ];
     }
   } else {

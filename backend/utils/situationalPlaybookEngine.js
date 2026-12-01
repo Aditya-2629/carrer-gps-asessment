@@ -992,7 +992,7 @@ function buildThreeStepsForDay(phaseKey, dayIdx, domain, yoeTier, isVisa, highEa
         return [
           `Practice answering behavioral and screening questions using PREP (Point -> Reason -> Example -> Point) to deliver structured 45-60 second answers.`,
           `Rehearse answers for "why are you looking to leave your current role" emphasizing growth and technical scope rather than compensation or frustration.`,
-          `Record 2 timed 15-minute mock recruiter screens with a peer to eliminate filler words ('umm', 'like') and calibrate pacing.`
+          `Record 2 solo 15-minute timed recruiter screen practices on your phone or laptop and play them back to catch filler words ('umm', 'like') and check your pacing.`
         ];
       case 4: // Day 5
         return [
@@ -1067,7 +1067,7 @@ function buildThreeStepsForDay(phaseKey, dayIdx, domain, yoeTier, isVisa, highEa
         return [
           `Solve 2 timed algorithmic or domain problem sets while verbalizing reasoning out loud.`,
           `Review distributed system design fundamentals including caching, sharding, and message queues.`,
-          `Conduct a peer mock technical interview and address communication gaps.`
+          `Run a solo self-recorded 30-minute technical walkthrough and review where your explanation needs clearer structure.`
         ];
     }
   } else {

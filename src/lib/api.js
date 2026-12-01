@@ -481,7 +481,6 @@ export function normalizeReportData(data) {
     'teal': 'https://tealhq.com',
     'otta': 'https://otta.com',
     'lemlist': 'https://lemlist.com',
-    'pramp': 'https://pramp.com',
     'levels': 'https://levels.fyi',
   }
 
