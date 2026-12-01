@@ -64,6 +64,100 @@ const WEAK_OPENERS = {
   'involved in': 'Engineered / Spearheaded / Rolled out',
 }
 
+const STAR_METRIC_REGEX = /(?:\d+(?:\.\d+)?%|\$\s?\d[\d,.]*[KMBkmb]?|\b\d+(?:\.\d+)?\s?(?:x|X|times|ms|sec|secs|seconds|mins|minutes|hours|hrs|days|users|clients|customers|requests|req\/s|rps|qps|rows|records|GB|TB|MB|K|M|B)\b|\b\d{1,3}(?:,\d{3})+\b)/i
+const STAR_OUTCOME_REGEX = /\b(?:reducing|reduced|resulting in|which improved|improving|improved|cutting|cut\b.*\bby|boosted|boosting|saved|saving|increasing|increased|eliminating|eliminated|accelerating|accelerated|achieving|achieved|lowering|lowered|doubling|tripling|zero downtime|on-time|ahead of schedule)\b/i
+const STAR_CONTEXT_REGEX = /\b(?:for|across|during|within|to\s+(?:solve|support|automate|enable|improve|scale|handle|streamline|power|build|migrate|deliver|reduce|track)|for\s+(?:users|customers|clients|teams|enterprise|production|internal)|team|platform|system|application|service|pipeline|workflow)\b/i
+
+function computeClientStarMethodAudit(bullets = []) {
+  const validBullets = bullets
+    .map((b) => {
+      if (typeof b === 'string') return { text: b, section: 'Experience' }
+      return {
+        text: b?.text || b?.originalText || b?.bullet || '',
+        section: b?.section || (/^proj/i.test(String(b?.bulletId || b?.id || '')) ? 'Projects' : 'Experience'),
+      }
+    })
+    .filter((b) => b.text.trim().length >= 8)
+
+  const flaggedBullets = []
+  for (const b of validBullets) {
+    const clean = b.text
+      .trim()
+      .replace(/^[•\-*▪–—\s]+/, '')
+      .replace(/^(?:Action|Challenge|Result|Context|Task|Situation|Impact)\s*[:\-–—]\s*/i, '')
+    const lower = clean.toLowerCase()
+    const firstWord = clean.match(/^([A-Za-z]+)/)?.[1] || ''
+
+    const hasWeakOpener = Object.keys(WEAK_OPENERS).some((w) => lower.startsWith(w))
+    const isGerund = /^[A-Za-z]+ing$/i.test(firstWord)
+    const hasAction = Boolean(firstWord) && !hasWeakOpener && !isGerund
+
+    const hasResult = STAR_METRIC_REGEX.test(clean) || STAR_OUTCOME_REGEX.test(clean)
+    const wordCount = clean.split(/\s+/).filter(Boolean).length
+    const hasContext = STAR_CONTEXT_REGEX.test(clean) || wordCount >= 12
+
+    if (!hasAction || !hasResult) {
+      const missing = []
+      if (!hasAction) missing.push('Action')
+      if (!hasContext && !hasResult && hasAction) {
+        missing.push('Context & Result')
+      } else if (!hasResult) {
+        missing.push('Result')
+      }
+      flaggedBullets.push({
+        text: clean,
+        section: b.section,
+        missing,
+      })
+    }
+  }
+
+  const totalBullets = validBullets.length
+  const nonStarCount = flaggedBullets.length
+  const compliantCount = Math.max(0, totalBullets - nonStarCount)
+  const complianceRate = totalBullets > 0 ? Math.round((compliantCount / totalBullets) * 100) : 100
+
+  return {
+    totalBullets,
+    compliantCount,
+    nonStarCount,
+    complianceRate,
+    flaggedBullets,
+  }
+}
+
+function collectFallbackBullets(reportData, resumeAgent) {
+  const collected = []
+  const rj = reportData?.resume_json || reportData?.canonicalResume || reportData?.resumeData || {}
+  const exps = rj?.experience || rj?.experiences || rj?.work_experience || []
+  if (Array.isArray(exps)) {
+    for (const exp of exps) {
+      for (const b of (exp?.bullets || exp?.bulletPoints || [])) {
+        const text = typeof b === 'string' ? b : b?.text || ''
+        if (text) collected.push({ text, section: 'Experience' })
+      }
+    }
+  }
+  const projs = rj?.projects || []
+  if (Array.isArray(projs)) {
+    for (const proj of projs) {
+      for (const b of (proj?.bullets || proj?.bulletPoints || [])) {
+        const text = typeof b === 'string' ? b : b?.text || ''
+        if (text) collected.push({ text, section: 'Projects' })
+      }
+    }
+  }
+  if (collected.length > 0) return collected
+
+  return (
+    resumeAgent?.dashboard?.bulletAudit ||
+    reportData?.resume_agent?.dashboard?.bulletAudit ||
+    reportData?.bulletRewrites ||
+    reportData?.bullet_rewrites ||
+    []
+  )
+}
+
 function computeClientWritingQuality(bullets = []) {
   const allTexts = bullets
     .map((b) => (typeof b === 'string' ? b : b?.text || b?.originalText || b?.bullet || ''))
@@ -152,20 +246,25 @@ function computeClientWritingQuality(bullets = []) {
     }
   }
 
+  const starMethodAudit = computeClientStarMethodAudit(bullets)
   const totalIssues = totalBuzzwords + repeats.length + mismatches.length
   return {
     aiBuzzwords: { count: totalBuzzwords, matches: buzzwordMatches },
     repetitivePhrases: { count: repeats.length, repeats },
     powerPhraseMismatches: { count: mismatches.length, items: mismatches },
+    starMethodAudit,
     totalIssues,
-    isClean: totalIssues === 0,
+    isClean: totalIssues === 0 && starMethodAudit.nonStarCount === 0,
   }
 }
 
 export default function ResumeWritingQuality({ reportData, resumeAgent }) {
   const [copiedWord, setCopiedWord] = useState(null)
+  const [showAllStarBullets, setShowAllStarBullets] = useState(false)
 
   const audit = useMemo(() => {
+    const fallbackBullets = collectFallbackBullets(reportData, resumeAgent)
+
     // 1. Check existing audit from reportData or resumeAgent
     const backendAudit =
       reportData?.writingQualityAudit ||
@@ -175,27 +274,32 @@ export default function ResumeWritingQuality({ reportData, resumeAgent }) {
       reportData?.dashboard?.writingQualityAudit
 
     if (backendAudit && typeof backendAudit === 'object') {
-      return backendAudit
+      const resolvedStar =
+        backendAudit.starMethodAudit ||
+        reportData?.resumeAnalysis?.wordsAndStyleCheck?.starMethodAudit ||
+        computeClientStarMethodAudit(fallbackBullets)
+      return {
+        ...backendAudit,
+        starMethodAudit: resolvedStar,
+      }
     }
 
     // 2. Client-side fallback extraction from bullets
-    const bullets =
-      resumeAgent?.dashboard?.bulletAudit ||
-      reportData?.resume_agent?.dashboard?.bulletAudit ||
-      reportData?.bulletRewrites ||
-      reportData?.bullet_rewrites ||
-      []
-
-    return computeClientWritingQuality(bullets)
+    return computeClientWritingQuality(fallbackBullets)
   }, [reportData, resumeAgent])
 
   const {
     aiBuzzwords = { count: 0, matches: [] },
     repetitivePhrases = { count: 0, repeats: [] },
     powerPhraseMismatches = { count: 0, items: [] },
+    starMethodAudit = { totalBullets: 0, compliantCount: 0, nonStarCount: 0, complianceRate: 100, flaggedBullets: [] },
     totalIssues = 0,
-    isClean = false,
   } = audit
+  const nonStarCount = Number(starMethodAudit?.nonStarCount || 0)
+  const totalBulletsCount = Number(starMethodAudit?.totalBullets || 0)
+  const compliantCount = Number(starMethodAudit?.compliantCount || 0)
+  const flaggedStarBullets = Array.isArray(starMethodAudit?.flaggedBullets) ? starMethodAudit.flaggedBullets : []
+  const isAllClean = totalIssues === 0 && nonStarCount === 0
 
   const handleCopy = (word, textToCopy) => {
     if (navigator?.clipboard) {
@@ -218,16 +322,26 @@ export default function ResumeWritingQuality({ reportData, resumeAgent }) {
               <h3 className="text-base sm:text-lg font-bold text-[var(--text-primary)]">
                 Words &amp; Style Check
               </h3>
-              {isClean ? (
+              {isAllClean ? (
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 rounded-full">
                   <CheckCircle size={14} weight="fill" className="text-emerald-600 dark:text-emerald-400" />
                   Clean — Looks Natural
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/15 border border-amber-500/30 px-2.5 py-0.5 rounded-full tabular-nums">
-                  <WarningCircle size={14} weight="bold" />
-                  {totalIssues} {totalIssues === 1 ? 'Style Note' : 'Style Notes'} Flagged
-                </span>
+                <>
+                  {totalIssues > 0 && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/15 border border-amber-500/30 px-2.5 py-0.5 rounded-full tabular-nums">
+                      <WarningCircle size={14} weight="bold" />
+                      {totalIssues} {totalIssues === 1 ? 'Style Note' : 'Style Notes'} Flagged
+                    </span>
+                  )}
+                  {nonStarCount > 0 && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/15 border border-amber-500/30 px-2.5 py-0.5 rounded-full tabular-nums">
+                      <WarningCircle size={14} weight="bold" />
+                      {nonStarCount} {nonStarCount === 1 ? 'Bullet Needs' : 'Bullets Need'} STAR
+                    </span>
+                  )}
+                </>
               )}
             </div>
             <p className="text-xs text-[var(--text-muted)] mt-0.5">
@@ -244,8 +358,8 @@ export default function ResumeWritingQuality({ reportData, resumeAgent }) {
         </div>
       </div>
 
-      {/* 3-Column Diagnostic Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5">
+      {/* 4-Column Diagnostic Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
         {/* Column 1: AI Buzzwords Found */}
         <div className="flex flex-col rounded-xl border border-[var(--border-default)] bg-[var(--surface-subtle)]/50 p-4 space-y-3">
           <div className="flex items-center justify-between">
@@ -445,6 +559,91 @@ export default function ResumeWritingQuality({ reportData, resumeAgent }) {
                   </div>
                 </div>
               ))
+            )}
+          </div>
+        </div>
+
+        {/* Column 4: STAR Method Check */}
+        <div className="flex flex-col rounded-xl border border-[var(--border-default)] bg-[var(--surface-subtle)]/50 p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className={`w-2 h-2 rounded-full ${nonStarCount > 0 ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+              <h4 className="text-xs sm:text-sm font-bold text-[var(--text-primary)]">
+                STAR Method Check
+              </h4>
+            </div>
+            <span
+              className={`text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md border tabular-nums shrink-0 ${
+                nonStarCount > 0
+                  ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
+                  : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+              }`}
+            >
+              {nonStarCount > 0 ? `${nonStarCount} of ${totalBulletsCount} Missing` : '0 Missing'}
+            </span>
+          </div>
+          <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+            Bullets without a clear Action and Result sound like basic job duties instead of real wins.
+          </p>
+
+          {/* Summary Mini-Bar */}
+          {totalBulletsCount > 0 && (
+            <div className="space-y-1.5 pt-0.5">
+              <div className="flex items-center justify-between text-[10px] font-mono">
+                <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                  {compliantCount} Follow STAR
+                </span>
+                <span className={nonStarCount > 0 ? 'text-amber-600 dark:text-amber-400 font-semibold' : 'text-[var(--text-muted)]'}>
+                  {nonStarCount} Need STAR
+                </span>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-amber-500/20 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                  style={{ width: `${totalBulletsCount > 0 ? Math.round((compliantCount / totalBulletsCount) * 100) : 100}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-2.5 flex-1 pt-1">
+            {nonStarCount === 0 || flaggedStarBullets.length === 0 ? (
+              <div className="flex items-center gap-2.5 p-3 rounded-lg border border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+                <CheckCircle size={18} weight="fill" className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span className="text-xs font-semibold">✓ Clean — All bullets follow the STAR method</span>
+              </div>
+            ) : (
+              <>
+                {(showAllStarBullets ? flaggedStarBullets : flaggedStarBullets.slice(0, 3)).map((item, idx) => (
+                  <div
+                    key={idx}
+                    className="p-2.5 rounded-lg border border-amber-500/20 bg-amber-500/5 dark:bg-amber-950/20 space-y-1.5"
+                  >
+                    <p className="text-[11px] text-[var(--text-primary)] leading-snug line-clamp-2">
+                      "{item.text}"
+                    </p>
+                    <div className="flex items-center justify-between gap-1.5 flex-wrap pt-0.5">
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/25 font-semibold">
+                        Missing: {(item.missing || ['Result']).join(' & ')}
+                      </span>
+                      {item.section && (
+                        <span className="text-[9px] font-mono text-[var(--text-muted)] uppercase">
+                          {item.section}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+                {flaggedStarBullets.length > 3 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllStarBullets((prev) => !prev)}
+                    className="w-full py-1.5 px-2.5 rounded-lg text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 transition-colors cursor-pointer"
+                  >
+                    {showAllStarBullets ? 'Show less' : `Show all ${nonStarCount} bullets`}
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>
