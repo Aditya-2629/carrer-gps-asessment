@@ -261,14 +261,16 @@ export default function ResumeKeywordAlignment({
   const displayedMissing = showAllMissing ? targetMissingList : targetMissingList.slice(0, 10)
   // If server already redacted items, all items in displayedMissing are the unredacted 40-50%;
   // otherwise (e.g., mock preview) slice 50% on the client.
-  const hasServerRedactedMissing = redactedMissingCount > 0 || (alignment?.lockedMissingCount || 0) > 0
+  const hasServerRedactedMissing = isTeaserLocked && (redactedMissingCount > 0 || (alignment?.lockedMissingCount || 0) > 0)
   const visibleCount = !hasServerRedactedMissing && isTeaserLocked
     ? Math.max(1, Math.ceil(displayedMissing.length / 2))
     : displayedMissing.length
   const visibleMissing = displayedMissing.slice(0, visibleCount)
-  const lockedMissingCount = hasServerRedactedMissing
-    ? (redactedMissingCount || alignment?.lockedMissingCount || 0)
-    : (isTeaserLocked ? Math.max(0, displayedMissing.length - visibleCount) : 0)
+  const lockedMissingCount = !isTeaserLocked
+    ? 0
+    : hasServerRedactedMissing
+      ? (redactedMissingCount || alignment?.lockedMissingCount || 0)
+      : Math.max(0, displayedMissing.length - visibleCount)
   const itemsToRender = displayedMissing
 
   const isMarketPending = Boolean(marketDataPending || (totalJds === 0 && !alignment?.source?.includes('active_jd') && missingFromResume.length === 0))
@@ -411,7 +413,7 @@ export default function ResumeKeywordAlignment({
             })}
           </div>
 
-          {(isTeaserLocked || lockedMissingCount > 0) && lockedMissingCount > 0 && (
+          {isTeaserLocked && lockedMissingCount > 0 && (
             <TeaserLockBlock
               variant="chip-fade"
               isLocked={true}
@@ -481,9 +483,11 @@ export default function ResumeKeywordAlignment({
               </span>
             ))}
             {(() => {
-              const lockedSkillsCount = redactedSkillsOnlyCount > 0
-                ? redactedSkillsOnlyCount
-                : (isTeaserLocked ? Math.max(0, cleanSkillsOnly.length - Math.max(1, Math.ceil(cleanSkillsOnly.length / 2))) : 0)
+              const lockedSkillsCount = !isTeaserLocked
+                ? 0
+                : redactedSkillsOnlyCount > 0
+                  ? redactedSkillsOnlyCount
+                  : Math.max(0, cleanSkillsOnly.length - Math.max(1, Math.ceil(cleanSkillsOnly.length / 2)))
               if (lockedSkillsCount <= 0) return null
               return (
                 <>

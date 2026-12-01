@@ -175,7 +175,7 @@ export default function ResumeBulletAudit({
     }
 
     const mapped = rawBullets.map((item, index) => {
-      if (item?.locked) {
+      if (isTeaserLocked && item?.locked) {
         return {
           locked: true,
           bulletId: item.bulletId || item.id || `locked_${index}`,
@@ -708,6 +708,7 @@ export default function ResumeBulletAudit({
         })}
 
         {(() => {
+          if (!isTeaserLocked) return null
           const lockedHurting = filteredBullets.filter((b) => b.locked)
           if (lockedHurting.length === 0) return null
           return (
