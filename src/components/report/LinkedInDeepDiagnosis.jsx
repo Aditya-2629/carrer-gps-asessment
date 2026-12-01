@@ -620,6 +620,7 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
   const discrepancies = (linkedinAgent?.discrepancies || [])
     .filter(Boolean)
     .filter((d) => !isVisualItem(d))
+    .filter((d) => !/^(?:degree|degrees)\s+from\s+university$/i.test(String(d.resumeClaim || '').trim()))
     .filter((d) => {
       if (d.type === 'company_typo_unlinked_logo' || /company name typo/i.test(d.title || '')) {
         const rComp = String(d.resumeClaim || d.company || '')
@@ -883,6 +884,7 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
   const seenDiscTitles = new Set()
   const topDiscrepancies = []
   for (const item of allDiscrepancyCandidates) {
+    if (/^(?:degree|degrees)\s+from\s+university$/i.test(String(item.resumeClaim || '').trim())) continue
     const key = (item.title || item.id || '').toLowerCase().trim()
     if (!key || seenDiscTitles.has(key)) continue
 

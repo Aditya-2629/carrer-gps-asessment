@@ -1038,7 +1038,13 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
       }
     }
   } else if (resumeEdu.length > 0 && linkedInEdu.length === 0) {
+    const hasScrapedProfileData = Boolean(
+      (profile.headline && String(profile.headline).trim().length > 3) ||
+      (profile.about && String(profile.about).trim().length > 10) ||
+      (Array.isArray(profile.experiences) && profile.experiences.length > 0)
+    )
     const isPartialOrFallbackScrape = Boolean(
+      !hasScrapedProfileData ||
       profile.inferredFromResume ||
       profile.apifyQuotaFallback ||
       profile.isFallback ||
@@ -1047,36 +1053,32 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
       (!profile.experiences?.length && !profile.skills?.length)
     )
 
-    const institutionList = resumeEdu
+    const normalizedResumeEdu = resumeEdu
       .map((e) => {
-        if (typeof e === 'string') return e.trim()
-        return e.institution || e.school || e.university || e.schoolName || e.organization || e.name || ''
+        if (typeof e === 'string') return { institution: e.trim(), degree: '' }
+        if (!e || typeof e !== 'object') return null
+        const institution = String(
+          e.institution || e.school || e.schoolName || e.university || e.college || e.organization || e.name || ''
+        ).trim()
+        const degree = String(
+          e.degree || e.degreeName || e.qualification || e.title || e.major || e.program || ''
+        ).trim()
+        return { institution, degree }
       })
-      .map((s) => String(s || '').trim())
+      .filter((e) => e && (e.institution || e.degree))
+
+    const institutions = normalizedResumeEdu
+      .map((e) => e.institution)
       .filter((s) => s && !/^(university|college|school|institution|degree|n\/?a)$/i.test(s))
+      .join(', ')
 
-    const institutions = institutionList.join(', ')
-
-    const degreeList = resumeEdu
-      .map((e) => {
-        if (typeof e === 'string') {
-          const m = e.match(/\b(bachelor['’]?s?|master['’]?s?|b\.?\s*tech|m\.?\s*tech|b\.?\s*s|m\.?\s*s|ph\.?\s*d|associate)\b[^\n,]*/i)
-          return m ? m[0].trim() : ''
-        }
-        return e.degree || e.degreeName || e.qualification || e.program || ''
-      })
-      .map((s) => String(s || '').trim())
-      .filter((s) => s && !/^(degree|qualification|program|n\/?a)$/i.test(s))
-
-    const degree = degreeList[0] || ''
+    const rawDegree = normalizedResumeEdu[0]?.degree || ''
+    const degree = rawDegree && !/^(degree|qualification|program|n\/?a)$/i.test(rawDegree) ? rawDegree : ''
 
     // NEVER emit a generic "Degree from University" fallback!
-    // If no concrete university or degree name is parsed from resumeEdu, OR if the LinkedIn profile
-    // was a partial/fallback scrape, skip creating the missing_education discrepancy.
-    if (!isPartialOrFallbackScrape && (institutions || degree)) {
-      const resumeClaimText = degree && institutions
-        ? `${degree} from ${institutions}`
-        : degree || institutions
+    // Only emit missing_education when profile was actually scraped AND at least one real institution name exists.
+    if (!isPartialOrFallbackScrape && institutions) {
+      const resumeClaimText = degree ? `${degree} — ${institutions}` : institutions
 
       const eduOmission = {
         id: `section_missing_education_${missingSections.length + 1}`,
@@ -1086,8 +1088,8 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
         company: 'Education',
         resumeClaim: resumeClaimText,
         linkedinClaim: 'No education entries listed on LinkedIn profile',
-        diagnosis: `Your resume lists ${resumeClaimText}, but your LinkedIn Education section is absent. Many recruiter automated screening pipelines filter strictly on verified education credentials.`,
-        recommendation: `Add your complete education background (${institutions || degree}) to your LinkedIn profile.`,
+        diagnosis: `Your resume lists ${institutions}, but no Education entries showed up on your LinkedIn profile. Recruiters often filter candidates by school and degree.`,
+        recommendation: `Add your ${institutions} education details to your LinkedIn Education section.`,
       }
       missingSections.push(eduOmission)
       discrepancies.push(eduOmission)
