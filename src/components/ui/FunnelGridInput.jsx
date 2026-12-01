@@ -185,44 +185,49 @@ export default function FunnelGridInput({ value, onChange, error }) {
         </span>
       </div>
 
-      {/* 7 Counter Stages */}
+      {/* 7 Counter Stages (1 full-width entry card + 6 balanced 2x3 grid cards) */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {NUMERIC_STAGES.map((stg) => {
           const Icon = stg.icon
           const count = funnelData[stg.key] ?? 0
           const step = stg.step || 1
+          const isTopEntry = stg.key === 'applications90d'
           return (
             <div
               key={stg.key}
-              className="p-4 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] hover:border-[var(--border-hover)] transition-all flex flex-col justify-between gap-3 shadow-xs"
+              className={`p-4 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] hover:border-[var(--border-hover)] transition-all flex flex-col justify-between gap-3 shadow-xs ${
+                isTopEntry ? 'md:col-span-2' : ''
+              }`}
             >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div
-                    className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
-                    style={{ backgroundColor: `${stg.color}18`, color: stg.color }}
-                  >
-                    <Icon size={17} weight="bold" />
-                  </div>
-                  <div className="min-w-0">
-                    <h4 className="font-semibold text-sm text-[var(--text-primary)] leading-snug">
-                      {stg.label}
-                    </h4>
-                    <p className="text-xs text-[var(--text-muted)] leading-tight">
-                      {stg.sublabel}
-                    </p>
-                  </div>
+              {/* Row 1: Full-Width Header (Icon + Title + Sublabel) */}
+              <div className="w-full flex items-center gap-2.5">
+                <div
+                  className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: `${stg.color}18`, color: stg.color }}
+                >
+                  <Icon size={17} weight="bold" />
                 </div>
+                <div className="min-w-0 flex-1">
+                  <h4 className="font-semibold text-sm text-[var(--text-primary)] leading-snug">
+                    {stg.label}
+                  </h4>
+                  <p className="text-xs text-[var(--text-muted)] leading-tight">
+                    {stg.sublabel}
+                  </p>
+                </div>
+              </div>
 
-                {/* Sleek Pill Stepper Control ([-] input [+]) */}
-                <div className="inline-flex items-center rounded-full bg-[var(--surface-base)] border border-[var(--border-default)] focus-within:ring-2 focus-within:ring-[var(--primary)] focus-within:border-[var(--primary)] shrink-0 overflow-hidden">
+              {/* Row 2 & Row 3: Dedicated Stepper Bar + Quick Select Presets */}
+              <div className={`flex flex-col gap-3 ${isTopEntry ? 'md:flex-row md:items-end md:justify-between' : ''}`}>
+                {/* Row 2: Dedicated Stepper Bar */}
+                <div className="inline-flex items-center self-start rounded-xl bg-[var(--surface-base)] border border-[var(--border-default)] focus-within:ring-2 focus-within:ring-[var(--primary)] focus-within:border-[var(--primary)] shrink-0 overflow-hidden h-9">
                   <button
                     type="button"
                     onClick={() => handleNumericChange(stg.key, Math.max(0, Number(count) - step))}
-                    className="px-2 py-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-sunken)] transition-colors cursor-pointer"
+                    className="h-9 px-3 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-sunken)] transition-colors cursor-pointer flex items-center justify-center"
                     aria-label={`Decrease ${stg.label}`}
                   >
-                    <Minus size={13} weight="bold" />
+                    <Minus size={14} weight="bold" />
                   </button>
                   <input
                     type="number"
@@ -230,43 +235,43 @@ export default function FunnelGridInput({ value, onChange, error }) {
                     max="99999"
                     value={count}
                     onChange={(e) => handleNumericChange(stg.key, e.target.value)}
-                    className="w-24 py-1.5 pr-3 text-right font-bold font-mono tabular-nums text-sm bg-transparent text-[var(--text-primary)] focus:outline-none"
+                    className="w-20 h-9 text-center font-bold font-mono tabular-nums text-sm bg-transparent text-[var(--text-primary)] focus:outline-none"
                     aria-label={`${stg.label} count`}
                   />
                   <button
                     type="button"
                     onClick={() => handleNumericChange(stg.key, Number(count) + step)}
-                    className="px-2 py-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-sunken)] transition-colors cursor-pointer"
+                    className="h-9 px-3 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-sunken)] transition-colors cursor-pointer flex items-center justify-center"
                     aria-label={`Increase ${stg.label}`}
                   >
-                    <Plus size={13} weight="bold" />
+                    <Plus size={14} weight="bold" />
                   </button>
                 </div>
-              </div>
 
-              {/* Stacked Quick Select Presets Row */}
-              <div className="pt-2.5 border-t border-[var(--border-subtle)]/60 space-y-1.5">
-                <span className="block text-[11px] text-[var(--text-muted)] font-medium">
-                  Quick select:
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {stg.presets.map((preset) => {
-                    const isSelected = count === preset
-                    return (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => handleNumericChange(stg.key, preset)}
-                        className={`rounded-full px-2.5 py-1 text-xs tabular-nums transition-colors font-medium font-mono cursor-pointer ${
-                          isSelected
-                            ? 'bg-[var(--primary)] text-white font-bold shadow-2xs'
-                            : 'bg-[var(--surface-base)] border border-[var(--border-default)] hover:border-[var(--primary)] text-[var(--text-secondary)]'
-                        }`}
-                      >
-                        {preset.toLocaleString()}
-                      </button>
-                    )
-                  })}
+                {/* Row 3: Quick Select Presets */}
+                <div className={`pt-2.5 border-t border-[var(--border-subtle)]/60 space-y-1.5 ${isTopEntry ? 'md:pt-0 md:border-t-0' : ''}`}>
+                  <span className="block text-[11px] text-[var(--text-muted)] font-medium">
+                    Quick select:
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {stg.presets.map((preset) => {
+                      const isSelected = count === preset
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => handleNumericChange(stg.key, preset)}
+                          className={`rounded-full px-2.5 py-1 text-xs tabular-nums transition-colors font-medium font-mono cursor-pointer ${
+                            isSelected
+                              ? 'bg-[var(--primary)] text-white font-bold shadow-2xs'
+                              : 'bg-[var(--surface-base)] border border-[var(--border-default)] hover:border-[var(--primary)] text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {preset.toLocaleString()}
+                        </button>
+                      )
+                    })}
+                  </div>
                 </div>
               </div>
             </div>
