@@ -2154,6 +2154,16 @@ export default function CareerReportPdf({ reportData = {} }) {
               <Text style={{ fontSize: 6.8, color: '#334155', lineHeight: 1.25 }}>
                 {safeStr(networkingRec.recommendation || networkingRec.bottleneck)}
               </Text>
+              <Link
+                src={
+                  cleanWaNum
+                    ? `https://wa.me/${cleanWaNum}?text=${encodeURIComponent(`Hi Crafture team, I'm ${candidateName} targeting ${targetRole} (Career Health Score: ${Math.round(Number(overallScore || 70))}/100) and I'd like to request access to Crafture Network.`)}`
+                    : `https://wa.me/?text=${encodeURIComponent(`Hi Crafture team, I'm ${candidateName} targeting ${targetRole} (Career Health Score: ${Math.round(Number(overallScore || 70))}/100) and I'd like to request access to Crafture Network.`)}`
+                }
+                style={{ fontSize: 6.8, fontFamily: 'Helvetica-Bold', color: '#15803D', marginTop: 4, textDecoration: 'underline' }}
+              >
+                Request Crafture Network Access on WhatsApp →
+              </Link>
             </View>
           </View>
         </View>

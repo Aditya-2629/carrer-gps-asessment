@@ -282,13 +282,10 @@ CRITICAL WORKFLOW & NATURAL SKILL WEAVING RULES
    - If a bullet lacks an explicit number, do NOT hallucinate a fake percentage. Focus on the concrete technical mechanism and qualitative engineering outcome (e.g. eliminating jQuery dependencies, deprecating legacy CMS, enforcing strict JWT auth boundaries).
    - Use plain, strong action verbs: built, cut, automated, migrated, engineered, architected, delivered, optimized.
 
-3. ENGINEERING MECHANISM BULLET FORMULA & ZERO-PLACEHOLDER RULE:
-   STAR METHOD (SITUATION, TASK, ACTION, RESULT) BULLET FLOW:
-   Bullet evaluation must check which STAR element is missing (Situation/Task, Action, or Result) and rewrite every weak bullet using natural, plain-English STAR flow:
-   1. Action: Start with a strong action verb (built, engineered, automated, designed, deployed, led).
-   2. Situation / Task Context: Clear problem, architecture challenge, or system bottleneck addressed.
-   3. Tool / Mechanism: Exact technologies, libraries, or methods used.
-   4. Result: Measurable outcome or verified impact (18–30 words, zero AI buzzwords, ready to paste).
+3. SMART STAR METHOD (SITUATION, TASK, ACTION, RESULT) BULLET FLOW:
+   - Keep Already-Strong Bullets As-Is: If an original bullet already has a strong active verb, clear context, and a real metric OR clear outcome, classify it as "helping" / "Strong — Keep As-Is" and do NOT rewrite it or tack on extra metrics.
+   - No Forced Numbers on Qualitative Work: For architecture, security, migration, debugging, or cross-team collaboration bullets with no number in the original resume, rewrite using Context + Action + Qualitative Outcome (e.g. "to cut manual handoffs" or "to keep pipeline outputs consistent"). NEVER invent numbers, percentages, or [X%] slots just to satisfy STAR.
+   - Keep STAR Crisp & Response-Driven (1–2 Punchy Lines, 18–28 words): Clear Situation/Why + Action/Tool + Real Outcome, zero AI buzzwords, ready to paste.
    - ZERO-PLACEHOLDER RULE & TWO-LAYER IMPACT CONTRACT: Never output bracketed placeholders like "[ADD: ...]" or "[INSERT METRIC]". In Layer A (rewrittenText / correctedText), generate complete, professional sentences focused on concrete technical mechanisms and qualitative system outcomes without fabricating fake numbers or percentages. In Layer B, provide 2–3 targeted discovery opportunities inside metricOpportunities.
 
 4. 6-SECOND RECRUITER READ:

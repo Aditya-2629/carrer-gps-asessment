@@ -30,6 +30,7 @@ import {
   ImageSquare,
   Camera,
   EnvelopeSimple,
+  WhatsappLogo,
   Lightning,
 } from '@phosphor-icons/react'
 import ResumeScoreCard from './ResumeScoreCard.jsx'
@@ -1374,13 +1375,31 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
             </p>
 
             <div className="pt-1">
-              <a
-                href="mailto:aditya@crafture.in?subject=Crafture%20Network%20Access%20Inquiry%20-%20Career%20GPS"
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[var(--primary)] text-white hover:bg-[var(--primary)]/90 transition-all shadow-xs cursor-pointer"
-              >
-                <EnvelopeSimple size={14} weight="bold" />
-                Inquire About Crafture Network Access
-              </a>
+              {(() => {
+                const rawWa = String(
+                  teaserLockProps?.whatsappNumber ||
+                  reportData?.whatsappCtaNumber ||
+                  reportData?.teaserSettings?.whatsappNumber ||
+                  ''
+                ).replace(/\D/g, '')
+                const scoreVal = Math.round(Number(reportData?.career_health_score || reportData?.overallScore || 70))
+                const candName = safeText(reportData?.resume_agent?.candidateSnapshot?.name || reportData?.user_answers?.name || 'a candidate')
+                const waNetworkMsg = `Hi Crafture team, I'm ${candName} targeting ${resolvedTargetRole || targetRole} (Career Health Score: ${scoreVal}/100) and I'd like to request access to Crafture Network.`
+                const waNetworkUrl = rawWa
+                  ? `https://wa.me/${rawWa}?text=${encodeURIComponent(waNetworkMsg)}`
+                  : `https://wa.me/?text=${encodeURIComponent(waNetworkMsg)}`
+                return (
+                  <a
+                    href={waNetworkUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#15803D] text-white hover:bg-[#166534] transition-all shadow-xs cursor-pointer"
+                  >
+                    <WhatsappLogo size={15} weight="fill" />
+                    Request Crafture Network Access on WhatsApp
+                  </a>
+                )
+              })()}
             </div>
           </div>
         </div>

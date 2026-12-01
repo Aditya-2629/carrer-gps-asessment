@@ -742,6 +742,43 @@ function resolveDomainStack(targetRole = '', verifiedSkills = [], missingSkills 
 }
 
 /**
+ * Deterministic candidate-hash variant selector so two different candidates
+ * get naturally varied plain-English phrasing instead of identical boilerplate.
+ */
+function pickVariant(variants = [], seed = '') {
+  if (!Array.isArray(variants) || variants.length === 0) return '';
+  const str = String(seed || 'crafture');
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) {
+    hash = (hash * 31 + str.charCodeAt(i)) >>> 0;
+  }
+  return variants[hash % variants.length];
+}
+
+function resolveCandidateAnchors(ctx = {}) {
+  const rj = ctx.resumeJson || {};
+  const exps = Array.isArray(rj.experience) ? rj.experience : (Array.isArray(rj.experiences) ? rj.experiences : []);
+  const projs = Array.isArray(rj.projects) ? rj.projects : [];
+  const latestCompany =
+    String(ctx.presentCompany || exps[0]?.company || exps[0]?.employer || exps[0]?.companyName || '').split('|')[0].trim() ||
+    'your latest company';
+  const topProject =
+    String(projs[0]?.name || projs[0]?.title || '').split('|')[0].trim() ||
+    'your top project';
+  const ans = ctx.answers || {};
+  const fun = ctx.funnelDiagnosis || {};
+  return {
+    latestCompany,
+    topProject,
+    easyApplyPct: Number(fun.easyApplyPct ?? ans.easyApplyPct ?? 0),
+    outreach: ans.outreach ?? ans.outreachWeekly ?? '0',
+    referralsMonth: ans.referralsMonth ?? '0',
+    targetedMatch: Array.isArray(ans.targetedMatchPct) ? ans.targetedMatchPct[0] : (ans.targetedMatchPct || ''),
+    challenge: ans.frustration || ans.biggestChallenge || '',
+  };
+}
+
+/**
  * Interpolates candidate-specific context tokens into text.
  * Replaces generic placeholders with concrete candidate details.
  */
@@ -759,18 +796,21 @@ function interpolateCandidateTokens(text, ctx = {}) {
     ? ctx.verifiedSkills.slice(0, 5).join(', ')
     : 'Python, React, Node.js';
   const calls = ctx.funnelDiagnosis?.calls90d ?? 12;
-  const tech = ctx.funnelDiagnosis?.techRounds90d ?? 4;
-  const finalRounds = ctx.funnelDiagnosis?.finalRounds90d ?? 1;
-  const offers = ctx.funnelDiagnosis?.offers90d ?? 0;
   const totalApps = ctx.funnelDiagnosis?.totalApps90d ?? 1800;
+  const anchors = resolveCandidateAnchors(ctx);
 
   return text
     .replace(/\[Target Role\]|\[Role\]/gi, role)
     .replace(/\[YOE\]/gi, yoe)
+    .replace(/\[Company\]/gi, anchors.latestCompany)
+    .replace(/\[Project\]/gi, anchors.topProject)
     .replace(/\[Top Missing Skills\]/gi, missing)
     .replace(/\[Unverified Skills\]/gi, unverified)
     .replace(/\[Calls 90d\]/gi, String(calls))
-    .replace(/\[Apps 90d\]/gi, String(totalApps));
+    .replace(/\[Apps 90d\]/gi, String(totalApps))
+    .replace(/\[EasyApplyPct\]/gi, `${anchors.easyApplyPct}%`)
+    .replace(/\[Outreach\]/gi, String(anchors.outreach))
+    .replace(/\[Referrals\]/gi, String(anchors.referralsMonth));
 }
 
 /**
@@ -836,6 +876,8 @@ function matchCandidateSituations({
     const ctx = {
       targetRole: rawRole,
       experienceYears: yoe,
+      answers: ans,
+      resumeJson,
       funnelDiagnosis: fun,
       missingSkills,
       skillsOnlyUnverified,
@@ -1025,14 +1067,20 @@ function buildThreeStepsForDay(phaseKey, dayIdx, domain, yoeTier, isVisa, highEa
   const missingText = (ctx.missingSkills && ctx.missingSkills.length > 0)
     ? ctx.missingSkills.slice(0, 3).join(', ')
     : `${topTool}, ${secondTool}`;
+  const anchors = resolveCandidateAnchors(ctx);
+  const seed = `${role}|${anchors.latestCompany}|${ctx.funnelDiagnosis?.totalApps90d || 0}|${ctx.experienceYears || 3}`;
 
   if (phaseKey === 'Phase 1') {
     switch (dayIdx) {
       case 0: // Day 1
         return [
-          `Convert resume to a strict 1-column linear plain-text format (Arial or Calibri, 10-12pt, standard margins) with zero tables, columns, text boxes, headers, or footers.`,
+          pickVariant([
+            `Convert your resume to a clean 1-column layout (Arial or Calibri, 10-12pt) with zero tables, text boxes, or columns.`,
+            `Switch to a simple 1-column plain-text resume layout (no tables, icons, or sidebars) so ATS scanners read every line cleanly.`,
+            `Rebuild your resume into a single-column format with standard headings so automated scanners never skip your ${anchors.latestCompany} work.`
+          ], seed + 'd1a'),
           `Pair all acronyms with full spelled-out names (e.g. 'Search Engine Optimization (SEO)', 'Continuous Integration and Continuous Delivery (CI/CD)') so ATS parsers match both forms.`,
-          `Audit missing market JD keywords like ${missingText} and inject them directly into dated work experience bullets with metrics.`
+          `Add missing market skills (${missingText}) directly into your ${anchors.latestCompany} and ${anchors.topProject} bullets with clear outcomes.`
         ];
       case 1: // Day 2
         return [
@@ -1717,6 +1765,8 @@ function buildDynamicPlaybookPlan({
     targetRole,
     experienceYears: yoe,
     answers,
+    resumeJson,
+    presentCompany,
     funnelDiagnosis,
     missingSkills,
     skillsOnlyUnverified,
