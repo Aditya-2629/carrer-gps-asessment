@@ -491,7 +491,7 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {topActions.map((action, idx) => {
-            if (action?.locked) {
+            if (isTeaserLocked && action?.locked) {
               return (
                 <TeaserLockBlock
                   key={idx}

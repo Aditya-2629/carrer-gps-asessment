@@ -642,7 +642,7 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigat
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {sevenDayPlan.map((item, idx) => {
-            if (item?.locked || reportData?.__teaserRedacted) {
+            if (isTeaserLocked && (item?.locked || reportData?.__teaserRedacted)) {
               return (
                 <div
                   key={`skel_${idx}`}

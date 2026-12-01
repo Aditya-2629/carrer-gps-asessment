@@ -960,6 +960,48 @@ function ReportDashboardContent({ sharedReportId = null }) {
     return () => { isMounted = false }
   }, [storeReportData, userId, email, isMockPreview, setReportData])
 
+  // Auto-refetch full unredacted report when unlocked but cached storeReportData still contains teaser redactions
+  const hasRefetchedUnlockedRef = useRef(false)
+  useEffect(() => {
+    const isUnlocked = Boolean(teaserConfig.reportUnlocked || storeReportData?.reportUnlocked)
+    if (!isUnlocked || isMockPreview || sharedReportId || !storeReportData) return
+    if (hasRefetchedUnlockedRef.current) return
+
+    const hasRedactedArrayItem = (arr) => Array.isArray(arr) && arr.some((x) => x && typeof x === 'object' && x.locked)
+    const ka = storeReportData?.resume_agent?.keywordAlignment || storeReportData?.resume_agent?.dashboard?.keywordAlignment || storeReportData?.keywordAlignment || {}
+    const hasStaleRedaction = Boolean(
+      storeReportData.__teaserRedacted ||
+      (ka.lockedMissingCount || 0) > 0 ||
+      (ka.lockedSkillsOnlyCount || 0) > 0 ||
+      storeReportData?.linkedin_agent?.aboutRewriteLocked ||
+      hasRedactedArrayItem(ka.missingMarketSkillsRanked) ||
+      hasRedactedArrayItem(ka.skillsOnlyUnverified) ||
+      hasRedactedArrayItem(storeReportData?.priority_actions) ||
+      hasRedactedArrayItem(storeReportData?.sevenDayQuickPlan) ||
+      hasRedactedArrayItem(storeReportData?.resume_agent?.dashboard?.bulletAudit) ||
+      hasRedactedArrayItem(storeReportData?.resume_agent?.bulletRewrites)
+    )
+
+    if (!hasStaleRedaction) return
+    const targetUid = userId || storeReportData?.userId || storeReportData?._id
+    const targetEmail = email || storeReportData?.email
+    if (!targetUid && !targetEmail) return
+
+    hasRefetchedUnlockedRef.current = true
+    let isMounted = true
+    api.getReport({ userId: targetUid, email: targetEmail })
+      .then((freshReport) => {
+        if (isMounted && freshReport && !freshReport.__teaserRedacted) {
+          setReportData(freshReport)
+        }
+      })
+      .catch((err) => {
+        console.warn('[ReportDashboard] Failed to refetch unlocked report:', err)
+      })
+
+    return () => { isMounted = false }
+  }, [teaserConfig.reportUnlocked, storeReportData, userId, email, sharedReportId, isMockPreview, setReportData])
+
   const storeResumeAnalysis = useAppStore((s) => s.resumeAnalysis)
 
   // Active tab resolution with URL hash synchronization
