@@ -254,6 +254,8 @@ export function resolveBottleneckStateMachine({
   easyApplyCount90d = 0,
   totalScreens = 0,
   screens = 0,
+  assessments = 0,
+  aiInterviews = 0,
   technicalRounds = 0,
   finalRounds = 0,
   offers = 0,
@@ -268,6 +270,8 @@ export function resolveBottleneckStateMachine({
     totalApps90d: effectiveApps90d,
     easyApplyCount90d,
     calls90d: effectiveScreens,
+    assessments90d: assessments,
+    aiInterviews90d: aiInterviews,
     techRounds90d: technicalRounds,
     finalRounds90d: finalRounds,
     offers90d: offers,
@@ -374,6 +378,8 @@ export function deriveFunnelFromAnswers(answers = {}, resumeJson = null) {
     totalApps90d,
     easyApplyCount90d: funnelDiagnosis.easyApplyCount90d,
     totalScreens,
+    assessments,
+    aiInterviews,
     technicalRounds,
     finalRounds,
     offers,
@@ -811,13 +817,13 @@ Verified Skills: ${JSON.stringify(triage.verifiedSkills.slice(0, 15))}
 Competency Clusters: ${JSON.stringify(triage.clusters.map((c) => ({ name: c.name, tools: c.tools, demand: c.demandPercentage })))}
 LinkedIn SEO Score: ${recruiterSeo.seoScore}/100 (${recruiterSeo.status})
 
-90-DAY FUNNEL PHASE (36 / 16 / 6 RULES):
-- Current Phase: ${fd.phase || 'Phase 1'} (${fd.phaseName || 'Resume -> Screening Call'})
-- Trigger: ${fd.trigger || 'Calls (90d) < 36'}
-- Target Benchmark: ${fd.target || 'ATS >= 75, Apps >= 4,000 (90d), Long/Direct >= 60%, Calls >= 36'}
-- 90-Day Metrics: ${fd.totalApps90d || 0} Apps (${fd.easyApplyPct || 0}% Easy Apply, ${fd.longApplyPct || 0}% Long/Direct ATS), ${fd.calls90d || 0} Calls (Target >= 36), ${fd.techRounds90d || 0} Tech Rounds (Target >= 16), ${fd.finalRounds90d || 0} Final Loops (Target >= 6)
-- Easy Apply Trap: ${fd.easyApplyTrap ? 'ACTIVE (over 60% Easy Apply - recommend shifting to Long/Direct ATS)' : 'NO'}
-- Role Target (${rb.canonicalRole || triage.targetRole}, ${rb.experienceTier || '3-5'} YOE): ${rb.targetApps90d || 4500} apps (90d), ${rb.recommendedLongPct || '65-75%'} Long/Direct ATS, Target Calls: ${rb.expectedCalls90d || 42}
+90-DAY FUNNEL PHASE:
+- Current Phase: ${fd.phase || 'Phase 1'} (${fd.phaseName || 'Resume to Recruiter Calls'})
+- Trigger: ${fd.trigger || 'Resume and profile not generating enough screening calls and assessments'}
+- Goal: ${fd.target || 'Get more recruiter calls and assessments from your applications.'}
+- 90-Day Metrics: ${fd.totalApps90d || 0} Apps (${fd.easyApplyPct || 0}% Easy Apply, ${fd.longApplyPct || 0}% Long/Direct ATS), ${fd.calls90d || 0} Calls, ${fd.assessments90d || 0} Assessments, ${fd.techRounds90d || 0} Tech Rounds, ${fd.finalRounds90d || 0} Final Loops
+- Easy Apply Trap: ${fd.easyApplyTrap ? 'ACTIVE (mostly Easy Apply - recommend shifting to Long/Direct ATS)' : 'NO'}
+- STRICT RULE: NEVER quote internal threshold numbers (like 35/36, 13/16, 4/5, 4,000 apps, or 60% Easy Apply rule) to the candidate. Only give practical, plain-English steps.
 
 SAMPLE CANDIDATE BULLETS TO REWRITE (Pick top 3 weakest):
 ${JSON.stringify((resumeJson?.experience || resumeJson?.experiences || []).slice(0, 2).flatMap((e) => (e.bullets || e.bulletPoints || []).slice(0, 2)))}

@@ -565,10 +565,10 @@ const PLAYBOOK_ROADMAP = [
   {
     "horizon": "Days 31-60",
     "phaseFocus": "Phase 2 -> Phase 3",
-    "objective": "Scale Calls to 36+ & Convert Screens to 16+ Tech",
+    "objective": "Turn Recruiter Calls & Assessments into Technical Rounds",
     "executionPlan": "Audit Month 1 call conversion: double down on top-2 converting job titles/portals. Lock 60-sec pitch + comp script. Run 2 live coding/SQL/system mocks/wk + build 5 'I-owned' STAR stories.",
-    "volumeMix": "1,400+ apps (70% Long/Direct) + 60 DMs + 8 Tech Mocks",
-    "milestoneGate": "Cumulative Calls >= 36; Tech Rounds >= 16"
+    "volumeMix": "Consistent direct applications + 60 DMs + 8 Tech Mocks",
+    "milestoneGate": "Steady conversion from screens to technical rounds"
   },
   {
     "horizon": "Days 31-60",
@@ -589,10 +589,10 @@ const PLAYBOOK_ROADMAP = [
   {
     "horizon": "Days 61-90",
     "phaseFocus": "Phase 3 -> Phase 4",
-    "objective": "Clear 6+ Final Loops & Negotiate Multiple Offers",
-    "executionPlan": "Keep baseline pipeline warm (1,300+ apps) while shifting 60% of energy to System Design / VP Executive ROI / Comp Negotiation. Accelerate parallel loops to stack competing offers.",
-    "volumeMix": "1,300+ apps (4,100+ total 90d) + Competing Final Loops",
-    "milestoneGate": "Final Rounds >= 6; 1-3 Written Offers Closed"
+    "objective": "Clear Final Loops & Negotiate Multiple Offers",
+    "executionPlan": "Keep baseline pipeline warm while shifting focus to System Design, VP Executive ROI, and Comp Negotiation. Accelerate parallel loops to stack competing offers.",
+    "volumeMix": "Steady direct apps + Competing Final Loops",
+    "milestoneGate": "Final Rounds converted into Written Offers"
   },
   {
     "horizon": "Days 61-90",
@@ -849,14 +849,15 @@ function matchCandidateSituations({
   // Q8-Q9: 90-Day Funnel Phase Diagnosis (SIT-18 to SIT-21)
   // -------------------------------------------------------------
   const phase = fun.phase || '';
-  if (phase === 'Phase 1' || (totalApps >= 1000 && calls < 36)) {
-    addMatch('SIT-18', `Phase 1 Bottleneck: ${totalApps} applications generated only ${calls} calls (Target: 36 calls). ATS parse or keyword deficit.`);
-  } else if (phase === 'Phase 2' || (calls >= 36 && tech < 16)) {
-    addMatch('SIT-19', `Phase 2 Bottleneck: ${calls} screening calls converted to only ${tech} technical rounds (Target: 16 tech rounds). Screening story or pitch gap.`);
-  } else if (phase === 'Phase 3' || (tech >= 16 && finalRounds < 6)) {
-    addMatch('SIT-20', `Phase 3 Bottleneck: ${tech} technical rounds converted to only ${finalRounds} final rounds (Target: 6 final rounds). Live coding/architecture gap.`);
-  } else if (phase === 'Phase 4' || (finalRounds >= 6 && offers === 0)) {
-    addMatch('SIT-21', `Phase 4 Bottleneck: ${finalRounds} final loops reached with 0 offers. Executive presence, behavioral depth, or salary negotiation friction.`);
+  const screensAndAssessments = calls + Number(fun.assessments90d ?? ans.assessments ?? ans.funnel90d?.assessments ?? 0) + Number(fun.aiInterviews90d ?? ans.aiInterviews ?? ans.funnel90d?.aiInterviews ?? 0);
+  if (phase === 'Phase 4' || finalRounds >= 5) {
+    addMatch('SIT-21', `Phase 4 Focus: ${finalRounds} final loops reached with ${offers} offers. Executive presence, behavioral depth, or salary negotiation friction.`);
+  } else if (phase === 'Phase 3' || tech > 16 || (tech >= 16 && finalRounds >= 4)) {
+    addMatch('SIT-20', `Phase 3 Focus: ${tech} technical rounds converted to ${finalRounds} final rounds. Live coding or architecture explanation gap.`);
+  } else if (phase === 'Phase 2' || screensAndAssessments >= 36 || tech >= 13) {
+    addMatch('SIT-19', `Phase 2 Focus: ${calls} screening calls and ${screensAndAssessments - calls} assessments converted to ${tech} technical rounds. Screening story or pitch gap.`);
+  } else if (phase === 'Phase 1' || (screensAndAssessments <= 35 && tech <= 12)) {
+    addMatch('SIT-18', `Phase 1 Focus: ${totalApps} applications generated ${calls} calls and ${screensAndAssessments - calls} assessments. ATS parse or keyword deficit.`);
   }
 
   // -------------------------------------------------------------
@@ -1061,7 +1062,7 @@ function buildThreeStepsForDay(phaseKey, dayIdx, domain, yoeTier, isVisa, highEa
         return [
           `Send high-signal technical follow-up notes after panels referencing specific architecture points discussed during the interview.`,
           `Evaluate technical interview pass rates and isolate areas where code explanation or system design questions felt unpolished.`,
-          `Lock readiness for Final Onsite loop (>= 6 Finals / 90d) with zero unresolved technical questions.`
+          `Lock readiness for Final Onsite loops with zero unresolved technical questions.`
         ];
       default:
         return [
@@ -1375,7 +1376,7 @@ function buildThreeMilestoneActions(period, phaseKey, domain, yoeTier, isVisa, c
     } else {
       // 90 Days
       return [
-        `Surpass the 4,000+ total application benchmark to generate 36+ recruiter screens and achieve a minimum 5% to 8% top-of-funnel callback conversion rate.`,
+        `Keep up steady direct applications across company portals to generate more recruiter calls and assessments.`,
         `Calibrate application keywords weekly using JDC method to match evolving market requirements across ${topTool} and ${secondTool} job postings.`,
         `Transition pipeline momentum from Phase 1 top-of-funnel sourcing into Phase 2 recruiter screens and technical assessment loops.`
       ];
@@ -1396,7 +1397,7 @@ function buildThreeMilestoneActions(period, phaseKey, domain, yoeTier, isVisa, c
     } else {
       // 90 Days
       return [
-        `Convert at least 40% of recruiter screening calls into live technical interview panels, accumulating 16+ technical rounds over the 90-day window.`,
+        `Turn your recruiter screening calls and assessments into consistent live technical interview panels.`,
         `Benchmark market compensation bands on Levels.fyi for ${cleanRole} to communicate salary expectations confidently without premature concessions.`,
         `Advance qualified technical round pipelines into final on-site loops with engineering managers, directors, and VPs.`
       ];
@@ -1417,7 +1418,7 @@ function buildThreeMilestoneActions(period, phaseKey, domain, yoeTier, isVisa, c
     } else {
       // 90 Days
       return [
-        `Surpass the 16+ technical round threshold and secure 6+ final loop onsite rounds with engineering directors and VPs.`,
+        `Turn your technical interview rounds into consistent final loop onsite rounds with engineering directors and VPs.`,
         `Deliver flawless system architecture defenses detailing caching, database indexing, and fault tolerance for high-concurrency production workloads.`,
         `Transition successful technical debriefs into executive leadership interviews and multiple simultaneous written offer negotiations.`
       ];

@@ -122,12 +122,12 @@ export default function TaperedFunnelDiagram({
         icon: PaperPlaneTilt,
         stepLabel: '100% baseline',
         conversionNote: 'Outbound applications volume',
-        targetLabel: 'Target: ≥ 4,000 apps (90d)',
+        targetLabel: '90-day applications sent',
         color: '#15803D', // Stage 1: Forest Green
         gradient: ['#15803D', '#166534'],
         isBottleneck: phaseId === 1,
         diagnosis:
-          'Top of funnel volume and ATS alignment. Shifting away from Easy Apply (<40%) to direct company portals (>=60%) multiplies recruiter screening calls.',
+          'Top of funnel volume and ATS alignment. Applying directly on company portals with matching keywords gets more recruiter calls.',
       },
       {
         id: 'screens',
@@ -139,13 +139,12 @@ export default function TaperedFunnelDiagram({
         icon: PhoneCall,
         stepLabel: `${screenRate}% callback`,
         conversionNote: `Screening calls (${screens}/${applications.toLocaleString()})`,
-        targetLabel: 'Target: ≥ 36 calls (90d)',
-        targetNum: 36,
+        targetLabel: 'Recruiter calls (90d)',
         color: '#16A34A', // Stage 2: Vibrant Green
         gradient: ['#16A34A', '#15803D'],
         isBottleneck: phaseId === 2,
         diagnosis:
-          'Initial recruiter phone & video screens. Converting screens into technical rounds requires a 60-second verbal pitch and role alignment.',
+          'Initial recruiter phone & video screens. Converting screens into technical rounds requires a clear 60-second pitch and role alignment.',
       },
       {
         id: 'tech',
@@ -157,13 +156,12 @@ export default function TaperedFunnelDiagram({
         icon: Code,
         stepLabel: `${techRate}% pass rate`,
         conversionNote: `Panel pass rate (${technicalRounds} rounds reached)`,
-        targetLabel: 'Target: ≥ 16 rounds (90d)',
-        targetNum: 16,
+        targetLabel: 'Technical rounds (90d)',
         color: '#10B981', // Stage 3: Emerald
         gradient: ['#10B981', '#059669'],
         isBottleneck: phaseId === 3,
         diagnosis:
-          'Live coding, system design & technical assessments. Reaching 16+ technical rounds and converting to finals requires structured trade-off defense.',
+          'Live coding, system design & technical assessments. Converting technical rounds to finals requires explaining project trade-offs clearly.',
       },
       {
         id: 'offers',
@@ -175,13 +173,12 @@ export default function TaperedFunnelDiagram({
         icon: Trophy,
         stepLabel: `${offerRate}% offer rate`,
         conversionNote: `Final-to-offer rate (${offers} offer${offers === 1 ? '' : 's'})`,
-        targetLabel: 'Target: ≥ 6 finals → Offer',
-        targetNum: 6,
+        targetLabel: 'Written offers (90d)',
         color: '#0D9488', // Stage 4: Teal-Emerald
         gradient: ['#0D9488', '#0F766E'],
         isBottleneck: phaseId === 4,
         diagnosis:
-          'Final loops to formal offer letters. Converting final rounds requires executive alignment, 30-60-90 day impact framing, and smart negotiation.',
+          'Final loops to formal offer letters. Converting final rounds requires leadership alignment, clear impact stories, and smart negotiation.',
       },
     ]
   }, [applications, screens, technicalRounds, offers, phaseId, screenRate, techRate, offerRate])
@@ -350,7 +347,7 @@ export default function TaperedFunnelDiagram({
                   <span className="font-mono font-bold text-white">{activeStage.stepLabel}</span>
                 </div>
                 <div className="flex items-center justify-between text-slate-400 text-[11px]">
-                  <span>Benchmark:</span>
+                  <span>Stage:</span>
                   <span className="font-mono text-emerald-300">{activeStage.targetLabel}</span>
                 </div>
                 <p className="text-[11px] text-slate-300/90 leading-relaxed pt-1.5 border-t border-white/10 mt-1">

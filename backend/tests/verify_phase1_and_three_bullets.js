@@ -35,12 +35,22 @@ async function runTests() {
   console.log('  Funnel Phase:', funnelResult.funnelDiagnosis?.phase)
   console.log('  Phase Number:', funnelResult.funnelDiagnosis?.phaseNumber)
   console.log('  Calls 90d evaluated:', funnelResult.funnelDiagnosis?.calls90d)
-  console.log('  Trigger:', funnelResult.funnelDiagnosis?.triggerReason)
+  console.log('  Screens+OA+AI evaluated:', funnelResult.funnelDiagnosis?.screensAndAssessments90d)
 
-  assert.strictEqual(funnelResult.funnelDiagnosis?.phaseNumber, 1, 'Phase must be Phase 1 (number 1)')
-  assert.strictEqual(funnelResult.funnelDiagnosis?.phase, 'Phase 1', 'Phase must be "Phase 1"')
+  // Under the new Phase 1-4 rule: screensAndAssessments = 3 + 22 + 11 = 36 >= 36 -> Phase 2
+  assert.strictEqual(funnelResult.funnelDiagnosis?.phaseNumber, 2, 'Phase must be Phase 2 (screensAndAssessments = 36)')
+  assert.strictEqual(funnelResult.funnelDiagnosis?.phase, 'Phase 2', 'Phase must be "Phase 2"')
   assert.strictEqual(funnelResult.funnelDiagnosis?.calls90d, 3, 'Calls 90d must be strictly 3 (recruiterScreens)')
-  console.log('  ✔ Test 1 Passed: Phase 1 diagnosed correctly with 3 calls.\n')
+
+  // Also verify Phase 1 when screensAndAssessments <= 35 && tech <= 12
+  const phase1Result = deriveFunnelFromAnswers({
+    ...haswanthAnswers,
+    assessments: 10,
+    aiInterviews: 5, // 3 + 10 + 5 = 18 <= 35
+    funnel90d: { ...haswanthAnswers.funnel90d, assessments: 10, aiInterviews: 5 },
+  })
+  assert.strictEqual(phase1Result.funnelDiagnosis?.phaseNumber, 1, 'Phase must be Phase 1 when screensAndAssessments <= 35 && tech <= 12')
+  console.log('  ✔ Test 1 Passed: Phase 1 & Phase 2 diagnosed correctly under new gapless rules.\n')
 
   // Test 2: Top 3 Prioritized Actions have 3 steps each
   console.log('Test 2: Verifying deterministic action plan has 3 steps per Top 3 Action and 3 actions per 30/60/90 milestone...')

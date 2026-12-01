@@ -39,11 +39,18 @@ function safeText(val, fallback = '') {
 }
 
 const FOUR_HIRING_PHASES = [
-  { id: 1, name: 'Resume & Screening Calls', shortName: '1. Resume/Screens', rule: 'Calls < 36' },
-  { id: 2, name: 'Screening to Tech Rounds', shortName: '2. Tech Defense', rule: 'Tech < 16' },
-  { id: 3, name: 'Tech to Final Loops', shortName: '3. Final Loops', rule: 'Final < 6' },
-  { id: 4, name: 'Final Loops to Offers', shortName: '4. Offer Close', rule: 'Final >= 6' },
+  { id: 1, name: 'Resume & Screening Calls', shortName: '1. Resume/Screens' },
+  { id: 2, name: 'Screening to Tech Rounds', shortName: '2. Tech Defense' },
+  { id: 3, name: 'Tech to Final Loops', shortName: '3. Final Loops' },
+  { id: 4, name: 'Final Loops to Offers', shortName: '4. Offer Close' },
 ]
+
+const PHASE_PLAIN_GOALS = {
+  1: 'Get more recruiter calls and assessments from your applications.',
+  2: 'Turn your recruiter calls and assessments into live technical interviews.',
+  3: 'Turn your technical interviews into final rounds.',
+  4: 'Find why final interviews are not turning into job offers and close the deal.',
+}
 
 export default function PrimaryBottleneck({ reportData, onNavigateSection, isTeaserLocked = false, bookingUrl = '', onOpenUnlockModal }) {
   const phaseId = Number(
@@ -59,7 +66,7 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
     name: phaseId === 1 ? 'Resume → Screening Call' : (phaseId === 2 ? 'Screening → Technical Round' : (phaseId === 3 ? 'Technical → Final Round' : 'Final Round → Offer')),
     shortName: `Phase ${phaseId}`,
     stuckDescription: 'Not getting or getting very few recruiter screening calls.',
-    metricGoal: 'Achieve consistent progression to next interview round.',
+    metricGoal: PHASE_PLAIN_GOALS[phaseId] || PHASE_PLAIN_GOALS[1],
     confidence: 'High',
   }
 
@@ -259,7 +266,7 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
         <div className="flex items-center justify-between mb-3 text-xs">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-            <span className="font-semibold text-[var(--text-primary)]">4 Hiring Steps (From Applying to Offers)</span>
+            <span className="font-semibold text-[var(--text-primary)]">Your Hiring Journey</span>
           </div>
           <span className="text-[11px] font-mono text-[var(--text-muted)]">
             Getting stuck at Phase {Number(phase.id || 1)}
@@ -379,10 +386,10 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
 
             <div className="space-y-1">
               <span className="text-[10px] text-[var(--text-muted)] font-mono block">
-                Target Phase Metric Goal:
+                Your Phase Goal:
               </span>
               <p className="text-xs font-semibold text-[var(--text-primary)]">
-                {phase.metricGoal || 'Achieve consistent progression to next interview round.'}
+                {PHASE_PLAIN_GOALS[Number(phase.id || phaseId)] || phase.metricGoal || PHASE_PLAIN_GOALS[1]}
               </p>
             </div>
           </div>
