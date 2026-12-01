@@ -1450,6 +1450,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
                       roadmapData={reportData.roadmap}
                       currentPhaseId={reportData?.phase?.id ?? reportData?.current_phase_id ?? reportData?.career_journey?.current_phase_id ?? 1}
                       reportData={reportData}
+                      isTeaserLocked={isTeaserLocked}
                     />
                   </div>
                 </TeaserLockBlock>
