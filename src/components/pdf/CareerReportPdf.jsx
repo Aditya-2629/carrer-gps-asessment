@@ -1255,6 +1255,46 @@ export default function CareerReportPdf({ reportData = {} }) {
           </Text>
         </View>
 
+        {/* Straight-Talk Recruiter Verdict (Top 2-3 Real-World Reasons) */}
+        {Array.isArray(reportData?.straightTalkReasons) && reportData.straightTalkReasons.length > 0 && (
+          <View style={[styles.card, { marginTop: 6, borderLeftWidth: 3, borderLeftColor: '#DC2626' }]} wrap={false}>
+            <View style={[styles.rowBetween, { marginBottom: 4 }]}>
+              <Text style={{ fontSize: 8, fontFamily: 'Helvetica-Bold', color: '#0F172A' }}>
+                Why You&apos;re Really Not Getting Responses
+              </Text>
+              <Text style={{ fontSize: 6.5, fontFamily: 'Helvetica-Bold', color: '#DC2626', textTransform: 'uppercase' }}>
+                STRAIGHT-TALK VERDICT
+              </Text>
+            </View>
+            {reportData.straightTalkReasons.slice(0, 3).map((item, idx) => {
+              const sevColor = item.severity === 'critical' ? '#DC2626' : item.severity === 'high' ? '#D97706' : '#0284C7'
+              const sevBg = item.severity === 'critical' ? '#FEF2F2' : item.severity === 'high' ? '#FFFBEB' : '#F0F9FF'
+              return (
+                <View key={item.id || idx} style={{ paddingVertical: 3.5, borderTopWidth: idx > 0 ? 0.5 : 0, borderTopColor: '#E2E8F0' }}>
+                  <View style={[styles.rowBetween, { marginBottom: 1.5 }]}>
+                    <Text style={{ fontSize: 7.5, fontFamily: 'Helvetica-Bold', color: sevColor, flex: 1 }}>
+                      {idx + 1}. {safeStr(item.title)}
+                    </Text>
+                    {item.proofPill ? (
+                      <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: sevColor, backgroundColor: sevBg, paddingHorizontal: 4, paddingVertical: 1.5, borderRadius: 3 }}>
+                        {safeStr(item.proofPill)}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <Text style={{ fontSize: 6.8, color: '#334155', lineHeight: 1.3 }}>
+                    {safeStr(item.explanation)}
+                  </Text>
+                  {item.nextAction ? (
+                    <Text style={{ fontSize: 6.6, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginTop: 1.5 }}>
+                      Next: {safeStr(item.nextAction)}
+                    </Text>
+                  ) : null}
+                </View>
+              )
+            })}
+          </View>
+        )}
+
         {/* ─────────────────────────────────────────────────────────────
             2. CAREER HEALTH RADAR & MONTHLY FUNNEL
             ───────────────────────────────────────────────────────────── */}

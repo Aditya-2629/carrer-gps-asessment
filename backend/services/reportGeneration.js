@@ -23,6 +23,7 @@ import { generateDynamicActionPlan, buildDeterministicActionPlan } from './dynam
 import { sanitizeReportObject, synthesizeWhyItWorks } from '../utils/humanizeReportCopy.js'
 import { derive90dFunnelFromAnswers, getRoleTechBenchmark90d, diagnoseFunnelPhase90d } from '../utils/funnelPhaseEngine.js'
 import { matchCandidateSituations } from '../utils/situationalPlaybookEngine.js'
+import { buildStraightTalkVerdict } from '../utils/straightTalkVerdict.js'
 
 export function safeParseJson(rawContent) {
   if (!rawContent || typeof rawContent !== 'string') return null
@@ -1314,6 +1315,21 @@ export async function generateReportBundle(params = {}, options = {}) {
   report.heroScore = report.career_health_score
   report.score = unifiedOverallScore
   report.careerScore = unifiedOverallScore
+
+  // 10-Signal Straight-Talk Recruiter Verdict (top 3 real-world reasons)
+  try {
+    report.straightTalkReasons = buildStraightTalkVerdict({
+      answers,
+      funnelDiagnosis: report.funnel_diagnosis || triage?.funnelDiagnosis || {},
+      resumeJson: resumeJson || report.resume_json || {},
+      keywordAlignment: { ...ka, marketMatchPct: computedMarketMatchPct },
+      linkedinAudit: report.linkedin_agent || {},
+      discrepancies: report.discrepancies || report.consistency_audit?.discrepancies || [],
+      scorecards: report.career_health_score,
+    })
+  } catch (_stErr) {
+    report.straightTalkReasons = []
+  }
 
   // Save to user if available
   if (user) {

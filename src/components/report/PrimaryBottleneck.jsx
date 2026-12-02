@@ -475,6 +475,75 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
         </SpotlightCard>
       </div>
 
+      {/* 10-Signal Straight-Talk Recruiter Verdict */}
+      {Array.isArray(reportData?.straightTalkReasons) && reportData.straightTalkReasons.length > 0 && (
+        <div className="p-5 sm:p-6 rounded-2xl bg-[var(--surface-card)] border border-[var(--border-default)] shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <span className="text-[11px] font-mono uppercase tracking-wider text-rose-600 dark:text-rose-400 block">
+                Straight-Talk Recruiter Verdict
+              </span>
+              <h3 className="text-lg sm:text-xl font-semibold text-[var(--text-primary)] tracking-tight">
+                Why You&apos;re Really Not Getting Responses
+              </h3>
+            </div>
+            <span className="text-xs font-mono text-[var(--text-muted)]">
+              Top {Math.min(3, reportData.straightTalkReasons.length)} real-world blockers
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {reportData.straightTalkReasons.slice(0, 3).map((item, idx) => {
+              const sevStyles = item.severity === 'critical'
+                ? 'border-rose-500/40 bg-rose-500/5'
+                : item.severity === 'high'
+                ? 'border-amber-500/40 bg-amber-500/5'
+                : 'border-sky-500/40 bg-sky-500/5'
+              const pillStyles = item.severity === 'critical'
+                ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
+                : item.severity === 'high'
+                ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30'
+                : 'bg-sky-500/15 text-sky-700 dark:text-sky-400 border-sky-500/30'
+              const badgeStyles = item.severity === 'critical'
+                ? 'text-rose-600 dark:text-rose-400'
+                : item.severity === 'high'
+                ? 'text-amber-600 dark:text-amber-400'
+                : 'text-sky-600 dark:text-sky-400'
+
+              return (
+                <div key={item.id || idx} className={`p-4 rounded-xl border ${sevStyles} flex flex-col justify-between gap-3`}>
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className={`text-[10px] font-mono font-bold uppercase ${badgeStyles}`}>
+                        #{idx + 1} · {item.severity || 'high'}
+                      </span>
+                      {item.proofPill && (
+                        <span className={`text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap ${pillStyles}`}>
+                          {item.proofPill}
+                        </span>
+                      )}
+                    </div>
+                    <h4 className="text-sm font-semibold text-[var(--text-primary)] leading-snug">
+                      {item.title}
+                    </h4>
+                    <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                      {item.explanation}
+                    </p>
+                  </div>
+
+                  {item.nextAction && (
+                    <div className="pt-2.5 border-t border-[var(--border-subtle)] text-xs">
+                      <span className="font-semibold text-[var(--text-primary)]">Next: </span>
+                      <span className="text-[var(--text-secondary)]">{item.nextAction}</span>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Top 3 Prioritized Actions Section */}
       <div className="space-y-3 pt-2">
         <div className="flex items-center justify-between">
