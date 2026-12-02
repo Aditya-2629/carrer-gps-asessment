@@ -13,6 +13,7 @@ import {
   Line,
   Polygon,
   Path,
+  G,
   Image,
   Link,
   StyleSheet,
@@ -555,6 +556,7 @@ export default function CareerReportPdf({ reportData = {} }) {
     : 'Final -> Offer'
 
   const currentPhaseName = `Phase ${currentPhaseId}: ${currentPhaseShort}`
+  const isPhase2Healthy = currentPhaseId >= 2 || numScreenRate >= 5
 
   // Dynamic targets calculated relative to candidate's actual numbers
   const targetCallbackRate = Math.min(25, Math.max(5, Math.ceil(numScreenRate * 1.35)))
@@ -833,6 +835,7 @@ export default function CareerReportPdf({ reportData = {} }) {
   }
 
   // Professional Summary Rewrite
+  const yoe = String(answers.experience || answers.yearsOfExperience || reportData?.experience || '3').replace(/[^\d.]/g, '') || '3'
   const summaryOpt = resumeAgent?.summaryOptimization || reportData?.summary_optimization || {}
 
   const rawRewrittenSummary = summaryOpt.rewrittenSummary || summaryOpt.executiveSummaryRewrite || reportData?.summary_rewrite || ''
@@ -1179,10 +1182,10 @@ export default function CareerReportPdf({ reportData = {} }) {
               const isCurrent = sp.id === currentPhaseId
 
               return (
-                <React.Fragment key={sp.id}>
-                  {isCurrent && (
+                <G key={sp.id}>
+                  {isCurrent ? (
                     <Circle cx={x} cy={14} r={11} fill="none" stroke="#BBF7D0" strokeWidth={1.5} />
-                  )}
+                  ) : null}
                   <Circle
                     cx={x}
                     cy={14}
@@ -1218,7 +1221,7 @@ export default function CareerReportPdf({ reportData = {} }) {
                   >
                     {isCurrent ? 'STUCK HERE' : isCompleted ? 'DONE' : 'PENDING'}
                   </Text>
-                </React.Fragment>
+                </G>
               )
             })}
           </Svg>
@@ -1837,6 +1840,58 @@ export default function CareerReportPdf({ reportData = {} }) {
           </View>
         </View>
 
+        {/* Words & Style + STAR Method Check Summary Card */}
+        {(() => {
+          const wq = reportData?.writingQualityAudit || resumeAgent?.writingQualityAudit || resumeAgent?.dashboard?.writingQualityAudit || reportData?.dashboard?.writingQualityAudit || {}
+          const buzzCount = Number(wq.buzzwordsCount ?? (Array.isArray(wq.buzzwords) ? wq.buzzwords.length : 0))
+          const repCount = Number(wq.repeatedVerbsCount ?? (Array.isArray(wq.repeatedVerbs) ? wq.repeatedVerbs.length : 0))
+          const tenseCount = Number(wq.gerundsCount ?? wq.tenseIssuesCount ?? (Array.isArray(wq.gerundOpeners) ? wq.gerundOpeners.length : 0))
+          const totalBullets = Number(wq.totalBullets ?? (bulletRewrites.length || 0))
+          const starNeedCount = Number(wq.starNeedsWorkCount ?? bulletRewrites.length ?? 0)
+          return (
+            <View style={[styles.card, { marginTop: 4, marginBottom: 4 }]} wrap={false}>
+              <View style={[styles.rowBetween, { marginBottom: 3 }]}>
+                <Text style={{ fontSize: 7.8, fontFamily: 'Helvetica-Bold', color: '#0F172A' }}>
+                  Words &amp; Style + STAR Method Check
+                </Text>
+                <Text style={starNeedCount > 0 ? styles.tagWarn : styles.tagPass}>
+                  {starNeedCount} of {Math.max(starNeedCount, totalBullets)} bullets need STAR
+                </Text>
+              </View>
+              <View style={styles.grid4}>
+                <View style={styles.col4}>
+                  <View style={styles.kpiTile}>
+                    <Text style={styles.kpiTileLabel}>AI Buzzwords</Text>
+                    <Text style={styles.kpiTileVal}>{buzzCount}</Text>
+                    <Text style={styles.kpiTileSub}>{buzzCount === 0 ? 'Clean phrasing' : 'Replace clichés'}</Text>
+                  </View>
+                </View>
+                <View style={styles.col4}>
+                  <View style={styles.kpiTile}>
+                    <Text style={styles.kpiTileLabel}>Repeated Verbs</Text>
+                    <Text style={styles.kpiTileVal}>{repCount}</Text>
+                    <Text style={styles.kpiTileSub}>{repCount === 0 ? 'Good variety' : 'Vary openers'}</Text>
+                  </View>
+                </View>
+                <View style={styles.col4}>
+                  <View style={styles.kpiTile}>
+                    <Text style={styles.kpiTileLabel}>Power Verbs &amp; Tense</Text>
+                    <Text style={styles.kpiTileVal}>{tenseCount}</Text>
+                    <Text style={styles.kpiTileSub}>{tenseCount === 0 ? 'Active tense' : '-ing / tense fixes'}</Text>
+                  </View>
+                </View>
+                <View style={styles.col4}>
+                  <View style={styles.kpiTile}>
+                    <Text style={styles.kpiTileLabel}>STAR Method</Text>
+                    <Text style={styles.kpiTileVal}>{starNeedCount}</Text>
+                    <Text style={styles.kpiTileSub}>Need Situation/Result</Text>
+                  </View>
+                </View>
+              </View>
+            </View>
+          )
+        })()}
+
         {/* ─────────────────────────────────────────────────────────────
             5. SIDE-BY-SIDE BULLET REWRITES
             ───────────────────────────────────────────────────────────── */}
@@ -2163,6 +2218,54 @@ export default function CareerReportPdf({ reportData = {} }) {
             </View>
           </View>
         </View>
+
+        {/* YOE-Matched Open-to-Work Titles & 3 Hiring Manager Searches */}
+        {(() => {
+          const hmSearches = (
+            Array.isArray(reportData?.hiringManagerSearches) && reportData.hiringManagerSearches.length > 0
+              ? reportData.hiringManagerSearches
+              : Array.isArray(linkedinAgent?.hiringManagerSearches) && linkedinAgent.hiringManagerSearches.length > 0
+              ? linkedinAgent.hiringManagerSearches
+              : [
+                  `Hiring ${targetRole}`,
+                  `${targetRole} Manager OR Lead`,
+                  `Talent Acquisition ${targetRole}`,
+                ]
+          ).slice(0, 3)
+
+          const rawTitles = Array.isArray(linkedinAgent?.optimizations?.openToWorkTitles) && linkedinAgent.optimizations.openToWorkTitles.length > 0
+            ? linkedinAgent.optimizations.openToWorkTitles
+            : [targetRole, `${targetRole} Specialist`, `Associate ${targetRole}`]
+
+          return (
+            <View style={styles.grid2} wrap={false}>
+              <View style={styles.col2}>
+                <View style={styles.card}>
+                  <Text style={{ fontSize: 6.8, fontFamily: 'Helvetica-Bold', color: '#15803D', marginBottom: 2 }}>
+                    YOE-MATCHED OPEN-TO-WORK TITLES
+                  </Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3 }}>
+                    {rawTitles.slice(0, 5).map((t, idx) => (
+                      <Text key={idx} style={styles.chipVerified}>{safeStr(t)}</Text>
+                    ))}
+                  </View>
+                </View>
+              </View>
+              <View style={styles.col2}>
+                <View style={styles.card}>
+                  <Text style={{ fontSize: 6.8, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginBottom: 2 }}>
+                    HIRING MANAGER LINKEDIN SEARCHES
+                  </Text>
+                  {hmSearches.map((q, idx) => (
+                    <Text key={idx} style={{ fontSize: 6.5, color: '#334155', marginBottom: 1.5 }}>
+                      {idx + 1}. {safeStr(q)}
+                    </Text>
+                  ))}
+                </View>
+              </View>
+            </View>
+          )
+        })()}
 
         {/* Visual Identity & Crafture Network Card */}
         <View style={styles.grid2} wrap={false}>
