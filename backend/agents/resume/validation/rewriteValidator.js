@@ -29,8 +29,13 @@ const NEW_METRIC_PATTERNS = [
   /\b\d+x\b/gi,
 ]
 
-// Forbidden new claim keywords that should NOT appear unless in source
-export const FORBIDDEN_NEW_CLAIMS = []
+// Forbidden off-domain hallucinated phrases that should NOT appear unless in source
+export const FORBIDDEN_NEW_CLAIMS = [
+  'customer cohorts',
+  'campaign conversion',
+  'batch data ingestion throughput',
+  'analytical hours',
+]
 
 /**
  * Extracts all numeric tokens from a text string.
@@ -229,12 +234,41 @@ export function validateRewrite(
     }
   }
 
-  // 4. Check for forbidden new claims
+  // 4. Check for forbidden off-domain hallucinated phrases
   const lowerCorrected = sanitizedText.toLowerCase()
   const lowerSource = originalText.toLowerCase()
   for (const claim of FORBIDDEN_NEW_CLAIMS) {
     if (lowerCorrected.includes(claim) && !lowerSource.includes(claim)) {
-      violations.push(`[${bulletId}] Forbidden unsupported claim in correctedText: "${claim}"`)
+      violations.push(`[${bulletId}] Forbidden off-domain phrase in correctedText: "${claim}"`)
+      sanitizedText = sanitizedText.replace(new RegExp(`\\s*[,;]?\\s*(?:for|to|across|with)?\\s*${claim.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'gi'), '').trim()
+    }
+  }
+
+  // 5. Enforce past tense on past roles (prevent imperative/present openers like "Review..." or "Work...")
+  if (options.isCurrentRole === false) {
+    const firstWord = sanitizedText.trim().match(/^([A-Za-z]+)/)?.[1] || ''
+    const PAST_TENSE_FIX = {
+      review: 'Reviewed',
+      work: 'Partnered',
+      manage: 'Managed',
+      build: 'Built',
+      develop: 'Developed',
+      create: 'Created',
+      analyze: 'Analyzed',
+      coordinate: 'Coordinated',
+      support: 'Supported',
+      lead: 'Led',
+      design: 'Designed',
+      implement: 'Implemented',
+      maintain: 'Maintained',
+      test: 'Tested',
+      verify: 'Verified',
+      audit: 'Audited',
+    }
+    const mappedPast = PAST_TENSE_FIX[firstWord.toLowerCase()]
+    if (mappedPast) {
+      sanitizedText = sanitizedText.replace(new RegExp(`^${firstWord}\\b`), mappedPast)
+      violations.push(`[${bulletId}] Converted present/imperative opener "${firstWord}" to past tense "${mappedPast}" on past role.`)
     }
   }
 

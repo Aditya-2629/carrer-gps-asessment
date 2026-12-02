@@ -240,6 +240,7 @@ export function buildDeterministicActionPlan({
     resumeJson,
     presentCompany: cleanCompany,
     bulletAudit,
+    variationSeed: options.variationSeed || Date.now(),
   })
 
   const normalizedPriority = normalizeThreeStepPriorityActions(playbookPlan.priorityActions || [], [])
@@ -277,6 +278,7 @@ export async function generateDynamicActionPlan({
   options = {},
 } = {}) {
   const startTime = Date.now()
+  const variationSeed = options.variationSeed || Date.now()
   const presentCompany = options.presentCompany || resumeJson?.experience?.[0]?.company || resumeJson?.experiences?.[0]?.company || 'Recent Role'
   const apps30d = Number(answers.applicationsLast30Days || Math.round((funnelStages.applications90d || 0) / 3) || 0)
   const apps90d = Number(funnelStages.applications90d || apps30d * 3 || 0)
@@ -323,6 +325,7 @@ export async function generateDynamicActionPlan({
     presentCompany,
     options: {
       ...options,
+      variationSeed,
       skillsOnlyUnverified: skillsOnlyList,
       funnelDiagnosis,
       roleBenchmark,
@@ -523,7 +526,7 @@ OUTPUT JSON SCHEMA:
         { role: 'user', content: userPrompt },
       ],
       responseFormat: { type: 'json_object' },
-      temperature: 0.2,
+      temperature: 0.5,
       maxTokens: 3000,
       timeoutMs: options.timeoutMs || 15000,
     })

@@ -742,17 +742,18 @@ function resolveDomainStack(targetRole = '', verifiedSkills = [], missingSkills 
 }
 
 /**
- * Deterministic candidate-hash variant selector so two different candidates
- * get naturally varied plain-English phrasing instead of identical boilerplate.
+ * Per-run randomized variant selector so even the same candidate
+ * re-submitting the exact same resume gets naturally varied plain-English phrasing.
  */
 function pickVariant(variants = [], seed = '') {
   if (!Array.isArray(variants) || variants.length === 0) return '';
-  const str = String(seed || 'crafture');
+  const runEntropy = `${seed || 'crafture'}|${Date.now()}|${Math.random()}`;
   let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = (hash * 31 + str.charCodeAt(i)) >>> 0;
+  for (let i = 0; i < runEntropy.length; i++) {
+    hash = (hash * 31 + runEntropy.charCodeAt(i)) >>> 0;
   }
-  return variants[hash % variants.length];
+  const randomOffset = Math.floor(Math.random() * variants.length);
+  return variants[(hash + randomOffset) % variants.length];
 }
 
 function resolveCandidateAnchors(ctx = {}) {
@@ -1068,7 +1069,7 @@ function buildThreeStepsForDay(phaseKey, dayIdx, domain, yoeTier, isVisa, highEa
     ? ctx.missingSkills.slice(0, 3).join(', ')
     : `${topTool}, ${secondTool}`;
   const anchors = resolveCandidateAnchors(ctx);
-  const seed = `${role}|${anchors.latestCompany}|${ctx.funnelDiagnosis?.totalApps90d || 0}|${ctx.experienceYears || 3}`;
+  const seed = `${role}|${anchors.latestCompany}|${ctx.funnelDiagnosis?.totalApps90d || 0}|${ctx.experienceYears || 3}|${ctx.variationSeed || Date.now()}|${Math.random()}`;
 
   if (phaseKey === 'Phase 1') {
     switch (dayIdx) {
@@ -1731,7 +1732,8 @@ function buildDynamicPlaybookPlan({
   signals = {},
   resumeJson = {},
   presentCompany = '',
-  bulletAudit = []
+  bulletAudit = [],
+  variationSeed = Date.now(),
 } = {}) {
   // 1. Resolve Domain Archetype Stack
   const domain = resolveDomainStack(targetRole, verifiedSkills, missingSkills);
@@ -1770,7 +1772,8 @@ function buildDynamicPlaybookPlan({
     funnelDiagnosis,
     missingSkills,
     skillsOnlyUnverified,
-    verifiedSkills
+    verifiedSkills,
+    variationSeed,
   };
 
   // 4. Assemble Top 3 Prioritized Actions (with 3 concrete bullet points per card)

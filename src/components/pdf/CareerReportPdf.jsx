@@ -501,22 +501,28 @@ export default function CareerReportPdf({ reportData = {} }) {
   const pOutbound = outbound25
   const pInterview = interview25
 
-  // 2. Monthly Funnel Metrics
+  // 2. 90-Day Funnel Metrics
   const answers = reportData?.user_answers || reportData?.answers || {}
   const funnelStages = reportData?.funnel_stages || {}
   const f90 = answers.funnel90d || {}
 
   const apps30d = Number(answers.apps30d || answers.applications_count || 0)
-  const totalAppsMonthly = apps30d > 0
-    ? apps30d
-    : Number(funnelStages.applications30d || funnelStages.applications_count || f90.applications90d || 45)
+  const totalApps90d = Number(
+    funnelStages.applications90d ??
+    f90.applications90d ??
+    answers.applications90d ??
+    (apps30d > 0 ? apps30d * 3 : Number(funnelStages.applications_count || 0))
+  )
 
-  const screens = Number(funnelStages.recruiterScreens ?? f90.recruiterScreens ?? 4)
-  const techs = Number(funnelStages.technicalRounds ?? f90.technicalRounds ?? 1)
-  const finals = Number(funnelStages.finalRounds ?? f90.finalRounds ?? 0)
-  const offers = Number(funnelStages.offers ?? f90.offers ?? 0)
+  const screens = Number(funnelStages.recruiterScreens ?? f90.recruiterScreens ?? answers.recruiterScreens ?? 0)
+  const assessments = Number(funnelStages.assessments ?? f90.assessments ?? answers.assessments ?? 0)
+  const aiInterviews = Number(funnelStages.aiInterviews ?? f90.aiInterviews ?? answers.aiInterviews ?? 0)
+  const screensAndAssessments = screens + assessments + aiInterviews
+  const techs = Number(funnelStages.technicalRounds ?? f90.technicalRounds ?? answers.technicalRounds ?? 0)
+  const finals = Number(funnelStages.finalRounds ?? f90.finalRounds ?? answers.finalRounds ?? 0)
+  const offers = Number(funnelStages.offers ?? f90.offers ?? answers.offers ?? 0)
 
-  const screenRate = totalAppsMonthly > 0 ? ((screens / totalAppsMonthly) * 100).toFixed(1) : '0.0'
+  const screenRate = totalApps90d > 0 ? ((screens / totalApps90d) * 100).toFixed(1) : '0.0'
   const techPassRate = screens > 0 ? ((techs / screens) * 100).toFixed(1) : '0.0'
   const finalPassRate = techs > 0 ? ((finals / techs) * 100).toFixed(1) : '0.0'
   const offerRate = finals > 0 ? ((offers / finals) * 100).toFixed(1) : '0.0'
@@ -525,35 +531,28 @@ export default function CareerReportPdf({ reportData = {} }) {
   const numTechPassRate = Number(techPassRate) || 0
   const numTechFinalRate = Number(finalPassRate) || 0
 
-  // Deterministic Bottleneck State Machine matching backend
-  const isPhase2Healthy = numScreenRate >= 5.0
+  // Deterministic 4-Phase State Machine matching backend (gapless 90-day rules)
   const resolvedPhaseId = Number(
-    reportData?.bottleneckStageId ||
-    reportData?.funnel_stages?.bottleneckStageId ||
-    reportData?.phase?.id ||
-    (offers >= 1
-      ? 6
-      : finals >= 1 && offers === 0
-      ? 5
-      : isPhase2Healthy && numTechPassRate >= 40 && numTechFinalRate < 35 && techs >= 1
+    reportData?.phase?.id ??
+    reportData?.bottleneckStageId ??
+    reportData?.funnel_stages?.bottleneckStageId ??
+    (finals >= 5
       ? 4
-      : isPhase2Healthy && numTechPassRate < 40
+      : (techs > 16 || (techs >= 16 && finals >= 4))
       ? 3
-      : 2)
+      : (screensAndAssessments >= 36 || techs >= 13)
+      ? 2
+      : 1)
   )
 
-  const currentPhaseId = resolvedPhaseId
+  const currentPhaseId = Math.max(1, Math.min(4, resolvedPhaseId))
   const currentPhaseShort = currentPhaseId === 1
-    ? 'Resume Foundation'
+    ? 'Resume -> Screen'
     : currentPhaseId === 2
-    ? 'Screening Velocity'
+    ? 'Screen -> Tech'
     : currentPhaseId === 3
-    ? 'Technical Loops'
-    : currentPhaseId === 4
-    ? 'Final Rounds'
-    : currentPhaseId === 5
-    ? 'Offer Acquisition'
-    : 'Onboarding & BGV'
+    ? 'Tech -> Final'
+    : 'Final -> Offer'
 
   const currentPhaseName = `Phase ${currentPhaseId}: ${currentPhaseShort}`
 
@@ -843,8 +842,10 @@ export default function CareerReportPdf({ reportData = {} }) {
 
   const rewrittenSummary = isGenericSummary
     ? (topCandidateStack
-        ? `Experienced ${targetRole} with direct expertise in ${topCandidateStack}. Proven track record of delivering core deliverables, streamlining workflows, and advancing key initiatives.`
-        : (summaryOpt.currentSummary ? safeStr(summaryOpt.currentSummary) : 'Pending AI Summary Optimization'))
+        ? `Results-focused ${targetRole} with ${yoe}+ years of experience in ${topCandidateStack}, focused on delivering reliable solutions and measurable business outcomes.`
+        : (summaryOpt.currentSummary
+            ? safeStr(summaryOpt.currentSummary)
+            : `Results-focused ${targetRole} with ${yoe}+ years of experience delivering high-impact solutions and collaborating across teams.`))
     : safeStr(rawRewrittenSummary)
 
   const originalSummary = safeStr(
@@ -1012,14 +1013,12 @@ export default function CareerReportPdf({ reportData = {} }) {
       recommendation: 'To maximize visibility without spending hours daily on manual outreach, connect with the Crafture team to activate Crafture Network -- our automated LinkedIn networking agent that manages daily connection requests and engagement limits safely.',
     }
 
-  // Stepper 6 Phases
+  // Stepper 4 Phases
   const stepperPhases = [
-    { id: 1, name: '1. Resume', short: 'Resume' },
-    { id: 2, name: '2. Screening', short: 'Screen' },
-    { id: 3, name: '3. Technical', short: 'Technical' },
-    { id: 4, name: '4. Final', short: 'Final' },
-    { id: 5, name: '5. Offer', short: 'Offer' },
-    { id: 6, name: '6. Joining', short: 'Joining' },
+    { id: 1, name: '1. Resume -> Screen', short: 'Resume -> Screen' },
+    { id: 2, name: '2. Screen -> Tech', short: 'Screen -> Tech' },
+    { id: 3, name: '3. Tech -> Final', short: 'Tech -> Final' },
+    { id: 4, name: '4. Final -> Offer', short: 'Final -> Offer' },
   ]
 
   return (
@@ -1149,17 +1148,17 @@ export default function CareerReportPdf({ reportData = {} }) {
           </View>
         </View>
 
-        {/* 6-Phase Hiring Journey Stepper */}
+        {/* 4-Phase Hiring Journey Stepper */}
         <View style={styles.sectionTitleRow} minPresenceAhead={90} wrap={false}>
-          <Text style={styles.sectionTitle}>6-Phase Candidate Hiring Journey Stepper</Text>
+          <Text style={styles.sectionTitle}>4-Phase Candidate Hiring Journey Stepper</Text>
           <Text style={styles.sectionTag}>ACTIVE PIPELINE TRACK</Text>
         </View>
 
         <View style={styles.card} wrap={false}>
           <Svg width="480" height="44" viewBox="0 0 480 44">
-            {[0, 1, 2, 3, 4].map((i) => {
-              const x1 = 36 + i * 84 + 11
-              const x2 = 36 + (i + 1) * 84 - 11
+            {[0, 1, 2].map((i) => {
+              const x1 = 60 + i * 120 + 11
+              const x2 = 60 + (i + 1) * 120 - 11
               const isPast = (i + 1) < currentPhaseId
               return (
                 <Line
@@ -1175,7 +1174,7 @@ export default function CareerReportPdf({ reportData = {} }) {
             })}
 
             {stepperPhases.map((sp, idx) => {
-              const x = 36 + idx * 84
+              const x = 60 + idx * 120
               const isCompleted = sp.id < currentPhaseId
               const isCurrent = sp.id === currentPhaseId
 
@@ -1381,19 +1380,19 @@ export default function CareerReportPdf({ reportData = {} }) {
           </View>
         </View>
 
-        {/* Monthly Funnel Outcomes & Conversion Velocity */}
+        {/* 90-Day Job Search Funnel & Conversion Velocity */}
         <View style={styles.sectionTitleRow} minPresenceAhead={90} wrap={false}>
-          <Text style={styles.sectionTitle}>Monthly Funnel Outcomes & Proportional Flow</Text>
+          <Text style={styles.sectionTitle}>90-Day Job Search Funnel &amp; Proportional Flow</Text>
           <Text style={styles.sectionTag}>STAGE METRICS</Text>
         </View>
 
         <View style={styles.card} wrap={false}>
           <View style={[styles.rowBetween, { marginBottom: 4 }]}>
             <Text style={{ fontSize: 8.5, fontFamily: 'Helvetica-Bold', color: '#0F172A' }}>
-              Monthly Pipeline: {formatNum(totalAppsMonthly)} Applications Sent
+              90-Day Pipeline: {formatNum(totalApps90d)} Applications Sent
             </Text>
             <Text style={{ fontSize: 7.2, color: '#64748B' }}>
-              Screen Callback: <Text style={{ fontFamily: 'Helvetica-Bold', color: Number(screenRate) < 5 ? '#DC2626' : '#16A34A' }}>{screenRate}%</Text> (Target: {'>='} 5.0%)
+              Screen Callback: <Text style={{ fontFamily: 'Helvetica-Bold', color: Number(screenRate) < 5 ? '#DC2626' : '#16A34A' }}>{screenRate}%</Text>
             </Text>
           </View>
 
@@ -1402,8 +1401,8 @@ export default function CareerReportPdf({ reportData = {} }) {
             <View style={styles.col4}>
               <View style={styles.kpiTile}>
                 <Text style={styles.kpiTileLabel}>Applications</Text>
-                <Text style={styles.kpiTileVal}>{formatNum(totalAppsMonthly)}</Text>
-                <Text style={styles.kpiTileSub}>sent / month</Text>
+                <Text style={styles.kpiTileVal}>{formatNum(totalApps90d)}</Text>
+                <Text style={styles.kpiTileSub}>sent in 90 days</Text>
               </View>
             </View>
             <View style={styles.col4}>
@@ -1438,7 +1437,7 @@ export default function CareerReportPdf({ reportData = {} }) {
                   100% Volume
                 </Text>
                 <Text style={{ fontSize: 8.5, fontFamily: 'Courier-Bold', color: '#0F172A', marginTop: 1 }}>
-                  {formatNum(totalAppsMonthly)}
+                  {formatNum(totalApps90d)}
                 </Text>
                 <Text style={{ fontSize: 5.8, color: '#64748B' }}>Applications</Text>
               </View>

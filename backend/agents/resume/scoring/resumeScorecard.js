@@ -1053,7 +1053,29 @@ export function computeScorecard({
 
   // Cap overall score gracefully: worst core category + 45 (minimum 5, maximum 100)
   overall = Math.min(overall, Math.max(worstCoreCategory + 45, 80))
-  const score = clamp(round(overall), 5, 100)
+
+  // Compute honest Market Match % from proven vs missing target skills (never clamp to 100% when skills are missing)
+  const provenCount = Array.isArray(keywordAlignment?.evidencedInWork) ? keywordAlignment.evidencedInWork.length : 0
+  const missingTargetCount = Array.isArray(keywordAlignment?.missingMarketSkillsRanked)
+    ? keywordAlignment.missingMarketSkillsRanked.length
+    : (Array.isArray(keywordAlignment?.missingFromResume) ? keywordAlignment.missingFromResume.length : 0)
+  const skillsOnlyCount = Array.isArray(keywordAlignment?.skillsOnlyUnverified) ? keywordAlignment.skillsOnlyUnverified.length : 0
+
+  let marketMatchPct = keywordAlignment?.matchRate ?? keywordAlignment?.marketMatchPct ?? 70
+  if (provenCount + missingTargetCount > 0) {
+    const rawPct = Math.round((provenCount / Math.max(1, provenCount + missingTargetCount)) * 100)
+    const skillsOnlyPenalty = skillsOnlyCount > 5 ? Math.min(15, (skillsOnlyCount - 5) * 2) : 0
+    marketMatchPct = Math.max(5, rawPct - skillsOnlyPenalty)
+    if (missingTargetCount > 0) {
+      marketMatchPct = Math.min(95, marketMatchPct)
+    }
+  }
+
+  let score = clamp(round(overall), 5, 100)
+  // Hard-cap resume score when 10+ target keywords are missing or marketMatchPct < 65%
+  if (missingTargetCount >= 10 || marketMatchPct < 65) {
+    score = Math.min(score, 74)
+  }
   const { grade, label } = gradeFor(score)
 
   const grades = {}
@@ -1317,6 +1339,8 @@ export function computeScorecard({
     helpingSummary,
     keywordAlignment: {
       ...keywordAlignment,
+      marketMatchPct,
+      matchRate: marketMatchPct,
       missingMarketSkillsRanked: keywordAlignment?.missingMarketSkillsRanked || [], // Full uncapped list
     },
     summary: {

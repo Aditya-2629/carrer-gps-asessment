@@ -1256,8 +1256,30 @@ export async function generateReportBundle(params = {}, options = {}) {
   }
 
   // Enforce Single Source of Truth for Health Score: overallScore = resume25 + linkedin25 + outbound25 + interview25
-  const resumeScore100 = Number(report.resume_agent?.dashboard?.score ?? triage?.deterministicScores?.overall ?? 72)
-  const resume25 = Math.max(0, Math.min(25, Math.round((resumeScore100 / 100) * 25)))
+  const ka = report.resume_agent?.dashboard?.keywordAlignment || report.resume_agent?.keywordAlignment || {}
+  const provenCount = Array.isArray(ka.evidencedInWork) ? ka.evidencedInWork.length : 0
+  const missingTargetCount = Array.isArray(ka.missingMarketSkillsRanked)
+    ? ka.missingMarketSkillsRanked.length
+    : (Array.isArray(ka.missingFromResume) ? ka.missingFromResume.length : 0)
+  const skillsOnlyCount = Array.isArray(ka.skillsOnlyUnverified) ? ka.skillsOnlyUnverified.length : 0
+
+  let computedMarketMatchPct = ka.marketMatchPct ?? triage?.deterministicScores?.marketAlignment ?? 70
+  if (provenCount + missingTargetCount > 0) {
+    const rawPct = Math.round((provenCount / Math.max(1, provenCount + missingTargetCount)) * 100)
+    const skillsOnlyPenalty = skillsOnlyCount > 5 ? Math.min(15, (skillsOnlyCount - 5) * 2) : 0
+    computedMarketMatchPct = Math.max(5, rawPct - skillsOnlyPenalty)
+    if (missingTargetCount > 0) {
+      computedMarketMatchPct = Math.min(95, computedMarketMatchPct)
+    }
+  }
+
+  let resumeScore100 = Number(report.resume_agent?.dashboard?.score ?? triage?.deterministicScores?.overall ?? 72)
+  if (missingTargetCount >= 10 || computedMarketMatchPct < 65) {
+    resumeScore100 = Math.min(resumeScore100, 74)
+  }
+  const resume25 = (missingTargetCount >= 10 || computedMarketMatchPct < 65)
+    ? Math.min(18, Math.max(0, Math.round((resumeScore100 / 100) * 25)))
+    : Math.max(0, Math.min(25, Math.round((resumeScore100 / 100) * 25)))
 
   const liScore100 = Number(report.linkedin_agent?.score ?? 68)
   const linkedin25 = Math.max(0, Math.min(25, Math.round((liScore100 / 100) * 25)))
@@ -1285,7 +1307,7 @@ export async function generateReportBundle(params = {}, options = {}) {
     linkedin25,
     outbound25,
     interview25,
-    marketAlignment: triage?.deterministicScores?.marketAlignment ?? 76,
+    marketAlignment: computedMarketMatchPct,
     impactAndMetrics: triage?.deterministicScores?.impactAndMetrics ?? 62,
     atsCompatibility: triage?.deterministicScores?.atsCompatibility ?? 88,
   }
