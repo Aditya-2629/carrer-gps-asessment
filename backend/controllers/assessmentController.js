@@ -515,11 +515,20 @@ export const saveAnswers = async (req, res) => {
       }
 
       // 1. If ResumeAgent has already parsed the uploaded file into canonicalResume,
-      // map canonicalResume directly to user.resumeJson in 0ms (0 LLM calls)!
-      if (precomputed && (precomputed.candidate || precomputed.experience || precomputed.experiences || precomputed.skills)) {
+      // reject stale/corrupted precomputed data (stemmed words or truncated roles) before reusing
+      const precomputedStr = precomputed ? JSON.stringify(precomputed) : ''
+      const precomputedExps = precomputed?.experience || precomputed?.experiences || []
+      const hasCorruptPrecomputed =
+        /\b(?:Examin|Replac|Compar|Investigat)\b/.test(precomputedStr) ||
+        (Array.isArray(precomputedExps) && precomputedExps.some((e) => !Array.isArray(e?.bullets) || e.bullets.length === 0))
+
+      if (precomputed && !hasCorruptPrecomputed && (precomputed.candidate || precomputed.experience || precomputed.experiences || precomputed.skills)) {
         console.log(`[AssessmentController] Reusing precomputed canonicalResume for ${req.file.originalname} (0ms mapping, 0 LLM calls)`)
         user.resumeJson = mapCanonicalResumeToResumeJson(precomputed)
       } else {
+        if (hasCorruptPrecomputed) {
+          console.log(`[AssessmentController] Bypassed stale/stemmed precomputed canonicalResume for ${req.file.originalname}; re-parsing buffer cleanly`)
+        }
         // Deterministic parse via ResumeAgent.prepareCanonicalContext (0 LLM calls, ~50ms)
         try {
           const targetRole = answers.targetRole || answers.role || ''

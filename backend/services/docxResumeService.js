@@ -65,7 +65,7 @@ import {
  */
 const PAGE_CONFIG = {
   letter: { width: 12240, height: 15840 },
-  marginNormal: { top: 720, bottom: 720, left: 720, right: 720 }, // 0.5in executive margins
+  marginNormal: { top: 648, bottom: 648, left: 648, right: 648 }, // 0.45in executive margins
   marginTight: { top: 540, bottom: 540, left: 600, right: 600 },
 }
 
@@ -391,7 +391,7 @@ function buildSelectiveBoldRuns(text, candidateSkills = [], bodySize = 20) {
 
 function buildDocxModel(sanitizedResume = {}, config = {}) {
   const margin = config.tightMargin ? PAGE_CONFIG.marginTight : PAGE_CONFIG.marginNormal
-  const bodySize = config.tightFont ? 19 : 20 // 9.5pt tight, 10pt normal
+  const bodySize = config.tightFont ? 19 : 19 // 9.5pt crisp executive body text
 
   const candidateName = decodeHtmlEntities(
     sanitizedResume.candidate_name ||
@@ -526,6 +526,8 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
       // Line 1: Job Title \t Date Range
       children.push(
         new Paragraph({
+          keepLines: true,
+          keepNext: true,
           spacing: { before: config.tightSpacing ? 80 : 120, after: 15 },
           tabStops: [{ type: TabStopType.RIGHT, position: RIGHT_TAB_POS }],
           children: line1Runs,
@@ -537,7 +539,9 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
       if (companyMeta) {
         children.push(
           new Paragraph({
-            spacing: { before: 0, after: 55 },
+            keepLines: true,
+            keepNext: true,
+            spacing: { before: 0, after: 45 },
             children: [
               new TextRun({ text: companyMeta, bold: true, italics: true, size: 20, font: 'Times New Roman', color: '222222' }), // 10pt Bold+Italic #222222
             ],
@@ -552,7 +556,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
         children.push(
           new Paragraph({
             bullet: { level: 0 },
-            spacing: { before: 0, after: config.tightSpacing ? 30 : 45 },
+            spacing: { before: 0, after: config.tightSpacing ? 40 : 50 },
             indent: { left: 288, hanging: 216 },
             children: buildSelectiveBoldRuns(b, allAtomicSkills, bodySize),
           })
@@ -587,6 +591,8 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
 
       children.push(
         new Paragraph({
+          keepLines: true,
+          keepNext: true,
           spacing: { before: config.tightSpacing ? 50 : 80, after: 25 },
           tabStops: [{ type: TabStopType.RIGHT, position: RIGHT_TAB_POS }],
           children: headerRuns,
@@ -710,6 +716,8 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
 
       children.push(
         new Paragraph({
+          keepLines: true,
+          keepNext: true,
           spacing: { before: 0, after: 12 },
           tabStops: [{ type: TabStopType.RIGHT, position: RIGHT_TAB_POS }],
           children: line1Runs,
@@ -761,7 +769,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
       default: {
         document: {
           run: { font: 'Times New Roman', size: bodySize, color: '222222' },
-          paragraph: { spacing: { line: 240 } },
+          paragraph: { spacing: { line: 259 } }, // 1.08 line height
         },
       },
     },
