@@ -954,6 +954,9 @@ export default function CareerReportPdf({ reportData = {} }) {
         critique: b.critique || b.issue || b.reason || null,
         metricOpportunities: Array.isArray(b.metricOpportunities) ? b.metricOpportunities : [],
         metricNote: b.metricNote || null,
+        addedMetrics: Array.isArray(b.addedMetrics) ? b.addedMetrics : [],
+        addedKeywords: Array.isArray(b.addedKeywords) ? b.addedKeywords : [],
+        focusNote: b.focusNote || b.whyItWorks || b.why || null,
         evidenceStatus: b.evidenceStatus || null,
         confirmedMetric: b.confirmedMetric || null,
       })
@@ -1968,11 +1971,23 @@ export default function CareerReportPdf({ reportData = {} }) {
                     </Text>
                   )}
                   <Text style={{ fontSize: 6.8, color: '#166534' }}>
-                    <Text style={{ fontFamily: 'Helvetica-Bold', color: '#14532D' }}>Why it works: </Text>
-                    {safeStr(b.whyItWorks || b.why || 'Restructures task description into verified STAR Method format: Situation/Task + Action + Measurable Result.')}
+                    <Text style={{ fontFamily: 'Helvetica-Bold', color: '#14532D' }}>Focus: </Text>
+                    {safeStr(b.focusNote || b.whyItWorks || b.why || 'Restructures task description into verified STAR Method format: Situation/Task + Action + Measurable Result.')}
                   </Text>
+                  {Array.isArray(b.addedMetrics) && b.addedMetrics.length > 0 ? (
+                    <Text style={{ fontSize: 6.3, color: '#B45309', marginTop: 1.5 }}>
+                      <Text style={{ fontFamily: 'Helvetica-Bold' }}>Added Metrics (Verify): </Text>
+                      {b.addedMetrics.map(safeStr).join(' • ')}
+                    </Text>
+                  ) : null}
+                  {Array.isArray(b.addedKeywords) && b.addedKeywords.length > 0 ? (
+                    <Text style={{ fontSize: 6.3, color: '#15803D', marginTop: 1 }}>
+                      <Text style={{ fontFamily: 'Helvetica-Bold' }}>Added Keywords: </Text>
+                      {b.addedKeywords.map(safeStr).join(' • ')}
+                    </Text>
+                  ) : null}
                   {b.metricNote ? (
-                    <Text style={{ fontSize: 6.3, color: '#B45309', marginTop: 1 }}>
+                    <Text style={{ fontSize: 6.2, color: '#64748B', marginTop: 1 }}>
                       Note: {safeStr(b.metricNote)}
                     </Text>
                   ) : null}

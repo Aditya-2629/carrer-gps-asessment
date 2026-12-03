@@ -269,6 +269,9 @@ export default function ResumeBulletAudit({
           evidenceStatus: override?.evidenceStatus || item.evidenceStatus || null,
           confirmedMetric: override?.confirmedMetric || item.confirmedMetric || null,
           whyItWorks: override?.whyItWorks || item.whyItWorks || '',
+          addedMetrics: Array.isArray(item.addedMetrics) ? item.addedMetrics : [],
+          addedKeywords: Array.isArray(item.addedKeywords) ? item.addedKeywords : [],
+          focusNote: item.focusNote || override?.whyItWorks || item.whyItWorks || '',
           severity,
           verdict,
           fivePartFlags,
@@ -287,6 +290,9 @@ export default function ResumeBulletAudit({
         isResponsibilityOnly,
         impactScore: item.impactScore,
         whyItWorks: override?.whyItWorks || item.whyItWorks || item.why || linkedIssue?.whyItMatters || '',
+        addedMetrics: Array.isArray(item.addedMetrics) ? item.addedMetrics : [],
+        addedKeywords: Array.isArray(item.addedKeywords) ? item.addedKeywords : [],
+        focusNote: item.focusNote || override?.whyItWorks || item.whyItWorks || item.why || '',
         evidenceStatus: override?.evidenceStatus || item.evidenceStatus || linkedIssue?.evidenceStatus || null,
         confirmedMetric: override?.confirmedMetric || item.confirmedMetric || linkedIssue?.confirmedMetric || null,
         metricOpportunities:
@@ -687,6 +693,101 @@ export default function ResumeBulletAudit({
                               readOnly={true}
                               title="Before → After Word Diff"
                             />
+
+                            {/* Highlighted AFTER Bullet + What We Added Callout */}
+                            {(() => {
+                              const metrics = Array.isArray(item.addedMetrics) ? item.addedMetrics.filter(Boolean) : []
+                              const keywords = Array.isArray(item.addedKeywords) ? item.addedKeywords.filter(Boolean) : []
+                              const focus = item.focusNote || item.whyItWorks || ''
+                              if (metrics.length === 0 && keywords.length === 0 && !focus) return null
+
+                              const tokens = [
+                                ...metrics.map((m) => ({ text: m, kind: 'metric' })),
+                                ...keywords.map((k) => ({ text: k, kind: 'keyword' })),
+                              ].sort((a, b) => b.text.length - a.text.length)
+
+                              let segments = [{ str: item.rewritten, kind: null }]
+                              for (const tok of tokens) {
+                                const nextSegments = []
+                                const escaped = tok.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+                                const re = new RegExp(`(${escaped})`, 'gi')
+                                for (const seg of segments) {
+                                  if (seg.kind) {
+                                    nextSegments.push(seg)
+                                    continue
+                                  }
+                                  const parts = seg.str.split(re)
+                                  for (const p of parts) {
+                                    if (!p) continue
+                                    if (p.toLowerCase() === tok.text.toLowerCase()) {
+                                      nextSegments.push({ str: p, kind: tok.kind })
+                                    } else {
+                                      nextSegments.push({ str: p, kind: null })
+                                    }
+                                  }
+                                }
+                                segments = nextSegments
+                              }
+
+                              return (
+                                <div className="space-y-2.5 pt-2 border-t border-[var(--border-subtle)]">
+                                  {(metrics.length > 0 || keywords.length > 0) && (
+                                    <div className="p-2.5 rounded-lg bg-emerald-500/5 border border-emerald-500/20 text-xs text-[var(--text-primary)] leading-relaxed">
+                                      <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-700 dark:text-emerald-400 block mb-1 font-semibold">
+                                        Highlighted Rewritten Bullet (Ready to Copy):
+                                      </span>
+                                      {segments.map((seg, sIdx) =>
+                                        seg.kind === 'metric' ? (
+                                          <mark key={sIdx} className="bg-amber-500/20 text-amber-800 dark:text-amber-300 px-1 rounded font-semibold">
+                                            {seg.str}
+                                          </mark>
+                                        ) : seg.kind === 'keyword' ? (
+                                          <mark key={sIdx} className="bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 underline decoration-emerald-500/70 underline-offset-2 px-1 rounded font-semibold">
+                                            {seg.str}
+                                          </mark>
+                                        ) : (
+                                          <span key={sIdx}>{seg.str}</span>
+                                        )
+                                      )}
+                                    </div>
+                                  )}
+
+                                  <div className="p-2.5 rounded-lg bg-[var(--surface-base)] border border-[var(--border-default)] text-xs space-y-1.5">
+                                    <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] font-semibold block">
+                                      What We Added (Verify Before Sending)
+                                    </span>
+                                    {metrics.length > 0 && (
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="font-semibold text-amber-700 dark:text-amber-400">Added Metrics:</span>
+                                        {metrics.map((m, mIdx) => (
+                                          <span key={mIdx} className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">
+                                            {m}
+                                          </span>
+                                        ))}
+                                        <span className="text-[11px] text-[var(--text-muted)]">Confirm or adjust with your exact number</span>
+                                      </div>
+                                    )}
+                                    {keywords.length > 0 && (
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="font-semibold text-emerald-700 dark:text-emerald-400">Added Keywords:</span>
+                                        {keywords.map((k, kIdx) => (
+                                          <span key={kIdx} className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30">
+                                            {k}
+                                          </span>
+                                        ))}
+                                        <span className="text-[11px] text-[var(--text-muted)]">Keep only if you used this here</span>
+                                      </div>
+                                    )}
+                                    {focus && (
+                                      <p className="text-[11px] text-[var(--text-secondary)]">
+                                        <span className="font-semibold text-[var(--text-primary)]">Focus: </span>
+                                        {focus}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+                              )
+                            })()}
                           </div>
                         ) : !isHelping ? (
                           <div className="p-3 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] text-xs text-[var(--text-secondary)] flex items-center justify-between">

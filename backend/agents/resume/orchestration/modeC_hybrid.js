@@ -1802,12 +1802,16 @@ export async function executeModeC({
                 if (!validExistingRewrites.has(fb.bulletId) && fb.rewritten) {
                   parsedForValidation.bulletRewrites.push({
                     bulletId: fb.bulletId,
+                    roleTitle: fb.roleTitle,
+                    company: fb.company,
                     original: fb.original,
                     rewrittenText: fb.rewritten,
                     readyToUseRewrite: fb.rewritten,
+                    addedMetrics: Array.isArray(fb.addedMetrics) ? fb.addedMetrics : [],
+                    addedKeywords: Array.isArray(fb.addedKeywords) ? fb.addedKeywords : [],
+                    focusNote: fb.focusNote || fb.whyItWorks || '',
                     metricNote: fb.metricNote || null,
-                    whyItWorks: fb.whyItWorks,
-                    preservedOriginalMetric: fb.preservedOriginalMetric,
+                    whyItWorks: fb.focusNote || fb.whyItWorks,
                   })
                   validExistingRewrites.add(fb.bulletId)
                 }

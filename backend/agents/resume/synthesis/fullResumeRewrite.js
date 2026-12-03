@@ -4,13 +4,45 @@
  * Rewrites/polishes ALL bullets across every role and project (zero truncation)
  * using full resume context (detectedDomain, targetRole, verifiedYoe, missingRelevantSkills).
  * Preserves already-quantified bullets and upgrades weak/unquantified bullets with
- * domain-authentic STAR phrasing + metricNote (zero [Add metric] brackets).
+ * domain-authentic STAR phrasing + addedMetrics, addedKeywords, and focusNote.
  */
 
 import { llmGateway } from '../../../ai/gateway/llmGateway.js'
 import { ResumeAgentValidator } from '../resumeAgent.validator.js'
 
 const METRIC_NOTE_DEFAULT = 'Verify or adjust this metric with your exact numbers before sending.'
+
+export function extractAddedMetrics(original = '', rewritten = '') {
+  if (!rewritten || typeof rewritten !== 'string') return []
+  const origLower = (original || '').toLowerCase()
+  const metricMatches = rewritten.match(
+    /(?:\$[\d,.]+[kmb]?|\b\d+(?:\.\d+)?%|\b\d+\+?\s*(?:UAT\s+defects?|defects?|bugs?|release\s+cycles?|cycles?|claims?|providers?|clinics?|reports?|dashboards?|stakeholders?|teams?|hours?|hrs?|days?|weeks?|months?|records?|rows?|queries|pipelines?|workflows?|k\b|m\b))/gi
+  ) || []
+  const unique = []
+  for (const m of metricMatches) {
+    const clean = m.trim()
+    if (clean && !origLower.includes(clean.toLowerCase()) && !unique.includes(clean)) {
+      unique.push(clean)
+    }
+  }
+  return unique
+}
+
+export function extractAddedKeywords(original = '', rewritten = '', candidateKeywords = []) {
+  if (!rewritten || typeof rewritten !== 'string' || !Array.isArray(candidateKeywords)) return []
+  const origLower = (original || '').toLowerCase()
+  const rwLower = rewritten.toLowerCase()
+  const added = []
+  for (const kw of candidateKeywords) {
+    const k = typeof kw === 'string' ? kw.trim() : (kw?.keyword || kw?.name || '').trim()
+    if (!k || k.length < 2) continue
+    const kLower = k.toLowerCase()
+    if (rwLower.includes(kLower) && !origLower.includes(kLower) && !added.includes(k)) {
+      added.push(k)
+    }
+  }
+  return added
+}
 
 export function buildFullResumeRewritePrompt({
   canonicalResume = {},
@@ -27,14 +59,14 @@ export function buildFullResumeRewritePrompt({
   const bulletItems = []
   exps.forEach((exp, eIdx) => {
     const company = exp?.company || exp?.employer || `Company ${eIdx + 1}`
-    const role = exp?.role || exp?.title || targetRole
+    const roleTitle = exp?.role || exp?.title || targetRole
     const dates = exp?.dates || `${exp?.startDate || ''} - ${exp?.endDate || ''}`
     const isCurrent = Boolean(exp?.isCurrent || /present|current|now/i.test(dates))
     ;(exp?.bullets || []).forEach((b, bIdx) => {
       const text = typeof b === 'string' ? b : (b?.text || b?.original || '')
       if (!text.trim()) return
       const bulletId = (typeof b === 'object' && b?.id) ? b.id : `exp_${eIdx}_b${bIdx}`
-      bulletItems.push({ bulletId, section: 'experience', company, role, dates, isCurrentRole: isCurrent, text: text.trim() })
+      bulletItems.push({ bulletId, section: 'experience', company, roleTitle, dates, isCurrentRole: isCurrent, text: text.trim() })
     })
   })
 
@@ -44,7 +76,7 @@ export function buildFullResumeRewritePrompt({
       const text = typeof b === 'string' ? b : (b?.text || b?.original || '')
       if (!text.trim()) return
       const bulletId = (typeof b === 'object' && b?.id) ? b.id : `proj_${pIdx}_b${bIdx}`
-      bulletItems.push({ bulletId, section: 'projects', company: title, role: 'Project', dates: proj?.dates || '', isCurrentRole: false, text: text.trim() })
+      bulletItems.push({ bulletId, section: 'projects', company: title, roleTitle: 'Project', dates: proj?.dates || '', isCurrentRole: false, text: text.trim() })
     })
   })
 
@@ -59,12 +91,16 @@ Your task is to polish and upgrade EVERY bullet in the candidate's resume withou
 
 STRICT RULES:
 1. PRESERVE ALL ALREADY-QUANTIFIED BULLETS: If a bullet already has real numbers/metrics (e.g., 35%, $1.5M, 20 hours, three days), keep those exact verified numbers intact and only tighten wording/STAR flow if needed.
-2. UPGRADE EVERY WEAK/UNQUANTIFIED BULLET DYNAMICALLY: Rewrite in crisp STAR format with realistic, domain-authentic, interview-defensible metrics & outcomes tailored strictly to that exact bullet's industry and task (e.g., Healthcare Claims UAT -> "triaged 40+ defects across 3 release cycles", never generic marketing or batch-ingestion claims).
+2. UPGRADE EVERY WEAK/UNQUANTIFIED BULLET DYNAMICALLY: Rewrite in crisp STAR format with realistic, domain-authentic, interview-defensible metrics & outcomes tailored strictly to that exact bullet's industry and task (e.g., Healthcare Claims UAT -> "triaged 40+ UAT defects across 3 release cycles", never generic marketing or batch-ingestion claims).
 3. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with strong past-tense verbs (Partnered with, Reviewed, Spearheaded, Automated, Streamlined). Never output "Automate partner with..." or present-tense verbs on past jobs.
-4. ZERO BRACKET PLACEHOLDERS: Never output "[Add metric]", "[ADD: ...]", or "[X%]" inside the rewritten bullet text. Instead, include "metricNote": "${METRIC_NOTE_DEFAULT}" when a realistic metric is suggested.
+4. ZERO BRACKET PLACEHOLDERS: Never output "[Add metric]", "[ADD: ...]", or "[X%]" inside the rewritten bullet text.
 5. YOE SINGLE SOURCE OF TRUTH: Use "${verifiedYoe}" in rewrittenSummary. NEVER substitute a different years-of-experience number.
 6. NEVER TRUNCATE: Return an entry in "bullets" for EVERY bulletId provided.
-7. CATEGORIZE SKILLS: Group the candidate's skills (plus only genuinely relevant missing skills if natural) into clean categories (e.g., "Business Analysis", "Healthcare Payer", "Data & Reporting", "Tools & Governance").
+7. SPOTLIGHT WHAT CHANGED: For each bullet, populate:
+   - "addedMetrics": exact metric phrases newly added (e.g. ["40+ UAT defects", "3 release cycles"]) or [] if original already had metrics.
+   - "addedKeywords": exact target keywords naturally woven into this bullet (e.g. ["Requirements traceability"]) or [].
+   - "focusNote": 1-line simple English note explaining what changed and why it helps.
+8. CATEGORIZE SKILLS: Group the candidate's skills (plus only genuinely relevant missing skills if natural) into clean categories (e.g., "Business Analysis", "Healthcare Payer", "Data & Reporting", "Tools & Governance").
 
 Return ONLY valid JSON matching:
 {
@@ -73,11 +109,13 @@ Return ONLY valid JSON matching:
   "bullets": [
     {
       "bulletId": "string",
+      "roleTitle": "string",
+      "company": "string",
       "original": "string",
       "rewritten": "string",
-      "preservedOriginalMetric": boolean,
-      "metricNote": "string or null",
-      "whyItWorks": "string"
+      "addedMetrics": ["string"],
+      "addedKeywords": ["string"],
+      "focusNote": "string"
     }
   ]
 }`
@@ -107,7 +145,7 @@ export async function runFullResumeRewritePass({
   detectedDomain = 'General',
   verifiedYoe = '5+ years',
   missingRelevantSkills = [],
-  model = 'gemini-2.5-flash',
+  model = 'google/gemini-2.5-flash',
   signal = null,
 } = {}) {
   const { bulletItems, messages } = buildFullResumeRewritePrompt({
@@ -120,11 +158,15 @@ export async function runFullResumeRewritePass({
 
   if (bulletItems.length === 0) return null
 
+  const metaById = new Map(bulletItems.map((b) => [b.bulletId, b]))
+
   try {
     const res = await llmGateway.generate({
       purpose: 'full_resume_rewrite',
       messages,
       model,
+      preferredProvider: 'openrouter',
+      excludeProvider: 'groq',
       responseFormat: 'json_object',
       temperature: 0.2,
       maxTokens: 8192,
@@ -139,14 +181,32 @@ export async function runFullResumeRewritePass({
       : '')
 
     const bullets = Array.isArray(parsed.bullets)
-      ? parsed.bullets.map((b) => ({
-          bulletId: b.bulletId,
-          original: b.original,
-          rewritten: cleanBrackets(b.rewritten || b.original),
-          preservedOriginalMetric: Boolean(b.preservedOriginalMetric),
-          metricNote: b.metricNote || (b.preservedOriginalMetric ? null : METRIC_NOTE_DEFAULT),
-          whyItWorks: b.whyItWorks || 'Upgraded into crisp STAR format with domain-authentic impact.',
-        }))
+      ? parsed.bullets.map((b) => {
+          const meta = metaById.get(b.bulletId) || {}
+          const original = b.original || meta.text || ''
+          const rewritten = cleanBrackets(b.rewritten || original)
+          const addedMetrics = Array.isArray(b.addedMetrics) && b.addedMetrics.length > 0
+            ? b.addedMetrics.map((m) => String(m).trim()).filter(Boolean)
+            : extractAddedMetrics(original, rewritten)
+          const addedKeywords = Array.isArray(b.addedKeywords) && b.addedKeywords.length > 0
+            ? b.addedKeywords.map((k) => String(k).trim()).filter(Boolean)
+            : extractAddedKeywords(original, rewritten, missingRelevantSkills)
+          const focusNote = String(
+            b.focusNote || b.whyItWorks || 'Upgraded into crisp past-tense STAR format with domain-authentic impact.'
+          ).trim()
+          return {
+            bulletId: b.bulletId,
+            roleTitle: b.roleTitle || meta.roleTitle || targetRole,
+            company: b.company || meta.company || '',
+            original,
+            rewritten,
+            addedMetrics,
+            addedKeywords,
+            focusNote,
+            metricNote: addedMetrics.length > 0 ? METRIC_NOTE_DEFAULT : null,
+            whyItWorks: focusNote,
+          }
+        })
       : []
 
     return {
@@ -165,4 +225,6 @@ export async function runFullResumeRewritePass({
 export default {
   buildFullResumeRewritePrompt,
   runFullResumeRewritePass,
+  extractAddedMetrics,
+  extractAddedKeywords,
 }

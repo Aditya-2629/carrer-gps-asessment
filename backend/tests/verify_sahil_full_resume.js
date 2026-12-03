@@ -5,6 +5,9 @@ import { computeKeywordAlignment } from '../agents/resume/market/keywordAlignmen
 import { buildFivePartPlaybookRewrite, generateDeterministicRewrite } from '../agents/resume/scoring/resumeScorecard.js'
 import { generateAtsResumeDocx } from '../utils/resumeDocxGenerator.js'
 import { ResumeNormalizer } from '../agents/resume/resumeAgent.normalizer.js'
+import { TASK_MODEL_ROUTING } from '../ai/gateway/llmGateway.js'
+import { getModel } from '../ai/config/modelRegistry.js'
+import { extractAddedMetrics, extractAddedKeywords } from '../agents/resume/synthesis/fullResumeRewrite.js'
 
 // 1. Zero verb-stemming corruption
 assert.equal(toPresentTense('Investigated'), 'Investigate')
@@ -145,13 +148,19 @@ assert.ok(/^Reviewed\b/.test(rwReviewed), `Expected Reviewed, got: ${rwReviewed}
 assert.ok(!/by 35%|by 24%|campaign conversion|batch data ingestion/i.test(rwWorked + rwReviewed + rwDet), 'Must never inject static fake metrics')
 console.log('✓ 5. Zero Automate partner / Review typos / static fake metrics passed')
 
-// 6. Full untruncated DOCX generation with categorized skills
+// 6. Full untruncated DOCX generation with 27+ bullets + Summary + Categorized Skills
+const expWith27Bullets = [
+  { company: 'Medicaid Solutions', role: 'Healthcare Business Analyst', dates: 'Jan 2022 - Present', bullets: bullets27.slice(0, 10) },
+  { company: 'CareFirst Payer', role: 'Business Analyst', dates: 'Jan 2020 - Dec 2021', bullets: bullets27.slice(10, 18) },
+  { company: 'Optum Health', role: 'Junior Business Analyst', dates: 'Jan 2019 - Dec 2019', bullets: bullets27.slice(18, 22) },
+  { company: 'Regional Clinic', role: 'Operations Analyst', dates: 'Jan 2018 - Dec 2018', bullets: sahilResume.experiences[3].bullets },
+]
 const docxBuf = await generateAtsResumeDocx({
   candidateName: 'Sahil Kaushik',
   targetRole: 'Business Analyst',
   summaryText: sahilResume.summary,
-  experiences: sahilResume.experiences,
-  projects: sahilResume.projects,
+  experiences: expWith27Bullets,
+  projects: [{ name: 'Medicaid Claims Audit Tracker', technologies: ['SQL', 'Tableau'], bullets: bullets27.slice(22) }],
   skills: {
     'Business Analysis': ['BRD/FRD', 'As-Is/To-Be Mapping', 'Requirements Traceability'],
     'Healthcare Payer': ['Medicaid Claims', 'EDI 837/835', 'HIPAA'],
@@ -161,7 +170,25 @@ const docxBuf = await generateAtsResumeDocx({
   education: sahilResume.education,
   certifications: sahilResume.certifications,
 })
-assert.ok(Buffer.isBuffer(docxBuf) && docxBuf.length > 5000, 'Expected valid non-empty DOCX buffer')
-console.log('✓ 6. Full untruncated DOCX buffer generated:', docxBuf.length, 'bytes')
+assert.ok(Buffer.isBuffer(docxBuf) && docxBuf.length > 8000, 'Expected valid non-empty 27+ bullet DOCX buffer')
+console.log('✓ 6. Full untruncated 27+ bullet DOCX buffer generated:', docxBuf.length, 'bytes')
+
+// 7. Primary resume routing skips Groq (uses OpenRouter/Gemini)
+for (const taskKey of ['resume_analysis', 'resume_synthesis', 'full_resume_rewrite', 'bullet_rewrites']) {
+  const modelId = TASK_MODEL_ROUTING[taskKey]
+  const meta = getModel(modelId)
+  assert.equal(meta?.provider, 'openrouter', `Expected ${taskKey} (${modelId}) to route via openrouter, got ${meta?.provider}`)
+}
+console.log('✓ 7. Primary resume routing skips Groq (all OpenRouter)')
+
+// 8. addedMetrics & addedKeywords extraction
+const origSample = 'Reviewed provider billing records and flagged claim discrepancies.'
+const rwSample = 'Reviewed provider billing records using Requirements traceability and triaged 40+ UAT defects across 3 release cycles.'
+const addedM = extractAddedMetrics(origSample, rwSample)
+const addedK = extractAddedKeywords(origSample, rwSample, ['Requirements traceability', 'SQL'])
+assert.ok(addedM.some((m) => /40\+ UAT defects/i.test(m)), `Expected 40+ UAT defects in ${JSON.stringify(addedM)}`)
+assert.ok(addedM.some((m) => /3 release cycles/i.test(m)), `Expected 3 release cycles in ${JSON.stringify(addedM)}`)
+assert.deepEqual(addedK, ['Requirements traceability'])
+console.log('✓ 8. addedMetrics & addedKeywords extraction passed')
 
 console.log('ALL SAHIL FULL-RESUME VERIFICATION TESTS PASSED')
