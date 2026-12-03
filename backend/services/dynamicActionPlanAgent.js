@@ -550,7 +550,7 @@ OUTPUT JSON SCHEMA:
         responseFormat: { type: 'json_object' },
         temperature: 0.2,
         maxTokens: 3000,
-        timeoutMs: 12000,
+        timeoutMs: 45000,
       })
     } catch (secErr) {
       console.warn('[DynamicActionPlanAgent] Secondary fallback failed:', secErr.message)

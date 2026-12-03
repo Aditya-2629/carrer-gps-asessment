@@ -24,6 +24,8 @@ import { sanitizeReportObject, synthesizeWhyItWorks } from '../utils/humanizeRep
 import { derive90dFunnelFromAnswers, getRoleTechBenchmark90d, diagnoseFunnelPhase90d } from '../utils/funnelPhaseEngine.js'
 import { matchCandidateSituations } from '../utils/situationalPlaybookEngine.js'
 import { buildStraightTalkVerdict } from '../utils/straightTalkVerdict.js'
+import { runFullResumeRewritePass } from '../agents/resume/synthesis/fullResumeRewrite.js'
+import { runResumeQaCritic } from '../agents/resume/validation/resumeQaCritic.js'
 
 export function safeParseJson(rawContent) {
   if (!rawContent || typeof rawContent !== 'string') return null
@@ -874,7 +876,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
       responseFormat: { type: 'json_object' },
       temperature: 0.1,
       maxTokens: 2500,
-      timeoutMs: options.timeoutMs || 12000,
+      timeoutMs: options.timeoutMs || 45000,
     })
 
     const rawText = response?.text || response?.content || '{}'
@@ -1065,8 +1067,19 @@ export async function generateReportBundle(params = {}, options = {}) {
 
   const funnelStages = deriveFunnelFromAnswers(answers)
 
-  // Stage 1: Parallel LLM Synthesis + Dynamic Action Plan (~3.5s)
-  const [report, dynamicActionPlan] = await Promise.all([
+  console.log('[ReportGeneration] Running fresh ModeC + FullResumeRewrite + QACritic (bypassed stale cache)')
+
+  const verifiedYoeNum = Number(resumeJson?.totalExperienceYears)
+  const verifiedYoeStr = (Number.isFinite(verifiedYoeNum) && verifiedYoeNum > 0)
+    ? `${Math.floor(verifiedYoeNum)}+ years`
+    : '5+ years'
+  const fullResumeTextForDomain = JSON.stringify(resumeJson || {}).toLowerCase()
+  const detectedDomain = /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|edi\s*837|ehr)\b/i.test(fullResumeTextForDomain)
+    ? 'Healthcare Payer / Medicaid / Claims'
+    : (targetRole || 'General')
+
+  // Stage 1: Parallel LLM Synthesis + Dynamic Action Plan + FullResumeRewrite + QACritic
+  const [report, dynamicActionPlan, freshFullRewrite] = await Promise.all([
     executeSinglePassSynthesis({
       triage,
       user,
@@ -1100,6 +1113,35 @@ export async function generateReportBundle(params = {}, options = {}) {
       console.warn('[ReportGen] Dynamic action plan generation error:', planErr.message)
       return null
     }),
+    (async () => {
+      try {
+        const rw = await runFullResumeRewritePass({
+          canonicalResume: resumeJson,
+          targetRole,
+          detectedDomain,
+          verifiedYoe: verifiedYoeStr,
+          missingRelevantSkills: freshKeywordAlignment?.missingFromResume || [],
+          model: 'google/gemini-3.5-flash',
+        })
+        if (!rw) return null
+        const qa = await runResumeQaCritic({
+          summary: rw.rewrittenSummary,
+          bullets: rw.bullets,
+          categorizedSkills: rw.categorizedSkills,
+          verifiedYoe: verifiedYoeStr,
+          targetRole,
+          model: 'google/gemini-3.5-flash',
+        })
+        return {
+          rewrittenSummary: qa?.summary || rw.rewrittenSummary,
+          categorizedSkills: rw.categorizedSkills,
+          bullets: Array.isArray(qa?.bullets) && qa.bullets.length > 0 ? qa.bullets : rw.bullets,
+        }
+      } catch (rwErr) {
+        console.error('[ReportGen] Fresh FullResumeRewrite + QACritic failed:', rwErr?.message || rwErr)
+        return null
+      }
+    })(),
   ])
 
   if (dynamicActionPlan?.sevenDayQuickPlan) {
@@ -1160,9 +1202,46 @@ export async function generateReportBundle(params = {}, options = {}) {
   report.funnel_stages = funnelStages
   normalizeAtlasShapes(report, answers)
 
-  // Ensure resume_agent and dashboard.bulletAudit are always populated for report consumption
+  // Bypass stale precomputed resume_agent whenever freshFullRewrite ran
   if (!report.resume_agent) {
-    report.resume_agent = params.resumeAgent || params.precomputedResumeAgent || user?.resume_agent || {}
+    report.resume_agent = freshFullRewrite ? {} : (params.resumeAgent || {})
+  }
+  if (freshFullRewrite) {
+    const mappedFreshBullets = (freshFullRewrite.bullets || []).map((fb) => ({
+      bulletId: fb.bulletId,
+      roleTitle: fb.roleTitle,
+      company: fb.company,
+      original: fb.original,
+      rewrittenText: fb.rewritten,
+      readyToUseRewrite: fb.rewritten,
+      isNewAdded: Boolean(fb.isNewAdded),
+      addedMetrics: Array.isArray(fb.addedMetrics) ? fb.addedMetrics : [],
+      addedKeywords: Array.isArray(fb.addedKeywords) ? fb.addedKeywords : [],
+      focusNote: fb.focusNote || fb.whyItWorks || '',
+      metricNote: fb.metricNote || null,
+      whyItWorks: fb.focusNote || fb.whyItWorks || '',
+    }))
+    if (mappedFreshBullets.length > 0) {
+      report.bulletRewrites = mappedFreshBullets
+      report.bullet_rewrites = mappedFreshBullets
+      report.resume_agent.bulletRewrites = mappedFreshBullets
+    }
+    const rawCanonSum = typeof resumeJson?.summary === 'string' ? resumeJson.summary : (resumeJson?.summary?.text || '')
+    report.resume_agent.summaryOptimization = {
+      status: rawCanonSum ? 'needs_rewrite' : 'missing',
+      originalSummary: rawCanonSum || 'No Professional Summary section found on resume',
+      currentSummary: rawCanonSum || 'No Professional Summary section found on resume',
+      rewrittenSummary: freshFullRewrite.rewrittenSummary || '',
+    }
+    if (freshFullRewrite.categorizedSkills) {
+      report.resume_agent.categorizedSkills = freshFullRewrite.categorizedSkills
+    }
+    const woven = Array.from(new Set(
+      mappedFreshBullets.flatMap((b) => b.addedKeywords || []).map((k) => String(k || '').trim()).filter(Boolean)
+    ))
+    if (woven.length > 0 && freshKeywordAlignment) {
+      freshKeywordAlignment.wovenKeywords = woven
+    }
   }
 
   // CRITICAL: Even when params.precomputedResumeAgent is reused, ALWAYS update keywordAlignment
@@ -1185,7 +1264,7 @@ export async function generateReportBundle(params = {}, options = {}) {
   if (report.dashboard) {
     report.dashboard.keywordAlignment = freshKeywordAlignment
   }
-  if (!report.resume_agent.dashboard || !report.resume_agent.dashboard.bulletAudit?.length) {
+  if (freshFullRewrite || !report.resume_agent.dashboard || !report.resume_agent.dashboard.bulletAudit?.length) {
     try {
       const { computeScorecard } = await import('../agents/resume/scoring/resumeScorecard.js')
       const scorecard = computeScorecard({

@@ -422,10 +422,17 @@ export class LLMGateway {
           (typeof responseFormat === 'object' && responseFormat?.type === 'json_object')
         const supportsJsonObject = isJsonFormat && Boolean(modelMetadata.supportsJsonObject)
 
+        const isHeavyPurpose = /^(?:full_resume_rewrite|resume_qa_critic|action_plan_generation|dynamic_action_plan|resume_synthesis|resume_analysis|final_synthesis)$/i.test(String(purpose || ''))
+        const providerConfigTimeout =
+          this.config[providerKey]?.timeoutMs ||
+          (providerKey === 'openrouter' ? this.config.openRouter?.timeoutMs : null) ||
+          45000
         const configuredTimeout =
           purpose === 'bullet_batch_weave'
             ? (callerTimeoutMs || 6000)
-            : (this.config[providerKey]?.timeoutMs || 45000)
+            : isHeavyPurpose
+            ? Math.max(45000, callerTimeoutMs || providerConfigTimeout)
+            : (callerTimeoutMs || providerConfigTimeout)
         const timeoutMs = Math.min(configuredTimeout, remainingDeadlineMs)
         const perAttemptTimeoutMs = timeoutMs
 
