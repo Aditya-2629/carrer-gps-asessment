@@ -1854,11 +1854,12 @@ export default function CareerReportPdf({ reportData = {} }) {
         {/* Words & Style + STAR Method Check Summary Card */}
         {(() => {
           const wq = reportData?.writingQualityAudit || resumeAgent?.writingQualityAudit || resumeAgent?.dashboard?.writingQualityAudit || reportData?.dashboard?.writingQualityAudit || {}
-          const buzzCount = Number(wq.buzzwordsCount ?? (Array.isArray(wq.buzzwords) ? wq.buzzwords.length : 0))
-          const repCount = Number(wq.repeatedVerbsCount ?? (Array.isArray(wq.repeatedVerbs) ? wq.repeatedVerbs.length : 0))
-          const tenseCount = Number(wq.gerundsCount ?? wq.tenseIssuesCount ?? (Array.isArray(wq.gerundOpeners) ? wq.gerundOpeners.length : 0))
-          const totalBullets = Number(wq.totalBullets ?? (bulletRewrites.length || 0))
-          const starNeedCount = Number(wq.starNeedsWorkCount ?? bulletRewrites.length ?? 0)
+          const star = wq.starMethodAudit || {}
+          const buzzCount = Number(wq.aiBuzzwords?.count ?? wq.buzzwordsCount ?? (Array.isArray(wq.buzzwords) ? wq.buzzwords.length : 0))
+          const repCount = Number(wq.repetitivePhrases?.count ?? wq.repeatedVerbsCount ?? (Array.isArray(wq.repeatedVerbs) ? wq.repeatedVerbs.length : 0))
+          const tenseCount = Number(wq.powerPhraseMismatches?.count ?? wq.gerundsCount ?? wq.tenseIssuesCount ?? (Array.isArray(wq.gerundOpeners) ? wq.gerundOpeners.length : 0))
+          const totalBullets = Number(star.totalBullets ?? wq.totalBullets ?? (bulletRewrites.length || 0))
+          const starNeedCount = Number(star.nonStarCount ?? wq.starNeedsWorkCount ?? bulletRewrites.length ?? 0)
           return (
             <View style={[styles.card, { marginTop: 4, marginBottom: 4 }]} wrap={false}>
               <View style={[styles.rowBetween, { marginBottom: 3 }]}>

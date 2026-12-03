@@ -277,12 +277,13 @@ export default function ResumeKeywordAlignment({
 
   const wovenKeywordsSet = new Set(
     [
+      ...(Array.isArray(alignment?.wovenKeywords) ? alignment.wovenKeywords : []),
       ...(propReportData?.resume_agent?.dashboard?.bulletAudit || []),
       ...(propReportData?.resume_agent?.bulletRewrites || []),
       ...(propReportData?.dashboard?.bulletAudit || []),
       ...(propReportData?.bulletRewrites || []),
     ]
-      .flatMap((b) => (Array.isArray(b?.addedKeywords) ? b.addedKeywords : []))
+      .flatMap((b) => (typeof b === 'string' ? [b] : (Array.isArray(b?.addedKeywords) ? b.addedKeywords : [])))
       .map((k) => String(k || '').toLowerCase().trim())
       .filter(Boolean)
   )

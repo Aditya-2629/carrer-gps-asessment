@@ -515,8 +515,8 @@ export function sanitizeModeCOutput(analysis, state = {}) {
     if (!sOpt.rewrittenSummary || typeof sOpt.rewrittenSummary !== 'string' || sOpt.rewrittenSummary.trim().length === 0) {
       sOpt.rewrittenSummary = generateDomainCalibratedSummary({ targetRole, experiences, skillsList, missingSkills, currentSummary: sOpt.currentSummary, yearsOfExperience: verifiedYoE })
     }
-    if (sOpt.rewrittenSummary && verifiedYoE && verifiedYoE !== '5+ years') {
-      sOpt.rewrittenSummary = sOpt.rewrittenSummary.replace(/\b5\+\s*years\b/gi, verifiedYoE)
+    if (sOpt.rewrittenSummary && verifiedYoE) {
+      sOpt.rewrittenSummary = sOpt.rewrittenSummary.replace(/\b\d+\+?\s*years?\b/gi, verifiedYoE)
     }
     if (sOpt.rewrittenSummary && typeof sOpt.rewrittenSummary === 'string') {
       const sourceTokens = buildSourceFactTokens(state.canonicalResume)
@@ -1765,7 +1765,7 @@ export async function executeModeC({
             detectedDomain,
             verifiedYoe: verifiedYoeStr,
             missingRelevantSkills: missingRelSkills,
-            model: policy.model,
+            model: 'google/gemini-2.5-flash',
             signal,
           })
           if (fullRw) {
@@ -1779,27 +1779,34 @@ export async function executeModeC({
             if (Array.isArray(fullRw.bullets) && fullRw.bullets.length > 0) {
               parsedForValidation.bulletRewrites = parsedForValidation.bulletRewrites || []
               for (const fb of fullRw.bullets) {
-                if (!validExistingRewrites.has(fb.bulletId) && fb.rewritten) {
-                  parsedForValidation.bulletRewrites.push({
-                    bulletId: fb.bulletId,
-                    roleTitle: fb.roleTitle,
-                    company: fb.company,
-                    original: fb.original,
-                    rewrittenText: fb.rewritten,
-                    readyToUseRewrite: fb.rewritten,
-                    isNewAdded: Boolean(fb.isNewAdded),
-                    addedMetrics: Array.isArray(fb.addedMetrics) ? fb.addedMetrics : [],
-                    addedKeywords: Array.isArray(fb.addedKeywords) ? fb.addedKeywords : [],
-                    focusNote: fb.focusNote || fb.whyItWorks || '',
-                    metricNote: fb.metricNote || null,
-                    whyItWorks: fb.focusNote || fb.whyItWorks,
-                  })
-                  validExistingRewrites.add(fb.bulletId)
+                if (!fb.rewritten) continue
+                const mappedRw = {
+                  bulletId: fb.bulletId,
+                  roleTitle: fb.roleTitle,
+                  company: fb.company,
+                  original: fb.original,
+                  rewrittenText: fb.rewritten,
+                  readyToUseRewrite: fb.rewritten,
+                  isNewAdded: Boolean(fb.isNewAdded),
+                  addedMetrics: Array.isArray(fb.addedMetrics) ? fb.addedMetrics : [],
+                  addedKeywords: Array.isArray(fb.addedKeywords) ? fb.addedKeywords : [],
+                  focusNote: fb.focusNote || fb.whyItWorks || '',
+                  metricNote: fb.metricNote || null,
+                  whyItWorks: fb.focusNote || fb.whyItWorks,
                 }
+                const existingIdx = parsedForValidation.bulletRewrites.findIndex((r) => r?.bulletId === fb.bulletId)
+                if (existingIdx >= 0) {
+                  parsedForValidation.bulletRewrites[existingIdx] = mappedRw
+                } else {
+                  parsedForValidation.bulletRewrites.push(mappedRw)
+                }
+                validExistingRewrites.add(fb.bulletId)
               }
             }
           }
-        } catch (_fullRwErr) {}
+        } catch (_fullRwErr) {
+          console.error('[FullResumeRewrite] failed:', _fullRwErr?.message || _fullRwErr)
+        }
 
         // Final Magic QA Critic Agent pass across complete assembled summary + bullets + categorizedSkills
         try {
@@ -1812,7 +1819,7 @@ export async function executeModeC({
             categorizedSkills: parsedForValidation.categorizedSkills || null,
             verifiedYoe: verifiedYoeQa,
             targetRole: effectiveRole,
-            model: policy.model,
+            model: 'google/gemini-2.5-flash',
             signal,
           })
           if (qaRes) {
@@ -1823,7 +1830,21 @@ export async function executeModeC({
               parsedForValidation.bulletRewrites = qaRes.bullets
             }
           }
-        } catch (_qaErr) {}
+        } catch (_qaErr) {
+          console.error('[ResumeQACritic] failed:', _qaErr?.message || _qaErr)
+        }
+
+        // Link woven addedKeywords back onto keywordAlignment
+        const wovenKeywords = Array.from(new Set(
+          (parsedForValidation.bulletRewrites || [])
+            .flatMap((b) => (Array.isArray(b?.addedKeywords) ? b.addedKeywords : []))
+            .map((k) => String(k || '').trim())
+            .filter(Boolean)
+        ))
+        if (wovenKeywords.length > 0) {
+          if (state.keywordAlignment) state.keywordAlignment.wovenKeywords = wovenKeywords
+          if (parsedForValidation.keywordAlignment) parsedForValidation.keywordAlignment.wovenKeywords = wovenKeywords
+        }
       }
 
       if (unrewrittenBullets.length > 0) {

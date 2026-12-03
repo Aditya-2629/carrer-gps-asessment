@@ -927,7 +927,7 @@ export function computeKeywordAlignment({
   const isHealthcareDomain = /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|cpt|edi\s*837|edi\s*835|ehr|emr|provider\s+billing|clinical)\b/i.test(fullResumeText)
   const isFinanceDomain = !isHealthcareDomain && /\b(gaap|ifrs|financial\s+modeling|fp&a|audit|reconciliation|balance\s+sheet|derivatives|equity)\b/i.test(fullResumeText)
   const isSupplyChainDomain = !isHealthcareDomain && /\b(supply\s+chain|logistics|procurement|inventory|warehouse|erp|sap\s+mm)\b/i.test(fullResumeText)
-  const HEALTHCARE_IRRELEVANT_TOOLS = new Set(['workday', 'hris', 'supply chain', 'logistics', 'sap mm', 'alteryx', 'sas', 'erp', 'portfolio management', 'salesforce', 'hubspot'])
+  const HEALTHCARE_IRRELEVANT_RE = /\b(?:workday(?:\s+reporting|\s+prism(?:\s+analytics)?)?|people\s+analytics|biostatistics|supply\s+chain|logistics|hris|sap\s+mm|alteryx|sas|erp|portfolio\s+management|salesforce|hubspot)\b/i
   const FINANCE_IRRELEVANT_TOOLS = new Set(['workday', 'hris', 'supply chain', 'hipaa', 'icd-10', 'medicaid', 'medicare'])
   const SUPPLY_CHAIN_IRRELEVANT_TOOLS = new Set(['hipaa', 'medicaid', 'medicare', 'icd-10', 'hris', 'workday'])
 
@@ -940,7 +940,7 @@ export function computeKeywordAlignment({
       continue
     }
     if (!isJdProvided) {
-      if (isHealthcareDomain && HEALTHCARE_IRRELEVANT_TOOLS.has(skillLower)) continue
+      if (isHealthcareDomain && HEALTHCARE_IRRELEVANT_RE.test(skillLower)) continue
       if (isFinanceDomain && FINANCE_IRRELEVANT_TOOLS.has(skillLower)) continue
       if (isSupplyChainDomain && SUPPLY_CHAIN_IRRELEVANT_TOOLS.has(skillLower)) continue
     }
