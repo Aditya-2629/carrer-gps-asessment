@@ -900,6 +900,16 @@ export async function buildCandidateResumeDocx(user, version = 'updated') {
     }))
     .filter((k) => k.keyword)
 
+  // Ensure woven addedKeywords from bulletAudit and categorizedSkills are reflected in Technical Skills
+  const wovenBulletKeywords = bulletAudit
+    .flatMap((b) => (Array.isArray(b?.addedKeywords) ? b.addedKeywords : []))
+    .filter(Boolean)
+  if (ra.categorizedSkills && typeof ra.categorizedSkills === 'object' && !Array.isArray(ra.categorizedSkills)) {
+    canonical.skills = ra.categorizedSkills
+  } else if (wovenBulletKeywords.length > 0 && Array.isArray(canonical.skills)) {
+    canonical.skills = Array.from(new Set([...canonical.skills, ...wovenBulletKeywords]))
+  }
+
   const built = await buildAtsTailoredDocx(canonical, bulletAudit, jdKeywords)
   return {
     buffer: built.buffer,

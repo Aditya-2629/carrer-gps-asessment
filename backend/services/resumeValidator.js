@@ -437,7 +437,12 @@ export function buildRewriteLookup(tailoredBullets = []) {
       if (!cleanRw) return
 
       const hadPlaceholder = PLACEHOLDER_REGEX.test(rawRewrite)
-      const entry = { text: cleanRw, hadPlaceholder, raw: rawRewrite }
+      const entry = {
+        text: cleanRw,
+        hadPlaceholder,
+        raw: rawRewrite,
+        addedMetrics: Array.isArray(item.addedMetrics) ? item.addedMetrics : [],
+      }
 
       if (id) {
         idMap.set(String(id), entry)
@@ -843,8 +848,9 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
         }
       }
 
-      // Truth Check: Strict Number Integrity
-      const fabricated = findNumberViolations(origText, candidateText)
+      // Truth Check: Strict Number Integrity (allow LLM-calibrated addedMetrics)
+      const allowedBaseline = [origText, ...(rewriteEntry?.addedMetrics || [])].join(' ')
+      const fabricated = findNumberViolations(allowedBaseline, candidateText)
       if (fabricated.length > 0) {
         warnings.push({
           type: 'number_violation',
@@ -1010,8 +1016,9 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
         }
       }
 
-      // Check Number Integrity on project rewrites
-      const fabricated = findNumberViolations(origText, candidateText)
+      // Check Number Integrity on project rewrites (allow LLM-calibrated addedMetrics)
+      const allowedProjBaseline = [origText, ...(rewriteEntry?.addedMetrics || [])].join(' ')
+      const fabricated = findNumberViolations(allowedProjBaseline, candidateText)
       if (fabricated.length > 0) {
         warnings.push({
           type: 'number_violation',
