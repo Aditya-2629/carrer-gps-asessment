@@ -569,6 +569,8 @@ export function normalizeReportData(data) {
     longApplyPct: data.longApplyPct ?? data.funnel_diagnosis?.longApplyPct ?? null,
     easyApplyTrap: data.easyApplyTrap ?? data.funnel_diagnosis?.easyApplyTrap ?? null,
     writingQualityAudit: data.writingQualityAudit ?? data.dashboard?.writingQualityAudit ?? data.resume_agent?.writingQualityAudit ?? data.resume_agent?.dashboard?.writingQualityAudit ?? null,
+    bulletRewrites: Array.isArray(data.bulletRewrites) ? data.bulletRewrites : (Array.isArray(data.bullet_rewrites) ? data.bullet_rewrites : (data.resume_agent?.dashboard?.bulletAudit ?? data.resume_agent?.bulletRewrites ?? null)),
+    summaryOptimization: data.summaryOptimization ?? data.resume_agent?.summaryOptimization ?? data.resume_agent?.dashboard?.summaryOptimization ?? null,
     straightTalkReasons: Array.isArray(data.straightTalkReasons) ? data.straightTalkReasons : (Array.isArray(data.straight_talk_reasons) ? data.straight_talk_reasons : null),
   }
 }

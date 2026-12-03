@@ -65,7 +65,7 @@ export function buildFullResumeRewritePrompt({
     ;(exp?.bullets || []).forEach((b, bIdx) => {
       const text = typeof b === 'string' ? b : (b?.text || b?.original || '')
       if (!text.trim()) return
-      const bulletId = (typeof b === 'object' && b?.id) ? b.id : `exp_${eIdx}_b${bIdx}`
+      const bulletId = (typeof b === 'object' && b?.id) ? b.id : `experience_${eIdx}_b${bIdx}`
       bulletItems.push({ bulletId, section: 'experience', company, roleTitle, dates, isCurrentRole: isCurrent, text: text.trim() })
     })
   })
@@ -75,7 +75,7 @@ export function buildFullResumeRewritePrompt({
     ;(proj?.bullets || []).forEach((b, bIdx) => {
       const text = typeof b === 'string' ? b : (b?.text || b?.original || '')
       if (!text.trim()) return
-      const bulletId = (typeof b === 'object' && b?.id) ? b.id : `proj_${pIdx}_b${bIdx}`
+      const bulletId = (typeof b === 'object' && b?.id) ? b.id : `projects_${pIdx}_b${bIdx}`
       bulletItems.push({ bulletId, section: 'projects', company: title, roleTitle: 'Project', dates: proj?.dates || '', isCurrentRole: false, text: text.trim() })
     })
   })

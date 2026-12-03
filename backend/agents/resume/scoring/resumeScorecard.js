@@ -1510,13 +1510,20 @@ export function buildBulletAudit({ analysis, canonicalResume, bulletSignalsList,
     ''
 
   // Index LLM bullet rewrites by bulletId or roleIndex/bulletIndex
+  const normTextKey = (s) => String(s || '').trim().replace(/^[•\-*▪–—·\s]+/, '').replace(/[.!?]+$/, '').toLowerCase()
   const llmRewriteMap = new Map()
   if (Array.isArray(llmBulletRewrites)) {
     llmBulletRewrites.forEach((rw) => {
       if (rw?.bulletId) llmRewriteMap.set(rw.bulletId, rw)
       if (rw?.id) llmRewriteMap.set(rw.id, rw)
-      if (rw?.original && typeof rw.original === 'string') llmRewriteMap.set(rw.original.trim(), rw)
-      if (rw?.text && typeof rw.text === 'string') llmRewriteMap.set(rw.text.trim(), rw)
+      if (rw?.original && typeof rw.original === 'string') {
+        llmRewriteMap.set(rw.original.trim(), rw)
+        llmRewriteMap.set(normTextKey(rw.original), rw)
+      }
+      if (rw?.text && typeof rw.text === 'string') {
+        llmRewriteMap.set(rw.text.trim(), rw)
+        llmRewriteMap.set(normTextKey(rw.text), rw)
+      }
     })
   }
 
@@ -1622,7 +1629,7 @@ export function buildBulletAudit({ analysis, canonicalResume, bulletSignalsList,
         const sig = signalByBullet.get(b.id) || signalByBullet.get(b.text.trim())
         const issue = issueByBullet.get(b.id) || issueByBullet.get(b.text.trim())
         const upgrade = upgradeByBullet.get(b.id) || upgradeByBullet.get(b.text.trim())
-        const llmMatch = llmRewriteMap.get(b.id) || llmRewriteMap.get(b.text.trim())
+        const llmMatch = llmRewriteMap.get(b.id) || llmRewriteMap.get(b.text.trim()) || llmRewriteMap.get(normTextKey(b.text))
 
         const bEval = evalByBullet.get(b.id) || evalByBullet.get(b.text.trim())
         const isEvalHurting = Boolean(bEval && (bEval.verdict === 'hurting' || (Array.isArray(bEval.missingElements) && bEval.missingElements.length > 0)))
@@ -1854,6 +1861,40 @@ export function buildBulletAudit({ analysis, canonicalResume, bulletSignalsList,
           fivePartFlags,
           isResponsibilityOnly,
           impactScore: status === 'pass' ? 92 : status === 'warn' ? 68 : 35,
+        })
+      }
+    }
+  }
+
+  // Include any NEW ADDED bullets from llmBulletRewrites not already in canonical sections
+  if (Array.isArray(llmBulletRewrites)) {
+    const existingIds = new Set(audit.map((a) => a.bulletId))
+    for (const rw of llmBulletRewrites) {
+      if (rw?.isNewAdded && rw?.bulletId && !existingIds.has(rw.bulletId)) {
+        const cleanRw = cleanRewriteText(rw.rewrittenText || rw.rewritten || rw.readyToUseRewrite || '')
+        if (!cleanRw) continue
+        audit.push({
+          bulletId: rw.bulletId,
+          section: 'experience',
+          itemName: rw.company || 'Experience',
+          text: rw.original || '',
+          original: rw.original || '',
+          status: 'pass',
+          reason: rw.focusNote || 'New bullet added to cover missing target skill.',
+          critique: rw.focusNote || 'New bullet added to cover missing target skill.',
+          whyItWorks: rw.focusNote || rw.whyItWorks || 'Covers missing target skill naturally.',
+          why: rw.focusNote || rw.whyItWorks || 'Covers missing target skill naturally.',
+          rewrite: cleanRw,
+          rewritten: cleanRw,
+          improved: cleanRw,
+          isNewAdded: true,
+          addedMetrics: Array.isArray(rw.addedMetrics) ? rw.addedMetrics : [],
+          addedKeywords: Array.isArray(rw.addedKeywords) ? rw.addedKeywords : [],
+          focusNote: rw.focusNote || rw.whyItWorks || '',
+          metricNote: rw.metricNote || null,
+          verdict: 'helping',
+          fivePartFlags: { actionVerb: true, hardSkill: true, collaboration: false, metric: true, outcome: true },
+          impactScore: 92,
         })
       }
     }

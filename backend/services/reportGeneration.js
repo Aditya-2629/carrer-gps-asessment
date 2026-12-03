@@ -1212,8 +1212,10 @@ export async function generateReportBundle(params = {}, options = {}) {
     }
   }
 
-  // Ensure bulletRewrites is mirrored across all canonical alias keys
-  const resolvedAuditBullets = report.resume_agent?.dashboard?.bulletAudit || report.bulletRewrites || []
+  // Ensure bulletRewrites is mirrored across all canonical alias keys (preserving addedMetrics, addedKeywords, isNewAdded, focusNote)
+  const resolvedAuditBullets = report.resume_agent?.dashboard?.bulletAudit?.length
+    ? report.resume_agent.dashboard.bulletAudit
+    : (report.resume_agent?.bulletRewrites?.length ? report.resume_agent.bulletRewrites : (report.bulletRewrites || []))
   if (resolvedAuditBullets.length > 0) {
     report.bulletRewrites = resolvedAuditBullets
     report.bullet_rewrites = resolvedAuditBullets
@@ -1221,6 +1223,11 @@ export async function generateReportBundle(params = {}, options = {}) {
       report.resume_agent.bulletRewrites = resolvedAuditBullets
       report.resume_agent.bullet_rewrites = resolvedAuditBullets
     }
+  }
+  const canonicalSummaryRaw = typeof resumeJson?.summary === 'string' ? resumeJson.summary : (resumeJson?.summary?.text || '')
+  if (canonicalSummaryRaw && report.resume_agent?.summaryOptimization && (!report.resume_agent.summaryOptimization.originalSummary || /not provided/i.test(report.resume_agent.summaryOptimization.originalSummary))) {
+    report.resume_agent.summaryOptimization.originalSummary = canonicalSummaryRaw
+    report.resume_agent.summaryOptimization.currentSummary = canonicalSummaryRaw
   }
 
   // Ensure writingQualityAudit is mirrored across canonical keys

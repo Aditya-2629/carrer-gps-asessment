@@ -1748,104 +1748,110 @@ export async function executeModeC({
         }
       }
 
-      if (unrewrittenBullets.length > 0) {
-        // Dedicated Dynamic Full-Resume LLM Rewrite Pass (all bullets + summary + categorized skills)
-        try {
-          const verifiedYoeStr = state.canonicalResume?.totalExperienceYears
-            ? `${Math.floor(Number(state.canonicalResume.totalExperienceYears))}+ years`
-            : '5+ years'
-          const missingRelSkills = state.keywordAlignment?.missingFromResume || []
-          const fullTextForDomain = JSON.stringify(canonicalResume || {}).toLowerCase()
-          const detectedDomain = /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|edi\s*837|ehr)\b/i.test(fullTextForDomain)
-            ? 'Healthcare Payer & Claims'
-            : (effectiveRole || 'General')
-          const fullRw = await runFullResumeRewritePass({
-            canonicalResume,
-            targetRole: effectiveRole,
-            detectedDomain,
-            verifiedYoe: verifiedYoeStr,
-            missingRelevantSkills: missingRelSkills,
-            model: 'google/gemini-3.5-flash',
-            signal,
-          })
-          if (fullRw) {
-            if (fullRw.rewrittenSummary) {
-              parsedForValidation.summaryOptimization = parsedForValidation.summaryOptimization || {}
-              parsedForValidation.summaryOptimization.rewrittenSummary = fullRw.rewrittenSummary
-            }
-            if (fullRw.categorizedSkills) {
-              parsedForValidation.categorizedSkills = fullRw.categorizedSkills
-            }
-            if (Array.isArray(fullRw.bullets) && fullRw.bullets.length > 0) {
-              parsedForValidation.bulletRewrites = parsedForValidation.bulletRewrites || []
-              for (const fb of fullRw.bullets) {
-                if (!fb.rewritten) continue
-                const mappedRw = {
-                  bulletId: fb.bulletId,
-                  roleTitle: fb.roleTitle,
-                  company: fb.company,
-                  original: fb.original,
-                  rewrittenText: fb.rewritten,
-                  readyToUseRewrite: fb.rewritten,
-                  isNewAdded: Boolean(fb.isNewAdded),
-                  addedMetrics: Array.isArray(fb.addedMetrics) ? fb.addedMetrics : [],
-                  addedKeywords: Array.isArray(fb.addedKeywords) ? fb.addedKeywords : [],
-                  focusNote: fb.focusNote || fb.whyItWorks || '',
-                  metricNote: fb.metricNote || null,
-                  whyItWorks: fb.focusNote || fb.whyItWorks,
-                }
-                const existingIdx = parsedForValidation.bulletRewrites.findIndex((r) => r?.bulletId === fb.bulletId)
-                if (existingIdx >= 0) {
-                  parsedForValidation.bulletRewrites[existingIdx] = mappedRw
-                } else {
-                  parsedForValidation.bulletRewrites.push(mappedRw)
-                }
-                validExistingRewrites.add(fb.bulletId)
+      // Run Dedicated Dynamic Full-Resume LLM Rewrite Pass unconditionally across ALL Experience & Project bullets
+      try {
+        const verifiedYoeStr = state.canonicalResume?.totalExperienceYears
+          ? `${Math.floor(Number(state.canonicalResume.totalExperienceYears))}+ years`
+          : '5+ years'
+        const missingRelSkills = state.keywordAlignment?.missingFromResume || []
+        const fullTextForDomain = JSON.stringify(canonicalResume || {}).toLowerCase()
+        const detectedDomain = /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|edi\s*837|ehr)\b/i.test(fullTextForDomain)
+          ? 'Healthcare Payer & Claims'
+          : (effectiveRole || 'General')
+        const fullRw = await runFullResumeRewritePass({
+          canonicalResume,
+          targetRole: effectiveRole,
+          detectedDomain,
+          verifiedYoe: verifiedYoeStr,
+          missingRelevantSkills: missingRelSkills,
+          model: 'google/gemini-3.5-flash',
+          signal,
+        })
+        if (fullRw) {
+          if (fullRw.rewrittenSummary) {
+            parsedForValidation.summaryOptimization = parsedForValidation.summaryOptimization || {}
+            parsedForValidation.summaryOptimization.rewrittenSummary = fullRw.rewrittenSummary
+          }
+          if (fullRw.categorizedSkills) {
+            parsedForValidation.categorizedSkills = fullRw.categorizedSkills
+          }
+          if (Array.isArray(fullRw.bullets) && fullRw.bullets.length > 0) {
+            parsedForValidation.bulletRewrites = parsedForValidation.bulletRewrites || []
+            for (const fb of fullRw.bullets) {
+              if (!fb.rewritten) continue
+              const mappedRw = {
+                bulletId: fb.bulletId,
+                roleTitle: fb.roleTitle,
+                company: fb.company,
+                original: fb.original,
+                rewrittenText: fb.rewritten,
+                readyToUseRewrite: fb.rewritten,
+                isNewAdded: Boolean(fb.isNewAdded),
+                addedMetrics: Array.isArray(fb.addedMetrics) ? fb.addedMetrics : [],
+                addedKeywords: Array.isArray(fb.addedKeywords) ? fb.addedKeywords : [],
+                focusNote: fb.focusNote || fb.whyItWorks || '',
+                metricNote: fb.metricNote || null,
+                whyItWorks: fb.focusNote || fb.whyItWorks,
               }
+              const existingIdx = parsedForValidation.bulletRewrites.findIndex((r) => r?.bulletId === fb.bulletId)
+              if (existingIdx >= 0) {
+                parsedForValidation.bulletRewrites[existingIdx] = mappedRw
+              } else {
+                parsedForValidation.bulletRewrites.push(mappedRw)
+              }
+              validExistingRewrites.add(fb.bulletId)
+              if (fb.original) validExistingRewrites.add(fb.original.trim())
             }
           }
-        } catch (_fullRwErr) {
-          console.error('[FullResumeRewrite] failed:', _fullRwErr?.message || _fullRwErr)
         }
-
-        // Final Magic QA Critic Agent pass across complete assembled summary + bullets + categorizedSkills
-        try {
-          const verifiedYoeQa = state.canonicalResume?.totalExperienceYears
-            ? `${Math.floor(Number(state.canonicalResume.totalExperienceYears))}+ years`
-            : '5+ years'
-          const qaRes = await runResumeQaCritic({
-            summary: parsedForValidation.summaryOptimization?.rewrittenSummary || '',
-            bullets: parsedForValidation.bulletRewrites || [],
-            categorizedSkills: parsedForValidation.categorizedSkills || null,
-            verifiedYoe: verifiedYoeQa,
-            targetRole: effectiveRole,
-            model: 'google/gemini-3.5-flash',
-            signal,
-          })
-          if (qaRes) {
-            if (qaRes.summary && parsedForValidation.summaryOptimization) {
-              parsedForValidation.summaryOptimization.rewrittenSummary = qaRes.summary
-            }
-            if (Array.isArray(qaRes.bullets) && qaRes.bullets.length > 0) {
-              parsedForValidation.bulletRewrites = qaRes.bullets
-            }
-          }
-        } catch (_qaErr) {
-          console.error('[ResumeQACritic] failed:', _qaErr?.message || _qaErr)
-        }
-
-        // Link woven addedKeywords back onto keywordAlignment
-        const wovenKeywords = Array.from(new Set(
-          (parsedForValidation.bulletRewrites || [])
-            .flatMap((b) => (Array.isArray(b?.addedKeywords) ? b.addedKeywords : []))
-            .map((k) => String(k || '').trim())
-            .filter(Boolean)
-        ))
-        if (wovenKeywords.length > 0) {
-          if (state.keywordAlignment) state.keywordAlignment.wovenKeywords = wovenKeywords
-          if (parsedForValidation.keywordAlignment) parsedForValidation.keywordAlignment.wovenKeywords = wovenKeywords
-        }
+      } catch (_fullRwErr) {
+        console.error('[FullResumeRewrite] failed:', _fullRwErr?.message || _fullRwErr)
       }
+
+      // Final Magic QA Critic Agent pass across complete assembled summary + bullets + categorizedSkills
+      try {
+        const verifiedYoeQa = state.canonicalResume?.totalExperienceYears
+          ? `${Math.floor(Number(state.canonicalResume.totalExperienceYears))}+ years`
+          : '5+ years'
+        const qaRes = await runResumeQaCritic({
+          summary: parsedForValidation.summaryOptimization?.rewrittenSummary || '',
+          bullets: parsedForValidation.bulletRewrites || [],
+          categorizedSkills: parsedForValidation.categorizedSkills || null,
+          verifiedYoe: verifiedYoeQa,
+          targetRole: effectiveRole,
+          model: 'google/gemini-3.5-flash',
+          signal,
+        })
+        if (qaRes) {
+          if (qaRes.summary && parsedForValidation.summaryOptimization) {
+            parsedForValidation.summaryOptimization.rewrittenSummary = qaRes.summary
+          }
+          if (Array.isArray(qaRes.bullets) && qaRes.bullets.length > 0) {
+            parsedForValidation.bulletRewrites = qaRes.bullets
+          }
+        }
+      } catch (_qaErr) {
+        console.error('[ResumeQACritic] failed:', _qaErr?.message || _qaErr)
+      }
+
+      // Link woven addedKeywords back onto keywordAlignment
+      const wovenKeywords = Array.from(new Set(
+        (parsedForValidation.bulletRewrites || [])
+          .flatMap((b) => (Array.isArray(b?.addedKeywords) ? b.addedKeywords : []))
+          .map((k) => String(k || '').trim())
+          .filter(Boolean)
+      ))
+      if (wovenKeywords.length > 0) {
+        if (state.keywordAlignment) state.keywordAlignment.wovenKeywords = wovenKeywords
+        if (parsedForValidation.keywordAlignment) parsedForValidation.keywordAlignment.wovenKeywords = wovenKeywords
+      }
+
+      // Only run chunked fallback for bullets still missing after fullResumeRewritePass
+      const remainingUnrewritten = unrewrittenBullets.filter(
+        (b) => !validExistingRewrites.has(b.bulletId) && !validExistingRewrites.has((b.originalText || '').trim())
+      )
+      unrewrittenBullets.length = 0
+      unrewrittenBullets.push(...remainingUnrewritten)
 
       if (unrewrittenBullets.length > 0) {
         try {
