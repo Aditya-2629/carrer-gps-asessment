@@ -140,29 +140,6 @@ export default function ReportHero({ reportData, user }) {
         })
       },
     },
-    {
-      id: 'recovery',
-      label: 'Points You Can Gain',
-      valueNode: (
-        <span className="flex items-baseline text-emerald-600 dark:text-emerald-400">
-          <span>+</span>
-          <NumberRoll value={Math.max(16, 92 - overall)} duration={850} />
-          <span className="text-sm font-semibold ml-1">pts</span>
-        </span>
-      ),
-      value: `+${Math.max(16, 92 - overall)} pts`,
-      caption: 'Goal: 90+ Index',
-      color: 'text-emerald-600 dark:text-emerald-400',
-      onClick: () => {
-        setActiveMetric('recovery')
-        triggerGuide({
-          nodeId: 'funnel-sankey',
-          emotion: GUIDE_EMOTIONS.VICTORY,
-          headline: `Potential recovery of +${Math.max(16, 92 - overall)} points with the strategic action roadmap.`,
-          metricChip: 'Target: 90+',
-        })
-      },
-    },
   ]
 
   return (
@@ -341,7 +318,7 @@ export default function ReportHero({ reportData, user }) {
 
       {/* ── Unified Executive Telemetry Strip (Hairline 1px Dividers, Fira Code Metrics) ── */}
       <div className="border-t border-[var(--border-default)] bg-[var(--surface-sunken)]">
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-default)]">
+        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-default)]">
           {telemetryMetrics.map((m) => (
             <button
               key={m.id}

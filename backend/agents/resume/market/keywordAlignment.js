@@ -531,6 +531,9 @@ const BA_EQUIVALENCE_RULES = [
   { kw: /\broot-?cause/i, text: /\broot-?cause\b|\bgap\s+(?:and|&)\s+root-?cause\b/i },
   { kw: /\btraceability\b/i, text: /\btraceability\s+matri(?:x|ces)\b|\brequirements?\s+traceability\b/i },
   { kw: /\brequirements?\s+gathering\b/i, text: /\b(?:captured|clarif(?:y|ied)|elicited|gathered|documented)\s+(?:business\s+|functional\s+|system\s+)?requirements?\b/i },
+  { kw: /^(?:nlp|natural\s+language\s+processing)$/i, text: /\b(?:nlp|natural\s+language\s+processing)\b/i },
+  { kw: /^(?:llms?|large\s+language\s+models?)$/i, text: /\b(?:llms?|large\s+language\s+models?)\b/i },
+  { kw: /^(?:predictive\s+modeling|predictive\s+analytics)$/i, text: /\b(?:predictive\s+modeling|predictive\s+analytics)\b/i },
 ]
 
 const SKILL_STOP_TOKENS = new Set(['and', 'or', 'of', 'the', 'for', 'in', 'on', 'to', 'with', 'process', 'mapping', 'analysis', 'management', 'tools'])
@@ -641,6 +644,15 @@ export function canonicalizeSkillName(rawSkill) {
   if (/^(angular|angular\.?js|angularjs)$/i.test(lower)) return 'Angular'
   if (/^(sql\s*queries|sql\s*database)$/i.test(lower)) return 'SQL'
   if (/^(graphql\s*apis?)$/i.test(lower)) return 'GraphQL'
+  if (/^(nlp|natural\s+language\s+processing)$/i.test(lower)) return 'NLP'
+  if (/^(llms?|large\s+language\s+models?)$/i.test(lower)) return 'LLMs'
+  if (/^(predictive\s+modeling|predictive\s+analytics)$/i.test(lower)) return 'Predictive Modeling'
+  if (/^python(\s*\([^)]+\))?$/i.test(lower)) return 'Python'
+  if (/^power\s*bi(\s*\([^)]+\))?$/i.test(lower)) return 'Power BI'
+  if (/^brds?\s*\/\s*frds?$/i.test(lower)) return 'BRD/FRD'
+  if (/^as-?is\s*\/\s*to-?be(\s+(?:process\s+)?mapping|\s+maps?)?$/i.test(lower)) return 'As-Is/To-Be Process Mapping'
+  if (/^(?:requirements?\s+)?traceability(?:\s+matri(?:x|ces))?$/i.test(lower)) return 'Requirements Traceability'
+  if (/^(?:gap\s*(?:&|and)\s*)?root-?cause\s+(?:analysis|reviews?)$/i.test(lower)) return 'Gap & Root-Cause Analysis'
 
   return trimmed
 }
@@ -911,9 +923,13 @@ export function computeKeywordAlignment({
   const experienceRolesCount = (canonicalResume?.experience || []).length
   const isSeniorCandidate = isSeniorBucket || experienceRolesCount >= 3
 
-  // Detect candidate domain so irrelevant cross-domain tools don't pollute Missing Keywords
+  // Detect candidate domain & specialization so irrelevant cross-domain tools don't pollute Missing Keywords
   const isHealthcareDomain = /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|cpt|edi\s*837|edi\s*835|ehr|emr|provider\s+billing|clinical)\b/i.test(fullResumeText)
-  const HEALTHCARE_IRRELEVANT_TOOLS = new Set(['workday', 'hris', 'supply chain', 'logistics', 'sap mm', 'alteryx', 'sas', 'erp'])
+  const isFinanceDomain = !isHealthcareDomain && /\b(gaap|ifrs|financial\s+modeling|fp&a|audit|reconciliation|balance\s+sheet|derivatives|equity)\b/i.test(fullResumeText)
+  const isSupplyChainDomain = !isHealthcareDomain && /\b(supply\s+chain|logistics|procurement|inventory|warehouse|erp|sap\s+mm)\b/i.test(fullResumeText)
+  const HEALTHCARE_IRRELEVANT_TOOLS = new Set(['workday', 'hris', 'supply chain', 'logistics', 'sap mm', 'alteryx', 'sas', 'erp', 'portfolio management', 'salesforce', 'hubspot'])
+  const FINANCE_IRRELEVANT_TOOLS = new Set(['workday', 'hris', 'supply chain', 'hipaa', 'icd-10', 'medicaid', 'medicare'])
+  const SUPPLY_CHAIN_IRRELEVANT_TOOLS = new Set(['hipaa', 'medicaid', 'medicare', 'icd-10', 'hris', 'workday'])
 
   for (const item of allMarketSkills) {
     const skillName = typeof item === 'string' ? item : item?.name || ''
@@ -923,8 +939,10 @@ export function computeKeywordAlignment({
     if (isSeniorCandidate && JUNIOR_OR_INTERN_SKILLS.has(skillLower)) {
       continue
     }
-    if (isHealthcareDomain && !isJdProvided && HEALTHCARE_IRRELEVANT_TOOLS.has(skillLower)) {
-      continue
+    if (!isJdProvided) {
+      if (isHealthcareDomain && HEALTHCARE_IRRELEVANT_TOOLS.has(skillLower)) continue
+      if (isFinanceDomain && FINANCE_IRRELEVANT_TOOLS.has(skillLower)) continue
+      if (isSupplyChainDomain && SUPPLY_CHAIN_IRRELEVANT_TOOLS.has(skillLower)) continue
     }
 
     let inExperience = keywordMatchesText(skillName, expAndProjText)
@@ -1023,22 +1041,47 @@ export function computeKeywordAlignment({
   // Sort genuinely missing skills strictly by market percentage descending
   missingMarketSkillsRanked.sort((a, b) => (b.percentage ?? 0) - (a.percentage ?? 0) || (b.count ?? 0) - (a.count ?? 0))
 
-  const uniqueMatched = Array.from(new Set(matchedInExperience.map(canonicalizeSkillName)))
-  const uniqueSkillsOnly = Array.from(new Set(skillsOnlyUnverified.map(canonicalizeSkillName))).filter(
+  const dedupByLower = (arr) => {
+    const seen = new Set()
+    const out = []
+    for (const raw of arr) {
+      const canon = canonicalizeSkillName(raw)
+      const key = canon.toLowerCase()
+      if (canon && !seen.has(key)) {
+        seen.add(key)
+        out.push(canon)
+      }
+    }
+    return out
+  }
+
+  const uniqueMatched = dedupByLower(matchedInExperience)
+  const uniqueSkillsOnly = dedupByLower(skillsOnlyUnverified).filter(
     (s) => !uniqueMatched.some((m) => m.toLowerCase() === s.toLowerCase())
   )
-  const uniqueMissing = missingMarketSkillsRanked.map((m) => m.keyword)
+  const seenMissing = new Set()
+  const dedupedMissingRanked = []
+  for (const m of missingMarketSkillsRanked) {
+    const canon = canonicalizeSkillName(m.keyword)
+    const key = canon.toLowerCase()
+    if (!canon || seenMissing.has(key)) continue
+    if (uniqueMatched.some((x) => x.toLowerCase() === key)) continue
+    if (uniqueSkillsOnly.some((x) => x.toLowerCase() === key)) continue
+    seenMissing.add(key)
+    dedupedMissingRanked.push({ ...m, keyword: canon })
+  }
+  const uniqueMissing = dedupedMissingRanked.map((m) => m.keyword)
 
   const matchedCount = uniqueMatched.length
-  const totalTargetKeywords = uniqueMatched.length + uniqueSkillsOnly.length + missingMarketSkillsRanked.length
+  const totalTargetKeywords = uniqueMatched.length + uniqueSkillsOnly.length + dedupedMissingRanked.length
   const matchPercent = totalTargetKeywords > 0 ? Math.round((matchedCount / totalTargetKeywords) * 100) : 100
 
   // Evaluate hierarchical competency clusters ("OR" Grouping)
   const competencyClusters = evaluateCandidateClusters(packKey, uniqueMatched, allMarketSkills)
 
   // Critical missing skills (prominent cards in UI and PDF report)
-  const filteredCritical = missingMarketSkillsRanked.filter((i) => (i.percentage && i.percentage >= 10) || i.priority === 'HIGH')
-  const criticalMissing = filteredCritical.length >= 6 ? filteredCritical : missingMarketSkillsRanked.slice(0, 15)
+  const filteredCritical = dedupedMissingRanked.filter((i) => (i.percentage && i.percentage >= 10) || i.priority === 'HIGH')
+  const criticalMissing = filteredCritical.length >= 6 ? filteredCritical : dedupedMissingRanked.slice(0, 15)
 
   return {
     source: isJdProvided ? 'active_jd' : (hasRealMarketProfile ? 'market_intelligence' : 'resume_analysis'),
@@ -1055,7 +1098,7 @@ export function computeKeywordAlignment({
     matchedInExperience: uniqueMatched,
     skillsOnlyUnverified: uniqueSkillsOnly,
     missingFromResume: uniqueMissing, // 100% genuinely missing skills only, clean core benchmark
-    missingMarketSkillsRanked,        // 100% genuinely missing skills only, clean core benchmark
+    missingMarketSkillsRanked: dedupedMissingRanked, // 100% genuinely missing skills only, clean core benchmark
     criticalMissing,
     competencyClusters,              // Competency Clusters ("OR" Grouping)
     isCompleteCoverage: uniqueMissing.length === 0,

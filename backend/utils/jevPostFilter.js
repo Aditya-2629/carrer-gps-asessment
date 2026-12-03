@@ -17,6 +17,21 @@
  * @param {string} [targetRole='Professional'] - Target role context
  * @returns {Promise<Array<object>>} Filtered list of verified high-signal posts
  */
+const SPECIALIZATION_EXCLUSIONS = {
+  healthcare_payer: new Set(['workday', 'hris', 'supply chain', 'logistics', 'sap mm', 'alteryx', 'sas', 'erp', 'portfolio management', 'salesforce', 'hubspot']),
+  finance: new Set(['workday', 'hris', 'supply chain', 'hipaa', 'icd-10', 'medicaid', 'medicare']),
+  supply_chain: new Set(['hipaa', 'medicaid', 'medicare', 'icd-10', 'hris', 'workday']),
+}
+
+export function filterSkillsBySpecialization(skills = [], { domain = '' } = {}) {
+  const excluded = SPECIALIZATION_EXCLUSIONS[domain]
+  if (!excluded || !Array.isArray(skills)) return skills
+  return skills.filter((item) => {
+    const name = typeof item === 'string' ? item : (item?.keyword || item?.name || '')
+    return !excluded.has(String(name).toLowerCase().trim())
+  })
+}
+
 export async function filterTechnicalPostsWithJev(posts = [], targetRole = 'Professional') {
   if (!Array.isArray(posts) || posts.length === 0) return []
 
