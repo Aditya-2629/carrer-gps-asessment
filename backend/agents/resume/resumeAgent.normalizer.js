@@ -988,11 +988,11 @@ export class ResumeNormalizer {
         key: 'certifications',
         regex: /^(?:(?:professional\s+)?certifications?(?:\s*(?:&|and|\/)\s*licenses?)?|licenses?\s*(?:&|and)\s*certifications?|credentials|certificates?|courses|awards)$/i
       },
-      { key: 'summary', regex: /^(summary|professional\s+summary|profile|about\s+me|objective|career\s+summary|executive\s+summary)$/i },
+      { key: 'summary', regex: /^(summary|professional\s+summary|summary\s+of\s+qualifications|profile|career\s+profile|executive\s+profile|professional\s+profile|about\s+me|objective|career\s+summary|executive\s+summary)$/i },
     ]
 
     for (const line of lines) {
-      const cleanLine = line.replace(/^[\s#*_-]+|[\s#*_-]+$/g, '').trim()
+      const cleanLine = line.replace(/^[\s#*_-]+|[\s#*_:=-]+$/g, '').trim()
       if (!cleanLine) continue
       let matchedSection = null
 

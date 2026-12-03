@@ -120,11 +120,27 @@ export async function generateAtsResumeDocx({
     )
   }
 
-  // 4. Core Technical Skills
+  // 4. Core Technical Skills (supports categorized object OR flat array — never truncated)
+  const isCategorizedSkills = skills && !Array.isArray(skills) && typeof skills === 'object'
   const cleanSkills = Array.isArray(skills)
     ? skills.map(cleanText).filter(Boolean)
     : []
-  if (cleanSkills.length > 0) {
+  if (isCategorizedSkills && Object.keys(skills).length > 0) {
+    children.push(createSectionHeader('Technical Skills & Core Competencies'))
+    for (const [cat, items] of Object.entries(skills)) {
+      const cleanItems = Array.isArray(items) ? items.map(cleanText).filter(Boolean) : []
+      if (cleanItems.length === 0) continue
+      children.push(
+        new Paragraph({
+          spacing: { after: 40 },
+          children: [
+            new TextRun({ text: `${cleanText(cat)}: `, bold: true, size: 20, font: 'Calibri', color: '0F172A' }),
+            new TextRun({ text: cleanItems.join('  •  '), size: 20, font: 'Calibri', color: '334155' }),
+          ],
+        })
+      )
+    }
+  } else if (cleanSkills.length > 0) {
     children.push(createSectionHeader('Technical Skills & Core Competencies'))
     children.push(
       new Paragraph({

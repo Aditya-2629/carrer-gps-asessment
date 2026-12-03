@@ -100,7 +100,7 @@ export function buildStraightTalkVerdict({
   const recentTitle = resumeTitles[0] || ''
 
   const totalExperienceYears = parseExperienceYears(
-    ans.experience ?? ans.yearsOfExperience ?? resumeJson?.totalExperienceYears
+    resumeJson?.totalExperienceYears ?? ans.experience ?? ans.yearsOfExperience
   )
 
   const targetedRaw = String(ans.targetedMatchPct ?? '').toLowerCase()

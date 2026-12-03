@@ -834,8 +834,11 @@ export default function CareerReportPdf({ reportData = {} }) {
     }
   }
 
-  // Professional Summary Rewrite
-  const yoe = String(answers.experience || answers.yearsOfExperience || reportData?.experience || '3').replace(/[^\d.]/g, '') || '3'
+  // Professional Summary Rewrite (YOE Single Source of Truth: canonicalResume.totalExperienceYears first)
+  const parsedYoeNum = Number(canonicalResume?.totalExperienceYears ?? canonicalResume?.candidate?.totalExperienceYears)
+  const yoe = (Number.isFinite(parsedYoeNum) && parsedYoeNum > 0)
+    ? String(Math.floor(parsedYoeNum))
+    : (String(reportData?.experience || answers.experience || answers.yearsOfExperience || '3').replace(/[^\d.]/g, '') || '3')
   const summaryOpt = resumeAgent?.summaryOptimization || reportData?.summary_optimization || {}
 
   const rawRewrittenSummary = summaryOpt.rewrittenSummary || summaryOpt.executiveSummaryRewrite || reportData?.summary_rewrite || ''
@@ -851,10 +854,13 @@ export default function CareerReportPdf({ reportData = {} }) {
             : `Results-focused ${targetRole} with ${yoe}+ years of experience delivering high-impact solutions and collaborating across teams.`))
     : safeStr(rawRewrittenSummary)
 
+  const rawCanonSummary = typeof canonicalResume?.summary === 'string'
+    ? canonicalResume.summary
+    : (canonicalResume?.summary?.text || '')
   const originalSummary = safeStr(
-    summaryOpt.currentSummary ||
-    summaryOpt.originalSummary ||
-    (typeof canonicalResume?.summary === 'string' ? canonicalResume.summary : canonicalResume?.summary?.text),
+    (summaryOpt.currentSummary && !/no professional summary/i.test(summaryOpt.currentSummary) ? summaryOpt.currentSummary : '') ||
+    (summaryOpt.originalSummary && !/no professional summary/i.test(summaryOpt.originalSummary) ? summaryOpt.originalSummary : '') ||
+    rawCanonSummary,
     'Not provided in original resume.'
   )
 
@@ -947,6 +953,7 @@ export default function CareerReportPdf({ reportData = {} }) {
         whyItWorks: b.whyItWorks || b.why || b.reason || b.critique || 'Restructures bullet into verified STAR Method format: Situation/Task + Action + Measurable Result.',
         critique: b.critique || b.issue || b.reason || null,
         metricOpportunities: Array.isArray(b.metricOpportunities) ? b.metricOpportunities : [],
+        metricNote: b.metricNote || null,
         evidenceStatus: b.evidenceStatus || null,
         confirmedMetric: b.confirmedMetric || null,
       })
@@ -1964,6 +1971,11 @@ export default function CareerReportPdf({ reportData = {} }) {
                     <Text style={{ fontFamily: 'Helvetica-Bold', color: '#14532D' }}>Why it works: </Text>
                     {safeStr(b.whyItWorks || b.why || 'Restructures task description into verified STAR Method format: Situation/Task + Action + Measurable Result.')}
                   </Text>
+                  {b.metricNote ? (
+                    <Text style={{ fontSize: 6.3, color: '#B45309', marginTop: 1 }}>
+                      Note: {safeStr(b.metricNote)}
+                    </Text>
+                  ) : null}
                 </View>
               )}
             </View>

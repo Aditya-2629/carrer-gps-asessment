@@ -365,13 +365,47 @@ export function toPresentTense(word = '') {
     upgraded: 'Upgrade',
     validated: 'Validate',
     verified: 'Verify',
+    investigated: 'Investigate',
+    examined: 'Examine',
+    replaced: 'Replace',
+    compared: 'Compare',
+    evaluated: 'Evaluate',
+    facilitated: 'Facilitate',
+    reconciled: 'Reconcile',
+    consolidated: 'Consolidate',
+    generated: 'Generate',
+    integrated: 'Integrate',
+    eliminated: 'Eliminate',
+    coordinated: 'Coordinate',
+    captured: 'Capture',
+    configured: 'Configure',
+    documented: 'Document',
+    executed: 'Execute',
+    resolved: 'Resolve',
+    updated: 'Update',
+    created: 'Create',
+    managed: 'Manage',
+    improved: 'Improve',
+    reduced: 'Reduce',
+    achieved: 'Achieve',
+    produced: 'Produce',
+    defined: 'Define',
+    ensured: 'Ensure',
+    determined: 'Determine',
+    utilized: 'Utilize',
+    leveraged: 'Leverage',
+    prepared: 'Prepare',
+    scheduled: 'Schedule',
+    secured: 'Secure',
+    structured: 'Structure',
+    completed: 'Complete',
   }
 
   if (pastToPresent[lower]) {
     return pastToPresent[lower]
   }
 
-  // Fallback for regular -ed forms (DO NOT append 'e' blindly!)
+  // Fallback for regular -ed forms (restore silent 'e' when stem ends in common silent-e patterns)
   if (lower.endsWith('ed')) {
     if (lower.endsWith('ied')) {
       const stem = lower.slice(0, -3) + 'y'
@@ -380,6 +414,8 @@ export function toPresentTense(word = '') {
     let stem = lower.slice(0, -2)
     if (stem.length > 2 && stem[stem.length - 1] === stem[stem.length - 2]) {
       stem = stem.slice(0, -1)
+    } else if (/(?:at|iz|is|ur|duc|grad|plac|par|min|solv|lin|fin|defin|measur|stor|shar|car|serv|observ|preserv|achiev|improv|prov|mov|remov|receiv|believ|relat|updat|validat|integrat|eliminat|evaluat|facilitat|reconcil|consolidat|coordinat|investigat|examin|replac|compar)$/i.test(lower.slice(0, -2))) {
+      stem = stem + 'e'
     }
     return stem.charAt(0).toUpperCase() + stem.slice(1)
   }

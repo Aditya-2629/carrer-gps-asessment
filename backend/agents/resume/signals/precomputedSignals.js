@@ -513,11 +513,77 @@ export const WEAK_OPENER_FIXES = {
  * @returns {Object} WritingQualityAudit
  */
 export function computeWritingQualityAudit(resumeInput, bulletSignalsList = []) {
-  // Collect all bullets to audit
+  // Always collect 100% of bullets from resumeInput experiences & projects,
+  // enriching each with any precomputed signal from bulletSignalsList.
+  const sigById = new Map()
+  const sigByText = new Map()
+  if (Array.isArray(bulletSignalsList)) {
+    for (const s of bulletSignalsList) {
+      if (s?.bulletId) sigById.set(String(s.bulletId), s)
+      if (s?.text) sigByText.set(String(s.text).trim(), s)
+    }
+  }
+
   const bullets = []
-  if (Array.isArray(bulletSignalsList) && bulletSignalsList.length > 0) {
+  const seenKeys = new Set()
+  const rawExp = resumeInput?.experiences || resumeInput?.experience || resumeInput?.work_experience || []
+  if (Array.isArray(rawExp)) {
+    for (let eIdx = 0; eIdx < rawExp.length; eIdx++) {
+      const exp = rawExp[eIdx]
+      if (!exp) continue
+      const isCurrent = exp.isCurrent === true || /present|current|now/i.test(exp.endDate || exp.dates || '')
+      const expBullets = Array.isArray(exp.bullets) ? exp.bullets : []
+      for (let bIdx = 0; bIdx < expBullets.length; bIdx++) {
+        const b = expBullets[bIdx]
+        const text = typeof b === 'string' ? b.trim() : (b?.text || '').trim()
+        if (!text) continue
+        const bId = (typeof b === 'object' && b?.id) ? String(b.id) : `${exp.id || `exp_${eIdx}`}_b${bIdx}`
+        const sig = sigById.get(bId) || sigByText.get(text) || {}
+        seenKeys.add(bId)
+        bullets.push({
+          id: bId,
+          section: 'Experience',
+          text,
+          isCurrentRole: sig.isCurrentRole !== undefined ? Boolean(sig.isCurrentRole) : isCurrent,
+          openingWord: sig.openingWord || text.replace(/^[•\-*▪–—\s]+/, '').split(/\s+/)[0] || '',
+          weakVerbIssue: sig.weakVerbIssue,
+          weakVerbMatch: sig.weakVerbMatch,
+          tenseIssue: sig.tenseIssue,
+        })
+      }
+    }
+  }
+
+  if (Array.isArray(resumeInput?.projects)) {
+    for (let pIdx = 0; pIdx < resumeInput.projects.length; pIdx++) {
+      const proj = resumeInput.projects[pIdx]
+      if (!proj) continue
+      const pBullets = Array.isArray(proj.bullets) ? proj.bullets : []
+      for (let bIdx = 0; bIdx < pBullets.length; bIdx++) {
+        const b = pBullets[bIdx]
+        const text = typeof b === 'string' ? b.trim() : (b?.text || '').trim()
+        if (!text) continue
+        const bId = (typeof b === 'object' && b?.id) ? String(b.id) : `${proj.id || `proj_${pIdx}`}_b${bIdx}`
+        const sig = sigById.get(bId) || sigByText.get(text) || {}
+        seenKeys.add(bId)
+        bullets.push({
+          id: bId,
+          section: 'Projects',
+          text,
+          isCurrentRole: false,
+          openingWord: sig.openingWord || text.replace(/^[•\-*▪–—\s]+/, '').split(/\s+/)[0] || '',
+          weakVerbIssue: sig.weakVerbIssue,
+          weakVerbMatch: sig.weakVerbMatch,
+          tenseIssue: sig.tenseIssue,
+        })
+      }
+    }
+  }
+
+  // Fallback if resumeInput had no bullets (e.g. caller only passed bulletSignalsList)
+  if (bullets.length === 0 && Array.isArray(bulletSignalsList)) {
     for (const b of bulletSignalsList) {
-      if (b && (b.text || b.bulletId)) {
+      if (b && (b.text || b.bulletId) && !seenKeys.has(String(b.bulletId))) {
         bullets.push({
           id: b.bulletId,
           section: /^proj/i.test(String(b.bulletId || '')) ? 'Projects' : 'Experience',
@@ -528,46 +594,6 @@ export function computeWritingQualityAudit(resumeInput, bulletSignalsList = []) 
           weakVerbMatch: b.weakVerbMatch,
           tenseIssue: b.tenseIssue,
         })
-      }
-    }
-  }
-
-  // If bulletSignalsList had no text or was empty, pull from resumeInput directly
-  if (bullets.length === 0 || !bullets[0]?.text) {
-    const rawExp = resumeInput?.experiences || resumeInput?.experience || resumeInput?.work_experience || []
-    if (Array.isArray(rawExp)) {
-      for (const exp of rawExp) {
-        if (!exp) continue
-        const isCurrent = exp.isCurrent === true || /present|current|now/i.test(exp.endDate || exp.dates || '')
-        for (const b of (exp.bullets || [])) {
-          const text = typeof b === 'string' ? b : b?.text || ''
-          if (text) {
-            bullets.push({
-              id: b.id || `${exp.id || 'exp'}_b`,
-              section: 'Experience',
-              text,
-              isCurrentRole: isCurrent,
-              openingWord: text.trim().replace(/^[•\-*▪–—\s]+/, '').split(/\s+/)[0] || '',
-            })
-          }
-        }
-      }
-    }
-    if (Array.isArray(resumeInput?.projects)) {
-      for (const proj of resumeInput.projects) {
-        if (!proj) continue
-        for (const b of (proj.bullets || [])) {
-          const text = typeof b === 'string' ? b : b?.text || ''
-          if (text) {
-            bullets.push({
-              id: b.id || `${proj.id || 'proj'}_b`,
-              section: 'Projects',
-              text,
-              isCurrentRole: false,
-              openingWord: text.trim().replace(/^[•\-*▪–—\s]+/, '').split(/\s+/)[0] || '',
-            })
-          }
-        }
       }
     }
   }

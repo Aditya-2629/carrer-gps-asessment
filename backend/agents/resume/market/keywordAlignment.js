@@ -17,7 +17,13 @@ import JobMarketVersion from '../../../models/JobMarketVersion.js'
 import { ensurePriorityMarketBucket } from './marketJdRetriever.js'
 import { resolveMarketBucket, normalizeRoleTaxonomy, mapYearsToBucket } from './marketBucketResolver.js'
 
-export const isGenuineTechnicalSkill = isConcreteTechSkill
+const DOMAIN_COMPETENCY_SKILL_REGEX = /\b(?:brd|frd|uat|hipaa|edi(?:\s*837|\s*835)?|medicaid|medicare|icd-?10|as-is|to-be|root-cause|traceability|requirements?\s+gathering|process\s+mapping|gap\s+analysis|user\s+stor(?:y|ies)|acceptance\s+criteria)\b/i
+
+export const isGenuineTechnicalSkill = (skill) => {
+  if (!skill || typeof skill !== 'string') return false
+  if (isConcreteTechSkill(skill)) return true
+  return DOMAIN_COMPETENCY_SKILL_REGEX.test(skill)
+}
 
 export const JUNIOR_OR_INTERN_SKILLS = new Set([
   'word', 'ms word', 'microsoft word',
@@ -511,6 +517,24 @@ function testTermInText(term, text) {
   return regex.test(text)
 }
 
+function normalizeTokenForSkill(t) {
+  let s = t.toLowerCase().trim()
+  if (s.length > 3 && s.endsWith('ies')) s = s.slice(0, -3) + 'y'
+  else if (s.length > 3 && s.endsWith('s') && !s.endsWith('ss')) s = s.slice(0, -1)
+  return s
+}
+
+const BA_EQUIVALENCE_RULES = [
+  { kw: /\bbrds?\b/i, text: /\bbrds?(?:\s*\/\s*frds?)?\b|\bbusiness\s+requirements?\s+doc/i },
+  { kw: /\bfrds?\b/i, text: /\bfrds?\b|\bbrds?\s*\/\s*frds?\b|\bfunctional\s+requirements?\s+doc/i },
+  { kw: /\bas-?is\s*\/?\s*to-?be/i, text: /\bas-?is\s*(?:\/|and|to)?\s*to-?be\b/i },
+  { kw: /\broot-?cause/i, text: /\broot-?cause\b|\bgap\s+(?:and|&)\s+root-?cause\b/i },
+  { kw: /\btraceability\b/i, text: /\btraceability\s+matri(?:x|ces)\b|\brequirements?\s+traceability\b/i },
+  { kw: /\brequirements?\s+gathering\b/i, text: /\b(?:captured|clarif(?:y|ied)|elicited|gathered|documented)\s+(?:business\s+|functional\s+|system\s+)?requirements?\b/i },
+]
+
+const SKILL_STOP_TOKENS = new Set(['and', 'or', 'of', 'the', 'for', 'in', 'on', 'to', 'with', 'process', 'mapping', 'analysis', 'management', 'tools'])
+
 /**
  * Checks if a keyword or any of its canonical synonyms is mentioned in a text block.
  */
@@ -518,13 +542,20 @@ export function keywordMatchesText(keyword, text) {
   if (!keyword || !text) return false
   const lowerKw = keyword.toLowerCase().trim()
 
+  // 0. BA / Domain equivalence rules (BRDs/FRDs, As-Is/To-Be maps, root-cause reviews, traceability matrix, captured requirements)
+  for (const rule of BA_EQUIVALENCE_RULES) {
+    if (rule.kw.test(lowerKw) && rule.text.test(text)) {
+      return true
+    }
+  }
+
   // 1. Direct synonym matching
   const synonyms = KEYWORD_SYNONYMS[lowerKw] || []
   if (synonyms.some((syn) => testTermInText(syn, text))) {
     return true
   }
 
-  // 2. Handle slash combinations e.g. "JWT / OAuth 2.0"
+  // 2. Handle slash combinations e.g. "JWT / OAuth 2.0" or "BRD/FRD"
   if (lowerKw.includes('/')) {
     const parts = lowerKw.split('/').map((p) => p.trim()).filter(Boolean)
     if (parts.some((p) => keywordMatchesText(p, text))) return true
@@ -548,7 +579,23 @@ export function keywordMatchesText(keyword, text) {
   }
 
   // 4. Word-boundary regex match
-  return testTermInText(lowerKw, text)
+  if (testTermInText(lowerKw, text)) return true
+
+  // 5. Normalized plural/hyphen/slash token-overlap match
+  const normalizedTextTokens = new Set(
+    text.toLowerCase().replace(/[/\-_,().]+/g, ' ').split(/\s+/).filter(Boolean).map(normalizeTokenForSkill)
+  )
+  const kwTokens = lowerKw
+    .replace(/[/\-_,().]+/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 2 && !SKILL_STOP_TOKENS.has(t))
+    .map(normalizeTokenForSkill)
+
+  if (kwTokens.length >= 1 && kwTokens.every((t) => normalizedTextTokens.has(t))) {
+    return true
+  }
+
+  return false
 }
 
 export function decodeHtmlEntities(str) {
@@ -626,10 +673,11 @@ export function computeKeywordAlignment({
   marketProfile = null,
 }) {
   // 1. Gather Candidate Text Corpi including project tech headers & summaries
+  const expItems = canonicalResume?.experience || canonicalResume?.experiences || canonicalResume?.work_experience || []
   const expAndProjBullets = [
-    ...(canonicalResume?.experience || []).flatMap((e) => [
-      e.role || '',
-      e.company || '',
+    ...expItems.flatMap((e) => [
+      e.role || e.title || '',
+      e.company || e.employer || '',
       ...(e.bullets || []).map((b) => (typeof b === 'string' ? b : b.text || '')),
     ]),
     ...(canonicalResume?.projects || []).flatMap((p) => [
@@ -682,8 +730,8 @@ export function computeKeywordAlignment({
       }
     }
   }
-  const skillsText = declaredSkills.filter(isConcreteTechSkill).join(', ')
-  const summaryText = canonicalResume?.summary?.text || ''
+  const skillsText = declaredSkills.filter(isGenuineTechnicalSkill).join(', ')
+  const summaryText = typeof canonicalResume?.summary === 'string' ? canonicalResume.summary : (canonicalResume?.summary?.text || '')
   const fullResumeText = `${expAndProjText}\n${skillsText}\n${summaryText}`
 
   // 1. Gather all candidate text across experience, projects, skills, and summary
@@ -863,12 +911,19 @@ export function computeKeywordAlignment({
   const experienceRolesCount = (canonicalResume?.experience || []).length
   const isSeniorCandidate = isSeniorBucket || experienceRolesCount >= 3
 
+  // Detect candidate domain so irrelevant cross-domain tools don't pollute Missing Keywords
+  const isHealthcareDomain = /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|cpt|edi\s*837|edi\s*835|ehr|emr|provider\s+billing|clinical)\b/i.test(fullResumeText)
+  const HEALTHCARE_IRRELEVANT_TOOLS = new Set(['workday', 'hris', 'supply chain', 'logistics', 'sap mm', 'alteryx', 'sas', 'erp'])
+
   for (const item of allMarketSkills) {
     const skillName = typeof item === 'string' ? item : item?.name || ''
     if (!isGenuineTechnicalSkill(skillName)) continue
 
     const skillLower = skillName.toLowerCase()
     if (isSeniorCandidate && JUNIOR_OR_INTERN_SKILLS.has(skillLower)) {
+      continue
+    }
+    if (isHealthcareDomain && !isJdProvided && HEALTHCARE_IRRELEVANT_TOOLS.has(skillLower)) {
       continue
     }
 
@@ -1005,6 +1060,7 @@ export function computeKeywordAlignment({
     competencyClusters,              // Competency Clusters ("OR" Grouping)
     isCompleteCoverage: uniqueMissing.length === 0,
     skillsOnlyGuidance: 'Listed in your Skills section, but not shown in your work bullets — mention in 1 bullet to prove hands-on usage.',
+    missingKeywordsNote: 'Only add these if you have actually used them in your work.',
   }
 }
 

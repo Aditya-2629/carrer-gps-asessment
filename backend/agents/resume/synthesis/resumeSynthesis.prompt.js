@@ -288,9 +288,8 @@ CRITICAL WORKFLOW & NATURAL SKILL WEAVING RULES
    - Keep STAR Crisp & Response-Driven (1–2 Punchy Lines, 18–28 words): Clear Situation/Why + Action/Tool + Real Outcome, zero AI buzzwords, ready to paste.
    - ZERO-PLACEHOLDER RULE & TWO-LAYER IMPACT CONTRACT: Never output bracketed placeholders like "[ADD: ...]" or "[INSERT METRIC]". In Layer A (rewrittenText / correctedText), generate complete, professional sentences focused on concrete technical mechanisms and qualitative system outcomes without fabricating fake numbers or percentages. In Layer B, provide 2–3 targeted discovery opportunities inside metricOpportunities.
 
-4. 6-SECOND RECRUITER READ:
-   - Latest role gets 3-5 rich bullets; older roles get 1-2 bullets.
-   - Keep total document strictly to 1 page for under 8 years of experience.
+4. FULL-RESUME PRESERVATION:
+   - Preserve every role, bullet, project, skill, and certification from the candidate's resume without dropping or truncating content.
 
 ==================================================
 STRICT ROLE DOMAIN SPECIALIZATION (CRITICAL):

@@ -25,6 +25,7 @@ import { analyzeTimeline } from '../signals/timelineAnalyzer.js'
 import { ContextCompiler } from '../../../ai/context/contextCompiler.js'
 import { sanitizeSingleAddPlaceholder, cleanRewriteText, isLazySuffixAppend, buildFivePartPlaybookRewrite, isTrueQuantified, toPastTense, applyLightVerbFix, isWordForWordIdentical } from '../scoring/resumeScorecard.js'
 import { toPresentTense } from '../signals/patterns.js'
+import { runFullResumeRewritePass } from '../synthesis/fullResumeRewrite.js'
 import { synthesizeWhyItWorks } from '../../../utils/humanizeReportCopy.js'
 import { getDynamicFewShotExamples } from '../../../services/promptExampleService.js'
 import { IMPACT_POLICY_INSTRUCTIONS, normalizeMetricOpportunities, generateFallbackMetricOpportunities } from '../impact/impactContract.js'
@@ -517,8 +518,14 @@ export function sanitizeModeCOutput(analysis, state = {}) {
     if (!sOpt.status || !['missing', 'needs_rewrite', 'strong'].includes(sOpt.status)) {
       sOpt.status = sOpt.currentSummary && !sOpt.currentSummary.includes('No Professional Summary') ? 'needs_rewrite' : 'missing'
     }
-    if (!sOpt.currentSummary) {
-      sOpt.currentSummary = state.canonicalResume?.summary || 'No Professional Summary section found on resume'
+    if (!sOpt.currentSummary || /no professional summary/i.test(sOpt.currentSummary)) {
+      const canonicalSum = typeof state.canonicalResume?.summary === 'string'
+        ? state.canonicalResume.summary
+        : (state.canonicalResume?.summary?.text || '')
+      sOpt.currentSummary = canonicalSum.trim() || 'No Professional Summary section found on resume'
+    }
+    if (!sOpt.originalSummary) {
+      sOpt.originalSummary = sOpt.currentSummary
     }
     if (!sOpt.diagnosis) {
       sOpt.diagnosis = `A compelling summary immediately hooks hiring managers within the first 6 seconds, framing your target role and core specializations.`
@@ -1083,7 +1090,11 @@ export function normalizeVerbLemma(word) {
   }
   if (clean.endsWith('ed') && clean.length > 4) {
     let stem = clean.slice(0, -2)
-    if (stem[stem.length - 1] === stem[stem.length - 2]) stem = stem.slice(0, -1)
+    if (stem[stem.length - 1] === stem[stem.length - 2]) {
+      stem = stem.slice(0, -1)
+    } else if (/(?:at|iz|is|ur|duc|grad|plac|par|min|solv|lin|fin|defin|measur|stor|shar|car|serv|observ|preserv|achiev|improv|prov|mov|remov|receiv|believ|relat|updat|validat|integrat|eliminat|evaluat|facilitat|reconcil|consolidat|coordinat|investigat|examin|replac|compar)$/i.test(stem)) {
+      stem = stem + 'e'
+    }
     return stem
   }
   if (clean.endsWith('es') && clean.length > 4) {
@@ -1755,6 +1766,55 @@ export async function executeModeC({
             originalText: text,
           })
         }
+      }
+
+      if (unrewrittenBullets.length > 0) {
+        // Dedicated Dynamic Full-Resume LLM Rewrite Pass (all bullets + summary + categorized skills)
+        try {
+          const verifiedYoeStr = state.canonicalResume?.totalExperienceYears
+            ? `${Math.floor(Number(state.canonicalResume.totalExperienceYears))}+ years`
+            : '5+ years'
+          const missingRelSkills = state.keywordAlignment?.missingFromResume || []
+          const fullTextForDomain = JSON.stringify(canonicalResume || {}).toLowerCase()
+          const detectedDomain = /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|edi\s*837|ehr)\b/i.test(fullTextForDomain)
+            ? 'Healthcare Payer & Claims'
+            : (effectiveRole || 'General')
+          const fullRw = await runFullResumeRewritePass({
+            canonicalResume,
+            targetRole: effectiveRole,
+            detectedDomain,
+            verifiedYoe: verifiedYoeStr,
+            missingRelevantSkills: missingRelSkills,
+            model: policy.model,
+            signal,
+          })
+          if (fullRw) {
+            if (fullRw.rewrittenSummary) {
+              parsedForValidation.summaryOptimization = parsedForValidation.summaryOptimization || {}
+              parsedForValidation.summaryOptimization.rewrittenSummary = fullRw.rewrittenSummary
+            }
+            if (fullRw.categorizedSkills) {
+              parsedForValidation.categorizedSkills = fullRw.categorizedSkills
+            }
+            if (Array.isArray(fullRw.bullets) && fullRw.bullets.length > 0) {
+              parsedForValidation.bulletRewrites = parsedForValidation.bulletRewrites || []
+              for (const fb of fullRw.bullets) {
+                if (!validExistingRewrites.has(fb.bulletId) && fb.rewritten) {
+                  parsedForValidation.bulletRewrites.push({
+                    bulletId: fb.bulletId,
+                    original: fb.original,
+                    rewrittenText: fb.rewritten,
+                    readyToUseRewrite: fb.rewritten,
+                    metricNote: fb.metricNote || null,
+                    whyItWorks: fb.whyItWorks,
+                    preservedOriginalMetric: fb.preservedOriginalMetric,
+                  })
+                  validExistingRewrites.add(fb.bulletId)
+                }
+              }
+            }
+          }
+        } catch (_fullRwErr) {}
       }
 
       if (unrewrittenBullets.length > 0) {

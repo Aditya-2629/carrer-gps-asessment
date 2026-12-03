@@ -318,72 +318,7 @@ export function isTrueQuantified(text) {
   return false
 }
 
-export const DOMAIN_METRIC_POOLS = {
-  qa: [
-    { key: 'qa_cov', outcome: 'strengthening automated test coverage to prevent regression defects' },
-    { key: 'qa_speed', outcome: 'streamlining CI/CD test execution and reducing manual release verification' },
-    { key: 'qa_bugs', outcome: 'surfacing critical edge-case defects prior to production release' },
-    { key: 'qa_pass', outcome: 'improving end-to-end release confidence across test environments' },
-  ],
-  frontend: [
-    { key: 'ui_vel', outcome: 'improving UI consistency and delivery speed across responsive layouts' },
-    { key: 'ui_bundle', outcome: 'reducing client-side rendering overhead and preventing layout shifts' },
-    { key: 'ui_a11y', outcome: 'strengthening keyboard navigation and accessibility compliance' },
-    { key: 'ui_flow', outcome: 'streamlining core user workflows for faster task completion' },
-  ],
-  security: [
-    { key: 'sec_cve', outcome: 'mitigating potential attack vectors and strengthening authentication boundaries' },
-    { key: 'sec_tok', outcome: 'enforcing consistent token validation across protected workflows' },
-    { key: 'sec_auth', outcome: 'hardening API access controls against unauthorized requests' },
-    { key: 'sec_audit', outcome: 'supporting enterprise security governance and audit readiness' },
-  ],
-  database: [
-    { key: 'db_query', outcome: 'accelerating complex query execution via targeted indexing' },
-    { key: 'db_lock', outcome: 'reducing database lock contention and I/O bottlenecks' },
-    { key: 'db_lat', outcome: 'optimizing aggregation pipelines for faster read performance' },
-    { key: 'db_thru', outcome: 'streamlining data access layers for reliable peak-load handling' },
-  ],
-  data: [
-    { key: 'data_brief', outcome: 'delivering clearer executive reporting for leadership decisions' },
-    { key: 'data_acc', outcome: 'improving data accuracy and reducing manual spreadsheet reconciliation' },
-    { key: 'data_audit', outcome: 'strengthening audit readiness and reporting consistency' },
-    { key: 'data_turn', outcome: 'accelerating recurring reporting turnaround for downstream stakeholders' },
-  ],
-  ai: [
-    { key: 'ai_ret', outcome: 'improving semantic retrieval relevance across internal document sets' },
-    { key: 'ai_inf', outcome: 'reducing model inference overhead with structured context caching' },
-    { key: 'ai_prec', outcome: 'strengthening retrieval precision while controlling prompt token usage' },
-  ],
-  backend: [
-    { key: 'back_p95', outcome: 'improving API responsiveness and reliability under concurrent load' },
-    { key: 'back_avail', outcome: 'supporting resilient service deployments with minimal downtime risk' },
-    { key: 'back_bw', outcome: 'streamlining payload serialization across internal microservices' },
-  ],
-  devops: [
-    { key: 'dev_lead', outcome: 'streamlining CI/CD build-to-deploy workflows across environments' },
-    { key: 'dev_avail', outcome: 'strengthening infrastructure reliability with automated rollouts' },
-    { key: 'dev_mttr', outcome: 'improving incident visibility and speeding up recovery during outages' },
-  ],
-  healthcare: [
-    { key: 'hc_wait', outcome: 'streamlining patient intake workflows and reducing handoff delays' },
-    { key: 'hc_flow', outcome: 'improving clinical documentation accuracy across shift handovers' },
-    { key: 'hc_hipaa', outcome: 'supporting strict HIPAA compliance and audit readiness' },
-  ],
-  finance: [
-    { key: 'fin_close', outcome: 'streamlining monthly close workflows and reducing reconciliation errors' },
-    { key: 'fin_var', outcome: 'improving operational expenditure forecasting and variance tracking' },
-    { key: 'fin_gaap', outcome: 'strengthening GAAP compliance and audit readiness' },
-  ],
-  sales: [
-    { key: 'sales_cycle', outcome: 'accelerating enterprise deal progression through structured discovery' },
-    { key: 'sales_pipe', outcome: 'strengthening outbound pipeline qualification and follow-through' },
-  ],
-  general: [
-    { key: 'gen_vel', outcome: 'accelerating team delivery velocity and cross-functional alignment' },
-    { key: 'gen_toil', outcome: 'streamlining operational workflows to reduce repetitive manual work' },
-    { key: 'gen_rel', outcome: 'strengthening operational reliability and defect tracking' },
-  ],
-}
+// Static metric outcome pools removed — deterministic rewrites never inject canned outcomes or metrics.
 
 /**
  * Enforces the 5-Part Resume Playbook Formula on any bullet:
@@ -526,6 +461,13 @@ export function buildFivePartPlaybookRewrite(bulletText, {
     ['addressed', 'Remediated'], ['address', 'Remediate'],
     ['gathered', 'Synthesized'], ['gather', 'Synthesize'],
     ['tracked', 'Monitored'], ['track', 'Monitor'],
+    ['partnered', 'Partnered'], ['partner', 'Partner'],
+    ['collaborated', 'Collaborated'], ['collaborate', 'Collaborate'],
+    ['reviewed', 'Reviewed'], ['review', 'Review'],
+    ['investigated', 'Investigated'], ['investigate', 'Investigate'],
+    ['examined', 'Examined'], ['examine', 'Examine'],
+    ['compared', 'Compared'], ['compare', 'Compare'],
+    ['replaced', 'Replaced'], ['replace', 'Replace'],
     ['wrote', 'Automated'],
     ['drove', 'Automated'],
   ])
@@ -653,28 +595,8 @@ export function buildFivePartPlaybookRewrite(bulletText, {
     }
   }
 
-  // Case B: UNQUANTIFIED BULLET -> Calibrate unique context-matched metric
-  // If remainingAction ends with an unquantified trailing outcome clause (e.g. ", identifying high-value leads and driving targeted engagement strategies")
-  // strip that unquantified clause so we replace it with the calibrated outcome rather than appending a duplicate outcome
-  const trailingOutcomeMatch = remainingAction.match(/,\s*(?:identifying|driving|enabling|resulting in|improving|reducing|cutting|delivering|ensuring|increasing|supporting|streamlining|accelerating|saving)\b.*$/i)
-  if (trailingOutcomeMatch) {
-    remainingAction = remainingAction.slice(0, trailingOutcomeMatch.index).trim()
-  }
-
-  const pool = DOMAIN_METRIC_POOLS[domainKey] || DOMAIN_METRIC_POOLS.general
-  let selectedVariant = null
-  for (const v of pool) {
-    if (!usedMetricsSet.has(v.key)) {
-      selectedVariant = v
-      break
-    }
-  }
-  if (!selectedVariant) {
-    selectedVariant = pool[bulletIndex % pool.length]
-  }
-  usedMetricsSet.add(selectedVariant.key)
-
-  let res = `${leadingVerb} ${remainingAction}, ${selectedVariant.outcome}.`
+  // Case B: UNQUANTIFIED BULLET -> Clean verb/tense upgrade only (no static metric/outcome injection)
+  let res = `${leadingVerb} ${remainingAction}.`
   return cleanRewriteText(res)
 }
 

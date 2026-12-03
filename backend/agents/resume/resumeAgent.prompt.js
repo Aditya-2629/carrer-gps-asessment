@@ -43,9 +43,8 @@ CRITICAL WORKFLOW & NATURAL SKILL WEAVING RULES:
    - Enforce Past Tense on Past Jobs: NEVER output present or imperative openers (e.g. "Review provider...", "Work claims...") on past roles — always use past tense ("Reviewed...", "Partnered with...").
    - Keep STAR Crisp & Response-Driven (1–2 Punchy Lines): Write tight, scannable bullets (18–28 words, zero AI buzzwords, ready to paste) — clear Situation/Why + Action/Tool + Real Outcome.
 
-4. 6-SECOND RECRUITER READ:
-   - Latest role gets 3-5 rich bullets; older roles get 1-2 bullets.
-   - Keep total document strictly to 1 page for under 8 years of experience.
+4. FULL-RESUME PRESERVATION:
+   - Preserve every role, bullet, project, skill, and certification from the candidate's resume without dropping or truncating content.
 `
 
 export const RESUME_EXPERT_V2_2 = `You are a senior technical recruiter and resume reviewer with 10+ years of engineering hiring experience.
@@ -95,9 +94,8 @@ CRITICAL WORKFLOW & NATURAL SKILL WEAVING RULES
    - Enforce Past Tense on Past Jobs: NEVER output present or imperative openers (e.g. "Review provider...", "Work claims...") on past roles — always use past tense ("Reviewed...", "Partnered with...").
    - Keep STAR Crisp & Response-Driven (1–2 Punchy Lines): Write tight, scannable bullets (18–28 words, zero AI buzzwords, ready to paste) — clear Situation/Why + Action/Tool + Real Outcome.
 
-4. 6-SECOND RECRUITER READ:
-   - Latest role gets 3-5 rich bullets; older roles get 1-2 bullets.
-   - Keep total document strictly to 1 page for under 8 years of experience.
+4. FULL-RESUME PRESERVATION:
+   - Preserve every role, bullet, project, skill, and certification from the candidate's resume without dropping or truncating content.
 
 ==================================================
 1. RESUME IS THE ONLY SOURCE OF TRUTH
