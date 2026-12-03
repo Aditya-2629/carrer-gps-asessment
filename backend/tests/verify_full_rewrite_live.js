@@ -54,12 +54,16 @@ const sahilResume = {
 }
 
 // 1. Live Full-Resume Rewrite + Magic QA Critic
+const priorityMissingSkills = ['Requirements Traceability', 'HIPAA Compliance', 'Power BI']
+const unprovenSkillsInResume = ['EDI 837/835', 'SQL', 'Tableau']
 const rw = await runFullResumeRewritePass({
   canonicalResume: sahilResume,
   targetRole: 'Business Analyst',
   detectedDomain: 'Healthcare Payer / Medicaid / Claims',
   verifiedYoe: '6+ years',
-  missingRelevantSkills: ['Requirements Traceability', 'HIPAA Compliance', 'Power BI'],
+  priorityMissingSkills,
+  unprovenSkillsInResume,
+  missingRelevantSkills: priorityMissingSkills,
 })
 
 assert.ok(rw && Array.isArray(rw.bullets), 'Expected valid fullResumeRewrite result')
@@ -104,13 +108,45 @@ for (const banned of ['Workday Reporting', 'Workday Prism Analytics', 'People An
   assert.ok(!ka.missingFromResume.some((s) => s.toLowerCase() === banned.toLowerCase()), `Expected "${banned}" absent`)
 }
 
+const allTargetSkills = [...new Set([...priorityMissingSkills, ...unprovenSkillsInResume])]
+const allBulletsText = qa.bullets.map((b) => String(b.rewritten || '').toLowerCase()).join('\n')
+const allAddedKeywordsLower = new Set(
+  qa.bullets.flatMap((b) => (b.addedKeywords || []).map((k) => String(k).toLowerCase()))
+)
+const coveredSkills = allTargetSkills.filter(
+  (s) => allBulletsText.includes(s.toLowerCase()) || allAddedKeywordsLower.has(s.toLowerCase())
+)
+const coveragePct = allTargetSkills.length > 0
+  ? Math.round((coveredSkills.length / allTargetSkills.length) * 100)
+  : 100
+
+const totalUsd = Number(rw?.tokens?.cost || 0) + Number(qa?.tokens?.cost || 0)
+const totalInr = Number((totalUsd * 94).toFixed(2))
+
 console.log('LIVE REWRITE SUMMARY:', {
   provider: rw.provider,
   model: rw.model,
   rewrittenBulletsCount: qa.bullets.length,
+  newAddedBulletsCount: qa.bullets.filter((b) => b.isNewAdded).length,
   withAddedMetrics: withMetrics,
   withAddedKeywords: withKeywords,
+  skillCoveragePct: `${coveragePct}% (${coveredSkills.length}/${allTargetSkills.length})`,
+  coveredSkills,
   missingKeywords: ka.missingFromResume,
   qaFixedCount: qa.fixedCount,
+  rwTokens: rw?.tokens || null,
+  qaTokens: qa?.tokens || null,
+  totalCostUsd: Number(totalUsd.toFixed(6)),
+  totalCostInr: `₹${totalInr}`,
 })
-console.log('ALL LIVE VERIFICATION CHECKS PASSED')
+
+for (const n of [6, 9, 14, 16, 24]) {
+  const b = qa.bullets[n - 1]
+  if (b) {
+    console.log(`\n--- Bullet #${n} (${b.bulletId}) [isNewAdded=${b.isNewAdded}] ---`)
+    console.log('ORIG:', b.original || '(NEW ADDED)')
+    console.log('REWRITTEN:', b.rewritten)
+    console.log('addedMetrics:', b.addedMetrics, '| addedKeywords:', b.addedKeywords)
+  }
+}
+console.log('\nALL LIVE VERIFICATION CHECKS PASSED')

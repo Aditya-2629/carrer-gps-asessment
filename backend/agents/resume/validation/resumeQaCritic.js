@@ -68,7 +68,7 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
       if (seen100Pct > 1) {
         cleanRw = cleanRw
           .replace(/\b100%\s+traceability\b/gi, 'full end-to-end traceability')
-          .replace(/\b100%\s+accuracy\b/gi, 'zero critical post-deployment defects')
+          .replace(/\b100%\s+accuracy\b/gi, 'zero post-launch defects')
           .replace(/\b100%\s+/gi, 'full ')
           .replace(/\s{2,}/g, ' ')
           .trim()
@@ -97,7 +97,7 @@ export async function runResumeQaCritic({
   categorizedSkills = null,
   verifiedYoe = '',
   targetRole = 'Professional',
-  model = 'google/gemini-2.5-flash',
+  model = 'google/gemini-3.5-flash-lite',
   signal = null,
 } = {}) {
   // Always run deterministic safety sweep first
@@ -111,6 +111,7 @@ export async function runResumeQaCritic({
     return { summary: currentSummary, bullets: currentBullets, categorizedSkills, fixedCount: allIssuesFixed.length, issuesFixed: allIssuesFixed }
   }
 
+  let lastTokens = null
   try {
     const res = await llmGateway.generate({
       purpose: 'resume_qa_critic',
@@ -118,7 +119,7 @@ export async function runResumeQaCritic({
       preferredProvider: 'openrouter',
       excludeProvider: 'groq',
       responseFormat: 'json_object',
-      reasoning: { effort: 'minimal' },
+      reasoning: { effort: 'low' },
       temperature: 0.1,
       maxTokens: 8192,
       signal,
@@ -130,7 +131,7 @@ Check for ANY defects:
 1. Grammar & Tense: Zero stemmed typos (Examin, Replac, Compar) or broken verbs (Automate partner, Review on past roles).
 2. Humanized Tone: Natural, concise, senior-human phrasing (no AI clichés).
 3. Keyword Integration: Target keywords woven smoothly (no stuffing, no duplicate synonyms).
-4. Metric Sanity & Repetition: Realistic domain metrics, varied openers/metrics, exact YOE (${verifiedYoe}), and NO repeated "100%" across bullets (replace extra "100%" with concrete outcomes like "zero critical post-deployment defects" or "full end-to-end traceability").
+4. Metric Sanity & Repetition: Realistic domain metrics, varied openers/metrics, exact YOE (${verifiedYoe}), and NO repeated "100%" across bullets (replace extra "100%" with concrete outcomes like "zero post-launch defects" or "full end-to-end traceability").
 
 Return ONLY valid JSON:
 {
@@ -157,6 +158,7 @@ Return ONLY valid JSON:
       ],
     })
 
+    lastTokens = res?.tokens || null
     const rawQaText = String(res?.text || '')
       .replace(/^```json\s*/i, '')
       .replace(/^```\s*/i, '')
@@ -204,6 +206,7 @@ Return ONLY valid JSON:
     categorizedSkills,
     fixedCount: allIssuesFixed.length,
     issuesFixed: allIssuesFixed,
+    tokens: lastTokens,
   }
 }
 

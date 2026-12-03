@@ -1121,7 +1121,7 @@ export async function generateReportBundle(params = {}, options = {}) {
           detectedDomain,
           verifiedYoe: verifiedYoeStr,
           missingRelevantSkills: freshKeywordAlignment?.missingFromResume || [],
-          model: 'google/gemini-2.5-flash',
+          model: 'google/gemini-3.5-flash-lite',
         })
         if (!rw) return null
         const qa = await runResumeQaCritic({
@@ -1130,7 +1130,7 @@ export async function generateReportBundle(params = {}, options = {}) {
           categorizedSkills: rw.categorizedSkills,
           verifiedYoe: verifiedYoeStr,
           targetRole,
-          model: 'google/gemini-2.5-flash',
+          model: 'google/gemini-3.5-flash-lite',
         })
         return {
           rewrittenSummary: qa?.summary || rw.rewrittenSummary,

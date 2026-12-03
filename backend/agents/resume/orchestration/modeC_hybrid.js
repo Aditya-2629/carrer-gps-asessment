@@ -1753,7 +1753,19 @@ export async function executeModeC({
         const verifiedYoeStr = state.canonicalResume?.totalExperienceYears
           ? `${Math.floor(Number(state.canonicalResume.totalExperienceYears))}+ years`
           : '5+ years'
-        const missingRelSkills = state.keywordAlignment?.missingFromResume || []
+        const rankedMissing = Array.isArray(state.keywordAlignment?.missingMarketSkillsRanked)
+          ? state.keywordAlignment.missingMarketSkillsRanked
+          : []
+        const highFreqMissing = rankedMissing
+          .filter((m) => Number(m?.percentage ?? m?.jdFrequencyPct ?? 0) >= 5)
+          .map((m) => m.keyword)
+          .filter(Boolean)
+        const priorityMissingSkills = highFreqMissing.length > 0
+          ? highFreqMissing
+          : (state.keywordAlignment?.missingFromResume || [])
+        const unprovenSkillsInResume = Array.isArray(state.keywordAlignment?.skillsOnlyUnverified)
+          ? state.keywordAlignment.skillsOnlyUnverified
+          : []
         const fullTextForDomain = JSON.stringify(canonicalResume || {}).toLowerCase()
         const detectedDomain = /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|edi\s*837|ehr)\b/i.test(fullTextForDomain)
           ? 'Healthcare Payer & Claims'
@@ -1763,8 +1775,10 @@ export async function executeModeC({
           targetRole: effectiveRole,
           detectedDomain,
           verifiedYoe: verifiedYoeStr,
-          missingRelevantSkills: missingRelSkills,
-          model: 'google/gemini-3.5-flash',
+          priorityMissingSkills,
+          unprovenSkillsInResume,
+          missingRelevantSkills: priorityMissingSkills,
+          model: 'google/gemini-3.5-flash-lite',
           signal,
         })
         if (fullRw) {
@@ -1819,7 +1833,7 @@ export async function executeModeC({
           categorizedSkills: parsedForValidation.categorizedSkills || null,
           verifiedYoe: verifiedYoeQa,
           targetRole: effectiveRole,
-          model: 'google/gemini-3.5-flash',
+          model: 'google/gemini-3.5-flash-lite',
           signal,
         })
         if (qaRes) {
@@ -1834,17 +1848,67 @@ export async function executeModeC({
         console.error('[ResumeQACritic] failed:', _qaErr?.message || _qaErr)
       }
 
-      // Link woven addedKeywords back onto keywordAlignment
+      // Link woven addedKeywords back onto keywordAlignment and promote woven skills into Proven
+      const updatedBulletTextsLower = (parsedForValidation.bulletRewrites || [])
+        .map((b) => String(b?.rewrittenText || b?.readyToUseRewrite || b?.rewritten || '').toLowerCase())
+        .join(' \n ')
       const wovenKeywords = Array.from(new Set(
         (parsedForValidation.bulletRewrites || [])
           .flatMap((b) => (Array.isArray(b?.addedKeywords) ? b.addedKeywords : []))
           .map((k) => String(k || '').trim())
           .filter(Boolean)
       ))
-      if (wovenKeywords.length > 0) {
-        if (state.keywordAlignment) state.keywordAlignment.wovenKeywords = wovenKeywords
-        if (parsedForValidation.keywordAlignment) parsedForValidation.keywordAlignment.wovenKeywords = wovenKeywords
+      const wovenLowerSet = new Set(wovenKeywords.map((k) => k.toLowerCase()))
+      const isSkillWovenInBullets = (skill) => {
+        const sLower = String(skill || '').trim().toLowerCase()
+        return Boolean(sLower) && (wovenLowerSet.has(sLower) || updatedBulletTextsLower.includes(sLower))
       }
+      const syncAlignmentAfterRewrite = (kaObj) => {
+        if (!kaObj || typeof kaObj !== 'object') return
+        if (wovenKeywords.length > 0) kaObj.wovenKeywords = wovenKeywords
+        const existingMatched = Array.isArray(kaObj.matchedInExperience) ? [...kaObj.matchedInExperience] : []
+        const matchedLower = new Set(existingMatched.map((k) => String(k).toLowerCase()))
+        const promoted = []
+        const remainingMissing = []
+        for (const s of (Array.isArray(kaObj.missingFromResume) ? kaObj.missingFromResume : [])) {
+          if (isSkillWovenInBullets(s)) {
+            if (!matchedLower.has(s.toLowerCase())) {
+              existingMatched.push(s)
+              matchedLower.add(s.toLowerCase())
+            }
+            promoted.push(s)
+          } else {
+            remainingMissing.push(s)
+          }
+        }
+        const remainingSkillsOnly = []
+        for (const s of (Array.isArray(kaObj.skillsOnlyUnverified) ? kaObj.skillsOnlyUnverified : [])) {
+          if (isSkillWovenInBullets(s)) {
+            if (!matchedLower.has(s.toLowerCase())) {
+              existingMatched.push(s)
+              matchedLower.add(s.toLowerCase())
+            }
+            promoted.push(s)
+          } else {
+            remainingSkillsOnly.push(s)
+          }
+        }
+        kaObj.matchedInExperience = existingMatched
+        kaObj.missingFromResume = remainingMissing
+        kaObj.skillsOnlyUnverified = remainingSkillsOnly
+        if (Array.isArray(kaObj.missingMarketSkillsRanked)) {
+          kaObj.missingMarketSkillsRanked = kaObj.missingMarketSkillsRanked.filter(
+            (m) => !isSkillWovenInBullets(m?.keyword)
+          )
+        }
+        kaObj.matchedCount = existingMatched.length
+        const total = existingMatched.length + remainingSkillsOnly.length + remainingMissing.length
+        kaObj.totalTargetKeywords = total
+        kaObj.matchPercent = total > 0 ? Math.round((existingMatched.length / total) * 100) : 100
+        kaObj.isCompleteCoverage = remainingMissing.length === 0
+      }
+      syncAlignmentAfterRewrite(state.keywordAlignment)
+      syncAlignmentAfterRewrite(parsedForValidation.keywordAlignment)
 
       // Only run chunked fallback for bullets still missing after fullResumeRewritePass
       const remainingUnrewritten = unrewrittenBullets.filter(

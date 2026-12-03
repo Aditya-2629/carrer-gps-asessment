@@ -49,6 +49,8 @@ export function buildFullResumeRewritePrompt({
   targetRole = 'Professional',
   detectedDomain = 'General',
   verifiedYoe = '5+ years',
+  priorityMissingSkills = [],
+  unprovenSkillsInResume = [],
   missingRelevantSkills = [],
 }) {
   const exps = Array.isArray(canonicalResume?.experiences)
@@ -86,13 +88,24 @@ export function buildFullResumeRewritePrompt({
 
   const rawSkills = Array.isArray(canonicalResume?.skills) ? canonicalResume.skills : []
 
+  const effectivePriorityMissing = Array.isArray(priorityMissingSkills) && priorityMissingSkills.length > 0
+    ? priorityMissingSkills
+    : (Array.isArray(missingRelevantSkills) ? missingRelevantSkills : [])
+  const effectiveUnproven = Array.isArray(unprovenSkillsInResume) ? unprovenSkillsInResume : []
+
   const systemPrompt = `You are an elite executive resume writer and domain specialist.
 Your task is to polish and upgrade EVERY bullet in the candidate's resume without truncating any role, project, or bullet.
 
 STRICT RULES:
-1. PRESERVE ALL ALREADY-QUANTIFIED BULLETS: If a bullet already has real numbers/metrics (e.g., 35%, $1.5M, 20 hours, three days), keep those exact verified numbers intact and only tighten wording/STAR flow if needed.
-2. UPGRADE EVERY WEAK/UNQUANTIFIED BULLET DYNAMICALLY WITH VARIED METRICS: Rewrite in crisp STAR format with realistic, domain-authentic, interview-defensible metrics & outcomes tailored strictly to that exact bullet's industry and task. Vary metric types naturally across bullets (% cycle/effort saved, $ cost avoidance, # claims/SKUs/records, defect catch count, SLA/turnaround days) so no two bullets repeat the same metric pattern. NEVER repeat "100%" across bullets — prefer concrete outcomes like "zero critical post-deployment defects" or "full end-to-end traceability".
-3. NATURAL SKILL WEAVING + NEW ADDED BULLETS: Weave relevant missing/unproven skills naturally into existing Experience/Project bullets. If a critical relevant skill cannot fit naturally into an existing bullet, generate a clean, grounded NEW bullet ("isNewAdded": true) tied to that role's real context (company & roleTitle) — zero static templates.
+1. PRESERVE ALL VERIFIED NUMBERS & METRICS: If a bullet already has real numbers/metrics (e.g., $1.5M, 35%, 41%, 14%, 20 hours, three days), keep 100% of those exact verified numbers intact while still tightening bloated phrasing around them.
+2. TRUE EXECUTIVE REWRITING (NO LAZY TAIL-APPENDING):
+   - NEVER copy a weak bullet verbatim and merely append ", resolving X+" or ", tracking Y+" at the end.
+   - Restructure every weak bullet into crisp Action + Mechanism + Outcome (18-30 words): lead with a strong past-tense power verb (Spearheaded, Architected, Consolidated, Streamlined, Automated), cut filler ("approximately", "helped support", "worked with ... to"), and make the business/technical impact unmistakably clear.
+   - Vary metric types naturally across bullets (% cycle/effort saved, $ cost avoidance, # claims/SKUs/records, defect catch count, SLA/turnaround days) so no two bullets repeat the same metric pattern.
+   - NEVER repeat "100%" across multiple bullets — prefer concrete outcomes like "zero post-launch defects" or "full end-to-end traceability".
+3. 100% SKILL COVERAGE + NEW ADDED BULLETS:
+   - EVERY skill in "priorityMissingSkills" and relevant "unprovenSkillsInResume" MUST appear naturally inside an Experience or Project bullet.
+   - Either weave each skill seamlessly into the most relevant existing bullet, OR create a clean, grounded NEW bullet ("isNewAdded": true) tied to that role's real context (company & roleTitle) — allow up to 3-4 "isNewAdded": true bullets if needed so zero priority skills are left orphaned. Zero static templates.
 4. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with strong past-tense verbs (Partnered with, Reviewed, Spearheaded, Automated, Streamlined). Never output "Automate partner with..." or present-tense verbs on past jobs.
 5. ZERO BRACKET PLACEHOLDERS: Never output "[Add metric]", "[ADD: ...]", or "[X%]" inside the rewritten bullet text.
 6. YOE SINGLE SOURCE OF TRUTH: Use "${verifiedYoe}" in rewrittenSummary. NEVER substitute a different years-of-experience number.
@@ -126,7 +139,8 @@ Return ONLY valid JSON matching:
     verifiedYoe,
     originalSummary: rawSummary,
     existingSkills: rawSkills,
-    missingRelevantSkills: missingRelevantSkills.slice(0, 12),
+    priorityMissingSkills: effectivePriorityMissing.slice(0, 15),
+    unprovenSkillsInResume: effectiveUnproven.slice(0, 15),
     bullets: bulletItems,
   })
 
@@ -144,8 +158,10 @@ export async function runFullResumeRewritePass({
   targetRole = 'Professional',
   detectedDomain = 'General',
   verifiedYoe = '5+ years',
+  priorityMissingSkills = [],
+  unprovenSkillsInResume = [],
   missingRelevantSkills = [],
-  model = 'google/gemini-2.5-flash',
+  model = 'google/gemini-3.5-flash-lite',
   signal = null,
 } = {}) {
   const { bulletItems, messages } = buildFullResumeRewritePrompt({
@@ -153,8 +169,15 @@ export async function runFullResumeRewritePass({
     targetRole,
     detectedDomain,
     verifiedYoe,
+    priorityMissingSkills,
+    unprovenSkillsInResume,
     missingRelevantSkills,
   })
+  const allTargetKeywords = [
+    ...(Array.isArray(priorityMissingSkills) ? priorityMissingSkills : []),
+    ...(Array.isArray(unprovenSkillsInResume) ? unprovenSkillsInResume : []),
+    ...(Array.isArray(missingRelevantSkills) ? missingRelevantSkills : []),
+  ]
 
   if (bulletItems.length === 0) return null
 
@@ -184,7 +207,7 @@ export async function runFullResumeRewritePass({
       preferredProvider: 'openrouter',
       excludeProvider: 'groq',
       responseFormat: 'json_object',
-      reasoning: { effort: 'minimal' },
+      reasoning: { effort: 'low' },
       temperature: 0.2,
       maxTokens: 10000,
       signal,
@@ -225,7 +248,7 @@ export async function runFullResumeRewritePass({
               : extractAddedMetrics(original, rewritten)
             const rawKeywords = Array.isArray(b.addedKeywords) && b.addedKeywords.length > 0
               ? b.addedKeywords.map((k) => String(k).trim()).filter(Boolean)
-              : extractAddedKeywords(original, rewritten, missingRelevantSkills)
+              : extractAddedKeywords(original, rewritten, allTargetKeywords)
 
             // Reserve addedMetrics strictly for numeric/count/time/cost measures; move non-numeric phrases to addedKeywords
             const movedToKeywords = []
@@ -260,6 +283,7 @@ export async function runFullResumeRewritePass({
     return {
       provider: res?.provider || 'openrouter',
       model: res?.actualModel || model,
+      tokens: res?.tokens || null,
       rewrittenSummary: cleanBrackets(parsed.rewrittenSummary || ''),
       categorizedSkills: parsed.categorizedSkills && typeof parsed.categorizedSkills === 'object'
         ? parsed.categorizedSkills
