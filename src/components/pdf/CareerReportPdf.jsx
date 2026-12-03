@@ -956,6 +956,7 @@ export default function CareerReportPdf({ reportData = {} }) {
         metricNote: b.metricNote || null,
         addedMetrics: Array.isArray(b.addedMetrics) ? b.addedMetrics : [],
         addedKeywords: Array.isArray(b.addedKeywords) ? b.addedKeywords : [],
+        isNewAdded: Boolean(b.isNewAdded),
         focusNote: b.focusNote || b.whyItWorks || b.why || null,
         evidenceStatus: b.evidenceStatus || null,
         confirmedMetric: b.confirmedMetric || null,
@@ -1936,6 +1937,11 @@ export default function CareerReportPdf({ reportData = {} }) {
                   {b.evidenceStatus === 'CALCULATED' && (
                     <Text style={[styles.tagPass, { backgroundColor: '#F0FDF4', color: '#15803D' }]}>
                       CALCULATED IMPACT
+                    </Text>
+                  )}
+                  {b.isNewAdded && (
+                    <Text style={[styles.tagPass, { backgroundColor: '#E0F2FE', color: '#0369A1' }]}>
+                      NEW ADDED
                     </Text>
                   )}
                   <Text style={styles.tagNeutral}>STAR METHOD SYNTAX</Text>

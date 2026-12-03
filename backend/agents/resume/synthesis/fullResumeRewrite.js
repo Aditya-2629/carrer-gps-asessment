@@ -91,16 +91,18 @@ Your task is to polish and upgrade EVERY bullet in the candidate's resume withou
 
 STRICT RULES:
 1. PRESERVE ALL ALREADY-QUANTIFIED BULLETS: If a bullet already has real numbers/metrics (e.g., 35%, $1.5M, 20 hours, three days), keep those exact verified numbers intact and only tighten wording/STAR flow if needed.
-2. UPGRADE EVERY WEAK/UNQUANTIFIED BULLET DYNAMICALLY: Rewrite in crisp STAR format with realistic, domain-authentic, interview-defensible metrics & outcomes tailored strictly to that exact bullet's industry and task (e.g., Healthcare Claims UAT -> "triaged 40+ UAT defects across 3 release cycles", never generic marketing or batch-ingestion claims).
-3. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with strong past-tense verbs (Partnered with, Reviewed, Spearheaded, Automated, Streamlined). Never output "Automate partner with..." or present-tense verbs on past jobs.
-4. ZERO BRACKET PLACEHOLDERS: Never output "[Add metric]", "[ADD: ...]", or "[X%]" inside the rewritten bullet text.
-5. YOE SINGLE SOURCE OF TRUTH: Use "${verifiedYoe}" in rewrittenSummary. NEVER substitute a different years-of-experience number.
-6. NEVER TRUNCATE: Return an entry in "bullets" for EVERY bulletId provided.
-7. SPOTLIGHT WHAT CHANGED: For each bullet, populate:
+2. UPGRADE EVERY WEAK/UNQUANTIFIED BULLET DYNAMICALLY WITH VARIED METRICS: Rewrite in crisp STAR format with realistic, domain-authentic, interview-defensible metrics & outcomes tailored strictly to that exact bullet's industry and task. Vary metric types naturally across bullets (% cycle/effort saved, $ cost avoidance, # claims/SKUs/records, defect catch count, SLA/turnaround days) so no two bullets repeat the same metric pattern.
+3. NATURAL SKILL WEAVING + NEW ADDED BULLETS: Weave relevant missing/unproven skills naturally into existing Experience/Project bullets. If a critical relevant skill cannot fit naturally into an existing bullet, generate a clean, grounded NEW bullet ("isNewAdded": true) tied to that role's real context (company & roleTitle) — zero static templates.
+4. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with strong past-tense verbs (Partnered with, Reviewed, Spearheaded, Automated, Streamlined). Never output "Automate partner with..." or present-tense verbs on past jobs.
+5. ZERO BRACKET PLACEHOLDERS: Never output "[Add metric]", "[ADD: ...]", or "[X%]" inside the rewritten bullet text.
+6. YOE SINGLE SOURCE OF TRUTH: Use "${verifiedYoe}" in rewrittenSummary. NEVER substitute a different years-of-experience number.
+7. NEVER TRUNCATE: Return an entry in "bullets" for EVERY bulletId provided, plus any "isNewAdded": true bullets.
+8. SPOTLIGHT WHAT CHANGED: For each bullet, populate:
+   - "isNewAdded": boolean (false for rewritten existing bullets, true for newly created skill-coverage bullets)
    - "addedMetrics": exact metric phrases newly added (e.g. ["40+ UAT defects", "3 release cycles"]) or [] if original already had metrics.
    - "addedKeywords": exact target keywords naturally woven into this bullet (e.g. ["Requirements traceability"]) or [].
    - "focusNote": 1-line simple English note explaining what changed and why it helps.
-8. CATEGORIZE SKILLS: Group the candidate's skills (plus only genuinely relevant missing skills if natural) into clean categories (e.g., "Business Analysis", "Healthcare Payer", "Data & Reporting", "Tools & Governance").
+9. CATEGORIZE SKILLS: Group the candidate's skills (plus only genuinely relevant missing skills if natural) into clean categories (e.g., "Business Analysis", "Healthcare Payer", "Data & Reporting", "Tools & Governance").
 
 Return ONLY valid JSON matching:
 {
@@ -113,6 +115,7 @@ Return ONLY valid JSON matching:
       "company": "string",
       "original": "string",
       "rewritten": "string",
+      "isNewAdded": false,
       "addedMetrics": ["string"],
       "addedKeywords": ["string"],
       "focusNote": "string"
@@ -195,11 +198,12 @@ export async function runFullResumeRewritePass({
             b.focusNote || b.whyItWorks || 'Upgraded into crisp past-tense STAR format with domain-authentic impact.'
           ).trim()
           return {
-            bulletId: b.bulletId,
+            bulletId: b.bulletId || `new_added_${meta.company || 'role'}`,
             roleTitle: b.roleTitle || meta.roleTitle || targetRole,
             company: b.company || meta.company || '',
             original,
             rewritten,
+            isNewAdded: Boolean(b.isNewAdded),
             addedMetrics,
             addedKeywords,
             focusNote,

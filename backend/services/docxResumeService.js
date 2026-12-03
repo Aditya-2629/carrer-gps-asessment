@@ -65,8 +65,8 @@ import {
  */
 const PAGE_CONFIG = {
   letter: { width: 12240, height: 15840 },
-  marginNormal: { top: 460, bottom: 460, left: 620, right: 620 },
-  marginTight: { top: 380, bottom: 380, left: 540, right: 540 },
+  marginNormal: { top: 720, bottom: 720, left: 720, right: 720 }, // 0.5in executive margins
+  marginTight: { top: 540, bottom: 540, left: 600, right: 600 },
 }
 
 const RIGHT_TAB_POS = 10224
@@ -276,9 +276,11 @@ function createHyperlink(text, url, size = 19) {
   })
 }
 
-function createSectionHeading(title, spacingBefore = 160, spacingAfter = 60) {
+function createSectionHeading(title, spacingBefore = 120, spacingAfter = 45) {
   return new Paragraph({
     heading: HeadingLevel.HEADING_2,
+    keepLines: true,
+    keepNext: true,
     spacing: { before: spacingBefore, after: spacingAfter },
     border: {
       bottom: { color: '1F3A5F', space: 2, style: BorderStyle.SINGLE, size: 4 }, // 0.5pt Navy Blue bottom rule
@@ -789,8 +791,25 @@ export async function buildAtsTailoredDocx(canonicalResume = {}, tailoredBullets
     jdKeywords
   )
 
-  // 2. Render 100% of roles, bullets, projects, categorized skills, education, and certifications (zero 1-page truncation)
-  const config = { tightMargin: false, tightFont: false, tightSpacing: false, shortenSummary: false, prioritizeBullets: false }
+  // Append any NEW ADDED bullets generated for missing skills onto their matching role
+  const newAddedBullets = (Array.isArray(tailoredBullets) ? tailoredBullets : []).filter(
+    (b) => b?.isNewAdded && (b.rewrittenText || b.rewritten || b.rewrite || b.readyToUseRewrite)
+  )
+  if (newAddedBullets.length > 0 && Array.isArray(sanitizedResume.experiences) && sanitizedResume.experiences.length > 0) {
+    for (const nb of newAddedBullets) {
+      const nbText = (nb.rewrittenText || nb.rewritten || nb.rewrite || nb.readyToUseRewrite).trim()
+      const targetExp = sanitizedResume.experiences.find(
+        (e) => nb.company && e.company && e.company.toLowerCase().includes(String(nb.company).toLowerCase())
+      ) || sanitizedResume.experiences[0]
+      targetExp.bullets = Array.isArray(targetExp.bullets) ? targetExp.bullets : []
+      if (!targetExp.bullets.some((eb) => (typeof eb === 'string' ? eb : eb?.text || '').toLowerCase() === nbText.toLowerCase())) {
+        targetExp.bullets.push(nbText)
+      }
+    }
+  }
+
+  // 2. Render 100% of roles, bullets (including NEW ADDED), projects, categorized skills, education, and certifications (tight executive spacing)
+  const config = { tightMargin: false, tightFont: false, tightSpacing: true, shortenSummary: false, prioritizeBullets: false }
   const doc = buildDocxModel(sanitizedResume, config)
   const bestBuffer = await Packer.toBuffer(doc)
 

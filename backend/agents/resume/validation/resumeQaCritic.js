@@ -1,0 +1,184 @@
+/**
+ * Magic QA Critic Agent — Final Full-Resume Quality Gate
+ *
+ * Inspects the complete assembled updated resume (Summary + all rewritten / NEW ADDED
+ * bullets + Categorized Skills) via a dedicated OpenRouter LLM pass (maxTokens: 8192)
+ * plus a deterministic safety sweep to eliminate:
+ *  - Stemmed typos (Examin, Replac, Compar) & broken verbs (Automate partner, Review on past roles)
+ *  - Robotic / AI buzzwords
+ *  - Keyword stuffing or duplicate synonyms
+ *  - Metric repetition / domain nonsense / YOE mismatches
+ */
+
+import { llmGateway } from '../../../ai/gateway/llmGateway.js'
+import { ResumeAgentValidator } from '../resumeAgent.validator.js'
+
+const STEMMED_TYPO_FIXES = [
+  [/\bExamin\b/g, 'Examined'],
+  [/\bReplac\b/g, 'Replaced'],
+  [/\bCompar\b/g, 'Compared'],
+  [/\bInvestigat\b/g, 'Investigated'],
+  [/\bAutomate\s+partner\s+with\b/gi, 'Partnered with'],
+  [/\bAutomated\s+partner\s+with\b/gi, 'Partnered with'],
+]
+
+const AI_BUZZWORD_REPLACEMENTS = [
+  [/\bsynergistic(?:ally)?\b/gi, 'collaborative'],
+  [/\brevolutionize[sd]?\b/gi, 'modernized'],
+  [/\bgame-changing\b/gi, 'high-impact'],
+  [/\bcutting-edge\b/gi, 'modern'],
+]
+
+export function applyDeterministicQaSweep({ summary = '', bullets = [], verifiedYoe = '' } = {}) {
+  const issuesFixed = []
+
+  const fixText = (txt, label) => {
+    if (!txt || typeof txt !== 'string') return txt
+    let out = txt
+    for (const [re, rep] of STEMMED_TYPO_FIXES) {
+      if (re.test(out)) {
+        out = out.replace(re, rep)
+        issuesFixed.push(`${label}: fixed stemmed/broken verb`)
+      }
+    }
+    for (const [re, rep] of AI_BUZZWORD_REPLACEMENTS) {
+      if (re.test(out)) {
+        out = out.replace(re, rep)
+        issuesFixed.push(`${label}: humanized AI buzzword`)
+      }
+    }
+    return out.replace(/\s{2,}/g, ' ').trim()
+  }
+
+  let fixedSummary = fixText(summary, 'summary')
+  if (verifiedYoe && /\b\d+\+?\s*years?\b/i.test(fixedSummary) && !fixedSummary.toLowerCase().includes(verifiedYoe.toLowerCase())) {
+    fixedSummary = fixedSummary.replace(/\b\d+\+?\s*years?\b/i, verifiedYoe)
+    issuesFixed.push(`summary: enforced ${verifiedYoe}`)
+  }
+
+  const fixedBullets = (Array.isArray(bullets) ? bullets : []).map((b, idx) => {
+    if (!b || typeof b !== 'object') return b
+    const rwKey = b.rewrittenText ? 'rewrittenText' : (b.rewritten ? 'rewritten' : 'readyToUseRewrite')
+    const rawRw = b[rwKey] || b.rewritten || b.rewrittenText || b.readyToUseRewrite || ''
+    const cleanRw = fixText(rawRw, b.bulletId || `bullet_${idx}`)
+    return {
+      ...b,
+      ...(b.rewrittenText !== undefined ? { rewrittenText: cleanRw } : {}),
+      ...(b.rewritten !== undefined ? { rewritten: cleanRw } : {}),
+      ...(b.readyToUseRewrite !== undefined ? { readyToUseRewrite: cleanRw } : {}),
+    }
+  })
+
+  return {
+    summary: fixedSummary,
+    bullets: fixedBullets,
+    issuesFixed,
+    fixedCount: issuesFixed.length,
+  }
+}
+
+export async function runResumeQaCritic({
+  summary = '',
+  bullets = [],
+  categorizedSkills = null,
+  verifiedYoe = '',
+  targetRole = 'Professional',
+  model = 'google/gemini-2.5-flash',
+  signal = null,
+} = {}) {
+  // Always run deterministic safety sweep first
+  const localPass = applyDeterministicQaSweep({ summary, bullets, verifiedYoe })
+  let currentSummary = localPass.summary
+  let currentBullets = localPass.bullets
+  const allIssuesFixed = [...localPass.issuesFixed]
+
+  if (currentBullets.length === 0) {
+    console.log(`[ResumeQACritic] fixedCount=${allIssuesFixed.length} issuesFixed=${JSON.stringify(allIssuesFixed)}`)
+    return { summary: currentSummary, bullets: currentBullets, categorizedSkills, fixedCount: allIssuesFixed.length, issuesFixed: allIssuesFixed }
+  }
+
+  try {
+    const res = await llmGateway.generate({
+      purpose: 'resume_qa_critic',
+      model,
+      preferredProvider: 'openrouter',
+      excludeProvider: 'groq',
+      responseFormat: 'json_object',
+      temperature: 0.1,
+      maxTokens: 8192,
+      signal,
+      messages: [
+        {
+          role: 'system',
+          content: `You are the final Magic QA Critic Agent reviewing a complete updated resume for ${targetRole} (${verifiedYoe}).
+Check for ANY defects:
+1. Grammar & Tense: Zero stemmed typos (Examin, Replac, Compar) or broken verbs (Automate partner, Review on past roles).
+2. Humanized Tone: Natural, concise, senior-human phrasing (no AI clichés).
+3. Keyword Integration: Target keywords woven smoothly (no stuffing, no duplicate synonyms).
+4. Metric Sanity & Repetition: Realistic domain metrics, varied openers/metrics, and exact YOE (${verifiedYoe}).
+
+Return ONLY valid JSON:
+{
+  "fixedSummary": "string (only if summary needed a fix, else empty string)",
+  "bulletFixes": [
+    { "bulletId": "string", "rewritten": "string", "issue": "string" }
+  ],
+  "issuesFixed": ["string"]
+}`,
+        },
+        {
+          role: 'user',
+          content: JSON.stringify({
+            verifiedYoe,
+            targetRole,
+            summary: currentSummary,
+            categorizedSkills,
+            bullets: currentBullets.map((b) => ({
+              bulletId: b.bulletId,
+              rewritten: b.rewrittenText || b.rewritten || b.readyToUseRewrite || '',
+            })),
+          }),
+        },
+      ],
+    })
+
+    const parsed = ResumeAgentValidator.cleanAndParse(res?.text || '')
+    if (parsed && typeof parsed === 'object') {
+      if (parsed.fixedSummary && typeof parsed.fixedSummary === 'string' && parsed.fixedSummary.trim()) {
+        currentSummary = parsed.fixedSummary.trim()
+      }
+      if (Array.isArray(parsed.bulletFixes) && parsed.bulletFixes.length > 0) {
+        const fixMap = new Map(parsed.bulletFixes.map((f) => [f.bulletId, f]))
+        currentBullets = currentBullets.map((b) => {
+          const fix = fixMap.get(b.bulletId)
+          if (!fix?.rewritten) return b
+          return {
+            ...b,
+            ...(b.rewrittenText !== undefined ? { rewrittenText: fix.rewritten } : {}),
+            ...(b.rewritten !== undefined ? { rewritten: fix.rewritten } : {}),
+            ...(b.readyToUseRewrite !== undefined ? { readyToUseRewrite: fix.rewritten } : {}),
+          }
+        })
+      }
+      if (Array.isArray(parsed.issuesFixed)) {
+        allIssuesFixed.push(...parsed.issuesFixed.map(String))
+      }
+    }
+  } catch (err) {
+    console.warn('[ResumeQACritic] LLM critic skipped (using deterministic sweep):', err?.message || err)
+  }
+
+  console.log(`[ResumeQACritic] fixedCount=${allIssuesFixed.length} issuesFixed=${JSON.stringify(allIssuesFixed)}`)
+  return {
+    summary: currentSummary,
+    bullets: currentBullets,
+    categorizedSkills,
+    fixedCount: allIssuesFixed.length,
+    issuesFixed: allIssuesFixed,
+  }
+}
+
+export default {
+  applyDeterministicQaSweep,
+  runResumeQaCritic,
+}

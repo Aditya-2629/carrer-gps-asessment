@@ -26,6 +26,7 @@ import { ContextCompiler } from '../../../ai/context/contextCompiler.js'
 import { sanitizeSingleAddPlaceholder, cleanRewriteText, isLazySuffixAppend, buildFivePartPlaybookRewrite, isTrueQuantified, toPastTense, applyLightVerbFix, isWordForWordIdentical } from '../scoring/resumeScorecard.js'
 import { toPresentTense } from '../signals/patterns.js'
 import { runFullResumeRewritePass } from '../synthesis/fullResumeRewrite.js'
+import { runResumeQaCritic } from '../validation/resumeQaCritic.js'
 import { synthesizeWhyItWorks } from '../../../utils/humanizeReportCopy.js'
 import { getDynamicFewShotExamples } from '../../../services/promptExampleService.js'
 import { IMPACT_POLICY_INSTRUCTIONS, normalizeMetricOpportunities, generateFallbackMetricOpportunities } from '../impact/impactContract.js'
@@ -1786,6 +1787,7 @@ export async function executeModeC({
                     original: fb.original,
                     rewrittenText: fb.rewritten,
                     readyToUseRewrite: fb.rewritten,
+                    isNewAdded: Boolean(fb.isNewAdded),
                     addedMetrics: Array.isArray(fb.addedMetrics) ? fb.addedMetrics : [],
                     addedKeywords: Array.isArray(fb.addedKeywords) ? fb.addedKeywords : [],
                     focusNote: fb.focusNote || fb.whyItWorks || '',
@@ -1798,6 +1800,30 @@ export async function executeModeC({
             }
           }
         } catch (_fullRwErr) {}
+
+        // Final Magic QA Critic Agent pass across complete assembled summary + bullets + categorizedSkills
+        try {
+          const verifiedYoeQa = state.canonicalResume?.totalExperienceYears
+            ? `${Math.floor(Number(state.canonicalResume.totalExperienceYears))}+ years`
+            : '5+ years'
+          const qaRes = await runResumeQaCritic({
+            summary: parsedForValidation.summaryOptimization?.rewrittenSummary || '',
+            bullets: parsedForValidation.bulletRewrites || [],
+            categorizedSkills: parsedForValidation.categorizedSkills || null,
+            verifiedYoe: verifiedYoeQa,
+            targetRole: effectiveRole,
+            model: policy.model,
+            signal,
+          })
+          if (qaRes) {
+            if (qaRes.summary && parsedForValidation.summaryOptimization) {
+              parsedForValidation.summaryOptimization.rewrittenSummary = qaRes.summary
+            }
+            if (Array.isArray(qaRes.bullets) && qaRes.bullets.length > 0) {
+              parsedForValidation.bulletRewrites = qaRes.bullets
+            }
+          }
+        } catch (_qaErr) {}
       }
 
       if (unrewrittenBullets.length > 0) {

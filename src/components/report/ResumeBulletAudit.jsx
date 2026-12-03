@@ -288,6 +288,7 @@ export default function ResumeBulletAudit({
           whyItWorks: override?.whyItWorks || item.whyItWorks || '',
           addedMetrics: Array.isArray(item.addedMetrics) ? item.addedMetrics : [],
           addedKeywords: Array.isArray(item.addedKeywords) ? item.addedKeywords : [],
+          isNewAdded: Boolean(item.isNewAdded),
           focusNote: item.focusNote || override?.whyItWorks || item.whyItWorks || '',
           severity,
           verdict,
@@ -309,6 +310,7 @@ export default function ResumeBulletAudit({
         whyItWorks: override?.whyItWorks || item.whyItWorks || item.why || linkedIssue?.whyItMatters || '',
         addedMetrics: Array.isArray(item.addedMetrics) ? item.addedMetrics : [],
         addedKeywords: Array.isArray(item.addedKeywords) ? item.addedKeywords : [],
+        isNewAdded: Boolean(item.isNewAdded),
         focusNote: item.focusNote || override?.whyItWorks || item.whyItWorks || item.why || '',
         evidenceStatus: override?.evidenceStatus || item.evidenceStatus || linkedIssue?.evidenceStatus || null,
         confirmedMetric: override?.confirmedMetric || item.confirmedMetric || linkedIssue?.confirmedMetric || null,
@@ -546,6 +548,11 @@ export default function ResumeBulletAudit({
                     <span className={`w-1.5 h-1.5 rounded-full ${isHelping ? 'bg-emerald-600' : 'bg-rose-600'}`} />
                     <span>{isHelping ? 'Helping' : 'Hurting'}</span>
                   </span>
+                  {item.isNewAdded && (
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30">
+                      NEW ADDED
+                    </span>
+                  )}
 
                   <span className="text-xs font-mono text-[var(--text-muted)] font-medium">
                     {item.recruiterAttention}
