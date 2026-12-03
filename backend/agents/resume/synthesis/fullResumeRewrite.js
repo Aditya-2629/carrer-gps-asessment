@@ -96,7 +96,7 @@ STRICT RULES:
 4. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with strong past-tense verbs (Partnered with, Reviewed, Spearheaded, Automated, Streamlined). Never output "Automate partner with..." or present-tense verbs on past jobs.
 5. ZERO BRACKET PLACEHOLDERS: Never output "[Add metric]", "[ADD: ...]", or "[X%]" inside the rewritten bullet text.
 6. YOE SINGLE SOURCE OF TRUTH: Use "${verifiedYoe}" in rewrittenSummary. NEVER substitute a different years-of-experience number.
-7. NEVER TRUNCATE: Return an entry in "bullets" for EVERY bulletId provided, plus any "isNewAdded": true bullets.
+7. NEVER TRUNCATE: Return an entry in "bullets" for EVERY bulletId provided, plus any "isNewAdded": true bullets. For existing bullets use the exact input "bulletId"; for new bullets use "<rolePrefix>_new_1" (e.g. "experience_0_new_1" or "exp_001_new_1"). Do NOT echo "original", "roleTitle", or "company" in JSON.
 8. SPOTLIGHT WHAT CHANGED: For each bullet, populate:
    - "isNewAdded": boolean (false for rewritten existing bullets, true for newly created skill-coverage bullets)
    - "addedMetrics": exact metric phrases newly added (e.g. ["40+ UAT defects", "3 release cycles"]) or [] if original already had metrics.
@@ -111,9 +111,6 @@ Return ONLY valid JSON matching:
   "bullets": [
     {
       "bulletId": "string",
-      "roleTitle": "string",
-      "company": "string",
-      "original": "string",
       "rewritten": "string",
       "isNewAdded": false,
       "addedMetrics": ["string"],
@@ -148,7 +145,7 @@ export async function runFullResumeRewritePass({
   detectedDomain = 'General',
   verifiedYoe = '5+ years',
   missingRelevantSkills = [],
-  model = 'google/gemini-3.5-flash',
+  model = 'google/gemini-2.5-flash',
   signal = null,
 } = {}) {
   const { bulletItems, messages } = buildFullResumeRewritePrompt({
@@ -162,6 +159,22 @@ export async function runFullResumeRewritePass({
   if (bulletItems.length === 0) return null
 
   const metaById = new Map(bulletItems.map((b) => [b.bulletId, b]))
+  const roleMetaByPrefix = new Map()
+  for (const item of bulletItems) {
+    const prefix = String(item.bulletId || '').replace(/_(?:b\d+|new_\d+)$/i, '')
+    if (prefix && !roleMetaByPrefix.has(prefix)) {
+      roleMetaByPrefix.set(prefix, item)
+    }
+  }
+  const resolveRoleMeta = (bulletId = '') => {
+    if (metaById.has(bulletId)) return metaById.get(bulletId)
+    const prefix = String(bulletId || '').replace(/_(?:b\d+|new_?\d*)$/i, '')
+    if (prefix && roleMetaByPrefix.has(prefix)) return roleMetaByPrefix.get(prefix)
+    for (const [p, item] of roleMetaByPrefix.entries()) {
+      if (String(bulletId || '').startsWith(p)) return item
+    }
+    return bulletItems[0] || {}
+  }
 
   try {
     const res = await llmGateway.generate({
@@ -171,6 +184,7 @@ export async function runFullResumeRewritePass({
       preferredProvider: 'openrouter',
       excludeProvider: 'groq',
       responseFormat: 'json_object',
+      reasoning: { effort: 'minimal' },
       temperature: 0.2,
       maxTokens: 10000,
       signal,
@@ -197,8 +211,9 @@ export async function runFullResumeRewritePass({
 
     const bullets = Array.isArray(parsed.bullets)
       ? parsed.bullets.map((b) => {
-          const meta = metaById.get(b.bulletId) || {}
-          const original = b.original || meta.text || ''
+          const meta = resolveRoleMeta(b.bulletId)
+          const isNewAdded = Boolean(b.isNewAdded)
+          const original = isNewAdded ? '' : (meta.text || b.original || '')
           const rewritten = cleanBrackets(b.rewritten || original)
           const addedMetrics = Array.isArray(b.addedMetrics) && b.addedMetrics.length > 0
             ? b.addedMetrics.map((m) => String(m).trim()).filter(Boolean)

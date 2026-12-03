@@ -83,7 +83,7 @@ export async function runResumeQaCritic({
   categorizedSkills = null,
   verifiedYoe = '',
   targetRole = 'Professional',
-  model = 'google/gemini-3.5-flash',
+  model = 'google/gemini-2.5-flash',
   signal = null,
 } = {}) {
   // Always run deterministic safety sweep first
@@ -104,6 +104,7 @@ export async function runResumeQaCritic({
       preferredProvider: 'openrouter',
       excludeProvider: 'groq',
       responseFormat: 'json_object',
+      reasoning: { effort: 'minimal' },
       temperature: 0.1,
       maxTokens: 8192,
       signal,
