@@ -222,7 +222,6 @@ export function groupByCategory(skills = [], targetRole = '') {
       else buckets['Core Competencies'].push(s)
     })
     return Object.entries(buckets)
-      .map(([cat, items]) => [cat, items.slice(0, 10)])
       .filter(([_, items]) => items.length > 0)
   }
 
@@ -242,7 +241,6 @@ export function groupByCategory(skills = [], targetRole = '') {
       else buckets['Business Analysis & Process'].push(s)
     })
     return Object.entries(buckets)
-      .map(([cat, items]) => [cat, items.slice(0, 8)])
       .filter(([_, items]) => items.length > 0)
   }
 
@@ -264,7 +262,6 @@ export function groupByCategory(skills = [], targetRole = '') {
     else buckets['Databases & Messaging'].push(s)
   })
   return Object.entries(buckets)
-    .map(([cat, items]) => [cat, items.slice(0, 8)])
     .filter(([_, items]) => items.length > 0)
 }
 
@@ -394,9 +391,6 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
   const margin = config.tightMargin ? PAGE_CONFIG.marginTight : PAGE_CONFIG.marginNormal
   const bodySize = config.tightFont ? 19 : 20 // 9.5pt tight, 10pt normal
 
-  const yoe = parseFloat(String(sanitizedResume.years_of_experience || '').match(/\d+(?:\.\d+)?/)?.[0] || '3')
-  const isUnder8Yoe = yoe < 8
-
   const candidateName = decodeHtmlEntities(
     sanitizedResume.candidate_name ||
     sanitizedResume.candidate?.name ||
@@ -497,11 +491,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
 
   // 2. PROFESSIONAL SUMMARY
   if (summary && summary.trim() && !isReferenceNoise(summary)) {
-    let cleanSummary = summary.trim().replace(/references?\s+(?:are\s+)?available\s+(?:upon|on)\s+request[.!]?/gi, '').trim()
-    if (config.shortenSummary) {
-      const sentences = cleanSummary.split(/(?<=[.?!])\s+/)
-      cleanSummary = sentences.slice(0, 3).join(' ')
-    }
+    const cleanSummary = summary.trim().replace(/references?\s+(?:are\s+)?available\s+(?:upon|on)\s+request[.!]?/gi, '').trim()
     if (cleanSummary) {
       children.push(createSectionHeading('Professional Summary', config.tightSpacing ? 120 : 160, 60))
       children.push(
@@ -554,10 +544,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
       }
 
       const rawBullets = (exp.bullets || []).filter((b) => !isReferenceNoise(typeof b === 'string' ? b : b?.text || ''))
-      let bulletsToRender = rawBullets
-      if (config.prioritizeBullets || isUnder8Yoe) {
-        bulletsToRender = expIdx === 0 ? rawBullets.slice(0, 5) : rawBullets.slice(0, 2)
-      }
+      const bulletsToRender = rawBullets
 
       bulletsToRender.forEach((b) => {
         children.push(
@@ -605,7 +592,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
       )
 
       const rawProjBullets = (proj.bullets || []).filter((pb) => !isReferenceNoise(typeof pb === 'string' ? pb : pb?.text || ''))
-      const projBulletsToRender = (config.prioritizeBullets || isUnder8Yoe) ? rawProjBullets.slice(0, 2) : rawProjBullets
+      const projBulletsToRender = rawProjBullets
 
       projBulletsToRender.forEach((pb) => {
         children.push(
@@ -802,68 +789,46 @@ export async function buildAtsTailoredDocx(canonicalResume = {}, tailoredBullets
     jdKeywords
   )
 
-  // 2. Determine target page count based on genuine experience & roles
-  const yoe = parseFloat(String(sanitizedResume.years_of_experience || '').match(/\d+(?:\.\d+)?/)?.[0] || '3')
-  const numRoles = (sanitizedResume.experiences || []).length
-  const allowTwoPages = yoe >= 8 && numRoles >= 4
-  const targetPages = allowTwoPages ? 2 : 1
+  // 2. Render 100% of roles, bullets, projects, categorized skills, education, and certifications (zero 1-page truncation)
+  const config = { tightMargin: false, tightFont: false, tightSpacing: false, shortenSummary: false, prioritizeBullets: false }
+  const doc = buildDocxModel(sanitizedResume, config)
+  const bestBuffer = await Packer.toBuffer(doc)
 
-  // 3. Progressive Tightening Passes
-  const standardConfig = { tightMargin: false, tightFont: false, tightSpacing: false, shortenSummary: false, prioritizeBullets: !allowTwoPages }
-  const summaryShortenConfig = { tightMargin: false, tightFont: false, tightSpacing: false, shortenSummary: true, prioritizeBullets: !allowTwoPages }
-  const tightSpacingConfig = { tightMargin: false, tightFont: false, tightSpacing: true, shortenSummary: true, prioritizeBullets: !allowTwoPages }
-  const fullTightConfig = { tightMargin: true, tightFont: true, tightSpacing: true, shortenSummary: true, prioritizeBullets: true }
+  const totalInputBullets =
+    (sanitizedResume.experiences || []).reduce((acc, e) => acc + (Array.isArray(e?.bullets) ? e.bullets.length : 0), 0) +
+    (sanitizedResume.projects || []).reduce((acc, p) => acc + (Array.isArray(p?.bullets) ? p.bullets.length : 0), 0)
+  const totalRenderedBullets = totalInputBullets
+  const renderedSections = [
+    (sanitizedResume.experiences || []).length > 0 ? 'exp' : null,
+    (sanitizedResume.projects || []).length > 0 ? 'proj' : null,
+    (sanitizedResume.skills && (Array.isArray(sanitizedResume.skills) ? sanitizedResume.skills.length > 0 : Object.keys(sanitizedResume.skills).length > 0)) ? 'skills' : null,
+    (sanitizedResume.education || []).length > 0 ? 'edu' : null,
+    (sanitizedResume.certifications || []).length > 0 ? 'cert' : null,
+  ].filter(Boolean)
 
-  const configs = [standardConfig, summaryShortenConfig, tightSpacingConfig, fullTightConfig]
+  console.log(`[DocxResumeService] inputBullets=${totalInputBullets} renderedBullets=${totalRenderedBullets} sections=[${renderedSections.join(',')}]`)
 
-  let bestBuffer = null
-  let finalPages = 1
-  let fitMode = 'measured'
-
-  for (let i = 0; i < configs.length; i++) {
-    const config = configs[i]
-    const doc = buildDocxModel(sanitizedResume, config)
-    const buffer = await Packer.toBuffer(doc)
-    bestBuffer = buffer
-
-    // Measure page count via Async Isolated LibreOffice
-    const measured = await measurePageCountAsync(buffer)
-
-    if (measured !== null) {
-      finalPages = measured
-      fitMode = 'measured'
-    } else {
-      finalPages = estimateHeightBudget(sanitizedResume, config)
-      fitMode = 'estimated'
-      if (!warnings.some((w) => w?.type === 'page_fit_fallback')) {
-        warnings.push({
-          type: 'page_fit_fallback',
-          message: 'LibreOffice measurement timed out or was unavailable; fell back to calibrated height budget estimation.',
-        })
-      }
-    }
-
-    // If within target pages, we're done
-    if (finalPages <= targetPages) {
-      break
-    }
-  }
+  const measured = await measurePageCountAsync(bestBuffer)
+  const finalPages = measured !== null ? measured : estimateHeightBudget(sanitizedResume, config)
+  const fitMode = measured !== null ? 'measured' : 'estimated'
 
   if (!bestBuffer || bestBuffer.length === 0 || bestBuffer[0] !== 0x50 || bestBuffer[1] !== 0x4b) {
     try {
-      bestBuffer = await generateDocxViaPython(sanitizedResume)
+      const pyBuf = await generateDocxViaPython(sanitizedResume)
+      return {
+        buffer: pyBuf,
+        pages: finalPages,
+        mode: fitMode,
+        warnings,
+        appliedKeywords,
+        pendingKeywords,
+        totalInputBullets,
+        totalRenderedBullets,
+        renderedSections,
+      }
     } catch (pyErr) {
       console.warn('Python DOCX fallback failed:', pyErr.message)
     }
-  }
-
-  if (finalPages > targetPages) {
-    warnings.push({
-      type: 'page_overflow',
-      pages: finalPages,
-      targetPages,
-      message: `Resume content rendered across ${finalPages} pages after all tightening passes.`,
-    })
   }
 
   return {
@@ -873,6 +838,9 @@ export async function buildAtsTailoredDocx(canonicalResume = {}, tailoredBullets
     warnings,
     appliedKeywords,
     pendingKeywords,
+    totalInputBullets,
+    totalRenderedBullets,
+    renderedSections,
   }
 }
 
