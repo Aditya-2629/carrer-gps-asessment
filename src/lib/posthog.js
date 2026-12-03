@@ -1,6 +1,13 @@
 import posthog from 'posthog-js'
 
-const POSTHOG_KEY = import.meta.env.VITE_POSTHOG_KEY
+const RAW_POSTHOG_KEY = (import.meta.env.VITE_POSTHOG_KEY || '').trim()
+const REVOKED_FALLBACK_KEY = 'phc_wEZQrypusR9vwyFCPHUE3FGkkA3kCm74NZqZEjfgjxp5'
+const POSTHOG_KEY =
+  RAW_POSTHOG_KEY &&
+  RAW_POSTHOG_KEY !== REVOKED_FALLBACK_KEY &&
+  !RAW_POSTHOG_KEY.startsWith('your_')
+    ? RAW_POSTHOG_KEY
+    : ''
 const POSTHOG_HOST = import.meta.env.VITE_POSTHOG_HOST || 'https://us.i.posthog.com'
 
 let initialized = false

@@ -342,7 +342,7 @@ export function CompareBars({
             const dim = active !== null && active !== i;
             return (
               <div
-                key={d.key}
+                key={d.key ?? d.id ?? d.label ?? i}
                 aria-hidden="true"
                 className="absolute inset-y-0"
                 style={{ left: `${i * slotPct}%`, width: `${slotPct}%`, opacity: dim ? 0.55 : 1, transition: reduced ? "none" : `opacity 200ms ${EASE}` }}
@@ -452,8 +452,8 @@ export function CompareBars({
             </tr>
           </thead>
           <tbody>
-            {data.map((d) => (
-              <tr key={d.key}>
+            {data.map((d, i) => (
+              <tr key={d.key ?? d.id ?? d.label ?? i}>
                 <th scope="row">{d.title ?? d.label}</th>
                 <td>{fmt(d.current)}</td>
                 <td>{fmt(d.previous)}</td>
