@@ -170,7 +170,8 @@ export async function runFullResumeRewritePass({
   unprovenSkillsInResume = [],
   missingRelevantSkills = [],
   hurtingBulletIds = [],
-  model = 'google/gemini-3.5-flash',
+  model = 'deepseek/deepseek-chat',
+  fallbackModel = 'google/gemini-2.5-flash',
   signal = null,
 } = {}) {
   const { bulletItems, messages } = buildFullResumeRewritePrompt({
@@ -208,11 +209,22 @@ export async function runFullResumeRewritePass({
     return bulletItems[0] || {}
   }
 
+  const callWithFallback = async (callParams) => {
+    try {
+      return await llmGateway.generate({ ...callParams, model })
+    } catch (primaryErr) {
+      if (fallbackModel && fallbackModel !== model) {
+        console.warn(`[FullResumeRewrite] Primary model ${model} failed (${primaryErr?.message}); falling back to ${fallbackModel}`)
+        return await llmGateway.generate({ ...callParams, model: fallbackModel })
+      }
+      throw primaryErr
+    }
+  }
+
   try {
-    const res = await llmGateway.generate({
+    const res = await callWithFallback({
       purpose: 'full_resume_rewrite',
       messages,
-      model,
       preferredProvider: 'openrouter',
       excludeProvider: 'groq',
       responseFormat: 'json_object',
@@ -351,7 +363,14 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       }
     }
 
-    bullets = bullets.map(({ _needsRetry, ...clean }) => clean)
+    bullets = bullets.map(({ _needsRetry, ...clean }) => {
+      if (!clean.rewritten || (!clean.isNewAdded && clean.original && clean.rewritten.trim() === clean.original.trim())) {
+        clean.addedMetrics = []
+        clean.addedKeywords = []
+        clean.metricNote = null
+      }
+      return clean
+    })
 
     return {
       provider: res?.provider || 'openrouter',

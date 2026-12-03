@@ -1783,7 +1783,7 @@ export async function executeModeC({
           unprovenSkillsInResume,
           missingRelevantSkills: priorityMissingSkills,
           hurtingBulletIds,
-          model: 'google/gemini-3.5-flash',
+          model: 'deepseek/deepseek-chat',
           signal,
         })
         if (fullRw) {
@@ -1839,7 +1839,7 @@ export async function executeModeC({
           categorizedSkills: parsedForValidation.categorizedSkills || null,
           verifiedYoe: verifiedYoeQa,
           targetRole: effectiveRole,
-          model: 'google/gemini-3.5-flash',
+          model: 'deepseek/deepseek-chat',
           signal,
         })
         if (qaRes) {

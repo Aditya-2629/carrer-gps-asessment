@@ -97,7 +97,8 @@ export async function runResumeQaCritic({
   categorizedSkills = null,
   verifiedYoe = '',
   targetRole = 'Professional',
-  model = 'google/gemini-3.5-flash',
+  model = 'deepseek/deepseek-chat',
+  fallbackModel = 'google/gemini-2.5-flash',
   signal = null,
 } = {}) {
   // Always run deterministic safety sweep first
@@ -107,26 +108,25 @@ export async function runResumeQaCritic({
   const allIssuesFixed = [...localPass.issuesFixed]
 
   if (currentBullets.length === 0) {
-    console.log(`[ResumeQACritic] fixedCount=${allIssuesFixed.length} issuesFixed=${JSON.stringify(allIssuesFixed)}`)
+    // Unchanged-bullet metadata guard
+  currentBullets = currentBullets.map((b) => {
+    const rwText = b?.rewrittenText || b?.rewritten || b?.readyToUseRewrite || ''
+    const origText = b?.original || b?.originalText || ''
+    if (!rwText.trim() || (!b?.isNewAdded && origText && rwText.trim() === origText.trim())) {
+      return { ...b, addedMetrics: [], addedKeywords: [] }
+    }
+    return b
+  })
+
+  console.log(`[ResumeQACritic] fixedCount=${allIssuesFixed.length} issuesFixed=${JSON.stringify(allIssuesFixed)}`)
     return { summary: currentSummary, bullets: currentBullets, categorizedSkills, fixedCount: allIssuesFixed.length, issuesFixed: allIssuesFixed }
   }
 
   let lastTokens = null
-  try {
-    const res = await llmGateway.generate({
-      purpose: 'resume_qa_critic',
-      model,
-      preferredProvider: 'openrouter',
-      excludeProvider: 'groq',
-      responseFormat: 'json_object',
-      reasoning: { effort: 'low' },
-      temperature: 0.1,
-      maxTokens: 8192,
-      signal,
-      messages: [
-        {
-          role: 'system',
-          content: `You are the final Magic QA Critic Agent reviewing a complete updated resume for ${targetRole} (${verifiedYoe}).
+  const qaMessages = [
+    {
+      role: 'system',
+      content: `You are the final Magic QA Critic Agent reviewing a complete updated resume for ${targetRole} (${verifiedYoe}).
 Check for ANY defects:
 1. Grammar & Tense: Zero stemmed typos (Examin, Replac, Compar) or broken verbs (Automate partner, Review on past roles).
 2. Humanized Tone: Natural, concise, senior-human phrasing (no AI clichés).
@@ -141,22 +141,55 @@ Return ONLY valid JSON:
   ],
   "issuesFixed": ["string"]
 }`,
-        },
-        {
-          role: 'user',
-          content: JSON.stringify({
-            verifiedYoe,
-            targetRole,
-            summary: currentSummary,
-            categorizedSkills,
-            bullets: currentBullets.map((b) => ({
-              bulletId: b.bulletId,
-              rewritten: b.rewrittenText || b.rewritten || b.readyToUseRewrite || '',
-            })),
-          }),
-        },
-      ],
-    })
+    },
+    {
+      role: 'user',
+      content: JSON.stringify({
+        verifiedYoe,
+        targetRole,
+        summary: currentSummary,
+        categorizedSkills,
+        bullets: currentBullets.map((b) => ({
+          bulletId: b.bulletId,
+          rewritten: b.rewrittenText || b.rewritten || b.readyToUseRewrite || '',
+        })),
+      }),
+    },
+  ]
+  try {
+    let res
+    try {
+      res = await llmGateway.generate({
+        purpose: 'resume_qa_critic',
+        model,
+        preferredProvider: 'openrouter',
+        excludeProvider: 'groq',
+        responseFormat: 'json_object',
+        reasoning: { effort: 'low' },
+        temperature: 0.1,
+        maxTokens: 8192,
+        signal,
+        messages: qaMessages,
+      })
+    } catch (primaryErr) {
+      if (fallbackModel && fallbackModel !== model) {
+        console.warn(`[ResumeQACritic] Primary model ${model} failed (${primaryErr?.message}); falling back to ${fallbackModel}`)
+        res = await llmGateway.generate({
+          purpose: 'resume_qa_critic',
+          model: fallbackModel,
+          preferredProvider: 'openrouter',
+          excludeProvider: 'groq',
+          responseFormat: 'json_object',
+          reasoning: { effort: 'low' },
+          temperature: 0.1,
+          maxTokens: 8192,
+          signal,
+          messages: qaMessages,
+        })
+      } else {
+        throw primaryErr
+      }
+    }
 
     lastTokens = res?.tokens || null
     const rawQaText = String(res?.text || '')
@@ -198,6 +231,16 @@ Return ONLY valid JSON:
       model,
     })
   }
+
+  // Unchanged-bullet metadata guard
+  currentBullets = currentBullets.map((b) => {
+    const rwText = b?.rewrittenText || b?.rewritten || b?.readyToUseRewrite || ''
+    const origText = b?.original || b?.originalText || ''
+    if (!rwText.trim() || (!b?.isNewAdded && origText && rwText.trim() === origText.trim())) {
+      return { ...b, addedMetrics: [], addedKeywords: [] }
+    }
+    return b
+  })
 
   console.log(`[ResumeQACritic] fixedCount=${allIssuesFixed.length} issuesFixed=${JSON.stringify(allIssuesFixed)}`)
   return {
