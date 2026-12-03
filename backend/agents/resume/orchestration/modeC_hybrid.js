@@ -1765,7 +1765,7 @@ export async function executeModeC({
             detectedDomain,
             verifiedYoe: verifiedYoeStr,
             missingRelevantSkills: missingRelSkills,
-            model: 'google/gemini-2.5-flash',
+            model: 'google/gemini-3.5-flash',
             signal,
           })
           if (fullRw) {
@@ -1819,7 +1819,7 @@ export async function executeModeC({
             categorizedSkills: parsedForValidation.categorizedSkills || null,
             verifiedYoe: verifiedYoeQa,
             targetRole: effectiveRole,
-            model: 'google/gemini-2.5-flash',
+            model: 'google/gemini-3.5-flash',
             signal,
           })
           if (qaRes) {

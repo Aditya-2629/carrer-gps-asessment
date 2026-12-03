@@ -38,11 +38,11 @@ export const TRAP_MODELS = new Set([
 export const TASK_MODEL_ROUTING = {
   jd_extraction: 'google/gemini-2.5-flash-lite',
   fast_catch: 'google/gemini-2.5-flash-lite',
-  resume_analysis: 'google/gemini-2.5-flash',
-  resume_synthesis: 'google/gemini-2.5-flash',
-  full_resume_rewrite: 'google/gemini-2.5-flash',
-  bullet_rewrites: 'google/gemini-2.5-flash',
-  bullet_batch_rewrite: 'google/gemini-2.5-flash',
+  resume_analysis: 'google/gemini-3.5-flash',
+  resume_synthesis: 'google/gemini-3.5-flash',
+  full_resume_rewrite: 'google/gemini-3.5-flash',
+  bullet_rewrites: 'google/gemini-3.5-flash',
+  bullet_batch_rewrite: 'google/gemini-3.5-flash',
   bullet_repetition_repair: 'google/gemini-3.5-flash-lite',
   bullet_batch_weave: 'google/gemini-3.5-flash-lite',
   linkedin_synthesis: 'google/gemini-3.5-flash-lite',
@@ -57,8 +57,8 @@ export const TASK_MODEL_ROUTING = {
   bullet_triage_decision: 'typesafe/jev-1.14',
   title_drift_decision: 'typesafe/jev-1.14',
   career_chatbot: 'google/gemini-3.5-flash-lite',
-  resume_audit: 'google/gemini-2.5-flash',
-  final_synthesis: 'google/gemini-2.5-flash',
+  resume_audit: 'google/gemini-3.5-flash',
+  final_synthesis: 'google/gemini-3.5-flash',
 }
 
 export const TASK_METADATA = {

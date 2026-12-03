@@ -83,7 +83,7 @@ export async function runResumeQaCritic({
   categorizedSkills = null,
   verifiedYoe = '',
   targetRole = 'Professional',
-  model = 'google/gemini-2.5-flash',
+  model = 'google/gemini-3.5-flash',
   signal = null,
 } = {}) {
   // Always run deterministic safety sweep first
@@ -142,7 +142,17 @@ Return ONLY valid JSON:
       ],
     })
 
-    const parsed = ResumeAgentValidator.cleanAndParse(res?.text || '')
+    const rawQaText = String(res?.text || '')
+      .replace(/^```json\s*/i, '')
+      .replace(/^```\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim()
+    let parsed = null
+    try {
+      parsed = JSON.parse(rawQaText)
+    } catch {
+      parsed = ResumeAgentValidator.cleanAndParse(rawQaText)
+    }
     if (parsed && typeof parsed === 'object') {
       if (parsed.fixedSummary && typeof parsed.fixedSummary === 'string' && parsed.fixedSummary.trim()) {
         currentSummary = parsed.fixedSummary.trim()
@@ -165,7 +175,11 @@ Return ONLY valid JSON:
       }
     }
   } catch (err) {
-    console.warn('[ResumeQACritic] LLM critic skipped (using deterministic sweep):', err?.message || err)
+    console.error('[ResumeQACritic] LLM critic failed:', err?.message || err, {
+      statusCode: err?.statusCode,
+      provider: err?.provider,
+      model,
+    })
   }
 
   console.log(`[ResumeQACritic] fixedCount=${allIssuesFixed.length} issuesFixed=${JSON.stringify(allIssuesFixed)}`)

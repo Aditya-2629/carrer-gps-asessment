@@ -236,17 +236,14 @@ export default function ResumeBulletAudit({
       const verdict = (rawVerdictHelping && !hasRephrase && !hasBulletIssues) || (hasAllFourCore && !hasBulletIssues && !hasRephrase) ? 'helping' : 'hurting'
       const severity = verdict === 'helping' ? 'PASS' : isWarn ? 'WARN' : 'CRITICAL'
 
-      // Never leave a HURTING bullet without an AFTER rewrite
+      // Never leave a HURTING bullet without an active verb upgrade
       if (verdict === 'hurting' && (!cleanedRewritten || cleanedRewritten.toLowerCase() === origText.toLowerCase())) {
-        let fallbackText = origText
+        const fallbackText = origText
           .replace(/^(?:worked with|working with)\s+/i, 'Partnered with ')
           .replace(/^(?:worked on|working on)\s+/i, 'Engineered ')
           .replace(/^(?:responsible for|was responsible for|tasked with)\s+/i, 'Led ')
           .replace(/^(?:helped with|helped to|assisted in|assisted with)\s+/i, 'Supported ')
           .trim()
-        if (!/\b(?:reducing|improving|accelerating|saving|strengthening|cutting|resulting in|\d+%)\b/i.test(fallbackText)) {
-          fallbackText = `${fallbackText.replace(/[.!?]+$/, '')} to improve operational reliability and team delivery.`
-        }
         cleanedRewritten = cleanRewriteText(fallbackText)
       }
 

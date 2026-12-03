@@ -148,7 +148,7 @@ export async function runFullResumeRewritePass({
   detectedDomain = 'General',
   verifiedYoe = '5+ years',
   missingRelevantSkills = [],
-  model = 'google/gemini-2.5-flash',
+  model = 'google/gemini-3.5-flash',
   signal = null,
 } = {}) {
   const { bulletItems, messages } = buildFullResumeRewritePrompt({
@@ -176,8 +176,20 @@ export async function runFullResumeRewritePass({
       signal,
     })
 
-    const parsed = ResumeAgentValidator.cleanAndParse(res?.text || '')
-    if (!parsed || typeof parsed !== 'object') return null
+    const rawText = String(res?.text || '')
+      .replace(/^```json\s*/i, '')
+      .replace(/^```\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim()
+    let parsed = null
+    try {
+      parsed = JSON.parse(rawText)
+    } catch {
+      parsed = ResumeAgentValidator.cleanAndParse(rawText)
+    }
+    if (!parsed || typeof parsed !== 'object') {
+      throw new Error(`Invalid JSON from ${res?.provider || 'openrouter'}/${res?.actualModel || model}`)
+    }
 
     const cleanBrackets = (s) => (typeof s === 'string'
       ? s.replace(/\s*\[(?:ADD|INSERT)[^\]]*\]/gi, '').replace(/\s{2,}/g, ' ').trim()
@@ -214,6 +226,8 @@ export async function runFullResumeRewritePass({
       : []
 
     return {
+      provider: res?.provider || 'openrouter',
+      model: res?.actualModel || model,
       rewrittenSummary: cleanBrackets(parsed.rewrittenSummary || ''),
       categorizedSkills: parsed.categorizedSkills && typeof parsed.categorizedSkills === 'object'
         ? parsed.categorizedSkills
@@ -221,7 +235,11 @@ export async function runFullResumeRewritePass({
       bullets,
     }
   } catch (err) {
-    console.warn('[FullResumeRewrite] Skipping dynamic LLM rewrite pass:', err?.message || err)
+    console.error('[FullResumeRewrite] LLM rewrite pass failed:', err?.message || err, {
+      statusCode: err?.statusCode,
+      provider: err?.provider,
+      model,
+    })
     return null
   }
 }
