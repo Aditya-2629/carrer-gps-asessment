@@ -91,16 +91,16 @@ Your task is to polish and upgrade EVERY bullet in the candidate's resume withou
 
 STRICT RULES:
 1. PRESERVE ALL ALREADY-QUANTIFIED BULLETS: If a bullet already has real numbers/metrics (e.g., 35%, $1.5M, 20 hours, three days), keep those exact verified numbers intact and only tighten wording/STAR flow if needed.
-2. UPGRADE EVERY WEAK/UNQUANTIFIED BULLET DYNAMICALLY WITH VARIED METRICS: Rewrite in crisp STAR format with realistic, domain-authentic, interview-defensible metrics & outcomes tailored strictly to that exact bullet's industry and task. Vary metric types naturally across bullets (% cycle/effort saved, $ cost avoidance, # claims/SKUs/records, defect catch count, SLA/turnaround days) so no two bullets repeat the same metric pattern.
+2. UPGRADE EVERY WEAK/UNQUANTIFIED BULLET DYNAMICALLY WITH VARIED METRICS: Rewrite in crisp STAR format with realistic, domain-authentic, interview-defensible metrics & outcomes tailored strictly to that exact bullet's industry and task. Vary metric types naturally across bullets (% cycle/effort saved, $ cost avoidance, # claims/SKUs/records, defect catch count, SLA/turnaround days) so no two bullets repeat the same metric pattern. NEVER repeat "100%" across bullets — prefer concrete outcomes like "zero critical post-deployment defects" or "full end-to-end traceability".
 3. NATURAL SKILL WEAVING + NEW ADDED BULLETS: Weave relevant missing/unproven skills naturally into existing Experience/Project bullets. If a critical relevant skill cannot fit naturally into an existing bullet, generate a clean, grounded NEW bullet ("isNewAdded": true) tied to that role's real context (company & roleTitle) — zero static templates.
 4. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with strong past-tense verbs (Partnered with, Reviewed, Spearheaded, Automated, Streamlined). Never output "Automate partner with..." or present-tense verbs on past jobs.
 5. ZERO BRACKET PLACEHOLDERS: Never output "[Add metric]", "[ADD: ...]", or "[X%]" inside the rewritten bullet text.
 6. YOE SINGLE SOURCE OF TRUTH: Use "${verifiedYoe}" in rewrittenSummary. NEVER substitute a different years-of-experience number.
-7. NEVER TRUNCATE: Return an entry in "bullets" for EVERY bulletId provided, plus any "isNewAdded": true bullets. For existing bullets use the exact input "bulletId"; for new bullets use "<rolePrefix>_new_1" (e.g. "experience_0_new_1" or "exp_001_new_1"). Do NOT echo "original", "roleTitle", or "company" in JSON.
+7. NEVER TRUNCATE & NEVER RETURN EMPTY/UNCHANGED REWRITES WITH TAGS: Return an entry in "bullets" for EVERY bulletId provided, plus any "isNewAdded": true bullets. For existing bullets use the exact input "bulletId"; for new bullets use "<rolePrefix>_new_1" (e.g. "experience_0_new_1" or "exp_001_new_1"). Do NOT echo "original", "roleTitle", or "company" in JSON. Whenever "addedMetrics" or "addedKeywords" is non-empty, "rewritten" MUST contain the full updated bullet text (never empty, never identical to original).
 8. SPOTLIGHT WHAT CHANGED: For each bullet, populate:
    - "isNewAdded": boolean (false for rewritten existing bullets, true for newly created skill-coverage bullets)
-   - "addedMetrics": exact metric phrases newly added (e.g. ["40+ UAT defects", "3 release cycles"]) or [] if original already had metrics.
-   - "addedKeywords": exact target keywords naturally woven into this bullet (e.g. ["Requirements traceability"]) or [].
+   - "addedMetrics": ONLY numeric/count/time/cost measures newly added (must contain digits/numbers, e.g. ["40+ UAT defects", "3 release cycles", "28% faster"]) or [] if original already had metrics. NEVER put skill/methodology phrases here.
+   - "addedKeywords": exact target skills or methodology phrases naturally woven into this bullet (e.g. ["Requirements traceability", "descriptive and correlational statistics"]) or [].
    - "focusNote": 1-line simple English note explaining what changed and why it helps.
 9. CATEGORIZE SKILLS: Group the candidate's skills (plus only genuinely relevant missing skills if natural) into clean categories (e.g., "Business Analysis", "Healthcare Payer", "Data & Reporting", "Tools & Governance").
 
@@ -215,12 +215,29 @@ export async function runFullResumeRewritePass({
           const isNewAdded = Boolean(b.isNewAdded)
           const original = isNewAdded ? '' : (meta.text || b.original || '')
           const rewritten = cleanBrackets(b.rewritten || original)
-          const addedMetrics = Array.isArray(b.addedMetrics) && b.addedMetrics.length > 0
-            ? b.addedMetrics.map((m) => String(m).trim()).filter(Boolean)
-            : extractAddedMetrics(original, rewritten)
-          const addedKeywords = Array.isArray(b.addedKeywords) && b.addedKeywords.length > 0
-            ? b.addedKeywords.map((k) => String(k).trim()).filter(Boolean)
-            : extractAddedKeywords(original, rewritten, missingRelevantSkills)
+          const isUnchanged = !rewritten || (!isNewAdded && rewritten.toLowerCase() === original.trim().toLowerCase())
+
+          let addedMetrics = []
+          let addedKeywords = []
+          if (!isUnchanged) {
+            const rawMetrics = Array.isArray(b.addedMetrics) && b.addedMetrics.length > 0
+              ? b.addedMetrics.map((m) => String(m).trim()).filter(Boolean)
+              : extractAddedMetrics(original, rewritten)
+            const rawKeywords = Array.isArray(b.addedKeywords) && b.addedKeywords.length > 0
+              ? b.addedKeywords.map((k) => String(k).trim()).filter(Boolean)
+              : extractAddedKeywords(original, rewritten, missingRelevantSkills)
+
+            // Reserve addedMetrics strictly for numeric/count/time/cost measures; move non-numeric phrases to addedKeywords
+            const movedToKeywords = []
+            for (const m of rawMetrics) {
+              if (/\d/.test(m)) {
+                addedMetrics.push(m)
+              } else {
+                movedToKeywords.push(m)
+              }
+            }
+            addedKeywords = [...new Set([...rawKeywords, ...movedToKeywords])]
+          }
           const focusNote = String(
             b.focusNote || b.whyItWorks || 'Upgraded into crisp past-tense STAR format with domain-authentic impact.'
           ).trim()

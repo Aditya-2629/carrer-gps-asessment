@@ -56,11 +56,25 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
     issuesFixed.push(`summary: enforced ${verifiedYoe}`)
   }
 
+  let seen100Pct = 0
   const fixedBullets = (Array.isArray(bullets) ? bullets : []).map((b, idx) => {
     if (!b || typeof b !== 'object') return b
     const rwKey = b.rewrittenText ? 'rewrittenText' : (b.rewritten ? 'rewritten' : 'readyToUseRewrite')
     const rawRw = b[rwKey] || b.rewritten || b.rewrittenText || b.readyToUseRewrite || ''
-    const cleanRw = fixText(rawRw, b.bulletId || `bullet_${idx}`)
+    let cleanRw = fixText(rawRw, b.bulletId || `bullet_${idx}`)
+    const origLower = String(b.original || b.originalText || '').toLowerCase()
+    if (/\b100%/.test(cleanRw) && !origLower.includes('100%')) {
+      seen100Pct += 1
+      if (seen100Pct > 1) {
+        cleanRw = cleanRw
+          .replace(/\b100%\s+traceability\b/gi, 'full end-to-end traceability')
+          .replace(/\b100%\s+accuracy\b/gi, 'zero critical post-deployment defects')
+          .replace(/\b100%\s+/gi, 'full ')
+          .replace(/\s{2,}/g, ' ')
+          .trim()
+        issuesFixed.push(`${b.bulletId || `bullet_${idx}`}: replaced repeated 100% with concrete outcome`)
+      }
+    }
     return {
       ...b,
       ...(b.rewrittenText !== undefined ? { rewrittenText: cleanRw } : {}),
@@ -116,7 +130,7 @@ Check for ANY defects:
 1. Grammar & Tense: Zero stemmed typos (Examin, Replac, Compar) or broken verbs (Automate partner, Review on past roles).
 2. Humanized Tone: Natural, concise, senior-human phrasing (no AI clichés).
 3. Keyword Integration: Target keywords woven smoothly (no stuffing, no duplicate synonyms).
-4. Metric Sanity & Repetition: Realistic domain metrics, varied openers/metrics, and exact YOE (${verifiedYoe}).
+4. Metric Sanity & Repetition: Realistic domain metrics, varied openers/metrics, exact YOE (${verifiedYoe}), and NO repeated "100%" across bullets (replace extra "100%" with concrete outcomes like "zero critical post-deployment defects" or "full end-to-end traceability").
 
 Return ONLY valid JSON:
 {
