@@ -97,7 +97,7 @@ export async function runResumeQaCritic({
   categorizedSkills = null,
   verifiedYoe = '',
   targetRole = 'Professional',
-  model = 'google/gemini-3.5-flash-lite',
+  model = 'google/gemini-3.5-flash',
   signal = null,
 } = {}) {
   // Always run deterministic safety sweep first

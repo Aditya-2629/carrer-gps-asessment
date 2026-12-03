@@ -12,6 +12,13 @@ import { ResumeAgentValidator } from '../resumeAgent.validator.js'
 
 const METRIC_NOTE_DEFAULT = 'Verify or adjust this metric with your exact numbers before sending.'
 
+export function isRealMetricWithUnit(m = '') {
+  const s = String(m || '').trim()
+  if (!s || !/\d/.test(s)) return false
+  // Reject bare numbers like "1", "2", "10+" without a unit/symbol/context word
+  return /(?:[$%]|\b\d+(?:\.\d+)?[kmbx]\b|[a-z]{2,})/i.test(s)
+}
+
 export function extractAddedMetrics(original = '', rewritten = '') {
   if (!rewritten || typeof rewritten !== 'string') return []
   const origLower = (original || '').toLowerCase()
@@ -21,7 +28,7 @@ export function extractAddedMetrics(original = '', rewritten = '') {
   const unique = []
   for (const m of metricMatches) {
     const clean = m.trim()
-    if (clean && !origLower.includes(clean.toLowerCase()) && !unique.includes(clean)) {
+    if (clean && isRealMetricWithUnit(clean) && !origLower.includes(clean.toLowerCase()) && !unique.includes(clean)) {
       unique.push(clean)
     }
   }
@@ -103,16 +110,17 @@ STRICT RULES:
    - Restructure every weak bullet into crisp Action + Mechanism + Outcome (18-30 words): lead with a strong past-tense power verb (Spearheaded, Architected, Consolidated, Streamlined, Automated), cut filler ("approximately", "helped support", "worked with ... to"), and make the business/technical impact unmistakably clear.
    - Vary metric types naturally across bullets (% cycle/effort saved, $ cost avoidance, # claims/SKUs/records, defect catch count, SLA/turnaround days) so no two bullets repeat the same metric pattern.
    - NEVER repeat "100%" across multiple bullets — prefer concrete outcomes like "zero post-launch defects" or "full end-to-end traceability".
-3. 100% SKILL COVERAGE + NEW ADDED BULLETS:
-   - EVERY skill in "priorityMissingSkills" and relevant "unprovenSkillsInResume" MUST appear naturally inside an Experience or Project bullet.
-   - Either weave each skill seamlessly into the most relevant existing bullet, OR create a clean, grounded NEW bullet ("isNewAdded": true) tied to that role's real context (company & roleTitle) — allow up to 3-4 "isNewAdded": true bullets if needed so zero priority skills are left orphaned. Zero static templates.
+3. 3-LAYER SKILL COVERAGE & YOE-CALIBRATED NEW ADDED BULLETS:
+   - Layer 1 (Bullets + up to 3 NEW ADDED): Weave top >= 5% JD-weight "priorityMissingSkills" naturally into existing Experience/Project bullets, or add up to 3 clean, grounded NEW bullets ("isNewAdded": true) tied to that role's real context (company & roleTitle).
+   - YOE CALIBRATION: Calibrate scope strictly to "${verifiedYoe}" (e.g., for 2-4 years, write hands-on execution like "Built...", "Automated...", "Configured..." — NEVER overclaim executive/enterprise governance like "Spearheaded EU AI Act / ISO 42001").
+   - Layer 2 & 3 (Categorized Skills + Summary): Place remaining relevant supporting/"unprovenSkillsInResume" skills cleanly into "categorizedSkills" and reflect core competencies naturally in "rewrittenSummary" so 100% of relevant skills appear without stuffing.
 4. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with strong past-tense verbs (Partnered with, Reviewed, Spearheaded, Automated, Streamlined). Never output "Automate partner with..." or present-tense verbs on past jobs.
 5. ZERO BRACKET PLACEHOLDERS: Never output "[Add metric]", "[ADD: ...]", or "[X%]" inside the rewritten bullet text.
 6. YOE SINGLE SOURCE OF TRUTH: Use "${verifiedYoe}" in rewrittenSummary. NEVER substitute a different years-of-experience number.
-7. NEVER TRUNCATE & NEVER RETURN EMPTY/UNCHANGED REWRITES WITH TAGS: Return an entry in "bullets" for EVERY bulletId provided, plus any "isNewAdded": true bullets. For existing bullets use the exact input "bulletId"; for new bullets use "<rolePrefix>_new_1" (e.g. "experience_0_new_1" or "exp_001_new_1"). Do NOT echo "original", "roleTitle", or "company" in JSON. Whenever "addedMetrics" or "addedKeywords" is non-empty, "rewritten" MUST contain the full updated bullet text (never empty, never identical to original).
+7. 100% COVERAGE OF HURTING / UNQUANTIFIED BULLETS (NEVER OMIT OR LEAVE UNCHANGED): Return an entry in "bullets" for EVERY bulletId provided (especially every unquantified/weak bullet), plus up to 3 "isNewAdded": true bullets. For existing bullets use the exact input "bulletId"; for new bullets use "<rolePrefix>_new_1". Do NOT echo "original", "roleTitle", or "company" in JSON. Whenever "addedMetrics" or "addedKeywords" is non-empty, "rewritten" MUST contain the full updated bullet text (never null/empty, never identical to original).
 8. SPOTLIGHT WHAT CHANGED: For each bullet, populate:
    - "isNewAdded": boolean (false for rewritten existing bullets, true for newly created skill-coverage bullets)
-   - "addedMetrics": ONLY numeric/count/time/cost measures newly added (must contain digits/numbers, e.g. ["40+ UAT defects", "3 release cycles", "28% faster"]) or [] if original already had metrics. NEVER put skill/methodology phrases here.
+   - "addedMetrics": ONLY numeric measures WITH an explicit unit (%, $, hours, days, records, defects, dashboards, pipelines — e.g. ["40+ UAT defects", "3 release cycles", "28% faster"]) or []. NEVER output bare numbers like "1" or "2", and NEVER put skill/methodology phrases here.
    - "addedKeywords": exact target skills or methodology phrases naturally woven into this bullet (e.g. ["Requirements traceability", "descriptive and correlational statistics"]) or [].
    - "focusNote": 1-line simple English note explaining what changed and why it helps.
 9. CATEGORIZE SKILLS: Group the candidate's skills (plus only genuinely relevant missing skills if natural) into clean categories (e.g., "Business Analysis", "Healthcare Payer", "Data & Reporting", "Tools & Governance").
@@ -161,7 +169,8 @@ export async function runFullResumeRewritePass({
   priorityMissingSkills = [],
   unprovenSkillsInResume = [],
   missingRelevantSkills = [],
-  model = 'google/gemini-3.5-flash-lite',
+  hurtingBulletIds = [],
+  model = 'google/gemini-3.5-flash',
   signal = null,
 } = {}) {
   const { bulletItems, messages } = buildFullResumeRewritePrompt({
@@ -232,53 +241,117 @@ export async function runFullResumeRewritePass({
       ? s.replace(/\s*\[(?:ADD|INSERT)[^\]]*\]/gi, '').replace(/\s{2,}/g, ' ').trim()
       : '')
 
-    const bullets = Array.isArray(parsed.bullets)
-      ? parsed.bullets.map((b) => {
-          const meta = resolveRoleMeta(b.bulletId)
-          const isNewAdded = Boolean(b.isNewAdded)
-          const original = isNewAdded ? '' : (meta.text || b.original || '')
-          const rewritten = cleanBrackets(b.rewritten || original)
-          const isUnchanged = !rewritten || (!isNewAdded && rewritten.toLowerCase() === original.trim().toLowerCase())
+    const normalizeBulletEntry = (b) => {
+      const meta = resolveRoleMeta(b.bulletId)
+      const isNewAdded = Boolean(b.isNewAdded)
+      const original = isNewAdded ? '' : (meta.text || b.original || '')
+      const rawRewritten = typeof b.rewritten === 'string' ? b.rewritten : ''
+      const rewritten = cleanBrackets(rawRewritten || original)
+      const isUnchanged = !rawRewritten.trim() || !rewritten || (!isNewAdded && rewritten.toLowerCase() === original.trim().toLowerCase())
 
-          let addedMetrics = []
-          let addedKeywords = []
-          if (!isUnchanged) {
-            const rawMetrics = Array.isArray(b.addedMetrics) && b.addedMetrics.length > 0
-              ? b.addedMetrics.map((m) => String(m).trim()).filter(Boolean)
-              : extractAddedMetrics(original, rewritten)
-            const rawKeywords = Array.isArray(b.addedKeywords) && b.addedKeywords.length > 0
-              ? b.addedKeywords.map((k) => String(k).trim()).filter(Boolean)
-              : extractAddedKeywords(original, rewritten, allTargetKeywords)
+      let addedMetrics = []
+      let addedKeywords = []
+      if (!isUnchanged) {
+        const rawMetrics = Array.isArray(b.addedMetrics) && b.addedMetrics.length > 0
+          ? b.addedMetrics.map((m) => String(m).trim()).filter(Boolean)
+          : extractAddedMetrics(original, rewritten)
+        const rawKeywords = Array.isArray(b.addedKeywords) && b.addedKeywords.length > 0
+          ? b.addedKeywords.map((k) => String(k).trim()).filter(Boolean)
+          : extractAddedKeywords(original, rewritten, allTargetKeywords)
 
-            // Reserve addedMetrics strictly for numeric/count/time/cost measures; move non-numeric phrases to addedKeywords
-            const movedToKeywords = []
-            for (const m of rawMetrics) {
-              if (/\d/.test(m)) {
-                addedMetrics.push(m)
-              } else {
-                movedToKeywords.push(m)
-              }
-            }
-            addedKeywords = [...new Set([...rawKeywords, ...movedToKeywords])]
+        const movedToKeywords = []
+        for (const m of rawMetrics) {
+          if (isRealMetricWithUnit(m)) {
+            addedMetrics.push(m)
+          } else if (!/^\d+$/.test(m)) {
+            movedToKeywords.push(m)
           }
-          const focusNote = String(
-            b.focusNote || b.whyItWorks || 'Upgraded into crisp past-tense STAR format with domain-authentic impact.'
-          ).trim()
-          return {
-            bulletId: b.bulletId || `new_added_${meta.company || 'role'}`,
-            roleTitle: b.roleTitle || meta.roleTitle || targetRole,
-            company: b.company || meta.company || '',
-            original,
-            rewritten,
-            isNewAdded: Boolean(b.isNewAdded),
-            addedMetrics,
-            addedKeywords,
-            focusNote,
-            metricNote: addedMetrics.length > 0 ? METRIC_NOTE_DEFAULT : null,
-            whyItWorks: focusNote,
-          }
-        })
+        }
+        addedKeywords = [...new Set([...rawKeywords, ...movedToKeywords])]
+      }
+      const focusNote = String(
+        b.focusNote || b.whyItWorks || 'Upgraded into crisp past-tense STAR format with domain-authentic impact.'
+      ).trim()
+      return {
+        bulletId: b.bulletId || `new_added_${meta.company || 'role'}`,
+        roleTitle: b.roleTitle || meta.roleTitle || targetRole,
+        company: b.company || meta.company || '',
+        original,
+        rewritten,
+        isNewAdded,
+        addedMetrics,
+        addedKeywords,
+        focusNote,
+        metricNote: addedMetrics.length > 0 ? METRIC_NOTE_DEFAULT : null,
+        whyItWorks: focusNote,
+        _needsRetry: isUnchanged,
+      }
+    }
+
+    let bullets = Array.isArray(parsed.bullets)
+      ? parsed.bullets.map(normalizeBulletEntry)
       : []
+
+    // Targeted retry for any hurting or unquantified bullet omitted or returned unchanged/null
+    const hurtingSet = new Set(Array.isArray(hurtingBulletIds) ? hurtingBulletIds : [])
+    const returnedById = new Map(bullets.map((b) => [b.bulletId, b]))
+    const missingOrUnchanged = bulletItems.filter((item) => {
+      const existing = returnedById.get(item.bulletId)
+      const isHurtingOrUnquantified = hurtingSet.has(item.bulletId) || !/\d/.test(item.text || '')
+      if (!isHurtingOrUnquantified) return false
+      return !existing || existing._needsRetry
+    })
+
+    if (missingOrUnchanged.length > 0) {
+      try {
+        const retryRes = await llmGateway.generate({
+          purpose: 'full_resume_rewrite',
+          messages: [
+            {
+              role: 'system',
+              content: `You are an elite executive resume writer (${verifiedYoe} ${targetRole}, ${detectedDomain}).
+Rewrite EVERY single bullet below into crisp Action + Mechanism + Outcome STAR format (18-30 words) with realistic domain metrics (digits + explicit unit, never bare "1"/"2", never repeat "100%").
+Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "string", "isNewAdded": false, "addedMetrics": ["string"], "addedKeywords": ["string"], "focusNote": "string" }] }`,
+            },
+            {
+              role: 'user',
+              content: JSON.stringify({
+                targetRole,
+                detectedDomain,
+                verifiedYoe,
+                priorityMissingSkills: (Array.isArray(priorityMissingSkills) ? priorityMissingSkills : []).slice(0, 10),
+                bullets: missingOrUnchanged,
+              }),
+            },
+          ],
+          model,
+          preferredProvider: 'openrouter',
+          excludeProvider: 'groq',
+          responseFormat: 'json_object',
+          reasoning: { effort: 'low' },
+          temperature: 0.2,
+          maxTokens: 6000,
+          signal,
+        })
+        const retryRaw = String(retryRes?.text || '').replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/i, '').trim()
+        let retryParsed = null
+        try { retryParsed = JSON.parse(retryRaw) } catch { retryParsed = ResumeAgentValidator.cleanAndParse(retryRaw) }
+        if (Array.isArray(retryParsed?.bullets)) {
+          for (const rb of retryParsed.bullets) {
+            const normalized = normalizeBulletEntry(rb)
+            if (!normalized._needsRetry) {
+              const idx = bullets.findIndex((x) => x.bulletId === normalized.bulletId)
+              if (idx >= 0) bullets[idx] = normalized
+              else bullets.push(normalized)
+            }
+          }
+        }
+      } catch (retryErr) {
+        console.warn('[FullResumeRewrite] Targeted retry for missing hurting bullets failed:', retryErr?.message || retryErr)
+      }
+    }
+
+    bullets = bullets.map(({ _needsRetry, ...clean }) => clean)
 
     return {
       provider: res?.provider || 'openrouter',

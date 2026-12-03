@@ -1770,6 +1770,10 @@ export async function executeModeC({
         const detectedDomain = /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|edi\s*837|ehr)\b/i.test(fullTextForDomain)
           ? 'Healthcare Payer & Claims'
           : (effectiveRole || 'General')
+        const hurtingBulletIds = (Array.isArray(parsedForValidation.bulletAudit) ? parsedForValidation.bulletAudit : [])
+          .filter((b) => b?.status === 'hurting' || b?.impact === 'hurting' || !/\d/.test(String(b?.originalText || b?.original || '')))
+          .map((b) => b.bulletId)
+          .filter(Boolean)
         const fullRw = await runFullResumeRewritePass({
           canonicalResume,
           targetRole: effectiveRole,
@@ -1778,7 +1782,8 @@ export async function executeModeC({
           priorityMissingSkills,
           unprovenSkillsInResume,
           missingRelevantSkills: priorityMissingSkills,
-          model: 'google/gemini-3.5-flash-lite',
+          hurtingBulletIds,
+          model: 'google/gemini-3.5-flash',
           signal,
         })
         if (fullRw) {
@@ -1793,6 +1798,7 @@ export async function executeModeC({
             parsedForValidation.bulletRewrites = parsedForValidation.bulletRewrites || []
             for (const fb of fullRw.bullets) {
               if (!fb.rewritten) continue
+              const isUnchangedRw = !fb.rewritten || (!fb.isNewAdded && fb.original && fb.rewritten.trim().toLowerCase() === fb.original.trim().toLowerCase())
               const mappedRw = {
                 bulletId: fb.bulletId,
                 roleTitle: fb.roleTitle,
@@ -1801,10 +1807,10 @@ export async function executeModeC({
                 rewrittenText: fb.rewritten,
                 readyToUseRewrite: fb.rewritten,
                 isNewAdded: Boolean(fb.isNewAdded),
-                addedMetrics: Array.isArray(fb.addedMetrics) ? fb.addedMetrics : [],
-                addedKeywords: Array.isArray(fb.addedKeywords) ? fb.addedKeywords : [],
+                addedMetrics: !isUnchangedRw && Array.isArray(fb.addedMetrics) ? fb.addedMetrics : [],
+                addedKeywords: !isUnchangedRw && Array.isArray(fb.addedKeywords) ? fb.addedKeywords : [],
                 focusNote: fb.focusNote || fb.whyItWorks || '',
-                metricNote: fb.metricNote || null,
+                metricNote: !isUnchangedRw ? (fb.metricNote || null) : null,
                 whyItWorks: fb.focusNote || fb.whyItWorks,
               }
               const existingIdx = parsedForValidation.bulletRewrites.findIndex((r) => r?.bulletId === fb.bulletId)
@@ -1833,7 +1839,7 @@ export async function executeModeC({
           categorizedSkills: parsedForValidation.categorizedSkills || null,
           verifiedYoe: verifiedYoeQa,
           targetRole: effectiveRole,
-          model: 'google/gemini-3.5-flash-lite',
+          model: 'google/gemini-3.5-flash',
           signal,
         })
         if (qaRes) {
