@@ -1,0 +1,289 @@
+import assert from 'node:assert/strict'
+import { createServer } from 'vite'
+import { llmGateway } from '../ai/gateway/llmGateway.js'
+import { runFullResumeRewritePass } from '../agents/resume/synthesis/fullResumeRewrite.js'
+import { runResumeQaCritic } from '../agents/resume/validation/resumeQaCritic.js'
+import { executeModeC } from '../agents/resume/orchestration/modeC_hybrid.js'
+import { computeScorecard } from '../agents/resume/scoring/resumeScorecard.js'
+import { computeKeywordAlignment } from '../agents/resume/market/keywordAlignment.js'
+import { redactReportForTeaser } from '../utils/teaserRedactor.js'
+import { buildCandidateResumeDocx } from '../services/docxResumeService.js'
+
+const sahilBullets = [
+  'Reviewed provider billing records and flagged claim discrepancies across regional clinics.',
+  'Worked with claims operations teams to reconcile payment exceptions using SQL.',
+  'Consolidated fragmented KPI reports into automated Tableau dashboards, shortening each reporting cycle by three days.',
+  'Authored BRDs/FRDs for Medicaid eligibility portal enhancements.',
+  'Conducted UAT cycles with payer operations and tracked defect resolution in JIRA.',
+  'Built As-Is/To-Be process maps for EDI 837/835 claims intake.',
+  'Investigated claim denials and documented test scenarios for payer adjudication.',
+  'Examined patient intake logs and replaced manual spreadsheets with SQL queries.',
+  'Facilitated weekly stakeholder workshops to clarify business requirements.',
+  'Monitored SLA turnaround across provider onboarding queues.',
+  'Validated data mappings between legacy claims tables and reporting marts.',
+  'Prepared weekly executive status briefings on UAT defect trends.',
+  'Analyzed member enrollment records to identify duplicate coverage entries.',
+  'Supported HIPAA audit readiness documentation across clinical operations.',
+  'Created requirement traceability matrices for quarterly system releases.',
+  'Partnered with QA engineers to verify regression test coverage.',
+  'Compiled monthly provider reimbursement summaries in Excel and SQL.',
+  'Assisted operations leads with root-cause reviews on delayed claims.',
+  'Documented standard operating procedures for claims intake analysts.',
+  'Tracked open production tickets and escalated recurring billing errors.',
+]
+
+const sahilResume = {
+  totalExperienceYears: 6.2,
+  candidate: { name: 'Sahil Kaushik', targetRole: 'Business Analyst', totalExperienceYears: 6.2 },
+  summary: 'Healthcare Business Analyst with 6+ years of experience in Medicaid claims, BRDs/FRDs, and UAT.',
+  skills: ['SQL', 'Tableau', 'JIRA', 'BRD/FRD', 'UAT', 'Excel'],
+  experiences: [
+    { company: 'Medicaid Solutions', role: 'Healthcare Business Analyst', dates: 'Jan 2022 - Present', bullets: sahilBullets.slice(0, 6) },
+    { company: 'CareFirst Payer', role: 'Business Analyst', dates: 'Jan 2020 - Dec 2021', bullets: sahilBullets.slice(6, 12) },
+    { company: 'Optum Health', role: 'Junior Business Analyst', dates: 'Jan 2019 - Dec 2019', bullets: sahilBullets.slice(12, 16) },
+    { company: 'Regional Clinic', role: 'Operations Analyst', dates: 'Jan 2018 - Dec 2018', bullets: sahilBullets.slice(16, 20) },
+  ],
+}
+
+const bulletIds = [
+  ...Array.from({ length: 6 }, (_, i) => `experience_0_b${i}`),
+  ...Array.from({ length: 6 }, (_, i) => `experience_1_b${i}`),
+  ...Array.from({ length: 4 }, (_, i) => `experience_2_b${i}`),
+  ...Array.from({ length: 4 }, (_, i) => `experience_3_b${i}`),
+]
+
+const mockRewrittenBullets = [
+  ...sahilBullets.map((orig, i) => ({
+    bulletId: bulletIds[i],
+    roleTitle: i < 6 ? 'Healthcare Business Analyst' : i < 12 ? 'Business Analyst' : i < 16 ? 'Junior Business Analyst' : 'Operations Analyst',
+    company: i < 6 ? 'Medicaid Solutions' : i < 12 ? 'CareFirst Payer' : i < 16 ? 'Optum Health' : 'Regional Clinic',
+    original: orig,
+    rewritten: `Streamlined Medicaid claims workflow #${i + 1} with Requirements Traceability and Power BI, cutting cycle time by ${10 + i}% across ${15 + i} clinics.`,
+    isNewAdded: false,
+    addedMetrics: [`${10 + i}%`, `${15 + i} clinics`],
+    addedKeywords: ['Requirements Traceability', 'Power BI'],
+    focusNote: 'Added domain metric and woven target keywords.',
+  })),
+  {
+    bulletId: 'new_added_medicaid_1',
+    roleTitle: 'Healthcare Business Analyst',
+    company: 'Medicaid Solutions',
+    original: '',
+    rewritten: 'Established HIPAA Compliance audit dashboards in Power BI, avoiding $85K in annual compliance penalties.',
+    isNewAdded: true,
+    addedMetrics: ['$85K'],
+    addedKeywords: ['HIPAA Compliance', 'Power BI'],
+    focusNote: 'New bullet added to cover HIPAA Compliance and Power BI.',
+  },
+]
+
+const mockSummary = 'Healthcare Business Analyst with 6+ years of experience optimizing Medicaid claims, BRDs/FRDs, and UAT with SQL, Tableau, and Power BI.'
+const mockCategorizedSkills = {
+  'Business Analysis': ['BRD/FRD', 'Requirements Traceability', 'UAT'],
+  'Healthcare Payer': ['Medicaid Claims', 'EDI 837/835', 'HIPAA Compliance'],
+  'Data & Reporting': ['SQL', 'Tableau', 'Power BI', 'Excel'],
+  'Tools & Governance': ['JIRA'],
+}
+
+// 0-token mock of llmGateway.generate
+llmGateway.generate = async ({ purpose }) => {
+  if (purpose === 'full_resume_rewrite') {
+    return {
+      provider: 'mock-openrouter',
+      actualModel: 'google/gemini-3.5-flash',
+      tokens: { prompt: 0, completion: 0, total: 0 },
+      text: JSON.stringify({
+        rewrittenSummary: mockSummary,
+        categorizedSkills: mockCategorizedSkills,
+        bullets: mockRewrittenBullets,
+      }),
+    }
+  }
+  if (purpose === 'resume_qa_critic') {
+    return {
+      provider: 'mock-openrouter',
+      actualModel: 'google/gemini-3.5-flash',
+      tokens: { prompt: 0, completion: 0, total: 0 },
+      text: JSON.stringify({ fixedSummary: '', bulletFixes: [], issuesFixed: [] }),
+    }
+  }
+  // Mode C main synthesis mock
+  return {
+    provider: 'mock-openrouter',
+    actualModel: 'google/gemini-3.5-flash',
+    tokens: { prompt: 0, completion: 0, total: 0 },
+    text: JSON.stringify({
+      candidateSnapshot: { name: 'Sahil Kaushik', targetRole: 'Business Analyst', totalExperienceYears: 6.2 },
+      summaryOptimization: {
+        status: 'needs_rewrite',
+        originalSummary: sahilResume.summary,
+        currentSummary: sahilResume.summary,
+        rewrittenSummary: mockSummary,
+      },
+      overallReview: { summary: 'Strong Medicaid claims background with 6+ years of experience.' },
+      issues: [],
+      strengths: [{ title: 'Medicaid Domain Depth', evidence: '6+ years in Medicaid claims and UAT.' }],
+      bulletRewrites: [],
+    }),
+  }
+}
+
+const trace = []
+const countMetrics = (arr = []) => arr.filter((b) => Array.isArray(b?.addedMetrics) && b.addedMetrics.length > 0).length
+const countKeywords = (arr = []) => arr.filter((b) => Array.isArray(b?.addedKeywords) && b.addedKeywords.length > 0).length
+
+// STEP 1: runFullResumeRewritePass + runResumeQaCritic
+const step1Rw = await runFullResumeRewritePass({
+  canonicalResume: sahilResume,
+  targetRole: 'Business Analyst',
+  detectedDomain: 'Healthcare Payer / Medicaid / Claims',
+  verifiedYoe: '6+ years',
+  missingRelevantSkills: ['Requirements Traceability', 'HIPAA Compliance', 'Power BI'],
+})
+const step1Qa = await runResumeQaCritic({
+  summary: step1Rw.rewrittenSummary,
+  bullets: step1Rw.bullets,
+  categorizedSkills: step1Rw.categorizedSkills,
+  verifiedYoe: '6+ years',
+  targetRole: 'Business Analyst',
+})
+trace.push({
+  step: '1. FullResumeRewrite + QACritic',
+  bulletsLen: step1Qa.bullets.length,
+  withMetrics: countMetrics(step1Qa.bullets),
+  withKeywords: countKeywords(step1Qa.bullets),
+  hasOrigSummary: Boolean(sahilResume.summary),
+  has6PlusYoe: step1Qa.summary.includes('6+ years'),
+})
+
+// STEP 2: modeC_hybrid (executeModeC) + computeScorecard
+const state = {
+  canonicalResume: sahilResume,
+  targetRole: 'Business Analyst',
+  keywordAlignment: computeKeywordAlignment({
+    canonicalResume: sahilResume,
+    targetRole: 'Business Analyst',
+    marketProfile: {
+      jdCount: 12,
+      sampleSize: 12,
+      skills: [
+        { name: 'Power BI', frequency: 9 },
+        { name: 'Workday Reporting', frequency: 8 },
+        { name: 'Biostatistics', frequency: 6 },
+      ],
+    },
+  }),
+  signals: { quantification: { totalBullets: 20, quantifiedBullets: 1, density: 0.05 }, bulletSignalsList: [], contactMerge: {} },
+}
+const modeCRes = await executeModeC({
+  canonicalResume: sahilResume,
+  state,
+  targetRole: 'Business Analyst',
+  policy: { model: 'google/gemini-3.5-flash', provider: 'openrouter', temperature: 0.2 },
+})
+const analysis = modeCRes.analysis || modeCRes
+const scorecard = computeScorecard({
+  analysis,
+  precomputedSignals: state.signals,
+  canonicalResume: sahilResume,
+  targetRole: 'Business Analyst',
+})
+trace.push({
+  step: '2. modeC_hybrid + Scorecard',
+  bulletRewritesLen: analysis.bulletRewrites?.length || 0,
+  bulletAuditLen: scorecard.bulletAudit.length,
+  withMetrics: countMetrics(scorecard.bulletAudit),
+  withKeywords: countKeywords(scorecard.bulletAudit),
+  origSummary: analysis.summaryOptimization?.originalSummary?.slice(0, 35) + '...',
+  has6PlusYoe: Boolean(analysis.summaryOptimization?.rewrittenSummary?.includes('6+ years')),
+})
+
+// STEP 3: reportGeneration assembled payload
+const assembledReport = {
+  score: scorecard.score,
+  bulletRewrites: scorecard.bulletAudit,
+  bullet_rewrites: scorecard.bulletAudit,
+  dashboard: scorecard,
+  resume_agent: {
+    ...analysis,
+    dashboard: scorecard,
+    bulletRewrites: scorecard.bulletAudit,
+    keywordAlignment: state.keywordAlignment,
+  },
+  keywordAlignment: state.keywordAlignment,
+  summaryOptimization: analysis.summaryOptimization,
+}
+trace.push({
+  step: '3. reportGeneration assembled',
+  bulletRewritesLen: assembledReport.bulletRewrites.length,
+  bulletAuditLen: assembledReport.dashboard.bulletAudit.length,
+  withMetrics: countMetrics(assembledReport.bulletRewrites),
+  withKeywords: countKeywords(assembledReport.bulletRewrites),
+  missingKeywords: assembledReport.keywordAlignment.missingFromResume,
+})
+
+// STEP 4: teaserRedactor (unlocked & locked)
+const unlockedReport = redactReportForTeaser(assembledReport, false)
+const lockedReport = redactReportForTeaser(assembledReport, true)
+trace.push({
+  step: '4a. teaserRedactor (unlocked)',
+  bulletRewritesLen: unlockedReport.bulletRewrites.length,
+  withMetrics: countMetrics(unlockedReport.bulletRewrites),
+  withKeywords: countKeywords(unlockedReport.bulletRewrites),
+  hasOrigSummary: Boolean(unlockedReport.resume_agent?.summaryOptimization?.originalSummary),
+})
+trace.push({
+  step: '4b. teaserRedactor (locked)',
+  bulletRewritesLen: lockedReport.resume_agent?.dashboard?.bulletAudit?.length || 0,
+  withMetrics: countMetrics(lockedReport.resume_agent?.dashboard?.bulletAudit),
+  withKeywords: countKeywords(lockedReport.resume_agent?.dashboard?.bulletAudit),
+})
+
+// STEP 5: src/lib/api.js normalizeReportData
+const server = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' })
+let normalized = null
+try {
+  const { normalizeReportData } = await server.ssrLoadModule('/src/lib/api.js')
+  normalized = normalizeReportData(unlockedReport)
+} finally {
+  await server.close()
+}
+trace.push({
+  step: '5. src/lib/api.js normalize',
+  bulletRewritesLen: normalized.bulletRewrites?.length || 0,
+  withMetrics: countMetrics(normalized.bulletRewrites),
+  withKeywords: countKeywords(normalized.bulletRewrites),
+  hasOrigSummary: Boolean(normalized.summaryOptimization?.originalSummary),
+  has6PlusYoe: Boolean(normalized.summaryOptimization?.rewrittenSummary?.includes('6+ years')),
+})
+
+// STEP 6: docxResumeService
+const docxRes = await buildCandidateResumeDocx({
+  resume_agent: {
+    canonicalResume: sahilResume,
+    categorizedSkills: analysis.categorizedSkills || mockCategorizedSkills,
+    summaryOptimization: analysis.summaryOptimization,
+    dashboard: scorecard,
+  },
+}, 'updated')
+// Note: buildCandidateResumeDocx returns { buffer, filename, version }
+trace.push({
+  step: '6. docxResumeService',
+  docxBytes: docxRes.buffer.length,
+  filename: docxRes.filename,
+})
+
+console.table(trace)
+
+// Strict Assertions across Steps 1-6
+assert.ok(step1Qa.bullets.length >= 20)
+assert.ok(countMetrics(scorecard.bulletAudit) >= 15, 'Step 2 withMetrics must be >= 15')
+assert.ok(countKeywords(scorecard.bulletAudit) >= 15, 'Step 2 withKeywords must be >= 15')
+assert.ok(countMetrics(assembledReport.bulletRewrites) >= 15, 'Step 3 withMetrics must be >= 15')
+assert.ok(countMetrics(normalized.bulletRewrites) >= 15, 'Step 5 withMetrics must be >= 15')
+assert.ok(countKeywords(normalized.bulletRewrites) >= 15, 'Step 5 withKeywords must be >= 15')
+assert.ok(normalized.summaryOptimization?.originalSummary?.includes('Medicaid claims'), 'originalSummary must be present')
+assert.ok(normalized.summaryOptimization?.rewrittenSummary?.includes('6+ years'), 'rewrittenSummary must say 6+ years')
+assert.ok(!state.keywordAlignment.missingFromResume.some((s) => /workday|biostatistics/i.test(s)), 'Workday/Biostatistics must be absent')
+assert.ok(docxRes.buffer.length > 8000, 'DOCX buffer must be valid')
+console.log('ALL 6 TRACE STEPS PASSED WITH 0 LIVE TOKENS')
