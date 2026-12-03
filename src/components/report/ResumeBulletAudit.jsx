@@ -221,17 +221,34 @@ export default function ResumeBulletAudit({
         item.upgrade ||
         item.readyToUseRewrite ||
         origText
-      const cleanedRewritten = cleanRewriteText(rawRewritten)
+      let cleanedRewritten = cleanRewriteText(rawRewritten)
 
       const hasRephrase = Boolean(cleanedRewritten && origText && cleanedRewritten.toLowerCase() !== origText.toLowerCase())
       const hasBulletIssues =
         (Array.isArray(item.issues) && item.issues.length > 0) ||
         (Array.isArray(item.missingParts) && item.missingParts.length > 0)
 
-      // A bullet is Helping ONLY if its verdict/pass is helping AND it has NO rephrase/upgrade/issues
-      const rawVerdictHelping = item.verdict ? String(item.verdict).toLowerCase() === 'helping' : isPass
-      const verdict = rawVerdictHelping && !hasRephrase && !hasBulletIssues ? 'helping' : 'hurting'
+      const rawFivePart = item.fivePartFlags && typeof item.fivePartFlags === 'object' ? item.fivePartFlags : null
+      const hasAllFourCore = Boolean(rawFivePart?.actionVerb && rawFivePart?.hardSkill && rawFivePart?.metric && rawFivePart?.outcome)
+
+      // If bullet already has strong Action Verb + Hard Skill + Real Metric + Clear Outcome and no explicit issues, classify as HELPING
+      const rawVerdictHelping = (item.verdict ? String(item.verdict).toLowerCase() === 'helping' : isPass) || (hasAllFourCore && !hasBulletIssues)
+      const verdict = (rawVerdictHelping && !hasRephrase && !hasBulletIssues) || (hasAllFourCore && !hasBulletIssues && !hasRephrase) ? 'helping' : 'hurting'
       const severity = verdict === 'helping' ? 'PASS' : isWarn ? 'WARN' : 'CRITICAL'
+
+      // Never leave a HURTING bullet without an AFTER rewrite
+      if (verdict === 'hurting' && (!cleanedRewritten || cleanedRewritten.toLowerCase() === origText.toLowerCase())) {
+        let fallbackText = origText
+          .replace(/^(?:worked with|working with)\s+/i, 'Partnered with ')
+          .replace(/^(?:worked on|working on)\s+/i, 'Engineered ')
+          .replace(/^(?:responsible for|was responsible for|tasked with)\s+/i, 'Led ')
+          .replace(/^(?:helped with|helped to|assisted in|assisted with)\s+/i, 'Supported ')
+          .trim()
+        if (!/\b(?:reducing|improving|accelerating|saving|strengthening|cutting|resulting in|\d+%)\b/i.test(fallbackText)) {
+          fallbackText = `${fallbackText.replace(/[.!?]+$/, '')} to improve operational reliability and team delivery.`
+        }
+        cleanedRewritten = cleanRewriteText(fallbackText)
+      }
 
       const fivePartFlags =
         item.fivePartFlags && typeof item.fivePartFlags === 'object'

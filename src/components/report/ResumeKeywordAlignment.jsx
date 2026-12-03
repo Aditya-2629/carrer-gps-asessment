@@ -275,6 +275,18 @@ export default function ResumeKeywordAlignment({
 
   const isMarketPending = Boolean(marketDataPending || (totalJds === 0 && !alignment?.source?.includes('active_jd') && missingFromResume.length === 0))
 
+  const wovenKeywordsSet = new Set(
+    [
+      ...(propReportData?.resume_agent?.dashboard?.bulletAudit || []),
+      ...(propReportData?.resume_agent?.bulletRewrites || []),
+      ...(propReportData?.dashboard?.bulletAudit || []),
+      ...(propReportData?.bulletRewrites || []),
+    ]
+      .flatMap((b) => (Array.isArray(b?.addedKeywords) ? b.addedKeywords : []))
+      .map((k) => String(k || '').toLowerCase().trim())
+      .filter(Boolean)
+  )
+
   return (
     <div className="bg-white dark:bg-[#0B1711] border border-slate-200 dark:border-[#1B3326] rounded-3xl p-6 sm:p-8 shadow-xs space-y-6">
       {/* ── Market Data Pending Notice (Zero Fake JD Percentages) ── */}
@@ -369,19 +381,25 @@ export default function ResumeKeywordAlignment({
       {/* ── Section 2: Missing Target/Market Keywords (High JD Frequency Gaps) ── */}
       {itemsToRender.length > 0 && (
         <div className="p-4 rounded-2xl bg-rose-50/40 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900/50 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-rose-800 dark:text-rose-200 flex items-center gap-1.5">
-              <XCircle size={16} weight="fill" className="text-rose-600 dark:text-rose-400" />
-              Missing Target/Market Keywords (Not Evidenced in Resume)
-            </span>
-            <span className="text-xs font-medium text-[var(--text-muted)]">
-              Click checkbox to weave into tailored resume
-            </span>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <span className="text-xs font-bold text-rose-800 dark:text-rose-200 flex items-center gap-1.5">
+                <XCircle size={16} weight="fill" className="text-rose-600 dark:text-rose-400" />
+                Missing Target Keywords (Not Found in Your Resume)
+              </span>
+              <span className="text-xs font-medium text-[var(--text-muted)]">
+                Click checkbox to weave into tailored resume
+              </span>
+            </div>
+            <p className="text-xs text-rose-900/80 dark:text-rose-200/80 leading-relaxed">
+              These tools appear in 90+ real US job descriptions for your target role, but weren&apos;t found on your resume. We&apos;ve woven the relevant ones into your updated resume — keep only the tools you&apos;ve actually used.
+            </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5">
             {visibleMissing.map((item, i) => {
               const isSelected = selectedSkills.has(item.keyword)
+              const isWoven = wovenKeywordsSet.has(String(item.keyword || '').toLowerCase().trim())
               return (
                 <div
                   key={i}
@@ -391,6 +409,11 @@ export default function ResumeKeywordAlignment({
                     <span className="text-xs font-bold text-slate-900 dark:text-[#F0FDF4] block truncate" title={item.keyword}>
                       {item.keyword}
                     </span>
+                    {isWoven && (
+                      <span className="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                        ✓ Woven into Updated Resume
+                      </span>
+                    )}
                     {item.percentage != null && (
                       <span className="inline-block text-xs font-mono px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200 font-bold">
                         in {item.percentage}% of JDs
@@ -467,21 +490,29 @@ export default function ResumeKeywordAlignment({
               Listed, Not Shown in Work ({cleanSkillsOnly.length})
             </span>
           </div>
-          <p className="text-[11px] text-amber-900/80 dark:text-amber-300/80 leading-relaxed">
-            ATS parsers give 0 impact weight to skills that are only listed in a bottom skills bank without evidence in work experience.
+          <p className="text-xs text-amber-900/80 dark:text-amber-300/80 leading-relaxed">
+            You listed these skills at the bottom of your resume, but didn&apos;t show them inside your job bullets. ATS bots and recruiters trust skills way more when they see how you used them at work.
           </p>
           <div className="flex flex-wrap items-center gap-1.5 pt-1">
             {(redactedSkillsOnlyCount > 0 || !isTeaserLocked
               ? cleanSkillsOnly
               : cleanSkillsOnly.slice(0, Math.max(1, Math.ceil(cleanSkillsOnly.length / 2)))
-            ).map((kw, i) => (
-              <span
-                key={i}
-                className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-white dark:bg-[#102118] text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-800 shadow-2xs"
-              >
-                ⚠️ {kw}
-              </span>
-            ))}
+            ).map((kw, i) => {
+              const isWoven = wovenKeywordsSet.has(String(kw || '').toLowerCase().trim())
+              return (
+                <span
+                  key={i}
+                  className={`text-xs font-semibold px-2.5 py-1 rounded-lg border shadow-2xs inline-flex items-center gap-1.5 ${
+                    isWoven
+                      ? 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border-emerald-500/30'
+                      : 'bg-white dark:bg-[#102118] text-amber-800 dark:text-amber-300 border-amber-300/80 dark:border-amber-800'
+                  }`}
+                >
+                  <span>{isWoven ? '✓' : '⚠️'} {kw}</span>
+                  {isWoven && <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">Woven into Updated Resume</span>}
+                </span>
+              )
+            })}
             {(() => {
               const lockedSkillsCount = !isTeaserLocked
                 ? 0

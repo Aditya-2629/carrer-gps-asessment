@@ -106,7 +106,14 @@ export default function ResumeScoreCard({
 
   if (!dashboard || typeof dashboard.score !== 'number') return null
   const light = variant === 'light'
-  const { score, grade, gradeLabel, checks, summary } = dashboard
+  const { score: rawScore, grade, gradeLabel, checks, summary } = dashboard
+  const missingKwCount = dashboard?.keywordAlignment?.missingMarketSkillsRanked?.length ?? dashboard?.keywordAlignment?.missingFromResume?.length ?? 0
+  const hurtingBulletsCount = dashboard?.helpingSummary?.hurtingCount ?? summary?.fix ?? 0
+  const score = (missingKwCount >= 10 && hurtingBulletsCount >= 10)
+    ? Math.min(rawScore, 69)
+    : missingKwCount >= 10
+    ? Math.min(rawScore, 74)
+    : rawScore
   const seenLabels = new Set()
   const entries = Object.entries(grades || {}).filter(([, g]) => {
     if (!g?.label || seenLabels.has(g.label)) return false

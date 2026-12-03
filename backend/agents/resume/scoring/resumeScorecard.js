@@ -971,7 +971,9 @@ export function computeScorecard({
 
   let score = clamp(round(overall), 5, 100)
   // Hard-cap resume score when 10+ target keywords are missing or marketMatchPct < 65%
-  if (missingTargetCount >= 10 || marketMatchPct < 65) {
+  if (missingTargetCount >= 10 && hurtingCount >= 10) {
+    score = Math.min(score, 69)
+  } else if (missingTargetCount >= 10 || marketMatchPct < 65) {
     score = Math.min(score, 74)
   }
   const { grade, label } = gradeFor(score)
