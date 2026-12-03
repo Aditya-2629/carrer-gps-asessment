@@ -184,9 +184,9 @@ export function applyLightVerbFix(bulletText, sig = null, isCurrentRole = false)
 }
 
 /**
- * Detects if a rewrite is merely an unchanged original bullet prefix with a lazy suffix appended.
- * Rejects rewrites matching: rewrite.toLowerCase().startsWith(original.toLowerCase().slice(0, 35))
- * or that preserve weak openers while tacking on "by [doing X]" / ", using [Y]".
+ * Detects if a rewrite is merely an unchanged original bullet (~95%+ identical)
+ * with no added metric/keyword, or preserves a weak passive opener.
+ * Never rejects a valid rewrite just because the first 35 chars match a strong original opener.
  */
 export function isLazySuffixAppend(rewrite, original) {
   if (!rewrite || !original || typeof rewrite !== 'string' || typeof original !== 'string') return false
@@ -197,51 +197,30 @@ export function isLazySuffixAppend(rewrite, original) {
   const origLower = cleanOrig.toLowerCase()
   const rwLower = cleanRw.toLowerCase()
 
-  // 1. Core requirement: rewrite starts with the first 35 chars of original
-  const checkLen = Math.min(35, origLower.replace(/[.!?]+$/, '').length)
-  if (checkLen >= 15 && rwLower.startsWith(origLower.slice(0, checkLen))) {
-    // If it starts with the unchanged prefix and appends a mechanism/metric at the tail
-    if (rwLower.length > origLower.length || /\s+by\s+[a-z]+ing\b/i.test(rwLower) || /,\s*(?:using|with|via)\s+/i.test(rwLower)) {
-      return true
-    }
-  }
-
-  // 2. Weak opening preserved: e.g. "Worked on ... by establishing ..."
+  // 1. Weak opening preserved without upgrading: e.g. "Worked on ..." -> "Worked on ..."
   const weakOpeners = /^(?:worked on|working on|helped with|helped to|assisted in|assisted with|responsible for|was responsible for|participated in|tasked with|utilized|using)\b/i
   if (weakOpeners.test(origLower) && weakOpeners.test(rwLower)) {
     return true
   }
 
-  // 3. Known boilerplate suffix tacked onto original prefix
-  if (/,\s*(?:using|by establishing|applying|powered by|containerized and automated via|adopting)\s+[^,.]+\s+(?:for|to|with)\s+[^.]+\.?$/i.test(rwLower) &&
-      rwLower.slice(0, 25) === origLower.slice(0, 25)) {
-    return true
-  }
+  // 2. Check if rewrite introduces any new metric token
+  const origMetrics = origLower.match(/(\$?\d+(?:\.\d+)?%?|\b\d+x\b)/g) || []
+  const rwMetrics = rwLower.match(/(\$?\d+(?:\.\d+)?%?|\b\d+x\b)/g) || []
+  const origMetricSet = new Set(origMetrics)
+  const hasNewMetric = rwMetrics.some((m) => !origMetricSet.has(m))
+  if (hasNewMetric) return false
 
-  // 4. Middle-body overlap check: even if first 1–2 verbs changed (e.g. "Worked on X" -> "Engineered X by ...")
-  // Check if >65% of the original body words match the rewrite body without introducing a genuine new metric.
+  // 3. Only flag when the entire bullet is ~95%+ unchanged (no meaningful new keywords/outcomes added)
   const origWords = origLower.replace(/[^\w\s]/g, ' ').split(/\s+/).filter((w) => w.length > 2)
   const rwWords = rwLower.replace(/[^\w\s]/g, ' ').split(/\s+/).filter((w) => w.length > 2)
-
-  if (origWords.length >= 5 && rwWords.length >= 5) {
-    // Strip leading 1–2 words (verb swap)
-    const origBody = origWords.slice(Math.min(2, Math.floor(origWords.length * 0.25)))
-    const rwBodySet = new Set(rwWords.slice(Math.min(2, Math.floor(rwWords.length * 0.25))))
-
+  if (origWords.length >= 4 && rwWords.length >= 4) {
+    const rwSet = new Set(rwWords)
     let matchCount = 0
-    for (const w of origBody) {
-      if (rwBodySet.has(w)) matchCount++
+    for (const w of origWords) {
+      if (rwSet.has(w)) matchCount++
     }
-    const overlapRatio = matchCount / origBody.length
-
-    // Check if rewrite contains any new metric token that wasn't already in original
-    const origMetrics = origLower.match(/(\$?\d+(?:\.\d+)?%?|\b\d+x\b)/g) || []
-    const rwMetrics = rwLower.match(/(\$?\d+(?:\.\d+)?%?|\b\d+x\b)/g) || []
-    const origMetricSet = new Set(origMetrics)
-    const hasNewMetric = rwMetrics.some((m) => !origMetricSet.has(m))
-
-    // If >65% of the middle body words are identical and no new metric was introduced, it's a lazy verb swap
-    if (overlapRatio >= 0.65 && !hasNewMetric) {
+    const overlapRatio = matchCount / Math.max(origWords.length, rwWords.length)
+    if (overlapRatio >= 0.95) {
       return true
     }
   }

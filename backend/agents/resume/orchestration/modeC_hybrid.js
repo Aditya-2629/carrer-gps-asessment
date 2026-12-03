@@ -114,47 +114,14 @@ export function generateDomainCalibratedSummary(targetRoleOrOptions, experiences
 
   const yoeFragment = yearsOfExperience ? ` with ${yearsOfExperience} of experience` : ''
   const sentence1 = `${role}${yoeFragment} specializing in ${topTools}.`
-  let sentence2 = ''
-  let sentence3 = ''
+  const sentence2 = topWin
+    ? `Delivered measurable impact${primaryCompany ? ` at ${primaryCompany}` : ''}: ${topWin.replace(/\.$/, '')}.`
+    : (primaryCompany ? `Hands-on experience across ${primaryCompany}, partnering with cross-functional teams to deliver reliable, high-quality outcomes.` : '')
+  const sentence3 = missingSkills && missingSkills.length > 0
+    ? `Focused on ${missingSkills.slice(0, 3).join(', ')} and clear stakeholder execution.`
+    : ''
 
-  if (isHealthcare) {
-    sentence2 = topWin
-      ? `Proven track record of clinical care excellence: ${topWin.replace(/\.$/, '')}.`
-      : `Demonstrated track record of delivering compassionate, high-acuity patient care, maintaining stringent clinical compliance, and optimizing patient outcomes${primaryCompany ? ` at ${primaryCompany}` : ''}.`
-    sentence3 = missingSkills && missingSkills.length > 0
-      ? `Coordinates interdisciplinary patient care with a strong focus on clinical documentation, patient safety, and utilization of ${missingSkills.slice(0, 2).join(' and ')}.`
-      : `Coordinates interdisciplinary care delivery with a strong commitment to patient safety, HIPAA regulatory adherence, and evidence-based clinical workflows.`
-  } else if (isFinance) {
-    sentence2 = topWin
-      ? `Proven track record of financial modeling impact: ${topWin.replace(/\.$/, '')}.`
-      : `Demonstrated track record of delivering rigorous financial modeling, optimizing variance analysis, and strengthening corporate reporting accuracy${primaryCompany ? ` at ${primaryCompany}` : ''}.`
-    sentence3 = missingSkills && missingSkills.length > 0
-      ? `Drives financial operational excellence with focus on GAAP compliance, budget forecasting, and integration of ${missingSkills.slice(0, 2).join(' and ')}.`
-      : `Drives financial operational excellence with strong focus on budgeting accuracy, GAAP compliance, and strategic capital allocation.`
-  } else if (isSales) {
-    sentence2 = topWin
-      ? `Proven track record of commercial quota attainment: ${topWin.replace(/\.$/, '')}.`
-      : `Demonstrated track record of exceeding revenue quotas, accelerating enterprise pipeline velocity, and negotiating high-value customer contracts${primaryCompany ? ` at ${primaryCompany}` : ''}.`
-    sentence3 = missingSkills && missingSkills.length > 0
-      ? `Drives enterprise pipeline expansion with focus on consultative discovery, customer relationship management, and deployment of ${missingSkills.slice(0, 2).join(' and ')}.`
-      : `Drives sustained commercial growth with strong focus on consultative solution selling, client relationship cultivation, and high-impact deal execution.`
-  } else if (isDataCandidate) {
-    sentence2 = topWin
-      ? `Proven track record of data analytics delivery: ${topWin.replace(/\.$/, '')}.`
-      : `Demonstrated track record of transforming raw data into high-leverage business intelligence, automating ETL pipelines, and optimizing analytical reporting${primaryCompany ? ` at ${primaryCompany}` : ''}.`
-    sentence3 = missingSkills && missingSkills.length > 0
-      ? `Drives data-informed decision-making with focus on data modeling integrity, query performance optimization, and integration of ${missingSkills.slice(0, 2).join(' and ')}.`
-      : `Drives data-informed decision-making with strong focus on data modeling integrity, query performance optimization, and cross-functional reporting.`
-  } else {
-    sentence2 = topWin
-      ? `Proven track record of engineering impact: ${topWin.replace(/\.$/, '')}.`
-      : `Demonstrated track record of delivering resilient, high-availability architecture and modernizing production software${primaryCompany ? ` at ${primaryCompany}` : ''}.`
-    sentence3 = missingSkills && missingSkills.length > 0
-      ? `Drives end-to-end technical execution with focus on scalable system performance, code quality, and integration of ${missingSkills.slice(0, 2).join(' and ')}.`
-      : `Drives end-to-end technical execution with strong focus on performance optimization, robust automated testing, and production scale.`
-  }
-
-  return `${sentence1} ${sentence2} ${sentence3}`.trim()
+  return [sentence1, sentence2, sentence3].filter(Boolean).join(' ').trim()
 }
 
 /**
@@ -282,7 +249,12 @@ export function sanitizeModeCOutput(analysis, state = {}) {
     }
   }
 
-  const verifiedYoE = state.canonicalResume?.years_of_experience || state.dossier?.timeline?.yearsOfExperience || (state.canonicalResume?.totalExperienceYears ? `${Math.floor(state.canonicalResume.totalExperienceYears)}+ years` : null)
+  const parsedYoeVal = Number(state.canonicalResume?.totalExperienceYears)
+  const verifiedYoE =
+    (Number.isFinite(parsedYoeVal) && parsedYoeVal > 0 ? `${Math.floor(parsedYoeVal)}+ years` : null) ||
+    state.canonicalResume?.years_of_experience ||
+    state.dossier?.timeline?.yearsOfExperience ||
+    null
   if (verifiedYoE) {
     if (!analysis.candidateSnapshot.yearsOfExperience) {
       analysis.candidateSnapshot.yearsOfExperience = verifiedYoE
@@ -506,12 +478,19 @@ export function sanitizeModeCOutput(analysis, state = {}) {
   const experiences = state.canonicalResume?.experience || state.canonicalResume?.experiences || analysis.candidateSnapshot?.experiences || []
   const missingSkills = state.dossier?.targetJdOverlap?.unverifiedSkills || []
 
+  const canonicalSummaryText = typeof state.canonicalResume?.summary === 'string'
+    ? state.canonicalResume.summary.trim()
+    : (state.canonicalResume?.summary?.text || '').trim()
+
   if (!analysis.summaryOptimization || typeof analysis.summaryOptimization !== 'object') {
     analysis.summaryOptimization = {
-      status: 'missing',
-      currentSummary: 'No Professional Summary section found on resume',
-      diagnosis: `Your resume currently lacks a tailored executive summary for ${targetRole}, forcing recruiters to scan fragmented bullets to deduce your seniority and operational scope.`,
-      rewrittenSummary: generateDomainCalibratedSummary({ targetRole, experiences, skillsList, missingSkills, yearsOfExperience: verifiedYoE }),
+      status: canonicalSummaryText ? 'needs_rewrite' : 'missing',
+      originalSummary: canonicalSummaryText || 'No Professional Summary section found on resume',
+      currentSummary: canonicalSummaryText || 'No Professional Summary section found on resume',
+      diagnosis: canonicalSummaryText
+        ? `Your summary can be tightened around ${targetRole} impact and ${verifiedYoE || 'your'} experience.`
+        : `Your resume currently lacks a tailored executive summary for ${targetRole}, forcing recruiters to scan fragmented bullets to deduce your seniority and operational scope.`,
+      rewrittenSummary: generateDomainCalibratedSummary({ targetRole, experiences, skillsList, missingSkills, currentSummary: canonicalSummaryText, yearsOfExperience: verifiedYoE }),
     }
   } else {
     const sOpt = analysis.summaryOptimization
