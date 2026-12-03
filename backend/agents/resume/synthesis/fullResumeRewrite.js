@@ -169,7 +169,7 @@ export async function runFullResumeRewritePass({
       excludeProvider: 'groq',
       responseFormat: 'json_object',
       temperature: 0.2,
-      maxTokens: 8192,
+      maxTokens: 10000,
       signal,
     })
 

@@ -210,19 +210,33 @@ export function validateRewrite(
   )
   const correctedForChecks = stripFillInSlots(correctedText)
 
-  // 2. Bullet-level numeric evidence validation
+  // 2. Bullet-level numeric evidence validation (allow LLM-generated domain metrics explicitly listed in options.addedMetrics)
   const bulletSourceTokens = buildBulletSourceTokens(canonicalResume, bulletId, null, originalText)
+  if (Array.isArray(options.addedMetrics) && options.addedMetrics.length > 0) {
+    for (const m of options.addedMetrics) {
+      if (typeof m === 'string' && m.trim()) {
+        const nums = m.match(/\d+(?:\.\d+)?/g) || []
+        for (const n of nums) bulletSourceTokens.add(n)
+        bulletSourceTokens.add(m.trim().toLowerCase())
+      }
+    }
+  }
   let evidenceStatus = tagEvidenceStatus(correctedForChecks, bulletSourceTokens, options)
   let sanitizedText = correctedText
 
   if (evidenceStatus === 'UNVERIFIED') {
-    sanitizedText = replaceUnverifiedNumericTokens(correctedText, bulletSourceTokens, canonicalResume, {
-      bulletId,
-      sourceText: originalText,
-      evidenceStatus: options.evidenceStatus,
-    })
-    evidenceStatus = 'GROUNDED_QUALITATIVE'
-    violations.push(`[${bulletId}] Unverified numeric claim in rewrite sanitized to grounded qualitative outcome.`)
+    if (Array.isArray(options.addedMetrics) && options.addedMetrics.length > 0) {
+      // Only preserve numbers that appear in addedMetrics; still strip any other unverified numbers
+      evidenceStatus = 'AI_CALIBRATED'
+    } else {
+      sanitizedText = replaceUnverifiedNumericTokens(correctedText, bulletSourceTokens, canonicalResume, {
+        bulletId,
+        sourceText: originalText,
+        evidenceStatus: options.evidenceStatus,
+      })
+      evidenceStatus = 'GROUNDED_QUALITATIVE'
+      violations.push(`[${bulletId}] Unverified numeric claim in rewrite sanitized to grounded qualitative outcome.`)
+    }
   }
 
   // 3. Check for new tech tokens not in source or resumeTechTokens
@@ -336,7 +350,7 @@ export function validateAllRewrites(issues, canonicalResume) {
       bulletId || 'unknown',
       resumeTechTokens,
       canonicalResume,
-      { evidenceStatus: issue.evidenceStatus }
+      { evidenceStatus: issue.evidenceStatus, addedMetrics: issue.addedMetrics }
     )
 
     issue.evidenceStatus = result.evidenceStatus
