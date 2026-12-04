@@ -62,16 +62,28 @@ export function extractAddedMetrics(original = '', rewritten = '') {
   return unique
 }
 
+export function matchesKeywordInText(textLower = '', keyword = '') {
+  const kLower = String(keyword || '').toLowerCase().trim()
+  if (!kLower || !textLower) return false
+  if (textLower.includes(kLower)) return true
+  if (kLower.includes('/')) {
+    const parts = kLower.split(/\s*\/\s*/).map((p) => p.trim()).filter((p) => p.length >= 2)
+    return parts.some((p) => {
+      const esc = p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      return new RegExp(`\\b${esc}\\b`, 'i').test(textLower)
+    })
+  }
+  return false
+}
+
 export function extractAddedKeywords(original = '', rewritten = '', candidateKeywords = []) {
   if (!rewritten || typeof rewritten !== 'string' || !Array.isArray(candidateKeywords)) return []
-  const origLower = (original || '').toLowerCase()
   const rwLower = rewritten.toLowerCase()
   const added = []
   for (const kw of candidateKeywords) {
     const k = typeof kw === 'string' ? kw.trim() : (kw?.keyword || kw?.name || '').trim()
     if (!k || k.length < 2) continue
-    const kLower = k.toLowerCase()
-    if (rwLower.includes(kLower) && !hasSkillOrSynonym(original, k) && !added.includes(k)) {
+    if (matchesKeywordInText(rwLower, k) && !hasSkillOrSynonym(original, k) && !added.includes(k)) {
       added.push(k)
     }
   }
@@ -334,7 +346,7 @@ export async function runFullResumeRewritePass({
       }
       const rwLow = rewritten.toLowerCase()
       addedKeywords = addedKeywords.filter(
-        (k) => !/^\d[\d,.+%$]*\+?$/.test(String(k || '').trim()) && rwLow.includes(String(k).toLowerCase()) && !hasSkillOrSynonym(original, k)
+        (k) => !/^\d[\d,.+%$]*\+?$/.test(String(k || '').trim()) && matchesKeywordInText(rwLow, k) && !hasSkillOrSynonym(original, k)
       )
       addedMetrics = addedMetrics.filter((m) => rwLow.includes(String(m).toLowerCase())).slice(0, 2)
       const focusNote = String(
@@ -462,7 +474,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       } else {
         const rwLow = rwText.toLowerCase()
         clean.addedKeywords = (clean.addedKeywords || []).filter(
-          (k) => !/^\d[\d,.+%$]*\+?$/.test(String(k || '').trim()) && rwLow.includes(String(k).toLowerCase()) && (clean.isNewAdded || !hasSkillOrSynonym(clean.original, k))
+          (k) => !/^\d[\d,.+%$]*\+?$/.test(String(k || '').trim()) && matchesKeywordInText(rwLow, k) && (clean.isNewAdded || !hasSkillOrSynonym(clean.original, k))
         )
         clean.addedMetrics = (clean.addedMetrics || []).filter((m) => rwLow.includes(String(m).toLowerCase())).slice(0, 2)
         if (clean.addedMetrics.length === 0) clean.metricNote = null
@@ -552,23 +564,27 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
 
     if (normalizedCategorizedSkills) {
       const BALANCED_BUCKETS = [
-        { name: 'Testing & QA', re: /\b(?:uat|qa|test|testing|defect|regression|selenium|junit|cypress|validation|verification|traceability|acceptance)\b/i },
-        { name: 'Healthcare Data & Integration', re: /\b(?:hipaa|edi|837|835|medicaid|medicare|payer|claims|hl7|fhir|icd|ehr|emr|clinical|healthcare)\b/i },
-        { name: 'Data & Reporting', re: /\b(?:sql|mysql|oracle|postgres|power bi|tableau|looker|excel|dax|power query|pandas|scikit|python|r\b|visualiz|etl|elt|reporting|analytics|dashboard|kpi)\b/i },
-        { name: 'Tools & Governance', re: /\b(?:aws|azure|gcp|docker|kubernetes|git|ci\/cd|vba|servicenow|governance|jira|confluence|visio|sharepoint|power automate|copilot|claude)\b/i },
-        { name: 'Business Analysis & Requirements', re: /\b(?:brd|frd|srs|agile|scrum|stakeholder|requirements|business|process|as-is|to-be|gap analysis|workflow|bpmn|user stor)\b/i },
+        { name: 'Testing & QA', re: /\b(?:uat|qa|test|testing|defect|regression|release\s+readiness|selenium|junit|cypress|validation|verification|traceability|acceptance)\b/i },
+        { name: 'Data & Integration', re: /\b(?:rest|api|apis|json|interface|reconciliation|data\s+quality|etl|elt|integration|mapping|schema|edi|837|835|hl7|fhir)\b/i },
+        { name: 'Process & Delivery', re: /\b(?:agile|scrum|kanban|sdlc|sprint|backlog|workflow|process|as-is|to-be|gap\s+analysis|bpmn|user\s+stor)/i },
+        { name: 'Data & Reporting', re: /\b(?:sql|mysql|oracle|postgres|power\s*bi|tableau|looker|excel|dax|power\s*query|pandas|scikit|python|r\b|visualiz|reporting|analytics|dashboard|kpi)\b/i },
+        { name: 'Tools & Governance', re: /\b(?:aws|azure|gcp|docker|kubernetes|git|ci\/cd|vba|servicenow|governance|jira|confluence|visio|sharepoint|power\s*automate|copilot|claude)\b/i },
+        { name: 'Healthcare Payer & Compliance', re: /\b(?:hipaa|medicaid|medicare|payer|claims|icd|ehr|emr|clinical|healthcare|compliance)\b/i },
       ]
 
-      const pickBalancedCategory = (skill, existingCats = []) => {
+      const pickBalancedCategory = (skill, existingCats = [], preferExactBucketName = false) => {
         for (const bucket of BALANCED_BUCKETS) {
           if (bucket.re.test(skill)) {
+            if (preferExactBucketName) return bucket.name
             const matchedExisting = existingCats.find((c) => {
               const cl = c.toLowerCase()
               if (bucket.name === 'Testing & QA') return /test|qa|quality/i.test(cl)
-              if (bucket.name === 'Healthcare Data & Integration') return /health|payer|claims|hipaa|edi/i.test(cl)
-              if (bucket.name === 'Data & Reporting') return /data|report|analytics|bi\b|visual/i.test(cl)
+              if (bucket.name === 'Data & Integration') return /integrat|api|etl|interface/i.test(cl)
+              if (bucket.name === 'Process & Delivery') return /process|delivery|agile|scrum/i.test(cl)
+              if (bucket.name === 'Data & Reporting') return /data\s*&\s*report|report|analytics|bi\b|visual/i.test(cl)
               if (bucket.name === 'Tools & Governance') return /tool|governance|cloud|platform/i.test(cl)
-              return /business|requirement|process|analysis/i.test(cl)
+              if (bucket.name === 'Healthcare Payer & Compliance') return /health|payer|claims|hipaa|compliance/i.test(cl)
+              return false
             })
             return matchedExisting || bucket.name
           }
@@ -584,7 +600,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           (s) => s.toLowerCase() === cleanOrig.toLowerCase() || hasSkillOrSynonym(s, cleanOrig)
         )
         if (!present) {
-          const cats = Object.keys(normalizedCategorizedSkills)
+          const cats = Object.keys(normalizedCategorizedSkills).filter((c) => (normalizedCategorizedSkills[c]?.length || 0) < 15)
           const targetCat = pickBalancedCategory(cleanOrig, cats)
           normalizedCategorizedSkills[targetCat] = normalizedCategorizedSkills[targetCat] || []
           if (!normalizedCategorizedSkills[targetCat].some((s) => s.toLowerCase() === cleanOrig.toLowerCase())) {
@@ -593,23 +609,29 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         }
       }
 
-      // Split any overloaded category (> 15 skills) across balanced buckets (~8-15 per category)
+      // Split any overloaded category (> 15 skills, especially > 18) into balanced sub-categories (~8-15 per category)
       for (const [cat, list] of Object.entries(normalizedCategorizedSkills)) {
         if (list.length > 15) {
           const kept = []
-          const overflow = list.slice(12)
-          kept.push(...list.slice(0, 12))
-          normalizedCategorizedSkills[cat] = kept
-          for (const sk of overflow) {
-            const otherCats = Object.keys(normalizedCategorizedSkills).filter((c) => c !== cat && normalizedCategorizedSkills[c].length < 15)
-            const targetCat = pickBalancedCategory(sk, otherCats)
-            if (targetCat !== cat) {
-              normalizedCategorizedSkills[targetCat] = normalizedCategorizedSkills[targetCat] || []
-              if (!normalizedCategorizedSkills[targetCat].some((s) => s.toLowerCase() === sk.toLowerCase())) {
-                normalizedCategorizedSkills[targetCat].push(sk)
-              }
+          const overflow = []
+          for (const sk of list) {
+            const routed = pickBalancedCategory(sk, [], true)
+            if (routed !== cat && routed !== 'Business Analysis & Requirements' && kept.length >= 8) {
+              overflow.push({ sk, target: routed })
+            } else if (kept.length < 15) {
+              kept.push(sk)
             } else {
-              normalizedCategorizedSkills[cat].push(sk)
+              overflow.push({ sk, target: routed !== cat ? routed : 'Process & Delivery' })
+            }
+          }
+          normalizedCategorizedSkills[cat] = kept
+          for (const { sk, target } of overflow) {
+            const finalTarget = (normalizedCategorizedSkills[target]?.length || 0) < 15
+              ? target
+              : (Object.keys(normalizedCategorizedSkills).find((c) => c !== cat && (normalizedCategorizedSkills[c]?.length || 0) < 15) || target)
+            normalizedCategorizedSkills[finalTarget] = normalizedCategorizedSkills[finalTarget] || []
+            if (!normalizedCategorizedSkills[finalTarget].some((s) => s.toLowerCase() === sk.toLowerCase())) {
+              normalizedCategorizedSkills[finalTarget].push(sk)
             }
           }
         }
@@ -628,8 +650,9 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           const multiCats = Object.keys(mergedMap)
           for (const [, list] of singletons) {
             const soloSkill = list[0]
+            const dataReportingCat = multiCats.find((c) => /data\s*&\s*report/i.test(c))
             const targetCat = pickBalancedCategory(soloSkill, multiCats)
-            const finalCat = mergedMap[targetCat] ? targetCat : multiCats[0]
+            const finalCat = mergedMap[targetCat] ? targetCat : (dataReportingCat || multiCats[0])
             if (!mergedMap[finalCat].some((s) => s.toLowerCase() === soloSkill.toLowerCase())) {
               mergedMap[finalCat].push(soloSkill)
             }

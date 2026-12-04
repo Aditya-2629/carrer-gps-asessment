@@ -277,18 +277,39 @@ export default function ResumeKeywordAlignment({
 
   const isMarketPending = Boolean(marketDataPending || (totalJds === 0 && !alignment?.source?.includes('active_jd') && missingFromResume.length === 0))
 
+  const allReportBullets = [
+    ...(propReportData?.resume_agent?.dashboard?.bulletAudit || []),
+    ...(propReportData?.resume_agent?.bulletRewrites || []),
+    ...(propReportData?.dashboard?.bulletAudit || []),
+    ...(propReportData?.bulletRewrites || []),
+  ]
   const wovenKeywordsSet = new Set(
     [
       ...(Array.isArray(alignment?.wovenKeywords) ? alignment.wovenKeywords : []),
-      ...(propReportData?.resume_agent?.dashboard?.bulletAudit || []),
-      ...(propReportData?.resume_agent?.bulletRewrites || []),
-      ...(propReportData?.dashboard?.bulletAudit || []),
-      ...(propReportData?.bulletRewrites || []),
+      ...allReportBullets,
     ]
       .flatMap((b) => (typeof b === 'string' ? [b] : (Array.isArray(b?.addedKeywords) ? b.addedKeywords : [])))
       .map((k) => String(k || '').toLowerCase().trim())
       .filter(Boolean)
   )
+  const updatedBulletTextsLower = allReportBullets
+    .map((b) => String(b?.rewrittenText || b?.readyToUseRewrite || b?.rewritten || '').toLowerCase())
+    .filter(Boolean)
+    .join('\n')
+  const isKeywordWoven = (kw) => {
+    const kLow = String(kw || '').toLowerCase().trim()
+    if (!kLow) return false
+    if (wovenKeywordsSet.has(kLow)) return true
+    if (kLow.includes('/')) {
+      const parts = kLow.split(/\s*\/\s*/).map((p) => p.trim()).filter((p) => p.length >= 2)
+      return parts.some((p) => {
+        if (wovenKeywordsSet.has(p)) return true
+        const esc = p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        return Boolean(updatedBulletTextsLower) && new RegExp(`\\b${esc}\\b`, 'i').test(updatedBulletTextsLower)
+      })
+    }
+    return false
+  }
 
   return (
     <div className="bg-white dark:bg-[#0B1711] border border-slate-200 dark:border-[#1B3326] rounded-3xl p-6 sm:p-8 shadow-xs space-y-6">
@@ -418,7 +439,7 @@ export default function ResumeKeywordAlignment({
             const renderMissingGrid = (list) => (
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5">
                 {list.map((item, i) => {
-                  const isWoven = wovenKeywordsSet.has(String(item.keyword || '').toLowerCase().trim())
+                  const isWoven = isKeywordWoven(item.keyword)
                   return (
                     <div
                       key={`${item.keyword}-${i}`}
