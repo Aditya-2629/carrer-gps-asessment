@@ -733,7 +733,10 @@ export function canonicalizeSkillName(rawSkill) {
   const lower = trimmed.toLowerCase()
 
   if (/^ci[\s\/-]?cd(\s*(pipelines?|principles?|workflows?|practices?))?$/i.test(lower)) return 'CI/CD'
-  if (/^(rest\s*apis?|restful\s*apis?|apis?|api\s*design|rest)$/i.test(lower)) return 'REST APIs'
+  if (/^(rest\s*apis?|restful\s*apis?|apis?|api\s*design|rest|api)$/i.test(lower)) return 'REST APIs'
+  if (/^(javascript|java\s*script)$/i.test(lower)) return 'JavaScript'
+  if (/^(?:ms\s+|microsoft\s+)?sql\s*server$/i.test(lower)) return 'SQL Server'
+  if (/^(agile(?:\s+(?:development\s+methodologies|environment|delivery(?:\s+models?)?|methodolog(?:y|ies)))?|scrum|agile\s*[\/-]\s*scrum)$/i.test(lower)) return 'Agile / Scrum'
   if (/^microservices?(\s*architecture)?$/i.test(lower)) return 'Microservices'
   if (/^docker(\s*containers?)?$/i.test(lower)) return 'Docker'
   if (/^(kubernetes|k8s)$/i.test(lower)) return 'Kubernetes'
@@ -747,7 +750,6 @@ export function canonicalizeSkillName(rawSkill) {
   if (/^(system\s*design|system\s*architecture)$/i.test(lower)) return 'System Design'
   if (/^(data\s*modeling|data\s*model)$/i.test(lower)) return 'Data Modeling'
   if (/^(power\s*bi|powerbi)$/i.test(lower)) return 'Power BI'
-  if (/^(agile|scrum|agile\s*[\/-]\s*scrum|agile\s*methodolog(y|ies))$/i.test(lower)) return 'Agile / Scrum'
   if (/^(react|react\.?js|reactjs)$/i.test(lower)) return 'React'
   if (/^(node\.?js|nodejs|node)$/i.test(lower)) return 'Node.js'
   if (/^(next\.?js|nextjs)$/i.test(lower)) return 'Next.js'
@@ -767,6 +769,18 @@ export function canonicalizeSkillName(rawSkill) {
 
   return trimmed
 }
+
+export function computeMarketSkillTier(jdCount = 0, totalJds = 0, existingCategory = null, forceRebalance = false) {
+  const pct = totalJds > 0 ? Math.round((jdCount / totalJds) * 100) : 0
+  if (!forceRebalance && (existingCategory === 'Core' || existingCategory === 'Supporting' || existingCategory === 'Bonus')) {
+    return existingCategory
+  }
+  if (pct >= 12 && jdCount >= 3) return 'Core'
+  if (pct >= 5 && pct < 12 && jdCount >= 3) return 'Supporting'
+  return 'Bonus'
+}
+
+const MARKET_NOISE_SKILLS_RE = /^(?:usd|job-related|operating|power|word|powerpoint|control)$/i
 
 function isConcreteTechSkillChip(skill) {
   if (!skill || typeof skill !== 'string') return false
@@ -905,26 +919,37 @@ export function computeKeywordAlignment({
   const totalRealJds = sampleSize
   const marketDataPending = !isJdProvided && !hasRealMarketProfile
 
-  // Build deduplicated market skills map with canonical naming
+  // Build deduplicated market skills map with canonical naming & auto-tiering
   const marketSkillsMap = new Map()
   if (hasRealMarketProfile) {
+    const coreTaggedCount = marketProfile.skills.filter(
+      (s) => typeof s === 'object' && String(s?.category || '').toLowerCase() === 'core'
+    ).length
+    const forceRebalance = marketProfile.skills.length > 0 && (coreTaggedCount / marketProfile.skills.length) > 0.7
+
     for (const item of marketProfile.skills) {
       const rawName = typeof item === 'string' ? item : (item?.name || item?.skill || '')
       const name = canonicalizeSkillName(rawName)
-      if (!name || !isGenuineTechnicalSkill(name)) continue
+      if (!name || !isGenuineTechnicalSkill(name) || MARKET_NOISE_SKILLS_RE.test(name.trim())) continue
 
       const key = name.toLowerCase()
       const realCount = typeof item === 'object' ? (item.count || item.frequency || 1) : 1
       const realPercentage = typeof item === 'object' && item.percentage != null
         ? item.percentage
         : (totalRealJds > 0 ? Math.min(100, Math.round((realCount / totalRealJds) * 100)) : null)
-      const category = typeof item === 'object' ? (item.category || 'tools') : 'tools'
+      const tier = computeMarketSkillTier(
+        realCount,
+        totalRealJds,
+        typeof item === 'object' ? item.category : null,
+        forceRebalance
+      )
 
       if (marketSkillsMap.has(key)) {
         const existing = marketSkillsMap.get(key)
         existing.count = Math.max(existing.count, realCount)
         existing.frequency = Math.max(existing.frequency, realCount)
         existing.percentage = Math.max(existing.percentage ?? 0, realPercentage ?? 0)
+        existing.category = computeMarketSkillTier(existing.count, totalRealJds, existing.category, true)
       } else {
         marketSkillsMap.set(key, {
           name,
@@ -932,7 +957,7 @@ export function computeKeywordAlignment({
           frequency: realCount,
           percentage: realPercentage,
           totalJds: totalRealJds,
-          category,
+          category: tier,
         })
       }
     }
@@ -972,14 +997,15 @@ export function computeKeywordAlignment({
       }
     }
 
-    // Filter missing market skills to core benchmark (percentage >= 12% or top 20, capped at 25)
-    let selectedMissing = candidateMissingMarket.filter((s) => (s.percentage != null && s.percentage >= 12))
+    // Exclude Bonus (< 5% or jdCount <= 2) skills from missing benchmark & matchRate penalties
+    const actionableMissing = candidateMissingMarket.filter(
+      (s) => s.category !== 'Bonus' && (s.percentage == null || s.percentage >= 5) && (s.count == null || s.count >= 3)
+    )
+    let selectedMissing = actionableMissing.filter((s) => s.category === 'Core' || (s.percentage != null && s.percentage >= 12))
     if (selectedMissing.length < 15) {
-      // Pick top missing until 15-20 or all available
-      const needed = Math.min(20, candidateMissingMarket.length)
-      selectedMissing = candidateMissingMarket.slice(0, needed)
+      const needed = Math.min(20, actionableMissing.length)
+      selectedMissing = actionableMissing.slice(0, needed)
     } else if (selectedMissing.length > 25) {
-      // Cap at top 25 missing to keep clean ~20-30 core benchmark
       selectedMissing = selectedMissing.slice(0, 25)
     }
 

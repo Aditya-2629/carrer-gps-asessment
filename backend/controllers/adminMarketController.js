@@ -24,6 +24,7 @@ import { filterJdsByDomainRelevance } from '../integrations/apify/apifyJdScraper
 import { normalizeCanonicalSkill } from '../agents/resume/market/llmJdSkillAnalyzer.js'
 import { isConcreteTechSkill, BANNED_CROSS_DOMAIN_JUNK, sanitizeSkillToken } from '../agents/resume/market/dynamicSkillExtractor.js'
 import { getSchedulerTelemetry } from '../jobs/marketJd/marketAutoScheduler.js'
+import { computeMarketSkillTier } from '../agents/resume/market/keywordAlignment.js'
 
 /**
  * GET /api/admin/market-library
@@ -96,6 +97,8 @@ export async function getMarketBucketDetail(req, res) {
     })
 
     const rawSkills = activeVersion?.marketProfile?.skills || []
+    const coreTaggedCount = rawSkills.filter((s) => String(s?.category || '').toLowerCase() === 'core').length
+    const forceRebalance = rawSkills.length > 0 && (coreTaggedCount / rawSkills.length) > 0.7
     const skills = rawSkills
       .map((s) => {
         const skillName = String(s.name || '').trim()
@@ -119,21 +122,22 @@ export async function getMarketBucketDetail(req, res) {
           ? Math.min(100, Math.max(0, Number(s.percentage ?? computedWeight)))
           : computedWeight
 
-        const cat = s.category === 'core' || s.category === 'bonus'
-          ? s.category
-          : (s.isCore || s.priority === 'HIGH' || weight >= 50 ? 'core' : 'bonus')
+        const effectiveTotalJds = totalJds > 0 ? totalJds : Number(activeVersion?.marketProfile?.sampleSize || 100)
+        const effectiveCount = totalJds > 0 ? jdMatchCount : Math.round((weight / 100) * effectiveTotalJds)
+        const cat = computeMarketSkillTier(effectiveCount, effectiveTotalJds, s.category, forceRebalance || !['Core', 'Supporting', 'Bonus'].includes(s.category))
 
         return {
           skill: skillName,
           name: skillName,
           category: cat,
+          tier: cat,
           jdMatchCount,
           totalJds,
           weight,
           percentage: weight,
           count: jdMatchCount,
           isCustomWeight: isOverridden,
-          priority: s.priority || (cat === 'core' ? 'HIGH' : 'LOW'),
+          priority: s.priority || (cat === 'Core' ? 'HIGH' : (cat === 'Supporting' ? 'MEDIUM' : 'LOW')),
         }
       })
       .sort((a, b) => b.weight - a.weight || b.jdMatchCount - a.jdMatchCount)

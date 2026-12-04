@@ -287,6 +287,29 @@ const renderedBulletTexts = [
   ...(sanitizedResume.projects || []).flatMap((p) => (p.bullets || []).map((b) => (typeof b === 'string' ? b : b?.text || '').trim().toLowerCase())),
 ].filter(Boolean)
 assert.equal(new Set(renderedBulletTexts).size, renderedBulletTexts.length, 'Expected zero duplicate bullets across experiences and projects')
+
+// Verify 60-JD bucket auto-tiering & <5% Bonus noise exclusion
+const { computeMarketSkillTier } = await import('../agents/resume/market/keywordAlignment.js')
+assert.equal(computeMarketSkillTier(32, 60, 'Core', true), 'Core')
+assert.equal(computeMarketSkillTier(4, 60, 'Core', true), 'Supporting')
+assert.equal(computeMarketSkillTier(1, 60, 'Core', true), 'Bonus')
+const ka60 = computeKeywordAlignment({
+  canonicalResume: { summary: 'Data Analyst using SQL.', experience: [{ company: 'Acme', role: 'Analyst', bullets: ['Built SQL pipelines.'] }], skills: ['SQL'] },
+  targetRole: 'Data Analyst',
+  marketProfile: {
+    sampleSize: 60,
+    skills: [
+      { name: 'SQL', count: 55, percentage: 92, category: 'Core' },
+      { name: 'Python', count: 32, percentage: 53, category: 'Core' },
+      { name: 'Tableau', count: 4, percentage: 7, category: 'Core' },
+      { name: 'Rust', count: 1, percentage: 2, category: 'Core' },
+      { name: 'usd', count: 1, percentage: 2, category: 'Core' },
+    ],
+  },
+})
+assert.ok(!ka60.missingFromResume.includes('Rust'), 'Expected 2% Bonus skill excluded from missingFromResume')
+assert.ok(!ka60.missingFromResume.includes('usd'), 'Expected generic noise excluded from missingFromResume')
+assert.equal(ka60.totalTargetKeywords, 3, 'Expected only Core + Supporting (3 skills) in matchRate denominator')
 assert.ok(countKeywords(scorecard.bulletAudit) >= 15, 'Step 2 withKeywords must be >= 15')
 assert.ok(countMetrics(assembledReport.bulletRewrites) >= 15, 'Step 3 withMetrics must be >= 15')
 assert.ok(countMetrics(normalized.bulletRewrites) >= 15, 'Step 5 withMetrics must be >= 15')
