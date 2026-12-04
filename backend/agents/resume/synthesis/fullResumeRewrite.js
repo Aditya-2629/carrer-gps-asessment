@@ -149,11 +149,13 @@ STRICT RULES:
    - NEVER repeat "100%" across multiple bullets (prefer "zero post-launch defects" or "full end-to-end traceability").
 3. ROLE-AUTHENTIC SKILL WEAVING & SKILLS SECTION SYNC:
    - PRIORITY 1 — STRICTLY PROVE ALL EXISTING SKILLS ("skillsToProve") FIRST: Before using any "missingRelevantSkills", weave EVERY tool/skill in "skillsToProve" naturally into its matching existing Experience or Project bullet so the Skills section has near-zero unproven tools on re-upload.
-   - PRIORITY 2 — WEAVE RELEVANT MISSING SKILLS ("missingRelevantSkills"): Only after "skillsToProve" are covered, weave relevant missing skills into roles/projects where they authentically fit (e.g., AI/LLM/Governance only in AI roles or GenAI projects; Cloud/SQL/Spark/BI in Data/Engineering roles — never force regulatory/AI-act keywords onto unrelated operations or legacy roles). Only create "isNewAdded": true bullets (max 2-3 total) when a critical skill cannot fit naturally into any existing bullet, calibrated strictly to "${verifiedYoe}".
-   - SKILLS SECTION SYNC ("categorizedSkills"): Preserve all valid "existingSkills" grouped into 4-5 clean categories with Title Case labels (e.g., "Acceptance Criteria", keeping acronyms like SQL, AWS, NER, ETL, KPI, BI). ONLY add a new skill from "missingRelevantSkills" into "categorizedSkills" if you actually wove that skill into "rewrittenSummary" or at least one bullet — never add ungrounded/orphan skills to "categorizedSkills".
-4. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with strong past-tense verbs (Partnered with, Reviewed, Spearheaded, Automated, Streamlined). Never output "Automate partner with..." or present-tense verbs on past jobs.
+   - PRIORITY 2 — WEAVE RELEVANT MISSING SKILLS ("missingRelevantSkills"): Only after "skillsToProve" are covered, weave relevant missing skills into roles/projects where they authentically fit.
+     * STRICT CONTEXT ISOLATION: NEVER reference a personal/academic "projects" architecture (e.g., "RAG pipeline") inside an unrelated "experience" company bullet, and NEVER inject mismatched coding-CLI/low-code tools ("Claude Code", "Copilot Studio") into an unrelated academic ML project (e.g., "Med-PaLM").
+     * ROLE BULLET CAP: Only create "isNewAdded": true bullets (MAX 2 total across the entire resume, preferring roles with < 7 bullets, and NEVER pushing any single experience role above 8 bullets total) when a critical skill cannot fit naturally into any existing bullet, calibrated strictly to "${verifiedYoe}".
+   - SKILLS SECTION SYNC ("categorizedSkills"): Preserve all valid "existingSkills" grouped into 4-5 clean categories with Title Case labels (e.g., "Acceptance Criteria", keeping acronyms like SQL, AWS, NER, ETL, KPI, BI). ONLY add a new skill from "missingRelevantSkills" into "categorizedSkills" if that exact skill actually appears in "rewrittenSummary" or at least one bullet — never add ungrounded/orphan skills to "categorizedSkills".
+4. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with strong past-tense verbs (Partnered with, Reviewed, Spearheaded, Automated, Streamlined). For isCurrentRole=true, enforce ONE consistent verb tense across ALL bullets in that role (do NOT mix present-tense Apply/Automate with past-tense Defined/Implemented/Leveraged in the same role).
 5. ZERO BRACKET PLACEHOLDERS: Never output "[Add metric]", "[ADD: ...]", or "[X%]" inside the rewritten bullet text.
-6. YOE SINGLE SOURCE OF TRUTH: Use "${verifiedYoe}" in rewrittenSummary. NEVER substitute a different years-of-experience number.
+6. YOE SINGLE SOURCE OF TRUTH & TONE: Use "${verifiedYoe}" in rewrittenSummary. NEVER substitute a different years-of-experience number. When "${verifiedYoe}" is under 5 years, NEVER use "Expert in" or "Mastery of" — use "Skilled in", "Hands-on with", or "Experienced in".
 7. 100% COVERAGE OF HURTING / UNQUANTIFIED BULLETS (NEVER OMIT OR LEAVE UNCHANGED): Return an entry in "bullets" for EVERY bulletId provided (especially every unquantified/weak bullet), plus up to 3 "isNewAdded": true bullets. For existing bullets use the exact input "bulletId"; for new bullets use "<rolePrefix>_new_1". Do NOT echo "original", "roleTitle", or "company" in JSON. Whenever "addedMetrics" or "addedKeywords" is non-empty, "rewritten" MUST contain the full updated bullet text (never null/empty, never identical to original).
 8. SPOTLIGHT WHAT CHANGED: For each bullet, populate:
    - "isNewAdded": boolean (false for rewritten existing bullets, true for newly created skill-coverage bullets)
@@ -464,11 +466,38 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       return clean
     })
 
-    const cleanRewrittenSummary = cleanBrackets(parsed.rewrittenSummary || '')
+    // Enforce max 2 isNewAdded bullets across resume and never push any experience role above 8 bullets total
+    const roleBulletCounts = new Map()
+    for (const item of bulletItems) {
+      if (item.section === 'experience') {
+        const key = String(item.company || item.roleTitle || '').toLowerCase()
+        roleBulletCounts.set(key, (roleBulletCounts.get(key) || 0) + 1)
+      }
+    }
+    let keptNewAddedCount = 0
+    bullets = bullets.filter((clean) => {
+      if (!clean.isNewAdded) return true
+      if (keptNewAddedCount >= 2) return false
+      const roleKey = String(clean.company || clean.roleTitle || '').toLowerCase()
+      const curCount = roleBulletCounts.get(roleKey) || 0
+      if (curCount >= 8) return false
+      roleBulletCounts.set(roleKey, curCount + 1)
+      keptNewAddedCount += 1
+      return true
+    })
+
+    const yoeNum = parseFloat(String(verifiedYoe || '').replace(/[^\d.]/g, ''))
+    let cleanRewrittenSummary = cleanBrackets(parsed.rewrittenSummary || '')
+    if (Number.isFinite(yoeNum) && yoeNum > 0 && yoeNum < 5) {
+      cleanRewrittenSummary = cleanRewrittenSummary
+        .replace(/\bExpert\s+in\b/gi, 'Skilled in')
+        .replace(/\bMastery\s+of\b/gi, 'Hands-on with')
+    }
     const existingSkillsText = (Array.isArray(canonicalResume?.skills) ? canonicalResume.skills : [])
       .map((s) => (typeof s === 'string' ? s : (s?.name || (Array.isArray(s?.items) ? s.items.join(' ') : ''))))
       .join(' ')
     const combinedUpdatedText = [cleanRewrittenSummary, ...bullets.map((b) => b.rewritten || '')].join('\n')
+    const combinedUpdatedLower = combinedUpdatedText.toLowerCase()
 
     const normalizedCategorizedSkills = parsed.categorizedSkills && typeof parsed.categorizedSkills === 'object'
       ? Object.fromEntries(
@@ -478,7 +507,12 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
               const filteredSkills = Array.isArray(skills)
                 ? skills
                     .map((sk) => formatSkillTitleCase(normalizeAtsPunctuation(String(sk)).trim()))
-                    .filter((sk) => sk && (hasSkillOrSynonym(existingSkillsText, sk) || hasSkillOrSynonym(combinedUpdatedText, sk)))
+                    .filter((sk) => {
+                      if (!sk) return false
+                      if (hasSkillOrSynonym(existingSkillsText, sk)) return true
+                      // Strict sync: newly added skill must literally appear in rewrittenSummary or at least one bullet
+                      return combinedUpdatedLower.includes(sk.toLowerCase())
+                    })
                 : []
               return [cleanCat, filteredSkills]
             })
