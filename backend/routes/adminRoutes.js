@@ -31,6 +31,7 @@ import {
   scrapeAllActiveBuckets,
   createSpecializedBucket,
   reSanitizeBucketTaxonomy,
+  rebalanceBucketTiers,
   createMarketBucket,
   updateBucketSkillsBulk,
   deleteBucketJd,
@@ -165,6 +166,8 @@ router.get('/market-library/refresh/:jobId', getMarketRefreshJobStatus)
 router.get('/market-library/:bucketKey/skills', getBucketSkillsTaxonomy)
 router.patch('/market-library/:bucketKey/skills', updateBucketSkillsBulk)
 router.post('/market-library/:bucketKey/re-sanitize', reSanitizeBucketTaxonomy)
+router.post('/market-library/:bucketKey/rebalance-tiers', rebalanceBucketTiers)
+router.post('/market-buckets/:bucketKey/rebalance-tiers', rebalanceBucketTiers)
 router.post('/market-library/:bucketKey/skills', upsertBucketSkill)
 router.delete('/market-library/:bucketKey/skills/:skillName', deleteBucketSkill)
 router.delete('/market-library/:bucketKey/jds/:jdId', deleteBucketJd)
