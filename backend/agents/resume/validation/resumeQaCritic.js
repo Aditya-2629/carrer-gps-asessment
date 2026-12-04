@@ -12,6 +12,7 @@
 
 import { llmGateway } from '../../../ai/gateway/llmGateway.js'
 import { ResumeAgentValidator } from '../resumeAgent.validator.js'
+import { normalizeAtsPunctuation } from '../synthesis/fullResumeRewrite.js'
 
 const STEMMED_TYPO_FIXES = [
   [/\bExamin\b/g, 'Examined'],
@@ -34,7 +35,7 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
 
   const fixText = (txt, label) => {
     if (!txt || typeof txt !== 'string') return txt
-    let out = txt
+    let out = normalizeAtsPunctuation(txt)
     for (const [re, rep] of STEMMED_TYPO_FIXES) {
       if (re.test(out)) {
         out = out.replace(re, rep)
@@ -210,18 +211,19 @@ Return ONLY valid JSON:
     }
     if (parsed && typeof parsed === 'object') {
       if (parsed.fixedSummary && typeof parsed.fixedSummary === 'string' && parsed.fixedSummary.trim()) {
-        currentSummary = parsed.fixedSummary.trim()
+        currentSummary = normalizeAtsPunctuation(parsed.fixedSummary).trim()
       }
       if (Array.isArray(parsed.bulletFixes) && parsed.bulletFixes.length > 0) {
         const fixMap = new Map(parsed.bulletFixes.map((f) => [f.bulletId, f]))
         currentBullets = currentBullets.map((b) => {
           const fix = fixMap.get(b.bulletId)
           if (!fix?.rewritten) return b
+          const cleanFix = normalizeAtsPunctuation(fix.rewritten).trim()
           return {
             ...b,
-            ...(b.rewrittenText !== undefined ? { rewrittenText: fix.rewritten } : {}),
-            ...(b.rewritten !== undefined ? { rewritten: fix.rewritten } : {}),
-            ...(b.readyToUseRewrite !== undefined ? { readyToUseRewrite: fix.rewritten } : {}),
+            ...(b.rewrittenText !== undefined ? { rewrittenText: cleanFix } : {}),
+            ...(b.rewritten !== undefined ? { rewritten: cleanFix } : {}),
+            ...(b.readyToUseRewrite !== undefined ? { readyToUseRewrite: cleanFix } : {}),
           }
         })
       }
@@ -237,26 +239,42 @@ Return ONLY valid JSON:
     })
   }
 
-  // Unchanged-bullet & literal-substring metadata guard
+  // Unchanged-bullet & literal-substring metadata guard + ATS punctuation normalization
   currentBullets = currentBullets.map((b) => {
-    const rwText = String(b?.rewrittenText || b?.rewritten || b?.readyToUseRewrite || '').trim()
-    const origText = String(b?.original || b?.originalText || '').trim()
+    const rwText = normalizeAtsPunctuation(String(b?.rewrittenText || b?.rewritten || b?.readyToUseRewrite || '')).trim()
+    const origText = normalizeAtsPunctuation(String(b?.original || b?.originalText || '')).trim()
     if (!rwText || (!b?.isNewAdded && origText && rwText === origText)) {
       return { ...b, addedMetrics: [], addedKeywords: [] }
     }
     const rwLow = rwText.toLowerCase()
     return {
       ...b,
-      ...(Array.isArray(b.addedKeywords) ? { addedKeywords: b.addedKeywords.filter((k) => rwLow.includes(String(k).toLowerCase())) } : {}),
-      ...(Array.isArray(b.addedMetrics) ? { addedMetrics: b.addedMetrics.filter((m) => rwLow.includes(String(m).toLowerCase())) } : {}),
+      ...(b.rewrittenText !== undefined ? { rewrittenText: rwText } : {}),
+      ...(b.rewritten !== undefined ? { rewritten: rwText } : {}),
+      ...(b.readyToUseRewrite !== undefined ? { readyToUseRewrite: rwText } : {}),
+      ...(Array.isArray(b.addedKeywords)
+        ? { addedKeywords: b.addedKeywords.map((k) => normalizeAtsPunctuation(String(k)).trim()).filter((k) => k && rwLow.includes(k.toLowerCase())) }
+        : {}),
+      ...(Array.isArray(b.addedMetrics)
+        ? { addedMetrics: b.addedMetrics.map((m) => normalizeAtsPunctuation(String(m)).trim()).filter((m) => m && rwLow.includes(m.toLowerCase())) }
+        : {}),
     }
   })
 
+  const normalizedCategorizedSkills = categorizedSkills && typeof categorizedSkills === 'object'
+    ? Object.fromEntries(
+        Object.entries(categorizedSkills).map(([cat, skills]) => [
+          normalizeAtsPunctuation(String(cat)).trim(),
+          Array.isArray(skills) ? skills.map((sk) => normalizeAtsPunctuation(String(sk)).trim()).filter(Boolean) : [],
+        ])
+      )
+    : categorizedSkills
+
   console.log(`[ResumeQACritic] fixedCount=${allIssuesFixed.length} issuesFixed=${JSON.stringify(allIssuesFixed)}`)
   return {
-    summary: currentSummary,
+    summary: normalizeAtsPunctuation(currentSummary),
     bullets: currentBullets,
-    categorizedSkills,
+    categorizedSkills: normalizedCategorizedSkills,
     fixedCount: allIssuesFixed.length,
     issuesFixed: allIssuesFixed,
     tokens: lastTokens,

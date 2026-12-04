@@ -12,6 +12,12 @@ import { ResumeAgentValidator } from '../resumeAgent.validator.js'
 
 const METRIC_NOTE_DEFAULT = 'Verify or adjust this metric with your exact numbers before sending.'
 
+export function normalizeAtsPunctuation(s) {
+  return typeof s === 'string'
+    ? s.replace(/[\u00A0\u202F\u2007]/g, ' ').replace(/[\u2010\u2011\u2012]/g, '-')
+    : s
+}
+
 export function isRealMetricWithUnit(m = '') {
   const s = String(m || '').trim()
   if (!s || !/\d/.test(s)) return false
@@ -250,13 +256,13 @@ export async function runFullResumeRewritePass({
     }
 
     const cleanBrackets = (s) => (typeof s === 'string'
-      ? s.replace(/\s*\[(?:ADD|INSERT)[^\]]*\]/gi, '').replace(/\s{2,}/g, ' ').trim()
+      ? normalizeAtsPunctuation(s).replace(/\s*\[(?:ADD|INSERT)[^\]]*\]/gi, '').replace(/\s{2,}/g, ' ').trim()
       : '')
 
     const normalizeBulletEntry = (b) => {
       const meta = resolveRoleMeta(b.bulletId)
       const isNewAdded = Boolean(b.isNewAdded)
-      const original = isNewAdded ? '' : (meta.text || b.original || '')
+      const original = isNewAdded ? '' : normalizeAtsPunctuation(meta.text || b.original || '')
       const rawRewritten = typeof b.rewritten === 'string' ? b.rewritten : ''
       const rewritten = cleanBrackets(rawRewritten || original)
       const isUnchanged = !rawRewritten.trim() || !rewritten || (!isNewAdded && rewritten.toLowerCase() === original.trim().toLowerCase())
@@ -265,10 +271,10 @@ export async function runFullResumeRewritePass({
       let addedKeywords = []
       if (!isUnchanged) {
         const rawMetrics = Array.isArray(b.addedMetrics) && b.addedMetrics.length > 0
-          ? b.addedMetrics.map((m) => String(m).trim()).filter(Boolean)
+          ? b.addedMetrics.map((m) => normalizeAtsPunctuation(String(m)).trim()).filter(Boolean)
           : extractAddedMetrics(original, rewritten)
         const rawKeywords = Array.isArray(b.addedKeywords) && b.addedKeywords.length > 0
-          ? b.addedKeywords.map((k) => String(k).trim()).filter(Boolean)
+          ? b.addedKeywords.map((k) => normalizeAtsPunctuation(String(k)).trim()).filter(Boolean)
           : extractAddedKeywords(original, rewritten, allTargetKeywords)
 
         const movedToKeywords = []
@@ -381,14 +387,21 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       return clean
     })
 
+    const normalizedCategorizedSkills = parsed.categorizedSkills && typeof parsed.categorizedSkills === 'object'
+      ? Object.fromEntries(
+          Object.entries(parsed.categorizedSkills).map(([cat, skills]) => [
+            normalizeAtsPunctuation(String(cat)).trim(),
+            Array.isArray(skills) ? skills.map((sk) => normalizeAtsPunctuation(String(sk)).trim()).filter(Boolean) : [],
+          ])
+        )
+      : null
+
     return {
       provider: res?.provider || 'openrouter',
       model: res?.actualModel || model,
       tokens: res?.tokens || null,
       rewrittenSummary: cleanBrackets(parsed.rewrittenSummary || ''),
-      categorizedSkills: parsed.categorizedSkills && typeof parsed.categorizedSkills === 'object'
-        ? parsed.categorizedSkills
-        : null,
+      categorizedSkills: normalizedCategorizedSkills,
       bullets,
     }
   } catch (err) {
