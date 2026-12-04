@@ -127,16 +127,53 @@ export function cleanGrammarArtifacts(text) {
 export function groupByCategory(skills = [], targetRole = '') {
   if (!skills) return []
 
+  const finalizeSkillEntries = (entries = []) => {
+    const cleaned = entries
+      .map(([cat, list]) => {
+        const seen = new Set()
+        const deduped = []
+        for (const item of [].concat(list || [])) {
+          const s = String(item || '').trim().replace(/\bAs-Is\/to-Be\b/gi, 'As-Is/To-Be')
+          const low = s.toLowerCase()
+          if (!s || seen.has(low)) continue
+          seen.add(low)
+          deduped.push(s)
+        }
+        return [cat, deduped]
+      })
+      .filter(([, list]) => list.length > 0)
+
+    if (cleaned.length <= 1) return cleaned
+    const singletons = cleaned.filter(([, list]) => list.length === 1)
+    const multis = cleaned.filter(([, list]) => list.length > 1)
+    if (singletons.length === 0 || multis.length === 0) return cleaned
+
+    for (const [, list] of singletons) {
+      const solo = list[0]
+      const soloLow = solo.toLowerCase()
+      let target = multis.find(([cat]) => /data|report|bi\b|visual|analytics/i.test(cat) && /visual|tableau|power bi|sql|report|analytics|etl|dax|excel/i.test(soloLow))
+        || multis.find(([cat]) => /test|qa/i.test(cat) && /uat|qa|test|defect|regression/i.test(soloLow))
+        || multis.find(([cat]) => /tool|governance|cloud|system/i.test(cat) && /jira|visio|servicenow|aws|azure|git|vba/i.test(soloLow))
+        || multis[0]
+      if (!target[1].some((s) => s.toLowerCase() === soloLow)) {
+        target[1].push(solo)
+      }
+    }
+    return multis
+  }
+
   // Case A: Pre-grouped object
   if (!Array.isArray(skills) && typeof skills === 'object') {
-    return Object.entries(skills)
-      .filter(([k]) => !/general|other/i.test(k))
-      .map(([k, v]) => {
-        let mappedKey = k
-        if (/backend/i.test(k)) mappedKey = 'Backend & APIs'
-        else if (/database|caching/i.test(k)) mappedKey = 'Databases & Messaging'
-        return [mappedKey, [].concat(v).filter(Boolean)]
-      })
+    return finalizeSkillEntries(
+      Object.entries(skills)
+        .filter(([k]) => !/general|other/i.test(k))
+        .map(([k, v]) => {
+          let mappedKey = k
+          if (/backend/i.test(k)) mappedKey = 'Backend & APIs'
+          else if (/database|caching/i.test(k)) mappedKey = 'Databases & Messaging'
+          return [mappedKey, [].concat(v).filter(Boolean)]
+        })
+    )
   }
 
   // Pre-process: stitch array elements where unclosed parentheses span multiple items
@@ -221,8 +258,9 @@ export function groupByCategory(skills = [], targetRole = '') {
       if (bucket === 'Tools & Systems') buckets['Tools & Systems'].push(s)
       else buckets['Core Competencies'].push(s)
     })
-    return Object.entries(buckets)
-      .filter(([_, items]) => items.length > 0)
+    return finalizeSkillEntries(
+      Object.entries(buckets).filter(([_, items]) => items.length > 0)
+    )
   }
 
   const isDataRole = /data|analyst|analytics|bi\b|sql|tableau|power bi/i.test(targetRole) && !/software|full\s*stack|backend/i.test(targetRole)
@@ -240,8 +278,9 @@ export function groupByCategory(skills = [], targetRole = '') {
       if (buckets[bucket]) buckets[bucket].push(s)
       else buckets['Business Analysis & Process'].push(s)
     })
-    return Object.entries(buckets)
-      .filter(([_, items]) => items.length > 0)
+    return finalizeSkillEntries(
+      Object.entries(buckets).filter(([_, items]) => items.length > 0)
+    )
   }
 
   // SWE / AI / Full Stack
@@ -261,8 +300,9 @@ export function groupByCategory(skills = [], targetRole = '') {
     else if (buckets['Backend & APIs']) buckets['Backend & APIs'].push(s)
     else buckets['Databases & Messaging'].push(s)
   })
-  return Object.entries(buckets)
-    .filter(([_, items]) => items.length > 0)
+  return finalizeSkillEntries(
+    Object.entries(buckets).filter(([_, items]) => items.length > 0)
+  )
 }
 
 function createHyperlink(text, url, size = 19) {

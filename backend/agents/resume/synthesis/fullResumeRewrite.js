@@ -143,7 +143,7 @@ STRICT RULES:
    - NEVER copy a weak bullet verbatim and merely append ", resolving X+" or ", tracking Y+" at the end.
    - Restructure every weak bullet into crisp Action + Mechanism + Outcome (18-30 words): lead with a strong past-tense power verb (Spearheaded, Architected, Consolidated, Streamlined, Automated), cut filler ("approximately", "helped support", "worked with ... to"), and make the business/technical impact unmistakably clear.
    - SCALE CALIBRATION BY CONTEXT:
-     * If section === "projects" (academic, capstone, or personal projects): ONLY use technical/operational metrics (e.g., dataset size like 10K-100K records, model accuracy/F1 lift, latency/runtime reduction, hours saved). NEVER invent enterprise $M investment/revenue figures, TB-scale data claims, or multi-million user counts unless explicitly present in original.
+     * If section === "projects" (academic, capstone, or personal projects): ONLY use technical/operational metrics (e.g., dataset size like 10K-100K records, model accuracy/F1 lift, latency/runtime reduction, hours saved). NEVER invent enterprise $M investment/revenue figures, TB-scale data claims, or multi-million user counts unless explicitly present in original. Avoid enterprise MLOps buzzwords like "feature store" or "production deployment" unless explicitly present in "original" — prefer realistic project phrasing (e.g. "Built Python ETL scripts to prepare...").
      * If section === "experience" for IC / Analyst / Engineer roles: Focus on effort/time saved, SLA/turnaround days, defect/ticket/record volume, or forecast/reporting accuracy. NEVER attribute $M company revenue or P&L impact to an IC bullet unless $ is already in original.
    - METRIC RESTRAINT (MAX 1-2 PER BULLET): Never stack 3 or more newly invented numbers/metrics inside a single rewritten bullet. Keep already-quantified bullets intact; upgrade unquantified bullets with 1-2 crisp, believable outcomes.
    - NEVER repeat "100%" across multiple bullets (prefer "zero post-launch defects" or "full end-to-end traceability").
@@ -514,62 +514,112 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     const combinedUpdatedText = [cleanRewrittenSummary, ...bullets.map((b) => b.rewritten || '')].join('\n')
     const combinedUpdatedLower = combinedUpdatedText.toLowerCase()
 
+    const normalizeSkillCasing = (s) =>
+      formatSkillTitleCase(normalizeAtsPunctuation(String(s || '')).trim())
+        .replace(/\bAs-Is\/to-Be\b/gi, 'As-Is/To-Be')
+
+    const dedupeCaseInsensitive = (list = []) => {
+      const seen = new Set()
+      const out = []
+      for (const item of list) {
+        const clean = normalizeSkillCasing(item)
+        const key = clean.toLowerCase()
+        if (!clean || seen.has(key)) continue
+        seen.add(key)
+        out.push(clean)
+      }
+      return out
+    }
+
     let normalizedCategorizedSkills = parsed.categorizedSkills && typeof parsed.categorizedSkills === 'object'
       ? Object.fromEntries(
           Object.entries(parsed.categorizedSkills)
             .map(([cat, skills]) => {
               const cleanCat = formatSkillTitleCase(normalizeAtsPunctuation(String(cat)).trim())
               const filteredSkills = Array.isArray(skills)
-                ? skills
-                    .map((sk) => formatSkillTitleCase(normalizeAtsPunctuation(String(sk)).trim()))
-                    .filter((sk) => {
-                      if (!sk) return false
-                      if (hasSkillOrSynonym(existingSkillsText, sk)) return true
-                      // Strict sync: newly added skill must literally appear in rewrittenSummary or at least one bullet
-                      return combinedUpdatedLower.includes(sk.toLowerCase())
-                    })
+                ? dedupeCaseInsensitive(skills).filter((sk) => {
+                    if (!sk) return false
+                    if (hasSkillOrSynonym(existingSkillsText, sk)) return true
+                    // Strict sync: newly added skill must literally appear in rewrittenSummary or at least one bullet
+                    return combinedUpdatedLower.includes(sk.toLowerCase())
+                  })
                 : []
-              return [cleanCat, [...new Set(filteredSkills)]]
+              return [cleanCat, filteredSkills]
             })
             .filter(([, skills]) => skills.length > 0)
         )
       : null
 
     if (normalizedCategorizedSkills) {
-      // 1. Preserve EVERY original skill from canonicalResume.skills (never delete candidate skills)
-      const pickBestCategory = (skill, cats) => {
-        const low = skill.toLowerCase()
-        const rules = [
-          [/sql|mysql|oracle|postgres|power bi|tableau|looker|excel|dax|power query|pandas|scikit|python|r\b|data viz|visualiz|etl|elt|reporting|analytics/i, /data|report|analytics|bi|model/i],
-          [/brd|frd|srs|uat|visio|agile|scrum|jira|confluence|traceability|stakeholder|requirements|business|process/i, /business|analysis|process|agile|product/i],
-          [/aws|azure|gcp|docker|kubernetes|git|ci\/cd|vba|servicenow|governance|hipaa|edi|compliance|tool/i, /tool|governance|cloud|platform|compliance|healthcare/i],
-        ]
-        for (const [skillRe, catRe] of rules) {
-          if (skillRe.test(low)) {
-            const matched = cats.find((c) => catRe.test(c))
-            if (matched) return matched
+      const BALANCED_BUCKETS = [
+        { name: 'Testing & QA', re: /\b(?:uat|qa|test|testing|defect|regression|selenium|junit|cypress|validation|verification|traceability|acceptance)\b/i },
+        { name: 'Healthcare Data & Integration', re: /\b(?:hipaa|edi|837|835|medicaid|medicare|payer|claims|hl7|fhir|icd|ehr|emr|clinical|healthcare)\b/i },
+        { name: 'Data & Reporting', re: /\b(?:sql|mysql|oracle|postgres|power bi|tableau|looker|excel|dax|power query|pandas|scikit|python|r\b|visualiz|etl|elt|reporting|analytics|dashboard|kpi)\b/i },
+        { name: 'Tools & Governance', re: /\b(?:aws|azure|gcp|docker|kubernetes|git|ci\/cd|vba|servicenow|governance|jira|confluence|visio|sharepoint|power automate|copilot|claude)\b/i },
+        { name: 'Business Analysis & Requirements', re: /\b(?:brd|frd|srs|agile|scrum|stakeholder|requirements|business|process|as-is|to-be|gap analysis|workflow|bpmn|user stor)\b/i },
+      ]
+
+      const pickBalancedCategory = (skill, existingCats = []) => {
+        for (const bucket of BALANCED_BUCKETS) {
+          if (bucket.re.test(skill)) {
+            const matchedExisting = existingCats.find((c) => {
+              const cl = c.toLowerCase()
+              if (bucket.name === 'Testing & QA') return /test|qa|quality/i.test(cl)
+              if (bucket.name === 'Healthcare Data & Integration') return /health|payer|claims|hipaa|edi/i.test(cl)
+              if (bucket.name === 'Data & Reporting') return /data|report|analytics|bi\b|visual/i.test(cl)
+              if (bucket.name === 'Tools & Governance') return /tool|governance|cloud|platform/i.test(cl)
+              return /business|requirement|process|analysis/i.test(cl)
+            })
+            return matchedExisting || bucket.name
           }
         }
-        return cats[0]
+        return existingCats[0] || 'Business Analysis & Requirements'
       }
 
       const allCurrentSkills = () => Object.values(normalizedCategorizedSkills).flat()
       for (const origSkill of rawSkillsList) {
-        const cleanOrig = formatSkillTitleCase(normalizeAtsPunctuation(origSkill).trim())
+        const cleanOrig = normalizeSkillCasing(origSkill)
         if (!cleanOrig) continue
         const present = allCurrentSkills().some(
           (s) => s.toLowerCase() === cleanOrig.toLowerCase() || hasSkillOrSynonym(s, cleanOrig)
         )
         if (!present) {
           const cats = Object.keys(normalizedCategorizedSkills)
-          const targetCat = cats.length > 0 ? pickBestCategory(cleanOrig, cats) : 'Technical & Core Skills'
+          const targetCat = pickBalancedCategory(cleanOrig, cats)
           normalizedCategorizedSkills[targetCat] = normalizedCategorizedSkills[targetCat] || []
-          normalizedCategorizedSkills[targetCat].push(cleanOrig)
+          if (!normalizedCategorizedSkills[targetCat].some((s) => s.toLowerCase() === cleanOrig.toLowerCase())) {
+            normalizedCategorizedSkills[targetCat].push(cleanOrig)
+          }
         }
       }
 
-      // 2. Merge any single-item category (length === 1) into an existing matching category
-      const entries = Object.entries(normalizedCategorizedSkills)
+      // Split any overloaded category (> 15 skills) across balanced buckets (~8-15 per category)
+      for (const [cat, list] of Object.entries(normalizedCategorizedSkills)) {
+        if (list.length > 15) {
+          const kept = []
+          const overflow = list.slice(12)
+          kept.push(...list.slice(0, 12))
+          normalizedCategorizedSkills[cat] = kept
+          for (const sk of overflow) {
+            const otherCats = Object.keys(normalizedCategorizedSkills).filter((c) => c !== cat && normalizedCategorizedSkills[c].length < 15)
+            const targetCat = pickBalancedCategory(sk, otherCats)
+            if (targetCat !== cat) {
+              normalizedCategorizedSkills[targetCat] = normalizedCategorizedSkills[targetCat] || []
+              if (!normalizedCategorizedSkills[targetCat].some((s) => s.toLowerCase() === sk.toLowerCase())) {
+                normalizedCategorizedSkills[targetCat].push(sk)
+              }
+            } else {
+              normalizedCategorizedSkills[cat].push(sk)
+            }
+          }
+        }
+      }
+
+      // Deduplicate each category case-insensitively and merge any single-item category (length === 1)
+      for (const cat of Object.keys(normalizedCategorizedSkills)) {
+        normalizedCategorizedSkills[cat] = dedupeCaseInsensitive(normalizedCategorizedSkills[cat])
+      }
+      const entries = Object.entries(normalizedCategorizedSkills).filter(([, l]) => l.length > 0)
       if (entries.length > 1) {
         const singletons = entries.filter(([, list]) => list.length === 1)
         const multiEntries = entries.filter(([, list]) => list.length > 1)
@@ -578,9 +628,10 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           const multiCats = Object.keys(mergedMap)
           for (const [, list] of singletons) {
             const soloSkill = list[0]
-            const targetCat = pickBestCategory(soloSkill, multiCats)
-            if (!mergedMap[targetCat].some((s) => s.toLowerCase() === soloSkill.toLowerCase())) {
-              mergedMap[targetCat].push(soloSkill)
+            const targetCat = pickBalancedCategory(soloSkill, multiCats)
+            const finalCat = mergedMap[targetCat] ? targetCat : multiCats[0]
+            if (!mergedMap[finalCat].some((s) => s.toLowerCase() === soloSkill.toLowerCase())) {
+              mergedMap[finalCat].push(soloSkill)
             }
           }
           normalizedCategorizedSkills = mergedMap

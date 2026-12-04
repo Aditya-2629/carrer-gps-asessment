@@ -315,7 +315,7 @@ export async function runCareerAgents(bundle) {
         const resumeHash = crypto.createHash('sha256').update(resumePayload).digest('hex')
         const jdHash = crypto.createHash('sha256').update(targetJobDescription || '').digest('hex')
         const inputHash = sha256(
-          `resume_v13:${resumeHash}:jd:${jdHash}:${effectiveTargetRole}:${bucketKey}:v:${marketBucketVersion}:sc:${SCORECARD_VERSION}`
+          `resume_v14:${resumeHash}:jd:${jdHash}:${effectiveTargetRole}:${bucketKey}:v:${marketBucketVersion}:sc:${SCORECARD_VERSION}`
         )
 
         const cached = cacheMode !== 'bypass' ? await findCachedRun('resume', inputHash) : null
