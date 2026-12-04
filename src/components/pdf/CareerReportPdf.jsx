@@ -911,6 +911,24 @@ export default function CareerReportPdf({ reportData = {} }) {
     .map((k) => (typeof k === 'string' ? k : k?.keyword || k?.name || k?.skill))
     .filter(Boolean)
 
+  // Sync Technical Skills Architecture score10 with real proven vs missing ratio
+  if (resumeSectionAudit?.skills && (verifiedKeywords.length + missingKeywords.length) > 0) {
+    const skillRatio = verifiedKeywords.length / Math.max(1, verifiedKeywords.length + missingKeywords.length)
+    const computedSkillScore10 = Math.max(4, Math.min(10, Math.round(skillRatio * 10)))
+    resumeSectionAudit.skills.score10 = computedSkillScore10
+    resumeSectionAudit.skills.status = computedSkillScore10 >= 7 ? 'pass' : 'warn'
+  }
+
+  const wovenKeywordsSet = new Set(
+    [
+      ...(Array.isArray(kwData.wovenKeywords) ? kwData.wovenKeywords : []),
+      ...(Array.isArray(resumeAgent?.bulletRewrites) ? resumeAgent.bulletRewrites : []).flatMap((b) => Array.isArray(b?.addedKeywords) ? b.addedKeywords : []),
+      ...(Array.isArray(reportData?.bulletRewrites) ? reportData.bulletRewrites : []).flatMap((b) => Array.isArray(b?.addedKeywords) ? b.addedKeywords : []),
+    ]
+      .map((k) => String(k || '').trim().toLowerCase())
+      .filter(Boolean)
+  )
+
   // Bullet Rewrites: Un-capped dynamic aggregation across all sources (Zero Hardcoded Dummy Arrays)
   const candidateBulletSources = [
     ...(Array.isArray(resumeAgent.bulletUpgrades) ? resumeAgent.bulletUpgrades : []),
@@ -1237,14 +1255,44 @@ export default function CareerReportPdf({ reportData = {} }) {
             })}
           </Svg>
 
-          {/* Concise 1-Line Diagnosis Callout Underneath */}
-          <View style={{ backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA', borderRadius: 4, padding: 5, marginTop: 4, flexDirection: 'row', alignItems: 'center', gap: 6 }} wrap={false}>
-            <Text style={{ fontSize: 6.5, fontFamily: 'Helvetica-Bold', color: '#DC2626' }}>WHERE YOU GET STUCK:</Text>
-            <Text style={{ fontSize: 7, color: '#991B1B', flex: 1 }}>
-              {isPhase2Healthy
-                ? `Screening callback speed is healthy at ${screenRate}% (exceeding 5.0% benchmark). Pipeline conversion stalls at ${currentPhaseName} (${techPassRate}% technical pass rate vs 40% target). ${safeStr(reportData?.recruiterVerdict || reportData?.sixSecondRecruiterVerdict || bottleneck.diagnosis || 'Advancing to onsite panels requires sharper technical storytelling and clear system design choices.')}`
-                : `Pipeline conversion stalls at ${currentPhaseName} (${screenRate}% actual callback vs 5.0% industry target). ${safeStr(reportData?.recruiterVerdict || reportData?.sixSecondRecruiterVerdict || bottleneck.diagnosis || 'ATS keyword filtering is discarding applications before recruiter screening.')}`}
-            </Text>
+          {/* 3-Column Funnel Diagnosis Grid */}
+          <View style={[styles.grid3, { marginTop: 4 }]} wrap={false}>
+            <View style={styles.col3}>
+              <View style={{ backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA', borderRadius: 4, padding: 5, height: '100%' }}>
+                <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#DC2626', marginBottom: 2 }}>1. WHERE YOU&apos;RE STUCK</Text>
+                <Text style={{ fontSize: 6.8, color: '#991B1B', lineHeight: 1.3 }}>
+                  {isPhase2Healthy
+                    ? `${currentPhaseName} (${techPassRate}% tech pass rate vs 40% target). Screening is healthy at ${screenRate}%.`
+                    : `${currentPhaseName} (${screenRate}% callback vs 5.0% target).`}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.col3}>
+              <View style={{ backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 4, padding: 5, height: '100%' }}>
+                <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#B45309', marginBottom: 2 }}>2. WHY IT HAPPENS</Text>
+                <Text style={{ fontSize: 6.8, color: '#78350F', lineHeight: 1.3 }}>
+                  {safeStr(
+                    reportData?.recruiterVerdict || reportData?.sixSecondRecruiterVerdict || bottleneck.diagnosis,
+                    isPhase2Healthy
+                      ? 'Advancing to onsite panels requires sharper technical storytelling and clear system design choices.'
+                      : 'ATS keyword filtering and unquantified bullets discard applications before recruiter screening.'
+                  )}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.col3}>
+              <View style={{ backgroundColor: '#F0FDF4', borderWidth: 1, borderColor: '#BBF7D0', borderRadius: 4, padding: 5, height: '100%' }}>
+                <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#15803D', marginBottom: 2 }}>3. IMMEDIATE FIX</Text>
+                <Text style={{ fontSize: 6.8, color: '#14532D', lineHeight: 1.3 }}>
+                  {safeStr(
+                    bottleneck.recoveryTarget || bottleneck.recommendedPivot,
+                    isPhase2Healthy
+                      ? 'Focus on architecture trade-offs and quantified production impact stories.'
+                      : 'Apply the rewritten STAR bullets and woven market skills to lift screening callbacks.'
+                  )}
+                </Text>
+              </View>
+            </View>
           </View>
         </View>
 
@@ -1806,15 +1854,22 @@ export default function CareerReportPdf({ reportData = {} }) {
 
           <View style={styles.col3}>
             <View style={styles.card}>
-              <View style={[styles.rowBetween, { marginBottom: 3 }]}>
-                <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#D97706' }}>LISTED IN SKILLS ONLY (NOT DEMONSTRATED)</Text>
+              <View style={[styles.rowBetween, { marginBottom: 3, alignItems: 'flex-start' }]}>
+                <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#D97706', flex: 1, paddingRight: 6 }}>
+                  LISTED IN SKILLS ONLY (NOT DEMONSTRATED)
+                </Text>
                 <Text style={styles.tagWarn}>{skillsOnlyKeywords.length}</Text>
               </View>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3 }}>
                 {skillsOnlyKeywords.length > 0 ? (
-                  skillsOnlyKeywords.map((kw, idx) => (
-                    <Text key={idx} style={styles.chipSkillsOnly}>{safeStr(kw)}</Text>
-                  ))
+                  skillsOnlyKeywords.map((kw, idx) => {
+                    const isWoven = wovenKeywordsSet.has(String(kw || '').toLowerCase().trim())
+                    return (
+                      <Text key={idx} style={isWoven ? styles.chipVerified : styles.chipSkillsOnly}>
+                        {safeStr(kw)}{isWoven ? ' ✓ Added in Experience' : ''}
+                      </Text>
+                    )
+                  })
                 ) : (
                   <Text style={{ fontSize: 6.5, color: '#64748B', fontStyle: 'italic' }}>None listed exclusively in skills section.</Text>
                 )}
@@ -1829,15 +1884,22 @@ export default function CareerReportPdf({ reportData = {} }) {
 
           <View style={styles.col3}>
             <View style={styles.card}>
-              <View style={[styles.rowBetween, { marginBottom: 3 }]}>
-                <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#DC2626' }}>MISSING TARGET KEYWORDS (UNPROVEN)</Text>
+              <View style={[styles.rowBetween, { marginBottom: 3, alignItems: 'flex-start' }]}>
+                <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#DC2626', flex: 1, paddingRight: 6 }}>
+                  MISSING TARGET KEYWORDS (UNPROVEN)
+                </Text>
                 <Text style={styles.tagCritical}>{missingKeywords.length + lockedMissingCount}</Text>
               </View>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3 }}>
                 {missingKeywords.length > 0 ? (
-                  missingKeywords.map((kw, idx) => (
-                    <Text key={idx} style={styles.chipMissing}>{safeStr(kw)}</Text>
-                  ))
+                  missingKeywords.map((kw, idx) => {
+                    const isWoven = wovenKeywordsSet.has(String(kw || '').toLowerCase().trim())
+                    return (
+                      <Text key={idx} style={isWoven ? styles.chipVerified : styles.chipMissing}>
+                        {safeStr(kw)}{isWoven ? ' ✓ Added in Experience' : ''}
+                      </Text>
+                    )
+                  })
                 ) : (
                   <Text style={{ fontSize: 6.5, color: '#64748B', fontStyle: 'italic' }}>No missing critical skills detected.</Text>
                 )}

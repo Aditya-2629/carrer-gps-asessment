@@ -1344,10 +1344,12 @@ export async function generateReportBundle(params = {}, options = {}) {
 
   // Enforce Single Source of Truth for Health Score: overallScore = resume25 + linkedin25 + outbound25 + interview25
   const ka = report.resume_agent?.dashboard?.keywordAlignment || report.resume_agent?.keywordAlignment || {}
-  const provenCount = Array.isArray(ka.evidencedInWork) ? ka.evidencedInWork.length : 0
-  const missingTargetCount = Array.isArray(ka.missingMarketSkillsRanked)
-    ? ka.missingMarketSkillsRanked.length
-    : (Array.isArray(ka.missingFromResume) ? ka.missingFromResume.length : 0)
+  const provenCount = Array.isArray(ka.matchedInExperience)
+    ? ka.matchedInExperience.length
+    : (Array.isArray(ka.evidencedInWork) ? ka.evidencedInWork.length : 0)
+  const missingTargetCount = Array.isArray(ka.missingFromResume)
+    ? ka.missingFromResume.length
+    : (Array.isArray(ka.missingMarketSkillsRanked) ? ka.missingMarketSkillsRanked.length : 0)
   const skillsOnlyCount = Array.isArray(ka.skillsOnlyUnverified) ? ka.skillsOnlyUnverified.length : 0
 
   let computedMarketMatchPct = ka.marketMatchPct ?? triage?.deterministicScores?.marketAlignment ?? 70

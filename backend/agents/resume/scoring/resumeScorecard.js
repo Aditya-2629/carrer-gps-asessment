@@ -953,10 +953,12 @@ export function computeScorecard({
   overall = Math.min(overall, Math.max(worstCoreCategory + 45, 80))
 
   // Compute honest Market Match % from proven vs missing target skills (never clamp to 100% when skills are missing)
-  const provenCount = Array.isArray(keywordAlignment?.evidencedInWork) ? keywordAlignment.evidencedInWork.length : 0
-  const missingTargetCount = Array.isArray(keywordAlignment?.missingMarketSkillsRanked)
-    ? keywordAlignment.missingMarketSkillsRanked.length
-    : (Array.isArray(keywordAlignment?.missingFromResume) ? keywordAlignment.missingFromResume.length : 0)
+  const provenCount = Array.isArray(keywordAlignment?.matchedInExperience)
+    ? keywordAlignment.matchedInExperience.length
+    : (Array.isArray(keywordAlignment?.evidencedInWork) ? keywordAlignment.evidencedInWork.length : 0)
+  const missingTargetCount = Array.isArray(keywordAlignment?.missingFromResume)
+    ? keywordAlignment.missingFromResume.length
+    : (Array.isArray(keywordAlignment?.missingMarketSkillsRanked) ? keywordAlignment.missingMarketSkillsRanked.length : 0)
   const skillsOnlyCount = Array.isArray(keywordAlignment?.skillsOnlyUnverified) ? keywordAlignment.skillsOnlyUnverified.length : 0
 
   let marketMatchPct = keywordAlignment?.matchRate ?? keywordAlignment?.marketMatchPct ?? 70

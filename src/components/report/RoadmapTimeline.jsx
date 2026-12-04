@@ -387,7 +387,7 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigat
       goal: 'Overcome ATS keyword drop-offs and generate consistent top-of-funnel interview volume.',
       actions: [
         isDataRole
-          ? 'Rewrite experience achievements in STAR Method format highlighting SQL, Snowflake/BigQuery, Power BI/Tableau, and automated ETL outcomes.'
+          ? `Rewrite experience achievements in STAR Method format highlighting ${topSkills} and automated outcomes.`
           : `Calibrate resume in single-column format using STAR Method metrics with verified ${topSkills} keyword density.`,
         'Deploy LinkedIn Sales Navigator & Apollo to build an account list of 30 target US companies actively hiring.',
         isSponsorshipRequired

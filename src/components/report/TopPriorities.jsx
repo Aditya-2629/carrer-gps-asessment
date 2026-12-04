@@ -49,7 +49,21 @@ export default function TopPriorities({ missionBoardData, resumeAgent, reportDat
   const liDiscrepancies = Array.isArray(liAgent?.discrepancies) ? liAgent.discrepancies : []
 
   const agentActions = []
-  if (Array.isArray(resumeAgent?.priorityActions) && resumeAgent.priorityActions.length > 0) {
+  if (Array.isArray(reportData?.top_priorities) && reportData.top_priorities.length > 0) {
+    reportData.top_priorities.filter(Boolean).forEach((tp, i) => {
+      const isObj = typeof tp === 'object' && tp !== null
+      agentActions.push({
+        num: String(agentActions.length + 1).padStart(2, '0'),
+        title: isObj ? (tp.title || tp.name || 'Strategic Priority') : String(tp || ''),
+        why: isObj ? (tp.why || tp.reason || tp.diagnosis || 'High-impact priority from your career assessment.') : 'High-impact priority.',
+        action: isObj ? (typeof tp.action === 'string' ? tp.action : tp.action?.description || tp.action?.text || tp.recommendation || '') : '',
+        expectedDirection: isObj ? (tp.expectedDirection || tp.impact || 'Improves recruiter conversion and interview velocity.') : 'Improves conversion.',
+        targetSection: isObj && tp.targetSection ? tp.targetSection : 'resume-ai',
+        impact: i === 0 ? 'Highest Impact' : 'High Impact',
+      })
+    })
+  }
+  if (agentActions.length < 3 && Array.isArray(resumeAgent?.priorityActions) && resumeAgent.priorityActions.length > 0) {
     resumeAgent.priorityActions.filter(Boolean).forEach((pa, i) => {
       const isObj = typeof pa === 'object' && pa !== null
       agentActions.push({
@@ -109,7 +123,14 @@ export default function TopPriorities({ missionBoardData, resumeAgent, reportDat
     }
   }
 
-  const PRIORITIES = agentActions.length > 0 ? agentActions.slice(0, 3) : DEFAULT_PRIORITIES
+  while (agentActions.length < 3 && DEFAULT_PRIORITIES[agentActions.length]) {
+    const def = DEFAULT_PRIORITIES[agentActions.length]
+    agentActions.push({
+      ...def,
+      num: String(agentActions.length + 1).padStart(2, '0'),
+    })
+  }
+  const PRIORITIES = agentActions.slice(0, 3)
 
   // Extra missions dynamically populated from missionBoardData or remaining issues
   const remainingIssues = [
