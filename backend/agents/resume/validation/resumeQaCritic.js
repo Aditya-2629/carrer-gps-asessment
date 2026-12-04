@@ -167,7 +167,7 @@ Actively rewrite ANY flagged or defective bullet that:
 1. Uses enterprise $M revenue/investment, TB scale, or multi-million users on a "projects" bullet or IC analyst bullet where "original" had no $/scale.
 2. Stacks 3+ newly invented metrics in one bullet (trim to the 1-2 strongest, most realistic outcomes).
 3. Forces a domain-mismatched skill into an unrelated role (reframe or strip the forced skill if it hurts recruiter credibility).
-4. Has any grammar, stemmed typo (Examin, Replac, Compar), broken verb (Automate partner, Review on past roles, bare "Prototype " at bullet start, or mixed present/past tense within the same role), AI cliché, repeated "100%", or ${verifiedYoe} mismatch.
+4. Has any grammar, stemmed typo (Examin, Replac, Compar), broken verb (Automate partner, Review on past roles, bare "Prototype " at bullet start, or mixed present/past tense within the same role — especially Present roles mixing Apply/Engineer with Integrated/Established), AI cliché, repeated "100%", or ${verifiedYoe} mismatch.
 5. Preserve Original Tech Stack: Verify NO technical tool, model, or framework present in "original" (e.g. Python, Med-PaLM, RAG, FAISS) was deleted in "rewritten" — restore any dropped original tool.
 6. Check that "categorizedSkills" has NO duplicate synonyms and NO newly added skill that isn't backed by at least one bullet or the summary (note any issues in "issuesFixed").
 
