@@ -929,6 +929,7 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
         <ResumeBulletAudit
           bulletAudit={resolvedBullets}
           bulletData={reportData}
+          canonicalResume={resumeAgent?.canonicalResume || reportData?.resume_agent?.canonicalResume}
           issues={issues}
           variant={variant}
           isTeaserLocked={isTeaserLocked}

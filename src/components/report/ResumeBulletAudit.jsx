@@ -63,6 +63,7 @@ const FIVE_PARTS = [
 export default function ResumeBulletAudit({
   bulletData,
   bulletAudit,
+  canonicalResume: passedCanonicalResume = null,
   issues = [],
   variant = 'light',
   isTeaserLocked = false,
@@ -109,6 +110,31 @@ export default function ResumeBulletAudit({
     )
     return firstHurting?.bulletId || firstHurting?.id || rawBullets[0]?.bulletId || rawBullets[0]?.id || 'b_0'
   })
+
+  const resolvedCanonical = passedCanonicalResume || bulletData?.resume_agent?.canonicalResume || bulletData?.canonicalResume || null
+
+  const resolveCompanyLabel = (item, bId) => {
+    const direct = item?.company || item?.employer || item?.projectName || item?.projectTitle
+    if (direct && String(direct).trim()) return String(direct).trim()
+    if (!resolvedCanonical || !bId) return ''
+    const exps = Array.isArray(resolvedCanonical.experiences)
+      ? resolvedCanonical.experiences
+      : (Array.isArray(resolvedCanonical.experience) ? resolvedCanonical.experience : [])
+    const projs = Array.isArray(resolvedCanonical.projects) ? resolvedCanonical.projects : []
+    const expMatch = String(bId).match(/^(?:experience|exp)_(\d+)_b/i)
+    if (expMatch) {
+      const idx = expMatch[1].length >= 3 ? Number(expMatch[1]) - 1 : Number(expMatch[1])
+      const exp = exps[idx]
+      if (exp) return String(exp.company || exp.employer || '').trim()
+    }
+    const projMatch = String(bId).match(/^(?:projects|proj)_(\d+)_b/i)
+    if (projMatch) {
+      const idx = projMatch[1].length >= 3 ? Number(projMatch[1]) - 1 : Number(projMatch[1])
+      const proj = projs[idx]
+      if (proj) return String(proj.title || proj.name || '').trim()
+    }
+    return ''
+  }
 
   const bullets = useMemo(() => {
     if (!rawBullets || rawBullets.length === 0) {
@@ -273,10 +299,13 @@ export default function ResumeBulletAudit({
         rawCritique = 'Lacks quantified business outcome and measurable impact — reads as a routine task rather than a distinctive achievement.'
       }
 
+      const companyLabel = resolveCompanyLabel(item, bId)
+
       if (item.original && item.severity && item.recruiterAttention) {
         return {
           ...item,
           bulletId: bId,
+          companyLabel,
           original: origText,
           rewritten: cleanedRewritten,
           critique: rawCritique,
@@ -296,6 +325,7 @@ export default function ResumeBulletAudit({
 
       return {
         bulletId: bId,
+        companyLabel,
         original: origText,
         rewritten: cleanedRewritten,
         critique: rawCritique,
@@ -555,6 +585,14 @@ export default function ResumeBulletAudit({
                   {item.isNewAdded && (
                     <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30">
                       NEW ADDED
+                    </span>
+                  )}
+                  {item.companyLabel && (
+                    <span
+                      className="text-[10px] font-medium px-2 py-0.5 rounded bg-[var(--surface-sunken)] text-[var(--text-secondary)] border border-[var(--border-default)] truncate max-w-[200px]"
+                      title={item.companyLabel}
+                    >
+                      {item.companyLabel}
                     </span>
                   )}
 
