@@ -25,7 +25,7 @@ import { analyzeTimeline } from '../signals/timelineAnalyzer.js'
 import { ContextCompiler } from '../../../ai/context/contextCompiler.js'
 import { sanitizeSingleAddPlaceholder, cleanRewriteText, isLazySuffixAppend, buildFivePartPlaybookRewrite, isTrueQuantified, toPastTense, applyLightVerbFix, isWordForWordIdentical } from '../scoring/resumeScorecard.js'
 import { toPresentTense } from '../signals/patterns.js'
-import { runFullResumeRewritePass } from '../synthesis/fullResumeRewrite.js'
+import { runFullResumeRewritePass, hasSkillOrSynonym, normalizeAtsPunctuation } from '../synthesis/fullResumeRewrite.js'
 import { runResumeQaCritic } from '../validation/resumeQaCritic.js'
 import { synthesizeWhyItWorks } from '../../../utils/humanizeReportCopy.js'
 import { getDynamicFewShotExamples } from '../../../services/promptExampleService.js'
@@ -1798,23 +1798,23 @@ export async function executeModeC({
             parsedForValidation.bulletRewrites = parsedForValidation.bulletRewrites || []
             for (const fb of fullRw.bullets) {
               if (!fb.rewritten) continue
-              const rwTextClean = String(fb.rewritten || '').trim()
-              const origTextClean = String(fb.original || '').trim()
+              const rwTextClean = normalizeAtsPunctuation(String(fb.rewritten || '')).trim()
+              const origTextClean = normalizeAtsPunctuation(String(fb.original || '')).trim()
               const isUnchangedRw = !rwTextClean || (!fb.isNewAdded && origTextClean && rwTextClean === origTextClean)
               const rwLow = rwTextClean.toLowerCase()
               const filteredMetrics = !isUnchangedRw && Array.isArray(fb.addedMetrics)
-                ? fb.addedMetrics.filter((m) => rwLow.includes(String(m).toLowerCase()))
+                ? fb.addedMetrics.map((m) => normalizeAtsPunctuation(String(m)).trim()).filter((m) => m && rwLow.includes(m.toLowerCase()))
                 : []
               const filteredKeywords = !isUnchangedRw && Array.isArray(fb.addedKeywords)
-                ? fb.addedKeywords.filter((k) => rwLow.includes(String(k).toLowerCase()))
+                ? fb.addedKeywords.map((k) => normalizeAtsPunctuation(String(k)).trim()).filter((k) => k && rwLow.includes(k.toLowerCase()) && (fb.isNewAdded || !hasSkillOrSynonym(origTextClean, k)))
                 : []
               const mappedRw = {
                 bulletId: fb.bulletId,
                 roleTitle: fb.roleTitle,
                 company: fb.company,
-                original: fb.original,
-                rewrittenText: fb.rewritten,
-                readyToUseRewrite: fb.rewritten,
+                original: origTextClean,
+                rewrittenText: rwTextClean,
+                readyToUseRewrite: rwTextClean,
                 isNewAdded: Boolean(fb.isNewAdded),
                 addedMetrics: filteredMetrics,
                 addedKeywords: filteredKeywords,

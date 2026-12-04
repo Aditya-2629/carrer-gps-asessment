@@ -9,6 +9,7 @@
 
 import { llmGateway } from '../../../ai/gateway/llmGateway.js'
 import { ResumeAgentValidator } from '../resumeAgent.validator.js'
+import { keywordMatchesText } from '../market/keywordAlignment.js'
 
 const METRIC_NOTE_DEFAULT = 'Verify or adjust this metric with your exact numbers before sending.'
 
@@ -16,6 +17,14 @@ export function normalizeAtsPunctuation(s) {
   return typeof s === 'string'
     ? s.replace(/[\u00A0\u202F\u2007]/g, ' ').replace(/[\u2010\u2011\u2012]/g, '-')
     : s
+}
+
+export function hasSkillOrSynonym(original = '', skill = '') {
+  const orig = normalizeAtsPunctuation(String(original || '')).trim()
+  const k = normalizeAtsPunctuation(String(skill || '')).trim()
+  if (!orig || !k) return false
+  if (orig.toLowerCase().includes(k.toLowerCase())) return true
+  return keywordMatchesText(k, orig)
 }
 
 export function isRealMetricWithUnit(m = '') {
@@ -50,7 +59,7 @@ export function extractAddedKeywords(original = '', rewritten = '', candidateKey
     const k = typeof kw === 'string' ? kw.trim() : (kw?.keyword || kw?.name || '').trim()
     if (!k || k.length < 2) continue
     const kLower = k.toLowerCase()
-    if (rwLower.includes(kLower) && !origLower.includes(kLower) && !added.includes(k)) {
+    if (rwLower.includes(kLower) && !hasSkillOrSynonym(original, k) && !added.includes(k)) {
       added.push(k)
     }
   }
@@ -288,7 +297,7 @@ export async function runFullResumeRewritePass({
         addedKeywords = [...new Set([...rawKeywords, ...movedToKeywords])]
       }
       const rwLow = rewritten.toLowerCase()
-      addedKeywords = addedKeywords.filter((k) => rwLow.includes(String(k).toLowerCase()))
+      addedKeywords = addedKeywords.filter((k) => rwLow.includes(String(k).toLowerCase()) && !hasSkillOrSynonym(original, k))
       addedMetrics = addedMetrics.filter((m) => rwLow.includes(String(m).toLowerCase()))
       const focusNote = String(
         b.focusNote || b.whyItWorks || 'Upgraded into crisp past-tense STAR format with domain-authentic impact.'
@@ -380,7 +389,9 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         clean.metricNote = null
       } else {
         const rwLow = rwText.toLowerCase()
-        clean.addedKeywords = (clean.addedKeywords || []).filter((k) => rwLow.includes(String(k).toLowerCase()))
+        clean.addedKeywords = (clean.addedKeywords || []).filter(
+          (k) => rwLow.includes(String(k).toLowerCase()) && (clean.isNewAdded || !hasSkillOrSynonym(clean.original, k))
+        )
         clean.addedMetrics = (clean.addedMetrics || []).filter((m) => rwLow.includes(String(m).toLowerCase()))
         if (clean.addedMetrics.length === 0) clean.metricNote = null
       }

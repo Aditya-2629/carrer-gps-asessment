@@ -12,7 +12,7 @@
 
 import { llmGateway } from '../../../ai/gateway/llmGateway.js'
 import { ResumeAgentValidator } from '../resumeAgent.validator.js'
-import { normalizeAtsPunctuation } from '../synthesis/fullResumeRewrite.js'
+import { normalizeAtsPunctuation, hasSkillOrSynonym } from '../synthesis/fullResumeRewrite.js'
 
 const STEMMED_TYPO_FIXES = [
   [/\bExamin\b/g, 'Examined'],
@@ -253,7 +253,7 @@ Return ONLY valid JSON:
       ...(b.rewritten !== undefined ? { rewritten: rwText } : {}),
       ...(b.readyToUseRewrite !== undefined ? { readyToUseRewrite: rwText } : {}),
       ...(Array.isArray(b.addedKeywords)
-        ? { addedKeywords: b.addedKeywords.map((k) => normalizeAtsPunctuation(String(k)).trim()).filter((k) => k && rwLow.includes(k.toLowerCase())) }
+        ? { addedKeywords: b.addedKeywords.map((k) => normalizeAtsPunctuation(String(k)).trim()).filter((k) => k && rwLow.includes(k.toLowerCase()) && (b.isNewAdded || !hasSkillOrSynonym(origText, k))) }
         : {}),
       ...(Array.isArray(b.addedMetrics)
         ? { addedMetrics: b.addedMetrics.map((m) => normalizeAtsPunctuation(String(m)).trim()).filter((m) => m && rwLow.includes(m.toLowerCase())) }
