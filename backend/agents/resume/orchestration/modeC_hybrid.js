@@ -1748,7 +1748,41 @@ export async function executeModeC({
         }
       }
 
-      // Run Dedicated Dynamic Full-Resume LLM Rewrite Pass unconditionally across ALL Experience & Project bullets
+      // Run Dedicated Dynamic Full-Resume LLM Rewrite Pass unconditionally as the SINGLE authoritative rewrite source
+      let fullRwSucceeded = false
+      const syncAuditAndUpgradesFromRewrites = (rewritesList = []) => {
+        const byId = new Map(
+          (Array.isArray(rewritesList) ? rewritesList : [])
+            .filter((r) => r?.bulletId)
+            .map((r) => [r.bulletId, r])
+        )
+        const patchEntry = (entry) => {
+          if (!entry || !entry.bulletId) return entry
+          const rw = byId.get(entry.bulletId)
+          if (!rw) return entry
+          const rwText = rw.rewrittenText || rw.readyToUseRewrite || rw.rewritten || entry.rewrittenText || ''
+          return {
+            ...entry,
+            rewrittenText: rwText,
+            readyToUseRewrite: rwText,
+            rewritten: rwText,
+            addedMetrics: Array.isArray(rw.addedMetrics) ? rw.addedMetrics : (entry.addedMetrics || []),
+            addedKeywords: Array.isArray(rw.addedKeywords) ? rw.addedKeywords : (entry.addedKeywords || []),
+            focusNote: rw.focusNote || entry.focusNote || '',
+            whyItWorks: rw.whyItWorks || entry.whyItWorks || '',
+          }
+        }
+        if (Array.isArray(parsedForValidation.bulletUpgrades)) {
+          parsedForValidation.bulletUpgrades = parsedForValidation.bulletUpgrades.map(patchEntry)
+        }
+        if (Array.isArray(parsedForValidation.bulletAudit)) {
+          parsedForValidation.bulletAudit = parsedForValidation.bulletAudit.map(patchEntry)
+        }
+        if (Array.isArray(parsedForValidation.bulletEvaluations)) {
+          parsedForValidation.bulletEvaluations = parsedForValidation.bulletEvaluations.map(patchEntry)
+        }
+      }
+
       try {
         const verifiedYoeStr = state.canonicalResume?.totalExperienceYears
           ? `${Math.floor(Number(state.canonicalResume.totalExperienceYears))}+ years`
@@ -1797,7 +1831,7 @@ export async function executeModeC({
             parsedForValidation.categorizedSkills = fullRw.categorizedSkills
           }
           if (Array.isArray(fullRw.bullets) && fullRw.bullets.length > 0) {
-            parsedForValidation.bulletRewrites = parsedForValidation.bulletRewrites || []
+            const authoritativeRewrites = []
             for (const fb of fullRw.bullets) {
               if (!fb.rewritten) continue
               const rwTextClean = normalizeAtsPunctuation(String(fb.rewritten || '')).trim()
@@ -1825,14 +1859,14 @@ export async function executeModeC({
                 metricNote: filteredMetrics.length > 0 ? (fb.metricNote || null) : null,
                 whyItWorks: fb.focusNote || fb.whyItWorks,
               }
-              const existingIdx = parsedForValidation.bulletRewrites.findIndex((r) => r?.bulletId === fb.bulletId)
-              if (existingIdx >= 0) {
-                parsedForValidation.bulletRewrites[existingIdx] = mappedRw
-              } else {
-                parsedForValidation.bulletRewrites.push(mappedRw)
-              }
+              authoritativeRewrites.push(mappedRw)
               validExistingRewrites.add(fb.bulletId)
               if (fb.original) validExistingRewrites.add(fb.original.trim())
+            }
+            if (authoritativeRewrites.length > 0) {
+              parsedForValidation.bulletRewrites = authoritativeRewrites
+              syncAuditAndUpgradesFromRewrites(authoritativeRewrites)
+              fullRwSucceeded = true
             }
           }
         }
@@ -1861,6 +1895,7 @@ export async function executeModeC({
           }
           if (Array.isArray(qaRes.bullets) && qaRes.bullets.length > 0) {
             parsedForValidation.bulletRewrites = qaRes.bullets
+            syncAuditAndUpgradesFromRewrites(qaRes.bullets)
           }
         }
       } catch (_qaErr) {
@@ -1929,14 +1964,16 @@ export async function executeModeC({
       syncAlignmentAfterRewrite(state.keywordAlignment)
       syncAlignmentAfterRewrite(parsedForValidation.keywordAlignment)
 
-      // Only run chunked fallback for bullets still missing after fullResumeRewritePass
-      const remainingUnrewritten = unrewrittenBullets.filter(
-        (b) => !validExistingRewrites.has(b.bulletId) && !validExistingRewrites.has((b.originalText || '').trim())
-      )
+      // Skip redundant chunked batch_rewrite & legacy fallback loops whenever fullResumeRewritePass succeeded
+      const remainingUnrewritten = fullRwSucceeded
+        ? []
+        : unrewrittenBullets.filter(
+            (b) => !validExistingRewrites.has(b.bulletId) && !validExistingRewrites.has((b.originalText || '').trim())
+          )
       unrewrittenBullets.length = 0
       unrewrittenBullets.push(...remainingUnrewritten)
 
-      if (unrewrittenBullets.length > 0) {
+      if (!fullRwSucceeded && unrewrittenBullets.length > 0) {
         try {
           const alreadyUsedMetrics = new Set()
           const allExistingTexts = [
