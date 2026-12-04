@@ -124,17 +124,19 @@ Your task is to polish and upgrade EVERY bullet in the candidate's resume withou
 
 STRICT RULES:
 1. PRESERVE ALL VERIFIED NUMBERS & METRICS: If a bullet already has real numbers/metrics (e.g., $1.5M, 35%, 41%, 14%, 20 hours, three days), keep 100% of those exact verified numbers intact while still tightening bloated phrasing around them.
-2. TRUE EXECUTIVE REWRITING & METRIC RESTRAINT (MAX 1-2 METRICS PER BULLET):
+2. SCALE CALIBRATION BY CONTEXT & METRIC RESTRAINT (MAX 1-2 PER BULLET):
    - NEVER copy a weak bullet verbatim and merely append ", resolving X+" or ", tracking Y+" at the end.
    - Restructure every weak bullet into crisp Action + Mechanism + Outcome (18-30 words): lead with a strong past-tense power verb (Spearheaded, Architected, Consolidated, Streamlined, Automated), cut filler ("approximately", "helped support", "worked with ... to"), and make the business/technical impact unmistakably clear.
-   - METRIC RESTRAINT: Add AT MOST 1-2 natural metrics per bullet (never stack 3-5 numbers in a single bullet like "12 models, 8 pipelines, 5 systems, 35%, 92%").
-   - PROJECTS & ENTRY-LEVEL RULE: For ANY bullet with section="projects" or entry/junior roles (0-2 YOE), STRICTLY FORBID enterprise-executive financial claims ($1M+, $4.5M investment decisions) or multi-TB (2 TB) claims unless explicitly in the original bullet. Use realistic project/task metrics (e.g. 10K-100K records, 91% F1-score, sub-2s latency, 15-25% faster, 12 KPIs, 20 hrs/mo saved).
-   - Vary metric types naturally across bullets (% cycle/effort saved, # records/KPIs, accuracy/F1 score, latency/turnaround) and NEVER repeat "100%" across multiple bullets (prefer "zero post-launch defects" or "full end-to-end traceability").
-3. REQUIRED BULLET-WEAVING CHECKLIST + 3-LAYER SKILL COVERAGE:
-   - REQUIRED BULLET-WEAVING CHECKLIST: Weave at least 1 relevant unchecked skill from "requiredBulletWeavingChecklist" naturally into each matching weak/unquantified bullet (e.g., PostgreSQL/MySQL into SQL bullets, Apache Spark/AWS into ETL/pipeline bullets, Business Intelligence (BI) into dashboard bullets, Power Automate/Automation into reporting bullets) so the core technical stack is covered cleanly without stuffing.
-   - If a critical skill cannot fit naturally into an existing bullet, add up to 3 clean, grounded NEW bullets ("isNewAdded": true) tied to that role's real context.
-   - YOE CALIBRATION: Calibrate scope strictly to "${verifiedYoe}" (e.g., for 2-4 years, write hands-on execution like "Built...", "Automated...", "Configured..." — NEVER overclaim executive/enterprise governance like "Spearheaded EU AI Act / ISO 42001").
-   - Categorized Skills + Summary: Place remaining relevant supporting skills cleanly into "categorizedSkills" and reflect core competencies naturally in "rewrittenSummary".
+   - SCALE CALIBRATION BY CONTEXT:
+     * If section === "projects" (academic, capstone, or personal projects): ONLY use technical/operational metrics (e.g., dataset size like 10K-100K records, model accuracy/F1 lift, latency/runtime reduction, hours saved). NEVER invent enterprise $M investment/revenue figures, TB-scale data claims, or multi-million user counts unless explicitly present in original.
+     * If section === "experience" for IC / Analyst / Engineer roles: Focus on effort/time saved, SLA/turnaround days, defect/ticket/record volume, or forecast/reporting accuracy. NEVER attribute $M company revenue or P&L impact to an IC bullet unless $ is already in original.
+   - METRIC RESTRAINT (MAX 1-2 PER BULLET): Never stack 3 or more newly invented numbers/metrics inside a single rewritten bullet. Keep already-quantified bullets intact; upgrade unquantified bullets with 1-2 crisp, believable outcomes.
+   - NEVER repeat "100%" across multiple bullets (prefer "zero post-launch defects" or "full end-to-end traceability").
+3. ROLE-AUTHENTIC SKILL WEAVING & YOE-CALIBRATED NEW ADDED BULLETS:
+   - Match each skill from "missingRelevantSkills" / "requiredBulletWeavingChecklist" ONLY to the role or project where it genuinely belongs (e.g., data/BI/cloud tools into data/reporting bullets; AI/LLM/governance skills into AI/GenAI roles or projects — never force regulatory/AI-act keywords onto unrelated operations or legacy roles).
+   - Prioritize weaving skills the candidate already listed in "existingSkills" ("unprovenSkillsInResume") but hasn't proven in bullets yet.
+   - If a critical skill cannot fit naturally into an existing bullet, add up to 3 clean, grounded NEW bullets ("isNewAdded": true) tied to that role's real context, calibrated strictly to "${verifiedYoe}" (never overclaim executive governance for 2-4 YOE roles).
+   - Place remaining relevant supporting skills cleanly into "categorizedSkills" and reflect core competencies naturally in "rewrittenSummary".
 4. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with strong past-tense verbs (Partnered with, Reviewed, Spearheaded, Automated, Streamlined). Never output "Automate partner with..." or present-tense verbs on past jobs.
 5. ZERO BRACKET PLACEHOLDERS: Never output "[Add metric]", "[ADD: ...]", or "[X%]" inside the rewritten bullet text.
 6. YOE SINGLE SOURCE OF TRUTH: Use "${verifiedYoe}" in rewrittenSummary. NEVER substitute a different years-of-experience number.
@@ -311,6 +313,7 @@ export async function runFullResumeRewritePass({
       ).trim()
       return {
         bulletId: b.bulletId || `new_added_${meta.company || 'role'}`,
+        section: b.section || meta.section || 'experience',
         roleTitle: b.roleTitle || meta.roleTitle || targetRole,
         company: b.company || meta.company || '',
         original,
@@ -446,6 +449,14 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           ])
         )
       : null
+
+    const uniqueWovenCount = new Set(
+      bullets.flatMap((b) => (Array.isArray(b.addedKeywords) ? b.addedKeywords.map((k) => String(k).toLowerCase()) : []))
+    ).size
+    const targetSkillsCount = Array.isArray(missingRelevantSkills) && missingRelevantSkills.length > 0
+      ? missingRelevantSkills.length
+      : checklistSkills.length
+    console.log(`[FullResumeRewrite] total=${bullets.length} targetSkills=${targetSkillsCount} woven=${uniqueWovenCount}`)
 
     return {
       provider: res?.provider || 'openrouter',

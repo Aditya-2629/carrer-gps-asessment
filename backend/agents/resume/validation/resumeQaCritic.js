@@ -63,22 +63,30 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
     const rwKey = b.rewrittenText ? 'rewrittenText' : (b.rewritten ? 'rewritten' : 'readyToUseRewrite')
     const rawRw = b[rwKey] || b.rewritten || b.rewrittenText || b.readyToUseRewrite || ''
     let cleanRw = fixText(rawRw, b.bulletId || `bullet_${idx}`)
-    const origLower = String(b.original || b.originalText || '').toLowerCase()
-    const isProjectBullet = /^proj/i.test(String(b.bulletId || '')) || String(b.roleTitle || '').toLowerCase() === 'project'
-    if (isProjectBullet) {
-      if (/\$\s*\d+(?:\.\d+)?\s*[mb]\b/i.test(cleanRw) && !/\$\s*\d+(?:\.\d+)?\s*[mb]\b/i.test(origLower)) {
-        cleanRw = cleanRw
-          .replace(/(?:driving|influencing|guiding|supporting|worth|of)\s+\$\s*\d+(?:\.\d+)?\s*[mb]\+?\s*(?:in\s+)?(?:investment\s+decisions?|revenue|savings|budget)?/gi, 'supporting key analytical decisions')
-          .replace(/\$\s*\d+(?:\.\d+)?\s*[mb]\+?/gi, 'key')
-          .replace(/\s{2,}/g, ' ')
-          .trim()
-        issuesFixed.push(`${b.bulletId || `bullet_${idx}`}: removed ungrounded $M claim from Project bullet`)
+    const origText = normalizeAtsPunctuation(String(b.original || b.originalText || '')).trim()
+    const origLower = origText.toLowerCase()
+    const section = b.section || (/^proj/i.test(String(b.bulletId || '')) || String(b.roleTitle || '').toLowerCase() === 'project' ? 'projects' : 'experience')
+    const flags = Array.isArray(b.flags) ? [...b.flags] : []
+
+    if (section === 'projects') {
+      const hasOverScaledDollar = /\$\s*\d+(?:\.\d+)?\s*[mb]\b/i.test(cleanRw) && !/\$\s*\d+(?:\.\d+)?\s*[mb]\b/i.test(origLower)
+      const hasOverScaledTb = /\b\d+(?:\.\d+)?\s*tb\b/i.test(cleanRw) && !/\b\d+(?:\.\d+)?\s*tb\b/i.test(origLower)
+      const hasOverScaledUsers = /\b\d+(?:\.\d+)?\s*(?:million|m)\s+users?\b/i.test(cleanRw) && !/\b\d+(?:\.\d+)?\s*(?:million|m)\s+users?\b/i.test(origLower)
+      if (hasOverScaledDollar || hasOverScaledTb || hasOverScaledUsers) {
+        flags.push('overscaled_project_metric')
       }
-      if (/\b\d+(?:\.\d+)?\s*tb\b/i.test(cleanRw) && !/\b\d+(?:\.\d+)?\s*tb\b/i.test(origLower)) {
-        cleanRw = cleanRw.replace(/\b\d+(?:\.\d+)?\s*tb\b/gi, '50K+ records').replace(/\s{2,}/g, ' ').trim()
-        issuesFixed.push(`${b.bulletId || `bullet_${idx}`}: scaled TB claim to realistic project dataset size`)
-      }
+    } else if (!/\$/.test(origLower) && /\$\s*\d+(?:\.\d+)?\s*[mb]\b/i.test(cleanRw)) {
+      flags.push('overscaled_ic_revenue_claim')
     }
+
+    // Detect > 2 newly added numeric metrics stacked into a single rewritten bullet
+    const rwNumbers = cleanRw.match(/\b\d+(?:[.,]\d+)?%?(?:\+)?\b/g) || []
+    const origNumbersSet = new Set((origText.match(/\b\d+(?:[.,]\d+)?%?(?:\+)?\b/g) || []).map((n) => n.toLowerCase()))
+    const newlyAddedNumbers = rwNumbers.filter((n) => !origNumbersSet.has(n.toLowerCase()))
+    if (newlyAddedNumbers.length > 2) {
+      flags.push('metric_overstacking')
+    }
+
     if (/\b100%/.test(cleanRw) && !origLower.includes('100%')) {
       seen100Pct += 1
       if (seen100Pct > 1) {
@@ -93,6 +101,8 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
     }
     return {
       ...b,
+      section,
+      ...(flags.length > 0 ? { flags: Array.from(new Set(flags)) } : {}),
       ...(b.rewrittenText !== undefined ? { rewrittenText: cleanRw } : {}),
       ...(b.rewritten !== undefined ? { rewritten: cleanRw } : {}),
       ...(b.readyToUseRewrite !== undefined ? { readyToUseRewrite: cleanRw } : {}),
@@ -148,11 +158,11 @@ export async function runResumeQaCritic({
     {
       role: 'system',
       content: `You are the final Magic QA Critic Agent reviewing a complete updated resume for ${targetRole} (${verifiedYoe}).
-Check for ANY defects:
-1. Grammar & Tense: Zero stemmed typos (Examin, Replac, Compar) or broken verbs (Automate partner, Review on past roles).
-2. Humanized Tone: Natural, concise, senior-human phrasing (no AI clichés).
-3. Keyword Integration: Target keywords woven smoothly (no stuffing, no duplicate synonyms).
-4. Metric Sanity & Repetition: Realistic domain metrics (MAX 1-2 metrics per bullet — flag stacked 4+ numbers), NO $M or TB claims on Projects/entry-level bullets, varied openers/metrics, exact YOE (${verifiedYoe}), and NO repeated "100%" across bullets (replace extra "100%" with concrete outcomes like "zero post-launch defects" or "full end-to-end traceability").
+Actively rewrite ANY flagged or defective bullet that:
+1. Uses enterprise $M revenue/investment, TB scale, or multi-million users on a "projects" bullet or IC analyst bullet where "original" had no $/scale.
+2. Stacks 3+ newly invented metrics in one bullet (trim to the 1-2 strongest, most realistic outcomes).
+3. Forces a domain-mismatched skill into an unrelated role (reframe or strip the forced skill if it hurts recruiter credibility).
+4. Has any grammar, stemmed typo (Examin, Replac, Compar), broken verb (Automate partner, Review on past roles), AI cliché, repeated "100%", or ${verifiedYoe} mismatch.
 
 Return ONLY valid JSON:
 {
@@ -172,7 +182,12 @@ Return ONLY valid JSON:
         categorizedSkills,
         bullets: currentBullets.map((b) => ({
           bulletId: b.bulletId,
+          section: b.section || (/^proj/i.test(String(b.bulletId || '')) ? 'projects' : 'experience'),
+          company: b.company || '',
+          roleTitle: b.roleTitle || '',
+          original: b.original || b.originalText || '',
           rewritten: b.rewrittenText || b.rewritten || b.readyToUseRewrite || '',
+          ...(Array.isArray(b.flags) && b.flags.length > 0 ? { flags: b.flags } : {}),
         })),
       }),
     },
@@ -255,7 +270,7 @@ Return ONLY valid JSON:
   }
 
   // Unchanged-bullet & literal-substring metadata guard + ATS punctuation normalization
-  currentBullets = currentBullets.map((b) => {
+  currentBullets = currentBullets.map(({ flags: _flags, ...b }) => {
     const rwText = normalizeAtsPunctuation(String(b?.rewrittenText || b?.rewritten || b?.readyToUseRewrite || '')).trim()
     const origText = normalizeAtsPunctuation(String(b?.original || b?.originalText || '')).trim()
     if (!rwText || (!b?.isNewAdded && origText && rwText === origText)) {

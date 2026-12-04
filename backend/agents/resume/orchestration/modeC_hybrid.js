@@ -1810,6 +1810,7 @@ export async function executeModeC({
                 : []
               const mappedRw = {
                 bulletId: fb.bulletId,
+                section: fb.section || 'experience',
                 roleTitle: fb.roleTitle,
                 company: fb.company,
                 original: origTextClean,
