@@ -170,8 +170,8 @@ export async function runFullResumeRewritePass({
   unprovenSkillsInResume = [],
   missingRelevantSkills = [],
   hurtingBulletIds = [],
-  model = 'deepseek/deepseek-chat',
-  fallbackModel = 'google/gemini-2.5-flash',
+  model = 'google/gemini-2.5-flash',
+  fallbackModel = 'google/gemini-3.5-flash',
   signal = null,
 } = {}) {
   const { bulletItems, messages } = buildFullResumeRewritePrompt({
@@ -281,6 +281,9 @@ export async function runFullResumeRewritePass({
         }
         addedKeywords = [...new Set([...rawKeywords, ...movedToKeywords])]
       }
+      const rwLow = rewritten.toLowerCase()
+      addedKeywords = addedKeywords.filter((k) => rwLow.includes(String(k).toLowerCase()))
+      addedMetrics = addedMetrics.filter((m) => rwLow.includes(String(m).toLowerCase()))
       const focusNote = String(
         b.focusNote || b.whyItWorks || 'Upgraded into crisp past-tense STAR format with domain-authentic impact.'
       ).trim()
@@ -311,7 +314,7 @@ export async function runFullResumeRewritePass({
       const existing = returnedById.get(item.bulletId)
       const isHurtingOrUnquantified = hurtingSet.has(item.bulletId) || !/\d/.test(item.text || '')
       if (!isHurtingOrUnquantified) return false
-      return !existing || existing._needsRetry
+      return !existing || existing._needsRetry || !/\d/.test(existing.rewritten || '')
     })
 
     if (missingOrUnchanged.length > 0) {
@@ -364,10 +367,16 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     }
 
     bullets = bullets.map(({ _needsRetry, ...clean }) => {
-      if (!clean.rewritten || (!clean.isNewAdded && clean.original && clean.rewritten.trim() === clean.original.trim())) {
+      const rwText = String(clean.rewritten || '').trim()
+      if (!rwText || (!clean.isNewAdded && rwText === String(clean.original || '').trim())) {
         clean.addedMetrics = []
         clean.addedKeywords = []
         clean.metricNote = null
+      } else {
+        const rwLow = rwText.toLowerCase()
+        clean.addedKeywords = (clean.addedKeywords || []).filter((k) => rwLow.includes(String(k).toLowerCase()))
+        clean.addedMetrics = (clean.addedMetrics || []).filter((m) => rwLow.includes(String(m).toLowerCase()))
+        if (clean.addedMetrics.length === 0) clean.metricNote = null
       }
       return clean
     })

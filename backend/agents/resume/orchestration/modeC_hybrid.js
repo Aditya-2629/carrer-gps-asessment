@@ -1783,7 +1783,7 @@ export async function executeModeC({
           unprovenSkillsInResume,
           missingRelevantSkills: priorityMissingSkills,
           hurtingBulletIds,
-          model: 'deepseek/deepseek-chat',
+          model: 'google/gemini-2.5-flash',
           signal,
         })
         if (fullRw) {
@@ -1798,7 +1798,16 @@ export async function executeModeC({
             parsedForValidation.bulletRewrites = parsedForValidation.bulletRewrites || []
             for (const fb of fullRw.bullets) {
               if (!fb.rewritten) continue
-              const isUnchangedRw = !fb.rewritten || (!fb.isNewAdded && fb.original && fb.rewritten.trim().toLowerCase() === fb.original.trim().toLowerCase())
+              const rwTextClean = String(fb.rewritten || '').trim()
+              const origTextClean = String(fb.original || '').trim()
+              const isUnchangedRw = !rwTextClean || (!fb.isNewAdded && origTextClean && rwTextClean === origTextClean)
+              const rwLow = rwTextClean.toLowerCase()
+              const filteredMetrics = !isUnchangedRw && Array.isArray(fb.addedMetrics)
+                ? fb.addedMetrics.filter((m) => rwLow.includes(String(m).toLowerCase()))
+                : []
+              const filteredKeywords = !isUnchangedRw && Array.isArray(fb.addedKeywords)
+                ? fb.addedKeywords.filter((k) => rwLow.includes(String(k).toLowerCase()))
+                : []
               const mappedRw = {
                 bulletId: fb.bulletId,
                 roleTitle: fb.roleTitle,
@@ -1807,10 +1816,10 @@ export async function executeModeC({
                 rewrittenText: fb.rewritten,
                 readyToUseRewrite: fb.rewritten,
                 isNewAdded: Boolean(fb.isNewAdded),
-                addedMetrics: !isUnchangedRw && Array.isArray(fb.addedMetrics) ? fb.addedMetrics : [],
-                addedKeywords: !isUnchangedRw && Array.isArray(fb.addedKeywords) ? fb.addedKeywords : [],
+                addedMetrics: filteredMetrics,
+                addedKeywords: filteredKeywords,
                 focusNote: fb.focusNote || fb.whyItWorks || '',
-                metricNote: !isUnchangedRw ? (fb.metricNote || null) : null,
+                metricNote: filteredMetrics.length > 0 ? (fb.metricNote || null) : null,
                 whyItWorks: fb.focusNote || fb.whyItWorks,
               }
               const existingIdx = parsedForValidation.bulletRewrites.findIndex((r) => r?.bulletId === fb.bulletId)
@@ -1839,7 +1848,7 @@ export async function executeModeC({
           categorizedSkills: parsedForValidation.categorizedSkills || null,
           verifiedYoe: verifiedYoeQa,
           targetRole: effectiveRole,
-          model: 'deepseek/deepseek-chat',
+          model: 'google/gemini-2.5-flash',
           signal,
         })
         if (qaRes) {

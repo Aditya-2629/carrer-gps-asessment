@@ -102,14 +102,29 @@ for (const b of qa.bullets) {
   }
 }
 
-// 3. Zero addedKeywords appear on bullets with rw: null / unchanged
+// 3. Zero fake addedKeywords / addedMetrics (must literally appear inside b.rewritten)
+let fakeKeywordCount = 0
+let fakeMetricCount = 0
 for (const b of qa.bullets) {
-  const isEmptyOrUnchanged = !b.rewritten || (!b.isNewAdded && b.original && b.rewritten.trim().toLowerCase() === b.original.trim().toLowerCase())
+  const rwText = String(b.rewritten || '').trim()
+  const rwLow = rwText.toLowerCase()
+  const isEmptyOrUnchanged = !rwText || (!b.isNewAdded && b.original && rwText.toLowerCase() === b.original.trim().toLowerCase())
   if (isEmptyOrUnchanged) {
     assert.equal((b.addedKeywords || []).length, 0, `addedKeywords present on unchanged bullet ${b.bulletId}`)
     assert.equal((b.addedMetrics || []).length, 0, `addedMetrics present on unchanged bullet ${b.bulletId}`)
   }
+  for (const k of (b.addedKeywords || [])) {
+    if (!rwLow.includes(String(k).toLowerCase())) fakeKeywordCount += 1
+  }
+  for (const m of (b.addedMetrics || [])) {
+    if (!rwLow.includes(String(m).toLowerCase())) fakeMetricCount += 1
+  }
 }
+assert.equal(fakeKeywordCount, 0, `Expected fakeKeywordCount === 0, got ${fakeKeywordCount}`)
+assert.equal(fakeMetricCount, 0, `Expected fakeMetricCount === 0, got ${fakeMetricCount}`)
+
+const unquantifiedWithMetrics = hurtingBulletIds.filter((hid) => (qaById.get(hid)?.addedMetrics || []).length > 0).length
+assert.ok(unquantifiedWithMetrics >= Math.ceil(hurtingBulletIds.length * 0.5), `Expected addedMetrics on unquantified bullets, got ${unquantifiedWithMetrics}/${hurtingBulletIds.length}`)
 
 const totalUsd = Number(rw?.tokens?.cost || 0) + Number(qa?.tokens?.cost || 0)
 const totalInr = Number((totalUsd * 94).toFixed(2))
@@ -122,7 +137,10 @@ console.log('HASWANTH LIVE REWRITE SUMMARY:', {
   rewrittenCount: qa.bullets.length,
   newAddedCount: qa.bullets.filter((b) => b.isNewAdded).length,
   withAddedMetrics: qa.bullets.filter((b) => (b.addedMetrics || []).length > 0).length,
+  unquantifiedWithMetrics: `${unquantifiedWithMetrics}/${hurtingBulletIds.length}`,
   withAddedKeywords: qa.bullets.filter((b) => (b.addedKeywords || []).length > 0).length,
+  fakeKeywordCount,
+  fakeMetricCount,
   qaFixedCount: qa.fixedCount,
   rwTokens: rw.tokens,
   qaTokens: qa.tokens,

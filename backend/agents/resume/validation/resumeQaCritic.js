@@ -97,8 +97,8 @@ export async function runResumeQaCritic({
   categorizedSkills = null,
   verifiedYoe = '',
   targetRole = 'Professional',
-  model = 'deepseek/deepseek-chat',
-  fallbackModel = 'google/gemini-2.5-flash',
+  model = 'google/gemini-2.5-flash',
+  fallbackModel = 'google/gemini-3.5-flash',
   signal = null,
 } = {}) {
   // Always run deterministic safety sweep first
@@ -108,14 +108,19 @@ export async function runResumeQaCritic({
   const allIssuesFixed = [...localPass.issuesFixed]
 
   if (currentBullets.length === 0) {
-    // Unchanged-bullet metadata guard
+    // Unchanged-bullet & literal-substring metadata guard
   currentBullets = currentBullets.map((b) => {
-    const rwText = b?.rewrittenText || b?.rewritten || b?.readyToUseRewrite || ''
-    const origText = b?.original || b?.originalText || ''
-    if (!rwText.trim() || (!b?.isNewAdded && origText && rwText.trim() === origText.trim())) {
+    const rwText = String(b?.rewrittenText || b?.rewritten || b?.readyToUseRewrite || '').trim()
+    const origText = String(b?.original || b?.originalText || '').trim()
+    if (!rwText || (!b?.isNewAdded && origText && rwText === origText)) {
       return { ...b, addedMetrics: [], addedKeywords: [] }
     }
-    return b
+    const rwLow = rwText.toLowerCase()
+    return {
+      ...b,
+      ...(Array.isArray(b.addedKeywords) ? { addedKeywords: b.addedKeywords.filter((k) => rwLow.includes(String(k).toLowerCase())) } : {}),
+      ...(Array.isArray(b.addedMetrics) ? { addedMetrics: b.addedMetrics.filter((m) => rwLow.includes(String(m).toLowerCase())) } : {}),
+    }
   })
 
   console.log(`[ResumeQACritic] fixedCount=${allIssuesFixed.length} issuesFixed=${JSON.stringify(allIssuesFixed)}`)
@@ -232,14 +237,19 @@ Return ONLY valid JSON:
     })
   }
 
-  // Unchanged-bullet metadata guard
+  // Unchanged-bullet & literal-substring metadata guard
   currentBullets = currentBullets.map((b) => {
-    const rwText = b?.rewrittenText || b?.rewritten || b?.readyToUseRewrite || ''
-    const origText = b?.original || b?.originalText || ''
-    if (!rwText.trim() || (!b?.isNewAdded && origText && rwText.trim() === origText.trim())) {
+    const rwText = String(b?.rewrittenText || b?.rewritten || b?.readyToUseRewrite || '').trim()
+    const origText = String(b?.original || b?.originalText || '').trim()
+    if (!rwText || (!b?.isNewAdded && origText && rwText === origText)) {
       return { ...b, addedMetrics: [], addedKeywords: [] }
     }
-    return b
+    const rwLow = rwText.toLowerCase()
+    return {
+      ...b,
+      ...(Array.isArray(b.addedKeywords) ? { addedKeywords: b.addedKeywords.filter((k) => rwLow.includes(String(k).toLowerCase())) } : {}),
+      ...(Array.isArray(b.addedMetrics) ? { addedMetrics: b.addedMetrics.filter((m) => rwLow.includes(String(m).toLowerCase())) } : {}),
+    }
   })
 
   console.log(`[ResumeQACritic] fixedCount=${allIssuesFixed.length} issuesFixed=${JSON.stringify(allIssuesFixed)}`)
