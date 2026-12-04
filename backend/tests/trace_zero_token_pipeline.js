@@ -324,4 +324,22 @@ assert.ok(normalized.summaryOptimization?.originalSummary?.includes('Medicaid cl
 assert.ok(normalized.summaryOptimization?.rewrittenSummary?.includes('6+ years'), 'rewrittenSummary must say 6+ years')
 assert.ok(!state.keywordAlignment.missingFromResume.some((s) => /workday|biostatistics/i.test(s)), 'Workday/Biostatistics must be absent')
 assert.ok(docxRes.buffer.length > 8000, 'DOCX buffer must be valid')
+
+// Verify zero skills from canonicalResume.skills are lost in categorizedSkills
+const allCategorizedFlat = Object.values(step1Qa.categorizedSkills || {}).flat().map((s) => String(s).toLowerCase())
+for (const origSkill of sahilResume.skills) {
+  assert.ok(
+    allCategorizedFlat.some((s) => s === origSkill.toLowerCase() || s.includes(origSkill.toLowerCase()) || origSkill.toLowerCase().includes(s)),
+    `Expected original skill "${origSkill}" to be preserved in categorizedSkills`
+  )
+}
+// Verify zero categories in categorizedSkills have only 1 item
+for (const [cat, items] of Object.entries(step1Qa.categorizedSkills || {})) {
+  assert.ok(Array.isArray(items) && items.length > 1, `Expected category "${cat}" to have > 1 item (got ${items?.length})`)
+}
+// Verify zero bullets end with ", and <Keyword>." tail-stuffing
+for (const bText of renderedBulletTexts) {
+  assert.ok(!/,\s+and\s+(?:data visualization|power bi|tableau|sql|jira|uat)\.?$/i.test(bText), `Unexpected tail-append stuffing in bullet: "${bText}"`)
+}
+
 console.log('ALL 6 TRACE STEPS PASSED WITH 0 LIVE TOKENS')

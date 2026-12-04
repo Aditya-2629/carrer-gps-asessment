@@ -1635,15 +1635,12 @@ export function weaveKeywordsIntoBullets(experiences = [], missingKeywords = [],
       const m = cleaned.match(/\b(built|developed|engineered|implemented|designed)\s+([a-zA-Z\s-]+?)(?=\s+(?:handling|processing|serving|cutting|reducing|delivering|supporting|achieving|generating|scaling|to|for|at|by|\d)|(?:,\s*[a-zA-Z])|$)/i)
       if (m) {
         cleaned = cleaned.replace(m[0], `${m[0].trim()} using ${kw}`)
-      } else {
-        cleaned = `${cleaned} (leveraging ${kw} for execution)`
+        return `${cleaned}${trailingPunct}`
       }
-    } else {
-      // Graceful trailing integration
-      cleaned = `${cleaned} (leveraging ${kw} for execution)`
     }
 
-    return `${cleaned}${trailingPunct}`
+    // No natural mid-sentence slot found — avoid tail-append stuffing
+    return text
   }
 
   // Process candidates in priority order (Priority 1: Missing JD, Priority 2: Stranded Skills)

@@ -810,14 +810,18 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
 
   // 5. Contact & Location Sanitization
   if (sanitized.contact) {
-    let loc = String(sanitized.contact.location || '').replace(SENTINEL_DEBUG, '').trim()
-    const looksLikePlace = /^[\p{L} .'-]+(?:,\s*[\p{L} .'-]{2,})?$|^[\p{L}]{2,}$/u.test(loc)
+    let loc = extractLocation(
+      sanitized.contact.location || sanitized.location || sanitized.candidate?.contact?.location || sanitized.candidate?.location || ''
+    ).replace(SENTINEL_DEBUG, '').trim()
+    const looksLikePlace = /^[\p{L}\d .'-]+(?:,\s*[\p{L}\d .'-]{2,}){0,2}$/u.test(loc)
     const rawSkillsArr = Array.isArray(sanitized.skills) ? sanitized.skills : Object.values(sanitized.skills || {}).flat()
     const skillSet = new Set(rawSkillsArr.map((s) => (typeof s === 'string' ? s.toLowerCase() : (s?.name || '').toLowerCase())))
 
-    if (!looksLikePlace || loc.split(/,\s*/).some((p) => skillSet.has(p.toLowerCase()))) {
+    if (loc && (!looksLikePlace || loc.split(/,\s*/).some((p) => skillSet.has(p.toLowerCase())))) {
       warnings.push({ type: 'invalid_location', location: loc, message: `Invalid location removed: "${loc}"` })
       sanitized.contact.location = ''
+    } else if (loc) {
+      sanitized.contact.location = loc
     }
     if (sanitized.contact.email) sanitized.contact.email = sanitized.contact.email.replace(SENTINEL_DEBUG, '').trim()
     if (sanitized.contact.linkedin) {
@@ -980,29 +984,19 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
         }
       }
 
-      // Method/Tooling clause injection for verified keywords not yet in a bullet
-      for (const item of verifiedKeywordsToInject) {
-        if (item.injectedInBullet) continue
-        const { keyword, kwLow, aliases } = item
-        const hasDomainOverlap = aliases.some((al) => candidateText.toLowerCase().includes(al))
-        if (hasDomainOverlap && !candidateText.toLowerCase().includes(kwLow)) {
-          const res = injectKeywordNaturally(candidateText, keyword)
-          if (res.injected) {
-            candidateText = res.text
-            appliedKeywords.push({ keyword, location: `Method/Tooling clause in ${bId}` })
-            item.injectedInBullet = true
-            break
-          }
-        }
-      }
+      // Disabled naive trailing ", and <Keyword>." stuffing — rely on natural sentence-level weaving from fullResumeRewrite.js
 
       // Run Grammar & Legacy Phrase Normalization
       candidateText = repairGrammar(candidateText)
 
-      // Leaked Header Check: discard only pure company/location header lines
+      // Leaked Header Check: discard only if BOTH original and candidate are pure company/location headers
       if (isLeakedHeader(candidateText)) {
-        warnings.push({ type: 'leaked_header', bullet: candidateText, bulletId: bId })
-        return
+        if (!isLeakedHeader(origText) && origText.trim().length >= 15) {
+          candidateText = repairGrammar(origText)
+        } else {
+          warnings.push({ type: 'leaked_header', bullet: candidateText, bulletId: bId })
+          return
+        }
       }
 
       // Weak opener check: NEVER drop bullet! Emit warning and KEEP the bullet.
@@ -1010,16 +1004,19 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
         warnings.push({ type: 'weak_opener', bullet: candidateText, bulletId: bId })
       }
 
-      // Enforce active present tense on the opening verb of every bullet for current roles
+      // Enforce active present tense on opening verb ONLY if bullet does not already contain past-tense verbs
       if (isCurrent && candidateText) {
         const m = candidateText.match(/^([•\-*▪–—\s]*)([A-Za-z]+)\b(.*)$/s)
         if (m) {
           const prefix = m[1]
           const firstWord = m[2]
           const rest = m[3]
-          const presentWord = toPresentTense(firstWord)
-          if (presentWord && presentWord.toLowerCase() !== firstWord.toLowerCase()) {
-            candidateText = `${prefix}${presentWord}${rest}`
+          const hasPastVerbInRest = /\b(?:coordinated|validated|analyzed|delivered|implemented|designed|developed|managed|automated|conducted|documented|defined|streamlined|leveraged|created|supported|reviewed|prepared|tracked|collaborated|partnered|built|led|drove|optimized|established|spearheaded|consolidated|audited|facilitated)\b/i.test(rest)
+          if (!hasPastVerbInRest) {
+            const presentWord = toPresentTense(firstWord)
+            if (presentWord && presentWord.toLowerCase() !== firstWord.toLowerCase()) {
+              candidateText = `${prefix}${presentWord}${rest}`
+            }
           }
         }
       }
@@ -1147,7 +1144,10 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
 
   // 11. Certifications
   sanitized.certifications = (sanitized.certifications || [])
-    .map((c) => String(c).replace(SENTINEL_DEBUG, '').trim())
+    .map((c) => {
+      const raw = typeof c === 'string' ? c : (c?.name || c?.title || '')
+      return String(raw).replace(SENTINEL_DEBUG, '').trim()
+    })
     .filter((c) => c && c.length >= 2 && !SENTINEL_ONLY.test(c))
 
   return {

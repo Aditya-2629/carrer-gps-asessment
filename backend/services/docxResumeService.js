@@ -328,13 +328,24 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
   )
   const rawTargetRole = decodeHtmlEntities(sanitizedResume.target_role || '')
   const targetRole = cleanTargetRoleTitle('', rawTargetRole)
+  const rawContactLoc =
+    sanitizedResume.contact?.location ||
+    sanitizedResume.location ||
+    sanitizedResume.candidate?.contact?.location ||
+    sanitizedResume.candidate?.location ||
+    ''
+  const resolvedLoc = sanitizeLocation(
+    typeof rawContactLoc === 'string'
+      ? rawContactLoc
+      : [rawContactLoc?.city, rawContactLoc?.state, rawContactLoc?.country].filter(Boolean).join(', ')
+  )
   const contact = {
     ...(sanitizedResume.contact || sanitizedResume.candidate?.contact || {}),
     ...(sanitizedResume.phone ? { phone: sanitizedResume.phone } : {}),
     ...(sanitizedResume.email ? { email: sanitizedResume.email } : {}),
     ...(sanitizedResume.linkedin ? { linkedin: sanitizedResume.linkedin } : {}),
     ...(sanitizedResume.github ? { github: sanitizedResume.github } : {}),
-    ...(sanitizedResume.location ? { location: sanitizeLocation(sanitizedResume.location) } : {}),
+    ...(resolvedLoc ? { location: resolvedLoc } : {}),
   }
   const summary = decodeHtmlEntities(sanitizedResume.summary || '')
   const experiences = sanitizedResume.experiences || []

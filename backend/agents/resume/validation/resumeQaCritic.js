@@ -40,6 +40,50 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
       out = out.replace(/^Prototype\b\s+/i, 'Prototyped ')
       issuesFixed.push(`${label}: fixed bare 'Prototype' to past-tense 'Prototyped'`)
     }
+    const PRESENT_TO_PAST_OPENERS = {
+      investigate: 'Investigated',
+      coordinate: 'Coordinated',
+      analyze: 'Analyzed',
+      define: 'Defined',
+      implement: 'Implemented',
+      validate: 'Validated',
+      manage: 'Managed',
+      lead: 'Led',
+      develop: 'Developed',
+      design: 'Designed',
+      build: 'Built',
+      create: 'Created',
+      automate: 'Automated',
+      streamline: 'Streamlined',
+      review: 'Reviewed',
+      prepare: 'Prepared',
+      document: 'Documented',
+      support: 'Supported',
+      conduct: 'Conducted',
+      partner: 'Partnered',
+      collaborate: 'Collaborated',
+      track: 'Tracked',
+      drive: 'Drove',
+      optimize: 'Optimized',
+      establish: 'Established',
+      spearhead: 'Spearheaded',
+      consolidate: 'Consolidated',
+      audit: 'Audited',
+      facilitate: 'Facilitated',
+      deliver: 'Delivered',
+    }
+    const openerMatch = out.match(/^([A-Za-z]+)\b(.*)$/s)
+    if (openerMatch) {
+      const openerLow = openerMatch[1].toLowerCase()
+      const pastOpener = PRESENT_TO_PAST_OPENERS[openerLow]
+      if (
+        pastOpener &&
+        /\b(?:coordinated|validated|analyzed|delivered|implemented|designed|developed|managed|automated|conducted|documented|defined|streamlined|leveraged|created|supported|reviewed|prepared|tracked|collaborated|partnered|built|led|drove|optimized|established|spearheaded|consolidated|audited|facilitated)\b/i.test(openerMatch[2])
+      ) {
+        out = `${pastOpener}${openerMatch[2]}`
+        issuesFixed.push(`${label}: fixed intra-bullet tense mixing (${openerMatch[1]} -> ${pastOpener})`)
+      }
+    }
     for (const [re, rep] of STEMMED_TYPO_FIXES) {
       if (re.test(out)) {
         out = out.replace(re, rep)
@@ -176,8 +220,8 @@ Actively rewrite ANY flagged or defective bullet that:
 1. Uses enterprise $M revenue/investment, TB scale, or multi-million users on a "projects" bullet or IC analyst bullet where "original" had no $/scale.
 2. Stacks 3+ newly invented metrics in one bullet (trim to the 1-2 strongest, most realistic outcomes).
 3. Forces a domain-mismatched skill into an unrelated role (reframe or strip the forced skill if it hurts recruiter credibility).
-4. Has any grammar, stemmed typo (Examin, Replac, Compar), broken verb (Automate partner, Review on past roles, bare "Prototype " at bullet start, or mixed present/past tense within the same role — especially isCurrentRole=true / Present roles mixing Apply/Automate with Defined/Implemented/Leveraged), AI cliché, repeated "100%", or ${verifiedYoe} mismatch (when ${verifiedYoe} < 5 years, replace "Expert in"/"Mastery of" with "Skilled in"/"Hands-on with").
-5. Preserve Original Tech Stack: Verify NO technical tool, model, or framework present in "original" (e.g. Python, Med-PaLM, RAG, FAISS) was deleted in "rewritten" — restore any dropped original tool.
+4. Has any grammar, stemmed typo (Examin, Replac, Compar), broken verb (Automate partner, Review on past roles, bare "Prototype " at bullet start, intra-bullet tense mixing like "Investigate ... coordinated ... and validated", or mixed present/past tense within the same role — especially isCurrentRole=true / Present roles mixing Apply/Automate with Defined/Implemented/Leveraged), AI cliché, repeated "100%", or ${verifiedYoe} mismatch (when ${verifiedYoe} < 5 years, replace "Expert in"/"Mastery of" with "Skilled in"/"Hands-on with").
+5. Preserve Exact Financial/Metric Qualifiers & Original Tech Stack: When "original" or "summary" contains a $ or % figure with a qualifier (e.g., "estimated $1.5M in annual cost-containment opportunities", "approximately $120K"), preserve its EXACT qualifier ("cost-containment opportunities", "approximately $120K") — NEVER upgrade "opportunities" to "annual savings". Verify NO technical tool, model, or framework present in "original" (e.g. Python, Med-PaLM, RAG, FAISS) was deleted in "rewritten" — restore any dropped original tool.
 6. Check that "categorizedSkills" has NO duplicate synonyms and NO newly added skill that isn't backed by at least one bullet or the summary (note any issues in "issuesFixed").
 
 Return ONLY valid JSON:
