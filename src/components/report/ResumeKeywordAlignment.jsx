@@ -388,9 +388,6 @@ export default function ResumeKeywordAlignment({
                 <XCircle size={16} weight="fill" className="text-rose-600 dark:text-rose-400" />
                 Missing Target Keywords (Not Found in Your Resume)
               </span>
-              <span className="text-xs font-medium text-[var(--text-muted)]">
-                Click checkbox to weave into tailored resume
-              </span>
             </div>
             <p className="text-xs text-rose-900/80 dark:text-rose-200/80 leading-relaxed">
               These tools appear in 90+ real US job descriptions for your target role, but weren&apos;t found on your resume. We&apos;ve woven the relevant ones into your updated resume — keep only the tools you&apos;ve actually used.
@@ -412,7 +409,7 @@ export default function ResumeKeywordAlignment({
                     </span>
                     {isWoven && (
                       <span className="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
-                        ✓ Woven into Updated Resume
+                        ✓ Added in Experience
                       </span>
                     )}
                     {item.percentage != null && (
@@ -421,17 +418,6 @@ export default function ResumeKeywordAlignment({
                       </span>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => toggleSkillSelection(item.keyword)}
-                    className={`w-full py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors border cursor-pointer ${
-                      isSelected
-                        ? 'bg-emerald-600 text-white border-emerald-600'
-                        : 'bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800 hover:bg-rose-100'
-                    }`}
-                  >
-                    {isSelected ? '✓ Selected' : '+ Add to Work Bullet'}
-                  </button>
                 </div>
               )
             })}
@@ -510,7 +496,7 @@ export default function ResumeKeywordAlignment({
                   }`}
                 >
                   <span>{isWoven ? '✓' : '⚠️'} {kw}</span>
-                  {isWoven && <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">Woven into Updated Resume</span>}
+                  {isWoven && <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">Added in Experience</span>}
                 </span>
               )
             })}

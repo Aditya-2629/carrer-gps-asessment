@@ -375,10 +375,12 @@ export default function ResumeBulletAudit({
   ).length
   const helpingCount = bullets.filter((b) => b.verdict === 'helping').length
   const hurtingCount = bullets.filter((b) => b.verdict === 'hurting').length
+  const newAddedCount = bullets.filter((b) => b.isNewAdded).length
 
   const filteredBullets = useMemo(() => {
     if (filterVerdict === 'HURTING') return bullets.filter((b) => b.verdict === 'hurting')
     if (filterVerdict === 'HELPING') return bullets.filter((b) => b.verdict === 'helping')
+    if (filterVerdict === 'NEW_ADDED') return bullets.filter((b) => b.isNewAdded)
     return bullets
   }, [bullets, filterVerdict])
 
@@ -472,6 +474,11 @@ export default function ResumeBulletAudit({
                 id: 'HELPING',
                 label: `Helping Lines (${helpingCount})`,
                 dot: 'bg-emerald-500',
+              },
+              {
+                id: 'NEW_ADDED',
+                label: `New Added (${newAddedCount})`,
+                dot: 'bg-sky-500',
               },
             ].map((tab) => {
               const isActive = filterVerdict === tab.id

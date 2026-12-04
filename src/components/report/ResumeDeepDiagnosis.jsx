@@ -844,27 +844,55 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Current Summary */}
-            <div className="space-y-1.5">
-              <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase tracking-wider">
-                Current Summary on Resume
-              </span>
-              <div className="bg-[var(--surface-base)] border border-[var(--border-default)] rounded-xl p-3.5 text-xs text-[var(--text-secondary)] leading-relaxed italic min-h-[85px] flex items-center">
-                {summaryOptimization.currentSummary || 'No Professional Summary section found on resume'}
-              </div>
-            </div>
+          {(() => {
+            const rawDiagnosisItems = [
+              resumeAgent?.summaryAudit?.diagnosis,
+              summaryOptimization.diagnosis,
+              summaryOptimization.issues,
+              summaryOptimization.critique,
+              summaryOptimization.gaps,
+              summaryOptimization.whyItNeedsUpgrade,
+            ]
+              .flatMap((v) => (Array.isArray(v) ? v : (typeof v === 'string' && v.trim() ? [v] : [])))
+              .map((s) => String(s || '').trim())
+              .filter(Boolean)
+            const uniqueDiagnosisItems = Array.from(new Set(rawDiagnosisItems))
+            const hasDiagnosis = uniqueDiagnosisItems.length > 0
 
-            {/* Recruiter Diagnosis */}
-            <div className="space-y-1.5">
-              <span className="text-[11px] font-bold text-amber-500 uppercase tracking-wider flex items-center gap-1">
-                <WarningCircle size={13} weight="fill" /> Recruiter Diagnosis (6-Second Scan)
-              </span>
-              <div className="bg-amber-500/5 dark:bg-amber-950/20 border border-amber-500/20 rounded-xl p-3.5 text-xs text-[var(--text-primary)] leading-relaxed min-h-[85px] flex items-center">
-                {summaryOptimization.diagnosis}
+            return (
+              <div className={`grid grid-cols-1 ${hasDiagnosis ? 'md:grid-cols-2' : ''} gap-4`}>
+                {/* Current Summary */}
+                <div className="space-y-1.5">
+                  <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase tracking-wider">
+                    Current Summary on Resume
+                  </span>
+                  <div className="bg-[var(--surface-base)] border border-[var(--border-default)] rounded-xl p-3.5 text-xs text-[var(--text-secondary)] leading-relaxed italic min-h-[85px] flex items-center">
+                    {summaryOptimization.currentSummary || 'No Professional Summary section found on resume'}
+                  </div>
+                </div>
+
+                {/* Recruiter Diagnosis */}
+                {hasDiagnosis && (
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-bold text-amber-500 uppercase tracking-wider flex items-center gap-1">
+                      <WarningCircle size={13} weight="fill" /> Recruiter Diagnosis (6-Second Scan)
+                    </span>
+                    <div className="bg-amber-500/5 dark:bg-amber-950/20 border border-amber-500/20 rounded-xl p-3.5 text-xs text-[var(--text-primary)] leading-relaxed min-h-[85px] flex items-center">
+                      {uniqueDiagnosisItems.length === 1 ? (
+                        <span>{uniqueDiagnosisItems[0]}</span>
+                      ) : (
+                        <ul className="list-disc pl-4 space-y-1">
+                          {uniqueDiagnosisItems.map((item, idx) => (
+                            <li key={idx}>{item}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
-            </div>
-          </div>
+            )
+          })()}
 
           {/* Ready-to-Paste Executive Summary Rewrite */}
           {summaryOptimization.rewrittenSummary && (

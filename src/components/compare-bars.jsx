@@ -80,6 +80,8 @@ export function CompareBars({
   previousLabel = "Last week",
   compared,
   defaultCompared = false,
+  hideCompareToggle = false,
+  hideSubtitle = false,
   onComparedChange,
   format,
   locales,
@@ -248,34 +250,36 @@ export function CompareBars({
       <div className="p-4 @md:p-5 [--plot:150px] @md:[--plot:180px]">
         <div className="flex items-center justify-between gap-3">
           <p className="text-[12px] text-[var(--text-muted)] @md:text-[13px]">{title}</p>
-          <button
-            type="button"
-            aria-pressed={on}
-            onClick={toggle}
-            className={`-my-1 inline-flex h-7 shrink-0 cursor-pointer items-center gap-2 rounded-full pl-2.5 pr-3 text-[12px] font-medium transition-[background-color,color,box-shadow,scale] duration-200 active:scale-[0.97] @md:text-[12.5px] ${FOCUS} ${
-              on
-                ? "bg-foreground/[0.06] text-[var(--text-primary)] shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--text-primary)_18%,var(--border-default))]"
-                : "text-[var(--text-muted)] shadow-[inset_0_0_0_1px_var(--border-default)] hover:text-[var(--text-primary)]"
-            }`}
-            style={{ transitionTimingFunction: EASE }}
-          >
-            {/* Two bars that split when it's on: the chip is a small picture of what it does. */}
-            <span aria-hidden="true" className="relative h-3 w-3">
-              <span
-                className="absolute bottom-0 left-1/2 h-2 w-[5px] rounded-t-[1.5px] bg-foreground/30"
-                style={{ transform: on ? "translateX(-5px)" : "translateX(-50%)", opacity: on ? 1 : 0, transition: reduced ? "none" : `transform 380ms ${THROW}, opacity 200ms ${EASE}` }}
-              />
-              <span
-                className="absolute bottom-0 left-1/2 h-3 w-[5px] rounded-t-[1.5px]"
-                style={{
-                  background: "var(--chart-1, var(--primary))",
-                  transform: on ? "translateX(0px)" : "translateX(-50%)",
-                  transition: reduced ? "none" : `transform 380ms ${THROW}`,
-                }}
-              />
-            </span>
-            vs {previousLabel.toLowerCase()}
-          </button>
+          {!hideCompareToggle && (
+            <button
+              type="button"
+              aria-pressed={on}
+              onClick={toggle}
+              className={`-my-1 inline-flex h-7 shrink-0 cursor-pointer items-center gap-2 rounded-full pl-2.5 pr-3 text-[12px] font-medium transition-[background-color,color,box-shadow,scale] duration-200 active:scale-[0.97] @md:text-[12.5px] ${FOCUS} ${
+                on
+                  ? "bg-foreground/[0.06] text-[var(--text-primary)] shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--text-primary)_18%,var(--border-default))]"
+                  : "text-[var(--text-muted)] shadow-[inset_0_0_0_1px_var(--border-default)] hover:text-[var(--text-primary)]"
+              }`}
+              style={{ transitionTimingFunction: EASE }}
+            >
+              {/* Two bars that split when it's on: the chip is a small picture of what it does. */}
+              <span aria-hidden="true" className="relative h-3 w-3">
+                <span
+                  className="absolute bottom-0 left-1/2 h-2 w-[5px] rounded-t-[1.5px] bg-foreground/30"
+                  style={{ transform: on ? "translateX(-5px)" : "translateX(-50%)", opacity: on ? 1 : 0, transition: reduced ? "none" : `transform 380ms ${THROW}, opacity 200ms ${EASE}` }}
+                />
+                <span
+                  className="absolute bottom-0 left-1/2 h-3 w-[5px] rounded-t-[1.5px]"
+                  style={{
+                    background: "var(--chart-1, var(--primary))",
+                    transform: on ? "translateX(0px)" : "translateX(-50%)",
+                    transition: reduced ? "none" : `transform 380ms ${THROW}`,
+                  }}
+                />
+              </span>
+              vs {previousLabel.toLowerCase()}
+            </button>
+          )}
         </div>
         <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
           {summaryMode === "average" ? (
@@ -294,27 +298,31 @@ export function CompareBars({
             </p>
           )}
           {/* The change folds open beside the total while comparing. */}
-          <span
-            className="grid self-center"
-            style={{ gridTemplateColumns: on ? "1fr" : "0fr", opacity: on ? 1 : 0, transition: reduced ? "none" : `grid-template-columns 460ms ${EASE} ${on ? 120 : 0}ms, opacity 260ms ${EASE} ${on ? 200 : 0}ms` }}
-          >
-            <span className="min-w-0 [clip-path:inset(-4px_-2px)]">
-              <span
-                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-px text-[11.5px] font-medium tabular-nums @md:text-[12.5px] ${
-                  up ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-red-500/10 text-red-600 dark:text-red-400"
-                }`}
-              >
-                <svg viewBox="0 0 12 12" aria-hidden="true" className="size-3" style={{ transform: up ? "none" : "rotate(180deg)" }}>
-                  <path d="M6 9.5V2.5M2.8 5.6 6 2.5l3.2 3.1" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-                <NumberRoll value={on ? Math.abs(summaryMode === "average" ? avgChange : change) : 0} format={{ style: "percent", maximumFractionDigits: 1 }} locales={locale} duration={900} />
+          {!hideCompareToggle && (
+            <span
+              className="grid self-center"
+              style={{ gridTemplateColumns: on ? "1fr" : "0fr", opacity: on ? 1 : 0, transition: reduced ? "none" : `grid-template-columns 460ms ${EASE} ${on ? 120 : 0}ms, opacity 260ms ${EASE} ${on ? 200 : 0}ms` }}
+            >
+              <span className="min-w-0 [clip-path:inset(-4px_-2px)]">
+                <span
+                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-px text-[11.5px] font-medium tabular-nums @md:text-[12.5px] ${
+                    up ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-red-500/10 text-red-600 dark:text-red-400"
+                  }`}
+                >
+                  <svg viewBox="0 0 12 12" aria-hidden="true" className="size-3" style={{ transform: up ? "none" : "rotate(180deg)" }}>
+                    <path d="M6 9.5V2.5M2.8 5.6 6 2.5l3.2 3.1" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  <NumberRoll value={on ? Math.abs(summaryMode === "average" ? avgChange : change) : 0} format={{ style: "percent", maximumFractionDigits: 1 }} locales={locale} duration={900} />
+                </span>
               </span>
             </span>
-          </span>
+          )}
         </div>
-        <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)] @md:text-[12.5px]">
-          <TextMorph>{on ? `${currentLabel} against ${previousLabel.toLowerCase()}` : currentLabel}</TextMorph>
-        </p>
+        {!hideSubtitle && (
+          <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)] @md:text-[12.5px]">
+            <TextMorph>{on ? `${currentLabel} against ${previousLabel.toLowerCase()}` : currentLabel}</TextMorph>
+          </p>
+        )}
 
         <div
           ref={plotRef}
@@ -392,8 +400,8 @@ export function CompareBars({
                   </div>
                 </div>
                 <span
-                  className="absolute -bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap text-[10.5px] leading-4 text-[var(--text-muted)]"
-                  style={{ opacity: (n - 1 - i) % every === 0 ? 1 : 0 }}
+                  className="absolute -bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap text-[10px] @md:text-[10.5px] leading-4 text-[var(--text-muted)]"
+                  style={{ opacity: n <= 6 || (n - 1 - i) % every === 0 ? 1 : 0 }}
                 >
                   {d.label}
                 </span>
