@@ -292,101 +292,28 @@ function createSectionHeading(title, spacingBefore = 120, spacingAfter = 45) {
 }
 
 /**
- * Semantic bolding without arbitrary bold cap:
- * Bolds model **bold** marks or non-overlapping tool names and key metrics.
+ * Renders Experience and Project bullets as clean, uniform regular-weight text
+ * (strips any stray **bold** markdown wrappers without bolding inline words/metrics).
  */
-function buildSelectiveBoldRuns(text, candidateSkills = [], bodySize = 20) {
+function buildSelectiveBoldRuns(text, _candidateSkills = [], bodySize = 20) {
   let rawText = typeof text === 'string' ? text : text?.text || text?.rewrite || String(text || '')
   if (!rawText) return []
-  rawText = decodeHtmlEntities(rawText).replace(/\{\{[A-Za-z0-9_]+\}\}/g, '').trim()
+  rawText = decodeHtmlEntities(rawText)
+    .replace(/\{\{[A-Za-z0-9_]+\}\}/g, '')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+  if (!rawText) return []
 
-  // Case A: Model already supplied **bold** markers (no 2-bold cap)
-  if (/\*\*(.*?)\*\*/.test(rawText)) {
-    const parts = rawText.split(/\*\*(.*?)\*\*/g)
-    const runs = []
-    parts.forEach((part, i) => {
-      if (!part) return
-      const isBold = i % 2 === 1
-      runs.push(
-        new TextRun({
-          text: part,
-          bold: isBold,
-          size: bodySize,
-          font: 'Times New Roman',
-          color: isBold ? '000000' : '222222',
-        })
-      )
-    })
-    return runs
-  }
-
-  // Case B: Dynamic selection (no arbitrary cap, non-overlapping matches)
-  const targets = []
-  const sortedSkills = [...candidateSkills].sort((a, b) => b.length - a.length)
-
-  for (const skill of sortedSkills) {
-    if (skill.length < 2) continue
-    const regex = new RegExp(`\\b${skill.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi')
-    let match
-    while ((match = regex.exec(rawText)) !== null) {
-      const start = match.index
-      const end = start + match[0].length
-      if (!targets.some((t) => (start >= t.start && start < t.end) || (end > t.start && end <= t.end))) {
-        targets.push({ start, end, text: match[0] })
-      }
-    }
-  }
-
-  const METRIC_REGEX = /\$\s?\d[\d,.]*\s?[KMBkmb]?(?![A-Za-z])\+?|\b\d[\d,.]*\s?(?:%|[KMBkmb](?![A-Za-z])\+?|x(?![A-Za-z])|\+)/g
-  const allMetrics = [...rawText.matchAll(METRIC_REGEX)]
-  for (const picked of allMetrics) {
-    const start = picked.index
-    const end = start + picked[0].length
-    if (!targets.some((t) => (start >= t.start && start < t.end) || (end > t.start && end <= t.end))) {
-      targets.push({ start, end, text: picked[0] })
-    }
-  }
-
-  targets.sort((a, b) => a.start - b.start)
-  const cappedTargets = targets.slice(0, 4) // Highlight up to 3-4 key technical keywords & metrics per bullet
-
-  const runs = []
-  let lastIdx = 0
-  cappedTargets.forEach((tgt) => {
-    if (tgt.start > lastIdx) {
-      runs.push(
-        new TextRun({
-          text: rawText.slice(lastIdx, tgt.start),
-          bold: false,
-          size: bodySize,
-          font: 'Times New Roman',
-          color: '222222',
-        })
-      )
-    }
-    runs.push(
-      new TextRun({
-        text: rawText.slice(tgt.start, tgt.end),
-        bold: true,
-        size: bodySize,
-        font: 'Times New Roman',
-        color: '000000',
-      })
-    )
-    lastIdx = tgt.end
-  })
-  if (lastIdx < rawText.length) {
-    runs.push(
-      new TextRun({
-        text: rawText.slice(lastIdx),
-        bold: false,
-        size: bodySize,
-        font: 'Times New Roman',
-        color: '222222',
-      })
-    )
-  }
-  return runs
+  return [
+    new TextRun({
+      text: rawText,
+      bold: false,
+      size: bodySize,
+      font: 'Times New Roman',
+      color: '222222',
+    }),
+  ]
 }
 
 function buildDocxModel(sanitizedResume = {}, config = {}) {
