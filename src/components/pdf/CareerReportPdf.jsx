@@ -911,6 +911,15 @@ export default function CareerReportPdf({ reportData = {} }) {
     .map((k) => (typeof k === 'string' ? k : k?.keyword || k?.name || k?.skill))
     .filter(Boolean)
 
+  const normalizeMissingTier = (arr) =>
+    (Array.isArray(arr) ? arr : [])
+      .filter((k) => !(k && typeof k === 'object' && k.locked))
+      .slice(0, 15)
+      .map((k) => (typeof k === 'string' ? k : k?.keyword || k?.name || k?.skill))
+      .filter(Boolean)
+  const missingCoreSkills = normalizeMissingTier(kwData.missingCoreSkills)
+  const missingSupportingSkills = normalizeMissingTier(kwData.missingSupportingSkills)
+
   // Sync Technical Skills Architecture score10 with real proven vs missing ratio
   if (resumeSectionAudit?.skills && (verifiedKeywords.length + missingKeywords.length) > 0) {
     const skillRatio = verifiedKeywords.length / Math.max(1, verifiedKeywords.length + missingKeywords.length)
@@ -1890,16 +1899,55 @@ export default function CareerReportPdf({ reportData = {} }) {
                 </Text>
                 <Text style={styles.tagCritical}>{missingKeywords.length + lockedMissingCount}</Text>
               </View>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3 }}>
-                {missingKeywords.length > 0 ? (
-                  missingKeywords.map((kw, idx) => {
-                    const isWoven = wovenKeywordsSet.has(String(kw || '').toLowerCase().trim())
-                    return (
-                      <Text key={idx} style={isWoven ? styles.chipVerified : styles.chipMissing}>
-                        {safeStr(kw)}{isWoven ? ' ✓ Added in Experience' : ''}
-                      </Text>
-                    )
-                  })
+              <View style={{ flexDirection: 'column', gap: 4 }}>
+                {(missingCoreSkills.length > 0 || missingSupportingSkills.length > 0) ? (
+                  <>
+                    {missingCoreSkills.length > 0 && (
+                      <View style={{ flexDirection: 'column', gap: 2 }}>
+                        <Text style={{ fontSize: 5.5, fontFamily: 'Helvetica-Bold', color: '#991B1B' }}>
+                          High-Priority (Must-Have)
+                        </Text>
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3 }}>
+                          {missingCoreSkills.map((kw, idx) => {
+                            const isWoven = wovenKeywordsSet.has(String(kw || '').toLowerCase().trim())
+                            return (
+                              <Text key={`core-${idx}`} style={isWoven ? styles.chipVerified : styles.chipMissing}>
+                                {safeStr(kw)}{isWoven ? ' ✓ Added in Experience' : ''}
+                              </Text>
+                            )
+                          })}
+                        </View>
+                      </View>
+                    )}
+                    {missingSupportingSkills.length > 0 && (
+                      <View style={{ flexDirection: 'column', gap: 2 }}>
+                        <Text style={{ fontSize: 5.5, fontFamily: 'Helvetica-Bold', color: '#92400E' }}>
+                          Optional Tools
+                        </Text>
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3 }}>
+                          {missingSupportingSkills.map((kw, idx) => {
+                            const isWoven = wovenKeywordsSet.has(String(kw || '').toLowerCase().trim())
+                            return (
+                              <Text key={`supp-${idx}`} style={isWoven ? styles.chipVerified : styles.chipMissing}>
+                                {safeStr(kw)}{isWoven ? ' ✓ Added in Experience' : ''}
+                              </Text>
+                            )
+                          })}
+                        </View>
+                      </View>
+                    )}
+                  </>
+                ) : missingKeywords.length > 0 ? (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3 }}>
+                    {missingKeywords.map((kw, idx) => {
+                      const isWoven = wovenKeywordsSet.has(String(kw || '').toLowerCase().trim())
+                      return (
+                        <Text key={idx} style={isWoven ? styles.chipVerified : styles.chipMissing}>
+                          {safeStr(kw)}{isWoven ? ' ✓ Added in Experience' : ''}
+                        </Text>
+                      )
+                    })}
+                  </View>
                 ) : (
                   <Text style={{ fontSize: 6.5, color: '#64748B', fontStyle: 'italic' }}>No missing critical skills detected.</Text>
                 )}

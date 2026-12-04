@@ -96,6 +96,8 @@ function redactKeywordAlignment(ka) {
   // Keep 50% of Missing Target Keywords and 50% of Skills-Only across all aliases
   const ranked = redactKeywordArray(ka.missingMarketSkillsRanked, 0.5)
   const missing = redactKeywordArray(ka.missingFromResume, 0.5)
+  const missingCore = redactKeywordArray(ka.missingCoreSkills, 0.5)
+  const missingSupporting = redactKeywordArray(ka.missingSupportingSkills, 0.5)
   const critical = redactKeywordArray(baseCritical, 0.5)
   const missingKw = redactKeywordArray(ka.missingKeywords, 0.5)
   const skillsOnly = redactKeywordArray(ka.skillsOnlyUnverified, 0.5)
@@ -105,6 +107,8 @@ function redactKeywordAlignment(ka) {
     ...ka,
     missingMarketSkillsRanked: ranked.items,
     missingFromResume: missing.items,
+    missingCoreSkills: missingCore.items,
+    missingSupportingSkills: missingSupporting.items,
     criticalMissing: critical.items,
     missingKeywords: missingKw.items,
     skillsOnlyUnverified: skillsOnly.items,

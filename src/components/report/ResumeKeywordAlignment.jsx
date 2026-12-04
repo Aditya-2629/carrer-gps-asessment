@@ -36,6 +36,8 @@ export default function ResumeKeywordAlignment({
     matchedInExperience = [],
     skillsOnlyUnverified = [],
     missingFromResume = [],
+    missingCoreSkills = [],
+    missingSupportingSkills = [],
     missingMarketSkillsRanked = [],
     matchPercent = 0,
     matchedCount = 0,
@@ -390,38 +392,97 @@ export default function ResumeKeywordAlignment({
               </span>
             </div>
             <p className="text-xs text-rose-900/80 dark:text-rose-200/80 leading-relaxed">
-              These tools appear in 90+ real US job descriptions for your target role, but weren&apos;t found on your resume. We&apos;ve woven the relevant ones into your updated resume — keep only the tools you&apos;ve actually used.
+              These tools appear in real US job descriptions for your target role, but weren&apos;t found on your resume. We&apos;ve woven the relevant ones into your updated resume — keep only the tools you&apos;ve actually used.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5">
-            {visibleMissing.map((item, i) => {
-              const isSelected = selectedSkills.has(item.keyword)
-              const isWoven = wovenKeywordsSet.has(String(item.keyword || '').toLowerCase().trim())
-              return (
-                <div
-                  key={i}
-                  className="p-3 rounded-xl bg-white dark:bg-[#102118] border border-rose-200 dark:border-rose-900/60 shadow-xs flex flex-col justify-between"
-                >
-                  <div className="space-y-1 mb-2">
-                    <span className="text-xs font-bold text-slate-900 dark:text-[#F0FDF4] block truncate" title={item.keyword}>
-                      {item.keyword}
-                    </span>
-                    {isWoven && (
-                      <span className="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
-                        ✓ Added in Experience
-                      </span>
-                    )}
-                    {item.percentage != null && (
-                      <span className="inline-block text-xs font-mono px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200 font-bold">
-                        in {item.percentage}% of JDs
-                      </span>
-                    )}
+          {(() => {
+            const rankedByKw = new Map(
+              rawRanked.map((item) => [String(item?.keyword || '').toLowerCase().trim(), item])
+            )
+            const toCardItem = (kw) => {
+              const name = typeof kw === 'string' ? kw : kw?.keyword || kw?.name || kw?.skill || ''
+              const found = rankedByKw.get(String(name).toLowerCase().trim())
+              return found || { keyword: name, percentage: null }
+            }
+            const cleanCoreList = (Array.isArray(missingCoreSkills) ? missingCoreSkills : [])
+              .filter((k) => !(k && typeof k === 'object' && k.locked))
+              .map(toCardItem)
+              .filter((item) => item.keyword)
+            const cleanSupportingList = (Array.isArray(missingSupportingSkills) ? missingSupportingSkills : [])
+              .filter((k) => !(k && typeof k === 'object' && k.locked))
+              .map(toCardItem)
+              .filter((item) => item.keyword)
+            const hasSplitLists = cleanCoreList.length > 0 || cleanSupportingList.length > 0
+
+            const renderMissingGrid = (list) => (
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                {list.map((item, i) => {
+                  const isWoven = wovenKeywordsSet.has(String(item.keyword || '').toLowerCase().trim())
+                  return (
+                    <div
+                      key={`${item.keyword}-${i}`}
+                      className="p-3 rounded-xl bg-white dark:bg-[#102118] border border-rose-200 dark:border-rose-900/60 shadow-xs flex flex-col justify-between"
+                    >
+                      <div className="space-y-1 mb-2">
+                        <span className="text-xs font-bold text-slate-900 dark:text-[#F0FDF4] block truncate" title={item.keyword}>
+                          {item.keyword}
+                        </span>
+                        {isWoven && (
+                          <span className="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                            ✓ Added in Experience
+                          </span>
+                        )}
+                        {item.percentage != null && (
+                          <span className="inline-block text-xs font-mono px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200 font-bold">
+                            in {item.percentage}% of JDs
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )
+
+            if (!hasSplitLists) {
+              return renderMissingGrid(visibleMissing)
+            }
+
+            const visibleCore = showAllMissing ? cleanCoreList : cleanCoreList.slice(0, 10)
+            const visibleSupporting = showAllMissing ? cleanSupportingList : cleanSupportingList.slice(0, 10)
+
+            return (
+              <div className="space-y-4">
+                {visibleCore.length > 0 && (
+                  <div className="space-y-2">
+                    <div>
+                      <div className="text-xs font-bold text-rose-900 dark:text-rose-200">
+                        High-Priority Role Skills (Must-Have)
+                      </div>
+                      <p className="text-[11px] text-rose-900/75 dark:text-rose-200/75">
+                        Most US jobs for your target role require these — prioritized in your updated resume.
+                      </p>
+                    </div>
+                    {renderMissingGrid(visibleCore)}
                   </div>
-                </div>
-              )
-            })}
-          </div>
+                )}
+                {visibleSupporting.length > 0 && (
+                  <div className="space-y-2">
+                    <div>
+                      <div className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                        Optional / Role-Track Tools
+                      </div>
+                      <p className="text-[11px] text-amber-900/75 dark:text-amber-200/75">
+                        Used by specific teams or tracks — keep only if you have hands-on experience.
+                      </p>
+                    </div>
+                    {renderMissingGrid(visibleSupporting)}
+                  </div>
+                )}
+              </div>
+            )
+          })()}
 
           {isTeaserLocked && lockedMissingCount > 0 && (
             <TeaserLockBlock

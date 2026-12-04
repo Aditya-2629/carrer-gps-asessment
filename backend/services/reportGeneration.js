@@ -1254,6 +1254,8 @@ export async function generateReportBundle(params = {}, options = {}) {
     report.resume_agent.dashboard.keywordAlignment = freshKeywordAlignment
     report.resume_agent.missingTargetKeywords = freshKeywordAlignment?.missingFromResume || []
     report.resume_agent.missingKeywords = freshKeywordAlignment?.missingFromResume || []
+    report.resume_agent.missingCoreSkills = freshKeywordAlignment?.missingCoreSkills || []
+    report.resume_agent.missingSupportingSkills = freshKeywordAlignment?.missingSupportingSkills || []
     report.resume_agent.verifiedSkills = freshKeywordAlignment?.matchedInExperience || []
   }
 
@@ -1261,6 +1263,8 @@ export async function generateReportBundle(params = {}, options = {}) {
   report.keywordAlignment = freshKeywordAlignment
   report.missingTargetKeywords = freshKeywordAlignment?.missingFromResume || []
   report.missingKeywords = freshKeywordAlignment?.missingFromResume || []
+  report.missingCoreSkills = freshKeywordAlignment?.missingCoreSkills || []
+  report.missingSupportingSkills = freshKeywordAlignment?.missingSupportingSkills || []
   if (report.dashboard) {
     report.dashboard.keywordAlignment = freshKeywordAlignment
   }

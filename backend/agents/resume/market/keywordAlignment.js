@@ -1253,6 +1253,12 @@ export function computeKeywordAlignment({
     dedupedMissingRanked.push({ ...m, keyword: canon })
   }
   const uniqueMissing = dedupedMissingRanked.map((m) => m.keyword)
+  const missingCoreSkills = dedupedMissingRanked
+    .filter((m) => String(m.category || '').toLowerCase() === 'core' || (!m.category && m.priority === 'HIGH'))
+    .map((m) => m.keyword)
+  const missingSupportingSkills = dedupedMissingRanked
+    .filter((m) => String(m.category || '').toLowerCase() === 'supporting')
+    .map((m) => m.keyword)
 
   const matchedCount = uniqueMatched.length
   const totalTargetKeywords = uniqueMatched.length + uniqueSkillsOnly.length + dedupedMissingRanked.length
@@ -1280,6 +1286,8 @@ export function computeKeywordAlignment({
     matchedInExperience: uniqueMatched,
     skillsOnlyUnverified: uniqueSkillsOnly,
     missingFromResume: uniqueMissing, // 100% genuinely missing skills only, clean core benchmark
+    missingCoreSkills,
+    missingSupportingSkills,
     missingMarketSkillsRanked: dedupedMissingRanked, // 100% genuinely missing skills only, clean core benchmark
     criticalMissing,
     competencyClusters,              // Competency Clusters ("OR" Grouping)
