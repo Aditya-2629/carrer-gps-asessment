@@ -97,8 +97,8 @@ export async function runResumeQaCritic({
   categorizedSkills = null,
   verifiedYoe = '',
   targetRole = 'Professional',
-  model = 'google/gemini-2.5-flash',
-  fallbackModel = 'google/gemini-3.5-flash',
+  model = 'openai/gpt-oss-120b',
+  fallbackModel = 'google/gemini-2.5-flash',
   signal = null,
 } = {}) {
   // Always run deterministic safety sweep first

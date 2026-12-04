@@ -170,8 +170,8 @@ export async function runFullResumeRewritePass({
   unprovenSkillsInResume = [],
   missingRelevantSkills = [],
   hurtingBulletIds = [],
-  model = 'google/gemini-2.5-flash',
-  fallbackModel = 'google/gemini-3.5-flash',
+  model = 'openai/gpt-oss-120b',
+  fallbackModel = 'google/gemini-2.5-flash',
   signal = null,
 } = {}) {
   const { bulletItems, messages } = buildFullResumeRewritePrompt({

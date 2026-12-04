@@ -40,8 +40,8 @@ export const TASK_MODEL_ROUTING = {
   fast_catch: 'google/gemini-2.5-flash-lite',
   resume_analysis: 'google/gemini-3.5-flash',
   resume_synthesis: 'google/gemini-3.5-flash',
-  full_resume_rewrite: 'google/gemini-2.5-flash',
-  resume_qa_critic: 'google/gemini-2.5-flash',
+  full_resume_rewrite: 'openai/gpt-oss-120b',
+  resume_qa_critic: 'openai/gpt-oss-120b',
   bullet_rewrites: 'google/gemini-3.5-flash',
   bullet_batch_rewrite: 'google/gemini-3.5-flash',
   bullet_repetition_repair: 'google/gemini-3.5-flash-lite',
@@ -313,7 +313,9 @@ export class LLMGateway {
 
       for (const mId of modelsToTry) {
         const meta = getModel(mId)
-        const prov = meta?.provider
+        const prov = (effPreferred === 'openrouter' && mId === 'openai/gpt-oss-120b')
+          ? 'openrouter'
+          : meta?.provider
         if (effExcluded && prov === effExcluded) {
           excluded.push(mId)
         } else if (effPreferred && prov === effPreferred) {
@@ -383,7 +385,9 @@ export class LLMGateway {
         continue
       }
 
-      const providerKey = modelMetadata.provider || this.config.defaultProvider
+      const providerKey = (effPreferred === 'openrouter' && currentModelId === 'openai/gpt-oss-120b')
+        ? 'openrouter'
+        : (modelMetadata.provider || this.config.defaultProvider)
       const providerInstance = this.providers[providerKey]
 
       if (!providerInstance) {

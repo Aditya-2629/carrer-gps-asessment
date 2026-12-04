@@ -148,11 +148,14 @@ console.log('HASWANTH LIVE REWRITE SUMMARY:', {
   totalCostInr: `₹${totalInr}`,
 })
 
-qa.bullets.forEach((b, idx) => {
-  console.log(`\n[${idx + 1}] (${b.bulletId}) [isNewAdded=${Boolean(b.isNewAdded)}]`)
-  console.log('  ORIG:', b.original || '(NEW ADDED)')
-  console.log('  RW  :', b.rewritten)
-  console.log('  TAGS:', { addedMetrics: b.addedMetrics, addedKeywords: b.addedKeywords })
-})
+for (const n of [3, 4, 9, 10, 18, 21, 22]) {
+  const b = qa.bullets[n - 1]
+  if (b) {
+    console.log(`\n[#${n}] (${b.bulletId}) [isNewAdded=${Boolean(b.isNewAdded)}]`)
+    console.log('  ORIG:', b.original || '(NEW ADDED)')
+    console.log('  RW  :', b.rewritten)
+    console.log('  TAGS:', { addedMetrics: b.addedMetrics, addedKeywords: b.addedKeywords })
+  }
+}
 
 console.log('\nHASWANTH LIVE VERIFICATION PASSED')

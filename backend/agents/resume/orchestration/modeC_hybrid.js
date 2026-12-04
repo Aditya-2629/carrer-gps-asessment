@@ -1783,7 +1783,7 @@ export async function executeModeC({
           unprovenSkillsInResume,
           missingRelevantSkills: priorityMissingSkills,
           hurtingBulletIds,
-          model: 'google/gemini-2.5-flash',
+          model: 'openai/gpt-oss-120b',
           signal,
         })
         if (fullRw) {
@@ -1848,7 +1848,7 @@ export async function executeModeC({
           categorizedSkills: parsedForValidation.categorizedSkills || null,
           verifiedYoe: verifiedYoeQa,
           targetRole: effectiveRole,
-          model: 'google/gemini-2.5-flash',
+          model: 'openai/gpt-oss-120b',
           signal,
         })
         if (qaRes) {
