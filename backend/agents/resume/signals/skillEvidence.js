@@ -23,7 +23,15 @@ const SKILL_ALIASES = {
   go: ['golang', 'go'],
   typescript: ['typescript', 'ts'],
   javascript: ['javascript', 'js'],
-  rag: ['rag', 'rag architecture'],
+  rag: ['rag', 'rag architecture', 'retrieval-augmented generation', 'retrieval augmented generation'],
+  llm: ['llm', 'llms', 'large language model', 'large language models', 'med-palm', 'generative ai', 'genai'],
+  nlp: ['nlp', 'natural language processing'],
+  ner: ['ner', 'named entity recognition'],
+  etl: ['etl', 'elt', 'data pipeline', 'data pipelines'],
+  eda: ['eda', 'exploratory data analysis', 'exploratory analysis'],
+  predictive_modeling: ['predictive modeling', 'predictive models', 'predictive analytics', 'predictive analysis'],
+  stakeholder_communication: ['stakeholder communication', 'business stakeholders', 'technical and business stakeholders'],
+  cross_functional_collaboration: ['cross-functional collaboration', 'cross-functional', 'partnered with', 'collaborated with'],
   fastmcp: ['fastmcp', 'fast-mcp'],
   langchain: ['langchain', 'lang-chain'],
   chromadb: ['chromadb', 'chroma db', 'chroma'],
@@ -176,8 +184,10 @@ export function collectSearchableEvidence(canonicalResume) {
   }
 
   // 2. Experience
-  if (Array.isArray(canonicalResume.experience)) {
-    for (const exp of canonicalResume.experience) {
+  const expList = Array.isArray(canonicalResume.experience)
+    ? canonicalResume.experience
+    : (Array.isArray(canonicalResume.experiences) ? canonicalResume.experiences : [])
+  for (const exp of expList) {
       if (!exp) continue
       const itemId = exp.id || 'exp_unknown'
 
@@ -195,8 +205,8 @@ export function collectSearchableEvidence(canonicalResume) {
       if (Array.isArray(exp.bullets)) {
         for (const b of exp.bullets) {
           if (!b) continue
-          const bId = b.id || `${itemId}_b`
-          const bText = (b.text || '').trim()
+          const bId = (typeof b === 'object' && b.id) ? b.id : `${itemId}_b`
+          const bText = (typeof b === 'string' ? b : (b.text || '')).trim()
           if (bText) {
             blocks.push({
               itemId,
@@ -207,7 +217,6 @@ export function collectSearchableEvidence(canonicalResume) {
           }
         }
       }
-    }
   }
 
   // 3. Projects
@@ -229,8 +238,8 @@ export function collectSearchableEvidence(canonicalResume) {
       if (Array.isArray(proj.bullets)) {
         for (const b of proj.bullets) {
           if (!b) continue
-          const bId = b.id || `${itemId}_b`
-          const bText = (b.text || '').trim()
+          const bId = (typeof b === 'object' && b.id) ? b.id : `${itemId}_b`
+          const bText = (typeof b === 'string' ? b : (b.text || '')).trim()
           if (bText) {
             blocks.push({
               itemId,

@@ -577,7 +577,35 @@ export const KEYWORD_SYNONYMS = {
     'data ingestion',
   ],
   'prompt design': ['prompt design', 'prompt engineering'],
-  'prompt engineering': ['prompt engineering', 'prompt design'],
+  'prompt engineering': ['prompt design', 'prompt engineering'],
+  'large language models (llms)': [
+    'large language models (llms)',
+    'large language models (llm)',
+    'large language models',
+    'large language model',
+    'llm',
+    'llms',
+    'med-palm',
+    'genai',
+    'generative ai',
+  ],
+  'predictive analysis': ['predictive analysis', 'predictive modeling', 'predictive models', 'predictive analytics'],
+  'stakeholder communication': [
+    'stakeholder communication',
+    'business stakeholders',
+    'technical and business stakeholders',
+    'executive stakeholders',
+    'partnered with',
+    'collaborated with',
+  ],
+  'cross-functional collaboration': [
+    'cross-functional collaboration',
+    'cross-functional',
+    'collaborated with',
+    'partnered with',
+    'business teams',
+    'technical and business stakeholders',
+  ],
 }
 
 export const CANONICAL_SYNONYMS = KEYWORD_SYNONYMS
@@ -606,6 +634,7 @@ const BA_EQUIVALENCE_RULES = [
   { kw: /^(?:nlp|natural\s+language\s+processing)$/i, text: /\b(?:nlp|natural\s+language\s+processing)\b/i },
   { kw: /^(?:llms?|large\s+language\s+models?)$/i, text: /\b(?:llms?|large\s+language\s+models?)\b/i },
   { kw: /^(?:predictive\s+modeling|predictive\s+analytics)$/i, text: /\b(?:predictive\s+modeling|predictive\s+analytics)\b/i },
+  { kw: /^(?:stakeholder\s+communication|cross-functional\s+collaboration)$/i, text: /\b(?:partnered|collaborated|worked)\s+with\b|\bbusiness\s+stakeholders?\b|\bcross-?functional\b/i },
 ]
 
 const SKILL_STOP_TOKENS = new Set(['and', 'or', 'of', 'the', 'for', 'in', 'on', 'to', 'with', 'process', 'mapping', 'analysis', 'management', 'tools'])
@@ -1003,6 +1032,19 @@ export function computeKeywordAlignment({
   const FINANCE_IRRELEVANT_TOOLS = new Set(['workday', 'hris', 'supply chain', 'hipaa', 'icd-10', 'medicaid', 'medicare'])
   const SUPPLY_CHAIN_IRRELEVANT_TOOLS = new Set(['hipaa', 'medicaid', 'medicare', 'icd-10', 'hris', 'workday'])
 
+  const SOFT_OR_GENERIC_UNFLAGGED_RE = /^(?:cross-functional collaboration|stakeholder communication|agile(?:\s*\/\s*scrum)?|scrum|project management|testing|manual testing|text processing|unstructured data extraction|ai projects|data testing|hypothesis testing|model evaluation|exploratory data analysis|exploratory analysis|root[- ]cause analysis|statistical analysis|predictive analytics|predictive modeling|predictive analysis|data quality|data validation|data reconciliation|regression|classification|clustering|vector search|embeddings|semantic search|prompt engineering|prompt design|communication|leadership|problem solving|nlp|natural language processing|llm|llms|large language models?(?:\s*\(llms?\))?|rag|retrieval-augmented generation(?:\s*\(rag\))?)$/i
+  const PYTHON_SUBLIBRARIES = new Set(['pandas', 'numpy', 'scipy', 'matplotlib', 'seaborn', 'scikit-learn', 'sklearn', 'statsmodels', 'nltk', 'spacy'])
+  const CORE_HARD_TOOL_RE = /^(?:aws|azure|gcp|google cloud|apache spark|spark|pyspark|postgresql|mysql|snowflake|databricks|bigquery|tableau|power bi|docker|kubernetes|airflow|servicenow|brd\/frd|sql server|ms sql server|mongodb|redis|kafka|dbt|looker|fastapi|tensorflow|pytorch|langchain|faiss|jira|git|terraform|ci\/cd)$/i
+  const pythonProvenInWork = keywordMatchesText('Python', expAndProjText) || keywordMatchesText('Python', summaryText)
+
+  const shouldFlagUnverifiedHardTool = (skillName) => {
+    const s = String(skillName || '').trim()
+    if (!s) return false
+    if (SOFT_OR_GENERIC_UNFLAGGED_RE.test(s)) return false
+    if (PYTHON_SUBLIBRARIES.has(s.toLowerCase()) && pythonProvenInWork) return false
+    return true
+  }
+
   for (const item of allMarketSkills) {
     const skillName = typeof item === 'string' ? item : item?.name || ''
     if (!isGenuineTechnicalSkill(skillName)) continue
@@ -1043,11 +1085,11 @@ export function computeKeywordAlignment({
       }
     }
 
-    let inSummary = keywordMatchesText(skillName, summaryText) || keywordMatchesText(skillName, fullResumeText)
-    if (!inSummary && !inExperience && !inSkills) {
+    let inSummary = keywordMatchesText(skillName, summaryText)
+    if (!inSummary) {
       for (const [childSkill, parents] of Object.entries(SKILL_PARENT_CHILD_MAP)) {
         if (parents.some((p) => p.toLowerCase() === skillLower)) {
-          if (keywordMatchesText(childSkill, summaryText) || keywordMatchesText(childSkill, fullResumeText)) {
+          if (keywordMatchesText(childSkill, summaryText)) {
             inSummary = true
             break
           }
@@ -1055,10 +1097,14 @@ export function computeKeywordAlignment({
       }
     }
 
-    if (inExperience) {
+    if (inExperience || inSummary) {
       matchedInExperience.push(skillName)
-    } else if (inSkills || inSummary) {
-      skillsOnlyUnverified.push(skillName)
+    } else if (inSkills) {
+      if (shouldFlagUnverifiedHardTool(skillName)) {
+        const freqScore = typeof item === 'object' ? Number(item.percentage ?? item.frequency ?? item.count ?? 0) : 0
+        const impactScore = freqScore + (CORE_HARD_TOOL_RE.test(skillName.trim()) ? 10 : 0)
+        skillsOnlyUnverified.push({ name: skillName, impactScore })
+      }
     } else {
       // Genuinely missing from candidate's entire resume!
       const count = typeof item === 'object' ? (item.frequency || item.count || 0) : 0
@@ -1098,14 +1144,17 @@ export function computeKeywordAlignment({
     const norm = skill.toLowerCase()
     const alreadyHandled =
       matchedInExperience.some((k) => k.toLowerCase() === norm) ||
-      skillsOnlyUnverified.some((k) => k.toLowerCase() === norm)
+      skillsOnlyUnverified.some((k) => String(typeof k === 'string' ? k : k?.name || '').toLowerCase() === norm)
 
     if (!alreadyHandled) {
-      const inExperience = keywordMatchesText(skill, expAndProjText)
-      if (inExperience) {
+      const inWorkOrSummary = keywordMatchesText(skill, expAndProjText) || keywordMatchesText(skill, summaryText)
+      if (inWorkOrSummary) {
         matchedInExperience.push(skill)
-      } else {
-        skillsOnlyUnverified.push(skill)
+      } else if (shouldFlagUnverifiedHardTool(skill)) {
+        const marketItem = marketSkillsMap.get(norm)
+        const freqScore = marketItem ? Number(marketItem.percentage ?? marketItem.frequency ?? marketItem.count ?? 0) : 0
+        const impactScore = freqScore + (CORE_HARD_TOOL_RE.test(skill.trim()) ? 10 : 0)
+        skillsOnlyUnverified.push({ name: skill, impactScore })
       }
     }
   }
@@ -1113,11 +1162,15 @@ export function computeKeywordAlignment({
   // Sort genuinely missing skills strictly by market percentage descending
   missingMarketSkillsRanked.sort((a, b) => (b.percentage ?? 0) - (a.percentage ?? 0) || (b.count ?? 0) - (a.count ?? 0))
 
+  // Sort unproven hard tools by market impact descending and cap at top 10
+  skillsOnlyUnverified.sort((a, b) => (Number(b?.impactScore || 0)) - (Number(a?.impactScore || 0)))
+
   const dedupByLower = (arr) => {
     const seen = new Set()
     const out = []
     for (const raw of arr) {
-      const canon = canonicalizeSkillName(raw)
+      const str = typeof raw === 'string' ? raw : raw?.name
+      const canon = canonicalizeSkillName(str)
       const key = canon.toLowerCase()
       if (canon && !seen.has(key)) {
         seen.add(key)
@@ -1128,9 +1181,9 @@ export function computeKeywordAlignment({
   }
 
   const uniqueMatched = dedupByLower(matchedInExperience)
-  const uniqueSkillsOnly = dedupByLower(skillsOnlyUnverified).filter(
-    (s) => !uniqueMatched.some((m) => m.toLowerCase() === s.toLowerCase())
-  )
+  const uniqueSkillsOnly = dedupByLower(skillsOnlyUnverified)
+    .filter((s) => !uniqueMatched.some((m) => m.toLowerCase() === s.toLowerCase()))
+    .slice(0, 10)
   const seenMissing = new Set()
   const dedupedMissingRanked = []
   for (const m of missingMarketSkillsRanked) {
