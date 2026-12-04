@@ -63,8 +63,27 @@ export const BANNED_GENERIC_WORDS = new Set([
   'communication', 'problem', 'solving', 'equal', 'preferred', 'demonstrated', 'proficient',
   'proficiency', 'must', 'should', 'can', 'may', 'collaborate', 'collaborating', 'collaboration',
   'require', 'required', 'requiring', 'plus', 'including', 'include', 'includes', 'familiar',
-  'familiarity', 'expertise', 'deliver', 'delivering', 'ensure', 'ensuring', 'maintain', 'maintaining'
+  'familiarity', 'expertise', 'deliver', 'delivering', 'ensure', 'ensuring', 'maintain', 'maintaining',
+  // Non-skill generic traits & company-name fragments
+  'usd', 'job-related', 'writing', 'reading comprehension', 'english comprehension',
+  'judgment', 'consistency', 'attention to detail', 'reasoning', 'written reasoning',
+  'sourcing', 'completeness', 'research', 'planning', 'program', 'power', 'operating',
+  'control', 'microsoft', 'google', 'legal', 'privacy', 'bias'
 ])
+
+export function canonicalizeExtractedSkill(token = '') {
+  if (!token || typeof token !== 'string') return ''
+  const trimmed = token.trim()
+  const low = trimmed.toLowerCase().replace(/\s+/g, ' ')
+  if (/^(?:llms?|large\s+language\s+models?(?:\s*\(llms?\))?)$/i.test(low)) return 'LLMs'
+  if (/^(?:prompt\s+design|prompt\s+engineering|prompting\s+frameworks?)$/i.test(low)) return 'Prompt Engineering'
+  if (/^(?:apis?|rest\s*apis?|restful\s*apis?|rest)$/i.test(low)) return 'REST APIs'
+  if (/^(?:etl|etl\s*\/\s*elt|extract\s+transform\s+load(?:\s*\(etl\))?)$/i.test(low)) return 'ETL / ELT'
+  if (/^(?:javascript|java\s*script)$/i.test(low)) return 'JavaScript'
+  if (/^(?:(?:ms|microsoft)\s+)?sql\s*server$|^microsoft\s+sql$/i.test(low)) return 'SQL Server'
+  if (/^agile(?:\s+(?:methodolog(?:y|ies)|methods|environment|delivery(?:\s+models?)?))?$/i.test(low)) return 'Agile'
+  return trimmed
+}
 
 export const ALLOWED_LOWERCASE_TOOLS = new Set([
   'sql', 'aws', 'gcp', 'dbt', 'git', 'r', 'sas', 'etl', 'elt', 'dax',
@@ -284,9 +303,10 @@ export async function extractSkillsDynamically(jdText = '', options = {}) {
         const skillNames = []
 
         parsed.skills.forEach((s) => {
-          const name = (typeof s === 'string' ? s : s?.name || '').trim()
+          const rawName = (typeof s === 'string' ? s : s?.name || '').trim()
+          const name = canonicalizeExtractedSkill(rawName)
           const cat = s?.category || 'languages_frameworks'
-          if (name && name.length >= 2 && name.length <= 35) {
+          if (name && name.length >= 2 && name.length <= 35 && isConcreteTechSkill(name)) {
             skillNames.push(name)
             categories[name.toLowerCase()] = cat
           }
@@ -416,7 +436,7 @@ export function extractSkillsHeuristically(text = '') {
       pClean = pClean.replace(/\s+(?:in|on|at|for|to|with|from|by|across|within|into)\s+.*$/i, '').trim()
       pClean = pClean.replace(/\s+(?:and|or|with|in|the|platforms?|tools?|systems?|pipelines?)$/i, '').trim()
       if (isConcreteTechSkill(pClean)) {
-        const canonical = pClean.toLowerCase() === 'dbt' ? 'dbt' : pClean
+        const canonical = canonicalizeExtractedSkill(pClean.toLowerCase() === 'dbt' ? 'dbt' : pClean)
         found.add(canonical)
         categories[canonical.toLowerCase()] = assignHeuristicCategory(canonical)
       }
@@ -462,6 +482,7 @@ export default {
   extractSkillsHeuristically,
   assignHeuristicCategory,
   isConcreteTechSkill,
+  canonicalizeExtractedSkill,
   BANNED_CROSS_DOMAIN_JUNK,
   sanitizeSkillToken,
   BANNED_GENERIC_WORDS,

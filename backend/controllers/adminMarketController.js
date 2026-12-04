@@ -25,6 +25,7 @@ import { normalizeCanonicalSkill } from '../agents/resume/market/llmJdSkillAnaly
 import { isConcreteTechSkill, BANNED_CROSS_DOMAIN_JUNK, sanitizeSkillToken } from '../agents/resume/market/dynamicSkillExtractor.js'
 import { getSchedulerTelemetry } from '../jobs/marketJd/marketAutoScheduler.js'
 import { computeMarketSkillTier } from '../agents/resume/market/keywordAlignment.js'
+import { rebalanceMarketProfileSkills } from '../agents/resume/market/marketProfileBuilder.js'
 
 /**
  * GET /api/admin/market-library
@@ -97,50 +98,47 @@ export async function getMarketBucketDetail(req, res) {
     })
 
     const rawSkills = activeVersion?.marketProfile?.skills || []
-    const coreTaggedCount = rawSkills.filter((s) => String(s?.category || '').toLowerCase() === 'core').length
-    const forceRebalance = rawSkills.length > 0 && (coreTaggedCount / rawSkills.length) > 0.7
-    const skills = rawSkills
-      .map((s) => {
-        const skillName = String(s.name || '').trim()
-        const needle = skillName.toLowerCase()
-        let jdMatchCount = 0
-        if (needle && totalJds > 0) {
-          for (const jc of jobTextCache) {
-            if (jc.skillSet.has(needle) || jc.text.includes(needle)) {
-              jdMatchCount += 1
-            }
+    const effectiveTotalForRebalance = totalJds > 0 ? totalJds : Number(activeVersion?.marketProfile?.sampleSize || 100)
+    const rebalanced = rebalanceMarketProfileSkills(rawSkills, effectiveTotalForRebalance)
+    const skills = rebalanced.map((s) => {
+      const skillName = s.name
+      const needle = skillName.toLowerCase()
+      let jdMatchCount = 0
+      if (needle && totalJds > 0) {
+        for (const jc of jobTextCache) {
+          if (jc.skillSet.has(needle) || jc.text.includes(needle)) {
+            jdMatchCount += 1
           }
-        } else {
-          jdMatchCount = s.count || s.frequency || 0
         }
+      } else {
+        jdMatchCount = s.count || 0
+      }
 
-        const isOverridden = Boolean(s.isCustomWeight || s.isPinned)
-        const computedWeight = totalJds > 0
-          ? Math.min(100, Math.round((jdMatchCount / totalJds) * 100))
-          : (typeof s.percentage === 'number' ? s.percentage : 0)
-        const weight = isOverridden
-          ? Math.min(100, Math.max(0, Number(s.percentage ?? computedWeight)))
-          : computedWeight
+      const isOverridden = Boolean(s.isCustomWeight || s.isPinned)
+      const computedWeight = totalJds > 0
+        ? Math.min(100, Math.round((jdMatchCount / totalJds) * 100))
+        : (typeof s.percentage === 'number' ? s.percentage : 0)
+      const weight = isOverridden
+        ? Math.min(100, Math.max(0, Number(s.percentage ?? computedWeight)))
+        : computedWeight
 
-        const effectiveTotalJds = totalJds > 0 ? totalJds : Number(activeVersion?.marketProfile?.sampleSize || 100)
-        const effectiveCount = totalJds > 0 ? jdMatchCount : Math.round((weight / 100) * effectiveTotalJds)
-        const cat = computeMarketSkillTier(effectiveCount, effectiveTotalJds, s.category, forceRebalance || !['Core', 'Supporting', 'Bonus'].includes(s.category))
+      const effectiveCount = totalJds > 0 ? jdMatchCount : Math.round((weight / 100) * effectiveTotalForRebalance)
+      const cat = computeMarketSkillTier(effectiveCount, effectiveTotalForRebalance, null, true)
 
-        return {
-          skill: skillName,
-          name: skillName,
-          category: cat,
-          tier: cat,
-          jdMatchCount,
-          totalJds,
-          weight,
-          percentage: weight,
-          count: jdMatchCount,
-          isCustomWeight: isOverridden,
-          priority: s.priority || (cat === 'Core' ? 'HIGH' : (cat === 'Supporting' ? 'MEDIUM' : 'LOW')),
-        }
-      })
-      .sort((a, b) => b.weight - a.weight || b.jdMatchCount - a.jdMatchCount)
+      return {
+        skill: skillName,
+        name: skillName,
+        category: cat,
+        tier: cat,
+        jdMatchCount,
+        totalJds,
+        weight,
+        percentage: weight,
+        count: jdMatchCount,
+        isCustomWeight: isOverridden,
+        priority: cat === 'Core' ? 'HIGH' : (cat === 'Supporting' ? 'MEDIUM' : 'LOW'),
+      }
+    }).sort((a, b) => b.weight - a.weight || b.jdMatchCount - a.jdMatchCount)
 
     const jds = (activeVersion?.jobs || []).map((j) => ({
       _id: String(j._id),

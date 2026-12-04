@@ -17,6 +17,8 @@ import JobMarketVersion from '../../../models/JobMarketVersion.js'
 import { fetchFastCatchJds, enqueueFullBackgroundBucket } from '../../../jobs/marketJd/marketJdJobs.js'
 import { analyzeJdBatchWithGemini, analyzeAndAggregateJdCorpus, pruneJdText, deduplicateJds } from './llmJdSkillAnalyzer.js'
 import { CONTROLLED_ROLES, resolveMarketBucket, normalizeRoleTaxonomy, mapYearsToBucket } from './marketBucketResolver.js'
+import { rebalanceMarketProfileSkills } from './marketProfileBuilder.js'
+import { filterJdsByDomainRelevance } from '../../../integrations/apify/apifyJdScraper.js'
 
 export const MIN_SAMPLE_THRESHOLD = 8
 export const MIN_SKILLS_THRESHOLD = 4
@@ -54,13 +56,15 @@ export async function triggerFastCatchForBucket(bucketKey, options = {}) {
         mockJds: options.mockJds || null,
       })
 
-      const uniqueFastJds = deduplicateJds(fastJds)
+      const uniqueFastJds = filterJdsByDomainRelevance(deduplicateJds(fastJds), roleKey)
 
       if (Array.isArray(uniqueFastJds) && uniqueFastJds.length >= MIN_SAMPLE_THRESHOLD) {
         console.log(`[MarketJdJobs] Bucket verification passed (sampleSize >= ${MIN_SAMPLE_THRESHOLD}). Activating version...`)
         console.log(`[MarketJdRetriever] Fast-Catch captured ${uniqueFastJds.length} real JDs. Analyzing dynamically via Gemini Flash...`)
         const analysis = await analyzeJdBatchWithGemini(roleClean, uniqueFastJds, { experienceBucket: expBucket })
-        const discoveredSkills = analysis.discoveredSkills || analysis.marketSkills || []
+        const rawDiscovered = analysis.discoveredSkills || analysis.marketSkills || []
+        const effectiveSample = analysis.sampleSize || uniqueFastJds.length
+        const discoveredSkills = rebalanceMarketProfileSkills(rawDiscovered, effectiveSample)
 
         const fastMarketProfile = {
           bucketKey,

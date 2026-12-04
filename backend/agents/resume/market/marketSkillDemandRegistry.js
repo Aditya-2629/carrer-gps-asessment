@@ -6,6 +6,7 @@
  */
 
 import { assignHeuristicCategory } from './dynamicSkillExtractor.js'
+import { rebalanceMarketProfileSkills } from './marketProfileBuilder.js'
 
 const CATEGORY_MAP = {
   ai_ml: 'AI/ML',
@@ -117,27 +118,13 @@ export function getMarketDemandedSkills(role = 'software-engineer', marketProfil
   }
   if (marketProfile && Array.isArray(marketProfile.skills) && marketProfile.skills.length > 0 && sampleSize >= 8) {
     const totalJds = sampleSize
-    return marketProfile.skills
-      .map((s) => {
-        const skillName = typeof s === 'string' ? s : (s?.name || s?.skill || s?.tool || '')
-        const count = typeof s === 'object' ? (s?.frequency || s?.count || 1) : 1
-        const percentage = typeof s === 'object' && s?.percentage != null
-          ? s.percentage
-          : (s?.frequencyRatio != null ? Math.round(s.frequencyRatio * 100) : Math.min(100, Math.round((count / totalJds) * 100)))
-        const priority = percentage >= 30 ? 'HIGH' : (percentage >= 15 ? 'MEDIUM' : 'LOW')
-        const rawCat = (typeof s === 'object' && s?.category) || assignHeuristicCategory(skillName)
-        const category = CATEGORY_MAP[rawCat] || rawCat
-
-        return {
-          skill: skillName,
-          category,
-          count,
-          percentage,
-          priority,
-        }
-      })
-      .filter((item) => Boolean(item.skill) && item.skill.length >= 2 && !/^(and|the|with|for|you|our|team)$/i.test(item.skill))
-      .sort((a, b) => b.percentage - a.percentage)
+    return rebalanceMarketProfileSkills(marketProfile.skills, totalJds).map((item) => ({
+      skill: item.name,
+      category: item.category,
+      count: item.count,
+      percentage: item.percentage,
+      priority: item.priority,
+    }))
   }
 
   // Fallback to vetted baseline demand for this exact role if dynamic sample is not available

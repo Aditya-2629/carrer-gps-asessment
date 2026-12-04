@@ -130,10 +130,13 @@ export function filterJdsByDomainRelevance(jds = [], roleKey = 'data-analyst') {
     const title = String(j.title || j.positionName || j.jobTitle || '').toLowerCase()
     const desc = String(j.description || j.jobDescription || j.text || j.body || '').toLowerCase()
 
-    // 1. Data Analyst / BI Analyst Domain Guard
-    if (cleanRole.includes('data-analyst') || cleanRole.includes('data analyst') || cleanRole.includes('business-intelligence') || cleanRole.includes('bi-analyst')) {
-      const disqualifiedTitle = /\b(ediscovery|litigation\s+review|paralegal|hplc|wet\s+lab|chemist|chemistry|pipette|clinical\s+lab|specimen|phlebotomist|image\s+annotat\w*|video\s+annotat\w*|data\s+labeling|data\s+annotat\w*|annotation\s+specialist|content\s+review\w*|search\s+engine\s+evaluat\w*|rater|autocad|cmms|hvac|transit\s+plann\w*|bus\s+schedule\w*|soc\s+analyst|cyber\s+threat|security\s+operations|data\s+entry|data\s+reviewer\w*|dataset\s+quality\s+reviewer|ai\s+data\s+review\w*|data\s+collector|data\s+leakage|generalist|staff\s+analyst\s+trainee)\b/i.test(title)
+    // 1. Data Analyst / BI Analyst / AI Analyst Domain Guard
+    if (cleanRole.includes('data-analyst') || cleanRole.includes('data analyst') || cleanRole.includes('ai-analyst') || cleanRole.includes('ai analyst') || cleanRole.includes('business-intelligence') || cleanRole.includes('bi-analyst')) {
+      const disqualifiedTitle = /\b(ediscovery|litigation\s+review|paralegal|hplc|wet\s+lab|chemist|chemistry|pipette|clinical\s+lab|specimen|phlebotomist|image\s+annotat\w*|video\s+annotat\w*|data\s+labeling|data\s+annotat\w*|annotation\s+specialist|content\s+review\w*|search\s+engine\s+evaluat\w*|rater|autocad|cmms|hvac|transit\s+plann\w*|bus\s+schedule\w*|soc\s+analyst|cyber\s+threat|security\s+operations|offensive\s+security|penetration\s+test\w*|pentest\w*|siem|threat\s+hunting|red\s+team|data\s+entry|data\s+reviewer\w*|dataset\s+quality\s+reviewer|ai\s+data\s+review\w*|data\s+collector|data\s+leakage|generalist|staff\s+analyst\s+trainee)\b/i.test(title)
       if (disqualifiedTitle) return false
+
+      const isSecurityMisfit = /\b(offensive\s+security|penetration\s+test(?:ing|er)?|pentest(?:er|ing)?|burp\s+suite|metasploit|siem|soc\s+analyst|red\s+team)\b/i.test(desc) && !/\b(power\s+bi|tableau|sql|analytics|kpi|forecast)\b/i.test(title)
+      if (isSecurityMisfit) return false
 
       const isLegalEdiscovery = /\b(relativityone|concordance|ipro\s+ecapture|equivio|clearwell|summation|ftk|encase|ediscovery)\b/i.test(desc)
       if (isLegalEdiscovery) return false
@@ -150,7 +153,7 @@ export function filterJdsByDomainRelevance(jds = [], roleKey = 'data-analyst') {
 
     // 2. Software Engineer / Developer Domain Guard
     if (cleanRole.includes('software-engineer') || cleanRole.includes('developer')) {
-      const isNonSoftware = /\b(civil|mechanical|structural|plumbing|hvac|chemical|sales\s+engineer|sound\s+engineer)\b/i.test(title)
+      const isNonSoftware = /\b(civil|mechanical|structural|plumbing|hvac|chemical|sales\s+engineer|sound\s+engineer|biology|biologist|wet\s+lab|5g\s+phy|rf\s+engineer)\b/i.test(title)
       if (isNonSoftware) return false
     }
 
