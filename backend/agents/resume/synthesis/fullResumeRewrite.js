@@ -19,6 +19,18 @@ export function normalizeAtsPunctuation(s) {
     : s
 }
 
+export function formatSkillTitleCase(skillStr = '') {
+  if (!skillStr || typeof skillStr !== 'string') return ''
+  const MINOR_WORDS = new Set(['and', 'or', 'of', 'the', 'for', 'in', 'on', 'to', 'with', 'via', 'by'])
+  return skillStr.replace(/[A-Za-z0-9]+/g, (word, offset) => {
+    if (word.length >= 2 && word === word.toUpperCase()) return word
+    if (/[A-Z]/.test(word.slice(1))) return word
+    const low = word.toLowerCase()
+    if (offset > 0 && MINOR_WORDS.has(low)) return low
+    return low.charAt(0).toUpperCase() + low.slice(1)
+  })
+}
+
 export function hasSkillOrSynonym(original = '', skill = '') {
   const orig = normalizeAtsPunctuation(String(original || '')).trim()
   const k = normalizeAtsPunctuation(String(skill || '')).trim()
@@ -136,9 +148,9 @@ STRICT RULES:
    - METRIC RESTRAINT (MAX 1-2 PER BULLET): Never stack 3 or more newly invented numbers/metrics inside a single rewritten bullet. Keep already-quantified bullets intact; upgrade unquantified bullets with 1-2 crisp, believable outcomes.
    - NEVER repeat "100%" across multiple bullets (prefer "zero post-launch defects" or "full end-to-end traceability").
 3. ROLE-AUTHENTIC SKILL WEAVING & SKILLS SECTION SYNC:
-   - PRIORITY 1 — PROVE EXISTING SKILLS ("skillsToProve"): Weave every tool/skill in "skillsToProve" naturally into the most relevant existing Experience or Project bullet so the candidate's Skills section is 100% backed by bullet proof.
-   - PRIORITY 2 — WEAVE RELEVANT MISSING SKILLS ("missingRelevantSkills"): Weave relevant missing skills ONLY into roles/projects where they authentically fit (e.g., AI/LLM/Governance only in AI roles or GenAI projects; Cloud/SQL/Spark/BI in Data/Engineering roles — never force regulatory/AI-act keywords onto unrelated operations or legacy roles). Only create "isNewAdded": true bullets (max 2-3 total) when a critical skill cannot fit naturally into any existing bullet, calibrated strictly to "${verifiedYoe}".
-   - SKILLS SECTION SYNC ("categorizedSkills"): Preserve all valid "existingSkills" grouped into 4-5 clean categories. ONLY add a new skill from "missingRelevantSkills" into "categorizedSkills" if you actually wove that skill into "rewrittenSummary" or at least one bullet — never add ungrounded/orphan skills to "categorizedSkills".
+   - PRIORITY 1 — STRICTLY PROVE ALL EXISTING SKILLS ("skillsToProve") FIRST: Before using any "missingRelevantSkills", weave EVERY tool/skill in "skillsToProve" naturally into its matching existing Experience or Project bullet so the Skills section has near-zero unproven tools on re-upload.
+   - PRIORITY 2 — WEAVE RELEVANT MISSING SKILLS ("missingRelevantSkills"): Only after "skillsToProve" are covered, weave relevant missing skills into roles/projects where they authentically fit (e.g., AI/LLM/Governance only in AI roles or GenAI projects; Cloud/SQL/Spark/BI in Data/Engineering roles — never force regulatory/AI-act keywords onto unrelated operations or legacy roles). Only create "isNewAdded": true bullets (max 2-3 total) when a critical skill cannot fit naturally into any existing bullet, calibrated strictly to "${verifiedYoe}".
+   - SKILLS SECTION SYNC ("categorizedSkills"): Preserve all valid "existingSkills" grouped into 4-5 clean categories with Title Case labels (e.g., "Acceptance Criteria", keeping acronyms like SQL, AWS, NER, ETL, KPI, BI). ONLY add a new skill from "missingRelevantSkills" into "categorizedSkills" if you actually wove that skill into "rewrittenSummary" or at least one bullet — never add ungrounded/orphan skills to "categorizedSkills".
 4. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with strong past-tense verbs (Partnered with, Reviewed, Spearheaded, Automated, Streamlined). Never output "Automate partner with..." or present-tense verbs on past jobs.
 5. ZERO BRACKET PLACEHOLDERS: Never output "[Add metric]", "[ADD: ...]", or "[X%]" inside the rewritten bullet text.
 6. YOE SINGLE SOURCE OF TRUTH: Use "${verifiedYoe}" in rewrittenSummary. NEVER substitute a different years-of-experience number.
@@ -462,10 +474,10 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       ? Object.fromEntries(
           Object.entries(parsed.categorizedSkills)
             .map(([cat, skills]) => {
-              const cleanCat = normalizeAtsPunctuation(String(cat)).trim()
+              const cleanCat = formatSkillTitleCase(normalizeAtsPunctuation(String(cat)).trim())
               const filteredSkills = Array.isArray(skills)
                 ? skills
-                    .map((sk) => normalizeAtsPunctuation(String(sk)).trim())
+                    .map((sk) => formatSkillTitleCase(normalizeAtsPunctuation(String(sk)).trim()))
                     .filter((sk) => sk && (hasSkillOrSynonym(existingSkillsText, sk) || hasSkillOrSynonym(combinedUpdatedText, sk)))
                 : []
               return [cleanCat, filteredSkills]

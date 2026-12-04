@@ -606,6 +606,16 @@ export const KEYWORD_SYNONYMS = {
     'business teams',
     'technical and business stakeholders',
   ],
+  'business intelligence (bi)': ['business intelligence (bi)', 'business intelligence', 'bi', 'power bi', 'tableau', 'looker', 'qlik'],
+  'business intelligence': ['business intelligence', 'business intelligence (bi)', 'bi', 'power bi', 'tableau', 'looker', 'qlik'],
+  'bi': ['bi', 'business intelligence', 'business intelligence (bi)', 'power bi', 'tableau', 'looker', 'qlik'],
+  'agile delivery': ['agile delivery', 'agile delivery models', 'agile methodology', 'agile', 'scrum'],
+  'agile delivery models': ['agile delivery models', 'agile delivery', 'agile methodology', 'agile', 'scrum'],
+  'agile methodology': ['agile methodology', 'agile delivery', 'agile delivery models', 'agile', 'scrum'],
+  'agentic ai': ['agentic ai', 'ai agents', 'ai agent', 'agentic', 'claude', 'autogen', 'langgraph', 'crewai'],
+  'automation': ['automation', 'power automate', 'automated', 'workflow automation', 'rpa'],
+  'aws data services': ['aws data services', 'aws', 'amazon web services', 'glue', 'athena', 'redshift', 's3', 'emr'],
+  'acceptance criteria': ['acceptance criteria', 'uat', 'user acceptance testing', 'user stories', 'test scenarios'],
 }
 
 export const CANONICAL_SYNONYMS = KEYWORD_SYNONYMS
@@ -1184,12 +1194,33 @@ export function computeKeywordAlignment({
   const uniqueSkillsOnly = dedupByLower(skillsOnlyUnverified)
     .filter((s) => !uniqueMatched.some((m) => m.toLowerCase() === s.toLowerCase()))
     .slice(0, 10)
+  const COMPETING_TOOL_FAMILIES = [
+    ['power bi', 'tableau', 'domo', 'domo workflows', 'looker', 'qlik'],
+    ['postgresql', 'mysql', 'sql server', 'snowflake', 'bigquery', 'oracle'],
+    ['claude', 'chatgpt', 'microsoft copilot', 'copilot studio', 'gemini'],
+  ]
+  const suppressedCompetingTools = new Set()
+  if (!isJdProvided) {
+    const provenWorkText = `${expAndProjText}\n${summaryText}`
+    for (const family of COMPETING_TOOL_FAMILIES) {
+      const evidencedCount = family.filter(
+        (tool) => uniqueMatched.some((m) => m.toLowerCase() === tool) || keywordMatchesText(tool, provenWorkText)
+      ).length
+      if (evidencedCount >= 2) {
+        for (const tool of family) {
+          suppressedCompetingTools.add(tool)
+        }
+      }
+    }
+  }
+
   const seenMissing = new Set()
   const dedupedMissingRanked = []
   for (const m of missingMarketSkillsRanked) {
     const canon = canonicalizeSkillName(m.keyword)
     const key = canon.toLowerCase()
     if (!canon || seenMissing.has(key)) continue
+    if (suppressedCompetingTools.has(key)) continue
     if (uniqueMatched.some((x) => x.toLowerCase() === key)) continue
     if (uniqueSkillsOnly.some((x) => x.toLowerCase() === key)) continue
     seenMissing.add(key)
