@@ -406,16 +406,45 @@ export const cleanPlaceholderClause = cleanPlaceholderGraceful
 export function buildRewriteLookup(tailoredBullets = []) {
   const idMap = new Map()
   const exactMap = new Map()
+  const looseMap = new Map()
   const prefixMap = new Map()
 
-  const normalizePrefix = (str, len = 35) => {
-    if (!str) return ''
-    return String(str)
-      .toLowerCase()
+  const normSpaces = (str) =>
+    String(str || '')
+      .replace(/[\u00A0\u202F\u2007]/g, ' ')
+      .replace(/[\u2010\u2011\u2012\u2013\u2014]/g, '-')
+      .replace(/[\u2018\u2019]/g, "'")
+      .replace(/[\u201C\u201D]/g, '"')
       .replace(/^([•\-\*\u2022\u25e6\u2043\u2219]|\*(?!\*))\s*/, '')
       .replace(/\s+/g, ' ')
       .trim()
-      .slice(0, len)
+
+  const normLoose = (str) =>
+    normSpaces(str)
+      .toLowerCase()
+      .replace(/[.,;:!?]+$/g, '')
+      .trim()
+
+  const normalizePrefix = (str, len = 35) => normSpaces(str).toLowerCase().slice(0, len)
+
+  const getBulletIdVariants = (rawId) => {
+    if (!rawId) return []
+    const s = String(rawId).trim()
+    const variants = new Set([s, s.toLowerCase()])
+    const m = s.match(/^(exp|experience|proj|projects)_(\d+)_b(\d+)$/i)
+    if (m) {
+      const sec = m[1].toLowerCase()
+      const idx1 = Number(m[2])
+      const idx2 = Number(m[3])
+      const isExp = sec.startsWith('exp')
+      const shortSec = isExp ? 'exp' : 'proj'
+      const longSec = isExp ? 'experience' : 'projects'
+      variants.add(`${shortSec}_${idx1}_b${idx2}`)
+      variants.add(`${longSec}_${idx1}_b${idx2}`)
+      variants.add(`${shortSec}_${pad(idx1, 3)}_b${pad(idx2, 2)}`)
+      variants.add(`${longSec}_${pad(idx1, 3)}_b${pad(idx2, 2)}`)
+    }
+    return Array.from(variants)
   }
 
   if (Array.isArray(tailoredBullets)) {
@@ -424,16 +453,17 @@ export function buildRewriteLookup(tailoredBullets = []) {
       const id = item.bulletId || item.id
       const origText = item.originalText || item.text || item.original || item.bullet || ''
       const rawRewrite =
+        item.rewritten ||
+        item.rewrittenText ||
+        item.readyToUseRewrite ||
         item.rewriteOption ||
         item.rewrite ||
         item.suggestedRewrite ||
-        item.rewrittenText ||
-        item.readyToUseRewrite ||
         (item.originalText && item.text !== item.originalText ? item.text : null)
 
       if (!rawRewrite || typeof rawRewrite !== 'string') return
 
-      const cleanRw = cleanPlaceholderClause(rawRewrite)
+      const cleanRw = cleanPlaceholderClause(normSpaces(rawRewrite))
       if (!cleanRw) return
 
       const hadPlaceholder = PLACEHOLDER_REGEX.test(rawRewrite)
@@ -445,11 +475,15 @@ export function buildRewriteLookup(tailoredBullets = []) {
       }
 
       if (id) {
-        idMap.set(String(id), entry)
+        for (const v of getBulletIdVariants(id)) {
+          idMap.set(v, entry)
+        }
       }
       if (origText && typeof origText === 'string') {
-        const normExact = origText.toLowerCase().trim()
+        const normExact = normSpaces(origText).toLowerCase()
         exactMap.set(normExact, entry)
+        const loose = normLoose(origText)
+        if (loose) looseMap.set(loose, entry)
         const pfx = normalizePrefix(origText, 35)
         if (pfx.length >= 10) {
           prefixMap.set(pfx, entry)
@@ -460,13 +494,19 @@ export function buildRewriteLookup(tailoredBullets = []) {
 
   return {
     findRewrite(bulletId, rawText) {
-      if (bulletId && idMap.has(String(bulletId))) {
-        return idMap.get(String(bulletId))
+      if (bulletId) {
+        for (const v of getBulletIdVariants(bulletId)) {
+          if (idMap.has(v)) return idMap.get(v)
+        }
       }
       if (rawText && typeof rawText === 'string') {
-        const normExact = rawText.toLowerCase().trim()
+        const normExact = normSpaces(rawText).toLowerCase()
         if (exactMap.has(normExact)) {
           return exactMap.get(normExact)
+        }
+        const loose = normLoose(rawText)
+        if (loose && looseMap.has(loose)) {
+          return looseMap.get(loose)
         }
         const pfx = normalizePrefix(rawText, 35)
         if (pfx.length >= 10 && prefixMap.has(pfx)) {
@@ -820,10 +860,13 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
     const isCurrent = exp.isCurrent === true || /present|current|now/i.test(exp.endDate || '') || /present|current|now/i.test(exp.dates || '') || /present|current|now/i.test(exp.duration || '')
 
     const cleanBullets = []
-    ;(exp.bullets || []).forEach((b) => {
+    ;(exp.bullets || []).forEach((b, bIdx) => {
       const origText = typeof b === 'string' ? b : b?.text || ''
-      const bId = (typeof b === 'object' && b?.id) ? b.id : `exp_${pad(expIdx + 1, 3)}_b01`
-      const rewriteEntry = rewriteLookup.findRewrite(bId, origText)
+      const bId = (typeof b === 'object' && b?.id) ? b.id : `experience_${expIdx}_b${bIdx}`
+      const rewriteEntry =
+        rewriteLookup.findRewrite(bId, origText) ||
+        rewriteLookup.findRewrite(`experience_${expIdx}_b${bIdx}`, origText) ||
+        rewriteLookup.findRewrite(`exp_${pad(expIdx + 1, 3)}_b${pad(bIdx + 1, 2)}`, origText)
       let candidateText = origText
 
       if (rewriteEntry) {
@@ -993,10 +1036,13 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
     }
 
     const cleanBullets = []
-    ;(p.bullets || []).forEach((pb) => {
+    ;(p.bullets || []).forEach((pb, pbIdx) => {
       const origText = typeof pb === 'string' ? pb : pb?.text || ''
-      const pbId = (typeof pb === 'object' && pb?.id) ? pb.id : `proj_${pad(pIdx + 1, 3)}_b01`
-      const rewriteEntry = rewriteLookup.findRewrite(pbId, origText)
+      const pbId = (typeof pb === 'object' && pb?.id) ? pb.id : `projects_${pIdx}_b${pbIdx}`
+      const rewriteEntry =
+        rewriteLookup.findRewrite(pbId, origText) ||
+        rewriteLookup.findRewrite(`projects_${pIdx}_b${pbIdx}`, origText) ||
+        rewriteLookup.findRewrite(`proj_${pad(pIdx + 1, 3)}_b${pad(pbIdx + 1, 2)}`, origText)
       let candidateText = origText
 
       if (rewriteEntry) {

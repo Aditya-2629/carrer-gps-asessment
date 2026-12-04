@@ -633,7 +633,17 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
             s = s.replace(/\)+$/, '')
           }
         }
-        return s.trim()
+        const formatSkillTitleCase = (skillStr) => {
+          const MINOR_WORDS = new Set(['and', 'or', 'of', 'the', 'for', 'in', 'on', 'to', 'with', 'via', 'by'])
+          return skillStr.replace(/[A-Za-z0-9]+/g, (word, offset) => {
+            if (word.length >= 2 && word === word.toUpperCase()) return word
+            if (/[A-Z]/.test(word.slice(1))) return word
+            const low = word.toLowerCase()
+            if (offset > 0 && MINOR_WORDS.has(low)) return low
+            return low.charAt(0).toUpperCase() + low.slice(1)
+          })
+        }
+        return formatSkillTitleCase(s.trim())
       }).filter(Boolean)
 
       const seen = new Set()

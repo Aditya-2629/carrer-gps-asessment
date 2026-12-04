@@ -36,6 +36,10 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
   const fixText = (txt, label) => {
     if (!txt || typeof txt !== 'string') return txt
     let out = normalizeAtsPunctuation(txt)
+    if (/^Prototype\b\s+/i.test(out)) {
+      out = out.replace(/^Prototype\b\s+/i, 'Prototyped ')
+      issuesFixed.push(`${label}: fixed bare 'Prototype' to past-tense 'Prototyped'`)
+    }
     for (const [re, rep] of STEMMED_TYPO_FIXES) {
       if (re.test(out)) {
         out = out.replace(re, rep)
@@ -163,8 +167,9 @@ Actively rewrite ANY flagged or defective bullet that:
 1. Uses enterprise $M revenue/investment, TB scale, or multi-million users on a "projects" bullet or IC analyst bullet where "original" had no $/scale.
 2. Stacks 3+ newly invented metrics in one bullet (trim to the 1-2 strongest, most realistic outcomes).
 3. Forces a domain-mismatched skill into an unrelated role (reframe or strip the forced skill if it hurts recruiter credibility).
-4. Has any grammar, stemmed typo (Examin, Replac, Compar), broken verb (Automate partner, Review on past roles), AI cliché, repeated "100%", or ${verifiedYoe} mismatch.
-5. Check that "categorizedSkills" has NO duplicate synonyms and NO newly added skill that isn't backed by at least one bullet or the summary (note any issues in "issuesFixed").
+4. Has any grammar, stemmed typo (Examin, Replac, Compar), broken verb (Automate partner, Review on past roles, bare "Prototype " at bullet start, or mixed present/past tense within the same role), AI cliché, repeated "100%", or ${verifiedYoe} mismatch.
+5. Preserve Original Tech Stack: Verify NO technical tool, model, or framework present in "original" (e.g. Python, Med-PaLM, RAG, FAISS) was deleted in "rewritten" — restore any dropped original tool.
+6. Check that "categorizedSkills" has NO duplicate synonyms and NO newly added skill that isn't backed by at least one bullet or the summary (note any issues in "issuesFixed").
 
 Return ONLY valid JSON:
 {
