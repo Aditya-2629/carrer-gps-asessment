@@ -151,12 +151,14 @@ STRICT RULES:
    - PRIORITY 1 — STRICTLY PROVE ALL EXISTING SKILLS ("skillsToProve") FIRST: Before using any "missingRelevantSkills", weave EVERY tool/skill in "skillsToProve" naturally into its matching existing Experience or Project bullet so the Skills section has near-zero unproven tools on re-upload.
    - PRIORITY 2 — WEAVE RELEVANT MISSING SKILLS ("missingRelevantSkills"): Only after "skillsToProve" are covered, weave relevant missing skills into roles/projects where they authentically fit.
      * STRICT CONTEXT ISOLATION: NEVER reference a personal/academic "projects" architecture (e.g., "RAG pipeline") inside an unrelated "experience" company bullet, and NEVER inject mismatched coding-CLI/low-code tools ("Claude Code", "Copilot Studio") into an unrelated academic ML project (e.g., "Med-PaLM").
-     * ROLE BULLET CAP: Only create "isNewAdded": true bullets (MAX 2 total across the entire resume, preferring roles with < 7 bullets, and NEVER pushing any single experience role above 8 bullets total) when a critical skill cannot fit naturally into any existing bullet, calibrated strictly to "${verifiedYoe}".
+     * ROLE BULLET CAP & EVEN PLACEMENT: Only create "isNewAdded": true bullets (MAX 2 total across the entire resume, MAX 1 PER ROLE OR PROJECT, preferring roles with < 7 bullets, and NEVER pushing any single experience role above 8 bullets total) when a critical skill cannot fit naturally into any existing bullet, calibrated strictly to "${verifiedYoe}".
+     * MAX 1 NEW ADDED BULLET PER ROLE/PROJECT: Never stack multiple "isNewAdded" bullets onto the first/latest job ("experience_0"). Spread them across whichever "experience" role or "projects" entry genuinely fits that skill (e.g., BI/SQL/Data tools on an analytics role; GenAI/LLM/RAG tools on an AI role or AI project).
+     * For every "isNewAdded": true bullet, ALWAYS set "section" ("experience" or "projects"), exact "company" (matching the input role's company or project title), and a scoped "bulletId" (e.g., "experience_1_new_1" or "projects_0_new_1").
    - SKILLS SECTION SYNC ("categorizedSkills"): Preserve all valid "existingSkills" grouped into 4-5 clean categories with Title Case labels (e.g., "Acceptance Criteria", keeping acronyms like SQL, AWS, NER, ETL, KPI, BI). ONLY add a new skill from "missingRelevantSkills" into "categorizedSkills" if that exact skill actually appears in "rewrittenSummary" or at least one bullet — never add ungrounded/orphan skills to "categorizedSkills".
 4. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with strong past-tense verbs (Partnered with, Reviewed, Spearheaded, Automated, Streamlined). For isCurrentRole=true, enforce ONE consistent verb tense across ALL bullets in that role (do NOT mix present-tense Apply/Automate with past-tense Defined/Implemented/Leveraged in the same role).
 5. ZERO BRACKET PLACEHOLDERS: Never output "[Add metric]", "[ADD: ...]", or "[X%]" inside the rewritten bullet text.
 6. YOE SINGLE SOURCE OF TRUTH & TONE: Use "${verifiedYoe}" in rewrittenSummary. NEVER substitute a different years-of-experience number. When "${verifiedYoe}" is under 5 years, NEVER use "Expert in" or "Mastery of" — use "Skilled in", "Hands-on with", or "Experienced in".
-7. 100% COVERAGE OF HURTING / UNQUANTIFIED BULLETS (NEVER OMIT OR LEAVE UNCHANGED): Return an entry in "bullets" for EVERY bulletId provided (especially every unquantified/weak bullet), plus up to 3 "isNewAdded": true bullets. For existing bullets use the exact input "bulletId"; for new bullets use "<rolePrefix>_new_1". Do NOT echo "original", "roleTitle", or "company" in JSON. Whenever "addedMetrics" or "addedKeywords" is non-empty, "rewritten" MUST contain the full updated bullet text (never null/empty, never identical to original).
+7. 100% COVERAGE OF HURTING / UNQUANTIFIED BULLETS (NEVER OMIT OR LEAVE UNCHANGED): Return an entry in "bullets" for EVERY bulletId provided (especially every unquantified/weak bullet), plus up to 2 "isNewAdded": true bullets (max 1 per role/project). For existing bullets use the exact input "bulletId"; for new bullets use a scoped "bulletId" (e.g. "experience_1_new_1" or "projects_0_new_1") along with "section" and exact "company". For existing bullets, do NOT echo "original", "roleTitle", or "company" in JSON. Whenever "addedMetrics" or "addedKeywords" is non-empty, "rewritten" MUST contain the full updated bullet text (never null/empty, never identical to original).
 8. SPOTLIGHT WHAT CHANGED: For each bullet, populate:
    - "isNewAdded": boolean (false for rewritten existing bullets, true for newly created skill-coverage bullets)
    - "addedMetrics": ONLY numeric measures WITH an explicit unit (%, $, hours, days, records, defects, dashboards, pipelines — e.g. ["40+ UAT defects", "3 release cycles", "28% faster"]) or []. NEVER output bare numbers like "1" or "2", and NEVER put skill/methodology phrases here.
@@ -466,7 +468,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       return clean
     })
 
-    // Enforce max 2 isNewAdded bullets across resume and never push any experience role above 8 bullets total
+    // Enforce max 2 isNewAdded bullets across resume, max 1 per role/project, and never push any experience role above 8 bullets total
     const roleBulletCounts = new Map()
     for (const item of bulletItems) {
       if (item.section === 'experience') {
@@ -475,13 +477,19 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       }
     }
     let keptNewAddedCount = 0
+    const newAddedTargets = new Set()
     bullets = bullets.filter((clean) => {
       if (!clean.isNewAdded) return true
       if (keptNewAddedCount >= 2) return false
       const roleKey = String(clean.company || clean.roleTitle || '').toLowerCase()
-      const curCount = roleBulletCounts.get(roleKey) || 0
-      if (curCount >= 8) return false
-      roleBulletCounts.set(roleKey, curCount + 1)
+      const targetKey = `${clean.section || 'experience'}:${roleKey || clean.bulletId}`
+      if (newAddedTargets.has(targetKey)) return false
+      if ((clean.section || 'experience') === 'experience') {
+        const curCount = roleBulletCounts.get(roleKey) || 0
+        if (curCount >= 8) return false
+        roleBulletCounts.set(roleKey, curCount + 1)
+      }
+      newAddedTargets.add(targetKey)
       keptNewAddedCount += 1
       return true
     })

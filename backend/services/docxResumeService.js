@@ -736,19 +736,58 @@ export async function buildAtsTailoredDocx(canonicalResume = {}, tailoredBullets
     jdKeywords
   )
 
-  // Append any NEW ADDED bullets generated for missing skills onto their matching role
+  // Append any NEW ADDED bullets generated for missing skills onto their matching role or project (max 1 per target on fallback)
   const newAddedBullets = (Array.isArray(tailoredBullets) ? tailoredBullets : []).filter(
     (b) => b?.isNewAdded && (b.rewrittenText || b.rewritten || b.rewrite || b.readyToUseRewrite)
   )
-  if (newAddedBullets.length > 0 && Array.isArray(sanitizedResume.experiences) && sanitizedResume.experiences.length > 0) {
+  const experiences = Array.isArray(sanitizedResume.experiences) ? sanitizedResume.experiences : []
+  const projects = Array.isArray(sanitizedResume.projects) ? sanitizedResume.projects : []
+  if (newAddedBullets.length > 0 && (experiences.length > 0 || projects.length > 0)) {
+    const usedTargets = new Set()
+    const matchText = (a, b) => Boolean(a && b && (a.includes(b) || b.includes(a)))
+
     for (const nb of newAddedBullets) {
       const nbText = (nb.rewrittenText || nb.rewritten || nb.rewrite || nb.readyToUseRewrite).trim()
-      const targetExp = sanitizedResume.experiences.find(
-        (e) => nb.company && e.company && e.company.toLowerCase().includes(String(nb.company).toLowerCase())
-      ) || sanitizedResume.experiences[0]
-      targetExp.bullets = Array.isArray(targetExp.bullets) ? targetExp.bullets : []
-      if (!targetExp.bullets.some((eb) => (typeof eb === 'string' ? eb : eb?.text || '').toLowerCase() === nbText.toLowerCase())) {
-        targetExp.bullets.push(nbText)
+      const bId = String(nb.bulletId || '').trim()
+      const projIdMatch = /^(?:proj|projects)_(\d+)/i.exec(bId)
+      const expIdMatch = /^(?:exp|experience)_(\d+)/i.exec(bId)
+      const nbCompany = String(nb.company || nb.projectTitle || nb.projectName || '').trim().toLowerCase()
+      const isProjectSection =
+        nb.section === 'projects' ||
+        Boolean(projIdMatch) ||
+        (!expIdMatch && nbCompany && projects.some((p) => matchText(String(p?.title || p?.name || '').toLowerCase(), nbCompany)))
+
+      let target = null
+      if (projIdMatch && projects[Number(projIdMatch[1])]) {
+        target = projects[Number(projIdMatch[1])]
+      } else if (expIdMatch && experiences[Number(expIdMatch[1])]) {
+        target = experiences[Number(expIdMatch[1])]
+      } else if (isProjectSection && nbCompany) {
+        target = projects.find((p) => matchText(String(p?.title || p?.name || '').toLowerCase(), nbCompany)) || null
+      } else if (nbCompany) {
+        target = experiences.find((e) => matchText(String(e?.company || '').toLowerCase(), nbCompany)) || null
+      }
+
+      if (!target) {
+        const pool = isProjectSection && projects.length > 0
+          ? projects
+          : (experiences.length > 0 ? experiences : projects)
+        const sortedPool = [...pool].sort((a, b) => {
+          const usedDiff = (usedTargets.has(a) ? 1 : 0) - (usedTargets.has(b) ? 1 : 0)
+          if (usedDiff !== 0) return usedDiff
+          const aLen = Array.isArray(a?.bullets) ? a.bullets.length : 0
+          const bLen = Array.isArray(b?.bullets) ? b.bullets.length : 0
+          return aLen - bLen
+        })
+        target = sortedPool[0] || null
+      }
+
+      if (target) {
+        target.bullets = Array.isArray(target.bullets) ? target.bullets : []
+        if (!target.bullets.some((eb) => (typeof eb === 'string' ? eb : eb?.text || '').toLowerCase() === nbText.toLowerCase())) {
+          target.bullets.push(nbText)
+          usedTargets.add(target)
+        }
       }
     }
   }
