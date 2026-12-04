@@ -278,6 +278,15 @@ console.table(trace)
 // Strict Assertions across Steps 1-6
 assert.ok(step1Qa.bullets.length >= 20)
 assert.ok(countMetrics(scorecard.bulletAudit) >= 15, 'Step 2 withMetrics must be >= 15')
+
+// Zero duplicate bullets across experiences & projects in DOCX sanitization
+const { sanitizeAndValidateResume } = await import('../services/resumeValidator.js')
+const { sanitizedResume } = sanitizeAndValidateResume(sahilResume, scorecard.bulletAudit)
+const renderedBulletTexts = [
+  ...(sanitizedResume.experiences || []).flatMap((e) => (e.bullets || []).map((b) => (typeof b === 'string' ? b : b?.text || '').trim().toLowerCase())),
+  ...(sanitizedResume.projects || []).flatMap((p) => (p.bullets || []).map((b) => (typeof b === 'string' ? b : b?.text || '').trim().toLowerCase())),
+].filter(Boolean)
+assert.equal(new Set(renderedBulletTexts).size, renderedBulletTexts.length, 'Expected zero duplicate bullets across experiences and projects')
 assert.ok(countKeywords(scorecard.bulletAudit) >= 15, 'Step 2 withKeywords must be >= 15')
 assert.ok(countMetrics(assembledReport.bulletRewrites) >= 15, 'Step 3 withMetrics must be >= 15')
 assert.ok(countMetrics(normalized.bulletRewrites) >= 15, 'Step 5 withMetrics must be >= 15')

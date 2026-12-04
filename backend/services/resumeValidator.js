@@ -405,9 +405,7 @@ export const cleanPlaceholderClause = cleanPlaceholderGraceful
  */
 export function buildRewriteLookup(tailoredBullets = []) {
   const idMap = new Map()
-  const exactMap = new Map()
-  const looseMap = new Map()
-  const prefixMap = new Map()
+  const entriesByLoose = new Map()
 
   const normSpaces = (str) =>
     String(str || '')
@@ -425,8 +423,6 @@ export function buildRewriteLookup(tailoredBullets = []) {
       .replace(/[.,;:!?]+$/g, '')
       .trim()
 
-  const normalizePrefix = (str, len = 35) => normSpaces(str).toLowerCase().slice(0, len)
-
   const getBulletIdVariants = (rawId) => {
     if (!rawId) return []
     const s = String(rawId).trim()
@@ -434,21 +430,27 @@ export function buildRewriteLookup(tailoredBullets = []) {
     const m = s.match(/^(exp|experience|proj|projects)_(\d+)_b(\d+)$/i)
     if (m) {
       const sec = m[1].toLowerCase()
-      const idx1 = Number(m[2])
-      const idx2 = Number(m[3])
+      const rawIdx1 = m[2]
+      const rawIdx2 = m[3]
       const isExp = sec.startsWith('exp')
       const shortSec = isExp ? 'exp' : 'proj'
       const longSec = isExp ? 'experience' : 'projects'
-      variants.add(`${shortSec}_${idx1}_b${idx2}`)
-      variants.add(`${longSec}_${idx1}_b${idx2}`)
-      variants.add(`${shortSec}_${pad(idx1, 3)}_b${pad(idx2, 2)}`)
-      variants.add(`${longSec}_${pad(idx1, 3)}_b${pad(idx2, 2)}`)
+      // Keep padded (1-indexed: exp_001_b02) and unpadded (0-indexed: experience_1_b2) strictly separate!
+      variants.add(`${shortSec}_${rawIdx1}_b${rawIdx2}`)
+      variants.add(`${longSec}_${rawIdx1}_b${rawIdx2}`)
     }
     return Array.from(variants)
   }
 
+  const companyMatches = (entryCompany, targetCompany) => {
+    const ec = normLoose(entryCompany)
+    const tc = normLoose(targetCompany)
+    if (!ec || !tc) return true
+    return ec === tc || ec.includes(tc) || tc.includes(ec)
+  }
+
   if (Array.isArray(tailoredBullets)) {
-    tailoredBullets.forEach((item) => {
+    tailoredBullets.forEach((item, idx) => {
       if (!item) return
       const id = item.bulletId || item.id
       const origText = item.originalText || item.text || item.original || item.bullet || ''
@@ -467,50 +469,69 @@ export function buildRewriteLookup(tailoredBullets = []) {
       if (!cleanRw) return
 
       const hadPlaceholder = PLACEHOLDER_REGEX.test(rawRewrite)
+      const inferredSection = item.section || (id && /^proj/i.test(String(id)) ? 'projects' : (id && /^exp/i.test(String(id)) ? 'experience' : ''))
       const entry = {
+        _uid: id ? `id:${String(id)}` : `idx:${idx}`,
         text: cleanRw,
+        normRw: normLoose(cleanRw),
         hadPlaceholder,
         raw: rawRewrite,
+        section: inferredSection,
+        company: String(item.company || '').trim(),
         addedMetrics: Array.isArray(item.addedMetrics) ? item.addedMetrics : [],
       }
 
       if (id) {
         for (const v of getBulletIdVariants(id)) {
-          idMap.set(v, entry)
+          if (!idMap.has(v)) idMap.set(v, entry)
         }
       }
       if (origText && typeof origText === 'string') {
-        const normExact = normSpaces(origText).toLowerCase()
-        exactMap.set(normExact, entry)
         const loose = normLoose(origText)
-        if (loose) looseMap.set(loose, entry)
-        const pfx = normalizePrefix(origText, 35)
-        if (pfx.length >= 10) {
-          prefixMap.set(pfx, entry)
+        if (loose.length >= 20) {
+          const list = entriesByLoose.get(loose) || []
+          list.push(entry)
+          entriesByLoose.set(loose, list)
         }
       }
     })
   }
 
+  const usedRewriteIds = new Set()
+  const usedRewrittenTexts = new Set()
+
+  const tryClaim = (entry) => {
+    if (!entry) return null
+    if (usedRewriteIds.has(entry._uid)) return null
+    if (entry.normRw && usedRewrittenTexts.has(entry.normRw)) return null
+    usedRewriteIds.add(entry._uid)
+    if (entry.normRw) usedRewrittenTexts.add(entry.normRw)
+    return entry
+  }
+
   return {
-    findRewrite(bulletId, rawText) {
-      if (bulletId) {
-        for (const v of getBulletIdVariants(bulletId)) {
-          if (idMap.has(v)) return idMap.get(v)
+    findRewrite(bulletIds, rawText, { section = '', company = '' } = {}) {
+      const ids = Array.isArray(bulletIds) ? bulletIds : [bulletIds]
+      for (const bid of ids) {
+        if (!bid) continue
+        for (const v of getBulletIdVariants(bid)) {
+          const hit = idMap.get(v)
+          if (hit && (!section || !hit.section || hit.section === section)) {
+            const claimed = tryClaim(hit)
+            if (claimed) return claimed
+          }
         }
       }
       if (rawText && typeof rawText === 'string') {
-        const normExact = normSpaces(rawText).toLowerCase()
-        if (exactMap.has(normExact)) {
-          return exactMap.get(normExact)
-        }
         const loose = normLoose(rawText)
-        if (loose && looseMap.has(loose)) {
-          return looseMap.get(loose)
-        }
-        const pfx = normalizePrefix(rawText, 35)
-        if (pfx.length >= 10 && prefixMap.has(pfx)) {
-          return prefixMap.get(pfx)
+        if (loose.length >= 20 && entriesByLoose.has(loose)) {
+          const candidates = entriesByLoose.get(loose)
+          for (const hit of candidates) {
+            if (section && hit.section && hit.section !== section) continue
+            if (!companyMatches(hit.company, company)) continue
+            const claimed = tryClaim(hit)
+            if (claimed) return claimed
+          }
         }
       }
       return null
@@ -863,10 +884,11 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
     ;(exp.bullets || []).forEach((b, bIdx) => {
       const origText = typeof b === 'string' ? b : b?.text || ''
       const bId = (typeof b === 'object' && b?.id) ? b.id : `experience_${expIdx}_b${bIdx}`
-      const rewriteEntry =
-        rewriteLookup.findRewrite(bId, origText) ||
-        rewriteLookup.findRewrite(`experience_${expIdx}_b${bIdx}`, origText) ||
-        rewriteLookup.findRewrite(`exp_${pad(expIdx + 1, 3)}_b${pad(bIdx + 1, 2)}`, origText)
+      const rewriteEntry = rewriteLookup.findRewrite(
+        [bId, `experience_${expIdx}_b${bIdx}`, `exp_${pad(expIdx + 1, 3)}_b${pad(bIdx + 1, 2)}`],
+        origText,
+        { section: 'experience', company }
+      )
       let candidateText = origText
 
       if (rewriteEntry) {
@@ -1039,10 +1061,11 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
     ;(p.bullets || []).forEach((pb, pbIdx) => {
       const origText = typeof pb === 'string' ? pb : pb?.text || ''
       const pbId = (typeof pb === 'object' && pb?.id) ? pb.id : `projects_${pIdx}_b${pbIdx}`
-      const rewriteEntry =
-        rewriteLookup.findRewrite(pbId, origText) ||
-        rewriteLookup.findRewrite(`projects_${pIdx}_b${pbIdx}`, origText) ||
-        rewriteLookup.findRewrite(`proj_${pad(pIdx + 1, 3)}_b${pad(pbIdx + 1, 2)}`, origText)
+      const rewriteEntry = rewriteLookup.findRewrite(
+        [pbId, `projects_${pIdx}_b${pbIdx}`, `proj_${pad(pIdx + 1, 3)}_b${pad(pbIdx + 1, 2)}`],
+        origText,
+        { section: 'projects', company: title }
+      )
       let candidateText = origText
 
       if (rewriteEntry) {
