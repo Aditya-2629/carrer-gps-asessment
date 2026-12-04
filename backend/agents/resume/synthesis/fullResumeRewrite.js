@@ -151,7 +151,7 @@ STRICT RULES:
    - PRIORITY 1 — STRICTLY PROVE ALL EXISTING SKILLS ("skillsToProve") FIRST: Before using any "missingRelevantSkills", weave EVERY tool/skill in "skillsToProve" naturally into its matching existing Experience or Project bullet so the Skills section has near-zero unproven tools on re-upload.
    - PRIORITY 2 — WEAVE RELEVANT MISSING SKILLS ("missingRelevantSkills"): Only after "skillsToProve" are covered, weave relevant missing skills into roles/projects where they authentically fit.
      * STRICT CONTEXT ISOLATION: NEVER reference a personal/academic "projects" architecture (e.g., "RAG pipeline") inside an unrelated "experience" company bullet, and NEVER inject mismatched coding-CLI/low-code tools ("Claude Code", "Copilot Studio") into an unrelated academic ML project (e.g., "Med-PaLM").
-     * ROLE BULLET CAP & EVEN PLACEMENT: Only create "isNewAdded": true bullets (MAX 2 total across the entire resume, MAX 1 PER ROLE OR PROJECT, preferring roles with < 7 bullets, and NEVER pushing any single experience role above 8 bullets total) when a critical skill cannot fit naturally into any existing bullet, calibrated strictly to "${verifiedYoe}".
+     * ROLE BULLET CAP & EVEN PLACEMENT: Only create "isNewAdded": true bullets (MAX 2 total across the entire resume, MAX 1 PER ROLE OR PROJECT, preferring roles with < 7 bullets, and NEVER pushing any single experience role above 8 bullets total) when a critical skill cannot fit naturally into any existing bullet, calibrated strictly to "${verifiedYoe}". When hurting/unquantified bullets are few (< 5) and "skillsToProve" or "missingRelevantSkills" still have high-priority unproven tools (e.g., Data Governance, ServiceNow, ETL / ELT), proactively generate 1-2 "isNewAdded": true bullets spread across roles/projects with < 8 bullets (max 1 per role/project).
      * MAX 1 NEW ADDED BULLET PER ROLE/PROJECT: Never stack multiple "isNewAdded" bullets onto the first/latest job ("experience_0"). Spread them across whichever "experience" role or "projects" entry genuinely fits that skill (e.g., BI/SQL/Data tools on an analytics role; GenAI/LLM/RAG tools on an AI role or AI project).
      * For every "isNewAdded": true bullet, ALWAYS set "section" ("experience" or "projects"), exact "company" (matching the input role's company or project title), and a scoped "bulletId" (e.g., "experience_1_new_1" or "projects_0_new_1").
    - SKILLS SECTION SYNC ("categorizedSkills"): Preserve all valid "existingSkills" grouped into 4-5 clean categories with Title Case labels (e.g., "Acceptance Criteria", keeping acronyms like SQL, AWS, NER, ETL, KPI, BI). ONLY add a new skill from "missingRelevantSkills" into "categorizedSkills" if that exact skill actually appears in "rewrittenSummary" or at least one bullet — never add ungrounded/orphan skills to "categorizedSkills".
@@ -333,7 +333,9 @@ export async function runFullResumeRewritePass({
         addedKeywords = [...new Set([...rawKeywords, ...movedToKeywords])]
       }
       const rwLow = rewritten.toLowerCase()
-      addedKeywords = addedKeywords.filter((k) => rwLow.includes(String(k).toLowerCase()) && !hasSkillOrSynonym(original, k))
+      addedKeywords = addedKeywords.filter(
+        (k) => !/^\d[\d,.+%$]*\+?$/.test(String(k || '').trim()) && rwLow.includes(String(k).toLowerCase()) && !hasSkillOrSynonym(original, k)
+      )
       addedMetrics = addedMetrics.filter((m) => rwLow.includes(String(m).toLowerCase())).slice(0, 2)
       const focusNote = String(
         b.focusNote || b.whyItWorks || 'Upgraded into crisp past-tense STAR format with domain-authentic impact.'
@@ -460,7 +462,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       } else {
         const rwLow = rwText.toLowerCase()
         clean.addedKeywords = (clean.addedKeywords || []).filter(
-          (k) => rwLow.includes(String(k).toLowerCase()) && (clean.isNewAdded || !hasSkillOrSynonym(clean.original, k))
+          (k) => !/^\d[\d,.+%$]*\+?$/.test(String(k || '').trim()) && rwLow.includes(String(k).toLowerCase()) && (clean.isNewAdded || !hasSkillOrSynonym(clean.original, k))
         )
         clean.addedMetrics = (clean.addedMetrics || []).filter((m) => rwLow.includes(String(m).toLowerCase())).slice(0, 2)
         if (clean.addedMetrics.length === 0) clean.metricNote = null

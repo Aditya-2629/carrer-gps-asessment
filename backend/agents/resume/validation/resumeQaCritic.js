@@ -52,7 +52,7 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
         issuesFixed.push(`${label}: humanized AI buzzword`)
       }
     }
-    return out.replace(/\s{2,}/g, ' ').trim()
+    return out.replace(/(\d)\s+%/g, '$1%').replace(/\s{2,}/g, ' ').trim()
   }
 
   let fixedSummary = fixText(summary, 'summary')
