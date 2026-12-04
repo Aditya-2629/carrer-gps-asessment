@@ -71,6 +71,7 @@ export function buildFullResumeRewritePrompt({
   targetRole = 'Professional',
   detectedDomain = 'General',
   verifiedYoe = '5+ years',
+  skillsToProve = [],
   priorityMissingSkills = [],
   unprovenSkillsInResume = [],
   missingRelevantSkills = [],
@@ -110,13 +111,15 @@ export function buildFullResumeRewritePrompt({
 
   const rawSkills = Array.isArray(canonicalResume?.skills) ? canonicalResume.skills : []
 
-  const effectivePriorityMissing = Array.isArray(priorityMissingSkills) && priorityMissingSkills.length > 0
-    ? priorityMissingSkills
-    : (Array.isArray(missingRelevantSkills) ? missingRelevantSkills : [])
-  const effectiveUnproven = Array.isArray(unprovenSkillsInResume) ? unprovenSkillsInResume : []
+  const effectiveMissing = Array.isArray(missingRelevantSkills) && missingRelevantSkills.length > 0
+    ? missingRelevantSkills
+    : (Array.isArray(priorityMissingSkills) ? priorityMissingSkills : [])
+  const effectiveSkillsToProve = Array.isArray(skillsToProve) && skillsToProve.length > 0
+    ? skillsToProve
+    : (Array.isArray(unprovenSkillsInResume) ? unprovenSkillsInResume : [])
   const requiredBulletWeavingChecklist = Array.from(new Set([
-    ...effectivePriorityMissing,
-    ...effectiveUnproven,
+    ...effectiveSkillsToProve,
+    ...effectiveMissing,
   ].map((s) => String(s || '').trim()).filter(Boolean))).slice(0, 15)
 
   const systemPrompt = `You are an elite executive resume writer and domain specialist.
@@ -132,11 +135,10 @@ STRICT RULES:
      * If section === "experience" for IC / Analyst / Engineer roles: Focus on effort/time saved, SLA/turnaround days, defect/ticket/record volume, or forecast/reporting accuracy. NEVER attribute $M company revenue or P&L impact to an IC bullet unless $ is already in original.
    - METRIC RESTRAINT (MAX 1-2 PER BULLET): Never stack 3 or more newly invented numbers/metrics inside a single rewritten bullet. Keep already-quantified bullets intact; upgrade unquantified bullets with 1-2 crisp, believable outcomes.
    - NEVER repeat "100%" across multiple bullets (prefer "zero post-launch defects" or "full end-to-end traceability").
-3. ROLE-AUTHENTIC SKILL WEAVING & YOE-CALIBRATED NEW ADDED BULLETS:
-   - Match each skill from "missingRelevantSkills" / "requiredBulletWeavingChecklist" ONLY to the role or project where it genuinely belongs (e.g., data/BI/cloud tools into data/reporting bullets; AI/LLM/governance skills into AI/GenAI roles or projects — never force regulatory/AI-act keywords onto unrelated operations or legacy roles).
-   - Prioritize weaving skills the candidate already listed in "existingSkills" ("unprovenSkillsInResume") but hasn't proven in bullets yet.
-   - If a critical skill cannot fit naturally into an existing bullet, add up to 3 clean, grounded NEW bullets ("isNewAdded": true) tied to that role's real context, calibrated strictly to "${verifiedYoe}" (never overclaim executive governance for 2-4 YOE roles).
-   - Place remaining relevant supporting skills cleanly into "categorizedSkills" and reflect core competencies naturally in "rewrittenSummary".
+3. ROLE-AUTHENTIC SKILL WEAVING & SKILLS SECTION SYNC:
+   - PRIORITY 1 — PROVE EXISTING SKILLS ("skillsToProve"): Weave every tool/skill in "skillsToProve" naturally into the most relevant existing Experience or Project bullet so the candidate's Skills section is 100% backed by bullet proof.
+   - PRIORITY 2 — WEAVE RELEVANT MISSING SKILLS ("missingRelevantSkills"): Weave relevant missing skills ONLY into roles/projects where they authentically fit (e.g., AI/LLM/Governance only in AI roles or GenAI projects; Cloud/SQL/Spark/BI in Data/Engineering roles — never force regulatory/AI-act keywords onto unrelated operations or legacy roles). Only create "isNewAdded": true bullets (max 2-3 total) when a critical skill cannot fit naturally into any existing bullet, calibrated strictly to "${verifiedYoe}".
+   - SKILLS SECTION SYNC ("categorizedSkills"): Preserve all valid "existingSkills" grouped into 4-5 clean categories. ONLY add a new skill from "missingRelevantSkills" into "categorizedSkills" if you actually wove that skill into "rewrittenSummary" or at least one bullet — never add ungrounded/orphan skills to "categorizedSkills".
 4. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with strong past-tense verbs (Partnered with, Reviewed, Spearheaded, Automated, Streamlined). Never output "Automate partner with..." or present-tense verbs on past jobs.
 5. ZERO BRACKET PLACEHOLDERS: Never output "[Add metric]", "[ADD: ...]", or "[X%]" inside the rewritten bullet text.
 6. YOE SINGLE SOURCE OF TRUTH: Use "${verifiedYoe}" in rewrittenSummary. NEVER substitute a different years-of-experience number.
@@ -170,9 +172,9 @@ Return ONLY valid JSON matching:
     verifiedYoe,
     originalSummary: rawSummary,
     existingSkills: rawSkills,
+    skillsToProve: effectiveSkillsToProve.slice(0, 15),
+    missingRelevantSkills: effectiveMissing.slice(0, 12),
     requiredBulletWeavingChecklist,
-    priorityMissingSkills: effectivePriorityMissing.slice(0, 15),
-    unprovenSkillsInResume: effectiveUnproven.slice(0, 15),
     bullets: bulletItems,
   })
 
@@ -190,6 +192,7 @@ export async function runFullResumeRewritePass({
   targetRole = 'Professional',
   detectedDomain = 'General',
   verifiedYoe = '5+ years',
+  skillsToProve = [],
   priorityMissingSkills = [],
   unprovenSkillsInResume = [],
   missingRelevantSkills = [],
@@ -198,19 +201,27 @@ export async function runFullResumeRewritePass({
   fallbackModel = 'google/gemini-2.5-flash',
   signal = null,
 } = {}) {
+  const effectiveSkillsToProve = Array.isArray(skillsToProve) && skillsToProve.length > 0
+    ? skillsToProve
+    : (Array.isArray(unprovenSkillsInResume) ? unprovenSkillsInResume : [])
+  const effectiveMissing = Array.isArray(missingRelevantSkills) && missingRelevantSkills.length > 0
+    ? missingRelevantSkills
+    : (Array.isArray(priorityMissingSkills) ? priorityMissingSkills : [])
+
   const { bulletItems, messages } = buildFullResumeRewritePrompt({
     canonicalResume,
     targetRole,
     detectedDomain,
     verifiedYoe,
+    skillsToProve: effectiveSkillsToProve,
     priorityMissingSkills,
     unprovenSkillsInResume,
-    missingRelevantSkills,
+    missingRelevantSkills: effectiveMissing,
   })
   const allTargetKeywords = [
+    ...effectiveSkillsToProve,
+    ...effectiveMissing,
     ...(Array.isArray(priorityMissingSkills) ? priorityMissingSkills : []),
-    ...(Array.isArray(unprovenSkillsInResume) ? unprovenSkillsInResume : []),
-    ...(Array.isArray(missingRelevantSkills) ? missingRelevantSkills : []),
   ]
 
   if (bulletItems.length === 0) return null
@@ -441,28 +452,38 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       return clean
     })
 
+    const cleanRewrittenSummary = cleanBrackets(parsed.rewrittenSummary || '')
+    const existingSkillsText = (Array.isArray(canonicalResume?.skills) ? canonicalResume.skills : [])
+      .map((s) => (typeof s === 'string' ? s : (s?.name || (Array.isArray(s?.items) ? s.items.join(' ') : ''))))
+      .join(' ')
+    const combinedUpdatedText = [cleanRewrittenSummary, ...bullets.map((b) => b.rewritten || '')].join('\n')
+
     const normalizedCategorizedSkills = parsed.categorizedSkills && typeof parsed.categorizedSkills === 'object'
       ? Object.fromEntries(
-          Object.entries(parsed.categorizedSkills).map(([cat, skills]) => [
-            normalizeAtsPunctuation(String(cat)).trim(),
-            Array.isArray(skills) ? skills.map((sk) => normalizeAtsPunctuation(String(sk)).trim()).filter(Boolean) : [],
-          ])
+          Object.entries(parsed.categorizedSkills)
+            .map(([cat, skills]) => {
+              const cleanCat = normalizeAtsPunctuation(String(cat)).trim()
+              const filteredSkills = Array.isArray(skills)
+                ? skills
+                    .map((sk) => normalizeAtsPunctuation(String(sk)).trim())
+                    .filter((sk) => sk && (hasSkillOrSynonym(existingSkillsText, sk) || hasSkillOrSynonym(combinedUpdatedText, sk)))
+                : []
+              return [cleanCat, filteredSkills]
+            })
+            .filter(([, skills]) => skills.length > 0)
         )
       : null
 
     const uniqueWovenCount = new Set(
       bullets.flatMap((b) => (Array.isArray(b.addedKeywords) ? b.addedKeywords.map((k) => String(k).toLowerCase()) : []))
     ).size
-    const targetSkillsCount = Array.isArray(missingRelevantSkills) && missingRelevantSkills.length > 0
-      ? missingRelevantSkills.length
-      : checklistSkills.length
-    console.log(`[FullResumeRewrite] total=${bullets.length} targetSkills=${targetSkillsCount} woven=${uniqueWovenCount}`)
+    console.log(`[FullResumeRewrite] skillsToProve=${effectiveSkillsToProve.length} missingMarket=${effectiveMissing.length} wovenTotal=${uniqueWovenCount}`)
 
     return {
       provider: res?.provider || 'openrouter',
       model: res?.actualModel || model,
       tokens: res?.tokens || null,
-      rewrittenSummary: cleanBrackets(parsed.rewrittenSummary || ''),
+      rewrittenSummary: cleanRewrittenSummary,
       categorizedSkills: normalizedCategorizedSkills,
       bullets,
     }

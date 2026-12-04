@@ -1753,6 +1753,12 @@ export async function executeModeC({
         const verifiedYoeStr = state.canonicalResume?.totalExperienceYears
           ? `${Math.floor(Number(state.canonicalResume.totalExperienceYears))}+ years`
           : '5+ years'
+        const skillsToProve = Array.isArray(state.keywordAlignment?.skillsOnlyUnverified)
+          ? state.keywordAlignment.skillsOnlyUnverified
+          : []
+        const missingMarketSkills = Array.isArray(state.keywordAlignment?.missingFromResume)
+          ? state.keywordAlignment.missingFromResume
+          : []
         const rankedMissing = Array.isArray(state.keywordAlignment?.missingMarketSkillsRanked)
           ? state.keywordAlignment.missingMarketSkillsRanked
           : []
@@ -1760,12 +1766,7 @@ export async function executeModeC({
           .filter((m) => Number(m?.percentage ?? m?.jdFrequencyPct ?? 0) >= 5)
           .map((m) => m.keyword)
           .filter(Boolean)
-        const priorityMissingSkills = highFreqMissing.length > 0
-          ? highFreqMissing
-          : (state.keywordAlignment?.missingFromResume || [])
-        const unprovenSkillsInResume = Array.isArray(state.keywordAlignment?.skillsOnlyUnverified)
-          ? state.keywordAlignment.skillsOnlyUnverified
-          : []
+        const priorityMissingSkills = highFreqMissing.length > 0 ? highFreqMissing : missingMarketSkills
         const fullTextForDomain = JSON.stringify(canonicalResume || {}).toLowerCase()
         const detectedDomain = /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|edi\s*837|ehr)\b/i.test(fullTextForDomain)
           ? 'Healthcare Payer & Claims'
@@ -1779,9 +1780,10 @@ export async function executeModeC({
           targetRole: effectiveRole,
           detectedDomain,
           verifiedYoe: verifiedYoeStr,
+          skillsToProve,
           priorityMissingSkills,
-          unprovenSkillsInResume,
-          missingRelevantSkills: priorityMissingSkills,
+          unprovenSkillsInResume: skillsToProve,
+          missingRelevantSkills: missingMarketSkills,
           hurtingBulletIds,
           model: 'openai/gpt-oss-120b',
           signal,
@@ -1847,6 +1849,7 @@ export async function executeModeC({
           summary: parsedForValidation.summaryOptimization?.rewrittenSummary || '',
           bullets: parsedForValidation.bulletRewrites || [],
           categorizedSkills: parsedForValidation.categorizedSkills || null,
+          skillsToProve: state.keywordAlignment?.skillsOnlyUnverified || [],
           verifiedYoe: verifiedYoeQa,
           targetRole: effectiveRole,
           model: 'openai/gpt-oss-120b',

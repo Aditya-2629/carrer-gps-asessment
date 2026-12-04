@@ -121,6 +121,7 @@ export async function runResumeQaCritic({
   summary = '',
   bullets = [],
   categorizedSkills = null,
+  skillsToProve = [],
   verifiedYoe = '',
   targetRole = 'Professional',
   model = 'openai/gpt-oss-120b',
@@ -163,6 +164,7 @@ Actively rewrite ANY flagged or defective bullet that:
 2. Stacks 3+ newly invented metrics in one bullet (trim to the 1-2 strongest, most realistic outcomes).
 3. Forces a domain-mismatched skill into an unrelated role (reframe or strip the forced skill if it hurts recruiter credibility).
 4. Has any grammar, stemmed typo (Examin, Replac, Compar), broken verb (Automate partner, Review on past roles), AI cliché, repeated "100%", or ${verifiedYoe} mismatch.
+5. Check that "categorizedSkills" has NO duplicate synonyms and NO newly added skill that isn't backed by at least one bullet or the summary (note any issues in "issuesFixed").
 
 Return ONLY valid JSON:
 {
@@ -180,6 +182,7 @@ Return ONLY valid JSON:
         targetRole,
         summary: currentSummary,
         categorizedSkills,
+        ...(Array.isArray(skillsToProve) && skillsToProve.length > 0 ? { skillsToProve } : {}),
         bullets: currentBullets.map((b) => ({
           bulletId: b.bulletId,
           section: b.section || (/^proj/i.test(String(b.bulletId || '')) ? 'projects' : 'experience'),
