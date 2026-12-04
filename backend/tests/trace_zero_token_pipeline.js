@@ -310,6 +310,12 @@ const ka60 = computeKeywordAlignment({
 assert.ok(!ka60.missingFromResume.includes('Rust'), 'Expected 2% Bonus skill excluded from missingFromResume')
 assert.ok(!ka60.missingFromResume.includes('usd'), 'Expected generic noise excluded from missingFromResume')
 assert.equal(ka60.totalTargetKeywords, 3, 'Expected only Core + Supporting (3 skills) in matchRate denominator')
+
+// Verify 14-point checklist never reports "0 of 0 bullets" or "Average 0 words"
+const checklistJson = JSON.stringify(scorecard.checks || [])
+assert.ok(!checklistJson.includes('0 of 0 bullets'), 'Checklist must not report 0 of 0 bullets')
+assert.ok(!checklistJson.includes('Average 0 words'), 'Checklist must not report Average 0 words')
+assert.ok(!checklistJson.includes('1-Page discipline'), 'Checklist must use Zero fluff & concise phrasing')
 assert.ok(countKeywords(scorecard.bulletAudit) >= 15, 'Step 2 withKeywords must be >= 15')
 assert.ok(countMetrics(assembledReport.bulletRewrites) >= 15, 'Step 3 withMetrics must be >= 15')
 assert.ok(countMetrics(normalized.bulletRewrites) >= 15, 'Step 5 withMetrics must be >= 15')

@@ -1005,6 +1005,7 @@ export function computeScorecard({
     nearMissKeywords,
     helpingSummary,
     isPageOverflowUnder8,
+    keywordAlignment,
   })
 
   // ── 5. Section-by-Section /10 Audit (Video-Style Playbook Framework) ─────
@@ -1322,25 +1323,48 @@ function buildChecks({
   nearMissKeywords = [],
   helpingSummary = null,
   isPageOverflowUnder8 = false,
+  keywordAlignment = null,
 }) {
   const checks = []
   const hasIssue = (cat, minSeverity = 'low') =>
     issues.some((i) => i.category === cat && (SEVERITY_PENALTY[i.severity] || 0) >= SEVERITY_PENALTY[minSeverity])
 
+  // Resolve real bullet texts across Experiences + Projects (falling back to bulletAudit)
+  const expList = Array.isArray(canonicalResume?.experiences)
+    ? canonicalResume.experiences
+    : (Array.isArray(canonicalResume?.experience) ? canonicalResume.experience : [])
+  const projList = Array.isArray(canonicalResume?.projects) ? canonicalResume.projects : []
+  let allBulletTexts = [
+    ...expList.flatMap((e) => (e?.bullets || []).map((b) => (typeof b === 'string' ? b : (b?.text || b?.original || '')))),
+    ...projList.flatMap((p) => (p?.bullets || []).map((b) => (typeof b === 'string' ? b : (b?.text || b?.original || '')))),
+  ].map((s) => String(s || '').trim()).filter(Boolean)
+  if (allBulletTexts.length === 0 && Array.isArray(bulletAudit) && bulletAudit.length > 0) {
+    allBulletTexts = bulletAudit.map((b) => String(b?.original || b?.originalText || b?.rewritten || '').trim()).filter(Boolean)
+  }
+
   // 1. Quantified achievements
-  const density = quant.density || 0
+  const effectiveTotalBullets = (quant?.totalBullets > 0 ? quant.totalBullets : allBulletTexts.length) || bulletAudit.length
+  const effectiveQuantifiedBullets = quant?.totalBullets > 0
+    ? (quant.quantifiedBullets ?? 0)
+    : allBulletTexts.filter((t) => /\d/.test(t)).length
+  const density = effectiveTotalBullets > 0 ? effectiveQuantifiedBullets / effectiveTotalBullets : (quant?.density || 0)
   checks.push({
     id: 'quantified_evidence',
     label: 'Quantified achievements',
     status: density >= 0.4 ? 'pass' : density >= 0.2 ? 'warn' : 'fail',
-    detail: `${quant.quantifiedBullets ?? 0} of ${quant.totalBullets ?? 0} bullets include a hard number`,
+    detail: `${effectiveQuantifiedBullets} of ${effectiveTotalBullets} bullets include a hard number`,
     category: 'impact',
   })
 
   // 2. Outcome verbs & qualitative CAR outcomes + Gerund participle consistency
   const gerundBullets = (bulletSignalsList || []).filter((b) => b?.tenseIssue === 'gerund_opening')
-  const withOutcome = (bulletSignalsList || []).filter((b) => b?.hasOutcomeVerb !== false || b?.hasQualitativeOutcome === true).length
-  const totalBullets = (bulletSignalsList || []).length
+  const signalsTotal = (bulletSignalsList || []).length
+  const totalBullets = signalsTotal > 0 ? signalsTotal : effectiveTotalBullets
+  const withOutcome = signalsTotal > 0
+    ? (bulletSignalsList || []).filter((b) => b?.hasOutcomeVerb !== false || b?.hasQualitativeOutcome === true).length
+    : (Array.isArray(bulletAudit) && bulletAudit.length > 0
+        ? bulletAudit.filter((b) => b?.fivePartFlags?.actionVerb || b?.fivePartFlags?.outcome || b?.verdict === 'helping').length
+        : allBulletTexts.filter((t) => !/^(?:working|helping|assisting|supporting|managing|leading)\b/i.test(t)).length)
   const outcomeShare = totalBullets > 0 ? withOutcome / totalBullets : 1
 
   let outcomeStatus = outcomeShare >= 0.7 ? 'pass' : outcomeShare >= 0.4 ? 'warn' : 'fail'
@@ -1405,22 +1429,37 @@ function buildChecks({
     category: 'us_market_alignment',
   })
 
-  // 8. Skill evidence
+  // 8. Skill evidence (synced with keywordAlignment.skillsOnlyUnverified)
+  const unprovenCount = Array.isArray(keywordAlignment?.skillsOnlyUnverified)
+    ? keywordAlignment.skillsOnlyUnverified.length
+    : 0
   const skillGaps = issues.filter((i) => i.category === 'skill_evidence_gap').length
+  const effectiveSkillGaps = unprovenCount > 0 ? unprovenCount : skillGaps
   checks.push({
     id: 'skill_evidence',
     label: 'Skills backed by evidence',
-    status: skillGaps === 0 ? 'pass' : 'warn',
-    detail: skillGaps === 0 ? 'Listed skills appear in your experience or projects' : `${skillGaps} skill evidence gap(s) flagged`,
+    status: effectiveSkillGaps === 0 ? 'pass' : effectiveSkillGaps <= 5 ? 'warn' : 'fail',
+    detail: effectiveSkillGaps === 0
+      ? 'Listed skills appear in your experience or projects'
+      : unprovenCount > 0
+      ? `${unprovenCount} listed skill(s) lack proof in Work/Projects`
+      : `${skillGaps} skill evidence gap(s) flagged`,
     category: 'credibility',
   })
 
   // 9. Bullet length
+  const fallbackWordCounts = allBulletTexts.map((t) => t.split(/\s+/).filter(Boolean).length)
+  const effectiveAvgLen = len?.avg > 0
+    ? len.avg
+    : (fallbackWordCounts.length > 0 ? Math.round(fallbackWordCounts.reduce((a, b) => a + b, 0) / fallbackWordCounts.length) : 0)
+  const effectiveOver35 = len?.avg > 0
+    ? (len.over35 ?? 0)
+    : fallbackWordCounts.filter((w) => w > 35).length
   checks.push({
     id: 'bullet_length',
     label: 'Bullet length (1-2 lines)',
-    status: len.avg <= 30 && len.over35 === 0 ? 'pass' : len.avg <= 35 ? 'warn' : 'fail',
-    detail: `Average ${len.avg} words${len.over35 > 0 ? `, ${len.over35} over 35` : ''}`,
+    status: effectiveAvgLen <= 30 && effectiveOver35 === 0 ? 'pass' : effectiveAvgLen <= 35 ? 'warn' : 'fail',
+    detail: `Average ${effectiveAvgLen} words${effectiveOver35 > 0 ? `, ${effectiveOver35} over 35` : ''}`,
     category: 'brevity',
   })
 
@@ -1468,28 +1507,32 @@ function buildChecks({
     category: 'impact',
   })
 
-  // 14. 1-Page discipline & fluff elimination (Cut List)
+  // 14. Zero fluff & concise phrasing (Cut List)
   const cutCount = (cutList || []).length
   checks.push({
     id: 'cut_list_discipline',
-    label: '1-Page discipline & fluff elimination',
-    status: isPageOverflowUnder8 ? 'warn' : cutCount === 0 ? 'pass' : 'warn',
-    detail: isPageOverflowUnder8
-      ? `Resume exceeds 1 page (${pageCount} pages) for candidate <8 YOE — prune secondary bullets to fit 1 page`
-      : cutCount > 0
-      ? `${cutCount} filler item(s) flagged for removal to preserve 1-page vertical density`
+    label: 'Zero fluff & concise phrasing',
+    status: cutCount === 0 ? 'pass' : 'warn',
+    detail: cutCount > 0
+      ? `${cutCount} filler item(s) flagged for tightening`
       : 'Zero filler or obsolete items detected',
     category: 'brevity',
   })
 
-  // 15. Literal ATS keyword alignment (Near-miss synonyms)
+  // 15. Literal ATS keyword alignment (synced with keywordAlignment.missingFromResume + near-miss synonyms)
+  const missingKeywordsCount = Array.isArray(keywordAlignment?.missingFromResume)
+    ? keywordAlignment.missingFromResume.length
+    : 0
   const nearMissCount = (nearMissKeywords || []).length
+  const totalKeywordGaps = missingKeywordsCount > 0 ? missingKeywordsCount : nearMissCount
   checks.push({
     id: 'literal_ats_mirroring',
     label: 'Literal ATS keyword alignment',
-    status: nearMissCount === 0 ? 'pass' : 'warn',
-    detail: nearMissCount === 0
+    status: totalKeywordGaps === 0 ? 'pass' : totalKeywordGaps <= 5 ? 'warn' : 'fail',
+    detail: totalKeywordGaps === 0
       ? 'Resume phrasing aligns directly with target JD terminology'
+      : missingKeywordsCount > 0
+      ? `${missingKeywordsCount} target keyword(s) missing from resume`
       : `${nearMissCount} near-miss synonym(s) should be literally swapped for exact JD phrases`,
     category: 'positioning',
   })
