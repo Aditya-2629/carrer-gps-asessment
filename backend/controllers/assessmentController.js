@@ -340,11 +340,16 @@ export function mapCanonicalResumeToResumeJson(canonicalResume) {
     totalExperienceYears: totalExperienceYears || 0,
     years_of_experience: years_of_experience || '3+ years',
     contact: {
-      email: cand.email || '',
-      phone: cand.phone || '',
-      location: cand.location || '',
-      linkedin: cand.linkedin || '',
-      github: cand.github || '',
+      email: cand.contact?.email || canonicalResume.contact?.email || cand.email || '',
+      phone: cand.contact?.phone || canonicalResume.contact?.phone || cand.phone || '',
+      location:
+        (cand.contact?.location && cand.contact.location !== 'N/A' ? cand.contact.location : '') ||
+        (canonicalResume.contact?.location && canonicalResume.contact.location !== 'N/A' ? canonicalResume.contact.location : '') ||
+        (cand.location && cand.location !== 'N/A' ? cand.location : '') ||
+        (canonicalResume.location && canonicalResume.location !== 'N/A' ? canonicalResume.location : '') ||
+        '',
+      linkedin: cand.contact?.linkedin || canonicalResume.contact?.linkedin || cand.linkedin || '',
+      github: cand.contact?.github || canonicalResume.contact?.github || cand.github || '',
     },
     summary,
     experiences,
@@ -1560,6 +1565,22 @@ export const downloadAtsResumeDocx = async (req, res) => {
               : (Array.isArray(ra.tailoredBullets) && ra.tailoredBullets.length > 0)
                 ? ra.tailoredBullets
                 : []
+
+    const currentLoc = String(
+      canonical.contact?.location ||
+      canonical.location ||
+      canonical.candidate?.contact?.location ||
+      canonical.candidate?.location ||
+      ''
+    ).trim()
+    if (!currentLoc || /^(?:n\/a|none|united\s+states|usa|us)$/i.test(currentLoc)) {
+      const ansLoc = String(user?.answers?.location || user?.answers?.city || user?.answers?.targetLocation || '').trim()
+      if (ansLoc && !/^(?:n\/a|none|united\s+states|usa|us|remote)$/i.test(ansLoc) && /,|^[A-Za-z .'-]+$/.test(ansLoc)) {
+        canonical.contact = canonical.contact || {}
+        canonical.contact.location = ansLoc
+        canonical.location = ansLoc
+      }
+    }
 
     const jdKeywords = missingSkillsList.map((kw) => ({ keyword: kw, count: 1 }))
     const { buffer: docxBuffer, pages, mode, warnings, appliedKeywords, pendingKeywords } = await buildAtsTailoredDocx(canonical, bulletAudit, jdKeywords)
