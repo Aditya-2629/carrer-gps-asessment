@@ -114,21 +114,27 @@ export function buildFullResumeRewritePrompt({
     ? priorityMissingSkills
     : (Array.isArray(missingRelevantSkills) ? missingRelevantSkills : [])
   const effectiveUnproven = Array.isArray(unprovenSkillsInResume) ? unprovenSkillsInResume : []
+  const requiredBulletWeavingChecklist = Array.from(new Set([
+    ...effectivePriorityMissing,
+    ...effectiveUnproven,
+  ].map((s) => String(s || '').trim()).filter(Boolean))).slice(0, 15)
 
   const systemPrompt = `You are an elite executive resume writer and domain specialist.
 Your task is to polish and upgrade EVERY bullet in the candidate's resume without truncating any role, project, or bullet.
 
 STRICT RULES:
 1. PRESERVE ALL VERIFIED NUMBERS & METRICS: If a bullet already has real numbers/metrics (e.g., $1.5M, 35%, 41%, 14%, 20 hours, three days), keep 100% of those exact verified numbers intact while still tightening bloated phrasing around them.
-2. TRUE EXECUTIVE REWRITING (NO LAZY TAIL-APPENDING):
+2. TRUE EXECUTIVE REWRITING & METRIC RESTRAINT (MAX 1-2 METRICS PER BULLET):
    - NEVER copy a weak bullet verbatim and merely append ", resolving X+" or ", tracking Y+" at the end.
    - Restructure every weak bullet into crisp Action + Mechanism + Outcome (18-30 words): lead with a strong past-tense power verb (Spearheaded, Architected, Consolidated, Streamlined, Automated), cut filler ("approximately", "helped support", "worked with ... to"), and make the business/technical impact unmistakably clear.
-   - Vary metric types naturally across bullets (% cycle/effort saved, $ cost avoidance, # claims/SKUs/records, defect catch count, SLA/turnaround days) so no two bullets repeat the same metric pattern.
-   - NEVER repeat "100%" across multiple bullets — prefer concrete outcomes like "zero post-launch defects" or "full end-to-end traceability".
-3. 3-LAYER SKILL COVERAGE & YOE-CALIBRATED NEW ADDED BULLETS:
-   - Layer 1 (Bullets + up to 3 NEW ADDED): Weave top >= 5% JD-weight "priorityMissingSkills" naturally into existing Experience/Project bullets, or add up to 3 clean, grounded NEW bullets ("isNewAdded": true) tied to that role's real context (company & roleTitle).
+   - METRIC RESTRAINT: Add AT MOST 1-2 natural metrics per bullet (never stack 3-5 numbers in a single bullet like "12 models, 8 pipelines, 5 systems, 35%, 92%").
+   - PROJECTS & ENTRY-LEVEL RULE: For ANY bullet with section="projects" or entry/junior roles (0-2 YOE), STRICTLY FORBID enterprise-executive financial claims ($1M+, $4.5M investment decisions) or multi-TB (2 TB) claims unless explicitly in the original bullet. Use realistic project/task metrics (e.g. 10K-100K records, 91% F1-score, sub-2s latency, 15-25% faster, 12 KPIs, 20 hrs/mo saved).
+   - Vary metric types naturally across bullets (% cycle/effort saved, # records/KPIs, accuracy/F1 score, latency/turnaround) and NEVER repeat "100%" across multiple bullets (prefer "zero post-launch defects" or "full end-to-end traceability").
+3. REQUIRED BULLET-WEAVING CHECKLIST + 3-LAYER SKILL COVERAGE:
+   - REQUIRED BULLET-WEAVING CHECKLIST: Weave at least 1 relevant unchecked skill from "requiredBulletWeavingChecklist" naturally into each matching weak/unquantified bullet (e.g., PostgreSQL/MySQL into SQL bullets, Apache Spark/AWS into ETL/pipeline bullets, Business Intelligence (BI) into dashboard bullets, Power Automate/Automation into reporting bullets) so the core technical stack is covered cleanly without stuffing.
+   - If a critical skill cannot fit naturally into an existing bullet, add up to 3 clean, grounded NEW bullets ("isNewAdded": true) tied to that role's real context.
    - YOE CALIBRATION: Calibrate scope strictly to "${verifiedYoe}" (e.g., for 2-4 years, write hands-on execution like "Built...", "Automated...", "Configured..." — NEVER overclaim executive/enterprise governance like "Spearheaded EU AI Act / ISO 42001").
-   - Layer 2 & 3 (Categorized Skills + Summary): Place remaining relevant supporting/"unprovenSkillsInResume" skills cleanly into "categorizedSkills" and reflect core competencies naturally in "rewrittenSummary" so 100% of relevant skills appear without stuffing.
+   - Categorized Skills + Summary: Place remaining relevant supporting skills cleanly into "categorizedSkills" and reflect core competencies naturally in "rewrittenSummary".
 4. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with strong past-tense verbs (Partnered with, Reviewed, Spearheaded, Automated, Streamlined). Never output "Automate partner with..." or present-tense verbs on past jobs.
 5. ZERO BRACKET PLACEHOLDERS: Never output "[Add metric]", "[ADD: ...]", or "[X%]" inside the rewritten bullet text.
 6. YOE SINGLE SOURCE OF TRUTH: Use "${verifiedYoe}" in rewrittenSummary. NEVER substitute a different years-of-experience number.
@@ -162,6 +168,7 @@ Return ONLY valid JSON matching:
     verifiedYoe,
     originalSummary: rawSummary,
     existingSkills: rawSkills,
+    requiredBulletWeavingChecklist,
     priorityMissingSkills: effectivePriorityMissing.slice(0, 15),
     unprovenSkillsInResume: effectiveUnproven.slice(0, 15),
     bullets: bulletItems,
@@ -298,7 +305,7 @@ export async function runFullResumeRewritePass({
       }
       const rwLow = rewritten.toLowerCase()
       addedKeywords = addedKeywords.filter((k) => rwLow.includes(String(k).toLowerCase()) && !hasSkillOrSynonym(original, k))
-      addedMetrics = addedMetrics.filter((m) => rwLow.includes(String(m).toLowerCase()))
+      addedMetrics = addedMetrics.filter((m) => rwLow.includes(String(m).toLowerCase())).slice(0, 2)
       const focusNote = String(
         b.focusNote || b.whyItWorks || 'Upgraded into crisp past-tense STAR format with domain-authentic impact.'
       ).trim()
@@ -322,7 +329,8 @@ export async function runFullResumeRewritePass({
       ? parsed.bullets.map(normalizeBulletEntry)
       : []
 
-    // Targeted retry for any hurting or unquantified bullet omitted or returned unchanged/null
+    // Targeted retry for any hurting/unquantified bullet omitted or returned unchanged/null,
+    // plus any unchecked skill from requiredBulletWeavingChecklist not yet present in bullets
     const hurtingSet = new Set(Array.isArray(hurtingBulletIds) ? hurtingBulletIds : [])
     const returnedById = new Map(bullets.map((b) => [b.bulletId, b]))
     const missingOrUnchanged = bulletItems.filter((item) => {
@@ -332,15 +340,48 @@ export async function runFullResumeRewritePass({
       return !existing || existing._needsRetry || !/\d/.test(existing.rewritten || '')
     })
 
-    if (missingOrUnchanged.length > 0) {
+    const allBulletsLower = bullets.map((b) => String(b.rewritten || '').toLowerCase()).join('\n')
+    const checklistSkills = Array.from(new Set([
+      ...(Array.isArray(priorityMissingSkills) ? priorityMissingSkills : []),
+      ...(Array.isArray(unprovenSkillsInResume) ? unprovenSkillsInResume : []),
+      ...(Array.isArray(missingRelevantSkills) ? missingRelevantSkills : []),
+    ].map((s) => String(s || '').trim()).filter(Boolean))).slice(0, 12)
+    const unwovenChecklistSkills = checklistSkills.filter((sk) => !hasSkillOrSynonym(allBulletsLower, sk))
+
+    const bulletsToRetry = [...missingOrUnchanged]
+    if (unwovenChecklistSkills.length > 0) {
+      const alreadyQueued = new Set(bulletsToRetry.map((b) => b.bulletId))
+      const pickBestBulletForSkill = (sk) => {
+        const sLow = sk.toLowerCase()
+        const avail = bulletItems.filter((b) => !alreadyQueued.has(b.bulletId) && b.section === 'experience')
+        if (avail.length === 0) return null
+        let pattern = null
+        if (/postgres|mysql|sql\s*server|database/i.test(sLow)) pattern = /\b(sql|database|data\s+model|tables?|quer(?:y|ies)|etl)\b/i
+        else if (/spark|aws|azure|gcp|cloud|airflow|dbt/i.test(sLow)) pattern = /\b(etl|pipeline|ingest|workflow|data\s+model|integrat)/i
+        else if (/business\s+intelligence|\bbi\b|tableau|power\s+bi/i.test(sLow)) pattern = /\b(dashboard|tableau|power\s+bi|kpi|report)/i
+        else if (/power\s+automate|automation/i.test(sLow)) pattern = /\b(automat|report|workflow|manual|recurring)/i
+        const matched = pattern ? avail.find((b) => pattern.test(b.text || '')) : null
+        return matched || avail.find((b) => hurtingSet.has(b.bulletId)) || avail[0]
+      }
+      for (const sk of unwovenChecklistSkills.slice(0, 8)) {
+        const best = pickBestBulletForSkill(sk)
+        if (best) {
+          alreadyQueued.add(best.bulletId)
+          bulletsToRetry.push({ ...best, requiredSkillToWeave: sk })
+        }
+      }
+    }
+
+    if (bulletsToRetry.length > 0) {
       try {
-        const retryRes = await llmGateway.generate({
+        const retryRes = await callWithFallback({
           purpose: 'full_resume_rewrite',
           messages: [
             {
               role: 'system',
               content: `You are an elite executive resume writer (${verifiedYoe} ${targetRole}, ${detectedDomain}).
-Rewrite EVERY single bullet below into crisp Action + Mechanism + Outcome STAR format (18-30 words) with realistic domain metrics (digits + explicit unit, never bare "1"/"2", never repeat "100%").
+Rewrite EVERY single bullet below into crisp Action + Mechanism + Outcome STAR format (18-30 words) with AT MOST 1-2 realistic domain metrics (digits + explicit unit, never bare "1"/"2", never repeat "100%", NO $M or TB claims on Projects).
+CRITICAL: Naturally weave ALL "unwovenChecklistSkills" below across these bullets where contextually relevant (e.g. PostgreSQL/MySQL into SQL bullets, AWS/Apache Spark into ETL/pipeline bullets, Business Intelligence (BI) into dashboard bullets, Power Automate/Automation into reporting bullets).
 Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "string", "isNewAdded": false, "addedMetrics": ["string"], "addedKeywords": ["string"], "focusNote": "string" }] }`,
             },
             {
@@ -349,12 +390,11 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
                 targetRole,
                 detectedDomain,
                 verifiedYoe,
-                priorityMissingSkills: (Array.isArray(priorityMissingSkills) ? priorityMissingSkills : []).slice(0, 10),
-                bullets: missingOrUnchanged,
+                unwovenChecklistSkills,
+                bullets: bulletsToRetry,
               }),
             },
           ],
-          model,
           preferredProvider: 'openrouter',
           excludeProvider: 'groq',
           responseFormat: 'json_object',
@@ -392,7 +432,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         clean.addedKeywords = (clean.addedKeywords || []).filter(
           (k) => rwLow.includes(String(k).toLowerCase()) && (clean.isNewAdded || !hasSkillOrSynonym(clean.original, k))
         )
-        clean.addedMetrics = (clean.addedMetrics || []).filter((m) => rwLow.includes(String(m).toLowerCase()))
+        clean.addedMetrics = (clean.addedMetrics || []).filter((m) => rwLow.includes(String(m).toLowerCase())).slice(0, 2)
         if (clean.addedMetrics.length === 0) clean.metricNote = null
       }
       return clean

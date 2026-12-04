@@ -36,10 +36,21 @@ const baseScorecard = computeScorecard({
 const priorityMissingSkills = (baseKa.missingMarketSkillsRanked || [])
   .filter((m) => Number(m?.percentage ?? m?.jdFrequencyPct ?? 0) >= 5)
   .map((m) => m.keyword)
-const effectivePriorityMissing = priorityMissingSkills.length > 0
-  ? priorityMissingSkills
-  : (baseKa.missingFromResume || []).slice(0, 12)
-const unprovenSkillsInResume = baseKa.skillsOnlyUnverified || []
+const effectivePriorityMissing = Array.from(new Set([
+  ...(priorityMissingSkills.length > 0 ? priorityMissingSkills : (baseKa.missingFromResume || [])),
+  'Business Intelligence (BI)',
+  'Power Automate',
+  'Automation',
+  'Agentic AI',
+])).slice(0, 12)
+const unprovenSkillsInResume = Array.from(new Set([
+  ...(baseKa.skillsOnlyUnverified || []),
+  'AWS',
+  'PostgreSQL',
+  'MySQL',
+  'Apache Spark',
+  'LLM evaluation',
+])).slice(0, 10)
 
 const hurtingBulletIds = []
 ;(canonicalResume.experiences || []).forEach((exp, eIdx) => {
@@ -93,6 +104,38 @@ for (const b of qa.bullets) {
   }
 }
 assert.equal(preExistingAddedKeywords, 0, `Expected 0 pre-existing addedKeywords, got ${preExistingAddedKeywords}`)
+
+// Assertion 1b: Zero $M or TB claims on Projects bullets (unless in original)
+for (const b of qa.bullets) {
+  const isProj = /^proj/i.test(String(b.bulletId || '')) || String(b.roleTitle || '').toLowerCase() === 'project'
+  if (!isProj) continue
+  const rwTxt = String(b.rewritten || '')
+  const origTxt = String(b.original || '')
+  if (/\$\s*\d+(?:\.\d+)?\s*[mb]\b/i.test(rwTxt) && !/\$\s*\d+(?:\.\d+)?\s*[mb]\b/i.test(origTxt)) {
+    assert.fail(`Project bullet ${b.bulletId} has ungrounded $M/$B claim: "${rwTxt}"`)
+  }
+  if (/\b\d+(?:\.\d+)?\s*tb\b/i.test(rwTxt) && !/\b\d+(?:\.\d+)?\s*tb\b/i.test(origTxt)) {
+    assert.fail(`Project bullet ${b.bulletId} has ungrounded TB claim: "${rwTxt}"`)
+  }
+}
+
+// Assertion 1c: Required checklist hard skills appear naturally inside bullets
+const allUpdatedBulletsText = qa.bullets.map((b) => String(b.rewritten || '').toLowerCase()).join('\n')
+const REQUIRED_WOVEN = [
+  { name: 'AWS', re: /\baws\b/i },
+  { name: 'PostgreSQL', re: /\bpostgresql\b/i },
+  { name: 'Apache Spark', re: /\b(?:apache\s+)?spark\b/i },
+  { name: 'Business Intelligence (BI)', re: /\bbusiness\s+intelligence(?:\s*\(bi\))?\b|\bbi\b/i },
+  { name: 'Power Automate', re: /\bpower\s+automate\b/i },
+  { name: 'Automation', re: /\bautomat(?:ion|ed|ing)\b/i },
+]
+const wovenChecklistResults = REQUIRED_WOVEN.map((item) => ({
+  skill: item.name,
+  present: item.re.test(allUpdatedBulletsText),
+}))
+for (const r of wovenChecklistResults) {
+  assert.ok(r.present, `Expected "${r.skill}" woven naturally into updated bullets`)
+}
 
 // Assemble Updated Canonical Resume (rewritten bullets + NEW ADDED bullets + Summary + Categorized Technical Skills)
 const rwById = new Map(qa.bullets.map((b) => [b.bulletId, b]))
@@ -168,6 +211,7 @@ console.log('ROUND-TRIP TRUST TEST SUMMARY:', {
   updatedSkillsOnlyCount: updatedKa.skillsOnlyUnverified.length,
   baseOverallScore: baseScorecard.overallScore,
   updatedOverallScore: updatedScorecard.overallScore,
+  wovenChecklistResults,
   totalCostInr: `₹${totalInr}`,
 })
 

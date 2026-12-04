@@ -64,6 +64,21 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
     const rawRw = b[rwKey] || b.rewritten || b.rewrittenText || b.readyToUseRewrite || ''
     let cleanRw = fixText(rawRw, b.bulletId || `bullet_${idx}`)
     const origLower = String(b.original || b.originalText || '').toLowerCase()
+    const isProjectBullet = /^proj/i.test(String(b.bulletId || '')) || String(b.roleTitle || '').toLowerCase() === 'project'
+    if (isProjectBullet) {
+      if (/\$\s*\d+(?:\.\d+)?\s*[mb]\b/i.test(cleanRw) && !/\$\s*\d+(?:\.\d+)?\s*[mb]\b/i.test(origLower)) {
+        cleanRw = cleanRw
+          .replace(/(?:driving|influencing|guiding|supporting|worth|of)\s+\$\s*\d+(?:\.\d+)?\s*[mb]\+?\s*(?:in\s+)?(?:investment\s+decisions?|revenue|savings|budget)?/gi, 'supporting key analytical decisions')
+          .replace(/\$\s*\d+(?:\.\d+)?\s*[mb]\+?/gi, 'key')
+          .replace(/\s{2,}/g, ' ')
+          .trim()
+        issuesFixed.push(`${b.bulletId || `bullet_${idx}`}: removed ungrounded $M claim from Project bullet`)
+      }
+      if (/\b\d+(?:\.\d+)?\s*tb\b/i.test(cleanRw) && !/\b\d+(?:\.\d+)?\s*tb\b/i.test(origLower)) {
+        cleanRw = cleanRw.replace(/\b\d+(?:\.\d+)?\s*tb\b/gi, '50K+ records').replace(/\s{2,}/g, ' ').trim()
+        issuesFixed.push(`${b.bulletId || `bullet_${idx}`}: scaled TB claim to realistic project dataset size`)
+      }
+    }
     if (/\b100%/.test(cleanRw) && !origLower.includes('100%')) {
       seen100Pct += 1
       if (seen100Pct > 1) {
@@ -137,7 +152,7 @@ Check for ANY defects:
 1. Grammar & Tense: Zero stemmed typos (Examin, Replac, Compar) or broken verbs (Automate partner, Review on past roles).
 2. Humanized Tone: Natural, concise, senior-human phrasing (no AI clichés).
 3. Keyword Integration: Target keywords woven smoothly (no stuffing, no duplicate synonyms).
-4. Metric Sanity & Repetition: Realistic domain metrics, varied openers/metrics, exact YOE (${verifiedYoe}), and NO repeated "100%" across bullets (replace extra "100%" with concrete outcomes like "zero post-launch defects" or "full end-to-end traceability").
+4. Metric Sanity & Repetition: Realistic domain metrics (MAX 1-2 metrics per bullet — flag stacked 4+ numbers), NO $M or TB claims on Projects/entry-level bullets, varied openers/metrics, exact YOE (${verifiedYoe}), and NO repeated "100%" across bullets (replace extra "100%" with concrete outcomes like "zero post-launch defects" or "full end-to-end traceability").
 
 Return ONLY valid JSON:
 {
