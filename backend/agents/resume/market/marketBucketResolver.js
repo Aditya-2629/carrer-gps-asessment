@@ -330,6 +330,38 @@ export function mapYearsToBucket(years) {
 }
 
 /**
+ * Word-boundary matcher that handles symbols like c++, c#, node.js safely
+ * without false-matching substrings (e.g. 'ui' inside 'build'/'suite', 'api' inside 'capital').
+ */
+export function hasWordToken(query = '', term = '') {
+  const q = String(query || '').toLowerCase()
+  const t = String(term || '').toLowerCase().trim()
+  if (!q || !t) return false
+  const escaped = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:[^a-z0-9]|$)`, 'i').test(q)
+}
+
+const INDUSTRY_SIGNAL_CLUSTERS = [
+  { slug: 'healthcare', terms: ['healthcare', 'medicaid', 'medicare', 'hipaa', 'clinical', 'ehr', 'fhir', 'hl7', 'payer'] },
+  { slug: 'fintech', terms: ['fintech', 'banking', 'kyc', 'aml', 'payments', 'credit risk', 'capital markets'] },
+  { slug: 'e-commerce', terms: ['e-commerce', 'ecommerce', 'retail', 'shopify', 'magento', 'merchandising'] },
+  { slug: 'supply-chain', terms: ['supply chain', 'logistics', 'inventory', 'warehouse', 'procurement', 'erp', 'sku'] },
+]
+
+function detectIndustryFallback(query = '') {
+  let bestSlug = 'general'
+  let bestHits = 0
+  for (const { slug, terms } of INDUSTRY_SIGNAL_CLUSTERS) {
+    const hits = terms.filter((t) => hasWordToken(query, t)).length
+    if (hits > bestHits) {
+      bestHits = hits
+      bestSlug = slug
+    }
+  }
+  return bestHits > 0 ? bestSlug : 'general'
+}
+
+/**
  * Normalizes a raw role title / target text into a controlled role taxonomy.
  * @param {string} rawRole
  * @param {string} contextText
@@ -347,16 +379,22 @@ export function normalizeRoleTaxonomy(rawRole = '', contextText = '') {
   const query = `${cleanRole} ${contextText}`.toLowerCase().trim()
 
   for (const roleDef of CONTROLLED_ROLES) {
-    // Check synonyms
-    const matchedSynonym = roleDef.synonyms.find((syn) => query.includes(syn))
+    // Check synonyms using word-boundary token matching
+    const matchedSynonym = roleDef.synonyms.find((syn) => hasWordToken(query, syn))
     if (matchedSynonym) {
-      // Find specialization
+      // Score all matching specializations by keyword hit count
       let specialization = 'general'
+      let bestHits = 0
       for (const [specKey, specKeywords] of Object.entries(roleDef.specializations || {})) {
-        if (specKeywords.some((k) => query.includes(k))) {
+        const hits = specKeywords.filter((k) => hasWordToken(query, k)).length
+        if (hits > bestHits) {
+          bestHits = hits
           specialization = specKey
-          break
         }
+      }
+
+      if (specialization === 'general') {
+        specialization = detectIndustryFallback(query)
       }
 
       return {
@@ -372,11 +410,12 @@ export function normalizeRoleTaxonomy(rawRole = '', contextText = '') {
   // Fallback: slugify clean title without forcing an unrelated role
   const clean = cleanRole.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'general-professional'
   const formattedName = cleanRole.trim() || rawRole.trim() || 'General Professional'
+  const fallbackSpec = detectIndustryFallback(query)
 
   return {
     roleKey: clean,
     roleName: formattedName,
-    specialization: 'general',
+    specialization: fallbackSpec,
     confidence: 0.65,
     method: 'slugified_fallback',
   }

@@ -352,7 +352,17 @@ for (const bText of renderedBulletTexts) {
 }
 
 // Verify domain-scoped bucket resolution & Apify specialization query builder
-const { detectCandidateDomainSlug } = await import('../agents/resume/market/marketBucketResolver.js')
+const { detectCandidateDomainSlug, normalizeRoleTaxonomy, hasWordToken } = await import('../agents/resume/market/marketBucketResolver.js')
+assert.equal(hasWordToken('building enterprise suite', 'ui'), false, 'ui must not match build/suite')
+assert.equal(hasWordToken('capital capabilities', 'api'), false, 'api must not match capital/capabilities')
+assert.equal(hasWordToken('backend c++ and c# services', 'c++'), true, 'c++ must match')
+assert.equal(hasWordToken('backend c++ and c# services', 'c#'), true, 'c# must match')
+const fsTax = normalizeRoleTaxonomy('Full Stack Engineer building enterprise suite')
+assert.notEqual(fsTax.specialization, 'ui-frontend', 'Full Stack Engineer building suite must not match ui-frontend')
+const hcTax = normalizeRoleTaxonomy('Data Analyst in Healthcare')
+assert.equal(hcTax.specialization, 'healthcare', 'Data Analyst in Healthcare must detect healthcare')
+const uxTax = normalizeRoleTaxonomy('UI/UX Designer')
+assert.equal(uxTax.roleKey, 'ui-ux-designer', 'UI/UX Designer must match ui-ux-designer')
 const { buildHarvestActorInput, filterJdsByDomainRelevance } = await import('../integrations/apify/apifyJdScraper.js')
 assert.equal(detectCandidateDomainSlug(sahilResume, 'Business Analyst'), 'healthcare', 'Expected Sahil resume to detect healthcare domain')
 const harvestHealthcare = buildHarvestActorInput({ role: 'Analytics Consultant', specialization: 'Healthcare' })
