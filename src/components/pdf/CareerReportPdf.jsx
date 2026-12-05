@@ -175,8 +175,8 @@ function EditorialBanner({
           <Image
             src={imageSrc}
             style={{
-              width: '100%',
-              maxHeight: 165,
+              width: 210,
+              height: 150,
               objectFit: 'contain',
             }}
           />
@@ -1356,7 +1356,7 @@ export default function CareerReportPdf({ reportData = {} }) {
             )
 
             return (
-              <View style={[styles.grid3, { marginTop: 4, alignItems: 'flex-start' }]} wrap={false}>
+              <View style={[styles.grid3, { marginTop: 4, alignItems: 'flex-start' }]}>
                 <View style={styles.col3}>
                   <View style={{ backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA', borderRadius: 4, padding: 6 }}>
                     <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#DC2626', marginBottom: 3 }}>1. WHERE YOU&apos;RE STUCK</Text>
@@ -1462,7 +1462,7 @@ export default function CareerReportPdf({ reportData = {} }) {
         </View>
 
         {/* 2-Column Telemetry: 6-Axis Radar + Progress Bars */}
-        <View style={styles.grid2} wrap={false}>
+        <View style={styles.grid2}>
           {/* Left: 6-Axis SVG Radar Chart */}
           <View style={{ width: 220 }}>
             <View style={[styles.card, { padding: 6, alignItems: 'center' }]}>

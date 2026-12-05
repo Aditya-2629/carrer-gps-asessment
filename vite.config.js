@@ -14,10 +14,11 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      buffer: 'buffer',
     },
   },
   optimizeDeps: {
-    include: ['@react-pdf/renderer', 'react-is', 'prop-types'],
+    include: ['@react-pdf/renderer', 'react-is', 'prop-types', 'buffer'],
   },
   server: {
     port: 5173,

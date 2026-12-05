@@ -1,4 +1,8 @@
 import React from 'react'
+import { Buffer } from 'buffer'
+if (typeof globalThis !== 'undefined' && !globalThis.Buffer) {
+  globalThis.Buffer = Buffer
+}
 import useAppStore, { showToast } from '../store/useAppStore'
 import { getFriendlyErrorMessage } from './errorMessages'
 
