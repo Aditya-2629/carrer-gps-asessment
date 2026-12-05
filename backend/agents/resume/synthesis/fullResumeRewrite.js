@@ -230,9 +230,9 @@ STRICT RULES:
 Return ONLY valid JSON matching:
 {
   "rewrittenSummary": "string",
-  "inferredSpecialization": "string or null (concise open-ended PRIMARY domain + track prioritizing targetRole + most recent paid work experience — NEVER let a side/academic project override paid career domain; e.g. 'Healthcare Payer Analytics', 'Supply Chain Analytics', or null if generic; no fixed enum)",
+  "inferredSpecialization": "string or null (concise open-ended PRIMARY domain + track inferred ONLY from paid experiences[] — titles, companies, work bullets — NEVER from academic/side projects[] and NEVER from market JD keywords. If paid experiences[] span general analytics/BI/engineering without a clear industry vertical, return null rather than forcing a niche domain; no fixed enum)",
   "secondarySpecializations": ["optional 0-2 concise secondary tracks from side/academic projects or earlier roles"],
-  "specializationEvidence": ["1-3 exact tools, companies, or domain terms found verbatim in paid work experience"],
+  "specializationEvidence": ["1-3 domain-specific terms found verbatim in paid experiences[] that directly prove the named domain (NOT generic tools or consulting firms like 'SQL', 'FAISS', 'Python', or 'PwC')"],
   "categorizedSkills": { "Category Name": ["Skill 1", "Skill 2"] },
   "humanRecruiterDiagnosis": [
     {
@@ -773,17 +773,23 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     const origSummaryText = typeof canonicalResume?.summary === 'string'
       ? canonicalResume.summary
       : (canonicalResume?.summary?.text || '')
-    const rawResumeCorpusLower = [
-      origSummaryText,
-      rawSkillsList.join(' '),
-      canonicalResume?.rawText || '',
-      JSON.stringify(canonicalResume || {}),
-      ...bulletItems.map((b) => `${b.company || ''} ${b.roleTitle || ''} ${b.text || ''}`),
-    ].join(' ').toLowerCase()
+    const GENERIC_NON_DOMAIN_EVIDENCE = new Set([
+      'sql', 'python', 'r', 'java', 'aws', 'azure', 'gcp', 'faiss', 'langchain', 'rag', 'llm', 'llms',
+      'tableau', 'power bi', 'excel', 'spark', 'snowflake', 'databricks', 'bigquery', 'docker', 'git',
+      'pwc', 'deloitte', 'ey', 'kpmg', 'accenture', 'cognizant', 'infosys', 'tcs', 'wipro', 'capgemini',
+      'data models', 'sql data models', 'analytics', 'machine learning', 'ai', 'generative ai',
+    ])
+    const paidExpCorpusLower = bulletItems
+      .filter((b) => b.section === 'experience')
+      .map((b) => `${b.company || ''} ${b.roleTitle || ''} ${b.text || ''}`)
+      .join(' ')
+      .toLowerCase()
     const rawEvidence = Array.isArray(parsed.specializationEvidence)
       ? parsed.specializationEvidence.map((e) => String(e || '').trim()).filter((e) => e.length >= 2)
       : []
-    const groundedEvidence = rawEvidence.filter((ev) => rawResumeCorpusLower.includes(ev.toLowerCase())).slice(0, 3)
+    const groundedEvidence = rawEvidence
+      .filter((ev) => !GENERIC_NON_DOMAIN_EVIDENCE.has(ev.toLowerCase()) && paidExpCorpusLower.includes(ev.toLowerCase()))
+      .slice(0, 3)
     const inferredSpecialization = (parsed.inferredSpecialization && groundedEvidence.length > 0)
       ? String(parsed.inferredSpecialization).trim()
       : null

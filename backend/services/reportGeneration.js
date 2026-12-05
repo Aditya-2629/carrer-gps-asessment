@@ -1081,12 +1081,27 @@ export async function generateReportBundle(params = {}, options = {}) {
   const rawCanonEvidence = Array.isArray(resumeJson?.specializationEvidence)
     ? resumeJson.specializationEvidence.map((e) => String(e || '').trim()).filter((e) => e.length >= 2)
     : []
-  const preCorpusLower = `${String(resumeJson?.rawText || params.resumeText || user?.resumeText || '')} ${JSON.stringify(resumeJson || {})}`.toLowerCase()
-  const groundedPreEvidence = rawCanonEvidence.filter((ev) => preCorpusLower.includes(ev.toLowerCase())).slice(0, 3)
+  // Ground resumeJson.inferredSpecialization strictly against PAID experiences[] (never projects[] alone)
+  const GENERIC_NON_DOMAIN_EV = new Set([
+    'sql', 'python', 'r', 'java', 'aws', 'azure', 'gcp', 'faiss', 'langchain', 'rag', 'llm', 'llms',
+    'tableau', 'power bi', 'excel', 'spark', 'snowflake', 'databricks', 'bigquery', 'docker', 'git',
+    'pwc', 'deloitte', 'ey', 'kpmg', 'accenture', 'cognizant', 'infosys', 'tcs', 'wipro', 'capgemini',
+    'data models', 'sql data models', 'analytics', 'machine learning', 'ai', 'generative ai',
+  ])
+  const paidExps = Array.isArray(resumeJson?.experiences)
+    ? resumeJson.experiences
+    : (Array.isArray(resumeJson?.experience) ? resumeJson.experience : [])
+  const paidExpCorpusLower = paidExps
+    .map((e) => `${e?.company || e?.employer || ''} ${e?.role || e?.title || ''} ${(Array.isArray(e?.bullets || e?.bulletPoints) ? (e.bullets || e.bulletPoints) : []).map((b) => (typeof b === 'string' ? b : b?.text || b?.bullet || '')).join(' ')}`)
+    .join(' ')
+    .toLowerCase()
+  const groundedPreEvidence = rawCanonEvidence
+    .filter((ev) => !GENERIC_NON_DOMAIN_EV.has(ev.toLowerCase()) && paidExpCorpusLower.includes(ev.toLowerCase()))
+    .slice(0, 3)
   let effectiveSpecialization =
     (explicitSpec && explicitSpec.toLowerCase() !== 'general')
       ? explicitSpec
-      : ((rawCanonSpec && rawCanonSpec.toLowerCase() !== 'general' && (groundedPreEvidence.length > 0 || preCorpusLower.includes(rawCanonSpec.split(/\s+/)[0].toLowerCase())))
+      : ((rawCanonSpec && rawCanonSpec.toLowerCase() !== 'general' && groundedPreEvidence.length > 0)
           ? rawCanonSpec
           : null)
   let resolvedSpecEvidence = groundedPreEvidence
@@ -1157,9 +1172,8 @@ export async function generateReportBundle(params = {}, options = {}) {
   const verifiedYoeStr = (Number.isFinite(verifiedYoeNum) && verifiedYoeNum > 0)
     ? `${Math.floor(verifiedYoeNum)}+ years`
     : '5+ years'
-  const fullResumeTextForDomain = JSON.stringify(resumeJson || {}).toLowerCase()
   const detectedDomain = effectiveSpecialization || (
-    /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|edi\s*837|ehr)\b/i.test(fullResumeTextForDomain)
+    /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|edi\s*837|ehr)\b/i.test(paidExpCorpusLower)
       ? 'Healthcare Payer / Medicaid / Claims'
       : (targetRole || 'General')
   )

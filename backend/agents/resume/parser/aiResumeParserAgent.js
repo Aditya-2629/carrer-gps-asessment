@@ -70,9 +70,9 @@ OUTPUT FORMAT (JSON ONLY):
     }
   ],
   "certifications": ["Cert 1", "Cert 2"],
-  "inferredSpecialization": "concise open-ended PRIMARY domain + track prioritizing targetRole + most recent paid work experience (NEVER let a side or academic project override paid career domain; e.g. 'Supply Chain Analytics', 'Healthcare Payer Analytics', or null if generic)",
+  "inferredSpecialization": "concise open-ended PRIMARY domain + track inferred ONLY from paid experiences[] (titles, companies, work bullets) — NEVER from academic/side projects[] and NEVER from market JD keywords. If paid experiences[] span general analytics/BI/engineering without a clear industry vertical, return null (generalist).",
   "secondarySpecializations": ["optional 0-2 concise secondary tracks from side/academic projects or earlier roles"],
-  "specializationEvidence": ["1-3 verbatim terms, companies, or tools from paid work experience proving that primary specialization"]
+  "specializationEvidence": ["1-3 domain-specific terms found verbatim in paid experiences[] that directly prove the named domain (NOT generic tools/firms like 'SQL', 'FAISS', 'Python', or 'PwC')"]
 }
 `
 
@@ -179,12 +179,23 @@ ${rawText}
         parsed.top_skills = parsed.flatSkills.slice(0, 8)
       }
 
-      // Ground inferredSpecialization against rawText
-      const rawLower = String(rawText || '').toLowerCase()
+      // Ground inferredSpecialization strictly against PAID experiences[] (never projects[] alone)
+      const GENERIC_NON_DOMAIN_EVIDENCE = new Set([
+        'sql', 'python', 'r', 'java', 'aws', 'azure', 'gcp', 'faiss', 'langchain', 'rag', 'llm', 'llms',
+        'tableau', 'power bi', 'excel', 'spark', 'snowflake', 'databricks', 'bigquery', 'docker', 'git',
+        'pwc', 'deloitte', 'ey', 'kpmg', 'accenture', 'cognizant', 'infosys', 'tcs', 'wipro', 'capgemini',
+        'data models', 'sql data models', 'analytics', 'machine learning', 'ai', 'generative ai',
+      ])
+      const paidExpCorpusLower = (Array.isArray(parsed.experiences) ? parsed.experiences : [])
+        .map((e) => `${e?.company || ''} ${e?.role || e?.title || ''} ${(Array.isArray(e?.bullets) ? e.bullets : []).join(' ')}`)
+        .join(' ')
+        .toLowerCase()
       const rawEv = Array.isArray(parsed.specializationEvidence)
         ? parsed.specializationEvidence.map((e) => String(e || '').trim()).filter((e) => e.length >= 2)
         : []
-      const groundedEv = rawEv.filter((ev) => rawLower.includes(ev.toLowerCase())).slice(0, 3)
+      const groundedEv = rawEv
+        .filter((ev) => !GENERIC_NON_DOMAIN_EVIDENCE.has(ev.toLowerCase()) && paidExpCorpusLower.includes(ev.toLowerCase()))
+        .slice(0, 3)
       parsed.specializationEvidence = groundedEv
       parsed.inferredSpecialization = (parsed.inferredSpecialization && groundedEv.length > 0)
         ? String(parsed.inferredSpecialization).trim()
