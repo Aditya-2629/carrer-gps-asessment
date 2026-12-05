@@ -12,7 +12,7 @@ import dynamicCompetencyClusterizer, { DynamicCompetencyClusterizer } from '../a
 import { parseRangeOrNumber } from '../agents/assessment/assessmentAgent.js'
 import JobMarketBucket from '../models/JobMarketBucket.js'
 import { getMarketDataForBucket, ensurePriorityMarketBucket } from '../agents/resume/market/marketJdRetriever.js'
-import { computeKeywordAlignment, findSameRoleSiblingMarketVersion } from '../agents/resume/market/keywordAlignment.js'
+import { computeKeywordAlignment, findSameRoleSiblingMarketVersion, resolveMarketProfileForKeywords } from '../agents/resume/market/keywordAlignment.js'
 import { resolveMarketBucket } from '../agents/resume/market/marketBucketResolver.js'
 import { scrapeLinkedInProfile } from '../utils/apifyLinkedInScraper.js'
 import { buildRAGContext } from '../utils/ragEngine.js'
@@ -1078,6 +1078,34 @@ export async function generateReportBundle(params = {}, options = {}) {
       }
     } catch (_mErr) {
       console.warn('[ReportGen] Market data retrieval non-fatal warning:', _mErr.message)
+    }
+  }
+  const resolvedJdsCount =
+    marketData?.marketProfile?.sampleSize ||
+    marketData?.sampleSize ||
+    marketData?.jobs?.length ||
+    0
+  if ((!marketData?.marketProfile || resolvedJdsCount < 8) && mongoose.connection.readyState === 1) {
+    try {
+      const exactKey = `${bucketRes.roleKey}::${bucketRes.experienceBucket}`
+      const kwMarketProfile = await resolveMarketProfileForKeywords({
+        exactKey,
+        roleSlug: bucketRes.roleKey,
+        yoeBucket: bucketRes.experienceBucket,
+        targetRole,
+        canonicalResume: resumeJson,
+      })
+      if (kwMarketProfile && Array.isArray(kwMarketProfile.skills) && kwMarketProfile.skills.length >= 4) {
+        marketData = {
+          status: 'available',
+          bucketKey: exactKey,
+          sampleSize: kwMarketProfile.sampleSize || kwMarketProfile.jobs?.length || 0,
+          marketProfile: kwMarketProfile,
+          jobs: kwMarketProfile.jobs || [],
+        }
+      }
+    } catch (_kwErr) {
+      console.warn('[ReportGen] resolveMarketProfileForKeywords fallback warning:', _kwErr.message)
     }
   }
   const marketProfile = marketData?.marketProfile || params.marketProfile || null
