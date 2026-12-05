@@ -78,13 +78,14 @@ export function buildHarvestActorInput({ role, specialization = 'general', locat
 
   let finalTitles
   if (hasSpec) {
-    const specFront = baseRole.toLowerCase().includes(cleanSpec.toLowerCase()) ? baseRole : `${cleanSpec} ${baseRole}`
+    const qualifySpec = (t) => (t.toLowerCase().includes(cleanSpec.toLowerCase()) ? t : `${cleanSpec} ${t}`)
+    const specFront = qualifySpec(baseRole)
     const specBack = baseRole.toLowerCase().includes(cleanSpec.toLowerCase()) ? baseRole : `${baseRole} ${cleanSpec}`
     finalTitles = Array.from(new Set([
       applySeniority(specFront),
       specFront,
       specBack,
-      ...jobTitles.slice(1, 2),
+      ...jobTitles.slice(1, 3).map(qualifySpec),
     ]))
   } else {
     finalTitles = [applySeniority(baseRole), ...jobTitles.slice(1, 3)]
