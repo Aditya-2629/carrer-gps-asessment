@@ -230,8 +230,9 @@ STRICT RULES:
 Return ONLY valid JSON matching:
 {
   "rewrittenSummary": "string",
-  "inferredSpecialization": "string or null (concise open-ended domain + track inferred from actual roles, companies, tools, and bullet outcomes, e.g. 'Healthcare Payer Analytics', 'Automotive Embedded Systems', or null if generic; no fixed enum)",
-  "specializationEvidence": ["1-3 exact tools, companies, or domain terms found verbatim in the resume"],
+  "inferredSpecialization": "string or null (concise open-ended PRIMARY domain + track prioritizing targetRole + most recent paid work experience — NEVER let a side/academic project override paid career domain; e.g. 'Healthcare Payer Analytics', 'Supply Chain Analytics', or null if generic; no fixed enum)",
+  "secondarySpecializations": ["optional 0-2 concise secondary tracks from side/academic projects or earlier roles"],
+  "specializationEvidence": ["1-3 exact tools, companies, or domain terms found verbatim in paid work experience"],
   "categorizedSkills": { "Category Name": ["Skill 1", "Skill 2"] },
   "humanRecruiterDiagnosis": [
     {
@@ -786,6 +787,12 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     const inferredSpecialization = (parsed.inferredSpecialization && groundedEvidence.length > 0)
       ? String(parsed.inferredSpecialization).trim()
       : null
+    const secondarySpecializations = Array.isArray(parsed.secondarySpecializations)
+      ? parsed.secondarySpecializations
+          .map((s) => String(s || '').trim())
+          .filter((s) => s && s.toLowerCase() !== String(inferredSpecialization || '').toLowerCase())
+          .slice(0, 2)
+      : []
 
     return {
       provider: res?.provider || 'openrouter',
@@ -793,6 +800,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       tokens: res?.tokens || null,
       rewrittenSummary: cleanRewrittenSummary,
       inferredSpecialization,
+      secondarySpecializations,
       specializationEvidence: groundedEvidence,
       categorizedSkills: normalizedCategorizedSkills,
       humanRecruiterDiagnosis,

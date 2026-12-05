@@ -1838,6 +1838,9 @@ export async function executeModeC({
             parsedForValidation.inferredSpecialization = fullRw.inferredSpecialization
             parsedForValidation.specializationEvidence = Array.isArray(fullRw.specializationEvidence) ? fullRw.specializationEvidence : []
           }
+          if (Array.isArray(fullRw.secondarySpecializations) && fullRw.secondarySpecializations.length > 0) {
+            parsedForValidation.secondarySpecializations = fullRw.secondarySpecializations
+          }
           if (Array.isArray(fullRw.bullets) && fullRw.bullets.length > 0) {
             const authoritativeRewrites = []
             for (const fb of fullRw.bullets) {

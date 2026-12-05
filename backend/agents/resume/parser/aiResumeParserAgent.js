@@ -70,8 +70,9 @@ OUTPUT FORMAT (JSON ONLY):
     }
   ],
   "certifications": ["Cert 1", "Cert 2"],
-  "inferredSpecialization": "concise open-ended domain + track inferred from actual roles, companies, tools, and outcomes (e.g. 'Supply Chain & Generative AI Analytics', 'Healthcare Payer Analytics', or null if generic)",
-  "specializationEvidence": ["1-3 verbatim terms, companies, or tools from the resume proving that specialization"]
+  "inferredSpecialization": "concise open-ended PRIMARY domain + track prioritizing targetRole + most recent paid work experience (NEVER let a side or academic project override paid career domain; e.g. 'Supply Chain Analytics', 'Healthcare Payer Analytics', or null if generic)",
+  "secondarySpecializations": ["optional 0-2 concise secondary tracks from side/academic projects or earlier roles"],
+  "specializationEvidence": ["1-3 verbatim terms, companies, or tools from paid work experience proving that primary specialization"]
 }
 `
 
@@ -188,6 +189,12 @@ ${rawText}
       parsed.inferredSpecialization = (parsed.inferredSpecialization && groundedEv.length > 0)
         ? String(parsed.inferredSpecialization).trim()
         : null
+      parsed.secondarySpecializations = Array.isArray(parsed.secondarySpecializations)
+        ? parsed.secondarySpecializations
+            .map((s) => String(s || '').trim())
+            .filter((s) => s && s.toLowerCase() !== String(parsed.inferredSpecialization || '').toLowerCase())
+            .slice(0, 2)
+        : []
     }
 
     return parsed

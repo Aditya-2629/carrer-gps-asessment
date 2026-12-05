@@ -1230,6 +1230,7 @@ export async function generateReportBundle(params = {}, options = {}) {
           categorizedSkills: rw.categorizedSkills,
           humanRecruiterDiagnosis: rw.humanRecruiterDiagnosis || [],
           inferredSpecialization: rw.inferredSpecialization || null,
+          secondarySpecializations: Array.isArray(rw.secondarySpecializations) ? rw.secondarySpecializations : [],
           specializationEvidence: rw.specializationEvidence || [],
           bullets: Array.isArray(qa?.bullets) && qa.bullets.length > 0 ? qa.bullets : rw.bullets,
         }
@@ -1378,13 +1379,17 @@ export async function generateReportBundle(params = {}, options = {}) {
     }
   }
 
-  // Persist resolved specialization onto report & resume_agent
+  // Persist resolved specialization onto report & resume_agent (secondarySpecializations never inject core skills)
   report.effectiveSpecialization = effectiveSpecialization || null
   report.inferredSpecialization = freshFullRewrite?.inferredSpecialization || effectiveSpecialization || null
+  report.secondarySpecializations = Array.isArray(freshFullRewrite?.secondarySpecializations) && freshFullRewrite.secondarySpecializations.length > 0
+    ? freshFullRewrite.secondarySpecializations
+    : (Array.isArray(resumeJson?.secondarySpecializations) ? resumeJson.secondarySpecializations : [])
   report.specializationEvidence = resolvedSpecEvidence
   if (report.resume_agent) {
     report.resume_agent.effectiveSpecialization = effectiveSpecialization || null
     report.resume_agent.inferredSpecialization = report.inferredSpecialization
+    report.resume_agent.secondarySpecializations = report.secondarySpecializations
     report.resume_agent.specializationEvidence = resolvedSpecEvidence
   }
 
