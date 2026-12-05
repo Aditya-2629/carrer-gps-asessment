@@ -1120,7 +1120,10 @@ export async function generateReportBundle(params = {}, options = {}) {
           targetRole,
           detectedDomain,
           verifiedYoe: verifiedYoeStr,
+          skillsToProve: freshKeywordAlignment?.skillsOnlyUnverified || [],
+          unprovenSkillsInResume: freshKeywordAlignment?.skillsOnlyUnverified || [],
           missingRelevantSkills: freshKeywordAlignment?.missingFromResume || [],
+          workAuthorization: answers?.workAuthorization || resumeJson?.workAuthorization || null,
           model: 'openai/gpt-oss-120b',
         })
         if (!rw) return null
@@ -1135,6 +1138,7 @@ export async function generateReportBundle(params = {}, options = {}) {
         return {
           rewrittenSummary: qa?.summary || rw.rewrittenSummary,
           categorizedSkills: rw.categorizedSkills,
+          humanRecruiterDiagnosis: rw.humanRecruiterDiagnosis || [],
           bullets: Array.isArray(qa?.bullets) && qa.bullets.length > 0 ? qa.bullets : rw.bullets,
         }
       } catch (rwErr) {
@@ -1235,6 +1239,10 @@ export async function generateReportBundle(params = {}, options = {}) {
     }
     if (freshFullRewrite.categorizedSkills) {
       report.resume_agent.categorizedSkills = freshFullRewrite.categorizedSkills
+    }
+    if (Array.isArray(freshFullRewrite.humanRecruiterDiagnosis) && freshFullRewrite.humanRecruiterDiagnosis.length > 0) {
+      report.humanRecruiterDiagnosis = freshFullRewrite.humanRecruiterDiagnosis
+      report.resume_agent.humanRecruiterDiagnosis = freshFullRewrite.humanRecruiterDiagnosis
     }
     const woven = Array.from(new Set(
       mappedFreshBullets.flatMap((b) => b.addedKeywords || []).map((k) => String(k || '').trim()).filter(Boolean)

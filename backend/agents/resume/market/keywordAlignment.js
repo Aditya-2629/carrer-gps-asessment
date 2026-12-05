@@ -962,10 +962,74 @@ export function computeKeywordAlignment({
       }
     }
 
+    const totalInDomainMatched = []
+    // Domain-Filtered JD Lift: when scraped jobs[] are available, boost skills with >= 25% in-domain frequency into Core
+    if (!isJdProvided && Array.isArray(marketProfile.jobs) && marketProfile.jobs.length > 0) {
+      const DOMAIN_JD_MATCHERS = {
+        healthcare: /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|cpt|edi\s*837|edi\s*835|x12|hl7|fhir|ehr|emr|provider\s+billing|clinical)\b/i,
+        fintech: /\b(fintech|payment\s+rails|ach|swift|kyc|aml|pci-?dss|stripe|plaid|gaap|ifrs|financial\s+modeling|fp&a|reconciliation|derivatives)\b/i,
+        supplyChain: /\b(supply\s+chain|logistics|procurement|inventory|warehouse|erp|sap\s*mm|sku|3pl|wms|tms)\b/i,
+      }
+      const candHealth = DOMAIN_JD_MATCHERS.healthcare.test(fullResumeText)
+      const candFintech = !candHealth && DOMAIN_JD_MATCHERS.fintech.test(fullResumeText)
+      const candSupply = !candHealth && !candFintech && DOMAIN_JD_MATCHERS.supplyChain.test(fullResumeText)
+      const domainRe = candHealth ? DOMAIN_JD_MATCHERS.healthcare : (candFintech ? DOMAIN_JD_MATCHERS.fintech : (candSupply ? DOMAIN_JD_MATCHERS.supplyChain : null))
+
+      if (domainRe) {
+        const inDomainJobs = marketProfile.jobs.filter((j) => {
+          const jText = `${j?.title || ''} ${j?.normalizedDescription || j?.description || ''} ${Array.isArray(j?.skills) ? j.skills.join(' ') : ''}`
+          return domainRe.test(jText)
+        })
+        if (inDomainJobs.length >= 5) {
+          totalInDomainMatched.push(...inDomainJobs)
+          const jobTexts = inDomainJobs.map((j) =>
+            `${j?.title || ''} ${j?.normalizedDescription || j?.description || ''} ${Array.isArray(j?.skills) ? j.skills.join(' ') : ''}`
+          )
+          // Collect candidate skills to test: existing marketSkillsMap entries + skills listed on in-domain JDs
+          const candidateSkillNames = new Set(Array.from(marketSkillsMap.values()).map((v) => v.name))
+          for (const j of inDomainJobs) {
+            for (const rawS of (j?.skills || [])) {
+              const canon = canonicalizeSkillName(rawS)
+              if (canon && isGenuineTechnicalSkill(canon) && !MARKET_NOISE_SKILLS_RE.test(canon.trim())) {
+                candidateSkillNames.add(canon)
+              }
+            }
+          }
+          for (const sName of candidateSkillNames) {
+            let inDomainCount = 0
+            for (const jt of jobTexts) {
+              if (keywordMatchesText(sName, jt)) inDomainCount++
+            }
+            const inDomainPct = Math.round((inDomainCount / inDomainJobs.length) * 100)
+            if (inDomainPct >= 25) {
+              const key = sName.toLowerCase()
+              const existing = marketSkillsMap.get(key)
+              if (existing) {
+                existing.category = 'Core'
+                existing.inDomainPct = inDomainPct
+                existing.inDomainBoosted = true
+              } else {
+                marketSkillsMap.set(key, {
+                  name: sName,
+                  count: inDomainCount,
+                  frequency: inDomainCount,
+                  percentage: inDomainPct,
+                  totalJds: totalRealJds,
+                  category: 'Core',
+                  inDomainPct,
+                  inDomainBoosted: true,
+                })
+              }
+            }
+          }
+        }
+      }
+    }
+
     // Benchmark selection: Core market benchmark (20–30 clean core skills)
     // 1. Sort all deduplicated skills by market percentage descending
     const allMarketList = Array.from(marketSkillsMap.values()).sort(
-      (a, b) => (b.percentage ?? 0) - (a.percentage ?? 0) || (b.count ?? 0) - (a.count ?? 0)
+      (a, b) => (b.inDomainBoosted ? 1 : 0) - (a.inDomainBoosted ? 1 : 0) || (b.percentage ?? 0) - (a.percentage ?? 0) || (b.count ?? 0) - (a.count ?? 0)
     )
 
     // Helper: determine if candidate already has this skill anywhere in their resume
@@ -997,11 +1061,11 @@ export function computeKeywordAlignment({
       }
     }
 
-    // Exclude Bonus (< 5% or jdCount <= 2) skills from missing benchmark & matchRate penalties
+    // Exclude Bonus (< 5% or jdCount <= 2) skills from missing benchmark & matchRate penalties (unless boosted by in-domain JD lift)
     const actionableMissing = candidateMissingMarket.filter(
-      (s) => s.category !== 'Bonus' && (s.percentage == null || s.percentage >= 5) && (s.count == null || s.count >= 3)
+      (s) => s.inDomainBoosted || (s.category !== 'Bonus' && (s.percentage == null || s.percentage >= 5) && (s.count == null || s.count >= 3))
     )
-    let selectedMissing = actionableMissing.filter((s) => s.category === 'Core' || (s.percentage != null && s.percentage >= 12))
+    let selectedMissing = actionableMissing.filter((s) => s.inDomainBoosted || s.category === 'Core' || (s.percentage != null && s.percentage >= 12))
     if (selectedMissing.length < 15) {
       const needed = Math.min(20, actionableMissing.length)
       selectedMissing = actionableMissing.slice(0, needed)
@@ -1063,7 +1127,24 @@ export function computeKeywordAlignment({
   // Detect candidate domain & specialization so irrelevant cross-domain tools don't pollute Missing Keywords
   const isHealthcareDomain = /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|cpt|edi\s*837|edi\s*835|ehr|emr|provider\s+billing|clinical)\b/i.test(fullResumeText)
   const isFinanceDomain = !isHealthcareDomain && /\b(gaap|ifrs|financial\s+modeling|fp&a|audit|reconciliation|balance\s+sheet|derivatives|equity)\b/i.test(fullResumeText)
+  const isFintechDomain = !isHealthcareDomain && (isFinanceDomain || /\b(fintech|payment\s+rails|ach|swift|kyc|aml|pci-?dss|stripe|plaid)\b/i.test(fullResumeText))
   const isSupplyChainDomain = !isHealthcareDomain && /\b(supply\s+chain|logistics|procurement|inventory|warehouse|erp|sap\s+mm)\b/i.test(fullResumeText)
+
+  const domainCoreBoostList = isHealthcareDomain
+    ? ['Medicaid', 'Medicare', 'HIPAA', 'EDI X12 837/835', 'HL7/FHIR', 'Prior Authorization', 'Claims Adjudication']
+    : (isFintechDomain ? ['PCI-DSS', 'KYC / AML', 'Payment Processing', 'GAAP', 'Financial Reconciliation'] : [])
+  const domainCoreBoostSet = new Set(domainCoreBoostList.map((s) => s.toLowerCase()))
+
+  // Ensure specialized domain-core skills are present in allMarketSkills even if generic mixed-industry JDs buried them
+  if (!isJdProvided && domainCoreBoostList.length > 0) {
+    const existingMarketLower = new Set(allMarketSkills.map((it) => String(typeof it === 'string' ? it : it?.name || '').toLowerCase()))
+    for (const domSkill of domainCoreBoostList) {
+      if (!existingMarketLower.has(domSkill.toLowerCase())) {
+        allMarketSkills.push({ name: domSkill, category: 'Core', count: 5, percentage: 50, isDomainCore: true })
+        existingMarketLower.add(domSkill.toLowerCase())
+      }
+    }
+  }
   const HEALTHCARE_IRRELEVANT_RE = /\b(?:workday(?:\s+reporting|\s+prism(?:\s+analytics)?)?|people\s+analytics|biostatistics|supply\s+chain|logistics|hris|sap\s+mm|alteryx|sas|erp|portfolio\s+management|salesforce|hubspot)\b/i
   const FINANCE_IRRELEVANT_TOOLS = new Set(['workday', 'hris', 'supply chain', 'hipaa', 'icd-10', 'medicaid', 'medicare'])
   const SUPPLY_CHAIN_IRRELEVANT_TOOLS = new Set(['hipaa', 'medicaid', 'medicare', 'icd-10', 'hris', 'workday'])
@@ -1148,10 +1229,11 @@ export function computeKeywordAlignment({
         ? item.percentage
         : (totalRealJds > 0 ? Math.min(100, Math.round((count / totalRealJds) * 100)) : null)
 
-      // Only assign high/medium priority and JD badge if we have real JD percentage
+      // Only assign high/medium priority and JD badge if we have real JD percentage or Domain-Core boost
+      const isDomainCoreBoost = !isJdProvided && (domainCoreBoostSet.has(skillLower) || Boolean(item?.isDomainCore))
       let priority = 'LOW'
       let priorityColor = 'grey'
-      if (percentage != null && percentage >= 35 && (count >= 2 || totalRealJds <= 2)) {
+      if (isDomainCoreBoost || (percentage != null && percentage >= 35 && (count >= 2 || totalRealJds <= 2))) {
         priority = 'HIGH'
         priorityColor = 'red'
       } else if (percentage != null && percentage >= 20 && (count >= 2 || totalRealJds <= 2)) {
@@ -1163,11 +1245,11 @@ export function computeKeywordAlignment({
         keyword: skillName,
         count,
         totalJds: totalRealJds,
-        percentage,
+        percentage: isDomainCoreBoost ? Math.max(percentage ?? 0, 50) : percentage,
         priority,
         priorityColor,
-        category: item.category || 'tools',
-        badge: percentage != null ? `${percentage}% of JDs` : null,
+        category: isDomainCoreBoost ? 'Core' : (item.category || 'tools'),
+        badge: isDomainCoreBoost ? 'Domain Core' : (percentage != null ? `${percentage}% of JDs` : null),
         talkingScript: `Discuss how you can leverage ${skillName} in production workflows for ${roleName}.`,
       })
     }
@@ -1841,7 +1923,7 @@ export async function resolveMarketProfileForKeywords({
   const exactSkills = Array.isArray(exactDoc?.marketProfile?.skills) ? exactDoc.marketProfile.skills.length : 0
 
   if (exactDoc?.marketProfile && exactJds >= 8 && exactSkills >= 4) {
-    return exactDoc.marketProfile
+    return { ...exactDoc.marketProfile, jobs: Array.isArray(exactDoc.jobs) ? exactDoc.jobs : (exactDoc.marketProfile.jobs || []) }
   }
 
   // Exact bucket has < 8 JDs: trigger non-blocking priority warming
@@ -1857,10 +1939,12 @@ export async function resolveMarketProfileForKeywords({
   // Sibling YOE fallback
   const sibling = await findSameRoleSiblingMarketVersion(resolvedKey)
   if (sibling?.marketProfile) {
-    return sibling.marketProfile
+    return { ...sibling.marketProfile, jobs: Array.isArray(sibling.jobs) ? sibling.jobs : (sibling.marketProfile.jobs || []) }
   }
 
-  return exactDoc?.marketProfile || null
+  return exactDoc?.marketProfile
+    ? { ...exactDoc.marketProfile, jobs: Array.isArray(exactDoc.jobs) ? exactDoc.jobs : (exactDoc.marketProfile.jobs || []) }
+    : null
 }
 
 export default {

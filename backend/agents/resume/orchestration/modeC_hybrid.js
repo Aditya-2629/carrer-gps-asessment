@@ -1819,6 +1819,7 @@ export async function executeModeC({
           unprovenSkillsInResume: skillsToProve,
           missingRelevantSkills: missingMarketSkills,
           hurtingBulletIds,
+          workAuthorization: state.userAnswers?.workAuthorization || canonicalResume?.workAuthorization || null,
           model: 'openai/gpt-oss-120b',
           signal,
         })
@@ -1829,6 +1830,9 @@ export async function executeModeC({
           }
           if (fullRw.categorizedSkills) {
             parsedForValidation.categorizedSkills = fullRw.categorizedSkills
+          }
+          if (Array.isArray(fullRw.humanRecruiterDiagnosis) && fullRw.humanRecruiterDiagnosis.length > 0) {
+            parsedForValidation.humanRecruiterDiagnosis = fullRw.humanRecruiterDiagnosis
           }
           if (Array.isArray(fullRw.bullets) && fullRw.bullets.length > 0) {
             const authoritativeRewrites = []

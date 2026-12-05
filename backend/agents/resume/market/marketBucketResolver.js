@@ -382,6 +382,71 @@ export function normalizeRoleTaxonomy(rawRole = '', contextText = '') {
   }
 }
 
+export const DOMAIN_SLUG_LABELS = {
+  healthcare: 'Healthcare',
+  fintech: 'FinTech',
+  'supply-chain': 'Supply Chain',
+  'ai-genai': 'GenAI',
+  general: 'general',
+}
+
+export function formatSpecializationLabel(slug = 'general') {
+  const key = String(slug || 'general').toLowerCase().trim()
+  return DOMAIN_SLUG_LABELS[key] || (key && key !== 'general' ? key.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'general')
+}
+
+export function parseBucketKey(bucketKey = '') {
+  const parts = String(bucketKey || '').split('::').filter(Boolean)
+  if (parts.length >= 3) {
+    return { roleKey: parts[0], domainSlug: parts[1], experienceBucket: parts[2] }
+  }
+  return { roleKey: parts[0] || '', domainSlug: 'general', experienceBucket: parts[1] || '3-5' }
+}
+
+/**
+ * Detects a clean domain specialization slug from the candidate's canonical resume & role.
+ * Returns 'healthcare', 'fintech', 'supply-chain', 'ai-genai', or 'general'.
+ */
+export function detectCandidateDomainSlug(canonicalResume = null, targetRole = '', resumeText = '') {
+  const expText = (canonicalResume?.experiences || canonicalResume?.experience || [])
+    .map((e) => [e?.company, e?.role || e?.title, ...(Array.isArray(e?.bullets) ? e.bullets.map((b) => (typeof b === 'string' ? b : b?.text || '')) : [])].join(' '))
+    .join(' ')
+  const projText = (canonicalResume?.projects || [])
+    .map((p) => [p?.title || p?.name, p?.techStack, ...(Array.isArray(p?.bullets) ? p.bullets.map((b) => (typeof b === 'string' ? b : b?.text || '')) : [])].join(' '))
+    .join(' ')
+  const skillsText = Array.isArray(canonicalResume?.skills)
+    ? canonicalResume.skills.map((s) => (typeof s === 'string' ? s : s?.name || '')).join(' ')
+    : (canonicalResume?.skills && typeof canonicalResume.skills === 'object' ? Object.values(canonicalResume.skills).flat().join(' ') : '')
+  const corpus = [
+    targetRole,
+    canonicalResume?.summary?.text || (typeof canonicalResume?.summary === 'string' ? canonicalResume.summary : ''),
+    expText,
+    projText,
+    skillsText,
+    resumeText,
+  ].filter(Boolean).join(' ')
+
+  if (!corpus.trim()) return 'general'
+
+  const rules = [
+    { slug: 'healthcare', re: /\b(?:medicaid|medicare|hipaa|edi\s*83[57]|fhir|hl7|icd-?10|payer|claims\s+adjudication|ehr|emr|healthcare)\b/gi },
+    { slug: 'fintech', re: /\b(?:fintech|banking|kyc|aml|pci-?dss|payment\s+gateway|swift|ach|credit\s+risk|capital\s+markets)\b/gi },
+    { slug: 'supply-chain', re: /\b(?:supply\s+chain|erp|sku|logistics|warehouse|wms|tms|inventory|procurement|freight|sap\s+mm)\b/gi },
+    { slug: 'ai-genai', re: /\b(?:llm|llms|rag|faiss|genai|generative\s+ai|langchain|langgraph|vector\s+database|prompt\s+engineering|fine-?tuning)\b/gi },
+  ]
+
+  let bestSlug = 'general'
+  let bestScore = 0
+  for (const { slug, re } of rules) {
+    const matches = corpus.match(re) || []
+    if (matches.length >= 2 && matches.length > bestScore) {
+      bestScore = matches.length
+      bestSlug = slug
+    }
+  }
+  return bestSlug
+}
+
 /**
  * Master Market Bucket Resolver
  *
@@ -437,10 +502,17 @@ export function resolveMarketBucket({
 
   const roleMeta = normalizeRoleTaxonomy(primaryRoleSource, targetJobDescription)
   const roleSlug = roleMeta.roleKey
-  const bucketKey = `${roleSlug}::${experienceBucket}`
+  const domainSlug = detectCandidateDomainSlug(canonicalResume, primaryRoleSource, resumeText)
+  const baseBucketKey = `${roleSlug}::${experienceBucket}`
+  const bucketKey = domainSlug !== 'general'
+    ? `${roleSlug}::${domainSlug}::${experienceBucket}`
+    : baseBucketKey
+  const resolvedSpecialization = domainSlug !== 'general'
+    ? formatSpecializationLabel(domainSlug)
+    : roleMeta.specialization
 
   const totalExpForLog = (explicitResumeYears != null && explicitResumeYears > 0) ? explicitResumeYears : 0
-  console.log(`[YOE_BUCKET] Resolved "${roleSlug}::${experienceBucket}" from totalExperienceYears=${totalExpForLog} (userAnswerYoe="${rawUserAnswer}").`)
+  console.log(`[YOE_BUCKET] Resolved "${bucketKey}" (domain=${domainSlug}) from totalExperienceYears=${totalExpForLog} (userAnswerYoe="${rawUserAnswer}").`)
 
   let confidence = roleMeta.confidence
   if (resolvedYears != null && jdReq.minYears != null) {
@@ -451,9 +523,12 @@ export function resolveMarketBucket({
 
   return {
     bucketKey,
+    baseBucketKey,
+    fallbackBucketKey: baseBucketKey,
+    domainSlug,
     roleKey: roleSlug,
     roleName: roleMeta.roleName,
-    specialization: roleMeta.specialization,
+    specialization: resolvedSpecialization,
     experienceBucket,
     candidateExperienceYears: resolvedYears,
     jdExperienceRequirement: jdReq.rawRequirement,
@@ -465,6 +540,9 @@ export function resolveMarketBucket({
 export default {
   resolveMarketBucket,
   normalizeRoleTaxonomy,
+  detectCandidateDomainSlug,
+  formatSpecializationLabel,
+  parseBucketKey,
   extractResumeYears,
   extractJdExperienceRequirement,
   mapYearsToBucket,

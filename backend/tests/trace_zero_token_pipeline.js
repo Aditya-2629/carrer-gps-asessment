@@ -95,6 +95,15 @@ llmGateway.generate = async ({ purpose }) => {
       text: JSON.stringify({
         rewrittenSummary: mockSummary,
         categorizedSkills: mockCategorizedSkills,
+        humanRecruiterDiagnosis: [
+          {
+            severity: 'high',
+            area: 'Domain & Metrics',
+            finding: 'Medicaid Solutions (Jan 2022 - Present) and CareFirst Payer (Jan 2020 - Dec 2021) lack quantified claims volume.',
+            whyRecruitersCare: 'Healthcare payer recruiters screen for claims scale and EDI/HIPAA scope in the first 6 seconds.',
+            exactFix: 'Add exact weekly or monthly Medicaid claims volume and EDI 837/835 defect counts.',
+          },
+        ],
         bullets: mockRewrittenBullets,
       }),
     }
@@ -341,5 +350,19 @@ for (const [cat, items] of Object.entries(step1Qa.categorizedSkills || {})) {
 for (const bText of renderedBulletTexts) {
   assert.ok(!/,\s+and\s+(?:data visualization|power bi|tableau|sql|jira|uat)\.?$/i.test(bText), `Unexpected tail-append stuffing in bullet: "${bText}"`)
 }
+
+// Verify domain-scoped bucket resolution & Apify specialization query builder
+const { detectCandidateDomainSlug } = await import('../agents/resume/market/marketBucketResolver.js')
+const { buildHarvestActorInput, filterJdsByDomainRelevance } = await import('../integrations/apify/apifyJdScraper.js')
+assert.equal(detectCandidateDomainSlug(sahilResume, 'Business Analyst'), 'healthcare', 'Expected Sahil resume to detect healthcare domain')
+const harvestHealthcare = buildHarvestActorInput({ role: 'Analytics Consultant', specialization: 'Healthcare' })
+assert.ok(harvestHealthcare.jobTitles.some((t) => t === 'Healthcare Analytics Consultant'), 'Expected Healthcare Analytics Consultant in jobTitles')
+assert.ok(harvestHealthcare.jobTitles.some((t) => t === 'Analytics Consultant Healthcare'), 'Expected Analytics Consultant Healthcare in jobTitles')
+assert.ok(String(harvestHealthcare.queryFilter || '').includes('-chemical'), 'Expected off-domain negative exclusions in queryFilter')
+const filteredHealthJds = filterJdsByDomainRelevance([
+  { title: 'Analytics Consultant', description: 'Workday HRIS implementation across enterprise HR modules.' },
+  { title: 'Healthcare Business Analyst', description: 'Analyze Medicaid claims and HIPAA EDI 837 workflows using SQL.' },
+], 'business-analyst', 'Healthcare')
+assert.equal(filteredHealthJds.length, 1, 'Expected off-domain Workday HRIS JD to be rejected when specialization=Healthcare')
 
 console.log('ALL 6 TRACE STEPS PASSED WITH 0 LIVE TOKENS')

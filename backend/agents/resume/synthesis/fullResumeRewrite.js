@@ -106,11 +106,37 @@ export function buildFullResumeRewritePrompt({
   priorityMissingSkills = [],
   unprovenSkillsInResume = [],
   missingRelevantSkills = [],
+  workAuthorization = null,
 }) {
   const exps = Array.isArray(canonicalResume?.experiences)
     ? canonicalResume.experiences
     : (Array.isArray(canonicalResume?.experience) ? canonicalResume.experience : [])
   const projs = Array.isArray(canonicalResume?.projects) ? canonicalResume.projects : []
+  const education = Array.isArray(canonicalResume?.education) ? canonicalResume.education : []
+  const certifications = Array.isArray(canonicalResume?.certifications) ? canonicalResume.certifications : []
+  const location =
+    canonicalResume?.contact?.location ||
+    canonicalResume?.candidate?.location ||
+    canonicalResume?.location ||
+    null
+  const resolvedWorkAuth =
+    workAuthorization ||
+    canonicalResume?.workAuthorization ||
+    canonicalResume?.candidate?.workAuthorization ||
+    null
+
+  const experienceTimeline = exps.map((exp, eIdx) => ({
+    company: exp?.company || exp?.employer || `Company ${eIdx + 1}`,
+    role: exp?.role || exp?.title || targetRole,
+    dates: exp?.dates || `${exp?.startDate || ''} - ${exp?.endDate || ''}`.trim(),
+    bulletCount: Array.isArray(exp?.bullets) ? exp.bullets.length : 0,
+  }))
+
+  const projectSummary = projs.map((proj, pIdx) => ({
+    name: proj?.name || proj?.title || `Project ${pIdx + 1}`,
+    dates: proj?.dates || '',
+    bulletCount: Array.isArray(proj?.bullets) ? proj.bullets.length : 0,
+  }))
 
   const bulletItems = []
   exps.forEach((exp, eIdx) => {
@@ -160,7 +186,7 @@ STRICT RULES:
 1. PRESERVE ALL VERIFIED NUMBERS, QUALIFIERS & ORIGINAL TECH STACK: If a bullet already has real numbers/metrics (e.g., $1.5M, 35%, 41%, 14%, 20 hours, three days), keep 100% of those exact verified numbers AND their exact qualifiers intact while still tightening bloated phrasing around them. Specifically, when "original" or "originalSummary" contains a $ or % figure with a qualifier (e.g., "estimated $1.5M in annual cost-containment opportunities", "approximately $120K"), preserve its EXACT qualifier ("cost-containment opportunities", "approximately $120K") — NEVER upgrade "opportunities" to "annual savings" or inflate estimates into realized savings. NEVER delete existing technical tools, libraries, models, or frameworks present in "original" (e.g., Python, Med-PaLM, RAG, FAISS, SQL, Tableau) when weaving new keywords.
 2. SCALE CALIBRATION BY CONTEXT & METRIC RESTRAINT (MAX 1-2 PER BULLET):
    - NEVER copy a weak bullet verbatim and merely append ", resolving X+" or ", tracking Y+" at the end.
-   - Restructure every weak bullet into crisp Action + Mechanism + Outcome (18-30 words): lead with a strong past-tense power verb (Spearheaded, Architected, Consolidated, Streamlined, Automated), cut filler ("approximately", "helped support", "worked with ... to"), and make the business/technical impact unmistakably clear.
+   - Restructure every weak bullet into crisp Action + Mechanism + Outcome (18-30 words): lead with a strong past-tense power verb (Architected, Consolidated, Streamlined, Automated, Led), cut filler ("approximately", "helped support", "worked with ... to"), and make the business/technical impact unmistakably clear.
    - SCALE CALIBRATION BY CONTEXT:
      * If section === "projects" (academic, capstone, or personal projects): ONLY use technical/operational metrics (e.g., dataset size like 10K-100K records, model accuracy/F1 lift, latency/runtime reduction, hours saved). NEVER invent enterprise $M investment/revenue figures, TB-scale data claims, or multi-million user counts unless explicitly present in original. Avoid enterprise MLOps buzzwords like "feature store" or "production deployment" unless explicitly present in "original" — prefer realistic project phrasing (e.g. "Built Python ETL scripts to prepare...").
      * If section === "experience" for IC / Analyst / Engineer roles: Focus on effort/time saved, SLA/turnaround days, defect/ticket/record volume, or forecast/reporting accuracy. NEVER attribute $M company revenue or P&L impact to an IC bullet unless $ is already in original.
@@ -172,9 +198,18 @@ STRICT RULES:
      * STRICT CONTEXT ISOLATION: NEVER reference a personal/academic "projects" architecture (e.g., "RAG pipeline") inside an unrelated "experience" company bullet, and NEVER inject mismatched coding-CLI/low-code tools ("Claude Code", "Copilot Studio") into an unrelated academic ML project (e.g., "Med-PaLM").
      * ROLE BULLET CAP & EVEN PLACEMENT: Only create "isNewAdded": true bullets (MAX 2 total across the entire resume, MAX 1 PER ROLE OR PROJECT, preferring roles with < 7 bullets, and NEVER pushing any single experience role above 8 bullets total) when a critical skill cannot fit naturally into any existing bullet, calibrated strictly to "${verifiedYoe}". When hurting/unquantified bullets are few (< 5) and "skillsToProve" or "missingRelevantSkills" still have high-priority unproven tools (e.g., Data Governance, ServiceNow, ETL / ELT), proactively generate 1-2 "isNewAdded": true bullets spread across roles/projects with < 8 bullets (max 1 per role/project).
      * MAX 1 NEW ADDED BULLET PER ROLE/PROJECT: Never stack multiple "isNewAdded" bullets onto the first/latest job ("experience_0"). Spread them across whichever "experience" role or "projects" entry genuinely fits that skill (e.g., BI/SQL/Data tools on an analytics role; GenAI/LLM/RAG tools on an AI role or AI project).
+   - NATURAL ANCHOR-FIRST WEAVING RULES (MANDATORY):
+     * SUBSTITUTE, DON'T APPEND: Replace a generic phrase inside the original bullet with the specific skill/tool instead of tacking tools onto the end.
+     * MAX 1 NEW SKILL PER BULLET (or 1 inseparable pair like "EDI 837/835"), and keep edits concise (<= +8 words added beyond metric upgrades).
+     * STRICTLY BANNED: Trailing "using / leveraging / utilizing X, Y, Z" tool-dump clauses, and robotic AI words ("leveraging", "utilizing", "spearheaded", "synergistic", "robust").
+     * NO NATURAL ANCHOR = DO NOT FORCE: Skip weaving a missing skill into a bullet if it does not naturally fit the bullet's original action.
+     * EXAMPLES:
+       - Substitute (Good): "Documented payer data-exchange requirements" -> "Documented EDI 837/835 requirements"
+       - Modifier (Good): "Built dashboards to track transaction failures" -> "Built Power BI dashboards to track transaction failures"
+       - NEVER DO THIS (Bad): "Built dashboards leveraging SQL, Python, FHIR, and HL7 to track claims"
      * For every "isNewAdded": true bullet, ALWAYS set "section" ("experience" or "projects"), exact "company" (matching the input role's company or project title), and a scoped "bulletId" (e.g., "experience_1_new_1" or "projects_0_new_1").
    - SKILLS SECTION SYNC ("categorizedSkills"): Preserve all valid "existingSkills" grouped into 4-5 clean categories with Title Case labels (e.g., "Acceptance Criteria", keeping acronyms like SQL, AWS, NER, ETL, KPI, BI). ONLY add a new skill from "missingRelevantSkills" into "categorizedSkills" if that exact skill actually appears in "rewrittenSummary" or at least one bullet — never add ungrounded/orphan skills to "categorizedSkills".
-4. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with strong past-tense verbs (Partnered with, Reviewed, Spearheaded, Automated, Streamlined). For isCurrentRole=true, enforce ONE consistent verb tense across ALL bullets in that role (do NOT mix present-tense Apply/Automate with past-tense Defined/Implemented/Leveraged in the same role).
+4. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with strong past-tense verbs (Partnered with, Reviewed, Led, Automated, Streamlined). For isCurrentRole=true, enforce ONE consistent verb tense across ALL bullets in that role (do NOT mix present-tense Apply/Automate with past-tense Defined/Implemented/Built in the same role).
 5. ZERO BRACKET PLACEHOLDERS: Never output "[Add metric]", "[ADD: ...]", or "[X%]" inside the rewritten bullet text.
 6. YOE SINGLE SOURCE OF TRUTH & TONE: Use "${verifiedYoe}" in rewrittenSummary. NEVER substitute a different years-of-experience number. When "${verifiedYoe}" is under 5 years, NEVER use "Expert in" or "Mastery of" — use "Skilled in", "Hands-on with", or "Experienced in".
 7. 100% COVERAGE OF HURTING / UNQUANTIFIED BULLETS (NEVER OMIT OR LEAVE UNCHANGED): Return an entry in "bullets" for EVERY bulletId provided (especially every unquantified/weak bullet), plus up to 2 "isNewAdded": true bullets (max 1 per role/project). For existing bullets use the exact input "bulletId"; for new bullets use a scoped "bulletId" (e.g. "experience_1_new_1" or "projects_0_new_1") along with "section" and exact "company". For existing bullets, do NOT echo "original", "roleTitle", or "company" in JSON. Whenever "addedMetrics" or "addedKeywords" is non-empty, "rewritten" MUST contain the full updated bullet text (never null/empty, never identical to original).
@@ -184,11 +219,27 @@ STRICT RULES:
    - "addedKeywords": exact target skills or methodology phrases naturally woven into this bullet (e.g. ["Requirements traceability", "descriptive and correlational statistics"]) or [].
    - "focusNote": 1-line simple English note explaining what changed and why it helps.
 9. CATEGORIZE SKILLS: Group the candidate's skills (plus only genuinely relevant missing skills if natural) into clean categories (e.g., "Business Analysis", "Healthcare Payer", "Data & Reporting", "Tools & Governance").
+10. 6-SECOND HUMAN RECRUITER DIAGNOSIS ("humanRecruiterDiagnosis"):
+    - Output 4 to 6 candidate-specific findings as an array of objects:
+      { "severity": "high" | "medium" | "polish", "area": "string", "finding": "string", "whyRecruitersCare": "string", "exactFix": "string" }
+    - STRICT ANTI-SCRIPTING RULES:
+      * Every "finding" MUST cite exact dates, company names, degree/location gaps, repeated numbers, or specific skill/bullet names from THIS candidate's actual resume (e.g., "Aug 2022 – Feb 2024 shows an 18-month work gap between Optum and MetLife", "Listing Machine Learning dilutes Healthcare BA positioning when backed by only 1 project", "Location (City, State) is missing from your header").
+      * Check ALL real recruiter angles: Employment Gaps, Short Tenures (< 1 yr), YOE Math accuracy, Role Focus vs Skill Bloat, Repeated/Templated Metrics across jobs, Verbose Bullets (> 28 words), Missing Location/Education major/Certifications, and Unproven Skills ("skillsOnlyUnverified").
+      * NEVER output generic boilerplate if an issue does not exist on THIS resume.
 
 Return ONLY valid JSON matching:
 {
   "rewrittenSummary": "string",
   "categorizedSkills": { "Category Name": ["Skill 1", "Skill 2"] },
+  "humanRecruiterDiagnosis": [
+    {
+      "severity": "high",
+      "area": "string",
+      "finding": "string",
+      "whyRecruitersCare": "string",
+      "exactFix": "string"
+    }
+  ],
   "bullets": [
     {
       "bulletId": "string",
@@ -205,8 +256,15 @@ Return ONLY valid JSON matching:
     targetRole,
     detectedDomain,
     verifiedYoe,
+    location,
+    workAuthorization: resolvedWorkAuth,
     originalSummary: rawSummary,
+    experiences: experienceTimeline,
+    education,
+    projects: projectSummary,
+    certifications,
     existingSkills: rawSkills,
+    skillsOnlyUnverified: effectiveSkillsToProve.slice(0, 15),
     skillsToProve: effectiveSkillsToProve.slice(0, 15),
     missingRelevantSkills: effectiveMissing.slice(0, 12),
     requiredBulletWeavingChecklist,
@@ -232,6 +290,7 @@ export async function runFullResumeRewritePass({
   unprovenSkillsInResume = [],
   missingRelevantSkills = [],
   hurtingBulletIds = [],
+  workAuthorization = null,
   model = 'openai/gpt-oss-120b',
   fallbackModel = 'google/gemini-2.5-flash',
   signal = null,
@@ -252,6 +311,7 @@ export async function runFullResumeRewritePass({
     priorityMissingSkills,
     unprovenSkillsInResume,
     missingRelevantSkills: effectiveMissing,
+    workAuthorization,
   })
   const allTargetKeywords = [
     ...effectiveSkillsToProve,
@@ -674,12 +734,30 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     ).size
     console.log(`[FullResumeRewrite] skillsToProve=${effectiveSkillsToProve.length} missingMarket=${effectiveMissing.length} wovenTotal=${uniqueWovenCount}`)
 
+    const humanRecruiterDiagnosis = Array.isArray(parsed.humanRecruiterDiagnosis)
+      ? parsed.humanRecruiterDiagnosis
+          .filter((d) => d && typeof d === 'object' && d.finding && d.exactFix)
+          .slice(0, 6)
+          .map((d) => {
+            const rawSev = String(d.severity || 'medium').toLowerCase()
+            const severity = rawSev === 'high' || rawSev === 'polish' ? rawSev : 'medium'
+            return {
+              severity,
+              area: cleanBrackets(d.area || 'Recruiter Review'),
+              finding: cleanBrackets(d.finding),
+              whyRecruitersCare: cleanBrackets(d.whyRecruitersCare || ''),
+              exactFix: cleanBrackets(d.exactFix),
+            }
+          })
+      : []
+
     return {
       provider: res?.provider || 'openrouter',
       model: res?.actualModel || model,
       tokens: res?.tokens || null,
       rewrittenSummary: cleanRewrittenSummary,
       categorizedSkills: normalizedCategorizedSkills,
+      humanRecruiterDiagnosis,
       bullets,
     }
   } catch (err) {

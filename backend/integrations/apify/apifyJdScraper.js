@@ -61,23 +61,52 @@ export function buildCalibratedSearchQuery(role = 'Data Analyst') {
  * Injects calibrated boolean search queries, specialization context, and seniority prefixes dynamically.
  */
 export function buildHarvestActorInput({ role, specialization = 'general', location = 'United States', maxItems = 40, experienceBucket = '3-5' } = {}) {
-  const { jobTitles, queryFilter } = buildCalibratedSearchQuery(role)
+  const { jobTitles, queryFilter: baseQueryFilter } = buildCalibratedSearchQuery(role)
+  const cleanSpec = String(specialization || '').trim()
+  const hasSpec = Boolean(cleanSpec && cleanSpec.toLowerCase() !== 'general')
 
-  // Format primary title with specialization modifier
-  let primaryTitle = jobTitles[0] || role || 'Data Analyst'
-  if (specialization && specialization !== 'general' && !primaryTitle.toLowerCase().includes(specialization.toLowerCase())) {
-    primaryTitle = `${primaryTitle} ${specialization}`
+  const baseRole = jobTitles[0] || role || 'Data Analyst'
+  const applySeniority = (title) => {
+    if ((experienceBucket === '6-8' || experienceBucket === '8+') && !/\b(?:senior|lead|principal|staff|director)\b/i.test(title)) {
+      return `Senior ${title}`
+    }
+    if (experienceBucket === '0-2' && !/\b(?:junior|entry|associate|graduate)\b/i.test(title)) {
+      return `Junior ${title}`
+    }
+    return title
   }
 
-  // Prepend Seniority prefix
-  if ((experienceBucket === '6-8' || experienceBucket === '8+') && !/senior|lead|principal|staff|director/i.test(primaryTitle)) {
-    primaryTitle = `Senior ${primaryTitle}`
-  } else if (experienceBucket === '0-2' && !/junior|entry|associate|graduate/i.test(primaryTitle)) {
-    primaryTitle = `Junior ${primaryTitle}`
+  let finalTitles
+  if (hasSpec) {
+    const specFront = baseRole.toLowerCase().includes(cleanSpec.toLowerCase()) ? baseRole : `${cleanSpec} ${baseRole}`
+    const specBack = baseRole.toLowerCase().includes(cleanSpec.toLowerCase()) ? baseRole : `${baseRole} ${cleanSpec}`
+    finalTitles = Array.from(new Set([
+      applySeniority(specFront),
+      specFront,
+      specBack,
+      ...jobTitles.slice(1, 2),
+    ]))
+  } else {
+    finalTitles = [applySeniority(baseRole), ...jobTitles.slice(1, 3)]
+  }
+
+  let queryFilter = baseQueryFilter || ''
+  if (hasSpec) {
+    const specLow = cleanSpec.toLowerCase()
+    const negBySpec = specLow.includes('health')
+      ? ' -chemical -chemicals -workday -hris -manufacturing -automotive -retail'
+      : specLow.includes('fintech')
+        ? ' -healthcare -medicaid -clinical -pharma -nursing'
+        : specLow.includes('supply')
+          ? ' -healthcare -medicaid -clinical -nursing -ediscovery'
+          : specLow.includes('ai') || specLow.includes('genai')
+            ? ' -hplc -wet-lab -ediscovery -litigation'
+            : ''
+    queryFilter = `${queryFilter ? `${queryFilter} ` : ''}${cleanSpec}${negBySpec}`.trim()
   }
 
   return {
-    jobTitles: [primaryTitle, ...jobTitles.slice(1, 3)],
+    jobTitles: finalTitles,
     locations: [location],
     maxItems: Math.max(35, Math.min(maxItems, 75)),
     postedLimit: 'month',
@@ -122,13 +151,32 @@ export function filterJdsBySeniority(jds = [], experienceBucket = '3-5') {
  * Strict Domain Relevance & False-Positive Disqualification Filter
  * Prevents non-domain jobs from contaminating a role's market intelligence bucket.
  */
-export function filterJdsByDomainRelevance(jds = [], roleKey = 'data-analyst') {
+export function filterJdsByDomainRelevance(jds = [], roleKey = 'data-analyst', specialization = 'general') {
   if (!Array.isArray(jds)) return []
   const cleanRole = String(roleKey || '').toLowerCase()
+  const specLow = String(specialization || 'general').toLowerCase().trim()
 
   return jds.filter((j) => {
     const title = String(j.title || j.positionName || j.jobTitle || '').toLowerCase()
     const desc = String(j.description || j.jobDescription || j.text || j.body || '').toLowerCase()
+    const combined = `${title} ${desc}`
+
+    // 0. Explicit Specialization Guard (prevent cross-industry contamination)
+    if (specLow && specLow !== 'general') {
+      if (specLow.includes('health')) {
+        const isOffDomainHealth = /\b(?:workday\s+hris|human\s+resources\s+information\s+system|chemical\s+plant|petrochemical|oil\s*&\s*gas|semiconductor\s+fab|automotive\s+assembly)\b/i.test(combined)
+        const hasHealthAnchor = /\b(?:healthcare|medicaid|medicare|hipaa|payer|claims|clinical|fhir|hl7|ehr|hospital)\b/i.test(combined)
+        if (isOffDomainHealth && !hasHealthAnchor) return false
+      } else if (specLow.includes('fintech')) {
+        const isOffDomainFin = /\b(?:hipaa|medicaid|medicare|clinical\s+trial|nursing|hospital\s+bed|wet\s+lab)\b/i.test(combined)
+        const hasFinAnchor = /\b(?:fintech|banking|payment|kyc|aml|credit|trading|financial)\b/i.test(combined)
+        if (isOffDomainFin && !hasFinAnchor) return false
+      } else if (specLow.includes('supply')) {
+        const isOffDomainSc = /\b(?:medicaid|nursing|clinical\s+trial|ediscovery|litigation)\b/i.test(combined)
+        const hasScAnchor = /\b(?:supply\s+chain|logistics|inventory|warehouse|procurement|erp|sku)\b/i.test(combined)
+        if (isOffDomainSc && !hasScAnchor) return false
+      }
+    }
 
     // 1. Data Analyst / BI Analyst / AI Analyst Domain Guard
     if (cleanRole.includes('data-analyst') || cleanRole.includes('data analyst') || cleanRole.includes('ai-analyst') || cleanRole.includes('ai analyst') || cleanRole.includes('business-intelligence') || cleanRole.includes('bi-analyst')) {
@@ -173,7 +221,15 @@ export function filterJdsByDomainRelevance(jds = [], roleKey = 'data-analyst') {
 export function buildApifyJdScraperInput(targetRole = 'Software Engineer', options = {}) {
   const rows = options.rows || options.targetCount || options.maxCandidates || 40
   const calibrated = buildCalibratedSearchQuery(targetRole)
-  const defaultTitles = calibrated.jobTitles && calibrated.jobTitles.length > 0 ? calibrated.jobTitles : [targetRole]
+  const spec = String(options.specialization || '').trim()
+  const hasSpec = Boolean(spec && spec.toLowerCase() !== 'general')
+  const baseTitles = calibrated.jobTitles && calibrated.jobTitles.length > 0 ? calibrated.jobTitles : [targetRole]
+  const defaultTitles = hasSpec
+    ? Array.from(new Set([
+        baseTitles[0].toLowerCase().includes(spec.toLowerCase()) ? baseTitles[0] : `${spec} ${baseTitles[0]}`,
+        ...baseTitles,
+      ]))
+    : baseTitles
   return {
     titles: Array.isArray(options.titles) && options.titles.length > 0
       ? options.titles
@@ -411,16 +467,19 @@ export async function fetchMarketJdCandidates(searchSpec, options = {}) {
     || searchSpec.role
     || searchSpec.query
     || 'Software Engineer'
+  const resolvedSpecialization = options.specialization || searchSpec.specialization || 'general'
   const resolvedLocation = (Array.isArray(options.locations) && options.locations[0]) || 'United States'
   const isHarvestApi = actorId.includes('harvestapi')
 
   const actorInput = isHarvestApi
     ? buildHarvestActorInput({
         role: resolvedRole,
+        specialization: resolvedSpecialization,
         location: resolvedLocation,
         maxItems: targetCandidates,
       })
     : buildApifyJdScraperInput(resolvedRole, {
+        specialization: resolvedSpecialization,
         titles: options.titles,
         locations: options.locations || ['United States', 'Remote', 'New York, NY', 'San Francisco, CA'],
         rows: targetCandidates,
@@ -480,14 +539,17 @@ export async function fetchMarketJdCandidates(searchSpec, options = {}) {
     })).filter((j) => j.description && j.description.length >= 100)
 
     // Strict Domain Relevance & False-Positive Disqualification Guard
-    candidates = filterJdsByDomainRelevance(candidates, resolvedRole)
+    candidates = filterJdsByDomainRelevance(candidates, resolvedRole, resolvedSpecialization)
 
     // Failsafe secondary actor fallback if primary actor returns < 8 descriptions
     if (candidates.length < 8) {
       console.warn(`[Apify JdScraper] Primary scrape returned low sample (${items?.length || 0}). Trying secondary fallback (misceres/indeed-scraper)...`)
       try {
+        const indeedPosition = resolvedSpecialization && resolvedSpecialization !== 'general' && !resolvedRole.toLowerCase().includes(resolvedSpecialization.toLowerCase())
+          ? `${resolvedSpecialization} ${resolvedRole}`
+          : resolvedRole
         const fallbackItems = await runApifyActorScrape('misceres/indeed-scraper', {
-          position: resolvedRole,
+          position: indeedPosition,
           country: 'US',
           location: 'United States',
           maxItems: targetCandidates,

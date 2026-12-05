@@ -25,7 +25,7 @@ import {
 import { processAndSelectTopJds } from '../../agents/resume/market/jdNormalizer.js'
 import { buildMarketProfile } from '../../agents/resume/market/marketProfileBuilder.js'
 import { analyzeJdBatchWithGemini, analyzeAndAggregateJdCorpus, pruneJdText, deduplicateJds } from '../../agents/resume/market/llmJdSkillAnalyzer.js'
-import { CONTROLLED_ROLES } from '../../agents/resume/market/marketBucketResolver.js'
+import { CONTROLLED_ROLES, parseBucketKey, formatSpecializationLabel } from '../../agents/resume/market/marketBucketResolver.js'
 import { ApifyClient } from 'apify-client'
 import { apifyKeyPool } from '../../utils/smartKeyPool.js'
 import { costTracker } from '../../utils/costTracker.js'
@@ -57,10 +57,11 @@ export async function executeBucketRefresh(bucketKey, options = {}) {
   const startTime = Date.now()
   console.log(`[MarketJdJobs] Executing monthly isolated refresh for bucket: ${bucketKey}`)
 
-  const [roleKey, experienceBucket] = bucketKey.split('::')
+  const { roleKey, domainSlug, experienceBucket } = parseBucketKey(bucketKey)
   if (!roleKey || !experienceBucket) {
     throw new Error(`Invalid bucketKey format: "${bucketKey}". Expected "roleKey::experienceBucket".`)
   }
+  const bucketSpec = options.specialization || (domainSlug !== 'general' ? formatSpecializationLabel(domainSlug) : 'general')
 
   let bucket = await JobMarketBucket.findOne({ bucketKey })
   if (!bucket) {
@@ -85,6 +86,7 @@ export async function executeBucketRefresh(bucketKey, options = {}) {
     // 1. Fetch fresh monthly JDs (HarvestAPI)
     const searchSpec = buildSearchSpecification({
       role: bucket.roleName,
+      specialization: bucket.specialization && bucket.specialization !== 'general' ? bucket.specialization : bucketSpec,
       experienceBucket,
     })
 
@@ -266,9 +268,12 @@ export async function fetchFastCatchJds({
   let rolePart = ''
 
   if (bucketKey) {
-    const [rp, expPart] = bucketKey.split('::')
-    rolePart = rp
-    if (expPart) expBucket = expPart
+    const parsedKey = parseBucketKey(bucketKey)
+    rolePart = parsedKey.roleKey
+    if (parsedKey.experienceBucket) expBucket = parsedKey.experienceBucket
+    if (!specialization && parsedKey.domainSlug && parsedKey.domainSlug !== 'general') {
+      specialization = formatSpecializationLabel(parsedKey.domainSlug)
+    }
     if (!resolvedRole && rolePart && rolePart !== 'default') {
       resolvedRole = rolePart
         .split('-')
@@ -392,11 +397,13 @@ export async function fetchFastCatchJds({
   })).filter((j) => (j.description || '').length >= 100)
 
   // Seniority post-scrape filter & domain relevance guard
-  let validJds = filterJdsByDomainRelevance(filterJdsBySeniority(rawJds, expBucket), roleKey)
+  let validJds = filterJdsByDomainRelevance(filterJdsBySeniority(rawJds, expBucket), roleKey, resolvedSpecialization)
 
   // FAILSAFE RETRY: If filtered JDs < 15, fall back to Indeed scraper
   if (validJds.length < 15) {
-    const indeedQuery = `${targetRoleTitle} ${resolvedSpecialization !== 'general' ? resolvedSpecialization : ''}`.trim()
+    const indeedQuery = (resolvedSpecialization !== 'general' && !targetRoleTitle.toLowerCase().includes(resolvedSpecialization.toLowerCase()))
+      ? `${resolvedSpecialization} ${targetRoleTitle}`.trim()
+      : targetRoleTitle
     console.warn(`[MarketJdJobs] Primary scrape returned low sample (${validJds.length} < 15 after seniority & domain filters). Switching to Indeed fallback on Apify...`)
 
     let fallbackItems = []
@@ -423,7 +430,7 @@ export async function fetchFastCatchJds({
       url: item.linkedinUrl || item.url || item.link || '',
     })).filter((j) => (j.description || '').length >= 100)
 
-    const filteredFallback = filterJdsByDomainRelevance(filterJdsBySeniority(rawFallback, expBucket), roleKey)
+    const filteredFallback = filterJdsByDomainRelevance(filterJdsBySeniority(rawFallback, expBucket), roleKey, resolvedSpecialization)
 
     if (filteredFallback.length >= 15) {
       validJds = filteredFallback

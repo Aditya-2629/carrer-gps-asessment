@@ -571,6 +571,13 @@ export function normalizeReportData(data) {
     writingQualityAudit: data.writingQualityAudit ?? data.dashboard?.writingQualityAudit ?? data.resume_agent?.writingQualityAudit ?? data.resume_agent?.dashboard?.writingQualityAudit ?? null,
     bulletRewrites: Array.isArray(data.bulletRewrites) ? data.bulletRewrites : (Array.isArray(data.bullet_rewrites) ? data.bullet_rewrites : (data.resume_agent?.dashboard?.bulletAudit ?? data.resume_agent?.bulletRewrites ?? null)),
     summaryOptimization: data.summaryOptimization ?? data.resume_agent?.summaryOptimization ?? data.resume_agent?.dashboard?.summaryOptimization ?? null,
+    humanRecruiterDiagnosis: Array.isArray(data.humanRecruiterDiagnosis)
+      ? data.humanRecruiterDiagnosis
+      : (Array.isArray(data.resume_agent?.humanRecruiterDiagnosis)
+          ? data.resume_agent.humanRecruiterDiagnosis
+          : (Array.isArray(data.resume_agent?.dashboard?.humanRecruiterDiagnosis)
+              ? data.resume_agent.dashboard.humanRecruiterDiagnosis
+              : null)),
     straightTalkReasons: Array.isArray(data.straightTalkReasons) ? data.straightTalkReasons : (Array.isArray(data.straight_talk_reasons) ? data.straight_talk_reasons : null),
   }
 }

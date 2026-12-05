@@ -834,6 +834,76 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
         )}
       </div>
 
+      {/* 6-Second Recruiter Reality Check (Dynamic Non-Scripted Findings) */}
+      {(() => {
+        const recruiterFindings =
+          (Array.isArray(resumeAgent?.humanRecruiterDiagnosis) && resumeAgent.humanRecruiterDiagnosis.length > 0
+            ? resumeAgent.humanRecruiterDiagnosis
+            : null) ||
+          (Array.isArray(resumeAgent?.dashboard?.humanRecruiterDiagnosis) && resumeAgent.dashboard.humanRecruiterDiagnosis.length > 0
+            ? resumeAgent.dashboard.humanRecruiterDiagnosis
+            : null) ||
+          (Array.isArray(propReportData?.humanRecruiterDiagnosis) && propReportData.humanRecruiterDiagnosis.length > 0
+            ? propReportData.humanRecruiterDiagnosis
+            : [])
+        if (!recruiterFindings.length) return null
+        const sevStyles = {
+          high: 'bg-red-500/10 text-[var(--red)] border-red-500/25',
+          medium: 'bg-amber-500/10 text-amber-600 border-amber-500/25',
+          polish: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/25',
+        }
+        return (
+          <div className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-2xl p-6 space-y-4 shadow-xs">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                <WarningCircle size={17} weight="bold" className="text-emerald-500" />
+                <h3 className="text-sm font-bold text-[var(--text-primary)] tracking-tight">
+                  6-Second Recruiter Reality Check
+                </h3>
+              </div>
+              <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 border border-emerald-500/25">
+                {recruiterFindings.length} Specific Findings
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {recruiterFindings.map((item, idx) => {
+                const sev = String(item?.severity || 'medium').toLowerCase()
+                const badgeClass = sevStyles[sev] || sevStyles.medium
+                return (
+                  <div
+                    key={idx}
+                    className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted)]/40 p-4 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[var(--text-primary)]">
+                        {item.area || 'Recruiter Review'}
+                      </span>
+                      <span className={`text-[10px] font-mono uppercase px-2 py-0.5 rounded border ${badgeClass}`}>
+                        {sev}
+                      </span>
+                    </div>
+                    <p className="text-xs font-medium text-[var(--text-primary)] leading-relaxed">
+                      {item.finding}
+                    </p>
+                    {item.whyRecruitersCare && (
+                      <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                        <strong className="text-[var(--text-secondary)]">Why recruiters care: </strong>
+                        {item.whyRecruitersCare}
+                      </p>
+                    )}
+                    <p className="text-[11px] text-emerald-700 dark:text-emerald-400 leading-relaxed">
+                      <strong className="font-semibold">Exact fix: </strong>
+                      {item.exactFix}
+                    </p>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )
+      })()}
+
 
 
 

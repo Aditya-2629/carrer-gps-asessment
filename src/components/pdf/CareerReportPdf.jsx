@@ -1793,6 +1793,66 @@ export default function CareerReportPdf({ reportData = {} }) {
         </View>
 
         {/* Side-by-Side Executive Summary Rewrite */}
+        {(() => {
+          const recruiterFindings =
+            (Array.isArray(resumeAgent?.humanRecruiterDiagnosis) && resumeAgent.humanRecruiterDiagnosis.length > 0
+              ? resumeAgent.humanRecruiterDiagnosis
+              : null) ||
+            (Array.isArray(resumeDashboard?.humanRecruiterDiagnosis) && resumeDashboard.humanRecruiterDiagnosis.length > 0
+              ? resumeDashboard.humanRecruiterDiagnosis
+              : null) ||
+            (Array.isArray(reportData?.humanRecruiterDiagnosis) && reportData.humanRecruiterDiagnosis.length > 0
+              ? reportData.humanRecruiterDiagnosis
+              : [])
+          if (!recruiterFindings.length) return null
+          return (
+            <View style={{ marginTop: 8 }}>
+              <View style={styles.sectionTitleRow} minPresenceAhead={70} wrap={false}>
+                <Text style={styles.sectionTitle}>6-Second Recruiter Reality Check</Text>
+                <Text style={styles.sectionTag}>HUMAN SCREENING</Text>
+              </View>
+              <View style={styles.card}>
+                {recruiterFindings.map((item, idx) => {
+                  const sev = String(item?.severity || 'medium').toLowerCase()
+                  const tagStyle = sev === 'high' ? styles.tagCritical : sev === 'polish' ? styles.tagPass : styles.tagWarn
+                  return (
+                    <View
+                      key={idx}
+                      wrap={false}
+                      style={{
+                        borderBottomWidth: idx < recruiterFindings.length - 1 ? 1 : 0,
+                        borderBottomColor: '#F1F5F9',
+                        paddingVertical: 3.5,
+                      }}
+                    >
+                      <View style={styles.rowBetween}>
+                        <Text style={{ fontSize: 7.4, fontFamily: 'Helvetica-Bold', color: '#0F172A' }}>
+                          {safeStr(item.area, 'Recruiter Review')}
+                        </Text>
+                        <Text style={tagStyle}>{sev.toUpperCase()}</Text>
+                      </View>
+                      <Text style={{ fontSize: 7, fontFamily: 'Helvetica-Bold', color: '#1E293B', marginTop: 1.5 }}>
+                        {safeStr(item.finding)}
+                      </Text>
+                      {item.whyRecruitersCare ? (
+                        <Text style={{ fontSize: 6.6, color: '#64748B', marginTop: 1 }}>
+                          <Text style={{ fontFamily: 'Helvetica-Bold' }}>Why recruiters care: </Text>
+                          {safeStr(item.whyRecruitersCare)}
+                        </Text>
+                      ) : null}
+                      <Text style={{ fontSize: 6.6, color: '#15803D', marginTop: 1 }}>
+                        <Text style={{ fontFamily: 'Helvetica-Bold' }}>Exact fix: </Text>
+                        {safeStr(item.exactFix)}
+                      </Text>
+                    </View>
+                  )
+                })}
+              </View>
+            </View>
+          )
+        })()}
+
+        {/* Side-by-Side Executive Summary Rewrite */}
         <View style={styles.sectionTitleRow} minPresenceAhead={90} wrap={false}>
           <Text style={styles.sectionTitle}>Side-by-Side Executive Summary Rewrite</Text>
           <Text style={styles.sectionTag}>SIDE-BY-SIDE DIFF</Text>

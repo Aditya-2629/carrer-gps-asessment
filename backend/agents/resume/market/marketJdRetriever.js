@@ -16,7 +16,7 @@ import JobMarketBucket from '../../../models/JobMarketBucket.js'
 import JobMarketVersion from '../../../models/JobMarketVersion.js'
 import { fetchFastCatchJds, enqueueFullBackgroundBucket } from '../../../jobs/marketJd/marketJdJobs.js'
 import { analyzeJdBatchWithGemini, analyzeAndAggregateJdCorpus, pruneJdText, deduplicateJds } from './llmJdSkillAnalyzer.js'
-import { CONTROLLED_ROLES, resolveMarketBucket, normalizeRoleTaxonomy, mapYearsToBucket } from './marketBucketResolver.js'
+import { CONTROLLED_ROLES, resolveMarketBucket, normalizeRoleTaxonomy, mapYearsToBucket, parseBucketKey, formatSpecializationLabel } from './marketBucketResolver.js'
 import { rebalanceMarketProfileSkills } from './marketProfileBuilder.js'
 import { filterJdsByDomainRelevance } from '../../../integrations/apify/apifyJdScraper.js'
 
@@ -44,19 +44,21 @@ export async function triggerFastCatchForBucket(bucketKey, options = {}) {
   const fastCatchPromise = (async () => {
     try {
       console.log(`[MarketJdRetriever] Triggering Fast-Catch (target: ${targetCount} JDs, timeout: ${timeoutMs}ms) for ${bucketKey}...`)
-      const [roleKey, expBucket] = bucketKey.split('::')
+      const { roleKey, domainSlug, experienceBucket: expBucket } = parseBucketKey(bucketKey)
       const roleDef = Array.isArray(CONTROLLED_ROLES) ? CONTROLLED_ROLES.find((r) => r.roleKey === roleKey) : null
       const roleClean = options.roleName || roleDef?.roleName || roleKey.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+      const resolvedSpec = options.specialization || (domainSlug !== 'general' ? formatSpecializationLabel(domainSlug) : 'general')
 
       const fastJds = await fetchFastCatchJds({
         role: roleClean,
         bucketKey,
         targetCount,
         timeoutMs,
+        specialization: resolvedSpec,
         mockJds: options.mockJds || null,
       })
 
-      const uniqueFastJds = filterJdsByDomainRelevance(deduplicateJds(fastJds), roleKey)
+      const uniqueFastJds = filterJdsByDomainRelevance(deduplicateJds(fastJds), roleKey, resolvedSpec)
 
       if (Array.isArray(uniqueFastJds) && uniqueFastJds.length >= MIN_SAMPLE_THRESHOLD) {
         console.log(`[MarketJdJobs] Bucket verification passed (sampleSize >= ${MIN_SAMPLE_THRESHOLD}). Activating version...`)
@@ -108,7 +110,7 @@ export async function triggerFastCatchForBucket(bucketKey, options = {}) {
             isArchived: false,
           })
 
-          const [bRoleKey, bExpBucket] = (bucketKey || '').split('::')
+          const { roleKey: bRoleKey, experienceBucket: bExpBucket } = parseBucketKey(bucketKey)
           await JobMarketBucket.findOneAndUpdate(
             { bucketKey },
             {
@@ -117,6 +119,7 @@ export async function triggerFastCatchForBucket(bucketKey, options = {}) {
                 roleKey: bRoleKey || roleKey,
                 experienceBucket: bExpBucket || expBucket,
                 roleName: roleClean,
+                specialization: resolvedSpec,
                 activeVersion: stagedVersion,
                 jobCount: uniqueFastJds.length,
                 status: 'healthy',
@@ -217,6 +220,9 @@ export async function ensurePriorityMarketBucket({
     experienceLevel: resumeYears > 0 ? null : experienceLevel,
   })
   const bucketKey = bucketRes?.bucketKey || `${normalizeRoleTaxonomy(cleanRole).roleKey}::${mapYearsToBucket(rawUserAnswer || 4)}`
+  const baseBucketKey = bucketRes?.baseBucketKey || bucketKey
+  const domainSlug = bucketRes?.domainSlug || 'general'
+  const resolvedSpecialization = bucketRes?.specialization || 'general'
 
   // 3. Check MongoDB for existing valid sample
   let sampleSize = 0
@@ -241,8 +247,39 @@ export async function ensurePriorityMarketBucket({
     }
   }
 
+  // 4a. If domain-scoped bucket (< 8 JDs), warm it in background and fall back to baseBucketKey (role::yoe) if populated
+  if (domainSlug !== 'general' && baseBucketKey && baseBucketKey !== bucketKey) {
+    triggerFastCatchForBucket(bucketKey, {
+      targetCount: 35,
+      timeoutMs: 50000,
+      autoRefresh: true,
+      roleName: cleanRole,
+      specialization: resolvedSpecialization,
+    }).catch((err) => console.warn(`[FastCatch] Domain warm notice for ${bucketKey}:`, err.message))
+
+    try {
+      const baseDoc = await JobMarketBucket.findOne({ bucketKey: baseBucketKey }).lean()
+      if (baseDoc?.activeVersion > 0) {
+        const baseVer = await JobMarketVersion.findOne({ bucketKey: baseBucketKey, version: baseDoc.activeVersion }).lean()
+        const baseSize = baseVer?.jobs?.length || baseVer?.marketProfile?.sampleSize || baseDoc.jobCount || 0
+        if (baseSize >= MIN_SAMPLE_THRESHOLD && baseVer?.marketProfile) {
+          console.log(`[KeywordAlignment] Warming "${bucketKey}" in background; falling back to "${baseBucketKey}" (${baseSize} JDs).`)
+          return {
+            ready: true,
+            started: true,
+            bucketKey: baseBucketKey,
+            originalBucketKey: bucketKey,
+            totalJds: baseSize,
+            inFlight: true,
+            marketProfile: baseVer.marketProfile,
+          }
+        }
+      }
+    } catch (_baseErr) {}
+  }
+
   // 4b. Sibling Tier Fallback: Before treating as 0 JDs or waiting for a cold scrape, check if sibling tier exists with >= 8 JDs
-  const siblingFallback = await findNearestPopulatedBucket(bucketKey)
+  const siblingFallback = await findNearestPopulatedBucket(baseBucketKey)
   if (siblingFallback) {
     const sibSize = siblingFallback.version?.jobs?.length || siblingFallback.version?.marketProfile?.sampleSize || siblingFallback.bucket?.jobCount || 0
     if (sibSize >= MIN_SAMPLE_THRESHOLD) {
@@ -267,6 +304,7 @@ export async function ensurePriorityMarketBucket({
     timeoutMs: 50000,
     autoRefresh: true,
     roleName: cleanRole,
+    specialization: resolvedSpecialization,
   })
 
   // Fire-and-forget catch handler so async errors don't crash unhandled
@@ -290,7 +328,7 @@ export async function ensurePriorityMarketBucket({
  */
 async function findNearestPopulatedBucket(bucketKey) {
   try {
-    const [roleKey, currentExp] = String(bucketKey || '').split('::')
+    const { roleKey, experienceBucket: currentExp } = parseBucketKey(bucketKey)
     if (!roleKey) return null
 
     const expOrderMap = {
@@ -358,7 +396,7 @@ async function findNearestPopulatedBucket(bucketKey) {
       const skillsCount = Array.isArray(candVersion?.marketProfile?.skills) ? candVersion.marketProfile.skills.length : 0
 
       if (candVersion?.marketProfile && sampleSize >= MIN_SAMPLE_THRESHOLD && skillsCount >= MIN_SKILLS_THRESHOLD) {
-        const [, candExp] = candBucket.bucketKey.split('::')
+        const { experienceBucket: candExp } = parseBucketKey(candBucket.bucketKey)
         return {
           bucket: candBucket,
           version: candVersion,

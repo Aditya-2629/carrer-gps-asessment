@@ -28,6 +28,9 @@ const AI_BUZZWORD_REPLACEMENTS = [
   [/\brevolutionize[sd]?\b/gi, 'modernized'],
   [/\bgame-changing\b/gi, 'high-impact'],
   [/\bcutting-edge\b/gi, 'modern'],
+  [/\b(?:leveraging|utilizing)\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Using' : 'using')],
+  [/\bspearheaded\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Led' : 'led')],
+  [/\brobust\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Reliable' : 'reliable')],
 ]
 
 const PRESENT_TO_PAST_OPENERS = {
