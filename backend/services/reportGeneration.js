@@ -13,7 +13,6 @@ import { parseRangeOrNumber } from '../agents/assessment/assessmentAgent.js'
 import JobMarketBucket from '../models/JobMarketBucket.js'
 import { getMarketDataForBucket, ensurePriorityMarketBucket } from '../agents/resume/market/marketJdRetriever.js'
 import { computeKeywordAlignment, findSameRoleSiblingMarketVersion } from '../agents/resume/market/keywordAlignment.js'
-import { inferSpecializationFromResume } from '../agents/resume/market/marketBucketResolver.js'
 import { resolveMarketBucket } from '../agents/resume/market/marketBucketResolver.js'
 import { scrapeLinkedInProfile } from '../utils/apifyLinkedInScraper.js'
 import { buildRAGContext } from '../utils/ragEngine.js'
@@ -1009,12 +1008,9 @@ export async function generateReportBundle(params = {}, options = {}) {
   }
   const marketProfile = marketData?.marketProfile || params.marketProfile || null
 
-  // Resolve effectiveSpecialization: answers.specialization > deterministic resume_signals > 'general'
+  // Resolve effectiveSpecialization: explicit answers.specialization || grounded LLM inferredSpecialization || null
   const explicitSpec = String(answers.specialization || params.specialization || '').trim()
-  const resumeInferredSpec = inferSpecializationFromResume(resumeJson, '', targetJobDescription)
-  const effectiveSpecialization = (explicitSpec && explicitSpec.toLowerCase() !== 'general')
-    ? explicitSpec
-    : (resumeInferredSpec.specialization !== 'general' ? resumeInferredSpec.specialization : 'general')
+  let effectiveSpecialization = (explicitSpec && explicitSpec.toLowerCase() !== 'general') ? explicitSpec : null
 
   // Pre-calculate deterministic fresh keyword alignment against market profile
   const freshKeywordAlignment = computeKeywordAlignment({
@@ -1022,7 +1018,7 @@ export async function generateReportBundle(params = {}, options = {}) {
     targetJobDescription,
     targetRole,
     marketProfile: marketData?.marketProfile || marketProfile || null,
-    detectedDomain: effectiveSpecialization,
+    detectedDomain: effectiveSpecialization || '',
   })
 
   // Resolve LinkedIn data & concurrent scraping
@@ -1249,13 +1245,14 @@ export async function generateReportBundle(params = {}, options = {}) {
     if (freshFullRewrite.categorizedSkills) {
       report.resume_agent.categorizedSkills = freshFullRewrite.categorizedSkills
     }
-    if (effectiveSpecialization === 'general' && freshFullRewrite.inferredSpecialization) {
+    if (!effectiveSpecialization && freshFullRewrite.inferredSpecialization) {
+      effectiveSpecialization = freshFullRewrite.inferredSpecialization
       const llmAligned = computeKeywordAlignment({
         canonicalResume: resumeJson,
         targetJobDescription,
         targetRole,
         marketProfile: marketData?.marketProfile || marketProfile || null,
-        detectedDomain: freshFullRewrite.inferredSpecialization,
+        detectedDomain: effectiveSpecialization,
       })
       Object.assign(freshKeywordAlignment, llmAligned)
     }
