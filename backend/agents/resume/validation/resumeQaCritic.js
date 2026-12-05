@@ -123,6 +123,16 @@ const PRESENT_TO_PAST_OPENERS = {
   provision: 'Provisioned',
   publish: 'Published',
   align: 'Aligned',
+  apply: 'Applied',
+  forecast: 'Forecasted',
+  model: 'Modeled',
+  predict: 'Predicted',
+  process: 'Processed',
+  visualize: 'Visualized',
+  query: 'Queried',
+  ingest: 'Ingested',
+  parse: 'Parsed',
+  report: 'Reported',
 }
 const PAST_TO_PRESENT_VERBS = new Set(Object.values(PRESENT_TO_PAST_OPENERS).map((v) => v.toLowerCase()))
 const PAST_TO_PRESENT_OPENERS = Object.fromEntries([
@@ -234,9 +244,19 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
     }
   })
 
-  // Enforce uniform present tense for current roles (... – Present) and uniform past tense for ended roles
+  enforceUniformRoleTense(fixedBullets, issuesFixed)
+
+  return {
+    summary: fixedSummary,
+    bullets: fixedBullets,
+    issuesFixed,
+    fixedCount: issuesFixed.length,
+  }
+}
+
+function enforceUniformRoleTense(bullets = [], issuesFixed = []) {
   const roleGroups = new Map()
-  for (const b of fixedBullets) {
+  for (const b of bullets) {
     if (!b || typeof b !== 'object' || b.section === 'projects') continue
     const roleKey = String(b.company || b.roleTitle || 'default').toLowerCase()
     if (!roleGroups.has(roleKey)) roleGroups.set(roleKey, [])
@@ -263,13 +283,6 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
         issuesFixed.push(`${b.bulletId || 'role'}: enforced ${isCurrent ? 'present' : 'past'} tense (${m[1]} -> ${targetOpener})`)
       }
     }
-  }
-
-  return {
-    summary: fixedSummary,
-    bullets: fixedBullets,
-    issuesFixed,
-    fixedCount: issuesFixed.length,
   }
 }
 
@@ -428,6 +441,9 @@ Return ONLY valid JSON:
       model,
     })
   }
+
+  // Re-enforce uniform present tense on current roles / past tense on ended roles after LLM critic fixes
+  enforceUniformRoleTense(currentBullets, allIssuesFixed)
 
   // Unchanged-bullet & literal-substring metadata guard + ATS punctuation normalization
   currentBullets = currentBullets.map(({ flags: _flags, ...b }) => {

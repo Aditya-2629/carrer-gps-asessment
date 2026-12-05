@@ -15,7 +15,10 @@ const METRIC_NOTE_DEFAULT = 'Verify or adjust this metric with your exact number
 
 export function normalizeAtsPunctuation(s) {
   return typeof s === 'string'
-    ? s.replace(/[\u00A0\u202F\u2007]/g, ' ').replace(/[\u2010\u2011\u2012]/g, '-')
+    ? s
+        .replace(/[\u00A0\u202F\u2007]/g, ' ')
+        .replace(/[\u2010\u2011\u2012]/g, '-')
+        .replace(/\b(\d+(?:\.\d+)?)\s+([KMB])\b/g, '$1$2')
     : s
 }
 
@@ -209,7 +212,7 @@ STRICT RULES:
        - NEVER DO THIS (Bad): "Built dashboards leveraging SQL, Python, FHIR, and HL7 to track claims"
      * For every "isNewAdded": true bullet, ALWAYS set "section" ("experience" or "projects"), exact "company" (matching the input role's company or project title), and a scoped "bulletId" (e.g., "experience_1_new_1" or "projects_0_new_1").
    - SKILLS SECTION SYNC ("categorizedSkills"): Preserve all valid "existingSkills" grouped into 4-5 clean categories with Title Case labels (e.g., "Acceptance Criteria", keeping acronyms like SQL, AWS, NER, ETL, KPI, BI). ONLY add a new skill from "missingRelevantSkills" into "categorizedSkills" if that exact skill actually appears in "rewrittenSummary" or at least one bullet — never add ungrounded/orphan skills to "categorizedSkills".
-4. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with strong past-tense verbs (Partnered with, Reviewed, Led, Automated, Streamlined). For isCurrentRole=true, enforce ONE consistent verb tense across ALL bullets in that role (do NOT mix present-tense Apply/Automate with past-tense Defined/Implemented/Built in the same role).
+4. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with uniform past-tense verbs (Partnered, Reviewed, Led, Automated, Streamlined). Current roles (isCurrentRole=true, dates ending in Present/Current) MUST always start with uniform PRESENT-tense verbs (Engineer, Apply, Build, Lead, Develop, Automate, Architect) across ALL bullets in that role — NEVER mix past and present openers in a current role.
 5. ZERO BRACKET PLACEHOLDERS: Never output "[Add metric]", "[ADD: ...]", or "[X%]" inside the rewritten bullet text.
 6. YOE SINGLE SOURCE OF TRUTH & TONE: Use "${verifiedYoe}" in rewrittenSummary. NEVER substitute a different years-of-experience number. When "${verifiedYoe}" is under 5 years, NEVER use "Expert in" or "Mastery of" — use "Skilled in", "Hands-on with", or "Experienced in".
 7. 100% COVERAGE OF HURTING / UNQUANTIFIED BULLETS (NEVER OMIT OR LEAVE UNCHANGED): Return an entry in "bullets" for EVERY bulletId provided (especially every unquantified/weak bullet), plus up to 2 "isNewAdded": true bullets (max 1 per role/project). For existing bullets use the exact input "bulletId"; for new bullets use a scoped "bulletId" (e.g. "experience_1_new_1" or "projects_0_new_1") along with "section" and exact "company". For existing bullets, do NOT echo "original", "roleTitle", or "company" in JSON. Whenever "addedMetrics" or "addedKeywords" is non-empty, "rewritten" MUST contain the full updated bullet text (never null/empty, never identical to original).

@@ -2640,7 +2640,7 @@ export default function CareerReportPdf({ reportData = {} }) {
         </View>
 
         {/* 7. Final Conversion, Community & Socials Section (flows naturally without orphan half-empty pages) */}
-        <View style={{ marginTop: 6 }}>
+        <View style={{ marginTop: 2 }}>
           <EditorialBanner imageSrc={pdfCtaBanner}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
               <Image src={craftureLogo} style={{ width: 15, height: 15, borderRadius: 3 }} />
@@ -2662,13 +2662,13 @@ export default function CareerReportPdf({ reportData = {} }) {
             </Text>
 
             {/* Primary Action Row */}
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 8 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 6 }}>
               <Link
                 src={bookingUrl}
                 style={{
                   backgroundColor: '#15803D',
                   borderRadius: 6,
-                  paddingVertical: 7,
+                  paddingVertical: 5.5,
                   paddingHorizontal: 11,
                   textDecoration: 'none',
                 }}
@@ -2683,7 +2683,7 @@ export default function CareerReportPdf({ reportData = {} }) {
                 style={{
                   backgroundColor: '#059669',
                   borderRadius: 6,
-                  paddingVertical: 7,
+                  paddingVertical: 5.5,
                   paddingHorizontal: 11,
                   textDecoration: 'none',
                 }}
@@ -2699,7 +2699,7 @@ export default function CareerReportPdf({ reportData = {} }) {
                   style={{
                     backgroundColor: '#0F172A',
                     borderRadius: 6,
-                    paddingVertical: 7,
+                    paddingVertical: 5.5,
                     paddingHorizontal: 11,
                     textDecoration: 'none',
                   }}
@@ -2714,11 +2714,11 @@ export default function CareerReportPdf({ reportData = {} }) {
 
           {/* Free Career Resources & Community Card + Social Footer kept together */}
           <View wrap={false}>
-            <View style={[styles.card, { marginTop: 7, padding: 8 }]}>
-              <Text style={{ fontSize: 8.5, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginBottom: 3 }}>
+            <View style={[styles.card, { marginTop: 5, padding: 6.5 }]}>
+              <Text style={{ fontSize: 8.5, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginBottom: 2.5 }}>
                 What You Get on Your Free 1:1 Strategy Session
               </Text>
-              <Text style={{ fontSize: 7.4, color: '#475569', lineHeight: 1.35 }}>
+              <Text style={{ fontSize: 7.4, color: '#475569', lineHeight: 1.28 }}>
                 • Full line-by-line ATS bullet rewrites &amp; recruiter keyword calibration for {targetRole}{'\n'}
                 • Complete 7-Day Rapid Triage &amp; 30/60/90-Day Milestone Execution Roadmap{'\n'}
                 • Free career tools, interview prep frameworks &amp; personalized guidance
@@ -2729,8 +2729,8 @@ export default function CareerReportPdf({ reportData = {} }) {
             {socialMasterEnabled && activeSocialItems.length > 0 && (
               <View
                 style={{
-                  marginTop: 8,
-                  paddingTop: 7,
+                  marginTop: 5,
+                  paddingTop: 5,
                   borderTopWidth: 1,
                   borderTopColor: '#E2E8F0',
                   flexDirection: 'row',
