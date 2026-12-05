@@ -461,11 +461,15 @@ export default function ResumeKeywordAlignment({
                             ✓ Added in Experience
                           </span>
                         )}
-                        {item.percentage != null && (
+                        {(typeof item.percentage === 'number' && item.percentage > 0) ? (
                           <span className="inline-block text-xs font-mono px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200 font-bold">
                             in {item.percentage}% of JDs
                           </span>
-                        )}
+                        ) : item.badge ? (
+                          <span className="inline-block text-xs font-mono px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200 font-bold">
+                            {item.badge}
+                          </span>
+                        ) : null}
                       </div>
                     </div>
                   )

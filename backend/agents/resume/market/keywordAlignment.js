@@ -1270,7 +1270,7 @@ export function computeKeywordAlignment({
     const existingMarketLower = new Set(allMarketSkills.map((it) => String(typeof it === 'string' ? it : it?.name || '').toLowerCase()))
     for (const domSkill of domainCoreBoostList) {
       if (!existingMarketLower.has(domSkill.toLowerCase())) {
-        allMarketSkills.push({ name: domSkill, category: 'Core', count: 5, percentage: 50, isDomainCore: true })
+        allMarketSkills.push({ name: domSkill, category: 'Core', count: 0, percentage: null, isDomainCore: true })
         existingMarketLower.add(domSkill.toLowerCase())
       }
     }
@@ -1372,15 +1372,16 @@ export function computeKeywordAlignment({
         priorityColor = 'yellow'
       }
 
+      const realPct = (typeof percentage === 'number' && percentage > 0) ? percentage : null
       missingMarketSkillsRanked.push({
         keyword: skillName,
         count,
         totalJds: totalRealJds,
-        percentage: isDomainCoreBoost ? Math.max(percentage ?? 0, 50) : percentage,
+        percentage: realPct,
         priority,
         priorityColor,
         category: isDomainCoreBoost ? 'Core' : (item.category || 'tools'),
-        badge: isDomainCoreBoost ? 'Domain Core' : (percentage != null ? `${percentage}% of JDs` : null),
+        badge: isDomainCoreBoost ? 'Domain Core' : (realPct != null ? `${realPct}% of JDs` : null),
         talkingScript: `Discuss how you can leverage ${skillName} in production workflows for ${roleName}.`,
       })
     }
