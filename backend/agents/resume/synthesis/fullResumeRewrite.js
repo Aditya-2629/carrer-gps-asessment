@@ -775,6 +775,8 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     const rawResumeCorpusLower = [
       origSummaryText,
       rawSkillsList.join(' '),
+      canonicalResume?.rawText || '',
+      JSON.stringify(canonicalResume || {}),
       ...bulletItems.map((b) => `${b.company || ''} ${b.roleTitle || ''} ${b.text || ''}`),
     ].join(' ').toLowerCase()
     const rawEvidence = Array.isArray(parsed.specializationEvidence)

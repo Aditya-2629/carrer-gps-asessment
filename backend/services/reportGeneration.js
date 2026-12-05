@@ -1074,9 +1074,22 @@ export async function generateReportBundle(params = {}, options = {}) {
   }
   const marketProfile = marketData?.marketProfile || params.marketProfile || null
 
-  // Resolve effectiveSpecialization: explicit answers.specialization || grounded LLM inferredSpecialization || null
+  // Resolve effectiveSpecialization BEFORE keywordAlignment:
+  // explicit answers.specialization || grounded resumeJson.inferredSpecialization || params.inferredSpecialization || null
   const explicitSpec = String(answers.specialization || params.specialization || '').trim()
-  let effectiveSpecialization = (explicitSpec && explicitSpec.toLowerCase() !== 'general') ? explicitSpec : null
+  const rawCanonSpec = String(resumeJson?.inferredSpecialization || params.inferredSpecialization || '').trim()
+  const rawCanonEvidence = Array.isArray(resumeJson?.specializationEvidence)
+    ? resumeJson.specializationEvidence.map((e) => String(e || '').trim()).filter((e) => e.length >= 2)
+    : []
+  const preCorpusLower = `${String(resumeJson?.rawText || params.resumeText || user?.resumeText || '')} ${JSON.stringify(resumeJson || {})}`.toLowerCase()
+  const groundedPreEvidence = rawCanonEvidence.filter((ev) => preCorpusLower.includes(ev.toLowerCase())).slice(0, 3)
+  let effectiveSpecialization =
+    (explicitSpec && explicitSpec.toLowerCase() !== 'general')
+      ? explicitSpec
+      : ((rawCanonSpec && rawCanonSpec.toLowerCase() !== 'general' && (groundedPreEvidence.length > 0 || preCorpusLower.includes(rawCanonSpec.split(/\s+/)[0].toLowerCase())))
+          ? rawCanonSpec
+          : null)
+  let resolvedSpecEvidence = groundedPreEvidence
 
   // Pre-calculate deterministic fresh keyword alignment against market profile
   const freshKeywordAlignment = computeKeywordAlignment({
@@ -1145,9 +1158,11 @@ export async function generateReportBundle(params = {}, options = {}) {
     ? `${Math.floor(verifiedYoeNum)}+ years`
     : '5+ years'
   const fullResumeTextForDomain = JSON.stringify(resumeJson || {}).toLowerCase()
-  const detectedDomain = /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|edi\s*837|ehr)\b/i.test(fullResumeTextForDomain)
-    ? 'Healthcare Payer / Medicaid / Claims'
-    : (targetRole || 'General')
+  const detectedDomain = effectiveSpecialization || (
+    /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|edi\s*837|ehr)\b/i.test(fullResumeTextForDomain)
+      ? 'Healthcare Payer / Medicaid / Claims'
+      : (targetRole || 'General')
+  )
 
   // Stage 1: Parallel LLM Synthesis + Dynamic Action Plan + FullResumeRewrite + QACritic
   const [report, dynamicActionPlan, freshFullRewrite] = await Promise.all([
@@ -1319,6 +1334,9 @@ export async function generateReportBundle(params = {}, options = {}) {
     }
     if (!effectiveSpecialization && freshFullRewrite.inferredSpecialization) {
       effectiveSpecialization = freshFullRewrite.inferredSpecialization
+      if (Array.isArray(freshFullRewrite.specializationEvidence) && freshFullRewrite.specializationEvidence.length > 0) {
+        resolvedSpecEvidence = freshFullRewrite.specializationEvidence
+      }
       const llmAligned = computeKeywordAlignment({
         canonicalResume: resumeJson,
         targetJobDescription,
@@ -1327,6 +1345,8 @@ export async function generateReportBundle(params = {}, options = {}) {
         detectedDomain: effectiveSpecialization,
       })
       Object.assign(freshKeywordAlignment, llmAligned)
+    } else if (Array.isArray(freshFullRewrite.specializationEvidence) && freshFullRewrite.specializationEvidence.length > 0 && resolvedSpecEvidence.length === 0) {
+      resolvedSpecEvidence = freshFullRewrite.specializationEvidence
     }
     if (Array.isArray(freshFullRewrite.humanRecruiterDiagnosis) && freshFullRewrite.humanRecruiterDiagnosis.length > 0) {
       report.humanRecruiterDiagnosis = freshFullRewrite.humanRecruiterDiagnosis
@@ -1361,9 +1381,11 @@ export async function generateReportBundle(params = {}, options = {}) {
   // Persist resolved specialization onto report & resume_agent
   report.effectiveSpecialization = effectiveSpecialization || null
   report.inferredSpecialization = freshFullRewrite?.inferredSpecialization || effectiveSpecialization || null
+  report.specializationEvidence = resolvedSpecEvidence
   if (report.resume_agent) {
     report.resume_agent.effectiveSpecialization = effectiveSpecialization || null
     report.resume_agent.inferredSpecialization = report.inferredSpecialization
+    report.resume_agent.specializationEvidence = resolvedSpecEvidence
   }
 
   // CRITICAL: Even when params.precomputedResumeAgent is reused, ALWAYS update keywordAlignment

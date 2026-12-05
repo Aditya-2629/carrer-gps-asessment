@@ -69,7 +69,9 @@ OUTPUT FORMAT (JSON ONLY):
       "dates": "Start Month Year – End Month Year"
     }
   ],
-  "certifications": ["Cert 1", "Cert 2"]
+  "certifications": ["Cert 1", "Cert 2"],
+  "inferredSpecialization": "concise open-ended domain + track inferred from actual roles, companies, tools, and outcomes (e.g. 'Supply Chain & Generative AI Analytics', 'Healthcare Payer Analytics', or null if generic)",
+  "specializationEvidence": ["1-3 verbatim terms, companies, or tools from the resume proving that specialization"]
 }
 `
 
@@ -175,6 +177,17 @@ ${rawText}
       if (!parsed.top_skills || !Array.isArray(parsed.top_skills)) {
         parsed.top_skills = parsed.flatSkills.slice(0, 8)
       }
+
+      // Ground inferredSpecialization against rawText
+      const rawLower = String(rawText || '').toLowerCase()
+      const rawEv = Array.isArray(parsed.specializationEvidence)
+        ? parsed.specializationEvidence.map((e) => String(e || '').trim()).filter((e) => e.length >= 2)
+        : []
+      const groundedEv = rawEv.filter((ev) => rawLower.includes(ev.toLowerCase())).slice(0, 3)
+      parsed.specializationEvidence = groundedEv
+      parsed.inferredSpecialization = (parsed.inferredSpecialization && groundedEv.length > 0)
+        ? String(parsed.inferredSpecialization).trim()
+        : null
     }
 
     return parsed

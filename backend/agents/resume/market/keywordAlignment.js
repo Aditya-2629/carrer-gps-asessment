@@ -1258,7 +1258,7 @@ export function computeKeywordAlignment({
   const isFinanceDomain = !isHealthcareDomain && /\b(gaap|ifrs|financial\s+modeling|fp&a|audit|reconciliation|balance\s+sheet|derivatives|equity)\b/i.test(`${explicitDomainStr} ${fullResumeText}`)
   const isFintechDomain = !isHealthcareDomain && (isFinanceDomain || /\b(fintech|payment\s+rails|ach|swift|kyc|aml|pci-?dss|stripe|plaid)\b/i.test(`${explicitDomainStr} ${fullResumeText}`))
   const isSupplyChainDomain = !isHealthcareDomain && /\b(supply\s+chain|logistics|procurement|inventory|warehouse|erp|sap\s+mm)\b/i.test(`${explicitDomainStr} ${fullResumeText}`)
-  const PAYER_ONLY_TOOLS_RE = /\b(?:medicaid|medicare|hipaa|edi\s*x?12|edi\s*83[57]|hl7|fhir|prior\s+authorization|claims\s+adjudication|icd-?10|cpt|ehr|emr)\b/i
+  const PAYER_ONLY_TOOLS_RE = /\b(?:medicaid|medicare|hipaa|edi(?:\s*x?12|\s*83[57])?|x12|hl7|fhir|prior\s+authorization|claims\s+adjudication|provider\s+billing|revenue\s+cycle|icd-?10|cpt|ehr|emr|epic|cerner)\b/i
 
   const domainCoreBoostList = isHealthcareDomain
     ? ['Medicaid', 'Medicare', 'HIPAA', 'EDI X12 837/835', 'HL7/FHIR', 'Prior Authorization', 'Claims Adjudication']

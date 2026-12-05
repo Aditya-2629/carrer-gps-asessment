@@ -1834,6 +1834,10 @@ export async function executeModeC({
           if (Array.isArray(fullRw.humanRecruiterDiagnosis) && fullRw.humanRecruiterDiagnosis.length > 0) {
             parsedForValidation.humanRecruiterDiagnosis = fullRw.humanRecruiterDiagnosis
           }
+          if (fullRw.inferredSpecialization) {
+            parsedForValidation.inferredSpecialization = fullRw.inferredSpecialization
+            parsedForValidation.specializationEvidence = Array.isArray(fullRw.specializationEvidence) ? fullRw.specializationEvidence : []
+          }
           if (Array.isArray(fullRw.bullets) && fullRw.bullets.length > 0) {
             const authoritativeRewrites = []
             for (const fb of fullRw.bullets) {
