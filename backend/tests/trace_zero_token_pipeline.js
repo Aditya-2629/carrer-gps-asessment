@@ -172,6 +172,7 @@ const state = {
   keywordAlignment: computeKeywordAlignment({
     canonicalResume: sahilResume,
     targetRole: 'Business Analyst',
+    industryVertical: 'Healthcare Payer',
     marketProfile: {
       jdCount: 12,
       sampleSize: 12,
@@ -180,6 +181,10 @@ const state = {
         { name: 'Workday Reporting', frequency: 8 },
         { name: 'Biostatistics', frequency: 6 },
       ],
+      domainSkills: {
+        'hr-workday': [{ name: 'Workday Reporting', jdCount: 8, pct: 67 }],
+        'clinical-trials': [{ name: 'Biostatistics', jdCount: 6, pct: 50 }],
+      },
     },
   }),
   signals: { quantification: { totalBullets: 20, quantifiedBullets: 1, density: 0.05 }, bulletSignalsList: [], contactMerge: {} },

@@ -964,93 +964,18 @@ export function computeKeywordAlignment({
       }
     }
 
-    // Domain-Scoped Skill Prioritization & Cross-Domain Exclusion
-    const normalizeDomainAlias = (d = '') => {
-      const low = String(d || '').toLowerCase().trim()
-      if (!low || low === 'general') return ''
-      if (/health|medicaid|medicare|hipaa|clinical/i.test(low)) return 'healthcare'
-      if (/fintech|bank|finance/i.test(low)) return 'fintech'
-      if (/supply/i.test(low)) return 'supply-chain'
-      if (/llm|rag|genai|ai-genai/i.test(low)) return 'ai-genai'
-      if (/workday|hr/i.test(low)) return 'hr-workday'
-      if (/market|ecommerce|growth/i.test(low)) return 'marketing'
-      return low
-    }
-    const candidateDomain = normalizeDomainAlias(detectedDomain)
+    // Keep all real marketProfile.skills untouched; only merge niche domainSkills when industryVertical is non-null & matches
+    const vertLow = String(industryVertical || '').toLowerCase().trim()
+    const hasIndustryVertical = Boolean(vertLow) && vertLow !== 'general' && vertLow !== 'null'
+    if (!isJdProvided && hasIndustryVertical && marketProfile.domainSkills && typeof marketProfile.domainSkills === 'object') {
+      const vertTokens = vertLow.split(/[^a-z0-9]+/).filter((t) => t.length >= 3)
+      for (const [dom, list] of Object.entries(marketProfile.domainSkills)) {
+        if (!Array.isArray(list)) continue
+        const domLow = String(dom || '').toLowerCase()
+        const matchesVertical = domLow === vertLow || vertTokens.some((t) => domLow.includes(t) || vertLow.includes(domLow))
+        if (!matchesVertical) continue
 
-    if (!isJdProvided && candidateDomain && candidateDomain !== 'general') {
-      const UNIVERSAL_ROLE_TOOLS = new Set([
-        'sql', 'python', 'power bi', 'tableau', 'excel', 'etl', 'etl / elt', 'git',
-        'aws', 'azure', 'gcp', 'google cloud', 'docker', 'kubernetes', 'jira', 'agile', 'scrum', 'confluence',
-        'data visualization', 'data modeling', 'data warehousing', 'reporting', 'kpi',
-        'pytorch', 'tensorflow', 'scikit-learn', 'sklearn', 'mlops', 'snowflake', 'dbt',
-        'langchain', 'airflow', 'databricks', 'bigquery', 'spark', 'pyspark', 'apache spark',
-        'fastapi', 'ci/cd', 'terraform', 'looker', 'postgresql', 'mysql', 'mongodb', 'redis', 'kafka',
-        'rag', 'llm', 'llms', 'nlp', 'machine learning', 'deep learning', 'statistics', 'a/b testing',
-        'pandas', 'numpy', 'scipy', 'rest api', 'apis',
-      ])
-
-      const domainSkillsMap = (marketProfile.domainSkills && Object.keys(marketProfile.domainSkills).length > 0)
-        ? marketProfile.domainSkills
-        : (Array.isArray(marketProfile.jobs) && marketProfile.jobs.length > 0
-            ? buildDomainSkillsFromJobs(marketProfile.jobs)
-            : null)
-
-      if (domainSkillsMap) {
-        const primaryDomainBySkill = new Map()
-        for (const [dom, list] of Object.entries(domainSkillsMap)) {
-          if (dom === 'general' || !Array.isArray(list)) continue
-          for (const entry of list) {
-            const skName = canonicalizeSkillName(entry?.name || '')
-            const skLow = skName.toLowerCase()
-            if (!skLow) continue
-            const cnt = Number(entry?.jdCount || entry?.count || 1)
-            const prev = primaryDomainBySkill.get(skLow)
-            if (!prev || cnt > prev.jdCount) {
-              primaryDomainBySkill.set(skLow, { domain: dom, jdCount: cnt })
-            }
-          }
-        }
-
-        let candDomainList = Array.isArray(domainSkillsMap[candidateDomain]) ? domainSkillsMap[candidateDomain] : []
-        if (candDomainList.length === 0 && detectedDomain && Array.isArray(marketProfile.jobs) && marketProfile.jobs.length > 0) {
-          const STOP_DOMAIN_WORDS = new Set(['general', 'analytics', 'engineering', 'systems', 'services', 'software', 'management', 'development', 'operations', 'solutions'])
-          const openTokens = String(detectedDomain)
-            .toLowerCase()
-            .split(/[^a-z0-9]+/)
-            .filter((t) => t.length >= 3 && !STOP_DOMAIN_WORDS.has(t))
-          if (openTokens.length > 0) {
-            const matchedJobs = marketProfile.jobs.filter((j) => {
-              const jText = `${j?.title || ''} ${j?.normalizedDescription || j?.description || ''}`.toLowerCase()
-              return openTokens.some((tok) => new RegExp(`\\b${tok}\\b`, 'i').test(jText))
-            })
-            if (matchedJobs.length >= 2) {
-              const counts = new Map()
-              for (const mj of matchedJobs) {
-                const seen = new Set()
-                for (const rawS of (mj?.skills || [])) {
-                  const sk = canonicalizeSkillName(String(rawS || '').trim())
-                  const low = sk.toLowerCase()
-                  if (!sk || seen.has(low)) continue
-                  seen.add(low)
-                  const prev = counts.get(low)
-                  if (prev) prev.jdCount += 1
-                  else counts.set(low, { name: sk, jdCount: 1 })
-                }
-              }
-              candDomainList = Array.from(counts.values()).map(({ name, jdCount }) => {
-                const pct = Math.round((jdCount / matchedJobs.length) * 100)
-                return { name, jdCount, pct, category: pct >= 20 ? 'Core' : 'Supporting' }
-              })
-            }
-          }
-        }
-        const inCandDomainSet = new Set(
-          candDomainList.map((e) => canonicalizeSkillName(e?.name || '').toLowerCase()).filter(Boolean)
-        )
-
-        // Prioritize / merge in-domain skills into marketSkillsMap
-        for (const entry of candDomainList) {
+        for (const entry of list) {
           const skName = canonicalizeSkillName(entry?.name || '')
           const skLow = skName.toLowerCase()
           if (!skName || !isGenuineTechnicalSkill(skName) || MARKET_NOISE_SKILLS_RE.test(skName)) continue
@@ -1071,31 +996,6 @@ export function computeKeywordAlignment({
               totalJds: totalRealJds,
               category: cat,
             })
-          }
-        }
-
-        // Only exclude conflicting regulated/niche vertical skills (healthcare/fintech/hr-workday) — NEVER delete universal role skills
-        const REGULATED_OR_NICHE_VERTICALS = new Set(['healthcare', 'fintech', 'hr-workday'])
-        const NICHE_VERTICAL_SKILL_RE = /\b(?:medicaid|medicare|hipaa|edi(?:\s*x?12|\s*83[57])?|x12|hl7|fhir|prior\s+authorization|claims\s+adjudication|provider\s+billing|revenue\s+cycle|icd-?10|cpt|ehr|emr|epic|cerner|pci-?dss|kyc|aml|gaap|ifrs|financial\s+reconciliation|workday|hris)\b/i
-        for (const [skLow] of Array.from(marketSkillsMap.entries())) {
-          if (UNIVERSAL_ROLE_TOOLS.has(skLow) || inCandDomainSet.has(skLow)) continue
-          const prim = primaryDomainBySkill.get(skLow)
-          if (
-            prim &&
-            REGULATED_OR_NICHE_VERTICALS.has(prim.domain) &&
-            prim.domain !== candidateDomain &&
-            NICHE_VERTICAL_SKILL_RE.test(skLow)
-          ) {
-            marketSkillsMap.delete(skLow)
-          }
-        }
-      }
-
-      // Hard safety guard against obvious cross-domain niche tools
-      if (candidateDomain === 'healthcare') {
-        for (const [skLow] of Array.from(marketSkillsMap.entries())) {
-          if (/^(?:workday|hris|seo|google\s+analytics|martech|ad\s+server|kyc|aml|sap\s+mm)$/i.test(skLow)) {
-            marketSkillsMap.delete(skLow)
           }
         }
       }
@@ -1264,49 +1164,29 @@ export function computeKeywordAlignment({
   const experienceRolesCount = (canonicalResume?.experience || []).length
   const isSeniorCandidate = isSeniorBucket || experienceRolesCount >= 3
 
-  // Detect candidate domain & specialization strictly from paid experiences[] + summary (never side projects[] alone)
-  const paidExpList = Array.isArray(canonicalResume?.experiences)
-    ? canonicalResume.experiences
-    : (Array.isArray(canonicalResume?.experience) ? canonicalResume.experience : [])
-  const paidExpAndSummaryText = [
-    summaryText,
-    ...paidExpList.map((e) => `${e?.company || e?.employer || ''} ${e?.role || e?.title || ''} ${(Array.isArray(e?.bullets || e?.bulletPoints) ? (e.bullets || e.bulletPoints) : []).map((b) => (typeof b === 'string' ? b : b?.text || b?.bullet || '')).join(' ')}`),
-  ].join(' ')
-  const explicitDomainStr = String(detectedDomain || '').trim()
-  const verticalStr = String(industryVertical || '').trim()
-  const hasRegulatedVertical = Boolean(verticalStr) && verticalStr.toLowerCase() !== 'general' && verticalStr.toLowerCase() !== 'null'
-  const verticalCheckStr = hasRegulatedVertical ? verticalStr : explicitDomainStr
-  const hasExplicitSpecialization = Boolean(explicitDomainStr) && explicitDomainStr.toLowerCase() !== 'general'
-  const explicitIsNonHealthcare = hasExplicitSpecialization && !/\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|cpt|edi\s*837|edi\s*835|ehr|emr|provider\s+billing|clinical)\b/i.test(verticalCheckStr)
-  const isHealthcareDomain = !explicitIsNonHealthcare && /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|cpt|edi\s*837|edi\s*835|ehr|emr|provider\s+billing|clinical)\b/i.test(`${verticalCheckStr} ${paidExpAndSummaryText}`)
-  const isFinanceDomain = (hasRegulatedVertical || hasExplicitSpecialization) && !isHealthcareDomain && /\b(gaap|ifrs|financial\s+modeling|fp&a|audit|reconciliation|balance\s+sheet|derivatives|equity)\b/i.test(verticalCheckStr)
-  const isFintechDomain = (hasRegulatedVertical || hasExplicitSpecialization) && !isHealthcareDomain && (isFinanceDomain || /\b(fintech|payment\s+rails|ach|swift|kyc|aml|pci-?dss|stripe|plaid)\b/i.test(verticalCheckStr))
-  const isSupplyChainDomain = !isHealthcareDomain && /\b(supply\s+chain|logistics|procurement|inventory|warehouse|erp|sap\s+mm)\b/i.test(`${explicitDomainStr} ${paidExpAndSummaryText}`)
-  const PAYER_ONLY_TOOLS_RE = /\b(?:medicaid|medicare|hipaa|edi(?:\s*x?12|\s*83[57])?|x12|hl7|fhir|prior\s+authorization|claims\s+adjudication|provider\s+billing|revenue\s+cycle|icd-?10|cpt|ehr|emr|epic|cerner)\b/i
-  const FINTECH_ONLY_TOOLS_RE = /\b(?:pci-?dss|kyc|aml|payment\s+processing|gaap|ifrs|financial\s+reconciliation)\b/i
-
-  // Only inject niche regulated domainSkills when industryVertical (or explicit regulated domain) is non-null and matches
-  const allowRegulatedBoost = hasRegulatedVertical || (hasExplicitSpecialization && /\b(health|medicaid|medicare|payer|clinical|hipaa|fintech|finance|bank)\b/i.test(explicitDomainStr))
-  const domainCoreBoostList = !allowRegulatedBoost
-    ? []
-    : (isHealthcareDomain
-        ? ['Medicaid', 'Medicare', 'HIPAA', 'EDI X12 837/835', 'HL7/FHIR', 'Prior Authorization', 'Claims Adjudication']
-        : (isFintechDomain ? ['PCI-DSS', 'KYC / AML', 'Payment Processing', 'GAAP', 'Financial Reconciliation'] : []))
-  const domainCoreBoostSet = new Set(domainCoreBoostList.map((s) => s.toLowerCase()))
-
-  // Ensure specialized domain-core skills are present in allMarketSkills even if generic mixed-industry JDs buried them
-  if (!isJdProvided && domainCoreBoostList.length > 0) {
-    const existingMarketLower = new Set(allMarketSkills.map((it) => String(typeof it === 'string' ? it : it?.name || '').toLowerCase()))
-    for (const domSkill of domainCoreBoostList) {
-      if (!existingMarketLower.has(domSkill.toLowerCase())) {
-        allMarketSkills.push({ name: domSkill, category: 'Core', count: 0, percentage: null, isDomainCore: true })
-        existingMarketLower.add(domSkill.toLowerCase())
+  // Exclude niche domainSkills from marketProfile.domainSkills whose tagged industry conflicts with industryVertical (or when industryVertical is null)
+  const conflictingDomainSkillSet = new Set()
+  const activeVertLow = String(industryVertical || '').toLowerCase().trim()
+  const activeHasVert = Boolean(activeVertLow) && activeVertLow !== 'general' && activeVertLow !== 'null'
+  const activeVertTokens = activeHasVert ? activeVertLow.split(/[^a-z0-9]+/).filter((t) => t.length >= 3) : []
+  if (marketProfile?.domainSkills && typeof marketProfile.domainSkills === 'object') {
+    const matchingDomainSkills = new Set()
+    for (const [dom, list] of Object.entries(marketProfile.domainSkills)) {
+      if (!Array.isArray(list)) continue
+      const domLow = String(dom || '').toLowerCase()
+      const matchesVert = activeHasVert && (domLow === activeVertLow || activeVertTokens.some((t) => domLow.includes(t) || activeVertLow.includes(domLow)))
+      for (const entry of list) {
+        const skLow = canonicalizeSkillName(entry?.name || '').toLowerCase()
+        if (!skLow) continue
+        if (matchesVert) matchingDomainSkills.add(skLow)
+        else conflictingDomainSkillSet.add(skLow)
       }
     }
+    for (const skLow of matchingDomainSkills) {
+      conflictingDomainSkillSet.delete(skLow)
+    }
   }
-  const HEALTHCARE_IRRELEVANT_RE = /\b(?:workday(?:\s+reporting|\s+prism(?:\s+analytics)?)?|people\s+analytics|biostatistics|supply\s+chain|logistics|hris|sap\s+mm|alteryx|sas|erp|portfolio\s+management|salesforce|hubspot)\b/i
-  const FINANCE_IRRELEVANT_TOOLS = new Set(['workday', 'hris', 'supply chain', 'hipaa', 'icd-10', 'medicaid', 'medicare'])
-  const SUPPLY_CHAIN_IRRELEVANT_TOOLS = new Set(['hipaa', 'medicaid', 'medicare', 'icd-10', 'hris', 'workday'])
+  const domainCoreBoostSet = new Set()
 
   const SOFT_OR_GENERIC_UNFLAGGED_RE = /^(?:cross-functional collaboration|stakeholder communication|agile(?:\s*\/\s*scrum)?|scrum|project management|testing|manual testing|text processing|unstructured data extraction|ai projects|data testing|hypothesis testing|model evaluation|exploratory data analysis|exploratory analysis|root[- ]cause analysis|statistical analysis|predictive analytics|predictive modeling|predictive analysis|data quality|data validation|data reconciliation|regression|classification|clustering|vector search|embeddings|semantic search|prompt engineering|prompt design|communication|leadership|problem solving|nlp|natural language processing|llm|llms|large language models?(?:\s*\(llms?\))?|rag|retrieval-augmented generation(?:\s*\(rag\))?)$/i
   const PYTHON_SUBLIBRARIES = new Set(['pandas', 'numpy', 'scipy', 'matplotlib', 'seaborn', 'scikit-learn', 'sklearn', 'statsmodels', 'nltk', 'spacy'])
@@ -1329,12 +1209,8 @@ export function computeKeywordAlignment({
     if (isSeniorCandidate && JUNIOR_OR_INTERN_SKILLS.has(skillLower)) {
       continue
     }
-    if (!isJdProvided) {
-      if (!isHealthcareDomain && PAYER_ONLY_TOOLS_RE.test(skillLower)) continue
-      if (!isFintechDomain && FINTECH_ONLY_TOOLS_RE.test(skillLower)) continue
-      if (isHealthcareDomain && HEALTHCARE_IRRELEVANT_RE.test(skillLower)) continue
-      if (isFinanceDomain && FINANCE_IRRELEVANT_TOOLS.has(skillLower)) continue
-      if (isSupplyChainDomain && SUPPLY_CHAIN_IRRELEVANT_TOOLS.has(skillLower)) continue
+    if (!isJdProvided && conflictingDomainSkillSet.has(skillLower)) {
+      continue
     }
 
     let inExperience = keywordMatchesText(skillName, expAndProjText)
