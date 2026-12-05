@@ -2022,7 +2022,7 @@ export default function CareerReportPdf({ reportData = {} }) {
         </View>
 
         {/* Job Keywords Match Matrix */}
-        <View style={styles.sectionTitleRow} minPresenceAhead={90} wrap={false}>
+        <View style={styles.sectionTitleRow} minPresenceAhead={160} wrap={false}>
           <Text style={styles.sectionTitle}>Job Keywords Match</Text>
           <Text style={styles.sectionTag}>SKILLS MATCH</Text>
         </View>
@@ -2640,7 +2640,7 @@ export default function CareerReportPdf({ reportData = {} }) {
         </View>
 
         {/* 7. Final Conversion, Community & Socials Section (flows naturally without orphan half-empty pages) */}
-        <View style={{ marginTop: 10 }}>
+        <View style={{ marginTop: 6 }}>
           <EditorialBanner imageSrc={pdfCtaBanner}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
               <Image src={craftureLogo} style={{ width: 15, height: 15, borderRadius: 3 }} />
@@ -2712,32 +2712,32 @@ export default function CareerReportPdf({ reportData = {} }) {
             </View>
           </EditorialBanner>
 
-          {/* Free Career Resources & Community Card */}
-          <View style={[styles.card, { marginTop: 12, padding: 10 }]} wrap={false}>
-            <Text style={{ fontSize: 8.5, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginBottom: 4 }}>
-              What You Get on Your Free 1:1 Strategy Session
-            </Text>
-            <Text style={{ fontSize: 7.4, color: '#475569', lineHeight: 1.4 }}>
-              • Full line-by-line ATS bullet rewrites &amp; recruiter keyword calibration for {targetRole}{'\n'}
-              • Complete 7-Day Rapid Triage &amp; 30/60/90-Day Milestone Execution Roadmap{'\n'}
-              • Free career tools, interview prep frameworks &amp; personalized guidance
-            </Text>
-          </View>
+          {/* Free Career Resources & Community Card + Social Footer kept together */}
+          <View wrap={false}>
+            <View style={[styles.card, { marginTop: 7, padding: 8 }]}>
+              <Text style={{ fontSize: 8.5, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginBottom: 3 }}>
+                What You Get on Your Free 1:1 Strategy Session
+              </Text>
+              <Text style={{ fontSize: 7.4, color: '#475569', lineHeight: 1.35 }}>
+                • Full line-by-line ATS bullet rewrites &amp; recruiter keyword calibration for {targetRole}{'\n'}
+                • Complete 7-Day Rapid Triage &amp; 30/60/90-Day Milestone Execution Roadmap{'\n'}
+                • Free career tools, interview prep frameworks &amp; personalized guidance
+              </Text>
+            </View>
 
-          {/* Company Social Media Footer (Strictly gated by Admin socialLinksConfig.enabled) */}
-          {socialMasterEnabled && activeSocialItems.length > 0 && (
-            <View
-              style={{
-                marginTop: 14,
-                paddingTop: 10,
-                borderTopWidth: 1,
-                borderTopColor: '#E2E8F0',
-                flexDirection: 'row',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              }}
-              wrap={false}
-            >
+            {/* Company Social Media Footer (Strictly gated by Admin socialLinksConfig.enabled) */}
+            {socialMasterEnabled && activeSocialItems.length > 0 && (
+              <View
+                style={{
+                  marginTop: 8,
+                  paddingTop: 7,
+                  borderTopWidth: 1,
+                  borderTopColor: '#E2E8F0',
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
+              >
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Image src={craftureLogo} style={{ width: 14, height: 14, borderRadius: 3 }} />
                 <Text style={{ fontSize: 7.2, fontFamily: 'Helvetica-Bold', color: '#334155' }}>
@@ -2799,8 +2799,9 @@ export default function CareerReportPdf({ reportData = {} }) {
                   )
                 })}
               </View>
-            </View>
-          )}
+              </View>
+            )}
+          </View>
         </View>
       </Page>
     </Document>
