@@ -1006,7 +1006,39 @@ export function computeKeywordAlignment({
           }
         }
 
-        const candDomainList = Array.isArray(domainSkillsMap[candidateDomain]) ? domainSkillsMap[candidateDomain] : []
+        let candDomainList = Array.isArray(domainSkillsMap[candidateDomain]) ? domainSkillsMap[candidateDomain] : []
+        if (candDomainList.length === 0 && detectedDomain && Array.isArray(marketProfile.jobs) && marketProfile.jobs.length > 0) {
+          const STOP_DOMAIN_WORDS = new Set(['general', 'analytics', 'engineering', 'systems', 'services', 'software', 'management', 'development', 'operations', 'solutions'])
+          const openTokens = String(detectedDomain)
+            .toLowerCase()
+            .split(/[^a-z0-9]+/)
+            .filter((t) => t.length >= 3 && !STOP_DOMAIN_WORDS.has(t))
+          if (openTokens.length > 0) {
+            const matchedJobs = marketProfile.jobs.filter((j) => {
+              const jText = `${j?.title || ''} ${j?.normalizedDescription || j?.description || ''}`.toLowerCase()
+              return openTokens.some((tok) => new RegExp(`\\b${tok}\\b`, 'i').test(jText))
+            })
+            if (matchedJobs.length >= 2) {
+              const counts = new Map()
+              for (const mj of matchedJobs) {
+                const seen = new Set()
+                for (const rawS of (mj?.skills || [])) {
+                  const sk = canonicalizeSkillName(String(rawS || '').trim())
+                  const low = sk.toLowerCase()
+                  if (!sk || seen.has(low)) continue
+                  seen.add(low)
+                  const prev = counts.get(low)
+                  if (prev) prev.jdCount += 1
+                  else counts.set(low, { name: sk, jdCount: 1 })
+                }
+              }
+              candDomainList = Array.from(counts.values()).map(({ name, jdCount }) => {
+                const pct = Math.round((jdCount / matchedJobs.length) * 100)
+                return { name, jdCount, pct, category: pct >= 20 ? 'Core' : 'Supporting' }
+              })
+            }
+          }
+        }
         const inCandDomainSet = new Set(
           candDomainList.map((e) => canonicalizeSkillName(e?.name || '').toLowerCase()).filter(Boolean)
         )

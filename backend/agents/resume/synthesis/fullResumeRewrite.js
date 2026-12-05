@@ -230,7 +230,7 @@ STRICT RULES:
 Return ONLY valid JSON matching:
 {
   "rewrittenSummary": "string",
-  "inferredSpecialization": "string or null (concise domain/track slug e.g. 'healthcare_analytics', 'backend_distributed_systems', or null if unclear)",
+  "inferredSpecialization": "string or null (concise open-ended domain + track inferred from actual roles, companies, tools, and bullet outcomes, e.g. 'Healthcare Payer Analytics', 'Automotive Embedded Systems', or null if generic; no fixed enum)",
   "specializationEvidence": ["1-3 exact tools, companies, or domain terms found verbatim in the resume"],
   "categorizedSkills": { "Category Name": ["Skill 1", "Skill 2"] },
   "humanRecruiterDiagnosis": [
