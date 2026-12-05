@@ -975,7 +975,7 @@ export function computeKeywordAlignment({
       if (/market|ecommerce|growth/i.test(low)) return 'marketing'
       return low
     }
-    const candidateDomain = normalizeDomainAlias(detectedDomain) || detectCandidateDomainSlug(canonicalResume, roleName, fullResumeText)
+    const candidateDomain = normalizeDomainAlias(detectedDomain)
 
     if (!isJdProvided && candidateDomain && candidateDomain !== 'general') {
       const UNIVERSAL_ROLE_TOOLS = new Set([
@@ -1260,16 +1260,21 @@ export function computeKeywordAlignment({
     ...paidExpList.map((e) => `${e?.company || e?.employer || ''} ${e?.role || e?.title || ''} ${(Array.isArray(e?.bullets || e?.bulletPoints) ? (e.bullets || e.bulletPoints) : []).map((b) => (typeof b === 'string' ? b : b?.text || b?.bullet || '')).join(' ')}`),
   ].join(' ')
   const explicitDomainStr = String(detectedDomain || '').trim()
-  const explicitIsNonHealthcare = Boolean(explicitDomainStr) && !/\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|cpt|edi\s*837|edi\s*835|ehr|emr|provider\s+billing|clinical)\b/i.test(explicitDomainStr)
+  const hasExplicitSpecialization = Boolean(explicitDomainStr) && explicitDomainStr.toLowerCase() !== 'general'
+  const explicitIsNonHealthcare = hasExplicitSpecialization && !/\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|cpt|edi\s*837|edi\s*835|ehr|emr|provider\s+billing|clinical)\b/i.test(explicitDomainStr)
   const isHealthcareDomain = !explicitIsNonHealthcare && /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|cpt|edi\s*837|edi\s*835|ehr|emr|provider\s+billing|clinical)\b/i.test(`${explicitDomainStr} ${paidExpAndSummaryText}`)
-  const isFinanceDomain = !isHealthcareDomain && /\b(gaap|ifrs|financial\s+modeling|fp&a|audit|reconciliation|balance\s+sheet|derivatives|equity)\b/i.test(`${explicitDomainStr} ${paidExpAndSummaryText}`)
-  const isFintechDomain = !isHealthcareDomain && (isFinanceDomain || /\b(fintech|payment\s+rails|ach|swift|kyc|aml|pci-?dss|stripe|plaid)\b/i.test(`${explicitDomainStr} ${paidExpAndSummaryText}`))
+  const isFinanceDomain = hasExplicitSpecialization && !isHealthcareDomain && /\b(gaap|ifrs|financial\s+modeling|fp&a|audit|reconciliation|balance\s+sheet|derivatives|equity)\b/i.test(explicitDomainStr)
+  const isFintechDomain = hasExplicitSpecialization && !isHealthcareDomain && (isFinanceDomain || /\b(fintech|payment\s+rails|ach|swift|kyc|aml|pci-?dss|stripe|plaid)\b/i.test(explicitDomainStr))
   const isSupplyChainDomain = !isHealthcareDomain && /\b(supply\s+chain|logistics|procurement|inventory|warehouse|erp|sap\s+mm)\b/i.test(`${explicitDomainStr} ${paidExpAndSummaryText}`)
   const PAYER_ONLY_TOOLS_RE = /\b(?:medicaid|medicare|hipaa|edi(?:\s*x?12|\s*83[57])?|x12|hl7|fhir|prior\s+authorization|claims\s+adjudication|provider\s+billing|revenue\s+cycle|icd-?10|cpt|ehr|emr|epic|cerner)\b/i
+  const FINTECH_ONLY_TOOLS_RE = /\b(?:pci-?dss|kyc|aml|payment\s+processing|gaap|ifrs|financial\s+reconciliation)\b/i
 
-  const domainCoreBoostList = isHealthcareDomain
-    ? ['Medicaid', 'Medicare', 'HIPAA', 'EDI X12 837/835', 'HL7/FHIR', 'Prior Authorization', 'Claims Adjudication']
-    : (isFintechDomain ? ['PCI-DSS', 'KYC / AML', 'Payment Processing', 'GAAP', 'Financial Reconciliation'] : [])
+  // Only inject niche domainSkills when effectiveSpecialization (detectedDomain) is explicitly non-null and !== 'general'
+  const domainCoreBoostList = !hasExplicitSpecialization
+    ? []
+    : (isHealthcareDomain
+        ? ['Medicaid', 'Medicare', 'HIPAA', 'EDI X12 837/835', 'HL7/FHIR', 'Prior Authorization', 'Claims Adjudication']
+        : (isFintechDomain ? ['PCI-DSS', 'KYC / AML', 'Payment Processing', 'GAAP', 'Financial Reconciliation'] : []))
   const domainCoreBoostSet = new Set(domainCoreBoostList.map((s) => s.toLowerCase()))
 
   // Ensure specialized domain-core skills are present in allMarketSkills even if generic mixed-industry JDs buried them
@@ -1309,6 +1314,7 @@ export function computeKeywordAlignment({
     }
     if (!isJdProvided) {
       if (!isHealthcareDomain && PAYER_ONLY_TOOLS_RE.test(skillLower)) continue
+      if (!isFintechDomain && FINTECH_ONLY_TOOLS_RE.test(skillLower)) continue
       if (isHealthcareDomain && HEALTHCARE_IRRELEVANT_RE.test(skillLower)) continue
       if (isFinanceDomain && FINANCE_IRRELEVANT_TOOLS.has(skillLower)) continue
       if (isSupplyChainDomain && SUPPLY_CHAIN_IRRELEVANT_TOOLS.has(skillLower)) continue
