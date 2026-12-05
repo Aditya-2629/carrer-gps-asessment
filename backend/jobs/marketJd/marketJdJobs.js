@@ -62,6 +62,9 @@ export async function executeBucketRefresh(bucketKey, options = {}) {
   if (!roleKey || !experienceBucket) {
     throw new Error(`Invalid bucketKey format: "${bucketKey}". Expected "roleKey::experienceBucket".`)
   }
+  if (/^(?:professional|general-professional)$/i.test(roleKey)) {
+    throw new Error(`Refusing to create generic fallback bucket "${bucketKey}".`)
+  }
   const bucketSpec = options.specialization || (domainSlug !== 'general' ? formatSpecializationLabel(domainSlug) : 'general')
 
   let bucket = await JobMarketBucket.findOne({ bucketKey })
@@ -102,7 +105,7 @@ export async function executeBucketRefresh(bucketKey, options = {}) {
       rawCandidates = scrapeResult.candidates || []
     }
 
-    rawCandidates = deduplicateJds(rawCandidates)
+    rawCandidates = filterJdsBySeniority(deduplicateJds(rawCandidates), experienceBucket)
 
     if (rawCandidates.length < 5) {
       throw new Error(`Insufficient candidate JDs retrieved (${rawCandidates.length} items). Keeping current active version.`)
@@ -115,6 +118,9 @@ export async function executeBucketRefresh(bucketKey, options = {}) {
     if (marketSkills.length === 0) {
       throw new Error('Corpus analysis extracted 0 valid market skills. Keeping current active version.')
     }
+
+    const latestVersionDoc = await JobMarketVersion.findOne({ bucketKey }).sort({ version: -1 })
+    const nextVersion = Math.max(bucket.activeVersion || 0, latestVersionDoc?.version || 0) + 1
 
     const analyzedJobs = analyzedCorpus.analyzedJobs || []
     const mappedJobs = rawCandidates.map((j, idx) => {
@@ -133,6 +139,10 @@ export async function executeBucketRefresh(bucketKey, options = {}) {
         fingerprint: j.fingerprint || `${bucketKey}_v${nextVersion}_${idx}_${Date.now()}`,
       }
     })
+    const emptySkillRatio = mappedJobs.filter((j) => !Array.isArray(j.skills) || j.skills.length === 0).length / Math.max(1, mappedJobs.length)
+    if (emptySkillRatio > 0.3) {
+      throw new Error(`Aborting bucket save for "${bucketKey}": ${Math.round(emptySkillRatio * 100)}% of JDs have empty skills[].`)
+    }
     const domainSkills = buildDomainSkillsFromJobs(mappedJobs)
 
     const freshMarketProfile = {
@@ -147,10 +157,6 @@ export async function executeBucketRefresh(bucketKey, options = {}) {
       version: 'market-profile-v3',
       generatedAt: new Date().toISOString(),
     }
-
-    // 3. Calculate next sequential version number
-    const latestVersionDoc = await JobMarketVersion.findOne({ bucketKey }).sort({ version: -1 })
-    const nextVersion = Math.max(bucket.activeVersion || 0, latestVersionDoc?.version || 0) + 1
 
     // 4. Create new version document (staged)
     await JobMarketVersion.create({
@@ -466,12 +472,16 @@ export async function fetchFastCatchJds({
  * Persists an upgraded Market Version to MongoDB atomically swapping previous versions.
  */
 export async function saveUpgradedMarketVersion(bucketKey, validJds, analysis, sourceMetadata = {}) {
-  const dedupedJds = deduplicateJds(validJds)
-  const parts = String(bucketKey || '').split('::')
-  const roleKey = parts[0] || 'data-analyst'
+  const { roleKey, domainSlug, experienceBucket: parsedExp } = parseBucketKey(bucketKey)
+  if (/^(?:professional|general-professional)$/i.test(roleKey)) {
+    throw new Error(`Refusing to save generic fallback bucket "${bucketKey}".`)
+  }
   const validBuckets = ['0-2', '3-5', '6-8', '8+']
-  const experienceBucket = validBuckets.includes(parts[1]) ? parts[1] : (parts[1] || '6-8')
-  const sanitizedBucketKey = `${roleKey}::${experienceBucket}`
+  const experienceBucket = validBuckets.includes(parsedExp) ? parsedExp : (parsedExp || '6-8')
+  const dedupedJds = filterJdsBySeniority(deduplicateJds(validJds), experienceBucket)
+  const sanitizedBucketKey = domainSlug && domainSlug !== 'general'
+    ? `${roleKey}::${domainSlug}::${experienceBucket}`
+    : `${roleKey}::${experienceBucket}`
 
   let bucket = await JobMarketBucket.findOne({ bucketKey: sanitizedBucketKey })
   if (!bucket) {
@@ -512,6 +522,10 @@ export async function saveUpgradedMarketVersion(bucketKey, validJds, analysis, s
       fingerprint: `${sanitizedBucketKey}_v${nextVersion}_${idx}_${Date.now()}`,
     }
   })
+  const emptySkillRatio = mappedJobs.filter((j) => !Array.isArray(j.skills) || j.skills.length === 0).length / Math.max(1, mappedJobs.length)
+  if (emptySkillRatio > 0.3) {
+    throw new Error(`Aborting bucket save for "${sanitizedBucketKey}": ${Math.round(emptySkillRatio * 100)}% of JDs have empty skills[].`)
+  }
   const domainSkills = buildDomainSkillsFromJobs(mappedJobs)
 
   const marketProfile = {

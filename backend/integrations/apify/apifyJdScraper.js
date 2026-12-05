@@ -83,15 +83,17 @@ export function buildHarvestActorInput({ role, specialization = 'general', locat
     const specBack = baseRole.toLowerCase().includes(cleanSpec.toLowerCase()) ? baseRole : `${baseRole} ${cleanSpec}`
     finalTitles = Array.from(new Set([
       applySeniority(specFront),
-      specFront,
-      specBack,
-      ...jobTitles.slice(1, 3).map(qualifySpec),
+      applySeniority(specBack),
+      ...jobTitles.slice(1, 3).map((t) => applySeniority(qualifySpec(t))),
     ]))
   } else {
-    finalTitles = [applySeniority(baseRole), ...jobTitles.slice(1, 3)]
+    finalTitles = Array.from(new Set([applySeniority(baseRole), ...jobTitles.slice(1, 3).map(applySeniority)]))
   }
 
   let queryFilter = baseQueryFilter || ''
+  if (experienceBucket === '3-5' || experienceBucket === '6-8' || experienceBucket === '8+') {
+    queryFilter = `${queryFilter ? `${queryFilter} ` : ''}-junior -"entry level" -entry-level -"new grad" -intern -internship -trainee`.trim()
+  }
   if (hasSpec) {
     const specLow = cleanSpec.toLowerCase()
     const negBySpec = specLow.includes('health')
@@ -123,8 +125,8 @@ export function buildHarvestActorInput({ role, specialization = 'general', locat
 export function filterJdsBySeniority(jds = [], experienceBucket = '3-5') {
   if (!Array.isArray(jds) || jds.length === 0) return []
 
-  const seniorRejectRegex = /\b(intern|internship|co-op|coop|student|trainee|apprentice|entry[\s-]level|junior)\b/i
-  const midRejectRegex = /\b(intern|internship|co-op|coop|student|trainee|apprentice)\b/i
+  const seniorRejectRegex = /\b(intern|internship|co-op|coop|student|trainee|apprentice|entry[\s-]level|junior|new\s+grad|university\s+graduate)\b/i
+  const midRejectRegex = /\b(intern|internship|co-op|coop|student|trainee|apprentice|entry[\s-]level|junior|new\s+grad|university\s+graduate)\b/i
   const juniorRejectRegex = /\b(senior|lead|principal|staff|director|vp|head\s+of)\b/i
 
   return jds.filter((jd) => {

@@ -111,6 +111,41 @@ MARKET_SKILL_DEMAND['marketing'] = MARKET_SKILL_DEMAND['sales-marketing']
  * @param {Object} [marketProfile]
  * @returns {Array<Object>} List of market-demanded skills with frequency & percentage
  */
+const BOILERPLATE_SKILL_TOKENS = new Set([
+  'power', 'operating', 'usd', 'espp', 'iii', 'job-related', 'self-identify',
+  'work-life', 'start here', 'studentaid.gov', 'www.uhs', 'team.this',
+  'family-forming', 'broadest talent pool possible', 'up-to-date',
+  'creatively-led', 'non-sales', 'word', 'powerpoint', 'control',
+  'company', 'team', 'work', 'benefits', 'equal opportunity', 'disability',
+  'veteran', '401k', 'pto', 'medical', 'dental', 'vision', 'bonus',
+])
+
+const KNOWN_DOTTED_TECH = /^(?:node\.js|next\.js|react\.js|vue\.js|nuxt\.js|nest\.js|express\.js|d3\.js|three\.js|chart\.js|asp\.net|\.net|vb\.net|c#\.net|socket\.io|scikit-learn)$/i
+
+/**
+ * Validates that a skill token is a real skill and not JD boilerplate, URL, or sentence fragment.
+ */
+export function isValidMarketSkillToken(raw = '') {
+  const s = String(raw || '').trim()
+  if (!s || s.length < 2 || s.length > 45) return false
+  const low = s.toLowerCase()
+  if (BOILERPLATE_SKILL_TOKENS.has(low)) return false
+  if (/\b(?:https?:\/\/|www\.|\.gov\b|\.com\b|\.org\b|\.net\b|\.io\b|\.edu\b)/i.test(s) && !KNOWN_DOTTED_TECH.test(s)) {
+    return false
+  }
+  if (/[a-z]\.[A-Za-z]/.test(s) && !KNOWN_DOTTED_TECH.test(s)) return false
+  if (/^\d[\d,.+%$]*\+?$/.test(s)) return false
+  // Reject 3+ word all-lowercase sentence fragments
+  const words = s.split(/\s+/)
+  if (words.length >= 3 && words.every((w) => /^[a-z-]+$/.test(w))) return false
+  return true
+}
+
+export function filterValidMarketSkills(skills = []) {
+  if (!Array.isArray(skills)) return []
+  return skills.filter((s) => isValidMarketSkillToken(typeof s === 'string' ? s : (s?.name || s?.skill || '')))
+}
+
 export function getMarketDemandedSkills(role = 'software-engineer', marketProfile = null) {
   const sampleSize = Number(marketProfile?.sampleSize || marketProfile?.totalAnalyzed || 0)
   if (sampleSize < 8 && sampleSize > 0) {
@@ -118,7 +153,7 @@ export function getMarketDemandedSkills(role = 'software-engineer', marketProfil
   }
   if (marketProfile && Array.isArray(marketProfile.skills) && marketProfile.skills.length > 0 && sampleSize >= 8) {
     const totalJds = sampleSize
-    return rebalanceMarketProfileSkills(marketProfile.skills, totalJds).map((item) => ({
+    return rebalanceMarketProfileSkills(filterValidMarketSkills(marketProfile.skills), totalJds).map((item) => ({
       skill: item.name,
       category: item.category,
       count: item.count,
@@ -184,6 +219,7 @@ export function buildDomainSkillsFromJobs(jobs = []) {
     const seenInJd = new Set()
     for (const raw of jdSkills) {
       const name = String(typeof raw === 'string' ? raw : (raw?.name || raw?.skill || '')).trim()
+      if (!isValidMarketSkillToken(name)) continue
       const low = name.toLowerCase()
       if (!name || seenInJd.has(low)) continue
       seenInJd.add(low)
