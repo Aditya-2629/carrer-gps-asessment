@@ -1266,19 +1266,22 @@ export function computeKeywordAlignment({
         ? item.percentage
         : (totalRealJds > 0 ? Math.min(100, Math.round((count / totalRealJds) * 100)) : null)
 
-      // Only assign high/medium priority and JD badge if we have real JD percentage or Domain-Core boost
+      // Assign priority/tier cleanly using real JD percentage (>=12% HIGH/Core, 5-11% MEDIUM/Supporting)
       const isDomainCoreBoost = !isJdProvided && (domainCoreBoostSet.has(skillLower) || Boolean(item?.isDomainCore))
       let priority = 'LOW'
       let priorityColor = 'grey'
-      if (isDomainCoreBoost || (percentage != null && percentage >= 35 && (count >= 2 || totalRealJds <= 2))) {
+      if (isDomainCoreBoost || (percentage != null && percentage >= 12 && (count >= 2 || totalRealJds <= 2))) {
         priority = 'HIGH'
         priorityColor = 'red'
-      } else if (percentage != null && percentage >= 20 && (count >= 2 || totalRealJds <= 2)) {
+      } else if (percentage != null && percentage >= 5 && (count >= 2 || totalRealJds <= 2)) {
         priority = 'MEDIUM'
         priorityColor = 'yellow'
       }
 
       const realPct = (typeof percentage === 'number' && percentage > 0) ? percentage : null
+      const tier = (isDomainCoreBoost || priority === 'HIGH' || String(item?.category || '').toLowerCase() === 'core')
+        ? 'Core'
+        : ((priority === 'MEDIUM' || String(item?.category || '').toLowerCase() === 'supporting') ? 'Supporting' : 'Bonus')
       missingMarketSkillsRanked.push({
         keyword: skillName,
         count,
@@ -1286,6 +1289,7 @@ export function computeKeywordAlignment({
         percentage: realPct,
         priority,
         priorityColor,
+        tier,
         category: isDomainCoreBoost ? 'Core' : (item.category || 'tools'),
         badge: isDomainCoreBoost ? 'Domain Core' : (realPct != null ? `${realPct}% of JDs` : null),
         talkingScript: `Discuss how you can leverage ${skillName} in production workflows for ${roleName}.`,
@@ -1374,10 +1378,11 @@ export function computeKeywordAlignment({
   }
   const uniqueMissing = dedupedMissingRanked.map((m) => m.keyword)
   const missingCoreSkills = dedupedMissingRanked
-    .filter((m) => String(m.category || '').toLowerCase() === 'core' || (!m.category && m.priority === 'HIGH'))
+    .filter((m) => (m.percentage != null && m.percentage >= 12) || m.priority === 'HIGH' || String(m.category || '').toLowerCase() === 'core' || m.tier === 'Core')
     .map((m) => m.keyword)
+  const missingCoreSet = new Set(missingCoreSkills.map((k) => k.toLowerCase()))
   const missingSupportingSkills = dedupedMissingRanked
-    .filter((m) => String(m.category || '').toLowerCase() === 'supporting')
+    .filter((m) => !missingCoreSet.has(m.keyword.toLowerCase()) && ((m.percentage != null && m.percentage >= 5 && m.percentage < 12) || m.priority === 'MEDIUM' || String(m.category || '').toLowerCase() === 'supporting' || m.tier === 'Supporting'))
     .map((m) => m.keyword)
 
   const matchedCount = uniqueMatched.length
