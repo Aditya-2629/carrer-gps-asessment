@@ -119,10 +119,10 @@ function isTrueQuantifiedPdf(text) {
 function getRadarCoords(cx, cy, R, scores) {
   return scores.map((s, i) => {
     const angle = -Math.PI / 2 + (i * Math.PI / 3)
-    const clamped = Math.max(15, Math.min(100, s || 0))
+    const clamped = Math.max(0, Math.min(100, Number(s) || 0))
     const r = R * (clamped / 100)
-    const x = Math.round((cx + r * Math.cos(angle)) * 10) / 10
-    const y = Math.round((cy + r * Math.sin(angle)) * 10) / 10
+    const x = (cx + r * Math.cos(angle)).toFixed(2)
+    const y = (cy + r * Math.sin(angle)).toFixed(2)
     return `${x},${y}`
   }).join(' ')
 }
@@ -1213,8 +1213,9 @@ export default function CareerReportPdf({ reportData = {} }) {
           <Text style={styles.sectionTag}>ACTIVE PIPELINE TRACK</Text>
         </View>
 
-        <View style={styles.card} wrap={false}>
-          <Svg width="480" height="44" viewBox="0 0 480 44">
+        <View style={styles.card}>
+          <View wrap={false}>
+            <Svg width="480" height="44" viewBox="0 0 480 44">
             {[0, 1, 2].map((i) => {
               const x1 = 60 + i * 120 + 11
               const x2 = 60 + (i + 1) * 120 - 11
@@ -1281,6 +1282,7 @@ export default function CareerReportPdf({ reportData = {} }) {
               )
             })}
           </Svg>
+          </View>
 
           {/* 3-Column Funnel Diagnosis Grid (tight wrap, 3 pointers each) */}
           {(() => {
@@ -1485,8 +1487,8 @@ export default function CareerReportPdf({ reportData = {} }) {
                       key={i}
                       x1={105}
                       y1={75}
-                      x2={105 + 46 * Math.cos(angle)}
-                      y2={75 + 46 * Math.sin(angle)}
+                      x2={Number((105 + 46 * Math.cos(angle)).toFixed(2))}
+                      y2={Number((75 + 46 * Math.sin(angle)).toFixed(2))}
                       stroke="#E2E8F0"
                       strokeWidth={0.8}
                     />
@@ -1510,12 +1512,12 @@ export default function CareerReportPdf({ reportData = {} }) {
 
                 {radarScores.map((s, i) => {
                   const angle = -Math.PI / 2 + (i * Math.PI / 3)
-                  const r = 46 * (Math.max(15, Math.min(100, s)) / 100)
+                  const r = 46 * (Math.max(0, Math.min(100, Number(s) || 0)) / 100)
                   return (
                     <Circle
                       key={i}
-                      cx={105 + r * Math.cos(angle)}
-                      cy={75 + r * Math.sin(angle)}
+                      cx={Number((105 + r * Math.cos(angle)).toFixed(2))}
+                      cy={Number((75 + r * Math.sin(angle)).toFixed(2))}
                       r={2.2}
                       fill="#15803D"
                     />
@@ -1567,7 +1569,7 @@ export default function CareerReportPdf({ reportData = {} }) {
                       </Text>
                     </View>
                     <View style={styles.barTrack}>
-                      <View style={{ width: `${Math.min(100, row.current)}%`, height: 5, backgroundColor: color, borderRadius: 2.5 }} />
+                      <View style={{ width: `${Math.max(0, Math.min(100, Number(row.current) || 0)).toFixed(1)}%`, height: 5, backgroundColor: color, borderRadius: 2.5 }} />
                     </View>
                   </View>
                 )
@@ -1582,7 +1584,7 @@ export default function CareerReportPdf({ reportData = {} }) {
           <Text style={styles.sectionTag}>STAGE METRICS</Text>
         </View>
 
-        <View style={styles.card} wrap={false}>
+        <View style={styles.card}>
           <View style={[styles.rowBetween, { marginBottom: 4 }]}>
             <Text style={{ fontSize: 8.5, fontFamily: 'Helvetica-Bold', color: '#0F172A' }}>
               90-Day Pipeline: {formatNum(totalApps90d)} Applications Sent
@@ -1684,7 +1686,7 @@ export default function CareerReportPdf({ reportData = {} }) {
               </Text>
             </View>
             <View style={styles.barTrack}>
-              <View style={{ width: `${Math.min(100, (Number(screenRate) / 5) * 50)}%`, height: 5, backgroundColor: Number(screenRate) < 5 ? '#DC2626' : '#16A34A', borderRadius: 2.5 }} />
+              <View style={{ width: `${Math.max(0, Math.min(100, ((Number(screenRate) || 0) / 5) * 50)).toFixed(1)}%`, height: 5, backgroundColor: Number(screenRate) < 5 ? '#DC2626' : '#16A34A', borderRadius: 2.5 }} />
             </View>
             <Text style={{ fontSize: 6.8, color: Number(screenRate) < 5 ? '#DC2626' : '#16A34A', marginTop: 2 }}>
               {Number(screenRate) < 5
@@ -1703,7 +1705,7 @@ export default function CareerReportPdf({ reportData = {} }) {
         </View>
 
         {/* Top 3 Strategic Priorities */}
-        <View style={[styles.grid3, { alignItems: 'flex-start' }]} wrap={false}>
+        <View style={[styles.grid3, { alignItems: 'flex-start' }]}>
           {priorityActions.filter(Boolean).map((pa, idx) => {
             const paPointers = toPdfPointers(
               [pa.steps, pa.actionSteps, pa.bullets, pa.actions],
@@ -1824,7 +1826,7 @@ export default function CareerReportPdf({ reportData = {} }) {
           </View>
 
           {/* 3 Milestone Detail Cards */}
-          <View style={[styles.grid3, { marginTop: 4, marginBottom: 0, alignItems: 'flex-start' }]} wrap={false}>
+          <View style={[styles.grid3, { marginTop: 4, marginBottom: 0, alignItems: 'flex-start' }]}>
             {milestonePathway.filter(Boolean).map((p, idx) => {
               const mPointers = toPdfPointers(
                 [p.deliverables, p.steps, p.actions, p.bullets],
@@ -1980,7 +1982,7 @@ export default function CareerReportPdf({ reportData = {} }) {
           <Text style={styles.sectionTag}>SIDE-BY-SIDE DIFF</Text>
         </View>
 
-        <View style={styles.grid2} wrap={false}>
+        <View style={styles.grid2}>
           <View style={styles.col2}>
             <View style={styles.diffOriginalCard}>
               <View style={[styles.rowBetween, { marginBottom: 2 }]}>
@@ -2024,7 +2026,7 @@ export default function CareerReportPdf({ reportData = {} }) {
           <Text style={styles.sectionTag}>SKILLS MATCH</Text>
         </View>
 
-        <View style={styles.grid3} wrap={false}>
+        <View style={styles.grid3}>
           <View style={styles.col3}>
             <View style={styles.card}>
               <View style={[styles.rowBetween, { marginBottom: 3 }]}>
@@ -2512,7 +2514,7 @@ export default function CareerReportPdf({ reportData = {} }) {
         </View>
 
         {/* Top Pinned & Missing Skills Bank */}
-        <View style={styles.grid2} wrap={false}>
+        <View style={styles.grid2}>
           <View style={styles.col2}>
             <View style={styles.card}>
               <Text style={{ fontSize: 6.8, fontFamily: 'Helvetica-Bold', color: '#15803D', marginBottom: 2 }}>
@@ -2594,7 +2596,7 @@ export default function CareerReportPdf({ reportData = {} }) {
         })()}
 
         {/* Visual Identity & Crafture Network Card */}
-        <View style={styles.grid2} wrap={false}>
+        <View style={styles.grid2}>
           <View style={styles.col2}>
             <View style={styles.card}>
               <Text style={{ fontSize: 6.8, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginBottom: 2 }}>
