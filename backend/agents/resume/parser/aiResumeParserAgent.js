@@ -70,9 +70,10 @@ OUTPUT FORMAT (JSON ONLY):
     }
   ],
   "certifications": ["Cert 1", "Cert 2"],
-  "inferredSpecialization": "concise open-ended PRIMARY domain + track inferred ONLY from paid experiences[] (titles, companies, work bullets) — NEVER from academic/side projects[] and NEVER from market JD keywords. If paid experiences[] span general analytics/BI/engineering without a clear industry vertical, return null (generalist).",
-  "secondarySpecializations": ["optional 0-2 concise secondary tracks from side/academic projects or earlier roles"],
-  "specializationEvidence": ["1-3 domain-specific terms found verbatim in paid experiences[] that directly prove the named domain (NOT generic tools/firms like 'SQL', 'FAISS', 'Python', or 'PwC')"]
+  "inferredSpecialization": "concise open-ended PRIMARY functional/domain specialization using evidence weighting: Paid experiences[] = 1.0 (primary), Academic/Independent projects[] = 0.4 (secondary, NEVER override paid work), Skills-list-only = 0.2. Return null if generic.",
+  "industryVertical": "regulated/niche industry vertical ONLY if directly proven in paid experiences[] (e.g. 'Healthcare Payer', 'FinTech', else null)",
+  "secondarySpecializations": ["optional 0-2 secondary project or emerging tracks (e.g. 'Applied GenAI / RAG')"],
+  "specializationEvidence": ["1-3 verbatim phrases from paid experiences[] directly proving inferredSpecialization (NOT generic tools/firms like 'SQL', 'FAISS', or 'PwC')"]
 }
 `
 
@@ -199,6 +200,10 @@ ${rawText}
       parsed.specializationEvidence = groundedEv
       parsed.inferredSpecialization = (parsed.inferredSpecialization && groundedEv.length > 0)
         ? String(parsed.inferredSpecialization).trim()
+        : null
+      const rawVert = parsed.industryVertical ? String(parsed.industryVertical).trim() : ''
+      parsed.industryVertical = (rawVert && rawVert.toLowerCase() !== 'null' && rawVert.toLowerCase() !== 'general' && groundedEv.length > 0)
+        ? rawVert
         : null
       parsed.secondarySpecializations = Array.isArray(parsed.secondarySpecializations)
         ? parsed.secondarySpecializations

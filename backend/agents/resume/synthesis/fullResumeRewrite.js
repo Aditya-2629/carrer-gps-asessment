@@ -230,9 +230,10 @@ STRICT RULES:
 Return ONLY valid JSON matching:
 {
   "rewrittenSummary": "string",
-  "inferredSpecialization": "string or null (concise open-ended PRIMARY domain + track inferred ONLY from paid experiences[] — titles, companies, work bullets — NEVER from academic/side projects[] and NEVER from market JD keywords. If paid experiences[] span general analytics/BI/engineering without a clear industry vertical, return null rather than forcing a niche domain; no fixed enum)",
-  "secondarySpecializations": ["optional 0-2 concise secondary tracks from side/academic projects or earlier roles"],
-  "specializationEvidence": ["1-3 domain-specific terms found verbatim in paid experiences[] that directly prove the named domain (NOT generic tools or consulting firms like 'SQL', 'FAISS', 'Python', or 'PwC')"],
+  "inferredSpecialization": "string or null (concise open-ended PRIMARY functional/domain specialization using evidence weighting: Paid experiences[] = 1.0, Academic/Independent projects[] = 0.4 [never override paid work], Skills-list-only = 0.2; e.g. 'Supply Chain & Demand Forecasting Analytics', or null if generic)",
+  "industryVertical": "string or null (regulated/niche industry vertical ONLY if directly proven in paid experiences[], e.g. 'Healthcare Payer', 'FinTech', else null)",
+  "secondarySpecializations": ["optional 0-2 secondary project or emerging tracks (e.g. 'Applied GenAI / RAG')"],
+  "specializationEvidence": ["1-3 verbatim phrases from paid experiences[] directly proving inferredSpecialization (NOT generic tools or firms like 'SQL', 'FAISS', 'Python', or 'PwC')"],
   "categorizedSkills": { "Category Name": ["Skill 1", "Skill 2"] },
   "humanRecruiterDiagnosis": [
     {
@@ -793,6 +794,10 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     const inferredSpecialization = (parsed.inferredSpecialization && groundedEvidence.length > 0)
       ? String(parsed.inferredSpecialization).trim()
       : null
+    const rawVert = parsed.industryVertical ? String(parsed.industryVertical).trim() : ''
+    const industryVertical = (rawVert && rawVert.toLowerCase() !== 'null' && rawVert.toLowerCase() !== 'general' && groundedEvidence.length > 0)
+      ? rawVert
+      : null
     const secondarySpecializations = Array.isArray(parsed.secondarySpecializations)
       ? parsed.secondarySpecializations
           .map((s) => String(s || '').trim())
@@ -806,6 +811,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       tokens: res?.tokens || null,
       rewrittenSummary: cleanRewrittenSummary,
       inferredSpecialization,
+      industryVertical,
       secondarySpecializations,
       specializationEvidence: groundedEvidence,
       categorizedSkills: normalizedCategorizedSkills,

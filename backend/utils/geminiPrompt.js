@@ -537,7 +537,7 @@ ${compactDigest ? `  "executive_verdict": "<3-Part Tough-Love Executive Verdict:
   },
   "targetFitVerdict": {
     "fitLevel": "strong_fit | bridge_needed | pivot_stretch",
-    "summary": "<1-2 honest sentences comparing actual resume roles/evidence against target role>",
+    "summary": "<1-2 honest sentences comparing target role/headline strictly against PAID experiences[] (not just side projects) to flag title-vs-production-experience gaps>",
     "bridgeRoles": ["<1-2 realistic intermediate roles if pivot_stretch/bridge_needed, else []>"]
   },
   "seniorityToneAudit": {

@@ -809,6 +809,7 @@ export function computeKeywordAlignment({
   targetRole = '',
   marketProfile = null,
   detectedDomain = '',
+  industryVertical = null,
 }) {
   // 1. Gather Candidate Text Corpi including project tech headers & summaries
   const expItems = canonicalResume?.experience || canonicalResume?.experiences || canonicalResume?.work_experience || []
@@ -1260,17 +1261,21 @@ export function computeKeywordAlignment({
     ...paidExpList.map((e) => `${e?.company || e?.employer || ''} ${e?.role || e?.title || ''} ${(Array.isArray(e?.bullets || e?.bulletPoints) ? (e.bullets || e.bulletPoints) : []).map((b) => (typeof b === 'string' ? b : b?.text || b?.bullet || '')).join(' ')}`),
   ].join(' ')
   const explicitDomainStr = String(detectedDomain || '').trim()
+  const verticalStr = String(industryVertical || '').trim()
+  const hasRegulatedVertical = Boolean(verticalStr) && verticalStr.toLowerCase() !== 'general' && verticalStr.toLowerCase() !== 'null'
+  const verticalCheckStr = hasRegulatedVertical ? verticalStr : explicitDomainStr
   const hasExplicitSpecialization = Boolean(explicitDomainStr) && explicitDomainStr.toLowerCase() !== 'general'
-  const explicitIsNonHealthcare = hasExplicitSpecialization && !/\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|cpt|edi\s*837|edi\s*835|ehr|emr|provider\s+billing|clinical)\b/i.test(explicitDomainStr)
-  const isHealthcareDomain = !explicitIsNonHealthcare && /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|cpt|edi\s*837|edi\s*835|ehr|emr|provider\s+billing|clinical)\b/i.test(`${explicitDomainStr} ${paidExpAndSummaryText}`)
-  const isFinanceDomain = hasExplicitSpecialization && !isHealthcareDomain && /\b(gaap|ifrs|financial\s+modeling|fp&a|audit|reconciliation|balance\s+sheet|derivatives|equity)\b/i.test(explicitDomainStr)
-  const isFintechDomain = hasExplicitSpecialization && !isHealthcareDomain && (isFinanceDomain || /\b(fintech|payment\s+rails|ach|swift|kyc|aml|pci-?dss|stripe|plaid)\b/i.test(explicitDomainStr))
+  const explicitIsNonHealthcare = hasExplicitSpecialization && !/\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|cpt|edi\s*837|edi\s*835|ehr|emr|provider\s+billing|clinical)\b/i.test(verticalCheckStr)
+  const isHealthcareDomain = !explicitIsNonHealthcare && /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|cpt|edi\s*837|edi\s*835|ehr|emr|provider\s+billing|clinical)\b/i.test(`${verticalCheckStr} ${paidExpAndSummaryText}`)
+  const isFinanceDomain = (hasRegulatedVertical || hasExplicitSpecialization) && !isHealthcareDomain && /\b(gaap|ifrs|financial\s+modeling|fp&a|audit|reconciliation|balance\s+sheet|derivatives|equity)\b/i.test(verticalCheckStr)
+  const isFintechDomain = (hasRegulatedVertical || hasExplicitSpecialization) && !isHealthcareDomain && (isFinanceDomain || /\b(fintech|payment\s+rails|ach|swift|kyc|aml|pci-?dss|stripe|plaid)\b/i.test(verticalCheckStr))
   const isSupplyChainDomain = !isHealthcareDomain && /\b(supply\s+chain|logistics|procurement|inventory|warehouse|erp|sap\s+mm)\b/i.test(`${explicitDomainStr} ${paidExpAndSummaryText}`)
   const PAYER_ONLY_TOOLS_RE = /\b(?:medicaid|medicare|hipaa|edi(?:\s*x?12|\s*83[57])?|x12|hl7|fhir|prior\s+authorization|claims\s+adjudication|provider\s+billing|revenue\s+cycle|icd-?10|cpt|ehr|emr|epic|cerner)\b/i
   const FINTECH_ONLY_TOOLS_RE = /\b(?:pci-?dss|kyc|aml|payment\s+processing|gaap|ifrs|financial\s+reconciliation)\b/i
 
-  // Only inject niche domainSkills when effectiveSpecialization (detectedDomain) is explicitly non-null and !== 'general'
-  const domainCoreBoostList = !hasExplicitSpecialization
+  // Only inject niche regulated domainSkills when industryVertical (or explicit regulated domain) is non-null and matches
+  const allowRegulatedBoost = hasRegulatedVertical || (hasExplicitSpecialization && /\b(health|medicaid|medicare|payer|clinical|hipaa|fintech|finance|bank)\b/i.test(explicitDomainStr))
+  const domainCoreBoostList = !allowRegulatedBoost
     ? []
     : (isHealthcareDomain
         ? ['Medicaid', 'Medicare', 'HIPAA', 'EDI X12 837/835', 'HL7/FHIR', 'Prior Authorization', 'Claims Adjudication']

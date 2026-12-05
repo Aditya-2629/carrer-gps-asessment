@@ -908,7 +908,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
   ],
   "targetFitVerdict": {
     "fitLevel": "strong_fit | bridge_needed | pivot_stretch",
-    "summary": "1-2 honest sentences comparing actual resume roles/evidence against target role",
+    "summary": "1-2 honest sentences comparing target role/headline strictly against PAID experiences[] (not just side projects) to flag title-vs-production-experience gaps",
     "bridgeRoles": ["1-2 realistic intermediate roles if pivot_stretch/bridge_needed, else []"]
   },
   "seniorityToneAudit": {
@@ -1105,6 +1105,10 @@ export async function generateReportBundle(params = {}, options = {}) {
           ? rawCanonSpec
           : null)
   let resolvedSpecEvidence = groundedPreEvidence
+  const rawCanonVert = String(resumeJson?.industryVertical || params.industryVertical || '').trim()
+  let resolvedIndustryVertical = (rawCanonVert && rawCanonVert.toLowerCase() !== 'general' && groundedPreEvidence.length > 0)
+    ? rawCanonVert
+    : null
 
   // Pre-calculate deterministic fresh keyword alignment against market profile
   const freshKeywordAlignment = computeKeywordAlignment({
@@ -1113,6 +1117,7 @@ export async function generateReportBundle(params = {}, options = {}) {
     targetRole,
     marketProfile: marketData?.marketProfile || marketProfile || null,
     detectedDomain: effectiveSpecialization || '',
+    industryVertical: resolvedIndustryVertical,
   })
 
   // Resolve LinkedIn data & concurrent scraping
@@ -1244,6 +1249,7 @@ export async function generateReportBundle(params = {}, options = {}) {
           categorizedSkills: rw.categorizedSkills,
           humanRecruiterDiagnosis: rw.humanRecruiterDiagnosis || [],
           inferredSpecialization: rw.inferredSpecialization || null,
+          industryVertical: rw.industryVertical || null,
           secondarySpecializations: Array.isArray(rw.secondarySpecializations) ? rw.secondarySpecializations : [],
           specializationEvidence: rw.specializationEvidence || [],
           bullets: Array.isArray(qa?.bullets) && qa.bullets.length > 0 ? qa.bullets : rw.bullets,
@@ -1347,6 +1353,9 @@ export async function generateReportBundle(params = {}, options = {}) {
     if (freshFullRewrite.categorizedSkills) {
       report.resume_agent.categorizedSkills = freshFullRewrite.categorizedSkills
     }
+    if (freshFullRewrite.industryVertical && !resolvedIndustryVertical) {
+      resolvedIndustryVertical = freshFullRewrite.industryVertical
+    }
     if (!effectiveSpecialization && freshFullRewrite.inferredSpecialization) {
       effectiveSpecialization = freshFullRewrite.inferredSpecialization
       if (Array.isArray(freshFullRewrite.specializationEvidence) && freshFullRewrite.specializationEvidence.length > 0) {
@@ -1358,6 +1367,7 @@ export async function generateReportBundle(params = {}, options = {}) {
         targetRole,
         marketProfile: marketData?.marketProfile || marketProfile || null,
         detectedDomain: effectiveSpecialization,
+        industryVertical: resolvedIndustryVertical,
       })
       Object.assign(freshKeywordAlignment, llmAligned)
     } else if (Array.isArray(freshFullRewrite.specializationEvidence) && freshFullRewrite.specializationEvidence.length > 0 && resolvedSpecEvidence.length === 0) {
@@ -1396,6 +1406,7 @@ export async function generateReportBundle(params = {}, options = {}) {
   // Persist resolved specialization onto report & resume_agent (secondarySpecializations never inject core skills)
   report.effectiveSpecialization = effectiveSpecialization || null
   report.inferredSpecialization = freshFullRewrite?.inferredSpecialization || effectiveSpecialization || null
+  report.industryVertical = resolvedIndustryVertical || null
   report.secondarySpecializations = Array.isArray(freshFullRewrite?.secondarySpecializations) && freshFullRewrite.secondarySpecializations.length > 0
     ? freshFullRewrite.secondarySpecializations
     : (Array.isArray(resumeJson?.secondarySpecializations) ? resumeJson.secondarySpecializations : [])
@@ -1403,6 +1414,7 @@ export async function generateReportBundle(params = {}, options = {}) {
   if (report.resume_agent) {
     report.resume_agent.effectiveSpecialization = effectiveSpecialization || null
     report.resume_agent.inferredSpecialization = report.inferredSpecialization
+    report.resume_agent.industryVertical = report.industryVertical
     report.resume_agent.secondarySpecializations = report.secondarySpecializations
     report.resume_agent.specializationEvidence = resolvedSpecEvidence
   }

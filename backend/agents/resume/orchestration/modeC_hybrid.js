@@ -1838,6 +1838,9 @@ export async function executeModeC({
             parsedForValidation.inferredSpecialization = fullRw.inferredSpecialization
             parsedForValidation.specializationEvidence = Array.isArray(fullRw.specializationEvidence) ? fullRw.specializationEvidence : []
           }
+          if (fullRw.industryVertical) {
+            parsedForValidation.industryVertical = fullRw.industryVertical
+          }
           if (Array.isArray(fullRw.secondarySpecializations) && fullRw.secondarySpecializations.length > 0) {
             parsedForValidation.secondarySpecializations = fullRw.secondarySpecializations
           }
