@@ -1061,13 +1061,21 @@ export async function generateReportBundle(params = {}, options = {}) {
     experienceYears,
   })
 
-  let marketData = params.marketData || null
-  if (!marketData && mongoose.connection.readyState === 1) {
+  let marketData = params.marketData?.marketProfile ? params.marketData : null
+  if (!marketData?.marketProfile && mongoose.connection.readyState === 1) {
     try {
       marketData = await getMarketDataForBucket(bucketRes.bucketKey, {
         autoRefresh: true,
         roleName: bucketRes.roleName,
+        fallbackBucketKey: bucketRes.fallbackBucketKey || bucketRes.baseBucketKey || null,
       })
+      if (!marketData?.marketProfile && bucketRes.fallbackBucketKey && bucketRes.fallbackBucketKey !== bucketRes.bucketKey) {
+        const fbData = await getMarketDataForBucket(bucketRes.fallbackBucketKey, {
+          autoRefresh: false,
+          roleName: bucketRes.roleName,
+        })
+        if (fbData?.marketProfile) marketData = fbData
+      }
     } catch (_mErr) {
       console.warn('[ReportGen] Market data retrieval non-fatal warning:', _mErr.message)
     }

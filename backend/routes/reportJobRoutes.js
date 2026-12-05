@@ -190,7 +190,7 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
           const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve({ status: 'timeout' }), 50000))
           const catchResult = await Promise.race([activeCatchPromise, timeoutPromise])
           console.log(`[report-jobs] Wait Gate resolved for ${resolvedBucketKey} with status:`, catchResult?.status || 'done')
-          if (catchResult && catchResult.status !== 'timeout') {
+          if (catchResult && catchResult.status !== 'timeout' && catchResult.marketProfile) {
             resolvedMarketData = catchResult
           }
         } catch (gateErr) {

@@ -485,7 +485,37 @@ export async function getMarketDataForBucket(bucketKey, options = {}) {
       }
     }
 
-    // 2. If exact is cold: check findNearestPopulatedBucket FIRST if options.preferSiblingBeforeScrape is true
+    // 2. If domain-scoped bucket is cold and fallbackBucketKey (e.g. role::yoe) is already populated, serve it immediately and warm domain bucket in background
+    if (options.fallbackBucketKey && options.fallbackBucketKey !== bucketKey) {
+      const fbBucket = await JobMarketBucket.findOne({ bucketKey: options.fallbackBucketKey }).lean()
+      if (fbBucket && (fbBucket.activeVersion > 0 || fbBucket.status === 'refreshing' || fbBucket.status === 'healthy')) {
+        const fbVer =
+          (await JobMarketVersion.findOne({ bucketKey: options.fallbackBucketKey, version: fbBucket.activeVersion }).lean()) ||
+          (await JobMarketVersion.findOne({ bucketKey: options.fallbackBucketKey, isArchived: false }).sort({ version: -1 }).lean())
+        const fbSize = fbVer?.jobs?.length || fbVer?.marketProfile?.sampleSize || 0
+        const fbSkills = Array.isArray(fbVer?.marketProfile?.skills) ? fbVer.marketProfile.skills.length : 0
+        if (fbVer?.marketProfile && fbSize >= MIN_SAMPLE_THRESHOLD && fbSkills >= MIN_SKILLS_THRESHOLD) {
+          console.log(`[KeywordAlignment] Using base bucket "${options.fallbackBucketKey}" (${fbSize} JDs) for cold domain bucket "${bucketKey}".`)
+          if (autoRefresh) {
+            enqueueFullBackgroundBucket(bucketKey).catch(() => {})
+          }
+          return {
+            status: 'available',
+            bucketKey: options.fallbackBucketKey,
+            originalBucketKey: bucketKey,
+            isFallback: true,
+            fallbackReason: 'Base role+YOE bucket fallback',
+            version: fbVer.version,
+            sampleSize: fbSize,
+            marketProfile: fbVer.marketProfile,
+            jobs: fbVer.jobs || [],
+            lastRefreshedAt: fbBucket.lastSuccessfulRefreshAt,
+          }
+        }
+      }
+    }
+
+    // 2b. If exact is cold: check findNearestPopulatedBucket FIRST if options.preferSiblingBeforeScrape is true
     if (options.preferSiblingBeforeScrape) {
       const earlyAdjacentFallback = await findNearestPopulatedBucket(bucketKey)
       if (earlyAdjacentFallback) {
