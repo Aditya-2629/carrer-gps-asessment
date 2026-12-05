@@ -264,22 +264,39 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
   ]
 }`
 
-          const response = await gw.generate({
-            purpose: 'skill_validation_decision',
-            preferredProvider: 'openrouter',
-            model: 'google/gemini-2.5-flash-lite',
-            messages: [
-              { role: 'system', content: 'You are a strict discriminative decision classifier.' },
-              { role: 'user', content: decisionPrompt },
-            ],
-            responseFormat: { type: 'json_object' },
-            temperature: 0.0,
-            maxTokens: 2500,
-            timeoutMs: options.timeoutMs || 8000,
-          })
+          let response = null
+          try {
+            response = await gw.generate({
+              purpose: 'skill_validation_decision',
+              preferredProvider: 'openrouter',
+              model: 'openai/gpt-oss-20b',
+              messages: [
+                { role: 'system', content: 'You are a strict discriminative decision classifier.' },
+                { role: 'user', content: decisionPrompt },
+              ],
+              responseFormat: { type: 'json_object' },
+              temperature: 0.0,
+              maxTokens: 2500,
+              timeoutMs: options.timeoutMs || 8000,
+            })
+          } catch (_microErr) {
+            response = await gw.generate({
+              purpose: 'skill_validation_decision',
+              preferredProvider: 'openrouter',
+              model: 'google/gemini-2.5-flash-lite',
+              messages: [
+                { role: 'system', content: 'You are a strict discriminative decision classifier.' },
+                { role: 'user', content: decisionPrompt },
+              ],
+              responseFormat: { type: 'json_object' },
+              temperature: 0.0,
+              maxTokens: 2500,
+              timeoutMs: options.timeoutMs || 8000,
+            })
+          }
 
           const rawText = response?.text || response?.content || '{}'
-          const cleaned = String(rawText).replace(/^```(?:json)?\s*/i, '').replace(/```$/i, '').trim()
+          const cleaned = String(rawText).replace(/^[\s\S]*?```(?:json)?\s*/i, '').replace(/```[\s\S]*$/, '').trim()
           const parsed = JSON.parse(cleaned)
           const decisionList = Array.isArray(parsed?.decisions) ? parsed.decisions : []
           for (const d of decisionList) {

@@ -23,15 +23,16 @@ export const MODEL_REGISTRY = {
 
   'openai/gpt-oss-20b': {
     id: 'openai/gpt-oss-20b',
-    displayName: 'Groq GPT-OSS 20B (Decommissioned)',
-    provider: 'groq',
-    purpose: ['resume_analysis', 'linkedin_analysis'],
+    displayName: 'OpenRouter GPT-OSS 20B (Micro-Classification)',
+    provider: 'openrouter',
+    purpose: ['resume_analysis', 'linkedin_analysis', 'skill_validation_decision', 'market_jd_analysis', 'bullet_batch_weave'],
     supportsJsonObject: true,
     supportsJsonSchema: true,
     supportsReasoning: true,
+    supportsSystemRole: true,
     allowPersonalData: true,
     contextWindow: 131072,
-    enabled: false,
+    enabled: true,
   },
 
   'llama-3.1-70b-versatile': {
