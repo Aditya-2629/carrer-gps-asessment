@@ -292,26 +292,33 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
     borderRadius: 4,
-    padding: 7,
+    paddingVertical: 8,
+    paddingHorizontal: 7,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'column',
-    gap: 2,
+    gap: 4,
   },
   kpiTileLabel: {
     fontSize: 6.5,
+    lineHeight: 1.2,
     fontFamily: 'Helvetica-Bold',
     color: '#64748B',
     textTransform: 'uppercase',
+    marginBottom: 2,
   },
   kpiTileVal: {
     fontSize: 11.5,
+    lineHeight: 1.25,
     fontFamily: 'Helvetica-Bold',
     color: '#0F172A',
+    marginVertical: 2,
   },
   kpiTileSub: {
     fontSize: 6.5,
+    lineHeight: 1.2,
     color: '#94A3B8',
+    marginTop: 1,
   },
   tagPass: {
     fontSize: 6.5,
@@ -1091,16 +1098,8 @@ export default function CareerReportPdf({ reportData = {} }) {
             ───────────────────────────────────────────────────────────── */}
         {/* Unified Editorial Hero Banner */}
         <EditorialBanner imageSrc={pdfHeroBanner}>
-          {/* Top Brand Strip */}
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Image src={craftureLogo} style={{ width: 18, height: 18, borderRadius: 3 }} />
-            <Text style={{ fontSize: 7, fontFamily: 'Helvetica-Bold', color: '#15803D', letterSpacing: 0.6, textTransform: 'uppercase' }}>
-              CRAFTURE CAREER GPS • CAREER REPORT
-            </Text>
-          </View>
-
           {/* Candidate Name */}
-          <Text style={{ fontSize: 18, fontFamily: 'Helvetica-Bold', color: '#0F172A', letterSpacing: -0.3, lineHeight: 1.22, marginTop: 2, marginBottom: 6 }}>
+          <Text style={{ fontSize: 18, fontFamily: 'Helvetica-Bold', color: '#0F172A', letterSpacing: -0.3, lineHeight: 1.22, marginTop: 0, marginBottom: 6 }}>
             {candidateName}
           </Text>
 
@@ -1259,45 +1258,111 @@ export default function CareerReportPdf({ reportData = {} }) {
             })}
           </Svg>
 
-          {/* 3-Column Funnel Diagnosis Grid */}
-          <View style={[styles.grid3, { marginTop: 4 }]} wrap={false}>
-            <View style={styles.col3}>
-              <View style={{ backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA', borderRadius: 4, padding: 5, height: '100%' }}>
-                <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#DC2626', marginBottom: 2 }}>1. WHERE YOU&apos;RE STUCK</Text>
-                <Text style={{ fontSize: 6.8, color: '#991B1B', lineHeight: 1.3 }}>
-                  {isPhase2Healthy
-                    ? `${currentPhaseName} (${techPassRate}% tech pass rate vs 40% target). Screening is healthy at ${screenRate}%.`
-                    : `${currentPhaseName} (${screenRate}% callback vs 5.0% target).`}
-                </Text>
+          {/* 3-Column Funnel Diagnosis Grid (tight wrap, 3 pointers each) */}
+          {(() => {
+            const toThreePointers = (raw, fallbacks = []) => {
+              const items = Array.isArray(raw)
+                ? raw.map((x) => safeStr(x)).filter(Boolean)
+                : safeStr(raw)
+                    .split(/(?<=[.!?])\s+|\s*;\s*|\n+/)
+                    .map((s) => s.trim())
+                    .filter((s) => s.length > 4)
+              const out = []
+              for (const it of items) {
+                if (!out.includes(it) && out.length < 3) out.push(it)
+              }
+              for (const fb of fallbacks) {
+                const cleanFb = safeStr(fb)
+                if (cleanFb && !out.includes(cleanFb) && out.length < 3) out.push(cleanFb)
+              }
+              return out.slice(0, 3)
+            }
+
+            const stuckPointers = toThreePointers(
+              funnelDiagnosis?.stuckBullets,
+              isPhase2Healthy
+                ? [
+                    `${currentPhaseName} (${techPassRate}% tech pass vs 40% target).`,
+                    `Screening is healthy at ${screenRate}%, but technical rounds are stalling.`,
+                    safeStr(bottleneck.title, 'Technical storytelling & system design depth.'),
+                  ]
+                : [
+                    `${currentPhaseName} (${screenRate}% callback vs 5.0% target).`,
+                    `${formatNum(totalApps90d)} apps sent in 90 days yielded ${formatNum(screens)} screens.`,
+                    safeStr(bottleneck.title, 'Top-of-funnel ATS & positioning friction.'),
+                  ]
+            )
+
+            const whyPointers = toThreePointers(
+              funnelDiagnosis?.whyItHappensBullets ||
+                reportData?.recruiterVerdict ||
+                reportData?.sixSecondRecruiterVerdict ||
+                bottleneck.diagnosis,
+              isPhase2Healthy
+                ? [
+                    'Onsite panels require sharper technical storytelling and architecture trade-offs.',
+                    'Unstructured STAR answers obscure individual ownership and scale.',
+                    'Hiring managers need clearer proof of production impact under load.',
+                  ]
+                : [
+                    'ATS keyword filtering and unquantified bullets discard resumes before screening.',
+                    'Listed skills lack proof inside dated work experience bullets.',
+                    'Cold portal applications without warm referrals face heavy competition.',
+                  ]
+            )
+
+            const fixPointers = toThreePointers(
+              funnelDiagnosis?.immediateFixBullets ||
+                bottleneck.recoveryTarget ||
+                bottleneck.recommendedPivot,
+              isPhase2Healthy
+                ? [
+                    'Prepare 4-5 STAR stories highlighting system design trade-offs and metrics.',
+                    'Practice 15-minute solo recorded technical explanations out loud.',
+                    'Align resume and LinkedIn positioning directly to target panel expectations.',
+                  ]
+                : [
+                    'Apply the rewritten STAR bullets with verified numbers and target keywords.',
+                    'Move listed-only skills into dated work bullets with measurable outcomes.',
+                    'Pair direct company-site applications with hiring-manager outreach.',
+                  ]
+            )
+
+            return (
+              <View style={[styles.grid3, { marginTop: 4, alignItems: 'flex-start' }]} wrap={false}>
+                <View style={styles.col3}>
+                  <View style={{ backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA', borderRadius: 4, padding: 6 }}>
+                    <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#DC2626', marginBottom: 3 }}>1. WHERE YOU&apos;RE STUCK</Text>
+                    {stuckPointers.map((pt, i) => (
+                      <Text key={i} style={{ fontSize: 6.5, color: '#991B1B', lineHeight: 1.3, marginBottom: i < 2 ? 2 : 0 }}>
+                        - {pt}
+                      </Text>
+                    ))}
+                  </View>
+                </View>
+                <View style={styles.col3}>
+                  <View style={{ backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 4, padding: 6 }}>
+                    <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#B45309', marginBottom: 3 }}>2. WHY IT HAPPENS</Text>
+                    {whyPointers.map((pt, i) => (
+                      <Text key={i} style={{ fontSize: 6.5, color: '#78350F', lineHeight: 1.3, marginBottom: i < 2 ? 2 : 0 }}>
+                        - {pt}
+                      </Text>
+                    ))}
+                  </View>
+                </View>
+                <View style={styles.col3}>
+                  <View style={{ backgroundColor: '#F0FDF4', borderWidth: 1, borderColor: '#BBF7D0', borderRadius: 4, padding: 6 }}>
+                    <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#15803D', marginBottom: 3 }}>3. IMMEDIATE FIX</Text>
+                    {fixPointers.map((pt, i) => (
+                      <Text key={i} style={{ fontSize: 6.5, color: '#14532D', lineHeight: 1.3, marginBottom: i < 2 ? 2 : 0 }}>
+                        - {pt}
+                      </Text>
+                    ))}
+                  </View>
+                </View>
               </View>
-            </View>
-            <View style={styles.col3}>
-              <View style={{ backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 4, padding: 5, height: '100%' }}>
-                <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#B45309', marginBottom: 2 }}>2. WHY IT HAPPENS</Text>
-                <Text style={{ fontSize: 6.8, color: '#78350F', lineHeight: 1.3 }}>
-                  {safeStr(
-                    reportData?.recruiterVerdict || reportData?.sixSecondRecruiterVerdict || bottleneck.diagnosis,
-                    isPhase2Healthy
-                      ? 'Advancing to onsite panels requires sharper technical storytelling and clear system design choices.'
-                      : 'ATS keyword filtering and unquantified bullets discard applications before recruiter screening.'
-                  )}
-                </Text>
-              </View>
-            </View>
-            <View style={styles.col3}>
-              <View style={{ backgroundColor: '#F0FDF4', borderWidth: 1, borderColor: '#BBF7D0', borderRadius: 4, padding: 5, height: '100%' }}>
-                <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#15803D', marginBottom: 2 }}>3. IMMEDIATE FIX</Text>
-                <Text style={{ fontSize: 6.8, color: '#14532D', lineHeight: 1.3 }}>
-                  {safeStr(
-                    bottleneck.recoveryTarget || bottleneck.recommendedPivot,
-                    isPhase2Healthy
-                      ? 'Focus on architecture trade-offs and quantified production impact stories.'
-                      : 'Apply the rewritten STAR bullets and woven market skills to lift screening callbacks.'
-                  )}
-                </Text>
-              </View>
-            </View>
-          </View>
+            )
+          })()}
         </View>
 
         {/* Primary Bottleneck Callout Box */}
@@ -2503,7 +2568,7 @@ export default function CareerReportPdf({ reportData = {} }) {
                 }
                 style={{ fontSize: 6.8, fontFamily: 'Helvetica-Bold', color: '#15803D', marginTop: 4, textDecoration: 'underline' }}
               >
-                Request Crafture Network Access on WhatsApp →
+                Request Crafture Network Access on WhatsApp
               </Link>
             </View>
           </View>
