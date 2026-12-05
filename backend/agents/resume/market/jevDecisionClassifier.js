@@ -14,6 +14,20 @@ import mongoose from 'mongoose'
 import SkillDecisionCache from '../../../models/SkillDecisionCache.js'
 import { isConcreteTechSkill } from './dynamicSkillExtractor.js'
 import { normalizeCanonicalSkill } from './llmJdSkillAnalyzer.js'
+import { isValidMarketSkillToken } from './marketSkillDemandRegistry.js'
+
+const JEV_GENERIC_SOFT_PHRASES = new Set([
+  'best practices', 'team collaboration', 'concept communication',
+  'experience transformation', 'supplier utilization', 'programming languages',
+  'soft skills', 'problem solving', 'critical thinking', 'attention to detail',
+])
+
+function passesLocalSkillSanity(term = '') {
+  const clean = String(term || '').trim()
+  if (!clean) return false
+  if (JEV_GENERIC_SOFT_PHRASES.has(clean.toLowerCase())) return false
+  return isValidMarketSkillToken(clean)
+}
 
 export const JEV_DECISION_CACHE = new Map()
 
@@ -77,15 +91,18 @@ export async function classifySkillsWithJev(tokens = [], role = 'Professional', 
 
     if (JEV_DECISION_CACHE.has(lower)) {
       const cached = JEV_DECISION_CACHE.get(lower)
-      if (cached.isSkill) {
+      if (cached.isSkill && passesLocalSkillSanity(clean)) {
         validSkills.push(clean)
       } else {
-        rejectedTerms.push({ term: clean, decision: cached.decision, reason: 'Cached in-memory decision' })
+        if (cached.isSkill) {
+          JEV_DECISION_CACHE.set(lower, { decision: 'BOILERPLATE', isSkill: false, confidence: 1.0 })
+        }
+        rejectedTerms.push({ term: clean, decision: cached.isSkill ? 'BOILERPLATE' : cached.decision, reason: 'Cached in-memory decision' })
       }
       continue
     }
 
-    if (!isConcreteTechSkill(clean)) {
+    if (!isConcreteTechSkill(clean) || !passesLocalSkillSanity(clean)) {
       const isLoc = /^(?:uk|ca|us|usa|remote|hybrid|onsite)$/i.test(clean)
       const decision = isLoc ? 'LOCATION' : 'BOILERPLATE'
       JEV_DECISION_CACHE.set(lower, { decision, isSkill: false, confidence: 1.0 })
@@ -117,16 +134,18 @@ export async function classifySkillsWithJev(tokens = [], role = 'Professional', 
         const lower = term.toLowerCase()
         if (dbMap.has(lower)) {
           const doc = dbMap.get(lower)
+          const safeIsSkill = Boolean(doc.isSkill) && passesLocalSkillSanity(term)
+          const safeDecision = safeIsSkill ? doc.decision : (doc.isSkill ? 'BOILERPLATE' : doc.decision)
           JEV_DECISION_CACHE.set(lower, {
-            decision: doc.decision,
-            isSkill: doc.isSkill,
+            decision: safeDecision,
+            isSkill: safeIsSkill,
             canonical: doc.canonical,
             confidence: 1.0,
           })
-          if (doc.isSkill) {
+          if (safeIsSkill) {
             validSkills.push(term)
           } else {
-            rejectedTerms.push({ term, decision: doc.decision, reason: 'Cached DB decision' })
+            rejectedTerms.push({ term, decision: safeDecision, reason: doc.isSkill ? 'Blocked stale cached VALID_SKILL via local sanity filter' : 'Cached DB decision' })
           }
         } else {
           missingFromBoth.push(term)

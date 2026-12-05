@@ -511,6 +511,7 @@ export class LLMGateway {
             directCost: result.tokens?.cost ?? result.usage?.cost ?? null,
             costSource: result.costSource ?? null,
             costError: result.costError ?? null,
+            latencyMs: typeof result.latencyMs === 'number' ? result.latencyMs : (Date.now() - requestStartTime),
           })
         } catch (_costErr) {
           // Graceful handling: never break generation
