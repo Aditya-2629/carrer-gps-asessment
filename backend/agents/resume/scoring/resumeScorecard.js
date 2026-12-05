@@ -831,6 +831,8 @@ export function computeScorecard({
   targetJobDescription = '',
   targetRole = '',
   marketProfile = null,
+  keywordAlignment: passedKeywordAlignment = null,
+  detectedDomain = '',
   rawResumeText: passedRawResumeText = '',
   state = null,
   parsedDoc = null,
@@ -849,11 +851,12 @@ export function computeScorecard({
   const contactMerge = precomputedSignals?.contactMerge || {}
 
   // ── 0. Keyword & JD Alignment (Deterministic) ──────────────────────────────
-  const keywordAlignment = computeKeywordAlignment({
+  const keywordAlignment = passedKeywordAlignment || computeKeywordAlignment({
     canonicalResume,
     targetJobDescription,
     targetRole,
     marketProfile,
+    detectedDomain,
   })
 
   const cutList = Array.isArray(analysis?.cutList) ? analysis.cutList : []
@@ -892,34 +895,66 @@ export function computeScorecard({
 
   const scores = {}
 
-  // Impact: issues + quantification bonus + strength bonus - hurting bullets penalty + 5-part completeness
+  // Impact: anchored to original quantified bullet ratio (e.g. 18% -> ~45-58/100) + 5-part completeness - hurting penalty
   const activeParts = bulletAudit.reduce((sum, b) => sum + Object.values(b.fivePartFlags || {}).filter(Boolean).length, 0)
   const totalPossibleParts = Math.max(1, totalBullets * 5)
   const fivePartRatio = activeParts / totalPossibleParts
   const fivePartBonus = fivePartRatio >= 0.7 ? 5 : 0
-  const hurtingPenalty = Math.min(hurtingCount * 2, 12)
+  const origQuantCount = bulletAudit.filter((b) => /\d+[%kKmMbB]?|\$\d+/.test(String(b.originalText || b.original || ''))).length
+  const origQuantDensity = (typeof quant.density === 'number' && Number.isFinite(quant.density))
+    ? quant.density
+    : (totalBullets > 0 ? origQuantCount / totalBullets : 0)
+  const baseImpactScore = Math.round(35 + origQuantDensity * 55)
+  const hurtingImpactPenalty = Math.min(hurtingCount, 8)
 
   scores.impact = clamp(
-    100 - categoryPenalties.impact + (quant.density || 0) * 12 + Math.min(strengths.length, 4) * 2 - hurtingPenalty + fivePartBonus,
+    baseImpactScore - categoryPenalties.impact + Math.min(strengths.length, 4) * 2 - hurtingImpactPenalty + fivePartBonus,
     5,
     100
   )
 
-  // Positioning: issues - responsibility-only bullets penalty - near-miss keywords penalty
+  const missingCoreCount = Array.isArray(keywordAlignment?.missingCoreSkills)
+    ? keywordAlignment.missingCoreSkills.length
+    : (Array.isArray(keywordAlignment?.missingFromResume) ? keywordAlignment.missingFromResume.length : 0)
+  const skillsOnlyCountForGrades = Array.isArray(keywordAlignment?.skillsOnlyUnverified)
+    ? keywordAlignment.skillsOnlyUnverified.length
+    : 0
+  const canonSummaryRaw = typeof canonicalResume?.summary === 'string'
+    ? canonicalResume.summary
+    : (canonicalResume?.summary?.text || '')
+  const summaryNeedsFix = !canonSummaryRaw.trim() ||
+    analysis?.summaryOptimization?.status === 'needs_rewrite' ||
+    analysis?.summaryOptimization?.status === 'missing'
+
+  // Positioning: issues - responsibility-only bullets - near-miss - hurting/missingCore/summary penalties
   const respOnlyCount = bulletAudit.filter((b) => b.isResponsibilityOnly).length
   const respOnlyPenalty = Math.min(respOnlyCount * 3, 12)
   const nearMissPenalty = Math.min(nearMissKeywords.length * 2, 8)
-  scores.positioning = clamp(100 - categoryPenalties.positioning - respOnlyPenalty - nearMissPenalty, 5, 100)
+  const hurtingPosPenalty = hurtingCount >= 10 ? 14 : (hurtingCount >= 5 ? 7 : 0)
+  const missingCorePosPenalty = missingCoreCount >= 5 ? Math.min(18, Math.round(missingCoreCount * 2.5)) : 0
+  const summaryPosPenalty = summaryNeedsFix ? 10 : 0
+  scores.positioning = clamp(
+    100 - categoryPenalties.positioning - respOnlyPenalty - nearMissPenalty - hurtingPosPenalty - missingCorePosPenalty - summaryPosPenalty,
+    5,
+    100
+  )
 
   // ATS safety: issues + contact-merge structural signal
   const contactPenalty = contactMerge.isContactMerged ? 8 : 0
   scores.ats_readability = clamp(100 - categoryPenalties.ats_readability - contactPenalty, 5, 100)
 
-  // Credibility: issues + fabrication/assumption warnings
+  // Credibility: issues + fabrication/assumption + unproven skills-only + missingCore + hurting penalties
   const fabricationWarnings = (validation?.warnings || []).filter(
     (w) => /fabricated|unsupported|assumption|placeholder/i.test(String(w))
   ).length
-  scores.credibility = clamp(100 - categoryPenalties.credibility - Math.min(fabricationWarnings * 4, 20), 5, 100)
+  const skillsOnlyCredPenalty = skillsOnlyCountForGrades >= 3 ? Math.min(18, Math.round(skillsOnlyCountForGrades * 2.5)) : 0
+  const missingCoreCredPenalty = missingCoreCount >= 5 ? Math.min(12, (missingCoreCount - 2) * 2) : 0
+  const hurtingCredPenalty = hurtingCount >= 10 ? 10 : (hurtingCount >= 6 ? 5 : 0)
+  scores.credibility = clamp(
+    100 - categoryPenalties.credibility - Math.min(fabricationWarnings * 4, 20) - skillsOnlyCredPenalty - missingCoreCredPenalty - hurtingCredPenalty,
+    5,
+    100
+  )
 
   // Brevity: bullet length stats + brevity issues + page count + cutList penalty + overflow for <8 YOE
   const len = bulletLengthStats(canonicalResume)
@@ -972,11 +1007,13 @@ export function computeScorecard({
   }
 
   let score = clamp(round(overall), 5, 100)
-  // Hard-cap resume score when 10+ target keywords are missing or marketMatchPct < 65%
-  if (missingTargetCount >= 10 && hurtingCount >= 10) {
-    score = Math.min(score, 69)
+  // Hard-cap resume score proportionally when >40% of bullets lack STAR/metrics or >=5 core skills are missing
+  if ((missingTargetCount >= 10 && hurtingCount >= 10) || (origQuantDensity < 0.35 && missingCoreCount >= 5)) {
+    score = Math.min(score, 68)
   } else if (missingTargetCount >= 10 || marketMatchPct < 65) {
     score = Math.min(score, 74)
+  } else if (origQuantDensity < 0.60 || missingCoreCount >= 5) {
+    score = Math.min(score, 78)
   }
   const { grade, label } = gradeFor(score)
 

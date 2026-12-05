@@ -1424,12 +1424,16 @@ export async function generateReportBundle(params = {}, options = {}) {
         canonicalResume: resumeJson,
         targetRole,
         marketProfile: marketData?.marketProfile || marketProfile || null,
+        keywordAlignment: freshKeywordAlignment,
+        detectedDomain: effectiveSpecialization || '',
         analysis: {
           candidateSnapshot: {
             name: resumeJson.candidate?.name || user?.name || '',
             targetRole,
           },
           bulletRewrites: report.bulletRewrites || [],
+          summaryOptimization: report.resume_agent?.summaryOptimization || null,
+          issues: report.resume_agent?.issues || [],
         },
         rawResumeText: resumeJson?.rawText || params.resumeText || user?.resumeText || '',
         userAnswers: user?.user_answers || user?.answers || params.user_answers || {},
