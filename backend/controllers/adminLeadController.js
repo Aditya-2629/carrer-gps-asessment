@@ -77,13 +77,13 @@ const LEAD_USER_SELECT = [
   'pipelineStage', 'adminNotes', 'followUpDate',
   'totalCostUsd', 'totalCostInr', 'costBreakdown',
   'aiReport.career_health_score', 'aiReport.score', 'aiReport.heroScore', 'aiReport.gps_score', 'aiReport.primary_bottleneck',
-  'aiReport.phase', 'aiReport.funnel_phase_90d', 'aiReport.detectedPhase', 'aiReport.user_answers', 'aiReport.funnel_stages', 'aiReport.effectiveSpecialization',
+  'aiReport.phase', 'aiReport.funnel_phase_90d', 'aiReport.detectedPhase', 'aiReport.user_answers', 'aiReport.funnel_stages', 'aiReport.effectiveSpecialization', 'aiReport.experience_years',
   'aiReport.resume_agent.dashboard.score', 'aiReport.resume_agent.candidateSnapshot',
   'aiReport.resume_agent.keywordAlignment.missingKeywords', 'aiReport.resume_agent.keywordAlignment.missingFromResume', 'aiReport.resume_agent.keywordAlignment.missingHardSkills',
   'aiReport.resume_agent.keywordAlignment.matchedKeywords', 'aiReport.resume_agent.keywordAlignment.matchedSkills',
   'aiReport.resume_json.target_role', 'aiReport.resume_json.candidate',
   'aiReport.linkedin_agent.score', 'aiReport.linkedin_agent.crossAudit.discrepancies', 'aiReport.linkedin_agent.discrepancyReport.discrepancies',
-  'resumeJson.target_role', 'resumeJson.name', 'resumeJson.candidate',
+  'resumeJson.target_role', 'resumeJson.name', 'resumeJson.candidate', 'resumeJson.totalExperienceYears', 'resumeJson.years_of_experience',
 ].join(' ')
 
 // ─── Helper: Calculate Intent Score & Lead Metadata ─────────────────────────
@@ -223,7 +223,7 @@ export function calculateLeadMetrics(user) {
     email: user.email,
     phone: user.answers?.phone || candidate.phone || '',
     jobTitle: user.answers?.currentRole || rj.experiences?.[0]?.role || '',
-    yoe: (rj.totalExperienceYears ? `${rj.totalExperienceYears} yrs` : null) || rj.years_of_experience || user.answers?.experience || null,
+    yoe: (rj.totalExperienceYears ? `${rj.totalExperienceYears} yrs` : null) || (r.experience_years ? `${r.experience_years} yrs` : null) || rj.years_of_experience || user.answers?.experience || null,
     targetRole,
     atsScore: overallScore,
     overallScore,

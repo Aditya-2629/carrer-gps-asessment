@@ -2077,7 +2077,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
                 purpose: 'resume_analysis',
                 task: 'bullet_batch_rewrite',
                 preferredProvider: 'openrouter',
-                model: 'google/gemini-3.5-flash-lite',
+                model: 'google/gemini-2.5-flash-lite',
                 messages: [{ role: 'user', content: batchPrompt }],
                 responseFormat: { type: 'json_object' },
                 temperature: 0.1,
@@ -2086,7 +2086,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
               })
               const parsed = ResumeAgentValidator.cleanAndParse(res?.text)
               if (parsed && Array.isArray(parsed?.rewrites) && parsed.rewrites.length > 0) {
-                return { success: true, rewrites: parsed.rewrites, call: { stage: `bullet_batch_rewrite_lite_${chunkIdx}`, durationMs: res?.latencyMs || 0, model: 'google/gemini-3.5-flash-lite', inputTokens: res?.usage?.prompt_tokens || 0, outputTokens: res?.usage?.completion_tokens || 0 } }
+                return { success: true, rewrites: parsed.rewrites, call: { stage: `bullet_batch_rewrite_lite_${chunkIdx}`, durationMs: res?.latencyMs || 0, model: 'google/gemini-2.5-flash-lite', inputTokens: res?.usage?.prompt_tokens || 0, outputTokens: res?.usage?.completion_tokens || 0 } }
               }
             } catch (err) {
               console.warn(`[ModeC] Secondary Gemini Flash Lite batch rewrite chunk ${chunkIdx} failed:`, err.message)
@@ -2346,7 +2346,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
                 purpose: 'resume_analysis',
                 task: 'bullet_repetition_repair',
                 preferredProvider: 'openrouter',
-                model: 'google/gemini-3.5-flash-lite',
+                model: 'google/gemini-2.5-flash-lite',
                 messages: [{ role: 'user', content: repairPrompt }],
                 responseFormat: { type: 'json_object' },
                 temperature: 0.1,

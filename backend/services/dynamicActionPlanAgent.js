@@ -555,7 +555,7 @@ OUTPUT JSON SCHEMA:
         purpose: 'dynamic_action_plan',
         task: 'action_plan_generation',
         preferredProvider: 'openrouter',
-        model: 'google/gemini-3.5-flash-lite',
+        model: 'google/gemini-2.5-flash-lite',
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },

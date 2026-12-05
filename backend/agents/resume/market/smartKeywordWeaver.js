@@ -203,7 +203,7 @@ export async function batchWeaveBulletsWithLLM({
     response = await llmGateway.generate({
       purpose: 'bullet_batch_weave',
       preferredProvider: 'openrouter',
-      model: 'google/gemini-3.5-flash-lite',
+      model: 'openai/gpt-oss-120b',
       messages: [
         { role: 'system', content: BATCH_WEAVER_SYSTEM_PROMPT },
         { role: 'user', content: `Re-engineer these experience bullets naturally:\n\n${JSON.stringify(batchPromptInput, null, 2)}` },
