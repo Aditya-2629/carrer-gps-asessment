@@ -1054,9 +1054,10 @@ export function computeKeywordAlignment({
         fintech: /\b(fintech|payment\s+rails|ach|swift|kyc|aml|pci-?dss|stripe|plaid|gaap|ifrs|financial\s+modeling|fp&a|reconciliation|derivatives)\b/i,
         supplyChain: /\b(supply\s+chain|logistics|procurement|inventory|warehouse|erp|sap\s*mm|sku|3pl|wms|tms)\b/i,
       }
-      const candHealth = DOMAIN_JD_MATCHERS.healthcare.test(fullResumeText)
-      const candFintech = !candHealth && DOMAIN_JD_MATCHERS.fintech.test(fullResumeText)
-      const candSupply = !candHealth && !candFintech && DOMAIN_JD_MATCHERS.supplyChain.test(fullResumeText)
+      const domLow = String(detectedDomain || '').toLowerCase()
+      const candHealth = /health/i.test(domLow) || DOMAIN_JD_MATCHERS.healthcare.test(fullResumeText)
+      const candFintech = !candHealth && (/fintech|bank/i.test(domLow) || DOMAIN_JD_MATCHERS.fintech.test(fullResumeText))
+      const candSupply = !candHealth && !candFintech && (/supply/i.test(domLow) || DOMAIN_JD_MATCHERS.supplyChain.test(fullResumeText))
       const domainRe = candHealth ? DOMAIN_JD_MATCHERS.healthcare : (candFintech ? DOMAIN_JD_MATCHERS.fintech : (candSupply ? DOMAIN_JD_MATCHERS.supplyChain : null))
 
       if (domainRe) {
