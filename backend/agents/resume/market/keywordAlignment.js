@@ -1252,10 +1252,13 @@ export function computeKeywordAlignment({
   const isSeniorCandidate = isSeniorBucket || experienceRolesCount >= 3
 
   // Detect candidate domain & specialization so irrelevant cross-domain tools don't pollute Missing Keywords
-  const isHealthcareDomain = /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|cpt|edi\s*837|edi\s*835|ehr|emr|provider\s+billing|clinical)\b/i.test(fullResumeText)
-  const isFinanceDomain = !isHealthcareDomain && /\b(gaap|ifrs|financial\s+modeling|fp&a|audit|reconciliation|balance\s+sheet|derivatives|equity)\b/i.test(fullResumeText)
-  const isFintechDomain = !isHealthcareDomain && (isFinanceDomain || /\b(fintech|payment\s+rails|ach|swift|kyc|aml|pci-?dss|stripe|plaid)\b/i.test(fullResumeText))
-  const isSupplyChainDomain = !isHealthcareDomain && /\b(supply\s+chain|logistics|procurement|inventory|warehouse|erp|sap\s+mm)\b/i.test(fullResumeText)
+  const explicitDomainStr = String(detectedDomain || '').trim()
+  const explicitIsNonHealthcare = Boolean(explicitDomainStr) && !/\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|cpt|edi\s*837|edi\s*835|ehr|emr|provider\s+billing|clinical)\b/i.test(explicitDomainStr)
+  const isHealthcareDomain = !explicitIsNonHealthcare && /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|cpt|edi\s*837|edi\s*835|ehr|emr|provider\s+billing|clinical)\b/i.test(`${explicitDomainStr} ${fullResumeText}`)
+  const isFinanceDomain = !isHealthcareDomain && /\b(gaap|ifrs|financial\s+modeling|fp&a|audit|reconciliation|balance\s+sheet|derivatives|equity)\b/i.test(`${explicitDomainStr} ${fullResumeText}`)
+  const isFintechDomain = !isHealthcareDomain && (isFinanceDomain || /\b(fintech|payment\s+rails|ach|swift|kyc|aml|pci-?dss|stripe|plaid)\b/i.test(`${explicitDomainStr} ${fullResumeText}`))
+  const isSupplyChainDomain = !isHealthcareDomain && /\b(supply\s+chain|logistics|procurement|inventory|warehouse|erp|sap\s+mm)\b/i.test(`${explicitDomainStr} ${fullResumeText}`)
+  const PAYER_ONLY_TOOLS_RE = /\b(?:medicaid|medicare|hipaa|edi\s*x?12|edi\s*83[57]|hl7|fhir|prior\s+authorization|claims\s+adjudication|icd-?10|cpt|ehr|emr)\b/i
 
   const domainCoreBoostList = isHealthcareDomain
     ? ['Medicaid', 'Medicare', 'HIPAA', 'EDI X12 837/835', 'HL7/FHIR', 'Prior Authorization', 'Claims Adjudication']
@@ -1298,6 +1301,7 @@ export function computeKeywordAlignment({
       continue
     }
     if (!isJdProvided) {
+      if (!isHealthcareDomain && PAYER_ONLY_TOOLS_RE.test(skillLower)) continue
       if (isHealthcareDomain && HEALTHCARE_IRRELEVANT_RE.test(skillLower)) continue
       if (isFinanceDomain && FINANCE_IRRELEVANT_TOOLS.has(skillLower)) continue
       if (isSupplyChainDomain && SUPPLY_CHAIN_IRRELEVANT_TOOLS.has(skillLower)) continue

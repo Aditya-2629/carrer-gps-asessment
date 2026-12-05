@@ -1214,6 +1214,8 @@ export async function generateReportBundle(params = {}, options = {}) {
           rewrittenSummary: qa?.summary || rw.rewrittenSummary,
           categorizedSkills: rw.categorizedSkills,
           humanRecruiterDiagnosis: rw.humanRecruiterDiagnosis || [],
+          inferredSpecialization: rw.inferredSpecialization || null,
+          specializationEvidence: rw.specializationEvidence || [],
           bullets: Array.isArray(qa?.bullets) && qa.bullets.length > 0 ? qa.bullets : rw.bullets,
         }
       } catch (rwErr) {
@@ -1330,11 +1332,26 @@ export async function generateReportBundle(params = {}, options = {}) {
       report.humanRecruiterDiagnosis = freshFullRewrite.humanRecruiterDiagnosis
       report.resume_agent.humanRecruiterDiagnosis = freshFullRewrite.humanRecruiterDiagnosis
     }
+    const GENERIC_NON_SKILL_WORDS = new Set([
+      'optimization', 'analytics', 'automation', 'reporting', 'modeling', 'integration',
+      'management', 'strategy', 'communication', 'collaboration', 'testing', 'deployment',
+      'monitoring', 'analysis', 'architecture', 'documentation', 'validation',
+    ])
+    const isHealthcareSpec = /\b(?:health|medicaid|medicare|payer|clinical|hipaa|claims|ehr|emr)\b/i.test(
+      `${effectiveSpecialization || ''} ${detectedDomain || ''}`
+    )
+    const PAYER_ONLY_RE = /\b(?:medicaid|medicare|hipaa|edi\s*x?12|edi\s*83[57]|hl7|fhir|prior\s+authorization|claims\s+adjudication|icd-?10)\b/i
+
     const woven = Array.from(new Set(
       mappedFreshBullets
         .flatMap((b) => b.addedKeywords || [])
         .map((k) => String(k || '').trim())
-        .filter((k) => Boolean(k) && isConcreteTechSkill(k))
+        .filter((k) => {
+          if (!k || !isConcreteTechSkill(k)) return false
+          if (GENERIC_NON_SKILL_WORDS.has(k.toLowerCase())) return false
+          if (!isHealthcareSpec && PAYER_ONLY_RE.test(k)) return false
+          return true
+        })
     ))
     if (freshKeywordAlignment) {
       freshKeywordAlignment.wovenKeywords = woven
@@ -1343,8 +1360,10 @@ export async function generateReportBundle(params = {}, options = {}) {
 
   // Persist resolved specialization onto report & resume_agent
   report.effectiveSpecialization = effectiveSpecialization || null
+  report.inferredSpecialization = freshFullRewrite?.inferredSpecialization || effectiveSpecialization || null
   if (report.resume_agent) {
     report.resume_agent.effectiveSpecialization = effectiveSpecialization || null
+    report.resume_agent.inferredSpecialization = report.inferredSpecialization
   }
 
   // CRITICAL: Even when params.precomputedResumeAgent is reused, ALWAYS update keywordAlignment
