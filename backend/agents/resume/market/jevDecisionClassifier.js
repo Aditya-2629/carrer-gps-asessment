@@ -91,8 +91,9 @@ export async function classifySkillsWithJev(tokens = [], role = 'Professional', 
 
     if (JEV_DECISION_CACHE.has(lower)) {
       const cached = JEV_DECISION_CACHE.get(lower)
-      if (cached.isSkill && passesLocalSkillSanity(clean)) {
-        validSkills.push(clean)
+      const safeCachedSkill = Boolean(cached.isSkill) && isConcreteTechSkill(clean) && passesLocalSkillSanity(clean)
+      if (safeCachedSkill) {
+        validSkills.push(cached.canonical || clean)
       } else {
         if (cached.isSkill) {
           JEV_DECISION_CACHE.set(lower, { decision: 'BOILERPLATE', isSkill: false, confidence: 1.0 })
@@ -134,7 +135,7 @@ export async function classifySkillsWithJev(tokens = [], role = 'Professional', 
         const lower = term.toLowerCase()
         if (dbMap.has(lower)) {
           const doc = dbMap.get(lower)
-          const safeIsSkill = Boolean(doc.isSkill) && passesLocalSkillSanity(term)
+          const safeIsSkill = Boolean(doc.isSkill) && isConcreteTechSkill(term) && passesLocalSkillSanity(term)
           const safeDecision = safeIsSkill ? doc.decision : (doc.isSkill ? 'BOILERPLATE' : doc.decision)
           JEV_DECISION_CACHE.set(lower, {
             decision: safeDecision,
@@ -143,7 +144,7 @@ export async function classifySkillsWithJev(tokens = [], role = 'Professional', 
             confidence: 1.0,
           })
           if (safeIsSkill) {
-            validSkills.push(term)
+            validSkills.push(doc.canonical || term)
           } else {
             rejectedTerms.push({ term, decision: safeDecision, reason: doc.isSkill ? 'Blocked stale cached VALID_SKILL via local sanity filter' : 'Cached DB decision' })
           }
@@ -235,10 +236,14 @@ export async function classifySkillsWithJev(tokens = [], role = 'Professional', 
     }
   }
 
-  // Gateway fallback (Gemini 2.5 Flash-Lite)
+  // Gateway fallback (Gemini 2.5 Flash-Lite) — chunked into batches of max 35 terms
   if (!jevSucceeded) {
-    try {
-      const decisionPrompt = `You are the Jev System One Discriminative Classifier.
+    const gw = await getLlmGateway()
+    if (gw) {
+      for (let i = 0; i < missingFromBoth.length; i += 35) {
+        const chunk = missingFromBoth.slice(i, i + 35)
+        try {
+          const decisionPrompt = `You are the Jev System One Discriminative Classifier.
 Target Role Context: "${role}"
 
 TASK:
@@ -249,7 +254,7 @@ For each term in the candidate list below, output a structured Choice decision:
 - "GENERIC_NOISE": General soft skill or non-technical business noun (e.g. communication, insights, server, data).
 
 CANDIDATE TERMS:
-${JSON.stringify(missingFromBoth)}
+${JSON.stringify(chunk)}
 
 OUTPUT SCHEMA (STRICT JSON ONLY):
 {
@@ -259,62 +264,67 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
   ]
 }`
 
-      const gw = await getLlmGateway()
-      if (gw) {
-        const response = await gw.generate({
-          purpose: 'skill_validation_decision',
-          preferredProvider: 'openrouter',
-          model: 'google/gemini-2.5-flash-lite',
-          messages: [
-            { role: 'system', content: 'You are a strict discriminative decision classifier.' },
-            { role: 'user', content: decisionPrompt },
-          ],
-          responseFormat: { type: 'json_object' },
-          temperature: 0.0,
-          maxTokens: 1000,
-          timeoutMs: options.timeoutMs || 8000,
-        })
+          const response = await gw.generate({
+            purpose: 'skill_validation_decision',
+            preferredProvider: 'openrouter',
+            model: 'google/gemini-2.5-flash-lite',
+            messages: [
+              { role: 'system', content: 'You are a strict discriminative decision classifier.' },
+              { role: 'user', content: decisionPrompt },
+            ],
+            responseFormat: { type: 'json_object' },
+            temperature: 0.0,
+            maxTokens: 2500,
+            timeoutMs: options.timeoutMs || 8000,
+          })
 
-        const rawText = response?.text || response?.content || '{}'
-        const cleaned = String(rawText).replace(/^```(?:json)?\s*/i, '').replace(/```$/i, '').trim()
-        const parsed = JSON.parse(cleaned)
-        const decisionList = Array.isArray(parsed?.decisions) ? parsed.decisions : []
-        for (const d of decisionList) {
-          if (d?.term) decisionMap.set(String(d.term).toLowerCase(), d)
+          const rawText = response?.text || response?.content || '{}'
+          const cleaned = String(rawText).replace(/^```(?:json)?\s*/i, '').replace(/```$/i, '').trim()
+          const parsed = JSON.parse(cleaned)
+          const decisionList = Array.isArray(parsed?.decisions) ? parsed.decisions : []
+          for (const d of decisionList) {
+            if (d?.term) decisionMap.set(String(d.term).toLowerCase(), d)
+          }
+        } catch (gwErr) {
+          console.warn(`[JevClassifier] Gateway fallback batch failed (${chunk.length} terms):`, gwErr?.message || gwErr)
         }
       }
-    } catch (_gwErr) {}
+    }
   }
 
-  // Stage 4: Aggregate verdicts, update in-memory cache, and bulkWrite to MongoDB
+  // Stage 4: Aggregate verdicts, update in-memory cache, and bulkWrite ONLY verified verdicts to MongoDB
   const newDocsToPersist = []
 
   for (const term of missingFromBoth) {
     const lower = term.toLowerCase()
     const d = decisionMap.get(lower)
+    const hasVerifiedVerdict = Boolean(d?.choice)
     let choice = d?.choice
     let confidence = typeof d?.confidence === 'number' ? d.confidence : 0.9
 
-    if (!choice) {
-      const isPass = isConcreteTechSkill(term)
+    if (!hasVerifiedVerdict) {
+      const isPass = isConcreteTechSkill(term) && passesLocalSkillSanity(term)
       choice = isPass ? 'VALID_SKILL' : 'BOILERPLATE'
       confidence = 0.85
     }
 
-    const isSkill = choice === 'VALID_SKILL'
+    const isSkill = choice === 'VALID_SKILL' && isConcreteTechSkill(term) && passesLocalSkillSanity(term)
+    const finalChoice = (choice === 'VALID_SKILL' && !isSkill) ? 'BOILERPLATE' : choice
     const canonical = isSkill ? (normalizeCanonicalSkill(term) || term) : ''
 
-    JEV_DECISION_CACHE.set(lower, { decision: choice, isSkill, canonical, confidence })
+    JEV_DECISION_CACHE.set(lower, { decision: finalChoice, isSkill, canonical, confidence })
 
-    if (isSkill) validSkills.push(term)
-    else rejectedTerms.push({ term, decision: choice, reason: `Jev classified as ${choice}` })
+    if (isSkill) validSkills.push(canonical || term)
+    else rejectedTerms.push({ term, decision: finalChoice, reason: hasVerifiedVerdict ? `Jev classified as ${finalChoice}` : 'Local fallback (not persisted to DB)' })
 
-    newDocsToPersist.push({
-      termLower: lower,
-      decision: choice,
-      isSkill,
-      canonical,
-    })
+    if (hasVerifiedVerdict) {
+      newDocsToPersist.push({
+        termLower: lower,
+        decision: finalChoice,
+        isSkill,
+        canonical,
+      })
+    }
   }
 
   // Background bulkWrite upsert into MongoDB so verdicts persist forever
