@@ -230,6 +230,8 @@ STRICT RULES:
 Return ONLY valid JSON matching:
 {
   "rewrittenSummary": "string",
+  "inferredSpecialization": "string or null (concise domain/track slug e.g. 'healthcare_analytics', 'backend_distributed_systems', or null if unclear)",
+  "specializationEvidence": ["1-3 exact tools, companies, or domain terms found verbatim in the resume"],
   "categorizedSkills": { "Category Name": ["Skill 1", "Skill 2"] },
   "humanRecruiterDiagnosis": [
     {
@@ -751,11 +753,29 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           })
       : []
 
+    const origSummaryText = typeof canonicalResume?.summary === 'string'
+      ? canonicalResume.summary
+      : (canonicalResume?.summary?.text || '')
+    const rawResumeCorpusLower = [
+      origSummaryText,
+      rawSkillsList.join(' '),
+      ...bulletItems.map((b) => `${b.company || ''} ${b.roleTitle || ''} ${b.text || ''}`),
+    ].join(' ').toLowerCase()
+    const rawEvidence = Array.isArray(parsed.specializationEvidence)
+      ? parsed.specializationEvidence.map((e) => String(e || '').trim()).filter((e) => e.length >= 2)
+      : []
+    const groundedEvidence = rawEvidence.filter((ev) => rawResumeCorpusLower.includes(ev.toLowerCase())).slice(0, 3)
+    const inferredSpecialization = (parsed.inferredSpecialization && groundedEvidence.length > 0)
+      ? String(parsed.inferredSpecialization).trim()
+      : null
+
     return {
       provider: res?.provider || 'openrouter',
       model: res?.actualModel || model,
       tokens: res?.tokens || null,
       rewrittenSummary: cleanRewrittenSummary,
+      inferredSpecialization,
+      specializationEvidence: groundedEvidence,
       categorizedSkills: normalizedCategorizedSkills,
       humanRecruiterDiagnosis,
       bullets,

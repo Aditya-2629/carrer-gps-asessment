@@ -964,8 +964,18 @@ export function computeKeywordAlignment({
     }
 
     // Domain-Scoped Skill Prioritization & Cross-Domain Exclusion
-    const candidateDomain = (detectedDomain && detectedDomain !== 'general' ? String(detectedDomain).toLowerCase().trim() : '')
-      || detectCandidateDomainSlug(canonicalResume, roleName, fullResumeText)
+    const normalizeDomainAlias = (d = '') => {
+      const low = String(d || '').toLowerCase().trim()
+      if (!low || low === 'general') return ''
+      if (/health|medicaid|medicare|hipaa|clinical/i.test(low)) return 'healthcare'
+      if (/fintech|bank|finance/i.test(low)) return 'fintech'
+      if (/supply/i.test(low)) return 'supply-chain'
+      if (/llm|rag|genai|ai-genai/i.test(low)) return 'ai-genai'
+      if (/workday|hr/i.test(low)) return 'hr-workday'
+      if (/market|ecommerce|growth/i.test(low)) return 'marketing'
+      return low
+    }
+    const candidateDomain = normalizeDomainAlias(detectedDomain) || detectCandidateDomainSlug(canonicalResume, roleName, fullResumeText)
 
     if (!isJdProvided && candidateDomain && candidateDomain !== 'general') {
       const UNIVERSAL_ROLE_TOOLS = new Set([

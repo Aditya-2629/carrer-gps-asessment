@@ -442,6 +442,69 @@ export function parseBucketKey(bucketKey = '') {
   return { roleKey: parts[0] || '', domainSlug: 'general', experienceBucket: parts[1] || '3-5' }
 }
 
+const SPECIALIZATION_CLUSTERS = [
+  { slug: 'healthcare', terms: ['hipaa', 'hl7', 'fhir', 'epic', 'ehr', 'claims', 'medicare', 'medicaid', 'icd-10', 'clinical', 'prior authorization', 'healthcare'] },
+  { slug: 'fintech', terms: ['gaap', 'sox', 'kyc', 'aml', 'ach', 'underwriting', 'credit risk', 'ledger', 'payment gateway', 'fintech'] },
+  { slug: 'ecommerce_growth', terms: ['shopify', 'roas', 'cac', 'ltv', 'checkout', 'funnel', 'amplitude', 'mixpanel', 'retention', 'e-commerce'] },
+  { slug: 'supply_chain', terms: ['wms', 's&op', 'sap', 'erp', 'procurement', 'inventory', 'logistics', 'mrp', 'supply chain'] },
+  { slug: 'llm_rag', terms: ['llm', 'llms', 'rag', 'faiss', 'langchain', 'langgraph', 'generative ai', 'genai', 'prompt engineering', 'vector database'] },
+  { slug: 'mlops', terms: ['mlops', 'mlflow', 'kubeflow', 'sagemaker', 'feature store', 'model serving', 'model monitoring'] },
+  { slug: 'bi', terms: ['power bi', 'tableau', 'looker', 'dax', 'power query', 'ssrs', 'business intelligence', 'data visualization'] },
+  { slug: 'backend', terms: ['postgresql', 'postgres', 'kafka', 'microservices', 'grpc', 'fastapi', 'express', 'spring boot', 'redis', 'distributed systems', 'rest api', 'backend'] },
+  { slug: 'frontend', terms: ['react', 'next.js', 'vue', 'angular', 'typescript', 'tailwind', 'css', 'webpack', 'frontend', 'ui/ux'] },
+  { slug: 'cloud', terms: ['aws', 'azure', 'gcp', 'kubernetes', 'terraform', 'docker', 'ci/cd', 'cloudformation'] },
+  { slug: 'automation', terms: ['selenium', 'cypress', 'playwright', 'power automate', 'rpa', 'uipath', 'test automation'] },
+]
+
+/**
+ * Infers specialization deterministically from canonicalResume, resumeText, and targetJobDescription
+ * using weighted word-boundary clusters (requires >= 2 hits, or 1 explicit hit + matching role/company context).
+ */
+export function inferSpecializationFromResume(canonicalResume = null, resumeText = '', targetJobDescription = '') {
+  const exps = canonicalResume?.experiences || canonicalResume?.experience || []
+  const roleCompanyText = [
+    canonicalResume?.candidate?.targetRole || canonicalResume?.target_role || '',
+    ...exps.map((e) => `${e?.title || e?.role || ''} ${e?.company || e?.employer || ''}`),
+  ].filter(Boolean).join(' ')
+
+  const expBulletsText = exps
+    .flatMap((e) => (Array.isArray(e?.bullets) ? e.bullets.map((b) => (typeof b === 'string' ? b : b?.text || '')) : []))
+    .join(' ')
+  const projText = (canonicalResume?.projects || [])
+    .map((p) => [p?.title || p?.name, p?.techStack, ...(Array.isArray(p?.bullets) ? p.bullets.map((b) => (typeof b === 'string' ? b : b?.text || '')) : [])].join(' '))
+    .join(' ')
+  const skillsText = Array.isArray(canonicalResume?.skills)
+    ? canonicalResume.skills.map((s) => (typeof s === 'string' ? s : s?.name || '')).join(' ')
+    : (canonicalResume?.skills && typeof canonicalResume.skills === 'object' ? Object.values(canonicalResume.skills).flat().join(' ') : '')
+  const summaryText = canonicalResume?.summary?.text || (typeof canonicalResume?.summary === 'string' ? canonicalResume.summary : '')
+
+  const corpus = [roleCompanyText, summaryText, skillsText, expBulletsText, projText, resumeText, targetJobDescription]
+    .filter(Boolean)
+    .join(' ')
+
+  if (!corpus.trim()) return { specialization: 'general', hits: 0, matchedTerms: [] }
+
+  let bestSlug = 'general'
+  let bestScore = 0
+  let bestMatches = []
+
+  for (const { slug, terms } of SPECIALIZATION_CLUSTERS) {
+    const matched = terms.filter((t) => hasWordToken(corpus, t))
+    const contextMatched = terms.some((t) => hasWordToken(roleCompanyText, t))
+    const qualifies = matched.length >= 2 || (matched.length === 1 && contextMatched)
+    if (qualifies) {
+      const score = matched.length + (contextMatched ? 0.5 : 0)
+      if (score > bestScore) {
+        bestScore = score
+        bestSlug = slug
+        bestMatches = matched
+      }
+    }
+  }
+
+  return { specialization: bestSlug, hits: bestMatches.length, matchedTerms: bestMatches }
+}
+
 /**
  * Detects a clean domain specialization slug from the candidate's canonical resume & role.
  * Returns 'healthcare', 'fintech', 'supply-chain', 'ai-genai', or 'general'.
@@ -505,6 +568,8 @@ export function resolveMarketBucket({
   experienceLevel = null,
   userAnswerYoe = null,
   totalExperienceYears = null,
+  specialization: explicitSpec = '',
+  llmInferredSpecialization = '',
 }) {
   const explicitResumeYears =
     (totalExperienceYears != null && !isNaN(totalExperienceYears) && Number(totalExperienceYears) > 0)
@@ -546,9 +611,27 @@ export function resolveMarketBucket({
   const bucketKey = domainSlug !== 'general'
     ? `${roleSlug}::${domainSlug}::${experienceBucket}`
     : baseBucketKey
-  const resolvedSpecialization = domainSlug !== 'general'
-    ? formatSpecializationLabel(domainSlug)
-    : roleMeta.specialization
+
+  const cleanExplicitSpec = String(explicitSpec || '').trim()
+  const inferredResumeSpec = inferSpecializationFromResume(canonicalResume, resumeText, targetJobDescription)
+  let resolvedSpecialization = 'general'
+  let specializationSource = 'general'
+  if (cleanExplicitSpec && cleanExplicitSpec.toLowerCase() !== 'general') {
+    resolvedSpecialization = cleanExplicitSpec
+    specializationSource = 'user_input'
+  } else if (inferredResumeSpec.specialization && inferredResumeSpec.specialization !== 'general') {
+    resolvedSpecialization = formatSpecializationLabel(inferredResumeSpec.specialization)
+    specializationSource = 'resume_signals'
+  } else if (domainSlug !== 'general') {
+    resolvedSpecialization = formatSpecializationLabel(domainSlug)
+    specializationSource = 'resume_signals'
+  } else if (roleMeta.specialization && roleMeta.specialization !== 'general') {
+    resolvedSpecialization = roleMeta.specialization
+    specializationSource = 'resume_signals'
+  } else if (llmInferredSpecialization && String(llmInferredSpecialization).toLowerCase() !== 'general') {
+    resolvedSpecialization = String(llmInferredSpecialization).trim()
+    specializationSource = 'llm_inferred'
+  }
 
   const totalExpForLog = (explicitResumeYears != null && explicitResumeYears > 0) ? explicitResumeYears : 0
   console.log(`[YOE_BUCKET] Resolved "${bucketKey}" (domain=${domainSlug}) from totalExperienceYears=${totalExpForLog} (userAnswerYoe="${rawUserAnswer}").`)
@@ -568,6 +651,7 @@ export function resolveMarketBucket({
     roleKey: roleSlug,
     roleName: roleMeta.roleName,
     specialization: resolvedSpecialization,
+    specializationSource,
     experienceBucket,
     candidateExperienceYears: resolvedYears,
     jdExperienceRequirement: jdReq.rawRequirement,
@@ -579,6 +663,7 @@ export function resolveMarketBucket({
 export default {
   resolveMarketBucket,
   normalizeRoleTaxonomy,
+  inferSpecializationFromResume,
   detectCandidateDomainSlug,
   formatSpecializationLabel,
   parseBucketKey,
