@@ -179,6 +179,8 @@ export function buildDeterministicActionPlan({
   targetRole = 'Software Engineer',
   verifiedSkills = [],
   missingSkills = [],
+  missingCoreSkills = null,
+  missingSupportingSkills = [],
   bulletAudit = [],
   signals = {},
   bottleneck = {},
@@ -211,8 +213,14 @@ export function buildDeterministicActionPlan({
     .map((s) => (typeof s === 'string' ? s : s?.skill || s?.name || s?.keyword || ''))
     .map((s) => s.trim())
     .filter(Boolean)
-  const fallbackMissing = archetype.mandatoryTools.filter((t) => !verifiedSkillsList.some((v) => t.toLowerCase().includes(v.toLowerCase()))).slice(0, 3)
-  const finalMissingList = missingSkillsList.length > 0 ? missingSkillsList : (fallbackMissing.length > 0 ? fallbackMissing : ['System Architecture', 'CI/CD Automation', 'Scalability Metrics'])
+  const hasExplicitZeroCore = Array.isArray(missingCoreSkills) && missingCoreSkills.length === 0
+  const supportingList = Array.isArray(missingSupportingSkills)
+    ? missingSupportingSkills.map((s) => (typeof s === 'string' ? s : s?.skill || s?.name || '')).map((s) => s.trim()).filter(Boolean)
+    : []
+  const fallbackMissing = hasExplicitZeroCore
+    ? supportingList.slice(0, 3)
+    : archetype.mandatoryTools.filter((t) => !verifiedSkillsList.some((v) => t.toLowerCase().includes(v.toLowerCase()))).slice(0, 3)
+  const finalMissingList = missingSkillsList.length > 0 ? missingSkillsList : fallbackMissing
 
   // Extract Experience and Company Context
   const expList = Array.isArray(resumeJson?.experience)
@@ -267,6 +275,8 @@ export async function generateDynamicActionPlan({
   resumeJson = {},
   verifiedSkills = [],
   missingSkills = [],
+  missingCoreSkills = null,
+  missingSupportingSkills = [],
   skillsOnlyUnverified = [],
   bulletAudit = [],
   resumeSectionAudit = {},
@@ -314,6 +324,8 @@ export async function generateDynamicActionPlan({
     targetRole,
     verifiedSkills,
     missingSkills: missingSkillsList,
+    missingCoreSkills,
+    missingSupportingSkills,
     bulletAudit,
     signals,
     bottleneck,
@@ -429,7 +441,8 @@ Weak/Hurting Resume Areas & Summary Gaps:
 - Section Audit Gaps: ${weakResumeAreas.join('; ') || 'Executive summary & quantified experience bullets need calibration'}
 - Contact Merge Anomaly: ${Boolean(signals?.contactMerge?.isContactMerged)}
 Verified Technical Skills: ${verifiedSkills.slice(0, 12).join(', ') || 'Core technical stack'}
-Top Missing Market Skills (Must Weave): ${fallback.missingSkillsPriority.join(', ') || 'Priority stack tools'}
+Missing Core Market Skills (${Array.isArray(missingCoreSkills) ? missingCoreSkills.length : fallback.missingSkillsPriority.length}): ${(Array.isArray(missingCoreSkills) ? missingCoreSkills : fallback.missingSkillsPriority).slice(0, 5).join(', ') || 'NONE (0 core skills missing — DO NOT invent missing tools like Snowflake, BigQuery, or dbt; focus Priority #1 on proving listed-only skills in work bullets with real numbers)'}
+Missing Supporting Skills: ${(Array.isArray(missingSupportingSkills) ? missingSupportingSkills : []).slice(0, 5).join(', ') || 'None'}
 Listed in Skills Only (Unverified in Bullets): ${skillsOnlyList.slice(0, 10).join(', ') || 'None flagged'}
 LinkedIn Audit Gaps: ${linkedinGapParts.join('; ') || 'Featured section empty, headline SEO, and outbound velocity'}
 

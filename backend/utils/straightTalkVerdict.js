@@ -222,9 +222,9 @@ export function buildStraightTalkVerdict({
     })
   }
 
-  // 8. screening_call_drop (Critical when Phase 2)
-  const screenRatioLow = screens >= 15 && screens > 0 && (techRounds / screens) < 0.15
-  if (isPhase2 || screenRatioLow) {
+  // 8. screening_call_drop (ONLY when screens > 0) vs application_to_screen_gap (when screens === 0)
+  const screenRatioLow = screens >= 15 && (techRounds / screens) < 0.15
+  if (screens > 0 && (isPhase2 || screenRatioLow)) {
     signals.push({
       id: 'screening_call_drop',
       severity: isPhase2 ? 'critical' : 'high',
@@ -233,11 +233,20 @@ export function buildStraightTalkVerdict({
       explanation: `Your resume is getting attention, but most conversations stall during the 15-minute phone screen—usually from an unclear 60-second intro or fuzzy project explanation.`,
       nextAction: `Script a crisp 60-second intro and practice explaining your best project clearly in plain English.`,
     })
+  } else if (screens === 0 && (isPhase2 || applications90d >= 10)) {
+    signals.push({
+      id: 'application_to_screen_gap',
+      severity: isPhase2 ? 'critical' : 'high',
+      title: 'Applications Not Converting to Recruiter Screens',
+      proofPill: applications90d > 0 ? `${applications90d} apps → 0 screens` : '0 recruiter screens',
+      explanation: `You have logged 0 recruiter screens so far, which means your resume and outreach are getting filtered out at the top of the funnel before a recruiter ever gets on the phone.`,
+      nextAction: `Tighten your top-third resume positioning around ${targetRole} outcomes and pair each application with a direct referral or hiring-manager message.`,
+    })
   }
 
-  // 9. technical_round_drop (Critical when Phase 3)
-  const techRatioLow = techRounds >= 8 && techRounds > 0 && (finalRounds / techRounds) < 0.2
-  if (isPhase3 || techRatioLow) {
+  // 9. technical_round_drop (Critical when Phase 3, requires techRounds > 0)
+  const techRatioLow = techRounds >= 8 && (finalRounds / techRounds) < 0.2
+  if (techRounds > 0 && (isPhase3 || techRatioLow)) {
     signals.push({
       id: 'technical_round_drop',
       severity: isPhase3 ? 'critical' : 'high',
@@ -248,8 +257,8 @@ export function buildStraightTalkVerdict({
     })
   }
 
-  // 10. final_offer_leak (Critical when Phase 4)
-  if (isPhase4 || (finalRounds >= 5 && offers === 0)) {
+  // 10. final_offer_leak (Critical when Phase 4, requires finalRounds > 0)
+  if (finalRounds > 0 && (isPhase4 || (finalRounds >= 5 && offers === 0))) {
     signals.push({
       id: 'final_offer_leak',
       severity: isPhase4 ? 'critical' : 'high',

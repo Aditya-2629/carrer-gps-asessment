@@ -851,7 +851,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
   useEffect(() => {
     if (!sharedReportId) return
     let isMounted = true
-    const apiBase = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/+$/, '')
+    const apiBase = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
 
     setIsRecovering(true)
     setSharedReportError(false)
@@ -903,7 +903,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
   useEffect(() => {
     if (sharedReportId) return
     const targetUserId = userId || storeReportData?.userId || storeReportData?._id
-    const apiBase = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/+$/, '')
+    const apiBase = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
 
     Promise.allSettled([
       fetch(`${apiBase}/settings/public`).then((r) => (r.ok ? r.json() : null)),

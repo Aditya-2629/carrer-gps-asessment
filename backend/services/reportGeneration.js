@@ -26,6 +26,7 @@ import { matchCandidateSituations } from '../utils/situationalPlaybookEngine.js'
 import { buildStraightTalkVerdict } from '../utils/straightTalkVerdict.js'
 import { runFullResumeRewritePass } from '../agents/resume/synthesis/fullResumeRewrite.js'
 import { runResumeQaCritic } from '../agents/resume/validation/resumeQaCritic.js'
+import { isConcreteTechSkill } from '../agents/resume/market/dynamicSkillExtractor.js'
 
 export function safeParseJson(rawContent) {
   if (!rawContent || typeof rawContent !== 'string') return null
@@ -180,6 +181,9 @@ export const ATLAS_SCHEMA_KEYS = [
   'roadmap',
   'recommended_tools',
   'coach_intervention',
+  'targetFitVerdict',
+  'seniorityToneAudit',
+  'whatToTrim',
 ]
 
 export const ATLAS_ARRAY_SECTIONS = ['roadmap', 'critical_issues', 'rejection_factors', 'recommended_tools']
@@ -901,6 +905,21 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
       "action": "Market positioning optimization",
       "impact": "Inbound recruiter conversion"
     }
+  ],
+  "targetFitVerdict": {
+    "fitLevel": "strong_fit | bridge_needed | pivot_stretch",
+    "summary": "1-2 honest sentences comparing actual resume roles/evidence against target role",
+    "bridgeRoles": ["1-2 realistic intermediate roles if pivot_stretch/bridge_needed, else []"]
+  },
+  "seniorityToneAudit": {
+    "toneMatch": "aligned | under_leveled | over_claimed",
+    "summary": "1 concise sentence on whether bullet verbs/scope match target seniority",
+    "weakOwnershipExamples": [
+      { "quote": "exact short quote from resume bullet", "issue": "why it under-levels or over-claims scope" }
+    ]
+  },
+  "whatToTrim": [
+    { "item": "specific outdated role, coursework, or skill clutter from THIS resume", "reason": "why cutting/shrinking it improves 6-second scan" }
   ]
 }`
 
@@ -996,6 +1015,11 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
     recruiterSeo,
     optimizedHeadlines: headlines,
     thoughtLeadership,
+    targetFitVerdict: parsed?.targetFitVerdict || parsed?.target_fit_verdict || null,
+    seniorityToneAudit: parsed?.seniorityToneAudit || parsed?.seniority_tone_audit || null,
+    whatToTrim: Array.isArray(parsed?.whatToTrim)
+      ? parsed.whatToTrim
+      : (Array.isArray(parsed?.what_to_trim) ? parsed.what_to_trim : []),
     telemetry: {
       singlePassLatencyMs: durationMs,
       latencyMs: durationMs,
@@ -1140,7 +1164,11 @@ export async function generateReportBundle(params = {}, options = {}) {
       answers,
       resumeJson,
       verifiedSkills: triage?.verifiedSkills || [],
-      missingSkills: params.missingSkills || triage?.clustering?.missingSkills || triage?.missingSkills || [],
+      missingSkills: (freshKeywordAlignment?.missingCoreSkills?.length
+        ? freshKeywordAlignment.missingCoreSkills
+        : freshKeywordAlignment?.missingSupportingSkills) || params.missingSkills || [],
+      missingCoreSkills: freshKeywordAlignment?.missingCoreSkills || [],
+      missingSupportingSkills: freshKeywordAlignment?.missingSupportingSkills || [],
       skillsOnlyUnverified:
         params.resumeAgent?.dashboard?.keywordAlignment?.skillsOnlyUnverified ||
         params.resumeAgent?.keywordAlignment?.skillsOnlyUnverified ||
@@ -1303,11 +1331,20 @@ export async function generateReportBundle(params = {}, options = {}) {
       report.resume_agent.humanRecruiterDiagnosis = freshFullRewrite.humanRecruiterDiagnosis
     }
     const woven = Array.from(new Set(
-      mappedFreshBullets.flatMap((b) => b.addedKeywords || []).map((k) => String(k || '').trim()).filter(Boolean)
+      mappedFreshBullets
+        .flatMap((b) => b.addedKeywords || [])
+        .map((k) => String(k || '').trim())
+        .filter((k) => Boolean(k) && isConcreteTechSkill(k))
     ))
-    if (woven.length > 0 && freshKeywordAlignment) {
+    if (freshKeywordAlignment) {
       freshKeywordAlignment.wovenKeywords = woven
     }
+  }
+
+  // Persist resolved specialization onto report & resume_agent
+  report.effectiveSpecialization = effectiveSpecialization || null
+  if (report.resume_agent) {
+    report.resume_agent.effectiveSpecialization = effectiveSpecialization || null
   }
 
   // CRITICAL: Even when params.precomputedResumeAgent is reused, ALWAYS update keywordAlignment

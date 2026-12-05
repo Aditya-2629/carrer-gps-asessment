@@ -426,6 +426,8 @@ export async function runFullResumeRewritePass({
         section: b.section || meta.section || 'experience',
         roleTitle: b.roleTitle || meta.roleTitle || targetRole,
         company: b.company || meta.company || '',
+        dates: b.dates || meta.dates || '',
+        isCurrentRole: Boolean(b.isCurrentRole ?? meta.isCurrentRole),
         original,
         rewritten,
         isNewAdded,
@@ -599,6 +601,11 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       formatSkillTitleCase(normalizeAtsPunctuation(String(s || '')).trim())
         .replace(/\bAs-Is\/to-Be\b/gi, 'As-Is/To-Be')
 
+    const GENERIC_SKILL_SUFFIXES = new Set([
+      'awareness', 'fundamentals', 'basics', 'concepts', 'methodology', 'methodologies',
+      'principles', 'knowledge', 'proficiency', 'skills', 'tools', 'practices', 'experience',
+    ])
+
     const dedupeCaseInsensitive = (list = []) => {
       const seen = new Set()
       const out = []
@@ -609,7 +616,16 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         seen.add(key)
         out.push(clean)
       }
-      return out
+      // Remove near-identical suffix variants within the same category (e.g. "HIPAA Awareness" when "HIPAA" exists)
+      const lowerSet = new Set(out.map((s) => s.toLowerCase()))
+      return out.filter((sk) => {
+        const words = sk.split(/\s+/)
+        if (words.length >= 2 && GENERIC_SKILL_SUFFIXES.has(words[words.length - 1].toLowerCase())) {
+          const base = words.slice(0, -1).join(' ').toLowerCase()
+          if (lowerSet.has(base)) return false
+        }
+        return true
+      })
     }
 
     let normalizedCategorizedSkills = parsed.categorizedSkills && typeof parsed.categorizedSkills === 'object'

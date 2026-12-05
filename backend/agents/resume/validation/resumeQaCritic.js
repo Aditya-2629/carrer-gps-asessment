@@ -95,6 +95,10 @@ const PRESENT_TO_PAST_OPENERS = {
   escalate: 'Escalated',
 }
 const PAST_TO_PRESENT_VERBS = new Set(Object.values(PRESENT_TO_PAST_OPENERS).map((v) => v.toLowerCase()))
+const PAST_TO_PRESENT_OPENERS = Object.fromEntries([
+  ...Object.entries(PRESENT_TO_PAST_OPENERS).map(([pres, past]) => [past.toLowerCase(), pres.charAt(0).toUpperCase() + pres.slice(1)]),
+  ['prototyped', 'Prototype'],
+])
 
 export function applyDeterministicQaSweep({ summary = '', bullets = [], verifiedYoe = '' } = {}) {
   const issuesFixed = []
@@ -200,7 +204,7 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
     }
   })
 
-  // Unify mixed past/present openers across bullets in the same role (especially isCurrentRole=true)
+  // Enforce uniform present tense for current roles (... – Present) and uniform past tense for ended roles
   const roleGroups = new Map()
   for (const b of fixedBullets) {
     if (!b || typeof b !== 'object' || b.section === 'projects') continue
@@ -210,26 +214,23 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
   }
   for (const group of roleGroups.values()) {
     const getText = (b) => String(b.rewrittenText ?? b.rewritten ?? b.readyToUseRewrite ?? '').trim()
-    const hasPastOpener = group.some((b) => {
-      const m = getText(b).match(/^([A-Za-z]+)\b/)
-      return m && PAST_TO_PRESENT_VERBS.has(m[1].toLowerCase())
-    })
-    const hasPresentOpener = group.some((b) => {
-      const m = getText(b).match(/^([A-Za-z]+)\b/)
-      return m && Boolean(PRESENT_TO_PAST_OPENERS[m[1].toLowerCase()])
-    })
-    if (hasPastOpener && hasPresentOpener) {
-      for (const b of group) {
-        const txt = getText(b)
-        const m = txt.match(/^([A-Za-z]+)\b(.*)$/s)
-        if (m && PRESENT_TO_PAST_OPENERS[m[1].toLowerCase()]) {
-          const pastOpener = PRESENT_TO_PAST_OPENERS[m[1].toLowerCase()]
-          const unified = `${pastOpener}${m[2]}`
-          if (b.rewrittenText !== undefined) b.rewrittenText = unified
-          if (b.rewritten !== undefined) b.rewritten = unified
-          if (b.readyToUseRewrite !== undefined) b.readyToUseRewrite = unified
-          issuesFixed.push(`${b.bulletId || 'role'}: unified role opener (${m[1]} -> ${pastOpener})`)
-        }
+    const isCurrent = group.some(
+      (b) => Boolean(b.isCurrentRole) || /\b(?:present|current|now)\b/i.test(String(b.dates || ''))
+    )
+    for (const b of group) {
+      const txt = getText(b)
+      const m = txt.match(/^([A-Za-z]+)\b(.*)$/s)
+      if (!m) continue
+      const openerLow = m[1].toLowerCase()
+      const targetOpener = isCurrent
+        ? PAST_TO_PRESENT_OPENERS[openerLow]
+        : PRESENT_TO_PAST_OPENERS[openerLow]
+      if (targetOpener && targetOpener !== m[1]) {
+        const unified = `${targetOpener}${m[2]}`
+        if (b.rewrittenText !== undefined) b.rewrittenText = unified
+        if (b.rewritten !== undefined) b.rewritten = unified
+        if (b.readyToUseRewrite !== undefined) b.readyToUseRewrite = unified
+        issuesFixed.push(`${b.bulletId || 'role'}: enforced ${isCurrent ? 'present' : 'past'} tense (${m[1]} -> ${targetOpener})`)
       }
     }
   }

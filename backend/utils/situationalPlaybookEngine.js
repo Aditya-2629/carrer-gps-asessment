@@ -1304,7 +1304,7 @@ function buildDynamicPriorityActions({
   const secondTool = domain.primaryTools?.[1] || 'Cloud Services';
   const missingText = (missingSkills && missingSkills.length > 0)
     ? missingSkills.slice(0, 3).join(', ')
-    : `${topTool}, ${secondTool}`;
+    : '';
 
   if (phaseKey === 'Phase 1') {
     return [

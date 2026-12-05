@@ -10,7 +10,7 @@ import { getFriendlyErrorMessage } from './errorMessages'
 
 let isCurrentlyGenerating = false
 
-async function resolveSafeAvatarDataUri(url) {
+async function resolveSafeImageDataUri(url, size = 96) {
   if (!url || typeof url !== 'string') return null
   if (/^data:image\/(png|jpeg|jpg);base64,/i.test(url)) return url
   if (!/^https?:\/\//i.test(url)) return null
@@ -23,13 +23,14 @@ async function resolveSafeAvatarDataUri(url) {
     const blob = await res.blob()
     const bitmap = await createImageBitmap(blob)
     const canvas = document.createElement('canvas')
-    canvas.width = 96
-    canvas.height = 96
+    canvas.width = size
+    canvas.height = size
     const ctx = canvas.getContext('2d')
     if (!ctx) return null
-    ctx.drawImage(bitmap, 0, 0, 96, 96)
+    ctx.drawImage(bitmap, 0, 0, size, size)
     return canvas.toDataURL('image/png')
-  } catch {
+  } catch (assetErr) {
+    console.warn('[PDF] Skipping unreachable/CORS-blocked image asset:', url, assetErr?.message || assetErr)
     return null
   }
 }
@@ -93,14 +94,38 @@ export async function downloadFullVisualReport(
       baseReportData?.linkedin_activity_data?.profilePic ||
       baseReportData?.linkedin_activity_data?.avatarUrl ||
       null
-    const resolvedLinkedinPhotoDataUri = await resolveSafeAvatarDataUri(rawAvatarUrl)
+    const resolvedLinkedinPhotoDataUri = await resolveSafeImageDataUri(rawAvatarUrl, 96)
 
-    const finalReportData = resolvedLinkedinPhotoDataUri
-      ? { ...baseReportData, resolvedLinkedinPhotoDataUri }
-      : baseReportData
+    // Pre-resolve any remote socialLinksConfig customLogoUrl so unreachable/CORS assets never fail pdf().toBlob()
+    let safeSocialLinksConfig = baseReportData?.socialLinksConfig || null
+    if (Array.isArray(safeSocialLinksConfig)) {
+      safeSocialLinksConfig = await Promise.all(
+        safeSocialLinksConfig.map(async (item) => {
+          if (!item || typeof item !== 'object' || !item.customLogoUrl) return item
+          const resolvedLogo = await resolveSafeImageDataUri(item.customLogoUrl, 48)
+          return { ...item, customLogoUrl: resolvedLogo || null }
+        })
+      )
+    }
+
+    const finalReportData = {
+      ...baseReportData,
+      ...(resolvedLinkedinPhotoDataUri ? { resolvedLinkedinPhotoDataUri } : {}),
+      ...(safeSocialLinksConfig ? { socialLinksConfig: safeSocialLinksConfig } : {}),
+    }
 
     const element = React.createElement(CareerReportPdf, { reportData: finalReportData })
-    const blob = await pdf(element).toBlob()
+    let blob
+    try {
+      blob = await pdf(element).toBlob()
+    } catch (pdfErr) {
+      console.error('[PDF] @react-pdf/renderer toBlob failed:', pdfErr)
+      throw new Error(
+        /failed to fetch|network/i.test(pdfErr?.message || '')
+          ? 'Could not load a PDF image asset. Please try again.'
+          : (pdfErr?.message || 'Failed to generate Career GPS PDF.')
+      )
+    }
 
     // Trigger instant browser download
     const url = URL.createObjectURL(blob)
@@ -119,7 +144,11 @@ export async function downloadFullVisualReport(
     return true
   } catch (err) {
     console.error('Failed to generate Career GPS PDF:', err)
-    showToast(getFriendlyErrorMessage(err, 'Failed to generate Career GPS PDF.'), 'error')
+    const errMsg = String(err?.message || '')
+    const friendly = /failed to fetch|network error/i.test(errMsg)
+      ? 'Could not load a PDF asset while rendering your report. Please try again.'
+      : getFriendlyErrorMessage(err, 'Failed to generate Career GPS PDF.')
+    showToast(friendly, 'error')
     return false
   } finally {
     isCurrentlyGenerating = false
