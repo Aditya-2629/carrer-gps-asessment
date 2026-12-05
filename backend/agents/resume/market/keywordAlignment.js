@@ -981,8 +981,13 @@ export function computeKeywordAlignment({
     if (!isJdProvided && candidateDomain && candidateDomain !== 'general') {
       const UNIVERSAL_ROLE_TOOLS = new Set([
         'sql', 'python', 'power bi', 'tableau', 'excel', 'etl', 'etl / elt', 'git',
-        'aws', 'azure', 'gcp', 'docker', 'jira', 'agile', 'scrum', 'confluence',
+        'aws', 'azure', 'gcp', 'google cloud', 'docker', 'kubernetes', 'jira', 'agile', 'scrum', 'confluence',
         'data visualization', 'data modeling', 'data warehousing', 'reporting', 'kpi',
+        'pytorch', 'tensorflow', 'scikit-learn', 'sklearn', 'mlops', 'snowflake', 'dbt',
+        'langchain', 'airflow', 'databricks', 'bigquery', 'spark', 'pyspark', 'apache spark',
+        'fastapi', 'ci/cd', 'terraform', 'looker', 'postgresql', 'mysql', 'mongodb', 'redis', 'kafka',
+        'rag', 'llm', 'llms', 'nlp', 'machine learning', 'deep learning', 'statistics', 'a/b testing',
+        'pandas', 'numpy', 'scipy', 'rest api', 'apis',
       ])
 
       const domainSkillsMap = (marketProfile.domainSkills && Object.keys(marketProfile.domainSkills).length > 0)
@@ -1069,11 +1074,18 @@ export function computeKeywordAlignment({
           }
         }
 
-        // Strictly exclude skills whose primary domain belongs to an unrelated cluster
+        // Only exclude conflicting regulated/niche vertical skills (healthcare/fintech/hr-workday) — NEVER delete universal role skills
+        const REGULATED_OR_NICHE_VERTICALS = new Set(['healthcare', 'fintech', 'hr-workday'])
+        const NICHE_VERTICAL_SKILL_RE = /\b(?:medicaid|medicare|hipaa|edi(?:\s*x?12|\s*83[57])?|x12|hl7|fhir|prior\s+authorization|claims\s+adjudication|provider\s+billing|revenue\s+cycle|icd-?10|cpt|ehr|emr|epic|cerner|pci-?dss|kyc|aml|gaap|ifrs|financial\s+reconciliation|workday|hris)\b/i
         for (const [skLow] of Array.from(marketSkillsMap.entries())) {
           if (UNIVERSAL_ROLE_TOOLS.has(skLow) || inCandDomainSet.has(skLow)) continue
           const prim = primaryDomainBySkill.get(skLow)
-          if (prim && prim.domain !== 'general' && prim.domain !== candidateDomain) {
+          if (
+            prim &&
+            REGULATED_OR_NICHE_VERTICALS.has(prim.domain) &&
+            prim.domain !== candidateDomain &&
+            NICHE_VERTICAL_SKILL_RE.test(skLow)
+          ) {
             marketSkillsMap.delete(skLow)
           }
         }
