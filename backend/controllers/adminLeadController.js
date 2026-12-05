@@ -70,6 +70,21 @@ async function aggregateCostByUserIds(userIds = []) {
   return { totalMap, openrouterMap, breakdownMap }
 }
 
+const LEAD_USER_SELECT = [
+  'email', 'isVerified', 'createdAt', 'resumeName', 'linkedinUrl',
+  'answers.name', 'answers.targetRole', 'answers.leadPipeline',
+  'reportUnlocked', 'unlockedAt', 'deliveredAt', 'callBooked', 'callBookedAt',
+  'pipelineStage', 'adminNotes', 'followUpDate',
+  'totalCostUsd', 'totalCostInr', 'costBreakdown',
+  'aiReport.career_health_score', 'aiReport.score', 'aiReport.heroScore', 'aiReport.gps_score', 'aiReport.primary_bottleneck',
+  'aiReport.resume_agent.dashboard.score', 'aiReport.resume_agent.candidateSnapshot',
+  'aiReport.resume_agent.keywordAlignment.missingKeywords', 'aiReport.resume_agent.keywordAlignment.missingFromResume', 'aiReport.resume_agent.keywordAlignment.missingHardSkills',
+  'aiReport.resume_agent.keywordAlignment.matchedKeywords', 'aiReport.resume_agent.keywordAlignment.matchedSkills',
+  'aiReport.resume_json.target_role', 'aiReport.resume_json.candidate',
+  'aiReport.linkedin_agent.score', 'aiReport.linkedin_agent.crossAudit.discrepancies', 'aiReport.linkedin_agent.discrepancyReport.discrepancies',
+  'resumeJson.target_role', 'resumeJson.name', 'resumeJson.candidate',
+].join(' ')
+
 // ─── Helper: Calculate Intent Score & Lead Metadata ─────────────────────────
 
 export function calculateLeadMetrics(user) {
@@ -166,7 +181,7 @@ export function calculateLeadMetrics(user) {
 
   // 4. Verification & Asset complete
   if (user.isVerified) intentScore += 5
-  if (user.resumeData) intentScore += 5
+  if (user.resumeName || user.resumeData) intentScore += 5
 
   intentScore = Math.min(99, Math.max(15, Math.round(intentScore)))
 
@@ -233,8 +248,8 @@ export function calculateLeadMetrics(user) {
     adminNotes: leadNotes,
     leadNotes,
     lastContactedAt,
-    hasResume: Boolean(user.resumeData),
-    hasReport: Boolean(user.aiReport),
+    hasResume: Boolean(user.resumeName || user.resumeData),
+    hasReport: Boolean(user.aiReport && (user.aiReport.career_health_score || user.aiReport.score || user.aiReport.resume_agent)),
     linkedinUrl: user.linkedinUrl || candidate.linkedin || null,
     pitches: {
       email: personalizedPitch,
@@ -286,42 +301,49 @@ export async function listLeads(req, res) {
       }
     }
 
-    // Fetch matching users
-    const allMatchingUsers = await User.find(query)
-      .select('email isVerified createdAt resumeName resumeData linkedinUrl answers aiReport resumeJson reportUnlocked unlockedAt deliveredAt callBooked callBookedAt pipelineStage adminNotes followUpDate totalCostUsd totalCostInr costBreakdown')
-      .lean()
+    const canPaginateInDb = (!tier || tier === 'ALL') && (sort === 'newest' || sort === 'oldest')
+    let total = 0
+    let paginatedLeads = []
+    let userCostMap = new Map()
+    let userBreakdownMap = new Map()
 
-    const userCostMap = new Map(allMatchingUsers.map((u) => [String(u._id), Number(u.totalCostUsd || 0)]))
-    const userBreakdownMap = new Map(allMatchingUsers.map((u) => [String(u._id), u.costBreakdown || {}]))
+    if (canPaginateInDb) {
+      const sortSpec = { createdAt: sort === 'oldest' ? 1 : -1 }
+      const [countRes, pageUsers] = await Promise.all([
+        User.countDocuments(query),
+        User.find(query)
+          .select(LEAD_USER_SELECT)
+          .sort(sortSpec)
+          .skip((page - 1) * limit)
+          .limit(limit)
+          .lean(),
+      ])
+      total = countRes
+      userCostMap = new Map(pageUsers.map((u) => [String(u._id), Number(u.totalCostUsd || 0)]))
+      userBreakdownMap = new Map(pageUsers.map((u) => [String(u._id), u.costBreakdown || {}]))
+      paginatedLeads = pageUsers.map(calculateLeadMetrics)
+    } else {
+      const allMatchingUsers = await User.find(query)
+        .select(LEAD_USER_SELECT)
+        .lean()
 
-    // Transform and calculate metrics
-    let computedLeads = allMatchingUsers.map(calculateLeadMetrics)
+      userCostMap = new Map(allMatchingUsers.map((u) => [String(u._id), Number(u.totalCostUsd || 0)]))
+      userBreakdownMap = new Map(allMatchingUsers.map((u) => [String(u._id), u.costBreakdown || {}]))
 
-    // Tier filtering (COACHING_HOT vs RECRUITER_READY)
-    if (tier && tier !== 'ALL') {
-      computedLeads = computedLeads.filter((lead) => lead.leadTier === tier)
+      let computedLeads = allMatchingUsers.map(calculateLeadMetrics)
+      if (tier && tier !== 'ALL') {
+        computedLeads = computedLeads.filter((lead) => lead.leadTier === tier)
+      }
+      computedLeads.sort((a, b) => {
+        if (sort === 'intent_desc') return (b.intentScore || 0) - (a.intentScore || 0)
+        if (sort === 'score_asc') return (a.overallScore || 0) - (b.overallScore || 0)
+        if (sort === 'score_desc') return (b.overallScore || 0) - (a.overallScore || 0)
+        if (sort === 'oldest') return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      })
+      total = computedLeads.length
+      paginatedLeads = computedLeads.slice((page - 1) * limit, page * limit)
     }
-
-    // Sorting
-    computedLeads.sort((a, b) => {
-      if (sort === 'intent_desc') {
-        return (b.intentScore || 0) - (a.intentScore || 0)
-      }
-      if (sort === 'score_asc') {
-        return (a.overallScore || 0) - (b.overallScore || 0)
-      }
-      if (sort === 'score_desc') {
-        return (b.overallScore || 0) - (a.overallScore || 0)
-      }
-      if (sort === 'oldest') {
-        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-      }
-      // default: newest
-      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    })
-
-    const total = computedLeads.length
-    const paginatedLeads = computedLeads.slice((page - 1) * limit, page * limit)
     const [{ totalMap: costMap, openrouterMap, breakdownMap }, fx] = await Promise.all([
       aggregateCostByUserIds(paginatedLeads.map((l) => l.id)),
       getEffectiveUsdToInrRate(),
@@ -367,7 +389,7 @@ export async function listLeads(req, res) {
 export async function getLeadStats(_req, res) {
   try {
     const users = await User.find({})
-      .select('email isVerified createdAt resumeName resumeData linkedinUrl answers aiReport resumeJson')
+      .select(LEAD_USER_SELECT)
       .lean()
 
     const computed = users.map(calculateLeadMetrics)
@@ -514,7 +536,7 @@ export async function deleteLead(req, res) {
 export async function exportLeadsCsv(req, res) {
   try {
     const users = await User.find({})
-      .select('email isVerified createdAt resumeName resumeData linkedinUrl answers aiReport resumeJson')
+      .select(LEAD_USER_SELECT)
       .lean()
 
     const leads = users.map(calculateLeadMetrics)

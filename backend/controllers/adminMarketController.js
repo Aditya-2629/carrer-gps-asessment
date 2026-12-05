@@ -80,11 +80,16 @@ export async function getMarketBucketDetail(req, res) {
     }
 
     let activeVersion = null
+    const includeDescriptions = req.query?.includeDescriptions === 'true'
     if (bucket.activeVersion > 0) {
-      activeVersion = await JobMarketVersion.findOne({
+      let q = JobMarketVersion.findOne({
         bucketKey,
         version: bucket.activeVersion,
-      }).lean()
+      })
+      if (!includeDescriptions) {
+        q = q.select('-jobs.description -jobs.normalizedDescription -jobs.rawText')
+      }
+      activeVersion = await q.lean()
     }
 
     const history = await getMarketVersionHistory(bucketKey, 10)
@@ -265,7 +270,9 @@ export async function getBucketSkillsTaxonomy(req, res) {
     const versionDoc = await JobMarketVersion.findOne({
       bucketKey,
       version: bucket.activeVersion,
-    }).lean()
+    })
+      .select('bucketKey version marketProfile.skills marketProfile.sampleSize')
+      .lean()
 
     const rawSkills = versionDoc?.marketProfile?.skills || []
     const sampleSize = versionDoc?.marketProfile?.sampleSize || versionDoc?.jobs?.length || 0
