@@ -14,6 +14,7 @@ import {
   MapPin,
   Flag,
 } from '@phosphor-icons/react'
+import { resolveTopPriorities } from '../../lib/reportMetrics'
 
 function safeText(val, fallback = '') {
   if (!val) return fallback
@@ -139,17 +140,12 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
     description: 'Submitting through standard Easy Apply boards produces low ATS conversion compared to direct recruiter outreach or referrals.',
   }
 
-  // Top 3 Prioritized Actions
-  const topActions = (Array.isArray(reportData?.priority_actions) && reportData.priority_actions.length > 0)
-    ? reportData.priority_actions.slice(0, 3)
-    : (Array.isArray(reportData?.priorityActions) && reportData.priorityActions.length > 0)
-    ? reportData.priorityActions.slice(0, 3)
-    : (Array.isArray(reportData?.top_actions) && reportData.top_actions.length > 0)
-    ? reportData.top_actions.slice(0, 3)
+  // Top 3 Prioritized Actions (shared with PDF via resolveTopPriorities)
+  const sharedPriorities = resolveTopPriorities(reportData)
+  const topActions = sharedPriorities.length > 0
+    ? sharedPriorities
     : (Array.isArray(reportData?.topActions) && reportData.topActions.length > 0)
     ? reportData.topActions.slice(0, 3)
-    : (Array.isArray(reportData?.action_plan?.priorityActions) && reportData.action_plan.priorityActions.length > 0)
-    ? reportData.action_plan.priorityActions.slice(0, 3)
     : (isPhase2Healthy
         ? [
             {

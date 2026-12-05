@@ -227,8 +227,17 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
       baseAudit = rawSectionAudit
     } else {
       const grades = dashboard?.grades || {}
-      const quantBullets = resolvedBullets.filter((b) => b.hasQuantifier || b.status === 'pass' || (typeof b.impactScore === 'number' && b.impactScore >= 75)).length
-      const totalBullets = resolvedBullets.length
+      const canon = resumeAgent?.canonicalResume || reportData?.resume_json || reportData?.resumeJson || {}
+      const canonBullets = [
+        ...(Array.isArray(canon.experiences || canon.experience) ? (canon.experiences || canon.experience) : []).flatMap((e) => e?.bullets || []),
+        ...(Array.isArray(canon.projects) ? canon.projects : []).flatMap((p) => p?.bullets || []),
+      ]
+        .map((b) => (typeof b === 'string' ? b : b?.text || b?.original || ''))
+        .filter(Boolean)
+      const totalBullets = resolvedBullets.length > 0 ? resolvedBullets.length : canonBullets.length
+      const quantBullets = resolvedBullets.length > 0
+        ? resolvedBullets.filter((b) => b.hasQuantifier || b.status === 'pass' || (typeof b.impactScore === 'number' && b.impactScore >= 75)).length
+        : canonBullets.filter((t) => /\d/.test(t)).length
       const kwScore = dashboard?.keywordAlignment?.score || 72
       const impactScore = grades?.impact?.score || 65
       const atsScore = grades?.ats_readability?.score || 85

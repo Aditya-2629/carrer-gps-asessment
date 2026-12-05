@@ -24,7 +24,7 @@ import {
 import craftureLogo from '../../assets/images/crafture-logo.jpg'
 import pdfHeroBanner from '../../assets/images/pdf-hero-banner.png'
 import pdfCtaBanner from '../../assets/images/pdf-cta-banner.jpg'
-import { getCareerHealthAxes, resolveFourPillars } from '../../lib/reportMetrics'
+import { getCareerHealthAxes, resolveFourPillars, resolveTopPriorities } from '../../lib/reportMetrics'
 
 // Disable automatic hyphenation across the entire document to avoid awkward "En-gineer" splits
 Font.registerHyphenationCallback((word) => [word])
@@ -644,15 +644,10 @@ export default function CareerReportPdf({ reportData = {} }) {
     .map((p) => p[0]?.toUpperCase() || '')
     .join('') || 'C'
 
-  // Top 3 Prioritized Actions
-  const priorityActions = Array.isArray(reportData?.top_priorities) && reportData.top_priorities.length > 0
-    ? reportData.top_priorities.slice(0, 3)
-    : Array.isArray(reportData?.priority_actions) && reportData.priority_actions.length > 0
-    ? reportData.priority_actions.slice(0, 3)
-    : Array.isArray(reportData?.action_plan?.priorityActions) && reportData.action_plan.priorityActions.length > 0
-    ? reportData.action_plan.priorityActions.slice(0, 3)
-    : Array.isArray(reportData?.resume_agent?.priorityActions) && reportData.resume_agent.priorityActions.length > 0
-    ? reportData.resume_agent.priorityActions.slice(0, 3)
+  // Top 3 Prioritized Actions (shared with Web Report via resolveTopPriorities)
+  const resolvedPriorities = resolveTopPriorities(reportData)
+  const priorityActions = resolvedPriorities.length > 0
+    ? resolvedPriorities
     : [
         { priority: 1, title: 'Quantify Experience Bullets', action: 'Restructure top achievement bullets using STAR Method with hard metrics.', reason: 'Increases recruiter scan velocity and interview conversion.' },
         { priority: 2, title: 'Align Technical Keywords to Market', action: 'Incorporate verified domain tools into both Experience and Skills clusters.', reason: 'Matches recruiter Boolean search strings and ATS filters.' },

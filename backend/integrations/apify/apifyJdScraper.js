@@ -125,8 +125,8 @@ export function buildHarvestActorInput({ role, specialization = 'general', locat
 export function filterJdsBySeniority(jds = [], experienceBucket = '3-5') {
   if (!Array.isArray(jds) || jds.length === 0) return []
 
-  const seniorRejectRegex = /\b(intern|internship|co-op|coop|student|trainee|apprentice|entry[\s-]level|junior|new\s+grad|university\s+graduate)\b/i
-  const midRejectRegex = /\b(intern|internship|co-op|coop|student|trainee|apprentice|entry[\s-]level|junior|new\s+grad|university\s+graduate)\b/i
+  const seniorRejectRegex = /\b(intern|internship|co-op|coop|student|trainee|apprentice|entry[\s-]level|junior|jr\.?|new\s+grad|university\s+graduate)\b/i
+  const midRejectRegex = /\b(intern|internship|co-op|coop|student|trainee|apprentice|entry[\s-]level|junior|jr\.?|new\s+grad|university\s+graduate)\b/i
   const juniorRejectRegex = /\b(senior|lead|principal|staff|director|vp|head\s+of)\b/i
 
   return jds.filter((jd) => {
