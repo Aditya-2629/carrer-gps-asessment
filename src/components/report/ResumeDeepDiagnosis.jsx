@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react'
 import TeaserLockBlock from '../TeaserLockBlock'
+import { getApiBaseUrl } from '../../lib/api'
 import {
   ListChecks,
   WarningCircle,
@@ -380,7 +381,7 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
     }
     try {
       setIsDownloadingDocx(true)
-      const apiBase = import.meta.env.VITE_API_URL || (typeof window !== 'undefined' && window.location.origin.includes('localhost') ? 'http://localhost:5000/api' : '/api')
+      const apiBase = getApiBaseUrl()
       const storeUserId = useAppStore.getState().userId
       const storeEmail = useAppStore.getState().email
       const userId = reportData?.userId || reportData?._id || storeUserId || ''

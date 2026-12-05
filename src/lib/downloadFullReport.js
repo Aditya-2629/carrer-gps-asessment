@@ -72,11 +72,19 @@ export async function downloadFullVisualReport(
     const fileName = `Career_GPS_Report_${safeName || 'Candidate'}.pdf`
 
     // Dynamically load @react-pdf/renderer, CareerReportPdf, and the single-source-of-truth redactor
-    const [{ pdf }, { default: CareerReportPdf }, { redactReportForTeaser }] = await Promise.all([
-      import('@react-pdf/renderer'),
-      import('../components/pdf/CareerReportPdf.jsx'),
-      import('../../backend/utils/teaserRedactor.js'),
-    ])
+    let pdf, CareerReportPdf, redactReportForTeaser
+    try {
+      ;[{ pdf }, { default: CareerReportPdf }, { redactReportForTeaser }] = await Promise.all([
+        import('@react-pdf/renderer'),
+        import('../components/pdf/CareerReportPdf.jsx'),
+        import('../../backend/utils/teaserRedactor.js'),
+      ])
+    } catch (chunkErr) {
+      const tagged = new Error(`PDF engine failed to load: ${chunkErr?.message || 'module load error'}`)
+      tagged.isLocalPdfError = true
+      tagged.cause = chunkErr
+      throw tagged
+    }
 
     // Single-pass redaction: if already server-redacted (__teaserRedacted === true), use as-is;
     // otherwise if isTeaserLocked is true, redact ONCE here.
@@ -119,12 +127,15 @@ export async function downloadFullVisualReport(
     try {
       blob = await pdf(element).toBlob()
     } catch (pdfErr) {
-      console.error('[PDF] @react-pdf/renderer toBlob failed:', pdfErr)
-      throw new Error(
+      console.error('[downloadFullReport] @react-pdf/renderer toBlob failed:', pdfErr)
+      const wrapped = new Error(
         /failed to fetch|network/i.test(pdfErr?.message || '')
-          ? 'Could not load a PDF image asset. Please try again.'
+          ? `PDF asset fetch failed while rendering report (${pdfErr.message}).`
           : (pdfErr?.message || 'Failed to generate Career GPS PDF.')
       )
+      wrapped.isLocalPdfError = true
+      wrapped.cause = pdfErr
+      throw wrapped
     }
 
     // Trigger instant browser download
@@ -143,10 +154,13 @@ export async function downloadFullVisualReport(
     showToast('Career GPS Report downloaded successfully!', 'success')
     return true
   } catch (err) {
-    console.error('Failed to generate Career GPS PDF:', err)
+    console.error('[downloadFullReport] PDF generation failed:', err)
     const errMsg = String(err?.message || '')
-    const friendly = /failed to fetch|network error/i.test(errMsg)
-      ? 'Could not load a PDF asset while rendering your report. Please try again.'
+    const isLocalPdfOrChunk =
+      Boolean(err?.isLocalPdfError) ||
+      /failed to fetch|dynamically imported module|loading chunk|pdf|asset|react-pdf/i.test(errMsg)
+    const friendly = isLocalPdfOrChunk
+      ? (errMsg || 'Failed to generate Career GPS PDF.')
       : getFriendlyErrorMessage(err, 'Failed to generate Career GPS PDF.')
     showToast(friendly, 'error')
     return false

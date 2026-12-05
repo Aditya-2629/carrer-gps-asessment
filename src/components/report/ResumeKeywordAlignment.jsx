@@ -4,6 +4,7 @@ import TeaserLockBlock from '../TeaserLockBlock'
 import { decodeHtmlEntities } from '../../../backend/agents/assessment/assessmentAgent'
 import useAppStore, { showToast } from '../../store/useAppStore'
 import { getFriendlyErrorMessage } from '../../lib/errorMessages'
+import { getApiBaseUrl } from '../../lib/api'
 import { ShareBar } from '../share-bar'
 import { NumberRoll } from '../number-roll'
 import { CountUp } from '../motion'
@@ -158,11 +159,7 @@ export default function ResumeKeywordAlignment({
       }
 
       // Standard API fetch logic fallback
-      const apiBase =
-        import.meta.env.VITE_API_URL ||
-        (typeof window !== 'undefined' && window.location.origin.includes('localhost')
-          ? 'http://localhost:5000/api'
-          : '/api')
+      const apiBase = getApiBaseUrl()
       const storeState = useAppStore.getState?.() || {}
       const storeUserId = storeState.userId
       const storeEmail = storeState.email

@@ -11,7 +11,7 @@ import {
 import TeaserLockBlock from '../TeaserLockBlock'
 import UnlockModal from '../UnlockModal'
 import useAppStore, { PHASES, showToast } from '../../store/useAppStore'
-import { api } from '../../lib/api'
+import { api, getApiBaseUrl } from '../../lib/api'
 import { trackAnalytics, trackFunnelEvent } from '../../lib/analytics'
 import { navigateTo } from '../../lib/navigation'
 import { downloadFullVisualReport } from '../../lib/downloadFullReport'
@@ -851,7 +851,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
   useEffect(() => {
     if (!sharedReportId) return
     let isMounted = true
-    const apiBase = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
+    const apiBase = getApiBaseUrl()
 
     setIsRecovering(true)
     setSharedReportError(false)
@@ -903,7 +903,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
   useEffect(() => {
     if (sharedReportId) return
     const targetUserId = userId || storeReportData?.userId || storeReportData?._id
-    const apiBase = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
+    const apiBase = getApiBaseUrl()
 
     Promise.allSettled([
       fetch(`${apiBase}/settings/public`).then((r) => (r.ok ? r.json() : null)),
