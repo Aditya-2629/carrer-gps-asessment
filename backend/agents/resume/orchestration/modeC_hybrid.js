@@ -25,6 +25,8 @@ import { analyzeTimeline } from '../signals/timelineAnalyzer.js'
 import { ContextCompiler } from '../../../ai/context/contextCompiler.js'
 import { sanitizeSingleAddPlaceholder, cleanRewriteText, isLazySuffixAppend, buildFivePartPlaybookRewrite, isTrueQuantified, toPastTense, applyLightVerbFix, isWordForWordIdentical } from '../scoring/resumeScorecard.js'
 import { toPresentTense } from '../signals/patterns.js'
+import { runFullResumeRewritePass, hasSkillOrSynonym, normalizeAtsPunctuation } from '../synthesis/fullResumeRewrite.js'
+import { runResumeQaCritic } from '../validation/resumeQaCritic.js'
 import { synthesizeWhyItWorks } from '../../../utils/humanizeReportCopy.js'
 import { getDynamicFewShotExamples } from '../../../services/promptExampleService.js'
 import { IMPACT_POLICY_INSTRUCTIONS, normalizeMetricOpportunities, generateFallbackMetricOpportunities } from '../impact/impactContract.js'
@@ -113,47 +115,14 @@ export function generateDomainCalibratedSummary(targetRoleOrOptions, experiences
 
   const yoeFragment = yearsOfExperience ? ` with ${yearsOfExperience} of experience` : ''
   const sentence1 = `${role}${yoeFragment} specializing in ${topTools}.`
-  let sentence2 = ''
-  let sentence3 = ''
+  const sentence2 = topWin
+    ? `Delivered measurable impact${primaryCompany ? ` at ${primaryCompany}` : ''}: ${topWin.replace(/\.$/, '')}.`
+    : (primaryCompany ? `Hands-on experience across ${primaryCompany}, partnering with cross-functional teams to deliver reliable, high-quality outcomes.` : '')
+  const sentence3 = missingSkills && missingSkills.length > 0
+    ? `Focused on ${missingSkills.slice(0, 3).join(', ')} and clear stakeholder execution.`
+    : ''
 
-  if (isHealthcare) {
-    sentence2 = topWin
-      ? `Proven track record of clinical care excellence: ${topWin.replace(/\.$/, '')}.`
-      : `Demonstrated track record of delivering compassionate, high-acuity patient care, maintaining stringent clinical compliance, and optimizing patient outcomes${primaryCompany ? ` at ${primaryCompany}` : ''}.`
-    sentence3 = missingSkills && missingSkills.length > 0
-      ? `Coordinates interdisciplinary patient care with a strong focus on clinical documentation, patient safety, and utilization of ${missingSkills.slice(0, 2).join(' and ')}.`
-      : `Coordinates interdisciplinary care delivery with a strong commitment to patient safety, HIPAA regulatory adherence, and evidence-based clinical workflows.`
-  } else if (isFinance) {
-    sentence2 = topWin
-      ? `Proven track record of financial modeling impact: ${topWin.replace(/\.$/, '')}.`
-      : `Demonstrated track record of delivering rigorous financial modeling, optimizing variance analysis, and strengthening corporate reporting accuracy${primaryCompany ? ` at ${primaryCompany}` : ''}.`
-    sentence3 = missingSkills && missingSkills.length > 0
-      ? `Drives financial operational excellence with focus on GAAP compliance, budget forecasting, and integration of ${missingSkills.slice(0, 2).join(' and ')}.`
-      : `Drives financial operational excellence with strong focus on budgeting accuracy, GAAP compliance, and strategic capital allocation.`
-  } else if (isSales) {
-    sentence2 = topWin
-      ? `Proven track record of commercial quota attainment: ${topWin.replace(/\.$/, '')}.`
-      : `Demonstrated track record of exceeding revenue quotas, accelerating enterprise pipeline velocity, and negotiating high-value customer contracts${primaryCompany ? ` at ${primaryCompany}` : ''}.`
-    sentence3 = missingSkills && missingSkills.length > 0
-      ? `Drives enterprise pipeline expansion with focus on consultative discovery, customer relationship management, and deployment of ${missingSkills.slice(0, 2).join(' and ')}.`
-      : `Drives sustained commercial growth with strong focus on consultative solution selling, client relationship cultivation, and high-impact deal execution.`
-  } else if (isDataCandidate) {
-    sentence2 = topWin
-      ? `Proven track record of data analytics delivery: ${topWin.replace(/\.$/, '')}.`
-      : `Demonstrated track record of transforming raw data into high-leverage business intelligence, automating ETL pipelines, and optimizing analytical reporting${primaryCompany ? ` at ${primaryCompany}` : ''}.`
-    sentence3 = missingSkills && missingSkills.length > 0
-      ? `Drives data-informed decision-making with focus on data modeling integrity, query performance optimization, and integration of ${missingSkills.slice(0, 2).join(' and ')}.`
-      : `Drives data-informed decision-making with strong focus on data modeling integrity, query performance optimization, and cross-functional reporting.`
-  } else {
-    sentence2 = topWin
-      ? `Proven track record of engineering impact: ${topWin.replace(/\.$/, '')}.`
-      : `Demonstrated track record of delivering resilient, high-availability architecture and modernizing production software${primaryCompany ? ` at ${primaryCompany}` : ''}.`
-    sentence3 = missingSkills && missingSkills.length > 0
-      ? `Drives end-to-end technical execution with focus on scalable system performance, code quality, and integration of ${missingSkills.slice(0, 2).join(' and ')}.`
-      : `Drives end-to-end technical execution with strong focus on performance optimization, robust automated testing, and production scale.`
-  }
-
-  return `${sentence1} ${sentence2} ${sentence3}`.trim()
+  return [sentence1, sentence2, sentence3].filter(Boolean).join(' ').trim()
 }
 
 /**
@@ -281,7 +250,12 @@ export function sanitizeModeCOutput(analysis, state = {}) {
     }
   }
 
-  const verifiedYoE = state.canonicalResume?.years_of_experience || state.dossier?.timeline?.yearsOfExperience || (state.canonicalResume?.totalExperienceYears ? `${Math.floor(state.canonicalResume.totalExperienceYears)}+ years` : null)
+  const parsedYoeVal = Number(state.canonicalResume?.totalExperienceYears)
+  const verifiedYoE =
+    (Number.isFinite(parsedYoeVal) && parsedYoeVal > 0 ? `${Math.floor(parsedYoeVal)}+ years` : null) ||
+    state.canonicalResume?.years_of_experience ||
+    state.dossier?.timeline?.yearsOfExperience ||
+    null
   if (verifiedYoE) {
     if (!analysis.candidateSnapshot.yearsOfExperience) {
       analysis.candidateSnapshot.yearsOfExperience = verifiedYoE
@@ -505,20 +479,33 @@ export function sanitizeModeCOutput(analysis, state = {}) {
   const experiences = state.canonicalResume?.experience || state.canonicalResume?.experiences || analysis.candidateSnapshot?.experiences || []
   const missingSkills = state.dossier?.targetJdOverlap?.unverifiedSkills || []
 
+  const canonicalSummaryText = typeof state.canonicalResume?.summary === 'string'
+    ? state.canonicalResume.summary.trim()
+    : (state.canonicalResume?.summary?.text || '').trim()
+
   if (!analysis.summaryOptimization || typeof analysis.summaryOptimization !== 'object') {
     analysis.summaryOptimization = {
-      status: 'missing',
-      currentSummary: 'No Professional Summary section found on resume',
-      diagnosis: `Your resume currently lacks a tailored executive summary for ${targetRole}, forcing recruiters to scan fragmented bullets to deduce your seniority and operational scope.`,
-      rewrittenSummary: generateDomainCalibratedSummary({ targetRole, experiences, skillsList, missingSkills, yearsOfExperience: verifiedYoE }),
+      status: canonicalSummaryText ? 'needs_rewrite' : 'missing',
+      originalSummary: canonicalSummaryText || 'No Professional Summary section found on resume',
+      currentSummary: canonicalSummaryText || 'No Professional Summary section found on resume',
+      diagnosis: canonicalSummaryText
+        ? `Your summary can be tightened around ${targetRole} impact and ${verifiedYoE || 'your'} experience.`
+        : `Your resume currently lacks a tailored executive summary for ${targetRole}, forcing recruiters to scan fragmented bullets to deduce your seniority and operational scope.`,
+      rewrittenSummary: generateDomainCalibratedSummary({ targetRole, experiences, skillsList, missingSkills, currentSummary: canonicalSummaryText, yearsOfExperience: verifiedYoE }),
     }
   } else {
     const sOpt = analysis.summaryOptimization
     if (!sOpt.status || !['missing', 'needs_rewrite', 'strong'].includes(sOpt.status)) {
       sOpt.status = sOpt.currentSummary && !sOpt.currentSummary.includes('No Professional Summary') ? 'needs_rewrite' : 'missing'
     }
-    if (!sOpt.currentSummary) {
-      sOpt.currentSummary = state.canonicalResume?.summary || 'No Professional Summary section found on resume'
+    if (!sOpt.currentSummary || /no professional summary/i.test(sOpt.currentSummary)) {
+      const canonicalSum = typeof state.canonicalResume?.summary === 'string'
+        ? state.canonicalResume.summary
+        : (state.canonicalResume?.summary?.text || '')
+      sOpt.currentSummary = canonicalSum.trim() || 'No Professional Summary section found on resume'
+    }
+    if (!sOpt.originalSummary) {
+      sOpt.originalSummary = sOpt.currentSummary
     }
     if (!sOpt.diagnosis) {
       sOpt.diagnosis = `A compelling summary immediately hooks hiring managers within the first 6 seconds, framing your target role and core specializations.`
@@ -528,8 +515,8 @@ export function sanitizeModeCOutput(analysis, state = {}) {
     if (!sOpt.rewrittenSummary || typeof sOpt.rewrittenSummary !== 'string' || sOpt.rewrittenSummary.trim().length === 0) {
       sOpt.rewrittenSummary = generateDomainCalibratedSummary({ targetRole, experiences, skillsList, missingSkills, currentSummary: sOpt.currentSummary, yearsOfExperience: verifiedYoE })
     }
-    if (sOpt.rewrittenSummary && verifiedYoE && verifiedYoE !== '5+ years') {
-      sOpt.rewrittenSummary = sOpt.rewrittenSummary.replace(/\b5\+\s*years\b/gi, verifiedYoE)
+    if (sOpt.rewrittenSummary && verifiedYoE) {
+      sOpt.rewrittenSummary = sOpt.rewrittenSummary.replace(/\b\d+\+?\s*years?\b/gi, verifiedYoE)
     }
     if (sOpt.rewrittenSummary && typeof sOpt.rewrittenSummary === 'string') {
       const sourceTokens = buildSourceFactTokens(state.canonicalResume)
@@ -1083,7 +1070,11 @@ export function normalizeVerbLemma(word) {
   }
   if (clean.endsWith('ed') && clean.length > 4) {
     let stem = clean.slice(0, -2)
-    if (stem[stem.length - 1] === stem[stem.length - 2]) stem = stem.slice(0, -1)
+    if (stem[stem.length - 1] === stem[stem.length - 2]) {
+      stem = stem.slice(0, -1)
+    } else if (/(?:at|iz|is|ur|duc|grad|plac|par|min|solv|lin|fin|defin|measur|stor|shar|car|serv|observ|preserv|achiev|improv|prov|mov|remov|receiv|believ|relat|updat|validat|integrat|eliminat|evaluat|facilitat|reconcil|consolidat|coordinat|investigat|examin|replac|compar)$/i.test(stem)) {
+      stem = stem + 'e'
+    }
     return stem
   }
   if (clean.endsWith('es') && clean.length > 4) {
@@ -1757,7 +1748,246 @@ export async function executeModeC({
         }
       }
 
-      if (unrewrittenBullets.length > 0) {
+      // Run Dedicated Dynamic Full-Resume LLM Rewrite Pass unconditionally as the SINGLE authoritative rewrite source
+      let fullRwSucceeded = false
+      const syncAuditAndUpgradesFromRewrites = (rewritesList = []) => {
+        const byId = new Map(
+          (Array.isArray(rewritesList) ? rewritesList : [])
+            .filter((r) => r?.bulletId)
+            .map((r) => [r.bulletId, r])
+        )
+        const patchEntry = (entry) => {
+          if (!entry || !entry.bulletId) return entry
+          const rw = byId.get(entry.bulletId)
+          if (!rw) return entry
+          const rwText = rw.rewrittenText || rw.readyToUseRewrite || rw.rewritten || entry.rewrittenText || ''
+          return {
+            ...entry,
+            rewrittenText: rwText,
+            readyToUseRewrite: rwText,
+            rewritten: rwText,
+            addedMetrics: Array.isArray(rw.addedMetrics) ? rw.addedMetrics : (entry.addedMetrics || []),
+            addedKeywords: Array.isArray(rw.addedKeywords) ? rw.addedKeywords : (entry.addedKeywords || []),
+            focusNote: rw.focusNote || entry.focusNote || '',
+            whyItWorks: rw.whyItWorks || entry.whyItWorks || '',
+          }
+        }
+        if (Array.isArray(parsedForValidation.bulletUpgrades)) {
+          parsedForValidation.bulletUpgrades = parsedForValidation.bulletUpgrades.map(patchEntry)
+        }
+        if (Array.isArray(parsedForValidation.bulletAudit)) {
+          parsedForValidation.bulletAudit = parsedForValidation.bulletAudit.map(patchEntry)
+        }
+        if (Array.isArray(parsedForValidation.bulletEvaluations)) {
+          parsedForValidation.bulletEvaluations = parsedForValidation.bulletEvaluations.map(patchEntry)
+        }
+      }
+
+      try {
+        const verifiedYoeStr = state.canonicalResume?.totalExperienceYears
+          ? `${Math.floor(Number(state.canonicalResume.totalExperienceYears))}+ years`
+          : '5+ years'
+        const skillsToProve = Array.isArray(state.keywordAlignment?.skillsOnlyUnverified)
+          ? state.keywordAlignment.skillsOnlyUnverified
+          : []
+        const missingMarketSkills = Array.isArray(state.keywordAlignment?.missingFromResume)
+          ? state.keywordAlignment.missingFromResume
+          : []
+        const rankedMissing = Array.isArray(state.keywordAlignment?.missingMarketSkillsRanked)
+          ? state.keywordAlignment.missingMarketSkillsRanked
+          : []
+        const highFreqMissing = rankedMissing
+          .filter((m) => Number(m?.percentage ?? m?.jdFrequencyPct ?? 0) >= 5)
+          .map((m) => m.keyword)
+          .filter(Boolean)
+        const priorityMissingSkills = highFreqMissing.length > 0 ? highFreqMissing : missingMarketSkills
+        const fullTextForDomain = JSON.stringify(canonicalResume || {}).toLowerCase()
+        const detectedDomain = /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|edi\s*837|ehr)\b/i.test(fullTextForDomain)
+          ? 'Healthcare Payer & Claims'
+          : (effectiveRole || 'General')
+        const hurtingBulletIds = (Array.isArray(parsedForValidation.bulletAudit) ? parsedForValidation.bulletAudit : [])
+          .filter((b) => b?.status === 'hurting' || b?.impact === 'hurting' || !/\d/.test(String(b?.originalText || b?.original || '')))
+          .map((b) => b.bulletId)
+          .filter(Boolean)
+        const fullRw = await runFullResumeRewritePass({
+          canonicalResume,
+          targetRole: effectiveRole,
+          detectedDomain,
+          verifiedYoe: verifiedYoeStr,
+          skillsToProve,
+          priorityMissingSkills,
+          unprovenSkillsInResume: skillsToProve,
+          missingRelevantSkills: missingMarketSkills,
+          hurtingBulletIds,
+          workAuthorization: state.userAnswers?.workAuthorization || canonicalResume?.workAuthorization || null,
+          model: 'openai/gpt-oss-120b',
+          signal,
+        })
+        if (fullRw) {
+          if (fullRw.rewrittenSummary) {
+            parsedForValidation.summaryOptimization = parsedForValidation.summaryOptimization || {}
+            parsedForValidation.summaryOptimization.rewrittenSummary = fullRw.rewrittenSummary
+          }
+          if (fullRw.categorizedSkills) {
+            parsedForValidation.categorizedSkills = fullRw.categorizedSkills
+          }
+          if (Array.isArray(fullRw.humanRecruiterDiagnosis) && fullRw.humanRecruiterDiagnosis.length > 0) {
+            parsedForValidation.humanRecruiterDiagnosis = fullRw.humanRecruiterDiagnosis
+          }
+          if (fullRw.inferredSpecialization) {
+            parsedForValidation.inferredSpecialization = fullRw.inferredSpecialization
+            parsedForValidation.specializationEvidence = Array.isArray(fullRw.specializationEvidence) ? fullRw.specializationEvidence : []
+          }
+          if (fullRw.industryVertical) {
+            parsedForValidation.industryVertical = fullRw.industryVertical
+          }
+          if (Array.isArray(fullRw.secondarySpecializations) && fullRw.secondarySpecializations.length > 0) {
+            parsedForValidation.secondarySpecializations = fullRw.secondarySpecializations
+          }
+          if (Array.isArray(fullRw.bullets) && fullRw.bullets.length > 0) {
+            const authoritativeRewrites = []
+            for (const fb of fullRw.bullets) {
+              if (!fb.rewritten) continue
+              const rwTextClean = normalizeAtsPunctuation(String(fb.rewritten || '')).trim()
+              const origTextClean = normalizeAtsPunctuation(String(fb.original || '')).trim()
+              const isUnchangedRw = !rwTextClean || (!fb.isNewAdded && origTextClean && rwTextClean === origTextClean)
+              const rwLow = rwTextClean.toLowerCase()
+              const filteredMetrics = !isUnchangedRw && Array.isArray(fb.addedMetrics)
+                ? fb.addedMetrics.map((m) => normalizeAtsPunctuation(String(m)).trim()).filter((m) => m && rwLow.includes(m.toLowerCase()))
+                : []
+              const filteredKeywords = !isUnchangedRw && Array.isArray(fb.addedKeywords)
+                ? fb.addedKeywords.map((k) => normalizeAtsPunctuation(String(k)).trim()).filter((k) => k && rwLow.includes(k.toLowerCase()) && (fb.isNewAdded || !hasSkillOrSynonym(origTextClean, k)))
+                : []
+              const mappedRw = {
+                bulletId: fb.bulletId,
+                section: fb.section || 'experience',
+                roleTitle: fb.roleTitle,
+                company: fb.company,
+                original: origTextClean,
+                rewrittenText: rwTextClean,
+                readyToUseRewrite: rwTextClean,
+                isNewAdded: Boolean(fb.isNewAdded),
+                addedMetrics: filteredMetrics,
+                addedKeywords: filteredKeywords,
+                focusNote: fb.focusNote || fb.whyItWorks || '',
+                metricNote: filteredMetrics.length > 0 ? (fb.metricNote || null) : null,
+                whyItWorks: fb.focusNote || fb.whyItWorks,
+              }
+              authoritativeRewrites.push(mappedRw)
+              validExistingRewrites.add(fb.bulletId)
+              if (fb.original) validExistingRewrites.add(fb.original.trim())
+            }
+            if (authoritativeRewrites.length > 0) {
+              parsedForValidation.bulletRewrites = authoritativeRewrites
+              syncAuditAndUpgradesFromRewrites(authoritativeRewrites)
+              fullRwSucceeded = true
+            }
+          }
+        }
+      } catch (_fullRwErr) {
+        console.error('[FullResumeRewrite] failed:', _fullRwErr?.message || _fullRwErr)
+      }
+
+      // Final Magic QA Critic Agent pass across complete assembled summary + bullets + categorizedSkills
+      try {
+        const verifiedYoeQa = state.canonicalResume?.totalExperienceYears
+          ? `${Math.floor(Number(state.canonicalResume.totalExperienceYears))}+ years`
+          : '5+ years'
+        const qaRes = await runResumeQaCritic({
+          summary: parsedForValidation.summaryOptimization?.rewrittenSummary || '',
+          bullets: parsedForValidation.bulletRewrites || [],
+          categorizedSkills: parsedForValidation.categorizedSkills || null,
+          skillsToProve: state.keywordAlignment?.skillsOnlyUnverified || [],
+          verifiedYoe: verifiedYoeQa,
+          targetRole: effectiveRole,
+          model: 'openai/gpt-oss-120b',
+          signal,
+        })
+        if (qaRes) {
+          if (qaRes.summary && parsedForValidation.summaryOptimization) {
+            parsedForValidation.summaryOptimization.rewrittenSummary = qaRes.summary
+          }
+          if (Array.isArray(qaRes.bullets) && qaRes.bullets.length > 0) {
+            parsedForValidation.bulletRewrites = qaRes.bullets
+            syncAuditAndUpgradesFromRewrites(qaRes.bullets)
+          }
+        }
+      } catch (_qaErr) {
+        console.error('[ResumeQACritic] failed:', _qaErr?.message || _qaErr)
+      }
+
+      // Link woven addedKeywords back onto keywordAlignment and promote woven skills into Proven
+      const updatedBulletTextsLower = (parsedForValidation.bulletRewrites || [])
+        .map((b) => String(b?.rewrittenText || b?.readyToUseRewrite || b?.rewritten || '').toLowerCase())
+        .join(' \n ')
+      const wovenKeywords = Array.from(new Set(
+        (parsedForValidation.bulletRewrites || [])
+          .flatMap((b) => (Array.isArray(b?.addedKeywords) ? b.addedKeywords : []))
+          .map((k) => String(k || '').trim())
+          .filter(Boolean)
+      ))
+      const wovenLowerSet = new Set(wovenKeywords.map((k) => k.toLowerCase()))
+      const isSkillWovenInBullets = (skill) => {
+        const sLower = String(skill || '').trim().toLowerCase()
+        return Boolean(sLower) && (wovenLowerSet.has(sLower) || updatedBulletTextsLower.includes(sLower))
+      }
+      const syncAlignmentAfterRewrite = (kaObj) => {
+        if (!kaObj || typeof kaObj !== 'object') return
+        if (wovenKeywords.length > 0) kaObj.wovenKeywords = wovenKeywords
+        const existingMatched = Array.isArray(kaObj.matchedInExperience) ? [...kaObj.matchedInExperience] : []
+        const matchedLower = new Set(existingMatched.map((k) => String(k).toLowerCase()))
+        const promoted = []
+        const remainingMissing = []
+        for (const s of (Array.isArray(kaObj.missingFromResume) ? kaObj.missingFromResume : [])) {
+          if (isSkillWovenInBullets(s)) {
+            if (!matchedLower.has(s.toLowerCase())) {
+              existingMatched.push(s)
+              matchedLower.add(s.toLowerCase())
+            }
+            promoted.push(s)
+          } else {
+            remainingMissing.push(s)
+          }
+        }
+        const remainingSkillsOnly = []
+        for (const s of (Array.isArray(kaObj.skillsOnlyUnverified) ? kaObj.skillsOnlyUnverified : [])) {
+          if (isSkillWovenInBullets(s)) {
+            if (!matchedLower.has(s.toLowerCase())) {
+              existingMatched.push(s)
+              matchedLower.add(s.toLowerCase())
+            }
+            promoted.push(s)
+          } else {
+            remainingSkillsOnly.push(s)
+          }
+        }
+        kaObj.matchedInExperience = existingMatched
+        kaObj.missingFromResume = remainingMissing
+        kaObj.skillsOnlyUnverified = remainingSkillsOnly
+        if (Array.isArray(kaObj.missingMarketSkillsRanked)) {
+          kaObj.missingMarketSkillsRanked = kaObj.missingMarketSkillsRanked.filter(
+            (m) => !isSkillWovenInBullets(m?.keyword)
+          )
+        }
+        kaObj.matchedCount = existingMatched.length
+        const total = existingMatched.length + remainingSkillsOnly.length + remainingMissing.length
+        kaObj.totalTargetKeywords = total
+        kaObj.matchPercent = total > 0 ? Math.round((existingMatched.length / total) * 100) : 100
+        kaObj.isCompleteCoverage = remainingMissing.length === 0
+      }
+      syncAlignmentAfterRewrite(state.keywordAlignment)
+      syncAlignmentAfterRewrite(parsedForValidation.keywordAlignment)
+
+      // Skip redundant chunked batch_rewrite & legacy fallback loops whenever fullResumeRewritePass succeeded
+      const remainingUnrewritten = fullRwSucceeded
+        ? []
+        : unrewrittenBullets.filter(
+            (b) => !validExistingRewrites.has(b.bulletId) && !validExistingRewrites.has((b.originalText || '').trim())
+          )
+      unrewrittenBullets.length = 0
+      unrewrittenBullets.push(...remainingUnrewritten)
+
+      if (!fullRwSucceeded && unrewrittenBullets.length > 0) {
         try {
           const alreadyUsedMetrics = new Set()
           const allExistingTexts = [
@@ -1850,7 +2080,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
                 purpose: 'resume_analysis',
                 task: 'bullet_batch_rewrite',
                 preferredProvider: 'openrouter',
-                model: 'google/gemini-3.5-flash-lite',
+                model: 'google/gemini-2.5-flash-lite',
                 messages: [{ role: 'user', content: batchPrompt }],
                 responseFormat: { type: 'json_object' },
                 temperature: 0.1,
@@ -1859,7 +2089,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
               })
               const parsed = ResumeAgentValidator.cleanAndParse(res?.text)
               if (parsed && Array.isArray(parsed?.rewrites) && parsed.rewrites.length > 0) {
-                return { success: true, rewrites: parsed.rewrites, call: { stage: `bullet_batch_rewrite_lite_${chunkIdx}`, durationMs: res?.latencyMs || 0, model: 'google/gemini-3.5-flash-lite', inputTokens: res?.usage?.prompt_tokens || 0, outputTokens: res?.usage?.completion_tokens || 0 } }
+                return { success: true, rewrites: parsed.rewrites, call: { stage: `bullet_batch_rewrite_lite_${chunkIdx}`, durationMs: res?.latencyMs || 0, model: 'google/gemini-2.5-flash-lite', inputTokens: res?.usage?.prompt_tokens || 0, outputTokens: res?.usage?.completion_tokens || 0 } }
               }
             } catch (err) {
               console.warn(`[ModeC] Secondary Gemini Flash Lite batch rewrite chunk ${chunkIdx} failed:`, err.message)
@@ -2119,7 +2349,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
                 purpose: 'resume_analysis',
                 task: 'bullet_repetition_repair',
                 preferredProvider: 'openrouter',
-                model: 'google/gemini-3.5-flash-lite',
+                model: 'google/gemini-2.5-flash-lite',
                 messages: [{ role: 'user', content: repairPrompt }],
                 responseFormat: { type: 'json_object' },
                 temperature: 0.1,

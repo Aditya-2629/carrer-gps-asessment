@@ -270,7 +270,7 @@ export function ShareBar({
           {/* Row tracks: the whole width is 100%, so a short bar reads as a small share. */}
           {ranked.map((it, i) => (
             <div
-              key={`${it.key}-track`}
+              key={`${it.key ?? it.id ?? it.label ?? i}-track`}
               ref={(el) => {
                 trackRefs.current[i] = el;
               }}
@@ -289,7 +289,7 @@ export function ShareBar({
           >
             {ranked.map((it, i) => (
               <div
-                key={it.key}
+                key={it.key ?? it.id ?? it.label ?? i}
                 ref={(el) => {
                   segRefs.current[i] = el;
                 }}
@@ -315,7 +315,7 @@ export function ShareBar({
           <div ref={legendRef} aria-hidden={open} className="absolute inset-x-0 flex flex-wrap gap-x-4 gap-y-1.5" style={{ top: BAR + 14, pointerEvents: open ? "none" : undefined }}>
             {ranked.map((it, i) => (
               <span
-                key={it.key}
+                key={it.key ?? it.id ?? it.label ?? i}
                 onPointerEnter={point(it.key)}
                 className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground transition-opacity duration-200"
                 style={{ opacity: active && active !== it.key ? 0.45 : 1 }}
@@ -331,7 +331,7 @@ export function ShareBar({
           <ul id={`${id}-list`} aria-label={`${title} by share`} className="absolute inset-x-0 top-0" style={{ pointerEvents: open ? undefined : "none" }}>
             {ranked.map((it, i) => (
               <li
-                key={it.key}
+                key={it.key ?? it.id ?? it.label ?? i}
                 ref={(el) => {
                   rowRefs.current[i] = el;
                 }}
@@ -356,7 +356,7 @@ export function ShareBar({
           </caption>
           <tbody>
             {ranked.map((it, i) => (
-              <tr key={it.key}>
+              <tr key={it.key ?? it.id ?? it.label ?? i}>
                 <th scope="row">{it.label}</th>
                 <td>{fmt(it.value)}</td>
                 <td>{pct(shares[i])}</td>

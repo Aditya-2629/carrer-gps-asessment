@@ -9,15 +9,21 @@
  */
 
 import { extractSkillsFromJd } from './jdNormalizer.js'
-import { getMarketDemandedSkills } from './marketSkillDemandRegistry.js'
+import { getMarketDemandedSkills, buildDomainSkillsFromJobs } from './marketSkillDemandRegistry.js'
 import { isConcreteTechSkill } from './dynamicSkillExtractor.js'
 import { inferRoleFromKeywordFrequency } from '../resumeAgent.normalizer.js'
 import { evaluateCandidateClusters } from './competencyClusters.js'
 import JobMarketVersion from '../../../models/JobMarketVersion.js'
 import { ensurePriorityMarketBucket } from './marketJdRetriever.js'
-import { resolveMarketBucket, normalizeRoleTaxonomy, mapYearsToBucket } from './marketBucketResolver.js'
+import { resolveMarketBucket, normalizeRoleTaxonomy, mapYearsToBucket, detectCandidateDomainSlug } from './marketBucketResolver.js'
 
-export const isGenuineTechnicalSkill = isConcreteTechSkill
+const DOMAIN_COMPETENCY_SKILL_REGEX = /\b(?:brd|frd|uat|hipaa|edi(?:\s*837|\s*835)?|medicaid|medicare|icd-?10|as-is|to-be|root-cause|traceability|requirements?\s+gathering|process\s+mapping|gap\s+analysis|user\s+stor(?:y|ies)|acceptance\s+criteria)\b/i
+
+export const isGenuineTechnicalSkill = (skill) => {
+  if (!skill || typeof skill !== 'string') return false
+  if (isConcreteTechSkill(skill)) return true
+  return DOMAIN_COMPETENCY_SKILL_REGEX.test(skill)
+}
 
 export const JUNIOR_OR_INTERN_SKILLS = new Set([
   'word', 'ms word', 'microsoft word',
@@ -502,7 +508,117 @@ export const KEYWORD_SYNONYMS = {
     'regression',
     'statistical modeling',
   ],
+  'rag': [
+    'rag',
+    'retrieval-augmented generation',
+    'retrieval augmented generation',
+    'retrieval-augmented generation (rag)',
+    'faiss',
+    'vector search',
+  ],
+  'retrieval-augmented generation': [
+    'retrieval-augmented generation',
+    'retrieval augmented generation',
+    'retrieval-augmented generation (rag)',
+    'rag',
+    'faiss',
+    'vector search',
+  ],
+  'llm': [
+    'llm',
+    'llms',
+    'large language model',
+    'large language models',
+    'large language models (llm)',
+    'med-palm',
+    'genai',
+    'generative ai',
+  ],
+  'llms': [
+    'llms',
+    'llm',
+    'large language model',
+    'large language models',
+    'large language models (llm)',
+    'med-palm',
+    'genai',
+    'generative ai',
+  ],
+  'large language models': [
+    'large language models',
+    'large language model',
+    'large language models (llm)',
+    'llm',
+    'llms',
+    'med-palm',
+    'genai',
+    'generative ai',
+  ],
+  'nlp': ['nlp', 'natural language processing'],
+  'natural language processing': ['natural language processing', 'nlp'],
+  'ner': ['ner', 'named entity recognition', 'named entity recognition (ner)'],
+  'named entity recognition': ['named entity recognition', 'named entity recognition (ner)', 'ner'],
+  'exploratory analysis': ['exploratory analysis', 'exploratory data analysis', 'eda'],
+  'exploratory data analysis': ['exploratory data analysis', 'exploratory analysis', 'eda'],
+  'eda': ['eda', 'exploratory data analysis', 'exploratory analysis'],
+  'predictive models': ['predictive models', 'predictive model', 'predictive modeling', 'predictive analytics'],
+  'predictive modeling': ['predictive modeling', 'predictive models', 'predictive model', 'predictive analytics'],
+  'predictive analytics': ['predictive analytics', 'predictive modeling', 'predictive models', 'predictive model'],
+  'data pipeline': [
+    'data pipeline',
+    'data pipelines',
+    'etl',
+    'elt',
+    'cloud data pipelines',
+    'airflow',
+    'dbt',
+    'spark',
+    'pyspark',
+    'data ingestion',
+  ],
+  'prompt design': ['prompt design', 'prompt engineering'],
+  'prompt engineering': ['prompt design', 'prompt engineering'],
+  'large language models (llms)': [
+    'large language models (llms)',
+    'large language models (llm)',
+    'large language models',
+    'large language model',
+    'llm',
+    'llms',
+    'med-palm',
+    'genai',
+    'generative ai',
+  ],
+  'predictive analysis': ['predictive analysis', 'predictive modeling', 'predictive models', 'predictive analytics'],
+  'stakeholder communication': [
+    'stakeholder communication',
+    'business stakeholders',
+    'technical and business stakeholders',
+    'executive stakeholders',
+    'partnered with',
+    'collaborated with',
+  ],
+  'cross-functional collaboration': [
+    'cross-functional collaboration',
+    'cross-functional',
+    'collaborated with',
+    'partnered with',
+    'business teams',
+    'technical and business stakeholders',
+  ],
+  'business intelligence (bi)': ['business intelligence (bi)', 'business intelligence', 'bi', 'power bi', 'tableau', 'looker', 'qlik'],
+  'business intelligence': ['business intelligence', 'business intelligence (bi)', 'bi', 'power bi', 'tableau', 'looker', 'qlik'],
+  'bi': ['bi', 'business intelligence', 'business intelligence (bi)', 'power bi', 'tableau', 'looker', 'qlik'],
+  'agile delivery': ['agile delivery', 'agile delivery models', 'agile methodology', 'agile', 'scrum'],
+  'agile delivery models': ['agile delivery models', 'agile delivery', 'agile methodology', 'agile', 'scrum'],
+  'agile methodology': ['agile methodology', 'agile delivery', 'agile delivery models', 'agile', 'scrum'],
+  'agentic ai': ['agentic ai', 'ai agents', 'ai agent', 'agentic', 'claude', 'autogen', 'langgraph', 'crewai'],
+  'automation': ['automation', 'power automate', 'automated', 'workflow automation', 'rpa'],
+  'aws data services': ['aws data services', 'aws', 'amazon web services', 'glue', 'athena', 'redshift', 's3', 'emr'],
+  'acceptance criteria': ['acceptance criteria', 'uat', 'user acceptance testing', 'user stories', 'test scenarios'],
 }
+
+export const CANONICAL_SYNONYMS = KEYWORD_SYNONYMS
 
 function testTermInText(term, text) {
   if (!term || !text) return false
@@ -511,6 +627,28 @@ function testTermInText(term, text) {
   return regex.test(text)
 }
 
+function normalizeTokenForSkill(t) {
+  let s = t.toLowerCase().trim()
+  if (s.length > 3 && s.endsWith('ies')) s = s.slice(0, -3) + 'y'
+  else if (s.length > 3 && s.endsWith('s') && !s.endsWith('ss')) s = s.slice(0, -1)
+  return s
+}
+
+const BA_EQUIVALENCE_RULES = [
+  { kw: /\bbrds?\b/i, text: /\bbrds?(?:\s*\/\s*frds?)?\b|\bbusiness\s+requirements?\s+doc/i },
+  { kw: /\bfrds?\b/i, text: /\bfrds?\b|\bbrds?\s*\/\s*frds?\b|\bfunctional\s+requirements?\s+doc/i },
+  { kw: /\bas-?is\s*\/?\s*to-?be/i, text: /\bas-?is\s*(?:\/|and|to)?\s*to-?be\b/i },
+  { kw: /\broot-?cause/i, text: /\broot-?cause\b|\bgap\s+(?:and|&)\s+root-?cause\b/i },
+  { kw: /\btraceability\b/i, text: /\btraceability\s+matri(?:x|ces)\b|\brequirements?\s+traceability\b/i },
+  { kw: /\brequirements?\s+gathering\b/i, text: /\b(?:captured|clarif(?:y|ied)|elicited|gathered|documented)\s+(?:business\s+|functional\s+|system\s+)?requirements?\b/i },
+  { kw: /^(?:nlp|natural\s+language\s+processing)$/i, text: /\b(?:nlp|natural\s+language\s+processing)\b/i },
+  { kw: /^(?:llms?|large\s+language\s+models?)$/i, text: /\b(?:llms?|large\s+language\s+models?)\b/i },
+  { kw: /^(?:predictive\s+modeling|predictive\s+analytics)$/i, text: /\b(?:predictive\s+modeling|predictive\s+analytics)\b/i },
+  { kw: /^(?:stakeholder\s+communication|cross-functional\s+collaboration)$/i, text: /\b(?:partnered|collaborated|worked)\s+with\b|\bbusiness\s+stakeholders?\b|\bcross-?functional\b/i },
+]
+
+const SKILL_STOP_TOKENS = new Set(['and', 'or', 'of', 'the', 'for', 'in', 'on', 'to', 'with', 'process', 'mapping', 'analysis', 'management', 'tools'])
+
 /**
  * Checks if a keyword or any of its canonical synonyms is mentioned in a text block.
  */
@@ -518,13 +656,20 @@ export function keywordMatchesText(keyword, text) {
   if (!keyword || !text) return false
   const lowerKw = keyword.toLowerCase().trim()
 
+  // 0. BA / Domain equivalence rules (BRDs/FRDs, As-Is/To-Be maps, root-cause reviews, traceability matrix, captured requirements)
+  for (const rule of BA_EQUIVALENCE_RULES) {
+    if (rule.kw.test(lowerKw) && rule.text.test(text)) {
+      return true
+    }
+  }
+
   // 1. Direct synonym matching
   const synonyms = KEYWORD_SYNONYMS[lowerKw] || []
   if (synonyms.some((syn) => testTermInText(syn, text))) {
     return true
   }
 
-  // 2. Handle slash combinations e.g. "JWT / OAuth 2.0"
+  // 2. Handle slash combinations e.g. "JWT / OAuth 2.0" or "BRD/FRD"
   if (lowerKw.includes('/')) {
     const parts = lowerKw.split('/').map((p) => p.trim()).filter(Boolean)
     if (parts.some((p) => keywordMatchesText(p, text))) return true
@@ -548,7 +693,23 @@ export function keywordMatchesText(keyword, text) {
   }
 
   // 4. Word-boundary regex match
-  return testTermInText(lowerKw, text)
+  if (testTermInText(lowerKw, text)) return true
+
+  // 5. Normalized plural/hyphen/slash token-overlap match
+  const normalizedTextTokens = new Set(
+    text.toLowerCase().replace(/[/\-_,().]+/g, ' ').split(/\s+/).filter(Boolean).map(normalizeTokenForSkill)
+  )
+  const kwTokens = lowerKw
+    .replace(/[/\-_,().]+/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 2 && !SKILL_STOP_TOKENS.has(t))
+    .map(normalizeTokenForSkill)
+
+  if (kwTokens.length >= 1 && kwTokens.every((t) => normalizedTextTokens.has(t))) {
+    return true
+  }
+
+  return false
 }
 
 export function decodeHtmlEntities(str) {
@@ -572,7 +733,10 @@ export function canonicalizeSkillName(rawSkill) {
   const lower = trimmed.toLowerCase()
 
   if (/^ci[\s\/-]?cd(\s*(pipelines?|principles?|workflows?|practices?))?$/i.test(lower)) return 'CI/CD'
-  if (/^(rest\s*apis?|restful\s*apis?|apis?|api\s*design|rest)$/i.test(lower)) return 'REST APIs'
+  if (/^(rest\s*apis?|restful\s*apis?|apis?|api\s*design|rest|api)$/i.test(lower)) return 'REST APIs'
+  if (/^(javascript|java\s*script)$/i.test(lower)) return 'JavaScript'
+  if (/^(?:ms\s+|microsoft\s+)?sql\s*server$/i.test(lower)) return 'SQL Server'
+  if (/^(agile(?:\s+(?:development\s+methodologies|environment|delivery(?:\s+models?)?|methodolog(?:y|ies)))?|scrum|agile\s*[\/-]\s*scrum)$/i.test(lower)) return 'Agile / Scrum'
   if (/^microservices?(\s*architecture)?$/i.test(lower)) return 'Microservices'
   if (/^docker(\s*containers?)?$/i.test(lower)) return 'Docker'
   if (/^(kubernetes|k8s)$/i.test(lower)) return 'Kubernetes'
@@ -586,7 +750,6 @@ export function canonicalizeSkillName(rawSkill) {
   if (/^(system\s*design|system\s*architecture)$/i.test(lower)) return 'System Design'
   if (/^(data\s*modeling|data\s*model)$/i.test(lower)) return 'Data Modeling'
   if (/^(power\s*bi|powerbi)$/i.test(lower)) return 'Power BI'
-  if (/^(agile|scrum|agile\s*[\/-]\s*scrum|agile\s*methodolog(y|ies))$/i.test(lower)) return 'Agile / Scrum'
   if (/^(react|react\.?js|reactjs)$/i.test(lower)) return 'React'
   if (/^(node\.?js|nodejs|node)$/i.test(lower)) return 'Node.js'
   if (/^(next\.?js|nextjs)$/i.test(lower)) return 'Next.js'
@@ -594,9 +757,30 @@ export function canonicalizeSkillName(rawSkill) {
   if (/^(angular|angular\.?js|angularjs)$/i.test(lower)) return 'Angular'
   if (/^(sql\s*queries|sql\s*database)$/i.test(lower)) return 'SQL'
   if (/^(graphql\s*apis?)$/i.test(lower)) return 'GraphQL'
+  if (/^(nlp|natural\s+language\s+processing)$/i.test(lower)) return 'NLP'
+  if (/^(llms?|large\s+language\s+models?)$/i.test(lower)) return 'LLMs'
+  if (/^(predictive\s+modeling|predictive\s+analytics)$/i.test(lower)) return 'Predictive Modeling'
+  if (/^python(\s*\([^)]+\))?$/i.test(lower)) return 'Python'
+  if (/^power\s*bi(\s*\([^)]+\))?$/i.test(lower)) return 'Power BI'
+  if (/^brds?\s*\/\s*frds?$/i.test(lower)) return 'BRD/FRD'
+  if (/^as-?is\s*\/\s*to-?be(\s+(?:process\s+)?mapping|\s+maps?)?$/i.test(lower)) return 'As-Is/To-Be Process Mapping'
+  if (/^(?:requirements?\s+)?traceability(?:\s+matri(?:x|ces))?$/i.test(lower)) return 'Requirements Traceability'
+  if (/^(?:gap\s*(?:&|and)\s*)?root-?cause\s+(?:analysis|reviews?)$/i.test(lower)) return 'Gap & Root-Cause Analysis'
 
   return trimmed
 }
+
+export function computeMarketSkillTier(jdCount = 0, totalJds = 0, existingCategory = null, forceRebalance = false) {
+  const pct = totalJds > 0 ? Math.round((jdCount / totalJds) * 100) : 0
+  if (!forceRebalance && (existingCategory === 'Core' || existingCategory === 'Supporting' || existingCategory === 'Bonus')) {
+    return existingCategory
+  }
+  if (pct >= 12 && jdCount >= 3) return 'Core'
+  if (pct >= 5 && pct < 12 && jdCount >= 3) return 'Supporting'
+  return 'Bonus'
+}
+
+const MARKET_NOISE_SKILLS_RE = /^(?:usd|job-related|operating|power|word|powerpoint|control)$/i
 
 function isConcreteTechSkillChip(skill) {
   if (!skill || typeof skill !== 'string') return false
@@ -624,12 +808,15 @@ export function computeKeywordAlignment({
   targetJobDescription = '',
   targetRole = '',
   marketProfile = null,
+  detectedDomain = '',
+  industryVertical = null,
 }) {
   // 1. Gather Candidate Text Corpi including project tech headers & summaries
+  const expItems = canonicalResume?.experience || canonicalResume?.experiences || canonicalResume?.work_experience || []
   const expAndProjBullets = [
-    ...(canonicalResume?.experience || []).flatMap((e) => [
-      e.role || '',
-      e.company || '',
+    ...expItems.flatMap((e) => [
+      e.role || e.title || '',
+      e.company || e.employer || '',
       ...(e.bullets || []).map((b) => (typeof b === 'string' ? b : b.text || '')),
     ]),
     ...(canonicalResume?.projects || []).flatMap((p) => [
@@ -682,8 +869,8 @@ export function computeKeywordAlignment({
       }
     }
   }
-  const skillsText = declaredSkills.filter(isConcreteTechSkill).join(', ')
-  const summaryText = canonicalResume?.summary?.text || ''
+  const skillsText = declaredSkills.filter(isGenuineTechnicalSkill).join(', ')
+  const summaryText = typeof canonicalResume?.summary === 'string' ? canonicalResume.summary : (canonicalResume?.summary?.text || '')
   const fullResumeText = `${expAndProjText}\n${skillsText}\n${summaryText}`
 
   // 1. Gather all candidate text across experience, projects, skills, and summary
@@ -734,26 +921,37 @@ export function computeKeywordAlignment({
   const totalRealJds = sampleSize
   const marketDataPending = !isJdProvided && !hasRealMarketProfile
 
-  // Build deduplicated market skills map with canonical naming
+  // Build deduplicated market skills map with canonical naming & auto-tiering
   const marketSkillsMap = new Map()
   if (hasRealMarketProfile) {
+    const coreTaggedCount = marketProfile.skills.filter(
+      (s) => typeof s === 'object' && String(s?.category || '').toLowerCase() === 'core'
+    ).length
+    const forceRebalance = marketProfile.skills.length > 0 && (coreTaggedCount / marketProfile.skills.length) > 0.7
+
     for (const item of marketProfile.skills) {
       const rawName = typeof item === 'string' ? item : (item?.name || item?.skill || '')
       const name = canonicalizeSkillName(rawName)
-      if (!name || !isGenuineTechnicalSkill(name)) continue
+      if (!name || !isGenuineTechnicalSkill(name) || MARKET_NOISE_SKILLS_RE.test(name.trim())) continue
 
       const key = name.toLowerCase()
       const realCount = typeof item === 'object' ? (item.count || item.frequency || 1) : 1
       const realPercentage = typeof item === 'object' && item.percentage != null
         ? item.percentage
         : (totalRealJds > 0 ? Math.min(100, Math.round((realCount / totalRealJds) * 100)) : null)
-      const category = typeof item === 'object' ? (item.category || 'tools') : 'tools'
+      const tier = computeMarketSkillTier(
+        realCount,
+        totalRealJds,
+        typeof item === 'object' ? item.category : null,
+        forceRebalance
+      )
 
       if (marketSkillsMap.has(key)) {
         const existing = marketSkillsMap.get(key)
         existing.count = Math.max(existing.count, realCount)
         existing.frequency = Math.max(existing.frequency, realCount)
         existing.percentage = Math.max(existing.percentage ?? 0, realPercentage ?? 0)
+        existing.category = computeMarketSkillTier(existing.count, totalRealJds, existing.category, true)
       } else {
         marketSkillsMap.set(key, {
           name,
@@ -761,15 +959,117 @@ export function computeKeywordAlignment({
           frequency: realCount,
           percentage: realPercentage,
           totalJds: totalRealJds,
-          category,
+          category: tier,
         })
+      }
+    }
+
+    // Keep all real marketProfile.skills untouched; only merge niche domainSkills when industryVertical is non-null & matches
+    const vertLow = String(industryVertical || '').toLowerCase().trim()
+    const hasIndustryVertical = Boolean(vertLow) && vertLow !== 'general' && vertLow !== 'null'
+    if (!isJdProvided && hasIndustryVertical && marketProfile.domainSkills && typeof marketProfile.domainSkills === 'object') {
+      const vertTokens = vertLow.split(/[^a-z0-9]+/).filter((t) => t.length >= 3)
+      for (const [dom, list] of Object.entries(marketProfile.domainSkills)) {
+        if (!Array.isArray(list)) continue
+        const domLow = String(dom || '').toLowerCase()
+        const matchesVertical = domLow === vertLow || vertTokens.some((t) => domLow.includes(t) || vertLow.includes(domLow))
+        if (!matchesVertical) continue
+
+        for (const entry of list) {
+          const skName = canonicalizeSkillName(entry?.name || '')
+          const skLow = skName.toLowerCase()
+          if (!skName || !isGenuineTechnicalSkill(skName) || MARKET_NOISE_SKILLS_RE.test(skName)) continue
+          const pct = Number(entry?.pct ?? entry?.percentage ?? 0)
+          const cnt = Number(entry?.jdCount ?? entry?.count ?? 1)
+          const cat = entry?.category || (pct >= 12 ? 'Core' : 'Supporting')
+          const existing = marketSkillsMap.get(skLow)
+          if (existing) {
+            existing.percentage = Math.max(existing.percentage ?? 0, pct)
+            existing.count = Math.max(existing.count ?? 0, cnt)
+            if (cat === 'Core') existing.category = 'Core'
+          } else {
+            marketSkillsMap.set(skLow, {
+              name: skName,
+              count: cnt,
+              frequency: cnt,
+              percentage: pct,
+              totalJds: totalRealJds,
+              category: cat,
+            })
+          }
+        }
+      }
+    }
+
+    const totalInDomainMatched = []
+    // Domain-Filtered JD Lift: when scraped jobs[] are available, boost skills with >= 25% in-domain frequency into Core
+    if (!isJdProvided && Array.isArray(marketProfile.jobs) && marketProfile.jobs.length > 0) {
+      const DOMAIN_JD_MATCHERS = {
+        healthcare: /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|cpt|edi\s*837|edi\s*835|x12|hl7|fhir|ehr|emr|provider\s+billing|clinical)\b/i,
+        fintech: /\b(fintech|payment\s+rails|ach|swift|kyc|aml|pci-?dss|stripe|plaid|gaap|ifrs|financial\s+modeling|fp&a|reconciliation|derivatives)\b/i,
+        supplyChain: /\b(supply\s+chain|logistics|procurement|inventory|warehouse|erp|sap\s*mm|sku|3pl|wms|tms)\b/i,
+      }
+      const domLow = String(detectedDomain || '').toLowerCase()
+      const candHealth = /health/i.test(domLow) || DOMAIN_JD_MATCHERS.healthcare.test(fullResumeText)
+      const candFintech = !candHealth && (/fintech|bank/i.test(domLow) || DOMAIN_JD_MATCHERS.fintech.test(fullResumeText))
+      const candSupply = !candHealth && !candFintech && (/supply/i.test(domLow) || DOMAIN_JD_MATCHERS.supplyChain.test(fullResumeText))
+      const domainRe = candHealth ? DOMAIN_JD_MATCHERS.healthcare : (candFintech ? DOMAIN_JD_MATCHERS.fintech : (candSupply ? DOMAIN_JD_MATCHERS.supplyChain : null))
+
+      if (domainRe) {
+        const inDomainJobs = marketProfile.jobs.filter((j) => {
+          const jText = `${j?.title || ''} ${j?.normalizedDescription || j?.description || ''} ${Array.isArray(j?.skills) ? j.skills.join(' ') : ''}`
+          return domainRe.test(jText)
+        })
+        if (inDomainJobs.length >= 5) {
+          totalInDomainMatched.push(...inDomainJobs)
+          const jobTexts = inDomainJobs.map((j) =>
+            `${j?.title || ''} ${j?.normalizedDescription || j?.description || ''} ${Array.isArray(j?.skills) ? j.skills.join(' ') : ''}`
+          )
+          // Collect candidate skills to test: existing marketSkillsMap entries + skills listed on in-domain JDs
+          const candidateSkillNames = new Set(Array.from(marketSkillsMap.values()).map((v) => v.name))
+          for (const j of inDomainJobs) {
+            for (const rawS of (j?.skills || [])) {
+              const canon = canonicalizeSkillName(rawS)
+              if (canon && isGenuineTechnicalSkill(canon) && !MARKET_NOISE_SKILLS_RE.test(canon.trim())) {
+                candidateSkillNames.add(canon)
+              }
+            }
+          }
+          for (const sName of candidateSkillNames) {
+            let inDomainCount = 0
+            for (const jt of jobTexts) {
+              if (keywordMatchesText(sName, jt)) inDomainCount++
+            }
+            const inDomainPct = Math.round((inDomainCount / inDomainJobs.length) * 100)
+            if (inDomainPct >= 25) {
+              const key = sName.toLowerCase()
+              const existing = marketSkillsMap.get(key)
+              if (existing) {
+                existing.category = 'Core'
+                existing.inDomainPct = inDomainPct
+                existing.inDomainBoosted = true
+              } else {
+                marketSkillsMap.set(key, {
+                  name: sName,
+                  count: inDomainCount,
+                  frequency: inDomainCount,
+                  percentage: inDomainPct,
+                  totalJds: totalRealJds,
+                  category: 'Core',
+                  inDomainPct,
+                  inDomainBoosted: true,
+                })
+              }
+            }
+          }
+        }
       }
     }
 
     // Benchmark selection: Core market benchmark (20–30 clean core skills)
     // 1. Sort all deduplicated skills by market percentage descending
     const allMarketList = Array.from(marketSkillsMap.values()).sort(
-      (a, b) => (b.percentage ?? 0) - (a.percentage ?? 0) || (b.count ?? 0) - (a.count ?? 0)
+      (a, b) => (b.inDomainBoosted ? 1 : 0) - (a.inDomainBoosted ? 1 : 0) || (b.percentage ?? 0) - (a.percentage ?? 0) || (b.count ?? 0) - (a.count ?? 0)
     )
 
     // Helper: determine if candidate already has this skill anywhere in their resume
@@ -801,14 +1101,15 @@ export function computeKeywordAlignment({
       }
     }
 
-    // Filter missing market skills to core benchmark (percentage >= 12% or top 20, capped at 25)
-    let selectedMissing = candidateMissingMarket.filter((s) => (s.percentage != null && s.percentage >= 12))
+    // Exclude Bonus (< 5% or jdCount <= 2) skills from missing benchmark & matchRate penalties (unless boosted by in-domain JD lift)
+    const actionableMissing = candidateMissingMarket.filter(
+      (s) => s.inDomainBoosted || (s.category !== 'Bonus' && (s.percentage == null || s.percentage >= 5) && (s.count == null || s.count >= 3))
+    )
+    let selectedMissing = actionableMissing.filter((s) => s.inDomainBoosted || s.category === 'Core' || (s.percentage != null && s.percentage >= 12))
     if (selectedMissing.length < 15) {
-      // Pick top missing until 15-20 or all available
-      const needed = Math.min(20, candidateMissingMarket.length)
-      selectedMissing = candidateMissingMarket.slice(0, needed)
+      const needed = Math.min(20, actionableMissing.length)
+      selectedMissing = actionableMissing.slice(0, needed)
     } else if (selectedMissing.length > 25) {
-      // Cap at top 25 missing to keep clean ~20-30 core benchmark
       selectedMissing = selectedMissing.slice(0, 25)
     }
 
@@ -863,12 +1164,52 @@ export function computeKeywordAlignment({
   const experienceRolesCount = (canonicalResume?.experience || []).length
   const isSeniorCandidate = isSeniorBucket || experienceRolesCount >= 3
 
+  // Exclude niche domainSkills from marketProfile.domainSkills whose tagged industry conflicts with industryVertical (or when industryVertical is null)
+  const conflictingDomainSkillSet = new Set()
+  const activeVertLow = String(industryVertical || '').toLowerCase().trim()
+  const activeHasVert = Boolean(activeVertLow) && activeVertLow !== 'general' && activeVertLow !== 'null'
+  const activeVertTokens = activeHasVert ? activeVertLow.split(/[^a-z0-9]+/).filter((t) => t.length >= 3) : []
+  if (marketProfile?.domainSkills && typeof marketProfile.domainSkills === 'object') {
+    const matchingDomainSkills = new Set()
+    for (const [dom, list] of Object.entries(marketProfile.domainSkills)) {
+      if (!Array.isArray(list)) continue
+      const domLow = String(dom || '').toLowerCase()
+      const matchesVert = activeHasVert && (domLow === activeVertLow || activeVertTokens.some((t) => domLow.includes(t) || activeVertLow.includes(domLow)))
+      for (const entry of list) {
+        const skLow = canonicalizeSkillName(entry?.name || '').toLowerCase()
+        if (!skLow) continue
+        if (matchesVert) matchingDomainSkills.add(skLow)
+        else conflictingDomainSkillSet.add(skLow)
+      }
+    }
+    for (const skLow of matchingDomainSkills) {
+      conflictingDomainSkillSet.delete(skLow)
+    }
+  }
+  const domainCoreBoostSet = new Set()
+
+  const SOFT_OR_GENERIC_UNFLAGGED_RE = /^(?:cross-functional collaboration|stakeholder communication|agile(?:\s*\/\s*scrum)?|scrum|project management|testing|manual testing|text processing|unstructured data extraction|ai projects|data testing|hypothesis testing|model evaluation|exploratory data analysis|exploratory analysis|root[- ]cause analysis|statistical analysis|predictive analytics|predictive modeling|predictive analysis|data quality|data validation|data reconciliation|regression|classification|clustering|vector search|embeddings|semantic search|prompt engineering|prompt design|communication|leadership|problem solving|nlp|natural language processing|llm|llms|large language models?(?:\s*\(llms?\))?|rag|retrieval-augmented generation(?:\s*\(rag\))?)$/i
+  const PYTHON_SUBLIBRARIES = new Set(['pandas', 'numpy', 'scipy', 'matplotlib', 'seaborn', 'scikit-learn', 'sklearn', 'statsmodels', 'nltk', 'spacy'])
+  const CORE_HARD_TOOL_RE = /^(?:aws|azure|gcp|google cloud|apache spark|spark|pyspark|postgresql|mysql|snowflake|databricks|bigquery|tableau|power bi|docker|kubernetes|airflow|servicenow|brd\/frd|sql server|ms sql server|mongodb|redis|kafka|dbt|looker|fastapi|tensorflow|pytorch|langchain|faiss|jira|git|terraform|ci\/cd)$/i
+  const pythonProvenInWork = keywordMatchesText('Python', expAndProjText) || keywordMatchesText('Python', summaryText)
+
+  const shouldFlagUnverifiedHardTool = (skillName) => {
+    const s = String(skillName || '').trim()
+    if (!s) return false
+    if (SOFT_OR_GENERIC_UNFLAGGED_RE.test(s)) return false
+    if (PYTHON_SUBLIBRARIES.has(s.toLowerCase()) && pythonProvenInWork) return false
+    return true
+  }
+
   for (const item of allMarketSkills) {
     const skillName = typeof item === 'string' ? item : item?.name || ''
     if (!isGenuineTechnicalSkill(skillName)) continue
 
     const skillLower = skillName.toLowerCase()
     if (isSeniorCandidate && JUNIOR_OR_INTERN_SKILLS.has(skillLower)) {
+      continue
+    }
+    if (!isJdProvided && conflictingDomainSkillSet.has(skillLower)) {
       continue
     }
 
@@ -898,11 +1239,11 @@ export function computeKeywordAlignment({
       }
     }
 
-    let inSummary = keywordMatchesText(skillName, summaryText) || keywordMatchesText(skillName, fullResumeText)
-    if (!inSummary && !inExperience && !inSkills) {
+    let inSummary = keywordMatchesText(skillName, summaryText)
+    if (!inSummary) {
       for (const [childSkill, parents] of Object.entries(SKILL_PARENT_CHILD_MAP)) {
         if (parents.some((p) => p.toLowerCase() === skillLower)) {
-          if (keywordMatchesText(childSkill, summaryText) || keywordMatchesText(childSkill, fullResumeText)) {
+          if (keywordMatchesText(childSkill, summaryText)) {
             inSummary = true
             break
           }
@@ -910,10 +1251,14 @@ export function computeKeywordAlignment({
       }
     }
 
-    if (inExperience) {
+    if (inExperience || inSummary) {
       matchedInExperience.push(skillName)
-    } else if (inSkills || inSummary) {
-      skillsOnlyUnverified.push(skillName)
+    } else if (inSkills) {
+      if (shouldFlagUnverifiedHardTool(skillName)) {
+        const freqScore = typeof item === 'object' ? Number(item.percentage ?? item.frequency ?? item.count ?? 0) : 0
+        const impactScore = freqScore + (CORE_HARD_TOOL_RE.test(skillName.trim()) ? 10 : 0)
+        skillsOnlyUnverified.push({ name: skillName, impactScore })
+      }
     } else {
       // Genuinely missing from candidate's entire resume!
       const count = typeof item === 'object' ? (item.frequency || item.count || 0) : 0
@@ -921,26 +1266,32 @@ export function computeKeywordAlignment({
         ? item.percentage
         : (totalRealJds > 0 ? Math.min(100, Math.round((count / totalRealJds) * 100)) : null)
 
-      // Only assign high/medium priority and JD badge if we have real JD percentage
+      // Assign priority/tier cleanly using real JD percentage (>=12% HIGH/Core, 5-11% MEDIUM/Supporting)
+      const isDomainCoreBoost = !isJdProvided && (domainCoreBoostSet.has(skillLower) || Boolean(item?.isDomainCore))
       let priority = 'LOW'
       let priorityColor = 'grey'
-      if (percentage != null && percentage >= 35 && (count >= 2 || totalRealJds <= 2)) {
+      if (isDomainCoreBoost || (percentage != null && percentage >= 12 && (count >= 2 || totalRealJds <= 2))) {
         priority = 'HIGH'
         priorityColor = 'red'
-      } else if (percentage != null && percentage >= 20 && (count >= 2 || totalRealJds <= 2)) {
+      } else if (percentage != null && percentage >= 5 && (count >= 2 || totalRealJds <= 2)) {
         priority = 'MEDIUM'
         priorityColor = 'yellow'
       }
 
+      const realPct = (typeof percentage === 'number' && percentage > 0) ? percentage : null
+      const tier = (isDomainCoreBoost || priority === 'HIGH' || String(item?.category || '').toLowerCase() === 'core')
+        ? 'Core'
+        : ((priority === 'MEDIUM' || String(item?.category || '').toLowerCase() === 'supporting') ? 'Supporting' : 'Bonus')
       missingMarketSkillsRanked.push({
         keyword: skillName,
         count,
         totalJds: totalRealJds,
-        percentage,
+        percentage: realPct,
         priority,
         priorityColor,
-        category: item.category || 'tools',
-        badge: percentage != null ? `${percentage}% of JDs` : null,
+        tier,
+        category: isDomainCoreBoost ? 'Core' : (item.category || 'tools'),
+        badge: isDomainCoreBoost ? 'Domain Core' : (realPct != null ? `${realPct}% of JDs` : null),
         talkingScript: `Discuss how you can leverage ${skillName} in production workflows for ${roleName}.`,
       })
     }
@@ -953,14 +1304,17 @@ export function computeKeywordAlignment({
     const norm = skill.toLowerCase()
     const alreadyHandled =
       matchedInExperience.some((k) => k.toLowerCase() === norm) ||
-      skillsOnlyUnverified.some((k) => k.toLowerCase() === norm)
+      skillsOnlyUnverified.some((k) => String(typeof k === 'string' ? k : k?.name || '').toLowerCase() === norm)
 
     if (!alreadyHandled) {
-      const inExperience = keywordMatchesText(skill, expAndProjText)
-      if (inExperience) {
+      const inWorkOrSummary = keywordMatchesText(skill, expAndProjText) || keywordMatchesText(skill, summaryText)
+      if (inWorkOrSummary) {
         matchedInExperience.push(skill)
-      } else {
-        skillsOnlyUnverified.push(skill)
+      } else if (shouldFlagUnverifiedHardTool(skill)) {
+        const marketItem = marketSkillsMap.get(norm)
+        const freqScore = marketItem ? Number(marketItem.percentage ?? marketItem.frequency ?? marketItem.count ?? 0) : 0
+        const impactScore = freqScore + (CORE_HARD_TOOL_RE.test(skill.trim()) ? 10 : 0)
+        skillsOnlyUnverified.push({ name: skill, impactScore })
       }
     }
   }
@@ -968,22 +1322,79 @@ export function computeKeywordAlignment({
   // Sort genuinely missing skills strictly by market percentage descending
   missingMarketSkillsRanked.sort((a, b) => (b.percentage ?? 0) - (a.percentage ?? 0) || (b.count ?? 0) - (a.count ?? 0))
 
-  const uniqueMatched = Array.from(new Set(matchedInExperience.map(canonicalizeSkillName)))
-  const uniqueSkillsOnly = Array.from(new Set(skillsOnlyUnverified.map(canonicalizeSkillName))).filter(
-    (s) => !uniqueMatched.some((m) => m.toLowerCase() === s.toLowerCase())
-  )
-  const uniqueMissing = missingMarketSkillsRanked.map((m) => m.keyword)
+  // Sort unproven hard tools by market impact descending and cap at top 10
+  skillsOnlyUnverified.sort((a, b) => (Number(b?.impactScore || 0)) - (Number(a?.impactScore || 0)))
+
+  const dedupByLower = (arr) => {
+    const seen = new Set()
+    const out = []
+    for (const raw of arr) {
+      const str = typeof raw === 'string' ? raw : raw?.name
+      const canon = canonicalizeSkillName(str)
+      const key = canon.toLowerCase()
+      if (canon && !seen.has(key)) {
+        seen.add(key)
+        out.push(canon)
+      }
+    }
+    return out
+  }
+
+  const uniqueMatched = dedupByLower(matchedInExperience)
+  const uniqueSkillsOnly = dedupByLower(skillsOnlyUnverified)
+    .filter((s) => !uniqueMatched.some((m) => m.toLowerCase() === s.toLowerCase()))
+    .slice(0, 10)
+  const COMPETING_TOOL_FAMILIES = [
+    ['power bi', 'tableau', 'domo', 'domo workflows', 'looker', 'qlik'],
+    ['postgresql', 'mysql', 'sql server', 'snowflake', 'bigquery', 'oracle'],
+    ['claude', 'chatgpt', 'microsoft copilot', 'copilot studio', 'gemini'],
+  ]
+  const suppressedCompetingTools = new Set()
+  if (!isJdProvided) {
+    const provenWorkText = `${expAndProjText}\n${summaryText}`
+    for (const family of COMPETING_TOOL_FAMILIES) {
+      const evidencedCount = family.filter(
+        (tool) => uniqueMatched.some((m) => m.toLowerCase() === tool) || keywordMatchesText(tool, provenWorkText)
+      ).length
+      if (evidencedCount >= 2) {
+        for (const tool of family) {
+          suppressedCompetingTools.add(tool)
+        }
+      }
+    }
+  }
+
+  const seenMissing = new Set()
+  const dedupedMissingRanked = []
+  for (const m of missingMarketSkillsRanked) {
+    const canon = canonicalizeSkillName(m.keyword)
+    const key = canon.toLowerCase()
+    if (!canon || seenMissing.has(key)) continue
+    if (suppressedCompetingTools.has(key)) continue
+    if (uniqueMatched.some((x) => x.toLowerCase() === key)) continue
+    if (uniqueSkillsOnly.some((x) => x.toLowerCase() === key)) continue
+    seenMissing.add(key)
+    dedupedMissingRanked.push({ ...m, keyword: canon })
+  }
+  const uniqueMissing = dedupedMissingRanked.map((m) => m.keyword)
+  const missingCoreSkills = dedupedMissingRanked
+    .filter((m) => (m.percentage != null && m.percentage >= 12) || m.priority === 'HIGH' || String(m.category || '').toLowerCase() === 'core' || m.tier === 'Core')
+    .map((m) => m.keyword)
+  const missingCoreSet = new Set(missingCoreSkills.map((k) => k.toLowerCase()))
+  const missingSupportingSkills = dedupedMissingRanked
+    .filter((m) => !missingCoreSet.has(m.keyword.toLowerCase()) && ((m.percentage != null && m.percentage >= 5 && m.percentage < 12) || m.priority === 'MEDIUM' || String(m.category || '').toLowerCase() === 'supporting' || m.tier === 'Supporting'))
+    .map((m) => m.keyword)
 
   const matchedCount = uniqueMatched.length
-  const totalTargetKeywords = uniqueMatched.length + uniqueSkillsOnly.length + missingMarketSkillsRanked.length
+  const totalTargetKeywords = uniqueMatched.length + uniqueSkillsOnly.length + dedupedMissingRanked.length
   const matchPercent = totalTargetKeywords > 0 ? Math.round((matchedCount / totalTargetKeywords) * 100) : 100
 
   // Evaluate hierarchical competency clusters ("OR" Grouping)
   const competencyClusters = evaluateCandidateClusters(packKey, uniqueMatched, allMarketSkills)
 
   // Critical missing skills (prominent cards in UI and PDF report)
-  const filteredCritical = missingMarketSkillsRanked.filter((i) => (i.percentage && i.percentage >= 10) || i.priority === 'HIGH')
-  const criticalMissing = filteredCritical.length >= 6 ? filteredCritical : missingMarketSkillsRanked.slice(0, 15)
+  const filteredCritical = dedupedMissingRanked.filter((i) => (i.percentage && i.percentage >= 10) || i.priority === 'HIGH')
+  const criticalMissing = filteredCritical.length >= 6 ? filteredCritical : dedupedMissingRanked.slice(0, 15)
 
   return {
     source: isJdProvided ? 'active_jd' : (hasRealMarketProfile ? 'market_intelligence' : 'resume_analysis'),
@@ -1000,11 +1411,14 @@ export function computeKeywordAlignment({
     matchedInExperience: uniqueMatched,
     skillsOnlyUnverified: uniqueSkillsOnly,
     missingFromResume: uniqueMissing, // 100% genuinely missing skills only, clean core benchmark
-    missingMarketSkillsRanked,        // 100% genuinely missing skills only, clean core benchmark
+    missingCoreSkills,
+    missingSupportingSkills,
+    missingMarketSkillsRanked: dedupedMissingRanked, // 100% genuinely missing skills only, clean core benchmark
     criticalMissing,
     competencyClusters,              // Competency Clusters ("OR" Grouping)
     isCompleteCoverage: uniqueMissing.length === 0,
     skillsOnlyGuidance: 'Listed in your Skills section, but not shown in your work bullets — mention in 1 bullet to prove hands-on usage.',
+    missingKeywordsNote: 'Only add these if you have actually used them in your work.',
   }
 }
 
@@ -1354,15 +1768,12 @@ export function weaveKeywordsIntoBullets(experiences = [], missingKeywords = [],
       const m = cleaned.match(/\b(built|developed|engineered|implemented|designed)\s+([a-zA-Z\s-]+?)(?=\s+(?:handling|processing|serving|cutting|reducing|delivering|supporting|achieving|generating|scaling|to|for|at|by|\d)|(?:,\s*[a-zA-Z])|$)/i)
       if (m) {
         cleaned = cleaned.replace(m[0], `${m[0].trim()} using ${kw}`)
-      } else {
-        cleaned = `${cleaned} (leveraging ${kw} for execution)`
+        return `${cleaned}${trailingPunct}`
       }
-    } else {
-      // Graceful trailing integration
-      cleaned = `${cleaned} (leveraging ${kw} for execution)`
     }
 
-    return `${cleaned}${trailingPunct}`
+    // No natural mid-sentence slot found — avoid tail-append stuffing
+    return text
   }
 
   // Process candidates in priority order (Priority 1: Missing JD, Priority 2: Stranded Skills)
@@ -1555,7 +1966,7 @@ export async function resolveMarketProfileForKeywords({
   const exactSkills = Array.isArray(exactDoc?.marketProfile?.skills) ? exactDoc.marketProfile.skills.length : 0
 
   if (exactDoc?.marketProfile && exactJds >= 8 && exactSkills >= 4) {
-    return exactDoc.marketProfile
+    return { ...exactDoc.marketProfile, jobs: Array.isArray(exactDoc.jobs) ? exactDoc.jobs : (exactDoc.marketProfile.jobs || []) }
   }
 
   // Exact bucket has < 8 JDs: trigger non-blocking priority warming
@@ -1571,10 +1982,12 @@ export async function resolveMarketProfileForKeywords({
   // Sibling YOE fallback
   const sibling = await findSameRoleSiblingMarketVersion(resolvedKey)
   if (sibling?.marketProfile) {
-    return sibling.marketProfile
+    return { ...sibling.marketProfile, jobs: Array.isArray(sibling.jobs) ? sibling.jobs : (sibling.marketProfile.jobs || []) }
   }
 
-  return exactDoc?.marketProfile || null
+  return exactDoc?.marketProfile
+    ? { ...exactDoc.marketProfile, jobs: Array.isArray(exactDoc.jobs) ? exactDoc.jobs : (exactDoc.marketProfile.jobs || []) }
+    : null
 }
 
 export default {

@@ -534,7 +534,22 @@ ${compactDigest ? `  "executive_verdict": "<3-Part Tough-Love Executive Verdict:
     "urgency_statement": "<Why resume and LinkedIn copy rewrites alone cannot fix cold portal drop-offs or interview round drop-offs>",
     "value_prop": "<Specific value proposition for 1-on-1 strategy call focusing on targeted referrals, recruiter screen negotiation, and mock interview preparation>",
     "cta_text": "Book Free 1-on-1 Strategy Session"
-  }
+  },
+  "targetFitVerdict": {
+    "fitLevel": "strong_fit | bridge_needed | pivot_stretch",
+    "summary": "<1-2 honest sentences comparing target role/headline strictly against PAID experiences[] (not just side projects) to flag title-vs-production-experience gaps>",
+    "bridgeRoles": ["<1-2 realistic intermediate roles if pivot_stretch/bridge_needed, else []>"]
+  },
+  "seniorityToneAudit": {
+    "toneMatch": "aligned | under_leveled | over_claimed",
+    "summary": "<1 sentence>",
+    "weakOwnershipExamples": [
+      { "quote": "<exact short quote from resume bullet>", "issue": "<e.g. passive verb 'Assisted with' signals junior scope for 6-8 YOE>" }
+    ]
+  },
+  "whatToTrim": [
+    { "item": "<specific outdated role, coursework, or skill clutter from THIS resume>", "reason": "<why cutting/shrinking it improves 6-second scan>" }
+  ]
 }
 
 ${compactDigest

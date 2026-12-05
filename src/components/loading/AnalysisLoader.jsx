@@ -293,6 +293,7 @@ export default function AnalysisLoader() {
 
     let currentJobId = null
 
+    let consecutiveReport404s = 0
     const startPolling = (jobId) => {
       if (jobId) currentJobId = jobId
       if (pollTimer) return
@@ -321,18 +322,22 @@ export default function AnalysisLoader() {
           } catch (_e) {
             /* keep polling */
           }
+          return
         }
 
-        // 2. Parallel fallback: check user's saved aiReport directly in MongoDB
-        try {
-          const savedReport = await api.getReport({ userId, email: userEmail })
-          if (savedReport && active && !redirectedRef.current) {
-            handleReport(savedReport)
-            if (pollTimer) clearInterval(pollTimer)
-            return
+        // 2. Parallel fallback when no active jobId yet: stop after 2 consecutive 404/empty responses
+        if (consecutiveReport404s < 2) {
+          try {
+            const savedReport = await api.getReport({ userId, email: userEmail })
+            if (savedReport && active && !redirectedRef.current) {
+              handleReport(savedReport)
+              if (pollTimer) clearInterval(pollTimer)
+              return
+            }
+            consecutiveReport404s += 1
+          } catch (_e) {
+            consecutiveReport404s += 1
           }
-        } catch (_e) {
-          /* keep polling */
         }
       }, 2500)
     }

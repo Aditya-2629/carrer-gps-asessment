@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react'
 import TeaserLockBlock from '../TeaserLockBlock'
+import { getApiBaseUrl } from '../../lib/api'
 import {
   ListChecks,
   WarningCircle,
@@ -28,6 +29,7 @@ import InterviewDefenseSheet from './InterviewDefenseSheet.jsx'
 import InterviewDefenseInteractive from './InterviewDefenseInteractive.jsx'
 import Toast from '../common/Toast.jsx'
 import FeedbackThumbs from './FeedbackThumbs.jsx'
+import StarterMetricsReviewModal from './StarterMetricsReviewModal.jsx'
 import useAppStore, { showToast } from '../../store/useAppStore'
 import { getFriendlyErrorMessage } from '../../lib/errorMessages'
 import { decodeHtmlEntities } from '../../../backend/agents/assessment/assessmentAgent'
@@ -117,6 +119,8 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
   const [toastMsg, setToastMsg] = useState('')
   const [isDownloadingDocx, setIsDownloadingDocx] = useState(false)
   const [copiedSummary, setCopiedSummary] = useState(false)
+  const [metricsReviewOpen, setMetricsReviewOpen] = useState(false)
+  const [pendingDocxSkills, setPendingDocxSkills] = useState(null)
 
   const theme = useAppStore((s) => s.theme)
   const storeReportData = useAppStore((s) => s.reportData)
@@ -224,8 +228,17 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
       baseAudit = rawSectionAudit
     } else {
       const grades = dashboard?.grades || {}
-      const quantBullets = resolvedBullets.filter((b) => b.hasQuantifier || b.status === 'pass' || (typeof b.impactScore === 'number' && b.impactScore >= 75)).length
-      const totalBullets = resolvedBullets.length
+      const canon = resumeAgent?.canonicalResume || reportData?.resume_json || reportData?.resumeJson || {}
+      const canonBullets = [
+        ...(Array.isArray(canon.experiences || canon.experience) ? (canon.experiences || canon.experience) : []).flatMap((e) => e?.bullets || []),
+        ...(Array.isArray(canon.projects) ? canon.projects : []).flatMap((p) => p?.bullets || []),
+      ]
+        .map((b) => (typeof b === 'string' ? b : b?.text || b?.original || ''))
+        .filter(Boolean)
+      const totalBullets = resolvedBullets.length > 0 ? resolvedBullets.length : canonBullets.length
+      const quantBullets = resolvedBullets.length > 0
+        ? resolvedBullets.filter((b) => b.hasQuantifier || b.status === 'pass' || (typeof b.impactScore === 'number' && b.impactScore >= 75)).length
+        : canonBullets.filter((t) => /\d/.test(t)).length
       const kwScore = dashboard?.keywordAlignment?.score || 72
       const impactScore = grades?.impact?.score || 65
       const atsScore = grades?.ats_readability?.score || 85
@@ -351,10 +364,24 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
 
 
 
-  const handleDownloadDocx = async (skillsToWeave = null) => {
+  const starterMetricBullets = useMemo(() => {
+    const raw =
+      (Array.isArray(dashboard?.bulletAudit) && dashboard.bulletAudit.length > 0 && dashboard.bulletAudit) ||
+      (Array.isArray(resumeAgent?.bulletRewrites) && resumeAgent.bulletRewrites.length > 0 && resumeAgent.bulletRewrites) ||
+      (Array.isArray(resumeAgent?.bulletAudit) && resumeAgent.bulletAudit.length > 0 && resumeAgent.bulletAudit) ||
+      []
+    return raw.filter((b) => Array.isArray(b?.addedMetrics) && b.addedMetrics.length > 0)
+  }, [dashboard, resumeAgent])
+
+  const handleDownloadDocx = async (skillsToWeave = null, editedBulletsMap = null, skipMetricsReview = false) => {
+    if (!skipMetricsReview && starterMetricBullets.length > 0) {
+      setPendingDocxSkills(skillsToWeave)
+      setMetricsReviewOpen(true)
+      return
+    }
     try {
       setIsDownloadingDocx(true)
-      const apiBase = import.meta.env.VITE_API_URL || (typeof window !== 'undefined' && window.location.origin.includes('localhost') ? 'http://localhost:5000/api' : '/api')
+      const apiBase = getApiBaseUrl()
       const storeUserId = useAppStore.getState().userId
       const storeEmail = useAppStore.getState().email
       const userId = reportData?.userId || reportData?._id || storeUserId || ''
@@ -365,10 +392,28 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
         : (missingKeywords.length > 0 ? missingKeywords.slice(0, 6) : [])
       const skillsQuery = skillsList.length > 0 ? `&skills=${encodeURIComponent(skillsList.join(','))}` : ''
 
+      const hasEdits = Boolean(editedBulletsMap && Object.keys(editedBulletsMap).length > 0)
+      const baseBullets =
+        reportData?.resume_agent?.dashboard?.bulletAudit ||
+        reportData?.resume_agent?.bulletRewrites ||
+        []
+      const patchedBullets = hasEdits
+        ? baseBullets.map((b) => {
+            if (b?.bulletId && editedBulletsMap[b.bulletId]) {
+              const edited = editedBulletsMap[b.bulletId]
+              return { ...b, rewrittenText: edited, readyToUseRewrite: edited, rewritten: edited }
+            }
+            return b
+          })
+        : baseBullets
+      const editedBulletsList = hasEdits
+        ? Object.entries(editedBulletsMap).map(([bulletId, rewrittenText]) => ({ bulletId, rewrittenText }))
+        : []
+
       let response = null
 
-      // Strategy A: If userId or email is present, try GET with skills param
-      if (userId || email) {
+      // Strategy A: If userId or email is present AND user made no inline edits, try GET with skills param
+      if (!hasEdits && (userId || email)) {
         const url = userId
           ? `${apiBase}/assessment/user/${encodeURIComponent(userId)}/download-resume-docx?${skillsQuery.replace('&', '')}`
           : `${apiBase}/assessment/download-resume-docx?email=${encodeURIComponent(email)}${skillsQuery}`
@@ -384,7 +429,7 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
         }
       }
 
-      // Strategy B: Fallback to POST with direct JSON payload including selectedSkills
+      // Strategy B: Fallback (or primary when user edited starter metrics) POST with direct JSON payload
       if (!response || !response.ok) {
         const postUrl = `${apiBase}/assessment/download-resume-docx`
         response = await fetch(postUrl, {
@@ -400,7 +445,10 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
             skills: skillsList,
             reportData,
             canonicalResume: reportData?.resume_agent?.canonicalResume || reportData?.resumeJson,
-            bulletAudit: reportData?.resume_agent?.dashboard?.bulletAudit || reportData?.resume_agent?.bulletRewrites,
+            bulletAudit: patchedBullets,
+            bulletRewrites: patchedBullets,
+            editedBullets: editedBulletsList,
+            hasUserEdits: hasEdits,
             missingKeywords: skillsList
           })
         })
@@ -796,6 +844,165 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
         )}
       </div>
 
+      {/* 6-Second Recruiter Reality Check (Dynamic Non-Scripted Findings) */}
+      {(() => {
+        const recruiterFindings =
+          (Array.isArray(resumeAgent?.humanRecruiterDiagnosis) && resumeAgent.humanRecruiterDiagnosis.length > 0
+            ? resumeAgent.humanRecruiterDiagnosis
+            : null) ||
+          (Array.isArray(resumeAgent?.dashboard?.humanRecruiterDiagnosis) && resumeAgent.dashboard.humanRecruiterDiagnosis.length > 0
+            ? resumeAgent.dashboard.humanRecruiterDiagnosis
+            : null) ||
+          (Array.isArray(propReportData?.humanRecruiterDiagnosis) && propReportData.humanRecruiterDiagnosis.length > 0
+            ? propReportData.humanRecruiterDiagnosis
+            : [])
+        if (!recruiterFindings.length) return null
+        const sevStyles = {
+          high: 'bg-red-500/10 text-[var(--red)] border-red-500/25',
+          medium: 'bg-amber-500/10 text-amber-600 border-amber-500/25',
+          polish: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/25',
+        }
+        return (
+          <div className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-2xl p-6 space-y-4 shadow-xs">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                <WarningCircle size={17} weight="bold" className="text-emerald-500" />
+                <h3 className="text-sm font-bold text-[var(--text-primary)] tracking-tight">
+                  6-Second Recruiter Reality Check
+                </h3>
+              </div>
+              <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 border border-emerald-500/25">
+                {recruiterFindings.length} Specific Findings
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {recruiterFindings.map((item, idx) => {
+                const sev = String(item?.severity || 'medium').toLowerCase()
+                const badgeClass = sevStyles[sev] || sevStyles.medium
+                return (
+                  <div
+                    key={idx}
+                    className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted)]/40 p-4 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[var(--text-primary)]">
+                        {item.area || 'Recruiter Review'}
+                      </span>
+                      <span className={`text-[10px] font-mono uppercase px-2 py-0.5 rounded border ${badgeClass}`}>
+                        {sev}
+                      </span>
+                    </div>
+                    <p className="text-xs font-medium text-[var(--text-primary)] leading-relaxed">
+                      {item.finding}
+                    </p>
+                    {item.whyRecruitersCare && (
+                      <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                        <strong className="text-[var(--text-secondary)]">Why recruiters care: </strong>
+                        {item.whyRecruitersCare}
+                      </p>
+                    )}
+                    <p className="text-[11px] text-emerald-700 dark:text-emerald-400 leading-relaxed">
+                      <strong className="font-semibold">Exact fix: </strong>
+                      {item.exactFix}
+                    </p>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )
+      })()}
+
+      {/* Recruiter Positioning & Trim Audit (Open-Domain Grounded Verdict) */}
+      {(() => {
+        const fitVerdict = propReportData?.targetFitVerdict || resumeAgent?.targetFitVerdict || null
+        const toneAudit = propReportData?.seniorityToneAudit || resumeAgent?.seniorityToneAudit || null
+        const trimItems = Array.isArray(propReportData?.whatToTrim) && propReportData.whatToTrim.length > 0
+          ? propReportData.whatToTrim
+          : (Array.isArray(resumeAgent?.whatToTrim) ? resumeAgent.whatToTrim : [])
+        if (!fitVerdict && !toneAudit && trimItems.length === 0) return null
+
+        const fitMeta = {
+          strong_fit: { label: 'Strong Fit', cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30' },
+          bridge_needed: { label: 'Bridge Needed', cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30' },
+          pivot_stretch: { label: 'Stretch Pivot', cls: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30' },
+        }
+        const activeFit = fitVerdict ? (fitMeta[fitVerdict.fitLevel] || fitMeta.bridge_needed) : null
+
+        return (
+          <div className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-2xl p-6 space-y-4 shadow-xs">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold text-[var(--primary)] uppercase tracking-wider flex items-center gap-2">
+                <Target size={16} weight="bold" /> Recruiter Positioning &amp; Trim Audit
+              </h3>
+              {activeFit && (
+                <span className={`text-[10px] font-semibold px-2.5 py-0.5 rounded-full border ${activeFit.cls}`}>
+                  {activeFit.label}
+                </span>
+              )}
+            </div>
+
+            {fitVerdict?.summary && (
+              <div className="space-y-2">
+                <p className="text-xs text-[var(--text-primary)] leading-relaxed">{fitVerdict.summary}</p>
+                {Array.isArray(fitVerdict.bridgeRoles) && fitVerdict.bridgeRoles.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-semibold text-[var(--text-muted)]">Bridge roles:</span>
+                    {fitVerdict.bridgeRoles.map((role, ri) => (
+                      <span key={ri} className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-[var(--surface-base)] border border-[var(--border-default)] text-[var(--text-secondary)]">
+                        {role}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {toneAudit?.summary && (
+              <div className="p-3.5 rounded-xl bg-[var(--surface-base)] border border-[var(--border-default)] space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-[var(--text-primary)]">Seniority Ownership Tone</span>
+                  <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-slate-500/10 text-[var(--text-secondary)] border border-[var(--border-default)]">
+                    {String(toneAudit.toneMatch || 'aligned').replace(/_/g, ' ')}
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{toneAudit.summary}</p>
+                {Array.isArray(toneAudit.weakOwnershipExamples) && toneAudit.weakOwnershipExamples.length > 0 && (
+                  <ul className="space-y-1.5 pt-1">
+                    {toneAudit.weakOwnershipExamples.map((ex, ei) => (
+                      <li key={ei} className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                        <span className="font-mono text-amber-600 dark:text-amber-400">&ldquo;{ex.quote}&rdquo;</span>
+                        {ex.issue ? <span> — {ex.issue}</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            {trimItems.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-[11px] font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                  <Scissors size={14} /> What to Trim / De-emphasize
+                </div>
+                <ul className="space-y-1.5">
+                  {trimItems.map((t, ti) => (
+                    <li key={ti} className="text-xs text-[var(--text-secondary)] leading-relaxed flex items-start gap-2">
+                      <span className="text-amber-500 font-bold shrink-0">•</span>
+                      <div>
+                        <strong className="text-[var(--text-primary)]">{t.item}</strong>
+                        {t.reason ? <span> — {t.reason}</span> : null}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )
+      })()}
+
 
 
 
@@ -844,27 +1051,55 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Current Summary */}
-            <div className="space-y-1.5">
-              <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase tracking-wider">
-                Current Summary on Resume
-              </span>
-              <div className="bg-[var(--surface-base)] border border-[var(--border-default)] rounded-xl p-3.5 text-xs text-[var(--text-secondary)] leading-relaxed italic min-h-[85px] flex items-center">
-                {summaryOptimization.currentSummary || 'No Professional Summary section found on resume'}
-              </div>
-            </div>
+          {(() => {
+            const rawDiagnosisItems = [
+              resumeAgent?.summaryAudit?.diagnosis,
+              summaryOptimization.diagnosis,
+              summaryOptimization.issues,
+              summaryOptimization.critique,
+              summaryOptimization.gaps,
+              summaryOptimization.whyItNeedsUpgrade,
+            ]
+              .flatMap((v) => (Array.isArray(v) ? v : (typeof v === 'string' && v.trim() ? [v] : [])))
+              .map((s) => String(s || '').trim())
+              .filter(Boolean)
+            const uniqueDiagnosisItems = Array.from(new Set(rawDiagnosisItems))
+            const hasDiagnosis = uniqueDiagnosisItems.length > 0
 
-            {/* Recruiter Diagnosis */}
-            <div className="space-y-1.5">
-              <span className="text-[11px] font-bold text-amber-500 uppercase tracking-wider flex items-center gap-1">
-                <WarningCircle size={13} weight="fill" /> Recruiter Diagnosis (6-Second Scan)
-              </span>
-              <div className="bg-amber-500/5 dark:bg-amber-950/20 border border-amber-500/20 rounded-xl p-3.5 text-xs text-[var(--text-primary)] leading-relaxed min-h-[85px] flex items-center">
-                {summaryOptimization.diagnosis}
+            return (
+              <div className={`grid grid-cols-1 ${hasDiagnosis ? 'md:grid-cols-2' : ''} gap-4`}>
+                {/* Current Summary */}
+                <div className="space-y-1.5">
+                  <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase tracking-wider">
+                    Current Summary on Resume
+                  </span>
+                  <div className="bg-[var(--surface-base)] border border-[var(--border-default)] rounded-xl p-3.5 text-xs text-[var(--text-secondary)] leading-relaxed italic min-h-[85px] flex items-center">
+                    {summaryOptimization.currentSummary || 'No Professional Summary section found on resume'}
+                  </div>
+                </div>
+
+                {/* Recruiter Diagnosis */}
+                {hasDiagnosis && (
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-bold text-amber-500 uppercase tracking-wider flex items-center gap-1">
+                      <WarningCircle size={13} weight="fill" /> Recruiter Diagnosis (6-Second Scan)
+                    </span>
+                    <div className="bg-amber-500/5 dark:bg-amber-950/20 border border-amber-500/20 rounded-xl p-3.5 text-xs text-[var(--text-primary)] leading-relaxed min-h-[85px] flex items-center">
+                      {uniqueDiagnosisItems.length === 1 ? (
+                        <span>{uniqueDiagnosisItems[0]}</span>
+                      ) : (
+                        <ul className="list-disc pl-4 space-y-1">
+                          {uniqueDiagnosisItems.map((item, idx) => (
+                            <li key={idx}>{item}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
-            </div>
-          </div>
+            )
+          })()}
 
           {/* Ready-to-Paste Executive Summary Rewrite */}
           {summaryOptimization.rewrittenSummary && (
@@ -901,6 +1136,7 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
         <ResumeBulletAudit
           bulletAudit={resolvedBullets}
           bulletData={reportData}
+          canonicalResume={resumeAgent?.canonicalResume || reportData?.resume_agent?.canonicalResume}
           issues={issues}
           variant={variant}
           isTeaserLocked={isTeaserLocked}
@@ -1120,6 +1356,19 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
           </div>
         </div>
       )}
+
+      {/* Pre-download Starter Metrics Review Modal */}
+      <StarterMetricsReviewModal
+        isOpen={metricsReviewOpen}
+        bullets={starterMetricBullets}
+        canonicalResume={resumeAgent?.canonicalResume || reportData?.resumeJson}
+        isDownloading={isDownloadingDocx}
+        onClose={() => setMetricsReviewOpen(false)}
+        onConfirm={async (editedMap) => {
+          setMetricsReviewOpen(false)
+          await handleDownloadDocx(pendingDocxSkills, editedMap, true)
+        }}
+      />
 
       {/* Real-time interactive toast notification */}
       <Toast message={toastMsg} onClose={() => setToastMsg('')} />

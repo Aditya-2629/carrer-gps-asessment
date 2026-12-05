@@ -31,7 +31,14 @@ export function getFriendlyErrorMessage(err, fallback = 'Something went wrong. P
   // Standard Error.message
   if (err.message && typeof err.message === 'string') {
     const msg = err.message.trim()
-    if (msg.includes('Network Error') || msg.includes('Failed to fetch')) {
+    const isLocalChunkOrAssetError =
+      /dynamically imported module|importing a module script failed|chunkloaderror|loading chunk|pdf|asset/i.test(msg)
+    const isActualApiNetworkError =
+      !isLocalChunkOrAssetError &&
+      (Boolean(err.isAxiosError || err.request || err.config) ||
+        msg === 'Network Error' ||
+        msg === 'Failed to fetch')
+    if (isActualApiNetworkError) {
       return 'Unable to connect to the server. Please check your internet connection.'
     }
     if (msg.includes('timeout') || msg.includes('timed out')) {

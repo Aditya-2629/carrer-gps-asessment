@@ -54,7 +54,7 @@ export async function getFallbackAndErrorAnalytics(req, res) {
         .limit(100)
         .lean(),
       User.find({ createdAt: { $gte: thirtyDaysAgo } })
-        .select('aiReport resumeData resumeJson linkedinUrl isVerified')
+        .select('isVerified linkedinUrl resumeName aiReport.career_health_score aiReport.resume_agent.dashboard.score resumeJson.target_role')
         .lean(),
       AgentRun.countDocuments({ createdAt: { $gte: thirtyDaysAgo } }),
     ])
@@ -72,14 +72,14 @@ export async function getFallbackAndErrorAnalytics(req, res) {
 
     // 3. User upload & pipeline bottlenecks
     const userBottlenecks = {
-      missingResume: allUsers.filter((u) => !u.resumeData).length,
+      missingResume: allUsers.filter((u) => !u.resumeName).length,
       missingLinkedIn: allUsers.filter((u) => !u.linkedinUrl).length,
       unverifiedOtp: allUsers.filter((u) => !u.isVerified).length,
       corruptOrScannedPdf: allUsers.filter(
-        (u) => u.resumeData && (!u.resumeJson || Object.keys(u.resumeJson).length === 0)
+        (u) => u.resumeName && !u.resumeJson?.target_role && !u.aiReport?.resume_agent
       ).length,
       failedReportGeneration: allUsers.filter(
-        (u) => u.resumeData && !u.aiReport?.career_health_score && !u.aiReport?.resume_agent
+        (u) => u.resumeName && !u.aiReport?.career_health_score && !u.aiReport?.resume_agent
       ).length,
       totalUsersAudited: allUsers.length,
     }
@@ -541,6 +541,9 @@ function computeRunUsd(run) {
   return (inTok * rates.input + outTok * rates.output) / 1_000_000
 }
 
+const OPENROUTER_BALANCE_TTL_MS = 60 * 1000
+let _openRouterBalanceCache = { fetchedAt: 0, openrouter: null }
+
 export async function getOpenRouterBalance(req, res) {
   try {
     let fx = { rate: 94, source: 'manual_admin', autoSyncUsdRate: true, lastSyncedAt: null }
@@ -565,51 +568,57 @@ export async function getOpenRouterBalance(req, res) {
     }
 
     if (apiKey) {
-      const [creditsRes, keyRes] = await Promise.allSettled([
-        fetch('https://openrouter.ai/api/v1/credits', {
-          headers: { Authorization: `Bearer ${apiKey}` },
-          signal: AbortSignal.timeout(8000),
-        }),
-        fetch('https://openrouter.ai/api/v1/auth/key', {
-          headers: { Authorization: `Bearer ${apiKey}` },
-          signal: AbortSignal.timeout(8000),
-        }),
-      ])
+      const nowMs = Date.now()
+      if (_openRouterBalanceCache.openrouter && nowMs - _openRouterBalanceCache.fetchedAt < OPENROUTER_BALANCE_TTL_MS) {
+        openrouter = { ..._openRouterBalanceCache.openrouter }
+      } else {
+        const [creditsRes, keyRes] = await Promise.allSettled([
+          fetch('https://openrouter.ai/api/v1/credits', {
+            headers: { Authorization: `Bearer ${apiKey}` },
+            signal: AbortSignal.timeout(8000),
+          }),
+          fetch('https://openrouter.ai/api/v1/auth/key', {
+            headers: { Authorization: `Bearer ${apiKey}` },
+            signal: AbortSignal.timeout(8000),
+          }),
+        ])
 
-      if (creditsRes.status === 'fulfilled' && creditsRes.value.ok) {
-        const cJson = await creditsRes.value.json().catch(() => ({}))
-        const cd = cJson?.data || cJson || {}
-        const totalCredits = Number(cd.total_credits ?? 0)
-        const totalUsage = Number(cd.total_usage ?? 0)
-        const remainingUsd = Math.max(0, Number((totalCredits - totalUsage).toFixed(4)))
-        openrouter.totalCredits = totalCredits
-        openrouter.totalUsage = totalUsage
-        openrouter.remainingUsd = remainingUsd
-        openrouter.remainingInr = Number((remainingUsd * rateInr).toFixed(2))
-        openrouter.limit = totalCredits
-        openrouter.usage = totalUsage
-        openrouter.limitRemaining = remainingUsd
-      } else if (creditsRes.status === 'fulfilled') {
-        openrouter.error = `Credits HTTP ${creditsRes.value.status}`
-      } else if (creditsRes.status === 'rejected') {
-        openrouter.error = creditsRes.reason?.message || 'Credits fetch failed'
-      }
-
-      if (keyRes.status === 'fulfilled' && keyRes.value.ok) {
-        const kJson = await keyRes.value.json().catch(() => ({}))
-        const kd = kJson?.data || kJson || {}
-        openrouter.keyUsage = kd.usage ?? null
-        openrouter.usageDaily = Number(kd?.usage_daily ?? kJson?.usage_daily ?? 0)
-        openrouter.usageWeekly = Number(kd?.usage_weekly ?? kJson?.usage_weekly ?? 0)
-        openrouter.usageMonthly = Number(kd?.usage_monthly ?? kJson?.usage_monthly ?? 0)
-        openrouter.keyLimit = kd.limit ?? null
-        openrouter.keyLimitRemaining = kd.limit_remaining ?? null
-        openrouter.isFreeTier = kd.is_free_tier ?? null
-        if (openrouter.remainingUsd === null && kd.limit_remaining != null) {
-          openrouter.remainingUsd = Number(kd.limit_remaining)
-          openrouter.remainingInr = Number((openrouter.remainingUsd * rateInr).toFixed(2))
-          openrouter.limitRemaining = openrouter.remainingUsd
+        if (creditsRes.status === 'fulfilled' && creditsRes.value.ok) {
+          const cJson = await creditsRes.value.json().catch(() => ({}))
+          const cd = cJson?.data || cJson || {}
+          const totalCredits = Number(cd.total_credits ?? 0)
+          const totalUsage = Number(cd.total_usage ?? 0)
+          const remainingUsd = Math.max(0, Number((totalCredits - totalUsage).toFixed(4)))
+          openrouter.totalCredits = totalCredits
+          openrouter.totalUsage = totalUsage
+          openrouter.remainingUsd = remainingUsd
+          openrouter.remainingInr = Number((remainingUsd * rateInr).toFixed(2))
+          openrouter.limit = totalCredits
+          openrouter.usage = totalUsage
+          openrouter.limitRemaining = remainingUsd
+        } else if (creditsRes.status === 'fulfilled') {
+          openrouter.error = `Credits HTTP ${creditsRes.value.status}`
+        } else if (creditsRes.status === 'rejected') {
+          openrouter.error = creditsRes.reason?.message || 'Credits fetch failed'
         }
+
+        if (keyRes.status === 'fulfilled' && keyRes.value.ok) {
+          const kJson = await keyRes.value.json().catch(() => ({}))
+          const kd = kJson?.data || kJson || {}
+          openrouter.keyUsage = kd.usage ?? null
+          openrouter.usageDaily = Number(kd?.usage_daily ?? kJson?.usage_daily ?? 0)
+          openrouter.usageWeekly = Number(kd?.usage_weekly ?? kJson?.usage_weekly ?? 0)
+          openrouter.usageMonthly = Number(kd?.usage_monthly ?? kJson?.usage_monthly ?? 0)
+          openrouter.keyLimit = kd.limit ?? null
+          openrouter.keyLimitRemaining = kd.limit_remaining ?? null
+          openrouter.isFreeTier = kd.is_free_tier ?? null
+          if (openrouter.remainingUsd === null && kd.limit_remaining != null) {
+            openrouter.remainingUsd = Number(kd.limit_remaining)
+            openrouter.remainingInr = Number((openrouter.remainingUsd * rateInr).toFixed(2))
+            openrouter.limitRemaining = openrouter.remainingUsd
+          }
+        }
+        _openRouterBalanceCache = { fetchedAt: nowMs, openrouter: { ...openrouter } }
       }
     }
 

@@ -63,6 +63,7 @@ const FIVE_PARTS = [
 export default function ResumeBulletAudit({
   bulletData,
   bulletAudit,
+  canonicalResume: passedCanonicalResume = null,
   issues = [],
   variant = 'light',
   isTeaserLocked = false,
@@ -109,6 +110,31 @@ export default function ResumeBulletAudit({
     )
     return firstHurting?.bulletId || firstHurting?.id || rawBullets[0]?.bulletId || rawBullets[0]?.id || 'b_0'
   })
+
+  const resolvedCanonical = passedCanonicalResume || bulletData?.resume_agent?.canonicalResume || bulletData?.canonicalResume || null
+
+  const resolveCompanyLabel = (item, bId) => {
+    const direct = item?.company || item?.employer || item?.projectName || item?.projectTitle
+    if (direct && String(direct).trim()) return String(direct).trim()
+    if (!resolvedCanonical || !bId) return ''
+    const exps = Array.isArray(resolvedCanonical.experiences)
+      ? resolvedCanonical.experiences
+      : (Array.isArray(resolvedCanonical.experience) ? resolvedCanonical.experience : [])
+    const projs = Array.isArray(resolvedCanonical.projects) ? resolvedCanonical.projects : []
+    const expMatch = String(bId).match(/^(?:experience|exp)_(\d+)_b/i)
+    if (expMatch) {
+      const idx = expMatch[1].length >= 3 ? Number(expMatch[1]) - 1 : Number(expMatch[1])
+      const exp = exps[idx]
+      if (exp) return String(exp.company || exp.employer || '').trim()
+    }
+    const projMatch = String(bId).match(/^(?:projects|proj)_(\d+)_b/i)
+    if (projMatch) {
+      const idx = projMatch[1].length >= 3 ? Number(projMatch[1]) - 1 : Number(projMatch[1])
+      const proj = projs[idx]
+      if (proj) return String(proj.title || proj.name || '').trim()
+    }
+    return ''
+  }
 
   const bullets = useMemo(() => {
     if (!rawBullets || rawBullets.length === 0) {
@@ -221,17 +247,31 @@ export default function ResumeBulletAudit({
         item.upgrade ||
         item.readyToUseRewrite ||
         origText
-      const cleanedRewritten = cleanRewriteText(rawRewritten)
+      let cleanedRewritten = cleanRewriteText(rawRewritten)
 
       const hasRephrase = Boolean(cleanedRewritten && origText && cleanedRewritten.toLowerCase() !== origText.toLowerCase())
       const hasBulletIssues =
         (Array.isArray(item.issues) && item.issues.length > 0) ||
         (Array.isArray(item.missingParts) && item.missingParts.length > 0)
 
-      // A bullet is Helping ONLY if its verdict/pass is helping AND it has NO rephrase/upgrade/issues
-      const rawVerdictHelping = item.verdict ? String(item.verdict).toLowerCase() === 'helping' : isPass
-      const verdict = rawVerdictHelping && !hasRephrase && !hasBulletIssues ? 'helping' : 'hurting'
+      const rawFivePart = item.fivePartFlags && typeof item.fivePartFlags === 'object' ? item.fivePartFlags : null
+      const hasAllFourCore = Boolean(rawFivePart?.actionVerb && rawFivePart?.hardSkill && rawFivePart?.metric && rawFivePart?.outcome)
+
+      // If bullet already has strong Action Verb + Hard Skill + Real Metric + Clear Outcome and no explicit issues, classify as HELPING
+      const rawVerdictHelping = (item.verdict ? String(item.verdict).toLowerCase() === 'helping' : isPass) || (hasAllFourCore && !hasBulletIssues)
+      const verdict = (rawVerdictHelping && !hasRephrase && !hasBulletIssues) || (hasAllFourCore && !hasBulletIssues && !hasRephrase) ? 'helping' : 'hurting'
       const severity = verdict === 'helping' ? 'PASS' : isWarn ? 'WARN' : 'CRITICAL'
+
+      // Never leave a HURTING bullet without an active verb upgrade
+      if (verdict === 'hurting' && (!cleanedRewritten || cleanedRewritten.toLowerCase() === origText.toLowerCase())) {
+        const fallbackText = origText
+          .replace(/^(?:worked with|working with)\s+/i, 'Partnered with ')
+          .replace(/^(?:worked on|working on)\s+/i, 'Engineered ')
+          .replace(/^(?:responsible for|was responsible for|tasked with)\s+/i, 'Led ')
+          .replace(/^(?:helped with|helped to|assisted in|assisted with)\s+/i, 'Supported ')
+          .trim()
+        cleanedRewritten = cleanRewriteText(fallbackText)
+      }
 
       const fivePartFlags =
         item.fivePartFlags && typeof item.fivePartFlags === 'object'
@@ -259,16 +299,23 @@ export default function ResumeBulletAudit({
         rawCritique = 'Lacks quantified business outcome and measurable impact — reads as a routine task rather than a distinctive achievement.'
       }
 
+      const companyLabel = resolveCompanyLabel(item, bId)
+
       if (item.original && item.severity && item.recruiterAttention) {
         return {
           ...item,
           bulletId: bId,
+          companyLabel,
           original: origText,
           rewritten: cleanedRewritten,
           critique: rawCritique,
           evidenceStatus: override?.evidenceStatus || item.evidenceStatus || null,
           confirmedMetric: override?.confirmedMetric || item.confirmedMetric || null,
           whyItWorks: override?.whyItWorks || item.whyItWorks || '',
+          addedMetrics: Array.isArray(item.addedMetrics) ? item.addedMetrics : [],
+          addedKeywords: Array.isArray(item.addedKeywords) ? item.addedKeywords : [],
+          isNewAdded: Boolean(item.isNewAdded),
+          focusNote: item.focusNote || override?.whyItWorks || item.whyItWorks || '',
           severity,
           verdict,
           fivePartFlags,
@@ -278,6 +325,7 @@ export default function ResumeBulletAudit({
 
       return {
         bulletId: bId,
+        companyLabel,
         original: origText,
         rewritten: cleanedRewritten,
         critique: rawCritique,
@@ -287,6 +335,10 @@ export default function ResumeBulletAudit({
         isResponsibilityOnly,
         impactScore: item.impactScore,
         whyItWorks: override?.whyItWorks || item.whyItWorks || item.why || linkedIssue?.whyItMatters || '',
+        addedMetrics: Array.isArray(item.addedMetrics) ? item.addedMetrics : [],
+        addedKeywords: Array.isArray(item.addedKeywords) ? item.addedKeywords : [],
+        isNewAdded: Boolean(item.isNewAdded),
+        focusNote: item.focusNote || override?.whyItWorks || item.whyItWorks || item.why || '',
         evidenceStatus: override?.evidenceStatus || item.evidenceStatus || linkedIssue?.evidenceStatus || null,
         confirmedMetric: override?.confirmedMetric || item.confirmedMetric || linkedIssue?.confirmedMetric || null,
         metricOpportunities:
@@ -353,10 +405,12 @@ export default function ResumeBulletAudit({
   ).length
   const helpingCount = bullets.filter((b) => b.verdict === 'helping').length
   const hurtingCount = bullets.filter((b) => b.verdict === 'hurting').length
+  const newAddedCount = bullets.filter((b) => b.isNewAdded).length
 
   const filteredBullets = useMemo(() => {
     if (filterVerdict === 'HURTING') return bullets.filter((b) => b.verdict === 'hurting')
     if (filterVerdict === 'HELPING') return bullets.filter((b) => b.verdict === 'helping')
+    if (filterVerdict === 'NEW_ADDED') return bullets.filter((b) => b.isNewAdded)
     return bullets
   }, [bullets, filterVerdict])
 
@@ -451,6 +505,11 @@ export default function ResumeBulletAudit({
                 label: `Helping Lines (${helpingCount})`,
                 dot: 'bg-emerald-500',
               },
+              {
+                id: 'NEW_ADDED',
+                label: `New Added (${newAddedCount})`,
+                dot: 'bg-sky-500',
+              },
             ].map((tab) => {
               const isActive = filterVerdict === tab.id
               return (
@@ -523,6 +582,19 @@ export default function ResumeBulletAudit({
                     <span className={`w-1.5 h-1.5 rounded-full ${isHelping ? 'bg-emerald-600' : 'bg-rose-600'}`} />
                     <span>{isHelping ? 'Helping' : 'Hurting'}</span>
                   </span>
+                  {item.isNewAdded && (
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30">
+                      NEW ADDED
+                    </span>
+                  )}
+                  {item.companyLabel && (
+                    <span
+                      className="text-[10px] font-medium px-2 py-0.5 rounded bg-[var(--surface-sunken)] text-[var(--text-secondary)] border border-[var(--border-default)] truncate max-w-[200px]"
+                      title={item.companyLabel}
+                    >
+                      {item.companyLabel}
+                    </span>
+                  )}
 
                   <span className="text-xs font-mono text-[var(--text-muted)] font-medium">
                     {item.recruiterAttention}
@@ -687,6 +759,101 @@ export default function ResumeBulletAudit({
                               readOnly={true}
                               title="Before → After Word Diff"
                             />
+
+                            {/* Highlighted AFTER Bullet + What We Added Callout */}
+                            {(() => {
+                              const metrics = Array.isArray(item.addedMetrics) ? item.addedMetrics.filter(Boolean) : []
+                              const keywords = Array.isArray(item.addedKeywords) ? item.addedKeywords.filter(Boolean) : []
+                              const focus = item.focusNote || item.whyItWorks || ''
+                              if (metrics.length === 0 && keywords.length === 0 && !focus) return null
+
+                              const tokens = [
+                                ...metrics.map((m) => ({ text: m, kind: 'metric' })),
+                                ...keywords.map((k) => ({ text: k, kind: 'keyword' })),
+                              ].sort((a, b) => b.text.length - a.text.length)
+
+                              let segments = [{ str: item.rewritten, kind: null }]
+                              for (const tok of tokens) {
+                                const nextSegments = []
+                                const escaped = tok.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+                                const re = new RegExp(`(${escaped})`, 'gi')
+                                for (const seg of segments) {
+                                  if (seg.kind) {
+                                    nextSegments.push(seg)
+                                    continue
+                                  }
+                                  const parts = seg.str.split(re)
+                                  for (const p of parts) {
+                                    if (!p) continue
+                                    if (p.toLowerCase() === tok.text.toLowerCase()) {
+                                      nextSegments.push({ str: p, kind: tok.kind })
+                                    } else {
+                                      nextSegments.push({ str: p, kind: null })
+                                    }
+                                  }
+                                }
+                                segments = nextSegments
+                              }
+
+                              return (
+                                <div className="space-y-2.5 pt-2 border-t border-[var(--border-subtle)]">
+                                  {(metrics.length > 0 || keywords.length > 0) && (
+                                    <div className="p-2.5 rounded-lg bg-emerald-500/5 border border-emerald-500/20 text-xs text-[var(--text-primary)] leading-relaxed">
+                                      <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-700 dark:text-emerald-400 block mb-1 font-semibold">
+                                        Highlighted Rewritten Bullet (Ready to Copy):
+                                      </span>
+                                      {segments.map((seg, sIdx) =>
+                                        seg.kind === 'metric' ? (
+                                          <mark key={sIdx} className="bg-amber-500/20 text-amber-800 dark:text-amber-300 px-1 rounded font-semibold">
+                                            {seg.str}
+                                          </mark>
+                                        ) : seg.kind === 'keyword' ? (
+                                          <mark key={sIdx} className="bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 underline decoration-emerald-500/70 underline-offset-2 px-1 rounded font-semibold">
+                                            {seg.str}
+                                          </mark>
+                                        ) : (
+                                          <span key={sIdx}>{seg.str}</span>
+                                        )
+                                      )}
+                                    </div>
+                                  )}
+
+                                  <div className="p-2.5 rounded-lg bg-[var(--surface-base)] border border-[var(--border-default)] text-xs space-y-1.5">
+                                    <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] font-semibold block">
+                                      What We Added (Verify Before Sending)
+                                    </span>
+                                    {metrics.length > 0 && (
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="font-semibold text-amber-700 dark:text-amber-400">Added Metrics:</span>
+                                        {metrics.map((m, mIdx) => (
+                                          <span key={mIdx} className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">
+                                            {m}
+                                          </span>
+                                        ))}
+                                        <span className="text-[11px] text-[var(--text-muted)]">Confirm or adjust with your exact number</span>
+                                      </div>
+                                    )}
+                                    {keywords.length > 0 && (
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="font-semibold text-emerald-700 dark:text-emerald-400">Added Keywords:</span>
+                                        {keywords.map((k, kIdx) => (
+                                          <span key={kIdx} className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30">
+                                            {k}
+                                          </span>
+                                        ))}
+                                        <span className="text-[11px] text-[var(--text-muted)]">Keep only if you used this here</span>
+                                      </div>
+                                    )}
+                                    {focus && (
+                                      <p className="text-[11px] text-[var(--text-secondary)]">
+                                        <span className="font-semibold text-[var(--text-primary)]">Focus: </span>
+                                        {focus}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+                              )
+                            })()}
                           </div>
                         ) : !isHelping ? (
                           <div className="p-3 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] text-xs text-[var(--text-secondary)] flex items-center justify-between">

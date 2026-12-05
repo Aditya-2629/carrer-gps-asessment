@@ -886,7 +886,7 @@ export async function runLinkedInSynthesis(
   const resumeProvider = resumeContext?.provider || resumeContext?.lastProvider
   const excludeProvider = options?.excludeProvider || (resumeProvider ? resumeProvider : null)
   const preferredProvider = options?.preferredProvider || (resumeProvider === 'gemini' ? 'groq' : (resumeProvider === 'groq' ? 'gemini' : 'openrouter'))
-  const effectiveModel = options?.model || (preferredProvider === 'groq' ? 'openai/gpt-oss-120b' : 'google/gemini-3.5-flash-lite')
+  const effectiveModel = options?.model || 'openai/gpt-oss-120b'
   const effectiveAnswers = options?.answers || resumeContext?.answers || null
 
   try {
@@ -930,13 +930,13 @@ export async function runLinkedInSynthesis(
     }
 
     async function executeTask(taskName, messages, maxTokens) {
-      // 1. Primary: OpenRouter with google/gemini-3.5-flash-lite
+      // 1. Primary: OpenRouter with openai/gpt-oss-120b (or caller override)
       try {
         const response = await llmGateway.generate({
           purpose: 'linkedin_analysis',
           task: 'linkedin_synthesis',
           preferredProvider: 'openrouter',
-          model: 'google/gemini-3.5-flash-lite',
+          model: effectiveModel,
           messages,
           temperature: 0.25,
           maxTokens,

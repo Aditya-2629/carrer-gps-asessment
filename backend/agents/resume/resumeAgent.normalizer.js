@@ -353,6 +353,18 @@ export class ResumeNormalizer {
       }
     }
     const locHint = candidate.location || candidate.contact?.location || doc.candidate?.location || ''
+    if (!candidate.contact?.location || candidate.contact.location === 'N/A') {
+      const US_HEADER_LOC_RE = /\b([A-Z][a-zA-Z.'-]+(?:\s+[A-Z][a-zA-Z.'-]+){0,2},\s*(?:AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC)\b(?:\s+\d{5})?(?:\s*\([^)]*relocat[^)]*\))?)/
+      for (const hdrLine of lines.slice(0, 5)) {
+        const mLoc = hdrLine.match(US_HEADER_LOC_RE)
+        if (mLoc) {
+          candidate.contact = candidate.contact || {}
+          candidate.contact.location = mLoc[1].trim()
+          candidate.location = mLoc[1].trim()
+          break
+        }
+      }
+    }
     const rawPhoneCandidate = candidate.phone || (candidate.contact.phone && candidate.contact.phone !== 'N/A' ? candidate.contact.phone : null)
     const normalizedPhone = normalizePhoneWithCountryCode(rawPhoneCandidate, locHint) || rawPhoneCandidate
     candidate.phone = normalizedPhone
@@ -988,11 +1000,11 @@ export class ResumeNormalizer {
         key: 'certifications',
         regex: /^(?:(?:professional\s+)?certifications?(?:\s*(?:&|and|\/)\s*licenses?)?|licenses?\s*(?:&|and)\s*certifications?|credentials|certificates?|courses|awards)$/i
       },
-      { key: 'summary', regex: /^(summary|professional\s+summary|profile|about\s+me|objective|career\s+summary|executive\s+summary)$/i },
+      { key: 'summary', regex: /^(summary|professional\s+summary|summary\s+of\s+qualifications|profile|career\s+profile|executive\s+profile|professional\s+profile|about\s+me|objective|career\s+summary|executive\s+summary)$/i },
     ]
 
     for (const line of lines) {
-      const cleanLine = line.replace(/^[\s#*_-]+|[\s#*_-]+$/g, '').trim()
+      const cleanLine = line.replace(/^[\s#*_-]+|[\s#*_:=-]+$/g, '').trim()
       if (!cleanLine) continue
       let matchedSection = null
 

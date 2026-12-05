@@ -179,6 +179,8 @@ export function buildDeterministicActionPlan({
   targetRole = 'Software Engineer',
   verifiedSkills = [],
   missingSkills = [],
+  missingCoreSkills = null,
+  missingSupportingSkills = [],
   bulletAudit = [],
   signals = {},
   bottleneck = {},
@@ -211,8 +213,14 @@ export function buildDeterministicActionPlan({
     .map((s) => (typeof s === 'string' ? s : s?.skill || s?.name || s?.keyword || ''))
     .map((s) => s.trim())
     .filter(Boolean)
-  const fallbackMissing = archetype.mandatoryTools.filter((t) => !verifiedSkillsList.some((v) => t.toLowerCase().includes(v.toLowerCase()))).slice(0, 3)
-  const finalMissingList = missingSkillsList.length > 0 ? missingSkillsList : (fallbackMissing.length > 0 ? fallbackMissing : ['System Architecture', 'CI/CD Automation', 'Scalability Metrics'])
+  const hasExplicitZeroCore = Array.isArray(missingCoreSkills) && missingCoreSkills.length === 0
+  const supportingList = Array.isArray(missingSupportingSkills)
+    ? missingSupportingSkills.map((s) => (typeof s === 'string' ? s : s?.skill || s?.name || '')).map((s) => s.trim()).filter(Boolean)
+    : []
+  const fallbackMissing = hasExplicitZeroCore
+    ? supportingList.slice(0, 3)
+    : archetype.mandatoryTools.filter((t) => !verifiedSkillsList.some((v) => t.toLowerCase().includes(v.toLowerCase()))).slice(0, 3)
+  const finalMissingList = missingSkillsList.length > 0 ? missingSkillsList : fallbackMissing
 
   // Extract Experience and Company Context
   const expList = Array.isArray(resumeJson?.experience)
@@ -240,6 +248,7 @@ export function buildDeterministicActionPlan({
     resumeJson,
     presentCompany: cleanCompany,
     bulletAudit,
+    variationSeed: options.variationSeed || Date.now(),
   })
 
   const normalizedPriority = normalizeThreeStepPriorityActions(playbookPlan.priorityActions || [], [])
@@ -266,6 +275,8 @@ export async function generateDynamicActionPlan({
   resumeJson = {},
   verifiedSkills = [],
   missingSkills = [],
+  missingCoreSkills = null,
+  missingSupportingSkills = [],
   skillsOnlyUnverified = [],
   bulletAudit = [],
   resumeSectionAudit = {},
@@ -277,6 +288,7 @@ export async function generateDynamicActionPlan({
   options = {},
 } = {}) {
   const startTime = Date.now()
+  const variationSeed = options.variationSeed || Date.now()
   const presentCompany = options.presentCompany || resumeJson?.experience?.[0]?.company || resumeJson?.experiences?.[0]?.company || 'Recent Role'
   const apps30d = Number(answers.applicationsLast30Days || Math.round((funnelStages.applications90d || 0) / 3) || 0)
   const apps90d = Number(funnelStages.applications90d || apps30d * 3 || 0)
@@ -312,6 +324,8 @@ export async function generateDynamicActionPlan({
     targetRole,
     verifiedSkills,
     missingSkills: missingSkillsList,
+    missingCoreSkills,
+    missingSupportingSkills,
     bulletAudit,
     signals,
     bottleneck,
@@ -323,6 +337,7 @@ export async function generateDynamicActionPlan({
     presentCompany,
     options: {
       ...options,
+      variationSeed,
       skillsOnlyUnverified: skillsOnlyList,
       funnelDiagnosis,
       roleBenchmark,
@@ -426,7 +441,8 @@ Weak/Hurting Resume Areas & Summary Gaps:
 - Section Audit Gaps: ${weakResumeAreas.join('; ') || 'Executive summary & quantified experience bullets need calibration'}
 - Contact Merge Anomaly: ${Boolean(signals?.contactMerge?.isContactMerged)}
 Verified Technical Skills: ${verifiedSkills.slice(0, 12).join(', ') || 'Core technical stack'}
-Top Missing Market Skills (Must Weave): ${fallback.missingSkillsPriority.join(', ') || 'Priority stack tools'}
+Missing Core Market Skills (${Array.isArray(missingCoreSkills) ? missingCoreSkills.length : fallback.missingSkillsPriority.length}): ${(Array.isArray(missingCoreSkills) ? missingCoreSkills : fallback.missingSkillsPriority).slice(0, 5).join(', ') || 'NONE (0 core skills missing — DO NOT invent missing tools like Snowflake, BigQuery, or dbt; focus Priority #1 on proving listed-only skills in work bullets with real numbers)'}
+Missing Supporting Skills: ${(Array.isArray(missingSupportingSkills) ? missingSupportingSkills : []).slice(0, 5).join(', ') || 'None'}
 Listed in Skills Only (Unverified in Bullets): ${skillsOnlyList.slice(0, 10).join(', ') || 'None flagged'}
 LinkedIn Audit Gaps: ${linkedinGapParts.join('; ') || 'Featured section empty, headline SEO, and outbound velocity'}
 
@@ -523,7 +539,7 @@ OUTPUT JSON SCHEMA:
         { role: 'user', content: userPrompt },
       ],
       responseFormat: { type: 'json_object' },
-      temperature: 0.2,
+      temperature: 0.5,
       maxTokens: 3000,
       timeoutMs: options.timeoutMs || 15000,
     })
@@ -539,7 +555,7 @@ OUTPUT JSON SCHEMA:
         purpose: 'dynamic_action_plan',
         task: 'action_plan_generation',
         preferredProvider: 'openrouter',
-        model: 'google/gemini-3.5-flash-lite',
+        model: 'google/gemini-2.5-flash-lite',
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },
@@ -547,7 +563,7 @@ OUTPUT JSON SCHEMA:
         responseFormat: { type: 'json_object' },
         temperature: 0.2,
         maxTokens: 3000,
-        timeoutMs: 12000,
+        timeoutMs: 45000,
       })
     } catch (secErr) {
       console.warn('[DynamicActionPlanAgent] Secondary fallback failed:', secErr.message)

@@ -271,27 +271,46 @@ export default function FunnelAndConversionSection({
           leakDiagnosis={rejectionData?.insight || storeReport?.primary_bottleneck?.diagnosis || storeReport?.primary_bottleneck?.title || ''}
         />
 
-        {/* ── Active Leak Alert Banner ── */}
+        {/* 3-Column Funnel Diagnosis Grid */}
         {(() => {
           const activeGate = FUNNEL_STAGES.find((s) => s.isDropOffGate) || FUNNEL_STAGES[0]
           const leakTitle = storeReport?.phase?.shortName || storeReport?.phase?.name || activeGate.name
-          const leakDiagnosis =
+          const whyHappens =
             rejectionData?.insight ||
             activeGate.dropOffLabel ||
             storeReport?.phase?.stuckDescription ||
             storeReport?.primary_bottleneck?.diagnosis ||
-            storeReport?.primary_bottleneck?.title ||
-            'Candidate pipeline experiences significant conversion friction at this stage.'
+            'Candidate pipeline experiences conversion friction at this stage.'
+          const immediateFix =
+            storeReport?.primary_bottleneck?.recoveryTarget ||
+            storeReport?.primary_bottleneck?.recommendedPivot ||
+            (phaseId <= 1
+              ? 'Upgrade weak bullets with quantified STAR outcomes and weave proven market keywords.'
+              : 'Sharpen role-aligned case studies and direct hiring-manager outreach.')
           return (
-            <div className="p-4 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 flex items-start gap-3">
-              <WarningCircle size={22} weight="fill" className="text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-              <div className="space-y-1">
-                <span className="text-xs font-semibold text-rose-700 dark:text-rose-300 font-mono flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-rose-600 dark:bg-rose-400 inline-block" />
-                  Main Problem in Your Funnel: {leakTitle}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="p-3.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 space-y-1">
+                <span className="text-[11px] font-mono font-bold text-rose-700 dark:text-rose-300 uppercase flex items-center gap-1.5">
+                  <WarningCircle size={14} weight="fill" /> 1. Where You&apos;re Stuck
                 </span>
-                <p className="text-xs sm:text-sm text-[var(--text-primary)] font-medium leading-relaxed">
-                  {leakDiagnosis}
+                <p className="text-xs font-semibold text-[var(--text-primary)] leading-relaxed">
+                  Phase {phaseId}: {leakTitle} ({screenRate}% screen rate)
+                </p>
+              </div>
+              <div className="p-3.5 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 space-y-1">
+                <span className="text-[11px] font-mono font-bold text-amber-700 dark:text-amber-300 uppercase">
+                  2. Why It Happens
+                </span>
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                  {whyHappens}
+                </p>
+              </div>
+              <div className="p-3.5 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/40 space-y-1">
+                <span className="text-[11px] font-mono font-bold text-emerald-700 dark:text-emerald-300 uppercase">
+                  3. Immediate Fix
+                </span>
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                  {immediateFix}
                 </p>
               </div>
             </div>

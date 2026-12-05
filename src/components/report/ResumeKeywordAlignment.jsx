@@ -4,6 +4,7 @@ import TeaserLockBlock from '../TeaserLockBlock'
 import { decodeHtmlEntities } from '../../../backend/agents/assessment/assessmentAgent'
 import useAppStore, { showToast } from '../../store/useAppStore'
 import { getFriendlyErrorMessage } from '../../lib/errorMessages'
+import { getApiBaseUrl } from '../../lib/api'
 import { ShareBar } from '../share-bar'
 import { NumberRoll } from '../number-roll'
 import { CountUp } from '../motion'
@@ -36,6 +37,8 @@ export default function ResumeKeywordAlignment({
     matchedInExperience = [],
     skillsOnlyUnverified = [],
     missingFromResume = [],
+    missingCoreSkills = [],
+    missingSupportingSkills = [],
     missingMarketSkillsRanked = [],
     matchPercent = 0,
     matchedCount = 0,
@@ -156,11 +159,7 @@ export default function ResumeKeywordAlignment({
       }
 
       // Standard API fetch logic fallback
-      const apiBase =
-        import.meta.env.VITE_API_URL ||
-        (typeof window !== 'undefined' && window.location.origin.includes('localhost')
-          ? 'http://localhost:5000/api'
-          : '/api')
+      const apiBase = getApiBaseUrl()
       const storeState = useAppStore.getState?.() || {}
       const storeUserId = storeState.userId
       const storeEmail = storeState.email
@@ -275,6 +274,50 @@ export default function ResumeKeywordAlignment({
 
   const isMarketPending = Boolean(marketDataPending || (totalJds === 0 && !alignment?.source?.includes('active_jd') && missingFromResume.length === 0))
 
+  const allReportBullets = [
+    ...(propReportData?.resume_agent?.dashboard?.bulletAudit || []),
+    ...(propReportData?.resume_agent?.bulletRewrites || []),
+    ...(propReportData?.dashboard?.bulletAudit || []),
+    ...(propReportData?.bulletRewrites || []),
+  ]
+  const wovenKeywordsSet = new Set(
+    [
+      ...(Array.isArray(alignment?.wovenKeywords) ? alignment.wovenKeywords : []),
+      ...(propReportData?.resume_agent?.dashboard?.bulletAudit || []),
+      ...(propReportData?.resume_agent?.bulletRewrites || []),
+      ...(propReportData?.dashboard?.bulletAudit || []),
+      ...(propReportData?.bulletRewrites || []),
+      ...allReportBullets,
+    ]
+      .flatMap((b) => (typeof b === 'string' ? [b] : (Array.isArray(b?.addedKeywords) ? b.addedKeywords : [])))
+      .map((k) => String(k || '').toLowerCase().trim())
+      .filter(Boolean)
+  )
+  const updatedBulletTextsLower = allReportBullets
+    .map((b) => String(b?.rewrittenText || b?.readyToUseRewrite || b?.rewritten || '').toLowerCase())
+    .filter(Boolean)
+    .join('\n')
+  const SLASH_KEYWORD_ALIASES = {
+    'etl / elt': ['etl', 'elt'],
+    'etl/elt': ['etl', 'elt'],
+    'brd/frd': ['brd', 'frd'],
+    'brds/frds': ['brd', 'frd', 'brds', 'frds'],
+  }
+  const isKeywordWoven = (kw) => {
+    const kLow = String(kw || '').toLowerCase().trim()
+    if (!kLow) return false
+    if (wovenKeywordsSet.has(kLow)) return true
+    const aliases = SLASH_KEYWORD_ALIASES[kLow]
+    if (aliases) {
+      return aliases.some((p) => {
+        if (wovenKeywordsSet.has(p)) return true
+        const esc = p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        return Boolean(updatedBulletTextsLower) && new RegExp(`\\b${esc}\\b`, 'i').test(updatedBulletTextsLower)
+      })
+    }
+    return false
+  }
+
   return (
     <div className="bg-white dark:bg-[#0B1711] border border-slate-200 dark:border-[#1B3326] rounded-3xl p-6 sm:p-8 shadow-xs space-y-6">
       {/* ── Market Data Pending Notice (Zero Fake JD Percentages) ── */}
@@ -369,49 +412,109 @@ export default function ResumeKeywordAlignment({
       {/* ── Section 2: Missing Target/Market Keywords (High JD Frequency Gaps) ── */}
       {itemsToRender.length > 0 && (
         <div className="p-4 rounded-2xl bg-rose-50/40 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900/50 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-rose-800 dark:text-rose-200 flex items-center gap-1.5">
-              <XCircle size={16} weight="fill" className="text-rose-600 dark:text-rose-400" />
-              Missing Target/Market Keywords (Not Evidenced in Resume)
-            </span>
-            <span className="text-xs font-medium text-[var(--text-muted)]">
-              Click checkbox to weave into tailored resume
-            </span>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <span className="text-xs font-bold text-rose-800 dark:text-rose-200 flex items-center gap-1.5">
+                <XCircle size={16} weight="fill" className="text-rose-600 dark:text-rose-400" />
+                Missing Target Keywords (Not Found in Your Resume)
+              </span>
+            </div>
+            <p className="text-xs text-rose-900/80 dark:text-rose-200/80 leading-relaxed">
+              These tools appear in real US job descriptions for your target role, but weren&apos;t found on your resume. We&apos;ve woven the relevant ones into your updated resume — keep only the tools you&apos;ve actually used.
+            </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5">
-            {visibleMissing.map((item, i) => {
-              const isSelected = selectedSkills.has(item.keyword)
-              return (
-                <div
-                  key={i}
-                  className="p-3 rounded-xl bg-white dark:bg-[#102118] border border-rose-200 dark:border-rose-900/60 shadow-xs flex flex-col justify-between"
-                >
-                  <div className="space-y-1 mb-2">
-                    <span className="text-xs font-bold text-slate-900 dark:text-[#F0FDF4] block truncate" title={item.keyword}>
-                      {item.keyword}
-                    </span>
-                    {item.percentage != null && (
-                      <span className="inline-block text-xs font-mono px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200 font-bold">
-                        in {item.percentage}% of JDs
-                      </span>
-                    )}
+          {(() => {
+            const rankedByKw = new Map(
+              rawRanked.map((item) => [String(item?.keyword || '').toLowerCase().trim(), item])
+            )
+            const toCardItem = (kw) => {
+              const name = typeof kw === 'string' ? kw : kw?.keyword || kw?.name || kw?.skill || ''
+              const found = rankedByKw.get(String(name).toLowerCase().trim())
+              return found || { keyword: name, percentage: null }
+            }
+            const cleanCoreList = (Array.isArray(missingCoreSkills) ? missingCoreSkills : [])
+              .filter((k) => !(k && typeof k === 'object' && k.locked))
+              .map(toCardItem)
+              .filter((item) => item.keyword)
+            const cleanSupportingList = (Array.isArray(missingSupportingSkills) ? missingSupportingSkills : [])
+              .filter((k) => !(k && typeof k === 'object' && k.locked))
+              .map(toCardItem)
+              .filter((item) => item.keyword)
+            const hasSplitLists = cleanCoreList.length > 0 || cleanSupportingList.length > 0
+
+            const renderMissingGrid = (list) => (
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                {list.map((item, i) => {
+                  const isWoven = isKeywordWoven(item.keyword)
+                  return (
+                    <div
+                      key={`${item.keyword}-${i}`}
+                      className="p-3 rounded-xl bg-white dark:bg-[#102118] border border-rose-200 dark:border-rose-900/60 shadow-xs flex flex-col justify-between"
+                    >
+                      <div className="space-y-1 mb-2">
+                        <span className="text-xs font-bold text-slate-900 dark:text-[#F0FDF4] block truncate" title={item.keyword}>
+                          {item.keyword}
+                        </span>
+                        {isWoven && (
+                          <span className="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                            ✓ Added in Experience
+                          </span>
+                        )}
+                        {(typeof item.percentage === 'number' && item.percentage > 0) ? (
+                          <span className="inline-block text-xs font-mono px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200 font-bold">
+                            in {item.percentage}% of JDs
+                          </span>
+                        ) : item.badge ? (
+                          <span className="inline-block text-xs font-mono px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200 font-bold">
+                            {item.badge}
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )
+
+            if (!hasSplitLists) {
+              return renderMissingGrid(visibleMissing)
+            }
+
+            const visibleCore = showAllMissing ? cleanCoreList : cleanCoreList.slice(0, 10)
+            const visibleSupporting = showAllMissing ? cleanSupportingList : cleanSupportingList.slice(0, 10)
+
+            return (
+              <div className="space-y-4">
+                {visibleCore.length > 0 && (
+                  <div className="space-y-2">
+                    <div>
+                      <div className="text-xs font-bold text-rose-900 dark:text-rose-200">
+                        High-Priority Role Skills (Must-Have)
+                      </div>
+                      <p className="text-[11px] text-rose-900/75 dark:text-rose-200/75">
+                        Most US jobs for your target role require these — prioritized in your updated resume.
+                      </p>
+                    </div>
+                    {renderMissingGrid(visibleCore)}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => toggleSkillSelection(item.keyword)}
-                    className={`w-full py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors border cursor-pointer ${
-                      isSelected
-                        ? 'bg-emerald-600 text-white border-emerald-600'
-                        : 'bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800 hover:bg-rose-100'
-                    }`}
-                  >
-                    {isSelected ? '✓ Selected' : '+ Add to Work Bullet'}
-                  </button>
-                </div>
-              )
-            })}
-          </div>
+                )}
+                {visibleSupporting.length > 0 && (
+                  <div className="space-y-2">
+                    <div>
+                      <div className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                        Optional / Role-Track Tools
+                      </div>
+                      <p className="text-[11px] text-amber-900/75 dark:text-amber-200/75">
+                        Used by specific teams or tracks — keep only if you have hands-on experience.
+                      </p>
+                    </div>
+                    {renderMissingGrid(visibleSupporting)}
+                  </div>
+                )}
+              </div>
+            )
+          })()}
 
           {isTeaserLocked && lockedMissingCount > 0 && (
             <TeaserLockBlock
@@ -467,21 +570,29 @@ export default function ResumeKeywordAlignment({
               Listed, Not Shown in Work ({cleanSkillsOnly.length})
             </span>
           </div>
-          <p className="text-[11px] text-amber-900/80 dark:text-amber-300/80 leading-relaxed">
-            ATS parsers give 0 impact weight to skills that are only listed in a bottom skills bank without evidence in work experience.
+          <p className="text-xs text-amber-900/80 dark:text-amber-300/80 leading-relaxed">
+            You listed these skills at the bottom of your resume, but didn&apos;t show them inside your job bullets. ATS bots and recruiters trust skills way more when they see how you used them at work.
           </p>
           <div className="flex flex-wrap items-center gap-1.5 pt-1">
             {(redactedSkillsOnlyCount > 0 || !isTeaserLocked
               ? cleanSkillsOnly
               : cleanSkillsOnly.slice(0, Math.max(1, Math.ceil(cleanSkillsOnly.length / 2)))
-            ).map((kw, i) => (
-              <span
-                key={i}
-                className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-white dark:bg-[#102118] text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-800 shadow-2xs"
-              >
-                ⚠️ {kw}
-              </span>
-            ))}
+            ).map((kw, i) => {
+              const isWoven = wovenKeywordsSet.has(String(kw || '').toLowerCase().trim())
+              return (
+                <span
+                  key={i}
+                  className={`text-xs font-semibold px-2.5 py-1 rounded-lg border shadow-2xs inline-flex items-center gap-1.5 ${
+                    isWoven
+                      ? 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border-emerald-500/30'
+                      : 'bg-white dark:bg-[#102118] text-amber-800 dark:text-amber-300 border-amber-300/80 dark:border-amber-800'
+                  }`}
+                >
+                  <span>{isWoven ? '✓' : '⚠️'} {kw}</span>
+                  {isWoven && <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">Added in Experience</span>}
+                </span>
+              )
+            })}
             {(() => {
               const lockedSkillsCount = !isTeaserLocked
                 ? 0

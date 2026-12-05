@@ -19,6 +19,7 @@ const llmCallLogSchema = new mongoose.Schema(
     costInr: { type: Number, default: 0 },
     costSource: { type: String, default: 'unknown' },
     costError: { type: String, default: null },
+    latencyMs: { type: Number, default: null },
   },
   { timestamps: true }
 )

@@ -96,9 +96,9 @@ export default function ResumeScoreCard({
 
     return [
       { label: 'Impact', title: 'Impact', current: rawImpact, previous: Math.min(95, rawImpact + 26) },
-      { label: 'Pos', title: 'Positioning', current: rawPos, previous: Math.min(96, rawPos + 22) },
-      { label: 'ATS', title: 'ATS Safety', current: rawAts, previous: Math.min(100, rawAts + 10) },
-      { label: 'Cred', title: 'Credibility', current: rawCred, previous: Math.min(98, rawCred + 20) },
+      { label: 'Positioning', title: 'Positioning', current: rawPos, previous: Math.min(96, rawPos + 22) },
+      { label: 'ATS Match', title: 'ATS Match', current: rawAts, previous: Math.min(100, rawAts + 10) },
+      { label: 'Credibility', title: 'Credibility', current: rawCred, previous: Math.min(98, rawCred + 20) },
       { label: 'Brevity', title: 'Brevity', current: rawBrev, previous: Math.min(95, rawBrev + 18) },
       { label: 'US Fit', title: 'US Alignment', current: rawUs, previous: Math.min(95, rawUs + 16) },
     ]
@@ -106,7 +106,14 @@ export default function ResumeScoreCard({
 
   if (!dashboard || typeof dashboard.score !== 'number') return null
   const light = variant === 'light'
-  const { score, grade, gradeLabel, checks, summary } = dashboard
+  const { score: rawScore, grade, gradeLabel, checks, summary } = dashboard
+  const missingKwCount = dashboard?.keywordAlignment?.missingMarketSkillsRanked?.length ?? dashboard?.keywordAlignment?.missingFromResume?.length ?? 0
+  const hurtingBulletsCount = dashboard?.helpingSummary?.hurtingCount ?? summary?.fix ?? 0
+  const score = (missingKwCount >= 10 && hurtingBulletsCount >= 10)
+    ? Math.min(rawScore, 69)
+    : missingKwCount >= 10
+    ? Math.min(rawScore, 74)
+    : rawScore
   const seenLabels = new Set()
   const entries = Object.entries(grades || {}).filter(([, g]) => {
     if (!g?.label || seenLabels.has(g.label)) return false
@@ -132,12 +139,6 @@ export default function ResumeScoreCard({
               {candidateName ? `${candidateName}, your ${scoreWord} scores ` : `Your ${scoreWord} scores `}
               <span className={(GRADE_COLORS[grade] || GRADE_COLORS.C)[light ? 'textLight' : 'text']}>
                 <CountUp to={score} duration={1.2} />/100
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5 pt-1">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                <span>Benchmarked against {sampleSize} live US {benchmarkRole} JDs{isFallback ? ' (Adjacent Level)' : ''}</span>
               </span>
             </div>
           </div>
@@ -166,11 +167,13 @@ export default function ResumeScoreCard({
       <div className="p-4 sm:p-5 border-b border-[var(--border-default)]/70 bg-[var(--surface-sunken)] print:break-inside-avoid">
         <CompareBars
           data={compareData}
-          title="6 Resume Pillars Split Benchmark"
+          title="Writing Quality Pillars Avg"
           currentLabel="Current Resume"
           previousLabel="Target Benchmark"
           defaultCompared={true}
           summaryMode="average"
+          hideCompareToggle={true}
+          hideSubtitle={true}
           maxScore={100}
           className="w-full [--plot:110px] @md:[--plot:125px]"
         />

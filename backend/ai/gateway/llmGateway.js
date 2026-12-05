@@ -38,13 +38,16 @@ export const TRAP_MODELS = new Set([
 export const TASK_MODEL_ROUTING = {
   jd_extraction: 'google/gemini-2.5-flash-lite',
   fast_catch: 'google/gemini-2.5-flash-lite',
+  resume_analysis: 'google/gemini-3.5-flash',
   resume_synthesis: 'google/gemini-3.5-flash',
-  bullet_rewrites: 'openai/gpt-oss-120b',
-  bullet_batch_rewrite: 'openai/gpt-oss-120b',
-  bullet_repetition_repair: 'openai/gpt-oss-120b',
-  bullet_batch_weave: 'google/gemini-3.5-flash-lite',
-  linkedin_synthesis: 'google/gemini-3.5-flash-lite',
-  thought_leadership: 'google/gemini-3.5-flash-lite',
+  full_resume_rewrite: 'openai/gpt-oss-120b',
+  resume_qa_critic: 'openai/gpt-oss-120b',
+  bullet_rewrites: 'google/gemini-3.5-flash',
+  bullet_batch_rewrite: 'google/gemini-3.5-flash',
+  bullet_repetition_repair: 'openai/gpt-oss-20b',
+  bullet_batch_weave: 'openai/gpt-oss-120b',
+  linkedin_synthesis: 'openai/gpt-oss-120b',
+  thought_leadership: 'openai/gpt-oss-20b',
   report_generation: 'google/gemini-3.5-flash-lite',
   judge_gate: 'google/gemini-2.5-flash-lite',
   unified_synthesis: 'google/gemini-3.5-flash-lite',
@@ -54,9 +57,9 @@ export const TASK_MODEL_ROUTING = {
   skill_validation_decision: 'typesafe/jev-1.14',
   bullet_triage_decision: 'typesafe/jev-1.14',
   title_drift_decision: 'typesafe/jev-1.14',
-  career_chatbot: 'google/gemini-3.5-flash-lite',
+  career_chatbot: 'google/gemini-2.5-flash-lite',
   resume_audit: 'google/gemini-3.5-flash',
-  final_synthesis: 'google/gemini-3.5-flash-lite',
+  final_synthesis: 'google/gemini-3.5-flash',
 }
 
 export const TASK_METADATA = {
@@ -66,7 +69,7 @@ export const TASK_METADATA = {
   resume_audit: { label: 'Resume Audit (Parallel)', fallbackModel: 'google/gemini-3.5-flash-lite', avgInputTokens: 3800, avgOutputTokens: 1400 },
   bullet_rewrites: { label: 'Bullet Rewrites', fallbackModel: 'google/gemini-3.5-flash-lite', avgInputTokens: 2600, avgOutputTokens: 900 },
   bullet_batch_rewrite: { label: 'Bullet Batch Rewrite', fallbackModel: 'google/gemini-3.5-flash-lite', avgInputTokens: 2400, avgOutputTokens: 850 },
-  bullet_repetition_repair: { label: 'Bullet Repetition Repair', fallbackModel: 'google/gemini-3.5-flash-lite', avgInputTokens: 1500, avgOutputTokens: 500 },
+  bullet_repetition_repair: { label: 'Bullet Repetition Repair', fallbackModel: 'google/gemini-2.5-flash-lite', avgInputTokens: 1500, avgOutputTokens: 500 },
   bullet_batch_weave: { label: 'Keyword Batch Weave', fallbackModel: 'openai/gpt-oss-120b', avgInputTokens: 2100, avgOutputTokens: 700 },
   linkedin_synthesis: { label: 'LinkedIn Audit & Synthesis', fallbackModel: 'openai/gpt-oss-120b', avgInputTokens: 3400, avgOutputTokens: 1300 },
   thought_leadership: { label: 'LinkedIn Thought Leadership', fallbackModel: 'google/gemini-2.5-flash-lite', avgInputTokens: 1600, avgOutputTokens: 550 },
@@ -186,6 +189,7 @@ export class LLMGateway {
     timeoutMs: callerTimeoutMs = null,
     excludeProvider = null,
     preferredProvider = null,
+    reasoning = null,
     stage = null,
     task = null,
     reqId = null,
@@ -296,26 +300,37 @@ export class LLMGateway {
     }
 
     // Provider isolation / preference ordering:
-    // If preferredProvider is set, prepend its models.
-    // If excludeProvider is set, move models from that provider behind other candidates as a last-resort fallback.
-    if (preferredProvider || excludeProvider) {
+    // For resume synthesis & rewrite calls, OpenRouter/Gemini is Primary and Groq is excluded
+    // (kept only if ALLOW_GROQ_RESUME_FALLBACK === 'true' or no non-Groq model exists).
+    const isResumeCall = /^(?:resume_|full_resume_|bullet_|final_synthesis$)/i.test(String(routingTask || ''))
+    const effPreferred = preferredProvider || (isResumeCall ? 'openrouter' : null)
+    const effExcluded = excludeProvider || (isResumeCall ? 'groq' : null)
+
+    if (effPreferred || effExcluded) {
       const preferred = []
       const regular = []
       const excluded = []
 
       for (const mId of modelsToTry) {
         const meta = getModel(mId)
-        const prov = meta?.provider
-        if (excludeProvider && prov === excludeProvider) {
+        const prov = (effPreferred === 'openrouter' && mId === 'openai/gpt-oss-120b')
+          ? 'openrouter'
+          : meta?.provider
+        if (effExcluded && prov === effExcluded) {
           excluded.push(mId)
-        } else if (preferredProvider && prov === preferredProvider) {
+        } else if (effPreferred && prov === effPreferred) {
           preferred.push(mId)
         } else {
           regular.push(mId)
         }
       }
 
-      modelsToTry = [...preferred, ...regular, ...excluded]
+      const nonExcluded = [...preferred, ...regular]
+      if (isResumeCall && process.env.ALLOW_GROQ_RESUME_FALLBACK !== 'true' && nonExcluded.length > 0) {
+        modelsToTry = nonExcluded
+      } else {
+        modelsToTry = [...nonExcluded, ...excluded]
+      }
     }
 
     let lastError = null
@@ -370,7 +385,9 @@ export class LLMGateway {
         continue
       }
 
-      const providerKey = modelMetadata.provider || this.config.defaultProvider
+      const providerKey = (effPreferred === 'openrouter' && currentModelId === 'openai/gpt-oss-120b')
+        ? 'openrouter'
+        : (modelMetadata.provider || this.config.defaultProvider)
       const providerInstance = this.providers[providerKey]
 
       if (!providerInstance) {
@@ -411,10 +428,17 @@ export class LLMGateway {
           (typeof responseFormat === 'object' && responseFormat?.type === 'json_object')
         const supportsJsonObject = isJsonFormat && Boolean(modelMetadata.supportsJsonObject)
 
+        const isHeavyPurpose = /^(?:full_resume_rewrite|resume_qa_critic|action_plan_generation|dynamic_action_plan|resume_synthesis|resume_analysis|final_synthesis)$/i.test(String(purpose || ''))
+        const providerConfigTimeout =
+          this.config[providerKey]?.timeoutMs ||
+          (providerKey === 'openrouter' ? this.config.openRouter?.timeoutMs : null) ||
+          45000
         const configuredTimeout =
           purpose === 'bullet_batch_weave'
             ? (callerTimeoutMs || 6000)
-            : (this.config[providerKey]?.timeoutMs || 45000)
+            : isHeavyPurpose
+            ? Math.max(45000, callerTimeoutMs || providerConfigTimeout)
+            : (callerTimeoutMs || providerConfigTimeout)
         const timeoutMs = Math.min(configuredTimeout, remainingDeadlineMs)
         const perAttemptTimeoutMs = timeoutMs
 
@@ -436,6 +460,7 @@ export class LLMGateway {
                   isBenchmark,
                   temperature,
                   topP,
+                  ...(reasoning != null ? { reasoning } : {}),
                   ...(maxTokens != null ? { maxTokens } : {}),
                   signal: attemptSignal || signal,
                   timeoutMs: perAttemptTimeoutMs,
@@ -486,6 +511,7 @@ export class LLMGateway {
             directCost: result.tokens?.cost ?? result.usage?.cost ?? null,
             costSource: result.costSource ?? null,
             costError: result.costError ?? null,
+            latencyMs: typeof result.latencyMs === 'number' ? result.latencyMs : (Date.now() - requestStartTime),
           })
         } catch (_costErr) {
           // Graceful handling: never break generation

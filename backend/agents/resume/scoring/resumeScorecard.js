@@ -137,10 +137,16 @@ export function applyLightVerbFix(bulletText, sig = null, isCurrentRole = false)
   let clean = bulletText.replace(/^[•\-*▪–—·\s]+/, '').trim()
   if (!clean) return null
 
-  // Strip weak phrases at the start
-  clean = clean
-    .replace(/^(?:responsible for|was responsible for|tasked with|worked on|working on|helped with|helped to|assisted in|assisted with|participated in|supported|contributed to|utilized|using|managed to|handled)\s+(?:the\s+)?/i, '')
-    .trim()
+  // Upgrade weak collaborative openers before stripping other weak phrases
+  if (/^(?:worked with|working with)\s+/i.test(clean)) {
+    const partnerVerb = isCurrentRole ? 'Partner with' : 'Partnered with'
+    clean = clean.replace(/^(?:worked with|working with)\s+(?:the\s+)?/i, `${partnerVerb} `)
+  } else {
+    // Strip weak phrases at the start
+    clean = clean
+      .replace(/^(?:responsible for|was responsible for|tasked with|worked on|working on|helped with|helped to|assisted in|assisted with|participated in|supported|contributed to|utilized|using|managed to|handled)\s+(?:the\s+)?/i, '')
+      .trim()
+  }
 
   const m = clean.match(/^([A-Za-z]+)\b(.*)$/s)
   if (!m) return clean
@@ -178,9 +184,9 @@ export function applyLightVerbFix(bulletText, sig = null, isCurrentRole = false)
 }
 
 /**
- * Detects if a rewrite is merely an unchanged original bullet prefix with a lazy suffix appended.
- * Rejects rewrites matching: rewrite.toLowerCase().startsWith(original.toLowerCase().slice(0, 35))
- * or that preserve weak openers while tacking on "by [doing X]" / ", using [Y]".
+ * Detects if a rewrite is merely an unchanged original bullet (~95%+ identical)
+ * with no added metric/keyword, or preserves a weak passive opener.
+ * Never rejects a valid rewrite just because the first 35 chars match a strong original opener.
  */
 export function isLazySuffixAppend(rewrite, original) {
   if (!rewrite || !original || typeof rewrite !== 'string' || typeof original !== 'string') return false
@@ -191,51 +197,30 @@ export function isLazySuffixAppend(rewrite, original) {
   const origLower = cleanOrig.toLowerCase()
   const rwLower = cleanRw.toLowerCase()
 
-  // 1. Core requirement: rewrite starts with the first 35 chars of original
-  const checkLen = Math.min(35, origLower.replace(/[.!?]+$/, '').length)
-  if (checkLen >= 15 && rwLower.startsWith(origLower.slice(0, checkLen))) {
-    // If it starts with the unchanged prefix and appends a mechanism/metric at the tail
-    if (rwLower.length > origLower.length || /\s+by\s+[a-z]+ing\b/i.test(rwLower) || /,\s*(?:using|with|via)\s+/i.test(rwLower)) {
-      return true
-    }
-  }
-
-  // 2. Weak opening preserved: e.g. "Worked on ... by establishing ..."
+  // 1. Weak opening preserved without upgrading: e.g. "Worked on ..." -> "Worked on ..."
   const weakOpeners = /^(?:worked on|working on|helped with|helped to|assisted in|assisted with|responsible for|was responsible for|participated in|tasked with|utilized|using)\b/i
   if (weakOpeners.test(origLower) && weakOpeners.test(rwLower)) {
     return true
   }
 
-  // 3. Known boilerplate suffix tacked onto original prefix
-  if (/,\s*(?:using|by establishing|applying|powered by|containerized and automated via|adopting)\s+[^,.]+\s+(?:for|to|with)\s+[^.]+\.?$/i.test(rwLower) &&
-      rwLower.slice(0, 25) === origLower.slice(0, 25)) {
-    return true
-  }
+  // 2. Check if rewrite introduces any new metric token
+  const origMetrics = origLower.match(/(\$?\d+(?:\.\d+)?%?|\b\d+x\b)/g) || []
+  const rwMetrics = rwLower.match(/(\$?\d+(?:\.\d+)?%?|\b\d+x\b)/g) || []
+  const origMetricSet = new Set(origMetrics)
+  const hasNewMetric = rwMetrics.some((m) => !origMetricSet.has(m))
+  if (hasNewMetric) return false
 
-  // 4. Middle-body overlap check: even if first 1–2 verbs changed (e.g. "Worked on X" -> "Engineered X by ...")
-  // Check if >65% of the original body words match the rewrite body without introducing a genuine new metric.
+  // 3. Only flag when the entire bullet is ~95%+ unchanged (no meaningful new keywords/outcomes added)
   const origWords = origLower.replace(/[^\w\s]/g, ' ').split(/\s+/).filter((w) => w.length > 2)
   const rwWords = rwLower.replace(/[^\w\s]/g, ' ').split(/\s+/).filter((w) => w.length > 2)
-
-  if (origWords.length >= 5 && rwWords.length >= 5) {
-    // Strip leading 1–2 words (verb swap)
-    const origBody = origWords.slice(Math.min(2, Math.floor(origWords.length * 0.25)))
-    const rwBodySet = new Set(rwWords.slice(Math.min(2, Math.floor(rwWords.length * 0.25))))
-
+  if (origWords.length >= 4 && rwWords.length >= 4) {
+    const rwSet = new Set(rwWords)
     let matchCount = 0
-    for (const w of origBody) {
-      if (rwBodySet.has(w)) matchCount++
+    for (const w of origWords) {
+      if (rwSet.has(w)) matchCount++
     }
-    const overlapRatio = matchCount / origBody.length
-
-    // Check if rewrite contains any new metric token that wasn't already in original
-    const origMetrics = origLower.match(/(\$?\d+(?:\.\d+)?%?|\b\d+x\b)/g) || []
-    const rwMetrics = rwLower.match(/(\$?\d+(?:\.\d+)?%?|\b\d+x\b)/g) || []
-    const origMetricSet = new Set(origMetrics)
-    const hasNewMetric = rwMetrics.some((m) => !origMetricSet.has(m))
-
-    // If >65% of the middle body words are identical and no new metric was introduced, it's a lazy verb swap
-    if (overlapRatio >= 0.65 && !hasNewMetric) {
+    const overlapRatio = matchCount / Math.max(origWords.length, rwWords.length)
+    if (overlapRatio >= 0.95) {
       return true
     }
   }
@@ -296,8 +281,8 @@ export function isTrueQuantified(text) {
   if (/\b\d+(?:\.\d+)?[xX]\b/.test(clean)) return true
   // 3. Currency (e.g. $2M, $500k, $10,000, Rs, INR, €, £)
   if (/(?:(?:[\$€£₹]|(?:Rs\.?|INR|CAD|AUD)\s*)\s*[\d,]+(?:\.\d+)?(?:\s*[kmb]\b|\s*million|\s*billion|\s*lakhs?|\s*crores?)?|\b[\d,]+(?:\.\d+)?\s*(?:lakhs?|crores?)\s*(?:INR|Rs\.?)?\b)/i.test(clean)) return true
-  // 4. Latency, time savings or duration measurements (e.g. 40+ manual hours, 8 hours to 4 hours, 90 minutes, 6+ hours, 250ms, 2.5 seconds)
-  if (/\b\d+(?:\.\d+)?\+?\s*(?:(?:manual|working|analytical|engineering|operational|labor)\s+)?(?:ms|milliseconds?|seconds?|sec|mins?|minutes?|hours?|hrs?|days?|weeks?|months?)\b/i.test(clean)) return true
+  // 4. Latency, time savings or duration measurements (e.g. 40+ manual hours, 8 hours to 4 hours, 90 minutes, three days, 250ms, 2.5 seconds)
+  if (/\b(?:\d+(?:\.\d+)?\+?|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty)\s*(?:(?:manual|working|analytical|engineering|operational|labor)\s+)?(?:ms|milliseconds?|seconds?|sec|mins?|minutes?|hours?|hrs?|days?|weeks?|months?)\b/i.test(clean)) return true
   if (/\b(?:from\s+)?\d+\s*(?:hours?|hrs?|days?|weeks?|mins?|minutes?|seconds?|ms)?\s*(?:to|–|-|down to)\s*(?:under\s+)?\d+\s*(?:hours?|hrs?|days?|weeks?|mins?|minutes?|seconds?|ms)\b/i.test(clean)) return true
   // 5. Scale / volume / team size / count metrics (e.g. 50,000+ transactions, 15-person team, 100K+ users, 15+ reports, 30+ queries)
   if (/\b\d+(?:,\d{3})*(?:\.\d+)?\s*(?:k|m|million|billion)\+?/i.test(clean)) return true
@@ -312,84 +297,7 @@ export function isTrueQuantified(text) {
   return false
 }
 
-export const DOMAIN_METRIC_POOLS = {
-  qa: [
-    { key: 'qa_cov_32', outcome: 'increasing automated test suite coverage by 32% to prevent defect escapes' },
-    { key: 'qa_speed_45', outcome: 'accelerating CI/CD test execution speed by 45% and eliminating regression testing bottlenecks' },
-    { key: 'qa_bugs_40', outcome: 'resolving 40+ critical edge-case defects and maintaining zero production test regression escapes' },
-    { key: 'qa_time_45m', outcome: 'shortening pre-release QA validation cycles from 6 hours to under 45 minutes across environments' },
-    { key: 'qa_pass_98', outcome: 'achieving 98% end-to-end test pass rates and eliminating manual release verification toil' },
-  ],
-  frontend: [
-    { key: 'ui_vel_28', outcome: 'accelerating UI delivery velocity by 28% across responsive layouts' },
-    { key: 'ui_bundle_35', outcome: 'reducing client-side bundle size by 35% and eliminating layout shifts' },
-    { key: 'ui_lh_98', outcome: 'elevating Google Lighthouse accessibility scores to 98/100' },
-    { key: 'ui_flow_22', outcome: 'accelerating core user workflow completion rates by 22%' },
-    { key: 'ui_fcp_sub', outcome: 'optimizing rendering pipelines to deliver consistent sub-second First Contentful Paint (FCP) across devices' },
-  ],
-  security: [
-    { key: 'sec_cve_15', outcome: 'eliminating 15+ potential attack vectors and achieving zero auth vulnerabilities' },
-    { key: 'sec_tok_100', outcome: 'protecting enterprise user workflows with 100% token validation compliance' },
-    { key: 'sec_auth_25', outcome: 'hardening API gateways, cutting authorization latency by 25% while blocking unauthorized access attempts' },
-    { key: 'sec_audit_0', outcome: 'ensuring full adherence to enterprise security governance with zero audit findings' },
-  ],
-  database: [
-    { key: 'db_query_42', outcome: 'reducing complex query execution times by 42% via compound indexing' },
-    { key: 'db_lock_35', outcome: 'eliminating database lock contention and reducing I/O wait by 35%' },
-    { key: 'db_lat_50ms', outcome: 'optimizing aggregation pipelines to sustain sub-50ms read latency across 500k+ collection records' },
-    { key: 'db_thru_3x', outcome: 'streamlining data access layers, accelerating data retrieval throughput by 3x during peak transaction windows' },
-  ],
-  data: [
-    { key: 'data_brief_35', outcome: 'delivering executive briefings that accelerated decision-making turnaround by 35%' },
-    { key: 'data_leads_24', outcome: 'identifying high-value customer cohorts to accelerate targeted campaign conversion by 24%' },
-    { key: 'data_hrs_15', outcome: 'saving 15+ analytical hours per week and eliminating manual spreadsheet reconciliation errors' },
-    { key: 'data_ing_50', outcome: 'accelerating daily batch data ingestion throughput by 50%' },
-    { key: 'data_acc_99', outcome: 'achieving 99.9% data reconciliation accuracy across cross-system operational data syncs' },
-    { key: 'data_turn_2h', outcome: 'shortening reporting turnaround from 3 days to under 2 hours for downstream business consumers' },
-  ],
-  ai: [
-    { key: 'ai_ret_sub', outcome: 'achieving sub-second semantic retrieval across enterprise document corpora' },
-    { key: 'ai_inf_30', outcome: 'reducing model inference latency by 30% with automated context caching' },
-    { key: 'ai_prec_92', outcome: 'evaluating LLM providers to achieve 92% retrieval precision while minimizing token compute overhead' },
-    { key: 'ai_tok_40', outcome: 'accelerating token generation throughput by 40% and eliminating context window latency bottlenecks' },
-  ],
-  backend: [
-    { key: 'back_p95_38', outcome: 'reducing endpoint p95 latency by 38% under high concurrency' },
-    { key: 'back_avail_99', outcome: 'sustaining 99.99% service availability with zero-downtime rolling deploys' },
-    { key: 'back_bw_28', outcome: 'optimizing payload serializations, reducing network bandwidth consumption by 28% across microservices' },
-    { key: 'back_qps_4x', outcome: 'decoupling legacy services to scale concurrent request handling capacity from 2,000 to 12,000 req/sec' },
-  ],
-  devops: [
-    { key: 'dev_lead_50', outcome: 'reducing CI/CD build-to-deploy lead time by 50% across environments' },
-    { key: 'dev_avail_99', outcome: 'sustaining 99.99% infrastructure availability with automated rollouts' },
-    { key: 'dev_cost_25', outcome: 'optimizing container compute footprints, achieving a 25% reduction in cloud infrastructure resource overhead' },
-    { key: 'dev_mttr_40', outcome: 'automating multi-region failover, slashing mean time to recovery (MTTR) by 40% during outages' },
-  ],
-  healthcare: [
-    { key: 'hc_wait_25', outcome: 'reducing patient intake wait times by 25%' },
-    { key: 'hc_med_0', outcome: 'maintaining zero medication administration discrepancies across 500+ patient shifts' },
-    { key: 'hc_flow_30m', outcome: 'streamlining clinical shift handovers, cutting documentation overhead by 30 minutes per shift' },
-    { key: 'hc_hipaa_100', outcome: 'ensuring full HIPAA compliance with zero protocol deficiencies' },
-  ],
-  finance: [
-    { key: 'fin_close_4d', outcome: 'accelerating monthly financial close cycles from 10 days to 4 days with zero audit discrepancies' },
-    { key: 'fin_var_18', outcome: 'optimizing operational expenditure variance forecasting, improving budget accuracy by 18%' },
-    { key: 'fin_gaap_100', outcome: 'ensuring 100% GAAP compliance and audit readiness with zero material balance sheet deficiencies' },
-    { key: 'fin_opex_12', outcome: 'identifying 12% operational cost savings across departmental budgets' },
-  ],
-  sales: [
-    { key: 'sales_quota_125', outcome: 'accelerating enterprise sales cycle velocity by 30% and exceeding annual quota by 125%' },
-    { key: 'sales_conv_22', outcome: 'expanding outbound B2B pipeline conversion by 22% through consultative discovery frameworks' },
-    { key: 'sales_arr_2m', outcome: 'closing $2M+ in new annual recurring revenue (ARR)' },
-    { key: 'sales_cycle_35', outcome: 'shortening average deal closing cycles from 90 days to 58 days across enterprise accounts' },
-  ],
-  general: [
-    { key: 'gen_vel_25', outcome: 'accelerating sprint release velocity by 25%' },
-    { key: 'gen_toil_10h', outcome: 'streamlining operational workflows to eliminate 10+ hours of weekly manual toil' },
-    { key: 'gen_mttr_32', outcome: 'maintaining high operational reliability and reducing mean time to incident resolution (MTTR) by 32%' },
-    { key: 'gen_uptime_99', outcome: 'sustaining 99.9% uptime across production services' },
-  ],
-}
+// Static metric outcome pools removed — deterministic rewrites never inject canned outcomes or metrics.
 
 /**
  * Enforces the 5-Part Resume Playbook Formula on any bullet:
@@ -470,6 +378,7 @@ export function buildFivePartPlaybookRewrite(bulletText, {
       return first.charAt(0).toUpperCase() + first.slice(1).toLowerCase() + ' '
     })
     .replace(/^(?:drove\s+automated\s+testing|drove\s+testing)\s*,?\s*/i, 'Automated ')
+    .replace(/^(?:worked with|working with)\s+(?:the\s+)?/i, isCurrentRole ? 'Partner with ' : 'Partnered with ')
     .replace(/^(?:responsible for|was responsible for|tasked with|worked on|working on|helped with|helped to|assisted in|assisted with|participated in|supported|contributed to|utilized|using|managed to|handled)\s+(?:the\s+)?/i, '')
     .trim()
 
@@ -531,6 +440,13 @@ export function buildFivePartPlaybookRewrite(bulletText, {
     ['addressed', 'Remediated'], ['address', 'Remediate'],
     ['gathered', 'Synthesized'], ['gather', 'Synthesize'],
     ['tracked', 'Monitored'], ['track', 'Monitor'],
+    ['partnered', 'Partnered'], ['partner', 'Partner'],
+    ['collaborated', 'Collaborated'], ['collaborate', 'Collaborate'],
+    ['reviewed', 'Reviewed'], ['review', 'Review'],
+    ['investigated', 'Investigated'], ['investigate', 'Investigate'],
+    ['examined', 'Examined'], ['examine', 'Examine'],
+    ['compared', 'Compared'], ['compare', 'Compare'],
+    ['replaced', 'Replaced'], ['replace', 'Replace'],
     ['wrote', 'Automated'],
     ['drove', 'Automated'],
   ])
@@ -607,10 +523,11 @@ export function buildFivePartPlaybookRewrite(bulletText, {
     .replace(/^(?:automated|automating|drove|driven|driving|secured|securing|applied|applying|redesigned|redesigning|prototyped|prototyping|built|building|developed|developing|engineered|engineering|architected|architecting|tested|testing|implemented|implementing|maintained|maintaining|conducted|conducting|performed|performing|executed|executing|wrote|writing|answered|answering|handled|handling|addressed|addressing|gathered|gathering|tracked|tracking|monitored|monitoring|analyzed|analyzing|served|serving|provided|providing|ran|running|run|led|leading|lead|made|making|sent|sending|held|holding|kept|keeping|sold|selling|met|meeting|grew|growing|taught|teaching|brought|bringing|found|finding)\s+/i, '')
     .trim()
 
-  // Clean specific phrase remnants
+  // Clean specific phrase remnants (preserve 'with' when leadingVerb is Partner/Partnered/Collaborated)
+  const keepWith = /^(?:partner|partnered|collaborated|collaborate)$/i.test(leadingVerb)
   remainingAction = remainingAction
     .replace(/^integration testing,\s*and\s+/i, 'unit and integration testing with ')
-    .replace(/^(?:and|of|the|to|for|in|on|with|across)\s+/i, '')
+    .replace(keepWith ? /^(?:and|of|the|to|for|in|on|across)\s+/i : /^(?:and|of|the|to|for|in|on|with|across)\s+/i, '')
     .trim()
 
   // If first character is lowercase, adjust, preserving acronyms and proper tech nouns
@@ -657,28 +574,8 @@ export function buildFivePartPlaybookRewrite(bulletText, {
     }
   }
 
-  // Case B: UNQUANTIFIED BULLET -> Calibrate unique context-matched metric
-  // If remainingAction ends with an unquantified trailing outcome clause (e.g. ", identifying high-value leads and driving targeted engagement strategies")
-  // strip that unquantified clause so we replace it with the calibrated outcome rather than appending a duplicate outcome
-  const trailingOutcomeMatch = remainingAction.match(/,\s*(?:identifying|driving|enabling|resulting in|improving|reducing|cutting|delivering|ensuring|increasing|supporting|streamlining|accelerating|saving)\b.*$/i)
-  if (trailingOutcomeMatch) {
-    remainingAction = remainingAction.slice(0, trailingOutcomeMatch.index).trim()
-  }
-
-  const pool = DOMAIN_METRIC_POOLS[domainKey] || DOMAIN_METRIC_POOLS.general
-  let selectedVariant = null
-  for (const v of pool) {
-    if (!usedMetricsSet.has(v.key)) {
-      selectedVariant = v
-      break
-    }
-  }
-  if (!selectedVariant) {
-    selectedVariant = pool[bulletIndex % pool.length]
-  }
-  usedMetricsSet.add(selectedVariant.key)
-
-  let res = `${leadingVerb} ${remainingAction}, ${selectedVariant.outcome}.`
+  // Case B: UNQUANTIFIED BULLET -> Clean verb/tense upgrade only (no static metric/outcome injection)
+  let res = `${leadingVerb} ${remainingAction}.`
   return cleanRewriteText(res)
 }
 
@@ -733,6 +630,7 @@ export function generateDeterministicRewrite(bulletText, sig, isCurrentRole, tar
   if (!matchedOpener) {
     const weakOpeners = [
       { pattern: /^(?:responsible for|tasked with|was responsible for)\s+(?:the\s+)?/i, verb: isCurrentRole ? 'Architect' : 'Architected' },
+      { pattern: /^(?:worked with|working with)\s+(?:the\s+)?/i, verb: isCurrentRole ? 'Partner with' : 'Partnered with' },
       { pattern: /^(?:worked on|working on)\s+(?:the\s+)?/i, verb: isCurrentRole ? 'Engineer' : 'Engineered' },
       { pattern: /^(?:helped with|helped to|assisted with|assisted in|participated in|helped)\s+(?:the\s+)?/i, verb: isCurrentRole ? 'Lead' : 'Led' },
       { pattern: /^(?:supported|supporting)\s+(?:the\s+)?/i, verb: isCurrentRole ? 'Deliver and maintain' : 'Delivered and maintained' },
@@ -933,6 +831,8 @@ export function computeScorecard({
   targetJobDescription = '',
   targetRole = '',
   marketProfile = null,
+  keywordAlignment: passedKeywordAlignment = null,
+  detectedDomain = '',
   rawResumeText: passedRawResumeText = '',
   state = null,
   parsedDoc = null,
@@ -951,11 +851,12 @@ export function computeScorecard({
   const contactMerge = precomputedSignals?.contactMerge || {}
 
   // ── 0. Keyword & JD Alignment (Deterministic) ──────────────────────────────
-  const keywordAlignment = computeKeywordAlignment({
+  const keywordAlignment = passedKeywordAlignment || computeKeywordAlignment({
     canonicalResume,
     targetJobDescription,
     targetRole,
     marketProfile,
+    detectedDomain,
   })
 
   const cutList = Array.isArray(analysis?.cutList) ? analysis.cutList : []
@@ -994,34 +895,66 @@ export function computeScorecard({
 
   const scores = {}
 
-  // Impact: issues + quantification bonus + strength bonus - hurting bullets penalty + 5-part completeness
+  // Impact: anchored to original quantified bullet ratio (e.g. 18% -> ~45-58/100) + 5-part completeness - hurting penalty
   const activeParts = bulletAudit.reduce((sum, b) => sum + Object.values(b.fivePartFlags || {}).filter(Boolean).length, 0)
   const totalPossibleParts = Math.max(1, totalBullets * 5)
   const fivePartRatio = activeParts / totalPossibleParts
   const fivePartBonus = fivePartRatio >= 0.7 ? 5 : 0
-  const hurtingPenalty = Math.min(hurtingCount * 2, 12)
+  const origQuantCount = bulletAudit.filter((b) => /\d+[%kKmMbB]?|\$\d+/.test(String(b.originalText || b.original || ''))).length
+  const origQuantDensity = (typeof quant.density === 'number' && Number.isFinite(quant.density))
+    ? quant.density
+    : (totalBullets > 0 ? origQuantCount / totalBullets : 0)
+  const baseImpactScore = Math.round(35 + origQuantDensity * 55)
+  const hurtingImpactPenalty = Math.min(hurtingCount, 8)
 
   scores.impact = clamp(
-    100 - categoryPenalties.impact + (quant.density || 0) * 12 + Math.min(strengths.length, 4) * 2 - hurtingPenalty + fivePartBonus,
+    baseImpactScore - categoryPenalties.impact + Math.min(strengths.length, 4) * 2 - hurtingImpactPenalty + fivePartBonus,
     5,
     100
   )
 
-  // Positioning: issues - responsibility-only bullets penalty - near-miss keywords penalty
+  const missingCoreCount = Array.isArray(keywordAlignment?.missingCoreSkills)
+    ? keywordAlignment.missingCoreSkills.length
+    : (Array.isArray(keywordAlignment?.missingFromResume) ? keywordAlignment.missingFromResume.length : 0)
+  const skillsOnlyCountForGrades = Array.isArray(keywordAlignment?.skillsOnlyUnverified)
+    ? keywordAlignment.skillsOnlyUnverified.length
+    : 0
+  const canonSummaryRaw = typeof canonicalResume?.summary === 'string'
+    ? canonicalResume.summary
+    : (canonicalResume?.summary?.text || '')
+  const summaryNeedsFix = !canonSummaryRaw.trim() ||
+    analysis?.summaryOptimization?.status === 'needs_rewrite' ||
+    analysis?.summaryOptimization?.status === 'missing'
+
+  // Positioning: issues - responsibility-only bullets - near-miss - hurting/missingCore/summary penalties
   const respOnlyCount = bulletAudit.filter((b) => b.isResponsibilityOnly).length
   const respOnlyPenalty = Math.min(respOnlyCount * 3, 12)
   const nearMissPenalty = Math.min(nearMissKeywords.length * 2, 8)
-  scores.positioning = clamp(100 - categoryPenalties.positioning - respOnlyPenalty - nearMissPenalty, 5, 100)
+  const hurtingPosPenalty = hurtingCount >= 10 ? 14 : (hurtingCount >= 5 ? 7 : 0)
+  const missingCorePosPenalty = missingCoreCount >= 5 ? Math.min(18, Math.round(missingCoreCount * 2.5)) : 0
+  const summaryPosPenalty = summaryNeedsFix ? 10 : 0
+  scores.positioning = clamp(
+    100 - categoryPenalties.positioning - respOnlyPenalty - nearMissPenalty - hurtingPosPenalty - missingCorePosPenalty - summaryPosPenalty,
+    5,
+    100
+  )
 
   // ATS safety: issues + contact-merge structural signal
   const contactPenalty = contactMerge.isContactMerged ? 8 : 0
   scores.ats_readability = clamp(100 - categoryPenalties.ats_readability - contactPenalty, 5, 100)
 
-  // Credibility: issues + fabrication/assumption warnings
+  // Credibility: issues + fabrication/assumption + unproven skills-only + missingCore + hurting penalties
   const fabricationWarnings = (validation?.warnings || []).filter(
     (w) => /fabricated|unsupported|assumption|placeholder/i.test(String(w))
   ).length
-  scores.credibility = clamp(100 - categoryPenalties.credibility - Math.min(fabricationWarnings * 4, 20), 5, 100)
+  const skillsOnlyCredPenalty = skillsOnlyCountForGrades >= 3 ? Math.min(18, Math.round(skillsOnlyCountForGrades * 2.5)) : 0
+  const missingCoreCredPenalty = missingCoreCount >= 5 ? Math.min(12, (missingCoreCount - 2) * 2) : 0
+  const hurtingCredPenalty = hurtingCount >= 10 ? 10 : (hurtingCount >= 6 ? 5 : 0)
+  scores.credibility = clamp(
+    100 - categoryPenalties.credibility - Math.min(fabricationWarnings * 4, 20) - skillsOnlyCredPenalty - missingCoreCredPenalty - hurtingCredPenalty,
+    5,
+    100
+  )
 
   // Brevity: bullet length stats + brevity issues + page count + cutList penalty + overflow for <8 YOE
   const len = bulletLengthStats(canonicalResume)
@@ -1053,7 +986,35 @@ export function computeScorecard({
 
   // Cap overall score gracefully: worst core category + 45 (minimum 5, maximum 100)
   overall = Math.min(overall, Math.max(worstCoreCategory + 45, 80))
-  const score = clamp(round(overall), 5, 100)
+
+  // Compute honest Market Match % from proven vs missing target skills (never clamp to 100% when skills are missing)
+  const provenCount = Array.isArray(keywordAlignment?.matchedInExperience)
+    ? keywordAlignment.matchedInExperience.length
+    : (Array.isArray(keywordAlignment?.evidencedInWork) ? keywordAlignment.evidencedInWork.length : 0)
+  const missingTargetCount = Array.isArray(keywordAlignment?.missingFromResume)
+    ? keywordAlignment.missingFromResume.length
+    : (Array.isArray(keywordAlignment?.missingMarketSkillsRanked) ? keywordAlignment.missingMarketSkillsRanked.length : 0)
+  const skillsOnlyCount = Array.isArray(keywordAlignment?.skillsOnlyUnverified) ? keywordAlignment.skillsOnlyUnverified.length : 0
+
+  let marketMatchPct = keywordAlignment?.matchRate ?? keywordAlignment?.marketMatchPct ?? 70
+  if (provenCount + missingTargetCount > 0) {
+    const rawPct = Math.round((provenCount / Math.max(1, provenCount + missingTargetCount)) * 100)
+    const skillsOnlyPenalty = skillsOnlyCount > 5 ? Math.min(15, (skillsOnlyCount - 5) * 2) : 0
+    marketMatchPct = Math.max(5, rawPct - skillsOnlyPenalty)
+    if (missingTargetCount > 0) {
+      marketMatchPct = Math.min(95, marketMatchPct)
+    }
+  }
+
+  let score = clamp(round(overall), 5, 100)
+  // Hard-cap resume score proportionally when >40% of bullets lack STAR/metrics or >=5 core skills are missing
+  if ((missingTargetCount >= 10 && hurtingCount >= 10) || (origQuantDensity < 0.35 && missingCoreCount >= 5)) {
+    score = Math.min(score, 68)
+  } else if (missingTargetCount >= 10 || marketMatchPct < 65) {
+    score = Math.min(score, 74)
+  } else if (origQuantDensity < 0.60 || missingCoreCount >= 5) {
+    score = Math.min(score, 78)
+  }
   const { grade, label } = gradeFor(score)
 
   const grades = {}
@@ -1083,6 +1044,7 @@ export function computeScorecard({
     nearMissKeywords,
     helpingSummary,
     isPageOverflowUnder8,
+    keywordAlignment,
   })
 
   // ── 5. Section-by-Section /10 Audit (Video-Style Playbook Framework) ─────
@@ -1214,10 +1176,12 @@ export function computeScorecard({
   const expImprovement = 'Rewrite bullets using the formula: Action Verb + Technical Mechanism + Quantified Business Impact (% or $ gain).'
 
   // 4. Skills & Market Keyword Alignment (/10)
-  const kwScore = keywordAlignment?.score ?? 70
+  const rawKwScore = keywordAlignment?.score ?? marketMatchPct
+  const effectiveKwScore = missingTargetCount > 0 ? Math.min(rawKwScore, marketMatchPct) : rawKwScore
+  const unverifiedPenalty10 = skillsOnlyCount > 10 ? 2 : skillsOnlyCount > 5 ? 1 : 0
   const missingCore = keywordAlignment?.missingCoreKeywords || []
   const skillsCount = canonicalResume?.skills?.length || 0
-  const skillsScore10 = clamp(Math.round(kwScore / 10), 1, 10)
+  const skillsScore10 = clamp(Math.round(effectiveKwScore / 10) - unverifiedPenalty10, 1, 10)
   const skillsStatus = skillsScore10 >= 9 ? 'pass' : skillsScore10 >= 6 ? 'warn' : 'fail'
   const skillsHurting = missingCore.length > 0
     ? `Missing ${missingCore.length} priority market keywords (e.g. ${missingCore.slice(0, 3).join(', ')}) expected for ${targetRole || 'your target role'}.`
@@ -1317,6 +1281,9 @@ export function computeScorecard({
     helpingSummary,
     keywordAlignment: {
       ...keywordAlignment,
+      score: missingTargetCount > 0 ? Math.min(keywordAlignment?.score ?? marketMatchPct, marketMatchPct) : (keywordAlignment?.score ?? marketMatchPct),
+      marketMatchPct,
+      matchRate: marketMatchPct,
       missingMarketSkillsRanked: keywordAlignment?.missingMarketSkillsRanked || [], // Full uncapped list
     },
     summary: {
@@ -1395,25 +1362,48 @@ function buildChecks({
   nearMissKeywords = [],
   helpingSummary = null,
   isPageOverflowUnder8 = false,
+  keywordAlignment = null,
 }) {
   const checks = []
   const hasIssue = (cat, minSeverity = 'low') =>
     issues.some((i) => i.category === cat && (SEVERITY_PENALTY[i.severity] || 0) >= SEVERITY_PENALTY[minSeverity])
 
+  // Resolve real bullet texts across Experiences + Projects (falling back to bulletAudit)
+  const expList = Array.isArray(canonicalResume?.experiences)
+    ? canonicalResume.experiences
+    : (Array.isArray(canonicalResume?.experience) ? canonicalResume.experience : [])
+  const projList = Array.isArray(canonicalResume?.projects) ? canonicalResume.projects : []
+  let allBulletTexts = [
+    ...expList.flatMap((e) => (e?.bullets || []).map((b) => (typeof b === 'string' ? b : (b?.text || b?.original || '')))),
+    ...projList.flatMap((p) => (p?.bullets || []).map((b) => (typeof b === 'string' ? b : (b?.text || b?.original || '')))),
+  ].map((s) => String(s || '').trim()).filter(Boolean)
+  if (allBulletTexts.length === 0 && Array.isArray(bulletAudit) && bulletAudit.length > 0) {
+    allBulletTexts = bulletAudit.map((b) => String(b?.original || b?.originalText || b?.rewritten || '').trim()).filter(Boolean)
+  }
+
   // 1. Quantified achievements
-  const density = quant.density || 0
+  const effectiveTotalBullets = (quant?.totalBullets > 0 ? quant.totalBullets : allBulletTexts.length) || bulletAudit.length
+  const effectiveQuantifiedBullets = quant?.totalBullets > 0
+    ? (quant.quantifiedBullets ?? 0)
+    : allBulletTexts.filter((t) => /\d/.test(t)).length
+  const density = effectiveTotalBullets > 0 ? effectiveQuantifiedBullets / effectiveTotalBullets : (quant?.density || 0)
   checks.push({
     id: 'quantified_evidence',
     label: 'Quantified achievements',
     status: density >= 0.4 ? 'pass' : density >= 0.2 ? 'warn' : 'fail',
-    detail: `${quant.quantifiedBullets ?? 0} of ${quant.totalBullets ?? 0} bullets include a hard number`,
+    detail: `${effectiveQuantifiedBullets} of ${effectiveTotalBullets} bullets include a hard number`,
     category: 'impact',
   })
 
   // 2. Outcome verbs & qualitative CAR outcomes + Gerund participle consistency
   const gerundBullets = (bulletSignalsList || []).filter((b) => b?.tenseIssue === 'gerund_opening')
-  const withOutcome = (bulletSignalsList || []).filter((b) => b?.hasOutcomeVerb !== false || b?.hasQualitativeOutcome === true).length
-  const totalBullets = (bulletSignalsList || []).length
+  const signalsTotal = (bulletSignalsList || []).length
+  const totalBullets = signalsTotal > 0 ? signalsTotal : effectiveTotalBullets
+  const withOutcome = signalsTotal > 0
+    ? (bulletSignalsList || []).filter((b) => b?.hasOutcomeVerb !== false || b?.hasQualitativeOutcome === true).length
+    : (Array.isArray(bulletAudit) && bulletAudit.length > 0
+        ? bulletAudit.filter((b) => b?.fivePartFlags?.actionVerb || b?.fivePartFlags?.outcome || b?.verdict === 'helping').length
+        : allBulletTexts.filter((t) => !/^(?:working|helping|assisting|supporting|managing|leading)\b/i.test(t)).length)
   const outcomeShare = totalBullets > 0 ? withOutcome / totalBullets : 1
 
   let outcomeStatus = outcomeShare >= 0.7 ? 'pass' : outcomeShare >= 0.4 ? 'warn' : 'fail'
@@ -1478,22 +1468,37 @@ function buildChecks({
     category: 'us_market_alignment',
   })
 
-  // 8. Skill evidence
+  // 8. Skill evidence (synced with keywordAlignment.skillsOnlyUnverified)
+  const unprovenCount = Array.isArray(keywordAlignment?.skillsOnlyUnverified)
+    ? keywordAlignment.skillsOnlyUnverified.length
+    : 0
   const skillGaps = issues.filter((i) => i.category === 'skill_evidence_gap').length
+  const effectiveSkillGaps = unprovenCount > 0 ? unprovenCount : skillGaps
   checks.push({
     id: 'skill_evidence',
     label: 'Skills backed by evidence',
-    status: skillGaps === 0 ? 'pass' : 'warn',
-    detail: skillGaps === 0 ? 'Listed skills appear in your experience or projects' : `${skillGaps} skill evidence gap(s) flagged`,
+    status: effectiveSkillGaps === 0 ? 'pass' : effectiveSkillGaps <= 5 ? 'warn' : 'fail',
+    detail: effectiveSkillGaps === 0
+      ? 'Listed skills appear in your experience or projects'
+      : unprovenCount > 0
+      ? `${unprovenCount} listed skill(s) lack proof in Work/Projects`
+      : `${skillGaps} skill evidence gap(s) flagged`,
     category: 'credibility',
   })
 
   // 9. Bullet length
+  const fallbackWordCounts = allBulletTexts.map((t) => t.split(/\s+/).filter(Boolean).length)
+  const effectiveAvgLen = len?.avg > 0
+    ? len.avg
+    : (fallbackWordCounts.length > 0 ? Math.round(fallbackWordCounts.reduce((a, b) => a + b, 0) / fallbackWordCounts.length) : 0)
+  const effectiveOver35 = len?.avg > 0
+    ? (len.over35 ?? 0)
+    : fallbackWordCounts.filter((w) => w > 35).length
   checks.push({
     id: 'bullet_length',
     label: 'Bullet length (1-2 lines)',
-    status: len.avg <= 30 && len.over35 === 0 ? 'pass' : len.avg <= 35 ? 'warn' : 'fail',
-    detail: `Average ${len.avg} words${len.over35 > 0 ? `, ${len.over35} over 35` : ''}`,
+    status: effectiveAvgLen <= 30 && effectiveOver35 === 0 ? 'pass' : effectiveAvgLen <= 35 ? 'warn' : 'fail',
+    detail: `Average ${effectiveAvgLen} words${effectiveOver35 > 0 ? `, ${effectiveOver35} over 35` : ''}`,
     category: 'brevity',
   })
 
@@ -1541,28 +1546,32 @@ function buildChecks({
     category: 'impact',
   })
 
-  // 14. 1-Page discipline & fluff elimination (Cut List)
+  // 14. Zero fluff & concise phrasing (Cut List)
   const cutCount = (cutList || []).length
   checks.push({
     id: 'cut_list_discipline',
-    label: '1-Page discipline & fluff elimination',
-    status: isPageOverflowUnder8 ? 'warn' : cutCount === 0 ? 'pass' : 'warn',
-    detail: isPageOverflowUnder8
-      ? `Resume exceeds 1 page (${pageCount} pages) for candidate <8 YOE — prune secondary bullets to fit 1 page`
-      : cutCount > 0
-      ? `${cutCount} filler item(s) flagged for removal to preserve 1-page vertical density`
+    label: 'Zero fluff & concise phrasing',
+    status: cutCount === 0 ? 'pass' : 'warn',
+    detail: cutCount > 0
+      ? `${cutCount} filler item(s) flagged for tightening`
       : 'Zero filler or obsolete items detected',
     category: 'brevity',
   })
 
-  // 15. Literal ATS keyword alignment (Near-miss synonyms)
+  // 15. Literal ATS keyword alignment (synced with keywordAlignment.missingFromResume + near-miss synonyms)
+  const missingKeywordsCount = Array.isArray(keywordAlignment?.missingFromResume)
+    ? keywordAlignment.missingFromResume.length
+    : 0
   const nearMissCount = (nearMissKeywords || []).length
+  const totalKeywordGaps = missingKeywordsCount > 0 ? missingKeywordsCount : nearMissCount
   checks.push({
     id: 'literal_ats_mirroring',
     label: 'Literal ATS keyword alignment',
-    status: nearMissCount === 0 ? 'pass' : 'warn',
-    detail: nearMissCount === 0
+    status: totalKeywordGaps === 0 ? 'pass' : totalKeywordGaps <= 5 ? 'warn' : 'fail',
+    detail: totalKeywordGaps === 0
       ? 'Resume phrasing aligns directly with target JD terminology'
+      : missingKeywordsCount > 0
+      ? `${missingKeywordsCount} target keyword(s) missing from resume`
       : `${nearMissCount} near-miss synonym(s) should be literally swapped for exact JD phrases`,
     category: 'positioning',
   })
@@ -1583,13 +1592,20 @@ export function buildBulletAudit({ analysis, canonicalResume, bulletSignalsList,
     ''
 
   // Index LLM bullet rewrites by bulletId or roleIndex/bulletIndex
+  const normTextKey = (s) => String(s || '').trim().replace(/^[•\-*▪–—·\s]+/, '').replace(/[.!?]+$/, '').toLowerCase()
   const llmRewriteMap = new Map()
   if (Array.isArray(llmBulletRewrites)) {
     llmBulletRewrites.forEach((rw) => {
       if (rw?.bulletId) llmRewriteMap.set(rw.bulletId, rw)
       if (rw?.id) llmRewriteMap.set(rw.id, rw)
-      if (rw?.original && typeof rw.original === 'string') llmRewriteMap.set(rw.original.trim(), rw)
-      if (rw?.text && typeof rw.text === 'string') llmRewriteMap.set(rw.text.trim(), rw)
+      if (rw?.original && typeof rw.original === 'string') {
+        llmRewriteMap.set(rw.original.trim(), rw)
+        llmRewriteMap.set(normTextKey(rw.original), rw)
+      }
+      if (rw?.text && typeof rw.text === 'string') {
+        llmRewriteMap.set(rw.text.trim(), rw)
+        llmRewriteMap.set(normTextKey(rw.text), rw)
+      }
     })
   }
 
@@ -1695,7 +1711,7 @@ export function buildBulletAudit({ analysis, canonicalResume, bulletSignalsList,
         const sig = signalByBullet.get(b.id) || signalByBullet.get(b.text.trim())
         const issue = issueByBullet.get(b.id) || issueByBullet.get(b.text.trim())
         const upgrade = upgradeByBullet.get(b.id) || upgradeByBullet.get(b.text.trim())
-        const llmMatch = llmRewriteMap.get(b.id) || llmRewriteMap.get(b.text.trim())
+        const llmMatch = llmRewriteMap.get(b.id) || llmRewriteMap.get(b.text.trim()) || llmRewriteMap.get(normTextKey(b.text))
 
         const bEval = evalByBullet.get(b.id) || evalByBullet.get(b.text.trim())
         const isEvalHurting = Boolean(bEval && (bEval.verdict === 'hurting' || (Array.isArray(bEval.missingElements) && bEval.missingElements.length > 0)))
@@ -1722,10 +1738,15 @@ export function buildBulletAudit({ analysis, canonicalResume, bulletSignalsList,
         }
 
         const isAccomplished = sig && (sig.hasQuantifier === true || sig.hasQualitativeOutcome === true) && !sig.isToolDumpCandidate
-        const hasWeakOpener = Boolean(sig?.weakVerbIssue) || /^(?:responsible for|worked on|helped|contributed to)\b/i.test(b.text.trim().replace(/^[•\-*▪–—\s]+/, ''))
+        const hasWeakOpener = Boolean(sig?.weakVerbIssue) || /^(?:responsible for|worked on|worked with|helped|contributed to)\b/i.test(b.text.trim().replace(/^[•\-*▪–—\s]+/, ''))
         const lacksOutcome = Boolean(sig && !sig.hasQuantifier && !sig.hasQualitativeOutcome)
+        const isOrigStrongQuantified = isTrueQuantified(b.text) && !hasWeakOpener && sig?.tenseIssue !== 'gerund_opening' && sig?.tenseIssue !== 'wrong_tense' && !sig?.isToolDumpCandidate
 
-        if (issue) {
+        if (isOrigStrongQuantified && !issue) {
+          status = 'pass'
+          reason = 'Clear, quantified accomplishment with verified impact'
+          rewrite = null
+        } else if (issue) {
           status = issue.severity === 'low' ? 'warn' : 'fix'
           reason = issue.title || issue.diagnosis || 'Flagged by analysis'
           if (issue.correctedText) rewrite = issue.correctedText
@@ -1820,7 +1841,9 @@ export function buildBulletAudit({ analysis, canonicalResume, bulletSignalsList,
             outcome: hasOutcome,
           }
           isResponsibilityOnly = Boolean(hasWeakOpener && !hasMetric && !hasOutcome)
-          verdict = (status === 'pass' && !hasWeakOpener && (hasMetric || hasOutcome)) ? 'helping' : 'hurting'
+          verdict = isOrigStrongQuantified && !issue
+            ? 'helping'
+            : (status === 'pass' && !hasWeakOpener && (hasMetric || hasOutcome)) ? 'helping' : 'hurting'
         }
 
         if (verdict === 'hurting' || isEvalHurting || status !== 'pass') {
@@ -1909,12 +1932,51 @@ export function buildBulletAudit({ analysis, canonicalResume, bulletSignalsList,
           isQuantified: isOrigQuant,
           metricSource,
           metricOpportunities,
+          addedMetrics: Array.isArray(llmMatch?.addedMetrics) ? llmMatch.addedMetrics : (Array.isArray(upgrade?.addedMetrics) ? upgrade.addedMetrics : []),
+          addedKeywords: Array.isArray(llmMatch?.addedKeywords) ? llmMatch.addedKeywords : (Array.isArray(upgrade?.addedKeywords) ? upgrade.addedKeywords : []),
+          isNewAdded: Boolean(llmMatch?.isNewAdded || upgrade?.isNewAdded),
+          focusNote: llmMatch?.focusNote || upgrade?.focusNote || finalWhyItWorks,
+          metricNote: llmMatch?.metricNote || upgrade?.metricNote || null,
           issueId: issue?.id || null,
           category: issue?.category || null,
           verdict,
           fivePartFlags,
           isResponsibilityOnly,
           impactScore: status === 'pass' ? 92 : status === 'warn' ? 68 : 35,
+        })
+      }
+    }
+  }
+
+  // Include any NEW ADDED bullets from llmBulletRewrites not already in canonical sections
+  if (Array.isArray(llmBulletRewrites)) {
+    const existingIds = new Set(audit.map((a) => a.bulletId))
+    for (const rw of llmBulletRewrites) {
+      if (rw?.isNewAdded && rw?.bulletId && !existingIds.has(rw.bulletId)) {
+        const cleanRw = cleanRewriteText(rw.rewrittenText || rw.rewritten || rw.readyToUseRewrite || '')
+        if (!cleanRw) continue
+        audit.push({
+          bulletId: rw.bulletId,
+          section: 'experience',
+          itemName: rw.company || 'Experience',
+          text: rw.original || '',
+          original: rw.original || '',
+          status: 'pass',
+          reason: rw.focusNote || 'New bullet added to cover missing target skill.',
+          critique: rw.focusNote || 'New bullet added to cover missing target skill.',
+          whyItWorks: rw.focusNote || rw.whyItWorks || 'Covers missing target skill naturally.',
+          why: rw.focusNote || rw.whyItWorks || 'Covers missing target skill naturally.',
+          rewrite: cleanRw,
+          rewritten: cleanRw,
+          improved: cleanRw,
+          isNewAdded: true,
+          addedMetrics: Array.isArray(rw.addedMetrics) ? rw.addedMetrics : [],
+          addedKeywords: Array.isArray(rw.addedKeywords) ? rw.addedKeywords : [],
+          focusNote: rw.focusNote || rw.whyItWorks || '',
+          metricNote: rw.metricNote || null,
+          verdict: 'helping',
+          fivePartFlags: { actionVerb: true, hardSkill: true, collaboration: false, metric: true, outcome: true },
+          impactScore: 92,
         })
       }
     }

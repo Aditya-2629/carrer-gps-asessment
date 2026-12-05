@@ -8,6 +8,7 @@ import {
   CaretDown,
   CaretUp,
 } from '@phosphor-icons/react'
+import { resolveTopPriorities } from '../../lib/reportMetrics'
 
 export default function TopPriorities({ missionBoardData, resumeAgent, reportData, onNavigateSection }) {
   const [showAll, setShowAll] = useState(false)
@@ -48,21 +49,18 @@ export default function TopPriorities({ missionBoardData, resumeAgent, reportDat
   const liIssues = Array.isArray(liAgent?.issues) ? liAgent.issues : []
   const liDiscrepancies = Array.isArray(liAgent?.discrepancies) ? liAgent.discrepancies : []
 
-  const agentActions = []
-  if (Array.isArray(resumeAgent?.priorityActions) && resumeAgent.priorityActions.length > 0) {
-    resumeAgent.priorityActions.filter(Boolean).forEach((pa, i) => {
-      const isObj = typeof pa === 'object' && pa !== null
-      agentActions.push({
-        num: String(agentActions.length + 1).padStart(2, '0'),
-        title: isObj ? pa.title : String(pa || ''),
-        why: isObj ? (pa.reason || 'Surfaced as a top priority in your recruiter audit.') : 'High-impact resume action item.',
-        action: isObj ? (typeof pa.action === 'string' ? pa.action : pa.action?.description || pa.action?.text || '') : '',
-        expectedDirection: 'Directly addresses identified resume bottleneck.',
-        targetSection: 'resume-ai',
-        impact: i === 0 ? 'Highest Impact' : 'High Impact',
-      })
-    })
-  }
+  const agentActions = resolveTopPriorities({
+    ...reportData,
+    ...(resumeAgent ? { resume_agent: resumeAgent } : {}),
+  }).map((tp, i) => ({
+    num: String(i + 1).padStart(2, '0'),
+    title: tp.title,
+    why: tp.why || tp.reason,
+    action: tp.action,
+    expectedDirection: tp.expectedDirection,
+    targetSection: tp.targetSection || 'resume-ai',
+    impact: tp.impact,
+  }))
 
   // Add top LinkedIn discrepancy if available
   if (liDiscrepancies.length > 0) {
@@ -109,7 +107,14 @@ export default function TopPriorities({ missionBoardData, resumeAgent, reportDat
     }
   }
 
-  const PRIORITIES = agentActions.length > 0 ? agentActions.slice(0, 3) : DEFAULT_PRIORITIES
+  while (agentActions.length < 3 && DEFAULT_PRIORITIES[agentActions.length]) {
+    const def = DEFAULT_PRIORITIES[agentActions.length]
+    agentActions.push({
+      ...def,
+      num: String(agentActions.length + 1).padStart(2, '0'),
+    })
+  }
+  const PRIORITIES = agentActions.slice(0, 3)
 
   // Extra missions dynamically populated from missionBoardData or remaining issues
   const remainingIssues = [

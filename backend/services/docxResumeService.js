@@ -65,8 +65,8 @@ import {
  */
 const PAGE_CONFIG = {
   letter: { width: 12240, height: 15840 },
-  marginNormal: { top: 460, bottom: 460, left: 620, right: 620 },
-  marginTight: { top: 380, bottom: 380, left: 540, right: 540 },
+  marginNormal: { top: 648, bottom: 648, left: 648, right: 648 }, // 0.45in executive margins
+  marginTight: { top: 540, bottom: 540, left: 600, right: 600 },
 }
 
 const RIGHT_TAB_POS = 10224
@@ -127,16 +127,53 @@ export function cleanGrammarArtifacts(text) {
 export function groupByCategory(skills = [], targetRole = '') {
   if (!skills) return []
 
+  const finalizeSkillEntries = (entries = []) => {
+    const cleaned = entries
+      .map(([cat, list]) => {
+        const seen = new Set()
+        const deduped = []
+        for (const item of [].concat(list || [])) {
+          const s = String(item || '').trim().replace(/\bAs-Is\/to-Be\b/gi, 'As-Is/To-Be')
+          const low = s.toLowerCase()
+          if (!s || seen.has(low)) continue
+          seen.add(low)
+          deduped.push(s)
+        }
+        return [cat, deduped]
+      })
+      .filter(([, list]) => list.length > 0)
+
+    if (cleaned.length <= 1) return cleaned
+    const singletons = cleaned.filter(([, list]) => list.length === 1)
+    const multis = cleaned.filter(([, list]) => list.length > 1)
+    if (singletons.length === 0 || multis.length === 0) return cleaned
+
+    for (const [, list] of singletons) {
+      const solo = list[0]
+      const soloLow = solo.toLowerCase()
+      let target = multis.find(([cat]) => /data|report|bi\b|visual|analytics/i.test(cat) && /visual|tableau|power bi|sql|report|analytics|etl|dax|excel/i.test(soloLow))
+        || multis.find(([cat]) => /test|qa/i.test(cat) && /uat|qa|test|defect|regression/i.test(soloLow))
+        || multis.find(([cat]) => /tool|governance|cloud|system/i.test(cat) && /jira|visio|servicenow|aws|azure|git|vba/i.test(soloLow))
+        || multis[0]
+      if (!target[1].some((s) => s.toLowerCase() === soloLow)) {
+        target[1].push(solo)
+      }
+    }
+    return multis
+  }
+
   // Case A: Pre-grouped object
   if (!Array.isArray(skills) && typeof skills === 'object') {
-    return Object.entries(skills)
-      .filter(([k]) => !/general|other/i.test(k))
-      .map(([k, v]) => {
-        let mappedKey = k
-        if (/backend/i.test(k)) mappedKey = 'Backend & APIs'
-        else if (/database|caching/i.test(k)) mappedKey = 'Databases & Messaging'
-        return [mappedKey, [].concat(v).filter(Boolean)]
-      })
+    return finalizeSkillEntries(
+      Object.entries(skills)
+        .filter(([k]) => !/general|other/i.test(k))
+        .map(([k, v]) => {
+          let mappedKey = k
+          if (/backend/i.test(k)) mappedKey = 'Backend & APIs'
+          else if (/database|caching/i.test(k)) mappedKey = 'Databases & Messaging'
+          return [mappedKey, [].concat(v).filter(Boolean)]
+        })
+    )
   }
 
   // Pre-process: stitch array elements where unclosed parentheses span multiple items
@@ -221,9 +258,9 @@ export function groupByCategory(skills = [], targetRole = '') {
       if (bucket === 'Tools & Systems') buckets['Tools & Systems'].push(s)
       else buckets['Core Competencies'].push(s)
     })
-    return Object.entries(buckets)
-      .map(([cat, items]) => [cat, items.slice(0, 10)])
-      .filter(([_, items]) => items.length > 0)
+    return finalizeSkillEntries(
+      Object.entries(buckets).filter(([_, items]) => items.length > 0)
+    )
   }
 
   const isDataRole = /data|analyst|analytics|bi\b|sql|tableau|power bi/i.test(targetRole) && !/software|full\s*stack|backend/i.test(targetRole)
@@ -241,9 +278,9 @@ export function groupByCategory(skills = [], targetRole = '') {
       if (buckets[bucket]) buckets[bucket].push(s)
       else buckets['Business Analysis & Process'].push(s)
     })
-    return Object.entries(buckets)
-      .map(([cat, items]) => [cat, items.slice(0, 8)])
-      .filter(([_, items]) => items.length > 0)
+    return finalizeSkillEntries(
+      Object.entries(buckets).filter(([_, items]) => items.length > 0)
+    )
   }
 
   // SWE / AI / Full Stack
@@ -263,9 +300,9 @@ export function groupByCategory(skills = [], targetRole = '') {
     else if (buckets['Backend & APIs']) buckets['Backend & APIs'].push(s)
     else buckets['Databases & Messaging'].push(s)
   })
-  return Object.entries(buckets)
-    .map(([cat, items]) => [cat, items.slice(0, 8)])
-    .filter(([_, items]) => items.length > 0)
+  return finalizeSkillEntries(
+    Object.entries(buckets).filter(([_, items]) => items.length > 0)
+  )
 }
 
 function createHyperlink(text, url, size = 19) {
@@ -279,9 +316,11 @@ function createHyperlink(text, url, size = 19) {
   })
 }
 
-function createSectionHeading(title, spacingBefore = 160, spacingAfter = 60) {
+function createSectionHeading(title, spacingBefore = 120, spacingAfter = 45) {
   return new Paragraph({
     heading: HeadingLevel.HEADING_2,
+    keepLines: true,
+    keepNext: true,
     spacing: { before: spacingBefore, after: spacingAfter },
     border: {
       bottom: { color: '1F3A5F', space: 2, style: BorderStyle.SINGLE, size: 4 }, // 0.5pt Navy Blue bottom rule
@@ -293,109 +332,33 @@ function createSectionHeading(title, spacingBefore = 160, spacingAfter = 60) {
 }
 
 /**
- * Semantic bolding without arbitrary bold cap:
- * Bolds model **bold** marks or non-overlapping tool names and key metrics.
+ * Renders Experience and Project bullets as clean, uniform regular-weight text
+ * (strips any stray **bold** markdown wrappers without bolding inline words/metrics).
  */
-function buildSelectiveBoldRuns(text, candidateSkills = [], bodySize = 20) {
+function buildSelectiveBoldRuns(text, _candidateSkills = [], bodySize = 20) {
   let rawText = typeof text === 'string' ? text : text?.text || text?.rewrite || String(text || '')
   if (!rawText) return []
-  rawText = decodeHtmlEntities(rawText).replace(/\{\{[A-Za-z0-9_]+\}\}/g, '').trim()
+  rawText = decodeHtmlEntities(rawText)
+    .replace(/\{\{[A-Za-z0-9_]+\}\}/g, '')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+  if (!rawText) return []
 
-  // Case A: Model already supplied **bold** markers (no 2-bold cap)
-  if (/\*\*(.*?)\*\*/.test(rawText)) {
-    const parts = rawText.split(/\*\*(.*?)\*\*/g)
-    const runs = []
-    parts.forEach((part, i) => {
-      if (!part) return
-      const isBold = i % 2 === 1
-      runs.push(
-        new TextRun({
-          text: part,
-          bold: isBold,
-          size: bodySize,
-          font: 'Times New Roman',
-          color: isBold ? '000000' : '222222',
-        })
-      )
-    })
-    return runs
-  }
-
-  // Case B: Dynamic selection (no arbitrary cap, non-overlapping matches)
-  const targets = []
-  const sortedSkills = [...candidateSkills].sort((a, b) => b.length - a.length)
-
-  for (const skill of sortedSkills) {
-    if (skill.length < 2) continue
-    const regex = new RegExp(`\\b${skill.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi')
-    let match
-    while ((match = regex.exec(rawText)) !== null) {
-      const start = match.index
-      const end = start + match[0].length
-      if (!targets.some((t) => (start >= t.start && start < t.end) || (end > t.start && end <= t.end))) {
-        targets.push({ start, end, text: match[0] })
-      }
-    }
-  }
-
-  const METRIC_REGEX = /\$\s?\d[\d,.]*\s?[KMBkmb]?(?![A-Za-z])\+?|\b\d[\d,.]*\s?(?:%|[KMBkmb](?![A-Za-z])\+?|x(?![A-Za-z])|\+)/g
-  const allMetrics = [...rawText.matchAll(METRIC_REGEX)]
-  for (const picked of allMetrics) {
-    const start = picked.index
-    const end = start + picked[0].length
-    if (!targets.some((t) => (start >= t.start && start < t.end) || (end > t.start && end <= t.end))) {
-      targets.push({ start, end, text: picked[0] })
-    }
-  }
-
-  targets.sort((a, b) => a.start - b.start)
-  const cappedTargets = targets.slice(0, 4) // Highlight up to 3-4 key technical keywords & metrics per bullet
-
-  const runs = []
-  let lastIdx = 0
-  cappedTargets.forEach((tgt) => {
-    if (tgt.start > lastIdx) {
-      runs.push(
-        new TextRun({
-          text: rawText.slice(lastIdx, tgt.start),
-          bold: false,
-          size: bodySize,
-          font: 'Times New Roman',
-          color: '222222',
-        })
-      )
-    }
-    runs.push(
-      new TextRun({
-        text: rawText.slice(tgt.start, tgt.end),
-        bold: true,
-        size: bodySize,
-        font: 'Times New Roman',
-        color: '000000',
-      })
-    )
-    lastIdx = tgt.end
-  })
-  if (lastIdx < rawText.length) {
-    runs.push(
-      new TextRun({
-        text: rawText.slice(lastIdx),
-        bold: false,
-        size: bodySize,
-        font: 'Times New Roman',
-        color: '222222',
-      })
-    )
-  }
-  return runs
+  return [
+    new TextRun({
+      text: rawText,
+      bold: false,
+      size: bodySize,
+      font: 'Times New Roman',
+      color: '222222',
+    }),
+  ]
 }
 
 function buildDocxModel(sanitizedResume = {}, config = {}) {
   const margin = config.tightMargin ? PAGE_CONFIG.marginTight : PAGE_CONFIG.marginNormal
-  const bodySize = config.tightFont ? 19 : 20 // 9.5pt tight, 10pt normal
-
-  const yoe = parseFloat(String(sanitizedResume.years_of_experience || '').match(/\d+(?:\.\d+)?/)?.[0] || '3')
-  const isUnder8Yoe = yoe < 8
+  const bodySize = config.tightFont ? 19 : 19 // 9.5pt crisp executive body text
 
   const candidateName = decodeHtmlEntities(
     sanitizedResume.candidate_name ||
@@ -405,13 +368,24 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
   )
   const rawTargetRole = decodeHtmlEntities(sanitizedResume.target_role || '')
   const targetRole = cleanTargetRoleTitle('', rawTargetRole)
+  const rawContactLoc =
+    sanitizedResume.contact?.location ||
+    sanitizedResume.location ||
+    sanitizedResume.candidate?.contact?.location ||
+    sanitizedResume.candidate?.location ||
+    ''
+  const resolvedLoc = sanitizeLocation(
+    typeof rawContactLoc === 'string'
+      ? rawContactLoc
+      : [rawContactLoc?.city, rawContactLoc?.state, rawContactLoc?.country].filter(Boolean).join(', ')
+  )
   const contact = {
     ...(sanitizedResume.contact || sanitizedResume.candidate?.contact || {}),
     ...(sanitizedResume.phone ? { phone: sanitizedResume.phone } : {}),
     ...(sanitizedResume.email ? { email: sanitizedResume.email } : {}),
     ...(sanitizedResume.linkedin ? { linkedin: sanitizedResume.linkedin } : {}),
     ...(sanitizedResume.github ? { github: sanitizedResume.github } : {}),
-    ...(sanitizedResume.location ? { location: sanitizeLocation(sanitizedResume.location) } : {}),
+    ...(resolvedLoc ? { location: resolvedLoc } : {}),
   }
   const summary = decodeHtmlEntities(sanitizedResume.summary || '')
   const experiences = sanitizedResume.experiences || []
@@ -478,7 +452,10 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
   }
   if (contact.linkedin) {
     if (contactRuns.length > 0) contactRuns.push(separator())
-    contactRuns.push(createHyperlink('LinkedIn', contact.linkedin, 19))
+    const visibleLinkedin = String(contact.linkedin)
+      .replace(/^https?:\/\/(?:www\.)?/i, '')
+      .replace(/\/+$/, '') || 'LinkedIn'
+    contactRuns.push(createHyperlink(visibleLinkedin, contact.linkedin, 19))
   }
   if (contact.github) {
     if (contactRuns.length > 0) contactRuns.push(separator())
@@ -497,11 +474,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
 
   // 2. PROFESSIONAL SUMMARY
   if (summary && summary.trim() && !isReferenceNoise(summary)) {
-    let cleanSummary = summary.trim().replace(/references?\s+(?:are\s+)?available\s+(?:upon|on)\s+request[.!]?/gi, '').trim()
-    if (config.shortenSummary) {
-      const sentences = cleanSummary.split(/(?<=[.?!])\s+/)
-      cleanSummary = sentences.slice(0, 3).join(' ')
-    }
+    const cleanSummary = summary.trim().replace(/references?\s+(?:are\s+)?available\s+(?:upon|on)\s+request[.!]?/gi, '').trim()
     if (cleanSummary) {
       children.push(createSectionHeading('Professional Summary', config.tightSpacing ? 120 : 160, 60))
       children.push(
@@ -534,6 +507,8 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
       // Line 1: Job Title \t Date Range
       children.push(
         new Paragraph({
+          keepLines: true,
+          keepNext: true,
           spacing: { before: config.tightSpacing ? 80 : 120, after: 15 },
           tabStops: [{ type: TabStopType.RIGHT, position: RIGHT_TAB_POS }],
           children: line1Runs,
@@ -545,7 +520,9 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
       if (companyMeta) {
         children.push(
           new Paragraph({
-            spacing: { before: 0, after: 55 },
+            keepLines: true,
+            keepNext: true,
+            spacing: { before: 0, after: 45 },
             children: [
               new TextRun({ text: companyMeta, bold: true, italics: true, size: 20, font: 'Times New Roman', color: '222222' }), // 10pt Bold+Italic #222222
             ],
@@ -554,16 +531,13 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
       }
 
       const rawBullets = (exp.bullets || []).filter((b) => !isReferenceNoise(typeof b === 'string' ? b : b?.text || ''))
-      let bulletsToRender = rawBullets
-      if (config.prioritizeBullets || isUnder8Yoe) {
-        bulletsToRender = expIdx === 0 ? rawBullets.slice(0, 5) : rawBullets.slice(0, 2)
-      }
+      const bulletsToRender = rawBullets
 
       bulletsToRender.forEach((b) => {
         children.push(
           new Paragraph({
             bullet: { level: 0 },
-            spacing: { before: 0, after: config.tightSpacing ? 30 : 45 },
+            spacing: { before: 0, after: config.tightSpacing ? 40 : 50 },
             indent: { left: 288, hanging: 216 },
             children: buildSelectiveBoldRuns(b, allAtomicSkills, bodySize),
           })
@@ -598,6 +572,8 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
 
       children.push(
         new Paragraph({
+          keepLines: true,
+          keepNext: true,
           spacing: { before: config.tightSpacing ? 50 : 80, after: 25 },
           tabStops: [{ type: TabStopType.RIGHT, position: RIGHT_TAB_POS }],
           children: headerRuns,
@@ -605,7 +581,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
       )
 
       const rawProjBullets = (proj.bullets || []).filter((pb) => !isReferenceNoise(typeof pb === 'string' ? pb : pb?.text || ''))
-      const projBulletsToRender = (config.prioritizeBullets || isUnder8Yoe) ? rawProjBullets.slice(0, 2) : rawProjBullets
+      const projBulletsToRender = rawProjBullets
 
       projBulletsToRender.forEach((pb) => {
         children.push(
@@ -638,7 +614,17 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
             s = s.replace(/\)+$/, '')
           }
         }
-        return s.trim()
+        const formatSkillTitleCase = (skillStr) => {
+          const MINOR_WORDS = new Set(['and', 'or', 'of', 'the', 'for', 'in', 'on', 'to', 'with', 'via', 'by'])
+          return skillStr.replace(/[A-Za-z0-9]+/g, (word, offset) => {
+            if (word.length >= 2 && word === word.toUpperCase()) return word
+            if (/[A-Z]/.test(word.slice(1))) return word
+            const low = word.toLowerCase()
+            if (offset > 0 && MINOR_WORDS.has(low)) return low
+            return low.charAt(0).toUpperCase() + low.slice(1)
+          })
+        }
+        return formatSkillTitleCase(s.trim())
       }).filter(Boolean)
 
       const seen = new Set()
@@ -721,6 +707,8 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
 
       children.push(
         new Paragraph({
+          keepLines: true,
+          keepNext: true,
           spacing: { before: 0, after: 12 },
           tabStops: [{ type: TabStopType.RIGHT, position: RIGHT_TAB_POS }],
           children: line1Runs,
@@ -772,7 +760,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
       default: {
         document: {
           run: { font: 'Times New Roman', size: bodySize, color: '222222' },
-          paragraph: { spacing: { line: 240 } },
+          paragraph: { spacing: { line: 259 } }, // 1.08 line height
         },
       },
     },
@@ -802,68 +790,102 @@ export async function buildAtsTailoredDocx(canonicalResume = {}, tailoredBullets
     jdKeywords
   )
 
-  // 2. Determine target page count based on genuine experience & roles
-  const yoe = parseFloat(String(sanitizedResume.years_of_experience || '').match(/\d+(?:\.\d+)?/)?.[0] || '3')
-  const numRoles = (sanitizedResume.experiences || []).length
-  const allowTwoPages = yoe >= 8 && numRoles >= 4
-  const targetPages = allowTwoPages ? 2 : 1
+  // Append any NEW ADDED bullets generated for missing skills onto their matching role or project (max 1 per target on fallback)
+  const newAddedBullets = (Array.isArray(tailoredBullets) ? tailoredBullets : []).filter(
+    (b) => b?.isNewAdded && (b.rewrittenText || b.rewritten || b.rewrite || b.readyToUseRewrite)
+  )
+  const experiences = Array.isArray(sanitizedResume.experiences) ? sanitizedResume.experiences : []
+  const projects = Array.isArray(sanitizedResume.projects) ? sanitizedResume.projects : []
+  if (newAddedBullets.length > 0 && (experiences.length > 0 || projects.length > 0)) {
+    const usedTargets = new Set()
+    const matchText = (a, b) => Boolean(a && b && (a.includes(b) || b.includes(a)))
 
-  // 3. Progressive Tightening Passes
-  const standardConfig = { tightMargin: false, tightFont: false, tightSpacing: false, shortenSummary: false, prioritizeBullets: !allowTwoPages }
-  const summaryShortenConfig = { tightMargin: false, tightFont: false, tightSpacing: false, shortenSummary: true, prioritizeBullets: !allowTwoPages }
-  const tightSpacingConfig = { tightMargin: false, tightFont: false, tightSpacing: true, shortenSummary: true, prioritizeBullets: !allowTwoPages }
-  const fullTightConfig = { tightMargin: true, tightFont: true, tightSpacing: true, shortenSummary: true, prioritizeBullets: true }
+    for (const nb of newAddedBullets) {
+      const nbText = (nb.rewrittenText || nb.rewritten || nb.rewrite || nb.readyToUseRewrite).trim()
+      const bId = String(nb.bulletId || '').trim()
+      const projIdMatch = /^(?:proj|projects)_(\d+)/i.exec(bId)
+      const expIdMatch = /^(?:exp|experience)_(\d+)/i.exec(bId)
+      const nbCompany = String(nb.company || nb.projectTitle || nb.projectName || '').trim().toLowerCase()
+      const isProjectSection =
+        nb.section === 'projects' ||
+        Boolean(projIdMatch) ||
+        (!expIdMatch && nbCompany && projects.some((p) => matchText(String(p?.title || p?.name || '').toLowerCase(), nbCompany)))
 
-  const configs = [standardConfig, summaryShortenConfig, tightSpacingConfig, fullTightConfig]
+      let target = null
+      if (projIdMatch && projects[Number(projIdMatch[1])]) {
+        target = projects[Number(projIdMatch[1])]
+      } else if (expIdMatch && experiences[Number(expIdMatch[1])]) {
+        target = experiences[Number(expIdMatch[1])]
+      } else if (isProjectSection && nbCompany) {
+        target = projects.find((p) => matchText(String(p?.title || p?.name || '').toLowerCase(), nbCompany)) || null
+      } else if (nbCompany) {
+        target = experiences.find((e) => matchText(String(e?.company || '').toLowerCase(), nbCompany)) || null
+      }
 
-  let bestBuffer = null
-  let finalPages = 1
-  let fitMode = 'measured'
-
-  for (let i = 0; i < configs.length; i++) {
-    const config = configs[i]
-    const doc = buildDocxModel(sanitizedResume, config)
-    const buffer = await Packer.toBuffer(doc)
-    bestBuffer = buffer
-
-    // Measure page count via Async Isolated LibreOffice
-    const measured = await measurePageCountAsync(buffer)
-
-    if (measured !== null) {
-      finalPages = measured
-      fitMode = 'measured'
-    } else {
-      finalPages = estimateHeightBudget(sanitizedResume, config)
-      fitMode = 'estimated'
-      if (!warnings.some((w) => w?.type === 'page_fit_fallback')) {
-        warnings.push({
-          type: 'page_fit_fallback',
-          message: 'LibreOffice measurement timed out or was unavailable; fell back to calibrated height budget estimation.',
+      if (!target) {
+        const pool = isProjectSection && projects.length > 0
+          ? projects
+          : (experiences.length > 0 ? experiences : projects)
+        const sortedPool = [...pool].sort((a, b) => {
+          const usedDiff = (usedTargets.has(a) ? 1 : 0) - (usedTargets.has(b) ? 1 : 0)
+          if (usedDiff !== 0) return usedDiff
+          const aLen = Array.isArray(a?.bullets) ? a.bullets.length : 0
+          const bLen = Array.isArray(b?.bullets) ? b.bullets.length : 0
+          return aLen - bLen
         })
+        target = sortedPool[0] || null
+      }
+
+      if (target) {
+        target.bullets = Array.isArray(target.bullets) ? target.bullets : []
+        if (!target.bullets.some((eb) => (typeof eb === 'string' ? eb : eb?.text || '').toLowerCase() === nbText.toLowerCase())) {
+          target.bullets.push(nbText)
+          usedTargets.add(target)
+        }
       }
     }
-
-    // If within target pages, we're done
-    if (finalPages <= targetPages) {
-      break
-    }
   }
+
+  // 2. Render 100% of roles, bullets (including NEW ADDED), projects, categorized skills, education, and certifications (tight executive spacing)
+  const config = { tightMargin: false, tightFont: false, tightSpacing: true, shortenSummary: false, prioritizeBullets: false }
+  const doc = buildDocxModel(sanitizedResume, config)
+  const bestBuffer = await Packer.toBuffer(doc)
+
+  const totalInputBullets =
+    (sanitizedResume.experiences || []).reduce((acc, e) => acc + (Array.isArray(e?.bullets) ? e.bullets.length : 0), 0) +
+    (sanitizedResume.projects || []).reduce((acc, p) => acc + (Array.isArray(p?.bullets) ? p.bullets.length : 0), 0)
+  const totalRenderedBullets = totalInputBullets
+  const renderedSections = [
+    (sanitizedResume.experiences || []).length > 0 ? 'exp' : null,
+    (sanitizedResume.projects || []).length > 0 ? 'proj' : null,
+    (sanitizedResume.skills && (Array.isArray(sanitizedResume.skills) ? sanitizedResume.skills.length > 0 : Object.keys(sanitizedResume.skills).length > 0)) ? 'skills' : null,
+    (sanitizedResume.education || []).length > 0 ? 'edu' : null,
+    (sanitizedResume.certifications || []).length > 0 ? 'cert' : null,
+  ].filter(Boolean)
+
+  console.log(`[DocxResumeService] inputBullets=${totalInputBullets} renderedBullets=${totalRenderedBullets} sections=[${renderedSections.join(',')}]`)
+
+  const measured = await measurePageCountAsync(bestBuffer)
+  const finalPages = measured !== null ? measured : estimateHeightBudget(sanitizedResume, config)
+  const fitMode = measured !== null ? 'measured' : 'estimated'
 
   if (!bestBuffer || bestBuffer.length === 0 || bestBuffer[0] !== 0x50 || bestBuffer[1] !== 0x4b) {
     try {
-      bestBuffer = await generateDocxViaPython(sanitizedResume)
+      const pyBuf = await generateDocxViaPython(sanitizedResume)
+      return {
+        buffer: pyBuf,
+        pages: finalPages,
+        mode: fitMode,
+        warnings,
+        appliedKeywords,
+        pendingKeywords,
+        totalInputBullets,
+        totalRenderedBullets,
+        renderedSections,
+      }
     } catch (pyErr) {
       console.warn('Python DOCX fallback failed:', pyErr.message)
     }
-  }
-
-  if (finalPages > targetPages) {
-    warnings.push({
-      type: 'page_overflow',
-      pages: finalPages,
-      targetPages,
-      message: `Resume content rendered across ${finalPages} pages after all tightening passes.`,
-    })
   }
 
   return {
@@ -873,6 +895,9 @@ export async function buildAtsTailoredDocx(canonicalResume = {}, tailoredBullets
     warnings,
     appliedKeywords,
     pendingKeywords,
+    totalInputBullets,
+    totalRenderedBullets,
+    renderedSections,
   }
 }
 
@@ -931,6 +956,16 @@ export async function buildCandidateResumeDocx(user, version = 'updated') {
       count: 1,
     }))
     .filter((k) => k.keyword)
+
+  // Ensure woven addedKeywords from bulletAudit and categorizedSkills are reflected in Technical Skills
+  const wovenBulletKeywords = bulletAudit
+    .flatMap((b) => (Array.isArray(b?.addedKeywords) ? b.addedKeywords : []))
+    .filter(Boolean)
+  if (ra.categorizedSkills && typeof ra.categorizedSkills === 'object' && !Array.isArray(ra.categorizedSkills)) {
+    canonical.skills = ra.categorizedSkills
+  } else if (wovenBulletKeywords.length > 0 && Array.isArray(canonical.skills)) {
+    canonical.skills = Array.from(new Set([...canonical.skills, ...wovenBulletKeywords]))
+  }
 
   const built = await buildAtsTailoredDocx(canonical, bulletAudit, jdKeywords)
   return {

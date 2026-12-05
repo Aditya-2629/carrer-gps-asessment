@@ -12,7 +12,7 @@ import dynamicCompetencyClusterizer, { DynamicCompetencyClusterizer } from '../a
 import { parseRangeOrNumber } from '../agents/assessment/assessmentAgent.js'
 import JobMarketBucket from '../models/JobMarketBucket.js'
 import { getMarketDataForBucket, ensurePriorityMarketBucket } from '../agents/resume/market/marketJdRetriever.js'
-import { computeKeywordAlignment, findSameRoleSiblingMarketVersion } from '../agents/resume/market/keywordAlignment.js'
+import { computeKeywordAlignment, findSameRoleSiblingMarketVersion, resolveMarketProfileForKeywords } from '../agents/resume/market/keywordAlignment.js'
 import { resolveMarketBucket } from '../agents/resume/market/marketBucketResolver.js'
 import { scrapeLinkedInProfile } from '../utils/apifyLinkedInScraper.js'
 import { buildRAGContext } from '../utils/ragEngine.js'
@@ -23,6 +23,10 @@ import { generateDynamicActionPlan, buildDeterministicActionPlan } from './dynam
 import { sanitizeReportObject, synthesizeWhyItWorks } from '../utils/humanizeReportCopy.js'
 import { derive90dFunnelFromAnswers, getRoleTechBenchmark90d, diagnoseFunnelPhase90d } from '../utils/funnelPhaseEngine.js'
 import { matchCandidateSituations } from '../utils/situationalPlaybookEngine.js'
+import { buildStraightTalkVerdict } from '../utils/straightTalkVerdict.js'
+import { runFullResumeRewritePass } from '../agents/resume/synthesis/fullResumeRewrite.js'
+import { runResumeQaCritic } from '../agents/resume/validation/resumeQaCritic.js'
+import { isConcreteTechSkill } from '../agents/resume/market/dynamicSkillExtractor.js'
 
 export function safeParseJson(rawContent) {
   if (!rawContent || typeof rawContent !== 'string') return null
@@ -177,6 +181,9 @@ export const ATLAS_SCHEMA_KEYS = [
   'roadmap',
   'recommended_tools',
   'coach_intervention',
+  'targetFitVerdict',
+  'seniorityToneAudit',
+  'whatToTrim',
 ]
 
 export const ATLAS_ARRAY_SECTIONS = ['roadmap', 'critical_issues', 'rejection_factors', 'recommended_tools']
@@ -555,10 +562,52 @@ export function normalizeAtlasShapes(report, answers = {}) {
 
   if (Array.isArray(report.risk_heatmap)) {
     report.risk_heatmap = {
-      overall_risk_level: 'MODERATE',
-      categories: report.risk_heatmap
+      overall_risk_level: report.risk_heatmap.length > 0 ? 'Medium' : 'Low',
+      dimensions: report.risk_heatmap,
     }
   }
+
+  // Normalize optional recruiter positioning & trim fields (safe null/[] defaults)
+  const rawFit = report.targetFitVerdict || report.target_fit_verdict || null
+  if (rawFit && typeof rawFit === 'object' && rawFit.summary) {
+    const validFits = new Set(['strong_fit', 'bridge_needed', 'pivot_stretch'])
+    const fitLevel = validFits.has(rawFit.fitLevel) ? rawFit.fitLevel : 'bridge_needed'
+    report.targetFitVerdict = {
+      fitLevel,
+      summary: String(rawFit.summary).trim(),
+      bridgeRoles: Array.isArray(rawFit.bridgeRoles)
+        ? rawFit.bridgeRoles.map((r) => String(r || '').trim()).filter(Boolean).slice(0, 2)
+        : [],
+    }
+  } else {
+    report.targetFitVerdict = null
+  }
+
+  const rawTone = report.seniorityToneAudit || report.seniority_tone_audit || null
+  if (rawTone && typeof rawTone === 'object' && rawTone.summary) {
+    const validTones = new Set(['aligned', 'under_leveled', 'over_claimed'])
+    const toneMatch = validTones.has(rawTone.toneMatch) ? rawTone.toneMatch : 'aligned'
+    report.seniorityToneAudit = {
+      toneMatch,
+      summary: String(rawTone.summary).trim(),
+      weakOwnershipExamples: Array.isArray(rawTone.weakOwnershipExamples)
+        ? rawTone.weakOwnershipExamples
+            .filter((ex) => ex && typeof ex === 'object' && ex.quote && ex.issue)
+            .slice(0, 4)
+            .map((ex) => ({ quote: String(ex.quote).trim(), issue: String(ex.issue).trim() }))
+        : [],
+    }
+  } else {
+    report.seniorityToneAudit = null
+  }
+
+  const rawTrim = report.whatToTrim || report.what_to_trim || []
+  report.whatToTrim = Array.isArray(rawTrim)
+    ? rawTrim
+        .filter((t) => t && typeof t === 'object' && t.item && t.reason)
+        .slice(0, 3)
+        .map((t) => ({ item: String(t.item).trim(), reason: String(t.reason).trim() }))
+    : []
 
   return report
 }
@@ -856,6 +905,21 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
       "action": "Market positioning optimization",
       "impact": "Inbound recruiter conversion"
     }
+  ],
+  "targetFitVerdict": {
+    "fitLevel": "strong_fit | bridge_needed | pivot_stretch",
+    "summary": "1-2 honest sentences comparing target role/headline strictly against PAID experiences[] (not just side projects) to flag title-vs-production-experience gaps",
+    "bridgeRoles": ["1-2 realistic intermediate roles if pivot_stretch/bridge_needed, else []"]
+  },
+  "seniorityToneAudit": {
+    "toneMatch": "aligned | under_leveled | over_claimed",
+    "summary": "1 concise sentence on whether bullet verbs/scope match target seniority",
+    "weakOwnershipExamples": [
+      { "quote": "exact short quote from resume bullet", "issue": "why it under-levels or over-claims scope" }
+    ]
+  },
+  "whatToTrim": [
+    { "item": "specific outdated role, coursework, or skill clutter from THIS resume", "reason": "why cutting/shrinking it improves 6-second scan" }
   ]
 }`
 
@@ -873,7 +937,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
       responseFormat: { type: 'json_object' },
       temperature: 0.1,
       maxTokens: 2500,
-      timeoutMs: options.timeoutMs || 12000,
+      timeoutMs: options.timeoutMs || 45000,
     })
 
     const rawText = response?.text || response?.content || '{}'
@@ -951,6 +1015,11 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
     recruiterSeo,
     optimizedHeadlines: headlines,
     thoughtLeadership,
+    targetFitVerdict: parsed?.targetFitVerdict || parsed?.target_fit_verdict || null,
+    seniorityToneAudit: parsed?.seniorityToneAudit || parsed?.seniority_tone_audit || null,
+    whatToTrim: Array.isArray(parsed?.whatToTrim)
+      ? parsed.whatToTrim
+      : (Array.isArray(parsed?.what_to_trim) ? parsed.what_to_trim : []),
     telemetry: {
       singlePassLatencyMs: durationMs,
       latencyMs: durationMs,
@@ -992,18 +1061,90 @@ export async function generateReportBundle(params = {}, options = {}) {
     experienceYears,
   })
 
-  let marketData = params.marketData || null
-  if (!marketData && mongoose.connection.readyState === 1) {
+  let marketData = params.marketData?.marketProfile ? params.marketData : null
+  if (!marketData?.marketProfile && mongoose.connection.readyState === 1) {
     try {
       marketData = await getMarketDataForBucket(bucketRes.bucketKey, {
         autoRefresh: true,
         roleName: bucketRes.roleName,
+        fallbackBucketKey: bucketRes.fallbackBucketKey || bucketRes.baseBucketKey || null,
       })
+      if (!marketData?.marketProfile && bucketRes.fallbackBucketKey && bucketRes.fallbackBucketKey !== bucketRes.bucketKey) {
+        const fbData = await getMarketDataForBucket(bucketRes.fallbackBucketKey, {
+          autoRefresh: false,
+          roleName: bucketRes.roleName,
+        })
+        if (fbData?.marketProfile) marketData = fbData
+      }
     } catch (_mErr) {
       console.warn('[ReportGen] Market data retrieval non-fatal warning:', _mErr.message)
     }
   }
+  const resolvedJdsCount =
+    marketData?.marketProfile?.sampleSize ||
+    marketData?.sampleSize ||
+    marketData?.jobs?.length ||
+    0
+  if ((!marketData?.marketProfile || resolvedJdsCount < 8) && mongoose.connection.readyState === 1) {
+    try {
+      const exactKey = `${bucketRes.roleKey}::${bucketRes.experienceBucket}`
+      const kwMarketProfile = await resolveMarketProfileForKeywords({
+        exactKey,
+        roleSlug: bucketRes.roleKey,
+        yoeBucket: bucketRes.experienceBucket,
+        targetRole,
+        canonicalResume: resumeJson,
+      })
+      if (kwMarketProfile && Array.isArray(kwMarketProfile.skills) && kwMarketProfile.skills.length >= 4) {
+        marketData = {
+          status: 'available',
+          bucketKey: exactKey,
+          sampleSize: kwMarketProfile.sampleSize || kwMarketProfile.jobs?.length || 0,
+          marketProfile: kwMarketProfile,
+          jobs: kwMarketProfile.jobs || [],
+        }
+      }
+    } catch (_kwErr) {
+      console.warn('[ReportGen] resolveMarketProfileForKeywords fallback warning:', _kwErr.message)
+    }
+  }
   const marketProfile = marketData?.marketProfile || params.marketProfile || null
+
+  // Resolve effectiveSpecialization BEFORE keywordAlignment:
+  // explicit answers.specialization || grounded resumeJson.inferredSpecialization || params.inferredSpecialization || null
+  const explicitSpec = String(answers.specialization || params.specialization || '').trim()
+  const rawCanonSpec = String(resumeJson?.inferredSpecialization || params.inferredSpecialization || '').trim()
+  const rawCanonEvidence = Array.isArray(resumeJson?.specializationEvidence)
+    ? resumeJson.specializationEvidence.map((e) => String(e || '').trim()).filter((e) => e.length >= 2)
+    : []
+  // Ground resumeJson.inferredSpecialization strictly against PAID experiences[] (never projects[] alone)
+  const GENERIC_NON_DOMAIN_EV = new Set([
+    'sql', 'python', 'r', 'java', 'aws', 'azure', 'gcp', 'faiss', 'langchain', 'rag', 'llm', 'llms',
+    'tableau', 'power bi', 'excel', 'spark', 'snowflake', 'databricks', 'bigquery', 'docker', 'git',
+    'pwc', 'deloitte', 'ey', 'kpmg', 'accenture', 'cognizant', 'infosys', 'tcs', 'wipro', 'capgemini',
+    'data models', 'sql data models', 'analytics', 'machine learning', 'ai', 'generative ai',
+  ])
+  const paidExps = Array.isArray(resumeJson?.experiences)
+    ? resumeJson.experiences
+    : (Array.isArray(resumeJson?.experience) ? resumeJson.experience : [])
+  const paidExpCorpusLower = paidExps
+    .map((e) => `${e?.company || e?.employer || ''} ${e?.role || e?.title || ''} ${(Array.isArray(e?.bullets || e?.bulletPoints) ? (e.bullets || e.bulletPoints) : []).map((b) => (typeof b === 'string' ? b : b?.text || b?.bullet || '')).join(' ')}`)
+    .join(' ')
+    .toLowerCase()
+  const groundedPreEvidence = rawCanonEvidence
+    .filter((ev) => !GENERIC_NON_DOMAIN_EV.has(ev.toLowerCase()) && paidExpCorpusLower.includes(ev.toLowerCase()))
+    .slice(0, 3)
+  let effectiveSpecialization =
+    (explicitSpec && explicitSpec.toLowerCase() !== 'general')
+      ? explicitSpec
+      : ((rawCanonSpec && rawCanonSpec.toLowerCase() !== 'general' && groundedPreEvidence.length > 0)
+          ? rawCanonSpec
+          : null)
+  let resolvedSpecEvidence = groundedPreEvidence
+  const rawCanonVert = String(resumeJson?.industryVertical || params.industryVertical || '').trim()
+  let resolvedIndustryVertical = (rawCanonVert && rawCanonVert.toLowerCase() !== 'general' && groundedPreEvidence.length > 0)
+    ? rawCanonVert
+    : null
 
   // Pre-calculate deterministic fresh keyword alignment against market profile
   const freshKeywordAlignment = computeKeywordAlignment({
@@ -1011,6 +1152,8 @@ export async function generateReportBundle(params = {}, options = {}) {
     targetJobDescription,
     targetRole,
     marketProfile: marketData?.marketProfile || marketProfile || null,
+    detectedDomain: effectiveSpecialization || '',
+    industryVertical: resolvedIndustryVertical,
   })
 
   // Resolve LinkedIn data & concurrent scraping
@@ -1064,8 +1207,20 @@ export async function generateReportBundle(params = {}, options = {}) {
 
   const funnelStages = deriveFunnelFromAnswers(answers)
 
-  // Stage 1: Parallel LLM Synthesis + Dynamic Action Plan (~3.5s)
-  const [report, dynamicActionPlan] = await Promise.all([
+  console.log('[ReportGeneration] Running fresh ModeC + FullResumeRewrite + QACritic (bypassed stale cache)')
+
+  const verifiedYoeNum = Number(resumeJson?.totalExperienceYears)
+  const verifiedYoeStr = (Number.isFinite(verifiedYoeNum) && verifiedYoeNum > 0)
+    ? `${Math.floor(verifiedYoeNum)}+ years`
+    : '5+ years'
+  const detectedDomain = effectiveSpecialization || (
+    /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|edi\s*837|ehr)\b/i.test(paidExpCorpusLower)
+      ? 'Healthcare Payer / Medicaid / Claims'
+      : (targetRole || 'General')
+  )
+
+  // Stage 1: Parallel LLM Synthesis + Dynamic Action Plan + FullResumeRewrite + QACritic
+  const [report, dynamicActionPlan, freshFullRewrite] = await Promise.all([
     executeSinglePassSynthesis({
       triage,
       user,
@@ -1079,7 +1234,11 @@ export async function generateReportBundle(params = {}, options = {}) {
       answers,
       resumeJson,
       verifiedSkills: triage?.verifiedSkills || [],
-      missingSkills: params.missingSkills || triage?.clustering?.missingSkills || triage?.missingSkills || [],
+      missingSkills: (freshKeywordAlignment?.missingCoreSkills?.length
+        ? freshKeywordAlignment.missingCoreSkills
+        : freshKeywordAlignment?.missingSupportingSkills) || params.missingSkills || [],
+      missingCoreSkills: freshKeywordAlignment?.missingCoreSkills || [],
+      missingSupportingSkills: freshKeywordAlignment?.missingSupportingSkills || [],
       skillsOnlyUnverified:
         params.resumeAgent?.dashboard?.keywordAlignment?.skillsOnlyUnverified ||
         params.resumeAgent?.keywordAlignment?.skillsOnlyUnverified ||
@@ -1099,6 +1258,43 @@ export async function generateReportBundle(params = {}, options = {}) {
       console.warn('[ReportGen] Dynamic action plan generation error:', planErr.message)
       return null
     }),
+    (async () => {
+      try {
+        const rw = await runFullResumeRewritePass({
+          canonicalResume: resumeJson,
+          targetRole,
+          detectedDomain,
+          verifiedYoe: verifiedYoeStr,
+          skillsToProve: freshKeywordAlignment?.skillsOnlyUnverified || [],
+          unprovenSkillsInResume: freshKeywordAlignment?.skillsOnlyUnverified || [],
+          missingRelevantSkills: freshKeywordAlignment?.missingFromResume || [],
+          workAuthorization: answers?.workAuthorization || resumeJson?.workAuthorization || null,
+          model: 'openai/gpt-oss-120b',
+        })
+        if (!rw) return null
+        const qa = await runResumeQaCritic({
+          summary: rw.rewrittenSummary,
+          bullets: rw.bullets,
+          categorizedSkills: rw.categorizedSkills,
+          verifiedYoe: verifiedYoeStr,
+          targetRole,
+          model: 'openai/gpt-oss-120b',
+        })
+        return {
+          rewrittenSummary: qa?.summary || rw.rewrittenSummary,
+          categorizedSkills: rw.categorizedSkills,
+          humanRecruiterDiagnosis: rw.humanRecruiterDiagnosis || [],
+          inferredSpecialization: rw.inferredSpecialization || null,
+          industryVertical: rw.industryVertical || null,
+          secondarySpecializations: Array.isArray(rw.secondarySpecializations) ? rw.secondarySpecializations : [],
+          specializationEvidence: rw.specializationEvidence || [],
+          bullets: Array.isArray(qa?.bullets) && qa.bullets.length > 0 ? qa.bullets : rw.bullets,
+        }
+      } catch (rwErr) {
+        console.error('[ReportGen] Fresh FullResumeRewrite + QACritic failed:', rwErr?.message || rwErr)
+        return null
+      }
+    })(),
   ])
 
   if (dynamicActionPlan?.sevenDayQuickPlan) {
@@ -1159,9 +1355,104 @@ export async function generateReportBundle(params = {}, options = {}) {
   report.funnel_stages = funnelStages
   normalizeAtlasShapes(report, answers)
 
-  // Ensure resume_agent and dashboard.bulletAudit are always populated for report consumption
+  // Bypass stale precomputed resume_agent whenever freshFullRewrite ran
   if (!report.resume_agent) {
-    report.resume_agent = params.resumeAgent || params.precomputedResumeAgent || user?.resume_agent || {}
+    report.resume_agent = freshFullRewrite ? {} : (params.resumeAgent || {})
+  }
+  if (freshFullRewrite) {
+    const mappedFreshBullets = (freshFullRewrite.bullets || []).map((fb) => ({
+      bulletId: fb.bulletId,
+      roleTitle: fb.roleTitle,
+      company: fb.company,
+      original: fb.original,
+      rewrittenText: fb.rewritten,
+      readyToUseRewrite: fb.rewritten,
+      isNewAdded: Boolean(fb.isNewAdded),
+      addedMetrics: Array.isArray(fb.addedMetrics) ? fb.addedMetrics : [],
+      addedKeywords: Array.isArray(fb.addedKeywords) ? fb.addedKeywords : [],
+      focusNote: fb.focusNote || fb.whyItWorks || '',
+      metricNote: fb.metricNote || null,
+      whyItWorks: fb.focusNote || fb.whyItWorks || '',
+    }))
+    if (mappedFreshBullets.length > 0) {
+      report.bulletRewrites = mappedFreshBullets
+      report.bullet_rewrites = mappedFreshBullets
+      report.resume_agent.bulletRewrites = mappedFreshBullets
+    }
+    const rawCanonSum = typeof resumeJson?.summary === 'string' ? resumeJson.summary : (resumeJson?.summary?.text || '')
+    report.resume_agent.summaryOptimization = {
+      status: rawCanonSum ? 'needs_rewrite' : 'missing',
+      originalSummary: rawCanonSum || 'No Professional Summary section found on resume',
+      currentSummary: rawCanonSum || 'No Professional Summary section found on resume',
+      rewrittenSummary: freshFullRewrite.rewrittenSummary || '',
+    }
+    if (freshFullRewrite.categorizedSkills) {
+      report.resume_agent.categorizedSkills = freshFullRewrite.categorizedSkills
+    }
+    if (freshFullRewrite.industryVertical && !resolvedIndustryVertical) {
+      resolvedIndustryVertical = freshFullRewrite.industryVertical
+    }
+    if (!effectiveSpecialization && freshFullRewrite.inferredSpecialization) {
+      effectiveSpecialization = freshFullRewrite.inferredSpecialization
+      if (Array.isArray(freshFullRewrite.specializationEvidence) && freshFullRewrite.specializationEvidence.length > 0) {
+        resolvedSpecEvidence = freshFullRewrite.specializationEvidence
+      }
+      const llmAligned = computeKeywordAlignment({
+        canonicalResume: resumeJson,
+        targetJobDescription,
+        targetRole,
+        marketProfile: marketData?.marketProfile || marketProfile || null,
+        detectedDomain: effectiveSpecialization,
+        industryVertical: resolvedIndustryVertical,
+      })
+      Object.assign(freshKeywordAlignment, llmAligned)
+    } else if (Array.isArray(freshFullRewrite.specializationEvidence) && freshFullRewrite.specializationEvidence.length > 0 && resolvedSpecEvidence.length === 0) {
+      resolvedSpecEvidence = freshFullRewrite.specializationEvidence
+    }
+    if (Array.isArray(freshFullRewrite.humanRecruiterDiagnosis) && freshFullRewrite.humanRecruiterDiagnosis.length > 0) {
+      report.humanRecruiterDiagnosis = freshFullRewrite.humanRecruiterDiagnosis
+      report.resume_agent.humanRecruiterDiagnosis = freshFullRewrite.humanRecruiterDiagnosis
+    }
+    const GENERIC_NON_SKILL_WORDS = new Set([
+      'optimization', 'analytics', 'automation', 'reporting', 'modeling', 'integration',
+      'management', 'strategy', 'communication', 'collaboration', 'testing', 'deployment',
+      'monitoring', 'analysis', 'architecture', 'documentation', 'validation',
+    ])
+    const isHealthcareSpec = /\b(?:health|medicaid|medicare|payer|clinical|hipaa|claims|ehr|emr)\b/i.test(
+      `${effectiveSpecialization || ''} ${detectedDomain || ''}`
+    )
+    const PAYER_ONLY_RE = /\b(?:medicaid|medicare|hipaa|edi\s*x?12|edi\s*83[57]|hl7|fhir|prior\s+authorization|claims\s+adjudication|icd-?10)\b/i
+
+    const woven = Array.from(new Set(
+      mappedFreshBullets
+        .flatMap((b) => b.addedKeywords || [])
+        .map((k) => String(k || '').trim())
+        .filter((k) => {
+          if (!k || !isConcreteTechSkill(k)) return false
+          if (GENERIC_NON_SKILL_WORDS.has(k.toLowerCase())) return false
+          if (!isHealthcareSpec && PAYER_ONLY_RE.test(k)) return false
+          return true
+        })
+    ))
+    if (freshKeywordAlignment) {
+      freshKeywordAlignment.wovenKeywords = woven
+    }
+  }
+
+  // Persist resolved specialization onto report & resume_agent (secondarySpecializations never inject core skills)
+  report.effectiveSpecialization = effectiveSpecialization || null
+  report.inferredSpecialization = freshFullRewrite?.inferredSpecialization || effectiveSpecialization || null
+  report.industryVertical = resolvedIndustryVertical || null
+  report.secondarySpecializations = Array.isArray(freshFullRewrite?.secondarySpecializations) && freshFullRewrite.secondarySpecializations.length > 0
+    ? freshFullRewrite.secondarySpecializations
+    : (Array.isArray(resumeJson?.secondarySpecializations) ? resumeJson.secondarySpecializations : [])
+  report.specializationEvidence = resolvedSpecEvidence
+  if (report.resume_agent) {
+    report.resume_agent.effectiveSpecialization = effectiveSpecialization || null
+    report.resume_agent.inferredSpecialization = report.inferredSpecialization
+    report.resume_agent.industryVertical = report.industryVertical
+    report.resume_agent.secondarySpecializations = report.secondarySpecializations
+    report.resume_agent.specializationEvidence = resolvedSpecEvidence
   }
 
   // CRITICAL: Even when params.precomputedResumeAgent is reused, ALWAYS update keywordAlignment
@@ -1174,6 +1465,8 @@ export async function generateReportBundle(params = {}, options = {}) {
     report.resume_agent.dashboard.keywordAlignment = freshKeywordAlignment
     report.resume_agent.missingTargetKeywords = freshKeywordAlignment?.missingFromResume || []
     report.resume_agent.missingKeywords = freshKeywordAlignment?.missingFromResume || []
+    report.resume_agent.missingCoreSkills = freshKeywordAlignment?.missingCoreSkills || []
+    report.resume_agent.missingSupportingSkills = freshKeywordAlignment?.missingSupportingSkills || []
     report.resume_agent.verifiedSkills = freshKeywordAlignment?.matchedInExperience || []
   }
 
@@ -1181,22 +1474,28 @@ export async function generateReportBundle(params = {}, options = {}) {
   report.keywordAlignment = freshKeywordAlignment
   report.missingTargetKeywords = freshKeywordAlignment?.missingFromResume || []
   report.missingKeywords = freshKeywordAlignment?.missingFromResume || []
+  report.missingCoreSkills = freshKeywordAlignment?.missingCoreSkills || []
+  report.missingSupportingSkills = freshKeywordAlignment?.missingSupportingSkills || []
   if (report.dashboard) {
     report.dashboard.keywordAlignment = freshKeywordAlignment
   }
-  if (!report.resume_agent.dashboard || !report.resume_agent.dashboard.bulletAudit?.length) {
+  if (freshFullRewrite || !report.resume_agent.dashboard || !report.resume_agent.dashboard.bulletAudit?.length) {
     try {
       const { computeScorecard } = await import('../agents/resume/scoring/resumeScorecard.js')
       const scorecard = computeScorecard({
         canonicalResume: resumeJson,
         targetRole,
         marketProfile: marketData?.marketProfile || marketProfile || null,
+        keywordAlignment: freshKeywordAlignment,
+        detectedDomain: effectiveSpecialization || '',
         analysis: {
           candidateSnapshot: {
             name: resumeJson.candidate?.name || user?.name || '',
             targetRole,
           },
           bulletRewrites: report.bulletRewrites || [],
+          summaryOptimization: report.resume_agent?.summaryOptimization || null,
+          issues: report.resume_agent?.issues || [],
         },
         rawResumeText: resumeJson?.rawText || params.resumeText || user?.resumeText || '',
         userAnswers: user?.user_answers || user?.answers || params.user_answers || {},
@@ -1211,8 +1510,10 @@ export async function generateReportBundle(params = {}, options = {}) {
     }
   }
 
-  // Ensure bulletRewrites is mirrored across all canonical alias keys
-  const resolvedAuditBullets = report.resume_agent?.dashboard?.bulletAudit || report.bulletRewrites || []
+  // Ensure bulletRewrites is mirrored across all canonical alias keys (preserving addedMetrics, addedKeywords, isNewAdded, focusNote)
+  const resolvedAuditBullets = report.resume_agent?.dashboard?.bulletAudit?.length
+    ? report.resume_agent.dashboard.bulletAudit
+    : (report.resume_agent?.bulletRewrites?.length ? report.resume_agent.bulletRewrites : (report.bulletRewrites || []))
   if (resolvedAuditBullets.length > 0) {
     report.bulletRewrites = resolvedAuditBullets
     report.bullet_rewrites = resolvedAuditBullets
@@ -1220,6 +1521,11 @@ export async function generateReportBundle(params = {}, options = {}) {
       report.resume_agent.bulletRewrites = resolvedAuditBullets
       report.resume_agent.bullet_rewrites = resolvedAuditBullets
     }
+  }
+  const canonicalSummaryRaw = typeof resumeJson?.summary === 'string' ? resumeJson.summary : (resumeJson?.summary?.text || '')
+  if (canonicalSummaryRaw && report.resume_agent?.summaryOptimization && (!report.resume_agent.summaryOptimization.originalSummary || /not provided/i.test(report.resume_agent.summaryOptimization.originalSummary))) {
+    report.resume_agent.summaryOptimization.originalSummary = canonicalSummaryRaw
+    report.resume_agent.summaryOptimization.currentSummary = canonicalSummaryRaw
   }
 
   // Ensure writingQualityAudit is mirrored across canonical keys
@@ -1256,18 +1562,51 @@ export async function generateReportBundle(params = {}, options = {}) {
   }
 
   // Enforce Single Source of Truth for Health Score: overallScore = resume25 + linkedin25 + outbound25 + interview25
-  const resumeScore100 = Number(report.resume_agent?.dashboard?.score ?? triage?.deterministicScores?.overall ?? 72)
-  const resume25 = Math.max(0, Math.min(25, Math.round((resumeScore100 / 100) * 25)))
+  const ka = report.resume_agent?.dashboard?.keywordAlignment || report.resume_agent?.keywordAlignment || {}
+  const provenCount = Array.isArray(ka.matchedInExperience)
+    ? ka.matchedInExperience.length
+    : (Array.isArray(ka.evidencedInWork) ? ka.evidencedInWork.length : 0)
+  const missingTargetCount = Array.isArray(ka.missingFromResume)
+    ? ka.missingFromResume.length
+    : (Array.isArray(ka.missingMarketSkillsRanked) ? ka.missingMarketSkillsRanked.length : 0)
+  const skillsOnlyCount = Array.isArray(ka.skillsOnlyUnverified) ? ka.skillsOnlyUnverified.length : 0
+
+  let computedMarketMatchPct = ka.marketMatchPct ?? ka.coreAlignmentPct ?? ka.matchPercent ?? triage?.deterministicScores?.marketAlignment ?? 70
+  if (provenCount + missingTargetCount > 0) {
+    const rawPct = Math.round((provenCount / Math.max(1, provenCount + missingTargetCount)) * 100)
+    const skillsOnlyPenalty = skillsOnlyCount > 5 ? Math.min(15, (skillsOnlyCount - 5) * 2) : 0
+    computedMarketMatchPct = Math.max(5, rawPct - skillsOnlyPenalty)
+    if (missingTargetCount > 0) {
+      computedMarketMatchPct = Math.min(95, computedMarketMatchPct)
+    }
+  }
+  if (ka && typeof ka === 'object') {
+    ka.marketMatchPct = computedMarketMatchPct
+  }
+
+  let resumeScore100 = Number(report.resume_agent?.dashboard?.score ?? triage?.deterministicScores?.overall ?? 72)
+  if (missingTargetCount >= 10 || computedMarketMatchPct < 65) {
+    resumeScore100 = Math.min(resumeScore100, 74)
+  }
+  const resume25 = (missingTargetCount >= 10 || computedMarketMatchPct < 65)
+    ? Math.min(18, Math.max(0, Math.round((resumeScore100 / 100) * 25)))
+    : Math.max(0, Math.min(25, Math.round((resumeScore100 / 100) * 25)))
 
   const liScore100 = Number(report.linkedin_agent?.score ?? 68)
   const linkedin25 = Math.max(0, Math.min(25, Math.round((liScore100 / 100) * 25)))
 
+  const appsCount = Number(funnelStages?.applications90d ?? funnelStages?.applications_count ?? 0)
+  const screensCount = Number(funnelStages?.recruiterScreens ?? funnelStages?.totalScreens ?? 0)
   const outRate = funnelStages?.rates?.appToScreenRate ?? 0
-  const outboundScore100 = outRate >= 5 ? 75 : Math.max(30, Math.round(outRate * 12))
+  const outboundScore100 = appsCount <= 0
+    ? Math.round(Math.min(72, Math.max(48, 42 + computedMarketMatchPct * 0.3)))
+    : (outRate >= 5 ? Math.min(92, 65 + Math.round(outRate * 2)) : Math.max(25, Math.round(outRate * 12)))
   const outbound25 = Math.max(0, Math.min(25, Math.round((outboundScore100 / 100) * 25)))
 
   const techRate = funnelStages?.rates?.screenToTechRate ?? 0
-  const interviewScore100 = techRate >= 40 ? 80 : Math.max(35, Math.round(techRate * 1.5))
+  const interviewScore100 = screensCount <= 0
+    ? Math.round(Math.min(76, Math.max(50, 45 + resumeScore100 * 0.3)))
+    : (techRate >= 40 ? Math.min(92, 70 + Math.round((techRate - 40) * 0.5)) : Math.max(30, Math.round(techRate * 1.5)))
   const interview25 = Math.max(0, Math.min(25, Math.round((interviewScore100 / 100) * 25)))
 
   const unifiedOverallScore = Math.max(0, Math.min(100, resume25 + linkedin25 + outbound25 + interview25))
@@ -1285,7 +1624,7 @@ export async function generateReportBundle(params = {}, options = {}) {
     linkedin25,
     outbound25,
     interview25,
-    marketAlignment: triage?.deterministicScores?.marketAlignment ?? 76,
+    marketAlignment: computedMarketMatchPct,
     impactAndMetrics: triage?.deterministicScores?.impactAndMetrics ?? 62,
     atsCompatibility: triage?.deterministicScores?.atsCompatibility ?? 88,
   }
@@ -1293,9 +1632,38 @@ export async function generateReportBundle(params = {}, options = {}) {
   report.score = unifiedOverallScore
   report.careerScore = unifiedOverallScore
 
-  // Save to user if available
+  // 10-Signal Straight-Talk Recruiter Verdict (top 3 real-world reasons)
+  try {
+    const allDiscrepancies = [
+      ...(Array.isArray(report.discrepancies) ? report.discrepancies : []),
+      ...(Array.isArray(report.consistency_audit?.discrepancies) ? report.consistency_audit.discrepancies : []),
+      ...(Array.isArray(report.linkedin_agent?.discrepancies) ? report.linkedin_agent.discrepancies : []),
+      ...(Array.isArray(report.linkedin_agent?.crossAudit?.discrepancies) ? report.linkedin_agent.crossAudit.discrepancies : []),
+    ]
+    report.straightTalkReasons = buildStraightTalkVerdict({
+      answers,
+      funnelDiagnosis: report.funnel_diagnosis || triage?.funnelDiagnosis || {},
+      resumeJson: resumeJson || report.resume_json || {},
+      keywordAlignment: { ...ka, marketMatchPct: computedMarketMatchPct },
+      linkedinAudit: report.linkedin_agent || {},
+      discrepancies: allDiscrepancies,
+      scorecards: report.career_health_score,
+    })
+  } catch (_stErr) {
+    report.straightTalkReasons = []
+  }
+
+  // Save to user if available (trim redundant duplicate mirror keys on persisted aiReport)
   if (user) {
-    user.aiReport = report
+    const {
+      bullet_rewrites: _dropBr,
+      missingKeywords: _dropMk,
+      missingTargetKeywords: _dropMtk,
+      heroScore: _dropHs,
+      careerScore: _dropCs,
+      ...persistedReport
+    } = report
+    user.aiReport = persistedReport
     user.careerScore = report.career_health_score
     if (liveLinkedinData && !user.linkedinData) user.linkedinData = liveLinkedinData
     if (liveLinkedinPosts && !user.linkedinActivityData) user.linkedinActivityData = liveLinkedinPosts

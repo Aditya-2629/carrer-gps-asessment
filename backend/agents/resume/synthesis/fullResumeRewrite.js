@@ -1,0 +1,839 @@
+/**
+ * Dedicated Dynamic Full-Resume LLM Rewrite Pass
+ *
+ * Rewrites/polishes ALL bullets across every role and project (zero truncation)
+ * using full resume context (detectedDomain, targetRole, verifiedYoe, missingRelevantSkills).
+ * Preserves already-quantified bullets and upgrades weak/unquantified bullets with
+ * domain-authentic STAR phrasing + addedMetrics, addedKeywords, and focusNote.
+ */
+
+import { llmGateway } from '../../../ai/gateway/llmGateway.js'
+import { ResumeAgentValidator } from '../resumeAgent.validator.js'
+import { keywordMatchesText } from '../market/keywordAlignment.js'
+
+const METRIC_NOTE_DEFAULT = 'Verify or adjust this metric with your exact numbers before sending.'
+
+export function normalizeAtsPunctuation(s) {
+  return typeof s === 'string'
+    ? s
+        .replace(/[\u00A0\u202F\u2007]/g, ' ')
+        .replace(/[\u2010\u2011\u2012]/g, '-')
+        .replace(/\b(\d+(?:\.\d+)?)\s+([KMB])\b/g, '$1$2')
+    : s
+}
+
+export function formatSkillTitleCase(skillStr = '') {
+  if (!skillStr || typeof skillStr !== 'string') return ''
+  const MINOR_WORDS = new Set(['and', 'or', 'of', 'the', 'for', 'in', 'on', 'to', 'with', 'via', 'by'])
+  return skillStr.replace(/[A-Za-z0-9]+/g, (word, offset) => {
+    if (word.length >= 2 && word === word.toUpperCase()) return word
+    if (/[A-Z]/.test(word.slice(1))) return word
+    const low = word.toLowerCase()
+    if (offset > 0 && MINOR_WORDS.has(low)) return low
+    return low.charAt(0).toUpperCase() + low.slice(1)
+  })
+}
+
+export function hasSkillOrSynonym(original = '', skill = '') {
+  const orig = normalizeAtsPunctuation(String(original || '')).trim()
+  const k = normalizeAtsPunctuation(String(skill || '')).trim()
+  if (!orig || !k) return false
+  if (orig.toLowerCase().includes(k.toLowerCase())) return true
+  return keywordMatchesText(k, orig)
+}
+
+export function isRealMetricWithUnit(m = '') {
+  const s = String(m || '').trim()
+  if (!s || !/\d/.test(s)) return false
+  // Reject bare numbers like "1", "2", "10+" without a unit/symbol/context word
+  return /(?:[$%]|\b\d+(?:\.\d+)?[kmbx]\b|[a-z]{2,})/i.test(s)
+}
+
+export function extractAddedMetrics(original = '', rewritten = '') {
+  if (!rewritten || typeof rewritten !== 'string') return []
+  const origLower = (original || '').toLowerCase()
+  const metricMatches = rewritten.match(
+    /(?:\$[\d,.]+[kmb]?|\b\d+(?:\.\d+)?%|\b\d+\+?\s*(?:UAT\s+defects?|defects?|bugs?|release\s+cycles?|cycles?|claims?|providers?|clinics?|reports?|dashboards?|stakeholders?|teams?|hours?|hrs?|days?|weeks?|months?|records?|rows?|queries|pipelines?|workflows?|k\b|m\b))/gi
+  ) || []
+  const unique = []
+  for (const m of metricMatches) {
+    const clean = m.trim()
+    if (clean && isRealMetricWithUnit(clean) && !origLower.includes(clean.toLowerCase()) && !unique.includes(clean)) {
+      unique.push(clean)
+    }
+  }
+  return unique
+}
+
+const SLASH_KEYWORD_ALIASES = {
+  'etl / elt': ['etl', 'elt'],
+  'etl/elt': ['etl', 'elt'],
+  'brd/frd': ['brd', 'frd'],
+  'brds/frds': ['brd', 'frd', 'brds', 'frds'],
+}
+
+export function matchesKeywordInText(textLower = '', keyword = '') {
+  const kLower = String(keyword || '').toLowerCase().trim()
+  if (!kLower || !textLower) return false
+  if (textLower.includes(kLower)) return true
+  const aliases = SLASH_KEYWORD_ALIASES[kLower]
+  if (aliases) {
+    return aliases.some((p) => {
+      const esc = p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      return new RegExp(`\\b${esc}\\b`, 'i').test(textLower)
+    })
+  }
+  return false
+}
+
+export function extractAddedKeywords(original = '', rewritten = '', candidateKeywords = []) {
+  if (!rewritten || typeof rewritten !== 'string' || !Array.isArray(candidateKeywords)) return []
+  const rwLower = rewritten.toLowerCase()
+  const added = []
+  for (const kw of candidateKeywords) {
+    const k = typeof kw === 'string' ? kw.trim() : (kw?.keyword || kw?.name || '').trim()
+    if (!k || k.length < 2) continue
+    if (matchesKeywordInText(rwLower, k) && !hasSkillOrSynonym(original, k) && !added.includes(k)) {
+      added.push(k)
+    }
+  }
+  return added
+}
+
+export function buildFullResumeRewritePrompt({
+  canonicalResume = {},
+  targetRole = 'Professional',
+  detectedDomain = 'General',
+  verifiedYoe = '5+ years',
+  skillsToProve = [],
+  priorityMissingSkills = [],
+  unprovenSkillsInResume = [],
+  missingRelevantSkills = [],
+  workAuthorization = null,
+}) {
+  const exps = Array.isArray(canonicalResume?.experiences)
+    ? canonicalResume.experiences
+    : (Array.isArray(canonicalResume?.experience) ? canonicalResume.experience : [])
+  const projs = Array.isArray(canonicalResume?.projects) ? canonicalResume.projects : []
+  const education = Array.isArray(canonicalResume?.education) ? canonicalResume.education : []
+  const certifications = Array.isArray(canonicalResume?.certifications) ? canonicalResume.certifications : []
+  const location =
+    canonicalResume?.contact?.location ||
+    canonicalResume?.candidate?.location ||
+    canonicalResume?.location ||
+    null
+  const resolvedWorkAuth =
+    workAuthorization ||
+    canonicalResume?.workAuthorization ||
+    canonicalResume?.candidate?.workAuthorization ||
+    null
+
+  const experienceTimeline = exps.map((exp, eIdx) => ({
+    company: exp?.company || exp?.employer || `Company ${eIdx + 1}`,
+    role: exp?.role || exp?.title || targetRole,
+    dates: exp?.dates || `${exp?.startDate || ''} - ${exp?.endDate || ''}`.trim(),
+    bulletCount: Array.isArray(exp?.bullets) ? exp.bullets.length : 0,
+  }))
+
+  const projectSummary = projs.map((proj, pIdx) => ({
+    name: proj?.name || proj?.title || `Project ${pIdx + 1}`,
+    dates: proj?.dates || '',
+    bulletCount: Array.isArray(proj?.bullets) ? proj.bullets.length : 0,
+  }))
+
+  const bulletItems = []
+  exps.forEach((exp, eIdx) => {
+    const company = exp?.company || exp?.employer || `Company ${eIdx + 1}`
+    const roleTitle = exp?.role || exp?.title || targetRole
+    const dates = exp?.dates || `${exp?.startDate || ''} - ${exp?.endDate || ''}`
+    const isCurrent = Boolean(exp?.isCurrent || /present|current|now/i.test(dates))
+    ;(exp?.bullets || []).forEach((b, bIdx) => {
+      const text = typeof b === 'string' ? b : (b?.text || b?.original || '')
+      if (!text.trim()) return
+      const bulletId = (typeof b === 'object' && b?.id) ? b.id : `experience_${eIdx}_b${bIdx}`
+      bulletItems.push({ bulletId, section: 'experience', company, roleTitle, dates, isCurrentRole: isCurrent, text: text.trim() })
+    })
+  })
+
+  projs.forEach((proj, pIdx) => {
+    const title = proj?.name || proj?.title || `Project ${pIdx + 1}`
+    ;(proj?.bullets || []).forEach((b, bIdx) => {
+      const text = typeof b === 'string' ? b : (b?.text || b?.original || '')
+      if (!text.trim()) return
+      const bulletId = (typeof b === 'object' && b?.id) ? b.id : `projects_${pIdx}_b${bIdx}`
+      bulletItems.push({ bulletId, section: 'projects', company: title, roleTitle: 'Project', dates: proj?.dates || '', isCurrentRole: false, text: text.trim() })
+    })
+  })
+
+  const rawSummary = typeof canonicalResume?.summary === 'string'
+    ? canonicalResume.summary
+    : (canonicalResume?.summary?.text || '')
+
+  const rawSkills = Array.isArray(canonicalResume?.skills) ? canonicalResume.skills : []
+
+  const effectiveMissing = Array.isArray(missingRelevantSkills) && missingRelevantSkills.length > 0
+    ? missingRelevantSkills
+    : (Array.isArray(priorityMissingSkills) ? priorityMissingSkills : [])
+  const effectiveSkillsToProve = Array.isArray(skillsToProve) && skillsToProve.length > 0
+    ? skillsToProve
+    : (Array.isArray(unprovenSkillsInResume) ? unprovenSkillsInResume : [])
+  const requiredBulletWeavingChecklist = Array.from(new Set([
+    ...effectiveSkillsToProve,
+    ...effectiveMissing,
+  ].map((s) => String(s || '').trim()).filter(Boolean))).slice(0, 15)
+
+  const systemPrompt = `You are an elite executive resume writer and domain specialist.
+Your task is to polish and upgrade EVERY bullet in the candidate's resume without truncating any role, project, or bullet.
+
+STRICT RULES:
+1. PRESERVE ALL VERIFIED NUMBERS, QUALIFIERS & ORIGINAL TECH STACK: If a bullet already has real numbers/metrics (e.g., $1.5M, 35%, 41%, 14%, 20 hours, three days), keep 100% of those exact verified numbers AND their exact qualifiers intact while still tightening bloated phrasing around them. Specifically, when "original" or "originalSummary" contains a $ or % figure with a qualifier (e.g., "estimated $1.5M in annual cost-containment opportunities", "approximately $120K"), preserve its EXACT qualifier ("cost-containment opportunities", "approximately $120K") — NEVER upgrade "opportunities" to "annual savings" or inflate estimates into realized savings. NEVER delete existing technical tools, libraries, models, or frameworks present in "original" (e.g., Python, Med-PaLM, RAG, FAISS, SQL, Tableau) when weaving new keywords.
+2. SCALE CALIBRATION BY CONTEXT & METRIC RESTRAINT (MAX 1-2 PER BULLET):
+   - NEVER copy a weak bullet verbatim and merely append ", resolving X+" or ", tracking Y+" at the end.
+   - Restructure every weak bullet into crisp Action + Mechanism + Outcome (18-30 words): lead with a strong past-tense power verb (Architected, Consolidated, Streamlined, Automated, Led), cut filler ("approximately", "helped support", "worked with ... to"), and make the business/technical impact unmistakably clear.
+   - SCALE CALIBRATION BY CONTEXT:
+     * If section === "projects" (academic, capstone, or personal projects): ONLY use technical/operational metrics (e.g., dataset size like 10K-100K records, model accuracy/F1 lift, latency/runtime reduction, hours saved). NEVER invent enterprise $M investment/revenue figures, TB-scale data claims, or multi-million user counts unless explicitly present in original. Avoid enterprise MLOps buzzwords like "feature store" or "production deployment" unless explicitly present in "original" — prefer realistic project phrasing (e.g. "Built Python ETL scripts to prepare...").
+     * If section === "experience" for IC / Analyst / Engineer roles: Focus on effort/time saved, SLA/turnaround days, defect/ticket/record volume, or forecast/reporting accuracy. NEVER attribute $M company revenue or P&L impact to an IC bullet unless $ is already in original.
+   - METRIC RESTRAINT (MAX 1-2 PER BULLET): Never stack 3 or more newly invented numbers/metrics inside a single rewritten bullet. Keep already-quantified bullets intact; upgrade unquantified bullets with 1-2 crisp, believable outcomes.
+   - NEVER repeat "100%" across multiple bullets (prefer "zero post-launch defects" or "full end-to-end traceability").
+3. ROLE-AUTHENTIC SKILL WEAVING & SKILLS SECTION SYNC:
+   - PRIORITY 1 — STRICTLY PROVE ALL EXISTING SKILLS ("skillsToProve") FIRST: Before using any "missingRelevantSkills", weave EVERY tool/skill in "skillsToProve" naturally into its matching existing Experience or Project bullet so the Skills section has near-zero unproven tools on re-upload.
+   - PRIORITY 2 — WEAVE RELEVANT MISSING SKILLS ("missingRelevantSkills"): Only after "skillsToProve" are covered, weave relevant missing skills into roles/projects where they authentically fit.
+     * STRICT CONTEXT ISOLATION: NEVER reference a personal/academic "projects" architecture (e.g., "RAG pipeline") inside an unrelated "experience" company bullet, and NEVER inject mismatched coding-CLI/low-code tools ("Claude Code", "Copilot Studio") into an unrelated academic ML project (e.g., "Med-PaLM").
+     * ROLE BULLET CAP & EVEN PLACEMENT: Only create "isNewAdded": true bullets (MAX 2 total across the entire resume, MAX 1 PER ROLE OR PROJECT, preferring roles with < 7 bullets, and NEVER pushing any single experience role above 8 bullets total) when a critical skill cannot fit naturally into any existing bullet, calibrated strictly to "${verifiedYoe}". When hurting/unquantified bullets are few (< 5) and "skillsToProve" or "missingRelevantSkills" still have high-priority unproven tools (e.g., Data Governance, ServiceNow, ETL / ELT), proactively generate 1-2 "isNewAdded": true bullets spread across roles/projects with < 8 bullets (max 1 per role/project).
+     * MAX 1 NEW ADDED BULLET PER ROLE/PROJECT: Never stack multiple "isNewAdded" bullets onto the first/latest job ("experience_0"). Spread them across whichever "experience" role or "projects" entry genuinely fits that skill (e.g., BI/SQL/Data tools on an analytics role; GenAI/LLM/RAG tools on an AI role or AI project).
+   - NATURAL ANCHOR-FIRST WEAVING RULES (MANDATORY):
+     * SUBSTITUTE, DON'T APPEND: Replace a generic phrase inside the original bullet with the specific skill/tool instead of tacking tools onto the end.
+     * MAX 1 NEW SKILL PER BULLET (or 1 inseparable pair like "EDI 837/835"), and keep edits concise (<= +8 words added beyond metric upgrades).
+     * STRICTLY BANNED: Trailing "using / leveraging / utilizing X, Y, Z" tool-dump clauses, and robotic AI words ("leveraging", "utilizing", "spearheaded", "synergistic", "robust").
+     * NO NATURAL ANCHOR = DO NOT FORCE: Skip weaving a missing skill into a bullet if it does not naturally fit the bullet's original action.
+     * EXAMPLES:
+       - Substitute (Good): "Documented payer data-exchange requirements" -> "Documented EDI 837/835 requirements"
+       - Modifier (Good): "Built dashboards to track transaction failures" -> "Built Power BI dashboards to track transaction failures"
+       - NEVER DO THIS (Bad): "Built dashboards leveraging SQL, Python, FHIR, and HL7 to track claims"
+     * For every "isNewAdded": true bullet, ALWAYS set "section" ("experience" or "projects"), exact "company" (matching the input role's company or project title), and a scoped "bulletId" (e.g., "experience_1_new_1" or "projects_0_new_1").
+   - SKILLS SECTION SYNC ("categorizedSkills"): Preserve all valid "existingSkills" grouped into 4-5 clean categories with Title Case labels (e.g., "Acceptance Criteria", keeping acronyms like SQL, AWS, NER, ETL, KPI, BI). ONLY add a new skill from "missingRelevantSkills" into "categorizedSkills" if that exact skill actually appears in "rewrittenSummary" or at least one bullet — never add ungrounded/orphan skills to "categorizedSkills".
+4. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with uniform past-tense verbs (Partnered, Reviewed, Led, Automated, Streamlined). Current roles (isCurrentRole=true, dates ending in Present/Current) MUST always start with uniform PRESENT-tense verbs (Engineer, Apply, Build, Lead, Develop, Automate, Architect) across ALL bullets in that role — NEVER mix past and present openers in a current role.
+5. ZERO BRACKET PLACEHOLDERS: Never output "[Add metric]", "[ADD: ...]", or "[X%]" inside the rewritten bullet text.
+6. YOE SINGLE SOURCE OF TRUTH & TONE: Use "${verifiedYoe}" in rewrittenSummary. NEVER substitute a different years-of-experience number. When "${verifiedYoe}" is under 5 years, NEVER use "Expert in" or "Mastery of" — use "Skilled in", "Hands-on with", or "Experienced in".
+7. 100% COVERAGE OF HURTING / UNQUANTIFIED BULLETS (NEVER OMIT OR LEAVE UNCHANGED): Return an entry in "bullets" for EVERY bulletId provided (especially every unquantified/weak bullet), plus up to 2 "isNewAdded": true bullets (max 1 per role/project). For existing bullets use the exact input "bulletId"; for new bullets use a scoped "bulletId" (e.g. "experience_1_new_1" or "projects_0_new_1") along with "section" and exact "company". For existing bullets, do NOT echo "original", "roleTitle", or "company" in JSON. Whenever "addedMetrics" or "addedKeywords" is non-empty, "rewritten" MUST contain the full updated bullet text (never null/empty, never identical to original).
+8. SPOTLIGHT WHAT CHANGED: For each bullet, populate:
+   - "isNewAdded": boolean (false for rewritten existing bullets, true for newly created skill-coverage bullets)
+   - "addedMetrics": ONLY numeric measures WITH an explicit unit (%, $, hours, days, records, defects, dashboards, pipelines — e.g. ["40+ UAT defects", "3 release cycles", "28% faster"]) or []. NEVER output bare numbers like "1" or "2", and NEVER put skill/methodology phrases here.
+   - "addedKeywords": exact target skills or methodology phrases naturally woven into this bullet (e.g. ["Requirements traceability", "descriptive and correlational statistics"]) or [].
+   - "focusNote": 1-line simple English note explaining what changed and why it helps.
+9. CATEGORIZE SKILLS: Group the candidate's skills (plus only genuinely relevant missing skills if natural) into clean categories (e.g., "Business Analysis", "Healthcare Payer", "Data & Reporting", "Tools & Governance").
+10. 6-SECOND HUMAN RECRUITER DIAGNOSIS ("humanRecruiterDiagnosis"):
+    - Output 4 to 6 candidate-specific findings as an array of objects:
+      { "severity": "high" | "medium" | "polish", "area": "string", "finding": "string", "whyRecruitersCare": "string", "exactFix": "string" }
+    - STRICT ANTI-SCRIPTING RULES:
+      * Every "finding" MUST cite exact dates, company names, degree/location gaps, repeated numbers, or specific skill/bullet names from THIS candidate's actual resume (e.g., "Aug 2022 – Feb 2024 shows an 18-month work gap between Optum and MetLife", "Listing Machine Learning dilutes Healthcare BA positioning when backed by only 1 project", "Location (City, State) is missing from your header").
+      * Check ALL real recruiter angles: Employment Gaps, Short Tenures (< 1 yr), YOE Math accuracy, Role Focus vs Skill Bloat, Repeated/Templated Metrics across jobs, Verbose Bullets (> 28 words), Missing Location/Education major/Certifications, and Unproven Skills ("skillsOnlyUnverified").
+      * NEVER output generic boilerplate if an issue does not exist on THIS resume.
+
+Return ONLY valid JSON matching:
+{
+  "rewrittenSummary": "string",
+  "inferredSpecialization": "string or null (concise open-ended PRIMARY functional/domain specialization using evidence weighting: Paid experiences[] = 1.0, Academic/Independent projects[] = 0.4 [never override paid work], Skills-list-only = 0.2; e.g. 'Supply Chain & Demand Forecasting Analytics', or null if generic)",
+  "industryVertical": "string or null (regulated/niche industry vertical ONLY if directly proven in paid experiences[], e.g. 'Healthcare Payer', 'FinTech', else null)",
+  "secondarySpecializations": ["optional 0-2 secondary project or emerging tracks (e.g. 'Applied GenAI / RAG')"],
+  "specializationEvidence": ["1-3 verbatim phrases from paid experiences[] directly proving inferredSpecialization (NOT generic tools or firms like 'SQL', 'FAISS', 'Python', or 'PwC')"],
+  "categorizedSkills": { "Category Name": ["Skill 1", "Skill 2"] },
+  "humanRecruiterDiagnosis": [
+    {
+      "severity": "high",
+      "area": "string",
+      "finding": "string",
+      "whyRecruitersCare": "string",
+      "exactFix": "string"
+    }
+  ],
+  "bullets": [
+    {
+      "bulletId": "string",
+      "rewritten": "string",
+      "isNewAdded": false,
+      "addedMetrics": ["string"],
+      "addedKeywords": ["string"],
+      "focusNote": "string"
+    }
+  ]
+}`
+
+  const userPrompt = JSON.stringify({
+    targetRole,
+    detectedDomain,
+    verifiedYoe,
+    location,
+    workAuthorization: resolvedWorkAuth,
+    originalSummary: rawSummary,
+    experiences: experienceTimeline,
+    education,
+    projects: projectSummary,
+    certifications,
+    existingSkills: rawSkills,
+    skillsOnlyUnverified: effectiveSkillsToProve.slice(0, 15),
+    skillsToProve: effectiveSkillsToProve.slice(0, 15),
+    missingRelevantSkills: effectiveMissing.slice(0, 12),
+    requiredBulletWeavingChecklist,
+    bullets: bulletItems,
+  })
+
+  return {
+    bulletItems,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt },
+    ],
+  }
+}
+
+export async function runFullResumeRewritePass({
+  canonicalResume = {},
+  targetRole = 'Professional',
+  detectedDomain = 'General',
+  verifiedYoe = '5+ years',
+  skillsToProve = [],
+  priorityMissingSkills = [],
+  unprovenSkillsInResume = [],
+  missingRelevantSkills = [],
+  hurtingBulletIds = [],
+  workAuthorization = null,
+  model = 'openai/gpt-oss-120b',
+  fallbackModel = 'google/gemini-2.5-flash',
+  signal = null,
+} = {}) {
+  const effectiveSkillsToProve = Array.isArray(skillsToProve) && skillsToProve.length > 0
+    ? skillsToProve
+    : (Array.isArray(unprovenSkillsInResume) ? unprovenSkillsInResume : [])
+  const effectiveMissing = Array.isArray(missingRelevantSkills) && missingRelevantSkills.length > 0
+    ? missingRelevantSkills
+    : (Array.isArray(priorityMissingSkills) ? priorityMissingSkills : [])
+
+  const { bulletItems, messages } = buildFullResumeRewritePrompt({
+    canonicalResume,
+    targetRole,
+    detectedDomain,
+    verifiedYoe,
+    skillsToProve: effectiveSkillsToProve,
+    priorityMissingSkills,
+    unprovenSkillsInResume,
+    missingRelevantSkills: effectiveMissing,
+    workAuthorization,
+  })
+  const allTargetKeywords = [
+    ...effectiveSkillsToProve,
+    ...effectiveMissing,
+    ...(Array.isArray(priorityMissingSkills) ? priorityMissingSkills : []),
+  ]
+
+  if (bulletItems.length === 0) return null
+
+  const metaById = new Map(bulletItems.map((b) => [b.bulletId, b]))
+  const roleMetaByPrefix = new Map()
+  for (const item of bulletItems) {
+    const prefix = String(item.bulletId || '').replace(/_(?:b\d+|new_\d+)$/i, '')
+    if (prefix && !roleMetaByPrefix.has(prefix)) {
+      roleMetaByPrefix.set(prefix, item)
+    }
+  }
+  const resolveRoleMeta = (bulletId = '') => {
+    if (metaById.has(bulletId)) return metaById.get(bulletId)
+    const prefix = String(bulletId || '').replace(/_(?:b\d+|new_?\d*)$/i, '')
+    if (prefix && roleMetaByPrefix.has(prefix)) return roleMetaByPrefix.get(prefix)
+    for (const [p, item] of roleMetaByPrefix.entries()) {
+      if (String(bulletId || '').startsWith(p)) return item
+    }
+    return bulletItems[0] || {}
+  }
+
+  const callWithFallback = async (callParams) => {
+    try {
+      return await llmGateway.generate({ ...callParams, model })
+    } catch (primaryErr) {
+      if (fallbackModel && fallbackModel !== model) {
+        console.warn(`[FullResumeRewrite] Primary model ${model} failed (${primaryErr?.message}); falling back to ${fallbackModel}`)
+        return await llmGateway.generate({ ...callParams, model: fallbackModel })
+      }
+      throw primaryErr
+    }
+  }
+
+  try {
+    const res = await callWithFallback({
+      purpose: 'full_resume_rewrite',
+      messages,
+      preferredProvider: 'openrouter',
+      excludeProvider: 'groq',
+      responseFormat: 'json_object',
+      reasoning: { effort: 'low' },
+      temperature: 0.2,
+      maxTokens: 10000,
+      signal,
+    })
+
+    const rawText = String(res?.text || '')
+      .replace(/^```json\s*/i, '')
+      .replace(/^```\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim()
+    let parsed = null
+    try {
+      parsed = JSON.parse(rawText)
+    } catch {
+      parsed = ResumeAgentValidator.cleanAndParse(rawText)
+    }
+    if (!parsed || typeof parsed !== 'object') {
+      throw new Error(`Invalid JSON from ${res?.provider || 'openrouter'}/${res?.actualModel || model}`)
+    }
+
+    const cleanBrackets = (s) => (typeof s === 'string'
+      ? normalizeAtsPunctuation(s).replace(/\s*\[(?:ADD|INSERT)[^\]]*\]/gi, '').replace(/\s{2,}/g, ' ').trim()
+      : '')
+
+    const normalizeBulletEntry = (b) => {
+      const meta = resolveRoleMeta(b.bulletId)
+      const isNewAdded = Boolean(b.isNewAdded)
+      const original = isNewAdded ? '' : normalizeAtsPunctuation(meta.text || b.original || '')
+      const rawRewritten = typeof b.rewritten === 'string' ? b.rewritten : ''
+      const rewritten = cleanBrackets(rawRewritten || original)
+      const isUnchanged = !rawRewritten.trim() || !rewritten || (!isNewAdded && rewritten.toLowerCase() === original.trim().toLowerCase())
+
+      let addedMetrics = []
+      let addedKeywords = []
+      if (!isUnchanged) {
+        const rawMetrics = Array.isArray(b.addedMetrics) && b.addedMetrics.length > 0
+          ? b.addedMetrics.map((m) => normalizeAtsPunctuation(String(m)).trim()).filter(Boolean)
+          : extractAddedMetrics(original, rewritten)
+        const rawKeywords = Array.isArray(b.addedKeywords) && b.addedKeywords.length > 0
+          ? b.addedKeywords.map((k) => normalizeAtsPunctuation(String(k)).trim()).filter(Boolean)
+          : extractAddedKeywords(original, rewritten, allTargetKeywords)
+
+        const movedToKeywords = []
+        for (const m of rawMetrics) {
+          if (isRealMetricWithUnit(m)) {
+            addedMetrics.push(m)
+          } else if (!/^\d+$/.test(m)) {
+            movedToKeywords.push(m)
+          }
+        }
+        addedKeywords = [...new Set([...rawKeywords, ...movedToKeywords])]
+      }
+      const rwLow = rewritten.toLowerCase()
+      addedKeywords = addedKeywords.filter(
+        (k) => !/^\d[\d,.+%$]*\+?$/.test(String(k || '').trim()) && matchesKeywordInText(rwLow, k) && !hasSkillOrSynonym(original, k)
+      )
+      addedMetrics = addedMetrics.filter((m) => rwLow.includes(String(m).toLowerCase())).slice(0, 2)
+      const focusNote = String(
+        b.focusNote || b.whyItWorks || 'Upgraded into crisp past-tense STAR format with domain-authentic impact.'
+      ).trim()
+      return {
+        bulletId: b.bulletId || `new_added_${meta.company || 'role'}`,
+        section: b.section || meta.section || 'experience',
+        roleTitle: b.roleTitle || meta.roleTitle || targetRole,
+        company: b.company || meta.company || '',
+        dates: b.dates || meta.dates || '',
+        isCurrentRole: Boolean(b.isCurrentRole ?? meta.isCurrentRole),
+        original,
+        rewritten,
+        isNewAdded,
+        addedMetrics,
+        addedKeywords,
+        focusNote,
+        metricNote: addedMetrics.length > 0 ? METRIC_NOTE_DEFAULT : null,
+        whyItWorks: focusNote,
+        _needsRetry: isUnchanged,
+      }
+    }
+
+    let bullets = Array.isArray(parsed.bullets)
+      ? parsed.bullets.map(normalizeBulletEntry)
+      : []
+
+    // Targeted retry for any hurting/unquantified bullet omitted or returned unchanged/null,
+    // plus any unchecked skill from requiredBulletWeavingChecklist not yet present in bullets
+    const hurtingSet = new Set(Array.isArray(hurtingBulletIds) ? hurtingBulletIds : [])
+    const returnedById = new Map(bullets.map((b) => [b.bulletId, b]))
+    const missingOrUnchanged = bulletItems.filter((item) => {
+      const existing = returnedById.get(item.bulletId)
+      const isHurtingOrUnquantified = hurtingSet.has(item.bulletId) || !/\d/.test(item.text || '')
+      if (!isHurtingOrUnquantified) return false
+      return !existing || existing._needsRetry || !/\d/.test(existing.rewritten || '')
+    })
+
+    const allBulletsLower = bullets.map((b) => String(b.rewritten || '').toLowerCase()).join('\n')
+    const checklistSkills = Array.from(new Set([
+      ...(Array.isArray(priorityMissingSkills) ? priorityMissingSkills : []),
+      ...(Array.isArray(unprovenSkillsInResume) ? unprovenSkillsInResume : []),
+      ...(Array.isArray(missingRelevantSkills) ? missingRelevantSkills : []),
+    ].map((s) => String(s || '').trim()).filter(Boolean))).slice(0, 12)
+    const unwovenChecklistSkills = checklistSkills.filter((sk) => !hasSkillOrSynonym(allBulletsLower, sk))
+
+    const bulletsToRetry = [...missingOrUnchanged]
+    if (unwovenChecklistSkills.length > 0) {
+      const alreadyQueued = new Set(bulletsToRetry.map((b) => b.bulletId))
+      const pickBestBulletForSkill = (sk) => {
+        const sLow = sk.toLowerCase()
+        const avail = bulletItems.filter((b) => !alreadyQueued.has(b.bulletId) && b.section === 'experience')
+        if (avail.length === 0) return null
+        let pattern = null
+        if (/postgres|mysql|sql\s*server|database/i.test(sLow)) pattern = /\b(sql|database|data\s+model|tables?|quer(?:y|ies)|etl)\b/i
+        else if (/spark|aws|azure|gcp|cloud|airflow|dbt/i.test(sLow)) pattern = /\b(etl|pipeline|ingest|workflow|data\s+model|integrat)/i
+        else if (/business\s+intelligence|\bbi\b|tableau|power\s+bi/i.test(sLow)) pattern = /\b(dashboard|tableau|power\s+bi|kpi|report)/i
+        else if (/power\s+automate|automation/i.test(sLow)) pattern = /\b(automat|report|workflow|manual|recurring)/i
+        const matched = pattern ? avail.find((b) => pattern.test(b.text || '')) : null
+        return matched || avail.find((b) => hurtingSet.has(b.bulletId)) || avail[0]
+      }
+      for (const sk of unwovenChecklistSkills.slice(0, 8)) {
+        const best = pickBestBulletForSkill(sk)
+        if (best) {
+          alreadyQueued.add(best.bulletId)
+          bulletsToRetry.push({ ...best, requiredSkillToWeave: sk })
+        }
+      }
+    }
+
+    if (bulletsToRetry.length > 0) {
+      try {
+        const retryRes = await callWithFallback({
+          purpose: 'full_resume_rewrite',
+          messages: [
+            {
+              role: 'system',
+              content: `You are an elite executive resume writer (${verifiedYoe} ${targetRole}, ${detectedDomain}).
+Rewrite EVERY single bullet below into crisp Action + Mechanism + Outcome STAR format (18-30 words) with AT MOST 1-2 realistic domain metrics (digits + explicit unit, never bare "1"/"2", never repeat "100%", NO $M or TB claims on Projects).
+CRITICAL: Naturally weave ALL "unwovenChecklistSkills" below across these bullets where contextually relevant (e.g. PostgreSQL/MySQL into SQL bullets, AWS/Apache Spark into ETL/pipeline bullets, Business Intelligence (BI) into dashboard bullets, Power Automate/Automation into reporting bullets).
+Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "string", "isNewAdded": false, "addedMetrics": ["string"], "addedKeywords": ["string"], "focusNote": "string" }] }`,
+            },
+            {
+              role: 'user',
+              content: JSON.stringify({
+                targetRole,
+                detectedDomain,
+                verifiedYoe,
+                unwovenChecklistSkills,
+                bullets: bulletsToRetry,
+              }),
+            },
+          ],
+          preferredProvider: 'openrouter',
+          excludeProvider: 'groq',
+          responseFormat: 'json_object',
+          reasoning: { effort: 'low' },
+          temperature: 0.2,
+          maxTokens: 6000,
+          signal,
+        })
+        const retryRaw = String(retryRes?.text || '').replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/i, '').trim()
+        let retryParsed = null
+        try { retryParsed = JSON.parse(retryRaw) } catch { retryParsed = ResumeAgentValidator.cleanAndParse(retryRaw) }
+        if (Array.isArray(retryParsed?.bullets)) {
+          for (const rb of retryParsed.bullets) {
+            const normalized = normalizeBulletEntry(rb)
+            if (!normalized._needsRetry) {
+              const idx = bullets.findIndex((x) => x.bulletId === normalized.bulletId)
+              if (idx >= 0) bullets[idx] = normalized
+              else bullets.push(normalized)
+            }
+          }
+        }
+      } catch (retryErr) {
+        console.warn('[FullResumeRewrite] Targeted retry for missing hurting bullets failed:', retryErr?.message || retryErr)
+      }
+    }
+
+    bullets = bullets.map(({ _needsRetry, ...clean }) => {
+      const rwText = String(clean.rewritten || '').trim()
+      if (!rwText || (!clean.isNewAdded && rwText === String(clean.original || '').trim())) {
+        clean.addedMetrics = []
+        clean.addedKeywords = []
+        clean.metricNote = null
+      } else {
+        const rwLow = rwText.toLowerCase()
+        clean.addedKeywords = (clean.addedKeywords || []).filter(
+          (k) => !/^\d[\d,.+%$]*\+?$/.test(String(k || '').trim()) && matchesKeywordInText(rwLow, k) && (clean.isNewAdded || !hasSkillOrSynonym(clean.original, k))
+        )
+        clean.addedMetrics = (clean.addedMetrics || []).filter((m) => rwLow.includes(String(m).toLowerCase())).slice(0, 2)
+        if (clean.addedMetrics.length === 0) clean.metricNote = null
+      }
+      return clean
+    })
+
+    // Enforce max 2 isNewAdded bullets across resume, max 1 per role/project, and never push any experience role above 8 bullets total
+    const roleBulletCounts = new Map()
+    for (const item of bulletItems) {
+      if (item.section === 'experience') {
+        const key = String(item.company || item.roleTitle || '').toLowerCase()
+        roleBulletCounts.set(key, (roleBulletCounts.get(key) || 0) + 1)
+      }
+    }
+    let keptNewAddedCount = 0
+    const newAddedTargets = new Set()
+    bullets = bullets.filter((clean) => {
+      if (!clean.isNewAdded) return true
+      if (keptNewAddedCount >= 2) return false
+      const roleKey = String(clean.company || clean.roleTitle || '').toLowerCase()
+      const targetKey = `${clean.section || 'experience'}:${roleKey || clean.bulletId}`
+      if (newAddedTargets.has(targetKey)) return false
+      if ((clean.section || 'experience') === 'experience') {
+        const curCount = roleBulletCounts.get(roleKey) || 0
+        if (curCount >= 8) return false
+        roleBulletCounts.set(roleKey, curCount + 1)
+      }
+      newAddedTargets.add(targetKey)
+      keptNewAddedCount += 1
+      return true
+    })
+
+    const yoeNum = parseFloat(String(verifiedYoe || '').replace(/[^\d.]/g, ''))
+    let cleanRewrittenSummary = cleanBrackets(parsed.rewrittenSummary || '')
+    if (Number.isFinite(yoeNum) && yoeNum > 0 && yoeNum < 5) {
+      cleanRewrittenSummary = cleanRewrittenSummary
+        .replace(/\bExpert\s+in\b/gi, 'Skilled in')
+        .replace(/\bMastery\s+of\b/gi, 'Hands-on with')
+    }
+    const rawSkillsList = (Array.isArray(canonicalResume?.skills) ? canonicalResume.skills : [])
+      .flatMap((s) => {
+        if (typeof s === 'string') return s.split(/[,;|]/).map((x) => x.trim()).filter(Boolean)
+        if (Array.isArray(s?.items)) return s.items.map((x) => String(x || '').trim()).filter(Boolean)
+        const name = String(s?.name || '').trim()
+        return name ? [name] : []
+      })
+    const existingSkillsText = rawSkillsList.join(' ')
+    const combinedUpdatedText = [cleanRewrittenSummary, ...bullets.map((b) => b.rewritten || '')].join('\n')
+    const combinedUpdatedLower = combinedUpdatedText.toLowerCase()
+
+    const normalizeSkillCasing = (s) =>
+      formatSkillTitleCase(normalizeAtsPunctuation(String(s || '')).trim())
+        .replace(/\bAs-Is\/to-Be\b/gi, 'As-Is/To-Be')
+
+    const GENERIC_SKILL_SUFFIXES = new Set([
+      'awareness', 'fundamentals', 'basics', 'concepts', 'methodology', 'methodologies',
+      'principles', 'knowledge', 'proficiency', 'skills', 'tools', 'practices', 'experience',
+    ])
+
+    const dedupeCaseInsensitive = (list = []) => {
+      const seen = new Set()
+      const out = []
+      for (const item of list) {
+        const clean = normalizeSkillCasing(item)
+        const key = clean.toLowerCase()
+        if (!clean || seen.has(key)) continue
+        seen.add(key)
+        out.push(clean)
+      }
+      // Remove near-identical suffix variants within the same category (e.g. "HIPAA Awareness" when "HIPAA" exists)
+      const lowerSet = new Set(out.map((s) => s.toLowerCase()))
+      return out.filter((sk) => {
+        const words = sk.split(/\s+/)
+        if (words.length >= 2 && GENERIC_SKILL_SUFFIXES.has(words[words.length - 1].toLowerCase())) {
+          const base = words.slice(0, -1).join(' ').toLowerCase()
+          if (lowerSet.has(base)) return false
+        }
+        return true
+      })
+    }
+
+    let normalizedCategorizedSkills = parsed.categorizedSkills && typeof parsed.categorizedSkills === 'object'
+      ? Object.fromEntries(
+          Object.entries(parsed.categorizedSkills)
+            .map(([cat, skills]) => {
+              const cleanCat = formatSkillTitleCase(normalizeAtsPunctuation(String(cat)).trim())
+              const filteredSkills = Array.isArray(skills)
+                ? dedupeCaseInsensitive(skills).filter((sk) => {
+                    if (!sk) return false
+                    if (hasSkillOrSynonym(existingSkillsText, sk)) return true
+                    // Strict sync: newly added skill must literally appear in rewrittenSummary or at least one bullet
+                    return combinedUpdatedLower.includes(sk.toLowerCase())
+                  })
+                : []
+              return [cleanCat, filteredSkills]
+            })
+            .filter(([, skills]) => skills.length > 0)
+        )
+      : null
+
+    if (normalizedCategorizedSkills) {
+      const BALANCED_BUCKETS = [
+        { name: 'Testing & QA', re: /\b(?:uat|qa|test|testing|defect|regression|release\s+readiness|selenium|junit|cypress|validation|verification|traceability|acceptance)\b/i },
+        { name: 'Data & Integration', re: /\b(?:rest|api|apis|json|interface|reconciliation|data\s+quality|etl|elt|integration|mapping|schema|edi|837|835|hl7|fhir)\b/i },
+        { name: 'Process & Delivery', re: /\b(?:agile|scrum|kanban|sdlc|sprint|backlog|workflow|process|as-is|to-be|gap\s+analysis|bpmn|user\s+stor)/i },
+        { name: 'Data & Reporting', re: /\b(?:sql|mysql|oracle|postgres|power\s*bi|tableau|looker|excel|dax|power\s*query|pandas|scikit|python|r\b|visualiz|reporting|analytics|dashboard|kpi)\b/i },
+        { name: 'Tools & Governance', re: /\b(?:aws|azure|gcp|docker|kubernetes|git|ci\/cd|vba|servicenow|governance|jira|confluence|visio|sharepoint|power\s*automate|copilot|claude)\b/i },
+        { name: 'Healthcare Payer & Compliance', re: /\b(?:hipaa|medicaid|medicare|payer|claims|icd|ehr|emr|clinical|healthcare|compliance)\b/i },
+      ]
+
+      const pickBalancedCategory = (skill, existingCats = [], preferExactBucketName = false) => {
+        for (const bucket of BALANCED_BUCKETS) {
+          if (bucket.re.test(skill)) {
+            if (preferExactBucketName) return bucket.name
+            const matchedExisting = existingCats.find((c) => {
+              const cl = c.toLowerCase()
+              if (bucket.name === 'Testing & QA') return /test|qa|quality/i.test(cl)
+              if (bucket.name === 'Data & Integration') return /integrat|api|etl|interface/i.test(cl)
+              if (bucket.name === 'Process & Delivery') return /process|delivery|agile|scrum/i.test(cl)
+              if (bucket.name === 'Data & Reporting') return /data\s*&\s*report|report|analytics|bi\b|visual/i.test(cl)
+              if (bucket.name === 'Tools & Governance') return /tool|governance|cloud|platform/i.test(cl)
+              if (bucket.name === 'Healthcare Payer & Compliance') return /health|payer|claims|hipaa|compliance/i.test(cl)
+              return false
+            })
+            return matchedExisting || bucket.name
+          }
+        }
+        return existingCats[0] || 'Business Analysis & Requirements'
+      }
+
+      const allCurrentSkills = () => Object.values(normalizedCategorizedSkills).flat()
+      for (const origSkill of rawSkillsList) {
+        const cleanOrig = normalizeSkillCasing(origSkill)
+        if (!cleanOrig) continue
+        const present = allCurrentSkills().some(
+          (s) => s.toLowerCase() === cleanOrig.toLowerCase() || hasSkillOrSynonym(s, cleanOrig)
+        )
+        if (!present) {
+          const cats = Object.keys(normalizedCategorizedSkills).filter((c) => (normalizedCategorizedSkills[c]?.length || 0) < 15)
+          const targetCat = pickBalancedCategory(cleanOrig, cats)
+          normalizedCategorizedSkills[targetCat] = normalizedCategorizedSkills[targetCat] || []
+          if (!normalizedCategorizedSkills[targetCat].some((s) => s.toLowerCase() === cleanOrig.toLowerCase())) {
+            normalizedCategorizedSkills[targetCat].push(cleanOrig)
+          }
+        }
+      }
+
+      // Split any overloaded category (> 15 skills, especially > 18) into balanced sub-categories (~8-15 per category)
+      for (const [cat, list] of Object.entries(normalizedCategorizedSkills)) {
+        if (list.length > 15) {
+          const kept = []
+          const overflow = []
+          for (const sk of list) {
+            const routed = pickBalancedCategory(sk, [], true)
+            if (routed !== cat && routed !== 'Business Analysis & Requirements' && kept.length >= 8) {
+              overflow.push({ sk, target: routed })
+            } else if (kept.length < 15) {
+              kept.push(sk)
+            } else {
+              overflow.push({ sk, target: routed !== cat ? routed : 'Process & Delivery' })
+            }
+          }
+          normalizedCategorizedSkills[cat] = kept
+          for (const { sk, target } of overflow) {
+            const finalTarget = (normalizedCategorizedSkills[target]?.length || 0) < 15
+              ? target
+              : (Object.keys(normalizedCategorizedSkills).find((c) => c !== cat && (normalizedCategorizedSkills[c]?.length || 0) < 15) || target)
+            normalizedCategorizedSkills[finalTarget] = normalizedCategorizedSkills[finalTarget] || []
+            if (!normalizedCategorizedSkills[finalTarget].some((s) => s.toLowerCase() === sk.toLowerCase())) {
+              normalizedCategorizedSkills[finalTarget].push(sk)
+            }
+          }
+        }
+      }
+
+      // Deduplicate each category case-insensitively and merge any single-item category (length === 1)
+      for (const cat of Object.keys(normalizedCategorizedSkills)) {
+        normalizedCategorizedSkills[cat] = dedupeCaseInsensitive(normalizedCategorizedSkills[cat])
+      }
+      const entries = Object.entries(normalizedCategorizedSkills).filter(([, l]) => l.length > 0)
+      if (entries.length > 1) {
+        const singletons = entries.filter(([, list]) => list.length === 1)
+        const multiEntries = entries.filter(([, list]) => list.length > 1)
+        if (multiEntries.length > 0 && singletons.length > 0) {
+          const mergedMap = Object.fromEntries(multiEntries)
+          const multiCats = Object.keys(mergedMap)
+          for (const [, list] of singletons) {
+            const soloSkill = list[0]
+            const dataReportingCat = multiCats.find((c) => /data\s*&\s*report/i.test(c))
+            const targetCat = pickBalancedCategory(soloSkill, multiCats)
+            const finalCat = mergedMap[targetCat] ? targetCat : (dataReportingCat || multiCats[0])
+            if (!mergedMap[finalCat].some((s) => s.toLowerCase() === soloSkill.toLowerCase())) {
+              mergedMap[finalCat].push(soloSkill)
+            }
+          }
+          normalizedCategorizedSkills = mergedMap
+        }
+      }
+    }
+
+    const uniqueWovenCount = new Set(
+      bullets.flatMap((b) => (Array.isArray(b.addedKeywords) ? b.addedKeywords.map((k) => String(k).toLowerCase()) : []))
+    ).size
+    console.log(`[FullResumeRewrite] skillsToProve=${effectiveSkillsToProve.length} missingMarket=${effectiveMissing.length} wovenTotal=${uniqueWovenCount}`)
+
+    const humanRecruiterDiagnosis = Array.isArray(parsed.humanRecruiterDiagnosis)
+      ? parsed.humanRecruiterDiagnosis
+          .filter((d) => d && typeof d === 'object' && d.finding && d.exactFix)
+          .slice(0, 6)
+          .map((d) => {
+            const rawSev = String(d.severity || 'medium').toLowerCase()
+            const severity = rawSev === 'high' || rawSev === 'polish' ? rawSev : 'medium'
+            return {
+              severity,
+              area: cleanBrackets(d.area || 'Recruiter Review'),
+              finding: cleanBrackets(d.finding),
+              whyRecruitersCare: cleanBrackets(d.whyRecruitersCare || ''),
+              exactFix: cleanBrackets(d.exactFix),
+            }
+          })
+      : []
+
+    const origSummaryText = typeof canonicalResume?.summary === 'string'
+      ? canonicalResume.summary
+      : (canonicalResume?.summary?.text || '')
+    const GENERIC_NON_DOMAIN_EVIDENCE = new Set([
+      'sql', 'python', 'r', 'java', 'aws', 'azure', 'gcp', 'faiss', 'langchain', 'rag', 'llm', 'llms',
+      'tableau', 'power bi', 'excel', 'spark', 'snowflake', 'databricks', 'bigquery', 'docker', 'git',
+      'pwc', 'deloitte', 'ey', 'kpmg', 'accenture', 'cognizant', 'infosys', 'tcs', 'wipro', 'capgemini',
+      'data models', 'sql data models', 'analytics', 'machine learning', 'ai', 'generative ai',
+    ])
+    const paidExpCorpusLower = bulletItems
+      .filter((b) => b.section === 'experience')
+      .map((b) => `${b.company || ''} ${b.roleTitle || ''} ${b.text || ''}`)
+      .join(' ')
+      .toLowerCase()
+    const rawEvidence = Array.isArray(parsed.specializationEvidence)
+      ? parsed.specializationEvidence.map((e) => String(e || '').trim()).filter((e) => e.length >= 2)
+      : []
+    const groundedEvidence = rawEvidence
+      .filter((ev) => !GENERIC_NON_DOMAIN_EVIDENCE.has(ev.toLowerCase()) && paidExpCorpusLower.includes(ev.toLowerCase()))
+      .slice(0, 3)
+    const inferredSpecialization = (parsed.inferredSpecialization && groundedEvidence.length > 0)
+      ? String(parsed.inferredSpecialization).trim()
+      : null
+    const rawVert = parsed.industryVertical ? String(parsed.industryVertical).trim() : ''
+    const industryVertical = (rawVert && rawVert.toLowerCase() !== 'null' && rawVert.toLowerCase() !== 'general' && groundedEvidence.length > 0)
+      ? rawVert
+      : null
+    const secondarySpecializations = Array.isArray(parsed.secondarySpecializations)
+      ? parsed.secondarySpecializations
+          .map((s) => String(s || '').trim())
+          .filter((s) => s && s.toLowerCase() !== String(inferredSpecialization || '').toLowerCase())
+          .slice(0, 2)
+      : []
+
+    return {
+      provider: res?.provider || 'openrouter',
+      model: res?.actualModel || model,
+      tokens: res?.tokens || null,
+      rewrittenSummary: cleanRewrittenSummary,
+      inferredSpecialization,
+      industryVertical,
+      secondarySpecializations,
+      specializationEvidence: groundedEvidence,
+      categorizedSkills: normalizedCategorizedSkills,
+      humanRecruiterDiagnosis,
+      bullets,
+    }
+  } catch (err) {
+    console.error('[FullResumeRewrite] LLM rewrite pass failed:', err?.message || err, {
+      statusCode: err?.statusCode,
+      provider: err?.provider,
+      model,
+    })
+    return null
+  }
+}
+
+export default {
+  buildFullResumeRewritePrompt,
+  runFullResumeRewritePass,
+  extractAddedMetrics,
+  extractAddedKeywords,
+}

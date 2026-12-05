@@ -340,11 +340,16 @@ export function mapCanonicalResumeToResumeJson(canonicalResume) {
     totalExperienceYears: totalExperienceYears || 0,
     years_of_experience: years_of_experience || '3+ years',
     contact: {
-      email: cand.email || '',
-      phone: cand.phone || '',
-      location: cand.location || '',
-      linkedin: cand.linkedin || '',
-      github: cand.github || '',
+      email: cand.contact?.email || canonicalResume.contact?.email || cand.email || '',
+      phone: cand.contact?.phone || canonicalResume.contact?.phone || cand.phone || '',
+      location:
+        (cand.contact?.location && cand.contact.location !== 'N/A' ? cand.contact.location : '') ||
+        (canonicalResume.contact?.location && canonicalResume.contact.location !== 'N/A' ? canonicalResume.contact.location : '') ||
+        (cand.location && cand.location !== 'N/A' ? cand.location : '') ||
+        (canonicalResume.location && canonicalResume.location !== 'N/A' ? canonicalResume.location : '') ||
+        '',
+      linkedin: cand.contact?.linkedin || canonicalResume.contact?.linkedin || cand.linkedin || '',
+      github: cand.contact?.github || canonicalResume.contact?.github || cand.github || '',
     },
     summary,
     experiences,
@@ -515,11 +520,20 @@ export const saveAnswers = async (req, res) => {
       }
 
       // 1. If ResumeAgent has already parsed the uploaded file into canonicalResume,
-      // map canonicalResume directly to user.resumeJson in 0ms (0 LLM calls)!
-      if (precomputed && (precomputed.candidate || precomputed.experience || precomputed.experiences || precomputed.skills)) {
+      // reject stale/corrupted precomputed data (stemmed words or truncated roles) before reusing
+      const precomputedStr = precomputed ? JSON.stringify(precomputed) : ''
+      const precomputedExps = precomputed?.experience || precomputed?.experiences || []
+      const hasCorruptPrecomputed =
+        /\b(?:Examin|Replac|Compar|Investigat)\b/.test(precomputedStr) ||
+        (Array.isArray(precomputedExps) && precomputedExps.some((e) => !Array.isArray(e?.bullets) || e.bullets.length === 0))
+
+      if (precomputed && !hasCorruptPrecomputed && (precomputed.candidate || precomputed.experience || precomputed.experiences || precomputed.skills)) {
         console.log(`[AssessmentController] Reusing precomputed canonicalResume for ${req.file.originalname} (0ms mapping, 0 LLM calls)`)
         user.resumeJson = mapCanonicalResumeToResumeJson(precomputed)
       } else {
+        if (hasCorruptPrecomputed) {
+          console.log(`[AssessmentController] Bypassed stale/stemmed precomputed canonicalResume for ${req.file.originalname}; re-parsing buffer cleanly`)
+        }
         // Deterministic parse via ResumeAgent.prepareCanonicalContext (0 LLM calls, ~50ms)
         try {
           const targetRole = answers.targetRole || answers.role || ''
@@ -1470,6 +1484,16 @@ export const downloadAtsResumeDocx = async (req, res) => {
       }
     }
 
+    const editedOverrides = new Map()
+    const bodyEdited = Array.isArray(req.body?.editedBullets)
+      ? req.body.editedBullets
+      : (Array.isArray(req.body?.bulletRewrites) && req.body?.hasUserEdits ? req.body.bulletRewrites : [])
+    for (const eb of bodyEdited) {
+      const id = eb?.bulletId
+      const txt = String(eb?.rewrittenText || eb?.readyToUseRewrite || eb?.rewritten || eb?.text || '').trim()
+      if (id && txt) editedOverrides.set(id, txt)
+    }
+
     // 2.5. Prioritize applying the LLM's dynamic bulletRewrites / tailoredBullets directly into canonical experiences FIRST
     const rawDirectRewrites = [
       ...(Array.isArray(ra.bulletRewrites) ? ra.bulletRewrites : []),
@@ -1478,7 +1502,13 @@ export const downloadAtsResumeDocx = async (req, res) => {
       ...(Array.isArray(directPayload?.tailoredBullets) ? directPayload.tailoredBullets : []),
       ...(Array.isArray(ra.dashboard?.bulletAudit) ? ra.dashboard.bulletAudit : []),
       ...(Array.isArray(ra.bulletAudit) ? ra.bulletAudit : []),
-    ]
+    ].map((rw) => {
+      if (rw?.bulletId && editedOverrides.has(rw.bulletId)) {
+        const edited = editedOverrides.get(rw.bulletId)
+        return { ...rw, rewrittenText: edited, readyToUseRewrite: edited, rewritten: edited, rewrittenBullet: edited }
+      }
+      return rw
+    })
 
     const upgradedBulletIds = new Set()
     if (rawDirectRewrites.length > 0 && Array.isArray(canonical.experiences)) {
@@ -1539,7 +1569,7 @@ export const downloadAtsResumeDocx = async (req, res) => {
     }
 
     // 4. Bullet Audit wiring (prioritize dashboard, bulletRewrites, bulletAudit, bulletUpgrades, tailoredBullets)
-    const bulletAudit =
+    const baseBulletAudit =
       (Array.isArray(ra.dashboard?.bulletAudit) && ra.dashboard.bulletAudit.length > 0)
         ? ra.dashboard.bulletAudit
         : (Array.isArray(ra.bulletRewrites) && ra.bulletRewrites.length > 0)
@@ -1551,6 +1581,31 @@ export const downloadAtsResumeDocx = async (req, res) => {
               : (Array.isArray(ra.tailoredBullets) && ra.tailoredBullets.length > 0)
                 ? ra.tailoredBullets
                 : []
+    const bulletAudit = editedOverrides.size > 0
+      ? baseBulletAudit.map((b) => {
+          if (b?.bulletId && editedOverrides.has(b.bulletId)) {
+            const edited = editedOverrides.get(b.bulletId)
+            return { ...b, rewrittenText: edited, readyToUseRewrite: edited, rewritten: edited }
+          }
+          return b
+        })
+      : baseBulletAudit
+
+    const currentLoc = String(
+      canonical.contact?.location ||
+      canonical.location ||
+      canonical.candidate?.contact?.location ||
+      canonical.candidate?.location ||
+      ''
+    ).trim()
+    if (!currentLoc || /^(?:n\/a|none|united\s+states|usa|us)$/i.test(currentLoc)) {
+      const ansLoc = String(user?.answers?.currentLocation || user?.answers?.location || user?.answers?.city || '').trim()
+      if (ansLoc && !/^(?:n\/a|none|united\s+states|usa|us|remote)$/i.test(ansLoc) && /,|^[A-Za-z .'-]+$/.test(ansLoc)) {
+        canonical.contact = canonical.contact || {}
+        canonical.contact.location = ansLoc
+        canonical.location = ansLoc
+      }
+    }
 
     const jdKeywords = missingSkillsList.map((kw) => ({ keyword: kw, count: 1 }))
     const { buffer: docxBuffer, pages, mode, warnings, appliedKeywords, pendingKeywords } = await buildAtsTailoredDocx(canonical, bulletAudit, jdKeywords)

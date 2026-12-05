@@ -9,7 +9,7 @@
  */
 
 import crypto from 'crypto'
-import { extractSkillsDynamically, extractSkillsHeuristically, isConcreteTechSkill } from './dynamicSkillExtractor.js'
+import { extractSkillsDynamically, extractSkillsHeuristically, isConcreteTechSkill, canonicalizeExtractedSkill } from './dynamicSkillExtractor.js'
 
 // Common technical and functional skill dictionary for deterministic signal extraction
 export const COMMON_MARKET_SKILLS = [
@@ -148,7 +148,7 @@ export function extractSkillsFromJd(cleanText = '') {
         .split(' ')
         .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
         .join(' ')
-      found.add(canon)
+      found.add(canonicalizeExtractedSkill(canon))
     }
   }
 
@@ -188,7 +188,7 @@ export function extractSkillsFromJd(cleanText = '') {
         isConcreteTechSkill(token)
       ) {
         const canon = CANONICAL_SKILL_CASING[token.toLowerCase()] || token
-        found.add(canon)
+        found.add(canonicalizeExtractedSkill(canon))
       }
     }
   }

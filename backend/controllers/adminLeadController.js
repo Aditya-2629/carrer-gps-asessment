@@ -70,6 +70,22 @@ async function aggregateCostByUserIds(userIds = []) {
   return { totalMap, openrouterMap, breakdownMap }
 }
 
+const LEAD_USER_SELECT = [
+  'email', 'isVerified', 'createdAt', 'resumeName', 'linkedinUrl',
+  'answers',
+  'reportUnlocked', 'unlockedAt', 'deliveredAt', 'callBooked', 'callBookedAt',
+  'pipelineStage', 'adminNotes', 'followUpDate',
+  'totalCostUsd', 'totalCostInr', 'costBreakdown',
+  'aiReport.career_health_score', 'aiReport.score', 'aiReport.heroScore', 'aiReport.gps_score', 'aiReport.primary_bottleneck',
+  'aiReport.phase', 'aiReport.funnel_phase_90d', 'aiReport.detectedPhase', 'aiReport.user_answers', 'aiReport.funnel_stages', 'aiReport.effectiveSpecialization', 'aiReport.experience_years',
+  'aiReport.resume_agent.dashboard.score', 'aiReport.resume_agent.candidateSnapshot',
+  'aiReport.resume_agent.keywordAlignment.missingKeywords', 'aiReport.resume_agent.keywordAlignment.missingFromResume', 'aiReport.resume_agent.keywordAlignment.missingHardSkills',
+  'aiReport.resume_agent.keywordAlignment.matchedKeywords', 'aiReport.resume_agent.keywordAlignment.matchedSkills',
+  'aiReport.resume_json.target_role', 'aiReport.resume_json.candidate',
+  'aiReport.linkedin_agent.score', 'aiReport.linkedin_agent.crossAudit.discrepancies', 'aiReport.linkedin_agent.discrepancyReport.discrepancies',
+  'resumeJson.target_role', 'resumeJson.name', 'resumeJson.candidate', 'resumeJson.totalExperienceYears', 'resumeJson.years_of_experience',
+].join(' ')
+
 // ─── Helper: Calculate Intent Score & Lead Metadata ─────────────────────────
 
 export function calculateLeadMetrics(user) {
@@ -166,7 +182,7 @@ export function calculateLeadMetrics(user) {
 
   // 4. Verification & Asset complete
   if (user.isVerified) intentScore += 5
-  if (user.resumeData) intentScore += 5
+  if (user.resumeName || user.resumeData) intentScore += 5
 
   intentScore = Math.min(99, Math.max(15, Math.round(intentScore)))
 
@@ -207,13 +223,17 @@ export function calculateLeadMetrics(user) {
     email: user.email,
     phone: user.answers?.phone || candidate.phone || '',
     jobTitle: user.answers?.currentRole || rj.experiences?.[0]?.role || '',
-    yoe: (rj.totalExperienceYears ? `${rj.totalExperienceYears} yrs` : null) || rj.years_of_experience || user.answers?.experience || null,
+    yoe: (rj.totalExperienceYears ? `${rj.totalExperienceYears} yrs` : null) || (r.experience_years ? `${r.experience_years} yrs` : null) || rj.years_of_experience || user.answers?.experience || null,
     targetRole,
     atsScore: overallScore,
     overallScore,
     resumeScore,
     linkedinScore,
     bottleneckPhase: r.primary_bottleneck?.phase || r.bottleneck_phase || null,
+    detectedPhase: r.detectedPhase || r.phase || r.funnel_phase_90d || r.primary_bottleneck?.phase || null,
+    effectiveSpecialization: r.effectiveSpecialization || r.inferredSpecialization || null,
+    answers: user.answers || r.user_answers || {},
+    funnelStages: r.funnel_stages || null,
     reportUnlocked: Boolean(user.reportUnlocked),
     unlockedAt: user.unlockedAt || null,
     deliveredAt: user.deliveredAt || null,
@@ -233,8 +253,8 @@ export function calculateLeadMetrics(user) {
     adminNotes: leadNotes,
     leadNotes,
     lastContactedAt,
-    hasResume: Boolean(user.resumeData),
-    hasReport: Boolean(user.aiReport),
+    hasResume: Boolean(user.resumeName || user.resumeData),
+    hasReport: Boolean(user.aiReport && (user.aiReport.career_health_score || user.aiReport.score || user.aiReport.resume_agent)),
     linkedinUrl: user.linkedinUrl || candidate.linkedin || null,
     pitches: {
       email: personalizedPitch,
@@ -286,42 +306,49 @@ export async function listLeads(req, res) {
       }
     }
 
-    // Fetch matching users
-    const allMatchingUsers = await User.find(query)
-      .select('email isVerified createdAt resumeName resumeData linkedinUrl answers aiReport resumeJson reportUnlocked unlockedAt deliveredAt callBooked callBookedAt pipelineStage adminNotes followUpDate totalCostUsd totalCostInr costBreakdown')
-      .lean()
+    const canPaginateInDb = (!tier || tier === 'ALL') && (sort === 'newest' || sort === 'oldest')
+    let total = 0
+    let paginatedLeads = []
+    let userCostMap = new Map()
+    let userBreakdownMap = new Map()
 
-    const userCostMap = new Map(allMatchingUsers.map((u) => [String(u._id), Number(u.totalCostUsd || 0)]))
-    const userBreakdownMap = new Map(allMatchingUsers.map((u) => [String(u._id), u.costBreakdown || {}]))
+    if (canPaginateInDb) {
+      const sortSpec = { createdAt: sort === 'oldest' ? 1 : -1 }
+      const [countRes, pageUsers] = await Promise.all([
+        User.countDocuments(query),
+        User.find(query)
+          .select(LEAD_USER_SELECT)
+          .sort(sortSpec)
+          .skip((page - 1) * limit)
+          .limit(limit)
+          .lean(),
+      ])
+      total = countRes
+      userCostMap = new Map(pageUsers.map((u) => [String(u._id), Number(u.totalCostUsd || 0)]))
+      userBreakdownMap = new Map(pageUsers.map((u) => [String(u._id), u.costBreakdown || {}]))
+      paginatedLeads = pageUsers.map(calculateLeadMetrics)
+    } else {
+      const allMatchingUsers = await User.find(query)
+        .select(LEAD_USER_SELECT)
+        .lean()
 
-    // Transform and calculate metrics
-    let computedLeads = allMatchingUsers.map(calculateLeadMetrics)
+      userCostMap = new Map(allMatchingUsers.map((u) => [String(u._id), Number(u.totalCostUsd || 0)]))
+      userBreakdownMap = new Map(allMatchingUsers.map((u) => [String(u._id), u.costBreakdown || {}]))
 
-    // Tier filtering (COACHING_HOT vs RECRUITER_READY)
-    if (tier && tier !== 'ALL') {
-      computedLeads = computedLeads.filter((lead) => lead.leadTier === tier)
+      let computedLeads = allMatchingUsers.map(calculateLeadMetrics)
+      if (tier && tier !== 'ALL') {
+        computedLeads = computedLeads.filter((lead) => lead.leadTier === tier)
+      }
+      computedLeads.sort((a, b) => {
+        if (sort === 'intent_desc') return (b.intentScore || 0) - (a.intentScore || 0)
+        if (sort === 'score_asc') return (a.overallScore || 0) - (b.overallScore || 0)
+        if (sort === 'score_desc') return (b.overallScore || 0) - (a.overallScore || 0)
+        if (sort === 'oldest') return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      })
+      total = computedLeads.length
+      paginatedLeads = computedLeads.slice((page - 1) * limit, page * limit)
     }
-
-    // Sorting
-    computedLeads.sort((a, b) => {
-      if (sort === 'intent_desc') {
-        return (b.intentScore || 0) - (a.intentScore || 0)
-      }
-      if (sort === 'score_asc') {
-        return (a.overallScore || 0) - (b.overallScore || 0)
-      }
-      if (sort === 'score_desc') {
-        return (b.overallScore || 0) - (a.overallScore || 0)
-      }
-      if (sort === 'oldest') {
-        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-      }
-      // default: newest
-      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    })
-
-    const total = computedLeads.length
-    const paginatedLeads = computedLeads.slice((page - 1) * limit, page * limit)
     const [{ totalMap: costMap, openrouterMap, breakdownMap }, fx] = await Promise.all([
       aggregateCostByUserIds(paginatedLeads.map((l) => l.id)),
       getEffectiveUsdToInrRate(),
@@ -367,7 +394,7 @@ export async function listLeads(req, res) {
 export async function getLeadStats(_req, res) {
   try {
     const users = await User.find({})
-      .select('email isVerified createdAt resumeName resumeData linkedinUrl answers aiReport resumeJson')
+      .select(LEAD_USER_SELECT)
       .lean()
 
     const computed = users.map(calculateLeadMetrics)
@@ -514,7 +541,7 @@ export async function deleteLead(req, res) {
 export async function exportLeadsCsv(req, res) {
   try {
     const users = await User.find({})
-      .select('email isVerified createdAt resumeName resumeData linkedinUrl answers aiReport resumeJson')
+      .select(LEAD_USER_SELECT)
       .lean()
 
     const leads = users.map(calculateLeadMetrics)
@@ -572,7 +599,7 @@ export async function exportLeadsCsv(req, res) {
 export async function getCandidateDossier(req, res) {
   try {
     const { id } = req.params
-    const user = await User.findById(id).lean()
+    const user = await User.findById(id).select('-resumeData').lean()
     if (!user) {
       return res.status(404).json({ success: false, message: 'Candidate not found.' })
     }
@@ -743,7 +770,57 @@ export async function getCandidateDossier(req, res) {
     })
 
     const ans = user.answers || {}
+    const rAns = aiReport.user_answers || {}
+    const fs = aiReport.funnel_stages || {}
     const f90 = (ans.funnel90d && typeof ans.funnel90d === 'object') ? ans.funnel90d : {}
+    const mergedAns = { ...rAns, ...ans }
+    const mergedF90 = { ...fs, ...f90 }
+
+    const questionnaireInputs = {
+      name: mergedAns.name || leadInfo.candidateName || null,
+      email: user.email || mergedAns.email || null,
+      phone: mergedAns.phone || leadInfo.phone || null,
+      targetRole: mergedAns.targetRole || leadInfo.targetRole || null,
+      experience: mergedAns.experience || mergedAns.yearsOfExperience || null,
+      location: mergedAns.location || null,
+      visaStatus: mergedAns.visa || mergedAns.visaStatus || mergedAns.workAuthorization || null,
+      linkedinUrl: user.linkedinUrl || mergedAns.linkedin || mergedAns.linkedinUrl || mergedAns['linkedin-url'] || null,
+      jdMatchPct: mergedAns.targetedMatchPct ?? mergedAns.jdMatchPct ?? null,
+      searchMethods: Array.isArray(mergedAns.searchMethods) ? mergedAns.searchMethods : (mergedAns.searchMethods ? [mergedAns.searchMethods] : []),
+      externalHelp: mergedAns.externalHelp ?? null,
+      weeklyOutreach: mergedAns.outreach ?? mergedAns.outreachPerWeek ?? mergedAns.weeklyOutreach ?? null,
+      monthlyReferrals: mergedAns.referralsMonth ?? mergedAns.referralsPerMonth ?? mergedAns.monthlyReferrals ?? null,
+      applications90d: mergedF90.applications90d ?? mergedAns.applications90d ?? mergedAns.apps30d ?? null,
+      screens90d: mergedF90.recruiterScreens ?? mergedF90.screens ?? mergedF90.screens90d ?? mergedAns.recruiterScreens ?? mergedAns.screens90d ?? null,
+      assessments90d: mergedF90.assessments ?? mergedF90.assessments90d ?? mergedAns.assessments ?? mergedAns.assessments90d ?? null,
+      aiScreens90d: mergedF90.aiInterviews ?? mergedF90.aiScreens90d ?? mergedAns.aiInterviews ?? mergedAns.aiScreens90d ?? null,
+      liveTechnicals90d: mergedF90.technicalRounds ?? mergedF90.technicals ?? mergedF90.liveTechnicals90d ?? mergedAns.technicalRounds ?? null,
+      finalRounds90d: mergedF90.finalRounds ?? mergedF90.finals ?? mergedF90.finalRounds90d ?? mergedAns.finalRounds ?? null,
+      offers90d: mergedF90.offers ?? mergedF90.offers90d ?? mergedAns.offers ?? null,
+      offerStatus: mergedF90.joiningStatus ?? mergedAns.offerStatus ?? null,
+      biggestChallenge: mergedAns.biggestChallenge ?? null,
+      alreadyTried: Array.isArray(mergedAns.alreadyTried) ? mergedAns.alreadyTried : (mergedAns.alreadyTried ? [mergedAns.alreadyTried] : []),
+      mainFrustration: mergedAns.frustration ?? mergedAns.mainFrustration ?? null,
+      dropOffStage: mergedAns.DropOffStage ?? mergedAns.dropOffStage ?? null,
+    }
+
+    const rj = user.resumeJson || aiReport.resume_json || {}
+    const sem = user.semanticProfile || aiReport.semanticProfile || {}
+    const expList = Array.isArray(rj.experiences) ? rj.experiences : (Array.isArray(rj.experience) ? rj.experience : [])
+    const extractedProfile = {
+      location: rj.contact?.location || rj.candidate?.contact?.location || rj.location || mergedAns.location || null,
+      totalExperienceYears: rj.totalExperienceYears ?? sem.totalExperienceYears ?? null,
+      inferredSpecialization: aiReport.effectiveSpecialization || aiReport.inferredSpecialization || rj.inferredSpecialization || null,
+      currentTitle: expList[0]?.role || expList[0]?.title || rj.targetRole || rj.target_role || null,
+      companies: expList.map((e) => e?.company || e?.employer).filter(Boolean),
+      education: Array.isArray(rj.education) ? rj.education : [],
+      topSkills: Array.isArray(rj.top_skills) && rj.top_skills.length > 0
+        ? rj.top_skills
+        : (Array.isArray(rj.flatSkills) ? rj.flatSkills.slice(0, 15) : []),
+      detectedPhase: aiReport.detectedPhase || aiReport.phase || aiReport.funnel_phase_90d || aiReport.primary_bottleneck?.phase || null,
+      primaryBottleneck: aiReport.primary_bottleneck || aiReport.primaryBottleneck || null,
+      targetFitVerdict: aiReport.targetFitVerdict || null,
+    }
     const questionnaireAnswers = {
       setupAndProfile: {
         fullName: ans.name || leadInfo.candidateName || null,
@@ -792,6 +869,8 @@ export async function getCandidateDossier(req, res) {
       lead: leadWithCost,
       candidate: leadWithCost,
       questionnaireAnswers,
+      questionnaireInputs,
+      extractedProfile,
       costUsd,
       aiCostUsd: costUsd,
       openrouterCostUsd,
@@ -823,7 +902,7 @@ export async function getCandidateDossier(req, res) {
         missing: (keywordAlignment.allMissing?.length > 0 ? keywordAlignment.allMissing : leadInfo.topMissingSkills) || [],
       },
       pitches: leadInfo.pitches,
-      hasOriginalResume: Boolean(user.resumeData),
+      hasOriginalResume: Boolean(user.resumeName),
       resumeFileName: user.resumeName || 'resume.pdf',
     })
   } catch (err) {

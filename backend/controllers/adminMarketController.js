@@ -24,6 +24,8 @@ import { filterJdsByDomainRelevance } from '../integrations/apify/apifyJdScraper
 import { normalizeCanonicalSkill } from '../agents/resume/market/llmJdSkillAnalyzer.js'
 import { isConcreteTechSkill, BANNED_CROSS_DOMAIN_JUNK, sanitizeSkillToken } from '../agents/resume/market/dynamicSkillExtractor.js'
 import { getSchedulerTelemetry } from '../jobs/marketJd/marketAutoScheduler.js'
+import { computeMarketSkillTier } from '../agents/resume/market/keywordAlignment.js'
+import { rebalanceMarketProfileSkills } from '../agents/resume/market/marketProfileBuilder.js'
 
 /**
  * GET /api/admin/market-library
@@ -78,11 +80,16 @@ export async function getMarketBucketDetail(req, res) {
     }
 
     let activeVersion = null
+    const includeDescriptions = req.query?.includeDescriptions === 'true'
     if (bucket.activeVersion > 0) {
-      activeVersion = await JobMarketVersion.findOne({
+      let q = JobMarketVersion.findOne({
         bucketKey,
         version: bucket.activeVersion,
-      }).lean()
+      })
+      if (!includeDescriptions) {
+        q = q.select('-jobs.description -jobs.normalizedDescription -jobs.rawText')
+      }
+      activeVersion = await q.lean()
     }
 
     const history = await getMarketVersionHistory(bucketKey, 10)
@@ -96,47 +103,47 @@ export async function getMarketBucketDetail(req, res) {
     })
 
     const rawSkills = activeVersion?.marketProfile?.skills || []
-    const skills = rawSkills
-      .map((s) => {
-        const skillName = String(s.name || '').trim()
-        const needle = skillName.toLowerCase()
-        let jdMatchCount = 0
-        if (needle && totalJds > 0) {
-          for (const jc of jobTextCache) {
-            if (jc.skillSet.has(needle) || jc.text.includes(needle)) {
-              jdMatchCount += 1
-            }
+    const effectiveTotalForRebalance = totalJds > 0 ? totalJds : Number(activeVersion?.marketProfile?.sampleSize || 100)
+    const rebalanced = rebalanceMarketProfileSkills(rawSkills, effectiveTotalForRebalance)
+    const skills = rebalanced.map((s) => {
+      const skillName = s.name
+      const needle = skillName.toLowerCase()
+      let jdMatchCount = 0
+      if (needle && totalJds > 0) {
+        for (const jc of jobTextCache) {
+          if (jc.skillSet.has(needle) || jc.text.includes(needle)) {
+            jdMatchCount += 1
           }
-        } else {
-          jdMatchCount = s.count || s.frequency || 0
         }
+      } else {
+        jdMatchCount = s.count || 0
+      }
 
-        const isOverridden = Boolean(s.isCustomWeight || s.isPinned)
-        const computedWeight = totalJds > 0
-          ? Math.min(100, Math.round((jdMatchCount / totalJds) * 100))
-          : (typeof s.percentage === 'number' ? s.percentage : 0)
-        const weight = isOverridden
-          ? Math.min(100, Math.max(0, Number(s.percentage ?? computedWeight)))
-          : computedWeight
+      const isOverridden = Boolean(s.isCustomWeight || s.isPinned)
+      const computedWeight = totalJds > 0
+        ? Math.min(100, Math.round((jdMatchCount / totalJds) * 100))
+        : (typeof s.percentage === 'number' ? s.percentage : 0)
+      const weight = isOverridden
+        ? Math.min(100, Math.max(0, Number(s.percentage ?? computedWeight)))
+        : computedWeight
 
-        const cat = s.category === 'core' || s.category === 'bonus'
-          ? s.category
-          : (s.isCore || s.priority === 'HIGH' || weight >= 50 ? 'core' : 'bonus')
+      const effectiveCount = totalJds > 0 ? jdMatchCount : Math.round((weight / 100) * effectiveTotalForRebalance)
+      const cat = computeMarketSkillTier(effectiveCount, effectiveTotalForRebalance, null, true)
 
-        return {
-          skill: skillName,
-          name: skillName,
-          category: cat,
-          jdMatchCount,
-          totalJds,
-          weight,
-          percentage: weight,
-          count: jdMatchCount,
-          isCustomWeight: isOverridden,
-          priority: s.priority || (cat === 'core' ? 'HIGH' : 'LOW'),
-        }
-      })
-      .sort((a, b) => b.weight - a.weight || b.jdMatchCount - a.jdMatchCount)
+      return {
+        skill: skillName,
+        name: skillName,
+        category: cat,
+        tier: cat,
+        jdMatchCount,
+        totalJds,
+        weight,
+        percentage: weight,
+        count: jdMatchCount,
+        isCustomWeight: isOverridden,
+        priority: cat === 'Core' ? 'HIGH' : (cat === 'Supporting' ? 'MEDIUM' : 'LOW'),
+      }
+    }).sort((a, b) => b.weight - a.weight || b.jdMatchCount - a.jdMatchCount)
 
     const jds = (activeVersion?.jobs || []).map((j) => ({
       _id: String(j._id),
@@ -263,9 +270,13 @@ export async function getBucketSkillsTaxonomy(req, res) {
     const versionDoc = await JobMarketVersion.findOne({
       bucketKey,
       version: bucket.activeVersion,
-    }).lean()
+    })
+      .select('bucketKey version marketProfile.skills marketProfile.sampleSize')
+      .lean()
 
-    const skills = versionDoc?.marketProfile?.skills || []
+    const rawSkills = versionDoc?.marketProfile?.skills || []
+    const sampleSize = versionDoc?.marketProfile?.sampleSize || versionDoc?.jobs?.length || 0
+    const skills = rebalanceMarketProfileSkills(rawSkills, sampleSize)
     return res.status(200).json({
       success: true,
       bucketKey,
@@ -273,7 +284,7 @@ export async function getBucketSkillsTaxonomy(req, res) {
       specialization: bucket.specialization,
       experienceBucket: bucket.experienceBucket,
       version: bucket.activeVersion,
-      sampleSize: versionDoc?.marketProfile?.sampleSize || versionDoc?.jobs?.length || 0,
+      sampleSize,
       skills,
     })
   } catch (err) {
@@ -727,12 +738,18 @@ export async function updateBucketSkillsBulk(req, res) {
     const sampleSize = versionDoc.marketProfile.sampleSize || 15
 
     if (Array.isArray(req.body?.skills)) {
+      const normTier = (rawCat) => {
+        const c = String(rawCat || '').toLowerCase()
+        if (c === 'bonus') return 'Bonus'
+        if (c === 'supporting') return 'Supporting'
+        return 'Core'
+      }
       versionDoc.marketProfile.skills = req.body.skills
         .filter((s) => s && (s.skill || s.name))
         .map((s) => {
           const name = String(s.skill || s.name).trim()
           const weight = Math.min(100, Math.max(1, Number(s.weight ?? s.percentage ?? 50)))
-          const cat = s.category === 'bonus' ? 'bonus' : 'core'
+          const cat = normTier(s.category)
           const count = Math.round((weight / 100) * sampleSize)
           return {
             name,
@@ -741,8 +758,8 @@ export async function updateBucketSkillsBulk(req, res) {
             frequency: count,
             percentage: weight,
             frequencyRatio: Math.round((weight / 100) * 100) / 100,
-            priority: cat === 'core' ? 'HIGH' : 'LOW',
-            isCore: cat === 'core',
+            priority: cat === 'Core' ? 'HIGH' : (cat === 'Supporting' ? 'MEDIUM' : 'LOW'),
+            isCore: cat === 'Core',
             isCustomWeight: true,
           }
         })
@@ -757,7 +774,8 @@ export async function updateBucketSkillsBulk(req, res) {
         versionDoc.marketProfile.skills = cur.filter((s) => s.name?.toLowerCase() !== skillName.toLowerCase())
       } else {
         const weight = Math.min(100, Math.max(1, Number(req.body?.weight ?? req.body?.percentage ?? 50)))
-        const cat = req.body?.category === 'bonus' ? 'bonus' : 'core'
+        const rawCat = String(req.body?.category || '').toLowerCase()
+        const cat = rawCat === 'bonus' ? 'Bonus' : (rawCat === 'supporting' ? 'Supporting' : 'Core')
         const count = Math.round((weight / 100) * sampleSize)
         const entry = {
           name: skillName,
@@ -766,8 +784,8 @@ export async function updateBucketSkillsBulk(req, res) {
           frequency: count,
           percentage: weight,
           frequencyRatio: Math.round((weight / 100) * 100) / 100,
-          priority: cat === 'core' ? 'HIGH' : 'LOW',
-          isCore: cat === 'core',
+          priority: cat === 'Core' ? 'HIGH' : (cat === 'Supporting' ? 'MEDIUM' : 'LOW'),
+          isCore: cat === 'Core',
         }
         const idx = cur.findIndex((s) => s.name?.toLowerCase() === skillName.toLowerCase())
         if (idx >= 0) cur[idx] = entry
@@ -811,6 +829,51 @@ export async function deleteBucketJd(req, res) {
     return res.status(200).json({ success: true, remainingJds: versionDoc.jobs.length })
   } catch (err) {
     console.error('[AdminMarket] deleteBucketJd error:', err)
+    return res.status(500).json({ success: false, message: err.message })
+  }
+}
+
+export async function rebalanceBucketTiers(req, res) {
+  try {
+    const { bucketKey } = req.params
+    const bucket = await JobMarketBucket.findOne({ bucketKey }).lean()
+    if (!bucket || bucket.activeVersion === 0) {
+      return res.status(404).json({ success: false, message: 'Active bucket version not found.' })
+    }
+    const versionDoc = await JobMarketVersion.findOne({ bucketKey, version: bucket.activeVersion })
+    if (!versionDoc) {
+      return res.status(404).json({ success: false, message: 'JobMarketVersion not found.' })
+    }
+    const jobs = versionDoc.jobs || []
+    const totalJds = jobs.length || Number(versionDoc.marketProfile?.sampleSize || 0)
+    const rawSkills = versionDoc.marketProfile?.skills || []
+    const rebalanced = rebalanceMarketProfileSkills(rawSkills, totalJds)
+
+    versionDoc.marketProfile = {
+      ...(versionDoc.marketProfile || { bucketKey }),
+      sampleSize: totalJds,
+      skills: rebalanced,
+    }
+    versionDoc.markModified('marketProfile')
+    await versionDoc.save()
+
+    const tierCounts = rebalanced.reduce(
+      (acc, s) => {
+        acc[s.category] = (acc[s.category] || 0) + 1
+        return acc
+      },
+      { Core: 0, Supporting: 0, Bonus: 0 }
+    )
+
+    return res.status(200).json({
+      success: true,
+      bucketKey,
+      totalJds,
+      tierCounts,
+      skills: rebalanced,
+    })
+  } catch (err) {
+    console.error('[AdminMarket] rebalanceBucketTiers error:', err)
     return res.status(500).json({ success: false, message: err.message })
   }
 }

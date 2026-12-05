@@ -331,10 +331,11 @@ CRITICAL INSTRUCTION: Tailor the Professional Summary Rewrite and Bullet Rewrite
   const currentTitle = currentExp.role || currentExp.title || resolvedTargetRole || 'Professional'
   const currentCompany = currentExp.company || currentExp.employer || 'Recent Organization'
   const candidateName = state.canonicalResume?.candidate?.name || state.canonicalResume?.candidate_name || state.candidateSnapshot?.name || 'Candidate'
+  // YOE Single Source of Truth: always derive from parsed canonicalResume.totalExperienceYears first
+  const parsedYoeNum = Number(state.canonicalResume?.totalExperienceYears)
   const yearsOfExperience =
+    (Number.isFinite(parsedYoeNum) && parsedYoeNum > 0 ? `${Math.floor(parsedYoeNum)}+ years` : null) ||
     state.canonicalResume?.years_of_experience ||
-    (state.canonicalResume?.totalExperienceYears ? `${Math.floor(state.canonicalResume.totalExperienceYears)}+ years` : null) ||
-    state.candidateSnapshot?.yearsOfExperience ||
     '5+ years'
 
   let missingKeywords = state.keywordAlignment?.missingFromResume || state.keywordAlignment?.missingKeywords || []

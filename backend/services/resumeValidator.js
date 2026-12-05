@@ -405,67 +405,133 @@ export const cleanPlaceholderClause = cleanPlaceholderGraceful
  */
 export function buildRewriteLookup(tailoredBullets = []) {
   const idMap = new Map()
-  const exactMap = new Map()
-  const prefixMap = new Map()
+  const entriesByLoose = new Map()
 
-  const normalizePrefix = (str, len = 35) => {
-    if (!str) return ''
-    return String(str)
-      .toLowerCase()
+  const normSpaces = (str) =>
+    String(str || '')
+      .replace(/[\u00A0\u202F\u2007]/g, ' ')
+      .replace(/[\u2010\u2011\u2012\u2013\u2014]/g, '-')
+      .replace(/[\u2018\u2019]/g, "'")
+      .replace(/[\u201C\u201D]/g, '"')
       .replace(/^([•\-\*\u2022\u25e6\u2043\u2219]|\*(?!\*))\s*/, '')
       .replace(/\s+/g, ' ')
       .trim()
-      .slice(0, len)
+
+  const normLoose = (str) =>
+    normSpaces(str)
+      .toLowerCase()
+      .replace(/[.,;:!?]+$/g, '')
+      .trim()
+
+  const getBulletIdVariants = (rawId) => {
+    if (!rawId) return []
+    const s = String(rawId).trim()
+    const variants = new Set([s, s.toLowerCase()])
+    const m = s.match(/^(exp|experience|proj|projects)_(\d+)_b(\d+)$/i)
+    if (m) {
+      const sec = m[1].toLowerCase()
+      const rawIdx1 = m[2]
+      const rawIdx2 = m[3]
+      const isExp = sec.startsWith('exp')
+      const shortSec = isExp ? 'exp' : 'proj'
+      const longSec = isExp ? 'experience' : 'projects'
+      // Keep padded (1-indexed: exp_001_b02) and unpadded (0-indexed: experience_1_b2) strictly separate!
+      variants.add(`${shortSec}_${rawIdx1}_b${rawIdx2}`)
+      variants.add(`${longSec}_${rawIdx1}_b${rawIdx2}`)
+    }
+    return Array.from(variants)
+  }
+
+  const companyMatches = (entryCompany, targetCompany) => {
+    const ec = normLoose(entryCompany)
+    const tc = normLoose(targetCompany)
+    if (!ec || !tc) return true
+    return ec === tc || ec.includes(tc) || tc.includes(ec)
   }
 
   if (Array.isArray(tailoredBullets)) {
-    tailoredBullets.forEach((item) => {
+    tailoredBullets.forEach((item, idx) => {
       if (!item) return
       const id = item.bulletId || item.id
       const origText = item.originalText || item.text || item.original || item.bullet || ''
       const rawRewrite =
+        item.rewritten ||
+        item.rewrittenText ||
+        item.readyToUseRewrite ||
         item.rewriteOption ||
         item.rewrite ||
         item.suggestedRewrite ||
-        item.rewrittenText ||
-        item.readyToUseRewrite ||
         (item.originalText && item.text !== item.originalText ? item.text : null)
 
       if (!rawRewrite || typeof rawRewrite !== 'string') return
 
-      const cleanRw = cleanPlaceholderClause(rawRewrite)
+      const cleanRw = cleanPlaceholderClause(normSpaces(rawRewrite))
       if (!cleanRw) return
 
       const hadPlaceholder = PLACEHOLDER_REGEX.test(rawRewrite)
-      const entry = { text: cleanRw, hadPlaceholder, raw: rawRewrite }
+      const inferredSection = item.section || (id && /^proj/i.test(String(id)) ? 'projects' : (id && /^exp/i.test(String(id)) ? 'experience' : ''))
+      const entry = {
+        _uid: id ? `id:${String(id)}` : `idx:${idx}`,
+        text: cleanRw,
+        normRw: normLoose(cleanRw),
+        hadPlaceholder,
+        raw: rawRewrite,
+        section: inferredSection,
+        company: String(item.company || '').trim(),
+        addedMetrics: Array.isArray(item.addedMetrics) ? item.addedMetrics : [],
+      }
 
       if (id) {
-        idMap.set(String(id), entry)
+        for (const v of getBulletIdVariants(id)) {
+          if (!idMap.has(v)) idMap.set(v, entry)
+        }
       }
       if (origText && typeof origText === 'string') {
-        const normExact = origText.toLowerCase().trim()
-        exactMap.set(normExact, entry)
-        const pfx = normalizePrefix(origText, 35)
-        if (pfx.length >= 10) {
-          prefixMap.set(pfx, entry)
+        const loose = normLoose(origText)
+        if (loose.length >= 20) {
+          const list = entriesByLoose.get(loose) || []
+          list.push(entry)
+          entriesByLoose.set(loose, list)
         }
       }
     })
   }
 
+  const usedRewriteIds = new Set()
+  const usedRewrittenTexts = new Set()
+
+  const tryClaim = (entry) => {
+    if (!entry) return null
+    if (usedRewriteIds.has(entry._uid)) return null
+    if (entry.normRw && usedRewrittenTexts.has(entry.normRw)) return null
+    usedRewriteIds.add(entry._uid)
+    if (entry.normRw) usedRewrittenTexts.add(entry.normRw)
+    return entry
+  }
+
   return {
-    findRewrite(bulletId, rawText) {
-      if (bulletId && idMap.has(String(bulletId))) {
-        return idMap.get(String(bulletId))
+    findRewrite(bulletIds, rawText, { section = '', company = '' } = {}) {
+      const ids = Array.isArray(bulletIds) ? bulletIds : [bulletIds]
+      for (const bid of ids) {
+        if (!bid) continue
+        for (const v of getBulletIdVariants(bid)) {
+          const hit = idMap.get(v)
+          if (hit && (!section || !hit.section || hit.section === section)) {
+            const claimed = tryClaim(hit)
+            if (claimed) return claimed
+          }
+        }
       }
       if (rawText && typeof rawText === 'string') {
-        const normExact = rawText.toLowerCase().trim()
-        if (exactMap.has(normExact)) {
-          return exactMap.get(normExact)
-        }
-        const pfx = normalizePrefix(rawText, 35)
-        if (pfx.length >= 10 && prefixMap.has(pfx)) {
-          return prefixMap.get(pfx)
+        const loose = normLoose(rawText)
+        if (loose.length >= 20 && entriesByLoose.has(loose)) {
+          const candidates = entriesByLoose.get(loose)
+          for (const hit of candidates) {
+            if (section && hit.section && hit.section !== section) continue
+            if (!companyMatches(hit.company, company)) continue
+            const claimed = tryClaim(hit)
+            if (claimed) return claimed
+          }
         }
       }
       return null
@@ -744,14 +810,18 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
 
   // 5. Contact & Location Sanitization
   if (sanitized.contact) {
-    let loc = String(sanitized.contact.location || '').replace(SENTINEL_DEBUG, '').trim()
-    const looksLikePlace = /^[\p{L} .'-]+(?:,\s*[\p{L} .'-]{2,})?$|^[\p{L}]{2,}$/u.test(loc)
+    let loc = extractLocation(
+      sanitized.contact.location || sanitized.location || sanitized.candidate?.contact?.location || sanitized.candidate?.location || ''
+    ).replace(SENTINEL_DEBUG, '').trim()
+    const looksLikePlace = /^[\p{L}\d .'-]+(?:,\s*[\p{L}\d .'-]{2,}){0,2}$/u.test(loc)
     const rawSkillsArr = Array.isArray(sanitized.skills) ? sanitized.skills : Object.values(sanitized.skills || {}).flat()
     const skillSet = new Set(rawSkillsArr.map((s) => (typeof s === 'string' ? s.toLowerCase() : (s?.name || '').toLowerCase())))
 
-    if (!looksLikePlace || loc.split(/,\s*/).some((p) => skillSet.has(p.toLowerCase()))) {
+    if (loc && (!looksLikePlace || loc.split(/,\s*/).some((p) => skillSet.has(p.toLowerCase())))) {
       warnings.push({ type: 'invalid_location', location: loc, message: `Invalid location removed: "${loc}"` })
       sanitized.contact.location = ''
+    } else if (loc) {
+      sanitized.contact.location = loc
     }
     if (sanitized.contact.email) sanitized.contact.email = sanitized.contact.email.replace(SENTINEL_DEBUG, '').trim()
     if (sanitized.contact.linkedin) {
@@ -815,10 +885,14 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
     const isCurrent = exp.isCurrent === true || /present|current|now/i.test(exp.endDate || '') || /present|current|now/i.test(exp.dates || '') || /present|current|now/i.test(exp.duration || '')
 
     const cleanBullets = []
-    ;(exp.bullets || []).forEach((b) => {
+    ;(exp.bullets || []).forEach((b, bIdx) => {
       const origText = typeof b === 'string' ? b : b?.text || ''
-      const bId = (typeof b === 'object' && b?.id) ? b.id : `exp_${pad(expIdx + 1, 3)}_b01`
-      const rewriteEntry = rewriteLookup.findRewrite(bId, origText)
+      const bId = (typeof b === 'object' && b?.id) ? b.id : `experience_${expIdx}_b${bIdx}`
+      const rewriteEntry = rewriteLookup.findRewrite(
+        [bId, `experience_${expIdx}_b${bIdx}`, `exp_${pad(expIdx + 1, 3)}_b${pad(bIdx + 1, 2)}`],
+        origText,
+        { section: 'experience', company }
+      )
       let candidateText = origText
 
       if (rewriteEntry) {
@@ -843,8 +917,9 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
         }
       }
 
-      // Truth Check: Strict Number Integrity
-      const fabricated = findNumberViolations(origText, candidateText)
+      // Truth Check: Strict Number Integrity (allow LLM-calibrated addedMetrics)
+      const allowedBaseline = [origText, ...(rewriteEntry?.addedMetrics || [])].join(' ')
+      const fabricated = findNumberViolations(allowedBaseline, candidateText)
       if (fabricated.length > 0) {
         warnings.push({
           type: 'number_violation',
@@ -909,29 +984,19 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
         }
       }
 
-      // Method/Tooling clause injection for verified keywords not yet in a bullet
-      for (const item of verifiedKeywordsToInject) {
-        if (item.injectedInBullet) continue
-        const { keyword, kwLow, aliases } = item
-        const hasDomainOverlap = aliases.some((al) => candidateText.toLowerCase().includes(al))
-        if (hasDomainOverlap && !candidateText.toLowerCase().includes(kwLow)) {
-          const res = injectKeywordNaturally(candidateText, keyword)
-          if (res.injected) {
-            candidateText = res.text
-            appliedKeywords.push({ keyword, location: `Method/Tooling clause in ${bId}` })
-            item.injectedInBullet = true
-            break
-          }
-        }
-      }
+      // Disabled naive trailing ", and <Keyword>." stuffing — rely on natural sentence-level weaving from fullResumeRewrite.js
 
       // Run Grammar & Legacy Phrase Normalization
       candidateText = repairGrammar(candidateText)
 
-      // Leaked Header Check: discard only pure company/location header lines
+      // Leaked Header Check: discard only if BOTH original and candidate are pure company/location headers
       if (isLeakedHeader(candidateText)) {
-        warnings.push({ type: 'leaked_header', bullet: candidateText, bulletId: bId })
-        return
+        if (!isLeakedHeader(origText) && origText.trim().length >= 15) {
+          candidateText = repairGrammar(origText)
+        } else {
+          warnings.push({ type: 'leaked_header', bullet: candidateText, bulletId: bId })
+          return
+        }
       }
 
       // Weak opener check: NEVER drop bullet! Emit warning and KEEP the bullet.
@@ -939,16 +1004,19 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
         warnings.push({ type: 'weak_opener', bullet: candidateText, bulletId: bId })
       }
 
-      // Enforce active present tense on the opening verb of every bullet for current roles
+      // Enforce active present tense on opening verb ONLY if bullet does not already contain past-tense verbs
       if (isCurrent && candidateText) {
         const m = candidateText.match(/^([•\-*▪–—\s]*)([A-Za-z]+)\b(.*)$/s)
         if (m) {
           const prefix = m[1]
           const firstWord = m[2]
           const rest = m[3]
-          const presentWord = toPresentTense(firstWord)
-          if (presentWord && presentWord.toLowerCase() !== firstWord.toLowerCase()) {
-            candidateText = `${prefix}${presentWord}${rest}`
+          const hasPastVerbInRest = /\b(?:coordinated|validated|analyzed|delivered|implemented|designed|developed|managed|automated|conducted|documented|defined|streamlined|leveraged|created|supported|reviewed|prepared|tracked|collaborated|partnered|built|led|drove|optimized|established|spearheaded|consolidated|audited|facilitated)\b/i.test(rest)
+          if (!hasPastVerbInRest) {
+            const presentWord = toPresentTense(firstWord)
+            if (presentWord && presentWord.toLowerCase() !== firstWord.toLowerCase()) {
+              candidateText = `${prefix}${presentWord}${rest}`
+            }
           }
         }
       }
@@ -987,10 +1055,14 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
     }
 
     const cleanBullets = []
-    ;(p.bullets || []).forEach((pb) => {
+    ;(p.bullets || []).forEach((pb, pbIdx) => {
       const origText = typeof pb === 'string' ? pb : pb?.text || ''
-      const pbId = (typeof pb === 'object' && pb?.id) ? pb.id : `proj_${pad(pIdx + 1, 3)}_b01`
-      const rewriteEntry = rewriteLookup.findRewrite(pbId, origText)
+      const pbId = (typeof pb === 'object' && pb?.id) ? pb.id : `projects_${pIdx}_b${pbIdx}`
+      const rewriteEntry = rewriteLookup.findRewrite(
+        [pbId, `projects_${pIdx}_b${pbIdx}`, `proj_${pad(pIdx + 1, 3)}_b${pad(pbIdx + 1, 2)}`],
+        origText,
+        { section: 'projects', company: title }
+      )
       let candidateText = origText
 
       if (rewriteEntry) {
@@ -1010,8 +1082,9 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
         }
       }
 
-      // Check Number Integrity on project rewrites
-      const fabricated = findNumberViolations(origText, candidateText)
+      // Check Number Integrity on project rewrites (allow LLM-calibrated addedMetrics)
+      const allowedProjBaseline = [origText, ...(rewriteEntry?.addedMetrics || [])].join(' ')
+      const fabricated = findNumberViolations(allowedProjBaseline, candidateText)
       if (fabricated.length > 0) {
         warnings.push({
           type: 'number_violation',
@@ -1071,7 +1144,10 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
 
   // 11. Certifications
   sanitized.certifications = (sanitized.certifications || [])
-    .map((c) => String(c).replace(SENTINEL_DEBUG, '').trim())
+    .map((c) => {
+      const raw = typeof c === 'string' ? c : (c?.name || c?.title || '')
+      return String(raw).replace(SENTINEL_DEBUG, '').trim()
+    })
     .filter((c) => c && c.length >= 2 && !SENTINEL_ONLY.test(c))
 
   return {

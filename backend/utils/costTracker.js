@@ -260,6 +260,7 @@ export class CostTracker {
     costInr = 0,
     costSource = 'unknown',
     costError = null,
+    latencyMs = null,
   }) {
     if (mongoose.connection?.readyState !== 1) return
     const resolvedUserId = this._resolveUserId(userId, runId)
@@ -278,6 +279,7 @@ export class CostTracker {
       costInr,
       costSource,
       costError,
+      latencyMs: typeof latencyMs === 'number' && Number.isFinite(latencyMs) ? Math.round(latencyMs) : null,
     }).catch((err) => {
       console.warn('[CostTracker] Failed to write LlmCallLog:', err.message)
     })
@@ -420,6 +422,7 @@ export class CostTracker {
     directCost = null,
     costSource = null,
     costError = null,
+    latencyMs = null,
   } = {}) {
     try {
       const store = this.als.getStore()
@@ -481,6 +484,7 @@ export class CostTracker {
         costInr,
         costSource: source,
         costError: costError || null,
+        latencyMs,
       })
 
       return {

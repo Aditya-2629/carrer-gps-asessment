@@ -14,8 +14,49 @@
 import { extractSkillsFromJd, extractResponsibilitiesFromJd, extractSenioritySignalsFromJd } from './jdNormalizer.js'
 import { dynamicClusterizer } from './dynamicCompetencyClusterizer.js'
 import { normalizeCanonicalSkill } from './llmJdSkillAnalyzer.js'
+import { canonicalizeExtractedSkill, isConcreteTechSkill } from './dynamicSkillExtractor.js'
+import { computeMarketSkillTier } from './keywordAlignment.js'
 
 export const MARKET_PROFILE_VERSION = 'market-profile-v1'
+
+export function rebalanceMarketProfileSkills(rawSkills = [], totalJds = 0) {
+  const merged = new Map()
+  for (const s of (Array.isArray(rawSkills) ? rawSkills : [])) {
+    const rawName = typeof s === 'string' ? s : (s?.name || s?.skill || s?.tool || '')
+    const canon = canonicalizeExtractedSkill(normalizeCanonicalSkill(rawName) || rawName)
+    if (!canon || !isConcreteTechSkill(canon)) continue
+    const key = canon.toLowerCase()
+    const count = typeof s === 'object' ? Number(s?.count ?? s?.frequency ?? s?.jdMatchCount ?? 1) : 1
+    const existing = merged.get(key)
+    if (existing) {
+      existing.count = Math.max(existing.count, count)
+      existing.frequency = existing.count
+    } else {
+      merged.set(key, {
+        ...(typeof s === 'object' ? s : {}),
+        name: canon,
+        skill: canon,
+        count,
+        frequency: count,
+      })
+    }
+  }
+  const effectiveTotal = Math.max(1, Number(totalJds || 0))
+  return Array.from(merged.values())
+    .map((item) => {
+      const pct = totalJds > 0 ? Math.min(100, Math.round((item.count / effectiveTotal) * 100)) : Number(item.percentage ?? 0)
+      const category = computeMarketSkillTier(item.count, totalJds > 0 ? totalJds : 100, null, true)
+      return {
+        ...item,
+        percentage: pct,
+        frequencyRatio: totalJds > 0 ? Number((item.count / effectiveTotal).toFixed(2)) : (item.frequencyRatio ?? 0),
+        category,
+        tier: category,
+        priority: category === 'Core' ? 'HIGH' : (category === 'Supporting' ? 'MEDIUM' : 'LOW'),
+      }
+    })
+    .sort((a, b) => b.count - a.count || b.percentage - a.percentage)
+}
 
 /**
  * Builds a deterministic aggregated market profile from an array of normalized JDs.
@@ -70,10 +111,10 @@ export function buildMarketProfile(bucketKeyOrJobs, jobsOrOptions = []) {
       ? job.skills
       : extractSkillsFromJd(job.normalizedDescription || job.description || '')
 
-    // Normalize each skill to its canonical name before deduplicating in Set
+    // Normalize & canonicalize each skill before deduplicating in Set so 1 JD never counts twice
     const normalizedSkills = rawSkills
-      .map((s) => normalizeCanonicalSkill(s) || s)
-      .filter((s) => s && typeof s === 'string' && s.trim().length >= 2)
+      .map((s) => canonicalizeExtractedSkill(normalizeCanonicalSkill(s) || s))
+      .filter((s) => s && typeof s === 'string' && s.trim().length >= 2 && isConcreteTechSkill(s))
 
     const uniqueJobSkills = new Set(normalizedSkills)
 
@@ -108,13 +149,21 @@ export function buildMarketProfile(bucketKeyOrJobs, jobsOrOptions = []) {
     })
   })
 
-  // Format skills with frequency and frequencyRatio
+  // Format skills with frequency, percentage, and auto-tiered category (Core / Supporting / Bonus)
   const skills = Array.from(skillCounts.entries())
-    .map(([name, frequency]) => ({
-      name,
-      frequency,
-      frequencyRatio: Number((frequency / sampleSize).toFixed(2)),
-    }))
+    .map(([name, frequency]) => {
+      const percentage = Math.min(100, Math.round((frequency / sampleSize) * 100))
+      const category = computeMarketSkillTier(frequency, sampleSize, null, true)
+      return {
+        name,
+        frequency,
+        count: frequency,
+        percentage,
+        frequencyRatio: Number((frequency / sampleSize).toFixed(2)),
+        category,
+        tier: category,
+      }
+    })
     .sort((a, b) => b.frequency - a.frequency)
 
   // Format responsibilities

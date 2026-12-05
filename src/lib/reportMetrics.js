@@ -53,6 +53,57 @@ export function resolveOverallScore(reportData) {
   return resolveFourPillars(reportData).overallScore
 }
 
+/**
+ * Resolves the top up to 3 strategic priorities consistently across Web and PDF.
+ */
+export function resolveTopPriorities(reportData) {
+  const candidates = [
+    reportData?.top_priorities,
+    reportData?.priorityActions,
+    reportData?.priority_actions,
+    reportData?.top_actions,
+    reportData?.action_plan?.priorityActions,
+    reportData?.dynamic_action_plan?.priorityActions,
+    reportData?.resume_agent?.priorityActions,
+  ]
+  const raw = candidates.find((arr) => Array.isArray(arr) && arr.length > 0) || []
+  return raw
+    .filter(Boolean)
+    .slice(0, 3)
+    .map((item, idx) => {
+      if (typeof item === 'string') {
+        return {
+          priority: idx + 1,
+          title: item,
+          action: '',
+          why: 'High-impact priority from your career assessment.',
+          reason: 'High-impact priority from your career assessment.',
+          expectedDirection: 'Improves recruiter conversion and interview velocity.',
+          targetSection: 'resume-ai',
+          impact: idx === 0 ? 'Highest Impact' : 'High Impact',
+        }
+      }
+      const title = item.title || item.name || item.headline || 'Strategic Priority'
+      const action = typeof item.action === 'string'
+        ? item.action
+        : (item.action?.description || item.action?.text || item.whatToDo || item.recommendation || '')
+      const reason = item.reason || item.why || item.whyItMatters || item.diagnosis || 'High-impact priority from your career assessment.'
+      return {
+        ...item,
+        priority: item.priority || idx + 1,
+        title,
+        action,
+        why: item.why || reason,
+        reason,
+        whatToDo: item.whatToDo || action,
+        whyItMatters: item.whyItMatters || reason,
+        expectedDirection: item.expectedDirection || item.impact || 'Improves recruiter conversion and interview velocity.',
+        targetSection: item.targetSection || 'resume-ai',
+        impact: idx === 0 ? 'Highest Impact' : 'High Impact',
+      }
+    })
+}
+
 export function getCareerHealthAxes(reportData) {
   const pillars = resolveFourPillars(reportData)
   const overall = pillars.overallScore
@@ -66,7 +117,17 @@ export function getCareerHealthAxes(reportData) {
 
   const impactScore = Math.round(grades.impact?.score ?? rawScores?.impactAndMetrics ?? Math.round((pillars.resume25 / 25) * 88))
   const atsScore = Math.round(grades.ats_readability?.score ?? rawScores?.atsCompatibility ?? 88)
-  const marketScore = Math.round(rawScores?.marketAlignment ?? 76)
+  const kaMarket =
+    reportData?.keywordAlignment?.marketMatchPct ??
+    reportData?.resume_agent?.keywordAlignment?.marketMatchPct ??
+    reportData?.resume_agent?.keywordAlignment?.matchPercent ??
+    reportData?.resume_agent?.keywordAlignment?.matchPercentage
+  const resolvedMarket = (typeof kaMarket === 'number' && kaMarket > 0)
+    ? kaMarket
+    : (typeof rawScores?.marketAlignment === 'number' && rawScores.marketAlignment > 5
+        ? rawScores.marketAlignment
+        : (kaMarket ?? rawScores?.marketAlignment ?? 76))
+  const marketScore = Math.round(resolvedMarket)
   const positioningScore = Math.round(grades.positioning?.score ?? Math.round((pillars.linkedin25 / 25) * 92))
   const outreachScore = Math.round(reportData?.scores?.outreach?.score ?? Math.round((pillars.outbound25 / 25) * 100))
   const interviewScore = Math.round(reportData?.scores?.interview?.score ?? Math.round((pillars.interview25 / 25) * 100))

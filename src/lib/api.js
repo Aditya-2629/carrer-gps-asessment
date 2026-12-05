@@ -6,9 +6,18 @@ import { getResumeFileFromStorage } from './resumeStorage.js'
 import { sanitizeFormData } from '../store/useAppStore.js'
 
 // Reads VITE_API_URL from environment at build time.
-// In development: falls back to localhost:5000
-// In production (Render): set VITE_API_URL = https://your-backend.onrender.com/api
-const API_BASE = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) || 'http://localhost:5000/api'
+// In development on localhost: falls back to http://localhost:5000/api
+// In production: falls back to /api (same-origin) unless VITE_API_URL is set.
+export function getApiBaseUrl() {
+  const envUrl = typeof import.meta !== 'undefined' ? import.meta.env?.VITE_API_URL : ''
+  if (envUrl) return String(envUrl).replace(/\/+$/, '')
+  if (typeof window !== 'undefined' && window.location.hostname === 'localhost') {
+    return 'http://localhost:5000/api'
+  }
+  return '/api'
+}
+
+const API_BASE = getApiBaseUrl()
 
 const client = axios.create({
   baseURL: API_BASE,
@@ -569,6 +578,19 @@ export function normalizeReportData(data) {
     longApplyPct: data.longApplyPct ?? data.funnel_diagnosis?.longApplyPct ?? null,
     easyApplyTrap: data.easyApplyTrap ?? data.funnel_diagnosis?.easyApplyTrap ?? null,
     writingQualityAudit: data.writingQualityAudit ?? data.dashboard?.writingQualityAudit ?? data.resume_agent?.writingQualityAudit ?? data.resume_agent?.dashboard?.writingQualityAudit ?? null,
+    bulletRewrites: Array.isArray(data.bulletRewrites) ? data.bulletRewrites : (Array.isArray(data.bullet_rewrites) ? data.bullet_rewrites : (data.resume_agent?.dashboard?.bulletAudit ?? data.resume_agent?.bulletRewrites ?? null)),
+    summaryOptimization: data.summaryOptimization ?? data.resume_agent?.summaryOptimization ?? data.resume_agent?.dashboard?.summaryOptimization ?? null,
+    humanRecruiterDiagnosis: Array.isArray(data.humanRecruiterDiagnosis)
+      ? data.humanRecruiterDiagnosis
+      : (Array.isArray(data.resume_agent?.humanRecruiterDiagnosis)
+          ? data.resume_agent.humanRecruiterDiagnosis
+          : (Array.isArray(data.resume_agent?.dashboard?.humanRecruiterDiagnosis)
+              ? data.resume_agent.dashboard.humanRecruiterDiagnosis
+              : null)),
+    straightTalkReasons: Array.isArray(data.straightTalkReasons) ? data.straightTalkReasons : (Array.isArray(data.straight_talk_reasons) ? data.straight_talk_reasons : null),
+    targetFitVerdict: (data.targetFitVerdict && typeof data.targetFitVerdict === 'object') ? data.targetFitVerdict : null,
+    seniorityToneAudit: (data.seniorityToneAudit && typeof data.seniorityToneAudit === 'object') ? data.seniorityToneAudit : null,
+    whatToTrim: Array.isArray(data.whatToTrim) ? data.whatToTrim : [],
   }
 }
 
