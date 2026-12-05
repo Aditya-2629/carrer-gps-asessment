@@ -558,10 +558,52 @@ export function normalizeAtlasShapes(report, answers = {}) {
 
   if (Array.isArray(report.risk_heatmap)) {
     report.risk_heatmap = {
-      overall_risk_level: 'MODERATE',
-      categories: report.risk_heatmap
+      overall_risk_level: report.risk_heatmap.length > 0 ? 'Medium' : 'Low',
+      dimensions: report.risk_heatmap,
     }
   }
+
+  // Normalize optional recruiter positioning & trim fields (safe null/[] defaults)
+  const rawFit = report.targetFitVerdict || report.target_fit_verdict || null
+  if (rawFit && typeof rawFit === 'object' && rawFit.summary) {
+    const validFits = new Set(['strong_fit', 'bridge_needed', 'pivot_stretch'])
+    const fitLevel = validFits.has(rawFit.fitLevel) ? rawFit.fitLevel : 'bridge_needed'
+    report.targetFitVerdict = {
+      fitLevel,
+      summary: String(rawFit.summary).trim(),
+      bridgeRoles: Array.isArray(rawFit.bridgeRoles)
+        ? rawFit.bridgeRoles.map((r) => String(r || '').trim()).filter(Boolean).slice(0, 2)
+        : [],
+    }
+  } else {
+    report.targetFitVerdict = null
+  }
+
+  const rawTone = report.seniorityToneAudit || report.seniority_tone_audit || null
+  if (rawTone && typeof rawTone === 'object' && rawTone.summary) {
+    const validTones = new Set(['aligned', 'under_leveled', 'over_claimed'])
+    const toneMatch = validTones.has(rawTone.toneMatch) ? rawTone.toneMatch : 'aligned'
+    report.seniorityToneAudit = {
+      toneMatch,
+      summary: String(rawTone.summary).trim(),
+      weakOwnershipExamples: Array.isArray(rawTone.weakOwnershipExamples)
+        ? rawTone.weakOwnershipExamples
+            .filter((ex) => ex && typeof ex === 'object' && ex.quote && ex.issue)
+            .slice(0, 4)
+            .map((ex) => ({ quote: String(ex.quote).trim(), issue: String(ex.issue).trim() }))
+        : [],
+    }
+  } else {
+    report.seniorityToneAudit = null
+  }
+
+  const rawTrim = report.whatToTrim || report.what_to_trim || []
+  report.whatToTrim = Array.isArray(rawTrim)
+    ? rawTrim
+        .filter((t) => t && typeof t === 'object' && t.item && t.reason)
+        .slice(0, 3)
+        .map((t) => ({ item: String(t.item).trim(), reason: String(t.reason).trim() }))
+    : []
 
   return report
 }
@@ -1443,13 +1485,19 @@ export async function generateReportBundle(params = {}, options = {}) {
 
   // 10-Signal Straight-Talk Recruiter Verdict (top 3 real-world reasons)
   try {
+    const allDiscrepancies = [
+      ...(Array.isArray(report.discrepancies) ? report.discrepancies : []),
+      ...(Array.isArray(report.consistency_audit?.discrepancies) ? report.consistency_audit.discrepancies : []),
+      ...(Array.isArray(report.linkedin_agent?.discrepancies) ? report.linkedin_agent.discrepancies : []),
+      ...(Array.isArray(report.linkedin_agent?.crossAudit?.discrepancies) ? report.linkedin_agent.crossAudit.discrepancies : []),
+    ]
     report.straightTalkReasons = buildStraightTalkVerdict({
       answers,
       funnelDiagnosis: report.funnel_diagnosis || triage?.funnelDiagnosis || {},
       resumeJson: resumeJson || report.resume_json || {},
       keywordAlignment: { ...ka, marketMatchPct: computedMarketMatchPct },
       linkedinAudit: report.linkedin_agent || {},
-      discrepancies: report.discrepancies || report.consistency_audit?.discrepancies || [],
+      discrepancies: allDiscrepancies,
       scorecards: report.career_health_score,
     })
   } catch (_stErr) {

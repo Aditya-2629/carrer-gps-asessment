@@ -579,6 +579,9 @@ export function normalizeReportData(data) {
               ? data.resume_agent.dashboard.humanRecruiterDiagnosis
               : null)),
     straightTalkReasons: Array.isArray(data.straightTalkReasons) ? data.straightTalkReasons : (Array.isArray(data.straight_talk_reasons) ? data.straight_talk_reasons : null),
+    targetFitVerdict: (data.targetFitVerdict && typeof data.targetFitVerdict === 'object') ? data.targetFitVerdict : null,
+    seniorityToneAudit: (data.seniorityToneAudit && typeof data.seniorityToneAudit === 'object') ? data.seniorityToneAudit : null,
+    whatToTrim: Array.isArray(data.whatToTrim) ? data.whatToTrim : [],
   }
 }
 

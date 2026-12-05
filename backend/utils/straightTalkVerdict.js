@@ -199,20 +199,26 @@ export function buildStraightTalkVerdict({
     })
   }
 
-  // 7. linkedin_trust_gap (Medium)
+  // 7. linkedin_trust_gap (High when Resume vs LinkedIn contradictions exist, else Medium)
   if (discrepancyList.length > 0 || linkedinScore < 75 || isFeaturedEmpty || (connectionsCount !== null && connectionsCount < 300)) {
     const gapParts = []
-    if (discrepancyList.length > 0) gapParts.push('title or date mismatches against your resume')
+    if (discrepancyList.length > 0) {
+      const firstDisc = discrepancyList[0]
+      const discDetail = typeof firstDisc === 'string'
+        ? firstDisc
+        : (firstDisc?.title || firstDisc?.issue || firstDisc?.description || firstDisc?.detail || '')
+      gapParts.push(discDetail ? `Resume vs LinkedIn mismatch (${String(discDetail).slice(0, 90)})` : 'title or positioning contradictions between your Resume and LinkedIn')
+    }
     if (isFeaturedEmpty) gapParts.push('an empty Featured section')
     if (connectionsCount !== null && connectionsCount < 300) gapParts.push(`only ${connectionsCount} connections`)
     const gapText = gapParts.length > 0 ? gapParts.join(' and ') : 'weak profile positioning'
     signals.push({
       id: 'linkedin_trust_gap',
-      severity: 'medium',
-      title: 'LinkedIn Profile Creates Recruiter Doubt',
-      proofPill: `LinkedIn: ${linkedinScore}/100`,
+      severity: discrepancyList.length > 0 ? 'high' : 'medium',
+      title: discrepancyList.length > 0 ? 'Resume vs LinkedIn Positioning Contradiction' : 'LinkedIn Profile Creates Recruiter Doubt',
+      proofPill: discrepancyList.length > 0 ? `${discrepancyList.length} mismatch${discrepancyList.length > 1 ? 'es' : ''} · LinkedIn ${linkedinScore}/100` : `LinkedIn: ${linkedinScore}/100`,
       explanation: `Recruiters check LinkedIn before calling you back, and ${gapText} lowers trust right when they are deciding whether to reach out.`,
-      nextAction: `Match your LinkedIn titles and dates to your resume, add work samples to Featured, and grow your network.`,
+      nextAction: `Match your LinkedIn headline, titles, and dates to your resume, add work samples to Featured, and grow your network.`,
     })
   }
 

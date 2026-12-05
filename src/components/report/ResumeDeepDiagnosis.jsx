@@ -913,6 +913,95 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
         )
       })()}
 
+      {/* Recruiter Positioning & Trim Audit (Open-Domain Grounded Verdict) */}
+      {(() => {
+        const fitVerdict = propReportData?.targetFitVerdict || resumeAgent?.targetFitVerdict || null
+        const toneAudit = propReportData?.seniorityToneAudit || resumeAgent?.seniorityToneAudit || null
+        const trimItems = Array.isArray(propReportData?.whatToTrim) && propReportData.whatToTrim.length > 0
+          ? propReportData.whatToTrim
+          : (Array.isArray(resumeAgent?.whatToTrim) ? resumeAgent.whatToTrim : [])
+        if (!fitVerdict && !toneAudit && trimItems.length === 0) return null
+
+        const fitMeta = {
+          strong_fit: { label: 'Strong Fit', cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30' },
+          bridge_needed: { label: 'Bridge Needed', cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30' },
+          pivot_stretch: { label: 'Stretch Pivot', cls: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30' },
+        }
+        const activeFit = fitVerdict ? (fitMeta[fitVerdict.fitLevel] || fitMeta.bridge_needed) : null
+
+        return (
+          <div className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-2xl p-6 space-y-4 shadow-xs">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold text-[var(--primary)] uppercase tracking-wider flex items-center gap-2">
+                <Target size={16} weight="bold" /> Recruiter Positioning &amp; Trim Audit
+              </h3>
+              {activeFit && (
+                <span className={`text-[10px] font-semibold px-2.5 py-0.5 rounded-full border ${activeFit.cls}`}>
+                  {activeFit.label}
+                </span>
+              )}
+            </div>
+
+            {fitVerdict?.summary && (
+              <div className="space-y-2">
+                <p className="text-xs text-[var(--text-primary)] leading-relaxed">{fitVerdict.summary}</p>
+                {Array.isArray(fitVerdict.bridgeRoles) && fitVerdict.bridgeRoles.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-semibold text-[var(--text-muted)]">Bridge roles:</span>
+                    {fitVerdict.bridgeRoles.map((role, ri) => (
+                      <span key={ri} className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-[var(--surface-base)] border border-[var(--border-default)] text-[var(--text-secondary)]">
+                        {role}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {toneAudit?.summary && (
+              <div className="p-3.5 rounded-xl bg-[var(--surface-base)] border border-[var(--border-default)] space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-[var(--text-primary)]">Seniority Ownership Tone</span>
+                  <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-slate-500/10 text-[var(--text-secondary)] border border-[var(--border-default)]">
+                    {String(toneAudit.toneMatch || 'aligned').replace(/_/g, ' ')}
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{toneAudit.summary}</p>
+                {Array.isArray(toneAudit.weakOwnershipExamples) && toneAudit.weakOwnershipExamples.length > 0 && (
+                  <ul className="space-y-1.5 pt-1">
+                    {toneAudit.weakOwnershipExamples.map((ex, ei) => (
+                      <li key={ei} className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                        <span className="font-mono text-amber-600 dark:text-amber-400">&ldquo;{ex.quote}&rdquo;</span>
+                        {ex.issue ? <span> — {ex.issue}</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            {trimItems.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-[11px] font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                  <Scissors size={14} /> What to Trim / De-emphasize
+                </div>
+                <ul className="space-y-1.5">
+                  {trimItems.map((t, ti) => (
+                    <li key={ti} className="text-xs text-[var(--text-secondary)] leading-relaxed flex items-start gap-2">
+                      <span className="text-amber-500 font-bold shrink-0">•</span>
+                      <div>
+                        <strong className="text-[var(--text-primary)]">{t.item}</strong>
+                        {t.reason ? <span> — {t.reason}</span> : null}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )
+      })()}
+
 
 
 
