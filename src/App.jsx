@@ -1,12 +1,13 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, lazy, Suspense } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import useAppStore, { PHASES } from './store/useAppStore'
 import GatePhase from './components/gate/GatePhase'
 import AssessmentShell from './components/assessment/AssessmentShell'
 import AnalysisLoader from './components/loading/AnalysisLoader'
-import ReportDashboard from './components/report/ReportDashboard'
 import { GlobalToast } from './components/common/Toast'
 import { trackAnalytics } from './lib/analytics'
+
+const ReportDashboard = lazy(() => import('./components/report/ReportDashboard'))
 
 const phaseVariants = {
   initial: { opacity: 0 },
@@ -67,7 +68,9 @@ export default function App() {
       <>
         <GlobalToast />
         <div className="min-h-screen bg-[var(--surface-base)] text-[var(--text-primary)] relative transition-colors duration-150">
-          <ReportDashboard sharedReportId={sharedReportId} />
+          <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-[var(--surface-base)] text-[var(--text-secondary)] text-sm">Loading report...</div>}>
+            <ReportDashboard sharedReportId={sharedReportId} />
+          </Suspense>
         </div>
       </>
     )
@@ -110,7 +113,9 @@ export default function App() {
             )}
             {phase === PHASES.REPORT && (
               <motion.div key="report" {...phaseVariants}>
-                <ReportDashboard />
+                <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-[var(--surface-base)] text-[var(--text-secondary)] text-sm">Loading report...</div>}>
+                  <ReportDashboard />
+                </Suspense>
               </motion.div>
             )}
           </AnimatePresence>

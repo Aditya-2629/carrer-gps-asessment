@@ -5,6 +5,9 @@ if (typeof globalThis !== 'undefined' && !globalThis.Buffer) {
 }
 import useAppStore, { showToast } from '../store/useAppStore'
 import { getFriendlyErrorMessage } from './errorMessages'
+import { pdf } from '@react-pdf/renderer'
+import CareerReportPdf from '../components/pdf/CareerReportPdf.jsx'
+import { redactReportForTeaser } from '../../backend/utils/teaserRedactor.js'
 
 /**
  * downloadFullReport.js
@@ -74,38 +77,6 @@ export async function downloadFullVisualReport(
       .replace(/\s+/g, '_')
       .replace(/[^a-zA-Z0-9_-]/g, '')
     const fileName = `Career_GPS_Report_${safeName || 'Candidate'}.pdf`
-
-    // Dynamically load @react-pdf/renderer, CareerReportPdf, and the single-source-of-truth redactor
-    // Retry once if Vite dev server returns 504 (Outdated Optimize Dep) / chunk fetch mismatch.
-    const loadPdfModules = () =>
-      Promise.all([
-        import('@react-pdf/renderer'),
-        import('../components/pdf/CareerReportPdf.jsx'),
-        import('../../backend/utils/teaserRedactor.js'),
-      ])
-
-    let pdf, CareerReportPdf, redactReportForTeaser
-    try {
-      ;[{ pdf }, { default: CareerReportPdf }, { redactReportForTeaser }] = await loadPdfModules()
-    } catch (firstChunkErr) {
-      const msg = String(firstChunkErr?.message || '')
-      if (/dynamically imported module|outdated optimize dep|504|loading chunk|failed to fetch/i.test(msg)) {
-        await new Promise((r) => setTimeout(r, 350))
-        try {
-          ;[{ pdf }, { default: CareerReportPdf }, { redactReportForTeaser }] = await loadPdfModules()
-        } catch (retryErr) {
-          const tagged = new Error(`PDF engine failed to load: ${retryErr?.message || 'module load error'}`)
-          tagged.isLocalPdfError = true
-          tagged.cause = retryErr
-          throw tagged
-        }
-      } else {
-        const tagged = new Error(`PDF engine failed to load: ${msg || 'module load error'}`)
-        tagged.isLocalPdfError = true
-        tagged.cause = firstChunkErr
-        throw tagged
-      }
-    }
 
     // Single-pass redaction: if already server-redacted (__teaserRedacted === true), use as-is;
     // otherwise if isTeaserLocked is true, redact ONCE here.
