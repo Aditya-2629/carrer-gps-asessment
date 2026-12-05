@@ -1260,6 +1260,7 @@ export default function CareerReportPdf({ reportData = {} }) {
 
           {/* 3-Column Funnel Diagnosis Grid (tight wrap, 3 pointers each) */}
           {(() => {
+            const funnelDiag = reportData?.funnel_diagnosis || reportData?.funnelDiagnosis || {}
             const toThreePointers = (raw, fallbacks = []) => {
               const items = Array.isArray(raw)
                 ? raw.map((x) => safeStr(x)).filter(Boolean)
@@ -1269,17 +1270,17 @@ export default function CareerReportPdf({ reportData = {} }) {
                     .filter((s) => s.length > 4)
               const out = []
               for (const it of items) {
-                if (!out.includes(it) && out.length < 3) out.push(it)
+                if (it && !out.includes(it) && out.length < 3) out.push(it)
               }
               for (const fb of fallbacks) {
                 const cleanFb = safeStr(fb)
                 if (cleanFb && !out.includes(cleanFb) && out.length < 3) out.push(cleanFb)
               }
-              return out.slice(0, 3)
+              return out.filter(Boolean).slice(0, 3)
             }
 
             const stuckPointers = toThreePointers(
-              funnelDiagnosis?.stuckBullets,
+              funnelDiag?.stuckBullets,
               isPhase2Healthy
                 ? [
                     `${currentPhaseName} (${techPassRate}% tech pass vs 40% target).`,
@@ -1294,7 +1295,7 @@ export default function CareerReportPdf({ reportData = {} }) {
             )
 
             const whyPointers = toThreePointers(
-              funnelDiagnosis?.whyItHappensBullets ||
+              funnelDiag?.whyItHappensBullets ||
                 reportData?.recruiterVerdict ||
                 reportData?.sixSecondRecruiterVerdict ||
                 bottleneck.diagnosis,
@@ -1312,7 +1313,7 @@ export default function CareerReportPdf({ reportData = {} }) {
             )
 
             const fixPointers = toThreePointers(
-              funnelDiagnosis?.immediateFixBullets ||
+              funnelDiag?.immediateFixBullets ||
                 bottleneck.recoveryTarget ||
                 bottleneck.recommendedPivot,
               isPhase2Healthy
