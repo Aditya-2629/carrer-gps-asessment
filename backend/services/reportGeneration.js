@@ -1364,7 +1364,7 @@ export async function generateReportBundle(params = {}, options = {}) {
     : (Array.isArray(ka.missingMarketSkillsRanked) ? ka.missingMarketSkillsRanked.length : 0)
   const skillsOnlyCount = Array.isArray(ka.skillsOnlyUnverified) ? ka.skillsOnlyUnverified.length : 0
 
-  let computedMarketMatchPct = ka.marketMatchPct ?? triage?.deterministicScores?.marketAlignment ?? 70
+  let computedMarketMatchPct = ka.marketMatchPct ?? ka.coreAlignmentPct ?? ka.matchPercent ?? triage?.deterministicScores?.marketAlignment ?? 70
   if (provenCount + missingTargetCount > 0) {
     const rawPct = Math.round((provenCount / Math.max(1, provenCount + missingTargetCount)) * 100)
     const skillsOnlyPenalty = skillsOnlyCount > 5 ? Math.min(15, (skillsOnlyCount - 5) * 2) : 0
@@ -1372,6 +1372,9 @@ export async function generateReportBundle(params = {}, options = {}) {
     if (missingTargetCount > 0) {
       computedMarketMatchPct = Math.min(95, computedMarketMatchPct)
     }
+  }
+  if (ka && typeof ka === 'object') {
+    ka.marketMatchPct = computedMarketMatchPct
   }
 
   let resumeScore100 = Number(report.resume_agent?.dashboard?.score ?? triage?.deterministicScores?.overall ?? 72)
@@ -1385,12 +1388,18 @@ export async function generateReportBundle(params = {}, options = {}) {
   const liScore100 = Number(report.linkedin_agent?.score ?? 68)
   const linkedin25 = Math.max(0, Math.min(25, Math.round((liScore100 / 100) * 25)))
 
+  const appsCount = Number(funnelStages?.applications90d ?? funnelStages?.applications_count ?? 0)
+  const screensCount = Number(funnelStages?.recruiterScreens ?? funnelStages?.totalScreens ?? 0)
   const outRate = funnelStages?.rates?.appToScreenRate ?? 0
-  const outboundScore100 = outRate >= 5 ? 75 : Math.max(30, Math.round(outRate * 12))
+  const outboundScore100 = appsCount <= 0
+    ? Math.round(Math.min(72, Math.max(48, 42 + computedMarketMatchPct * 0.3)))
+    : (outRate >= 5 ? Math.min(92, 65 + Math.round(outRate * 2)) : Math.max(25, Math.round(outRate * 12)))
   const outbound25 = Math.max(0, Math.min(25, Math.round((outboundScore100 / 100) * 25)))
 
   const techRate = funnelStages?.rates?.screenToTechRate ?? 0
-  const interviewScore100 = techRate >= 40 ? 80 : Math.max(35, Math.round(techRate * 1.5))
+  const interviewScore100 = screensCount <= 0
+    ? Math.round(Math.min(76, Math.max(50, 45 + resumeScore100 * 0.3)))
+    : (techRate >= 40 ? Math.min(92, 70 + Math.round((techRate - 40) * 0.5)) : Math.max(30, Math.round(techRate * 1.5)))
   const interview25 = Math.max(0, Math.min(25, Math.round((interviewScore100 / 100) * 25)))
 
   const unifiedOverallScore = Math.max(0, Math.min(100, resume25 + linkedin25 + outbound25 + interview25))
@@ -1431,9 +1440,17 @@ export async function generateReportBundle(params = {}, options = {}) {
     report.straightTalkReasons = []
   }
 
-  // Save to user if available
+  // Save to user if available (trim redundant duplicate mirror keys on persisted aiReport)
   if (user) {
-    user.aiReport = report
+    const {
+      bullet_rewrites: _dropBr,
+      missingKeywords: _dropMk,
+      missingTargetKeywords: _dropMtk,
+      heroScore: _dropHs,
+      careerScore: _dropCs,
+      ...persistedReport
+    } = report
+    user.aiReport = persistedReport
     user.careerScore = report.career_health_score
     if (liveLinkedinData && !user.linkedinData) user.linkedinData = liveLinkedinData
     if (liveLinkedinPosts && !user.linkedinActivityData) user.linkedinActivityData = liveLinkedinPosts

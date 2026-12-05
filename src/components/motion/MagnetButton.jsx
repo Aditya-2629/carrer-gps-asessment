@@ -32,12 +32,18 @@ export default function MagnetButton({
     setPosition({ x: 0, y: 0 })
   }
 
-  const MotionComponent = as === 'a' ? motion.a : motion.button
+  const MotionComponent = as === 'a'
+    ? motion.a
+    : as === 'div'
+      ? motion.div
+      : as === 'span'
+        ? motion.span
+        : motion.button
 
   return (
     <MotionComponent
       ref={ref}
-      href={href}
+      href={as === 'a' ? href : undefined}
       type={as === 'button' ? type : undefined}
       onClick={onClick}
       onMouseMove={handleMouseMove}

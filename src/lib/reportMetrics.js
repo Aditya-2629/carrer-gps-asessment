@@ -66,7 +66,17 @@ export function getCareerHealthAxes(reportData) {
 
   const impactScore = Math.round(grades.impact?.score ?? rawScores?.impactAndMetrics ?? Math.round((pillars.resume25 / 25) * 88))
   const atsScore = Math.round(grades.ats_readability?.score ?? rawScores?.atsCompatibility ?? 88)
-  const marketScore = Math.round(rawScores?.marketAlignment ?? 76)
+  const kaMarket =
+    reportData?.keywordAlignment?.marketMatchPct ??
+    reportData?.resume_agent?.keywordAlignment?.marketMatchPct ??
+    reportData?.resume_agent?.keywordAlignment?.matchPercent ??
+    reportData?.resume_agent?.keywordAlignment?.matchPercentage
+  const resolvedMarket = (typeof kaMarket === 'number' && kaMarket > 0)
+    ? kaMarket
+    : (typeof rawScores?.marketAlignment === 'number' && rawScores.marketAlignment > 5
+        ? rawScores.marketAlignment
+        : (kaMarket ?? rawScores?.marketAlignment ?? 76))
+  const marketScore = Math.round(resolvedMarket)
   const positioningScore = Math.round(grades.positioning?.score ?? Math.round((pillars.linkedin25 / 25) * 92))
   const outreachScore = Math.round(reportData?.scores?.outreach?.score ?? Math.round((pillars.outbound25 / 25) * 100))
   const interviewScore = Math.round(reportData?.scores?.interview?.score ?? Math.round((pillars.interview25 / 25) * 100))
