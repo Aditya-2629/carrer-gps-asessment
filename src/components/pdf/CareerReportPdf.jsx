@@ -68,6 +68,30 @@ function formatNum(num) {
   return n.toLocaleString('en-US')
 }
 
+function toPdfPointers(candidates = [], fallbackText = '', extraFallbacks = []) {
+  const out = []
+  const pushClean = (val) => {
+    const s = safeStr(val)
+    if (s && s.length > 3 && !out.includes(s) && out.length < 3) out.push(s)
+  }
+  for (const cand of candidates) {
+    if (Array.isArray(cand)) {
+      for (const item of cand) pushClean(item)
+    }
+  }
+  if (out.length < 3 && fallbackText) {
+    const split = safeStr(fallbackText)
+      .split(/(?<=[.!?])\s+|\s*;\s*|\n+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 4)
+    for (const part of split) pushClean(part)
+  }
+  for (const fb of extraFallbacks) {
+    pushClean(fb)
+  }
+  return out.filter(Boolean).slice(0, 3)
+}
+
 function isTrueQuantifiedPdf(text) {
   if (!text || typeof text !== 'string') return false
   const clean = text
@@ -1679,33 +1703,42 @@ export default function CareerReportPdf({ reportData = {} }) {
         </View>
 
         {/* Top 3 Strategic Priorities */}
-        <View style={styles.grid3} wrap={false}>
-          {priorityActions.map((pa, idx) => (
-            <View key={idx} style={styles.col3}>
-              <View style={styles.card}>
-                <View style={[styles.rowBetween, { marginBottom: 2 }]}>
-                  <Text style={{ fontSize: 7, fontFamily: 'Helvetica-Bold', color: '#15803D' }}>
-                    PRIORITY 0{pa.priority || idx + 1}
-                  </Text>
-                  <Text style={styles.tagNeutral}>PHASE 1</Text>
+        <View style={[styles.grid3, { alignItems: 'flex-start' }]} wrap={false}>
+          {priorityActions.filter(Boolean).map((pa, idx) => {
+            const paPointers = toPdfPointers(
+              [pa.steps, pa.actionSteps, pa.bullets, pa.actions],
+              pa.whatToDo || pa.action || pa.description,
+              [pa.whyItMatters, pa.successMetric ? `Target: ${pa.successMetric}` : '']
+            )
+            return (
+              <View key={idx} style={styles.col3}>
+                <View style={styles.card}>
+                  <View style={[styles.rowBetween, { marginBottom: 2 }]}>
+                    <Text style={{ fontSize: 7, fontFamily: 'Helvetica-Bold', color: '#15803D' }}>
+                      PRIORITY 0{pa.priority || idx + 1}
+                    </Text>
+                    <Text style={styles.tagNeutral}>PHASE 1</Text>
+                  </View>
+                  {pa?.locked ? (
+                    <Text style={{ fontSize: 7, color: '#64748B', fontStyle: 'italic' }}>
+                      Locked - Book Free 1:1 Strategy Call to Unlock
+                    </Text>
+                  ) : (
+                    <View>
+                      <Text style={{ fontSize: 8, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginBottom: 3 }}>
+                        {safeStr(pa.title)}
+                      </Text>
+                      {paPointers.map((pt, pIdx) => (
+                        <Text key={pIdx} style={{ fontSize: 6.6, color: '#334155', lineHeight: 1.28, marginBottom: pIdx < paPointers.length - 1 ? 2 : 0 }}>
+                          • {pt}
+                        </Text>
+                      ))}
+                    </View>
+                  )}
                 </View>
-                {pa?.locked ? (
-                  <Text style={{ fontSize: 7, color: '#64748B', fontStyle: 'italic' }}>
-                    Locked - Book Free 1:1 Strategy Call to Unlock
-                  </Text>
-                ) : (
-                  <>
-                    <Text style={{ fontSize: 8, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginBottom: 2 }}>
-                      {safeStr(pa.title)}
-                    </Text>
-                    <Text style={{ fontSize: 7, color: '#334155', lineHeight: 1.25 }}>
-                      {safeStr(pa.action || pa.description)}
-                    </Text>
-                  </>
-                )}
               </View>
-            </View>
-          ))}
+            )
+          })}
         </View>
 
         <View style={styles.sectionTitleRow} minPresenceAhead={90} wrap={false}>
@@ -1722,34 +1755,48 @@ export default function CareerReportPdf({ reportData = {} }) {
               </Text>
             </View>
           ) : (
-            sevenDayTasks.map((t, idx) => (
-            <View key={idx} style={styles.dayCard} wrap={false}>
-              <View style={styles.rowBetween}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, flex: 1, paddingRight: 6 }}>
-                  <Text style={{ fontSize: 6.8, fontFamily: 'Helvetica-Bold', color: '#15803D', backgroundColor: '#F0FDF4', paddingHorizontal: 4, paddingVertical: 1, borderRadius: 2 }}>
-                    DAY {t.day || idx + 1}
-                  </Text>
-                  <Text style={{ fontSize: 8, fontFamily: 'Helvetica-Bold', color: '#0F172A' }}>
-                    {safeStr(t.title)}
-                  </Text>
+            sevenDayTasks.filter(Boolean).map((t, idx) => {
+              const dayPointers = toPdfPointers(
+                [t.tasks, t.steps, t.actionItems, t.bullets, t.actions],
+                t.action,
+                [
+                  t.deliverable ? `Deliverable: ${t.deliverable}` : '',
+                  t.metricTarget ? `Target: ${t.metricTarget}` : '',
+                ]
+              )
+              return (
+                <View key={idx} style={styles.dayCard} wrap={false}>
+                  <View style={styles.rowBetween}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, flex: 1, paddingRight: 6 }}>
+                      <Text style={{ fontSize: 6.8, fontFamily: 'Helvetica-Bold', color: '#15803D', backgroundColor: '#F0FDF4', paddingHorizontal: 4, paddingVertical: 1, borderRadius: 2 }}>
+                        DAY {t.day || idx + 1}
+                      </Text>
+                      <Text style={{ fontSize: 8, fontFamily: 'Helvetica-Bold', color: '#0F172A' }}>
+                        {safeStr(t.title)}
+                      </Text>
+                    </View>
+                    {t.metricTarget ? (
+                      <Text style={{ fontSize: 6.5, fontFamily: 'Helvetica-Bold', color: '#16A34A', backgroundColor: '#DCFCE7', paddingHorizontal: 4, paddingVertical: 1, borderRadius: 2 }}>
+                        {safeStr(t.metricTarget)}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <View style={{ marginTop: 2 }}>
+                    {dayPointers.map((pt, pIdx) => (
+                      <Text key={pIdx} style={{ fontSize: 6.9, color: '#334155', lineHeight: 1.28, marginBottom: pIdx < dayPointers.length - 1 ? 1.5 : 0 }}>
+                        • {pt}
+                      </Text>
+                    ))}
+                  </View>
+                  {t.deliverable ? (
+                    <Text style={{ fontSize: 6.6, color: '#64748B', marginTop: 2 }}>
+                      <Text style={{ fontFamily: 'Helvetica-Bold', color: '#475569' }}>Deliverable: </Text>
+                      {safeStr(t.deliverable)}
+                    </Text>
+                  ) : null}
                 </View>
-                {t.metricTarget && (
-                  <Text style={{ fontSize: 6.5, fontFamily: 'Helvetica-Bold', color: '#16A34A', backgroundColor: '#DCFCE7', paddingHorizontal: 4, paddingVertical: 1, borderRadius: 2 }}>
-                    {safeStr(t.metricTarget)}
-                  </Text>
-                )}
-              </View>
-              <Text style={{ fontSize: 7.3, color: '#334155', lineHeight: 1.25 }}>
-                {safeStr(t.action)}
-              </Text>
-              {t.deliverable && (
-                <Text style={{ fontSize: 6.8, color: '#64748B' }}>
-                  <Text style={{ fontFamily: 'Helvetica-Bold', color: '#475569' }}>Deliverable: </Text>
-                  {safeStr(t.deliverable)}
-                </Text>
-              )}
-            </View>
-          ))
+              )
+            })
           )}
         </View>
 
@@ -1759,49 +1806,63 @@ export default function CareerReportPdf({ reportData = {} }) {
         </View>
 
         {/* 30/60/90 Connected Horizontal SVG Timeline */}
-        <View style={styles.card} wrap={false}>
-          <Svg width="480" height="26" viewBox="0 0 480 26">
-            <Line x1={116} y1={13} x2={204} y2={13} stroke="#BBF7D0" strokeWidth={2} />
-            <Line x1={276} y1={13} x2={364} y2={13} stroke="#CBD5E1" strokeWidth={2} />
+        <View style={styles.card}>
+          <View wrap={false}>
+            <Svg width="480" height="26" viewBox="0 0 480 26">
+              <Line x1={116} y1={13} x2={204} y2={13} stroke="#BBF7D0" strokeWidth={2} />
+              <Line x1={276} y1={13} x2={364} y2={13} stroke="#CBD5E1" strokeWidth={2} />
 
-            <Rect x={44} y={2} width={72} height={20} rx={10} fill="#F0FDF4" stroke="#15803D" strokeWidth={1.5} />
-            <Text x={80} y={15} fontSize={7.5} textAnchor="middle" fill="#15803D">30 DAYS</Text>
+              <Rect x={44} y={2} width={72} height={20} rx={10} fill="#F0FDF4" stroke="#15803D" strokeWidth={1.5} />
+              <Text x={80} y={15} fontSize={7.5} textAnchor="middle" fill="#15803D">30 DAYS</Text>
 
-            <Rect x={204} y={2} width={72} height={20} rx={10} fill="#F8FAFC" stroke="#94A3B8" strokeWidth={1} />
-            <Text x={240} y={15} fontSize={7.5} textAnchor="middle" fill="#0F172A">60 DAYS</Text>
+              <Rect x={204} y={2} width={72} height={20} rx={10} fill="#F8FAFC" stroke="#94A3B8" strokeWidth={1} />
+              <Text x={240} y={15} fontSize={7.5} textAnchor="middle" fill="#0F172A">60 DAYS</Text>
 
-            <Rect x={364} y={2} width={72} height={20} rx={10} fill="#F8FAFC" stroke="#94A3B8" strokeWidth={1} />
-            <Text x={400} y={15} fontSize={7.5} textAnchor="middle" fill="#0F172A">90 DAYS</Text>
-          </Svg>
+              <Rect x={364} y={2} width={72} height={20} rx={10} fill="#F8FAFC" stroke="#94A3B8" strokeWidth={1} />
+              <Text x={400} y={15} fontSize={7.5} textAnchor="middle" fill="#0F172A">90 DAYS</Text>
+            </Svg>
+          </View>
 
           {/* 3 Milestone Detail Cards */}
-          <View style={[styles.grid3, { marginTop: 4, marginBottom: 0 }]}>
-            {milestonePathway.map((p, idx) => (
-              <View key={idx} style={styles.col3}>
-                <View style={styles.milestoneCard}>
-                  {p?.locked ? (
-                    <Text style={{ fontSize: 7, color: '#64748B', fontStyle: 'italic' }}>
-                      {safeStr(p.lockedReason, 'Locked - Book Free 1:1 Call to Unlock')}
-                    </Text>
-                  ) : (
-                    <>
-                      <Text style={{ fontSize: 7.8, fontFamily: 'Helvetica-Bold', color: '#0F172A' }}>
-                        {safeStr(p.stage)}
+          <View style={[styles.grid3, { marginTop: 4, marginBottom: 0, alignItems: 'flex-start' }]} wrap={false}>
+            {milestonePathway.filter(Boolean).map((p, idx) => {
+              const mPointers = toPdfPointers(
+                [p.deliverables, p.steps, p.actions, p.bullets],
+                p.goal || p.plan,
+                [
+                  p.deliverable ? `Deliverable: ${p.deliverable}` : '',
+                  p.successSignal ? `Target: ${p.successSignal}` : '',
+                ]
+              )
+              return (
+                <View key={idx} style={styles.col3}>
+                  <View style={styles.milestoneCard}>
+                    {p?.locked ? (
+                      <Text style={{ fontSize: 7, color: '#64748B', fontStyle: 'italic' }}>
+                        {safeStr(p.lockedReason, 'Locked - Book Free 1:1 Call to Unlock')}
                       </Text>
-                      <Text style={{ fontSize: 6.8, color: '#475569', lineHeight: 1.25 }}>
-                        {safeStr(p.goal)}
-                      </Text>
-                      <View style={{ borderTopWidth: 1, borderTopColor: '#E2E8F0', paddingTop: 2 }}>
-                        <Text style={{ fontSize: 6.5, color: '#64748B' }}>
-                          <Text style={{ fontFamily: 'Helvetica-Bold' }}>Target: </Text>
-                          {safeStr(p.successSignal || p.deliverable)}
+                    ) : (
+                      <View>
+                        <Text style={{ fontSize: 7.8, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginBottom: 3 }}>
+                          {safeStr(p.stage)}
                         </Text>
+                        {mPointers.map((pt, pIdx) => (
+                          <Text key={pIdx} style={{ fontSize: 6.5, color: '#475569', lineHeight: 1.25, marginBottom: pIdx < mPointers.length - 1 ? 2 : 0 }}>
+                            • {pt}
+                          </Text>
+                        ))}
+                        <View style={{ borderTopWidth: 1, borderTopColor: '#E2E8F0', paddingTop: 2, marginTop: 3 }}>
+                          <Text style={{ fontSize: 6.5, color: '#64748B' }}>
+                            <Text style={{ fontFamily: 'Helvetica-Bold' }}>Target: </Text>
+                            {safeStr(p.successSignal || p.deliverable)}
+                          </Text>
+                        </View>
                       </View>
-                    </>
-                  )}
+                    )}
+                  </View>
                 </View>
-              </View>
-            ))}
+              )
+            })}
           </View>
         </View>
 
