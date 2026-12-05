@@ -9,13 +9,13 @@
  */
 
 import { extractSkillsFromJd } from './jdNormalizer.js'
-import { getMarketDemandedSkills } from './marketSkillDemandRegistry.js'
+import { getMarketDemandedSkills, buildDomainSkillsFromJobs } from './marketSkillDemandRegistry.js'
 import { isConcreteTechSkill } from './dynamicSkillExtractor.js'
 import { inferRoleFromKeywordFrequency } from '../resumeAgent.normalizer.js'
 import { evaluateCandidateClusters } from './competencyClusters.js'
 import JobMarketVersion from '../../../models/JobMarketVersion.js'
 import { ensurePriorityMarketBucket } from './marketJdRetriever.js'
-import { resolveMarketBucket, normalizeRoleTaxonomy, mapYearsToBucket } from './marketBucketResolver.js'
+import { resolveMarketBucket, normalizeRoleTaxonomy, mapYearsToBucket, detectCandidateDomainSlug } from './marketBucketResolver.js'
 
 const DOMAIN_COMPETENCY_SKILL_REGEX = /\b(?:brd|frd|uat|hipaa|edi(?:\s*837|\s*835)?|medicaid|medicare|icd-?10|as-is|to-be|root-cause|traceability|requirements?\s+gathering|process\s+mapping|gap\s+analysis|user\s+stor(?:y|ies)|acceptance\s+criteria)\b/i
 
@@ -808,6 +808,7 @@ export function computeKeywordAlignment({
   targetJobDescription = '',
   targetRole = '',
   marketProfile = null,
+  detectedDomain = '',
 }) {
   // 1. Gather Candidate Text Corpi including project tech headers & summaries
   const expItems = canonicalResume?.experience || canonicalResume?.experiences || canonicalResume?.work_experience || []
@@ -959,6 +960,89 @@ export function computeKeywordAlignment({
           totalJds: totalRealJds,
           category: tier,
         })
+      }
+    }
+
+    // Domain-Scoped Skill Prioritization & Cross-Domain Exclusion
+    const candidateDomain = (detectedDomain && detectedDomain !== 'general' ? String(detectedDomain).toLowerCase().trim() : '')
+      || detectCandidateDomainSlug(canonicalResume, roleName, fullResumeText)
+
+    if (!isJdProvided && candidateDomain && candidateDomain !== 'general') {
+      const UNIVERSAL_ROLE_TOOLS = new Set([
+        'sql', 'python', 'power bi', 'tableau', 'excel', 'etl', 'etl / elt', 'git',
+        'aws', 'azure', 'gcp', 'docker', 'jira', 'agile', 'scrum', 'confluence',
+        'data visualization', 'data modeling', 'data warehousing', 'reporting', 'kpi',
+      ])
+
+      const domainSkillsMap = (marketProfile.domainSkills && Object.keys(marketProfile.domainSkills).length > 0)
+        ? marketProfile.domainSkills
+        : (Array.isArray(marketProfile.jobs) && marketProfile.jobs.length > 0
+            ? buildDomainSkillsFromJobs(marketProfile.jobs)
+            : null)
+
+      if (domainSkillsMap) {
+        const primaryDomainBySkill = new Map()
+        for (const [dom, list] of Object.entries(domainSkillsMap)) {
+          if (dom === 'general' || !Array.isArray(list)) continue
+          for (const entry of list) {
+            const skName = canonicalizeSkillName(entry?.name || '')
+            const skLow = skName.toLowerCase()
+            if (!skLow) continue
+            const cnt = Number(entry?.jdCount || entry?.count || 1)
+            const prev = primaryDomainBySkill.get(skLow)
+            if (!prev || cnt > prev.jdCount) {
+              primaryDomainBySkill.set(skLow, { domain: dom, jdCount: cnt })
+            }
+          }
+        }
+
+        const candDomainList = Array.isArray(domainSkillsMap[candidateDomain]) ? domainSkillsMap[candidateDomain] : []
+        const inCandDomainSet = new Set(
+          candDomainList.map((e) => canonicalizeSkillName(e?.name || '').toLowerCase()).filter(Boolean)
+        )
+
+        // Prioritize / merge in-domain skills into marketSkillsMap
+        for (const entry of candDomainList) {
+          const skName = canonicalizeSkillName(entry?.name || '')
+          const skLow = skName.toLowerCase()
+          if (!skName || !isGenuineTechnicalSkill(skName) || MARKET_NOISE_SKILLS_RE.test(skName)) continue
+          const pct = Number(entry?.pct ?? entry?.percentage ?? 0)
+          const cnt = Number(entry?.jdCount ?? entry?.count ?? 1)
+          const cat = entry?.category || (pct >= 12 ? 'Core' : 'Supporting')
+          const existing = marketSkillsMap.get(skLow)
+          if (existing) {
+            existing.percentage = Math.max(existing.percentage ?? 0, pct)
+            existing.count = Math.max(existing.count ?? 0, cnt)
+            if (cat === 'Core') existing.category = 'Core'
+          } else {
+            marketSkillsMap.set(skLow, {
+              name: skName,
+              count: cnt,
+              frequency: cnt,
+              percentage: pct,
+              totalJds: totalRealJds,
+              category: cat,
+            })
+          }
+        }
+
+        // Strictly exclude skills whose primary domain belongs to an unrelated cluster
+        for (const [skLow] of Array.from(marketSkillsMap.entries())) {
+          if (UNIVERSAL_ROLE_TOOLS.has(skLow) || inCandDomainSet.has(skLow)) continue
+          const prim = primaryDomainBySkill.get(skLow)
+          if (prim && prim.domain !== 'general' && prim.domain !== candidateDomain) {
+            marketSkillsMap.delete(skLow)
+          }
+        }
+      }
+
+      // Hard safety guard against obvious cross-domain niche tools
+      if (candidateDomain === 'healthcare') {
+        for (const [skLow] of Array.from(marketSkillsMap.entries())) {
+          if (/^(?:workday|hris|seo|google\s+analytics|martech|ad\s+server|kyc|aml|sap\s+mm)$/i.test(skLow)) {
+            marketSkillsMap.delete(skLow)
+          }
+        }
       }
     }
 

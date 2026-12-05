@@ -26,6 +26,7 @@ import { processAndSelectTopJds } from '../../agents/resume/market/jdNormalizer.
 import { buildMarketProfile } from '../../agents/resume/market/marketProfileBuilder.js'
 import { analyzeJdBatchWithGemini, analyzeAndAggregateJdCorpus, pruneJdText, deduplicateJds } from '../../agents/resume/market/llmJdSkillAnalyzer.js'
 import { CONTROLLED_ROLES, parseBucketKey, formatSpecializationLabel } from '../../agents/resume/market/marketBucketResolver.js'
+import { buildDomainSkillsFromJobs } from '../../agents/resume/market/marketSkillDemandRegistry.js'
 import { ApifyClient } from 'apify-client'
 import { apifyKeyPool } from '../../utils/smartKeyPool.js'
 import { costTracker } from '../../utils/costTracker.js'
@@ -116,11 +117,29 @@ export async function executeBucketRefresh(bucketKey, options = {}) {
     }
 
     const analyzedJobs = analyzedCorpus.analyzedJobs || []
+    const mappedJobs = rawCandidates.map((j, idx) => {
+      const analyzed = analyzedJobs[idx] || {}
+      return {
+        title: typeof j.title === 'string' && j.title.trim() ? j.title.trim() : (j.title?.name || bucket.roleName || 'Job Opening'),
+        company: typeof j.company === 'string' && j.company.trim() ? j.company.trim() : (j.company?.name || 'Enterprise Employer'),
+        location: typeof j.location === 'string' && j.location.trim() ? j.location.trim() : (j.location?.name || 'United States'),
+        description: '',
+        normalizedDescription: '',
+        skills: analyzed.skills || [],
+        responsibilities: analyzed.responsibilities || [],
+        senioritySignals: analyzed.senioritySignals || [],
+        source: 'apify_harvestapi',
+        sourceUrl: j.url || null,
+        fingerprint: j.fingerprint || `${bucketKey}_v${nextVersion}_${idx}_${Date.now()}`,
+      }
+    })
+    const domainSkills = buildDomainSkillsFromJobs(mappedJobs)
 
     const freshMarketProfile = {
       bucketKey,
       sampleSize: analyzedCorpus.sampleSize || rawCandidates.length,
       skills: marketSkills,
+      domainSkills,
       totalAnalyzed: analyzedCorpus.totalAnalyzed || rawCandidates.length,
       topKeywords: marketSkills.slice(0, 20).map((s) => s.name),
       responsibilities: analyzedCorpus.responsibilities || [],
@@ -137,22 +156,7 @@ export async function executeBucketRefresh(bucketKey, options = {}) {
     await JobMarketVersion.create({
       bucketKey,
       version: nextVersion,
-      jobs: rawCandidates.map((j, idx) => {
-        const analyzed = analyzedJobs[idx] || {}
-        return {
-          title: typeof j.title === 'string' && j.title.trim() ? j.title.trim() : (j.title?.name || bucket.roleName || 'Job Opening'),
-          company: typeof j.company === 'string' && j.company.trim() ? j.company.trim() : (j.company?.name || 'Enterprise Employer'),
-          location: typeof j.location === 'string' && j.location.trim() ? j.location.trim() : (j.location?.name || 'United States'),
-          description: '',
-          normalizedDescription: '',
-          skills: analyzed.skills || [],
-          responsibilities: analyzed.responsibilities || [],
-          senioritySignals: analyzed.senioritySignals || [],
-          source: 'apify_harvestapi',
-          sourceUrl: j.url || null,
-          fingerprint: j.fingerprint || `${bucketKey}_v${nextVersion}_${idx}_${Date.now()}`,
-        }
-      }),
+      jobs: mappedJobs,
       marketProfile: freshMarketProfile,
       sourceMetadata: {
         actorId: scrapeResult.actorId,
@@ -488,10 +492,33 @@ export async function saveUpgradedMarketVersion(bucketKey, validJds, analysis, s
   const discoveredSkills = analysis.discoveredSkills || analysis.marketSkills || []
   const analyzedJobs = analysis.analyzedJobs || []
 
+  const latestVersionDoc = await JobMarketVersion.findOne({ bucketKey: sanitizedBucketKey }).sort({ version: -1 })
+  const maxExistingVersion = latestVersionDoc ? latestVersionDoc.version : 0
+  const nextVersion = Math.max(bucket.activeVersion || 0, maxExistingVersion) + 1
+
+  const mappedJobs = dedupedJds.map((j, idx) => {
+    const analyzed = analyzedJobs[idx] || {}
+    return {
+      title: typeof j.title === 'string' && j.title.trim() ? j.title.trim() : (j.title?.name || bucket.roleName || 'Job Opening'),
+      company: typeof j.company === 'string' && j.company.trim() ? j.company.trim() : (j.company?.name || 'Enterprise Employer'),
+      location: typeof j.location === 'string' && j.location.trim() ? j.location.trim() : (j.location?.name || 'United States'),
+      description: j.description || '',
+      normalizedDescription: analyzed.normalizedDescription || pruneJdText(j.description || ''),
+      skills: analyzed.skills || [],
+      responsibilities: analyzed.responsibilities || [],
+      senioritySignals: analyzed.senioritySignals || [],
+      source: sourceMetadata.source || 'apify_background_worker',
+      sourceUrl: j.url || null,
+      fingerprint: `${sanitizedBucketKey}_v${nextVersion}_${idx}_${Date.now()}`,
+    }
+  })
+  const domainSkills = buildDomainSkillsFromJobs(mappedJobs)
+
   const marketProfile = {
     bucketKey: sanitizedBucketKey,
     sampleSize: analysis.sampleSize || dedupedJds.length,
     skills: discoveredSkills,
+    domainSkills,
     totalAnalyzed: analysis.totalAnalyzed || dedupedJds.length,
     topKeywords: discoveredSkills.slice(0, 20).map((s) => s.name),
     responsibilities: analysis.responsibilities || [],
@@ -500,29 +527,10 @@ export async function saveUpgradedMarketVersion(bucketKey, validJds, analysis, s
     generatedAt: new Date().toISOString(),
   }
 
-  const latestVersionDoc = await JobMarketVersion.findOne({ bucketKey: sanitizedBucketKey }).sort({ version: -1 })
-  const maxExistingVersion = latestVersionDoc ? latestVersionDoc.version : 0
-  const nextVersion = Math.max(bucket.activeVersion || 0, maxExistingVersion) + 1
-
   await JobMarketVersion.create({
     bucketKey: sanitizedBucketKey,
     version: nextVersion,
-    jobs: dedupedJds.map((j, idx) => {
-      const analyzed = analyzedJobs[idx] || {}
-      return {
-        title: typeof j.title === 'string' && j.title.trim() ? j.title.trim() : (j.title?.name || bucket.roleName || 'Job Opening'),
-        company: typeof j.company === 'string' && j.company.trim() ? j.company.trim() : (j.company?.name || 'Enterprise Employer'),
-        location: typeof j.location === 'string' && j.location.trim() ? j.location.trim() : (j.location?.name || 'United States'),
-        description: j.description || '',
-        normalizedDescription: analyzed.normalizedDescription || pruneJdText(j.description || ''),
-        skills: analyzed.skills || [],
-        responsibilities: analyzed.responsibilities || [],
-        senioritySignals: analyzed.senioritySignals || [],
-        source: sourceMetadata.source || 'apify_background_worker',
-        sourceUrl: j.url || null,
-        fingerprint: `${sanitizedBucketKey}_v${nextVersion}_${idx}_${Date.now()}`,
-      }
-    }),
+    jobs: mappedJobs,
     marketProfile,
     sourceMetadata,
     validationSummary: {

@@ -140,3 +140,98 @@ export function getMarketDemandedSkills(role = 'software-engineer', marketProfil
   return []
 }
 
+const JD_DOMAIN_RULES = [
+  { domain: 'healthcare', re: /\b(?:medicaid|medicare|hipaa|edi\s*83[57]|fhir|hl7|payer|claims|clinical|ehr|hedis)\b/gi },
+  { domain: 'fintech', re: /\b(?:fintech|banking|kyc|aml|credit\s*risk|capital\s*markets|payment|fraud)\b/gi },
+  { domain: 'supply-chain', re: /\b(?:supply\s*chain|inventory|sku|warehouse|logistics|procurement|erp)\b/gi },
+  { domain: 'ai-genai', re: /\b(?:llm|generative\s*ai|rag|langchain|vector|agentic|prompt\s*engineering)\b/gi },
+  { domain: 'hr-workday', re: /\b(?:workday|hris|payroll|talent|recruiting)\b/gi },
+  { domain: 'marketing', re: /\b(?:seo|google\s*analytics|attribution|campaign|ad\s*server|martech)\b/gi },
+]
+
+/**
+ * Classifies a scraped JD into a domain cluster using title + description.
+ */
+export function classifyJdDomain(jd = {}) {
+  const text = `${jd?.title || ''} ${jd?.normalizedDescription || jd?.description || jd?.text || ''}`.trim()
+  if (!text) return 'general'
+  let bestDomain = 'general'
+  let bestHits = 0
+  for (const { domain, re } of JD_DOMAIN_RULES) {
+    const hits = (text.match(re) || []).length
+    if (hits > bestHits) {
+      bestHits = hits
+      bestDomain = domain
+    }
+  }
+  return bestHits >= 1 ? bestDomain : 'general'
+}
+
+/**
+ * Aggregates domainSkills: { [domain]: [{ name, jdCount, pct, category }] } from existing jobs[].
+ */
+export function buildDomainSkillsFromJobs(jobs = []) {
+  if (!Array.isArray(jobs) || jobs.length === 0) return {}
+  const domainTotals = new Map()
+  const domainSkillCounts = new Map()
+
+  for (const jd of jobs) {
+    const domain = classifyJdDomain(jd)
+    domainTotals.set(domain, (domainTotals.get(domain) || 0) + 1)
+    if (!domainSkillCounts.has(domain)) domainSkillCounts.set(domain, new Map())
+    const skillMap = domainSkillCounts.get(domain)
+    const jdSkills = Array.isArray(jd?.skills) ? jd.skills : []
+    const seenInJd = new Set()
+    for (const raw of jdSkills) {
+      const name = String(typeof raw === 'string' ? raw : (raw?.name || raw?.skill || '')).trim()
+      const low = name.toLowerCase()
+      if (!name || seenInJd.has(low)) continue
+      seenInJd.add(low)
+      const prev = skillMap.get(low)
+      if (prev) {
+        prev.jdCount += 1
+      } else {
+        skillMap.set(low, { name, jdCount: 1 })
+      }
+    }
+  }
+
+  const out = {}
+  for (const [domain, skillMap] of domainSkillCounts.entries()) {
+    const total = domainTotals.get(domain) || 1
+    out[domain] = Array.from(skillMap.values())
+      .map(({ name, jdCount }) => {
+        const pct = Math.min(100, Math.round((jdCount / total) * 100))
+        const category = total >= 5
+          ? (pct >= 12 && jdCount >= 3 ? 'Core' : (pct >= 5 && jdCount >= 3 ? 'Supporting' : 'Bonus'))
+          : (jdCount >= 2 ? 'Core' : 'Supporting')
+        return { name, jdCount, pct, category }
+      })
+      .sort((a, b) => b.jdCount - a.jdCount || b.pct - a.pct)
+  }
+  return out
+}
+
+/**
+ * Backfills marketProfile.domainSkills on existing JobMarketVersion docs in MongoDB (zero Apify cost).
+ */
+export async function backfillDomainSkillsOnMarketVersions(JobMarketVersionModel) {
+  if (!JobMarketVersionModel) return { updated: 0 }
+  const docs = await JobMarketVersionModel.find({
+    isArchived: false,
+    'jobs.0': { $exists: true },
+  })
+  let updated = 0
+  for (const doc of docs) {
+    if (doc?.marketProfile?.domainSkills && Object.keys(doc.marketProfile.domainSkills).length > 0) continue
+    const domainSkills = buildDomainSkillsFromJobs(doc.jobs || [])
+    if (Object.keys(domainSkills).length > 0) {
+      doc.marketProfile = { ...(doc.marketProfile || {}), domainSkills }
+      doc.markModified?.('marketProfile')
+      await doc.save()
+      updated += 1
+    }
+  }
+  return { updated }
+}
+
