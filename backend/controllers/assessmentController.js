@@ -1484,6 +1484,16 @@ export const downloadAtsResumeDocx = async (req, res) => {
       }
     }
 
+    const editedOverrides = new Map()
+    const bodyEdited = Array.isArray(req.body?.editedBullets)
+      ? req.body.editedBullets
+      : (Array.isArray(req.body?.bulletRewrites) && req.body?.hasUserEdits ? req.body.bulletRewrites : [])
+    for (const eb of bodyEdited) {
+      const id = eb?.bulletId
+      const txt = String(eb?.rewrittenText || eb?.readyToUseRewrite || eb?.rewritten || eb?.text || '').trim()
+      if (id && txt) editedOverrides.set(id, txt)
+    }
+
     // 2.5. Prioritize applying the LLM's dynamic bulletRewrites / tailoredBullets directly into canonical experiences FIRST
     const rawDirectRewrites = [
       ...(Array.isArray(ra.bulletRewrites) ? ra.bulletRewrites : []),
@@ -1492,7 +1502,13 @@ export const downloadAtsResumeDocx = async (req, res) => {
       ...(Array.isArray(directPayload?.tailoredBullets) ? directPayload.tailoredBullets : []),
       ...(Array.isArray(ra.dashboard?.bulletAudit) ? ra.dashboard.bulletAudit : []),
       ...(Array.isArray(ra.bulletAudit) ? ra.bulletAudit : []),
-    ]
+    ].map((rw) => {
+      if (rw?.bulletId && editedOverrides.has(rw.bulletId)) {
+        const edited = editedOverrides.get(rw.bulletId)
+        return { ...rw, rewrittenText: edited, readyToUseRewrite: edited, rewritten: edited, rewrittenBullet: edited }
+      }
+      return rw
+    })
 
     const upgradedBulletIds = new Set()
     if (rawDirectRewrites.length > 0 && Array.isArray(canonical.experiences)) {
@@ -1553,7 +1569,7 @@ export const downloadAtsResumeDocx = async (req, res) => {
     }
 
     // 4. Bullet Audit wiring (prioritize dashboard, bulletRewrites, bulletAudit, bulletUpgrades, tailoredBullets)
-    const bulletAudit =
+    const baseBulletAudit =
       (Array.isArray(ra.dashboard?.bulletAudit) && ra.dashboard.bulletAudit.length > 0)
         ? ra.dashboard.bulletAudit
         : (Array.isArray(ra.bulletRewrites) && ra.bulletRewrites.length > 0)
@@ -1565,6 +1581,15 @@ export const downloadAtsResumeDocx = async (req, res) => {
               : (Array.isArray(ra.tailoredBullets) && ra.tailoredBullets.length > 0)
                 ? ra.tailoredBullets
                 : []
+    const bulletAudit = editedOverrides.size > 0
+      ? baseBulletAudit.map((b) => {
+          if (b?.bulletId && editedOverrides.has(b.bulletId)) {
+            const edited = editedOverrides.get(b.bulletId)
+            return { ...b, rewrittenText: edited, readyToUseRewrite: edited, rewritten: edited }
+          }
+          return b
+        })
+      : baseBulletAudit
 
     const currentLoc = String(
       canonical.contact?.location ||
@@ -1574,7 +1599,7 @@ export const downloadAtsResumeDocx = async (req, res) => {
       ''
     ).trim()
     if (!currentLoc || /^(?:n\/a|none|united\s+states|usa|us)$/i.test(currentLoc)) {
-      const ansLoc = String(user?.answers?.location || user?.answers?.city || user?.answers?.targetLocation || '').trim()
+      const ansLoc = String(user?.answers?.currentLocation || user?.answers?.location || user?.answers?.city || '').trim()
       if (ansLoc && !/^(?:n\/a|none|united\s+states|usa|us|remote)$/i.test(ansLoc) && /,|^[A-Za-z .'-]+$/.test(ansLoc)) {
         canonical.contact = canonical.contact || {}
         canonical.contact.location = ansLoc

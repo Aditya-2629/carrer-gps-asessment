@@ -286,6 +286,10 @@ export default function ResumeKeywordAlignment({
   const wovenKeywordsSet = new Set(
     [
       ...(Array.isArray(alignment?.wovenKeywords) ? alignment.wovenKeywords : []),
+      ...(propReportData?.resume_agent?.dashboard?.bulletAudit || []),
+      ...(propReportData?.resume_agent?.bulletRewrites || []),
+      ...(propReportData?.dashboard?.bulletAudit || []),
+      ...(propReportData?.bulletRewrites || []),
       ...allReportBullets,
     ]
       .flatMap((b) => (typeof b === 'string' ? [b] : (Array.isArray(b?.addedKeywords) ? b.addedKeywords : [])))
@@ -296,13 +300,19 @@ export default function ResumeKeywordAlignment({
     .map((b) => String(b?.rewrittenText || b?.readyToUseRewrite || b?.rewritten || '').toLowerCase())
     .filter(Boolean)
     .join('\n')
+  const SLASH_KEYWORD_ALIASES = {
+    'etl / elt': ['etl', 'elt'],
+    'etl/elt': ['etl', 'elt'],
+    'brd/frd': ['brd', 'frd'],
+    'brds/frds': ['brd', 'frd', 'brds', 'frds'],
+  }
   const isKeywordWoven = (kw) => {
     const kLow = String(kw || '').toLowerCase().trim()
     if (!kLow) return false
     if (wovenKeywordsSet.has(kLow)) return true
-    if (kLow.includes('/')) {
-      const parts = kLow.split(/\s*\/\s*/).map((p) => p.trim()).filter((p) => p.length >= 2)
-      return parts.some((p) => {
+    const aliases = SLASH_KEYWORD_ALIASES[kLow]
+    if (aliases) {
+      return aliases.some((p) => {
         if (wovenKeywordsSet.has(p)) return true
         const esc = p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
         return Boolean(updatedBulletTextsLower) && new RegExp(`\\b${esc}\\b`, 'i').test(updatedBulletTextsLower)

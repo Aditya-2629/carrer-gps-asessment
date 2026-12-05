@@ -28,6 +28,7 @@ import InterviewDefenseSheet from './InterviewDefenseSheet.jsx'
 import InterviewDefenseInteractive from './InterviewDefenseInteractive.jsx'
 import Toast from '../common/Toast.jsx'
 import FeedbackThumbs from './FeedbackThumbs.jsx'
+import StarterMetricsReviewModal from './StarterMetricsReviewModal.jsx'
 import useAppStore, { showToast } from '../../store/useAppStore'
 import { getFriendlyErrorMessage } from '../../lib/errorMessages'
 import { decodeHtmlEntities } from '../../../backend/agents/assessment/assessmentAgent'
@@ -117,6 +118,8 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
   const [toastMsg, setToastMsg] = useState('')
   const [isDownloadingDocx, setIsDownloadingDocx] = useState(false)
   const [copiedSummary, setCopiedSummary] = useState(false)
+  const [metricsReviewOpen, setMetricsReviewOpen] = useState(false)
+  const [pendingDocxSkills, setPendingDocxSkills] = useState(null)
 
   const theme = useAppStore((s) => s.theme)
   const storeReportData = useAppStore((s) => s.reportData)
@@ -351,7 +354,21 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
 
 
 
-  const handleDownloadDocx = async (skillsToWeave = null) => {
+  const starterMetricBullets = useMemo(() => {
+    const raw =
+      (Array.isArray(dashboard?.bulletAudit) && dashboard.bulletAudit.length > 0 && dashboard.bulletAudit) ||
+      (Array.isArray(resumeAgent?.bulletRewrites) && resumeAgent.bulletRewrites.length > 0 && resumeAgent.bulletRewrites) ||
+      (Array.isArray(resumeAgent?.bulletAudit) && resumeAgent.bulletAudit.length > 0 && resumeAgent.bulletAudit) ||
+      []
+    return raw.filter((b) => Array.isArray(b?.addedMetrics) && b.addedMetrics.length > 0)
+  }, [dashboard, resumeAgent])
+
+  const handleDownloadDocx = async (skillsToWeave = null, editedBulletsMap = null, skipMetricsReview = false) => {
+    if (!skipMetricsReview && starterMetricBullets.length > 0) {
+      setPendingDocxSkills(skillsToWeave)
+      setMetricsReviewOpen(true)
+      return
+    }
     try {
       setIsDownloadingDocx(true)
       const apiBase = import.meta.env.VITE_API_URL || (typeof window !== 'undefined' && window.location.origin.includes('localhost') ? 'http://localhost:5000/api' : '/api')
@@ -365,10 +382,28 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
         : (missingKeywords.length > 0 ? missingKeywords.slice(0, 6) : [])
       const skillsQuery = skillsList.length > 0 ? `&skills=${encodeURIComponent(skillsList.join(','))}` : ''
 
+      const hasEdits = Boolean(editedBulletsMap && Object.keys(editedBulletsMap).length > 0)
+      const baseBullets =
+        reportData?.resume_agent?.dashboard?.bulletAudit ||
+        reportData?.resume_agent?.bulletRewrites ||
+        []
+      const patchedBullets = hasEdits
+        ? baseBullets.map((b) => {
+            if (b?.bulletId && editedBulletsMap[b.bulletId]) {
+              const edited = editedBulletsMap[b.bulletId]
+              return { ...b, rewrittenText: edited, readyToUseRewrite: edited, rewritten: edited }
+            }
+            return b
+          })
+        : baseBullets
+      const editedBulletsList = hasEdits
+        ? Object.entries(editedBulletsMap).map(([bulletId, rewrittenText]) => ({ bulletId, rewrittenText }))
+        : []
+
       let response = null
 
-      // Strategy A: If userId or email is present, try GET with skills param
-      if (userId || email) {
+      // Strategy A: If userId or email is present AND user made no inline edits, try GET with skills param
+      if (!hasEdits && (userId || email)) {
         const url = userId
           ? `${apiBase}/assessment/user/${encodeURIComponent(userId)}/download-resume-docx?${skillsQuery.replace('&', '')}`
           : `${apiBase}/assessment/download-resume-docx?email=${encodeURIComponent(email)}${skillsQuery}`
@@ -384,7 +419,7 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
         }
       }
 
-      // Strategy B: Fallback to POST with direct JSON payload including selectedSkills
+      // Strategy B: Fallback (or primary when user edited starter metrics) POST with direct JSON payload
       if (!response || !response.ok) {
         const postUrl = `${apiBase}/assessment/download-resume-docx`
         response = await fetch(postUrl, {
@@ -400,7 +435,10 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
             skills: skillsList,
             reportData,
             canonicalResume: reportData?.resume_agent?.canonicalResume || reportData?.resumeJson,
-            bulletAudit: reportData?.resume_agent?.dashboard?.bulletAudit || reportData?.resume_agent?.bulletRewrites,
+            bulletAudit: patchedBullets,
+            bulletRewrites: patchedBullets,
+            editedBullets: editedBulletsList,
+            hasUserEdits: hasEdits,
             missingKeywords: skillsList
           })
         })
@@ -1149,6 +1187,19 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
           </div>
         </div>
       )}
+
+      {/* Pre-download Starter Metrics Review Modal */}
+      <StarterMetricsReviewModal
+        isOpen={metricsReviewOpen}
+        bullets={starterMetricBullets}
+        canonicalResume={resumeAgent?.canonicalResume || reportData?.resumeJson}
+        isDownloading={isDownloadingDocx}
+        onClose={() => setMetricsReviewOpen(false)}
+        onConfirm={async (editedMap) => {
+          setMetricsReviewOpen(false)
+          await handleDownloadDocx(pendingDocxSkills, editedMap, true)
+        }}
+      />
 
       {/* Real-time interactive toast notification */}
       <Toast message={toastMsg} onClose={() => setToastMsg('')} />

@@ -452,7 +452,10 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
   }
   if (contact.linkedin) {
     if (contactRuns.length > 0) contactRuns.push(separator())
-    contactRuns.push(createHyperlink('LinkedIn', contact.linkedin, 19))
+    const visibleLinkedin = String(contact.linkedin)
+      .replace(/^https?:\/\/(?:www\.)?/i, '')
+      .replace(/\/+$/, '') || 'LinkedIn'
+    contactRuns.push(createHyperlink(visibleLinkedin, contact.linkedin, 19))
   }
   if (contact.github) {
     if (contactRuns.length > 0) contactRuns.push(separator())

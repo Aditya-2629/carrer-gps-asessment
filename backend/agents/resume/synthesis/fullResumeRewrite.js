@@ -62,13 +62,20 @@ export function extractAddedMetrics(original = '', rewritten = '') {
   return unique
 }
 
+const SLASH_KEYWORD_ALIASES = {
+  'etl / elt': ['etl', 'elt'],
+  'etl/elt': ['etl', 'elt'],
+  'brd/frd': ['brd', 'frd'],
+  'brds/frds': ['brd', 'frd', 'brds', 'frds'],
+}
+
 export function matchesKeywordInText(textLower = '', keyword = '') {
   const kLower = String(keyword || '').toLowerCase().trim()
   if (!kLower || !textLower) return false
   if (textLower.includes(kLower)) return true
-  if (kLower.includes('/')) {
-    const parts = kLower.split(/\s*\/\s*/).map((p) => p.trim()).filter((p) => p.length >= 2)
-    return parts.some((p) => {
+  const aliases = SLASH_KEYWORD_ALIASES[kLower]
+  if (aliases) {
+    return aliases.some((p) => {
       const esc = p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
       return new RegExp(`\\b${esc}\\b`, 'i').test(textLower)
     })
