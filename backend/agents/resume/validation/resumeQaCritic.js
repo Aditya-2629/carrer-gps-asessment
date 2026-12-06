@@ -158,11 +158,23 @@ const PRESENT_TO_PAST_OPENERS = {
   lower: 'Lowered',
   triage: 'Triaged',
   secure: 'Secured',
+  use: 'Used',
+  install: 'Installed',
+  utilize: 'Utilized',
+  leverage: 'Leveraged',
 }
 const PAST_TO_PRESENT_VERBS = new Set(Object.values(PRESENT_TO_PAST_OPENERS).map((v) => v.toLowerCase()))
 const PAST_TO_PRESENT_OPENERS = Object.fromEntries([
   ...Object.entries(PRESENT_TO_PAST_OPENERS).map(([pres, past]) => [past.toLowerCase(), pres.charAt(0).toUpperCase() + pres.slice(1)]),
   ['prototyped', 'Prototype'],
+  ['installing', 'Install'],
+  ['leading', 'Lead'],
+  ['developing', 'Develop'],
+  ['using', 'Use'],
+  ['building', 'Build'],
+  ['managing', 'Manage'],
+  ['monitoring', 'Monitor'],
+  ['automating', 'Automate'],
 ])
 
 export function applyDeterministicQaSweep({ summary = '', bullets = [], verifiedYoe = '' } = {}) {
