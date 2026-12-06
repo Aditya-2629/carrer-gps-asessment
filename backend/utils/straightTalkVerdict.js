@@ -234,7 +234,7 @@ export function buildStraightTalkVerdict({
       id: 'screening_call_drop',
       severity: isPhase2 ? 'critical' : 'high',
       title: 'Losing Momentum on Recruiter Calls',
-      proofPill: `${totalResponses} screens → ${techRounds} tech`,
+      proofPill: `${screens} screens → ${techRounds} tech`,
       explanation: `Your resume is getting attention, but most conversations stall during the 15-minute phone screen—usually from an unclear 60-second intro or fuzzy project explanation.`,
       nextAction: `Script a crisp 60-second intro and practice explaining your best project clearly in plain English.`,
     })

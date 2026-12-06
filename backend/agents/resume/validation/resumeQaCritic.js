@@ -303,8 +303,9 @@ function enforceUniformRoleTense(bullets = [], issuesFixed = []) {
         }
       } else {
         const fixedSecondaryPresent = txt.replace(
-          /((?:,\s+and\s+|;\s+))([a-z]+)\b/g,
+          /(,\s+(?:and|then)\s+|\b(?:and|then)\s+|;\s*|,\s+)([a-z]+)\b/g,
           (full, prefix, verb) => {
+            if (AMBIGUOUS_SECONDARY_NOUNS.has(verb)) return full
             const pres = PAST_TO_PRESENT_OPENERS[verb]
             return pres ? `${prefix}${pres.toLowerCase()}` : full
           }

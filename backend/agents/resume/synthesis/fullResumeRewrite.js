@@ -177,22 +177,29 @@ function computeRecruiterSignals({
     .sort((a, b) => a.startMs - b.startMs)
 
   const unexplainedEmploymentGaps = []
+  const BUFFER_MS = 4 * MS_PER_MONTH
   for (let i = 0; i < chronoJobs.length - 1; i++) {
     const prev = chronoJobs[i]
     const next = chronoJobs[i + 1]
-    const gapMonths = (next.startMs - prev.endMs) / MS_PER_MONTH
-    if (gapMonths > 4) {
-      const coveredByEdu = eduIntervals.some((ed) => {
-        const overlapsGap = ed.startMs <= next.startMs && ed.endMs >= prev.endMs
-        const postGradTransition = ed.endMs >= prev.endMs && (next.startMs - ed.endMs) / MS_PER_MONTH <= 4
-        return overlapsGap || postGradTransition
-      })
-      if (!coveredByEdu) {
-        unexplainedEmploymentGaps.push({
-          between: `${prev.company} (${prev.dates}) -> ${next.company} (${next.dates})`,
-          gapMonths: Math.round(gapMonths),
-        })
+    const gapStart = prev.endMs
+    const gapEnd = next.startMs
+    if (gapEnd <= gapStart) continue
+
+    // Subtract any months covered by degree enrollment (plus <= 4-month pre-degree relocation & post-grad buffer)
+    let uncoveredMs = gapEnd - gapStart
+    for (const ed of eduIntervals) {
+      const covStart = Math.max(gapStart, ed.startMs - BUFFER_MS)
+      const covEnd = Math.min(gapEnd, ed.endMs + BUFFER_MS)
+      if (covEnd > covStart) {
+        uncoveredMs = Math.max(0, uncoveredMs - (covEnd - covStart))
       }
+    }
+    const uncoveredMonths = uncoveredMs / MS_PER_MONTH
+    if (uncoveredMonths > 4) {
+      unexplainedEmploymentGaps.push({
+        between: `${prev.company} (${prev.dates}) -> ${next.company} (${next.dates})`,
+        gapMonths: Math.round(uncoveredMonths),
+      })
     }
   }
 
