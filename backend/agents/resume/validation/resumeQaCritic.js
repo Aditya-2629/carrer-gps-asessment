@@ -183,6 +183,7 @@ const PRESENT_TO_PAST_OPENERS = {
   save: 'Saved',
   cut: 'Cut',
   lower: 'Lowered',
+  log: 'Logged',
   triage: 'Triaged',
   secure: 'Secured',
   use: 'Used',
@@ -263,7 +264,9 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
       if (/\.\s*$/.test(txt) && out && !/[.!?]$/.test(out)) out += '.'
       issuesFixed.push(`${label}: stripped vague trailing filler`)
     }
+    const WORD_NUM_PLUS = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10' }
     return out
+      .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\+/gi, (_, w) => `${WORD_NUM_PLUS[w.toLowerCase()]}+`)
       .replace(/(^|[\s(])>(\d+(?:\.\d+)?%?)/g, '$1$2+')
       .replace(/\b(\d{1,3})-(\d{1,3})\b(?![-\d])/g, '$1–$2')
       .replace(/\bmore\s+than\s+(\$[\d,.]+[KMB]?|\d+(?:\.\d+)?%?)\b/gi, '$1+')
@@ -426,7 +429,12 @@ export function enforceUniformRoleTense(bullets = [], issuesFixed = []) {
       if (!isCurrent) {
         const fixedSecondary = txt.replace(
           /(,\s+(?:and|then)\s+|\b(?:and|then)\s+|;\s*|,\s+)([a-z]+)\b/g,
-          (full, prefix, verb) => {
+          (full, prefix, verb, offset, str) => {
+            const before = str.slice(Math.max(0, offset - 80), offset)
+            if (/\b(?:and|then)\b/i.test(prefix) && /\bto\s+[a-z]+(?:\s+[a-z-]+){0,4}\s+$/i.test(before)) {
+              const base = PAST_TO_PRESENT_OPENERS[verb]
+              return base ? `${prefix}${base.toLowerCase()}` : full
+            }
             if (AMBIGUOUS_SECONDARY_NOUNS.has(verb)) return full
             const past = PRESENT_TO_PAST_OPENERS[verb]
             return past ? `${prefix}${past.toLowerCase()}` : full
@@ -501,6 +509,8 @@ export function enforceUniformRoleTense(bullets = [], issuesFixed = []) {
         fixedHead = fixedHead.replace(
           /(,\s+(?:and|then)\s+|\b(?:and|then)\s+|;\s*|,\s+)([a-z]+ing)\b/g,
           (full, prefix, ingVerb, offset, str) => {
+            const before = str.slice(Math.max(0, offset - 80), offset)
+            if (/\b(?:and|then)\b/i.test(prefix) && /\bto\s+[a-z]+(?:\s+[a-z-]+){0,4}\s+$/i.test(before)) return full
             const base = BASE_FROM_PARTICIPLE[ingVerb.toLowerCase()]
             if (!base) return full
             const isConjunction = /^(?:,\s+(?:and|then)\s+|\b(?:and|then)\s+)$/i.test(prefix)
@@ -515,7 +525,12 @@ export function enforceUniformRoleTense(bullets = [], issuesFixed = []) {
         const fixedTail = tailPart
           ? tailPart.replace(
               /(,\s+(?:and|then)\s+|\b(?:and|then)\s+|;\s*|,\s+)([a-z]+ed)\b/gi,
-              (full, prefix, pastVerb) => {
+              (full, prefix, pastVerb, offset, str) => {
+                const before = str.slice(Math.max(0, offset - 80), offset)
+                if (/\b(?:and|then)\b/i.test(prefix) && /\bto\s+[a-z]+(?:\s+[a-z-]+){0,4}\s+$/i.test(before)) {
+                  const base = PAST_TO_PRESENT_OPENERS[pastVerb.toLowerCase()]
+                  return base ? `${prefix}${base.toLowerCase()}` : full
+                }
                 const ing = PARTICIPLE_FROM_PAST[pastVerb.toLowerCase()]
                 return ing ? `${prefix}${ing}` : full
               }
@@ -587,6 +602,7 @@ function varyRepetitiveOpeners(bullets = [], issuesFixed = []) {
 
 export async function runResumeQaCritic({
   summary = '',
+  originalSummary = '',
   bullets = [],
   categorizedSkills = null,
   skillsToProve = [],
@@ -632,7 +648,7 @@ Actively rewrite ANY flagged or defective bullet that:
 2. Stacks 3+ newly invented metrics in one bullet, or dropped any original number/timeframe (flagged "dropped_original_metric" — restore the exact original metric/count!).
 3. Forces a domain-mismatched skill into an unrelated role, or uses a generic AI/productivity tool as the bullet centerpiece instead of Outcome-First phrasing (lead with business outcome, e.g., "Cut issue-investigation turnaround by ~40% by synthesizing...", never "Streamline ... with Microsoft Copilot").
 4. Has any grammar, stemmed typo (Examin, Replac, Compar), broken verb (Automate partner, Review on past roles, bare "Prototype " at bullet start, intra-bullet tense splits, or mixed past/present openers across bullets in the same role — especially isCurrentRole=true roles), AI cliché, repeated "100%", or ${verifiedYoe} mismatch.
-5. Preserve Exact Financial/Metric Qualifiers, Original Tech Stack & Logical Causality: When "original" or "summary" contains a $ or % figure with a qualifier (e.g., "estimated $1.5M in annual cost-containment opportunities", "approximately $120K"), preserve its EXACT qualifier ("cost-containment opportunities", "approximately $120K") — NEVER upgrade "opportunities" to "savings" or contradict bullet numbers. Reject illogical causal links (e.g., "Applying <process mapping> to maintain traceability" or "to support forecasting" when unrelated). Verify NO technical tool, model, or framework present in "original" (e.g. Python, Med-PaLM, RAG, FAISS) was deleted in "rewritten" — restore any dropped original tool.
+5. Preserve Exact Financial/Metric Qualifiers, Original Tech Stack & Logical Causality: When "original", "originalSummary", or "summary" contains a $ or % figure with a qualifier (e.g., "estimated $1.5M+ in annual cost-containment opportunities", "approximately $120K"), preserve its EXACT headline $ figures and qualifiers ("cost-containment opportunities", "approximately $120K") — NEVER drop verified $ figures when tightening summary length, NEVER upgrade "opportunities" to "savings", and never contradict bullet numbers. Reject illogical causal links (e.g., "Applying <process mapping> to maintain traceability" or "to support forecasting" when unrelated). Verify NO technical tool, model, or framework present in "original" (e.g. Python, Med-PaLM, RAG, FAISS) was deleted in "rewritten" — restore any dropped original tool.
 6. Check that "categorizedSkills" has NO duplicate synonyms and NO newly added skill that isn't backed by at least one bullet or the summary (note any issues in "issuesFixed").
 
 Return ONLY valid JSON:
@@ -650,6 +666,7 @@ Return ONLY valid JSON:
         verifiedYoe,
         targetRole,
         summary: currentSummary,
+        ...(originalSummary ? { originalSummary } : {}),
         categorizedSkills,
         ...(Array.isArray(skillsToProve) && skillsToProve.length > 0 ? { skillsToProve } : {}),
         bullets: currentBullets.map((b) => ({

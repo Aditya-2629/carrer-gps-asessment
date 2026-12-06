@@ -1283,6 +1283,7 @@ export async function generateReportBundle(params = {}, options = {}) {
         if (!rw) return null
         const qa = await runResumeQaCritic({
           summary: rw.rewrittenSummary,
+          originalSummary: resumeJson?.summary || '',
           bullets: rw.bullets,
           categorizedSkills: rw.categorizedSkills,
           verifiedYoe: verifiedYoeStr,
