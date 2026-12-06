@@ -856,6 +856,7 @@ ${formattedJobs}`
       console.log(`[LlmJdAnalyzer] Processing micro-batch ${batchNum}/${totalBatches} (${batch.length} JDs)...`)
       let extractedJobsList = []
       let succeededModel = null
+      let usedFreeModel = false
 
       for (const candidateModel of modelCascade) {
         const isFreeModel = candidateModel.endsWith(':free')
@@ -870,6 +871,7 @@ ${formattedJobs}`
             ...(isFreeModel ? {} : { responseFormat: 'json' }),
             stage: 'MARKET_JD_DYNAMIC_ANALYSIS',
             timeoutMs: 35000,
+            allowFallback: false,
           })
 
           const rawOutput = response?.content || response?.text || response
@@ -880,8 +882,9 @@ ${formattedJobs}`
 
           if (parsedList.length > 0) {
             extractedJobsList = parsedList
-            succeededModel = candidateModel
-            console.log(`[LlmJdAnalyzer] Micro-batch ${batchNum}/${totalBatches} succeeded via ${candidateModel}`)
+            succeededModel = response?.model || candidateModel
+            usedFreeModel = isFreeModel
+            console.log(`[LlmJdAnalyzer] Micro-batch ${batchNum}/${totalBatches} succeeded via ${succeededModel}`)
             break
           }
           console.warn(`[LlmJdAnalyzer] Micro-batch ${batchNum}/${totalBatches} model ${candidateModel} returned empty/invalid JSON; trying next model in cascade.`)
@@ -926,7 +929,7 @@ ${formattedJobs}`
         })
       })
 
-      if (preferFreeModels && succeededModel?.endsWith(':free') && i + MICRO_BATCH_SIZE < preparedJds.length) {
+      if (preferFreeModels && usedFreeModel && i + MICRO_BATCH_SIZE < preparedJds.length) {
         await new Promise((r) => setTimeout(r, 1500))
       }
     } catch (err) {

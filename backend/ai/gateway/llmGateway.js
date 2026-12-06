@@ -178,6 +178,7 @@ export class LLMGateway {
     isSynthetic = false,
     responseFormat = 'json_object',
     isBenchmark = false,
+    allowFallback: callerAllowFallback = true,
     maxTokens = null,
     temperature = 0.2,
     topP = 0.9,
@@ -252,8 +253,8 @@ export class LLMGateway {
       }
     }
 
-    // In benchmark mode OR when fallback is disabled in config, test ONLY the requested model
-    const allowFallback = !isBenchmark && this.config.fallbackEnabled
+    // In benchmark mode OR when fallback is disabled in config/caller, test ONLY the requested model
+    const allowFallback = callerAllowFallback !== false && !isBenchmark && this.config.fallbackEnabled
 
     // Determine execution plan. Purpose-aware: when no explicit model is
     // requested, every registered model serving this purpose joins the chain
@@ -673,6 +674,8 @@ export class LLMGateway {
     task = null,
     maxTokens = null,
     timeoutMs = null,
+    allowFallback = true,
+    isBenchmark = false,
   } = {}) {
     const formattedMessages = messages || [
       ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
@@ -688,6 +691,8 @@ export class LLMGateway {
       stage: stage || task || 'LLM_EXECUTE',
       maxTokens,
       timeoutMs,
+      allowFallback,
+      isBenchmark,
     })
   }
 }
