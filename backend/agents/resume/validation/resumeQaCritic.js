@@ -28,6 +28,8 @@ const WEAK_PHRASING_FIXES = [
   [/\bhelped\s+(?:to\s+)?prioritize\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Prioritized' : 'prioritized')],
   [/\bhelped\s+(?:to\s+)?prepare\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Prepared' : 'prepared')],
   [/\bhelped\s+(?:to\s+)?support\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Supported' : 'supported')],
+  [/\bworked\s+with\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Partnered with' : 'partnered with')],
+  [/^Work\s+with\b/i, 'Partner with'],
   [/\bassisted\s+(?:in|with)\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Supported' : 'supported')],
 ]
 
@@ -260,6 +262,7 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
   })
 
   enforceUniformRoleTense(fixedBullets, issuesFixed)
+  varyRepetitiveOpeners(fixedBullets, issuesFixed)
 
   return {
     summary: fixedSummary,
@@ -337,6 +340,51 @@ function enforceUniformRoleTense(bullets = [], issuesFixed = []) {
         if (b.readyToUseRewrite !== undefined) b.readyToUseRewrite = txt
       }
     }
+  }
+}
+
+const OPENER_SYNONYMS_PAST = {
+  examined: ['Analyzed', 'Assessed', 'Audited'],
+  automated: ['Engineered', 'Streamlined', 'Orchestrated'],
+  built: ['Developed', 'Architected', 'Designed'],
+  analyzed: ['Evaluated', 'Examined', 'Investigated'],
+  reviewed: ['Audited', 'Evaluated', 'Verified'],
+  streamlined: ['Optimized', 'Accelerated', 'Consolidated'],
+  managed: ['Directed', 'Coordinated', 'Oversaw'],
+}
+
+const OPENER_SYNONYMS_PRESENT = {
+  examine: ['Analyze', 'Assess', 'Audit'],
+  automate: ['Engineer', 'Streamline', 'Orchestrate'],
+  build: ['Develop', 'Architect', 'Design'],
+  analyze: ['Evaluate', 'Examine', 'Investigate'],
+  review: ['Audit', 'Evaluate', 'Verify'],
+  streamline: ['Optimize', 'Accelerate', 'Consolidate'],
+  manage: ['Direct', 'Coordinate', 'Oversee'],
+}
+
+function varyRepetitiveOpeners(bullets = [], issuesFixed = []) {
+  const seenCounts = new Map()
+  for (const b of bullets) {
+    if (!b || typeof b !== 'object') continue
+    const txt = String(b.rewrittenText ?? b.rewritten ?? b.readyToUseRewrite ?? '').trim()
+    const m = txt.match(/^([A-Za-z]+)\b(.*)$/s)
+    if (!m) continue
+    const openerLow = m[1].toLowerCase()
+    const count = (seenCounts.get(openerLow) || 0) + 1
+    seenCounts.set(openerLow, count)
+    if (count < 3) continue
+
+    const isCurrent = b.section !== 'projects' && (Boolean(b.isCurrentRole) || /\b(?:present|current|now)\b/i.test(String(b.dates || '')))
+    const pool = isCurrent ? OPENER_SYNONYMS_PRESENT[openerLow] : OPENER_SYNONYMS_PAST[openerLow]
+    if (!pool || pool.length === 0) continue
+
+    const replacement = pool[(count - 3) % pool.length]
+    const varied = `${replacement}${m[2]}`
+    if (b.rewrittenText !== undefined) b.rewrittenText = varied
+    if (b.rewritten !== undefined) b.rewritten = varied
+    if (b.readyToUseRewrite !== undefined) b.readyToUseRewrite = varied
+    issuesFixed.push(`${b.bulletId || 'bullet'}: varied repeated opener (${m[1]} -> ${replacement})`)
   }
 }
 
@@ -498,6 +546,7 @@ Return ONLY valid JSON:
 
   // Re-enforce uniform present tense on current roles / past tense on ended roles after LLM critic fixes
   enforceUniformRoleTense(currentBullets, allIssuesFixed)
+  varyRepetitiveOpeners(currentBullets, allIssuesFixed)
 
   // Unchanged-bullet & literal-substring metadata guard + ATS punctuation normalization
   currentBullets = currentBullets.map(({ flags: _flags, ...b }) => {
