@@ -695,7 +695,7 @@ export async function runDetachedBackgroundScrape(bucketKey) {
 
     if (validBackgroundJds.length >= 15) {
       console.log(`[MarketJdJobs] Analyzing ${validBackgroundJds.length} background JDs dynamically via Gemini Flash...`)
-      const bgAnalysis = await analyzeJdBatchWithGemini(roleName, validBackgroundJds)
+      const bgAnalysis = await analyzeJdBatchWithGemini(roleName, validBackgroundJds, { preferFreeModels: true })
       const nextVersion = await saveUpgradedMarketVersion(bucketKey, validBackgroundJds, bgAnalysis, {
         source: 'apify_background_worker',
         actorId: 'bebity/linkedin-jobs-scraper',
