@@ -217,7 +217,7 @@ const PAST_TO_PRESENT_OPENERS = Object.fromEntries([
   ['leveraging', 'Leverage'],
 ])
 
-export function applyDeterministicQaSweep({ summary = '', bullets = [], verifiedYoe = '' } = {}) {
+export function applyDeterministicQaSweep({ summary = '', bullets = [], verifiedYoe = '', targetRole = '' } = {}) {
   const issuesFixed = []
 
   const fixText = (txt, label) => {
@@ -264,6 +264,8 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
       issuesFixed.push(`${label}: stripped vague trailing filler`)
     }
     return out
+      .replace(/(^|[\s(])>(\d+(?:\.\d+)?%?)/g, '$1$2+')
+      .replace(/\b(\d{1,3})-(\d{1,3})\b(?![-\d])/g, '$1–$2')
       .replace(/\bmore\s+than\s+(\$[\d,.]+[KMB]?|\d+(?:\.\d+)?%?)\b/gi, '$1+')
       .replace(/\bapproximately\s+(\$[\d,.]+[KMB]?|\d+(?:\.\d+)?%?)\b/gi, '~$1')
       .replace(/(\d)\s+%/g, '$1%')
@@ -327,6 +329,18 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
       }
     } else if (!/\$/.test(origLower) && /\$\s*\d+(?:\.\d+)?\s*[mb]\b/i.test(cleanRw)) {
       flags.push('overscaled_ic_revenue_claim')
+    }
+
+    // For non-engineering roles, avoid 'Engineered' on isNewAdded data/SQL bullets
+    const isNonEngineeringRole = targetRole && !/\b(?:engineer|developer|architect|sre|devops|programmer|scientist)\b/i.test(targetRole)
+    if (b.isNewAdded && isNonEngineeringRole) {
+      if (/^Engineered\b/.test(cleanRw)) {
+        cleanRw = cleanRw.replace(/^Engineered\b/, 'Developed')
+        issuesFixed.push(`${b.bulletId || `bullet_${idx}`}: replaced Engineered with Developed for non-engineering role`)
+      } else if (/^Engineer\b/.test(cleanRw)) {
+        cleanRw = cleanRw.replace(/^Engineer\b/, 'Develop')
+        issuesFixed.push(`${b.bulletId || `bullet_${idx}`}: replaced Engineer with Develop for non-engineering role`)
+      }
     }
 
     // Detect dropped original numeric counts/timeframes
@@ -431,13 +445,33 @@ export function enforceUniformRoleTense(bullets = [], issuesFixed = []) {
           tracked: 'tracking', identified: 'identifying', resolved: 'resolving', created: 'creating',
           developed: 'developing', designed: 'designing', implemented: 'implementing', maintained: 'maintaining',
           reviewed: 'reviewing', investigated: 'investigating', examined: 'examining', captured: 'capturing',
+          managed: 'managing', led: 'leading', tested: 'testing', verified: 'verifying',
+          documented: 'documenting', defined: 'defining', established: 'establishing', consolidated: 'consolidating',
+          supported: 'supporting', prepared: 'preparing', conducted: 'conducting', evaluated: 'evaluating',
+          assessed: 'assessing', integrated: 'integrating', deployed: 'deploying', configured: 'configuring',
+          transformed: 'transforming', extracted: 'extracting', cleaned: 'cleaning', mapped: 'mapping',
+          reconciled: 'reconciling',
+        }
+        const BASE_FROM_PARTICIPLE = {
+          triaging: 'triage', securing: 'secure', validating: 'validate', building: 'build',
+          automating: 'automate', monitoring: 'monitor', analyzing: 'analyze', streamlining: 'streamline',
+          reducing: 'reduce', improving: 'improve', delivering: 'deliver', coordinating: 'coordinate',
+          tracking: 'track', identifying: 'identify', resolving: 'resolve', creating: 'create',
+          developing: 'develop', designing: 'design', implementing: 'implement', maintaining: 'maintain',
+          reviewing: 'review', investigating: 'investigate', examining: 'examine', capturing: 'capture',
+          managing: 'manage', leading: 'lead', testing: 'test', verifying: 'verify',
+          documenting: 'document', defining: 'define', establishing: 'establish', consolidating: 'consolidate',
+          supporting: 'support', preparing: 'prepare', conducting: 'conduct', evaluating: 'evaluate',
+          assessing: 'assess', integrating: 'integrate', deploying: 'deploy', configuring: 'configure',
+          transforming: 'transform', extracting: 'extract', cleaning: 'clean', mapping: 'map',
+          reconciling: 'reconcile',
         }
         const gerundChainMatch = txt.match(/\bby\s+[a-z]+ing\b/i)
         const splitIdx = gerundChainMatch ? gerundChainMatch.index : -1
         const headPart = splitIdx >= 0 ? txt.slice(0, splitIdx) : txt
         const tailPart = splitIdx >= 0 ? txt.slice(splitIdx) : ''
 
-        const fixedHead = headPart
+        let fixedHead = headPart
           .replace(
             /(,\s+(?:and|then)\s+|\b(?:and|then)\s+|;\s*|,\s+)([a-z]+)\b/g,
             (full, prefix, verb) => {
@@ -463,6 +497,21 @@ export function enforceUniformRoleTense(bullets = [], issuesFixed = []) {
               return participles[pastV.toLowerCase()] || _full
             }
           )
+        // Normalize stray -ing verbs inside a parallel base-form verb list (e.g. "Coordinate ..., validating ..., and secure ...")
+        fixedHead = fixedHead.replace(
+          /(,\s+(?:and|then)\s+|\b(?:and|then)\s+|;\s*|,\s+)([a-z]+ing)\b/g,
+          (full, prefix, ingVerb, offset, str) => {
+            const base = BASE_FROM_PARTICIPLE[ingVerb.toLowerCase()]
+            if (!base) return full
+            const isConjunction = /^(?:,\s+(?:and|then)\s+|\b(?:and|then)\s+)$/i.test(prefix)
+            const rest = str.slice(offset + full.length)
+            const hasLaterConjunctionVerb = /^[^.;]*,\s*(?:and|then)\s+[a-z]+\b/i.test(rest)
+            if (isConjunction || hasLaterConjunctionVerb) {
+              return `${prefix}${base}`
+            }
+            return full
+          }
+        )
         const fixedTail = tailPart
           ? tailPart.replace(
               /(,\s+(?:and|then)\s+|\b(?:and|then)\s+|;\s*|,\s+)([a-z]+ed)\b/gi,
@@ -548,7 +597,7 @@ export async function runResumeQaCritic({
   signal = null,
 } = {}) {
   // Always run deterministic safety sweep first
-  const localPass = applyDeterministicQaSweep({ summary, bullets, verifiedYoe })
+  const localPass = applyDeterministicQaSweep({ summary, bullets, verifiedYoe, targetRole })
   let currentSummary = localPass.summary
   let currentBullets = localPass.bullets
   const allIssuesFixed = [...localPass.issuesFixed]
@@ -720,10 +769,29 @@ Return ONLY valid JSON:
 
   const normalizedCategorizedSkills = categorizedSkills && typeof categorizedSkills === 'object'
     ? Object.fromEntries(
-        Object.entries(categorizedSkills).map(([cat, skills]) => [
-          normalizeAtsPunctuation(String(cat)).trim(),
-          Array.isArray(skills) ? skills.map((sk) => normalizeAtsPunctuation(String(sk)).trim()).filter(Boolean) : [],
-        ])
+        Object.entries(categorizedSkills).map(([cat, skills]) => {
+          const splitAgileWaterfall = []
+          for (const rawSk of Array.isArray(skills) ? skills : []) {
+            const sk = normalizeAtsPunctuation(String(rawSk)).trim()
+            if (!sk) continue
+            const agileMatch = sk.match(/^Agile\s*\(([^)]+)\)$/i)
+            if (agileMatch && /\bwaterfall\b/i.test(agileMatch[1])) {
+              const inner = agileMatch[1].split(',').map((s) => s.trim()).filter((s) => s && !/^waterfall$/i.test(s))
+              splitAgileWaterfall.push(inner.length > 0 ? `Agile (${inner.join(', ')})` : 'Agile')
+              splitAgileWaterfall.push('Waterfall')
+            } else {
+              splitAgileWaterfall.push(sk)
+            }
+          }
+          const seen = new Set()
+          const deduped = splitAgileWaterfall.filter((s) => {
+            const k = s.toLowerCase()
+            if (seen.has(k)) return false
+            seen.add(k)
+            return true
+          })
+          return [normalizeAtsPunctuation(String(cat)).trim(), deduped]
+        })
       )
     : categorizedSkills
 

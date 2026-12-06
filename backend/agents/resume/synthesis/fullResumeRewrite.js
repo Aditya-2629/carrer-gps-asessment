@@ -375,7 +375,7 @@ STRICT RULES:
    - PRIORITY 1 — STRICTLY PROVE ALL EXISTING SKILLS ("skillsToProve") FIRST: Before using any "missingRelevantSkills", weave EVERY tool/skill in "skillsToProve" naturally into its matching existing Experience or Project bullet so the Skills section has near-zero unproven tools on re-upload.
    - PRIORITY 2 — WEAVE RELEVANT MISSING SKILLS ("missingRelevantSkills"): Only after "skillsToProve" are covered, weave a skill from "missingRelevantSkills" ONLY if it is genuinely adjacent or already evidenced in the candidate's work (e.g., "Data Visualization" for Power BI/Tableau work) — NEVER auto-insert unverified new tools like "Financial Modeling", "SAS", or "Databricks".
      * STRICT CONTEXT ISOLATION: NEVER reference a personal/academic "projects" architecture (e.g., "RAG pipeline") inside an unrelated "experience" company bullet, and NEVER inject mismatched coding-CLI/low-code tools ("Claude Code", "Copilot Studio") into an unrelated academic ML project (e.g., "Med-PaLM").
-     * ROLE BULLET CAP & EVEN PLACEMENT: Only create "isNewAdded": true bullets (MAX 2 total across the entire resume, MAX 1 PER ROLE OR PROJECT, preferring roles with < 7 bullets, and NEVER pushing any single experience role above 8 bullets total) when a critical skill cannot fit naturally into any existing bullet, calibrated strictly to "${verifiedYoe}". When hurting/unquantified bullets are few (< 5) and "skillsToProve" or "missingRelevantSkills" still have high-priority unproven tools (e.g., Data Governance, ServiceNow, ETL / ELT), proactively generate 1-2 "isNewAdded": true bullets spread across roles/projects with < 8 bullets (max 1 per role/project).
+     * ROLE BULLET CAP & EVEN PLACEMENT: Only create "isNewAdded": true bullets (MAX 2 total across the entire resume, MAX 1 PER ROLE OR PROJECT, preferring roles with < 7 bullets, and NEVER pushing any single experience role above 8 bullets total) when a critical skill cannot fit naturally into any existing bullet, calibrated strictly to "${verifiedYoe}". When hurting/unquantified bullets are few (< 5) and "skillsToProve" or "missingRelevantSkills" still have high-priority unproven tools (e.g., Data Governance, ServiceNow, ETL / ELT), proactively generate 1-2 "isNewAdded": true bullets spread across roles/projects with < 8 bullets (max 1 per role/project). For non-engineering roles (e.g., Business Analyst, Consultant, PM), prefer "Developed" or "Built" over "Engineered" on "isNewAdded" data/SQL bullets.
      * MAX 1 NEW ADDED BULLET PER ROLE/PROJECT: Never stack multiple "isNewAdded" bullets onto the first/latest job ("experience_0"). Spread them across whichever "experience" role or "projects" entry genuinely fits that skill (e.g., BI/SQL/Data tools on an analytics role; GenAI/LLM/RAG tools on an AI role or AI project).
    - NATURAL ANCHOR-FIRST WEAVING RULES (MANDATORY):
      * SUBSTITUTE, DON'T APPEND: Replace a generic phrase inside the original bullet with the specific skill/tool instead of tacking tools onto the end.
@@ -387,7 +387,7 @@ STRICT RULES:
        - Modifier (Good): "Built dashboards to track transaction failures" -> "Built Power BI dashboards to track transaction failures"
        - NEVER DO THIS (Bad): "Built dashboards leveraging SQL, Python, FHIR, and HL7 to track claims"
      * For every "isNewAdded": true bullet, ALWAYS set "section" ("experience" or "projects"), exact "company" (matching the input role's company or project title), and a scoped "bulletId" (e.g., "experience_1_new_1" or "projects_0_new_1").
-   - SKILLS SECTION SYNC ("categorizedSkills"): Preserve all valid "existingSkills" grouped into 4-5 clean categories with Title Case labels (e.g., "Acceptance Criteria", keeping acronyms like SQL, AWS, NER, ETL, KPI, BI). PRESERVE meaningful technical sub-details/parentheticals from the candidate's original skills (e.g., keep "SQL (Oracle, MySQL, joins, CTEs, window functions)", "Python (Pandas, NumPy, scikit-learn)", "Power BI (DAX, Power Query)", "Excel (Power Query, PivotTables, macros, VBA)" instead of stripping them down to bare "SQL", "Python", "Power BI", "Excel"). Keep "missingRelevantSkills" OUT of "categorizedSkills" unless genuinely adjacent/evidenced in the candidate's work AND literally present in "rewrittenSummary" or at least one bullet — never add unverified tools or orphan skills to "categorizedSkills".
+   - SKILLS SECTION SYNC ("categorizedSkills"): Preserve all valid "existingSkills" grouped into 4-5 clean categories with Title Case labels (e.g., "Acceptance Criteria", keeping acronyms like SQL, AWS, NER, ETL, KPI, BI). PRESERVE meaningful technical sub-details/parentheticals from the candidate's original skills (e.g., keep "SQL (Oracle, MySQL, joins, CTEs, window functions)", "Python (Pandas, NumPy, scikit-learn)", "Power BI (DAX, Power Query)", "Excel (Power Query, PivotTables, macros, VBA)" instead of stripping them down to bare "SQL", "Python", "Power BI", "Excel"). NEVER place "Waterfall" inside "Agile (...)" — keep "Agile (Scrum, Kanban)" and "Waterfall" as separate entries. Keep "missingRelevantSkills" OUT of "categorizedSkills" unless genuinely adjacent/evidenced in the candidate's work AND literally present in "rewrittenSummary" or at least one bullet — never add unverified tools or orphan skills to "categorizedSkills".
 4. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with uniform past-tense verbs (Partnered, Reviewed, Led, Automated, Streamlined). Current roles (isCurrentRole=true, dates ending in Present/Current) MUST always start with uniform PRESENT-tense verbs (Engineer, Apply, Build, Lead, Develop, Automate, Architect) across ALL bullets in that role — NEVER mix past and present openers in a current role.
 5. ZERO BRACKET PLACEHOLDERS: Never output "[Add metric]", "[ADD: ...]", or "[X%]" inside the rewritten bullet text.
 6. YOE & HEADLINE TITLE SINGLE SOURCE OF TRUTH: Open "rewrittenSummary" with "${targetRole}" (matching the resume header title) and use "${verifiedYoe}" — NEVER contradict the header role title, NEVER substitute a different years-of-experience number, and NEVER contradict bullet-level numbers or inflate "opportunities" to "savings". When "${verifiedYoe}" is under 5 years, NEVER use "Expert in" or "Mastery of" — use "Skilled in", "Hands-on with", or "Experienced in".
@@ -581,7 +581,12 @@ export async function runFullResumeRewritePass({
       const isNewAdded = Boolean(b.isNewAdded)
       const original = isNewAdded ? '' : normalizeAtsPunctuation(meta.text || b.original || '')
       const rawRewritten = typeof b.rewritten === 'string' ? b.rewritten : ''
-      const rewritten = cleanBrackets(rawRewritten || original)
+      let rewritten = cleanBrackets(rawRewritten || original)
+      const isNonEngineeringRole = targetRole && !/\b(?:engineer|developer|architect|sre|devops|programmer|scientist)\b/i.test(targetRole)
+      if (isNewAdded && isNonEngineeringRole) {
+        if (/^Engineered\b/.test(rewritten)) rewritten = rewritten.replace(/^Engineered\b/, 'Developed')
+        else if (/^Engineer\b/.test(rewritten)) rewritten = rewritten.replace(/^Engineer\b/, 'Develop')
+      }
       const isUnchanged = !rawRewritten.trim() || !rewritten || (!isNewAdded && rewritten.toLowerCase() === original.trim().toLowerCase())
 
       let addedMetrics = []
@@ -959,9 +964,20 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       }
       normalizedCategorizedSkills = rebalancedMap
 
-      // Deduplicate each category case-insensitively and cap to at most 5 clean groups
+      // Split any "Agile (..., Waterfall)" into separate "Agile (...)" and "Waterfall", then deduplicate and cap to at most 5 clean groups
       for (const cat of Object.keys(normalizedCategorizedSkills)) {
-        normalizedCategorizedSkills[cat] = dedupeCaseInsensitive(normalizedCategorizedSkills[cat])
+        const splitList = []
+        for (const sk of normalizedCategorizedSkills[cat]) {
+          const agileMatch = String(sk).match(/^Agile\s*\(([^)]+)\)$/i)
+          if (agileMatch && /\bwaterfall\b/i.test(agileMatch[1])) {
+            const inner = agileMatch[1].split(',').map((s) => s.trim()).filter((s) => s && !/^waterfall$/i.test(s))
+            splitList.push(inner.length > 0 ? `Agile (${inner.join(', ')})` : 'Agile')
+            splitList.push('Waterfall')
+          } else {
+            splitList.push(sk)
+          }
+        }
+        normalizedCategorizedSkills[cat] = dedupeCaseInsensitive(splitList)
       }
       const sortedEntries = Object.entries(normalizedCategorizedSkills)
         .filter(([, l]) => l.length > 0)
