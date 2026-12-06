@@ -365,6 +365,7 @@ STRICT RULES:
 2. SCALE CALIBRATION BY CONTEXT & METRIC RESTRAINT (MAX 1-2 PER BULLET):
    - NEVER copy a weak bullet verbatim and merely append ", resolving X+" or ", tracking Y+" at the end.
    - Restructure every weak bullet into crisp Action + Mechanism + Outcome (18-30 words): lead with a strong power verb (Architected, Consolidated, Streamlined, Automated, Led), vary repetitive openers across the resume (never start >= 3 bullets with "Examined", "Automated", or "Standardized" — rotate in "Analyzed", "Assessed", "Audited", "Engineered", "Normalized"), avoid AI buzzwords like "Orchestrate", replace weak supporting phrasing ("helped teams monitor" -> "enabled teams to monitor", "helped prioritize" -> "prioritized", "helping mitigate" -> "mitigating", "helped prepare" -> "prepared", "Worked with" -> "Partnered with" / "Facilitated", "assisted in" -> "supported"/active verb), cut filler ("approximately" when vague, EXCEPT preserve honest financial/estimate qualifiers like "estimated", "approximately", "~$120K", "potential"), and make the business/technical impact unmistakably clear.
+   - NEVER invent specific durations or counts (e.g. "two days", "1 day early", "45 rules") when upgrading unquantified bullets; improve clarity, mechanism, and existing-skill weaving instead of fabricating numbers. Keep "5+" style (never "five") and en-dash ranges (2–3, 3–5).
    - SCALE CALIBRATION BY CONTEXT:
      * If section === "projects" (academic, capstone, or personal projects): ONLY use technical/operational metrics (e.g., dataset size like 10K-100K records, model accuracy/F1 lift, latency/runtime reduction, hours saved). NEVER invent enterprise $M investment/revenue figures, TB-scale data claims, or multi-million user counts unless explicitly present in original. Avoid enterprise MLOps buzzwords like "feature store" or "production deployment" unless explicitly present in "original" — prefer realistic project phrasing (e.g. "Built Python ETL scripts to prepare...").
      * If section === "experience" for IC / Analyst / Engineer roles: Focus on effort/time saved, SLA/turnaround days, defect/ticket/record volume, or forecast/reporting accuracy. NEVER attribute $M company revenue or P&L impact to an IC bullet unless $ is already in original.
@@ -646,10 +647,10 @@ export async function runFullResumeRewritePass({
     })
 
     const allBulletsLower = bullets.map((b) => String(b.rewritten || '').toLowerCase()).join('\n')
+    // Only require weaving of skillsToProve (skills already in candidate's Skills section); never auto-inject unproven missingRelevantSkills
     const checklistSkills = Array.from(new Set([
-      ...(Array.isArray(priorityMissingSkills) ? priorityMissingSkills : []),
+      ...(Array.isArray(skillsToProve) ? skillsToProve : []),
       ...(Array.isArray(unprovenSkillsInResume) ? unprovenSkillsInResume : []),
-      ...(Array.isArray(missingRelevantSkills) ? missingRelevantSkills : []),
     ].map((s) => String(s || '').trim()).filter(Boolean))).slice(0, 12)
     const unwovenChecklistSkills = checklistSkills.filter((sk) => !hasSkillOrSynonym(allBulletsLower, sk))
 
@@ -661,7 +662,10 @@ export async function runFullResumeRewritePass({
         const avail = bulletItems.filter((b) => !alreadyQueued.has(b.bulletId) && b.section === 'experience')
         if (avail.length === 0) return null
         let pattern = null
-        if (/postgres|mysql|sql\s*server|database/i.test(sLow)) pattern = /\b(sql|database|data\s+model|tables?|quer(?:y|ies)|etl)\b/i
+        if (/servicenow|jira|ticket|incident|defect/i.test(sLow)) pattern = /\b(servicenow|jira|ticket|incident|defect|triage|issue|escalation)\b/i
+        else if (/governance|quality|audit|compliance/i.test(sLow)) pattern = /\b(governance|data[-\s]+quality|audit|compliance|policy|standard|lineage)\b/i
+        else if (/rtm|traceability|requirement|brd|frd/i.test(sLow)) pattern = /\b(rtm|traceability|requirement|brd|frd|specification|acceptance)\b/i
+        else if (/postgres|mysql|sql\s*server|database/i.test(sLow)) pattern = /\b(sql|database|data\s+model|tables?|quer(?:y|ies)|etl)\b/i
         else if (/spark|aws|azure|gcp|cloud|airflow|dbt/i.test(sLow)) pattern = /\b(etl|pipeline|ingest|workflow|data\s+model|integrat)/i
         else if (/business\s+intelligence|\bbi\b|tableau|power\s+bi/i.test(sLow)) pattern = /\b(dashboard|tableau|power\s+bi|kpi|report)/i
         else if (/power\s+automate|automation/i.test(sLow)) pattern = /\b(automat|workflow|recurring)/i
@@ -685,8 +689,8 @@ export async function runFullResumeRewritePass({
             {
               role: 'system',
               content: `You are an elite executive resume writer (${verifiedYoe} ${targetRole}, ${detectedDomain}).
-Rewrite EVERY single bullet below into crisp Action + Mechanism + Outcome STAR format (18-30 words) with AT MOST 1-2 realistic domain metrics (digits + explicit unit, never bare "1"/"2", never repeat "100%", NO $M or TB claims on Projects).
-CRITICAL: Naturally weave ALL "unwovenChecklistSkills" below across these bullets where contextually relevant (e.g. PostgreSQL/MySQL into SQL bullets, AWS/Apache Spark into ETL/pipeline bullets, Business Intelligence (BI) into dashboard bullets, Power Automate/Automation into reporting bullets).
+Rewrite EVERY single bullet below into crisp Action + Mechanism + Outcome format (18-30 words). NEVER invent durations or counts (like "two days", "1 day early", "45 rules"), never bare "1"/"2", never repeat "100%", NO $M or TB claims on Projects.
+CRITICAL: Naturally weave ALL "unwovenChecklistSkills" (existing Skills-section tools) into matching generic nouns (e.g. "tracked defects" -> "tracked ServiceNow defects", "data-quality defects" -> "data-governance and data-quality defects", "traceability" -> "requirements traceability matrix (RTM)") WITHOUT fabricating numbers.
 Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "string", "isNewAdded": false, "addedMetrics": ["string"], "addedKeywords": ["string"], "focusNote": "string" }] }`,
             },
             {
@@ -847,11 +851,11 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
 
     if (normalizedCategorizedSkills) {
       const BALANCED_BUCKETS = [
-        { name: 'Testing & QA', re: /\b(?:uat|qa|test|testing|defect|regression|release\s+readiness|selenium|junit|cypress|validation|verification|rtm|traceability|acceptance)\b/i },
-        { name: 'Data & Integration', re: /\b(?:rest|api|apis|json|interface|reconciliation|data\s+quality|integration|mapping|schema|edi|837|835|hl7|fhir)\b/i },
+        { name: 'Testing & QA', re: /\b(?:uat|qa|test|testing|defect|regression|release\s+readiness|post-implementation\s+monitoring|monitoring|selenium|junit|cypress|validation|verification|rtm|traceability|acceptance)\b/i },
+        { name: 'Data & Integration', re: /\b(?:rest|api|apis|json|interface|reconciliation|data\s+quality|integration|mapping|schema|edi(?:\s*x?12)?|837|835|hl7|fhir)\b/i },
         { name: 'Process & Delivery', re: /\b(?:agile|scrum|kanban|waterfall|sdlc|sprint|backlog|workflow|process|as-is|to-be|gap\s+analysis|bpmn|user\s+stor)/i },
-        { name: 'Data & Reporting', re: /\b(?:sql|mysql|oracle|postgres|power\s*bi|tableau|looker|excel|dax|power\s*query|pandas|numpy|scikit|python|r\b|etl|elt|data\s+governance|visualiz|reporting|analytics|dashboard|kpi)\b/i },
-        { name: 'Tools & Governance', re: /\b(?:aws|azure|azure\s+devops|gcp|docker|kubernetes|git|ci\/cd|vba|servicenow|salesforce|alm|ms\s+project|governance|jira|confluence|visio|sharepoint|power\s*automate|copilot|claude)\b/i },
+        { name: 'Data & Reporting', re: /\b(?:sql|mysql|oracle|postgres|power\s*bi|tableau|looker|excel|dax|power\s*query|pandas|numpy|scikit|python|r\b|etl|elt|visualiz|reporting|analytics|dashboard|kpi)\b/i },
+        { name: 'Tools & Governance', re: /\b(?:aws|azure|azure\s+devops|gcp|docker|kubernetes|git|ci\/cd|vba|servicenow|salesforce|alm|ms\s+project|governance|data\s+governance|grc|audit\s+readiness|sops?|standard\s+operating\s+procedures?|jira|confluence|visio|sharepoint|power\s*automate|copilot|claude)\b/i },
         { name: 'Healthcare Payer & Compliance', re: /\b(?:hipaa|medicaid|medicare|payer|claims|icd|ehr|emr|clinical|healthcare|compliance)\b/i },
       ]
 
@@ -864,7 +868,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
               if (bucket.name === 'Testing & QA') return /testing|qa|quality/i.test(cl)
               if (bucket.name === 'Data & Integration') return /integrat|api|etl|interface/i.test(cl)
               if (bucket.name === 'Process & Delivery') return /process|delivery|methodolog|agile/i.test(cl) && !/domain|healthcare/i.test(cl)
-              if (bucket.name === 'Data & Reporting') return /data|report|analytics|language|bi\b|visual/i.test(cl)
+              if (bucket.name === 'Data & Reporting') return /data|report|analytics|language|bi\b|visual/i.test(cl) && !/governance/i.test(cl)
               if (bucket.name === 'Tools & Governance') return /tool|platform|cloud|devops|governance/i.test(cl) && !/domain|healthcare|\bdata\b/i.test(cl)
               if (bucket.name === 'Healthcare Payer & Compliance') return /health|payer|claims|hipaa|compliance|domain/i.test(cl)
               return false
@@ -904,33 +908,20 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         }
       }
 
-      // Split any overloaded category (> 15 skills, especially > 18) into balanced sub-categories (~8-15 per category)
+      // Always run semantic category routing across EVERY skill (not just > 15 item categories)
+      const rebalancedMap = {}
+      const existingCategoryKeys = Object.keys(normalizedCategorizedSkills)
       for (const [cat, list] of Object.entries(normalizedCategorizedSkills)) {
-        if (list.length > 15) {
-          const kept = []
-          const overflow = []
-          for (const sk of list) {
-            const routed = pickBalancedCategory(sk, [], true)
-            if (routed !== cat && routed !== 'Business Analysis & Requirements' && kept.length >= 8) {
-              overflow.push({ sk, target: routed })
-            } else if (kept.length < 15) {
-              kept.push(sk)
-            } else {
-              overflow.push({ sk, target: routed !== cat ? routed : 'Process & Delivery' })
-            }
-          }
-          normalizedCategorizedSkills[cat] = kept
-          for (const { sk, target } of overflow) {
-            const finalTarget = (normalizedCategorizedSkills[target]?.length || 0) < 15
-              ? target
-              : (Object.keys(normalizedCategorizedSkills).find((c) => c !== cat && (normalizedCategorizedSkills[c]?.length || 0) < 15) || target)
-            normalizedCategorizedSkills[finalTarget] = normalizedCategorizedSkills[finalTarget] || []
-            if (!normalizedCategorizedSkills[finalTarget].some((s) => s.toLowerCase() === sk.toLowerCase())) {
-              normalizedCategorizedSkills[finalTarget].push(sk)
-            }
+        for (const sk of list) {
+          const semanticCat = pickBalancedCategory(sk, existingCategoryKeys, false)
+          const target = semanticCat || cat
+          rebalancedMap[target] = rebalancedMap[target] || []
+          if (!rebalancedMap[target].some((s) => s.toLowerCase() === sk.toLowerCase())) {
+            rebalancedMap[target].push(sk)
           }
         }
       }
+      normalizedCategorizedSkills = rebalancedMap
 
       // Deduplicate each category case-insensitively and merge any single-item category (length === 1)
       for (const cat of Object.keys(normalizedCategorizedSkills)) {

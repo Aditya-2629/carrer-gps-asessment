@@ -211,15 +211,25 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
     fixedSummary = fixedSummary.replace(/\b\d+\+?\s*years?\b/i, verifiedYoe)
     issuesFixed.push(`summary: enforced ${verifiedYoe}`)
   }
-  const yoeNum = parseFloat(String(verifiedYoe || '').replace(/[^\d.]/g, ''))
-  if (Number.isFinite(yoeNum) && yoeNum > 0 && yoeNum < 5) {
-    if (/\b(?:Expert\s+in|Mastery\s+of|proven\s+track\s+record)\b/i.test(fixedSummary)) {
-      fixedSummary = fixedSummary
-        .replace(/\bExpert\s+in\b/gi, 'Skilled in')
-        .replace(/\bMastery\s+of\b/gi, 'Hands-on with')
-        .replace(/\bproven\s+track\s+record\b/gi, 'experience')
-      issuesFixed.push(`summary: calibrated tone for ${verifiedYoe}`)
-    }
+  if (/\b(?:Expert\s+(?:in|at)|Mastery\s+of|proven\s+track\s+record)\b/i.test(fixedSummary)) {
+    fixedSummary = fixedSummary
+      .replace(/\bExpert\s+in\b/gi, 'Skilled in')
+      .replace(/\bExpert\s+at\b/gi, 'Skilled at')
+      .replace(/\bMastery\s+of\b/gi, 'Hands-on with')
+      .replace(/\bproven\s+track\s+record\b/gi, 'experience')
+    issuesFixed.push('summary: calibrated senior buzzword to truthful tone')
+  }
+  const origCorpusLower = (Array.isArray(bullets) ? bullets : [])
+    .map((b) => String(b?.original || b?.originalText || ''))
+    .join('\n')
+    .toLowerCase()
+  if (/\bend-to-end\b/i.test(fixedSummary) && !/\bend-to-end\b/i.test(origCorpusLower)) {
+    fixedSummary = fixedSummary.replace(/\bend-to-end\b/gi, 'full')
+    issuesFixed.push('summary: removed ungrounded end-to-end claim')
+  }
+  if (/\bcommercial\s+payer\b/i.test(fixedSummary) && !/\bcommercial\s+payer\b/i.test(origCorpusLower)) {
+    fixedSummary = fixedSummary.replace(/\bcommercial\s+payer\b/gi, 'payer')
+    issuesFixed.push('summary: removed ungrounded commercial payer claim')
   }
 
   let seen100Pct = 0
@@ -337,14 +347,32 @@ export function enforceUniformRoleTense(bullets = [], issuesFixed = []) {
           changed = true
         }
       } else {
-        const fixedSecondaryPresent = txt.replace(
-          /(,\s+(?:and|then)\s+|\b(?:and|then)\s+|;\s*|,\s+)([a-z]+)\b/g,
-          (full, prefix, verb) => {
-            if (AMBIGUOUS_SECONDARY_NOUNS.has(verb)) return full
-            const pres = PAST_TO_PRESENT_OPENERS[verb]
-            return pres ? `${prefix}${pres.toLowerCase()}` : full
-          }
-        )
+        const fixedSecondaryPresent = txt
+          .replace(
+            /(,\s+(?:and|then)\s+|\b(?:and|then)\s+|;\s*|,\s+)([a-z]+)\b/g,
+            (full, prefix, verb) => {
+              if (AMBIGUOUS_SECONDARY_NOUNS.has(verb)) return full
+              const pres = PAST_TO_PRESENT_OPENERS[verb]
+              return pres ? `${prefix}${pres.toLowerCase()}` : full
+            }
+          )
+          .replace(
+            /,?\s*\bthat\s+(improved|reduced|increased|saved|cut|helped|streamlined|accelerated|boosted)\b/gi,
+            (_full, pastV) => {
+              const participles = {
+                improved: ', improving',
+                reduced: ', reducing',
+                increased: ', increasing',
+                saved: ', saving',
+                cut: ', cutting',
+                helped: ', helping',
+                streamlined: ', streamlining',
+                accelerated: ', accelerating',
+                boosted: ', boosting',
+              }
+              return participles[pastV.toLowerCase()] || _full
+            }
+          )
         if (fixedSecondaryPresent !== txt) {
           txt = fixedSecondaryPresent
           issuesFixed.push(`${b.bulletId || 'role'}: normalized secondary verb to present tense`)

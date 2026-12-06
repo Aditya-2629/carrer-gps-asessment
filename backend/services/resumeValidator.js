@@ -160,50 +160,50 @@ export function isLeakedHeader(text) {
   return isCompanyLike && !ACTION_VERB_REGEX.test(t)
 }
 
-const FULL_MONTHS = {
-  jan: 'January', january: 'January',
-  feb: 'February', february: 'February',
-  mar: 'March', march: 'March',
-  apr: 'April', april: 'April',
+const SHORT_MONTHS = {
+  jan: 'Jan', january: 'Jan',
+  feb: 'Feb', february: 'Feb',
+  mar: 'Mar', march: 'Mar',
+  apr: 'Apr', april: 'Apr',
   may: 'May',
-  jun: 'June', june: 'June',
-  jul: 'July', july: 'July',
-  aug: 'August', august: 'August',
-  sep: 'September', sept: 'September', september: 'September',
-  oct: 'October', october: 'October',
-  nov: 'November', november: 'November',
-  dec: 'December', december: 'December',
+  jun: 'Jun', june: 'Jun',
+  jul: 'Jul', july: 'Jul',
+  aug: 'Aug', august: 'Aug',
+  sep: 'Sep', sept: 'Sep', september: 'Sep',
+  oct: 'Oct', october: 'Oct',
+  nov: 'Nov', november: 'Nov',
+  dec: 'Dec', december: 'Dec',
 }
 
 /**
  * Education Date Formatter
- * Expands abbreviations to full month names and standardizes ranges with en-dash.
- * E.g. "Sep 2024 - May 2026" -> "September 2024 – May 2026", "2024" -> "2024"
+ * Standardizes months to 3-letter abbreviations and ranges with en-dash.
+ * E.g. "December 2022 - August 2024" -> "Dec 2022 – Aug 2024", "2024" -> "2024"
  */
 export function formatEducationDates(dates, startDate, endDate) {
-  const expandMonth = (str) => {
+  const formatShortMonth = (str) => {
     if (!str) return ''
     return String(str)
-      .replace(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{4})\b/gi, (match, m, y) => {
-        const full = FULL_MONTHS[m.toLowerCase()] || m
-        return `${full} ${y}`
+      .replace(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{4})\b/gi, (_match, m, y) => {
+        const shortM = SHORT_MONTHS[m.toLowerCase()] || m
+        return `${shortM} ${y}`
       })
-      .replace(/\b(0?[1-9]|1[0-2])\/(\d{4})\b/g, (match, m, y) => {
-        const monthNames = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-        const full = monthNames[parseInt(m, 10)] || m
-        return `${full} ${y}`
+      .replace(/\b(0?[1-9]|1[0-2])\/(\d{4})\b/g, (_match, m, y) => {
+        const monthNames = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+        const shortM = monthNames[parseInt(m, 10)] || m
+        return `${shortM} ${y}`
       })
   }
 
-  let s = startDate ? expandMonth(String(startDate).trim()) : ''
-  let e = endDate ? expandMonth(String(endDate).trim()) : ''
+  let s = startDate ? formatShortMonth(String(startDate).trim()) : ''
+  let e = endDate ? formatShortMonth(String(endDate).trim()) : ''
 
   if (s && e && s !== e) {
     return `${s} – ${e}`
   }
   if (!dates) return e || s || ''
 
-  let clean = expandMonth(String(dates).trim())
+  let clean = formatShortMonth(String(dates).trim())
   clean = clean.replace(/\s*(?:–|—|-|\bto\b)\s*/gi, ' – ')
   clean = clean.replace(/\bexpected\b/i, 'Expected')
   return clean
