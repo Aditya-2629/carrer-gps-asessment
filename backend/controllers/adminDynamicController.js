@@ -21,6 +21,7 @@ import {
   toggleProviderKey,
   applyDbApiKeys,
   syncDbApiKeys,
+  getDisabledKeyFingerprints,
 } from '../ai/gateway/roundRobinKeyManager.js'
 import {
   TASK_MODEL_ROUTING,
@@ -597,6 +598,28 @@ export async function triggerLiveBucketScrape(req, res) {
   }
 }
 
+export async function syncRuntimeEngineConfigFromDb() {
+  try {
+    const doc = await AppSettings.findOne({ key: 'global' })
+      .select('runtimeEngineConfig modelOverrides')
+      .lean()
+    const saved = doc?.runtimeEngineConfig
+    if (saved && typeof saved === 'object') {
+      if (saved.fastCatchTargetJds !== undefined) runtimeEngineConfig.fastCatchTargetJds = saved.fastCatchTargetJds
+      if (saved.backgroundTargetJds !== undefined) runtimeEngineConfig.backgroundTargetJds = saved.backgroundTargetJds
+      if (typeof saved.primaryModel === 'string' && saved.primaryModel) runtimeEngineConfig.primaryModel = saved.primaryModel
+      if (typeof saved.fallbackModel === 'string' && saved.fallbackModel) runtimeEngineConfig.fallbackModel = saved.fallbackModel
+      if (saved.enableLinkedinPlaybook !== undefined) runtimeEngineConfig.enableLinkedinPlaybook = Boolean(saved.enableLinkedinPlaybook)
+      if (saved.lastUpdated) runtimeEngineConfig.lastUpdated = saved.lastUpdated
+    }
+    if (doc?.modelOverrides && typeof doc.modelOverrides === 'object') {
+      setModelOverrides(doc.modelOverrides)
+    }
+  } catch (err) {
+    console.warn('[AdminDynamicController] syncRuntimeEngineConfigFromDb warning:', err.message)
+  }
+}
+
 // Add PATCH /api/admin/engine/config
 export async function updateEngineConfig(req, res) {
   try {
@@ -675,6 +698,24 @@ export async function updateEngineConfig(req, res) {
 
     runtimeEngineConfig.lastUpdated = new Date()
 
+    await AppSettings.findOneAndUpdate(
+      { key: 'global' },
+      {
+        $set: {
+          runtimeEngineConfig: {
+            fastCatchTargetJds: runtimeEngineConfig.fastCatchTargetJds,
+            backgroundTargetJds: runtimeEngineConfig.backgroundTargetJds,
+            primaryModel: runtimeEngineConfig.primaryModel,
+            fallbackModel: runtimeEngineConfig.fallbackModel,
+            enableLinkedinPlaybook: runtimeEngineConfig.enableLinkedinPlaybook,
+            lastUpdated: runtimeEngineConfig.lastUpdated,
+          },
+        },
+        $setOnInsert: { key: 'global' },
+      },
+      { upsert: true }
+    )
+
     const activeOverrides = persistedOverrides ?? (await getGlobalSettings().catch(() => ({})))?.modelOverrides ?? {}
     const { taskModels: nextTaskModels, avgTokens, taskDetails } = await buildTaskModelsSummary(activeOverrides)
 
@@ -717,6 +758,14 @@ export async function toggleEngineKey(req, res) {
     if (!updated) {
       return res.status(404).json({ success: false, message: 'Key entry not found.' })
     }
+    await AppSettings.findOneAndUpdate(
+      { key: 'global' },
+      {
+        $set: { disabledKeyFingerprints: getDisabledKeyFingerprints() },
+        $setOnInsert: { key: 'global' },
+      },
+      { upsert: true }
+    )
     return res.status(200).json({
       success: true,
       key: updated,

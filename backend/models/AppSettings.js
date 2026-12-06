@@ -181,6 +181,14 @@ const appSettingsSchema = new mongoose.Schema(
       gemini: { type: [String], default: [] },
       apify: { type: [String], default: [] },
     },
+    disabledKeyFingerprints: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {},
+    },
+    runtimeEngineConfig: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {},
+    },
   },
   { timestamps: true }
 )
