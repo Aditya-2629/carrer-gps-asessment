@@ -254,33 +254,58 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
   }
 }
 
+const AMBIGUOUS_SECONDARY_NOUNS = new Set([
+  'support', 'design', 'report', 'test', 'track', 'build', 'review', 'audit',
+  'model', 'process', 'query', 'scale', 'own', 'clean', 'map', 'tune', 'drive',
+])
+
 function enforceUniformRoleTense(bullets = [], issuesFixed = []) {
   const roleGroups = new Map()
   for (const b of bullets) {
-    if (!b || typeof b !== 'object' || b.section === 'projects') continue
-    const roleKey = String(b.company || b.roleTitle || 'default').toLowerCase()
+    if (!b || typeof b !== 'object') continue
+    const sec = String(b.section || 'experience').toLowerCase()
+    const roleKey = `${sec}::${String(b.company || b.roleTitle || 'default').toLowerCase()}`
     if (!roleGroups.has(roleKey)) roleGroups.set(roleKey, [])
     roleGroups.get(roleKey).push(b)
   }
   for (const group of roleGroups.values()) {
     const getText = (b) => String(b.rewrittenText ?? b.rewritten ?? b.readyToUseRewrite ?? '').trim()
     const isCurrent = group.some(
-      (b) => Boolean(b.isCurrentRole) || /\b(?:present|current|now)\b/i.test(String(b.dates || ''))
+      (b) => b.section !== 'projects' && (Boolean(b.isCurrentRole) || /\b(?:present|current|now)\b/i.test(String(b.dates || '')))
     )
     for (const b of group) {
-      const txt = getText(b)
+      let txt = getText(b)
       const m = txt.match(/^([A-Za-z]+)\b(.*)$/s)
       if (!m) continue
       const openerLow = m[1].toLowerCase()
       const targetOpener = isCurrent
         ? PAST_TO_PRESENT_OPENERS[openerLow]
         : PRESENT_TO_PAST_OPENERS[openerLow]
+      let changed = false
       if (targetOpener && targetOpener !== m[1]) {
-        const unified = `${targetOpener}${m[2]}`
-        if (b.rewrittenText !== undefined) b.rewrittenText = unified
-        if (b.rewritten !== undefined) b.rewritten = unified
-        if (b.readyToUseRewrite !== undefined) b.readyToUseRewrite = unified
+        txt = `${targetOpener}${m[2]}`
         issuesFixed.push(`${b.bulletId || 'role'}: enforced ${isCurrent ? 'present' : 'past'} tense (${m[1]} -> ${targetOpener})`)
+        changed = true
+      }
+      if (!isCurrent) {
+        const fixedSecondary = txt.replace(
+          /(\b(?:and|then)\s+|;\s*|,\s+)([a-z]+)\b/g,
+          (full, prefix, verb) => {
+            if (AMBIGUOUS_SECONDARY_NOUNS.has(verb)) return full
+            const past = PRESENT_TO_PAST_OPENERS[verb]
+            return past ? `${prefix}${past.toLowerCase()}` : full
+          }
+        )
+        if (fixedSecondary !== txt) {
+          txt = fixedSecondary
+          issuesFixed.push(`${b.bulletId || 'role'}: normalized secondary verb to past tense`)
+          changed = true
+        }
+      }
+      if (changed) {
+        if (b.rewrittenText !== undefined) b.rewrittenText = txt
+        if (b.rewritten !== undefined) b.rewritten = txt
+        if (b.readyToUseRewrite !== undefined) b.readyToUseRewrite = txt
       }
     }
   }

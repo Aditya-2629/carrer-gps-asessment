@@ -33,6 +33,41 @@ function computeRunUsd(run) {
   return (inTok * rates.input + outTok * rates.output) / 1_000_000
 }
 
+const STAGE_CATEGORY_MAP = {
+  FULL_RESUME_REWRITE: 'resume',
+  RESUME_QA_CRITIC: 'resume',
+  RESUME_AUDIT: 'resume',
+  RESUME_PARSING: 'resume',
+  RESUME: 'resume',
+  LINKEDIN_SYNTHESIS: 'linkedin',
+  LINKEDIN_AUDIT: 'linkedin',
+  LINKEDIN: 'linkedin',
+  UNIFIED_SYNTHESIS: 'synthesis',
+  MARKET_JD_DYNAMIC_ANALYSIS: 'synthesis',
+  REPORT_SYNTHESIS: 'synthesis',
+  SYNTHESIS: 'synthesis',
+  ACTION_PLAN_GENERATION: 'actionPlan',
+  DYNAMIC_ACTION_PLAN: 'actionPlan',
+  ACTION_PLAN: 'actionPlan',
+  ACTIONPLAN: 'actionPlan',
+}
+
+function normalizeStageBreakdown(rawBd = {}) {
+  const out = { resume: 0, linkedin: 0, synthesis: 0, actionPlan: 0 }
+  if (!rawBd || typeof rawBd !== 'object') return out
+  for (const [k, v] of Object.entries(rawBd)) {
+    const usd = Number(v || 0)
+    if (!Number.isFinite(usd) || usd <= 0) continue
+    const cat = STAGE_CATEGORY_MAP[String(k).trim().toUpperCase()]
+    if (cat) {
+      out[cat] = Number((out[cat] + usd).toFixed(5))
+    } else {
+      out[k] = Number(((out[k] || 0) + usd).toFixed(5))
+    }
+  }
+  return out
+}
+
 async function aggregateCostByUserIds(userIds = []) {
   const totalMap = new Map()
   const openrouterMap = new Map()
@@ -55,9 +90,10 @@ async function aggregateCostByUserIds(userIds = []) {
     if (log.provider === 'openrouter') {
       openrouterMap.set(key, (openrouterMap.get(key) || 0) + usd)
     }
-    const stageKey = String(log.stage || 'LLM_GENERATION').toUpperCase()
-    const bd = breakdownMap.get(key) || {}
-    bd[stageKey] = Number(((bd[stageKey] || 0) + usd).toFixed(5))
+    const rawStageKey = String(log.stage || 'UNIFIED_SYNTHESIS').trim().toUpperCase()
+    const stageCat = STAGE_CATEGORY_MAP[rawStageKey] || rawStageKey
+    const bd = breakdownMap.get(key) || { resume: 0, linkedin: 0, synthesis: 0, actionPlan: 0 }
+    bd[stageCat] = Number(((bd[stageCat] || 0) + usd).toFixed(5))
     breakdownMap.set(key, bd)
   }
 
@@ -363,7 +399,7 @@ export async function listLeads(req, res) {
       const openrouterCostInr = Number((openrouterCostUsd * inrPerUsd).toFixed(2))
       const savedBd = userBreakdownMap.get(l.id) || {}
       const aggBd = breakdownMap.get(l.id) || {}
-      const costBreakdown = Object.keys(savedBd).length > 0 ? savedBd : aggBd
+      const costBreakdown = Object.keys(aggBd).length > 0 ? aggBd : normalizeStageBreakdown(savedBd)
       return {
         ...l,
         costUsd,
@@ -723,7 +759,7 @@ export async function getCandidateDossier(req, res) {
     const openrouterCostInr = Number((openrouterCostUsd * fx.rate).toFixed(2))
     const savedBd = user.costBreakdown || {}
     const aggBd = breakdownMap.get(String(user._id)) || {}
-    const costBreakdown = Object.keys(savedBd).length > 0 ? savedBd : aggBd
+    const costBreakdown = Object.keys(aggBd).length > 0 ? aggBd : normalizeStageBreakdown(savedBd)
     const leadWithCost = {
       ...leadInfo,
       costUsd,
