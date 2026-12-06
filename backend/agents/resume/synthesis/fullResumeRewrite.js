@@ -153,7 +153,10 @@ function computeRecruiterSignals({
     const degText = `${ed?.degree || ''} ${ed?.field || ''} ${ed?.major || ''}`.toLowerCase()
     const inferredDurMonths = /master|ms|m\.s|mba|phd/i.test(degText) ? 24 : 48
     const effEnd = endMs || startMs
-    const effStart = startMs || (effEnd ? effEnd - inferredDurMonths * MS_PER_MONTH : null)
+    const isYearOnly = /^\s*(19\d{2}|20\d{2})\s*$/.test(String(datesStr || ed?.endDate || ed?.graduationDate || ed?.year || '').trim())
+    const effStart = (!startMs || isYearOnly || (effEnd && startMs === effEnd))
+      ? (effEnd ? effEnd - inferredDurMonths * MS_PER_MONTH : null)
+      : startMs
     return {
       school: ed?.school || ed?.institution || 'University',
       degree: ed?.degree || '',

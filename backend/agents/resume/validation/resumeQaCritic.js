@@ -147,6 +147,15 @@ const PRESENT_TO_PAST_OPENERS = {
   parse: 'Parsed',
   report: 'Reported',
   prioritize: 'Prioritized',
+  capture: 'Captured',
+  catch: 'Caught',
+  pinpoint: 'Pinpointed',
+  uncover: 'Uncovered',
+  mitigate: 'Mitigated',
+  shorten: 'Shortened',
+  save: 'Saved',
+  cut: 'Cut',
+  lower: 'Lowered',
 }
 const PAST_TO_PRESENT_VERBS = new Set(Object.values(PRESENT_TO_PAST_OPENERS).map((v) => v.toLowerCase()))
 const PAST_TO_PRESENT_OPENERS = Object.fromEntries([
@@ -285,7 +294,7 @@ const AMBIGUOUS_SECONDARY_NOUNS = new Set([
   'model', 'process', 'query', 'scale', 'own', 'clean', 'map', 'tune', 'drive',
 ])
 
-function enforceUniformRoleTense(bullets = [], issuesFixed = []) {
+export function enforceUniformRoleTense(bullets = [], issuesFixed = []) {
   const roleGroups = new Map()
   for (const b of bullets) {
     if (!b || typeof b !== 'object') continue

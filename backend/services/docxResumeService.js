@@ -3,6 +3,7 @@ import fs from 'fs/promises'
 import os from 'os'
 import path from 'path'
 import { buildDynamicHeadlineBridge } from '../agents/resume/synthesis/fullResumeRewrite.js'
+import { enforceUniformRoleTense } from '../agents/resume/validation/resumeQaCritic.js'
 
 async function generateDocxViaPython(resumeData) {
   const tmpDir = os.tmpdir()
@@ -404,9 +405,21 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
   const allAtomicSkills = skillGroups.flatMap(([_, items]) => items).filter((s) => s.length <= 22 && !s.includes(';'))
 
   // Format: TARGET ROLE [| ORIGINAL PRIMARY TITLE] — KEY SKILL 1 / KEY SKILL 2 / KEY SKILL 3
-  const originalPrimaryTitle = decodeHtmlEntities(
-    sanitizedResume.title || sanitizedResume.candidate?.title || experiences[0]?.role || experiences[0]?.title || ''
-  ).trim()
+  const rawHeadline = decodeHtmlEntities(
+    sanitizedResume.headline ||
+    sanitizedResume.candidate?.headline ||
+    sanitizedResume.originalHeadline ||
+    sanitizedResume.title ||
+    sanitizedResume.candidate?.title ||
+    ''
+  ).split('|')[0].trim()
+  const targetRoleLow = (targetRole || '').trim().toLowerCase()
+  const fallbackExpRole = experiences
+    .map((e) => decodeHtmlEntities(e?.role || e?.title || '').trim())
+    .find((r) => r && r.toLowerCase() !== targetRoleLow) || ''
+  const originalPrimaryTitle = (rawHeadline && rawHeadline.toLowerCase() !== targetRoleLow)
+    ? rawHeadline
+    : fallbackExpRole
   const subtitle = buildDynamicHeadlineBridge(
     targetRole ? targetRole.toUpperCase() : '',
     originalPrimaryTitle ? originalPrimaryTitle.toUpperCase() : '',
@@ -490,6 +503,37 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
           ],
         })
       )
+    }
+  }
+
+  // Final deterministic tense lock directly on experiences & projects before DOCX rendering
+  const tenseItems = []
+  experiences.forEach((exp, eIdx) => {
+    const dur = decodeHtmlEntities(exp.duration || exp.dates || '')
+    const isCur = Boolean(exp.isCurrent || /\b(?:present|current|now)\b/i.test(dur))
+    ;(exp.bullets || []).forEach((b, bIdx) => {
+      const txt = typeof b === 'string' ? b : (b?.text || '')
+      if (!txt) return
+      tenseItems.push({ _ref: exp.bullets, _idx: bIdx, _isObj: typeof b === 'object' && b !== null, bulletId: `docx_exp_${eIdx}_${bIdx}`, section: 'experience', company: exp.company || exp.role || `exp_${eIdx}`, dates: dur, isCurrentRole: isCur, rewrittenText: txt })
+    })
+  })
+  projects.forEach((proj, pIdx) => {
+    const dur = decodeHtmlEntities(proj.dates || '')
+    const isCur = Boolean(proj.isCurrent || /\b(?:present|current|now)\b/i.test(dur))
+    ;(proj.bullets || []).forEach((b, bIdx) => {
+      const txt = typeof b === 'string' ? b : (b?.text || '')
+      if (!txt) return
+      tenseItems.push({ _ref: proj.bullets, _idx: bIdx, _isObj: typeof b === 'object' && b !== null, bulletId: `docx_proj_${pIdx}_${bIdx}`, section: 'projects', company: proj.title || `proj_${pIdx}`, dates: dur, isCurrentRole: isCur, rewrittenText: txt })
+    })
+  })
+  if (tenseItems.length > 0) {
+    enforceUniformRoleTense(tenseItems, [])
+    for (const item of tenseItems) {
+      if (item._isObj) {
+        item._ref[item._idx].text = item.rewrittenText
+      } else {
+        item._ref[item._idx] = item.rewrittenText
+      }
     }
   }
 

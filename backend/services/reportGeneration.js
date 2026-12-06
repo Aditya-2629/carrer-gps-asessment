@@ -1427,6 +1427,17 @@ export async function generateReportBundle(params = {}, options = {}) {
     )
     const PAYER_ONLY_RE = /\b(?:medicaid|medicare|hipaa|edi\s*x?12|edi\s*83[57]|hl7|fhir|prior\s+authorization|claims\s+adjudication|icd-?10)\b/i
 
+    // Verify every addedKeywords badge and wovenKeywords entry literally appears in the final QA-approved bullets
+    for (const mb of mappedFreshBullets) {
+      const bTextLow = String(mb.rewrittenText || mb.readyToUseRewrite || '').toLowerCase()
+      if (Array.isArray(mb.addedKeywords) && mb.addedKeywords.length > 0) {
+        mb.addedKeywords = mb.addedKeywords.filter((k) => k && bTextLow.includes(String(k).toLowerCase().trim()))
+      }
+    }
+    const finalQaBulletsLower = mappedFreshBullets
+      .map((b) => String(b.rewrittenText || b.readyToUseRewrite || '').toLowerCase())
+      .join('\n')
+
     const woven = Array.from(new Set(
       mappedFreshBullets
         .flatMap((b) => b.addedKeywords || [])
@@ -1435,6 +1446,7 @@ export async function generateReportBundle(params = {}, options = {}) {
           if (!k || !isConcreteTechSkill(k)) return false
           if (GENERIC_NON_SKILL_WORDS.has(k.toLowerCase())) return false
           if (!isHealthcareSpec && PAYER_ONLY_RE.test(k)) return false
+          if (!finalQaBulletsLower.includes(k.toLowerCase())) return false
           return true
         })
     ))
