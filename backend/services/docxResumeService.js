@@ -71,7 +71,7 @@ const PAGE_CONFIG = {
   marginTight: { top: 540, bottom: 540, left: 600, right: 600 },
 }
 
-const RIGHT_TAB_POS = 10224
+const RIGHT_TAB_POS = 10944
 
 /**
  * Splits text into sentences safely without prematurely breaking on common
@@ -360,6 +360,7 @@ function buildSelectiveBoldRuns(text, _candidateSkills = [], bodySize = 20) {
 
 function buildDocxModel(sanitizedResume = {}, config = {}) {
   const margin = config.tightMargin ? PAGE_CONFIG.marginTight : PAGE_CONFIG.marginNormal
+  const rightTabPos = config.tightMargin ? 11040 : 10944
   const bodySize = config.tightFont ? 19 : 19 // 9.5pt crisp executive body text
 
   const candidateName = decodeHtmlEntities(
@@ -447,7 +448,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
         alignment: AlignmentType.CENTER,
         spacing: { before: 0, after: 55 }, // 2.75pt after
         children: [
-          new TextRun({ text: subtitle, bold: false, size: 22, color: '222222', font: 'Times New Roman' }), // 11pt Charcoal
+          new TextRun({ text: subtitle, bold: false, size: 20, color: '222222', font: 'Times New Roman' }), // 10pt Charcoal
         ],
       })
     )
@@ -559,7 +560,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
           keepLines: true,
           keepNext: true,
           spacing: { before: config.tightSpacing ? 80 : 120, after: 15 },
-          tabStops: [{ type: TabStopType.RIGHT, position: RIGHT_TAB_POS }],
+          tabStops: [{ type: TabStopType.RIGHT, position: rightTabPos }],
           children: line1Runs,
         })
       )
@@ -586,7 +587,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
         children.push(
           new Paragraph({
             bullet: { level: 0 },
-            spacing: { before: 0, after: config.tightSpacing ? 40 : 50 },
+            spacing: { before: 0, after: 35 },
             indent: { left: 288, hanging: 216 },
             children: buildSelectiveBoldRuns(b, allAtomicSkills, bodySize),
           })
@@ -629,7 +630,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
           keepLines: true,
           keepNext: true,
           spacing: { before: config.tightSpacing ? 50 : 80, after: 25 },
-          tabStops: [{ type: TabStopType.RIGHT, position: RIGHT_TAB_POS }],
+          tabStops: [{ type: TabStopType.RIGHT, position: rightTabPos }],
           children: headerRuns,
         })
       )
@@ -764,7 +765,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
           keepLines: true,
           keepNext: true,
           spacing: { before: 0, after: 12 },
-          tabStops: [{ type: TabStopType.RIGHT, position: RIGHT_TAB_POS }],
+          tabStops: [{ type: TabStopType.RIGHT, position: rightTabPos }],
           children: line1Runs,
         })
       )
@@ -782,7 +783,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
       children.push(
         new Paragraph({
           spacing: { before: 0, after: config.tightSpacing ? 45 : 65 },
-          tabStops: [{ type: TabStopType.RIGHT, position: RIGHT_TAB_POS }],
+          tabStops: [{ type: TabStopType.RIGHT, position: rightTabPos }],
           children: line2Runs,
         })
       )
@@ -799,7 +800,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
       children.push(
         new Paragraph({
           bullet: { level: 0 },
-          spacing: { before: 0, after: config.tightSpacing ? 30 : 45 },
+          spacing: { before: 0, after: 35 },
           indent: { left: 288, hanging: 216 },
           children: [
             new TextRun({ text: certText, size: bodySize, font: 'Times New Roman', color: '222222' }), // 10pt Charcoal
@@ -814,7 +815,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
       default: {
         document: {
           run: { font: 'Times New Roman', size: bodySize, color: '222222' },
-          paragraph: { spacing: { line: 259 } }, // 1.08 line height
+          paragraph: { spacing: { line: 245 } },
         },
       },
     },
