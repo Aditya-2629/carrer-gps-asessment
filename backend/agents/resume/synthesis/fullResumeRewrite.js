@@ -850,12 +850,19 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       : null
 
     if (normalizedCategorizedSkills) {
+      const HEALTHCARE_SKILL_RE = /\b(?:hipaa|medicaid|medicare|payer|claims|icd|ehr|emr|clinical|healthcare|prior\s*authoriz|eligibilit|benefits?\s*verif|provider\/network|utilization|cost\s*containment|hedis|star\s*ratings|risk\s*adjustment|adjudication)\b/i
+      const allSkillsCorpus = [
+        ...rawSkillsList,
+        ...Object.values(normalizedCategorizedSkills).flat(),
+      ].join(' ')
+      const hasHealthcareSkills = HEALTHCARE_SKILL_RE.test(allSkillsCorpus)
+
       const BALANCED_BUCKETS = [
         { name: 'Business Analysis & Process', re: /\b(?:requirements?\s*gathering|stakeholder|brd|frd|srs|user\s*stor|use\s*cases?|acceptance\s*criteria|functional\s*spec|business\s*rules?|rtm|as-is|to-be|gap\s*(?:&|and)?\s*root-?cause|impact\s*assessment|process\s*improvement|workflow\s*analysis)\b/i },
         { name: 'Testing & QA', re: /\b(?:uat|qa|test|testing|defect|regression|release\s+readiness|post-implementation\s+monitoring|monitoring|selenium|junit|cypress|validation|verification|traceability|acceptance)\b/i },
         { name: 'Data & Reporting', re: /\b(?:sql|mysql|oracle|postgres|joins?|ctes?|window\s*functions?|power\s*bi|tableau|looker|excel|dax|power\s*query|pandas|numpy|scikit|python|r\b|etl|elt|forecasting|data\s+governance|visualiz|reporting|analytics|dashboard|kpi|rest|api|apis|json|interface|reconciliation|data\s+quality|integration|mapping|schema|edi(?:\s*x?12)?|837|835|hl7|fhir)\b/i },
         { name: 'Tools & Delivery', re: /\b(?:aws|azure|azure\s+devops|gcp|docker|kubernetes|git|ci\/cd|vba|servicenow|salesforce|alm|ms\s+project|sdlc|agile|scrum|kanban|waterfall|sprint|backlog|grc|audit\s*readiness|sops?|standard\s+operating\s+procedures?|jira|confluence|visio|sharepoint|power\s*automate|copilot|claude)\b/i },
-        { name: 'Healthcare Domain', re: /\b(?:hipaa|medicaid|medicare|payer|claims|icd|ehr|emr|clinical|healthcare|compliance|prior\s*authoriz|eligibilit|benefits?\s*verif|provider\/network|utilization|cost\s*containment|hedis|star\s*ratings|risk\s*adjustment|adjudication)\b/i },
+        ...(hasHealthcareSkills ? [{ name: 'Healthcare Domain', re: HEALTHCARE_SKILL_RE }] : []),
       ]
 
       const pickBalancedCategory = (skill, allCats = [], preferExactBucketName = false) => {
@@ -906,13 +913,21 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         }
       }
 
-      // Always run semantic category routing across EVERY skill into 5 clean groups
+      // Route BA/Process/Tools/Testing skills out of Data & Reporting (and rebalance healthcare/overloaded groups)
+      // while preserving LLM's own domain/engineering categories for non-healthcare roles (SWE, DevOps, Finance, Supply Chain)
       const rebalancedMap = {}
       const existingCategoryKeys = Object.keys(normalizedCategorizedSkills)
+      const BA_OR_TOOLS_RE = /\b(?:requirements?\s*gathering|stakeholder|brd|frd|srs|user\s*stor|use\s*cases?|acceptance\s*criteria|functional\s*spec|business\s*rules?|rtm|as-is|to-be|gap\s*(?:&|and)?\s*root-?cause|impact\s*assessment|process\s*improvement|workflow\s*analysis|uat|qa|test|testing|defect|regression|sdlc|agile|scrum|kanban|waterfall|sprint|backlog|grc|audit\s*readiness|sops?|jira|confluence|servicenow|salesforce|azure\s+devops|power\s*automate|visio)\b/i
       for (const [cat, list] of Object.entries(normalizedCategorizedSkills)) {
+        const isDataCat = /data|report|analytics/i.test(cat)
+        const isOverloaded = list.length > 15
         for (const sk of list) {
-          const semanticCat = pickBalancedCategory(sk, existingCategoryKeys, true)
-          const target = semanticCat || cat
+          let target = cat
+          if (hasHealthcareSkills) {
+            target = pickBalancedCategory(sk, existingCategoryKeys, false) || cat
+          } else if ((isDataCat && BA_OR_TOOLS_RE.test(sk)) || isOverloaded) {
+            target = pickBalancedCategory(sk, existingCategoryKeys, false) || cat
+          }
           rebalancedMap[target] = rebalancedMap[target] || []
           if (!rebalancedMap[target].some((s) => s.toLowerCase() === sk.toLowerCase())) {
             rebalancedMap[target].push(sk)
