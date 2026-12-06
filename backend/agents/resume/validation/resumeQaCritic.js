@@ -156,6 +156,8 @@ const PRESENT_TO_PAST_OPENERS = {
   save: 'Saved',
   cut: 'Cut',
   lower: 'Lowered',
+  triage: 'Triaged',
+  secure: 'Secured',
 }
 const PAST_TO_PRESENT_VERBS = new Set(Object.values(PRESENT_TO_PAST_OPENERS).map((v) => v.toLowerCase()))
 const PAST_TO_PRESENT_OPENERS = Object.fromEntries([
@@ -203,7 +205,12 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
         issuesFixed.push(`${label}: humanized AI buzzword`)
       }
     }
-    return out.replace(/(\d)\s+%/g, '$1%').replace(/\s{2,}/g, ' ').trim()
+    return out
+      .replace(/\bmore\s+than\s+(\$[\d,.]+[KMB]?|\d+(?:\.\d+)?%?)\b/gi, '$1+')
+      .replace(/\bapproximately\s+(\$[\d,.]+[KMB]?|\d+(?:\.\d+)?%?)\b/gi, '~$1')
+      .replace(/(\d)\s+%/g, '$1%')
+      .replace(/\s{2,}/g, ' ')
+      .trim()
   }
 
   let fixedSummary = fixText(summary, 'summary')

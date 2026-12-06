@@ -297,6 +297,7 @@ export const isSkillSatisfiedByEquivalence = isSatisfiedBySemanticEquivalence
 
 // Canonical synonym and concept mapping for accurate recruiter-grade verification
 export const KEYWORD_SYNONYMS = {
+  'forecasting': ['forecasting', 'forecast', 'forecasts', 'forecast accuracy'],
   'data modeling': [
     'data modeling',
     'data model',

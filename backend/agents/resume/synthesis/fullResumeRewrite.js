@@ -851,12 +851,11 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
 
     if (normalizedCategorizedSkills) {
       const BALANCED_BUCKETS = [
-        { name: 'Testing & QA', re: /\b(?:uat|qa|test|testing|defect|regression|release\s+readiness|post-implementation\s+monitoring|monitoring|selenium|junit|cypress|validation|verification|rtm|traceability|acceptance)\b/i },
-        { name: 'Data & Integration', re: /\b(?:rest|api|apis|json|interface|reconciliation|data\s+quality|integration|mapping|schema|edi(?:\s*x?12)?|837|835|hl7|fhir)\b/i },
-        { name: 'Process & Delivery', re: /\b(?:agile|scrum|kanban|waterfall|sdlc|sprint|backlog|workflow|process|as-is|to-be|gap\s+analysis|bpmn|user\s+stor)/i },
-        { name: 'Data & Reporting', re: /\b(?:sql|mysql|oracle|postgres|power\s*bi|tableau|looker|excel|dax|power\s*query|pandas|numpy|scikit|python|r\b|etl|elt|visualiz|reporting|analytics|dashboard|kpi)\b/i },
-        { name: 'Tools & Governance', re: /\b(?:aws|azure|azure\s+devops|gcp|docker|kubernetes|git|ci\/cd|vba|servicenow|salesforce|alm|ms\s+project|governance|data\s+governance|grc|audit\s+readiness|sops?|standard\s+operating\s+procedures?|jira|confluence|visio|sharepoint|power\s*automate|copilot|claude)\b/i },
-        { name: 'Healthcare Payer & Compliance', re: /\b(?:hipaa|medicaid|medicare|payer|claims|icd|ehr|emr|clinical|healthcare|compliance)\b/i },
+        { name: 'Business Analysis & Process', re: /\b(?:requirements?\s*gathering|stakeholder|brd|frd|srs|user\s*stor|use\s*cases?|acceptance\s*criteria|functional\s*spec|business\s*rules?|rtm|as-is|to-be|gap\s*(?:&|and)?\s*root-?cause|impact\s*assessment|process\s*improvement|workflow\s*analysis)\b/i },
+        { name: 'Testing & QA', re: /\b(?:uat|qa|test|testing|defect|regression|release\s+readiness|post-implementation\s+monitoring|monitoring|selenium|junit|cypress|validation|verification|traceability|acceptance)\b/i },
+        { name: 'Data & Reporting', re: /\b(?:sql|mysql|oracle|postgres|joins?|ctes?|window\s*functions?|power\s*bi|tableau|looker|excel|dax|power\s*query|pandas|numpy|scikit|python|r\b|etl|elt|forecasting|data\s+governance|visualiz|reporting|analytics|dashboard|kpi|rest|api|apis|json|interface|reconciliation|data\s+quality|integration|mapping|schema|edi(?:\s*x?12)?|837|835|hl7|fhir)\b/i },
+        { name: 'Tools & Delivery', re: /\b(?:aws|azure|azure\s+devops|gcp|docker|kubernetes|git|ci\/cd|vba|servicenow|salesforce|alm|ms\s+project|sdlc|agile|scrum|kanban|waterfall|sprint|backlog|grc|audit\s*readiness|sops?|standard\s+operating\s+procedures?|jira|confluence|visio|sharepoint|power\s*automate|copilot|claude)\b/i },
+        { name: 'Healthcare Domain', re: /\b(?:hipaa|medicaid|medicare|payer|claims|icd|ehr|emr|clinical|healthcare|compliance|prior\s*authoriz|eligibilit|benefits?\s*verif|provider\/network|utilization|cost\s*containment|hedis|star\s*ratings|risk\s*adjustment|adjudication)\b/i },
       ]
 
       const pickBalancedCategory = (skill, allCats = [], preferExactBucketName = false) => {
@@ -865,19 +864,18 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
             if (preferExactBucketName) return bucket.name
             const matchedExisting = allCats.find((c) => {
               const cl = c.toLowerCase()
+              if (bucket.name === 'Business Analysis & Process') return /business\s*analysis|requirements?|process/i.test(cl) && !/domain|healthcare/i.test(cl)
               if (bucket.name === 'Testing & QA') return /testing|qa|quality/i.test(cl)
-              if (bucket.name === 'Data & Integration') return /integrat|api|etl|interface/i.test(cl)
-              if (bucket.name === 'Process & Delivery') return /process|delivery|methodolog|agile/i.test(cl) && !/domain|healthcare/i.test(cl)
-              if (bucket.name === 'Data & Reporting') return /data|report|analytics|language|bi\b|visual/i.test(cl) && !/governance/i.test(cl)
-              if (bucket.name === 'Tools & Governance') return /tool|platform|cloud|devops|governance/i.test(cl) && !/domain|healthcare|\bdata\b/i.test(cl)
-              if (bucket.name === 'Healthcare Payer & Compliance') return /health|payer|claims|hipaa|compliance|domain/i.test(cl)
+              if (bucket.name === 'Data & Reporting') return /data|report|analytics|language|bi\b|visual|integrat/i.test(cl) && !/domain|healthcare/i.test(cl)
+              if (bucket.name === 'Tools & Delivery') return /tool|delivery|platform|cloud|devops|agile|methodolog|governance/i.test(cl) && !/domain|healthcare|\bdata\b/i.test(cl)
+              if (bucket.name === 'Healthcare Domain') return /health|payer|claims|hipaa|compliance|domain/i.test(cl)
               return false
             })
             return matchedExisting || bucket.name
           }
         }
         const underCap = allCats.filter((c) => (normalizedCategorizedSkills[c]?.length || 0) < 15)
-        return underCap[0] || allCats[0] || 'Business Analysis & Requirements'
+        return underCap[0] || allCats[0] || 'Business Analysis & Process'
       }
 
       const allCurrentSkills = () => Object.values(normalizedCategorizedSkills).flat()
@@ -908,12 +906,12 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         }
       }
 
-      // Always run semantic category routing across EVERY skill (not just > 15 item categories)
+      // Always run semantic category routing across EVERY skill into 5 clean groups
       const rebalancedMap = {}
       const existingCategoryKeys = Object.keys(normalizedCategorizedSkills)
       for (const [cat, list] of Object.entries(normalizedCategorizedSkills)) {
         for (const sk of list) {
-          const semanticCat = pickBalancedCategory(sk, existingCategoryKeys, false)
+          const semanticCat = pickBalancedCategory(sk, existingCategoryKeys, true)
           const target = semanticCat || cat
           rebalancedMap[target] = rebalancedMap[target] || []
           if (!rebalancedMap[target].some((s) => s.toLowerCase() === sk.toLowerCase())) {
@@ -923,9 +921,26 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       }
       normalizedCategorizedSkills = rebalancedMap
 
-      // Deduplicate each category case-insensitively and merge any single-item category (length === 1)
+      // Deduplicate each category case-insensitively and cap to at most 5 clean groups
       for (const cat of Object.keys(normalizedCategorizedSkills)) {
         normalizedCategorizedSkills[cat] = dedupeCaseInsensitive(normalizedCategorizedSkills[cat])
+      }
+      const sortedEntries = Object.entries(normalizedCategorizedSkills)
+        .filter(([, l]) => l.length > 0)
+        .sort((a, b) => b[1].length - a[1].length)
+      if (sortedEntries.length > 5) {
+        const top5 = Object.fromEntries(sortedEntries.slice(0, 5))
+        const top5Keys = Object.keys(top5)
+        for (const [, overflowList] of sortedEntries.slice(5)) {
+          for (const sk of overflowList) {
+            const matched = pickBalancedCategory(sk, top5Keys, false)
+            const dest = top5[matched] ? matched : top5Keys[top5Keys.length - 1]
+            if (!top5[dest].some((s) => s.toLowerCase() === sk.toLowerCase())) {
+              top5[dest].push(sk)
+            }
+          }
+        }
+        normalizedCategorizedSkills = top5
       }
       const entries = Object.entries(normalizedCategorizedSkills).filter(([, l]) => l.length > 0)
       if (entries.length > 1) {
