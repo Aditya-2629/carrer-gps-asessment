@@ -100,6 +100,160 @@ export function extractAddedKeywords(original = '', rewritten = '', candidateKey
   return added
 }
 
+const MONTH_MAP = {
+  jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2, apr: 3, april: 3,
+  may: 4, jun: 5, june: 5, jul: 6, july: 6, aug: 7, august: 7, sep: 8, sept: 8,
+  september: 8, oct: 9, october: 9, nov: 10, november: 10, dec: 11, december: 11,
+}
+
+function parseApproxDateMs(str = '', isEnd = false) {
+  const s = String(str || '').trim()
+  if (!s) return null
+  if (/present|current|now/i.test(s)) return Date.now()
+  const ym = s.match(/([A-Za-z]{3,9})\s*[.,-]?\s*(\d{4})/)
+  if (ym && MONTH_MAP[ym[1].toLowerCase()] !== undefined) {
+    return Date.UTC(Number(ym[2]), MONTH_MAP[ym[1].toLowerCase()], isEnd ? 28 : 1)
+  }
+  const slash = s.match(/(\d{1,2})\s*\/\s*(\d{4})/)
+  if (slash) {
+    return Date.UTC(Number(slash[2]), Math.max(0, Math.min(11, Number(slash[1]) - 1)), isEnd ? 28 : 1)
+  }
+  const yr = s.match(/\b(19\d{2}|20\d{2})\b/)
+  if (yr) {
+    return Date.UTC(Number(yr[1]), isEnd ? 11 : 0, isEnd ? 28 : 1)
+  }
+  return null
+}
+
+function parseDateRangeMs(datesStr = '', startField = '', endField = '') {
+  const raw = String(datesStr || '').trim()
+  const parts = raw.split(/\s*(?:–|—|-|to)\s*/i).filter(Boolean)
+  const startStr = startField || parts[0] || ''
+  const endStr = endField || parts[1] || (/present|current|now/i.test(raw) ? 'Present' : '')
+  const startMs = parseApproxDateMs(startStr, false)
+  const endMs = parseApproxDateMs(endStr || startStr, true)
+  return { startMs, endMs }
+}
+
+function computeRecruiterSignals({
+  exps = [],
+  education = [],
+  rawSummary = '',
+  bulletItems = [],
+  effectiveSkillsToProve = [],
+  effectiveMissing = [],
+  verifiedYoe = '',
+  targetRole = '',
+} = {}) {
+  const MS_PER_MONTH = 1000 * 60 * 60 * 24 * 30.4375
+
+  const eduIntervals = (Array.isArray(education) ? education : []).map((ed) => {
+    const datesStr = ed?.dates || `${ed?.startDate || ''} - ${ed?.endDate || ed?.graduationDate || ed?.year || ''}`
+    const { startMs, endMs } = parseDateRangeMs(datesStr, ed?.startDate, ed?.endDate || ed?.graduationDate || ed?.year)
+    const degText = `${ed?.degree || ''} ${ed?.field || ''} ${ed?.major || ''}`.toLowerCase()
+    const inferredDurMonths = /master|ms|m\.s|mba|phd/i.test(degText) ? 24 : 48
+    const effEnd = endMs || startMs
+    const effStart = startMs || (effEnd ? effEnd - inferredDurMonths * MS_PER_MONTH : null)
+    return {
+      school: ed?.school || ed?.institution || 'University',
+      degree: ed?.degree || '',
+      dates: datesStr.trim(),
+      startMs: effStart,
+      endMs: effEnd,
+    }
+  }).filter((e) => e.startMs && e.endMs)
+
+  const parsedJobs = (Array.isArray(exps) ? exps : []).map((exp, idx) => {
+    const company = exp?.company || exp?.employer || `Company ${idx + 1}`
+    const role = exp?.role || exp?.title || ''
+    const dates = exp?.dates || `${exp?.startDate || ''} - ${exp?.endDate || ''}`.trim()
+    const { startMs, endMs } = parseDateRangeMs(dates, exp?.startDate, exp?.endDate || (exp?.isCurrent ? 'Present' : ''))
+    const months = startMs && endMs ? Math.max(1, Math.round((endMs - startMs) / MS_PER_MONTH)) : null
+    return { company, role, dates, startMs, endMs, months, isCurrent: Boolean(exp?.isCurrent || /present|current|now/i.test(dates)) }
+  })
+
+  const chronoJobs = parsedJobs
+    .filter((j) => j.startMs && j.endMs)
+    .sort((a, b) => a.startMs - b.startMs)
+
+  const unexplainedEmploymentGaps = []
+  for (let i = 0; i < chronoJobs.length - 1; i++) {
+    const prev = chronoJobs[i]
+    const next = chronoJobs[i + 1]
+    const gapMonths = (next.startMs - prev.endMs) / MS_PER_MONTH
+    if (gapMonths > 4) {
+      const coveredByEdu = eduIntervals.some((ed) => {
+        const overlapsGap = ed.startMs <= next.startMs && ed.endMs >= prev.endMs
+        const postGradTransition = ed.endMs >= prev.endMs && (next.startMs - ed.endMs) / MS_PER_MONTH <= 4
+        return overlapsGap || postGradTransition
+      })
+      if (!coveredByEdu) {
+        unexplainedEmploymentGaps.push({
+          between: `${prev.company} (${prev.dates}) -> ${next.company} (${next.dates})`,
+          gapMonths: Math.round(gapMonths),
+        })
+      }
+    }
+  }
+
+  const unlabeledCptOrInternship = []
+  const shortFullTimeHops = []
+  for (let i = 0; i < chronoJobs.length; i++) {
+    const j = chronoJobs[i]
+    if (j.isCurrent || j.months == null || j.months >= 12) continue
+    const isTaggedInternOrContract = /\b(intern|internship|co-?op|cpt|opt|contract|contractor|fellow|trainee)\b/i.test(`${j.role} ${j.dates}`)
+    const overlapsEdu = eduIntervals.some((ed) => j.startMs >= ed.startMs - 2 * MS_PER_MONTH && j.startMs <= ed.endMs)
+    const isPostGradOpt = eduIntervals.some((ed) => j.startMs >= ed.endMs - 2 * MS_PER_MONTH && j.startMs <= ed.endMs + 4 * MS_PER_MONTH && j.months >= 9)
+    const nextJob = chronoJobs[i + 1]
+    const sameCompanyConversion = nextJob && nextJob.company.toLowerCase().trim() === j.company.toLowerCase().trim()
+
+    if (overlapsEdu && !isTaggedInternOrContract) {
+      unlabeledCptOrInternship.push(`${j.role} at ${j.company} (${j.dates}) overlaps degree dates without Intern/Co-op/Contract tag`)
+    }
+    if (j.months < 9 && !isTaggedInternOrContract && !overlapsEdu && !isPostGradOpt && !sameCompanyConversion) {
+      shortFullTimeHops.push(`${j.role} at ${j.company} (${j.dates}, ~${j.months} mos)`)
+    }
+  }
+
+  const verboseBullets = bulletItems
+    .filter((b) => String(b.text || '').trim().split(/\s+/).length > 28)
+    .map((b) => ({ bulletId: b.bulletId, wordCount: String(b.text || '').trim().split(/\s+/).length }))
+  const unquantifiedCount = bulletItems.filter((b) => !/\d+[%kKmMbB]?|\$\d+/.test(b.text || '')).length
+  const openerCounts = new Map()
+  for (const b of bulletItems) {
+    const m = String(b.text || '').trim().match(/^([A-Za-z]+)\b/)
+    if (m) {
+      const k = m[1].toLowerCase()
+      openerCounts.set(k, (openerCounts.get(k) || 0) + 1)
+    }
+  }
+  const repeatedOpeners = Array.from(openerCounts.entries())
+    .filter(([, count]) => count >= 3)
+    .map(([verb, count]) => `${verb} (${count}x)`)
+
+  const yoeNum = parseFloat(String(verifiedYoe || '').match(/\d+(?:\.\d+)?/)?.[0] || '0')
+  const seniorityMismatch = yoeNum > 0 && yoeNum < 3 && /\b(senior|lead|staff|principal|architect|director)\b/i.test(targetRole)
+    ? `Targeting "${targetRole}" with ${verifiedYoe} verified experience`
+    : null
+
+  return {
+    unexplainedEmploymentGaps,
+    unexplainedShortFullTimeHops: shortFullTimeHops.length >= 2 ? shortFullTimeHops : [],
+    unlabeledCptOrInternship,
+    summaryBloat: rawSummary.length > 550 ? { chars: rawSummary.length, maxRecommended: 450 } : null,
+    summaryMissingTargetRole: rawSummary.length > 0 && targetRole && !rawSummary.toLowerCase().includes(targetRole.toLowerCase()),
+    verboseBulletsCount: verboseBullets.length,
+    verboseBulletSamples: verboseBullets.slice(0, 4),
+    repeatedOpeners,
+    unquantifiedBulletsCount: unquantifiedCount,
+    totalBulletsCount: bulletItems.length,
+    unprovenSkillsCount: effectiveSkillsToProve.length,
+    unprovenSkillExamples: effectiveSkillsToProve.slice(0, 5),
+    missingCoreMarketKeywords: effectiveMissing.slice(0, 4),
+    seniorityMismatch,
+  }
+}
+
 export function buildFullResumeRewritePrompt({
   canonicalResume = {},
   targetRole = 'Professional',
@@ -182,6 +336,17 @@ export function buildFullResumeRewritePrompt({
     ...effectiveMissing,
   ].map((s) => String(s || '').trim()).filter(Boolean))).slice(0, 15)
 
+  const recruiterSignals = computeRecruiterSignals({
+    exps,
+    education,
+    rawSummary,
+    bulletItems,
+    effectiveSkillsToProve,
+    effectiveMissing,
+    verifiedYoe,
+    targetRole,
+  })
+
   const systemPrompt = `You are an elite executive resume writer and domain specialist.
 Your task is to polish and upgrade EVERY bullet in the candidate's resume without truncating any role, project, or bullet.
 
@@ -223,12 +388,21 @@ STRICT RULES:
    - "focusNote": 1-line simple English note explaining what changed and why it helps.
 9. CATEGORIZE SKILLS: Group the candidate's skills (plus only genuinely relevant missing skills if natural) into clean categories (e.g., "Business Analysis", "Healthcare Payer", "Data & Reporting", "Tools & Governance").
 10. 6-SECOND HUMAN RECRUITER DIAGNOSIS ("humanRecruiterDiagnosis"):
-    - Output 4 to 6 candidate-specific findings as an array of objects:
+    - Output 4 to 6 sharp, evidence-backed findings specific to THIS candidate's "recruiterSignals" and "education" dates as an array of objects:
       { "severity": "high" | "medium" | "polish", "area": "string", "finding": "string", "whyRecruitersCare": "string", "exactFix": "string" }
-    - STRICT ANTI-SCRIPTING RULES:
-      * Every "finding" MUST cite exact dates, company names, degree/location gaps, repeated numbers, or specific skill/bullet names from THIS candidate's actual resume (e.g., "Aug 2022 – Feb 2024 shows an 18-month work gap between Optum and MetLife", "Listing Machine Learning dilutes Healthcare BA positioning when backed by only 1 project", "Location (City, State) is missing from your header").
-      * Check ALL real recruiter angles: Employment Gaps, Short Tenures (< 1 yr), YOE Math accuracy, Role Focus vs Skill Bloat, Repeated/Templated Metrics across jobs, Verbose Bullets (> 28 words), Missing Location/Education major/Certifications, and Unproven Skills ("skillsOnlyUnverified").
-      * NEVER output generic boilerplate if an issue does not exist on THIS resume.
+    - EDUCATION / US CPT & OPT RULES (MANDATORY):
+      * ALWAYS cross-check "experiences" dates against "education" dates BEFORE flagging any gap or short tenure.
+      * Any gap overlapping a degree (e.g. Master's in the US) or <= 4 months between degree end and job start is NOT an employment gap — NEVER flag it. Only flag items in "recruiterSignals.unexplainedEmploymentGaps".
+      * NEVER flag internships, co-ops, CPT roles overlapping a degree, or a 10-12 month post-grad OPT/contract role (especially with immediate next role or intern-to-FT conversion) as a "Short tenure" red flag. Only flag "recruiterSignals.unexplainedShortFullTimeHops" (>= 2 unexplained <9-mo FT hops).
+      * If "recruiterSignals.unlabeledCptOrInternship" is non-empty, flag it so the candidate adds an explicit Intern / Co-op / Contract tag.
+    - DYNAMIC MULTI-ANGLE SELECTION (pick the top 4-6 REAL non-empty signals from "recruiterSignals"):
+      * Summary bloat (> 550 chars) or missing target role hook
+      * Verbose bullets (> 28 words) or repeated opener verbs ("recruiterSignals.repeatedOpeners")
+      * Missing high-frequency core market keywords ("recruiterSignals.missingCoreMarketKeywords")
+      * Unproven skill claims ("recruiterSignals.unprovenSkillsCount" & "unprovenSkillExamples")
+      * Role/Seniority or YOE mismatch ("recruiterSignals.seniorityMismatch")
+      * Metric density gaps ("recruiterSignals.unquantifiedBulletsCount" / "totalBulletsCount") or verb tense splits
+    - NEVER repeat generic boilerplate templates; every "finding" MUST cite exact numbers, dates, company names, or skill/bullet IDs from this candidate's resume.
 
 Return ONLY valid JSON matching:
 {
@@ -272,6 +446,7 @@ Return ONLY valid JSON matching:
     certifications,
     existingSkills: rawSkills,
     skillsOnlyUnverified: effectiveSkillsToProve.slice(0, 15),
+    recruiterSignals,
     skillsToProve: effectiveSkillsToProve.slice(0, 15),
     missingRelevantSkills: effectiveMissing.slice(0, 12),
     requiredBulletWeavingChecklist,
