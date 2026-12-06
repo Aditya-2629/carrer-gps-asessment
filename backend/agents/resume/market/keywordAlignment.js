@@ -1969,17 +1969,46 @@ export async function resolveMarketProfileForKeywords({
     return { ...exactDoc.marketProfile, jobs: Array.isArray(exactDoc.jobs) ? exactDoc.jobs : (exactDoc.marketProfile.jobs || []) }
   }
 
-  // Exact bucket has < 8 JDs: trigger non-blocking priority warming
-  const [role, yoe] = resolvedKey.split('::')
-  ensurePriorityMarketBucket({
-    roleTitle: role || targetRole,
-    experienceLevel: yoe,
-    canonicalResume,
-  }).catch((err) => {
-    console.warn(`[KeywordAlignment] Non-blocking market scrape enqueue notice for "${resolvedKey}":`, err.message)
-  })
+  // Exact bucket has < 8 JDs: wait up to 32s for priority Fast-Catch before falling back to sibling
+  const WAIT_GATE_MS = 32000
+  const keyParts = resolvedKey.split('::')
+  const expPart = keyParts[keyParts.length - 1]
+  const rolePart = keyParts[0]
 
-  // Sibling YOE fallback
+  try {
+    const waitGatePromise = (async () => {
+      const prefetchRes = await ensurePriorityMarketBucket({
+        roleTitle: targetRole || rolePart,
+        experienceLevel: expPart,
+        canonicalResume,
+      })
+      if (prefetchRes?.promise) {
+        await prefetchRes.promise
+      }
+      return prefetchRes
+    })()
+
+    await Promise.race([
+      waitGatePromise,
+      new Promise((resolve) => setTimeout(() => resolve({ timedOut: true }), WAIT_GATE_MS)),
+    ])
+
+    const refreshedDoc = await JobMarketVersion.findOne({ bucketKey: resolvedKey, isArchived: false })
+      .sort({ version: -1 })
+      .lean()
+    const refreshedJds = refreshedDoc?.jobs?.length || refreshedDoc?.totalJds || refreshedDoc?.marketProfile?.sampleSize || 0
+    const refreshedSkills = Array.isArray(refreshedDoc?.marketProfile?.skills) ? refreshedDoc.marketProfile.skills.length : 0
+    if (refreshedDoc?.marketProfile && refreshedJds >= 8 && refreshedSkills >= 4) {
+      return {
+        ...refreshedDoc.marketProfile,
+        jobs: Array.isArray(refreshedDoc.jobs) ? refreshedDoc.jobs : (refreshedDoc.marketProfile.jobs || []),
+      }
+    }
+  } catch (err) {
+    console.warn(`[KeywordAlignment] Wait-gate notice for "${resolvedKey}":`, err.message)
+  }
+
+  // Sibling YOE fallback (only when Fast-Catch timed out or yielded < 8 JDs)
   const sibling = await findSameRoleSiblingMarketVersion(resolvedKey)
   if (sibling?.marketProfile) {
     return { ...sibling.marketProfile, jobs: Array.isArray(sibling.jobs) ? sibling.jobs : (sibling.marketProfile.jobs || []) }

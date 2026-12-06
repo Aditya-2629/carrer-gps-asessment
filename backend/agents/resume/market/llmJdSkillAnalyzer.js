@@ -59,6 +59,9 @@ export const MICRO_BATCH_SIZE = 5
 export function deduplicateJds(jds = []) {
   if (!Array.isArray(jds)) return []
   const seen = new Set()
+  const companyCounts = new Map()
+  const GENERIC_COMPANIES = new Set(['', 'enterprise employer', 'not disclosed', 'unknown'])
+  const maxPerCompany = 2
   const unique = []
 
   for (const job of jds) {
@@ -80,6 +83,17 @@ export function deduplicateJds(jds = []) {
       if (seen.has(key)) continue
       seen.add(key)
     }
+
+    const normCompany = company
+      .replace(/\b(inc|llc|corp|corporation|ltd|co)\b\.?/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (!GENERIC_COMPANIES.has(normCompany)) {
+      const count = companyCounts.get(normCompany) || 0
+      if (count >= maxPerCompany) continue
+      companyCounts.set(normCompany, count + 1)
+    }
+
     unique.push(job)
   }
 
