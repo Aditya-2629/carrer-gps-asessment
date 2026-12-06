@@ -659,20 +659,24 @@ export async function runFullResumeRewritePass({
       const alreadyQueued = new Set(bulletsToRetry.map((b) => b.bulletId))
       const pickBestBulletForSkill = (sk) => {
         const sLow = sk.toLowerCase()
-        const avail = bulletItems.filter((b) => !alreadyQueued.has(b.bulletId) && b.section === 'experience')
+        const availExp = bulletItems.filter((b) => !alreadyQueued.has(b.bulletId) && b.section === 'experience')
+        const availProj = bulletItems.filter((b) => !alreadyQueued.has(b.bulletId) && b.section === 'projects')
+        const avail = [...availExp, ...availProj]
         if (avail.length === 0) return null
         let pattern = null
         if (/servicenow|jira|ticket|incident|defect/i.test(sLow)) pattern = /\b(servicenow|jira|ticket|incident|defect|triage|issue|escalation)\b/i
         else if (/governance|quality|audit|compliance/i.test(sLow)) pattern = /\b(governance|data[-\s]+quality|audit|compliance|policy|standard|lineage)\b/i
-        else if (/rtm|traceability|requirement|brd|frd/i.test(sLow)) pattern = /\b(rtm|traceability|requirement|brd|frd|specification|acceptance)\b/i
+        else if (/rtm|traceability|requirement|brd|frd|srs/i.test(sLow)) pattern = /\b(rtm|traceability|requirement|brd|frd|srs|specification|acceptance)\b/i
+        else if (/process\s*improvement|workflow/i.test(sLow)) pattern = /\b(workflow|process|efficiency|streamlin)/i
         else if (/postgres|mysql|sql\s*server|database/i.test(sLow)) pattern = /\b(sql|database|data\s+model|tables?|quer(?:y|ies)|etl)\b/i
         else if (/spark|aws|azure|gcp|cloud|airflow|dbt/i.test(sLow)) pattern = /\b(etl|pipeline|ingest|workflow|data\s+model|integrat)/i
         else if (/business\s+intelligence|\bbi\b|tableau|power\s+bi/i.test(sLow)) pattern = /\b(dashboard|tableau|power\s+bi|kpi|report)/i
         else if (/power\s+automate|automation/i.test(sLow)) pattern = /\b(automat|workflow|recurring)/i
-        const matched = pattern ? avail.find((b) => pattern.test(b.text || '')) : null
-        return matched || avail.find((b) => hurtingSet.has(b.bulletId)) || avail[0]
+        const matchedExp = pattern ? availExp.find((b) => pattern.test(b.text || '')) : null
+        const matchedProj = !matchedExp && pattern ? availProj.find((b) => pattern.test(b.text || '')) : null
+        return matchedExp || matchedProj || availExp.find((b) => hurtingSet.has(b.bulletId)) || availExp[0] || availProj[0]
       }
-      for (const sk of unwovenChecklistSkills.slice(0, 8)) {
+      for (const sk of unwovenChecklistSkills.slice(0, 12)) {
         const best = pickBestBulletForSkill(sk)
         if (best) {
           alreadyQueued.add(best.bulletId)
@@ -689,8 +693,8 @@ export async function runFullResumeRewritePass({
             {
               role: 'system',
               content: `You are an elite executive resume writer (${verifiedYoe} ${targetRole}, ${detectedDomain}).
-Rewrite EVERY single bullet below into crisp Action + Mechanism + Outcome format (18-30 words). NEVER invent durations or counts (like "two days", "1 day early", "45 rules"), never bare "1"/"2", never repeat "100%", NO $M or TB claims on Projects.
-CRITICAL: Naturally weave ALL "unwovenChecklistSkills" (existing Skills-section tools) into matching generic nouns (e.g. "tracked defects" -> "tracked ServiceNow defects", "data-quality defects" -> "data-governance and data-quality defects", "traceability" -> "requirements traceability matrix (RTM)") WITHOUT fabricating numbers.
+Rewrite EVERY single bullet below into crisp Action + Mechanism + Outcome format (18-30 words). ZERO newly invented numbers, counts, or durations (never invent "two days", "1 day early", "45 rules", bare "1"/"2", or repeated "100%"; NO $M or TB claims on Projects).
+CRITICAL: For EVERY skill in "unwovenChecklistSkills" (existing Skills-section tools), weave it into its assigned bullet via pure natural noun-substitution (e.g., "functional specifications" -> "SRS and functional specifications", "data-quality defects" -> "data-governance and data-quality defects", "workflow changes" -> "process-improvement workflow changes", "SQL" -> "SQL/MySQL") — strictly max 1 added skill per bullet and ZERO newly invented numbers/durations.
 Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "string", "isNewAdded": false, "addedMetrics": ["string"], "addedKeywords": ["string"], "focusNote": "string" }] }`,
             },
             {
