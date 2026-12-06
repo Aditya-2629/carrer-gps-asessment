@@ -175,6 +175,16 @@ const PAST_TO_PRESENT_OPENERS = Object.fromEntries([
   ['managing', 'Manage'],
   ['monitoring', 'Monitor'],
   ['automating', 'Automate'],
+  ['reviewing', 'Review'],
+  ['investigating', 'Investigate'],
+  ['examining', 'Examine'],
+  ['replacing', 'Replace'],
+  ['comparing', 'Compare'],
+  ['triaging', 'Triage'],
+  ['securing', 'Secure'],
+  ['capturing', 'Capture'],
+  ['utilizing', 'Utilize'],
+  ['leveraging', 'Leverage'],
 ])
 
 export function applyDeterministicQaSweep({ summary = '', bullets = [], verifiedYoe = '' } = {}) {

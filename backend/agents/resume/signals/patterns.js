@@ -160,6 +160,17 @@ export function normalizeGerundVerb(word = '', isPresent = true) {
     testing: 'Test',
     monitoring: 'Monitor',
     maintaining: 'Maintain',
+    installing: 'Install',
+    using: 'Use',
+    triaging: 'Triage',
+    capturing: 'Capture',
+    reviewing: 'Review',
+    investigating: 'Investigate',
+    utilizing: 'Utilize',
+    leveraging: 'Leverage',
+    examining: 'Examine',
+    replacing: 'Replace',
+    comparing: 'Compare',
   }
   const gerundToPast = {
     remediating: 'Remediated',
@@ -177,10 +188,11 @@ export function normalizeGerundVerb(word = '', isPresent = true) {
     partnering: 'Partnered',
     collaborating: 'Collaborated',
     applying: 'Applied',
-    using: 'Applied',
+    using: 'Used',
+    installing: 'Installed',
     securing: 'Secured',
     configuring: 'Configured',
-    orchestrating: 'Orchestrated',
+    orchestrating: 'Coordinated',
     optimizing: 'Optimized',
     hardening: 'Hardened',
     driving: 'Drove',
@@ -197,24 +209,21 @@ export function normalizeGerundVerb(word = '', isPresent = true) {
     testing: 'Tested',
     monitoring: 'Monitored',
     maintaining: 'Maintained',
+    triaging: 'Triaged',
+    capturing: 'Captured',
+    reviewing: 'Reviewed',
+    investigating: 'Investigated',
+    utilizing: 'Utilized',
+    leveraging: 'Leveraged',
+    examining: 'Examined',
+    replacing: 'Replaced',
+    comparing: 'Compared',
   }
 
   if (isPresent) {
     if (gerundToPresent[lower]) return gerundToPresent[lower]
-    if (lower.endsWith('ing')) {
-      let stem = lower.slice(0, -3)
-      if (stem.length > 2 && stem[stem.length - 1] === stem[stem.length - 2]) {
-        stem = stem.slice(0, -1)
-      } else if (!stem.endsWith('e') && !['act', 'adapt', 'adopt', 'affect', 'affirm', 'align', 'audit', 'author', 'boost', 'build', 'chart', 'check', 'clean', 'clear', 'coach', 'craft', 'cross', 'draft', 'drill', 'earn', 'form', 'gain', 'grow', 'guide', 'help', 'hold', 'hunt', 'join', 'launch', 'lead', 'learn', 'lift', 'link', 'load', 'lock', 'mark', 'meet', 'mend', 'mind', 'mold', 'mount', 'open', 'pack', 'pass', 'pick', 'plan', 'post', 'pull', 'push', 'rank', 'read', 'reap', 'root', 'run', 'scan', 'seek', 'sell', 'send', 'set', 'ship', 'show', 'shut', 'sign', 'sink', 'skip', 'sort', 'span', 'spin', 'spur', 'stem', 'step', 'stop', 'swap', 'team', 'tend', 'test', 'track', 'trim', 'turn', 'vet', 'view', 'warn', 'wash', 'win', 'work'].includes(stem)) {
-        stem = stem + 'e'
-      }
-      return stem.charAt(0).toUpperCase() + stem.slice(1)
-    }
   } else {
     if (gerundToPast[lower]) return gerundToPast[lower]
-    const pres = normalizeGerundVerb(word, true)
-    if (pres.endsWith('e')) return pres + 'd'
-    return pres + 'ed'
   }
   return word
 }
@@ -399,28 +408,95 @@ export function toPresentTense(word = '') {
     secured: 'Secure',
     structured: 'Structure',
     completed: 'Complete',
+    used: 'Use',
+    installed: 'Install',
+    utilized: 'Utilize',
+    leveraged: 'Leverage',
+    triaged: 'Triage',
+    secured: 'Secure',
+    captured: 'Capture',
+    examined: 'Examine',
+    replaced: 'Replace',
+    compared: 'Compare',
+    investigated: 'Investigate',
+    reviewed: 'Review',
+    pinpointed: 'Pinpoint',
+    uncovered: 'Uncover',
+    mitigated: 'Mitigate',
+    shortened: 'Shorten',
+    saved: 'Save',
+    lowered: 'Lower',
+    prioritized: 'Prioritize',
+    processed: 'Process',
+    forecasted: 'Forecast',
+    modeled: 'Model',
+    predicted: 'Predict',
+    visualized: 'Visualize',
+    queried: 'Query',
+    ingested: 'Ingest',
+    parsed: 'Parse',
+    reported: 'Report',
+    aligned: 'Align',
+    audited: 'Audit',
+    consolidated: 'Consolidate',
+    converted: 'Convert',
+    debugged: 'Debug',
+    diagnosed: 'Diagnose',
+    eliminated: 'Eliminate',
+    enabled: 'Enable',
+    enhanced: 'Enhance',
+    escalated: 'Escalate',
+    facilitated: 'Facilitate',
+    gathered: 'Gather',
+    generated: 'Generate',
+    identified: 'Identify',
+    improved: 'Improve',
+    increased: 'Increase',
+    integrated: 'Integrate',
+    launched: 'Launch',
+    maintained: 'Maintain',
+    mapped: 'Map',
+    mentored: 'Mentor',
+    migrated: 'Migrate',
+    modernized: 'Modernize',
+    monitored: 'Monitor',
+    optimized: 'Optimize',
+    orchestrated: 'Coordinate',
+    owned: 'Own',
+    partnered: 'Partner',
+    performed: 'Perform',
+    prepared: 'Prepare',
+    produced: 'Produce',
+    provisioned: 'Provision',
+    published: 'Publish',
+    quantified: 'Quantify',
+    reconciled: 'Reconcile',
+    reduced: 'Reduce',
+    refactored: 'Refactor',
+    resolved: 'Resolve',
+    scaled: 'Scale',
+    shipped: 'Ship',
+    spearheaded: 'Spearhead',
+    standardized: 'Standardize',
+    streamlined: 'Streamline',
+    supported: 'Support',
+    tested: 'Test',
+    tracked: 'Track',
+    trained: 'Train',
+    transformed: 'Transform',
+    translated: 'Translate',
+    tuned: 'Tune',
+    validated: 'Validate',
+    verified: 'Verify',
+    prototyped: 'Prototype',
   }
 
   if (pastToPresent[lower]) {
     return pastToPresent[lower]
   }
 
-  // Fallback for regular -ed forms (restore silent 'e' when stem ends in common silent-e patterns)
-  if (lower.endsWith('ed')) {
-    if (lower.endsWith('ied')) {
-      const stem = lower.slice(0, -3) + 'y'
-      return stem.charAt(0).toUpperCase() + stem.slice(1)
-    }
-    let stem = lower.slice(0, -2)
-    if (stem.length > 2 && stem[stem.length - 1] === stem[stem.length - 2]) {
-      stem = stem.slice(0, -1)
-    } else if (/(?:at|iz|is|ur|duc|grad|plac|par|min|solv|lin|fin|defin|measur|stor|shar|car|serv|observ|preserv|achiev|improv|prov|mov|remov|receiv|believ|relat|updat|validat|integrat|eliminat|evaluat|facilitat|reconcil|consolidat|coordinat|investigat|examin|replac|compar)$/i.test(lower.slice(0, -2))) {
-      stem = stem + 'e'
-    }
-    return stem.charAt(0).toUpperCase() + stem.slice(1)
-  }
-
-  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1)
+  // Dictionary-only: return unknown verbs unchanged (never blindly strip -ed/-ing)
+  return trimmed
 }
 
 export default {
