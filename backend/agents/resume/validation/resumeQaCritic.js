@@ -271,7 +271,7 @@ function enforceUniformRoleTense(bullets = [], issuesFixed = []) {
   for (const group of roleGroups.values()) {
     const getText = (b) => String(b.rewrittenText ?? b.rewritten ?? b.readyToUseRewrite ?? '').trim()
     const isCurrent = group.some(
-      (b) => b.section !== 'projects' && (Boolean(b.isCurrentRole) || /\b(?:present|current|now)\b/i.test(String(b.dates || '')))
+      (b) => Boolean(b.isCurrentRole) || /\b(?:present|current|now)\b/i.test(String(b.dates || ''))
     )
     for (const b of group) {
       let txt = getText(b)
@@ -289,7 +289,7 @@ function enforceUniformRoleTense(bullets = [], issuesFixed = []) {
       }
       if (!isCurrent) {
         const fixedSecondary = txt.replace(
-          /(\b(?:and|then)\s+|;\s*|,\s+)([a-z]+)\b/g,
+          /(,\s+(?:and|then)\s+|\b(?:and|then)\s+|;\s*|,\s+)([a-z]+)\b/g,
           (full, prefix, verb) => {
             if (AMBIGUOUS_SECONDARY_NOUNS.has(verb)) return full
             const past = PRESENT_TO_PAST_OPENERS[verb]
@@ -299,6 +299,19 @@ function enforceUniformRoleTense(bullets = [], issuesFixed = []) {
         if (fixedSecondary !== txt) {
           txt = fixedSecondary
           issuesFixed.push(`${b.bulletId || 'role'}: normalized secondary verb to past tense`)
+          changed = true
+        }
+      } else {
+        const fixedSecondaryPresent = txt.replace(
+          /((?:,\s+and\s+|;\s+))([a-z]+)\b/g,
+          (full, prefix, verb) => {
+            const pres = PAST_TO_PRESENT_OPENERS[verb]
+            return pres ? `${prefix}${pres.toLowerCase()}` : full
+          }
+        )
+        if (fixedSecondaryPresent !== txt) {
+          txt = fixedSecondaryPresent
+          issuesFixed.push(`${b.bulletId || 'role'}: normalized secondary verb to present tense`)
           changed = true
         }
       }
