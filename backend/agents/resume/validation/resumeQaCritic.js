@@ -34,6 +34,33 @@ const WEAK_PHRASING_FIXES = [
   [/\bassisted\s+(?:in|with)\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Supported' : 'supported')],
 ]
 
+const TRAILING_FILLER_RE = /,?\s+(?:improving|ensuring|supporting|driving|enabling|enhancing|fostering|maintaining|promoting)\s+(?:overall\s+)?(?:team\s+|stakeholder\s+|cross-functional\s+|business\s+|release\s+|operational\s+|process\s+)?(?:alignment|quality|goals|efficiency|collaboration|visibility|consistency|excellence|success|outcomes)\.?\s*$/i
+
+const NUMBER_WORD_MAP = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10' }
+
+export function findDroppedNumbers(original = '', rewritten = '') {
+  const orig = String(original || '').trim()
+  const rw = String(rewritten || '').trim()
+  if (!orig || !rw) return []
+  const tokens = orig.match(/\$?\d[\d,.]*\s*(?:[%KMBkmb+]|-\d+[%KMBkmb+]?)?|\b(?:two|three|four|five|six|seven|eight|nine|ten)\s+(?:days?|weeks?|months?|years?|hours?|releases?|teams?|systems?)\b/gi) || []
+  const rwLow = rw.toLowerCase().replace(/,/g, '')
+  const dropped = []
+  for (const tok of tokens) {
+    const cleanTok = tok.trim()
+    const numMatch = cleanTok.replace(/,/g, '').match(/\d+(?:\.\d+)?/)
+    if (numMatch) {
+      if (!rwLow.includes(numMatch[0])) dropped.push(cleanTok)
+    } else {
+      const wordNum = cleanTok.toLowerCase().split(/\s+/)[0]
+      const digit = NUMBER_WORD_MAP[wordNum]
+      if (!rwLow.includes(wordNum) && (!digit || !rwLow.includes(digit))) {
+        dropped.push(cleanTok)
+      }
+    }
+  }
+  return Array.from(new Set(dropped))
+}
+
 const AI_BUZZWORD_REPLACEMENTS = [
   [/\bsynergistic(?:ally)?\b/gi, 'collaborative'],
   [/\brevolutionize[sd]?\b/gi, 'modernized'],
@@ -230,6 +257,12 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
         issuesFixed.push(`${label}: humanized AI buzzword`)
       }
     }
+    const fillerMatch = out.match(TRAILING_FILLER_RE)
+    if (fillerMatch && !/[\d%$]/.test(fillerMatch[0])) {
+      out = out.slice(0, fillerMatch.index).replace(/[,;\s]+$/, '').trim()
+      if (/\.\s*$/.test(txt) && out && !/[.!?]$/.test(out)) out += '.'
+      issuesFixed.push(`${label}: stripped vague trailing filler`)
+    }
     return out
       .replace(/\bmore\s+than\s+(\$[\d,.]+[KMB]?|\d+(?:\.\d+)?%?)\b/gi, '$1+')
       .replace(/\bapproximately\s+(\$[\d,.]+[KMB]?|\d+(?:\.\d+)?%?)\b/gi, '~$1')
@@ -294,6 +327,12 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
       }
     } else if (!/\$/.test(origLower) && /\$\s*\d+(?:\.\d+)?\s*[mb]\b/i.test(cleanRw)) {
       flags.push('overscaled_ic_revenue_claim')
+    }
+
+    // Detect dropped original numeric counts/timeframes
+    const droppedTokens = findDroppedNumbers(origText, cleanRw)
+    if (droppedTokens.length > 0 && !b?.isNewAdded) {
+      flags.push(`dropped_original_metric: ${droppedTokens.join(', ')}`)
     }
 
     // Detect > 2 newly added numeric metrics stacked into a single rewritten bullet
@@ -385,7 +424,20 @@ export function enforceUniformRoleTense(bullets = [], issuesFixed = []) {
           changed = true
         }
       } else {
-        const fixedSecondaryPresent = txt
+        const PARTICIPLE_FROM_PAST = {
+          triaged: 'triaging', secured: 'securing', validated: 'validating', built: 'building',
+          automated: 'automating', monitored: 'monitoring', analyzed: 'analyzing', streamlined: 'streamlining',
+          reduced: 'reducing', improved: 'improving', delivered: 'delivering', coordinated: 'coordinating',
+          tracked: 'tracking', identified: 'identifying', resolved: 'resolving', created: 'creating',
+          developed: 'developing', designed: 'designing', implemented: 'implementing', maintained: 'maintaining',
+          reviewed: 'reviewing', investigated: 'investigating', examined: 'examining', captured: 'capturing',
+        }
+        const gerundChainMatch = txt.match(/\bby\s+[a-z]+ing\b/i)
+        const splitIdx = gerundChainMatch ? gerundChainMatch.index : -1
+        const headPart = splitIdx >= 0 ? txt.slice(0, splitIdx) : txt
+        const tailPart = splitIdx >= 0 ? txt.slice(splitIdx) : ''
+
+        const fixedHead = headPart
           .replace(
             /(,\s+(?:and|then)\s+|\b(?:and|then)\s+|;\s*|,\s+)([a-z]+)\b/g,
             (full, prefix, verb) => {
@@ -411,6 +463,16 @@ export function enforceUniformRoleTense(bullets = [], issuesFixed = []) {
               return participles[pastV.toLowerCase()] || _full
             }
           )
+        const fixedTail = tailPart
+          ? tailPart.replace(
+              /(,\s+(?:and|then)\s+|\b(?:and|then)\s+|;\s*|,\s+)([a-z]+ed)\b/gi,
+              (full, prefix, pastVerb) => {
+                const ing = PARTICIPLE_FROM_PAST[pastVerb.toLowerCase()]
+                return ing ? `${prefix}${ing}` : full
+              }
+            )
+          : ''
+        const fixedSecondaryPresent = `${fixedHead}${fixedTail}`
         if (fixedSecondaryPresent !== txt) {
           txt = fixedSecondaryPresent
           issuesFixed.push(`${b.bulletId || 'role'}: normalized secondary verb to present tense`)
@@ -517,11 +579,11 @@ export async function runResumeQaCritic({
       role: 'system',
       content: `You are the final Magic QA Critic Agent reviewing a complete updated resume for ${targetRole} (${verifiedYoe}).
 Actively rewrite ANY flagged or defective bullet that:
-1. Uses enterprise $M revenue/investment, TB scale, or multi-million users on a "projects" bullet or IC analyst bullet where "original" had no $/scale.
-2. Stacks 3+ newly invented metrics in one bullet (trim to the 1-2 strongest, most realistic outcomes).
-3. Forces a domain-mismatched skill into an unrelated role (reframe or strip the forced skill if it hurts recruiter credibility).
-4. Has any grammar, stemmed typo (Examin, Replac, Compar), broken verb (Automate partner, Review on past roles, bare "Prototype " at bullet start, intra-bullet tense splits like "Convert ...; ensured ..." or "Investigate ... coordinated ... and validated", or mixed past/present openers across bullets in the same role — especially isCurrentRole=true roles), AI cliché, repeated "100%", or ${verifiedYoe} mismatch (when ${verifiedYoe} < 5 years, replace "Expert in"/"Mastery of" with "Skilled in"/"Hands-on with").
-5. Preserve Exact Financial/Metric Qualifiers & Original Tech Stack: When "original" or "summary" contains a $ or % figure with a qualifier (e.g., "estimated $1.5M in annual cost-containment opportunities", "approximately $120K"), preserve its EXACT qualifier ("cost-containment opportunities", "approximately $120K") — NEVER upgrade "opportunities" to "annual savings". Verify NO technical tool, model, or framework present in "original" (e.g. Python, Med-PaLM, RAG, FAISS) was deleted in "rewritten" — restore any dropped original tool.
+1. Uses enterprise $M revenue/investment, TB scale, multi-million users, or speculative organizational/executive claims (e.g., "senior leadership", "organization-wide", "enterprise-wide") on a "projects" bullet or IC analyst bullet where "original" had no $/scale.
+2. Stacks 3+ newly invented metrics in one bullet, or dropped any original number/timeframe (flagged "dropped_original_metric" — restore the exact original metric/count!).
+3. Forces a domain-mismatched skill into an unrelated role, or uses a generic AI/productivity tool as the bullet centerpiece instead of Outcome-First phrasing (lead with business outcome, e.g., "Cut issue-investigation turnaround by ~40% by synthesizing...", never "Streamline ... with Microsoft Copilot").
+4. Has any grammar, stemmed typo (Examin, Replac, Compar), broken verb (Automate partner, Review on past roles, bare "Prototype " at bullet start, intra-bullet tense splits, or mixed past/present openers across bullets in the same role — especially isCurrentRole=true roles), AI cliché, repeated "100%", or ${verifiedYoe} mismatch.
+5. Preserve Exact Financial/Metric Qualifiers, Original Tech Stack & Logical Causality: When "original" or "summary" contains a $ or % figure with a qualifier (e.g., "estimated $1.5M in annual cost-containment opportunities", "approximately $120K"), preserve its EXACT qualifier ("cost-containment opportunities", "approximately $120K") — NEVER upgrade "opportunities" to "savings" or contradict bullet numbers. Reject illogical causal links (e.g., "Applying <process mapping> to maintain traceability" or "to support forecasting" when unrelated). Verify NO technical tool, model, or framework present in "original" (e.g. Python, Med-PaLM, RAG, FAISS) was deleted in "rewritten" — restore any dropped original tool.
 6. Check that "categorizedSkills" has NO duplicate synonyms and NO newly added skill that isn't backed by at least one bullet or the summary (note any issues in "issuesFixed").
 
 Return ONLY valid JSON:

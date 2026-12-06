@@ -24,7 +24,7 @@ import { sanitizeReportObject, synthesizeWhyItWorks } from '../utils/humanizeRep
 import { derive90dFunnelFromAnswers, getRoleTechBenchmark90d, diagnoseFunnelPhase90d } from '../utils/funnelPhaseEngine.js'
 import { matchCandidateSituations } from '../utils/situationalPlaybookEngine.js'
 import { buildStraightTalkVerdict } from '../utils/straightTalkVerdict.js'
-import { runFullResumeRewritePass, scoreAndRankBulletRewrites } from '../agents/resume/synthesis/fullResumeRewrite.js'
+import { runFullResumeRewritePass, scoreAndRankBulletRewrites, computeDateVerifiedYoe } from '../agents/resume/synthesis/fullResumeRewrite.js'
 import { runResumeQaCritic } from '../agents/resume/validation/resumeQaCritic.js'
 import { isConcreteTechSkill } from '../agents/resume/market/dynamicSkillExtractor.js'
 
@@ -1209,7 +1209,16 @@ export async function generateReportBundle(params = {}, options = {}) {
 
   console.log('[ReportGeneration] Running fresh ModeC + FullResumeRewrite + QACritic (bypassed stale cache)')
 
-  const verifiedYoeNum = Number(resumeJson?.totalExperienceYears)
+  const rawExpsForYoe = Array.isArray(resumeJson?.experiences)
+    ? resumeJson.experiences
+    : (Array.isArray(resumeJson?.experience) ? resumeJson.experience : [])
+  const { fullTimeYears: dateVerifiedFtYears } = computeDateVerifiedYoe(rawExpsForYoe)
+  const parsedYoeNum = Number(resumeJson?.totalExperienceYears)
+  const effectiveFtYoe =
+    dateVerifiedFtYears > 0 && (!Number.isFinite(parsedYoeNum) || parsedYoeNum - dateVerifiedFtYears > 0.8)
+      ? dateVerifiedFtYears
+      : parsedYoeNum
+  const verifiedYoeNum = effectiveFtYoe
   const verifiedYoeStr = (Number.isFinite(verifiedYoeNum) && verifiedYoeNum > 0)
     ? `${Math.floor(verifiedYoeNum)}+ years`
     : '5+ years'

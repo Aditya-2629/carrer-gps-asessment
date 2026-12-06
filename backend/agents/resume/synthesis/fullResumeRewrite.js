@@ -364,10 +364,10 @@ STRICT RULES:
 1. PRESERVE ALL VERIFIED NUMBERS, QUALIFIERS & ORIGINAL TECH STACK: If a bullet already has real numbers/metrics (e.g., $1.5M, 35%, 41%, 14%, 20 hours, three days), keep 100% of those exact verified numbers AND their exact qualifiers intact while still tightening bloated phrasing around them. Specifically, when "original" or "originalSummary" contains a $ or % figure with a qualifier (e.g., "estimated $1.5M in annual cost-containment opportunities", "approximately $120K"), preserve its EXACT qualifier ("cost-containment opportunities", "approximately $120K") — NEVER upgrade "opportunities" to "cost-saving", "annual savings", or "proven track record". Keep "HL7/FHIR concepts" as concepts (NEVER inflate to "Expert in HL7/FHIR"). NEVER invent unverified counts or time claims (like "45 business rules", "1 day early") or unverified new hard tools (like "financial-modeling forecasts") if absent from the candidate's original resume — keep missing hard tools strictly in the report's Missing Keywords section. NEVER fabricate automation/tool claims onto manual bullets (e.g., do NOT rewrite manual "Checked data corrections against business test scenarios..." into "Automated ... with Power Automate"). NEVER delete existing technical tools, libraries, models, or frameworks present in "original" (e.g., Python, Med-PaLM, RAG, FAISS, SQL, Tableau) when weaving new keywords.
 2. SCALE CALIBRATION BY CONTEXT & METRIC RESTRAINT (MAX 1-2 PER BULLET):
    - NEVER copy a weak bullet verbatim and merely append ", resolving X+" or ", tracking Y+" at the end.
-   - Restructure every weak bullet into crisp Action + Mechanism + Outcome (18-30 words): lead with a strong power verb (Architected, Consolidated, Streamlined, Automated, Led), vary repetitive openers across the resume (never start >= 3 bullets with "Examined", "Automated", or "Standardized" — rotate in "Analyzed", "Assessed", "Audited", "Engineered", "Normalized"), avoid AI buzzwords like "Orchestrate", replace weak supporting phrasing ("helped teams monitor" -> "enabled teams to monitor", "helped prioritize" -> "prioritized", "helping mitigate" -> "mitigating", "helped prepare" -> "prepared", "Worked with" -> "Partnered with" / "Facilitated", "assisted in" -> "supported"/active verb), cut filler ("approximately" when vague, EXCEPT preserve honest financial/estimate qualifiers like "estimated", "approximately", "~$120K", "potential"), and make the business/technical impact unmistakably clear.
+   - Restructure every weak bullet into crisp Outcome-First / Action + Mechanism + Outcome (18-30 words): on tool-assisted bullets, ALWAYS lead with the business outcome first (e.g., "Cut issue-investigation turnaround by ~40% by synthesizing..." — NEVER start with or center on a generic AI/productivity tool like "Streamline ... with Microsoft Copilot"). Differentiate stakeholder/collaboration bullets across roles (NEVER repeat identical "Collaborate/Clarify requirements with stakeholders..." phrasing in 2+ roles — anchor each to that role's specific domain artifacts/systems). Lead with a strong power verb (Architected, Consolidated, Streamlined, Automated, Led), vary repetitive openers across the resume (never start >= 3 bullets with "Examined", "Automated", or "Standardized" — rotate in "Analyzed", "Assessed", "Audited", "Engineered", "Normalized"), avoid AI buzzwords like "Orchestrate", replace weak supporting phrasing ("helped teams monitor" -> "enabled teams to monitor", "helped prioritize" -> "prioritized", "helping mitigate" -> "mitigating", "helped prepare" -> "prepared", "Worked with" -> "Partnered with" / "Facilitated", "assisted in" -> "supported"/active verb), cut filler ("approximately" when vague, EXCEPT preserve honest financial/estimate qualifiers like "estimated", "approximately", "~$120K", "potential"), and make the business/technical impact unmistakably clear.
    - NEVER invent specific durations or counts (e.g. "two days", "1 day early", "45 rules") when upgrading unquantified bullets; improve clarity, mechanism, and existing-skill weaving instead of fabricating numbers. Keep "5+" style (never "five") and en-dash ranges (2–3, 3–5).
    - SCALE CALIBRATION BY CONTEXT:
-     * If section === "projects" (academic, capstone, or personal projects): ONLY use technical/operational metrics (e.g., dataset size like 10K-100K records, model accuracy/F1 lift, latency/runtime reduction, hours saved). NEVER invent enterprise $M investment/revenue figures, TB-scale data claims, or multi-million user counts unless explicitly present in original. Avoid enterprise MLOps buzzwords like "feature store" or "production deployment" unless explicitly present in "original" — prefer realistic project phrasing (e.g. "Built Python ETL scripts to prepare...").
+     * If section === "projects" (academic, capstone, or personal projects): ONLY use technical/operational metrics (e.g., dataset size like 10K-100K records, model accuracy/F1 lift, latency/runtime reduction, hours saved). NEVER invent enterprise $M investment/revenue figures, TB-scale data claims, multi-million user counts, or speculative organizational/executive claims (e.g., "senior leadership", "organization-wide", "enterprise-wide") unless explicitly present in original. Avoid enterprise MLOps buzzwords like "feature store" or "production deployment" unless explicitly present in "original" — prefer realistic project phrasing (e.g. "Built Python ETL scripts to prepare...").
      * If section === "experience" for IC / Analyst / Engineer roles: Focus on effort/time saved, SLA/turnaround days, defect/ticket/record volume, or forecast/reporting accuracy. NEVER attribute $M company revenue or P&L impact to an IC bullet unless $ is already in original.
    - METRIC RESTRAINT (MAX 1-2 PER BULLET): Never stack 3 or more newly invented numbers/metrics inside a single rewritten bullet. Keep already-quantified bullets intact; upgrade unquantified bullets with 1-2 crisp, believable outcomes.
    - NEVER repeat "100%" across multiple bullets (prefer "zero post-launch defects" or "full end-to-end traceability").
@@ -390,7 +390,7 @@ STRICT RULES:
    - SKILLS SECTION SYNC ("categorizedSkills"): Preserve all valid "existingSkills" grouped into 4-5 clean categories with Title Case labels (e.g., "Acceptance Criteria", keeping acronyms like SQL, AWS, NER, ETL, KPI, BI). PRESERVE meaningful technical sub-details/parentheticals from the candidate's original skills (e.g., keep "SQL (Oracle, MySQL, joins, CTEs, window functions)", "Python (Pandas, NumPy, scikit-learn)", "Power BI (DAX, Power Query)", "Excel (Power Query, PivotTables, macros, VBA)" instead of stripping them down to bare "SQL", "Python", "Power BI", "Excel"). Keep "missingRelevantSkills" OUT of "categorizedSkills" unless genuinely adjacent/evidenced in the candidate's work AND literally present in "rewrittenSummary" or at least one bullet — never add unverified tools or orphan skills to "categorizedSkills".
 4. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with uniform past-tense verbs (Partnered, Reviewed, Led, Automated, Streamlined). Current roles (isCurrentRole=true, dates ending in Present/Current) MUST always start with uniform PRESENT-tense verbs (Engineer, Apply, Build, Lead, Develop, Automate, Architect) across ALL bullets in that role — NEVER mix past and present openers in a current role.
 5. ZERO BRACKET PLACEHOLDERS: Never output "[Add metric]", "[ADD: ...]", or "[X%]" inside the rewritten bullet text.
-6. YOE SINGLE SOURCE OF TRUTH & TONE: Use "${verifiedYoe}" in rewrittenSummary. NEVER substitute a different years-of-experience number. When "${verifiedYoe}" is under 5 years, NEVER use "Expert in" or "Mastery of" — use "Skilled in", "Hands-on with", or "Experienced in".
+6. YOE & HEADLINE TITLE SINGLE SOURCE OF TRUTH: Open "rewrittenSummary" with "${targetRole}" (matching the resume header title) and use "${verifiedYoe}" — NEVER contradict the header role title, NEVER substitute a different years-of-experience number, and NEVER contradict bullet-level numbers or inflate "opportunities" to "savings". When "${verifiedYoe}" is under 5 years, NEVER use "Expert in" or "Mastery of" — use "Skilled in", "Hands-on with", or "Experienced in".
 7. 100% COVERAGE OF HURTING / UNQUANTIFIED BULLETS (NEVER OMIT OR LEAVE UNCHANGED): Return an entry in "bullets" for EVERY bulletId provided (especially every unquantified/weak bullet), plus up to 2 "isNewAdded": true bullets (max 1 per role/project). For existing bullets use the exact input "bulletId"; for new bullets use a scoped "bulletId" (e.g. "experience_1_new_1" or "projects_0_new_1") along with "section" and exact "company". For existing bullets, do NOT echo "original", "roleTitle", or "company" in JSON. Whenever "addedMetrics" or "addedKeywords" is non-empty, "rewritten" MUST contain the full updated bullet text (never null/empty, never identical to original).
 8. SPOTLIGHT WHAT CHANGED: For each bullet, populate:
    - "isNewAdded": boolean (false for rewritten existing bullets, true for newly created skill-coverage bullets)
@@ -861,12 +861,14 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       ].join(' ')
       const hasHealthcareSkills = HEALTHCARE_SKILL_RE.test(allSkillsCorpus)
 
+      // Ordered: Domain-specific BEFORE Testing & QA so "Eligibility & Benefits Verification" never hits Testing & QA
       const BALANCED_BUCKETS = [
-        { name: 'Business Analysis & Process', re: /\b(?:requirements?\s*gathering|stakeholder|brd|frd|srs|user\s*stor|use\s*cases?|acceptance\s*criteria|functional\s*spec|business\s*rules?|rtm|as-is|to-be|gap\s*(?:&|and)?\s*root-?cause|impact\s*assessment|process\s*improvement|workflow\s*analysis)\b/i },
-        { name: 'Testing & QA', re: /\b(?:uat|qa|test|testing|defect|regression|release\s+readiness|post-implementation\s+monitoring|monitoring|selenium|junit|cypress|validation|verification|traceability|acceptance)\b/i },
-        { name: 'Data & Reporting', re: /\b(?:sql|mysql|oracle|postgres|joins?|ctes?|window\s*functions?|power\s*bi|tableau|looker|excel|dax|power\s*query|pandas|numpy|scikit|python|r\b|etl|elt|forecasting|data\s+governance|visualiz|reporting|analytics|dashboard|kpi|rest|api|apis|json|interface|reconciliation|data\s+quality|integration|mapping|schema|edi(?:\s*x?12)?|837|835|hl7|fhir)\b/i },
-        { name: 'Tools & Delivery', re: /\b(?:aws|azure|azure\s+devops|gcp|docker|kubernetes|git|ci\/cd|vba|servicenow|salesforce|alm|ms\s+project|sdlc|agile|scrum|kanban|waterfall|sprint|backlog|grc|audit\s*readiness|sops?|standard\s+operating\s+procedures?|jira|confluence|visio|sharepoint|power\s*automate|copilot|claude)\b/i },
         ...(hasHealthcareSkills ? [{ name: 'Healthcare Domain', re: HEALTHCARE_SKILL_RE }] : []),
+        { name: 'Business Analysis & Process', re: /\b(?:requirements?\s*gathering|stakeholder|brd|frd|srs|user\s*stor|use\s*cases?|acceptance\s*criteria|functional\s*spec|business\s*rules?|rtm|as-is|to-be|gap\s*(?:&|and)?\s*root-?cause|gap\s*analysis|impact\s*assessment|process\s*improvement|workflow\s*analysis)\b/i },
+        { name: 'Testing & QA', re: /\b(?:uat|qa|test|testing|defect|regression|release\s+readiness|post-implementation\s+monitoring|monitoring|selenium|junit|cypress|validation|verification|traceability|acceptance)\b/i },
+        { name: 'Data & Reporting', re: /\b(?:sql|mysql|oracle|postgres|postgresql|sql\s*server|joins?|ctes?|window\s*functions?|power\s*bi|tableau|looker|excel|dax|power\s*query|pandas|numpy|scikit|python|r\b|etl|elt|forecasting|data\s*visualiz|visualiz|reporting|analytics|dashboard|kpi|rest|api|apis|json|interface|reconciliation|data\s+quality|integration|mapping|schema|edi(?:\s*x?12)?|837|835|hl7|fhir)\b/i },
+        { name: 'Governance & Compliance', re: /\b(?:grc|data\s+governance|governance|audit\s*readiness|sops?|standard\s+operating\s+procedures?|compliance|hipaa)\b/i },
+        { name: 'Tools & Platforms', re: /\b(?:aws|azure|azure\s+devops|gcp|docker|kubernetes|git|ci\/cd|vba|servicenow|salesforce|hp\s*alm|alm|ms\s+project|sdlc|agile|scrum|kanban|waterfall|sprint|backlog|jira|confluence|visio|sharepoint|power\s*automate|copilot|claude)\b/i },
       ]
 
       const pickBalancedCategory = (skill, allCats = [], preferExactBucketName = false) => {
@@ -875,11 +877,12 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
             if (preferExactBucketName) return bucket.name
             const matchedExisting = allCats.find((c) => {
               const cl = c.toLowerCase()
+              if (bucket.name === 'Healthcare Domain') return /health|payer|claims|domain/i.test(cl)
               if (bucket.name === 'Business Analysis & Process') return /business\s*analysis|requirements?|process/i.test(cl) && !/domain|healthcare/i.test(cl)
               if (bucket.name === 'Testing & QA') return /testing|qa|quality/i.test(cl)
-              if (bucket.name === 'Data & Reporting') return /data|report|analytics|language|bi\b|visual|integrat/i.test(cl) && !/domain|healthcare/i.test(cl)
-              if (bucket.name === 'Tools & Delivery') return /tool|delivery|platform|cloud|devops|agile|methodolog|governance/i.test(cl) && !/domain|healthcare|\bdata\b/i.test(cl)
-              if (bucket.name === 'Healthcare Domain') return /health|payer|claims|hipaa|compliance|domain/i.test(cl)
+              if (bucket.name === 'Data & Reporting') return /data|report|analytics|language|bi\b|visual|integrat/i.test(cl) && !/domain|healthcare|governance/i.test(cl)
+              if (bucket.name === 'Governance & Compliance') return /governance|compliance|grc|audit/i.test(cl) && !/tool|platform/i.test(cl)
+              if (bucket.name === 'Tools & Platforms') return /tool|platform|cloud|devops|delivery|agile|methodolog/i.test(cl) && !/domain|healthcare|\bdata\b|governance/i.test(cl)
               return false
             })
             return matchedExisting || bucket.name
@@ -887,6 +890,22 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         }
         const underCap = allCats.filter((c) => (normalizedCategorizedSkills[c]?.length || 0) < 15)
         return underCap[0] || allCats[0] || 'Business Analysis & Process'
+      }
+
+      // Auto-sync explicit DB/SQL sub-qualifiers from candidate's own bullets (e.g. Oracle SQL, PostgreSQL, MySQL, SQL Server)
+      const bulletsCorpus = bulletItems.map((b) => String(b.text || '')).join('\n')
+      const detectedSqlSubs = []
+      if (/\boracle(?:\s+sql)?\b/i.test(bulletsCorpus)) detectedSqlSubs.push('Oracle')
+      if (/\bpostgresql|postgres\b/i.test(bulletsCorpus)) detectedSqlSubs.push('PostgreSQL')
+      if (/\bmysql\b/i.test(bulletsCorpus)) detectedSqlSubs.push('MySQL')
+      if (/\bsql\s*server\b/i.test(bulletsCorpus)) detectedSqlSubs.push('SQL Server')
+      if (detectedSqlSubs.length > 0) {
+        for (const list of Object.values(normalizedCategorizedSkills)) {
+          const bareSqlIdx = list.findIndex((s) => s.trim().toLowerCase() === 'sql')
+          if (bareSqlIdx !== -1) {
+            list[bareSqlIdx] = `SQL (${detectedSqlSubs.join(', ')})`
+          }
+        }
       }
 
       const allCurrentSkills = () => Object.values(normalizedCategorizedSkills).flat()
@@ -1161,6 +1180,43 @@ function enrichDiagnosisWithWorkAuth(diagnosis = [], workAuth = null) {
   return list
 }
 
+export function computeDateVerifiedYoe(experiences = []) {
+  const MS_PER_YEAR = 1000 * 60 * 60 * 24 * 365.25
+  const mergeAndYears = (intervals) => {
+    if (!intervals.length) return 0
+    const sorted = [...intervals].sort((a, b) => a.startMs - b.startMs)
+    const merged = [sorted[0]]
+    for (let i = 1; i < sorted.length; i++) {
+      const prev = merged[merged.length - 1]
+      const cur = sorted[i]
+      if (cur.startMs <= prev.endMs) {
+        prev.endMs = Math.max(prev.endMs, cur.endMs)
+      } else {
+        merged.push({ ...cur })
+      }
+    }
+    const totalMs = merged.reduce((sum, iv) => sum + Math.max(0, iv.endMs - iv.startMs), 0)
+    return Number((totalMs / MS_PER_YEAR).toFixed(1))
+  }
+
+  const ftIntervals = []
+  const allIntervals = []
+  for (const exp of Array.isArray(experiences) ? experiences : []) {
+    const dates = exp?.dates || `${exp?.startDate || ''} - ${exp?.endDate || (exp?.isCurrent ? 'Present' : '')}`.trim()
+    const { startMs, endMs } = parseDateRangeMs(dates, exp?.startDate, exp?.endDate || (exp?.isCurrent ? 'Present' : ''))
+    if (!startMs || !endMs || endMs <= startMs) continue
+    allIntervals.push({ startMs, endMs })
+    const roleLabel = `${exp?.role || exp?.title || ''} ${dates}`
+    if (!/\b(intern|internship|co-?op)\b/i.test(roleLabel)) {
+      ftIntervals.push({ startMs, endMs })
+    }
+  }
+  return {
+    fullTimeYears: mergeAndYears(ftIntervals),
+    totalYears: mergeAndYears(allIntervals),
+  }
+}
+
 export default {
   buildFullResumeRewritePrompt,
   runFullResumeRewritePass,
@@ -1168,4 +1224,5 @@ export default {
   extractAddedKeywords,
   scoreAndRankBulletRewrites,
   buildDynamicHeadlineBridge,
+  computeDateVerifiedYoe,
 }
