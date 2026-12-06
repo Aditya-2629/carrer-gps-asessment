@@ -23,6 +23,14 @@ const STEMMED_TYPO_FIXES = [
   [/\bAutomated\s+partner\s+with\b/gi, 'Partnered with'],
 ]
 
+const WEAK_PHRASING_FIXES = [
+  [/\bhelped\s+teams?\s+monitor\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Enabled teams to monitor' : 'enabled teams to monitor')],
+  [/\bhelped\s+(?:to\s+)?prioritize\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Prioritized' : 'prioritized')],
+  [/\bhelped\s+(?:to\s+)?prepare\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Prepared' : 'prepared')],
+  [/\bhelped\s+(?:to\s+)?support\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Supported' : 'supported')],
+  [/\bassisted\s+(?:in|with)\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Supported' : 'supported')],
+]
+
 const AI_BUZZWORD_REPLACEMENTS = [
   [/\bsynergistic(?:ally)?\b/gi, 'collaborative'],
   [/\brevolutionize[sd]?\b/gi, 'modernized'],
@@ -133,6 +141,7 @@ const PRESENT_TO_PAST_OPENERS = {
   ingest: 'Ingested',
   parse: 'Parsed',
   report: 'Reported',
+  prioritize: 'Prioritized',
 }
 const PAST_TO_PRESENT_VERBS = new Set(Object.values(PRESENT_TO_PAST_OPENERS).map((v) => v.toLowerCase()))
 const PAST_TO_PRESENT_OPENERS = Object.fromEntries([
@@ -166,6 +175,12 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
       if (re.test(out)) {
         out = out.replace(re, rep)
         issuesFixed.push(`${label}: fixed stemmed/broken verb`)
+      }
+    }
+    for (const [re, rep] of WEAK_PHRASING_FIXES) {
+      if (re.test(out)) {
+        out = out.replace(re, rep)
+        issuesFixed.push(`${label}: upgraded weak supporting verb`)
       }
     }
     for (const [re, rep] of AI_BUZZWORD_REPLACEMENTS) {

@@ -2,6 +2,7 @@ import { spawn } from 'child_process'
 import fs from 'fs/promises'
 import os from 'os'
 import path from 'path'
+import { buildDynamicHeadlineBridge } from '../agents/resume/synthesis/fullResumeRewrite.js'
 
 async function generateDocxViaPython(resumeData) {
   const tmpDir = os.tmpdir()
@@ -397,16 +398,15 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
   const skillGroups = groupByCategory(rawSkills, targetRole)
   const allAtomicSkills = skillGroups.flatMap(([_, items]) => items).filter((s) => s.length <= 22 && !s.includes(';'))
 
-  // Format: TARGET ROLE — KEY SKILL 1 / KEY SKILL 2 / KEY SKILL 3
-  const topSkillsSub = allAtomicSkills.slice(0, 3).join(' / ')
-  let subtitle = ''
-  if (targetRole && topSkillsSub) {
-    subtitle = `${targetRole.toUpperCase()} — ${topSkillsSub}`
-  } else if (targetRole) {
-    subtitle = targetRole.toUpperCase()
-  } else if (topSkillsSub) {
-    subtitle = topSkillsSub
-  }
+  // Format: TARGET ROLE [| ORIGINAL PRIMARY TITLE] — KEY SKILL 1 / KEY SKILL 2 / KEY SKILL 3
+  const originalPrimaryTitle = decodeHtmlEntities(
+    sanitizedResume.title || sanitizedResume.candidate?.title || experiences[0]?.role || experiences[0]?.title || ''
+  ).trim()
+  const subtitle = buildDynamicHeadlineBridge(
+    targetRole ? targetRole.toUpperCase() : '',
+    originalPrimaryTitle ? originalPrimaryTitle.toUpperCase() : '',
+    allAtomicSkills.slice(0, 3)
+  )
 
   const children = []
 

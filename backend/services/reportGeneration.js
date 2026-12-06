@@ -1413,6 +1413,10 @@ export async function generateReportBundle(params = {}, options = {}) {
       report.humanRecruiterDiagnosis = freshFullRewrite.humanRecruiterDiagnosis
       report.resume_agent.humanRecruiterDiagnosis = freshFullRewrite.humanRecruiterDiagnosis
     }
+    if (Array.isArray(freshFullRewrite.dynamicWhatToTrim) && freshFullRewrite.dynamicWhatToTrim.length > 0) {
+      const existingTrim = Array.isArray(report.whatToTrim) ? report.whatToTrim : []
+      report.whatToTrim = Array.from(new Set([...existingTrim, ...freshFullRewrite.dynamicWhatToTrim]))
+    }
     const GENERIC_NON_SKILL_WORDS = new Set([
       'optimization', 'analytics', 'automation', 'reporting', 'modeling', 'integration',
       'management', 'strategy', 'communication', 'collaboration', 'testing', 'deployment',

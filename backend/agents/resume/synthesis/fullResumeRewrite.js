@@ -361,7 +361,7 @@ STRICT RULES:
 1. PRESERVE ALL VERIFIED NUMBERS, QUALIFIERS & ORIGINAL TECH STACK: If a bullet already has real numbers/metrics (e.g., $1.5M, 35%, 41%, 14%, 20 hours, three days), keep 100% of those exact verified numbers AND their exact qualifiers intact while still tightening bloated phrasing around them. Specifically, when "original" or "originalSummary" contains a $ or % figure with a qualifier (e.g., "estimated $1.5M in annual cost-containment opportunities", "approximately $120K"), preserve its EXACT qualifier ("cost-containment opportunities", "approximately $120K") — NEVER upgrade "opportunities" to "annual savings" or inflate estimates into realized savings. NEVER delete existing technical tools, libraries, models, or frameworks present in "original" (e.g., Python, Med-PaLM, RAG, FAISS, SQL, Tableau) when weaving new keywords.
 2. SCALE CALIBRATION BY CONTEXT & METRIC RESTRAINT (MAX 1-2 PER BULLET):
    - NEVER copy a weak bullet verbatim and merely append ", resolving X+" or ", tracking Y+" at the end.
-   - Restructure every weak bullet into crisp Action + Mechanism + Outcome (18-30 words): lead with a strong past-tense power verb (Architected, Consolidated, Streamlined, Automated, Led), cut filler ("approximately", "helped support", "worked with ... to"), and make the business/technical impact unmistakably clear.
+   - Restructure every weak bullet into crisp Action + Mechanism + Outcome (18-30 words): lead with a strong power verb (Architected, Consolidated, Streamlined, Automated, Led), replace weak supporting phrasing ("helped teams monitor" -> "enabled teams to monitor", "helped prioritize" -> "prioritized", "helped prepare" -> "prepared", "assisted in" -> "supported"/active verb), cut filler ("approximately" when vague, EXCEPT preserve honest financial/estimate qualifiers like "estimated", "approximately", "~$120K", "potential"), and make the business/technical impact unmistakably clear.
    - SCALE CALIBRATION BY CONTEXT:
      * If section === "projects" (academic, capstone, or personal projects): ONLY use technical/operational metrics (e.g., dataset size like 10K-100K records, model accuracy/F1 lift, latency/runtime reduction, hours saved). NEVER invent enterprise $M investment/revenue figures, TB-scale data claims, or multi-million user counts unless explicitly present in original. Avoid enterprise MLOps buzzwords like "feature store" or "production deployment" unless explicitly present in "original" — prefer realistic project phrasing (e.g. "Built Python ETL scripts to prepare...").
      * If section === "experience" for IC / Analyst / Engineer roles: Focus on effort/time saved, SLA/turnaround days, defect/ticket/record volume, or forecast/reporting accuracy. NEVER attribute $M company revenue or P&L impact to an IC bullet unless $ is already in original.
@@ -1012,7 +1012,8 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       secondarySpecializations,
       specializationEvidence: groundedEvidence,
       categorizedSkills: normalizedCategorizedSkills,
-      humanRecruiterDiagnosis,
+      humanRecruiterDiagnosis: enrichDiagnosisWithWorkAuth(humanRecruiterDiagnosis, workAuthorization || canonicalResume?.workAuthorization || canonicalResume?.candidate?.workAuthorization || null),
+      dynamicWhatToTrim: buildDynamicWhatToTrim(canonicalResume, bullets),
       bullets,
     }
   } catch (err) {
@@ -1072,10 +1073,63 @@ export function scoreAndRankBulletRewrites(bullets = []) {
   return scored.map((s) => s.bullet)
 }
 
+export function buildDynamicHeadlineBridge(targetRole = '', primaryTitle = '', topCompetencies = []) {
+  const cleanTarget = String(targetRole || '').trim()
+  const cleanPrimary = String(primaryTitle || '').trim()
+  const stop = new Set(['and', 'the', 'for', 'with', 'of', 'in', 'to', 'senior', 'junior', 'lead', 'staff', 'principal', 'associate', 'consultant', 'specialist'])
+  const tokenize = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !stop.has(w))
+
+  let titlePart = cleanTarget || cleanPrimary
+  if (cleanTarget && cleanPrimary) {
+    const tTokens = tokenize(cleanTarget)
+    const pLow = cleanPrimary.toLowerCase()
+    const overlap = tTokens.length > 0 ? tTokens.filter((t) => pLow.includes(t)).length / tTokens.length : 1
+    if (overlap < 0.6) {
+      titlePart = `${cleanTarget} | ${cleanPrimary}`
+    }
+  }
+  const comps = Array.isArray(topCompetencies) ? topCompetencies.filter(Boolean).slice(0, 3).join(' / ') : ''
+  if (titlePart && comps) return `${titlePart} — ${comps}`
+  return titlePart || comps || ''
+}
+
+function buildDynamicWhatToTrim(canonicalResume = {}, bullets = []) {
+  const yoe = Number(canonicalResume?.totalExperienceYears ?? canonicalResume?.candidate?.totalExperienceYears ?? 0)
+  const projs = Array.isArray(canonicalResume?.projects) ? canonicalResume.projects : []
+  if (yoe >= 5 && (projs.length > 0 || (Array.isArray(bullets) && bullets.length >= 25))) {
+    return ['Keep academic or portfolio projects to 1–2 lines so your recent enterprise impact owns Page 1.']
+  }
+  return []
+}
+
+function enrichDiagnosisWithWorkAuth(diagnosis = [], workAuth = null) {
+  const list = Array.isArray(diagnosis) ? [...diagnosis] : []
+  const authStr = String(workAuth || '').trim()
+  if (!authStr || !/\b(f-?1|opt|stem\s*opt|cpt|h-?1b|sponsorship|visa)\b/i.test(authStr)) {
+    return list
+  }
+  const alreadyHasAuth = list.some((d) => /\b(opt|cpt|h-?1b|sponsorship|e-?verify|visa)\b/i.test(`${d?.area || ''} ${d?.finding || ''} ${d?.exactFix || ''}`))
+  if (!alreadyHasAuth) {
+    const isStemOpt = /stem\s*opt/i.test(authStr)
+    const script = isStemOpt
+      ? "State upfront: 'Currently authorized under STEM OPT (up to 3 years without immediate sponsorship); will require future H-1B sponsorship' and prioritize E-Verify employers."
+      : `State upfront: 'Currently authorized under ${authStr} without immediate sponsorship barriers' and prioritize E-Verify / visa-friendly employers.`
+    list.push({
+      severity: 'medium',
+      area: 'Work Authorization Positioning',
+      finding: `Work authorization (${authStr}) should be framed proactively on recruiter screening calls.`,
+      whyRecruitersCare: 'Recruiters screen out candidates early when visa timeline and immediate sponsorship needs are ambiguous.',
+      exactFix: script,
+    })
+  }
+  return list
+}
+
 export default {
   buildFullResumeRewritePrompt,
   runFullResumeRewritePass,
   extractAddedMetrics,
   extractAddedKeywords,
   scoreAndRankBulletRewrites,
+  buildDynamicHeadlineBridge,
 }
