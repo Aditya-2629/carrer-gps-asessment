@@ -98,19 +98,15 @@ export function mapApifyProfileToCanonical(profile = {}, formattedUrl = '', acto
     }
   })
 
-  const rawEducation = Array.isArray(profile.education)
-    ? profile.education
-    : Array.isArray(profile.educations)
-    ? profile.educations
-    : Array.isArray(profile.educationHistory)
-    ? profile.educationHistory
-    : Array.isArray(profile.schools)
-    ? profile.schools
-    : Array.isArray(profile.academicBackground)
-    ? profile.academicBackground
-    : Array.isArray(profile.academicHistory)
-    ? profile.academicHistory
-    : []
+  const rawEducation =
+    [
+      profile.education,
+      profile.educations,
+      profile.educationHistory,
+      profile.schools,
+      profile.academicBackground,
+      profile.academicHistory,
+    ].find((arr) => Array.isArray(arr) && arr.length > 0) || []
 
   const education = rawEducation
     .map((edu) => {

@@ -392,17 +392,14 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
   const discrepancies = []
   const missingSkills = []
   const missingSections = []
-  const rawLinkedInEdu = Array.isArray(profile.education)
-    ? profile.education
-    : Array.isArray(profile.educations)
-    ? profile.educations
-    : Array.isArray(profile.schools)
-    ? profile.schools
-    : Array.isArray(profile.educationHistory)
-    ? profile.educationHistory
-    : Array.isArray(profile.academicHistory)
-    ? profile.academicHistory
-    : []
+  const rawLinkedInEdu =
+    [
+      profile.education,
+      profile.educations,
+      profile.educationHistory,
+      profile.schools,
+      profile.academicHistory,
+    ].find((arr) => Array.isArray(arr) && arr.length > 0) || []
 
   const linkedInEdu = rawLinkedInEdu
     .map((edu) => {
