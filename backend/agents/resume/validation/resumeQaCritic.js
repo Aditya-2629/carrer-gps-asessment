@@ -28,6 +28,7 @@ const WEAK_PHRASING_FIXES = [
   [/\bhelped\s+(?:to\s+)?prioritize\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Prioritized' : 'prioritized')],
   [/\bhelped\s+(?:to\s+)?prepare\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Prepared' : 'prepared')],
   [/\bhelped\s+(?:to\s+)?support\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Supported' : 'supported')],
+  [/\bhelping\s+mitigate\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Mitigating' : 'mitigating')],
   [/\bworked\s+with\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Partnered with' : 'partnered with')],
   [/^Work\s+with\b/i, 'Partner with'],
   [/\bassisted\s+(?:in|with)\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Supported' : 'supported')],
@@ -40,6 +41,8 @@ const AI_BUZZWORD_REPLACEMENTS = [
   [/\bcutting-edge\b/gi, 'modern'],
   [/\b(?:leveraging|utilizing)\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Using' : 'using')],
   [/\bspearheaded\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Led' : 'led')],
+  [/\borchestrated\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Coordinated' : 'coordinated')],
+  [/\borchestrate\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Coordinate' : 'coordinate')],
   [/\brobust\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Reliable' : 'reliable')],
 ]
 
@@ -201,10 +204,11 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
   }
   const yoeNum = parseFloat(String(verifiedYoe || '').replace(/[^\d.]/g, ''))
   if (Number.isFinite(yoeNum) && yoeNum > 0 && yoeNum < 5) {
-    if (/\b(?:Expert\s+in|Mastery\s+of)\b/i.test(fixedSummary)) {
+    if (/\b(?:Expert\s+in|Mastery\s+of|proven\s+track\s+record)\b/i.test(fixedSummary)) {
       fixedSummary = fixedSummary
         .replace(/\bExpert\s+in\b/gi, 'Skilled in')
         .replace(/\bMastery\s+of\b/gi, 'Hands-on with')
+        .replace(/\bproven\s+track\s+record\b/gi, 'experience')
       issuesFixed.push(`summary: calibrated tone for ${verifiedYoe}`)
     }
   }
@@ -217,6 +221,10 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
     let cleanRw = fixText(rawRw, b.bulletId || `bullet_${idx}`)
     const origText = normalizeAtsPunctuation(String(b.original || b.originalText || '')).trim()
     const origLower = origText.toLowerCase()
+    if (/\bconcepts\b/i.test(origLower) && /\b(?:Expert|Mastery|Proficient)\s+in\s+(HL7\/FHIR)/i.test(cleanRw)) {
+      cleanRw = cleanRw.replace(/\b(?:Expert|Mastery|Proficient)\s+in\s+(HL7\/FHIR)\b/gi, '$1 concepts')
+      issuesFixed.push(`${b.bulletId || `bullet_${idx}`}: preserved concepts qualifier`)
+    }
     const section = b.section || (/^proj/i.test(String(b.bulletId || '')) || String(b.roleTitle || '').toLowerCase() === 'project' ? 'projects' : 'experience')
     const flags = Array.isArray(b.flags) ? [...b.flags] : []
 
@@ -345,7 +353,8 @@ function enforceUniformRoleTense(bullets = [], issuesFixed = []) {
 
 const OPENER_SYNONYMS_PAST = {
   examined: ['Analyzed', 'Assessed', 'Audited'],
-  automated: ['Engineered', 'Streamlined', 'Orchestrated'],
+  automated: ['Engineered', 'Streamlined', 'Accelerated'],
+  standardized: ['Normalized', 'Aligned', 'Unified'],
   built: ['Developed', 'Architected', 'Designed'],
   analyzed: ['Evaluated', 'Examined', 'Investigated'],
   reviewed: ['Audited', 'Evaluated', 'Verified'],
@@ -355,7 +364,8 @@ const OPENER_SYNONYMS_PAST = {
 
 const OPENER_SYNONYMS_PRESENT = {
   examine: ['Analyze', 'Assess', 'Audit'],
-  automate: ['Engineer', 'Streamline', 'Orchestrate'],
+  automate: ['Engineer', 'Streamline', 'Accelerate'],
+  standardize: ['Normalize', 'Align', 'Unify'],
   build: ['Develop', 'Architect', 'Design'],
   analyze: ['Evaluate', 'Examine', 'Investigate'],
   review: ['Audit', 'Evaluate', 'Verify'],

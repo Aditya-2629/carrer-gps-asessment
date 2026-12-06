@@ -358,10 +358,10 @@ export function buildFullResumeRewritePrompt({
 Your task is to polish and upgrade EVERY bullet in the candidate's resume without truncating any role, project, or bullet.
 
 STRICT RULES:
-1. PRESERVE ALL VERIFIED NUMBERS, QUALIFIERS & ORIGINAL TECH STACK: If a bullet already has real numbers/metrics (e.g., $1.5M, 35%, 41%, 14%, 20 hours, three days), keep 100% of those exact verified numbers AND their exact qualifiers intact while still tightening bloated phrasing around them. Specifically, when "original" or "originalSummary" contains a $ or % figure with a qualifier (e.g., "estimated $1.5M in annual cost-containment opportunities", "approximately $120K"), preserve its EXACT qualifier ("cost-containment opportunities", "approximately $120K") — NEVER upgrade "opportunities" to "annual savings" or inflate estimates into realized savings. NEVER invent unverified time claims (like "1 day early") or unverified new hard tools (like "financial-modeling forecasts") if absent from the candidate's original resume — keep missing hard tools strictly in the report's Missing Keywords section. NEVER delete existing technical tools, libraries, models, or frameworks present in "original" (e.g., Python, Med-PaLM, RAG, FAISS, SQL, Tableau) when weaving new keywords.
+1. PRESERVE ALL VERIFIED NUMBERS, QUALIFIERS & ORIGINAL TECH STACK: If a bullet already has real numbers/metrics (e.g., $1.5M, 35%, 41%, 14%, 20 hours, three days), keep 100% of those exact verified numbers AND their exact qualifiers intact while still tightening bloated phrasing around them. Specifically, when "original" or "originalSummary" contains a $ or % figure with a qualifier (e.g., "estimated $1.5M in annual cost-containment opportunities", "approximately $120K"), preserve its EXACT qualifier ("cost-containment opportunities", "approximately $120K") — NEVER upgrade "opportunities" to "cost-saving", "annual savings", or "proven track record". Keep "HL7/FHIR concepts" as concepts (NEVER inflate to "Expert in HL7/FHIR"). NEVER invent unverified counts or time claims (like "45 business rules", "1 day early") or unverified new hard tools (like "financial-modeling forecasts") if absent from the candidate's original resume — keep missing hard tools strictly in the report's Missing Keywords section. NEVER fabricate automation/tool claims onto manual bullets (e.g., do NOT rewrite manual "Checked data corrections against business test scenarios..." into "Automated ... with Power Automate"). NEVER delete existing technical tools, libraries, models, or frameworks present in "original" (e.g., Python, Med-PaLM, RAG, FAISS, SQL, Tableau) when weaving new keywords.
 2. SCALE CALIBRATION BY CONTEXT & METRIC RESTRAINT (MAX 1-2 PER BULLET):
    - NEVER copy a weak bullet verbatim and merely append ", resolving X+" or ", tracking Y+" at the end.
-   - Restructure every weak bullet into crisp Action + Mechanism + Outcome (18-30 words): lead with a strong power verb (Architected, Consolidated, Streamlined, Automated, Led), vary repetitive openers across the resume (if "Examined" or "Automated" appears >= 3 times, rotate in "Analyzed", "Assessed", "Audited", "Engineered"), replace weak supporting phrasing ("helped teams monitor" -> "enabled teams to monitor", "helped prioritize" -> "prioritized", "helped prepare" -> "prepared", "Worked with" -> "Partnered with" / "Facilitated", "assisted in" -> "supported"/active verb), cut filler ("approximately" when vague, EXCEPT preserve honest financial/estimate qualifiers like "estimated", "approximately", "~$120K", "potential"), and make the business/technical impact unmistakably clear.
+   - Restructure every weak bullet into crisp Action + Mechanism + Outcome (18-30 words): lead with a strong power verb (Architected, Consolidated, Streamlined, Automated, Led), vary repetitive openers across the resume (never start >= 3 bullets with "Examined", "Automated", or "Standardized" — rotate in "Analyzed", "Assessed", "Audited", "Engineered", "Normalized"), avoid AI buzzwords like "Orchestrate", replace weak supporting phrasing ("helped teams monitor" -> "enabled teams to monitor", "helped prioritize" -> "prioritized", "helping mitigate" -> "mitigating", "helped prepare" -> "prepared", "Worked with" -> "Partnered with" / "Facilitated", "assisted in" -> "supported"/active verb), cut filler ("approximately" when vague, EXCEPT preserve honest financial/estimate qualifiers like "estimated", "approximately", "~$120K", "potential"), and make the business/technical impact unmistakably clear.
    - SCALE CALIBRATION BY CONTEXT:
      * If section === "projects" (academic, capstone, or personal projects): ONLY use technical/operational metrics (e.g., dataset size like 10K-100K records, model accuracy/F1 lift, latency/runtime reduction, hours saved). NEVER invent enterprise $M investment/revenue figures, TB-scale data claims, or multi-million user counts unless explicitly present in original. Avoid enterprise MLOps buzzwords like "feature store" or "production deployment" unless explicitly present in "original" — prefer realistic project phrasing (e.g. "Built Python ETL scripts to prepare...").
      * If section === "experience" for IC / Analyst / Engineer roles: Focus on effort/time saved, SLA/turnaround days, defect/ticket/record volume, or forecast/reporting accuracy. NEVER attribute $M company revenue or P&L impact to an IC bullet unless $ is already in original.
@@ -661,7 +661,7 @@ export async function runFullResumeRewritePass({
         if (/postgres|mysql|sql\s*server|database/i.test(sLow)) pattern = /\b(sql|database|data\s+model|tables?|quer(?:y|ies)|etl)\b/i
         else if (/spark|aws|azure|gcp|cloud|airflow|dbt/i.test(sLow)) pattern = /\b(etl|pipeline|ingest|workflow|data\s+model|integrat)/i
         else if (/business\s+intelligence|\bbi\b|tableau|power\s+bi/i.test(sLow)) pattern = /\b(dashboard|tableau|power\s+bi|kpi|report)/i
-        else if (/power\s+automate|automation/i.test(sLow)) pattern = /\b(automat|report|workflow|manual|recurring)/i
+        else if (/power\s+automate|automation/i.test(sLow)) pattern = /\b(automat|workflow|recurring)/i
         const matched = pattern ? avail.find((b) => pattern.test(b.text || '')) : null
         return matched || avail.find((b) => hurtingSet.has(b.bulletId)) || avail[0]
       }
@@ -765,6 +765,14 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       keptNewAddedCount += 1
       return true
     })
+
+    // Guarantee 100% content preservation: backfill any original bullet omitted by the LLM
+    const finalBulletIds = new Set(bullets.map((b) => b.bulletId))
+    for (const item of bulletItems) {
+      if (!finalBulletIds.has(item.bulletId)) {
+        bullets.push(normalizeBulletEntry({ bulletId: item.bulletId, rewritten: item.text, isNewAdded: false }))
+      }
+    }
 
     const yoeNum = parseFloat(String(verifiedYoe || '').replace(/[^\d.]/g, ''))
     let cleanRewrittenSummary = cleanBrackets(parsed.rewrittenSummary || '')

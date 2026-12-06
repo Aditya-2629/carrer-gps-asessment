@@ -392,7 +392,12 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
   const experiences = sanitizedResume.experiences || []
   const projects = sanitizedResume.projects || []
   const education = sanitizedResume.education || []
-  const certifications = (sanitizedResume.certifications || []).filter((c) => !isReferenceNoise(typeof c === 'string' ? c : c?.name || c?.title || ''))
+  const rawCerts =
+    (Array.isArray(sanitizedResume.certifications) && sanitizedResume.certifications.length > 0 && sanitizedResume.certifications) ||
+    sanitizedResume.certificationsAndTraining ||
+    sanitizedResume.certifications_and_training ||
+    []
+  const certifications = rawCerts.filter((c) => !isReferenceNoise(typeof c === 'string' ? c : c?.name || c?.title || ''))
 
   const rawSkills = sanitizedResume.skills || []
   const skillGroups = groupByCategory(rawSkills, targetRole)
@@ -551,8 +556,13 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
     children.push(createSectionHeading('Projects', config.tightSpacing ? 120 : 160, 60))
 
     projects.forEach((proj) => {
+      const baseProjTitle = decodeHtmlEntities(proj.title || proj.name || 'Project')
+      const subProj = decodeHtmlEntities(proj.subtitle || proj.degree || '')
+      const fullProjTitle = subProj && !baseProjTitle.toLowerCase().includes(subProj.toLowerCase())
+        ? `${baseProjTitle}, ${subProj}`
+        : baseProjTitle
       const headerRuns = [
-        new TextRun({ text: decodeHtmlEntities(proj.title || 'Project'), bold: true, size: 20, font: 'Times New Roman', color: '000000' }), // 10pt Bold #000000
+        new TextRun({ text: fullProjTitle, bold: true, size: 20, font: 'Times New Roman', color: '000000' }), // 10pt Bold #000000
       ]
       if (proj.techStack) {
         headerRuns.push(
