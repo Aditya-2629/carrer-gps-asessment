@@ -975,9 +975,11 @@ export default function CareerReportPdf({ reportData = {} }) {
     ...(Array.isArray(reportData?.bullet_rewrites) ? reportData.bullet_rewrites : []),
   ]
 
+  const hasNonCosmeticBullet = candidateBulletSources.some((b) => b && typeof b === 'object' && !b.isCosmeticOnly)
   const bulletMap = new Map()
   for (const b of candidateBulletSources) {
     if (!b || typeof b !== 'object') continue
+    if (hasNonCosmeticBullet && b.isCosmeticOnly) continue
     const rewritten = b.rewritten || b.rewrittenText || b.suggestedRewrite || b.correctedText || b.improved
     if (!rewritten || typeof rewritten !== 'string' || !rewritten.trim()) continue
 

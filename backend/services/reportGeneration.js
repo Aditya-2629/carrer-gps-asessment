@@ -24,7 +24,7 @@ import { sanitizeReportObject, synthesizeWhyItWorks } from '../utils/humanizeRep
 import { derive90dFunnelFromAnswers, getRoleTechBenchmark90d, diagnoseFunnelPhase90d } from '../utils/funnelPhaseEngine.js'
 import { matchCandidateSituations } from '../utils/situationalPlaybookEngine.js'
 import { buildStraightTalkVerdict } from '../utils/straightTalkVerdict.js'
-import { runFullResumeRewritePass } from '../agents/resume/synthesis/fullResumeRewrite.js'
+import { runFullResumeRewritePass, scoreAndRankBulletRewrites } from '../agents/resume/synthesis/fullResumeRewrite.js'
 import { runResumeQaCritic } from '../agents/resume/validation/resumeQaCritic.js'
 import { isConcreteTechSkill } from '../agents/resume/market/dynamicSkillExtractor.js'
 
@@ -1511,15 +1511,19 @@ export async function generateReportBundle(params = {}, options = {}) {
   }
 
   // Ensure bulletRewrites is mirrored across all canonical alias keys (preserving addedMetrics, addedKeywords, isNewAdded, focusNote)
+  // Rank high-value upgrades first and exclude cosmetic-only diffs from the showcase when >= 3 high-value upgrades exist
   const resolvedAuditBullets = report.resume_agent?.dashboard?.bulletAudit?.length
     ? report.resume_agent.dashboard.bulletAudit
     : (report.resume_agent?.bulletRewrites?.length ? report.resume_agent.bulletRewrites : (report.bulletRewrites || []))
   if (resolvedAuditBullets.length > 0) {
-    report.bulletRewrites = resolvedAuditBullets
-    report.bullet_rewrites = resolvedAuditBullets
+    const rankedBullets = scoreAndRankBulletRewrites(resolvedAuditBullets)
+    const highValueBullets = rankedBullets.filter((b) => !b.isCosmeticOnly)
+    const showcaseBullets = highValueBullets.length >= 3 ? highValueBullets : rankedBullets
+    report.bulletRewrites = showcaseBullets
+    report.bullet_rewrites = showcaseBullets
     if (report.resume_agent) {
-      report.resume_agent.bulletRewrites = resolvedAuditBullets
-      report.resume_agent.bullet_rewrites = resolvedAuditBullets
+      report.resume_agent.bulletRewrites = showcaseBullets
+      report.resume_agent.bullet_rewrites = showcaseBullets
     }
   }
   const canonicalSummaryRaw = typeof resumeJson?.summary === 'string' ? resumeJson.summary : (resumeJson?.summary?.text || '')

@@ -831,9 +831,57 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
   }
 }
 
+const WEAK_BULLET_OPENERS = new Set([
+  'worked', 'helped', 'assisted', 'added', 'reviewed', 'did', 'made', 'handled',
+  'responsible', 'tasked', 'participated', 'involved', 'supported', 'used', 'utilized',
+])
+
+export function scoreAndRankBulletRewrites(bullets = []) {
+  if (!Array.isArray(bullets) || bullets.length === 0) return []
+  const scored = bullets.map((b, idx) => {
+    const orig = String(b?.original || b?.originalText || '').trim()
+    const rw = String(b?.rewrittenText || b?.rewritten || b?.readyToUseRewrite || '').trim()
+    const addedKeywords = Array.isArray(b?.addedKeywords) ? b.addedKeywords.filter(Boolean) : []
+    const addedMetrics = Array.isArray(b?.addedMetrics) ? b.addedMetrics.filter(Boolean) : []
+    const origOpener = (orig.match(/^([A-Za-z]+)\b/) || [])[1]?.toLowerCase() || ''
+    const rwOpener = (rw.match(/^([A-Za-z]+)\b/) || [])[1]?.toLowerCase() || ''
+    const upgradedWeakOpener = Boolean(WEAK_BULLET_OPENERS.has(origOpener) && rwOpener && rwOpener !== origOpener)
+    const tenseChanged = Boolean(
+      origOpener &&
+      rwOpener &&
+      origOpener !== rwOpener &&
+      (origOpener.slice(0, 4) === rwOpener.slice(0, 4) ||
+        (origOpener === 'built' && rwOpener === 'build') ||
+        (origOpener === 'build' && rwOpener === 'built') ||
+        (origOpener === 'led' && rwOpener === 'lead') ||
+        (origOpener === 'lead' && rwOpener === 'led'))
+    )
+    const isCosmeticOnly = Boolean(
+      !b?.isNewAdded &&
+      addedKeywords.length === 0 &&
+      addedMetrics.length === 0 &&
+      !upgradedWeakOpener &&
+      !tenseChanged
+    )
+    const upgradeScore =
+      (b?.isNewAdded ? 100 : 0) +
+      Math.min(3, addedKeywords.length) * 40 +
+      Math.min(2, addedMetrics.length) * 35 +
+      (upgradedWeakOpener ? 25 : 0) +
+      (tenseChanged ? 15 : 0) -
+      (isCosmeticOnly ? 100 : 0)
+
+    return { bullet: { ...b, isCosmeticOnly }, idx, upgradeScore }
+  })
+
+  scored.sort((a, b) => b.upgradeScore - a.upgradeScore || a.idx - b.idx)
+  return scored.map((s) => s.bullet)
+}
+
 export default {
   buildFullResumeRewritePrompt,
   runFullResumeRewritePass,
   extractAddedMetrics,
   extractAddedKeywords,
+  scoreAndRankBulletRewrites,
 }
