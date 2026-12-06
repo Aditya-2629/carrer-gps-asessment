@@ -369,7 +369,7 @@ STRICT RULES:
    - NEVER repeat "100%" across multiple bullets (prefer "zero post-launch defects" or "full end-to-end traceability").
 3. ROLE-AUTHENTIC SKILL WEAVING & SKILLS SECTION SYNC:
    - PRIORITY 1 — STRICTLY PROVE ALL EXISTING SKILLS ("skillsToProve") FIRST: Before using any "missingRelevantSkills", weave EVERY tool/skill in "skillsToProve" naturally into its matching existing Experience or Project bullet so the Skills section has near-zero unproven tools on re-upload.
-   - PRIORITY 2 — WEAVE RELEVANT MISSING SKILLS ("missingRelevantSkills"): Only after "skillsToProve" are covered, weave relevant missing skills into roles/projects where they authentically fit.
+   - PRIORITY 2 — WEAVE RELEVANT MISSING SKILLS ("missingRelevantSkills"): Only after "skillsToProve" are covered, weave a skill from "missingRelevantSkills" ONLY if it is genuinely adjacent or already evidenced in the candidate's work (e.g., "Data Visualization" for Power BI/Tableau work) — NEVER auto-insert unverified new tools like "Financial Modeling", "SAS", or "Databricks".
      * STRICT CONTEXT ISOLATION: NEVER reference a personal/academic "projects" architecture (e.g., "RAG pipeline") inside an unrelated "experience" company bullet, and NEVER inject mismatched coding-CLI/low-code tools ("Claude Code", "Copilot Studio") into an unrelated academic ML project (e.g., "Med-PaLM").
      * ROLE BULLET CAP & EVEN PLACEMENT: Only create "isNewAdded": true bullets (MAX 2 total across the entire resume, MAX 1 PER ROLE OR PROJECT, preferring roles with < 7 bullets, and NEVER pushing any single experience role above 8 bullets total) when a critical skill cannot fit naturally into any existing bullet, calibrated strictly to "${verifiedYoe}". When hurting/unquantified bullets are few (< 5) and "skillsToProve" or "missingRelevantSkills" still have high-priority unproven tools (e.g., Data Governance, ServiceNow, ETL / ELT), proactively generate 1-2 "isNewAdded": true bullets spread across roles/projects with < 8 bullets (max 1 per role/project).
      * MAX 1 NEW ADDED BULLET PER ROLE/PROJECT: Never stack multiple "isNewAdded" bullets onto the first/latest job ("experience_0"). Spread them across whichever "experience" role or "projects" entry genuinely fits that skill (e.g., BI/SQL/Data tools on an analytics role; GenAI/LLM/RAG tools on an AI role or AI project).
@@ -383,7 +383,7 @@ STRICT RULES:
        - Modifier (Good): "Built dashboards to track transaction failures" -> "Built Power BI dashboards to track transaction failures"
        - NEVER DO THIS (Bad): "Built dashboards leveraging SQL, Python, FHIR, and HL7 to track claims"
      * For every "isNewAdded": true bullet, ALWAYS set "section" ("experience" or "projects"), exact "company" (matching the input role's company or project title), and a scoped "bulletId" (e.g., "experience_1_new_1" or "projects_0_new_1").
-   - SKILLS SECTION SYNC ("categorizedSkills"): Preserve all valid "existingSkills" grouped into 4-5 clean categories with Title Case labels (e.g., "Acceptance Criteria", keeping acronyms like SQL, AWS, NER, ETL, KPI, BI). ONLY add a new skill from "missingRelevantSkills" into "categorizedSkills" if that exact skill actually appears in "rewrittenSummary" or at least one bullet — never add ungrounded/orphan skills to "categorizedSkills".
+   - SKILLS SECTION SYNC ("categorizedSkills"): Preserve all valid "existingSkills" grouped into 4-5 clean categories with Title Case labels (e.g., "Acceptance Criteria", keeping acronyms like SQL, AWS, NER, ETL, KPI, BI). PRESERVE meaningful technical sub-details/parentheticals from the candidate's original skills (e.g., keep "SQL (Oracle, MySQL, joins, CTEs, window functions)", "Python (Pandas, NumPy, scikit-learn)", "Power BI (DAX, Power Query)", "Excel (Power Query, PivotTables, macros, VBA)" instead of stripping them down to bare "SQL", "Python", "Power BI", "Excel"). Keep "missingRelevantSkills" OUT of "categorizedSkills" unless genuinely adjacent/evidenced in the candidate's work AND literally present in "rewrittenSummary" or at least one bullet — never add unverified tools or orphan skills to "categorizedSkills".
 4. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with uniform past-tense verbs (Partnered, Reviewed, Led, Automated, Streamlined). Current roles (isCurrentRole=true, dates ending in Present/Current) MUST always start with uniform PRESENT-tense verbs (Engineer, Apply, Build, Lead, Develop, Automate, Architect) across ALL bullets in that role — NEVER mix past and present openers in a current role.
 5. ZERO BRACKET PLACEHOLDERS: Never output "[Add metric]", "[ADD: ...]", or "[X%]" inside the rewritten bullet text.
 6. YOE SINGLE SOURCE OF TRUTH & TONE: Use "${verifiedYoe}" in rewrittenSummary. NEVER substitute a different years-of-experience number. When "${verifiedYoe}" is under 5 years, NEVER use "Expert in" or "Mastery of" — use "Skilled in", "Hands-on with", or "Experienced in".
@@ -836,44 +836,56 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
 
     if (normalizedCategorizedSkills) {
       const BALANCED_BUCKETS = [
-        { name: 'Testing & QA', re: /\b(?:uat|qa|test|testing|defect|regression|release\s+readiness|selenium|junit|cypress|validation|verification|traceability|acceptance)\b/i },
-        { name: 'Data & Integration', re: /\b(?:rest|api|apis|json|interface|reconciliation|data\s+quality|etl|elt|integration|mapping|schema|edi|837|835|hl7|fhir)\b/i },
-        { name: 'Process & Delivery', re: /\b(?:agile|scrum|kanban|sdlc|sprint|backlog|workflow|process|as-is|to-be|gap\s+analysis|bpmn|user\s+stor)/i },
-        { name: 'Data & Reporting', re: /\b(?:sql|mysql|oracle|postgres|power\s*bi|tableau|looker|excel|dax|power\s*query|pandas|scikit|python|r\b|visualiz|reporting|analytics|dashboard|kpi)\b/i },
-        { name: 'Tools & Governance', re: /\b(?:aws|azure|gcp|docker|kubernetes|git|ci\/cd|vba|servicenow|governance|jira|confluence|visio|sharepoint|power\s*automate|copilot|claude)\b/i },
+        { name: 'Testing & QA', re: /\b(?:uat|qa|test|testing|defect|regression|release\s+readiness|selenium|junit|cypress|validation|verification|rtm|traceability|acceptance)\b/i },
+        { name: 'Data & Integration', re: /\b(?:rest|api|apis|json|interface|reconciliation|data\s+quality|integration|mapping|schema|edi|837|835|hl7|fhir)\b/i },
+        { name: 'Process & Delivery', re: /\b(?:agile|scrum|kanban|waterfall|sdlc|sprint|backlog|workflow|process|as-is|to-be|gap\s+analysis|bpmn|user\s+stor)/i },
+        { name: 'Data & Reporting', re: /\b(?:sql|mysql|oracle|postgres|power\s*bi|tableau|looker|excel|dax|power\s*query|pandas|numpy|scikit|python|r\b|etl|elt|data\s+governance|visualiz|reporting|analytics|dashboard|kpi)\b/i },
+        { name: 'Tools & Governance', re: /\b(?:aws|azure|azure\s+devops|gcp|docker|kubernetes|git|ci\/cd|vba|servicenow|salesforce|alm|ms\s+project|governance|jira|confluence|visio|sharepoint|power\s*automate|copilot|claude)\b/i },
         { name: 'Healthcare Payer & Compliance', re: /\b(?:hipaa|medicaid|medicare|payer|claims|icd|ehr|emr|clinical|healthcare|compliance)\b/i },
       ]
 
-      const pickBalancedCategory = (skill, existingCats = [], preferExactBucketName = false) => {
+      const pickBalancedCategory = (skill, allCats = [], preferExactBucketName = false) => {
         for (const bucket of BALANCED_BUCKETS) {
           if (bucket.re.test(skill)) {
             if (preferExactBucketName) return bucket.name
-            const matchedExisting = existingCats.find((c) => {
+            const matchedExisting = allCats.find((c) => {
               const cl = c.toLowerCase()
-              if (bucket.name === 'Testing & QA') return /test|qa|quality/i.test(cl)
+              if (bucket.name === 'Testing & QA') return /testing|qa|quality/i.test(cl)
               if (bucket.name === 'Data & Integration') return /integrat|api|etl|interface/i.test(cl)
-              if (bucket.name === 'Process & Delivery') return /process|delivery|agile|scrum/i.test(cl)
-              if (bucket.name === 'Data & Reporting') return /data\s*&\s*report|report|analytics|bi\b|visual/i.test(cl)
-              if (bucket.name === 'Tools & Governance') return /tool|governance|cloud|platform/i.test(cl)
-              if (bucket.name === 'Healthcare Payer & Compliance') return /health|payer|claims|hipaa|compliance/i.test(cl)
+              if (bucket.name === 'Process & Delivery') return /process|delivery|methodolog|agile/i.test(cl) && !/domain|healthcare/i.test(cl)
+              if (bucket.name === 'Data & Reporting') return /data|report|analytics|language|bi\b|visual/i.test(cl)
+              if (bucket.name === 'Tools & Governance') return /tool|platform|cloud|devops|governance/i.test(cl) && !/domain|healthcare|\bdata\b/i.test(cl)
+              if (bucket.name === 'Healthcare Payer & Compliance') return /health|payer|claims|hipaa|compliance|domain/i.test(cl)
               return false
             })
             return matchedExisting || bucket.name
           }
         }
-        return existingCats[0] || 'Business Analysis & Requirements'
+        const underCap = allCats.filter((c) => (normalizedCategorizedSkills[c]?.length || 0) < 15)
+        return underCap[0] || allCats[0] || 'Business Analysis & Requirements'
       }
 
       const allCurrentSkills = () => Object.values(normalizedCategorizedSkills).flat()
       for (const origSkill of rawSkillsList) {
         const cleanOrig = normalizeSkillCasing(origSkill)
         if (!cleanOrig) continue
+        // Preserve rich parenthetical details (e.g., "SQL (Oracle, MySQL, CTEs)") if LLM stripped them to bare "SQL"
+        const hasParenDetail = /\([^)]{5,}\)/.test(cleanOrig)
+        const baseName = cleanOrig.replace(/\s*\([^)]*\)\s*/g, '').trim().toLowerCase()
+        if (hasParenDetail && baseName) {
+          for (const [cat, list] of Object.entries(normalizedCategorizedSkills)) {
+            const bareIdx = list.findIndex((s) => s.toLowerCase().trim() === baseName)
+            if (bareIdx !== -1) {
+              list[bareIdx] = cleanOrig
+            }
+          }
+        }
         const present = allCurrentSkills().some(
-          (s) => s.toLowerCase() === cleanOrig.toLowerCase() || hasSkillOrSynonym(s, cleanOrig)
+          (s) => s.toLowerCase() === cleanOrig.toLowerCase() || (!hasParenDetail && hasSkillOrSynonym(s, cleanOrig)) || (hasParenDetail && s.toLowerCase().includes(baseName) && /\(/.test(s))
         )
         if (!present) {
-          const cats = Object.keys(normalizedCategorizedSkills).filter((c) => (normalizedCategorizedSkills[c]?.length || 0) < 15)
-          const targetCat = pickBalancedCategory(cleanOrig, cats)
+          const allCats = Object.keys(normalizedCategorizedSkills)
+          const targetCat = pickBalancedCategory(cleanOrig, allCats)
           normalizedCategorizedSkills[targetCat] = normalizedCategorizedSkills[targetCat] || []
           if (!normalizedCategorizedSkills[targetCat].some((s) => s.toLowerCase() === cleanOrig.toLowerCase())) {
             normalizedCategorizedSkills[targetCat].push(cleanOrig)
