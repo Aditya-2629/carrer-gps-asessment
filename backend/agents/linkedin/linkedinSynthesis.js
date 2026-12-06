@@ -1025,12 +1025,29 @@ export async function runLinkedInSynthesis(
     }
 
     // About rewrite (Task 1) - 3-Paragraph Storytelling Framework (~1,000 chars)
-    let aboutRewrite = fallback.aboutRewrite
+    const cleanAboutStraySlashes = (text = '') => {
+      if (!text || typeof text !== 'string') return text
+      return text
+        .replace(/(\$\d+(?:\.\d+)?|\d+(?:\.\d+)?)\s*\/\s*(%|hours?|M\b|K\b|yrs?)/gi, (_m, num, unit) =>
+          /^hours?$/i.test(unit) ? `${num} ${unit}` : `${num}${unit}`
+        )
+        .replace(/\bPower\s*\/\s*BI\b/gi, 'Power BI')
+        .replace(/\bAzure\s*\/\s*DevOps\b/gi, 'Azure DevOps')
+        .replace(/\bFannie\s*\/\s*Mae\b/gi, 'Fannie Mae')
+    }
+
+    let aboutRewrite = {
+      ...fallback.aboutRewrite,
+      professionalJourney: cleanAboutStraySlashes(fallback.aboutRewrite?.professionalJourney || ''),
+      specializationAndProof: cleanAboutStraySlashes(fallback.aboutRewrite?.specializationAndProof || ''),
+      directionAndNetworking: cleanAboutStraySlashes(fallback.aboutRewrite?.directionAndNetworking || ''),
+      fullText: cleanAboutStraySlashes(fallback.aboutRewrite?.fullText || ''),
+    }
     const rawAbout = task1Result?.aboutRewrite || task2Result?.aboutRewrite
     if (rawAbout && typeof rawAbout === 'object') {
-      let professionalJourney = rawAbout.professionalJourney || rawAbout.hook || fallback.aboutRewrite.professionalJourney
-      let specializationAndProof = rawAbout.specializationAndProof || rawAbout.approachAndSkills || rawAbout.audienceAndProblem || fallback.aboutRewrite.specializationAndProof
-      let directionAndNetworking = rawAbout.directionAndNetworking || rawAbout.closingCta || rawAbout.callToAction || fallback.aboutRewrite.directionAndNetworking
+      let professionalJourney = cleanAboutStraySlashes(rawAbout.professionalJourney || rawAbout.hook || fallback.aboutRewrite.professionalJourney)
+      let specializationAndProof = cleanAboutStraySlashes(rawAbout.specializationAndProof || rawAbout.approachAndSkills || rawAbout.audienceAndProblem || fallback.aboutRewrite.specializationAndProof)
+      let directionAndNetworking = cleanAboutStraySlashes(rawAbout.directionAndNetworking || rawAbout.closingCta || rawAbout.callToAction || fallback.aboutRewrite.directionAndNetworking)
       const keywordsUsed = Array.isArray(rawAbout.keywordsUsed) && rawAbout.keywordsUsed.length > 0
         ? rawAbout.keywordsUsed
         : fallback.aboutRewrite.keywordsUsed || []
@@ -1043,7 +1060,7 @@ export async function runLinkedInSynthesis(
         }
       }
 
-      let combined = rawAbout.fullText || [professionalJourney, specializationAndProof, directionAndNetworking].filter(Boolean).join('\n\n')
+      let combined = cleanAboutStraySlashes(rawAbout.fullText || [professionalJourney, specializationAndProof, directionAndNetworking].filter(Boolean).join('\n\n'))
       if (yoeClause && !yoeClause.startsWith('5+') && !yoeClause.startsWith('3+')) {
         const understatedRegex = /\b(?:over\s+)?(?:5\+|5|3\+|3)\s*(?:years|yrs)\b/gi
         if (understatedRegex.test(combined)) {
@@ -1057,7 +1074,7 @@ export async function runLinkedInSynthesis(
         specializationAndProof,
         directionAndNetworking,
         keywordsUsed,
-        fullText: combined || fallback.aboutRewrite.fullText,
+        fullText: combined || aboutRewrite.fullText,
         // Backward-compatible aliases for legacy consumers:
         hook: professionalJourney,
         audienceAndProblem: rawAbout.audienceAndProblem || '',
@@ -1067,8 +1084,8 @@ export async function runLinkedInSynthesis(
       }
     } else if (typeof rawAbout === 'string' && rawAbout.length > 80) {
       aboutRewrite = {
-        ...fallback.aboutRewrite,
-        fullText: rawAbout,
+        ...aboutRewrite,
+        fullText: cleanAboutStraySlashes(rawAbout),
       }
     }
 

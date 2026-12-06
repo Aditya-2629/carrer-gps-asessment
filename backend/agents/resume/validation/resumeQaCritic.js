@@ -162,6 +162,9 @@ const PRESENT_TO_PAST_OPENERS = {
   install: 'Installed',
   utilize: 'Utilized',
   leverage: 'Leveraged',
+  examine: 'Examined',
+  replace: 'Replaced',
+  compare: 'Compared',
 }
 const PAST_TO_PRESENT_VERBS = new Set(Object.values(PRESENT_TO_PAST_OPENERS).map((v) => v.toLowerCase()))
 const PAST_TO_PRESENT_OPENERS = Object.fromEntries([
@@ -247,6 +250,12 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
       .replace(/\bMastery\s+of\b/gi, 'Hands-on with')
       .replace(/\bproven\s+track\s+record\b/gi, 'experience')
     issuesFixed.push('summary: calibrated senior buzzword to truthful tone')
+  }
+  if (/\bconcepts\b/i.test(summary) && /\b(HL7\/FHIR)\b/i.test(fixedSummary)) {
+    fixedSummary = fixedSummary
+      .replace(/\b(?:Expert|Mastery|Proficient)\s+in\s+(HL7\/FHIR)\b(?:\s+concepts)?/gi, '$1 concepts')
+      .replace(/\b(HL7\/FHIR)\b(?!\s+concepts)/gi, '$1 concepts')
+    issuesFixed.push('summary: preserved HL7/FHIR concepts qualifier')
   }
   const origCorpusLower = (Array.isArray(bullets) ? bullets : [])
     .map((b) => String(b?.original || b?.originalText || ''))
@@ -447,12 +456,13 @@ function varyRepetitiveOpeners(bullets = [], issuesFixed = []) {
     const m = txt.match(/^([A-Za-z]+)\b(.*)$/s)
     if (!m) continue
     const openerLow = m[1].toLowerCase()
-    const count = (seenCounts.get(openerLow) || 0) + 1
-    seenCounts.set(openerLow, count)
+    const rootVerb = (PAST_TO_PRESENT_OPENERS[openerLow] || openerLow).toLowerCase()
+    const count = (seenCounts.get(rootVerb) || 0) + 1
+    seenCounts.set(rootVerb, count)
     if (count < 3) continue
 
     const isCurrent = b.section !== 'projects' && (Boolean(b.isCurrentRole) || /\b(?:present|current|now)\b/i.test(String(b.dates || '')))
-    const pool = isCurrent ? OPENER_SYNONYMS_PRESENT[openerLow] : OPENER_SYNONYMS_PAST[openerLow]
+    const pool = isCurrent ? OPENER_SYNONYMS_PRESENT[rootVerb] : OPENER_SYNONYMS_PAST[PRESENT_TO_PAST_OPENERS[rootVerb]?.toLowerCase() || openerLow]
     if (!pool || pool.length === 0) continue
 
     const replacement = pool[(count - 3) % pool.length]
