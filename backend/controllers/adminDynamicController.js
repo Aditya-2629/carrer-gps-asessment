@@ -462,11 +462,68 @@ export async function testDynamicKey(req, res) {
     }
 
     const r = await fetch(url, { headers, signal: AbortSignal.timeout(8000) })
+    if (!r.ok) {
+      return res.status(200).json({
+        success: true,
+        valid: false,
+        status: r.status,
+        message: `${provider} key failed (HTTP ${r.status}).`,
+      })
+    }
+
+    if (provider === 'apify') {
+      const limitsRes = await fetch(
+        `https://api.apify.com/v2/users/me/limits?token=${encodeURIComponent(testKey)}`,
+        { signal: AbortSignal.timeout(8000) }
+      ).catch(() => null)
+      const limitsJson = limitsRes?.ok ? await limitsRes.json().catch(() => null) : null
+      const maxMonthlyUsageUsd = limitsJson?.data?.limits?.maxMonthlyUsageUsd
+      const monthlyUsageUsd = limitsJson?.data?.current?.monthlyUsageUsd
+
+      if (maxMonthlyUsageUsd != null && monthlyUsageUsd != null) {
+        if (monthlyUsageUsd >= maxMonthlyUsageUsd) {
+          return res.status(200).json({
+            success: true,
+            valid: false,
+            status: r.status,
+            message: `apify key quota exhausted ($${monthlyUsageUsd.toFixed(2)} / $${maxMonthlyUsageUsd.toFixed(2)} used).`,
+          })
+        }
+        return res.status(200).json({
+          success: true,
+          valid: true,
+          status: r.status,
+          message: `apify key verified (HTTP 200, $${(maxMonthlyUsageUsd - monthlyUsageUsd).toFixed(2)} remaining).`,
+        })
+      }
+    }
+
+    if (provider === 'openrouter') {
+      const orJson = await r.json().catch(() => null)
+      const data = orJson?.data || orJson
+      if (data?.limit_remaining !== null && data?.limit_remaining !== undefined && Number(data.limit_remaining) <= 0) {
+        return res.status(200).json({
+          success: true,
+          valid: false,
+          status: r.status,
+          message: `openrouter key quota exhausted ($${Number(data.limit_remaining).toFixed(2)} remaining).`,
+        })
+      }
+      if (data?.limit_remaining != null) {
+        return res.status(200).json({
+          success: true,
+          valid: true,
+          status: r.status,
+          message: `openrouter key verified (HTTP ${r.status}, $${Number(data.limit_remaining).toFixed(2)} remaining).`,
+        })
+      }
+    }
+
     return res.status(200).json({
       success: true,
-      valid: r.ok,
+      valid: true,
       status: r.status,
-      message: r.ok ? `${provider} key verified (HTTP ${r.status}).` : `${provider} key failed (HTTP ${r.status}).`,
+      message: `${provider} key verified (HTTP ${r.status}).`,
     })
   } catch (err) {
     return res.status(200).json({

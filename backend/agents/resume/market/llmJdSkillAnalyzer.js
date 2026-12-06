@@ -785,6 +785,10 @@ export async function analyzeJdBatchWithGemini(role = 'Professional', jds = [], 
 
   const expBucket = options.experienceBucket || '3-5'
   const isSenior = expBucket === '6-8' || expBucket === '8+'
+  const preferFreeModels = Boolean(options?.preferFreeModels)
+  const modelCascade = preferFreeModels
+    ? ['nvidia/nemotron-3.5-super-vl:free', 'google/gemma-4-31b-it:free', 'google/gemini-2.5-flash-lite']
+    : ['google/gemini-2.5-flash-lite']
   const totalJds = dedupedJds.length
   console.log(`[LlmJdAnalyzer] Starting scalable micro-batch analysis for ${totalJds} JDs (Role: "${role}")...`)
 
@@ -850,23 +854,45 @@ ${formattedJobs}`
 
     try {
       console.log(`[LlmJdAnalyzer] Processing micro-batch ${batchNum}/${totalBatches} (${batch.length} JDs)...`)
-      const response = await aiGateway.execute({
-        provider: 'gemini',
-        preferredProvider: 'openrouter',
-        model: 'google/gemini-2.5-flash-lite',
-        systemPrompt: 'You are an expert talent taxonomy engine. Extract skills, responsibilities, and seniority signals strictly adhering to the JSON schema. No fluff, no markdown fences.',
-        prompt,
-        temperature: 0.1,
-        responseFormat: 'json',
-        stage: 'MARKET_JD_DYNAMIC_ANALYSIS',
-        timeoutMs: 35000,
-      })
+      let extractedJobsList = []
+      let succeededModel = null
 
-      const rawOutput = response?.content || response?.text || response
-      const parsedJson = parseLlmJson(rawOutput)
-      const extractedJobsList = Array.isArray(parsedJson?.jobs)
-        ? parsedJson.jobs
-        : (Array.isArray(parsedJson) ? parsedJson : [])
+      for (const candidateModel of modelCascade) {
+        const isFreeModel = candidateModel.endsWith(':free')
+        try {
+          const response = await aiGateway.execute({
+            provider: 'gemini',
+            preferredProvider: 'openrouter',
+            model: candidateModel,
+            systemPrompt: 'You are an expert talent taxonomy engine. Extract skills, responsibilities, and seniority signals strictly adhering to the JSON schema. No fluff, no markdown fences.',
+            prompt,
+            temperature: 0.1,
+            ...(isFreeModel ? {} : { responseFormat: 'json' }),
+            stage: 'MARKET_JD_DYNAMIC_ANALYSIS',
+            timeoutMs: 35000,
+          })
+
+          const rawOutput = response?.content || response?.text || response
+          const parsedJson = parseLlmJson(rawOutput)
+          const parsedList = Array.isArray(parsedJson?.jobs)
+            ? parsedJson.jobs
+            : (Array.isArray(parsedJson) ? parsedJson : [])
+
+          if (parsedList.length > 0) {
+            extractedJobsList = parsedList
+            succeededModel = candidateModel
+            console.log(`[LlmJdAnalyzer] Micro-batch ${batchNum}/${totalBatches} succeeded via ${candidateModel}`)
+            break
+          }
+          console.warn(`[LlmJdAnalyzer] Micro-batch ${batchNum}/${totalBatches} model ${candidateModel} returned empty/invalid JSON; trying next model in cascade.`)
+        } catch (modelErr) {
+          console.warn(`[LlmJdAnalyzer] Micro-batch ${batchNum}/${totalBatches} model ${candidateModel} failed (${modelErr?.message || modelErr}); trying next model in cascade.`)
+        }
+      }
+
+      if (!succeededModel || extractedJobsList.length === 0) {
+        throw new Error(`All models in cascade failed for micro-batch ${batchNum}`)
+      }
 
       batch.forEach((item, bIdx) => {
         const found = extractedJobsList.find((ej) => ej.jobIndex === bIdx + 1) || extractedJobsList[bIdx] || {}
@@ -899,6 +925,10 @@ ${formattedJobs}`
           senioritySignals: Array.from(new Set(effectiveSeniority)),
         })
       })
+
+      if (preferFreeModels && succeededModel?.endsWith(':free') && i + MICRO_BATCH_SIZE < preparedJds.length) {
+        await new Promise((r) => setTimeout(r, 1500))
+      }
     } catch (err) {
       console.warn(`[LlmJdAnalyzer] Micro-batch ${batchNum} LLM extraction failed: ${err.message}. Using deterministic fallback.`)
       batch.forEach((item) => {

@@ -153,11 +153,11 @@ export async function checkAndScheduleStaleBuckets() {
   lastRunAt = new Date()
 
   try {
-    // ── Priority 1: Pick ONE bucket needing 35 -> 100 JD enrichment ──
+    // ── Priority 1: Pick ONE bucket needing < 45 JD enrichment ──
     let targetBucket = await JobMarketBucket.findOne({
       $or: [
         { needsFullEnrichment: true },
-        { jobCount: { $gte: 8, $lt: 100 } },
+        { jobCount: { $gte: 8, $lt: 45 } },
       ],
       status: { $ne: 'refreshing' },
     }).sort({ updatedAt: 1 })
@@ -226,6 +226,14 @@ export async function checkAndScheduleStaleBuckets() {
  * Initializes the background scheduler on server startup.
  */
 export function initMarketAutoScheduler() {
+  const isEnabled =
+    process.env.ENABLE_MARKET_AUTO_SCHEDULER === 'true' ||
+    (process.env.NODE_ENV === 'production' && process.env.ENABLE_MARKET_AUTO_SCHEDULER !== 'false')
+  if (!isEnabled) {
+    console.log('[MarketAutoScheduler] Disabled in local/dev (set ENABLE_MARKET_AUTO_SCHEDULER=true to enable).')
+    return
+  }
+
   console.log('[MarketAutoScheduler] Initializing traffic-aware 1-bucket background scheduler (3m tick, 10m cooldown)...')
 
   // Initial check 45 seconds after server boot
