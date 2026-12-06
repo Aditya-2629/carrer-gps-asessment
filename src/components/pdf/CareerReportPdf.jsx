@@ -2143,6 +2143,11 @@ export default function CareerReportPdf({ reportData = {} }) {
                     +{lockedMissingCount} more locked - Book Free 1:1 Strategy Call to Unlock
                   </Text>
                 )}
+                {(missingKeywords.length > 0 || missingCoreSkills.length > 0 || missingSupportingSkills.length > 0) && (
+                  <Text style={{ fontSize: 7.5, color: '#64748B', marginTop: 6, lineHeight: 1.35 }}>
+                    Note: We only add skills that naturally fit your experience. Include the missing skills above only if you&apos;re comfortable discussing them in an interview.
+                  </Text>
+                )}
               </View>
             </View>
           </View>
