@@ -74,6 +74,46 @@ export const MODEL_REGISTRY = {
     enabled: false,
   },
 
+  // --- OpenRouter Free Tier (Background JD Enrichment) ---
+  'nvidia/nemotron-3.5-super-vl:free': {
+    id: 'nvidia/nemotron-3.5-super-vl:free',
+    displayName: 'NVIDIA Nemotron 3.5 Super VL (OpenRouter Free)',
+    provider: 'openrouter',
+    purpose: ['market_jd_analysis'],
+    supportsJsonObject: false,
+    supportsSystemRole: true,
+    maxOutputTokens: 4096,
+    allowPersonalData: true,
+    contextWindow: 1000000,
+    enabled: true,
+  },
+
+  'google/gemma-4-31b-it:free': {
+    id: 'google/gemma-4-31b-it:free',
+    displayName: 'Google Gemma 4 31B IT (OpenRouter Free)',
+    provider: 'openrouter',
+    purpose: ['market_jd_analysis'],
+    supportsJsonObject: false,
+    supportsSystemRole: true,
+    maxOutputTokens: 4096,
+    allowPersonalData: true,
+    contextWindow: 262144,
+    enabled: true,
+  },
+
+  'nvidia/nemotron-3-ultra-550b-a55b:free': {
+    id: 'nvidia/nemotron-3-ultra-550b-a55b:free',
+    displayName: 'NVIDIA Nemotron 3 Ultra 550B (OpenRouter Free)',
+    provider: 'openrouter',
+    purpose: ['market_jd_analysis'],
+    supportsJsonObject: false,
+    supportsSystemRole: true,
+    maxOutputTokens: 4096,
+    allowPersonalData: true,
+    contextWindow: 1000000,
+    enabled: true,
+  },
+
   // --- OpenRouter Paid Priority Tier ---
   'google/gemini-2.5-flash-lite': {
     id: 'google/gemini-2.5-flash-lite',

@@ -14,10 +14,13 @@ import adminRoutes from './routes/adminRoutes.js'
 import reportJobRoutes from './routes/reportJobRoutes.js'
 import feedbackRoutes from './routes/feedbackRoutes.js'
 import analyticsRoutes from './routes/analyticsRoutes.js'
-import { getGlobalSettings, DEFAULT_SOCIAL_LINKS_CONFIG, normalizeSocialLinksConfig } from './models/AppSettings.js'
+import AppSettings, { getGlobalSettings, DEFAULT_SOCIAL_LINKS_CONFIG, normalizeSocialLinksConfig } from './models/AppSettings.js'
 import User from './models/User.js'
 import { getPublicReportById, getPublicReportPdfById } from './controllers/assessmentController.js'
 import { initMarketAutoScheduler } from './jobs/marketJd/marketAutoScheduler.js'
+import { syncDbApiKeys } from './ai/gateway/roundRobinKeyManager.js'
+import { apifyKeyPool } from './utils/smartKeyPool.js'
+import { syncRuntimeEngineConfigFromDb } from './controllers/adminDynamicController.js'
 
 // Load environment variables
 dotenv.config()
@@ -345,6 +348,18 @@ const startServer = async () => {
     const mongoUri = process.env.MONGO_URI || 'mongodb://localhost:27017/career-gps'
     await mongoose.connect(mongoUri)
     console.log('Successfully connected to MongoDB database.')
+
+    await syncDbApiKeys()
+    await syncRuntimeEngineConfigFromDb()
+    try {
+      const settingsDoc = await AppSettings.findOne({ key: 'global' }).select('apiKeys').lean()
+      const savedApifyKeys = Array.isArray(settingsDoc?.apiKeys?.apify) ? settingsDoc.apiKeys.apify : []
+      for (const k of savedApifyKeys) {
+        if (typeof k === 'string' && k.trim()) apifyKeyPool.addKey(k.trim(), true)
+      }
+    } catch (_apErr) {
+      console.warn('[Startup] Apify DB key sync warning:', _apErr.message)
+    }
 
     initMarketAutoScheduler()
 

@@ -299,12 +299,37 @@ export function applyDbApiKeys(apiKeys = {}) {
   }
 }
 
+export function getDisabledKeyFingerprints() {
+  const out = {}
+  for (const [provider, pool] of Object.entries(keyPools)) {
+    pool._ensureLoaded()
+    const disabled = pool.entries.filter((e) => e.disabled).map((e) => e.maskedKey)
+    if (disabled.length > 0) out[provider] = disabled
+  }
+  return out
+}
+
+export function applyDisabledKeyFingerprints(disabledMap = {}) {
+  if (!disabledMap || typeof disabledMap !== 'object') return
+  for (const [provider, pool] of Object.entries(keyPools)) {
+    const list = Array.isArray(disabledMap?.[provider]) ? disabledMap[provider] : []
+    const disabledSet = new Set(list)
+    pool._ensureLoaded()
+    for (const entry of pool.entries) {
+      entry.disabled = disabledSet.has(entry.maskedKey)
+    }
+  }
+}
+
 export async function syncDbApiKeys() {
   try {
     const { default: AppSettings } = await import('../../models/AppSettings.js')
-    const doc = await AppSettings.findOne({ key: 'global' }).select('apiKeys').lean()
+    const doc = await AppSettings.findOne({ key: 'global' }).select('apiKeys disabledKeyFingerprints').lean()
     if (doc?.apiKeys) {
       applyDbApiKeys(doc.apiKeys)
+    }
+    if (doc?.disabledKeyFingerprints) {
+      applyDisabledKeyFingerprints(doc.disabledKeyFingerprints)
     }
   } catch {
     // Non-fatal if DB not yet connected

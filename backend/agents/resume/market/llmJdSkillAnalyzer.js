@@ -59,6 +59,9 @@ export const MICRO_BATCH_SIZE = 5
 export function deduplicateJds(jds = []) {
   if (!Array.isArray(jds)) return []
   const seen = new Set()
+  const companyCounts = new Map()
+  const GENERIC_COMPANIES = new Set(['', 'enterprise employer', 'not disclosed', 'unknown'])
+  const maxPerCompany = 2
   const unique = []
 
   for (const job of jds) {
@@ -80,6 +83,17 @@ export function deduplicateJds(jds = []) {
       if (seen.has(key)) continue
       seen.add(key)
     }
+
+    const normCompany = company
+      .replace(/\b(inc|llc|corp|corporation|ltd|co)\b\.?/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (!GENERIC_COMPANIES.has(normCompany)) {
+      const count = companyCounts.get(normCompany) || 0
+      if (count >= maxPerCompany) continue
+      companyCounts.set(normCompany, count + 1)
+    }
+
     unique.push(job)
   }
 
@@ -856,6 +870,7 @@ ${formattedJobs}`
       console.log(`[LlmJdAnalyzer] Processing micro-batch ${batchNum}/${totalBatches} (${batch.length} JDs)...`)
       let extractedJobsList = []
       let succeededModel = null
+      let usedFreeModel = false
 
       for (const candidateModel of modelCascade) {
         const isFreeModel = candidateModel.endsWith(':free')
@@ -870,6 +885,7 @@ ${formattedJobs}`
             ...(isFreeModel ? {} : { responseFormat: 'json' }),
             stage: 'MARKET_JD_DYNAMIC_ANALYSIS',
             timeoutMs: 35000,
+            allowFallback: false,
           })
 
           const rawOutput = response?.content || response?.text || response
@@ -880,8 +896,9 @@ ${formattedJobs}`
 
           if (parsedList.length > 0) {
             extractedJobsList = parsedList
-            succeededModel = candidateModel
-            console.log(`[LlmJdAnalyzer] Micro-batch ${batchNum}/${totalBatches} succeeded via ${candidateModel}`)
+            succeededModel = response?.model || candidateModel
+            usedFreeModel = isFreeModel
+            console.log(`[LlmJdAnalyzer] Micro-batch ${batchNum}/${totalBatches} succeeded via ${succeededModel}`)
             break
           }
           console.warn(`[LlmJdAnalyzer] Micro-batch ${batchNum}/${totalBatches} model ${candidateModel} returned empty/invalid JSON; trying next model in cascade.`)
@@ -926,7 +943,7 @@ ${formattedJobs}`
         })
       })
 
-      if (preferFreeModels && succeededModel?.endsWith(':free') && i + MICRO_BATCH_SIZE < preparedJds.length) {
+      if (preferFreeModels && usedFreeModel && i + MICRO_BATCH_SIZE < preparedJds.length) {
         await new Promise((r) => setTimeout(r, 1500))
       }
     } catch (err) {

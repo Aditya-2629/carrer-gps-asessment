@@ -2,6 +2,8 @@ import { spawn } from 'child_process'
 import fs from 'fs/promises'
 import os from 'os'
 import path from 'path'
+import { buildDynamicHeadlineBridge } from '../agents/resume/synthesis/fullResumeRewrite.js'
+import { enforceUniformRoleTense } from '../agents/resume/validation/resumeQaCritic.js'
 
 async function generateDocxViaPython(resumeData) {
   const tmpDir = os.tmpdir()
@@ -69,7 +71,7 @@ const PAGE_CONFIG = {
   marginTight: { top: 540, bottom: 540, left: 600, right: 600 },
 }
 
-const RIGHT_TAB_POS = 10224
+const RIGHT_TAB_POS = 10944
 
 /**
  * Splits text into sentences safely without prematurely breaking on common
@@ -358,6 +360,7 @@ function buildSelectiveBoldRuns(text, _candidateSkills = [], bodySize = 20) {
 
 function buildDocxModel(sanitizedResume = {}, config = {}) {
   const margin = config.tightMargin ? PAGE_CONFIG.marginTight : PAGE_CONFIG.marginNormal
+  const rightTabPos = config.tightMargin ? 11040 : 10944
   const bodySize = config.tightFont ? 19 : 19 // 9.5pt crisp executive body text
 
   const candidateName = decodeHtmlEntities(
@@ -391,22 +394,38 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
   const experiences = sanitizedResume.experiences || []
   const projects = sanitizedResume.projects || []
   const education = sanitizedResume.education || []
-  const certifications = (sanitizedResume.certifications || []).filter((c) => !isReferenceNoise(typeof c === 'string' ? c : c?.name || c?.title || ''))
+  const rawCerts =
+    (Array.isArray(sanitizedResume.certifications) && sanitizedResume.certifications.length > 0 && sanitizedResume.certifications) ||
+    sanitizedResume.certificationsAndTraining ||
+    sanitizedResume.certifications_and_training ||
+    []
+  const certifications = rawCerts.filter((c) => !isReferenceNoise(typeof c === 'string' ? c : c?.name || c?.title || ''))
 
   const rawSkills = sanitizedResume.skills || []
   const skillGroups = groupByCategory(rawSkills, targetRole)
   const allAtomicSkills = skillGroups.flatMap(([_, items]) => items).filter((s) => s.length <= 22 && !s.includes(';'))
 
-  // Format: TARGET ROLE — KEY SKILL 1 / KEY SKILL 2 / KEY SKILL 3
-  const topSkillsSub = allAtomicSkills.slice(0, 3).join(' / ')
-  let subtitle = ''
-  if (targetRole && topSkillsSub) {
-    subtitle = `${targetRole.toUpperCase()} — ${topSkillsSub}`
-  } else if (targetRole) {
-    subtitle = targetRole.toUpperCase()
-  } else if (topSkillsSub) {
-    subtitle = topSkillsSub
-  }
+  // Format: TARGET ROLE [| ORIGINAL PRIMARY TITLE] — KEY SKILL 1 / KEY SKILL 2 / KEY SKILL 3
+  const rawHeadline = decodeHtmlEntities(
+    sanitizedResume.headline ||
+    sanitizedResume.candidate?.headline ||
+    sanitizedResume.originalHeadline ||
+    sanitizedResume.title ||
+    sanitizedResume.candidate?.title ||
+    ''
+  ).split('|')[0].trim()
+  const targetRoleLow = (targetRole || '').trim().toLowerCase()
+  const fallbackExpRole = experiences
+    .map((e) => decodeHtmlEntities(e?.role || e?.title || '').trim())
+    .find((r) => r && r.toLowerCase() !== targetRoleLow) || ''
+  const originalPrimaryTitle = (rawHeadline && rawHeadline.toLowerCase() !== targetRoleLow)
+    ? rawHeadline
+    : fallbackExpRole
+  const subtitle = buildDynamicHeadlineBridge(
+    targetRole ? targetRole.toUpperCase() : '',
+    originalPrimaryTitle ? originalPrimaryTitle.toUpperCase() : '',
+    allAtomicSkills.slice(0, 3)
+  )
 
   const children = []
 
@@ -429,7 +448,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
         alignment: AlignmentType.CENTER,
         spacing: { before: 0, after: 55 }, // 2.75pt after
         children: [
-          new TextRun({ text: subtitle, bold: false, size: 22, color: '222222', font: 'Times New Roman' }), // 11pt Charcoal
+          new TextRun({ text: subtitle, bold: false, size: 20, color: '222222', font: 'Times New Roman' }), // 10pt Charcoal
         ],
       })
     )
@@ -488,6 +507,37 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
     }
   }
 
+  // Final deterministic tense lock directly on experiences & projects before DOCX rendering
+  const tenseItems = []
+  experiences.forEach((exp, eIdx) => {
+    const dur = decodeHtmlEntities(exp.duration || exp.dates || '')
+    const isCur = Boolean(exp.isCurrent || /\b(?:present|current|now)\b/i.test(dur))
+    ;(exp.bullets || []).forEach((b, bIdx) => {
+      const txt = typeof b === 'string' ? b : (b?.text || '')
+      if (!txt) return
+      tenseItems.push({ _ref: exp.bullets, _idx: bIdx, _isObj: typeof b === 'object' && b !== null, bulletId: `docx_exp_${eIdx}_${bIdx}`, section: 'experience', company: exp.company || exp.role || `exp_${eIdx}`, dates: dur, isCurrentRole: isCur, rewrittenText: txt })
+    })
+  })
+  projects.forEach((proj, pIdx) => {
+    const dur = decodeHtmlEntities(proj.dates || '')
+    const isCur = Boolean(proj.isCurrent || /\b(?:present|current|now)\b/i.test(dur))
+    ;(proj.bullets || []).forEach((b, bIdx) => {
+      const txt = typeof b === 'string' ? b : (b?.text || '')
+      if (!txt) return
+      tenseItems.push({ _ref: proj.bullets, _idx: bIdx, _isObj: typeof b === 'object' && b !== null, bulletId: `docx_proj_${pIdx}_${bIdx}`, section: 'projects', company: proj.title || `proj_${pIdx}`, dates: dur, isCurrentRole: isCur, rewrittenText: txt })
+    })
+  })
+  if (tenseItems.length > 0) {
+    enforceUniformRoleTense(tenseItems, [])
+    for (const item of tenseItems) {
+      if (item._isObj) {
+        item._ref[item._idx].text = item.rewrittenText
+      } else {
+        item._ref[item._idx] = item.rewrittenText
+      }
+    }
+  }
+
   // 3. WORK EXPERIENCE (Strict Alekya 2-Line Format)
   if (experiences.length > 0) {
     children.push(createSectionHeading('Work Experience', config.tightSpacing ? 120 : 160, 60))
@@ -510,7 +560,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
           keepLines: true,
           keepNext: true,
           spacing: { before: config.tightSpacing ? 80 : 120, after: 15 },
-          tabStops: [{ type: TabStopType.RIGHT, position: RIGHT_TAB_POS }],
+          tabStops: [{ type: TabStopType.RIGHT, position: rightTabPos }],
           children: line1Runs,
         })
       )
@@ -537,7 +587,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
         children.push(
           new Paragraph({
             bullet: { level: 0 },
-            spacing: { before: 0, after: config.tightSpacing ? 40 : 50 },
+            spacing: { before: 0, after: 35 },
             indent: { left: 288, hanging: 216 },
             children: buildSelectiveBoldRuns(b, allAtomicSkills, bodySize),
           })
@@ -551,8 +601,13 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
     children.push(createSectionHeading('Projects', config.tightSpacing ? 120 : 160, 60))
 
     projects.forEach((proj) => {
+      const baseProjTitle = decodeHtmlEntities(proj.title || proj.name || 'Project')
+      const subProj = decodeHtmlEntities(proj.subtitle || proj.degree || '')
+      const fullProjTitle = subProj && !baseProjTitle.toLowerCase().includes(subProj.toLowerCase())
+        ? `${baseProjTitle}, ${subProj}`
+        : baseProjTitle
       const headerRuns = [
-        new TextRun({ text: decodeHtmlEntities(proj.title || 'Project'), bold: true, size: 20, font: 'Times New Roman', color: '000000' }), // 10pt Bold #000000
+        new TextRun({ text: fullProjTitle, bold: true, size: 20, font: 'Times New Roman', color: '000000' }), // 10pt Bold #000000
       ]
       if (proj.techStack) {
         headerRuns.push(
@@ -575,7 +630,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
           keepLines: true,
           keepNext: true,
           spacing: { before: config.tightSpacing ? 50 : 80, after: 25 },
-          tabStops: [{ type: TabStopType.RIGHT, position: RIGHT_TAB_POS }],
+          tabStops: [{ type: TabStopType.RIGHT, position: rightTabPos }],
           children: headerRuns,
         })
       )
@@ -710,7 +765,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
           keepLines: true,
           keepNext: true,
           spacing: { before: 0, after: 12 },
-          tabStops: [{ type: TabStopType.RIGHT, position: RIGHT_TAB_POS }],
+          tabStops: [{ type: TabStopType.RIGHT, position: rightTabPos }],
           children: line1Runs,
         })
       )
@@ -728,7 +783,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
       children.push(
         new Paragraph({
           spacing: { before: 0, after: config.tightSpacing ? 45 : 65 },
-          tabStops: [{ type: TabStopType.RIGHT, position: RIGHT_TAB_POS }],
+          tabStops: [{ type: TabStopType.RIGHT, position: rightTabPos }],
           children: line2Runs,
         })
       )
@@ -745,7 +800,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
       children.push(
         new Paragraph({
           bullet: { level: 0 },
-          spacing: { before: 0, after: config.tightSpacing ? 30 : 45 },
+          spacing: { before: 0, after: 35 },
           indent: { left: 288, hanging: 216 },
           children: [
             new TextRun({ text: certText, size: bodySize, font: 'Times New Roman', color: '222222' }), // 10pt Charcoal
@@ -760,7 +815,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
       default: {
         document: {
           run: { font: 'Times New Roman', size: bodySize, color: '222222' },
-          paragraph: { spacing: { line: 259 } }, // 1.08 line height
+          paragraph: { spacing: { line: 245 } },
         },
       },
     },

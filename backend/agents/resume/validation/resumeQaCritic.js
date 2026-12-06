@@ -23,6 +23,44 @@ const STEMMED_TYPO_FIXES = [
   [/\bAutomated\s+partner\s+with\b/gi, 'Partnered with'],
 ]
 
+const WEAK_PHRASING_FIXES = [
+  [/\bhelped\s+teams?\s+monitor\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Enabled teams to monitor' : 'enabled teams to monitor')],
+  [/\bhelped\s+(?:to\s+)?prioritize\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Prioritized' : 'prioritized')],
+  [/\bhelped\s+(?:to\s+)?prepare\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Prepared' : 'prepared')],
+  [/\bhelped\s+(?:to\s+)?support\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Supported' : 'supported')],
+  [/\bhelping\s+mitigate\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Mitigating' : 'mitigating')],
+  [/\bworked\s+with\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Partnered with' : 'partnered with')],
+  [/^Work\s+with\b/i, 'Partner with'],
+  [/\bassisted\s+(?:in|with)\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Supported' : 'supported')],
+]
+
+const TRAILING_FILLER_RE = /,?\s+(?:improving|ensuring|supporting|driving|enabling|enhancing|fostering|maintaining|promoting)\s+(?:overall\s+)?(?:team\s+|stakeholder\s+|cross-functional\s+|business\s+|release\s+|operational\s+|process\s+)?(?:alignment|quality|goals|efficiency|collaboration|visibility|consistency|excellence|success|outcomes)\.?\s*$/i
+
+const NUMBER_WORD_MAP = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10' }
+
+export function findDroppedNumbers(original = '', rewritten = '') {
+  const orig = String(original || '').trim()
+  const rw = String(rewritten || '').trim()
+  if (!orig || !rw) return []
+  const tokens = orig.match(/\$?\d[\d,.]*\s*(?:[%KMBkmb+]|-\d+[%KMBkmb+]?)?|\b(?:two|three|four|five|six|seven|eight|nine|ten)\s+(?:days?|weeks?|months?|years?|hours?|releases?|teams?|systems?)\b/gi) || []
+  const rwLow = rw.toLowerCase().replace(/,/g, '')
+  const dropped = []
+  for (const tok of tokens) {
+    const cleanTok = tok.trim()
+    const numMatch = cleanTok.replace(/,/g, '').match(/\d+(?:\.\d+)?/)
+    if (numMatch) {
+      if (!rwLow.includes(numMatch[0])) dropped.push(cleanTok)
+    } else {
+      const wordNum = cleanTok.toLowerCase().split(/\s+/)[0]
+      const digit = NUMBER_WORD_MAP[wordNum]
+      if (!rwLow.includes(wordNum) && (!digit || !rwLow.includes(digit))) {
+        dropped.push(cleanTok)
+      }
+    }
+  }
+  return Array.from(new Set(dropped))
+}
+
 const AI_BUZZWORD_REPLACEMENTS = [
   [/\bsynergistic(?:ally)?\b/gi, 'collaborative'],
   [/\brevolutionize[sd]?\b/gi, 'modernized'],
@@ -30,6 +68,8 @@ const AI_BUZZWORD_REPLACEMENTS = [
   [/\bcutting-edge\b/gi, 'modern'],
   [/\b(?:leveraging|utilizing)\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Using' : 'using')],
   [/\bspearheaded\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Led' : 'led')],
+  [/\borchestrated\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Coordinated' : 'coordinated')],
+  [/\borchestrate\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Coordinate' : 'coordinate')],
   [/\brobust\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Reliable' : 'reliable')],
 ]
 
@@ -133,14 +173,52 @@ const PRESENT_TO_PAST_OPENERS = {
   ingest: 'Ingested',
   parse: 'Parsed',
   report: 'Reported',
+  prioritize: 'Prioritized',
+  capture: 'Captured',
+  catch: 'Caught',
+  pinpoint: 'Pinpointed',
+  uncover: 'Uncovered',
+  mitigate: 'Mitigated',
+  shorten: 'Shortened',
+  save: 'Saved',
+  cut: 'Cut',
+  lower: 'Lowered',
+  log: 'Logged',
+  triage: 'Triaged',
+  secure: 'Secured',
+  use: 'Used',
+  install: 'Installed',
+  utilize: 'Utilized',
+  leverage: 'Leveraged',
+  examine: 'Examined',
+  replace: 'Replaced',
+  compare: 'Compared',
 }
 const PAST_TO_PRESENT_VERBS = new Set(Object.values(PRESENT_TO_PAST_OPENERS).map((v) => v.toLowerCase()))
 const PAST_TO_PRESENT_OPENERS = Object.fromEntries([
   ...Object.entries(PRESENT_TO_PAST_OPENERS).map(([pres, past]) => [past.toLowerCase(), pres.charAt(0).toUpperCase() + pres.slice(1)]),
   ['prototyped', 'Prototype'],
+  ['installing', 'Install'],
+  ['leading', 'Lead'],
+  ['developing', 'Develop'],
+  ['using', 'Use'],
+  ['building', 'Build'],
+  ['managing', 'Manage'],
+  ['monitoring', 'Monitor'],
+  ['automating', 'Automate'],
+  ['reviewing', 'Review'],
+  ['investigating', 'Investigate'],
+  ['examining', 'Examine'],
+  ['replacing', 'Replace'],
+  ['comparing', 'Compare'],
+  ['triaging', 'Triage'],
+  ['securing', 'Secure'],
+  ['capturing', 'Capture'],
+  ['utilizing', 'Utilize'],
+  ['leveraging', 'Leverage'],
 ])
 
-export function applyDeterministicQaSweep({ summary = '', bullets = [], verifiedYoe = '' } = {}) {
+export function applyDeterministicQaSweep({ summary = '', bullets = [], verifiedYoe = '', targetRole = '' } = {}) {
   const issuesFixed = []
 
   const fixText = (txt, label) => {
@@ -168,13 +246,34 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
         issuesFixed.push(`${label}: fixed stemmed/broken verb`)
       }
     }
+    for (const [re, rep] of WEAK_PHRASING_FIXES) {
+      if (re.test(out)) {
+        out = out.replace(re, rep)
+        issuesFixed.push(`${label}: upgraded weak supporting verb`)
+      }
+    }
     for (const [re, rep] of AI_BUZZWORD_REPLACEMENTS) {
       if (re.test(out)) {
         out = out.replace(re, rep)
         issuesFixed.push(`${label}: humanized AI buzzword`)
       }
     }
-    return out.replace(/(\d)\s+%/g, '$1%').replace(/\s{2,}/g, ' ').trim()
+    const fillerMatch = out.match(TRAILING_FILLER_RE)
+    if (fillerMatch && !/[\d%$]/.test(fillerMatch[0])) {
+      out = out.slice(0, fillerMatch.index).replace(/[,;\s]+$/, '').trim()
+      if (/\.\s*$/.test(txt) && out && !/[.!?]$/.test(out)) out += '.'
+      issuesFixed.push(`${label}: stripped vague trailing filler`)
+    }
+    const WORD_NUM_PLUS = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10' }
+    return out
+      .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\+/gi, (_, w) => `${WORD_NUM_PLUS[w.toLowerCase()]}+`)
+      .replace(/(^|[\s(])>(\d+(?:\.\d+)?%?)/g, '$1$2+')
+      .replace(/\b(\d{1,3})-(\d{1,3})\b(?![-\d])/g, '$1–$2')
+      .replace(/\bmore\s+than\s+(\$[\d,.]+[KMB]?|\d+(?:\.\d+)?%?)\b/gi, '$1+')
+      .replace(/\bapproximately\s+(\$[\d,.]+[KMB]?|\d+(?:\.\d+)?%?)\b/gi, '~$1')
+      .replace(/(\d)\s+%/g, '$1%')
+      .replace(/\s{2,}/g, ' ')
+      .trim()
   }
 
   let fixedSummary = fixText(summary, 'summary')
@@ -182,14 +281,31 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
     fixedSummary = fixedSummary.replace(/\b\d+\+?\s*years?\b/i, verifiedYoe)
     issuesFixed.push(`summary: enforced ${verifiedYoe}`)
   }
-  const yoeNum = parseFloat(String(verifiedYoe || '').replace(/[^\d.]/g, ''))
-  if (Number.isFinite(yoeNum) && yoeNum > 0 && yoeNum < 5) {
-    if (/\b(?:Expert\s+in|Mastery\s+of)\b/i.test(fixedSummary)) {
-      fixedSummary = fixedSummary
-        .replace(/\bExpert\s+in\b/gi, 'Skilled in')
-        .replace(/\bMastery\s+of\b/gi, 'Hands-on with')
-      issuesFixed.push(`summary: calibrated tone for ${verifiedYoe}`)
-    }
+  if (/\b(?:Expert\s+(?:in|at)|Mastery\s+of|proven\s+track\s+record)\b/i.test(fixedSummary)) {
+    fixedSummary = fixedSummary
+      .replace(/\bExpert\s+in\b/gi, 'Skilled in')
+      .replace(/\bExpert\s+at\b/gi, 'Skilled at')
+      .replace(/\bMastery\s+of\b/gi, 'Hands-on with')
+      .replace(/\bproven\s+track\s+record\b/gi, 'experience')
+    issuesFixed.push('summary: calibrated senior buzzword to truthful tone')
+  }
+  if (/\bconcepts\b/i.test(summary) && /\b(HL7\/FHIR)\b/i.test(fixedSummary)) {
+    fixedSummary = fixedSummary
+      .replace(/\b(?:Expert|Mastery|Proficient)\s+in\s+(HL7\/FHIR)\b(?:\s+concepts)?/gi, '$1 concepts')
+      .replace(/\b(HL7\/FHIR)\b(?!\s+concepts)/gi, '$1 concepts')
+    issuesFixed.push('summary: preserved HL7/FHIR concepts qualifier')
+  }
+  const origCorpusLower = (Array.isArray(bullets) ? bullets : [])
+    .map((b) => String(b?.original || b?.originalText || ''))
+    .join('\n')
+    .toLowerCase()
+  if (/\bend-to-end\b/i.test(fixedSummary) && !/\bend-to-end\b/i.test(origCorpusLower)) {
+    fixedSummary = fixedSummary.replace(/\bend-to-end\b/gi, 'full')
+    issuesFixed.push('summary: removed ungrounded end-to-end claim')
+  }
+  if (/\bcommercial\s+payer\b/i.test(fixedSummary) && !/\bcommercial\s+payer\b/i.test(origCorpusLower)) {
+    fixedSummary = fixedSummary.replace(/\bcommercial\s+payer\b/gi, 'payer')
+    issuesFixed.push('summary: removed ungrounded commercial payer claim')
   }
 
   let seen100Pct = 0
@@ -200,6 +316,10 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
     let cleanRw = fixText(rawRw, b.bulletId || `bullet_${idx}`)
     const origText = normalizeAtsPunctuation(String(b.original || b.originalText || '')).trim()
     const origLower = origText.toLowerCase()
+    if (/\bconcepts\b/i.test(origLower) && /\b(?:Expert|Mastery|Proficient)\s+in\s+(HL7\/FHIR)/i.test(cleanRw)) {
+      cleanRw = cleanRw.replace(/\b(?:Expert|Mastery|Proficient)\s+in\s+(HL7\/FHIR)\b/gi, '$1 concepts')
+      issuesFixed.push(`${b.bulletId || `bullet_${idx}`}: preserved concepts qualifier`)
+    }
     const section = b.section || (/^proj/i.test(String(b.bulletId || '')) || String(b.roleTitle || '').toLowerCase() === 'project' ? 'projects' : 'experience')
     const flags = Array.isArray(b.flags) ? [...b.flags] : []
 
@@ -212,6 +332,24 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
       }
     } else if (!/\$/.test(origLower) && /\$\s*\d+(?:\.\d+)?\s*[mb]\b/i.test(cleanRw)) {
       flags.push('overscaled_ic_revenue_claim')
+    }
+
+    // For non-engineering roles, avoid 'Engineered' on isNewAdded data/SQL bullets
+    const isNonEngineeringRole = targetRole && !/\b(?:engineer|developer|architect|sre|devops|programmer|scientist)\b/i.test(targetRole)
+    if (b.isNewAdded && isNonEngineeringRole) {
+      if (/^Engineered\b/.test(cleanRw)) {
+        cleanRw = cleanRw.replace(/^Engineered\b/, 'Developed')
+        issuesFixed.push(`${b.bulletId || `bullet_${idx}`}: replaced Engineered with Developed for non-engineering role`)
+      } else if (/^Engineer\b/.test(cleanRw)) {
+        cleanRw = cleanRw.replace(/^Engineer\b/, 'Develop')
+        issuesFixed.push(`${b.bulletId || `bullet_${idx}`}: replaced Engineer with Develop for non-engineering role`)
+      }
+    }
+
+    // Detect dropped original numeric counts/timeframes
+    const droppedTokens = findDroppedNumbers(origText, cleanRw)
+    if (droppedTokens.length > 0 && !b?.isNewAdded) {
+      flags.push(`dropped_original_metric: ${droppedTokens.join(', ')}`)
     }
 
     // Detect > 2 newly added numeric metrics stacked into a single rewritten bullet
@@ -245,6 +383,7 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
   })
 
   enforceUniformRoleTense(fixedBullets, issuesFixed)
+  varyRepetitiveOpeners(fixedBullets, issuesFixed)
 
   return {
     summary: fixedSummary,
@@ -254,11 +393,17 @@ export function applyDeterministicQaSweep({ summary = '', bullets = [], verified
   }
 }
 
-function enforceUniformRoleTense(bullets = [], issuesFixed = []) {
+const AMBIGUOUS_SECONDARY_NOUNS = new Set([
+  'support', 'design', 'report', 'test', 'track', 'build', 'review', 'audit',
+  'model', 'process', 'query', 'scale', 'own', 'clean', 'map', 'tune', 'drive',
+])
+
+export function enforceUniformRoleTense(bullets = [], issuesFixed = []) {
   const roleGroups = new Map()
   for (const b of bullets) {
-    if (!b || typeof b !== 'object' || b.section === 'projects') continue
-    const roleKey = String(b.company || b.roleTitle || 'default').toLowerCase()
+    if (!b || typeof b !== 'object') continue
+    const sec = String(b.section || 'experience').toLowerCase()
+    const roleKey = `${sec}::${String(b.company || b.roleTitle || 'default').toLowerCase()}`
     if (!roleGroups.has(roleKey)) roleGroups.set(roleKey, [])
     roleGroups.get(roleKey).push(b)
   }
@@ -268,26 +413,196 @@ function enforceUniformRoleTense(bullets = [], issuesFixed = []) {
       (b) => Boolean(b.isCurrentRole) || /\b(?:present|current|now)\b/i.test(String(b.dates || ''))
     )
     for (const b of group) {
-      const txt = getText(b)
+      let txt = getText(b)
       const m = txt.match(/^([A-Za-z]+)\b(.*)$/s)
       if (!m) continue
       const openerLow = m[1].toLowerCase()
       const targetOpener = isCurrent
         ? PAST_TO_PRESENT_OPENERS[openerLow]
         : PRESENT_TO_PAST_OPENERS[openerLow]
+      let changed = false
       if (targetOpener && targetOpener !== m[1]) {
-        const unified = `${targetOpener}${m[2]}`
-        if (b.rewrittenText !== undefined) b.rewrittenText = unified
-        if (b.rewritten !== undefined) b.rewritten = unified
-        if (b.readyToUseRewrite !== undefined) b.readyToUseRewrite = unified
+        txt = `${targetOpener}${m[2]}`
         issuesFixed.push(`${b.bulletId || 'role'}: enforced ${isCurrent ? 'present' : 'past'} tense (${m[1]} -> ${targetOpener})`)
+        changed = true
+      }
+      if (!isCurrent) {
+        const fixedSecondary = txt.replace(
+          /(,\s+(?:and|then)\s+|\b(?:and|then)\s+|;\s*|,\s+)([a-z]+)\b/g,
+          (full, prefix, verb, offset, str) => {
+            const before = str.slice(Math.max(0, offset - 80), offset)
+            if (/\b(?:and|then)\b/i.test(prefix) && /\bto\s+[a-z]+(?:\s+[a-z-]+){0,4}\s+$/i.test(before)) {
+              const base = PAST_TO_PRESENT_OPENERS[verb]
+              return base ? `${prefix}${base.toLowerCase()}` : full
+            }
+            if (AMBIGUOUS_SECONDARY_NOUNS.has(verb)) return full
+            const past = PRESENT_TO_PAST_OPENERS[verb]
+            return past ? `${prefix}${past.toLowerCase()}` : full
+          }
+        )
+        if (fixedSecondary !== txt) {
+          txt = fixedSecondary
+          issuesFixed.push(`${b.bulletId || 'role'}: normalized secondary verb to past tense`)
+          changed = true
+        }
+      } else {
+        const PARTICIPLE_FROM_PAST = {
+          triaged: 'triaging', secured: 'securing', validated: 'validating', built: 'building',
+          automated: 'automating', monitored: 'monitoring', analyzed: 'analyzing', streamlined: 'streamlining',
+          reduced: 'reducing', improved: 'improving', delivered: 'delivering', coordinated: 'coordinating',
+          tracked: 'tracking', identified: 'identifying', resolved: 'resolving', created: 'creating',
+          developed: 'developing', designed: 'designing', implemented: 'implementing', maintained: 'maintaining',
+          reviewed: 'reviewing', investigated: 'investigating', examined: 'examining', captured: 'capturing',
+          managed: 'managing', led: 'leading', tested: 'testing', verified: 'verifying',
+          documented: 'documenting', defined: 'defining', established: 'establishing', consolidated: 'consolidating',
+          supported: 'supporting', prepared: 'preparing', conducted: 'conducting', evaluated: 'evaluating',
+          assessed: 'assessing', integrated: 'integrating', deployed: 'deploying', configured: 'configuring',
+          transformed: 'transforming', extracted: 'extracting', cleaned: 'cleaning', mapped: 'mapping',
+          reconciled: 'reconciling',
+        }
+        const BASE_FROM_PARTICIPLE = {
+          triaging: 'triage', securing: 'secure', validating: 'validate', building: 'build',
+          automating: 'automate', monitoring: 'monitor', analyzing: 'analyze', streamlining: 'streamline',
+          reducing: 'reduce', improving: 'improve', delivering: 'deliver', coordinating: 'coordinate',
+          tracking: 'track', identifying: 'identify', resolving: 'resolve', creating: 'create',
+          developing: 'develop', designing: 'design', implementing: 'implement', maintaining: 'maintain',
+          reviewing: 'review', investigating: 'investigate', examining: 'examine', capturing: 'capture',
+          managing: 'manage', leading: 'lead', testing: 'test', verifying: 'verify',
+          documenting: 'document', defining: 'define', establishing: 'establish', consolidating: 'consolidate',
+          supporting: 'support', preparing: 'prepare', conducting: 'conduct', evaluating: 'evaluate',
+          assessing: 'assess', integrating: 'integrate', deploying: 'deploy', configuring: 'configure',
+          transforming: 'transform', extracting: 'extract', cleaning: 'clean', mapping: 'map',
+          reconciling: 'reconcile',
+        }
+        const gerundChainMatch = txt.match(/\bby\s+[a-z]+ing\b/i)
+        const splitIdx = gerundChainMatch ? gerundChainMatch.index : -1
+        const headPart = splitIdx >= 0 ? txt.slice(0, splitIdx) : txt
+        const tailPart = splitIdx >= 0 ? txt.slice(splitIdx) : ''
+
+        let fixedHead = headPart
+          .replace(
+            /(,\s+(?:and|then)\s+|\b(?:and|then)\s+|;\s*|,\s+)([a-z]+)\b/g,
+            (full, prefix, verb) => {
+              if (AMBIGUOUS_SECONDARY_NOUNS.has(verb)) return full
+              const pres = PAST_TO_PRESENT_OPENERS[verb]
+              return pres ? `${prefix}${pres.toLowerCase()}` : full
+            }
+          )
+          .replace(
+            /,?\s*\bthat\s+(improved|reduced|increased|saved|cut|helped|streamlined|accelerated|boosted)\b/gi,
+            (_full, pastV) => {
+              const participles = {
+                improved: ', improving',
+                reduced: ', reducing',
+                increased: ', increasing',
+                saved: ', saving',
+                cut: ', cutting',
+                helped: ', helping',
+                streamlined: ', streamlining',
+                accelerated: ', accelerating',
+                boosted: ', boosting',
+              }
+              return participles[pastV.toLowerCase()] || _full
+            }
+          )
+        // Normalize stray -ing verbs inside a parallel base-form verb list (e.g. "Coordinate ..., validating ..., and secure ...")
+        fixedHead = fixedHead.replace(
+          /(,\s+(?:and|then)\s+|\b(?:and|then)\s+|;\s*|,\s+)([a-z]+ing)\b/g,
+          (full, prefix, ingVerb, offset, str) => {
+            const before = str.slice(Math.max(0, offset - 80), offset)
+            if (/\b(?:and|then)\b/i.test(prefix) && /\bto\s+[a-z]+(?:\s+[a-z-]+){0,4}\s+$/i.test(before)) return full
+            const base = BASE_FROM_PARTICIPLE[ingVerb.toLowerCase()]
+            if (!base) return full
+            const isConjunction = /^(?:,\s+(?:and|then)\s+|\b(?:and|then)\s+)$/i.test(prefix)
+            const rest = str.slice(offset + full.length)
+            const hasLaterConjunctionVerb = /^[^.;]*,\s*(?:and|then)\s+[a-z]+\b/i.test(rest)
+            if (isConjunction || hasLaterConjunctionVerb) {
+              return `${prefix}${base}`
+            }
+            return full
+          }
+        )
+        const fixedTail = tailPart
+          ? tailPart.replace(
+              /(,\s+(?:and|then)\s+|\b(?:and|then)\s+|;\s*|,\s+)([a-z]+ed)\b/gi,
+              (full, prefix, pastVerb, offset, str) => {
+                const before = str.slice(Math.max(0, offset - 80), offset)
+                if (/\b(?:and|then)\b/i.test(prefix) && /\bto\s+[a-z]+(?:\s+[a-z-]+){0,4}\s+$/i.test(before)) {
+                  const base = PAST_TO_PRESENT_OPENERS[pastVerb.toLowerCase()]
+                  return base ? `${prefix}${base.toLowerCase()}` : full
+                }
+                const ing = PARTICIPLE_FROM_PAST[pastVerb.toLowerCase()]
+                return ing ? `${prefix}${ing}` : full
+              }
+            )
+          : ''
+        const fixedSecondaryPresent = `${fixedHead}${fixedTail}`
+        if (fixedSecondaryPresent !== txt) {
+          txt = fixedSecondaryPresent
+          issuesFixed.push(`${b.bulletId || 'role'}: normalized secondary verb to present tense`)
+          changed = true
+        }
+      }
+      if (changed) {
+        if (b.rewrittenText !== undefined) b.rewrittenText = txt
+        if (b.rewritten !== undefined) b.rewritten = txt
+        if (b.readyToUseRewrite !== undefined) b.readyToUseRewrite = txt
       }
     }
   }
 }
 
+const OPENER_SYNONYMS_PAST = {
+  examined: ['Analyzed', 'Assessed', 'Audited'],
+  automated: ['Engineered', 'Streamlined', 'Accelerated'],
+  standardized: ['Normalized', 'Aligned', 'Unified'],
+  built: ['Developed', 'Architected', 'Designed'],
+  analyzed: ['Evaluated', 'Examined', 'Investigated'],
+  reviewed: ['Audited', 'Evaluated', 'Verified'],
+  streamlined: ['Optimized', 'Accelerated', 'Consolidated'],
+  managed: ['Directed', 'Coordinated', 'Oversaw'],
+}
+
+const OPENER_SYNONYMS_PRESENT = {
+  examine: ['Analyze', 'Assess', 'Audit'],
+  automate: ['Engineer', 'Streamline', 'Accelerate'],
+  standardize: ['Normalize', 'Align', 'Unify'],
+  build: ['Develop', 'Architect', 'Design'],
+  analyze: ['Evaluate', 'Examine', 'Investigate'],
+  review: ['Audit', 'Evaluate', 'Verify'],
+  streamline: ['Optimize', 'Accelerate', 'Consolidate'],
+  manage: ['Direct', 'Coordinate', 'Oversee'],
+}
+
+function varyRepetitiveOpeners(bullets = [], issuesFixed = []) {
+  const seenCounts = new Map()
+  for (const b of bullets) {
+    if (!b || typeof b !== 'object') continue
+    const txt = String(b.rewrittenText ?? b.rewritten ?? b.readyToUseRewrite ?? '').trim()
+    const m = txt.match(/^([A-Za-z]+)\b(.*)$/s)
+    if (!m) continue
+    const openerLow = m[1].toLowerCase()
+    const rootVerb = (PAST_TO_PRESENT_OPENERS[openerLow] || openerLow).toLowerCase()
+    const count = (seenCounts.get(rootVerb) || 0) + 1
+    seenCounts.set(rootVerb, count)
+    if (count < 3) continue
+
+    const isCurrent = b.section !== 'projects' && (Boolean(b.isCurrentRole) || /\b(?:present|current|now)\b/i.test(String(b.dates || '')))
+    const pool = isCurrent ? OPENER_SYNONYMS_PRESENT[rootVerb] : OPENER_SYNONYMS_PAST[PRESENT_TO_PAST_OPENERS[rootVerb]?.toLowerCase() || openerLow]
+    if (!pool || pool.length === 0) continue
+
+    const replacement = pool[(count - 3) % pool.length]
+    const varied = `${replacement}${m[2]}`
+    if (b.rewrittenText !== undefined) b.rewrittenText = varied
+    if (b.rewritten !== undefined) b.rewritten = varied
+    if (b.readyToUseRewrite !== undefined) b.readyToUseRewrite = varied
+    issuesFixed.push(`${b.bulletId || 'bullet'}: varied repeated opener (${m[1]} -> ${replacement})`)
+  }
+}
+
 export async function runResumeQaCritic({
   summary = '',
+  originalSummary = '',
   bullets = [],
   categorizedSkills = null,
   skillsToProve = [],
@@ -298,7 +613,7 @@ export async function runResumeQaCritic({
   signal = null,
 } = {}) {
   // Always run deterministic safety sweep first
-  const localPass = applyDeterministicQaSweep({ summary, bullets, verifiedYoe })
+  const localPass = applyDeterministicQaSweep({ summary, bullets, verifiedYoe, targetRole })
   let currentSummary = localPass.summary
   let currentBullets = localPass.bullets
   const allIssuesFixed = [...localPass.issuesFixed]
@@ -329,11 +644,11 @@ export async function runResumeQaCritic({
       role: 'system',
       content: `You are the final Magic QA Critic Agent reviewing a complete updated resume for ${targetRole} (${verifiedYoe}).
 Actively rewrite ANY flagged or defective bullet that:
-1. Uses enterprise $M revenue/investment, TB scale, or multi-million users on a "projects" bullet or IC analyst bullet where "original" had no $/scale.
-2. Stacks 3+ newly invented metrics in one bullet (trim to the 1-2 strongest, most realistic outcomes).
-3. Forces a domain-mismatched skill into an unrelated role (reframe or strip the forced skill if it hurts recruiter credibility).
-4. Has any grammar, stemmed typo (Examin, Replac, Compar), broken verb (Automate partner, Review on past roles, bare "Prototype " at bullet start, intra-bullet tense splits like "Convert ...; ensured ..." or "Investigate ... coordinated ... and validated", or mixed past/present openers across bullets in the same role — especially isCurrentRole=true roles), AI cliché, repeated "100%", or ${verifiedYoe} mismatch (when ${verifiedYoe} < 5 years, replace "Expert in"/"Mastery of" with "Skilled in"/"Hands-on with").
-5. Preserve Exact Financial/Metric Qualifiers & Original Tech Stack: When "original" or "summary" contains a $ or % figure with a qualifier (e.g., "estimated $1.5M in annual cost-containment opportunities", "approximately $120K"), preserve its EXACT qualifier ("cost-containment opportunities", "approximately $120K") — NEVER upgrade "opportunities" to "annual savings". Verify NO technical tool, model, or framework present in "original" (e.g. Python, Med-PaLM, RAG, FAISS) was deleted in "rewritten" — restore any dropped original tool.
+1. Uses enterprise $M revenue/investment, TB scale, multi-million users, or speculative organizational/executive claims (e.g., "senior leadership", "organization-wide", "enterprise-wide") on a "projects" bullet or IC analyst bullet where "original" had no $/scale.
+2. Stacks 3+ newly invented metrics in one bullet, or dropped any original number/timeframe (flagged "dropped_original_metric" — restore the exact original metric/count!).
+3. Forces a domain-mismatched skill into an unrelated role, or uses a generic AI/productivity tool as the bullet centerpiece instead of Outcome-First phrasing (lead with business outcome, e.g., "Cut issue-investigation turnaround by ~40% by synthesizing...", never "Streamline ... with Microsoft Copilot").
+4. Has any grammar, stemmed typo (Examin, Replac, Compar), broken verb (Automate partner, Review on past roles, bare "Prototype " at bullet start, intra-bullet tense splits, or mixed past/present openers across bullets in the same role — especially isCurrentRole=true roles), AI cliché, repeated "100%", or ${verifiedYoe} mismatch.
+5. Preserve Exact Financial/Metric Qualifiers, Original Tech Stack & Logical Causality: When "original", "originalSummary", or "summary" contains a $ or % figure with a qualifier (e.g., "estimated $1.5M+ in annual cost-containment opportunities", "approximately $120K"), preserve its EXACT headline $ figures and qualifiers ("cost-containment opportunities", "approximately $120K") — NEVER drop verified $ figures when tightening summary length, NEVER upgrade "opportunities" to "savings", and never contradict bullet numbers. Reject illogical causal links (e.g., "Applying <process mapping> to maintain traceability" or "to support forecasting" when unrelated). Verify NO technical tool, model, or framework present in "original" (e.g. Python, Med-PaLM, RAG, FAISS) was deleted in "rewritten" — restore any dropped original tool.
 6. Check that "categorizedSkills" has NO duplicate synonyms and NO newly added skill that isn't backed by at least one bullet or the summary (note any issues in "issuesFixed").
 
 Return ONLY valid JSON:
@@ -351,6 +666,7 @@ Return ONLY valid JSON:
         verifiedYoe,
         targetRole,
         summary: currentSummary,
+        ...(originalSummary ? { originalSummary } : {}),
         categorizedSkills,
         ...(Array.isArray(skillsToProve) && skillsToProve.length > 0 ? { skillsToProve } : {}),
         bullets: currentBullets.map((b) => ({
@@ -444,6 +760,7 @@ Return ONLY valid JSON:
 
   // Re-enforce uniform present tense on current roles / past tense on ended roles after LLM critic fixes
   enforceUniformRoleTense(currentBullets, allIssuesFixed)
+  varyRepetitiveOpeners(currentBullets, allIssuesFixed)
 
   // Unchanged-bullet & literal-substring metadata guard + ATS punctuation normalization
   currentBullets = currentBullets.map(({ flags: _flags, ...b }) => {
@@ -469,10 +786,29 @@ Return ONLY valid JSON:
 
   const normalizedCategorizedSkills = categorizedSkills && typeof categorizedSkills === 'object'
     ? Object.fromEntries(
-        Object.entries(categorizedSkills).map(([cat, skills]) => [
-          normalizeAtsPunctuation(String(cat)).trim(),
-          Array.isArray(skills) ? skills.map((sk) => normalizeAtsPunctuation(String(sk)).trim()).filter(Boolean) : [],
-        ])
+        Object.entries(categorizedSkills).map(([cat, skills]) => {
+          const splitAgileWaterfall = []
+          for (const rawSk of Array.isArray(skills) ? skills : []) {
+            const sk = normalizeAtsPunctuation(String(rawSk)).trim()
+            if (!sk) continue
+            const agileMatch = sk.match(/^Agile\s*\(([^)]+)\)$/i)
+            if (agileMatch && /\bwaterfall\b/i.test(agileMatch[1])) {
+              const inner = agileMatch[1].split(',').map((s) => s.trim()).filter((s) => s && !/^waterfall$/i.test(s))
+              splitAgileWaterfall.push(inner.length > 0 ? `Agile (${inner.join(', ')})` : 'Agile')
+              splitAgileWaterfall.push('Waterfall')
+            } else {
+              splitAgileWaterfall.push(sk)
+            }
+          }
+          const seen = new Set()
+          const deduped = splitAgileWaterfall.filter((s) => {
+            const k = s.toLowerCase()
+            if (seen.has(k)) return false
+            seen.add(k)
+            return true
+          })
+          return [normalizeAtsPunctuation(String(cat)).trim(), deduped]
+        })
       )
     : categorizedSkills
 

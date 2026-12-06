@@ -975,9 +975,11 @@ export default function CareerReportPdf({ reportData = {} }) {
     ...(Array.isArray(reportData?.bullet_rewrites) ? reportData.bullet_rewrites : []),
   ]
 
+  const hasNonCosmeticBullet = candidateBulletSources.some((b) => b && typeof b === 'object' && !b.isCosmeticOnly)
   const bulletMap = new Map()
   for (const b of candidateBulletSources) {
     if (!b || typeof b !== 'object') continue
+    if (hasNonCosmeticBullet && b.isCosmeticOnly) continue
     const rewritten = b.rewritten || b.rewrittenText || b.suggestedRewrite || b.correctedText || b.improved
     if (!rewritten || typeof rewritten !== 'string' || !rewritten.trim()) continue
 
@@ -2139,6 +2141,11 @@ export default function CareerReportPdf({ reportData = {} }) {
                 {lockedMissingCount > 0 && (
                   <Text style={{ fontSize: 6.2, color: '#64748B', fontStyle: 'italic' }}>
                     +{lockedMissingCount} more locked - Book Free 1:1 Strategy Call to Unlock
+                  </Text>
+                )}
+                {(missingKeywords.length > 0 || missingCoreSkills.length > 0 || missingSupportingSkills.length > 0) && (
+                  <Text style={{ fontSize: 7.5, color: '#64748B', marginTop: 6, lineHeight: 1.35 }}>
+                    Note: We only add skills that naturally fit your experience. Include the missing skills above only if you&apos;re comfortable discussing them in an interview.
                   </Text>
                 )}
               </View>

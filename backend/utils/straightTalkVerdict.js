@@ -60,12 +60,17 @@ export function buildStraightTalkVerdict({
   const sc = scorecards && typeof scorecards === 'object' ? scorecards : {}
 
   const targetRole = String(ans.targetRole || fd.targetRole || 'your target role').trim()
-  const applications90d = toNum(f90.applications90d ?? ans.applications90d ?? fd.applications90d, 0)
-  const screens = toNum(f90.recruiterScreens90d ?? f90.screens90d ?? ans.recruiterScreens90d ?? fd.screens, 0)
-  const assessments = toNum(f90.assessments90d ?? f90.onlineAssessments90d ?? ans.assessments90d ?? fd.assessments, 0)
-  const techRounds = toNum(f90.technicalRounds90d ?? f90.techRounds90d ?? ans.technicalRounds90d ?? fd.techRounds, 0)
-  const finalRounds = toNum(f90.finalRounds90d ?? ans.finalRounds90d ?? fd.finalRounds, 0)
-  const offers = toNum(f90.offers90d ?? ans.offers90d ?? fd.offers, 0)
+  const applications90d = toNum(f90.applications90d ?? ans.applications90d ?? fd.applications90d ?? fd.applications ?? fd.totalApplications, 0)
+  const screens = toNum(
+    f90.recruiterScreens ?? f90.recruiterScreens90d ?? f90.screens ?? f90.screens90d ?? f90.screeningCalls ??
+    ans.recruiterScreens ?? ans.recruiterScreens90d ?? ans.screens ?? ans.screens90d ?? ans.screeningCalls ??
+    fd.recruiterScreens ?? fd.screens ?? fd.screeningCalls ?? fd.totalScreens,
+    0
+  )
+  const assessments = toNum(f90.assessments ?? f90.assessments90d ?? f90.onlineAssessments90d ?? ans.assessments ?? ans.assessments90d ?? fd.assessments, 0)
+  const techRounds = toNum(f90.technicalRounds ?? f90.technicalRounds90d ?? f90.techRounds90d ?? ans.technicalRounds ?? ans.technicalRounds90d ?? fd.techRounds ?? fd.technicalRounds, 0)
+  const finalRounds = toNum(f90.finalRounds ?? f90.finalRounds90d ?? ans.finalRounds ?? ans.finalRounds90d ?? fd.finalRounds, 0)
+  const offers = toNum(f90.offers ?? f90.offers90d ?? ans.offers ?? ans.offers90d ?? fd.offers, 0)
   const easyApplyPct = toNum(ans.easyApplyPct ?? fd.easyApplyPct, 0)
   const outreachWk = toNum(ans.outreachPerWeek ?? ans.outreachWk ?? ans.coldOutreachPerWeek ?? f90.outreachPerWeek, 0)
   const referralsMonth = toNum(ans.referralsPerMonth ?? ans.referralsMonth ?? f90.referralsPerMonth, 0)
@@ -229,7 +234,7 @@ export function buildStraightTalkVerdict({
       id: 'screening_call_drop',
       severity: isPhase2 ? 'critical' : 'high',
       title: 'Losing Momentum on Recruiter Calls',
-      proofPill: `${totalResponses} screens → ${techRounds} tech`,
+      proofPill: `${screens} screens → ${techRounds} tech`,
       explanation: `Your resume is getting attention, but most conversations stall during the 15-minute phone screen—usually from an unclear 60-second intro or fuzzy project explanation.`,
       nextAction: `Script a crisp 60-second intro and practice explaining your best project clearly in plain English.`,
     })

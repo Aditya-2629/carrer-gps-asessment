@@ -24,7 +24,7 @@ import { sanitizeReportObject, synthesizeWhyItWorks } from '../utils/humanizeRep
 import { derive90dFunnelFromAnswers, getRoleTechBenchmark90d, diagnoseFunnelPhase90d } from '../utils/funnelPhaseEngine.js'
 import { matchCandidateSituations } from '../utils/situationalPlaybookEngine.js'
 import { buildStraightTalkVerdict } from '../utils/straightTalkVerdict.js'
-import { runFullResumeRewritePass } from '../agents/resume/synthesis/fullResumeRewrite.js'
+import { runFullResumeRewritePass, scoreAndRankBulletRewrites, computeDateVerifiedYoe } from '../agents/resume/synthesis/fullResumeRewrite.js'
 import { runResumeQaCritic } from '../agents/resume/validation/resumeQaCritic.js'
 import { isConcreteTechSkill } from '../agents/resume/market/dynamicSkillExtractor.js'
 
@@ -1209,7 +1209,16 @@ export async function generateReportBundle(params = {}, options = {}) {
 
   console.log('[ReportGeneration] Running fresh ModeC + FullResumeRewrite + QACritic (bypassed stale cache)')
 
-  const verifiedYoeNum = Number(resumeJson?.totalExperienceYears)
+  const rawExpsForYoe = Array.isArray(resumeJson?.experiences)
+    ? resumeJson.experiences
+    : (Array.isArray(resumeJson?.experience) ? resumeJson.experience : [])
+  const { fullTimeYears: dateVerifiedFtYears } = computeDateVerifiedYoe(rawExpsForYoe)
+  const parsedYoeNum = Number(resumeJson?.totalExperienceYears)
+  const effectiveFtYoe =
+    dateVerifiedFtYears > 0 && (!Number.isFinite(parsedYoeNum) || parsedYoeNum - dateVerifiedFtYears > 0.8)
+      ? dateVerifiedFtYears
+      : parsedYoeNum
+  const verifiedYoeNum = effectiveFtYoe
   const verifiedYoeStr = (Number.isFinite(verifiedYoeNum) && verifiedYoeNum > 0)
     ? `${Math.floor(verifiedYoeNum)}+ years`
     : '5+ years'
@@ -1274,6 +1283,7 @@ export async function generateReportBundle(params = {}, options = {}) {
         if (!rw) return null
         const qa = await runResumeQaCritic({
           summary: rw.rewrittenSummary,
+          originalSummary: resumeJson?.summary || '',
           bullets: rw.bullets,
           categorizedSkills: rw.categorizedSkills,
           verifiedYoe: verifiedYoeStr,
@@ -1413,6 +1423,10 @@ export async function generateReportBundle(params = {}, options = {}) {
       report.humanRecruiterDiagnosis = freshFullRewrite.humanRecruiterDiagnosis
       report.resume_agent.humanRecruiterDiagnosis = freshFullRewrite.humanRecruiterDiagnosis
     }
+    if (Array.isArray(freshFullRewrite.dynamicWhatToTrim) && freshFullRewrite.dynamicWhatToTrim.length > 0) {
+      const existingTrim = Array.isArray(report.whatToTrim) ? report.whatToTrim : []
+      report.whatToTrim = Array.from(new Set([...existingTrim, ...freshFullRewrite.dynamicWhatToTrim]))
+    }
     const GENERIC_NON_SKILL_WORDS = new Set([
       'optimization', 'analytics', 'automation', 'reporting', 'modeling', 'integration',
       'management', 'strategy', 'communication', 'collaboration', 'testing', 'deployment',
@@ -1423,6 +1437,17 @@ export async function generateReportBundle(params = {}, options = {}) {
     )
     const PAYER_ONLY_RE = /\b(?:medicaid|medicare|hipaa|edi\s*x?12|edi\s*83[57]|hl7|fhir|prior\s+authorization|claims\s+adjudication|icd-?10)\b/i
 
+    // Verify every addedKeywords badge and wovenKeywords entry literally appears in the final QA-approved bullets
+    for (const mb of mappedFreshBullets) {
+      const bTextLow = String(mb.rewrittenText || mb.readyToUseRewrite || '').toLowerCase()
+      if (Array.isArray(mb.addedKeywords) && mb.addedKeywords.length > 0) {
+        mb.addedKeywords = mb.addedKeywords.filter((k) => k && bTextLow.includes(String(k).toLowerCase().trim()))
+      }
+    }
+    const finalQaBulletsLower = mappedFreshBullets
+      .map((b) => String(b.rewrittenText || b.readyToUseRewrite || '').toLowerCase())
+      .join('\n')
+
     const woven = Array.from(new Set(
       mappedFreshBullets
         .flatMap((b) => b.addedKeywords || [])
@@ -1431,6 +1456,7 @@ export async function generateReportBundle(params = {}, options = {}) {
           if (!k || !isConcreteTechSkill(k)) return false
           if (GENERIC_NON_SKILL_WORDS.has(k.toLowerCase())) return false
           if (!isHealthcareSpec && PAYER_ONLY_RE.test(k)) return false
+          if (!finalQaBulletsLower.includes(k.toLowerCase())) return false
           return true
         })
     ))
@@ -1511,15 +1537,19 @@ export async function generateReportBundle(params = {}, options = {}) {
   }
 
   // Ensure bulletRewrites is mirrored across all canonical alias keys (preserving addedMetrics, addedKeywords, isNewAdded, focusNote)
+  // Rank high-value upgrades first and exclude cosmetic-only diffs from the showcase when >= 3 high-value upgrades exist
   const resolvedAuditBullets = report.resume_agent?.dashboard?.bulletAudit?.length
     ? report.resume_agent.dashboard.bulletAudit
     : (report.resume_agent?.bulletRewrites?.length ? report.resume_agent.bulletRewrites : (report.bulletRewrites || []))
   if (resolvedAuditBullets.length > 0) {
-    report.bulletRewrites = resolvedAuditBullets
-    report.bullet_rewrites = resolvedAuditBullets
+    const rankedBullets = scoreAndRankBulletRewrites(resolvedAuditBullets)
+    const highValueBullets = rankedBullets.filter((b) => !b.isCosmeticOnly)
+    const showcaseBullets = highValueBullets.length >= 3 ? highValueBullets : rankedBullets
+    report.bulletRewrites = showcaseBullets
+    report.bullet_rewrites = showcaseBullets
     if (report.resume_agent) {
-      report.resume_agent.bulletRewrites = resolvedAuditBullets
-      report.resume_agent.bullet_rewrites = resolvedAuditBullets
+      report.resume_agent.bulletRewrites = showcaseBullets
+      report.resume_agent.bullet_rewrites = showcaseBullets
     }
   }
   const canonicalSummaryRaw = typeof resumeJson?.summary === 'string' ? resumeJson.summary : (resumeJson?.summary?.text || '')

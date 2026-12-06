@@ -158,13 +158,15 @@ function normalizeEducation(edu) {
   const fieldOfStudy = sanitizeText(edu.fieldOfStudy || edu.major || edu.field) || null
   if (!school && !degree) return null
 
+  const startSrc = edu.startDate || edu.timePeriod?.startDate
+  const endSrc = edu.endDate || edu.timePeriod?.endDate
   const dates = sanitizeText(
     edu.dates ||
     edu.period ||
     edu.dateRange ||
     [
-      edu.startDate?.text || (edu.startDate?.year ? String(edu.startDate.year) : edu.startDate),
-      edu.endDate?.text || (edu.endDate?.year ? String(edu.endDate.year) : edu.endDate),
+      startSrc?.text || (startSrc?.year ? String(startSrc.year) : startSrc),
+      endSrc?.text || (endSrc?.year ? String(endSrc.year) : endSrc),
     ]
       .filter(Boolean)
       .join(' – ')
@@ -322,17 +324,14 @@ export function normalizeLinkedInProfile(rawProfile = {}) {
   const experiences = rawExperiences.map(normalizeExperience).filter(Boolean)
 
   // Education
-  const rawEducation = Array.isArray(rawProfile.education)
-    ? rawProfile.education
-    : Array.isArray(rawProfile.educations)
-    ? rawProfile.educations
-    : Array.isArray(rawProfile.schools)
-    ? rawProfile.schools
-    : Array.isArray(rawProfile.educationHistory)
-    ? rawProfile.educationHistory
-    : Array.isArray(rawProfile.academicHistory)
-    ? rawProfile.academicHistory
-    : []
+  const rawEducation =
+    [
+      rawProfile.education,
+      rawProfile.educations,
+      rawProfile.educationHistory,
+      rawProfile.schools,
+      rawProfile.academicHistory,
+    ].find((arr) => Array.isArray(arr) && arr.length > 0) || []
   const education = rawEducation.map(normalizeEducation).filter(Boolean)
 
   // Certifications

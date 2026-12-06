@@ -558,6 +558,13 @@ export default function ResumeKeywordAlignment({
               )}
             </div>
           )}
+
+          {targetMissingList.length > 0 && (
+            <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-900/50 border border-rose-200/70 dark:border-rose-900/40 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              <span className="font-semibold text-slate-800 dark:text-slate-100">Interview-Readiness Note:</span>{' '}
+              We only weave skills into your updated resume that naturally fit your existing experience. You can add any of the missing skills above only if you&apos;re genuinely comfortable explaining and defending them in a live interview.
+            </div>
+          )}
         </div>
       )}
 
