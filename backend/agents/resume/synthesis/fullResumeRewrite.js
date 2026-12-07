@@ -468,6 +468,7 @@ Return ONLY valid JSON matching:
 
   return {
     bulletItems,
+    recruiterSignals,
     messages: [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt },
@@ -497,7 +498,7 @@ export async function runFullResumeRewritePass({
     ? missingRelevantSkills
     : (Array.isArray(priorityMissingSkills) ? priorityMissingSkills : [])
 
-  const { bulletItems, messages } = buildFullResumeRewritePrompt({
+  const { bulletItems, messages, recruiterSignals } = buildFullResumeRewritePrompt({
     canonicalResume,
     targetRole,
     detectedDomain,
@@ -758,6 +759,15 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       return clean
     })
 
+    const rawSkillsList = (Array.isArray(canonicalResume?.skills) ? canonicalResume.skills : [])
+      .flatMap((s) => {
+        if (typeof s === 'string') return s.split(/[,;|]/).map((x) => x.trim()).filter(Boolean)
+        if (Array.isArray(s?.items)) return s.items.map((x) => String(x || '').trim()).filter(Boolean)
+        const name = String(s?.name || '').trim()
+        return name ? [name] : []
+      })
+    const existingSkillsText = rawSkillsList.join(' ')
+
     // Enforce max 2 isNewAdded bullets across resume, max 1 per role/project, and never push any experience role above 8 bullets total
     const roleBulletCounts = new Map()
     for (const item of bulletItems) {
@@ -806,14 +816,6 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         .replace(/\bExpert\s+in\b/gi, 'Skilled in')
         .replace(/\bMastery\s+of\b/gi, 'Hands-on with')
     }
-    const rawSkillsList = (Array.isArray(canonicalResume?.skills) ? canonicalResume.skills : [])
-      .flatMap((s) => {
-        if (typeof s === 'string') return s.split(/[,;|]/).map((x) => x.trim()).filter(Boolean)
-        if (Array.isArray(s?.items)) return s.items.map((x) => String(x || '').trim()).filter(Boolean)
-        const name = String(s?.name || '').trim()
-        return name ? [name] : []
-      })
-    const existingSkillsText = rawSkillsList.join(' ')
     const combinedUpdatedText = [cleanRewrittenSummary, ...bullets.map((b) => b.rewritten || '')].join('\n')
     const combinedUpdatedLower = combinedUpdatedText.toLowerCase()
 
