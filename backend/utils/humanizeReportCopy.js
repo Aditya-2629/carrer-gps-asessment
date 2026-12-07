@@ -186,6 +186,10 @@ export function humanizeCopy(text, canonicalResume = {}) {
   if (!text || typeof text !== 'string') return text
   let out = humanizeInternalIds(text, canonicalResume)
   out = cleanAiBuzzwords(out)
+    .replace(/(\$\d+(?:\.\d+)?|\d+(?:\.\d+)?)\s*\/\s*(%|hours?|[KMB]\b|yrs?)/gi, (_m, num, unit) =>
+      /^hours?$/i.test(unit) ? `${num} ${unit}` : `${num}${unit}`
+    )
+    .replace(/\bPower\s*\/\s*BI\b/gi, 'Power BI')
   return out
 }
 

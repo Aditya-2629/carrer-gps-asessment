@@ -1028,7 +1028,7 @@ export async function runLinkedInSynthesis(
     const cleanAboutStraySlashes = (text = '') => {
       if (!text || typeof text !== 'string') return text
       return text
-        .replace(/(\$\d+(?:\.\d+)?|\d+(?:\.\d+)?)\s*\/\s*(%|hours?|M\b|K\b|yrs?)/gi, (_m, num, unit) =>
+        .replace(/(\$\d+(?:\.\d+)?|\d+(?:\.\d+)?)\s*\/\s*(%|hours?|[KMB]\b|yrs?)/gi, (_m, num, unit) =>
           /^hours?$/i.test(unit) ? `${num} ${unit}` : `${num}${unit}`
         )
         .replace(/\bPower\s*\/\s*BI\b/gi, 'Power BI')
