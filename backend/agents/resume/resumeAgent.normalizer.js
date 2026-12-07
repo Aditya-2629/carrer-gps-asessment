@@ -379,7 +379,7 @@ export class ResumeNormalizer {
     const structuredProjects = doc.projects || doc.structuredResume?.projects || doc.resumeJson?.projects
     const structuredSkills = doc.skills || doc.structuredResume?.skills || doc.resumeJson?.skills
     const structuredEdu = parsedDoc.education || parsedDoc.structuredResume?.education || parsedDoc.resumeJson?.education
-    const structuredCerts = parsedDoc.certifications || parsedDoc.structuredResume?.certifications || parsedDoc.resumeJson?.certifications
+    const structuredCerts = parsedDoc.certifications || parsedDoc.aiParsed?.certifications || parsedDoc.structuredResume?.certifications || parsedDoc.resumeJson?.certifications
 
     let experience = []
     if (Array.isArray(structuredExp) && structuredExp.length > 0 && structuredExp[0].role) {
@@ -551,16 +551,23 @@ export class ResumeNormalizer {
       skills = this.parseSkills(sections.skills || [])
     }
 
+    const parsedSectionCerts = this.parseCertifications(sections.certifications || [])
+    const structuredCertObjs = Array.isArray(structuredCerts)
+      ? structuredCerts.map((c, idx) => ({
+          id: `cert_${String(idx + 1).padStart(3, '0')}`,
+          name: typeof c === 'string' ? c.trim() : (c?.name || c?.title || '').trim(),
+          issuer: typeof c === 'object' && c?.issuer ? c.issuer : '',
+          year: typeof c === 'object' && c?.year ? c.year : '',
+        })).filter((c) => c.name.length > 0)
+      : []
+
     let initialCertifications = []
-    if (Array.isArray(structuredCerts) && structuredCerts.length > 0) {
-      initialCertifications = structuredCerts.map((c, idx) => ({
-        id: `cert_${String(idx + 1).padStart(3, '0')}`,
-        name: typeof c === 'string' ? c.trim() : (c.name || c.title || '').trim(),
-        issuer: typeof c === 'object' && c.issuer ? c.issuer : '',
-        year: typeof c === 'object' && c.year ? c.year : '',
-      })).filter((c) => c.name.length > 0)
-    } else {
-      initialCertifications = this.parseCertifications(sections.certifications || [])
+    const seenCertNames = new Set()
+    for (const c of [...structuredCertObjs, ...parsedSectionCerts]) {
+      const key = c.name.toLowerCase().trim()
+      if (!key || seenCertNames.has(key)) continue
+      seenCertNames.add(key)
+      initialCertifications.push({ ...c, id: `cert_${String(initialCertifications.length + 1).padStart(3, '0')}` })
     }
 
     // Fallback: If certifications is empty, scan rawText / lines for certification lines
@@ -688,10 +695,23 @@ export class ResumeNormalizer {
       certifications: initialCertifications,
     }
 
-    // Deterministically detect certifications across skills, summary, and experience
+    // Deterministically detect certifications across skills, summary, and experience and merge without dropping existing ones
     const detectedCerts = detectCertifications(canonical)
     if (detectedCerts && detectedCerts.length > 0) {
-      canonical.certifications = detectedCerts
+      const mergedCerts = [...(canonical.certifications || [])]
+      const seenMerged = new Set(mergedCerts.map((c) => String(c.name || '').toLowerCase().trim()).filter(Boolean))
+      for (const dc of detectedCerts) {
+        const dcName = typeof dc === 'string' ? dc.trim() : String(dc?.name || dc?.title || '').trim()
+        const key = dcName.toLowerCase()
+        if (!key || seenMerged.has(key)) continue
+        seenMerged.add(key)
+        mergedCerts.push(
+          typeof dc === 'string'
+            ? { id: `cert_${String(mergedCerts.length + 1).padStart(3, '0')}`, name: dcName, issuer: '', year: '' }
+            : { ...dc, id: `cert_${String(mergedCerts.length + 1).padStart(3, '0')}`, name: dcName }
+        )
+      }
+      canonical.certifications = mergedCerts
     }
 
     // Inline Fallback Scan: If certifications array is still empty, scan EDUCATION, SKILLS, and rawText
@@ -998,7 +1018,7 @@ export class ResumeNormalizer {
       { key: 'skills', regex: /^(skills|technical\s+skills|core\s+competencies|technologies|tools\s+and\s+technologies|core\s+skills)$/i },
       {
         key: 'certifications',
-        regex: /^(?:(?:professional\s+)?certifications?(?:\s*(?:&|and|\/)\s*licenses?)?|licenses?\s*(?:&|and)\s*certifications?|credentials|certificates?|courses|awards)$/i
+        regex: /^(?:(?:professional\s+)?certifications?(?:\s*(?:&|and|\/)\s*(?:licenses?|training|courses|credentials|awards))?|(?:licenses?|training|courses|credentials)\s*(?:&|and|\/)\s*certifications?|credentials|certificates?|courses|awards)$/i
       },
       { key: 'summary', regex: /^(summary|professional\s+summary|summary\s+of\s+qualifications|profile|career\s+profile|executive\s+profile|professional\s+profile|about\s+me|objective|career\s+summary|executive\s+summary)$/i },
     ]
@@ -1153,7 +1173,7 @@ export class ResumeNormalizer {
     if (!rawText || typeof rawText !== 'string') return ''
 
     const bulletRegex = /^[•\-*▪–—·]\s*|\b\d+\.\s+/
-    const sectionHeaderRegex = /^(?:work\s+experience|professional\s+experience|experience|employment\s+history|relevant\s+experience|career\s+history|work\s+history|projects|technical\s+projects|personal\s+projects|key\s+projects|technical\s+skills|skills|core\s+competencies|education|certifications?|summary|professional\s+summary|awards|volunteer)$/i
+    const sectionHeaderRegex = /^(?:work\s+experience|professional\s+experience|experience|employment\s+history|relevant\s+experience|career\s+history|work\s+history|projects|technical\s+projects|personal\s+projects|key\s+projects|technical\s+skills|skills|core\s+competencies|education|certifications?(?:\s*(?:&|and|\/)\s*(?:licenses?|training|courses|credentials|awards))?|(?:licenses?|training|courses|credentials)\s*(?:&|and|\/)\s*certifications?|summary|professional\s+summary|awards|volunteer)$/i
     const lines = rawText.split('\n')
     const result = []
     let currentBullet = null
@@ -1805,15 +1825,15 @@ export class ResumeNormalizer {
 
     for (const rawLine of lines) {
       if (!rawLine || typeof rawLine !== 'string') continue
-      // Split on bullets, pipes, semicolons, newlines, or spaced dashes
+      // Split on bullets, pipes, semicolons, or newlines (preserve spaced dashes inside course/issuer titles)
       const items = rawLine
-        .split(/(?:[•|;]|\s+-\s+|\n)/)
+        .split(/(?:[•|;]|\n)/)
         .map((s) => s.replace(/^[•\-*▪–—·#]+\s*/, '').trim())
-        .filter((s) => s.length > 4)
+        .filter((s) => s.length > 3)
 
       for (const item of items) {
         const cleanName = item.replace(/[.]+$/, '').trim()
-        if (cleanName.length > 3) {
+        if (cleanName.length > 3 && !/^\[Extracted\s+Document\s+Links:/i.test(cleanName)) {
           certifications.push({
             id: `cert_${String(certCounter).padStart(3, '0')}`,
             name: cleanName,
