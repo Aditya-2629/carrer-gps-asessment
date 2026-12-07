@@ -377,7 +377,7 @@ STRICT RULES:
    - PRIORITY 1 — STRICTLY PROVE ALL EXISTING SKILLS ("skillsToProve") FIRST (AT LEAST 60-80% COVERAGE): Before using any "missingRelevantSkills", weave AT LEAST 60-80% of "skillsToProve" naturally into matching existing Experience or Project bullets using exact canonical spacing (write "Data Governance" and "use cases" — NEVER "data-governance" or "used-case") so the Skills section has near-zero unproven tools on re-upload.
    - PRIORITY 2 — WEAVE RELEVANT MISSING SKILLS ("missingRelevantSkills"): Only after "skillsToProve" are covered, weave genuinely evidenced skills from "missingRelevantSkills" (e.g., "Data Visualization" into Power BI/Tableau bullets) using exact canonical spacing — NEVER auto-insert unverified new tools like "Financial Modeling", "SAS", or "Databricks".
      * STRICT CONTEXT ISOLATION: NEVER reference a personal/academic "projects" architecture (e.g., "RAG pipeline") inside an unrelated "experience" company bullet, and NEVER inject mismatched coding-CLI/low-code tools ("Claude Code", "Copilot Studio") into an unrelated academic ML project (e.g., "Med-PaLM").
-     * ROLE BULLET CAP & EVEN PLACEMENT: Only create "isNewAdded": true bullets (MAX 2 total across the entire resume, MAX 1 PER ROLE OR PROJECT, preferring roles with < 7 bullets, and NEVER pushing any single experience role above 8 bullets total) when a critical skill cannot fit naturally into any existing bullet, calibrated strictly to "${verifiedYoe}". When hurting/unquantified bullets are few (< 5) and "skillsToProve" or "missingRelevantSkills" still have high-priority unproven tools (e.g., Data Governance, ServiceNow, ETL / ELT), proactively generate 1-2 "isNewAdded": true bullets spread across roles/projects with < 8 bullets (max 1 per role/project). For non-engineering roles (e.g., Business Analyst, Consultant, PM), prefer "Developed" or "Built" over "Engineered" on "isNewAdded" data/SQL bullets.
+     * ROLE BULLET CAP & EVEN PLACEMENT: Only create "isNewAdded": true bullets (MAX 2 total across the entire resume, MAX 1 PER ROLE OR PROJECT, preferring roles with < 7 bullets, and NEVER pushing any single experience role above 8 bullets total) STRICTLY for "skillsToProve" (skills already listed in the candidate's Skills section, e.g., Data Governance, ServiceNow) when a critical existing skill cannot fit naturally into any existing bullet, calibrated strictly to "${verifiedYoe}". NEVER generate an "isNewAdded": true bullet for "missingRelevantSkills" (such as Snowflake, ETL / ELT, Databricks) when absent from the candidate's original resume. For non-engineering roles (e.g., Business Analyst, Consultant, PM), prefer "Developed" or "Built" over "Engineered" on "isNewAdded" data/SQL bullets.
      * MAX 1 NEW ADDED BULLET PER ROLE/PROJECT: Never stack multiple "isNewAdded" bullets onto the first/latest job ("experience_0"). Spread them across whichever "experience" role or "projects" entry genuinely fits that skill (e.g., BI/SQL/Data tools on an analytics role; GenAI/LLM/RAG tools on an AI role or AI project).
    - NATURAL ANCHOR-FIRST WEAVING RULES (MANDATORY):
      * SUBSTITUTE, DON'T APPEND: Replace a generic phrase inside the original bullet with the specific skill/tool instead of tacking tools onto the end.
@@ -768,8 +768,15 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     }
     let keptNewAddedCount = 0
     const newAddedTargets = new Set()
+    const unprovenMissingOnly = effectiveMissing.filter(
+      (sk) => !hasSkillOrSynonym(existingSkillsText, sk) && !effectiveSkillsToProve.some((sp) => hasSkillOrSynonym(sp, sk))
+    )
     bullets = bullets.filter((clean) => {
       if (!clean.isNewAdded) return true
+      // Restrict isNewAdded bullets strictly to skillsToProve / existingSkills — drop if it auto-injects unproven missingRelevantSkills (e.g., Snowflake)
+      const injectsUnprovenMissing = unprovenMissingOnly.some((sk) => matchesKeywordInText(String(clean.rewritten || '').toLowerCase(), sk))
+      const provesExisting = effectiveSkillsToProve.some((sp) => matchesKeywordInText(String(clean.rewritten || '').toLowerCase(), sp))
+      if (injectsUnprovenMissing && !provesExisting) return false
       if (keptNewAddedCount >= 2) return false
       const roleKey = String(clean.company || clean.roleTitle || '').toLowerCase()
       const targetKey = `${clean.section || 'experience'}:${roleKey || clean.bulletId}`
@@ -1042,9 +1049,11 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     ).size
     console.log(`[FullResumeRewrite] skillsToProve=${effectiveSkillsToProve.length} missingMarket=${effectiveMissing.length} wovenTotal=${uniqueWovenCount}`)
 
+    const hasUnexplainedEmploymentGaps = Array.isArray(recruiterSignals?.unexplainedEmploymentGaps) && recruiterSignals.unexplainedEmploymentGaps.length > 0
     const humanRecruiterDiagnosis = Array.isArray(parsed.humanRecruiterDiagnosis)
       ? parsed.humanRecruiterDiagnosis
           .filter((d) => d && typeof d === 'object' && d.finding && d.exactFix)
+          .filter((d) => hasUnexplainedEmploymentGaps || !/\b(?:employment|career)\s+gaps?\b/i.test(`${d.area || ''} ${d.finding || ''}`))
           .slice(0, 6)
           .map((d) => {
             const rawSev = String(d.severity || 'medium').toLowerCase()

@@ -195,6 +195,8 @@ const PRESENT_TO_PAST_OPENERS = {
   examine: 'Examined',
   replace: 'Replaced',
   compare: 'Compared',
+  clarify: 'Clarified',
+  meet: 'Met',
 }
 const PAST_TO_PRESENT_VERBS = new Set(Object.values(PRESENT_TO_PAST_OPENERS).map((v) => v.toLowerCase()))
 const PAST_TO_PRESENT_OPENERS = Object.fromEntries([

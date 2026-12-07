@@ -1031,6 +1031,8 @@ export async function runLinkedInSynthesis(
         .replace(/(\$\d+(?:\.\d+)?|\d+(?:\.\d+)?)\s*\/\s*(%|hours?|[KMB]\b|yrs?)/gi, (_m, num, unit) =>
           /^hours?$/i.test(unit) ? `${num} ${unit}` : `${num}${unit}`
         )
+        .replace(/\$(\d+(?:\.\d+)?)\s*\/\s*([KMB])\b/gi, '$$$1$2')
+        .replace(/(\d+(?:\.\d+)?)\s*\/\s*%/g, '$1%')
         .replace(/\bPower\s*\/\s*BI\b/gi, 'Power BI')
         .replace(/\bAzure\s*\/\s*DevOps\b/gi, 'Azure DevOps')
         .replace(/\bFannie\s*\/\s*Mae\b/gi, 'Fannie Mae')
@@ -1115,10 +1117,10 @@ export async function runLinkedInSynthesis(
         company: eu.company || fallback.experienceUpgrades[idx]?.company || 'Company',
         role: eu.role || fallback.experienceUpgrades[idx]?.role || 'Role',
         dates: eu.dates || fallback.experienceUpgrades[idx]?.dates || '',
-        linkedinGap: eu.linkedinGap || fallback.experienceUpgrades[idx]?.linkedinGap || 'Missing quantified metrics and verified stack proof.',
+        linkedinGap: cleanAboutStraySlashes(eu.linkedinGap || fallback.experienceUpgrades[idx]?.linkedinGap || 'Missing quantified metrics and verified stack proof.'),
         bullets: Array.isArray(eu.bullets) && eu.bullets.length > 0
-          ? eu.bullets.slice(0, 4)
-          : fallback.experienceUpgrades[idx]?.bullets || [],
+          ? eu.bullets.slice(0, 4).map((b) => cleanAboutStraySlashes(b))
+          : (fallback.experienceUpgrades[idx]?.bullets || []).map((b) => cleanAboutStraySlashes(b)),
       }))
     }
 

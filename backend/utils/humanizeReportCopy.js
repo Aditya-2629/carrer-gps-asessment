@@ -189,6 +189,8 @@ export function humanizeCopy(text, canonicalResume = {}) {
     .replace(/(\$\d+(?:\.\d+)?|\d+(?:\.\d+)?)\s*\/\s*(%|hours?|[KMB]\b|yrs?)/gi, (_m, num, unit) =>
       /^hours?$/i.test(unit) ? `${num} ${unit}` : `${num}${unit}`
     )
+    .replace(/\$(\d+(?:\.\d+)?)\s*\/\s*([KMB])\b/gi, '$$$1$2')
+    .replace(/(\d+(?:\.\d+)?)\s*\/\s*%/g, '$1%')
     .replace(/\bPower\s*\/\s*BI\b/gi, 'Power BI')
   return out
 }
