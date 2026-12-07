@@ -700,8 +700,8 @@ export async function runFullResumeRewritePass({
             {
               role: 'system',
               content: `You are an elite executive resume writer (${verifiedYoe} ${targetRole}, ${detectedDomain}).
-Rewrite EVERY single bullet below into crisp Action + Mechanism + Outcome format (18-30 words). ZERO newly invented numbers, counts, or durations (never invent "two days", "1 day early", "45 rules", bare "1"/"2", or repeated "100%"; NO $M or TB claims on Projects).
-CRITICAL: For EVERY skill in "unwovenChecklistSkills" (existing Skills-section tools), weave it into its assigned bullet via pure natural noun-substitution (e.g., "functional specifications" -> "SRS and functional specifications", "data-quality defects" -> "data-governance and data-quality defects", "workflow changes" -> "process-improvement workflow changes", "SQL" -> "SQL/MySQL") — strictly max 1 added skill per bullet and ZERO newly invented numbers/durations.
+Rewrite EVERY single bullet below into crisp Outcome-First / Action + Mechanism + Outcome format (18-30 words). On ALREADY-QUANTIFIED bullets, preserve 100% of existing numbers without inventing extra durations/counts; on UNQUANTIFIED bullets (zero numbers), ALWAYS upgrade with 1-2 realistic, achievable, role-authentic metrics (e.g., "~20% faster", "15+ test scenarios", "3+ releases", "10+ business rules") and populate "addedMetrics" (never output bare "1"/"2" or repeated "100%"; NO $M or TB claims on Projects).
+CRITICAL: For EVERY skill in "unwovenChecklistSkills" (existing Skills-section tools), weave it into its assigned bullet via pure natural noun-substitution using exact canonical spacing ("Data Governance", "use cases" — e.g., "functional specifications" -> "SRS and functional specifications", "data-quality defects" -> "data governance and data-quality defects", "workflow changes" -> "process-improvement workflow changes", "SQL" -> "SQL/MySQL") — strictly max 1 added skill per bullet.
 Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "string", "isNewAdded": false, "addedMetrics": ["string"], "addedKeywords": ["string"], "focusNote": "string" }] }`,
             },
             {
@@ -718,7 +718,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           preferredProvider: 'openrouter',
           excludeProvider: 'groq',
           responseFormat: 'json_object',
-          reasoning: { effort: 'low' },
+          reasoning: { effort: 'medium' },
           temperature: 0.2,
           maxTokens: 6000,
           signal,
