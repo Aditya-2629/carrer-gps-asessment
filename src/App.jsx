@@ -5,6 +5,7 @@ import GatePhase from './components/gate/GatePhase'
 import AssessmentShell from './components/assessment/AssessmentShell'
 import AnalysisLoader from './components/loading/AnalysisLoader'
 import { GlobalToast } from './components/common/Toast'
+import FeedbackWidget from './components/common/FeedbackWidget'
 import { trackAnalytics } from './lib/analytics'
 
 const ReportDashboard = lazy(() => import('./components/report/ReportDashboard'))
@@ -67,6 +68,7 @@ export default function App() {
     return (
       <>
         <GlobalToast />
+        <FeedbackWidget appName="Career GPS" version="1.0.0" />
         <div className="min-h-screen bg-[var(--surface-base)] text-[var(--text-primary)] relative transition-colors duration-150">
           <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-[var(--surface-base)] text-[var(--text-secondary)] text-sm">Loading report...</div>}>
             <ReportDashboard sharedReportId={sharedReportId} />
@@ -82,6 +84,7 @@ export default function App() {
     return (
       <>
         <GlobalToast />
+        <FeedbackWidget appName="Career GPS" version="1.0.0" />
         <div className="min-h-screen bg-[var(--surface-base)] text-[var(--text-primary)] relative transition-colors duration-150">
           <AnalysisLoader />
         </div>
@@ -93,6 +96,7 @@ export default function App() {
   return (
     <>
       <GlobalToast />
+      <FeedbackWidget appName="Career GPS" version="1.0.0" />
       <div className="min-h-screen bg-[var(--surface-base)] text-[var(--text-primary)] relative transition-colors duration-150">
         <div className="relative z-10">
           <AnimatePresence mode="wait">
