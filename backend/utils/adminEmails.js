@@ -366,7 +366,16 @@ export async function sendCandidatePreviewEmail({ user, aiReport, settings = {} 
  * B) Admin Unlocked Full Delivery Email (POST /api/admin/leads/:id/deliver)
  * Attaches BOTH 100% Full Unredacted Report PDF AND Updated ATS .docx Resume.
  */
-export async function sendCandidateUnlockedEmail({ user, aiReport, settings = {}, docxBuffer = null, docxFilename = null, includeReport = true }) {
+export async function sendCandidateUnlockedEmail({
+  user,
+  aiReport,
+  settings = {},
+  docxBuffer = null,
+  docxFilename = null,
+  prepDocBuffer = null,
+  prepDocFilename = null,
+  includeReport = true,
+}) {
   if (!user?.email) return { ok: false, error: 'Candidate has no email address on file.' }
   const meta = extractReportMeta(user, aiReport, settings)
   const mascotAtt = getMascotCidAttachment('thumbsup')
@@ -430,6 +439,7 @@ export async function sendCandidateUnlockedEmail({ user, aiReport, settings = {}
   const attachmentsText = [
     fullPdfBuffer ? `<strong>Career_GPS_Report_${meta.safeName}.pdf</strong>` : '',
     docxBuffer ? `<strong>${docxFilename || `${meta.safeName}_Updated_ATS_Resume.docx`}</strong>` : '',
+    prepDocBuffer ? `<strong>${prepDocFilename || `Interview_Prep_Doc_${meta.safeName}.pdf`}</strong>` : '',
   ].filter(Boolean).join(' &amp; ')
 
   const html = buildForestGreenShell({
@@ -473,6 +483,12 @@ export async function sendCandidateUnlockedEmail({ user, aiReport, settings = {}
     attachments.push({
       filename: docxFilename || `${meta.safeName}_Updated_ATS_Resume.docx`,
       content: docxBuffer,
+    })
+  }
+  if (prepDocBuffer) {
+    attachments.push({
+      filename: prepDocFilename || `Interview_Prep_Doc_${meta.safeName}.pdf`,
+      content: prepDocBuffer,
     })
   }
 

@@ -128,6 +128,15 @@ const userSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.Mixed,
       default: null,
     },
+    interviewPrepDoc: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
+    interviewPrepDocMeta: {
+      generatedAt: { type: Date, default: null },
+      resumeHash: { type: String, default: '' },
+      model: { type: String, default: '' },
+    },
   },
   {
     timestamps: true,

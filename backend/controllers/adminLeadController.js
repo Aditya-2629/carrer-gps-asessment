@@ -18,6 +18,8 @@ import AppSettings, { getGlobalSettings, DEFAULT_MESSAGE_TEMPLATES, normalizeSoc
 import { buildCandidateResumeDocx } from '../services/docxResumeService.js'
 import { isR2Configured, uploadToR2 } from '../services/r2StorageService.js'
 import { sendResendEmail, sendCandidateUnlockedEmail, resolvePublicFrontendUrl } from '../utils/adminEmails.js'
+import { generateInterviewPrepDoc } from '../services/prepDocGenerator.js'
+import { renderPrepDocPdfBuffer } from '../utils/renderPrepDocPdf.js'
 import { DEFAULT_PRICING, getEffectiveUsdToInrRate } from '../utils/costTracker.js'
 
 const INR_PER_USD = 94
@@ -1224,6 +1226,7 @@ export async function deliverFullReport(req, res) {
 
     const includeReport = req.body?.includeReport !== false
     const attachDocx = req.body?.attachDocx !== false && req.body?.includeResume !== false
+    const includePrepDoc = Boolean(req.body?.includePrepDoc)
 
     // 2. Build tailored .docx resume on-demand (supports ?version=updated|original) ONLY when attachDocx === true
     const version = String(req.body?.version || req.query?.version || 'updated').toLowerCase()
@@ -1242,7 +1245,20 @@ export async function deliverFullReport(req, res) {
       }
     }
 
-    // 3. Send Forest-Green Unlocked Email with full unredacted PDF + updated .docx resume
+    // 2b. Optionally generate/fetch cached Interview Defense & Prep Doc PDF
+    let prepDocBuffer = null
+    const safePrepName = String(candidateName).replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_') || 'Candidate'
+    const prepDocFilename = `Interview_Prep_Doc_${safePrepName}.pdf`
+    if (includePrepDoc) {
+      try {
+        const { prepDoc } = await generateInterviewPrepDoc(user, { force: Boolean(req.body?.forcePrepDoc) })
+        prepDocBuffer = await renderPrepDocPdfBuffer(prepDoc)
+      } catch (prepErr) {
+        console.warn('[AdminLeadController] Non-fatal prep doc generation error:', prepErr.message)
+      }
+    }
+
+    // 3. Send Forest-Green Unlocked Email with full unredacted PDF + updated .docx resume (+ optional Prep Doc)
     const settings = await getGlobalSettings().catch(() => ({}))
     const unlockMailRes = await sendCandidateUnlockedEmail({
       user,
@@ -1250,6 +1266,8 @@ export async function deliverFullReport(req, res) {
       settings,
       docxBuffer,
       docxFilename,
+      prepDocBuffer,
+      prepDocFilename,
       includeReport,
     })
     const emailSent = Boolean(unlockMailRes.ok)
@@ -1289,6 +1307,7 @@ export async function deliverFullReport(req, res) {
       reportUrl,
       pdfAttached,
       docxAttached: Boolean(docxBuffer),
+      prepDocAttached: Boolean(prepDocBuffer),
       emailSent,
       emailId,
       emailError,
@@ -1297,6 +1316,65 @@ export async function deliverFullReport(req, res) {
   } catch (err) {
     console.error('[AdminLeadController] deliverFullReport error:', err)
     return res.status(500).json({ success: false, message: 'Failed to deliver full report.' })
+  }
+}
+
+/**
+ * POST /api/admin/leads/:id/prep-doc/generate
+ * Generates (or returns cached) Interview Defense & Prep Doc JSON stored permanently on User.
+ */
+export async function generateLeadPrepDoc(req, res) {
+  try {
+    const { id } = req.params
+    const user = await User.findById(id)
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'Candidate not found.' })
+    }
+    const force = Boolean(req.body?.force)
+    const { prepDoc, meta, cached } = await generateInterviewPrepDoc(user, { force })
+    return res.status(200).json({
+      success: true,
+      cached,
+      prepDoc,
+      meta,
+    })
+  } catch (err) {
+    console.error('[AdminLeadController] generateLeadPrepDoc error:', err)
+    return res.status(500).json({ success: false, message: err?.message || 'Failed to generate Interview Prep Doc.' })
+  }
+}
+
+/**
+ * GET /api/admin/leads/:id/prep-doc/pdf
+ * Streams Interview_Prep_Doc_<Name>.pdf for admin preview or download (?download=1).
+ */
+export async function downloadLeadPrepDocPdf(req, res) {
+  try {
+    const { id } = req.params
+    const user = await User.findById(id)
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'Candidate not found.' })
+    }
+    const force = String(req.query?.force || '').toLowerCase() === 'true'
+    const { prepDoc } = await generateInterviewPrepDoc(user, { force })
+    const pdfBuffer = await renderPrepDocPdfBuffer(prepDoc)
+
+    const candidateName =
+      prepDoc?.candidateName ||
+      user.resumeJson?.candidate?.name ||
+      user.answers?.name ||
+      user.email.split('@')[0]
+    const safeName = String(candidateName).replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_') || 'Candidate'
+    const filename = `Interview_Prep_Doc_${safeName}.pdf`
+    const disposition = String(req.query?.download || '') === '1' ? 'attachment' : 'inline'
+
+    res.setHeader('Content-Type', 'application/pdf')
+    res.setHeader('Content-Disposition', `${disposition}; filename="${filename}"`)
+    res.setHeader('Content-Length', pdfBuffer.length)
+    return res.send(pdfBuffer)
+  } catch (err) {
+    console.error('[AdminLeadController] downloadLeadPrepDocPdf error:', err)
+    return res.status(500).json({ success: false, message: err?.message || 'Failed to render Interview Prep Doc PDF.' })
   }
 }
 

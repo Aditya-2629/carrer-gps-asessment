@@ -49,6 +49,8 @@ import {
   testResendEmail,
   toggleLeadUnlock,
   deliverFullReport,
+  generateLeadPrepDoc,
+  downloadLeadPrepDocPdf,
 } from '../controllers/adminLeadController.js'
 import {
   getEngineConfig,
@@ -104,6 +106,8 @@ router.post('/leads/:id/unlock', toggleLeadUnlock)
 router.post('/leads/:id/deliver', deliverFullReport)
 router.post('/leads/:id/deliver-full', deliverFullReport)
 router.post('/leads/:id/override-bullet', overrideBulletRewrite)
+router.post('/leads/:id/prep-doc/generate', generateLeadPrepDoc)
+router.get('/leads/:id/prep-doc/pdf', downloadLeadPrepDocPdf)
 
 // ── Global App Settings (50% Teaser Mode & CTAs) ─────────────────────────────
 router.get('/settings', getAppSettings)
