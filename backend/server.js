@@ -66,6 +66,18 @@ app.use((req, _res, next) => {
   next()
 })
 
+// 301 redirect legacy Render browser page visits to canonical custom domain (never redirect /api/* or non-GET)
+app.use((req, res, next) => {
+  if (
+    req.method === 'GET' &&
+    !req.path.startsWith('/api') &&
+    req.hostname === 'carrer-gps-asess.onrender.com'
+  ) {
+    return res.redirect(301, `https://careergps.crafture.me${req.originalUrl}`)
+  }
+  next()
+})
+
 // Parse comma-separated frontend & admin origins with trailing-slash normalization
 const parseOriginList = (raw) =>
   String(raw || '')
@@ -85,6 +97,10 @@ const frontendOrigins = [
 
 // CORS — public web, external admin panels, and localhost
 const allowedOrigins = [
+  'https://careergps.crafture.me',
+  'https://admin.crafture.me',
+  'https://crafture.me',
+  'https://www.crafture.me',
   'http://localhost:5173',
   'http://localhost:5174',
   'http://localhost:4173',

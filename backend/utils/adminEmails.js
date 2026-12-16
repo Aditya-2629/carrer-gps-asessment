@@ -116,7 +116,7 @@ export async function sendResendEmail({
 export function resolvePublicFrontendUrl() {
   const envUrl = (process.env.PUBLIC_REPORT_URL || process.env.FRONTEND_URL || '').trim()
   if (!envUrl || /localhost|127\.0\.0\.1|carrer-gps-asessment\.onrender\.com/i.test(envUrl)) {
-    return 'https://carrer-gps-asess.onrender.com'
+    return 'https://careergps.crafture.me'
   }
   return envUrl.replace(/\/+$/, '')
 }
