@@ -3,7 +3,7 @@ import { trackEvent, identifyCandidate } from './posthog'
 const API_BASE = (
   import.meta.env?.VITE_API_URL ||
   (typeof window !== 'undefined' && window.location.hostname === 'careergps.crafture.me'
-    ? 'https://api.crafture.me/api'
+    ? 'https://careergps.api.crafture.me/api'
     : 'http://localhost:5000/api')
 ).replace(/\/+$/, '')
 const ATTRIBUTION_KEY = 'crafture_attribution'

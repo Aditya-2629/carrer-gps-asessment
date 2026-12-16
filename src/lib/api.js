@@ -13,7 +13,7 @@ export function getApiBaseUrl() {
   if (envUrl) return String(envUrl).replace(/\/+$/, '')
   if (typeof window !== 'undefined') {
     if (window.location.hostname === 'localhost') return 'http://localhost:5000/api'
-    if (window.location.hostname === 'careergps.crafture.me') return 'https://api.crafture.me/api'
+    if (window.location.hostname === 'careergps.crafture.me') return 'https://careergps.api.crafture.me/api'
   }
   return '/api'
 }
