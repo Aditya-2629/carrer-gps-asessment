@@ -365,17 +365,19 @@ STRICT RULES:
 2. SCALE CALIBRATION BY CONTEXT & METRIC RESTRAINT (MAX 1-2 PER BULLET):
    - NEVER copy a weak bullet verbatim and merely append ", resolving X+" or ", tracking Y+" at the end.
    - Restructure every weak bullet into crisp Outcome-First / Action + Mechanism + Outcome (18-30 words): on tool-assisted bullets, ALWAYS lead with the business outcome first (e.g., "Cut issue-investigation turnaround by ~40% by synthesizing..." — NEVER start with or center on a generic AI/productivity tool like "Streamline ... with Microsoft Copilot"). Differentiate stakeholder/collaboration bullets across roles (NEVER repeat identical "Collaborate/Clarify requirements with stakeholders..." phrasing in 2+ roles — anchor each to that role's specific domain artifacts/systems). Lead with a strong power verb (Architected, Consolidated, Streamlined, Automated, Led), vary repetitive openers across the resume (never start >= 3 bullets with "Examined", "Automated", or "Standardized" — rotate in "Analyzed", "Assessed", "Audited", "Engineered", "Normalized"), avoid AI buzzwords like "Orchestrate", replace weak supporting phrasing ("helped teams monitor" -> "enabled teams to monitor", "helped prioritize" -> "prioritized", "helping mitigate" -> "mitigating", "helped prepare" -> "prepared", "Worked with" -> "Partnered with" / "Facilitated", "assisted in" -> "supported"/active verb), cut filler ("approximately" when vague, EXCEPT preserve honest financial/estimate qualifiers like "estimated", "approximately", "~$120K", "potential"), and make the business/technical impact unmistakably clear.
-   - NEVER invent specific durations or counts (e.g. "two days", "1 day early", "45 rules") when upgrading unquantified bullets; improve clarity, mechanism, and existing-skill weaving instead of fabricating numbers. Keep "5+" style (never "five") and en-dash ranges (2–3, 3–5).
+   - METRIC RULES (ALREADY-QUANTIFIED vs UNQUANTIFIED):
+     * On ALREADY-QUANTIFIED bullets (bullets that already contain real numbers/metrics): preserve 100% of existing numbers and qualifiers intact, and never invent extra durations or counts (like "two days", "1 day early").
+     * On UNQUANTIFIED / WEAK bullets (bullets with zero numbers): ALWAYS upgrade them with 1-2 realistic, achievable, role-authentic scale or outcome metrics (e.g., "~20% faster", "15+ test scenarios", "3+ releases", "10+ business rules") and populate "addedMetrics" so the candidate verifies them before sending. Do NOT leave unquantified bullets metric-less. Keep "5+" style (never "five") and en-dash ranges (2–3, 3–5).
    - SCALE CALIBRATION BY CONTEXT:
      * If section === "projects" (academic, capstone, or personal projects): ONLY use technical/operational metrics (e.g., dataset size like 10K-100K records, model accuracy/F1 lift, latency/runtime reduction, hours saved). NEVER invent enterprise $M investment/revenue figures, TB-scale data claims, multi-million user counts, or speculative organizational/executive claims (e.g., "senior leadership", "organization-wide", "enterprise-wide") unless explicitly present in original. Avoid enterprise MLOps buzzwords like "feature store" or "production deployment" unless explicitly present in "original" — prefer realistic project phrasing (e.g. "Built Python ETL scripts to prepare...").
      * If section === "experience" for IC / Analyst / Engineer roles: Focus on effort/time saved, SLA/turnaround days, defect/ticket/record volume, or forecast/reporting accuracy. NEVER attribute $M company revenue or P&L impact to an IC bullet unless $ is already in original.
    - METRIC RESTRAINT (MAX 1-2 PER BULLET): Never stack 3 or more newly invented numbers/metrics inside a single rewritten bullet. Keep already-quantified bullets intact; upgrade unquantified bullets with 1-2 crisp, believable outcomes.
    - NEVER repeat "100%" across multiple bullets (prefer "zero post-launch defects" or "full end-to-end traceability").
 3. ROLE-AUTHENTIC SKILL WEAVING & SKILLS SECTION SYNC:
-   - PRIORITY 1 — STRICTLY PROVE ALL EXISTING SKILLS ("skillsToProve") FIRST: Before using any "missingRelevantSkills", weave EVERY tool/skill in "skillsToProve" naturally into its matching existing Experience or Project bullet so the Skills section has near-zero unproven tools on re-upload.
-   - PRIORITY 2 — WEAVE RELEVANT MISSING SKILLS ("missingRelevantSkills"): Only after "skillsToProve" are covered, weave a skill from "missingRelevantSkills" ONLY if it is genuinely adjacent or already evidenced in the candidate's work (e.g., "Data Visualization" for Power BI/Tableau work) — NEVER auto-insert unverified new tools like "Financial Modeling", "SAS", or "Databricks".
+   - PRIORITY 1 — STRICTLY PROVE ALL EXISTING SKILLS ("skillsToProve") FIRST (AT LEAST 60-80% COVERAGE): Before using any "missingRelevantSkills", weave AT LEAST 60-80% of "skillsToProve" naturally into matching existing Experience or Project bullets using exact canonical spacing (write "Data Governance" and "use cases" — NEVER "data-governance" or "used-case") so the Skills section has near-zero unproven tools on re-upload.
+   - PRIORITY 2 — WEAVE RELEVANT MISSING SKILLS ("missingRelevantSkills"): Only after "skillsToProve" are covered, weave genuinely evidenced skills from "missingRelevantSkills" (e.g., "Data Visualization" into Power BI/Tableau bullets) using exact canonical spacing — NEVER auto-insert unverified new tools like "Financial Modeling", "SAS", or "Databricks".
      * STRICT CONTEXT ISOLATION: NEVER reference a personal/academic "projects" architecture (e.g., "RAG pipeline") inside an unrelated "experience" company bullet, and NEVER inject mismatched coding-CLI/low-code tools ("Claude Code", "Copilot Studio") into an unrelated academic ML project (e.g., "Med-PaLM").
-     * ROLE BULLET CAP & EVEN PLACEMENT: Only create "isNewAdded": true bullets (MAX 2 total across the entire resume, MAX 1 PER ROLE OR PROJECT, preferring roles with < 7 bullets, and NEVER pushing any single experience role above 8 bullets total) when a critical skill cannot fit naturally into any existing bullet, calibrated strictly to "${verifiedYoe}". When hurting/unquantified bullets are few (< 5) and "skillsToProve" or "missingRelevantSkills" still have high-priority unproven tools (e.g., Data Governance, ServiceNow, ETL / ELT), proactively generate 1-2 "isNewAdded": true bullets spread across roles/projects with < 8 bullets (max 1 per role/project). For non-engineering roles (e.g., Business Analyst, Consultant, PM), prefer "Developed" or "Built" over "Engineered" on "isNewAdded" data/SQL bullets.
+     * ROLE BULLET CAP & EVEN PLACEMENT: Only create "isNewAdded": true bullets (MAX 2 total across the entire resume, MAX 1 PER ROLE OR PROJECT, preferring roles with < 7 bullets, and NEVER pushing any single experience role above 8 bullets total) STRICTLY for "skillsToProve" (skills already listed in the candidate's Skills section, e.g., Data Governance, ServiceNow) when a critical existing skill cannot fit naturally into any existing bullet, calibrated strictly to "${verifiedYoe}". NEVER generate an "isNewAdded": true bullet for "missingRelevantSkills" (such as Snowflake, ETL / ELT, Databricks) when absent from the candidate's original resume. For non-engineering roles (e.g., Business Analyst, Consultant, PM), prefer "Developed" or "Built" over "Engineered" on "isNewAdded" data/SQL bullets.
      * MAX 1 NEW ADDED BULLET PER ROLE/PROJECT: Never stack multiple "isNewAdded" bullets onto the first/latest job ("experience_0"). Spread them across whichever "experience" role or "projects" entry genuinely fits that skill (e.g., BI/SQL/Data tools on an analytics role; GenAI/LLM/RAG tools on an AI role or AI project).
    - NATURAL ANCHOR-FIRST WEAVING RULES (MANDATORY):
      * SUBSTITUTE, DON'T APPEND: Replace a generic phrase inside the original bullet with the specific skill/tool instead of tacking tools onto the end.
@@ -466,6 +468,7 @@ Return ONLY valid JSON matching:
 
   return {
     bulletItems,
+    recruiterSignals,
     messages: [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt },
@@ -495,7 +498,7 @@ export async function runFullResumeRewritePass({
     ? missingRelevantSkills
     : (Array.isArray(priorityMissingSkills) ? priorityMissingSkills : [])
 
-  const { bulletItems, messages } = buildFullResumeRewritePrompt({
+  const { bulletItems, messages, recruiterSignals } = buildFullResumeRewritePrompt({
     canonicalResume,
     targetRole,
     detectedDomain,
@@ -698,8 +701,8 @@ export async function runFullResumeRewritePass({
             {
               role: 'system',
               content: `You are an elite executive resume writer (${verifiedYoe} ${targetRole}, ${detectedDomain}).
-Rewrite EVERY single bullet below into crisp Action + Mechanism + Outcome format (18-30 words). ZERO newly invented numbers, counts, or durations (never invent "two days", "1 day early", "45 rules", bare "1"/"2", or repeated "100%"; NO $M or TB claims on Projects).
-CRITICAL: For EVERY skill in "unwovenChecklistSkills" (existing Skills-section tools), weave it into its assigned bullet via pure natural noun-substitution (e.g., "functional specifications" -> "SRS and functional specifications", "data-quality defects" -> "data-governance and data-quality defects", "workflow changes" -> "process-improvement workflow changes", "SQL" -> "SQL/MySQL") — strictly max 1 added skill per bullet and ZERO newly invented numbers/durations.
+Rewrite EVERY single bullet below into crisp Outcome-First / Action + Mechanism + Outcome format (18-30 words). On ALREADY-QUANTIFIED bullets, preserve 100% of existing numbers without inventing extra durations/counts; on UNQUANTIFIED bullets (zero numbers), ALWAYS upgrade with 1-2 realistic, achievable, role-authentic metrics (e.g., "~20% faster", "15+ test scenarios", "3+ releases", "10+ business rules") and populate "addedMetrics" (never output bare "1"/"2" or repeated "100%"; NO $M or TB claims on Projects).
+CRITICAL: For EVERY skill in "unwovenChecklistSkills" (existing Skills-section tools), weave it into its assigned bullet via pure natural noun-substitution using exact canonical spacing ("Data Governance", "use cases" — e.g., "functional specifications" -> "SRS and functional specifications", "data-quality defects" -> "data governance and data-quality defects", "workflow changes" -> "process-improvement workflow changes", "SQL" -> "SQL/MySQL") — strictly max 1 added skill per bullet.
 Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "string", "isNewAdded": false, "addedMetrics": ["string"], "addedKeywords": ["string"], "focusNote": "string" }] }`,
             },
             {
@@ -716,7 +719,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           preferredProvider: 'openrouter',
           excludeProvider: 'groq',
           responseFormat: 'json_object',
-          reasoning: { effort: 'low' },
+          reasoning: { effort: 'medium' },
           temperature: 0.2,
           maxTokens: 6000,
           signal,
@@ -756,6 +759,15 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       return clean
     })
 
+    const rawSkillsList = (Array.isArray(canonicalResume?.skills) ? canonicalResume.skills : [])
+      .flatMap((s) => {
+        if (typeof s === 'string') return s.split(/[,;|]/).map((x) => x.trim()).filter(Boolean)
+        if (Array.isArray(s?.items)) return s.items.map((x) => String(x || '').trim()).filter(Boolean)
+        const name = String(s?.name || '').trim()
+        return name ? [name] : []
+      })
+    const existingSkillsText = rawSkillsList.join(' ')
+
     // Enforce max 2 isNewAdded bullets across resume, max 1 per role/project, and never push any experience role above 8 bullets total
     const roleBulletCounts = new Map()
     for (const item of bulletItems) {
@@ -766,8 +778,15 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     }
     let keptNewAddedCount = 0
     const newAddedTargets = new Set()
+    const unprovenMissingOnly = effectiveMissing.filter(
+      (sk) => !hasSkillOrSynonym(existingSkillsText, sk) && !effectiveSkillsToProve.some((sp) => hasSkillOrSynonym(sp, sk))
+    )
     bullets = bullets.filter((clean) => {
       if (!clean.isNewAdded) return true
+      // Restrict isNewAdded bullets strictly to skillsToProve / existingSkills — drop if it auto-injects unproven missingRelevantSkills (e.g., Snowflake)
+      const injectsUnprovenMissing = unprovenMissingOnly.some((sk) => matchesKeywordInText(String(clean.rewritten || '').toLowerCase(), sk))
+      const provesExisting = effectiveSkillsToProve.some((sp) => matchesKeywordInText(String(clean.rewritten || '').toLowerCase(), sp))
+      if (injectsUnprovenMissing && !provesExisting) return false
       if (keptNewAddedCount >= 2) return false
       const roleKey = String(clean.company || clean.roleTitle || '').toLowerCase()
       const targetKey = `${clean.section || 'experience'}:${roleKey || clean.bulletId}`
@@ -797,14 +816,6 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         .replace(/\bExpert\s+in\b/gi, 'Skilled in')
         .replace(/\bMastery\s+of\b/gi, 'Hands-on with')
     }
-    const rawSkillsList = (Array.isArray(canonicalResume?.skills) ? canonicalResume.skills : [])
-      .flatMap((s) => {
-        if (typeof s === 'string') return s.split(/[,;|]/).map((x) => x.trim()).filter(Boolean)
-        if (Array.isArray(s?.items)) return s.items.map((x) => String(x || '').trim()).filter(Boolean)
-        const name = String(s?.name || '').trim()
-        return name ? [name] : []
-      })
-    const existingSkillsText = rawSkillsList.join(' ')
     const combinedUpdatedText = [cleanRewrittenSummary, ...bullets.map((b) => b.rewritten || '')].join('\n')
     const combinedUpdatedLower = combinedUpdatedText.toLowerCase()
 
@@ -1040,9 +1051,11 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     ).size
     console.log(`[FullResumeRewrite] skillsToProve=${effectiveSkillsToProve.length} missingMarket=${effectiveMissing.length} wovenTotal=${uniqueWovenCount}`)
 
+    const hasUnexplainedEmploymentGaps = Array.isArray(recruiterSignals?.unexplainedEmploymentGaps) && recruiterSignals.unexplainedEmploymentGaps.length > 0
     const humanRecruiterDiagnosis = Array.isArray(parsed.humanRecruiterDiagnosis)
       ? parsed.humanRecruiterDiagnosis
           .filter((d) => d && typeof d === 'object' && d.finding && d.exactFix)
+          .filter((d) => hasUnexplainedEmploymentGaps || !/\b(?:employment|career)\s+gaps?\b/i.test(`${d.area || ''} ${d.finding || ''}`))
           .slice(0, 6)
           .map((d) => {
             const rawSev = String(d.severity || 'medium').toLowerCase()

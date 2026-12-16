@@ -116,7 +116,7 @@ export const aiConfig = {
       return 'google/gemini-3.5-flash'
     },
     get appUrl() {
-      return process.env.APP_URL || 'https://crafture.com'
+      return process.env.APP_URL || 'https://careergps.api.crafture.me'
     },
     get appName() {
       return 'Crafture Career GPS'

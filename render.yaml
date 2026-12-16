@@ -36,7 +36,13 @@ services:
       - key: SMTP_FROM
         value: inspiracustomer@gmail.com
       - key: FRONTEND_URL
-        sync: false # Set to Static Site URL after it is first deployed
+        value: https://careergps.crafture.me
+      - key: PUBLIC_REPORT_URL
+        value: https://careergps.crafture.me
+      - key: ADMIN_ORIGIN
+        value: https://careergps.admin.crafture.me
+      - key: ADMIN_APP_URL
+        value: https://careergps.admin.crafture.me
 
   # ─── 2. Frontend: React / Vite Static Site ────────────────────────────────
   - type: web
@@ -49,7 +55,7 @@ services:
 
     envVars:
       - key: VITE_API_URL
-        sync: false # Set to: https://career-gps-backend.onrender.com/api
+        value: https://careergps.api.crafture.me/api
 
     routes:
       # SPA catch-all: send all routes to index.html (React Router)

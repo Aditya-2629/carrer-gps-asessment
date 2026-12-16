@@ -21,6 +21,8 @@ const STEMMED_TYPO_FIXES = [
   [/\bInvestigat\b/g, 'Investigated'],
   [/\bAutomate\s+partner\s+with\b/gi, 'Partnered with'],
   [/\bAutomated\s+partner\s+with\b/gi, 'Partnered with'],
+  [/\bused-cases?\b/gi, (m) => (m.toLowerCase().endsWith('s') ? (m[0] === m[0].toUpperCase() ? 'Use cases' : 'use cases') : (m[0] === m[0].toUpperCase() ? 'Use case' : 'use case'))],
+  [/\bdata-governance\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Data Governance' : 'data governance')],
 ]
 
 const WEAK_PHRASING_FIXES = [
@@ -193,6 +195,8 @@ const PRESENT_TO_PAST_OPENERS = {
   examine: 'Examined',
   replace: 'Replaced',
   compare: 'Compared',
+  clarify: 'Clarified',
+  meet: 'Met',
 }
 const PAST_TO_PRESENT_VERBS = new Set(Object.values(PRESENT_TO_PAST_OPENERS).map((v) => v.toLowerCase()))
 const PAST_TO_PRESENT_OPENERS = Object.fromEntries([
