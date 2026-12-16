@@ -40,9 +40,9 @@ services:
       - key: PUBLIC_REPORT_URL
         value: https://careergps.crafture.me
       - key: ADMIN_ORIGIN
-        value: https://admin.crafture.me
+        value: https://careergps.admin.crafture.me
       - key: ADMIN_APP_URL
-        value: https://admin.crafture.me
+        value: https://careergps.admin.crafture.me
 
   # ─── 2. Frontend: React / Vite Static Site ────────────────────────────────
   - type: web
