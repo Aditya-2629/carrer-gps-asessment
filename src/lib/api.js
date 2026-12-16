@@ -11,8 +11,9 @@ import { sanitizeFormData } from '../store/useAppStore.js'
 export function getApiBaseUrl() {
   const envUrl = typeof import.meta !== 'undefined' ? import.meta.env?.VITE_API_URL : ''
   if (envUrl) return String(envUrl).replace(/\/+$/, '')
-  if (typeof window !== 'undefined' && window.location.hostname === 'localhost') {
-    return 'http://localhost:5000/api'
+  if (typeof window !== 'undefined') {
+    if (window.location.hostname === 'localhost') return 'http://localhost:5000/api'
+    if (window.location.hostname === 'careergps.crafture.me') return 'https://api.crafture.me/api'
   }
   return '/api'
 }
