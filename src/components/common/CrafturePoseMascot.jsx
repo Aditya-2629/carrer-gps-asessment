@@ -1,6 +1,7 @@
 import React, { forwardRef, useImperativeHandle, useRef, useState, useMemo } from 'react'
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion'
 import { getMascotPose } from '../../assets/mascot'
+import MascotReaction, { POSE_TO_MOOD } from './MascotReaction'
 import { X } from 'lucide-react'
 
 // Preset sizes in pixels (width/height bounding box)
@@ -243,16 +244,13 @@ const CrafturePoseMascot = forwardRef(function CrafturePoseMascot(
         whileTap={interactive && !reduceMotion ? { scale: 0.96 } : undefined}
         {...charMotionProps}
       >
-        <img
-          src={resolvedSrc}
-          alt={alt}
-          loading={priority ? 'eager' : 'lazy'}
-          decoding="async"
-          className={`w-full h-full object-contain pointer-events-none drop-shadow-sm transition-opacity duration-200 ${imgClassName}`}
-          style={{
-            maxWidth: width,
-            maxHeight: height,
-          }}
+        <MascotReaction
+          mood={POSE_TO_MOOD[pose] || 'wave'}
+          size={Math.min(width, height)}
+          eager={priority}
+          fallbackSrc={resolvedSrc}
+          label={alt}
+          className={`pointer-events-none drop-shadow-sm ${imgClassName}`}
         />
       </motion.div>
 
