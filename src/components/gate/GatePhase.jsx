@@ -4,7 +4,6 @@ import EmailStep from './EmailStep'
 import OTPStep from './OTPStep'
 import brandLogo from '../../assets/images/crafture-logo.jpg'
 import { SpotlightCard } from '../motion'
-import MascotReaction from '../common/MascotReaction'
 
 export default function GatePhase() {
   const gateStep = useAppStore((s) => s.gateStep)
@@ -18,9 +17,6 @@ export default function GatePhase() {
         transition={{ duration: 0.3 }}
         className="mb-8 text-center"
       >
-        <div className="flex justify-center mb-2">
-          <MascotReaction mood={gateStep === GATE_STEPS.EMAIL ? 'wave' : 'thumbsup'} size={120} eager label="Crafture mascot welcoming you" />
-        </div>
         <div className="inline-flex items-center gap-3">
           <img
             src={brandLogo}

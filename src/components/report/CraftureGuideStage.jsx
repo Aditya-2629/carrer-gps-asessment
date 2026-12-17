@@ -213,7 +213,7 @@ export default function CraftureGuideStage({ onSelectTab, activeTab: _activeTab 
             palette={palette}
             interactive={true}
             onReady={() => setIsReady(true)}
-            className="w-full h-full object-contain filter drop-shadow-md"
+            className="w-full h-full object-contain"
           />
         </div>
       </div>
