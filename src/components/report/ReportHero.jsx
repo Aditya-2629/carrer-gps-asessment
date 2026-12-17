@@ -13,6 +13,7 @@ import { NumberRoll } from '../number-roll'
 import { useReportGuideStore, GUIDE_EMOTIONS } from '../../store/useReportGuideStore'
 import { getCareerHealthAxes } from '../../lib/reportMetrics'
 import CrafturePoseMascot from '../common/CrafturePoseMascot'
+import { moodForScore } from '../common/MascotReaction'
 import { BlurText, CountUp } from '../motion'
 
 export default function ReportHero({ reportData, user }) {
@@ -173,7 +174,7 @@ export default function ReportHero({ reportData, user }) {
           {/* Overall Index Score Dial + Mascot Welcome */}
           <div className="flex items-center gap-3 sm:gap-4 bg-[var(--surface-sunken)] p-3 sm:p-4 rounded-xl border border-[var(--border-default)] shrink-0">
             <CrafturePoseMascot
-              pose="wave"
+              pose={moodForScore(overall)}
               size={76}
               animation="float"
               showShadow={false}

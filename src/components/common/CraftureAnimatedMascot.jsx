@@ -1,7 +1,8 @@
 import React, { forwardRef, useImperativeHandle, useRef, useState, useEffect, useMemo } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion } from 'framer-motion'
 import gsap from 'gsap'
-import { getMascotPose, preloadMascotAssets } from '../../assets/mascot'
+import { getMascotPose } from '../../assets/mascot'
+import MascotReaction, { POSE_TO_MOOD } from './MascotReaction'
 
 /**
  * CraftureAnimatedMascot
@@ -40,12 +41,8 @@ const CraftureAnimatedMascot = forwardRef(function CraftureAnimatedMascot(
   // Expose container DOM element to forwarded ref for parent GSAP/timeline animations
   useImperativeHandle(forwardedRef, () => containerRef.current)
 
-  // Preload all 14 WebP assets for instant, zero-flicker transitions
-  useEffect(() => {
-    preloadMascotAssets()
-  }, [])
-
-  // Resolve pose source from dictionary
+  // Reaction clips lazy-load per mood (no preload-all: keeps bad-internet light)
+  // Resolve pose source from dictionary (poster fallback)
   const resolvedSrc = useMemo(() => getMascotPose(pose), [pose])
 
   // Desktop 3D cursor tilt tracking (700px perspective)
@@ -148,20 +145,16 @@ const CraftureAnimatedMascot = forwardRef(function CraftureAnimatedMascot(
           damping: 25,
         }}
       >
-        <AnimatePresence mode="wait">
-          <motion.img
-            key={resolvedSrc}
-            src={resolvedSrc}
-            alt={alt}
-            initial={{ opacity: 0, scale: 0.98 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.98 }}
-            transition={{ duration: 0.18, ease: 'easeOut' }}
-            className={`w-full h-full object-contain filter drop-shadow-sm select-none pointer-events-none ${imgClassName}`}
-            loading="eager"
-            decoding="async"
-          />
-        </AnimatePresence>
+        <MascotReaction
+          key={pose}
+          mood={POSE_TO_MOOD[pose] || 'wave'}
+          size={typeof size === 'number' ? size : 148}
+          eager
+          fallbackSrc={resolvedSrc}
+          label={alt}
+          className={`drop-shadow-sm select-none pointer-events-none ${imgClassName}`}
+          style={{ width: '100%', height: '100%' }}
+        />
       </motion.div>
     </div>
   )
