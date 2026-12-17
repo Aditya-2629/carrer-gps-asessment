@@ -260,12 +260,12 @@ export const getStats = async (_req, res) => {
     istNow.setUTCHours(0, 0, 0, 0)
     const startOfTodayIst = new Date(istNow.getTime() - IST_OFFSET_MS)
 
-    const [totalUsers, verifiedUsers, withResume, withReport, newThisWeek, reportAgg, newToday, todayRuns, allRuns, todayUsersCost, totalUsersCostAgg, todayLogAgg, completedCostAgg, openrouterLeadCostAgg] = await Promise.all([
+    const [totalUsers, verifiedUsers, withResume, withReport, newThisWeek, reportAgg, newToday, todayLogAgg, bucketAllAgg, candidateUserAgg, byModelAgg, dailyTrendAgg, reportPhaseUsers] = await Promise.all([
       User.countDocuments({}),
       User.countDocuments({ isVerified: true }),
       User.countDocuments({ $or: [{ resumeData: { $type: 'binData' } }, { resumeJson: { $ne: null } }, { resumeName: { $ne: null } }] }),
       User.countDocuments({ 'aiReport.career_health_score': { $exists: true } }),
-      User.countDocuments({ createdAt: { $gte: sevenDaysAgo } }),
+      User.countDocuments({ createdAt: { $gte: startOfTodayIst } }).catch(() => 0),
       User.aggregate([
         { $match: { 'aiReport.career_health_score': { $exists: true } } },
         {
@@ -289,33 +289,35 @@ export const getStats = async (_req, res) => {
           },
         },
       ]),
-      User.countDocuments({ createdAt: { $gte: startOfToday } }),
-      AgentRun.find({ createdAt: { $gte: startOfToday } }).select('cost model').lean(),
-      AgentRun.find({}).select('cost model').lean(),
-      User.find({ createdAt: { $gte: startOfToday }, totalCostUsd: { $gt: 0 } }).select('totalCostUsd').lean(),
-      User.aggregate([{ $match: { totalCostUsd: { $gt: 0 } } }, { $group: { _id: null, sum: { $sum: '$totalCostUsd' } } }]),
+      User.countDocuments({ createdAt: { $gte: startOfTodayIst } }),
       LlmCallLog.aggregate([
         { $match: { createdAt: { $gte: startOfTodayIst } } },
         {
           $group: {
             _id: null,
-            sum: { $sum: '$costUsd' },
+            sum: { $sum: { $ifNull: ['$costUsd', 0] } },
             openrouterSum: {
               $sum: {
+                $cond: [{ $eq: ['$provider', 'openrouter'] }, { $ifNull: ['$costUsd', 0] }, 0],
+              },
+            },
+            candidateSum: {
+              $sum: {
                 $cond: [
-                  { $eq: ['$provider', 'openrouter'] },
-                  '$costUsd',
+                  { $and: [{ $ne: ['$provider', 'apify'] }, { $ne: ['$stage', 'MARKET_JD_DYNAMIC_ANALYSIS'] }] },
+                  { $ifNull: ['$costUsd', 0] },
                   0,
                 ],
               },
             },
+            marketSum: {
+              $sum: {
+                $cond: [{ $eq: ['$stage', 'MARKET_JD_DYNAMIC_ANALYSIS'] }, { $ifNull: ['$costUsd', 0] }, 0],
+              },
+            },
             paidSum: {
               $sum: {
-                $cond: [
-                  { $gt: ['$costUsd', 0] },
-                  '$costUsd',
-                  0,
-                ],
+                $cond: [{ $gt: ['$costUsd', 0] }, '$costUsd', 0],
               },
             },
             avgIn: { $avg: '$promptTokens' },
@@ -323,52 +325,125 @@ export const getStats = async (_req, res) => {
           },
         },
       ]),
-      User.aggregate([
-        { $match: { 'aiReport.career_health_score': { $exists: true }, totalCostUsd: { $gt: 0 } } },
-        { $group: { _id: null, count: { $sum: 1 }, sumCost: { $sum: '$totalCostUsd' } } },
+      LlmCallLog.aggregate([
+        {
+          $group: {
+            _id: null,
+            candidateUsd: {
+              $sum: {
+                $cond: [
+                  { $and: [{ $ne: ['$provider', 'apify'] }, { $ne: ['$stage', 'MARKET_JD_DYNAMIC_ANALYSIS'] }] },
+                  { $ifNull: ['$costUsd', 0] },
+                  0,
+                ],
+              },
+            },
+            marketUsd: {
+              $sum: {
+                $cond: [{ $eq: ['$stage', 'MARKET_JD_DYNAMIC_ANALYSIS'] }, { $ifNull: ['$costUsd', 0] }, 0],
+              },
+            },
+          },
+        },
       ]),
       LlmCallLog.aggregate([
-        { $match: { provider: 'openrouter', userId: { $ne: null }, costUsd: { $gt: 0 } } },
-        { $group: { _id: '$userId', sumCost: { $sum: '$costUsd' } } },
+        {
+          $match: {
+            userId: { $ne: null },
+            provider: { $ne: 'apify' },
+            stage: { $ne: 'MARKET_JD_DYNAMIC_ANALYSIS' },
+          },
+        },
+        { $group: { _id: '$userId', sumCost: { $sum: { $ifNull: ['$costUsd', 0] } } } },
         { $group: { _id: null, count: { $sum: 1 }, sumCost: { $sum: '$sumCost' } } },
       ]),
+      LlmCallLog.aggregate([
+        {
+          $group: {
+            _id: { model: '$model', provider: '$provider' },
+            costUsd: { $sum: { $ifNull: ['$costUsd', 0] } },
+            calls: { $sum: 1 },
+            tokens: { $sum: { $ifNull: ['$totalTokens', 0] } },
+          },
+        },
+        { $sort: { costUsd: -1 } },
+      ]),
+      LlmCallLog.find({ createdAt: { $gte: new Date(startOfTodayIst.getTime() - 29 * 24 * 60 * 60 * 1000) } })
+        .select('createdAt costUsd stage provider')
+        .lean(),
+      User.find({ aiReport: { $ne: null } })
+        .select('aiReport.phase aiReport.bottleneckStageId aiReport.funnel_stages.bottleneckStageId aiReport.primary_bottleneck.phase aiReport.detectedPhase aiReport.funnel_phase_90d')
+        .lean(),
     ])
     const fx = await getEffectiveUsdToInrRate()
 
-    const calcUsd = (runs) => {
-      let sum = 0
-      for (const run of runs || []) {
-        if (typeof run?.cost?.estimatedUsd === 'number' && run.cost.estimatedUsd > 0) {
-          sum += run.cost.estimatedUsd
-        } else {
-          const inTok = Number(run?.cost?.inputTokens || 0)
-          const outTok = Number(run?.cost?.outputTokens || 0)
-          if (inTok > 0 || outTok > 0) {
-            const rates = DEFAULT_PRICING.models[String(run?.model || '').toLowerCase().trim()] || DEFAULT_PRICING.models.default
-            sum += (inTok * rates.input + outTok * rates.output) / 1_000_000
-          }
-        }
-      }
-      return sum
-    }
-
-    const todayAgentUsd = calcUsd(todayRuns)
-    const todayUserUsd = (todayUsersCost || []).reduce((acc, u) => acc + Number(u.totalCostUsd || 0), 0)
-    const todayLogUsd = Number(todayLogAgg?.[0]?.sum || 0)
+    const todayLlmSpendUsd = Number(todayLogAgg?.[0]?.sum || 0)
     const todayOpenrouterSpendUsd = Number(Number(todayLogAgg?.[0]?.openrouterSum || 0).toFixed(5))
     const todayPaidSpendUsd = Number(todayLogAgg?.[0]?.paidSum || 0)
-    const todayLlmSpendUsd = todayLogUsd > 0 ? todayLogUsd : Math.max(todayAgentUsd, todayUserUsd)
     const todayTotalSpendUsd = Number(todayLlmSpendUsd.toFixed(5))
 
-    const completedCount = Number(completedCostAgg?.[0]?.count || 0)
-    const completedCostSum = Number(completedCostAgg?.[0]?.sumCost || 0)
-    const avgCostPerLeadUsd = completedCount > 0 ? Number((completedCostSum / completedCount).toFixed(5)) : 0
-    const avgTotalCostPerLeadUsd = avgCostPerLeadUsd
-    const openrouterLeadCount = Number(openrouterLeadCostAgg?.[0]?.count || 0)
-    const openrouterLeadCostSum = Number(openrouterLeadCostAgg?.[0]?.sumCost || 0)
-    const avgOpenrouterCostPerLeadUsd = openrouterLeadCount > 0 ? Number((openrouterLeadCostSum / openrouterLeadCount).toFixed(5)) : 0
+    const candidateReportCostUsd = Number((bucketAllAgg?.[0]?.candidateUsd || 0).toFixed(5))
+    const marketScrapeCostUsd = Number((bucketAllAgg?.[0]?.marketUsd || 0).toFixed(5))
+    const completedCount = Number(candidateUserAgg?.[0]?.count || 0)
+    const completedCostSum = Number(candidateUserAgg?.[0]?.sumCost || 0)
+    const avgCandidateCostUsd = completedCount > 0 ? Number((completedCostSum / completedCount).toFixed(5)) : 0
+    const avgCostPerLeadUsd = avgCandidateCostUsd
+    const avgTotalCostPerLeadUsd = avgCandidateCostUsd
+    const avgOpenrouterCostPerLeadUsd = avgCandidateCostUsd
     const avgInputTokens = Math.round(todayLogAgg?.[0]?.avgIn || 0)
     const avgOutputTokens = Math.round(todayLogAgg?.[0]?.avgOut || 0)
+
+    const byModel = (byModelAgg || []).map((m) => ({
+      model: m._id?.model || 'unknown',
+      provider: m._id?.provider || 'unknown',
+      costUsd: Number((m.costUsd || 0).toFixed(5)),
+      costInr: Number(((m.costUsd || 0) * fx.rate).toFixed(2)),
+      calls: m.calls || 0,
+      tokens: m.tokens || 0,
+    }))
+
+    const dailyMap = new Map()
+    for (const log of dailyTrendAgg || []) {
+      const dk = new Date(new Date(log.createdAt).getTime() + IST_OFFSET_MS).toISOString().slice(0, 10)
+      const cur = dailyMap.get(dk) || { date: dk, costUsd: 0, candidateReportCostUsd: 0, marketScrapeCostUsd: 0, calls: 0 }
+      const usd = Number(log.costUsd || 0)
+      cur.costUsd += usd
+      if (String(log.stage || '').toUpperCase().includes('MARKET_JD_DYNAMIC_ANALYSIS')) cur.marketScrapeCostUsd += usd
+      else if (String(log.provider || '').toLowerCase() !== 'apify') cur.candidateReportCostUsd += usd
+      cur.calls += 1
+      dailyMap.set(dk, cur)
+    }
+    const dailyTrend = Array.from(dailyMap.values())
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((d) => ({
+        date: d.date,
+        costUsd: Number(d.costUsd.toFixed(5)),
+        costInr: Number((d.costUsd * fx.rate).toFixed(2)),
+        candidateReportCostUsd: Number(d.candidateReportCostUsd.toFixed(5)),
+        marketScrapeCostUsd: Number(d.marketScrapeCostUsd.toFixed(5)),
+        calls: d.calls,
+      }))
+
+    const phaseCounts = { 1: 0, 2: 0, 3: 0, 4: 0 }
+    for (const u of reportPhaseUsers || []) {
+      const r = u?.aiReport
+      if (!r) continue
+      const pid = Number(r?.phase?.id ?? r?.bottleneckStageId ?? r?.funnel_stages?.bottleneckStageId ?? 0)
+      if (pid >= 1 && pid <= 4) phaseCounts[pid] += 1
+      else {
+        const pStr = String(r?.primary_bottleneck?.phase || r?.detectedPhase || r?.funnel_phase_90d || '')
+        if (/phase\s*1|resume\s*->\s*screen|ats/i.test(pStr)) phaseCounts[1] += 1
+        else if (/phase\s*2|screen\s*->\s*tech/i.test(pStr)) phaseCounts[2] += 1
+        else if (/phase\s*3|tech\s*->\s*final/i.test(pStr)) phaseCounts[3] += 1
+        else if (/phase\s*4|final\s*->\s*offer/i.test(pStr)) phaseCounts[4] += 1
+      }
+    }
+    const phaseBottlenecks = [
+      { phaseId: 1, label: 'Phase 1: Resume -> Screen', count: phaseCounts[1] },
+      { phaseId: 2, label: 'Phase 2: Screen -> Tech', count: phaseCounts[2] },
+      { phaseId: 3, label: 'Phase 3: Tech -> Final', count: phaseCounts[3] },
+      { phaseId: 4, label: 'Phase 4: Final -> Offer', count: phaseCounts[4] },
+    ]
 
     const agg = reportAgg[0] || {}
     const round1 = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 10) / 10 : null)
@@ -393,6 +468,12 @@ export const getStats = async (_req, res) => {
         todayFreeTierValueUsd: 0,
         todayLlmSpendInr: Number((todayLlmSpendUsd * fx.rate).toFixed(2)),
         avgCostPerLeadUsd,
+        avgCandidateCostUsd,
+        avgCandidateCostInr: Number((avgCandidateCostUsd * fx.rate).toFixed(2)),
+        candidateReportCostUsd,
+        candidateReportCostInr: Number((candidateReportCostUsd * fx.rate).toFixed(2)),
+        marketScrapeCostUsd,
+        marketScrapeCostInr: Number((marketScrapeCostUsd * fx.rate).toFixed(2)),
         avgTotalCostPerLeadUsd,
         avgTotalCostPerLeadInr: Number((avgTotalCostPerLeadUsd * fx.rate).toFixed(2)),
         avgOpenrouterCostPerLeadUsd,
@@ -405,6 +486,9 @@ export const getStats = async (_req, res) => {
         avgCareerScore: round1(agg.avgCareer),
         avgResumeScore: round1(agg.avgResume),
         avgLinkedinScore: round1(agg.avgLinkedin),
+        byModel,
+        dailyTrend,
+        phaseBottlenecks,
       },
     })
   } catch (err) {

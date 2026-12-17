@@ -500,38 +500,40 @@ export default function InterviewPrepDocPdf({ prepDoc = {} }) {
             </Text>
             {claims.map((claim, cIdx) => (
               <View key={claim.id || cIdx} style={{ marginBottom: 10 }}>
-                {/* Claim Header + Quote kept together */}
-                <View style={styles.claimHeaderCard} wrap={false}>
-                  <View style={[styles.pillRow, { marginBottom: 4 }]}>
-                    <RiskPill level={claim.riskLevel} />
-                    <Text style={[styles.pill, { backgroundColor: COLORS.lowBg, color: COLORS.lowText }]}>
-                      {sanitizeAscii(claim.domainTag || 'Core Claim').toUpperCase()}
-                    </Text>
-                  </View>
-                  <Text style={styles.claimTitle}>
-                    {cIdx + 1}. {sanitizeAscii(claim.title)}
-                  </Text>
-                  {claim.resumeQuote ? (
-                    <View style={styles.quoteBlock}>
-                      <Text style={styles.quoteText}>"{sanitizeAscii(claim.resumeQuote)}"</Text>
+                {/* Claim Header + Quote + Where Interviewers Probe kept together */}
+                <View wrap={false}>
+                  <View style={styles.claimHeaderCard}>
+                    <View style={[styles.pillRow, { marginBottom: 4 }]}>
+                      <RiskPill level={claim.riskLevel} />
+                      <Text style={[styles.pill, { backgroundColor: COLORS.lowBg, color: COLORS.lowText }]}>
+                        {sanitizeAscii(claim.domainTag || 'Core Claim').toUpperCase()}
+                      </Text>
                     </View>
-                  ) : null}
-                </View>
-
-                {/* Where Interviewers Probe */}
-                {Array.isArray(claim.whereInterviewersProbe) && claim.whereInterviewersProbe.length > 0 && (
-                  <View style={{ marginBottom: 4 }} wrap={false}>
-                    <Text style={styles.subHeading}>Where Interviewers Probe</Text>
-                    {claim.whereInterviewersProbe.map((gap, gIdx) => (
-                      <View key={gIdx} style={styles.probeBox}>
-                        <Text style={[styles.bodyText, { fontFamily: 'Helvetica-Bold' }]}>
-                          {sanitizeAscii(gap.gapTitle)} ({sanitizeAscii(gap.risk || 'MEDIUM')})
-                        </Text>
-                        <Text style={styles.mutedText}>{sanitizeAscii(gap.explanation)}</Text>
+                    <Text style={styles.claimTitle}>
+                      {cIdx + 1}. {sanitizeAscii(claim.title)}
+                    </Text>
+                    {claim.resumeQuote ? (
+                      <View style={styles.quoteBlock}>
+                        <Text style={styles.quoteText}>"{sanitizeAscii(claim.resumeQuote)}"</Text>
                       </View>
-                    ))}
+                    ) : null}
                   </View>
-                )}
+
+                  {/* Where Interviewers Probe */}
+                  {Array.isArray(claim.whereInterviewersProbe) && claim.whereInterviewersProbe.length > 0 && (
+                    <View style={{ marginBottom: 4 }}>
+                      <Text style={styles.subHeading}>Where Interviewers Probe</Text>
+                      {claim.whereInterviewersProbe.map((gap, gIdx) => (
+                        <View key={gIdx} style={styles.probeBox}>
+                          <Text style={[styles.bodyText, { fontFamily: 'Helvetica-Bold' }]}>
+                            {sanitizeAscii(gap.gapTitle)} ({sanitizeAscii(gap.risk || 'MEDIUM')})
+                          </Text>
+                          <Text style={styles.mutedText}>{sanitizeAscii(gap.explanation)}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                </View>
 
                 {/* Probing Questions */}
                 {(Array.isArray(claim.questions) ? claim.questions : []).map((q, qIdx) => (
@@ -568,7 +570,7 @@ export default function InterviewPrepDocPdf({ prepDoc = {} }) {
         {/* Prioritized Prep Plan Table */}
         {prepPlan.length > 0 && (
           <View>
-            <Text style={styles.sectionHeading} minPresenceAhead={80}>
+            <Text style={styles.sectionHeading} minPresenceAhead={180}>
               Prioritized Prep Plan
             </Text>
             <View style={styles.tableHeader} wrap={false}>
@@ -599,7 +601,7 @@ export default function InterviewPrepDocPdf({ prepDoc = {} }) {
         {/* Stack-Matched Official Resources */}
         {resources.length > 0 && (
           <View>
-            <Text style={styles.sectionHeading} minPresenceAhead={80}>
+            <Text style={styles.sectionHeading} minPresenceAhead={140}>
               Stack-Matched Official Documentation
             </Text>
             <Text style={[styles.mutedText, { marginBottom: 6 }]}>

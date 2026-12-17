@@ -198,6 +198,102 @@ export const TECH_DOCS_MAP = [
     url: 'https://support.microsoft.com/en-us/excel',
     description: 'XLOOKUP, PivotTables, Power Query, and analytical formulas.',
   },
+  {
+    key: 'dbt',
+    patterns: [/\bdbt\b/i],
+    tool: 'dbt',
+    title: 'dbt Developer Documentation',
+    url: 'https://docs.getdbt.com/docs/introduction',
+    description: 'SQL models, incremental materializations, schema tests, and lineage.',
+  },
+  {
+    key: 'airflow',
+    patterns: [/\b(?:apache\s+)?airflow\b/i],
+    tool: 'Apache Airflow',
+    title: 'Apache Airflow Documentation',
+    url: 'https://airflow.apache.org/docs/',
+    description: 'DAG authoring, operators, task dependencies, retries, and scheduling.',
+  },
+  {
+    key: 'pyspark',
+    patterns: [/\bpyspark\b/i, /\bapache\s+spark\b/i, /\bspark\b/i],
+    tool: 'PySpark / Apache Spark',
+    title: 'Apache Spark & PySpark Documentation',
+    url: 'https://spark.apache.org/docs/latest/',
+    description: 'Distributed DataFrames, partitioning, shuffle tuning, and Spark SQL.',
+  },
+  {
+    key: 'redshift',
+    patterns: [/\b(?:amazon\s+)?redshift\b/i],
+    tool: 'Amazon Redshift',
+    title: 'Amazon Redshift Documentation',
+    url: 'https://docs.aws.amazon.com/redshift/',
+    description: 'Columnar storage, distribution/sort keys, WLM, and query tuning.',
+  },
+  {
+    key: 'athena',
+    patterns: [/\b(?:amazon\s+)?athena\b/i],
+    tool: 'Amazon Athena',
+    title: 'Amazon Athena User Guide',
+    url: 'https://docs.aws.amazon.com/athena/',
+    description: 'Serverless S3 querying, partitioning, Parquet optimization, and Trino SQL.',
+  },
+  {
+    key: 'bigquery',
+    patterns: [/\bbigquery\b/i],
+    tool: 'Google BigQuery',
+    title: 'Google Cloud BigQuery Documentation',
+    url: 'https://cloud.google.com/bigquery/docs',
+    description: 'Partitioned/clustered tables, slot optimization, and Standard SQL.',
+  },
+  {
+    key: 'databricks',
+    patterns: [/\bdatabricks\b/i],
+    tool: 'Databricks',
+    title: 'Databricks Lakehouse Documentation',
+    url: 'https://docs.databricks.com/',
+    description: 'Delta Lake, Unity Catalog, notebooks, and Spark job optimization.',
+  },
+  {
+    key: 'selenium',
+    patterns: [/\bselenium\b/i],
+    tool: 'Selenium',
+    title: 'Selenium WebDriver Documentation',
+    url: 'https://www.selenium.dev/documentation/',
+    description: 'WebDriver locators, explicit waits, Page Object Model, and Grid.',
+  },
+  {
+    key: 'postman',
+    patterns: [/\bpostman\b/i],
+    tool: 'Postman',
+    title: 'Postman Learning Center',
+    url: 'https://learning.postman.com/docs/getting-started/overview/',
+    description: 'API collections, environment variables, pre-request scripts, and Newman CI.',
+  },
+  {
+    key: 'nodejs',
+    patterns: [/\bnode\.?js\b/i, /\bexpress(?:\.js)?\b/i],
+    tool: 'Node.js',
+    title: 'Node.js Official Documentation',
+    url: 'https://nodejs.org/docs/latest/api/',
+    description: 'Event loop, streams, async I/O, and REST service architecture.',
+  },
+  {
+    key: 'azure',
+    patterns: [/\bazure\b/i],
+    tool: 'Microsoft Azure',
+    title: 'Microsoft Azure Documentation',
+    url: 'https://learn.microsoft.com/en-us/azure/',
+    description: 'Azure Data Factory, Synapse, App Service, and cloud IAM.',
+  },
+  {
+    key: 'gcp',
+    patterns: [/\bgcp\b/i, /\bgoogle\s+cloud\b/i],
+    tool: 'Google Cloud (GCP)',
+    title: 'Google Cloud Documentation',
+    url: 'https://cloud.google.com/docs',
+    description: 'GCP compute, Cloud Storage, Pub/Sub, IAM, and data services.',
+  },
 ]
 
 function extractSkillsCorpus(canonicalResume = {}, fullRewrite = null, bulletRewrites = []) {
@@ -207,6 +303,12 @@ function extractSkillsCorpus(canonicalResume = {}, fullRewrite = null, bulletRew
     if (typeof s === 'string') parts.push(s)
     else if (Array.isArray(s?.items)) parts.push(...s.items)
     else if (s?.name) parts.push(s.name)
+  }
+  const exps = canonicalResume?.experiences || canonicalResume?.experience || []
+  for (const e of Array.isArray(exps) ? exps : []) {
+    for (const b of Array.isArray(e?.bullets) ? e.bullets : []) {
+      parts.push(typeof b === 'string' ? b : b?.text || '')
+    }
   }
   if (fullRewrite?.categorizedSkills && typeof fullRewrite.categorizedSkills === 'object') {
     for (const list of Object.values(fullRewrite.categorizedSkills)) {
@@ -227,10 +329,21 @@ export function matchVerifiedTechResources(canonicalResume = {}, fullRewrite = n
   if (!corpus.trim()) return []
   const matched = []
   const seenUrls = new Set()
+  const seenDomains = new Set()
+  let matchedPostgres = false
   for (const entry of TECH_DOCS_MAP) {
+    if (entry.key === 'sql' && matchedPostgres) continue
     if (entry.patterns.some((re) => re.test(corpus))) {
-      if (seenUrls.has(entry.url)) continue
+      let domainKey = entry.url
+      try {
+        const u = new URL(entry.url)
+        domainKey = `${u.hostname.replace(/^www\./, '')}:${entry.key}`
+        if (entry.key === 'sql' && seenDomains.has('postgresql.org:postgresql')) continue
+      } catch {}
+      if (seenUrls.has(entry.url) || seenDomains.has(domainKey)) continue
+      if (entry.key === 'postgresql') matchedPostgres = true
       seenUrls.add(entry.url)
+      seenDomains.add(domainKey)
       matched.push({
         tool: entry.tool,
         title: entry.title,
@@ -239,7 +352,7 @@ export function matchVerifiedTechResources(canonicalResume = {}, fullRewrite = n
       })
     }
   }
-  return matched.slice(0, 10)
+  return matched.slice(0, 8)
 }
 
 export function computePrepDocResumeHash(userDoc = {}) {
@@ -270,7 +383,9 @@ function normalizePrepDocPayload(parsed = {}, context = {}) {
     id: `claim_${idx + 1}`,
     title: String(c?.title || `Resume Claim ${idx + 1}`).trim(),
     domainTag: String(c?.domainTag || 'Core Experience').trim(),
-    riskLevel: String(c?.riskLevel || 'MEDIUM').toUpperCase() === 'HIGH' ? 'HIGH' : 'MEDIUM',
+    riskLevel: ['HIGH', 'MEDIUM', 'LOW'].includes(String(c?.riskLevel || '').toUpperCase())
+      ? String(c.riskLevel).toUpperCase()
+      : 'MEDIUM',
     resumeQuote: String(c?.resumeQuote || '').trim(),
     whereInterviewersProbe: (Array.isArray(c?.whereInterviewersProbe) ? c.whereInterviewersProbe : [])
       .slice(0, 2)
@@ -296,7 +411,7 @@ function normalizePrepDocPayload(parsed = {}, context = {}) {
 
   const highCount = claims.filter((c) => c.riskLevel === 'HIGH').length
   const medCount = claims.filter((c) => c.riskLevel === 'MEDIUM').length
-  const rawCounts = rawExec?.riskCounts || {}
+  const lowCount = claims.filter((c) => c.riskLevel === 'LOW').length
 
   const llmAdded = Array.isArray(parsed?.addedInRewrite) ? parsed.addedInRewrite : []
   const addedInRewrite = (llmAdded.length > 0 ? llmAdded : addedInRewriteSeed)
@@ -347,13 +462,14 @@ function normalizePrepDocPayload(parsed = {}, context = {}) {
         .slice(0, 3)
         .map((s) => String(s || '').trim())
         .filter(Boolean),
-      totalPrepHours: Number(rawExec?.totalPrepHours) > 0
-        ? Number(rawExec.totalPrepHours)
-        : Math.max(2, Math.round((prepPlan.reduce((acc, p) => acc + p.estMinutes, 0) / 60) * 10) / 10 || 4),
+      totalPrepHours: (() => {
+        const totalPrepMinutes = prepPlan.reduce((acc, p) => acc + p.estMinutes, 0)
+        return Math.round((totalPrepMinutes / 60) * 2) / 2 || 0.5
+      })(),
       riskCounts: {
-        high: Number.isFinite(Number(rawCounts.high)) ? Number(rawCounts.high) : highCount,
-        medium: Number.isFinite(Number(rawCounts.medium)) ? Number(rawCounts.medium) : medCount,
-        low: Number.isFinite(Number(rawCounts.low)) ? Number(rawCounts.low) : Math.max(1, addedInRewrite.length),
+        high: highCount,
+        medium: medCount,
+        low: lowCount,
       },
     },
     addedInRewrite,
@@ -524,7 +640,8 @@ STRICT RULES:
 3. "resumeQuote" MUST be an exact verbatim quote from the provided resume/rewrittenBullets.
 4. "top5Questions" MUST contain exactly 5 highest-risk probing questions.
 5. "prepPlan" MUST contain 6 to 8 grouped knowledge areas.
-6. NEVER invent URLs or external links. Use clean ASCII punctuation.`
+6. NEVER invent URLs or external links. Use clean ASCII punctuation.
+7. ANTI-HALLUCINATION: NEVER invent specific unverified numbers, runtimes, dataset sizes, or model names inside "quickTip" or "goodAnswerCovers[]" (e.g., never invent "12-min -> 6-min", "200 clinician questions", or "BioClinicalBERT"). When exact numbers are missing from the resume, phrase them as reusable templates like "Quote your actual before/after runtime (X min -> Y min)".`
 
   let res
   try {

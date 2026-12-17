@@ -100,6 +100,7 @@ const allowedOrigins = [
   'https://careergps.crafture.me',
   'https://careergps.admin.crafture.me',
   'https://admin.crafture.me',
+  'https://career-gps-admin.crafture.workers.dev',
   'https://crafture.me',
   'https://www.crafture.me',
   'http://localhost:5173',
@@ -115,9 +116,10 @@ app.use(cors({
     const normalizedOrigin = origin.replace(/\/$/, '')
     const isAllowed = allowedOrigins.some((allowed) => allowed.replace(/\/$/, '') === normalizedOrigin)
     const isLocalhost = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(normalizedOrigin)
+    const isCraftureSubdomain = /^https:\/\/([a-z0-9-]+\.)*crafture\.(me|workers\.dev)$/i.test(normalizedOrigin)
     const isRenderFallback = normalizedOrigin.includes('carrer-gps') && normalizedOrigin.includes('onrender.com')
 
-    if (isAllowed || isLocalhost || isRenderFallback) {
+    if (isAllowed || isLocalhost || isCraftureSubdomain || isRenderFallback) {
       return callback(null, true)
     }
     callback(new Error(`CORS blocked: ${origin} not in allowed list`))

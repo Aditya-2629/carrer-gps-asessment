@@ -564,8 +564,19 @@ export default function CareerReportPdf({ reportData = {} }) {
   const numTechPassRate = Number(techPassRate) || 0
   const numTechFinalRate = Number(finalPassRate) || 0
 
-  // Deterministic 4-Phase State Machine matching backend (gapless 90-day rules)
-  const resolvedPhaseId = Number(
+  // Deterministic 4-Phase State Machine: always pick the earliest stage below its benchmark
+  const screenBelowBenchmark = totalApps90d > 0 && numScreenRate < 5.0
+  const techBelowBenchmark = screens > 0 && numTechPassRate < 40.0
+  const finalBelowBenchmark = techs > 0 && numTechFinalRate < 35.0
+  const earliestBelowBenchmarkPhaseId = screenBelowBenchmark
+    ? 1
+    : techBelowBenchmark
+    ? 2
+    : finalBelowBenchmark
+    ? 3
+    : null
+
+  const fallbackPhaseId = Number(
     reportData?.phase?.id ??
     reportData?.bottleneckStageId ??
     reportData?.funnel_stages?.bottleneckStageId ??
@@ -577,6 +588,7 @@ export default function CareerReportPdf({ reportData = {} }) {
       ? 2
       : 1)
   )
+  const resolvedPhaseId = earliestBelowBenchmarkPhaseId !== null ? earliestBelowBenchmarkPhaseId : fallbackPhaseId
 
   const currentPhaseId = Math.max(1, Math.min(4, resolvedPhaseId))
   const currentPhaseShort = currentPhaseId === 1
@@ -588,7 +600,7 @@ export default function CareerReportPdf({ reportData = {} }) {
     : 'Final -> Offer'
 
   const currentPhaseName = `Phase ${currentPhaseId}: ${currentPhaseShort}`
-  const isPhase2Healthy = currentPhaseId >= 2 || numScreenRate >= 5
+  const isPhase2Healthy = currentPhaseId >= 2 && !screenBelowBenchmark
 
   // Dynamic targets calculated relative to candidate's actual numbers
   const targetCallbackRate = Math.min(25, Math.max(5, Math.ceil(numScreenRate * 1.35)))
@@ -1312,8 +1324,10 @@ export default function CareerReportPdf({ reportData = {} }) {
               funnelDiag?.stuckBullets,
               isPhase2Healthy
                 ? [
-                    `${currentPhaseName} (${techPassRate}% tech pass vs 40% target).`,
-                    `Screening is healthy at ${screenRate}%, but technical rounds are stalling.`,
+                    techBelowBenchmark
+                      ? `${currentPhaseName} (${techPassRate}% tech pass vs 40% target).`
+                      : `${currentPhaseName} (${finalPassRate}% final-round conversion vs 35% target).`,
+                    `Screening is healthy at ${screenRate}%, ${techBelowBenchmark ? 'but technical rounds are stalling.' : 'and technical rounds are clearing at ' + techPassRate + '%.'}`,
                     safeStr(bottleneck.title, 'Technical storytelling & system design depth.'),
                   ]
                 : [
@@ -2646,41 +2660,41 @@ export default function CareerReportPdf({ reportData = {} }) {
           </View>
         </View>
 
-        {/* 7. Final Conversion, Community & Socials Section (flows naturally without orphan half-empty pages) */}
-        <View style={{ marginTop: 2 }}>
+        {/* 7. Final Conversion, Community & Socials Section (tightened vertical spacing to stay on Page 8) */}
+        <View style={{ marginTop: 0 }}>
           <EditorialBanner imageSrc={pdfCtaBanner}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-              <Image src={craftureLogo} style={{ width: 15, height: 15, borderRadius: 3 }} />
-              <Text style={{ fontSize: 7, fontFamily: 'Helvetica-Bold', color: '#15803D', letterSpacing: 0.6, textTransform: 'uppercase' }}>
+              <Image src={craftureLogo} style={{ width: 13, height: 13, borderRadius: 3 }} />
+              <Text style={{ fontSize: 6.8, fontFamily: 'Helvetica-Bold', color: '#15803D', letterSpacing: 0.6, textTransform: 'uppercase' }}>
                 {isReportUnlocked ? 'FULL REPORT UNLOCKED • NEXT STEPS' : 'PREVIEW • UNLOCK FULL ROADMAP'}
               </Text>
             </View>
 
-            <Text style={{ fontSize: 13, fontFamily: 'Helvetica-Bold', color: '#0F172A', letterSpacing: -0.2, lineHeight: 1.25, marginTop: 4 }}>
+            <Text style={{ fontSize: 12, fontFamily: 'Helvetica-Bold', color: '#0F172A', letterSpacing: -0.2, lineHeight: 1.2, marginTop: 2.5 }}>
               {isReportUnlocked
                 ? `Ready to Execute Your ${targetRole} Transition Live?`
                 : `Unlock Your Complete Career GPS Report & Updated ATS Resume`}
             </Text>
 
-            <Text style={{ fontSize: 7.8, color: '#334155', lineHeight: 1.38, marginTop: 4 }}>
+            <Text style={{ fontSize: 7.4, color: '#334155', lineHeight: 1.32, marginTop: 2.5 }}>
               {isReportUnlocked
                 ? `Your full Career GPS report is unlocked. Book your free 1:1 strategy session to put your 30/60/90 roadmap to work, access free career tools, and connect with our tech community.`
                 : `This is a short preview. To unlock your complete problem breakdown, full 7-day & 30/60/90 roadmap, rewritten resume bullets, free career tools & personalized guidance — book your free 1:1 strategy call.`}
             </Text>
 
             {/* Primary Action Row */}
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 6 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 4.5 }}>
               <Link
                 src={bookingUrl}
                 style={{
                   backgroundColor: '#15803D',
-                  borderRadius: 6,
-                  paddingVertical: 5.5,
-                  paddingHorizontal: 11,
+                  borderRadius: 5,
+                  paddingVertical: 4.5,
+                  paddingHorizontal: 10,
                   textDecoration: 'none',
                 }}
               >
-                <Text style={{ fontSize: 7.5, fontFamily: 'Helvetica-Bold', color: '#FFFFFF' }}>
+                <Text style={{ fontSize: 7.2, fontFamily: 'Helvetica-Bold', color: '#FFFFFF' }}>
                   Book Free 1-on-1 Strategy Call {'->'}
                 </Text>
               </Link>
@@ -2689,13 +2703,13 @@ export default function CareerReportPdf({ reportData = {} }) {
                 src={whatsappUrl}
                 style={{
                   backgroundColor: '#059669',
-                  borderRadius: 6,
-                  paddingVertical: 5.5,
-                  paddingHorizontal: 11,
+                  borderRadius: 5,
+                  paddingVertical: 4.5,
+                  paddingHorizontal: 10,
                   textDecoration: 'none',
                 }}
               >
-                <Text style={{ fontSize: 7.5, fontFamily: 'Helvetica-Bold', color: '#FFFFFF' }}>
+                <Text style={{ fontSize: 7.2, fontFamily: 'Helvetica-Bold', color: '#FFFFFF' }}>
                   Connect on WhatsApp
                 </Text>
               </Link>
@@ -2705,13 +2719,13 @@ export default function CareerReportPdf({ reportData = {} }) {
                   src={communityUrl}
                   style={{
                     backgroundColor: '#0F172A',
-                    borderRadius: 6,
-                    paddingVertical: 5.5,
-                    paddingHorizontal: 11,
+                    borderRadius: 5,
+                    paddingVertical: 4.5,
+                    paddingHorizontal: 10,
                     textDecoration: 'none',
                   }}
                 >
-                  <Text style={{ fontSize: 7.5, fontFamily: 'Helvetica-Bold', color: '#FFFFFF' }}>
+                  <Text style={{ fontSize: 7.2, fontFamily: 'Helvetica-Bold', color: '#FFFFFF' }}>
                     {communityLabel} {'->'}
                   </Text>
                 </Link>
@@ -2721,11 +2735,11 @@ export default function CareerReportPdf({ reportData = {} }) {
 
           {/* Free Career Resources & Community Card + Social Footer kept together */}
           <View wrap={false}>
-            <View style={[styles.card, { marginTop: 5, padding: 6.5 }]}>
-              <Text style={{ fontSize: 8.5, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginBottom: 2.5 }}>
+            <View style={[styles.card, { marginTop: 3.5, padding: 5, marginBottom: 3 }]}>
+              <Text style={{ fontSize: 8, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginBottom: 1.5 }}>
                 What You Get on Your Free 1:1 Strategy Session
               </Text>
-              <Text style={{ fontSize: 7.4, color: '#475569', lineHeight: 1.28 }}>
+              <Text style={{ fontSize: 7.1, color: '#475569', lineHeight: 1.24 }}>
                 • Full line-by-line ATS bullet rewrites &amp; recruiter keyword calibration for {targetRole}{'\n'}
                 • Complete 7-Day Rapid Triage &amp; 30/60/90-Day Milestone Execution Roadmap{'\n'}
                 • Free career tools, interview prep frameworks &amp; personalized guidance
@@ -2736,8 +2750,8 @@ export default function CareerReportPdf({ reportData = {} }) {
             {socialMasterEnabled && activeSocialItems.length > 0 && (
               <View
                 style={{
-                  marginTop: 5,
-                  paddingTop: 5,
+                  marginTop: 3,
+                  paddingTop: 3.5,
                   borderTopWidth: 1,
                   borderTopColor: '#E2E8F0',
                   flexDirection: 'row',
