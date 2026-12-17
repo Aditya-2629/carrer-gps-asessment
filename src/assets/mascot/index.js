@@ -112,6 +112,14 @@ export function getMascotPose(poseName) {
   return getMascotMedia(poseName).poster
 }
 
+export function moodForScore(score) {
+  if (score == null || Number.isNaN(score)) return 'wave'
+  if (score < 40) return 'facepalm'
+  if (score < 60) return 'thinking'
+  if (score < 80) return 'chart'
+  return 'trophy'
+}
+
 let hasPreloaded = false
 export function preloadMascotAssets() {
   if (typeof window === 'undefined' || hasPreloaded) return

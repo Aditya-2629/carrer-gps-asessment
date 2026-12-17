@@ -13,7 +13,7 @@ import { NumberRoll } from '../number-roll'
 import { useReportGuideStore, GUIDE_EMOTIONS } from '../../store/useReportGuideStore'
 import { getCareerHealthAxes } from '../../lib/reportMetrics'
 import CrafturePoseMascot from '../common/CrafturePoseMascot'
-import { moodForScore } from '../common/MascotReaction'
+import { moodForScore } from '../../assets/mascot'
 import { BlurText, CountUp } from '../motion'
 
 export default function ReportHero({ reportData, user }) {

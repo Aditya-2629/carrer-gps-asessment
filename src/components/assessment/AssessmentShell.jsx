@@ -4,12 +4,11 @@ import { Sun, Moon } from '@phosphor-icons/react'
 import useAppStore, { PHASES } from '../../store/useAppStore'
 import { STEPS, CHAPTERS } from '../../lib/assessmentSteps'
 import StepRenderer from './StepRenderer'
-import CraftureLivingCopilot from '../report/CraftureLivingCopilot'
 import brandLogo from '../../assets/images/crafture-logo.jpg'
 import { api } from '../../lib/api'
 import { trackAnalytics } from '../../lib/analytics'
 import { AnimatedContent } from '../motion'
-import MascotReaction from '../common/MascotReaction'
+import DraggableMascot from '../common/DraggableMascot'
 
 const slideVariants = {
   enter: (dir) => ({
@@ -113,12 +112,6 @@ export default function AssessmentShell() {
             </span>
           </div>
 
-          <MascotReaction
-            mood={progress >= 85 ? 'roadmap' : progress >= 50 ? 'chart' : 'thinking'}
-            size={52}
-            label="Crafture mascot thinking with you"
-            className="hidden sm:inline-block shrink-0"
-          />
           {/* Actions & Theme */}
           <div className="flex items-center gap-2">
             {/* Theme Switcher Button */}
@@ -242,8 +235,22 @@ export default function AssessmentShell() {
         </div>
       </main>
 
-      {/* 3D Living Copilot Companion (Assessment Guidance Mode) */}
-      <CraftureLivingCopilot context="assessment" currentStep={currentStep} step={step} />
+      {/* Single Draggable Animated Mascot in Bottom-Right Corner above Feedback */}
+      <DraggableMascot
+        pose={
+          currentStep === 0
+            ? 'wave'
+            : currentStep === totalSteps - 1
+            ? 'thumbsup'
+            : step?.type === 'file' || step?.name === 'resume' || /linkedin/i.test(step?.name || '')
+            ? 'laptop'
+            : ['funnel-grid', 'quantitative', 'number-na', 'preset-number'].includes(step?.type) ||
+              /apps|funnel|interviews|offers/i.test(step?.name || '')
+            ? 'chart'
+            : 'thinking'
+        }
+        size={140}
+      />
     </div>
   )
 }

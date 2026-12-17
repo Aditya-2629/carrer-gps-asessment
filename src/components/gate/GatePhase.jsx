@@ -1,13 +1,15 @@
+import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import useAppStore, { GATE_STEPS } from '../../store/useAppStore'
 import EmailStep from './EmailStep'
 import OTPStep from './OTPStep'
 import brandLogo from '../../assets/images/crafture-logo.jpg'
 import { SpotlightCard } from '../motion'
-import MascotReaction from '../common/MascotReaction'
+import DraggableMascot from '../common/DraggableMascot'
 
 export default function GatePhase() {
   const gateStep = useAppStore((s) => s.gateStep)
+  const [otpPose, setOtpPose] = useState('laptop')
 
   return (
     <div className="min-h-[100dvh] flex flex-col items-center justify-center px-4 py-12">
@@ -18,9 +20,6 @@ export default function GatePhase() {
         transition={{ duration: 0.3 }}
         className="mb-8 text-center"
       >
-        <div className="flex justify-center mb-2">
-          <MascotReaction mood={gateStep === GATE_STEPS.EMAIL ? 'wave' : 'thumbsup'} size={120} eager label="Crafture mascot welcoming you" />
-        </div>
         <div className="inline-flex items-center gap-3">
           <img
             src={brandLogo}
@@ -60,7 +59,7 @@ export default function GatePhase() {
                 exit={{ opacity: 0, x: -20 }}
                 transition={{ duration: 0.2 }}
               >
-                <OTPStep />
+                <OTPStep onPoseChange={setOtpPose} />
               </motion.div>
             )}
           </AnimatePresence>
@@ -76,6 +75,11 @@ export default function GatePhase() {
       >
         Your data is encrypted and never sold. Unsubscribe anytime.
       </motion.p>
+
+      <DraggableMascot
+        pose={gateStep === GATE_STEPS.EMAIL ? 'wave' : otpPose}
+        size={140}
+      />
     </div>
   )
 }

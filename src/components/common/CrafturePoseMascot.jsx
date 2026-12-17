@@ -1,8 +1,7 @@
 import React, { forwardRef, useImperativeHandle, useRef, useState, useMemo } from 'react'
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion'
-import { getMascotPose } from '../../assets/mascot'
-import MascotReaction, { POSE_TO_MOOD } from './MascotReaction'
 import { X } from 'lucide-react'
+import CraftureAnimatedMascot from './CraftureAnimatedMascot'
 
 // Preset sizes in pixels (width/height bounding box)
 const SIZE_PRESETS = {
@@ -58,7 +57,6 @@ const CrafturePoseMascot = forwardRef(function CrafturePoseMascot(
   // Expose the container DOM element so parent GSAP choreographies (like Siuuu) can tween it
   useImperativeHandle(forwardedRef, () => containerRef.current)
 
-  const resolvedSrc = useMemo(() => getMascotPose(pose), [pose])
   const { width, height } = useMemo(() => resolveDimensions(size), [size])
 
   // Float & shadow animation configurations
@@ -244,13 +242,15 @@ const CrafturePoseMascot = forwardRef(function CrafturePoseMascot(
         whileTap={interactive && !reduceMotion ? { scale: 0.96 } : undefined}
         {...charMotionProps}
       >
-        <MascotReaction
-          mood={POSE_TO_MOOD[pose] || 'wave'}
+        <CraftureAnimatedMascot
+          pose={pose}
           size={Math.min(width, height)}
-          eager={priority}
-          fallbackSrc={resolvedSrc}
-          label={alt}
-          className={`pointer-events-none drop-shadow-sm ${imgClassName}`}
+          showShadow={false}
+          interactive={false}
+          scaleOnHover={false}
+          alt={alt}
+          className="pointer-events-none"
+          imgClassName={imgClassName}
         />
       </motion.div>
 

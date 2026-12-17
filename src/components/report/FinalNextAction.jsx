@@ -17,7 +17,6 @@ import {
 import { trackEvent } from '../../lib/posthog'
 import strategySessionImg from '../../assets/images/career-gps-strategy-session.webp'
 import { decodeHtmlEntities } from '../../../backend/agents/assessment/assessmentAgent'
-import CrafturePoseMascot from '../common/CrafturePoseMascot'
 import { SpotlightCard, MagnetButton, ShimmerButton, BorderBeam, ShinyText } from '../motion'
 
 function safeText(val, fallback = '') {
@@ -280,16 +279,8 @@ export default function FinalNextAction({
             })()}
           </div>
 
-          {/* Right Column (lg:col-span-5) - Seamless illustration with Mascot Celebration */}
-          <div className="lg:col-span-5 flex flex-col sm:flex-row items-center justify-end gap-4">
-            <CrafturePoseMascot
-              pose="thumbsup"
-              size={120}
-              animation="bounce"
-              showShadow={true}
-              className="shrink-0"
-              alt="Celebration Mascot"
-            />
+          {/* Right Column (lg:col-span-5) - Seamless illustration (no duplicate mascot overlapping corner copilot) */}
+          <div className="lg:col-span-5 flex items-center justify-end">
             <div className="relative w-full max-w-xs dark:rounded-2xl dark:bg-[#102118] border border-emerald-500/10 dark:border-[#1B3326] dark:p-3 dark:shadow-sm">
               <img
                 src={strategySessionImg}

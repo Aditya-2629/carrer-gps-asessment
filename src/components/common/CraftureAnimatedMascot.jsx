@@ -40,7 +40,7 @@ const CraftureAnimatedMascot = forwardRef(function CraftureAnimatedMascot(
   const containerRef = useRef(null)
   const videoRef = useRef(null)
   const [isInternalHovered, setIsInternalHovered] = useState(false)
-  const [isNearViewport, setIsNearViewport] = useState(false)
+  const [isNearViewport, setIsNearViewport] = useState(true)
   const [videoFailed, setVideoFailed] = useState(false)
   const [manualPlayRequested, setManualPlayRequested] = useState(false)
 
@@ -79,7 +79,7 @@ const CraftureAnimatedMascot = forwardRef(function CraftureAnimatedMascot(
         if (!entry) return
         setIsNearViewport(entry.isIntersecting)
       },
-      { rootMargin: '120px' }
+      { rootMargin: '200px', threshold: 0 }
     )
     observer.observe(el)
     return () => observer.disconnect()
@@ -193,20 +193,26 @@ const CraftureAnimatedMascot = forwardRef(function CraftureAnimatedMascot(
             <motion.video
               ref={videoRef}
               key={media.webm}
-              src={isNearViewport ? media.webm : undefined}
+              src={media.webm}
               poster={media.poster}
               autoPlay
               muted
               loop
               playsInline
-              preload="none"
+              preload="metadata"
               aria-label={alt}
+              onCanPlay={(e) => {
+                if (isNearViewport) {
+                  const p = e.currentTarget.play?.()
+                  if (p && typeof p.catch === 'function') p.catch(() => {})
+                }
+              }}
               onError={() => setVideoFailed(true)}
               initial={{ opacity: 0, scale: 0.98 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.98 }}
               transition={{ duration: 0.18, ease: 'easeOut' }}
-              className={`w-full h-full object-contain bg-transparent filter drop-shadow-sm select-none pointer-events-none ${imgClassName}`}
+              className={`w-full h-full object-contain bg-transparent select-none pointer-events-none ${imgClassName}`}
             />
           ) : (
             <motion.img
@@ -217,7 +223,7 @@ const CraftureAnimatedMascot = forwardRef(function CraftureAnimatedMascot(
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.98 }}
               transition={{ duration: 0.18, ease: 'easeOut' }}
-              className={`w-full h-full object-contain bg-transparent filter drop-shadow-sm select-none pointer-events-none ${imgClassName}`}
+              className={`w-full h-full object-contain bg-transparent select-none pointer-events-none ${imgClassName}`}
               loading="eager"
               decoding="async"
             />
