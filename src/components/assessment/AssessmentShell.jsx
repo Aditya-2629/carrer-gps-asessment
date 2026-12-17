@@ -8,7 +8,7 @@ import brandLogo from '../../assets/images/crafture-logo.jpg'
 import { api } from '../../lib/api'
 import { trackAnalytics } from '../../lib/analytics'
 import { AnimatedContent } from '../motion'
-import CraftureAnimatedMascot from '../common/CraftureAnimatedMascot'
+import DraggableMascot from '../common/DraggableMascot'
 
 const slideVariants = {
   enter: (dir) => ({
@@ -235,27 +235,22 @@ export default function AssessmentShell() {
         </div>
       </main>
 
-      {/* Single Dynamic Animated Mascot in Bottom-Right Corner above Feedback */}
-      <div className="fixed bottom-16 right-4 sm:right-6 z-40 pointer-events-none hidden sm:flex items-center justify-center bg-transparent">
-        <CraftureAnimatedMascot
-          pose={
-            currentStep === 0
-              ? 'wave'
-              : currentStep === totalSteps - 1
-              ? 'thumbsup'
-              : step?.type === 'file' || step?.name === 'resume' || /linkedin/i.test(step?.name || '')
-              ? 'laptop'
-              : ['funnel-grid', 'quantitative', 'number-na', 'preset-number'].includes(step?.type) ||
-                /apps|funnel|interviews|offers/i.test(step?.name || '')
-              ? 'chart'
-              : 'thinking'
-          }
-          size={140}
-          showShadow={false}
-          interactive={false}
-          className="bg-transparent"
-        />
-      </div>
+      {/* Single Draggable Animated Mascot in Bottom-Right Corner above Feedback */}
+      <DraggableMascot
+        pose={
+          currentStep === 0
+            ? 'wave'
+            : currentStep === totalSteps - 1
+            ? 'thumbsup'
+            : step?.type === 'file' || step?.name === 'resume' || /linkedin/i.test(step?.name || '')
+            ? 'laptop'
+            : ['funnel-grid', 'quantitative', 'number-na', 'preset-number'].includes(step?.type) ||
+              /apps|funnel|interviews|offers/i.test(step?.name || '')
+            ? 'chart'
+            : 'thinking'
+        }
+        size={140}
+      />
     </div>
   )
 }

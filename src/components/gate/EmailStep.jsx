@@ -10,7 +10,6 @@ import { api } from '../../lib/api'
 import { getFriendlyErrorMessage } from '../../lib/errorMessages'
 import { trackAnalytics } from '../../lib/analytics'
 import { BlurText, MagnetButton, ShimmerButton } from '../motion'
-import CraftureAnimatedMascot from '../common/CraftureAnimatedMascot'
 
 const schema = z.object({
   email: z.string().email('Please enter a valid email address'),
@@ -56,19 +55,16 @@ export default function EmailStep() {
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <h2
-            className="text-2xl font-bold mb-1.5 text-[var(--text-primary)]"
-            style={{ fontFamily: 'var(--font-head)' }}
-          >
-            <BlurText text="Your Career GPS is ready!" delay={0.06} />
-          </h2>
-          <p className="text-[var(--text-secondary)] text-sm leading-relaxed" style={{ fontFamily: 'var(--font-body)' }}>
-            Enter your email to unlock your personalized AI analysis.
-          </p>
-        </div>
-        <CraftureAnimatedMascot pose="wave" size={76} interactive={false} className="shrink-0" />
+      <div className="mb-6">
+        <h2
+          className="text-2xl font-bold mb-1.5 text-[var(--text-primary)]"
+          style={{ fontFamily: 'var(--font-head)' }}
+        >
+          <BlurText text="Your Career GPS is ready!" delay={0.06} />
+        </h2>
+        <p className="text-[var(--text-secondary)] text-sm leading-relaxed" style={{ fontFamily: 'var(--font-body)' }}>
+          Enter your email to unlock your personalized AI analysis.
+        </p>
       </div>
 
       <form onSubmit={handleSubmit(onSubmit)} noValidate>

@@ -9,11 +9,10 @@ import { getFriendlyErrorMessage } from '../../lib/errorMessages'
 import { trackAnalytics } from '../../lib/analytics'
 import { trackEvent, identifyCandidate } from '../../lib/posthog'
 import { ShimmerButton } from '../motion'
-import CraftureAnimatedMascot from '../common/CraftureAnimatedMascot'
 
 const OTP_LENGTH = 6
 
-export default function OTPStep() {
+export default function OTPStep({ onPoseChange } = {}) {
   const { email, setGateStep, setUserId, setPhase, setReportData, setSessionToken } = useAppStore()
   const [otp, setOtp] = useState(Array(OTP_LENGTH).fill(''))
   const [isError, setIsError] = useState(false)
@@ -25,6 +24,11 @@ export default function OTPStep() {
   const [isCascadePaste, setIsCascadePaste] = useState(false)
   const [isVerifiedSuccess, setIsVerifiedSuccess] = useState(false)
   const inputsRef = useRef([])
+
+  useEffect(() => {
+    if (!onPoseChange) return
+    onPoseChange(isVerifiedSuccess ? 'thumbsup' : isError ? 'facepalm' : 'laptop')
+  }, [isVerifiedSuccess, isError, onPoseChange])
 
   useEffect(() => {
     trackAnalytics({ currentPhase: 'gate', currentStep: 'otp', abandonedDraft: { email } })
@@ -180,25 +184,17 @@ export default function OTPStep() {
 
   return (
     <div className="bg-white border border-[#E2E8F0] rounded-2xl p-5 sm:p-7 shadow-xs">
-      <div className="mb-6 flex items-center justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <h2
-            className="text-2xl font-bold mb-1 text-[#0F172A]"
-            style={{ fontFamily: 'var(--font-head)' }}
-          >
-            Check your inbox
-          </h2>
-          <p className="text-slate-600 text-sm" style={{ fontFamily: 'var(--font-body)' }}>
-            Enter the 6-digit code sent to{' '}
-            <span className="text-[#15803D] font-semibold break-all">{email}</span>
-          </p>
-        </div>
-        <CraftureAnimatedMascot
-          pose={isVerifiedSuccess ? 'thumbsup' : isError ? 'facepalm' : 'laptop'}
-          size={76}
-          interactive={false}
-          className="shrink-0"
-        />
+      <div className="mb-6">
+        <h2
+          className="text-2xl font-bold mb-1 text-[#0F172A]"
+          style={{ fontFamily: 'var(--font-head)' }}
+        >
+          Check your inbox
+        </h2>
+        <p className="text-slate-600 text-sm" style={{ fontFamily: 'var(--font-body)' }}>
+          Enter the 6-digit code sent to{' '}
+          <span className="text-[#15803D] font-semibold break-all">{email}</span>
+        </p>
       </div>
 
       <motion.div
