@@ -223,7 +223,7 @@ const CraftureAnimatedMascot = forwardRef(function CraftureAnimatedMascot(
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.98 }}
               transition={{ duration: 0.18, ease: 'easeOut' }}
-              className={`w-full h-full object-contain bg-transparent filter drop-shadow-sm select-none pointer-events-none ${imgClassName}`}
+              className={`w-full h-full object-contain bg-transparent select-none pointer-events-none ${imgClassName}`}
               loading="eager"
               decoding="async"
             />

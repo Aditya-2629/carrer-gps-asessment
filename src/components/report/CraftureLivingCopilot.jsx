@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import gsap from 'gsap'
 import { getMascotPose, preloadMascotAssets } from '../../assets/mascot'
+import CraftureAnimatedMascot from '../common/CraftureAnimatedMascot'
 import {
   useReportGuideStore,
   EMOTION_PALETTES,
@@ -1000,7 +1001,7 @@ export default function CraftureLivingCopilot({
 
   return (
     <div
-      className={`fixed ${isAssessment ? 'bottom-16 right-3 sm:bottom-6 sm:right-6' : 'bottom-16 right-3 sm:bottom-20 sm:right-6'} z-40 pointer-events-none select-none print:hidden flex flex-col items-end max-w-[calc(100vw-1.5rem)]`}
+      className={`fixed ${isAssessment ? 'bottom-32 right-3 sm:bottom-20 sm:right-6' : 'bottom-32 right-3 sm:bottom-20 sm:right-6'} z-40 pointer-events-none select-none print:hidden flex flex-col items-end max-w-[calc(100vw-1.5rem)]`}
       aria-label="Crafture Living Copilot Companion"
     >
       {/* ─── Studio-Grade Forest Green Mascot (Locked 148px x 148px / mobile 112px x 112px) ─── */}
@@ -1068,20 +1069,16 @@ export default function CraftureLivingCopilot({
               damping: 25,
             }}
           >
-            <AnimatePresence mode="wait">
-              <motion.img
-                key={resolvedMascotSrc}
-                src={resolvedMascotSrc}
-                alt="Crafture Executive Mascot"
-                initial={{ opacity: 0, scale: 0.98 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.98 }}
-                transition={{ duration: 0.15, ease: 'easeOut' }}
-                className="w-full h-full object-contain filter drop-shadow-sm select-none pointer-events-none"
-                loading="eager"
-                decoding="async"
-              />
-            </AnimatePresence>
+            <CraftureAnimatedMascot
+              pose={currentMascotPose}
+              size="100%"
+              showShadow={false}
+              interactive={false}
+              scaleOnHover={false}
+              isCelebrating={isCelebrating}
+              alt="Crafture Executive Mascot"
+              className="w-full h-full pointer-events-none"
+            />
           </motion.div>
 
           {/* Minimal Floating Indicator Badge on hover */}
