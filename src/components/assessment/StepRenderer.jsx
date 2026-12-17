@@ -22,7 +22,6 @@ import OutreachReferralInput from '../ui/OutreachReferralInput'
 import { STEPS } from '../../lib/assessmentSteps'
 import { normalizeLinkedInUrl } from '../../lib/linkedinUrlUtils'
 import { parseRangeOrNumber } from '../../../backend/agents/assessment/assessmentAgent'
-import CraftureAnimatedMascot from '../common/CraftureAnimatedMascot'
 
 export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) {
   const { formData, setFormData, resumeAnalysis } = useAppStore()
@@ -311,49 +310,28 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
         </span>
       </div>
 
-      {/* Question Header with Dynamic Mascot */}
+      {/* Question Header */}
       <motion.div
         initial={{ opacity: 0, y: 4 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-        className="mb-6 flex items-start justify-between gap-4"
+        className="mb-6"
       >
-        <div className="min-w-0 flex-1">
-          <h2
-            className="text-xl sm:text-2xl font-bold leading-snug mb-2 text-[var(--text-primary)]"
-            style={{ letterSpacing: '-0.02em' }}
-          >
-            {step.label}
-          </h2>
+        <h2
+          className="text-xl sm:text-2xl font-bold leading-snug mb-2 text-[var(--text-primary)]"
+          style={{ letterSpacing: '-0.02em' }}
+        >
+          {step.label}
+        </h2>
 
-          {step.sublabel && (
-            <p
-              className="text-sm leading-relaxed text-[var(--text-muted)]"
-              style={{ maxWidth: '58ch' }}
-            >
-              {step.sublabel}
-            </p>
-          )}
-        </div>
-        <CraftureAnimatedMascot
-          pose={
-            isFirst
-              ? 'wave'
-              : isLast
-              ? 'thumbsup'
-              : step.type === 'file' || step.name === 'resume' || /linkedin/i.test(step.name || '')
-              ? 'laptop'
-              : ['funnel-grid', 'quantitative', 'number-na', 'preset-number'].includes(step.type) ||
-                /apps|funnel|interviews|offers/i.test(step.name || '')
-              ? 'chart'
-              : 'thinking'
-          }
-          size={76}
-          interactive={false}
-          className="shrink-0"
-        />
-      </motion.div>
-      <div className="-mt-4 mb-5">
+        {step.sublabel && (
+          <p
+            className="text-sm leading-relaxed text-[var(--text-muted)]"
+            style={{ maxWidth: '58ch' }}
+          >
+            {step.sublabel}
+          </p>
+        )}
 
         {/* Interactive Micro Reaction */}
         <AnimatePresence>
@@ -370,7 +348,7 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
             </motion.div>
           )}
         </AnimatePresence>
-      </div>
+      </motion.div>
 
       {/* Input */}
       <motion.div
