@@ -187,17 +187,17 @@ export default function FeedbackWidget({ appName = 'Career GPS', version = '1.0.
 
   return (
     <>
-      {/* Global Floating Trigger */}
+      {/* Global Floating Trigger (compact icon-only on mobile, full pill on desktop) */}
       <button
         type="button"
         onClick={() => setOpen(true)}
         aria-label="Send feedback or report a bug"
-        className="fixed bottom-20 right-4 sm:bottom-5 sm:right-5 z-[9990] inline-flex items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--surface-card)]/95 px-3.5 py-2.5 text-xs font-semibold text-[var(--text-primary)] shadow-lg backdrop-blur-md transition-all hover:-translate-y-0.5 hover:border-[var(--primary)] hover:shadow-xl active:scale-95 cursor-pointer"
+        className="fixed bottom-3.5 right-3 sm:bottom-5 sm:right-5 z-[9990] inline-flex items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--surface-card)]/95 p-2.5 sm:px-3.5 sm:py-2.5 text-xs font-semibold text-[var(--text-primary)] shadow-lg backdrop-blur-md transition-all hover:-translate-y-0.5 hover:border-[var(--primary)] hover:shadow-xl active:scale-95 cursor-pointer"
       >
         <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--primary-light)] text-[var(--primary)]">
           <MessageSquarePlus className="h-3.5 w-3.5" />
         </span>
-        <span>Feedback</span>
+        <span className="hidden sm:inline">Feedback</span>
       </button>
 
       {/* Feedback Modal */}
