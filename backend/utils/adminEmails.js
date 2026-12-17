@@ -375,6 +375,7 @@ export async function sendCandidateUnlockedEmail({
   prepDocBuffer = null,
   prepDocFilename = null,
   includeReport = true,
+  prepDocOnly = false,
 }) {
   if (!user?.email) return { ok: false, error: 'Candidate has no email address on file.' }
   const meta = extractReportMeta(user, aiReport, settings)
@@ -403,13 +404,21 @@ export async function sendCandidateUnlockedEmail({
     }
   }
 
-  const emailTitle = includeReport
+  const emailTitle = prepDocOnly
+    ? `Your Interview Defense & Prep Brief Is Ready, ${meta.candidateName}!`
+    : includeReport
     ? (docxBuffer
         ? `Your Full Career GPS Report & Tailored ATS Resume Are Ready (${meta.scoreVal}/100)`
         : `Your Full Career GPS Report Is Unlocked, ${meta.candidateName}!`)
     : `Your Tailored ATS Resume Is Ready, ${meta.candidateName}!`
 
-  const reportSectionHtml = includeReport
+  const reportSectionHtml = prepDocOnly
+    ? `
+      <p style="margin:14px 0 18px;font-size:14px;color:#334155;">
+        Your personalized <strong>Interview Defense &amp; Prep Brief</strong> for <strong>${meta.targetRole}</strong> is attached below as a PDF, covering your highest-risk resume claims, newly calibrated metrics, probing interview questions, and official stack documentation.
+      </p>
+    `
+    : includeReport
     ? `
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:14px 0 18px;background-color:#F0FDF4;border:1px solid #BBF7D0;border-radius:10px;">
         <tr>
@@ -443,13 +452,21 @@ export async function sendCandidateUnlockedEmail({
   ].filter(Boolean).join(' &amp; ')
 
   const html = buildForestGreenShell({
-    badge: includeReport ? 'CRAFTURE CAREER GPS • FULL REPORT UNLOCKED' : 'CRAFTURE CAREER GPS • ATS RESUME',
+    badge: prepDocOnly
+      ? 'CRAFTURE CAREER GPS • INTERVIEW DEFENSE BRIEF'
+      : includeReport
+      ? 'CRAFTURE CAREER GPS • FULL REPORT UNLOCKED'
+      : 'CRAFTURE CAREER GPS • ATS RESUME',
     title: emailTitle,
     hasMascot: Boolean(mascotAtt),
     hasLogo: Boolean(logoAtt),
     bodyHtml: `
       <p style="margin:0 0 12px;font-size:15px;line-height:1.55;color:#0F172A;">
-        ${includeReport ? `Great news — your complete Career GPS diagnostic for <strong>${meta.targetRole}</strong> is now 100% unlocked.` : `Great news — your tailored ATS resume for <strong>${meta.targetRole}</strong> has been generated and is ready.`}
+        ${prepDocOnly
+          ? `Great news — your custom Interview Defense &amp; Prep Brief for <strong>${meta.targetRole}</strong> is ready.`
+          : includeReport
+          ? `Great news — your complete Career GPS diagnostic for <strong>${meta.targetRole}</strong> is now 100% unlocked.`
+          : `Great news — your tailored ATS resume for <strong>${meta.targetRole}</strong> has been generated and is ready.`}
       </p>
       ${reportSectionHtml}
       ${attachmentsText ? `<p style="margin:0;font-size:13px;color:#334155;">Attached: ${attachmentsText}.</p>` : ''}
@@ -492,7 +509,9 @@ export async function sendCandidateUnlockedEmail({
     })
   }
 
-  const emailSubject = includeReport
+  const emailSubject = prepDocOnly
+    ? `Your Interview Defense & Prep Brief Is Ready (${meta.targetRole})`
+    : includeReport
     ? (docxBuffer
         ? `Your Full Career GPS Report & Tailored ATS Resume Are Ready (${meta.scoreVal}/100)`
         : `Your Full Career GPS Report Is Ready (${meta.scoreVal}/100)`)

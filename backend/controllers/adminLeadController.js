@@ -1209,10 +1209,17 @@ export async function deliverFullReport(req, res) {
       return res.status(404).json({ success: false, message: 'Candidate not found.' })
     }
 
-    // 1. Unlock report immediately & stamp timestamps
+    const prepDocOnly = Boolean(req.body?.prepDocOnly)
+    const includeReport = !prepDocOnly && req.body?.includeReport !== false
+    const attachDocx = !prepDocOnly && req.body?.attachDocx !== false && req.body?.includeResume !== false
+    const includePrepDoc = prepDocOnly || Boolean(req.body?.includePrepDoc)
+
+    // 1. Unlock report immediately & stamp timestamps (skip unlocking if prepDocOnly === true)
     const now = new Date()
-    user.reportUnlocked = true
-    user.unlockedAt = user.unlockedAt || now
+    if (!prepDocOnly) {
+      user.reportUnlocked = true
+      user.unlockedAt = user.unlockedAt || now
+    }
     user.deliveredAt = now
     await user.save()
 
@@ -1223,10 +1230,6 @@ export async function deliverFullReport(req, res) {
       user.resumeJson?.candidate_name ||
       user.answers?.name ||
       user.email.split('@')[0]
-
-    const includeReport = req.body?.includeReport !== false
-    const attachDocx = req.body?.attachDocx !== false && req.body?.includeResume !== false
-    const includePrepDoc = Boolean(req.body?.includePrepDoc)
 
     // 2. Build tailored .docx resume on-demand (supports ?version=updated|original) ONLY when attachDocx === true
     const version = String(req.body?.version || req.query?.version || 'updated').toLowerCase()
@@ -1269,6 +1272,7 @@ export async function deliverFullReport(req, res) {
       prepDocBuffer,
       prepDocFilename,
       includeReport,
+      prepDocOnly,
     })
     const emailSent = Boolean(unlockMailRes.ok)
     const emailId = unlockMailRes.emailId || null
@@ -1301,7 +1305,8 @@ export async function deliverFullReport(req, res) {
       success: true,
       delivered: true,
       userId: user._id,
-      reportUnlocked: true,
+      reportUnlocked: Boolean(user.reportUnlocked),
+      prepDocOnly,
       unlockedAt: user.unlockedAt,
       deliveredAt: user.deliveredAt,
       reportUrl,
