@@ -4,7 +4,6 @@ import { Sun, Moon } from '@phosphor-icons/react'
 import useAppStore, { PHASES } from '../../store/useAppStore'
 import { STEPS, CHAPTERS } from '../../lib/assessmentSteps'
 import StepRenderer from './StepRenderer'
-import CraftureLivingCopilot from '../report/CraftureLivingCopilot'
 import brandLogo from '../../assets/images/crafture-logo.jpg'
 import { api } from '../../lib/api'
 import { trackAnalytics } from '../../lib/analytics'
@@ -241,9 +240,6 @@ export default function AssessmentShell() {
           </AnimatePresence>
         </div>
       </main>
-
-      {/* 3D Living Copilot Companion (Assessment Guidance Mode) */}
-      <CraftureLivingCopilot context="assessment" currentStep={currentStep} step={step} />
     </div>
   )
 }

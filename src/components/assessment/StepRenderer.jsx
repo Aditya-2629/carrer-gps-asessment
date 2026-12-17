@@ -350,7 +350,7 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
           }
           size={76}
           interactive={false}
-          className="shrink-0 hidden sm:flex"
+          className="shrink-0"
         />
       </motion.div>
       <div className="-mt-4 mb-5">
