@@ -30,6 +30,7 @@ export class OpenRouterProvider {
     signal = null,
     timeoutMs = 60000,
     requestId = null,
+    allowPaidFallback = false,
   } = {}) {
     const activeApiKey = (process.env.OPENROUTER_API_KEY || this.apiKey || this.config.apiKey || '').trim()
     if (!activeApiKey) {
@@ -40,8 +41,9 @@ export class OpenRouterProvider {
       })
     }
 
-    // Always use paid priority slug (strip :free to prevent hitting public throttled queue)
-    const targetModel = String(model || 'google/gemini-3.5-flash').replace(/:free$/, '')
+    // Preserve :free suffix by default so free models hit free tier first; only strip when allowPaidFallback is explicitly true
+    const rawModel = String(model || 'google/gemini-3.5-flash').trim()
+    const targetModel = allowPaidFallback ? rawModel.replace(/:free$/, '') : rawModel
 
     const payload = {
       model: targetModel,

@@ -39,6 +39,53 @@ function resolveStageName(run) {
  * - User error patterns (unverified OTP, missing LinkedIn, missing resume)
  * - Active fallback triggers (e.g. typesafe/jev-1.14 -> gemini-2.5, linkedin-jobs -> indeed)
  */
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000
+const toIstDateKey = (d) => new Date(new Date(d).getTime() + IST_OFFSET_MS).toISOString().slice(0, 10)
+const getStartOfTodayIst = () => {
+  const istNow = new Date(Date.now() + IST_OFFSET_MS)
+  istNow.setUTCHours(0, 0, 0, 0)
+  return new Date(istNow.getTime() - IST_OFFSET_MS)
+}
+const isMarketScrapeLog = (doc) => {
+  const s = String(doc?.stage || doc?.purpose || '').toUpperCase()
+  return s.includes('MARKET_JD_DYNAMIC_ANALYSIS')
+}
+const isApifyLog = (doc) => String(doc?.provider || '').toLowerCase() === 'apify'
+
+function computePhaseBottlenecks(users = []) {
+  const phases = {
+    phase1: 0, // Resume -> Screen
+    phase2: 0, // Screen -> Tech
+    phase3: 0, // Tech -> Final
+    phase4: 0, // Final -> Offer
+  }
+  for (const u of users) {
+    const r = u?.aiReport
+    if (!r) continue
+    const rawId = Number(
+      r?.phase?.id ??
+      r?.bottleneckStageId ??
+      r?.funnel_stages?.bottleneckStageId ??
+      0
+    )
+    if (rawId >= 1 && rawId <= 4) {
+      phases[`phase${rawId}`] += 1
+      continue
+    }
+    const pStr = String(r?.primary_bottleneck?.phase || r?.detectedPhase || r?.funnel_phase_90d || '').toLowerCase()
+    if (/phase\s*1|resume\s*->\s*screen|ats/i.test(pStr)) phases.phase1 += 1
+    else if (/phase\s*2|screen\s*->\s*tech/i.test(pStr)) phases.phase2 += 1
+    else if (/phase\s*3|tech\s*->\s*final/i.test(pStr)) phases.phase3 += 1
+    else if (/phase\s*4|final\s*->\s*offer/i.test(pStr)) phases.phase4 += 1
+  }
+  return [
+    { phaseId: 1, label: 'Phase 1: Resume -> Screen', count: phases.phase1 },
+    { phaseId: 2, label: 'Phase 2: Screen -> Tech', count: phases.phase2 },
+    { phaseId: 3, label: 'Phase 3: Tech -> Final', count: phases.phase3 },
+    { phaseId: 4, label: 'Phase 4: Final -> Offer', count: phases.phase4 },
+  ]
+}
+
 export async function getFallbackAndErrorAnalytics(req, res) {
   try {
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
@@ -251,19 +298,29 @@ export async function getLlmCallsAndQuotas(req, res) {
           }
         })
 
-    // Cost by model summary
+    // Cost by model summary (keyed by provider::model so openrouter vs groq is never ambiguous)
     const costByModel = {}
     const tokensByModel = {}
     let totalTokensBurned = 0
     let totalInputTokens = 0
     let totalOutputTokens = 0
+    let candidateReportCostUsd = 0
+    let marketScrapeCostUsd = 0
+    const candidateUserIds = new Set()
 
     detailedCalls.forEach((c) => {
-      costByModel[c.model] = (costByModel[c.model] || 0) + c.costUsd
-      tokensByModel[c.model] = (tokensByModel[c.model] || 0) + c.totalTokens
+      const key = `${c.provider || 'unknown'}::${c.model || 'unknown'}`
+      costByModel[key] = (costByModel[key] || 0) + c.costUsd
+      tokensByModel[key] = (tokensByModel[key] || 0) + c.totalTokens
       totalTokensBurned += c.totalTokens
       totalInputTokens += c.inputTokens
       totalOutputTokens += c.outputTokens
+      if (isMarketScrapeLog(c)) {
+        marketScrapeCostUsd += c.costUsd
+      } else if (!isApifyLog(c)) {
+        candidateReportCostUsd += c.costUsd
+        if (c.userId) candidateUserIds.add(String(c.userId))
+      }
     })
 
     // Latency distribution (0 when no latency data exists)
@@ -316,12 +373,60 @@ export async function getLlmCallsAndQuotas(req, res) {
       tokens: m.tokens || 0,
     }))
 
+    const [bucketAgg] = await LlmCallLog.aggregate([
+      {
+        $group: {
+          _id: null,
+          totalUsd: { $sum: { $ifNull: ['$costUsd', 0] } },
+          candidateUsd: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $ne: ['$provider', 'apify'] },
+                    { $ne: ['$stage', 'MARKET_JD_DYNAMIC_ANALYSIS'] },
+                  ],
+                },
+                { $ifNull: ['$costUsd', 0] },
+                0,
+              ],
+            },
+          },
+          marketUsd: {
+            $sum: {
+              $cond: [
+                { $eq: ['$stage', 'MARKET_JD_DYNAMIC_ANALYSIS'] },
+                { $ifNull: ['$costUsd', 0] },
+                0,
+              ],
+            },
+          },
+        },
+      },
+    ])
+    const aggCandidateUsd = Number((bucketAgg?.candidateUsd || candidateReportCostUsd).toFixed(5))
+    const aggMarketUsd = Number((bucketAgg?.marketUsd || marketScrapeCostUsd).toFixed(5))
+    const candidateCountAgg = await LlmCallLog.distinct('userId', {
+      userId: { $ne: null },
+      provider: { $ne: 'apify' },
+      stage: { $ne: 'MARKET_JD_DYNAMIC_ANALYSIS' },
+    })
+    const avgCandidateCostUsd = candidateCountAgg.length > 0
+      ? Number((aggCandidateUsd / candidateCountAgg.length).toFixed(5))
+      : 0
+
     return res.status(200).json({
       success: true,
       summary: {
         totalCallsLogged: detailedCalls.length,
         totalSpendUsd,
         totalSpendInr,
+        candidateReportCostUsd: aggCandidateUsd,
+        candidateReportCostInr: Number((aggCandidateUsd * rateInr).toFixed(2)),
+        avgCandidateCostUsd,
+        avgCandidateCostInr: Number((avgCandidateCostUsd * rateInr).toFixed(2)),
+        marketScrapeCostUsd: aggMarketUsd,
+        marketScrapeCostInr: Number((aggMarketUsd * rateInr).toFixed(2)),
         avgCostPerRunUsd,
         avgCostPerRunInr,
         totalTokensBurned,
@@ -342,13 +447,17 @@ export async function getLlmCallsAndQuotas(req, res) {
             tokens: m.tokens,
             percentageOfSpend: totalSpendUsd > 0 ? Math.round((m.costUsd / totalSpendUsd) * 100) : 0,
           }))
-        : Object.entries(costByModel).map(([model, usd]) => ({
-            model,
-            usd: Number(usd.toFixed(4)),
-            inr: Number((usd * DEFAULT_PRICING.usd_to_inr).toFixed(2)),
-            tokens: tokensByModel[model] || 0,
-            percentageOfSpend: totalSpendUsd > 0 ? Math.round((usd / totalSpendUsd) * 100) : 0,
-          })),
+        : Object.entries(costByModel).map(([key, usd]) => {
+            const [provider, model] = key.split('::')
+            return {
+              model,
+              provider,
+              usd: Number(usd.toFixed(4)),
+              inr: Number((usd * DEFAULT_PRICING.usd_to_inr).toFixed(2)),
+              tokens: tokensByModel[key] || 0,
+              percentageOfSpend: totalSpendUsd > 0 ? Math.round((usd / totalSpendUsd) * 100) : 0,
+            }
+          }),
       detailedCalls,
       keyPools: {
         apify: {
@@ -622,40 +731,74 @@ export async function getOpenRouterBalance(req, res) {
       }
     }
 
-    const now = new Date()
-    const startOfToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
-    const sevenDaysAgo = new Date(startOfToday.getTime() - 6 * 24 * 60 * 60 * 1000)
+    const startOfTodayIst = getStartOfTodayIst()
+    const sevenDaysAgoIst = new Date(startOfTodayIst.getTime() - 6 * 24 * 60 * 60 * 1000)
 
-    let recentRuns = []
+    let recentLogs = []
+    let allCandidateLogs = []
     if (mongoose.connection?.readyState === 1) {
       try {
-        recentRuns = await AgentRun.find({ createdAt: { $gte: sevenDaysAgo } })
-          .select('createdAt cost model')
-          .lean()
+        ;[recentLogs, allCandidateLogs] = await Promise.all([
+          LlmCallLog.find({ createdAt: { $gte: sevenDaysAgoIst } })
+            .select('createdAt costUsd costInr model provider stage userId promptTokens completionTokens')
+            .lean(),
+          LlmCallLog.aggregate([
+            {
+              $group: {
+                _id: null,
+                candidateUsd: {
+                  $sum: {
+                    $cond: [
+                      { $and: [{ $ne: ['$provider', 'apify'] }, { $ne: ['$stage', 'MARKET_JD_DYNAMIC_ANALYSIS'] }] },
+                      { $ifNull: ['$costUsd', 0] },
+                      0,
+                    ],
+                  },
+                },
+                marketUsd: {
+                  $sum: {
+                    $cond: [
+                      { $eq: ['$stage', 'MARKET_JD_DYNAMIC_ANALYSIS'] },
+                      { $ifNull: ['$costUsd', 0] },
+                      0,
+                    ],
+                  },
+                },
+              },
+            },
+          ]),
+        ])
       } catch (dbErr) {
-        console.warn('[openrouter-balance] AgentRun query skipped:', dbErr.message)
+        console.warn('[openrouter-balance] LlmCallLog query skipped:', dbErr.message)
       }
     }
 
     let todayUsd = 0
+    let todayCandidateUsd = 0
+    let todayMarketUsd = 0
     let runsToday = 0
     let inputTokensToday = 0
     let outputTokensToday = 0
     const byDate = new Map()
 
-    for (const r of recentRuns) {
-      const usd = computeRunUsd(r)
-      const dateKey = new Date(r.createdAt).toISOString().slice(0, 10)
-      const dayEntry = byDate.get(dateKey) || { date: dateKey, spendUsd: 0, runs: 0 }
+    for (const log of recentLogs) {
+      const usd = Number(log?.costUsd || 0)
+      const dateKey = toIstDateKey(log.createdAt)
+      const dayEntry = byDate.get(dateKey) || { date: dateKey, spendUsd: 0, costUsd: 0, candidateReportCostUsd: 0, marketScrapeCostUsd: 0, runs: 0 }
       dayEntry.spendUsd += usd
+      dayEntry.costUsd += usd
+      if (isMarketScrapeLog(log)) dayEntry.marketScrapeCostUsd += usd
+      else if (!isApifyLog(log)) dayEntry.candidateReportCostUsd += usd
       dayEntry.runs += 1
       byDate.set(dateKey, dayEntry)
 
-      if (new Date(r.createdAt) >= startOfToday) {
+      if (new Date(log.createdAt) >= startOfTodayIst) {
         todayUsd += usd
+        if (isMarketScrapeLog(log)) todayMarketUsd += usd
+        else if (!isApifyLog(log)) todayCandidateUsd += usd
         runsToday += 1
-        inputTokensToday += Number(r?.cost?.inputTokens || 0)
-        outputTokensToday += Number(r?.cost?.outputTokens || 0)
+        inputTokensToday += Number(log?.promptTokens || 0)
+        outputTokensToday += Number(log?.completionTokens || 0)
       }
     }
 
@@ -664,13 +807,18 @@ export async function getOpenRouterBalance(req, res) {
       .map((d) => ({
         date: d.date,
         spendUsd: Number(d.spendUsd.toFixed(5)),
+        costUsd: Number(d.costUsd.toFixed(5)),
+        costInr: Number((d.costUsd * rateInr).toFixed(2)),
+        candidateReportCostUsd: Number(d.candidateReportCostUsd.toFixed(5)),
+        marketScrapeCostUsd: Number(d.marketScrapeCostUsd.toFixed(5)),
         runs: d.runs,
       }))
 
     if (openrouter.remainingUsd !== null) {
       openrouter.remainingInr = Number((openrouter.remainingUsd * rateInr).toFixed(2))
     }
-    const liveTodayUsd = openrouter.usageDaily != null ? openrouter.usageDaily : todayUsd
+    const totalCandidateCostUsd = Number((allCandidateLogs?.[0]?.candidateUsd || 0).toFixed(5))
+    const totalMarketCostUsd = Number((allCandidateLogs?.[0]?.marketUsd || 0).toFixed(5))
     return res.status(200).json({
       success: true,
       ...openrouter,
@@ -680,11 +828,15 @@ export async function getOpenRouterBalance(req, res) {
       usdRateSource: fx.source,
       usdRateLastSyncedAt: fx.lastSyncedAt,
       dailySpend: {
-        todayUsd: Number(liveTodayUsd.toFixed(5)),
+        todayUsd: Number(todayUsd.toFixed(5)),
+        todayInr: Number((todayUsd * rateInr).toFixed(2)),
+        todayCandidateCostUsd: Number(todayCandidateUsd.toFixed(5)),
+        todayMarketCostUsd: Number(todayMarketUsd.toFixed(5)),
+        candidateReportCostUsd: totalCandidateCostUsd,
+        marketScrapeCostUsd: totalMarketCostUsd,
         weeklyUsd: openrouter.usageWeekly != null ? Number(openrouter.usageWeekly.toFixed(5)) : null,
         monthlyUsd: openrouter.usageMonthly != null ? Number(openrouter.usageMonthly.toFixed(5)) : null,
-        todayInr: Number((liveTodayUsd * rateInr).toFixed(2)),
-        source: openrouter.usageDaily != null ? 'openrouter_live' : 'db_runs',
+        source: 'llm_call_log',
         runsToday,
         inputTokensToday,
         outputTokensToday,
@@ -720,6 +872,8 @@ export async function getAnalyticsOverview(req, res) {
       usersWithReport,
       usersCallBooked,
       usersUnlocked,
+      dailyCostLogs,
+      reportUsersForBottleneck,
     ] = await Promise.all([
       VisitorSession.countDocuments({ lastHeartbeatAt: { $gte: fiveMinsAgo } }),
       VisitorSession.aggregate([
@@ -758,7 +912,56 @@ export async function getAnalyticsOverview(req, res) {
       User.countDocuments({ aiReport: { $ne: null } }),
       User.countDocuments({ callBooked: true }),
       User.countDocuments({ reportUnlocked: true }),
+      LlmCallLog.find({ createdAt: { $gte: new Date(Date.now() - 90 * 24 * 60 * 60 * 1000) } })
+        .select('createdAt costUsd costInr stage provider')
+        .lean(),
+      User.find({ aiReport: { $ne: null } })
+        .select('aiReport.phase aiReport.bottleneckStageId aiReport.funnel_stages.bottleneckStageId aiReport.primary_bottleneck.phase aiReport.detectedPhase aiReport.funnel_phase_90d')
+        .lean(),
     ])
+
+    const costByIstDate = new Map()
+    for (const log of dailyCostLogs || []) {
+      const dk = toIstDateKey(log.createdAt)
+      const cur = costByIstDate.get(dk) || { costUsd: 0, candidateReportCostUsd: 0, marketScrapeCostUsd: 0, llmCalls: 0 }
+      const usd = Number(log.costUsd || 0)
+      cur.costUsd += usd
+      if (isMarketScrapeLog(log)) cur.marketScrapeCostUsd += usd
+      else if (!isApifyLog(log)) cur.candidateReportCostUsd += usd
+      cur.llmCalls += 1
+      costByIstDate.set(dk, cur)
+    }
+
+    const mergedDailyMap = new Map()
+    for (const d of (dailyHistory || []).slice().reverse()) {
+      const dk = String(d.date || '').slice(0, 10)
+      if (!dk) continue
+      const c = costByIstDate.get(dk) || { costUsd: 0, candidateReportCostUsd: 0, marketScrapeCostUsd: 0, llmCalls: 0 }
+      const finalUsd = c.costUsd > 0 ? c.costUsd : Number(d.costUsd || 0)
+      mergedDailyMap.set(dk, {
+        ...d,
+        date: dk,
+        costUsd: Number(finalUsd.toFixed(5)),
+        spendUsd: Number(finalUsd.toFixed(5)),
+        candidateReportCostUsd: Number(c.candidateReportCostUsd.toFixed(5)),
+        marketScrapeCostUsd: Number(c.marketScrapeCostUsd.toFixed(5)),
+        llmCalls: c.llmCalls,
+      })
+    }
+    for (const [dk, c] of costByIstDate.entries()) {
+      if (!mergedDailyMap.has(dk)) {
+        mergedDailyMap.set(dk, {
+          date: dk,
+          costUsd: Number(c.costUsd.toFixed(5)),
+          spendUsd: Number(c.costUsd.toFixed(5)),
+          candidateReportCostUsd: Number(c.candidateReportCostUsd.toFixed(5)),
+          marketScrapeCostUsd: Number(c.marketScrapeCostUsd.toFixed(5)),
+          llmCalls: c.llmCalls,
+        })
+      }
+    }
+    const mergedDailyHistory = Array.from(mergedDailyMap.values()).sort((a, b) => a.date.localeCompare(b.date))
+    const phaseBottlenecks = computePhaseBottlenecks(reportUsersForBottleneck)
 
     const funnelUnlocked = usersUnlocked
     const funnelCallBooked = Math.max(usersCallBooked, funnelUnlocked)
@@ -795,7 +998,8 @@ export async function getAnalyticsOverview(req, res) {
       funnel,
       stepFunnel,
       deviceBreakdown,
-      dailyHistory: dailyHistory.reverse(),
+      dailyHistory: mergedDailyHistory,
+      phaseBottlenecks,
       abandonedLeads: abandonedLeads.map((s) => ({
         sessionId: s.sessionId,
         currentPhase: s.currentPhase,

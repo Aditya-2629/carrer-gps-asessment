@@ -449,6 +449,7 @@ export async function getLeadStats(_req, res) {
       placed: 0,
     }
 
+    const phaseCounts = { 1: 0, 2: 0, 3: 0, 4: 0 }
     computed.forEach((lead) => {
       if (lead.leadTier === 'COACHING_HOT') coachingHotLeads++
       if (lead.leadTier === 'RECRUITER_READY') recruiterReadyLeads++
@@ -460,7 +461,20 @@ export async function getLeadStats(_req, res) {
       } else {
         stages.new++
       }
+
+      const pStr = String(lead.detectedPhase || lead.bottleneckPhase || '')
+      if (/phase\s*1|resume\s*->\s*screen|ats/i.test(pStr)) phaseCounts[1]++
+      else if (/phase\s*2|screen\s*->\s*tech/i.test(pStr)) phaseCounts[2]++
+      else if (/phase\s*3|tech\s*->\s*final/i.test(pStr)) phaseCounts[3]++
+      else if (/phase\s*4|final\s*->\s*offer/i.test(pStr)) phaseCounts[4]++
     })
+
+    const phaseBottlenecks = [
+      { phaseId: 1, label: 'Phase 1: Resume -> Screen', count: phaseCounts[1] },
+      { phaseId: 2, label: 'Phase 2: Screen -> Tech', count: phaseCounts[2] },
+      { phaseId: 3, label: 'Phase 3: Tech -> Final', count: phaseCounts[3] },
+      { phaseId: 4, label: 'Phase 4: Final -> Offer', count: phaseCounts[4] },
+    ]
 
     const totalLeads = computed.length
     const avgIntentScore = totalLeads > 0 ? Math.round(totalIntent / totalLeads) : 0
@@ -473,6 +487,7 @@ export async function getLeadStats(_req, res) {
       coachingHotLeads,
       recruiterReadyLeads,
       stages,
+      phaseBottlenecks,
       avgIntentScore,
       conversionRate,
     })
