@@ -50,6 +50,23 @@ const DEFAULT_BANNED_SLOP =
   /\b(spearheaded|leveraged|synerg(y|istic)|cutting-edge|results-driven|passionate|pivotal|instrumental|testament to|proven track record|delved|seamlessly integrated)\b/i
 
 function textOf(diagnosis) {
+  // EVERY text field is judged. Checking only bottleneck/cause fields let
+  // invented claims hide in unknowns / firstTest / confidenceReason /
+  // whyLessLikely / whatWouldConfirm / playbookFit.note.
+  if (!diagnosis || typeof diagnosis !== 'object') return ''
+  const parts = []
+  const walk = (v) => {
+    if (typeof v === 'string') parts.push(v)
+    else if (Array.isArray(v)) v.forEach(walk)
+    else if (v && typeof v === 'object') Object.values(v).forEach(walk)
+  }
+  walk(diagnosis)
+  return parts.join(' ')
+}
+
+function coreTextOf(diagnosis) {
+  // Bottleneck + causes only: used for the swap test, which must measure
+  // whether the DIAGNOSIS itself is candidate-specific, not boilerplate.
   if (!diagnosis || typeof diagnosis !== 'object') return ''
   return [
     diagnosis.bottleneck?.title,
@@ -79,21 +96,27 @@ export function judgeDiagnosis({ diagnosis, dossier, playbookReference = [], ban
   }
 
   // 2. Evidence grounding
-  const validIds = new Set((dossier?.evidence || []).map((e) => e.id))
+  const evidenceById = new Map((dossier?.evidence || []).map((e) => [e.id, e]))
+  const validIds = new Set(evidenceById.keys())
   const primaryRefs = Array.isArray(d.primaryCause?.evidenceRefs) ? d.primaryCause.evidenceRefs : []
   const altRefs = Array.isArray(d.alternativeCause?.evidenceRefs) ? d.alternativeCause.evidenceRefs : []
   for (const ref of [...primaryRefs, ...altRefs]) {
     if (!validIds.has(ref)) flags.push(`Evidence ref ${ref} does not exist in the dossier.`)
   }
-  if (primaryRefs.filter((r) => validIds.has(r)).length < 2) {
-    flags.push('Primary cause must cite at least two dossier evidence items.')
+  // Unique refs from at least two different sources: E1,E1 (or two funnel
+  // numbers) is one observation dressed as corroboration.
+  const uniquePrimaryRefs = [...new Set(primaryRefs.filter((r) => validIds.has(r)))]
+  const primarySources = new Set(uniquePrimaryRefs.map((r) => evidenceById.get(r)?.source))
+  if (uniquePrimaryRefs.length < 2 || primarySources.size < 2) {
+    flags.push('Primary cause must cite at least two unique dossier evidence items from at least two different sources.')
   }
   if (altRefs.filter((r) => validIds.has(r)).length < 1) {
     flags.push('Alternative cause must cite at least one dossier evidence item.')
   }
 
   const text = textOf(d)
-  const lower = text.toLowerCase()
+  const coreText = coreTextOf(d)
+  const lower = coreText.toLowerCase()
 
   // 3. Number grounding (bottleneck/cause text only; firstTest timeframe exempt)
   const allowedNumbers = dossierNumbers(dossier)
@@ -107,7 +130,10 @@ export function judgeDiagnosis({ diagnosis, dossier, playbookReference = [], ban
 
   // 4. Swap test: candidate-specific tokens
   const tokens = dossierSpecificTokens(dossier)
-  const touched = [...tokens].filter((t) => lower.includes(t))
+  const touched = [...tokens].filter((t) => {
+    const escaped = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return new RegExp(`\\b${escaped}\\b`, 'i').test(coreText)
+  })
   if (touched.length < 2) {
     flags.push(
       'Diagnosis is generic: it touches fewer than two candidate-specific details (role, visa, missing skills, channels, past titles). ' +
@@ -134,7 +160,16 @@ export function judgeDiagnosis({ diagnosis, dossier, playbookReference = [], ban
 
   // 7. Missing-data discipline
   if (dossier?.linkedin?.dataAvailable === false && /\blinkedin\b/i.test(text)) {
-    flags.push('LinkedIn data does not exist for this candidate, but the diagnosis mentions LinkedIn. Remove every LinkedIn claim.')
+    // Honest absence statements are allowed ("LinkedIn not provided",
+    // "no LinkedIn data"); findings/scores about the profile are not.
+    const absenceMarkers = /\b(not provided|not available|no profile|no data|unavailable|missing|never saw|not accessed|could not be accessed|no linkedin|without linkedin)\b/i
+    const withoutAbsence = text
+      .split(/(?<=[.!?])\s+|\n+/)
+      .filter((sentence) => !absenceMarkers.test(sentence))
+      .join(' ')
+    if (/\blinkedin\b/i.test(withoutAbsence)) {
+      flags.push('LinkedIn data does not exist for this candidate, but the diagnosis makes a LinkedIn claim. Only an honest not-provided statement is allowed.')
+    }
   }
   if (dossier?.resume?.dataAvailable === false && /\bresume (score|shows|bullets)\b/i.test(text)) {
     flags.push('Resume agent data does not exist, but the diagnosis makes resume findings. Remove them.')

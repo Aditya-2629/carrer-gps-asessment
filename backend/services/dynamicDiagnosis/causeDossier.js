@@ -19,7 +19,8 @@
 
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g
 const URL_RE = /\b(?:https?:\/\/|www\.)[^\s)]+/gi
-const LINKEDIN_RE = /\blinkedin\.com\/in\/[^\s)]+/gi
+const LINKEDIN_RE = /\blinkedin\.com\/[^\s)]+/gi
+const DOMAIN_PATH_RE = /\b[a-z0-9-]+\.(?:com|io|dev|me|in|co|net|org|ai)\/[^\s)]+/gi
 // Phone-like sequences: 7+ digits with separators / country code.
 const PHONE_RE = /(?:\+?\d[\s().-]?){7,}\d/g
 
@@ -29,6 +30,7 @@ export function redactPiiText(text, knownName = '') {
   out = out.replace(EMAIL_RE, '[email redacted]')
   out = out.replace(LINKEDIN_RE, '[profile url redacted]')
   out = out.replace(URL_RE, '[url redacted]')
+  out = out.replace(DOMAIN_PATH_RE, '[url redacted]')
   out = out.replace(PHONE_RE, (m) => (m.replace(/\D/g, '').length >= 7 ? '[phone redacted]' : m))
   const name = String(knownName || '').trim()
   if (name.length >= 3) {
@@ -36,9 +38,14 @@ export function redactPiiText(text, knownName = '') {
     out = out.replace(new RegExp(escaped, 'gi'), '[candidate]')
     // Also redact individual name parts (first/last) when distinctive.
     for (const part of name.split(/\s+/)) {
-      if (part.length >= 4) {
+      if (part.length >= 3) {
         const p = part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
         out = out.replace(new RegExp(`\\b${p}\\b`, 'gi'), '[candidate]')
+      } else if (part.length === 2) {
+        // Short name parts (Jo, Al, Ed): case-sensitive so common
+        // lowercase words survive.
+        const p = part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        out = out.replace(new RegExp(`\\b${p}\\b`, 'g'), '[candidate]')
       }
     }
   }
@@ -63,13 +70,21 @@ function toNumberOrNull(v) {
   return m ? Number(m[0]) : null
 }
 
-function stringList(v, max = 20) {
+function stringList(v, max = 20, redactFn = null) {
   if (!Array.isArray(v)) return []
   return v
     .map((x) => (typeof x === 'string' ? x : x?.name || x?.skill || x?.keyword || ''))
     .map((x) => String(x).trim())
     .filter(Boolean)
+    .map((x) => (redactFn ? redactFn(x, 80) : x.slice(0, 80)))
+    .filter(Boolean)
     .slice(0, max)
+}
+
+function stringListOrNull(v, max = 20, redactFn = null) {
+  // Preserve null-vs-empty: "analysis did not run" is not "zero found".
+  if (!Array.isArray(v)) return null
+  return stringList(v, max, redactFn)
 }
 
 const ANSWER_KEYS = [
@@ -113,6 +128,10 @@ export function buildCauseDossier(input = {}) {
     answers?.name ||
     resumeAgent?.candidateSnapshot?.name ||
     resumeJson?.candidate?.name ||
+    resumeJson?.candidate_name ||
+    resumeJson?.candidateName ||
+    linkedinAgent?.fullName ||
+    linkedinAgent?.name ||
     ''
   const redact = (t, max) => clip(redactPiiText(t, knownName), max)
 
@@ -157,7 +176,8 @@ export function buildCauseDossier(input = {}) {
     ) || null,
     searchMethods: stringList(
       Array.isArray(answers?.searchMethods) ? answers.searchMethods : answers?.searchMethods ? [answers.searchMethods] : [],
-      10
+      10,
+      redact
     ),
   }
   const rates = {}
@@ -197,7 +217,7 @@ export function buildCauseDossier(input = {}) {
     score: typeof resumeScore === 'number' ? resumeScore : null,
     targetRole: redact(resumeAgent?.candidateSnapshot?.targetRole || '', 120) || null,
     experienceLevel: redact(resumeAgent?.candidateSnapshot?.experienceLevel || '', 80) || null,
-    coreSkills: stringList(resumeAgent?.candidateSnapshot?.coreSkills, 20),
+    coreSkills: stringList(resumeAgent?.candidateSnapshot?.coreSkills, 20, redact),
     issues: (Array.isArray(resumeAgent?.issues) ? resumeAgent.issues : [])
       .slice(0, 8)
       .map((i) => ({
@@ -209,9 +229,9 @@ export function buildCauseDossier(input = {}) {
       .filter((i) => i.title),
     keywordAlignment: ka
       ? {
-          provenInExperience: stringList(ka.matchedInExperience || ka.evidencedInWork, 25),
-          missingFromResume: stringList(ka.missingFromResume || ka.missingMarketSkillsRanked, 25),
-          skillsOnlyUnverified: stringList(ka.skillsOnlyUnverified, 25),
+          provenInExperience: stringListOrNull(ka.matchedInExperience || ka.evidencedInWork, 25, redact),
+          missingFromResume: stringListOrNull(ka.missingFromResume || ka.missingMarketSkillsRanked, 25, redact),
+          skillsOnlyUnverified: stringListOrNull(ka.skillsOnlyUnverified, 25, redact),
           marketMatchPct: typeof ka.marketMatchPct === 'number' ? ka.marketMatchPct : null,
         }
       : null,
@@ -258,7 +278,9 @@ export function buildCauseDossier(input = {}) {
 
   // ── LinkedIn (explicit unavailable state — never invented) ────────────
   const linkedinAvailable =
-    linkedinAgent?.dataAvailable === true && typeof linkedinAgent?.score === 'number'
+    linkedinAgent?.dataAvailable === true &&
+    linkedinAgent?.inferredFromResume !== true &&
+    typeof linkedinAgent?.score === 'number'
   const linkedin = linkedinAvailable
     ? {
         dataAvailable: true,
@@ -272,14 +294,17 @@ export function buildCauseDossier(input = {}) {
             detail: redact(i?.detail || i?.diagnosis || i?.whyItMatters || '', 300),
           }))
           .filter((i) => i.title),
-        discrepancies: (Array.isArray(linkedinAgent.discrepancies) ? linkedinAgent.discrepancies : [])
-          .slice(0, 6)
-          .map((d) => ({
-            title: redact(d?.title || d?.type || '', 160),
-            severity: String(d?.severity || '').toLowerCase() || null,
-            detail: redact(d?.detail || '', 300),
-          }))
-          .filter((d) => d.title),
+        // null = cross-check did not run; [] = ran, none found. Distinct.
+        discrepancies: Array.isArray(linkedinAgent.discrepancies)
+          ? linkedinAgent.discrepancies
+              .slice(0, 6)
+              .map((d) => ({
+                title: redact(d?.title || d?.type || '', 160),
+                severity: String(d?.severity || '').toLowerCase() || null,
+                detail: redact(d?.detail || '', 300),
+              }))
+              .filter((d) => d.title)
+          : null,
         consistencyTier: redact(
           typeof linkedinAgent.consistencyTier === 'string' ? linkedinAgent.consistencyTier : '',
           80
@@ -287,7 +312,9 @@ export function buildCauseDossier(input = {}) {
       }
     : {
         dataAvailable: false,
-        reason: linkedinAgent?.reason === 'scrape_failed' ? 'scrape_failed' : 'not_provided',
+        reason: linkedinAgent?.inferredFromResume === true
+          ? 'inferred_from_resume'
+          : linkedinAgent?.reason === 'scrape_failed' ? 'scrape_failed' : 'not_provided',
         note: 'No LinkedIn data exists for this candidate. Do not make any LinkedIn finding, score or consistency claim.',
       }
   if (linkedinAvailable) {

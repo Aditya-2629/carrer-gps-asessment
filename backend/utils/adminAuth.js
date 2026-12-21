@@ -63,12 +63,31 @@ export function verifyAdminToken(token) {
   const [body, sig] = token.split('.')
   if (!body || !sig) return { valid: false }
 
-  const expected = sign(body)
+  let expected
+  try {
+    expected = sign(body)
+  } catch (_e) {
+    // Fail safe: no admin secret configured => no token is an admin token.
+    return { valid: false }
+  }
   if (!timingSafeEqual(sig, expected)) return { valid: false }
 
   try {
     const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'))
     if (!payload.exp || payload.exp < Date.now()) return { valid: false }
+    // Role AND email must match the admin identity. A candidate session
+    // token (role 'user', or no role) must never pass as admin, even if
+    // both token types were ever signed with the same secret.
+    if (payload.role !== 'admin') return { valid: false }
+    let adminEmail
+    try {
+      adminEmail = getAdminEmail()
+    } catch (_e) {
+      return { valid: false }
+    }
+    if (!timingSafeEqual(String(payload.email || '').toLowerCase(), adminEmail)) {
+      return { valid: false }
+    }
     return { valid: true, email: payload.email }
   } catch (_e) {
     return { valid: false }

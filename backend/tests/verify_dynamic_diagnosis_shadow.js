@@ -52,9 +52,9 @@ check('getReport resolves non-admin strictly by session userId (no email IDOR)',
 check('downloadAtsResumeDocx resolves non-admin strictly by session userId',
   controller.includes('const rawEmail = isAdmin ? (req.query?.email || req.body?.email) : null'))
 check('public report + PDF require share token / owner / admin authorization',
-  (controller.match(/isAuthorizedReportRequest\(req, user\)/g) || []).length === 2)
-check('share token never returned in report payload',
-  (controller.match(/delete user\.reportShareToken/g) || []).length === 2)
+  (controller.match(/isAuthorizedReportRequest\(req, user\)/g) || []).length >= 2)
+check('share token/hash never returned in report payload',
+  (controller.match(/delete user\.reportShareTokenHash/g) || []).length === 2)
 
 const assessmentAgent = read('backend/agents/assessment/assessmentAgent.js')
 check('no silent default resume score 68 / LinkedIn score 65 in scoring',

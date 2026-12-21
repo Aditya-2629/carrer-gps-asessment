@@ -180,13 +180,15 @@ export default function FinalNextAction({
               {(() => {
                 const rawScore =
                   healthScore ??
-                  reportData?.career_health_score ??
+                  (typeof reportData?.career_health_score === 'object'
+                    ? reportData.career_health_score?.overall
+                    : reportData?.career_health_score) ??
                   reportData?.overallScore ??
-                  72
+                  null
                 const cleanWa = String(
                   whatsappNumber || reportData?.whatsappCtaNumber || ''
                 ).replace(/\D/g, '')
-                const waMessage = `Hi Crafture team, I'm ${candidateName} targeting ${targetRole} (Career Health Score: ${rawScore}/100) and would like to unlock my complete Career GPS Report.`
+                const waMessage = `Hi Crafture team, I'm ${candidateName} targeting ${targetRole}${rawScore == null ? '' : ` (Career Health Score: ${rawScore}/100)`} and would like to unlock my complete Career GPS Report.`
                 const waHref = cleanWa
                   ? `https://wa.me/${cleanWa}?text=${encodeURIComponent(waMessage)}`
                   : `https://wa.me/?text=${encodeURIComponent(waMessage)}`

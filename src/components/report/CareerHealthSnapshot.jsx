@@ -45,10 +45,15 @@ export default function CareerHealthSnapshot({ reportData, onNavigateSection }) 
     reportData?.user_answers?.linkedinUrl ||
     reportData?.user_answers?.['linkedin-url'] ||
     reportData?.linkedin_json?.url ||
-    reportData?.linkedin_agent?.url ||
-    reportData?.linkedin_agent?.inferredFromResume
+    reportData?.linkedin_agent?.url
   )
-  const isLinkedInUnlinked = !hasUserLi && (!reportData?.linkedin_agent || reportData?.linkedin_agent?.dataAvailable === false)
+  // Unavailable whenever we have no real profile data — including the
+  // scrape-failed case (URL given, dataAvailable:false) and inferred data.
+  const isLinkedInUnlinked =
+    reportData?.linkedin_agent?.dataAvailable === false ||
+    reportData?.linkedin_agent?.inferredFromResume === true ||
+    computedScores?.linkedin?.dataAvailable === false ||
+    (!hasUserLi && !reportData?.linkedin_agent)
 
   const rawTier = isLinkedInUnlinked
     ? 'Unverified (Unlinked)'
@@ -56,9 +61,9 @@ export default function CareerHealthSnapshot({ reportData, onNavigateSection }) 
        reportData?.assessment_agent?.scores?.linkedin?.consistencyTier ||
        reportData?.gps_scores?.linkedin?.consistencyTier ||
        computedScores?.linkedin?.consistencyTier ||
-       'Strong Match')
+       'Unverified')
 
-  const consistencyTier = typeof rawTier === 'object' ? (rawTier?.badge || rawTier?.tier || 'Strong Match') : String(rawTier || 'Strong Match')
+  const consistencyTier = typeof rawTier === 'object' ? (rawTier?.badge || rawTier?.tier || 'Unverified') : String(rawTier || 'Unverified')
 
   const linkedinArea = computedScores?.linkedin || {
     points: Math.round(((reportData?.linkedin_agent?.score || 0) / 100) * 15),

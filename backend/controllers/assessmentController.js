@@ -1306,8 +1306,14 @@ export const getTeaserConfig = async (req, res) => {
     const userId = req.query?.userId
     let reportUnlocked = false
     if (userId && mongoose.Types.ObjectId.isValid(userId)) {
-      const user = await User.findById(userId).select('reportUnlocked').lean()
-      reportUnlocked = Boolean(user?.reportUnlocked)
+      const user = await User.findById(userId)
+        .select('reportUnlocked reportShareToken reportShareTokenHash reportShareTokenExpiresAt')
+        .lean()
+      // Only reveal another candidate's unlock state to a requester who is
+      // authorized for that report (share token / owner session / admin).
+      if (user && isAuthorizedReportRequest(req, user)) {
+        reportUnlocked = Boolean(user.reportUnlocked)
+      }
     }
     return res.status(200).json({
       teaserModeEnabled: Boolean(settings.teaserModeEnabled),
@@ -1335,23 +1341,24 @@ export const getPublicReportById = async (req, res) => {
   try {
     const [user, settings] = await Promise.all([
       User.findById(id)
-        .select('name targetRole answers aiReport reportUnlocked resumeJson reportShareToken')
+        .select('name targetRole answers aiReport reportUnlocked resumeJson reportShareToken reportShareTokenHash reportShareTokenExpiresAt')
         .lean(),
       getGlobalSettings().catch(() => ({ teaserModeEnabled: false, teaserVisiblePercent: 50 })),
     ])
 
-    if (!user || !user.aiReport) {
-      return res.status(404).json({ success: false, message: 'Report not found or expired.' })
-    }
-
-    // Authorization: the user id in the URL is NOT a credential. Require the
-    // unguessable share token from the delivered link (?t=...), the owner's
-    // own session token, or an admin token. Without this, anyone holding
-    // another candidate's id could read their full report.
-    if (!isAuthorizedReportRequest(req, user)) {
+    // Authorization BEFORE existence: the user id in the URL is NOT a
+    // credential, and an unauthorized probe must not learn whether a
+    // report exists for that id. Require the unguessable share token from
+    // the delivered link (?t=...), the owner's session, or an admin token.
+    if (!user || !isAuthorizedReportRequest(req, user)) {
       return res.status(403).json({ success: false, message: 'This report link is invalid or has expired. Please use the link sent to your email, or log in to view your report.' })
     }
+    if (!user.aiReport) {
+      return res.status(404).json({ success: false, message: 'Report not found or expired.' })
+    }
     delete user.reportShareToken
+    delete user.reportShareTokenHash
+    delete user.reportShareTokenExpiresAt
 
     const candidateName =
       user.name ||
@@ -1439,21 +1446,21 @@ export const getPublicReportPdfById = async (req, res) => {
   try {
     const [user, settings] = await Promise.all([
       User.findById(id)
-        .select('name targetRole answers aiReport reportUnlocked resumeJson reportShareToken')
+        .select('name targetRole answers aiReport reportUnlocked resumeJson reportShareToken reportShareTokenHash reportShareTokenExpiresAt')
         .lean(),
       getGlobalSettings().catch(() => ({ teaserModeEnabled: false })),
     ])
 
-    if (!user || !user.aiReport) {
-      return res.status(404).json({ success: false, message: 'Report not found or expired.' })
-    }
-
-    // Same authorization as the JSON report endpoint: share token (?t=...),
-    // owner session, or admin. The id alone must never unlock a PDF.
-    if (!isAuthorizedReportRequest(req, user)) {
+    // Same authorization-before-existence rule as the JSON endpoint.
+    if (!user || !isAuthorizedReportRequest(req, user)) {
       return res.status(403).json({ success: false, message: 'This report link is invalid or has expired. Please use the link sent to your email, or log in to view your report.' })
     }
+    if (!user.aiReport) {
+      return res.status(404).json({ success: false, message: 'Report not found or expired.' })
+    }
     delete user.reportShareToken
+    delete user.reportShareTokenHash
+    delete user.reportShareTokenExpiresAt
 
     const candidateName =
       user.name ||

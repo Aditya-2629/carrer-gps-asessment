@@ -197,6 +197,7 @@ export function computeCareerGpsScore({
   // is invented LinkedIn data for a profile we never saw.
   const linkedinDataAvailable =
     linkedinAgent?.dataAvailable !== false &&
+    linkedinAgent?.inferredFromResume !== true &&
     typeof linkedinAgent?.score === 'number' &&
     Number.isFinite(linkedinAgent.score)
   const liScore100 = linkedinDataAvailable ? linkedinAgent.score : 0
@@ -318,13 +319,28 @@ export function computeCareerGpsScore({
   ]
   const careerReadinessEarned = Math.min(5, Math.round(careerReadinessChecks.reduce((a, c) => a + c.points, 0)))
 
-  // Total GPS Score out of 100 (Exact sum of the 4 balanced pillars)
-  const gps_score = Math.min(100, Math.max(0,
-    resumeEarned + liEarned + outreachEarned + interviewEarned
-  ))
+  // Total GPS Score: renormalized over AVAILABLE pillars only. A missing
+  // LinkedIn profile is missing data, not a zero — treating it as zero
+  // capped perfect candidates at 75/B. Coverage travels with the score so
+  // the UI can label partial scores honestly.
+  const pillarAvailability = [
+    { id: 'resume', earned: resumeEarned, available: resumeDataAvailable },
+    { id: 'linkedin', earned: liEarned, available: linkedinDataAvailable },
+    { id: 'outreach', earned: outreachEarned, available: true },
+    { id: 'interviews', earned: interviewEarned, available: true },
+  ]
+  const availablePillars = pillarAvailability.filter((p) => p.available)
+  const availableMax = availablePillars.length * 25
+  const earnedTotal = availablePillars.reduce((a, p) => a + p.earned, 0)
+  const gps_score = availableMax > 0
+    ? Math.min(100, Math.max(0, Math.round((earnedTotal / availableMax) * 100)))
+    : null
+  const scoreCoverage = availablePillars.length / 4
+  const isPartialScore = availablePillars.length < 4
+  const unavailablePillars = pillarAvailability.filter((p) => !p.available).map((p) => p.id)
 
-  const grade = gps_score >= 85 ? 'A' : gps_score >= 70 ? 'B' : gps_score >= 55 ? 'C' : 'D'
-  const gradeLabel = gps_score >= 85 ? 'Excellent' : gps_score >= 70 ? 'Good' : gps_score >= 55 ? 'Needs Optimization' : 'Critical Focus Required'
+  const grade = gps_score == null ? null : gps_score >= 85 ? 'A' : gps_score >= 70 ? 'B' : gps_score >= 55 ? 'C' : 'D'
+  const gradeLabel = gps_score == null ? 'Insufficient Data' : gps_score >= 85 ? 'Excellent' : gps_score >= 70 ? 'Good' : gps_score >= 55 ? 'Needs Optimization' : 'Critical Focus Required'
 
   // Four Balanced Pillars (25% Each)
   const four_pillars = {
@@ -364,6 +380,9 @@ export function computeCareerGpsScore({
 
   return {
     gps_score,
+    scoreCoverage,
+    isPartialScore,
+    unavailablePillars,
     grade,
     gradeLabel,
     four_pillars,
@@ -371,7 +390,7 @@ export function computeCareerGpsScore({
       resume: {
         points: resumeEarned,
         maxPoints: 25,
-        percentage: resumeDataAvailable ? Math.round((resumeEarned / 25) * 100) : 0,
+        percentage: resumeDataAvailable ? Math.round((resumeEarned / 25) * 100) : null,
         dataAvailable: resumeDataAvailable,
         title: 'Resume & Career Documents',
         checks: resumeChecks,
@@ -379,7 +398,7 @@ export function computeCareerGpsScore({
       linkedin: {
         points: Math.round((liEarned / 25) * 15),
         maxPoints: 15,
-        percentage: linkedinDataAvailable ? Math.round((liEarned / 25) * 100) : 0,
+        percentage: linkedinDataAvailable ? Math.round((liEarned / 25) * 100) : null,
         dataAvailable: linkedinDataAvailable,
         title: 'LinkedIn & Professional Brand',
         consistencyTier: linkedinDataAvailable ? consistencyClassifier.tier : 'Unverified (Unlinked)',

@@ -3,7 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import nodemailer from 'nodemailer'
 import { redactReportForTeaser } from './teaserRedactor.js'
-import { buildReportShareUrl } from './reportShareToken.js'
+import { buildReportShareUrl, ensureReportShareToken } from './reportShareToken.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ASSETS_DIR = path.resolve(__dirname, '../assets')
@@ -122,10 +122,14 @@ export function resolvePublicFrontendUrl() {
   return envUrl.replace(/\/+$/, '')
 }
 
-function extractReportMeta(user, aiReport, settings = {}) {
+async function extractReportMeta(user, aiReport, settings = {}) {
   const frontendBase = resolvePublicFrontendUrl()
   // Tokenized share link: /report/<id>?t=<shareToken>. The id alone no
   // longer authorizes reading a report (see utils/reportShareToken.js).
+  // Rotate+persist the share token so the emailed link actually validates
+  // (hash-only storage means the plaintext cannot be recovered later).
+  // Throws on persistence failure rather than emailing a dead link.
+  await ensureReportShareToken(user)
   const reportUrl = buildReportShareUrl(frontendBase, user)
   const candidateName =
     user.resumeJson?.candidate?.name ||
@@ -273,7 +277,7 @@ export async function sendOtpEmail(email, otp) {
  */
 export async function sendCandidatePreviewEmail({ user, aiReport, settings = {} }) {
   if (!user?.email) return { ok: false, error: 'Missing candidate email' }
-  const meta = extractReportMeta(user, aiReport, settings)
+  const meta = await extractReportMeta(user, aiReport, settings)
   const mascotAtt = getMascotCidAttachment('clipboard')
   const logoAtt = getCraftureLogoCidAttachment()
 
@@ -381,7 +385,7 @@ export async function sendCandidateUnlockedEmail({
   prepDocOnly = false,
 }) {
   if (!user?.email) return { ok: false, error: 'Candidate has no email address on file.' }
-  const meta = extractReportMeta(user, aiReport, settings)
+  const meta = await extractReportMeta(user, aiReport, settings)
   const mascotAtt = getMascotCidAttachment('thumbsup')
   const logoAtt = getCraftureLogoCidAttachment()
 

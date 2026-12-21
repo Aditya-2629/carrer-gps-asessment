@@ -15,14 +15,21 @@
  *    explicit unknowns, a falsifiable first test.
  */
 
-export function summarizePlaybookReference(matchedSituations = [], max = 4) {
+import { redactPiiText } from './causeDossier.js'
+
+export function summarizePlaybookReference(matchedSituations = [], max = 4, knownName = '') {
+  // ID + trigger + phase ONLY. Matched situations in the live report have
+  // already been token-interpolated with invented defaults (fallback tech
+  // stacks, call/application counts, real company/project names) — sending
+  // rootCause/actionableFix verbatim would smuggle fabricated candidate
+  // facts past dossier redaction. The trigger describes the pattern; the
+  // diagnosis must still prove fit from dossier evidence.
   return (Array.isArray(matchedSituations) ? matchedSituations : [])
     .slice(0, max)
     .map((s) => ({
       id: s.id,
-      trigger: s.trigger || '',
-      rootCausePattern: s.rootCause || '',
-      fixPattern: s.actionableFix || '',
+      trigger: redactPiiText(s.trigger || '', knownName).slice(0, 240),
+      phase: s.phase || null,
     }))
     .filter((s) => s.id)
 }
@@ -37,7 +44,7 @@ HARD RULES:
 4. PLAYBOOK IS A REFERENCE LIBRARY, NOT A SCRIPT. The playbook situations below are real-market patterns that MIGHT fit. Use one only when dossier evidence fits its trigger. If none fit, say so and diagnose from evidence alone. Never force the candidate into a situation, and never copy playbook wording as if it were this candidate's facts. Generic advice that would not work in the real market (for example "apply more" to someone already applying heavily with a sponsorship filter problem, or "network more" with no specific mechanism) is a failure.
 5. ONE BOTTLENECK, ONE PRIMARY CAUSE. Also give the strongest alternative cause and what evidence would confirm it. Do not list five equal problems.
 6. CALIBRATED CONFIDENCE. Use high only when multiple independent evidence items point the same way and sample sizes are meaningful. Small funnel numbers mean low or medium confidence, and you must say what is unknown.
-7. NO PREDICTIONS. Never predict hiring, callbacks, offers, timelines to a job, or success percentages. No guarantees. A score in the dossier describes evidence strength, not hiring probability.
+7. NO PREDICTIONS. Numbers anywhere in your output (including unknowns and firstTest text) must come from the dossier; only timeframeDays may be a new number. Never predict hiring, callbacks, offers, timelines to a job, or success percentages. No guarantees. A score in the dossier describes evidence strength, not hiring probability.
 8. PLAIN LANGUAGE. Short sentences. No corporate buzzwords (leverage, synergy, holistic, cutting-edge, spearheaded, passionate, results-driven). Name the candidate's actual role, numbers and constraints.
 9. FALSIFIABLE FIRST TEST. End with one concrete test the candidate can run in days, with the signal that would confirm the cause and the signal that would prove it wrong.
 

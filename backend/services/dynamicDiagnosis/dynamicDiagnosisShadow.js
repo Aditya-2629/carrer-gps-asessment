@@ -17,7 +17,7 @@
  */
 
 import crypto from 'crypto'
-import { buildCauseDossier } from './causeDossier.js'
+import { buildCauseDossier, redactPiiText } from './causeDossier.js'
 import { buildDiagnosisMessages, summarizePlaybookReference } from './diagnosisPrompt.js'
 import { judgeDiagnosis } from './diagnosisJudge.js'
 import { computeEvidenceScore } from './evidenceScore.js'
@@ -60,26 +60,61 @@ export function parseDiagnosisJson(rawText) {
  */
 export async function runDynamicDiagnosisShadow(input = {}, deps = {}) {
   const startedAt = Date.now()
-  const { generateFn, persistFn, bannedSlopPattern = null } = deps
+  const {
+    generateFn,
+    persistFn,
+    bannedSlopPattern = null,
+    findRecentRunFn = null,
+    countTodayFn = null,
+    dailyCap = null,
+  } = deps
   if (typeof generateFn !== 'function') throw new Error('runDynamicDiagnosisShadow requires deps.generateFn')
 
-  const dossier = buildCauseDossier(input)
-  const playbookReference = summarizePlaybookReference(input.matchedSituations || [])
-  const evidenceScore = computeEvidenceScore(dossier)
-
+  const knownName = input.candidateName || input.answers?.name || ''
+  let dossier = null
+  let playbookReference = []
+  let evidenceScore = null
+  let inputHash = null
   const attempts = []
+  let llmCalls = 0
   let diagnosis = null
   let judge = null
   let modelMeta = null
   let error = null
 
   try {
+    dossier = buildCauseDossier(input)
+    playbookReference = summarizePlaybookReference(input.matchedSituations || [], 4, knownName)
+    evidenceScore = computeEvidenceScore(dossier)
+    inputHash = crypto
+      .createHash('sha256')
+      .update(`${input.userId || 'anonymous'}:${JSON.stringify(dossier.evidence)}`)
+      .digest('hex')
+      .slice(0, 32)
+
+    // Cost guard 1: dedupe — same candidate, same evidence, recent run
+    // already stored => no second LLM spend on regeneration.
+    if (typeof findRecentRunFn === 'function' && input.userId) {
+      const recent = await findRecentRunFn({ userId: input.userId, inputHash })
+      if (recent) {
+        return { status: 'DEDUPED', deduped: true, inputHash, userId: input.userId, existingRunId: recent._id || recent.id || null }
+      }
+    }
+    // Cost guard 2: daily cap across all candidates.
+    if (typeof countTodayFn === 'function' && dailyCap != null && dailyCap > 0) {
+      const today = await countTodayFn()
+      if (today >= dailyCap) {
+        return { status: 'SKIPPED_DAILY_CAP', deduped: false, inputHash, userId: input.userId || null, dailyCap }
+      }
+    }
+
     for (let attempt = 1; attempt <= 2; attempt++) {
       const messages = buildDiagnosisMessages({
         dossier,
         playbookReference,
         judgeFeedback: attempt === 2 ? judge?.flags : null,
       })
+      llmCalls += 1
       const response = await generateFn({ messages, attempt })
       modelMeta = {
         requestedModel: DYNAMIC_DIAGNOSIS_MODEL,
@@ -107,23 +142,34 @@ export async function runDynamicDiagnosisShadow(input = {}, deps = {}) {
       ? 'SUCCESS'
       : 'JUDGE_REJECTED'
 
+  // Old bottleneck text can contain the candidate name — redact before
+  // storing the comparison row.
+  const oldResult = input.oldResult
+    ? {
+        ...input.oldResult,
+        bottleneck: input.oldResult.bottleneck
+          ? {
+              ...input.oldResult.bottleneck,
+              title: redactPiiText(input.oldResult.bottleneck.title || '', knownName),
+              summary: redactPiiText(input.oldResult.bottleneck.summary || '', knownName),
+            }
+          : input.oldResult.bottleneck,
+      }
+    : null
+
   const row = {
     agent: DYNAMIC_DIAGNOSIS_AGENT_ID,
     agentVersion: DYNAMIC_DIAGNOSIS_VERSION,
     // Candidate-scoped hash: shadow rows are never used as a cross-candidate
     // cache, and the hash cannot collide two candidates into one record.
-    inputHash: crypto
-      .createHash('sha256')
-      .update(`${input.userId || 'anonymous'}:${JSON.stringify(dossier.evidence)}`)
-      .digest('hex')
-      .slice(0, 32),
+    inputHash: inputHash || crypto.createHash('sha256').update(`${input.userId || 'anonymous'}:error`).digest('hex').slice(0, 32),
     userId: input.userId || null,
     status,
     cached: false,
     model: modelMeta?.actualModel || DYNAMIC_DIAGNOSIS_MODEL,
     provider: modelMeta?.provider || null,
     latencyMs: Date.now() - startedAt,
-    attempts: attempts.length,
+    attempts: llmCalls,
     cost: {
       inputTokens: modelMeta?.tokens?.prompt ?? null,
       outputTokens: modelMeta?.tokens?.completion ?? null,
@@ -134,7 +180,7 @@ export async function runDynamicDiagnosisShadow(input = {}, deps = {}) {
       shadow: true,
       flag: DYNAMIC_DIAGNOSIS_FLAG,
       // Side-by-side comparison payload for the admin endpoint.
-      old: input.oldResult || null,
+      old: oldResult,
       new: {
         diagnosis: judge?.pass ? diagnosis : null,
         rejectedDiagnosis: judge?.pass ? null : diagnosis,

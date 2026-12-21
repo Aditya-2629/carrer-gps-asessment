@@ -570,11 +570,12 @@ export default function ReportChatbot({ hideLauncher = false }) {
   }, [reportData])
 
   const overallScore = useMemo(() => {
-    const raw = reportData?.career_health_score ?? reportData?.gps_score ?? 72
+    const raw = (typeof reportData?.career_health_score === 'object' ? reportData.career_health_score?.overall : reportData?.career_health_score) ?? reportData?.gps_score ?? null
     if (typeof raw === 'object' && raw !== null) {
-      return Number(raw.overall ?? raw.score ?? 72)
+      const v = raw.overall ?? raw.score
+      return typeof v === 'number' ? v : null
     }
-    return typeof raw === 'number' ? raw : (Number(raw) || 72)
+    return typeof raw === 'number' ? raw : null
   }, [reportData])
 
   const topSkill = useMemo(() => {
@@ -596,7 +597,7 @@ export default function ReportChatbot({ hideLauncher = false }) {
       ? `looked at your work at **${latestCompany}**`
       : `looked at your work experience`
 
-    return `Hey **${firstName}**! I'm **Atlas, your career coach at Crafture**. We reviewed your **${targetRole}** profile (**${overallScore}/100**), ${companyClause}, and found where you are getting stuck: **${bottleneckTitle}**.\n\nAsk me anything! I can rewrite your resume bullets, practice interview questions, or help you get more recruiter calls. What should we tackle first?`
+    return `Hey **${firstName}**! I'm **Atlas, your career coach at Crafture**. We reviewed your **${targetRole}** profile${overallScore == null ? '' : ` (**${overallScore}/100**)`}, ${companyClause}, and found where you are getting stuck: **${bottleneckTitle}**.\n\nAsk me anything! I can rewrite your resume bullets, practice interview questions, or help you get more recruiter calls. What should we tackle first?`
   }, [firstName, targetRole, overallScore, latestCompany, bottleneckTitle])
 
   const [open, setOpen] = useState(false)

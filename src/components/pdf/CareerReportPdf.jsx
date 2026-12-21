@@ -522,12 +522,15 @@ export default function CareerReportPdf({ reportData = {} }) {
 
   // 1. Overall & Pillar Scores via Canonical Metric Resolver
   const healthMetrics = getCareerHealthAxes(reportData)
-  const { resume25, linkedin25, outbound25, interview25, overallScore } = resolveFourPillars(reportData)
+  const { resume25, linkedin25, outbound25, interview25, overallScore, isPartialScore } = resolveFourPillars(reportData)
   const radarAxes = healthMetrics.axes
-  const radarScores = radarAxes.map((a) => a.current)
-  const targetScores = radarAxes.map((a) => a.target)
+  // Null axis = not measured: geometry collapses to centre and the label
+  // says "not provided" instead of inventing a percentage.
+  const radarScores = radarAxes.map((a) => a.current ?? 0)
+  const targetScores = radarAxes.map((a) => a.target ?? 0)
+  const axisLabel = (a) => (a?.current == null ? `${a?.subject} — not provided` : `${a?.subject} ${a?.current}%`)
 
-  const scoreLabel = overallScore >= 75 ? 'Strong' : overallScore >= 50 ? 'Developing' : 'Emerging'
+  const scoreLabel = overallScore == null ? 'Insufficient Data' : overallScore >= 75 ? 'Strong' : overallScore >= 50 ? 'Developing' : 'Emerging'
 
   const pResume = resume25
   const pLinkedin = linkedin25
@@ -637,7 +640,7 @@ export default function CareerReportPdf({ reportData = {} }) {
   } else if (!rawWaStr.startsWith('+') && cleanWaNum.length === 10) {
     cleanWaNum = /^[6-9]/.test(cleanWaNum) ? `91${cleanWaNum}` : `1${cleanWaNum}`
   }
-  const waMsg = `Hi Crafture team, I'm ${candidateName} targeting ${targetRole} (Career Health Score: ${overallScore}/100) and would like to unlock my complete Career GPS Report.`
+  const waMsg = `Hi Crafture team, I'm ${candidateName} targeting ${targetRole}${overallScore == null ? '' : ` (Career Health Score: ${overallScore == null ? '—' : overallScore}/100${isPartialScore ? ', partial — some data not provided' : ''})`} and would like to unlock my complete Career GPS Report.`
   const whatsappUrl = cleanWaNum
     ? `https://wa.me/${cleanWaNum}?text=${encodeURIComponent(waMsg)}`
     : `https://wa.me/?text=${encodeURIComponent(waMsg)}`
@@ -1176,15 +1179,15 @@ export default function CareerReportPdf({ reportData = {} }) {
                 flexShrink: 0,
               }}
             >
-              {overallScore}/100
+              {overallScore == null ? '—' : overallScore}/100
             </Text>
             <View style={{ width: 1, height: 13, backgroundColor: '#CBD5E1' }} />
             <View style={{ flexDirection: 'column' }}>
               <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#15803D', letterSpacing: 0.4 }}>
                 HEALTH INDEX
               </Text>
-              <Text style={{ fontSize: 6.5, fontFamily: 'Helvetica-Bold', color: overallScore >= 75 ? '#16A34A' : overallScore >= 50 ? '#D97706' : '#DC2626' }}>
-                {scoreLabel} Stage
+              <Text style={{ fontSize: 6.5, fontFamily: 'Helvetica-Bold', color: overallScore == null ? '#64748B' : overallScore >= 75 ? '#16A34A' : overallScore >= 50 ? '#D97706' : '#DC2626' }}>
+                {scoreLabel}{isPartialScore && overallScore != null ? ' · Partial Score' : ''}
               </Text>
             </View>
           </View>
@@ -1195,29 +1198,45 @@ export default function CareerReportPdf({ reportData = {} }) {
           <View style={styles.col4}>
             <View style={styles.kpiTile}>
               <Text style={styles.kpiTileLabel}>Resume</Text>
-              <Text style={styles.kpiTileVal}>{pResume}<Text style={{ fontSize: 7.5, color: '#94A3B8' }}>/25</Text></Text>
-              <Text style={styles.kpiTileSub}>ATS & Impact</Text>
+              {pResume == null ? (
+                <Text style={styles.kpiTileVal}>Not provided</Text>
+              ) : (
+                <Text style={styles.kpiTileVal}>{pResume}<Text style={{ fontSize: 7.5, color: '#94A3B8' }}>/25</Text></Text>
+              )}
+              <Text style={styles.kpiTileSub}>{pResume == null ? 'Not scored — no data' : 'ATS & Impact'}</Text>
             </View>
           </View>
           <View style={styles.col4}>
             <View style={styles.kpiTile}>
               <Text style={styles.kpiTileLabel}>LinkedIn</Text>
-              <Text style={styles.kpiTileVal}>{pLinkedin}<Text style={{ fontSize: 7.5, color: '#94A3B8' }}>/25</Text></Text>
-              <Text style={styles.kpiTileSub}>Recruiter SEO</Text>
+              {pLinkedin == null ? (
+                <Text style={styles.kpiTileVal}>Not provided</Text>
+              ) : (
+                <Text style={styles.kpiTileVal}>{pLinkedin}<Text style={{ fontSize: 7.5, color: '#94A3B8' }}>/25</Text></Text>
+              )}
+              <Text style={styles.kpiTileSub}>{pLinkedin == null ? 'Not scored — no data' : 'Recruiter SEO'}</Text>
             </View>
           </View>
           <View style={styles.col4}>
             <View style={styles.kpiTile}>
               <Text style={styles.kpiTileLabel}>Outbound</Text>
-              <Text style={styles.kpiTileVal}>{pOutbound}<Text style={{ fontSize: 7.5, color: '#94A3B8' }}>/25</Text></Text>
-              <Text style={styles.kpiTileSub}>Hiring Funnel Speed</Text>
+              {pOutbound == null ? (
+                <Text style={styles.kpiTileVal}>Not provided</Text>
+              ) : (
+                <Text style={styles.kpiTileVal}>{pOutbound}<Text style={{ fontSize: 7.5, color: '#94A3B8' }}>/25</Text></Text>
+              )}
+              <Text style={styles.kpiTileSub}>{pOutbound == null ? 'Not scored — no data' : 'Hiring Funnel Speed'}</Text>
             </View>
           </View>
           <View style={styles.col4}>
             <View style={styles.kpiTile}>
               <Text style={styles.kpiTileLabel}>Interview</Text>
-              <Text style={styles.kpiTileVal}>{pInterview}<Text style={{ fontSize: 7.5, color: '#94A3B8' }}>/25</Text></Text>
-              <Text style={styles.kpiTileSub}>Technical Loop</Text>
+              {pInterview == null ? (
+                <Text style={styles.kpiTileVal}>Not provided</Text>
+              ) : (
+                <Text style={styles.kpiTileVal}>{pInterview}<Text style={{ fontSize: 7.5, color: '#94A3B8' }}>/25</Text></Text>
+              )}
+              <Text style={styles.kpiTileSub}>{pInterview == null ? 'Not scored — no data' : 'Technical Loop'}</Text>
             </View>
           </View>
         </View>
@@ -1542,22 +1561,22 @@ export default function CareerReportPdf({ reportData = {} }) {
                 })}
 
                 <Text x={105} y={19} fontSize={6.2} textAnchor="middle" fill="#0F172A" fontFamily="Helvetica-Bold">
-                  {radarAxes[0]?.subject} {radarAxes[0]?.current}%
+                  {axisLabel(radarAxes[0])}
                 </Text>
                 <Text x={155} y={51} fontSize={6.2} textAnchor="start" fill="#0F172A" fontFamily="Helvetica-Bold">
-                  {radarAxes[1]?.subject} {radarAxes[1]?.current}%
+                  {axisLabel(radarAxes[1])}
                 </Text>
                 <Text x={155} y={103} fontSize={6.2} textAnchor="start" fill="#0F172A" fontFamily="Helvetica-Bold">
-                  {radarAxes[2]?.subject} {radarAxes[2]?.current}%
+                  {axisLabel(radarAxes[2])}
                 </Text>
                 <Text x={105} y={135} fontSize={6.2} textAnchor="middle" fill="#0F172A" fontFamily="Helvetica-Bold">
-                  {radarAxes[3]?.subject} {radarAxes[3]?.current}%
+                  {axisLabel(radarAxes[3])}
                 </Text>
                 <Text x={55} y={103} fontSize={6.2} textAnchor="end" fill="#0F172A" fontFamily="Helvetica-Bold">
-                  {radarAxes[4]?.subject} {radarAxes[4]?.current}%
+                  {axisLabel(radarAxes[4])}
                 </Text>
                 <Text x={55} y={51} fontSize={6.2} textAnchor="end" fill="#0F172A" fontFamily="Helvetica-Bold">
-                  {radarAxes[5]?.subject} {radarAxes[5]?.current}%
+                  {axisLabel(radarAxes[5])}
                 </Text>
               </Svg>
               <View style={{ flexDirection: 'row', gap: 10, marginTop: 2 }}>
@@ -2649,8 +2668,8 @@ export default function CareerReportPdf({ reportData = {} }) {
               <Link
                 src={
                   cleanWaNum
-                    ? `https://wa.me/${cleanWaNum}?text=${encodeURIComponent(`Hi Crafture team, I'm ${candidateName} targeting ${targetRole} (Career Health Score: ${Math.round(Number(overallScore || 70))}/100) and I'd like to request access to Crafture Network.`)}`
-                    : `https://wa.me/?text=${encodeURIComponent(`Hi Crafture team, I'm ${candidateName} targeting ${targetRole} (Career Health Score: ${Math.round(Number(overallScore || 70))}/100) and I'd like to request access to Crafture Network.`)}`
+                    ? `https://wa.me/${cleanWaNum}?text=${encodeURIComponent(`Hi Crafture team, I'm ${candidateName} targeting ${targetRole} (Career Health Score: ${overallScore == null ? 'not scored' : overallScore}/100) and I'd like to request access to Crafture Network.`)}`
+                    : `https://wa.me/?text=${encodeURIComponent(`Hi Crafture team, I'm ${candidateName} targeting ${targetRole} (Career Health Score: ${overallScore == null ? 'not scored' : overallScore}/100) and I'd like to request access to Crafture Network.`)}`
                 }
                 style={{ fontSize: 6.8, fontFamily: 'Helvetica-Bold', color: '#15803D', marginTop: 4, textDecoration: 'underline' }}
               >

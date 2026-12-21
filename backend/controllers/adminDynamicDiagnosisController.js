@@ -56,7 +56,7 @@ export async function listDynamicDiagnosisShadowRuns(req, res) {
     const runs = await AgentRun.find(query)
       .sort({ createdAt: -1 })
       .limit(limit)
-      .select('userId status model provider latencyMs attempts createdAt output.old output.new')
+      .select('userId status model provider latencyMs attempts createdAt output.old.bottleneck.title output.old.score output.new.diagnosis.bottleneck.title output.new.diagnosis.primaryCause output.new.judge output.new.evidenceScore.score output.new.evidenceScore.scoreStatus output.new.evidenceScore.coverage')
       .lean()
     return res.status(200).json({
       success: true,

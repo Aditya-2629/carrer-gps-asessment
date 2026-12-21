@@ -26,7 +26,7 @@ export default function UnlockModal({
   teaserSettings = {},
   candidateName = 'Candidate',
   targetRole = 'your target role',
-  healthScore = 72,
+  healthScore = null,
   onBookCall,
   onUnlocked,
 }) {
@@ -146,7 +146,7 @@ export default function UnlockModal({
   ).replace(/\D/g, '')
   const waMessage = `Hi Crafture team, I'm ${candidateName || 'a candidate'} targeting ${
     targetRole || 'my next role'
-  } (Career Health Score: ${healthScore ?? 72}/100) and would like to unlock my complete Career GPS Report.`
+  }${healthScore == null ? '' : ` (Career Health Score: ${healthScore}/100)`} and would like to unlock my complete Career GPS Report.`
   const whatsappUrl = cleanWa
     ? `https://wa.me/${cleanWa}?text=${encodeURIComponent(waMessage)}`
     : `https://wa.me/?text=${encodeURIComponent(waMessage)}`

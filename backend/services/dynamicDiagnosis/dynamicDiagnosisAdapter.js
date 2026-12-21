@@ -32,9 +32,80 @@ async function loadBannedSlopPattern() {
   }
 }
 
+// ── Cost / concurrency guards (shadow must never starve production) ────
+// Env knobs (all optional):
+//   DYNAMIC_DIAGNOSIS_SHADOW_DAILY_CAP   default 50 runs/day
+//   DYNAMIC_DIAGNOSIS_SHADOW_CONCURRENCY default 2 simultaneous runs
+//   DYNAMIC_DIAGNOSIS_SHADOW_DEDUPE_HOURS default 24h per user+evidence
+const MAX_QUEUE = 10
+let activeRuns = 0
+const waitQueue = []
+
+function concurrencyLimit() {
+  const n = Number(process.env.DYNAMIC_DIAGNOSIS_SHADOW_CONCURRENCY)
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 8) : 2
+}
+
+async function acquireSlot() {
+  if (activeRuns < concurrencyLimit()) {
+    activeRuns += 1
+    return true
+  }
+  if (waitQueue.length >= MAX_QUEUE) return false // drop shadow work, never queue unbounded
+  await new Promise((resolve) => waitQueue.push(resolve))
+  activeRuns += 1
+  return true
+}
+
+function releaseSlot() {
+  activeRuns = Math.max(0, activeRuns - 1)
+  const next = waitQueue.shift()
+  if (next) next()
+}
+
 export async function runShadowDiagnosisForReport(input = {}) {
+  const acquired = await acquireSlot()
+  if (!acquired) {
+    console.warn('[dynamicDiagnosisShadow] queue full — shadow run dropped (candidate report unaffected)')
+    return { status: 'SKIPPED_QUEUE_FULL' }
+  }
+  try {
+    return await runShadowDiagnosisInner(input)
+  } finally {
+    releaseSlot()
+  }
+}
+
+async function runShadowDiagnosisInner(input = {}) {
   const bannedSlopPattern = await loadBannedSlopPattern()
+  const dailyCapRaw = Number(process.env.DYNAMIC_DIAGNOSIS_SHADOW_DAILY_CAP)
+  const dailyCap = Number.isFinite(dailyCapRaw) && dailyCapRaw > 0 ? dailyCapRaw : 50
+  const dedupeHoursRaw = Number(process.env.DYNAMIC_DIAGNOSIS_SHADOW_DEDUPE_HOURS)
+  const dedupeHours = Number.isFinite(dedupeHoursRaw) && dedupeHoursRaw > 0 ? dedupeHoursRaw : 24
+  const dbReady = () => mongoose.connection.readyState === 1
   return runDynamicDiagnosisShadow(input, {
+    dailyCap,
+    findRecentRunFn: async ({ userId, inputHash }) => {
+      if (!dbReady()) return null
+      return AgentRun.findOne({
+        agent: 'dynamic_diagnosis_shadow',
+        userId,
+        inputHash,
+        status: { $in: ['SUCCESS', 'JUDGE_REJECTED'] },
+        createdAt: { $gte: new Date(Date.now() - dedupeHours * 60 * 60 * 1000) },
+      })
+        .select('_id')
+        .lean()
+    },
+    countTodayFn: async () => {
+      if (!dbReady()) return 0
+      const startOfDay = new Date()
+      startOfDay.setHours(0, 0, 0, 0)
+      return AgentRun.countDocuments({
+        agent: 'dynamic_diagnosis_shadow',
+        createdAt: { $gte: startOfDay },
+      })
+    },
     bannedSlopPattern,
     generateFn: ({ messages }) =>
       llmGateway.generate({

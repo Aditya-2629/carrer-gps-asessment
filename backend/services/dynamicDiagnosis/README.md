@@ -1,9 +1,20 @@
 # Dynamic Diagnosis Phase 1 (Shadow) + Data-Leak Fixes + Scoring Audit
 
 Branch: `feature/dynamic-diagnosis-shadow`. Nothing here merges to main
-automatically. Candidate-facing behaviour changes are ONLY the data-leak /
-honesty fixes in section 1 (deliberately not flag-gated). Everything else
-runs in shadow behind a flag that defaults OFF.
+automatically.
+
+**Flag-off scope (read this before merging):** with
+`DYNAMIC_DIAGNOSIS_SHADOW` off (default), the shadow diagnosis code is
+never imported and the candidate gets the old report — BUT the data-leak,
+auth and score-honesty fixes in this branch DO change candidate-facing
+behaviour even with the flag off. That is deliberate: they are safety /
+honesty fixes, not experiments. Concretely, flag-off changes include:
+report-by-email IDOR closed, share links require a token, candidate
+tokens can never verify as admin, missing LinkedIn/resume/outbound/
+interview data renders "Not provided" instead of invented default
+scores, and overall scores renormalize over available pillars with a
+partial-score label. Everything else (dynamic diagnosis, evidence
+score) runs only in shadow behind the flag.
 
 ## How to turn shadow mode on
 
@@ -23,6 +34,12 @@ DYNAMIC_DIAGNOSIS_SHADOW=true   # backend env, then restart backend
   (`agent: 'dynamic_diagnosis_shadow'`, 30-day TTL from the existing index).
   The candidate always sees the old report. Shadow failures are stored as
   `ERROR` / `JUDGE_REJECTED` rows and never break report generation.
+- Cost guards (shadow must never starve production quota): per-user
+  dedupe on identical evidence (default 24h,
+  `DYNAMIC_DIAGNOSIS_SHADOW_DEDUPE_HOURS`), daily cap across candidates
+  (default 50, `DYNAMIC_DIAGNOSIS_SHADOW_DAILY_CAP`), concurrency limit
+  (default 2, `DYNAMIC_DIAGNOSIS_SHADOW_CONCURRENCY`, bounded queue,
+  excess dropped). Deduped/capped runs make zero LLM calls.
 - Comparison (admin UI is a separate repo, so this repo exposes data):
   - `GET /api/admin/dynamic-diagnosis/shadow?limit=25&status=SUCCESS`
   - `GET /api/admin/dynamic-diagnosis/shadow/:id` — full old vs new
@@ -195,7 +212,25 @@ render unavailable checks honestly.
   repo's `backend/tests/verify_*.js` suite before merging.
 - Frontend build was not run for the same reason; JSX edits are small and
   need a build check.
+- Share-token lifecycle (implemented in critic round): only the SHA-256
+  hash is stored, 90-day expiry, rotation on every delivery/preview
+  (newest link works, older links stop). **Old token-less report links
+  stop working after merge** — candidates with an old link need a fresh
+  link: admin re-delivery or a new preview email issues one
+  automatically. Plan a resend for recently delivered candidates before
+  or right after merging.
+- `USER_SESSION_SECRET` should be set explicitly in production. If it is
+  missing, candidate tokens are now signed with a key DERIVED from
+  `ADMIN_SESSION_SECRET` (never the admin secret itself) and admin
+  verification requires `role: 'admin'` + the admin email, so a candidate
+  token cannot become an admin token either way. Candidate tokens issued
+  under the old shared-secret fallback stop verifying (24h TTL; OTP
+  re-login).
+- LinkedIn `/scrape` remains unauthenticated by design for now: it runs
+  during assessment, before the candidate necessarily has a session, so
+  gating it could break the prefetch flow. It is rate-limited
+  (aiLimiter) and only scrapes a public profile URL the caller supplies.
+  Revisit if abuse appears.
 - Phase 2 candidates: dynamic 7-day / 30-60-90 plans driven by the
   diagnosed cause, candidate-facing evidence score, admin UI page in the
-  admin repo, mock-preview sample banner, orchestrator cache-key
-  tightening if it returns, auth on LinkedIn `/scrape`.
+  admin repo, orchestrator cache-key tightening if it returns.

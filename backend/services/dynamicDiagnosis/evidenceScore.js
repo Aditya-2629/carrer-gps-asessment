@@ -65,9 +65,12 @@ function pillar(id, title, checks) {
 
 export function computeEvidenceScore(dossier = {}) {
   const funnel = dossier.funnel || {}
-  const answers = dossier.answers || {}
   const resume = dossier.resume || {}
-  const linkedin = dossier.linkedin || {}
+  const linkedinRaw = dossier.linkedin || {}
+  // Inferred-from-resume LinkedIn is not LinkedIn evidence.
+  const linkedin = linkedinRaw.inferredFromResume === true
+    ? { ...linkedinRaw, dataAvailable: false, reason: 'inferred_from_resume' }
+    : linkedinRaw
   const ka = resume.keywordAlignment || null
 
   // ── Pillar 1: Resume evidence (max 25) ────────────────────────────────
@@ -162,7 +165,8 @@ export function computeEvidenceScore(dossier = {}) {
 
   // ── Pillar 3: Pipeline / outreach behaviour (max 25) ──────────────────
   const targetedText = String(funnel.targetedMatchPct || '')
-  const targetedMeasured = targetedText.length > 0
+  const targetedRecognized = /80|highly|50|moderately|20|broad|under/i.test(targetedText)
+  const targetedMeasured = targetedText.length > 0 && targetedRecognized
   const targetedPoints = /80|highly/i.test(targetedText)
     ? 7
     : /50|moderately/i.test(targetedText)
@@ -171,23 +175,26 @@ export function computeEvidenceScore(dossier = {}) {
         ? 2.5
         : /under/i.test(targetedText)
           ? 1
-          : 3.5
+          : 0 // unrecognized answer => check unavailable, no mid default
   const methods = funnel.searchMethods || []
   const methodsMeasured = methods.length > 0
   const hasDirect = methods.some((m) => /career pages|direct|portal/i.test(m))
   const hasReferral = methods.some((m) => /referral/i.test(m))
   const hasOutreachChannel = methods.some((m) => /recruiter|hiring manager|outreach/i.test(m))
   const onlyBoards = methodsMeasured && methods.length === 1 && /easy apply|job boards/i.test(methods[0])
+  const channelRecognized = hasDirect || hasReferral || hasOutreachChannel || onlyBoards
+  const channelMeasured = methodsMeasured && channelRecognized
   const channelPoints = hasDirect && (hasReferral || hasOutreachChannel)
     ? 8
     : hasDirect || hasReferral || hasOutreachChannel
       ? 5.5
       : onlyBoards
         ? 2
-        : 3.5
+        : 0 // unrecognized channel mix => unavailable, no mid default
   const outreach = funnel.outreachPerWeek
   const referralsText = String(funnel.referralsPerMonth || '')
-  const referralsMeasured = referralsText.length > 0
+  const referralsRecognized = /10\+|4\s*[–-]\s*10|1\s*[–-]\s*3|^\s*0\s*$|none|never/i.test(referralsText)
+  const referralsMeasured = referralsText.length > 0 && referralsRecognized
   const referralPoints = /10\+/.test(referralsText)
     ? 5
     : /4\s*[–-]\s*10/.test(referralsText)
@@ -199,8 +206,8 @@ export function computeEvidenceScore(dossier = {}) {
   const pipelineChecks = [
     check('pipeline_targeting', 'Targeted application match', 7, targetedMeasured, targetedPoints,
       targetedMeasured ? `Self-reported targeting: ${targetedText}.` : 'Targeting not reported.'),
-    check('pipeline_channels', 'Channel mix (direct / referral / outreach vs boards only)', 8, methodsMeasured, channelPoints,
-      methodsMeasured ? `Channels: ${methods.join(', ')}.` : 'Search methods not reported.'),
+    check('pipeline_channels', 'Channel mix (direct / referral / outreach vs boards only)', 8, channelMeasured, channelPoints,
+      channelMeasured ? `Channels: ${methods.join(', ')}.` : methodsMeasured ? `Channels not recognized for scoring: ${methods.join(', ')}.` : 'Search methods not reported.'),
     check('pipeline_outreach_volume', 'Weekly outreach volume', 5, outreach != null,
       outreach != null ? (outreach >= 15 ? 5 : outreach >= 8 ? 4 : outreach >= 3 ? 2.5 : outreach > 0 ? 1 : 0) : 0,
       outreach != null ? `${outreach} outreach actions/week (self-reported).` : 'Outreach volume not reported.'),
@@ -264,16 +271,18 @@ export function computeEvidenceScore(dossier = {}) {
   const totalMax = Object.values(pillars).reduce((a, p) => a + p.totalMax, 0)
   const coverage = totalMax > 0 ? round1(availableMax / totalMax) : 0
 
-  // Overall only when at least half the evidence exists. Below that, an
-  // honest "not enough data" beats a precise-looking invented number.
+  // Overall only when MORE than half the evidence exists (coverage 0.5
+  // exactly is withheld). Below that, an honest "not enough data" beats
+  // a precise-looking invented number.
   const MIN_COVERAGE = 0.5
-  const score = coverage >= MIN_COVERAGE && availableMax > 0
+  const score = coverage > MIN_COVERAGE && availableMax > 0
     ? Math.round((earned / availableMax) * 100)
     : null
-  const confidence = coverage >= 0.85 ? 'high' : coverage >= 0.65 ? 'medium' : coverage >= MIN_COVERAGE ? 'low' : 'insufficient_data'
+  const confidence = coverage >= 0.85 ? 'high' : coverage >= 0.65 ? 'medium' : coverage > MIN_COVERAGE ? 'low' : 'insufficient_data'
 
-  // Bottleneck link: weakest measured pillar (by percentage), tie-broken
-  // towards funnel stages because that is where candidates feel stuck.
+  // Bottleneck link: weakest measured pillar (by percentage). Ties break
+  // by pillar declaration order (resume, linkedin, pipeline, funnel) —
+  // deterministic, not a claim about importance.
   const measuredPillars = Object.values(pillars).filter((p) => p.percentage != null)
   const weakest = measuredPillars.length
     ? [...measuredPillars].sort((a, b) => a.percentage - b.percentage)[0]
@@ -308,7 +317,6 @@ export function computeEvidenceScore(dossier = {}) {
     honestyNote:
       'This score summarises the strength of evidence in the search so far (documents, behaviour, conversion). ' +
       'It does not predict hiring, callbacks or offers. Unavailable checks are excluded, not scored as zero or as an average.',
-    answersSeen: Object.keys(answers).length,
   }
 }
 
