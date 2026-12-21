@@ -234,3 +234,43 @@ render unavailable checks honestly.
 - Phase 2 candidates: dynamic 7-day / 30-60-90 plans driven by the
   diagnosed cause, candidate-facing evidence score, admin UI page in the
   admin repo, orchestrator cache-key tightening if it returns.
+
+## 6. v2-dev branch + coupon (access code) flow interaction
+
+Checked 2026-12-21: `v2-dev` head == `main` head == this branch's base
+(`67c9232`, the single-use access-code unlock commit). There is currently
+**zero divergence**, so no merge conflict exists today. Future conflict
+risk is in files both lines of work touch: `ReportDashboard.jsx`,
+`UnlockModal.jsx`, `src/lib/api.js`, `backend/server.js`,
+`backend/routes/adminRoutes.js`, `backend/models/User.js`,
+`assessmentController.js` (teaser/public report). Decide merge order
+before v2-dev diverges further in those files.
+
+Coupon flow as implemented on main: `POST /api/report/redeem-code`
+(userSessionGuard + OTP-verified) atomically redeems a 6-char single-use
+code, sets `reportUnlocked=true` + `accessGrant{source:'coupon'}`, and
+returns the full report in the same response. The full report is
+generated up front and teaser-redacted; there is no separate
+unlock-time generation step. Coupon entry shows the modal's redeeming
+spinner, then the dashboard swaps in the full report. Normal unlock
+(WhatsApp/call -> manual admin unlock) takes effect on next
+teaser-config/refetch.
+
+Interaction with this branch:
+- Share-token/report-auth changes do not lock out coupon candidates:
+  redeem uses the candidate's own session token; teaser-config reveals
+  `reportUnlocked` to the authorized owner session (dashboard now sends
+  the Authorization header); the redeem response itself sets unlocked
+  state locally. Only pre-merge session tokens signed under the old
+  shared secret stop verifying (OTP re-login, 24h TTL).
+- Share-token rotation happens on report generation and on
+  delivery/preview email, not on coupon redeem. A coupon candidate who
+  later opens an older emailed link after a newer delivery email was
+  sent must use the newest link; the logged-in path is unaffected.
+- Shadow diagnosis runs at report generation for every candidate,
+  including coupon/feedback candidates (unlock source is decided after
+  generation, so the shadow row does not tag coupon vs normal; join
+  `userId` -> `accessGrant` in admin analysis if cohort splits are
+  needed). Feedback candidates are therefore covered by shadow
+  comparison exactly like normal candidates, subject to the same
+  dedupe/daily-cap guards.
