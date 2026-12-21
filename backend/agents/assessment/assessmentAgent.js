@@ -184,8 +184,9 @@ export function computeCareerGpsScore({
   ]
 
   // ── Pillar 2: LinkedIn & Cross-Channel Consistency (Max 25 pts, Weight: 25%) ──
-  const liScore100 = linkedinAgent?.score ?? 65
-  const liBasePts = Math.round((liScore100 / 100) * 20) // Scaled to 20 pts
+  const liAssessed = Boolean(linkedinAgent?.dataAvailable && typeof linkedinAgent?.score === 'number')
+  const liScore100 = liAssessed ? linkedinAgent.score : null
+  const liBasePts = liAssessed ? Math.round((liScore100 / 100) * 20) : 0
 
   // Resume ↔ LinkedIn consistency (up to 5 pts)
   const crossSummary = linkedinAgent?.discrepanciesAnalysis?.summary || {}
@@ -197,8 +198,8 @@ export function computeCareerGpsScore({
   })
   const rawConsistencyPts = consistencyClassifier.points ?? 1.5 // 0 to 2
   const consistencyPts = Math.min(5, Math.max(0, Math.round((rawConsistencyPts / 2) * 5 * 10) / 10))
-  const liEarned = Math.min(25, Math.max(0, Math.round(liBasePts + consistencyPts)))
-  const liRatio = liScore100 / 100
+  const liEarned = liAssessed ? Math.min(25, Math.max(0, Math.round(liBasePts + consistencyPts))) : null
+  const liRatio = liAssessed ? liScore100 / 100 : 0
 
   const liChecks = [
     { name: 'Headline & positioning', max: 4, points: Math.min(4, Math.round(4 * liRatio * 10) / 10) },
@@ -300,9 +301,10 @@ export function computeCareerGpsScore({
   const careerReadinessEarned = Math.min(5, Math.round(careerReadinessChecks.reduce((a, c) => a + c.points, 0)))
 
   // Total GPS Score out of 100 (Exact sum of the 4 balanced pillars)
-  const gps_score = Math.min(100, Math.max(0,
-    resumeEarned + liEarned + outreachEarned + interviewEarned
-  ))
+  // Missing LinkedIn = not assessed; overall renormalize (0/25 punishment nahi, free points nahi)
+  const gps_score = liAssessed
+    ? Math.min(100, Math.max(0, resumeEarned + liEarned + outreachEarned + interviewEarned))
+    : Math.round(((resumeEarned + outreachEarned + interviewEarned) / 75) * 100)
 
   const grade = gps_score >= 85 ? 'A' : gps_score >= 70 ? 'B' : gps_score >= 55 ? 'C' : 'D'
   const gradeLabel = gps_score >= 85 ? 'Excellent' : gps_score >= 70 ? 'Good' : gps_score >= 55 ? 'Needs Optimization' : 'Critical Focus Required'
@@ -317,8 +319,9 @@ export function computeCareerGpsScore({
       title: 'Resume & ATS Integrity',
     },
     linkedin: {
-      score: Math.round((liEarned / 25) * 100),
+      score: liAssessed ? Math.round((liEarned / 25) * 100) : null,
       points: liEarned,
+      status: liAssessed ? 'assessed' : 'not_assessed',
       maxPoints: 25,
       weight: '25%',
       title: 'LinkedIn & Cross-Channel Consistency',
@@ -355,9 +358,10 @@ export function computeCareerGpsScore({
         checks: resumeChecks,
       },
       linkedin: {
-        points: Math.round((liEarned / 25) * 15),
+        points: liAssessed ? Math.round((liEarned / 25) * 15) : null,
         maxPoints: 15,
-        percentage: Math.round((liEarned / 25) * 100),
+        status: liAssessed ? 'assessed' : 'not_assessed',
+        percentage: liAssessed ? Math.round((liEarned / 25) * 100) : null,
         title: 'LinkedIn & Professional Brand',
         consistencyTier: consistencyClassifier.tier,
         consistencyDetails: consistencyClassifier,

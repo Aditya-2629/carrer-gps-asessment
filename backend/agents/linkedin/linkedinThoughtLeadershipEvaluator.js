@@ -360,17 +360,16 @@ export async function evaluateThoughtLeadershipAndSocialSeo({
   const coreSkills = extractVerifiedSkills(resumeContext)
   const projects = extractVerifiedProjects(resumeContext)
 
-  // 1. FAST-PATH: Ghost profile, zero posts, or LLM explicitly disabled
-  const isGhost = Boolean(
-    activitySignals?.status === 'ghost_profile' ||
-      activitySignals?.isGhostProfile ||
-      activitySignals?.postsAnalyzedCount === 0 ||
-      !Array.isArray(posts) ||
-      posts.length === 0
-  )
-
+  // Bina posts data ke ghost/dormant claim NAHI — honest not-assessed.
+  const postsDataAvailable = activitySignals?.postsDataAvailable === true
+  if (!postsDataAvailable) {
+    return { status: 'not_assessed', dataAvailable: false, isGhostProfile: false,
+      verdict: 'Posts data available nahi — activity/thought leadership assess nahi kiya gaya.',
+      thoughtLeadershipAudit: null, actionablePostTemplates: [], thirtyDayCalendar: [] }
+  }
+  const isGhost = Boolean(activitySignals?.isGhostProfile || activitySignals?.postsAnalyzedCount === 0)
   if (isGhost || options?.runLlm === false) {
-    return buildDeterministicThoughtLeadership(targetRole, coreSkills, projects, isGhost)
+    return { ...buildDeterministicThoughtLeadership(targetRole, coreSkills, projects, isGhost), status: 'assessed', isFallback: true, degraded: true }
   }
 
   // 2. ACTIVE PROFILE LLM SYNTHESIS
@@ -399,9 +398,9 @@ export async function evaluateThoughtLeadershipAndSocialSeo({
     const response = await llmGateway.generate({
       purpose: 'resume_analysis',
       task: 'thought_leadership',
-      preferredProvider: options?.preferredProvider || 'openrouter',
-      excludeProvider: options?.excludeProvider,
-      model: options?.model,
+      preferredProvider: 'openrouter', providerScope: 'openrouter_only', allowFallback: true,
+      fallbackModels: ['google/gemini-3.5-flash', 'deepseek/deepseek-v3.2', 'google/gemini-3.5-flash-lite'],
+      model: options?.model || 'openai/gpt-oss-120b',
       messages,
       temperature: 0.25,
       maxTokens: 3500,

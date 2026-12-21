@@ -20,10 +20,13 @@ export function resolveFourPillars(reportData) {
     const r100 = reportData?.resume_agent?.dashboard?.score ?? (sb?.resume?.score && sb.resume.score > 25 ? sb.resume.score : null) ?? 72
     resume25 = Math.round((r100 / 100) * 25)
   }
-  if (linkedin25 == null) {
-    const l100 = reportData?.linkedin_agent?.score ?? (sb?.linkedin?.score && sb.linkedin.score > 25 ? sb.linkedin.score : null) ?? 68
-    linkedin25 = Math.round((l100 / 100) * 25)
+  const linkedinAssessed = Boolean(reportData?.linkedin_agent?.dataAvailable && typeof reportData?.linkedin_agent?.score === 'number')
+    || (typeof sb?.linkedin?.score === 'number' && sb?.linkedin?.status !== 'not_assessed')
+  if (linkedin25 == null && linkedinAssessed) {
+    const l100 = reportData?.linkedin_agent?.score ?? (sb?.linkedin?.score > 25 ? sb.linkedin.score : null)
+    linkedin25 = typeof l100 === 'number' ? Math.round((l100 / 100) * 25) : null
   }
+  if (!linkedinAssessed) linkedin25 = null // not assessed: na 0, na 17/25 free
   if (outbound25 == null) {
     const o100 = reportData?.scores?.outreach?.score ?? (sb?.outreach?.score && sb.outreach.score > 25 ? sb.outreach.score : null) ?? 56
     outbound25 = Math.round((o100 / 100) * 25)
@@ -34,18 +37,17 @@ export function resolveFourPillars(reportData) {
   }
 
   resume25 = Math.max(0, Math.min(25, Math.round(Number(resume25) || 18)))
-  linkedin25 = Math.max(0, Math.min(25, Math.round(Number(linkedin25) || 17)))
+  linkedin25 = linkedin25 == null ? null : Math.max(0, Math.min(25, Math.round(Number(linkedin25)))) // real 0 stays 0
   outbound25 = Math.max(0, Math.min(25, Math.round(Number(outbound25) || 14)))
   interview25 = Math.max(0, Math.min(25, Math.round(Number(interview25) || 16)))
 
-  const overallScore = Math.max(0, Math.min(100, resume25 + linkedin25 + outbound25 + interview25))
+  const overallScore = linkedin25 == null
+    ? Math.round(((resume25 + outbound25 + interview25) / 75) * 100) // renormalize
+    : Math.max(0, Math.min(100, resume25 + linkedin25 + outbound25 + interview25))
 
   return {
-    resume25,
-    linkedin25,
-    outbound25,
-    interview25,
-    overallScore,
+    resume25, linkedin25, outbound25, interview25, overallScore,
+    linkedinStatus: linkedin25 == null ? 'not_assessed' : 'assessed',
   }
 }
 
@@ -128,7 +130,7 @@ export function getCareerHealthAxes(reportData) {
         ? rawScores.marketAlignment
         : (kaMarket ?? rawScores?.marketAlignment ?? 76))
   const marketScore = Math.round(resolvedMarket)
-  const positioningScore = Math.round(grades.positioning?.score ?? Math.round((pillars.linkedin25 / 25) * 92))
+  const positioningScore = pillars.linkedin25 == null ? null : Math.round(grades.positioning?.score ?? Math.round((pillars.linkedin25 / 25) * 92))
   const outreachScore = Math.round(reportData?.scores?.outreach?.score ?? Math.round((pillars.outbound25 / 25) * 100))
   const interviewScore = Math.round(reportData?.scores?.interview?.score ?? Math.round((pillars.interview25 / 25) * 100))
 

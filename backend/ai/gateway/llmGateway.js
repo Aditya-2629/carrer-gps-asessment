@@ -190,6 +190,8 @@ export class LLMGateway {
     timeoutMs: callerTimeoutMs = null,
     excludeProvider = null,
     preferredProvider = null,
+    providerScope = null,
+    fallbackModels = null,
     reasoning = null,
     stage = null,
     task = null,
@@ -334,6 +336,18 @@ export class LLMGateway {
       }
     }
 
+    // OpenRouter-only scope (LinkedIn): fallback MUST rahega, lekin sirf
+    // OpenRouter ke andar ke models par. Groq/Gemini direct call NAHI.
+    const openRouterOnly = providerScope === 'openrouter_only'
+    if (openRouterOnly) {
+      const orRoutable = (mId) => mId === 'openai/gpt-oss-120b' || getModel(mId)?.provider === 'openrouter'
+      const scoped = [requestedModelId, ...(Array.isArray(fallbackModels) ? fallbackModels : []),
+        'google/gemini-3.5-flash', 'deepseek/deepseek-v3.2', 'google/gemini-3.5-flash-lite']
+        .filter((m) => m && orRoutable(m) && !TRAP_MODELS.has(m))
+      modelsToTry = Array.from(new Set(scoped))
+      if (modelsToTry.length > 1) console.log(`[LLMGateway] OpenRouter-only fallback chain: ${modelsToTry.join(' -> ')}`)
+    }
+    const fallbackTrace = []
     let lastError = null
 
     for (let i = 0; i < modelsToTry.length; i++) {
@@ -386,7 +400,7 @@ export class LLMGateway {
         continue
       }
 
-      const providerKey = (effPreferred === 'openrouter' && currentModelId === 'openai/gpt-oss-120b')
+      const providerKey = (openRouterOnly || (effPreferred === 'openrouter' && currentModelId === 'openai/gpt-oss-120b'))
         ? 'openrouter'
         : (modelMetadata.provider || this.config.defaultProvider)
       const providerInstance = this.providers[providerKey]
@@ -562,8 +576,9 @@ export class LLMGateway {
               statusCode: 500,
               isRetryable: true,
             })
+            fallbackTrace.push({ model: currentModelId, provider: providerKey, reason: 'invalid_json' })
             // Fast-failover: if OpenRouter returned invalid JSON, escalate Groq to next attempt
-            if (providerKey === 'openrouter') {
+            if (providerKey === 'openrouter' && !openRouterOnly) {
               const altIdx = modelsToTry.findIndex((m, idx) => {
                 if (idx <= i) return false
                 const meta = getModel(m)
@@ -587,7 +602,17 @@ export class LLMGateway {
           requestedModel: requestedModelId,
           actualModel: result.actualModel || currentModelId,
           finishReason: result.finishReason || 'stop',
+          fallbackTriggered: fallbackTrace.length > 0,
+          fallbackTrace,
+          degraded: fallbackTrace.length > 0,
+          usage: result.usage || (result.tokens ? {
+            promptTokens: result.tokens.prompt ?? null,
+            completionTokens: result.tokens.completion ?? null,
+            totalTokens: result.tokens.total ?? null,
+            cost: result.tokens.cost ?? null,
+          } : null),
         }
+        if (fallbackTrace.length > 0) console.warn(`[LLMGateway] Fallback used: ${JSON.stringify(fallbackTrace)} -> ${finalResponse.actualModel} via ${providerKey}`)
 
         // Cache valid response
         if (fingerprint && !isBenchmark) {
@@ -632,7 +657,7 @@ export class LLMGateway {
         }
 
         // Fast-failover: if OpenRouter encountered timeout, 429, 5xx, or network failure, escalate Groq to next attempt
-        if (providerKey === 'openrouter') {
+        if (providerKey === 'openrouter' && !openRouterOnly) {
           const altIdx = modelsToTry.findIndex((m, idx) => {
             if (idx <= i) return false
             const meta = getModel(m)
@@ -645,6 +670,7 @@ export class LLMGateway {
           }
         }
 
+        fallbackTrace.push({ model: currentModelId, provider: providerKey, reason: err.code || err.message })
         console.warn(
           `[LLMGateway] Transient failure on ${currentModelId} (${err.message}). Falling back to next candidate: ${modelsToTry[i + 1]}`
         )

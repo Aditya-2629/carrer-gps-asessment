@@ -25,43 +25,26 @@ import {
   synthesizeLinkedInOptimizations,
   buildDeterministicOptimizations,
 } from './linkedinSynthesis.js'
+import { buildKeywordMap, recruiterFilterChecklist, pasteGuide, alreadyGoodGate } from './linkedinGuards.js'
 
 export const LINKEDIN_AGENT_VERSION = '4.1.0-v2'
 
 /**
  * Builds the empty/no-data payload when profile is null or unparseable.
  */
-function makeNoDataResult() {
+function makeNoDataResult(reason = 'not_provided') {
+  const na = (label) => ({ score10: null, status: 'not_assessed', label, hurtingReason: 'LinkedIn data available nahi — assess nahi kiya gaya.' })
   return {
-    agent: 'linkedin',
-    version: LINKEDIN_AGENT_VERSION,
-    computedAt: new Date().toISOString(),
-    dataAvailable: false,
-    score: 0,
-    grade: 'F',
-    gradeLabel: 'No Data',
-    grades: {},
-    sectionAudit: {
-      headline: { score10: 0, status: 'fail', label: 'Headline', hurtingReason: 'Profile data unavailable' },
-      about: { score10: 0, status: 'fail', label: 'About Section', hurtingReason: 'Profile data unavailable' },
-      featured: { score10: 0, status: 'fail', label: 'Featured Section', hurtingReason: 'Profile data unavailable' },
-      skills: { score10: 0, status: 'fail', label: 'Skills Bank', hurtingReason: 'Profile data unavailable' },
-      activityAndNetworking: { score10: 0, status: 'fail', label: 'Activity & Networking', hurtingReason: 'Profile data unavailable' },
-    },
-    checks: [],
-    issues: [],
-    timelineMismatches: [],
-    timelineWarnings: [],
-    titleDrift: [],
-    skillGaps: [],
-    discrepancies: [],
-    droppedImpact: [],
-    missingSkills: [],
-    missingSections: [],
-    visualAudit: { hasPicture: false, hasBanner: false, issues: [] },
-    activitySignals: null,
-    thoughtLeadership: null,
-    optimizations: null,
+    agent: 'linkedin', version: LINKEDIN_AGENT_VERSION, computedAt: new Date().toISOString(),
+    dataAvailable: false, status: 'not_assessed', reason,
+    score: null, grade: null, gradeLabel: 'Not Assessed', grades: {},
+    sectionAudit: { headline: na('Headline'), about: na('About Section'), featured: na('Featured Section'),
+      skills: na('Skills Bank'), activityAndNetworking: na('Activity & Networking') },
+    checks: [], issues: [], timelineMismatches: [], timelineWarnings: [], titleDrift: [],
+    skillGaps: [], discrepancies: [], droppedImpact: [], missingSkills: [], missingSections: [],
+    visualAudit: { hasPicture: null, hasBanner: null, issues: [] },
+    activitySignals: null, thoughtLeadership: null, optimizations: null,
+    keywordMap: null, recruiterFilterChecklist: null, pasteGuide: null,
     summary: { fix: 0, warn: 0, pass: 0 },
   }
 }
@@ -193,20 +176,8 @@ export function inferProfileFromResume(rawProfile, resumeContext = {}) {
 }
 
 export function resolveEffectiveProfile(rawProfile, resumeContext = {}) {
-  let profile = normalizeLinkedInProfile(rawProfile)
-  const isPoisonedOrPrivate =
-    !profile.isValid ||
-    (profile.fullName === 'Not Specified' && (!profile.experiences || profile.experiences.length === 0))
-
-  if (profile.isValid && !isPoisonedOrPrivate && !profile.inferredFromResume) {
-    return profile
-  }
-
-  // Profile is private or unscraped: infer clean baseline from verified resume
-  const inferred = inferProfileFromResume(rawProfile, resumeContext)
-  inferred.inferredFromResume = true
-  inferred.isPrivateProfile = true
-  return inferred
+  // GUARD: resume se profile invent karke score NAHI. Sirf asal scraped profile.
+  return normalizeLinkedInProfile(rawProfile)
 }
 
 /**
@@ -278,8 +249,8 @@ export function calculateRecruiterSeoScore({ headline = '', about = '', experien
  */
 export function analyzeLinkedInProfile(rawProfile, resumeContext = {}, activitySignals = null) {
   const profile = normalizeLinkedInProfile(rawProfile)
-  if (!profile.isValid) {
-    return makeNoDataResult()
+  if (!profile.isValid || profile.inferredFromResume || rawProfile?.inferredFromResume) {
+    return makeNoDataResult(profile.inferredFromResume ? 'inferred_profile_rejected' : 'not_provided')
   }
 
   const rawTargetRole =
@@ -329,6 +300,10 @@ export function analyzeLinkedInProfile(rawProfile, resumeContext = {}, activityS
     activitySignals: activitySignals || null,
     thoughtLeadership: null,
     recruiterSeo,
+    keywordMap: buildKeywordMap(profile, resumeContext),
+    recruiterFilterChecklist: recruiterFilterChecklist(profile, resumeContext),
+    pasteGuide: pasteGuide(),
+    alreadyGoodGate: alreadyGoodGate(profile, resumeContext, targetRole),
     optimizedHeadlines: null,
     optimizations: null,
     summary: {
@@ -364,27 +339,10 @@ export async function evaluateLinkedIn({
   const rawData = linkedinData || profile || null
   let normalized = normalizeLinkedInProfile(rawData)
 
-  // If scraped/provided profile is missing, poisoned, or invalid, infer from resume context
-  const hasResume = Boolean(
-    resumeContext?.canonicalResume ||
-    resumeContext?.resumeJson ||
-    resumeContext?.resumeAgent?.canonicalResume ||
-    resumeContext?.targetRole ||
-    resumeContext?.extractedFacts ||
-    resumeContext?.candidateSnapshot
-  )
-
-  const isPoisonedOrEmpty =
-    !normalized.isValid ||
-    (normalized.fullName === 'Not Specified' && (!normalized.experiences || normalized.experiences.length === 0))
-
-  if (isPoisonedOrEmpty) {
-    if (hasResume) {
-      normalized = resolveEffectiveProfile(rawData, resumeContext)
-    }
-    if (!normalized.isValid) {
-      return makeNoDataResult()
-    }
+  // GUARD (agent ke andar): missing/invalid/inferred profile = honest not-assessed.
+  // Resume se profile invent karke score kabhi nahi, fake/sample/previous data kabhi nahi.
+  if (!normalized.isValid || normalized.inferredFromResume || rawData?.inferredFromResume) {
+    return makeNoDataResult(normalized.inferredFromResume || rawData?.inferredFromResume ? 'inferred_profile_rejected' : 'not_provided')
   }
 
   // Extract candidate ground truth for signals & thought leadership
@@ -452,8 +410,6 @@ export async function evaluateLinkedIn({
       baseResult.discrepancies || [],
       signals,
       {
-        excludeProvider: excludeProvider || resumeContext?.excludeProvider,
-        preferredProvider: preferredProvider || resumeContext?.preferredProvider,
         answers: effectiveAnswers,
       }
     ).catch((synthErr) => {
@@ -471,8 +427,6 @@ export async function evaluateLinkedIn({
       resumeContext,
       options: {
         runLlm: true,
-        preferredProvider: preferredProvider || resumeContext?.preferredProvider,
-        excludeProvider: excludeProvider || resumeContext?.excludeProvider,
         answers: effectiveAnswers,
         ...options,
       },
@@ -528,6 +482,11 @@ export async function evaluateLinkedIn({
     recruiterSeo,
     visualPrompts,
     optimizedHeadlines: headlines,
+    keywordMap: optimizations?.keywordMap || buildKeywordMap(normalized, resumeContext),
+    recruiterFilterChecklist: optimizations?.recruiterFilterChecklist || recruiterFilterChecklist(normalized, resumeContext),
+    pasteGuide: optimizations?.pasteGuide || pasteGuide(),
+    alreadyGoodGate: optimizations?.alreadyGoodGate || alreadyGoodGate(normalized, resumeContext, targetRole),
+    validationFlags: optimizations?.validationFlags || [],
     optimizations: {
       ...(optimizations || {}),
       thoughtLeadership,

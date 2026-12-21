@@ -131,7 +131,7 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     )
   }
 
-  if (!visibility.hasRecommendations) {
+  if (visibility.recommendationsKnown !== false && visibility.recommendationsCount === 0) {
     visScore -= 15
     penalties.visibility += 15
     addIssue(
@@ -203,33 +203,40 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     )
   }
 
-  if (completeness.skillsCount < 5) {
+  if (completeness.skillsCount < 10) {
     compScore -= 20
     penalties.completeness += 20
     addIssue(
       'medium',
       'completeness',
-      'You have fewer than 5 skills listed',
+      'You have fewer than 10 proven skills listed',
       `Only ${completeness.skillsCount} skills listed. Recruiters search for candidates by matching skills.`,
-      'Add at least 10-15 tools and skills for your target job.'
+      'Add proven tools/skills (20-25 total). JD keywords pehle seekho, phir likho.'
     )
-  } else if (completeness.skillsCount < 10) {
+  } else if (completeness.skillsCount < 20) {
     compScore -= 10
     penalties.completeness += 10
     addIssue(
       'low',
       'completeness',
-      'You have fewer than 10 skills listed',
-      `${completeness.skillsCount} skills listed. Strong profiles usually list 15-20 relevant skills.`,
-      'Add 5-10 more tools and skills you use.'
+      'You have fewer than 20 proven skills listed',
+      `${completeness.skillsCount} skills listed. Strong profiles list 20-25 proven relevant skills.`,
+      'Add proven skills you actually use, up to 20-25 total.'
     )
   }
 
   // ── 4. Resume-LinkedIn Alignment & Consistency (25%) ─────────────────────
   let consistency = 100
   if (crossAnalysis?.hasResumeContext) {
+    const penalizedTypes = new Set()
+    // Already penalized above: headline defects, zero recommendations, low skills.
+    if (headline.isMissing || headline.isTooShort || headline.isTooLong || (targetRole && !headline.targetRoleMatches)) penalizedTypes.add('headline_wasted_opener')
+    if (visibility.recommendationsCount === 0) penalizedTypes.add('zero_recommendations')
+    if (completeness.skillsCount < 20) penalizedTypes.add('skill_gap')
     for (const disc of crossAnalysis.discrepancies || []) {
       const type = disc.type
+      if (penalizedTypes.has(type)) continue
+      penalizedTypes.add(type)
       const severity = disc.severity || (['title_drift', 'timeline_drift', 'education_mismatch', 'company_typo_unlinked_logo'].includes(type) ? 'high' : 'medium')
       
       if (type === 'company_typo_unlinked_logo') {
@@ -261,7 +268,9 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
         penalties.branding += 15
         addIssue(severity, 'branding', disc.title, disc.diagnosis, disc.recommendation)
       } else if (type === 'zero_recommendations') {
-        if (visibility.hasRecommendations) {
+        // Sirf tab jab sach mein 0 known hon; visibility penalty upar already
+        // lag chuka ho to dedupe set ise rok dega (ek defect, ek penalty).
+        if (visibility.recommendationsKnown !== false && visibility.recommendationsCount === 0) {
           visScore -= 15
           penalties.visibility += 15
           addIssue(severity, 'visibility', disc.title, disc.diagnosis, disc.recommendation)
@@ -299,7 +308,8 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
   const hasActivitySignals = Boolean(
     effectiveActivity &&
     typeof effectiveActivity === 'object' &&
-    effectiveActivity.available !== false &&
+    effectiveActivity.postsDataAvailable === true &&
+    effectiveActivity.status !== 'not_assessed' &&
     effectiveActivity.status !== 'unscraped'
   )
 
@@ -380,12 +390,12 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
   }
 
   const scores = {
-    branding: clamp(branding, 5, 100),
-    visibility: clamp(visScore, 5, 100),
-    completeness: clamp(compScore, 5, 100),
-    alignment: clamp(consistency, 5, 100),
-    consistency: clamp(consistency, 5, 100),
-    ...(hasActivitySignals ? { activity: clamp(activityScore, 5, 100) } : {}),
+    branding: clamp(branding, 0, 100),
+    visibility: clamp(visScore, 0, 100),
+    completeness: clamp(compScore, 0, 100),
+    alignment: clamp(consistency, 0, 100),
+    consistency: clamp(consistency, 0, 100),
+    ...(hasActivitySignals ? { activity: clamp(activityScore, 0, 100) } : {}),
   }
 
   const CATEGORY_META = hasActivitySignals
@@ -406,12 +416,12 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
   let overall = 0
   for (const m of CATEGORY_META) overall += scores[m.key] * m.weight
 
-  // Cap gracefully: worst category + 50 (floor at 75 if branding and completeness are strong >= 85)
+  // Cap: worst category + 50. Koi floor nahi — floor score ko upar
+  // dhakel kar defect chhupa deta tha (cap-floor contradiction).
   const worst = Math.min(...CATEGORY_META.map((m) => scores[m.key]))
-  const minFloor = (scores.branding >= 85 && scores.completeness >= 80) ? 75 : 60
-  overall = Math.min(overall, Math.max(worst + 50, minFloor))
+  overall = Math.min(overall, worst + 50)
 
-  const score = round(clamp(overall, 5, 100))
+  const score = round(clamp(overall, 0, 100))
   const { grade, label } = gradeFor(score)
 
   const grades = {}
@@ -466,8 +476,8 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     {
       id: 'li_recommendations',
       label: 'Peer Recommendations',
-      status: visibility.hasRecommendations ? 'pass' : 'fail',
-      detail: visibility.recommendationsCount !== null ? `${visibility.recommendationsCount} recommendation(s)` : 'None found',
+      status: visibility.recommendationsKnown === false ? 'warn' : visibility.hasRecommendations ? 'pass' : 'fail',
+      detail: visibility.recommendationsCount !== null && visibility.recommendationsCount !== undefined ? `${visibility.recommendationsCount} recommendation(s)` : 'Recommendations data unavailable — not assessed',
       category: 'visibility',
     },
     {
@@ -487,7 +497,7 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     {
       id: 'li_skills',
       label: 'Skills Bank Coverage',
-      status: completeness.skillsCount >= 10 ? 'pass' : completeness.skillsCount >= 5 ? 'warn' : 'fail',
+      status: completeness.skillsCount >= 20 ? 'pass' : completeness.skillsCount >= 10 ? 'warn' : 'fail',
       detail: `${completeness.skillsCount} skills listed on LinkedIn`,
       category: 'completeness',
     },
@@ -545,18 +555,18 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     headlineScore10 = 1
     headlineStatus = 'fail'
     headlineHurting = 'Your headline only states a generic title, student status, or lacks your target role and proof metrics, causing recruiter search filters to miss you.'
-  } else if (hlLength > 120 || (isBuzzwordHeavy && !hlHasMetrics)) {
+  } else if (hlLength > 220 || (isBuzzwordHeavy && !hlHasMetrics)) {
     headlineScore10 = 6
     headlineStatus = 'warn'
-    headlineHurting = `Headline exceeds 120 characters (${hlLength} chars) or relies on generic buzzwords without a proof hook, causing mobile search card truncation.`
-  } else if (hlWordCount >= 10 && hlWordCount <= 22 && hlHasMetrics && (headline.targetRoleMatches || headline.hasProfessionalRoleTitle)) {
+    headlineHurting = `Headline exceeds LinkedIn's 220-character limit (${hlLength} chars) or relies on generic buzzwords. Ek rule: max 220, pehle 120 chars mein target title + proven skills.`
+  } else if (hlLength >= 60 && hlLength <= 220 && (headline.targetRoleMatches || headline.hasProfessionalRoleTitle)) {
     headlineScore10 = 10
     headlineStatus = 'pass'
     headlineHurting = null
   } else {
     headlineScore10 = 7
     headlineStatus = 'warn'
-    headlineHurting = 'Headline lacks a 15–20 word structure with a clear curiosity-driven or metric-backed proof hook and 3 core role keywords.'
+    headlineHurting = 'Headline mein pehle 120 chars ke andar target title + proven skills rakho (max 220). Metric sirf tab jab proof ho.'
   }
 
   // About Section /10
@@ -587,14 +597,14 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     aboutScore10 = 6
     aboutStatus = 'warn'
     aboutHurting = 'About section is formatted as an unbroken dense wall of text lacking skimmable paragraph breaks.'
-  } else if (abLength >= 600 && abHasMetrics && emojiCount <= 2 && hasCta) {
+  } else if (abLength >= 1400 && abLength <= 1800 && abHasMetrics && emojiCount <= 2) {
     aboutScore10 = 10
     aboutStatus = 'pass'
     aboutHurting = null
   } else {
     aboutScore10 = 8
     aboutStatus = 'pass'
-    aboutHurting = 'About section is structured well but could feature a more compelling first-line credibility hook and peer invitation to connect.'
+    aboutHurting = 'About proof-first rakho: 1400-1800 chars target, 2600 hard cap. Pehli line mein strongest proven result.'
   }
 
   // Featured Section /10
@@ -629,14 +639,14 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
   let skillsStatus = 'warn'
   let skillsHurting = null
 
-  if (skillsCount < 15) {
+  if (skillsCount < 10) {
     skillsScore10 = skillsCount < 5 ? 2 : 4
     skillsStatus = 'fail'
-    skillsHurting = `Only ${skillsCount} skills listed. Listing under 15 skills severely throttles your profile in LinkedIn Recruiter search algorithms, which rank candidates by exact skill-slot matches.`
-  } else if (skillsCount < 50) {
-    skillsScore10 = skillsCount < 30 ? 6 : 7
+    skillsHurting = `Only ${skillsCount} proven skills listed. 20-25 proven skills recruiter search ke liye sahi range hai.`
+  } else if (skillsCount < 20) {
+    skillsScore10 = 7
     skillsStatus = 'warn'
-    skillsHurting = `You have underutilized LinkedIn's 50-skill allotment (${skillsCount}/50 skills). Missing domain keywords reduce your chances of matching boolean filters.`
+    skillsHurting = `${skillsCount} skills listed. Proven skills 20-25 tak le jao; JD missing keywords pehle seekho, phir likho.`
   } else {
     skillsScore10 = 10
     skillsStatus = 'pass'
@@ -658,10 +668,14 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
   let activityStatus = 'warn'
   let activityHurting = null
 
-  if (isDormant || (!hasActivitySignals && isConnUnder500)) {
+  if (!hasActivitySignals) {
+    activityScore10 = null
+    activityStatus = 'not_assessed'
+    activityHurting = 'Posts data available nahi — activity assess nahi ki gayi. Ghost/dormant claim bina posts data ke nahi banaya jata.'
+  } else if (isDormant) {
     activityScore10 = 2
     activityStatus = 'fail'
-    activityHurting = 'Dormant activity feed with 0 recent posts in the last 30 days and under 500 connections limits algorithmic feed distribution and reduces search visibility for recruiters sourcing your target role.'
+    activityHurting = 'Scraped posts data ke hisaab se recent posts nahi mile — feed visibility limited hai.'
   } else if (isConnUnder500) {
     activityScore10 = 4
     activityStatus = 'fail'

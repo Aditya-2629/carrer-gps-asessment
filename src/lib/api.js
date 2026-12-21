@@ -475,7 +475,7 @@ export function normalizeReportData(data) {
 
   const scoresResume = data.resume_agent?.dashboard?.score ?? data.scores?.resume?.score ?? data.score_breakdown?.resume?.score ?? data.resume_json?.ats_score ?? 50
   const scoresResumeDiag = data.scores?.resume?.diagnosis ?? data.score_breakdown?.resume?.diagnosis ?? data.resume_agent?.overallReview?.summary ?? data.resume_agent?.issues?.[0]?.diagnosis ?? 'Lacks customized keyword matching.'
-  const scoresLinkedin = data.linkedin_agent?.score ?? data.scores?.linkedin?.score ?? data.score_breakdown?.linkedin?.score ?? 50
+  const scoresLinkedin = (data.linkedin_agent?.dataAvailable ? data.linkedin_agent?.score : null) ?? (data.score_breakdown?.linkedin?.status === 'not_assessed' ? null : data.scores?.linkedin?.score ?? data.score_breakdown?.linkedin?.score) ?? null
   const scoresLinkedinDiag = data.scores?.linkedin?.diagnosis ?? data.score_breakdown?.linkedin?.diagnosis ?? data.linkedin_agent?.issues?.[0]?.diagnosis ?? 'Profile activity is low.'
   const scoresOutreach = data.scores?.outreach?.score ?? data.score_breakdown?.outreach?.score ?? data.score_breakdown?.outreach ?? 50
   const scoresOutreachDiag = data.scores?.outreach?.diagnosis ?? data.score_breakdown?.outreach?.diagnosis ?? 'Needs multi-channel networking.'

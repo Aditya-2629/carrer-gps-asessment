@@ -22,118 +22,16 @@ import {
 } from './linkedinSynthesis.prompt.js'
 import { getDynamicFewShotExamples } from '../../services/promptExampleService.js'
 import { getHiringManagerSearches } from '../../utils/situationalPlaybookEngine.js'
+import { provenSkills, verifiedYoe, buildKeywordMap, recruiterFilterChecklist, pasteGuide, alreadyGoodGate, validateGeneratedCopy, jdTitles, LINKEDIN_LLM_ROUTING, ABOUT_HARD_CAP } from './linkedinGuards.js'
 
 /**
  * Dynamically derives 5 YOE-aware Open-to-Work titles based on the candidate's actual target role and experience.
  * Never outputs Senior/Lead/Staff/Principal for 0-2 yrs, and never outputs Lead/Staff/Principal for 3-5 yrs.
  */
 export function deriveOpenToWorkTitles(targetRole, resumeContext = {}) {
-  const rawRole =
-    targetRole ||
-    resumeContext?.targetRole ||
-    resumeContext?.canonicalResume?.candidate?.targetRole ||
-    resumeContext?.canonicalResume?.experience?.[0]?.role ||
-    resumeContext?.domain ||
-    ''
-  const roleStr = typeof rawRole === 'string' ? rawRole.trim() : (rawRole?.title || String(rawRole || '')).trim()
-  const cleanBase = roleStr
-    .replace(/^(?:Senior|Sr\.?|Lead|Staff|Principal|Junior|Jr\.?|Associate|Mid-Level|Executive|Head of|VP of)\s+/i, '')
-    .replace(/\s+(?:I|II|III|IV|Lead|Specialist)$/i, '')
-    .trim() || 'Target Role'
-
-  const rawYoe =
-    resumeContext?.totalExperienceYears ??
-    resumeContext?.canonicalResume?.totalExperienceYears ??
-    resumeContext?.experienceYears ??
-    resumeContext?.yoe ??
-    3
-  const yoeNum = typeof rawYoe === 'number'
-    ? rawYoe
-    : parseInt(String(rawYoe).match(/\d+/)?.[0] || '3', 10)
-  const yoe = Math.max(0, isNaN(yoeNum) ? 3 : yoeNum)
-  const lower = cleanBase.toLowerCase()
-
-  let closeVariant = `${cleanBase} Specialist`
-  let domain = cleanBase
-
-  if (lower.includes('ai analyst')) {
-    closeVariant = 'Data & AI Analyst'
-    domain = 'Analytics'
-  } else if (lower.includes('data analyst') || lower.includes('bi')) {
-    closeVariant = 'Business Intelligence Analyst'
-    domain = 'Data & Analytics'
-  } else if (lower.includes('data engineer')) {
-    closeVariant = 'Analytics Data Engineer'
-    domain = 'Data Engineering'
-  } else if (lower.includes('data scientist')) {
-    closeVariant = 'Applied Data Scientist'
-    domain = 'Data Science'
-  } else if (lower.includes('ai') || lower.includes('ml') || lower.includes('machine learning')) {
-    closeVariant = 'Applied AI Engineer'
-    domain = 'AI & Machine Learning'
-  } else if (lower.includes('full stack') || lower.includes('fullstack')) {
-    closeVariant = 'Software Engineer'
-    domain = 'Engineering'
-  } else if (lower.includes('frontend') || lower.includes('front-end')) {
-    closeVariant = 'UI Software Engineer'
-    domain = 'Frontend Engineering'
-  } else if (lower.includes('backend') || lower.includes('back-end')) {
-    closeVariant = 'API & Systems Engineer'
-    domain = 'Backend Engineering'
-  } else if (lower.includes('software')) {
-    closeVariant = 'Full Stack Developer'
-    domain = 'Engineering'
-  } else if (lower.includes('devops') || lower.includes('cloud') || lower.includes('sre')) {
-    closeVariant = 'Site Reliability Engineer'
-    domain = 'Cloud Infrastructure'
-  } else if (lower.includes('qa') || lower.includes('sdet')) {
-    closeVariant = 'Quality Automation Engineer'
-    domain = 'Quality Engineering'
-  } else if (lower.includes('product manager')) {
-    closeVariant = 'Technical Product Manager'
-    domain = 'Product'
-  } else if (lower.includes('business analyst')) {
-    closeVariant = 'Business Systems Analyst'
-    domain = 'Business Systems'
-  }
-
-  if (yoe <= 2) {
-    return Array.from(new Set([
-      cleanBase,
-      `Junior ${cleanBase}`,
-      `Associate ${cleanBase}`,
-      `${cleanBase} I`,
-      closeVariant,
-    ])).slice(0, 5)
-  }
-
-  if (yoe <= 5) {
-    return Array.from(new Set([
-      cleanBase,
-      `${cleanBase} II`,
-      `${cleanBase} Specialist`,
-      closeVariant,
-      `Applied ${cleanBase}`,
-    ])).slice(0, 5)
-  }
-
-  if (yoe <= 8) {
-    return Array.from(new Set([
-      `Senior ${cleanBase}`,
-      `${cleanBase} III`,
-      `Lead ${cleanBase}`,
-      `Senior ${closeVariant.replace(/^Senior\s+/i, '')}`,
-      `${cleanBase} Lead`,
-    ])).slice(0, 5)
-  }
-
-  return Array.from(new Set([
-    `Lead ${cleanBase}`,
-    `Principal ${cleanBase}`,
-    `Staff ${cleanBase}`,
-    `Head of ${domain}`,
-    `Director of ${domain}`,
-  ])).slice(0, 5)
+  // Sirf real JD titles / held titles. Generic Specialist/II/III kabhi nahi.
+  const titles = jdTitles(resumeContext, typeof targetRole === 'string' ? targetRole.trim() : '')
+  return titles.length ? titles : []
 }
 
 /**
@@ -141,63 +39,12 @@ export function deriveOpenToWorkTitles(targetRole, resumeContext = {}) {
  * coreFunctional, toolsAndPlatforms, industrySpecific, transferable.
  */
 export function buildCategorizedSkillsBank(effectiveSkills = [], targetRole = '', canonical = {}) {
-  const roleStr = String(targetRole || '').toLowerCase()
-  const isHealth = /nurse|clinical|health|patient|medical|doctor|therapy/i.test(roleStr)
-  const isFinance = /finance|financial|accountant|accounting|audit|tax|cpa|banking/i.test(roleStr)
-  const isData = (/data|analytics|bi\b|machine learning|ml\b|ai\b|scientist/i.test(roleStr)) && !isFinance
-
-  const unique = Array.from(new Set(effectiveSkills.map((s) => String(s).trim()).filter(Boolean)))
-
-  // Domain baseline packs to ensure robust 40-50+ coverage
-  const defaultTools = isHealth
-    ? ['Epic Systems', 'Cerner EHR', 'Pyxis MedStation', 'PointClickCare', 'Meditech', 'Omnicell', 'CareStream', 'Allscripts', 'Telehealth Systems', 'McKesson']
-    : isFinance
-    ? ['Excel & VBA', 'SAP FICO', 'QuickBooks Enterprise', 'Oracle Financials', 'Power BI', 'Tableau', 'NetSuite ERP', 'Hyperion', 'Bloomberg Terminal', 'Workday Financials', 'SQL', 'Financial Modeling']
-    : isData
-    ? ['SQL', 'Python', 'Tableau', 'Power BI', 'dbt', 'BigQuery', 'Apache Spark', 'Databricks', 'Airflow', 'Kafka', 'PostgreSQL', 'Docker', 'AWS']
-    : ['Python', 'TypeScript', 'JavaScript', 'React', 'Node.js', 'Docker', 'AWS', 'PostgreSQL', 'Redis', 'GraphQL', 'Next.js', 'CI/CD Pipelines', 'REST APIs', 'Git']
-
-  const defaultCore = isHealth
-    ? ['Triage Assessment', 'Patient Care Coordination', 'Vital Signs Monitoring', 'Medication Administration', 'Infection Control Protocols', 'Emergency Response', 'Clinical Documentation', 'Wound Care Management', 'IV Therapy', 'Patient Education']
-    : isFinance
-    ? ['Financial Modeling', 'Variance Analysis', 'GAAP Compliance', 'General Ledger Reconciliation', 'Budget Forecasting', 'Cash Flow Analysis', 'Financial Statement Preparation', 'Internal Controls', 'Cost Allocation', 'Month-End Close Management', 'Scenario Modeling']
-    : isData
-    ? ['Data Modeling', 'ETL Pipeline Design', 'Data Warehousing', 'Statistical Analysis', 'A/B Testing Frameworks', 'Dimensional Modeling (Kimball)', 'Data Quality Validation', 'Query Optimization', 'Business Intelligence Architecture', 'Automated Metric Reporting']
-    : ['System Architecture Design', 'Microservices Architecture', 'Database Optimization', 'Distributed Systems', 'API Architecture', 'Automated Unit & Integration Testing', 'Performance Optimization', 'Security Compliance', 'Cloud Infrastructure Design']
-
-  const defaultIndustry = isHealth
-    ? ['HIPAA Compliance', 'AHA Life Support (BLS/ACLS)', 'JCAHO Standards', 'Electronic Health Records (EHR)', 'Patient Safety Goals', 'Clinical Quality Improvement', 'Evidence-Based Practice', 'Interdisciplinary Team Rounding']
-    : isFinance
-    ? ['SOX Compliance', 'IFRS Standards', 'SEC Financial Reporting', 'Audit Trail Management', 'Capital Budgeting', 'Working Capital Management', 'Risk Management Frameworks', 'Corporate Governance', 'M&A Due Diligence']
-    : isData
-    ? ['Data Governance & Security', 'GDPR/CCPA Compliance', 'Data Lineage Tracking', 'SLA Management for Data Pipelines', 'Data Cataloging', 'Enterprise Reporting Standards', 'Event-Driven Architecture']
-    : ['High Availability & Fault Tolerance', 'SaaS Scalability', 'SOC2 Compliance', 'Agile / Scrum Delivery', 'Enterprise Software Architecture', 'Zero-Downtime Deployment']
-
-  const defaultTransferable = [
-    'Cross-Functional Stakeholder Alignment',
-    'Technical Project Management',
-    'Root Cause Analysis & Post-Mortems',
-    'Process Optimization & Automation',
-    'Mentorship & Knowledge Transfer',
-    'Strategic Roadmapping',
-    'Executive Presentation & Reporting',
-    'Operational Excellence',
-    'Change Management',
-    'Data-Driven Decision Making',
-  ]
-
-  const toolsAndPlatforms = Array.from(new Set([...unique.filter((s) => isConcreteTechSkill(s)), ...defaultTools])).slice(0, 15)
-  const coreFunctional = Array.from(new Set([...unique.filter((s) => !isConcreteTechSkill(s)), ...defaultCore])).slice(0, 15)
-  const industrySpecific = Array.from(new Set(defaultIndustry)).slice(0, 12)
-  const transferable = Array.from(new Set(defaultTransferable)).slice(0, 10)
-
-  return {
-    coreFunctional,
-    toolsAndPlatforms,
-    industrySpecific,
-    transferable,
-    totalCount: toolsAndPlatforms.length + coreFunctional.length + industrySpecific.length + transferable.length,
-  }
+  // Proven-only, max 25. Domain packs hata diye — invented skill profile par nahi jayegi.
+  const proven = provenSkills({ skills: effectiveSkills }, { canonicalResume: canonical }).slice(0, 25)
+  const toolsAndPlatforms = proven.filter((s) => isConcreteTechSkill(s))
+  const coreFunctional = proven.filter((s) => !isConcreteTechSkill(s))
+  return { coreFunctional, toolsAndPlatforms, industrySpecific: [], transferable: [],
+    totalCount: proven.length, provenOnly: true, note: 'Sirf proven skills (20-25 target). JD missing keywords seekho ya mat likho.' }
 }
 
 /**
@@ -275,13 +122,8 @@ export function buildDeterministicOptimizations(
     .filter(isValidSkill)
     .map(formatSkillName)
 
-  const effectiveSkills = uniqueCandidateSkills.length > 0
-    ? uniqueCandidateSkills
-    : (marketSkills.length > 0
-        ? marketSkills
-        : (filteredMissing.length > 0
-            ? filteredMissing
-            : ['Core Domain Execution', 'Operational Excellence', 'Strategic Planning']))
+  // Proven only. Market/missing skills profile copy mein NAHI (keywordMap mein learn list).
+  const effectiveSkills = uniqueCandidateSkills.slice(0, 25)
 
   const topStack = effectiveSkills.slice(0, 3).join(' | ')
   const topSkillList = effectiveSkills.slice(0, 3).join(', ') || 'Domain Specialization'
@@ -322,42 +164,34 @@ export function buildDeterministicOptimizations(
   }
 
   const metricPhrase = bestMetricPhrase || (bestMetricNum ? `driving ${bestMetricNum} performance gains` : '')
-  const yoeText =
-    canonical.years_of_experience ||
-    (canonical.totalExperienceYears ? `${Math.floor(canonical.totalExperienceYears)}+ years` : null) ||
-    effectiveResumeContext?.years_of_experience ||
-    (effectiveResumeContext?.totalExperienceYears ? `${Math.floor(effectiveResumeContext.totalExperienceYears)}+ years` : null) ||
-    profile.years_of_experience ||
-    (Array.isArray(profile.experiences) && profile.experiences.length > 0 ? `${Math.max(1, profile.experiences.length * 2)}+ years` : null) ||
-    '5+ years'
-  const yoeClause = typeof yoeText === 'number' ? `${yoeText}+ years` : yoeText
+  const yoeInfo = verifiedYoe(effectiveProfile, effectiveResumeContext)
+  const yoeText = yoeInfo?.text || null
+  const yoeClause = yoeText || ''
 
   const bullet1 = allBullets[0] || ''
   const bullet2 = allBullets[1] || ''
   const bullet3 = allBullets[2] || ''
 
-  const yoeNum = typeof yoeText === 'number'
-    ? yoeText
-    : parseInt(String(yoeText).match(/\d+/)?.[0] || '3', 10)
+  const yoeNum = yoeInfo?.years ?? null
 
   // Seniority calibration guard: do not inject 'Lead' / 'Principal' unless explicitly verified in targetRole or past experience
-  const isSeniorTitle = yoeNum >= 6 || /senior|lead|principal|staff/i.test(targetRole)
-  const isMidLevel = yoeNum >= 3 && !isSeniorTitle
+  const isSeniorTitle = (yoeNum !== null && yoeNum >= 6) || /senior|lead|principal|staff/i.test(targetRole)
+  const isMidLevel = yoeNum !== null && yoeNum >= 3 && !isSeniorTitle
 
   // Calibrate secondary role title
-  let secondaryRoleCandidates = ['Software Engineer', 'Full Stack Developer', 'Cloud & Systems Specialist']
+  let secondaryRoleCandidates = ['Software Engineer', 'Full Stack Developer', 'Backend Engineer']
   if (/ai|machine learning|ml|deep learning|data scientist/i.test(targetRole)) {
-    secondaryRoleCandidates = [isSeniorTitle ? 'Senior AI Engineer' : 'AI Engineer', 'Machine Learning Specialist', 'Full Stack Developer']
+    secondaryRoleCandidates = [isSeniorTitle ? 'Senior AI Engineer' : 'AI Engineer', 'Machine Learning Engineer', 'Full Stack Developer']
   } else if (/data|analytics|bi|database/i.test(targetRole)) {
-    secondaryRoleCandidates = [isSeniorTitle ? 'Senior Data Engineer' : 'Data Engineer', 'Analytics & BI Systems', 'Data Platform Specialist']
+    secondaryRoleCandidates = [isSeniorTitle ? 'Senior Data Engineer' : 'Data Engineer', 'Analytics & BI Systems', 'Data Platform Engineer']
   } else if (/devops|cloud|sre|infrastructure/i.test(targetRole)) {
     secondaryRoleCandidates = [isSeniorTitle ? 'Senior Cloud Engineer' : 'Cloud Engineer', 'DevOps & Infrastructure', 'Site Reliability Engineer']
   } else if (/frontend|ui|ux/i.test(targetRole)) {
     secondaryRoleCandidates = [isSeniorTitle ? 'Senior Frontend Engineer' : 'Frontend Engineer', 'UI/UX Architecture', 'Web Applications Developer']
   } else if (/backend|systems|api/i.test(targetRole)) {
-    secondaryRoleCandidates = [isSeniorTitle ? 'Senior Backend Engineer' : 'Backend Engineer', 'Distributed Systems Specialist', 'API Architecture']
+    secondaryRoleCandidates = [isSeniorTitle ? 'Senior Backend Engineer' : 'Backend Engineer', 'Distributed Systems Engineer', 'API Architecture']
   } else if (isHealthRole) {
-    secondaryRoleCandidates = ['Clinical Care Specialist', 'Healthcare Operations', 'Patient Advocacy']
+    secondaryRoleCandidates = ['Registered Nurse', 'Healthcare Operations', 'Patient Advocacy']
   } else if (isFinanceRole) {
     secondaryRoleCandidates = ['Financial Analysis & Modeling', 'Corporate Finance', 'Fiscal Strategy']
   }
@@ -385,46 +219,18 @@ export function buildDeterministicOptimizations(
   const allTop6Skills = effectiveSkills.slice(0, 6).join(', ')
 
   const fallbackHeadlines = [
-    {
-      formula: 'Best Overall • Recommended',
-      headline: buildRoleFirstHeadline([
-        targetRole,
-        secondaryRole,
-        top4Skills,
-        next3Skills,
-        'Scalable Systems & CI/CD',
-      ]),
-      whyItWorks: 'Positions primary target role first for maximum recruiter Boolean search ranking, followed by secondary role and verified technical keywords.',
-    },
-    {
-      formula: 'Specialized Focus',
-      headline: buildRoleFirstHeadline([
-        targetRole,
-        `Specializing in ${effectiveSkills.slice(0, 2).join(' & ') || 'Core Architecture'}`,
-        allTop6Skills,
-        'High-Performance Systems & Production Architecture',
-      ]),
-      whyItWorks: 'Highlights deep domain specialization and verified stack keywords for targeted hiring manager searches.',
-    },
-    {
-      formula: 'Broad Opportunities',
-      headline: buildRoleFirstHeadline([
-        targetRole,
-        tertiaryRole,
-        allTop6Skills,
-        'Agile Delivery & Scalable Solutions',
-      ]),
-      whyItWorks: 'Broadens recruiter keyword indexing across adjacent roles, full-stack frameworks, and delivery methodologies.',
-    },
-  ]
+    { formula: 'Recommended', headline: buildRoleFirstHeadline([targetRole, top4Skills, metricPhrase || next3Skills]),
+      whyItWorks: 'Target title pehle 120 chars mein, sirf proven skills. Metric sirf proof ho tab.' },
+    { formula: 'Alternative', headline: buildRoleFirstHeadline([targetRole, secondaryRole, allTop6Skills]),
+      whyItWorks: 'Adjacent real title ke saath alternative — proven skills hi use hue hain.' },
+  ].filter((h) => h.headline)
 
   const top3PinnedSkills = effectiveSkills.slice(0, 3)
 
   const recommendedSkillsToAdd = Array.from(new Set([
-    ...filteredMissing,
-    ...marketSkills,
-    ...effectiveSkills.slice(3, 10),
-  ])).slice(0, 10)
+    ...filteredMissing.filter((s) => effectiveSkills.includes(s)),
+    ...effectiveSkills.slice(3, 25),
+  ])).slice(0, 22)
 
   const finalSkillsToAdd = recommendedSkillsToAdd
 
@@ -468,48 +274,33 @@ export function buildDeterministicOptimizations(
     }
   }
 
-  // 3-Paragraph Storytelling Framework (~1,000 characters total / ~900–1,150 chars)
-  // Paragraph 1 — Professional Journey & Credibility Hook (280–380 chars)
-  let professionalJourney = metricPhrase
-    ? `Over the past ${yoeClause}, I have focused my engineering career on architecting resilient distributed systems, modernizing backend services, and translating complex technical challenges into high-velocity production solutions. As a ${targetRole}, I bridge deep technical execution with business strategy, consistently driving measurable impact including ${metricPhrase}.`
-    : `Over the past ${yoeClause}, I have developed and scaled high-reliability systems and modernized core workflows across enterprise environments. As a ${targetRole}, I align clean software design with organizational priorities to ensure systems remain performant, dependable, and maintainable under sustained production demands.`
-
-  if (isHealthRole) {
-    professionalJourney = `Over the past ${yoeClause}, I have dedicated my career to acute patient care, rigorous clinical safety, and interdisciplinary coordination. As a ${targetRole}, I combine compassionate patient advocacy with evidence-based protocols to maximize recovery outcomes and maintain pristine clinical standards.`
-  } else if (isFinanceRole) {
-    professionalJourney = `Over the past ${yoeClause}, I have specialized in corporate variance modeling, capital allocation, and statutory reporting precision. As a ${targetRole}, I translate complex transactional portfolios into executive decision intelligence, risk mitigation strategies, and high-velocity fiscal operations.`
+  // About proof-first: 1400-1800 target, 2600 hard cap. Sirf proven bullets/skills.
+  const proofBullets = allBullets.slice(0, 6)
+  const yoeLead = yoeClause ? `I have ${yoeClause} of experience as a ${targetRole}. ` : `I work as a ${targetRole}. `
+  let professionalJourney = (yoeLead + (proofBullets[0] ? `Strongest proof from my work: ${proofBullets[0]} ` : '') +
+    (proofBullets[1] ? `${proofBullets[1]} ` : '') +
+    (exp[0]?.company ? `Most recently at ${exp[0].company}, my work has centred on ${topSkillList || targetRole}.` : '')).trim()
+  let specializationAndProof = (`My proven skills are ${effectiveSkills.slice(0, 12).join(', ') || 'listed on my resume'}. ` +
+    proofBullets.slice(2, 5).join(' ')).trim()
+  let eduOrCertPrefix = verifiedEduPhrase && verifiedCertPhrase ? `With ${verifiedEduPhrase} and ${verifiedCertPhrase}, I `
+    : verifiedEduPhrase ? `With ${verifiedEduPhrase}, I `
+    : verifiedCertPhrase ? `As a practitioner ${verifiedCertPhrase}, I ` : 'I '
+  let directionAndNetworking = `${eduOrCertPrefix}am focused on ${targetRole} roles where ${primaryDomainSkill} proof matters. ` +
+    (proofBullets[5] ? `${proofBullets[5]} ` : '') +
+    `If you are hiring for ${targetRole} or building in this space, let's connect.`
+  // Target length tak sirf proven material jodo (invented padding nahi).
+  const extraProof = [...proofBullets.slice(6), ...(canonical.projects || []).flatMap((pr) => (pr.bullets || []).map((b) => typeof b === 'string' ? b : b.text || ''))].filter(Boolean)
+  let fullText = [professionalJourney, specializationAndProof, directionAndNetworking].join('\n\n')
+  let ei = 0
+  while (fullText.length < 1400 && ei < extraProof.length) {
+    specializationAndProof += ` ${extraProof[ei++]}`.trimEnd()
+    fullText = [professionalJourney, specializationAndProof, directionAndNetworking].join('\n\n')
   }
-
-  // Paragraph 2 — Specialization & Concrete Proof (340–440 chars)
-  let specializationAndProof = `My technical specialization centers on ${primaryDomainSkill} and engineering modular, cloud-native services using ${topStack}. By coupling domain-driven design with automated test coverage and continuous delivery, I eliminate architectural bottlenecks and ensure platforms scale predictably without regressions or performance debt.`
-
-  if (isHealthRole) {
-    specializationAndProof = `My clinical methodology centers on proactive patient triage, meticulous enterprise charting, and rapid crisis management. I utilize ${topStack} to maintain rigorous protocol adherence across dynamic care units, ensuring patient safety remains paramount while reducing inter-departmental handoff latency.`
-  } else if (isFinanceRole) {
-    specializationAndProof = `My approach pairs rigorous dimensional financial modeling with automated reconciliation pipelines. I leverage ${topStack} to eliminate reporting variance and empower strategic capital deployment, reducing cycle times while safeguarding regulatory integrity.`
+  if (fullText.length > ABOUT_HARD_CAP) {
+    fullText = fullText.slice(0, ABOUT_HARD_CAP).replace(/\s+\S*$/, '')
+    const parts = fullText.split('\n\n'); professionalJourney = parts[0] || ''; specializationAndProof = parts[1] || ''; directionAndNetworking = parts.slice(2).join('\n\n')
   }
-
-  // Paragraph 3 — Education, Direction & Natural Networking (250–350 chars)
-  let eduOrCertPrefix = ''
-  if (verifiedEduPhrase && verifiedCertPhrase) {
-    eduOrCertPrefix = `With ${verifiedEduPhrase} and ${verifiedCertPhrase}, I `
-  } else if (verifiedEduPhrase) {
-    eduOrCertPrefix = `With ${verifiedEduPhrase}, I `
-  } else if (verifiedCertPhrase) {
-    eduOrCertPrefix = `As a practitioner ${verifiedCertPhrase}, I `
-  } else {
-    eduOrCertPrefix = 'I '
-  }
-
-  let directionAndNetworking = `${eduOrCertPrefix}remain focused on exploring emerging system architectures, building high-leverage tools, and collaborating with cross-functional leaders on ambitious engineering initiatives. If you are solving complex challenges in ${primaryDomainSkill} or looking for dedicated ${targetRole} expertise, let's connect and discuss how we can build together.`
-
-  if (isHealthRole) {
-    directionAndNetworking = `${eduOrCertPrefix}remain dedicated to elevating clinical standards, mentoring emerging healthcare staff, and advancing evidence-based practices. If you are expanding your clinical team or driving patient safety initiatives, let's connect.`
-  } else if (isFinanceRole) {
-    directionAndNetworking = `${eduOrCertPrefix}remain focused on strategic corporate expansion, capital optimization, and financial analytics transformation. If you are modernizing financial analytics or expanding your fiscal leadership team, let's connect.`
-  }
-
-  const fullText = `${professionalJourney}\n\n${specializationAndProof}\n\n${directionAndNetworking}`
+  const aboutInsufficientProof = fullText.length < 1400
   const keywordsUsed = effectiveSkills.slice(0, 8)
   const hook = professionalJourney
   const audienceAndProblem = ''
@@ -734,8 +525,8 @@ export function buildDeterministicOptimizations(
   const visibilityTricks = [
     {
       category: 'Open to Work Titles',
-      trick: '1. Set 5 Exact Job Titles in "Open to Work"',
-      advice: 'LinkedIn Recruiter search filters match candidate "Job Titles" strictly. Add these 5 exact titles to your private Open to Work preferences:',
+      trick: '1. Set Real JD Job Titles in "Open to Work"',
+      advice: 'Sirf real JD titles dalo (generic Specialist/II/III nahi). JD titles data na ho to sirf target/held title:',
       items: openToWorkTitles,
     },
     {
@@ -764,14 +555,31 @@ export function buildDeterministicOptimizations(
     },
   ]
 
+  const gate = alreadyGoodGate(effectiveProfile, effectiveResumeContext, targetRole)
+  const keywordMap = buildKeywordMap(effectiveProfile, effectiveResumeContext)
+  const validated = validateGeneratedCopy(
+    { headlines: gate.alreadyGood && effectiveProfile?.headline ? [{ formula: 'Keep current (already good)', headline: effectiveProfile.headline, whyItWorks: 'Profile achhi hai — sirf delta fixes.' }, fallbackHeadlines[1]].filter(Boolean) : fallbackHeadlines,
+      aboutText: gate.alreadyGood && effectiveProfile?.about ? effectiveProfile.about : fullText,
+      skills: effectiveSkills, top3: top3PinnedSkills },
+    effectiveProfile, effectiveResumeContext)
   return {
-    headlines: fallbackHeadlines,
+    headlines: validated.headlines,
+    keywordMap,
+    recruiterFilterChecklist: recruiterFilterChecklist(effectiveProfile, effectiveResumeContext),
+    pasteGuide: pasteGuide(),
+    alreadyGoodGate: gate,
+    deltaFixes: gate.deltaFixes,
+    validationFlags: validated.flags,
     aboutRewrite: {
       currentCritique,
       professionalJourney,
       specializationAndProof,
       directionAndNetworking,
-      fullText,
+      fullText: validated.aboutText,
+      charCount: validated.aboutText.length,
+      targetChars: '1400-1800', hardCap: ABOUT_HARD_CAP,
+      insufficientProof: aboutInsufficientProof,
+      mode: gate.alreadyGood ? 'keep_current_delta_only' : 'proof_first_rewrite',
       keywordsUsed,
       // Backward-compatible keys:
       hook,
@@ -785,7 +593,7 @@ export function buildDeterministicOptimizations(
     visibilityTricks,
     bannerStrategy,
     featuredSectionRecommendations,
-    top3PinnedSkills,
+    top3PinnedSkills: validated.top3,
     visualPresenceTips,
     visualPrompts,
     categorizedSkills,
@@ -872,21 +680,12 @@ export async function runLinkedInSynthesis(
     profile?.headline ||
     'Professional'
 
-  const yoeText =
-    canonical.years_of_experience ||
-    (canonical.totalExperienceYears ? `${Math.floor(canonical.totalExperienceYears)}+ years` : null) ||
-    resumeContext?.years_of_experience ||
-    (resumeContext?.totalExperienceYears ? `${Math.floor(resumeContext.totalExperienceYears)}+ years` : null) ||
-    profile.years_of_experience ||
-    (Array.isArray(profile.experiences) && profile.experiences.length > 0 ? `${Math.max(1, profile.experiences.length * 2)}+ years` : null) ||
-    '5+ years'
-  const yoeClause = typeof yoeText === 'number' ? `${yoeText}+ years` : yoeText
+  const yoeInfo = verifiedYoe(profile, resumeContext)
+  const yoeClause = yoeInfo?.text || null
 
-  // Route via task-based OpenRouter model routing with provider isolation
-  const resumeProvider = resumeContext?.provider || resumeContext?.lastProvider
-  const excludeProvider = options?.excludeProvider || (resumeProvider ? resumeProvider : null)
-  const preferredProvider = options?.preferredProvider || (resumeProvider === 'gemini' ? 'groq' : (resumeProvider === 'groq' ? 'gemini' : 'openrouter'))
+  // MODEL RULE: OpenRouter only, fallback OpenRouter ke andar hi (Groq/Gemini direct NAHI).
   const effectiveModel = options?.model || 'openai/gpt-oss-120b'
+  const llmMeta = []
   const effectiveAnswers = options?.answers || resumeContext?.answers || null
 
   try {
@@ -930,59 +729,26 @@ export async function runLinkedInSynthesis(
     }
 
     async function executeTask(taskName, messages, maxTokens) {
-      // 1. Primary: OpenRouter with openai/gpt-oss-120b (or caller override)
       try {
         const response = await llmGateway.generate({
-          purpose: 'linkedin_analysis',
-          task: 'linkedin_synthesis',
-          preferredProvider: 'openrouter',
-          model: effectiveModel,
-          messages,
-          temperature: 0.25,
-          maxTokens,
-          responseFormat: { type: 'json_object' },
-          timeoutMs: 30000,
+          purpose: 'linkedin_analysis', task: 'linkedin_synthesis',
+          ...LINKEDIN_LLM_ROUTING, model: effectiveModel,
+          messages, temperature: 0.25, maxTokens,
+          responseFormat: { type: 'json_object' }, timeoutMs: 45000,
         })
-
+        llmMeta.push({ task: taskName, provider: response?.provider || 'openrouter',
+          requestedModel: effectiveModel, actualModel: response?.actualModel || null,
+          fallbackTriggered: Boolean(response?.fallbackTriggered), fallbackTrace: response?.fallbackTrace || [],
+          usage: response?.usage || response?.tokens || null })
+        if (response?.fallbackTriggered) console.warn(`[LinkedInSynthesis] ${taskName} fallback (OpenRouter-internal):`, JSON.stringify(response.fallbackTrace))
         let parsed = tryParseJson(response?.text)
-        if (!parsed && response?.text) {
-          try {
-            const repaired = jsonrepair(response.text)
-            parsed = JSON.parse(repaired)
-          } catch {}
-        }
+        if (!parsed && response?.text) { try { parsed = JSON.parse(jsonrepair(response.text)) } catch {} }
         if (parsed) return parsed
+        console.warn(`[LinkedInSynthesis] ${taskName} unparseable JSON — deterministic fallback (labelled)`)
       } catch (err) {
-        console.warn(`[LinkedInSynthesis] Primary ${taskName} execution failed:`, err.message)
+        llmMeta.push({ task: taskName, provider: 'openrouter', requestedModel: effectiveModel, error: err.message, fallbackTriggered: true })
+        console.warn(`[LinkedInSynthesis] ${taskName} failed after OpenRouter fallback chain:`, err.message)
       }
-
-      // 2. Secondary Fallback: Groq with openai/gpt-oss-120b
-      try {
-        console.log(`[LinkedInSynthesis] Invoking secondary Groq fallback for ${taskName}...`)
-        const response = await llmGateway.generate({
-          purpose: 'linkedin_analysis',
-          task: 'linkedin_synthesis',
-          preferredProvider: 'groq',
-          model: 'openai/gpt-oss-120b',
-          messages,
-          temperature: 0.25,
-          maxTokens,
-          responseFormat: { type: 'json_object' },
-          timeoutMs: 25000,
-        })
-
-        let parsed = tryParseJson(response?.text)
-        if (!parsed && response?.text) {
-          try {
-            const repaired = jsonrepair(response.text)
-            parsed = JSON.parse(repaired)
-          } catch {}
-        }
-        if (parsed) return parsed
-      } catch (secErr) {
-        console.warn(`[LinkedInSynthesis] Secondary Groq ${taskName} execution failed:`, secErr.message)
-      }
-
       return null
     }
 
@@ -993,8 +759,8 @@ export async function runLinkedInSynthesis(
     ])
 
     if (!task1Result && !task2Result) {
-      console.warn('[LinkedInSynthesis] Both tasks failed, using deterministic fallback')
-      return getFallback()
+      console.warn('[LinkedInSynthesis] Both tasks failed, using deterministic fallback (labelled, not real LLM output)')
+      return { ...getFallback(), isFallback: true, degraded: true, llmMeta, fallbackTriggered: true }
     }
 
     const fallback = getFallback()
@@ -1004,7 +770,7 @@ export async function runLinkedInSynthesis(
     let headlines = fallback.headlines
     const rawHeadlines = task1Result?.headlines || task2Result?.headlines
     if (Array.isArray(rawHeadlines) && rawHeadlines.length > 0) {
-      headlines = rawHeadlines.slice(0, 3).map((h, i) => {
+      headlines = rawHeadlines.slice(0, 2).map((h, i) => {
         let text = String(h.headline || h.text || fallback.headlines[i]?.headline || '').trim()
         if (text.length > 220) {
           text = text.slice(0, 220).replace(/\s*\|?\s*[^|]*$/, '').trim()
@@ -1018,8 +784,7 @@ export async function runLinkedInSynthesis(
           whyItWorks: h.whyItWorks || fallback.headlines[i]?.whyItWorks || 'Recruiter search ranking optimization.',
         }
       })
-      // If LLM returned fewer than 3, backfill from fallback
-      while (headlines.length < 3 && fallback.headlines[headlines.length]) {
+      while (headlines.length < 2 && fallback.headlines[headlines.length]) {
         headlines.push(fallback.headlines[headlines.length])
       }
     }
@@ -1054,8 +819,8 @@ export async function runLinkedInSynthesis(
         ? rawAbout.keywordsUsed
         : fallback.aboutRewrite.keywordsUsed || []
 
-      // Guard: Ensure LLM about rewrite respects verified total experience (never understates as 3+ or 5+ years when 8+ years is verified)
-      if (yoeClause && !yoeClause.startsWith('5+') && !yoeClause.startsWith('3+')) {
+      // YOE guard: verified YOE hi rahega, baaki validateGeneratedCopy hata dega
+      if (yoeClause) {
         const understatedRegex = /\b(?:over\s+)?(?:5\+|5|3\+|3)\s*(?:years|yrs)\b/gi
         if (understatedRegex.test(professionalJourney)) {
           professionalJourney = professionalJourney.replace(understatedRegex, yoeClause)
@@ -1063,7 +828,7 @@ export async function runLinkedInSynthesis(
       }
 
       let combined = cleanAboutStraySlashes(rawAbout.fullText || [professionalJourney, specializationAndProof, directionAndNetworking].filter(Boolean).join('\n\n'))
-      if (yoeClause && !yoeClause.startsWith('5+') && !yoeClause.startsWith('3+')) {
+      if (yoeClause) {
         const understatedRegex = /\b(?:over\s+)?(?:5\+|5|3\+|3)\s*(?:years|yrs)\b/gi
         if (understatedRegex.test(combined)) {
           combined = combined.replace(understatedRegex, yoeClause)
@@ -1252,8 +1017,8 @@ export async function runLinkedInSynthesis(
       visibilityTricks = [
         {
           category: 'Open to Work Titles',
-          trick: '1. Set 5 Exact Job Titles in "Open to Work"',
-          advice: 'LinkedIn Recruiter search filters match candidate "Job Titles" strictly. Add these 5 exact titles to your private Open to Work preferences:',
+          trick: '1. Set Real JD Job Titles in "Open to Work"',
+          advice: 'Sirf real JD titles dalo (generic Specialist/II/III nahi). JD titles data na ho to sirf target/held title:',
           items: otwTitles,
         },
         {
@@ -1301,11 +1066,26 @@ export async function runLinkedInSynthesis(
       visualPresenceTips = rawTips.slice(0, 4)
     }
 
-    const categorizedSkills = task2Result?.categorizedSkills || fallback.categorizedSkills
+    const categorizedSkills = fallback.categorizedSkills // proven-only; LLM bank ignore (invented risk)
     const visualPrompts = fallback.visualPrompts
 
+    const validatedFinal = validateGeneratedCopy(
+      { headlines, aboutText: aboutRewrite?.fullText || '', skills: recommendedSkillsToAdd, top3: top3PinnedSkills },
+      profile, resumeContext)
+    headlines = validatedFinal.headlines
+    aboutRewrite = { ...aboutRewrite, fullText: validatedFinal.aboutText, charCount: validatedFinal.aboutText.length,
+      targetChars: '1400-1800', hardCap: ABOUT_HARD_CAP }
+    recommendedSkillsToAdd = validatedFinal.skills
+    top3PinnedSkills = validatedFinal.top3
     return {
       headlines,
+      keywordMap: buildKeywordMap(profile, resumeContext),
+      recruiterFilterChecklist: recruiterFilterChecklist(profile, resumeContext),
+      pasteGuide: pasteGuide(),
+      alreadyGoodGate: alreadyGoodGate(profile, resumeContext, targetRole),
+      validationFlags: validatedFinal.flags,
+      llmMeta, fallbackTriggered: llmMeta.some((m) => m.fallbackTriggered),
+      degraded: llmMeta.some((m) => m.fallbackTriggered),
       aboutRewrite,
       experienceUpgrades,
       sectionsToAddFromResume,

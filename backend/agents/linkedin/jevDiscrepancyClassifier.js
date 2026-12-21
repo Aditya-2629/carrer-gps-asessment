@@ -212,7 +212,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
 
     const response = await gw.generate({
       purpose: 'title_drift_decision',
-      preferredProvider: 'openrouter',
+      preferredProvider: 'openrouter', providerScope: 'openrouter_only', allowFallback: true, fallbackModels: ['google/gemini-3.5-flash-lite','google/gemini-3.5-flash'],
       model: options.model || 'typesafe/jev-1.14',
       messages: [{ role: 'user', content: prompt }],
       responseFormat: { type: 'json_object' },
@@ -222,7 +222,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
       // Automatic failover to Gemini Flash-Lite
       return await gw.generate({
         purpose: 'title_drift_decision',
-        preferredProvider: 'openrouter',
+        preferredProvider: 'openrouter', providerScope: 'openrouter_only', allowFallback: true, fallbackModels: ['google/gemini-3.5-flash-lite','google/gemini-3.5-flash'],
         model: 'google/gemini-2.5-flash-lite',
         messages: [{ role: 'user', content: prompt }],
         responseFormat: { type: 'json_object' },

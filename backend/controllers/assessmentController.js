@@ -31,21 +31,9 @@ import { PDFParser } from '../services/documentParser/pdfParser.js'
 import { analyzeTimeline } from '../agents/resume/signals/timelineAnalyzer.js'
 import { isR2Configured, uploadToR2 } from '../services/r2StorageService.js'
 import { redactReportForTeaser } from '../utils/teaserRedactor.js'
+import { compactLinkedinData } from '../agents/linkedin/linkedinGuards.js'
+export { compactLinkedinData }
 
-function compactLinkedinData(raw) {
-  if (!raw || typeof raw !== 'object') return null
-  return {
-    fullName: raw.fullName || raw.name || '',
-    headline: raw.headline || '',
-    pictureUrl: raw.pictureUrl || raw.profilePic || raw.profilePicHighQuality || raw.profilePicture || raw.avatar || '',
-    about: typeof raw.about === 'string' ? raw.about.slice(0, 2500) : (typeof raw.summary === 'string' ? raw.summary.slice(0, 2500) : ''),
-    connectionsCount: raw.connectionsCount ?? raw.connections ?? null,
-    experiences: Array.isArray(raw.experiences) ? raw.experiences.slice(0, 8) : (Array.isArray(raw.positions) ? raw.positions.slice(0, 8) : []),
-    skills: Array.isArray(raw.skills) ? raw.skills.slice(0, 30) : [],
-    url: raw.url || raw.profileUrl || raw.linkedinUrl || '',
-    location: raw.location || '',
-  }
-}
 
 // Helper to balance unclosed opening parentheses before a final period
 export function balanceParentheses(str) {
@@ -748,6 +736,10 @@ export const saveAnswers = async (req, res) => {
             coreSkills,
             years_of_experience: user.resumeJson?.years_of_experience,
             totalExperienceYears: user.resumeJson?.totalExperienceYears,
+            // JD keywords LinkedIn tak: market missing = seekho ya mat likho
+            keywordAlignment: user.resume_agent?.keywordAlignment || user.resume_agent?.dashboard?.keywordAlignment || answers.keywordAlignment || null,
+            marketTopMissingSkills: answers.marketTopMissingSkills || user.resume_agent?.keywordAlignment?.missingFromResume || [],
+            jdTitles: answers.jdTitles || [],
           },
           answers,
           runLlm: true,

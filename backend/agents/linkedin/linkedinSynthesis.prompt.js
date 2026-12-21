@@ -164,6 +164,14 @@ export function buildCompactCandidateContext({
     (effectiveAnswers?.experience ? `${effectiveAnswers.experience}` : null) ||
     'Not specified'
 
+  const _ka = resumeContext?.keywordAlignment || {}
+  const _market = [...(resumeContext?.marketTopMissingSkills || []), ...(resumeContext?.jdKeywords || []), ...(_ka.missingFromResume || []), ...(_ka.missingMarketSkillsRanked || [])]
+    .map((s) => (typeof s === 'string' ? s : s?.name || s?.keyword || '')).filter(Boolean)
+  const _provenSet = new Set((canonical.skills || []).map((s) => String(typeof s === 'string' ? s : s?.name || '').toLowerCase()))
+  const _missingMarket = _market.filter((k) => !_provenSet.has(k.toLowerCase()))
+  const jdBlock = _market.length
+    ? `\nJD MARKET KEYWORDS: ${_market.join(', ')}\nPROVEN (profile par likh sakte ho): ${_market.filter((k) => _provenSet.has(k.toLowerCase())).join(', ') || 'none'}\nMISSING (seekho ya mat likho — headline/About/skills mein KABHI mat likho): ${_missingMarket.join(', ') || 'none'}`
+    : '\nJD MARKET KEYWORDS: data available nahi — koi market keyword invent mat karo.'
   return `CANDIDATE NAME: ${candidateName}
 TARGET ROLE: ${targetRole}
 TOTAL VERIFIED EXPERIENCE (YOE): ${candidateYears}
@@ -200,7 +208,7 @@ DETECTED DISCREPANCIES:
 ${discSummary}
 
 PRIORITY RESUME SKILLS MISSING ON LINKEDIN:
-${effectiveMissingSkills}${effectiveAnswers && Object.keys(effectiveAnswers).length > 0 ? `
+${effectiveMissingSkills}${jdBlock}${effectiveAnswers && Object.keys(effectiveAnswers).length > 0 ? `
 
 ==================================================
 CANDIDATE ASSESSMENT & SEARCH CONTEXT (QUESTIONNAIRE ANSWERS)
@@ -215,7 +223,7 @@ CANDIDATE ASSESSMENT & SEARCH CONTEXT (QUESTIONNAIRE ANSWERS)
 - Candidate's Core Frustration: ${effectiveAnswers.frustration || 'Not specified'}
 - What Candidate Already Tried: ${Array.isArray(effectiveAnswers.alreadyTried) ? effectiveAnswers.alreadyTried.join(', ') : (effectiveAnswers.alreadyTried || 'None')}
 
-CRITICAL INSTRUCTION: Personalize the 3 Headline options, Story-Driven About section rewrite, and Featured Projects specifically for a candidate at this experience level (${effectiveAnswers.experience || 'Mid-Level'}) and target role (${effectiveAnswers.targetRole || targetRole}), addressing their specific hiring challenge ("${effectiveAnswers.biggestChallenge || 'conversion'}"). Ensure all copy is 100% aligned with their target market.` : ''}${effectiveDirectives ? `
+CRITICAL INSTRUCTION: Personalize the 2 Headline options (1 recommended + 1 alternative), Story-Driven About section rewrite, and Featured Projects specifically for a candidate at this experience level (${effectiveAnswers.experience || 'Mid-Level'}) and target role (${effectiveAnswers.targetRole || targetRole}), addressing their specific hiring challenge ("${effectiveAnswers.biggestChallenge || 'conversion'}"). Ensure all copy is 100% aligned with their target market.` : ''}${effectiveDirectives ? `
 
 ==================================================
 CANDIDATE ASSESSMENT & RECRUITER VISIBILITY CONTEXT
@@ -240,8 +248,8 @@ Write like you are explaining to a 12-year-old friend. Use short, direct sentenc
 - Instead of "Target Keyword Alignment" write "Job Keywords Match"
 
 Optimize this candidate's LinkedIn presence focusing on 3 concrete deliverables:
-1. Role-First Recruiter SEO Headlines: 3 distinct options (targeting 160–220 characters, strictly capped at LinkedIn's 220 limit) using the universal Boolean pipe formula with 10–14 high-signal searchable terms.
-2. 3-Paragraph Storytelling About Section: Concise, high-converting 3-paragraph narrative targeting 900–1,150 characters total (~1,000 chars including spaces) in high-agency First-Person ("I") voice using the 3-Paragraph Framework (Professional Journey -> Specialization & Proof -> Education, Direction & Networking). Zero emojis, zero hashtags, zero bullet dumps, zero section headings.
+1. Role-First Headlines: exactly 2 options (1 Recommended + 1 Alternative). Ek rule: max 220 chars, pehle 120 chars mein target title + proven skills. Metric sirf proof ho tab.
+2. 3-Paragraph Storytelling About Section: Concise, high-converting 3-paragraph narrative targeting 1400–1800 characters total (2600 hard cap), proof-first: strongest proven result pehli line mein in high-agency First-Person ("I") voice using the 3-Paragraph Framework (Professional Journey -> Specialization & Proof -> Education, Direction & Networking). Zero emojis, zero hashtags, zero bullet dumps, zero section headings.
 3. Top 3 Pinned Skills & Recruiter Red Flags. Ground all claims 100% in verified resume facts (ZERO-HALLUCINATION GUARDRAIL: zero hallucination).
 
 STRICT ROLE DOMAIN SPECIALIZATION (CRITICAL):
@@ -258,25 +266,22 @@ COPYWRITING GUARDRAILS & BANNED PATTERNS:
   Never output internal IDs (e.g. exp_001_b01, proj_002_b01, iss_001) in any headline, about story, or red flag copy.
 
 HEADLINE DELIVERABLES (ROLE-FIRST LINKEDIN RECRUITER BOOLEAN SEO / STRICTLY <= 220 CHARACTERS):
-- Generate 3 distinct recruiter-searchable headlines (targeting 160–220 characters, STRICTLY CAPPED at LinkedIn's 220 limit) using the Universal Role-First Formula:
+- Generate exactly 2 headlines (Recommended + Alternative), max 220 chars, first 120 chars = target title + proven skills:
   [Primary Target Role] | [Secondary Role] | [Specialization] | [Core Technologies] | [Frameworks/Tools] | [Cloud/Platform] | [Supporting Skills]
 - STRICT LINKEDIN RECRUITER SEO RULES:
   * ROLE-FIRST REQUIREMENT: Put the exact primary target job title first (e.g. "Senior Full Stack Engineer | ..." or "AI & Full Stack Engineer | ..."). NEVER start with conversational prose, narrative sentences, or fluff ("I help...", "Delivering...", "Scaling...", "Passionate...", "Experienced..."). Recruiter search algorithms give the heaviest weight to the first 40 characters.
   * SENIORITY CALIBRATION GUARD: Calibrate role titles strictly to the candidate's verified years of experience (YOE). NEVER label a 0–4 YOE candidate "Lead", "Staff", or "Principal" unless that exact title is verified in their past resume experience. For 0–2 YOE: use standard titles (e.g. "Software Engineer", "AI Engineer"). For 3–5 YOE: standard or "Senior" only if supported by experience. For 6+ YOE: senior titles permitted.
   * STRICT GROUNDING (ZERO SKILL HALLUCINATION): Use ONLY technologies, frameworks, tools, and methodologies explicitly verified in candidate's resume or target role. NEVER hallucinate unmentioned languages or tools (e.g. do not inject "Go", "Rust", or "Kubernetes" unless present in candidate profile).
   * KEYWORD & DENSITY DISCIPLINE: Pack 10–14 high-signal searchable terms separated cleanly with " | " (space-pipe-space). Deliver dense Boolean search indexability so recruiters searching keywords find this profile immediately. Target 160–220 characters total; NEVER exceed 220 characters.
-- Deliver 3 distinct formula angles:
-  1. "Best Overall • Recommended": Exact primary target role first, followed by secondary/adjacent role, core specialization, primary languages/frameworks, and cloud/infrastructure. Balanced for maximum recruiter search coverage.
-  2. "Specialized Focus": Exact primary target role first, followed immediately by candidate's deepest niche technical specialization, advanced libraries/architectures, and high-demand domain keywords.
-  3. "Broad Opportunities": Exact primary target role first, followed by 2 adjacent transferable titles/specializations, and broad modern full-stack/cloud keyword footprint for wider recruiter Boolean filters.
+- Deliver exactly 2: 1. "Recommended" 2. "Alternative" (adjacent real JD title).
 - In "whyItWorks", explain the exact target roles matched, the primary Boolean search terms captured, and why recruiter search algorithms rank this profile high for hiring managers.
 
-ABOUT SECTION ARCHITECTURE (3-PARAGRAPH STORYTELLING FRAMEWORK / ~1,000 CHARACTERS):
-- LINKEDIN CHARACTER BUDGET & TARGET: Target exactly 3 paragraphs totaling 900–1,150 characters (~1,000 characters including spaces). Research confirms recruiters skip 2,000+ character walls of text; a concise ~1,000 character narrative maximizes read-through velocity.
+ABOUT SECTION ARCHITECTURE (PROOF-FIRST / 1400-1800 CHARS, 2600 HARD CAP):
+- LINKEDIN CHARACTER BUDGET & TARGET: Target 1400–1800 characters, 2600 hard cap. Proof-first: pehli line strongest proven result/metric, phir proven skills/projects. Invented padding kabhi nahi — proof kam ho to chhota rakho.
 - VOICE REQUIREMENT: Strict FIRST-PERSON ("I", "my") practitioner voice. Speak as an authentic, confident, approachable builder.
 - EXACT 3-PARAGRAPH STORYTELLING STRUCTURE:
   1. PARAGRAPH 1 — Professional Journey & Credibility Hook (280–380 characters):
-     * Formula: Career motivation/journey + verified YOE (use exact verified YOE provided in TOTAL VERIFIED EXPERIENCE, e.g. "8+ years", never estimate) + core engineering expertise + strongest verified measurable milestone.
+     * Formula: Career motivation/journey + verified YOE only if TOTAL VERIFIED EXPERIENCE mein diya ho; "Not specified" ho to YOE claim bilkul omit karo, estimate kabhi nahi + core engineering expertise + strongest verified measurable milestone.
      * Open directly with substance. Strictly FORBID generic cliché openers like "I am a passionate professional...", "Results-driven engineer with...", or "Throughout my career...".
      * Ground strictly in verified resume metrics (e.g. latency cut, systems scaled, efficiency gains).
   2. PARAGRAPH 2 — Specialization & Concrete Proof (340–440 characters):
@@ -302,26 +307,21 @@ REQUIRED JSON SCHEMA (RETURN ONLY VALID JSON):
 {
   "headlines": [
     {
-      "formula": "Best Overall • Recommended",
+      "formula": "Recommended",
       "headline": "Senior Full Stack Engineer | Cloud Architect | React, TypeScript, Node.js, Python | Microservices & Distributed Systems | AWS, Docker, Kubernetes | CI/CD",
       "whyItWorks": "Primary target title leads first for immediate recruiter Boolean match, followed by secondary role and 12 high-density search keywords across stack and cloud."
     },
     {
-      "formula": "Specialized Focus",
+      "formula": "Alternative",
       "headline": "Senior AI & Full Stack Engineer | Generative AI & LLM Systems | Python, LangChain, RAG, FastAPI | Vector DBs, Pinecone | React, Next.js | AWS, Docker",
       "whyItWorks": "Leads with exact AI target title and anchors heavily on high-demand GenAI/LLM specialization terms to rank at the top of AI recruiter search filters."
-    },
-    {
-      "formula": "Broad Opportunities",
-      "headline": "Software Engineer | Backend Developer | Web Applications & Cloud Services | Python, Java, Node.js | REST APIs, PostgreSQL, Redis | AWS, Docker, Git",
-      "whyItWorks": "Captures both generalist software engineer and backend developer Boolean queries, covering widely searched languages, databases, and DevOps essentials."
     }
   ],
   "aboutRewrite": {
     "professionalJourney": "Paragraph 1 narrative covering career journey, verified YOE, core expertise, and key metric milestone (280-380 chars, first-person)",
     "specializationAndProof": "Paragraph 2 narrative covering specialization, problems solved, verified tools/stack, and concrete project outcomes (340-440 chars)",
     "directionAndNetworking": "Paragraph 3 narrative weaving verified education/certifications if present, professional interests, and a natural peer-to-peer networking invite (250-350 chars)",
-    "fullText": "Complete copy-paste ready 3-paragraph About section joining paragraphs 1-3 with clean double line breaks (900-1150 chars total, ZERO emojis, ZERO bullets, ZERO hashtags)",
+    "fullText": "Complete copy-paste ready 3-paragraph About section joining paragraphs 1-3 with clean double line breaks (1400-1800 chars target, 2600 hard cap, ZERO emojis, ZERO bullets, ZERO hashtags)",
     "keywordsUsed": ["Keyword 1", "Keyword 2", "Keyword 3", "Keyword 4", "Keyword 5"]
   },
   "top3PinnedSkills": ["Skill 1", "Skill 2", "Skill 3"],
@@ -379,11 +379,11 @@ export function buildTask1HeadlinesAndBannerPrompt(params = {}) {
     resumeContext?.yearsOfExperience ||
     (resumeContext?.totalExperienceYears ? `${Math.floor(resumeContext.totalExperienceYears)}+ years` : null) ||
     (params.answers?.experience ? `${params.answers.experience}` : null) ||
-    '8+ years'
+    'Not specified — YOE claim omit karo'
 
   const userContent = `${contextText}
 
-VERIFIED TOTAL EXPERIENCE: ${yoeVal} (strictly use this exact experience duration in the About section and seniority calibration; never understate as 3+ or 5+ years when 8+ years is verified).
+VERIFIED TOTAL EXPERIENCE: ${yoeVal} (strictly use this exact experience duration in the About section and seniority calibration; verified na ho to koi saal wala claim mat likho).
 
 Analyze this candidate's profile against their resume for Task 1 (Headlines, About Story, Top 3 Pinned Skills, Profile Red Flags). Return ONLY the valid JSON object matching the Task 1 schema.`
 
@@ -433,15 +433,16 @@ FEATURED PROJECTS & SHOWCASES:
 - "projectShowcases": 2-sentence pitch (Sentence 1: problem & architecture; Sentence 2: scale/benchmark achieved for targetRole).
 - "sectionsToAddFromResume": Projects, certifications, and featured artifacts.
 
-50+ CATEGORIZED SKILLS BANK:
-- Group skills into 4 distinct buckets grounded in the candidate's verified resume and targetRole:
+PROVEN SKILLS BANK (20-25 MAX, SIRF PROVEN):
+- Domain pack / invented skill KABHI nahi. JD missing keywords = seekho ya mat likho.
+- Group only proven skills into buckets:
   * "coreFunctional": Core methodologies, algorithms, and functional execution practices.
   * "toolsAndPlatforms": Concrete tools, platforms, runtime engines, databases, cloud infrastructure.
   * "industrySpecific": Domain-specific standards, compliance, protocols, and workflows.
   * "transferable": Cross-functional delivery, technical leadership, and strategic planning.
 
 RECRUITER VISIBILITY TACTICS:
-- 4 hyper-specific tactics: Open to Work Titles (5 titles), Top 3 Pinned Skills strategy, Hiring Manager LinkedIn Search Query, Showcase High-Impact Artifacts.
+- 4 hyper-specific tactics: Open to Work Titles (sirf real JD titles, generic Specialist/II/III kabhi nahi), Top 3 Pinned Skills strategy, Hiring Manager LinkedIn Search Query, Showcase High-Impact Artifacts.
 
 REQUIRED JSON SCHEMA (RETURN ONLY VALID JSON):
 {

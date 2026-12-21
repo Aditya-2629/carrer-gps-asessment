@@ -110,7 +110,10 @@ export function matchTokenInText(token, text) {
 export function extractLinkedInActivitySignals(activityData, targetRole = '', coreSkills = []) {
   // Defensive input normalization
   const hasData = Boolean(activityData && typeof activityData === 'object')
-  const available = hasData ? Boolean(activityData.available ?? true) : false
+  // Posts data sirf tab mana jayega jab scrape ne posts array diya ho.
+  // Bina posts data ke ghost/dormant claim NAHI (honest not-assessed).
+  const postsDataAvailable = hasData && Array.isArray(activityData.posts) && activityData.available !== false
+  const available = postsDataAvailable
   const rawPosts = hasData && Array.isArray(activityData.posts) ? activityData.posts : []
   const rawComments = hasData && Array.isArray(activityData.comments) ? activityData.comments : []
 
@@ -131,9 +134,9 @@ export function extractLinkedInActivitySignals(activityData, targetRole = '', co
   }
 
   let daysSinceLastPost = null
-  let recencyTier = 'Dormant'
+  let recencyTier = postsDataAvailable ? 'Dormant' : 'Not Assessed'
   let weeklyPostingCadence = 0
-  let isGhostProfile = !hasData || !available || postsAnalyzedCount === 0 || Boolean(activityData?.isGhostProfile)
+  let isGhostProfile = postsDataAvailable && (postsAnalyzedCount === 0 || Boolean(activityData?.isGhostProfile))
 
   if (validTimestamps.length > 0) {
     const newestTs = Math.max(...validTimestamps)
@@ -169,8 +172,10 @@ export function extractLinkedInActivitySignals(activityData, targetRole = '', co
   }
 
   // Cadence Health
-  let cadenceHealth = 'Dormant'
-  if (isGhostProfile || postsAnalyzedCount === 0 || recencyTier === 'Dormant') {
+  let cadenceHealth = postsDataAvailable ? 'Dormant' : 'Not Assessed'
+  if (!postsDataAvailable) {
+    cadenceHealth = 'Not Assessed'
+  } else if (isGhostProfile || postsAnalyzedCount === 0 || recencyTier === 'Dormant') {
     cadenceHealth = 'Dormant'
   } else if (weeklyPostingCadence >= 5) {
     cadenceHealth = 'High Volume'
@@ -182,8 +187,8 @@ export function extractLinkedInActivitySignals(activityData, targetRole = '', co
 
   // Status computation
   let status = 'unscraped'
-  if (!hasData || !available) {
-    status = 'unscraped'
+  if (!postsDataAvailable) {
+    status = 'not_assessed'
   } else if (isGhostProfile || postsAnalyzedCount === 0) {
     status = 'ghost_profile'
   } else {
@@ -368,14 +373,14 @@ export function extractLinkedInActivitySignals(activityData, targetRole = '', co
   const hasActiveDiscussions = substantiveDiscussionsCount >= 2
 
   // 6. Networking & Crafture Network Recommendation
-  const isActivityWeak = Boolean(
+  const isActivityWeak = Boolean(postsDataAvailable && (
     isGhostProfile ||
     daysSinceLastPost === null ||
     daysSinceLastPost > 60 ||
     weeklyPostingCadence < 0.3 ||
     outboundCommentsCount === 0 ||
     genericCommentsCount > 0
-  )
+  ))
 
   const networkingRecommendation = isActivityWeak
     ? {
@@ -404,6 +409,8 @@ export function extractLinkedInActivitySignals(activityData, targetRole = '', co
   return {
     status,
     available,
+    postsDataAvailable,
+    activityAssessed: postsDataAvailable,
     isGhostProfile,
     postsAnalyzedCount,
     daysSinceLastPost,

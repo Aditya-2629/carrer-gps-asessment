@@ -827,14 +827,12 @@ export async function executeSinglePassSynthesis({ triage, user, resumeJson, liv
   )
   const headlines = deterministicOpts?.headlines || []
 
-  const isGhostPosts = true
-
-  const thoughtLeadership = buildDeterministicThoughtLeadership(
-    triage.targetRole,
-    triage.verifiedSkills,
-    resumeJson?.projects || resumeJson?.experience || [],
-    true
-  )
+  // Bina posts data ke ghost claim NAHI.
+  const postsDataAvailable = Array.isArray(liveLinkedinPosts?.posts)
+  const thoughtLeadership = postsDataAvailable
+    ? buildDeterministicThoughtLeadership(triage.targetRole, triage.verifiedSkills,
+        resumeJson?.projects || resumeJson?.experience || [], liveLinkedinPosts.posts.length === 0)
+    : { status: 'not_assessed', dataAvailable: false, verdict: 'Posts data available nahi — assess nahi kiya gaya.' }
 
   const systemPrompt = `You are the Lead Executive Career Architect at Career GPS.
 Generate a comprehensive, recruiter-grade ATS and Career Diagnosis Report in STRICT JSON format.
@@ -1248,7 +1246,7 @@ export async function generateReportBundle(params = {}, options = {}) {
   const verifiedYoeNum = effectiveFtYoe
   const verifiedYoeStr = (Number.isFinite(verifiedYoeNum) && verifiedYoeNum > 0)
     ? `${Math.floor(verifiedYoeNum)}+ years`
-    : '5+ years'
+    : null // unverified YOE invent nahi
   const detectedDomain = effectiveSpecialization || (
     /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|edi\s*837|ehr)\b/i.test(paidExpCorpusLower)
       ? 'Healthcare Payer / Medicaid / Claims'
@@ -1660,11 +1658,10 @@ export async function generateReportBundle(params = {}, options = {}) {
     ? Math.min(18, Math.max(0, Math.round((resumeScore100 / 100) * 25)))
     : Math.max(0, Math.min(25, Math.round((resumeScore100 / 100) * 25)))
 
-  const hasLinkedinData = Boolean(report.linkedin_agent?.dataAvailable)
-  const liScore100 = hasLinkedinData && typeof report.linkedin_agent?.score === 'number'
-    ? report.linkedin_agent.score
-    : 0
-  const linkedin25 = Math.max(0, Math.min(25, Math.round((liScore100 / 100) * 25)))
+  const hasLinkedinData = Boolean(report.linkedin_agent?.dataAvailable && typeof report.linkedin_agent?.score === 'number')
+  const linkedin25 = hasLinkedinData
+    ? Math.max(0, Math.min(25, Math.round((report.linkedin_agent.score / 100) * 25)))
+    : null // not assessed — 0/25 punishment nahi
 
   const appsCount = Number(funnelStages?.applications90d ?? funnelStages?.applications_count ?? 0)
   const screensCount = Number(funnelStages?.recruiterScreens ?? funnelStages?.totalScreens ?? 0)
@@ -1680,17 +1677,21 @@ export async function generateReportBundle(params = {}, options = {}) {
     : (techRate >= 40 ? Math.min(92, 70 + Math.round((techRate - 40) * 0.5)) : Math.max(30, Math.round(techRate * 1.5)))
   const interview25 = Math.max(0, Math.min(25, Math.round((interviewScore100 / 100) * 25)))
 
-  const unifiedOverallScore = Math.max(0, Math.min(100, resume25 + linkedin25 + outbound25 + interview25))
+  const unifiedOverallScore = hasLinkedinData
+    ? Math.max(0, Math.min(100, resume25 + linkedin25 + outbound25 + interview25))
+    : Math.round(((resume25 + outbound25 + interview25) / 75) * 100) // renormalize
 
   report.score_breakdown = {
     resume: { score: resume25, maxScore: 25, percentage: Math.round((resume25 / 25) * 100), diagnosis: report.score_breakdown?.resume?.diagnosis || 'Resume ATS readability & metric density' },
-    linkedin: { score: linkedin25, maxScore: 25, percentage: Math.round((linkedin25 / 25) * 100), diagnosis: report.score_breakdown?.linkedin?.diagnosis || 'LinkedIn SEO headline & active industry positioning' },
+    linkedin: { score: linkedin25, maxScore: 25, status: hasLinkedinData ? 'assessed' : 'not_assessed', percentage: hasLinkedinData ? Math.round((linkedin25 / 25) * 100) : null, diagnosis: hasLinkedinData ? (report.score_breakdown?.linkedin?.diagnosis || 'LinkedIn SEO headline & positioning') : 'LinkedIn not assessed — URL/profile data available nahi, score mein shamil nahi.' },
     outbound: { score: outbound25, maxScore: 25, percentage: Math.round((outbound25 / 25) * 100), diagnosis: report.score_breakdown?.outbound?.diagnosis || 'Outreach volume & referral network velocity' },
     interview: { score: interview25, maxScore: 25, percentage: Math.round((interview25 / 25) * 100), diagnosis: report.score_breakdown?.interviews?.diagnosis || report.score_breakdown?.interview?.diagnosis || 'Recruiter screen to technical round conversion' },
   }
 
   report.career_health_score = {
     overall: unifiedOverallScore,
+    linkedinStatus: hasLinkedinData ? 'assessed' : 'not_assessed',
+    assessedPillars: hasLinkedinData ? 4 : 3,
     resume25,
     linkedin25,
     outbound25,
