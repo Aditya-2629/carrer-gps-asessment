@@ -6,6 +6,12 @@ import { STEPS, CHAPTERS } from '../../lib/assessmentSteps'
 import StepRenderer from './StepRenderer'
 import brandLogo from '../../assets/images/crafture-logo.jpg'
 import { api } from '../../lib/api'
+import {
+  normalizeLinkedInUrl,
+  isLinkedinProfileMatchingUrl,
+  writeCachedLinkedinScrape,
+  clearCachedLinkedinScrape,
+} from '../../lib/linkedinUrlUtils'
 import { trackAnalytics } from '../../lib/analytics'
 import { AnimatedContent } from '../motion'
 import DraggableMascot from '../common/DraggableMascot'
@@ -57,24 +63,36 @@ export default function AssessmentShell() {
   const goNext = () => {
     // Scrape LinkedIn profile via Apify (0 LLM calls) when user advances from LinkedIn question
     if (step.name === 'linkedin') {
-      const linkedinUrl = useAppStore.getState().formData?.linkedin || formData?.linkedin
-      if (linkedinUrl && typeof window !== 'undefined') {
-        if (window.__linkedinScrapeInProgress !== linkedinUrl && !window.__linkedinScrapePromise) {
+      const rawLinkedinUrl = useAppStore.getState().formData?.linkedin || formData?.linkedin || ''
+      const linkedinUrl = normalizeLinkedInUrl(rawLinkedinUrl)
+      if (!linkedinUrl) {
+        useAppStore.getState().setFormData('linkedinData', null)
+        clearCachedLinkedinScrape()
+      } else if (typeof window !== 'undefined') {
+        const activeUrl = normalizeLinkedInUrl(window.__linkedinScrapeUrl || window.__linkedinScrapeInProgress || '')
+        if (activeUrl !== linkedinUrl || !window.__linkedinScrapePromise) {
+          clearCachedLinkedinScrape()
+          window.__linkedinScrapeUrl = linkedinUrl
           window.__linkedinScrapeInProgress = linkedinUrl
           window.__linkedinScrapePromise = api
             .scrapeLinkedInProfile(linkedinUrl)
             .then((res) => {
-              window.__linkedinScrapeInProgress = null
-              if (res?.profile) {
-                useAppStore.getState().setFormData('linkedinData', res.profile)
-                try {
-                  sessionStorage.setItem('craftureLinkedinScrape', JSON.stringify(res.profile))
-                } catch (_e) {}
+              if (window.__linkedinScrapeUrl === linkedinUrl) {
+                window.__linkedinScrapeInProgress = null
               }
-              return res?.profile || null
+              if (res?.profile && isLinkedinProfileMatchingUrl(res.profile, linkedinUrl)) {
+                useAppStore.getState().setFormData('linkedinData', res.profile)
+                writeCachedLinkedinScrape(linkedinUrl, res.profile)
+                return res.profile
+              }
+              useAppStore.getState().setFormData('linkedinData', null)
+              clearCachedLinkedinScrape()
+              return null
             })
             .catch(() => {
-              window.__linkedinScrapeInProgress = null
+              if (window.__linkedinScrapeUrl === linkedinUrl) {
+                window.__linkedinScrapeInProgress = null
+              }
               return null
             })
         }

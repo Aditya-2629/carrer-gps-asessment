@@ -4,6 +4,14 @@ import { getAttribution, getVisitorSessionId } from './analytics.js'
 import { buildSemanticAssessmentPayload } from './assessmentSteps.js'
 import { getResumeFileFromStorage } from './resumeStorage.js'
 import { sanitizeFormData } from '../store/useAppStore.js'
+import {
+  normalizeLinkedInUrl,
+  isLinkedinProfileMatchingUrl,
+  clearCachedLinkedinScrape,
+  readCachedLinkedinScrape,
+  readCachedResumeReport,
+  getResumeFileKey,
+} from './linkedinUrlUtils.js'
 
 // Reads VITE_API_URL from environment at build time.
 // In development on localhost: falls back to http://localhost:5000/api
@@ -33,7 +41,6 @@ client.interceptors.request.use((config) => {
     const token =
       typeof window !== 'undefined'
         ? window.__useAppStore?.getState()?.sessionToken ||
-          localStorage?.getItem('crafture_session_token') ||
           sessionStorage?.getItem('crafture_session_token')
         : null
     if (token && !config.headers.Authorization) {
@@ -199,71 +206,7 @@ export const api = {
     try {
       const cleanFormData = sanitizeFormData(formData)
       const semanticProfile = buildSemanticAssessmentPayload(cleanFormData)
-      let resumeAnalysis = typeof window !== 'undefined' ? window.__useAppStore?.getState()?.resumeAnalysis?.data : null
-      if (!resumeAnalysis && typeof sessionStorage !== 'undefined') {
-        try {
-          const cached = sessionStorage.getItem('craftureResumeReport')
-          if (cached) {
-            const parsed = JSON.parse(cached)
-            resumeAnalysis = {
-              analysis: parsed.analysis,
-              canonicalResume: parsed.meta?.canonicalResume,
-              marketContext: parsed.meta?.marketContext,
-            }
-          }
-        } catch (_e) {}
-      }
-
-      const allAnswers = { ...cleanFormData }
-
-      // Retrieve pre-scraped LinkedIn profile from formData, sessionStorage, or in-flight promise
-      const extractSlug = (u) => {
-        const m = String(u || '').toLowerCase().match(/linkedin\.com\/in\/([^/?#]+)/i)
-        return m ? m[1].replace(/\/+$/, '') : ''
-      }
-      const targetLinkedinSlug = extractSlug(cleanFormData.linkedin)
-
-      let preScrapedLinkedin = cleanFormData.linkedinData || null
-      if (!preScrapedLinkedin && typeof sessionStorage !== 'undefined') {
-        try {
-          const cached = sessionStorage.getItem('craftureLinkedinScrape')
-          if (cached) preScrapedLinkedin = JSON.parse(cached)
-        } catch (_e) {}
-      }
-
-      // Guard against stale cross-candidate LinkedIn profile cache (e.g. swapniljadhav05 vs semwal)
-      if (preScrapedLinkedin && targetLinkedinSlug) {
-        const scrapedSlug = extractSlug(preScrapedLinkedin.url || preScrapedLinkedin.profileUrl || preScrapedLinkedin.linkedinUrl) ||
-          String(preScrapedLinkedin.publicIdentifier || '').toLowerCase().trim()
-        if (scrapedSlug && scrapedSlug !== targetLinkedinSlug) {
-          preScrapedLinkedin = null
-          if (typeof sessionStorage !== 'undefined') {
-            sessionStorage.removeItem('craftureLinkedinScrape')
-          }
-        }
-      }
-
-      if (!preScrapedLinkedin && typeof window !== 'undefined' && window.__linkedinScrapePromise) {
-        try {
-          const awaited = await Promise.race([
-            window.__linkedinScrapePromise,
-            new Promise((r) => setTimeout(() => r(null), 6000)),
-          ])
-          if (awaited) {
-            const awaitedSlug = extractSlug(awaited.url || awaited.profileUrl || awaited.linkedinUrl) ||
-              String(awaited.publicIdentifier || '').toLowerCase().trim()
-            if (!targetLinkedinSlug || !awaitedSlug || awaitedSlug === targetLinkedinSlug) {
-              preScrapedLinkedin = awaited
-            }
-          }
-        } catch (_e) {}
-      }
-      if (preScrapedLinkedin) {
-        allAnswers.linkedinData = preScrapedLinkedin
-      } else {
-        delete allAnswers.linkedinData
-      }
-
+      // Resolve the raw resume File first so cached resume analysis can be validated by exact fileKey
       let resumeFile = null
       if (formData.resume instanceof File) {
         resumeFile = formData.resume
@@ -273,7 +216,7 @@ export const api = {
         resumeFile = formData.resume[0]
       }
 
-      // Recover original raw File if formData.resume was sanitized to { name, size, type } by localStorage
+      // Recover original raw File if formData.resume was sanitized to { name, size, type } by JSON serialization
       if (!resumeFile && typeof window !== 'undefined') {
         const storeResume = window.__useAppStore?.getState()?.resumeFile
         if (storeResume instanceof File) {
@@ -288,6 +231,67 @@ export const api = {
               window.__useAppStore?.getState()?.setResumeFile?.(storedFile)
             }
           } catch (_e) {}
+        }
+      }
+
+      const currentFileKey = getResumeFileKey(resumeFile)
+      let resumeAnalysis = typeof window !== 'undefined' ? window.__useAppStore?.getState()?.resumeAnalysis?.data : null
+      if (resumeAnalysis && currentFileKey) {
+        const storeFilename = typeof window !== 'undefined' ? window.__useAppStore?.getState()?.resumeAnalysis?.filename : ''
+        if (storeFilename && storeFilename !== resumeFile.name) {
+          resumeAnalysis = null
+        }
+      }
+      if (!resumeAnalysis) {
+        const parsed = readCachedResumeReport(resumeFile)
+        if (parsed) {
+          resumeAnalysis = {
+            analysis: parsed.analysis,
+            canonicalResume: parsed.meta?.canonicalResume,
+            marketContext: parsed.meta?.marketContext,
+          }
+        }
+      }
+
+      const allAnswers = { ...cleanFormData }
+
+      // Strictly scope pre-scraped LinkedIn profile to exact normalized linkedinUrl
+      const normalizedLinkedinUrl = normalizeLinkedInUrl(cleanFormData.linkedin)
+      let preScrapedLinkedin = null
+
+      if (!normalizedLinkedinUrl) {
+        clearCachedLinkedinScrape()
+        delete allAnswers.linkedinData
+      } else {
+        if (isLinkedinProfileMatchingUrl(cleanFormData.linkedinData, normalizedLinkedinUrl)) {
+          preScrapedLinkedin = cleanFormData.linkedinData
+        }
+        if (!preScrapedLinkedin) {
+          preScrapedLinkedin = readCachedLinkedinScrape(normalizedLinkedinUrl)
+        }
+        if (
+          !preScrapedLinkedin &&
+          typeof window !== 'undefined' &&
+          window.__linkedinScrapePromise &&
+          (!window.__linkedinScrapeUrl || normalizeLinkedInUrl(window.__linkedinScrapeUrl) === normalizedLinkedinUrl)
+        ) {
+          try {
+            const awaited = await Promise.race([
+              window.__linkedinScrapePromise,
+              new Promise((r) => setTimeout(() => r(null), 6000)),
+            ])
+            if (awaited && isLinkedinProfileMatchingUrl(awaited, normalizedLinkedinUrl)) {
+              preScrapedLinkedin = awaited
+            }
+          } catch (_e) {}
+        }
+
+        if (preScrapedLinkedin && isLinkedinProfileMatchingUrl(preScrapedLinkedin, normalizedLinkedinUrl)) {
+          allAnswers.linkedinData = preScrapedLinkedin
+        } else {
+          preScrapedLinkedin = null
+          clearCachedLinkedinScrape()
+          delete allAnswers.linkedinData
         }
       }
       delete allAnswers.resume
@@ -345,7 +349,13 @@ export const api = {
       const semanticProfile = buildSemanticAssessmentPayload(formData)
 
       // 2. Build multipart/form-data to support Multer resume upload
-      const allAnswers = { ...formData }
+      const cleanForm = sanitizeFormData(formData)
+      const allAnswers = { ...cleanForm }
+      const normUrl = normalizeLinkedInUrl(cleanForm.linkedin)
+      if (!normUrl || !isLinkedinProfileMatchingUrl(cleanForm.linkedinData, normUrl)) {
+        delete allAnswers.linkedinData
+        if (!normUrl) clearCachedLinkedinScrape()
+      }
       
       // Safe extraction of the resume File object from react-hook-form value
       let resumeFile = null

@@ -54,6 +54,9 @@ function clearCachedLinkedinAndReportStorage() {
     localStorage.removeItem('craftureFullReport')
     localStorage.removeItem('craftureLinkedinScrape')
     localStorage.removeItem('craftureResumeReport')
+    localStorage.removeItem('crafture_session_token')
+    localStorage.removeItem('x-user-token')
+    localStorage.removeItem('craftureResumeReport')
     window.__linkedinScrapeInProgress = null
     window.__linkedinScrapePromise = null
   } catch (_e) {}
@@ -69,6 +72,9 @@ function purgeLegacyLocalStorage() {
     localStorage.removeItem(STORAGE_KEYS.IS_VERIFIED)
     localStorage.removeItem('craftureFullReport')
     localStorage.removeItem('craftureLinkedinScrape')
+    localStorage.removeItem('craftureResumeReport')
+    localStorage.removeItem('crafture_session_token')
+    localStorage.removeItem('x-user-token')
   } catch (_e) {}
 }
 

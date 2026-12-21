@@ -478,8 +478,18 @@ export const saveAnswers = async (req, res) => {
       user.linkedinActivitySignals = null
       user.linkedin_agent = null
       user.linkedinAgent = null
+      if (user.answers && typeof user.answers === 'object') {
+        delete user.answers.linkedinData
+        delete user.answers.linkedinActivityData
+        delete user.answers.linkedinActivitySignals
+      }
       if (!extractedLinkedinUrl) {
         user.linkedinUrl = null
+        if (user.answers && typeof user.answers === 'object') {
+          delete user.answers.linkedin
+          delete user.answers.linkedinUrl
+          delete user.answers['linkedin-url']
+        }
       }
     }
 

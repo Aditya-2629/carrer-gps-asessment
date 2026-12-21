@@ -317,7 +317,7 @@ export const scrapeLinkedInProfile = (linkedinUrl, options = {}) => {
     throw new Error('Invalid LinkedIn URL format. Must be a valid profile link (e.g. https://www.linkedin.com/in/username).')
   }
 
-  const cleanUrl = formattedUrl.trim().toLowerCase()
+  const cleanUrl = normalizeLinkedinSlug(formattedUrl) || formattedUrl.trim().toLowerCase()
   if (activeScrapes.has(cleanUrl)) {
     console.log(`[ApifyScraper] Deduplicating concurrent scrape for: ${cleanUrl}`)
     return activeScrapes.get(cleanUrl)
@@ -404,8 +404,13 @@ export const scrapeLinkedInProfile = (linkedinUrl, options = {}) => {
               throw new Error(`Apify quota or invalid dataset returned on token ${tokenMask}: ${itemStr.slice(0, 80)}`)
             }
 
-            // Valid profile extracted successfully
-            return mapApifyProfileToCanonical(firstItem, formattedUrl, actorId)
+            // Valid profile extracted successfully — verify slug matches requested URL
+            const mapped = mapApifyProfileToCanonical(firstItem, formattedUrl, actorId)
+            if (!isLinkedinProfileMatchingUrl(mapped, formattedUrl)) {
+              console.warn(`[ApifyScraper] Discarding mismatched profile returned for ${formattedUrl}`)
+              return null
+            }
+            return mapped
           },
           { maxAttempts: options.maxRetries || apifyKeyPool.getKeyCount() }
         )

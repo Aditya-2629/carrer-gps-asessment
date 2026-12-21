@@ -20,7 +20,13 @@ import FrustrationCustomInput from '../ui/FrustrationCustomInput'
 import VisaLocationInput from '../ui/VisaLocationInput'
 import OutreachReferralInput from '../ui/OutreachReferralInput'
 import { STEPS } from '../../lib/assessmentSteps'
-import { normalizeLinkedInUrl } from '../../lib/linkedinUrlUtils'
+import {
+  normalizeLinkedInUrl,
+  getLinkedinSlug,
+  isLinkedinProfileMatchingUrl,
+  writeCachedLinkedinScrape,
+  clearCachedLinkedinScrape,
+} from '../../lib/linkedinUrlUtils'
 import { parseRangeOrNumber } from '../../../backend/agents/assessment/assessmentAgent'
 
 export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) {
@@ -46,6 +52,16 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
     (value) => {
       setFormData(step.name, value)
       setError('')
+
+      // Immediately clear stale LinkedIn scrape cache whenever URL is cleared or changed
+      if (step.name === 'linkedin') {
+        const nextSlug = getLinkedinSlug(typeof value === 'string' ? value : '')
+        const cachedSlug = getLinkedinSlug(formData.linkedinData?.url || formData.linkedinData?.profileUrl || formData.linkedinData?.linkedinUrl || '')
+        if (!nextSlug || (cachedSlug && nextSlug !== cachedSlug)) {
+          setFormData('linkedinData', null)
+          clearCachedLinkedinScrape()
+        }
+      }
 
       // Synchronize backward-compatible keys
       if (step.name === 'funnel90d' && typeof value === 'object' && value !== null) {
@@ -243,35 +259,43 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
     }
     if (!validate()) return
 
-    // Step background scrape trigger: non-blocking LinkedIn scrape
-    if (step.name === 'linkedin' && typeof formData.linkedin === 'string' && formData.linkedin.trim()) {
-      const url = normalizeLinkedInUrl(formData.linkedin.trim()) || formData.linkedin.trim()
-      const currentSlug = url.toLowerCase().match(/linkedin\.com\/in\/([^/?#]+)/)?.[1] || ''
-      const cachedUrl = formData.linkedinData?.url || formData.linkedinData?.profileUrl || ''
-      const cachedSlug = cachedUrl.toLowerCase().match(/linkedin\.com\/in\/([^/?#]+)/)?.[1] || ''
-      if (currentSlug && cachedSlug && currentSlug !== cachedSlug) {
+    // Step background scrape trigger: non-blocking LinkedIn scrape strictly scoped to normalized URL
+    if (step.name === 'linkedin') {
+      const url = normalizeLinkedInUrl(typeof formData.linkedin === 'string' ? formData.linkedin.trim() : '')
+      if (!url) {
         useAppStore.getState().setFormData('linkedinData', null)
-        if (typeof sessionStorage !== 'undefined') {
-          sessionStorage.removeItem('craftureLinkedinScrape')
+        clearCachedLinkedinScrape()
+      } else {
+        const currentSlug = getLinkedinSlug(url)
+        const cachedSlug = getLinkedinSlug(formData.linkedinData?.url || formData.linkedinData?.profileUrl || formData.linkedinData?.linkedinUrl || '')
+        if (!cachedSlug || currentSlug !== cachedSlug) {
+          useAppStore.getState().setFormData('linkedinData', null)
+          clearCachedLinkedinScrape()
         }
-        if (typeof window !== 'undefined') {
-          window.__linkedinScrapeInProgress = null
-          window.__linkedinScrapePromise = null
-        }
+        window.__linkedinScrapeUrl = url
+        window.__linkedinScrapeInProgress = url
+        window.__linkedinScrapePromise = api
+          .scrapeLinkedInProfile(url)
+          .then((res) => {
+            if (window.__linkedinScrapeUrl === url) {
+              window.__linkedinScrapeInProgress = null
+            }
+            if (res?.success && res?.profile && isLinkedinProfileMatchingUrl(res.profile, url)) {
+              useAppStore.getState().setFormData('linkedinData', res.profile)
+              writeCachedLinkedinScrape(url, res.profile)
+              return res.profile
+            }
+            useAppStore.getState().setFormData('linkedinData', null)
+            clearCachedLinkedinScrape()
+            return null
+          })
+          .catch(() => {
+            if (window.__linkedinScrapeUrl === url) {
+              window.__linkedinScrapeInProgress = null
+            }
+            return null
+          })
       }
-      window.__linkedinScrapePromise = api
-        .scrapeLinkedInProfile(url)
-        .then((res) => {
-          if (res?.success && res?.profile) {
-            useAppStore.getState().setFormData('linkedinData', res.profile)
-            try {
-              sessionStorage.setItem('craftureLinkedinScrape', JSON.stringify(res.profile))
-            } catch (_e) {}
-            return res.profile
-          }
-          return null
-        })
-        .catch(() => null)
     }
 
     onNext()

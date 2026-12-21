@@ -3,7 +3,14 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { UploadSimple, FileDoc, FilePdf, CheckCircle, WarningCircle, Sparkle } from '@phosphor-icons/react'
 import useAppStore, { showToast } from '../../store/useAppStore'
 import { api } from '../../lib/api'
-import { normalizeLinkedInUrl } from '../../lib/linkedinUrlUtils'
+import {
+  normalizeLinkedInUrl,
+  isLinkedinProfileMatchingUrl,
+  writeCachedLinkedinScrape,
+  clearCachedLinkedinScrape,
+  writeCachedResumeReport,
+  clearCachedResumeReport,
+} from '../../lib/linkedinUrlUtils'
 import { getFriendlyErrorMessage } from '../../lib/errorMessages'
 import { fastScanResumeFile } from '../../lib/fastResumeScanner'
 import { trackAnalytics } from '../../lib/analytics'
@@ -143,19 +150,27 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
           if (detectedLinkedin) {
             bulkUpdates.linkedin = detectedLinkedin
             if (typeof window !== 'undefined') {
-              if (window.__linkedinScrapeInProgress !== detectedLinkedin && !window.__linkedinScrapePromise) {
+              const activeUrl = normalizeLinkedInUrl(window.__linkedinScrapeUrl || window.__linkedinScrapeInProgress || '')
+              if (activeUrl !== detectedLinkedin || !window.__linkedinScrapePromise) {
+                clearCachedLinkedinScrape()
+                window.__linkedinScrapeUrl = detectedLinkedin
                 window.__linkedinScrapeInProgress = detectedLinkedin
                 window.__linkedinScrapePromise = api.scrapeLinkedInProfile(detectedLinkedin).then((res) => {
-                  window.__linkedinScrapeInProgress = null
-                  if (res?.profile) {
-                    useAppStore.getState().setFormData('linkedinData', res.profile)
-                    try {
-                      sessionStorage.setItem('craftureLinkedinScrape', JSON.stringify(res.profile))
-                    } catch (_e) {}
+                  if (window.__linkedinScrapeUrl === detectedLinkedin) {
+                    window.__linkedinScrapeInProgress = null
                   }
-                  return res?.profile || null
+                  if (res?.profile && isLinkedinProfileMatchingUrl(res.profile, detectedLinkedin)) {
+                    useAppStore.getState().setFormData('linkedinData', res.profile)
+                    writeCachedLinkedinScrape(detectedLinkedin, res.profile)
+                    return res.profile
+                  }
+                  useAppStore.getState().setFormData('linkedinData', null)
+                  clearCachedLinkedinScrape()
+                  return null
                 }).catch(() => {
-                  window.__linkedinScrapeInProgress = null
+                  if (window.__linkedinScrapeUrl === detectedLinkedin) {
+                    window.__linkedinScrapeInProgress = null
+                  }
                   return null
                 })
               }
@@ -163,6 +178,7 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
           } else {
             bulkUpdates.linkedin = ''
             bulkUpdates.linkedinData = null
+            clearCachedLinkedinScrape()
           }
           // Always overwrite identity fields from newly parsed resume (never keep stale test candidate)
           if (detectedName) {
@@ -225,20 +241,15 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
             },
           })
 
-          try {
-            sessionStorage.setItem(
-              'craftureResumeReport',
-              JSON.stringify({
-                analysis: result.analysis,
-                meta: {
-                  filename: file.name,
-                  analyzedAt: new Date().toISOString(),
-                  marketContext: result.marketContext || null,
-                  canonicalResume: result.canonicalResume || null,
-                },
-              })
-            )
-          } catch (_e) {}
+          writeCachedResumeReport(file, {
+            analysis: result.analysis,
+            meta: {
+              filename: file.name,
+              analyzedAt: new Date().toISOString(),
+              marketContext: result.marketContext || null,
+              canonicalResume: result.canonicalResume || null,
+            },
+          })
         } else {
           throw new Error('Analysis returned incomplete payload.')
         }
@@ -315,14 +326,19 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
         window.__uploadedResumeFile = file
       }
 
-      // 1. Clear all previous candidate session storage entries immediately when a new file is selected
+      // 1. Clear all previous candidate session/local storage entries immediately when a new file is selected
+      clearCachedResumeReport()
+      clearCachedLinkedinScrape()
       if (typeof sessionStorage !== 'undefined') {
-        sessionStorage.removeItem('craftureResumeReport')
-        sessionStorage.removeItem('craftureLinkedinScrape')
         sessionStorage.removeItem('craftureFullReport')
         sessionStorage.removeItem('career_gps_report_data')
       }
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem('craftureFullReport')
+        localStorage.removeItem('career_gps_report_data')
+      }
       if (typeof window !== 'undefined') {
+        window.__linkedinScrapeUrl = null
         window.__linkedinScrapeInProgress = null
         window.__linkedinScrapePromise = null
       }
@@ -352,24 +368,35 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
       try {
         const fastInfo = await fastScanResumeFile(file)
         if (fastInfo.linkedin) {
-          fastLinkedIn = fastInfo.linkedin
-          useAppStore.getState().setFormData('linkedin', fastLinkedIn)
-          if (typeof window !== 'undefined') {
-            if (window.__linkedinScrapeInProgress !== fastLinkedIn && !window.__linkedinScrapePromise) {
-              window.__linkedinScrapeInProgress = fastLinkedIn
-              window.__linkedinScrapePromise = api.scrapeLinkedInProfile(fastLinkedIn).then((res) => {
-                window.__linkedinScrapeInProgress = null
-                if (res?.profile) {
-                  useAppStore.getState().setFormData('linkedinData', res.profile)
-                  try {
-                    sessionStorage.setItem('craftureLinkedinScrape', JSON.stringify(res.profile))
-                  } catch (_e) {}
-                }
-                return res?.profile || null
-              }).catch(() => {
-                window.__linkedinScrapeInProgress = null
-                return null
-              })
+          const normFastLinkedin = normalizeLinkedInUrl(fastInfo.linkedin)
+          if (normFastLinkedin) {
+            fastLinkedIn = normFastLinkedin
+            useAppStore.getState().setFormData('linkedin', fastLinkedIn)
+            if (typeof window !== 'undefined') {
+              const activeUrl = normalizeLinkedInUrl(window.__linkedinScrapeUrl || window.__linkedinScrapeInProgress || '')
+              if (activeUrl !== fastLinkedIn || !window.__linkedinScrapePromise) {
+                clearCachedLinkedinScrape()
+                window.__linkedinScrapeUrl = fastLinkedIn
+                window.__linkedinScrapeInProgress = fastLinkedIn
+                window.__linkedinScrapePromise = api.scrapeLinkedInProfile(fastLinkedIn).then((res) => {
+                  if (window.__linkedinScrapeUrl === fastLinkedIn) {
+                    window.__linkedinScrapeInProgress = null
+                  }
+                  if (res?.profile && isLinkedinProfileMatchingUrl(res.profile, fastLinkedIn)) {
+                    useAppStore.getState().setFormData('linkedinData', res.profile)
+                    writeCachedLinkedinScrape(fastLinkedIn, res.profile)
+                    return res.profile
+                  }
+                  useAppStore.getState().setFormData('linkedinData', null)
+                  clearCachedLinkedinScrape()
+                  return null
+                }).catch(() => {
+                  if (window.__linkedinScrapeUrl === fastLinkedIn) {
+                    window.__linkedinScrapeInProgress = null
+                  }
+                  return null
+                })
+              }
             }
           }
         }

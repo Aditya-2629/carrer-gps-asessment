@@ -374,7 +374,7 @@ export default function AnalysisLoader() {
         startPolling(jobId)
 
         // Subscribe via SSE
-        const token = useAppStore.getState().sessionToken || localStorage.getItem('crafture_session_token') || ''
+        const token = useAppStore.getState().sessionToken || sessionStorage.getItem('crafture_session_token') || ''
         const sseUrl = `${API_BASE}/report-jobs/${jobId}/stream${token ? `?token=${encodeURIComponent(token)}` : ''}`
         const source = new EventSource(sseUrl)
         sourceRef.current = source
