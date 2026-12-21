@@ -21,6 +21,7 @@ import { sendResendEmail, sendCandidateUnlockedEmail, resolvePublicFrontendUrl }
 import { generateInterviewPrepDoc } from '../services/prepDocGenerator.js'
 import { renderPrepDocPdfBuffer } from '../utils/renderPrepDocPdf.js'
 import { DEFAULT_PRICING, getEffectiveUsdToInrRate } from '../utils/costTracker.js'
+import { collectAddedItemsReview } from '../utils/addedItemsReview.js'
 
 const INR_PER_USD = 94
 
@@ -750,7 +751,10 @@ export async function getCandidateDossier(req, res) {
         originalText: b.text || b.originalText || '',
         status: b.status || (b.issues?.length > 0 ? 'Fix' : 'Pass'), // Pass, Warn, Fix
         issue: b.issue || b.diagnosis || (b.issues && b.issues[0]?.message) || null,
-        proposedRewrite: matchedRewrite?.rewrite || matchedRewrite?.suggestedRewrite || b.proposedRewrite || null,
+        proposedRewrite: matchedRewrite?.rewrite || matchedRewrite?.suggestedRewrite || matchedRewrite?.rewrittenText || b.proposedRewrite || null,
+        addedMetrics: matchedRewrite?.addedMetrics || b.addedMetrics || [],
+        addedKeywords: matchedRewrite?.addedKeywords || b.addedKeywords || [],
+        isNewAdded: Boolean(matchedRewrite?.isNewAdded || b.isNewAdded),
         whyItMatters: b.whyItMatters || matchedRewrite?.whyItMatters || null,
         anatomy: b.anatomy || b.tags || b.signals || null,
         isOverriddenByAdmin: Boolean(matchedRewrite?.isOverriddenByAdmin),
@@ -796,9 +800,11 @@ export async function getCandidateDossier(req, res) {
       discrepancies,
     }
 
-    // Original vs Updated ATS Resume JSON for Diff Viewer
-    const originalResumeJson = user.resumeJson || resumeProfile
+    // Original vs Updated ATS Resume JSON for Diff Viewer.
+    // Original = preserved untouched parse; updated = woven/tailored version.
+    const originalResumeJson = user.originalResumeJson || user.resumeJson || resumeProfile
     const updatedResumeJson =
+      user.tailoredResumeJson ||
       ra.canonicalResume ||
       ra.tailoredResume || {
         ...originalResumeJson,
@@ -998,6 +1004,14 @@ export async function getCandidateDossier(req, res) {
       linkedinAudit,
       originalResumeJson,
       updatedResumeJson,
+      // Admin-send gate: exactly what AI added (skills/metrics/new bullets),
+      // flagged for Aditya to verify with the candidate before sending.
+      addedItemsReview: aiReport.addedItemsReview || collectAddedItemsReview(aiReport),
+      reportDegraded: Boolean(aiReport.degraded),
+      reportDegradedSections: aiReport.degradedSections || [],
+      reportRunId: user.reportRunId || aiReport.runId || null,
+      reportGeneratedAt: user.reportGeneratedAt || aiReport.generatedAt || null,
+      reportStale: Boolean(user.reportStale),
       discrepancies,
       autopsy: {
         headline: linkedinProfile.headline,
@@ -1289,6 +1303,20 @@ export async function deliverFullReport(req, res) {
     const attachDocx = !prepDocOnly && req.body?.attachDocx !== false && req.body?.includeResume !== false
     const includePrepDoc = prepDocOnly || Boolean(req.body?.includePrepDoc)
 
+    // Admin-send gate (Aditya's flow: he sends resume+prep doc himself after
+    // the call): if the AI added skills/metrics/new bullets, sending the DOCX
+    // requires his explicit acknowledgement that he reviewed the flagged list
+    // (dossier.addedItemsReview). No candidate-facing confirmation screen.
+    const addedItemsReview = user.aiReport?.addedItemsReview || collectAddedItemsReview(user.aiReport || {})
+    if (attachDocx && addedItemsReview.requiresAdminReview && req.body?.acknowledgeAddedItems !== true) {
+      return res.status(409).json({
+        success: false,
+        code: 'ADDED_ITEMS_REVIEW_REQUIRED',
+        message: 'AI added skills/metrics to this resume. Review the flagged list, then resend with acknowledgeAddedItems: true.',
+        addedItemsReview,
+      })
+    }
+
     // 1. Unlock report immediately & stamp timestamps (skip unlocking if prepDocOnly === true)
     const now = new Date()
     if (!prepDocOnly) {
@@ -1387,6 +1415,7 @@ export async function deliverFullReport(req, res) {
       reportUrl,
       pdfAttached,
       docxAttached: Boolean(docxBuffer),
+      addedItemsReview,
       prepDocAttached: Boolean(prepDocBuffer),
       emailSent,
       emailId,

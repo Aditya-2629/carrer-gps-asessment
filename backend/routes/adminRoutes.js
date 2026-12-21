@@ -84,6 +84,9 @@ import {
   cleanupStaleSessions,
   getAttributionAnalytics,
   getSkillGapHeatmap,
+  getFailedDegradedReports,
+  getPipelineDigest,
+  sendPipelineDigest,
 } from '../controllers/adminTelemetryController.js'
 import { adminGuard } from '../utils/adminAuth.js'
 import {
@@ -147,6 +150,9 @@ router.post('/engine/scrape/:bucketKey', triggerLiveBucketScrape)
 
 // ── Observability Hub, LLM Telemetry & Fallback Analytics ────────────────────
 router.get('/telemetry/fallbacks-and-errors', getFallbackAndErrorAnalytics)
+router.get('/telemetry/failed-degraded', getFailedDegradedReports)
+router.get('/telemetry/pipeline-digest', getPipelineDigest)
+router.post('/telemetry/pipeline-digest/send', sendPipelineDigest)
 router.get('/telemetry/llm-calls-and-quotas', getLlmCallsAndQuotas)
 router.get('/telemetry/openrouter-balance', getOpenRouterBalance)
 router.get('/telemetry/openrouter-models', getOpenRouterModels)

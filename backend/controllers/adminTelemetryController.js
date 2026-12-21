@@ -11,6 +11,9 @@ import FindingFeedback from '../models/FindingFeedback.js'
 import { apifyKeyPool, geminiKeyPool } from '../utils/smartKeyPool.js'
 import { purgeAllKeyCooldowns } from '../ai/gateway/roundRobinKeyManager.js'
 import { DEFAULT_PRICING, getEffectiveUsdToInrRate } from '../utils/costTracker.js'
+import PipelineEvent from '../models/PipelineEvent.js'
+import ReportJob from '../models/ReportJob.js'
+import { buildPipelineDigest, sendPipelineDigestEmail } from '../utils/pipelineEvents.js'
 
 /**
  * Stage name mapper based on agent and model purpose
@@ -131,70 +134,50 @@ export async function getFallbackAndErrorAnalytics(req, res) {
       totalUsersAudited: allUsers.length,
     }
 
-    // 4. Fallback triggers & SLA preservation
-    const fallbackTriggers = [
-      {
-        id: 'jev_to_gemini',
-        from: 'typesafe/jev-1.14',
-        to: 'google/gemini-2.5-flash-lite',
-        protocol: 'OpenRouter Decisions API ➔ Gemini Native',
-        reason: 'Decisions API format redirect or model availability failover',
-        estimatedCount: 14,
-        hitRate: '100%',
-        latencyDelta: '-15ms',
-        status: 'ACTIVE_HEALTHY_FALLBACK',
-      },
-      {
-        id: 'linkedin_to_indeed',
-        from: 'harvestapi/linkedin-job-search',
-        to: 'misceres/indeed-scraper',
-        protocol: 'Apify Actor Failover',
-        reason: 'Sample size < 15 or Apify account quota exhaustion',
-        estimatedCount: 3,
-        hitRate: '98.5%',
-        latencyDelta: '+1.2s',
-        status: 'STANDBY',
-      },
-      {
-        id: 'groq_to_gemini',
-        from: 'llama-3.3-70b-versatile',
-        to: 'google/gemini-3.5-flash-lite',
-        protocol: 'Groq TPU ➔ Google Cloud Inference',
-        reason: 'Groq token per minute (TPM) limit spike',
-        estimatedCount: 2,
-        hitRate: '100%',
-        latencyDelta: '+340ms',
-        status: 'STANDBY',
-      },
-    ]
+    // 4. Fallback/degraded triggers — REAL counts from PipelineEvent (30d).
+    // No hardcoded 14/3/2: if nothing recorded, the list is honestly empty.
+    const pipelineProblems = await PipelineEvent.aggregate([
+      { $match: { createdAt: { $gte: thirtyDaysAgo }, status: { $in: ['failed', 'degraded'] } } },
+      { $group: { _id: { agent: '$agent', event: '$event', status: '$status' }, count: { $sum: 1 }, lastAt: { $max: '$createdAt' } } },
+      { $sort: { count: -1 } },
+      { $limit: 20 },
+    ])
+    const fallbackTriggers = pipelineProblems.map((r) => ({
+      id: `${r._id.agent}:${r._id.event}`,
+      from: r._id.agent,
+      to: r._id.status,
+      protocol: r._id.event,
+      reason: r._id.status === 'degraded' ? 'Agent degraded (partial report section)' : 'Agent failed',
+      estimatedCount: r.count, // actual recorded count, not an estimate
+      count: r.count,
+      lastAt: r.lastAt,
+      hitRate: null, // not measured — honest null instead of invented %
+      latencyDelta: null,
+      status: r._id.status === 'failed' ? 'FAILING' : 'DEGRADED',
+    }))
 
-    // 5. Failing endpoints & provider keys
-    const topFailingEndpoints = [
-      {
-        name: 'Apify Key Pool (Free Tier Quota)',
+    // 5. Failing endpoints & provider keys — only what we actually know:
+    // key-pool cooldown state is real; quota % is NOT measured, so null.
+    const topFailingEndpoints = []
+    if (apifyKeyPool.getActiveKey()) {
+      const cooling = [...apifyKeyPool.cooldowns.entries()].filter(([, until]) => until > Date.now()).length
+      topFailingEndpoints.push({
+        name: 'Apify Key Pool',
         service: 'Apify Scraper',
-        failingKey: apifyKeyPool.getActiveKey() ? `...${apifyKeyPool.getActiveKey().slice(-4)}` : '...9CA7',
-        errorType: 'Monthly $5 Limit Exceeded (HTTP 403 / 429)',
-        impact: 'Switched to fallback actor or seed cache',
-        severity: 'HIGH',
-      },
-      {
-        name: 'OpenRouter Decisions API Rate Limit',
-        service: 'OpenRouter',
-        failingKey: process.env.OPENROUTER_API_KEY ? `...${process.env.OPENROUTER_API_KEY.slice(-4)}` : '...0021',
-        errorType: 'HTTP 429 (Transient spike)',
-        impact: 'Instant zero-downtime redirect to Gemini 2.5',
-        severity: 'LOW',
-      },
-      {
-        name: 'MongoDB Atlas Connection Pool',
-        service: 'MongoDB Atlas',
-        failingKey: 'Primary Cluster (jp2zlz2)',
-        errorType: 'Zero Lockouts (Healthy 0x)',
-        impact: 'Normal operations maintained',
-        severity: 'NONE',
-      },
-    ]
+        failingKey: `...${apifyKeyPool.getActiveKey().slice(-4)}`,
+        errorType: cooling > 0 ? `${cooling} key(s) in cooldown` : 'No keys in cooldown',
+        impact: cooling > 0 ? 'Scrapes may fall back or fail' : 'Normal operations',
+        severity: cooling > 0 ? 'HIGH' : 'NONE',
+      })
+    }
+    topFailingEndpoints.push({
+      name: 'OpenRouter',
+      service: 'OpenRouter',
+      failingKey: process.env.OPENROUTER_API_KEY ? `...${process.env.OPENROUTER_API_KEY.slice(-4)}` : null,
+      errorType: process.env.OPENROUTER_API_KEY ? 'See PipelineEvent failures for actual errors' : 'OPENROUTER_API_KEY not configured',
+      impact: process.env.OPENROUTER_API_KEY ? 'Unknown — check failed/degraded list' : 'LLM calls will fail',
+      severity: process.env.OPENROUTER_API_KEY ? 'NONE' : 'HIGH',
+    })
 
     const byModelAgg = await LlmCallLog.aggregate([
       {
@@ -338,18 +321,19 @@ export async function getLlmCallsAndQuotas(req, res) {
 
     // SmartKeyPool Live Quota Statuses
     const apifyKeyList = apifyKeyPool.getAllKeys()
-    const apifyKeysData = (apifyKeyList.length > 0 ? apifyKeyList : ['apify_api_mock_key_9ca7', 'apify_api_mock_key_oaxg']).map((k, i) => {
+    // Real keys only. Quota % is not measured anywhere — report null
+    // ("data nahi hai") instead of an invented 72%.
+    const apifyKeysData = apifyKeyList.map((k, i) => {
       const isCooling = apifyKeyPool.cooldowns.has(k) && apifyKeyPool.cooldowns.get(k) > Date.now()
-      const endingWith = k.length > 4 ? `...${k.slice(-4)}` : '...9CA7'
       return {
         keyId: `apify_key_${i + 1}`,
-        endingWith,
+        endingWith: k.length > 4 ? `...${k.slice(-4)}` : null,
         isCooling,
         status: isCooling ? 'BLOCKED_COOLING' : 'ACTIVE',
-        monthlyPlan: '$5.00 Free Tier',
-        quotaEstimate: isCooling ? '100% EXHAUSTED' : '28% Remaining',
-        percentageUsed: isCooling ? 100 : 72,
-        warning: isCooling ? 'Free $5 monthly limit reached. Inject fresh key or upgrade plan.' : null,
+        monthlyPlan: null,
+        quotaEstimate: null,
+        percentageUsed: null,
+        warning: isCooling ? 'Key in cooldown (rate limit / quota). Inject fresh key or upgrade plan.' : null,
       }
     })
 
@@ -463,17 +447,19 @@ export async function getLlmCallsAndQuotas(req, res) {
         apify: {
           service: 'Apify',
           totalKeys: apifyKeyPool.getKeyCount() || apifyKeysData.length,
-          activeKey: apifyKeyPool.getActiveKey() ? `...${apifyKeyPool.getActiveKey().slice(-4)}` : apifyKeysData[0].endingWith,
+          activeKey: apifyKeyPool.getActiveKey() ? `...${apifyKeyPool.getActiveKey().slice(-4)}` : null,
           cooldownCount: apifyKeyPool.cooldowns.size,
           keys: apifyKeysData,
         },
         openRouter: {
           service: 'OpenRouter Decisions & Inference',
           models: ['typesafe/jev-1.14', 'google/gemini-3.5-flash-lite', 'meta-llama/llama-3.3-70b-instruct'],
-          status: 'CONNECTED_PRIORITY_TIER',
-          activeKey: process.env.OPENROUTER_API_KEY ? `...${process.env.OPENROUTER_API_KEY.slice(-4)}` : '...0021',
-          estimatedRemaining: '$42.50',
-          percentageUsed: 28,
+          status: process.env.OPENROUTER_API_KEY ? 'KEY_CONFIGURED' : 'KEY_NOT_CONFIGURED',
+          activeKey: process.env.OPENROUTER_API_KEY ? `...${process.env.OPENROUTER_API_KEY.slice(-4)}` : null,
+          // Balance is not fetched here — honest null, never an invented $42.50.
+          // (Real balance: GET /api/admin/telemetry/openrouter-balance)
+          estimatedRemaining: null,
+          percentageUsed: null,
         },
       },
     })
@@ -1542,3 +1528,93 @@ export async function getPostHogAnalytics(_req, res) {
 }
 
 
+
+/**
+ * GET /api/admin/telemetry/failed-degraded
+ * Admin Failed/Degraded list: recent pipeline failures + degraded reports +
+ * failed jobs, so Aditya sees exactly which reports are not fully real.
+ */
+export async function getFailedDegradedReports(req, res) {
+  try {
+    const limit = Math.min(100, Math.max(1, Number(req.query?.limit) || 50))
+    const [events, degradedUsers, failedJobs] = await Promise.all([
+      PipelineEvent.find({ status: { $in: ['failed', 'degraded'] } })
+        .sort({ createdAt: -1 })
+        .limit(limit)
+        .lean(),
+      User.find({ 'aiReport.degraded': true })
+        .select('email reportRunId reportGeneratedAt aiReport.degradedSections aiReport.generatedAt')
+        .sort({ reportGeneratedAt: -1 })
+        .limit(limit)
+        .lean(),
+      ReportJob.find({ status: 'failed' })
+        .select('userId error createdAt finishedAt')
+        .sort({ createdAt: -1 })
+        .limit(limit)
+        .lean(),
+    ])
+    return res.status(200).json({
+      success: true,
+      pipelineEvents: events.map((e) => ({
+        id: String(e._id),
+        at: e.createdAt,
+        agent: e.agent,
+        event: e.event,
+        status: e.status,
+        message: e.message,
+        errorCode: e.errorCode,
+        runId: e.runId,
+        userId: e.userId ? String(e.userId) : null,
+        degradedSections: e.degradedSections || [],
+      })),
+      degradedReports: degradedUsers.map((u) => ({
+        userId: String(u._id),
+        email: u.email,
+        runId: u.reportRunId || null,
+        generatedAt: u.reportGeneratedAt || u.aiReport?.generatedAt || null,
+        degradedSections: u.aiReport?.degradedSections || [],
+      })),
+      failedJobs: failedJobs.map((j) => ({
+        jobId: String(j._id),
+        userId: j.userId ? String(j.userId) : null,
+        error: j.error,
+        createdAt: j.createdAt,
+        finishedAt: j.finishedAt || null,
+      })),
+      timestamp: new Date().toISOString(),
+    })
+  } catch (err) {
+    console.error('[AdminTelemetryController] getFailedDegradedReports error:', err)
+    return res.status(500).json({ success: false, message: err.message })
+  }
+}
+
+/**
+ * GET  /api/admin/telemetry/pipeline-digest        → last-24h digest JSON
+ * POST /api/admin/telemetry/pipeline-digest/send   → email it now (manual trigger;
+ *      automatic daily send via PIPELINE_DIGEST_ENABLED=true scheduler)
+ */
+export async function getPipelineDigest(req, res) {
+  try {
+    const digest = await buildPipelineDigest({ sinceHours: 24 })
+    return res.status(200).json({ success: true, digest })
+  } catch (err) {
+    console.error('[AdminTelemetryController] getPipelineDigest error:', err)
+    return res.status(500).json({ success: false, message: err.message })
+  }
+}
+
+export async function sendPipelineDigest(req, res) {
+  try {
+    const result = await sendPipelineDigestEmail({ sinceHours: 24 })
+    return res.status(result.ok ? 200 : 503).json({
+      success: Boolean(result.ok),
+      skipped: Boolean(result.skipped),
+      error: result.error || null,
+      digest: result.digest,
+    })
+  } catch (err) {
+    console.error('[AdminTelemetryController] sendPipelineDigest error:', err)
+    return res.status(500).json({ success: false, message: err.message })
+  }
+}

@@ -967,8 +967,8 @@ export async function buildCandidateResumeDocx(user, version = 'updated') {
   const ra = user?.aiReport?.resume_agent || user?.resume_agent || {}
   const rawCanonical =
     safeVersion === 'original'
-      ? (user?.resumeJson || ra.canonicalResume)
-      : (ra.canonicalResume || user?.resumeJson)
+      ? (user?.originalResumeJson || user?.resumeJson || ra.canonicalResume)
+      : (user?.tailoredResumeJson || ra.canonicalResume || user?.resumeJson)
 
   if (!rawCanonical || typeof rawCanonical !== 'object') {
     throw new Error('No canonical resume JSON available for on-demand .docx generation.')
