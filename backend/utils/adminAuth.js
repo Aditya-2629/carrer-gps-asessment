@@ -9,30 +9,19 @@ import crypto from 'crypto'
 
 const isProd = process.env.NODE_ENV === 'production'
 
-const getSessionSecret = () => {
-  if (isProd && !process.env.ADMIN_SESSION_SECRET) {
-    throw new Error('ADMIN_SESSION_SECRET environment variable must be set in production.')
-  }
-  return process.env.ADMIN_SESSION_SECRET || 'crafture-admin-dev-secret-change-me'
-}
-
-const getAdminEmail = () => {
-  if (isProd && !process.env.ADMIN_EMAIL) {
-    throw new Error('ADMIN_EMAIL environment variable must be set in production.')
-  }
-  return (process.env.ADMIN_EMAIL || 'inspiracustomer@gmail.com').toLowerCase()
-}
-
-const getAdminPassword = () => {
-  if (isProd && !process.env.ADMIN_PASSWORD) {
-    throw new Error('ADMIN_PASSWORD environment variable must be set in production.')
-  }
-  return process.env.ADMIN_PASSWORD || 'crafture-admin-2026'
-}
+// No known-value fallbacks: if env is missing (or NODE_ENV is wrong), admin
+// login simply cannot succeed. A hardcoded default password is a backdoor.
+const getSessionSecret = () => process.env.ADMIN_SESSION_SECRET || ''
+const getAdminEmail = () => String(process.env.ADMIN_EMAIL || '').trim().toLowerCase()
+const getAdminPassword = () => process.env.ADMIN_PASSWORD || ''
 
 const TOKEN_TTL_MS = 24 * 60 * 60 * 1000
 
-const sign = (data) => crypto.createHmac('sha256', getSessionSecret()).update(data).digest('base64url')
+const sign = (data) => {
+  const secret = getSessionSecret()
+  if (!secret) throw new Error('ADMIN_SESSION_SECRET environment variable must be set.')
+  return crypto.createHmac('sha256', secret).update(data).digest('base64url')
+}
 
 const timingSafeEqual = (a, b) => {
   if (!a || !b) return false
@@ -46,6 +35,10 @@ const timingSafeEqual = (a, b) => {
  * Verifies admin credentials; returns a session token or null.
  */
 export function adminLogin(email, password) {
+  if (!getAdminEmail() || !getAdminPassword() || !getSessionSecret()) {
+    console.error('[AdminAuth] ADMIN_EMAIL / ADMIN_PASSWORD / ADMIN_SESSION_SECRET not configured — login disabled.')
+    return null
+  }
   const emailOk = timingSafeEqual((email || '').trim().toLowerCase(), getAdminEmail())
   const passOk = timingSafeEqual(password || '', getAdminPassword())
   if (!emailOk || !passOk) return null
@@ -59,6 +52,7 @@ export function adminLogin(email, password) {
  * Verifies a session token. Returns { valid, email }.
  */
 export function verifyAdminToken(token) {
+  if (!getSessionSecret()) return { valid: false }
   if (!token || typeof token !== 'string' || !token.includes('.')) return { valid: false }
   const [body, sig] = token.split('.')
   if (!body || !sig) return { valid: false }

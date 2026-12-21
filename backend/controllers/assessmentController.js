@@ -32,6 +32,28 @@ import { analyzeTimeline } from '../agents/resume/signals/timelineAnalyzer.js'
 import { isR2Configured, uploadToR2 } from '../services/r2StorageService.js'
 import { redactReportForTeaser } from '../utils/teaserRedactor.js'
 
+/**
+ * Ownership gate for report/DOCX access. The session token (req.userId) or an
+ * admin token decides — NEVER a client-supplied email/userId alone. This
+ * closes the email-IDOR (own token + someone else's email = their report).
+ * The public link-by-ID report flow (/api/report/:id) is separate and stays.
+ */
+function assertOwnsUser(req, user) {
+  if (req.isAdmin) return true
+  if (!req.userId || !user) return false
+  return String(req.userId) === String(user._id)
+}
+
+/** Fail-closed teaser settings: error => teaser ON (locked), never open. */
+async function getTeaserSettingsFailClosed() {
+  try {
+    return await getGlobalSettings()
+  } catch (err) {
+    console.error('[Teaser] Settings lookup failed, failing closed (locked):', err.message)
+    return { teaserModeEnabled: true, teaserVisiblePercent: 50 }
+  }
+}
+
 function compactLinkedinData(raw) {
   if (!raw || typeof raw !== 'object') return null
   return {
@@ -861,7 +883,7 @@ export const generateReport = async (req, res) => {
         existingUser?.answers?.['linkedin-url'] ??
         ''
       ).trim()
-      const userResetFields = { reportUnlocked: false, unlockedAt: null, deliveredAt: null }
+      const userResetFields = { reportUnlocked: false, unlockedAt: null, deliveredAt: null, reportStale: true }
       if (!submittedLiUrl) {
         const unavailable = makeUnavailableLinkedinAgent('not_provided', null)
         userResetFields.linkedinUrl = null
@@ -883,7 +905,7 @@ export const generateReport = async (req, res) => {
       await User.updateOne(
         { _id: userId },
         { $set: userResetFields }
-      ).catch(() => {})
+      )
 
       // Phase 4: Single-Pass High-Speed Report Generation (<8s target)
       const { user, aiReport } = await generateReportBundle({ userId, semanticProfile, runId: reportRunId })
@@ -898,7 +920,8 @@ export const generateReport = async (req, res) => {
         linkedinActivitySignals: user?.linkedinActivitySignals || aiReport?.linkedin_activity_signals || null,
       }
       const responsePayload = redactReportForTeaser(rawPayload, {
-        teaserModeEnabled: Boolean(settings?.teaserModeEnabled),
+        // Fail-closed: unknown settings = locked teaser, not open report.
+        teaserModeEnabled: settings ? Boolean(settings.teaserModeEnabled) : true,
         reportUnlocked: Boolean(user?.reportUnlocked),
       })
       if (settings?.teaserModeEnabled && !user?.reportUnlocked) {
@@ -1267,6 +1290,9 @@ export const getReport = async (req, res) => {
     if (!user) {
       return res.status(404).json({ message: 'User not found.' })
     }
+    if (!assertOwnsUser(req, user)) {
+      return res.status(403).json({ message: 'Forbidden: You do not have permission to view this report.' })
+    }
 
     if (!user.aiReport) {
       return res.status(404).json({
@@ -1276,12 +1302,18 @@ export const getReport = async (req, res) => {
       })
     }
 
-    const settings = await getGlobalSettings().catch(() => ({ teaserModeEnabled: false }))
+    const settings = await getTeaserSettingsFailClosed()
     const teaserModeEnabled = Boolean(settings.teaserModeEnabled)
     const reportUnlocked = Boolean(user.reportUnlocked)
     const safeReport = redactReportForTeaser(user.aiReport, { teaserModeEnabled, reportUnlocked })
     return res.status(200).json({
       ...safeReport,
+      // Freshness identity: a stale (previous-run) report is labelled, not fresh.
+      reportStale: Boolean(user.reportStale),
+      reportRunId: user.reportRunId || user.aiReport?.runId || null,
+      reportGeneratedAt: user.reportGeneratedAt || user.aiReport?.generatedAt || null,
+      degraded: Boolean(user.aiReport?.degraded),
+      degradedSections: user.aiReport?.degradedSections || [],
       teaserModeEnabled,
       reportUnlocked,
       callBookingUrl: settings.callBookingUrl || '',
@@ -1311,7 +1343,8 @@ export const getTeaserConfig = async (req, res) => {
     })
   } catch (err) {
     console.error('Error in getTeaserConfig:', err)
-    return res.status(200).json({ teaserModeEnabled: false, reportUnlocked: false })
+    // Fail-closed: error presents as locked teaser, never unlocked.
+    return res.status(200).json({ teaserModeEnabled: true, reportUnlocked: false })
   }
 }
 
@@ -1328,9 +1361,9 @@ export const getPublicReportById = async (req, res) => {
   try {
     const [user, settings] = await Promise.all([
       User.findById(id)
-        .select('name targetRole answers aiReport reportUnlocked resumeJson')
+        .select('name targetRole answers aiReport reportUnlocked resumeJson reportStale reportRunId reportGeneratedAt')
         .lean(),
-      getGlobalSettings().catch(() => ({ teaserModeEnabled: false, teaserVisiblePercent: 50 })),
+      getTeaserSettingsFailClosed(),
     ])
 
     if (!user || !user.aiReport) {
@@ -1402,6 +1435,11 @@ export const getPublicReportById = async (req, res) => {
       success: true,
       assessment: safeAssessment,
       reportUnlocked,
+      reportStale: Boolean(user.reportStale),
+      reportRunId: user.reportRunId || user.aiReport?.runId || null,
+      reportGeneratedAt: user.reportGeneratedAt || user.aiReport?.generatedAt || null,
+      degraded: Boolean(user.aiReport?.degraded),
+      degradedSections: user.aiReport?.degradedSections || [],
       teaserSettings,
     })
   } catch (error) {
@@ -1425,7 +1463,7 @@ export const getPublicReportPdfById = async (req, res) => {
       User.findById(id)
         .select('name targetRole answers aiReport reportUnlocked resumeJson')
         .lean(),
-      getGlobalSettings().catch(() => ({ teaserModeEnabled: false })),
+      getTeaserSettingsFailClosed(),
     ])
 
     if (!user || !user.aiReport) {
@@ -1500,9 +1538,25 @@ export const downloadAtsResumeDocx = async (req, res) => {
       user = await User.findOne({ _id: cleanUserId })
     }
 
-    const directPayload = req.body?.reportData || req.body?.canonicalResume ? req.body : null
+    // Client-supplied report/resume payloads are admin-only; a candidate
+    // session must never mint a DOCX for arbitrary data.
+    const directPayload = req.isAdmin && (req.body?.reportData || req.body?.canonicalResume) ? req.body : null
     if (!user && !directPayload) {
       return res.status(404).json({ message: 'User assessment not found.' })
+    }
+    if (user && !assertOwnsUser(req, user)) {
+      return res.status(403).json({ message: 'Forbidden: You do not have permission to download this resume.' })
+    }
+    // Unlock check (fail-closed): locked teaser users cannot download the
+    // full tailored DOCX. Admin send flow is unaffected (admin token).
+    if (user && !req.isAdmin) {
+      const settings = await getTeaserSettingsFailClosed()
+      if (settings.teaserModeEnabled && !user.reportUnlocked) {
+        return res.status(403).json({
+          message: 'Your updated ATS resume is sent after your strategy call. Book your free call to receive it.',
+          code: 'RESUME_LOCKED',
+        })
+      }
     }
 
     const aiReport = user?.aiReport || directPayload?.reportData || {}
@@ -1768,7 +1822,17 @@ export const downloadAtsResumeDocx = async (req, res) => {
       if (!user.assessmentReport.resume_agent) user.assessmentReport.resume_agent = {}
       user.assessmentReport.resume_agent.interviewLedger = interviewLedger
       user.assessmentReport.resume_agent.canonicalResume = canonical
-      user.resumeJson = canonical
+      // NEVER overwrite the original resume with the woven version: invented
+      // skills would become "verified" input for the next report. Original
+      // stays in resumeJson/originalResumeJson; woven lives separately.
+      if (!user.originalResumeJson && user.resumeJson) {
+        user.originalResumeJson = JSON.parse(JSON.stringify(user.resumeJson))
+      }
+      user.tailoredResumeJson = canonical
+      if (typeof user.markModified === 'function') {
+        user.markModified('originalResumeJson')
+        user.markModified('tailoredResumeJson')
+      }
       if (typeof user.markModified === 'function') {
         user.markModified('aiReport')
         user.markModified('assessmentReport')

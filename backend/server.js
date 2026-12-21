@@ -23,6 +23,8 @@ import { initMarketAutoScheduler } from './jobs/marketJd/marketAutoScheduler.js'
 import { syncDbApiKeys } from './ai/gateway/roundRobinKeyManager.js'
 import { apifyKeyPool } from './utils/smartKeyPool.js'
 import { syncRuntimeEngineConfigFromDb } from './controllers/adminDynamicController.js'
+import crypto from 'crypto'
+import { initPipelineDigestScheduler } from './utils/pipelineEvents.js'
 
 // Load environment variables
 dotenv.config()
@@ -200,8 +202,9 @@ app.get('/api/settings/public', async (_req, res) => {
       socialLinksConfig: normalizeSocialLinksConfig(s.socialLinksConfig),
     })
   } catch {
+    // FAIL-CLOSED: settings error must never present the report as unlocked.
     return res.status(200).json({
-      teaserModeEnabled: false,
+      teaserModeEnabled: true,
       teaserVisiblePercent: 50,
       bookingUrl: 'https://superprofile.bio/bookings/crafture?sessionId=678f9349e36a40199ee74cbe',
       whatsappNumber: '',
@@ -228,8 +231,29 @@ app.get('/api/report/:id', getPublicReportById)
 app.get('/api/report/:id/pdf', getPublicReportPdfById)
 
 // Booking Webhook Auto-Sync (SuperProfile / Calendly)
+// Auth: shared secret from env BOOKING_WEBHOOK_SECRET, sent by the provider as
+// `x-webhook-secret: <secret>` or `Authorization: Bearer <secret>`.
+// FAIL-CLOSED: without the env secret configured, the webhook refuses to run
+// (an unauthenticated webhook leaked userIds -> public report + resume PII).
 app.post('/api/webhooks/booking', async (req, res) => {
   try {
+    const webhookSecret = String(process.env.BOOKING_WEBHOOK_SECRET || '').trim()
+    if (!webhookSecret) {
+      console.error('[Webhook/booking] BOOKING_WEBHOOK_SECRET not configured — refusing unauthenticated webhook.')
+      return res.status(503).json({ success: false, message: 'Booking webhook is not configured.' })
+    }
+    const provided = String(
+      req.headers['x-webhook-secret'] ||
+      (String(req.headers.authorization || '').startsWith('Bearer ')
+        ? String(req.headers.authorization).slice(7)
+        : '') ||
+      ''
+    ).trim()
+    const providedBuf = Buffer.from(provided)
+    const secretBuf = Buffer.from(webhookSecret)
+    if (!provided || providedBuf.length !== secretBuf.length || !crypto.timingSafeEqual(providedBuf, secretBuf)) {
+      return res.status(401).json({ success: false, message: 'Invalid webhook secret.' })
+    }
     const b = req.body || {}
     const rawEmail =
       b.email ||
@@ -288,10 +312,10 @@ app.post('/api/webhooks/booking', async (req, res) => {
     user.markModified('answers')
     await user.save()
 
+    // Never return userId: it is the public report link key.
     return res.status(200).json({
       success: true,
       matched: true,
-      userId: String(user._id),
       pipelineStage: user.pipelineStage,
       callBooked: user.callBooked,
       callBookedAt: user.callBookedAt,
@@ -386,6 +410,7 @@ const startServer = async () => {
     }
 
     initMarketAutoScheduler()
+    initPipelineDigestScheduler()
 
     const server = app.listen(PORT, () => {
       console.log(`Server is currently listening on port ${PORT}`)

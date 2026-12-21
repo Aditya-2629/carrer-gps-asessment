@@ -4,6 +4,7 @@
  */
 
 import { Router } from 'express'
+import rateLimit from 'express-rate-limit'
 import {
   adminLoginController,
   listUsers,
@@ -93,8 +94,15 @@ import {
 
 const router = Router()
 
-// Public admin login
-router.post('/login', adminLoginController)
+// Public admin login (rate-limited: credential guessing must be expensive)
+const adminLoginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many login attempts. Please try again in 15 minutes.' },
+})
+router.post('/login', adminLoginLimiter, adminLoginController)
 
 // Protected behind admin token guard
 router.use(adminGuard)
