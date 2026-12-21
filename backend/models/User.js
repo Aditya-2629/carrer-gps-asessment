@@ -103,6 +103,31 @@ const userSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.Mixed,
       default: null,
     },
+    // Report freshness: which run produced aiReport, and whether a newer run
+    // has started (stale = aiReport belongs to an older run, never show as new).
+    reportRunId: {
+      type: String,
+      default: null,
+    },
+    reportGeneratedAt: {
+      type: Date,
+      default: null,
+    },
+    reportStale: {
+      type: Boolean,
+      default: false,
+    },
+    // Original parsed resume, preserved untouched. The woven/tailored version
+    // lives in tailoredResumeJson so invented skills never become "verified"
+    // input for the next report (fabrication laundering loop).
+    originalResumeJson: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
+    tailoredResumeJson: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
     resumeData: {
       type: Buffer,
       default: null,

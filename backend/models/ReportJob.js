@@ -21,6 +21,10 @@ const reportJobSchema = new mongoose.Schema(
     ],
     aiReport: { type: mongoose.Schema.Types.Mixed, default: null },
     error: { type: String, default: null },
+    // Honest partial-failure state: a done job may still be degraded.
+    degraded: { type: Boolean, default: false },
+    degradedSections: { type: [String], default: [] },
+    finishedAt: { type: Date, default: null },
   },
   { timestamps: true }
 )
