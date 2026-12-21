@@ -1244,15 +1244,18 @@ function ReportDashboardContent({ sharedReportId = null }) {
     : null
 
   const rawHealthScore =
-    computedSum ??
     reportData?.gps_score ??
     (typeof reportData?.career_health_score === 'object' && reportData?.career_health_score !== null
       ? reportData.career_health_score.overall
       : reportData?.career_health_score) ??
-    reportData?.resume_agent?.dashboard?.score ??
-    72
+    computedSum ??
+    null
 
-  const healthScore = Math.min(100, Math.max(0, Number(rawHealthScore) || 72))
+  // Honest empty state: no score data = null (rendered as "not enough data"),
+  // never an invented 72. A real 0 stays 0.
+  const healthScore = typeof rawHealthScore === 'number'
+    ? Math.min(100, Math.max(0, rawHealthScore))
+    : null
 
   const forceTeaserPreview = typeof window !== 'undefined' && window.location.search.includes('teaser=true')
   const forceUnlockPreview = typeof window !== 'undefined' && window.location.search.includes('teaser=false')
@@ -1375,6 +1378,28 @@ function ReportDashboardContent({ sharedReportId = null }) {
 
       {/* ─── Main Story-Driven Content Container (Max Width 1280px) ─── */}
       <main className="max-w-7xl mx-auto px-3 sm:px-4 pt-4 sm:pt-6 pb-24 sm:pb-12 space-y-10 print:px-0 print:py-0 print:pb-0 print:space-y-3">
+        {/* Degraded / stale honesty banner: partial report is labelled, never
+            presented as a complete fresh report. */}
+        {(reportData.degraded || reportData.reportStale) && (
+          <div className="rounded-2xl border-2 border-amber-500 bg-amber-500/10 p-5 mb-6 text-amber-900 dark:text-amber-200">
+            <div className="font-bold text-base text-amber-700 dark:text-amber-400">
+              {reportData.reportStale
+                ? 'This is your previous report — a newer run has started.'
+                : 'Part of this report could not be generated.'}
+            </div>
+            <p className="text-xs mt-1 text-amber-800 dark:text-amber-300">
+              {reportData.reportStale
+                ? 'Wait for the new report to finish; do not treat the numbers below as your latest result.'
+                : `Some sections are missing or provisional${Array.isArray(reportData.degradedSections) && reportData.degradedSections.length ? ` (${reportData.degradedSections.join(', ')})` : ''}. Scores shown are based only on the data we could actually analyse.`}
+            </p>
+            {healthScore === null && (
+              <p className="text-xs mt-2 font-semibold">
+                Not enough data to calculate a Career Health Score yet.
+              </p>
+            )}
+          </div>
+        )}
+
         {/* Top-Level Diagnostic Error Gate */}
         {(reportData.partialFailure || (Array.isArray(reportData.failedAgents) && reportData.failedAgents.length > 0)) && (
           <div className="rounded-2xl border-2 border-red-500 bg-red-500/10 p-5 mb-6 text-red-900 dark:text-red-200">

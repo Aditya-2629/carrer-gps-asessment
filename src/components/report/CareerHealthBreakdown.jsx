@@ -23,41 +23,45 @@ export default function CareerHealthBreakdown({
       ? reportData.career_health_score.overall
       : reportData?.career_health_score) ??
     reportData?.score ??
-    50
+    null
 
-  const resolvedHealthScore = Math.min(100, Math.max(0, Number(rawHealth) || 50))
+  // No data = no score (null), never an invented 50.
+  const resolvedHealthScore = typeof rawHealth === 'number'
+    ? Math.min(100, Math.max(0, rawHealth))
+    : null
 
   const resolvedScoreLabel =
     scoreLabel ||
     reportData?.score_label ||
-    (resolvedHealthScore >= 75
+    (resolvedHealthScore === null
+      ? 'Not enough data yet'
+      : resolvedHealthScore >= 75
       ? 'Strong'
       : resolvedHealthScore >= 50
       ? 'Developing'
       : 'Emerging')
 
   // 1. Core 4 Equal-Weight Pillars (25% each)
-  const resumeScore =
-    resolvedFourPillars?.resume?.score ??
-    reportData?.resume_agent?.dashboard?.score ??
-    70
-  const linkedinScore =
-    resolvedFourPillars?.linkedin?.score ??
-    reportData?.linkedin_agent?.score ??
-    65
-  const outreachScore =
-    resolvedFourPillars?.outreach?.score ??
-    60
-  const interviewScore =
-    resolvedFourPillars?.interviews?.score ??
-    55
+  // Pillar % only from real data; missing pillar = null ("not scored").
+  const pillarPct = (entry, fallback) => {
+    if (typeof entry?.percentage === 'number') return entry.percentage
+    if (typeof entry?.score === 'number') return entry.score <= 25 ? Math.round((entry.score / 25) * 100) : entry.score
+    return typeof fallback === 'number' ? fallback : null
+  }
+  const resumeScore = pillarPct(resolvedFourPillars?.resume, reportData?.resume_agent?.dashboard?.score)
+  const linkedinScore = pillarPct(
+    resolvedFourPillars?.linkedin,
+    reportData?.linkedin_agent?.dataAvailable === false ? null : reportData?.linkedin_agent?.score
+  )
+  const outreachScore = pillarPct(resolvedFourPillars?.outbound || resolvedFourPillars?.outreach, null)
+  const interviewScore = pillarPct(resolvedFourPillars?.interview || resolvedFourPillars?.interviews, null)
 
   // 2. Computed Sub-dimensions from agent telemetry
   const resumeAgent = reportData?.resume_agent || {}
   const quantDensity = resumeAgent?.precomputedSignals?.quantification?.density
   const impactBulletScore = typeof quantDensity === 'number'
     ? Math.round(quantDensity * 100)
-    : (resumeAgent?.dashboard?.grades?.impact?.score ?? Math.min(100, Math.round(resumeScore * 0.95)))
+    : (resumeAgent?.dashboard?.grades?.impact?.score ?? resumeScore === null ? null : Math.min(100, Math.round(resumeScore * 0.95)))
 
   const linkedinAgent = reportData?.linkedin_agent || {}
   const discrepanciesCount = Array.isArray(linkedinAgent?.discrepancies)
@@ -78,14 +82,13 @@ export default function CareerHealthBreakdown({
   const screens = Number(f90.recruiterScreens || f90.screens || userAnswers.interviews || 0)
   const techs = Number(f90.technicalRounds || f90.assessments || 0)
 
-  const targetedAppRatio = Math.min(
-    100,
-    Math.max(30, Math.round(outreachScore * 1.05))
-  )
+  const targetedAppRatio = outreachScore === null
+    ? null
+    : Math.min(100, Math.max(30, Math.round(outreachScore * 1.05)))
 
   const screenToTechConversion = screens > 0
     ? Math.min(100, Math.round((techs / screens) * 100))
-    : Math.min(100, Math.max(25, Math.round(interviewScore * 0.9)))
+    : interviewScore === null ? null : Math.min(100, Math.max(25, Math.round(interviewScore * 0.9)))
 
   const metrics = [
     { name: 'Resume & ATS Readability', score: resumeScore, target: 85, key: 'resume' },
@@ -99,7 +102,7 @@ export default function CareerHealthBreakdown({
   ]
 
   // Find strongest metric and lagging metrics dynamically
-  const sortedMetrics = [...metrics].sort((a, b) => b.score - a.score)
+  const sortedMetrics = metrics.filter((m) => typeof m.score === 'number').sort((a, b) => b.score - a.score)
   const strongest = sortedMetrics[0] || metrics[0]
   const lagging = sortedMetrics.slice(-2)
 
@@ -134,7 +137,7 @@ export default function CareerHealthBreakdown({
                 stroke="var(--primary)"
                 strokeWidth="10"
                 strokeDasharray="264"
-                strokeDashoffset={264 - (264 * resolvedHealthScore) / 100}
+                strokeDashoffset={264 - (264 * (resolvedHealthScore ?? 0)) / 100}
                 strokeLinecap="round"
                 fill="transparent"
                 style={{ transition: 'stroke-dashoffset 1.5s ease-in-out' }}
@@ -142,7 +145,7 @@ export default function CareerHealthBreakdown({
             </svg>
             <div className="absolute flex flex-col items-center">
               <span className="text-5xl font-semibold tabular-nums text-[var(--text-primary)]" style={{ fontFamily: 'var(--font-head)' }}>
-                <CountUp to={resolvedHealthScore} duration={1.2} />
+                {resolvedHealthScore === null ? <span>—</span> : <CountUp to={resolvedHealthScore} duration={1.2} />}
               </span>
               <span className="text-xs text-[var(--text-muted)] font-mono font-medium">/100</span>
             </div>
@@ -172,7 +175,7 @@ export default function CareerHealthBreakdown({
                 {/* Score Bar */}
                 <motion.div
                   initial={{ width: 0 }}
-                  whileInView={{ width: `${item.score}%` }}
+                  whileInView={{ width: `${item.score ?? 0}%` }}
                   viewport={{ once: true, amount: 0.1 }}
                   transition={{ duration: 1, ease: 'easeOut' }}
                   className={`h-full rounded-full ${
@@ -186,7 +189,7 @@ export default function CareerHealthBreakdown({
               </div>
 
               <span className="w-10 text-right font-mono font-semibold text-sm tabular-nums text-[var(--text-primary)]">
-                <CountUp to={item.score} duration={1} />
+                {item.score === null ? <span title="Not enough data to score">—</span> : <CountUp to={item.score} duration={1} />}
               </span>
             </div>
           ))}
@@ -197,7 +200,7 @@ export default function CareerHealthBreakdown({
       <div className="quiz-card p-5 border border-emerald-500/30 bg-emerald-500/5 flex items-start gap-3.5 shadow-2xs">
         <Star size={24} weight="fill" className="text-amber-500 shrink-0 mt-0.5" />
         <p className="text-sm md:text-base text-[var(--text-primary)] leading-relaxed font-medium">
-          <strong className="text-[var(--emerald)] font-bold">{strongest.name} ({strongest.score})</strong> is your greatest strength. But {lagging.map((m) => m.name).join(' and ')} are currently pulling your overall score down.
+          {strongest ? (<><strong className="text-[var(--emerald)] font-bold">{strongest.name} ({strongest.score})</strong> is your greatest strength.{lagging.length > 0 ? ` But ${lagging.map((m) => m.name).join(' and ')} are currently pulling your overall score down.` : ''}</>) : 'Not enough data yet to identify strengths — complete your assessment inputs to unlock this breakdown.'}
         </p>
       </div>
     </div>

@@ -49,7 +49,7 @@ export default function ReportHero({ reportData, user }) {
   // Dynamic Ring Stroke Color
   const ringColor =
     overall >= 80 ? 'text-emerald-500' : overall >= 60 ? 'text-[#15803D]' : 'text-amber-500'
-  const strokeDashoffset = 283 - (283 * overall) / 100
+  const strokeDashoffset = 283 - (283 * (overall ?? 0)) / 100
 
   // Telemetry Strip Items
   const telemetryMetrics = [
@@ -58,12 +58,12 @@ export default function ReportHero({ reportData, user }) {
       label: 'Overall Index',
       valueNode: (
         <span className="flex items-baseline">
-          <NumberRoll value={overall} duration={850} />
+          {overall === null ? <span>—</span> : <NumberRoll value={overall} duration={850} />}
           <span className="text-sm font-semibold text-[var(--text-muted)]">/100</span>
         </span>
       ),
-      value: `${overall}/100`,
-      caption: overall >= 80 ? 'Interview Ready' : overall >= 60 ? 'Competitive' : 'Action Required',
+      value: overall === null ? 'Not enough data' : `${overall}/100`,
+      caption: overall === null ? 'Not enough data yet' : overall >= 80 ? 'Interview Ready' : overall >= 60 ? 'Competitive' : 'Action Required',
       color: ringColor,
       onClick: () => {
         setActiveMetric('overall')
@@ -80,7 +80,7 @@ export default function ReportHero({ reportData, user }) {
       label: 'ATS Parsability',
       valueNode: (
         <span className="flex items-baseline">
-          <NumberRoll value={atsScore} duration={850} />
+          {atsScore === null ? <span>—</span> : <NumberRoll value={atsScore} duration={850} />}
           <span className="text-sm font-semibold text-[var(--text-muted)]">%</span>
         </span>
       ),
@@ -124,7 +124,7 @@ export default function ReportHero({ reportData, user }) {
       label: 'Stack Alignment',
       valueNode: (
         <span className="flex items-baseline">
-          <NumberRoll value={marketScore} duration={850} />
+          {marketScore === null ? <span>—</span> : <NumberRoll value={marketScore} duration={850} />}
           <span className="text-sm font-semibold text-[var(--text-muted)]">%</span>
         </span>
       ),
@@ -204,11 +204,15 @@ export default function ReportHero({ reportData, user }) {
                 />
               </svg>
               <div className="absolute flex flex-col items-center">
-                <CountUp
-                  to={overall}
-                  duration={1.2}
-                  className="text-xl font-semibold font-mono text-[var(--text-primary)] tabular-nums"
-                />
+                {overall === null ? (
+                  <span className="text-xl font-semibold font-mono text-[var(--text-primary)]">—</span>
+                ) : (
+                  <CountUp
+                    to={overall}
+                    duration={1.2}
+                    className="text-xl font-semibold font-mono text-[var(--text-primary)] tabular-nums"
+                  />
+                )}
                 <span className="text-[9px] font-mono text-[var(--text-muted)]">
                   Index
                 </span>
@@ -217,10 +221,10 @@ export default function ReportHero({ reportData, user }) {
 
             <div className="space-y-1">
               <div className="text-xs font-bold text-[var(--text-primary)]">
-                {overall >= 80 ? 'Interview Ready' : overall >= 60 ? 'Competitive with Fixes' : 'High Friction Detected'}
+                {overall === null ? 'Not enough data yet' : overall >= 80 ? 'Interview Ready' : overall >= 60 ? 'Competitive with Fixes' : 'High Friction Detected'}
               </div>
               <p className="text-[11px] text-[var(--text-muted)] max-w-[150px] leading-snug">
-                {overall >= 80 ? 'Passing top recruiter filters.' : 'Targeted fixes unlock 2x interview callback rate.'}
+                {overall === null ? 'We could not calculate a score from the available data.' : overall >= 80 ? 'Passing top recruiter filters.' : 'Targeted fixes unlock 2x interview callback rate.'}
               </p>
             </div>
           </div>

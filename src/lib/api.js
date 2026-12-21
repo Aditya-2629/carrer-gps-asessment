@@ -473,14 +473,14 @@ export const api = {
 export function normalizeReportData(data) {
   if (!data) return null
 
-  const scoresResume = data.resume_agent?.dashboard?.score ?? data.scores?.resume?.score ?? data.score_breakdown?.resume?.score ?? data.resume_json?.ats_score ?? 50
-  const scoresResumeDiag = data.scores?.resume?.diagnosis ?? data.score_breakdown?.resume?.diagnosis ?? data.resume_agent?.overallReview?.summary ?? data.resume_agent?.issues?.[0]?.diagnosis ?? 'Lacks customized keyword matching.'
-  const scoresLinkedin = data.linkedin_agent?.score ?? data.scores?.linkedin?.score ?? data.score_breakdown?.linkedin?.score ?? 50
-  const scoresLinkedinDiag = data.scores?.linkedin?.diagnosis ?? data.score_breakdown?.linkedin?.diagnosis ?? data.linkedin_agent?.issues?.[0]?.diagnosis ?? 'Profile activity is low.'
-  const scoresOutreach = data.scores?.outreach?.score ?? data.score_breakdown?.outreach?.score ?? data.score_breakdown?.outreach ?? 50
-  const scoresOutreachDiag = data.scores?.outreach?.diagnosis ?? data.score_breakdown?.outreach?.diagnosis ?? 'Needs multi-channel networking.'
-  const scoresInterview = data.scores?.interview?.score ?? data.score_breakdown?.interviews?.score ?? data.score_breakdown?.interview?.score ?? 50
-  const scoresInterviewDiag = data.scores?.interview?.diagnosis ?? data.score_breakdown?.interviews?.diagnosis ?? data.score_breakdown?.interview?.diagnosis ?? 'Needs more structured practice.'
+  const scoresResume = data.resume_agent?.dashboard?.score ?? data.scores?.resume?.score ?? data.score_breakdown?.resume?.percentage ?? data.resume_json?.ats_score ?? null
+  const scoresResumeDiag = data.scores?.resume?.diagnosis ?? data.score_breakdown?.resume?.diagnosis ?? data.resume_agent?.overallReview?.summary ?? data.resume_agent?.issues?.[0]?.diagnosis ?? null
+  const scoresLinkedin = (data.linkedin_agent?.dataAvailable === false ? null : data.linkedin_agent?.score) ?? data.scores?.linkedin?.score ?? data.score_breakdown?.linkedin?.percentage ?? null
+  const scoresLinkedinDiag = data.scores?.linkedin?.diagnosis ?? data.score_breakdown?.linkedin?.diagnosis ?? data.linkedin_agent?.issues?.[0]?.diagnosis ?? null
+  const scoresOutreach = data.scores?.outreach?.score ?? data.score_breakdown?.outreach?.percentage ?? null
+  const scoresOutreachDiag = data.scores?.outreach?.diagnosis ?? data.score_breakdown?.outreach?.diagnosis ?? null
+  const scoresInterview = data.scores?.interview?.score ?? data.score_breakdown?.interviews?.percentage ?? data.score_breakdown?.interview?.percentage ?? null
+  const scoresInterviewDiag = data.scores?.interview?.diagnosis ?? data.score_breakdown?.interviews?.diagnosis ?? data.score_breakdown?.interview?.diagnosis ?? null
 
   const critical_issues = (data.critical_issues || []).map((issue, idx) => ({
     id: issue.id || `ci-${idx}`,
@@ -538,10 +538,18 @@ export function normalizeReportData(data) {
 
   return {
     ...data,
+    // Honest empty state: no data = null score + 'Not enough data yet',
+    // never an invented 60 / 'Survival Mode'.
     career_health_score: (typeof data.career_health_score === 'object' && data.career_health_score !== null
       ? data.career_health_score.overall
-      : data.career_health_score) ?? 60,
-    score_label: data.score_label ?? 'Survival Mode',
+      : data.career_health_score) ?? null,
+    score_label: data.score_label ?? null,
+    degraded: Boolean(data.degraded),
+    degradedSections: data.degradedSections || [],
+    dataQuality: data.dataQuality || null,
+    reportStale: Boolean(data.reportStale),
+    reportRunId: data.reportRunId || data.runId || null,
+    reportGeneratedAt: data.reportGeneratedAt || data.generatedAt || null,
     scores: {
       resume: { score: scoresResume, diagnosis: scoresResumeDiag },
       linkedin: { score: scoresLinkedin, diagnosis: scoresLinkedinDiag },
@@ -567,7 +575,7 @@ export function normalizeReportData(data) {
     dashboard: data.dashboard ?? null,
     user_answers: data.user_answers ?? null,
     semantic_profile: data.semantic_profile ?? null,
-    summary: data.summary || 'Your custom AI assessment report has been successfully generated and compiled based on your 31 answers.',
+    summary: data.summary || data.executiveSummary || null,
     // Explicit preservation & aliases for funnel diagnosis, phase, and dynamic action plans
     phase: data.phase ?? (data.primary_bottleneck ? { id: data.primary_bottleneck.phaseId || data.primary_bottleneck.id, name: data.primary_bottleneck.phaseName } : null),
     bottleneckStageId: data.bottleneckStageId ?? data.phase?.id ?? 1,
