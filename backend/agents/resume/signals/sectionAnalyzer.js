@@ -14,6 +14,9 @@ export function analyzeSections(canonicalResume) {
       education: { exists: false, items: 0 },
       skills: { exists: false, items: 0 },
       certifications: { exists: false, items: 0 },
+      achievements: { exists: false, items: 0 },
+      languages: { exists: false, items: 0 },
+      links: { exists: false, items: 0 },
       contact: { hasEmail: false, hasPhone: false, hasLocation: false },
     }
   }
@@ -32,9 +35,10 @@ export function analyzeSections(canonicalResume) {
   // 2. Experience
   let expItems = 0
   let expBullets = 0
-  if (Array.isArray(canonicalResume.experience)) {
-    expItems = canonicalResume.experience.length
-    for (const exp of canonicalResume.experience) {
+  const expList = Array.isArray(canonicalResume.experience) ? canonicalResume.experience : canonicalResume.experiences
+  if (Array.isArray(expList)) {
+    expItems = expList.length
+    for (const exp of expList) {
       if (exp && Array.isArray(exp.bullets)) {
         expBullets += exp.bullets.filter(Boolean).length
       }
@@ -68,6 +72,10 @@ export function analyzeSections(canonicalResume) {
 
   // 6. Certifications
   const certItems = Array.isArray(canonicalResume.certifications) ? canonicalResume.certifications.length : 0
+
+  const achItems = Array.isArray(canonicalResume.achievements) ? canonicalResume.achievements.length : 0
+  const langItems = Array.isArray(canonicalResume.languages) ? canonicalResume.languages.length : 0
+  const linkItems = Array.isArray(canonicalResume.links) ? canonicalResume.links.length : 0
 
   // 7. Contact info
   const contact = canonicalResume.candidate?.contact || {}
@@ -103,6 +111,9 @@ export function analyzeSections(canonicalResume) {
       exists: certItems > 0,
       items: certItems,
     },
+    achievements: { exists: achItems > 0, items: achItems },
+    languages: { exists: langItems > 0, items: langItems },
+    links: { exists: linkItems > 0, items: linkItems },
     contact: {
       hasEmail,
       hasPhone,

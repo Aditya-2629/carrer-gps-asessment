@@ -109,9 +109,14 @@ export function serializeResumeForLLM(canonicalResume, options = {}) {
     for (const proj of canonicalResume.projects) {
       if (!proj) continue
       const projHeader = [`[${proj.id}]`, proj.title ? proj.title.trim() : 'Project']
-      if (proj.technologies) {
-        projHeader.push(`Technologies: ${proj.technologies.trim()}`)
+      const tech = proj.techStack || proj.technologies
+      if (tech) {
+        projHeader.push(`Technologies: ${String(Array.isArray(tech) ? tech.join(', ') : tech).trim()}`)
       }
+      if (proj.dates) projHeader.push(`Dates: ${String(proj.dates).trim()}`)
+      const projLink = proj.link || proj.url
+      if (projLink) projHeader.push(`Link: ${String(projLink).trim()}`)
+      if (proj.description) projHeader.push(`Description: ${String(proj.description).trim()}`)
 
       const bulletLines = []
       if (Array.isArray(proj.bullets)) {
@@ -207,6 +212,24 @@ export function serializeResumeForLLM(canonicalResume, options = {}) {
       sections.push(`CERTIFICATIONS\n\n${certBlocks.join('\n\n')}`)
     }
   }
+
+  // 10. Achievements / Languages / Links (preserve verbatim; never drop)
+  const simpleSection = (title, items, fmt) => {
+    if (!Array.isArray(items) || items.length === 0) return
+    const blocks = items.map((item, idx) => {
+      const text = fmt(item)
+      return text ? `[${item?.id || `${title.toLowerCase()}_${String(idx + 1).padStart(3, '0')}`}]\n${text}` : ''
+    }).filter(Boolean)
+    if (blocks.length > 0) sections.push(`${title}\n\n${blocks.join('\n\n')}`)
+  }
+  simpleSection('ACHIEVEMENTS', canonicalResume.achievements, (a) => String(typeof a === 'string' ? a : (a?.text || a?.name || '')).trim())
+  simpleSection('LANGUAGES', canonicalResume.languages, (l) => String(typeof l === 'string' ? l : (l?.text || l?.name || '')).trim())
+  simpleSection('LINKS', canonicalResume.links, (l) => {
+    if (typeof l === 'string') return l.trim()
+    const label = String(l?.label || l?.name || '').trim()
+    const url = String(l?.url || l?.link || '').trim()
+    return label && url ? `${label}: ${url}` : (url || label)
+  })
 
   return sections.join('\n\n')
 }

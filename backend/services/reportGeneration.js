@@ -12,7 +12,7 @@ import dynamicCompetencyClusterizer, { DynamicCompetencyClusterizer } from '../a
 import { parseRangeOrNumber } from '../agents/assessment/assessmentAgent.js'
 import JobMarketBucket from '../models/JobMarketBucket.js'
 import { getMarketDataForBucket, ensurePriorityMarketBucket } from '../agents/resume/market/marketJdRetriever.js'
-import { computeKeywordAlignment, findSameRoleSiblingMarketVersion, resolveMarketProfileForKeywords } from '../agents/resume/market/keywordAlignment.js'
+import { computeKeywordAlignment, computeBeforeAfterKeywordAlignment, findSameRoleSiblingMarketVersion, resolveMarketProfileForKeywords } from '../agents/resume/market/keywordAlignment.js'
 import { resolveMarketBucket } from '../agents/resume/market/marketBucketResolver.js'
 import {
   scrapeLinkedInProfile,
@@ -1326,6 +1326,10 @@ export async function generateReportBundle(params = {}, options = {}) {
           secondarySpecializations: Array.isArray(rw.secondarySpecializations) ? rw.secondarySpecializations : [],
           specializationEvidence: rw.specializationEvidence || [],
           bullets: Array.isArray(qa?.bullets) && qa.bullets.length > 0 ? qa.bullets : rw.bullets,
+          certifications: rw.certifications || [],
+          achievements: rw.achievements || [],
+          languages: rw.languages || [],
+          links: rw.links || [],
         }
       } catch (rwErr) {
         console.error('[ReportGen] Fresh FullResumeRewrite + QACritic failed:', rwErr?.message || rwErr)
@@ -1409,6 +1413,9 @@ export async function generateReportBundle(params = {}, options = {}) {
       addedKeywords: Array.isArray(fb.addedKeywords) ? fb.addedKeywords : [],
       focusNote: fb.focusNote || fb.whyItWorks || '',
       metricNote: fb.metricNote || null,
+      metricStatus: (Array.isArray(fb.addedMetrics) && fb.addedMetrics.length > 0) ? 'suggested_unverified' : 'none',
+      needsMetricConfirmation: Array.isArray(fb.addedMetrics) && fb.addedMetrics.length > 0,
+      needsConfirmation: Boolean(fb.isNewAdded || (Array.isArray(fb.addedMetrics) && fb.addedMetrics.length > 0)),
       whyItWorks: fb.focusNote || fb.whyItWorks || '',
     }))
     if (mappedFreshBullets.length > 0) {
@@ -1489,6 +1496,61 @@ export async function generateReportBundle(params = {}, options = {}) {
     ))
     if (freshKeywordAlignment) {
       freshKeywordAlignment.wovenKeywords = woven
+    }
+
+    // Preserve non-bullet sections through the rewrite (canonical passthrough)
+    for (const field of ['certifications', 'achievements', 'languages', 'links']) {
+      const value = freshFullRewrite[field] || resumeJson?.[field] || resumeJson?.canonicalResume?.[field]
+      if (Array.isArray(value) && value.length > 0) {
+        report.resume_agent[field] = value
+        report[field] = value
+      }
+    }
+
+    // Before/after JD-match proof on the rewritten text (same JD sample).
+    // Unconfirmed isNewAdded bullets are excluded from the "after" text so
+    // coverage is not inflated by unconfirmed fabricated bullets.
+    try {
+      const rewriteByOriginal = new Map()
+      const rewriteById = new Map()
+      for (const mb of mappedFreshBullets) {
+        if (mb.isNewAdded) continue
+        if (mb.bulletId) rewriteById.set(String(mb.bulletId), mb.rewrittenText)
+        if (mb.original) rewriteByOriginal.set(String(mb.original).trim().toLowerCase(), mb.rewrittenText)
+      }
+      const applyRewrites = (items) => (Array.isArray(items) ? items : []).map((item) => ({
+        ...item,
+        bullets: (Array.isArray(item?.bullets) ? item.bullets : []).map((b) => {
+          const text = typeof b === 'string' ? b : (b?.text || '')
+          const rewritten = (b?.id && rewriteById.get(String(b.id))) || rewriteByOriginal.get(String(text).trim().toLowerCase())
+          return rewritten || text
+        }),
+      }))
+      const afterResume = {
+        ...resumeJson,
+        summary: freshFullRewrite.rewrittenSummary || resumeJson?.summary,
+        experiences: applyRewrites(resumeJson?.experiences || resumeJson?.experience),
+        experience: applyRewrites(resumeJson?.experience || resumeJson?.experiences),
+        projects: applyRewrites(resumeJson?.projects),
+        skills: freshFullRewrite.categorizedSkills || resumeJson?.skills,
+      }
+      const beforeAfter = computeBeforeAfterKeywordAlignment({
+        beforeResume: resumeJson,
+        afterResume,
+        targetJobDescription,
+        targetRole,
+        marketProfile: marketData?.marketProfile || marketProfile || null,
+        detectedDomain: effectiveSpecialization || '',
+        industryVertical: resolvedIndustryVertical,
+        beforeAlignment: freshKeywordAlignment,
+      })
+      freshKeywordAlignment.beforeAfter = beforeAfter
+      freshKeywordAlignment.jdSampleSize = beforeAfter.jdSampleSize
+      freshKeywordAlignment.sampleSize = beforeAfter.jdSampleSize
+      report.keywordAlignmentBeforeAfter = beforeAfter
+      report.resume_agent.keywordAlignmentBeforeAfter = beforeAfter
+    } catch (baErr) {
+      console.warn('[ReportGen] Before/after keyword alignment warning:', baErr.message)
     }
   }
 

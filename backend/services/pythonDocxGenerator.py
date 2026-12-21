@@ -216,6 +216,7 @@ def build_docx_from_json(resume_data, output_path):
     location = clean_location(resume_data.get('location') or '')
     linkedin = decode_html_entities(resume_data.get('linkedin') or '')
     github = decode_html_entities(resume_data.get('github') or '')
+    portfolio = decode_html_entities(resume_data.get('portfolio') or resume_data.get('website') or (resume_data.get('contact') or {}).get('portfolio') or (resume_data.get('contact') or {}).get('website') or '')
 
     if phone: contact_parts.append(phone)
     if email: contact_parts.append(email)
@@ -235,6 +236,9 @@ def build_docx_from_json(resume_data, output_path):
         if not gh_clean.startswith('github.com'):
             gh_clean = f"github.com/{gh_clean.replace('@', '').lstrip('/')}"
         contact_parts.append(gh_clean)
+
+    if portfolio:
+        contact_parts.append(re.sub(r'^https?://(?:www\.)?', '', portfolio).rstrip('/'))
 
     if contact_parts:
         p_contact = add_p(space_after=4, align=WD_ALIGN_PARAGRAPH.CENTER)
@@ -333,8 +337,14 @@ def build_docx_from_json(resume_data, output_path):
                 r_ps.font.name = 'Times New Roman'
                 r_ps.font.size = Pt(9.5)
                 r_ps.font.color.rgb = RGBColor(0x44, 0x44, 0x44)
+            proj_meta = "  |  ".join([x for x in [decode_html_entities(proj.get('dates') or ''), decode_html_entities(proj.get('link') or proj.get('url') or '')] if x])
+            if proj_meta:
+                r_pm = p_proj.add_run(f"  |  {proj_meta}")
+                r_pm.font.name = 'Times New Roman'
+                r_pm.font.size = Pt(9.5)
+                r_pm.font.color.rgb = RGBColor(0x44, 0x44, 0x44)
 
-            pbullets = proj.get('bullets') or []
+            pbullets = proj.get('bullets') or ([proj.get('description')] if proj.get('description') else [])
             filtered_pbullets = []
             for pb_item in pbullets:
                 pb_text = decode_html_entities(pb_item if isinstance(pb_item, str) else pb_item.get('text', ''))
@@ -430,6 +440,54 @@ def build_docx_from_json(resume_data, output_path):
             r_cert = pb.add_run(cert_text)
             r_cert.font.name = 'Times New Roman'
             r_cert.font.size = Pt(10)
+
+    # 8. Achievements / Languages / Links (preserve when present; never drop)
+    def _to_items(arr):
+        items = []
+        for item in arr or []:
+            text = decode_html_entities(item if isinstance(item, str) else (item.get('text') or item.get('name') or item.get('title') or ''))
+            if text and not is_reference_noise(text):
+                items.append(text)
+        return items
+
+    achievement_items = _to_items(resume_data.get('achievements'))
+    if achievement_items:
+        add_header("Achievements")
+        for text in achievement_items:
+            pb = add_p(space_after=2)
+            pb.paragraph_format.left_indent = Inches(0.2)
+            pb.add_run("\u2022  ").font.size = Pt(9)
+            r = pb.add_run(text)
+            r.font.name = 'Times New Roman'
+            r.font.size = Pt(10)
+
+    language_items = _to_items(resume_data.get('languages'))
+    if language_items:
+        add_header("Languages")
+        p_lang = add_p(space_after=2)
+        r = p_lang.add_run("  |  ".join(language_items))
+        r.font.name = 'Times New Roman'
+        r.font.size = Pt(10)
+
+    link_items = []
+    for item in resume_data.get('links') or []:
+        if isinstance(item, str):
+            if item.strip():
+                link_items.append(item.strip())
+        else:
+            label = decode_html_entities(item.get('label') or item.get('name') or '')
+            url = decode_html_entities(item.get('url') or item.get('link') or '')
+            if url:
+                link_items.append(f"{label}: {url}" if label else url)
+    if link_items:
+        add_header("Links")
+        for text in link_items:
+            pb = add_p(space_after=2)
+            pb.paragraph_format.left_indent = Inches(0.2)
+            pb.add_run("\u2022  ").font.size = Pt(9)
+            r = pb.add_run(text)
+            r.font.name = 'Times New Roman'
+            r.font.size = Pt(10)
 
     doc.save(output_path)
 

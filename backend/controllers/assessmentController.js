@@ -312,11 +312,39 @@ export function mapCanonicalResumeToResumeJson(canonicalResume) {
   const rawProj = canonicalResume.projects || []
   const projects = Array.isArray(rawProj) ? rawProj.map((p) => ({
     title: p.title || p.name || '',
-    techStack: Array.isArray(p.techStack) ? p.techStack.join(', ') : (p.techStack || (Array.isArray(p.technologies) ? p.technologies.join(', ') : '')),
-    bullets: Array.isArray(p.bullets)
+    techStack: Array.isArray(p.techStack) ? p.techStack.join(', ') : (p.techStack || (Array.isArray(p.technologies) ? p.technologies.join(', ') : (p.technologies || ''))),
+    dates: p.dates || (p.startDate && p.endDate ? `${p.startDate} - ${p.endDate}` : (p.startDate || '')),
+    startDate: p.startDate || '',
+    endDate: p.endDate || '',
+    description: p.description || '',
+    link: p.link || p.url || p.demo || p.github || '',
+    url: p.url || p.link || p.demo || p.github || '',
+    bullets: Array.isArray(p.bullets) && p.bullets.length > 0
       ? p.bullets.map((b) => (typeof b === 'string' ? b : b?.text || b?.bullet || '')).filter(Boolean)
-      : [],
+      : [p.description].filter(Boolean),
   })) : []
+
+  // Certifications / achievements / languages / links must survive the
+  // canonical -> resumeJson hop (previously certifications were dropped here
+  // even though the canonical resume had them).
+  const toTextList = (arr) => (Array.isArray(arr) ? arr : [])
+    .map((item) => (typeof item === 'string' ? item : (item?.name || item?.text || item?.title || '')).trim())
+    .filter(Boolean)
+  const certifications = toTextList(
+    canonicalResume.certifications || canonicalResume.licensesAndCertifications || []
+  )
+  const achievements = toTextList(canonicalResume.achievements || [])
+  const languages = toTextList(canonicalResume.languages || [])
+  const links = (Array.isArray(canonicalResume.links) ? canonicalResume.links : [])
+    .map((item) => {
+      if (typeof item === 'string') return { label: '', url: item.trim() }
+      return {
+        label: String(item?.label || item?.name || item?.title || '').trim(),
+        url: String(item?.url || item?.link || item?.href || '').trim(),
+      }
+    })
+    .filter((l) => l.url)
+  const portfolioLink = links.find((l) => /portfolio|website|personal\s*site/i.test(l.label))
 
   const rawSkills = canonicalResume.skills || []
   let skills = []
@@ -355,6 +383,8 @@ export function mapCanonicalResumeToResumeJson(canonicalResume) {
         '',
       linkedin: cand.contact?.linkedin || canonicalResume.contact?.linkedin || cand.linkedin || '',
       github: cand.contact?.github || canonicalResume.contact?.github || cand.github || '',
+      portfolio: cand.contact?.portfolio || canonicalResume.contact?.portfolio || cand.portfolio || portfolioLink?.url || '',
+      website: cand.contact?.website || canonicalResume.contact?.website || cand.website || portfolioLink?.url || '',
     },
     summary,
     experiences,
@@ -362,6 +392,10 @@ export function mapCanonicalResumeToResumeJson(canonicalResume) {
     projects,
     skills,
     education,
+    certifications,
+    achievements,
+    languages,
+    links,
     canonicalResume,
   }
 }
@@ -1729,6 +1763,41 @@ export const downloadAtsResumeDocx = async (req, res) => {
         })
       : baseBulletAudit
 
+    // Confirmation gate: suggested (unverified) addedMetrics must not enter a
+    // send-ready DOCX unmarked. The candidate confirms via
+    // confirmedAddedMetrics=true / confirmedMetricBulletIds=[...], or by
+    // editing the bullet (editedBullets). isNewAdded bullets are separately
+    // excluded by buildAtsTailoredDocx unless confirmedNewAddedBulletIds /
+    // confirmedAddedBullets confirms them. UI must handle the 409 list below
+    // (amber/verify state) — backend gate only, no UI in this change.
+    const confirmedMetricIds = new Set([
+      ...(Array.isArray(req.body?.confirmedMetricBulletIds) ? req.body.confirmedMetricBulletIds : []),
+      ...editedOverrides.keys(),
+    ].map(String))
+    const confirmAllMetrics = req.body?.confirmedAddedMetrics === true
+    const pendingAddedMetrics = bulletAudit
+      .filter((b) => Array.isArray(b?.addedMetrics) && b.addedMetrics.length > 0)
+      .filter((b) => !confirmAllMetrics && !confirmedMetricIds.has(String(b.bulletId || '')))
+      .map((b) => ({
+        bulletId: b.bulletId || null,
+        addedMetrics: b.addedMetrics,
+        metricStatus: 'suggested_unverified',
+        rewrittenText: b.rewrittenText || b.readyToUseRewrite || b.rewritten || '',
+        original: b.original || b.originalBullet || '',
+      }))
+    if (pendingAddedMetrics.length > 0) {
+      return res.status(409).json({
+        code: 'ADDED_METRICS_CONFIRMATION_REQUIRED',
+        message: 'Suggested metrics need candidate confirmation before the final DOCX can be downloaded. Confirm or edit each flagged bullet, then retry with confirmedMetricBulletIds (or confirmedAddedMetrics=true).',
+        pendingAddedMetrics,
+      })
+    }
+    const confirmedNewAddedIds = new Set([
+      ...(Array.isArray(req.body?.confirmedNewAddedBulletIds) ? req.body.confirmedNewAddedBulletIds : []),
+      ...editedOverrides.keys(),
+    ].map(String))
+    const confirmAllNewAdded = req.body?.confirmedAddedBullets === true
+
     const currentLoc = String(
       canonical.contact?.location ||
       canonical.location ||
@@ -1746,7 +1815,10 @@ export const downloadAtsResumeDocx = async (req, res) => {
     }
 
     const jdKeywords = missingSkillsList.map((kw) => ({ keyword: kw, count: 1 }))
-    const { buffer: docxBuffer, pages, mode, warnings, appliedKeywords, pendingKeywords } = await buildAtsTailoredDocx(canonical, bulletAudit, jdKeywords)
+    const { buffer: docxBuffer, pages, mode, warnings, appliedKeywords, pendingKeywords } = await buildAtsTailoredDocx(canonical, bulletAudit, jdKeywords, {
+      confirmedMetricBulletIds: confirmAllMetrics ? bulletAudit.map((b) => String(b.bulletId || '')) : [...confirmedMetricIds],
+      confirmedNewAddedBulletIds: confirmAllNewAdded ? bulletAudit.filter((b) => b?.isNewAdded).map((b) => String(b.bulletId || '')) : [...confirmedNewAddedIds],
+    })
 
     const candidateName = (
       canonical.candidate_name ||

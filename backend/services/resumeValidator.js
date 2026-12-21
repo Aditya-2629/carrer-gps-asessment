@@ -614,7 +614,20 @@ export function normalizeCanonical(raw = {}) {
   const exps = raw.experiences || raw.experience || []
   const projs = raw.projects || raw.featuredProjects || []
   const edu = raw.education || raw.educations || []
-  const certs = raw.certifications || raw.licensesAndCertifications || []
+  const certs = raw.certifications || raw.licensesAndCertifications || raw.canonicalResume?.certifications || []
+  const toTextList = (arr) => (Array.isArray(arr) ? arr : [])
+    .map((item) => decodeHtmlEntities(safeString(typeof item === 'string' ? item : (item?.name || item?.text || item?.title || ''))))
+    .filter(Boolean)
+  const achievements = toTextList(raw.achievements || raw.canonicalResume?.achievements || [])
+  const languages = toTextList(raw.languages || raw.canonicalResume?.languages || [])
+  const links = (Array.isArray(raw.links) ? raw.links : (raw.canonicalResume?.links || []))
+    .map((item) => (typeof item === 'string'
+      ? { label: '', url: item.trim() }
+      : {
+          label: safeString(item?.label || item?.name || item?.title || ''),
+          url: safeString(item?.url || item?.link || item?.href || ''),
+        }))
+    .filter((l) => l.url)
 
   let rawSummary = safeString(
     raw.summary?.text ?? (typeof raw.summary === 'string' ? raw.summary : (raw.professional_summary || raw.summaryText || ''))
@@ -653,8 +666,10 @@ export function normalizeCanonical(raw = {}) {
         title: decodeHtmlEntities(safeString(p.title || p.name || 'Project')),
         techStack: decodeHtmlEntities(safeString(p.techStack || (Array.isArray(p.technologies) ? p.technologies.join(', ') : (p.technologies || '')))),
         dates: formatDateRange(p.startDate, p.endDate || p.dates, false) || safeString(p.dates || '').replace(/\s*[–-]\s*$/, ''),
-        link: safeString(p.link || p.github || ''),
-        bullets: (Array.isArray(p.bullets) ? p.bullets : [p.description].filter(Boolean)).map((b, j) => {
+        description: safeString(p.description || ''),
+        link: safeString(p.link || p.url || p.demo || p.github || ''),
+        url: safeString(p.url || p.link || p.demo || p.github || ''),
+        bullets: (Array.isArray(p.bullets) && p.bullets.length > 0 ? p.bullets : [p.description].filter(Boolean)).map((b, j) => {
           const text = decodeHtmlEntities(safeString(b))
           const bId = (typeof b === 'object' && b?.id) ? b.id : `${id}_b${pad(j + 1, 2)}`
           return { id: bId, text }
@@ -671,6 +686,9 @@ export function normalizeCanonical(raw = {}) {
       }
     }),
     certifications: certs.map((ct) => decodeHtmlEntities(safeString(typeof ct === 'string' ? ct : ct?.name || ct?.title || ''))).filter(Boolean),
+    achievements,
+    languages,
+    links,
   }
 }
 
@@ -1115,6 +1133,8 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
       dates,
       label,
       link,
+      url: link,
+      description: p.description || '',
       bullets: cleanBullets,
     }
   }).filter((p) => p.title)

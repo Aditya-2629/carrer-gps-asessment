@@ -480,6 +480,11 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
     if (contactRuns.length > 0) contactRuns.push(separator())
     contactRuns.push(createHyperlink('GitHub', contact.github, 19))
   }
+  const portfolioUrl = contact.portfolio || contact.website || sanitizedResume.portfolio || sanitizedResume.website || ''
+  if (portfolioUrl) {
+    if (contactRuns.length > 0) contactRuns.push(separator())
+    contactRuns.push(createHyperlink('Portfolio', portfolioUrl, 19))
+  }
 
   if (contactRuns.length > 0) {
     children.push(
@@ -636,7 +641,9 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
       )
 
       const rawProjBullets = (proj.bullets || []).filter((pb) => !isReferenceNoise(typeof pb === 'string' ? pb : pb?.text || ''))
-      const projBulletsToRender = rawProjBullets
+      const projBulletsToRender = (proj.description && !rawProjBullets.some((pb) => String(typeof pb === 'string' ? pb : pb?.text || '').includes(proj.description)))
+        ? [proj.description, ...rawProjBullets]
+        : rawProjBullets
 
       projBulletsToRender.forEach((pb) => {
         children.push(
@@ -810,6 +817,50 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
     })
   }
 
+  // 8. ACHIEVEMENTS / LANGUAGES / LINKS (preserve when present; never drop)
+  const toTextItems = (arr) => (Array.isArray(arr) ? arr : [])
+    .map((item) => decodeHtmlEntities(typeof item === 'string' ? item : (item?.text || item?.name || item?.title || '')))
+    .filter((t) => t && !isReferenceNoise(t))
+  const achievementItems = toTextItems(sanitizedResume.achievements)
+  if (achievementItems.length > 0) {
+    children.push(createSectionHeading('Achievements', config.tightSpacing ? 120 : 160, 60))
+    achievementItems.forEach((text) => {
+      children.push(new Paragraph({
+        bullet: { level: 0 },
+        spacing: { before: 0, after: 35 },
+        indent: { left: 288, hanging: 216 },
+        children: [new TextRun({ text, size: bodySize, font: 'Times New Roman', color: '222222' })],
+      }))
+    })
+  }
+  const languageItems = toTextItems(sanitizedResume.languages)
+  if (languageItems.length > 0) {
+    children.push(createSectionHeading('Languages', config.tightSpacing ? 120 : 160, 60))
+    children.push(new Paragraph({
+      spacing: { before: 0, after: 35 },
+      children: [new TextRun({ text: languageItems.join('  |  '), size: bodySize, font: 'Times New Roman', color: '222222' })],
+    }))
+  }
+  const linkItems = (Array.isArray(sanitizedResume.links) ? sanitizedResume.links : [])
+    .map((item) => (typeof item === 'string'
+      ? { label: '', url: item.trim() }
+      : { label: String(item?.label || item?.name || '').trim(), url: String(item?.url || item?.link || '').trim() }))
+    .filter((l) => l.url && l.url !== portfolioUrl)
+  if (linkItems.length > 0) {
+    children.push(createSectionHeading('Links', config.tightSpacing ? 120 : 160, 60))
+    linkItems.forEach((l) => {
+      children.push(new Paragraph({
+        bullet: { level: 0 },
+        spacing: { before: 0, after: 35 },
+        indent: { left: 288, hanging: 216 },
+        children: [
+          ...(l.label ? [new TextRun({ text: `${l.label}: `, size: bodySize, font: 'Times New Roman', color: '222222' })] : []),
+          createHyperlink(l.url.replace(/^https?:\/\/(?:www\.)?/i, ''), l.url, bodySize),
+        ],
+      }))
+    })
+  }
+
   return new Document({
     styles: {
       default: {
@@ -837,16 +888,34 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
  * Main ATS Resume Generator with Dynamic Fit Loop
  * Contract: returns { buffer, pages, mode, warnings, appliedKeywords, pendingKeywords }
  */
-export async function buildAtsTailoredDocx(canonicalResume = {}, tailoredBullets = [], jdKeywords = []) {
+export async function buildAtsTailoredDocx(canonicalResume = {}, tailoredBullets = [], jdKeywords = [], options = {}) {
+  // Confirmation gate (defense in depth; controller returns 409 earlier):
+  // rewrites carrying suggested addedMetrics, and isNewAdded bullets, only
+  // enter the DOCX when the candidate confirmed them. Unconfirmed metric
+  // rewrites are dropped so the original bullet renders instead — an
+  // invented number never reaches a send-ready DOCX unmarked.
+  const confirmedMetricIds = new Set((options.confirmedMetricBulletIds || []).map(String))
+  const confirmedNewAddedIds = new Set((options.confirmedNewAddedBulletIds || []).map(String))
+  const isConfirmed = (b, set) => b?.confirmed === true || b?.metricConfirmed === true || set.has(String(b?.bulletId || ''))
+  const gatedBullets = (Array.isArray(tailoredBullets) ? tailoredBullets : []).filter((b) => {
+    if (b?.isNewAdded) return isConfirmed(b, confirmedNewAddedIds)
+    if (Array.isArray(b?.addedMetrics) && b.addedMetrics.length > 0) return isConfirmed(b, confirmedMetricIds)
+    return true
+  })
+  const excludedUnconfirmed = (Array.isArray(tailoredBullets) ? tailoredBullets.length : 0) - gatedBullets.length
+  if (excludedUnconfirmed > 0) {
+    console.warn(`[DocxResumeService][ConfirmationGate] Excluded ${excludedUnconfirmed} unconfirmed suggested-metric/new-added bullet(s) from DOCX`)
+  }
+
   // 1. Sanitize & Apply Rewrites by ID + Natural Keyword Injection
   const { sanitizedResume, warnings, appliedKeywords, pendingKeywords } = sanitizeAndValidateResume(
     canonicalResume,
-    tailoredBullets,
+    gatedBullets,
     jdKeywords
   )
 
-  // Append any NEW ADDED bullets generated for missing skills onto their matching role or project (max 1 per target on fallback)
-  const newAddedBullets = (Array.isArray(tailoredBullets) ? tailoredBullets : []).filter(
+  // Append confirmed NEW ADDED bullets onto their matching role or project (max 1 per target on fallback)
+  const newAddedBullets = gatedBullets.filter(
     (b) => b?.isNewAdded && (b.rewrittenText || b.rewritten || b.rewrite || b.readyToUseRewrite)
   )
   const experiences = Array.isArray(sanitizedResume.experiences) ? sanitizedResume.experiences : []
@@ -916,6 +985,9 @@ export async function buildAtsTailoredDocx(canonicalResume = {}, tailoredBullets
     (sanitizedResume.skills && (Array.isArray(sanitizedResume.skills) ? sanitizedResume.skills.length > 0 : Object.keys(sanitizedResume.skills).length > 0)) ? 'skills' : null,
     (sanitizedResume.education || []).length > 0 ? 'edu' : null,
     (sanitizedResume.certifications || []).length > 0 ? 'cert' : null,
+    (sanitizedResume.achievements || []).length > 0 ? 'achievements' : null,
+    (sanitizedResume.languages || []).length > 0 ? 'languages' : null,
+    (sanitizedResume.links || []).length > 0 ? 'links' : null,
   ].filter(Boolean)
 
   console.log(`[DocxResumeService] inputBullets=${totalInputBullets} renderedBullets=${totalRenderedBullets} sections=[${renderedSections.join(',')}]`)

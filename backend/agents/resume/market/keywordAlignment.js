@@ -1405,6 +1405,10 @@ export function computeKeywordAlignment({
     targetRole: roleName,
     targetKeywords,
     totalJds: totalRealJds,
+    // Actual JD sample behind these numbers (0 when no market profile);
+    // UI must show this real N, never an invented one.
+    sampleSize: totalRealJds,
+    jdSampleSize: totalRealJds,
     marketDataPending,
     matchedCount,
     totalTargetKeywords,
@@ -1420,6 +1424,84 @@ export function computeKeywordAlignment({
     isCompleteCoverage: uniqueMissing.length === 0,
     skillsOnlyGuidance: 'Listed in your Skills section, but not shown in your work bullets — mention in 1 bullet to prove hands-on usage.',
     missingKeywordsNote: 'Only add these if you have actually used them in your work.',
+  }
+}
+
+/**
+ * Before/after JD-match proof: runs computeKeywordAlignment on the original
+ * resume and on the rewritten resume (same market profile / JD), and stores
+ * both coverages plus the skills gained. Coverage "after" is also computed
+ * against the BEFORE benchmark denominator so the two numbers are comparable
+ * (the benchmark itself can shift when the candidate gains skills).
+ * jdSampleSize is the actual number of JDs behind the market profile
+ * (or 1 when a single user-supplied JD was the benchmark) — never invented.
+ */
+export function computeBeforeAfterKeywordAlignment({
+  beforeResume,
+  afterResume,
+  targetJobDescription = '',
+  targetRole = '',
+  marketProfile = null,
+  detectedDomain = '',
+  industryVertical = null,
+  beforeAlignment = null,
+} = {}) {
+  const before = beforeAlignment || computeKeywordAlignment({
+    canonicalResume: beforeResume,
+    targetJobDescription,
+    targetRole,
+    marketProfile,
+    detectedDomain,
+    industryVertical,
+  })
+  const after = computeKeywordAlignment({
+    canonicalResume: afterResume,
+    targetJobDescription,
+    targetRole,
+    marketProfile,
+    detectedDomain,
+    industryVertical,
+  })
+
+  const beforeMatched = new Set((before.matchedInExperience || []).map((k) => String(k).toLowerCase()))
+  const beforeBenchmarkMissing = new Set([
+    ...(before.missingFromResume || []),
+    ...(before.skillsOnlyUnverified || []),
+  ].map((k) => String(typeof k === 'string' ? k : k?.name || '').toLowerCase()).filter(Boolean))
+  const gainedSkills = (after.matchedInExperience || [])
+    .filter((k) => !beforeMatched.has(String(k).toLowerCase()))
+  const gainedFromBenchmark = gainedSkills
+    .filter((k) => beforeBenchmarkMissing.has(String(k).toLowerCase()))
+  const beforeTotal = before.totalTargetKeywords || 0
+  const benchmarkCoverageAfter = beforeTotal > 0
+    ? Math.round(((before.matchedCount + gainedFromBenchmark.length) / beforeTotal) * 100)
+    : after.matchPercent
+
+  const jdSampleSize = Number(
+    marketProfile?.sampleSize || marketProfile?.totalAnalyzed || before.totalJds || after.totalJds || 0
+  ) || (targetJobDescription && String(targetJobDescription).trim().length > 40 ? 1 : 0)
+
+  const pick = (a) => ({
+    matchedCount: a.matchedCount,
+    totalTargetKeywords: a.totalTargetKeywords,
+    matchPercent: a.matchPercent,
+    matchedInExperience: a.matchedInExperience,
+    skillsOnlyUnverified: a.skillsOnlyUnverified,
+    missingFromResume: a.missingFromResume,
+    missingCoreSkills: a.missingCoreSkills,
+  })
+
+  return {
+    jdSampleSize,
+    sampleSize: jdSampleSize,
+    totalJds: jdSampleSize,
+    source: before.source,
+    before: pick(before),
+    after: { ...pick(after), benchmarkCoveragePercent: benchmarkCoverageAfter },
+    coverageBeforePercent: before.matchPercent,
+    coverageAfterPercent: benchmarkCoverageAfter,
+    gainedSkills,
+    stillMissingCoreSkills: after.missingCoreSkills || [],
   }
 }
 
@@ -2022,6 +2104,7 @@ export async function resolveMarketProfileForKeywords({
 
 export default {
   computeKeywordAlignment,
+  computeBeforeAfterKeywordAlignment,
   findSameRoleSiblingMarketVersion,
   resolveMarketProfileForKeywords,
   weaveKeywordsIntoBullets,

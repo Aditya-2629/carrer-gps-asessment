@@ -20,11 +20,12 @@ CRITICAL EXTRACTION RULES:
    - degree: Degree and Major (e.g., "M.S., Business Analytics", "B.Tech, Computer Science and Engineering")
    - location: City, State/Country (e.g., "Chicago, IL", "Hoboken, NJ", "Kolhapur, India")
    - dates: "August 2023 – May 2025"
-5. PROJECTS: Extract project title, tech stack (comma-separated), and bullet points.
+5. PROJECTS: Extract project title, tech stack (comma-separated), dates, link/url if present, description if present, and bullet points. Never drop a project link or date.
 6. TECHNICAL SKILLS: Extract categorized skills (e.g., "Programming Languages", "Cloud & DevOps", "Databases & Messaging"). Do not split parentheses or slashes across items.
 7. CERTIFICATIONS: Extract certifications as a clean array of strings (e.g., ["Google Data Analytics", "Bloomberg Market Concepts"]).
-8. CONTACT: Extract candidate's name, email, phone, location, LinkedIn URL, and GitHub URL.
-9. ZERO FABRICATION: Extract strictly what is present in the text. Never invent dates, companies, or metrics.
+8. CONTACT: Extract candidate's name, email, phone, location, LinkedIn URL, GitHub URL, and portfolio/website URL if present.
+9. ACHIEVEMENTS / LANGUAGES / LINKS: Extract these sections verbatim when present (achievements and languages as string arrays; links as {label, url} objects, e.g. Portfolio, Kaggle, personal site). Never file them under certifications or education.
+10. ZERO FABRICATION: Extract strictly what is present in the text. Never invent dates, companies, or metrics.
 
 OUTPUT FORMAT (JSON ONLY):
 {
@@ -36,7 +37,8 @@ OUTPUT FORMAT (JSON ONLY):
       "phone": "Phone number",
       "email": "Email address",
       "linkedin": "LinkedIn profile link or username",
-      "github": "GitHub profile link or username"
+      "github": "GitHub profile link or username",
+      "portfolio": "Portfolio/website URL or empty string"
     }
   },
   "summary": "Full professional summary text if present",
@@ -55,6 +57,9 @@ OUTPUT FORMAT (JSON ONLY):
     {
       "title": "Project Title",
       "techStack": "Tools & frameworks used",
+      "dates": "Project dates or empty string",
+      "link": "Project/demo/code URL or empty string",
+      "description": "Project description or empty string",
       "bullets": ["Bullet 1"]
     }
   ],
@@ -70,6 +75,9 @@ OUTPUT FORMAT (JSON ONLY):
     }
   ],
   "certifications": ["Cert 1", "Cert 2"],
+  "achievements": ["Achievement 1"],
+  "languages": ["English (Fluent)", "Hindi (Native)"],
+  "links": [{ "label": "Portfolio", "url": "example.com" }],
   "inferredSpecialization": "concise open-ended PRIMARY functional/domain specialization using evidence weighting: Paid experiences[] = 1.0 (primary), Academic/Independent projects[] = 0.4 (secondary, NEVER override paid work), Skills-list-only = 0.2. Return null if generic.",
   "industryVertical": "regulated/niche industry vertical ONLY if directly proven in paid experiences[] (e.g. 'Healthcare Payer', 'FinTech', else null)",
   "secondarySpecializations": ["optional 0-2 secondary project or emerging tracks (e.g. 'Applied GenAI / RAG')"],

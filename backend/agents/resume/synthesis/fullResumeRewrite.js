@@ -281,6 +281,9 @@ export function buildFullResumeRewritePrompt({
   const projs = Array.isArray(canonicalResume?.projects) ? canonicalResume.projects : []
   const education = Array.isArray(canonicalResume?.education) ? canonicalResume.education : []
   const certifications = Array.isArray(canonicalResume?.certifications) ? canonicalResume.certifications : []
+  const achievements = Array.isArray(canonicalResume?.achievements) ? canonicalResume.achievements : []
+  const languages = Array.isArray(canonicalResume?.languages) ? canonicalResume.languages : []
+  const links = Array.isArray(canonicalResume?.links) ? canonicalResume.links : []
   const location =
     canonicalResume?.contact?.location ||
     canonicalResume?.candidate?.location ||
@@ -361,24 +364,22 @@ export function buildFullResumeRewritePrompt({
 Your task is to polish and upgrade EVERY bullet in the candidate's resume without truncating any role, project, or bullet.
 
 STRICT RULES:
-1. PRESERVE ALL VERIFIED NUMBERS, QUALIFIERS & ORIGINAL TECH STACK: If a bullet already has real numbers/metrics (e.g., $1.5M, 35%, 41%, 14%, 20 hours, three days), keep 100% of those exact verified numbers AND their exact qualifiers intact while still tightening bloated phrasing around them. Specifically, when "original" or "originalSummary" contains a $ or % figure with a qualifier (e.g., "estimated $1.5M in annual cost-containment opportunities", "approximately $120K"), preserve its EXACT qualifier ("cost-containment opportunities", "approximately $120K") — NEVER upgrade "opportunities" to "cost-saving", "annual savings", or "proven track record". Keep "HL7/FHIR concepts" as concepts (NEVER inflate to "Expert in HL7/FHIR"). NEVER invent unverified counts or time claims (like "45 business rules", "1 day early") or unverified new hard tools (like "financial-modeling forecasts") if absent from the candidate's original resume — keep missing hard tools strictly in the report's Missing Keywords section. NEVER fabricate automation/tool claims onto manual bullets (e.g., do NOT rewrite manual "Checked data corrections against business test scenarios..." into "Automated ... with Power Automate"). NEVER delete existing technical tools, libraries, models, or frameworks present in "original" (e.g., Python, Med-PaLM, RAG, FAISS, SQL, Tableau) when weaving new keywords.
+1. PRESERVE ALL VERIFIED NUMBERS, QUALIFIERS & ORIGINAL TECH STACK: If a bullet already has real numbers/metrics (e.g., $1.5M, 35%, 41%, 14%, 20 hours, three days), keep 100% of those exact verified numbers AND their exact qualifiers intact while still tightening bloated phrasing around them. Specifically, when "original" or "originalSummary" contains a $ or % figure with a qualifier (e.g., "estimated $1.5M in annual cost-containment opportunities", "approximately $120K"), preserve its EXACT qualifier ("cost-containment opportunities", "approximately $120K") — NEVER upgrade "opportunities" to "cost-saving", "annual savings", or "proven track record". Keep "HL7/FHIR concepts" as concepts (NEVER inflate to "Expert in HL7/FHIR"). Suggested metrics are allowed ONLY under Rule 2 (where a number naturally fits the candidate's actual work) and must be listed in "addedMetrics" as unverified suggestions the candidate confirms before sending — never present a suggested number as a verified fact, and never invent unverified new hard tools (like "financial-modeling forecasts") if absent from the candidate's original resume — keep missing hard tools strictly in the report's Missing Keywords section. NEVER fabricate automation/tool claims onto manual bullets (e.g., do NOT rewrite manual "Checked data corrections against business test scenarios..." into "Automated ... with Power Automate"). NEVER delete existing technical tools, libraries, models, or frameworks present in "original" (e.g., Python, Med-PaLM, RAG, FAISS, SQL, Tableau) when weaving new keywords.
 2. SCALE CALIBRATION BY CONTEXT & METRIC RESTRAINT (MAX 1-2 PER BULLET):
    - NEVER copy a weak bullet verbatim and merely append ", resolving X+" or ", tracking Y+" at the end.
    - Restructure every weak bullet into crisp Outcome-First / Action + Mechanism + Outcome (18-30 words): on tool-assisted bullets, ALWAYS lead with the business outcome first (e.g., "Cut issue-investigation turnaround by ~40% by synthesizing..." — NEVER start with or center on a generic AI/productivity tool like "Streamline ... with Microsoft Copilot"). Differentiate stakeholder/collaboration bullets across roles (NEVER repeat identical "Collaborate/Clarify requirements with stakeholders..." phrasing in 2+ roles — anchor each to that role's specific domain artifacts/systems). Lead with a strong power verb (Architected, Consolidated, Streamlined, Automated, Led), vary repetitive openers across the resume (never start >= 3 bullets with "Examined", "Automated", or "Standardized" — rotate in "Analyzed", "Assessed", "Audited", "Engineered", "Normalized"), avoid AI buzzwords like "Orchestrate", replace weak supporting phrasing ("helped teams monitor" -> "enabled teams to monitor", "helped prioritize" -> "prioritized", "helping mitigate" -> "mitigating", "helped prepare" -> "prepared", "Worked with" -> "Partnered with" / "Facilitated", "assisted in" -> "supported"/active verb), cut filler ("approximately" when vague, EXCEPT preserve honest financial/estimate qualifiers like "estimated", "approximately", "~$120K", "potential"), and make the business/technical impact unmistakably clear.
    - METRIC RULES (ALREADY-QUANTIFIED vs UNQUANTIFIED):
      * On ALREADY-QUANTIFIED bullets (bullets that already contain real numbers/metrics): preserve 100% of existing numbers and qualifiers intact, and never invent extra durations or counts (like "two days", "1 day early").
-     * On UNQUANTIFIED / WEAK bullets (bullets with zero numbers): ALWAYS upgrade them with 1-2 realistic, achievable, role-authentic scale or outcome metrics (e.g., "~20% faster", "15+ test scenarios", "3+ releases", "10+ business rules") and populate "addedMetrics" so the candidate verifies them before sending. Do NOT leave unquantified bullets metric-less. Keep "5+" style (never "five") and en-dash ranges (2–3, 3–5).
+     * On UNQUANTIFIED bullets: add 1-2 suggested scale/outcome metrics ONLY where a number naturally fits the candidate's actual work (volume handled, time saved, % improvement, count of artifacts they really produced — e.g., "~20% faster", "15+ test scenarios", "3+ releases") and list every suggested metric in "addedMetrics". These are unverified suggestions: the UI flags them amber/verify and the final DOCX is gated until the candidate confirms or edits them. Where no number makes sense (qualitative, architecture, collaboration work), use a qualitative outcome instead — never force a metric. Keep "5+" style (never "five") and en-dash ranges (2–3, 3–5).
    - SCALE CALIBRATION BY CONTEXT:
      * If section === "projects" (academic, capstone, or personal projects): ONLY use technical/operational metrics (e.g., dataset size like 10K-100K records, model accuracy/F1 lift, latency/runtime reduction, hours saved). NEVER invent enterprise $M investment/revenue figures, TB-scale data claims, multi-million user counts, or speculative organizational/executive claims (e.g., "senior leadership", "organization-wide", "enterprise-wide") unless explicitly present in original. Avoid enterprise MLOps buzzwords like "feature store" or "production deployment" unless explicitly present in "original" — prefer realistic project phrasing (e.g. "Built Python ETL scripts to prepare...").
      * If section === "experience" for IC / Analyst / Engineer roles: Focus on effort/time saved, SLA/turnaround days, defect/ticket/record volume, or forecast/reporting accuracy. NEVER attribute $M company revenue or P&L impact to an IC bullet unless $ is already in original.
-   - METRIC RESTRAINT (MAX 1-2 PER BULLET): Never stack 3 or more newly invented numbers/metrics inside a single rewritten bullet. Keep already-quantified bullets intact; upgrade unquantified bullets with 1-2 crisp, believable outcomes.
    - NEVER repeat "100%" across multiple bullets (prefer "zero post-launch defects" or "full end-to-end traceability").
 3. ROLE-AUTHENTIC SKILL WEAVING & SKILLS SECTION SYNC:
    - PRIORITY 1 — STRICTLY PROVE ALL EXISTING SKILLS ("skillsToProve") FIRST (AT LEAST 60-80% COVERAGE): Before using any "missingRelevantSkills", weave AT LEAST 60-80% of "skillsToProve" naturally into matching existing Experience or Project bullets using exact canonical spacing (write "Data Governance" and "use cases" — NEVER "data-governance" or "used-case") so the Skills section has near-zero unproven tools on re-upload.
-   - PRIORITY 2 — WEAVE RELEVANT MISSING SKILLS ("missingRelevantSkills"): Only after "skillsToProve" are covered, weave genuinely evidenced skills from "missingRelevantSkills" (e.g., "Data Visualization" into Power BI/Tableau bullets) using exact canonical spacing — NEVER auto-insert unverified new tools like "Financial Modeling", "SAS", or "Databricks".
+   - PRIORITY 2 — WEAVE RELEVANT MISSING SKILLS ("missingRelevantSkills"): Only after "skillsToProve" are covered, weave a missing skill ONLY where it makes sense against the candidate's actual work and the JD-frequency evidence behind the list (e.g., "Data Visualization" into Power BI/Tableau bullets) using exact canonical spacing — NEVER auto-insert unverified new tools like "Financial Modeling", "SAS", or "Databricks" into work that does not evidence them.
      * STRICT CONTEXT ISOLATION: NEVER reference a personal/academic "projects" architecture (e.g., "RAG pipeline") inside an unrelated "experience" company bullet, and NEVER inject mismatched coding-CLI/low-code tools ("Claude Code", "Copilot Studio") into an unrelated academic ML project (e.g., "Med-PaLM").
-     * ROLE BULLET CAP & EVEN PLACEMENT: Only create "isNewAdded": true bullets (MAX 2 total across the entire resume, MAX 1 PER ROLE OR PROJECT, preferring roles with < 7 bullets, and NEVER pushing any single experience role above 8 bullets total) STRICTLY for "skillsToProve" (skills already listed in the candidate's Skills section, e.g., Data Governance, ServiceNow) when a critical existing skill cannot fit naturally into any existing bullet, calibrated strictly to "${verifiedYoe}". NEVER generate an "isNewAdded": true bullet for "missingRelevantSkills" (such as Snowflake, ETL / ELT, Databricks) when absent from the candidate's original resume. For non-engineering roles (e.g., Business Analyst, Consultant, PM), prefer "Developed" or "Built" over "Engineered" on "isNewAdded" data/SQL bullets.
-     * MAX 1 NEW ADDED BULLET PER ROLE/PROJECT: Never stack multiple "isNewAdded" bullets onto the first/latest job ("experience_0"). Spread them across whichever "experience" role or "projects" entry genuinely fits that skill (e.g., BI/SQL/Data tools on an analytics role; GenAI/LLM/RAG tools on an AI role or AI project).
+     * NEW BULLETS ARE SUGGESTIONS, NOT FACTS: Only create an "isNewAdded": true bullet STRICTLY for "skillsToProve" (skills already listed in the candidate's Skills section, e.g., Data Governance, ServiceNow) when a critical existing skill cannot fit naturally into any existing bullet, calibrated strictly to "${verifiedYoe}", placed in whichever role/project genuinely fits that skill. It is flagged for candidate confirmation and excluded from the DOCX until confirmed — write it as a plausible draft the candidate can verify, never as established history. NEVER generate an "isNewAdded": true bullet for "missingRelevantSkills" (such as Snowflake, ETL / ELT, Databricks) when absent from the candidate's original resume. (Count/placement caps are enforced in code.)
    - NATURAL ANCHOR-FIRST WEAVING RULES (MANDATORY):
      * SUBSTITUTE, DON'T APPEND: Replace a generic phrase inside the original bullet with the specific skill/tool instead of tacking tools onto the end.
      * MAX 1 NEW SKILL PER BULLET (or 1 inseparable pair like "EDI 837/835"), and keep edits concise (<= +8 words added beyond metric upgrades).
@@ -393,7 +394,7 @@ STRICT RULES:
 4. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with uniform past-tense verbs (Partnered, Reviewed, Led, Automated, Streamlined). Current roles (isCurrentRole=true, dates ending in Present/Current) MUST always start with uniform PRESENT-tense verbs (Engineer, Apply, Build, Lead, Develop, Automate, Architect) across ALL bullets in that role — NEVER mix past and present openers in a current role.
 5. ZERO BRACKET PLACEHOLDERS: Never output "[Add metric]", "[ADD: ...]", or "[X%]" inside the rewritten bullet text.
 6. YOE & HEADLINE TITLE SINGLE SOURCE OF TRUTH: Open "rewrittenSummary" with "${targetRole}" (matching the resume header title) and use "${verifiedYoe}" — NEVER contradict the header role title, NEVER substitute a different years-of-experience number, and NEVER contradict bullet-level numbers or inflate "opportunities" to "savings". If "originalSummary" contains verified headline $ impact figures (e.g., "$1.5M+", "~$120K"), ALWAYS retain those exact headline $ figures with their exact qualifiers in "rewrittenSummary" (never drop them when tightening summary length). When "${verifiedYoe}" is under 5 years, NEVER use "Expert in" or "Mastery of" — use "Skilled in", "Hands-on with", or "Experienced in".
-7. 100% COVERAGE OF HURTING / UNQUANTIFIED BULLETS (NEVER OMIT OR LEAVE UNCHANGED): Return an entry in "bullets" for EVERY bulletId provided (especially every unquantified/weak bullet), plus up to 2 "isNewAdded": true bullets (max 1 per role/project). For existing bullets use the exact input "bulletId"; for new bullets use a scoped "bulletId" (e.g. "experience_1_new_1" or "projects_0_new_1") along with "section" and exact "company". For existing bullets, do NOT echo "original", "roleTitle", or "company" in JSON. Whenever "addedMetrics" or "addedKeywords" is non-empty, "rewritten" MUST contain the full updated bullet text (never null/empty, never identical to original).
+7. 100% COVERAGE OF HURTING / UNQUANTIFIED BULLETS (NEVER OMIT OR LEAVE UNCHANGED): Return an entry in "bullets" for EVERY bulletId provided (especially every unquantified/weak bullet), plus any "isNewAdded": true suggestion bullets per Rule 3. For existing bullets use the exact input "bulletId"; for new bullets use a scoped "bulletId" (e.g. "experience_1_new_1" or "projects_0_new_1") along with "section" and exact "company". For existing bullets, do NOT echo "original", "roleTitle", or "company" in JSON. Whenever "addedMetrics" or "addedKeywords" is non-empty, "rewritten" MUST contain the full updated bullet text (never null/empty, never identical to original).
 8. SPOTLIGHT WHAT CHANGED: For each bullet, populate:
    - "isNewAdded": boolean (false for rewritten existing bullets, true for newly created skill-coverage bullets)
    - "addedMetrics": ONLY numeric measures WITH an explicit unit (%, $, hours, days, records, defects, dashboards, pipelines — e.g. ["40+ UAT defects", "3 release cycles", "28% faster"]) or []. NEVER output bare numbers like "1" or "2", and NEVER put skill/methodology phrases here.
@@ -425,6 +426,10 @@ Return ONLY valid JSON matching:
   "secondarySpecializations": ["optional 0-2 secondary project or emerging tracks (e.g. 'Applied GenAI / RAG')"],
   "specializationEvidence": ["1-3 verbatim phrases from paid experiences[] directly proving inferredSpecialization (NOT generic tools or firms like 'SQL', 'FAISS', 'Python', or 'PwC')"],
   "categorizedSkills": { "Category Name": ["Skill 1", "Skill 2"] },
+  "certifications": ["copy verbatim from input certifications — never drop or invent"],
+  "achievements": ["copy verbatim from input achievements"],
+  "languages": ["copy verbatim from input languages"],
+  "links": [{ "label": "Portfolio", "url": "copy verbatim from input links" }],
   "humanRecruiterDiagnosis": [
     {
       "severity": "high",
@@ -457,6 +462,9 @@ Return ONLY valid JSON matching:
     education,
     projects: projectSummary,
     certifications,
+    achievements,
+    languages,
+    links,
     existingSkills: rawSkills,
     skillsOnlyUnverified: effectiveSkillsToProve.slice(0, 15),
     recruiterSignals,
@@ -632,6 +640,11 @@ export async function runFullResumeRewritePass({
         isNewAdded,
         addedMetrics,
         addedKeywords,
+        // Suggested metrics / new bullets are unverified until the candidate
+        // confirms; DOCX generation gates on these flags.
+        metricStatus: addedMetrics.length > 0 ? 'suggested_unverified' : 'none',
+        needsMetricConfirmation: addedMetrics.length > 0,
+        needsConfirmation: Boolean(isNewAdded || addedMetrics.length > 0),
         focusNote,
         metricNote: addedMetrics.length > 0 ? METRIC_NOTE_DEFAULT : null,
         whyItWorks: focusNote,
@@ -701,7 +714,7 @@ export async function runFullResumeRewritePass({
             {
               role: 'system',
               content: `You are an elite executive resume writer (${verifiedYoe} ${targetRole}, ${detectedDomain}).
-Rewrite EVERY single bullet below into crisp Outcome-First / Action + Mechanism + Outcome format (18-30 words). On ALREADY-QUANTIFIED bullets, preserve 100% of existing numbers without inventing extra durations/counts; on UNQUANTIFIED bullets (zero numbers), ALWAYS upgrade with 1-2 realistic, achievable, role-authentic metrics (e.g., "~20% faster", "15+ test scenarios", "3+ releases", "10+ business rules") and populate "addedMetrics" (never output bare "1"/"2" or repeated "100%"; NO $M or TB claims on Projects).
+Rewrite EVERY single bullet below into crisp Outcome-First / Action + Mechanism + Outcome format (18-30 words). On ALREADY-QUANTIFIED bullets, preserve 100% of existing numbers without inventing extra durations/counts; on UNQUANTIFIED bullets, add 1-2 suggested metrics ONLY where a number naturally fits the actual work (e.g., "~20% faster", "15+ test scenarios", "3+ releases") and list them in "addedMetrics" as unverified suggestions for candidate confirmation; where no number makes sense use a qualitative outcome (never output bare "1"/"2" or repeated "100%"; NO $M or TB claims on Projects).
 CRITICAL: For EVERY skill in "unwovenChecklistSkills" (existing Skills-section tools), weave it into its assigned bullet via pure natural noun-substitution using exact canonical spacing ("Data Governance", "use cases" — e.g., "functional specifications" -> "SRS and functional specifications", "data-quality defects" -> "data governance and data-quality defects", "workflow changes" -> "process-improvement workflow changes", "SQL" -> "SQL/MySQL") — strictly max 1 added skill per bullet.
 Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "string", "isNewAdded": false, "addedMetrics": ["string"], "addedKeywords": ["string"], "focusNote": "string" }] }`,
             },
@@ -756,6 +769,9 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         clean.addedMetrics = (clean.addedMetrics || []).filter((m) => rwLow.includes(String(m).toLowerCase())).slice(0, 2)
         if (clean.addedMetrics.length === 0) clean.metricNote = null
       }
+      clean.metricStatus = (clean.addedMetrics || []).length > 0 ? 'suggested_unverified' : 'none'
+      clean.needsMetricConfirmation = (clean.addedMetrics || []).length > 0
+      clean.needsConfirmation = Boolean(clean.isNewAdded || clean.needsMetricConfirmation)
       return clean
     })
 
@@ -1116,6 +1132,10 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       categorizedSkills: normalizedCategorizedSkills,
       humanRecruiterDiagnosis: enrichDiagnosisWithWorkAuth(humanRecruiterDiagnosis, workAuthorization || canonicalResume?.workAuthorization || canonicalResume?.candidate?.workAuthorization || null),
       dynamicWhatToTrim: buildDynamicWhatToTrim(canonicalResume, bullets),
+      certifications: Array.isArray(canonicalResume?.certifications) ? canonicalResume.certifications : [],
+      achievements: Array.isArray(canonicalResume?.achievements) ? canonicalResume.achievements : [],
+      languages: Array.isArray(canonicalResume?.languages) ? canonicalResume.languages : [],
+      links: Array.isArray(canonicalResume?.links) ? canonicalResume.links : [],
       bullets,
     }
   } catch (err) {

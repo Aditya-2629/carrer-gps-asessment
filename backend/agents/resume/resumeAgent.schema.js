@@ -109,3 +109,41 @@ export const NEAR_MISS_KEYWORD_CONTRACT = {
   bulletId: 'exp_001_b01', // string | null
   reason: 'ATS scanner matches exact synonym required by target job description',
 }
+
+/**
+ * Canonical resume section fields. Every section present in the input must
+ * survive parse -> canonical -> rewrite -> DOCX; dropping one is a bug
+ * (see ResumeNormalizer.checkSectionPreservation).
+ */
+export const CANONICAL_SECTION_FIELDS = [
+  'summary',
+  'experience',
+  'projects',
+  'education',
+  'skills',
+  'certifications',
+  'achievements',
+  'languages',
+  'links',
+]
+
+/**
+ * Rewrite bullet contract (fullResumeRewrite / bulletAudit).
+ * addedMetrics are SUGGESTED, unverified numbers: metricStatus stays
+ * 'suggested_unverified' and needsMetricConfirmation true until the
+ * candidate confirms; unconfirmed metrics / isNewAdded bullets must not
+ * enter a send-ready DOCX (backend gate in downloadAtsResumeDocx +
+ * buildAtsTailoredDocx).
+ */
+export const REWRITE_BULLET_CONTRACT = {
+  bulletId: 'experience_0_b0',
+  original: 'Verbatim original bullet (empty for isNewAdded)',
+  rewritten: 'Rewritten bullet text',
+  isNewAdded: false, // true = newly created bullet, flagged, DOCX-excluded until confirmed
+  addedMetrics: [], // suggested metrics woven in, e.g. ["~20% faster"]
+  addedKeywords: [], // skills woven in where they naturally fit the work
+  metricStatus: 'none', // 'none' | 'suggested_unverified' | 'confirmed'
+  needsMetricConfirmation: false,
+  needsConfirmation: false, // true for isNewAdded or unconfirmed addedMetrics
+  focusNote: 'What changed and why',
+}

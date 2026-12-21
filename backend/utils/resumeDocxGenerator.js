@@ -37,6 +37,9 @@ export async function generateAtsResumeDocx({
   skills = [],
   education = [],
   certifications = [],
+  achievements = [],
+  languages = [],
+  links = [],
 }) {
   const children = []
 
@@ -64,6 +67,7 @@ export async function generateAtsResumeDocx({
     cleanText(contact.location),
     cleanText(contact.linkedin || contact.linkedinUrl),
     cleanText(contact.github),
+    cleanText(contact.portfolio || contact.website),
   ].filter(Boolean)
 
   if (contactParts.length > 0) {
@@ -214,6 +218,7 @@ export async function generateAtsResumeDocx({
     for (const p of projects) {
       const pTitle = cleanText(p.title || p.name || 'Core Project')
       const pTech = cleanText(Array.isArray(p.technologies) ? p.technologies.join(', ') : p.techStack || '')
+      const pMeta = [cleanText(p.dates || ''), cleanText(p.link || p.url || '')].filter(Boolean).join('  |  ')
 
       children.push(
         new Paragraph({
@@ -221,6 +226,7 @@ export async function generateAtsResumeDocx({
           children: [
             new TextRun({ text: pTitle, bold: true, size: 21, font: 'Calibri', color: '0F172A' }),
             pTech ? new TextRun({ text: ` (${pTech})`, size: 19, font: 'Calibri', color: '64748B' }) : new TextRun(''),
+            pMeta ? new TextRun({ text: `  |  ${pMeta}`, size: 19, font: 'Calibri', color: '64748B' }) : new TextRun(''),
           ],
         })
       )
@@ -280,6 +286,45 @@ export async function generateAtsResumeDocx({
         ],
       })
     )
+  }
+
+  // 9. Achievements / Languages / Links (preserve when present)
+  const toItems = (arr) => (Array.isArray(arr) ? arr : [])
+    .map((item) => cleanText(typeof item === 'string' ? item : (item?.text || item?.name || item?.title || '')))
+    .filter(Boolean)
+  const achievementItems = toItems(achievements)
+  if (achievementItems.length > 0) {
+    children.push(createSectionHeader('Achievements'))
+    for (const text of achievementItems) {
+      children.push(new Paragraph({
+        bullet: { level: 0 },
+        spacing: { after: 40 },
+        children: [new TextRun({ text, size: 20, font: 'Calibri', color: '334155' })],
+      }))
+    }
+  }
+  const languageItems = toItems(languages)
+  if (languageItems.length > 0) {
+    children.push(createSectionHeader('Languages'))
+    children.push(new Paragraph({
+      spacing: { after: 100 },
+      children: [new TextRun({ text: languageItems.join('  |  '), size: 20, font: 'Calibri', color: '334155' })],
+    }))
+  }
+  const linkItems = (Array.isArray(links) ? links : [])
+    .map((item) => (typeof item === 'string'
+      ? cleanText(item)
+      : [cleanText(item?.label || item?.name || ''), cleanText(item?.url || item?.link || '')].filter(Boolean).join(': ')))
+    .filter(Boolean)
+  if (linkItems.length > 0) {
+    children.push(createSectionHeader('Links'))
+    for (const text of linkItems) {
+      children.push(new Paragraph({
+        bullet: { level: 0 },
+        spacing: { after: 40 },
+        children: [new TextRun({ text, size: 20, font: 'Calibri', color: '334155' })],
+      }))
+    }
   }
 
   const doc = new Document({
