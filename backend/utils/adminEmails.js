@@ -3,6 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import nodemailer from 'nodemailer'
 import { redactReportForTeaser } from './teaserRedactor.js'
+import { buildReportShareUrl } from './reportShareToken.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ASSETS_DIR = path.resolve(__dirname, '../assets')
@@ -123,7 +124,9 @@ export function resolvePublicFrontendUrl() {
 
 function extractReportMeta(user, aiReport, settings = {}) {
   const frontendBase = resolvePublicFrontendUrl()
-  const reportUrl = `${frontendBase}/report/${user._id}`
+  // Tokenized share link: /report/<id>?t=<shareToken>. The id alone no
+  // longer authorizes reading a report (see utils/reportShareToken.js).
+  const reportUrl = buildReportShareUrl(frontendBase, user)
   const candidateName =
     user.resumeJson?.candidate?.name ||
     user.resumeJson?.candidate_name ||

@@ -24,6 +24,7 @@ import { calculateRecruiterSeoScore } from '../agents/linkedin/linkedinAgent.js'
 import { buildDeterministicOptimizations } from '../agents/linkedin/linkedinSynthesis.js'
 import { buildDeterministicThoughtLeadership } from '../agents/linkedin/linkedinThoughtLeadershipEvaluator.js'
 import { generateDynamicActionPlan, buildDeterministicActionPlan } from './dynamicActionPlanAgent.js'
+import { generateReportShareToken } from '../utils/reportShareToken.js'
 import { sanitizeReportObject, synthesizeWhyItWorks } from '../utils/humanizeReportCopy.js'
 import { derive90dFunnelFromAnswers, getRoleTechBenchmark90d, diagnoseFunnelPhase90d } from '../utils/funnelPhaseEngine.js'
 import { matchCandidateSituations } from '../utils/situationalPlaybookEngine.js'
@@ -1736,6 +1737,11 @@ export async function generateReportBundle(params = {}, options = {}) {
     } = report
     user.aiReport = persistedReport
     user.careerScore = report.career_health_score
+    // Shareable report link capability token (see utils/reportShareToken.js).
+    // Generated once and kept stable so delivered links keep working.
+    if (!user.reportShareToken) {
+      user.reportShareToken = generateReportShareToken()
+    }
     if (!effectiveLinkedinUrl) {
       user.linkedinUrl = null
       user.linkedinData = null
@@ -1765,6 +1771,38 @@ export async function generateReportBundle(params = {}, options = {}) {
 
   const totalTime = Date.now() - globalStart
   console.log(`[ReportGeneration] ✔ Single-Pass Report Generation completed in ${totalTime}ms (Target: <8000ms achieved: ${totalTime < 8000})`)
+
+  // ── Dynamic diagnosis SHADOW (Phase 1, feature-flagged, default OFF) ──
+  // Flag off: nothing below runs and the new code is not even imported, so
+  // the candidate report is exactly the old report. Flag on: the new
+  // evidence-based diagnosis + score run in the background AFTER the report
+  // is built/saved, and are stored for admin side-by-side comparison. The
+  // candidate always sees the old report; shadow failures are swallowed.
+  if (String(process.env.DYNAMIC_DIAGNOSIS_SHADOW || '').toLowerCase() === 'true') {
+    import('./dynamicDiagnosis/dynamicDiagnosisAdapter.js')
+      .then(({ runShadowDiagnosisForReport }) =>
+        runShadowDiagnosisForReport({
+          userId: user?._id ? String(user._id) : (userId ? String(userId) : null),
+          answers,
+          targetRole,
+          resumeAgent: report.resume_agent || null,
+          linkedinAgent: report.linkedin_agent || null,
+          keywordAlignment: report.keywordAlignment || null,
+          funnelStages,
+          phaseSignal: report.phase || report.funnel_diagnosis || null,
+          resumeJson,
+          matchedSituations: report.matched_situations || [],
+          oldResult: {
+            bottleneck: report.primary_bottleneck || null,
+            score: report.career_health_score || null,
+            scoreBreakdown: report.score_breakdown || null,
+          },
+        })
+      )
+      .catch((shadowErr) => {
+        console.warn('[DynamicDiagnosisShadow] background run failed (non-fatal):', shadowErr?.message || shadowErr)
+      })
+  }
 
   return {
     success: true,

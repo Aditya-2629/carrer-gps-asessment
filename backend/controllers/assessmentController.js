@@ -31,6 +31,7 @@ import { PDFParser } from '../services/documentParser/pdfParser.js'
 import { analyzeTimeline } from '../agents/resume/signals/timelineAnalyzer.js'
 import { isR2Configured, uploadToR2 } from '../services/r2StorageService.js'
 import { redactReportForTeaser } from '../utils/teaserRedactor.js'
+import { isAuthorizedReportRequest } from '../utils/reportShareToken.js'
 
 function compactLinkedinData(raw) {
   if (!raw || typeof raw !== 'object') return null
@@ -1248,8 +1249,14 @@ export const bookCall = async (req, res) => {
 
 // Retrieve existing persisted report for a user
 export const getReport = async (req, res) => {
-  const userId = req.params?.userId || req.query?.userId
-  const email = req.query?.email
+  // IDOR defense: a non-admin caller may only ever read their OWN report.
+  // The session guard already rejects a mismatched userId, but it cannot
+  // check an email lookup — ?email=<someone else> used to return that
+  // candidate's report. So for non-admins we resolve strictly by the
+  // verified session userId and ignore params/query/email entirely.
+  const isAdmin = Boolean(req.isAdmin)
+  const userId = isAdmin ? (req.params?.userId || req.query?.userId) : req.userId
+  const email = isAdmin ? req.query?.email : null
 
   if (!userId && !email) {
     return res.status(400).json({ message: 'User ID or Email is required.' })
@@ -1328,7 +1335,7 @@ export const getPublicReportById = async (req, res) => {
   try {
     const [user, settings] = await Promise.all([
       User.findById(id)
-        .select('name targetRole answers aiReport reportUnlocked resumeJson')
+        .select('name targetRole answers aiReport reportUnlocked resumeJson reportShareToken')
         .lean(),
       getGlobalSettings().catch(() => ({ teaserModeEnabled: false, teaserVisiblePercent: 50 })),
     ])
@@ -1336,6 +1343,15 @@ export const getPublicReportById = async (req, res) => {
     if (!user || !user.aiReport) {
       return res.status(404).json({ success: false, message: 'Report not found or expired.' })
     }
+
+    // Authorization: the user id in the URL is NOT a credential. Require the
+    // unguessable share token from the delivered link (?t=...), the owner's
+    // own session token, or an admin token. Without this, anyone holding
+    // another candidate's id could read their full report.
+    if (!isAuthorizedReportRequest(req, user)) {
+      return res.status(403).json({ success: false, message: 'This report link is invalid or has expired. Please use the link sent to your email, or log in to view your report.' })
+    }
+    delete user.reportShareToken
 
     const candidateName =
       user.name ||
@@ -1423,7 +1439,7 @@ export const getPublicReportPdfById = async (req, res) => {
   try {
     const [user, settings] = await Promise.all([
       User.findById(id)
-        .select('name targetRole answers aiReport reportUnlocked resumeJson')
+        .select('name targetRole answers aiReport reportUnlocked resumeJson reportShareToken')
         .lean(),
       getGlobalSettings().catch(() => ({ teaserModeEnabled: false })),
     ])
@@ -1431,6 +1447,13 @@ export const getPublicReportPdfById = async (req, res) => {
     if (!user || !user.aiReport) {
       return res.status(404).json({ success: false, message: 'Report not found or expired.' })
     }
+
+    // Same authorization as the JSON report endpoint: share token (?t=...),
+    // owner session, or admin. The id alone must never unlock a PDF.
+    if (!isAuthorizedReportRequest(req, user)) {
+      return res.status(403).json({ success: false, message: 'This report link is invalid or has expired. Please use the link sent to your email, or log in to view your report.' })
+    }
+    delete user.reportShareToken
 
     const candidateName =
       user.name ||
@@ -1480,8 +1503,14 @@ export const getPublicReportPdfById = async (req, res) => {
 
 export const downloadAtsResumeDocx = async (req, res) => {
   try {
-    const rawUserId = req.params?.userId || req.query?.userId || req.body?.userId
-    const rawEmail = req.query?.email || req.body?.email
+    // IDOR defense (same as getReport): non-admin callers can only download
+    // their OWN resume. An email/userId naming someone else must never
+    // resolve to that candidate's document; only admins may look up others.
+    const isAdmin = Boolean(req.isAdmin)
+    const rawUserId = isAdmin
+      ? (req.params?.userId || req.query?.userId || req.body?.userId)
+      : req.userId
+    const rawEmail = isAdmin ? (req.query?.email || req.body?.email) : null
 
     const cleanUserId = (rawUserId && rawUserId !== 'undefined' && rawUserId !== 'null') ? String(rawUserId).trim() : null
     const cleanEmail = (rawEmail && rawEmail !== 'undefined' && rawEmail !== 'null') ? String(rawEmail).toLowerCase().trim() : null

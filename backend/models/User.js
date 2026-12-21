@@ -25,6 +25,13 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    // Unguessable capability token for the shareable /report/:id link.
+    // The public report endpoints require this token (or the owner's
+    // session / an admin token) — the user id alone is not authorization.
+    reportShareToken: {
+      type: String,
+      default: null,
+    },
     unlockedAt: {
       type: Date,
       default: null,

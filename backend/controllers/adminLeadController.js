@@ -21,6 +21,7 @@ import { sendResendEmail, sendCandidateUnlockedEmail, resolvePublicFrontendUrl }
 import { generateInterviewPrepDoc } from '../services/prepDocGenerator.js'
 import { renderPrepDocPdfBuffer } from '../utils/renderPrepDocPdf.js'
 import { DEFAULT_PRICING, getEffectiveUsdToInrRate } from '../utils/costTracker.js'
+import { ensureReportShareToken, buildReportShareUrl } from '../utils/reportShareToken.js'
 
 const INR_PER_USD = 94
 
@@ -1296,10 +1297,13 @@ export async function deliverFullReport(req, res) {
       user.unlockedAt = user.unlockedAt || now
     }
     user.deliveredAt = now
+    // Ensure the delivered link carries the share token; the report id
+    // alone no longer authorizes access (utils/reportShareToken.js).
+    await ensureReportShareToken(user)
     await user.save()
 
     const frontendBase = resolvePublicFrontendUrl()
-    const reportUrl = `${frontendBase}/report/${user._id}`
+    const reportUrl = buildReportShareUrl(frontendBase, user)
     const candidateName =
       user.resumeJson?.candidate?.name ||
       user.resumeJson?.candidate_name ||

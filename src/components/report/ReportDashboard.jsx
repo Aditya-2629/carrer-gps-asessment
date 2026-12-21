@@ -856,7 +856,15 @@ function ReportDashboardContent({ sharedReportId = null }) {
     setIsRecovering(true)
     setSharedReportError(false)
 
-    fetch(`${apiBase}/report/${encodeURIComponent(sharedReportId)}`)
+    // Share links carry an unguessable token (?t=...); the report id alone
+    // no longer authorizes access. Forward it, plus the owner's session
+    // token when this browser has one.
+    const shareToken = new URLSearchParams(window.location.search).get('t') || ''
+    const sessionToken = sessionStorage.getItem('crafture_session_token') || ''
+    fetch(
+      `${apiBase}/report/${encodeURIComponent(sharedReportId)}${shareToken ? `?t=${encodeURIComponent(shareToken)}` : ''}`,
+      sessionToken ? { headers: { Authorization: `Bearer ${sessionToken}` } } : undefined
+    )
       .then(async (r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`)
         return r.json()
