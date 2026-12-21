@@ -73,6 +73,7 @@ const extractTextFromBuffer = async (buffer, mimeType, originalName) => {
     const { text } = await generateContentWithFallback({
       contents: [prompt, filePart],
       modelName: 'gemini-3.6-flash',
+      costStage: 'KNOWLEDGE_BASE_EXTRACTION',
     })
     if (text && text.trim()) return text.trim()
   } catch (err) {

@@ -423,6 +423,7 @@ export class LLMGateway {
         model: currentModelId,
       })
 
+      let providerInvoked = false
       try {
         const isJsonFormat =
           responseFormat === 'json_object' ||
@@ -453,8 +454,9 @@ export class LLMGateway {
           signal,
           execute: () =>
             liteLlmRouter.executeWithTimeout(
-              (attemptSignal) =>
-                providerInstance.generate({
+              (attemptSignal) => {
+                providerInvoked = true
+                return providerInstance.generate({
                   model: currentModelId,
                   messages,
                   supportsJsonObject,
@@ -467,12 +469,36 @@ export class LLMGateway {
                   timeoutMs: perAttemptTimeoutMs,
                   totalDeadlineMs: providerDeadlineMs,
                   requestId: span.requestId,
-                }),
+                })
+              },
               timeoutMs,
               providerKey,
               signal
             ),
         })
+
+        // Cost & exact-token tracking for THIS attempt, recorded before any
+        // length/JSON fallback below: a truncated or invalid-JSON response
+        // was still a paid provider call and must not vanish from the ledger.
+        try {
+          costTracker.trackLlmCall({
+            reqId: runId || reqId || costTracker.getActiveRunId() || span.requestId,
+            runId: runId || costTracker.getActiveRunId() || null,
+            stage: stage || task || purpose || 'LLM_GENERATION',
+            provider: providerKey,
+            model: result.actualModel || currentModelId,
+            usage: result.usage || null,
+            usageMetadata: result.usageMetadata || null,
+            tokens: result.tokens || null,
+            directCost: result.tokens?.cost ?? result.usage?.cost ?? null,
+            costSource: result.costSource ?? null,
+            costError: result.costError ?? null,
+            generationId: result.requestId || null,
+            latencyMs: typeof result.latencyMs === 'number' ? result.latencyMs : (Date.now() - requestStartTime),
+          })
+        } catch (_costErr) {
+          // Graceful handling: never break generation
+        }
 
         // Phase E-fix: JSON outputs cut by a token-limit (finishReason 'length')
         // are unusable — callers can opt into treating them as a provider
@@ -498,25 +524,6 @@ export class LLMGateway {
           completionTokens: result.tokens?.completion,
           totalTokens: result.tokens?.total,
         })
-
-        // Cost & Token Tracking
-        try {
-          costTracker.trackLlmCall({
-            reqId: runId || reqId || costTracker.getActiveRunId() || span.requestId,
-            runId: runId || costTracker.getActiveRunId() || null,
-            stage: stage || task || purpose || 'LLM_GENERATION',
-            provider: providerKey,
-            model: result.actualModel || currentModelId,
-            promptTokens: result.tokens?.prompt || 0,
-            completionTokens: result.tokens?.completion || 0,
-            directCost: result.tokens?.cost ?? result.usage?.cost ?? null,
-            costSource: result.costSource ?? null,
-            costError: result.costError ?? null,
-            latencyMs: typeof result.latencyMs === 'number' ? result.latencyMs : (Date.now() - requestStartTime),
-          })
-        } catch (_costErr) {
-          // Graceful handling: never break generation
-        }
 
         let finalText = result.text || ''
         if (purpose === 'career_chatbot' && typeof finalText === 'string') {
@@ -596,6 +603,23 @@ export class LLMGateway {
 
         return finalResponse
       } catch (err) {
+        if (providerInvoked) {
+          try {
+            costTracker.trackLlmCall({
+              reqId: runId || reqId || costTracker.getActiveRunId() || span.requestId,
+              runId: runId || costTracker.getActiveRunId() || null,
+              stage: stage || task || purpose || 'LLM_GENERATION',
+              provider: providerKey,
+              model: currentModelId,
+              status: 'failed',
+              errorCode: err.code || (err.statusCode ? `HTTP_${err.statusCode}` : 'PROVIDER_ERROR'),
+              costError: String(err.message || err).slice(0, 300),
+              latencyMs: Date.now() - requestStartTime,
+            })
+          } catch (_costErr) {
+            // Graceful handling: never break generation
+          }
+        }
         // Report failure to circuit breaker
         liteLlmRouter.reportFailure(providerKey, err)
 

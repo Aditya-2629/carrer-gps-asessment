@@ -542,7 +542,8 @@ Keep all answers short, direct, friendly, and practical. NEVER suggest Pramp or 
 /**
  * Streams tokens from OpenRouter completions with SSE chunks.
  */
-async function streamFromOpenRouter({ model = 'google/gemini-2.5-flash-lite', messages, onToken, timeoutMs = 20000 }) {
+async function streamFromOpenRouter({ model = 'google/gemini-2.5-flash-lite', messages, onToken, timeoutMs = 20000, userId = null, runId = null }) {
+  const startedAt = Date.now()
   const apiKey = (process.env.OPENROUTER_API_KEY || '').trim()
   if (!apiKey) throw new Error('Missing OPENROUTER_API_KEY')
 
@@ -560,18 +561,38 @@ async function streamFromOpenRouter({ model = 'google/gemini-2.5-flash-lite', me
       temperature: 0.3,
       max_tokens: 800,
       stream: true,
+      // Usage accounting: final SSE chunk carries exact tokens
+      // (incl. reasoning) + actual charged cost.
+      usage: { include: true },
     }),
     signal: AbortSignal.timeout(timeoutMs),
   })
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '')
+    costTracker.trackLlmCall({
+      userId, runId, stage: 'REPORT_CHATBOT_STREAM', provider: 'openrouter', model,
+      status: 'failed', errorCode: `HTTP_${res.status}`,
+      costError: errText.slice(0, 300), latencyMs: Date.now() - startedAt,
+    })
     throw new Error(`OpenRouter HTTP ${res.status}: ${errText.slice(0, 200)}`)
   }
 
   const reader = res.body.getReader()
   const decoder = new TextDecoder('utf-8')
   let buffer = ''
+  let streamUsage = null
+  let streamModel = model
+  let streamId = null
+
+  const finishStream = () => {
+    // Exact usage from the provider's final chunk; if it never arrived,
+    // usageStatus stays 'missing' — tokens are never estimated from text.
+    costTracker.trackLlmCall({
+      userId, runId, stage: 'REPORT_CHATBOT_STREAM', provider: 'openrouter', model: streamModel,
+      usage: streamUsage, generationId: streamId, latencyMs: Date.now() - startedAt,
+    })
+  }
 
   while (true) {
     const { done, value } = await reader.read()
@@ -583,24 +604,29 @@ async function streamFromOpenRouter({ model = 'google/gemini-2.5-flash-lite', me
     for (const line of lines) {
       const trimmed = line.trim()
       if (!trimmed || trimmed.startsWith(':')) continue
-      if (trimmed === 'data: [DONE]') return
+      if (trimmed === 'data: [DONE]') { finishStream(); return }
       if (trimmed.startsWith('data: ')) {
         const jsonStr = trimmed.slice(6).trim()
-        if (jsonStr === '[DONE]') return
+        if (jsonStr === '[DONE]') { finishStream(); return }
         try {
           const parsed = JSON.parse(jsonStr)
+          if (parsed.usage) streamUsage = parsed.usage
+          if (parsed.model) streamModel = parsed.model
+          if (parsed.id) streamId = parsed.id
           const token = parsed.choices?.[0]?.delta?.content || ''
           if (token) onToken(token)
         } catch (_) {}
       }
     }
   }
+  finishStream()
 }
 
 /**
  * Secondary streaming failover via Groq (GPT-OSS 120B).
  */
-async function streamFromGroq({ model = 'openai/gpt-oss-120b', messages, onToken, timeoutMs = 15000 }) {
+async function streamFromGroq({ model = 'openai/gpt-oss-120b', messages, onToken, timeoutMs = 15000, userId = null, runId = null }) {
+  const startedAt = Date.now()
   const apiKey = (process.env.GROQ_API_KEY || '').trim()
   if (!apiKey) throw new Error('Missing GROQ_API_KEY')
 
@@ -616,18 +642,36 @@ async function streamFromGroq({ model = 'openai/gpt-oss-120b', messages, onToken
       temperature: 0.3,
       max_tokens: 800,
       stream: true,
+      stream_options: { include_usage: true },
     }),
     signal: AbortSignal.timeout(timeoutMs),
   })
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '')
+    costTracker.trackLlmCall({
+      userId, runId, stage: 'REPORT_CHATBOT_STREAM', provider: 'groq', model,
+      status: 'failed', errorCode: `HTTP_${res.status}`,
+      costError: errText.slice(0, 300), latencyMs: Date.now() - startedAt,
+    })
     throw new Error(`Groq HTTP ${res.status}: ${errText.slice(0, 200)}`)
   }
 
   const reader = res.body.getReader()
   const decoder = new TextDecoder('utf-8')
   let buffer = ''
+  let streamUsage = null
+  let streamModel = model
+  let streamId = null
+
+  const finishStream = () => {
+    // Exact usage from the provider's final chunk; if it never arrived,
+    // usageStatus stays 'missing' — tokens are never estimated from text.
+    costTracker.trackLlmCall({
+      userId, runId, stage: 'REPORT_CHATBOT_STREAM', provider: 'groq', model: streamModel,
+      usage: streamUsage, generationId: streamId, latencyMs: Date.now() - startedAt,
+    })
+  }
 
   while (true) {
     const { done, value } = await reader.read()
@@ -639,18 +683,22 @@ async function streamFromGroq({ model = 'openai/gpt-oss-120b', messages, onToken
     for (const line of lines) {
       const trimmed = line.trim()
       if (!trimmed || trimmed.startsWith(':')) continue
-      if (trimmed === 'data: [DONE]') return
+      if (trimmed === 'data: [DONE]') { finishStream(); return }
       if (trimmed.startsWith('data: ')) {
         const jsonStr = trimmed.slice(6).trim()
-        if (jsonStr === '[DONE]') return
+        if (jsonStr === '[DONE]') { finishStream(); return }
         try {
           const parsed = JSON.parse(jsonStr)
+          if (parsed.usage) streamUsage = parsed.usage
+          if (parsed.model) streamModel = parsed.model
+          if (parsed.id) streamId = parsed.id
           const token = parsed.choices?.[0]?.delta?.content || ''
           if (token) onToken(token)
         } catch (_) {}
       }
     }
   }
+  finishStream()
 }
 
 /**
@@ -678,6 +726,8 @@ export async function handleChatStream(req, res) {
     }
 
     const dossier = extractCandidateDossier(user)
+    const chatRunId = `chat_${user._id}_${Date.now()}`
+    costTracker.setActiveRunId(chatRunId, user._id)
 
     // Optional RAG context enrichment with 2s timeout guard
     let ragKnowledgeContext = ''
@@ -739,6 +789,8 @@ export async function handleChatStream(req, res) {
         messages,
         onToken,
         timeoutMs: 20000,
+        userId: user._id,
+        runId: chatRunId,
       })
       streamedSuccess = true
     } catch (primaryErr) {
@@ -750,6 +802,8 @@ export async function handleChatStream(req, res) {
           messages,
           onToken,
           timeoutMs: 15000,
+          userId: user._id,
+          runId: chatRunId,
         })
         streamedSuccess = true
       } catch (groqErr) {
@@ -761,6 +815,8 @@ export async function handleChatStream(req, res) {
             messages,
             onToken,
             timeoutMs: 25000,
+            userId: user._id,
+            runId: chatRunId,
           })
           streamedSuccess = true
         } catch (tertiaryErr) {

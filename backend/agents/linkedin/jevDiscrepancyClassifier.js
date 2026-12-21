@@ -9,6 +9,7 @@
  * - SEVERE_ROLE_MISMATCH: Incompatible functional tracks triggering background check flags
  */
 
+import { costTracker } from '../../utils/costTracker.js'
 export const JEV_DISCREPANCY_CACHE = new Map()
 
 // Pre-seed common equivalent and severe mismatch pairs into O(1) cache
@@ -160,8 +161,25 @@ export async function classifyTitleDriftWithJev(resumeTitle = '', linkedinTitle 
           })
           if (res.ok) {
             decJson = await res.json()
+            // Direct Decisions API call: record exact usage if the
+            // response returned it; otherwise usage stays 'missing'.
+            try {
+              costTracker.trackLlmCall({
+                stage: 'JEV_TITLE_DRIFT_DECISION', provider: 'openrouter',
+                model: decJson?.model || options.model || 'typesafe/jev-1.14',
+                usage: decJson?.usage || null,
+                generationId: decJson?.id || null,
+              })
+            } catch (_trackErr) {}
             break
           }
+          try {
+            costTracker.trackLlmCall({
+              stage: 'JEV_TITLE_DRIFT_DECISION', provider: 'openrouter',
+              model: options.model || 'typesafe/jev-1.14',
+              status: 'failed', errorCode: `HTTP_${res.status}`,
+            })
+          } catch (_trackErr) {}
         } catch (_epErr) {
           // try next endpoint
         }

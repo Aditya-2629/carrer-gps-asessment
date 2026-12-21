@@ -78,9 +78,15 @@ export class GeminiProvider {
         actualModel: result.modelUsed || model,
         finishReason,
         requestId: requestId || null,
+        usageMetadata: usage || null,
         tokens: {
           prompt: usage?.promptTokenCount ?? null,
-          completion: usage?.candidatesTokenCount ?? null,
+          completion:
+            usage?.candidatesTokenCount != null && usage?.thoughtsTokenCount != null
+              ? usage.candidatesTokenCount + usage.thoughtsTokenCount
+              : (usage?.candidatesTokenCount ?? null),
+          reasoning: usage?.thoughtsTokenCount ?? null,
+          cached: usage?.cachedContentTokenCount ?? null,
           total: usage?.totalTokenCount ?? null,
         },
         latencyMs,

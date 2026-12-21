@@ -10,6 +10,7 @@
  * - GENERIC_NOISE: General soft skills, non-technical business nouns
  */
 
+import { costTracker } from '../../../utils/costTracker.js'
 import mongoose from 'mongoose'
 import SkillDecisionCache from '../../../models/SkillDecisionCache.js'
 import { isConcreteTechSkill } from './dynamicSkillExtractor.js'
@@ -209,8 +210,25 @@ export async function classifySkillsWithJev(tokens = [], role = 'Professional', 
           })
           if (res.ok) {
             decJson = await res.json()
+            // Direct Decisions API call: record exact usage if the
+            // response returned it; otherwise usage stays 'missing'.
+            try {
+              costTracker.trackLlmCall({
+                stage: 'JEV_SKILL_VALIDATION_DECISION', provider: 'openrouter',
+                model: decJson?.model || options.model || 'typesafe/jev-1.14',
+                usage: decJson?.usage || null,
+                generationId: decJson?.id || null,
+              })
+            } catch (_trackErr) {}
             break
           }
+          try {
+            costTracker.trackLlmCall({
+              stage: 'JEV_SKILL_VALIDATION_DECISION', provider: 'openrouter',
+              model: options.model || 'typesafe/jev-1.14',
+              status: 'failed', errorCode: `HTTP_${res.status}`,
+            })
+          } catch (_trackErr) {}
         } catch (_epErr) {}
       }
 

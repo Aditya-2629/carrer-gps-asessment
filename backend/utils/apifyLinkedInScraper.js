@@ -374,6 +374,7 @@ export const scrapeLinkedInProfile = (linkedinUrl, options = {}) => {
               costTracker.trackApify({
                 stage: 'LINKEDIN_PROFILE_SCRAPE',
                 itemsScraped: items.length || 1,
+                costUsd: typeof run?.usageTotalUsd === 'number' ? run.usageTotalUsd : null,
               })
             } catch (_costErr) {
               /* non-fatal */

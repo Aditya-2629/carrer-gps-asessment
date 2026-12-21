@@ -15,6 +15,7 @@
  * - GENERAL_CAREER_ADVICE: High-level trajectory, 7-day roadmaps, unclassified career questions
  */
 
+import { costTracker } from '../../../utils/costTracker.js'
 export const JEV_INTENT_CACHE = new Map()
 export const MAX_CACHE_SIZE = 500
 
@@ -225,8 +226,25 @@ export async function classifyChatIntentWithJev(question = '', options = {}) {
 
           if (res.ok) {
             decJson = await res.json()
+            // Direct Decisions API call: record exact usage if the
+            // response returned it; otherwise usage stays 'missing'.
+            try {
+              costTracker.trackLlmCall({
+                stage: 'JEV_CHAT_INTENT_DECISION', provider: 'openrouter',
+                model: decJson?.model || options.model || 'typesafe/jev-1.14',
+                usage: decJson?.usage || null,
+                generationId: decJson?.id || null,
+              })
+            } catch (_trackErr) {}
             break
           }
+          try {
+            costTracker.trackLlmCall({
+              stage: 'JEV_CHAT_INTENT_DECISION', provider: 'openrouter',
+              model: options.model || 'typesafe/jev-1.14',
+              status: 'failed', errorCode: `HTTP_${res.status}`,
+            })
+          } catch (_trackErr) {}
         } catch (_epErr) {
           // try next endpoint
         }

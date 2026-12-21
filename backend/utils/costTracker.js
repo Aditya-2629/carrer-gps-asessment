@@ -13,6 +13,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import LlmCallLog from '../models/LlmCallLog.js'
 import User from '../models/User.js'
 import AppSettings, { getGlobalSettings } from '../models/AppSettings.js'
+import { normalizeUsage, summarizeCostEntries } from './llmUsage.js'
 
 const FX_CACHE_TTL_MS = 12 * 60 * 60 * 1000
 let _fxCache = { rate: null, fetchedAt: 0 }
@@ -253,18 +254,25 @@ export class CostTracker {
     stage,
     provider,
     model,
-    promptTokens = 0,
-    completionTokens = 0,
-    totalTokens = 0,
-    costUsd = 0,
-    costInr = 0,
+    promptTokens = null,
+    completionTokens = null,
+    reasoningTokens = null,
+    cachedTokens = null,
+    totalTokens = null,
+    usageStatus = 'missing',
+    costUsd = null,
+    costInr = null,
+    estimatedCostUsd = null,
     costSource = 'unknown',
     costError = null,
+    status = 'success',
+    errorCode = null,
+    generationId = null,
     latencyMs = null,
   }) {
     if (mongoose.connection?.readyState !== 1) return
     const resolvedUserId = this._resolveUserId(userId, runId)
-    const resolvedSessionId = (sessionId && String(sessionId).trim()) || (runId ? this.runSessionMap.get(runId) : null) || null
+    const resolvedSessionId = (sessionId && String(sessionId).trim()) || (runId ? this.runSessionMap.get(runId) : null) || this.als.getStore()?.sessionId || null
     LlmCallLog.create({
       userId: resolvedUserId || null,
       sessionId: resolvedSessionId,
@@ -274,23 +282,31 @@ export class CostTracker {
       model,
       promptTokens,
       completionTokens,
+      reasoningTokens,
+      cachedTokens,
       totalTokens,
+      usageStatus,
       costUsd,
       costInr,
+      estimatedCostUsd,
       costSource,
       costError,
+      status,
+      errorCode,
+      generationId,
       latencyMs: typeof latencyMs === 'number' && Number.isFinite(latencyMs) ? Math.round(latencyMs) : null,
     }).catch((err) => {
       console.warn('[CostTracker] Failed to write LlmCallLog:', err.message)
     })
 
-    if (resolvedUserId) {
-      const stageKey = String(stage || 'LLM_GENERATION').toUpperCase().replace(/[^A-Z0-9_]/g, '_')
+    // Only a provider-reported actual charge moves the candidate total.
+    // Unknown cost (null) must not $inc a fake 0 into a breakdown that
+    // later reads as "this stage cost nothing".
+    if (resolvedUserId && typeof costUsd === 'number' && Number.isFinite(costUsd)) {
       User.findByIdAndUpdate(resolvedUserId, {
         $inc: {
-          totalCostUsd: Number(costUsd) || 0,
-          totalCostInr: Number(costInr) || 0,
-          [`costBreakdown.${stageKey}`]: Number(costUsd) || 0,
+          totalCostUsd: costUsd,
+          totalCostInr: typeof costInr === 'number' && Number.isFinite(costInr) ? costInr : 0,
         },
       }).catch((err) => {
         console.warn('[CostTracker] Failed to $inc User cost:', err.message)
@@ -319,39 +335,34 @@ export class CostTracker {
       ? { $or: [{ userId: uid }, { sessionId: cleanSessionId }] }
       : { userId: uid }
 
-    const rows = await LlmCallLog.aggregate([
-      { $match: match },
-      {
-        $group: {
-          _id: '$stage',
-          costUsd: { $sum: { $ifNull: ['$costUsd', 0] } },
-          costInr: { $sum: { $ifNull: ['$costInr', 0] } },
-        },
-      },
-    ])
+    const logs = await LlmCallLog.find(match)
+      .select('stage provider promptTokens completionTokens reasoningTokens cachedTokens totalTokens usageStatus costUsd estimatedCostUsd costSource status')
+      .lean()
+      .catch(() => [])
 
-    let totalUsd = 0
-    let totalInr = 0
-    const costBreakdown = {}
-    for (const r of rows) {
-      const usd = Number(r.costUsd || 0)
-      const inr = Number(r.costInr || 0)
-      totalUsd += usd
-      totalInr += inr
-      const stageKey = String(r._id || 'LLM_GENERATION').toUpperCase().replace(/[^A-Z0-9_]/g, '_')
-      costBreakdown[stageKey] = Number(((costBreakdown[stageKey] || 0) + usd).toFixed(5))
-    }
+    // Total is the sum of the stage entries by construction
+    // (summarizeCostEntries); no separate saved/estimated total is mixed in.
+    const fx = await getEffectiveUsdToInrRate().catch(() => ({ rate: _latestEffectiveRate || 94 }))
+    const summary = summarizeCostEntries(logs, { inrPerUsd: fx.rate })
 
-    if (totalUsd > 0 || Object.keys(costBreakdown).length > 0) {
+    if (logs.length > 0) {
       await User.findByIdAndUpdate(uid, {
         $set: {
-          totalCostUsd: Number(totalUsd.toFixed(5)),
-          totalCostInr: Number(totalInr.toFixed(2)),
-          costBreakdown,
+          totalCostUsd: summary.totalCostUsd,
+          totalCostInr: summary.totalCostInr,
+          costBreakdown: summary.costBreakdown,
         },
       }).catch(() => {})
     }
-    return { totalCostUsd: Number(totalUsd.toFixed(5)), totalCostInr: Number(totalInr.toFixed(2)), costBreakdown }
+    return {
+      totalCostUsd: summary.totalCostUsd,
+      totalCostInr: summary.totalCostInr,
+      costBreakdown: summary.costBreakdown,
+      costStageDetails: summary.costStageDetails,
+      tokenUsage: summary.tokenUsage,
+      unknownCostCalls: summary.unknownCostCalls,
+      usageMissingCalls: summary.usageMissingCalls,
+    }
   }
 
   /**
@@ -398,74 +409,96 @@ export class CostTracker {
   }
 
   /**
-   * Tracks an LLM invocation's token usage and cost.
+   * Tracks one actual LLM invocation with the EXACT usage the provider
+   * returned. Pass the raw provider usage (`usage` OpenAI-shaped or
+   * `usageMetadata` Gemini-shaped) or pre-parsed token fields; missing
+   * usage stays null with usageStatus 'missing' — never estimated from
+   * word counts, never a fake zero.
    *
-   * @param {Object} params
-   * @param {string} [params.reqId]
-   * @param {string} [params.stage='LLM_GENERATION']
-   * @param {string} [params.provider='unknown']
-   * @param {string} [params.model='unknown']
-   * @param {number} [params.promptTokens=0]
-   * @param {number} [params.completionTokens=0]
-   * @param {number} [params.directCost=null] - Direct cost provided by provider (e.g. OpenRouter)
-   * @returns {Object} Calculated cost metrics
+   * costUsd is only the provider-reported actual charge (OpenRouter
+   * usage.cost / generation API). Groq/Gemini return tokens but no charge:
+   * costUsd stays null and the pricing-table figure is stored separately
+   * as estimatedCostUsd, excluded from every total.
    */
   trackLLM({
     reqId = null,
     runId = null,
     userId = null,
+    sessionId = null,
     stage = 'LLM_GENERATION',
     provider = 'unknown',
     model = 'unknown',
-    promptTokens = 0,
-    completionTokens = 0,
+    usage = null,
+    usageMetadata = null,
+    tokens = null,
+    promptTokens = null,
+    completionTokens = null,
+    reasoningTokens = null,
+    cachedTokens = null,
+    totalTokens = null,
     directCost = null,
     costSource = null,
     costError = null,
+    status = 'success',
+    errorCode = null,
+    generationId = null,
     latencyMs = null,
   } = {}) {
     try {
       const store = this.als.getStore()
       const explicitRunId = runId || (reqId && !String(reqId).startsWith('span_') ? reqId : null)
       const resolvedReqId = explicitRunId || store?.runId || this.activeRunId || reqId || 'default_run'
-      const pTokens = Math.max(0, parseInt(promptTokens, 10) || 0)
-      const cTokens = Math.max(0, parseInt(completionTokens, 10) || 0)
-      const totalTokens = pTokens + cTokens
       const normalizedProvider = String(provider || 'unknown').toLowerCase()
 
-      let costUsd = 0
-      let source = 'estimated'
-      if (normalizedProvider === 'openrouter') {
-        if (typeof directCost === 'number' && Number.isFinite(directCost) && directCost >= 0 && costSource !== 'openrouter_cost_error') {
-          costUsd = directCost
-          source = costSource || 'openrouter_actual'
-        } else {
-          costUsd = 0
-          source = 'openrouter_cost_error'
-        }
-      } else if (typeof directCost === 'number' && Number.isFinite(directCost) && directCost >= 0) {
-        costUsd = directCost
-        source = costSource || 'actual'
+      const parsed = normalizeUsage({
+        usage,
+        usageMetadata,
+        tokens,
+        explicit: { promptTokens, completionTokens, reasoningTokens, cachedTokens, totalTokens, costUsd: directCost },
+      })
+
+      let costUsd = null
+      let estimatedCostUsd = null
+      let source
+      if (costSource === 'openrouter_cost_error') {
+        // OpenRouter was asked for usage accounting and the charge still
+        // could not be read: cost is unknown, not zero.
+        source = 'openrouter_cost_error'
+      } else if (parsed.costUsd !== null) {
+        costUsd = parsed.costUsd
+        source = costSource || (normalizedProvider === 'openrouter' ? 'openrouter_actual' : 'provider_actual')
+      } else if (status === 'failed') {
+        source = costSource || 'usage_not_returned_failed_call'
       } else {
-        const rates = this.getModelPricing(model)
-        costUsd = (pTokens * rates.input + cTokens * rates.output) / 1_000_000
+        source = costSource || 'provider_cost_not_returned'
+        if (parsed.promptTokens !== null || parsed.completionTokens !== null) {
+          const rates = this.getModelPricing(model)
+          estimatedCostUsd =
+            ((parsed.promptTokens || 0) * rates.input + (parsed.completionTokens || 0) * rates.output) / 1_000_000
+        }
       }
 
       const usdToInr = parseFloat(process.env.USD_TO_INR_RATE) || _latestEffectiveRate || this.pricing.usd_to_inr || 94
-      const costInr = costUsd * usdToInr
+      const costInr = costUsd !== null ? costUsd * usdToInr : null
 
       const record = {
         type: 'LLM',
-        stage: String(stage || 'LLM_GENERATION').toUpperCase(),
+        stage: String(stage || 'LLM_GENERATION').toUpperCase().replace(/-/g, '_'),
         provider: String(provider || 'unknown'),
         model: String(model || 'unknown'),
-        promptTokens: pTokens,
-        completionTokens: cTokens,
-        totalTokens,
+        promptTokens: parsed.promptTokens,
+        completionTokens: parsed.completionTokens,
+        reasoningTokens: parsed.reasoningTokens,
+        cachedTokens: parsed.cachedTokens,
+        totalTokens: parsed.totalTokens,
+        usageStatus: parsed.usageStatus,
         costUsd,
         costInr,
+        estimatedCostUsd,
         source,
         costError: costError || null,
+        status,
+        errorCode: errorCode || null,
         timestamp: new Date().toISOString(),
       }
 
@@ -473,17 +506,25 @@ export class CostTracker {
       this.runs.get(resolvedReqId).push(record)
       this._persistCost({
         userId,
+        sessionId,
         runId: resolvedReqId,
         stage: record.stage,
         provider: record.provider,
         model: record.model,
-        promptTokens: pTokens,
-        completionTokens: cTokens,
-        totalTokens,
+        promptTokens: parsed.promptTokens,
+        completionTokens: parsed.completionTokens,
+        reasoningTokens: parsed.reasoningTokens,
+        cachedTokens: parsed.cachedTokens,
+        totalTokens: parsed.totalTokens,
+        usageStatus: parsed.usageStatus,
         costUsd,
         costInr,
+        estimatedCostUsd,
         costSource: source,
         costError: costError || null,
+        status,
+        errorCode: errorCode || null,
+        generationId,
         latencyMs,
       })
 
@@ -491,15 +532,18 @@ export class CostTracker {
         reqId: resolvedReqId,
         costUsd,
         costInr,
+        estimatedCostUsd,
         costSource: source,
         costError: costError || null,
-        promptTokens: pTokens,
-        completionTokens: cTokens,
-        totalTokens,
+        promptTokens: parsed.promptTokens,
+        completionTokens: parsed.completionTokens,
+        reasoningTokens: parsed.reasoningTokens,
+        totalTokens: parsed.totalTokens,
+        usageStatus: parsed.usageStatus,
       }
     } catch (err) {
       console.warn(`[CostTracker] Error tracking LLM tokens (non-fatal): ${err.message}`)
-      return { costUsd: 0, costInr: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0 }
+      return { costUsd: null, costInr: null, promptTokens: null, completionTokens: null, totalTokens: null, usageStatus: 'missing' }
     }
   }
 
@@ -534,10 +578,12 @@ export class CostTracker {
       const store = this.als.getStore()
       const explicitRunId = runId || (reqId && !String(reqId).startsWith('span_') ? reqId : null)
       const resolvedReqId = explicitRunId || store?.runId || this.activeRunId || reqId || 'default_run'
-      const finalCostUsd = typeof costUsd === 'number' && costUsd >= 0 ? costUsd : 0
+      // Apify callers pass the run's reported usageTotalUsd when the API
+      // returns it; without it the cost is unknown (null), never a fake 0.
+      const finalCostUsd = typeof costUsd === 'number' && Number.isFinite(costUsd) && costUsd >= 0 ? costUsd : null
 
       const usdToInr = parseFloat(process.env.USD_TO_INR_RATE) || _latestEffectiveRate || this.pricing.usd_to_inr || 94
-      const costInr = finalCostUsd * usdToInr
+      const costInr = finalCostUsd !== null ? finalCostUsd * usdToInr : null
 
       const record = {
         type: 'SCRAPER',
@@ -546,11 +592,14 @@ export class CostTracker {
         model: 'linkedin-jobs-scraper',
         itemsScraped: parseInt(itemsScraped, 10) || 0,
         durationMs: parseInt(durationMs, 10) || 0,
-        promptTokens: 0,
-        completionTokens: 0,
-        totalTokens: 0,
+        promptTokens: null,
+        completionTokens: null,
+        reasoningTokens: null,
+        totalTokens: null,
+        usageStatus: 'missing',
         costUsd: finalCostUsd,
         costInr,
+        source: finalCostUsd !== null ? 'apify_actual' : 'apify_cost_not_returned',
         timestamp: new Date().toISOString(),
       }
 
@@ -562,12 +611,13 @@ export class CostTracker {
         stage: record.stage,
         provider: 'apify',
         model: 'linkedin-jobs-scraper',
-        promptTokens: 0,
-        completionTokens: 0,
-        totalTokens: 0,
+        promptTokens: null,
+        completionTokens: null,
+        totalTokens: null,
+        usageStatus: 'missing',
         costUsd: finalCostUsd,
         costInr,
-        costSource: 'apify_fixed',
+        costSource: finalCostUsd !== null ? 'apify_actual' : 'apify_cost_not_returned',
       })
 
       return {
@@ -594,21 +644,27 @@ export class CostTracker {
 
     let totalPromptTokens = 0
     let totalCompletionTokens = 0
+    let totalReasoningTokens = 0
     let totalTokens = 0
     let totalCostUsd = 0
     let totalCostInr = 0
     let llmCount = 0
     let scraperCount = 0
     let totalItemsScraped = 0
+    let usageMissingCalls = 0
+    let unknownCostCalls = 0
 
     for (const r of records) {
-      totalCostUsd += r.costUsd || 0
-      totalCostInr += r.costInr || 0
+      if (typeof r.costUsd === 'number') totalCostUsd += r.costUsd
+      if (typeof r.costInr === 'number') totalCostInr += r.costInr
+      if (r.usageStatus === 'missing' && r.type === 'LLM') usageMissingCalls++
+      if (r.costUsd === null && r.status !== 'failed') unknownCostCalls++
 
       if (r.type === 'LLM') {
         llmCount++
         totalPromptTokens += r.promptTokens || 0
         totalCompletionTokens += r.completionTokens || 0
+        totalReasoningTokens += r.reasoningTokens || 0
         totalTokens += r.totalTokens || 0
       } else if (r.type === 'SCRAPER') {
         scraperCount++
@@ -623,9 +679,12 @@ export class CostTracker {
       totalItemsScraped,
       totalPromptTokens,
       totalCompletionTokens,
+      totalReasoningTokens,
       totalTokens,
       totalCostUsd,
       totalCostInr,
+      usageMissingCalls,
+      unknownCostCalls,
       records,
     }
   }
@@ -654,12 +713,13 @@ export class CostTracker {
         Stage: r.stage,
         Provider: r.provider,
         Model: r.model.length > 28 ? `${r.model.slice(0, 25)}...` : r.model,
-        'Prompt Tok': r.promptTokens ? r.promptTokens.toLocaleString() : '-',
-        'Compl Tok': r.completionTokens ? r.completionTokens.toLocaleString() : '-',
-        'Total Tok': r.totalTokens ? r.totalTokens.toLocaleString() : '-',
-        'Cost ($)': `$${r.costUsd < 0.00001 && r.costUsd > 0 ? r.costUsd.toExponential(2) : r.costUsd.toFixed(5)}`,
-        'Cost (₹)': `₹${r.costInr.toFixed(3)}`,
-        Source: r.source || 'estimated',
+        'Prompt Tok': r.promptTokens != null ? r.promptTokens.toLocaleString() : 'not returned',
+        'Compl Tok': r.completionTokens != null ? r.completionTokens.toLocaleString() : 'not returned',
+        'Reason Tok': r.reasoningTokens != null ? r.reasoningTokens.toLocaleString() : '-',
+        'Total Tok': r.totalTokens != null ? r.totalTokens.toLocaleString() : 'not returned',
+        'Cost ($)': r.costUsd === null ? 'unknown' : `$${r.costUsd < 0.00001 && r.costUsd > 0 ? r.costUsd.toExponential(2) : r.costUsd.toFixed(5)}`,
+        'Cost (₹)': r.costInr === null ? 'unknown' : `₹${r.costInr.toFixed(3)}`,
+        Source: r.source || 'unknown',
       }))
 
       console.log(`\n================================================================================`)
@@ -674,7 +734,9 @@ export class CostTracker {
         console.log(`   • Total Scraper Runs:    ${summary.totalScraperRuns} (${summary.totalItemsScraped} items scraped)`)
       }
       console.log(`   • Total Prompt Tokens:   ${summary.totalPromptTokens.toLocaleString()}`)
-      console.log(`   • Total Compl Tokens:    ${summary.totalCompletionTokens.toLocaleString()}`)
+      console.log(`   • Total Compl Tokens:    ${summary.totalCompletionTokens.toLocaleString()} (incl. reasoning ${summary.totalReasoningTokens.toLocaleString()})`)
+      if (summary.usageMissingCalls > 0) console.log(`   • Usage NOT returned:    ${summary.usageMissingCalls} call(s) — tokens unknown, not estimated`)
+      if (summary.unknownCostCalls > 0) console.log(`   • Cost unknown:          ${summary.unknownCostCalls} call(s) — total below is a floor`)
       console.log(`   • Combined Tokens:       ${summary.totalTokens.toLocaleString()}`)
       console.log(`   • TOTAL RUN COST (USD):  $${summary.totalCostUsd.toFixed(5)}`)
       console.log(`   • TOTAL RUN COST (INR):  ₹${summary.totalCostInr.toFixed(3)} (Rate: ₹${usdToInr}/$)`)

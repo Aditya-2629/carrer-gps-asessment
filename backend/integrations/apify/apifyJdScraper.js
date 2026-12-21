@@ -317,6 +317,8 @@ export async function runApifyActorScrape(actorId, inputPayload, timeoutMs = 600
         stage: actorId.includes('indeed') ? 'INDEED_FALLBACK_SCRAPE' : 'APIFY_ACTOR_SCRAPE',
         itemsScraped: items?.length || 0,
         durationMs,
+        // Exact charge only if the Apify run object reported it.
+        costUsd: typeof run?.usageTotalUsd === 'number' ? run.usageTotalUsd : null,
       })
     } catch (_) {}
 
@@ -583,6 +585,7 @@ export async function fetchMarketJdCandidates(searchSpec, options = {}) {
         stage: 'FULL_BUCKET_JD_SCRAPE',
         itemsScraped: candidates.length,
         durationMs,
+        costUsd: typeof run?.usageTotalUsd === 'number' ? run.usageTotalUsd : null,
       })
     } catch (_) {}
 

@@ -147,6 +147,24 @@ export class OpenRouterProvider {
             if (genRes.ok) {
               const genJson = await genRes.json().catch(() => ({}))
               const totalCost = genJson?.data?.total_cost
+              // If the completion itself carried no usage, take the token
+              // counts the generation record actually returned (only
+              // fields present in the response are read).
+              if (!data.usage && genJson?.data) {
+                const g = genJson.data
+                const promptTokens = g.tokens_prompt ?? g.native_tokens_prompt
+                const completionTokens = g.tokens_completion ?? g.native_tokens_completion
+                if (promptTokens != null || completionTokens != null) {
+                  data.usage = {
+                    prompt_tokens: promptTokens ?? null,
+                    completion_tokens: completionTokens ?? null,
+                    total_tokens:
+                      promptTokens != null && completionTokens != null
+                        ? Number(promptTokens) + Number(completionTokens)
+                        : null,
+                  }
+                }
+              }
               if (totalCost != null && Number.isFinite(Number(totalCost)) && Number(totalCost) >= 0) {
                 exactCost = Number(totalCost)
                 costSource = 'openrouter_generation_api'
@@ -179,12 +197,15 @@ export class OpenRouterProvider {
           finishReason,
           requestId: data?.id || requestId,
           latencyMs,
-          usage: data.usage || {},
+          usage: data.usage || null,
           costSource,
           costError,
           tokens: {
             prompt: data.usage?.prompt_tokens ?? null,
             completion: data.usage?.completion_tokens ?? null,
+            // Reasoning/thinking tokens: subset of completion, billed as output.
+            reasoning: data.usage?.completion_tokens_details?.reasoning_tokens ?? null,
+            cached: data.usage?.prompt_tokens_details?.cached_tokens ?? null,
             total: data.usage?.total_tokens ?? null,
             cost: exactCost,
           },

@@ -7,6 +7,7 @@ import {
   isModelPermanentlyUnavailable,
 } from '../ai/gateway/geminiModelDiscovery.js'
 import { geminiKeyPool } from './smartKeyPool.js'
+import { costTracker } from './costTracker.js'
 
 /**
  * Collects and deduplicates all available Gemini API keys from environment variables
@@ -368,6 +369,7 @@ export const generateContentWithFallback = async ({
   maxBackoffMs = 3000,
   signal = null,
   requestId = null,
+  costStage = null,
   _clientFactory = null,
   _sleepFn = null,
 }) => {
@@ -550,6 +552,16 @@ export const generateContentWithFallback = async ({
             fallbackOutcome: modelIdx > 0 ? 'fallback_success' : 'success',
           })
 
+          if (costStage) {
+            try {
+              costTracker.trackLlmCall({
+                stage: costStage, provider: 'gemini', model: currentModel,
+                usageMetadata: result?.response?.usageMetadata || result?.usageMetadata || null,
+                latencyMs: durationMs,
+              })
+            } catch (_trackErr) {}
+          }
+
           return {
             text: responseText,
             modelUsed: currentModel,
@@ -566,6 +578,17 @@ export const generateContentWithFallback = async ({
           lastModelError = err
 
           const errMsg = err.message || String(err)
+          if (costStage) {
+            try {
+              costTracker.trackLlmCall({
+                stage: costStage, provider: 'gemini', model: currentModel,
+                status: 'failed',
+                errorCode: classification.status ? `HTTP_${classification.status}` : 'GEMINI_ERROR',
+                costError: errMsg.slice(0, 300),
+                latencyMs: durationMs,
+              })
+            } catch (_trackErr) {}
+          }
           console.warn(`[Gemini] Failed with key index #${keyIdx + 1} on model "${currentModel}" (attempt ${attempt}): ${errMsg}`)
           errors.push(`[${keyDisplay} / ${currentModel} / attempt ${attempt}]: ${errMsg}`)
 
