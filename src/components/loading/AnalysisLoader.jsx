@@ -289,11 +289,9 @@ export default function AnalysisLoader() {
     let pollTimer = null
     let active = true
 
-    const userEmail = formData?.email || formData?.step1?.email || null
 
     let currentJobId = null
 
-    let consecutiveReport404s = 0
     const startPolling = (jobId) => {
       if (jobId) currentJobId = jobId
       if (pollTimer) return
@@ -325,35 +323,26 @@ export default function AnalysisLoader() {
           return
         }
 
-        // 2. Parallel fallback when no active jobId yet: stop after 2 consecutive 404/empty responses
-        if (consecutiveReport404s < 2) {
-          try {
-            const savedReport = await api.getReport({ userId, email: userEmail })
-            if (savedReport && active && !redirectedRef.current) {
-              handleReport(savedReport)
-              if (pollTimer) clearInterval(pollTimer)
-              return
-            }
-            consecutiveReport404s += 1
-          } catch (_e) {
-            consecutiveReport404s += 1
-          }
-        }
+        // NO saved-report fallback: fetching the previous report here made a
+        // stale report pose as the new run's result. Only this job's own
+        // report_ready / done state may complete the loader.
       }, 2500)
     }
 
     // Start polling immediately in parallel with job creation / SSE
     startPolling(null)
 
-    // Immediate check in case report was already generated previously or in background
-    api
-      .getReport({ userId, email: userEmail })
-      .then((existingReport) => {
-        if (existingReport && active && !redirectedRef.current) {
-          handleReport(existingReport)
-        }
-      })
-      .catch(() => {})
+    // (Removed: immediate existing-report check — that served the PREVIOUS
+    // report as if it were this run's fresh result.)
+
+    // Hard timeout: never spin forever. 3 minutes, then honest error + retry.
+    const hardTimeout = setTimeout(() => {
+      if (active && !redirectedRef.current) {
+        setErrorMessage('This is taking longer than expected (over 3 minutes). Your report may still finish in the background — please go back and try again, or check back in a few minutes.')
+        if (pollTimer) clearInterval(pollTimer)
+        sourceRef.current?.close()
+      }
+    }, 3 * 60 * 1000)
 
     // Share exact same in-flight job promise across React.StrictMode double-mounts
     let jobPromise = inflightJobByUser.get(userId)
@@ -408,6 +397,7 @@ export default function AnalysisLoader() {
 
     return () => {
       active = false
+      clearTimeout(hardTimeout)
       if (pollTimer) clearInterval(pollTimer)
       sourceRef.current?.close()
     }

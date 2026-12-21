@@ -28,12 +28,23 @@ import { inFlightFastCatch, triggerFastCatchForBucket, ensurePriorityMarketBucke
 import { resolveMarketBucket } from '../agents/resume/market/marketBucketResolver.js'
 import JobMarketBucket from '../models/JobMarketBucket.js'
 import JobMarketVersion from '../models/JobMarketVersion.js'
+import { recordPipelineOutcome } from '../utils/pipelineEvents.js'
 
 async function redactForRequest(report, userId, isAdmin) {
   if (!report || isAdmin) return report
+  // FAIL-CLOSED: if settings/user lookup errors, assume teaser is ON and the
+  // report is locked. An infra error must never unlock a paid report.
   const [settings, user] = await Promise.all([
-    getGlobalSettings().catch(() => ({ teaserModeEnabled: false })),
-    userId ? User.findById(userId).select('reportUnlocked').lean().catch(() => null) : null,
+    getGlobalSettings().catch((err) => {
+      console.error('[Teaser] Settings lookup failed, failing closed (locked):', err.message)
+      return { teaserModeEnabled: true }
+    }),
+    userId
+      ? User.findById(userId).select('reportUnlocked').lean().catch((err) => {
+          console.error('[Teaser] User lookup failed, failing closed (locked):', err.message)
+          return null
+        })
+      : null,
   ])
   return redactReportForTeaser(report, {
     teaserModeEnabled: Boolean(settings?.teaserModeEnabled),
@@ -87,11 +98,14 @@ router.post('/', async (req, res) => {
     if (!user) return res.status(404).json({ success: false, message: 'User not found.' })
     if (!user.isVerified) return res.status(403).json({ success: false, message: 'Email not verified.' })
 
-    // Reset unlock/delivery flags for every new report run so re-submitted emails start locked in Teaser Mode
+    // Reset unlock/delivery flags for every new report run so re-submitted emails start locked in Teaser Mode.
+    // STALE MASKING FIX: mark any previous report stale the moment a new run
+    // starts, so it can never be served as this run's fresh report. (Kept in
+    // DB for admin/history; reportStale + reportRunId identify it as old.)
     await User.updateOne(
       { _id: userId },
-      { $set: { reportUnlocked: false, unlockedAt: null, deliveredAt: null } }
-    ).catch(() => {})
+      { $set: { reportUnlocked: false, unlockedAt: null, deliveredAt: null, reportStale: true } }
+    )
 
     const job = await ReportJob.create({
       userId,
@@ -183,7 +197,7 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
       }
 
       if (activeCatchPromise) {
-        pushEvent(job, 'market_benchmarking', `Comparing your profile against 90+ live market JDs for ${targetRole}…`, 'market')
+        pushEvent(job, 'market_benchmarking', `Comparing your profile against live market JDs for ${targetRole}…`, 'market')
         await job.save().catch(() => {})
         try {
           // 50s safety timeout so jobs never hang indefinitely
@@ -215,8 +229,12 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
     // Single terminal event WITH the payload — clients close on report_ready,
     // so it must never arrive before the report is attached.
     const cleanReport = JSON.parse(JSON.stringify(aiReport))
+    cleanReport.runId = jobId
     job.aiReport = cleanReport
     job.status = 'done'
+    job.degraded = Boolean(cleanReport.degraded)
+    job.degradedSections = cleanReport.degradedSections || []
+    job.finishedAt = new Date()
     const finalEvent = { at: new Date().toISOString(), stage: 'report_ready', message: 'Report ready.', agent: 'overall', report: cleanReport }
     job.events.push({ at: finalEvent.at, stage: finalEvent.stage, message: finalEvent.message, agent: finalEvent.agent })
     await job.save()
@@ -239,6 +257,12 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
       })
       .catch(() => {})
 
+    await recordPipelineOutcome({
+      runId: jobId, userId, agent: 'report_job', event: 'job_done',
+      status: job.degraded ? 'degraded' : 'success',
+      degradedSections: job.degradedSections,
+      message: job.degraded ? `Job done degraded: ${job.degradedSections.join(', ')}` : 'Job done ok',
+    })
     bus.emit(jobId, finalEvent)
   } catch (err) {
     console.error('[ReportJob] processing failed:', err.message)
@@ -247,10 +271,16 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
       if (job) {
         job.status = 'failed'
         job.error = err.message
+        job.finishedAt = new Date()
         pushEvent(job, 'job_failed', err.message, 'all')
         await job.save()
         bus.emit(jobId, { at: new Date().toISOString(), stage: 'job_failed', message: err.message, agent: 'all' })
       }
+      // Honest failure: old report stays stale-marked, admin gets alerted.
+      await recordPipelineOutcome({
+        runId: jobId, userId, agent: 'report_job', event: 'job_failed', status: 'failed',
+        errorCode: err.code || 'JOB_FAILED', message: err.message,
+      })
     } catch (_e) {
       /* job doc gone — nothing to do */
     }
@@ -270,7 +300,7 @@ export const runJobInBackground = processJob
 // ─── Poll fallback ───────────────────────────────────────────────────────────
 router.get('/:id', async (req, res) => {
   try {
-    const job = await ReportJob.findById(req.params.id).select('status events aiReport error userId').lean()
+    const job = await ReportJob.findById(req.params.id).select('status events aiReport error userId degraded degradedSections createdAt finishedAt').lean()
     if (!job) return res.status(404).json({ success: false, message: 'Job not found.' })
 
     // IDOR protection: only job owner or admin can inspect this job
@@ -278,17 +308,10 @@ router.get('/:id', async (req, res) => {
       return res.status(403).json({ success: false, message: 'Forbidden: You do not have permission to view this report job.' })
     }
 
-    // Fallback: If user already has aiReport saved in MongoDB, treat job as done immediately
-    if (job.status !== 'done' && job.userId) {
-      try {
-        const user = await User.findById(job.userId).select('aiReport').lean()
-        if (user?.aiReport) {
-          job.status = 'done'
-          job.aiReport = user.aiReport
-        }
-      } catch (_e) {}
-    }
-
+    // NO stale fallback: only THIS job's own report counts. A previous
+    // report on the User doc must never make a queued/running/failed job
+    // look done. Run identity is returned so the client can verify freshness.
+    job.runId = String(job._id)
     if (job.aiReport) {
       job.aiReport = await redactForRequest(job.aiReport, job.userId, req.isAdmin)
     }
@@ -314,16 +337,7 @@ router.get('/:id/stream', async (req, res) => {
     return res.status(403).json({ success: false, message: 'Forbidden: You do not have permission to view this report job.' })
   }
 
-  // Fallback: If user already has aiReport saved, recover immediately
-  if (job.status !== 'done' && job.userId) {
-    try {
-      const user = await User.findById(job.userId).select('aiReport').lean()
-      if (user?.aiReport) {
-        job.status = 'done'
-        job.aiReport = user.aiReport
-      }
-    } catch (_e) {}
-  }
+  // NO stale fallback (see poll handler): only this job's report is served.
 
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
