@@ -458,6 +458,16 @@ export const api = {
       throw new Error(err.response?.data?.message || 'Failed to send call request.')
     }
   },
+
+  // POST /api/report/redeem-code — single-use access code unlock (sessionToken required)
+  redeemAccessCode: async ({ code }) => {
+    try {
+      const res = await client.post('/report/redeem-code', { code })
+      return res.data
+    } catch (err) {
+      throw new Error(err.response?.data?.message || 'Invalid access code.')
+    }
+  },
 }
 
 export function normalizeReportData(data) {

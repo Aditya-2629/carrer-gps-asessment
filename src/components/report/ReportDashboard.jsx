@@ -1548,6 +1548,19 @@ function ReportDashboardContent({ sharedReportId = null }) {
         targetRole={targetRole}
         healthScore={healthScore}
         onBookCall={handleBookCall}
+        onUnlocked={(fullReport, accessGrant) => {
+          setTeaserConfig((prev) => ({ ...prev, reportUnlocked: true }))
+          if (fullReport && typeof fullReport === 'object') {
+            setReportData({
+              ...fullReport,
+              reportUnlocked: true,
+              accessGrant: accessGrant || fullReport.accessGrant || null,
+              __teaserRedacted: false,
+            })
+          }
+          setUnlockModalState({ open: false, contextLabel: '' })
+          useAppStore.getState().showToast('Access code applied — your full Career GPS Report is now unlocked!', 'success')
+        }}
       />
     </div>
   )

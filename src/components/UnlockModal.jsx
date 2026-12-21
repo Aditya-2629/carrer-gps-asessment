@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import {
   X,
@@ -8,7 +8,10 @@ import {
   CheckCircle,
   ArrowRight,
   ShieldCheck,
+  Ticket,
+  SpinnerGap,
 } from '@phosphor-icons/react'
+import { api } from '../lib/api'
 import { trackEvent } from '../lib/posthog'
 import { SpotlightCard, MagnetButton, ShimmerButton, ShinyText } from './motion'
 
@@ -25,9 +28,60 @@ export default function UnlockModal({
   targetRole = 'your target role',
   healthScore = 72,
   onBookCall,
+  onUnlocked,
 }) {
   const dialogRef = useRef(null)
   const reduceMotion = useReducedMotion()
+  const [showCodeForm, setShowCodeForm] = useState(false)
+  const [accessCode, setAccessCode] = useState('')
+  const [isRedeeming, setIsRedeeming] = useState(false)
+  const [codeError, setCodeError] = useState('')
+
+  useEffect(() => {
+    if (!isOpen) return
+    setCodeError('')
+    try {
+      const pending = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('pendingAccessCode') : null
+      if (pending) {
+        const clean = String(pending).trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6)
+        if (clean) {
+          setAccessCode(clean)
+          setShowCodeForm(true)
+        }
+      }
+    } catch (_e) {}
+  }, [isOpen])
+
+  const handleApplyCode = async (e) => {
+    e?.preventDefault()
+    const clean = String(accessCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
+    if (clean.length !== 6) {
+      setCodeError('Please enter a valid 6-character access code.')
+      return
+    }
+    setIsRedeeming(true)
+    setCodeError('')
+    try {
+      const res = await api.redeemAccessCode({ code: clean })
+      if (!res?.success || !res?.reportUnlocked) {
+        throw new Error(res?.message || 'Unable to apply access code.')
+      }
+      try {
+        sessionStorage.removeItem('pendingAccessCode')
+      } catch (_e) {}
+      trackEvent('access_code_redeemed', { source: 'unlock_modal', targetRole })
+      setAccessCode('')
+      setShowCodeForm(false)
+      if (typeof onUnlocked === 'function') {
+        onUnlocked(res.report || null, res.accessGrant || null)
+      }
+      dialogRef.current?.close()
+    } catch (err) {
+      setCodeError(err?.message || 'Invalid access code.')
+    } finally {
+      setIsRedeeming(false)
+    }
+  }
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -204,6 +258,71 @@ export default function UnlockModal({
               <WhatsappLogo size={17} weight="fill" />
               <span>Connect on WhatsApp</span>
             </MagnetButton>
+          </div>
+
+          {/* Secondary Access Code Toggle (subtle, keeps Call Booking as primary CTA) */}
+          <div className="pt-1 border-t border-[var(--border-default)]">
+            {!showCodeForm ? (
+              <div className="flex justify-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowCodeForm(true)
+                    setCodeError('')
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] underline underline-offset-2 transition-colors cursor-pointer"
+                >
+                  <Ticket size={14} weight="duotone" />
+                  <span>Have an access code?</span>
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleApplyCode} className="space-y-2 pt-1.5">
+                <label
+                  htmlFor="access-code-input"
+                  className="block text-[11px] font-semibold text-[var(--text-secondary)]"
+                >
+                  Enter your 6-character access code
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="access-code-input"
+                    type="text"
+                    inputMode="text"
+                    autoComplete="off"
+                    maxLength={6}
+                    value={accessCode}
+                    onChange={(e) => {
+                      const next = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6)
+                      setAccessCode(next)
+                      if (codeError) setCodeError('')
+                    }}
+                    placeholder="e.g. AB2CD3"
+                    disabled={isRedeeming}
+                    className="flex-1 min-h-[40px] px-3 rounded-lg bg-[var(--surface-sunken)] border border-[var(--border-default)] focus:border-emerald-500 focus:outline-none text-sm font-mono font-semibold tracking-widest uppercase text-[var(--text-primary)] placeholder:tracking-normal placeholder:font-normal placeholder:text-[var(--text-muted)]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isRedeeming || accessCode.length !== 6}
+                    className="min-h-[40px] px-4 rounded-lg bg-[var(--text-primary)] hover:opacity-90 disabled:opacity-50 text-[var(--surface-base)] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-opacity cursor-pointer disabled:cursor-not-allowed shrink-0"
+                  >
+                    {isRedeeming ? (
+                      <>
+                        <SpinnerGap size={14} className="animate-spin" />
+                        <span>Applying…</span>
+                      </>
+                    ) : (
+                      <span>Apply</span>
+                    )}
+                  </button>
+                </div>
+                {codeError && (
+                  <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
+                    {codeError}
+                  </p>
+                )}
+              </form>
+            )}
           </div>
 
           {/* Trust Footer */}

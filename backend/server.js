@@ -17,6 +17,8 @@ import analyticsRoutes from './routes/analyticsRoutes.js'
 import AppSettings, { getGlobalSettings, DEFAULT_SOCIAL_LINKS_CONFIG, normalizeSocialLinksConfig } from './models/AppSettings.js'
 import User from './models/User.js'
 import { getPublicReportById, getPublicReportPdfById } from './controllers/assessmentController.js'
+import { redeemAccessCode } from './controllers/adminAccessCodeController.js'
+import { userSessionGuard } from './utils/userAuth.js'
 import { initMarketAutoScheduler } from './jobs/marketJd/marketAutoScheduler.js'
 import { syncDbApiKeys } from './ai/gateway/roundRobinKeyManager.js'
 import { apifyKeyPool } from './utils/smartKeyPool.js'
@@ -217,6 +219,9 @@ app.get('/api/settings/public', async (_req, res) => {
     })
   }
 })
+
+// Single-use Access Code / Coupon Unlock (OTP-verified session mandatory)
+app.post('/api/report/redeem-code', userSessionGuard, redeemAccessCode)
 
 // Public Shareable Report Route (zero extra DB storage; reads from existing User/Assessment record)
 app.get('/api/report/:id', getPublicReportById)

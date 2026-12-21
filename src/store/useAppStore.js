@@ -56,6 +56,7 @@ function clearCachedLinkedinAndReportStorage() {
     localStorage.removeItem('craftureResumeReport')
     localStorage.removeItem('crafture_session_token')
     localStorage.removeItem('x-user-token')
+    localStorage.removeItem('pendingAccessCode')
     localStorage.removeItem('craftureResumeReport')
     window.__linkedinScrapeInProgress = null
     window.__linkedinScrapePromise = null
@@ -75,6 +76,7 @@ function purgeLegacyLocalStorage() {
     localStorage.removeItem('craftureResumeReport')
     localStorage.removeItem('crafture_session_token')
     localStorage.removeItem('x-user-token')
+    localStorage.removeItem('pendingAccessCode')
   } catch (_e) {}
 }
 
@@ -437,7 +439,9 @@ const useAppStore = create((set) => ({
         sessionStorage.removeItem(STORAGE_KEYS.FORM_DATA)
         sessionStorage.removeItem(STORAGE_KEYS.IS_VERIFIED)
         sessionStorage.removeItem('crafture_session_token')
+        sessionStorage.removeItem('pendingAccessCode')
         localStorage.removeItem('crafture_session_token')
+        localStorage.removeItem('pendingAccessCode')
         window.__uploadedResumeFile = null
       }
       clearResumeFileFromStorage()

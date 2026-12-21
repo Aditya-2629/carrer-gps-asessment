@@ -85,6 +85,11 @@ import {
   getSkillGapHeatmap,
 } from '../controllers/adminTelemetryController.js'
 import { adminGuard } from '../utils/adminAuth.js'
+import {
+  bulkCreateAccessCodes,
+  listAccessCodes,
+  revokeAccessCode,
+} from '../controllers/adminAccessCodeController.js'
 
 const router = Router()
 
@@ -108,6 +113,11 @@ router.post('/leads/:id/deliver-full', deliverFullReport)
 router.post('/leads/:id/override-bullet', overrideBulletRewrite)
 router.post('/leads/:id/prep-doc/generate', generateLeadPrepDoc)
 router.get('/leads/:id/prep-doc/pdf', downloadLeadPrepDocPdf)
+
+// ── Single-Use Access Codes / Trial Coupon Unlock System ─────────────────────
+router.post('/access-codes/bulk', bulkCreateAccessCodes)
+router.get('/access-codes', listAccessCodes)
+router.patch('/access-codes/:id/revoke', revokeAccessCode)
 
 // ── Global App Settings (50% Teaser Mode & CTAs) ─────────────────────────────
 router.get('/settings', getAppSettings)

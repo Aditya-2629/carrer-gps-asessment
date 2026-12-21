@@ -30,6 +30,21 @@ export default function App() {
     return () => window.removeEventListener('popstate', handleLocationChange)
   }, [])
 
+  // Capture optional ?code=XXXXXX access code into tab-isolated sessionStorage ONLY (never localStorage)
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof sessionStorage === 'undefined') return
+    try {
+      const params = new URLSearchParams(window.location.search)
+      const rawCode = params.get('code')
+      if (rawCode) {
+        const normalized = String(rawCode).trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6)
+        if (normalized) {
+          sessionStorage.setItem('pendingAccessCode', normalized)
+        }
+      }
+    } catch (_e) {}
+  }, [])
+
   // Send initial landing visitor heartbeat & keepalive every 30s
   useEffect(() => {
     const ping = () => {

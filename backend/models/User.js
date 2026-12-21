@@ -29,6 +29,25 @@ const userSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    accessGrant: {
+      source: {
+        type: String,
+        enum: ['coupon', 'call_booked', 'admin', null],
+        default: null,
+      },
+      code: {
+        type: String,
+        default: null,
+      },
+      batchLabel: {
+        type: String,
+        default: null,
+      },
+      grantedAt: {
+        type: Date,
+        default: null,
+      },
+    },
     callBooked: {
       type: Boolean,
       default: false,

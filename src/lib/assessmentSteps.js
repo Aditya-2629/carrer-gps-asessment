@@ -33,7 +33,7 @@ export const EXPERIENCE = {
     chapter: 'Basic Setup',
     kicker: 'INITIAL SETUP',
     title: 'Where do recruiters find you? Enter your LinkedIn profile link.',
-    helper: 'Auto-detected from your resume if present — or paste your linkedin.com/in/username.',
+    helper: 'Optional — adding it unlocks a full recruiter SEO & resume-consistency audit (auto-detected if present on your resume).',
     visual: 'linkedin-signal',
     icon: '🔗',
     reaction: {

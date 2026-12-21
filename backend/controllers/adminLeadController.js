@@ -118,7 +118,7 @@ async function aggregateCostByUserIds(userIds = []) {
 
 const LEAD_USER_SELECT = [
   'email', 'isVerified', 'createdAt', 'resumeName', 'linkedinUrl',
-  'reportUnlocked', 'unlockedAt', 'deliveredAt', 'callBooked', 'callBookedAt',
+  'reportUnlocked', 'unlockedAt', 'deliveredAt', 'callBooked', 'callBookedAt', 'accessGrant',
   'pipelineStage', 'adminNotes', 'followUpDate',
   'totalCostUsd', 'totalCostInr', 'costBreakdown',
   'answers.name', 'answers.phone', 'answers.currentRole', 'answers.targetRole', 'answers.experience',
@@ -304,6 +304,14 @@ export function calculateLeadMetrics(user) {
     reportUnlocked: Boolean(user.reportUnlocked),
     unlockedAt: user.unlockedAt || null,
     deliveredAt: user.deliveredAt || null,
+    accessGrant: user.accessGrant?.source
+      ? {
+          source: user.accessGrant.source,
+          code: user.accessGrant.code || null,
+          batchLabel: user.accessGrant.batchLabel || null,
+          grantedAt: user.accessGrant.grantedAt || null,
+        }
+      : null,
     callBooked: Boolean(user.callBooked || leadStage === 'call_booked' || leadStage === 'scheduled' || user.answers?.callBooked),
     callBookedAt: user.callBookedAt || null,
     followUpDate: user.followUpDate || null,
