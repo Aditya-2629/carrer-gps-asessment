@@ -43,6 +43,35 @@ export function sanitizeFormData(data) {
   return clean
 }
 
+function clearCachedLinkedinAndReportStorage() {
+  if (typeof window === 'undefined') return
+  try {
+    sessionStorage.removeItem(STORAGE_KEYS.REPORT_DATA)
+    sessionStorage.removeItem('craftureFullReport')
+    sessionStorage.removeItem('craftureLinkedinScrape')
+    sessionStorage.removeItem('craftureResumeReport')
+    localStorage.removeItem(STORAGE_KEYS.REPORT_DATA)
+    localStorage.removeItem('craftureFullReport')
+    localStorage.removeItem('craftureLinkedinScrape')
+    localStorage.removeItem('craftureResumeReport')
+    window.__linkedinScrapeInProgress = null
+    window.__linkedinScrapePromise = null
+  } catch (_e) {}
+}
+
+function purgeLegacyLocalStorage() {
+  if (typeof window === 'undefined') return
+  try {
+    localStorage.removeItem(STORAGE_KEYS.REPORT_DATA)
+    localStorage.removeItem(STORAGE_KEYS.FORM_DATA)
+    localStorage.removeItem(STORAGE_KEYS.USER_ID)
+    localStorage.removeItem(STORAGE_KEYS.EMAIL)
+    localStorage.removeItem(STORAGE_KEYS.IS_VERIFIED)
+    localStorage.removeItem('craftureFullReport')
+    localStorage.removeItem('craftureLinkedinScrape')
+  } catch (_e) {}
+}
+
 function loadInitialState() {
   if (typeof window === 'undefined') {
     return {
@@ -54,27 +83,20 @@ function loadInitialState() {
     }
   }
 
+  // Strictly tab-isolated sessionStorage ONLY — never leak stale data from global localStorage
+  purgeLegacyLocalStorage()
+
   let reportData = null
   let userId = null
   let email = ''
   let formData = {}
   let isVerified = false
 
-  // 1. Prioritize tab-isolated sessionStorage (prevents Tab 2 from overwriting Tab 1)
   try {
-    const rawReport = sessionStorage.getItem(STORAGE_KEYS.REPORT_DATA) || localStorage.getItem(STORAGE_KEYS.REPORT_DATA)
-    if (rawReport) {
-      reportData = JSON.parse(rawReport)
-    }
-  } catch (e) {
-    console.warn('[Store] Failed to parse stored reportData:', e)
-  }
-
-  try {
-    userId = sessionStorage.getItem(STORAGE_KEYS.USER_ID) || localStorage.getItem(STORAGE_KEYS.USER_ID) || null
-    email = sessionStorage.getItem(STORAGE_KEYS.EMAIL) || localStorage.getItem(STORAGE_KEYS.EMAIL) || ''
-    isVerified = (sessionStorage.getItem(STORAGE_KEYS.IS_VERIFIED) || localStorage.getItem(STORAGE_KEYS.IS_VERIFIED)) === 'true'
-    const rawForm = sessionStorage.getItem(STORAGE_KEYS.FORM_DATA) || localStorage.getItem(STORAGE_KEYS.FORM_DATA)
+    userId = sessionStorage.getItem(STORAGE_KEYS.USER_ID) || null
+    email = sessionStorage.getItem(STORAGE_KEYS.EMAIL) || ''
+    isVerified = sessionStorage.getItem(STORAGE_KEYS.IS_VERIFIED) === 'true'
+    const rawForm = sessionStorage.getItem(STORAGE_KEYS.FORM_DATA)
     if (rawForm) {
       const parsed = JSON.parse(rawForm)
       delete parsed.resume
@@ -85,6 +107,23 @@ function loadInitialState() {
     console.warn('[Store] Failed to parse stored auth/formData:', e)
   }
 
+  try {
+    const rawReport = sessionStorage.getItem(STORAGE_KEYS.REPORT_DATA)
+    if (rawReport) {
+      const parsedReport = JSON.parse(rawReport)
+      const ownerUserId = parsedReport?._ownerUserId || parsedReport?.userId || null
+      if (ownerUserId && userId && String(ownerUserId) !== String(userId)) {
+        sessionStorage.removeItem(STORAGE_KEYS.REPORT_DATA)
+        sessionStorage.removeItem('craftureFullReport')
+        reportData = null
+      } else {
+        reportData = parsedReport
+      }
+    }
+  } catch (e) {
+    console.warn('[Store] Failed to parse stored reportData:', e)
+  }
+
   return { reportData, userId, email, formData, isVerified }
 }
 
@@ -93,9 +132,29 @@ function persistFormData(data) {
   try {
     const clean = sanitizeFormData(data)
     sessionStorage.setItem(STORAGE_KEYS.FORM_DATA, JSON.stringify(clean))
-    localStorage.setItem(STORAGE_KEYS.FORM_DATA, JSON.stringify(clean))
+    localStorage.removeItem(STORAGE_KEYS.FORM_DATA)
   } catch (e) {
     console.warn('[Store] Failed to persist formData:', e)
+  }
+}
+
+function persistReportData(reportData, ownerUserId = null) {
+  if (typeof window === 'undefined') return
+  try {
+    localStorage.removeItem(STORAGE_KEYS.REPORT_DATA)
+    if (reportData) {
+      const payload =
+        ownerUserId && typeof reportData === 'object'
+          ? { ...reportData, _ownerUserId: String(ownerUserId) }
+          : reportData
+      sessionStorage.setItem(STORAGE_KEYS.REPORT_DATA, JSON.stringify(payload))
+      sessionStorage.setItem('craftureFullReport', JSON.stringify(payload))
+    } else {
+      sessionStorage.removeItem(STORAGE_KEYS.REPORT_DATA)
+      sessionStorage.removeItem('craftureFullReport')
+    }
+  } catch (e) {
+    console.warn('[Store] Failed to persist reportData:', e)
   }
 }
 
@@ -122,15 +181,14 @@ const useAppStore = create((set) => ({
   email: initial.email,
   userId: initial.userId,
   isVerified: initial.isVerified,
-  sessionToken: typeof localStorage !== 'undefined' ? (localStorage.getItem('crafture_session_token') || sessionStorage.getItem('crafture_session_token')) : null,
+  sessionToken: typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('crafture_session_token') : null,
   setSessionToken: (token) => {
     try {
       if (typeof window !== 'undefined') {
+        localStorage.removeItem('crafture_session_token')
         if (token) {
-          localStorage.setItem('crafture_session_token', token)
           sessionStorage.setItem('crafture_session_token', token)
         } else {
-          localStorage.removeItem('crafture_session_token')
           sessionStorage.removeItem('crafture_session_token')
         }
       }
@@ -140,35 +198,45 @@ const useAppStore = create((set) => ({
   setEmail: (email) => {
     try {
       if (typeof window !== 'undefined') {
+        localStorage.removeItem(STORAGE_KEYS.EMAIL)
         if (email) {
           sessionStorage.setItem(STORAGE_KEYS.EMAIL, email)
-          localStorage.setItem(STORAGE_KEYS.EMAIL, email)
         } else {
           sessionStorage.removeItem(STORAGE_KEYS.EMAIL)
-          localStorage.removeItem(STORAGE_KEYS.EMAIL)
         }
       }
     } catch (e) {}
     set({ email })
   },
-  setUserId: (userId) => {
-    try {
-      if (typeof window !== 'undefined') {
-        if (userId) {
-          sessionStorage.setItem(STORAGE_KEYS.USER_ID, userId)
-          sessionStorage.setItem(STORAGE_KEYS.IS_VERIFIED, 'true')
-          localStorage.setItem(STORAGE_KEYS.USER_ID, userId)
-          localStorage.setItem(STORAGE_KEYS.IS_VERIFIED, 'true')
-        } else {
-          sessionStorage.removeItem(STORAGE_KEYS.USER_ID)
-          sessionStorage.removeItem(STORAGE_KEYS.IS_VERIFIED)
+  setUserId: (userId) =>
+    set((state) => {
+      try {
+        if (typeof window !== 'undefined') {
           localStorage.removeItem(STORAGE_KEYS.USER_ID)
           localStorage.removeItem(STORAGE_KEYS.IS_VERIFIED)
+          if (userId) {
+            sessionStorage.setItem(STORAGE_KEYS.USER_ID, userId)
+            sessionStorage.setItem(STORAGE_KEYS.IS_VERIFIED, 'true')
+          } else {
+            sessionStorage.removeItem(STORAGE_KEYS.USER_ID)
+            sessionStorage.removeItem(STORAGE_KEYS.IS_VERIFIED)
+          }
+        }
+      } catch (e) {}
+      const switchingUsers = Boolean(state.userId && userId && String(state.userId) !== String(userId))
+      if (switchingUsers) {
+        clearCachedLinkedinAndReportStorage()
+        const cleanForm = { ...state.formData, linkedin: '', linkedinData: null }
+        persistFormData(cleanForm)
+        return {
+          userId,
+          isVerified: Boolean(userId),
+          reportData: null,
+          formData: cleanForm,
         }
       }
-    } catch (e) {}
-    set({ userId, isVerified: Boolean(userId) })
-  },
+      return { userId, isVerified: Boolean(userId) }
+    }),
 
   // Assessment
   currentStep: 0,
@@ -178,7 +246,6 @@ const useAppStore = create((set) => ({
   setFormData: (key, value) =>
     set((state) => {
       const nextFormData = { ...state.formData, [key]: value }
-      persistFormData(nextFormData)
       const extra = {}
       if (key === 'resume') {
         const rawFile =
@@ -188,17 +255,22 @@ const useAppStore = create((set) => ({
             ? value[0]
             : null
         if (rawFile) {
+          // New resume uploaded: explicitly clear stale linkedin, linkedinData, and reportData
+          nextFormData.linkedin = ''
+          nextFormData.linkedinData = null
+          clearCachedLinkedinAndReportStorage()
+          extra.reportData = null
           extra.resumeFile = rawFile
           if (typeof window !== 'undefined') window.__uploadedResumeFile = rawFile
           saveResumeFileToStorage(rawFile)
         }
       }
+      persistFormData(nextFormData)
       return { formData: nextFormData, ...extra }
     }),
   setBulkFormData: (data) =>
     set((state) => {
       const nextFormData = { ...state.formData, ...data }
-      persistFormData(nextFormData)
       const extra = {}
       if (data.resume) {
         const rawFile =
@@ -208,23 +280,35 @@ const useAppStore = create((set) => ({
             ? data.resume[0]
             : null
         if (rawFile) {
+          if (!('linkedin' in data)) nextFormData.linkedin = ''
+          if (!('linkedinData' in data)) nextFormData.linkedinData = null
+          clearCachedLinkedinAndReportStorage()
+          extra.reportData = null
           extra.resumeFile = rawFile
           if (typeof window !== 'undefined') window.__uploadedResumeFile = rawFile
           saveResumeFileToStorage(rawFile)
         }
       }
+      persistFormData(nextFormData)
       return { formData: nextFormData, ...extra }
     }),
 
-  // Raw resume File in memory (never sanitized or cleared by localStorage JSON serialization)
+  // Raw resume File in memory (never sanitized or cleared by sessionStorage JSON serialization)
   resumeFile: null,
-  setResumeFile: (resumeFile) => {
-    if (resumeFile instanceof File) {
-      if (typeof window !== 'undefined') window.__uploadedResumeFile = resumeFile
-      saveResumeFileToStorage(resumeFile)
-    }
-    set({ resumeFile })
-  },
+  setResumeFile: (resumeFile) =>
+    set((state) => {
+      if (resumeFile instanceof File) {
+        if (typeof window !== 'undefined') window.__uploadedResumeFile = resumeFile
+        saveResumeFileToStorage(resumeFile)
+        if (state.resumeFile && state.resumeFile !== resumeFile) {
+          clearCachedLinkedinAndReportStorage()
+          const cleanForm = { ...state.formData, linkedin: '', linkedinData: null }
+          persistFormData(cleanForm)
+          return { resumeFile, formData: cleanForm, reportData: null }
+        }
+      }
+      return { resumeFile }
+    }),
 
   // Background Resume Agent Analysis state: { status: 'idle' | 'analyzing' | 'completed' | 'error', data: null, error: null, filename: null }
   resumeAnalysis: { status: 'idle', data: null, error: null, filename: null },
@@ -235,24 +319,11 @@ const useAppStore = create((set) => ({
 
   // Report
   reportData: initial.reportData,
-  setReportData: (reportData) => {
-    try {
-      if (typeof window !== 'undefined') {
-        if (reportData) {
-          sessionStorage.setItem(STORAGE_KEYS.REPORT_DATA, JSON.stringify(reportData))
-          sessionStorage.setItem('craftureFullReport', JSON.stringify(reportData))
-          localStorage.setItem(STORAGE_KEYS.REPORT_DATA, JSON.stringify(reportData))
-        } else {
-          sessionStorage.removeItem(STORAGE_KEYS.REPORT_DATA)
-          sessionStorage.removeItem('craftureFullReport')
-          localStorage.removeItem(STORAGE_KEYS.REPORT_DATA)
-        }
-      }
-    } catch (e) {
-      console.warn('[Store] Failed to persist reportData:', e)
-    }
-    set({ reportData })
-  },
+  setReportData: (reportData) =>
+    set((state) => {
+      persistReportData(reportData, state.userId)
+      return { reportData }
+    }),
 
   // Layer C: Update confirmed bullet rewrite across issues, bulletUpgrades, and bulletAudit
   updateConfirmedBulletRewrite: (
@@ -313,15 +384,7 @@ const useAppStore = create((set) => ({
       if (Array.isArray(reportData.bulletRewrites)) reportData.bulletRewrites.forEach(updateItem)
       if (Array.isArray(reportData.bullet_rewrites)) reportData.bullet_rewrites.forEach(updateItem)
 
-      try {
-        if (typeof window !== 'undefined') {
-          sessionStorage.setItem(STORAGE_KEYS.REPORT_DATA, JSON.stringify(reportData))
-          sessionStorage.setItem('craftureFullReport', JSON.stringify(reportData))
-          localStorage.setItem(STORAGE_KEYS.REPORT_DATA, JSON.stringify(reportData))
-        }
-      } catch (e) {
-        console.warn('[Store] Failed to persist updated bullet rewrite:', e)
-      }
+      persistReportData(reportData, state.userId)
 
       return { reportData }
     }),
@@ -356,17 +419,19 @@ const useAppStore = create((set) => ({
   devOtp: '',
   setDevOtp: (devOtp) => set({ devOtp }),
 
-  // Reset
+  // Reset / Start New Assessment (clears all transient LinkedIn, report, and form state)
   reset: () => {
     try {
       if (typeof window !== 'undefined') {
-        localStorage.removeItem(STORAGE_KEYS.REPORT_DATA)
-        localStorage.removeItem(STORAGE_KEYS.USER_ID)
-        localStorage.removeItem(STORAGE_KEYS.EMAIL)
-        localStorage.removeItem(STORAGE_KEYS.FORM_DATA)
-        localStorage.removeItem(STORAGE_KEYS.IS_VERIFIED)
-        localStorage.removeItem('crafture_session_token')
+        clearCachedLinkedinAndReportStorage()
+        purgeLegacyLocalStorage()
+        sessionStorage.removeItem(STORAGE_KEYS.REPORT_DATA)
+        sessionStorage.removeItem(STORAGE_KEYS.USER_ID)
+        sessionStorage.removeItem(STORAGE_KEYS.EMAIL)
+        sessionStorage.removeItem(STORAGE_KEYS.FORM_DATA)
+        sessionStorage.removeItem(STORAGE_KEYS.IS_VERIFIED)
         sessionStorage.removeItem('crafture_session_token')
+        localStorage.removeItem('crafture_session_token')
         window.__uploadedResumeFile = null
       }
       clearResumeFileFromStorage()
@@ -380,13 +445,14 @@ const useAppStore = create((set) => ({
       sessionToken: null,
       currentStep: 0,
       direction: 1,
-      formData: {},
+      formData: { linkedin: '', linkedinData: null },
       reportData: null,
       resumeFile: null,
       resumeAnalysis: { status: 'idle', data: null, error: null, filename: null },
       toast: null,
     })
   },
+  startNewAssessment: () => useAppStore.getState().reset(),
 }))
 
 export const showToast = (message, type = 'info') => {

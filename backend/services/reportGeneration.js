@@ -14,7 +14,11 @@ import JobMarketBucket from '../models/JobMarketBucket.js'
 import { getMarketDataForBucket, ensurePriorityMarketBucket } from '../agents/resume/market/marketJdRetriever.js'
 import { computeKeywordAlignment, findSameRoleSiblingMarketVersion, resolveMarketProfileForKeywords } from '../agents/resume/market/keywordAlignment.js'
 import { resolveMarketBucket } from '../agents/resume/market/marketBucketResolver.js'
-import { scrapeLinkedInProfile } from '../utils/apifyLinkedInScraper.js'
+import {
+  scrapeLinkedInProfile,
+  isLinkedinProfileMatchingUrl,
+  makeUnavailableLinkedinAgent,
+} from '../utils/apifyLinkedInScraper.js'
 import { buildRAGContext } from '../utils/ragEngine.js'
 import { calculateRecruiterSeoScore } from '../agents/linkedin/linkedinAgent.js'
 import { buildDeterministicOptimizations } from '../agents/linkedin/linkedinSynthesis.js'
@@ -1156,29 +1160,52 @@ export async function generateReportBundle(params = {}, options = {}) {
     industryVertical: resolvedIndustryVertical,
   })
 
-  // Resolve LinkedIn data & concurrent scraping
-  const effectiveLinkedinUrl = (
-    params.linkedinUrl ||
-    answers.linkedin ||
-    answers.linkedinUrl ||
-    answers['linkedin-url'] ||
-    user?.linkedinUrl ||
+  // Resolve LinkedIn data & concurrent scraping strictly scoped to THIS run's submitted URL
+  const effectiveLinkedinUrl = String(
+    params.linkedinUrl ??
+    answers.linkedin ??
+    answers.linkedinUrl ??
+    answers['linkedin-url'] ??
+    user?.linkedinUrl ??
     ''
   ).trim()
-  const precomputedLinkedinData = params.liveLinkedinData || params.linkedinData || params.precomputedLinkedinData || user?.linkedinData || null
-  const shouldScrapeLinkedin = Boolean(effectiveLinkedinUrl && user && !user.linkedinData && !precomputedLinkedinData)
 
-  let liveLinkedinData = precomputedLinkedinData
+  let liveLinkedinData = null
   let liveLinkedinPosts = null
+  let linkedinUnavailableReason = effectiveLinkedinUrl ? null : 'not_provided'
 
-  if (shouldScrapeLinkedin) {
-    try {
-      const scrapedProfile = await scrapeLinkedInProfile(effectiveLinkedinUrl).catch((err) => {
-        console.warn('[ReportGen] LinkedIn profile scrape non-fatal fallback:', err.message)
-        return null
-      })
-      if (scrapedProfile) liveLinkedinData = scrapedProfile
-    } catch (_sErr) {}
+  if (effectiveLinkedinUrl) {
+    const precomputedCandidate = params.liveLinkedinData || params.linkedinData || params.precomputedLinkedinData || null
+    const storedCandidate = user?.linkedinData || null
+
+    if (precomputedCandidate && isLinkedinProfileMatchingUrl(precomputedCandidate, effectiveLinkedinUrl)) {
+      liveLinkedinData = precomputedCandidate
+    } else if (storedCandidate && isLinkedinProfileMatchingUrl(storedCandidate, effectiveLinkedinUrl)) {
+      liveLinkedinData = storedCandidate
+    } else {
+      if (precomputedCandidate) {
+        console.warn(`[ReportGen] Discarded mismatched precomputed linkedinData for "${effectiveLinkedinUrl}"`)
+      }
+      if (storedCandidate) {
+        console.warn(`[ReportGen] Discarded mismatched stored user.linkedinData for "${effectiveLinkedinUrl}"`)
+      }
+      try {
+        const scrapedProfile = await scrapeLinkedInProfile(effectiveLinkedinUrl).catch((err) => {
+          console.warn('[ReportGen] LinkedIn profile scrape non-fatal fallback:', err.message)
+          return null
+        })
+        if (scrapedProfile && isLinkedinProfileMatchingUrl(scrapedProfile, effectiveLinkedinUrl)) {
+          liveLinkedinData = scrapedProfile
+        } else {
+          if (scrapedProfile) {
+            console.warn(`[ReportGen] Discarded scraped LinkedIn profile due to URL mismatch for "${effectiveLinkedinUrl}"`)
+          }
+          linkedinUnavailableReason = 'scrape_failed'
+        }
+      } catch (_sErr) {
+        linkedinUnavailableReason = 'scrape_failed'
+      }
+    }
   }
 
   if (typeof params.onProgress === 'function') {
@@ -1577,14 +1604,25 @@ export async function generateReportBundle(params = {}, options = {}) {
     }
   }
 
-  if (liveLinkedinData || user?.linkedinData) {
-    report.linkedin_json = liveLinkedinData || user?.linkedinData
-  }
-  if (liveLinkedinPosts || user?.linkedinActivityData) {
-    report.linkedin_activity_data = liveLinkedinPosts || user?.linkedinActivityData
-  }
-  if (user?.linkedin_agent || user?.linkedinAgent || params.linkedinAgent) {
-    report.linkedin_agent = user?.linkedin_agent || user?.linkedinAgent || params.linkedinAgent
+  if (!effectiveLinkedinUrl) {
+    const unavailable = makeUnavailableLinkedinAgent('not_provided', null)
+    report.linkedin_json = null
+    report.linkedin_agent = unavailable
+  } else if (!liveLinkedinData || !isLinkedinProfileMatchingUrl(liveLinkedinData, effectiveLinkedinUrl)) {
+    const unavailable = makeUnavailableLinkedinAgent('scrape_failed', effectiveLinkedinUrl)
+    report.linkedin_json = null
+    report.linkedin_agent = unavailable
+  } else {
+    report.linkedin_json = liveLinkedinData
+    if (liveLinkedinPosts || user?.linkedinActivityData) {
+      report.linkedin_activity_data = liveLinkedinPosts || user?.linkedinActivityData
+    }
+    const candidateAgent = user?.linkedin_agent || user?.linkedinAgent || params.linkedinAgent || null
+    if (candidateAgent && candidateAgent.dataAvailable === true && !candidateAgent.inferredFromResume) {
+      report.linkedin_agent = { ...candidateAgent, url: effectiveLinkedinUrl }
+    } else {
+      report.linkedin_agent = makeUnavailableLinkedinAgent(linkedinUnavailableReason || 'scrape_failed', effectiveLinkedinUrl)
+    }
   }
 
   if (targetRole && (!report.target_role || !isConcreteRole(report.target_role))) {
@@ -1622,7 +1660,10 @@ export async function generateReportBundle(params = {}, options = {}) {
     ? Math.min(18, Math.max(0, Math.round((resumeScore100 / 100) * 25)))
     : Math.max(0, Math.min(25, Math.round((resumeScore100 / 100) * 25)))
 
-  const liScore100 = Number(report.linkedin_agent?.score ?? 68)
+  const hasLinkedinData = Boolean(report.linkedin_agent?.dataAvailable)
+  const liScore100 = hasLinkedinData && typeof report.linkedin_agent?.score === 'number'
+    ? report.linkedin_agent.score
+    : 0
   const linkedin25 = Math.max(0, Math.min(25, Math.round((liScore100 / 100) * 25)))
 
   const appsCount = Number(funnelStages?.applications90d ?? funnelStages?.applications_count ?? 0)
@@ -1695,8 +1736,22 @@ export async function generateReportBundle(params = {}, options = {}) {
     } = report
     user.aiReport = persistedReport
     user.careerScore = report.career_health_score
-    if (liveLinkedinData && !user.linkedinData) user.linkedinData = liveLinkedinData
-    if (liveLinkedinPosts && !user.linkedinActivityData) user.linkedinActivityData = liveLinkedinPosts
+    if (!effectiveLinkedinUrl) {
+      user.linkedinUrl = null
+      user.linkedinData = null
+      user.linkedinProfile = null
+      user.linkedin_agent = report.linkedin_agent
+      user.linkedinAgent = report.linkedin_agent
+    } else if (liveLinkedinData && isLinkedinProfileMatchingUrl(liveLinkedinData, effectiveLinkedinUrl)) {
+      user.linkedinData = liveLinkedinData
+      user.linkedinProfile = liveLinkedinData
+      if (liveLinkedinPosts && !user.linkedinActivityData) user.linkedinActivityData = liveLinkedinPosts
+    } else {
+      user.linkedinData = null
+      user.linkedinProfile = null
+      user.linkedin_agent = report.linkedin_agent
+      user.linkedinAgent = report.linkedin_agent
+    }
     try {
       await user.save()
     } catch (_saveErr) {}

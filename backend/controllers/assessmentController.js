@@ -4,7 +4,12 @@ import VisitorSession from '../models/VisitorSession.js'
 import { getGlobalSettings, normalizeSocialLinksConfig } from '../models/AppSettings.js'
 import getGeminiPrompt from '../utils/geminiPrompt.js'
 import { sendAdminReportEmail, sendBookCallNotification, sendCandidatePreviewEmail } from '../utils/adminEmails.js'
-import { scrapeLinkedInProfile } from '../utils/apifyLinkedInScraper.js'
+import {
+  scrapeLinkedInProfile,
+  normalizeLinkedinSlug,
+  isLinkedinProfileMatchingUrl,
+  makeUnavailableLinkedinAgent,
+} from '../utils/apifyLinkedInScraper.js'
 import { resolveMarketBucket, mapYearsToBucket, normalizeRoleTaxonomy } from '../agents/resume/market/marketBucketResolver.js'
 import { getMarketDataForBucket, triggerFastCatchForBucket, inFlightFastCatch, ensurePriorityMarketBucket } from '../agents/resume/market/marketJdRetriever.js'
 import JobMarketBucket from '../models/JobMarketBucket.js'
@@ -440,19 +445,67 @@ export const saveAnswers = async (req, res) => {
       user.attribution = { source: 'direct', medium: '', campaign: '', referrer: '' }
     }
 
-    // Check if linkedinData was already pre-scraped from Step 11 (strip bloated raw Apify fields)
-    if (answers.linkedinData) {
+    // 1. Determine LinkedIn URL strictly submitted in THIS run's answers
+    let extractedLinkedinUrl = null
+    const explicitUrlCandidates = [answers.linkedin, answers.linkedinUrl, answers['linkedin-url']]
+    for (const candidate of explicitUrlCandidates) {
+      if (typeof candidate === 'string' && candidate.includes('linkedin.com/in/')) {
+        extractedLinkedinUrl = candidate.trim()
+        break
+      }
+    }
+    if (!extractedLinkedinUrl) {
+      for (const [, val] of Object.entries(answers)) {
+        if (typeof val === 'string' && val.includes('linkedin.com/in/')) {
+          extractedLinkedinUrl = val.trim()
+          break
+        }
+      }
+    }
+
+    const previousSlug =
+      normalizeLinkedinSlug(user.linkedinUrl) ||
+      normalizeLinkedinSlug(user.linkedinData?.url || user.linkedinData?.profileUrl || user.linkedinData?.linkedinUrl)
+    const submittedSlug = normalizeLinkedinSlug(extractedLinkedinUrl)
+    const hasDifferentLinkedinUrl = Boolean(previousSlug && (!submittedSlug || previousSlug !== submittedSlug))
+
+    // Explicitly clear previous LinkedIn fields on new resume upload without a fresh URL,
+    // when no LinkedIn URL was provided for this run, or when the submitted URL changed.
+    if (!extractedLinkedinUrl || hasDifferentLinkedinUrl) {
+      user.linkedinData = null
+      user.linkedinProfile = null
+      user.linkedinActivityData = null
+      user.linkedinActivitySignals = null
+      user.linkedin_agent = null
+      user.linkedinAgent = null
+      if (!extractedLinkedinUrl) {
+        user.linkedinUrl = null
+      }
+    }
+
+    // Check if linkedinData was already pre-scraped from Step 11 (only accept if URL matches!)
+    if (answers.linkedinData && extractedLinkedinUrl) {
       try {
         const parsedLi = typeof answers.linkedinData === 'string'
           ? JSON.parse(answers.linkedinData)
           : answers.linkedinData
-        user.linkedinData = compactLinkedinData(parsedLi)
+        if (isLinkedinProfileMatchingUrl(parsedLi, extractedLinkedinUrl)) {
+          user.linkedinData = compactLinkedinData({ ...parsedLi, url: parsedLi.url || parsedLi.profileUrl || parsedLi.linkedinUrl || extractedLinkedinUrl })
+        } else {
+          console.warn(`[AssessmentController] Discarded mismatched pre-scraped linkedinData (expected slug: "${submittedSlug}")`)
+          user.linkedinData = null
+          user.linkedinProfile = null
+        }
       } catch (_e) {
         user.linkedinData = null
+        user.linkedinProfile = null
       }
+    } else if (answers.linkedinData && !extractedLinkedinUrl) {
+      user.linkedinData = null
+      user.linkedinProfile = null
     }
 
-    if (answers.linkedinActivityData) {
+    if (extractedLinkedinUrl && answers.linkedinActivityData) {
       try {
         user.linkedinActivityData = typeof answers.linkedinActivityData === 'string'
           ? JSON.parse(answers.linkedinActivityData)
@@ -462,7 +515,7 @@ export const saveAnswers = async (req, res) => {
       }
     }
 
-    if (answers.linkedinActivitySignals) {
+    if (extractedLinkedinUrl && answers.linkedinActivitySignals) {
       try {
         user.linkedinActivitySignals = typeof answers.linkedinActivitySignals === 'string'
           ? JSON.parse(answers.linkedinActivitySignals)
@@ -473,7 +526,7 @@ export const saveAnswers = async (req, res) => {
     }
 
     const assessmentResults = req.body?.assessmentResults || answers?.assessmentResults || null
-    if (assessmentResults) {
+    if (extractedLinkedinUrl && assessmentResults) {
       if (assessmentResults.linkedinActivityData) {
         user.linkedinActivityData = assessmentResults.linkedinActivityData
       }
@@ -486,6 +539,15 @@ export const saveAnswers = async (req, res) => {
     if (req.file) {
       user.resumeData = null
       user.resumeName = req.file.originalname
+      if (!extractedLinkedinUrl) {
+        user.linkedinUrl = null
+        user.linkedinData = null
+        user.linkedinProfile = null
+        user.linkedinActivityData = null
+        user.linkedinActivitySignals = null
+        user.linkedin_agent = null
+        user.linkedinAgent = null
+      }
       if (isR2Configured()) {
         const r2Key = `resumes/${user._id}/${Date.now()}_${req.file.originalname.replace(/[^\w.\-]/g, '_')}`
         uploadToR2(r2Key, req.file.buffer, req.file.mimetype).then((r2Res) => {
@@ -593,20 +655,18 @@ export const saveAnswers = async (req, res) => {
       }
     }
 
-    // 2. Detect LinkedIn URL in submitted answers and perform concurrent scraping with verified resumeContext
-    let extractedLinkedinUrl = null
-    for (const [key, val] of Object.entries(answers)) {
-      if (typeof val === 'string' && val.includes('linkedin.com/in/')) {
-        extractedLinkedinUrl = val.trim()
-        break
-      }
-    }
-
+    // 2. Scrape LinkedIn profile strictly for the URL submitted in THIS run (verify slug match)
     if (extractedLinkedinUrl) {
       user.linkedinUrl = extractedLinkedinUrl
-      // Profile scraping if not already present (non-fatal, never reject saveAnswers with 400)
-      const needsProfile = !user.linkedinData
 
+      // Double-check any retained user.linkedinData matches the submitted URL
+      if (user.linkedinData && !isLinkedinProfileMatchingUrl(user.linkedinData, extractedLinkedinUrl)) {
+        console.warn(`[AssessmentController] Discarding stale user.linkedinData (does not match submitted "${extractedLinkedinUrl}")`)
+        user.linkedinData = null
+        user.linkedinProfile = null
+      }
+
+      const needsProfile = !user.linkedinData
       if (needsProfile) {
         try {
           console.log(`[AssessmentController] Starting live LinkedIn profile scrape for ${extractedLinkedinUrl}...`)
@@ -614,19 +674,45 @@ export const saveAnswers = async (req, res) => {
             console.warn('[AssessmentController] scrapeLinkedInProfile error:', err.message)
             return null
           })
-          if (scrapedProfile) {
-            user.linkedinData = scrapedProfile
+          if (scrapedProfile && isLinkedinProfileMatchingUrl(scrapedProfile, extractedLinkedinUrl)) {
+            user.linkedinData = compactLinkedinData({
+              ...scrapedProfile,
+              url: scrapedProfile.url || scrapedProfile.profileUrl || scrapedProfile.linkedinUrl || extractedLinkedinUrl,
+            })
+            user.linkedinProfile = user.linkedinData
+          } else {
+            if (scrapedProfile) {
+              console.warn(`[AssessmentController] Discarding scraped LinkedIn profile due to URL mismatch for "${extractedLinkedinUrl}"`)
+            }
+            user.linkedinData = null
+            user.linkedinProfile = null
           }
         } catch (scrapeErr) {
           console.warn('[AssessmentController] Live Apify LinkedIn scraping non-fatal error:', scrapeErr.message)
+          user.linkedinData = null
+          user.linkedinProfile = null
         }
+      } else {
+        user.linkedinProfile = user.linkedinData
       }
     }
 
-    // 3. Re-run LinkedIn synthesis with fresh resumeContext after resume parsing completes.
-    // Do NOT reuse a pre-assessment linkedin_agent result that ran before the resume existed.
-    // Reuse already-scraped Apify linkedinData & linkedinActivityData (0 extra Apify calls).
-    if (user.resumeJson && (user.linkedinData || user.linkedinUrl)) {
+    // 3. Re-run LinkedIn synthesis ONLY when verified matching LinkedIn data is available.
+    // Strictly enforce dataAvailable=false with reason 'not_provided' | 'scrape_failed' otherwise.
+    if (!extractedLinkedinUrl) {
+      const unavailable = makeUnavailableLinkedinAgent('not_provided', null)
+      user.linkedinUrl = null
+      user.linkedinData = null
+      user.linkedinProfile = null
+      user.linkedin_agent = unavailable
+      user.linkedinAgent = unavailable
+    } else if (!user.linkedinData || !isLinkedinProfileMatchingUrl(user.linkedinData, extractedLinkedinUrl)) {
+      const unavailable = makeUnavailableLinkedinAgent('scrape_failed', extractedLinkedinUrl)
+      user.linkedinData = null
+      user.linkedinProfile = null
+      user.linkedin_agent = unavailable
+      user.linkedinAgent = unavailable
+    } else if (user.resumeJson) {
       try {
         console.log('[AssessmentController] Running fresh LinkedIn synthesis with parsed resumeContext...')
         const targetRole = answers.targetRole || answers.role || user.resumeJson?.candidate?.targetRole || user.resumeJson?.targetRole || 'Professional'
@@ -657,13 +743,25 @@ export const saveAnswers = async (req, res) => {
           runLlm: true,
         })
 
-        if (freshLinkedInEval) {
+        if (freshLinkedInEval && freshLinkedInEval.dataAvailable && !freshLinkedInEval.inferredFromResume) {
+          freshLinkedInEval.url = extractedLinkedinUrl
           user.linkedin_agent = freshLinkedInEval
           user.linkedinAgent = freshLinkedInEval
+        } else {
+          const unavailable = makeUnavailableLinkedinAgent('scrape_failed', extractedLinkedinUrl)
+          user.linkedin_agent = unavailable
+          user.linkedinAgent = unavailable
         }
       } catch (liErr) {
         console.warn('[AssessmentController] Non-fatal evaluateLinkedIn synthesis error with fresh resumeContext:', liErr.message)
+        const unavailable = makeUnavailableLinkedinAgent('scrape_failed', extractedLinkedinUrl)
+        user.linkedin_agent = unavailable
+        user.linkedinAgent = unavailable
       }
+    } else {
+      const unavailable = makeUnavailableLinkedinAgent('scrape_failed', extractedLinkedinUrl)
+      user.linkedin_agent = unavailable
+      user.linkedinAgent = unavailable
     }
 
     user.reportUnlocked = false
@@ -741,10 +839,40 @@ export const generateReport = async (req, res) => {
       const reportStartTime = Date.now()
       console.log(`[AssessmentController] Starting Single-Pass High-Speed Report Generation for user ${userId}...`)
 
-      // Reset unlock/delivery flags for every new report run
+      // Reset unlock/delivery flags for every new report run and clear stale LinkedIn cache on missing/mismatched URL
+      const existingUser = await User.findById(userId)
+        .select('linkedinUrl linkedinData linkedinProfile answers')
+        .lean()
+        .catch(() => null)
+      const submittedLiUrl = String(
+        req.body?.linkedinUrl ??
+        existingUser?.answers?.linkedin ??
+        existingUser?.answers?.linkedinUrl ??
+        existingUser?.answers?.['linkedin-url'] ??
+        ''
+      ).trim()
+      const userResetFields = { reportUnlocked: false, unlockedAt: null, deliveredAt: null }
+      if (!submittedLiUrl) {
+        const unavailable = makeUnavailableLinkedinAgent('not_provided', null)
+        userResetFields.linkedinUrl = null
+        userResetFields.linkedinData = null
+        userResetFields.linkedinProfile = null
+        userResetFields.linkedinActivityData = null
+        userResetFields.linkedinActivitySignals = null
+        userResetFields.linkedin_agent = unavailable
+        userResetFields.linkedinAgent = unavailable
+      } else if (
+        existingUser?.linkedinData &&
+        !isLinkedinProfileMatchingUrl(existingUser.linkedinData, submittedLiUrl)
+      ) {
+        userResetFields.linkedinData = null
+        userResetFields.linkedinProfile = null
+        userResetFields.linkedin_agent = makeUnavailableLinkedinAgent('scrape_failed', submittedLiUrl)
+        userResetFields.linkedinAgent = userResetFields.linkedin_agent
+      }
       await User.updateOne(
         { _id: userId },
-        { $set: { reportUnlocked: false, unlockedAt: null, deliveredAt: null } }
+        { $set: userResetFields }
       ).catch(() => {})
 
       // Phase 4: Single-Pass High-Speed Report Generation (<8s target)

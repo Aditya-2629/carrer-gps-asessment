@@ -209,16 +209,39 @@ function isValidSkill(skill) {
   return true
 }
 
-function LiveScrapedProfileSnapshot({ profileData, activitySignals }) {
-  const [isBioExpanded, setIsBioExpanded] = useState(false)
-  if (!profileData || typeof profileData !== 'object') return null
+function extractLinkedinSlug(url) {
+  if (!url || typeof url !== 'string') return ''
+  const match = url.trim().match(/linkedin\.com\/in\/([^/?#]+)/i)
+  if (!match || !match[1]) return ''
+  try {
+    return decodeURIComponent(match[1]).toLowerCase().replace(/\/+$/, '').trim()
+  } catch {
+    return match[1].toLowerCase().replace(/\/+$/, '').trim()
+  }
+}
 
-  const fullName =
+function isMeaningfulLinkedinValue(val) {
+  if (val === null || val === undefined) return false
+  const str = String(val).trim()
+  if (!str) return false
+  return !/^(n\/a|not specified|none|unknown|null|undefined)$/i.test(str)
+}
+
+function LiveScrapedProfileSnapshot({ profileData, activitySignals, isVerifiedProfile = false }) {
+  const [isBioExpanded, setIsBioExpanded] = useState(false)
+  if (!profileData || typeof profileData !== 'object' || profileData.inferredFromResume) return null
+
+  const rawFullName =
     profileData.fullName ||
     profileData.name ||
     [profileData.firstName, profileData.lastName].filter(Boolean).join(' ') ||
-    'LinkedIn Member'
-  const headline = (profileData.headline || '').trim()
+    ''
+  const hasFullName = isMeaningfulLinkedinValue(rawFullName) && !/^linkedin member$/i.test(rawFullName.trim())
+  const fullName = hasFullName ? rawFullName.trim() : ''
+
+  const rawHeadline = (profileData.headline || '').trim()
+  const headline = isMeaningfulLinkedinValue(rawHeadline) ? rawHeadline : ''
+
   const pictureUrl =
     profileData.pictureUrl ||
     profileData.profilePic ||
@@ -229,20 +252,43 @@ function LiveScrapedProfileSnapshot({ profileData, activitySignals }) {
     profileData.displayPictureUrl ||
     profileData.img ||
     ''
-  const url = profileData.url || profileData.linkedinUrl || ''
-  const connections = profileData.connectionsCount || profileData.connections || '500+'
-  const location = typeof profileData.location === 'string'
-    ? profileData.location
-    : (profileData.location?.name || profileData.location?.text || 'Not Specified')
-  const experiencesCount = (profileData.experiences || profileData.positions || []).length
-  const about = (profileData.about || profileData.summary || '').trim()
+  const url = (profileData.url || profileData.profileUrl || profileData.linkedinUrl || '').trim()
 
-  const initials = fullName
+  const rawConnections = profileData.connectionsCount ?? profileData.connections
+  const connections = isMeaningfulLinkedinValue(rawConnections) ? String(rawConnections).trim() : ''
+
+  const rawLocation = typeof profileData.location === 'string'
+    ? profileData.location
+    : (profileData.location?.name || profileData.location?.text || '')
+  const location = isMeaningfulLinkedinValue(rawLocation) ? rawLocation.trim() : ''
+
+  const experiencesList = Array.isArray(profileData.experiences)
+    ? profileData.experiences
+    : (Array.isArray(profileData.positions) ? profileData.positions : [])
+  const experiencesCount = experiencesList.length
+
+  const rawFollowers = profileData.followersCount ?? profileData.followers
+  const followers = isMeaningfulLinkedinValue(rawFollowers) ? String(rawFollowers).trim() : ''
+
+  const rawAbout = (profileData.about || profileData.summary || '').trim()
+  const about = isMeaningfulLinkedinValue(rawAbout) ? rawAbout : ''
+
+  if (!fullName && !headline && !about && experiencesCount === 0) return null
+
+  const displayName = fullName || 'LinkedIn Profile'
+  const initials = displayName
     .split(/\s+/)
     .slice(0, 2)
     .map((p) => p[0])
     .join('')
     .toUpperCase() || 'LI'
+
+  const statTiles = [
+    connections ? { key: 'connections', label: 'Connections', value: connections, icon: Users } : null,
+    location ? { key: 'location', label: 'Location', value: location, icon: MapPin, truncate: true } : null,
+    experiencesCount > 0 ? { key: 'roles', label: 'Roles Scraped', value: `${experiencesCount} Experience${experiencesCount === 1 ? '' : 's'}`, icon: Briefcase } : null,
+    followers ? { key: 'followers', label: 'Followers', value: followers, icon: Users } : null,
+  ].filter(Boolean)
 
   return (
     <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-5 sm:p-6 space-y-4 shadow-xs">
@@ -253,7 +299,7 @@ function LiveScrapedProfileSnapshot({ profileData, activitySignals }) {
             {pictureUrl ? (
               <img
                 src={pictureUrl}
-                alt={fullName}
+                alt={displayName}
                 referrerPolicy="no-referrer"
                 crossOrigin="anonymous"
                 className="w-full h-full object-cover"
@@ -277,10 +323,12 @@ function LiveScrapedProfileSnapshot({ profileData, activitySignals }) {
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-base sm:text-lg font-bold text-[var(--text-primary)]">{fullName}</h3>
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                ✓ Verified Profile Signal
-              </span>
+              <h3 className="text-base sm:text-lg font-bold text-[var(--text-primary)]">{displayName}</h3>
+              {isVerifiedProfile && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                  ✓ Verified Profile Signal
+                </span>
+              )}
             </div>
             {url && (
               <a
@@ -309,51 +357,25 @@ function LiveScrapedProfileSnapshot({ profileData, activitySignals }) {
         </div>
       )}
 
-      {/* 4-Column Metadata Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-        <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted,#f8fafc)] dark:bg-[#102118] p-3">
-          <div className="text-[11px] text-[var(--text-tertiary)] flex items-center gap-1.5 font-medium">
-            <Users size={14} className="text-[#0a66c2]" />
-            Connections
-          </div>
-          <div className="text-sm font-bold text-[var(--text-primary)] mt-1">
-            {connections}
-          </div>
+      {/* Metadata Grid — only renders tiles with real non-empty values */}
+      {statTiles.length > 0 && (
+        <div className={`grid grid-cols-2 ${statTiles.length >= 4 ? 'sm:grid-cols-4' : statTiles.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-3 text-xs`}>
+          {statTiles.map(({ key, label, value, icon: Icon, truncate }) => (
+            <div key={key} className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted,#f8fafc)] dark:bg-[#102118] p-3">
+              <div className="text-[11px] text-[var(--text-tertiary)] flex items-center gap-1.5 font-medium">
+                <Icon size={14} className="text-[#0a66c2]" />
+                {label}
+              </div>
+              <div className={`text-sm font-bold text-[var(--text-primary)] mt-1 ${truncate ? 'truncate' : ''}`} title={truncate ? value : undefined}>
+                {value}
+              </div>
+            </div>
+          ))}
         </div>
-
-        <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted,#f8fafc)] dark:bg-[#102118] p-3">
-          <div className="text-[11px] text-[var(--text-tertiary)] flex items-center gap-1.5 font-medium">
-            <MapPin size={14} className="text-[#0a66c2]" />
-            Location
-          </div>
-          <div className="text-sm font-bold text-[var(--text-primary)] mt-1 truncate" title={location}>
-            {location}
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted,#f8fafc)] dark:bg-[#102118] p-3">
-          <div className="text-[11px] text-[var(--text-tertiary)] flex items-center gap-1.5 font-medium">
-            <Briefcase size={14} className="text-[#0a66c2]" />
-            Roles Scraped
-          </div>
-          <div className="text-sm font-bold text-[var(--text-primary)] mt-1">
-            {experiencesCount} Experience{experiencesCount === 1 ? '' : 's'}
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted,#f8fafc)] dark:bg-[#102118] p-3">
-          <div className="text-[11px] text-[var(--text-tertiary)] flex items-center gap-1.5 font-medium">
-            <Users size={14} className="text-[#0a66c2]" />
-            Followers
-          </div>
-          <div className="text-sm font-bold text-[var(--text-primary)] mt-1">
-            {profileData.followersCount || profileData.followers || '500+'}
-          </div>
-        </div>
-      </div>
+      )}
 
       {/* Collapsible About Bio */}
-      {about && about !== 'Not Specified' && (
+      {about && (
         <div className="rounded-xl border border-[var(--border-default)] p-3.5 space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[var(--text-primary)]">
@@ -379,6 +401,47 @@ function LiveScrapedProfileSnapshot({ profileData, activitySignals }) {
   )
 }
 
+function LinkedInUnavailableCard({ reason, submittedUrl }) {
+  const isNotProvided = reason !== 'scrape_failed'
+  const title = isNotProvided
+    ? 'LinkedIn profile not provided'
+    : "We couldn't fetch or process this LinkedIn profile"
+  const description = isNotProvided
+    ? 'No LinkedIn profile URL was submitted with this assessment, so no LinkedIn diagnostic signals were generated. Add your public LinkedIn URL on a new assessment to receive a profile audit.'
+    : 'Your LinkedIn profile could not be retrieved or verified right now (it may be private, restricted, or temporarily unreachable). To keep this report accurate, empty sections and placeholder diagnostics are hidden.'
+
+  return (
+    <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-6 sm:p-7 shadow-xs">
+      <div className="flex items-start gap-4">
+        <div
+          className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 border ${
+            isNotProvided
+              ? 'bg-slate-500/10 text-slate-600 dark:text-slate-300 border-slate-500/20'
+              : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
+          }`}
+        >
+          {isNotProvided ? <LinkedinLogo size={22} weight="duotone" /> : <WarningCircle size={22} weight="duotone" />}
+        </div>
+        <div className="space-y-1.5 min-w-0 flex-1">
+          <h3 className="text-base font-bold text-[var(--text-primary)]">{title}</h3>
+          <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">{description}</p>
+          {!isNotProvided && submittedUrl && (
+            <a
+              href={submittedUrl.startsWith('http') ? submittedUrl : `https://${submittedUrl}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-xs text-[#0a66c2] hover:underline pt-1 break-all"
+            >
+              {submittedUrl}
+              <ArrowSquareOut size={13} />
+            </a>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propReportData, isTeaserLocked = false, teaserLockProps = {} }) {
   const theme = useAppStore((s) => s.theme)
   const resumeAnalysis = useAppStore((s) => s.resumeAnalysis)
@@ -389,6 +452,14 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
 
   const activitySignals = linkedinAgent?.activitySignals || reportData?.linkedin_agent?.activitySignals || reportData?.linkedin_activity_signals || null
 
+  const submittedLinkedinUrl = String(
+    reportData?.user_answers?.linkedin ||
+    reportData?.user_answers?.linkedinUrl ||
+    reportData?.user_answers?.['linkedin-url'] ||
+    linkedinAgent?.url ||
+    ''
+  ).trim()
+
   const profileData = useMemo(() => {
     let p = reportData?.linkedin_json || reportData?.user_answers?.linkedinData || linkedinAgent?.scrapedProfile || null
     if (typeof p === 'string') {
@@ -398,17 +469,27 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
         p = null
       }
     }
+    if (!p || typeof p !== 'object' || p.inferredFromResume) return null
+    const expectedSlug = extractLinkedinSlug(submittedLinkedinUrl)
+    const profileSlug =
+      extractLinkedinSlug(p.url || p.profileUrl || p.linkedinUrl || '') ||
+      String(p.publicIdentifier || '').toLowerCase().trim()
+    if (!expectedSlug || (profileSlug && profileSlug !== expectedSlug)) {
+      return null
+    }
     return p
-  }, [reportData, linkedinAgent])
+  }, [reportData, linkedinAgent, submittedLinkedinUrl])
 
-  const hasUserLinkedinUrl = Boolean(
-    reportData?.user_answers?.linkedin ||
-    reportData?.user_answers?.linkedinUrl ||
-    reportData?.user_answers?.['linkedin-url'] ||
-    reportData?.linkedin_json?.url ||
-    linkedinAgent?.url
+  const hasUserLinkedinUrl = Boolean(submittedLinkedinUrl)
+  const isLinkedinDataAvailable = Boolean(
+    hasUserLinkedinUrl &&
+    linkedinAgent?.dataAvailable === true &&
+    !linkedinAgent?.inferredFromResume
   )
-  const isBlankProfile = !hasUserLinkedinUrl && !linkedinAgent?.dataAvailable && !linkedinAgent?.inferredFromResume
+  const unavailableReason = !hasUserLinkedinUrl || linkedinAgent?.reason === 'not_provided'
+    ? 'not_provided'
+    : 'scrape_failed'
+  const isBlankProfile = !isLinkedinDataAvailable
 
   // Extract actual candidate skills from canonical resume or resume_agent first
   const candidateSkillsPool = (
@@ -1193,6 +1274,37 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
     }
   })()
 
+  if (!isLinkedinDataAvailable) {
+    return (
+      <section id="linkedin-ai" className="space-y-6 scroll-mt-28">
+        <div className="flex items-center gap-3.5 mb-1">
+          <CrafturePoseMascot
+            pose="laptop"
+            size={68}
+            animation="float"
+            showShadow={false}
+            className="shrink-0 hidden sm:inline-flex"
+            alt="LinkedIn Optimization Mascot"
+          />
+          <div className="flex items-center gap-3 flex-1">
+            <span className="text-[#0a66c2] flex items-center">
+              <LinkedinLogo size={26} weight="fill" />
+            </span>
+            <h2 className="text-lg font-bold text-[var(--text-primary)] tracking-tight">
+              Executive LinkedIn Diagnostic & Optimization Studio
+            </h2>
+            <span className="flex-1 h-px bg-[var(--border-default)]" />
+          </div>
+        </div>
+
+        <LinkedInUnavailableCard
+          reason={unavailableReason}
+          submittedUrl={submittedLinkedinUrl}
+        />
+      </section>
+    )
+  }
+
   return (
     <section id="linkedin-ai" className="space-y-8 scroll-mt-28">
       {/* ── Section Header ─────────────────────────────────────────────────── */}
@@ -1216,21 +1328,14 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
         </div>
       </div>
 
-      {/* Amber alert if blank/unlinked profile */}
-      {isBlankProfile && (
-        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-amber-900 dark:text-amber-200 text-xs space-y-1 mb-6">
-          <div className="font-bold text-sm flex items-center gap-2 text-amber-700 dark:text-amber-400">
-            ⚠️ Blank / Unlinked LinkedIn Profile Detected (Primary Bottleneck)
-          </div>
-          <p>
-            Your profile is currently missing or unlinked, which directly causes your Phase 1 recruiter screening drop-off.
-            Copy and paste the pre-engineered headline, story-driven about section, and pinned skills below to activate your All-Star profile today.
-          </p>
-        </div>
+      {/* ── 0. Live Scraped Profile Snapshot (only when verified profile data matches submitted URL) ── */}
+      {profileData && (
+        <LiveScrapedProfileSnapshot
+          profileData={profileData}
+          activitySignals={activitySignals}
+          isVerifiedProfile={isLinkedinDataAvailable}
+        />
       )}
-
-      {/* ── 0. Live Scraped Profile Snapshot (if profile data is available) ────── */}
-      <LiveScrapedProfileSnapshot profileData={profileData} activitySignals={activitySignals} />
 
       {/* ── 1. Scorecard at the top ────────────────────────────────────────── */}
       <ResumeScoreCard

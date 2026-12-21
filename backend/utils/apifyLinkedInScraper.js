@@ -4,6 +4,49 @@ import { costTracker } from './costTracker.js'
 
 export const activeScrapes = new Map() // url -> Promise<profile>
 
+export function normalizeLinkedinSlug(url) {
+  if (!url || typeof url !== 'string') return ''
+  const match = url.trim().match(/linkedin\.com\/in\/([^/?#]+)/i)
+  if (!match || !match[1]) return ''
+  try {
+    return decodeURIComponent(match[1]).toLowerCase().replace(/\/+$/, '').trim()
+  } catch {
+    return match[1].toLowerCase().replace(/\/+$/, '').trim()
+  }
+}
+
+export function isLinkedinProfileMatchingUrl(profile, submittedUrl) {
+  if (!profile || typeof profile !== 'object') return false
+  const expectedSlug = normalizeLinkedinSlug(submittedUrl)
+  if (!expectedSlug) return false
+  const profileUrl = profile.url || profile.profileUrl || profile.linkedinUrl || ''
+  const profileSlug =
+    normalizeLinkedinSlug(profileUrl) ||
+    String(profile.publicIdentifier || '').toLowerCase().trim()
+  if (!profileSlug) return false
+  return profileSlug === expectedSlug
+}
+
+export function makeUnavailableLinkedinAgent(reason = 'not_provided', url = null) {
+  const safeReason = reason === 'scrape_failed' ? 'scrape_failed' : 'not_provided'
+  return {
+    agent: 'linkedin',
+    dataAvailable: false,
+    reason: safeReason,
+    score: null,
+    grade: null,
+    gradeLabel: safeReason === 'scrape_failed' ? 'Unable to Process' : 'Not Provided',
+    url: url || null,
+    inferredFromResume: false,
+    checks: [],
+    issues: [],
+    discrepancies: [],
+    missingSkills: [],
+    missingSections: [],
+    optimizations: null,
+  }
+}
+
 /**
  * Scrapes a complete LinkedIn profile using Apify's cookieless actor:
  * Default: "BHzefUZlZRKWxkTck" (configurable via APIFY_LINKEDIN_ACTOR_ID)

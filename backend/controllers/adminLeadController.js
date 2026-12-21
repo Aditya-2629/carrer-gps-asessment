@@ -79,10 +79,18 @@ async function aggregateCostByUserIds(userIds = []) {
   const [logs, runs] = await Promise.all([
     LlmCallLog.find({ userId: { $in: userIds } })
       .select('userId stage provider costUsd')
-      .lean(),
+      .lean()
+      .catch((err) => {
+        console.warn('[AdminLeadController] LlmCallLog cost lookup failed:', err?.message || err)
+        return []
+      }),
     AgentRun.find({ userId: { $in: userIds } })
       .select('userId cost model')
-      .lean(),
+      .lean()
+      .catch((err) => {
+        console.warn('[AdminLeadController] AgentRun cost lookup failed:', err?.message || err)
+        return []
+      }),
   ])
 
   for (const log of logs) {
@@ -110,18 +118,38 @@ async function aggregateCostByUserIds(userIds = []) {
 
 const LEAD_USER_SELECT = [
   'email', 'isVerified', 'createdAt', 'resumeName', 'linkedinUrl',
-  'answers',
   'reportUnlocked', 'unlockedAt', 'deliveredAt', 'callBooked', 'callBookedAt',
   'pipelineStage', 'adminNotes', 'followUpDate',
   'totalCostUsd', 'totalCostInr', 'costBreakdown',
-  'aiReport.career_health_score', 'aiReport.score', 'aiReport.heroScore', 'aiReport.gps_score', 'aiReport.primary_bottleneck',
-  'aiReport.phase', 'aiReport.funnel_phase_90d', 'aiReport.detectedPhase', 'aiReport.user_answers', 'aiReport.funnel_stages', 'aiReport.effectiveSpecialization', 'aiReport.experience_years',
-  'aiReport.resume_agent.dashboard.score', 'aiReport.resume_agent.candidateSnapshot',
-  'aiReport.resume_agent.keywordAlignment.missingKeywords', 'aiReport.resume_agent.keywordAlignment.missingFromResume', 'aiReport.resume_agent.keywordAlignment.missingHardSkills',
-  'aiReport.resume_agent.keywordAlignment.matchedKeywords', 'aiReport.resume_agent.keywordAlignment.matchedSkills',
-  'aiReport.resume_json.target_role', 'aiReport.resume_json.candidate',
-  'aiReport.linkedin_agent.score', 'aiReport.linkedin_agent.crossAudit.discrepancies', 'aiReport.linkedin_agent.discrepancyReport.discrepancies',
-  'resumeJson.target_role', 'resumeJson.name', 'resumeJson.candidate', 'resumeJson.totalExperienceYears', 'resumeJson.years_of_experience',
+  'answers.name', 'answers.phone', 'answers.currentRole', 'answers.targetRole', 'answers.experience',
+  'answers.location', 'answers.visa', 'answers.leadPipeline', 'answers.callBooked',
+  'answers.applications90d', 'answers.apps30d', 'answers.funnel90d',
+  'answers.recruiterScreens', 'answers.assessments', 'answers.aiInterviews',
+  'answers.technicalRounds', 'answers.finalRounds', 'answers.offers',
+  'answers.biggestChallenge', 'answers.DropOffStage', 'answers.searchMethods',
+  'answers.targetedMatchPct', 'answers.outreach', 'answers.referralsMonth',
+  'answers.externalHelp', 'answers.alreadyTried', 'answers.frustration',
+  'aiReport.career_health_score', 'aiReport.score', 'aiReport.heroScore', 'aiReport.gps_score',
+  'aiReport.primary_bottleneck.phase', 'aiReport.bottleneck_phase',
+  'aiReport.phase', 'aiReport.funnel_phase_90d', 'aiReport.detectedPhase',
+  'aiReport.funnel_stages', 'aiReport.effectiveSpecialization', 'aiReport.inferredSpecialization',
+  'aiReport.experience_years',
+  'aiReport.resume_agent.dashboard.score',
+  'aiReport.resume_agent.candidateSnapshot.name', 'aiReport.resume_agent.candidateSnapshot.targetRole',
+  'aiReport.resume_agent.keywordAlignment.missingKeywords',
+  'aiReport.resume_agent.keywordAlignment.missingFromResume',
+  'aiReport.resume_agent.keywordAlignment.missingHardSkills',
+  'aiReport.resume_agent.keywordAlignment.matchedKeywords',
+  'aiReport.resume_agent.keywordAlignment.matchedSkills',
+  'aiReport.resume_json.target_role',
+  'aiReport.resume_json.candidate.name', 'aiReport.resume_json.candidate.phone', 'aiReport.resume_json.candidate.linkedin',
+  'aiReport.linkedin_agent.score', 'aiReport.linkedin_agent.dataAvailable',
+  'aiReport.linkedin_agent.crossAudit.discrepancies.title',
+  'aiReport.linkedin_agent.discrepancyReport.discrepancies.title',
+  'resumeJson.target_role', 'resumeJson.name',
+  'resumeJson.candidate.name', 'resumeJson.candidate.phone', 'resumeJson.candidate.linkedin',
+  'resumeJson.experiences.role',
+  'resumeJson.totalExperienceYears', 'resumeJson.years_of_experience',
 ].join(' ')
 
 // ─── Helper: Calculate Intent Score & Lead Metadata ─────────────────────────
@@ -139,7 +167,8 @@ export function calculateLeadMetrics(user) {
     ra.candidateSnapshot?.name ||
     user.answers?.name ||
     user.resumeName?.replace(/\.[^.]+$/, '').replace(/[_-]/g, ' ') ||
-    user.email.split('@')[0]
+    (user.email || '').split('@')[0] ||
+    'Candidate'
 
   const firstName = candidateName.trim().split(/\s+/)[0] || 'there'
 
@@ -313,35 +342,45 @@ export async function listLeads(req, res) {
     const { tier, stage, role, q, sort = 'newest' } = req.query
 
     const query = {}
+    const andClauses = []
 
     // Search query on email or resumeName
     if (q && String(q).trim()) {
       const escaped = String(q).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      query.$or = [{ email: new RegExp(escaped, 'i') }, { resumeName: new RegExp(escaped, 'i') }]
+      andClauses.push({ $or: [{ email: new RegExp(escaped, 'i') }, { resumeName: new RegExp(escaped, 'i') }] })
     }
 
     // Role filter
     if (role && String(role).trim() && role !== 'ALL') {
       const roleEscaped = String(role).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      query.$or = [
-        ...(query.$or || []),
-        { 'aiReport.resume_json.target_role': new RegExp(roleEscaped, 'i') },
-        { 'resumeJson.target_role': new RegExp(roleEscaped, 'i') },
-        { 'answers.targetRole': new RegExp(roleEscaped, 'i') },
-      ]
+      andClauses.push({
+        $or: [
+          { 'aiReport.resume_json.target_role': new RegExp(roleEscaped, 'i') },
+          { 'resumeJson.target_role': new RegExp(roleEscaped, 'i') },
+          { 'answers.targetRole': new RegExp(roleEscaped, 'i') },
+        ],
+      })
     }
 
     // Stage filter in mongo
     if (stage && stage !== 'ALL') {
       if (stage === 'new') {
-        query.$or = [
-          { 'answers.leadPipeline.stage': 'new' },
-          { 'answers.leadPipeline.stage': { $exists: false } },
-          { 'answers.leadPipeline': { $exists: false } },
-        ]
+        andClauses.push({
+          $or: [
+            { 'answers.leadPipeline.stage': 'new' },
+            { 'answers.leadPipeline.stage': { $exists: false } },
+            { 'answers.leadPipeline': { $exists: false } },
+          ],
+        })
       } else {
-        query['answers.leadPipeline.stage'] = stage
+        andClauses.push({ 'answers.leadPipeline.stage': stage })
       }
+    }
+
+    if (andClauses.length === 1) {
+      Object.assign(query, andClauses[0])
+    } else if (andClauses.length > 1) {
+      query.$and = andClauses
     }
 
     const canPaginateInDb = (!tier || tier === 'ALL') && (sort === 'newest' || sort === 'oldest')
@@ -388,10 +427,16 @@ export async function listLeads(req, res) {
       paginatedLeads = computedLeads.slice((page - 1) * limit, page * limit)
     }
     const [{ totalMap: costMap, openrouterMap, breakdownMap }, fx] = await Promise.all([
-      aggregateCostByUserIds(paginatedLeads.map((l) => l.id)),
-      getEffectiveUsdToInrRate(),
+      aggregateCostByUserIds(paginatedLeads.map((l) => l.id)).catch((costErr) => {
+        console.warn('[AdminLeadController] listLeads aggregateCostByUserIds fallback:', costErr?.message || costErr)
+        return { totalMap: new Map(), openrouterMap: new Map(), breakdownMap: new Map() }
+      }),
+      getEffectiveUsdToInrRate().catch((fxErr) => {
+        console.warn('[AdminLeadController] listLeads getEffectiveUsdToInrRate fallback:', fxErr?.message || fxErr)
+        return { rate: INR_PER_USD, source: 'fallback_default', autoSyncUsdRate: false, lastSyncedAt: null }
+      }),
     ])
-    const inrPerUsd = fx.rate
+    const inrPerUsd = Number(fx?.rate) > 0 ? Number(fx.rate) : INR_PER_USD
     const leadsWithCost = paginatedLeads.map((l) => {
       const aggCost = costMap.get(l.id) || 0
       const savedCost = userCostMap.get(l.id) || 0
@@ -422,7 +467,7 @@ export async function listLeads(req, res) {
       leads: leadsWithCost,
     })
   } catch (err) {
-    console.error('[AdminLeadController] listLeads error:', err)
+    console.error(`[AdminLeadController] listLeads error: ${err?.message || err}`, err)
     return res.status(500).json({ success: false, message: 'Failed to retrieve leads.' })
   }
 }
@@ -767,13 +812,20 @@ export async function getCandidateDossier(req, res) {
     ]
 
     const [{ totalMap: costMap, openrouterMap, breakdownMap }, fx] = await Promise.all([
-      aggregateCostByUserIds([user._id]),
-      getEffectiveUsdToInrRate(),
+      aggregateCostByUserIds([user._id]).catch((costErr) => {
+        console.warn('[AdminLeadController] getCandidateDossier aggregateCostByUserIds fallback:', costErr?.message || costErr)
+        return { totalMap: new Map(), openrouterMap: new Map(), breakdownMap: new Map() }
+      }),
+      getEffectiveUsdToInrRate().catch((fxErr) => {
+        console.warn('[AdminLeadController] getCandidateDossier getEffectiveUsdToInrRate fallback:', fxErr?.message || fxErr)
+        return { rate: INR_PER_USD, source: 'fallback_default', autoSyncUsdRate: false, lastSyncedAt: null }
+      }),
     ])
+    const dossierInrRate = Number(fx?.rate) > 0 ? Number(fx.rate) : INR_PER_USD
     const costUsd = Number(Math.max(costMap.get(String(user._id)) || 0, Number(user.totalCostUsd || 0)).toFixed(5))
-    const costInr = Number((costUsd * fx.rate).toFixed(2))
+    const costInr = Number((costUsd * dossierInrRate).toFixed(2))
     const openrouterCostUsd = Number((openrouterMap.get(String(user._id)) || 0).toFixed(5))
-    const openrouterCostInr = Number((openrouterCostUsd * fx.rate).toFixed(2))
+    const openrouterCostInr = Number((openrouterCostUsd * dossierInrRate).toFixed(2))
     const savedBd = user.costBreakdown || {}
     const aggBd = breakdownMap.get(String(user._id)) || {}
     const costBreakdown = Object.keys(aggBd).length > 0 ? aggBd : normalizeStageBreakdown(savedBd)

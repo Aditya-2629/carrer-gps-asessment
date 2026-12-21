@@ -319,13 +319,16 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
       if (typeof sessionStorage !== 'undefined') {
         sessionStorage.removeItem('craftureResumeReport')
         sessionStorage.removeItem('craftureLinkedinScrape')
+        sessionStorage.removeItem('craftureFullReport')
+        sessionStorage.removeItem('career_gps_report_data')
       }
       if (typeof window !== 'undefined') {
         window.__linkedinScrapeInProgress = null
         window.__linkedinScrapePromise = null
       }
 
-      // 2. Reset the store state to ensure no previous candidate metadata is sent
+      // 2. Reset the store state to ensure no previous candidate metadata or report is retained
+      useAppStore.getState().setReportData(null)
       useAppStore.getState().setResumeAnalysis({
         status: 'idle',
         data: null,

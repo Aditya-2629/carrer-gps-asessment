@@ -104,6 +104,10 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    linkedinProfile: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
     linkedinData: {
       type: mongoose.Schema.Types.Mixed,
       default: null,
@@ -142,6 +146,8 @@ const userSchema = new mongoose.Schema(
     timestamps: true,
   }
 )
+
+userSchema.index({ createdAt: -1 })
 
 const User = mongoose.model('User', userSchema)
 export default User

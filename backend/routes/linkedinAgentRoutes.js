@@ -241,7 +241,7 @@ router.get('/avatar-proxy', async (req, res) => {
 
     const contentType = imageRes.headers.get('content-type') || 'image/jpeg'
     res.setHeader('Content-Type', contentType)
-    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400')
+    res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate')
 
     const arrayBuffer = await imageRes.arrayBuffer()
     return res.send(Buffer.from(arrayBuffer))
