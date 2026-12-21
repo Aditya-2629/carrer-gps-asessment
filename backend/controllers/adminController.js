@@ -322,6 +322,13 @@ export const getStats = async (_req, res) => {
             },
             avgIn: { $avg: '$promptTokens' },
             avgOut: { $avg: '$completionTokens' },
+            avgReasoning: { $avg: '$reasoningTokens' },
+            unknownCostCalls: {
+              $sum: { $cond: [{ $and: [{ $eq: ['$costUsd', null] }, { $ne: ['$status', 'failed'] }] }, 1, 0] },
+            },
+            usageMissingCalls: {
+              $sum: { $cond: [{ $eq: ['$usageStatus', 'missing'] }, 1, 0] },
+            },
           },
         },
       ]),
@@ -364,6 +371,12 @@ export const getStats = async (_req, res) => {
             costUsd: { $sum: { $ifNull: ['$costUsd', 0] } },
             calls: { $sum: 1 },
             tokens: { $sum: { $ifNull: ['$totalTokens', 0] } },
+            promptTokens: { $sum: { $ifNull: ['$promptTokens', 0] } },
+            completionTokens: { $sum: { $ifNull: ['$completionTokens', 0] } },
+            reasoningTokens: { $sum: { $ifNull: ['$reasoningTokens', 0] } },
+            unknownCostCalls: {
+              $sum: { $cond: [{ $and: [{ $eq: ['$costUsd', null] }, { $ne: ['$status', 'failed'] }] }, 1, 0] },
+            },
           },
         },
         { $sort: { costUsd: -1 } },
@@ -400,6 +413,10 @@ export const getStats = async (_req, res) => {
       costInr: Number(((m.costUsd || 0) * fx.rate).toFixed(2)),
       calls: m.calls || 0,
       tokens: m.tokens || 0,
+      promptTokens: m.promptTokens || 0,
+      completionTokens: m.completionTokens || 0,
+      reasoningTokens: m.reasoningTokens || 0,
+      unknownCostCalls: m.unknownCostCalls || 0,
     }))
 
     const dailyMap = new Map()
@@ -481,6 +498,9 @@ export const getStats = async (_req, res) => {
         avgCostPerLeadInr: Number((avgCostPerLeadUsd * fx.rate).toFixed(2)),
         avgInputTokens,
         avgOutputTokens,
+        avgReasoningTokens: Math.round(todayLogAgg?.[0]?.avgReasoning || 0),
+        todayUnknownCostCalls: todayLogAgg?.[0]?.unknownCostCalls || 0,
+        todayUsageMissingCalls: todayLogAgg?.[0]?.usageMissingCalls || 0,
         usdToInrRate: fx.rate,
         usdRateSource: fx.source,
         avgCareerScore: round1(agg.avgCareer),

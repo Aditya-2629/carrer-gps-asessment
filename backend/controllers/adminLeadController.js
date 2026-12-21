@@ -20,101 +20,84 @@ import { isR2Configured, uploadToR2 } from '../services/r2StorageService.js'
 import { sendResendEmail, sendCandidateUnlockedEmail, resolvePublicFrontendUrl } from '../utils/adminEmails.js'
 import { generateInterviewPrepDoc } from '../services/prepDocGenerator.js'
 import { renderPrepDocPdfBuffer } from '../utils/renderPrepDocPdf.js'
-import { DEFAULT_PRICING, getEffectiveUsdToInrRate } from '../utils/costTracker.js'
+import { getEffectiveUsdToInrRate } from '../utils/costTracker.js'
+import { summarizeCostEntries } from '../utils/llmUsage.js'
 import { collectAddedItemsReview } from '../utils/addedItemsReview.js'
 
 const INR_PER_USD = 94
 
-function computeRunUsd(run) {
-  if (typeof run?.cost?.estimatedUsd === 'number' && run.cost.estimatedUsd > 0) {
-    return run.cost.estimatedUsd
-  }
-  const inTok = Number(run?.cost?.inputTokens || 0)
-  const outTok = Number(run?.cost?.outputTokens || 0)
-  if (inTok <= 0 && outTok <= 0) return 0
-  const rates = DEFAULT_PRICING.models[String(run?.model || '').toLowerCase().trim()] || DEFAULT_PRICING.models.default
-  return (inTok * rates.input + outTok * rates.output) / 1_000_000
-}
+/**
+ * Cost aggregation from the exact per-call ledger (LlmCallLog).
+ *
+ * Total = sum of stage entries, by construction (summarizeCostEntries).
+ * The old code took max(ledger sum, saved User.totalCostUsd) as the total
+ * while the breakdown only rendered 4 mapped categories — every unmapped
+ * stage (resume analysis, assessment report, bullet rewrites, thought
+ * leadership, chatbot, market/JD, Jev decisions...) vanished from the
+ * stage list, so the stage-wise sum was roughly half the total, and the
+ * breakdown values were bare numbers so the tokens column had nothing
+ * to show ("Not returned by API").
+ *
+ * Saved User.totalCostUsd / AgentRun estimates are NOT mixed into the
+ * total any more; the saved figure travels separately as
+ * legacySavedTotalCostUsd for transparency.
+ */
+async function aggregateCostByUserIds(userIds = [], inrPerUsd = INR_PER_USD) {
+  const summaryMap = new Map()
+  if (!userIds.length) return summaryMap
 
-const STAGE_CATEGORY_MAP = {
-  FULL_RESUME_REWRITE: 'resume',
-  RESUME_QA_CRITIC: 'resume',
-  RESUME_AUDIT: 'resume',
-  RESUME_PARSING: 'resume',
-  RESUME: 'resume',
-  LINKEDIN_SYNTHESIS: 'linkedin',
-  LINKEDIN_AUDIT: 'linkedin',
-  LINKEDIN: 'linkedin',
-  UNIFIED_SYNTHESIS: 'synthesis',
-  MARKET_JD_DYNAMIC_ANALYSIS: 'synthesis',
-  REPORT_SYNTHESIS: 'synthesis',
-  SYNTHESIS: 'synthesis',
-  ACTION_PLAN_GENERATION: 'actionPlan',
-  DYNAMIC_ACTION_PLAN: 'actionPlan',
-  ACTION_PLAN: 'actionPlan',
-  ACTIONPLAN: 'actionPlan',
-}
+  const logs = await LlmCallLog.find({ userId: { $in: userIds } })
+    .select('userId stage provider model promptTokens completionTokens reasoningTokens cachedTokens totalTokens usageStatus costUsd estimatedCostUsd costSource status')
+    .lean()
+    .catch((err) => {
+      console.warn('[AdminLeadController] LlmCallLog cost lookup failed:', err?.message || err)
+      return []
+    })
 
-function normalizeStageBreakdown(rawBd = {}) {
-  const out = { resume: 0, linkedin: 0, synthesis: 0, actionPlan: 0 }
-  if (!rawBd || typeof rawBd !== 'object') return out
-  for (const [k, v] of Object.entries(rawBd)) {
-    const usd = Number(v || 0)
-    if (!Number.isFinite(usd) || usd <= 0) continue
-    const cat = STAGE_CATEGORY_MAP[String(k).trim().toUpperCase()]
-    if (cat) {
-      out[cat] = Number((out[cat] + usd).toFixed(5))
-    } else {
-      out[k] = Number(((out[k] || 0) + usd).toFixed(5))
-    }
-  }
-  return out
-}
-
-async function aggregateCostByUserIds(userIds = []) {
-  const totalMap = new Map()
-  const openrouterMap = new Map()
-  const breakdownMap = new Map()
-  if (!userIds.length) return { totalMap, openrouterMap, breakdownMap }
-
-  const [logs, runs] = await Promise.all([
-    LlmCallLog.find({ userId: { $in: userIds } })
-      .select('userId stage provider costUsd')
-      .lean()
-      .catch((err) => {
-        console.warn('[AdminLeadController] LlmCallLog cost lookup failed:', err?.message || err)
-        return []
-      }),
-    AgentRun.find({ userId: { $in: userIds } })
-      .select('userId cost model')
-      .lean()
-      .catch((err) => {
-        console.warn('[AdminLeadController] AgentRun cost lookup failed:', err?.message || err)
-        return []
-      }),
-  ])
-
+  const logsByUser = new Map()
   for (const log of logs) {
     const key = String(log.userId)
-    const usd = Number(log.costUsd || 0)
-    totalMap.set(key, (totalMap.get(key) || 0) + usd)
-    if (log.provider === 'openrouter') {
-      openrouterMap.set(key, (openrouterMap.get(key) || 0) + usd)
-    }
-    const rawStageKey = String(log.stage || 'UNIFIED_SYNTHESIS').trim().toUpperCase()
-    const stageCat = STAGE_CATEGORY_MAP[rawStageKey] || rawStageKey
-    const bd = breakdownMap.get(key) || { resume: 0, linkedin: 0, synthesis: 0, actionPlan: 0 }
-    bd[stageCat] = Number(((bd[stageCat] || 0) + usd).toFixed(5))
-    breakdownMap.set(key, bd)
+    if (!logsByUser.has(key)) logsByUser.set(key, [])
+    logsByUser.get(key).push(log)
   }
+  for (const userId of userIds) {
+    const key = String(userId)
+    summaryMap.set(key, summarizeCostEntries(logsByUser.get(key) || [], { inrPerUsd }))
+  }
+  return summaryMap
+}
 
-  for (const run of runs) {
-    const key = String(run.userId)
-    if (!totalMap.has(key)) {
-      totalMap.set(key, (totalMap.get(key) || 0) + computeRunUsd(run))
-    }
+function costPayloadFor(summary, legacySavedTotalCostUsd = null) {
+  const s = summary || summarizeCostEntries([], {})
+  return {
+    // Known actual spend = sum of costStageDetails entries.
+    costUsd: s.totalCostUsd,
+    aiCostUsd: s.totalCostUsd,
+    costInr: s.totalCostInr,
+    aiCostInr: s.totalCostInr,
+    openrouterCostUsd: s.openrouterCostUsd,
+    openrouterCostInr: s.openrouterCostInr,
+    // Category objects: { costUsd, costInr, promptTokens, completionTokens,
+    // reasoningTokens, totalTokens, tokens, calls, unknownCostCalls, ... }
+    costBreakdown: s.costBreakdown,
+    // Every raw stage, nothing dropped: [{ stage, category, costUsd, ...tokens }]
+    costStageDetails: s.costStageDetails,
+    tokenUsage: s.tokenUsage,
+    costCalls: s.calls,
+    costFailedCalls: s.failedCalls,
+    usageMissingCalls: s.usageMissingCalls,
+    // >0 means totalCostUsd is a floor: those calls returned tokens but
+    // no provider charge (Groq/Gemini), or no usage at all.
+    unknownCostCalls: s.unknownCostCalls,
+    costComplete: s.costComplete,
+    // Pricing-table estimate for unknown-cost calls. Labelled estimate,
+    // never included in costUsd.
+    estimatedCostUsd: s.estimatedCostUsd,
+    legacySavedTotalCostUsd:
+      typeof legacySavedTotalCostUsd === 'number' && legacySavedTotalCostUsd > 0
+        ? Number(legacySavedTotalCostUsd.toFixed(6))
+        : null,
   }
-  return { totalMap, openrouterMap, breakdownMap }
 }
 
 const LEAD_USER_SELECT = [
@@ -396,7 +379,6 @@ export async function listLeads(req, res) {
     let total = 0
     let paginatedLeads = []
     let userCostMap = new Map()
-    let userBreakdownMap = new Map()
 
     if (canPaginateInDb) {
       const sortSpec = { createdAt: sort === 'oldest' ? 1 : -1 }
@@ -411,7 +393,6 @@ export async function listLeads(req, res) {
       ])
       total = countRes
       userCostMap = new Map(pageUsers.map((u) => [String(u._id), Number(u.totalCostUsd || 0)]))
-      userBreakdownMap = new Map(pageUsers.map((u) => [String(u._id), u.costBreakdown || {}]))
       paginatedLeads = pageUsers.map(calculateLeadMetrics)
     } else {
       const allMatchingUsers = await User.find(query)
@@ -419,7 +400,6 @@ export async function listLeads(req, res) {
         .lean()
 
       userCostMap = new Map(allMatchingUsers.map((u) => [String(u._id), Number(u.totalCostUsd || 0)]))
-      userBreakdownMap = new Map(allMatchingUsers.map((u) => [String(u._id), u.costBreakdown || {}]))
 
       let computedLeads = allMatchingUsers.map(calculateLeadMetrics)
       if (tier && tier !== 'ALL') {
@@ -435,38 +415,19 @@ export async function listLeads(req, res) {
       total = computedLeads.length
       paginatedLeads = computedLeads.slice((page - 1) * limit, page * limit)
     }
-    const [{ totalMap: costMap, openrouterMap, breakdownMap }, fx] = await Promise.all([
-      aggregateCostByUserIds(paginatedLeads.map((l) => l.id)).catch((costErr) => {
-        console.warn('[AdminLeadController] listLeads aggregateCostByUserIds fallback:', costErr?.message || costErr)
-        return { totalMap: new Map(), openrouterMap: new Map(), breakdownMap: new Map() }
-      }),
-      getEffectiveUsdToInrRate().catch((fxErr) => {
-        console.warn('[AdminLeadController] listLeads getEffectiveUsdToInrRate fallback:', fxErr?.message || fxErr)
-        return { rate: INR_PER_USD, source: 'fallback_default', autoSyncUsdRate: false, lastSyncedAt: null }
-      }),
-    ])
-    const inrPerUsd = Number(fx?.rate) > 0 ? Number(fx.rate) : INR_PER_USD
-    const leadsWithCost = paginatedLeads.map((l) => {
-      const aggCost = costMap.get(l.id) || 0
-      const savedCost = userCostMap.get(l.id) || 0
-      const costUsd = Number(Math.max(aggCost, savedCost).toFixed(5))
-      const costInr = Number((costUsd * inrPerUsd).toFixed(2))
-      const openrouterCostUsd = Number((openrouterMap.get(l.id) || 0).toFixed(5))
-      const openrouterCostInr = Number((openrouterCostUsd * inrPerUsd).toFixed(2))
-      const savedBd = userBreakdownMap.get(l.id) || {}
-      const aggBd = breakdownMap.get(l.id) || {}
-      const costBreakdown = Object.keys(aggBd).length > 0 ? aggBd : normalizeStageBreakdown(savedBd)
-      return {
-        ...l,
-        costUsd,
-        aiCostUsd: costUsd,
-        openrouterCostUsd,
-        costInr,
-        aiCostInr: costInr,
-        openrouterCostInr,
-        costBreakdown,
-      }
+    const fx = await getEffectiveUsdToInrRate().catch((fxErr) => {
+      console.warn('[AdminLeadController] listLeads getEffectiveUsdToInrRate fallback:', fxErr?.message || fxErr)
+      return { rate: INR_PER_USD, source: 'fallback_default', autoSyncUsdRate: false, lastSyncedAt: null }
     })
+    const inrPerUsd = Number(fx?.rate) > 0 ? Number(fx.rate) : INR_PER_USD
+    const costSummaryMap = await aggregateCostByUserIds(paginatedLeads.map((l) => l.id), inrPerUsd).catch((costErr) => {
+      console.warn('[AdminLeadController] listLeads aggregateCostByUserIds fallback:', costErr?.message || costErr)
+      return new Map()
+    })
+    const leadsWithCost = paginatedLeads.map((l) => ({
+      ...l,
+      ...costPayloadFor(costSummaryMap.get(String(l.id)), userCostMap.get(l.id) || 0),
+    }))
 
     return res.status(200).json({
       success: true,
@@ -825,33 +786,20 @@ export async function getCandidateDossier(req, res) {
       { name: 'Intent Score', score: leadInfo.intentScore ?? 0, summary: leadInfo.leadTier || '' },
     ]
 
-    const [{ totalMap: costMap, openrouterMap, breakdownMap }, fx] = await Promise.all([
-      aggregateCostByUserIds([user._id]).catch((costErr) => {
-        console.warn('[AdminLeadController] getCandidateDossier aggregateCostByUserIds fallback:', costErr?.message || costErr)
-        return { totalMap: new Map(), openrouterMap: new Map(), breakdownMap: new Map() }
-      }),
-      getEffectiveUsdToInrRate().catch((fxErr) => {
-        console.warn('[AdminLeadController] getCandidateDossier getEffectiveUsdToInrRate fallback:', fxErr?.message || fxErr)
-        return { rate: INR_PER_USD, source: 'fallback_default', autoSyncUsdRate: false, lastSyncedAt: null }
-      }),
-    ])
+    const fx = await getEffectiveUsdToInrRate().catch((fxErr) => {
+      console.warn('[AdminLeadController] getCandidateDossier getEffectiveUsdToInrRate fallback:', fxErr?.message || fxErr)
+      return { rate: INR_PER_USD, source: 'fallback_default', autoSyncUsdRate: false, lastSyncedAt: null }
+    })
     const dossierInrRate = Number(fx?.rate) > 0 ? Number(fx.rate) : INR_PER_USD
-    const costUsd = Number(Math.max(costMap.get(String(user._id)) || 0, Number(user.totalCostUsd || 0)).toFixed(5))
-    const costInr = Number((costUsd * dossierInrRate).toFixed(2))
-    const openrouterCostUsd = Number((openrouterMap.get(String(user._id)) || 0).toFixed(5))
-    const openrouterCostInr = Number((openrouterCostUsd * dossierInrRate).toFixed(2))
-    const savedBd = user.costBreakdown || {}
-    const aggBd = breakdownMap.get(String(user._id)) || {}
-    const costBreakdown = Object.keys(aggBd).length > 0 ? aggBd : normalizeStageBreakdown(savedBd)
+    const costSummaryMap = await aggregateCostByUserIds([user._id], dossierInrRate).catch((costErr) => {
+      console.warn('[AdminLeadController] getCandidateDossier aggregateCostByUserIds fallback:', costErr?.message || costErr)
+      return new Map()
+    })
+    const dossierCost = costPayloadFor(costSummaryMap.get(String(user._id)), Number(user.totalCostUsd || 0))
+    const { costUsd, costInr, openrouterCostUsd, openrouterCostInr, costBreakdown } = dossierCost
     const leadWithCost = {
       ...leadInfo,
-      costUsd,
-      aiCostUsd: costUsd,
-      openrouterCostUsd,
-      costInr,
-      aiCostInr: costInr,
-      openrouterCostInr,
-      costBreakdown,
+      ...dossierCost,
     }
 
     // Repeat-candidate score history matching same normalized email or last-10-digit phone
@@ -990,13 +938,7 @@ export async function getCandidateDossier(req, res) {
       questionnaireAnswers,
       questionnaireInputs,
       extractedProfile,
-      costUsd,
-      aiCostUsd: costUsd,
-      openrouterCostUsd,
-      costInr,
-      aiCostInr: costInr,
-      openrouterCostInr,
-      costBreakdown,
+      ...dossierCost,
       scoreHistory,
       phases,
       resumeProfile,

@@ -10,7 +10,7 @@ import PromptExample from '../models/PromptExample.js'
 import FindingFeedback from '../models/FindingFeedback.js'
 import { apifyKeyPool, geminiKeyPool } from '../utils/smartKeyPool.js'
 import { purgeAllKeyCooldowns } from '../ai/gateway/roundRobinKeyManager.js'
-import { DEFAULT_PRICING, getEffectiveUsdToInrRate } from '../utils/costTracker.js'
+import { DEFAULT_PRICING, getEffectiveUsdToInrRate, costTracker } from '../utils/costTracker.js'
 import PipelineEvent from '../models/PipelineEvent.js'
 import ReportJob from '../models/ReportJob.js'
 import { buildPipelineDigest, sendPipelineDigestEmail } from '../utils/pipelineEvents.js'
@@ -186,6 +186,12 @@ export async function getFallbackAndErrorAnalytics(req, res) {
           costUsd: { $sum: { $ifNull: ['$costUsd', 0] } },
           calls: { $sum: 1 },
           tokens: { $sum: { $ifNull: ['$totalTokens', 0] } },
+          promptTokens: { $sum: { $ifNull: ['$promptTokens', 0] } },
+          completionTokens: { $sum: { $ifNull: ['$completionTokens', 0] } },
+          reasoningTokens: { $sum: { $ifNull: ['$reasoningTokens', 0] } },
+          unknownCostCalls: {
+            $sum: { $cond: [{ $and: [{ $eq: ['$costUsd', null] }, { $ne: ['$status', 'failed'] }] }, 1, 0] },
+          },
         },
       },
       { $sort: { costUsd: -1 } },
@@ -197,6 +203,10 @@ export async function getFallbackAndErrorAnalytics(req, res) {
       costInr: Number(((m.costUsd || 0) * rateInr).toFixed(2)),
       calls: m.calls || 0,
       tokens: m.tokens || 0,
+      promptTokens: m.promptTokens || 0,
+      completionTokens: m.completionTokens || 0,
+      reasoningTokens: m.reasoningTokens || 0,
+      unknownCostCalls: m.unknownCostCalls || 0,
     }))
 
     return res.status(200).json({
@@ -236,22 +246,39 @@ export async function getLlmCallsAndQuotas(req, res) {
 
     const detailedCalls = logs.length > 0
       ? logs.map((l) => {
-          const inputTok = Number(l.promptTokens || 0)
-          const outputTok = Number(l.completionTokens || 0)
-          const costUsd = Number(l.costUsd || 0)
+          // Exact provider-returned tokens; null = usage not returned.
+          const inputTok = typeof l.promptTokens === 'number' ? l.promptTokens : null
+          const outputTok = typeof l.completionTokens === 'number' ? l.completionTokens : null
+          const reasoningTok = typeof l.reasoningTokens === 'number' ? l.reasoningTokens : null
+          const totalTok = typeof l.totalTokens === 'number'
+            ? l.totalTokens
+            : (inputTok !== null && outputTok !== null ? inputTok + outputTok : null)
+          const costUsd = typeof l.costUsd === 'number' ? l.costUsd : null
+          const latencyMs = typeof l.latencyMs === 'number' ? l.latencyMs : null
           return {
             id: String(l._id),
-            agent: l.provider || 'openrouter',
+            agent: l.provider || 'unknown',
+            provider: l.provider || 'unknown',
+            userId: l.userId ? String(l.userId) : null,
+            runId: l.runId || null,
             stage: l.stage || 'LLM_GENERATION',
             model: l.model || 'unknown',
             inputTokens: inputTok,
             outputTokens: outputTok,
-            totalTokens: inputTok + outputTok,
-            latencyMs: 0,
-            latencySec: 0,
-            costUsd: Number(costUsd.toFixed(5)),
-            costInr: Number((costUsd * rateInr).toFixed(3)),
-            status: l.costSource === 'openrouter_cost_error' ? 'COST_ERROR' : 'SUCCESS',
+            reasoningTokens: reasoningTok,
+            cachedTokens: typeof l.cachedTokens === 'number' ? l.cachedTokens : null,
+            totalTokens: totalTok,
+            usageStatus: l.usageStatus || (totalTok !== null ? 'returned' : 'missing'),
+            latencyMs,
+            latencySec: latencyMs !== null ? Number((latencyMs / 1000).toFixed(2)) : null,
+            costUsd: costUsd !== null ? Number(costUsd.toFixed(6)) : null,
+            costInr: costUsd !== null ? Number((costUsd * rateInr).toFixed(3)) : null,
+            estimatedCostUsd: typeof l.estimatedCostUsd === 'number' ? Number(l.estimatedCostUsd.toFixed(6)) : null,
+            costSource: l.costSource || 'unknown',
+            status: l.status === 'failed'
+              ? 'FAILED'
+              : (l.costSource === 'openrouter_cost_error' ? 'COST_ERROR' : 'SUCCESS'),
+            errorCode: l.errorCode || null,
             timestamp: l.createdAt,
           }
         })
@@ -260,8 +287,11 @@ export async function getLlmCallsAndQuotas(req, res) {
           const outputTok = Number(r.cost?.outputTokens || 0)
           const totalTok = inputTok + outputTok
           const model = r.model || 'unknown'
-          const costUsd = computeRunUsd(r)
-          const costInr = costUsd * rateInr
+          // Historical AgentRun rows have no provider-reported charge:
+          // cost stays null, pricing-table figure is a labelled estimate.
+          const estimatedCostUsd = estimateRunUsd(r)
+          const costUsd = null
+          const costInr = null
           const latencyMs = Number(r.latencyMs || 0)
 
           return {
@@ -274,8 +304,13 @@ export async function getLlmCallsAndQuotas(req, res) {
             totalTokens: totalTok,
             latencyMs,
             latencySec: Number((latencyMs / 1000).toFixed(2)),
-            costUsd: Number(costUsd.toFixed(5)),
-            costInr: Number(costInr.toFixed(3)),
+            costUsd,
+            costInr,
+            estimatedCostUsd: Number(estimatedCostUsd.toFixed(6)),
+            costSource: 'estimated_from_tokens',
+            usageStatus: totalTok > 0 ? 'returned' : 'missing',
+            provider: 'unknown',
+            userId: r.userId ? String(r.userId) : null,
             status: r.status || 'SUCCESS',
             timestamp: r.createdAt,
           }
@@ -291,17 +326,24 @@ export async function getLlmCallsAndQuotas(req, res) {
     let marketScrapeCostUsd = 0
     const candidateUserIds = new Set()
 
+    let totalReasoningTokens = 0
+    let unknownCostCalls = 0
+    let usageMissingCalls = 0
     detailedCalls.forEach((c) => {
       const key = `${c.provider || 'unknown'}::${c.model || 'unknown'}`
-      costByModel[key] = (costByModel[key] || 0) + c.costUsd
-      tokensByModel[key] = (tokensByModel[key] || 0) + c.totalTokens
-      totalTokensBurned += c.totalTokens
-      totalInputTokens += c.inputTokens
-      totalOutputTokens += c.outputTokens
+      const knownCost = typeof c.costUsd === 'number' ? c.costUsd : 0
+      costByModel[key] = (costByModel[key] || 0) + knownCost
+      tokensByModel[key] = (tokensByModel[key] || 0) + (c.totalTokens || 0)
+      totalTokensBurned += c.totalTokens || 0
+      totalInputTokens += c.inputTokens || 0
+      totalOutputTokens += c.outputTokens || 0
+      totalReasoningTokens += c.reasoningTokens || 0
+      if (c.costUsd === null && c.status !== 'FAILED') unknownCostCalls += 1
+      if (c.usageStatus === 'missing') usageMissingCalls += 1
       if (isMarketScrapeLog(c)) {
-        marketScrapeCostUsd += c.costUsd
+        marketScrapeCostUsd += knownCost
       } else if (!isApifyLog(c)) {
-        candidateReportCostUsd += c.costUsd
+        candidateReportCostUsd += knownCost
         if (c.userId) candidateUserIds.add(String(c.userId))
       }
     })
@@ -344,6 +386,12 @@ export async function getLlmCallsAndQuotas(req, res) {
           costUsd: { $sum: { $ifNull: ['$costUsd', 0] } },
           calls: { $sum: 1 },
           tokens: { $sum: { $ifNull: ['$totalTokens', 0] } },
+          promptTokens: { $sum: { $ifNull: ['$promptTokens', 0] } },
+          completionTokens: { $sum: { $ifNull: ['$completionTokens', 0] } },
+          reasoningTokens: { $sum: { $ifNull: ['$reasoningTokens', 0] } },
+          unknownCostCalls: {
+            $sum: { $cond: [{ $and: [{ $eq: ['$costUsd', null] }, { $ne: ['$status', 'failed'] }] }, 1, 0] },
+          },
         },
       },
       { $sort: { costUsd: -1 } },
@@ -355,6 +403,10 @@ export async function getLlmCallsAndQuotas(req, res) {
       costInr: Number(((m.costUsd || 0) * rateInr).toFixed(2)),
       calls: m.calls || 0,
       tokens: m.tokens || 0,
+      promptTokens: m.promptTokens || 0,
+      completionTokens: m.completionTokens || 0,
+      reasoningTokens: m.reasoningTokens || 0,
+      unknownCostCalls: m.unknownCostCalls || 0,
     }))
 
     const [bucketAgg] = await LlmCallLog.aggregate([
@@ -416,6 +468,9 @@ export async function getLlmCallsAndQuotas(req, res) {
         totalTokensBurned,
         inputTokens: totalInputTokens,
         outputTokens: totalOutputTokens,
+        reasoningTokens: totalReasoningTokens,
+        unknownCostCalls,
+        usageMissingCalls,
         p50LatencySec: `${p50Latency}s`,
         p95LatencySec: `${p95Latency}s`,
       },
@@ -534,6 +589,12 @@ export async function pingJevDecisions(req, res) {
 
     if (response.ok) {
       const data = await response.json()
+      try {
+        costTracker.trackLlmCall({
+          stage: 'ADMIN_JEV_PING', provider: 'openrouter', model: 'typesafe/jev-1.14',
+          usage: data?.usage || null, generationId: data?.id || null, latencyMs,
+        })
+      } catch (_trackErr) {}
       return res.status(200).json({
         success: true,
         latencyMs,
@@ -624,7 +685,8 @@ export async function getSelfLearningInsights(req, res) {
  * GET /api/admin/telemetry/openrouter-balance
  * Queries OpenRouter /api/v1/auth/key for live credit usage/remaining and aggregates daily spend from AgentRun.
  */
-function computeRunUsd(run) {
+// Pricing-table ESTIMATE for historical AgentRun rows (no provider charge on record).
+function estimateRunUsd(run) {
   if (typeof run?.cost?.estimatedUsd === 'number' && run.cost.estimatedUsd > 0) {
     return run.cost.estimatedUsd
   }
