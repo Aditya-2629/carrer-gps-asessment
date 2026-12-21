@@ -1175,7 +1175,9 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
   }
 }
 
-export function classifyConsistencyTier({ summary = {}, discrepancies = [], timelineMismatches = [], titleDrift = [] } = {}) {
+export function classifyConsistencyTier({ summary = {}, discrepancies = [], timelineMismatches = [], titleDrift = [], hasEvidence = true } = {}) {
+  if (!hasEvidence) return { tier: 'Not Assessed', points: null, maxPoints: 2, badge: 'Not Assessed',
+    description: 'Consistency assess nahi hui — Strong Match default nahi milega.' }
   const highSev = summary.high ?? discrepancies.filter((d) => d.severity === 'high').length
   const medSev = summary.medium ?? discrepancies.filter((d) => d.severity === 'medium').length
   const timelineCount = summary.timelineMismatchesCount ?? timelineMismatches.length

@@ -2,7 +2,7 @@
  * Jev System One Discrepancy & Title Drift Classifier — Career GPS
  *
  * Ultrafast discriminative career alignment model (typesafe/jev-1.14 via OpenRouter Decisions API)
- * with automatic failover to Gemini 2.5 Flash-Lite.
+ * Failover chain (OpenRouter ONLY, direct Gemini/Groq NAHI): typesafe/jev-1.14 -> google/gemini-3.5-flash-lite -> google/gemini-3.5-flash -> deterministic token overlap.
  * Replaces brittle substring matching with calibrated career progression choices:
  * - IDENTICAL_OR_EQUIVALENT: Same core role / industry synonyms (0% false alarms)
  * - NATURAL_PROMOTION_OR_SENIORITY: Same track with natural seniority progression
@@ -142,7 +142,7 @@ export async function classifyTitleDriftWithJev(resumeTitle = '', linkedinTitle 
               'X-Title': 'Career GPS Executive AI'
             },
             body: JSON.stringify({
-              model: options.model || 'typesafe/jev-1.14',
+              model: options.model || 'typesafe/jev-1.14', task: 'title_drift_decision',
               state: 'Comparing candidate resume job title with LinkedIn profile title for executive background check',
               questions: {
                 title_drift: {
@@ -187,7 +187,7 @@ export async function classifyTitleDriftWithJev(resumeTitle = '', linkedinTitle 
     }
   }
 
-  // Attempt 2: Standard LLM Gateway with Gemini Flash-Lite fallback
+  // Attempt 2: LLM Gateway, OpenRouter-only chain (jev -> gemini-3.5-flash-lite -> gemini-3.5-flash)
   const prompt = `You are Jev, a discriminative decision engine specializing in executive background checks.
 TASK:
 Compare Candidate's Resume Title with their LinkedIn Profile Title and select exactly one Choice:
@@ -213,17 +213,18 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
     const response = await gw.generate({
       purpose: 'title_drift_decision',
       preferredProvider: 'openrouter', providerScope: 'openrouter_only', allowFallback: true, fallbackModels: ['google/gemini-3.5-flash-lite','google/gemini-3.5-flash'],
-      model: options.model || 'typesafe/jev-1.14',
+      model: options.model || 'typesafe/jev-1.14', task: 'title_drift_decision',
       messages: [{ role: 'user', content: prompt }],
       responseFormat: { type: 'json_object' },
       temperature: 0.0,
       timeoutMs: 6000,
     }).catch(async () => {
-      // Automatic failover to Gemini Flash-Lite
+      // Automatic failover — OpenRouter ke andar hi (direct Gemini NAHI)
+      console.warn('[JevDiscrepancy] jev failed, OpenRouter-internal fallback to google/gemini-3.5-flash-lite')
       return await gw.generate({
-        purpose: 'title_drift_decision',
-        preferredProvider: 'openrouter', providerScope: 'openrouter_only', allowFallback: true, fallbackModels: ['google/gemini-3.5-flash-lite','google/gemini-3.5-flash'],
-        model: 'google/gemini-2.5-flash-lite',
+        purpose: 'title_drift_decision', task: 'title_drift_decision',
+        preferredProvider: 'openrouter', providerScope: 'openrouter_only', allowFallback: true, fallbackModels: ['google/gemini-3.5-flash'],
+        model: 'google/gemini-3.5-flash-lite',
         messages: [{ role: 'user', content: prompt }],
         responseFormat: { type: 'json_object' },
         temperature: 0.0,
@@ -240,8 +241,14 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
       choice,
       isDiscrepancy,
       confidence: parsed.confidence || 0.9,
-      explanation: parsed.explanation || ''
+      explanation: parsed.explanation || '',
+      provider: response?.provider || 'openrouter',
+      actualModel: response?.actualModel || null,
+      fallbackTriggered: Boolean(response?.fallbackTriggered),
+      fallbackTrace: response?.fallbackTrace || [],
+      usage: response?.usage || response?.tokens || null,
     }
+    if (result.fallbackTriggered) console.warn('[JevDiscrepancy] fallback (OpenRouter-internal):', JSON.stringify(result.fallbackTrace))
 
     JEV_DISCREPANCY_CACHE.set(cacheKey, result)
     return result

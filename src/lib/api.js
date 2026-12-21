@@ -475,7 +475,7 @@ export function normalizeReportData(data) {
 
   const scoresResume = data.resume_agent?.dashboard?.score ?? data.scores?.resume?.score ?? data.score_breakdown?.resume?.score ?? data.resume_json?.ats_score ?? 50
   const scoresResumeDiag = data.scores?.resume?.diagnosis ?? data.score_breakdown?.resume?.diagnosis ?? data.resume_agent?.overallReview?.summary ?? data.resume_agent?.issues?.[0]?.diagnosis ?? 'Lacks customized keyword matching.'
-  const scoresLinkedin = (data.linkedin_agent?.dataAvailable ? data.linkedin_agent?.score : null) ?? (data.score_breakdown?.linkedin?.status === 'not_assessed' ? null : data.scores?.linkedin?.score ?? data.score_breakdown?.linkedin?.score) ?? null
+  const scoresLinkedin = (data.linkedin_agent?.dataAvailable === true && typeof data.linkedin_agent?.score === 'number' && Number.isFinite(data.linkedin_agent.score) && !data.linkedin_agent?.inferredFromResume ? data.linkedin_agent.score : null) ?? (data.score_breakdown?.linkedin?.status === 'assessed' && typeof data.score_breakdown?.linkedin?.score === 'number' ? data.score_breakdown.linkedin.score : null) // legacy score bina status = Not Assessed
   const scoresLinkedinDiag = data.scores?.linkedin?.diagnosis ?? data.score_breakdown?.linkedin?.diagnosis ?? data.linkedin_agent?.issues?.[0]?.diagnosis ?? 'Profile activity is low.'
   const scoresOutreach = data.scores?.outreach?.score ?? data.score_breakdown?.outreach?.score ?? data.score_breakdown?.outreach ?? 50
   const scoresOutreachDiag = data.scores?.outreach?.diagnosis ?? data.score_breakdown?.outreach?.diagnosis ?? 'Needs multi-channel networking.'

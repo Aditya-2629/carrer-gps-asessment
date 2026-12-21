@@ -56,15 +56,16 @@ export default function CareerHealthSnapshot({ reportData, onNavigateSection }) 
        reportData?.assessment_agent?.scores?.linkedin?.consistencyTier ||
        reportData?.gps_scores?.linkedin?.consistencyTier ||
        computedScores?.linkedin?.consistencyTier ||
-       'Strong Match')
+       'Not Assessed')
 
-  const consistencyTier = typeof rawTier === 'object' ? (rawTier?.badge || rawTier?.tier || 'Strong Match') : String(rawTier || 'Strong Match')
+  const consistencyTier = typeof rawTier === 'object' ? (rawTier?.badge || rawTier?.tier || 'Not Assessed') : String(rawTier || 'Not Assessed')
 
   const linkedinArea = computedScores?.linkedin || {
-    points: Math.round(((reportData?.linkedin_agent?.score || 65) / 100) * 15),
+    points: null, // default 65 NAHI
     maxPoints: 15,
     title: 'LinkedIn / Professional Brand',
-    percentage: 65,
+    percentage: null,
+    status: 'not_assessed',
     consistencyTier,
     checks: [],
   }
@@ -120,9 +121,9 @@ export default function CareerHealthSnapshot({ reportData, onNavigateSection }) 
       title: 'LinkedIn / Professional Brand',
       points: linkedinArea.points,
       maxPoints: 15,
-      percentage: Math.round((linkedinArea.points / 15) * 100),
+      percentage: linkedinArea.points == null ? null : Math.round((linkedinArea.points / 15) * 100),
       icon: Target,
-      color: linkedinArea.points >= 11 ? 'var(--emerald)' : linkedinArea.points >= 8 ? '#f59e0b' : '#ef4444',
+      color: linkedinArea.points == null ? 'var(--text-muted)' : linkedinArea.points >= 11 ? 'var(--emerald)' : linkedinArea.points >= 8 ? '#f59e0b' : '#ef4444',
       badgeClass: linkedinArea.points >= 11 ? 'bg-emerald-500/10 text-[var(--emerald)] border-emerald-500/20' : 'bg-amber-500/10 text-amber-500 border-amber-500/20',
       consistencyTier,
       explanation: 'Evaluates headline keyword searchability, proof of work, recruiter indexing, and cross-document timeline consistency.',
@@ -261,7 +262,7 @@ export default function CareerHealthSnapshot({ reportData, onNavigateSection }) 
                       : 'bg-blue-500/10 border border-blue-500/20 text-blue-600 dark:text-blue-400'
                   }`}>
                     <ShieldCheck size={14} weight="fill" />
-                    <span className="font-semibold text-xs">Consistency: {card.consistencyTier || 'Strong Match'}</span>
+                    <span className="font-semibold text-xs">Consistency: {card.consistencyTier || 'Not Assessed'}</span>
                   </div>
                 )}
 

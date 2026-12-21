@@ -1,7 +1,7 @@
 /**
  * LinkedIn Generative Optimizer (V3.0)
  *
- * Unified, comprehensive Groq LLM call (openai/gpt-oss-120b, maxTokens: 3500, responseFormat: 'json_object')
+ * Unified LinkedIn synthesis via OpenRouter ONLY (openai/gpt-oss-120b primary, fallback OpenRouter ke andar hi; Groq/Gemini direct NAHI)
  * that analyzes the concrete differences between the candidate's actual scraped LinkedIn profile
  * and their parsed Resume.
  *
@@ -22,7 +22,7 @@ import {
 } from './linkedinSynthesis.prompt.js'
 import { getDynamicFewShotExamples } from '../../services/promptExampleService.js'
 import { getHiringManagerSearches } from '../../utils/situationalPlaybookEngine.js'
-import { provenSkills, verifiedYoe, buildKeywordMap, recruiterFilterChecklist, pasteGuide, alreadyGoodGate, validateGeneratedCopy, jdTitles, LINKEDIN_LLM_ROUTING, ABOUT_HARD_CAP } from './linkedinGuards.js'
+import { provenSkills, verifiedYoe, buildKeywordMap, recruiterFilterChecklist, pasteGuide, alreadyGoodGate, validateGeneratedCopy, jdTitles, jdTitlesWithSource, LINKEDIN_LLM_ROUTING, ABOUT_HARD_CAP } from './linkedinGuards.js'
 
 /**
  * Dynamically derives 5 YOE-aware Open-to-Work titles based on the candidate's actual target role and experience.
@@ -32,6 +32,20 @@ export function deriveOpenToWorkTitles(targetRole, resumeContext = {}) {
   // Sirf real JD titles / held titles. Generic Specialist/II/III kabhi nahi.
   const titles = jdTitles(resumeContext, typeof targetRole === 'string' ? targetRole.trim() : '')
   return titles.length ? titles : []
+}
+
+const FALLBACK_NOTE = 'Basic suggestions hain (deterministic fallback) — LLM synthesis available nahi hua, isliye ye copy proof-only basic version hai.'
+/** Validation ke baad headline gir jaye to proven fallback se re-pad karke 2 karo. */
+function padHeadlines(validatedHeadlines, candidates, profile, resumeContext) {
+  const out = [...(validatedHeadlines || [])]
+  const seen = new Set(out.map((h) => String(h.headline || h).toLowerCase()))
+  for (const cand of candidates || []) {
+    if (out.length >= 2) break
+    const v = validateGeneratedCopy({ headlines: [cand] }, profile, resumeContext)
+    const h = v.headlines[0]
+    if (h && !seen.has(String(h.headline || h).toLowerCase())) { out.push(h); seen.add(String(h.headline || h).toLowerCase()) }
+  }
+  return out.slice(0, 2)
 }
 
 /**
@@ -519,14 +533,17 @@ export function buildDeterministicOptimizations(
     'Canva Banner: Use 1584x396px resolution, high-contrast dark theme, and leave the lower-left 30% area clear for mobile avatar overlap.',
   ]
 
-  const openToWorkTitles = deriveOpenToWorkTitles(targetRole, effectiveResumeContext)
+  const otw = jdTitlesWithSource(effectiveResumeContext, targetRole)
+  const openToWorkTitles = otw.titles
   const top3Tools = top3PinnedSkills
 
   const visibilityTricks = [
     {
       category: 'Open to Work Titles',
-      trick: '1. Set Real JD Job Titles in "Open to Work"',
-      advice: 'Sirf real JD titles dalo (generic Specialist/II/III nahi). JD titles data na ho to sirf target/held title:',
+      trick: otw.source === 'jd_data' ? '1. Set Real JD Job Titles in "Open to Work"' : '1. Set Target/Held Job Titles in "Open to Work"',
+      advice: otw.source === 'jd_data'
+        ? 'Sirf real JD titles dalo (generic Specialist/II/III nahi):'
+        : 'JD title data available nahi — sirf target/held title dalo, generic Specialist/II/III nahi. JD claim nahi banaya gaya:',
       items: openToWorkTitles,
     },
     {
@@ -557,64 +574,81 @@ export function buildDeterministicOptimizations(
 
   const gate = alreadyGoodGate(effectiveProfile, effectiveResumeContext, targetRole)
   const keywordMap = buildKeywordMap(effectiveProfile, effectiveResumeContext)
+  const profileRedFlags = [
+    { title: 'Align Headline with Target Role',
+      explanation: 'Your current headline should directly lead with your target role to rank in recruiter candidate filters.',
+      fix: `Update your headline to lead with "${targetRole}".` },
+    { title: 'Transfer Verified Metrics to Role Descriptions',
+      explanation: 'LinkedIn experience entries without metrics read as task lists rather than demonstrated impact.',
+      fix: 'Add 2-3 outcome-driven bullets with numbers from your resume into each role.' },
+  ]
+  // Already-good: keep current. About >2600 ho to keep-current contradiction nahi —
+  // sirf cap tak trim, mode alag label, deltaFix mein saaf.
+  const currentAboutText = String(effectiveProfile?.about || '')
+  const keepAbout = gate.alreadyGood && currentAboutText && currentAboutText.length <= ABOUT_HARD_CAP
+  const trimAbout = gate.alreadyGood && currentAboutText.length > ABOUT_HARD_CAP
+  const aboutMode = keepAbout ? 'keep_current_delta_only' : trimAbout ? 'keep_current_trim_to_cap' : 'proof_first_rewrite'
+  const aboutInput = keepAbout ? currentAboutText
+    : trimAbout ? currentAboutText.slice(0, ABOUT_HARD_CAP).replace(/\s+\S*$/, '')
+    : fullText
+  const aboutParts = (keepAbout || trimAbout)
+    ? { professionalJourney: aboutInput.split(/\n\n/)[0] || aboutInput,
+        specializationAndProof: aboutInput.split(/\n\n/)[1] || '',
+        directionAndNetworking: aboutInput.split(/\n\n/).slice(2).join('\n\n') }
+    : { professionalJourney, specializationAndProof, directionAndNetworking }
   const validated = validateGeneratedCopy(
     { headlines: gate.alreadyGood && effectiveProfile?.headline ? [{ formula: 'Keep current (already good)', headline: effectiveProfile.headline, whyItWorks: 'Profile achhi hai — sirf delta fixes.' }, fallbackHeadlines[1]].filter(Boolean) : fallbackHeadlines,
-      aboutText: gate.alreadyGood && effectiveProfile?.about ? effectiveProfile.about : fullText,
-      skills: effectiveSkills, top3: top3PinnedSkills },
+      aboutText: aboutInput,
+      about: { ...aboutParts, fullText: aboutInput, keywordsUsed, currentCritique },
+      skills: effectiveSkills, top3: top3PinnedSkills,
+      experienceUpgrades, featuredSectionRecommendations, sectionsToAddFromResume,
+      visibilityTricks, bannerStrategy, visualPrompts, profileRedFlags, visualPresenceTips,
+      recommendedSkills: finalSkillsToAdd.map((skill) => ({ skill, reason: 'Verified on your resume; adding to LinkedIn broadens recruiter search visibility.' })) },
     effectiveProfile, effectiveResumeContext)
+  const headlines = padHeadlines(validated.headlines,
+    [...fallbackHeadlines, { formula: 'Alternative', headline: `${targetRole} | ${effectiveSkills.slice(0, 4).join(', ')}` }],
+    effectiveProfile, effectiveResumeContext)
+  const vAbout = validated.about || {}
   return {
-    headlines: validated.headlines,
+    headlines,
     keywordMap,
     recruiterFilterChecklist: recruiterFilterChecklist(effectiveProfile, effectiveResumeContext),
     pasteGuide: pasteGuide(),
     alreadyGoodGate: gate,
     deltaFixes: gate.deltaFixes,
     validationFlags: validated.flags,
+    openToWorkTitles, openToWorkTitlesSource: otw.source, openToWorkNote: otw.note,
     aboutRewrite: {
-      currentCritique,
-      professionalJourney,
-      specializationAndProof,
-      directionAndNetworking,
+      currentCritique: vAbout.currentCritique || currentCritique,
+      professionalJourney: vAbout.professionalJourney || '',
+      specializationAndProof: vAbout.specializationAndProof || '',
+      directionAndNetworking: vAbout.directionAndNetworking || '',
       fullText: validated.aboutText,
       charCount: validated.aboutText.length,
       targetChars: '1400-1800', hardCap: ABOUT_HARD_CAP,
       insufficientProof: aboutInsufficientProof,
-      mode: gate.alreadyGood ? 'keep_current_delta_only' : 'proof_first_rewrite',
-      keywordsUsed,
-      // Backward-compatible keys:
-      hook,
-      audienceAndProblem,
-      approachAndSkills,
-      closingCta,
-      callToAction,
+      mode: aboutMode,
+      keywordsUsed: vAbout.keywordsUsed || keywordsUsed,
+      hook: vAbout.professionalJourney || '',
+      audienceAndProblem: '',
+      approachAndSkills: vAbout.specializationAndProof || '',
+      closingCta: vAbout.directionAndNetworking || '',
+      callToAction: vAbout.directionAndNetworking || '',
     },
-    experienceUpgrades,
-    sectionsToAddFromResume,
-    visibilityTricks,
-    bannerStrategy,
-    featuredSectionRecommendations,
+    experienceUpgrades: (validated.experienceUpgrades || experienceUpgrades).map((e) => ({ ...e, afterText: (e.bullets || []).join('\n') })),
+    sectionsToAddFromResume: validated.sectionsToAddFromResume || sectionsToAddFromResume,
+    visibilityTricks: validated.visibilityTricks || visibilityTricks,
+    bannerStrategy: validated.bannerStrategy || bannerStrategy,
+    featuredSectionRecommendations: validated.featuredSectionRecommendations || featuredSectionRecommendations,
     top3PinnedSkills: validated.top3,
-    visualPresenceTips,
-    visualPrompts,
+    visualPresenceTips: validated.visualPresenceTips || visualPresenceTips,
+    visualPrompts: validated.visualPrompts || visualPrompts,
     categorizedSkills,
-    recommendedSkillsToAdd: finalSkillsToAdd,
-    recommendedSkills: finalSkillsToAdd.map((skill) => ({
-      skill,
-      reason: 'Verified on your resume; adding to LinkedIn broadens recruiter search visibility.',
-    })),
-    profileRedFlags: [
-      {
-        title: 'Align Headline with Target Role',
-        explanation: 'Your current headline should directly lead with your target role to rank in recruiter candidate filters.',
-        fix: `Update your headline to lead with "${targetRole}".`,
-      },
-      {
-        title: 'Transfer Verified Metrics to Role Descriptions',
-        explanation: 'LinkedIn experience entries without metrics read as task lists rather than demonstrated impact.',
-        fix: 'Add 2-3 outcome-driven bullets with numbers from your resume into each role.',
-      },
-    ],
-    isFallback: true,
+    recommendedSkillsToAdd: validated.skills,
+    recommendedSkills: validated.recommendedSkills || [],
+    profileRedFlags: validated.profileRedFlags || profileRedFlags,
+    isFallback: true, degraded: true, generationMode: 'deterministic_fallback',
+    fallbackNote: FALLBACK_NOTE,
   }
 }
 
@@ -635,7 +669,7 @@ function tryParseJson(text) {
 }
 
 /**
- * Executes unified, comprehensive LinkedIn Profile Synthesis using Groq LLM (openai/gpt-oss-120b).
+ * Executes LinkedIn Profile Synthesis via OpenRouter only (fallback bhi OpenRouter-internal, logged).
  *
  * Directives:
  * - Compares candidate's actual scraped LinkedIn profile against their verified Resume
@@ -682,6 +716,14 @@ export async function runLinkedInSynthesis(
 
   const yoeInfo = verifiedYoe(profile, resumeContext)
   const yoeClause = yoeInfo?.text || null
+
+  // Already-good gate LLM path par bhi: delta only, full rewrite generate NAHI
+  const gate = alreadyGoodGate(profile, resumeContext, typeof targetRole === 'string' ? targetRole : '')
+  if (gate.alreadyGood && !options?.forceRewrite) {
+    const det = buildDeterministicOptimizations(profile, resumeContext, missingSkills, discrepancies)
+    return { ...det, isFallback: false, degraded: false, fallbackNote: null,
+      generationMode: 'delta_only_no_llm', llmMeta: [], fallbackTriggered: false }
+  }
 
   // MODEL RULE: OpenRouter only, fallback OpenRouter ke andar hi (Groq/Gemini direct NAHI).
   const effectiveModel = options?.model || 'openai/gpt-oss-120b'
@@ -760,7 +802,7 @@ export async function runLinkedInSynthesis(
 
     if (!task1Result && !task2Result) {
       console.warn('[LinkedInSynthesis] Both tasks failed, using deterministic fallback (labelled, not real LLM output)')
-      return { ...getFallback(), isFallback: true, degraded: true, llmMeta, fallbackTriggered: true }
+      return { ...getFallback(), isFallback: true, degraded: true, generationMode: 'deterministic_fallback', fallbackNote: FALLBACK_NOTE, llmMeta, fallbackTriggered: true }
     }
 
     const fallback = getFallback()
@@ -997,7 +1039,8 @@ export async function runLinkedInSynthesis(
     if (Array.isArray(rawTricks) && rawTricks.length > 0) {
       visibilityTricks = rawTricks
     } else {
-      const otwTitles = deriveOpenToWorkTitles(targetRole, resumeContext)
+      const otwInfo = jdTitlesWithSource(resumeContext, targetRole)
+      const otwTitles = otwInfo.titles
       const topHardSkills = (top3PinnedSkills.length >= 3 ? top3PinnedSkills : fallback.top3PinnedSkills)
         .filter(isValidSkill)
         .map(formatSkillName)
@@ -1017,8 +1060,8 @@ export async function runLinkedInSynthesis(
       visibilityTricks = [
         {
           category: 'Open to Work Titles',
-          trick: '1. Set Real JD Job Titles in "Open to Work"',
-          advice: 'Sirf real JD titles dalo (generic Specialist/II/III nahi). JD titles data na ho to sirf target/held title:',
+          trick: otwInfo.source === 'jd_data' ? '1. Set Real JD Job Titles in "Open to Work"' : '1. Set Target/Held Job Titles in "Open to Work"',
+          advice: otwInfo.source === 'jd_data' ? 'Sirf real JD titles dalo (generic Specialist/II/III nahi):' : 'JD title data available nahi — sirf target/held title dalo. JD claim nahi banaya gaya:', 
           items: otwTitles,
         },
         {
@@ -1069,14 +1112,39 @@ export async function runLinkedInSynthesis(
     const categorizedSkills = fallback.categorizedSkills // proven-only; LLM bank ignore (invented risk)
     const visualPrompts = fallback.visualPrompts
 
+    // OTW items LLM ke bharose nahi — derived real JD/target titles hi jayenge
+    const otwFinal = jdTitlesWithSource(resumeContext, targetRole)
+    visibilityTricks = (visibilityTricks || []).map((t) =>
+      /open to work/i.test(`${t?.category || ''} ${t?.trick || ''}`)
+        ? { ...t, items: otwFinal.titles,
+            trick: otwFinal.source === 'jd_data' ? '1. Set Real JD Job Titles in "Open to Work"' : '1. Set Target/Held Job Titles in "Open to Work"',
+            advice: otwFinal.source === 'jd_data' ? 'Sirf real JD titles dalo (generic Specialist/II/III nahi):' : 'JD title data available nahi — sirf target/held title dalo. JD claim nahi banaya gaya:' }
+        : t)
+    // SAARE LLM fields validate — experience bullets, about sub-fields, featured,
+    // project technologies, certifications, visibility/OTW, banner, prompts, flags
     const validatedFinal = validateGeneratedCopy(
-      { headlines, aboutText: aboutRewrite?.fullText || '', skills: recommendedSkillsToAdd, top3: top3PinnedSkills },
+      { headlines, aboutText: aboutRewrite?.fullText || '', about: aboutRewrite,
+        skills: recommendedSkillsToAdd, top3: top3PinnedSkills,
+        experienceUpgrades, featuredSectionRecommendations, sectionsToAddFromResume,
+        visibilityTricks, bannerStrategy, visualPrompts, profileRedFlags, visualPresenceTips },
       profile, resumeContext)
-    headlines = validatedFinal.headlines
-    aboutRewrite = { ...aboutRewrite, fullText: validatedFinal.aboutText, charCount: validatedFinal.aboutText.length,
-      targetChars: '1400-1800', hardCap: ABOUT_HARD_CAP }
+    headlines = padHeadlines(validatedFinal.headlines, fallback.headlines, profile, resumeContext)
+    aboutRewrite = { ...aboutRewrite, ...(validatedFinal.about || {}),
+      fullText: validatedFinal.aboutText, charCount: validatedFinal.aboutText.length,
+      targetChars: '1400-1800', hardCap: ABOUT_HARD_CAP,
+      hook: validatedFinal.about?.professionalJourney || aboutRewrite.hook,
+      approachAndSkills: validatedFinal.about?.specializationAndProof || aboutRewrite.approachAndSkills,
+      closingCta: validatedFinal.about?.directionAndNetworking || aboutRewrite.closingCta,
+      callToAction: validatedFinal.about?.directionAndNetworking || aboutRewrite.callToAction }
     recommendedSkillsToAdd = validatedFinal.skills
     top3PinnedSkills = validatedFinal.top3
+    experienceUpgrades = (validatedFinal.experienceUpgrades || experienceUpgrades).map((e) => ({ ...e, afterText: (e.bullets || []).join('\n') }))
+    featuredSectionRecommendations = validatedFinal.featuredSectionRecommendations || featuredSectionRecommendations
+    sectionsToAddFromResume = validatedFinal.sectionsToAddFromResume || sectionsToAddFromResume
+    visibilityTricks = validatedFinal.visibilityTricks || visibilityTricks
+    bannerStrategy = validatedFinal.bannerStrategy || bannerStrategy
+    profileRedFlags = validatedFinal.profileRedFlags || profileRedFlags
+    visualPresenceTips = validatedFinal.visualPresenceTips || visualPresenceTips
     return {
       headlines,
       keywordMap: buildKeywordMap(profile, resumeContext),
@@ -1094,19 +1162,21 @@ export async function runLinkedInSynthesis(
       featuredSectionRecommendations,
       top3PinnedSkills,
       visualPresenceTips,
-      visualPrompts,
+      visualPrompts: validatedFinal.visualPrompts || visualPrompts,
       categorizedSkills,
+      openToWorkTitles: otwFinal.titles, openToWorkTitlesSource: otwFinal.source, openToWorkNote: otwFinal.note,
       recommendedSkillsToAdd,
       recommendedSkills: recommendedSkillsToAdd.map((skill) => ({
         skill,
         reason: 'Verified on your resume; adding to LinkedIn broadens recruiter search visibility.',
       })),
       profileRedFlags,
-      isFallback: false,
+      isFallback: false, generationMode: 'llm_synthesis', fallbackNote: null,
     }
   } catch (err) {
-    console.warn('[LinkedInSynthesis] Synthesis failed, using deterministic fallback:', err.message)
-    return getFallback()
+    console.warn('[LinkedInSynthesis] Synthesis failed, using deterministic fallback (labelled):', err.message)
+    return { ...getFallback(), isFallback: true, degraded: true, generationMode: 'deterministic_fallback',
+      fallbackNote: FALLBACK_NOTE, fallbackTriggered: true, llmMeta, fallbackReason: err.message }
   }
 }
 

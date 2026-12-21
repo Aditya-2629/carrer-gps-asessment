@@ -7,6 +7,8 @@
  * 100% deterministic, zero LLM calls.
  */
 
+import { isInferredProfile, inferredMarkers, profileEvidence } from './linkedinGuards.js'
+
 const NOT_SPECIFIED = /^(?:not\s*specified|n\/?a|none|null|undefined|unknown|\s*)$/i
 
 export function extractImageUrl(val) {
@@ -296,6 +298,8 @@ export function normalizeLinkedInProfile(rawProfile = {}) {
       featuredCount: 0, url: '',
       hasCustomUrl: false,
       isValid: false,
+      inferredFromResume: isInferredProfile(rawProfile),
+      ...inferredMarkers(rawProfile),
     }
   }
 
@@ -386,25 +390,25 @@ export function normalizeLinkedInProfile(rawProfile = {}) {
       ''
   )
   const isGhostPicture = !pictureUrl || /ghost_person|ghost-person|default-avatar|no-photo|camera\.png/i.test(pictureUrl)
-  const hasPicture = typeof rawProfile.hasPicture === 'boolean'
-    ? rawProfile.hasPicture
-    : (!isGhostPicture && Boolean(pictureUrl))
+  const hasPicture = !isGhostPicture && Boolean(pictureUrl) // stale boolean bina URL ke nahi chalega
 
   const bannerUrl = extractImageUrl(
     rawProfile.bannerUrl || rawProfile.coverUrl || rawProfile.backgroundUrl || rawProfile.coverPicture || rawProfile.backgroundPicture || rawProfile.banner || ''
   )
   const isDefaultBanner = !bannerUrl || /default-banner|banner-default|default_banner/i.test(bannerUrl)
-  const hasBanner = typeof rawProfile.hasBanner === 'boolean'
-    ? rawProfile.hasBanner
-    : (!isDefaultBanner && Boolean(bannerUrl))
+  const hasBanner = !isDefaultBanner && Boolean(bannerUrl) // stale hasBanner:true bina URL = false
 
   // Visibility / Social Proof
   const connectionsCount = parseCount(
     rawProfile.connectionsCount ?? rawProfile.connections ?? rawProfile.connectionCount
   )
-  const recommendationsCount = parseCount(
-    rawProfile.recommendationsCount ?? rawProfile.recommendations ?? rawProfile.recommendationCount ?? rawProfile.receivedRecommendations
+  const recArrRaw = Array.isArray(rawProfile.recommendations) ? rawProfile.recommendations : []
+  const recCountParsed = parseCount(
+    rawProfile.recommendationsCount ?? (typeof rawProfile.recommendations === 'number' ? rawProfile.recommendations : null) ?? rawProfile.recommendationCount ?? rawProfile.receivedRecommendations
   )
+  const recommendationsCount = recArrRaw.length
+    ? (recArrRaw.length >= 10 && typeof recCountParsed === 'number' && recCountParsed > recArrRaw.length ? recCountParsed : recArrRaw.length)
+    : recCountParsed
 
   const rawUrl = sanitizeText(rawProfile.url || rawProfile.profileUrl || rawProfile.publicIdentifier)
   const url = rawUrl.startsWith('http')
@@ -444,13 +448,18 @@ export function normalizeLinkedInProfile(rawProfile = {}) {
     openToWork: rawProfile.openToWork ?? rawProfile.isOpenToWork ?? null,
     skillsCount: typeof rawProfile.skillsCount === 'number' ? rawProfile.skillsCount : skills.length,
     experienceCount: typeof rawProfile.experienceCount === 'number' ? rawProfile.experienceCount : experiences.length,
-    featuredCount: typeof rawProfile.featuredCount === 'number' ? rawProfile.featuredCount : featured.length,
+    featuredCount: Math.max(featured.length, typeof rawProfile.featuredCount === 'number' ? rawProfile.featuredCount : 0),
+    educationCount: Math.max(education.length, rawProfile.educationCount || 0),
+    projectsCount: Math.max(projects.length, rawProfile.projectsCount || 0),
+    certificationsCount: Math.max(certifications.length, rawProfile.certificationsCount || 0),
     url,
     hasCustomUrl,
     isValid,
-    inferredFromResume: Boolean(rawProfile.inferredFromResume),
+    ...inferredMarkers(rawProfile),
+    inferredFromResume: isInferredProfile(rawProfile),
     apifyQuotaFallback: Boolean(rawProfile.apifyQuotaFallback),
-    profileSource: rawProfile.profileSource || (rawProfile.inferredFromResume ? 'resume_inferred' : 'scraped'),
+    profileSource: rawProfile.profileSource || rawProfile.source || (isInferredProfile(rawProfile) ? 'resume_inferred' : 'scraped'),
+    evidence: profileEvidence({ about, experiences, skills, topSkills, education, projects, featured, certifications, connectionsCount, recommendationsCount }),
   }
 }
 

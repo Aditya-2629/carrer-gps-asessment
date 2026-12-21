@@ -524,8 +524,8 @@ export default function CareerReportPdf({ reportData = {} }) {
   const healthMetrics = getCareerHealthAxes(reportData)
   const { resume25, linkedin25, outbound25, interview25, overallScore } = resolveFourPillars(reportData)
   const radarAxes = healthMetrics.axes
-  const radarScores = radarAxes.map((a) => a.current)
-  const targetScores = radarAxes.map((a) => a.target)
+  const radarScores = radarAxes.map((a) => (typeof a.current === 'number' && Number.isFinite(a.current) ? a.current : 0))
+  const targetScores = radarAxes.map((a) => (typeof a.target === 'number' && Number.isFinite(a.target) ? a.target : 0))
 
   const scoreLabel = overallScore >= 75 ? 'Strong' : overallScore >= 50 ? 'Developing' : 'Emerging'
 
@@ -678,9 +678,12 @@ export default function CareerReportPdf({ reportData = {} }) {
     reportData?.linkedinUrl ||
     ''
   const linkedinScoreVal =
-    reportData?.linkedin_agent?.score ??
-    reportData?.linkedin_score ??
-    null
+    reportData?.linkedin_agent?.dataAvailable === true &&
+    typeof reportData?.linkedin_agent?.score === 'number' &&
+    Number.isFinite(reportData.linkedin_agent.score) &&
+    !reportData?.linkedin_agent?.inferredFromResume
+      ? reportData.linkedin_agent.score
+      : null // legacy score bina dataAvailable = Not Assessed
   const candidateInitials = String(candidateName || 'C')
     .trim()
     .split(/\s+/)
@@ -1202,8 +1205,12 @@ export default function CareerReportPdf({ reportData = {} }) {
           <View style={styles.col4}>
             <View style={styles.kpiTile}>
               <Text style={styles.kpiTileLabel}>LinkedIn</Text>
-              <Text style={styles.kpiTileVal}>{pLinkedin}<Text style={{ fontSize: 7.5, color: '#94A3B8' }}>/25</Text></Text>
-              <Text style={styles.kpiTileSub}>Recruiter SEO</Text>
+              {pLinkedin == null ? (
+                <Text style={styles.kpiTileVal}>Not Assessed</Text>
+              ) : (
+                <Text style={styles.kpiTileVal}>{pLinkedin}<Text style={{ fontSize: 7.5, color: '#94A3B8' }}>/25</Text></Text>
+              )}
+              <Text style={styles.kpiTileSub}>{pLinkedin == null ? 'LinkedIn data available nahi' : 'Recruiter SEO'}</Text>
             </View>
           </View>
           <View style={styles.col4}>
@@ -1897,9 +1904,9 @@ export default function CareerReportPdf({ reportData = {} }) {
           {Object.entries(resumeSectionAudit)
             .filter(([secKey]) => secKey !== 'header' || !resumeSectionAudit.headerAndContact)
             .map(([secKey, secVal]) => {
-            const score = secVal?.score10 ?? 7
-            const isCrit = score < 6
-            const isWarn = score >= 6 && score < 8
+            const score = typeof secVal?.score10 === 'number' && Number.isFinite(secVal.score10) ? secVal.score10 : null
+            const isCrit = score != null && score < 6
+            const isWarn = score != null && score >= 6 && score < 8
             const title = secVal?.name || secKey.replace(/([A-Z])/g, ' $1')
             return (
               <View key={secKey} wrap={false} style={{ borderBottomWidth: 1, borderBottomColor: '#F1F5F9', paddingVertical: 2.5 }}>
@@ -1908,8 +1915,8 @@ export default function CareerReportPdf({ reportData = {} }) {
                     {title}
                   </Text>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                    <Text style={{ fontSize: 7.2, fontFamily: 'Helvetica-Bold', color: isCrit ? '#DC2626' : isWarn ? '#D97706' : '#16A34A' }}>
-                      {score}/10
+                    <Text style={{ fontSize: 7.2, fontFamily: 'Helvetica-Bold', color: score == null ? '#64748B' : isCrit ? '#DC2626' : isWarn ? '#D97706' : '#16A34A' }}>
+                      {score == null ? 'Not Assessed' : `${score}/10`}
                     </Text>
                     <Text style={isCrit ? styles.tagCritical : isWarn ? styles.tagWarn : styles.tagPass}>
                       {isCrit ? 'FIX REQUIRED' : isWarn ? 'NEEDS POLISH' : 'PASS'}
@@ -2381,9 +2388,13 @@ export default function CareerReportPdf({ reportData = {} }) {
               <Text style={{ fontSize: 9, fontFamily: 'Helvetica-Bold', color: '#0F172A' }}>
                 {candidateName}
               </Text>
-              {linkedinScoreVal != null && (
+              {linkedinScoreVal != null ? (
                 <Text style={{ fontSize: 8, fontFamily: 'Helvetica-Bold', color: '#166534' }}>
                   LinkedIn Score: {Math.round(Number(linkedinScoreVal))}/100
+                </Text>
+              ) : (
+                <Text style={{ fontSize: 8, fontFamily: 'Helvetica-Bold', color: '#64748B' }}>
+                  LinkedIn: Not Assessed
                 </Text>
               )}
             </View>
@@ -2401,9 +2412,9 @@ export default function CareerReportPdf({ reportData = {} }) {
 
         <View style={styles.card}>
           {Object.entries(linkedinAudit).map(([secKey, secVal]) => {
-            const score = secVal?.score10 ?? 7
-            const isCrit = score < 6
-            const isWarn = score >= 6 && score < 8
+            const score = typeof secVal?.score10 === 'number' && Number.isFinite(secVal.score10) ? secVal.score10 : null
+            const isCrit = score != null && score < 6
+            const isWarn = score != null && score >= 6 && score < 8
             const title = secVal?.name || secKey.replace(/([A-Z])/g, ' $1')
             return (
               <View key={secKey} wrap={false} style={{ borderBottomWidth: 1, borderBottomColor: '#F1F5F9', paddingVertical: 2 }}>
@@ -2412,11 +2423,11 @@ export default function CareerReportPdf({ reportData = {} }) {
                     {title}
                   </Text>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                    <Text style={{ fontSize: 7.2, fontFamily: 'Helvetica-Bold', color: isCrit ? '#DC2626' : isWarn ? '#D97706' : '#16A34A' }}>
-                      {score}/10
+                    <Text style={{ fontSize: 7.2, fontFamily: 'Helvetica-Bold', color: score == null ? '#64748B' : isCrit ? '#DC2626' : isWarn ? '#D97706' : '#16A34A' }}>
+                      {score == null ? 'Not Assessed' : `${score}/10`}
                     </Text>
-                    <Text style={isCrit ? styles.tagCritical : isWarn ? styles.tagWarn : styles.tagPass}>
-                      {isCrit ? 'FIX' : isWarn ? 'POLISH' : 'PASS'}
+                    <Text style={score == null ? styles.tagWarn : isCrit ? styles.tagCritical : isWarn ? styles.tagWarn : styles.tagPass}>
+                      {score == null ? 'N/A' : isCrit ? 'FIX' : isWarn ? 'POLISH' : 'PASS'}
                     </Text>
                   </View>
                 </View>

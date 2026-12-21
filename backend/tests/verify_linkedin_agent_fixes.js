@@ -4,9 +4,9 @@
  * Run: node backend/tests/verify_linkedin_agent_fixes.js
  */
 import assert from 'node:assert'
-import { compactLinkedinData, validateGeneratedCopy, buildKeywordMap, renormalizeOverall } from '../agents/linkedin/linkedinGuards.js'
-import { evaluateLinkedIn, analyzeLinkedInProfile } from '../agents/linkedin/linkedinAgent.js'
-import { buildDeterministicOptimizations, buildCategorizedSkillsBank, deriveOpenToWorkTitles } from '../agents/linkedin/linkedinSynthesis.js'
+import { compactLinkedinData, validateGeneratedCopy, buildKeywordMap, renormalizeOverall, verifiedYoe, alreadyGoodGate, isInferredProfile } from '../agents/linkedin/linkedinGuards.js'
+import { evaluateLinkedIn, analyzeLinkedInProfile, inferProfileFromResume } from '../agents/linkedin/linkedinAgent.js'
+import { buildDeterministicOptimizations, buildCategorizedSkillsBank, deriveOpenToWorkTitles, runLinkedInSynthesis } from '../agents/linkedin/linkedinSynthesis.js'
 import { computeCareerGpsScore } from '../agents/assessment/assessmentAgent.js'
 import { resolveFourPillars } from '../../src/lib/reportMetrics.js'
 import { buildCompactCandidateContext } from '../agents/linkedin/linkedinSynthesis.prompt.js'
@@ -116,5 +116,112 @@ check('activity ghost claim bina posts data ke nahi', () => {
   assert.equal(r.sectionAudit.activityAndNetworking.score10, null)
   assert.ok(!r.issues.some((i) => /ghost|dormant/i.test(i.title)))
 })
+// ── Round-2 adversarial (Critic FAIL + Tester 20) ──
+check('inferred markers sab shapes reject + compaction preserve + stale banner/recs', () => {
+  for (const m of [{ profileSource: 'resume_inferred' }, { apifyQuotaFallback: true }, { source: 'inferred' }, { isFallbackScrape: true }, { generatedFromResume: true }]) {
+    assert.equal(isInferredProfile({ ...SAMPLE, ...m }), true, JSON.stringify(m))
+    const c = compactLinkedinData({ ...SAMPLE, ...m })
+    assert.equal(c.inferredFromResume, true, 'compaction marker preserve')
+  }
+  assert.equal(inferProfileFromResume(SAMPLE, RESUME), null)
+  const stale = compactLinkedinData({ ...SAMPLE, bannerUrl: '', hasBanner: true, recommendations: [{}], recommendationsCount: 99,
+    education: [{}, {}], projects: [{}, {}, {}], certifications: [{}] })
+  assert.equal(stale.hasBanner, false); assert.equal(stale.recommendationsCount, 1)
+  assert.equal(stale.educationCount, 2); assert.equal(stale.projectsCount, 3); assert.equal(stale.certificationsCount, 1)
+  assert.equal(stale.sectionTotals.projects, 3)
+})
+await checkAsync('profileSource resume_inferred agent mein reject', async () => {
+  const r = await evaluateLinkedIn({ linkedinData: { ...SAMPLE, profileSource: 'resume_inferred' }, resumeContext: RESUME, runLlm: false })
+  assert.equal(r.score, null); assert.equal(r.reason, 'inferred_profile_rejected')
+  const r2 = await evaluateLinkedIn({ linkedinData: { ...SAMPLE, apifyQuotaFallback: true }, resumeContext: RESUME, runLlm: false })
+  assert.equal(r2.reason, 'inferred_profile_rejected')
+})
+check('headline-only shell not_assessed', () => {
+  const r = analyzeLinkedInProfile({ fullName: 'Sample', headline: 'Data Analyst | SQL, Python, Tableau, Excel, Power BI' }, RESUME)
+  assert.equal(r.score, null); assert.equal(r.reason, 'insufficient_profile_evidence'); assert.equal(r.dataAvailable, false)
+})
+check('Looker/Fivetran/non-lexicon caps + Java!=JavaScript, Go!=going', () => {
+  const v = validateGeneratedCopy(
+    { headlines: [{ headline: 'Data Analyst | SQL, Looker, Fivetran, Zorblax' }],
+      aboutText: 'I built Zorblax and Airbyte pipelines with SQL. Java services and Go tooling, going strong.' },
+    { ...SAMPLE, skills: ['SQL'] }, { canonicalResume: { skills: ['SQL', 'JavaScript'], experience: [] } })
+  const paste = JSON.stringify([v.headlines, v.aboutText])
+  for (const bad of ['Looker', 'Fivetran', 'Zorblax', 'Airbyte']) assert.ok(!paste.includes(bad), bad)
+  assert.ok(!/\bJava\b/.test(v.aboutText), 'Java JavaScript se proven nahi')
+  assert.ok(!/\bGo\b/.test(v.aboutText), 'Go going se proven nahi')
+  assert.ok(v.headlines[0].headline.includes('SQL'))
+})
+check('YOE word forms + overlapping jobs double-count nahi', () => {
+  const v = validateGeneratedCopy(
+    { headlines: [{ headline: 'Data Analyst | eight years' }],
+      aboutText: 'Over a decade here. 10-year track record, 10+ yr total, eight years of experience.' },
+    SAMPLE, { canonicalResume: { skills: ['SQL'], experience: [{ role: 'A', dates: '2023 - Present' }] } })
+  assert.ok(!/eight|decade|10-year|10\+ yr/i.test(JSON.stringify([v.headlines, v.aboutText])))
+  const yoe = verifiedYoe({}, { canonicalResume: { experience: [
+    { role: 'A', dates: 'Jan 2020 - Dec 2022' }, { role: 'B', dates: 'Jan 2021 - Dec 2023' }] } })
+  assert.equal(yoe.years, 3) // overlap merge: 2020-2023, 6 nahi
+})
+check('metric forms $2M/500 users/team of 12 hatao, [verify metric] paste mein nahi', () => {
+  const v = validateGeneratedCopy(
+    { headlines: [{ headline: 'Data Analyst | SQL' }],
+      aboutText: 'Saved $2M for 500 users with a team of 12, up 40%.' },
+    { ...SAMPLE, skills: ['SQL'], about: '' }, { canonicalResume: { skills: ['SQL'], experience: [] } })
+  assert.ok(!/\$2M|500 users|team of 12|40%|\[verify metric\]/.test(v.aboutText), v.aboutText)
+  assert.ok(v.flags.filter((f) => f.type === 'unverified_metric_removed').length >= 4)
+})
+check('validate SAARE fields: experience bullets/about sub/featured/projects/certs/tricks/banner', () => {
+  const v = validateGeneratedCopy({
+    headlines: [{ headline: 'Data Analyst | SQL' }], aboutText: 'SQL work.',
+    about: { professionalJourney: 'Looker expert with eight years.', specializationAndProof: 'Fivetran pipelines for 500 users.', directionAndNetworking: 'Saved $2M.', fullText: 'SQL work.', keywordsUsed: ['SQL', 'Looker'] },
+    experienceUpgrades: [{ company: 'SampleCo', role: 'Data Analyst', linkedinGap: 'Missing Looker', bullets: ['Built Looker dashboards saving $2M over eight years.', 'Built SQL dashboards.'] }],
+    featuredSectionRecommendations: [{ title: 'Looker Case Study', reason: 'Fivetran proof for 500 users', callToAction: 'Pin it' }],
+    sectionsToAddFromResume: { projects: [{ title: 'Dash', description: 'Airbyte pipeline', technologies: ['SQL', 'Airbyte'], replaceNote: 'x' }],
+      certifications: [{ name: 'Invented Cert XYZ' }], featured: [{ title: 'Fivetran', reason: 'y' }] },
+    visibilityTricks: [{ category: 'Open to Work Titles', trick: 't', advice: 'Use Looker titles', items: ['Data Analyst'] }],
+    bannerStrategy: { bannerTagline: 'Looker | eight years', bannerSecondaryText: 'Fivetran', designAdvice: 'Clean' },
+  }, { ...SAMPLE, skills: ['SQL'], about: '' }, { canonicalResume: { skills: ['SQL'], experience: [] } })
+  const paste = JSON.stringify([v.about, v.experienceUpgrades, v.featuredSectionRecommendations, v.sectionsToAddFromResume, v.visibilityTricks, v.bannerStrategy])
+  for (const bad of ['Looker', 'Fivetran', 'Airbyte', '$2M', '500 users', 'eight years', 'Invented Cert']) assert.ok(!paste.includes(bad), bad)
+  assert.deepEqual(v.sectionsToAddFromResume.projects[0].technologies, ['SQL'])
+  assert.equal(v.sectionsToAddFromResume.certifications.length, 0)
+  assert.ok(v.flags.length >= 8)
+})
+check('GPS real-0 free points nahi, consistency default Strong nahi, NaN guard', () => {
+  const zero = computeCareerGpsScore({ answers: {}, resumeAgent: { score: 80 }, linkedinAgent: { dataAvailable: true, score: 0 } })
+  assert.equal(zero.four_pillars.linkedin.points, 0)
+  assert.equal(zero.four_pillars.linkedin.consistencyTier, 'Not Assessed')
+  const nan = computeCareerGpsScore({ answers: {}, resumeAgent: { score: NaN }, linkedinAgent: { dataAvailable: true, score: NaN } })
+  assert.ok(Number.isFinite(nan.gps_score)); assert.equal(nan.four_pillars.linkedin.score, null)
+  const fe0 = resolveFourPillars({ score_breakdown: { resume: { score: 0 }, outbound: { score: 0 }, interview: { score: 0 } } })
+  assert.equal(fe0.resume25, 0); assert.equal(fe0.outbound25, 0); assert.equal(fe0.interview25, 0); assert.equal(fe0.overallScore, 0)
+  const legacy = resolveFourPillars({ score_breakdown: { resume: { score: 20 }, linkedin: { score: 17 }, outbound: { score: 15 }, interview: { score: 10 } } })
+  assert.equal(legacy.linkedin25, null) // legacy score bina status/dataAvailable = not assessed
+})
+check('already-good quality: dedupe skills, role full match, gibberish reject', () => {
+  const dup = { headline: 'Data Analyst | SQL, Python, Tableau, Excel, Power BI, dashboards for finance teams',
+    about: 'Real proof 30% improvement. '.repeat(30), skills: Array(25).fill('SQL'),
+    experiences: [{ title: 'Data Analyst', description: 'Built SQL dashboards for finance leadership reviews weekly.' }] }
+  assert.equal(alreadyGoodGate(dup, RESUME, 'Data Analyst').checks.skills, false)
+  assert.equal(alreadyGoodGate({ ...dup, skills: SAMPLE.skills }, RESUME, 'Data Scientist').checks.headline, false)
+  const gib = { ...dup, skills: SAMPLE.skills, about: 'asdf qwerty xxxx '.repeat(60) }
+  assert.equal(alreadyGoodGate(gib, RESUME, 'Data Analyst').checks.about, false)
+})
+check('already-good about >2600 trim mode + headline re-pad to 2 + fallback label', () => {
+  const good = { ...SAMPLE, headline: 'Data Analyst | SQL, Python, Tableau, Excel, Power BI dashboards for finance teams',
+    about: ('Built SQL dashboards cutting reporting time by 30% for finance leadership. '.repeat(45)).slice(0, 3000) }
+  const o = buildDeterministicOptimizations(good, RESUME, [])
+  assert.equal(o.aboutRewrite.mode, 'keep_current_trim_to_cap')
+  assert.ok(o.aboutRewrite.fullText.length <= 2600)
+  assert.equal(o.headlines.length, 2)
+  assert.equal(o.isFallback, true); assert.equal(o.degraded, true); assert.ok(o.fallbackNote.includes('Basic suggestions'))
+})
+await checkAsync('already-good LLM path delta only (LLM generate nahi)', async () => {
+  const good = { ...SAMPLE, headline: 'Data Analyst | SQL, Python, Tableau, Excel, Power BI dashboards for finance teams' }
+  const o = await runLinkedInSynthesis(good, RESUME, [], [], null, {})
+  assert.equal(o.generationMode, 'delta_only_no_llm')
+  assert.equal(o.headlines[0].headline, good.headline)
+  assert.deepEqual(o.llmMeta, [])
+})
+
 console.log(`\n${pass} pass, ${fail} fail (SAMPLE data, LLM stub/deterministic)`)
 process.exit(fail ? 1 : 0)

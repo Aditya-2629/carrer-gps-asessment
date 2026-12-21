@@ -41,10 +41,12 @@ export default function CareerHealthBreakdown({
     resolvedFourPillars?.resume?.score ??
     reportData?.resume_agent?.dashboard?.score ??
     70
-  const linkedinScore =
-    resolvedFourPillars?.linkedin?.score ??
-    reportData?.linkedin_agent?.score ??
-    65
+  const linkedinAssessed = Boolean(
+    (reportData?.linkedin_agent?.dataAvailable === true && typeof reportData?.linkedin_agent?.score === 'number' && Number.isFinite(reportData.linkedin_agent.score)) ||
+    resolvedFourPillars?.linkedin?.status === 'assessed')
+  const linkedinScore = linkedinAssessed
+    ? (typeof resolvedFourPillars?.linkedin?.score === 'number' ? resolvedFourPillars.linkedin.score : reportData?.linkedin_agent?.score)
+    : null // default 65 NAHI — Not Assessed
   const outreachScore =
     resolvedFourPillars?.outreach?.score ??
     60
@@ -63,8 +65,9 @@ export default function CareerHealthBreakdown({
   const discrepanciesCount = Array.isArray(linkedinAgent?.discrepancies)
     ? linkedinAgent.discrepancies.length
     : (linkedinAgent?.discrepanciesCount ?? 0)
-  const crossConsistencyScore = linkedinAgent?.crossAnalysis?.consistencyScore ??
-    Math.max(35, 100 - discrepanciesCount * 15)
+  const crossConsistencyScore = linkedinAssessed
+    ? (linkedinAgent?.crossAnalysis?.consistencyScore ?? Math.max(35, 100 - discrepanciesCount * 15))
+    : null
 
   const userAnswers = reportData?.user_answers || {}
   const f90 = userAnswers?.funnel90d || {}
@@ -99,7 +102,7 @@ export default function CareerHealthBreakdown({
   ]
 
   // Find strongest metric and lagging metrics dynamically
-  const sortedMetrics = [...metrics].sort((a, b) => b.score - a.score)
+  const sortedMetrics = metrics.filter((m) => typeof m.score === 'number').sort((a, b) => b.score - a.score)
   const strongest = sortedMetrics[0] || metrics[0]
   const lagging = sortedMetrics.slice(-2)
 
@@ -172,10 +175,11 @@ export default function CareerHealthBreakdown({
                 {/* Score Bar */}
                 <motion.div
                   initial={{ width: 0 }}
-                  whileInView={{ width: `${item.score}%` }}
+                  whileInView={{ width: `${typeof item.score === 'number' ? item.score : 0}%` }}
                   viewport={{ once: true, amount: 0.1 }}
                   transition={{ duration: 1, ease: 'easeOut' }}
                   className={`h-full rounded-full ${
+                    typeof item.score !== 'number' ? 'bg-[var(--surface-sunken)]' :
                     item.score >= item.target
                       ? 'bg-[var(--emerald)] shadow-lg shadow-emerald-500/20'
                       : item.score >= 50
@@ -185,8 +189,8 @@ export default function CareerHealthBreakdown({
                 />
               </div>
 
-              <span className="w-10 text-right font-mono font-semibold text-sm tabular-nums text-[var(--text-primary)]">
-                <CountUp to={item.score} duration={1} />
+              <span className="w-24 text-right font-mono font-semibold text-sm tabular-nums text-[var(--text-primary)]">
+                {typeof item.score === 'number' ? <CountUp to={item.score} duration={1} /> : 'Not Assessed'}
               </span>
             </div>
           ))}

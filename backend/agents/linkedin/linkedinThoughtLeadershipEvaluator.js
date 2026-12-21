@@ -369,7 +369,7 @@ export async function evaluateThoughtLeadershipAndSocialSeo({
   }
   const isGhost = Boolean(activitySignals?.isGhostProfile || activitySignals?.postsAnalyzedCount === 0)
   if (isGhost || options?.runLlm === false) {
-    return { ...buildDeterministicThoughtLeadership(targetRole, coreSkills, projects, isGhost), status: 'assessed', isFallback: true, degraded: true }
+    return { ...buildDeterministicThoughtLeadership(targetRole, coreSkills, projects, isGhost), status: 'assessed', isFallback: true, degraded: true, fallbackNote: 'Basic suggestions hain (deterministic fallback) — LLM synthesis available nahi hua.' }
   }
 
   // 2. ACTIVE PROFILE LLM SYNTHESIS
@@ -425,14 +425,18 @@ export async function evaluateThoughtLeadershipAndSocialSeo({
     }
 
     if (!parsed) {
-      console.warn('[ThoughtLeadershipEvaluator] LLM returned empty/unparseable JSON, using deterministic fallback')
-      return fallback
+      console.warn('[ThoughtLeadershipEvaluator] LLM returned empty/unparseable JSON, using deterministic fallback (labelled)')
+      return { ...fallback, isFallback: true, degraded: true, fallbackNote: 'Basic suggestions hain (deterministic fallback) — LLM synthesis available nahi hua.',
+        llmMeta: { provider: response?.provider || 'openrouter', actualModel: response?.actualModel || null, fallbackTriggered: Boolean(response?.fallbackTriggered), fallbackTrace: response?.fallbackTrace || [], usage: response?.usage || response?.tokens || null } }
     }
 
-    return mergeWithDefaults(parsed, fallback)
+    if (response?.fallbackTriggered) console.warn('[ThoughtLeadershipEvaluator] fallback (OpenRouter-internal):', JSON.stringify(response.fallbackTrace))
+    return { ...mergeWithDefaults(parsed, fallback), isFallback: false,
+      degraded: Boolean(response?.fallbackTriggered),
+      llmMeta: { provider: response?.provider || 'openrouter', actualModel: response?.actualModel || null, fallbackTriggered: Boolean(response?.fallbackTriggered), fallbackTrace: response?.fallbackTrace || [], usage: response?.usage || response?.tokens || null } }
   } catch (err) {
-    console.warn('[ThoughtLeadershipEvaluator] LLM synthesis failed, using fallback:', err.message)
-    return fallback
+    console.warn('[ThoughtLeadershipEvaluator] LLM synthesis failed, using deterministic fallback (labelled):', err.message)
+    return { ...fallback, isFallback: true, degraded: true, fallbackNote: 'Basic suggestions hain (deterministic fallback) — LLM synthesis available nahi hua.', fallbackReason: err.message }
   }
 }
 

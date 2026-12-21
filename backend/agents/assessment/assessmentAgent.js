@@ -22,7 +22,11 @@ export function cleanTargetRoleTitle(prefix, baseRole) {
   return `${String(prefix).trim()} ${clean}`.trim()
 }
 
-export function classifyConsistencyTier({ summary = {}, discrepancies = [], timelineMismatches = [], titleDrift = [] } = {}) {
+export function classifyConsistencyTier({ summary = {}, discrepancies = [], timelineMismatches = [], titleDrift = [], hasEvidence = true } = {}) {
+  if (!hasEvidence) {
+    return { tier: 'Not Assessed', points: null, maxPoints: 2, badge: 'Not Assessed',
+      description: 'Resume ↔ LinkedIn consistency assess nahi hui — cross-check data available nahi, Strong Match default nahi milega.' }
+  }
   const highSev = summary.high ?? discrepancies.filter((d) => d.severity === 'high').length
   const medSev = summary.medium ?? discrepancies.filter((d) => d.severity === 'medium').length
   const timelineCount = summary.timelineMismatchesCount ?? timelineMismatches.length
@@ -164,7 +168,8 @@ export function computeCareerGpsScore({
   const ans = { ...answers }
 
   // ── Pillar 1: Resume & ATS Integrity (Max 25 pts, Weight: 25%) ──
-  const resumeScore100 = resumeAgent?.dashboard?.score ?? resumeAgent?.score ?? 68
+  const resumeScoreRaw = resumeAgent?.dashboard?.score ?? resumeAgent?.score
+  const resumeScore100 = typeof resumeScoreRaw === 'number' && Number.isFinite(resumeScoreRaw) ? resumeScoreRaw : 0 // NaN/missing = free 68 nahi
   const resumeEarned = Math.min(25, Math.max(0, Math.round((resumeScore100 / 100) * 25)))
   const resumeRatio = resumeScore100 / 100
 
@@ -184,21 +189,31 @@ export function computeCareerGpsScore({
   ]
 
   // ── Pillar 2: LinkedIn & Cross-Channel Consistency (Max 25 pts, Weight: 25%) ──
-  const liAssessed = Boolean(linkedinAgent?.dataAvailable && typeof linkedinAgent?.score === 'number')
-  const liScore100 = liAssessed ? linkedinAgent.score : null
+  const liAssessed = Boolean(linkedinAgent?.dataAvailable && typeof linkedinAgent?.score === 'number' && Number.isFinite(linkedinAgent.score) && !linkedinAgent?.inferredFromResume)
+  const liScore100 = liAssessed ? Math.min(100, Math.max(0, linkedinAgent.score)) : null
   const liBasePts = liAssessed ? Math.round((liScore100 / 100) * 20) : 0
 
   // Resume ↔ LinkedIn consistency (up to 5 pts)
   const crossSummary = linkedinAgent?.discrepanciesAnalysis?.summary || {}
+  // Consistency evidence tabhi jab cross-check asal mein chala ho; warna Strong Match default band
+  const hasConsistencyEvidence = liAssessed && Boolean(
+    linkedinAgent?.discrepanciesAnalysis || Array.isArray(linkedinAgent?.discrepancies) ||
+    linkedinAgent?.summary?.discrepanciesTotal != null)
   const consistencyClassifier = classifyConsistencyTier({
     summary: crossSummary,
     discrepancies: linkedinAgent?.discrepancies || [],
     timelineMismatches: linkedinAgent?.discrepanciesAnalysis?.timelineMismatches || [],
     titleDrift: linkedinAgent?.discrepanciesAnalysis?.titleDrift || [],
+    hasEvidence: hasConsistencyEvidence,
   })
-  const rawConsistencyPts = consistencyClassifier.points ?? 1.5 // 0 to 2
-  const consistencyPts = Math.min(5, Math.max(0, Math.round((rawConsistencyPts / 2) * 5 * 10) / 10))
-  const liEarned = liAssessed ? Math.min(25, Math.max(0, Math.round(liBasePts + consistencyPts))) : null
+  const rawConsistencyPts = typeof consistencyClassifier.points === 'number' ? consistencyClassifier.points : 0
+  // Real-0 LinkedIn par consistency se free points NAHI
+  const consistencyPts = (hasConsistencyEvidence && liScore100 > 0)
+    ? Math.min(5, Math.max(0, Math.round((rawConsistencyPts / 2) * 5 * 10) / 10)) : 0
+  const liEarned = !liAssessed ? null
+    : hasConsistencyEvidence && liScore100 > 0
+      ? Math.min(25, Math.max(0, Math.round(liBasePts + consistencyPts)))
+      : Math.min(25, Math.max(0, Math.round((liScore100 / 100) * 25))) // consistency not assessed/0 => renormalize, free nahi
   const liRatio = liAssessed ? liScore100 / 100 : 0
 
   const liChecks = [
@@ -302,9 +317,10 @@ export function computeCareerGpsScore({
 
   // Total GPS Score out of 100 (Exact sum of the 4 balanced pillars)
   // Missing LinkedIn = not assessed; overall renormalize (0/25 punishment nahi, free points nahi)
-  const gps_score = liAssessed
-    ? Math.min(100, Math.max(0, resumeEarned + liEarned + outreachEarned + interviewEarned))
-    : Math.round(((resumeEarned + outreachEarned + interviewEarned) / 75) * 100)
+  const gpsRaw = liAssessed
+    ? resumeEarned + liEarned + outreachEarned + interviewEarned
+    : ((resumeEarned + outreachEarned + interviewEarned) / 75) * 100
+  const gps_score = Number.isFinite(gpsRaw) ? Math.min(100, Math.max(0, Math.round(gpsRaw))) : 0
 
   const grade = gps_score >= 85 ? 'A' : gps_score >= 70 ? 'B' : gps_score >= 55 ? 'C' : 'D'
   const gradeLabel = gps_score >= 85 ? 'Excellent' : gps_score >= 70 ? 'Good' : gps_score >= 55 ? 'Needs Optimization' : 'Critical Focus Required'

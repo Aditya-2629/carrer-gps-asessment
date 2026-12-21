@@ -25,7 +25,7 @@ import {
   synthesizeLinkedInOptimizations,
   buildDeterministicOptimizations,
 } from './linkedinSynthesis.js'
-import { buildKeywordMap, recruiterFilterChecklist, pasteGuide, alreadyGoodGate } from './linkedinGuards.js'
+import { buildKeywordMap, recruiterFilterChecklist, pasteGuide, alreadyGoodGate, isInferredProfile, profileEvidence } from './linkedinGuards.js'
 
 export const LINKEDIN_AGENT_VERSION = '4.1.0-v2'
 
@@ -50,129 +50,11 @@ function makeNoDataResult(reason = 'not_provided') {
 }
 
 /**
- * Resolves the effective LinkedIn profile:
- * If a valid scraped or uploaded profile is provided, uses it.
- * If raw LinkedIn data is missing/invalid, infers profile foundations from verified resumeContext.
- *
- * @param {Object} rawProfile
- * @param {Object} resumeContext
- * @returns {Object} Normalized profile (isValid: true or false)
+ * @deprecated Round-2: resume se profile invent karna band. Hamesha null —
+ * missing LinkedIn = not_assessed, inferred profile kabhi score nahi hoga.
  */
-export function inferProfileFromResume(rawProfile, resumeContext = {}) {
-  const canonical =
-    resumeContext?.canonicalResume ||
-    resumeContext?.resumeJson ||
-    resumeContext?.resumeAgent?.canonicalResume ||
-    resumeContext
-
-  const candidateSnap = resumeContext?.candidateSnapshot || resumeContext?.resumeAgent?.candidateSnapshot || {}
-
-  const candidateName =
-    canonical?.candidate?.name ||
-    canonical?.candidate_name ||
-    canonical?.name ||
-    candidateSnap.name ||
-    resumeContext?.candidateName ||
-    ''
-
-  const rawTargetRole =
-    resumeContext?.targetRole ||
-    canonical?.candidate?.targetRole ||
-    canonical?.candidate_name_target_role ||
-    canonical?.target_role ||
-    canonical?.targetRole ||
-    candidateSnap.targetRole ||
-    ''
-  const targetRole = (
-    typeof rawTargetRole === 'string'
-      ? rawTargetRole
-      : (rawTargetRole?.title || rawTargetRole?.value || rawTargetRole?.label || rawTargetRole?.name || rawTargetRole?.targetRole || String(rawTargetRole || ''))
-  ).trim()
-
-  const resumeExperiences = Array.isArray(canonical?.experience)
-    ? canonical.experience
-    : Array.isArray(canonical?.experiences)
-    ? canonical.experiences
-    : []
-
-  const rawSkills =
-    canonical?.skills ||
-    canonical?.top_skills ||
-    canonical?.technical_skills ||
-    candidateSnap.coreSkills ||
-    candidateSnap.topSkills ||
-    []
-
-  const resumeSkills = (Array.isArray(rawSkills) ? rawSkills : [])
-    .map((s) => (typeof s === 'string' ? s : s?.name || s?.skill))
-    .filter(Boolean)
-
-  const resumeEducation = Array.isArray(canonical?.education)
-    ? canonical.education
-    : Array.isArray(canonical?.educations)
-    ? canonical.educations
-    : []
-
-  const resumeCerts = Array.isArray(canonical?.certifications)
-    ? canonical.certifications
-    : Array.isArray(canonical?.licensesAndCertifications)
-    ? canonical.licensesAndCertifications
-    : []
-
-  const resumeProjects = Array.isArray(canonical?.projects)
-    ? canonical.projects
-    : Array.isArray(canonical?.featuredProjects)
-    ? canonical.featuredProjects
-    : []
-
-  const rawObj = rawProfile && typeof rawProfile === 'object' ? rawProfile : {}
-  const rawUrl = rawObj.url || rawObj.linkedinUrl || rawObj.profileUrl || ''
-
-  const headline = `${targetRole || 'Professional'} | ${resumeSkills.slice(0, 4).join(' · ')}`
-  const about =
-    canonical?.summary?.text ||
-    (typeof canonical?.summary === 'string' ? canonical.summary : '') ||
-    canonical?.professional_summary ||
-    canonical?.executive_ai_critique ||
-    ''
-
-  return {
-    fullName: candidateName || 'Candidate',
-    headline,
-    about,
-    experiences: resumeExperiences.map((exp) => ({
-      title: exp.role || exp.title || exp.position || 'Role Not Specified',
-      company: exp.company || exp.companyName || 'Company Not Specified',
-      dates: exp.dates || exp.duration || exp.dateRange || '',
-      description: Array.isArray(exp.bullets)
-        ? exp.bullets.map((b) => (typeof b === 'string' ? b : b.text || '')).join('\n')
-        : (exp.description || ''),
-      location: exp.location || '',
-      isCurrent: Boolean(exp.isCurrent || /present|current/i.test(exp.dates || exp.duration || '')),
-    })),
-    education: resumeEducation.map((edu) => ({
-      school: edu.institution || edu.school || edu.university || '',
-      degree: edu.degree || '',
-      fieldOfStudy: edu.field || edu.fieldOfStudy || edu.major || '',
-      dates: edu.dates || edu.year || '',
-    })),
-    certifications: resumeCerts,
-    projects: resumeProjects,
-    skills: resumeSkills,
-    connectionsCount: null,
-    recommendationsCount: null,
-    pictureUrl: '',
-    bannerUrl: '',
-    hasPicture: false,
-    hasBanner: false,
-    url: rawUrl,
-    hasCustomUrl: Boolean(rawUrl && /linkedin\.com\/in\/[^/]+/i.test(rawUrl)),
-    isValid: true,
-    inferredFromResume: true,
-    isPrivateProfile: true,
-    apifyQuotaFallback: true,
-    profileSource: 'resume_inferred',
-  }
+export function inferProfileFromResume() {
+  return null
 }
 
 export function resolveEffectiveProfile(rawProfile, resumeContext = {}) {
@@ -249,9 +131,11 @@ export function calculateRecruiterSeoScore({ headline = '', about = '', experien
  */
 export function analyzeLinkedInProfile(rawProfile, resumeContext = {}, activitySignals = null) {
   const profile = normalizeLinkedInProfile(rawProfile)
-  if (!profile.isValid || profile.inferredFromResume || rawProfile?.inferredFromResume) {
-    return makeNoDataResult(profile.inferredFromResume ? 'inferred_profile_rejected' : 'not_provided')
+  if (isInferredProfile(rawProfile) || profile.inferredFromResume) {
+    return makeNoDataResult('inferred_profile_rejected')
   }
+  if (!profile.isValid) return makeNoDataResult('not_provided')
+  if (!profileEvidence(profile).sufficient) return makeNoDataResult('insufficient_profile_evidence')
 
   const rawTargetRole =
     resumeContext?.targetRole ||
@@ -341,9 +225,11 @@ export async function evaluateLinkedIn({
 
   // GUARD (agent ke andar): missing/invalid/inferred profile = honest not-assessed.
   // Resume se profile invent karke score kabhi nahi, fake/sample/previous data kabhi nahi.
-  if (!normalized.isValid || normalized.inferredFromResume || rawData?.inferredFromResume) {
-    return makeNoDataResult(normalized.inferredFromResume || rawData?.inferredFromResume ? 'inferred_profile_rejected' : 'not_provided')
+  if (isInferredProfile(rawData) || normalized.inferredFromResume) {
+    return makeNoDataResult('inferred_profile_rejected')
   }
+  if (!normalized.isValid) return makeNoDataResult('not_provided')
+  if (!profileEvidence(normalized).sufficient) return makeNoDataResult('insufficient_profile_evidence')
 
   // Extract candidate ground truth for signals & thought leadership
   const rawTargetRole =

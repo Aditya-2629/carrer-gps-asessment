@@ -739,7 +739,15 @@ export const saveAnswers = async (req, res) => {
             // JD keywords LinkedIn tak: market missing = seekho ya mat likho
             keywordAlignment: user.resume_agent?.keywordAlignment || user.resume_agent?.dashboard?.keywordAlignment || answers.keywordAlignment || null,
             marketTopMissingSkills: answers.marketTopMissingSkills || user.resume_agent?.keywordAlignment?.missingFromResume || [],
-            jdTitles: answers.jdTitles || [],
+            // OTW JD titles: jo asal JD data mile wahi; na mile to output mein claim ghata hua hai (target/held only)
+            jdTitles: [
+              ...(Array.isArray(answers.jdTitles) ? answers.jdTitles : []),
+              ...(Array.isArray(answers.marketTitles) ? answers.marketTitles : []),
+              ...(Array.isArray(user.resume_agent?.keywordAlignment?.jdTitles) ? user.resume_agent.keywordAlignment.jdTitles : []),
+              ...(Array.isArray(user.resume_agent?.dashboard?.keywordAlignment?.jdTitles) ? user.resume_agent.dashboard.keywordAlignment.jdTitles : []),
+              ...(Array.isArray(user.resume_agent?.marketTitles) ? user.resume_agent.marketTitles : []),
+              ...(Array.isArray(user.marketTitles) ? user.marketTitles : []),
+            ],
           },
           answers,
           runLlm: true,

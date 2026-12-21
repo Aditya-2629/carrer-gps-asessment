@@ -22,6 +22,7 @@ import {
 import { buildRAGContext } from '../utils/ragEngine.js'
 import { calculateRecruiterSeoScore } from '../agents/linkedin/linkedinAgent.js'
 import { buildDeterministicOptimizations } from '../agents/linkedin/linkedinSynthesis.js'
+import { isInferredProfile } from '../agents/linkedin/linkedinGuards.js'
 import { buildDeterministicThoughtLeadership } from '../agents/linkedin/linkedinThoughtLeadershipEvaluator.js'
 import { generateDynamicActionPlan, buildDeterministicActionPlan } from './dynamicActionPlanAgent.js'
 import { sanitizeReportObject, synthesizeWhyItWorks } from '../utils/humanizeReportCopy.js'
@@ -1616,7 +1617,7 @@ export async function generateReportBundle(params = {}, options = {}) {
       report.linkedin_activity_data = liveLinkedinPosts || user?.linkedinActivityData
     }
     const candidateAgent = user?.linkedin_agent || user?.linkedinAgent || params.linkedinAgent || null
-    if (candidateAgent && candidateAgent.dataAvailable === true && !candidateAgent.inferredFromResume) {
+    if (candidateAgent && candidateAgent.dataAvailable === true && !isInferredProfile(candidateAgent) && !isInferredProfile(liveLinkedinData)) {
       report.linkedin_agent = { ...candidateAgent, url: effectiveLinkedinUrl }
     } else {
       report.linkedin_agent = makeUnavailableLinkedinAgent(linkedinUnavailableReason || 'scrape_failed', effectiveLinkedinUrl)
@@ -1658,7 +1659,7 @@ export async function generateReportBundle(params = {}, options = {}) {
     ? Math.min(18, Math.max(0, Math.round((resumeScore100 / 100) * 25)))
     : Math.max(0, Math.min(25, Math.round((resumeScore100 / 100) * 25)))
 
-  const hasLinkedinData = Boolean(report.linkedin_agent?.dataAvailable && typeof report.linkedin_agent?.score === 'number')
+  const hasLinkedinData = Boolean(report.linkedin_agent?.dataAvailable === true && typeof report.linkedin_agent?.score === 'number' && Number.isFinite(report.linkedin_agent.score) && !isInferredProfile(report.linkedin_agent))
   const linkedin25 = hasLinkedinData
     ? Math.max(0, Math.min(25, Math.round((report.linkedin_agent.score / 100) * 25)))
     : null // not assessed — 0/25 punishment nahi

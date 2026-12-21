@@ -1774,6 +1774,11 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
               Action-Oriented All-Star Optimization Suite
             </h3>
           </div>
+          {(optimizations.isFallback || optimizations.degraded) && (
+            <p className="text-xs text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
+              {optimizations.fallbackNote || 'Basic suggestions hain — LLM synthesis available nahi hua, ye proof-only basic version hai.'}
+            </p>
+          )}
 
           {/* 3 Interactive Headline Options (One-Click Copy) */}
           {Array.isArray(optimizations.headlines) && optimizations.headlines.length > 0 && (
