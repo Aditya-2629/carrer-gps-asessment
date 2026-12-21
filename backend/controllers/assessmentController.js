@@ -1715,7 +1715,7 @@ export const downloadAtsResumeDocx = async (req, res) => {
     }
 
     // 3. Smart Single-Batch Natural Bullet Weaver & Interview Defense Integration
-    const { tailoredExperiences, interviewLedger } = await batchWeaveBulletsWithLLM({
+    const { tailoredExperiences, interviewLedger, weaveQualityGate } = await batchWeaveBulletsWithLLM({
       experiences: canonical.experiences || canonical.experience || [],
       targetSkills: missingSkillsList,
       targetRole: canonical.target_role || ra.targetRole || user?.answers?.targetRole || 'Software Engineer',
@@ -1725,6 +1725,13 @@ export const downloadAtsResumeDocx = async (req, res) => {
 
     if (tailoredExperiences && tailoredExperiences.length > 0) {
       canonical.experiences = tailoredExperiences
+    }
+    if (weaveQualityGate && (weaveQualityGate.degraded || weaveQualityGate.revertedBullets?.length > 0)) {
+      console.warn('[AssessmentController] Keyword weave quality gate:', JSON.stringify(weaveQualityGate).slice(0, 500))
+      if (user?.aiReport) {
+        user.aiReport.weave_quality_gate = weaveQualityGate
+        user.markModified?.('aiReport')
+      }
     }
 
     // Cache updated interview defense ledger on user report
@@ -1764,12 +1771,14 @@ export const downloadAtsResumeDocx = async (req, res) => {
       : baseBulletAudit
 
     // Confirmation gate: suggested (unverified) addedMetrics must not enter a
-    // send-ready DOCX unmarked. The candidate confirms via
+    // send-ready DOCX unmarked. Flow: candidate does not download the ATS
+    // resume directly; Aditya verifies suggested metrics / new bullets with
+    // the candidate on the call, then confirms from the admin panel via
     // confirmedAddedMetrics=true / confirmedMetricBulletIds=[...], or by
     // editing the bullet (editedBullets). isNewAdded bullets are separately
     // excluded by buildAtsTailoredDocx unless confirmedNewAddedBulletIds /
-    // confirmedAddedBullets confirms them. UI must handle the 409 list below
-    // (amber/verify state) — backend gate only, no UI in this change.
+    // confirmedAddedBullets confirms them. The 409 list below is the admin
+    // verification list (amber/verify state), not a candidate screen.
     const confirmedMetricIds = new Set([
       ...(Array.isArray(req.body?.confirmedMetricBulletIds) ? req.body.confirmedMetricBulletIds : []),
       ...editedOverrides.keys(),
@@ -1788,7 +1797,7 @@ export const downloadAtsResumeDocx = async (req, res) => {
     if (pendingAddedMetrics.length > 0) {
       return res.status(409).json({
         code: 'ADDED_METRICS_CONFIRMATION_REQUIRED',
-        message: 'Suggested metrics need candidate confirmation before the final DOCX can be downloaded. Confirm or edit each flagged bullet, then retry with confirmedMetricBulletIds (or confirmedAddedMetrics=true).',
+        message: 'Suggested metrics are unverified: verify each flagged bullet with the candidate on the call, then confirm from admin with confirmedMetricBulletIds (or confirmedAddedMetrics=true) or edit the bullet.',
         pendingAddedMetrics,
       })
     }

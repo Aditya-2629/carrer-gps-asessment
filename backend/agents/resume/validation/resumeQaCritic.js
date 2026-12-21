@@ -1,18 +1,23 @@
 /**
- * Magic QA Critic Agent — Final Full-Resume Quality Gate
+ * Resume QA Critic — final quality gate (check, don't write).
  *
- * Inspects the complete assembled updated resume (Summary + all rewritten / NEW ADDED
- * bullets + Categorized Skills) via a dedicated OpenRouter LLM pass (maxTokens: 8192)
- * plus a deterministic safety sweep to eliminate:
- *  - Stemmed typos (Examin, Replac, Compar) & broken verbs (Automate partner, Review on past roles)
- *  - Robotic / AI buzzwords
- *  - Keyword stuffing or duplicate synonyms
- *  - Metric repetition / domain nonsense / YOE mismatches
+ * Production path: runFullResumeRewritePass already runs code checks
+ * (rewriteGuards) + critic (rewriteCritic) + model fix rounds, so
+ * reportGeneration no longer calls this separately. This entry point is
+ * kept for direct/manual QA of an assembled rewrite with the same design:
+ * code catches, critic judges, the writer model fixes. Code never swaps
+ * verbs or rewrites sentences itself — the deterministic sweep helpers
+ * below are legacy exports (applyDeterministicQaSweep /
+ * enforceUniformRoleTense) retained only for compatibility, not used here.
+ * Critic failure returns an honest degraded qualityGate, never a fake pass.
+ * Model pinned: GPT-OSS 120B on OpenRouter (allowFallback: false).
  */
 
 import { llmGateway } from '../../../ai/gateway/llmGateway.js'
 import { ResumeAgentValidator } from '../resumeAgent.validator.js'
 import { normalizeAtsPunctuation, hasSkillOrSynonym } from '../synthesis/fullResumeRewrite.js'
+import { checkRewrite, buildAdminFlags } from './rewriteGuards.js'
+import { runRewriteCritic, buildFixRetryMessages } from './rewriteCritic.js'
 
 const STEMMED_TYPO_FIXES = [
   [/\bExamin\b/g, 'Examined'],
@@ -613,217 +618,148 @@ export async function runResumeQaCritic({
   verifiedYoe = '',
   targetRole = 'Professional',
   model = 'openai/gpt-oss-120b',
-  fallbackModel = 'google/gemini-2.5-flash',
   signal = null,
+  canonicalResume = {},
+  brief = null,
+  existingSkills = [],
+  llmGenerate = null,
+  criticTimeoutMs = 60000,
 } = {}) {
-  // Always run deterministic safety sweep first
-  const localPass = applyDeterministicQaSweep({ summary, bullets, verifiedYoe, targetRole })
-  let currentSummary = localPass.summary
-  let currentBullets = localPass.bullets
-  const allIssuesFixed = [...localPass.issuesFixed]
+  const generate = typeof llmGenerate === 'function'
+    ? llmGenerate
+    : (params) => llmGateway.generate(params)
+  let currentSummary = normalizeAtsPunctuation(String(summary || '')).trim()
+  let currentBullets = (Array.isArray(bullets) ? bullets : []).map((b) => ({
+    ...b,
+    rewritten: normalizeAtsPunctuation(String(b?.rewritten || b?.rewrittenText || b?.readyToUseRewrite || '')).trim(),
+  }))
 
-  if (currentBullets.length === 0) {
-    // Unchanged-bullet & literal-substring metadata guard
-  currentBullets = currentBullets.map((b) => {
-    const rwText = String(b?.rewrittenText || b?.rewritten || b?.readyToUseRewrite || '').trim()
-    const origText = String(b?.original || b?.originalText || '').trim()
-    if (!rwText || (!b?.isNewAdded && origText && rwText === origText)) {
-      return { ...b, addedMetrics: [], addedKeywords: [] }
-    }
-    const rwLow = rwText.toLowerCase()
-    return {
-      ...b,
-      ...(Array.isArray(b.addedKeywords) ? { addedKeywords: b.addedKeywords.filter((k) => rwLow.includes(String(k).toLowerCase())) } : {}),
-      ...(Array.isArray(b.addedMetrics) ? { addedMetrics: b.addedMetrics.filter((m) => rwLow.includes(String(m).toLowerCase())) } : {}),
-    }
+  const runChecks = () => checkRewrite({
+    canonicalResume,
+    bullets: currentBullets,
+    summary: currentSummary,
+    originalSummary: typeof originalSummary === 'string' ? originalSummary : (originalSummary?.text || ''),
+    verifiedYoe,
+    brief,
+    outputSections: {
+      certifications: canonicalResume?.certifications || [],
+      achievements: canonicalResume?.achievements || [],
+      languages: canonicalResume?.languages || [],
+      links: canonicalResume?.links || [],
+      education: canonicalResume?.education || [],
+      projects: canonicalResume?.projects || [],
+      categorizedSkills,
+    },
+    existingSkills,
   })
 
-  console.log(`[ResumeQACritic] fixedCount=${allIssuesFixed.length} issuesFixed=${JSON.stringify(allIssuesFixed)}`)
-    return { summary: currentSummary, bullets: currentBullets, categorizedSkills, fixedCount: allIssuesFixed.length, issuesFixed: allIssuesFixed }
-  }
+  let checks = runChecks()
+  const critic = await runRewriteCritic({
+    llmGenerate: generate,
+    summary: currentSummary,
+    originalSummary: typeof originalSummary === 'string' ? originalSummary : (originalSummary?.text || ''),
+    bullets: currentBullets,
+    brief,
+    codeReviewIssues: checks.reviews,
+    targetRole,
+    verifiedYoe,
+    model,
+    timeoutMs: criticTimeoutMs,
+    signal,
+  })
 
-  let lastTokens = null
-  const qaMessages = [
-    {
-      role: 'system',
-      content: `You are the final Magic QA Critic Agent reviewing a complete updated resume for ${targetRole} (${verifiedYoe}).
-Actively rewrite ANY flagged or defective bullet that:
-1. Uses enterprise $M revenue/investment, TB scale, multi-million users, or speculative organizational/executive claims (e.g., "senior leadership", "organization-wide", "enterprise-wide") on a "projects" bullet or IC analyst bullet where "original" had no $/scale.
-2. Stacks 3+ newly invented metrics in one bullet, or dropped any original number/timeframe (flagged "dropped_original_metric" — restore the exact original metric/count!).
-3. Forces a domain-mismatched skill into an unrelated role, or uses a generic AI/productivity tool as the bullet centerpiece instead of Outcome-First phrasing (lead with business outcome, e.g., "Cut issue-investigation turnaround by ~40% by synthesizing...", never "Streamline ... with Microsoft Copilot").
-4. Has any grammar, stemmed typo (Examin, Replac, Compar), broken verb (Automate partner, Review on past roles, bare "Prototype " at bullet start, intra-bullet tense splits, or mixed past/present openers across bullets in the same role — especially isCurrentRole=true roles), AI cliché, repeated "100%", or ${verifiedYoe} mismatch.
-5. Preserve Exact Financial/Metric Qualifiers, Original Tech Stack & Logical Causality: When "original", "originalSummary", or "summary" contains a $ or % figure with a qualifier (e.g., "estimated $1.5M+ in annual cost-containment opportunities", "approximately $120K"), preserve its EXACT headline $ figures and qualifiers ("cost-containment opportunities", "approximately $120K") — NEVER drop verified $ figures when tightening summary length, NEVER upgrade "opportunities" to "savings", and never contradict bullet numbers. Reject illogical causal links (e.g., "Applying <process mapping> to maintain traceability" or "to support forecasting" when unrelated). Verify NO technical tool, model, or framework present in "original" (e.g. Python, Med-PaLM, RAG, FAISS) was deleted in "rewritten" — restore any dropped original tool.
-6. Check that "categorizedSkills" has NO duplicate synonyms and NO newly added skill that isn't backed by at least one bullet or the summary (note any issues in "issuesFixed").
-
-Return ONLY valid JSON:
-{
-  "fixedSummary": "string (only if summary needed a fix, else empty string)",
-  "bulletFixes": [
-    { "bulletId": "string", "rewritten": "string", "issue": "string" }
-  ],
-  "issuesFixed": ["string"]
-}`,
-    },
-    {
-      role: 'user',
-      content: JSON.stringify({
-        verifiedYoe,
-        targetRole,
-        summary: currentSummary,
-        ...(originalSummary ? { originalSummary } : {}),
-        categorizedSkills,
-        ...(Array.isArray(skillsToProve) && skillsToProve.length > 0 ? { skillsToProve } : {}),
-        bullets: currentBullets.map((b) => ({
-          bulletId: b.bulletId,
-          section: b.section || (/^proj/i.test(String(b.bulletId || '')) ? 'projects' : 'experience'),
-          company: b.company || '',
-          roleTitle: b.roleTitle || '',
-          original: b.original || b.originalText || '',
-          rewritten: b.rewrittenText || b.rewritten || b.readyToUseRewrite || '',
-          ...(Array.isArray(b.flags) && b.flags.length > 0 ? { flags: b.flags } : {}),
-        })),
-      }),
-    },
-  ]
-  try {
-    let res
+  const issues = [...checks.errors, ...(critic.issues || [])]
+  const issuesFixed = []
+  let fixError = null
+  if (issues.length > 0) {
     try {
-      res = await llmGateway.generate({
-        purpose: 'resume_qa_critic',
+      const res = await generate({
+        purpose: 'full_resume_rewrite',
         model,
         preferredProvider: 'openrouter',
         excludeProvider: 'groq',
+        allowFallback: false,
         responseFormat: 'json_object',
         reasoning: { effort: 'low' },
-        temperature: 0.1,
-        maxTokens: 8192,
+        temperature: 0.2,
+        maxTokens: 6000,
         signal,
-        messages: qaMessages,
+        messages: buildFixRetryMessages({
+          bullets: currentBullets, issues, summary: currentSummary,
+          originalSummary: typeof originalSummary === 'string' ? originalSummary : (originalSummary?.text || ''),
+          brief, targetRole, verifiedYoe,
+        }),
       })
-    } catch (primaryErr) {
-      if (fallbackModel && fallbackModel !== model) {
-        console.warn(`[ResumeQACritic] Primary model ${model} failed (${primaryErr?.message}); falling back to ${fallbackModel}`)
-        res = await llmGateway.generate({
-          purpose: 'resume_qa_critic',
-          model: fallbackModel,
-          preferredProvider: 'openrouter',
-          excludeProvider: 'groq',
-          responseFormat: 'json_object',
-          reasoning: { effort: 'low' },
-          temperature: 0.1,
-          maxTokens: 8192,
-          signal,
-          messages: qaMessages,
-        })
-      } else {
-        throw primaryErr
-      }
-    }
-
-    lastTokens = res?.tokens || null
-    const rawQaText = String(res?.text || '')
-      .replace(/^```json\s*/i, '')
-      .replace(/^```\s*/i, '')
-      .replace(/\s*```$/i, '')
-      .trim()
-    let parsed = null
-    try {
-      parsed = JSON.parse(rawQaText)
-    } catch {
-      parsed = ResumeAgentValidator.cleanAndParse(rawQaText)
-    }
-    if (parsed && typeof parsed === 'object') {
-      if (parsed.fixedSummary && typeof parsed.fixedSummary === 'string' && parsed.fixedSummary.trim()) {
+      const raw = String(res?.text || '').replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/i, '').trim()
+      let parsed = null
+      try { parsed = JSON.parse(raw) } catch { parsed = ResumeAgentValidator.cleanAndParse(raw) }
+      if (!parsed || typeof parsed !== 'object') throw new Error('fix_output_unusable')
+      if (typeof parsed.fixedSummary === 'string' && parsed.fixedSummary.trim()) {
         currentSummary = normalizeAtsPunctuation(parsed.fixedSummary).trim()
       }
-      if (Array.isArray(parsed.bulletFixes) && parsed.bulletFixes.length > 0) {
-        const fixMap = new Map(parsed.bulletFixes.map((f) => [f.bulletId, f]))
-        currentBullets = currentBullets.map((b) => {
-          const fix = fixMap.get(b.bulletId)
-          if (!fix?.rewritten) return b
-          const cleanFix = normalizeAtsPunctuation(fix.rewritten).trim()
-          return {
-            ...b,
-            ...(b.rewrittenText !== undefined ? { rewrittenText: cleanFix } : {}),
-            ...(b.rewritten !== undefined ? { rewritten: cleanFix } : {}),
-            ...(b.readyToUseRewrite !== undefined ? { readyToUseRewrite: cleanFix } : {}),
-          }
-        })
-      }
-      if (Array.isArray(parsed.issuesFixed)) {
-        allIssuesFixed.push(...parsed.issuesFixed.map(String))
-      }
+      const fixMap = new Map((Array.isArray(parsed.bullets) ? parsed.bullets : []).map((f) => [f.bulletId, f]))
+      currentBullets = currentBullets.map((b) => {
+        const fix = fixMap.get(b.bulletId)
+        if (!fix?.rewritten) return b
+        issuesFixed.push(`${b.bulletId}: model fix applied`)
+        const cleanFix = normalizeAtsPunctuation(fix.rewritten).trim()
+        return {
+          ...b,
+          rewritten: cleanFix,
+          ...(b.rewrittenText !== undefined ? { rewrittenText: cleanFix } : {}),
+          ...(b.readyToUseRewrite !== undefined ? { readyToUseRewrite: cleanFix } : {}),
+          ...(Array.isArray(fix.addedMetrics) ? { addedMetrics: fix.addedMetrics } : {}),
+          ...(Array.isArray(fix.addedKeywords) ? { addedKeywords: fix.addedKeywords } : {}),
+        }
+      })
+      checks = runChecks()
+    } catch (err) {
+      fixError = String(err?.message || err)
+      console.warn('[ResumeQACritic] Model fix round failed:', fixError)
     }
-  } catch (err) {
-    console.error('[ResumeQACritic] LLM critic failed:', err?.message || err, {
-      statusCode: err?.statusCode,
-      provider: err?.provider,
-      model,
-    })
   }
 
-  // Re-enforce uniform present tense on current roles / past tense on ended roles after LLM critic fixes
-  enforceUniformRoleTense(currentBullets, allIssuesFixed)
-  varyRepetitiveOpeners(currentBullets, allIssuesFixed)
-
-  // Unchanged-bullet & literal-substring metadata guard + ATS punctuation normalization
-  currentBullets = currentBullets.map(({ flags: _flags, ...b }) => {
-    const rwText = normalizeAtsPunctuation(String(b?.rewrittenText || b?.rewritten || b?.readyToUseRewrite || '')).trim()
-    const origText = normalizeAtsPunctuation(String(b?.original || b?.originalText || '')).trim()
-    if (!rwText || (!b?.isNewAdded && origText && rwText === origText)) {
-      return { ...b, addedMetrics: [], addedKeywords: [] }
-    }
-    const rwLow = rwText.toLowerCase()
+  // Metadata honesty: addedKeywords/addedMetrics must literally appear,
+  // and suggested metrics stay flagged suggested_unverified for admin.
+  currentBullets = currentBullets.map((b) => {
+    const rwLow = String(b.rewritten || '').toLowerCase()
+    const addedMetrics = (Array.isArray(b.addedMetrics) ? b.addedMetrics : [])
+      .map((m) => normalizeAtsPunctuation(String(m)).trim())
+      .filter((m) => m && rwLow.includes(m.toLowerCase()))
     return {
       ...b,
-      ...(b.rewrittenText !== undefined ? { rewrittenText: rwText } : {}),
-      ...(b.rewritten !== undefined ? { rewritten: rwText } : {}),
-      ...(b.readyToUseRewrite !== undefined ? { readyToUseRewrite: rwText } : {}),
       ...(Array.isArray(b.addedKeywords)
-        ? { addedKeywords: b.addedKeywords.map((k) => normalizeAtsPunctuation(String(k)).trim()).filter((k) => k && rwLow.includes(k.toLowerCase()) && (b.isNewAdded || !hasSkillOrSynonym(origText, k))) }
+        ? { addedKeywords: b.addedKeywords.map((k) => normalizeAtsPunctuation(String(k)).trim()).filter((k) => k && rwLow.includes(k.toLowerCase()) && (b.isNewAdded || !hasSkillOrSynonym(b.original || b.originalText || '', k))) }
         : {}),
-      ...(Array.isArray(b.addedMetrics)
-        ? { addedMetrics: b.addedMetrics.map((m) => normalizeAtsPunctuation(String(m)).trim()).filter((m) => m && rwLow.includes(m.toLowerCase())) }
-        : {}),
+      addedMetrics,
+      metricStatus: addedMetrics.length > 0 ? 'suggested_unverified' : 'none',
+      needsMetricConfirmation: addedMetrics.length > 0,
+      needsConfirmation: Boolean(b.isNewAdded || addedMetrics.length > 0),
     }
   })
 
-  const normalizedCategorizedSkills = categorizedSkills && typeof categorizedSkills === 'object'
-    ? Object.fromEntries(
-        Object.entries(categorizedSkills).map(([cat, skills]) => {
-          const splitAgileWaterfall = []
-          for (const rawSk of Array.isArray(skills) ? skills : []) {
-            const sk = normalizeAtsPunctuation(String(rawSk)).trim()
-            if (!sk) continue
-            const agileMatch = sk.match(/^Agile\s*\(([^)]+)\)$/i)
-            if (agileMatch && /\bwaterfall\b/i.test(agileMatch[1])) {
-              const inner = agileMatch[1].split(',').map((s) => s.trim()).filter((s) => s && !/^waterfall$/i.test(s))
-              splitAgileWaterfall.push(inner.length > 0 ? `Agile (${inner.join(', ')})` : 'Agile')
-              splitAgileWaterfall.push('Waterfall')
-            } else {
-              splitAgileWaterfall.push(sk)
-            }
-          }
-          const seen = new Set()
-          const deduped = splitAgileWaterfall.filter((s) => {
-            const k = s.toLowerCase()
-            if (seen.has(k)) return false
-            seen.add(k)
-            return true
-          })
-          return [normalizeAtsPunctuation(String(cat)).trim(), deduped]
-        })
-      )
-    : categorizedSkills
-
-  console.log(`[ResumeQACritic] fixedCount=${allIssuesFixed.length} issuesFixed=${JSON.stringify(allIssuesFixed)}`)
+  const adminFlags = buildAdminFlags(currentBullets)
+  const qualityGate = {
+    codeChecks: { passed: checks.passed, errors: checks.errors, reviews: checks.reviews },
+    critic: {
+      status: critic.status, degraded: Boolean(critic.degraded),
+      reason: critic.reason || null, issues: critic.issues || [], model: critic.model || model,
+    },
+    fixError,
+    remainingIssues: checks.issues,
+    adminFlags,
+    needsAdminReview: adminFlags.length > 0 || checks.errors.length > 0 || Boolean(critic.degraded) || Boolean(fixError),
+  }
+  console.log(`[ResumeQACritic] codeErrors=${checks.errors.length} critic=${critic.status}${critic.degraded ? ` (${critic.reason})` : ''} fixed=${issuesFixed.length}`)
   return {
-    summary: normalizeAtsPunctuation(currentSummary),
+    summary: currentSummary,
     bullets: currentBullets,
-    categorizedSkills: normalizedCategorizedSkills,
-    fixedCount: allIssuesFixed.length,
-    issuesFixed: allIssuesFixed,
-    tokens: lastTokens,
+    categorizedSkills,
+    fixedCount: issuesFixed.length,
+    issuesFixed,
+    qualityGate,
+    adminFlags,
+    tokens: critic.tokens || null,
   }
 }
 

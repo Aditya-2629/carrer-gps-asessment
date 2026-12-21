@@ -8,6 +8,7 @@ import { detectCertifications } from './signals/certificationDetector.js'
 import { analyzeTimeline } from './signals/timelineAnalyzer.js'
 import { normalizeLinkedInUrl } from '../../utils/linkedinUrlUtils.js'
 import { parseResumeWithAI } from './parser/aiResumeParserAgent.js'
+import { detectVerbTense } from './validation/rewriteGuards.js'
 
 // Broad role keywords matching all modern technical, management, product, data, design, and operations titles
 export const ROLE_KEYWORDS_REGEX = /\b(engineer|developer|architect|manager|lead|director|analyst|scientist|consultant|specialist|designer|intern|administrator|coordinator|programmer|officer|head|vp|president|founder|cto|ceo|cpo|coo|cso|fellow|associate|technician|representative|trainee|apprentice|practitioner|researcher|operator|advisor|strategist|auditor|recruiter|tester|qa|sde|swe|devops|sre|scrum\s+master|product\s+owner|instructor|professor|assistant|writer|marketer|producer|supervisor)\b/i
@@ -377,7 +378,7 @@ export class ResumeNormalizer {
       candidate.contact.phone = normalizedPhone
     }
     candidate.email = candidate.email || (candidate.contact.email && candidate.contact.email !== 'N/A' ? candidate.contact.email : null)
-    const sections = this.segmentSections(lines)
+    const sections = this.segmentSections(this.deinterleaveTwoColumn(lines))
 
     // Check if structured experiences, projects, skills, education, certifications already exist from AI Chunker or Parser
     const structuredExp = doc.experiences || doc.experience || doc.structuredResume?.experiences || doc.resumeJson?.experiences
@@ -1113,6 +1114,45 @@ export class ResumeNormalizer {
   /**
    * Segments lines into major resume sections based on recognizable headings
    */
+  /**
+   * Two-column resume layouts extract as pipe-joined rows mixing the left
+   * sidebar with the right main column ("SKILLS | WORK EXPERIENCE",
+   * "SQL, Excel | Built reports..."). Segmenting those rows as-is loses
+   * both columns. When at least two rows carry a section heading as a pipe
+   * part, de-interleave: all left parts, then all right parts. Ordinary
+   * pipe lines (role | company | dates, email | phone) have no heading
+   * parts and are untouched.
+   */
+  static deinterleaveTwoColumn(lines) {
+    const headingRe = /^(?:work\s+experience|professional\s+experience|experience|employment\s+history|projects|technical\s+projects|personal\s+projects|education|technical\s+skills|skills|core\s+competencies|(?:professional\s+)?(?:certifications?|certificates?)|summary|professional\s+summary|achievements?|accomplishments?|languages?|spoken\s+languages|links?|portfolio|awards|honou?rs)$/i
+    const rows = (Array.isArray(lines) ? lines : []).map((line) =>
+      String(line || '').split('|').map((part) => part.trim())
+    )
+    const headingRows = rows.filter(
+      (parts) => parts.length >= 2 && parts.some((part) => headingRe.test(part))
+    )
+    if (headingRows.length < 2) return lines
+    // Rows before the first heading row are the name/contact header; keep
+    // them in place so title/location do not fall into the last left-column
+    // section (e.g. certifications) after de-interleaving.
+    const firstHeadingIdx = rows.findIndex(
+      (parts) => parts.length >= 2 && parts.some((part) => headingRe.test(part))
+    )
+    const prefix = lines.slice(0, firstHeadingIdx)
+    const left = []
+    const right = []
+    for (const parts of rows.slice(firstHeadingIdx)) {
+      if (parts.length >= 2) {
+        if (parts[0]) left.push(parts[0])
+        const rest = parts.slice(1).join(' | ').trim()
+        if (rest) right.push(rest)
+      } else if (parts[0]) {
+        left.push(parts[0])
+      }
+    }
+    return [...prefix, ...left, ...right]
+  }
+
   static segmentSections(lines) {
     const sections = {
       header: [],
@@ -1160,9 +1200,9 @@ export class ResumeNormalizer {
       },
       {
         key: 'certifications',
-        regex: /^(?:(?:professional\s+)?(?:certifications?|certificates?)(?:\s*(?:&|and|\/)\s*(?:licenses?|training|courses|credentials|awards|achievements))?|(?:licenses?|training|courses|credentials)\s*(?:&|and|\/)\s*(?:certifications?|certificates?)|credentials|certificates?|courses|awards)$/i
+        regex: /^(?:(?:professional\s+)?(?:certifications?|certificates?)(?:\s*(?:&|and|\/)\s*(?:licenses?|training|courses|credentials|awards|achievements))?|(?:licenses?|training|courses|credentials)\s*(?:&|and|\/)\s*(?:certifications?|certificates?)|credentials|certificates?|courses)$/i
       },
-      { key: 'achievements', regex: /^(?:achievements?|accomplishments?|honou?rs(?:\s*(?:&|and|\/)\s*awards?)?|awards?\s*(?:&|and|\/)\s*(?:honou?rs|achievements?))$/i },
+      { key: 'achievements', regex: /^(?:achievements?|accomplishments?|awards?|honou?rs(?:\s*(?:&|and|\/)\s*awards?)?|awards?\s*(?:&|and|\/)\s*(?:honou?rs|achievements?))$/i },
       { key: 'languages', regex: /^(?:languages?|language\s+skills|spoken\s+languages)$/i },
       { key: 'links', regex: /^(?:links?|online\s+profiles?|profiles?|portfolio|websites?|social\s+links?|contact\s+links?)$/i },
       { key: 'summary', regex: /^(summary|professional\s+summary|summary\s+of\s+qualifications|profile|career\s+profile|executive\s+profile|professional\s+profile|about\s+me|objective|career\s+summary|executive\s+summary)$/i },
@@ -1407,16 +1447,30 @@ export class ResumeNormalizer {
     const allLines = [line1, line2, line3].filter(Boolean)
     const unconsumedParts = []
 
+    const splitHeaderParts = (text) => {
+      const rawParts = text
+        .split(/[|•·]|(?:\s+-\s+)|(?:\s+–\s+)|(?:\s+—\s+)|,\s+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+      // Rejoin corporate suffixes split by comma ("Acme, Inc." -> "Acme, Inc.")
+      const merged = []
+      for (const part of rawParts) {
+        if (/^(?:inc|llc|ltd|corp|co)\.?$/i.test(part) && merged.length > 0) {
+          merged[merged.length - 1] = `${merged[merged.length - 1]}, ${part}`
+        } else {
+          merged.push(part)
+        }
+      }
+      return merged
+    }
     for (const line of allLines) {
       const dMatch = line.match(DATE_RANGE_REGEX)
       if (dMatch) {
         if (!dates) dates = dMatch[0]
         const cleanLine = line.replace(dMatch[0], '').replace(/^[|–—\-\s,]+|[|–—\-\s,]+$/g, '').trim()
-        if (cleanLine) {
-          unconsumedParts.push(...cleanLine.split(/[|•·]|(?:\s+-\s+)|(?:\s+–\s+)|(?:\s+—\s+)/).map((s) => s.trim()).filter(Boolean))
-        }
+        if (cleanLine) unconsumedParts.push(...splitHeaderParts(cleanLine))
       } else {
-        unconsumedParts.push(...line.split(/[|•·]|(?:\s+-\s+)|(?:\s+–\s+)|(?:\s+—\s+)/).map((s) => s.trim()).filter(Boolean))
+        unconsumedParts.push(...splitHeaderParts(line))
       }
     }
 
@@ -1537,6 +1591,14 @@ export class ResumeNormalizer {
   /**
    * Parses experience section into items and stable bullet IDs with robust multi-line lookahead
    */
+  static isAccomplishmentLine(line) {
+    const clean = String(line || '').trim()
+    if (clean.length < 25 || DATE_RANGE_REGEX.test(clean)) return false
+    const openerTense = detectVerbTense(clean.match(/^([A-Za-z][A-Za-z'-]*)/)?.[1] || '').tense
+    return openerTense === 'past' || openerTense === 'present' || openerTense === 'gerund' ||
+      (this.isSentenceFragment(clean) && clean.length >= 40)
+  }
+
   static parseExperience(lines) {
     const items = []
     let currentItem = null
@@ -1550,6 +1612,18 @@ export class ResumeNormalizer {
       const nextLine = lines[i + 1] || ''
       const lineAfterNext = lines[i + 2] || ''
       const isBullet = bulletRegex.test(line)
+
+      // Unbulleted accomplishment lines ("Built SQL reports for operations
+      // teams and shared them weekly.") are bullets. Without this they were
+      // treated as a second header line and overwrote the company name.
+      const isUnbulletedAccomplishment =
+        !isBullet && currentItem && this.isAccomplishmentLine(line)
+      if (isUnbulletedAccomplishment) {
+        const bulletId = `${currentItem.id}_b${String(bulletCounter).padStart(2, '0')}`
+        currentItem.bullets.push({ id: bulletId, text: line.trim(), source: { page: 1, bbox: null } })
+        bulletCounter++
+        continue
+      }
 
       // Guard: If an unbulleted line is a sentence fragment or ends with punctuation, it can NEVER start a new job header!
       if (!isBullet && this.isSentenceFragment(line) && currentItem && currentItem.bullets.length > 0) {
@@ -1574,6 +1648,8 @@ export class ResumeNormalizer {
         !isBullet &&
         !bulletRegex.test(nextLine) &&
         !bulletRegex.test(lineAfterNext) &&
+        !this.isAccomplishmentLine(nextLine) &&
+        !this.isAccomplishmentLine(lineAfterNext) &&
         !this.isSentenceFragment(line) &&
         !this.isSentenceFragment(nextLine) &&
         !this.isSentenceFragment(lineAfterNext) &&
@@ -1596,6 +1672,7 @@ export class ResumeNormalizer {
       const isTwoLineHeader =
         !isBullet &&
         !bulletRegex.test(nextLine) &&
+        !this.isAccomplishmentLine(nextLine) &&
         !this.isSentenceFragment(line) &&
         !this.isSentenceFragment(nextLine) &&
         line.length < 90 &&
@@ -1874,7 +1951,10 @@ export class ResumeNormalizer {
       const line = (rawLine || '').trim()
       if (line.length < 4) continue
 
-      const parts = line.split(/[|•·]|(?:\s+-\s+)/).map((s) => s.trim()).filter(Boolean)
+      // Comma format ("B.S. Statistics, Sample University, 2022") must split
+      // too, otherwise the whole line becomes the institution and the
+      // degree name is lost.
+      const parts = line.split(/[|•·,]|(?:\s+-\s+)/).map((s) => s.trim()).filter(Boolean)
 
       let lineInst = ''
       let lineDegree = ''
@@ -1885,10 +1965,11 @@ export class ResumeNormalizer {
         if (d && !lineYear) {
           lineYear = d
         }
-        if (isInstitutionPart(part)) {
-          lineInst = stripLocation(part)
+        if (isInstitutionPart(part) && !isDegreePart(part.replace(/\b(university|institute|college|school|academy|polytechnic)\b/gi, ''))) {
+          lineInst = lineInst ? `${lineInst}, ${stripLocation(part)}` : stripLocation(part)
         } else if (isDegreePart(part)) {
-          lineDegree = part
+          const cleanDegree = part.replace(/\b(?:19|20)\d{2}\b/g, '').replace(/[,\s]+$/, '').trim()
+          if (cleanDegree) lineDegree = lineDegree ? `${lineDegree}, ${cleanDegree}` : cleanDegree
         } else if (!d && !lineInst && !lineDegree) {
           // If part looks like a location token
           if (/\b(?:NJ|NY|CA|TX|MA|USA|India)\b/i.test(part) || /^[A-Z][a-zA-Z\s]+,\s*[A-Z]{2}$/i.test(part)) {

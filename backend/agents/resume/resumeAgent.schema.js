@@ -130,10 +130,13 @@ export const CANONICAL_SECTION_FIELDS = [
 /**
  * Rewrite bullet contract (fullResumeRewrite / bulletAudit).
  * addedMetrics are SUGGESTED, unverified numbers: metricStatus stays
- * 'suggested_unverified' and needsMetricConfirmation true until the
- * candidate confirms; unconfirmed metrics / isNewAdded bullets must not
- * enter a send-ready DOCX (backend gate in downloadAtsResumeDocx +
- * buildAtsTailoredDocx).
+ * 'suggested_unverified' and needsMetricConfirmation true until Aditya
+ * verifies them with the candidate on the call and confirms from the
+ * admin panel (no candidate-facing confirmation screen / direct
+ * download); unconfirmed metrics / isNewAdded bullets must not enter a
+ * send-ready DOCX (backend gate in downloadAtsResumeDocx +
+ * buildAtsTailoredDocx). Rewrite quality gate + adminFlags live on
+ * report.resume_agent.rewriteQualityGate / rewriteAdminFlags.
  */
 export const REWRITE_BULLET_CONTRACT = {
   bulletId: 'experience_0_b0',

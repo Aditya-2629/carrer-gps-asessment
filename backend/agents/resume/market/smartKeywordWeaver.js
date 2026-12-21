@@ -3,7 +3,51 @@ import { jsonrepair } from 'jsonrepair'
 import { llmGateway } from '../../../ai/gateway/llmGateway.js'
 import { toPresentTense } from '../signals/patterns.js'
 import { isConcreteTechSkill, isGenuineTechnicalSkill } from './dynamicSkillExtractor.js'
-import { isLazySuffixAppend, buildFivePartPlaybookRewrite, applyLightVerbFix } from '../scoring/resumeScorecard.js'
+import { isLazySuffixAppend } from '../scoring/resumeScorecard.js'
+import { checkRewrite } from '../validation/rewriteGuards.js'
+
+// Quality gate for this second weaving lane (DOCX path): code catches,
+// it does not write. A woven bullet that fails checks (wrong tense,
+// dropped number, invented/untraceable claim, unflagged new metric, or a
+// skill with no anchor in the bullet's work) is reverted to the pre-weave
+// text and reported in weaveQualityGate — never regex-fixed, and never
+// replaced by deterministic code-woven text. Model pinned to GPT-OSS 120B
+// on OpenRouter; on failure the resume goes out un-woven with a degraded
+// flag instead of silently switching model or letting code write bullets.
+function validateWovenBullet(item, rewrite, experiences) {
+  const exp = experiences[item.expIdx] || {}
+  const wovenSkills = Array.isArray(rewrite.wovenSkills) && rewrite.wovenSkills.length > 0
+    ? rewrite.wovenSkills
+    : (rewrite.wovenSkill ? String(rewrite.wovenSkill).split(/[,/]/).map((x) => x.trim()).filter(Boolean) : [])
+  const { issues } = checkRewrite({
+    bullets: [{
+      bulletId: item.bulletId,
+      section: 'experience',
+      company: item.company,
+      isCurrentRole: isRoleCurrent(exp),
+      original: item.originalText,
+      rewritten: rewrite.rewrittenText,
+      isNewAdded: false,
+      addedMetrics: [],
+      addedKeywords: wovenSkills,
+      metricStatus: 'none',
+    }],
+  })
+  const blocking = issues.filter(
+    (i) => i.severity === 'error' || i.type === 'skill_no_sense'
+  )
+  return { ok: blocking.length === 0, issues: blocking }
+}
+
+function unWovenResult(experiences, reason) {
+  return {
+    tailoredExperiences: JSON.parse(JSON.stringify(experiences || [])),
+    interviewLedger: [],
+    totalKeywordsWoven: 0,
+    source: 'unwoven_degraded',
+    weaveQualityGate: { degraded: true, reason, revertedBullets: [] },
+  }
+}
 
 // In-memory cache for rewritten bullets (hash -> rewritten result)
 export const BULLET_REWRITE_CACHE = new Map()
@@ -91,10 +135,14 @@ export async function batchWeaveBulletsWithLLM({
   targetRole = 'Data Analyst',
   company = '',
   timeoutMs = 30000,
+  llmGenerate = null,
 }) {
+  const generate = typeof llmGenerate === 'function'
+    ? llmGenerate
+    : (params) => llmGateway.generate(params)
   const cleanSkills = Array.from(new Set(targetSkills)).filter(isGenuineTechnicalSkill)
   if (cleanSkills.length === 0 || !Array.isArray(experiences) || experiences.length === 0) {
-    return deterministicWeave(experiences, targetSkills, targetRole)
+    return unWovenResult(experiences, 'no_skills_or_experiences_to_weave')
   }
 
   // Flatten candidate bullets into indexable batch
@@ -117,7 +165,7 @@ export async function batchWeaveBulletsWithLLM({
   })
 
   if (candidateBullets.length === 0) {
-    return deterministicWeave(experiences, targetSkills, targetRole)
+    return unWovenResult(experiences, 'no_bullets_to_weave')
   }
 
   // 1. Check Cache First (0ms, 0 cost)
@@ -138,9 +186,15 @@ export async function batchWeaveBulletsWithLLM({
     console.log('[SmartKeywordWeaver] Delivered tailored experiences in 0ms via lru_cache.')
     const tailored = JSON.parse(JSON.stringify(experiences))
     const ledger = []
+    const revertedBullets = []
     candidateBullets.forEach((item) => {
       const res = cachedRewrites.get(item.bulletId)
       if (res && res.rewrittenText) {
+        const verdict = validateWovenBullet(item, res, experiences)
+        if (!verdict.ok) {
+          revertedBullets.push({ bulletId: item.bulletId, issues: verdict.issues })
+          return
+        }
         if (typeof tailored[item.expIdx].bullets[item.bIdx] === 'string') {
           tailored[item.expIdx].bullets[item.bIdx] = res.rewrittenText
         } else if (tailored[item.expIdx].bullets[item.bIdx]) {
@@ -170,10 +224,11 @@ export async function batchWeaveBulletsWithLLM({
       interviewLedger: ledger,
       totalKeywordsWoven: ledger.length,
       source: 'lru_cache',
+      weaveQualityGate: { degraded: false, revertedBullets },
     }
   }
 
-  // 2. Single-Batch LLM Call (OpenRouter Paid Gemini Primary)
+  // 2. Single-Batch LLM Call (GPT-OSS 120B on OpenRouter, pinned)
   // Dynamic capacity: scale skills proportionally with candidate's available bullets
   const totalAvailableBullets = bulletsToRewrite.length
   const maxSkillsCapacity = Math.min(
@@ -197,12 +252,14 @@ export async function batchWeaveBulletsWithLLM({
   let response = null
   let parsed = null
 
-  // 1. Primary LLM Call (OpenRouter Gemini 3.5 Flash Lite)
+  // 1. Primary LLM Call (GPT-OSS 120B on OpenRouter, pinned)
   try {
     const startTime = Date.now()
-    response = await llmGateway.generate({
+    response = await generate({
       purpose: 'bullet_batch_weave',
       preferredProvider: 'openrouter',
+      excludeProvider: 'groq',
+      allowFallback: false,
       model: 'openai/gpt-oss-120b',
       messages: [
         { role: 'system', content: BATCH_WEAVER_SYSTEM_PROMPT },
@@ -215,7 +272,7 @@ export async function batchWeaveBulletsWithLLM({
     })
 
     const elapsed = Date.now() - startTime
-    const usedModel = response?.actualModel || response?.model || 'google/gemini-3.5-flash-lite'
+    const usedModel = response?.actualModel || response?.model || 'openai/gpt-oss-120b'
     const usedProv = response?.provider || 'openrouter'
     console.log(`[SmartKeywordWeaver] Primary LLM re-weaver executed in ~${elapsed}ms via ${usedProv} (${usedModel}).`)
 
@@ -226,79 +283,15 @@ export async function batchWeaveBulletsWithLLM({
       parsed = JSON.parse(jsonrepair(raw))
     }
   } catch (primaryErr) {
-    console.warn('[SmartKeywordWeaver] Primary Gemini 3.5 Flash Lite re-weaver failed:', primaryErr.message)
+    console.warn('[SmartKeywordWeaver] GPT-OSS 120B re-weaver failed:', primaryErr.message)
   }
 
-  // 2. Secondary Fallback: Groq GPT-OSS 120B if primary failed or produced no rewrites
+  // No model/provider fallback and no deterministic code-weaving: if the
+  // pinned model produced nothing usable, bullets stay as they were and
+  // the degraded flag tells admin weaving did not happen.
   if (!parsed || !Array.isArray(parsed?.rewrittenBullets) || parsed.rewrittenBullets.length === 0) {
-    try {
-      console.log('[SmartKeywordWeaver] Invoking secondary LLM fallback via Groq (openai/gpt-oss-120b)...')
-      const secStart = Date.now()
-      response = await llmGateway.generate({
-        purpose: 'bullet_batch_weave',
-        preferredProvider: 'groq',
-        model: 'openai/gpt-oss-120b',
-        messages: [
-          { role: 'system', content: BATCH_WEAVER_SYSTEM_PROMPT },
-          { role: 'user', content: `Re-engineer these experience bullets naturally:\n\n${JSON.stringify(batchPromptInput, null, 2)}` },
-        ],
-        responseFormat: { type: 'json_object' },
-        temperature: 0.2,
-        maxTokens: 3500,
-        timeoutMs: 15000,
-      })
-
-      const elapsed = Date.now() - secStart
-      console.log(`[SmartKeywordWeaver] Secondary Groq 120B re-weaver executed in ~${elapsed}ms.`)
-
-      const raw = response?.text || '{}'
-      try {
-        parsed = JSON.parse(raw)
-      } catch {
-        parsed = JSON.parse(jsonrepair(raw))
-      }
-    } catch (secErr) {
-      console.warn('[SmartKeywordWeaver] Secondary Groq 120B re-weaver failed:', secErr.message)
-    }
-  }
-
-  // 3. Tertiary Fallback: OpenRouter Gemini 2.5 Flash Lite if secondary also failed
-  if (!parsed || !Array.isArray(parsed?.rewrittenBullets) || parsed.rewrittenBullets.length === 0) {
-    try {
-      console.log('[SmartKeywordWeaver] Invoking tertiary LLM fallback via OpenRouter (google/gemini-2.5-flash-lite)...')
-      const tertStart = Date.now()
-      response = await llmGateway.generate({
-        purpose: 'bullet_batch_weave',
-        preferredProvider: 'openrouter',
-        model: 'google/gemini-2.5-flash-lite',
-        messages: [
-          { role: 'system', content: BATCH_WEAVER_SYSTEM_PROMPT },
-          { role: 'user', content: `Re-engineer these experience bullets naturally:\n\n${JSON.stringify(batchPromptInput, null, 2)}` },
-        ],
-        responseFormat: { type: 'json_object' },
-        temperature: 0.2,
-        maxTokens: 3500,
-        timeoutMs: 12000,
-      })
-
-      const elapsed = Date.now() - tertStart
-      console.log(`[SmartKeywordWeaver] Tertiary Gemini 2.5 Flash Lite re-weaver executed in ~${elapsed}ms.`)
-
-      const raw = response?.text || '{}'
-      try {
-        parsed = JSON.parse(raw)
-      } catch {
-        parsed = JSON.parse(jsonrepair(raw))
-      }
-    } catch (tertErr) {
-      console.warn('[SmartKeywordWeaver] Tertiary Gemini 2.5 Flash Lite re-weaver failed:', tertErr.message)
-    }
-  }
-
-  // 4. If all LLM attempts failed to produce rewrites, fall back to clean deterministic weaver
-  if (!parsed || !Array.isArray(parsed?.rewrittenBullets) || parsed.rewrittenBullets.length === 0) {
-    console.warn('[SmartKeywordWeaver] All LLM providers failed or returned empty rewrites. Falling back to deterministic weaver.')
-    return deterministicWeave(experiences, targetSkills, targetRole)
+    console.warn('[SmartKeywordWeaver] Pinned model returned no usable rewrites; leaving bullets un-woven (degraded).')
+    return unWovenResult(experiences, 'weaver_model_no_usable_output')
   }
 
   try {
@@ -308,9 +301,9 @@ export async function batchWeaveBulletsWithLLM({
         if (item?.bulletId && item?.rewrittenText && item.rewrittenText.length >= 20) {
           const original = bulletsToRewrite.find((b) => b.bulletId === item.bulletId)?.originalText || ''
           if (original && isLazySuffixAppend(item.rewrittenText, original)) {
-            const expRef = experiences[item.expIdx] || {}
-            const isCurr = isRoleCurrent(expRef)
-            item.rewrittenText = applyLightVerbFix(original, null, isCurr)
+            // Lazy suffix append: reject the rewrite, keep original text.
+            // Code does not patch the sentence itself.
+            return
           }
           rewrittenMap.set(item.bulletId, item)
 
@@ -329,9 +322,15 @@ export async function batchWeaveBulletsWithLLM({
     const tailored = JSON.parse(JSON.stringify(experiences))
     const interviewLedger = []
 
+    const revertedBullets = []
     candidateBullets.forEach((item) => {
       const rewrite = rewrittenMap.get(item.bulletId) || cachedRewrites.get(item.bulletId)
       if (rewrite && rewrite.rewrittenText) {
+        const verdict = validateWovenBullet(item, rewrite, experiences)
+        if (!verdict.ok) {
+          revertedBullets.push({ bulletId: item.bulletId, issues: verdict.issues })
+          return
+        }
         if (typeof tailored[item.expIdx].bullets[item.bIdx] === 'string') {
           tailored[item.expIdx].bullets[item.bIdx] = rewrite.rewrittenText
         } else if (tailored[item.expIdx].bullets[item.bIdx]) {
@@ -363,11 +362,11 @@ export async function batchWeaveBulletsWithLLM({
       interviewLedger,
       totalKeywordsWoven: interviewLedger.length,
       source: 'single_batch_llm',
+      weaveQualityGate: { degraded: false, revertedBullets },
     }
   } catch (err) {
-    console.warn('[SmartKeywordWeaver] Single-batch LLM re-weaver failed or timed out. Falling back to deterministic weaver:', err.message)
-    // 4. Zero-Failure Fallback: Clean Deterministic Weaver
-    return deterministicWeave(experiences, targetSkills, targetRole)
+    console.warn('[SmartKeywordWeaver] Single-batch LLM re-weaver failed; leaving bullets un-woven (degraded):', err.message)
+    return unWovenResult(experiences, `weaver_failed: ${err.message}`)
   }
 }
 
@@ -976,13 +975,11 @@ export async function weaveKeywordsAndBuildLedger({
 
   if (targetKws.length === 0 || experiences.length === 0) {
     return {
-      tailoredExperiences: experiences.map((exp) => ({
-        ...exp,
-        bullets: cleanBoilerplateAndTense(exp.bullets || [], isRoleCurrent(exp)),
-      })),
+      tailoredExperiences: experiences,
       interviewLedger: [],
       totalKeywordsWoven: 0,
       skillsToConfirm,
+      weaveQualityGate: { degraded: true, reason: 'no_evidenced_skills_to_weave', revertedBullets: [] },
     }
   }
 
@@ -1004,9 +1001,8 @@ export async function weaveKeywordsAndBuildLedger({
     console.warn('[SmartKeywordWeaver] batchWeaveBulletsWithLLM failed in weaveKeywordsAndBuildLedger, falling back:', err.message)
   }
 
-  const deterministicResult = deterministicWeave(experiences, targetKws, role)
   return {
-    ...deterministicResult,
+    ...unWovenResult(experiences, 'weaver_unavailable'),
     skillsToConfirm,
   }
 }

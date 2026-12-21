@@ -29,7 +29,6 @@ import { derive90dFunnelFromAnswers, getRoleTechBenchmark90d, diagnoseFunnelPhas
 import { matchCandidateSituations } from '../utils/situationalPlaybookEngine.js'
 import { buildStraightTalkVerdict } from '../utils/straightTalkVerdict.js'
 import { runFullResumeRewritePass, scoreAndRankBulletRewrites, computeDateVerifiedYoe } from '../agents/resume/synthesis/fullResumeRewrite.js'
-import { runResumeQaCritic } from '../agents/resume/validation/resumeQaCritic.js'
 import { isConcreteTechSkill } from '../agents/resume/market/dynamicSkillExtractor.js'
 
 export function safeParseJson(rawContent) {
@@ -1234,7 +1233,7 @@ export async function generateReportBundle(params = {}, options = {}) {
 
   const funnelStages = deriveFunnelFromAnswers(answers)
 
-  console.log('[ReportGeneration] Running fresh ModeC + FullResumeRewrite + QACritic (bypassed stale cache)')
+  console.log('[ReportGeneration] Running fresh ModeC + FullResumeRewrite with quality gate (bypassed stale cache)')
 
   const rawExpsForYoe = Array.isArray(resumeJson?.experiences)
     ? resumeJson.experiences
@@ -1246,9 +1245,11 @@ export async function generateReportBundle(params = {}, options = {}) {
       ? dateVerifiedFtYears
       : parsedYoeNum
   const verifiedYoeNum = effectiveFtYoe
+  // Unknown YOE stays unknown (''): the rewrite brief then forbids stating
+  // any years number. Defaulting to '5+ years' invented experience.
   const verifiedYoeStr = (Number.isFinite(verifiedYoeNum) && verifiedYoeNum > 0)
     ? `${Math.floor(verifiedYoeNum)}+ years`
-    : '5+ years'
+    : ''
   const detectedDomain = effectiveSpecialization || (
     /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|edi\s*837|ehr)\b/i.test(paidExpCorpusLower)
       ? 'Healthcare Payer / Medicaid / Claims'
@@ -1296,6 +1297,9 @@ export async function generateReportBundle(params = {}, options = {}) {
     }),
     (async () => {
       try {
+        // Rewrite pass includes its own quality gate (code checks + critic
+        // agent + specific-feedback fix rounds). JD evidence with real
+        // counts goes in the brief so skill weaving is evidence-led.
         const rw = await runFullResumeRewritePass({
           canonicalResume: resumeJson,
           targetRole,
@@ -1304,35 +1308,30 @@ export async function generateReportBundle(params = {}, options = {}) {
           skillsToProve: freshKeywordAlignment?.skillsOnlyUnverified || [],
           unprovenSkillsInResume: freshKeywordAlignment?.skillsOnlyUnverified || [],
           missingRelevantSkills: freshKeywordAlignment?.missingFromResume || [],
+          missingSkillsEvidence: freshKeywordAlignment?.missingMarketSkillsRanked || [],
+          jdSampleSize: freshKeywordAlignment?.jdSampleSize || freshKeywordAlignment?.sampleSize || 0,
           workAuthorization: answers?.workAuthorization || resumeJson?.workAuthorization || null,
           model: 'openai/gpt-oss-120b',
         })
         if (!rw) return null
-        const qa = await runResumeQaCritic({
-          summary: rw.rewrittenSummary,
-          originalSummary: resumeJson?.summary || '',
-          bullets: rw.bullets,
-          categorizedSkills: rw.categorizedSkills,
-          verifiedYoe: verifiedYoeStr,
-          targetRole,
-          model: 'openai/gpt-oss-120b',
-        })
         return {
-          rewrittenSummary: qa?.summary || rw.rewrittenSummary,
+          rewrittenSummary: rw.rewrittenSummary,
           categorizedSkills: rw.categorizedSkills,
           humanRecruiterDiagnosis: rw.humanRecruiterDiagnosis || [],
           inferredSpecialization: rw.inferredSpecialization || null,
           industryVertical: rw.industryVertical || null,
           secondarySpecializations: Array.isArray(rw.secondarySpecializations) ? rw.secondarySpecializations : [],
           specializationEvidence: rw.specializationEvidence || [],
-          bullets: Array.isArray(qa?.bullets) && qa.bullets.length > 0 ? qa.bullets : rw.bullets,
+          bullets: rw.bullets,
+          qualityGate: rw.qualityGate || null,
+          adminFlags: rw.adminFlags || [],
           certifications: rw.certifications || [],
           achievements: rw.achievements || [],
           languages: rw.languages || [],
           links: rw.links || [],
         }
       } catch (rwErr) {
-        console.error('[ReportGen] Fresh FullResumeRewrite + QACritic failed:', rwErr?.message || rwErr)
+        console.error('[ReportGen] Fresh FullResumeRewrite failed:', rwErr?.message || rwErr)
         return null
       }
     })(),
@@ -1403,8 +1402,11 @@ export async function generateReportBundle(params = {}, options = {}) {
   if (freshFullRewrite) {
     const mappedFreshBullets = (freshFullRewrite.bullets || []).map((fb) => ({
       bulletId: fb.bulletId,
+      section: fb.section || 'experience',
       roleTitle: fb.roleTitle,
       company: fb.company,
+      dates: fb.dates || '',
+      isCurrentRole: Boolean(fb.isCurrentRole),
       original: fb.original,
       rewrittenText: fb.rewritten,
       readyToUseRewrite: fb.rewritten,
@@ -1413,11 +1415,23 @@ export async function generateReportBundle(params = {}, options = {}) {
       addedKeywords: Array.isArray(fb.addedKeywords) ? fb.addedKeywords : [],
       focusNote: fb.focusNote || fb.whyItWorks || '',
       metricNote: fb.metricNote || null,
-      metricStatus: (Array.isArray(fb.addedMetrics) && fb.addedMetrics.length > 0) ? 'suggested_unverified' : 'none',
-      needsMetricConfirmation: Array.isArray(fb.addedMetrics) && fb.addedMetrics.length > 0,
-      needsConfirmation: Boolean(fb.isNewAdded || (Array.isArray(fb.addedMetrics) && fb.addedMetrics.length > 0)),
+      // Suggested metrics stay flagged for admin verification on the call.
+      metricStatus: fb.metricStatus || ((Array.isArray(fb.addedMetrics) && fb.addedMetrics.length > 0) ? 'suggested_unverified' : 'none'),
+      needsMetricConfirmation: Boolean(fb.needsMetricConfirmation ?? (Array.isArray(fb.addedMetrics) && fb.addedMetrics.length > 0)),
+      needsConfirmation: Boolean(fb.needsConfirmation ?? (fb.isNewAdded || (Array.isArray(fb.addedMetrics) && fb.addedMetrics.length > 0))),
       whyItWorks: fb.focusNote || fb.whyItWorks || '',
     }))
+    // Quality gate + admin flags: what code caught, what the critic said
+    // (including honest degraded state), and what Aditya must verify with
+    // the candidate before sending the ATS resume / preparation document.
+    if (freshFullRewrite.qualityGate) {
+      report.resume_agent.rewriteQualityGate = freshFullRewrite.qualityGate
+      report.rewriteQualityGate = freshFullRewrite.qualityGate
+    }
+    if (Array.isArray(freshFullRewrite.adminFlags)) {
+      report.resume_agent.rewriteAdminFlags = freshFullRewrite.adminFlags
+      report.rewriteAdminFlags = freshFullRewrite.adminFlags
+    }
     if (mappedFreshBullets.length > 0) {
       report.bulletRewrites = mappedFreshBullets
       report.bullet_rewrites = mappedFreshBullets

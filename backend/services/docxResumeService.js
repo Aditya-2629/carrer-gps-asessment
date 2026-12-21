@@ -3,7 +3,7 @@ import fs from 'fs/promises'
 import os from 'os'
 import path from 'path'
 import { buildDynamicHeadlineBridge } from '../agents/resume/synthesis/fullResumeRewrite.js'
-import { enforceUniformRoleTense } from '../agents/resume/validation/resumeQaCritic.js'
+import { checkBulletTense } from '../agents/resume/validation/rewriteGuards.js'
 
 async function generateDocxViaPython(resumeData) {
   const tmpDir = os.tmpdir()
@@ -512,36 +512,28 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
     }
   }
 
-  // Final deterministic tense lock directly on experiences & projects before DOCX rendering
-  const tenseItems = []
-  experiences.forEach((exp, eIdx) => {
-    const dur = decodeHtmlEntities(exp.duration || exp.dates || '')
-    const isCur = Boolean(exp.isCurrent || /\b(?:present|current|now)\b/i.test(dur))
-    ;(exp.bullets || []).forEach((b, bIdx) => {
-      const txt = typeof b === 'string' ? b : (b?.text || '')
-      if (!txt) return
-      tenseItems.push({ _ref: exp.bullets, _idx: bIdx, _isObj: typeof b === 'object' && b !== null, bulletId: `docx_exp_${eIdx}_${bIdx}`, section: 'experience', company: exp.company || exp.role || `exp_${eIdx}`, dates: dur, isCurrentRole: isCur, rewrittenText: txt })
-    })
-  })
-  projects.forEach((proj, pIdx) => {
-    const dur = decodeHtmlEntities(proj.dates || '')
-    const isCur = Boolean(proj.isCurrent || /\b(?:present|current|now)\b/i.test(dur))
-    ;(proj.bullets || []).forEach((b, bIdx) => {
-      const txt = typeof b === 'string' ? b : (b?.text || '')
-      if (!txt) return
-      tenseItems.push({ _ref: proj.bullets, _idx: bIdx, _isObj: typeof b === 'object' && b !== null, bulletId: `docx_proj_${pIdx}_${bIdx}`, section: 'projects', company: proj.title || `proj_${pIdx}`, dates: dur, isCurrentRole: isCur, rewrittenText: txt })
-    })
-  })
-  if (tenseItems.length > 0) {
-    enforceUniformRoleTense(tenseItems, [])
-    for (const item of tenseItems) {
-      if (item._isObj) {
-        item._ref[item._idx].text = item.rewrittenText
-      } else {
-        item._ref[item._idx] = item.rewrittenText
+  // Tense is checked, never regex-rewritten: the rewrite quality gate
+  // (code checks + critic + model fix round) owns tense. Anything still
+  // wrong at render time surfaces as a warning for admin instead of code
+  // silently swapping verbs and possibly breaking the sentence.
+  const tenseWarnings = Array.isArray(config.tenseWarnings) ? config.tenseWarnings : null
+  const checkTense = (items, section) => {
+    for (const item of items) {
+      const dur = decodeHtmlEntities(item.duration || item.dates || '')
+      const isCur = Boolean(item.isCurrent || /\b(?:present|current|now)\b/i.test(dur))
+      for (const b of item.bullets || []) {
+        const txt = typeof b === 'string' ? b : (b?.text || '')
+        if (!txt) continue
+        for (const issue of checkBulletTense(txt, isCur ? 'present' : 'past')) {
+          const warning = `[tense:${section}] ${item.company || item.title || item.role || ''} ${issue.detail} Bullet: "${txt.slice(0, 90)}"`
+          if (tenseWarnings) tenseWarnings.push(warning)
+          else console.warn(`[DocxResumeService] ${warning}`)
+        }
       }
     }
   }
+  checkTense(experiences, 'experience')
+  checkTense(projects, 'projects')
 
   // 3. WORK EXPERIENCE (Strict Alekya 2-Line Format)
   if (experiences.length > 0) {
@@ -891,7 +883,8 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
 export async function buildAtsTailoredDocx(canonicalResume = {}, tailoredBullets = [], jdKeywords = [], options = {}) {
   // Confirmation gate (defense in depth; controller returns 409 earlier):
   // rewrites carrying suggested addedMetrics, and isNewAdded bullets, only
-  // enter the DOCX when the candidate confirmed them. Unconfirmed metric
+  // enter the DOCX after admin verifies them with the candidate on the
+  // call and confirms. Unconfirmed metric
   // rewrites are dropped so the original bullet renders instead — an
   // invented number never reaches a send-ready DOCX unmarked.
   const confirmedMetricIds = new Set((options.confirmedMetricBulletIds || []).map(String))
@@ -971,7 +964,8 @@ export async function buildAtsTailoredDocx(canonicalResume = {}, tailoredBullets
   }
 
   // 2. Render 100% of roles, bullets (including NEW ADDED), projects, categorized skills, education, and certifications (tight executive spacing)
-  const config = { tightMargin: false, tightFont: false, tightSpacing: true, shortenSummary: false, prioritizeBullets: false }
+  const tenseWarnings = []
+  const config = { tightMargin: false, tightFont: false, tightSpacing: true, shortenSummary: false, prioritizeBullets: false, tenseWarnings }
   const doc = buildDocxModel(sanitizedResume, config)
   const bestBuffer = await Packer.toBuffer(doc)
 
@@ -992,6 +986,7 @@ export async function buildAtsTailoredDocx(canonicalResume = {}, tailoredBullets
 
   console.log(`[DocxResumeService] inputBullets=${totalInputBullets} renderedBullets=${totalRenderedBullets} sections=[${renderedSections.join(',')}]`)
 
+  if (tenseWarnings.length > 0) warnings.push(...tenseWarnings)
   const measured = await measurePageCountAsync(bestBuffer)
   const finalPages = measured !== null ? measured : estimateHeightBudget(sanitizedResume, config)
   const fitMode = measured !== null ? 'measured' : 'estimated'

@@ -10,8 +10,12 @@
 import { llmGateway } from '../../../ai/gateway/llmGateway.js'
 import { ResumeAgentValidator } from '../resumeAgent.validator.js'
 import { keywordMatchesText } from '../market/keywordAlignment.js'
+import { buildRewriteBrief, checkRewrite, buildAdminFlags } from '../validation/rewriteGuards.js'
+import { runRewriteCritic, buildFixRetryMessages } from '../validation/rewriteCritic.js'
 
-const METRIC_NOTE_DEFAULT = 'Verify or adjust this metric with your exact numbers before sending.'
+// Suggested metrics are verified by Aditya with the candidate on the call
+// (admin panel flow) — there is no candidate-facing confirmation screen.
+const METRIC_NOTE_DEFAULT = 'Suggested metric (unverified): verify or adjust with the candidate on the call before sending.'
 
 export function normalizeAtsPunctuation(s) {
   return typeof s === 'string'
@@ -268,11 +272,13 @@ export function buildFullResumeRewritePrompt({
   canonicalResume = {},
   targetRole = 'Professional',
   detectedDomain = 'General',
-  verifiedYoe = '5+ years',
+  verifiedYoe = '',
   skillsToProve = [],
   priorityMissingSkills = [],
   unprovenSkillsInResume = [],
   missingRelevantSkills = [],
+  missingSkillsEvidence = [],
+  jdSampleSize = 0,
   workAuthorization = null,
 }) {
   const exps = Array.isArray(canonicalResume?.experiences)
@@ -344,11 +350,6 @@ export function buildFullResumeRewritePrompt({
   const effectiveSkillsToProve = Array.isArray(skillsToProve) && skillsToProve.length > 0
     ? skillsToProve
     : (Array.isArray(unprovenSkillsInResume) ? unprovenSkillsInResume : [])
-  const requiredBulletWeavingChecklist = Array.from(new Set([
-    ...effectiveSkillsToProve,
-    ...effectiveMissing,
-  ].map((s) => String(s || '').trim()).filter(Boolean))).slice(0, 15)
-
   const recruiterSignals = computeRecruiterSignals({
     exps,
     education,
@@ -360,95 +361,49 @@ export function buildFullResumeRewritePrompt({
     targetRole,
   })
 
-  const systemPrompt = `You are an elite executive resume writer and domain specialist.
-Your task is to polish and upgrade EVERY bullet in the candidate's resume without truncating any role, project, or bullet.
+  // Code supplies the information (JD evidence with real counts, which
+  // bullet a skill could sit in, where a metric fits, per-role tense,
+  // sections to preserve) so the prompt itself can stay light: a heavy
+  // prompt confuses the model, a light prompt without information goes
+  // generic. Mistakes are caught afterwards by checkRewrite + critic.
+  const evidenceList = (Array.isArray(missingSkillsEvidence) && missingSkillsEvidence.length > 0)
+    ? missingSkillsEvidence
+    : effectiveMissing
+  const brief = buildRewriteBrief({
+    canonicalResume,
+    bulletItems,
+    skillsToProve: effectiveSkillsToProve.slice(0, 15),
+    missingSkillsEvidence: evidenceList.slice(0, 12),
+    jdSampleSize,
+    verifiedYoe,
+  })
 
-STRICT RULES:
-1. PRESERVE ALL VERIFIED NUMBERS, QUALIFIERS & ORIGINAL TECH STACK: If a bullet already has real numbers/metrics (e.g., $1.5M, 35%, 41%, 14%, 20 hours, three days), keep 100% of those exact verified numbers AND their exact qualifiers intact while still tightening bloated phrasing around them. Specifically, when "original" or "originalSummary" contains a $ or % figure with a qualifier (e.g., "estimated $1.5M in annual cost-containment opportunities", "approximately $120K"), preserve its EXACT qualifier ("cost-containment opportunities", "approximately $120K") — NEVER upgrade "opportunities" to "cost-saving", "annual savings", or "proven track record". Keep "HL7/FHIR concepts" as concepts (NEVER inflate to "Expert in HL7/FHIR"). Suggested metrics are allowed ONLY under Rule 2 (where a number naturally fits the candidate's actual work) and must be listed in "addedMetrics" as unverified suggestions the candidate confirms before sending — never present a suggested number as a verified fact, and never invent unverified new hard tools (like "financial-modeling forecasts") if absent from the candidate's original resume — keep missing hard tools strictly in the report's Missing Keywords section. NEVER fabricate automation/tool claims onto manual bullets (e.g., do NOT rewrite manual "Checked data corrections against business test scenarios..." into "Automated ... with Power Automate"). NEVER delete existing technical tools, libraries, models, or frameworks present in "original" (e.g., Python, Med-PaLM, RAG, FAISS, SQL, Tableau) when weaving new keywords.
-2. SCALE CALIBRATION BY CONTEXT & METRIC RESTRAINT (MAX 1-2 PER BULLET):
-   - NEVER copy a weak bullet verbatim and merely append ", resolving X+" or ", tracking Y+" at the end.
-   - Restructure every weak bullet into crisp Outcome-First / Action + Mechanism + Outcome (18-30 words): on tool-assisted bullets, ALWAYS lead with the business outcome first (e.g., "Cut issue-investigation turnaround by ~40% by synthesizing..." — NEVER start with or center on a generic AI/productivity tool like "Streamline ... with Microsoft Copilot"). Differentiate stakeholder/collaboration bullets across roles (NEVER repeat identical "Collaborate/Clarify requirements with stakeholders..." phrasing in 2+ roles — anchor each to that role's specific domain artifacts/systems). Lead with a strong power verb (Architected, Consolidated, Streamlined, Automated, Led), vary repetitive openers across the resume (never start >= 3 bullets with "Examined", "Automated", or "Standardized" — rotate in "Analyzed", "Assessed", "Audited", "Engineered", "Normalized"), avoid AI buzzwords like "Orchestrate", replace weak supporting phrasing ("helped teams monitor" -> "enabled teams to monitor", "helped prioritize" -> "prioritized", "helping mitigate" -> "mitigating", "helped prepare" -> "prepared", "Worked with" -> "Partnered with" / "Facilitated", "assisted in" -> "supported"/active verb), cut filler ("approximately" when vague, EXCEPT preserve honest financial/estimate qualifiers like "estimated", "approximately", "~$120K", "potential"), and make the business/technical impact unmistakably clear.
-   - METRIC RULES (ALREADY-QUANTIFIED vs UNQUANTIFIED):
-     * On ALREADY-QUANTIFIED bullets (bullets that already contain real numbers/metrics): preserve 100% of existing numbers and qualifiers intact, and never invent extra durations or counts (like "two days", "1 day early").
-     * On UNQUANTIFIED bullets: add 1-2 suggested scale/outcome metrics ONLY where a number naturally fits the candidate's actual work (volume handled, time saved, % improvement, count of artifacts they really produced — e.g., "~20% faster", "15+ test scenarios", "3+ releases") and list every suggested metric in "addedMetrics". These are unverified suggestions: the UI flags them amber/verify and the final DOCX is gated until the candidate confirms or edits them. Where no number makes sense (qualitative, architecture, collaboration work), use a qualitative outcome instead — never force a metric. Keep "5+" style (never "five") and en-dash ranges (2–3, 3–5).
-   - SCALE CALIBRATION BY CONTEXT:
-     * If section === "projects" (academic, capstone, or personal projects): ONLY use technical/operational metrics (e.g., dataset size like 10K-100K records, model accuracy/F1 lift, latency/runtime reduction, hours saved). NEVER invent enterprise $M investment/revenue figures, TB-scale data claims, multi-million user counts, or speculative organizational/executive claims (e.g., "senior leadership", "organization-wide", "enterprise-wide") unless explicitly present in original. Avoid enterprise MLOps buzzwords like "feature store" or "production deployment" unless explicitly present in "original" — prefer realistic project phrasing (e.g. "Built Python ETL scripts to prepare...").
-     * If section === "experience" for IC / Analyst / Engineer roles: Focus on effort/time saved, SLA/turnaround days, defect/ticket/record volume, or forecast/reporting accuracy. NEVER attribute $M company revenue or P&L impact to an IC bullet unless $ is already in original.
-   - NEVER repeat "100%" across multiple bullets (prefer "zero post-launch defects" or "full end-to-end traceability").
-3. ROLE-AUTHENTIC SKILL WEAVING & SKILLS SECTION SYNC:
-   - PRIORITY 1 — STRICTLY PROVE ALL EXISTING SKILLS ("skillsToProve") FIRST (AT LEAST 60-80% COVERAGE): Before using any "missingRelevantSkills", weave AT LEAST 60-80% of "skillsToProve" naturally into matching existing Experience or Project bullets using exact canonical spacing (write "Data Governance" and "use cases" — NEVER "data-governance" or "used-case") so the Skills section has near-zero unproven tools on re-upload.
-   - PRIORITY 2 — WEAVE RELEVANT MISSING SKILLS ("missingRelevantSkills"): Only after "skillsToProve" are covered, weave a missing skill ONLY where it makes sense against the candidate's actual work and the JD-frequency evidence behind the list (e.g., "Data Visualization" into Power BI/Tableau bullets) using exact canonical spacing — NEVER auto-insert unverified new tools like "Financial Modeling", "SAS", or "Databricks" into work that does not evidence them.
-     * STRICT CONTEXT ISOLATION: NEVER reference a personal/academic "projects" architecture (e.g., "RAG pipeline") inside an unrelated "experience" company bullet, and NEVER inject mismatched coding-CLI/low-code tools ("Claude Code", "Copilot Studio") into an unrelated academic ML project (e.g., "Med-PaLM").
-     * NEW BULLETS ARE SUGGESTIONS, NOT FACTS: Only create an "isNewAdded": true bullet STRICTLY for "skillsToProve" (skills already listed in the candidate's Skills section, e.g., Data Governance, ServiceNow) when a critical existing skill cannot fit naturally into any existing bullet, calibrated strictly to "${verifiedYoe}", placed in whichever role/project genuinely fits that skill. It is flagged for candidate confirmation and excluded from the DOCX until confirmed — write it as a plausible draft the candidate can verify, never as established history. NEVER generate an "isNewAdded": true bullet for "missingRelevantSkills" (such as Snowflake, ETL / ELT, Databricks) when absent from the candidate's original resume. (Count/placement caps are enforced in code.)
-   - NATURAL ANCHOR-FIRST WEAVING RULES (MANDATORY):
-     * SUBSTITUTE, DON'T APPEND: Replace a generic phrase inside the original bullet with the specific skill/tool instead of tacking tools onto the end.
-     * MAX 1 NEW SKILL PER BULLET (or 1 inseparable pair like "EDI 837/835"), and keep edits concise (<= +8 words added beyond metric upgrades).
-     * STRICTLY BANNED: Trailing "using / leveraging / utilizing X, Y, Z" tool-dump clauses, and robotic AI words ("leveraging", "utilizing", "spearheaded", "synergistic", "robust").
-     * NO NATURAL ANCHOR = DO NOT FORCE: Skip weaving a missing skill into a bullet if it does not naturally fit the bullet's original action.
-     * EXAMPLES:
-       - Substitute (Good): "Documented payer data-exchange requirements" -> "Documented EDI 837/835 requirements"
-       - Modifier (Good): "Built dashboards to track transaction failures" -> "Built Power BI dashboards to track transaction failures"
-       - NEVER DO THIS (Bad): "Built dashboards leveraging SQL, Python, FHIR, and HL7 to track claims"
-     * For every "isNewAdded": true bullet, ALWAYS set "section" ("experience" or "projects"), exact "company" (matching the input role's company or project title), and a scoped "bulletId" (e.g., "experience_1_new_1" or "projects_0_new_1").
-   - SKILLS SECTION SYNC ("categorizedSkills"): Preserve all valid "existingSkills" grouped into 4-5 clean categories with Title Case labels (e.g., "Acceptance Criteria", keeping acronyms like SQL, AWS, NER, ETL, KPI, BI). PRESERVE meaningful technical sub-details/parentheticals from the candidate's original skills (e.g., keep "SQL (Oracle, MySQL, joins, CTEs, window functions)", "Python (Pandas, NumPy, scikit-learn)", "Power BI (DAX, Power Query)", "Excel (Power Query, PivotTables, macros, VBA)" instead of stripping them down to bare "SQL", "Python", "Power BI", "Excel"). NEVER place "Waterfall" inside "Agile (...)" — keep "Agile (Scrum, Kanban)" and "Waterfall" as separate entries. Keep "missingRelevantSkills" OUT of "categorizedSkills" unless genuinely adjacent/evidenced in the candidate's work AND literally present in "rewrittenSummary" or at least one bullet — never add unverified tools or orphan skills to "categorizedSkills".
-4. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with uniform past-tense verbs (Partnered, Reviewed, Led, Automated, Streamlined). Current roles (isCurrentRole=true, dates ending in Present/Current) MUST always start with uniform PRESENT-tense verbs (Engineer, Apply, Build, Lead, Develop, Automate, Architect) across ALL bullets in that role — NEVER mix past and present openers in a current role.
-5. ZERO BRACKET PLACEHOLDERS: Never output "[Add metric]", "[ADD: ...]", or "[X%]" inside the rewritten bullet text.
-6. YOE & HEADLINE TITLE SINGLE SOURCE OF TRUTH: Open "rewrittenSummary" with "${targetRole}" (matching the resume header title) and use "${verifiedYoe}" — NEVER contradict the header role title, NEVER substitute a different years-of-experience number, and NEVER contradict bullet-level numbers or inflate "opportunities" to "savings". If "originalSummary" contains verified headline $ impact figures (e.g., "$1.5M+", "~$120K"), ALWAYS retain those exact headline $ figures with their exact qualifiers in "rewrittenSummary" (never drop them when tightening summary length). When "${verifiedYoe}" is under 5 years, NEVER use "Expert in" or "Mastery of" — use "Skilled in", "Hands-on with", or "Experienced in".
-7. 100% COVERAGE OF HURTING / UNQUANTIFIED BULLETS (NEVER OMIT OR LEAVE UNCHANGED): Return an entry in "bullets" for EVERY bulletId provided (especially every unquantified/weak bullet), plus any "isNewAdded": true suggestion bullets per Rule 3. For existing bullets use the exact input "bulletId"; for new bullets use a scoped "bulletId" (e.g. "experience_1_new_1" or "projects_0_new_1") along with "section" and exact "company". For existing bullets, do NOT echo "original", "roleTitle", or "company" in JSON. Whenever "addedMetrics" or "addedKeywords" is non-empty, "rewritten" MUST contain the full updated bullet text (never null/empty, never identical to original).
-8. SPOTLIGHT WHAT CHANGED: For each bullet, populate:
-   - "isNewAdded": boolean (false for rewritten existing bullets, true for newly created skill-coverage bullets)
-   - "addedMetrics": ONLY numeric measures WITH an explicit unit (%, $, hours, days, records, defects, dashboards, pipelines — e.g. ["40+ UAT defects", "3 release cycles", "28% faster"]) or []. NEVER output bare numbers like "1" or "2", and NEVER put skill/methodology phrases here.
-   - "addedKeywords": exact target skills or methodology phrases naturally woven into this bullet (e.g. ["Requirements traceability", "descriptive and correlational statistics"]) or [].
-   - "focusNote": 1-line simple English note explaining what changed and why it helps.
-9. CATEGORIZE SKILLS: Group the candidate's skills (plus only genuinely relevant missing skills if natural) into clean categories (e.g., "Business Analysis", "Healthcare Payer", "Data & Reporting", "Tools & Governance").
-10. 6-SECOND HUMAN RECRUITER DIAGNOSIS ("humanRecruiterDiagnosis"):
-    - Output 4 to 6 sharp, evidence-backed findings specific to THIS candidate's "recruiterSignals" and "education" dates as an array of objects:
-      { "severity": "high" | "medium" | "polish", "area": "string", "finding": "string", "whyRecruitersCare": "string", "exactFix": "string" }
-    - EDUCATION / US CPT & OPT RULES (MANDATORY):
-      * ALWAYS cross-check "experiences" dates against "education" dates BEFORE flagging any gap or short tenure.
-      * Any gap overlapping a degree (e.g. Master's in the US) or <= 4 months between degree end and job start is NOT an employment gap — NEVER flag it. Only flag items in "recruiterSignals.unexplainedEmploymentGaps".
-      * NEVER flag internships, co-ops, CPT roles overlapping a degree, or a 10-12 month post-grad OPT/contract role (especially with immediate next role or intern-to-FT conversion) as a "Short tenure" red flag. Only flag "recruiterSignals.unexplainedShortFullTimeHops" (>= 2 unexplained <9-mo FT hops).
-      * If "recruiterSignals.unlabeledCptOrInternship" is non-empty, flag it so the candidate adds an explicit Intern / Co-op / Contract tag.
-    - DYNAMIC MULTI-ANGLE SELECTION (pick the top 4-6 REAL non-empty signals from "recruiterSignals"):
-      * Summary bloat (> 550 chars) or missing target role hook
-      * Verbose bullets (> 28 words) or repeated opener verbs ("recruiterSignals.repeatedOpeners")
-      * Missing high-frequency core market keywords ("recruiterSignals.missingCoreMarketKeywords")
-      * Unproven skill claims ("recruiterSignals.unprovenSkillsCount" & "unprovenSkillExamples")
-      * Role/Seniority or YOE mismatch ("recruiterSignals.seniorityMismatch")
-      * Metric density gaps ("recruiterSignals.unquantifiedBulletsCount" / "totalBulletsCount") or verb tense splits
-    - NEVER repeat generic boilerplate templates; every "finding" MUST cite exact numbers, dates, company names, or skill/bullet IDs from this candidate's resume.
+  const systemPrompt = `You are an elite executive resume writer. Rewrite every bullet of this ${targetRole} resume (${detectedDomain}) so it reads like the candidate's real work at its strongest. The JSON brief gives you code-computed facts: per-role tense, each missing skill's JD evidence (real counts) and the bullets it could naturally sit in, where a metric fits, and sections to preserve. Use that information; do not guess beyond it.
+
+RULES:
+1. Traceable truth: every rewritten bullet must be about the same work as its original. Preserve verified numbers, qualifiers ("estimated", "approximately", "opportunities" never becomes "savings"), and original tools exactly. Never invent experience, employers, tools, scope, or years of experience (${verifiedYoe ? `verified: ${verifiedYoe}` : 'unverified: state no years number that is not in the original summary'}).
+2. Skills where they make sense: prove skillsToProve first, then missing skills, only in a bullet whose actual work fits the skill (brief.suggestedBullets). Substitute a generic phrase with the specific skill; max 1 new skill per bullet; never append a tool list, never force a skill with no natural anchor — leaving it out is correct. A new bullet (isNewAdded) may only prove a skill already in the Skills section, in a real role/project, when it cannot fit an existing bullet.
+3. Metrics where they make sense: on already-quantified bullets preserve numbers and add none. On unquantified bullets add 1-2 suggested metrics only where brief.metricFit says a number naturally fits, and list each in addedMetrics (unverified suggestions admin verifies on the call). Where no number fits, write a qualitative outcome. Project/IC bullets never gain enterprise $M, TB-scale, or million-user claims.
+4. Tense per role (brief.roles): current role present tense, ended roles and projects past tense, every verb including secondary and irregular verbs. Never mix within a role.
+5. Strong, specific writing: outcome-first, 18-30 words, varied openers, no buzzwords ("leveraging", "utilizing", "spearheaded", "robust"), no bracket placeholders, no repeated identical phrasing across roles. Summary opens with "${targetRole}"${verifiedYoe ? ` and uses "${verifiedYoe}"` : ''}, keeps any verified headline figures with qualifiers, and never claims Expert/Mastery beyond the evidence.
+6. Preserve everything else verbatim: certifications, achievements, languages, links, education, project names/dates (brief.sectionsToPreserve). categorizedSkills keeps every existing skill (with its parenthetical details) grouped in 4-5 clean categories; a missing skill enters categorizedSkills only if it genuinely appears in a bullet or the summary.
+7. Coverage: return one entry for EVERY bulletId given, using the exact bulletId, plus any isNewAdded suggestions under rule 2 (with section and exact company). Whenever addedMetrics/addedKeywords is non-empty, rewritten contains the full updated text.
+8. humanRecruiterDiagnosis: 4-6 findings specific to this candidate, citing exact numbers/dates/companies from recruiterSignals and the resume; never flag degree-overlapping gaps or intern/CPT/OPT roles as red flags, only the unexplained signals code computed. Also infer specialization/vertical only from paid-experience evidence phrases, else null.
 
 Return ONLY valid JSON matching:
 {
   "rewrittenSummary": "string",
-  "inferredSpecialization": "string or null (concise open-ended PRIMARY functional/domain specialization using evidence weighting: Paid experiences[] = 1.0, Academic/Independent projects[] = 0.4 [never override paid work], Skills-list-only = 0.2; e.g. 'Supply Chain & Demand Forecasting Analytics', or null if generic)",
-  "industryVertical": "string or null (regulated/niche industry vertical ONLY if directly proven in paid experiences[], e.g. 'Healthcare Payer', 'FinTech', else null)",
-  "secondarySpecializations": ["optional 0-2 secondary project or emerging tracks (e.g. 'Applied GenAI / RAG')"],
-  "specializationEvidence": ["1-3 verbatim phrases from paid experiences[] directly proving inferredSpecialization (NOT generic tools or firms like 'SQL', 'FAISS', 'Python', or 'PwC')"],
+  "inferredSpecialization": "string or null",
+  "industryVertical": "string or null",
+  "secondarySpecializations": ["string"],
+  "specializationEvidence": ["verbatim phrases from paid experience bullets"],
   "categorizedSkills": { "Category Name": ["Skill 1", "Skill 2"] },
-  "certifications": ["copy verbatim from input certifications — never drop or invent"],
-  "achievements": ["copy verbatim from input achievements"],
-  "languages": ["copy verbatim from input languages"],
-  "links": [{ "label": "Portfolio", "url": "copy verbatim from input links" }],
-  "humanRecruiterDiagnosis": [
-    {
-      "severity": "high",
-      "area": "string",
-      "finding": "string",
-      "whyRecruitersCare": "string",
-      "exactFix": "string"
-    }
-  ],
-  "bullets": [
-    {
-      "bulletId": "string",
-      "rewritten": "string",
-      "isNewAdded": false,
-      "addedMetrics": ["string"],
-      "addedKeywords": ["string"],
-      "focusNote": "string"
-    }
-  ]
+  "certifications": ["copy verbatim from input"],
+  "achievements": ["copy verbatim from input"],
+  "languages": ["copy verbatim from input"],
+  "links": [{ "label": "Portfolio", "url": "copy verbatim from input" }],
+  "humanRecruiterDiagnosis": [{ "severity": "high|medium|polish", "area": "string", "finding": "string", "whyRecruitersCare": "string", "exactFix": "string" }],
+  "bullets": [{ "bulletId": "string", "rewritten": "string", "isNewAdded": false, "addedMetrics": ["string"], "addedKeywords": ["string"], "focusNote": "string" }]
 }`
 
   const userPrompt = JSON.stringify({
@@ -466,17 +421,15 @@ Return ONLY valid JSON matching:
     languages,
     links,
     existingSkills: rawSkills,
-    skillsOnlyUnverified: effectiveSkillsToProve.slice(0, 15),
     recruiterSignals,
-    skillsToProve: effectiveSkillsToProve.slice(0, 15),
-    missingRelevantSkills: effectiveMissing.slice(0, 12),
-    requiredBulletWeavingChecklist,
+    brief,
     bullets: bulletItems,
   })
 
   return {
     bulletItems,
     recruiterSignals,
+    brief,
     messages: [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt },
@@ -488,25 +441,40 @@ export async function runFullResumeRewritePass({
   canonicalResume = {},
   targetRole = 'Professional',
   detectedDomain = 'General',
-  verifiedYoe = '5+ years',
+  verifiedYoe = '',
   skillsToProve = [],
   priorityMissingSkills = [],
   unprovenSkillsInResume = [],
   missingRelevantSkills = [],
+  missingSkillsEvidence = [],
+  jdSampleSize = 0,
   hurtingBulletIds = [],
   workAuthorization = null,
   model = 'openai/gpt-oss-120b',
-  fallbackModel = 'google/gemini-2.5-flash',
   signal = null,
+  // Injectable for offline tests (stub/mock). Production uses the gateway.
+  llmGenerate = null,
+  criticTimeoutMs = 60000,
 } = {}) {
+  // Model is pinned: GPT-OSS 120B on OpenRouter. allowFallback:false stops
+  // the gateway walking its fallback chain to a different model; a failure
+  // surfaces honestly instead of silently changing model.
+  const generate = typeof llmGenerate === 'function'
+    ? llmGenerate
+    : (params) => llmGateway.generate(params)
   const effectiveSkillsToProve = Array.isArray(skillsToProve) && skillsToProve.length > 0
     ? skillsToProve
     : (Array.isArray(unprovenSkillsInResume) ? unprovenSkillsInResume : [])
-  const effectiveMissing = Array.isArray(missingRelevantSkills) && missingRelevantSkills.length > 0
-    ? missingRelevantSkills
-    : (Array.isArray(priorityMissingSkills) ? priorityMissingSkills : [])
+  const evidenceSkillNames = (Array.isArray(missingSkillsEvidence) ? missingSkillsEvidence : [])
+    .map((e) => (typeof e === 'string' ? e : (e?.skill || e?.keyword || e?.name || '')))
+    .filter(Boolean)
+  const effectiveMissing = [...new Set([
+    ...(Array.isArray(missingRelevantSkills) ? missingRelevantSkills : []),
+    ...(Array.isArray(priorityMissingSkills) ? priorityMissingSkills : []),
+    ...evidenceSkillNames,
+  ])]
 
-  const { bulletItems, messages, recruiterSignals } = buildFullResumeRewritePrompt({
+  const { bulletItems, messages, recruiterSignals, brief } = buildFullResumeRewritePrompt({
     canonicalResume,
     targetRole,
     detectedDomain,
@@ -515,6 +483,8 @@ export async function runFullResumeRewritePass({
     priorityMissingSkills,
     unprovenSkillsInResume,
     missingRelevantSkills: effectiveMissing,
+    missingSkillsEvidence,
+    jdSampleSize,
     workAuthorization,
   })
   const allTargetKeywords = [
@@ -543,20 +513,11 @@ export async function runFullResumeRewritePass({
     return bulletItems[0] || {}
   }
 
-  const callWithFallback = async (callParams) => {
-    try {
-      return await llmGateway.generate({ ...callParams, model })
-    } catch (primaryErr) {
-      if (fallbackModel && fallbackModel !== model) {
-        console.warn(`[FullResumeRewrite] Primary model ${model} failed (${primaryErr?.message}); falling back to ${fallbackModel}`)
-        return await llmGateway.generate({ ...callParams, model: fallbackModel })
-      }
-      throw primaryErr
-    }
-  }
+  const callModel = async (callParams) =>
+    generate({ ...callParams, model, allowFallback: false })
 
   try {
-    const res = await callWithFallback({
+    const res = await callModel({
       purpose: 'full_resume_rewrite',
       messages,
       preferredProvider: 'openrouter',
@@ -592,20 +553,18 @@ export async function runFullResumeRewritePass({
       const isNewAdded = Boolean(b.isNewAdded)
       const original = isNewAdded ? '' : normalizeAtsPunctuation(meta.text || b.original || '')
       const rawRewritten = typeof b.rewritten === 'string' ? b.rewritten : ''
-      let rewritten = cleanBrackets(rawRewritten || original)
-      const isNonEngineeringRole = targetRole && !/\b(?:engineer|developer|architect|sre|devops|programmer|scientist)\b/i.test(targetRole)
-      if (isNewAdded && isNonEngineeringRole) {
-        if (/^Engineered\b/.test(rewritten)) rewritten = rewritten.replace(/^Engineered\b/, 'Developed')
-        else if (/^Engineer\b/.test(rewritten)) rewritten = rewritten.replace(/^Engineer\b/, 'Develop')
-      }
+      const rewritten = cleanBrackets(rawRewritten || original)
       const isUnchanged = !rawRewritten.trim() || !rewritten || (!isNewAdded && rewritten.toLowerCase() === original.trim().toLowerCase())
 
       let addedMetrics = []
       let addedKeywords = []
       if (!isUnchanged) {
-        const rawMetrics = Array.isArray(b.addedMetrics) && b.addedMetrics.length > 0
-          ? b.addedMetrics.map((m) => normalizeAtsPunctuation(String(m)).trim()).filter(Boolean)
-          : extractAddedMetrics(original, rewritten)
+        // Union model-listed and code-extracted metrics: a suggested number
+        // the model forgot to list must still be flagged for admin.
+        const rawMetrics = [...new Set([
+          ...(Array.isArray(b.addedMetrics) ? b.addedMetrics.map((m) => normalizeAtsPunctuation(String(m)).trim()).filter(Boolean) : []),
+          ...extractAddedMetrics(original, rewritten),
+        ])]
         const rawKeywords = Array.isArray(b.addedKeywords) && b.addedKeywords.length > 0
           ? b.addedKeywords.map((k) => normalizeAtsPunctuation(String(k)).trim()).filter(Boolean)
           : extractAddedKeywords(original, rewritten, allTargetKeywords)
@@ -626,7 +585,7 @@ export async function runFullResumeRewritePass({
       )
       addedMetrics = addedMetrics.filter((m) => rwLow.includes(String(m).toLowerCase())).slice(0, 2)
       const focusNote = String(
-        b.focusNote || b.whyItWorks || 'Upgraded into crisp past-tense STAR format with domain-authentic impact.'
+        b.focusNote || b.whyItWorks || 'Rewritten from the original bullet; see addedMetrics/addedKeywords for what changed.'
       ).trim()
       return {
         bulletId: b.bulletId || `new_added_${meta.company || 'role'}`,
@@ -640,8 +599,8 @@ export async function runFullResumeRewritePass({
         isNewAdded,
         addedMetrics,
         addedKeywords,
-        // Suggested metrics / new bullets are unverified until the candidate
-        // confirms; DOCX generation gates on these flags.
+        // Suggested metrics / new bullets are unverified until Aditya
+        // verifies them with the candidate on the call; DOCX gates on these.
         metricStatus: addedMetrics.length > 0 ? 'suggested_unverified' : 'none',
         needsMetricConfirmation: addedMetrics.length > 0,
         needsConfirmation: Boolean(isNewAdded || addedMetrics.length > 0),
@@ -662,9 +621,8 @@ export async function runFullResumeRewritePass({
     const returnedById = new Map(bullets.map((b) => [b.bulletId, b]))
     const missingOrUnchanged = bulletItems.filter((item) => {
       const existing = returnedById.get(item.bulletId)
-      const isHurtingOrUnquantified = hurtingSet.has(item.bulletId) || !/\d/.test(item.text || '')
-      if (!isHurtingOrUnquantified) return false
-      return !existing || existing._needsRetry || !/\d/.test(existing.rewritten || '')
+      if (!existing) return true
+      return hurtingSet.has(item.bulletId) && existing._needsRetry
     })
 
     const allBulletsLower = bullets.map((b) => String(b.rewritten || '').toLowerCase()).join('\n')
@@ -695,7 +653,7 @@ export async function runFullResumeRewritePass({
         else if (/power\s+automate|automation/i.test(sLow)) pattern = /\b(automat|workflow|recurring)/i
         const matchedExp = pattern ? availExp.find((b) => pattern.test(b.text || '')) : null
         const matchedProj = !matchedExp && pattern ? availProj.find((b) => pattern.test(b.text || '')) : null
-        return matchedExp || matchedProj || availExp.find((b) => hurtingSet.has(b.bulletId)) || availExp[0] || availProj[0]
+        return matchedExp || matchedProj || null
       }
       for (const sk of unwovenChecklistSkills.slice(0, 12)) {
         const best = pickBestBulletForSkill(sk)
@@ -708,14 +666,15 @@ export async function runFullResumeRewritePass({
 
     if (bulletsToRetry.length > 0) {
       try {
-        const retryRes = await callWithFallback({
+        const retryRes = await callModel({
           purpose: 'full_resume_rewrite',
           messages: [
             {
               role: 'system',
-              content: `You are an elite executive resume writer (${verifiedYoe} ${targetRole}, ${detectedDomain}).
-Rewrite EVERY single bullet below into crisp Outcome-First / Action + Mechanism + Outcome format (18-30 words). On ALREADY-QUANTIFIED bullets, preserve 100% of existing numbers without inventing extra durations/counts; on UNQUANTIFIED bullets, add 1-2 suggested metrics ONLY where a number naturally fits the actual work (e.g., "~20% faster", "15+ test scenarios", "3+ releases") and list them in "addedMetrics" as unverified suggestions for candidate confirmation; where no number makes sense use a qualitative outcome (never output bare "1"/"2" or repeated "100%"; NO $M or TB claims on Projects).
-CRITICAL: For EVERY skill in "unwovenChecklistSkills" (existing Skills-section tools), weave it into its assigned bullet via pure natural noun-substitution using exact canonical spacing ("Data Governance", "use cases" — e.g., "functional specifications" -> "SRS and functional specifications", "data-quality defects" -> "data governance and data-quality defects", "workflow changes" -> "process-improvement workflow changes", "SQL" -> "SQL/MySQL") — strictly max 1 added skill per bullet.
+              content: `You are an elite executive resume writer (${targetRole}${verifiedYoe ? `, verified experience ${verifiedYoe}` : ''}, ${detectedDomain}).
+Rewrite each bullet below from its original work: outcome-first, 18-30 words, current-role bullets present tense and ended-role/project bullets past tense (see isCurrentRole per bullet).
+Preserve verified numbers/qualifiers exactly. Add 1-2 suggested metrics only where a number naturally fits the work, listed in addedMetrics; where none fits use a qualitative outcome. Never invent experience or tools.
+Each bullet may carry requiredSkillToWeave (a skill already in the candidate's Skills section): weave it in by substituting a generic phrase only if it genuinely fits that bullet's work; if it does not fit, leave it out.
 Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "string", "isNewAdded": false, "addedMetrics": ["string"], "addedKeywords": ["string"], "focusNote": "string" }] }`,
             },
             {
@@ -825,13 +784,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       }
     }
 
-    const yoeNum = parseFloat(String(verifiedYoe || '').replace(/[^\d.]/g, ''))
     let cleanRewrittenSummary = cleanBrackets(parsed.rewrittenSummary || '')
-    if (Number.isFinite(yoeNum) && yoeNum > 0 && yoeNum < 5) {
-      cleanRewrittenSummary = cleanRewrittenSummary
-        .replace(/\bExpert\s+in\b/gi, 'Skilled in')
-        .replace(/\bMastery\s+of\b/gi, 'Hands-on with')
-    }
     const combinedUpdatedText = [cleanRewrittenSummary, ...bullets.map((b) => b.rewritten || '')].join('\n')
     const combinedUpdatedLower = combinedUpdatedText.toLowerCase()
 
@@ -1120,6 +1073,127 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           .slice(0, 2)
       : []
 
+    // ---- Quality gate: code catches, model fixes, critic judges ----
+    // Code never rewrites text here. Objective errors go back to the model
+    // in one specific-feedback round; then the critic (GPT-OSS 120B) checks
+    // tense / faltu skill / invented experience / section loss / generic /
+    // metric sense, and its issues get one fix round. Critic failure is an
+    // honest degraded flag for admin, never a fake pass.
+    const outputSections = {
+      certifications: Array.isArray(canonicalResume?.certifications) ? canonicalResume.certifications : [],
+      achievements: Array.isArray(canonicalResume?.achievements) ? canonicalResume.achievements : [],
+      languages: Array.isArray(canonicalResume?.languages) ? canonicalResume.languages : [],
+      links: Array.isArray(canonicalResume?.links) ? canonicalResume.links : [],
+      education: Array.isArray(canonicalResume?.education) ? canonicalResume.education : [],
+      projects: Array.isArray(canonicalResume?.projects) ? canonicalResume.projects : [],
+      categorizedSkills: normalizedCategorizedSkills,
+    }
+    const runChecks = () => checkRewrite({
+      canonicalResume,
+      bullets,
+      summary: cleanRewrittenSummary,
+      originalSummary: origSummaryText,
+      verifiedYoe,
+      brief,
+      outputSections,
+      existingSkills: rawSkillsList,
+    })
+    const fixRound = async (issues, label) => {
+      if (!Array.isArray(issues) || issues.length === 0) return { label, attempted: false }
+      try {
+        const fixRes = await callModel({
+          purpose: 'full_resume_rewrite',
+          messages: buildFixRetryMessages({
+            bullets, issues, summary: cleanRewrittenSummary,
+            originalSummary: origSummaryText, brief, targetRole, verifiedYoe,
+          }),
+          preferredProvider: 'openrouter',
+          excludeProvider: 'groq',
+          responseFormat: 'json_object',
+          reasoning: { effort: 'low' },
+          temperature: 0.2,
+          maxTokens: 6000,
+          signal,
+        })
+        const fixRaw = String(fixRes?.text || '').replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/i, '').trim()
+        let fixParsed = null
+        try { fixParsed = JSON.parse(fixRaw) } catch { fixParsed = ResumeAgentValidator.cleanAndParse(fixRaw) }
+        if (!fixParsed || typeof fixParsed !== 'object') {
+          return { label, attempted: true, applied: 0, error: 'fix_output_unusable' }
+        }
+        let applied = 0
+        if (typeof fixParsed.fixedSummary === 'string' && fixParsed.fixedSummary.trim()) {
+          cleanRewrittenSummary = cleanBrackets(fixParsed.fixedSummary)
+          applied += 1
+        }
+        for (const rb of Array.isArray(fixParsed.bullets) ? fixParsed.bullets : []) {
+          const idx = bullets.findIndex((x) => x.bulletId === rb.bulletId)
+          if (idx < 0) continue
+          const normalized = normalizeBulletEntry({
+            ...rb,
+            isNewAdded: bullets[idx].isNewAdded,
+            section: bullets[idx].section,
+            company: bullets[idx].company,
+          })
+          if (!normalized.rewritten) continue
+          const { _needsRetry, ...clean } = normalized
+          bullets[idx] = clean
+          applied += 1
+        }
+        return { label, attempted: true, applied }
+      } catch (fixErr) {
+        console.warn(`[FullResumeRewrite] Fix round (${label}) failed:`, fixErr?.message || fixErr)
+        return { label, attempted: true, applied: 0, error: String(fixErr?.message || fixErr) }
+      }
+    }
+
+    const retries = []
+    let checks = runChecks()
+    if (checks.errors.length > 0) {
+      retries.push(await fixRound(checks.errors, 'code_checks'))
+      checks = runChecks()
+    }
+    const critic = await runRewriteCritic({
+      llmGenerate: generate,
+      summary: cleanRewrittenSummary,
+      originalSummary: origSummaryText,
+      bullets,
+      brief,
+      codeReviewIssues: checks.reviews,
+      targetRole,
+      verifiedYoe,
+      model,
+      timeoutMs: criticTimeoutMs,
+      signal,
+    })
+    if (critic.status === 'issues_found' && critic.issues.length > 0) {
+      retries.push(await fixRound(critic.issues, 'critic'))
+      checks = runChecks()
+    }
+    const adminFlags = buildAdminFlags(bullets)
+    const qualityGate = {
+      codeChecks: { passed: checks.passed, errors: checks.errors, reviews: checks.reviews },
+      critic: {
+        status: critic.status,
+        degraded: Boolean(critic.degraded),
+        reason: critic.reason || null,
+        issues: critic.issues || [],
+        model: critic.model || model,
+        // After a critic fix round the critic is not re-run (bounded calls);
+        // remaining code-check errors below are the post-fix truth.
+        fixAttempted: retries.some((r) => r.label === 'critic' && r.attempted),
+      },
+      retries,
+      remainingIssues: checks.issues,
+      adminFlags,
+      // Critic issues that no fix round applied (e.g. unknown bulletId)
+      // still need admin eyes even when code checks pass.
+      needsAdminReview: adminFlags.length > 0 || checks.errors.length > 0 || Boolean(critic.degraded) ||
+        (critic.status === 'issues_found' && !retries.some((r) => r.label === 'critic' && r.applied > 0)),
+    }
+    console.log(`[FullResumeRewrite] qualityGate codeErrors=${checks.errors.length} reviews=${checks.reviews.length} critic=${critic.status}${critic.degraded ? ` (${critic.reason})` : ''} adminFlags=${adminFlags.length}`)
+
+
     return {
       provider: res?.provider || 'openrouter',
       model: res?.actualModel || model,
@@ -1137,6 +1211,8 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       languages: Array.isArray(canonicalResume?.languages) ? canonicalResume.languages : [],
       links: Array.isArray(canonicalResume?.links) ? canonicalResume.links : [],
       bullets,
+      qualityGate,
+      adminFlags,
     }
   } catch (err) {
     console.error('[FullResumeRewrite] LLM rewrite pass failed:', err?.message || err, {
