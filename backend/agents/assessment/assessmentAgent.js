@@ -164,28 +164,33 @@ export function computeCareerGpsScore({
   const ans = { ...answers }
 
   // ── Pillar 1: Resume & ATS Integrity (Max 25 pts, Weight: 25%) ──
-  const resumeScore100 = resumeAgent?.dashboard?.score ?? resumeAgent?.score ?? 68
-  const resumeEarned = Math.min(25, Math.max(0, Math.round((resumeScore100 / 100) * 25)))
-  const resumeRatio = resumeScore100 / 100
+  // No data = no score (null pillar), never a default 68.
+  const resumeScore100 = resumeAgent?.dashboard?.score ?? resumeAgent?.score ?? null
+  const resumeEarned = resumeScore100 === null ? null : Math.min(25, Math.max(0, Math.round((resumeScore100 / 100) * 25)))
+  const resumeRatio = resumeScore100 === null ? null : resumeScore100 / 100
 
   const resumeChecks = [
-    { name: 'Target-role alignment', max: 4, points: Math.round(4 * resumeRatio * 10) / 10 },
-    { name: 'Recent & relevant experience', max: 3, points: Math.round(3 * resumeRatio * 10) / 10 },
-    { name: 'Achievements & measurable impact', max: 4, points: Math.round(4 * resumeRatio * 10) / 10 },
-    { name: 'Career timeline consistency', max: 3, points: Math.round(3 * resumeRatio * 10) / 10 },
-    { name: 'Job-title consistency', max: 2, points: Math.round(2 * resumeRatio * 10) / 10 },
-    { name: 'Relevant skills', max: 2, points: Math.round(2 * resumeRatio * 10) / 10 },
-    { name: 'Repetitive / weak content', max: 2, points: Math.round(2 * resumeRatio * 10) / 10 },
-    { name: 'Excessive AI / buzzwords', max: 1, points: Math.round(1 * resumeRatio * 10) / 10 },
-    { name: 'Formatting & readability', max: 1, points: Math.round(1 * resumeRatio * 10) / 10 },
-    { name: 'White space & layout', max: 1, points: Math.round(1 * resumeRatio * 10) / 10 },
-    { name: 'Section completeness', max: 1, points: Math.round(1 * resumeRatio * 10) / 10 },
-    { name: 'Overall resume relevance', max: 1, points: Math.round(1 * resumeRatio * 10) / 10 },
+    { name: 'Target-role alignment', max: 4, points: resumeRatio === null ? null : Math.round(4 * resumeRatio * 10) / 10 },
+    { name: 'Recent & relevant experience', max: 3, points: resumeRatio === null ? null : Math.round(3 * resumeRatio * 10) / 10 },
+    { name: 'Achievements & measurable impact', max: 4, points: resumeRatio === null ? null : Math.round(4 * resumeRatio * 10) / 10 },
+    { name: 'Career timeline consistency', max: 3, points: resumeRatio === null ? null : Math.round(3 * resumeRatio * 10) / 10 },
+    { name: 'Job-title consistency', max: 2, points: resumeRatio === null ? null : Math.round(2 * resumeRatio * 10) / 10 },
+    { name: 'Relevant skills', max: 2, points: resumeRatio === null ? null : Math.round(2 * resumeRatio * 10) / 10 },
+    { name: 'Repetitive / weak content', max: 2, points: resumeRatio === null ? null : Math.round(2 * resumeRatio * 10) / 10 },
+    { name: 'Excessive AI / buzzwords', max: 1, points: resumeRatio === null ? null : Math.round(1 * resumeRatio * 10) / 10 },
+    { name: 'Formatting & readability', max: 1, points: resumeRatio === null ? null : Math.round(1 * resumeRatio * 10) / 10 },
+    { name: 'White space & layout', max: 1, points: resumeRatio === null ? null : Math.round(1 * resumeRatio * 10) / 10 },
+    { name: 'Section completeness', max: 1, points: resumeRatio === null ? null : Math.round(1 * resumeRatio * 10) / 10 },
+    { name: 'Overall resume relevance', max: 1, points: resumeRatio === null ? null : Math.round(1 * resumeRatio * 10) / 10 },
   ]
 
   // ── Pillar 2: LinkedIn & Cross-Channel Consistency (Max 25 pts, Weight: 25%) ──
-  const liScore100 = linkedinAgent?.score ?? 65
-  const liBasePts = Math.round((liScore100 / 100) * 20) // Scaled to 20 pts
+  // LinkedIn unavailable (dataAvailable false / no score) = null pillar,
+  // never a default 65 (and never 0 either — unscored is not zero).
+  const liScore100 = (linkedinAgent && linkedinAgent.dataAvailable !== false && typeof linkedinAgent.score === 'number')
+    ? linkedinAgent.score
+    : null
+  const liBasePts = liScore100 === null ? null : Math.round((liScore100 / 100) * 20) // Scaled to 20 pts
 
   // Resume ↔ LinkedIn consistency (up to 5 pts)
   const crossSummary = linkedinAgent?.discrepanciesAnalysis?.summary || {}
@@ -195,18 +200,18 @@ export function computeCareerGpsScore({
     timelineMismatches: linkedinAgent?.discrepanciesAnalysis?.timelineMismatches || [],
     titleDrift: linkedinAgent?.discrepanciesAnalysis?.titleDrift || [],
   })
-  const rawConsistencyPts = consistencyClassifier.points ?? 1.5 // 0 to 2
-  const consistencyPts = Math.min(5, Math.max(0, Math.round((rawConsistencyPts / 2) * 5 * 10) / 10))
-  const liEarned = Math.min(25, Math.max(0, Math.round(liBasePts + consistencyPts)))
-  const liRatio = liScore100 / 100
+  const rawConsistencyPts = liScore100 === null ? null : (consistencyClassifier.points ?? null)
+  const consistencyPts = rawConsistencyPts === null ? null : Math.min(5, Math.max(0, Math.round((rawConsistencyPts / 2) * 5 * 10) / 10))
+  const liEarned = liScore100 === null ? null : Math.min(25, Math.max(0, Math.round(liBasePts + (consistencyPts || 0))))
+  const liRatio = liScore100 === null ? null : liScore100 / 100
 
   const liChecks = [
-    { name: 'Headline & positioning', max: 4, points: Math.min(4, Math.round(4 * liRatio * 10) / 10) },
-    { name: 'About section', max: 4, points: Math.min(4, Math.round(4 * liRatio * 10) / 10) },
-    { name: 'Experience quality', max: 4, points: Math.min(4, Math.round(4 * liRatio * 10) / 10) },
-    { name: 'Target-role alignment', max: 3, points: Math.min(3, Math.round(3 * liRatio * 10) / 10) },
-    { name: 'Skills & expertise', max: 3, points: Math.min(3, Math.round(3 * liRatio * 10) / 10) },
-    { name: 'Profile completeness', max: 2, points: Math.min(2, Math.round(2 * liRatio * 10) / 10) },
+    { name: 'Headline & positioning', max: 4, points: liRatio === null ? null : Math.min(4, Math.round(4 * liRatio * 10) / 10) },
+    { name: 'About section', max: 4, points: liRatio === null ? null : Math.min(4, Math.round(4 * liRatio * 10) / 10) },
+    { name: 'Experience quality', max: 4, points: liRatio === null ? null : Math.min(4, Math.round(4 * liRatio * 10) / 10) },
+    { name: 'Target-role alignment', max: 3, points: liRatio === null ? null : Math.min(3, Math.round(3 * liRatio * 10) / 10) },
+    { name: 'Skills & expertise', max: 3, points: liRatio === null ? null : Math.min(3, Math.round(3 * liRatio * 10) / 10) },
+    { name: 'Profile completeness', max: 2, points: liRatio === null ? null : Math.min(2, Math.round(2 * liRatio * 10) / 10) },
     { name: 'Resume ↔ LinkedIn consistency', max: 5, points: consistencyPts },
   ]
 
@@ -299,25 +304,30 @@ export function computeCareerGpsScore({
   ]
   const careerReadinessEarned = Math.min(5, Math.round(careerReadinessChecks.reduce((a, c) => a + c.points, 0)))
 
-  // Total GPS Score out of 100 (Exact sum of the 4 balanced pillars)
-  const gps_score = Math.min(100, Math.max(0,
-    resumeEarned + liEarned + outreachEarned + interviewEarned
-  ))
+  // Total GPS Score: renormalize over pillars that have real data; null when
+  // none do. Provisional whenever any pillar is unscored.
+  const earnedPillars = [resumeEarned, liEarned, outreachEarned, interviewEarned].filter((v) => typeof v === 'number')
+  const gps_score = earnedPillars.length > 0
+    ? Math.min(100, Math.max(0, Math.round((earnedPillars.reduce((a, b) => a + b, 0) / (earnedPillars.length * 25)) * 100)))
+    : null
+  const scoreProvisional = earnedPillars.length < 4
 
-  const grade = gps_score >= 85 ? 'A' : gps_score >= 70 ? 'B' : gps_score >= 55 ? 'C' : 'D'
-  const gradeLabel = gps_score >= 85 ? 'Excellent' : gps_score >= 70 ? 'Good' : gps_score >= 55 ? 'Needs Optimization' : 'Critical Focus Required'
+  const grade = gps_score === null ? null : gps_score >= 85 ? 'A' : gps_score >= 70 ? 'B' : gps_score >= 55 ? 'C' : 'D'
+  const gradeLabel = gps_score === null ? 'Not enough data to score yet' : gps_score >= 85 ? 'Excellent' : gps_score >= 70 ? 'Good' : gps_score >= 55 ? 'Needs Optimization' : 'Critical Focus Required'
 
   // Four Balanced Pillars (25% Each)
   const four_pillars = {
     resume: {
-      score: Math.round((resumeEarned / 25) * 100),
+      score: resumeEarned === null ? null : Math.round((resumeEarned / 25) * 100),
+      status: resumeEarned === null ? 'insufficient_data' : 'ok',
       points: resumeEarned,
       maxPoints: 25,
       weight: '25%',
       title: 'Resume & ATS Integrity',
     },
     linkedin: {
-      score: Math.round((liEarned / 25) * 100),
+      score: liEarned === null ? null : Math.round((liEarned / 25) * 100),
+      status: liEarned === null ? 'unavailable' : 'ok',
       points: liEarned,
       maxPoints: 25,
       weight: '25%',
@@ -343,6 +353,7 @@ export function computeCareerGpsScore({
 
   return {
     gps_score,
+    provisional: scoreProvisional,
     grade,
     gradeLabel,
     four_pillars,
@@ -350,14 +361,14 @@ export function computeCareerGpsScore({
       resume: {
         points: resumeEarned,
         maxPoints: 25,
-        percentage: Math.round((resumeEarned / 25) * 100),
+        percentage: resumeEarned === null ? null : Math.round((resumeEarned / 25) * 100),
         title: 'Resume & Career Documents',
         checks: resumeChecks,
       },
       linkedin: {
-        points: Math.round((liEarned / 25) * 15),
+        points: liEarned === null ? null : Math.round((liEarned / 25) * 15),
         maxPoints: 15,
-        percentage: Math.round((liEarned / 25) * 100),
+        percentage: liEarned === null ? null : Math.round((liEarned / 25) * 100),
         title: 'LinkedIn & Professional Brand',
         consistencyTier: consistencyClassifier.tier,
         consistencyDetails: consistencyClassifier,
@@ -477,7 +488,7 @@ export function detectHiringPhase({ answers = {}, resumeAgent = null, linkedinAg
   const offers90d = Number(ans.funnel90d?.offers ?? ans.offers ?? 0)
   const joiningStatus = String(ans.funnel90d?.joiningStatus || ans.joiningStatus || '').trim()
 
-  const resumeScore = resumeAgent?.dashboard?.score ?? 68
+  const resumeScore = resumeAgent?.dashboard?.score ?? null // unscored, not 68
   const dropOffStage = String(ans.DropOffStage || '').toLowerCase()
   const phaseMatch = dropOffStage.match(/phase\s*(\d)/i)
   const selfReportedPhase = phaseMatch ? Number(phaseMatch[1]) : null

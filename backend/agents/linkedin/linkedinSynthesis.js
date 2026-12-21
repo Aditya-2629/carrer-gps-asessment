@@ -46,11 +46,11 @@ export function deriveOpenToWorkTitles(targetRole, resumeContext = {}) {
     resumeContext?.canonicalResume?.totalExperienceYears ??
     resumeContext?.experienceYears ??
     resumeContext?.yoe ??
-    3
+    null
   const yoeNum = typeof rawYoe === 'number'
     ? rawYoe
-    : parseInt(String(rawYoe).match(/\d+/)?.[0] || '3', 10)
-  const yoe = Math.max(0, isNaN(yoeNum) ? 3 : yoeNum)
+    : parseInt(String(rawYoe ?? '').match(/\d+/)?.[0] || '0', 10)
+  const yoe = Math.max(0, isNaN(yoeNum) ? 0 : yoeNum) // 0 = unverified, never invented
   const lower = cleanBase.toLowerCase()
 
   let closeVariant = `${cleanBase} Specialist`
@@ -328,9 +328,9 @@ export function buildDeterministicOptimizations(
     effectiveResumeContext?.years_of_experience ||
     (effectiveResumeContext?.totalExperienceYears ? `${Math.floor(effectiveResumeContext.totalExperienceYears)}+ years` : null) ||
     profile.years_of_experience ||
-    (Array.isArray(profile.experiences) && profile.experiences.length > 0 ? `${Math.max(1, profile.experiences.length * 2)}+ years` : null) ||
-    '5+ years'
+    null // never invent YOE from role count or a 5+ default
   const yoeClause = typeof yoeText === 'number' ? `${yoeText}+ years` : yoeText
+  const journeyPrefix = yoeClause ? `Over the past ${yoeClause}, I have` : 'I have'
 
   const bullet1 = allBullets[0] || ''
   const bullet2 = allBullets[1] || ''
@@ -338,7 +338,7 @@ export function buildDeterministicOptimizations(
 
   const yoeNum = typeof yoeText === 'number'
     ? yoeText
-    : parseInt(String(yoeText).match(/\d+/)?.[0] || '3', 10)
+    : parseInt(String(yoeText ?? '').match(/\d+/)?.[0] || '0', 10)
 
   // Seniority calibration guard: do not inject 'Lead' / 'Principal' unless explicitly verified in targetRole or past experience
   const isSeniorTitle = yoeNum >= 6 || /senior|lead|principal|staff/i.test(targetRole)
@@ -471,13 +471,13 @@ export function buildDeterministicOptimizations(
   // 3-Paragraph Storytelling Framework (~1,000 characters total / ~900–1,150 chars)
   // Paragraph 1 — Professional Journey & Credibility Hook (280–380 chars)
   let professionalJourney = metricPhrase
-    ? `Over the past ${yoeClause}, I have focused my engineering career on architecting resilient distributed systems, modernizing backend services, and translating complex technical challenges into high-velocity production solutions. As a ${targetRole}, I bridge deep technical execution with business strategy, consistently driving measurable impact including ${metricPhrase}.`
-    : `Over the past ${yoeClause}, I have developed and scaled high-reliability systems and modernized core workflows across enterprise environments. As a ${targetRole}, I align clean software design with organizational priorities to ensure systems remain performant, dependable, and maintainable under sustained production demands.`
+    ? `${journeyPrefix} focused my engineering career on architecting resilient distributed systems, modernizing backend services, and translating complex technical challenges into high-velocity production solutions. As a ${targetRole}, I bridge deep technical execution with business strategy, consistently driving measurable impact including ${metricPhrase}.`
+    : `${journeyPrefix} developed and scaled high-reliability systems and modernized core workflows across enterprise environments. As a ${targetRole}, I align clean software design with organizational priorities to ensure systems remain performant, dependable, and maintainable under sustained production demands.`
 
   if (isHealthRole) {
-    professionalJourney = `Over the past ${yoeClause}, I have dedicated my career to acute patient care, rigorous clinical safety, and interdisciplinary coordination. As a ${targetRole}, I combine compassionate patient advocacy with evidence-based protocols to maximize recovery outcomes and maintain pristine clinical standards.`
+    professionalJourney = `${journeyPrefix} dedicated my career to acute patient care, rigorous clinical safety, and interdisciplinary coordination. As a ${targetRole}, I combine compassionate patient advocacy with evidence-based protocols to maximize recovery outcomes and maintain pristine clinical standards.`
   } else if (isFinanceRole) {
-    professionalJourney = `Over the past ${yoeClause}, I have specialized in corporate variance modeling, capital allocation, and statutory reporting precision. As a ${targetRole}, I translate complex transactional portfolios into executive decision intelligence, risk mitigation strategies, and high-velocity fiscal operations.`
+    professionalJourney = `${journeyPrefix} specialized in corporate variance modeling, capital allocation, and statutory reporting precision. As a ${targetRole}, I translate complex transactional portfolios into executive decision intelligence, risk mitigation strategies, and high-velocity fiscal operations.`
   }
 
   // Paragraph 2 — Specialization & Concrete Proof (340–440 chars)
@@ -878,9 +878,9 @@ export async function runLinkedInSynthesis(
     resumeContext?.years_of_experience ||
     (resumeContext?.totalExperienceYears ? `${Math.floor(resumeContext.totalExperienceYears)}+ years` : null) ||
     profile.years_of_experience ||
-    (Array.isArray(profile.experiences) && profile.experiences.length > 0 ? `${Math.max(1, profile.experiences.length * 2)}+ years` : null) ||
-    '5+ years'
+    null // never invent YOE from role count or a 5+ default
   const yoeClause = typeof yoeText === 'number' ? `${yoeText}+ years` : yoeText
+  const journeyPrefix = yoeClause ? `Over the past ${yoeClause}, I have` : 'I have'
 
   // Route via task-based OpenRouter model routing with provider isolation
   const resumeProvider = resumeContext?.provider || resumeContext?.lastProvider

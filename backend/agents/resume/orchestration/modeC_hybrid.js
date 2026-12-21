@@ -1786,7 +1786,7 @@ export async function executeModeC({
       try {
         const verifiedYoeStr = state.canonicalResume?.totalExperienceYears
           ? `${Math.floor(Number(state.canonicalResume.totalExperienceYears))}+ years`
-          : '5+ years'
+          : '' // YOE unverified: omit years claim, never invent
         const skillsToProve = Array.isArray(state.keywordAlignment?.skillsOnlyUnverified)
           ? state.keywordAlignment.skillsOnlyUnverified
           : []
@@ -1892,7 +1892,7 @@ export async function executeModeC({
       try {
         const verifiedYoeQa = state.canonicalResume?.totalExperienceYears
           ? `${Math.floor(Number(state.canonicalResume.totalExperienceYears))}+ years`
-          : '5+ years'
+          : '' // YOE unverified: omit years claim, never invent
         const qaRes = await runResumeQaCritic({
           summary: parsedForValidation.summaryOptimization?.rewrittenSummary || '',
           bullets: parsedForValidation.bulletRewrites || [],

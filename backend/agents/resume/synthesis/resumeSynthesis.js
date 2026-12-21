@@ -336,7 +336,7 @@ CRITICAL INSTRUCTION: Tailor the Professional Summary Rewrite and Bullet Rewrite
   const yearsOfExperience =
     (Number.isFinite(parsedYoeNum) && parsedYoeNum > 0 ? `${Math.floor(parsedYoeNum)}+ years` : null) ||
     state.canonicalResume?.years_of_experience ||
-    '5+ years'
+    'not verified — do not state any years-of-experience number'
 
   let missingKeywords = state.keywordAlignment?.missingFromResume || state.keywordAlignment?.missingKeywords || []
   let skillsOnlyKeywords = state.keywordAlignment?.skillsOnlyUnverified || []

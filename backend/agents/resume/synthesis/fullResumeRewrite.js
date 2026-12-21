@@ -268,7 +268,7 @@ export function buildFullResumeRewritePrompt({
   canonicalResume = {},
   targetRole = 'Professional',
   detectedDomain = 'General',
-  verifiedYoe = '5+ years',
+  verifiedYoe = '', // never invent YOE: empty = omit years claim
   skillsToProve = [],
   priorityMissingSkills = [],
   unprovenSkillsInResume = [],
@@ -392,7 +392,7 @@ STRICT RULES:
    - SKILLS SECTION SYNC ("categorizedSkills"): Preserve all valid "existingSkills" grouped into 4-5 clean categories with Title Case labels (e.g., "Acceptance Criteria", keeping acronyms like SQL, AWS, NER, ETL, KPI, BI). PRESERVE meaningful technical sub-details/parentheticals from the candidate's original skills (e.g., keep "SQL (Oracle, MySQL, joins, CTEs, window functions)", "Python (Pandas, NumPy, scikit-learn)", "Power BI (DAX, Power Query)", "Excel (Power Query, PivotTables, macros, VBA)" instead of stripping them down to bare "SQL", "Python", "Power BI", "Excel"). NEVER place "Waterfall" inside "Agile (...)" — keep "Agile (Scrum, Kanban)" and "Waterfall" as separate entries. Keep "missingRelevantSkills" OUT of "categorizedSkills" unless genuinely adjacent/evidenced in the candidate's work AND literally present in "rewrittenSummary" or at least one bullet — never add unverified tools or orphan skills to "categorizedSkills".
 4. TENSE ACCURACY: Past roles (isCurrentRole=false) MUST always start with uniform past-tense verbs (Partnered, Reviewed, Led, Automated, Streamlined). Current roles (isCurrentRole=true, dates ending in Present/Current) MUST always start with uniform PRESENT-tense verbs (Engineer, Apply, Build, Lead, Develop, Automate, Architect) across ALL bullets in that role — NEVER mix past and present openers in a current role.
 5. ZERO BRACKET PLACEHOLDERS: Never output "[Add metric]", "[ADD: ...]", or "[X%]" inside the rewritten bullet text.
-6. YOE & HEADLINE TITLE SINGLE SOURCE OF TRUTH: Open "rewrittenSummary" with "${targetRole}" (matching the resume header title) and use "${verifiedYoe}" — NEVER contradict the header role title, NEVER substitute a different years-of-experience number, and NEVER contradict bullet-level numbers or inflate "opportunities" to "savings". If "originalSummary" contains verified headline $ impact figures (e.g., "$1.5M+", "~$120K"), ALWAYS retain those exact headline $ figures with their exact qualifiers in "rewrittenSummary" (never drop them when tightening summary length). When "${verifiedYoe}" is under 5 years, NEVER use "Expert in" or "Mastery of" — use "Skilled in", "Hands-on with", or "Experienced in".
+6. YOE & HEADLINE TITLE SINGLE SOURCE OF TRUTH: Open "rewrittenSummary" with "${targetRole}" (matching the resume header title) and use "${verifiedYoe || 'no years-of-experience claim (YOE unverified — do not state any years number)'}" — NEVER contradict the header role title, NEVER substitute a different years-of-experience number, and NEVER contradict bullet-level numbers or inflate "opportunities" to "savings". If "originalSummary" contains verified headline $ impact figures (e.g., "$1.5M+", "~$120K"), ALWAYS retain those exact headline $ figures with their exact qualifiers in "rewrittenSummary" (never drop them when tightening summary length). When "${verifiedYoe}" is under 5 years, NEVER use "Expert in" or "Mastery of" — use "Skilled in", "Hands-on with", or "Experienced in".
 7. 100% COVERAGE OF HURTING / UNQUANTIFIED BULLETS (NEVER OMIT OR LEAVE UNCHANGED): Return an entry in "bullets" for EVERY bulletId provided (especially every unquantified/weak bullet), plus up to 2 "isNewAdded": true bullets (max 1 per role/project). For existing bullets use the exact input "bulletId"; for new bullets use a scoped "bulletId" (e.g. "experience_1_new_1" or "projects_0_new_1") along with "section" and exact "company". For existing bullets, do NOT echo "original", "roleTitle", or "company" in JSON. Whenever "addedMetrics" or "addedKeywords" is non-empty, "rewritten" MUST contain the full updated bullet text (never null/empty, never identical to original).
 8. SPOTLIGHT WHAT CHANGED: For each bullet, populate:
    - "isNewAdded": boolean (false for rewritten existing bullets, true for newly created skill-coverage bullets)
@@ -480,7 +480,7 @@ export async function runFullResumeRewritePass({
   canonicalResume = {},
   targetRole = 'Professional',
   detectedDomain = 'General',
-  verifiedYoe = '5+ years',
+  verifiedYoe = '', // never invent YOE: empty = omit years claim
   skillsToProve = [],
   priorityMissingSkills = [],
   unprovenSkillsInResume = [],
