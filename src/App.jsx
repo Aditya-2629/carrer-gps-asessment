@@ -7,6 +7,7 @@ import AnalysisLoader from './components/loading/AnalysisLoader'
 import { GlobalToast } from './components/common/Toast'
 import FeedbackWidget from './components/common/FeedbackWidget'
 import { trackAnalytics } from './lib/analytics'
+import { resolveSharedReportId } from './lib/reportLink'
 
 const ReportDashboard = lazy(() => import('./components/report/ReportDashboard'))
 
@@ -66,9 +67,9 @@ export default function App() {
     return () => clearInterval(timer)
   }, [phase])
 
-  // Public Report Route (supports /report, /report/:id, /report-preview, /career-gps-report)
-  const reportIdMatch = pathname.match(/^\/report\/([^/]+)\/?$/i)
-  const sharedReportId = reportIdMatch ? reportIdMatch[1] : null
+  // Public Report Route (supports /report, /report/:id, legacy /report?userId=:id,
+  // /report-preview, /career-gps-report). Path ID wins; query ID must be strict 24-hex.
+  const sharedReportId = resolveSharedReportId(pathname, window.location.search)
   const isReportRoute =
     Boolean(sharedReportId) ||
     [

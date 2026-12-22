@@ -100,6 +100,7 @@ const frontendOrigins = [
 // CORS — public web, external admin panels, and localhost
 const allowedOrigins = [
   'https://careergps.crafture.me',
+  'https://www.careergps.crafture.me',
   'https://careergps.admin.crafture.me',
   'https://admin.crafture.me',
   'https://career-gps-admin.crafture.workers.dev',

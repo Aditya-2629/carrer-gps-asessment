@@ -16,6 +16,7 @@ import { trackAnalytics, trackFunnelEvent } from '../../lib/analytics'
 import { navigateTo } from '../../lib/navigation'
 import { downloadFullVisualReport } from '../../lib/downloadFullReport'
 import { getFriendlyErrorMessage } from '../../lib/errorMessages'
+import { classifySharedReportError } from '../../lib/reportLink'
 import AnalysisLoader from '../loading/AnalysisLoader'
 
 // Redesigned Modern Report Components
@@ -827,7 +828,9 @@ function ReportDashboardContent({ sharedReportId = null }) {
   )
 
   const [isRecovering, setIsRecovering] = useState(Boolean(sharedReportId))
-  const [sharedReportError, setSharedReportError] = useState(false)
+  // null | 'not_found' (real 404) | 'load_failed' (network/CORS/5xx — retry)
+  const [sharedReportError, setSharedReportError] = useState(null)
+  const [sharedReportRetry, setSharedReportRetry] = useState(0)
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false)
   const [teaserConfig, setTeaserConfig] = useState({
     teaserModeEnabled: false,
@@ -854,11 +857,15 @@ function ReportDashboardContent({ sharedReportId = null }) {
     const apiBase = getApiBaseUrl()
 
     setIsRecovering(true)
-    setSharedReportError(false)
+    setSharedReportError(null)
 
     fetch(`${apiBase}/report/${encodeURIComponent(sharedReportId)}`)
       .then(async (r) => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`)
+        if (!r.ok) {
+          const err = new Error(`HTTP ${r.status}`)
+          err.status = r.status
+          throw err
+        }
         return r.json()
       })
       .then((data) => {
@@ -878,12 +885,19 @@ function ReportDashboardContent({ sharedReportId = null }) {
             socialLinksConfig: ts.socialLinksConfig || prev.socialLinksConfig || null,
           }))
         } else {
-          setSharedReportError(true)
+          setSharedReportError('not_found')
         }
       })
       .catch((err) => {
         console.warn('[ReportDashboard] Failed to load shared report:', err)
-        if (isMounted) setSharedReportError(true)
+        if (isMounted) {
+          setSharedReportError(
+            classifySharedReportError({
+              status: err?.status ?? null,
+              networkError: !err?.status,
+            })
+          )
+        }
       })
       .finally(() => {
         if (isMounted) setIsRecovering(false)
@@ -898,7 +912,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
     return () => {
       isMounted = false
     }
-  }, [sharedReportId, setReportData])
+  }, [sharedReportId, setReportData, sharedReportRetry])
 
   useEffect(() => {
     if (sharedReportId) return
@@ -1094,13 +1108,28 @@ function ReportDashboardContent({ sharedReportId = null }) {
             <Compass size={36} weight="duotone" />
           </div>
           <h2 className="text-2xl font-bold font-['Poppins'] text-[var(--text-primary)]">
-            {sharedReportError ? 'Report Not Found or Expired' : 'No Assessment Found'}
+            {sharedReportError === 'load_failed'
+              ? "Couldn't Load Your Report"
+              : sharedReportError === 'not_found'
+                ? 'Report Not Found or Expired'
+                : 'No Assessment Found'}
           </h2>
           <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-            {sharedReportError
-              ? 'This shared Career GPS report link is invalid or has expired. Start a fresh 3-minute assessment to generate your personalized career diagnosis.'
-              : "You haven't completed a Career GPS assessment yet, or your previous session has expired. Complete our 3-minute assessment to unlock your personalized career diagnosis."}
+            {sharedReportError === 'load_failed'
+              ? 'Your report could not be loaded right now — this is usually a connection issue, not a problem with your report. Please retry in a moment.'
+              : sharedReportError === 'not_found'
+                ? 'This shared Career GPS report link is invalid or has expired. Start a fresh 3-minute assessment to generate your personalized career diagnosis.'
+                : "You haven't completed a Career GPS assessment yet, or your previous session has expired. Complete our 3-minute assessment to unlock your personalized career diagnosis."}
           </p>
+          {sharedReportError === 'load_failed' && (
+            <button
+              onClick={() => setSharedReportRetry((n) => n + 1)}
+              className="w-full py-3.5 px-6 rounded-xl font-semibold text-white bg-[var(--primary)] hover:bg-[var(--primary-hover)] transition-colors shadow-md flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>Retry</span>
+              <ArrowRight size={18} weight="bold" />
+            </button>
+          )}
           <button
             onClick={() => {
               reset()
