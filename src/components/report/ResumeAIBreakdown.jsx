@@ -13,35 +13,13 @@ import {
 import useAppStore from '../../store/useAppStore'
 import { api } from '../../lib/api'
 
-// Fallback JSON if no resume was uploaded or if mock mode is used
-const MOCK_RESUME_JSON = {
-  candidate_name: 'Alex Mercer',
-  target_role: 'Senior Full Stack Engineer',
-  years_of_experience: '4.5 Years',
-  contact: { email: 'alex.mercer@example.com', phone: '+1 (555) 234-5678', location: 'San Francisco, CA' },
-  top_skills: [],
-  missing_ats_keywords: [],
-  ats_score: 85,
-  strengths: [
-    'Strong modern JavaScript/TypeScript framework and full-stack experience',
-    'Demonstrated full-stack project deployment capabilities'
-  ],
-  red_flags: [
-    'Bullets lack quantifiable metrics (e.g., %, $, team size, latency reduction)',
-    'Non-standard layout elements may cause legacy ATS parsers to drop text'
-  ],
-  experience_summary: [
-    'Engineered web dashboards used by over 50,000 active monthly users.',
-    'Restructured backend API endpoints, improving load performance.'
-  ],
-  education: ['B.S. in Computer Science - State University'],
-  executive_ai_critique: "Your resume shows strong technical capability, but in today's brutal IT market, ATS software auto-rejects up to 75% of profiles. Your bullet points describe responsibilities rather than business impact. Without hard dollar figures, speed percentages, and missing ATS keywords like STAR metrics and CI/CD pipelines, your application gets trapped in the ATS blackhole before a recruiter ever reads it."
-}
+// No sample-data fallback: if there is no resume analysis for THIS
+// candidate, show an honest empty state. Showing a sample person here
+// would put someone else's data in a real report.
 
-export default function ResumeAIBreakdown({ resumeJsonData }) {
-  const resume = resumeJsonData || MOCK_RESUME_JSON
+function ResumeAIBreakdownInner({ resumeJsonData }) {
+  const resume = resumeJsonData
   const userId = useAppStore((s) => s.userId)
-
   const [showRawJson, setShowRawJson] = useState(false)
 
   const placeholderPatterns = [
@@ -407,4 +385,21 @@ export default function ResumeAIBreakdown({ resumeJsonData }) {
       </div>
     </div>
   )
+}
+
+
+export default function ResumeAIBreakdown({ resumeJsonData }) {
+  if (!resumeJsonData) {
+    return (
+      <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-6">
+        <h3 className="text-base font-bold text-[var(--text-primary)]">Resume analysis not available</h3>
+        <p className="text-sm text-[var(--text-secondary)] leading-relaxed mt-1">
+          We could not access a resume analysis for this report, so this section is empty
+          instead of showing sample data. Upload your resume in a new assessment to get
+          your own resume diagnosis.
+        </p>
+      </div>
+    )
+  }
+  return <ResumeAIBreakdownInner resumeJsonData={resumeJsonData} />
 }

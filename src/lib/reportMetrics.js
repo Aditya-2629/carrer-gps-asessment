@@ -11,34 +11,52 @@
 export function resolveFourPillars(reportData) {
   const sb = reportData?.score_breakdown || reportData?.gps_scores?.four_pillars || reportData?.four_pillars || {}
 
-  let resume25 = sb?.resume?.points ?? (typeof sb?.resume?.score === 'number' && sb?.resume?.score <= 25 ? sb?.resume?.score : null)
-  let linkedin25 = sb?.linkedin?.points ?? (typeof sb?.linkedin?.score === 'number' && sb?.linkedin?.score <= 25 ? sb?.linkedin?.score : null)
-  let outbound25 = sb?.outbound?.points ?? sb?.outreach?.points ?? (typeof (sb?.outbound?.score ?? sb?.outreach?.score) === 'number' && (sb?.outbound?.score ?? sb?.outreach?.score) <= 25 ? (sb?.outbound?.score ?? sb?.outreach?.score) : null)
-  let interview25 = sb?.interview?.points ?? sb?.interviews?.points ?? (typeof (sb?.interview?.score ?? sb?.interviews?.score) === 'number' && (sb?.interview?.score ?? sb?.interviews?.score) <= 25 ? (sb?.interview?.score ?? sb?.interviews?.score) : null)
+  // A pillar is a number ONLY when real data backs it. Missing data is
+  // null ("Not provided"), never a default like 17/25, and the overall
+  // renormalizes over available pillars (same rule as backend
+  // computeCareerGpsScore + reportGeneration score_breakdown).
+  const fromBreakdown = (entry) => {
+    if (!entry || entry.dataAvailable === false) return null
+    if (typeof entry.points === 'number') return entry.points
+    if (typeof entry.score === 'number') return entry.score <= 25 ? entry.score : Math.round((entry.score / 100) * 25)
+    if (typeof entry.percentage === 'number') return Math.round((entry.percentage / 100) * 25)
+    return null
+  }
+  const fromScore100 = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round((v / 100) * 25) : null)
 
-  if (resume25 == null) {
-    const r100 = reportData?.resume_agent?.dashboard?.score ?? (sb?.resume?.score && sb.resume.score > 25 ? sb.resume.score : null) ?? 72
-    resume25 = Math.round((r100 / 100) * 25)
-  }
-  if (linkedin25 == null) {
-    const l100 = reportData?.linkedin_agent?.score ?? (sb?.linkedin?.score && sb.linkedin.score > 25 ? sb.linkedin.score : null) ?? 68
-    linkedin25 = Math.round((l100 / 100) * 25)
-  }
-  if (outbound25 == null) {
-    const o100 = reportData?.scores?.outreach?.score ?? (sb?.outreach?.score && sb.outreach.score > 25 ? sb.outreach.score : null) ?? 56
-    outbound25 = Math.round((o100 / 100) * 25)
-  }
-  if (interview25 == null) {
-    const i100 = reportData?.scores?.interview?.score ?? (sb?.interviews?.score && sb.interviews.score > 25 ? sb.interviews.score : null) ?? 64
-    interview25 = Math.round((i100 / 100) * 25)
-  }
+  const linkedinUnavailable =
+    reportData?.linkedin_agent?.dataAvailable === false ||
+    reportData?.linkedin_agent?.inferredFromResume === true ||
+    sb?.linkedin?.dataAvailable === false
 
-  resume25 = Math.max(0, Math.min(25, Math.round(Number(resume25) || 18)))
-  linkedin25 = Math.max(0, Math.min(25, Math.round(Number(linkedin25) || 17)))
-  outbound25 = Math.max(0, Math.min(25, Math.round(Number(outbound25) || 14)))
-  interview25 = Math.max(0, Math.min(25, Math.round(Number(interview25) || 16)))
+  let resume25 = fromBreakdown(sb?.resume)
+  if (resume25 == null) resume25 = fromScore100(reportData?.resume_agent?.dashboard?.score)
 
-  const overallScore = Math.max(0, Math.min(100, resume25 + linkedin25 + outbound25 + interview25))
+  let linkedin25 = linkedinUnavailable ? null : fromBreakdown(sb?.linkedin)
+  if (linkedin25 == null && !linkedinUnavailable) linkedin25 = fromScore100(reportData?.linkedin_agent?.score)
+
+  let outbound25 = fromBreakdown(sb?.outbound || sb?.outreach)
+  if (outbound25 == null) outbound25 = fromScore100(reportData?.scores?.outreach?.score)
+
+  let interview25 = fromBreakdown(sb?.interview || sb?.interviews)
+  if (interview25 == null) interview25 = fromScore100(reportData?.scores?.interview?.score)
+
+  const clamp25 = (v) => (v == null ? null : Math.max(0, Math.min(25, Math.round(v))))
+  resume25 = clamp25(resume25)
+  linkedin25 = clamp25(linkedin25)
+  outbound25 = clamp25(outbound25)
+  interview25 = clamp25(interview25)
+
+  const pillars = [
+    { id: 'resume', value: resume25 },
+    { id: 'linkedin', value: linkedin25 },
+    { id: 'outbound', value: outbound25 },
+    { id: 'interview', value: interview25 },
+  ]
+  const available = pillars.filter((x) => x.value != null)
+  const overallScore = available.length
+    ? Math.max(0, Math.min(100, Math.round((available.reduce((a, x) => a + x.value, 0) / (available.length * 25)) * 100)))
+    : null
 
   return {
     resume25,
@@ -46,6 +64,9 @@ export function resolveFourPillars(reportData) {
     outbound25,
     interview25,
     overallScore,
+    scoreCoverage: available.length / 4,
+    isPartialScore: available.length < 4,
+    unavailablePillars: pillars.filter((x) => x.value == null).map((x) => x.id),
   }
 }
 
@@ -115,22 +136,20 @@ export function getCareerHealthAxes(reportData) {
       ? reportData.career_health_score
       : null)
 
-  const impactScore = Math.round(grades.impact?.score ?? rawScores?.impactAndMetrics ?? Math.round((pillars.resume25 / 25) * 88))
-  const atsScore = Math.round(grades.ats_readability?.score ?? rawScores?.atsCompatibility ?? 88)
+  const numOrNull = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null)
+  const impactScore = numOrNull(grades.impact?.score ?? rawScores?.impactAndMetrics ?? (pillars.resume25 != null ? (pillars.resume25 / 25) * 100 : null))
+  const atsScore = numOrNull(grades.ats_readability?.score ?? rawScores?.atsCompatibility)
   const kaMarket =
     reportData?.keywordAlignment?.marketMatchPct ??
     reportData?.resume_agent?.keywordAlignment?.marketMatchPct ??
     reportData?.resume_agent?.keywordAlignment?.matchPercent ??
     reportData?.resume_agent?.keywordAlignment?.matchPercentage
-  const resolvedMarket = (typeof kaMarket === 'number' && kaMarket > 0)
-    ? kaMarket
-    : (typeof rawScores?.marketAlignment === 'number' && rawScores.marketAlignment > 5
-        ? rawScores.marketAlignment
-        : (kaMarket ?? rawScores?.marketAlignment ?? 76))
-  const marketScore = Math.round(resolvedMarket)
-  const positioningScore = Math.round(grades.positioning?.score ?? Math.round((pillars.linkedin25 / 25) * 92))
-  const outreachScore = Math.round(reportData?.scores?.outreach?.score ?? Math.round((pillars.outbound25 / 25) * 100))
-  const interviewScore = Math.round(reportData?.scores?.interview?.score ?? Math.round((pillars.interview25 / 25) * 100))
+  const marketScore = numOrNull(
+    typeof kaMarket === 'number' ? kaMarket : rawScores?.marketAlignment
+  )
+  const positioningScore = numOrNull(grades.positioning?.score ?? (pillars.linkedin25 != null ? (pillars.linkedin25 / 25) * 100 : null))
+  const outreachScore = numOrNull(reportData?.scores?.outreach?.score ?? (pillars.outbound25 != null ? (pillars.outbound25 / 25) * 100 : null))
+  const interviewScore = numOrNull(reportData?.scores?.interview?.score ?? (pillars.interview25 != null ? (pillars.interview25 / 25) * 100 : null))
 
   const axes = [
     {
@@ -138,7 +157,7 @@ export function getCareerHealthAxes(reportData) {
       subject: 'Impact Metrics',
       label: 'Impact & Quantification',
       current: impactScore,
-      target: Math.min(98, impactScore + 28),
+      target: impactScore == null ? null : Math.min(98, impactScore + 28),
       fullMark: 100,
       desc: 'Quantified CAR achievement density',
     },
@@ -147,7 +166,7 @@ export function getCareerHealthAxes(reportData) {
       subject: 'ATS Safety',
       label: 'ATS Safety & Readability',
       current: atsScore,
-      target: Math.min(100, atsScore + 10),
+      target: atsScore == null ? null : Math.min(100, atsScore + 10),
       fullMark: 100,
       desc: 'Layout, headers & parsing safety',
     },
@@ -156,7 +175,7 @@ export function getCareerHealthAxes(reportData) {
       subject: 'Market Match',
       label: 'Market Keyword Alignment',
       current: marketScore,
-      target: Math.min(96, marketScore + 18),
+      target: marketScore == null ? null : Math.min(96, marketScore + 18),
       fullMark: 100,
       desc: 'Core stack & keyword alignment',
     },
@@ -165,7 +184,7 @@ export function getCareerHealthAxes(reportData) {
       subject: 'Positioning',
       label: 'Executive Role Positioning',
       current: positioningScore,
-      target: Math.min(95, positioningScore + 22),
+      target: positioningScore == null ? null : Math.min(95, positioningScore + 22),
       fullMark: 100,
       desc: 'Seniority specialization proof',
     },
@@ -174,7 +193,7 @@ export function getCareerHealthAxes(reportData) {
       subject: 'Outbound',
       label: 'Outbound & Referral Velocity',
       current: outreachScore,
-      target: Math.min(92, outreachScore + 38),
+      target: outreachScore == null ? null : Math.min(92, outreachScore + 38),
       fullMark: 100,
       desc: 'Recruiter networking velocity',
     },
@@ -183,7 +202,7 @@ export function getCareerHealthAxes(reportData) {
       subject: 'Interview',
       label: 'Technical & Interview Loop',
       current: interviewScore,
-      target: Math.min(95, interviewScore + 32),
+      target: interviewScore == null ? null : Math.min(95, interviewScore + 32),
       fullMark: 100,
       desc: 'Screen-to-offer pass rate',
     },
@@ -192,6 +211,9 @@ export function getCareerHealthAxes(reportData) {
   return {
     axes,
     overallScore: overall,
+    scoreCoverage: pillars.scoreCoverage,
+    isPartialScore: pillars.isPartialScore,
+    unavailablePillars: pillars.unavailablePillars,
     impactScore,
     atsScore,
     marketScore,

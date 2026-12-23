@@ -90,6 +90,10 @@ import {
   listAccessCodes,
   revokeAccessCode,
 } from '../controllers/adminAccessCodeController.js'
+import {
+  listDynamicDiagnosisShadowRuns,
+  getDynamicDiagnosisShadowRun,
+} from '../controllers/adminDynamicDiagnosisController.js'
 
 const router = Router()
 
@@ -156,6 +160,10 @@ router.post('/telemetry/reset-cooldowns', resetCooldowns)
 router.post('/telemetry/ping-jev', pingJevDecisions)
 router.get('/telemetry/ping-jev', pingJevDecisions)
 router.get('/learning/insights', getSelfLearningInsights)
+
+// ── Dynamic Diagnosis Shadow Comparison (Phase 1, flag-gated producer) ───
+router.get('/dynamic-diagnosis/shadow', listDynamicDiagnosisShadowRuns)
+router.get('/dynamic-diagnosis/shadow/:id', getDynamicDiagnosisShadowRun)
 
 // ── User Management & Cascade Cleanup ───────────────────────────────────────
 router.get('/stats', getStats)

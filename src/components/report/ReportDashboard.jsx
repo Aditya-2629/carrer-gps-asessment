@@ -859,7 +859,15 @@ function ReportDashboardContent({ sharedReportId = null }) {
     setIsRecovering(true)
     setSharedReportError(null)
 
-    fetch(`${apiBase}/report/${encodeURIComponent(sharedReportId)}`)
+    // Share links carry an unguessable token (?t=...); the report id alone
+    // no longer authorizes access. Forward it, plus the owner's session
+    // token when this browser has one.
+    const shareToken = new URLSearchParams(window.location.search).get('t') || ''
+    const sessionToken = sessionStorage.getItem('crafture_session_token') || ''
+    fetch(
+      `${apiBase}/report/${encodeURIComponent(sharedReportId)}${shareToken ? `?t=${encodeURIComponent(shareToken)}` : ''}`,
+      sessionToken ? { headers: { Authorization: `Bearer ${sessionToken}` } } : undefined
+    )
       .then(async (r) => {
         if (!r.ok) {
           const err = new Error(`HTTP ${r.status}`)
@@ -921,9 +929,13 @@ function ReportDashboardContent({ sharedReportId = null }) {
 
     Promise.allSettled([
       fetch(`${apiBase}/settings/public`).then((r) => (r.ok ? r.json() : null)),
-      fetch(`${apiBase}/assessment/teaser-config${targetUserId ? `?userId=${encodeURIComponent(targetUserId)}` : ''}`).then((r) =>
-        r.ok ? r.json() : null
-      ),
+      fetch(
+        `${apiBase}/assessment/teaser-config${targetUserId ? `?userId=${encodeURIComponent(targetUserId)}` : ''}`,
+        (() => {
+          const sessionToken = sessionStorage.getItem('crafture_session_token') || ''
+          return sessionToken ? { headers: { Authorization: `Bearer ${sessionToken}` } } : undefined
+        })()
+      ).then((r) => (r.ok ? r.json() : null)),
     ]).then(([pubRes, userRes]) => {
       const pub = pubRes.status === 'fulfilled' ? pubRes.value : null
       const usr = userRes.status === 'fulfilled' ? userRes.value : null
@@ -1269,7 +1281,14 @@ function ReportDashboardContent({ sharedReportId = null }) {
 
   // Health Score computation across all available signal sources
   const computedSum = reportData?.gps_scores?.four_pillars
-    ? Object.values(reportData.gps_scores.four_pillars).reduce((sum, p) => sum + (Number(p.points) || 0), 0)
+    ? (() => {
+        const available = Object.values(reportData.gps_scores.four_pillars).filter(
+          (p) => p && p.dataAvailable !== false && typeof p.points === 'number'
+        )
+        return available.length
+          ? Math.round((available.reduce((sum, p) => sum + p.points, 0) / (available.length * 25)) * 100)
+          : null
+      })()
     : null
 
   const rawHealthScore =
@@ -1279,9 +1298,11 @@ function ReportDashboardContent({ sharedReportId = null }) {
       ? reportData.career_health_score.overall
       : reportData?.career_health_score) ??
     reportData?.resume_agent?.dashboard?.score ??
-    72
+    null
 
-  const healthScore = Math.min(100, Math.max(0, Number(rawHealthScore) || 72))
+  const healthScore = typeof rawHealthScore === 'number' && Number.isFinite(rawHealthScore)
+    ? Math.min(100, Math.max(0, rawHealthScore))
+    : null
 
   const forceTeaserPreview = typeof window !== 'undefined' && window.location.search.includes('teaser=true')
   const forceUnlockPreview = typeof window !== 'undefined' && window.location.search.includes('teaser=false')
@@ -1329,6 +1350,11 @@ function ReportDashboardContent({ sharedReportId = null }) {
 
   return (
     <div className="bg-[var(--surface-base)] text-[var(--text-primary)] transition-colors duration-150 overflow-x-clip">
+      {isMockPreview && (
+        <div className="bg-amber-400 text-black text-center text-sm font-bold py-2 px-4" role="alert">
+          SAMPLE REPORT — illustrative preview data, not a real candidate report.
+        </div>
+      )}
       {/* ─── Top Brand Header ─── */}
       <header
         role="banner"

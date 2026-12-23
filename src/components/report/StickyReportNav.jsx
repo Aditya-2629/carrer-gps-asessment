@@ -10,7 +10,7 @@ export default function StickyReportNav({
   onTabChange,
   candidateName = '',
   targetRole = '',
-  healthScore = 72,
+  healthScore = null,
   reportData,
   isTeaserLocked = false,
   pdfExtras = {},
@@ -52,7 +52,7 @@ export default function StickyReportNav({
             <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono text-[var(--text-muted)] bg-[var(--surface-sunken)] border border-[var(--border-default)] shrink-0">
               <span className="w-1.5 h-1.5 rounded-full bg-[#15803D] dark:bg-emerald-400" />
               <span className="font-mono tabular-nums inline-flex items-center">
-                <CountUp to={healthScore} duration={0.9} />
+                {healthScore == null ? '—' : <CountUp to={healthScore} duration={0.9} />}
                 <span>/100</span>
               </span>
             </div>

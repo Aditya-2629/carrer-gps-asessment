@@ -8,11 +8,20 @@ import { verifyAdminToken } from './adminAuth.js'
 const isProd = process.env.NODE_ENV === 'production'
 
 const getUserSessionSecret = () => {
-  return (
-    process.env.USER_SESSION_SECRET ||
-    process.env.ADMIN_SESSION_SECRET ||
-    (isProd ? '' : 'crafture-user-dev-secret-change-me')
-  )
+  if (process.env.USER_SESSION_SECRET) return process.env.USER_SESSION_SECRET
+  if (process.env.ADMIN_SESSION_SECRET) {
+    // NEVER sign candidate tokens with the admin secret itself. Derive a
+    // separate key so a candidate token cannot verify as an admin token
+    // even before the role check. (Tokens issued under the old shared
+    // secret stop verifying; candidates re-verify via OTP, 24h TTL.)
+    // Setting a dedicated USER_SESSION_SECRET in prod is still required
+    // practice — see README.
+    return crypto
+      .createHmac('sha256', process.env.ADMIN_SESSION_SECRET)
+      .update('crafture-user-session-v1')
+      .digest('hex')
+  }
+  return isProd ? '' : 'crafture-user-dev-secret-change-me'
 }
 
 const TOKEN_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
@@ -34,6 +43,7 @@ const timingSafeEqual = (a, b) => {
 export function generateUserToken(userId) {
   if (!userId) return null
   const payload = {
+    role: 'user',
     userId: String(userId),
     exp: Date.now() + TOKEN_TTL_MS,
   }
@@ -46,12 +56,21 @@ export function verifyUserToken(token) {
   const [body, sig] = token.split('.')
   if (!body || !sig) return { valid: false }
 
-  const expected = sign(body)
+  let expected
+  try {
+    expected = sign(body)
+  } catch (_e) {
+    return { valid: false } // fail closed when no secret is configured
+  }
   if (!timingSafeEqual(sig, expected)) return { valid: false }
 
   try {
     const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'))
     if (!payload.exp || payload.exp < Date.now()) return { valid: false }
+    if (!payload.userId) return { valid: false }
+    // Admin tokens are not user tokens (missing role = pre-role-claim
+    // candidate token, still accepted until its 24h expiry).
+    if (payload.role && payload.role !== 'user') return { valid: false }
     return { valid: true, userId: payload.userId }
   } catch (_e) {
     return { valid: false }

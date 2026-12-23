@@ -24,6 +24,7 @@ import { calculateRecruiterSeoScore } from '../agents/linkedin/linkedinAgent.js'
 import { buildDeterministicOptimizations } from '../agents/linkedin/linkedinSynthesis.js'
 import { buildDeterministicThoughtLeadership } from '../agents/linkedin/linkedinThoughtLeadershipEvaluator.js'
 import { generateDynamicActionPlan, buildDeterministicActionPlan } from './dynamicActionPlanAgent.js'
+import { rotateReportShareToken } from '../utils/reportShareToken.js'
 import { sanitizeReportObject, synthesizeWhyItWorks } from '../utils/humanizeReportCopy.js'
 import { derive90dFunnelFromAnswers, getRoleTechBenchmark90d, diagnoseFunnelPhase90d } from '../utils/funnelPhaseEngine.js'
 import { matchCandidateSituations } from '../utils/situationalPlaybookEngine.js'
@@ -1639,7 +1640,7 @@ export async function generateReportBundle(params = {}, options = {}) {
     : (Array.isArray(ka.missingMarketSkillsRanked) ? ka.missingMarketSkillsRanked.length : 0)
   const skillsOnlyCount = Array.isArray(ka.skillsOnlyUnverified) ? ka.skillsOnlyUnverified.length : 0
 
-  let computedMarketMatchPct = ka.marketMatchPct ?? ka.coreAlignmentPct ?? ka.matchPercent ?? triage?.deterministicScores?.marketAlignment ?? 70
+  let computedMarketMatchPct = ka.marketMatchPct ?? ka.coreAlignmentPct ?? ka.matchPercent ?? triage?.deterministicScores?.marketAlignment ?? null
   if (provenCount + missingTargetCount > 0) {
     const rawPct = Math.round((provenCount / Math.max(1, provenCount + missingTargetCount)) * 100)
     const skillsOnlyPenalty = skillsOnlyCount > 5 ? Math.min(15, (skillsOnlyCount - 5) * 2) : 0
@@ -1648,45 +1649,79 @@ export async function generateReportBundle(params = {}, options = {}) {
       computedMarketMatchPct = Math.min(95, computedMarketMatchPct)
     }
   }
-  if (ka && typeof ka === 'object') {
+  if (ka && typeof ka === 'object' && computedMarketMatchPct != null) {
     ka.marketMatchPct = computedMarketMatchPct
   }
 
-  let resumeScore100 = Number(report.resume_agent?.dashboard?.score ?? triage?.deterministicScores?.overall ?? 72)
-  if (missingTargetCount >= 10 || computedMarketMatchPct < 65) {
+  const rawResumeScore100 = report.resume_agent?.dashboard?.score ?? triage?.deterministicScores?.overall ?? null
+  const resumeDataAvailable = typeof rawResumeScore100 === 'number' && Number.isFinite(rawResumeScore100)
+  let resumeScore100 = resumeDataAvailable ? Number(rawResumeScore100) : null
+  if (resumeDataAvailable && (missingTargetCount >= 10 || (computedMarketMatchPct != null && computedMarketMatchPct < 65))) {
     resumeScore100 = Math.min(resumeScore100, 74)
   }
-  const resume25 = (missingTargetCount >= 10 || computedMarketMatchPct < 65)
-    ? Math.min(18, Math.max(0, Math.round((resumeScore100 / 100) * 25)))
-    : Math.max(0, Math.min(25, Math.round((resumeScore100 / 100) * 25)))
+  const resume25 = !resumeDataAvailable
+    ? null
+    : (missingTargetCount >= 10 || (computedMarketMatchPct != null && computedMarketMatchPct < 65))
+      ? Math.min(18, Math.max(0, Math.round((resumeScore100 / 100) * 25)))
+      : Math.max(0, Math.min(25, Math.round((resumeScore100 / 100) * 25)))
 
-  const hasLinkedinData = Boolean(report.linkedin_agent?.dataAvailable)
+  const hasLinkedinData = Boolean(report.linkedin_agent?.dataAvailable) && report.linkedin_agent?.inferredFromResume !== true
   const liScore100 = hasLinkedinData && typeof report.linkedin_agent?.score === 'number'
     ? report.linkedin_agent.score
-    : 0
-  const linkedin25 = Math.max(0, Math.min(25, Math.round((liScore100 / 100) * 25)))
+    : null
+  const linkedin25 = liScore100 == null ? null : Math.max(0, Math.min(25, Math.round((liScore100 / 100) * 25)))
 
   const appsCount = Number(funnelStages?.applications90d ?? funnelStages?.applications_count ?? 0)
   const screensCount = Number(funnelStages?.recruiterScreens ?? funnelStages?.totalScreens ?? 0)
   const outRate = funnelStages?.rates?.appToScreenRate ?? 0
+  // No application data => outbound conversion is unmeasured, not a
+  // market-match-derived guess. Same for interview with no funnel stages.
   const outboundScore100 = appsCount <= 0
-    ? Math.round(Math.min(72, Math.max(48, 42 + computedMarketMatchPct * 0.3)))
+    ? null
     : (outRate >= 5 ? Math.min(92, 65 + Math.round(outRate * 2)) : Math.max(25, Math.round(outRate * 12)))
-  const outbound25 = Math.max(0, Math.min(25, Math.round((outboundScore100 / 100) * 25)))
+  const outbound25 = outboundScore100 == null ? null : Math.max(0, Math.min(25, Math.round((outboundScore100 / 100) * 25)))
 
   const techRate = funnelStages?.rates?.screenToTechRate ?? 0
-  const interviewScore100 = screensCount <= 0
-    ? Math.round(Math.min(76, Math.max(50, 45 + resumeScore100 * 0.3)))
-    : (techRate >= 40 ? Math.min(92, 70 + Math.round((techRate - 40) * 0.5)) : Math.max(30, Math.round(techRate * 1.5)))
-  const interview25 = Math.max(0, Math.min(25, Math.round((interviewScore100 / 100) * 25)))
+  const techsCount = Number(funnelStages?.technicalRounds ?? 0)
+  const finalsCount = Number(funnelStages?.finalRounds ?? 0)
+  const interviewScore100 = screensCount <= 0 && techsCount <= 0 && finalsCount <= 0
+    ? null
+    : screensCount <= 0
+      ? Math.round(Math.min(76, Math.max(50, 45 + (resumeScore100 ?? 50) * 0.3)))
+      : (techRate >= 40 ? Math.min(92, 70 + Math.round((techRate - 40) * 0.5)) : Math.max(30, Math.round(techRate * 1.5)))
+  const interview25 = interviewScore100 == null ? null : Math.max(0, Math.min(25, Math.round((interviewScore100 / 100) * 25)))
 
-  const unifiedOverallScore = Math.max(0, Math.min(100, resume25 + linkedin25 + outbound25 + interview25))
+  // Renormalize over available pillars (same rule as computeCareerGpsScore
+  // and frontend reportMetrics): missing LinkedIn/resume data is excluded
+  // from the denominator, never scored as zero, never invented.
+  const pillarValues = [
+    { id: 'resume', value: resume25 },
+    { id: 'linkedin', value: linkedin25 },
+    { id: 'outbound', value: outbound25 },
+    { id: 'interview', value: interview25 },
+  ]
+  const availablePillarValues = pillarValues.filter((p) => typeof p.value === 'number')
+  const unifiedOverallScore = availablePillarValues.length
+    ? Math.max(0, Math.min(100, Math.round(
+        (availablePillarValues.reduce((a, p) => a + p.value, 0) / (availablePillarValues.length * 25)) * 100
+      )))
+    : null
+  const scoreCoverage = availablePillarValues.length / 4
+  const unavailablePillars = pillarValues.filter((p) => typeof p.value !== 'number').map((p) => p.id)
 
   report.score_breakdown = {
-    resume: { score: resume25, maxScore: 25, percentage: Math.round((resume25 / 25) * 100), diagnosis: report.score_breakdown?.resume?.diagnosis || 'Resume ATS readability & metric density' },
-    linkedin: { score: linkedin25, maxScore: 25, percentage: Math.round((linkedin25 / 25) * 100), diagnosis: report.score_breakdown?.linkedin?.diagnosis || 'LinkedIn SEO headline & active industry positioning' },
-    outbound: { score: outbound25, maxScore: 25, percentage: Math.round((outbound25 / 25) * 100), diagnosis: report.score_breakdown?.outbound?.diagnosis || 'Outreach volume & referral network velocity' },
-    interview: { score: interview25, maxScore: 25, percentage: Math.round((interview25 / 25) * 100), diagnosis: report.score_breakdown?.interviews?.diagnosis || report.score_breakdown?.interview?.diagnosis || 'Recruiter screen to technical round conversion' },
+    resume: resume25 == null
+      ? { score: null, maxScore: 25, percentage: null, dataAvailable: false, diagnosis: 'Resume analysis not available — not scored.' }
+      : { score: resume25, maxScore: 25, percentage: Math.round((resume25 / 25) * 100), dataAvailable: true, diagnosis: report.score_breakdown?.resume?.diagnosis || 'Resume ATS readability & metric density' },
+    linkedin: linkedin25 == null
+      ? { score: null, maxScore: 25, percentage: null, dataAvailable: false, diagnosis: 'LinkedIn not provided or could not be accessed — not scored. This is missing data, not a low score.' }
+      : { score: linkedin25, maxScore: 25, percentage: Math.round((linkedin25 / 25) * 100), dataAvailable: true, diagnosis: report.score_breakdown?.linkedin?.diagnosis || 'LinkedIn SEO headline & active industry positioning' },
+    outbound: outbound25 == null
+      ? { score: null, maxScore: 25, percentage: null, dataAvailable: false, diagnosis: 'No application data reported — outbound conversion not scored.' }
+      : { score: outbound25, maxScore: 25, percentage: Math.round((outbound25 / 25) * 100), dataAvailable: true, diagnosis: report.score_breakdown?.outbound?.diagnosis || 'Outreach volume & referral network velocity' },
+    interview: interview25 == null
+      ? { score: null, maxScore: 25, percentage: null, dataAvailable: false, diagnosis: 'No interview funnel data reported — not scored.' }
+      : { score: interview25, maxScore: 25, percentage: Math.round((interview25 / 25) * 100), dataAvailable: true, diagnosis: report.score_breakdown?.interviews?.diagnosis || report.score_breakdown?.interview?.diagnosis || 'Recruiter screen to technical round conversion' },
   }
 
   report.career_health_score = {
@@ -1695,10 +1730,16 @@ export async function generateReportBundle(params = {}, options = {}) {
     linkedin25,
     outbound25,
     interview25,
+    scoreCoverage,
+    isPartialScore: availablePillarValues.length < 4,
+    unavailablePillars,
     marketAlignment: computedMarketMatchPct,
-    impactAndMetrics: triage?.deterministicScores?.impactAndMetrics ?? 62,
-    atsCompatibility: triage?.deterministicScores?.atsCompatibility ?? 88,
+    impactAndMetrics: triage?.deterministicScores?.impactAndMetrics ?? null,
+    atsCompatibility: triage?.deterministicScores?.atsCompatibility ?? null,
   }
+  report.score_coverage = scoreCoverage
+  report.is_partial_score = availablePillarValues.length < 4
+  report.unavailable_pillars = unavailablePillars
   report.heroScore = report.career_health_score
   report.score = unifiedOverallScore
   report.careerScore = unifiedOverallScore
@@ -1736,6 +1777,10 @@ export async function generateReportBundle(params = {}, options = {}) {
     } = report
     user.aiReport = persistedReport
     user.careerScore = report.career_health_score
+    // Shareable report link capability token (see utils/reportShareToken.js).
+    // Rotated on every report generation; only the hash is persisted by
+    // the save below, plaintext stays transient for the preview email.
+    rotateReportShareToken(user)
     if (!effectiveLinkedinUrl) {
       user.linkedinUrl = null
       user.linkedinData = null
@@ -1765,6 +1810,38 @@ export async function generateReportBundle(params = {}, options = {}) {
 
   const totalTime = Date.now() - globalStart
   console.log(`[ReportGeneration] ✔ Single-Pass Report Generation completed in ${totalTime}ms (Target: <8000ms achieved: ${totalTime < 8000})`)
+
+  // ── Dynamic diagnosis SHADOW (Phase 1, feature-flagged, default OFF) ──
+  // Flag off: nothing below runs and the new code is not even imported, so
+  // the candidate report is exactly the old report. Flag on: the new
+  // evidence-based diagnosis + score run in the background AFTER the report
+  // is built/saved, and are stored for admin side-by-side comparison. The
+  // candidate always sees the old report; shadow failures are swallowed.
+  if (String(process.env.DYNAMIC_DIAGNOSIS_SHADOW || '').toLowerCase() === 'true') {
+    import('./dynamicDiagnosis/dynamicDiagnosisAdapter.js')
+      .then(({ runShadowDiagnosisForReport }) =>
+        runShadowDiagnosisForReport({
+          userId: user?._id ? String(user._id) : (userId ? String(userId) : null),
+          answers,
+          targetRole,
+          resumeAgent: report.resume_agent || null,
+          linkedinAgent: report.linkedin_agent || null,
+          keywordAlignment: report.keywordAlignment || null,
+          funnelStages,
+          phaseSignal: report.phase || report.funnel_diagnosis || null,
+          resumeJson,
+          matchedSituations: report.matched_situations || [],
+          oldResult: {
+            bottleneck: report.primary_bottleneck || null,
+            score: report.career_health_score || null,
+            scoreBreakdown: report.score_breakdown || null,
+          },
+        })
+      )
+      .catch((shadowErr) => {
+        console.warn('[DynamicDiagnosisShadow] background run failed (non-fatal):', shadowErr?.message || shadowErr)
+      })
+  }
 
   return {
     success: true,

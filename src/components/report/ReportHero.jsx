@@ -49,95 +49,81 @@ export default function ReportHero({ reportData, user }) {
   // Dynamic Ring Stroke Color
   const ringColor =
     overall >= 80 ? 'text-emerald-500' : overall >= 60 ? 'text-[#15803D]' : 'text-amber-500'
-  const strokeDashoffset = 283 - (283 * overall) / 100
+  const strokeDashoffset = 283 - (283 * (overall ?? 0)) / 100
+  const scoreNode = (v, suffix) => (
+    <span className="flex items-baseline">
+      {v == null ? <span>Not provided</span> : (<><NumberRoll value={v} duration={850} /><span className="text-sm font-semibold text-[var(--text-muted)]">{suffix}</span></>)}
+    </span>
+  )
+  const scoreText = (v, suffix) => (v == null ? 'Not provided' : `${v}${suffix}`)
 
   // Telemetry Strip Items
   const telemetryMetrics = [
     {
       id: 'overall',
       label: 'Overall Index',
-      valueNode: (
-        <span className="flex items-baseline">
-          <NumberRoll value={overall} duration={850} />
-          <span className="text-sm font-semibold text-[var(--text-muted)]">/100</span>
-        </span>
-      ),
-      value: `${overall}/100`,
-      caption: overall >= 80 ? 'Interview Ready' : overall >= 60 ? 'Competitive' : 'Action Required',
+      valueNode: scoreNode(overall, '/100'),
+      value: scoreText(overall, '/100'),
+      caption: overall == null ? 'Insufficient Data' : overall >= 80 ? 'Interview Ready' : overall >= 60 ? 'Competitive' : 'Action Required',
       color: ringColor,
       onClick: () => {
         setActiveMetric('overall')
         triggerGuide({
           nodeId: 'primary-bottleneck',
           emotion: overall >= 75 ? GUIDE_EMOTIONS.VICTORY : GUIDE_EMOTIONS.ALERT,
-          headline: `Overall Career Index calibrated at ${overall}/100 against active hiring benchmarks.`,
-          metricChip: `Index: ${overall}`,
+          headline: overall == null ? 'Not enough measured data for an overall index yet.' : `Overall Career Index calibrated at ${overall}/100 against active hiring benchmarks.`,
+          metricChip: overall == null ? 'Index: not provided' : `Index: ${overall}`,
         })
       },
     },
     {
       id: 'ats',
       label: 'ATS Parsability',
-      valueNode: (
-        <span className="flex items-baseline">
-          <NumberRoll value={atsScore} duration={850} />
-          <span className="text-sm font-semibold text-[var(--text-muted)]">%</span>
-        </span>
-      ),
-      value: `${atsScore}%`,
-      caption: atsScore >= 80 ? 'Clean Structure' : 'Parsing Risk',
+      valueNode: scoreNode(atsScore, '%'),
+      value: scoreText(atsScore, '%'),
+      caption: atsScore == null ? 'Not measured' : atsScore >= 80 ? 'Clean Structure' : 'Parsing Risk',
       color: atsScore >= 80 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400',
       onClick: () => {
         setActiveMetric('ats')
         triggerGuide({
           nodeId: 'resume-audit',
           emotion: GUIDE_EMOTIONS.INSPECT,
-          headline: `ATS Score: ${atsScore}%. Verified single-column geometry and clean section headers.`,
-          metricChip: `ATS: ${atsScore}%`,
+          headline: atsScore == null ? 'ATS parsability not measured yet.' : `ATS Score: ${atsScore}%. Verified single-column geometry and clean section headers.`,
+          metricChip: atsScore == null ? 'ATS: not provided' : `ATS: ${atsScore}%`,
         })
       },
     },
     {
       id: 'impact',
       label: 'Impact Density',
-      valueNode: (
-        <span className="flex items-baseline">
-          <NumberRoll value={impactScore} duration={850} />
-          <span className="text-sm font-semibold text-[var(--text-muted)]">%</span>
-        </span>
-      ),
-      value: `${impactScore}%`,
-      caption: impactScore >= 70 ? 'Solid Metrics' : 'Needs CAR Formula',
+      valueNode: scoreNode(impactScore, '%'),
+      value: scoreText(impactScore, '%'),
+      caption: impactScore == null ? 'Not measured' : impactScore >= 70 ? 'Solid Metrics' : 'Needs CAR Formula',
       color: impactScore >= 70 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400',
       onClick: () => {
         setActiveMetric('impact')
         triggerGuide({
           nodeId: 'resume-audit',
           emotion: GUIDE_EMOTIONS.ALERT,
-          headline: `Impact Score: ${impactScore}%. Several achievement bullets omit hard numbers or scale.`,
-          metricChip: `Impact: ${impactScore}%`,
+          headline: impactScore == null ? 'Impact density not measured yet.' : `Impact Score: ${impactScore}%. Several achievement bullets omit hard numbers or scale.`,
+          metricChip: impactScore == null ? 'Impact: not provided' : `Impact: ${impactScore}%`,
         })
       },
     },
     {
       id: 'market',
       label: 'Stack Alignment',
-      valueNode: (
-        <span className="flex items-baseline">
-          <NumberRoll value={marketScore} duration={850} />
-          <span className="text-sm font-semibold text-[var(--text-muted)]">%</span>
-        </span>
-      ),
-      value: `${marketScore}%`,
-      caption: 'JD Keyword Match',
+      valueNode: scoreNode(marketScore, '%'),
+      value: scoreText(marketScore, '%'),
+      caption: marketScore == null ? 'Not measured' : 'JD Keyword Match',
       color: 'text-[#15803D] dark:text-emerald-400',
       onClick: () => {
         setActiveMetric('market')
         triggerGuide({
           nodeId: 'resume-audit',
           emotion: GUIDE_EMOTIONS.COACH,
-          headline: `Market Match: ${marketScore}%. Core skills matched against live hiring requirements.`,
-          metricChip: `Match: ${marketScore}%`,
+          headline: marketScore == null ? 'Market keyword match not measured yet.' : `Market Match: ${marketScore}%. Core skills matched against live hiring requirements.`,
+          metricChip: marketScore == null ? 'Match: not provided' : `Match: ${marketScore}%`,
         })
       },
     },
@@ -204,11 +190,11 @@ export default function ReportHero({ reportData, user }) {
                 />
               </svg>
               <div className="absolute flex flex-col items-center">
-                <CountUp
+                {overall == null ? <span className="text-xl font-semibold font-mono text-[var(--text-primary)]">—</span> : <CountUp
                   to={overall}
                   duration={1.2}
                   className="text-xl font-semibold font-mono text-[var(--text-primary)] tabular-nums"
-                />
+                />}
                 <span className="text-[9px] font-mono text-[var(--text-muted)]">
                   Index
                 </span>
@@ -217,10 +203,10 @@ export default function ReportHero({ reportData, user }) {
 
             <div className="space-y-1">
               <div className="text-xs font-bold text-[var(--text-primary)]">
-                {overall >= 80 ? 'Interview Ready' : overall >= 60 ? 'Competitive with Fixes' : 'High Friction Detected'}
+                {overall == null ? 'Insufficient Data' : overall >= 80 ? 'Interview Ready' : overall >= 60 ? 'Competitive with Fixes' : 'High Friction Detected'}
               </div>
               <p className="text-[11px] text-[var(--text-muted)] max-w-[150px] leading-snug">
-                {overall >= 80 ? 'Passing top recruiter filters.' : 'Targeted fixes unlock 2x interview callback rate.'}
+                {overall == null ? 'Add your resume and LinkedIn for a measured index.' : overall >= 80 ? 'Passing top recruiter filters.' : 'Targeted fixes improve interview callback rate.'}
               </p>
             </div>
           </div>

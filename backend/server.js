@@ -128,7 +128,7 @@ app.use(cors({
     callback(new Error(`CORS blocked: ${origin} not in allowed list`))
   },
   credentials: true,
-  allowedHeaders: ['Content-Type', 'Authorization', 'x-admin-token', 'x-admin-api-key', 'x-requested-with'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'x-admin-token', 'x-admin-api-key', 'x-requested-with', 'x-report-share-token', 'x-user-token'],
 }))
 
 // Reduce JSON/URL-encoded payload limit to 2mb (Multer manages 10mb file uploads separately)

@@ -231,7 +231,7 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
     ).catch(() => {})
 
     // Fire-and-forget Forest-Green Preview Email with redacted PDF when teaserModeEnabled & !reportUnlocked
-    Promise.all([User.findById(userId).lean(), getGlobalSettings()])
+    Promise.all([User.findById(userId), getGlobalSettings()]) // not lean: preview email rotates+persist share token hash
       .then(([u, settings]) => {
         if (u && settings?.teaserModeEnabled && !u.reportUnlocked) {
           return pdfRenderLimiter.run(() => sendCandidatePreviewEmail({ user: u, aiReport: cleanReport, settings }))

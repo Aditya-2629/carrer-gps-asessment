@@ -33,10 +33,10 @@ export default function CareerHealthSnapshot({ reportData, onNavigateSection }) 
   })()
 
   const resumeArea = computedScores?.resume || {
-    points: Math.round(((reportData?.resume_agent?.dashboard?.score || 70) / 100) * 25),
+    points: Math.round(((reportData?.resume_agent?.dashboard?.score || 0) / 100) * 25),
     maxPoints: 25,
     title: 'Resume / Career Documents',
-    percentage: 70,
+    percentage: 0,
     checks: [],
   }
 
@@ -45,10 +45,15 @@ export default function CareerHealthSnapshot({ reportData, onNavigateSection }) 
     reportData?.user_answers?.linkedinUrl ||
     reportData?.user_answers?.['linkedin-url'] ||
     reportData?.linkedin_json?.url ||
-    reportData?.linkedin_agent?.url ||
-    reportData?.linkedin_agent?.inferredFromResume
+    reportData?.linkedin_agent?.url
   )
-  const isLinkedInUnlinked = !hasUserLi && (!reportData?.linkedin_agent || reportData?.linkedin_agent?.dataAvailable === false)
+  // Unavailable whenever we have no real profile data — including the
+  // scrape-failed case (URL given, dataAvailable:false) and inferred data.
+  const isLinkedInUnlinked =
+    reportData?.linkedin_agent?.dataAvailable === false ||
+    reportData?.linkedin_agent?.inferredFromResume === true ||
+    computedScores?.linkedin?.dataAvailable === false ||
+    (!hasUserLi && !reportData?.linkedin_agent)
 
   const rawTier = isLinkedInUnlinked
     ? 'Unverified (Unlinked)'
@@ -56,48 +61,48 @@ export default function CareerHealthSnapshot({ reportData, onNavigateSection }) 
        reportData?.assessment_agent?.scores?.linkedin?.consistencyTier ||
        reportData?.gps_scores?.linkedin?.consistencyTier ||
        computedScores?.linkedin?.consistencyTier ||
-       'Strong Match')
+       'Unverified')
 
-  const consistencyTier = typeof rawTier === 'object' ? (rawTier?.badge || rawTier?.tier || 'Strong Match') : String(rawTier || 'Strong Match')
+  const consistencyTier = typeof rawTier === 'object' ? (rawTier?.badge || rawTier?.tier || 'Unverified') : String(rawTier || 'Unverified')
 
   const linkedinArea = computedScores?.linkedin || {
-    points: Math.round(((reportData?.linkedin_agent?.score || 65) / 100) * 15),
+    points: Math.round(((reportData?.linkedin_agent?.score || 0) / 100) * 15),
     maxPoints: 15,
     title: 'LinkedIn / Professional Brand',
-    percentage: 65,
+    percentage: 0,
     consistencyTier,
     checks: [],
   }
 
   const jobSearchArea = computedScores?.jobSearch || {
-    points: 14,
+    points: 0,
     maxPoints: 20,
     title: 'Job Search & Application Strategy',
-    percentage: 70,
+    percentage: 0,
     checks: [],
   }
 
   const networkingArea = computedScores?.networking || {
-    points: 9,
+    points: 0,
     maxPoints: 15,
     title: 'Networking & Referral Velocity',
-    percentage: 60,
+    percentage: 0,
     checks: [],
   }
 
   const hiringFunnelArea = computedScores?.hiringFunnel || {
-    points: 13,
+    points: 0,
     maxPoints: 20,
     title: 'Interview & Hiring Funnel',
-    percentage: 65,
+    percentage: 0,
     checks: [],
   }
 
   const careerReadinessArea = computedScores?.careerReadiness || {
-    points: 4,
+    points: 0,
     maxPoints: 5,
     title: 'Career Readiness & Execution',
-    percentage: 80,
+    percentage: 0,
     checks: [],
   }
 
@@ -125,7 +130,10 @@ export default function CareerHealthSnapshot({ reportData, onNavigateSection }) 
       color: linkedinArea.points >= 11 ? 'var(--emerald)' : linkedinArea.points >= 8 ? '#f59e0b' : '#ef4444',
       badgeClass: linkedinArea.points >= 11 ? 'bg-emerald-500/10 text-[var(--emerald)] border-emerald-500/20' : 'bg-amber-500/10 text-amber-500 border-amber-500/20',
       consistencyTier,
-      explanation: 'Evaluates headline keyword searchability, proof of work, recruiter indexing, and cross-document timeline consistency.',
+      unavailable: isLinkedInUnlinked,
+      explanation: isLinkedInUnlinked
+        ? 'LinkedIn was not provided or could not be accessed for this report, so no LinkedIn score was generated. This is missing data, not a low score.'
+        : 'Evaluates headline keyword searchability, proof of work, recruiter indexing, and cross-document timeline consistency.',
       targetSection: 'linkedin-ai',
       checks: linkedinArea.checks || [],
     },
@@ -234,7 +242,7 @@ export default function CareerHealthSnapshot({ reportData, onNavigateSection }) 
                   </div>
 
                   <span className={`text-[11px] font-mono px-2 py-0.5 rounded-md border tabular-nums ${card.badgeClass}`}>
-                    {card.percentage}%
+                    {card.unavailable ? 'Not provided' : `${card.percentage}%`}
                   </span>
                 </div>
 
@@ -245,10 +253,10 @@ export default function CareerHealthSnapshot({ reportData, onNavigateSection }) 
                   </h3>
                   <div className="flex items-baseline gap-1 shrink-0 ml-2">
                     <span className="text-lg font-semibold text-[var(--text-primary)] font-mono tabular-nums">
-                      {card.points}
+                      {card.unavailable ? '—' : card.points}
                     </span>
                     <span className="text-xs font-mono font-bold text-[var(--text-muted)]">
-                      /{card.maxPoints} pts
+                      {card.unavailable ? 'no data' : `/${card.maxPoints} pts`}
                     </span>
                   </div>
                 </div>
@@ -270,7 +278,7 @@ export default function CareerHealthSnapshot({ reportData, onNavigateSection }) 
                   <div
                     className="h-full rounded-full transition-all duration-500"
                     style={{
-                      width: `${Math.min(100, Math.max(5, card.percentage))}%`,
+                      width: `${card.unavailable ? 0 : Math.min(100, Math.max(5, card.percentage))}%`,
                       backgroundColor: card.color,
                     }}
                   />
