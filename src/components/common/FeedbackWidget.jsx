@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { getApiBaseUrl } from '../../lib/apiBase.js'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   MessageSquarePlus,
@@ -14,7 +15,7 @@ import {
 } from 'lucide-react'
 import useAppStore from '../../store/useAppStore'
 
-const FEEDBACK_ENDPOINT = `${(import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/$/, '')}/feedback/widget`
+const FEEDBACK_ENDPOINT = `${getApiBaseUrl()}/feedback/widget`
 const MAX_IMAGES = 4
 
 const TYPES = [

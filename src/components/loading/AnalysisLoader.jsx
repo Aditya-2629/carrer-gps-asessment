@@ -13,6 +13,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
+import { getApiBaseUrl } from '../../lib/apiBase.js'
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion'
 import { WarningCircle, ArrowLeft, FileText, LinkedinLogo, Compass, Check, CheckCircle, Sparkle, ChartBar, Clock, MagnifyingGlass, Target, TrendUp } from '@phosphor-icons/react'
 import useAppStore, { PHASES } from '../../store/useAppStore'
@@ -22,7 +23,7 @@ import brandLogo from '../../assets/images/crafture-logo.jpg'
 import CraftureAnimatedMascot from '../common/CraftureAnimatedMascot'
 import { AnimatedBeam, Confetti } from '../motion'
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
+const API_BASE = getApiBaseUrl()
 
 // Module-level in-flight job map keyed by userId:
 // Prevents React.StrictMode double-mounts from canceling or swallowing the job creation promise.

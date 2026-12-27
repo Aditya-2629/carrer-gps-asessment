@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react'
+import { getApiBaseUrl } from '../../lib/apiBase.js'
 import TeaserLockBlock from '../TeaserLockBlock'
 import { buildFallbackHeadlines } from '../../lib/roleAwareHeadlines'
 import { SpotlightCard, ShinyText, MagnetButton } from '../motion'
@@ -310,7 +311,7 @@ function LiveScrapedProfileSnapshot({ profileData, activitySignals }) {
                 className="w-full h-full object-cover"
                 onError={(e) => {
                   const currentSrc = e.currentTarget.getAttribute('src') || ''
-                  const apiBase = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
+                  const apiBase = getApiBaseUrl()
                   const targetProxy = `${apiBase}/linkedin-agent/avatar-proxy?url=${encodeURIComponent(pictureUrl)}`
                   if (!currentSrc.includes('/api/linkedin-agent/avatar-proxy') && !currentSrc.includes('avatar-proxy?url=')) {
                     e.currentTarget.src = targetProxy

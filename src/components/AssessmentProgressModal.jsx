@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { getApiBaseUrl } from '../lib/apiBase.js'
 import { CheckCircle2, Loader2, Activity, AlertCircle } from 'lucide-react'
 import { showToast } from '../store/useAppStore'
 import { getFriendlyErrorMessage } from '../lib/errorMessages'
@@ -9,7 +10,7 @@ export default function AssessmentProgressModal({ userId, onComplete, onError })
 
   useEffect(() => {
     if (!userId) return
-    const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
+    const apiBase = getApiBaseUrl()
     const eventSource = new EventSource(`${apiBase}/assessment/generate-report-stream?userId=${encodeURIComponent(userId)}`)
 
     eventSource.onmessage = (event) => {

@@ -1,3 +1,6 @@
 {
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "https://careergps.api.crafture.me/api/:path*" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
 }

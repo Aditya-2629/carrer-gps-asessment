@@ -7,18 +7,8 @@ import { getAttribution, getVisitorSessionId } from './analytics.js'
 import { getResumeFileFromStorage } from './resumeStorage.js'
 import { sanitizeFormData } from '../store/useAppStore.js'
 
-// Reads VITE_API_URL from environment at build time.
-// In development on localhost: falls back to http://localhost:5000/api
-// In production: falls back to /api (same-origin) unless VITE_API_URL is set.
-export function getApiBaseUrl() {
-  const envUrl = typeof import.meta !== 'undefined' ? import.meta.env?.VITE_API_URL : ''
-  if (envUrl) return String(envUrl).replace(/\/+$/, '')
-  if (typeof window !== 'undefined') {
-    if (window.location.hostname === 'localhost') return 'http://localhost:5000/api'
-    if (window.location.hostname === 'careergps.crafture.me') return 'https://careergps.api.crafture.me/api'
-  }
-  return '/api'
-}
+export { getApiBaseUrl } from './apiBase.js'
+import { getApiBaseUrl } from './apiBase.js'
 
 const API_BASE = getApiBaseUrl()
 

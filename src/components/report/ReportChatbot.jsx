@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react'
+import { getApiBaseUrl } from '../../lib/apiBase.js'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   ChatCircleDots,
@@ -808,7 +809,7 @@ export default function ReportChatbot({ hideLauncher = false }) {
 
       try {
         // Build dynamic stream URL using API_BASE to avoid relative path failure across origins / ports
-        const apiBase = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/$/, '')
+        const apiBase = getApiBaseUrl()
         const streamEndpoint = `${apiBase}/assessment/chat-stream`
 
         const token =

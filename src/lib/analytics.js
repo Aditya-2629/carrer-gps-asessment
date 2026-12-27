@@ -1,11 +1,7 @@
 import { trackEvent, identifyCandidate } from './posthog'
 
-const API_BASE = (
-  import.meta.env?.VITE_API_URL ||
-  (typeof window !== 'undefined' && window.location.hostname === 'careergps.crafture.me'
-    ? 'https://careergps.api.crafture.me/api'
-    : 'http://localhost:5000/api')
-).replace(/\/+$/, '')
+import { getApiBaseUrl } from './apiBase.js'
+const API_BASE = getApiBaseUrl()
 const ATTRIBUTION_KEY = 'crafture_attribution'
 const VISITOR_ID_KEY = 'crafture_visitor_id'
 
