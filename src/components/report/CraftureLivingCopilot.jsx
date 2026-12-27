@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import gsap from 'gsap'
 import { getMascotPose, preloadMascotAssets } from '../../assets/mascot'
+import MascotReaction, { POSE_TO_MOOD } from '../common/MascotReaction'
 import {
   useReportGuideStore,
   EMOTION_PALETTES,
@@ -1073,20 +1074,18 @@ export default function CraftureLivingCopilot({
               damping: 25,
             }}
           >
-            <AnimatePresence mode="wait">
-              <motion.img
-                key={resolvedMascotSrc}
-                src={resolvedMascotSrc}
-                alt="Crafture Executive Mascot"
-                initial={{ opacity: 0, scale: 0.98 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.98 }}
-                transition={{ duration: 0.15, ease: 'easeOut' }}
-                className="w-full h-full object-contain filter drop-shadow-sm select-none pointer-events-none"
-                loading="eager"
-                decoding="async"
-              />
-            </AnimatePresence>
+            {/* Real animated transparent WebM mascot (12 clips); poster is
+                only the instant fallback / no-WebM-alpha (iPhone) path. */}
+            <MascotReaction
+              key={currentMascotPose}
+              mood={currentMascotPose === 'point' ? 'roadmap' : (POSE_TO_MOOD[currentMascotPose] || 'wave')}
+              size={80}
+              eager
+              fallbackSrc={resolvedMascotSrc}
+              label="Crafture Executive Mascot"
+              className="pointer-events-none select-none"
+              style={{ width: '100%', height: '100%' }}
+            />
           </motion.div>
 
           {/* Minimal Floating Indicator Badge on hover */}
