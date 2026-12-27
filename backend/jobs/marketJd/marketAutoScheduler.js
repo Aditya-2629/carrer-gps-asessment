@@ -241,10 +241,12 @@ export function initMarketAutoScheduler() {
 
   console.log('[MarketAutoScheduler] Initializing traffic-aware 1-bucket background scheduler (3m tick, 10m cooldown)...')
 
-  // Initial check 45 seconds after server boot
+  // Initial check boot ke 90s baad (22:40 freeze fix): boot ke pehle
+  // seconds mein scheduler + orphan sweep + pehle poll ek saath heavy
+  // kaam karke heartbeat starve kar sakte the.
   setTimeout(() => {
     checkAndScheduleStaleBuckets().catch(() => {})
-  }, 45000)
+  }, 90000)
 
   // Recurring check every 3 minutes
   setInterval(() => {

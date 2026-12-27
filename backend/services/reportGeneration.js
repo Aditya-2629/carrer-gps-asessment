@@ -45,6 +45,28 @@ import { PRECISION } from '../ai/promptPrecision.js'
 // the profile is assessed; "Open to Work" code-enforced in every headline.
 import { runJoinedLinkedInLane, stripCandidateLinkedInPayload } from './joinedBackend.js'
 import { makeCheckpointRunner } from '../utils/reportJobResume.js'
+import { buildFullBulletList, declaredMetricGate, showcaseFilterFlag } from '../utils/pointerRetention.js'
+import { ensureCompleteReport, extractOriginalPointers } from '../utils/completeReport.js'
+
+// Stage instrumentation (22:40 fix): har stage start/end log, taaki
+// agli baar 19.8s/29.9s wali khamoshi ka proof mile, andaza nahi.
+export function stageLog(stage, phase, startedAt) {
+  const ms = startedAt ? ` ms=${Date.now() - startedAt}` : ''
+  console.log(`[ReportGen] stage=${stage} ${phase}${ms}`)
+  return Date.now()
+}
+export function emitProgress(params, stage, agent, message) {
+  try { params?.onProgress?.({ stage, agent, message }) } catch (_e) {}
+}
+// Lane complete hote hi sach wala stage event (progress fake time se nahi).
+function laneDone(params, stage, agent, message, promise) {
+  const startedAt = stageLog(stage, 'start')
+  return Promise.resolve(promise).then((r) => {
+    stageLog(stage, 'end', startedAt)
+    emitProgress(params, `${stage}_done`, agent, message)
+    return r
+  })
+}
 
 export function safeParseJson(rawContent) {
   if (!rawContent || typeof rawContent !== 'string') return null
@@ -1124,6 +1146,8 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
  */
 export async function generateReportBundle(params = {}, options = {}) {
   const globalStart = Date.now()
+  stageLog('bundle', 'start')
+  emitProgress(params, 'preparing', 'all', 'Getting your report ready…')
 
   let user = params.user || null
   const userId = params.userId || (user && user._id)
@@ -1233,6 +1257,7 @@ export async function generateReportBundle(params = {}, options = {}) {
     : null
 
   // Pre-calculate deterministic fresh keyword alignment against market profile
+  const _kwStartedAt = stageLog('keyword_alignment', 'start')
   const freshKeywordAlignment = computeKeywordAlignment({
     canonicalResume: resumeJson,
     targetJobDescription,
@@ -1242,6 +1267,7 @@ export async function generateReportBundle(params = {}, options = {}) {
     industryVertical: resolvedIndustryVertical,
   })
 
+  stageLog('keyword_alignment', 'end', _kwStartedAt)
   // Stage checkpoints (27 Dec 2026): har finished paid lane Mongo mein
   // persist hoti hai (params.onCheckpoint, await ke saath). Watchdog kill /
   // deploy restart ke baad resume par finished lane reuse — 0 LLM call,
@@ -1286,6 +1312,8 @@ export async function generateReportBundle(params = {}, options = {}) {
         console.warn(`[ReportGen] Discarded mismatched stored user.linkedinData for "${effectiveLinkedinUrl}"`)
       }
       try {
+        emitProgress(params, 'linkedin_auditing', 'linkedin', 'Checking your LinkedIn profile…')
+        const _liScrapeAt = stageLog('linkedin_scrape', 'start')
         const scrapedProfile = await runCheckpointed('linkedin_scrape', () => scrapeLinkedInProfile(effectiveLinkedinUrl), (r) => Boolean(r)).catch((err) => {
           console.warn('[ReportGen] LinkedIn profile scrape non-fatal fallback:', err.message)
           return null
@@ -1304,6 +1332,7 @@ export async function generateReportBundle(params = {}, options = {}) {
             meta: { reason: scrapedProfile ? 'url_mismatch' : 'empty_or_quota' },
           })
         }
+        stageLog('linkedin_scrape', 'end', _liScrapeAt)
       } catch (_sErr) {
         linkedinUnavailableReason = 'scrape_failed'
         void recordError({
@@ -1321,6 +1350,7 @@ export async function generateReportBundle(params = {}, options = {}) {
   }
 
   // Stage 0: Local Triage (~100ms)
+  const _triageAt = stageLog('triage', 'start')
   const triage = performLocalPreTriage({
     user,
     resumeJson,
@@ -1338,9 +1368,12 @@ export async function generateReportBundle(params = {}, options = {}) {
     } catch (_pErr) {}
   }
 
+  stageLog('triage', 'end', _triageAt)
   const funnelStages = deriveFunnelFromAnswers(answers)
 
   console.log('[ReportGeneration] Running fresh ModeC + FullResumeRewrite with quality gate (bypassed stale cache)')
+  stageLog('pre_llm_assembly', 'end', globalStart)
+  emitProgress(params, 'agents_running', 'all', 'Reading your resume and comparing it with real job posts…')
 
   const rawExpsForYoe = Array.isArray(resumeJson?.experiences)
     ? resumeJson.experiences
@@ -1365,7 +1398,7 @@ export async function generateReportBundle(params = {}, options = {}) {
 
   // Stage 1: Parallel LLM Synthesis + Dynamic Action Plan + FullResumeRewrite + QACritic
   const [report, dynamicActionPlan, freshFullRewrite] = await Promise.all([
-    runCheckpointed('synthesis', () => executeSinglePassSynthesis({
+    laneDone(params, 'synthesis', 'resume', 'Resume reading done. Now checking job posts…', runCheckpointed('synthesis', () => executeSinglePassSynthesis({
       triage,
       user,
       resumeJson,
@@ -1375,8 +1408,8 @@ export async function generateReportBundle(params = {}, options = {}) {
       // Production undefined = llmGateway lanes unchanged.
       options: { ...options,
         generateFn: params.synthesisGenerateFn || options.synthesisGenerateFn || options.generateFn || undefined },
-    })),
-    runCheckpointed('action_plan', () => generateDynamicActionPlan({
+    }))),
+    laneDone(params, 'action_plan', 'overall', 'Your action plan is ready…', runCheckpointed('action_plan', () => generateDynamicActionPlan({
       targetRole,
       answers,
       resumeJson,
@@ -1405,8 +1438,8 @@ export async function generateReportBundle(params = {}, options = {}) {
     }).catch((planErr) => {
       console.warn('[ReportGen] Dynamic action plan generation error:', planErr.message)
       return null
-    })),
-    runCheckpointed('full_rewrite', async () => {
+    }))),
+    laneDone(params, 'full_rewrite', 'resume', 'Your resume pointers are rewritten…', runCheckpointed('full_rewrite', async () => {
       try {
         // Rewrite pass includes its own quality gate (code checks + critic
         // agent + specific-feedback fix rounds). JD evidence with real
@@ -1467,7 +1500,7 @@ export async function generateReportBundle(params = {}, options = {}) {
           adminFlags: [flag],
         }
       }
-    }, (r) => !r?.degraded),
+    }, (r) => !r?.degraded)),
   ])
 
   if (dynamicActionPlan?.sevenDayQuickPlan) {
@@ -1564,9 +1597,9 @@ export async function generateReportBundle(params = {}, options = {}) {
     applyDynamicDiagnosisToReport(report, { status: 'ERROR', error: { message: dynErr?.message || String(dynErr) } })
   }
 
-  // Writer failure/degraded is explicit. Stale rewrites are never
-  // silently presented as fresh: diagnosis may remain, rewrite fields
-  // are cleared/labelled and the gate says degraded + admin review.
+  // Writer failure/degraded: report phir bhi POORI banegi (Aditya
+  // 27 Dec raat). List clear karna band — jo pointer rewrite mein
+  // nahi bana woh original se bharega, gate sirf admin flag hai.
   if (!report.resume_agent) {
     report.resume_agent = freshFullRewrite ? {} : (params.resumeAgent || {})
   }
@@ -1574,7 +1607,7 @@ export async function generateReportBundle(params = {}, options = {}) {
     const reason = freshFullRewrite?.degradedReason || 'writer_not_run'
     const flags = Array.isArray(freshFullRewrite?.adminFlags) && freshFullRewrite.adminFlags.length > 0
       ? freshFullRewrite.adminFlags
-      : [{ kind: 'writer_degraded', reason, action: 'No fresh verified rewrite; stale rewrites cleared. Admin to retry/review.' }]
+      : [{ kind: 'writer_degraded', reason, action: 'Writer degraded; pointers original text se bhare gaye taaki report poori rahe. Admin review kare, candidate report nahi rukegi.' }]
     const gate = {
       ...(freshFullRewrite?.qualityGate || {}),
       degraded: true, degradedReason: reason, needsAdminReview: true, adminFlags: flags,
@@ -1586,21 +1619,31 @@ export async function generateReportBundle(params = {}, options = {}) {
       report.resume_agent.rewriteQualityGate = gate
       report.resume_agent.rewriteAdminFlags = flags
       report.resume_agent.rewriteDegraded = true
-      report.resume_agent.bulletRewrites = []
-      report.resume_agent.bullet_rewrites = []
+      // Original pointers se full list — retention 100%, report aadhi nahi.
+      const originalFilled = extractOriginalPointers(resumeJson).map((o) => ({
+        ...o, rewrite: o.original, proposedRewrite: o.original,
+        rewrittenText: o.original, rewriteSource: 'original_fallback',
+        addedMetrics: [], addedKeywords: [], isNewAdded: false,
+      }))
+      if (originalFilled.length) {
+        report.allBulletRewrites = originalFilled
+        report.fullBulletRewrites = originalFilled
+        report.showcaseBulletRewrites = originalFilled
+        report.bulletRewrites = originalFilled
+        report.bullet_rewrites = originalFilled
+        report.resume_agent.allBulletRewrites = originalFilled
+        report.resume_agent.fullBulletRewrites = originalFilled
+        report.resume_agent.showcaseBulletRewrites = originalFilled
+        report.resume_agent.bulletRewrites = originalFilled
+        report.resume_agent.bullet_rewrites = originalFilled
+      }
       if (report.resume_agent.summaryOptimization) {
         report.resume_agent.summaryOptimization = {
           ...report.resume_agent.summaryOptimization,
-          rewrittenSummary: '',
-          status: 'writer_degraded',
+          status: 'writer_degraded_original_fallback',
         }
       }
-      if (report.resume_agent.dashboard) {
-        report.resume_agent.dashboard.bulletAudit = []
-      }
     }
-    report.bulletRewrites = []
-    report.bullet_rewrites = []
   }
   if (freshFullRewrite && !freshFullRewrite.degraded) {
     const mappedFreshBullets = (freshFullRewrite.bullets || []).map((fb) => ({
@@ -1857,9 +1900,29 @@ export async function generateReportBundle(params = {}, options = {}) {
     const rankedBullets = scoreAndRankBulletRewrites(resolvedAuditBullets)
     const highValueBullets = rankedBullets.filter((b) => !b.isCosmeticOnly)
     const showcaseBullets = highValueBullets.length >= 3 ? highValueBullets : rankedBullets
+    // Pointer retention (Alekya audit): FULL list alag field mein,
+    // showcase sirf candidate teaser hai — full list kabhi overwrite
+    // nahi hogi. Writer text proposedRewrite mein bacha rehta hai
+    // chahe scorecard ne rewrite null kiya ho.
+    const writerBullets = report.resume_agent?.bulletRewrites || report.bulletRewrites || []
+    const fullBulletList = buildFullBulletList({ auditBullets: resolvedAuditBullets, writerBullets })
+    const metricGate = declaredMetricGate(fullBulletList)
+    const showcaseFlag = showcaseFilterFlag(fullBulletList.length, showcaseBullets.length)
+    const pointerFlags = [...metricGate.flags, ...(showcaseFlag ? [showcaseFlag] : [])]
+    if (pointerFlags.length) {
+      report.pointerAdminFlags = pointerFlags
+      if (report.resume_agent) report.resume_agent.pointerAdminFlags = pointerFlags
+      console.log(`[ReportGen] pointer retention full=${fullBulletList.length} showcase=${showcaseBullets.length} declaredMetrics=${metricGate.declared} inText=${metricGate.inText} flags=${pointerFlags.map((f) => f.kind).join(',')}`)
+    }
+    report.allBulletRewrites = fullBulletList
+    report.fullBulletRewrites = fullBulletList
+    report.showcaseBulletRewrites = showcaseBullets
     report.bulletRewrites = showcaseBullets
     report.bullet_rewrites = showcaseBullets
     if (report.resume_agent) {
+      report.resume_agent.allBulletRewrites = fullBulletList
+      report.resume_agent.fullBulletRewrites = fullBulletList
+      report.resume_agent.showcaseBulletRewrites = showcaseBullets
       report.resume_agent.bulletRewrites = showcaseBullets
       report.resume_agent.bullet_rewrites = showcaseBullets
     }
@@ -1913,12 +1976,12 @@ export async function generateReportBundle(params = {}, options = {}) {
       // there was no precomputed agent (headlines null 200/200).
       // params.linkedinSynthesisGenerateFn is only a test stand-in seam;
       // production undefined = llmGateway OpenRouter-only actual call.
-      const laneAgent = await runCheckpointed('linkedin_lane', () => runJoinedLinkedInLane(
+      const laneAgent = await laneDone(params, 'linkedin_lane', 'linkedin', 'LinkedIn check done…', runCheckpointed('linkedin_lane', () => runJoinedLinkedInLane(
         { linkedinData: liveLinkedinData, targetRole, resumeJson, answers,
           jdLabels: freshKeywordAlignment?.jdLabels || [],
           activityData: liveLinkedinPosts || user?.linkedinActivityData || null },
         { linkedinGenerateFn: params.linkedinSynthesisGenerateFn
-            || options.linkedinSynthesisGenerateFn || undefined }), (r) => Boolean(r?.dataAvailable))
+            || options.linkedinSynthesisGenerateFn || undefined }), (r) => Boolean(r?.dataAvailable)))
       report.linkedin_agent = laneAgent?.dataAvailable
         ? { ...laneAgent, url: effectiveLinkedinUrl }
         : makeUnavailableLinkedinAgent(laneAgent?.reason || linkedinUnavailableReason || 'scrape_failed', effectiveLinkedinUrl)
@@ -2044,6 +2107,10 @@ export async function generateReportBundle(params = {}, options = {}) {
     report.straightTalkReasons = []
   }
 
+  // Core guarantee: report poori bane — missing pointer/summary/skills
+  // original se, completeness proof stamp, gate sirf admin flag.
+  ensureCompleteReport(report, resumeJson)
+
   // Save to user if available (trim redundant duplicate mirror keys on persisted aiReport)
   if (user) {
     const {
@@ -2077,11 +2144,10 @@ export async function generateReportBundle(params = {}, options = {}) {
     } catch (_saveErr) {}
   }
 
-  if (typeof params.onProgress === 'function') {
-    try {
-      params.onProgress({ stage: 'report_ready', agent: 'overall', message: 'Report ready.', report })
-    } catch (_progErr) {}
-  }
+  // Payload-less report_ready kabhi nahi (22:40 root cause #1): ye
+  // sirf composing hai, asli terminal route payload ke saath bhejta hai.
+  emitProgress(params, 'composing', 'overall', 'Putting your report together…')
+  stageLog('assembly', 'end', globalStart)
 
   const totalTime = Date.now() - globalStart
   console.log(`[ReportGeneration] ✔ Single-Pass Report Generation completed in ${totalTime}ms (Target: <8000ms achieved: ${totalTime < 8000})`)

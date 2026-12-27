@@ -1,0 +1,116 @@
+/**
+ * Teaser redaction off the main thread (27 Dec 2026 22:40 freeze fix).
+ *
+ * redactReportForTeaser is a 4,641-line regex-heavy synchronous module.
+ * It ran on the main event loop in the poll endpoint (every 2.5s once a
+ * report existed), the SSE terminal event, getReport, OTP verify, chat
+ * dossier and the preview email. A pathological report could spin the
+ * loop past the supervisor heartbeat (45s) — worker SIGKILL, and the
+ * first poll after reboot re-ran the same redaction and froze again.
+ *
+ * Now: worker thread + hard timeout + terminate, same pattern as the
+ * PDF renders. Results are cached (bounded) so repeated polls of the
+ * same report do not re-redact. On timeout/failure we fail CLOSED with
+ * a minimal locked payload — never the unredacted report, never a
+ * frozen API.
+ */
+import { Worker } from 'node:worker_threads'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import { fileURLToPath } from 'node:url'
+
+const WORKER_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'redactReportWorker.js')
+const TIMEOUT_MS = Math.min(60_000, Math.max(5_000, Number(process.env.REDACT_TIMEOUT_MS) || 20_000))
+const CACHE_MAX = 24
+const cache = new Map() // key -> redacted report (insertion-ordered LRU)
+
+function cacheKey(report, options) {
+  try {
+    const hash = crypto.createHash('sha256').update(JSON.stringify(report || {})).digest('hex')
+    return `${hash}|${options?.teaserModeEnabled ? 1 : 0}|${options?.reportUnlocked ? 1 : 0}`
+  } catch {
+    return null
+  }
+}
+
+function minimalLockedReport(report) {
+  // Fail-closed: scalar identity/score fields only, everything else locked.
+  const r = report && typeof report === 'object' ? report : {}
+  return {
+    teaserRedactionFailed: true,
+    reportLocked: true,
+    score: typeof r.score === 'number' ? r.score : null,
+    careerScore: typeof r.careerScore === 'number' ? r.careerScore : null,
+    target_role: typeof r.target_role === 'string' ? r.target_role : '',
+    message: 'Your report is ready. Please refresh in a moment to view it.',
+  }
+}
+
+export async function redactReportAsync(report, options = {}) {
+  if (!report || typeof report !== 'object') return report
+  // Unlocked / teaser off: redactor is a pass-through, no worker needed.
+  if (!options.teaserModeEnabled || options.reportUnlocked) return report
+
+  const key = cacheKey(report, options)
+  if (key && cache.has(key)) {
+    const hit = cache.get(key)
+    cache.delete(key)
+    cache.set(key, hit)
+    return hit
+  }
+
+  const startedAt = Date.now()
+  const result = await new Promise((resolve) => {
+    let settled = false
+    let worker
+    try {
+      worker = new Worker(WORKER_PATH, {
+        workerData: { report, options },
+        resourceLimits: { maxOldGenerationSizeMb: 256 },
+      })
+    } catch (err) {
+      resolve({ ok: false, error: err?.message || String(err) })
+      return
+    }
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      worker.terminate().catch(() => {})
+      resolve({ ok: false, error: `redaction timeout ${TIMEOUT_MS}ms` })
+    }, TIMEOUT_MS)
+    timer.unref?.()
+    worker.once('message', (msg) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      worker.terminate().catch(() => {})
+      resolve(msg || { ok: false, error: 'empty worker reply' })
+    })
+    worker.once('error', (err) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve({ ok: false, error: err?.message || String(err) })
+    })
+    worker.once('exit', (code) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve({ ok: false, error: `redaction worker exited code=${code}` })
+    })
+  })
+
+  const tookMs = Date.now() - startedAt
+  if (!result.ok) {
+    console.error(`[Redact] worker failed after ${tookMs}ms: ${result.error} — fail-closed minimal locked report`)
+    return minimalLockedReport(report)
+  }
+  if (tookMs > 3000) console.warn(`[Redact] slow redaction ${tookMs}ms (worker thread, API unaffected)`)
+  if (key) {
+    cache.set(key, result.report)
+    while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value)
+  }
+  return result.report
+}
+
+export const __redactCacheForTest = cache

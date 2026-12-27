@@ -4,6 +4,12 @@ import { costTracker } from './costTracker.js'
 import { settleApifyRunCost } from './apifyRunCost.js'
 
 export const activeScrapes = new Map() // url -> Promise<profile>
+// Completed-scrape cache (22:40 latency fix): background scrape 22:35
+// par hua, save-answers ne 22:37 par phir fresh scrape chalaya.
+// Same slug ka successful scrape 30 min reuse — duplicate Apify run
+// aur uska wait dono bachte hain. Sirf successful profile cache hota hai.
+export const completedScrapeCache = new Map() // slug -> { at, profile }
+export const SCRAPE_CACHE_TTL_MS = 30 * 60 * 1000
 
 export function normalizeLinkedinSlug(url) {
   if (!url || typeof url !== 'string') return ''
@@ -319,6 +325,11 @@ export const scrapeLinkedInProfile = (linkedinUrl, options = {}) => {
   }
 
   const cleanUrl = normalizeLinkedinSlug(formattedUrl) || formattedUrl.trim().toLowerCase()
+  const cached = completedScrapeCache.get(cleanUrl)
+  if (cached && Date.now() - cached.at < SCRAPE_CACHE_TTL_MS) {
+    console.log(`[ApifyScraper] Reusing cached LinkedIn scrape for: ${cleanUrl} (age ${Math.round((Date.now() - cached.at) / 1000)}s, 0 new Apify runs)`)
+    return Promise.resolve(structuredClone(cached.profile))
+  }
   if (activeScrapes.has(cleanUrl)) {
     console.log(`[ApifyScraper] Deduplicating concurrent scrape for: ${cleanUrl}`)
     return activeScrapes.get(cleanUrl)
@@ -431,6 +442,9 @@ export const scrapeLinkedInProfile = (linkedinUrl, options = {}) => {
   })()
 
   activeScrapes.set(cleanUrl, scrapePromise)
+  scrapePromise.then((profile) => {
+    if (profile) completedScrapeCache.set(cleanUrl, { at: Date.now(), profile: structuredClone(profile) })
+  }).catch(() => {})
   return scrapePromise
 }
 

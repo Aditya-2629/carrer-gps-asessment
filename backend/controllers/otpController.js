@@ -2,7 +2,7 @@ import User from '../models/User.js'
 import generateOTP from '../utils/generateOTP.js'
 import { generateUserToken } from '../utils/userAuth.js'
 import { sendOtpEmail } from '../utils/adminEmails.js'
-import { redactReportForTeaser } from '../utils/teaserRedactor.js'
+import { redactReportAsync } from '../utils/redactReportAsync.js'
 import { getGlobalSettings } from '../models/AppSettings.js'
 import { reserveOtpSend, releaseOtpSend } from '../utils/otpRateLimit.js'
 import { normalizeEmail, isRenamableOtpStub } from '../utils/otpStub.js'
@@ -190,7 +190,7 @@ export const verifyOtp = async (req, res) => {
     const teaserModeEnabled = settings ? Boolean(settings.teaserModeEnabled) : true
     const reportUnlocked = Boolean(user.reportUnlocked)
     const safeReport = user.aiReport
-      ? redactReportForTeaser(user.aiReport, { teaserModeEnabled, reportUnlocked })
+      ? await redactReportAsync(user.aiReport, { teaserModeEnabled, reportUnlocked })
       : null
 
     return res.status(200).json({

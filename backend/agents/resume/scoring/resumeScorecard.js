@@ -1928,6 +1928,11 @@ export function buildBulletAudit({ analysis, canonicalResume, bulletSignalsList,
           rewrite: cleanImproved,
           rewritten: cleanImproved,
           improved: cleanImproved,
+          // Pointer retention: 85%-identical rule rewrite null kare tab
+          // bhi writer ka asal text proposedRewrite mein bacha rahe —
+          // admin/full list yahi se padhta hai, pointer gayab nahi hota.
+          proposedRewrite: cleanImproved || llmMatch?.rewrittenText || llmMatch?.rewritten || upgrade?.rewrittenText || null,
+          rewriteSuppressedReason: (!cleanImproved && (llmMatch?.rewrittenText || upgrade?.rewrittenText)) ? 'near_identical_to_original' : null,
           hasQuantifier: isOrigQuant,
           isQuantified: isOrigQuant,
           metricSource,

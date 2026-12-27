@@ -12,7 +12,6 @@
 
 import { Router } from 'express'
 import rateLimit from 'express-rate-limit'
-import crypto from 'crypto'
 import { EventEmitter } from 'node:events'
 import mongoose from 'mongoose'
 import ReportJob from '../models/ReportJob.js'
@@ -23,7 +22,8 @@ import { sendCandidatePreviewEmail } from '../utils/adminEmails.js'
 import { userSessionGuard } from '../utils/userAuth.js'
 import { getGlobalSettings } from '../models/AppSettings.js'
 import { costTracker } from '../utils/costTracker.js'
-import { redactReportForTeaser } from '../utils/teaserRedactor.js'
+import { redactReportAsync } from '../utils/redactReportAsync.js'
+import { profileHashOf, profileHashCandidates } from '../utils/profileHash.js'
 import { inFlightFastCatch, triggerFastCatchForBucket, ensurePriorityMarketBucket } from '../agents/resume/market/marketJdRetriever.js'
 import { resolveMarketBucket } from '../agents/resume/market/marketBucketResolver.js'
 import JobMarketBucket from '../models/JobMarketBucket.js'
@@ -41,7 +41,8 @@ async function redactForRequest(report, userId, isAdmin) {
     getGlobalSettings().catch(() => ({ teaserModeEnabled: true })), // fail-closed
     userId ? User.findById(userId).select('reportUnlocked').lean().catch(() => null) : null,
   ])
-  return redactReportForTeaser(report, {
+  // Worker thread (22:40 freeze fix): redaction main loop par kabhi nahi.
+  return redactReportAsync(report, {
     teaserModeEnabled: Boolean(settings?.teaserModeEnabled),
     reportUnlocked: Boolean(user?.reportUnlocked),
   })
@@ -77,17 +78,20 @@ reportJobQueue.onPosition = (jobId, position) => {
 }
 
 function pushEvent(job, stage, message, agent = null) {
+  // Payload-less report_ready SSE stream band kar deta tha real terminal
+  // event se pehle (22:40 root cause #1). Terminal stage sirf payload
+  // ke saath emit hota hai; progress wala report_ready = composing.
+  if (stage === 'report_ready') stage = 'composing'
   const event = { at: new Date().toISOString(), stage, message, agent }
   job.events.push(event)
   bus.emit(job.id, event)
   return event
 }
 
-// Same answers => same hash. A refresh re-sends the same profile, so we can
-// resume/return the existing job instead of paying for a second run.
-function profileHashOf(profile) {
-  try { return crypto.createHash('sha256').update(JSON.stringify(profile || {})).digest('hex') } catch { return '' }
-}
+// Same answers => same hash (canonical, key-order/volatile-proof —
+// utils/profileHash.js). Refresh existing job return karega, dusra
+// paid run nahi. Reuse lookup legacy hash bhi accept karta hai taaki
+// purane in-flight/done jobs checkpoint matching ke saath reuse hon.
 
 // A job in Mongo but not in this process's queue = orphaned by a deploy /
 // restart mid-run. Re-queue it with the profile from the saved session so
@@ -153,7 +157,8 @@ router.post('/', createJobLimiter, async (req, res) => {
     }
     const nowMs = Date.now()
     const hits = (guard.hits.get(userId) || []).filter((t) => nowMs - t < 3600e3)
-    if (hits.length >= 5) { releaseReservation(); return res.status(429).json({ success: false, code: 'RATE_LIMITED', message: 'Too many report requests — please try again after some time.' }) }
+    // 5/hour guard reuse checks ke BAAD lagta hai: done/running job ka
+    // refresh kabhi 429 nahi khayega jab report pehle se maujood hai.
     const user = await User.findById(userId).select('isVerified answers').lean()
     if (!user) { releaseReservation(); return res.status(404).json({ success: false, message: 'User not found.' }) }
     if (!user.isVerified) { releaseReservation(); return res.status(403).json({ success: false, message: 'Email not verified.' }) }
@@ -174,21 +179,30 @@ router.post('/', createJobLimiter, async (req, res) => {
       guard.runningByUser.set(userId, jid)
       return res.status(202).json({ success: true, jobId: jid, duplicate: true, resumed, queuePosition: reportJobQueue.positionOf(jid) })
     }
-    if (latestJob && latestJob.status === 'done' && profileHash && latestJob.profileHash === profileHash) {
+    const hashCandidates = profileHashCandidates(parsedProfile)
+    if (latestJob && latestJob.status === 'done' && profileHash && hashCandidates.includes(latestJob.profileHash)) {
+      // Done-but-reportless job loader ko hamesha ke liye atka deta tha;
+      // aiReport hai tabhi done reuse, warna neeche fresh path.
+      const hasReport = await ReportJob.exists({ _id: latestJob._id, aiReport: { $ne: null } }).catch(() => null)
+      if (!hasReport) {
+        // fall through to completed-report reuse / fresh create below
+      } else {
       releaseReservation()
       return res.status(202).json({ success: true, jobId: latestJob._id.toString(), duplicate: true, done: true, queuePosition: -1 })
+      }
     }
     // Completed-report reuse: an earlier finished job for the exact same
     // profile (same answers) is returned as-is — a refresh or re-submit
     // after a deploy must not start (and bill) a second full pipeline.
     if (profileHash) {
-      const doneJob = await ReportJob.findOne({ userId, status: 'done', profileHash, aiReport: { $ne: null } })
+      const doneJob = await ReportJob.findOne({ userId, status: 'done', profileHash: { $in: hashCandidates }, aiReport: { $ne: null } })
         .sort({ createdAt: -1 }).select('_id').lean().catch(() => null)
       if (doneJob) {
         releaseReservation()
         return res.status(202).json({ success: true, jobId: doneJob._id.toString(), duplicate: true, done: true, reused: true, queuePosition: -1 })
       }
     }
+    if (hits.length >= 5) { releaseReservation(); return res.status(429).json({ success: false, code: 'RATE_LIMITED', message: 'Too many report requests — please try again after some time.' }) }
     hits.push(nowMs); guard.hits.set(userId, hits)
 
     // Reset unlock/delivery flags for every new report run so re-submitted emails start locked in Teaser Mode
@@ -272,6 +286,8 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
   return costTracker.runWithContext({ runId: jobId, userId, sessionId: options.sessionId || null }, async () => {
     costTracker.setActiveRunId(jobId, userId, options.sessionId || null)
     let heartbeatTimer = null
+    let generatedReport = null // done-guard: report ban gaya to throw status failed nahi karega
+    let terminalEmitted = false
     try {
       // Atomic lease claim (27 Dec night): deploy overlap / watchdog
       // refork mein do worker ek job utha sakte hain — claim sirf ek
@@ -383,6 +399,8 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
       }
     }
 
+    const genStartedAt = Date.now()
+    console.log(`[ReportJob] stage=generation start job=${jobId}`)
     const { aiReport } = await generateReportBundle({
       userId,
       runId: jobId,
@@ -403,9 +421,17 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
       },
     })
 
-    // Single terminal event WITH the payload — clients close on report_ready,
-    // so it must never arrive before the report is attached.
-    const cleanReport = JSON.parse(JSON.stringify(aiReport))
+    generatedReport = aiReport
+    console.log(`[ReportJob] stage=generation end job=${jobId} ms=${Date.now() - genStartedAt}`)
+    // Single terminal event WITH the payload — clients close on
+    // report_ready, so it must never arrive before the report is
+    // attached. Done save ke TURANT baad emit; side effects (cost
+    // reconcile / VisitorSession / preview PDF+email) baad mein async,
+    // status ya candidate ko kabhi block nahi karte (22:40 fix).
+    // Deep JSON clone hata diya: bada report main thread par sync
+    // stringify+parse freeze-risk tha, Mongoose Mixed khud serialize
+    // karta hai.
+    const cleanReport = aiReport
     job.aiReport = cleanReport
     job.status = 'done'
     job.activeKey = undefined // free the idempotency slot
@@ -413,34 +439,46 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
     job.leaseExpiresAt = null
     const finalEvent = { at: new Date().toISOString(), stage: 'report_ready', message: 'Report ready.', agent: 'overall', report: cleanReport }
     job.events.push({ at: finalEvent.at, stage: finalEvent.stage, message: finalEvent.message, agent: finalEvent.agent })
-    await job.save()
+    // Done-save retry: ek Mongo hiccup done job ko failed nahi karega.
+    let saveErr = null
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try {
+        const saveStartedAt = Date.now()
+        await job.save()
+        console.log(`[ReportJob] stage=done_save end job=${jobId} attempt=${attempt} ms=${Date.now() - saveStartedAt}`)
+        saveErr = null
+        break
+      } catch (e) {
+        saveErr = e
+        console.warn(`[ReportJob] done-save attempt ${attempt} failed job=${jobId}: ${e.message}`)
+        if (attempt < 3) await new Promise((r) => setTimeout(r, attempt * 1000))
+      }
+    }
+    if (saveErr) {
+      // Report User.aiReport par pehle se saved hai (generateReportBundle
+      // ke andar); candidate ko report phir bhi milega, admin flag log.
+      console.error(`[ReportJob] done-save exhausted job=${jobId}: ${saveErr.message} — emitting report_ready from memory, status DB mein purana reh sakta hai`)
+      void recordError({ step: 'diagnosis', code: 'REPORT_DONE_SAVE_FAILED', userId, reportRef: jobId, message: saveErr.message, meta: { via: 'report_job' } })
+    }
+    bus.emit(jobId, finalEvent)
+    terminalEmitted = true
+    console.log(`[ReportJob] stage=terminal_emit job=${jobId} report_ready payload ke saath`)
 
-    // Reconcile Step 1/2 (sessionId) + Step 3 (userId) LlmCallLog entries onto User.totalCostUsd
-    await costTracker.reconcileCandidateCosts({ userId, sessionId: options.sessionId || null }).catch(() => {})
-
-    // Mark VisitorSession completed
-    await VisitorSession.updateMany(
+    // Side effects — emit ke baad, fire-and-forget, kabhi block nahi.
+    costTracker.reconcileCandidateCosts({ userId, sessionId: options.sessionId || null }).catch(() => {})
+    VisitorSession.updateMany(
       { userId },
       { $set: { completed: true, currentPhase: 'report', currentStep: 'report', maxStepReached: 4 } }
     ).catch(() => {})
-
-    // Fire-and-forget Forest-Green Preview Email with redacted PDF when teaserModeEnabled & !reportUnlocked
     Promise.all([User.findById(userId).lean(), getGlobalSettings()])
       .then(([u, settings]) => {
         if (u && settings?.teaserModeEnabled && !u.reportUnlocked) {
-          // NO outer pdfRenderLimiter wrap here (load audit 27 Dec 2026):
-          // sendCandidatePreviewEmail renders through that same limiter,
-          // so wrapping it held a slot while queueing for a slot — at 2
-          // concurrent preview emails both slots deadlocked permanently
-          // and every later PDF blocked until restart. The inner render
-          // is already bounded (concurrency/queue/timeout in
-          // renderCareerReportPdf.js).
+          // NO outer pdfRenderLimiter wrap (load audit 27 Dec): inner
+          // render bounded hai, outer wrap deadlock karta tha.
           return sendCandidatePreviewEmail({ user: u, aiReport: cleanReport, settings })
         }
       })
       .catch(() => {})
-
-    bus.emit(jobId, finalEvent)
   } catch (err) {
     console.error('[ReportJob] processing failed:', err.message)
     // Capture (25 Dec): a report job's final failure — even if it breaks
@@ -452,7 +490,14 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
     })
     try {
       const job = await ReportJob.findById(jobId)
-      if (job) {
+      // Done-guard (22:40 root cause #3): report ban gaya / DB mein done
+      // hai to post-generation throw status ko failed NAHI karega.
+      if (generatedReport || (job && job.status === 'done' && job.aiReport)) {
+        console.warn(`[ReportJob] post-generation throw job=${jobId} — done-guard: status failed nahi hoga (${err.message})`)
+        if (!terminalEmitted && (generatedReport || job?.aiReport)) {
+          bus.emit(jobId, { at: new Date().toISOString(), stage: 'report_ready', message: 'Report ready.', agent: 'overall', report: generatedReport || job.aiReport })
+        }
+      } else if (job) {
         job.status = 'failed'
         job.activeKey = undefined // free the idempotency slot
         job.workerId = null
@@ -504,6 +549,9 @@ async function sweepOrphanJobs() {
     if (mongoose.connection.readyState !== 1) return
     // No 2h window: queue mein 2h se zyada wait kiya job bhi restart ke
     // baad lost nahi hona chahiye. Oldest first (FIFO), lease-expired hi.
+    // Chunked sweep (22:40 freeze fix): pehle halki list (semanticProfile
+    // bada hota hai — 50 ek saath load karna boot par bojh tha), phir
+    // ek-ek job ka profile laakar yield ke saath resume.
     const stale = await ReportJob.find({
       status: { $in: ['queued', 'running'] },
       $or: [
@@ -511,15 +559,23 @@ async function sweepOrphanJobs() {
         { leaseExpiresAt: null },
         { leaseExpiresAt: { $lte: new Date() } },
       ],
-    }).sort({ createdAt: 1 }).limit(50)
-      .select('_id status userId semanticProfile sessionId leaseExpiresAt').lean()
-    for (const job of stale) maybeResumeOrphan(job)
+    }).sort({ createdAt: 1 }).limit(10)
+      .select('_id status userId sessionId leaseExpiresAt').lean()
+    for (const stub of stale) {
+      const job = await ReportJob.findById(stub._id)
+        .select('_id status userId semanticProfile sessionId leaseExpiresAt').lean().catch(() => null)
+      if (job) maybeResumeOrphan(job)
+      await new Promise((r) => setImmediate(r)) // event loop ko saans
+    }
   } catch (_e) { /* next sweep retries */ }
 }
 // Boot ke turant baad ek sweep (Mongo ready hone par hi chalega), phir
 // har 60s — lease 60s ka hai, isiliye watchdog kill ke baad resume
 // zyada se zyada ~2 min mein queue mein wapas aata hai.
-setTimeout(sweepOrphanJobs, 10_000).unref?.()
+// Boot par defer: pehla sweep 25s baad (lease 60s ka hai, candidate
+// poll path maybeResumeOrphan turant chalata hai) — boot ke pehle
+// seconds mein heavy kaam heartbeat ko starve nahi karega.
+setTimeout(sweepOrphanJobs, 25_000).unref?.()
 setInterval(sweepOrphanJobs, 60_000).unref?.()
 
 /**
@@ -545,6 +601,9 @@ export async function releaseRunningJobsForShutdown() {
 
 // ─── Poll fallback ───────────────────────────────────────────────────────────
 router.get('/:id', pollJobLimiter, async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ success: false, message: 'Invalid job id.' })
+  }
   try {
     const job = await ReportJob.findById(req.params.id).select('status events aiReport error userId semanticProfile sessionId leaseExpiresAt').lean()
     if (!job) return res.status(404).json({ success: false, message: 'Job not found.' })
@@ -605,8 +664,12 @@ router.get('/:id/stream', pollJobLimiter, async (req, res) => {
     }
   }
 
-  // Replay history
-  for (const event of job.events || []) send(event)
+  // Replay history — purane payload-less report_ready events replay
+  // nahi honge (woh stream band karne wale jhoothe terminal the).
+  for (const event of job.events || []) {
+    if (event.stage === 'report_ready' && !event.report) continue
+    send(event)
+  }
 
   if (job.status === 'done' && job.aiReport) {
     const safeReport = await redactForRequest(job.aiReport, job.userId, req.isAdmin)
@@ -625,7 +688,9 @@ router.get('/:id/stream', pollJobLimiter, async (req, res) => {
     } else {
       send(event)
     }
-    if (event.stage === 'report_ready' || event.stage === 'job_failed') {
+    // Stream sirf asli terminal par band: report_ready payload ke saath,
+    // ya job_failed. Payload-less report_ready kabhi band nahi karega.
+    if ((event.stage === 'report_ready' && event.report) || event.stage === 'job_failed') {
       cleanup()
       res.end()
     }

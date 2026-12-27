@@ -36,7 +36,7 @@ import {
 } from '../agents/resume/scoring/jevChatIntentClassifier.js'
 import { derive90dFunnelFromAnswers, getRoleTechBenchmark90d } from '../utils/funnelPhaseEngine.js'
 import { PRECISION } from '../ai/promptPrecision.js'
-import { redactReportForTeaser } from '../utils/teaserRedactor.js'
+import { redactReportAsync } from '../utils/redactReportAsync.js'
 import { getGlobalSettings } from '../models/AppSettings.js'
 
 // Teaser lock (27 Dec fault-injection): a locked candidate's chat dossier
@@ -47,7 +47,7 @@ async function teaserLockedDossier(user) {
   const teaserModeEnabled = settings ? Boolean(settings.teaserModeEnabled) : true
   const reportUnlocked = Boolean(user?.reportUnlocked)
   if (!teaserModeEnabled || reportUnlocked) return extractCandidateDossier(user)
-  const safeUser = { ...user, aiReport: redactReportForTeaser(user?.aiReport || {}, { teaserModeEnabled, reportUnlocked }) }
+  const safeUser = { ...user, aiReport: await redactReportAsync(user?.aiReport || {}, { teaserModeEnabled, reportUnlocked }) }
   const dossier = extractCandidateDossier(safeUser)
   dossier.teaserLocked = true
   // Locked bullet items stay out of the dossier (recommendation = rewrite leak)

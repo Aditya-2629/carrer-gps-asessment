@@ -6,6 +6,38 @@ import { getAttribution, getVisitorSessionId } from './analytics.js'
 // below instead of riding the landing index chunk via this module.
 import { getResumeFileFromStorage } from './resumeStorage.js'
 import { sanitizeFormData } from '../store/useAppStore.js'
+import {
+  persistReportJobId, markAnswersSaved, isTransientStatus,
+} from './reportJobRecovery.js'
+
+// Ek canonical profile dono paths mein (start + resume): pehle resume
+// path sanitize nahi karta tha, File wala profile alag hash banata tha
+// aur self-heal duplicate paid job bana sakta tha (22:40 audit).
+export async function buildCanonicalSemanticProfile(formData) {
+  const cleanFormData = sanitizeFormData(formData || {})
+  const { buildSemanticAssessmentPayload } = await import('./assessmentSteps.js')
+  return { cleanFormData, semanticProfile: buildSemanticAssessmentPayload(cleanFormData) }
+}
+
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms))
+
+// Save-answers transient 502/503/network par retry backoff ke saath;
+// error screen sirf retry exhaust hone par (deploy cutover 502 se
+// completed report gayab nahi hoga).
+export async function postWithTransientRetry(fn, { attempts = 4, delays = [2000, 5000, 10000] } = {}) {
+  let lastErr = null
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      return await fn()
+    } catch (err) {
+      lastErr = err
+      const status = err?.response?.status || err?.status || 0
+      if (!isTransientStatus(status) || i === attempts - 1) throw err
+      await sleepMs(delays[Math.min(i, delays.length - 1)])
+    }
+  }
+  throw lastErr
+}
 
 export { getApiBaseUrl } from './apiBase.js'
 import { getApiBaseUrl } from './apiBase.js'
@@ -220,9 +252,7 @@ export const api = {
   // stream progress via SSE instead of holding one request open.
   startReportJob: async ({ userId, formData }) => {
     try {
-      const cleanFormData = sanitizeFormData(formData)
-      const { buildSemanticAssessmentPayload } = await import('./assessmentSteps.js')
-      const semanticProfile = buildSemanticAssessmentPayload(cleanFormData)
+      const { cleanFormData, semanticProfile } = await buildCanonicalSemanticProfile(formData)
       let resumeAnalysis = typeof window !== 'undefined' ? window.__useAppStore?.getState()?.resumeAnalysis?.data : null
       if (!resumeAnalysis && typeof sessionStorage !== 'undefined') {
         try {
@@ -337,9 +367,11 @@ export const api = {
         bodyFormData.append('precomputedResumeJson', JSON.stringify(resumeAnalysis.canonicalResume))
       }
 
-      await client.post('/assessment/save-answers', bodyFormData, {
+      await postWithTransientRetry(() => client.post('/assessment/save-answers', bodyFormData, {
         headers: { 'Content-Type': 'multipart/form-data' },
-      })
+        timeout: 120000,
+      }))
+      markAnswersSaved(userId, formData)
 
       const res = await client.post('/report-jobs', {
         userId,
@@ -350,7 +382,8 @@ export const api = {
         linkedinData: preScrapedLinkedin || null,
       })
       if (!res.data?.jobId) throw new Error('Failed to start report job.')
-      return { jobId: res.data.jobId, semanticProfile }
+      persistReportJobId(userId, res.data.jobId)
+      return { jobId: res.data.jobId, done: Boolean(res.data.done), duplicate: Boolean(res.data.duplicate), semanticProfile }
     } catch (err) {
       throw new Error(err.response?.data?.message || err.message || 'Failed to start report job.')
     }
@@ -359,20 +392,27 @@ export const api = {
   // POST /api/report-jobs only (no save-answers): refresh/resume path.
   // Same answers return the existing job; an orphaned job is re-queued.
   resumeReportJob: async ({ userId, formData }) => {
-    const { buildSemanticAssessmentPayload } = await import('./assessmentSteps.js')
-    const semanticProfile = buildSemanticAssessmentPayload(formData || {})
-    const res = await client.post('/report-jobs', {
+    const { semanticProfile } = await buildCanonicalSemanticProfile(formData || {})
+    const res = await postWithTransientRetry(() => client.post('/report-jobs', {
       userId,
       sessionId: getVisitorSessionId(),
       semanticProfile,
-    })
+    }, { timeout: 30000 }))
     if (!res.data?.jobId) throw new Error('Failed to resume report job.')
-    return { jobId: res.data.jobId, done: Boolean(res.data.done) }
+    persistReportJobId(userId, res.data.jobId)
+    return {
+      jobId: res.data.jobId,
+      done: Boolean(res.data.done),
+      duplicate: Boolean(res.data.duplicate),
+      resumed: Boolean(res.data.resumed),
+    }
   },
 
   // GET /api/report-jobs/:id — poll fallback when SSE unavailable
   getReportJob: async (jobId) => {
-    const res = await client.get(`/report-jobs/${jobId}`)
+    // Timeout zaroori: hung poll overlapping polls stack karta tha aur
+    // loader hamesha ke liye 95% par atka rehta tha.
+    const res = await client.get(`/report-jobs/${jobId}`, { timeout: 15000 })
     return res.data
   },
 
@@ -447,7 +487,7 @@ export const api = {
       const params = {}
       if (userId) params.userId = userId
       if (email) params.email = email
-      const res = await client.get('/assessment/report', { params })
+      const res = await client.get('/assessment/report', { params, timeout: 20000 })
       if (!res.data || res.data.reportReady === false) return null
       return normalizeReportData(res.data)
     } catch (err) {

@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import nodemailer from 'nodemailer'
-import { redactReportForTeaser } from './teaserRedactor.js'
+import { redactReportAsync } from './redactReportAsync.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ASSETS_DIR = path.resolve(__dirname, '../assets')
@@ -288,7 +288,7 @@ export async function sendCandidatePreviewEmail({ user, aiReport, settings = {} 
       whatsappCtaNumber: settings?.whatsappCtaNumber || '',
       socialLinksConfig: settings?.socialLinksConfig || undefined,
     }
-    const redacted = redactReportForTeaser(rawPayload, { teaserModeEnabled: true, reportUnlocked: false })
+    const redacted = await redactReportAsync(rawPayload, { teaserModeEnabled: true, reportUnlocked: false })
     previewPdfBuffer = await renderCareerReportPdfBuffer(redacted)
   } catch (pdfErr) {
     console.warn('[Email] Preview PDF render skipped:', pdfErr.message)

@@ -37,7 +37,7 @@ export default function App() {
     return () => window.removeEventListener('popstate', handleLocationChange)
   }, [])
 
-  // Send initial landing visitor heartbeat & keepalive every 30s
+  // Send initial landing visitor heartbeat & keepalive every 90s
   useEffect(() => {
     const ping = () => {
       const fd = useAppStore.getState().formData || {}
@@ -55,7 +55,7 @@ export default function App() {
       })
     }
     ping()
-    const timer = setInterval(ping, 30000)
+    const timer = setInterval(ping, 90000) // 30s ping frozen backend ko beacon karta tha; 90s + analytics breaker
     return () => clearInterval(timer)
   }, [phase])
 

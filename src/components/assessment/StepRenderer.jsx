@@ -34,10 +34,23 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
   const isAnalyzingResume = isResumeStep && resumeAnalysis?.status === 'analyzing'
   // Next stays grey/disabled on the resume step until the upload has fully
   // completed; it turns active green the moment analysis completes.
+  const cachedResumeReady = (() => {
+    if (!isResumeStep) return false
+    try {
+      const state = useAppStore.getState()
+      if (!(state.resumeFile instanceof File)) return false
+      const cached = sessionStorage.getItem('craftureResumeReport')
+      if (!cached) return false
+      const parsed = JSON.parse(cached)
+      return Boolean((parsed?.analysis || parsed?.meta?.canonicalResume)
+        && (!parsed?.meta?.filename || parsed.meta.filename === state.resumeFile.name))
+    } catch { return false }
+  })()
   const isResumeReady =
     isResumeStep &&
-    resumeAnalysis?.status === 'completed' &&
-    Boolean(resumeAnalysis?.data?.canonicalResume || resumeAnalysis?.data?.analysis)
+    ((resumeAnalysis?.status === 'completed' &&
+      Boolean(resumeAnalysis?.data?.canonicalResume || resumeAnalysis?.data?.analysis))
+      || cachedResumeReady)
   const isNextDisabled = isResumeStep && !isResumeReady
 
   // One subtle pulse/shine when the upload completes, so the user notices

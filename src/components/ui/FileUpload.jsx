@@ -391,6 +391,41 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
   }
 
   const storeFile = useAppStore((s) => s.resumeFile)
+
+  // Refresh/go-back: file restored hai par analysis idle hai to pehle
+  // sessionStorage cache se rehydrate, cache na ho to deterministic
+  // parse dobara chalao (0 LLM) — Next grey atka nahi rahega.
+  const rehydrateTriedRef = useRef(false)
+  useEffect(() => {
+    if (rehydrateTriedRef.current) return
+    const state = useAppStore.getState()
+    const file = state.resumeFile instanceof File ? state.resumeFile : null
+    if (!file || state.resumeAnalysis?.status === 'completed' || state.resumeAnalysis?.status === 'analyzing') return
+    rehydrateTriedRef.current = true
+    try {
+      const cached = sessionStorage.getItem('craftureResumeReport')
+      if (cached) {
+        const parsed = JSON.parse(cached)
+        if ((parsed?.analysis || parsed?.meta?.canonicalResume)
+          && (!parsed?.meta?.filename || parsed.meta.filename === file.name)) {
+          setResumeAnalysis({
+            status: 'completed',
+            filename: file.name,
+            error: null,
+            data: {
+              analysis: parsed.analysis,
+              canonicalResume: parsed.meta?.canonicalResume,
+              marketContext: parsed.meta?.marketContext,
+            },
+          })
+          setUploadProgress(100)
+          return
+        }
+      }
+    } catch (_e) {}
+    startBackgroundAnalysis(file)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storeFile])
   const effectiveFile = value instanceof File ? value : (storeFile instanceof File ? storeFile : null)
   const hasFile = Boolean(effectiveFile || (value && typeof value === 'object' && value.name))
   const fileName = effectiveFile?.name || value?.name || ''

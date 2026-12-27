@@ -917,11 +917,19 @@ export async function getCandidateDossier(req, res) {
 
     // Bullet audit list with Jev triage statuses
     const rawAudit = dash.bulletAudit || ra.bulletAudit || []
-    const rawRewrites = ra.bulletRewrites || ra.tailoredBullets || []
+    // Pointer retention: admin FULL list se padhega, showcase teaser
+    // list se nahi (Alekya: showcase 9, full 28 — admin ko 25% dikhta tha).
+    const fullRewrites = ra.allBulletRewrites || ra.fullBulletRewrites
+      || aiReport.allBulletRewrites || aiReport.fullBulletRewrites || []
+    const rawRewrites = fullRewrites.length ? fullRewrites
+      : (ra.bulletRewrites || ra.tailoredBullets || [])
+    const auditSource = rawAudit.length ? rawAudit : rawRewrites
 
-    const bullets = rawAudit.map((b, idx) => {
+    const bullets = auditSource.map((b, idx) => {
       const matchedRewrite = rawRewrites.find(
-        (rw) => rw.bulletId === b.bulletId || rw.originalText === b.text
+        (rw) => (b.bulletId && rw.bulletId === b.bulletId)
+          || rw.originalText === (b.text || b.originalText)
+          || rw.original === (b.text || b.originalText || b.original)
       )
       return {
         bulletId: b.bulletId || `bullet_${idx + 1}`,
@@ -930,7 +938,9 @@ export async function getCandidateDossier(req, res) {
         originalText: b.text || b.originalText || '',
         status: b.status || (b.issues?.length > 0 ? 'Fix' : 'Pass'), // Pass, Warn, Fix
         issue: b.issue || b.diagnosis || (b.issues && b.issues[0]?.message) || null,
-        proposedRewrite: matchedRewrite?.rewrite || matchedRewrite?.suggestedRewrite || b.proposedRewrite || null,
+        proposedRewrite: matchedRewrite?.proposedRewrite || matchedRewrite?.rewrittenText
+          || matchedRewrite?.rewrite || matchedRewrite?.suggestedRewrite
+          || b.proposedRewrite || b.rewrite || b.rewritten || null,
         whyItMatters: b.whyItMatters || matchedRewrite?.whyItMatters || null,
         anatomy: b.anatomy || b.tags || b.signals || null,
         isOverriddenByAdmin: Boolean(matchedRewrite?.isOverriddenByAdmin),
@@ -1446,13 +1456,13 @@ export async function toggleLeadUnlock(req, res) {
     // gate as deliver. Locking again is always allowed.
     if (nextUnlocked && !user.reportUnlocked) {
       const decision = evaluateShipGateForDeliver(user, req.body || {})
-      if (!decision.allowed) {
+      if (decision.warning) {
+        // Gate sirf admin flag hai (Aditya 27 Dec raat): unlock rukega nahi.
         void recordError({
-          step: 'deliver', code: 'SHIP_GATE_BLOCKED', userId: user._id,
-          message: 'Ship gate blocked unlock (409)',
+          step: 'deliver', code: 'SHIP_GATE_WARNING', userId: user._id,
+          message: 'Ship gate warning on unlock (flag only, not blocked)',
           meta: { via: 'unlock', reasons: decision.shipGate?.reasons || [] },
         })
-        return res.status(decision.status).json(decision.body)
       }
       if (decision.override) stampShipGateOverride(user, decision.shipGate)
     }
@@ -1493,13 +1503,13 @@ export async function deliverFullReport(req, res) {
     // prep or unlock) unless admin explicitly overrides; override is
     // stamped on the user before anything is sent.
     const gateDecision = evaluateShipGateForDeliver(user, req.body || {})
-    if (!gateDecision.allowed) {
+    if (gateDecision.warning) {
+      // Gate sirf admin flag hai (Aditya 27 Dec raat): deliver rukega nahi.
       void recordError({
-        step: 'deliver', code: 'SHIP_GATE_BLOCKED', userId: user._id,
-        message: 'Ship gate blocked deliver (409)',
+        step: 'deliver', code: 'SHIP_GATE_WARNING', userId: user._id,
+        message: 'Ship gate warning on deliver (flag only, not blocked)',
         meta: { via: 'deliver', reasons: gateDecision.shipGate?.reasons || [] },
       })
-      return res.status(gateDecision.status).json(gateDecision.body)
     }
     if (gateDecision.override) stampShipGateOverride(user, gateDecision.shipGate)
 

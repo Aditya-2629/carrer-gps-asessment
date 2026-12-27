@@ -19,6 +19,10 @@ import { WarningCircle, ArrowLeft, FileText, LinkedinLogo, Compass, Check, Check
 import useAppStore, { PHASES } from '../../store/useAppStore'
 import { api, normalizeReportData } from '../../lib/api'
 import { navigateTo } from '../../lib/navigation'
+import {
+  readPersistedReportJobId, clearPersistedReportJobId, answersAlreadySaved,
+  progressForStage,
+} from '../../lib/reportJobRecovery.js'
 import brandLogo from '../../assets/images/crafture-logo.jpg'
 import CraftureAnimatedMascot from '../common/CraftureAnimatedMascot'
 import { AnimatedBeam, Confetti } from '../motion'
@@ -145,7 +149,9 @@ export default function AnalysisLoader() {
   const { userId, formData, setReportData, setPhase, setCurrentStep } = useAppStore()
   const [errorMessage, setErrorMessage] = useState(null)
   const [jobStarted, setJobStarted] = useState(false)
-  const [agentStates, setAgentStates] = useState({ resume: 'working', linkedin: 'working', overall: 'working' })
+  const [agentStates, setAgentStates] = useState({ resume: 'idle', linkedin: 'idle', overall: 'idle' })
+  // Sach wala progress: sirf real stage events se, time se kabhi nahi.
+  const [stageProgress, setStageProgress] = useState({ percent: 5, text: 'Starting your report…' })
   const [agentLogs, setAgentLogs] = useState({
     resume: 'Parsing structure & auditing bullet points…',
     linkedin: 'Auditing profile visibility & public records…',
@@ -199,7 +205,17 @@ export default function AnalysisLoader() {
 
   const handleReport = (report) => {
     if (!report || redirectedRef.current) return
+    // Normalize PEHLE, redirectedRef baad mein: pehle normalize throw
+    // kare to loader report haath mein hote hue bhi hamesha ke liye
+    // brick ho jata tha (har poll/stream early-return).
+    let normalized
+    try {
+      normalized = normalizeReportData(report)
+    } catch (_e) {
+      normalized = report
+    }
     redirectedRef.current = true
+    setStageProgress({ percent: 100, text: 'Your report is ready.' })
     if (userId) inflightJobByUser.delete(userId)
     setAgentStates({ resume: 'done', linkedin: 'done', overall: 'done' })
     setIsCompleteMorph(true)
@@ -211,7 +227,6 @@ export default function AnalysisLoader() {
         origin: { y: 0.6 },
       })
     }
-    const normalized = normalizeReportData(report)
     setTimeout(() => {
       setReportData(normalized)
       setPhase(PHASES.REPORT)
@@ -275,6 +290,10 @@ export default function AnalysisLoader() {
       }
     }
 
+    setStageProgress((prev) => {
+      const next = progressForStage(stage, prev.percent)
+      return { percent: next.percent, text: next.text || prev.text }
+    })
     if (stage === 'report_ready' && event.report) {
       handleReport(event.report)
     }
@@ -284,11 +303,10 @@ export default function AnalysisLoader() {
   }
 
   // ── Start job + subscribe ──────────────────────────────────────────────────
-  // Refresh-safe (27 Dec live bug): only a refresh happened, answers are
-  // saved. Same answers return the existing job from the backend; a job
-  // orphaned by a deploy restart is re-queued. Polling is the reliable
-  // path; the live stream uses fetch so the session token travels in a
-  // header (EventSource cannot send headers and always got 401).
+  // Refresh-safe (22:40 fix): persisted jobId pehle poll/stream, phir
+  // resume-first POST (answers saved hon to save-answers re-upload
+  // bilkul nahi), phir hi full start. Poll error counter + getReport
+  // fallback + SSE reconnect — ek rasta band ho to dusra report layega.
   useEffect(() => {
     if (!userId || window.location.search.includes('preview=true') || window.location.search.includes('mock=true')) return
 
@@ -296,8 +314,14 @@ export default function AnalysisLoader() {
     let resumeTimer = null
     let active = true
     let currentJobId = null
+    let pollErrors = 0
+    let failed = false
     const seenEvents = new Set()
     const abort = new AbortController()
+
+    const stopSelfHeal = () => {
+      if (resumeTimer) { clearInterval(resumeTimer); resumeTimer = null }
+    }
 
     const applyJob = (job) => {
       for (const ev of job.events || []) {
@@ -307,40 +331,69 @@ export default function AnalysisLoader() {
         applyEvent(ev)
       }
       if (job.status === 'done' && job.aiReport) { handleReport(job.aiReport); return true }
+      if (job.status === 'done' && !job.aiReport) {
+        // Done hai par report payload nahi aaya — getReport fallback.
+        fallbackGetReport()
+        return false
+      }
       if (job.status === 'failed') {
+        failed = true
+        stopSelfHeal()
         setErrorMessage(job.error || 'Generation failed.')
         return true
       }
       return false
     }
 
+    const fallbackGetReport = async () => {
+      try {
+        const report = await api.getReport({ userId })
+        if (active && report && !redirectedRef.current) handleReport(report)
+      } catch (_e) { /* polling continues */ }
+    }
+
     const pollOnce = async () => {
-      if (!active || redirectedRef.current || !currentJobId) return
+      if (!active || redirectedRef.current || failed || !currentJobId) return
       try {
         const job = await api.getReportJob(currentJobId)
+        pollErrors = 0
         if (active && !redirectedRef.current) applyJob(job)
-      } catch (_e) { /* keep polling */ }
+      } catch (err) {
+        pollErrors += 1
+        const status = err?.response?.status || err?.status || 0
+        if (status === 404 || status === 403) {
+          // Persisted job gaya (TTL/ownership) — purana id saaf, fresh begin.
+          clearPersistedReportJobId(userId)
+          currentJobId = null
+          begin(true).catch(() => {})
+          return
+        }
+        // Lagatar poll fail = backend down/frozen ho sakta hai; report
+        // phir bhi getReport se aa sakta hai, aur SSE reconnect hoga.
+        if (pollErrors === 4 || pollErrors % 12 === 0) fallbackGetReport()
+      }
     }
 
     const startPolling = (jobId) => {
       if (jobId) currentJobId = jobId
-      if (pollTimer) return
+      if (pollTimer) { pollOnce(); return }
       pollTimer = setInterval(pollOnce, 2500)
       pollOnce()
     }
 
-    const streamEvents = async (jobId) => {
+    const streamEvents = async (jobId, attempt = 0) => {
+      if (!active || redirectedRef.current || failed) return
       try {
         const token = useAppStore.getState().sessionToken || localStorage.getItem('crafture_session_token') || ''
         const res = await fetch(`${API_BASE}/report-jobs/${jobId}/stream`, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
           signal: abort.signal,
         })
-        if (!res.ok || !res.body) return
+        if (!res.ok || !res.body) throw new Error(`stream ${res.status}`)
         const reader = res.body.getReader()
         const decoder = new TextDecoder()
         let buffer = ''
-        while (active && !redirectedRef.current) {
+        while (active && !redirectedRef.current && !failed) {
           const { done, value } = await reader.read()
           if (done) break
           buffer += decoder.decode(value, { stream: true })
@@ -351,18 +404,64 @@ export default function AnalysisLoader() {
             if (!line) continue
             try {
               const event = JSON.parse(line.slice(6))
+              // Payload-less report_ready terminal nahi hai — turant poll.
+              if (event.stage === 'report_ready' && !event.report) { pollOnce(); continue }
               const key = `${event.at}|${event.stage}|${event.agent || ''}|${event.message || ''}`
               if (!seenEvents.has(key)) { seenEvents.add(key); applyEvent(event) }
+              if (event.stage === 'job_failed') { failed = true; stopSelfHeal() }
             } catch (_e) { /* malformed frame */ }
           }
         }
-      } catch (_e) { /* polling continues */ }
+      } catch (_e) { /* reconnect below; polling continues */ }
+      // SSE reconnect backoff ke saath, jab tak report/error na aaye.
+      if (active && !redirectedRef.current && !failed && currentJobId === jobId && attempt < 12) {
+        const delay = Math.min(15000, 2000 * (attempt + 1))
+        setTimeout(() => { if (active) streamEvents(jobId, attempt + 1) }, delay)
+        pollOnce()
+      }
     }
 
-    const begin = async () => {
-      // Backend dedupe: same answers return the running/done job, changed
-      // answers start a fresh one. A refresh therefore resumes, never refills.
+    const attachJob = (jobId) => {
+      if (!jobId || !active || redirectedRef.current) return
+      setJobStarted(true)
+      startPolling(jobId)
+      streamEvents(jobId)
+    }
 
+    const startSelfHeal = () => {
+      if (resumeTimer) return
+      resumeTimer = setInterval(async () => {
+        if (!active || redirectedRef.current || failed) { stopSelfHeal(); return }
+        try {
+          const r = await api.resumeReportJob({ userId, formData })
+          if (r.done) { pollOnce(); fallbackGetReport(); return }
+          if (r.jobId && r.jobId !== currentJobId) {
+            currentJobId = r.jobId
+            pollOnce()
+            streamEvents(r.jobId)
+          }
+        } catch (_e) { /* next tick retries */ }
+      }, 45000)
+    }
+
+    const begin = async (forceFresh = false) => {
+      // 1) Persisted job (refresh / tab close-reopen): poll/stream pehle,
+      //    koi POST nahi, koi save-answers nahi, zero naya job.
+      const persistedJobId = forceFresh ? null : readPersistedReportJobId(userId)
+      if (persistedJobId) {
+        attachJob(persistedJobId)
+        startSelfHeal()
+        return
+      }
+      // 2) Answers pehle save ho chuke hain: resume-first, re-upload nahi.
+      if (!forceFresh && answersAlreadySaved(userId, formData)) {
+        const r = await api.resumeReportJob({ userId, formData })
+        attachJob(r.jobId)
+        if (r.done) { pollOnce(); fallbackGetReport() }
+        startSelfHeal()
+        return
+      }
+      // 3) Full start (save-answers retry api ke andar hai).
       let jobPromise = inflightJobByUser.get(userId)
       if (!jobPromise) {
         jobPromise = api.startReportJob({ userId, formData }).catch((err) => {
@@ -371,35 +470,47 @@ export default function AnalysisLoader() {
         })
         inflightJobByUser.set(userId, jobPromise)
       }
-      const { jobId } = await jobPromise
-      if (!active || redirectedRef.current) return
-      setJobStarted(true)
-      startPolling(jobId)
-      streamEvents(jobId)
-
-      // Self-heal: if a deploy restart orphans the job while this screen is
-      // open, re-asking with the same answers re-queues it. No refill, no
-      // second run when it is already running or done.
-      resumeTimer = setInterval(async () => {
-        if (!active || redirectedRef.current) return
-        try {
-          const r = await api.resumeReportJob({ userId, formData })
-          if (r.jobId && r.jobId !== currentJobId) { currentJobId = r.jobId; pollOnce() }
-        } catch (_e) { /* next tick retries */ }
-      }, 45000)
+      const { jobId, done } = await jobPromise
+      attachJob(jobId)
+      if (done) { pollOnce(); fallbackGetReport() }
+      startSelfHeal()
     }
 
-    begin().catch((err) => {
-      if (active && !redirectedRef.current) {
+    // Begin transient failure par backoff retry; error screen sirf
+    // retry exhaust hone par. Beech mein getReport bhi try hota hai —
+    // completed report 502 ki wajah se kabhi gayab nahi hoga.
+    const beginWithRetry = async (attempt = 0) => {
+      try {
+        await begin()
+      } catch (err) {
+        if (!active || redirectedRef.current) return
+        await fallbackGetReport()
+        if (redirectedRef.current) return
+        if (attempt < 3) {
+          setStageProgress((prev) => ({ ...prev, text: 'Connection is slow. Trying again…' }))
+          setTimeout(() => { if (active) beginWithRetry(attempt + 1) }, [3000, 8000, 15000][attempt])
+          return
+        }
+        failed = true
+        stopSelfHeal()
         setErrorMessage(err?.message || 'Failed to start report generation.')
       }
-    })
+    }
+
+    const onVisible = () => { if (!document.hidden) pollOnce() }
+    const onOnline = () => pollOnce()
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('online', onOnline)
+
+    beginWithRetry()
 
     return () => {
       active = false
       abort.abort()
       if (pollTimer) clearInterval(pollTimer)
-      if (resumeTimer) clearInterval(resumeTimer)
+      stopSelfHeal()
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('online', onOnline)
       sourceRef.current?.close()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -449,13 +560,10 @@ export default function AnalysisLoader() {
     )
   }
 
-  const agentScore = (
-    (agentStates.resume === 'done' ? 35 : agentStates.resume === 'working' ? 20 : 0) +
-    (agentStates.linkedin === 'done' ? 35 : agentStates.linkedin === 'working' ? 20 : 0) +
-    (agentStates.overall === 'done' ? 25 : agentStates.overall === 'working' ? 15 : 0)
-  )
-  const timeBonus = Math.min(25, Math.floor(elapsedSecs * 0.8))
-  const displayProgress = isCompleteMorph ? 100 : Math.min(95, Math.max(8, agentScore + timeBonus))
+  // Sach wala percent: sirf real stage event se (stageProgress).
+  // Fake time math (80% plateau / 95% cap) hata diya — percent jo
+  // dikhe woh real stage hai, 100 sirf report ready par.
+  const displayProgress = isCompleteMorph ? 100 : Math.min(95, stageProgress.percent)
   const mascotPose = isCompleteMorph
     ? 'thumbsup'
     : displayProgress >= 65
@@ -469,14 +577,14 @@ export default function AnalysisLoader() {
 
   const isResumeDone = agentStates.resume === 'done' || isCompleteMorph
   const isLinkedinDone = agentStates.linkedin === 'done' || isCompleteMorph
-  const resumeProgress = isResumeDone ? 100 : Math.min(94, Math.max(15, 20 + Math.floor(elapsedSecs * 3.8)))
-  const linkedinProgress = isLinkedinDone ? 100 : Math.min(94, Math.max(12, 16 + Math.floor(elapsedSecs * 3.4)))
+  const resumeProgress = isResumeDone ? 100 : agentStates.resume === 'working' ? Math.min(90, displayProgress) : 5
+  const linkedinProgress = isLinkedinDone ? 100 : agentStates.linkedin === 'working' ? Math.min(90, displayProgress) : 5
 
   const latestMsg = liveMessages[liveMessages.length - 1]
   const activeNode = AGENT_NODES.find((n) => agentStates[n.id] === 'working') || AGENT_NODES[AGENT_NODES.length - 1]
   const activeStageSubtext = isCompleteMorph
-    ? 'Report Ready — launching your Career GPS dashboard'
-    : agentLogs[activeNode.id] || activeNode.hint
+    ? 'Your report is ready.'
+    : stageProgress.text || activeNode.hint
   const InsightIcon = currentInsight.icon
 
   return (

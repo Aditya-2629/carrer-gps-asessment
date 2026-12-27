@@ -828,7 +828,12 @@ function ReportDashboardContent({ sharedReportId = null }) {
     window.location.pathname.toLowerCase() === '/report-preview'
   )
 
-  const [isRecovering, setIsRecovering] = useState(Boolean(sharedReportId))
+  // Recovery race fix: report store mein nahi hai aur userId/email hai
+  // to pehle frame se recovering — warna Case 2 loader recovery ke
+  // beech mein POST karke duplicate generation trigger kar deta tha.
+  const [isRecovering, setIsRecovering] = useState(
+    Boolean(sharedReportId) || (!storeReportData && Boolean(userId || email))
+  )
   const [sharedReportError, setSharedReportError] = useState(false)
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false)
   const [teaserConfig, setTeaserConfig] = useState({
@@ -939,9 +944,9 @@ function ReportDashboardContent({ sharedReportId = null }) {
   }, [sharedReportId, userId, storeReportData?.userId, storeReportData?._id])
 
   useEffect(() => {
-    if (sharedReportId || storeReportData || isMockPreview) return
+    if (sharedReportId || storeReportData || isMockPreview) { setIsRecovering(false); return }
     if (hasAttemptedRecovery.current) return
-    if (!userId && !email) return
+    if (!userId && !email) { setIsRecovering(false); return }
 
     hasAttemptedRecovery.current = true
     let isMounted = true
@@ -1084,7 +1089,9 @@ function ReportDashboardContent({ sharedReportId = null }) {
   // Case 2: Assessment completed + verified, but report generation pending
   const hasResumeData = Boolean(storeResumeAnalysis?.data || storeResumeAnalysis?.status === 'completed')
   const hasAssessmentData = Boolean(formData && Object.keys(formData).length > 0)
-  if (!storeReportData && !isMockPreview && userId && (hasAssessmentData || hasResumeData || email)) {
+  // Shared route / shared error par loader kabhi nahi: galat /report/:id
+  // logged-in candidate ko regeneration path par dhakel deta tha.
+  if (!sharedReportId && !sharedReportError && !storeReportData && !isMockPreview && userId && (hasAssessmentData || hasResumeData || email)) {
     return <AnalysisLoader />
   }
 

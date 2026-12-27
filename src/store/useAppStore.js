@@ -397,6 +397,31 @@ if (typeof window !== 'undefined') {
       window.__uploadedResumeFile = storedFile
       useAppStore.setState({ resumeFile: storedFile })
     }
+    // Go-back/refresh Next fix: parsed result sessionStorage cache mein
+    // hai, filename match par resumeAnalysis rehydrate karo — warna
+    // file uploaded dikhta tha aur Next hamesha grey rehta tha.
+    try {
+      const cached = sessionStorage.getItem('craftureResumeReport')
+      if (cached && useAppStore.getState().resumeAnalysis?.status !== 'completed') {
+        const parsed = JSON.parse(cached)
+        const cachedName = parsed?.meta?.filename || ''
+        const fileName = storedFile?.name || useAppStore.getState().resumeFile?.name || ''
+        if ((parsed?.analysis || parsed?.meta?.canonicalResume) && (!fileName || !cachedName || cachedName === fileName)) {
+          useAppStore.setState({
+            resumeAnalysis: {
+              status: 'completed',
+              filename: cachedName || fileName,
+              error: null,
+              data: {
+                analysis: parsed.analysis,
+                canonicalResume: parsed.meta?.canonicalResume,
+                marketContext: parsed.meta?.marketContext,
+              },
+            },
+          })
+        }
+      }
+    } catch (_e) {}
   }).catch(() => {})
 }
 

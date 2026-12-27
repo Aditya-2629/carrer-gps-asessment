@@ -35,7 +35,7 @@ import { llmGateway } from '../ai/gateway/llmGateway.js'
 import { costTracker } from '../utils/costTracker.js'
 import { analyzeTimeline } from '../agents/resume/signals/timelineAnalyzer.js'
 import { isR2Configured, uploadToR2 } from '../services/r2StorageService.js'
-import { redactReportForTeaser } from '../utils/teaserRedactor.js'
+import { redactReportAsync } from '../utils/redactReportAsync.js'
 import { validateAnswersInput, validateResumeFile } from '../services/wireupGuards.js'
 import { recordError } from '../services/errorTracking.js'
 import { PRECISION } from '../ai/promptPrecision.js'
@@ -554,6 +554,8 @@ export const saveAnswers = async (req, res) => {
     } else if (user.resumeJson) {
       try {
         console.log('[AssessmentController] Running fresh LinkedIn synthesis with parsed resumeContext...')
+        const _liSynthAt = Date.now()
+        console.log('[AssessmentController] stage=linkedin_synthesis start')
         const targetRole = answers.targetRole || answers.role || user.resumeJson?.candidate?.targetRole || user.resumeJson?.targetRole || 'Professional'
         const coreSkills = Array.isArray(user.resumeJson?.skills)
           ? user.resumeJson.skills.map((s) => (typeof s === 'string' ? s : s?.name || '')).filter(Boolean)
@@ -582,6 +584,7 @@ export const saveAnswers = async (req, res) => {
           runLlm: true,
         })
 
+        console.log(`[AssessmentController] stage=linkedin_synthesis end ms=${Date.now() - _liSynthAt}`)
         if (freshLinkedInEval && freshLinkedInEval.dataAvailable && !freshLinkedInEval.inferredFromResume) {
           freshLinkedInEval.url = extractedLinkedinUrl
           user.linkedin_agent = freshLinkedInEval
@@ -754,7 +757,7 @@ export const generateReport = async (req, res) => {
         linkedinActivityData: user?.linkedinActivityData || aiReport?.linkedin_activity_data || null,
         linkedinActivitySignals: user?.linkedinActivitySignals || aiReport?.linkedin_activity_signals || null,
       }
-      const responsePayload = redactReportForTeaser(rawPayload, {
+      const responsePayload = await redactReportAsync(rawPayload, {
         teaserModeEnabled: settings ? Boolean(settings.teaserModeEnabled) : true, // fail-closed
         reportUnlocked: Boolean(user?.reportUnlocked),
       })
@@ -825,7 +828,7 @@ export const generateReportStream = async (req, res) => {
     })
 
     sendProgress(100, 'Assessment complete! Rendering dashboard...')
-    const streamedReport = redactReportForTeaser({
+    const streamedReport = await redactReportAsync({
       ...aiReport,
       linkedinActivityData: user?.linkedinActivityData || aiReport?.linkedin_activity_data || null,
       linkedinActivitySignals: user?.linkedinActivitySignals || aiReport?.linkedin_activity_signals || null,
@@ -1145,7 +1148,7 @@ export const getReport = async (req, res) => {
     const settings = await getGlobalSettings().catch(() => ({ teaserModeEnabled: true })) // fail-closed: settings fail = teaser ON
     const teaserModeEnabled = Boolean(settings.teaserModeEnabled)
     const reportUnlocked = Boolean(user.reportUnlocked)
-    const safeReport = redactReportForTeaser(user.aiReport, { teaserModeEnabled, reportUnlocked })
+    const safeReport = await redactReportAsync(user.aiReport, { teaserModeEnabled, reportUnlocked })
     return res.status(200).json({
       ...safeReport,
       teaserModeEnabled,
@@ -1259,7 +1262,7 @@ export const getPublicReportById = async (req, res) => {
       ctaButtonLabel: settings.ctaButtonLabel || 'Book Free 1:1 Strategy Call',
     }
 
-    const safeAssessment = redactReportForTeaser(assessment, {
+    const safeAssessment = await redactReportAsync(assessment, {
       teaserModeEnabled: teaserSettings.teaserModeEnabled,
       reportUnlocked,
     })
@@ -1323,7 +1326,7 @@ export const getPublicReportPdfById = async (req, res) => {
       `[PDF-TEASER-CHECK] assessmentId=${id} teaserModeEnabled=${teaserModeEnabled} reportUnlocked=${reportUnlocked} isLocked=${isLocked}`
     )
 
-    const safeAssessment = redactReportForTeaser(assessment, {
+    const safeAssessment = await redactReportAsync(assessment, {
       teaserModeEnabled,
       reportUnlocked,
     })

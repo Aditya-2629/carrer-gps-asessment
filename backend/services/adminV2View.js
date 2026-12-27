@@ -73,21 +73,23 @@ export function extractNeedsAdminReview(aiReport = {}) {
 }
 
 /**
- * Deliver/unlock decision. Blocked gate + anything heading to the
- * candidate = 409 unless the admin explicitly overrides, which the
- * caller must stamp via stampShipGateOverride before delivering.
+ * Deliver/unlock decision — Aditya final direction 27 Dec 2026 raat:
+ * report poori bane, yahi priority hai. Quality/ship gate candidate
+ * report KABHI nahi rokega, sirf admin flag/warning banega. Gate
+ * blocked ho tab bhi deliver/unlock allowed hai; caller warning ko
+ * admin flag ke roop mein record karta hai.
  */
 export function evaluateShipGateForDeliver(user, body = {}) {
   const gate = extractShipGate(user?.aiReport || {})
-  if (!gate?.blocked) return { allowed: true, override: false, shipGate: gate }
-  if (body?.overrideShipGate === true) return { allowed: true, override: true, shipGate: gate }
+  if (!gate?.blocked) return { allowed: true, override: false, shipGate: gate, warning: null }
   return {
-    allowed: false, override: false, shipGate: gate, status: 409,
-    body: {
-      success: false,
-      message: 'Ship gate blocked: do not send resume/prep/report to this candidate until each reason is fixed or explicitly overridden (overrideShipGate: true).',
-      shipGate: gate,
+    allowed: true,
+    override: body?.overrideShipGate === true,
+    shipGate: gate,
+    warning: {
+      kind: 'ship_gate_warning',
       reasons: gate.reasons,
+      action: 'Quality/ship gate ne issue flag kiya hai, par report candidate ko jayegi — gate sirf admin flag hai, block nahi.',
     },
   }
 }

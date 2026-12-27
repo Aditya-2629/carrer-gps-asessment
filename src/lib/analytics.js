@@ -6,6 +6,11 @@ const ATTRIBUTION_KEY = 'crafture_attribution'
 const VISITOR_ID_KEY = 'crafture_visitor_id'
 
 const _sentFunnelEvents = new Set()
+// Circuit breaker (22:40 fix): backend down/frozen ho to analytics
+// beacon har 30s usi ko nahi marega. Failure par 5 min suppress.
+// Analytics kabhi flow block nahi karta — fire-and-forget hi rahega.
+let _analyticsSuppressedUntil = 0
+export function __analyticsSuppressedForTest() { return Date.now() < _analyticsSuppressedUntil }
 
 export function trackFunnelEvent(eventName, props = {}) {
   if (typeof window === 'undefined' || !eventName) return
@@ -88,6 +93,7 @@ function getClientDevice() {
  */
 export function trackAnalytics({ currentPhase, currentStep, currentStepName, currentStepLabel, abandonedDraft, userId } = {}) {
   if (typeof window === 'undefined') return
+  if (Date.now() < _analyticsSuppressedUntil) return
   try {
     const attribution = getAttribution()
     const payload = {
@@ -138,18 +144,19 @@ export function trackAnalytics({ currentPhase, currentStep, currentStepName, cur
     const body = JSON.stringify(payload)
     const url = `${API_BASE}/analytics/track`
 
-    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
-      const blob = new Blob([body], { type: 'text/plain;charset=UTF-8' })
-      const sent = navigator.sendBeacon(url, blob)
-      if (sent) return
-    }
-
+    // sendBeacon failure ka pata nahi deta, isiliye fetch path use karo
+    // taaki circuit breaker failure dekh sake. keepalive tab-close par
+    // bhi bhej deta hai. Kabhi await nahi hota — flow block nahi.
     fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body,
       keepalive: true,
-    }).catch(() => {})
+    }).then((res) => {
+      if (!res.ok) _analyticsSuppressedUntil = Date.now() + 5 * 60 * 1000
+    }).catch(() => {
+      _analyticsSuppressedUntil = Date.now() + 5 * 60 * 1000
+    })
   } catch {
     // Non-blocking analytics must never throw
   }
