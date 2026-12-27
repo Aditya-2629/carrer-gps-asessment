@@ -10,7 +10,21 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { renderPrepDesignPdf } from './prepDesignAdapter.js'
+import { fileURLToPath } from 'node:url'
+import { Worker } from 'node:worker_threads'
+import { pdfRenderLimiter } from '../utils/renderCareerReportPdf.js'
+
+const PREP_DESIGN_WORKER_PATH = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  'prepDesignPdfWorker.js',
+)
+// buildPrepPdf tries up to 11 layout combos; healthy renders take seconds
+// to tens of seconds on a small instance. Past this cap it is a spin, not
+// a render — terminate the worker, never the API.
+const PREP_DESIGN_TIMEOUT_MS = (() => {
+  const raw = Number.parseInt(String(process.env.PREP_PDF_TIMEOUT_MS ?? ''), 10)
+  return Number.isFinite(raw) ? Math.min(180000, Math.max(10000, raw)) : 90000
+})()
 
 const arr = (v) => (Array.isArray(v) ? v : [])
 const numOrNull = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
@@ -100,17 +114,71 @@ export function resolvePrepSource(user) {
 }
 
 /** renderPrepDesignPdf writes to a path; render to a private temp file,
- *  read the buffer, always clean up. Admin-only callers. */
+ *  read the buffer, always clean up. Admin-only callers.
+ *  Worker thread + hard timeout (27 Dec 2026 second freeze): the pdfkit
+ *  design render used to run synchronously on the main thread, so one
+ *  pathological prep document froze the whole backend — /health/live
+ *  dead, admin skeleton, zero error logs. In a worker the parent
+ *  hard-terminates on timeout and the API stays up; callers already treat
+ *  a prep-PDF failure as non-fatal (deliver) or a 500 (admin preview). */
+function runPrepDesignWorker(designData, outPath) {
+  return new Promise((resolve, reject) => {
+    const startedAt = Date.now()
+    console.log('[PrepDesignPdfRender] start (worker thread)')
+    let worker
+    try {
+      worker = new Worker(PREP_DESIGN_WORKER_PATH, {
+        workerData: { designData, outPath },
+        resourceLimits: { maxOldGenerationSizeMb: 256 },
+      })
+    } catch (err) {
+      reject(err)
+      return
+    }
+    let settled = false
+    const finish = (fn, value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      void worker.terminate().catch(() => {})
+      fn(value)
+    }
+    const timer = setTimeout(() => {
+      console.error(
+        `[PrepDesignPdfRender] TIMEOUT after ${PREP_DESIGN_TIMEOUT_MS}ms — worker terminated, API unaffected`,
+      )
+      finish(reject, new Error(`Prep design PDF render timed out after ${PREP_DESIGN_TIMEOUT_MS}ms`))
+    }, PREP_DESIGN_TIMEOUT_MS)
+    if (typeof timer.unref === 'function') timer.unref()
+    worker.once('message', (msg) => {
+      if (msg?.ok) {
+        console.log(`[PrepDesignPdfRender] done in ${Date.now() - startedAt}ms`)
+        finish(resolve, msg)
+      } else {
+        finish(reject, new Error(msg?.error || 'Prep design PDF render failed in worker'))
+      }
+    })
+    worker.once('error', (err) => finish(reject, err))
+    worker.once('exit', (code) => {
+      if (!settled && code !== 0) {
+        finish(reject, new Error(`Prep design PDF worker exited with code ${code}`))
+      }
+    })
+  })
+}
+
 export async function renderPrepDesignPdfBuffer(designData) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crafture-prep-'))
-  const outPath = path.join(dir, 'prep.pdf')
-  try {
-    const result = await renderPrepDesignPdf(designData, outPath)
-    const buffer = fs.readFileSync(outPath)
-    return { buffer, pages: result?.pages ?? null, validation: result?.validation ?? null }
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true })
-  }
+  return pdfRenderLimiter.run(async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crafture-prep-'))
+    const outPath = path.join(dir, 'prep.pdf')
+    try {
+      const result = await runPrepDesignWorker(designData, outPath)
+      const buffer = fs.readFileSync(outPath)
+      return { buffer, pages: result?.pages ?? null, validation: result?.validation ?? null }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
 }
 
 /**
