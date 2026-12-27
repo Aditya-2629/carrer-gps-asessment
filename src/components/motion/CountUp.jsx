@@ -15,6 +15,10 @@ export default function CountUp({
   const [value, setValue] = useState(from)
 
   useEffect(() => {
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setValue(Number(to) || 0)
+      return
+    }
     if (!isInView) return
 
     let startTime = null
@@ -55,7 +59,7 @@ export default function CountUp({
       : Math.round(value).toLocaleString()
 
   return (
-    <span ref={ref} className={`tabular-nums font-mono ${className}`}>
+    <span ref={ref} className={`tabular-nums font-mono ${className}`} aria-label={`${prefix}${Number(to) || 0}${suffix}`}>
       {prefix}
       {formatted}
       {suffix}

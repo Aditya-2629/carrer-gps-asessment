@@ -30,9 +30,9 @@ const inflightJobByUser = new Map()
 
 // ── Agent pipeline model ─────────────────────────────────────────────────────
 const AGENT_NODES = [
-  { id: 'resume', shortLabel: 'Resume & ATS', label: '1. Resume & ATS', hint: 'Auditing 100+ resume parameters…', icon: FileText },
-  { id: 'linkedin', shortLabel: 'LinkedIn & JDs', label: '2. LinkedIn & Market JDs', hint: 'Comparing against 90+ live market JDs…', icon: LinkedinLogo },
-  { id: 'overall', shortLabel: 'GPS Synthesis', label: '3. Career GPS Synthesis', hint: 'Building 30/60/90 roadmap…', icon: Compass },
+  { id: 'resume', shortLabel: 'Your resume', label: '1. Reading your resume', hint: 'We check 90+ things in your resume.', icon: FileText },
+  { id: 'linkedin', shortLabel: 'LinkedIn and job posts', label: '2. Checking LinkedIn and real job posts', hint: 'We compare your resume with 35 to 50 real job posts for your type of job.', icon: LinkedinLogo },
+  { id: 'overall', shortLabel: 'Your plan', label: '3. Making your plan', hint: 'We write what is wrong, why, and what to do first.', icon: Compass },
 ]
 
 const RESUME_CHECKS = [
@@ -52,28 +52,28 @@ const LINKEDIN_CHECKS = [
 const CAREER_INSIGHTS = [
   {
     icon: ChartBar,
-    stat: 'Quantified Impact',
-    text: 'Top 10% engineering resumes quantify outcomes on >= 65% of bullets, doubling recruiter callback rates.',
+    stat: 'Numbers help',
+    text: 'A resume with numbers is easy to trust. Example: I saved my team 10 hours every week.',
   },
   {
     icon: Clock,
-    stat: '7.4s Recruiter Scan',
-    text: 'Recruiters spend 7.4s on initial resume scans — clear positioning and hard metrics win the first glance.',
+    stat: 'Recruiters read fast',
+    text: 'A recruiter looks at a resume for a very short time. Your best work must come first.',
   },
   {
     icon: MagnifyingGlass,
-    stat: 'Market JD Alignment',
-    text: 'Benchmarking bullets against live Market JDs surfaces the exact missing keywords ATS filters look for.',
+    stat: 'Job posts tell us the words',
+    text: 'We read real job posts. Then we find the words your resume is missing.',
   },
   {
     icon: Target,
-    stat: 'LinkedIn SEO',
-    text: 'Profiles with 5+ target role keywords in headlines and skills receive up to 3.8x more recruiter InMails.',
+    stat: 'LinkedIn search',
+    text: 'Recruiters search LinkedIn with job words. Your headline must have those words.',
   },
   {
     icon: TrendUp,
-    stat: 'Executive Storytelling',
-    text: 'Bridging system architecture trade-offs with measurable business ROI accelerates final-round conversion.',
+    stat: 'Tell your story simply',
+    text: 'Say what you did, how you did it, and what got better. Keep it short.',
   },
 ]
 
@@ -374,7 +374,7 @@ export default function AnalysisLoader() {
         startPolling(jobId)
 
         // Subscribe via SSE
-        const token = useAppStore.getState().sessionToken || sessionStorage.getItem('crafture_session_token') || ''
+        const token = useAppStore.getState().sessionToken || localStorage.getItem('crafture_session_token') || ''
         const sseUrl = `${API_BASE}/report-jobs/${jobId}/stream${token ? `?token=${encodeURIComponent(token)}` : ''}`
         const source = new EventSource(sseUrl)
         sourceRef.current = source
@@ -631,9 +631,9 @@ export default function AnalysisLoader() {
                 <Target size={14} weight="bold" />
               </div>
               <div className="text-left">
-                <div className="text-[11px] font-bold leading-tight">90+ Real Market JDs</div>
+                <div className="text-[11px] font-bold leading-tight">35 to 50 real job posts</div>
                 <div className="text-[9px] font-mono opacity-70">
-                  {agentStates.overall === 'done' || isCompleteMorph ? '✓ Matched' : 'Comparing 90+ JDs...'}
+                  {agentStates.overall === 'done' || isCompleteMorph ? '✓ Matched' : 'Comparing with 35 to 50 real job posts...'}
                 </div>
               </div>
             </motion.div>
@@ -697,7 +697,7 @@ export default function AnalysisLoader() {
           {activeStageSubtext}
         </p>
 
-        {/* 2 Dedicated Animated Live-Check Inspection Cards: Resume & LinkedIn on 100+ Parameters */}
+        {/* Live-check cards: resume 90+ checks, LinkedIn 40+ checks */}
         <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4 text-left">
           {/* Card 1: Resume Agent */}
           <div className="bg-white/90 dark:bg-[#0B1711]/90 border border-slate-200 dark:border-[#163323] rounded-2xl p-3.5 shadow-xs flex flex-col justify-between">
@@ -713,12 +713,12 @@ export default function AnalysisLoader() {
                 </div>
                 <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 dark:bg-[#102419] text-[#15803D] dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-500/30">
                   <span className={`w-1.5 h-1.5 rounded-full bg-[#10B981] ${isResumeDone ? '' : 'animate-ping'}`} />
-                  {isResumeDone ? '100+ Verified' : '100+ Parameters'}
+                  {isResumeDone ? '90+ checks done' : '90+ checks'}
                 </span>
               </div>
 
               <div className="text-[11px] font-semibold text-slate-700 dark:text-emerald-100/90 mb-2">
-                Checking Resume on 100+ Parameters...
+                Checking 90+ things in your resume...
               </div>
 
               {/* Smooth Progress Bar */}
@@ -775,12 +775,12 @@ export default function AnalysisLoader() {
                 </div>
                 <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 dark:bg-[#102419] text-[#15803D] dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-500/30">
                   <span className={`w-1.5 h-1.5 rounded-full bg-[#10B981] ${isLinkedinDone ? '' : 'animate-ping'}`} />
-                  {isLinkedinDone ? '100+ Verified' : '100+ Parameters'}
+                  {isLinkedinDone ? '40+ checks done' : '40+ checks'}
                 </span>
               </div>
 
               <div className="text-[11px] font-semibold text-slate-700 dark:text-emerald-100/90 mb-2">
-                Checking LinkedIn on 100+ Parameters...
+                Checking 40+ things on your LinkedIn...
               </div>
 
               {/* Smooth Progress Bar */}

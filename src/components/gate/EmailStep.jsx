@@ -9,7 +9,9 @@ import useAppStore, { GATE_STEPS, showToast } from '../../store/useAppStore'
 import { api } from '../../lib/api'
 import { getFriendlyErrorMessage } from '../../lib/errorMessages'
 import { trackAnalytics } from '../../lib/analytics'
-import { BlurText, MagnetButton, ShimmerButton } from '../motion'
+import BlurText from '../motion/BlurText'
+import MagnetButton from '../motion/MagnetButton'
+import ShimmerButton from '../motion/ShimmerButton'
 
 const schema = z.object({
   email: z.string().email('Please enter a valid email address'),
@@ -60,10 +62,10 @@ export default function EmailStep() {
           className="text-2xl font-bold mb-1.5 text-[var(--text-primary)]"
           style={{ fontFamily: 'var(--font-head)' }}
         >
-          <BlurText text="Your Career GPS is ready!" delay={0.06} />
+          <BlurText text="Your free report is almost ready" delay={0.06} />
         </h2>
         <p className="text-[var(--text-secondary)] text-sm leading-relaxed" style={{ fontFamily: 'var(--font-body)' }}>
-          Enter your email to unlock your personalized AI analysis.
+          Give your email. We will send you a code. The code opens your report.
         </p>
       </div>
 
@@ -148,7 +150,7 @@ export default function EmailStep() {
                 </>
               ) : (
                 <>
-                  <span>Unlock Report</span>
+                  <span>Send me the code</span>
                   <ArrowRight size={16} weight="bold" />
                 </>
               )}

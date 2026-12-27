@@ -8,11 +8,11 @@ import { navigateTo } from '../../lib/navigation'
 import { getFriendlyErrorMessage } from '../../lib/errorMessages'
 import { trackAnalytics } from '../../lib/analytics'
 import { trackEvent, identifyCandidate } from '../../lib/posthog'
-import { ShimmerButton } from '../motion'
+import ShimmerButton from '../motion/ShimmerButton'
 
 const OTP_LENGTH = 6
 
-export default function OTPStep({ onPoseChange } = {}) {
+export default function OTPStep() {
   const { email, setGateStep, setUserId, setPhase, setReportData, setSessionToken } = useAppStore()
   const [otp, setOtp] = useState(Array(OTP_LENGTH).fill(''))
   const [isError, setIsError] = useState(false)
@@ -24,11 +24,6 @@ export default function OTPStep({ onPoseChange } = {}) {
   const [isCascadePaste, setIsCascadePaste] = useState(false)
   const [isVerifiedSuccess, setIsVerifiedSuccess] = useState(false)
   const inputsRef = useRef([])
-
-  useEffect(() => {
-    if (!onPoseChange) return
-    onPoseChange(isVerifiedSuccess ? 'thumbsup' : isError ? 'facepalm' : 'laptop')
-  }, [isVerifiedSuccess, isError, onPoseChange])
 
   useEffect(() => {
     trackAnalytics({ currentPhase: 'gate', currentStep: 'otp', abandonedDraft: { email } })
@@ -189,10 +184,10 @@ export default function OTPStep({ onPoseChange } = {}) {
           className="text-2xl font-bold mb-1 text-[#0F172A]"
           style={{ fontFamily: 'var(--font-head)' }}
         >
-          Check your inbox
+          Check your email
         </h2>
         <p className="text-slate-600 text-sm" style={{ fontFamily: 'var(--font-body)' }}>
-          Enter the 6-digit code sent to{' '}
+          We sent a 6-number code to{' '}
           <span className="text-[#15803D] font-semibold break-all">{email}</span>
         </p>
       </div>
@@ -356,7 +351,7 @@ export default function OTPStep({ onPoseChange } = {}) {
             </>
           ) : (
             <>
-              <span>Verify &amp; Unlock Report</span>
+              <span>Open my report</span>
               <ArrowRight size={16} weight="bold" />
             </>
           )}
