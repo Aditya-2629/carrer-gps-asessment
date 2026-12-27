@@ -5,6 +5,7 @@ import { sendOtpEmail } from '../utils/adminEmails.js'
 import { redactReportForTeaser } from '../utils/teaserRedactor.js'
 import { getGlobalSettings } from '../models/AppSettings.js'
 import { reserveOtpSend, releaseOtpSend } from '../utils/otpRateLimit.js'
+import { normalizeEmail, isRenamableOtpStub } from '../utils/otpStub.js'
 
 function tooManyOtpRequests(res, retryAfterSeconds) {
   const seconds = Math.max(1, retryAfterSeconds || 60)
@@ -18,13 +19,14 @@ function tooManyOtpRequests(res, retryAfterSeconds) {
 
 // Send OTP (First-time or re-test)
 export const sendOtp = async (req, res) => {
-  const { email } = req.body
+  const { email, previousEmail } = req.body
 
   if (!email) {
     return res.status(400).json({ success: false, message: 'Email address is required.' })
   }
 
-  const normalizedEmail = email.toLowerCase().trim()
+  const normalizedEmail = normalizeEmail(email)
+  const normalizedPreviousEmail = normalizeEmail(previousEmail)
   // Cooldown first, reserved synchronously: repeated clicks (or the same
   // email from many IPs) get a clear 429 instead of another email. Nothing
   // is reset or deleted until a send is actually allowed.
@@ -37,6 +39,21 @@ export const sendOtp = async (req, res) => {
     const otpExpiresAt = new Date(Date.now() + 10 * 60 * 1000)
 
     let user = await User.findOne({ email: normalizedEmail })
+    if (!user && normalizedPreviousEmail && normalizedPreviousEmail !== normalizedEmail) {
+      // Email change before verification (candidate typed a wrong email,
+      // went back and corrected it): rename the old OTP stub instead of
+      // creating a second record. Without this the wrong email stayed in
+      // admin as a separate zero-score "attempt" (27 Dec 2026). Only a
+      // stub with nothing candidate-owned in it may move — a verified
+      // user or a record with a report/resume/answers is never renamed
+      // on this unauthenticated endpoint, and an existing account under
+      // the new email is never merged or touched.
+      const previousUser = await User.findOne({ email: normalizedPreviousEmail })
+      if (isRenamableOtpStub(previousUser)) {
+        previousUser.email = normalizedEmail
+        user = previousUser
+      }
+    }
     if (user) {
       // OTP issue must NEVER destroy candidate state. This endpoint is
       // unauthenticated and is also used to re-verify an already verified

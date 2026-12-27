@@ -28,7 +28,8 @@ import {
   buildAttempts,
 } from '../services/adminV2View.js'
 import { recordError } from '../services/errorTracking.js'
-import { adminCacheGet, adminCacheSet, adminCacheInvalidate, adminCacheGetStale } from '../utils/adminCache.js'
+import { adminCacheGet, adminCacheSet, adminCacheInvalidate } from '../utils/adminCache.js'
+import { OTP_STUB_EXCLUSION } from '../utils/otpStub.js'
 
 /** Attempts (exact timestamps) for a set of raw user docs, keyed by id.
  *  One ReportJob query for the page; AgentRun fallback only for users
@@ -492,7 +493,6 @@ export function safeCalculateLeadMetrics(user) {
 // ─── GET /api/admin/leads ───────────────────────────────────────────────────
 
 export async function listLeads(req, res) {
-  let leadsCacheKey = null
   try {
     const page = Math.max(1, parseInt(req.query.page, 10) || 1)
     const limit = Math.min(100, Math.max(5, parseInt(req.query.limit, 10) || 20))
@@ -502,11 +502,19 @@ export async function listLeads(req, res) {
     // CRM fetches the same list; uncached, each call paid 2-3 sequential
     // Mongo round-trips (~330ms each, DB is far from the server). 15s
     // cache keyed by the exact query; lead mutations invalidate below.
-    leadsCacheKey = `leads:${page}:${limit}:${tier || ''}:${stage || ''}:${role || ''}:${q || ''}:${sort}`
+    const leadsCacheKey = `leads:${page}:${limit}:${tier || ''}:${stage || ''}:${role || ''}:${q || ''}:${sort}`
     const cachedLeads = adminCacheGet(leadsCacheKey, 15 * 1000)
     if (cachedLeads) return res.status(200).json(cachedLeads)
 
     const query = {}
+
+    // OTP stubs (unverified, no report, no resume — e.g. a wrong email
+    // the candidate corrected before verifying) are not attempts and
+    // must not show as zero-score leads (27 Dec 2026). An explicit
+    // search still finds them, so nothing is hidden from a direct lookup.
+    if (!q || !String(q).trim()) {
+      Object.assign(query, OTP_STUB_EXCLUSION)
+    }
 
     // Search query on email or resumeName
     if (q && String(q).trim()) {
@@ -650,8 +658,6 @@ export async function listLeads(req, res) {
     }))
   } catch (err) {
     console.error('[AdminLeadController] listLeads error:', err)
-    const staleLeads = leadsCacheKey ? adminCacheGetStale(leadsCacheKey) : null
-    if (staleLeads) return res.status(200).json({ ...staleLeads, stale: true })
     return res.status(500).json({ success: false, message: 'Failed to retrieve leads.' })
   }
 }
@@ -662,7 +668,8 @@ export async function getLeadStats(_req, res) {
   try {
     const cached = adminCacheGet('leads-stats')
     if (cached) return res.status(200).json(cached)
-    const users = await User.find({})
+    // Same OTP-stub exclusion as listLeads, so stats totals match the list.
+    const users = await User.find({ ...OTP_STUB_EXCLUSION })
       .select(LEAD_USER_SELECT)
       .lean()
 

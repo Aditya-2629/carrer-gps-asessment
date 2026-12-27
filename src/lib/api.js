@@ -53,9 +53,9 @@ export const api = {
   // POST /api/otp/send-otp
   // Errors carry .status and, when the backend sends it, .retryAfterSeconds
   // (429 rate limit) so the UI can run an accurate resend cooldown.
-  sendOtp: async ({ email }) => {
+  sendOtp: async ({ email, previousEmail }) => {
     try {
-      const res = await client.post('/otp/send-otp', { email })
+      const res = await client.post('/otp/send-otp', { email, previousEmail })
       return res.data
     } catch (err) {
       const e = new Error(err.response?.data?.message || 'We could not send the code. Please try again.')

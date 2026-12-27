@@ -18,7 +18,7 @@ const schema = z.object({
 })
 
 export default function EmailStep() {
-  const { setEmail, setGateStep } = useAppStore()
+  const { email: previousEmail, setEmail, setGateStep } = useAppStore()
   const [shaking, setShaking] = useState(false)
 
   useEffect(() => {
@@ -29,7 +29,9 @@ export default function EmailStep() {
     register,
     handleSubmit,
     formState: { errors },
-  } = useForm({ resolver: zodResolver(schema) })
+    // Prefill the email already tried, so correcting a typo (the
+    // "Use a different email" path) is an edit, not a retype.
+  } = useForm({ resolver: zodResolver(schema), defaultValues: { email: previousEmail || '' } })
 
   const mutation = useMutation({
     mutationFn: api.sendOtp,
@@ -52,7 +54,9 @@ export default function EmailStep() {
 
   const onSubmit = (data) => {
     trackAnalytics({ currentPhase: 'gate', currentStep: 'email', abandonedDraft: { email: data.email } })
-    mutation.mutate({ email: data.email })
+    // previousEmail lets the backend rename the unverified record from
+    // the wrong email instead of creating a second zero-score attempt.
+    mutation.mutate({ email: data.email, previousEmail: previousEmail || undefined })
   }
 
   return (
