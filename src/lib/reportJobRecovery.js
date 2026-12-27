@@ -109,6 +109,8 @@ export const STAGE_PROGRESS = {
   synthesis_done: { percent: 55, text: 'Resume reading done. Checking job posts…' },
   action_plan_done: { percent: 65, text: 'Your action plan is ready…' },
   full_rewrite_done: { percent: 75, text: 'Your resume pointers are rewritten…' },
+  dynamic_diagnosis: { percent: 80, text: 'Finding the main reason behind your result…' },
+  dynamic_diagnosis_done: { percent: 82, text: 'Main reason found. Putting your report together…' },
   linkedin_lane_done: { percent: 85, text: 'LinkedIn check done…' },
   composing: { percent: 90, text: 'Putting your report together…' },
   report_ready: { percent: 100, text: 'Your report is ready.' },

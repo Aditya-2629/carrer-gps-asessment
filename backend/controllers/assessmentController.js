@@ -494,114 +494,33 @@ export const saveAnswers = async (req, res) => {
       }
     }
 
-    // 2. Scrape LinkedIn profile strictly for the URL submitted in THIS run (verify slug match)
+    // 2+3. TeamC speed (28 Dec): LinkedIn scrape + synthesis yahan
+    // SERIAL nahi chalega — candidate submit par scrape (~10-20s) +
+    // synthesis LLM ka wait generation shuru hone se pehle jud raha tha.
+    // Ab sirf URL record + stale clear; scrape report generation mein
+    // writer lane ke parallel, synthesis LinkedIn lane mein writer ke
+    // parallel chalegi (same 1 scrape cache/checkpoint, same 1 LLM
+    // call — duplicate zero). Slug-mismatch data kabhi reuse nahi.
     if (extractedLinkedinUrl) {
       user.linkedinUrl = extractedLinkedinUrl
-
-      // Double-check any retained user.linkedinData matches the submitted URL
       if (user.linkedinData && !isLinkedinProfileMatchingUrl(user.linkedinData, extractedLinkedinUrl)) {
         console.warn(`[AssessmentController] Discarding stale user.linkedinData (does not match submitted "${extractedLinkedinUrl}")`)
         user.linkedinData = null
         user.linkedinProfile = null
-      }
-
-      const needsProfile = !user.linkedinData
-      if (needsProfile) {
-        try {
-          console.log(`[AssessmentController] Starting live LinkedIn profile scrape for ${extractedLinkedinUrl}...`)
-          const scrapedProfile = await scrapeLinkedInProfile(extractedLinkedinUrl).catch((err) => {
-            console.warn('[AssessmentController] scrapeLinkedInProfile error:', err.message)
-            return null
-          })
-          if (scrapedProfile && isLinkedinProfileMatchingUrl(scrapedProfile, extractedLinkedinUrl)) {
-            user.linkedinData = compactLinkedinData({
-              ...scrapedProfile,
-              url: scrapedProfile.url || scrapedProfile.profileUrl || scrapedProfile.linkedinUrl || extractedLinkedinUrl,
-            })
-            user.linkedinProfile = user.linkedinData
-          } else {
-            if (scrapedProfile) {
-              console.warn(`[AssessmentController] Discarding scraped LinkedIn profile due to URL mismatch for "${extractedLinkedinUrl}"`)
-            }
-            user.linkedinData = null
-            user.linkedinProfile = null
-          }
-        } catch (scrapeErr) {
-          console.warn('[AssessmentController] Live Apify LinkedIn scraping non-fatal error:', scrapeErr.message)
-          user.linkedinData = null
-          user.linkedinProfile = null
-        }
-      } else {
+      } else if (user.linkedinData) {
         user.linkedinProfile = user.linkedinData
       }
-    }
-
-    // 3. Re-run LinkedIn synthesis ONLY when verified matching LinkedIn data is available.
-    // Strictly enforce dataAvailable=false with reason 'not_provided' | 'scrape_failed' otherwise.
-    if (!extractedLinkedinUrl) {
+      // Purana agent naye resume/answers ke saath stale ho sakta hai —
+      // report lane fresh banayegi. Data matching ho tab bhi agent
+      // fresh (resume badla ho sakta hai), isliye null = pending.
+      user.linkedin_agent = null
+      user.linkedinAgent = null
+      console.log('[AssessmentController] LinkedIn scrape+synthesis deferred to report generation (parallel lanes).')
+    } else {
       const unavailable = makeUnavailableLinkedinAgent('not_provided', null)
       user.linkedinUrl = null
       user.linkedinData = null
       user.linkedinProfile = null
-      user.linkedin_agent = unavailable
-      user.linkedinAgent = unavailable
-    } else if (!user.linkedinData || !isLinkedinProfileMatchingUrl(user.linkedinData, extractedLinkedinUrl)) {
-      const unavailable = makeUnavailableLinkedinAgent('scrape_failed', extractedLinkedinUrl)
-      user.linkedinData = null
-      user.linkedinProfile = null
-      user.linkedin_agent = unavailable
-      user.linkedinAgent = unavailable
-    } else if (user.resumeJson) {
-      try {
-        console.log('[AssessmentController] Running fresh LinkedIn synthesis with parsed resumeContext...')
-        const _liSynthAt = Date.now()
-        console.log('[AssessmentController] stage=linkedin_synthesis start')
-        const targetRole = answers.targetRole || answers.role || user.resumeJson?.candidate?.targetRole || user.resumeJson?.targetRole || 'Professional'
-        const coreSkills = Array.isArray(user.resumeJson?.skills)
-          ? user.resumeJson.skills.map((s) => (typeof s === 'string' ? s : s?.name || '')).filter(Boolean)
-          : (typeof user.resumeJson?.skills === 'object' ? Object.values(user.resumeJson.skills).flat().filter(Boolean) : [])
-
-        console.log('[YOE_DEBUG]', {
-          resumeJsonYoe: user.resumeJson?.years_of_experience,
-          totalExperienceYears: user.resumeJson?.totalExperienceYears,
-          userAnswerYoe: answers?.experience,
-          linkedinExpCount: user.linkedinData?.experiences?.length,
-        })
-
-        const freshLinkedInEval = await evaluateLinkedIn({
-          profile: user.linkedinData,
-          linkedinData: user.linkedinData,
-          activityData: user.linkedinActivityData,
-          resumeContext: {
-            canonicalResume: user.resumeJson,
-            extractedFacts: user.resumeJson?.candidateSnapshot || user.resumeJson?.facts || null,
-            targetRole,
-            coreSkills,
-            years_of_experience: user.resumeJson?.years_of_experience,
-            totalExperienceYears: user.resumeJson?.totalExperienceYears,
-          },
-          answers,
-          runLlm: true,
-        })
-
-        console.log(`[AssessmentController] stage=linkedin_synthesis end ms=${Date.now() - _liSynthAt}`)
-        if (freshLinkedInEval && freshLinkedInEval.dataAvailable && !freshLinkedInEval.inferredFromResume) {
-          freshLinkedInEval.url = extractedLinkedinUrl
-          user.linkedin_agent = freshLinkedInEval
-          user.linkedinAgent = freshLinkedInEval
-        } else {
-          const unavailable = makeUnavailableLinkedinAgent('scrape_failed', extractedLinkedinUrl)
-          user.linkedin_agent = unavailable
-          user.linkedinAgent = unavailable
-        }
-      } catch (liErr) {
-        console.warn('[AssessmentController] Non-fatal evaluateLinkedIn synthesis error with fresh resumeContext:', liErr.message)
-        const unavailable = makeUnavailableLinkedinAgent('scrape_failed', extractedLinkedinUrl)
-        user.linkedin_agent = unavailable
-        user.linkedinAgent = unavailable
-      }
-    } else {
-      const unavailable = makeUnavailableLinkedinAgent('scrape_failed', extractedLinkedinUrl)
       user.linkedin_agent = unavailable
       user.linkedinAgent = unavailable
     }
@@ -818,11 +737,9 @@ export const generateReportStream = async (req, res) => {
     const { user, aiReport } = await generateReportBundle({
       userId,
       onProgress: ({ stage, message }) => {
-        let percent = 30
-        if (stage === 'preparing') percent = 20
-        if (stage === 'agents_running') percent = 50
-        if (stage === 'agent_resume_agent_done') percent = 70
-        if (stage === 'persisting') percent = 90
+        // TeamC progress truth: sirf real emit hone wale stage names.
+        const STAGE_PERCENT = { preparing: 15, linkedin_auditing: 35, agents_running: 25, resume_parsing: 30, atlas_synthesizing: 40, synthesis_done: 55, action_plan_done: 65, full_rewrite_done: 75, dynamic_diagnosis: 80, dynamic_diagnosis_done: 82, linkedin_lane_done: 85, composing: 90 }
+        const percent = STAGE_PERCENT[stage] ?? 30
         sendProgress(percent, message)
       },
     })

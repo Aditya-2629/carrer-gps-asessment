@@ -598,7 +598,7 @@ export function buildFullResumeRewritePrompt({
   // code will measure the bullet language, the decision goes in the brief, and the exact
   // instruction in the prompt. The writer will not choose the voice by guess.
   brief.targetRole = targetRole
-  brief.claimedSkills = rawSkills
+  // TeamC slim: claimedSkills duplicate tha (skillManifest canonical hai) — prompt se hata, wall/manifest unchanged.
   brief.summaryVoice = summaryVoiceDecision({
     summary: rawSummary, bullets: bulletItems, role: targetRole,
     variant: summaryVariant })
@@ -665,8 +665,7 @@ Return ONLY valid JSON matching:
     achievements,
     languages,
     links,
-    existingSkills: skillManifest.entries,
-    existingSkillsCount: skillManifest.count,
+    // TeamC slim: existingSkills = manifest entries duplicate tha, hata diya.
     recruiterSignals,
     brief,
     bullets: bulletItems,

@@ -1296,6 +1296,10 @@ export async function generateReportBundle(params = {}, options = {}) {
   let linkedinUnavailableReason = !effectiveLinkedinUrl ? 'not_provided'
     : linkedinInputState === 'invalid_format' ? 'invalid_format' : null
 
+  // TeamC speed (28 Dec): LinkedIn scrape promise mein — writer lane
+  // (sabse lambi, ~67s) scrape ka wait nahi karegi; synthesis/action/
+  // linkedin-lane scrape resolve hote hi shuru honge. Slug check same.
+  const linkedinResolvePromise = (async () => {
   if (effectiveLinkedinUrl) {
     const precomputedCandidate = params.liveLinkedinData || params.linkedinData || params.precomputedLinkedinData || null
     const storedCandidate = user?.linkedinData || null
@@ -1342,6 +1346,7 @@ export async function generateReportBundle(params = {}, options = {}) {
       }
     }
   }
+  })()
 
   if (typeof params.onProgress === 'function') {
     try {
@@ -1396,50 +1401,9 @@ export async function generateReportBundle(params = {}, options = {}) {
       : (targetRole || 'General')
   )
 
-  // Stage 1: Parallel LLM Synthesis + Dynamic Action Plan + FullResumeRewrite + QACritic
-  const [report, dynamicActionPlan, freshFullRewrite] = await Promise.all([
-    laneDone(params, 'synthesis', 'resume', 'Resume reading done. Now checking job posts…', runCheckpointed('synthesis', () => executeSinglePassSynthesis({
-      triage,
-      user,
-      resumeJson,
-      liveLinkedinData, // slug-verified this run only
-      liveLinkedinPosts,
-      // Stand-in seams (0 paid, tests only): params.*GenerateFn.
-      // Production undefined = llmGateway lanes unchanged.
-      options: { ...options,
-        generateFn: params.synthesisGenerateFn || options.synthesisGenerateFn || options.generateFn || undefined },
-    }))),
-    laneDone(params, 'action_plan', 'overall', 'Your action plan is ready…', runCheckpointed('action_plan', () => generateDynamicActionPlan({
-      targetRole,
-      answers,
-      resumeJson,
-      verifiedSkills: triage?.verifiedSkills || [],
-      missingSkills: (freshKeywordAlignment?.missingCoreSkills?.length
-        ? freshKeywordAlignment.missingCoreSkills
-        : freshKeywordAlignment?.missingSupportingSkills) || params.missingSkills || [],
-      missingCoreSkills: freshKeywordAlignment?.missingCoreSkills || [],
-      missingSupportingSkills: freshKeywordAlignment?.missingSupportingSkills || [],
-      skillsOnlyUnverified:
-        params.resumeAgent?.dashboard?.keywordAlignment?.skillsOnlyUnverified ||
-        params.resumeAgent?.keywordAlignment?.skillsOnlyUnverified ||
-        triage?.skillsOnly ||
-        [],
-      bulletAudit: params.bulletAudit || params.resumeAgent?.dashboard?.bulletAudit || [],
-      resumeSectionAudit: params.resumeAgent?.sectionAudit || params.resumeAgent?.dashboard?.sectionAudit || {},
-      linkedinAudit: liveLinkedinData?.sectionAudit || user?.linkedinData?.sectionAudit || {},
-      linkedinSignals: user?.linkedinActivitySignals || {},
-      signals: params.signals || params.resumeAgent?.signals || {},
-      bottleneck: triage?.deterministicScores || {},
-      funnelStages,
-      funnelDiagnosis: triage?.funnelDiagnosis || funnelStages?.funnelDiagnosis,
-      roleBenchmark: triage?.roleBenchmark || funnelStages?.roleBenchmark,
-      options: { ...options,
-        generateFn: params.actionPlanGenerateFn || options.actionPlanGenerateFn || undefined },
-    }).catch((planErr) => {
-      console.warn('[ReportGen] Dynamic action plan generation error:', planErr.message)
-      return null
-    }))),
-    laneDone(params, 'full_rewrite', 'resume', 'Your resume pointers are rewritten…', runCheckpointed('full_rewrite', async () => {
+  // Stage 1 (TeamC 28 Dec): writer lane pehle shuru — LinkedIn scrape
+  // uske parallel chal raha hai, writer scrape ka wait nahi karta.
+  const writerLanePromise = laneDone(params, 'full_rewrite', 'resume', 'Your resume pointers are rewritten…', runCheckpointed('full_rewrite', async () => {
       try {
         // Rewrite pass includes its own quality gate (code checks + critic
         // agent + specific-feedback fix rounds). JD evidence with real
@@ -1500,7 +1464,75 @@ export async function generateReportBundle(params = {}, options = {}) {
           adminFlags: [flag],
         }
       }
-    }, (r) => !r?.degraded)),
+    }, (r) => !r?.degraded))
+
+  writerLanePromise.catch(() => {}) // Promise.all rejection phir bhi dekhega
+  await linkedinResolvePromise
+
+  // LinkedIn lane bhi yahin shuru (pehle report ke bilkul end mein
+  // serial chalti thi) — writer/synthesis/action/dynamic ke saath
+  // overlap, await purani jagah par hi hoga. Precomputed agent with
+  // headlines ho to lane nahi chalegi (duplicate call zero).
+  const precomputedLinkedinAgent = user?.linkedin_agent || user?.linkedinAgent || params.linkedinAgent || null
+  const linkedinLanePromise = (
+    effectiveLinkedinUrl && linkedinInputState !== 'invalid_format'
+    && liveLinkedinData && isLinkedinProfileMatchingUrl(liveLinkedinData, effectiveLinkedinUrl)
+    && !(precomputedLinkedinAgent && precomputedLinkedinAgent.dataAvailable === true
+      && !precomputedLinkedinAgent.inferredFromResume
+      && Array.isArray(precomputedLinkedinAgent.optimizedHeadlines)
+      && precomputedLinkedinAgent.optimizedHeadlines.length > 0)
+  ) ? laneDone(params, 'linkedin_lane', 'linkedin', 'LinkedIn check done…', runCheckpointed('linkedin_lane', () => runJoinedLinkedInLane(
+        { linkedinData: liveLinkedinData, targetRole, resumeJson, answers,
+          jdLabels: freshKeywordAlignment?.jdLabels || [],
+          activityData: liveLinkedinPosts || user?.linkedinActivityData || null },
+        { linkedinGenerateFn: params.linkedinSynthesisGenerateFn
+            || options.linkedinSynthesisGenerateFn || undefined }), (r) => Boolean(r?.dataAvailable)))
+    : null
+  if (linkedinLanePromise) linkedinLanePromise.catch(() => {})
+
+  const [report, dynamicActionPlan, freshFullRewrite] = await Promise.all([
+    laneDone(params, 'synthesis', 'resume', 'Resume reading done. Now checking job posts…', runCheckpointed('synthesis', () => executeSinglePassSynthesis({
+      triage,
+      user,
+      resumeJson,
+      liveLinkedinData, // slug-verified this run only
+      liveLinkedinPosts,
+      // Stand-in seams (0 paid, tests only): params.*GenerateFn.
+      // Production undefined = llmGateway lanes unchanged.
+      options: { ...options,
+        generateFn: params.synthesisGenerateFn || options.synthesisGenerateFn || options.generateFn || undefined },
+    }))),
+    laneDone(params, 'action_plan', 'overall', 'Your action plan is ready…', runCheckpointed('action_plan', () => generateDynamicActionPlan({
+      targetRole,
+      answers,
+      resumeJson,
+      verifiedSkills: triage?.verifiedSkills || [],
+      missingSkills: (freshKeywordAlignment?.missingCoreSkills?.length
+        ? freshKeywordAlignment.missingCoreSkills
+        : freshKeywordAlignment?.missingSupportingSkills) || params.missingSkills || [],
+      missingCoreSkills: freshKeywordAlignment?.missingCoreSkills || [],
+      missingSupportingSkills: freshKeywordAlignment?.missingSupportingSkills || [],
+      skillsOnlyUnverified:
+        params.resumeAgent?.dashboard?.keywordAlignment?.skillsOnlyUnverified ||
+        params.resumeAgent?.keywordAlignment?.skillsOnlyUnverified ||
+        triage?.skillsOnly ||
+        [],
+      bulletAudit: params.bulletAudit || params.resumeAgent?.dashboard?.bulletAudit || [],
+      resumeSectionAudit: params.resumeAgent?.sectionAudit || params.resumeAgent?.dashboard?.sectionAudit || {},
+      linkedinAudit: liveLinkedinData?.sectionAudit || user?.linkedinData?.sectionAudit || {},
+      linkedinSignals: user?.linkedinActivitySignals || {},
+      signals: params.signals || params.resumeAgent?.signals || {},
+      bottleneck: triage?.deterministicScores || {},
+      funnelStages,
+      funnelDiagnosis: triage?.funnelDiagnosis || funnelStages?.funnelDiagnosis,
+      roleBenchmark: triage?.roleBenchmark || funnelStages?.roleBenchmark,
+      options: { ...options,
+        generateFn: params.actionPlanGenerateFn || options.actionPlanGenerateFn || undefined },
+    }).catch((planErr) => {
+      console.warn('[ReportGen] Dynamic action plan generation error:', planErr.message)
+      return null
+    }))),
+    writerLanePromise,
   ])
 
   if (dynamicActionPlan?.sevenDayQuickPlan) {
@@ -1570,6 +1602,7 @@ export async function generateReportBundle(params = {}, options = {}) {
   // labelled; in production undefined = the actual gateway). On failure
   // the report still builds, with the phase_signal_fallback label on the bottleneck
   // — static is not sold by calling it dynamic.
+  emitProgress(params, 'dynamic_diagnosis', 'overall', 'Finding the main reason behind your result…')
   try {
     const dynamicResult = await runCheckpointed('dynamic_diagnosis', () => runDirectDiagnosisForReport(
       {
@@ -1588,6 +1621,7 @@ export async function generateReportBundle(params = {}, options = {}) {
       { generateFn: params.dynamicDiagnosisGenerateFn || undefined }
     ), (r) => r && r.status !== 'ERROR')
     applyDynamicDiagnosisToReport(report, dynamicResult)
+    emitProgress(params, 'dynamic_diagnosis_done', 'overall', 'Main reason found. Putting your report together…')
   } catch (dynErr) {
     // The runner itself does not throw; this is the last safety net.
     void recordError({
@@ -1956,10 +1990,12 @@ export async function generateReportBundle(params = {}, options = {}) {
     const unavailable = makeUnavailableLinkedinAgent(linkedinUnavailableReason || 'not_provided', null)
     report.linkedin_json = null
     report.linkedin_agent = unavailable
+    emitProgress(params, 'linkedin_lane_done', 'linkedin', 'LinkedIn check done…')
   } else if (!liveLinkedinData || !isLinkedinProfileMatchingUrl(liveLinkedinData, effectiveLinkedinUrl)) {
     const unavailable = makeUnavailableLinkedinAgent('scrape_failed', effectiveLinkedinUrl)
     report.linkedin_json = null
     report.linkedin_agent = unavailable
+    emitProgress(params, 'linkedin_lane_done', 'linkedin', 'LinkedIn check done…')
   } else {
     report.linkedin_json = liveLinkedinData
     if (liveLinkedinPosts || user?.linkedinActivityData) {
@@ -1969,6 +2005,7 @@ export async function generateReportBundle(params = {}, options = {}) {
     if (candidateAgent && candidateAgent.dataAvailable === true && !candidateAgent.inferredFromResume
         && Array.isArray(candidateAgent.optimizedHeadlines) && candidateAgent.optimizedHeadlines.length > 0) {
       report.linkedin_agent = { ...candidateAgent, url: effectiveLinkedinUrl }
+      emitProgress(params, 'linkedin_lane_done', 'linkedin', 'LinkedIn check done…')
     } else {
       // Actually use the scraped profile: joined lane = deterministic
       // one-score audit + synthesis LLM (headlines/About, OTW enforced).
@@ -1976,7 +2013,12 @@ export async function generateReportBundle(params = {}, options = {}) {
       // there was no precomputed agent (headlines null 200/200).
       // params.linkedinSynthesisGenerateFn is only a test stand-in seam;
       // production undefined = llmGateway OpenRouter-only actual call.
-      const laneAgent = await laneDone(params, 'linkedin_lane', 'linkedin', 'LinkedIn check done…', runCheckpointed('linkedin_lane', () => runJoinedLinkedInLane(
+      // TeamC: lane pehle hi writer ke parallel shuru ho chuki hai;
+      // yahan sirf await hai. Promise null ho (checkpoint/precomputed
+      // race) to purana serial path fallback hai, report nahi rukegi.
+      const laneAgent = linkedinLanePromise
+        ? await linkedinLanePromise.catch(() => null)
+        : await laneDone(params, 'linkedin_lane', 'linkedin', 'LinkedIn check done…', runCheckpointed('linkedin_lane', () => runJoinedLinkedInLane(
         { linkedinData: liveLinkedinData, targetRole, resumeJson, answers,
           jdLabels: freshKeywordAlignment?.jdLabels || [],
           activityData: liveLinkedinPosts || user?.linkedinActivityData || null },
