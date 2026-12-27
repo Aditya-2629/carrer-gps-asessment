@@ -15,16 +15,17 @@ export const VISA_OPTIONS = [
 // If a band is picked, the numeric midpoint goes only with the estimate flag.
 // Numbers from the old pipeline (rollback commit 6c5c334, FunnelGridInput
 // presets [500, 1000, 2000, 4000, 6000], step 100) — restored 27 Dec 2026
-// on Aditya's say-so so phase/funnel maths stays on the old scale.
+// then lowered a bit on Aditya's say-so (300/600/1200/2500/4000)
+// so numbers stay sensible while phase/funnel maths keeps its scale.
 // 0 and Not sure kept (no fake default of 1000 like the old form).
 // Picked value is an estimate for funnel maths/phase, flagged as such.
 export const APPLICATION_BANDS = [
   { id: '0', label: '0 — I have not started applying yet', midpoint: 0 },
-  { id: '500', label: 'About 500', midpoint: 500 },
-  { id: '1000', label: 'About 1,000', midpoint: 1000 },
-  { id: '2000', label: 'About 2,000', midpoint: 2000 },
+  { id: '300', label: 'About 300', midpoint: 300 },
+  { id: '600', label: 'About 600', midpoint: 600 },
+  { id: '1200', label: 'About 1,200', midpoint: 1200 },
+  { id: '2500', label: 'About 2,500', midpoint: 2500 },
   { id: '4000', label: 'About 4,000', midpoint: 4000 },
-  { id: '6000', label: 'About 6,000', midpoint: 6000 },
   { id: 'not_sure', label: 'I do not remember exactly / Not sure', midpoint: null },
 ]
 

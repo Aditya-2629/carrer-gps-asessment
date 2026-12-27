@@ -461,22 +461,31 @@ export function detectHiringPhase({ answers = {}, resumeAgent = null, linkedinAg
   const ans = { ...answers }
 
   // 1. Funnel Metric Normalization (30-Day Pace & 90-Day Totals)
-  const apps30d = extractQuantMetric(ans.apps30d ?? (ans.appsWeek ? ans.appsWeek * 4.33 : null), 0, 'month').rawNum
-  const recruiterScreens = Number(ans.recruiterScreens ?? ans.funnel90d?.recruiterScreens ?? ans.humanScreen ?? ans.funnel90d?.screens ?? ans.screens ?? ans.interviews ?? 0)
-  const assessments = Number(ans.funnel90d?.assessments ?? ans.assessments ?? ans.oas ?? ans.oa ?? 0)
-  const aiInterviews = Number(ans.funnel90d?.aiInterviews ?? ans.aiInterviews ?? 0)
+  // Questionnaire gives applications90d (band estimate); derive the
+  // 30-day pace from it when apps30d/appsWeek are absent, otherwise a
+  // 4,000-application candidate read as 0 apps/month -> Phase 6.
+  const apps90dRaw = Number(ans.funnel90d?.applications90d ?? ans.applications90d ?? 0)
+  const apps90d = Number.isFinite(apps90dRaw) && apps90dRaw > 0 ? apps90dRaw : 0
+  const apps30d = extractQuantMetric(ans.apps30d ?? (ans.appsWeek ? ans.appsWeek * 4.33 : (apps90d ? Math.round(apps90d / 3) : null)), 0, 'month').rawNum
+  const clean = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0 }
+  const recruiterScreens = clean(ans.recruiterScreens ?? ans.funnel90d?.recruiterScreens ?? ans.humanScreen ?? ans.funnel90d?.screens ?? ans.screens ?? ans.interviews ?? 0)
+  const assessments = clean(ans.funnel90d?.assessments ?? ans.assessments ?? ans.oas ?? ans.oa ?? 0)
+  const aiInterviews = clean(ans.funnel90d?.aiInterviews ?? ans.aiInterviews ?? 0)
 
-  const totalScreens = recruiterScreens
-  const screens90d = recruiterScreens
+  // Screening volume = recruiter calls + assessments + AI interviews,
+  // same definition as the 90-day engine (36-rule) and the threshold
+  // comment above; recruiter-only made 40 assessments read as Phase 6.
+  const totalScreens = recruiterScreens + assessments + aiInterviews
+  const screens90d = totalScreens
   const screens30d = Math.max(Math.round(screens90d / 3), Number(ans.screens30d || 0))
 
-  const techs90d = Number(ans.funnel90d?.technicalRounds ?? ans.funnel90d?.technicals ?? ans.funnel90d?.techs ?? ans.technicalRounds ?? ans.technical ?? 0)
+  const techs90d = clean(ans.funnel90d?.technicalRounds ?? ans.funnel90d?.technicals ?? ans.funnel90d?.techs ?? ans.technicalRounds ?? ans.technical ?? 0)
   const techs30d = Math.max(Math.round(techs90d / 3), Number(ans.technicalRounds30d ?? ans.techs30d ?? 0))
 
-  const finals90d = Number(ans.funnel90d?.finalRounds ?? ans.funnel90d?.finals ?? ans.finalRounds ?? ans.finals ?? 0)
+  const finals90d = clean(ans.funnel90d?.finalRounds ?? ans.funnel90d?.finals ?? ans.finalRounds ?? ans.finals ?? 0)
   const finals30d = Math.max(Math.round(finals90d / 3), Number(ans.finalRounds30d ?? ans.finals30d ?? 0))
 
-  const offers90d = Number(ans.funnel90d?.offers ?? ans.offers ?? 0)
+  const offers90d = clean(ans.funnel90d?.offers ?? ans.offers ?? 0)
   const joiningStatus = String(ans.funnel90d?.joiningStatus || ans.joiningStatus || '').trim()
 
   const resumeScore = resumeAgent?.dashboard?.score ?? 68
@@ -561,7 +570,7 @@ export function detectHiringPhase({ answers = {}, resumeAgent = null, linkedinAg
     detectionSource,
     funnelSummary: {
       applications30d: apps30d,
-      applications90d: ans.funnel90d?.applications90d ?? (apps30d * 3),
+      applications90d: apps90d || (apps30d * 3),
       recruiterScreens,
       assessments,
       aiInterviews,
