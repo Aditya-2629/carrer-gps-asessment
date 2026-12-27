@@ -11,13 +11,36 @@ const CACHE_DIR = path.resolve(__dirname, '../.cache')
 const CACHE_BUNDLE_PATH = path.resolve(CACHE_DIR, 'career-report-pdf.mjs')
 const WORKER_PATH = path.resolve(__dirname, 'renderCareerReportPdfWorker.js')
 
+function envIntClamped(name, fallback, min, max) {
+  const raw = Number.parseInt(String(process.env[name] ?? ''), 10)
+  return Number.isFinite(raw) ? Math.min(max, Math.max(min, raw)) : fallback
+}
+
 // Hard cap for one PDF render. A healthy render takes seconds; anything
 // past this is a layout spin and the worker is terminated so the API
 // process (health, admin, candidate traffic) can never freeze with it.
-const PDF_RENDER_TIMEOUT_MS = (() => {
-  const raw = Number.parseInt(String(process.env.PDF_RENDER_TIMEOUT_MS ?? ''), 10)
-  return Number.isFinite(raw) ? Math.min(120000, Math.max(5000, raw)) : 30000
-})()
+const PDF_RENDER_TIMEOUT_MS = envIntClamped('PDF_RENDER_TIMEOUT_MS', 30000, 5000, 120000)
+
+// Load audit 27 Dec 2026 (zero-paid, local tod-phod):
+// - One worker render raised a bare process RSS 62MB -> 220MB; two
+//   concurrent workers -> 350MB before the API server's own memory.
+//   Render free is 512MB total, so concurrency 2 + 4 report jobs risks
+//   OOM-killing the whole backend. Default is now 1 worker; raise via
+//   PDF_RENDER_CONCURRENCY only on a bigger instance.
+// - The old queue was UNBOUNDED with NO wait timeout: every queued
+//   render held its full reportData in memory forever, and a nested
+//   limiter call (reportJobRoutes wrapped the preview email in this
+//   same limiter, then the email rendered through it again) deadlocked
+//   permanently at 2 concurrent preview emails — every later PDF
+//   (download, prep, full email) blocked until restart, no log line.
+//   Queue is now bounded + wait-timed; callers already treat a render
+//   failure as "skip the attachment", so rejecting is always safe.
+const PDF_RENDER_CONCURRENCY = envIntClamped('PDF_RENDER_CONCURRENCY', 1, 1, 4)
+const PDF_QUEUE_MAX_WAITING = envIntClamped('PDF_QUEUE_MAX_WAITING', 20, 0, 200)
+const PDF_QUEUE_WAIT_MS = envIntClamped('PDF_QUEUE_WAIT_MS', 90000, 5000, 600000)
+// Per-worker heap cap: a layout spin that balloons memory dies in the
+// worker instead of OOM-killing the API process with it.
+const PDF_WORKER_MAX_OLD_GEN_MB = envIntClamped('PDF_WORKER_MAX_OLD_GEN_MB', 256, 64, 1024)
 
 let _bundlePromise = null
 
@@ -50,43 +73,89 @@ async function ensurePdfBundle() {
   return _bundlePromise
 }
 
-class ConcurrencyLimiter {
-  constructor(limit = 2) {
-    this.limit = limit
+export class ConcurrencyLimiter {
+  constructor(limit = 1, { maxWaiting = 20, waitTimeoutMs = 90000 } = {}) {
+    this.limit = Math.max(1, limit)
+    this.maxWaiting = Math.max(0, maxWaiting)
+    this.waitTimeoutMs = waitTimeoutMs
     this.running = 0
-    this.queue = []
+    this.queue = [] // [{ resolve, reject, timer }]
+    this.metrics = { completed: 0, rejectedFull: 0, waitTimeouts: 0 }
+  }
+
+  stats() {
+    return {
+      limit: this.limit,
+      running: this.running,
+      waiting: this.queue.length,
+      maxWaiting: this.maxWaiting,
+      metrics: { ...this.metrics },
+    }
   }
 
   async run(fn) {
     if (this.running >= this.limit) {
-      await new Promise((resolve) => this.queue.push(resolve))
+      if (this.queue.length >= this.maxWaiting) {
+        this.metrics.rejectedFull++
+        throw new Error(
+          `PDF render queue full (${this.queue.length} waiting, limit ${this.limit}) — render skipped`,
+        )
+      }
+      await new Promise((resolve, reject) => {
+        const entry = { resolve, reject, timer: null }
+        entry.timer = setTimeout(() => {
+          const idx = this.queue.indexOf(entry)
+          if (idx !== -1) {
+            this.queue.splice(idx, 1)
+            this.metrics.waitTimeouts++
+            reject(
+              new Error(
+                `PDF render queue wait timed out after ${this.waitTimeoutMs}ms — render skipped`,
+              ),
+            )
+          }
+        }, this.waitTimeoutMs)
+        if (typeof entry.timer.unref === 'function') entry.timer.unref()
+        this.queue.push(entry)
+      })
     }
     this.running++
     try {
-      return await fn()
+      const result = await fn()
+      this.metrics.completed++
+      return result
     } finally {
       this.running--
-      if (this.queue.length > 0) {
-        const next = this.queue.shift()
-        next()
+      // Hand the freed slot to the oldest waiter only. Its wait timer is
+      // cleared here so a woken waiter can never also time out.
+      const next = this.queue.shift()
+      if (next) {
+        clearTimeout(next.timer)
+        next.resolve()
       }
     }
   }
 }
 
-export const pdfRenderLimiter = new ConcurrencyLimiter(2)
+export const pdfRenderLimiter = new ConcurrencyLimiter(PDF_RENDER_CONCURRENCY, {
+  maxWaiting: PDF_QUEUE_MAX_WAITING,
+  waitTimeoutMs: PDF_QUEUE_WAIT_MS,
+})
 
 // Render in a worker thread with a hard timeout (27 Dec 2026: a preview-PDF
 // layout spin on the main thread froze the whole backend after Darshan's
 // report — /health/live dead, admin skeleton/502, zero error logs).
 // Callers already treat a render failure as "skip the PDF attachment", so a
 // timeout reject is safe and the email still goes without the attachment.
-function renderInWorker(bundlePath, reportData) {
+// propName lets the prep-doc renderer reuse this worker (its component
+// takes { prepDoc } instead of { reportData }).
+export function renderPdfInWorker(bundlePath, propName, propValue) {
   return new Promise((resolve, reject) => {
     const startedAt = Date.now()
     console.log('[PdfRender] start (worker thread)')
     const worker = new Worker(WORKER_PATH, {
-      workerData: { bundlePath, reportData: reportData || {} },
+      workerData: { bundlePath, propName, propValue: propValue || {} },
+      resourceLimits: { maxOldGenerationSizeMb: PDF_WORKER_MAX_OLD_GEN_MB },
     })
     let settled = false
     const finish = (fn, value) => {
@@ -123,7 +192,7 @@ function renderInWorker(bundlePath, reportData) {
 export async function renderCareerReportPdfBuffer(reportData = {}) {
   return pdfRenderLimiter.run(async () => {
     const bundlePath = await ensurePdfBundle()
-    return renderInWorker(bundlePath, reportData)
+    return renderPdfInWorker(bundlePath, 'reportData', reportData)
   })
 }
 

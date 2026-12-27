@@ -20,7 +20,6 @@ import User from '../models/User.js'
 import VisitorSession from '../models/VisitorSession.js'
 import { generateReportBundle } from '../services/reportGeneration.js'
 import { sendCandidatePreviewEmail } from '../utils/adminEmails.js'
-import { pdfRenderLimiter } from '../utils/renderCareerReportPdf.js'
 import { userSessionGuard } from '../utils/userAuth.js'
 import { getGlobalSettings } from '../models/AppSettings.js'
 import { costTracker } from '../utils/costTracker.js'
@@ -393,7 +392,14 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
     Promise.all([User.findById(userId).lean(), getGlobalSettings()])
       .then(([u, settings]) => {
         if (u && settings?.teaserModeEnabled && !u.reportUnlocked) {
-          return pdfRenderLimiter.run(() => sendCandidatePreviewEmail({ user: u, aiReport: cleanReport, settings }))
+          // NO outer pdfRenderLimiter wrap here (load audit 27 Dec 2026):
+          // sendCandidatePreviewEmail renders through that same limiter,
+          // so wrapping it held a slot while queueing for a slot — at 2
+          // concurrent preview emails both slots deadlocked permanently
+          // and every later PDF blocked until restart. The inner render
+          // is already bounded (concurrency/queue/timeout in
+          // renderCareerReportPdf.js).
+          return sendCandidatePreviewEmail({ user: u, aiReport: cleanReport, settings })
         }
       })
       .catch(() => {})
