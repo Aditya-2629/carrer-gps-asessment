@@ -1,4 +1,5 @@
 import React from 'react'
+import { isChunkLoadError, reloadForStaleChunk } from '../../lib/chunkReload.js'
 
 export default class RootErrorBoundary extends React.Component {
   constructor(props) {
@@ -11,6 +12,9 @@ export default class RootErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, errorInfo) {
+    // Stale chunk after a deploy: reload once for the new bundle instead
+    // of showing the candidate an error screen.
+    if (isChunkLoadError(error) && reloadForStaleChunk()) return
     console.error('[RootErrorBoundary] Unhandled application error:', error, errorInfo)
     this.setState({ errorInfo })
   }

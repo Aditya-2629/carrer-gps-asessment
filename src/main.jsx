@@ -7,7 +7,11 @@ import ReactDOM from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import App from './App.jsx'
 import RootErrorBoundary from './components/common/RootErrorBoundary.jsx'
+import { installChunkReloadHandler } from './lib/chunkReload.js'
 import './index.css'
+
+// Stale tab after a deploy: reload once instead of showing a chunk error.
+installChunkReloadHandler()
 
 const queryClient = new QueryClient({
   defaultOptions: {
