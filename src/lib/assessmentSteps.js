@@ -197,7 +197,7 @@ export const RAW_STEPS = [
     label: EXPERIENCE[2].title,
     sublabel: EXPERIENCE[2].helper,
     placeholder: 'https://www.linkedin.com/in/username',
-    required: true,
+    required: false,
     chapter: EXPERIENCE[2].chapter,
     scene: EXPERIENCE[2].scene,
     sceneTitle: EXPERIENCE[2].sceneTitle,

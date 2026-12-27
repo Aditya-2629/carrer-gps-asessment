@@ -260,7 +260,7 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
             } catch {}
           }
         }
-        triggerError(checkLinkedIn(String(val)).error || 'Please paste a link like linkedin.com/in/your-name. Or leave it blank and tap Skip.')
+        triggerError(checkLinkedIn(String(val)).error || 'Please paste a link like linkedin.com/in/your-name.')
         return false
       }
     }
@@ -511,7 +511,7 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
           </button>
         )}
 
-        {step.required === false && (!isLast || step.skippable) && (
+        {step.required === false && step.name !== 'linkedin' && (!isLast || step.skippable) && (
           <button
             type="button"
             onClick={onNext}
