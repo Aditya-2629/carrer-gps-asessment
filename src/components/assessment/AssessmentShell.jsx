@@ -12,7 +12,6 @@ import brandLogo from '../../assets/images/crafture-logo.jpg'
 import { api } from '../../lib/api'
 import { trackAnalytics } from '../../lib/analytics'
 import { AnimatedContent } from '../motion'
-import MascotReaction from '../common/MascotReaction'
 
 const slideVariants = {
   enter: (dir) => ({
@@ -123,16 +122,7 @@ export default function AssessmentShell() {
             </span>
           </div>
 
-          {/* Mobile: sirf logo + ek chhota bottom mascot. Header mascot
-              desktop-only (inline display style hidden class ko override
-              kar raha tha, isliye wrapper div se chhupaya hai). */}
-          <div className="hidden sm:block shrink-0">
-            <MascotReaction
-              mood={progress >= 85 ? 'roadmap' : progress >= 50 ? 'chart' : 'thinking'}
-              size={52}
-              label="Crafture mascot thinking with you"
-            />
-          </div>
+          {/* Ek hi moving mascot poori screen par (bottom copilot); header mein sirf logo. */}
           {/* Actions & Theme */}
           <div className="flex items-center gap-2">
             {/* Theme Switcher Button */}
