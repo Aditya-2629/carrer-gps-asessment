@@ -12,10 +12,13 @@ const ok = (name, cond) => { assert.ok(cond, name); pass++; console.log('PASS', 
 // 1. Paid GPT-OSS par order lagta hai, Crusoe pehle, AkashML nahi
 const r = providerRoutingForModel('openai/gpt-oss-120b')
 ok('order Crusoe pehle', r.order[0] === 'crusoe/bf16')
-ok('DeepInfra bf16 dusra', r.order[1] === 'deepinfra/bf16')
+ok('Vertex dusra (tez backup)', r.order[1] === 'google-vertex')
+ok('Prime teesra', r.order[2] === 'primeintellect')
+ok('DeepInfra slow skip (29 tok/s)', !r.order.some((s) => s.includes('deepinfra')))
 ok('AkashML fp4 skip', !r.order.some((s) => s.includes('akashml')))
 ok('allow_fallbacks true (candidate nahi rukega)', r.allow_fallbacks === true)
 ok('Baseten last', r.order[r.order.length - 1] === 'baseten')
+ok('order exact 4 providers', r.order.join() === 'crusoe/bf16,google-vertex,primeintellect,baseten')
 
 // 2. Free/JD/Gemini/Jev lanes untouched
 ok('free model null', providerRoutingForModel('openai/gpt-oss-120b:free') === null)
@@ -30,8 +33,8 @@ ok('kill switch off = null', providerRoutingForModel('openai/gpt-oss-120b') === 
 delete process.env.GPT_OSS_PROVIDER_ORDER_ENABLED
 
 // 4. Env override
-process.env.GPT_OSS_PROVIDER_ORDER = 'deepinfra/bf16, crusoe/bf16'
-ok('env override order', providerRoutingForModel('openai/gpt-oss-120b').order.join() === 'deepinfra/bf16,crusoe/bf16')
+process.env.GPT_OSS_PROVIDER_ORDER = 'google-vertex, crusoe/bf16'
+ok('env override order', providerRoutingForModel('openai/gpt-oss-120b').order.join() === 'google-vertex,crusoe/bf16')
 delete process.env.GPT_OSS_PROVIDER_ORDER
 ok('override hatne par default wapas', providerRoutingForModel('openai/gpt-oss-120b').order[0] === 'crusoe/bf16')
 
