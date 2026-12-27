@@ -1953,6 +1953,11 @@ export function buildBulletAudit({ analysis, canonicalResume, bulletSignalsList,
     const existingIds = new Set(audit.map((a) => a.bulletId))
     for (const rw of llmBulletRewrites) {
       if (rw?.isNewAdded && rw?.bulletId && !existingIds.has(rw.bulletId)) {
+        // Invented-bullet gate (critic): a brand-new bullet with no original
+        // work behind it never reaches the candidate report unless the
+        // candidate/admin confirmed that work actually happened.
+        const confirmed = rw.candidateConfirmed === true || rw.adminConfirmed === true || rw.evidenceStatus === 'CANDIDATE_CONFIRMED'
+        if (!String(rw.original || '').trim() && !confirmed) continue
         const cleanRw = cleanRewriteText(rw.rewrittenText || rw.rewritten || rw.readyToUseRewrite || '')
         if (!cleanRw) continue
         audit.push({

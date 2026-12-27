@@ -1,0 +1,49 @@
+// Detail/depth + JD keyword weaving checks (26 Dec evening).
+// Response test: new resumes thin lage, forced choice 0%.
+// Code certain: pointer retention, bullet length ratio, keyword coverage.
+// Critic specific: exact bullet + exact dropped pointer / exact keyword.
+const words = (t) => String(t || '').toLowerCase().match(/[a-z][a-z0-9+#.-]{2,}/g) || []
+const STOP = new Set('the and for with from that this were was are has have had using used use via per into across within through their they them then than over under more most other also each both'.split(' '))
+export const contentWords = (t) => [...new Set(words(t).filter((w) => !STOP.has(w)))]
+export function pointerRetention(originalBullets = [], newText = '') {
+  const hay = new Set(contentWords(newText))
+  let total = 0, kept = 0; const dropped = []
+  originalBullets.forEach((b, i) => {
+    const cw = contentWords(b); if (!cw.length) return
+    const hit = cw.filter((w) => hay.has(w)).length
+    total += cw.length; kept += hit
+    if (hit / cw.length < 0.6) dropped.push({ bulletIndex: i, retentionPct: Math.round(hit / cw.length * 1000) / 10, missing: cw.filter((w) => !hay.has(w)).slice(0, 8) })
+  })
+  return { retentionPct: total ? Math.round(kept / total * 1000) / 10 : null, dropped }
+}
+export function bulletLengthRatio(originalBullets = [], newBullets = []) {
+  const avg = (a) => a.length ? a.reduce((n, b) => n + words(b).length, 0) / a.length : 0
+  const o = avg(originalBullets), n = avg(newBullets)
+  return { originalAvgWords: +o.toFixed(1), newAvgWords: +n.toFixed(1), ratioPct: o ? Math.round(n / o * 1000) / 10 : null, pass: o ? n / o >= 0.9 : null }
+}
+export function keywordCoverage(keywords = [], text = '') {
+  const hay = String(text).toLowerCase()
+  const hit = keywords.filter((k) => hay.includes(String(k).toLowerCase()))
+  return { coveragePct: keywords.length ? Math.round(hit.length / keywords.length * 1000) / 10 : null, hit, missing: keywords.filter((k) => !hit.includes(k)) }
+}
+// Weaving plan: keyword sirf wahan jahan proof hai (wall ya original bullet).
+export function weavingPlan(keywords = [], wall = [], originalBullets = [], newBullets = []) {
+  const wallHay = wall.join(' ').toLowerCase()
+  return keywords.map((k) => {
+    const kl = String(k).toLowerCase()
+    const inNew = newBullets.some((b) => String(b).toLowerCase().includes(kl))
+    const proofBullet = originalBullets.findIndex((b) => String(b).toLowerCase().includes(kl))
+    const inWall = wallHay.includes(kl)
+    return { keyword: k, inNew, proof: proofBullet >= 0 ? `bullet_${proofBullet}` : inWall ? 'wall-only' : 'none',
+      action: inNew ? 'already' : proofBullet >= 0 ? `weave into bullet_${proofBullet} exact phrase, touch nothing else` : inWall ? 'wall-only, prep verify, bullet mein invent mat karo' : 'skip, no proof' }
+  })
+}
+export function detailDepthGate({ originalBullets, newBullets, newText, keywords }) {
+  const ret = pointerRetention(originalBullets, newText)
+  const len = bulletLengthRatio(originalBullets, newBullets)
+  const kw = keywordCoverage(keywords, newText)
+  const fails = []
+  if (ret.retentionPct !== null && ret.retentionPct < 85) fails.push({ code: 'pointer-retention', pct: ret.retentionPct, fix: 'critic specific: exact dropped pointer exact bullet mein wapas, touch nothing else', dropped: ret.dropped.slice(0, 5) })
+  if (len.pass === false) fails.push({ code: 'bullet-thin', ratioPct: len.ratioPct, fix: 'critic specific: original detail clause wapas, lambai 90-115%' })
+  return { pass: !fails.length, fails, retention: ret, length: len, keyword: kw }
+}

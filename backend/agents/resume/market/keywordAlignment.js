@@ -12,6 +12,7 @@ import { extractSkillsFromJd } from './jdNormalizer.js'
 import { getMarketDemandedSkills, buildDomainSkillsFromJobs } from './marketSkillDemandRegistry.js'
 import { isConcreteTechSkill } from './dynamicSkillExtractor.js'
 import { inferRoleFromKeywordFrequency } from '../resumeAgent.normalizer.js'
+import { skillProvenByVerbForm } from '../bulletEngine/bulletParser.js'
 import { evaluateCandidateClusters } from './competencyClusters.js'
 import JobMarketVersion from '../../../models/JobMarketVersion.js'
 import { ensurePriorityMarketBucket } from './marketJdRetriever.js'
@@ -641,6 +642,8 @@ const BA_EQUIVALENCE_RULES = [
   { kw: /\bas-?is\s*\/?\s*to-?be/i, text: /\bas-?is\s*(?:\/|and|to)?\s*to-?be\b/i },
   { kw: /\broot-?cause/i, text: /\broot-?cause\b|\bgap\s+(?:and|&)\s+root-?cause\b/i },
   { kw: /\btraceability\b/i, text: /\btraceability\s+matri(?:x|ces)\b|\brequirements?\s+traceability\b/i },
+  { kw: /\bdefect\s+triage\b/i, text: /\b(?:triaged|triaging|triage)\s+(?:\w+\s+)?defects?\b|\bdefect\s+(?:logging\s+and\s+)?triage\b/i },
+  { kw: /\breconciliation\b/i, text: /\breconcil(?:e|ed|ing|iation)\b/i },
   { kw: /\brequirements?\s+gathering\b/i, text: /\b(?:captured|clarif(?:y|ied)|elicited|gathered|documented)\s+(?:business\s+|functional\s+|system\s+)?requirements?\b/i },
   { kw: /^(?:nlp|natural\s+language\s+processing)$/i, text: /\b(?:nlp|natural\s+language\s+processing)\b/i },
   { kw: /^(?:llms?|large\s+language\s+models?)$/i, text: /\b(?:llms?|large\s+language\s+models?)\b/i },
@@ -761,18 +764,36 @@ export function canonicalizeSkillName(rawSkill) {
   if (/^(nlp|natural\s+language\s+processing)$/i.test(lower)) return 'NLP'
   if (/^(llms?|large\s+language\s+models?)$/i.test(lower)) return 'LLMs'
   if (/^(predictive\s+modeling|predictive\s+analytics)$/i.test(lower)) return 'Predictive Modeling'
+  if (/^etl\s*[/&+]?\s*elt$|^elt\s*[/&+]?\s*etl$|^etl$|^elt$/i.test(lower)) return 'ETL/ELT'
   if (/^python(\s*\([^)]+\))?$/i.test(lower)) return 'Python'
   if (/^power\s*bi(\s*\([^)]+\))?$/i.test(lower)) return 'Power BI'
   if (/^brds?\s*\/\s*frds?$/i.test(lower)) return 'BRD/FRD'
   if (/^as-?is\s*\/\s*to-?be(\s+(?:process\s+)?mapping|\s+maps?)?$/i.test(lower)) return 'As-Is/To-Be Process Mapping'
   if (/^(?:requirements?\s+)?traceability(?:\s+matri(?:x|ces))?$/i.test(lower)) return 'Requirements Traceability'
   if (/^(?:gap\s*(?:&|and)\s*)?root-?cause\s+(?:analysis|reviews?)$/i.test(lower)) return 'Gap & Root-Cause Analysis'
+  // Duplicate-variant merge (live-bucket critic): the same skill under two
+  // names double-counted the benchmark denominator.
+  if (/^data\s*warehous(?:e|es|ing)$/i.test(lower)) return 'Data Warehouse'
+  if (/^(?:bi|business\s+intelligence(?:\s*\(bi\))?)$/i.test(lower)) return 'Business Intelligence (BI)'
+  if (/^data\s*visualiz(?:ation|ing)$|^data\s*visualisation$/i.test(lower)) return 'Data Visualization'
+  if (/^(?:ms\s+|microsoft\s+)?excel$/i.test(lower)) return 'Excel'
+  if (/^power\s*query$/i.test(lower)) return 'Power Query'
 
   return trimmed
 }
 
 export function computeMarketSkillTier(jdCount = 0, totalJds = 0, existingCategory = null, forceRebalance = false) {
   const pct = totalJds > 0 ? Math.round((jdCount / totalJds) * 100) : 0
+  // A 1-2 JD skill is never Core/Supporting, whatever tag the bucket
+  // shipped with (live-bucket critic: 1/49 and 4/49-domain-lifted skills
+  // became missingCore).
+  if (totalJds >= 8 && jdCount < 3) return 'Bonus'
+  // A shipped "Core" tag below the 12% core threshold does not survive:
+  // 4/49 (8%) is Supporting, not missingCore material.
+  if (totalJds >= 8 && existingCategory === 'Core' && pct < 12) {
+    return pct >= 5 && jdCount >= 3 ? 'Supporting' : 'Bonus'
+  }
+  if (totalJds >= 8 && existingCategory === 'Supporting' && pct < 5) return 'Bonus'
   if (!forceRebalance && (existingCategory === 'Core' || existingCategory === 'Supporting' || existingCategory === 'Bonus')) {
     return existingCategory
   }
@@ -813,7 +834,10 @@ export function computeKeywordAlignment({
   industryVertical = null,
 }) {
   // 1. Gather Candidate Text Corpi including project tech headers & summaries
-  const expItems = canonicalResume?.experience || canonicalResume?.experiences || canonicalResume?.work_experience || []
+  // Canonical carries BOTH experience and experiences (same array at parse
+  // time); rewrite passes update experiences, so prefer it or after-match
+  // silently reads pre-rewrite bullet text.
+  const expItems = canonicalResume?.experiences || canonicalResume?.experience || canonicalResume?.work_experience || []
   const expAndProjBullets = [
     ...expItems.flatMap((e) => [
       e.role || e.title || '',
@@ -827,6 +851,14 @@ export function computeKeywordAlignment({
     ]),
   ].filter(Boolean)
   const expAndProjText = expAndProjBullets.join('\n')
+  // Paid experience ONLY (no projects/summary/skills): domain detection
+  // must not fire off a side project's "clinical" mention and lift a
+  // whole healthcare skill set into Core (live-bucket critic).
+  const paidExperienceText = expItems.flatMap((e) => [
+    e.role || e.title || '',
+    e.company || e.employer || '',
+    ...(e.bullets || []).map((b) => (typeof b === 'string' ? b : b.text || '')),
+  ]).filter(Boolean).join('\n')
 
   const roleName = targetRole || canonicalResume?.candidate?.targetRole || inferRoleFromKeywordFrequency(expAndProjText) || 'Professional'
   const isJdProvided = Boolean(targetJobDescription && targetJobDescription.trim().length > 40)
@@ -907,7 +939,21 @@ export function computeKeywordAlignment({
     ))
   }
 
-  const sampleSize = Number(marketProfile?.sampleSize || marketProfile?.totalAnalyzed || 0)
+  // jobs[] is the ground truth denominator. Declared sampleSize drifted
+  // from it (49 declared vs 48 jobs; 50 vs 49) and every percentage was
+  // computed against the wrong N (live-bucket critic).
+  const declaredSampleSize = Number(marketProfile?.sampleSize || marketProfile?.totalAnalyzed || 0)
+  const actualJobsCount = Array.isArray(marketProfile?.jobs) ? marketProfile.jobs.length : null
+  const sampleSizeMismatch = (actualJobsCount != null && actualJobsCount > 0 &&
+    declaredSampleSize > 0 && declaredSampleSize !== actualJobsCount)
+    ? { declaredSampleSize, actualJobsCount, resolvedSampleSize: actualJobsCount }
+    : null
+  const sampleSize = actualJobsCount != null && actualJobsCount > 0
+    ? actualJobsCount
+    : declaredSampleSize
+  if (sampleSizeMismatch) {
+    console.warn(`[DATA-INTEGRITY] sampleSize mismatch for "${roleName}": declared ${declaredSampleSize} vs jobs.length ${actualJobsCount}; using jobs.length and recalculating percentages.`)
+  }
   if (!isJdProvided && sampleSize < 8) {
     console.warn(`[DATA-INTEGRITY] Market bucket for "${roleName}" has ${sampleSize} JDs (< 8 threshold). Suppressing synthetic market percentages to prevent cross-role distortion.`)
   }
@@ -924,6 +970,7 @@ export function computeKeywordAlignment({
 
   // Build deduplicated market skills map with canonical naming & auto-tiering
   const marketSkillsMap = new Map()
+  let benchmarkComposition = null
   if (hasRealMarketProfile) {
     const coreTaggedCount = marketProfile.skills.filter(
       (s) => typeof s === 'object' && String(s?.category || '').toLowerCase() === 'core'
@@ -937,7 +984,9 @@ export function computeKeywordAlignment({
 
       const key = name.toLowerCase()
       const realCount = typeof item === 'object' ? (item.count || item.frequency || 1) : 1
-      const realPercentage = typeof item === 'object' && item.percentage != null
+      // Stored percentage was computed against the declared N; on mismatch
+      // recalculate from count / jobs.length instead of trusting it.
+      const realPercentage = (!sampleSizeMismatch && typeof item === 'object' && item.percentage != null)
         ? item.percentage
         : (totalRealJds > 0 ? Math.min(100, Math.round((realCount / totalRealJds) * 100)) : null)
       const tier = computeMarketSkillTier(
@@ -980,14 +1029,17 @@ export function computeKeywordAlignment({
           const skName = canonicalizeSkillName(entry?.name || '')
           const skLow = skName.toLowerCase()
           if (!skName || !isGenuineTechnicalSkill(skName) || MARKET_NOISE_SKILLS_RE.test(skName)) continue
-          const pct = Number(entry?.pct ?? entry?.percentage ?? 0)
           const cnt = Number(entry?.jdCount ?? entry?.count ?? 1)
-          const cat = entry?.category || (pct >= 12 ? 'Core' : 'Supporting')
+          const pct = sampleSizeMismatch && totalRealJds > 0
+            ? Math.min(100, Math.round((cnt / totalRealJds) * 100))
+            : Number(entry?.pct ?? entry?.percentage ?? 0)
+          // 1-2 JD domain skill is never Core, whatever the tag says.
+          const cat = cnt < 3 ? 'Bonus' : (pct >= 12 ? 'Core' : (pct >= 5 ? 'Supporting' : 'Bonus'))
           const existing = marketSkillsMap.get(skLow)
           if (existing) {
             existing.percentage = Math.max(existing.percentage ?? 0, pct)
             existing.count = Math.max(existing.count ?? 0, cnt)
-            if (cat === 'Core') existing.category = 'Core'
+            if (cat === 'Core' && existing.count >= 3) existing.category = 'Core'
           } else {
             marketSkillsMap.set(skLow, {
               name: skName,
@@ -1010,10 +1062,13 @@ export function computeKeywordAlignment({
         fintech: /\b(fintech|payment\s+rails|ach|swift|kyc|aml|pci-?dss|stripe|plaid|gaap|ifrs|financial\s+modeling|fp&a|reconciliation|derivatives)\b/i,
         supplyChain: /\b(supply\s+chain|logistics|procurement|inventory|warehouse|erp|sap\s*mm|sku|3pl|wms|tms)\b/i,
       }
-      const domLow = String(detectedDomain || '').toLowerCase()
-      const candHealth = /health/i.test(domLow) || DOMAIN_JD_MATCHERS.healthcare.test(fullResumeText)
-      const candFintech = !candHealth && (/fintech|bank/i.test(domLow) || DOMAIN_JD_MATCHERS.fintech.test(fullResumeText))
-      const candSupply = !candHealth && !candFintech && (/supply/i.test(domLow) || DOMAIN_JD_MATCHERS.supplyChain.test(fullResumeText))
+      // Candidate domain from PAID experience only. detectedDomain /
+      // summary / skills / side projects do not count: a supply-chain
+      // analyst with a clinical side project is not a healthcare
+      // candidate, and HIPAA must not lift into missingCore for them.
+      const candHealth = DOMAIN_JD_MATCHERS.healthcare.test(paidExperienceText)
+      const candFintech = !candHealth && DOMAIN_JD_MATCHERS.fintech.test(paidExperienceText)
+      const candSupply = !candHealth && !candFintech && DOMAIN_JD_MATCHERS.supplyChain.test(paidExperienceText)
       const domainRe = candHealth ? DOMAIN_JD_MATCHERS.healthcare : (candFintech ? DOMAIN_JD_MATCHERS.fintech : (candSupply ? DOMAIN_JD_MATCHERS.supplyChain : null))
 
       if (domainRe) {
@@ -1042,9 +1097,13 @@ export function computeKeywordAlignment({
               if (keywordMatchesText(sName, jt)) inDomainCount++
             }
             const inDomainPct = Math.round((inDomainCount / inDomainJobs.length) * 100)
-            if (inDomainPct >= 25) {
-              const key = sName.toLowerCase()
-              const existing = marketSkillsMap.get(key)
+            const key = sName.toLowerCase()
+            const existingForLift = marketSkillsMap.get(key)
+            // Overall JD count >= 3 is mandatory for a Core lift: 25% of a
+            // small in-domain subset can be a single JD (1/49 became Core).
+            const overallCount = Math.max(existingForLift?.count || 0, inDomainCount)
+            if (inDomainPct >= 25 && overallCount >= 3) {
+              const existing = existingForLift
               if (existing) {
                 existing.category = 'Core'
                 existing.inDomainPct = inDomainPct
@@ -1054,7 +1113,8 @@ export function computeKeywordAlignment({
                   name: sName,
                   count: inDomainCount,
                   frequency: inDomainCount,
-                  percentage: inDomainPct,
+                  // percentage = overall share; in-domain share stays separate
+                  percentage: totalRealJds > 0 ? Math.min(100, Math.round((inDomainCount / totalRealJds) * 100)) : inDomainPct,
                   totalJds: totalRealJds,
                   category: 'Core',
                   inDomainPct,
@@ -1114,8 +1174,22 @@ export function computeKeywordAlignment({
       selectedMissing = selectedMissing.slice(0, 25)
     }
 
-    // Combine candidate-held market skills (always kept!) + selected core missing market skills
-    const coreBenchmark = [...candidateHeldMarket, ...selectedMissing]
+    // Candidate-held skills are kept, EXCEPT count-1 junk: a skill 1 JD
+    // asked for is not benchmark material, and keeping it padded the
+    // denominator (live-bucket critic). Composition is reported so the
+    // denominator can always be audited.
+    const heldInBenchmark = candidateHeldMarket.filter((s) => (s.count ?? 0) >= 2 || s.inDomainBoosted)
+    const excludedLowCountHeld = candidateHeldMarket
+      .filter((s) => !heldInBenchmark.includes(s))
+      .map((s) => ({ name: s.name, count: s.count ?? 0, percentage: s.percentage ?? null }))
+    const coreBenchmark = [...heldInBenchmark, ...selectedMissing]
+    benchmarkComposition = {
+      heldCount: heldInBenchmark.length,
+      missingCount: selectedMissing.length,
+      total: coreBenchmark.length,
+      excludedLowCountHeld,
+      note: 'Benchmark = candidate-held market skills (JD count >= 2) + selected actionable missing skills. Count-1 held skills are excluded from the denominator and listed here.',
+    }
     targetKeywords = coreBenchmark.map((s) => s.name)
   }
 
@@ -1158,6 +1232,10 @@ export function computeKeywordAlignment({
   // 3. Separate candidate's verified skills vs GENUINELY missing skills (NO CAPPING)
   const matchedInExperience = []
   const skillsOnlyUnverified = []
+  // Summary-only mentions are CLAIMED, never proven (live-bucket critic:
+  // summary Snowflake/Databricks/Fabric/HIPAA/AWS/Azure raised match%).
+  // Only an experience/project bullet proves a skill.
+  const summaryOnlyClaimed = []
   const missingMarketSkillsRanked = []
 
   const bucketKey = marketProfile?.bucketKey || ''
@@ -1192,7 +1270,7 @@ export function computeKeywordAlignment({
   const SOFT_OR_GENERIC_UNFLAGGED_RE = /^(?:cross-functional collaboration|stakeholder communication|agile(?:\s*\/\s*scrum)?|scrum|project management|testing|manual testing|text processing|unstructured data extraction|ai projects|data testing|hypothesis testing|model evaluation|exploratory data analysis|exploratory analysis|root[- ]cause analysis|statistical analysis|predictive analytics|predictive modeling|predictive analysis|data quality|data validation|data reconciliation|regression|classification|clustering|vector search|embeddings|semantic search|prompt engineering|prompt design|communication|leadership|problem solving|nlp|natural language processing|llm|llms|large language models?(?:\s*\(llms?\))?|rag|retrieval-augmented generation(?:\s*\(rag\))?)$/i
   const PYTHON_SUBLIBRARIES = new Set(['pandas', 'numpy', 'scipy', 'matplotlib', 'seaborn', 'scikit-learn', 'sklearn', 'statsmodels', 'nltk', 'spacy'])
   const CORE_HARD_TOOL_RE = /^(?:aws|azure|gcp|google cloud|apache spark|spark|pyspark|postgresql|mysql|snowflake|databricks|bigquery|tableau|power bi|docker|kubernetes|airflow|servicenow|brd\/frd|sql server|ms sql server|mongodb|redis|kafka|dbt|looker|fastapi|tensorflow|pytorch|langchain|faiss|jira|git|terraform|ci\/cd)$/i
-  const pythonProvenInWork = keywordMatchesText('Python', expAndProjText) || keywordMatchesText('Python', summaryText)
+  const pythonProvenInWork = keywordMatchesText('Python', expAndProjText)
 
   const shouldFlagUnverifiedHardTool = (skillName) => {
     const s = String(skillName || '').trim()
@@ -1214,7 +1292,11 @@ export function computeKeywordAlignment({
       continue
     }
 
-    let inExperience = keywordMatchesText(skillName, expAndProjText)
+    // Verb-form proof counts: "Gather requirements..." proves
+    // Requirements Gathering even though the noun phrase never appears
+    // (critic, 22 Dec 2026).
+    let inExperience = keywordMatchesText(skillName, expAndProjText) ||
+      skillProvenByVerbForm(skillName, expAndProjText)
     if (!inExperience) {
       // Child-to-Parent Equivalence: check if child tool is verified in experience
       for (const [childSkill, parents] of Object.entries(SKILL_PARENT_CHILD_MAP)) {
@@ -1252,9 +1334,10 @@ export function computeKeywordAlignment({
       }
     }
 
-    if (inExperience || inSummary) {
+    if (inExperience) {
       matchedInExperience.push(skillName)
-    } else if (inSkills) {
+    } else if (inSkills || inSummary) {
+      if (inSummary && !inSkills) summaryOnlyClaimed.push(skillName)
       if (shouldFlagUnverifiedHardTool(skillName)) {
         const freqScore = typeof item === 'object' ? Number(item.percentage ?? item.frequency ?? item.count ?? 0) : 0
         const impactScore = freqScore + (CORE_HARD_TOOL_RE.test(skillName.trim()) ? 10 : 0)
@@ -1268,21 +1351,26 @@ export function computeKeywordAlignment({
         : (totalRealJds > 0 ? Math.min(100, Math.round((count / totalRealJds) * 100)) : null)
 
       // Assign priority/tier cleanly using real JD percentage (>=12% HIGH/Core, 5-11% MEDIUM/Supporting)
-      const isDomainCoreBoost = !isJdProvided && (domainCoreBoostSet.has(skillLower) || Boolean(item?.isDomainCore))
+      // Overall count >= 3 or it is Bonus, never Core/HIGH (1-JD skill
+      // must never be missingCore).
+      const countOkForCore = isJdProvided || totalRealJds <= 2 || count >= 3
+      const isDomainCoreBoost = !isJdProvided && countOkForCore && (domainCoreBoostSet.has(skillLower) || Boolean(item?.isDomainCore) || Boolean(item?.inDomainBoosted))
       let priority = 'LOW'
       let priorityColor = 'grey'
-      if (isDomainCoreBoost || (percentage != null && percentage >= 12 && (count >= 2 || totalRealJds <= 2))) {
+      if (isDomainCoreBoost || (percentage != null && percentage >= 12 && countOkForCore)) {
         priority = 'HIGH'
         priorityColor = 'red'
-      } else if (percentage != null && percentage >= 5 && (count >= 2 || totalRealJds <= 2)) {
+      } else if (percentage != null && percentage >= 5 && countOkForCore) {
         priority = 'MEDIUM'
         priorityColor = 'yellow'
       }
 
       const realPct = (typeof percentage === 'number' && percentage > 0) ? percentage : null
-      const tier = (isDomainCoreBoost || priority === 'HIGH' || String(item?.category || '').toLowerCase() === 'core')
-        ? 'Core'
-        : ((priority === 'MEDIUM' || String(item?.category || '').toLowerCase() === 'supporting') ? 'Supporting' : 'Bonus')
+      const tier = !countOkForCore
+        ? 'Bonus'
+        : ((isDomainCoreBoost || priority === 'HIGH' || String(item?.category || '').toLowerCase() === 'core')
+          ? 'Core'
+          : ((priority === 'MEDIUM' || String(item?.category || '').toLowerCase() === 'supporting') ? 'Supporting' : 'Bonus'))
       missingMarketSkillsRanked.push({
         keyword: skillName,
         count,
@@ -1291,7 +1379,7 @@ export function computeKeywordAlignment({
         priority,
         priorityColor,
         tier,
-        category: isDomainCoreBoost ? 'Core' : (item.category || 'tools'),
+        category: tier === 'Bonus' ? 'Bonus' : (isDomainCoreBoost ? 'Core' : (item.category || 'tools')),
         badge: isDomainCoreBoost ? 'Domain Core' : (realPct != null ? `${realPct}% of JDs` : null),
         talkingScript: `Discuss how you can leverage ${skillName} in production workflows for ${roleName}.`,
       })
@@ -1308,8 +1396,8 @@ export function computeKeywordAlignment({
       skillsOnlyUnverified.some((k) => String(typeof k === 'string' ? k : k?.name || '').toLowerCase() === norm)
 
     if (!alreadyHandled) {
-      const inWorkOrSummary = keywordMatchesText(skill, expAndProjText) || keywordMatchesText(skill, summaryText)
-      if (inWorkOrSummary) {
+      const inWork = keywordMatchesText(skill, expAndProjText) || skillProvenByVerbForm(skill, expAndProjText)
+      if (inWork) {
         matchedInExperience.push(skill)
       } else if (shouldFlagUnverifiedHardTool(skill)) {
         const marketItem = marketSkillsMap.get(norm)
@@ -1352,7 +1440,7 @@ export function computeKeywordAlignment({
   ]
   const suppressedCompetingTools = new Set()
   if (!isJdProvided) {
-    const provenWorkText = `${expAndProjText}\n${summaryText}`
+    const provenWorkText = expAndProjText
     for (const family of COMPETING_TOOL_FAMILIES) {
       const evidencedCount = family.filter(
         (tool) => uniqueMatched.some((m) => m.toLowerCase() === tool) || keywordMatchesText(tool, provenWorkText)
@@ -1377,49 +1465,232 @@ export function computeKeywordAlignment({
     seenMissing.add(key)
     dedupedMissingRanked.push({ ...m, keyword: canon })
   }
-  const uniqueMissing = dedupedMissingRanked.map((m) => m.keyword)
-  const missingCoreSkills = dedupedMissingRanked
-    .filter((m) => (m.percentage != null && m.percentage >= 12) || m.priority === 'HIGH' || String(m.category || '').toLowerCase() === 'core' || m.tier === 'Core')
+  // Bonus skills stay OUT of the missing list (and denominator): they are
+  // reported separately, never as actionable gaps (live-bucket critic).
+  const bonusMissingSkills = dedupedMissingRanked.filter((m) => m.tier === 'Bonus')
+  const actionableMissingRanked = hasRealMarketProfile || isJdProvided
+    ? dedupedMissingRanked.filter((m) => m.tier !== 'Bonus')
+    : dedupedMissingRanked
+  const uniqueMissing = actionableMissingRanked.map((m) => m.keyword)
+  const missingCoreSkills = actionableMissingRanked
+    .filter((m) => (isJdProvided || totalRealJds <= 2 || (m.count ?? 0) >= 3) &&
+      ((m.percentage != null && m.percentage >= 12) || m.priority === 'HIGH' || String(m.category || '').toLowerCase() === 'core' || m.tier === 'Core'))
     .map((m) => m.keyword)
   const missingCoreSet = new Set(missingCoreSkills.map((k) => k.toLowerCase()))
-  const missingSupportingSkills = dedupedMissingRanked
+  const missingSupportingSkills = actionableMissingRanked
     .filter((m) => !missingCoreSet.has(m.keyword.toLowerCase()) && ((m.percentage != null && m.percentage >= 5 && m.percentage < 12) || m.priority === 'MEDIUM' || String(m.category || '').toLowerCase() === 'supporting' || m.tier === 'Supporting'))
     .map((m) => m.keyword)
+  const uniqueSummaryOnlyClaimed = dedupByLower(summaryOnlyClaimed)
+    .filter((s) => !uniqueMatched.some((m) => m.toLowerCase() === s.toLowerCase()))
+  // Claimed lane (skills-section + summary-only), uncapped for denominator
+  const uniqueClaimedOnly = dedupByLower([...skillsOnlyUnverified, ...summaryOnlyClaimed])
+    .filter((s) => !uniqueMatched.some((m) => m.toLowerCase() === s.toLowerCase()))
 
-  const matchedCount = uniqueMatched.length
-  const totalTargetKeywords = uniqueMatched.length + uniqueSkillsOnly.length + dedupedMissingRanked.length
-  const matchPercent = totalTargetKeywords > 0 ? Math.round((matchedCount / totalTargetKeywords) * 100) : 100
+  // Denominator honesty: candidate's own declared skills outside the JD
+  // benchmark must not inflate matched/total (a 50-skill benchmark was
+  // reporting 59/76 because own skills padded both sides).
+  const benchmarkSet = new Set((targetKeywords || []).map((k) => String(k).toLowerCase()))
+  const hasBenchmark = hasRealMarketProfile || isJdProvided
+  const benchmarkMatched = hasBenchmark
+    ? uniqueMatched.filter((k) => benchmarkSet.has(String(k).toLowerCase()))
+    : uniqueMatched
+  const benchmarkSkillsOnly = hasBenchmark
+    ? uniqueClaimedOnly.filter((k) => benchmarkSet.has(String(k).toLowerCase()))
+    : uniqueClaimedOnly
+  const matchedCount = benchmarkMatched.length
+  const totalTargetKeywords = benchmarkMatched.length + benchmarkSkillsOnly.length + actionableMissingRanked.length
+  // Honest empty-bucket state: with no JD and no real market profile
+  // (0 JDs) there is NO benchmark, so there is no match percent. The old
+  // code divided by the candidate's own skill inventory and reported
+  // e.g. 93% "match" + complete coverage against nothing (reality-test
+  // critic, 22 Dec 2026). Filling the bucket is live-data work; code
+  // must say so instead of synthesizing a percent.
+  const matchPercent = marketDataPending
+    ? null
+    : (totalTargetKeywords > 0 ? Math.round((matchedCount / totalTargetKeywords) * 100) : null)
 
   // Evaluate hierarchical competency clusters ("OR" Grouping)
   const competencyClusters = evaluateCandidateClusters(packKey, uniqueMatched, allMarketSkills)
 
   // Critical missing skills (prominent cards in UI and PDF report)
-  const filteredCritical = dedupedMissingRanked.filter((i) => (i.percentage && i.percentage >= 10) || i.priority === 'HIGH')
-  const criticalMissing = filteredCritical.length >= 6 ? filteredCritical : dedupedMissingRanked.slice(0, 15)
+  const filteredCritical = actionableMissingRanked.filter((i) => (i.percentage && i.percentage >= 10) || i.priority === 'HIGH')
+  const criticalMissing = filteredCritical.length >= 6 ? filteredCritical : actionableMissingRanked.slice(0, 15)
+
+  // Composition must audit the actual denominator: competing-tool
+  // suppression (e.g. Looker when Power BI + Tableau are proven) and
+  // synonym-held skills shift held/missing after selection, so report
+  // the classified counts, not the pre-classification selection.
+  if (benchmarkComposition) {
+    benchmarkComposition = {
+      ...benchmarkComposition,
+      heldCount: benchmarkMatched.length + benchmarkSkillsOnly.length,
+      missingCount: actionableMissingRanked.length,
+      total: totalTargetKeywords,
+      suppressedCompetingTools: [...suppressedCompetingTools].filter((t) =>
+        benchmarkSet.has(t) &&
+        !benchmarkMatched.some((k) => String(k).toLowerCase() === t) &&
+        !benchmarkSkillsOnly.some((k) => String(k).toLowerCase() === t)),
+      note: 'Benchmark = proven + claimed benchmark skills + actionable missing skills (the matchPercent denominator). Count-1 held skills and suppressed competing tools are excluded and listed here.',
+    }
+  }
 
   return {
     source: isJdProvided ? 'active_jd' : (hasRealMarketProfile ? 'market_intelligence' : 'resume_analysis'),
     sourceLabel: isJdProvided
       ? 'Active Job Description'
-      : (hasRealMarketProfile ? 'Market Intelligence (Top Target Keywords)' : 'Resume Skills Inventory'),
+      : (hasRealMarketProfile
+          ? 'Market Intelligence (Top Target Keywords)'
+          : 'No JD data yet (empty market bucket) — resume skills inventory only, no market match computed'),
+    marketDataState: isJdProvided ? 'active_jd' : (hasRealMarketProfile ? 'market_profile' : 'empty_bucket'),
+    marketDataNote: marketDataPending
+      ? 'Market bucket has 0 JDs for this role. Match percent and missing-skill lists are unavailable until real JD data is loaded; nothing here is a market comparison.'
+      : null,
     targetRole: roleName,
     targetKeywords,
     totalJds: totalRealJds,
+    // Actual JD sample behind these numbers (0 when no market profile);
+    // UI must show this real N, never an invented one.
+    sampleSize: totalRealJds,
+    jdSampleSize: totalRealJds,
+    sampleSizeMismatch,
+    benchmarkComposition,
     marketDataPending,
     matchedCount,
     totalTargetKeywords,
+    // Denominator parts, so before/after gained-skill math only counts
+    // skills that were actually in the before denominator (Sahil v2:
+    // 4 gained counted, denominator held only 1 of them -> 75% vs 65%).
+    benchmarkMatched,
+    benchmarkSkillsOnly,
     matchPercent,
     matchedInExperience: uniqueMatched,
     skillsOnlyUnverified: uniqueSkillsOnly,
-    missingFromResume: uniqueMissing, // 100% genuinely missing skills only, clean core benchmark
+    // Claimed = in Skills section and/or summary, not proven in a bullet.
+    claimedOnlySkills: uniqueClaimedOnly,
+    summaryOnlyClaimed: uniqueSummaryOnlyClaimed,
+    missingFromResume: uniqueMissing, // actionable missing only (Bonus excluded)
+    bonusMissingSkills,
     missingCoreSkills,
     missingSupportingSkills,
-    missingMarketSkillsRanked: dedupedMissingRanked, // 100% genuinely missing skills only, clean core benchmark
+    missingMarketSkillsRanked: actionableMissingRanked,
     criticalMissing,
     competencyClusters,              // Competency Clusters ("OR" Grouping)
-    isCompleteCoverage: uniqueMissing.length === 0,
-    skillsOnlyGuidance: 'Listed in your Skills section, but not shown in your work bullets — mention in 1 bullet to prove hands-on usage.',
+    // Empty missing list against an empty bucket is NOT complete coverage.
+    isCompleteCoverage: !marketDataPending && uniqueMissing.length === 0,
+    skillsOnlyGuidance: 'Listed in your Skills section or summary, but not shown in your work bullets — mention in 1 bullet to prove hands-on usage. Summary-only mentions count as claimed, not proven.',
     missingKeywordsNote: 'Only add these if you have actually used them in your work.',
+  }
+}
+
+/**
+ * Before/after JD-match proof: runs computeKeywordAlignment on the original
+ * resume and on the rewritten resume (same market profile / JD), and stores
+ * both coverages plus the skills gained. Coverage "after" is also computed
+ * against the BEFORE benchmark denominator so the two numbers are comparable
+ * (the benchmark itself can shift when the candidate gains skills).
+ * jdSampleSize is the actual number of JDs behind the market profile
+ * (or 1 when a single user-supplied JD was the benchmark) — never invented.
+ */
+export function computeBeforeAfterKeywordAlignment({
+  beforeResume,
+  afterResume,
+  targetJobDescription = '',
+  targetRole = '',
+  marketProfile = null,
+  detectedDomain = '',
+  industryVertical = null,
+  beforeAlignment = null,
+  // Woven-but-unconfirmed missing skills (suggested_unverified admin
+  // flags): they appear in the after text but are NOT proof of coverage
+  // until the candidate confirms hands-on experience on the call.
+  unverifiedSkills = [],
+} = {}) {
+  const before = beforeAlignment || computeKeywordAlignment({
+    canonicalResume: beforeResume,
+    targetJobDescription,
+    targetRole,
+    marketProfile,
+    detectedDomain,
+    industryVertical,
+  })
+  const after = computeKeywordAlignment({
+    canonicalResume: afterResume,
+    targetJobDescription,
+    targetRole,
+    marketProfile,
+    detectedDomain,
+    industryVertical,
+  })
+
+  const beforeMatched = new Set((before.matchedInExperience || []).map((k) => String(k).toLowerCase()))
+  // Only skills counted in the BEFORE denominator can raise coverage:
+  // benchmarkSkillsOnly (not every skills-section claim) + actionable
+  // missing. Legacy stored alignments without benchmarkSkillsOnly fall
+  // back to skillsOnlyUnverified and the result is capped below.
+  const hasDenominatorParts = Array.isArray(before.benchmarkSkillsOnly)
+  const beforeBenchmarkMissing = new Set([
+    ...(before.missingFromResume || []),
+    ...(hasDenominatorParts ? before.benchmarkSkillsOnly : (before.skillsOnlyUnverified || [])),
+  ].map((k) => String(typeof k === 'string' ? k : k?.name || '').toLowerCase()).filter(Boolean))
+  const gainedSkills = (after.matchedInExperience || [])
+    .filter((k) => !beforeMatched.has(String(k).toLowerCase()))
+  const unverifiedSet = new Set((unverifiedSkills || []).map((k) => String(k).toLowerCase()))
+  const gainedUnverifiedSkills = gainedSkills
+    .filter((k) => unverifiedSet.has(String(k).toLowerCase()))
+  // A gained skill counts toward coverage ONLY if it was inside the
+  // before denominator (targetKeywords). skillsOnlyUnverified also lists
+  // count-1 held skills excluded from the benchmark; gaining one of those
+  // (Sanjana re-run: Advanced SQL Queries) must not lift coverageAfter
+  // above the recomputed after matchPercent (41% vs honest 37%).
+  const beforeBenchmarkSet = new Set((before.targetKeywords || []).map((k) => String(k).toLowerCase()))
+  const gainedFromBenchmark = gainedSkills
+    .filter((k) => beforeBenchmarkMissing.has(String(k).toLowerCase()) &&
+      (beforeBenchmarkSet.size === 0 || beforeBenchmarkSet.has(String(k).toLowerCase())) &&
+      !unverifiedSet.has(String(k).toLowerCase()))
+  const beforeTotal = before.totalTargetKeywords || 0
+  const benchmarkCoverageRaw = (before.matchPercent == null || after.matchPercent == null)
+    ? null
+    : (beforeTotal > 0
+        ? Math.round(((before.matchedCount + gainedFromBenchmark.length) / beforeTotal) * 100)
+        : after.matchPercent)
+  // Legacy fallback guard: never claim coverage above the recomputed
+  // after alignment when denominator parts were unavailable.
+  const benchmarkCoverageAfter = (!hasDenominatorParts && benchmarkCoverageRaw != null &&
+      after.matchPercent != null)
+    ? Math.min(benchmarkCoverageRaw, after.matchPercent)
+    : benchmarkCoverageRaw
+
+  const jdSampleSize = Number(
+    (Array.isArray(marketProfile?.jobs) && marketProfile.jobs.length > 0
+      ? marketProfile.jobs.length
+      : (marketProfile?.sampleSize || marketProfile?.totalAnalyzed || before.totalJds || after.totalJds || 0))
+  ) || (targetJobDescription && String(targetJobDescription).trim().length > 40 ? 1 : 0)
+
+  const pick = (a) => ({
+    matchedCount: a.matchedCount,
+    totalTargetKeywords: a.totalTargetKeywords,
+    matchPercent: a.matchPercent,
+    matchedInExperience: a.matchedInExperience,
+    skillsOnlyUnverified: a.skillsOnlyUnverified,
+    missingFromResume: a.missingFromResume,
+    missingCoreSkills: a.missingCoreSkills,
+  })
+
+  return {
+    jdSampleSize,
+    sampleSize: jdSampleSize,
+    totalJds: jdSampleSize,
+    source: before.source,
+    before: pick(before),
+    after: { ...pick(after), benchmarkCoveragePercent: benchmarkCoverageAfter },
+    coverageBeforePercent: before.matchPercent,
+    coverageAfterPercent: benchmarkCoverageAfter,
+    // Only benchmark gains are proof; benchmark recomposition can surface
+    // unrelated bonus skills (Power Automate) that were never woven in.
+    gainedSkills: gainedFromBenchmark,
+    gainedUnverifiedSkills,
+    gainedSkillsRaw: gainedSkills,
+    stillMissingCoreSkills: after.missingCoreSkills || [],
   }
 }
 
@@ -2022,6 +2293,7 @@ export async function resolveMarketProfileForKeywords({
 
 export default {
   computeKeywordAlignment,
+  computeBeforeAfterKeywordAlignment,
   findSameRoleSiblingMarketVersion,
   resolveMarketProfileForKeywords,
   weaveKeywordsIntoBullets,

@@ -38,7 +38,7 @@ export function parseDateToken(token, referenceDate = new Date()) {
   if (!token || typeof token !== 'string') return null
   const clean = token.trim().toLowerCase()
 
-  if (/^(?:present|current|now|ongoing)$/i.test(clean)) {
+  if (/^(?:present|current|now|ongoing|till\s+date|to\s+date|active)$/i.test(clean)) {
     const { year, month } = getCurrentDate(referenceDate)
     return { year, month, raw: token.trim(), isPresent: true }
   }
@@ -47,15 +47,35 @@ export function parseDateToken(token, referenceDate = new Date()) {
   const monthYearMatch = clean.match(/^([a-z]+)\.?\s+(\d{4})$/)
   if (monthYearMatch) {
     const monthKey = monthYearMatch[1].slice(0, 3)
-    const month = MONTH_NAMES[monthKey] || MONTH_NAMES[monthYearMatch[1]] || 1
+    const month = MONTH_NAMES[monthKey] || MONTH_NAMES[monthYearMatch[1]]
+    if (!month) return null // Team1: galat month (Smarch) January nahi banta
     const year = parseInt(monthYearMatch[2], 10)
+    if (year < 1900 || year > 2100) return null // Team5: future/absurd year token rakho, flag parseDateRange dega (chup-chaap null nahi)
     return { year, month, raw: token.trim(), isPresent: false }
   }
 
-  // Format: "MM/YYYY" or "YYYY-MM"
-  const slashMatch = clean.match(/^(\d{1,2})\/(\d{4})$/)
+  // Format: "Jan'20" (month + 2-digit year)
+  const shortYearMatch = clean.match(/^([a-z]+)\.?\s*['’](\d{2})$/)
+  if (shortYearMatch) {
+    const month = MONTH_NAMES[shortYearMatch[1].slice(0, 3)] || MONTH_NAMES[shortYearMatch[1]]
+    if (!month) return null
+    return { year: 2000 + parseInt(shortYearMatch[2], 10), month, raw: token.trim(), isPresent: false }
+  }
+
+  // Format: "YYYY/MM"
+  const yearFirstMatch = clean.match(/^(\d{4})\/(\d{1,2})$/)
+  if (yearFirstMatch) {
+    const month = parseInt(yearFirstMatch[2], 10)
+    if (month < 1 || month > 12) return null
+    return { year: parseInt(yearFirstMatch[1], 10), month, raw: token.trim(), isPresent: false }
+  }
+
+  // Format: "MM/YYYY" or "MM-YYYY"
+  const slashMatch = clean.match(/^(\d{1,2})[-\/](\d{4})$/)
   if (slashMatch) {
-    return { year: parseInt(slashMatch[2], 10), month: parseInt(slashMatch[1], 10), raw: token.trim(), isPresent: false }
+    const month = parseInt(slashMatch[1], 10)
+    if (month < 1 || month > 12) return null // Team1: month 13 accept nahi
+    return { year: parseInt(slashMatch[2], 10), month, raw: token.trim(), isPresent: false }
   }
 
   // Format: Year only "2021", "2017"
@@ -72,7 +92,13 @@ export function parseDateToken(token, referenceDate = new Date()) {
  */
 export function parseDateRange(rangeStr, referenceDate = new Date()) {
   if (!rangeStr || typeof rangeStr !== 'string') return null
-  const parts = rangeStr.split(/[–—\-–]|(?:\s+to\s+)/i).map((s) => s.trim()).filter(Boolean)
+  // "Since Jan 2020" and "2020-22" need pre-normalizing before the dash split
+  let range = rangeStr.trim()
+  const sinceMatch = range.match(/^since\s+(.+)$/i)
+  if (sinceMatch) range = `${sinceMatch[1].trim()} - Present`
+  const shortRange = range.match(/^((?:19|20)\d{2})\s*-\s*(\d{2})$/)
+  if (shortRange) range = `${shortRange[1]} - ${shortRange[1].slice(0, 2)}${shortRange[2]}`
+  const parts = range.split(/\s*[–—]\s*|\s+-\s+|(?:\s+to\s+)/i).map((s) => s.trim()).filter(Boolean)
   if (parts.length === 0) return null
 
   const startParsed = parseDateToken(parts[0], referenceDate)
@@ -85,8 +111,21 @@ export function parseDateRange(rangeStr, referenceDate = new Date()) {
   }
 
   const startVal = startParsed.year * 12 + startParsed.month
-  const endVal = (endParsed || startParsed).year * 12 + (endParsed || startParsed).month
-  const durationMonths = Math.max(1, endVal - startVal + 1)
+  const rawEndVal = (endParsed || startParsed).year * 12 + (endParsed || startParsed).month
+  // Team1 wire-up date guard (wireupGuards.validateDateRange wala rule):
+  // future/reversed/absurd date flag, YOE mein jhoothe months kabhi nahi.
+  const { year: nowYear, month: nowMonth } = getCurrentDate(referenceDate)
+  const nowVal = nowYear * 12 + nowMonth
+  const flags = []
+  if (startVal > nowVal + 1) flags.push('future_start_date')
+  if (rawEndVal > nowVal + 1 && !(endParsed || startParsed).isPresent) flags.push('future_end_date')
+  if (rawEndVal < startVal) flags.push('reversed_date_range')
+  if (startParsed.year < 1950 || (endParsed || startParsed).year < 1950) flags.push('absurd_past_date')
+  if (startParsed.year > nowYear + 1 || (endParsed || startParsed).year > nowYear + 1) flags.push('absurd_future_date')
+  const validForDuration = !flags.includes('future_start_date') &&
+    !flags.includes('reversed_date_range') && !flags.includes('absurd_past_date')
+  const endVal = Math.min(rawEndVal, nowVal) // future hissa YOE mein nahi
+  const durationMonths = validForDuration ? Math.max(0, endVal - startVal + 1) : 0
 
   return {
     rawRange: rangeStr.trim(),
@@ -95,6 +134,8 @@ export function parseDateRange(rangeStr, referenceDate = new Date()) {
     startVal,
     endVal,
     durationMonths,
+    flags,
+    validForDuration,
   }
 }
 
@@ -151,8 +192,9 @@ export function analyzeTimeline(canonicalResume, options = {}) {
   const experienceEntries = []
 
   // 1. Experience dates
-  if (Array.isArray(canonicalResume.experience)) {
-    for (const exp of canonicalResume.experience) {
+  const expList = canonicalResume.experience || canonicalResume.experiences
+  if (Array.isArray(expList)) {
+    for (const exp of expList) {
       if (!exp) continue
       const itemId = exp.id || 'exp_unknown'
       const dateText = exp.dates || (exp.startDate && exp.endDate ? `${exp.startDate} - ${exp.endDate}` : '') || exp.startDate || exp.company || ''
@@ -167,7 +209,7 @@ export function analyzeTimeline(canonicalResume, options = {}) {
           range,
         }
         timelineItems.push(entry)
-        experienceEntries.push(entry)
+        if (range.validForDuration !== false) experienceEntries.push(entry)
       }
     }
   }
@@ -234,7 +276,7 @@ export function analyzeTimeline(canonicalResume, options = {}) {
 
   let totalExperienceMonths = 0
   for (const intv of mergedIntervals) {
-    totalExperienceMonths += Math.max(1, intv.endVal - intv.startVal + 1)
+    totalExperienceMonths += Math.max(0, intv.endVal - intv.startVal + 1)
   }
   const totalExperienceYears = Math.round((totalExperienceMonths / 12) * 10) / 10
   const yrs = Math.floor(totalExperienceMonths / 12)
@@ -274,15 +316,30 @@ export function analyzeTimeline(canonicalResume, options = {}) {
     if (nextJob.range.startVal > prevJob.range.endVal + 1) {
       const gapMonths = nextJob.range.startVal - prevJob.range.endVal - 1
       if (gapMonths > 6) {
+        // Education covering the gap explains it: Dec 2021 -> Feb 2023
+        // with an M.S. Jan 2022 - May 2023 is a degree, not an unexplained
+        // career gap, and must not be flagged significant to recruiters.
+        const gapStart = prevJob.range.endVal + 1
+        const gapEnd = nextJob.range.startVal - 1
+        let educationCoveredMonths = 0
+        for (const item of timelineItems) {
+          if (item.section !== 'education') continue
+          const overlapStart = Math.max(gapStart, item.range.startVal)
+          const overlapEnd = Math.min(gapEnd, item.range.endVal)
+          if (overlapEnd >= overlapStart) educationCoveredMonths += overlapEnd - overlapStart + 1
+        }
+        const unexplainedMonths = Math.max(0, gapMonths - educationCoveredMonths)
         careerGaps.push({
           gapMonths,
+          unexplainedMonths,
+          explainedByEducation: educationCoveredMonths > 0 && unexplainedMonths <= 6,
           previousCompany: prevJob.company || prevJob.title,
           nextCompany: nextJob.company || nextJob.title,
           previousRole: prevJob.role || '',
           nextRole: nextJob.role || '',
           fromDate: prevJob.range.end.raw,
           toDate: nextJob.range.start.raw,
-          isSignificant: true,
+          isSignificant: unexplainedMonths > 6,
         })
       }
     }
@@ -331,7 +388,10 @@ export function analyzeTimeline(canonicalResume, options = {}) {
       title: it.title,
       start: it.range.start.raw,
       end: it.range.end.raw,
+      durationMonths: it.range.durationMonths,
+      flags: it.range.flags || [],
     })),
+    dateFlags: timelineItems.flatMap((it) => (it.range.flags || []).map((f) => `${it.title}: ${f}`)),
     summary: {
       totalItemsWithDates: timelineItems.length,
       overlapCount: overlaps.length,

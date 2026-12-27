@@ -26,7 +26,7 @@ async function getLlmGateway() {
     _gatewayInstance = gwMod.llmGateway || null
   } catch {
     try {
-      const gwMod = await import('../../ai/gateway/llmGateway.js')
+      const gwMod = await import('../../../ai/gateway/llmGateway.js')
       _gatewayInstance = gwMod.llmGateway || null
     } catch {
       _gatewayInstance = null

@@ -177,11 +177,11 @@ export function buildBulletSourceTokens(canonicalResume, bulletId = null, itemId
  * @param {string} [options.sourceText]
  * @returns {string}
  */
-export function replaceUnverifiedNumericTokens(correctedText, sourceTokens, canonicalResume, options = {}) {
-  if (!correctedText || typeof correctedText !== 'string') return correctedText
+export function findUnverifiedNumericTokens(correctedText, sourceTokens, canonicalResume, options = {}) {
+  if (!correctedText || typeof correctedText !== 'string') return []
 
   if (options.evidenceStatus === 'CANDIDATE_CONFIRMED' || options.evidenceStatus === 'CALCULATED') {
-    return correctedText
+    return []
   }
 
   const allowed = new Set()
@@ -229,75 +229,17 @@ export function replaceUnverifiedNumericTokens(correctedText, sourceTokens, cano
     }
   }
 
-  if (unverifiedClaims.length === 0) {
-    return correctedText
-  }
+  return [...new Set(unverifiedClaims)]
+}
 
-  let sanitized = correctedText
-
-  // 1. Latency / speed percentage phrases:
-  sanitized = sanitized.replace(/,\s*(?:cutting|reducing|slashing|dropping|accelerating|increasing|elevating|improving)\s+([^,.]+?)\s+by\s+\d+(?:\.\d+)?%/gi, ', optimizing $1')
-  sanitized = sanitized.replace(/\b(?:cutting|reducing|slashing|dropping|accelerating|increasing|elevating|improving)\s+([^,.]+?)\s+by\s+\d+(?:\.\d+)?%/gi, 'optimizing $1')
-
-  // 1b. "to X/100" scores
-  sanitized = sanitized.replace(/\b(?:from\s+\d+\s+)?to\s+\d+\s*\/\s*100\b/gi, 'measurably')
-
-  // 1c. "from X to Y" duration / turnaround drops
-  sanitized = sanitized.replace(/\bfrom\s+\d+\s*(?:days?|hours?|weeks?|mins?)\s+to\s+\d+\s*(?:days?|hours?|weeks?|mins?)\b/gi, 'measurably')
-  sanitized = sanitized.replace(/\bfrom\s+[^,.]+\s+to\s+[^,.]+(?=[,.]|$)/gi, 'measurably')
-
-  // 2. "across 500+ shifts" or similar unverified counts
-  sanitized = sanitized.replace(/\bacross\s+\d+\+?\s+patient\s+shifts\b/gi, 'across clinical patient shifts')
-
-  // 3. Uptime percentages
-  sanitized = sanitized.replace(/\b(?:with\s+|sustaining\s+)?99(?:\.\d+)?%\s*(?:uptime|service\s+availability|availability)\b/gi, 'with high system availability')
-
-  // 4. Scale numbers on transactions/requests/records
-  sanitized = sanitized.replace(/\b\d+(?:,\d{3})*(?:\.\d+)?[kmbKMB]?\+?\s*(daily\s+)?(transactions?|requests?|records?|queries?|events?)\b/gi, 'enterprise $1$2')
-  sanitized = sanitized.replace(/\b\d+(?:,\d{3})*(?:\.\d+)?[kmbKMB]?\+?\s*(users?|customers?|clients?|stakeholders?)\b/gi, 'cross-functional $1')
-  sanitized = sanitized.replace(/\b\d+(?:,\d{3})*(?:\.\d+)?[kmbKMB]?\+?\s*(skus?|items?|documents?)\b/gi, 'enterprise-scale $1')
-
-  // 5. Multipliers
-  sanitized = sanitized.replace(/\b\d+(?:\.\d+)?x\s*(?:throughput\s+increase|increase|throughput)\b/gi, 'high throughput')
-  sanitized = sanitized.replace(/\bby\s+\d+(?:\.\d+)?x\b/gi, 'substantially')
-
-  // 6. Hours saved
-  sanitized = sanitized.replace(/\b(?:saving\s+)?\d+(?:[-–]\d+)?\+?\s*(?:engineering\s+)?hours?(?:\/week|\s+weekly)?\b/gi, 'saving recurring engineering hours')
-
-  // 7. General "by X%" phrases
-  sanitized = sanitized.replace(/\s+by\s+\d+(?:\.\d+)?%/gi, '')
-
-  // 8. General dollar amounts
-  sanitized = sanitized.replace(/\$\s*\d+(?:[.,]\d+)?(?:\s*(?:k|m|b|million|billion))?\b/gi, 'budgeted resources')
-
-  // 9. Remove any remaining raw percentages not in allowed tokens
-  sanitized = sanitized.replace(/\b\d+(?:\.\d+)?%(?!\w)/g, (pct) => {
-    return allowed.has(pct.toLowerCase().replace(/\s+/g, '')) ? pct : ''
-  })
-
-  // 10. Clean up syntax and punctuation artifacts
-  sanitized = sanitized
-    .replace(/\s{2,}/g, ' ')
-    .replace(/\s+(?:by|to|from|with|across|in|of)\s*([.,;])/gi, '$1')
-    .replace(/\s+(?:by|to|from|with|across|in|of)\s+(?:by|to|from|with|across|in|of)\b/gi, 'by')
-    .replace(/\b(and|or)\s*([.,;])/gi, '$2')
-    .replace(/,\s*,/g, ',')
-    .replace(/\s+([.,;])/g, '$1')
-    .trim()
-
-  if (sanitized && !/[.!?]$/.test(sanitized)) {
-    sanitized += '.'
-  }
-
-  try {
-    console.warn('[replaceUnverifiedNumericTokens] Sanitized unverified numeric claim:', {
-      unverifiedClaims,
-      original: correctedText,
-      sanitized,
-    })
-  } catch (_e) {}
-
-  return sanitized
+/**
+ * Legacy name kept for importers. Code checks and flags; it never
+ * rewrites numeric claims into qualitative phrasing (that hid suggested
+ * metrics from admin). Callers must flag findUnverifiedNumericTokens()
+ * results as suggested_unverified instead.
+ */
+export function replaceUnverifiedNumericTokens(correctedText) {
+  return correctedText
 }
 
 /**
@@ -396,13 +338,11 @@ export function validateClaims(parsedAnalysis, canonicalResume, options = {}) {
       })
 
       if (status === 'UNVERIFIED') {
-        const sanitized = replaceUnverifiedNumericTokens(iss.correctedText, bulletSourceTokens, canonicalResume, {
-          bulletId,
-          sourceText: origText,
-        })
-        iss.correctedText = sanitized
-        status = 'GROUNDED_QUALITATIVE'
-        allViolations.push(`[${iss.id}.correctedText] Unverified numeric claim sanitized to grounded qualitative outcome.`)
+        const unverified = findUnverifiedNumericTokens(iss.correctedText, bulletSourceTokens, canonicalResume, { bulletId, sourceText: origText })
+        iss.addedMetrics = [...new Set([...(iss.addedMetrics || []), ...unverified])]
+        iss.metricStatus = 'suggested_unverified'
+        iss.needsConfirmation = true
+        allViolations.push(`[${iss.id}.correctedText] Unverified numeric claim flagged suggested_unverified for admin: ${unverified.join(', ')}.`)
       }
 
       iss.evidenceStatus = status
@@ -427,11 +367,10 @@ export function validateClaims(parsedAnalysis, canonicalResume, options = {}) {
           evidenceStatus: upg.evidenceStatus,
         })
         if (status === 'UNVERIFIED') {
-          upg.rewrittenText = replaceUnverifiedNumericTokens(upg.rewrittenText, bulletSourceTokens, canonicalResume, {
-            bulletId: upg.bulletId,
-            sourceText: upg.originalText,
-          })
-          status = 'GROUNDED_QUALITATIVE'
+          const unverified = findUnverifiedNumericTokens(upg.rewrittenText, bulletSourceTokens, canonicalResume, { bulletId: upg.bulletId, sourceText: upg.originalText })
+          upg.addedMetrics = [...new Set([...(upg.addedMetrics || []), ...unverified])]
+          upg.metricStatus = 'suggested_unverified'
+          upg.needsConfirmation = true
         }
         upg.evidenceStatus = status
       }
@@ -455,14 +394,10 @@ export function validateClaims(parsedAnalysis, canonicalResume, options = {}) {
           evidenceStatus: rw.evidenceStatus,
         })
         if (status === 'UNVERIFIED') {
-          const sanitized = replaceUnverifiedNumericTokens(rwText, bulletSourceTokens, canonicalResume, {
-            bulletId: rw.bulletId,
-            sourceText: rw.originalText || rw.original,
-          })
-          rw.rewrittenText = sanitized
-          rw.rewritten = sanitized
-          rw.readyToUseRewrite = sanitized
-          status = 'GROUNDED_QUALITATIVE'
+          const unverified = findUnverifiedNumericTokens(rwText, bulletSourceTokens, canonicalResume, { bulletId: rw.bulletId, sourceText: rw.originalText || rw.original })
+          rw.addedMetrics = [...new Set([...(rw.addedMetrics || []), ...unverified])]
+          rw.metricStatus = 'suggested_unverified'
+          rw.needsConfirmation = true
         }
         rw.evidenceStatus = status
       }
@@ -482,12 +417,9 @@ export function validateClaims(parsedAnalysis, canonicalResume, options = {}) {
       evidenceStatus: parsedAnalysis.summaryOptimization.evidenceStatus,
     })
     if (status === 'UNVERIFIED') {
-      parsedAnalysis.summaryOptimization.rewrittenSummary = replaceUnverifiedNumericTokens(
-        parsedAnalysis.summaryOptimization.rewrittenSummary,
-        sourceTokens,
-        canonicalResume
-      )
-      status = 'GROUNDED_QUALITATIVE'
+      parsedAnalysis.summaryOptimization.unverifiedNumbers =
+        findUnverifiedNumericTokens(parsedAnalysis.summaryOptimization.rewrittenSummary, sourceTokens, canonicalResume)
+      parsedAnalysis.summaryOptimization.needsAdminReview = true
     }
     parsedAnalysis.summaryOptimization.evidenceStatus = status
   }
@@ -503,6 +435,7 @@ export default {
   buildSourceFactTokens,
   buildBulletSourceTokens,
   replaceUnverifiedNumericTokens,
+  findUnverifiedNumericTokens,
   tagEvidenceStatus,
   validateClaims,
 }

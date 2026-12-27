@@ -47,7 +47,7 @@ import { analyzeEvidence, filterGroundedObservations } from './analyzers/evidenc
 import { buildSynthesisMessages, SYNTHESIS_PROMPT_VERSION } from './synthesis/resumeSynthesis.js'
 import { validateAllRewrites } from './validation/rewriteValidator.js'
 import { detectUnsupportedAssumptions } from './validation/assumptionValidator.js'
-import { validateClaims, buildSourceFactTokens, replaceUnverifiedNumericTokens } from './validation/claimValidator.js'
+import { validateClaims, buildSourceFactTokens, findUnverifiedNumericTokens, replaceUnverifiedNumericTokens } from './validation/claimValidator.js'
 import { validateRecommendations } from './validation/recommendationValidator.js'
 import { classifyAllEvidence, resolveEvidenceConsistency } from './classification/index.js'
 import { formatCompactSignalSummary } from './signals/signalEngine.js'
@@ -564,7 +564,7 @@ export class ResumeAgent {
         if (!orchResult.success && orchResult.finishReason === 'error') {
           const providerErr = new Error(orchResult.validation?.errors?.[0] || 'Orchestration LLM call failed')
           providerErr.code = 'PROVIDER_ERROR'
-          providerErr.provider = orchResult.metrics?.provider || 'groq'
+          providerErr.provider = orchResult.metrics?.provider || 'openrouter'
           throw providerErr
         }
         rawModelOutput = orchResult.rawModelOutput
@@ -573,7 +573,7 @@ export class ResumeAgent {
         gatewayResponse = {
           text: rawModelOutput,
           actualModel: orchResult.metrics?.model || model,
-          provider: orchResult.metrics?.provider || 'groq',
+          provider: orchResult.metrics?.provider || 'openrouter',
           latencyMs: orchResult.metrics?.gatewayLatencyMs ?? orchResult.metrics?.totalDurationMs ?? 0,
           requestId: orchResult.metrics?.gatewayRequestId || `orch_${Date.now()}`,
           tokens: {
@@ -628,7 +628,7 @@ export class ResumeAgent {
       }
 
       const gatewayMetadata = {
-        provider: gatewayResponse.provider || 'groq',
+        provider: gatewayResponse.provider || 'openrouter',
         model: gatewayResponse.actualModel || model,
         latencyMs: gatewayResponse.latencyMs || 0,
         requestId: gatewayResponse.requestId,
@@ -831,11 +831,16 @@ export class ResumeAgent {
               iss.correctionType = 'rewrite'
               const ev = (Array.isArray(iss.evidence) ? iss.evidence[0] : iss.evidence) || {}
               const bulletId = ev.bulletId || ev.itemId
-              iss.correctedText = replaceUnverifiedNumericTokens(iss.correctedText, sourceTokens, canonicalResume, {
+              const unverifiedNums = findUnverifiedNumericTokens(iss.correctedText, sourceTokens, canonicalResume, {
                 bulletId,
                 sourceText: ev.originalText,
                 evidenceStatus: iss.evidenceStatus,
               })
+              if (unverifiedNums.length > 0) {
+                iss.addedMetrics = [...new Set([...(iss.addedMetrics || []), ...unverifiedNums])]
+                iss.metricStatus = 'suggested_unverified'
+                iss.needsConfirmation = true
+              }
             }
           }
 

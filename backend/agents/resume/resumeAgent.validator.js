@@ -86,47 +86,14 @@ export class ResumeAgentValidator {
    * Uses only technologies, tools, and facts directly present in originalText.
    */
   static buildStarMethodRewrite(originalText) {
-    if (!originalText || typeof originalText !== 'string') {
-      return 'Delivered core project milestones by engineering scalable technical solutions and streamlining workflows.'
-    }
-
-    // 1. Clean bullet prefixes and framework markers
-    let clean = originalText
-      .replace(/^[•\-*▪–—·\s]+/, '')
-      .replace(/^(?:action|challenge|result|impact):\s*/i, '')
-      .trim()
-
-    // 2. Check if original text has a Result section
-    const resultMatch = clean.match(/\bresult:\s*([\s\S]+)$/i)
-    if (resultMatch) {
-      const actionPart = clean.slice(0, resultMatch.index).replace(/^(?:action|challenge):\s*/i, '').replace(/[.,;:\s]+$/, '').trim()
-      const resultPart = resultMatch[1].replace(/[.,;:\s]+$/, '').trim()
-
-      // If result part has a number or metric already, reorder: Result by Action
-      if (/\b\d+%|\b\d+\b/.test(resultPart)) {
-        return `${resultPart} by ${actionPart.replace(/^[A-Z]/, (c) => c.toLowerCase())}.`
-      }
-      return `${resultPart} by ${actionPart.replace(/^[A-Z]/, (c) => c.toLowerCase())}.`
-    }
-
-    // 3. Check if original text has a metric or clear qualitative CAR outcome already
-    if (/\b\d+%|\b\d+\b/.test(clean) || QUALITATIVE_OUTCOME_REGEX.test(clean)) {
-      // Fix gerund opening if present
-      let polished = clean
-      const gerundMatch = polished.match(/^([A-Z][a-z]+)ing\b(.*)$/)
-      if (gerundMatch) {
-        const base = gerundMatch[1]
-        const rest = gerundMatch[2]
-        polished = `${base}ed${rest}`
-      }
-      return polished.endsWith('.') ? polished : `${polished}.`
-    }
-
-    // 4. Transform standard bullet using applyLightVerbFix instead of canned 5-part playbook
-    return applyLightVerbFix(clean)
+    // Code checks, it does not write. The old STAR template reordered /
+    // gerund-fixed bullets and invented a generic bullet for empty input.
+    // Return the original text untouched; the pinned writer model writes.
+    if (!originalText || typeof originalText !== 'string') return ''
+    return originalText.replace(/^[\u2022\-*\u25aa\u2013\u2014\u00b7\s]+/, '').trim()
   }
 
-  static buildGoogleXYZRewrite(originalText) {
+  static buildLightRewrite(originalText) {
     return ResumeAgentValidator.buildStarMethodRewrite(originalText)
   }
 
@@ -950,18 +917,16 @@ export class ResumeAgentValidator {
       }
     }
 
-    // Guarantee Concrete Recruiter Rewrites:
-    // Ensure every issue of severity "medium" or "high" returns a non-null correctedText
-    // using the STAR Method (Situation, Task, Action, Result) with at most one [ADD: metric] slot.
+    // Missing correctedText stays missing and is flagged for the model /
+    // admin. Code never fills it with a template rewrite.
     for (let idx = 0; idx < clusteredIssues.length; idx++) {
       const iss = clusteredIssues[idx]
       iss.id = `iss_${String(idx + 1).padStart(3, '0')}`
 
       if ((iss.severity === 'medium' || iss.severity === 'high') && (!iss.correctedText || iss.correctedText === 'null')) {
-        const primaryEvidence = (Array.isArray(iss.evidence) && iss.evidence[0]) || iss.evidence || {}
-        const evText = primaryEvidence.originalText || iss.title || ''
-        iss.correctedText = ResumeAgentValidator.buildStarMethodRewrite(evText)
-        iss.correctionType = 'rewrite'
+        iss.correctedText = null
+        iss.correctionType = 'needs_model_rewrite'
+        iss.needsAdminReview = true
       }
     }
 

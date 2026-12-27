@@ -214,13 +214,79 @@ export const CONTROLLED_ROLES = [
 ]
 
 /**
- * Extracts estimated total years of experience from a canonical resume or raw text.
- * @param {Object} canonicalResume
- * @param {string} resumeText
- * @returns {number|null}
+ * Experience saal — Aditya fix 27 Dec 2026 IST:
+ * 1. Resume job DATES se asal saal (overlap merge, intern exclude).
+ * 2. Dates na milein tabhi parser-total / regex / block andaza,
+ *    aur woh andaza LABELLED rahega (source + isEstimate).
  */
-export function extractResumeYears(canonicalResume = null, resumeText = '') {
-  // 1. Check candidateSnapshot, candidate, or root totalExperienceYears in canonicalResume
+const MONTH_INDEX = { jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,sept:8,oct:9,nov:10,dec:11,
+  january:0,february:1,march:2,april:3,june:5,july:6,august:7,september:8,october:9,november:10,december:11 }
+
+/** "July 2024" | "Jul 2024" | "07/2024" | "2024-07" | "2024" | "Present" -> month index (year*12+month) */
+export function parseResumeMonth(value, { isEnd = false, now = new Date() } = {}) {
+  const raw = String(value || '').trim()
+  if (!raw) return null
+  if (/^(present|current|now|till date|to date|ongoing)$/i.test(raw)) {
+    return now.getFullYear() * 12 + now.getMonth()
+  }
+  let m = raw.match(/^([a-z]+)\.?\s+(\d{4})$/i)
+  if (m && MONTH_INDEX[m[1].toLowerCase()] != null) return Number(m[2]) * 12 + MONTH_INDEX[m[1].toLowerCase()]
+  m = raw.match(/^(\d{1,2})\s*[\/-]\s*(\d{4})$/)
+  if (m && Number(m[1]) >= 1 && Number(m[1]) <= 12) return Number(m[2]) * 12 + (Number(m[1]) - 1)
+  m = raw.match(/^(\d{4})\s*-\s*(\d{1,2})$/)
+  if (m && Number(m[2]) >= 1 && Number(m[2]) <= 12) return Number(m[1]) * 12 + (Number(m[2]) - 1)
+  m = raw.match(/^(\d{4})$/)
+  if (m) return Number(m[1]) * 12 + (isEnd ? 11 : 0)
+  return null
+}
+
+function experienceIntervals(canonicalResume, now) {
+  const list = canonicalResume?.experiences || canonicalResume?.experience || []
+  if (!Array.isArray(list)) return []
+  const nowMonth = now.getFullYear() * 12 + now.getMonth()
+  const intervals = []
+  for (const e of list) {
+    const title = String(e?.role || e?.title || '')
+    if (/\b(intern|internship|trainee|apprentice)\b/i.test(title)) continue
+    let startRaw = e?.startDate || e?.start_date || e?.from || ''
+    let endRaw = e?.endDate || e?.end_date || e?.to || (e?.isCurrent ? 'Present' : '')
+    if (!startRaw && (e?.dates || e?.duration)) {
+      const parts = String(e.dates || e.duration).split(/\s+(?:to|–|—|-)\s+/i).map((x) => x.trim()).filter(Boolean)
+      if (parts.length >= 2) { startRaw = parts[0]; endRaw = parts[parts.length - 1] }
+    }
+    const start = parseResumeMonth(startRaw, { now })
+    let end = parseResumeMonth(endRaw, { isEnd: true, now })
+    if (start == null || end == null) continue
+    if (end > nowMonth) end = nowMonth
+    if (start > nowMonth || end < start) continue
+    intervals.push([start, end])
+  }
+  return intervals
+}
+
+/** Dates se asal saal; overlap do baar nahi gina jayega. */
+export function computeExperienceYearsFromDates(canonicalResume = null, { now = new Date() } = {}) {
+  const intervals = experienceIntervals(canonicalResume, now).sort((a, b) => a[0] - b[0])
+  if (!intervals.length) return null
+  let months = 0
+  let [curStart, curEnd] = intervals[0]
+  for (const [start, end] of intervals.slice(1)) {
+    if (start <= curEnd + 1) { curEnd = Math.max(curEnd, end) } else { months += curEnd - curStart + 1; curStart = start; curEnd = end }
+  }
+  months += curEnd - curStart + 1
+  if (months <= 0) return null
+  return { years: Math.round((months / 12) * 10) / 10, months, intervalsUsed: intervals.length,
+    source: 'resume_dates', isEstimate: false, label: 'resume job dates se gina gaya' }
+}
+
+/**
+ * @returns {{years:number, source:string, isEstimate:boolean, label:string}|null}
+ * Dates sabse upar; andaza sirf dates na milein tab, labelled.
+ */
+export function extractResumeYearsDetailed(canonicalResume = null, resumeText = '', { now = new Date() } = {}) {
+  const fromDates = computeExperienceYearsFromDates(canonicalResume, { now })
+  if (fromDates) return fromDates
+
   const directYears =
     canonicalResume?.totalExperienceYears ??
     canonicalResume?.candidate?.totalExperienceYears ??
@@ -228,36 +294,37 @@ export function extractResumeYears(canonicalResume = null, resumeText = '') {
     canonicalResume?.candidate?.experienceYears ??
     canonicalResume?.candidate?.experienceSummary?.totalYears
   if (directYears != null && !isNaN(directYears) && Number(directYears) > 0) {
-    return Number(directYears)
+    return { years: Number(directYears), source: 'parser_total', isEstimate: true,
+      label: 'andaaza: parser ka totalExperienceYears (dates nahi mile)' }
   }
 
-  // 2. Scan text for explicit statements: "6 years of experience", "5+ years", etc.
-  const text = (
-    (canonicalResume?.summary?.text || '') + ' ' + (resumeText || '')
-  ).toLowerCase()
-
+  const text = ((typeof canonicalResume?.summary === 'string' ? canonicalResume.summary : canonicalResume?.summary?.text || '') + ' ' + (resumeText || '')).toLowerCase()
   const expMatches = [
     /(\d+)\+?\s*(?:years|yrs)(?:\s*of)?\s*(?:experience|exp)/i,
     /experience\s*(?:of)?\s*(\d+)\+?\s*(?:years|yrs)/i,
   ]
-
   for (const regex of expMatches) {
     const match = text.match(regex)
     if (match && match[1]) {
       const y = parseInt(match[1], 10)
-      if (y > 0 && y < 45) return y
+      if (y > 0 && y < 45) return { years: y, source: 'regex_claim', isEstimate: true,
+        label: 'andaaza: resume mein likha "X years experience" (dates nahi mile)' }
     }
   }
 
-  // 3. Count experience blocks or estimate from date ranges
-  if (canonicalResume?.experience && Array.isArray(canonicalResume.experience)) {
-    const blockCount = canonicalResume.experience.length
-    if (blockCount >= 4) return 7
-    if (blockCount >= 2) return 4
-    if (blockCount === 1) return 2
+  const list = canonicalResume?.experiences || canonicalResume?.experience
+  if (Array.isArray(list) && list.length) {
+    const blockCount = list.length
+    const years = blockCount >= 4 ? 7 : blockCount >= 2 ? 4 : 2
+    return { years, source: 'block_count_estimate', isEstimate: true,
+      label: `andaaza: ${blockCount} job block gin kar (dates nahi mile)` }
   }
-
   return null
+}
+
+/** Back-compat: sirf saal. Source chahiye to extractResumeYearsDetailed. */
+export function extractResumeYears(canonicalResume = null, resumeText = '') {
+  return extractResumeYearsDetailed(canonicalResume, resumeText)?.years ?? null
 }
 
 /**
@@ -434,12 +501,112 @@ export function formatSpecializationLabel(slug = 'general') {
   return DOMAIN_SLUG_LABELS[key] || (key && key !== 'general' ? key.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'general')
 }
 
+export const DOMAIN_SLUGS = ['healthcare', 'fintech', 'supply-chain', 'ai-genai', 'e-commerce']
+
+/**
+ * Bucket key: role::band | role::domain::band | role::specialization::band
+ * (backend ka khaas key backend-engineer::band hai.)
+ * domainSlug back-compat ke liye middle segment hi rehta hai taaki purane
+ * consumer scrape query ke liye label bana sakein; asal domain
+ * domainOnlySlug mein, specialization specializationSlug mein.
+ */
 export function parseBucketKey(bucketKey = '') {
   const parts = String(bucketKey || '').split('::').filter(Boolean)
   if (parts.length >= 3) {
-    return { roleKey: parts[0], domainSlug: parts[1], experienceBucket: parts[2] }
+    const middleSlug = parts[1]
+    const isDomain = DOMAIN_SLUGS.includes(middleSlug)
+    return {
+      roleKey: parts[0],
+      middleSlug,
+      domainSlug: middleSlug,
+      domainOnlySlug: isDomain ? middleSlug : 'general',
+      specializationSlug: isDomain ? null : middleSlug,
+      experienceBucket: parts[2],
+    }
   }
-  return { roleKey: parts[0] || '', domainSlug: 'general', experienceBucket: parts[1] || '3-5' }
+  return { roleKey: parts[0] || '', middleSlug: 'general', domainSlug: 'general',
+    domainOnlySlug: 'general', specializationSlug: null, experienceBucket: parts[1] || '3-5' }
+}
+
+/** Controlled specialization list — sirf yahi bucket key mein ja sakti hain. */
+export function slugifySpecialization(value = '') {
+  const slug = String(value || '').toLowerCase().trim()
+    .replace(/full[\s_-]?stack/g, 'full-stack')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+  return slug
+}
+
+export const CONTROLLED_SPECIALIZATIONS = Object.fromEntries(
+  CONTROLLED_ROLES.map((r) => [r.roleKey,
+    Object.entries(r.specializations || {}).map(([key, keywords]) => ({
+      slug: slugifySpecialization(key), keywords,
+    }))])
+)
+
+const SPEC_TITLE_ALIASES = {
+  backend: ['backend', 'back-end', 'back end'],
+  frontend: ['frontend', 'front-end', 'front end'],
+  'full-stack': ['full stack', 'fullstack', 'full-stack'],
+  mobile: ['mobile', 'android', 'ios'],
+  systems: ['systems engineer', 'embedded'],
+}
+
+function paidExperienceCorpus(canonicalResume) {
+  const list = canonicalResume?.experiences || canonicalResume?.experience || []
+  if (!Array.isArray(list)) return { titles: '', corpus: '' }
+  const titles = list.map((e) => e?.role || e?.title || '').join(' ')
+  const corpus = list.map((e) => [e?.role || e?.title,
+    ...(Array.isArray(e?.bullets) ? e.bullets.map((b) => (typeof b === 'string' ? b : b?.text || '')) : [])].join(' ')).join(' ')
+  return { titles, corpus }
+}
+
+/**
+ * Specialization sirf saboot par (Aditya fix 27 Dec 2026 IST):
+ * - user ne khud bola, ya
+ * - LLM inferred + evidence phrase jo paid experience mein asal mein hai, ya
+ * - target/experience title mein specialization ka naam, ya
+ * - paid experience mein kam se kam 2 alag keyword aur tie nahi.
+ * Saboot nahi = null. Skills-list/project akela saboot nahi.
+ */
+export function detectControlledSpecialization({
+  roleKey = '', targetRole = '', canonicalResume = null,
+  explicitSpec = '', inferredSpec = '', specializationEvidence = null,
+} = {}) {
+  const candidates = CONTROLLED_SPECIALIZATIONS[roleKey] || []
+  if (!candidates.length) return null
+  const bySlug = new Map(candidates.map((c) => [c.slug, c]))
+  const { titles, corpus } = paidExperienceCorpus(canonicalResume)
+  const corpusLower = corpus.toLowerCase()
+
+  const explicitSlug = slugifySpecialization(explicitSpec)
+  if (explicitSlug && explicitSlug !== 'general' && bySlug.has(explicitSlug)) {
+    return { slug: explicitSlug, source: 'user_input', evidenceHits: 0 }
+  }
+
+  const inferredSlug = slugifySpecialization(inferredSpec || canonicalResume?.inferredSpecialization || '')
+  const evidence = (specializationEvidence || canonicalResume?.specializationEvidence || [])
+    .filter((e) => typeof e === 'string' && e.trim().length >= 4)
+  if (inferredSlug && bySlug.has(inferredSlug) && evidence.length
+      && evidence.some((e) => corpusLower.includes(e.trim().toLowerCase()))) {
+    return { slug: inferredSlug, source: 'llm_inferred_grounded', evidenceHits: evidence.length }
+  }
+
+  const titleText = `${targetRole} ${titles}`.toLowerCase()
+  for (const c of candidates) {
+    const aliases = SPEC_TITLE_ALIASES[c.slug] || [c.slug.replace(/-/g, ' ')]
+    if (aliases.some((a) => hasWordToken(titleText, a))) {
+      return { slug: c.slug, source: 'title_evidence', evidenceHits: 1 }
+    }
+  }
+
+  const scored = candidates
+    .map((c) => ({ slug: c.slug, hits: c.keywords.filter((k) => hasWordToken(corpus, k)).length }))
+    .filter((c) => c.hits >= 2)
+    .sort((a, b) => b.hits - a.hits)
+  if (scored.length && (scored.length === 1 || scored[0].hits > scored[1].hits)) {
+    return { slug: scored[0].slug, source: 'paid_experience_keywords', evidenceHits: scored[0].hits }
+  }
+  return null
 }
 
 /**
@@ -508,27 +675,46 @@ export function resolveMarketBucket({
   specialization: explicitSpec = '',
   inferredSpecialization = '',
   llmInferredSpecialization = '',
+  specializationEvidence = null,
+  now = new Date(),
 }) {
-  const explicitResumeYears =
-    (totalExperienceYears != null && !isNaN(totalExperienceYears) && Number(totalExperienceYears) > 0)
-      ? Number(totalExperienceYears)
-      : extractResumeYears(canonicalResume, resumeText)
+  // Saal: resume DATES sabse upar; caller ka totalExperienceYears bhi
+  // dates se neeche. Andaza labelled rahega (source + isEstimate).
+  const yearsDetail = extractResumeYearsDetailed(canonicalResume, resumeText, { now })
+  let explicitResumeYears = null
+  let yearsSource = null
+  let yearsIsEstimate = false
+  let yearsLabel = null
+  if (yearsDetail?.source === 'resume_dates') {
+    explicitResumeYears = yearsDetail.years
+    yearsSource = yearsDetail.source; yearsIsEstimate = false; yearsLabel = yearsDetail.label
+  } else if (totalExperienceYears != null && !isNaN(totalExperienceYears) && Number(totalExperienceYears) > 0) {
+    explicitResumeYears = Number(totalExperienceYears)
+    yearsSource = 'parser_total'; yearsIsEstimate = true
+    yearsLabel = 'andaaza: caller ka totalExperienceYears (dates nahi mile)'
+  } else if (yearsDetail) {
+    explicitResumeYears = yearsDetail.years
+    yearsSource = yearsDetail.source; yearsIsEstimate = yearsDetail.isEstimate; yearsLabel = yearsDetail.label
+  }
 
   const rawUserAnswer = userAnswerYoe ?? experienceYears ?? experienceLevel ?? ''
   const jdReq = extractJdExperienceRequirement(targetJobDescription)
 
-  // Prioritize Resume Experience (totalExperienceYears) over userAnswerYoe:
-  // Compute bucket from totalExperienceYears FIRST whenever totalExperienceYears > 0 (e.g. 3.3 -> 3-5),
-  // and only fall back to userAnswerYoe if resume YOE is missing/0.
   let resolvedYears
   if (explicitResumeYears != null && explicitResumeYears > 0) {
     resolvedYears = explicitResumeYears
   } else if (rawUserAnswer) {
     resolvedYears = typeof rawUserAnswer === 'number' ? rawUserAnswer : mapYearsToBucket(rawUserAnswer)
+    yearsSource = yearsSource || 'user_answer'; yearsIsEstimate = true
+    yearsLabel = yearsLabel || 'andaaza: user ka jawab (dates nahi mile)'
   } else if (jdReq.minYears != null) {
     resolvedYears = jdReq.minYears
+    yearsSource = 'jd_requirement'; yearsIsEstimate = true
+    yearsLabel = 'andaaza: JD requirement (resume dates nahi mile)'
   } else {
     resolvedYears = 4 // mid-level fallback
+    yearsSource = 'mid_level_default'; yearsIsEstimate = true
+    yearsLabel = 'andaaza: mid-level default (koi saboot nahi)'
   }
 
   let experienceBucket = typeof resolvedYears === 'string' && BUCKET_EXPERIENCE_RANGES.includes(resolvedYears)
@@ -536,40 +722,54 @@ export function resolveMarketBucket({
     : mapYearsToBucket(resolvedYears)
   if (experienceBucket === '5-8') experienceBucket = '6-8'
 
-  // Determine effective role text
   const primaryRoleSource =
     targetRole ||
     canonicalResume?.candidate?.targetRole ||
+    canonicalResume?.targetRole ||
     (targetJobDescription ? targetJobDescription.slice(0, 120) : '')
 
   const roleMeta = normalizeRoleTaxonomy(primaryRoleSource, targetJobDescription)
   const roleSlug = roleMeta.roleKey
   const domainSlug = detectCandidateDomainSlug(canonicalResume, primaryRoleSource, resumeText)
-  const baseBucketKey = `${roleSlug}::${experienceBucket}`
-  const bucketKey = domainSlug !== 'general'
-    ? `${roleSlug}::${domainSlug}::${experienceBucket}`
-    : baseBucketKey
 
-  const cleanExplicitSpec = String(explicitSpec || '').trim()
-  const cleanLlmSpec = String(inferredSpecialization || llmInferredSpecialization || '').trim()
-  let resolvedSpecialization = 'general'
-  let specializationSource = 'general'
-  if (cleanExplicitSpec && cleanExplicitSpec.toLowerCase() !== 'general') {
-    resolvedSpecialization = cleanExplicitSpec
-    specializationSource = 'user_input'
-  } else if (cleanLlmSpec && cleanLlmSpec.toLowerCase() !== 'general') {
-    resolvedSpecialization = cleanLlmSpec
-    specializationSource = 'llm_inferred'
+  // Specialization bucket key mein (27 Dec 2026 IST) — controlled list,
+  // saboot bina null. Ek hi middle segment hai: domain ho to domain
+  // jeetega (healthcare/fintech bucket pehle se bane hain), warna
+  // specialization. Backend ka khaas key backend-engineer::band hai
+  // (bucket pehle se usi naam par hai), full-stack ka
+  // software-engineer::full-stack::band. Fallback hamesha base bucket.
+  const spec = detectControlledSpecialization({
+    roleKey: roleSlug,
+    targetRole: primaryRoleSource,
+    canonicalResume,
+    explicitSpec,
+    inferredSpec: inferredSpecialization || llmInferredSpecialization,
+    specializationEvidence,
+  })
+  const specializationSlug = spec?.slug || null
+  const baseBucketKey = `${roleSlug}::${experienceBucket}`
+  const specBucketKey = !specializationSlug ? null
+    : (roleSlug === 'software-engineer' && specializationSlug === 'backend')
+      ? `backend-engineer::${experienceBucket}`
+      : `${roleSlug}::${specializationSlug}::${experienceBucket}`
+  const domainBucketKey = domainSlug !== 'general' ? `${roleSlug}::${domainSlug}::${experienceBucket}` : null
+  const bucketKey = domainBucketKey || specBucketKey || baseBucketKey
+  const fallbackBucketKeys = [...new Set([baseBucketKey, specBucketKey, domainBucketKey].filter((k) => k && k !== bucketKey))]
+
+  // Saboot bina specialization null — 'general' bana kar nahi bhejna.
+  // Domain label alag hai, woh specialization nahi kehlayega jab spec null ho
+  // aur domain bhi na ho; domain ho to purane consumer ke liye label rahega.
+  let resolvedSpecialization = null
+  let specializationSource = 'none'
+  if (specializationSlug) {
+    resolvedSpecialization = formatSpecializationLabel(specializationSlug)
+    specializationSource = spec.source
   } else if (domainSlug !== 'general') {
     resolvedSpecialization = formatSpecializationLabel(domainSlug)
     specializationSource = 'resume_signals'
-  } else if (roleMeta.specialization && roleMeta.specialization !== 'general') {
-    resolvedSpecialization = roleMeta.specialization
-    specializationSource = 'resume_signals'
   }
 
-  const totalExpForLog = (explicitResumeYears != null && explicitResumeYears > 0) ? explicitResumeYears : 0
-  console.log(`[YOE_BUCKET] Resolved "${bucketKey}" (domain=${domainSlug}) from totalExperienceYears=${totalExpForLog} (userAnswerYoe="${rawUserAnswer}").`)
+  console.log(`[YOE_BUCKET] Resolved "${bucketKey}" (domain=${domainSlug}, spec=${specializationSlug || 'null'}, years=${resolvedYears} source=${yearsSource}${yearsIsEstimate ? ' ESTIMATE' : ''}, userAnswerYoe="${rawUserAnswer}").`)
 
   let confidence = roleMeta.confidence
   if (resolvedYears != null && jdReq.minYears != null) {
@@ -582,13 +782,18 @@ export function resolveMarketBucket({
     bucketKey,
     baseBucketKey,
     fallbackBucketKey: baseBucketKey,
+    fallbackBucketKeys,
     domainSlug,
+    specializationSlug,
     roleKey: roleSlug,
     roleName: roleMeta.roleName,
     specialization: resolvedSpecialization,
     specializationSource,
     experienceBucket,
     candidateExperienceYears: resolvedYears,
+    experienceYearsSource: yearsSource,
+    experienceYearsIsEstimate: yearsIsEstimate,
+    experienceYearsLabel: yearsLabel,
     jdExperienceRequirement: jdReq.rawRequirement,
     confidence: Number(confidence.toFixed(2)),
     method: roleMeta.method,
@@ -602,6 +807,11 @@ export default {
   formatSpecializationLabel,
   parseBucketKey,
   extractResumeYears,
+  extractResumeYearsDetailed,
+  computeExperienceYearsFromDates,
+  detectControlledSpecialization,
+  slugifySpecialization,
+  CONTROLLED_SPECIALIZATIONS,
   extractJdExperienceRequirement,
   mapYearsToBucket,
   CONTROLLED_ROLES,

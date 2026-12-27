@@ -7,6 +7,7 @@
  */
 
 import { aiGateway, llmGateway } from '../../../ai/gateway/llmGateway.js'
+import { PRECISION } from '../../../ai/promptPrecision.js'
 import { isConcreteTechSkill, BANNED_CROSS_DOMAIN_JUNK, sanitizeSkillToken } from './dynamicSkillExtractor.js'
 import { classifySkillsWithJev } from './jevDecisionClassifier.js'
 import {
@@ -14,6 +15,7 @@ import {
   extractResponsibilitiesFromJd,
   extractSenioritySignalsFromJd,
 } from './jdNormalizer.js'
+import { groundSkillsForJd } from './jdGroundingGate27Dec.js'
 
 // Safe dynamic jsonrepair fallback
 let jsonrepair = (s) => s
@@ -155,7 +157,7 @@ OUTPUT FORMAT (STRICT JSON ONLY):
 }`
 
 // Backward-compatible alias
-export const JD_ANALYSIS_SYSTEM_PROMPT = SKILL_EXTRACTION_SYSTEM_PROMPT
+export const JD_ANALYSIS_SYSTEM_PROMPT = SKILL_EXTRACTION_SYSTEM_PROMPT + PRECISION.jd
 
 export function buildSkillExtractionUserMessage(jobTitle = '', jobDescription = '') {
   return `Job Title: ${jobTitle || 'Professional'}\n\nJob Description:\n${jobDescription || ''}`
@@ -168,12 +170,12 @@ export const buildBatchJdExtractionPrompt = (role, jdsTextList = []) => {
 Target Role: "${role}"
 
 TASK:
-Analyze the following ${jdsTextList.length} Job Descriptions and extract top high-demand tech skills, tools, and methodologies. 
+Analyze the following ${jdsTextList.length} Job Descriptions and extract every concrete tech skill named, exact JD spelling,, tools, and methodologies. 
 
 RULES:
 - Extract ONLY concrete hard skills (Languages, Frameworks, Cloud, Databases, Core Concepts).
 - Do NOT extract generic soft skills (e.g., "team player", "communication").
-- Calculate accurate frequency count across these JDs.
+- frequency = exact count of JDs (1 to totalJdsAnalyzed) whose text literally names the skill; count each JD at most 1 per skill.
 - Return ONLY a valid JSON object matching the schema below. No markdown wrapping, no fluff.
 
 SCHEMA:
@@ -189,7 +191,7 @@ SCHEMA:
 }
 
 JOB DESCRIPTIONS:
-${jdsTextList.map((jd, idx) => `--- JD #${idx + 1} ---\n${pruneJdText(jd)}`).join('\n\n')}`;
+${jdsTextList.map((jd, idx) => `--- JD #${idx + 1} ---\n${pruneJdText(jd)}`).join('\n\n')}` + PRECISION.jd;
 };
 
 /**
@@ -451,7 +453,7 @@ export async function extractSkillsFromSingleJd({ jobTitle = '', jobDescription 
       preferredProvider: 'openrouter',
       model: 'google/gemini-2.5-flash-lite',
       messages: [
-        { role: 'system', content: SKILL_EXTRACTION_SYSTEM_PROMPT },
+        { role: 'system', content: SKILL_EXTRACTION_SYSTEM_PROMPT + PRECISION.jd },
         { role: 'user', content: buildSkillExtractionUserMessage(jobTitle, jobDescription.slice(0, 3000)) },
       ],
       responseFormat: { type: 'json_object' },
@@ -523,7 +525,7 @@ export async function normalizeTaxonomyWithLLM(rawTerms = [], timeoutMs = 20000)
       preferredProvider: 'openrouter',
       model: 'google/gemini-2.5-flash-lite',
       messages: [
-        { role: 'system', content: TAXONOMY_NORMALIZER_SYSTEM_PROMPT },
+        { role: 'system', content: TAXONOMY_NORMALIZER_SYSTEM_PROMPT + PRECISION.jd },
         { role: 'user', content: buildTaxonomyNormalizerUserMessage(uniqueUncached) },
       ],
       responseFormat: { type: 'json_object' },
@@ -651,6 +653,8 @@ export async function analyzeJdBatch(jobsBatch = [], startIndex = 0) {
 export async function fallbackCorpusExtraction(jds = [], role = 'Professional') {
   const dedupedJds = deduplicateJds(jds)
   const totalJds = dedupedJds.length
+  const totalWeight = dedupedJds.reduce(
+    (sum, j) => sum + (Number.isFinite(j?.purityWeight) ? j.purityWeight : 1), 0) || totalJds
   const analyzedJobs = []
   const skillOccurrences = new Map()
   const respOccurrences = new Map()
@@ -661,7 +665,7 @@ export async function fallbackCorpusExtraction(jds = [], role = 'Professional') 
   for (const job of dedupedJds) {
     const rawText = job.description || job.jobDescription || job.text || job.body || ''
     const cleanText = pruneJdText(rawText)
-    const skills = extractSkillsFromJd(cleanText)
+    const skills = groundSkillsForJd(extractSkillsFromJd(cleanText), `${job.title || ''}\n${rawText}`).kept
     const resps = extractResponsibilitiesFromJd(cleanText)
     const seniority = extractSenioritySignalsFromJd(cleanText)
 
@@ -688,7 +692,7 @@ export async function fallbackCorpusExtraction(jds = [], role = 'Professional') 
           count: 0,
         })
       }
-      skillOccurrences.get(lower).count += 1
+      skillOccurrences.get(lower).count += (Number.isFinite(job?.purityWeight) ? job.purityWeight : 1)
     })
 
     new Set(resps).forEach((resp) => {
@@ -704,7 +708,9 @@ export async function fallbackCorpusExtraction(jds = [], role = 'Professional') 
       if (!seniorityOccurrences.has(lower)) {
         seniorityOccurrences.set(lower, { name: sig, count: 0 })
       }
-      seniorityOccurrences.get(lower).count += 1
+      // Weighted count / weighted denominator (Point 9): pehle count
+      // unweighted aur denominator weighted tha, % dab jata tha.
+      seniorityOccurrences.get(lower).count += (Number.isFinite(job?.purityWeight) ? job.purityWeight : 1)
     })
   }
 
@@ -714,7 +720,7 @@ export async function fallbackCorpusExtraction(jds = [], role = 'Professional') 
   const sortedSkills = Array.from(skillOccurrences.values()).sort((a, b) => b.count - a.count)
 
   const skills = sortedSkills.map((s, idx) => {
-    const percentage = Math.round((s.count / totalJds) * 100)
+    const percentage = Math.round((s.count / totalWeight) * 100)
     const isAnchor = roleAnchorList.includes(s.canonicalName.toLowerCase())
     const isTopThree = idx < 3 && percentage >= 25 && s.count >= 2
 
@@ -731,7 +737,7 @@ export async function fallbackCorpusExtraction(jds = [], role = 'Professional') 
       count: s.count,
       frequency: s.count,
       percentage,
-      frequencyRatio: Math.round((s.count / totalJds) * 100) / 100,
+      frequencyRatio: Math.round((s.count / totalWeight) * 100) / 100,
       priority,
       requiredCount: s.count,
       preferredCount: 0,
@@ -752,7 +758,7 @@ export async function fallbackCorpusExtraction(jds = [], role = 'Professional') 
     .map((s) => ({
       name: s.name,
       frequency: s.count,
-      frequencyRatio: Math.round((s.count / totalJds) * 100) / 100,
+      frequencyRatio: Math.round((s.count / totalWeight) * 100) / 100,
     }))
     .sort((a, b) => b.frequency - a.frequency)
     .slice(0, 10)
@@ -799,10 +805,37 @@ export async function analyzeJdBatchWithGemini(role = 'Professional', jds = [], 
 
   const expBucket = options.experienceBucket || '3-5'
   const isSenior = expBucket === '6-8' || expBucket === '8+'
-  const preferFreeModels = Boolean(options?.preferFreeModels)
-  const modelCascade = preferFreeModels
-    ? ['nvidia/nemotron-3.5-super-vl:free', 'google/gemma-4-31b-it:free', 'google/gemini-2.5-flash-lite']
-    : ['google/gemini-2.5-flash-lite']
+  // Aditya faisla 27 Dec 2026 IST 00:45: JD analysis completely free
+  // primary (72-73 JD/minute measured), paid GPT-OSS sirf fallback —
+  // free chain ke saare model fail ho jayein tabhi, visible/logged.
+  // Paid primary kabhi nahi, chahe caller purana preferFreeModels bheje ya na.
+  const { JD_PIPELINE_CONFIG, assertFreeModel, withPurityWeights } = await import('../../../jobs/marketJd/jdBucketPipeline.js')
+  const paidFallbackModel = options?.paidFallbackModel
+    || (options?.model && !String(options.model).endsWith(':free') ? options.model : null)
+    || JD_PIPELINE_CONFIG.paidFallbackModel
+  // Free-only rule (Point 9, 27 Dec 2026 IST): paid fallback default
+  // BAND. Sirf explicit allowPaidFallback===true AUR config/env opt-in
+  // dono ho tabhi paid model cascade mein aayega. paidFallbackOnly bhi
+  // bina explicit approval ke paid nahi chalayega — stop + flag.
+  const allowPaidFallback = options?.allowPaidFallback === true
+    && JD_PIPELINE_CONFIG.paidFallbackEnabled === true
+  if (options?.paidFallbackOnly && !allowPaidFallback) {
+    const err = new Error('JD free chain fail; paid fallback band hai (free-only rule) — Aditya ki explicit approval ke bina paid nahi chalega.')
+    err.code = 'JD_FREE_FAILED_PAID_DISABLED'
+    err.adminFlag = { kind: 'jd_free_analysis_failed', severity: 'review', reason: err.message,
+      action: 'Free model wapas aane par bucket refresh karo, ya paid ke liye Aditya se fresh approval lo.' }
+    throw err
+  }
+  // paidFallbackOnly: pipeline ne free chain fail dekh kar bulaya hai,
+  // tab sirf paid. Warna free chain pehle, paid aakhir mein fallback.
+  const modelCascade = (options?.paidFallbackOnly
+    ? [paidFallbackModel]
+    : [
+        ...JD_PIPELINE_CONFIG.backgroundFreeChain.map(assertFreeModel),
+        ...(allowPaidFallback && paidFallbackModel ? [paidFallbackModel] : []),
+      ]).filter((m, i, arr) => m && arr.indexOf(m) === i)
+  // Batch 10 verified sabse best dono lane mein (99.5% skills sahi).
+  const batchSize = options?.batchSize || JD_PIPELINE_CONFIG.analysisBatchSize
   const totalJds = dedupedJds.length
   console.log(`[LlmJdAnalyzer] Starting scalable micro-batch analysis for ${totalJds} JDs (Role: "${role}")...`)
 
@@ -817,12 +850,18 @@ export async function analyzeJdBatchWithGemini(role = 'Professional', jds = [], 
     index: idx,
   }))
 
-  const analyzedJobs = []
-
-  for (let i = 0; i < preparedJds.length; i += MICRO_BATCH_SIZE) {
-    const batch = preparedJds.slice(i, i + MICRO_BATCH_SIZE)
-    const batchNum = Math.floor(i / MICRO_BATCH_SIZE) + 1
-    const totalBatches = Math.ceil(preparedJds.length / MICRO_BATCH_SIZE)
+  // Concurrency (Aditya 27 Dec 2026 IST 00:19-00:29): batch 10 ki calls
+  // sequential nahi, 5 batch EK SAATH (5 batch = 5 request, RPM cap 20 ke
+  // andar; 10 ek saath par provider 429 rok deta hai). Order preserve:
+  // har batch ka result apne slot mein. Ek batch fail ho to saath chal
+  // rahe baaki batch nahi rukte; 429 par free chain ka agla model
+  // (cascade neeche), paid sirf free chain fail par fallback.
+  const totalBatches = Math.ceil(preparedJds.length / batchSize)
+  const processBatch = async (batchIndex) => {
+    const i = batchIndex * batchSize
+    const batch = preparedJds.slice(i, i + batchSize)
+    const batchNum = batchIndex + 1
+    const batchJobs = []
 
     const formattedJobs = batch.map((item, bIdx) => {
       return `### Job #${bIdx + 1}: ${item.title} (${item.company})\n${item.cleanText}`
@@ -874,6 +913,12 @@ ${formattedJobs}`
 
       for (const candidateModel of modelCascade) {
         const isFreeModel = candidateModel.endsWith(':free')
+        if (!isFreeModel) {
+          // PAID FALLBACK visible/logged pakka — free chain fail ho chuki hai.
+          console.warn(`[LlmJdAnalyzer] PAID FALLBACK micro-batch ${batchNum}/${totalBatches}: free chain saare fail, paid model ${candidateModel} chal raha hai. Paid primary kabhi nahi.`)
+        }
+        // Reasoning-on kabhi atak sakta hai: ek retry, phir chain ka agla free model.
+        for (let attempt = 0; attempt < (isFreeModel ? 2 : 1) && !succeededModel; attempt++) {
         try {
           const response = await aiGateway.execute({
             provider: 'gemini',
@@ -882,9 +927,14 @@ ${formattedJobs}`
             systemPrompt: 'You are an expert talent taxonomy engine. Extract skills, responsibilities, and seniority signals strictly adhering to the JSON schema. No fluff, no markdown fences.',
             prompt,
             temperature: 0.1,
-            ...(isFreeModel ? {} : { responseFormat: 'json' }),
+            responseFormat: 'json',
             stage: 'MARKET_JD_DYNAMIC_ANALYSIS',
-            timeoutMs: 35000,
+            // Background: reasoning BAND pakka (Aditya 23:24) — batch 10 par 99.5% skills sahi, reasoning-on sirf dheema.
+            ...(isFreeModel ? {
+              reasoning: JD_PIPELINE_CONFIG.backgroundReasoning,
+              maxTokens: JD_PIPELINE_CONFIG.backgroundMaxTokens,
+              timeoutMs: JD_PIPELINE_CONFIG.backgroundTimeoutMs,
+            } : { timeoutMs: 35000 }),
             allowFallback: false,
           })
 
@@ -905,6 +955,7 @@ ${formattedJobs}`
         } catch (modelErr) {
           console.warn(`[LlmJdAnalyzer] Micro-batch ${batchNum}/${totalBatches} model ${candidateModel} failed (${modelErr?.message || modelErr}); trying next model in cascade.`)
         }
+        }
       }
 
       if (!succeededModel || extractedJobsList.length === 0) {
@@ -918,8 +969,17 @@ ${formattedJobs}`
         const rawSeniority = Array.isArray(found.senioritySignals) ? found.senioritySignals : []
 
         // Fallback per-job if LLM missed it
-        const effectiveSkills = rawSkills.length > 0
+        const candidateSkills = rawSkills.length > 0
           ? rawSkills.map(normalizeCanonicalSkill).filter((s) => s && isConcreteTechSkill(s))
+          : extractSkillsFromJd(item.cleanText).filter(isConcreteTechSkill)
+        // Grounding gate (Point 9): extracted skill asal JD mein ho.
+        // Invented skill bucket mein nahi ghusegi; dropped list job par
+        // flag ke roop mein rahegi (silent nahi). Rollback:
+        // JD_GROUNDING_GATE=off / options.groundingGate=false.
+        const grounding = groundSkillsForJd(candidateSkills,
+          `${item.title}\n${item.description || item.cleanText}`, options)
+        const effectiveSkills = grounding.kept.length > 0
+          ? grounding.kept
           : extractSkillsFromJd(item.cleanText).filter(isConcreteTechSkill)
 
         const effectiveResps = rawResps.length > 0
@@ -930,7 +990,7 @@ ${formattedJobs}`
           ? rawSeniority.map((s) => String(s).trim()).filter(Boolean)
           : extractSenioritySignalsFromJd(item.cleanText)
 
-        analyzedJobs.push({
+        batchJobs.push({
           ...item.rawJob,
           title: item.title,
           company: item.company,
@@ -938,34 +998,46 @@ ${formattedJobs}`
           description: item.description,
           normalizedDescription: item.cleanText,
           skills: Array.from(new Set(effectiveSkills)),
+          groundingDropped: grounding.dropped,
+          groundingUnverifiable: grounding.unverifiable,
           responsibilities: Array.from(new Set(effectiveResps)),
           senioritySignals: Array.from(new Set(effectiveSeniority)),
+          analysisModel: succeededModel, // provenance: kis model ne analyse kiya
+          analysisLane: usedFreeModel ? 'free_primary' : 'paid_fallback',
         })
       })
 
-      if (preferFreeModels && usedFreeModel && i + MICRO_BATCH_SIZE < preparedJds.length) {
-        await new Promise((r) => setTimeout(r, 1500))
-      }
     } catch (err) {
-      console.warn(`[LlmJdAnalyzer] Micro-batch ${batchNum} LLM extraction failed: ${err.message}. Using deterministic fallback.`)
-      batch.forEach((item) => {
-        const fallbackSkills = extractSkillsFromJd(item.cleanText).filter(isConcreteTechSkill)
-        const fallbackResps = extractResponsibilitiesFromJd(item.cleanText)
-        const fallbackSeniority = extractSenioritySignalsFromJd(item.cleanText)
-
-        analyzedJobs.push({
-          ...item.rawJob,
-          title: item.title,
-          company: item.company,
-          location: item.location,
-          description: item.description,
-          normalizedDescription: item.cleanText,
-          skills: Array.from(new Set(fallbackSkills)),
-          responsibilities: Array.from(new Set(fallbackResps)),
-          senioritySignals: Array.from(new Set(fallbackSeniority)),
-        })
-      })
+      // Free chain + paid fallback dono fail = batch fail, caller
+      // analysed-so-far rakhega. Deterministic se chup-chaap aage nahi.
+      err.code = 'JD_ANALYSIS_FREE_AND_PAID_FALLBACK_FAILED'
+      throw err
     }
+    return batchJobs
+  }
+
+  const concurrency = Math.max(1, options?.concurrency || JD_PIPELINE_CONFIG.analysisConcurrency || 5)
+  const batchSlots = new Array(totalBatches).fill(null)
+  let nextBatch = 0
+  let firstFreeError = null
+  const worker = async () => {
+    for (;;) {
+      const batchIndex = nextBatch++
+      if (batchIndex >= totalBatches) return
+      // Ek batch fail ho to baaki batch nahi rukte (Aditya 27 Dec);
+      // har batch free chain, phir paid fallback khud try karta hai.
+      try {
+        batchSlots[batchIndex] = await processBatch(batchIndex)
+      } catch (err) {
+        firstFreeError = firstFreeError || err
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, totalBatches) }, worker))
+  const analyzedJobs = batchSlots.flatMap((jobs) => jobs || [])
+  if (firstFreeError) {
+    firstFreeError.analysedSoFar = analyzedJobs.length
+    throw firstFreeError
   }
 
   // Step 1.5: Jev System One Decision Filter
@@ -980,7 +1052,11 @@ ${formattedJobs}`
   const respOccurrences = new Map()
   const seniorityOccurrences = new Map()
 
+  // Purity wazan: specialization wali JD ka yogdaan zyada, off-spec ka kam.
+  const totalWeight = analyzedJobs.reduce(
+    (sum, j) => sum + (Number.isFinite(j?.purityWeight) ? j.purityWeight : 1), 0) || totalJds
   for (const job of analyzedJobs) {
+    const jobWeight = Number.isFinite(job?.purityWeight) ? job.purityWeight : 1
     const jobSkills = new Set((job.skills || [])
       .map((s) => normalizeCanonicalSkill(s) || s)
       .filter((s) => s && isConcreteTechSkill(s) && jevApprovedSet.has(s.toLowerCase()))
@@ -995,9 +1071,11 @@ ${formattedJobs}`
           canonicalName: skill,
           category: 'tool',
           count: 0,
+          rawCount: 0,
         })
       }
-      skillOccurrences.get(lower).count += 1
+      skillOccurrences.get(lower).count += jobWeight
+      skillOccurrences.get(lower).rawCount += 1
     }
 
     const jobResps = new Set((job.responsibilities || []).map((r) => String(r).trim()).filter(Boolean))
@@ -1015,7 +1093,7 @@ ${formattedJobs}`
       if (!seniorityOccurrences.has(lower)) {
         seniorityOccurrences.set(lower, { name: sig, count: 0 })
       }
-      seniorityOccurrences.get(lower).count += 1
+      seniorityOccurrences.get(lower).count += jobWeight
     }
   }
 
@@ -1025,7 +1103,7 @@ ${formattedJobs}`
   const sortedSkills = Array.from(skillOccurrences.values()).sort((a, b) => b.count - a.count)
 
   const marketSkills = sortedSkills.map((s, idx) => {
-    const percentage = Math.round((s.count / totalJds) * 100)
+    const percentage = Math.round((s.count / totalWeight) * 100)
     const isAnchor = roleAnchorList.includes(s.canonicalName.toLowerCase())
     const isTopThree = idx < 3 && percentage >= 25 && s.count >= 2
 
@@ -1042,7 +1120,7 @@ ${formattedJobs}`
       count: s.count,
       frequency: s.count,
       percentage,
-      frequencyRatio: Math.round((s.count / totalJds) * 100) / 100,
+      frequencyRatio: Math.round((s.count / totalWeight) * 100) / 100,
       priority,
       requiredCount: s.count,
       preferredCount: 0,
@@ -1063,7 +1141,7 @@ ${formattedJobs}`
     .map((s) => ({
       name: s.name,
       frequency: s.count,
-      frequencyRatio: Math.round((s.count / totalJds) * 100) / 100,
+      frequencyRatio: Math.round((s.count / totalWeight) * 100) / 100,
     }))
     .sort((a, b) => b.frequency - a.frequency)
     .slice(0, 10)
@@ -1080,6 +1158,12 @@ ${formattedJobs}`
     totalAnalyzed: totalJds,
     analyzedAt: new Date().toISOString(),
     method: 'scalable_micro_batch_gemini',
+    grounding: {
+      droppedCount: analyzedJobs.reduce((n, j) => n + (j.groundingDropped?.length || 0), 0),
+      droppedSkills: [...new Set(analyzedJobs.flatMap((j) => j.groundingDropped || []))].slice(0, 30),
+      unverifiableJobs: analyzedJobs.filter((j) => j.groundingUnverifiable > 0).length,
+    },
+    paidFallbackUsed: analyzedJobs.some((j) => j.analysisLane === 'paid_fallback'),
   }
 }
 

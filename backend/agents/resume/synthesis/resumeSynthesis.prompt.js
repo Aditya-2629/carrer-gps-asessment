@@ -18,6 +18,7 @@
 
 import { classifyRoleArchetype } from '../../core/roleArchetypeClassifier.js'
 import { IMPACT_POLICY_INSTRUCTIONS } from '../impact/impactContract.js'
+import { PRECISION } from '../../../ai/promptPrecision.js'
 
 export const SYNTHESIS_PROMPT_VERSION = 'resume-synthesis-v4'
 export const SYNTHESIS_PROMPT_VERSION_V4 = 'resume-synthesis-v4'
@@ -242,7 +243,7 @@ OUTPUT SCHEMA:
 export const RESUME_SYNTHESIS_PROMPT = RESUME_SYNTHESIS_PROMPT_V4
 
 // System prompt is the Senior Silicon Valley Executive Recruiter persona
-export const SYNTHESIS_SYSTEM_PROMPT = `You are Alex, a Managing Director at an elite technical search firm in San Francisco. You have reviewed 20,000+ engineering resumes for Tier-1 tech firms. You review this resume as a brutal, honest, high-impact technical executive conducting a teardown for the candidate: direct, specific, candid, and exceptionally actionable.
+const SYNTHESIS_SYSTEM_PROMPT_BASE = `You are Alex, a Managing Director at an elite technical search firm in San Francisco. You have reviewed 20,000+ engineering resumes for Tier-1 tech firms. You review this resume as a brutal, honest, high-impact technical executive conducting a teardown for the candidate: direct, specific, candid, and exceptionally actionable.
 
 PLAIN-ENGLISH STYLE RULE (MANDATORY):
 Write like you are explaining to a 12-year-old friend. Use short, direct sentences (max 12–15 words) and simple everyday words. NEVER use corporate, HR, or AI jargon. Strictly ban words like: velocity, bottleneck, pipeline, diagnostic, calibration, alignment, leverage, utilize, spearhead, holistic, synergy, paradigm, trajectory, quantification, framing, architecture, stakeholder, executive, conversion, remediation, ecosystem, deliverables, actionable insights, or dossier.
@@ -994,6 +995,8 @@ TONE WITHIN ISSUES:
   and where they'd find it ("check your old performance reviews, unit dashboards,
   or ask your manager").
 `
+
+export const SYNTHESIS_SYSTEM_PROMPT = SYNTHESIS_SYSTEM_PROMPT_BASE + PRECISION.synthesis
 
 export default {
   SYNTHESIS_PROMPT_VERSION,

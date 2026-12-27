@@ -30,99 +30,20 @@ import { runResumeQaCritic } from '../validation/resumeQaCritic.js'
 import { synthesizeWhyItWorks } from '../../../utils/humanizeReportCopy.js'
 import { getDynamicFewShotExamples } from '../../../services/promptExampleService.js'
 import { IMPACT_POLICY_INSTRUCTIONS, normalizeMetricOpportunities, generateFallbackMetricOpportunities } from '../impact/impactContract.js'
-import { replaceUnverifiedNumericTokens, buildBulletSourceTokens, buildSourceFactTokens } from '../validation/claimValidator.js'
+import { findUnverifiedNumericTokens, buildBulletSourceTokens, buildSourceFactTokens } from '../validation/claimValidator.js'
+import { checkRewrite, buildAdminFlags, buildRewriteBrief, wordBoundaryIncludes } from '../validation/rewriteGuards.js'
 
 export { cleanRewriteText, isLazySuffixAppend, buildFivePartPlaybookRewrite, isWordForWordIdentical }
 export const MODE_C_NAME = 'hybrid_deterministic_reasoning'
 
 export function generateDomainCalibratedSummary(targetRoleOrOptions, experiences = [], skills = [], missingSkills = [], currentSummary = '') {
-  let targetRole = targetRoleOrOptions
-  let yearsOfExperience = null
-  if (targetRoleOrOptions && typeof targetRoleOrOptions === 'object' && !Array.isArray(targetRoleOrOptions)) {
-    targetRole = targetRoleOrOptions.targetRole || targetRoleOrOptions.role
-    experiences = targetRoleOrOptions.experiences || targetRoleOrOptions.experience || []
-    skills = targetRoleOrOptions.skills || targetRoleOrOptions.skillsList || []
-    missingSkills = targetRoleOrOptions.missingSkills || []
-    currentSummary = targetRoleOrOptions.currentSummary || ''
-    yearsOfExperience = targetRoleOrOptions.yearsOfExperience || targetRoleOrOptions.years_of_experience || null
-  }
-
-  const role = targetRole || (experiences[0]?.role) || 'Experienced Professional'
-  const lowerRole = role.toLowerCase()
-  const isHealthcare = /nurse|nursing|clinical|patient|hospital|physician|doctor|medical|healthcare|hipaa|ehr|epic\b|triage/i.test(lowerRole)
-  const isFinance = /finance|financial|fp&a|accounting|accountant|audit|gaap|cpa\b|banking|treasury|controller|budget|p&l/i.test(lowerRole)
-  const isSales = /sales|account\s+exec|quota|pipeline|bdr\b|sdr\b|business\s+dev|client\s+exec|commercial/i.test(lowerRole)
-  const isData = /data|analyst|analytics|bi\b|business\s+intelligence|tableau|power\s*bi|snowflake|dbt|sql|bigquery|etl|data\s*warehouse|reporting/i.test(lowerRole)
-
-  const skillsList = Array.isArray(skills) 
-    ? skills 
-    : (skills && typeof skills === 'object')
-      ? Object.values(skills).flat()
-      : []
-
-  // Extract real tools from candidate's currentSummary and experiences if available
-  const existingTools = []
-  if (currentSummary && typeof currentSummary === 'string') {
-    const techRegex = /\b(?:React|Angular|Vue|TypeScript|JavaScript|Node\.?js|Next\.?js|Java|Spring Boot|Python|Django|FastAPI|AWS|Azure|GCP|Docker|Kubernetes|SQL|PostgreSQL|MySQL|MongoDB|Redis|Kafka|GraphQL|REST|CI\/CD|Terraform|HTML5?|CSS3?|Tailwind|Jasmine|Karma|Jest|Cypress|WCAG|Microservices|RAG|Epic|EHR|EMR|HIPAA|SAP|ERP|Excel|Tableau|Power\s*BI|Snowflake|BigQuery|dbt|Salesforce|CRM|GAAP)\b/gi
-    let m
-    while ((m = techRegex.exec(currentSummary)) !== null) {
-      existingTools.push(m[0])
-    }
-  }
-
-  const experienceTools = []
-  for (const exp of experiences) {
-    for (const b of exp.bullets || []) {
-      const text = typeof b === 'string' ? b : b?.text || ''
-      const techRegex = /\b(?:Tableau|Power\s*BI|Snowflake|BigQuery|dbt|SQL|Python|Excel|R\b|Looker|Metabase|PostgreSQL|MySQL|Redshift|Airflow|Pandas|NumPy|ETL|SSIS|SSAS|Databricks|Spark|React|Angular|Vue|TypeScript|JavaScript|Node\.?js|Next\.?js|Java|Spring Boot|AWS|Azure|GCP|Docker|Kubernetes|Kafka)\b/gi
-      let m
-      while ((m = techRegex.exec(text)) !== null) {
-        experienceTools.push(m[0])
-      }
-    }
-  }
-
-  const combinedSkills = Array.from(new Set([
-    ...skillsList.map((s) => typeof s === 'string' ? s : s?.name || s?.skill || ''),
-    ...existingTools,
-    ...experienceTools,
-  ])).filter(Boolean)
-
-  const isDataCandidate = isData || combinedSkills.some((s) => /sql|tableau|power\s*bi|snowflake|bigquery|dbt|analytics|bi\b|data/i.test(String(s)))
-
-  let defaultToolFallback = 'modern technical systems and operational best practices'
-  if (isHealthcare) defaultToolFallback = 'patient care management, clinical protocols, and EHR systems'
-  else if (isFinance) defaultToolFallback = 'financial modeling, GAAP compliance, and ERP systems'
-  else if (isSales) defaultToolFallback = 'enterprise prospecting, pipeline management, and CRM platforms'
-  else if (isDataCandidate) defaultToolFallback = 'SQL, business intelligence platforms, BigQuery/Snowflake data warehousing, and automated ETL pipelines'
-  else defaultToolFallback = 'enterprise software architecture, system scalability, and cloud technologies'
-
-  const topTools = combinedSkills.slice(0, 8).join(', ') || defaultToolFallback
-  const primaryCompany = experiences[0]?.company || experiences[0]?.employer || ''
-
-  // Look for any verified metric or project from experiences
-  let topWin = ''
-  for (const exp of experiences) {
-    for (const b of exp.bullets || []) {
-      const text = typeof b === 'string' ? b : b?.text || ''
-      if (/\d+%?|\$\d+/i.test(text) && text.length > 25) {
-        topWin = text.replace(/^[•\-*▪–—·\s]+/, '').trim()
-        break
-      }
-    }
-    if (topWin) break
-  }
-
-  const yoeFragment = yearsOfExperience ? ` with ${yearsOfExperience} of experience` : ''
-  const sentence1 = `${role}${yoeFragment} specializing in ${topTools}.`
-  const sentence2 = topWin
-    ? `Delivered measurable impact${primaryCompany ? ` at ${primaryCompany}` : ''}: ${topWin.replace(/\.$/, '')}.`
-    : (primaryCompany ? `Hands-on experience across ${primaryCompany}, partnering with cross-functional teams to deliver reliable, high-quality outcomes.` : '')
-  const sentence3 = missingSkills && missingSkills.length > 0
-    ? `Focused on ${missingSkills.slice(0, 3).join(', ')} and clear stakeholder execution.`
-    : ''
-
-  return [sentence1, sentence2, sentence3].filter(Boolean).join(' ').trim()
+  // Code never writes the summary (the old template claimed missing
+  // skills and invented positioning). Missing summary stays empty and
+  // is flagged; the writer model writes it from verified facts.
+  const existing = (targetRoleOrOptions && typeof targetRoleOrOptions === 'object')
+    ? (targetRoleOrOptions.currentSummary || '')
+    : currentSummary
+  return typeof existing === 'string' && !/no professional summary/i.test(existing) ? existing.trim() : ''
 }
 
 /**
@@ -321,17 +242,15 @@ export function sanitizeModeCOutput(analysis, state = {}) {
       const bulletSourceTokens = buildBulletSourceTokens(state.canonicalResume, bulletId, null, origText)
       if (iss?.correctedText) {
         iss.correctedText = cleanRewriteText(iss.correctedText)
-        iss.correctedText = replaceUnverifiedNumericTokens(iss.correctedText, bulletSourceTokens, state.canonicalResume, {
-          bulletId,
-          sourceText: origText,
-        })
+        const unverified = findUnverifiedNumericTokens(iss.correctedText, bulletSourceTokens, state.canonicalResume, { bulletId, sourceText: origText })
+        if (unverified.length > 0) {
+          iss.addedMetrics = [...new Set([...(iss.addedMetrics || []), ...unverified])]
+          iss.metricStatus = 'suggested_unverified'
+          iss.needsConfirmation = true
+        }
       }
       if (iss?.rewrite) {
         iss.rewrite = cleanRewriteText(iss.rewrite)
-        iss.rewrite = replaceUnverifiedNumericTokens(iss.rewrite, bulletSourceTokens, state.canonicalResume, {
-          bulletId,
-          sourceText: origText,
-        })
       }
       iss.metricOpportunities = normalizeMetricOpportunities(
         iss.metricOpportunities || iss.discoveryOpportunities || generateFallbackMetricOpportunities(origText, effectiveRole)
@@ -353,11 +272,9 @@ export function sanitizeModeCOutput(analysis, state = {}) {
         const origText = rw.original || rw.originalText || rw.text || ''
         const bulletId = rw.bulletId || rw.id
         const bulletSourceTokens = buildBulletSourceTokens(state.canonicalResume, bulletId, null, origText)
-        let cleanedText = cleanRewriteText(rw.rewrittenText || rw.readyToUseRewrite || rw.rewritten || rw.rewrite)
-        cleanedText = replaceUnverifiedNumericTokens(cleanedText, bulletSourceTokens, state.canonicalResume, {
-          bulletId,
-          sourceText: origText,
-        })
+        const cleanedText = cleanRewriteText(rw.rewrittenText || rw.readyToUseRewrite || rw.rewritten || rw.rewrite)
+        const unverifiedNums = findUnverifiedNumericTokens(cleanedText, bulletSourceTokens, state.canonicalResume, { bulletId, sourceText: origText })
+        const addedMetrics = [...new Set([...(Array.isArray(rw.addedMetrics) ? rw.addedMetrics : []), ...unverifiedNums])]
         const whyItWorks = rw.whyItWorks || rw.why || synthesizeWhyItWorks(origText, cleanedText)
         const metricOpps = normalizeMetricOpportunities(
           rw.metricOpportunities || rw.discoveryOpportunities || generateFallbackMetricOpportunities(origText, effectiveRole)
@@ -378,6 +295,9 @@ export function sanitizeModeCOutput(analysis, state = {}) {
           metricSource,
           metricPrompt,
           metricOpportunities: metricOpps,
+          addedMetrics,
+          metricStatus: addedMetrics.length > 0 ? 'suggested_unverified' : 'none',
+          needsConfirmation: addedMetrics.length > 0,
           fiveParts: rw.fiveParts || rw.fivePartFlags || null,
           impactScore: rw.impactScore || (rw.status === 'pass' ? 90 : 60),
           status: rw.status || 'warn',
@@ -447,12 +367,10 @@ export function sanitizeModeCOutput(analysis, state = {}) {
             reason = reason.replace(/participle\s*\(['"][^'"]+['"]\)/i, `participle ('${matchIng[1]}')`)
           }
         }
-        let rwText = cleanRewriteText(upg.rewrittenText)
+        const rwText = cleanRewriteText(upg.rewrittenText)
         const bulletSourceTokens = buildBulletSourceTokens(state.canonicalResume, upg.bulletId, null, upg.originalText)
-        rwText = replaceUnverifiedNumericTokens(rwText, bulletSourceTokens, state.canonicalResume, {
-          bulletId: upg.bulletId,
-          sourceText: upg.originalText,
-        })
+        const unverifiedNums = findUnverifiedNumericTokens(rwText, bulletSourceTokens, state.canonicalResume, { bulletId: upg.bulletId, sourceText: upg.originalText })
+        const addedMetrics = [...new Set([...(Array.isArray(upg.addedMetrics) ? upg.addedMetrics : []), ...unverifiedNums])]
         const metricOpps = normalizeMetricOpportunities(
           upg.metricOpportunities || upg.discoveryOpportunities || generateFallbackMetricOpportunities(upg.originalText, effectiveRole)
         )
@@ -466,6 +384,9 @@ export function sanitizeModeCOutput(analysis, state = {}) {
           metricSource,
           metricPrompt,
           metricOpportunities: metricOpps,
+          addedMetrics,
+          metricStatus: addedMetrics.length > 0 ? 'suggested_unverified' : 'none',
+          needsConfirmation: addedMetrics.length > 0,
         }
       })
     : []
@@ -515,16 +436,19 @@ export function sanitizeModeCOutput(analysis, state = {}) {
     if (!sOpt.rewrittenSummary || typeof sOpt.rewrittenSummary !== 'string' || sOpt.rewrittenSummary.trim().length === 0) {
       sOpt.rewrittenSummary = generateDomainCalibratedSummary({ targetRole, experiences, skillsList, missingSkills, currentSummary: sOpt.currentSummary, yearsOfExperience: verifiedYoE })
     }
-    if (sOpt.rewrittenSummary && verifiedYoE) {
-      sOpt.rewrittenSummary = sOpt.rewrittenSummary.replace(/\b\d+\+?\s*years?\b/gi, verifiedYoE)
-    }
+    // Summary claims are checked/flagged, never silently rewritten by code.
     if (sOpt.rewrittenSummary && typeof sOpt.rewrittenSummary === 'string') {
       const sourceTokens = buildSourceFactTokens(state.canonicalResume)
-      sOpt.rewrittenSummary = replaceUnverifiedNumericTokens(
-        sOpt.rewrittenSummary,
-        sourceTokens,
-        state.canonicalResume
-      )
+      const unverified = findUnverifiedNumericTokens(sOpt.rewrittenSummary, sourceTokens, state.canonicalResume)
+      if (unverified.length > 0) {
+        sOpt.unverifiedNumbers = unverified
+        sOpt.needsAdminReview = true
+      }
+      const yoeMatch = sOpt.rewrittenSummary.match(/\b\d+\+?\s*years?\b/i)
+      if (yoeMatch && verifiedYoE && yoeMatch[0].toLowerCase() !== verifiedYoE.toLowerCase()) {
+        sOpt.yoeMismatch = { claimed: yoeMatch[0], verified: verifiedYoE }
+        sOpt.needsAdminReview = true
+      }
     }
   }
 
@@ -631,7 +555,7 @@ export function buildHybridPrompt({
 CANDIDATE ASSESSMENT CONTEXT (Use this to personalize your critique, summary rewrite, and bullet rewrites):
 - Target Role: ${answers.targetRole || targetRole || 'Not specified'}
 - Opportunity Type: ${answers.opportunityType || 'Full-Time W2'}
-- Experience Level: ${answers.experience || 'Mid-Level'}
+- Experience Level: ${answers.experience || 'not stated'}
 - Work Authorization / Visa: ${answers.visa || 'Not specified'}
 - Applications Submitted (30d): ${answers.apps30d || answers.appsWeek?.raw || 'Not specified'}
 - Active Drop-Off Stage: ${answers.DropOffStage || 'Phase 1'}
@@ -639,7 +563,7 @@ CANDIDATE ASSESSMENT CONTEXT (Use this to personalize your critique, summary rew
 - Candidate's Core Frustration: ${answers.frustration || 'Not specified'}
 - What Candidate Already Tried: ${Array.isArray(answers.alreadyTried) ? answers.alreadyTried.join(', ') : (answers.alreadyTried || 'None')}
 
-CRITICAL INSTRUCTION: Tailor the Professional Summary Rewrite and Bullet Rewrites specifically for a candidate at this experience level (${answers.experience || 'Mid-Level'}) and target role (${answers.targetRole || targetRole}), addressing their specific hiring challenge ("${answers.biggestChallenge || 'conversion'}"). Never provide generic text.
+CRITICAL INSTRUCTION: Tailor the Professional Summary Rewrite and Bullet Rewrites specifically for a candidate at this experience level (${answers.experience || 'not stated'}) and target role (${answers.targetRole || targetRole}), addressing their specific hiring challenge ("${answers.biggestChallenge || 'conversion'}"). Never provide generic text.
 ` : ''
 
   return [
@@ -1372,29 +1296,14 @@ export function syncRepairedBullet(parsedForValidation, bulletId, newRewrittenTe
 }
 
 export function applyDeterministicRepetitionSafetyNet(parsedForValidation, canonicalResume, bulletContextMap = new Map()) {
+  // Check + flag only. Code never swaps opening verbs, deletes boilerplate
+  // clauses, or rewrites unverified metrics into qualitative phrasing.
   if (!parsedForValidation || typeof parsedForValidation !== 'object') return
-
   const { bulletMap } = ResumeAgentValidator.buildCanonicalLookup(canonicalResume)
-
-  const PAST_VERBS_POOL = [
-    'Architected', 'Engineered', 'Built', 'Automated', 'Spearheaded',
-    'Optimized', 'Streamlined', 'Designed', 'Orchestrated', 'Scaled',
-    'Deployed', 'Standardized', 'Modernized', 'Constructed', 'Directed',
-    'Overhauled', 'Accelerated', 'Synthesized', 'Formulated', 'Instituted',
-    'Centralized', 'Programmed', 'Integrated', 'Refactored', 'Expanded',
-  ]
-
-  const PRESENT_VERBS_POOL = [
-    'Architect', 'Engineer', 'Build', 'Automate', 'Spearhead',
-    'Optimize', 'Streamline', 'Design', 'Orchestrate', 'Scale',
-    'Deploy', 'Standardize', 'Modernize', 'Construct', 'Direct',
-    'Overhaul', 'Accelerate', 'Synthesize', 'Formulate', 'Institute',
-    'Centralize', 'Program', 'Integrate', 'Refactor', 'Expand',
-  ]
-
+  const warnings = Array.isArray(parsedForValidation.rewriteWarnings) ? parsedForValidation.rewriteWarnings : []
+  const flags = Array.isArray(parsedForValidation.rewriteAdminFlags) ? parsedForValidation.rewriteAdminFlags : []
   const lemmaCounts = new Map()
-  const allBullets = []
-
+  const seenNgrams = new Map()
   for (const [bId, text] of bulletMap.entries()) {
     if (bId === 'summary_001' || bId === 'skills_001' || bId === 'skills') continue
     let currentRw = ''
@@ -1408,76 +1317,34 @@ export function applyDeterministicRepetitionSafetyNet(parsedForValidation, canon
       const iss = (parsedForValidation.issues || []).find((i) => i.evidence?.[0]?.bulletId === bId)
       if (iss?.correctedText) currentRw = iss.correctedText
     }
-
     if (!currentRw) continue
-
-    const ctx = bulletContextMap.get(bId) || bulletContextMap.get(text.trim()) || { isCurrentRole: false, tense: 'PAST' }
     const opening = getOpeningVerb(currentRw)
-    allBullets.push({
-      bulletId: bId,
-      originalText: text,
-      rewrittenText: currentRw,
-      isCurrentRole: ctx.isCurrentRole,
-      tense: ctx.tense || (ctx.isCurrentRole ? 'PRESENT' : 'PAST'),
-      opening,
-    })
-  }
-
-  // 1. Fix opening verbs used > 2 times
-  const usedLemmas = new Set()
-  for (const b of allBullets) {
-    if (b.opening?.lemma) {
-      const count = (lemmaCounts.get(b.opening.lemma) || 0) + 1
-      lemmaCounts.set(b.opening.lemma, count)
-      if (count <= 2) {
-        usedLemmas.add(b.opening.lemma)
-      } else {
-        const pool = b.isCurrentRole ? PRESENT_VERBS_POOL : PAST_VERBS_POOL
-        const replacement = pool.find((v) => !usedLemmas.has(normalizeVerbLemma(v))) || (b.isCurrentRole ? 'Direct' : 'Directed')
-        const repLemma = normalizeVerbLemma(replacement)
-        usedLemmas.add(repLemma)
-        lemmaCounts.set(repLemma, (lemmaCounts.get(repLemma) || 0) + 1)
-
-        const tokens = b.rewrittenText.replace(/^[\s*•\-–—\d.)\]>]+/, '').split(/\s+/)
-        tokens[b.opening.index || 0] = replacement
-        b.rewrittenText = cleanRewriteText(tokens.join(' '))
-        syncRepairedBullet(parsedForValidation, b.bulletId, b.rewrittenText)
+    if (opening?.lemma) {
+      const count = (lemmaCounts.get(opening.lemma) || 0) + 1
+      lemmaCounts.set(opening.lemma, count)
+      if (count > 2) warnings.push({ type: 'repeated_opening_verb', bulletId: bId, verb: opening.lemma, message: 'Opening verb repeats more than twice; model/admin to vary, code left text unchanged.' })
+    }
+    const origMetrics = new Set(extractMetricTokens(text))
+    for (const m of extractMetricTokens(currentRw)) {
+      if (!origMetrics.has(m)) {
+        flags.push({ kind: 'suggested_metric', bulletId: bId, metric: m, original: text, rewritten: currentRw, action: 'Confirm this suggested metric with the candidate on the call before sending.' })
+      }
+    }
+    for (const ng of extract5Grams(currentRw)) {
+      if (!seenNgrams.has(ng)) seenNgrams.set(ng, bId)
+      else if (seenNgrams.get(ng) !== bId) {
+        warnings.push({ type: 'repeated_boilerplate', bulletId: bId, phrase: ng, message: 'Repeated boilerplate phrase across bullets; model/admin to fix.' })
+        break
       }
     }
   }
-
-  // 2. Fix metric collisions & sanitize unverified synthetic metrics
-  const seenMetrics = new Map()
-  for (const b of allBullets) {
-    const origMetrics = new Set(extractMetricTokens(b.originalText))
-    const rwMetrics = extractMetricTokens(b.rewrittenText)
-    for (const m of rwMetrics) {
-      if (origMetrics.has(m)) continue
-      // Any metric not present in the original bullet is synthetic — sanitize to grounded qualitative outcome
-      const bulletSourceTokens = buildBulletSourceTokens(canonicalResume, b.bulletId, null, b.originalText)
-      b.rewrittenText = replaceUnverifiedNumericTokens(b.rewrittenText, bulletSourceTokens, canonicalResume, {
-        bulletId: b.bulletId,
-        sourceText: b.originalText,
-      })
-      syncRepairedBullet(parsedForValidation, b.bulletId, b.rewrittenText)
-    }
-  }
-
-  // 3. Fix 5-gram boilerplate collisions
-  const seenNgrams = new Map()
-  for (const b of allBullets) {
-    const ngrams = extract5Grams(b.rewrittenText)
-    for (const ng of ngrams) {
-      if (!seenNgrams.has(ng)) {
-        seenNgrams.set(ng, b.bulletId)
-      } else if (seenNgrams.get(ng) !== b.bulletId) {
-        if (/partnering with|collaborating with|in close partnership with|working closely with/i.test(ng)) {
-          b.rewrittenText = b.rewrittenText.replace(/(?:\s*,?\s*)?(?:partnering with|collaborating with|in close partnership with|working closely with)\s+(?:cross[\s-]functional\s+)?(?:squads|teams?|stakeholders?|engineers?)\s*(?:to\s+ensure|to\s+deliver|,)?\s*/gi, ', delivering ')
-          b.rewrittenText = cleanRewriteText(b.rewrittenText)
-          syncRepairedBullet(parsedForValidation, b.bulletId, b.rewrittenText)
-          break
-        }
-      }
+  parsedForValidation.rewriteWarnings = warnings
+  parsedForValidation.rewriteAdminFlags = flags
+  if (flags.length > 0 || warnings.length > 0) {
+    parsedForValidation.rewriteQualityGate = {
+      ...(parsedForValidation.rewriteQualityGate || {}),
+      needsAdminReview: true,
+      adminFlags: flags,
     }
   }
 }
@@ -1620,43 +1487,16 @@ export async function executeModeC({
       // CleanAndParse error will be handled by ResumeAgentValidator.validate
     }
 
-    if (parsedForValidation && Array.isArray(parsedForValidation.issues) && parsedForValidation.issues.length < 3) {
-      const { bulletMap } = ResumeAgentValidator.buildCanonicalLookup(canonicalResume)
-      const usedBullets = new Set(parsedForValidation.issues.map((i) => i.evidence?.[0]?.bulletId).filter(Boolean))
-      for (const [bId, text] of bulletMap.entries()) {
-        if (parsedForValidation.issues.length >= 3) break
-        if (bId === 'summary_001' || bId === 'skills_001' || bId === 'skills') continue
-        if (usedBullets.has(bId)) continue
-        usedBullets.add(bId)
-        const itemId = bId.startsWith('exp_') ? bId.slice(0, 7) : (bId.startsWith('proj_') ? bId.slice(0, 8) : bId)
-        parsedForValidation.issues.push({
-          id: `iss_${String(parsedForValidation.issues.length + 1).padStart(3, '0')}`,
-          severity: 'medium',
-          category: 'outcome_visibility',
-          title: 'Technical contribution missing measurable business outcome',
-          diagnosis: `The bullet highlights engineering effort without specifying measurable results or scale.`,
-          whyItMatters: 'Hiring managers prioritize bullets with concrete results and system impact.',
-          recommendation: 'Add metrics or outcomes detailing the impact (e.g. latency, users, throughput, or team efficiency).',
-          correctedText: ResumeAgentValidator.buildStarMethodRewrite(text),
-          metricDiscoveryQuestions: ['What were the measurable outcomes or scale of this work?'],
-          correctionType: 'rewrite',
-          confidence: 0.94,
-          evidence: [{
-            section: bId.startsWith('proj_') ? 'projects' : 'experience',
-            itemId,
-            bulletId: bId,
-            originalText: text,
-          }],
-        })
-      }
-      if (!Array.isArray(parsedForValidation.priorityActions) || parsedForValidation.priorityActions.length === 0) {
-        parsedForValidation.priorityActions = parsedForValidation.issues.slice(0, 3).map((iss, idx) => ({
-          priority: idx + 1,
-          title: iss.title,
-          action: iss.recommendation,
-          reason: iss.whyItMatters,
-        }))
-      }
+    // Issues come from the model only. Code never fabricates issues,
+    // diagnoses, or STAR correctedText to reach a quota of 3.
+    if (parsedForValidation && Array.isArray(parsedForValidation.issues) &&
+        (!Array.isArray(parsedForValidation.priorityActions) || parsedForValidation.priorityActions.length === 0)) {
+      parsedForValidation.priorityActions = parsedForValidation.issues.slice(0, 3).map((iss, idx) => ({
+        priority: idx + 1,
+        title: iss.title,
+        action: iss.recommendation,
+        reason: iss.whyItMatters,
+      }))
     }
 
     // Fast-LLM batch rewrite pass for any remaining unrewritten weak/unquantified bullets
@@ -1703,7 +1543,11 @@ export async function executeModeC({
         ;(exp.bullets || []).forEach((b) => {
           const bId = (typeof b === 'object' && b?.id) ? b.id : null
           const bText = (typeof b === 'string' ? b : b?.text || '').trim()
-          const info = { company: comp, isCurrentRole, tense: isCurrentRole ? 'PRESENT' : 'PAST' }
+          const info = {
+            company: comp, isCurrentRole, tense: isCurrentRole ? 'PRESENT' : 'PAST',
+            section: 'experience', roleTitle: exp?.role || exp?.title || '',
+            dates: exp?.dates || exp?.duration || [exp?.startDate, exp?.endDate].filter(Boolean).join(' - '),
+          }
           if (bId) bulletContextMap.set(bId, info)
           if (bText) bulletContextMap.set(bText, info)
         })
@@ -1715,7 +1559,11 @@ export async function executeModeC({
         ;(proj.bullets || []).forEach((b) => {
           const bId = (typeof b === 'object' && b?.id) ? b.id : null
           const bText = (typeof b === 'string' ? b : b?.text || '').trim()
-          const info = { company: pName, isCurrentRole: false, tense: 'PAST' }
+          const info = {
+            company: pName, isCurrentRole: false, tense: 'PAST',
+            section: 'projects', roleTitle: pName,
+            dates: proj?.dates || proj?.duration || [proj?.startDate, proj?.endDate].filter(Boolean).join(' - '),
+          }
           if (bId) bulletContextMap.set(bId, info)
           if (bText) bulletContextMap.set(bText, info)
         })
@@ -1742,6 +1590,10 @@ export async function executeModeC({
           unrewrittenBullets.push({
             bulletId: bId,
             company: ctx.company,
+            roleTitle: ctx.roleTitle || '',
+            section: ctx.section || 'experience',
+            dates: ctx.dates || '',
+            isCurrentRole: Boolean(ctx.isCurrentRole),
             tense: ctx.tense,
             originalText: text,
           })
@@ -1750,6 +1602,37 @@ export async function executeModeC({
 
       // Run Dedicated Dynamic Full-Resume LLM Rewrite Pass unconditionally as the SINGLE authoritative rewrite source
       let fullRwSucceeded = false
+      const rewriteAdminFlags = []
+      let rewriteDegraded = false
+      let rewriteDegradedReason = ''
+      const mergeRewriteGate = (gate, flags) => {
+        if (Array.isArray(flags)) rewriteAdminFlags.push(...flags)
+        if (gate && Array.isArray(gate.adminFlags)) rewriteAdminFlags.push(...gate.adminFlags)
+        if (gate?.degraded) { rewriteDegraded = true; rewriteDegradedReason = gate.degradedReason || rewriteDegradedReason }
+      }
+      const existingSkillsList = [
+        ...(Array.isArray(canonicalResume?.skills) ? canonicalResume.skills : []),
+        ...(canonicalResume?.categorizedSkills && typeof canonicalResume.categorizedSkills === 'object'
+          ? Object.values(canonicalResume.categorizedSkills).flat() : []),
+      ].map((x) => (typeof x === 'string' ? x : x?.name || x?.skill || '')).filter(Boolean)
+      const storeRewriteGate = (extra = {}) => {
+        const deduped = []
+        const seenFlag = new Set()
+        for (const f of rewriteAdminFlags) {
+          const key = JSON.stringify(f)
+          if (!seenFlag.has(key)) { seenFlag.add(key); deduped.push(f) }
+        }
+        parsedForValidation.rewriteAdminFlags = deduped
+        parsedForValidation.rewriteQualityGate = {
+          ...(parsedForValidation.rewriteQualityGate || {}),
+          ...extra,
+          degraded: rewriteDegraded || Boolean(extra.degraded),
+          degradedReason: rewriteDegradedReason || extra.degradedReason || '',
+          needsAdminReview: Boolean(rewriteDegraded || deduped.length > 0 || extra.needsAdminReview),
+          adminFlags: deduped,
+        }
+        parsedForValidation.rewriteDegraded = parsedForValidation.rewriteQualityGate.degraded
+      }
       const syncAuditAndUpgradesFromRewrites = (rewritesList = []) => {
         const byId = new Map(
           (Array.isArray(rewritesList) ? rewritesList : [])
@@ -1784,9 +1667,9 @@ export async function executeModeC({
       }
 
       try {
-        const verifiedYoeStr = state.canonicalResume?.totalExperienceYears
-          ? `${Math.floor(Number(state.canonicalResume.totalExperienceYears))}+ years`
-          : '5+ years'
+        const verifiedYoeStr = canonicalResume?.totalExperienceYears
+          ? `${Math.floor(Number(canonicalResume.totalExperienceYears))}+ years`
+          : ''
         const skillsToProve = Array.isArray(state.keywordAlignment?.skillsOnlyUnverified)
           ? state.keywordAlignment.skillsOnlyUnverified
           : []
@@ -1824,6 +1707,14 @@ export async function executeModeC({
           signal,
         })
         if (fullRw) {
+          mergeRewriteGate(fullRw.qualityGate, fullRw.adminFlags)
+          if (fullRw.degraded) {
+            rewriteDegraded = true
+            rewriteDegradedReason = fullRw.degradedReason || fullRw.qualityGate?.degradedReason || 'writer_degraded'
+            storeRewriteGate({ writerDegraded: true })
+          }
+        }
+        if (fullRw && !fullRw.degraded) {
           if (fullRw.rewrittenSummary) {
             parsedForValidation.summaryOptimization = parsedForValidation.summaryOptimization || {}
             parsedForValidation.summaryOptimization.rewrittenSummary = fullRw.rewrittenSummary
@@ -1856,7 +1747,7 @@ export async function executeModeC({
                 ? fb.addedMetrics.map((m) => normalizeAtsPunctuation(String(m)).trim()).filter((m) => m && rwLow.includes(m.toLowerCase()))
                 : []
               const filteredKeywords = !isUnchangedRw && Array.isArray(fb.addedKeywords)
-                ? fb.addedKeywords.map((k) => normalizeAtsPunctuation(String(k)).trim()).filter((k) => k && rwLow.includes(k.toLowerCase()) && (fb.isNewAdded || !hasSkillOrSynonym(origTextClean, k)))
+                ? fb.addedKeywords.map((k) => normalizeAtsPunctuation(String(k)).trim()).filter((k) => k && wordBoundaryIncludes(rwTextClean, k) && (fb.isNewAdded || !hasSkillOrSynonym(origTextClean, k)))
                 : []
               const mappedRw = {
                 bulletId: fb.bulletId,
@@ -1872,6 +1763,11 @@ export async function executeModeC({
                 focusNote: fb.focusNote || fb.whyItWorks || '',
                 metricNote: filteredMetrics.length > 0 ? (fb.metricNote || null) : null,
                 whyItWorks: fb.focusNote || fb.whyItWorks,
+                dates: fb.dates || '',
+                isCurrentRole: Boolean(fb.isCurrentRole),
+                metricStatus: filteredMetrics.length > 0 ? 'suggested_unverified' : (fb.metricStatus || 'none'),
+                needsConfirmation: filteredMetrics.length > 0 || Boolean(fb.needsConfirmation),
+                needsMetricConfirmation: filteredMetrics.length > 0 || Boolean(fb.needsMetricConfirmation),
               }
               authoritativeRewrites.push(mappedRw)
               validExistingRewrites.add(fb.bulletId)
@@ -1886,24 +1782,65 @@ export async function executeModeC({
         }
       } catch (_fullRwErr) {
         console.error('[FullResumeRewrite] failed:', _fullRwErr?.message || _fullRwErr)
+        rewriteDegraded = true
+        rewriteDegradedReason = 'writer_failed'
+        rewriteAdminFlags.push({ kind: 'writer_degraded', reason: 'writer_failed', action: 'Writer failed; original bullets kept. Admin to retry/review before sending anything.' })
+        storeRewriteGate({ writerDegraded: true })
       }
 
       // Final Magic QA Critic Agent pass across complete assembled summary + bullets + categorizedSkills
       try {
-        const verifiedYoeQa = state.canonicalResume?.totalExperienceYears
-          ? `${Math.floor(Number(state.canonicalResume.totalExperienceYears))}+ years`
-          : '5+ years'
+        const verifiedYoeQa = canonicalResume?.totalExperienceYears
+          ? `${Math.floor(Number(canonicalResume.totalExperienceYears))}+ years`
+          : ''
+        const qaBullets = (parsedForValidation.bulletRewrites || []).map((b) => {
+          const ctx = bulletContextMap.get(b.bulletId) || bulletContextMap.get(String(b.original || b.originalText || '').trim()) || {}
+          return {
+            ...b,
+            original: b.original || b.originalText || bulletMap.get(b.bulletId) || '',
+            rewritten: b.rewritten || b.rewrittenText || b.readyToUseRewrite || '',
+            section: ctx.section || b.section || 'experience',
+            company: ctx.company || b.company || '',
+            roleTitle: ctx.roleTitle || b.roleTitle || '',
+            dates: ctx.dates || b.dates || '',
+            isCurrentRole: Boolean(ctx.isCurrentRole),
+          }
+        })
+        const qaBrief = buildRewriteBrief({
+          canonicalResume,
+          bulletItems: qaBullets,
+          skillsToProve: state.keywordAlignment?.skillsOnlyUnverified || [],
+          verifiedYoe: verifiedYoeQa,
+        })
         const qaRes = await runResumeQaCritic({
           summary: parsedForValidation.summaryOptimization?.rewrittenSummary || '',
-          bullets: parsedForValidation.bulletRewrites || [],
+          originalSummary: canonicalResume?.summary || '',
+          bullets: qaBullets,
           categorizedSkills: parsedForValidation.categorizedSkills || null,
           skillsToProve: state.keywordAlignment?.skillsOnlyUnverified || [],
+          missingSkills: state.keywordAlignment?.missingFromResume || [],
+          existingSkills: existingSkillsList,
+          canonicalResume,
+          brief: qaBrief,
+          outputSections: {
+            categorizedSkills: parsedForValidation.categorizedSkills || null,
+            certifications: canonicalResume?.certifications || [],
+            achievements: canonicalResume?.achievements || [],
+            languages: canonicalResume?.languages || [],
+            links: canonicalResume?.links || [],
+          },
           verifiedYoe: verifiedYoeQa,
           targetRole: effectiveRole,
           model: 'openai/gpt-oss-120b',
           signal,
         })
         if (qaRes) {
+          mergeRewriteGate(qaRes.qualityGate, qaRes.adminFlags)
+          storeRewriteGate({
+            criticDegraded: Boolean(qaRes.qualityGate?.criticDegraded),
+            criticUnresolved: Boolean(qaRes.qualityGate?.criticUnresolved),
+            remainingIssues: qaRes.qualityGate?.remainingIssues || qaRes.remainingIssues || [],
+          })
           if (qaRes.summary && parsedForValidation.summaryOptimization) {
             parsedForValidation.summaryOptimization.rewrittenSummary = qaRes.summary
           }
@@ -1914,66 +1851,41 @@ export async function executeModeC({
         }
       } catch (_qaErr) {
         console.error('[ResumeQACritic] failed:', _qaErr?.message || _qaErr)
+        rewriteDegraded = true
+        rewriteDegradedReason = rewriteDegradedReason || 'critic_failed'
+        rewriteAdminFlags.push({ kind: 'critic_degraded', reason: 'critic_failed', action: 'QA critic failed; rewrites are unverified. Admin review required.' })
+        storeRewriteGate({ criticDegraded: true })
       }
 
-      // Link woven addedKeywords back onto keywordAlignment and promote woven skills into Proven
-      const updatedBulletTextsLower = (parsedForValidation.bulletRewrites || [])
-        .map((b) => String(b?.rewrittenText || b?.readyToUseRewrite || b?.rewritten || '').toLowerCase())
-        .join(' \n ')
+      // Woven missing skills stay MISSING until Aditya confirms hands-on
+      // experience with the candidate. No matchedInExperience promotion,
+      // no matchPercent inflation before confirmation.
       const wovenKeywords = Array.from(new Set(
         (parsedForValidation.bulletRewrites || [])
           .flatMap((b) => (Array.isArray(b?.addedKeywords) ? b.addedKeywords : []))
           .map((k) => String(k || '').trim())
           .filter(Boolean)
       ))
-      const wovenLowerSet = new Set(wovenKeywords.map((k) => k.toLowerCase()))
-      const isSkillWovenInBullets = (skill) => {
-        const sLower = String(skill || '').trim().toLowerCase()
-        return Boolean(sLower) && (wovenLowerSet.has(sLower) || updatedBulletTextsLower.includes(sLower))
+      const wovenFlags = buildAdminFlags(parsedForValidation.bulletRewrites || [], {
+        missingSkills: state.keywordAlignment?.missingFromResume || [],
+        existingSkills: existingSkillsList,
+        skillsToProve: state.keywordAlignment?.skillsOnlyUnverified || [],
+      })
+      if (wovenFlags.length > 0) {
+        rewriteAdminFlags.push(...wovenFlags)
+        storeRewriteGate({})
       }
       const syncAlignmentAfterRewrite = (kaObj) => {
         if (!kaObj || typeof kaObj !== 'object') return
-        if (wovenKeywords.length > 0) kaObj.wovenKeywords = wovenKeywords
-        const existingMatched = Array.isArray(kaObj.matchedInExperience) ? [...kaObj.matchedInExperience] : []
-        const matchedLower = new Set(existingMatched.map((k) => String(k).toLowerCase()))
-        const promoted = []
-        const remainingMissing = []
-        for (const s of (Array.isArray(kaObj.missingFromResume) ? kaObj.missingFromResume : [])) {
-          if (isSkillWovenInBullets(s)) {
-            if (!matchedLower.has(s.toLowerCase())) {
-              existingMatched.push(s)
-              matchedLower.add(s.toLowerCase())
-            }
-            promoted.push(s)
-          } else {
-            remainingMissing.push(s)
-          }
+        if (wovenKeywords.length > 0) {
+          kaObj.wovenKeywords = wovenKeywords
+          const missingLower = new Set([
+            ...(kaObj.missingFromResume || []),
+            ...(kaObj.skillsOnlyUnverified || []),
+          ].map((x) => String(x).toLowerCase()))
+          kaObj.wovenPendingConfirmation = wovenKeywords.filter((k) => missingLower.has(k.toLowerCase()))
         }
-        const remainingSkillsOnly = []
-        for (const s of (Array.isArray(kaObj.skillsOnlyUnverified) ? kaObj.skillsOnlyUnverified : [])) {
-          if (isSkillWovenInBullets(s)) {
-            if (!matchedLower.has(s.toLowerCase())) {
-              existingMatched.push(s)
-              matchedLower.add(s.toLowerCase())
-            }
-            promoted.push(s)
-          } else {
-            remainingSkillsOnly.push(s)
-          }
-        }
-        kaObj.matchedInExperience = existingMatched
-        kaObj.missingFromResume = remainingMissing
-        kaObj.skillsOnlyUnverified = remainingSkillsOnly
-        if (Array.isArray(kaObj.missingMarketSkillsRanked)) {
-          kaObj.missingMarketSkillsRanked = kaObj.missingMarketSkillsRanked.filter(
-            (m) => !isSkillWovenInBullets(m?.keyword)
-          )
-        }
-        kaObj.matchedCount = existingMatched.length
-        const total = existingMatched.length + remainingSkillsOnly.length + remainingMissing.length
-        kaObj.totalTargetKeywords = total
-        kaObj.matchPercent = total > 0 ? Math.round((existingMatched.length / total) * 100) : 100
-        kaObj.isCompleteCoverage = remainingMissing.length === 0
+        // matchedInExperience / missingFromResume / matchPercent unchanged.
       }
       syncAlignmentAfterRewrite(state.keywordAlignment)
       syncAlignmentAfterRewrite(parsedForValidation.keywordAlignment)
@@ -2036,7 +1948,8 @@ CRITICAL REWRITE RULES:
    - UNIQUE METRICS & OUTCOMES: Every rewrite across the resume MUST have a UNIQUE, natural metric and business outcome.
 6. Provide a crisp 1-sentence recruiter critique in "critique" explaining specifically what was weak, unquantified, or missing in the original bullet (NEVER output "Clear, specific, no defects found").
 7. Provide a crisp 1-sentence explanation in "whyItWorks" explaining why this rewrite captures recruiter attention.
-8. Return ONLY a valid JSON object matching the schema.
+8. Suggested metrics are allowed only where they make sense for the work; list every suggested metric in "addedMetrics" and every woven keyword in "addedKeywords". Suggested metrics/keywords are UNVERIFIED until admin confirms with the candidate; never present them as verified facts.
+9. Return ONLY a valid JSON object matching the schema.
 
 BULLETS TO REWRITE:
 ${JSON.stringify(chunkBullets, null, 2)}
@@ -2048,93 +1961,97 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
       "bulletId": "string",
       "rewrittenText": "string",
       "critique": "string",
-      "whyItWorks": "string"
+      "whyItWorks": "string",
+      "addedMetrics": ["string"],
+      "addedKeywords": ["string"]
     }
   ]
 }`
 
-            // 1. Primary: Groq with openai/gpt-oss-120b (3.6s fast, zero OpenRouter credit burn, high quality)
+            // Primary lane GPT-OSS 120B via OpenRouter, fallback ON (OpenRouter ke andar)
+            // to any other provider/model. Failure = degraded +
+            // original bullets, never a silent model swap.
             try {
               const res = await llmGateway.generate({
                 purpose: 'resume_analysis',
                 task: 'bullet_batch_rewrite',
-                preferredProvider: 'groq',
+                preferredProvider: 'openrouter',
                 model: 'openai/gpt-oss-120b',
+                allowFallback: true,
                 messages: [{ role: 'user', content: batchPrompt }],
                 responseFormat: { type: 'json_object' },
                 temperature: 0.1,
                 maxTokens: 3500,
-                timeoutMs: 15000,
+                timeoutMs: 60000,
+                signal,
               })
               const parsed = ResumeAgentValidator.cleanAndParse(res?.text)
               if (parsed && Array.isArray(parsed?.rewrites) && parsed.rewrites.length > 0) {
-                return { success: true, rewrites: parsed.rewrites, call: { stage: `bullet_batch_rewrite_groq_${chunkIdx}`, durationMs: res?.latencyMs || 0, model: 'openai/gpt-oss-120b', inputTokens: res?.usage?.prompt_tokens || 0, outputTokens: res?.usage?.completion_tokens || 0 } }
+                return { success: true, rewrites: parsed.rewrites, call: { stage: `bullet_batch_rewrite_${chunkIdx}`, durationMs: res?.latencyMs || 0, model: res?.actualModel || 'openai/gpt-oss-120b', requestedModel: res?.requestedModel || 'openai/gpt-oss-120b', provider: res?.provider || null, fallbackTriggered: Boolean(res?.fallbackTriggered), fallbackTrace: res?.fallbackTrace || [], usage: res?.usage || res?.tokens || null, inputTokens: res?.usage?.prompt_tokens || res?.tokens?.prompt || 0, outputTokens: res?.usage?.completion_tokens || res?.tokens?.completion || 0 } }
               }
             } catch (err) {
-              console.warn(`[ModeC] Primary Groq batch rewrite chunk ${chunkIdx} failed:`, err.message)
+              console.warn(`[ModeC] Batch rewrite chunk ${chunkIdx} failed (degraded, originals kept):`, err.message)
             }
-
-            // 2. Secondary: OpenRouter with google/gemini-3.5-flash-lite
-            try {
-              const res = await llmGateway.generate({
-                purpose: 'resume_analysis',
-                task: 'bullet_batch_rewrite',
-                preferredProvider: 'openrouter',
-                model: 'google/gemini-2.5-flash-lite',
-                messages: [{ role: 'user', content: batchPrompt }],
-                responseFormat: { type: 'json_object' },
-                temperature: 0.1,
-                maxTokens: 3500,
-                timeoutMs: 12000,
-              })
-              const parsed = ResumeAgentValidator.cleanAndParse(res?.text)
-              if (parsed && Array.isArray(parsed?.rewrites) && parsed.rewrites.length > 0) {
-                return { success: true, rewrites: parsed.rewrites, call: { stage: `bullet_batch_rewrite_lite_${chunkIdx}`, durationMs: res?.latencyMs || 0, model: 'google/gemini-2.5-flash-lite', inputTokens: res?.usage?.prompt_tokens || 0, outputTokens: res?.usage?.completion_tokens || 0 } }
-              }
-            } catch (err) {
-              console.warn(`[ModeC] Secondary Gemini Flash Lite batch rewrite chunk ${chunkIdx} failed:`, err.message)
-            }
-
-            // 3. Tertiary: OpenRouter with google/gemini-2.5-flash-lite
-            try {
-              const res = await llmGateway.generate({
-                purpose: 'resume_analysis',
-                task: 'bullet_batch_rewrite',
-                preferredProvider: 'openrouter',
-                model: 'google/gemini-2.5-flash-lite',
-                messages: [{ role: 'user', content: batchPrompt }],
-                responseFormat: { type: 'json_object' },
-                temperature: 0.1,
-                maxTokens: 3500,
-                timeoutMs: 12000,
-              })
-              const parsed = ResumeAgentValidator.cleanAndParse(res?.text)
-              if (parsed && Array.isArray(parsed?.rewrites) && parsed.rewrites.length > 0) {
-                return { success: true, rewrites: parsed.rewrites, call: { stage: `bullet_batch_rewrite_25lite_${chunkIdx}`, durationMs: res?.latencyMs || 0, model: 'google/gemini-2.5-flash-lite', inputTokens: res?.usage?.prompt_tokens || 0, outputTokens: res?.usage?.completion_tokens || 0 } }
-              }
-            } catch (err) {
-              console.warn(`[ModeC] Tertiary Gemini 2.5 Flash Lite batch rewrite chunk ${chunkIdx} failed:`, err.message)
-            }
-
-            return { success: false, rewrites: [] }
+            return { success: false, rewrites: [], degraded: true }
           }
-
           const chunkResults = await Promise.all(chunks.map((chk, idx) => runBatchChunk(chk, idx)))
 
           parsedForValidation.bulletUpgrades = parsedForValidation.bulletUpgrades || []
           parsedForValidation.bulletRewrites = parsedForValidation.bulletRewrites || []
           const rewrittenBulletIds = new Set()
 
+          const batchKnownIds = new Set(unrewrittenBullets.map((b) => b.bulletId))
+          const batchSeenIds = new Set()
           for (const cRes of chunkResults) {
             if (cRes?.call) llmCalls.push(cRes.call)
+            if (cRes?.degraded) {
+              rewriteDegraded = true
+              rewriteDegradedReason = rewriteDegradedReason || 'batch_rewrite_failed'
+              rewriteAdminFlags.push({ kind: 'writer_degraded', reason: 'batch_rewrite_failed', action: 'Batch rewrite failed (fallback chain exhausted); original bullets kept, fallback chain exhausted.' })
+            }
             for (const item of (cRes?.rewrites || [])) {
-              if (item?.bulletId && item?.rewrittenText) {
+              if (!item || typeof item !== 'object' || !item.bulletId || !item.rewrittenText) continue
+              if (!batchKnownIds.has(item.bulletId) || batchSeenIds.has(item.bulletId)) {
+                rewriteAdminFlags.push({ kind: 'identity_issue', bulletId: String(item.bulletId), action: 'Unknown/duplicate bulletId from batch lane dropped.' })
+                continue
+              }
+              batchSeenIds.add(item.bulletId)
+              {
                 const orig = bulletMap.get(item.bulletId) || ''
                 if (orig && isWordForWordIdentical(item.rewrittenText, orig, 0.85)) {
                   continue
                 }
-                rewrittenBulletIds.add(item.bulletId)
+                const ctx = bulletContextMap.get(item.bulletId) || {}
                 const cleanedRw = cleanRewriteText(item.rewrittenText)
+                const checked = checkRewrite({
+                  canonicalResume,
+                  bullets: [{
+                    bulletId: item.bulletId, original: orig, rewritten: cleanedRw,
+                    section: ctx.section || 'experience', company: ctx.company || '',
+                    roleTitle: ctx.roleTitle || '', dates: ctx.dates || '',
+                    isCurrentRole: Boolean(ctx.isCurrentRole),
+                    addedMetrics: Array.isArray(item.addedMetrics) ? item.addedMetrics : [],
+                    addedKeywords: Array.isArray(item.addedKeywords) ? item.addedKeywords : [],
+                  }],
+                  existingSkills: existingSkillsList,
+                  targetSkills: state.keywordAlignment?.missingFromResume || [],
+                  knownBulletIds: [...batchKnownIds],
+                })
+                if (checked.errors.length > 0) {
+                  rewriteAdminFlags.push({ kind: 'code_check_failed', bulletId: item.bulletId, issues: checked.errors, action: 'Batch rewrite failed code checks; original bullet kept.' })
+                  continue
+                }
+                const batchFlags = buildAdminFlags([{
+                  bulletId: item.bulletId, original: orig, rewritten: cleanedRw,
+                  addedMetrics: Array.isArray(item.addedMetrics) ? item.addedMetrics : [],
+                  addedKeywords: Array.isArray(item.addedKeywords) ? item.addedKeywords : [],
+                }], {
+                  missingSkills: state.keywordAlignment?.missingFromResume || [],
+                  existingSkills: existingSkillsList,
+                  skillsToProve: state.keywordAlignment?.skillsOnlyUnverified || [],
+                })
+                rewriteAdminFlags.push(...batchFlags)
+                rewrittenBulletIds.add(item.bulletId)
                 const critiqueText = item.critique || item.reason || 'Lacks quantified outcomes and mechanism specificity required for senior recruiter scan'
                 const whyItWorksText = item.whyItWorks || 'Leads with decisive action verb and articulates clear business deliverable.'
 
@@ -2146,7 +2063,16 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
                   critique: critiqueText,
                   whyItWorks: whyItWorksText,
                   rewrittenText: cleanedRw,
-                  metricSource: 'ai_calibrated',
+                  section: ctx.section || 'experience',
+                  company: ctx.company || '',
+                  roleTitle: ctx.roleTitle || '',
+                  dates: ctx.dates || '',
+                  isCurrentRole: Boolean(ctx.isCurrentRole),
+                  addedMetrics: Array.isArray(item.addedMetrics) ? item.addedMetrics : [],
+                  addedKeywords: Array.isArray(item.addedKeywords) ? item.addedKeywords : [],
+                  metricStatus: (item.addedMetrics || []).length > 0 ? 'suggested_unverified' : 'none',
+                  needsConfirmation: (item.addedMetrics || []).length > 0,
+                  metricSource: 'suggested_unverified',
                   metricOpportunities: normalizeMetricOpportunities(
                     generateFallbackMetricOpportunities(orig, effectiveRole)
                   ),
@@ -2161,11 +2087,22 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
                 const rwObj = {
                   bulletId: item.bulletId,
                   originalText: orig,
+                  original: orig,
                   status: 'warn',
                   reason: critiqueText,
                   critique: critiqueText,
                   whyItWorks: whyItWorksText,
                   rewrittenText: cleanedRw,
+                  readyToUseRewrite: cleanedRw,
+                  section: ctx.section || 'experience',
+                  company: ctx.company || '',
+                  roleTitle: ctx.roleTitle || '',
+                  dates: ctx.dates || '',
+                  isCurrentRole: Boolean(ctx.isCurrentRole),
+                  addedMetrics: Array.isArray(item.addedMetrics) ? item.addedMetrics : [],
+                  addedKeywords: Array.isArray(item.addedKeywords) ? item.addedKeywords : [],
+                  metricStatus: (item.addedMetrics || []).length > 0 ? 'suggested_unverified' : 'none',
+                  needsConfirmation: (item.addedMetrics || []).length > 0,
                 }
                 const existRwIdx = parsedForValidation.bulletRewrites.findIndex((r) => r.bulletId === item.bulletId)
                 if (existRwIdx >= 0) {
@@ -2182,66 +2119,26 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
             }
           }
 
-          // Complete STAR Method fallback only for any bullet that missed LLM generation (zero 1-word swaps!)
+          // Bullets the writer lane did not rewrite keep their ORIGINAL
+          // text. Code never synthesizes a STAR/generic bullet.
           for (const b of unrewrittenBullets) {
             if (!rewrittenBulletIds.has(b.bulletId)) {
-              const orig = b.originalText || bulletMap.get(b.bulletId) || ''
-              const ctx = bulletContextMap.get(b.bulletId) || bulletContextMap.get(orig.trim()) || { isCurrentRole: false }
-              const cleanedOrig = orig.replace(/^[-•*▪]\s*/, '').trim()
-              let synthRewrite = ''
-              if (cleanedOrig) {
-                // Ground rewrite strictly on candidate's original text — zero cross-role assumptions
-                synthRewrite = ctx.isCurrentRole
-                  ? `Execute ${cleanedOrig.replace(/\.$/, '')} to streamline operational deliverables and improve delivery reliability.`
-                  : `Executed ${cleanedOrig.replace(/\.$/, '')} to streamline operational deliverables and improve delivery reliability.`
-              } else {
-                synthRewrite = ctx.isCurrentRole
-                  ? `Lead core technical deliverables and architectural execution to streamline operational workflows and support stakeholder objectives.`
-                  : `Delivered core technical deliverables and architectural execution to streamline operational workflows and support stakeholder objectives.`
-              }
-
-              const critiqueText = 'Lacks quantified outcomes and mechanism specificity required for senior recruiter scan'
-              const whyItWorksText = 'Leads with decisive action verb and articulates clear business deliverable.'
-
-              const upgObj = {
-                bulletId: b.bulletId,
-                originalText: orig,
-                status: 'warn',
-                reason: critiqueText,
-                critique: critiqueText,
-                whyItWorks: whyItWorksText,
-                rewrittenText: synthRewrite,
-                metricSource: 'ai_calibrated',
-                metricOpportunities: normalizeMetricOpportunities(
-                  generateFallbackMetricOpportunities(orig, effectiveRole)
-                ),
-              }
-              const existUpgIdx = parsedForValidation.bulletUpgrades.findIndex((u) => u.bulletId === b.bulletId)
-              if (existUpgIdx >= 0) {
-                parsedForValidation.bulletUpgrades[existUpgIdx] = upgObj
-              } else {
-                parsedForValidation.bulletUpgrades.push(upgObj)
-              }
-
-              const rwObj = {
-                bulletId: b.bulletId,
-                originalText: orig,
-                status: 'warn',
-                reason: critiqueText,
-                critique: critiqueText,
-                whyItWorks: whyItWorksText,
-                rewrittenText: synthRewrite,
-              }
-              const existRwIdx = parsedForValidation.bulletRewrites.findIndex((r) => r.bulletId === b.bulletId)
-              if (existRwIdx >= 0) {
-                parsedForValidation.bulletRewrites[existRwIdx] = rwObj
-              } else {
-                parsedForValidation.bulletRewrites.push(rwObj)
-              }
+              rewriteDegraded = true
+              rewriteDegradedReason = rewriteDegradedReason || 'batch_rewrite_incomplete'
+              rewriteAdminFlags.push({
+                kind: 'writer_degraded', bulletId: b.bulletId, reason: 'not_rewritten',
+                original: b.originalText || bulletMap.get(b.bulletId) || '',
+                action: 'Bullet was not rewritten by the writer; original kept for admin review.',
+              })
             }
           }
+          storeRewriteGate({})
         } catch (batchErr) {
-          console.warn('[ModeC] Fast batch rewrite non-fatal fallback:', batchErr.message)
+          console.warn('[ModeC] Batch rewrite degraded:', batchErr.message)
+          rewriteDegraded = true
+          rewriteDegradedReason = rewriteDegradedReason || 'batch_rewrite_failed'
+          rewriteAdminFlags.push({ kind: 'writer_degraded', reason: 'batch_rewrite_failed', action: 'Batch rewrite failed; original bullets kept, fallback chain exhausted.' })
+          storeRewriteGate({})
         }
       }
       // -------------------------------------------------------------------------
@@ -2314,55 +2211,40 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
       "bulletId": "string",
       "rewrittenText": "string",
       "critique": "string",
-      "whyItWorks": "string"
+      "whyItWorks": "string",
+      "addedMetrics": ["string"],
+      "addedKeywords": ["string"]
     }
   ]
 }`
           let repairRes = null
           let repairObj = null
 
-          // 1. Primary: Groq with openai/gpt-oss-120b (fast, high quality, zero OpenRouter credit burn)
+          // Primary lane GPT-OSS 120B via OpenRouter, fallback ON (OpenRouter ke andar).
           try {
             repairRes = await llmGateway.generate({
               purpose: 'resume_analysis',
               task: 'bullet_repetition_repair',
-              preferredProvider: 'groq',
+              preferredProvider: 'openrouter',
               model: 'openai/gpt-oss-120b',
+              allowFallback: true,
               messages: [{ role: 'user', content: repairPrompt }],
               responseFormat: { type: 'json_object' },
               temperature: 0.1,
               maxTokens: 4000,
-              timeoutMs: 12000,
+              timeoutMs: 60000,
+              signal,
             })
             repairObj = ResumeAgentValidator.cleanAndParse(repairRes?.text)
             if (!repairObj || !Array.isArray(repairObj?.rewrites) || repairObj.rewrites.length === 0) {
               repairObj = null
             }
-          } catch (primRepErr) {
-            console.warn('[ModeC] Primary Groq repetition repair failed:', primRepErr.message)
-          }
-
-          // 2. Secondary Fallback: OpenRouter with google/gemini-3.5-flash-lite
-          if (!repairObj) {
-            try {
-              repairRes = await llmGateway.generate({
-                purpose: 'resume_analysis',
-                task: 'bullet_repetition_repair',
-                preferredProvider: 'openrouter',
-                model: 'google/gemini-2.5-flash-lite',
-                messages: [{ role: 'user', content: repairPrompt }],
-                responseFormat: { type: 'json_object' },
-                temperature: 0.1,
-                maxTokens: 4000,
-                timeoutMs: 12000,
-              })
-              repairObj = ResumeAgentValidator.cleanAndParse(repairRes?.text)
-              if (!repairObj || !Array.isArray(repairObj?.rewrites) || repairObj.rewrites.length === 0) {
-                repairObj = null
-              }
-            } catch (secRepErr) {
-              console.warn('[ModeC] Secondary OpenRouter repetition repair failed:', secRepErr.message)
-            }
+          } catch (repErr2) {
+            console.warn('[ModeC] Repetition repair failed (degraded, originals kept):', repErr2.message)
+            rewriteDegraded = true
+            rewriteDegradedReason = rewriteDegradedReason || 'repair_failed'
+            rewriteAdminFlags.push({ kind: 'writer_degraded', reason: 'repair_failed', action: 'Repair lane failed (fallback chain exhausted); bullets kept as-is, fallback chain exhausted.' })
+            storeRewriteGate({})
           }
 
           if (repairRes) {
@@ -2370,23 +2252,75 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
               stage: 'bullet_repetition_repair',
               durationMs: repairRes?.latencyMs || 0,
               model: repairRes?.actualModel || policy.model,
-              inputTokens: repairRes?.usage?.prompt_tokens || 0,
-              outputTokens: repairRes?.usage?.completion_tokens || 0,
+              requestedModel: repairRes?.requestedModel || policy.model,
+              provider: repairRes?.provider || null,
+              fallbackTriggered: Boolean(repairRes?.fallbackTriggered),
+              fallbackTrace: repairRes?.fallbackTrace || [],
+              usage: repairRes?.usage || repairRes?.tokens || null,
+              inputTokens: repairRes?.usage?.prompt_tokens || repairRes?.tokens?.prompt || 0,
+              outputTokens: repairRes?.usage?.completion_tokens || repairRes?.tokens?.completion || 0,
             })
           }
 
           if (repairObj && Array.isArray(repairObj.rewrites)) {
+            const repairKnownIds = new Set(repResult.repairTargets.map((t) => t.bulletId))
+            const repairSeenIds = new Set()
             for (const item of repairObj.rewrites) {
-              if (item?.bulletId && item?.rewrittenText) {
-                syncRepairedBullet(
-                  parsedForValidation,
-                  item.bulletId,
-                  item.rewrittenText,
-                  item.critique,
-                  item.whyItWorks
-                )
+              if (!item || typeof item !== 'object' || !item.bulletId || !item.rewrittenText) continue
+              if (!repairKnownIds.has(item.bulletId) || repairSeenIds.has(item.bulletId)) {
+                rewriteAdminFlags.push({ kind: 'identity_issue', bulletId: String(item.bulletId), action: 'Unknown/duplicate bulletId from repair lane dropped.' })
+                continue
+              }
+              repairSeenIds.add(item.bulletId)
+              const orig = bulletMap.get(item.bulletId) || ''
+              const ctx = bulletContextMap.get(item.bulletId) || {}
+              const checked = checkRewrite({
+                canonicalResume,
+                bullets: [{
+                  bulletId: item.bulletId, original: orig, rewritten: item.rewrittenText,
+                  section: ctx.section || 'experience', company: ctx.company || '',
+                  roleTitle: ctx.roleTitle || '', dates: ctx.dates || '',
+                  isCurrentRole: Boolean(ctx.isCurrentRole),
+                  addedMetrics: Array.isArray(item.addedMetrics) ? item.addedMetrics : [],
+                  addedKeywords: Array.isArray(item.addedKeywords) ? item.addedKeywords : [],
+                }],
+                existingSkills: existingSkillsList,
+                targetSkills: state.keywordAlignment?.missingFromResume || [],
+                knownBulletIds: [...repairKnownIds],
+              })
+              if (checked.errors.length > 0) {
+                rewriteAdminFlags.push({ kind: 'code_check_failed', bulletId: item.bulletId, issues: checked.errors, action: 'Repair rewrite failed code checks; previous bullet kept.' })
+                continue
+              }
+              rewriteAdminFlags.push(...buildAdminFlags([{
+                bulletId: item.bulletId, original: orig, rewritten: item.rewrittenText,
+                addedMetrics: Array.isArray(item.addedMetrics) ? item.addedMetrics : [],
+                addedKeywords: Array.isArray(item.addedKeywords) ? item.addedKeywords : [],
+              }], {
+                missingSkills: state.keywordAlignment?.missingFromResume || [],
+                existingSkills: existingSkillsList,
+                skillsToProve: state.keywordAlignment?.skillsOnlyUnverified || [],
+              }))
+              syncRepairedBullet(
+                parsedForValidation,
+                item.bulletId,
+                item.rewrittenText,
+                item.critique,
+                item.whyItWorks
+              )
+              const rwEntry = (parsedForValidation.bulletRewrites || []).find((r) => r.bulletId === item.bulletId)
+              if (rwEntry) {
+                rwEntry.addedMetrics = Array.isArray(item.addedMetrics) ? item.addedMetrics : (rwEntry.addedMetrics || [])
+                rwEntry.addedKeywords = Array.isArray(item.addedKeywords) ? item.addedKeywords : (rwEntry.addedKeywords || [])
+                rwEntry.metricStatus = rwEntry.addedMetrics.length > 0 ? 'suggested_unverified' : 'none'
+                rwEntry.needsConfirmation = rwEntry.addedMetrics.length > 0
+                rwEntry.isCurrentRole = Boolean(ctx.isCurrentRole)
+                rwEntry.company = ctx.company || rwEntry.company || ''
+                rwEntry.section = ctx.section || rwEntry.section || 'experience'
+                rwEntry.dates = ctx.dates || rwEntry.dates || ''
               }
             }
+            storeRewriteGate({})
           }
         }
 

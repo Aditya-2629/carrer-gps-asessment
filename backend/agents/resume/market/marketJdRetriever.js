@@ -14,7 +14,8 @@
 import mongoose from 'mongoose'
 import JobMarketBucket from '../../../models/JobMarketBucket.js'
 import JobMarketVersion from '../../../models/JobMarketVersion.js'
-import { fetchFastCatchJds, enqueueFullBackgroundBucket } from '../../../jobs/marketJd/marketJdJobs.js'
+import { fetchFastCatchJds, enqueueFullBackgroundBucket, fetchBucketJdsStreaming, saveUpgradedMarketVersion } from '../../../jobs/marketJd/marketJdJobs.js'
+import { runBucketFill, JD_PIPELINE_CONFIG, withPurityWeights, planBucketFill } from '../../../jobs/marketJd/jdBucketPipeline.js'
 import { analyzeJdBatchWithGemini, analyzeAndAggregateJdCorpus, pruneJdText, deduplicateJds } from './llmJdSkillAnalyzer.js'
 import { CONTROLLED_ROLES, resolveMarketBucket, normalizeRoleTaxonomy, mapYearsToBucket, parseBucketKey, formatSpecializationLabel } from './marketBucketResolver.js'
 import { rebalanceMarketProfileSkills } from './marketProfileBuilder.js'
@@ -43,119 +44,92 @@ export async function triggerFastCatchForBucket(bucketKey, options = {}) {
 
   const fastCatchPromise = (async () => {
     try {
-      console.log(`[MarketJdRetriever] Triggering Fast-Catch (target: ${targetCount} JDs, timeout: ${timeoutMs}ms) for ${bucketKey}...`)
+      console.log(`[MarketJdRetriever] Bucket fill: ek scrape ${JD_PIPELINE_CONFIG.scrapeRequestCount} JD streaming, batch ${JD_PIPELINE_CONFIG.analysisBatchSize} analysis queue, saari free primary, paid sirf fallback — ${bucketKey}`)
       const { roleKey, domainSlug, experienceBucket: expBucket } = parseBucketKey(bucketKey)
       const roleDef = Array.isArray(CONTROLLED_ROLES) ? CONTROLLED_ROLES.find((r) => r.roleKey === roleKey) : null
       const roleClean = options.roleName || roleDef?.roleName || roleKey.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
       const resolvedSpec = options.specialization || (domainSlug !== 'general' ? formatSpecializationLabel(domainSlug) : 'general')
 
-      const fastJds = await fetchFastCatchJds({
-        role: roleClean,
+      // Aggregation har batch ke baad analysed-so-far par — matching jitni
+      // analyse hui utni use karegi (35 minimum, zyada taiyaar to zyada).
+      let lastAnalysis = null
+      const aggregate = async (jobs) => {
+        const { fallbackCorpusExtraction } = await import('./llmJdSkillAnalyzer.js')
+        return fallbackCorpusExtraction(jobs, roleClean)
+      }
+      // User ke saamne hai: probe BILKUL nahi, seedha 100 wali call.
+      // Purity ka khel matching ke wazan mein hoga.
+      const fillPlan = planBucketFill({ mode: 'user_facing' })
+      const specKeywords = /full[- ]?stack/i.test(resolvedSpec)
+        ? ['react', 'spring', 'java', 'full stack']
+        : String(resolvedSpec).toLowerCase().split(/[^a-z0-9+#.]+/).filter((w) => w.length > 2 && w !== 'general')
+      const fill = await runBucketFill({
         bucketKey,
-        targetCount,
-        timeoutMs,
-        specialization: resolvedSpec,
-        mockJds: options.mockJds || null,
+        scrapeStream: async (onItems) => {
+          // fetchBucketJdsStreaming onJds ko valid JD deta hai; pipeline ko
+          // cumulative valid list hi chahiye, prepareJds identity rahega.
+          const valid = await fetchBucketJdsStreaming({
+            role: roleClean, bucketKey, specialization: resolvedSpec,
+            mockJds: options.mockJds || null,
+            onJds: (validJds) => onItems(validJds),
+          })
+          return valid
+        },
+        prepareJds: (jds) => withPurityWeights(deduplicateJds(jds || []), specKeywords),
+        // Free primary hamesha; paid GPT-OSS sirf free chain fail par
+        // fallback (Aditya 27 Dec 2026 IST 00:45), visible/logged pipeline mein.
+        analyzeFreeBatch: async (batch) => {
+          const r = await analyzeJdBatchWithGemini(roleClean, batch, { experienceBucket: expBucket, allowPaidFallback: false })
+          lastAnalysis = r
+          return r
+        },
+        // Free-only rule (Point 9): paid fallback default band hai;
+        // pipeline config opt-in ke bina is fn ko bulayegi hi nahi, aur
+        // bulaye bhi to allowPaidFallback explicit true ke bina analyzer
+        // paid nahi chalayega (stop + flag).
+        analyzePaidFallbackBatch: async (batch) => {
+          const r = await analyzeJdBatchWithGemini(roleClean, batch, { experienceBucket: expBucket, paidFallbackOnly: true, allowPaidFallback: JD_PIPELINE_CONFIG.paidFallbackEnabled === true })
+          lastAnalysis = r
+          return r
+        },
+        onAnalysed: () => {},
       })
 
-      const uniqueFastJds = filterJdsByDomainRelevance(deduplicateJds(fastJds), roleKey, resolvedSpec)
-
-      if (Array.isArray(uniqueFastJds) && uniqueFastJds.length >= MIN_SAMPLE_THRESHOLD) {
-        console.log(`[MarketJdJobs] Bucket verification passed (sampleSize >= ${MIN_SAMPLE_THRESHOLD}). Activating version...`)
-        console.log(`[MarketJdRetriever] Fast-Catch captured ${uniqueFastJds.length} real JDs. Analyzing dynamically via Gemini Flash...`)
-        const analysis = await analyzeJdBatchWithGemini(roleClean, uniqueFastJds, { experienceBucket: expBucket })
-        const rawDiscovered = analysis.discoveredSkills || analysis.marketSkills || []
-        const effectiveSample = analysis.sampleSize || uniqueFastJds.length
-        const discoveredSkills = rebalanceMarketProfileSkills(rawDiscovered, effectiveSample)
-
+      const uniqueFastJds = fill.analysedJobs
+      if (uniqueFastJds.length >= MIN_SAMPLE_THRESHOLD) {
+        const analysis = await aggregate(uniqueFastJds)
+        const discoveredSkills = rebalanceMarketProfileSkills(analysis.marketSkills || [], uniqueFastJds.length)
         const fastMarketProfile = {
           bucketKey,
-          sampleSize: analysis.sampleSize || uniqueFastJds.length,
+          sampleSize: uniqueFastJds.length, // matching analysed count par
           skills: discoveredSkills,
           responsibilities: analysis.responsibilities || [],
           senioritySignals: analysis.senioritySignals || [],
           createdAt: new Date(),
         }
-
         let stagedVersion = 1
         try {
-          const bucketDoc = await JobMarketBucket.findOne({ bucketKey })
-          stagedVersion = (bucketDoc?.activeVersion || 0) + 1
-
-          await JobMarketVersion.create({
-            bucketKey,
-            version: stagedVersion,
-            jobs: uniqueFastJds.map((j, idx) => {
-              const jdText = pruneJdText(j.description || j.text || '')
-              return {
-                title: typeof j.title === 'string' && j.title.trim() ? j.title.trim() : (j.title?.name || roleClean || 'Job Opening'),
-                company: typeof j.company === 'string' && j.company.trim() ? j.company.trim() : (j.company?.name || 'Enterprise Employer'),
-                location: typeof j.location === 'string' && j.location.trim() ? j.location.trim() : (j.location?.name || 'United States'),
-                description: jdText,
-                source: 'apify_fast_catch',
-                sourceUrl: j.url || null,
-                fingerprint: `${bucketKey}_fc_${stagedVersion}_${idx}_${Date.now()}`,
-              }
-            }),
-            marketProfile: fastMarketProfile,
-            metadata: {
-              source: 'apify_live_batch_35',
-              targetCount: uniqueFastJds.length,
-            },
-            validationSummary: {
-              isValid: true,
-              checkedAt: new Date(),
-              jobCount: uniqueFastJds.length,
-            },
-            isArchived: false,
-          })
-
-          const { roleKey: bRoleKey, experienceBucket: bExpBucket } = parseBucketKey(bucketKey)
-          await JobMarketBucket.findOneAndUpdate(
-            { bucketKey },
-            {
-              $set: {
-                bucketKey,
-                roleKey: bRoleKey || roleKey,
-                experienceBucket: bExpBucket || expBucket,
-                roleName: roleClean,
-                specialization: resolvedSpec,
-                activeVersion: stagedVersion,
-                jobCount: uniqueFastJds.length,
-                status: 'healthy',
-                needsFullEnrichment: true,
-                lastSuccessfulRefreshAt: new Date(),
-              },
-            },
-            { upsert: true }
-          )
-          console.log(`[MarketJdRetriever] Fast-Catch version v${stagedVersion} persisted to MongoDB for ${bucketKey}.`)
+          stagedVersion = await saveUpgradedMarketVersion(bucketKey, uniqueFastJds, {
+            discoveredSkills, analyzedJobs: uniqueFastJds,
+            sampleSize: uniqueFastJds.length, totalAnalyzed: uniqueFastJds.length,
+            responsibilities: analysis.responsibilities || [],
+            senioritySignals: analysis.senioritySignals || [],
+          }, { source: 'jd_bucket_pipeline_100_streaming', scrapedCount: fill.scrapedCount, backgroundComplete: fill.backgroundComplete })
         } catch (persistErr) {
-          console.warn(`[MarketJdRetriever] Failed to persist Fast-Catch version: ${persistErr.message}`)
+          console.warn(`[MarketJdRetriever] Failed to persist bucket fill: ${persistErr.message}`)
         }
-
-        // Enqueue background 50-JD enrichment on success
-        if (options.autoRefresh !== false) {
-          console.log(`[MarketJdJobs] Background refresh queued for 50-JD enrichment.`)
-          enqueueFullBackgroundBucket(bucketKey).catch(() => {})
-        }
-
+        // Doosra scrape kabhi nahi — background isi scrape ki baaki JD thi.
         return {
-          status: 'healthy',
-          bucketKey,
-          version: stagedVersion,
-          sampleSize: uniqueFastJds.length,
-          marketProfile: fastMarketProfile,
-        }
-      } else {
-        console.warn(`[MarketJdRetriever] Fast-Catch scrape returned insufficient sample (${uniqueFastJds?.length || 0} < ${MIN_SAMPLE_THRESHOLD}) for ${bucketKey}.`)
-        return {
-          status: 'unavailable',
-          bucketKey,
-          sampleSize: uniqueFastJds?.length || 0,
-          marketProfile: null,
+          status: 'healthy', bucketKey, version: stagedVersion,
+          sampleSize: uniqueFastJds.length, marketProfile: fastMarketProfile,
+          backgroundComplete: fill.backgroundComplete, backgroundError: fill.backgroundError,
+          freeFailureCount: fill.freeFailureCount || 0, adminFlags: fill.adminFlags || [],
         }
       }
+      console.warn(`[MarketJdRetriever] Bucket fill insufficient sample (${uniqueFastJds.length} < ${MIN_SAMPLE_THRESHOLD}) for ${bucketKey}.`)
+      return { status: 'unavailable', bucketKey, sampleSize: uniqueFastJds.length, marketProfile: null,
+        freeFailureCount: fill.freeFailureCount || 0, adminFlags: fill.adminFlags || [],
+        backgroundError: fill.backgroundError }
     } catch (err) {
       console.warn(`[MarketJdRetriever] Fast-Catch error for ${bucketKey}:`, err.message)
       return {
@@ -236,8 +210,9 @@ export async function ensurePriorityMarketBucket({
     }
   } catch (_dbErr) {}
 
-  // 4. If bucket already has >= 8 JDs, return immediately
-  if (sampleSize >= MIN_SAMPLE_THRESHOLD) {
+  // 4. Bucket mein >= 35 analysed JD hai to taiyaar; thin (<35) hai to
+  // upload par hi scraper turant chalega (question time mein parallel).
+  if (sampleSize >= JD_PIPELINE_CONFIG.thinThreshold) {
     return {
       ready: true,
       started: false,
@@ -248,7 +223,7 @@ export async function ensurePriorityMarketBucket({
   }
 
   // 4a. If domain-scoped bucket (< 8 JDs), warm it in background and fall back to baseBucketKey (role::yoe) if populated
-  if (domainSlug !== 'general' && baseBucketKey && baseBucketKey !== bucketKey) {
+  if (baseBucketKey && baseBucketKey !== bucketKey) { // domain ya specialization bucket: warm karo, base fallback do
     triggerFastCatchForBucket(bucketKey, {
       targetCount: 35,
       timeoutMs: 50000,
@@ -297,7 +272,7 @@ export async function ensurePriorityMarketBucket({
   }
 
   // 5. If under-sampled (<8 JDs), immediately start or join Priority Fast-Sprint (25-35 JDs)
-  console.log(`[FastCatch] priority sprint started: Bucket "${bucketKey}" for role "${cleanRole}" has ${sampleSize} JDs (< 8). Starting Priority Fast-Sprint (35 JDs)...`)
+  console.log(`[FastCatch] priority sprint started: Bucket "${bucketKey}" for role "${cleanRole}" has ${sampleSize} analysed JDs (< ${JD_PIPELINE_CONFIG.thinThreshold}). Starting bucket fill (ek scrape 100, batch 10 queue)...`)
 
   const sprintPromise = triggerFastCatchForBucket(bucketKey, {
     targetCount: 35,

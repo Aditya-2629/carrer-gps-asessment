@@ -109,3 +109,45 @@ export const NEAR_MISS_KEYWORD_CONTRACT = {
   bulletId: 'exp_001_b01', // string | null
   reason: 'ATS scanner matches exact synonym required by target job description',
 }
+
+/**
+ * Canonical resume section fields. Every section present in the input must
+ * survive parse -> canonical -> rewrite -> DOCX; dropping one is a bug
+ * (see ResumeNormalizer.checkSectionPreservation).
+ */
+export const CANONICAL_SECTION_FIELDS = [
+  'summary',
+  'experience',
+  'projects',
+  'education',
+  'skills',
+  'certifications',
+  'achievements',
+  'languages',
+  'links',
+]
+
+/**
+ * Rewrite bullet contract (fullResumeRewrite / bulletAudit).
+ * addedMetrics are SUGGESTED, unverified numbers: metricStatus stays
+ * 'suggested_unverified'; declared+flagged they enter the DOCX by
+ * default with prep-doc disclosure (no confirm gate); Aditya verifies
+ * them with the candidate on the call (no candidate-facing
+ * confirmation screen / direct download). Undeclared metrics,
+ * senseless woven skills and unconfirmed isNewAdded bullets must not
+ * enter a send-ready DOCX (backend gate in downloadAtsResumeDocx +
+ * buildAtsTailoredDocx). Rewrite quality gate + adminFlags live on
+ * report.resume_agent.rewriteQualityGate / rewriteAdminFlags.
+ */
+export const REWRITE_BULLET_CONTRACT = {
+  bulletId: 'experience_0_b0',
+  original: 'Verbatim original bullet (empty for isNewAdded)',
+  rewritten: 'Rewritten bullet text',
+  isNewAdded: false, // true = newly created bullet, flagged, DOCX-excluded until confirmed
+  addedMetrics: [], // suggested metrics woven in, e.g. ["~20% faster"]
+  addedKeywords: [], // skills woven in where they naturally fit the work
+  metricStatus: 'none', // 'none' | 'suggested_unverified' | 'confirmed'
+  needsMetricConfirmation: false,
+  needsConfirmation: false, // true for isNewAdded (confirm gate) or suggested addedMetrics (disclosed, default-allow)
+  focusNote: 'What changed and why',
+}
