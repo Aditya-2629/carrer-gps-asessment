@@ -111,6 +111,7 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
             error: null,
             data: result,
           })
+          showToast('Resume uploaded successfully.', 'success')
 
           const isCustomLocked = Boolean(useAppStore.getState().customTargetRoleLocked)
           const detectedLinkedin = normalizeLinkedInUrl(
