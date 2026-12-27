@@ -43,15 +43,12 @@ const FILES = {
   trophy: 'trophy-lift',
 }
 
-// Blazer colour correction (27 Dec): kuch clips mein blazer navy/black dikhta
-// hai, kuch mein Crafture green. Navy wale moods par hue-shift se blazer
-// green range mein aata hai; green walon par sirf halka lift taaki rang
-// bigde nahi. Poster + video dono par same filter — kabhi mismatch nahi.
-const NAVY_BLAZER_MOODS = new Set(['chart', 'facepalm', 'laptop', 'roadmap', 'thumbsup', 'trophy'])
-const blazerFilter = (mood) =>
-  NAVY_BLAZER_MOODS.has(mood)
-    ? 'hue-rotate(-38deg) brightness(1.32) saturate(1.65)'
-    : 'brightness(1.12) saturate(1.28)'
+// Blazer colour (27 Dec): navy/black blazer wale 6 clips (chart, facepalm,
+// laptop, roadmap, thumbsup, trophy) ke frames mein selective recolor se
+// Crafture green baked hai — CSS hue filter kaafi nahi tha (blazer dark hi
+// raha, props ke rang bigad gaye). Ab sab par sirf halka lift, poster +
+// video dono par same — kabhi mismatch nahi.
+const blazerFilter = () => 'brightness(1.08) saturate(1.18)'
 
 const LOADERS = {
   'wave-hello': () => import('./mascot-data/wave-hello'),
