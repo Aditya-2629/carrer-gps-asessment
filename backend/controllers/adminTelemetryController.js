@@ -11,7 +11,7 @@ import FindingFeedback from '../models/FindingFeedback.js'
 import { apifyKeyPool, geminiKeyPool } from '../utils/smartKeyPool.js'
 import { purgeAllKeyCooldowns } from '../ai/gateway/roundRobinKeyManager.js'
 import { DEFAULT_PRICING, getEffectiveUsdToInrRate } from '../utils/costTracker.js'
-import { adminCacheGet, adminCacheSet } from '../utils/adminCache.js'
+import { adminCacheGet, adminCacheGetStale, adminCacheSet } from '../utils/adminCache.js'
 import { dropOffStepLabel, fetchTrueGhosts } from '../services/ghostLeads.js'
 
 /**
@@ -357,16 +357,58 @@ export async function getLlmCallsAndQuotas(req, res) {
       }
     })
 
-    const byModelAgg = await LlmCallLog.aggregate([
-      {
-        $group: {
-          _id: { model: '$model', provider: '$provider' },
-          costUsd: { $sum: { $ifNull: ['$costUsd', 0] } },
-          calls: { $sum: 1 },
-          tokens: { $sum: { $ifNull: ['$totalTokens', 0] } },
+    // Parallel + bounded (27 Dec 2026 502): these three full-collection
+    // aggregations ran sequentially after 3 earlier queries; on a cold /
+    // 0.1-CPU instance the admin proxy timed out first. maxTimeMS caps
+    // each so a slow Mongo can never hang the endpoint.
+    const [byModelAgg, bucketAggList, candidateCountAgg] = await Promise.all([
+      LlmCallLog.aggregate([
+        {
+          $group: {
+            _id: { model: '$model', provider: '$provider' },
+            costUsd: { $sum: { $ifNull: ['$costUsd', 0] } },
+            calls: { $sum: 1 },
+            tokens: { $sum: { $ifNull: ['$totalTokens', 0] } },
+          },
         },
-      },
-      { $sort: { costUsd: -1 } },
+        { $sort: { costUsd: -1 } },
+      ]).option({ maxTimeMS: 8000 }),
+      LlmCallLog.aggregate([
+        {
+          $group: {
+            _id: null,
+            totalUsd: { $sum: { $ifNull: ['$costUsd', 0] } },
+            candidateUsd: {
+              $sum: {
+                $cond: [
+                  {
+                    $and: [
+                      { $ne: ['$provider', 'apify'] },
+                      { $ne: ['$stage', 'MARKET_JD_DYNAMIC_ANALYSIS'] },
+                    ],
+                  },
+                  { $ifNull: ['$costUsd', 0] },
+                  0,
+                ],
+              },
+            },
+            marketUsd: {
+              $sum: {
+                $cond: [
+                  { $eq: ['$stage', 'MARKET_JD_DYNAMIC_ANALYSIS'] },
+                  { $ifNull: ['$costUsd', 0] },
+                  0,
+                ],
+              },
+            },
+          },
+        },
+      ]).option({ maxTimeMS: 8000 }),
+      LlmCallLog.distinct('userId', {
+        userId: { $ne: null },
+        provider: { $ne: 'apify' },
+        stage: { $ne: 'MARKET_JD_DYNAMIC_ANALYSIS' },
+      }).maxTimeMS(8000),
     ])
     const byModel = byModelAgg.map((m) => ({
       model: m._id?.model || 'unknown',
@@ -376,45 +418,9 @@ export async function getLlmCallsAndQuotas(req, res) {
       calls: m.calls || 0,
       tokens: m.tokens || 0,
     }))
-
-    const [bucketAgg] = await LlmCallLog.aggregate([
-      {
-        $group: {
-          _id: null,
-          totalUsd: { $sum: { $ifNull: ['$costUsd', 0] } },
-          candidateUsd: {
-            $sum: {
-              $cond: [
-                {
-                  $and: [
-                    { $ne: ['$provider', 'apify'] },
-                    { $ne: ['$stage', 'MARKET_JD_DYNAMIC_ANALYSIS'] },
-                  ],
-                },
-                { $ifNull: ['$costUsd', 0] },
-                0,
-              ],
-            },
-          },
-          marketUsd: {
-            $sum: {
-              $cond: [
-                { $eq: ['$stage', 'MARKET_JD_DYNAMIC_ANALYSIS'] },
-                { $ifNull: ['$costUsd', 0] },
-                0,
-              ],
-            },
-          },
-        },
-      },
-    ])
+    const [bucketAgg] = bucketAggList
     const aggCandidateUsd = Number((bucketAgg?.candidateUsd || candidateReportCostUsd).toFixed(5))
     const aggMarketUsd = Number((bucketAgg?.marketUsd || marketScrapeCostUsd).toFixed(5))
-    const candidateCountAgg = await LlmCallLog.distinct('userId', {
-      userId: { $ne: null },
-      provider: { $ne: 'apify' },
-      stage: { $ne: 'MARKET_JD_DYNAMIC_ANALYSIS' },
-    })
     const avgCandidateCostUsd = candidateCountAgg.length > 0
       ? Number((aggCandidateUsd / candidateCountAgg.length).toFixed(5))
       : 0
@@ -483,6 +489,8 @@ export async function getLlmCallsAndQuotas(req, res) {
     }))
   } catch (err) {
     console.error('[AdminTelemetryController] getLlmCallsAndQuotas error:', err)
+    const stale = adminCacheGetStale('llm-quotas')
+    if (stale) return res.status(200).json({ ...stale, stale: true })
     return res.status(500).json({ success: false, message: err.message })
   }
 }

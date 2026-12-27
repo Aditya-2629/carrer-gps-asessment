@@ -37,6 +37,27 @@ dotenv.config()
 const app = express()
 const PORT = process.env.PORT || 5000
 
+// Watchdog heartbeat (supervisor.js): if the event loop spins, this
+// interval stops firing and the supervisor restarts the worker.
+if (typeof process.send === 'function') {
+  setInterval(() => { try { process.send({ type: 'heartbeat' }) } catch {} }, 5000).unref?.()
+  try { process.send({ type: 'heartbeat' }) } catch {}
+}
+
+// Listen-first readiness (27 Dec 2026 freeze/502): the port opens before
+// Mongo connects, so a cold start answers /health/live immediately and
+// API calls get a fast honest 503 (retry in seconds) instead of hanging
+// until the admin proxy returns 502. Set true once Mongo is connected.
+let dbReady = false
+app.use((req, res, next) => {
+  if (dbReady || req.path.startsWith('/health')) return next()
+  return res.status(503).json({
+    success: false,
+    message: 'Server is starting. Please retry in a few seconds.',
+    retryAfterSeconds: 5,
+  })
+})
+
 // Trust reverse proxy for accurate req.ip on Render
 app.set('trust proxy', 1)
 
@@ -448,6 +469,21 @@ app.use((err, req, res, next) => {
 
 // Database Connection & Server Startup
 const startServer = async () => {
+  // Open the port FIRST (cold-start fix above): Render marks the service
+  // live and /health/live answers while Mongo is still connecting.
+  const server = app.listen(PORT, () => {
+    console.log(`Server is currently listening on port ${PORT}`)
+  })
+  server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(`\n[Server Error] Port ${PORT} is already in use by another process.`)
+      console.error(`To release port ${PORT} on Windows PowerShell, run:`)
+      console.error(`  Get-Process -Id (Get-NetTCPConnection -LocalPort ${PORT}).OwningProcess | Stop-Process -Force\n`)
+    } else {
+      console.error('[Server Error]', err)
+    }
+    process.exit(1)
+  })
   try {
     const mongoUri = process.env.MONGO_URI || 'mongodb://localhost:27017/career-gps'
     // Explicit pool (utils/mongoPool.js): default maxPoolSize 100/instance
@@ -457,6 +493,7 @@ const startServer = async () => {
     // if it still does not connect, exit(1) — the host (Render/systemd/supervisor)
     // will restart the process.
     await connectWithRetry(() => mongoose.connect(mongoUri, mongoConnectOptions()))
+    dbReady = true
     console.log('Successfully connected to MongoDB database.')
 
     // Write the error events buffered during DB-down now. At runtime, if the
@@ -467,12 +504,12 @@ const startServer = async () => {
     const dbReconnect = createDbReconnectManager({
       connect: () => mongoose.connect(mongoUri, mongoConnectOptions()),
     })
-    mongoose.connection.on('disconnected', () => dbReconnect.onDisconnected())
+    mongoose.connection.on('disconnected', () => { dbReady = false; dbReconnect.onDisconnected() })
     mongoose.connection.on('error', (err) => {
       void recordError({ step: 'database', code: 'DB_RUNTIME_ERROR', message: err?.message || String(err) })
     })
-    mongoose.connection.on('connected', () => dbReconnect.onConnected())
-    mongoose.connection.on('reconnected', () => dbReconnect.onConnected())
+    mongoose.connection.on('connected', () => { dbReady = true; dbReconnect.onConnected() })
+    mongoose.connection.on('reconnected', () => { dbReady = true; dbReconnect.onConnected() })
     // Self-check: every minute health + problem record/resolve +
     // cleanup of stuck orphan jobs.
     startHealthSelfCheck()
@@ -490,21 +527,6 @@ const startServer = async () => {
     }
 
     initMarketAutoScheduler()
-
-    const server = app.listen(PORT, () => {
-      console.log(`Server is currently listening on port ${PORT}`)
-    })
-
-    server.on('error', (err) => {
-      if (err.code === 'EADDRINUSE') {
-        console.error(`\n[Server Error] Port ${PORT} is already in use by another process.`)
-        console.error(`To release port ${PORT} on Windows PowerShell, run:`)
-        console.error(`  Get-Process -Id (Get-NetTCPConnection -LocalPort ${PORT}).OwningProcess | Stop-Process -Force\n`)
-      } else {
-        console.error('[Server Error]', err)
-      }
-      process.exit(1)
-    })
 
     // Graceful Shutdown on SIGTERM (Render/Kubernetes) and SIGINT (Ctrl+C)
     const shutdown = async (signal) => {

@@ -24,11 +24,16 @@ export function adminCacheGet(key, ttlMs = ADMIN_CACHE_TTL_MS) {
   if (!adminCacheEnabled()) return null
   const hit = store.get(key)
   if (!hit) return null
-  if (Date.now() - hit.at > ttlMs) {
-    store.delete(key)
-    return null
-  }
+  // Expired = miss, but keep the payload for adminCacheGetStale fallback.
+  if (Date.now() - hit.at > ttlMs) return null
   return hit.payload
+}
+
+/** Last payload even if expired — serve stale instead of a 500/502 when
+ *  Mongo hiccups (27 Dec 2026 admin Overview zeros). Null if never set. */
+export function adminCacheGetStale(key) {
+  if (!adminCacheEnabled()) return null
+  return store.get(key)?.payload ?? null
 }
 
 export function adminCacheSet(key, payload) {
