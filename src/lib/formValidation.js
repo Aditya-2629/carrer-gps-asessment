@@ -13,17 +13,18 @@ export const VISA_OPTIONS = [
 
 // Applications: a range band + 'Not sure' instead of an exact number.
 // If a band is picked, the numeric midpoint goes only with the estimate flag.
-// Ranges set by Aditya (27 Dec 2026): 0, then directly 100–200 up to
-// more than 2000. Midpoint is only an estimate for funnel maths/phase;
-// the band id rides along so diagnosis quotes the range, not a count.
+// Numbers from the old pipeline (rollback commit 6c5c334, FunnelGridInput
+// presets [500, 1000, 2000, 4000, 6000], step 100) — restored 27 Dec 2026
+// on Aditya's say-so so phase/funnel maths stays on the old scale.
+// 0 and Not sure kept (no fake default of 1000 like the old form).
+// Picked value is an estimate for funnel maths/phase, flagged as such.
 export const APPLICATION_BANDS = [
   { id: '0', label: '0 — I have not started applying yet', midpoint: 0 },
-  { id: '100-200', label: '100–200', midpoint: 150 },
-  { id: '200-500', label: '200–500', midpoint: 350 },
-  { id: '500-800', label: '500–800', midpoint: 650 },
-  { id: '800-1300', label: '800–1300', midpoint: 1050 },
-  { id: '1300-2000', label: '1300–2000', midpoint: 1650 },
-  { id: '2000+', label: 'More than 2000', midpoint: 2500 },
+  { id: '500', label: 'About 500', midpoint: 500 },
+  { id: '1000', label: 'About 1,000', midpoint: 1000 },
+  { id: '2000', label: 'About 2,000', midpoint: 2000 },
+  { id: '4000', label: 'About 4,000', midpoint: 4000 },
+  { id: '6000', label: 'About 6,000', midpoint: 6000 },
   { id: 'not_sure', label: 'I do not remember exactly / Not sure', midpoint: null },
 ]
 

@@ -158,7 +158,7 @@ export function parseBand(v) {
     if (!(max > min)) return null
     return { min, max, label: `${min}–${max}` }
   }
-  // Open-ended band id, e.g. "2000+" (more than 2000 applications).
+  // Open-ended band id, e.g. "6000+" (more than 6000 applications).
   const open = String(raw).trim().match(/^(\d+)\s*\+$/)
   if (open) {
     const min = Number(open[1])
@@ -361,7 +361,7 @@ export function buildCauseDossier(input = {}) {
   if (rawFunnel.applications90d >= 50 && rawFunnel.recruiterScreens90d === rawFunnel.applications90d) {
     sanityIssues.push(`every application reportedly reached a recruiter screen (${rawFunnel.recruiterScreens90d} of ${rawFunnel.applications90d}), which does not line up with a screening-stage leak`)
   }
-  if (rawFunnel.applications90d != null && rawFunnel.applications90d > 5000) {
+  if (rawFunnel.applications90d != null && rawFunnel.applications90d > 6000) {
     sanityIssues.push(`application volume ${rawFunnel.applications90d} in 90 days is implausibly high and likely a form error`)
   }
   funnel.sanity = {
