@@ -1,32 +1,79 @@
 import React, { useEffect } from 'react'
-import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react'
+import { Check, AlertCircle, AlertTriangle, Info, X } from 'lucide-react'
 import useAppStore from '../../store/useAppStore'
 
+// Crafture toast: clean white card, Crafture green accent, dark readable text.
+// Positioned top-center so it never covers the Next button, mascot or Feedback.
 const TYPE_CONFIGS = {
   success: {
-    icon: CheckCircle2,
-    iconColor: 'text-emerald-500',
-    borderColor: 'border-emerald-500/30',
-    bgColor: 'bg-slate-900/95 text-white',
+    icon: Check,
+    iconBg: '#15803D',
+    borderColor: 'rgba(21, 128, 61, 0.35)',
+    accentColor: '#15803D',
   },
   error: {
     icon: AlertCircle,
-    iconColor: 'text-rose-500',
-    borderColor: 'border-rose-500/30',
-    bgColor: 'bg-slate-900/95 text-white',
+    iconBg: '#DC2626',
+    borderColor: 'rgba(220, 38, 38, 0.35)',
+    accentColor: '#DC2626',
   },
   warning: {
     icon: AlertTriangle,
-    iconColor: 'text-amber-500',
-    borderColor: 'border-amber-500/30',
-    bgColor: 'bg-slate-900/95 text-white',
+    iconBg: '#D97706',
+    borderColor: 'rgba(217, 119, 6, 0.35)',
+    accentColor: '#D97706',
   },
   info: {
     icon: Info,
-    iconColor: 'text-emerald-400',
-    borderColor: 'border-emerald-500/30',
-    bgColor: 'bg-slate-900/95 text-white',
+    iconBg: '#15803D',
+    borderColor: 'rgba(21, 128, 61, 0.35)',
+    accentColor: '#15803D',
   },
+}
+
+function ToastCard({ message, type = 'success', onClose, dataToast }) {
+  const config = TYPE_CONFIGS[type] || TYPE_CONFIGS.info
+  const IconComponent = config.icon
+  const lines = String(message || '').replace(/^✓\s*/, '').split('\n').filter(Boolean)
+
+  return (
+    <div
+      role="alert"
+      aria-live="assertive"
+      data-toast={dataToast}
+      className="fixed top-3 left-3 right-3 sm:top-5 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[min(26rem,calc(100vw-2rem))] z-[9999] flex items-start gap-3 rounded-2xl bg-white px-4 py-3.5 shadow-[0_16px_40px_-12px_rgba(21,128,61,0.35)] border transition-all animate-in fade-in slide-in-from-top-4 duration-200"
+      style={{ borderColor: config.borderColor, borderLeft: `4px solid ${config.accentColor}` }}
+    >
+      <span
+        className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white"
+        style={{ backgroundColor: config.iconBg }}
+      >
+        <IconComponent className="h-3.5 w-3.5" strokeWidth={3} />
+      </span>
+      <span className="flex-1 min-w-0">
+        {lines.map((line, i) => (
+          <span
+            key={i}
+            className={
+              i === 0
+                ? 'block text-[13px] font-semibold leading-snug text-slate-900'
+                : 'mt-0.5 block text-xs font-medium leading-snug text-slate-600'
+            }
+          >
+            {line}
+          </span>
+        ))}
+      </span>
+      <button
+        type="button"
+        onClick={onClose}
+        className="ml-1 shrink-0 rounded-full p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+        aria-label="Close notification"
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  )
 }
 
 export function GlobalToast() {
@@ -43,33 +90,7 @@ export function GlobalToast() {
 
   if (!toast) return null
 
-  const config = TYPE_CONFIGS[toast.type] || TYPE_CONFIGS.info
-  const IconComponent = config.icon
-
-  return (
-    <div
-      role="alert"
-      aria-live="assertive"
-      data-toast="global"
-      className="fixed top-3 left-3 right-3 sm:top-6 sm:left-auto sm:right-6 sm:max-w-md z-[9999] flex items-center gap-3 rounded-xl px-4 py-3 shadow-2xl backdrop-blur-md border transition-all animate-in fade-in slide-in-from-top-4 duration-200"
-      style={{
-        backgroundColor: 'rgba(15, 23, 42, 0.96)',
-        color: '#F8FAFC',
-        borderColor: toast.type === 'error' ? 'rgba(244, 63, 94, 0.4)' : toast.type === 'success' ? 'rgba(34, 197, 94, 0.4)' : toast.type === 'warning' ? 'rgba(245, 158, 11, 0.4)' : 'rgba(99, 102, 241, 0.4)',
-      }}
-    >
-      <IconComponent className={`h-4 w-4 shrink-0 ${config.iconColor}`} />
-      <span className="text-xs font-medium tracking-wide flex-1 leading-snug whitespace-pre-line">{toast.message}</span>
-      <button
-        type="button"
-        onClick={clearToast}
-        className="ml-2 text-slate-400 hover:text-white transition-colors cursor-pointer p-0.5 rounded"
-        aria-label="Close notification"
-      >
-        <X className="h-3.5 w-3.5" />
-      </button>
-    </div>
-  )
+  return <ToastCard message={toast.message} type={toast.type} onClose={clearToast} dataToast="global" />
 }
 
 export default function Toast({ message, onClose, type = 'success' }) {
@@ -81,26 +102,5 @@ export default function Toast({ message, onClose, type = 'success' }) {
 
   if (!message) return null
 
-  const config = TYPE_CONFIGS[type] || TYPE_CONFIGS.success
-  const IconComponent = config.icon
-
-  return (
-    <div
-      role="alert"
-      aria-live="assertive"
-      data-toast="local"
-      className="fixed top-20 left-3 right-3 sm:top-24 sm:left-auto sm:right-6 sm:max-w-md z-[9998] flex items-center gap-2.5 rounded-xl bg-gray-900 text-white px-4 py-3 shadow-2xl border border-gray-700/60 transition-all animate-in fade-in slide-in-from-top-3 duration-200"
-    >
-      <IconComponent className={`h-4 w-4 shrink-0 ${config.iconColor}`} />
-      <span className="text-xs font-semibold tracking-wide">{message}</span>
-      <button
-        type="button"
-        onClick={onClose}
-        className="ml-2 text-gray-400 hover:text-white transition-colors cursor-pointer"
-        aria-label="Close notification"
-      >
-        <X className="h-3.5 w-3.5" />
-      </button>
-    </div>
-  )
+  return <ToastCard message={message} type={type} onClose={onClose} dataToast="local" />
 }
