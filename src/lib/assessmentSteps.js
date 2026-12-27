@@ -46,7 +46,7 @@ export const EXPERIENCE = {
     sceneTitle: 'Contact Coordinates',
     chapter: 'Basic Setup',
     kicker: 'INITIAL SETUP',
-    title: 'Your WhatsApp number (you can skip this)',
+    title: 'Your WhatsApp number',
     helper: 'We use this only to send your report and talk to you. We do not sell your number.',
     visual: 'phone-screen',
     icon: '📱',

@@ -270,7 +270,7 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
           setFormData(step.name, normalized)
           return true
         }
-        if (step.name !== 'linkedin') {
+        if (step.name !== 'linkedin' && step.name !== 'phone') {
           try {
             new URL(String(val))
             return true
@@ -469,11 +469,7 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
               <div className="flex flex-wrap items-center gap-2 mt-3">
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium bg-emerald-50 dark:bg-[#102419] text-[#15803D] dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-500/30 shadow-2xs">
                   <CheckCircle size={13} weight="fill" className="text-[#15803D] dark:text-emerald-400 shrink-0" />
-                  <span>We check 40+ things on your LinkedIn</span>
-                </span>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium bg-emerald-50 dark:bg-[#102419] text-[#15803D] dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-500/30 shadow-2xs">
-                  <CheckCircle size={13} weight="fill" className="text-[#15803D] dark:text-emerald-400 shrink-0" />
-                  <span>We check if your resume and LinkedIn say the same thing</span>
+                  <span>We check 40+ things on your LinkedIn and whether it matches your resume</span>
                 </span>
               </div>
             )}

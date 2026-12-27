@@ -36,7 +36,7 @@ const step = (kind, label, sublabel, options) => ({
   isFollowUp: true,
   followUpKind: kind,
   label,
-  sublabel: `${sublabel} You can skip this — your report will still be made.`,
+  sublabel,
   options: options.map((o) => ({ label: o, value: o })),
   chapter: 'What Is Slowing You Down',
   scene: 'phone-compass',

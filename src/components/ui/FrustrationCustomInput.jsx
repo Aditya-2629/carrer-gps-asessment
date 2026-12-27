@@ -66,7 +66,7 @@ export default function FrustrationCustomInput({ value, onChange, options = [], 
       {/* Optional Custom Note */}
       <div className="pt-2 border-t border-[var(--border-subtle)]">
         <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1.5">
-          Write your problem in your own words (you can skip this)
+          Write your problem in your own words
         </label>
         <p className="text-[11px] text-[var(--text-muted)] mb-1.5">Your report will answer what you write here. Write what really happens with you.</p>
         <textarea

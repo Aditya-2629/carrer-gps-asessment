@@ -59,7 +59,7 @@ export function GlobalToast() {
       }}
     >
       <IconComponent className={`h-4 w-4 shrink-0 ${config.iconColor}`} />
-      <span className="text-xs font-medium tracking-wide flex-1 leading-snug">{toast.message}</span>
+      <span className="text-xs font-medium tracking-wide flex-1 leading-snug whitespace-pre-line">{toast.message}</span>
       <button
         type="button"
         onClick={clearToast}
