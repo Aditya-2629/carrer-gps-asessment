@@ -17,6 +17,7 @@
 
 import mongoose from 'mongoose'
 import { llmGateway } from '../ai/gateway/llmGateway.js'
+import { providerRoutingForModel } from '../ai/gateway/gptOssProviderOrder.js'
 import User from '../models/User.js'
 import { buildRAGContext } from '../utils/ragEngine.js'
 import { costTracker } from '../utils/costTracker.js'
@@ -584,6 +585,11 @@ async function streamFromOpenRouter({ model = 'openai/gpt-oss-120b', messages, o
       temperature: 0.3,
       max_tokens: 800,
       stream: true,
+      // Paid GPT-OSS provider order (Crusoe bf16 pehle, fallback on);
+      // Gemini fallback attempt par null, routing untouched.
+      ...(providerRoutingForModel(model)
+        ? { provider: providerRoutingForModel(model) }
+        : {}),
     }),
     signal: AbortSignal.timeout(timeoutMs),
   })

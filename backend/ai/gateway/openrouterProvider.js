@@ -8,6 +8,7 @@
 import { aiConfig } from '../config/aiConfig.js'
 import { ProviderError, PROVIDER_ERROR_CODES } from './providerErrors.js'
 import { keyPools } from './roundRobinKeyManager.js'
+import { providerRoutingForModel } from './gptOssProviderOrder.js'
 
 export class OpenRouterProvider {
   constructor(config = {}) {
@@ -52,6 +53,14 @@ export class OpenRouterProvider {
       temperature,
       max_tokens: maxTokens,
       usage: { include: true },
+    }
+
+    // Paid GPT-OSS: quality+price provider order (Crusoe bf16 pehle),
+    // allow_fallbacks true - provider down ho to agla, candidate nahi rukega.
+    // Free/JD/Gemini lanes par null, routing untouched.
+    const providerRouting = providerRoutingForModel(targetModel)
+    if (providerRouting) {
+      payload.provider = providerRouting
     }
 
     if (reasoning) {
