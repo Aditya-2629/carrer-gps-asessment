@@ -72,7 +72,7 @@ export const INITIAL_SECTION_INSIGHTS = {
     chip: 'Executive Pulse',
     category: 'pulse',
     problem: 'Screening conversion lags behind top-decile candidate benchmarks.',
-    solution: 'Targeted bullet tuning and ATS alignment projected to lift callbacks by 2.4x.',
+    solution: 'Targeted bullet tuning and ATS alignment so recruiters see proof that matches the job.',
     thought: 'Career Health Telemetry calibrated. Reviewing 6 core hiring axes.',
     emotion: 'speaking',
     chatPrompt: 'Analyze my Executive Pulse and tell me why recruiters are dropping off at screening.',

@@ -1,20 +1,28 @@
+import { useState } from 'react'
 import { motion } from 'framer-motion'
+import { dedupeActions } from '../../lib/actionDedupe'
 import { FileText, LinkedinLogo, MagnifyingGlass, Code, UserCheck, Lightning, Target, Briefcase, ChatCircleText } from '@phosphor-icons/react'
 
-export default function MissionBoard({ data }) {
+export default function MissionBoard({ data, excludeTitles = [] }) {
+  const [showAll, setShowAll] = useState(false)
   const safeData = data || {}
   const xpLevel = safeData.xp_level || "Level 4: Career Explorer"
   const xpCurrent = Math.max(0, Number(safeData.xp_current || safeData.xpCurrent || 410))
   const xpGoal = 1000
   const xpPct = Math.min(Math.max((xpCurrent / xpGoal) * 100, 0), 100).toFixed(0)
   
-  const missions = Array.isArray(safeData.missions) && safeData.missions.length > 0 ? safeData.missions : [
-    { title: 'Rebuild Resume', xp: '+18 XP', impact: 'High Impact' },
-    { title: 'Optimize LinkedIn', xp: '+12 XP', impact: 'High Impact' },
-    { title: 'Fix ATS Issues', xp: '+15 XP', impact: 'High Impact' },
-    { title: 'Add 2 Projects', xp: '+10 XP', impact: 'Medium Impact' },
-    { title: '3 Mock Interviews', xp: '+15 XP', impact: 'High Impact' },
-  ]
+  // No invented missions: only real backend missions, minus Top-3 duplicates.
+  // Dedupe vs Top-3 AND within missions, incl. reworded duplicates.
+  const allMissions = dedupeActions(
+    Array.isArray(safeData.missions) ? safeData.missions : [],
+    excludeTitles,
+    (m) => (typeof m === 'string' ? m : m?.title),
+  )
+  // Initially collapsed: Top-3 + Day 1-3 are the visible plan (6 cards);
+  // Extra opens on demand instead of adding 3 more duplicate-feel cards.
+  const missions = showAll ? allMissions : []
+  const hiddenMissionCount = allMissions.length - missions.length
+  if (allMissions.length === 0) return null
 
   // Map keywords to Phosphor icons and colors
   const getIconConfig = (title) => {
@@ -42,19 +50,19 @@ export default function MissionBoard({ data }) {
       <div className="flex items-center justify-between">
         <div className="space-y-1.5">
           <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-[var(--surface-sunken)] text-xs font-mono text-[var(--text-muted)] border border-[var(--border-default)] shadow-2xs">
-            <span>High-ROI Mission Board</span>
+            <span>Later, not now</span>
           </div>
           <h2 className="text-2xl sm:text-3xl font-semibold text-[var(--text-primary)] tracking-tight" style={{ fontFamily: 'var(--font-head)' }}>
-            What Are My Top Strategic Priorities?
+            Extra things to do later
           </h2>
           <p className="text-sm sm:text-base text-[var(--text-muted)] font-medium">
-            Complete these high-ROI missions to unlock the <span className="text-[var(--emerald)] font-semibold">next career phase</span>.
+            Do these only after your top 3 things are done.
           </p>
         </div>
       </div>
 
       {/* Mission Action Cards Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3.5 pt-2">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-2">
         {missions.map((m, idx) => {
           const { icon: Icon, color, border } = getIconConfig(m.title)
           return (
@@ -73,47 +81,23 @@ export default function MissionBoard({ data }) {
               </h4>
 
               <div className="space-y-1 w-full pt-1.5 border-t border-[var(--border-default)] mt-auto">
-                <span className="text-sm font-semibold font-mono text-[var(--emerald)] tabular-nums block">{m.xp}</span>
-                <span className="text-xs text-[var(--text-muted)] block font-mono">{m.impact}</span>
+                                <span className="text-xs text-[var(--text-muted)] block font-mono">{m.impact}</span>
               </div>
             </motion.div>
           )
         })}
       </div>
 
-      {/* Gamified Level Progress Bar at Bottom */}
-      <div className="quiz-card p-6 border border-[var(--border-default)] bg-[var(--surface-sunken)] flex flex-col md:flex-row items-center justify-between gap-5 shadow-xs">
-        <div className="flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-xl bg-[var(--primary-light)] border border-[var(--primary)]/30 flex items-center justify-center text-[var(--primary)] shrink-0">
-            <Lightning size={26} weight="fill" />
-          </div>
-          <div>
-            <span className="text-xs font-mono font-bold text-[var(--text-muted)] uppercase block">YOUR CAREER LEVEL</span>
-            <span className="text-lg font-bold text-[var(--text-primary)] tracking-tight" style={{ fontFamily: 'var(--font-head)' }}>
-              {xpLevel}
-            </span>
-          </div>
-        </div>
-
-        {/* XP Bar */}
-        <div className="flex-1 max-w-md w-full space-y-2">
-          <div className="flex justify-between text-xs font-mono font-semibold">
-            <span className="text-[var(--text-muted)]">XP Progress</span>
-            <span className="text-[var(--emerald)] font-bold">{xpCurrent} / {xpGoal} XP</span>
-          </div>
-          <div className="h-3.5 bg-[var(--surface-card)] rounded-full overflow-hidden border border-[var(--border-default)]">
-            <div 
-              className="h-full bg-[var(--emerald)] rounded-full transition-all duration-1000" 
-              style={{ width: `${xpPct}%` }} 
-            />
-          </div>
-        </div>
-
-        <div className="text-right text-xs">
-          <span className="text-xs text-[var(--text-muted)] block uppercase font-mono font-bold">NEXT LEVEL</span>
-          <span className="font-bold text-sm text-[var(--text-primary)]">{(xpGoal - xpCurrent > 0) ? `${xpGoal - xpCurrent} XP to go` : 'Max Level'}</span>
-        </div>
-      </div>
+      {hiddenMissionCount > 0 && (
+        <button type="button" onClick={() => setShowAll(true)} className="min-h-[44px] w-full rounded-xl border border-[var(--border-default)] text-sm font-semibold text-[var(--text-primary)] cursor-pointer">
+          Show {hiddenMissionCount} extra things for later
+        </button>
+      )}
+      {showAll && allMissions.length > 0 && (
+        <button type="button" onClick={() => setShowAll(false)} className="min-h-[44px] w-full rounded-xl border border-[var(--border-default)] text-sm font-semibold text-[var(--text-primary)] cursor-pointer">
+          Show less
+        </button>
+      )}
     </div>
   )
 }

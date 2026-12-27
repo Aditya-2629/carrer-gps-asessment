@@ -1,61 +1,127 @@
-/**
- * src/lib/reportMetrics.js
- * Single source of truth for Health Score math (4 pillars /25)
- * and the 6-Axis Career Health Radar across both Web Cockpit and PDF.
- */
+import { dedupeActions } from './actionDedupe.js'
 
 /**
- * Resolves the 4 equal-weight pillars (/25 each) and guarantees that
- * overallScore = resume25 + linkedin25 + outbound25 + interview25 (0–100).
+ * Single source of truth for report scores, phase and radar (web + PDF).
+ * Honesty rules (download-report critic, 24 Dec 2026):
+ * - No invented defaults: unmeasured pillar/axis = null ("not assessed").
+ * - Overall = sum of the four pillars, only when all four are measured;
+ *   otherwise partial sum with its own max, never scaled up silently.
+ * - Radar axes are the same measured values shown elsewhere; no targets.
+ * - Phase comes from the dynamic diagnosis stage first; benchmarks never
+ *   override the diagnosis.
  */
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+const clamp25 = (v) => Math.max(0, Math.min(25, Math.round(v)))
+const to25 = (v100) => (v100 == null ? null : clamp25((v100 / 100) * 25))
+
+function pillarFrom(sbEntry, fallback100) {
+  if (!sbEntry || typeof sbEntry !== 'object') return to25(num(fallback100))
+  if (sbEntry.assessed === false || sbEntry.score === null) return null
+  const pts = num(sbEntry.points)
+  if (pts != null) return clamp25(pts)
+  const s = num(sbEntry.score)
+  if (s != null) return s <= 25 ? clamp25(s) : to25(s)
+  return to25(num(fallback100))
+}
+
 export function resolveFourPillars(reportData) {
   const sb = reportData?.score_breakdown || reportData?.gps_scores?.four_pillars || reportData?.four_pillars || {}
-
-  let resume25 = sb?.resume?.points ?? (typeof sb?.resume?.score === 'number' && sb?.resume?.score <= 25 ? sb?.resume?.score : null)
-  let linkedin25 = sb?.linkedin?.points ?? (typeof sb?.linkedin?.score === 'number' && sb?.linkedin?.score <= 25 ? sb?.linkedin?.score : null)
-  let outbound25 = sb?.outbound?.points ?? sb?.outreach?.points ?? (typeof (sb?.outbound?.score ?? sb?.outreach?.score) === 'number' && (sb?.outbound?.score ?? sb?.outreach?.score) <= 25 ? (sb?.outbound?.score ?? sb?.outreach?.score) : null)
-  let interview25 = sb?.interview?.points ?? sb?.interviews?.points ?? (typeof (sb?.interview?.score ?? sb?.interviews?.score) === 'number' && (sb?.interview?.score ?? sb?.interviews?.score) <= 25 ? (sb?.interview?.score ?? sb?.interviews?.score) : null)
-
-  if (resume25 == null) {
-    const r100 = reportData?.resume_agent?.dashboard?.score ?? (sb?.resume?.score && sb.resume.score > 25 ? sb.resume.score : null) ?? 72
-    resume25 = Math.round((r100 / 100) * 25)
-  }
-  if (linkedin25 == null) {
-    const l100 = reportData?.linkedin_agent?.score ?? (sb?.linkedin?.score && sb.linkedin.score > 25 ? sb.linkedin.score : null) ?? 68
-    linkedin25 = Math.round((l100 / 100) * 25)
-  }
-  if (outbound25 == null) {
-    const o100 = reportData?.scores?.outreach?.score ?? (sb?.outreach?.score && sb.outreach.score > 25 ? sb.outreach.score : null) ?? 56
-    outbound25 = Math.round((o100 / 100) * 25)
-  }
-  if (interview25 == null) {
-    const i100 = reportData?.scores?.interview?.score ?? (sb?.interviews?.score && sb.interviews.score > 25 ? sb.interviews.score : null) ?? 64
-    interview25 = Math.round((i100 / 100) * 25)
-  }
-
-  resume25 = Math.max(0, Math.min(25, Math.round(Number(resume25) || 18)))
-  linkedin25 = Math.max(0, Math.min(25, Math.round(Number(linkedin25) || 17)))
-  outbound25 = Math.max(0, Math.min(25, Math.round(Number(outbound25) || 14)))
-  interview25 = Math.max(0, Math.min(25, Math.round(Number(interview25) || 16)))
-
-  const overallScore = Math.max(0, Math.min(100, resume25 + linkedin25 + outbound25 + interview25))
-
-  return {
-    resume25,
-    linkedin25,
-    outbound25,
-    interview25,
-    overallScore,
-  }
+  const liAssessed = reportData?.linkedin_agent?.dataAvailable === true && num(reportData?.linkedin_agent?.score) != null
+  const resume25 = pillarFrom(sb.resume, reportData?.resume_agent?.dashboard?.score)
+  // LinkedIn pillar derives from the ONE LinkedIn score; not assessed = null, never 0 or a default.
+  let linkedin25 = pillarFrom(sb.linkedin, liAssessed ? reportData.linkedin_agent.score : null)
+  if (liAssessed) linkedin25 = to25(reportData.linkedin_agent.score)
+  else if (reportData?.linkedin_agent && reportData.linkedin_agent.dataAvailable === false) linkedin25 = null
+  const outbound25 = pillarFrom(sb.outbound || sb.outreach, reportData?.scores?.outreach?.score)
+  const interview25 = pillarFrom(sb.interview || sb.interviews, reportData?.scores?.interview?.score)
+  const parts = [resume25, linkedin25, outbound25, interview25]
+  const measured = parts.filter((v) => v != null)
+  const partialScore = measured.reduce((a, b) => a + b, 0)
+  const partialMax = measured.length * 25
+  const overallScore = measured.length === 4 ? partialScore : null
+  return { resume25, linkedin25, outbound25, interview25, overallScore, partialScore, partialMax, measuredCount: measured.length }
 }
 
 export function resolveOverallScore(reportData) {
   return resolveFourPillars(reportData).overallScore
 }
 
-/**
- * Resolves the top up to 3 strategic priorities consistently across Web and PDF.
- */
+export const PHASES = [
+  { id: 1, short: 'Resume -> Screen', label: 'Getting recruiter calls' },
+  { id: 2, short: 'Screen -> Tech', label: 'Calls turning into technical rounds' },
+  { id: 3, short: 'Tech -> Final', label: 'Technical rounds turning into finals' },
+  { id: 4, short: 'Final -> Offer', label: 'Finals turning into offers' },
+]
+const STAGE_TO_PHASE = { application: 1, screening: 2, technical: 3, final: 4, offer: 4 }
+
+export function resolveReportPhase(reportData) {
+  const stage = String(
+    reportData?.primary_bottleneck?.stage ||
+    reportData?.diagnosis?.bottleneck?.stage ||
+    reportData?.dynamic_diagnosis?.bottleneck?.stage || ''
+  ).toLowerCase()
+  let id = STAGE_TO_PHASE[stage] || null
+  let source = id ? 'diagnosis' : null
+  if (!id) {
+    const explicit = Number(reportData?.phase?.id ?? reportData?.bottleneckStageId ?? reportData?.funnel_stages?.bottleneckStageId)
+    if (explicit >= 1 && explicit <= 4) { id = explicit; source = 'phase' }
+  }
+  if (!id) {
+    // Funnel shape only (no benchmark thresholds): latest stage reached
+    // with zero conversion past it.
+    const f = reportData?.funnel_stages || {}
+    const a = reportData?.user_answers || reportData?.answers || {}
+    const screens = Number(f.recruiterScreens ?? a.recruiterScreens ?? 0)
+    const techs = Number(f.technicalRounds ?? a.technicalRounds ?? 0)
+    const finals = Number(f.finalRounds ?? a.finalRounds ?? 0)
+    id = finals > 0 ? 4 : techs > 0 ? 3 : screens > 0 ? 2 : 1
+    source = 'funnel'
+  }
+  const phase = PHASES[id - 1]
+  return { id, short: phase.short, label: phase.label, name: `Phase ${id}: ${phase.short}`, stage: stage || null, source }
+}
+
+/** Full vs teaser: explicit redaction wins; absence of one flag never
+ *  turns a full report into a "preview" (critic veto 5). */
+export function resolveReportUnlocked(reportData) {
+  if (reportData?.__teaserRedacted) return false
+  if (reportData?.reportUnlocked === true || reportData?.unlocked === true) return true
+  if (reportData?.reportUnlocked === false || reportData?.isTeaser === true) return false
+  const locked = JSON.stringify(reportData?.dynamic_action_plan || reportData?.action_plan || {}).includes('"locked":true')
+  return !locked
+}
+
+const JOINED = [
+  [/\bhands-?on\b/gi, 'hands-on'], [/supplychain/gi, 'supply chain'], [/demandforecast/gi, 'demand forecast'],
+  [/analysthours/gi, 'analyst hours'], [/dataquality/gi, 'data quality'], [/selfservice/gi, 'self-service'],
+  [/starschema/gi, 'star schema'], [/datagovernance/gi, 'data governance'], [/effortsaving/gi, 'effort-saving'],
+  [/defectrate/gi, 'defect-rate'], [/reworkreduction/gi, 'rework-reduction'], [/outcomefirst/gi, 'outcome-first'],
+  [/fastmoving/gi, 'fast-moving'], [/datadriven/gi, 'data-driven'], [/PythonSQLAirflow/g, 'Python, SQL, Airflow'],
+  [/PySparkSQL/g, 'PySpark, SQL'], [/Power\/BI/g, 'Power BI'], [/Power\/Query/g, 'Power Query'],
+  [/\b(\d+)Mrow\b/g, '$1M-row'], [/missingCoreMarketKeywords/g, 'missing market keywords'],
+  [/missingCoreSkills/g, 'missing core skills'], [/skillsOnlyUnverified/g, 'skills listed only'],
+  [/apptoscreen/gi, 'application to screen'], [/app-to-screen/gi, 'application to screen'], [/dataengineering/gi, 'data engineering'], [/data-engineering/gi, 'data engineering'],
+  [/not_provided/gi, 'not provided'], [/not_assessed/gi, 'not assessed'],
+]
+export function repairJoinedWords(text) {
+  let out = String(text ?? '').replace(/[\u2010-\u2015]/g, '-').replace(/\*\s*([^*]+?)\s*\*/g, '$1').replace(/\*/g, '')
+  for (const [re, rep] of JOINED) out = out.replace(re, rep)
+  // camelCase internal tokens never render to the candidate
+  out = out.replace(/\b[a-z]+(?:[A-Z][a-z]+){2,}\b/g, (m) => m.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase())
+  return out
+}
+
+export function ensureOpenToWork(headline) {
+  let h = repairJoinedWords(String(headline ?? '')).replace(/\s+/g, ' ').trim()
+  if (!h) return h
+  if (!/open to work/i.test(h)) h = `${h} | Open to Work`
+  if (h.length > 220) {
+    h = h.slice(0, 220).replace(/\s+\S*$/, '').trim()
+    if (!/open to work/i.test(h)) h = `${h.slice(0, 204).replace(/\s+\S*$/, '')} | Open to Work`
+  }
+  return h
+}
+
 export function resolveTopPriorities(reportData) {
   const candidates = [
     reportData?.top_priorities,
@@ -67,8 +133,10 @@ export function resolveTopPriorities(reportData) {
     reportData?.resume_agent?.priorityActions,
   ]
   const raw = candidates.find((arr) => Array.isArray(arr) && arr.length > 0) || []
-  return raw
-    .filter(Boolean)
+  // Dedupe BEFORE the top-3 slice: slicing first let a duplicate inside the
+  // first 3 render as two identical cards and pushed a real 3rd action out.
+  const honestRaw = raw.filter(Boolean).filter((i)=>{const t=typeof i==='string'?i:`${i?.title||''} ${i?.action||''} ${i?.whatToDo||''}`; return !/quantify (top|your|experience)|exact percentages or dollar|saved \$|dollar figures|find or estimate/i.test(t)})
+  return dedupeActions(honestRaw, [], (i) => (typeof i === 'string' ? i : i?.title || i?.name || i?.headline))
     .slice(0, 3)
     .map((item, idx) => {
       if (typeof item === 'string') {
@@ -104,101 +172,23 @@ export function resolveTopPriorities(reportData) {
     })
 }
 
+
 export function getCareerHealthAxes(reportData) {
   const pillars = resolveFourPillars(reportData)
-  const overall = pillars.overallScore
-
   const grades = reportData?.resume_agent?.dashboard?.grades || {}
-  const rawScores =
-    reportData?.heroScore ||
-    (typeof reportData?.career_health_score === 'object' && reportData?.career_health_score !== null
-      ? reportData.career_health_score
-      : null)
-
-  const impactScore = Math.round(grades.impact?.score ?? rawScores?.impactAndMetrics ?? Math.round((pillars.resume25 / 25) * 88))
-  const atsScore = Math.round(grades.ats_readability?.score ?? rawScores?.atsCompatibility ?? 88)
-  const kaMarket =
-    reportData?.keywordAlignment?.marketMatchPct ??
-    reportData?.resume_agent?.keywordAlignment?.marketMatchPct ??
-    reportData?.resume_agent?.keywordAlignment?.matchPercent ??
-    reportData?.resume_agent?.keywordAlignment?.matchPercentage
-  const resolvedMarket = (typeof kaMarket === 'number' && kaMarket > 0)
-    ? kaMarket
-    : (typeof rawScores?.marketAlignment === 'number' && rawScores.marketAlignment > 5
-        ? rawScores.marketAlignment
-        : (kaMarket ?? rawScores?.marketAlignment ?? 76))
-  const marketScore = Math.round(resolvedMarket)
-  const positioningScore = Math.round(grades.positioning?.score ?? Math.round((pillars.linkedin25 / 25) * 92))
-  const outreachScore = Math.round(reportData?.scores?.outreach?.score ?? Math.round((pillars.outbound25 / 25) * 100))
-  const interviewScore = Math.round(reportData?.scores?.interview?.score ?? Math.round((pillars.interview25 / 25) * 100))
-
-  const axes = [
-    {
-      key: 'impact',
-      subject: 'Impact Metrics',
-      label: 'Impact & Quantification',
-      current: impactScore,
-      target: Math.min(98, impactScore + 28),
-      fullMark: 100,
-      desc: 'Quantified CAR achievement density',
-    },
-    {
-      key: 'ats',
-      subject: 'ATS Safety',
-      label: 'ATS Safety & Readability',
-      current: atsScore,
-      target: Math.min(100, atsScore + 10),
-      fullMark: 100,
-      desc: 'Layout, headers & parsing safety',
-    },
-    {
-      key: 'market',
-      subject: 'Market Match',
-      label: 'Market Keyword Alignment',
-      current: marketScore,
-      target: Math.min(96, marketScore + 18),
-      fullMark: 100,
-      desc: 'Core stack & keyword alignment',
-    },
-    {
-      key: 'positioning',
-      subject: 'Positioning',
-      label: 'Executive Role Positioning',
-      current: positioningScore,
-      target: Math.min(95, positioningScore + 22),
-      fullMark: 100,
-      desc: 'Seniority specialization proof',
-    },
-    {
-      key: 'outbound',
-      subject: 'Outbound',
-      label: 'Outbound & Referral Velocity',
-      current: outreachScore,
-      target: Math.min(92, outreachScore + 38),
-      fullMark: 100,
-      desc: 'Recruiter networking velocity',
-    },
-    {
-      key: 'interview',
-      subject: 'Interview',
-      label: 'Technical & Interview Loop',
-      current: interviewScore,
-      target: Math.min(95, interviewScore + 32),
-      fullMark: 100,
-      desc: 'Screen-to-offer pass rate',
-    },
+  const raw = (typeof reportData?.career_health_score === 'object' && reportData.career_health_score) || reportData?.heroScore || {}
+  const ka = reportData?.keywordAlignment || reportData?.keyword_alignment || reportData?.resume_agent?.keywordAlignment || reportData?.resume_agent?.dashboard?.keywordAlignment || {}
+  const pct = (v25) => (v25 == null ? null : Math.round((v25 / 25) * 100))
+  const defs = [
+    { key: 'impact', subject: 'Resume proof', label: 'Resume proof (numbers in bullets)', current: num(grades.impact?.score) ?? num(raw.impactAndMetrics) ?? (reportData?.resume_agent?.dashboard?.quantification?.totalBullets>0 ? Math.round(reportData.resume_agent.dashboard.quantification.quantifiedBullets/reportData.resume_agent.dashboard.quantification.totalBullets*100) : null), desc: 'How many bullets show a measurable result' },
+    { key: 'ats', subject: 'Readability', label: 'Resume readability for software', current: num(grades.ats_readability?.score) ?? num(raw.atsCompatibility) ?? pct(pillars.resume25), desc: 'Layout and headings a parser can read' },
+    { key: 'market', subject: 'Keyword match', label: 'Job keyword match', current: num(ka.marketMatchPct) ?? num(ka.matchPercent) ?? num(raw.marketAlignment) ?? ((ka.matchedInExperience?.length||0)+(ka.missingFromResume?.length||0)>0 ? Math.round(ka.matchedInExperience.length/((ka.matchedInExperience.length)+(ka.missingFromResume.length))*100) : null), desc: 'Skills real job posts ask for, proven in your bullets' },
+    { key: 'positioning', subject: 'LinkedIn', label: 'LinkedIn visibility', current: reportData?.linkedin_agent?.dataAvailable && num(reportData?.linkedin_agent?.score) != null ? Math.round(reportData.linkedin_agent.score) : null, desc: 'The one LinkedIn score, same as the LinkedIn section' },
+    { key: 'outbound', subject: 'Applications', label: 'Applications & referrals', current: pct(pillars.outbound25), desc: 'Same value as the Applications part of your overall score' },
+    { key: 'interview', subject: 'Interviews', label: 'Interview conversion', current: pct(pillars.interview25), desc: 'Same value as the Interviews part of your overall score' },
   ]
-
-  return {
-    axes,
-    overallScore: overall,
-    impactScore,
-    atsScore,
-    marketScore,
-    positioningScore,
-    outreachScore,
-    interviewScore,
-  }
+  const axes = defs.map((d) => ({ ...d, current: d.current == null ? null : Math.max(0, Math.min(100, Math.round(d.current))), fullMark: 100 }))
+  return { axes, measuredAxes: axes.filter((a) => a.current != null), overallScore: pillars.overallScore, partialScore: pillars.partialScore, partialMax: pillars.partialMax, pillars }
 }
 
 export default getCareerHealthAxes

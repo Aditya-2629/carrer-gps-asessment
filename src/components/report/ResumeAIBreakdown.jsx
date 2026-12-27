@@ -13,29 +13,21 @@ import {
 import useAppStore from '../../store/useAppStore'
 import { api } from '../../lib/api'
 
-// Fallback JSON if no resume was uploaded or if mock mode is used
+// No resume data = honest empty state. Never show a mock candidate as
+// if it were the user's own analysis (download-report critic).
 const MOCK_RESUME_JSON = {
-  candidate_name: 'Alex Mercer',
-  target_role: 'Senior Full Stack Engineer',
-  years_of_experience: '4.5 Years',
-  contact: { email: 'alex.mercer@example.com', phone: '+1 (555) 234-5678', location: 'San Francisco, CA' },
+  candidate_name: '',
+  target_role: '',
+  years_of_experience: '',
+  contact: {},
   top_skills: [],
   missing_ats_keywords: [],
-  ats_score: 85,
-  strengths: [
-    'Strong modern JavaScript/TypeScript framework and full-stack experience',
-    'Demonstrated full-stack project deployment capabilities'
-  ],
-  red_flags: [
-    'Bullets lack quantifiable metrics (e.g., %, $, team size, latency reduction)',
-    'Non-standard layout elements may cause legacy ATS parsers to drop text'
-  ],
-  experience_summary: [
-    'Engineered web dashboards used by over 50,000 active monthly users.',
-    'Restructured backend API endpoints, improving load performance.'
-  ],
-  education: ['B.S. in Computer Science - State University'],
-  executive_ai_critique: "Your resume shows strong technical capability, but in today's brutal IT market, ATS software auto-rejects up to 75% of profiles. Your bullet points describe responsibilities rather than business impact. Without hard dollar figures, speed percentages, and missing ATS keywords like STAR metrics and CI/CD pipelines, your application gets trapped in the ATS blackhole before a recruiter ever reads it."
+  ats_score: null,
+  strengths: [],
+  red_flags: [],
+  experience_summary: [],
+  education: [],
+  executive_ai_critique: 'Your detailed resume findings will appear here once the analysis is complete. Suggested numbers in this report come with a basis and prep notes - check each one against your real work before using it.'
 }
 
 export default function ResumeAIBreakdown({ resumeJsonData }) {

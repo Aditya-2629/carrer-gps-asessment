@@ -11,19 +11,18 @@ import {
 import TeaserLockBlock from '../TeaserLockBlock'
 import UnlockModal from '../UnlockModal'
 import useAppStore, { PHASES, showToast } from '../../store/useAppStore'
-import { api, getApiBaseUrl } from '../../lib/api'
+import { api, getApiBaseUrl, normalizeReportData } from '../../lib/api'
 import { trackAnalytics, trackFunnelEvent } from '../../lib/analytics'
 import { navigateTo } from '../../lib/navigation'
 import { downloadFullVisualReport } from '../../lib/downloadFullReport'
 import { getFriendlyErrorMessage } from '../../lib/errorMessages'
-import { classifySharedReportError } from '../../lib/reportLink'
 import AnalysisLoader from '../loading/AnalysisLoader'
 
 // Redesigned Modern Report Components
 import ReportHero from './ReportHero'
 import CraftureLivingCopilot from './CraftureLivingCopilot'
 import StickyReportNav from './StickyReportNav'
-import PrimaryBottleneck from './PrimaryBottleneck'
+import PrimaryBottleneck, { CommentResponseBlock } from './PrimaryBottleneck'
 import FunnelAndConversionSection from './FunnelAndConversionSection'
 import RiskHeatMap from './RiskHeatMap'
 import MissionBoard from './MissionBoard'
@@ -37,20 +36,21 @@ import { evaluateAssessmentPersona } from '../../../backend/agents/assessment/as
 import { useReportGuideStore } from '../../store/useReportGuideStore'
 
 export const COCKPIT_TABS = [
-  { id: 'overview', label: 'Overview & Action Plan', icon: '01' },
-  { id: 'resume', label: 'Resume Lab', icon: '02' },
-  { id: 'linkedin', label: 'LinkedIn Studio', icon: '03' },
+  { id: 'overview', label: 'Your plan', icon: '01' },
+  { id: 'resume', label: 'Your resume', icon: '02' },
+  { id: 'linkedin', label: 'Your LinkedIn', icon: '03' },
 ]
 
 import brandLogo from '../../assets/images/crafture-logo.jpg'
+import { resolveTopPriorities } from '../../lib/reportMetrics'
 
-// Complete mock report fallback
+// SAMPLE REPORT (Alex Rivera) — mock preview only, never a real candidate
 const MOCK_REPORT = {
   // V3.1 Resume Specialist Agent deep diagnosis (sample from real agent run)
   resume_agent: {
     "analysisVersion": "2.2",
     "candidateSnapshot": {
-      "name": "Jordan Miller",
+      "name": "Alex Rivera",
       "targetRole": "Junior Full Stack Developer",
       "experienceLevel": "Mid-Level (2-5 years)",
       "primaryProfile": "Full Stack Software Development"
@@ -320,7 +320,7 @@ const MOCK_REPORT = {
       }
     },
     "overallReview": {
-      "summary": "Jordan, you have 3 years in web and REST API development, but your bullets read like a junior maintenance developer. Only 0 of 9 bullets contain numbers. Right now, your experience describes tasks and routine meetings rather than measurable results. Upgrading passive phrases like \"responsible for\" to active architectural verbs, cutting out meeting attendance bullets, and adding concrete ticket and project volumes will immediately make your technical contributions stand out to US engineering recruiters.",
+      "summary": "Alex, you have 3 years in web and REST API development, but your bullets read like a junior maintenance developer. Only 0 of 9 bullets contain numbers. Right now, your experience describes tasks and routine meetings rather than measurable results. Upgrading passive phrases like \"responsible for\" to active architectural verbs, cutting out meeting attendance bullets, and adding concrete ticket and project volumes will immediately make your technical contributions stand out to US engineering recruiters.",
       "tone": "conversational"
     },
     "issues": [
@@ -339,7 +339,7 @@ const MOCK_REPORT = {
             "section": "summary",
             "itemId": "summary_001",
             "bulletId": "summary_001",
-            "originalText": "Jordan Miller jordan.miller@example.com | (555) 789-0123 | Chicago, IL Hardworking software engineer looking to leverage my programming skills in a dynamic full stack development position. Responsible, detail-oriented team player with experience in multiple languages."
+            "originalText": "Alex Rivera alex.rivera@example.com | (555) 789-0123 | Chicago, IL Hardworking software engineer looking to leverage my programming skills in a dynamic full stack development position. Responsible, detail-oriented team player with experience in multiple languages."
           }
         ],
         "correctionType": "none"
@@ -654,7 +654,7 @@ const MOCK_REPORT = {
     {
       id: 'ci1',
       title: 'Low Application-to-Interview Conversion',
-      description: 'Your application volume is high but your response rate is critically low (95% drop-off). Your resume lacks ATS keywords and metrics for specific roles.',
+      description: 'Your application volume is high but your response rate is low. Your resume lacks ATS keywords and metrics for specific roles.',
       severity: 'High',
       category: 'Resume Positioning',
       affectedSection: 'Experience Section',
@@ -791,7 +791,7 @@ const MOCK_REPORT = {
     {
       title: 'Direct Hiring Manager Outreach',
       category: 'Networking & Strategy',
-      whyItMatters: 'Direct messages to hiring managers achieve 4x higher response rates than Easy Apply.',
+      whyItMatters: 'A direct message to the hiring manager can get your profile seen by a person, not only filtered by a portal.',
       whatToDo: 'Identify 5 verified hiring managers weekly at target firms; send personalized 50-word notes.',
       resourceTool: 'LinkedIn InMail Templates',
       duration: '45 mins / day',
@@ -828,9 +828,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
   )
 
   const [isRecovering, setIsRecovering] = useState(Boolean(sharedReportId))
-  // null | 'not_found' (real 404) | 'load_failed' (network/CORS/5xx — retry)
-  const [sharedReportError, setSharedReportError] = useState(null)
-  const [sharedReportRetry, setSharedReportRetry] = useState(0)
+  const [sharedReportError, setSharedReportError] = useState(false)
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false)
   const [teaserConfig, setTeaserConfig] = useState({
     teaserModeEnabled: false,
@@ -857,15 +855,11 @@ function ReportDashboardContent({ sharedReportId = null }) {
     const apiBase = getApiBaseUrl()
 
     setIsRecovering(true)
-    setSharedReportError(null)
+    setSharedReportError(false)
 
     fetch(`${apiBase}/report/${encodeURIComponent(sharedReportId)}`)
       .then(async (r) => {
-        if (!r.ok) {
-          const err = new Error(`HTTP ${r.status}`)
-          err.status = r.status
-          throw err
-        }
+        if (!r.ok) throw new Error(`HTTP ${r.status}`)
         return r.json()
       })
       .then((data) => {
@@ -885,19 +879,12 @@ function ReportDashboardContent({ sharedReportId = null }) {
             socialLinksConfig: ts.socialLinksConfig || prev.socialLinksConfig || null,
           }))
         } else {
-          setSharedReportError('not_found')
+          setSharedReportError(true)
         }
       })
       .catch((err) => {
         console.warn('[ReportDashboard] Failed to load shared report:', err)
-        if (isMounted) {
-          setSharedReportError(
-            classifySharedReportError({
-              status: err?.status ?? null,
-              networkError: !err?.status,
-            })
-          )
-        }
+        if (isMounted) setSharedReportError(true)
       })
       .finally(() => {
         if (isMounted) setIsRecovering(false)
@@ -912,7 +899,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
     return () => {
       isMounted = false
     }
-  }, [sharedReportId, setReportData, sharedReportRetry])
+  }, [sharedReportId, setReportData])
 
   useEffect(() => {
     if (sharedReportId) return
@@ -1108,28 +1095,13 @@ function ReportDashboardContent({ sharedReportId = null }) {
             <Compass size={36} weight="duotone" />
           </div>
           <h2 className="text-2xl font-bold font-['Poppins'] text-[var(--text-primary)]">
-            {sharedReportError === 'load_failed'
-              ? "Couldn't Load Your Report"
-              : sharedReportError === 'not_found'
-                ? 'Report Not Found or Expired'
-                : 'No Assessment Found'}
+            {sharedReportError ? 'Report Not Found or Expired' : 'No Assessment Found'}
           </h2>
           <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-            {sharedReportError === 'load_failed'
-              ? 'Your report could not be loaded right now — this is usually a connection issue, not a problem with your report. Please retry in a moment.'
-              : sharedReportError === 'not_found'
-                ? 'This shared Career GPS report link is invalid or has expired. Start a fresh 3-minute assessment to generate your personalized career diagnosis.'
-                : "You haven't completed a Career GPS assessment yet, or your previous session has expired. Complete our 3-minute assessment to unlock your personalized career diagnosis."}
+            {sharedReportError
+              ? 'This shared Career GPS report link is invalid or has expired. Start a fresh 3-minute assessment to generate your personalized career diagnosis.'
+              : "You haven't completed a Career GPS assessment yet, or your previous session has expired. Complete our 3-minute assessment to unlock your personalized career diagnosis."}
           </p>
-          {sharedReportError === 'load_failed' && (
-            <button
-              onClick={() => setSharedReportRetry((n) => n + 1)}
-              className="w-full py-3.5 px-6 rounded-xl font-semibold text-white bg-[var(--primary)] hover:bg-[var(--primary-hover)] transition-colors shadow-md flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <span>Retry</span>
-              <ArrowRight size={18} weight="bold" />
-            </button>
-          )}
           <button
             onClick={() => {
               reset()
@@ -1403,7 +1375,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
       />
 
       {/* ─── Main Story-Driven Content Container (Max Width 1280px) ─── */}
-      <main className="max-w-7xl mx-auto px-3 sm:px-4 pt-4 sm:pt-6 pb-24 sm:pb-12 space-y-10 print:px-0 print:py-0 print:pb-0 print:space-y-3">
+      <main className="max-w-7xl mx-auto px-3 sm:px-4 pt-4 sm:pt-6 pb-28 sm:pb-32 space-y-10 print:px-0 print:py-0 print:pb-0 print:space-y-3">
         {/* Top-Level Diagnostic Error Gate */}
         {(reportData.partialFailure || (Array.isArray(reportData.failedAgents) && reportData.failedAgents.length > 0)) && (
           <div className="rounded-2xl border-2 border-red-500 bg-red-500/10 p-5 mb-6 text-red-900 dark:text-red-200">
@@ -1434,6 +1406,8 @@ function ReportDashboardContent({ sharedReportId = null }) {
                 transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
                 className="space-y-10"
               >
+                {/* Candidate comment + answer FIRST, above the score hero */}
+                <CommentResponseBlock reportData={reportData} />
                 <div id="overview-pulse">
                   <ReportHero reportData={reportData} />
                 </div>
@@ -1462,7 +1436,10 @@ function ReportDashboardContent({ sharedReportId = null }) {
                     <RiskHeatMap data={reportData.risk_heatmap} />
                   )}
                   {reportData.mission_board && (
-                    <MissionBoard data={reportData.mission_board} />
+                    <MissionBoard
+                      data={reportData.mission_board}
+                      excludeTitles={resolveTopPriorities(reportData).map((p) => p.title)}
+                    />
                   )}
                 </div>
                 <TeaserLockBlock
@@ -1577,18 +1554,31 @@ function ReportDashboardContent({ sharedReportId = null }) {
         targetRole={targetRole}
         healthScore={healthScore}
         onBookCall={handleBookCall}
-        onUnlocked={(fullReport, accessGrant) => {
-          setTeaserConfig((prev) => ({ ...prev, reportUnlocked: true }))
-          if (fullReport && typeof fullReport === 'object') {
-            setReportData({
-              ...fullReport,
-              reportUnlocked: true,
-              accessGrant: accessGrant || fullReport.accessGrant || null,
-              __teaserRedacted: false,
-            })
-          }
+        onCouponUnlocked={async (data) => {
+          // Coupon auto-unlock (27 Dec): full report turant, bina reload.
+          // Purane report ke display fields (naam/role/CTA config) bache
+          // rahein; server report na aaye to refetch fallback — teaser
+          // placeholders unlocked UI mein atke nahi rahenge.
           setUnlockModalState({ open: false, contextLabel: '' })
-          useAppStore.getState().showToast('Access code applied — your full Career GPS Report is now unlocked!', 'success')
+          setTeaserConfig((prev) => ({ ...prev, reportUnlocked: true }))
+          let fullReport = data?.report || null
+          if (!fullReport) {
+            try { fullReport = await api.getReport({ userId, email }) } catch (_e) { fullReport = null }
+          }
+          if (fullReport) {
+            setReportData(normalizeReportData({
+              ...reportData,
+              ...fullReport,
+              candidateName: fullReport.candidateName || reportData?.candidateName,
+              targetRole: fullReport.targetRole || reportData?.targetRole,
+              socialLinksConfig: fullReport.socialLinksConfig || reportData?.socialLinksConfig,
+              callBookingUrl: fullReport.callBookingUrl || reportData?.callBookingUrl,
+              whatsappCtaNumber: fullReport.whatsappCtaNumber || reportData?.whatsappCtaNumber,
+              reportUnlocked: true,
+              __teaserRedacted: false,
+            }))
+          }
+          showToast('Coupon lag gaya — full report unlock ho gayi!', 'success')
         }}
       />
     </div>

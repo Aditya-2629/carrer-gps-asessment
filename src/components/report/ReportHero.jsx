@@ -13,23 +13,22 @@ import { NumberRoll } from '../number-roll'
 import { useReportGuideStore, GUIDE_EMOTIONS } from '../../store/useReportGuideStore'
 import { getCareerHealthAxes } from '../../lib/reportMetrics'
 import CrafturePoseMascot from '../common/CrafturePoseMascot'
-import { moodForScore } from '../../assets/mascot'
+import { moodForScore } from '../common/MascotReaction'
 import { BlurText, CountUp } from '../motion'
 
 export default function ReportHero({ reportData, user }) {
   const { triggerGuide } = useReportGuideStore()
   const [activeMetric, setActiveMetric] = useState(null)
 
-  const {
-    axes: radarData,
-    overallScore: overall,
-    impactScore,
-    atsScore,
-    marketScore,
-    positioningScore,
-    outreachScore,
-    interviewScore,
-  } = useMemo(() => getCareerHealthAxes(reportData), [reportData])
+  const health = useMemo(() => getCareerHealthAxes(reportData), [reportData])
+  const radarData = health.measuredAxes
+  const overall = health.overallScore
+  const overallShown = overall ?? health.partialScore
+  const overallMax = overall != null ? 100 : health.partialMax
+  const axisVal = (k) => health.axes.find((a) => a.key === k)?.current ?? null
+  const impactScore = axisVal('impact')
+  const atsScore = axisVal('ats')
+  const marketScore = axisVal('market')
 
   const role =
     user?.targetRole ||
@@ -48,44 +47,44 @@ export default function ReportHero({ reportData, user }) {
 
   // Dynamic Ring Stroke Color
   const ringColor =
-    overall >= 80 ? 'text-emerald-500' : overall >= 60 ? 'text-[#15803D]' : 'text-amber-500'
-  const strokeDashoffset = 283 - (283 * overall) / 100
+    overallShown >= 80 ? 'text-emerald-500' : overallShown >= 60 ? 'text-[#15803D]' : 'text-amber-500'
+  const strokeDashoffset = 283 - (283 * (overallMax ? (overallShown / overallMax) * 100 : 0)) / 100
 
   // Telemetry Strip Items
   const telemetryMetrics = [
     {
       id: 'overall',
-      label: 'Overall Index',
+      label: overall != null ? 'Your score' : 'Score so far (some parts not assessed)',
       valueNode: (
         <span className="flex items-baseline">
-          <NumberRoll value={overall} duration={850} />
-          <span className="text-sm font-semibold text-[var(--text-muted)]">/100</span>
+          <NumberRoll value={overallShown} duration={850} />
+          <span className="text-sm font-semibold text-[var(--text-muted)]">/{overallMax}</span>
         </span>
       ),
-      value: `${overall}/100`,
-      caption: overall >= 80 ? 'Interview Ready' : overall >= 60 ? 'Competitive' : 'Action Required',
+      value: `${overallShown}/${overallMax}`,
+      caption: overallShown >= 80 ? 'Interview Ready' : overallShown >= 60 ? 'Competitive' : 'Action Required',
       color: ringColor,
       onClick: () => {
         setActiveMetric('overall')
         triggerGuide({
           nodeId: 'primary-bottleneck',
-          emotion: overall >= 75 ? GUIDE_EMOTIONS.VICTORY : GUIDE_EMOTIONS.ALERT,
-          headline: `Overall Career Index calibrated at ${overall}/100 against active hiring benchmarks.`,
-          metricChip: `Index: ${overall}`,
+          emotion: overallShown >= 75 ? GUIDE_EMOTIONS.VICTORY : GUIDE_EMOTIONS.ALERT,
+          headline: `Your score is ${overallShown} out of ${overallMax} - the sum of the measured parts of this report.`,
+          metricChip: `Score: ${overallShown}/${overallMax}`,
         })
       },
     },
     {
       id: 'ats',
-      label: 'ATS Parsability',
+      label: 'Resume readability',
       valueNode: (
         <span className="flex items-baseline">
-          <NumberRoll value={atsScore} duration={850} />
+          {atsScore == null ? <span>—</span> : <NumberRoll value={atsScore} duration={850} />}
           <span className="text-sm font-semibold text-[var(--text-muted)]">%</span>
         </span>
       ),
       value: `${atsScore}%`,
-      caption: atsScore >= 80 ? 'Clean Structure' : 'Parsing Risk',
+      caption: atsScore == null ? 'Not assessed yet' : atsScore >= 80 ? 'Easy to read' : 'Hard to read',
       color: atsScore >= 80 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400',
       onClick: () => {
         setActiveMetric('ats')
@@ -99,15 +98,15 @@ export default function ReportHero({ reportData, user }) {
     },
     {
       id: 'impact',
-      label: 'Impact Density',
+      label: 'Resume proof',
       valueNode: (
         <span className="flex items-baseline">
-          <NumberRoll value={impactScore} duration={850} />
+          {impactScore == null ? <span>—</span> : <NumberRoll value={impactScore} duration={850} />}
           <span className="text-sm font-semibold text-[var(--text-muted)]">%</span>
         </span>
       ),
       value: `${impactScore}%`,
-      caption: impactScore >= 70 ? 'Solid Metrics' : 'Needs CAR Formula',
+      caption: impactScore == null ? 'Not assessed yet' : impactScore >= 70 ? 'Good proof' : 'Needs more proof',
       color: impactScore >= 70 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400',
       onClick: () => {
         setActiveMetric('impact')
@@ -121,15 +120,15 @@ export default function ReportHero({ reportData, user }) {
     },
     {
       id: 'market',
-      label: 'Stack Alignment',
+      label: 'Job keyword match',
       valueNode: (
         <span className="flex items-baseline">
-          <NumberRoll value={marketScore} duration={850} />
+          {marketScore == null ? <span>—</span> : <NumberRoll value={marketScore} duration={850} />}
           <span className="text-sm font-semibold text-[var(--text-muted)]">%</span>
         </span>
       ),
       value: `${marketScore}%`,
-      caption: 'JD Keyword Match',
+      caption: marketScore == null ? 'Not assessed yet' : 'Skills job posts ask for',
       color: 'text-[#15803D] dark:text-emerald-400',
       onClick: () => {
         setActiveMetric('market')
@@ -144,14 +143,15 @@ export default function ReportHero({ reportData, user }) {
   ]
 
   return (
-    <div className="bg-[var(--surface-card)] rounded-3xl border border-[var(--border-default)] shadow-xs overflow-hidden space-y-6">
+    <div className="bg-[var(--surface-card)] rounded-3xl border border-[var(--border-default)] shadow-sm overflow-hidden space-y-6">
+      <div className="h-1.5 bg-gradient-to-r from-emerald-600 via-emerald-400 to-teal-300" />
       {/* ── Top Editorial Header & Radar Section ── */}
       <div className="p-6 sm:p-8 pb-0">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 pb-6 border-b border-[var(--border-default)]">
           <div className="space-y-2 max-w-xl">
             <div className="flex items-center gap-2">
               <span className="text-[10px] font-mono uppercase font-bold tracking-wider px-2.5 py-0.5 rounded-full bg-[var(--surface-sunken)] border border-[var(--border-default)] text-[var(--text-secondary)]">
-                Diagnostic Dossier
+                Your report
               </span>
               <span className="text-[11px] font-mono text-[var(--text-muted)]">
                 Target Role: {role}
@@ -166,15 +166,15 @@ export default function ReportHero({ reportData, user }) {
             </h1>
 
             <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              Objective benchmark of your resume impact, ATS layout safety, and LinkedIn positioning
-              calibrated against active recruiter filters and market hiring demand.
+              One clear picture: where you are stuck, what your numbers say, and the three things to do first.
+              Every score below comes from the same measured parts - nothing is guessed.
             </p>
           </div>
 
           {/* Overall Index Score Dial + Mascot Welcome */}
           <div className="flex items-center gap-3 sm:gap-4 bg-[var(--surface-sunken)] p-3 sm:p-4 rounded-xl border border-[var(--border-default)] shrink-0">
             <CrafturePoseMascot
-              pose={moodForScore(overall)}
+              pose={moodForScore(overallShown)}
               size={76}
               animation="float"
               showShadow={false}
@@ -205,22 +205,22 @@ export default function ReportHero({ reportData, user }) {
               </svg>
               <div className="absolute flex flex-col items-center">
                 <CountUp
-                  to={overall}
+                  to={overallShown}
                   duration={1.2}
                   className="text-xl font-semibold font-mono text-[var(--text-primary)] tabular-nums"
                 />
                 <span className="text-[9px] font-mono text-[var(--text-muted)]">
-                  Index
+                  /{overallMax}
                 </span>
               </div>
             </div>
 
             <div className="space-y-1">
               <div className="text-xs font-bold text-[var(--text-primary)]">
-                {overall >= 80 ? 'Interview Ready' : overall >= 60 ? 'Competitive with Fixes' : 'High Friction Detected'}
+                {overall == null ? 'Partial score' : overallShown >= 80 ? 'Strong' : overallShown >= 60 ? 'Getting there' : 'Needs work first'}
               </div>
               <p className="text-[11px] text-[var(--text-muted)] max-w-[150px] leading-snug">
-                {overall >= 80 ? 'Passing top recruiter filters.' : 'Targeted fixes unlock 2x interview callback rate.'}
+                {overall == null ? 'Some parts were not assessed, so this is not a full score yet.' : 'The fixes below show exactly what to change first.'}
               </p>
             </div>
           </div>
@@ -252,18 +252,6 @@ export default function ReportHero({ reportData, user }) {
                   animationDuration={1100}
                   animationEasing="ease-out"
                 />
-                <Radar
-                  name="Post-Fix Potential"
-                  dataKey="target"
-                  stroke="#10B981"
-                  fill="#10B981"
-                  fillOpacity={0.12}
-                  strokeWidth={2}
-                  strokeDasharray="4 4"
-                  isAnimationActive={true}
-                  animationDuration={1300}
-                  animationEasing="ease-out"
-                />
                 <Tooltip
                   contentStyle={{
                     backgroundColor: 'var(--surface-card, #FFFFFF)',
@@ -280,38 +268,26 @@ export default function ReportHero({ reportData, user }) {
 
           <div className="md:col-span-5 space-y-3 bg-[var(--surface-sunken)] p-4 rounded-2xl border border-[var(--border-default)]">
             <div className="flex items-center justify-between text-xs font-bold text-[var(--text-primary)]">
-              <span>6-Axis Health Breakdown</span>
-              <div className="flex items-center gap-3 text-[10px] font-mono">
-                <span className="flex items-center gap-1 text-[#15803D] dark:text-emerald-400">
-                  <span className="w-2 h-2 rounded-full bg-[#15803D] dark:bg-emerald-400 inline-block" /> Current
-                </span>
-                <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                  <span className="w-2 h-2 rounded-full bg-emerald-600 dark:bg-emerald-400 inline-block" /> Post-Fix
-                </span>
-              </div>
+              <span>Where you are stronger and weaker</span>
             </div>
 
             <div className="space-y-1.5 text-xs text-[var(--text-secondary)]">
-              {radarData.slice(0, 4).map((d) => (
+              {radarData.map((d) => (
                 <div
                   key={d.subject}
                   className="flex items-center justify-between py-1 border-b border-[var(--border-default)] text-[11px]"
                 >
-                  <span className="font-medium text-[var(--text-secondary)]">{d.subject}</span>
-                  <div className="flex items-center gap-2 font-mono">
-                    <span className="text-[var(--text-primary)] font-semibold inline-flex items-center">
-                      <CountUp to={d.current} duration={1} />%
-                    </span>
-                    <span className="text-[var(--text-muted)]">→</span>
-                    <span className="text-emerald-600 dark:text-emerald-400 font-bold inline-flex items-center">
-                      <CountUp to={d.target} duration={1.1} />%
-                    </span>
+                  <span className="font-medium text-[var(--text-secondary)]">{d.label}<span className="block text-[10px] text-[var(--text-muted)] font-normal">{d.desc}</span></span>
+                  {/* Plain final values, no count-up: below-fold/static/print
+                      capture must never read 0% for a real score. */}
+                  <div className="flex items-center gap-2 font-mono" data-axis={d.subject}>
+                    <span className="text-[var(--text-primary)] font-semibold tabular-nums" data-axis-current>{d.current}%</span>
                   </div>
                 </div>
               ))}
             </div>
             <p className="text-[10px] text-[var(--text-muted)] leading-normal pt-1">
-              Click any metric below to trigger companion inspection on the bottleneck.
+              Points nearer the edge are stronger. Parts we could not measure are left out, not guessed.
             </p>
           </div>
         </div>

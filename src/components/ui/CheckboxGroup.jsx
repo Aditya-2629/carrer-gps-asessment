@@ -8,19 +8,20 @@ export default function CheckboxGroup({ value = [], onChange, error, step }) {
 
   const selected = Array.isArray(value) ? value : []
 
-  const mainOptions = step.hasOther
-    ? step.options.filter((o) => o !== 'Other')
-    : step.options
+  const norm = (o) => (typeof o === 'string' ? { label: o, value: o } : o)
+  const mainOptions = (step.hasOther
+    ? step.options.filter((o) => norm(o).value !== 'Other')
+    : step.options).map(norm)
 
   const toggleOption = (option) => {
-    const isSelected = selected.includes(option)
-    let next
-    if (isSelected) {
-      next = selected.filter((s) => s !== option)
+    const exclusive = step.exclusiveValues || []
+    if (selected.includes(option)) {
+      onChange(selected.filter((s) => s !== option))
+    } else if (exclusive.includes(option)) {
+      onChange([option])
     } else {
-      next = [...selected, option]
+      onChange([...selected.filter((s) => !exclusive.includes(s)), option])
     }
-    onChange(next)
   }
 
   const handleOtherToggle = () => {
@@ -49,7 +50,7 @@ export default function CheckboxGroup({ value = [], onChange, error, step }) {
       const num = parseInt(e.key, 10)
       if (!isNaN(num) && num >= 1 && num <= mainOptions.length) {
         e.preventDefault()
-        toggleOption(mainOptions[num - 1])
+        toggleOption(mainOptions[num - 1].value)
       }
     }
     window.addEventListener('keydown', handleKeyDown)
@@ -60,7 +61,7 @@ export default function CheckboxGroup({ value = [], onChange, error, step }) {
 
   const content = (
     <div className="flex flex-col gap-2.5" role="group" aria-label={step.label}>
-      {mainOptions.map((option, idx) => {
+      {mainOptions.map(({ label, value: option }, idx) => {
         const isSelected = selected.includes(option)
         const icon = step.optionIcons?.[option]
         return (
@@ -100,7 +101,7 @@ export default function CheckboxGroup({ value = [], onChange, error, step }) {
               <span
                 className="text-sm sm:text-base leading-snug text-left font-semibold text-[var(--text-primary)] flex-1"
               >
-                {option}
+                {label}
               </span>
               {idx < 9 && (
                 <span className="key-hint" aria-hidden="true">
@@ -146,7 +147,7 @@ export default function CheckboxGroup({ value = [], onChange, error, step }) {
               🌐
             </span>
             <span className="text-sm sm:text-base font-semibold text-[var(--text-primary)] flex-1">
-              Other
+              Something else
             </span>
           </div>
         </motion.button>
@@ -180,7 +181,7 @@ export default function CheckboxGroup({ value = [], onChange, error, step }) {
               type="text"
               value={otherText}
               onChange={handleOtherText}
-              placeholder="Please specify..."
+              placeholder="Write your answer here"
               className={`premium-input ${error ? 'error' : ''}`}
               autoFocus
               aria-label="Specify other option text"

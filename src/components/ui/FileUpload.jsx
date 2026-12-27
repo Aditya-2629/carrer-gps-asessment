@@ -3,14 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { UploadSimple, FileDoc, FilePdf, CheckCircle, WarningCircle, Sparkle } from '@phosphor-icons/react'
 import useAppStore, { showToast } from '../../store/useAppStore'
 import { api } from '../../lib/api'
-import {
-  normalizeLinkedInUrl,
-  isLinkedinProfileMatchingUrl,
-  writeCachedLinkedinScrape,
-  clearCachedLinkedinScrape,
-  writeCachedResumeReport,
-  clearCachedResumeReport,
-} from '../../lib/linkedinUrlUtils'
+import { normalizeLinkedInUrl } from '../../lib/linkedinUrlUtils'
 import { getFriendlyErrorMessage } from '../../lib/errorMessages'
 import { fastScanResumeFile } from '../../lib/fastResumeScanner'
 import { trackAnalytics } from '../../lib/analytics'
@@ -150,27 +143,19 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
           if (detectedLinkedin) {
             bulkUpdates.linkedin = detectedLinkedin
             if (typeof window !== 'undefined') {
-              const activeUrl = normalizeLinkedInUrl(window.__linkedinScrapeUrl || window.__linkedinScrapeInProgress || '')
-              if (activeUrl !== detectedLinkedin || !window.__linkedinScrapePromise) {
-                clearCachedLinkedinScrape()
-                window.__linkedinScrapeUrl = detectedLinkedin
+              if (window.__linkedinScrapeInProgress !== detectedLinkedin && !window.__linkedinScrapePromise) {
                 window.__linkedinScrapeInProgress = detectedLinkedin
                 window.__linkedinScrapePromise = api.scrapeLinkedInProfile(detectedLinkedin).then((res) => {
-                  if (window.__linkedinScrapeUrl === detectedLinkedin) {
-                    window.__linkedinScrapeInProgress = null
-                  }
-                  if (res?.profile && isLinkedinProfileMatchingUrl(res.profile, detectedLinkedin)) {
+                  window.__linkedinScrapeInProgress = null
+                  if (res?.profile) {
                     useAppStore.getState().setFormData('linkedinData', res.profile)
-                    writeCachedLinkedinScrape(detectedLinkedin, res.profile)
-                    return res.profile
+                    try {
+                      sessionStorage.setItem('craftureLinkedinScrape', JSON.stringify(res.profile))
+                    } catch (_e) {}
                   }
-                  useAppStore.getState().setFormData('linkedinData', null)
-                  clearCachedLinkedinScrape()
-                  return null
+                  return res?.profile || null
                 }).catch(() => {
-                  if (window.__linkedinScrapeUrl === detectedLinkedin) {
-                    window.__linkedinScrapeInProgress = null
-                  }
+                  window.__linkedinScrapeInProgress = null
                   return null
                 })
               }
@@ -178,7 +163,6 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
           } else {
             bulkUpdates.linkedin = ''
             bulkUpdates.linkedinData = null
-            clearCachedLinkedinScrape()
           }
           // Always overwrite identity fields from newly parsed resume (never keep stale test candidate)
           if (detectedName) {
@@ -241,15 +225,20 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
             },
           })
 
-          writeCachedResumeReport(file, {
-            analysis: result.analysis,
-            meta: {
-              filename: file.name,
-              analyzedAt: new Date().toISOString(),
-              marketContext: result.marketContext || null,
-              canonicalResume: result.canonicalResume || null,
-            },
-          })
+          try {
+            sessionStorage.setItem(
+              'craftureResumeReport',
+              JSON.stringify({
+                analysis: result.analysis,
+                meta: {
+                  filename: file.name,
+                  analyzedAt: new Date().toISOString(),
+                  marketContext: result.marketContext || null,
+                  canonicalResume: result.canonicalResume || null,
+                },
+              })
+            )
+          } catch (_e) {}
         } else {
           throw new Error('Analysis returned incomplete payload.')
         }
@@ -326,25 +315,17 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
         window.__uploadedResumeFile = file
       }
 
-      // 1. Clear all previous candidate session/local storage entries immediately when a new file is selected
-      clearCachedResumeReport()
-      clearCachedLinkedinScrape()
+      // 1. Clear all previous candidate session storage entries immediately when a new file is selected
       if (typeof sessionStorage !== 'undefined') {
-        sessionStorage.removeItem('craftureFullReport')
-        sessionStorage.removeItem('career_gps_report_data')
-      }
-      if (typeof localStorage !== 'undefined') {
-        localStorage.removeItem('craftureFullReport')
-        localStorage.removeItem('career_gps_report_data')
+        sessionStorage.removeItem('craftureResumeReport')
+        sessionStorage.removeItem('craftureLinkedinScrape')
       }
       if (typeof window !== 'undefined') {
-        window.__linkedinScrapeUrl = null
         window.__linkedinScrapeInProgress = null
         window.__linkedinScrapePromise = null
       }
 
-      // 2. Reset the store state to ensure no previous candidate metadata or report is retained
-      useAppStore.getState().setReportData(null)
+      // 2. Reset the store state to ensure no previous candidate metadata is sent
       useAppStore.getState().setResumeAnalysis({
         status: 'idle',
         data: null,
@@ -368,35 +349,24 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
       try {
         const fastInfo = await fastScanResumeFile(file)
         if (fastInfo.linkedin) {
-          const normFastLinkedin = normalizeLinkedInUrl(fastInfo.linkedin)
-          if (normFastLinkedin) {
-            fastLinkedIn = normFastLinkedin
-            useAppStore.getState().setFormData('linkedin', fastLinkedIn)
-            if (typeof window !== 'undefined') {
-              const activeUrl = normalizeLinkedInUrl(window.__linkedinScrapeUrl || window.__linkedinScrapeInProgress || '')
-              if (activeUrl !== fastLinkedIn || !window.__linkedinScrapePromise) {
-                clearCachedLinkedinScrape()
-                window.__linkedinScrapeUrl = fastLinkedIn
-                window.__linkedinScrapeInProgress = fastLinkedIn
-                window.__linkedinScrapePromise = api.scrapeLinkedInProfile(fastLinkedIn).then((res) => {
-                  if (window.__linkedinScrapeUrl === fastLinkedIn) {
-                    window.__linkedinScrapeInProgress = null
-                  }
-                  if (res?.profile && isLinkedinProfileMatchingUrl(res.profile, fastLinkedIn)) {
-                    useAppStore.getState().setFormData('linkedinData', res.profile)
-                    writeCachedLinkedinScrape(fastLinkedIn, res.profile)
-                    return res.profile
-                  }
-                  useAppStore.getState().setFormData('linkedinData', null)
-                  clearCachedLinkedinScrape()
-                  return null
-                }).catch(() => {
-                  if (window.__linkedinScrapeUrl === fastLinkedIn) {
-                    window.__linkedinScrapeInProgress = null
-                  }
-                  return null
-                })
-              }
+          fastLinkedIn = fastInfo.linkedin
+          useAppStore.getState().setFormData('linkedin', fastLinkedIn)
+          if (typeof window !== 'undefined') {
+            if (window.__linkedinScrapeInProgress !== fastLinkedIn && !window.__linkedinScrapePromise) {
+              window.__linkedinScrapeInProgress = fastLinkedIn
+              window.__linkedinScrapePromise = api.scrapeLinkedInProfile(fastLinkedIn).then((res) => {
+                window.__linkedinScrapeInProgress = null
+                if (res?.profile) {
+                  useAppStore.getState().setFormData('linkedinData', res.profile)
+                  try {
+                    sessionStorage.setItem('craftureLinkedinScrape', JSON.stringify(res.profile))
+                  } catch (_e) {}
+                }
+                return res?.profile || null
+              }).catch(() => {
+                window.__linkedinScrapeInProgress = null
+                return null
+              })
             }
           }
         }
@@ -611,11 +581,11 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
       <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5 pb-0.5">
         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium bg-emerald-50 dark:bg-[#102419] text-[#15803D] dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-500/30 shadow-2xs">
           <CheckCircle size={13} weight="fill" className="text-[#15803D] dark:text-emerald-400 shrink-0" />
-          <span>Checked on 100+ Resume Parameters</span>
+          <span>We check 90+ things in your resume</span>
         </span>
         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium bg-emerald-50 dark:bg-[#102419] text-[#15803D] dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-500/30 shadow-2xs">
           <CheckCircle size={13} weight="fill" className="text-[#15803D] dark:text-emerald-400 shrink-0" />
-          <span>Compared with 90+ Real Market JDs</span>
+          <span>We compare your resume with 35 to 50 real job posts</span>
         </span>
       </div>
 

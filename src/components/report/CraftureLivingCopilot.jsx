@@ -2,7 +2,6 @@ import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import gsap from 'gsap'
 import { getMascotPose, preloadMascotAssets } from '../../assets/mascot'
-import CraftureAnimatedMascot from '../common/CraftureAnimatedMascot'
 import {
   useReportGuideStore,
   EMOTION_PALETTES,
@@ -40,12 +39,12 @@ const ASSESSMENT_STEP_TIPS = {
   },
   targetedMatchPct: {
     chip: 'Targeting Precision',
-    text: 'Applying only to roles with an 80%+ qualification match yields 4x higher recruiter screen conversions.',
+    text: 'Applying only to roles where you match most of the requirements keeps your effort on roles you can actually win.',
     emotion: 'thinking',
   },
   searchMethods: {
     chip: 'Sourcing Mix',
-    text: 'Multi-channel hunters who combine referrals and direct recruiter outreach land offers 2.8x faster.',
+    text: 'Combining referrals with direct recruiter outreach gives hiring teams more than one way to notice you.',
     emotion: 'celebrating',
   },
   consultancy: {
@@ -190,47 +189,15 @@ export default function CraftureLivingCopilot({
   const [isAsleep, setIsAsleep] = useState(false)
   const [isStageHovered, setIsStageHovered] = useState(false)
 
-  // Freely draggable position state with localStorage persistence + viewport bounds clamping
-  const getBounds = (mobile) => {
-    if (typeof window === 'undefined') return { top: -500, bottom: 10, left: -800, right: 10 }
-    const w = window.innerWidth || 360
-    const h = window.innerHeight || 640
-    if (mobile) {
-      const box = 84
-      return {
-        top: Math.min(-20, -(h - 14 - box)),
-        bottom: 8,
-        left: -8,
-        right: Math.max(20, w - 12 - box),
-      }
-    }
-    const box = 148
-    return {
-      top: Math.min(-40, -(h - 76 - box)),
-      bottom: 10,
-      left: Math.min(-40, -(w - 24 - box)),
-      right: 10,
-    }
-  }
-
+  // Freely draggable position state with localStorage persistence
   const [mascotPos, setMascotPos] = useState(() => {
     if (typeof window === 'undefined') return { x: 0, y: 0 }
-    const mobile = window.innerWidth < 640
-    const bounds = getBounds(mobile)
     try {
       const saved = localStorage.getItem('cgps_mascot_pos')
       if (saved) {
         const parsed = JSON.parse(saved)
         if (typeof parsed?.x === 'number' && typeof parsed?.y === 'number') {
-          const modeMatches = !parsed.mode || parsed.mode === (mobile ? 'mobile' : 'desktop')
-          const inBounds =
-            parsed.x >= bounds.left &&
-            parsed.x <= bounds.right &&
-            parsed.y >= bounds.top &&
-            parsed.y <= bounds.bottom
-          if (modeMatches && inBounds) {
-            return { x: parsed.x, y: parsed.y }
-          }
+          return parsed
         }
       }
     } catch (_e) {}
@@ -238,29 +205,32 @@ export default function CraftureLivingCopilot({
   })
   const isDraggingRef = useRef(false)
   const [isDragging, setIsDragging] = useState(false)
-  const [dragConstraints, setDragConstraints] = useState(() =>
-    getBounds(typeof window !== 'undefined' ? window.innerWidth < 640 : false)
-  )
+  const [dragConstraints, setDragConstraints] = useState({ top: -500, bottom: 10, left: -800, right: 10 })
 
   useEffect(() => {
     const updateConstraints = () => {
       if (typeof window === 'undefined') return
-      const mobile = window.innerWidth < 640
-      const bounds = getBounds(mobile)
-      setDragConstraints(bounds)
-      setMascotPos((prev) => ({
-        x: Math.max(bounds.left, Math.min(bounds.right, prev?.x || 0)),
-        y: Math.max(bounds.top, Math.min(bounds.bottom, prev?.y || 0)),
-      }))
+      const w = window.innerWidth || 360
+      const h = window.innerHeight || 640
+      const mascotW = w < 640 ? 120 : 160
+      const mascotH = w < 640 ? 120 : 160
+      const bottomOffset = isAssessment ? 70 : 90
+      const rightOffset = w < 640 ? 16 : 28
+
+      const maxUp = -(h - bottomOffset - mascotH)
+      const maxLeft = -(w - rightOffset - mascotW)
+
+      setDragConstraints({
+        top: Math.min(-40, maxUp),
+        bottom: 10,
+        left: Math.min(-40, maxLeft),
+        right: 10,
+      })
     }
 
     updateConstraints()
     window.addEventListener('resize', updateConstraints)
-    window.addEventListener('orientationchange', updateConstraints)
-    return () => {
-      window.removeEventListener('resize', updateConstraints)
-      window.removeEventListener('orientationchange', updateConstraints)
-    }
+    return () => window.removeEventListener('resize', updateConstraints)
   }, [isAssessment])
 
   // Preload all animated clips and pose assets for 0ms zero-flicker switching
@@ -1030,10 +1000,11 @@ export default function CraftureLivingCopilot({
 
   return (
     <div
-      className="fixed bottom-[14px] left-3 right-auto sm:bottom-[76px] sm:right-6 sm:left-auto z-40 pointer-events-none select-none print:hidden flex flex-col items-start sm:items-end max-w-[calc(100vw-1.5rem)]"
+      data-floating="mascot"
+      className={`fixed ${isAssessment ? 'bottom-4 right-3 sm:bottom-6 sm:right-6' : 'bottom-4 right-3 sm:bottom-20 sm:right-6'} z-40 pointer-events-none select-none print:hidden flex flex-col items-end max-w-[calc(100vw-1.5rem)]`}
       aria-label="Crafture Living Copilot Companion"
     >
-      {/* ─── Studio-Grade Forest Green Mascot (Locked 148px x 148px / mobile 112px x 112px) ─── */}
+      {/* ─── Studio-Grade Forest Green Mascot (Locked 148px desktop / mobile 76px (390px overlap fix)) ─── */}
       <motion.div
         drag
         dragMomentum={false}
@@ -1053,11 +1024,7 @@ export default function CraftureLivingCopilot({
           }
           setMascotPos(clamped)
           try {
-            const mobile = typeof window !== 'undefined' && window.innerWidth < 640
-            localStorage.setItem(
-              'cgps_mascot_pos',
-              JSON.stringify({ ...clamped, mode: mobile ? 'mobile' : 'desktop' })
-            )
+            localStorage.setItem('cgps_mascot_pos', JSON.stringify(clamped))
           } catch (_e) {}
           setTimeout(() => {
             isDraggingRef.current = false
@@ -1074,7 +1041,7 @@ export default function CraftureLivingCopilot({
           onDoubleClick={handleMascotDoubleClick}
           onMouseEnter={() => setIsStageHovered(true)}
           onMouseLeave={() => setIsStageHovered(false)}
-          className="relative w-[76px] h-[76px] sm:w-[140px] sm:h-[140px] flex items-center justify-center bg-transparent select-none group/mascot"
+          className="relative w-[76px] h-[76px] sm:w-[148px] sm:h-[148px] flex items-center justify-center select-none group/mascot"
           title="Click to chat with Atlas · Drag to move"
         >
           {/* Tight radial-gradient elliptical floor shadow underneath */}
@@ -1102,16 +1069,20 @@ export default function CraftureLivingCopilot({
               damping: 25,
             }}
           >
-            <CraftureAnimatedMascot
-              pose={currentMascotPose}
-              size="100%"
-              showShadow={false}
-              interactive={false}
-              scaleOnHover={false}
-              isCelebrating={isCelebrating}
-              alt="Crafture Executive Mascot"
-              className="w-full h-full pointer-events-none"
-            />
+            <AnimatePresence mode="wait">
+              <motion.img
+                key={resolvedMascotSrc}
+                src={resolvedMascotSrc}
+                alt="Crafture Executive Mascot"
+                initial={{ opacity: 0, scale: 0.98 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.98 }}
+                transition={{ duration: 0.15, ease: 'easeOut' }}
+                className="w-full h-full object-contain filter drop-shadow-sm select-none pointer-events-none"
+                loading="eager"
+                decoding="async"
+              />
+            </AnimatePresence>
           </motion.div>
 
           {/* Minimal Floating Indicator Badge on hover */}

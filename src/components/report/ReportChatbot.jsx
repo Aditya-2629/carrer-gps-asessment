@@ -500,6 +500,7 @@ export default function ReportChatbot({ hideLauncher = false }) {
       reportData?._id ||
       reportData?.user_answers?.userId ||
       sessionStorage.getItem('career_gps_user_id') ||
+      localStorage.getItem('career_gps_user_id') ||
       null
     )
   }, [storeUserId, reportData])
@@ -813,8 +814,9 @@ export default function ReportChatbot({ hideLauncher = false }) {
         const token =
           typeof window !== 'undefined'
             ? window.__useAppStore?.getState()?.sessionToken ||
+              localStorage?.getItem('crafture_session_token') ||
               sessionStorage?.getItem('crafture_session_token') ||
-              sessionStorage?.getItem('x-user-token')
+              localStorage?.getItem('x-user-token')
             : null
 
         const reqHeaders = {

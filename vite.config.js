@@ -57,43 +57,30 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('node_modules')) {
-            // Heavy vector PDF rendering engine loaded async on click only
-            if (
-              id.includes('@react-pdf') ||
-              id.includes('pdfkit') ||
-              id.includes('fontkit') ||
-              id.includes('png-js') ||
-              id.includes('restructure')
-            ) {
-              return 'pdf-vendor'
-            }
-            // Motion, GSAP, Mascot animations
-            if (
-              id.includes('framer-motion') ||
-              id.includes('gsap') ||
-              id.includes('wobnimo')
-            ) {
-              return 'motion-vendor'
-            }
-            // Charts & Data Viz
-            if (
-              id.includes('recharts') ||
-              id.includes('d3-') ||
-              id.includes('victory')
-            ) {
-              return 'charts-vendor'
-            }
-            // Core Framework
-            if (
-              id.includes('react') ||
-              id.includes('react-dom') ||
-              id.includes('zustand') ||
-              id.includes('@tanstack')
-            ) {
-              return 'react-vendor'
-            }
+          // Bundle rule (25 Dec): only name vendor chunks for packages the
+          // landing entry itself uses. Naming pdf/charts vendor chunks made
+          // shared transitive deps (buffer/react-is/prop-types…) land inside
+          // them, so the entry statically imported 1 symbol from each and
+          // Vite modulepreloaded the whole ~1.2 MB pdf-vendor + ~355 KB
+          // charts-vendor on first paint. PDF (dynamic import on download
+          // click) and recharts (lazy ReportDashboard) now split naturally
+          // into lazy chunks. Match exact package names, never substrings:
+          // substring 'react' would also capture @react-pdf/renderer.
+          const pkg = id.match(/node_modules\/((?:@[^/]+\/)?[^/]+)/)?.[1]
+          if (!pkg) return undefined
+          if (pkg === 'framer-motion' || pkg === 'motion-dom' || pkg === 'motion-utils') {
+            return 'motion-vendor'
           }
+          if (
+            pkg === 'react' ||
+            pkg === 'react-dom' ||
+            pkg === 'scheduler' ||
+            pkg === 'zustand' ||
+            pkg.startsWith('@tanstack/')
+          ) {
+            return 'react-vendor'
+          }
+          return undefined
         },
       },
     },

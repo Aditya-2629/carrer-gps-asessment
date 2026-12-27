@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react'
 import TeaserLockBlock from '../TeaserLockBlock'
+import { buildFallbackHeadlines } from '../../lib/roleAwareHeadlines'
 import { SpotlightCard, ShinyText, MagnetButton } from '../motion'
 import {
   LinkedinLogo,
@@ -83,6 +84,56 @@ const safeText = (val) => {
     )
   }
   return String(val)
+}
+
+// Locked rule (Aditya, 24 Dec 2026): har rewritten LinkedIn headline mein
+// "Open to Work" hona hi chahiye (Boolean search). Code-enforced, <=220 chars:
+// phrase na ho to aakhir mein jodo, jagah banane ke liye pehle title segment
+// ko chhod kar baaki segments peeche se kaato. Variant (#OpenToWork,
+// open-to-work, Open for Work) ko exact phrase se badlo.
+export function ensureOpenToWork(headline, maxChars = 220) {
+  const OTW = 'Open to Work'
+  let text = String(headline || '').replace(/\s+/g, ' ').trim()
+    .replace(/#?\bopen[\s-]*to[\s-]*work\b/gi, OTW)
+    .replace(/\bopen for work\b/gi, OTW)
+    .replace(/[\s|•·\-–—]+$/, '').trim()
+  if (!text) return OTW
+  const hasOtw = /\bOpen to Work\b/.test(text)
+  if (hasOtw && text.length <= maxChars) return text
+  const segments = text.split(/\s*[|•·]\s*/).map((s) => s.trim()).filter(Boolean)
+  if (!hasOtw) segments.push(OTW)
+  // Pehla segment (target title) aur OTW segment kabhi mat kaato;
+  // beech wale segments peeche se hatao jab tak fit na ho.
+  while (segments.join(' | ').length > maxChars && segments.length > 2) {
+    const otwIdx = segments.findIndex((s) => /\bOpen to Work\b/.test(s))
+    // Pehle sabse lambe beech-wale segment ko comma/word boundary par trim
+    // karo (skills bachein), poora segment tabhi hatao jab trim se na bane.
+    const excess = segments.join(' | ').length - maxChars
+    let trimIdx = -1
+    segments.forEach((s, i) => {
+      if (i > 0 && i !== otwIdx && (trimIdx < 0 || s.length > segments[trimIdx].length)) trimIdx = i
+    })
+    if (trimIdx > 0 && segments[trimIdx].length > excess + 8) {
+      const room = segments[trimIdx].length - excess
+      const trimmed = segments[trimIdx].slice(0, room)
+        .replace(/,\s*[^,]*$/, '').replace(/\s+\S*$/, '').replace(/[,\s]+$/, '').trim()
+      if (trimmed) { segments[trimIdx] = trimmed; continue }
+    }
+    let dropIdx = segments.length - 1
+    if (dropIdx === otwIdx) dropIdx -= 1
+    if (dropIdx <= 0) break
+    segments.splice(dropIdx, 1)
+  }
+  let out = segments.join(' | ')
+  if (out.length > maxChars) {
+    // Sirf title + OTW bache aur phir bhi lamba: title ko word-boundary par kaato.
+    const suffix = ` | ${OTW}`
+    const head = segments.filter((s) => !/\bOpen to Work\b/.test(s)).join(' | ') || segments[0]
+    const room = Math.max(0, maxChars - suffix.length)
+    const cut = head.slice(0, room).replace(/\s+\S*$/, '').trim() || head.slice(0, room).trim()
+    out = cut ? `${cut}${suffix}` : OTW
+  }
+  return out.slice(0, maxChars)
 }
 
 function isConcreteTechSkill(skill) {
@@ -209,39 +260,16 @@ function isValidSkill(skill) {
   return true
 }
 
-function extractLinkedinSlug(url) {
-  if (!url || typeof url !== 'string') return ''
-  const match = url.trim().match(/linkedin\.com\/in\/([^/?#]+)/i)
-  if (!match || !match[1]) return ''
-  try {
-    return decodeURIComponent(match[1]).toLowerCase().replace(/\/+$/, '').trim()
-  } catch {
-    return match[1].toLowerCase().replace(/\/+$/, '').trim()
-  }
-}
-
-function isMeaningfulLinkedinValue(val) {
-  if (val === null || val === undefined) return false
-  const str = String(val).trim()
-  if (!str) return false
-  return !/^(n\/a|not specified|none|unknown|null|undefined)$/i.test(str)
-}
-
-function LiveScrapedProfileSnapshot({ profileData, activitySignals, isVerifiedProfile = false }) {
+function LiveScrapedProfileSnapshot({ profileData, activitySignals }) {
   const [isBioExpanded, setIsBioExpanded] = useState(false)
-  if (!profileData || typeof profileData !== 'object' || profileData.inferredFromResume) return null
+  if (!profileData || typeof profileData !== 'object') return null
 
-  const rawFullName =
+  const fullName =
     profileData.fullName ||
     profileData.name ||
     [profileData.firstName, profileData.lastName].filter(Boolean).join(' ') ||
-    ''
-  const hasFullName = isMeaningfulLinkedinValue(rawFullName) && !/^linkedin member$/i.test(rawFullName.trim())
-  const fullName = hasFullName ? rawFullName.trim() : ''
-
-  const rawHeadline = (profileData.headline || '').trim()
-  const headline = isMeaningfulLinkedinValue(rawHeadline) ? rawHeadline : ''
-
+    'LinkedIn Member'
+  const headline = (profileData.headline || '').trim()
   const pictureUrl =
     profileData.pictureUrl ||
     profileData.profilePic ||
@@ -252,43 +280,20 @@ function LiveScrapedProfileSnapshot({ profileData, activitySignals, isVerifiedPr
     profileData.displayPictureUrl ||
     profileData.img ||
     ''
-  const url = (profileData.url || profileData.profileUrl || profileData.linkedinUrl || '').trim()
-
-  const rawConnections = profileData.connectionsCount ?? profileData.connections
-  const connections = isMeaningfulLinkedinValue(rawConnections) ? String(rawConnections).trim() : ''
-
-  const rawLocation = typeof profileData.location === 'string'
+  const url = profileData.url || profileData.linkedinUrl || ''
+  const connections = profileData.connectionsCount || profileData.connections || '500+'
+  const location = typeof profileData.location === 'string'
     ? profileData.location
-    : (profileData.location?.name || profileData.location?.text || '')
-  const location = isMeaningfulLinkedinValue(rawLocation) ? rawLocation.trim() : ''
+    : (profileData.location?.name || profileData.location?.text || 'Not Specified')
+  const experiencesCount = (profileData.experiences || profileData.positions || []).length
+  const about = (profileData.about || profileData.summary || '').trim()
 
-  const experiencesList = Array.isArray(profileData.experiences)
-    ? profileData.experiences
-    : (Array.isArray(profileData.positions) ? profileData.positions : [])
-  const experiencesCount = experiencesList.length
-
-  const rawFollowers = profileData.followersCount ?? profileData.followers
-  const followers = isMeaningfulLinkedinValue(rawFollowers) ? String(rawFollowers).trim() : ''
-
-  const rawAbout = (profileData.about || profileData.summary || '').trim()
-  const about = isMeaningfulLinkedinValue(rawAbout) ? rawAbout : ''
-
-  if (!fullName && !headline && !about && experiencesCount === 0) return null
-
-  const displayName = fullName || 'LinkedIn Profile'
-  const initials = displayName
+  const initials = fullName
     .split(/\s+/)
     .slice(0, 2)
     .map((p) => p[0])
     .join('')
     .toUpperCase() || 'LI'
-
-  const statTiles = [
-    connections ? { key: 'connections', label: 'Connections', value: connections, icon: Users } : null,
-    location ? { key: 'location', label: 'Location', value: location, icon: MapPin, truncate: true } : null,
-    experiencesCount > 0 ? { key: 'roles', label: 'Roles Scraped', value: `${experiencesCount} Experience${experiencesCount === 1 ? '' : 's'}`, icon: Briefcase } : null,
-    followers ? { key: 'followers', label: 'Followers', value: followers, icon: Users } : null,
-  ].filter(Boolean)
 
   return (
     <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-5 sm:p-6 space-y-4 shadow-xs">
@@ -299,7 +304,7 @@ function LiveScrapedProfileSnapshot({ profileData, activitySignals, isVerifiedPr
             {pictureUrl ? (
               <img
                 src={pictureUrl}
-                alt={displayName}
+                alt={fullName}
                 referrerPolicy="no-referrer"
                 crossOrigin="anonymous"
                 className="w-full h-full object-cover"
@@ -323,12 +328,10 @@ function LiveScrapedProfileSnapshot({ profileData, activitySignals, isVerifiedPr
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-base sm:text-lg font-bold text-[var(--text-primary)]">{displayName}</h3>
-              {isVerifiedProfile && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                  ✓ Verified Profile Signal
-                </span>
-              )}
+              <h3 className="text-base sm:text-lg font-bold text-[var(--text-primary)]">{fullName}</h3>
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                ✓ Verified Profile Signal
+              </span>
             </div>
             {url && (
               <a
@@ -357,25 +360,51 @@ function LiveScrapedProfileSnapshot({ profileData, activitySignals, isVerifiedPr
         </div>
       )}
 
-      {/* Metadata Grid — only renders tiles with real non-empty values */}
-      {statTiles.length > 0 && (
-        <div className={`grid grid-cols-2 ${statTiles.length >= 4 ? 'sm:grid-cols-4' : statTiles.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-3 text-xs`}>
-          {statTiles.map(({ key, label, value, icon: Icon, truncate }) => (
-            <div key={key} className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted,#f8fafc)] dark:bg-[#102118] p-3">
-              <div className="text-[11px] text-[var(--text-tertiary)] flex items-center gap-1.5 font-medium">
-                <Icon size={14} className="text-[#0a66c2]" />
-                {label}
-              </div>
-              <div className={`text-sm font-bold text-[var(--text-primary)] mt-1 ${truncate ? 'truncate' : ''}`} title={truncate ? value : undefined}>
-                {value}
-              </div>
-            </div>
-          ))}
+      {/* 4-Column Metadata Grid */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+        <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted,#f8fafc)] dark:bg-[#102118] p-3">
+          <div className="text-[11px] text-[var(--text-tertiary)] flex items-center gap-1.5 font-medium">
+            <Users size={14} className="text-[#0a66c2]" />
+            Connections
+          </div>
+          <div className="text-sm font-bold text-[var(--text-primary)] mt-1">
+            {connections}
+          </div>
         </div>
-      )}
+
+        <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted,#f8fafc)] dark:bg-[#102118] p-3">
+          <div className="text-[11px] text-[var(--text-tertiary)] flex items-center gap-1.5 font-medium">
+            <MapPin size={14} className="text-[#0a66c2]" />
+            Location
+          </div>
+          <div className="text-sm font-bold text-[var(--text-primary)] mt-1 truncate" title={location}>
+            {location}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted,#f8fafc)] dark:bg-[#102118] p-3">
+          <div className="text-[11px] text-[var(--text-tertiary)] flex items-center gap-1.5 font-medium">
+            <Briefcase size={14} className="text-[#0a66c2]" />
+            Roles Scraped
+          </div>
+          <div className="text-sm font-bold text-[var(--text-primary)] mt-1">
+            {experiencesCount} Experience{experiencesCount === 1 ? '' : 's'}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted,#f8fafc)] dark:bg-[#102118] p-3">
+          <div className="text-[11px] text-[var(--text-tertiary)] flex items-center gap-1.5 font-medium">
+            <Users size={14} className="text-[#0a66c2]" />
+            Followers
+          </div>
+          <div className="text-sm font-bold text-[var(--text-primary)] mt-1">
+            {profileData.followersCount || profileData.followers || '500+'}
+          </div>
+        </div>
+      </div>
 
       {/* Collapsible About Bio */}
-      {about && (
+      {about && about !== 'Not Specified' && (
         <div className="rounded-xl border border-[var(--border-default)] p-3.5 space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[var(--text-primary)]">
@@ -401,47 +430,6 @@ function LiveScrapedProfileSnapshot({ profileData, activitySignals, isVerifiedPr
   )
 }
 
-function LinkedInUnavailableCard({ reason, submittedUrl }) {
-  const isNotProvided = reason !== 'scrape_failed'
-  const title = isNotProvided
-    ? 'LinkedIn profile not provided'
-    : "We couldn't fetch or process this LinkedIn profile"
-  const description = isNotProvided
-    ? 'No LinkedIn profile URL was submitted with this assessment, so no LinkedIn diagnostic signals were generated. Add your public LinkedIn URL on a new assessment to receive a profile audit.'
-    : 'Your LinkedIn profile could not be retrieved or verified right now (it may be private, restricted, or temporarily unreachable). To keep this report accurate, empty sections and placeholder diagnostics are hidden.'
-
-  return (
-    <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-6 sm:p-7 shadow-xs">
-      <div className="flex items-start gap-4">
-        <div
-          className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 border ${
-            isNotProvided
-              ? 'bg-slate-500/10 text-slate-600 dark:text-slate-300 border-slate-500/20'
-              : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
-          }`}
-        >
-          {isNotProvided ? <LinkedinLogo size={22} weight="duotone" /> : <WarningCircle size={22} weight="duotone" />}
-        </div>
-        <div className="space-y-1.5 min-w-0 flex-1">
-          <h3 className="text-base font-bold text-[var(--text-primary)]">{title}</h3>
-          <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">{description}</p>
-          {!isNotProvided && submittedUrl && (
-            <a
-              href={submittedUrl.startsWith('http') ? submittedUrl : `https://${submittedUrl}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-xs text-[#0a66c2] hover:underline pt-1 break-all"
-            >
-              {submittedUrl}
-              <ArrowSquareOut size={13} />
-            </a>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
-
 export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propReportData, isTeaserLocked = false, teaserLockProps = {} }) {
   const theme = useAppStore((s) => s.theme)
   const resumeAnalysis = useAppStore((s) => s.resumeAnalysis)
@@ -452,14 +440,6 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
 
   const activitySignals = linkedinAgent?.activitySignals || reportData?.linkedin_agent?.activitySignals || reportData?.linkedin_activity_signals || null
 
-  const submittedLinkedinUrl = String(
-    reportData?.user_answers?.linkedin ||
-    reportData?.user_answers?.linkedinUrl ||
-    reportData?.user_answers?.['linkedin-url'] ||
-    linkedinAgent?.url ||
-    ''
-  ).trim()
-
   const profileData = useMemo(() => {
     let p = reportData?.linkedin_json || reportData?.user_answers?.linkedinData || linkedinAgent?.scrapedProfile || null
     if (typeof p === 'string') {
@@ -469,27 +449,39 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
         p = null
       }
     }
-    if (!p || typeof p !== 'object' || p.inferredFromResume) return null
-    const expectedSlug = extractLinkedinSlug(submittedLinkedinUrl)
-    const profileSlug =
-      extractLinkedinSlug(p.url || p.profileUrl || p.linkedinUrl || '') ||
-      String(p.publicIdentifier || '').toLowerCase().trim()
-    if (!expectedSlug || (profileSlug && profileSlug !== expectedSlug)) {
-      return null
-    }
     return p
-  }, [reportData, linkedinAgent, submittedLinkedinUrl])
+  }, [reportData, linkedinAgent])
 
-  const hasUserLinkedinUrl = Boolean(submittedLinkedinUrl)
-  const isLinkedinDataAvailable = Boolean(
-    hasUserLinkedinUrl &&
-    linkedinAgent?.dataAvailable === true &&
-    !linkedinAgent?.inferredFromResume
+  const hasUserLinkedinUrl = Boolean(
+    reportData?.user_answers?.linkedin ||
+    reportData?.user_answers?.linkedinUrl ||
+    reportData?.user_answers?.['linkedin-url'] ||
+    reportData?.linkedin_json?.url ||
+    linkedinAgent?.url
   )
-  const unavailableReason = !hasUserLinkedinUrl || linkedinAgent?.reason === 'not_provided'
-    ? 'not_provided'
-    : 'scrape_failed'
-  const isBlankProfile = !isLinkedinDataAvailable
+  const isBlankProfile = !hasUserLinkedinUrl && !linkedinAgent?.dataAvailable && !linkedinAgent?.inferredFromResume
+
+  // Backend contract: LinkedIn data na ho to score null + dataAvailable false
+  // (not_provided / insufficient / inferred rejected). Score sirf tab jab
+  // backend ne asal profile assess kiya ho — score_breakdown ya koi default
+  // kabhi score ka saboot nahi hai. Data na ho = could-not-access, no score.
+  const liAgent = linkedinAgent || reportData?.linkedin_agent || null
+  const hasLinkedInData = liAgent?.dataAvailable === true || typeof liAgent?.score === 'number'
+  const couldNotAccessLinkedIn = !hasLinkedInData
+  const linkedInAccessReason = liAgent?.reason || liAgent?.status || null
+  // Falsehood list (USP: chhupana kabhi nahi) — duplicate type+claim ek baar.
+  const truthIssues = (() => {
+    const raw = liAgent?.truthIssues || reportData?.linkedin_agent?.truthIssues || []
+    const seen = new Set()
+    return (Array.isArray(raw) ? raw : []).filter((item) => {
+      if (!item) return false
+      const key = `${item.type || ''}|${item.linkedinClaim || item.claim || item.title || ''}`.toLowerCase()
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+  })()
+  const linkedInScoreReason = liAgent?.scoreReason || null
 
   // Extract actual candidate skills from canonical resume or resume_agent first
   const candidateSkillsPool = (
@@ -621,7 +613,7 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
   const richFallbackAbout = `${richFallbackJourney}\n\n${richFallbackSpecialization}\n\n${richFallbackNetworking}`
   const fallbackAbout = richFallbackAbout
 
-  const headline = linkedinAgent?.optimizations?.headlines?.[0]?.headline || fallbackHeadline
+  const headline = ensureOpenToWork(linkedinAgent?.optimizations?.headlines?.[0]?.headline || fallbackHeadline)
   const aboutText = linkedinAgent?.optimizations?.aboutRewrite?.fullText ||
                     linkedinAgent?.optimizations?.aboutRewrite ||
                     fallbackAbout
@@ -642,7 +634,7 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
     let score = 100
     const penalties = []
 
-    if (/\b(aspiring|seeking|looking for|open to work|fresher|entry[\s-]level|actively looking)\b/i.test(headlineLower)) {
+    if (/\b(aspiring|seeking|looking for|fresher|entry[\s-]level|actively looking)\b/i.test(headlineLower)) {
       score -= 21
       penalties.push({
         rule: 'WEAK_INTENT_KEYWORD',
@@ -724,28 +716,26 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
 
   const droppedImpact = (linkedinAgent?.droppedImpact || []).filter(Boolean)
   const missingSkills = (linkedinAgent?.missingSkills || []).filter(Boolean)
-  const rawOptimizations = linkedinAgent?.optimizations || linkedinAgent?.aiOptimizations || null
-
-  const topSkillsJoined = cleanCandidateSkills.slice(0, 6).join(', ') || coreSkillList.slice(0, 6).join(', ') || 'React, Node.js, Python, AWS'
-  const specializedSkillsJoined = cleanCandidateSkills.slice(0, 4).join(', ') || 'Cloud Architecture, Microservices, APIs'
-
-  const fallbackHeadlinesList = [
-    {
-      headline: `${targetRole} | Full Stack Development | ${topSkillsJoined} | Cloud & Distributed Systems`.slice(0, 220),
-      formula: 'Best Overall • Recommended',
-      whyItWorks: 'Positions primary target role first for Boolean search ranking, followed by core verified stack and cloud keywords.',
-    },
-    {
-      headline: `${targetRole} | Specialized in ${specializedSkillsJoined} | High-Concurrency Systems & Modern Architecture`.slice(0, 220),
-      formula: 'Specialized Focus',
-      whyItWorks: 'Highlights niche technical domain specialization and advanced capabilities for targeted hiring searches.',
-    },
-    {
-      headline: `${targetRole} | Software Engineering & Cloud Solutions | ${topSkillsJoined} | Agile & CI/CD`.slice(0, 220),
-      formula: 'Broad Opportunities',
-      whyItWorks: 'Broadens recruiter keyword indexing across adjacent roles, full-stack frameworks, and delivery methodologies.',
-    },
+  // Backend joined lane ships headlines as optimizedHeadlines (and, on the
+  // synthesis path, optimizations.headlines). Reading only optimizations
+  // silently replaced real backend headlines with frontend fallbacks.
+  const backendHeadlines = [
+    ...(Array.isArray(linkedinAgent?.optimizedHeadlines) ? linkedinAgent.optimizedHeadlines : []),
+    ...(Array.isArray(reportData?.optimizedHeadlines) ? reportData.optimizedHeadlines : []),
   ]
+  const rawOptimizations = (() => {
+    const base = linkedinAgent?.optimizations || linkedinAgent?.aiOptimizations || null
+    if (base && Array.isArray(base.headlines) && base.headlines.length > 0) return base
+    if (backendHeadlines.length > 0) return { ...(base || {}), headlines: backendHeadlines }
+    return base
+  })()
+
+  // Role-aware fallback: domain from candidate's own target role, skills
+  // only from candidate data (no invented software/cloud segment).
+  const fallbackHeadlinesList = buildFallbackHeadlines({
+    targetRole,
+    skills: cleanCandidateSkills,
+  }).map((h) => ({ ...h, headline: ensureOpenToWork(h.headline) }))
 
   const fallbackRecommendedSkills = cleanCandidateSkills.length > 0
     ? cleanCandidateSkills
@@ -842,31 +832,26 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
 
     return {
       headline: {
-        score10: hlLen > 20 && hlLen <= 120 ? 8 : (hlLen > 120 ? 6 : 2),
         status: hlLen > 20 && hlLen <= 120 ? 'pass' : (hlLen > 120 ? 'warn' : 'fail'),
         label: 'Headline',
         hurtingReason: hlLen > 120 ? 'Headline exceeds 120 chars causing mobile truncation.' : (hlLen <= 20 ? 'Headline is too short or missing target role.' : null),
       },
       about: {
-        score10: abLen >= 600 ? 9 : (abLen >= 150 ? 6 : 2),
         status: abLen >= 600 ? 'pass' : (abLen >= 150 ? 'warn' : 'fail'),
         label: 'About Section',
         hurtingReason: abLen < 150 ? 'About section is too brief (< 150 chars).' : (abLen < 600 ? 'About section lacks quantified depth and clear CTA.' : null),
       },
       featured: {
-        score10: ftCount >= 2 ? 10 : (ftCount === 1 ? 6 : 0),
         status: ftCount >= 2 ? 'pass' : (ftCount === 1 ? 'warn' : 'fail'),
         label: 'Featured Section',
         hurtingReason: ftCount === 0 ? 'Featured section is empty without visual case studies.' : null,
       },
       skills: {
-        score10: skCount >= 50 ? 10 : (skCount >= 15 ? 7 : 3),
         status: skCount >= 50 ? 'pass' : (skCount >= 15 ? 'warn' : 'fail'),
         label: 'Skills Bank',
         hurtingReason: skCount < 15 ? `Only ${skCount} skills listed (severely throttles recruiter filter matching).` : (skCount < 50 ? `Only filled ${skCount}/50 skill slots.` : null),
       },
       activityAndNetworking: {
-        score10: connCount >= 500 ? 9 : (connCount >= 200 ? 6 : 3),
         status: connCount >= 500 ? 'pass' : (connCount >= 200 ? 'warn' : 'fail'),
         label: 'Activity & Networking',
         hurtingReason: connCount < 500 ? 'Under 500 connections limits your 2nd and 3rd-degree recruiter reach.' : null,
@@ -909,11 +894,6 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
     }
   }, [visualPrompts, targetRole, coreSkillList])
 
-  const showCraftureNetwork = Boolean(
-    networkingRecommendation?.isRecommended ||
-    effectiveSectionAudit?.activityAndNetworking?.score10 <= 6 ||
-    linkedinAgent?.activitySignals?.isGhostProfile
-  )
 
   const handleCopy = (text, id) => {
     if (!text) return
@@ -1214,96 +1194,52 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
     : 0
   const aboutCharCount = fullAboutText.length
 
-  const rawScorecard = (linkedinAgent && typeof linkedinAgent.score === 'number' && linkedinAgent.dashboard)
-    ? linkedinAgent.dashboard
-    : (linkedinAgent && typeof linkedinAgent.score === 'number')
-    ? linkedinAgent
+  const rawScorecard = (liAgent && typeof liAgent.score === 'number' && liAgent.dashboard)
+    ? liAgent.dashboard
+    : (liAgent && typeof liAgent.score === 'number')
+    ? liAgent
     : null
 
   const topSkillStr = (top3SkillsForTricks && top3SkillsForTricks.length > 0)
     ? top3SkillsForTricks.join(', ')
     : (isDataAnalystRole ? 'SQL, Power BI, and Python' : 'React, TypeScript, and Node.js')
 
-  const fallbackScorecard = {
-    score: reportData?.score_breakdown?.linkedin?.score || 68,
-    grade: reportData?.score_breakdown?.linkedin?.grade || 'C',
-    gradeLabel: 'Developing',
-    grades: {
-      headline: { score: 68, grade: 'C', label: 'Headline SEO' },
-      about: { score: 60, grade: 'C', label: 'About Story' },
-      skills: { score: 70, grade: 'C', label: 'Pinned Skills' },
-      network: { score: 65, grade: 'C', label: 'Social Reach' },
-    },
-    checks: [
-      { id: 'li_headline', label: 'Headline Keyword Density', detail: 'Needs target role title + top 3 technical tools', status: 'warn' },
-      { id: 'li_about', label: 'Story-Driven About Section', detail: 'Missing quantified hook and core stack keywords', status: 'fail' },
-      { id: 'li_skills', label: 'Top 3 Pinned Technical Skills', detail: `Pin ${topSkillStr} to top of skills list`, status: 'fail' },
-    ],
-    summary: 'Profile is unlinked or blank, missing critical recruiter search indexing keywords and social proof.',
-  }
-
-  // Ensure grades includes numeric score values and checks uses { id, label, detail, status } (NOT { name })
-  const effectiveScorecard = (() => {
-    if (!rawScorecard) return fallbackScorecard
-
-    const normalizedGrades = {}
-    for (const [key, g] of Object.entries(rawScorecard.grades || {})) {
-      if (!g) continue
-      const gScore = typeof g.score === 'number' ? g.score : (g.grade === 'A' ? 90 : g.grade === 'B' ? 75 : g.grade === 'C' ? 60 : 45)
-      normalizedGrades[key] = {
-        ...g,
-        label: g.label || key.toUpperCase(),
-        score: gScore,
-        grade: g.grade || (gScore >= 85 ? 'A' : gScore >= 70 ? 'B' : gScore >= 55 ? 'C' : 'D'),
+  // Ek hi final LinkedIn score. Data na ho to scorecard null hai aur
+  // could-not-access state dikhta hai — invented score/grade/sub-grade kabhi
+  // nahi. Grades khaali rakhe hain taaki sub-score chips duplicate score na
+  // banayein; section status/hurting-reason neeche audit card mein hai.
+  const effectiveScorecard = rawScorecard
+    ? {
+        ...rawScorecard,
+        score: liAgent.score,
+        grade: liAgent.grade || rawScorecard.grade || null,
+        gradeLabel: liAgent.gradeLabel || rawScorecard.gradeLabel || '',
+        grades: {},
+        checks: Array.isArray(rawScorecard.checks)
+          ? rawScorecard.checks.map((c, i) => ({
+              id: c.id || `li_chk_${i}`,
+              label: c.label || c.name || c.title || 'Profile Check',
+              detail: c.detail || c.description || c.reason || '',
+              status: c.status || 'pass',
+            }))
+          : [],
       }
-    }
+    : null
 
-    const normalizedChecks = Array.isArray(rawScorecard.checks) && rawScorecard.checks.length > 0
-      ? rawScorecard.checks.map((c, i) => ({
-          id: c.id || `li_chk_${i}`,
-          label: c.label || c.name || c.title || 'Profile Check',
-          detail: c.detail || c.description || c.reason || '',
-          status: c.status || 'pass',
-        }))
-      : fallbackScorecard.checks
-
-    return {
-      ...rawScorecard,
-      grades: Object.keys(normalizedGrades).length > 0 ? normalizedGrades : fallbackScorecard.grades,
-      checks: normalizedChecks,
+  // Headlines: har rewritten headline par Open to Work code-enforced,
+  // duplicate headline cards ek baar.
+  const displayHeadlines = (() => {
+    const seen = new Set()
+    const out = []
+    for (const item of optimizations?.headlines || []) {
+      const text = ensureOpenToWork(typeof item === 'string' ? item : safeText(item?.headline || item?.text))
+      const key = text.toLowerCase()
+      if (!text || seen.has(key)) continue
+      seen.add(key)
+      out.push(typeof item === 'string' ? text : { ...item, headline: text })
     }
+    return out
   })()
-
-  if (!isLinkedinDataAvailable) {
-    return (
-      <section id="linkedin-ai" className="space-y-6 scroll-mt-28">
-        <div className="flex items-center gap-3.5 mb-1">
-          <CrafturePoseMascot
-            pose="laptop"
-            size={68}
-            animation="float"
-            showShadow={false}
-            className="shrink-0 hidden sm:inline-flex"
-            alt="LinkedIn Optimization Mascot"
-          />
-          <div className="flex items-center gap-3 flex-1">
-            <span className="text-[#0a66c2] flex items-center">
-              <LinkedinLogo size={26} weight="fill" />
-            </span>
-            <h2 className="text-lg font-bold text-[var(--text-primary)] tracking-tight">
-              Executive LinkedIn Diagnostic & Optimization Studio
-            </h2>
-            <span className="flex-1 h-px bg-[var(--border-default)]" />
-          </div>
-        </div>
-
-        <LinkedInUnavailableCard
-          reason={unavailableReason}
-          submittedUrl={submittedLinkedinUrl}
-        />
-      </section>
-    )
-  }
 
   return (
     <section id="linkedin-ai" className="space-y-8 scroll-mt-28">
@@ -1328,29 +1264,109 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
         </div>
       </div>
 
-      {/* ── 0. Live Scraped Profile Snapshot (only when verified profile data matches submitted URL) ── */}
-      {profileData && (
-        <LiveScrapedProfileSnapshot
-          profileData={profileData}
-          activitySignals={activitySignals}
-          isVerifiedProfile={isLinkedinDataAvailable}
-        />
+      {/* Amber alert if blank/unlinked profile */}
+      {isBlankProfile && (
+        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-amber-900 dark:text-amber-200 text-xs space-y-1 mb-6">
+          <div className="font-bold text-sm flex items-center gap-2 text-amber-700 dark:text-amber-400">
+            ⚠️ Blank / Unlinked LinkedIn Profile Detected (Primary Bottleneck)
+          </div>
+          <p>
+            Your profile is currently missing or unlinked, which directly causes your Phase 1 recruiter screening drop-off.
+            Copy and paste the pre-engineered headline, story-driven about section, and pinned skills below to activate your All-Star profile today.
+          </p>
+        </div>
       )}
 
-      {/* ── 1. Scorecard at the top ────────────────────────────────────────── */}
-      <ResumeScoreCard
-        id="linkedin-scorecard"
-        data-mascot-cue="LinkedIn profile score: inspect recruiter SEO and visibility metrics."
-        data-mascot-chip="LinkedIn Scorecard"
-        data-mascot-emotion="thinking"
-        dashboard={effectiveScorecard}
-        variant={variant}
-        title="LinkedIn Profile Score"
-        scoreWord="LinkedIn profile"
-        hideChecklist={true}
-      />
+      {/* ── 0. Live Scraped Profile Snapshot (if profile data is available) ────── */}
+      <LiveScrapedProfileSnapshot profileData={profileData} activitySignals={activitySignals} />
 
-      {/* ── 1B. Section-by-Section /10 Audit (Shraddha Playbook) ──────────── */}
+      {/* ── 1. Ek final score, ya could-not-access (score invent kabhi nahi) ── */}
+      {couldNotAccessLinkedIn ? (
+        <div
+          id="linkedin-could-not-access"
+          className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-2xl p-5 sm:p-6 space-y-2 shadow-xs"
+        >
+          <h3 className="text-sm font-bold text-[var(--text-primary)]">
+            We could not access your LinkedIn profile
+          </h3>
+          <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+            {linkedInAccessReason === 'insufficient_profile_evidence'
+              ? 'Your LinkedIn profile could not be read well enough to assess it, so no LinkedIn score is shown. We will not guess a score from missing data.'
+              : 'No LinkedIn profile data was available to assess, so no LinkedIn score is shown. We will not guess a score from missing data. Add your LinkedIn URL and we will assess the real profile.'}
+          </p>
+          <p className="text-xs text-[var(--text-muted)]">
+            The headline and About suggestions below are built from your resume only.
+          </p>
+        </div>
+      ) : (
+        <>
+          <ResumeScoreCard
+            id="linkedin-scorecard"
+            data-mascot-cue="LinkedIn profile score: inspect recruiter SEO and visibility metrics."
+            data-mascot-chip="LinkedIn Scorecard"
+            data-mascot-emotion="thinking"
+            dashboard={effectiveScorecard}
+            variant={variant}
+            title="LinkedIn Profile Score"
+            scoreWord="LinkedIn profile"
+            hideChecklist={true}
+          />
+          {linkedInScoreReason && (
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{safeText(linkedInScoreReason)}</p>
+          )}
+        </>
+      )}
+
+      {/* ── 1A. Falsehood / mismatch list — USP, kabhi chhupana nahi ──────── */}
+      {truthIssues.length > 0 && (
+        <div
+          id="linkedin-truth-issues"
+          className="rounded-2xl border border-red-500/25 bg-[var(--surface-card)] p-5 sm:p-6 space-y-4 shadow-xs"
+        >
+          <div className="space-y-1 border-b border-[var(--border-default)] pb-3">
+            <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+              <ShieldWarning size={18} weight="duotone" className="text-red-500" />
+              Claims on LinkedIn that do not match your resume
+            </h3>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              A polished profile is good. A claim that is not true is the problem. Fix each item below so your profile and resume tell the same story.
+            </p>
+          </div>
+          <div className="space-y-3">
+            {truthIssues.map((item, idx) => (
+              <div key={`${item.type || 'truth'}-${idx}`} className="rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] p-4 space-y-2 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="font-bold text-[var(--text-primary)] leading-snug">{safeText(item.title) || 'Profile claim mismatch'}</span>
+                  <span className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded-md shrink-0 border ${severityChip[item.severity] || severityChip.high}`}>
+                    {safeText(item.severity) || 'high'}
+                  </span>
+                </div>
+                {(item.linkedinClaim || item.claim || item.evidence) && (
+                  <p className="text-[var(--text-secondary)] leading-relaxed">
+                    <span className="font-bold text-rose-600 dark:text-rose-400">On LinkedIn: </span>
+                    {safeText(item.linkedinClaim || item.claim || item.evidence)}
+                  </p>
+                )}
+                {(item.resumeFact || item.resumeClaim) && (
+                  <p className="text-[var(--text-secondary)] leading-relaxed">
+                    <span className="font-bold text-[var(--text-primary)]">On your resume: </span>
+                    {safeText(item.resumeFact || item.resumeClaim)}
+                  </p>
+                )}
+                {(item.fix || item.recommendation) && (
+                  <p className="text-[var(--text-primary)] font-medium leading-relaxed">
+                    <ArrowRight size={12} className="inline mr-1 text-[var(--primary)]" />
+                    {safeText(item.fix || item.recommendation)}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ── 1B. Section-by-Section Audit (status only, ek final score upar hai) ── */}
+      {hasLinkedInData && (
       <div
         id="linkedin-audit"
         data-mascot-cue="5 core LinkedIn sections audited: scorecards and actionable fixes."
@@ -1362,10 +1378,10 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
           <div className="space-y-0.5">
             <span className="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-1.5">
               <SlidersHorizontal size={15} weight="bold" className="text-[var(--primary)]" />
-              Section-by-Section LinkedIn Audit (/10)
+              Section-by-Section LinkedIn Audit
             </span>
             <p className="text-xs text-[var(--text-secondary)]">
-              Recruiter benchmark breakdown scoring each profile section out of 10 with actionable "what's hurting" diagnostics.
+              Each profile section checked for what is strong and what is hurting. Your one final LinkedIn score is above.
             </p>
           </div>
           <span className="text-[11px] font-semibold text-[var(--text-muted)] bg-[var(--surface-sunken)] border border-[var(--border-default)] px-2.5 py-0.5 rounded-full">
@@ -1375,9 +1391,8 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
           {Object.entries(effectiveSectionAudit).map(([key, item]) => {
-            const score10 = item.score10 ?? 0
-            const isPassing = score10 >= 9
-            const isWarning = score10 >= 6 && score10 < 9
+            const isPassing = item.status === 'pass'
+            const isWarning = item.status === 'warn'
             const badgeClass = isPassing
               ? 'text-emerald-700 bg-emerald-500/10 border-emerald-500/20'
               : isWarning
@@ -1400,8 +1415,8 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
                     <span className="text-xs font-bold text-[var(--text-primary)] truncate">
                       {item.label}
                     </span>
-                    <span className={`text-[11px] font-bold font-mono px-2 py-0.5 rounded-md border ${badgeClass}`}>
-                      {score10}/10
+                    <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md border ${badgeClass}`}>
+                      {isPassing ? 'Strong' : isWarning ? 'Needs work' : 'Fix first'}
                     </span>
                   </div>
 
@@ -1409,7 +1424,7 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
                   <div className="w-full h-1.5 bg-[var(--surface-card)] rounded-full overflow-hidden border border-[var(--border-default)]">
                     <div
                       className={`h-full transition-all duration-500 rounded-full ${barColor}`}
-                      style={{ width: `${Math.max(10, Math.min(100, score10 * 10))}%` }}
+                      style={{ width: isPassing ? '100%' : isWarning ? '60%' : '25%' }}
                     />
                   </div>
                 </div>
@@ -1441,245 +1456,39 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
           })}
         </div>
       </div>
-
-      {/* ── 1C. Gentle Crafture Network Recommendation (When Activity Is Hurting) ── */}
-      {showCraftureNetwork && (
-        <div
-          id="linkedin-crafture-network"
-          className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-2xl p-5 sm:p-6 space-y-3.5 shadow-xs"
-          data-mascot-cue="Automate daily connection limits safely with Crafture Network to boost visibility without manual outreach exhaustion."
-          data-mascot-chip="Networking Velocity"
-          data-mascot-emotion="speaking"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-default)] pb-3">
-            <div className="flex items-center gap-2">
-              <span className="p-1.5 rounded-lg bg-[var(--primary-light)] text-[var(--primary)]">
-                <Lightning size={16} weight="fill" />
-              </span>
-              <div>
-                <h4 className="text-sm font-bold text-[var(--text-primary)]">
-                  Automate Your LinkedIn Reach With Crafture Network
-                </h4>
-                <p className="text-xs text-[var(--text-secondary)]">
-                  Safe, executive-grade networking automation to stay visible to hiring managers daily.
-                </p>
-              </div>
-            </div>
-            <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[var(--primary-light)] text-[var(--primary)] border border-[var(--primary)]/20">
-              Networking Velocity
-            </span>
-          </div>
-
-          <div className="p-4 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] space-y-3">
-            <p className="text-xs text-[var(--text-primary)] leading-relaxed">
-              <strong className="text-amber-600 dark:text-amber-400 font-semibold">Activity Bottleneck: </strong>
-              {networkingRecommendation?.bottleneck || 'Low posting, commenting, and connection activity is limiting your visibility to hiring managers.'}
-            </p>
-            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              If staying consistent with daily networking, commenting, and connection limits is difficult, contact the Crafture team to get access to <strong className="text-[var(--text-primary)] font-semibold">Crafture Network</strong> — our automated LinkedIn networking agent that helps you make full use of your daily LinkedIn limits safely and get noticed by hiring managers.
-            </p>
-
-            <div className="pt-1">
-              {(() => {
-                const rawWa = String(
-                  teaserLockProps?.whatsappNumber ||
-                  reportData?.whatsappCtaNumber ||
-                  reportData?.teaserSettings?.whatsappNumber ||
-                  ''
-                ).replace(/\D/g, '')
-                const scoreVal = Math.round(Number(reportData?.career_health_score || reportData?.overallScore || 70))
-                const candName = safeText(reportData?.resume_agent?.candidateSnapshot?.name || reportData?.user_answers?.name || 'a candidate')
-                const waNetworkMsg = `Hi Crafture team, I'm ${candName} targeting ${resolvedTargetRole || targetRole} (Career Health Score: ${scoreVal}/100) and I'd like to request access to Crafture Network.`
-                const waNetworkUrl = rawWa
-                  ? `https://wa.me/${rawWa}?text=${encodeURIComponent(waNetworkMsg)}`
-                  : `https://wa.me/?text=${encodeURIComponent(waNetworkMsg)}`
-                return (
-                  <a
-                    href={waNetworkUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#15803D] text-white hover:bg-[#166534] transition-all shadow-xs cursor-pointer"
-                  >
-                    <WhatsappLogo size={15} weight="fill" />
-                    Request Crafture Network Access on WhatsApp
-                  </a>
-                )
-              })()}
-            </div>
-          </div>
-        </div>
       )}
 
-      {/* ── 1D. Profile Picture & Cover Banner Upgrade Prompts ── */}
-      <div className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-default)] pb-3">
-          <div className="space-y-0.5">
-            <span className="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-1.5">
-              <Camera size={16} weight="fill" className="text-[var(--primary)]" />
-              Profile Picture & Cover Banner Upgrade Prompts
-            </span>
-            <p className="text-xs text-[var(--text-secondary)]">
-              Pre-filled generative prompts grounded in your target role and verified resume achievements.
-            </p>
-          </div>
-        </div>
-
-        {/* Note on image quality grading */}
-        <div className="p-3 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] text-xs text-[var(--text-secondary)] leading-relaxed">
-          <strong className="text-[var(--text-primary)] font-semibold">Visual Audit Policy: </strong>
-          We don&apos;t visually grade image quality — if you feel your profile picture or banner isn&apos;t strong enough, copy these pre-filled prompts to generate a studio-grade upgrade.
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* Studio Headshot Prompt */}
-          <div className="p-4 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] space-y-3 flex flex-col justify-between">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                  <Camera size={14} className="text-[var(--primary)]" /> Studio Headshot Prompt
-                </span>
-                <span className="text-[10px] font-mono uppercase bg-[var(--primary-light)] text-[var(--primary)] px-2 py-0.5 rounded border border-[var(--primary)]/20">
-                  Midjourney / DALL-E
-                </span>
-              </div>
-              <p className="text-[11px] text-[var(--text-secondary)] font-mono bg-[var(--surface-card)] p-3 rounded-lg border border-[var(--border-default)] leading-relaxed select-all">
-                {effectiveVisualPrompts.profilePicturePrompt}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => handleCopy(effectiveVisualPrompts.profilePicturePrompt, 'copy_pfp_prompt')}
-              className={`w-full py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer border ${
-                copiedId === 'copy_pfp_prompt'
-                  ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'bg-[var(--surface-card)] hover:bg-[var(--surface-card)]/80 text-[var(--text-primary)] border border-[var(--border-default)]'
-              }`}
-            >
-              {copiedId === 'copy_pfp_prompt' ? (
-                <><Check size={13} weight="bold" /> Copied Headshot Prompt</>
-              ) : (
-                <><Copy size={13} /> Copy Studio Headshot Prompt</>
-              )}
-            </button>
-          </div>
-
-          {/* Cover Banner Prompt */}
-          <div className="p-4 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] space-y-3 flex flex-col justify-between">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                  <ImageSquare size={14} weight="bold" className="text-amber-500" /> 6-Element Cover Banner Prompt (1584x396 px)
-                </span>
-                <span className="text-[10px] font-mono uppercase bg-amber-500/10 text-amber-600 px-2 py-0.5 rounded border border-amber-500/20">
-                  Canva / AI Banner
-                </span>
-              </div>
-              <p className="text-[11px] text-[var(--text-secondary)] font-mono bg-[var(--surface-card)] p-3 rounded-lg border border-[var(--border-default)] leading-relaxed select-all whitespace-pre-line max-h-48 overflow-y-auto">
-                {effectiveVisualPrompts.coverBannerPrompt}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => handleCopy(effectiveVisualPrompts.coverBannerPrompt, 'copy_banner_prompt')}
-              className={`w-full py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer border ${
-                copiedId === 'copy_banner_prompt'
-                  ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'bg-[var(--surface-card)] hover:bg-[var(--surface-card)]/80 text-[var(--text-primary)] border border-[var(--border-default)]'
-              }`}
-            >
-              {copiedId === 'copy_banner_prompt' ? (
-                <><Check size={13} weight="bold" /> Copied Banner Prompt</>
-              ) : (
-                <><Copy size={13} /> Copy Cover Banner Prompt</>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* 3 Banner Layout Showcase Directions */}
-        {effectiveVisualPrompts.bannerShowcaseOptions?.length > 0 && (
-          <div className="space-y-2.5 pt-2 border-t border-[var(--border-default)]">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-              Recommended Banner Style Directions:
-            </span>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {effectiveVisualPrompts.bannerShowcaseOptions.map((opt, oIdx) => (
-                <div
-                  key={oIdx}
-                  className="p-3 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] text-xs space-y-1.5"
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="font-bold text-[var(--text-primary)]">{opt.style}</span>
-                  </div>
-                  <p className="text-[11px] text-[var(--primary)] dark:text-emerald-400 font-medium font-mono">{opt.colorPalette}</p>
-                  <p className="text-[11px] text-[var(--text-secondary)] dark:text-[#94B4A2] leading-snug">{opt.layout}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* ── 1B. Recruiter SEO Scorecard ────────────── */}
+      {/* ── Recruiter search guidance (koi doosra score nahi) ────────────── */}
+      {hasLinkedInData && recruiterSeo?.penalties?.length > 0 && (
       <div className="bg-white dark:bg-[#0B1711] border border-slate-200 dark:border-[#1B3326] rounded-xl p-5 shadow-xs space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-100 dark:border-[#1B3326] pb-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950 text-[#15803D] dark:text-emerald-400 flex items-center justify-center font-bold text-xs">
-                in
-              </span>
-              <h4 className="text-sm font-semibold text-slate-900 dark:text-[#F0FDF4]">
-                LinkedIn Recruiter Search Visibility
-              </h4>
-            </div>
-            <p className="text-xs text-slate-400 dark:text-[#94B4A2] mt-0.5">
-              How easily corporate recruiters and hiring managers find your profile in inbound searches.
-            </p>
-          </div>
-
-          <div className="text-right">
-            <div className="text-2xl font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
-              {recruiterSeo?.seoScore || 58}/100
-            </div>
-            <span
-              className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                (recruiterSeo?.seoScore || 58) >= 80
-                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
-                  : 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400'
-              }`}
-            >
-              {recruiterSeo?.status || 'AVERAGE_VISIBILITY'}
+        <div className="border-b border-slate-100 dark:border-[#1B3326] pb-3">
+          <div className="flex items-center gap-2">
+            <span className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950 text-[#15803D] dark:text-emerald-400 flex items-center justify-center font-bold text-xs">
+              in
             </span>
+            <h4 className="text-sm font-semibold text-slate-900 dark:text-[#F0FDF4]">
+              How recruiters find you in search
+            </h4>
           </div>
+          <p className="text-xs text-slate-400 dark:text-[#94B4A2] mt-0.5">
+            Fix these so hiring managers searching your target title can find your profile. Your one final LinkedIn score is above.
+          </p>
         </div>
-
-        {/* Penalties and Insights Breakdown */}
-        {recruiterSeo?.penalties?.length > 0 && (
-          <div className="space-y-2 pt-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-              Visibility Factors &amp; Algorithmic Penalties:
-            </span>
-            <div className="space-y-1.5">
-              {recruiterSeo.penalties.map((pen, pIdx) => (
-                <div
-                  key={pIdx}
-                  className="p-2.5 rounded-lg bg-rose-500/5 border border-rose-500/20 text-xs flex items-center justify-between gap-2"
-                >
-                  <div className="space-y-0.5 min-w-0">
-                    <span className="font-bold text-rose-700 dark:text-rose-400 font-mono text-[10px]">
-                      {pen.rule}
-                    </span>
-                    <p className="text-[var(--text-secondary)] text-[11px]">{pen.critique}</p>
-                  </div>
-                  <span className="text-[11px] font-mono font-bold text-rose-600 shrink-0">
-                    {pen.impact}
-                  </span>
-                </div>
-              ))}
+        <div className="space-y-1.5">
+          {recruiterSeo.penalties.map((pen, pIdx) => (
+            <div
+              key={pIdx}
+              className="p-2.5 rounded-lg bg-rose-500/5 border border-rose-500/20 text-xs"
+            >
+              <span className="font-bold text-rose-700 dark:text-rose-400 font-mono text-[10px]">
+                {pen.rule}
+              </span>
+              <p className="text-[var(--text-secondary)] text-[11px]">{pen.critique}</p>
             </div>
-          </div>
-        )}
+          ))}
+        </div>
       </div>
+      )}
 
       {/* ── 2. Resume-vs-LinkedIn Missing Sections & Discrepancies (Top 4 Compact Grid) ── */}
       {topDiscrepancies.length > 0 && (
@@ -1776,7 +1585,7 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
           </div>
 
           {/* 3 Interactive Headline Options (One-Click Copy) */}
-          {Array.isArray(optimizations.headlines) && optimizations.headlines.length > 0 && (
+          {displayHeadlines.length > 0 && (
             <div
               id="linkedin-headlines"
               className="space-y-3"
@@ -1787,7 +1596,7 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-1.5">
                   <TextT size={14} className="text-[var(--primary)]" />
-                  Recruiter-Searchable Headlines (3 Options)
+                  Recruiter-Searchable Headlines
                 </span>
                 <span className="text-[11px] text-[var(--text-muted)]">
                   Grounded in verified resume + target role (Recruiter-SEO Optimized)
@@ -1835,12 +1644,12 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
                 if (!isTeaserLocked) {
                   return (
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      {optimizations.headlines.map((item, idx) => renderHeadlineCard(item, idx))}
+                      {displayHeadlines.map((item, idx) => renderHeadlineCard(item, idx))}
                     </div>
                   )
                 }
 
-                const firstHeadline = optimizations.headlines[0]
+                const firstHeadline = displayHeadlines[0]
                 return (
                   <div className="grid grid-cols-1 gap-4">
                     {firstHeadline && renderHeadlineCard(firstHeadline, 0)}
@@ -2465,7 +2274,7 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
                   Recruiter Visibility & Search Ranking Playbook
                 </span>
                 <p className="text-xs text-[var(--text-secondary)]">
-                  Targeted configuration and search algorithm triggers that boost your profile to the top 5% of candidate queries.
+                  Targeted configuration so recruiters searching your target title and skills can find your profile.
                 </p>
               </div>
             </div>

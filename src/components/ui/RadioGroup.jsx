@@ -2,16 +2,17 @@ import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 
 export default function RadioGroup({ value, onChange, error, step }) {
+  const norm = (o) => (typeof o === 'string' ? { label: o, value: o } : o)
   const [showOther, setShowOther] = useState(
-    value && !step.options.slice(0, -1).includes(value) && step.hasOther
+    Boolean(value && step.hasOther && !step.options.map((o) => norm(o).value).includes(value))
   )
   const [otherText, setOtherText] = useState(
     showOther ? value : ''
   )
 
-  const mainOptions = step.hasOther
-    ? step.options.filter((o) => o !== 'Other')
-    : step.options
+  const mainOptions = (step.hasOther
+    ? step.options.filter((o) => norm(o).value !== 'Other')
+    : step.options).map(norm)
 
   const handleSelect = (option) => {
     if (option === 'Other') {
@@ -25,7 +26,7 @@ export default function RadioGroup({ value, onChange, error, step }) {
 
   const handleOtherChange = (e) => {
     setOtherText(e.target.value)
-    onChange(e.target.value)
+    onChange(e.target.value ? `Other: ${e.target.value}` : 'Other')
   }
 
   // Creative Interactivity: Number Key Shortcuts (1, 2, 3...)
@@ -35,7 +36,7 @@ export default function RadioGroup({ value, onChange, error, step }) {
       const num = parseInt(e.key, 10)
       if (!isNaN(num) && num >= 1 && num <= mainOptions.length) {
         e.preventDefault()
-        handleSelect(mainOptions[num - 1])
+        handleSelect(mainOptions[num - 1].value)
       }
     }
     window.addEventListener('keydown', handleKeyDown)
@@ -51,7 +52,7 @@ export default function RadioGroup({ value, onChange, error, step }) {
 
   const gridContent = (
     <div className={gridClass} role="radiogroup" aria-label={step.label}>
-      {mainOptions.map((option, idx) => {
+      {mainOptions.map(({ label, value: option }, idx) => {
         const isSelected = value === option
         const icon = step.optionIcons?.[option]
         return (
@@ -93,7 +94,7 @@ export default function RadioGroup({ value, onChange, error, step }) {
               <span
                 className="text-sm sm:text-base leading-snug text-left font-semibold text-[var(--text-primary)] flex-1"
               >
-                {option}
+                {label}
               </span>
 
               {idx < 9 && (
@@ -138,7 +139,7 @@ export default function RadioGroup({ value, onChange, error, step }) {
               🌐
             </span>
             <span className="text-sm sm:text-base font-semibold text-[var(--text-primary)] flex-1">
-              Other
+              Something else
             </span>
           </div>
         </motion.button>
@@ -175,7 +176,7 @@ export default function RadioGroup({ value, onChange, error, step }) {
               type="text"
               value={otherText}
               onChange={handleOtherChange}
-              placeholder="Please specify..."
+              placeholder="Write your answer here"
               className={`premium-input ${error ? 'error' : ''}`}
               autoFocus
               aria-label="Specify other option"

@@ -273,7 +273,7 @@ export default function DetailedDiagnosis({ reportData, initialTab = 'resume' })
     Array.isArray(reportData?.market_reality_check?.brutal_facts) && reportData.market_reality_check.brutal_facts.length > 0
       ? reportData.market_reality_check.brutal_facts
       : [
-          'Modern ATS algorithms auto-reject up to 75% of resumes containing visual charts or layout anomalies.',
+          'Charts, tables and unusual layouts can confuse resume-reading software, so keep headings and text simple.',
           'Average job postings get 350+ applications within 4 hours, making standard Easy Apply ineffective.',
           'Layoffs in senior tech roles mean you are competing directly with overqualified talent.',
         ]
@@ -648,7 +648,7 @@ export default function DetailedDiagnosis({ reportData, initialTab = 'resume' })
                 : 'Craft a value-focused headline aligning with your target tech stack.')
             const outreachDiagnosis =
               reportData?.scores?.outreach?.diagnosis ||
-              'Cold outreach volume is currently in the bottom quartile. Candidates targeting tech roles who send 5 personalized recruiter notes weekly experience a 4x higher interview invitation rate.'
+              'Cold outreach volume is low right now. Sending a few personalized recruiter notes each week puts your name in front of people who hire for your target role.'
             const outreachCadence =
               reportData?.semantic_profile?.coldEmails?.formattedAnswer ||
               reportData?.user_answers?.coldEmails ||
@@ -865,18 +865,6 @@ export default function DetailedDiagnosis({ reportData, initialTab = 'resume' })
                         Wellfound / Startup Portals
                       </span>
                       <span className="text-[10px] text-[var(--text-muted)] block">High-growth direct company teams</span>
-                    </div>
-                    <ArrowSquareOut size={14} className="text-[var(--text-muted)] group-hover:text-emerald-600" />
-                  </a>
-                </div>
-              </div>
-                    className="p-3.5 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] hover:border-emerald-500 hover:text-emerald-600 transition-all flex items-center justify-between group no-underline"
-                  >
-                    <div>
-                      <span className="text-xs font-bold text-[var(--text-primary)] group-hover:text-emerald-600 block">
-                        Wellfound / YCombinator Tech
-                      </span>
-                      <span className="text-[10px] text-[var(--text-muted)] block">High-growth tech startups</span>
                     </div>
                     <ArrowSquareOut size={14} className="text-[var(--text-muted)] group-hover:text-emerald-600" />
                   </a>

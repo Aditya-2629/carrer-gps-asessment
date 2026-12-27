@@ -453,6 +453,15 @@ export default function InterviewPrepDocPdf({ prepDoc = {} }) {
                   </Text>
                 </View>
                 <Text style={styles.bodyText}>{sanitizeAscii(entry.defenseTip)}</Text>
+                {entry.basis ? (
+                  <Text style={styles.bodyText}>{sanitizeAscii(`Basis: ${entry.basis}`)}</Text>
+                ) : null}
+                {entry.swapInstruction ? (
+                  <Text style={styles.bodyText}>{sanitizeAscii(`Swap: ${entry.swapInstruction}`)}</Text>
+                ) : null}
+                {entry.verifyInstruction ? (
+                  <Text style={styles.bodyText}>{sanitizeAscii(`Verify: ${entry.verifyInstruction}`)}</Text>
+                ) : null}
               </View>
             ))}
           </View>

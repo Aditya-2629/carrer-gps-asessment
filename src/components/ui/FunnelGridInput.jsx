@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import useAppStore from '../../store/useAppStore'
-import { parseRangeOrNumber } from '../../../backend/agents/assessment/assessmentAgent'
+import { APPLICATION_BANDS } from '../../lib/formValidation'
 import {
   PhoneCall,
   Code,
@@ -17,18 +17,17 @@ import {
 const NUMERIC_STAGES = [
   {
     key: 'applications90d',
-    label: 'Total Applications (90d)',
-    sublabel: 'Estimated total jobs applied in 90 days',
+    label: 'Jobs you applied to',
+    sublabel: 'All jobs you applied to in the last 90 days.',
     icon: PaperPlaneTilt,
     color: '#3b82f6',
-    presets: [500, 1000, 2000, 4000, 6000],
-    step: 100,
-    defaultFallback: 1000,
+    presets: [],
+    step: 10,
   },
   {
     key: 'recruiterScreens',
-    label: 'Recruiter / Vendor Screens',
-    sublabel: 'Initial HR, talent acquisition, or vendor calls',
+    label: 'First calls with a recruiter',
+    sublabel: 'Short first calls. The recruiter checks if you fit the job.',
     icon: PhoneCall,
     color: 'var(--primary)',
     presets: [0, 5, 15, 25, 40, 60],
@@ -37,8 +36,8 @@ const NUMERIC_STAGES = [
   },
   {
     key: 'assessments',
-    label: 'Online Coding / Take-Homes',
-    sublabel: 'HackerRank, CodeSignal, or OA tests',
+    label: 'Online tests with no person',
+    sublabel: 'A test link comes by email. No person talks to you. Example: HackerRank.',
     icon: Code,
     color: '#06b6d4',
     presets: [0, 2, 5, 10, 20, 30],
@@ -47,8 +46,8 @@ const NUMERIC_STAGES = [
   },
   {
     key: 'aiInterviews',
-    label: 'AI / Video Screens',
-    sublabel: 'HireVue or one-way recorded AI screenings',
+    label: 'Recorded video answers with no person',
+    sublabel: 'You record answers on camera. No person talks to you. Example: HireVue.',
     icon: Robot,
     color: '#0D9488',
     presets: [0, 2, 5, 10, 15, 25],
@@ -57,8 +56,8 @@ const NUMERIC_STAGES = [
   },
   {
     key: 'technicalRounds',
-    label: 'Live Technical Interviews',
-    sublabel: 'System design, live coding, or architecture rounds',
+    label: 'Interviews with a real person about your work',
+    sublabel: 'A person asks about your skills and your past work.',
     icon: Code,
     color: '#15803D',
     presets: [0, 3, 8, 13, 18, 25],
@@ -67,8 +66,8 @@ const NUMERIC_STAGES = [
   },
   {
     key: 'finalRounds',
-    label: 'Final / Managerial Rounds',
-    sublabel: 'Hiring manager, director, or onsite panel rounds',
+    label: 'Last interviews with the boss or team',
+    sublabel: 'The last round. After this, the company says yes or no.',
     icon: UsersThree,
     color: '#ec4899',
     presets: [0, 1, 3, 5, 8, 12],
@@ -77,8 +76,8 @@ const NUMERIC_STAGES = [
   },
   {
     key: 'offers',
-    label: 'Job Offers Received',
-    sublabel: 'Formal written or verbal offers',
+    label: 'Job offers you got',
+    sublabel: 'A company said: we want to hire you.',
     icon: Trophy,
     color: 'var(--emerald)',
     presets: [0, 1, 2, 3, 5],
@@ -88,28 +87,27 @@ const NUMERIC_STAGES = [
 ]
 
 const JOINING_STATUS_OPTIONS = [
-  'No Offer Yet',
-  'Offer Received — Evaluating / Onboarding Smoothly',
-  'Offer Delayed / Background / Joining Blocked',
+  { label: 'I am still thinking', value: 'Offer Received — Evaluating / Onboarding Smoothly' },
+  { label: 'I said yes. I will join soon.', value: 'Offer Accepted — Joining Soon' },
+  { label: 'Joining is late or stuck', value: 'Offer Delayed / Background / Joining Blocked' },
 ]
 
 export default function FunnelGridInput({ value, onChange, error }) {
   const { formData } = useAppStore()
 
   const currentObj = typeof value === 'object' && value !== null ? value : {}
-  const defaultApps90 =
-    currentObj.applications90d ??
-    (formData.applications90d || (formData.apps30d ? parseRangeOrNumber(formData.apps30d, 0) * 3 : 1000))
-
+  // No fake defaults: untouched = null (not answered), never 1000 / 0 / 'No Offer Yet'.
   const [funnelData, setFunnelData] = useState({
-    applications90d: defaultApps90,
-    recruiterScreens: currentObj.recruiterScreens ?? currentObj.screens ?? 0,
-    assessments: currentObj.assessments ?? 0,
-    aiInterviews: currentObj.aiInterviews ?? 0,
-    technicalRounds: currentObj.technicalRounds ?? 0,
-    finalRounds: currentObj.finalRounds ?? currentObj.finals ?? 0,
-    offers: currentObj.offers ?? 0,
-    joiningStatus: currentObj.joiningStatus || 'No Offer Yet',
+    applications90d: currentObj.applications90d ?? null,
+    applications90dBand: currentObj.applications90dBand ?? null,
+    applications90dIsEstimate: currentObj.applications90dIsEstimate ?? false,
+    recruiterScreens: currentObj.recruiterScreens ?? currentObj.screens ?? null,
+    assessments: currentObj.assessments ?? null,
+    aiInterviews: currentObj.aiInterviews ?? null,
+    technicalRounds: currentObj.technicalRounds ?? null,
+    finalRounds: currentObj.finalRounds ?? currentObj.finals ?? null,
+    offers: currentObj.offers ?? null,
+    joiningStatus: currentObj.joiningStatus || null,
   })
 
   useEffect(() => {
@@ -123,8 +121,25 @@ export default function FunnelGridInput({ value, onChange, error }) {
     }
   }, [value])
 
+  const handleBandSelect = (band) => {
+    const updated = {
+      ...funnelData,
+      applications90dBand: band.id,
+      applications90d: band.midpoint,
+      applications90dIsEstimate: band.id !== '0' && band.id !== 'not_sure',
+    }
+    setFunnelData(updated)
+    onChange(updated)
+  }
+
   const handleNumericChange = (key, rawVal) => {
-    const num = Math.max(0, parseInt(rawVal, 10) || 0)
+    if (rawVal === 'not_sure') {
+      const updated = { ...funnelData, [key]: null, [`${key}NotSure`]: true }
+      setFunnelData(updated)
+      onChange(updated)
+      return
+    }
+    const num = Math.max(0, Math.min(99999, parseInt(rawVal, 10) || 0))
     const updated = {
       ...funnelData,
       [key]: num,
@@ -189,7 +204,7 @@ export default function FunnelGridInput({ value, onChange, error }) {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {NUMERIC_STAGES.map((stg) => {
           const Icon = stg.icon
-          const count = funnelData[stg.key] ?? 0
+          const count = funnelData[stg.key] ?? null
           const step = stg.step || 1
           const isTopEntry = stg.key === 'applications90d'
           return (
@@ -223,7 +238,7 @@ export default function FunnelGridInput({ value, onChange, error }) {
                 <div className="inline-flex items-center self-start rounded-xl bg-[var(--surface-base)] border border-[var(--border-default)] focus-within:ring-2 focus-within:ring-[var(--primary)] focus-within:border-[var(--primary)] shrink-0 overflow-hidden h-9">
                   <button
                     type="button"
-                    onClick={() => handleNumericChange(stg.key, Math.max(0, Number(count) - step))}
+                    onClick={() => handleNumericChange(stg.key, Math.max(0, Number(count || 0) - step))}
                     className="h-9 px-3 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-sunken)] transition-colors cursor-pointer flex items-center justify-center"
                     aria-label={`Decrease ${stg.label}`}
                   >
@@ -233,14 +248,15 @@ export default function FunnelGridInput({ value, onChange, error }) {
                     type="number"
                     min="0"
                     max="99999"
-                    value={count}
+                    value={count ?? ''}
+                    placeholder="?"
                     onChange={(e) => handleNumericChange(stg.key, e.target.value)}
                     className="w-20 h-9 text-center font-bold font-mono tabular-nums text-sm bg-transparent text-[var(--text-primary)] focus:outline-none"
                     aria-label={`${stg.label} count`}
                   />
                   <button
                     type="button"
-                    onClick={() => handleNumericChange(stg.key, Number(count) + step)}
+                    onClick={() => handleNumericChange(stg.key, Number(count || 0) + step)}
                     className="h-9 px-3 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-sunken)] transition-colors cursor-pointer flex items-center justify-center"
                     aria-label={`Increase ${stg.label}`}
                   >
@@ -254,6 +270,25 @@ export default function FunnelGridInput({ value, onChange, error }) {
                     Quick select:
                   </span>
                   <div className="flex flex-wrap gap-1.5">
+                    {stg.key === 'applications90d' && APPLICATION_BANDS.map((band) => (
+                      <button
+                        key={band.id}
+                        type="button"
+                        onClick={() => handleBandSelect(band)}
+                        className={`min-h-[36px] rounded-full px-3 py-1 text-xs font-medium cursor-pointer ${funnelData.applications90dBand === band.id ? 'bg-[var(--primary)] text-white font-bold' : 'bg-[var(--surface-base)] border border-[var(--border-default)] text-[var(--text-secondary)]'}`}
+                      >
+                        {band.id === 'not_sure' ? 'I do not know' : band.label}
+                      </button>
+                    ))}
+                    {stg.key !== 'applications90d' && (
+                      <button
+                        type="button"
+                        onClick={() => handleNumericChange(stg.key, 'not_sure')}
+                        className={`min-h-[36px] rounded-full px-3 py-1 text-xs font-medium cursor-pointer ${funnelData[`${stg.key}NotSure`] ? 'bg-[var(--primary)] text-white font-bold' : 'bg-[var(--surface-base)] border border-[var(--border-default)] text-[var(--text-secondary)]'}`}
+                      >
+                        I do not know
+                      </button>
+                    )}
                     {stg.presets.map((preset) => {
                       const isSelected = count === preset
                       return (
@@ -279,14 +314,15 @@ export default function FunnelGridInput({ value, onChange, error }) {
         })}
       </div>
 
-      {/* 8. Offer & Joining Status */}
+      {/* Joining: only when offers > 0 */}
+      {Number(funnelData.offers || 0) > 0 && (
       <div className="p-3.5 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] space-y-2.5">
         <label className="block text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)] flex items-center gap-1.5">
           <Clock size={15} className="text-amber-500" />
-          8. Current Offer & Joining Status
+          You got an offer. What is happening now?
         </label>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          {JOINING_STATUS_OPTIONS.map((status) => {
+          {JOINING_STATUS_OPTIONS.map(({ label, value: status }) => {
             const isSelected = funnelData.joiningStatus === status
             return (
               <button
@@ -299,16 +335,17 @@ export default function FunnelGridInput({ value, onChange, error }) {
                     : 'bg-[var(--surface-base)] border-[var(--border-default)] text-[var(--text-primary)] hover:border-[var(--primary)]/60'
                 }`}
               >
-                <span className="leading-tight">{status}</span>
+                <span className="leading-tight">{label}</span>
                 {isSelected && <CheckCircle size={14} weight="fill" className="shrink-0" />}
               </button>
             )
           })}
         </div>
       </div>
+      )}
 
       <p className="text-[11px] text-[var(--text-muted)] text-center italic">
-        📊 Tip: Even ballpark estimates allow our Career GPS engine to calculate your exact conversion rates.
+        A rough guess is fine. If you do not know a number, tap I do not know.
       </p>
     </div>
   )

@@ -5,9 +5,10 @@ if (typeof globalThis !== 'undefined' && !globalThis.Buffer) {
 }
 import useAppStore, { showToast } from '../store/useAppStore'
 import { getFriendlyErrorMessage } from './errorMessages'
-import { pdf } from '@react-pdf/renderer'
-import CareerReportPdf from '../components/pdf/CareerReportPdf.jsx'
-import { redactReportForTeaser } from '../../backend/utils/teaserRedactor.js'
+// NOTE (bundle, 25 Dec): @react-pdf/renderer, CareerReportPdf and the teaser
+// redactor are dynamically imported inside downloadFullVisualReport() below,
+// on download click only. Static imports here dragged the ~1.2 MB pdf-vendor
+// chunk into the landing page's modulepreload list.
 
 /**
  * downloadFullReport.js
@@ -80,11 +81,14 @@ export async function downloadFullVisualReport(
 
     // Single-pass redaction: if already server-redacted (__teaserRedacted === true), use as-is;
     // otherwise if isTeaserLocked is true, redact ONCE here.
-    const baseReportData = reportData?.__teaserRedacted === true
-      ? reportData
-      : isTeaserLocked
-      ? redactReportForTeaser(reportData, { teaserModeEnabled: true, reportUnlocked: false })
-      : reportData
+    let baseReportData = reportData
+    // Defense-in-depth (27 Dec): caller isTeaserLocked bhool bhi jaye to
+    // report ke apne teaser flags se redact hoga — teaser PDF leak nahi.
+    const flagsLocked = Boolean(reportData?.teaserModeEnabled && !reportData?.reportUnlocked)
+    if (reportData?.__teaserRedacted !== true && (isTeaserLocked || flagsLocked)) {
+      const { redactReportForTeaser } = await import('../../backend/utils/teaserRedactor.js')
+      baseReportData = redactReportForTeaser(reportData, { teaserModeEnabled: true, reportUnlocked: false })
+    }
 
     const rawAvatarUrl =
       baseReportData?.linkedin_agent?.profilePic ||
@@ -114,6 +118,10 @@ export async function downloadFullVisualReport(
       ...(safeSocialLinksConfig ? { socialLinksConfig: safeSocialLinksConfig } : {}),
     }
 
+    const [{ pdf }, { default: CareerReportPdf }] = await Promise.all([
+      import('@react-pdf/renderer'),
+      import('../components/pdf/CareerReportPdf.jsx'),
+    ])
     const element = React.createElement(CareerReportPdf, { reportData: finalReportData })
     let blob
     try {

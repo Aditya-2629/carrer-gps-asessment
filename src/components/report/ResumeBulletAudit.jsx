@@ -177,7 +177,7 @@ export default function ResumeBulletAudit({
           bulletId: 'b_03',
           original: 'Designed and shipped an event-driven telemetry ingestion engine in Go and Kafka, scaling throughput from 5,000 to 45,000 events/second.',
           rewritten: 'Designed and shipped an event-driven telemetry ingestion engine in Go and Kafka, scaling throughput from 5,000 to 45,000 events/second.',
-          critique: 'Elite structure: Strong active verb ("Designed & shipped") + Exact Tech Stack (Go, Kafka) + 9x Quantified Throughput Scale.',
+          critique: 'Strong structure: active verb ("Designed & shipped") + exact tech stack (Go, Kafka) + a quantified throughput result.',
           severity: 'PASS',
           verdict: 'helping',
           fivePartFlags: { actionVerb: true, hardSkill: true, collaboration: false, metric: true, outcome: true },

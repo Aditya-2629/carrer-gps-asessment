@@ -2,15 +2,16 @@ import { useState, useEffect } from 'react'
 import useAppStore from '../../store/useAppStore'
 import { PaperPlaneTilt, UsersThree, Check } from '@phosphor-icons/react'
 
-const OUTREACH_PRESETS = ['0', '1–5', '6–15', '15–30', '30+']
-const REFERRAL_PRESETS = ['0', '1–3', '4–10', '10+']
+const OUTREACH_PRESETS = ['0', '1–5', '6–15', '16–30', '30+', 'Not sure']
+const REFERRAL_PRESETS = ['0', '1–3', '4–10', '10+', 'Not sure']
 
 export default function OutreachReferralInput({ value, onChange, error }) {
   const { formData, setFormData } = useAppStore()
 
   const currentObj = typeof value === 'object' && value !== null ? value : {}
-  const [outreach, setOutreach] = useState(currentObj.outreach || formData.outreach || '6–15')
-  const [referrals, setReferrals] = useState(currentObj.referralsMonth || formData.referralsMonth || '1–3')
+  // No fake defaults: nothing pre-selected.
+  const [outreach, setOutreach] = useState(currentObj.outreach || formData.outreach || null)
+  const [referrals, setReferrals] = useState(currentObj.referralsMonth || formData.referralsMonth || null)
 
   useEffect(() => {
     if (typeof value === 'object' && value !== null) {
@@ -38,7 +39,7 @@ export default function OutreachReferralInput({ value, onChange, error }) {
         <label className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
           <span className="flex items-center gap-1.5">
             <PaperPlaneTilt size={15} className="text-[var(--primary)] shrink-0" />
-            1. Personalized Messages Sent (Per Week)
+            1. Messages you send to recruiters or hiring managers (every week)
           </span>
           <span className="text-[11px] text-[var(--text-muted)] font-normal">To recruiters & hiring managers</span>
         </label>
@@ -58,7 +59,7 @@ export default function OutreachReferralInput({ value, onChange, error }) {
               >
                 {preset}
                 <span className="block text-[10px] font-normal text-[var(--text-muted)] mt-0.5 opacity-80">
-                  msg/wk
+                  {preset === 'Not sure' ? 'I do not know' : 'msg/wk'}
                 </span>
               </button>
             )
@@ -71,7 +72,7 @@ export default function OutreachReferralInput({ value, onChange, error }) {
         <label className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
           <span className="flex items-center gap-1.5">
             <UsersThree size={15} className="text-[#10B981] shrink-0" />
-            2. Warm Referrals / Introductions Requested (Per Month)
+            2. Times you ask a person in a company to refer you (every month)
           </span>
           <span className="text-[11px] text-[var(--text-muted)] font-normal">Internal employee referrals</span>
         </label>
@@ -91,7 +92,7 @@ export default function OutreachReferralInput({ value, onChange, error }) {
               >
                 {preset}
                 <span className="block text-[10px] font-normal text-[var(--text-muted)] mt-0.5 opacity-80">
-                  refs/mo
+                  {preset === 'Not sure' ? 'I do not know' : 'refs/mo'}
                 </span>
               </button>
             )
@@ -100,7 +101,7 @@ export default function OutreachReferralInput({ value, onChange, error }) {
       </div>
 
       <p className="text-[11px] text-[var(--text-muted)] italic">
-        💡 Note: Employee referrals convert to final rounds at 4x the rate of cold job board submissions.
+        A referral means a person who works in the company sends your resume to their team.
       </p>
     </div>
   )

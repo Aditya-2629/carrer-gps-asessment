@@ -14,7 +14,8 @@ import {
   MapPin,
   Flag,
 } from '@phosphor-icons/react'
-import { resolveTopPriorities } from '../../lib/reportMetrics'
+import { resolveTopPriorities, resolveReportPhase } from '../../lib/reportMetrics'
+import { dedupeActions } from '../../lib/actionDedupe'
 
 function safeText(val, fallback = '') {
   if (!val) return fallback
@@ -53,46 +54,57 @@ const PHASE_PLAIN_GOALS = {
   4: 'Find why final interviews are not turning into job offers and close the deal.',
 }
 
+// Candidate's own comment + our answer. Rendered by ReportDashboard as the
+// FIRST block of the overview (above the hero) — Deepanjan fix: his comment
+// must be visibly answered at the top, not buried under the score hero.
+export function CommentResponseBlock({ reportData }) {
+  const candidateComment = safeText(
+    reportData?.candidateComment ||
+    reportData?.dynamic_diagnosis?.candidateComment ||
+    reportData?.user_answers?.frustration?.note ||
+    reportData?.answers?.frustration?.note || ''
+  )
+  const commentResponse = safeText(
+    reportData?.primary_bottleneck?.commentResponse ||
+    reportData?.commentResponse ||
+    reportData?.dynamic_diagnosis?.commentResponse || ''
+  )
+  if (!candidateComment && !commentResponse) return null
+  return (
+    <div data-block="comment-response" className="p-4 sm:p-5 rounded-2xl bg-[var(--surface-card)] border-2 border-[var(--primary)] shadow-xs space-y-3">
+      <h3 className="text-base sm:text-lg font-semibold text-[var(--text-primary)]">You told us this problem</h3>
+      {candidateComment && (
+        <blockquote className="text-sm sm:text-base text-[var(--text-secondary)] leading-relaxed border-l-4 border-[var(--primary)] pl-3">
+          {candidateComment}
+        </blockquote>
+      )}
+      <h3 className="text-base sm:text-lg font-semibold text-[var(--text-primary)]">Our answer to your problem</h3>
+      <p className="text-sm sm:text-base text-[var(--text-secondary)] leading-relaxed">
+        {commentResponse || 'We read your words. Our answer is not ready yet. Please ask us on your free call.'}
+      </p>
+    </div>
+  )
+}
+
 export default function PrimaryBottleneck({ reportData, onNavigateSection, isTeaserLocked = false, bookingUrl = '', onOpenUnlockModal }) {
-  const phaseId = Number(
-    reportData?.phase?.id ??
-    reportData?.bottleneckStageId ??
-    reportData?.current_phase_id ??
-    reportData?.primary_bottleneck?.phaseId ??
-    reportData?.primary_bottleneck?.id ??
-    1
-  )
-  const phase = reportData?.phase ?? {
+  const resolvedPhase = resolveReportPhase(reportData)
+  const phaseId = resolvedPhase.id
+  const phase = {
     id: phaseId,
-    name: phaseId === 1 ? 'Resume → Screening Call' : (phaseId === 2 ? 'Screening → Technical Round' : (phaseId === 3 ? 'Technical → Final Round' : 'Final Round → Offer')),
-    shortName: `Phase ${phaseId}`,
-    stuckDescription: 'Not getting or getting very few recruiter screening calls.',
-    metricGoal: PHASE_PLAIN_GOALS[phaseId] || PHASE_PLAIN_GOALS[1],
-    confidence: 'High',
+    name: resolvedPhase.short,
+    shortName: resolvedPhase.short,
+    label: resolvedPhase.label,
+    stuckDescription: reportData?.phase?.stuckDescription || '',
+    metricGoal: PHASE_PLAIN_GOALS[phaseId],
+    confidence: reportData?.phase?.confidence,
+    isProvisional: resolvedPhase.source !== 'diagnosis',
   }
-
-  const isPhase2Healthy = Boolean(
-    phaseId >= 2 && (
-      reportData?.funnel_stages?.isPhase2Healthy ||
-      reportData?.funnel_stages?.stateMachine?.isPhase2Healthy ||
-      phaseId >= 3 ||
-      /technical|final|offer/i.test(phase?.name || phase?.shortName || reportData?.phase?.name || '')
-    )
-  )
-
-  let primaryBottleneck = reportData?.primary_bottleneck ?? (
-    isPhase2Healthy
-      ? {
-          title: 'System Architecture & Technical Panel Conversion',
-          whyItMatters: 'Resume passes initial screening filters, but conversion drops during deeper architectural design, failure mode defense, and live panel questioning.',
-          evidence: 'Screening callback rate is healthy (>= 5.0%), but technical-to-final conversion drops below benchmark targets.',
-        }
-      : {
-          title: reportData?.critical_issues?.[0]?.title || 'Top-of-Page ATS Filtering & Lack of Quantified Impact',
-          whyItMatters: reportData?.critical_issues?.[0]?.whyItMatters || 'Recruiters scan applications in under 10 seconds. Generic task bullets without hard numbers trigger automated filtering.',
-          evidence: reportData?.critical_issues?.[0]?.diagnosis || 'Achievement bullets lack hard numbers and STAR Method outcome structure.',
-        }
-  )
+  const isPhase2Healthy = phaseId >= 2
+  let primaryBottleneck = reportData?.primary_bottleneck ?? {
+    title: resolvedPhase.label,
+    whyItMatters: 'This is the step where your own numbers stop moving. The detailed cause will appear here once the diagnosis is complete.',
+    evidence: '',
+  }
 
   const answers = reportData?.user_answers || reportData?.answers || {}
   const hasValidLinkedin = Boolean(
@@ -104,20 +116,14 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
     (reportData?.linkedin_agent?.dataAvailable === true) ||
     (reportData?.linkedin_agent?.inferredFromResume === true)
   )
-  const isPhase3Or4 = Number(phase?.id || reportData?.phase?.id) >= 3 || /technical|final|offer/i.test(phase?.name || phase?.shortName || reportData?.phase?.name || '')
+  const isPhase3Or4 = phaseId >= 3
 
   const bottleneckTitle = safeText(primaryBottleneck.title || primaryBottleneck)
   if ((hasValidLinkedin || isPhase3Or4) && /blank linkedin|blank profile|completely blank linkedin/i.test(bottleneckTitle)) {
-    primaryBottleneck = isPhase3Or4 ? {
-      title: 'Technical Case-Study Depth & Architectural Tradeoff Articulation',
-      category: 'technical_evaluation',
-      whyItMatters: 'Later-stage rounds evaluate how you justify design tradeoffs and diagnose failure modes under ambiguity.',
-      evidence: 'Candidate reaches technical/final rounds but experiences conversion friction during deep architectural probes.',
-    } : {
-      title: 'Top-of-Page ATS Keyword Alignment & Metric Gaps',
-      category: 'ats_readability',
-      whyItMatters: 'Recruiters scan applications in under 10 seconds. Missing metrics and generic task bullets cause automated screening drops before humans review.',
-      evidence: reportData?.resume_agent?.issues?.[0]?.diagnosis || 'Resume bullets lack quantified metrics and STAR Method achievement structure.',
+    primaryBottleneck = {
+      title: resolvedPhase.label,
+      whyItMatters: 'Your profile is not blank, so we are not calling it blank. The cause at this step is what the rest of this report works on.',
+      evidence: reportData?.resume_agent?.issues?.[0]?.diagnosis || '',
     }
   }
 
@@ -128,114 +134,19 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
   const effectivePhaseDescription =
     phaseStuckText && phaseStuckText !== whyItMattersText
       ? phaseStuckText
-      : `Candidate pipeline stalls at Phase ${phase.id}: ${phase.shortName || phase.name} where conversion drops below target benchmarks.`
+      : `You are stuck at ${phase.name}: ${phase.label.toLowerCase()}.`
 
   const effectiveWhyItMatters =
     whyItMattersText && whyItMattersText !== phaseStuckText
       ? whyItMattersText
-      : (primaryBottleneck.diagnosis || (isPhase2Healthy ? 'Technical rounds require structured architecture walkthroughs and tradeoff defense.' : 'Achievement bullets describe passive duties rather than quantified outcomes, triggering automated ATS filtering.'))
+      : (primaryBottleneck.diagnosis || primaryBottleneck.summary || 'The detailed cause will appear here once the diagnosis is complete.')
 
-  const secondaryProblem = reportData?.secondary_problem ?? {
-    title: 'Over-Reliance on Public Job Boards & Low Outreach Velocity',
-    description: 'Submitting through standard Easy Apply boards produces low ATS conversion compared to direct recruiter outreach or referrals.',
-  }
+  const secondaryProblem = reportData?.secondary_problem ?? null
 
   // Top 3 Prioritized Actions (shared with PDF via resolveTopPriorities)
   const sharedPriorities = resolveTopPriorities(reportData)
-  const topActions = sharedPriorities.length > 0
-    ? sharedPriorities
-    : (Array.isArray(reportData?.topActions) && reportData.topActions.length > 0)
-    ? reportData.topActions.slice(0, 3)
-    : (isPhase2Healthy
-        ? [
-            {
-              title: 'System Design & Tradeoff Deep-Dives',
-              category: 'Technical Interview Mastery',
-              whyItMatters: 'Later-stage rounds evaluate scalable architecture, failure mode defense, and trade-off justification.',
-              whatToDo: 'Prepare end-to-end architectural walkthroughs highlighting failure modes, caching strategies, and data consistency tradeoffs.',
-              steps: [
-                'Create a 1-page system architecture diagram of your primary project highlighting caching, queuing, and database partitions.',
-                'Prepare 3 explicit trade-off defenses explaining why you selected your primary stack over alternative frameworks.',
-                'Rehearse explaining distributed failure modes including network partitions, cache stampedes, and service degradation out loud.'
-              ],
-              resourceTool: 'Crafture Technical Deep-Dive Framework',
-              duration: '4–6 hours',
-              successMetric: 'Pass rate on system design and technical rounds >= 40%',
-            },
-            {
-              title: 'Behavioral Impact & STAR Alignment',
-              category: 'Panel Communication',
-              whyItMatters: 'Hiring managers evaluate engineering maturity, ambiguity resolution, and cross-functional leadership.',
-              whatToDo: 'Structure 5 comprehensive STAR stories emphasizing technical complexity, tradeoff ownership, and verified business outcomes.',
-              steps: [
-                'Draft 5 structured STAR (Situation, Task, Action, Result) stories detailing complex production bugs, outages, and cross-functional decisions.',
-                'Replace team-level "we" statements with explicit personal ownership explaining exactly what you designed, diagnosed, or deployed.',
-                'Conclude every STAR story with a verified business metric such as latency reduction, cost savings, or uptime improvements.'
-              ],
-              resourceTool: 'STAR Interview Coach',
-              duration: '2–3 hours',
-              successMetric: 'Consistent positive signals in panel debriefs',
-            },
-            {
-              title: 'Live Technical Execution Rehearsal',
-              category: 'Technical Execution',
-              whyItMatters: 'Communicating architectural decisions out loud prevents cognitive overload during live coding.',
-              whatToDo: 'Practice walking through algorithm trade-offs and edge cases out loud before writing production-grade code.',
-              steps: [
-                'Set a 20-minute timer and solve medium domain coding problems while verbalizing trade-offs and edge cases out loud.',
-                'Draft test cases covering empty arrays, null values, and scale boundaries before writing production code.',
-                'Analyze Big-O time and space complexity and explain potential optimization avenues to the interviewer.'
-              ],
-              resourceTool: 'Live Technical Simulator',
-              duration: '45 mins / day',
-              successMetric: 'Zero friction in live technical problem-solving sessions',
-            },
-          ]
-        : [
-            {
-              title: 'Quantify Top 5 Resume Bullets',
-              category: 'Resume Optimization',
-              whyItMatters: 'Recruiters screen for business ROI and verifiable scale metrics within 6 seconds.',
-              whatToDo: 'Rewrite your 5 most recent role bullets using STAR Method (Situation, Task, Action, Result).',
-              steps: [
-                'Rewrite your 5 most recent work experience bullets using the STAR Method: Situation, Task, Action, Result.',
-                'Embed hard production numbers, cost savings, or query speedups into your latest role to substantiate technical claims.',
-                'Replace passive task descriptions with strong active engineering verbs like "architected", "deployed", or "automated".'
-              ],
-              resourceTool: 'Crafture STAR Bullet Rewriter',
-              duration: '3–5 hours',
-              successMetric: '100% of top role bullets contain verified hard numbers',
-            },
-            {
-              title: 'Direct Hiring Manager & Referral Pipeline',
-              category: 'Networking Velocity',
-              whyItMatters: 'Employee referrals and direct messages convert to interviews at 4x the rate of cold portals.',
-              whatToDo: 'Identify 5 engineering hiring managers or alumni at target companies weekly and send personalized 50-word notes.',
-              steps: [
-                'Stop submitting quick 1-click Easy Apply applications and redirect 70% of weekly volume to direct corporate ATS portals.',
-                'Build a list of 25 engineering managers and technical recruiters at target firms using LinkedIn boolean searches.',
-                'Send 5 concise, 50-word direct outreach notes weekly to hiring leads referencing open job requisition IDs and your core domain expertise.'
-              ],
-              resourceTool: 'LinkedIn InMail Framework',
-              duration: '45 mins / day',
-              successMetric: '5 targeted outreach messages sent weekly with >= 15% response rate',
-            },
-            {
-              title: 'Target JD Keyword Alignment',
-              category: 'ATS Optimization',
-              whyItMatters: 'ATS parsers check for keyword frequency and density matching job descriptions.',
-              whatToDo: 'Incorporate core technical stack keywords evidenced in your actual work experience into bullet descriptions.',
-              steps: [
-                'Strip all multi-column text tables, visual rating bars, and graphics, converting the document into a strict single-column ATS layout.',
-                'Weave high-priority technical skills directly into project bullets rather than leaving them isolated in keyword lists.',
-                'Validate that core technical competencies appear at least 2 to 3 times naturally across experience descriptions for ATS indexing.'
-              ],
-              resourceTool: 'Crafture JD Skill Matcher',
-              duration: '1–2 hours',
-              successMetric: 'Match score >= 75% on target job descriptions',
-            },
-          ]
-      )
+  const topActions = sharedPriorities.slice(0, 3)
+  const laterActions = Array.isArray(reportData?.laterActions) ? reportData.laterActions.slice(0, 6) : []
 
   return (
     <section id="bottleneck" className="space-y-6">
@@ -243,17 +154,17 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
         <div>
           <span className="text-xs font-mono text-amber-600 dark:text-amber-400 block">
-            Your 90-Day Hiring Stage
+            Your last 90 days
           </span>
           <h2
             className="text-2xl sm:text-3xl font-semibold text-[var(--text-primary)] tracking-tight"
             style={{ fontFamily: 'var(--font-head)' }}
           >
-            Where & Why You Are Stuck
+            Where are you stuck?
           </h2>
         </div>
         <p className="text-xs sm:text-sm text-[var(--text-muted)] font-medium">
-          Based on your real numbers across the 4 stages of hiring
+          We used your numbers from the last 90 days.
         </p>
       </div>
 
@@ -432,7 +343,7 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
               </p>
             </div>
 
-            {/* Secondary Root Cause */}
+            {secondaryProblem ? (
             <div className="pt-3 border-t border-[var(--border-subtle)] space-y-1.5">
               <span className="text-[10px] text-amber-600 font-mono block">
                 2. Other Problem
@@ -444,6 +355,7 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
                 {secondaryProblem.description}
               </p>
             </div>
+            ) : null}
           </div>
 
           {/* Next Best Action Banner */}
@@ -453,7 +365,7 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
                 What To Do Next
               </span>
               <p className="text-xs font-semibold text-[var(--text-primary)] truncate">
-                {reportData?.next_best_action || 'Rewrite top 5 resume achievement bullets with hard numbers'}
+                {reportData?.next_best_action || topActions[0]?.title || 'Start with your top action below'}
               </p>
             </div>
             <button
@@ -464,7 +376,7 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
               }}
               className="shrink-0 text-xs font-bold text-[var(--primary)] hover:underline inline-flex items-center gap-1 cursor-pointer"
             >
-              <span>Execute</span>
+              <span>Start here</span>
               <ArrowRight size={13} weight="bold" />
             </button>
           </div>
@@ -546,14 +458,17 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
           <div className="flex items-center gap-2">
             <Flag size={18} weight="bold" className="text-[var(--primary)]" />
             <h3 className="text-lg sm:text-xl font-semibold text-[var(--text-primary)] tracking-tight">
-              Top 3 Prioritized Actions
+              Your top 3 things to do
             </h3>
           </div>
           <span className="text-xs font-mono text-[var(--text-muted)]">
-            Ordered by immediate hiring ROI
+            Do these first, in this order. Other things can wait.
           </span>
         </div>
 
+        {topActions.length === 0 ? (
+          <p className="text-sm text-[var(--text-muted)]">Your priority actions will appear here once the diagnosis is complete.</p>
+        ) : null}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {topActions.map((action, idx) => {
             if (isTeaserLocked && action?.locked) {
@@ -594,7 +509,7 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
                       #{idx + 1}
                     </span>
                     <span className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-[var(--surface-sunken)] border border-[var(--border-default)] text-[var(--text-muted)]">
-                      {action.category || 'Strategic Fix'}
+                      {action.category || 'What to do'}
                     </span>
                   </div>
 
@@ -620,7 +535,9 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
                         ? action.whatToDo.split(/(?<=\.)\s+/).filter(Boolean)
                         : null
                     )
-                    const stepsList = Array.isArray(rawSteps) && rawSteps.length > 0 ? rawSteps : [action.whatToDo]
+                    const allSteps = (Array.isArray(rawSteps) && rawSteps.length > 0 ? rawSteps : [action.whatToDo]).filter(Boolean)
+                    const stepsList = allSteps.slice(0, 3)
+                    const extraSteps = allSteps.slice(3)
 
                     return (
                       <div className="p-3 rounded-lg bg-[var(--surface-sunken)] border border-[var(--border-subtle)] space-y-2">
@@ -651,7 +568,7 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
                       Tool:
                     </span>
                     <span className="font-semibold text-[var(--text-secondary)] truncate max-w-[160px]">
-                      {action.resourceTool || 'Crafture Framework'}
+                      {action.resourceTool || '—'}
                     </span>
                   </div>
 
@@ -661,17 +578,17 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
                       Effort:
                     </span>
                     <span className="font-semibold text-[var(--text-secondary)] font-mono">
-                      {action.duration || '2–4 hours'}
+                      {action.duration || '—'}
                     </span>
                   </div>
 
                   <div className="flex items-center justify-between text-[var(--text-muted)]">
                     <span className="flex items-center gap-1">
                       <TrendUp size={13} />
-                      Metric:
+                      Good sign:
                     </span>
                     <span className="font-semibold text-emerald-500 truncate max-w-[160px]">
-                      {action.successMetric || 'Measurable callback lift'}
+                      {action.successSignal || action.successMetric || '—'}
                     </span>
                   </div>
                 </div>
@@ -698,6 +615,9 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
             return actionCard
           })}
         </div>
+        {laterActions.length > 0 ? (
+          <p className="text-xs text-[var(--text-muted)]">Later, after the top 3: {laterActions.map((a) => (typeof a === 'string' ? a : a?.title)).filter(Boolean).join(' · ')}</p>
+        ) : null}
       </div>
     </section>
   )

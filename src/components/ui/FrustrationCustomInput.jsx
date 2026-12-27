@@ -29,7 +29,9 @@ export default function FrustrationCustomInput({ value, onChange, options = [], 
   return (
     <div className="space-y-4">
       <div className="space-y-2.5">
-        {options.map((option) => {
+        {options.map((raw) => {
+          const option = typeof raw === 'string' ? raw : raw.value
+          const label = typeof raw === 'string' ? raw : raw.label
           const isSelected = selected === option
           const icon = optionIcons[option] || '🎯'
           return (
@@ -45,7 +47,7 @@ export default function FrustrationCustomInput({ value, onChange, options = [], 
             >
               <div className="flex items-center gap-3">
                 <span className="text-xl shrink-0 select-none">{icon}</span>
-                <span className="text-sm sm:text-base leading-snug">{option}</span>
+                <span className="text-sm sm:text-base leading-snug">{label}</span>
               </div>
               <div
                 className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-all ${
@@ -64,13 +66,14 @@ export default function FrustrationCustomInput({ value, onChange, options = [], 
       {/* Optional Custom Note */}
       <div className="pt-2 border-t border-[var(--border-subtle)]">
         <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1.5">
-          Add any extra detail in your own words (Optional):
+          Write your problem in your own words (you can skip this)
         </label>
+        <p className="text-[11px] text-[var(--text-muted)] mb-1.5">Your report will answer what you write here. Write what really happens with you.</p>
         <textarea
           rows={2}
           value={note}
           onChange={(e) => handleNoteChange(e.target.value)}
-          placeholder="e.g. I have 4 years in backend Go/Python, but my resume is getting rejected for AWS roles..."
+          placeholder="Example: Recruiters call me. Then I hear nothing. I want to know why."
           className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-base)] border border-[var(--border-default)] text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:border-[var(--primary)] focus:outline-none text-xs sm:text-sm font-normal resize-none"
         />
       </div>

@@ -1,7 +1,6 @@
-import { Buffer } from 'buffer'
-if (typeof globalThis !== 'undefined' && !globalThis.Buffer) {
-  globalThis.Buffer = Buffer
-}
+// Bundle (25 Dec, round 2): no global Buffer polyfill on the landing path
+// (~26 KB). Only PDF generation needs it, and downloadFullReport.js sets
+// globalThis.Buffer itself before dynamically importing @react-pdf/renderer.
 
 import React from 'react'
 import ReactDOM from 'react-dom/client'

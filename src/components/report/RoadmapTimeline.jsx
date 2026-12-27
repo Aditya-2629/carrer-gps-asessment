@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Check, Trophy } from '@phosphor-icons/react'
 import { classifyRoleArchetype } from '../../../backend/agents/core/roleArchetypeClassifier.js'
 import CrafturePoseMascot from '../common/CrafturePoseMascot'
+import { dedupeActions } from '../../lib/actionDedupe'
 
 function extractTopSkills(reportData, fallback = 'Core Tech Stack') {
   const resumeAgent = reportData?.resume_agent
@@ -342,6 +343,9 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
 
 export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigateSection: _onNavigateSection, reportData, isTeaserLocked = false }) {
   const [activeView, setActiveView] = useState('7day')
+  const [showRestOfWeek, setShowRestOfWeek] = useState(false)
+  const [showWeek, setShowWeek] = useState(false)
+  const [showLaterGoals, setShowLaterGoals] = useState(false)
   const effectivePhaseId = Number(
     reportData?.phase?.id ??
     reportData?.bottleneckStageId ??
@@ -547,7 +551,13 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigat
       ? roadmapData
       : defaultPhases
 
-  const aiMilestones = rawAiMilestones.map((p, idx) => {
+  // Dedupe repeated day titles; week starts collapsed so the only visible
+  // action cards on load are the Top 3 (was 9: Top3 + Day1-3 + Extra3).
+  const cappedWeek = dedupeActions(sevenDayPlan.slice(0, 7), [], (d) => d?.title)
+  const visibleDays = !showWeek ? [] : showRestOfWeek ? cappedWeek : cappedWeek.slice(0, 3)
+  const hiddenDayCount = cappedWeek.length - visibleDays.length
+
+  const aiMilestones = rawAiMilestones.slice(0, 3).map((p, idx) => {
     const fallbackPhase = defaultPhases[idx] || {}
     let actionsList = Array.isArray(p.actions) ? p.actions.filter(Boolean) : []
     if (actionsList.length < 3 && typeof p.plan === 'string' && p.plan.length > 20) {
@@ -632,16 +642,27 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigat
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-[#15803D] dark:bg-emerald-400" />
             <span className="text-xs font-semibold text-[var(--text-primary)]">
-              7-Day Quick Fix Plan (Fix Your Main Problem First)
+              Your 7-day plan
             </span>
           </div>
           <span className="text-[11px] font-mono font-medium px-2.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50 text-emerald-800 dark:text-emerald-300">
-            Sprint Phase: Days 1–7
+            Days 1 to 3 are open
           </span>
+          {hiddenDayCount > 0 && !showRestOfWeek && (
+            <button type="button" onClick={() => setShowRestOfWeek(true)} className="min-h-[44px] px-3 rounded-lg border border-[var(--border-default)] text-xs font-semibold cursor-pointer">Show Days 4 to 7 ({hiddenDayCount} more)</button>
+          )}
+          {showRestOfWeek && cappedWeek.length > 3 && (
+            <button type="button" onClick={() => setShowRestOfWeek(false)} className="min-h-[44px] px-3 rounded-lg border border-[var(--border-default)] text-xs font-semibold cursor-pointer">Hide Days 4 to 7</button>
+          )}
         </div>
 
+        {!showWeek && cappedWeek.length > 0 && (
+          <button type="button" onClick={() => setShowWeek(true)} className="min-h-[44px] w-full rounded-xl border border-[var(--border-default)] text-sm font-semibold text-[var(--text-primary)] cursor-pointer">
+            Show my 7-day plan ({cappedWeek.length} days)
+          </button>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {sevenDayPlan.map((item, idx) => {
+          {visibleDays.map((item, idx) => {
             if (isTeaserLocked && (item?.locked || reportData?.__teaserRedacted)) {
               return (
                 <div
@@ -750,16 +771,19 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigat
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-600 dark:bg-emerald-400" />
             <span className="text-xs font-semibold text-[var(--text-primary)]">
-              Your 30, 60, and 90-Day Goals
+              Your goals for 30, 60, and 90 days
             </span>
           </div>
           <span className="text-[11px] font-mono font-medium px-2.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50 text-emerald-700 dark:text-emerald-300">
-            Moving Forward Fast
+            30-day goal is open
           </span>
+          {!showLaterGoals && aiMilestones.length > 1 && (
+            <button type="button" onClick={() => setShowLaterGoals(true)} className="min-h-[44px] px-3 rounded-lg border border-[var(--border-default)] text-xs font-semibold cursor-pointer">Show 60-day and 90-day goals</button>
+          )}
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          {aiMilestones.map((p, idx) => (
+          {(showLaterGoals ? aiMilestones : aiMilestones.slice(0, 1)).map((p, idx) => (
             <div
               key={p.period || idx}
               className={`p-4 sm:p-5 rounded-xl border flex flex-col justify-between space-y-4 transition-colors ${

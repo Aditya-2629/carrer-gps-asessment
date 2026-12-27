@@ -114,6 +114,7 @@ export default function ResumeScoreCard({
     : missingKwCount >= 10
     ? Math.min(rawScore, 74)
     : rawScore
+  const isLinkedInScore = scoreWord?.toLowerCase().includes('linkedin')
   const seenLabels = new Set()
   const entries = Object.entries(grades || {}).filter(([, g]) => {
     if (!g?.label || seenLabels.has(g.label)) return false
@@ -143,6 +144,7 @@ export default function ResumeScoreCard({
             </div>
           </div>
 
+          {!isLinkedInScore && (
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             {entries.map(([key, g]) => {
               const c = GRADE_COLORS[g.grade] || GRADE_COLORS.C
@@ -160,10 +162,12 @@ export default function ResumeScoreCard({
               )
             })}
           </div>
+          )}
         </div>
       </div>
 
-      {/* 6 Resume Pillars Split Compare Bars */}
+      {/* 6 Resume Pillars Split Compare Bars (LinkedIn: ek final score, pillars nahi) */}
+      {!isLinkedInScore && (
       <div className="p-4 sm:p-5 border-b border-[var(--border-default)]/70 bg-[var(--surface-sunken)] print:break-inside-avoid">
         <CompareBars
           data={compareData}
@@ -178,6 +182,7 @@ export default function ResumeScoreCard({
           className="w-full [--plot:110px] @md:[--plot:125px]"
         />
       </div>
+      )}
 
       {/* Checklist */}
       {!hideChecklist && (

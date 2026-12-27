@@ -6,25 +6,24 @@
  * @param {string} [fallback] - Fallback message
  * @returns {string} Friendly error message
  */
-export function getFriendlyErrorMessage(err, fallback = 'Something went wrong. Please try again.') {
+export function getFriendlyErrorMessage(err, fallback = 'Something went wrong on our side. It is not your fault. Your answers are saved. Please tap Try again.') {
   if (!err) return fallback
 
   if (typeof err === 'string') {
     const trimmed = err.trim()
     if (!trimmed || trimmed === '[object Object]') return fallback
-    return trimmed
+    return fallback // raw server text user ko kabhi nahi
   }
 
   // Response data from axios/fetch wrapper
   const resData = err.response?.data
   if (resData) {
-    if (typeof resData === 'string' && resData.trim()) return resData.trim()
-    if (typeof resData.message === 'string' && resData.message.trim()) return resData.message.trim()
-    if (typeof resData.error === 'string' && resData.error.trim()) return resData.error.trim()
+    if (typeof resData === 'string' && resData.trim()) return fallback
+    if (typeof resData.message === 'string' && resData.message.trim()) return fallback
+    if (typeof resData.error === 'string' && resData.error.trim()) return fallback
     if (Array.isArray(resData.errors) && resData.errors.length > 0) {
       const first = resData.errors[0]
-      if (typeof first === 'string') return first
-      if (first?.message) return first.message
+      return fallback
     }
   }
 
@@ -39,15 +38,15 @@ export function getFriendlyErrorMessage(err, fallback = 'Something went wrong. P
         msg === 'Network Error' ||
         msg === 'Failed to fetch')
     if (isActualApiNetworkError) {
-      return 'Unable to connect to the server. Please check your internet connection.'
+      return 'We cannot reach the internet. Please check your connection. Then tap Try again.'
     }
     if (msg.includes('timeout') || msg.includes('timed out')) {
-      return 'The request timed out. Please try again.'
+      return 'This is taking too long. Your answers are saved. Please tap Try again.'
     }
     // Clean common prefixes
     const cleaned = msg.replace(/^(Error|AxiosError|Uncaught):\s*/i, '')
     if (cleaned && cleaned !== '[object Object]') {
-      return cleaned
+      return fallback // raw error text user ko kabhi nahi
     }
   }
 

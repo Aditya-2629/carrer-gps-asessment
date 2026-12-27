@@ -24,7 +24,7 @@ import {
 import craftureLogo from '../../assets/images/crafture-logo.jpg'
 import pdfHeroBanner from '../../assets/images/pdf-hero-banner.png'
 import pdfCtaBanner from '../../assets/images/pdf-cta-banner.jpg'
-import { getCareerHealthAxes, resolveFourPillars, resolveTopPriorities } from '../../lib/reportMetrics'
+import { getCareerHealthAxes, resolveFourPillars, resolveTopPriorities, resolveReportPhase, resolveReportUnlocked, repairJoinedWords, ensureOpenToWork } from '../../lib/reportMetrics'
 
 // Disable automatic hyphenation across the entire document to avoid awkward "En-gineer" splits
 Font.registerHyphenationCallback((word) => [word])
@@ -59,7 +59,7 @@ function safeStr(val, fallback = '') {
   } else {
     s = fallback
   }
-  return sanitizeAscii(s)
+  return sanitizeAscii(repairJoinedWords(s))
 }
 
 function formatNum(num) {
@@ -118,7 +118,7 @@ function isTrueQuantifiedPdf(text) {
  */
 function getRadarCoords(cx, cy, R, scores) {
   return scores.map((s, i) => {
-    const angle = -Math.PI / 2 + (i * Math.PI / 3)
+    const angle = -Math.PI / 2 + (i * 2 * Math.PI / Math.max(1, scores.length))
     const clamped = Math.max(0, Math.min(100, Number(s) || 0))
     const r = R * (clamped / 100)
     const x = (cx + r * Math.cos(angle)).toFixed(2)
@@ -253,13 +253,13 @@ const styles = StyleSheet.create({
     borderBottomColor: '#CBD5E1',
   },
   sectionTitle: {
-    fontSize: 10.5,
+    fontSize: 12,
     fontFamily: 'Helvetica-Bold',
     color: '#0F172A',
     letterSpacing: -0.2,
   },
   sectionTag: {
-    fontSize: 6.5,
+    fontSize: 7.8,
     fontFamily: 'Helvetica-Bold',
     color: '#15803D',
     backgroundColor: '#F0FDF4',
@@ -271,16 +271,16 @@ const styles = StyleSheet.create({
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    borderRadius: 4,
-    padding: 8,
+    borderRadius: 7,
+    padding: 9,
     marginBottom: 5,
   },
   cardHighlighted: {
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: '#BBF7D0',
-    borderRadius: 4,
-    padding: 8,
+    borderRadius: 7,
+    padding: 9,
     marginBottom: 5,
   },
   rowBetween: {
@@ -325,7 +325,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   kpiTileLabel: {
-    fontSize: 6.5,
+    fontSize: 7.8,
     lineHeight: 1.2,
     fontFamily: 'Helvetica-Bold',
     color: '#64748B',
@@ -340,13 +340,13 @@ const styles = StyleSheet.create({
     marginVertical: 2,
   },
   kpiTileSub: {
-    fontSize: 6.5,
+    fontSize: 7.8,
     lineHeight: 1.2,
     color: '#94A3B8',
     marginTop: 1,
   },
   tagPass: {
-    fontSize: 6.5,
+    fontSize: 7.8,
     fontFamily: 'Helvetica-Bold',
     color: '#16A34A',
     backgroundColor: '#DCFCE7',
@@ -355,7 +355,7 @@ const styles = StyleSheet.create({
     borderRadius: 2,
   },
   tagWarn: {
-    fontSize: 6.5,
+    fontSize: 7.8,
     fontFamily: 'Helvetica-Bold',
     color: '#D97706',
     backgroundColor: '#FEF3C7',
@@ -364,7 +364,7 @@ const styles = StyleSheet.create({
     borderRadius: 2,
   },
   tagCritical: {
-    fontSize: 6.5,
+    fontSize: 7.8,
     fontFamily: 'Helvetica-Bold',
     color: '#DC2626',
     backgroundColor: '#FEE2E2',
@@ -373,7 +373,7 @@ const styles = StyleSheet.create({
     borderRadius: 2,
   },
   tagNeutral: {
-    fontSize: 6.5,
+    fontSize: 7.8,
     fontFamily: 'Helvetica-Bold',
     color: '#475569',
     backgroundColor: '#F1F5F9',
@@ -436,19 +436,19 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   monoText: {
-    fontFamily: 'Courier',
-    fontSize: 7.2,
+    fontFamily: 'Helvetica',
+    fontSize: 7.8,
     color: '#1E293B',
     lineHeight: 1.3,
   },
   monoBold: {
-    fontFamily: 'Courier-Bold',
-    fontSize: 7.2,
+    fontFamily: 'Helvetica-Bold',
+    fontSize: 7.8,
     color: '#166534',
     lineHeight: 1.3,
   },
   chipVerified: {
-    fontSize: 6.8,
+    fontSize: 7.5,
     fontFamily: 'Helvetica-Bold',
     color: '#16A34A',
     backgroundColor: '#DCFCE7',
@@ -457,7 +457,7 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   chipSkillsOnly: {
-    fontSize: 6.8,
+    fontSize: 7.5,
     fontFamily: 'Helvetica-Bold',
     color: '#D97706',
     backgroundColor: '#FEF3C7',
@@ -466,7 +466,7 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   chipMissing: {
-    fontSize: 6.8,
+    fontSize: 7.5,
     fontFamily: 'Helvetica-Bold',
     color: '#DC2626',
     backgroundColor: '#FEE2E2',
@@ -482,7 +482,7 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
   },
   aboutPillarLabel: {
-    fontSize: 6.5,
+    fontSize: 7.8,
     fontFamily: 'Helvetica-Bold',
     color: '#15803D',
     letterSpacing: 0.4,
@@ -522,12 +522,13 @@ export default function CareerReportPdf({ reportData = {} }) {
 
   // 1. Overall & Pillar Scores via Canonical Metric Resolver
   const healthMetrics = getCareerHealthAxes(reportData)
-  const { resume25, linkedin25, outbound25, interview25, overallScore } = resolveFourPillars(reportData)
+  const pillars = resolveFourPillars(reportData)
+  const { resume25, linkedin25, outbound25, interview25, overallScore, partialScore, partialMax } = pillars
   const radarAxes = healthMetrics.axes
-  const radarScores = radarAxes.map((a) => a.current)
-  const targetScores = radarAxes.map((a) => a.target)
-
-  const scoreLabel = overallScore >= 75 ? 'Strong' : overallScore >= 50 ? 'Developing' : 'Emerging'
+  const measuredAxes = healthMetrics.measuredAxes
+  const radarScores = measuredAxes.map((a) => a.current)
+  const overallDisplay = overallScore != null ? `${overallScore}/100` : partialMax > 0 ? `${partialScore}/${partialMax} measured so far` : 'Not assessed yet'
+  const scoreLabel = overallScore == null ? 'Partial - some parts not assessed' : overallScore >= 75 ? 'Strong' : overallScore >= 50 ? 'Developing' : 'Emerging'
 
   const pResume = resume25
   const pLinkedin = linkedin25
@@ -564,54 +565,13 @@ export default function CareerReportPdf({ reportData = {} }) {
   const numTechPassRate = Number(techPassRate) || 0
   const numTechFinalRate = Number(finalPassRate) || 0
 
-  // Deterministic 4-Phase State Machine: always pick the earliest stage below its benchmark
-  const screenBelowBenchmark = totalApps90d > 0 && numScreenRate < 5.0
-  const techBelowBenchmark = screens > 0 && numTechPassRate < 40.0
-  const finalBelowBenchmark = techs > 0 && numTechFinalRate < 35.0
-  const earliestBelowBenchmarkPhaseId = screenBelowBenchmark
-    ? 1
-    : techBelowBenchmark
-    ? 2
-    : finalBelowBenchmark
-    ? 3
-    : null
-
-  const fallbackPhaseId = Number(
-    reportData?.phase?.id ??
-    reportData?.bottleneckStageId ??
-    reportData?.funnel_stages?.bottleneckStageId ??
-    (finals >= 5
-      ? 4
-      : (techs > 16 || (techs >= 16 && finals >= 4))
-      ? 3
-      : (screensAndAssessments >= 36 || techs >= 13)
-      ? 2
-      : 1)
-  )
-  const resolvedPhaseId = earliestBelowBenchmarkPhaseId !== null ? earliestBelowBenchmarkPhaseId : fallbackPhaseId
-
-  const currentPhaseId = Math.max(1, Math.min(4, resolvedPhaseId))
-  const currentPhaseShort = currentPhaseId === 1
-    ? 'Resume -> Screen'
-    : currentPhaseId === 2
-    ? 'Screen -> Tech'
-    : currentPhaseId === 3
-    ? 'Tech -> Final'
-    : 'Final -> Offer'
-
-  const currentPhaseName = `Phase ${currentPhaseId}: ${currentPhaseShort}`
-  const isPhase2Healthy = currentPhaseId >= 2 && !screenBelowBenchmark
-
-  // Dynamic targets calculated relative to candidate's actual numbers
-  const targetCallbackRate = Math.min(25, Math.max(5, Math.ceil(numScreenRate * 1.35)))
-  const targetScreenToTech = Math.min(85, Math.max(40, Math.ceil(numTechPassRate * 1.25)))
-
-  // Primary Bottleneck & Phase Identification
-  const phase = reportData?.phase || {
-    shortName: currentPhaseShort,
-    name: currentPhaseName,
-    metricGoal: isPhase2Healthy ? `Target technical pass rate >= ${targetScreenToTech}%.` : `Achieve >= ${targetCallbackRate}% application-to-screen conversion.`,
-  }
+  // One diagnosis, one stuck phase: diagnosis stage decides everywhere.
+  const resolvedPhase = resolveReportPhase(reportData)
+  const currentPhaseId = resolvedPhase.id
+  const currentPhaseShort = resolvedPhase.short
+  const currentPhaseName = resolvedPhase.name
+  const isPhase2Healthy = currentPhaseId >= 2
+  const phase = { id: currentPhaseId, shortName: currentPhaseShort, name: currentPhaseName, stage: resolvedPhase.stage, source: resolvedPhase.source }
   const bottleneck = reportData?.primary_bottleneck || {
     title: reportData?.critical_issues?.[0]?.title || (isPhase2Healthy ? 'Recruiter Screen to Technical Handoff Friction' : 'Application Filtering & Low Screen Velocity'),
     whyItMatters: isPhase2Healthy
@@ -619,7 +579,7 @@ export default function CareerReportPdf({ reportData = {} }) {
       : 'Recruiters scan resumes in under 10 seconds. Missing target keywords and unquantified achievements cause automated ATS drop-off.',
     evidence: isPhase2Healthy
       ? `Technical pass rate is ${techPassRate}% despite healthy ${screenRate}% screening callback rate.`
-      : 'High application volume yielding below-benchmark recruiter callbacks.',
+      : 'Your own funnel numbers above show where applications stop converting.',
   }
 
   const bookingUrl =
@@ -637,12 +597,12 @@ export default function CareerReportPdf({ reportData = {} }) {
   } else if (!rawWaStr.startsWith('+') && cleanWaNum.length === 10) {
     cleanWaNum = /^[6-9]/.test(cleanWaNum) ? `91${cleanWaNum}` : `1${cleanWaNum}`
   }
-  const waMsg = `Hi Crafture team, I'm ${candidateName} targeting ${targetRole} (Career Health Score: ${overallScore}/100) and would like to unlock my complete Career GPS Report.`
+  const waMsg = 'Hi Crafture team, I would like to unlock my complete Career GPS Report.'
   const whatsappUrl = cleanWaNum
     ? `https://wa.me/${cleanWaNum}?text=${encodeURIComponent(waMsg)}`
     : `https://wa.me/?text=${encodeURIComponent(waMsg)}`
 
-  const isReportUnlocked = Boolean(reportData?.reportUnlocked) && !Boolean(reportData?.__teaserRedacted)
+  const isReportUnlocked = resolveReportUnlocked(reportData)
   const socialLinksConfig = reportData?.socialLinksConfig || reportData?.teaserSettings?.socialLinksConfig || null
   const socialMasterEnabled = Boolean(socialLinksConfig?.enabled)
   const showCommunityCta =
@@ -690,13 +650,8 @@ export default function CareerReportPdf({ reportData = {} }) {
 
   // Top 3 Prioritized Actions (shared with Web Report via resolveTopPriorities)
   const resolvedPriorities = resolveTopPriorities(reportData)
-  const priorityActions = resolvedPriorities.length > 0
-    ? resolvedPriorities
-    : [
-        { priority: 1, title: 'Quantify Experience Bullets', action: 'Restructure top achievement bullets using STAR Method with hard metrics.', reason: 'Increases recruiter scan velocity and interview conversion.' },
-        { priority: 2, title: 'Align Technical Keywords to Market', action: 'Incorporate verified domain tools into both Experience and Skills clusters.', reason: 'Matches recruiter Boolean search strings and ATS filters.' },
-        { priority: 3, title: 'Optimize LinkedIn Headline & About', action: 'Deploy proof-first headline and 4-part value narrative to boost inbound recruiter discovery.', reason: 'Improves semantic ranking on LinkedIn Recruiter searches.' },
-      ]
+  const priorityActions = resolvedPriorities.slice(0, 3)
+  const laterActions = Array.isArray(reportData?.laterActions) ? reportData.laterActions.slice(0, 6) : []
 
   // Candidate canonical resume and top stack
   const canonicalResume = reportData?.resume_json || reportData?.resume_agent?.canonicalResume || {}
@@ -708,67 +663,11 @@ export default function CareerReportPdf({ reportData = {} }) {
   // Dynamic Action Plan (7-Day & 30/60/90)
   const isRedacted = Boolean(reportData?.__teaserRedacted)
   const actionPlan = reportData?.dynamic_action_plan || reportData?.action_plan || {}
-  const sevenDayTasks = (Array.isArray(actionPlan.sevenDayQuickPlan) && actionPlan.sevenDayQuickPlan.length > 0)
+  const sevenDayTasksAll = (Array.isArray(actionPlan.sevenDayQuickPlan) && actionPlan.sevenDayQuickPlan.length > 0)
     ? actionPlan.sevenDayQuickPlan.slice(0, 7)
-    : (Array.isArray(reportData?.sevenDayQuickPlan) && reportData.sevenDayQuickPlan.length > 0)
-    ? reportData.sevenDayQuickPlan.slice(0, 7)
-    : isRedacted
-    ? [{ locked: true, lockedReason: 'Locked - Book Free 1:1 Call to Unlock' }]
-    : [
-        {
-          day: 1,
-          title: 'Target Keyword & Skills-Only Evidence Audit',
-          action: topCandidateStack
-            ? `Audit your experience bullets against target job descriptions for ${targetRole} to weave unevidenced skills (${topCandidateStack}) directly into bullet outcomes.`
-            : `Audit your experience bullets against target job descriptions for ${targetRole} to ensure all declared skills are evidenced with concrete deliverables.`,
-          deliverable: 'Keyword-Mapped Experience Matrix',
-          metricTarget: 'Target skills evidenced in bullets',
-        },
-        {
-          day: 2,
-          title: 'STAR Method Bullet Overhaul (Phase 2 Recovery)',
-          action: `Rewrite your weakest unquantified work bullets using Accomplished [X] as measured by [Y] by doing [Z] syntax. Anchor each deliverable with scope, throughput, or operational metrics.`,
-          deliverable: 'Quantified Core Experience Bullets',
-          metricTarget: '100% rewritten bullets with verified KPIs',
-        },
-        {
-          day: 3,
-          title: 'Executive Summary & Single-Column ATS Calibration',
-          action: `Replace generic summary text with a role-aligned positioning pitch anchored on ${targetRole}. Strip multi-column grids or merged contact headers so ATS parsers index 100% cleanly.`,
-          deliverable: 'ATS-Safe Single-Column Resume',
-          metricTarget: '0 parser errors / 100% field extraction',
-        },
-        {
-          day: 4,
-          title: 'LinkedIn Headline SEO & About Hook Rewrite',
-          action: `Deploy a recruiter-searchable headline leading with "${targetRole}" and core technical domain. Publish a story-driven About narrative with verified career milestones.`,
-          deliverable: 'SEO-Indexed Headline & About Narrative',
-          metricTarget: 'Recruiter search appearance lift',
-        },
-        {
-          day: 5,
-          title: 'LinkedIn Featured Section & Skills Bank Expansion',
-          action: `Populate your LinkedIn Featured section with flagship architecture case studies, repositories, or project deliverables aligned with ${targetRole}.`,
-          deliverable: 'Featured Case Studies + Aligned Skills Bank',
-          metricTarget: 'Featured media & skills populated',
-        },
-        {
-          day: 6,
-          title: 'Targeted Hiring Manager Outbound Sprint',
-          action: `Build a focused list of 25 engineering managers and recruiters hiring for ${targetRole}. Send concise, achievement-led connection notes referencing verified project wins.`,
-          deliverable: '25-Lead Hiring Manager Tracker',
-          metricTarget: '15+ direct manager outreach DMs sent',
-        },
-        {
-          day: 7,
-          title: 'Phase 2 Funnel Audit & Technical Defense Prep',
-          action: isPhase2Healthy
-            ? `Review technical round feedback for ${targetRole}. Document failure-mode recovery stories and operational benchmarks so live panel rounds convert consistently.`
-            : `Audit your application conversion funnel across your first 20 tailored applications for ${targetRole}. Double down on direct referral channels and refine bullet hooks where screens lag.`,
-          deliverable: '7-Day Funnel & Defense Calibration Log',
-          metricTarget: isPhase2Healthy ? `Technical pass rate >= ${targetScreenToTech}%` : `Phase 2 callback >= ${targetCallbackRate}%`,
-        },
-      ]
+    : (Array.isArray(reportData?.sevenDayQuickPlan) ? reportData.sevenDayQuickPlan.slice(0, 7) : [])
+  const sevenDayTasks = isRedacted ? [{ locked: true, lockedReason: 'Locked - Book Free 1:1 Call to Unlock' }] : sevenDayTasksAll.slice(0, 3)
+  const sevenDayLaterCount = Math.max(0, sevenDayTasksAll.length - sevenDayTasks.length)
 
   const rawMilestonePathway = (Array.isArray(actionPlan.milestonePathway) && actionPlan.milestonePathway.length > 0)
     ? actionPlan.milestonePathway.slice(0, 3)
@@ -776,33 +675,7 @@ export default function CareerReportPdf({ reportData = {} }) {
     ? reportData.milestonePathway.slice(0, 3)
     : (Array.isArray(actionPlan.pathway30_60_90) && actionPlan.pathway30_60_90.length > 0)
     ? actionPlan.pathway30_60_90.slice(0, 3)
-    : (Array.isArray(reportData?.strategicRoadmap) && reportData.strategicRoadmap.length > 0)
-    ? reportData.strategicRoadmap.slice(0, 3)
-    : [
-        {
-          period: '30 Days',
-          stage: isPhase2Healthy ? 'Screening Retention & Technical Loop Launch' : 'Phase 2 Callback Recovery (0.1% -> 5%+)',
-          goal: isPhase2Healthy
-            ? `Sustain your ${screenRate}% screening callback while preparing technical architecture walkthroughs and direct manager outreach for ${targetRole}.`
-            : `Eliminate Phase 2 ATS drop-offs by quantizing weak bullets, evidencing core ${targetRole} skills, populating LinkedIn Featured, and running direct manager outreach.`,
-          deliverable: 'Quantified ATS Resume + Featured LinkedIn + 60 Manager DMs',
-          successSignal: isPhase2Healthy ? `Screening maintained at ${screenRate}%+` : `Phase 2 callback >= 5.0%`,
-        },
-        {
-          period: '60 Days',
-          stage: 'Technical Panel Interviews & Pipeline Speed',
-          goal: `Convert >= ${targetScreenToTech}% of recruiter screens into technical panels by rehearsing architecture trade-offs and 5 STAR ownership stories across active interview pipelines.`,
-          deliverable: 'System Design Blueprints + 3+ Active Technical Loops',
-          successSignal: `Screen-to-tech conversion >= ${targetScreenToTech}%`,
-        },
-        {
-          period: '90 Days',
-          stage: 'Final Onsite Closing & Pay Negotiation',
-          goal: 'Advance through final rounds across active opportunities, benchmark total pay bands, and negotiate terms from a position of multiple offers.',
-          deliverable: 'Written Competitive Offer & Total Comp Benchmark',
-          successSignal: 'Accepted offer at target compensation band',
-        },
-      ]
+    : (Array.isArray(reportData?.strategicRoadmap) ? reportData.strategicRoadmap.slice(0, 3) : [])
   const milestonePathway = isRedacted
     ? rawMilestonePathway.map((m, idx) =>
         idx === 0 ? m : { locked: true, lockedReason: m?.lockedReason || 'Locked - Book Free 1:1 Call to Unlock' }
@@ -833,66 +706,25 @@ export default function CareerReportPdf({ reportData = {} }) {
   if (rawAudit && typeof rawAudit === 'object' && Object.keys(rawAudit).length > 0) {
     resumeSectionAudit = JSON.parse(JSON.stringify(rawAudit))
   } else {
-    const expDensity = totalExpCount > 0 ? quantCount / totalExpCount : 0
     resumeSectionAudit = {
-      headerAndContact: { name: 'Header & Contact Parsing', score10: 10, status: 'pass', hurtingReason: null, requiredImprovement: 'Format contact info as a clean single line at the top: Name | Location | Phone | Email | LinkedIn.' },
-      summary: { name: 'Professional Summary', score10: 7, status: 'warn', hurtingReason: 'Generic summary lacking target role keyword anchoring and hard proof metrics.', requiredImprovement: 'Open with exact target title and core technical specializations.' },
       experience: {
-        name: 'Work Experience & Bullets',
-        score10: expDensity >= 0.5 ? 9 : expDensity > 0 ? 7 : 5,
-        status: expDensity >= 0.5 ? 'pass' : 'warn',
-        hurtingReason: expDensity >= 0.5
-          ? null
-          : expDensity === 0
-          ? `0 of ${totalExpCount} bullets (0%) contain measurable metrics. Without quantified outcomes (% or $ scale), recruiters cannot verify your engineering impact.`
-          : `Only ${quantCount} of ${totalExpCount} bullets (${Math.round(expDensity * 100)}%) contain measurable metrics, falling below the 50% recruiter benchmark.`,
-        requiredImprovement: 'Quantify impact using Accomplished [X] measured by [Y] by doing [Z].'
+        name: 'Work Experience & Bullets', score10: null, status: 'info',
+        hurtingReason: totalExpCount > 0 ? `${quantCount} of ${totalExpCount} bullets (${Math.round((quantCount / totalExpCount) * 100)}%) already contain a measurable number.` : null,
+        requiredImprovement: 'Suggested numbers in the rewrites below come with a basis and a prep note - check each one against your real work before using it.',
       },
-      skills: { name: 'Technical Skills Architecture', score10: 8, status: 'pass', hurtingReason: null, requiredImprovement: 'Group technical tools into categoric clusters.' },
-      formatting: { name: 'Document Layout & ATS Formatting', score10: 9, status: 'pass', hurtingReason: null, requiredImprovement: 'Maintain clean single-column structure with standard ATS section headings.' },
     }
   }
 
-  // Ensure experience numbers are dynamically synchronized with real counts:
-  if (resumeSectionAudit?.experience && totalExpCount > 0) {
-    const expDensity = quantCount / totalExpCount
-    if (quantCount === 0) {
-      resumeSectionAudit.experience.score10 = Math.min(resumeSectionAudit.experience.score10 || 5, 5)
-      resumeSectionAudit.experience.status = 'warn'
-      resumeSectionAudit.experience.hurtingReason = `0 of ${totalExpCount} bullets (0%) contain measurable metrics. Without quantified outcomes (% or $ scale), recruiters cannot verify your engineering impact.`
-    } else if (expDensity < 0.5) {
-      resumeSectionAudit.experience.score10 = Math.min(resumeSectionAudit.experience.score10 || 7, 7)
-      resumeSectionAudit.experience.status = 'warn'
-      if (!resumeSectionAudit.experience.hurtingReason || resumeSectionAudit.experience.hurtingReason.includes('0 of')) {
-        resumeSectionAudit.experience.hurtingReason = `Only ${quantCount} of ${totalExpCount} bullets (${Math.round(expDensity * 100)}%) contain measurable metrics, falling below the 50% recruiter benchmark.`
-      }
-    } else {
-      if ((resumeSectionAudit.experience.score10 || 0) < 8) resumeSectionAudit.experience.score10 = 9
-      resumeSectionAudit.experience.status = 'pass'
-      resumeSectionAudit.experience.hurtingReason = null
-    }
+  if (resumeSectionAudit?.experience && totalExpCount > 0 && resumeSectionAudit.experience.hurtingReason) {
+    resumeSectionAudit.experience.hurtingReason = repairJoinedWords(resumeSectionAudit.experience.hurtingReason)
+      .replace(/,? falling below the 50% recruiter benchmark/i, '')
+      .replace(/ \(\% or \$ scale\)/i, '')
   }
 
   // Professional Summary Rewrite (YOE Single Source of Truth: canonicalResume.totalExperienceYears first)
-  const parsedYoeNum = Number(canonicalResume?.totalExperienceYears ?? canonicalResume?.candidate?.totalExperienceYears)
-  const yoe = (Number.isFinite(parsedYoeNum) && parsedYoeNum > 0)
-    ? String(Math.floor(parsedYoeNum))
-    : (String(reportData?.experience || answers.experience || answers.yearsOfExperience || '3').replace(/[^\d.]/g, '') || '3')
   const summaryOpt = resumeAgent?.summaryOptimization || reportData?.summary_optimization || {}
-
   const rawRewrittenSummary = summaryOpt.rewrittenSummary || summaryOpt.executiveSummaryRewrite || reportData?.summary_rewrite || ''
-  const isGenericSummary = !rawRewrittenSummary ||
-    /specializing in scalable architecture,\s*technical execution,\s*and robust workflow automation/i.test(rawRewrittenSummary) ||
-    /proven expertise in engineering scalable architectures/i.test(rawRewrittenSummary)
-
-  const rewrittenSummary = isGenericSummary
-    ? (topCandidateStack
-        ? `Results-focused ${targetRole} with ${yoe}+ years of experience in ${topCandidateStack}, focused on delivering reliable solutions and measurable business outcomes.`
-        : (summaryOpt.currentSummary
-            ? safeStr(summaryOpt.currentSummary)
-            : `Results-focused ${targetRole} with ${yoe}+ years of experience delivering high-impact solutions and collaborating across teams.`))
-    : safeStr(rawRewrittenSummary)
-
+  const normSummary = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim()
   const rawCanonSummary = typeof canonicalResume?.summary === 'string'
     ? canonicalResume.summary
     : (canonicalResume?.summary?.text || '')
@@ -902,6 +734,8 @@ export default function CareerReportPdf({ reportData = {} }) {
     rawCanonSummary,
     'Not provided in original resume.'
   )
+  const summaryIsMaterial = Boolean(rawRewrittenSummary) && normSummary(rawRewrittenSummary) !== normSummary(originalSummary)
+  const rewrittenSummary = summaryIsMaterial ? safeStr(rawRewrittenSummary) : ''
 
   // ATS Keyword Alignment — Robust Dynamic Multi-Alias Mapping (Zero Hardcoded Mock Arrays)
   const kwData = resumeDashboard?.keywordAlignment || resumeAgent?.keywordAlignment || reportData?.keyword_alignment || {}
@@ -915,7 +749,9 @@ export default function CareerReportPdf({ reportData = {} }) {
     (Array.isArray(resumeAgent?.verifiedSkills) && resumeAgent.verifiedSkills.length > 0 && resumeAgent.verifiedSkills) ||
     []
   )
-  const verifiedKeywords = rawVerified.slice(0, 24).map((k) => (typeof k === 'string' ? k : k?.keyword || k?.name || k?.skill)).filter(Boolean)
+  const verifiedKeywords = [...new Map(rawVerified.map((k) => (typeof k === 'string' ? k : k?.keyword || k?.name || k?.skill)).filter(Boolean)
+    .filter((k) => !/^(root-cause|ad-hoc|data-driven|data visualization)$/i.test(String(k).trim()))
+    .map((k) => [String(k).toLowerCase().replace(/[^a-z0-9]/g, ''), repairJoinedWords(String(k))])).values()].slice(0, 24)
 
   const rawSkillsOnly = (
     (Array.isArray(kwData.skillsOnlyUnverified) && kwData.skillsOnlyUnverified.length > 0 && kwData.skillsOnlyUnverified) ||
@@ -959,14 +795,6 @@ export default function CareerReportPdf({ reportData = {} }) {
   const missingCoreSkills = normalizeMissingTier(kwData.missingCoreSkills)
   const missingSupportingSkills = normalizeMissingTier(kwData.missingSupportingSkills)
 
-  // Sync Technical Skills Architecture score10 with real proven vs missing ratio
-  if (resumeSectionAudit?.skills && (verifiedKeywords.length + missingKeywords.length) > 0) {
-    const skillRatio = verifiedKeywords.length / Math.max(1, verifiedKeywords.length + missingKeywords.length)
-    const computedSkillScore10 = Math.max(4, Math.min(10, Math.round(skillRatio * 10)))
-    resumeSectionAudit.skills.score10 = computedSkillScore10
-    resumeSectionAudit.skills.status = computedSkillScore10 >= 7 ? 'pass' : 'warn'
-  }
-
   const wovenKeywordsSet = new Set(
     [
       ...(Array.isArray(kwData.wovenKeywords) ? kwData.wovenKeywords : []),
@@ -996,6 +824,8 @@ export default function CareerReportPdf({ reportData = {} }) {
     if (!rewritten || typeof rewritten !== 'string' || !rewritten.trim()) continue
 
     const original = b.original || b.bullet || b.originalText || b.text || ''
+    // Invented-bullet gate: no original work = not shown, unless confirmed.
+    if (!String(original).trim() && !(b.candidateConfirmed || b.adminConfirmed || b.evidenceStatus === 'CANDIDATE_CONFIRMED')) continue
     if (original && rewritten) {
       const cleanOrig = original.trim().replace(/^[•\-*▪–—·\s]+/, '').replace(/[.!?]+$/, '').toLowerCase()
       const cleanRw = rewritten.trim().replace(/^[•\-*▪–—·\s]+/, '').replace(/[.!?]+$/, '').toLowerCase()
@@ -1017,11 +847,12 @@ export default function CareerReportPdf({ reportData = {} }) {
       bulletMap.set(bulletId, {
         bulletId,
         original,
-        rewritten: rewritten.trim(),
-        whyItWorks: b.whyItWorks || b.why || b.reason || b.critique || 'Restructures bullet into verified STAR Method format: Situation/Task + Action + Measurable Result.',
+        rewritten: repairJoinedWords(rewritten.trim()),
+        whyItWorks: repairJoinedWords(b.focusNote || b.whyItWorks || b.why || ''),
         critique: b.critique || b.issue || b.reason || null,
         metricOpportunities: Array.isArray(b.metricOpportunities) ? b.metricOpportunities : [],
         metricNote: b.metricNote || null,
+        metricBasis: b.metricBasis || '', metricVerify: b.metricVerify || '', metricDefend: b.metricDefend || '',
         addedMetrics: Array.isArray(b.addedMetrics) ? b.addedMetrics : [],
         addedKeywords: Array.isArray(b.addedKeywords) ? b.addedKeywords : [],
         isNewAdded: Boolean(b.isNewAdded),
@@ -1040,60 +871,26 @@ export default function CareerReportPdf({ reportData = {} }) {
 
   // 5. LinkedIn Studio Data
   const linkedinAgent = reportData?.linkedin_agent || {}
-  const linkedinAudit = linkedinAgent.sectionAudit || {
-    headline: { name: 'Headline Positioning', score10: 6, status: 'warn', hurtingReason: 'Title-only headline without curiosity hook, business outcome, or proof metrics.', requiredImprovement: 'Deploy 15-20 word headline with proof hook + 3 recruiter keywords.' },
-    about: { name: 'About Narrative Architecture', score10: 6, status: 'warn', hurtingReason: 'Reads like a dense resume repeat rather than an executive career story.', requiredImprovement: 'Structure into 4 parts: Hook, Audience & Problem, Approach & Skills, Call to Action.' },
-    skills: { name: 'Pinned Skills Searchability', score10: 8, status: 'pass', hurtingReason: null, requiredImprovement: 'Pin top 3 core skills matching recruiter search algorithms.' },
-    photoAndBanner: { name: 'Visual Studio & Brand Assets', score10: 5, status: 'warn', hurtingReason: 'Default banner misses high-value visual positioning real estate.', requiredImprovement: 'Deploy custom branded banner with value proposition and core tech stack.' },
-    activity: { name: 'Network Engagement Velocity', score10: 5, status: 'warn', hurtingReason: 'Dormant post frequency limits profile reach to hiring managers.', requiredImprovement: 'Engage weekly on relevant industry case studies or activate automated networking.' },
-  }
-
-  const linkedinHeadlines = Array.isArray(linkedinAgent.optimizations?.headlines) && linkedinAgent.optimizations.headlines.length > 0
-    ? linkedinAgent.optimizations.headlines.slice(0, 3)
-    : [
-        { headline: `${targetRole} | Full Stack Systems | React, Node.js, Python | Cloud & Distributed APIs | AWS`, formula: 'Best Overall • Recommended', whyItWorks: 'Role-first indexing optimized for recruiter Boolean searches and technical screening.' },
-        { headline: `${targetRole} | Specialized in Distributed Systems, High-Concurrency APIs & Fault-Tolerant Cloud`, formula: 'Specialized Focus', whyItWorks: 'Highlights deep architectural specialization and high-demand domain keywords.' },
-        { headline: `${targetRole} | Software Engineering & Cloud Solutions | Microservices, DevOps & CI/CD`, formula: 'Broad Opportunities', whyItWorks: 'Broadens recruiter reach across software engineering and cloud infrastructure queries.' },
-      ]
-
-  const aboutRewrite = linkedinAgent.optimizations?.aboutRewrite || {
-    professionalJourney: `Over the past years as a ${targetRole}, I have focused on solving high-concurrency challenges, modernizing legacy systems, and delivering low-latency software.`,
-    specializationAndProof: 'My core specialization pairs clean system design with automated test suites and continuous delivery, focusing on maintainable solutions that scale predictable engineering impact.',
-    directionAndNetworking: `Holding verified engineering experience, I am focused on scaling high-impact initiatives. If you are looking for a ${targetRole}, let's connect!`,
-    keywordsUsed: ['Distributed Systems', 'Cloud Architecture', 'APIs', 'CI/CD'],
-  }
-
+  const linkedinAssessed = linkedinAgent.dataAvailable === true && typeof linkedinAgent.score === 'number'
+  const linkedinFindings = linkedinAssessed && linkedinAgent.sectionAudit && typeof linkedinAgent.sectionAudit === 'object'
+    ? Object.entries(linkedinAgent.sectionAudit).map(([k, v]) => ({ key: k, name: v?.name || k.replace(/([A-Z])/g, ' $1'), finding: v?.hurtingReason || null, fix: v?.requiredImprovement || null })).filter((f) => f.finding || f.fix)
+    : []
+  const linkedinTruthIssues = Array.isArray(linkedinAgent.truthIssues) ? linkedinAgent.truthIssues : (Array.isArray(linkedinAgent.discrepancies) ? linkedinAgent.discrepancies : [])
+  const rawHeadlines = linkedinAgent.optimizedHeadlines || reportData?.optimizedHeadlines || linkedinAgent.optimizations?.headlines || []
+  const linkedinHeadlines = (Array.isArray(rawHeadlines) ? rawHeadlines : [])
+    .map((h) => (typeof h === 'string' ? { headline: h } : h))
+    .filter((h) => h && (h.headline || h.locked))
+    .map((h) => (h.locked ? h : { ...h, headline: ensureOpenToWork(h.headline) }))
+    .slice(0, 3)
+  const aboutRewrite = linkedinAgent.optimizations?.aboutRewrite || linkedinAgent.aboutRewrite || null
   const journeyText = safeStr(aboutRewrite?.professionalJourney || aboutRewrite?.hook)
   const specializationText = safeStr(aboutRewrite?.specializationAndProof || aboutRewrite?.approachAndSkills)
   const legacyAudienceText = safeStr(aboutRewrite?.audienceAndProblem)
   const networkingText = safeStr(aboutRewrite?.directionAndNetworking || aboutRewrite?.closingCta || aboutRewrite?.callToAction)
-  const aboutKeywords = Array.isArray(aboutRewrite?.keywordsUsed)
-    ? aboutRewrite.keywordsUsed.map(safeStr).filter(Boolean)
-    : []
-
-  // Top Pinned Skills & Skills Bank
-  const pinnedSkills = Array.isArray(linkedinAgent.optimizations?.top3PinnedSkills) && linkedinAgent.optimizations.top3PinnedSkills.length > 0
-    ? linkedinAgent.optimizations.top3PinnedSkills
-    : verifiedKeywords.slice(0, 3)
-
-  const recommendedSkills = Array.isArray(linkedinAgent.optimizations?.recommendedSkillsToAdd) && linkedinAgent.optimizations.recommendedSkillsToAdd.length > 0
-    ? linkedinAgent.optimizations.recommendedSkillsToAdd.slice(0, 8)
-    : [...missingKeywords, ...skillsOnlyKeywords].slice(0, 8)
-
-  // Visual Identity Prompts
-  const visualPrompts = linkedinAgent.visualPrompts || linkedinAgent.optimizations?.visualPrompts || {
-    profilePicturePrompt: `Professional studio headshot of a candidate targeting ${targetRole}. Maintain authentic facial features, natural hairstyle, and confident approachable expression. Modern tailored blazer in dark charcoal or navy, soft butterfly studio lighting, clean minimalist defocused background. 8k resolution, cinematic commercial photography style.`,
-    coverBannerPrompt: `Design a high-converting LinkedIn Cover Banner (1584x396 px) for a ${targetRole}. Features: 1) Authority Headline: "${targetRole} | Enterprise Systems & Scalable Impact", 2) Core Value Pillars: ${pinnedSkills.join(' * ')}, 3) High-contrast executive layout with dark navy/slate base, keeping lower-left 30% clear for circular avatar photo.`,
-  }
-
-  // Crafture Network Recommendation
-  const networkingRec = linkedinAgent.networkingRecommendation ||
-    linkedinAgent.optimizations?.networkingRecommendation ||
-    linkedinAgent.activitySignals?.networkingRecommendation || {
-      isRecommended: true,
-      bottleneck: 'Low posting, commenting, and connection activity is limiting your inbound visibility to hiring managers.',
-      recommendation: 'To maximize visibility without spending hours daily on manual outreach, connect with the Crafture team to activate Crafture Network -- our automated LinkedIn networking agent that manages daily connection requests and engagement limits safely.',
-    }
+  const aboutKeywords = Array.isArray(aboutRewrite?.keywordsUsed) ? aboutRewrite.keywordsUsed.map(safeStr).filter(Boolean) : []
+  const pinnedSkills = Array.isArray(linkedinAgent.optimizations?.top3PinnedSkills) ? linkedinAgent.optimizations.top3PinnedSkills.slice(0, 3) : []
+  const recommendedSkills = (Array.isArray(linkedinAgent.optimizations?.recommendedSkillsToAdd) ? linkedinAgent.optimizations.recommendedSkillsToAdd : [])
+    .filter((sk) => !verifiedKeywords.some((v) => String(v).toLowerCase() === String(sk).toLowerCase())).slice(0, 8)
 
   // Stepper 4 Phases
   const stepperPhases = [
@@ -1114,7 +911,7 @@ export default function CareerReportPdf({ reportData = {} }) {
           SINGLE CONTINUOUS FLOWING PAGE (wrap={true})
           Eliminates awkward 35-40% blank bottoms on Pages 1-3.
           Content packs naturally, cards keep wrap={false}, and
-          section titles use minPresenceAhead={90} to prevent orphans.
+          section titles use minPresenceAhead={60} to prevent orphans.
           ───────────────────────────────────────────────────────────── */}
       <Page size="A4" style={styles.page} wrap>
         {/* Fixed Running Header on every page */}
@@ -1144,11 +941,11 @@ export default function CareerReportPdf({ reportData = {} }) {
 
           {/* Target Role & Meta */}
           <Text style={{ fontSize: 7.8, color: '#475569', lineHeight: 1.28, marginTop: 2, marginBottom: 6 }}>
-            {targetRole} • Senior Engineering • {reportDate}
+            {targetRole} • {reportDate}
           </Text>
 
           {/* 1-Line Diagnostic Summary */}
-          <Text style={{ fontSize: 7.2, color: '#334155', lineHeight: 1.32 }}>
+          <Text style={{ fontSize: 7.8, color: '#334155', lineHeight: 1.32 }}>
             Clear report reviewing your resume keywords, job search numbers, and LinkedIn profile.
           </Text>
 
@@ -1176,15 +973,15 @@ export default function CareerReportPdf({ reportData = {} }) {
                 flexShrink: 0,
               }}
             >
-              {overallScore}/100
+              {overallDisplay}
             </Text>
             <View style={{ width: 1, height: 13, backgroundColor: '#CBD5E1' }} />
             <View style={{ flexDirection: 'column' }}>
-              <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#15803D', letterSpacing: 0.4 }}>
-                HEALTH INDEX
+              <Text style={{ fontSize: 7.6, fontFamily: 'Helvetica-Bold', color: '#15803D', letterSpacing: 0.4 }}>
+                YOUR SCORE
               </Text>
-              <Text style={{ fontSize: 6.5, fontFamily: 'Helvetica-Bold', color: overallScore >= 75 ? '#16A34A' : overallScore >= 50 ? '#D97706' : '#DC2626' }}>
-                {scoreLabel} Stage
+              <Text style={{ fontSize: 7.8, fontFamily: 'Helvetica-Bold', color: overallScore == null ? '#64748B' : overallScore >= 75 ? '#16A34A' : overallScore >= 50 ? '#D97706' : '#B45309' }}>
+                {scoreLabel}
               </Text>
             </View>
           </View>
@@ -1195,37 +992,41 @@ export default function CareerReportPdf({ reportData = {} }) {
           <View style={styles.col4}>
             <View style={styles.kpiTile}>
               <Text style={styles.kpiTileLabel}>Resume</Text>
-              <Text style={styles.kpiTileVal}>{pResume}<Text style={{ fontSize: 7.5, color: '#94A3B8' }}>/25</Text></Text>
-              <Text style={styles.kpiTileSub}>ATS & Impact</Text>
+              <Text style={styles.kpiTileVal}>{pResume == null ? '-' : pResume}<Text style={{ fontSize: 7.5, color: '#94A3B8' }}>{pResume == null ? ' not assessed' : '/25'}</Text></Text>
+              <Text style={styles.kpiTileSub}>Resume strength</Text>
             </View>
           </View>
           <View style={styles.col4}>
             <View style={styles.kpiTile}>
               <Text style={styles.kpiTileLabel}>LinkedIn</Text>
-              <Text style={styles.kpiTileVal}>{pLinkedin}<Text style={{ fontSize: 7.5, color: '#94A3B8' }}>/25</Text></Text>
-              <Text style={styles.kpiTileSub}>Recruiter SEO</Text>
+              <Text style={styles.kpiTileVal}>{pLinkedin == null ? '-' : pLinkedin}<Text style={{ fontSize: 7.5, color: '#94A3B8' }}>{pLinkedin == null ? ' not assessed' : '/25'}</Text></Text>
+              <Text style={styles.kpiTileSub}>{linkedinAssessed ? `From your LinkedIn score ${Math.round(linkedinScoreVal)}/100` : 'Could not assess'}</Text>
             </View>
           </View>
           <View style={styles.col4}>
             <View style={styles.kpiTile}>
-              <Text style={styles.kpiTileLabel}>Outbound</Text>
-              <Text style={styles.kpiTileVal}>{pOutbound}<Text style={{ fontSize: 7.5, color: '#94A3B8' }}>/25</Text></Text>
-              <Text style={styles.kpiTileSub}>Hiring Funnel Speed</Text>
+              <Text style={styles.kpiTileLabel}>Applications</Text>
+              <Text style={styles.kpiTileVal}>{pOutbound == null ? '-' : pOutbound}<Text style={{ fontSize: 7.5, color: '#94A3B8' }}>{pOutbound == null ? ' not assessed' : '/25'}</Text></Text>
+              <Text style={styles.kpiTileSub}>Calls from applications</Text>
             </View>
           </View>
           <View style={styles.col4}>
             <View style={styles.kpiTile}>
               <Text style={styles.kpiTileLabel}>Interview</Text>
-              <Text style={styles.kpiTileVal}>{pInterview}<Text style={{ fontSize: 7.5, color: '#94A3B8' }}>/25</Text></Text>
-              <Text style={styles.kpiTileSub}>Technical Loop</Text>
+              <Text style={styles.kpiTileVal}>{pInterview == null ? '-' : pInterview}<Text style={{ fontSize: 7.5, color: '#94A3B8' }}>{pInterview == null ? ' not assessed' : '/25'}</Text></Text>
+              <Text style={styles.kpiTileSub}>Rounds to offers</Text>
             </View>
           </View>
         </View>
 
-        {/* 4-Phase Hiring Journey Stepper */}
-        <View style={styles.sectionTitleRow} minPresenceAhead={90} wrap={false}>
-          <Text style={styles.sectionTitle}>4-Phase Candidate Hiring Journey Stepper</Text>
-          <Text style={styles.sectionTag}>ACTIVE PIPELINE TRACK</Text>
+        <Text style={{ fontSize: 7.6, color: '#64748B', lineHeight: 1.35, marginTop: 4 }}>
+          How to read this: your score is the sum of the four parts above (25 each). A part marked not assessed was not measured, so it adds nothing and takes nothing away. Numbers marked suggested in this report are starting points to check against your real work - the prep notes explain the basis for each one. This report describes the evidence in your resume and profile, not your ability.
+        </Text>
+
+        {/* Where you are stuck */}
+        <View style={styles.sectionTitleRow} minPresenceAhead={60} wrap={false}>
+          <Text style={styles.sectionTitle}>Where You Are Stuck</Text>
+          <Text style={styles.sectionTag}>YOUR JOURNEY</Text>
         </View>
 
         <View style={styles.card}>
@@ -1289,9 +1090,9 @@ export default function CareerReportPdf({ reportData = {} }) {
                     y={39}
                     fontSize={5}
                     textAnchor="middle"
-                    fill={isCurrent ? '#DC2626' : isCompleted ? '#16A34A' : '#94A3B8'}
+                    fill={isCurrent ? '#B45309' : isCompleted ? '#16A34A' : '#94A3B8'}
                   >
-                    {isCurrent ? 'STUCK HERE' : isCompleted ? 'DONE' : 'PENDING'}
+                    {isCurrent ? 'YOU ARE HERE' : isCompleted ? 'DONE' : 'NEXT'}
                   </Text>
                 </G>
               )
@@ -1322,63 +1123,30 @@ export default function CareerReportPdf({ reportData = {} }) {
 
             const stuckPointers = toThreePointers(
               funnelDiag?.stuckBullets,
-              isPhase2Healthy
-                ? [
-                    techBelowBenchmark
-                      ? `${currentPhaseName} (${techPassRate}% tech pass vs 40% target).`
-                      : `${currentPhaseName} (${finalPassRate}% final-round conversion vs 35% target).`,
-                    `Screening is healthy at ${screenRate}%, ${techBelowBenchmark ? 'but technical rounds are stalling.' : 'and technical rounds are clearing at ' + techPassRate + '%.'}`,
-                    safeStr(bottleneck.title, 'Technical storytelling & system design depth.'),
-                  ]
-                : [
-                    `${currentPhaseName} (${screenRate}% callback vs 5.0% target).`,
-                    `${formatNum(totalApps90d)} apps sent in 90 days yielded ${formatNum(screens)} screens.`,
-                    safeStr(bottleneck.title, 'Top-of-funnel ATS & positioning friction.'),
-                  ]
+              [
+                `${currentPhaseName} - this is the step where your numbers stop moving.`,
+                `${formatNum(totalApps90d)} applications in 90 days led to ${formatNum(screens)} recruiter screens, ${formatNum(techs)} technical rounds and ${formatNum(offers)} offers.`,
+                safeStr(bottleneck.title),
+              ]
             )
 
             const whyPointers = toThreePointers(
-              funnelDiag?.whyItHappensBullets ||
-                reportData?.recruiterVerdict ||
-                reportData?.sixSecondRecruiterVerdict ||
-                bottleneck.diagnosis,
-              isPhase2Healthy
-                ? [
-                    'Onsite panels require sharper technical storytelling and architecture trade-offs.',
-                    'Unstructured STAR answers obscure individual ownership and scale.',
-                    'Hiring managers need clearer proof of production impact under load.',
-                  ]
-                : [
-                    'ATS keyword filtering and unquantified bullets discard resumes before screening.',
-                    'Listed skills lack proof inside dated work experience bullets.',
-                    'Cold portal applications without warm referrals face heavy competition.',
-                  ]
+              funnelDiag?.whyItHappensBullets || reportData?.recruiterVerdict || bottleneck.diagnosis || bottleneck.whyItMatters,
+              [safeStr(bottleneck.evidence)]
             )
 
             const fixPointers = toThreePointers(
-              funnelDiag?.immediateFixBullets ||
-                bottleneck.recoveryTarget ||
-                bottleneck.recommendedPivot,
-              isPhase2Healthy
-                ? [
-                    'Prepare 4-5 STAR stories highlighting system design trade-offs and metrics.',
-                    'Practice 15-minute solo recorded technical explanations out loud.',
-                    'Align resume and LinkedIn positioning directly to target panel expectations.',
-                  ]
-                : [
-                    'Apply the rewritten STAR bullets with verified numbers and target keywords.',
-                    'Move listed-only skills into dated work bullets with measurable outcomes.',
-                    'Pair direct company-site applications with hiring-manager outreach.',
-                  ]
+              funnelDiag?.immediateFixBullets || bottleneck.firstTest?.action || bottleneck.recoveryTarget || bottleneck.recommendedPivot,
+              []
             )
 
             return (
               <View style={[styles.grid3, { marginTop: 4, alignItems: 'flex-start' }]}>
                 <View style={styles.col3}>
                   <View style={{ backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA', borderRadius: 4, padding: 6 }}>
-                    <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#DC2626', marginBottom: 3 }}>1. WHERE YOU&apos;RE STUCK</Text>
+                    <Text style={{ fontSize: 7.6, fontFamily: 'Helvetica-Bold', color: '#DC2626', marginBottom: 3 }}>1. WHERE YOU&apos;RE STUCK</Text>
                     {stuckPointers.map((pt, i) => (
-                      <Text key={i} style={{ fontSize: 6.5, color: '#991B1B', lineHeight: 1.3, marginBottom: i < 2 ? 2 : 0 }}>
+                      <Text key={i} style={{ fontSize: 7.8, color: '#991B1B', lineHeight: 1.3, marginBottom: i < 2 ? 2 : 0 }}>
                         - {pt}
                       </Text>
                     ))}
@@ -1386,9 +1154,9 @@ export default function CareerReportPdf({ reportData = {} }) {
                 </View>
                 <View style={styles.col3}>
                   <View style={{ backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 4, padding: 6 }}>
-                    <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#B45309', marginBottom: 3 }}>2. WHY IT HAPPENS</Text>
+                    <Text style={{ fontSize: 7.6, fontFamily: 'Helvetica-Bold', color: '#B45309', marginBottom: 3 }}>2. WHY IT HAPPENS</Text>
                     {whyPointers.map((pt, i) => (
-                      <Text key={i} style={{ fontSize: 6.5, color: '#78350F', lineHeight: 1.3, marginBottom: i < 2 ? 2 : 0 }}>
+                      <Text key={i} style={{ fontSize: 7.8, color: '#78350F', lineHeight: 1.3, marginBottom: i < 2 ? 2 : 0 }}>
                         - {pt}
                       </Text>
                     ))}
@@ -1396,9 +1164,9 @@ export default function CareerReportPdf({ reportData = {} }) {
                 </View>
                 <View style={styles.col3}>
                   <View style={{ backgroundColor: '#F0FDF4', borderWidth: 1, borderColor: '#BBF7D0', borderRadius: 4, padding: 6 }}>
-                    <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#15803D', marginBottom: 3 }}>3. IMMEDIATE FIX</Text>
+                    <Text style={{ fontSize: 7.6, fontFamily: 'Helvetica-Bold', color: '#15803D', marginBottom: 3 }}>3. IMMEDIATE FIX</Text>
                     {fixPointers.map((pt, i) => (
-                      <Text key={i} style={{ fontSize: 6.5, color: '#14532D', lineHeight: 1.3, marginBottom: i < 2 ? 2 : 0 }}>
+                      <Text key={i} style={{ fontSize: 7.8, color: '#14532D', lineHeight: 1.3, marginBottom: i < 2 ? 2 : 0 }}>
                         - {pt}
                       </Text>
                     ))}
@@ -1413,20 +1181,15 @@ export default function CareerReportPdf({ reportData = {} }) {
         <View style={styles.cardHighlighted} wrap={false}>
           <View style={[styles.rowBetween, { marginBottom: 2 }]}>
             <Text style={{ fontSize: 7.5, fontFamily: 'Helvetica-Bold', color: '#DC2626', textTransform: 'uppercase' }}>
-              RECOVERY TARGET • {safeStr(currentPhaseShort, 'Screening')}
+              YOUR MAIN BOTTLENECK • {safeStr(currentPhaseShort)}
             </Text>
-            <Text style={styles.tagCritical}>ACTION REQUIRED</Text>
+            <Text style={styles.tagWarn}>START HERE</Text>
           </View>
           <Text style={{ fontSize: 8.8, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginBottom: 2 }}>
             {safeStr(bottleneck.title, 'Pipeline Conversion Optimization')}
           </Text>
-          <Text style={{ fontSize: 7.2, color: '#475569', lineHeight: 1.3 }}>
-            {safeStr(
-              bottleneck.recoveryTarget || bottleneck.recommendedPivot,
-              isPhase2Healthy
-                ? `Maintain screening callback speed while improving technical interview conversion from ${techPassRate}% to >= ${targetScreenToTech}%.`
-                : `Use single-column achievements with proven skills to raise callback speed from ${screenRate}% to >= ${targetCallbackRate}%.`
-            )}
+          <Text style={{ fontSize: 7.8, color: '#475569', lineHeight: 1.3 }}>
+            {safeStr(bottleneck.firstTest?.action || bottleneck.recoveryTarget || bottleneck.recommendedPivot || bottleneck.summary, 'Start with the first priority action below.')}
           </Text>
         </View>
 
@@ -1437,7 +1200,7 @@ export default function CareerReportPdf({ reportData = {} }) {
               <Text style={{ fontSize: 8, fontFamily: 'Helvetica-Bold', color: '#0F172A' }}>
                 Why You&apos;re Really Not Getting Responses
               </Text>
-              <Text style={{ fontSize: 6.5, fontFamily: 'Helvetica-Bold', color: '#DC2626', textTransform: 'uppercase' }}>
+              <Text style={{ fontSize: 7.8, fontFamily: 'Helvetica-Bold', color: '#DC2626', textTransform: 'uppercase' }}>
                 STRAIGHT-TALK VERDICT
               </Text>
             </View>
@@ -1451,16 +1214,16 @@ export default function CareerReportPdf({ reportData = {} }) {
                       {idx + 1}. {safeStr(item.title)}
                     </Text>
                     {item.proofPill ? (
-                      <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: sevColor, backgroundColor: sevBg, paddingHorizontal: 4, paddingVertical: 1.5, borderRadius: 3 }}>
+                      <Text style={{ fontSize: 7.6, fontFamily: 'Helvetica-Bold', color: sevColor, backgroundColor: sevBg, paddingHorizontal: 4, paddingVertical: 1.5, borderRadius: 3 }}>
                         {safeStr(item.proofPill)}
                       </Text>
                     ) : null}
                   </View>
-                  <Text style={{ fontSize: 6.8, color: '#334155', lineHeight: 1.3 }}>
+                  <Text style={{ fontSize: 7.5, color: '#334155', lineHeight: 1.3 }}>
                     {safeStr(item.explanation)}
                   </Text>
                   {item.nextAction ? (
-                    <Text style={{ fontSize: 6.6, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginTop: 1.5 }}>
+                    <Text style={{ fontSize: 7.3, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginTop: 1.5 }}>
                       Next: {safeStr(item.nextAction)}
                     </Text>
                   ) : null}
@@ -1473,62 +1236,37 @@ export default function CareerReportPdf({ reportData = {} }) {
         {/* ─────────────────────────────────────────────────────────────
             2. CAREER HEALTH RADAR & MONTHLY FUNNEL
             ───────────────────────────────────────────────────────────── */}
-        <View style={styles.sectionTitleRow} minPresenceAhead={90} wrap={false}>
-          <Text style={styles.sectionTitle}>Career Health Telemetry & Funnel Economics</Text>
-          <Text style={styles.sectionTag}>RADAR & CONVERSION</Text>
+        <View style={styles.sectionTitleRow} minPresenceAhead={60} wrap={false}>
+          <Text style={styles.sectionTitle}>Your Strengths at a Glance</Text>
+          <Text style={styles.sectionTag}>PLAIN VIEW</Text>
         </View>
 
-        {/* 2-Column Telemetry: 6-Axis Radar + Progress Bars */}
-        <View style={styles.grid2}>
+        <View style={styles.grid2} wrap={false}>
           {/* Left: 6-Axis SVG Radar Chart */}
           <View style={{ width: 220 }}>
             <View style={[styles.card, { padding: 6, alignItems: 'center' }]}>
               <Text style={{ fontSize: 7.5, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginBottom: 2 }}>
-                6-Axis Career Health Radar
+                Where you are stronger and weaker
               </Text>
               <Svg width="210" height="150" viewBox="0 0 210 150">
                 {[0.25, 0.5, 0.75, 1.0].map((frac, idx) => (
-                  <Polygon
-                    key={idx}
-                    points={getRadarCoords(105, 75, 46 * frac, [100, 100, 100, 100, 100, 100])}
-                    fill="none"
-                    stroke="#E2E8F0"
-                    strokeWidth={0.8}
-                  />
+                  <Polygon key={idx} points={getRadarCoords(105, 75, 46 * frac, measuredAxes.map(() => 100))} fill="none" stroke="#E2E8F0" strokeWidth={0.8} />
                 ))}
-
-                {[0, 1, 2, 3, 4, 5].map((i) => {
-                  const angle = -Math.PI / 2 + (i * Math.PI / 3)
-                  return (
-                    <Line
-                      key={i}
-                      x1={105}
-                      y1={75}
-                      x2={Number((105 + 46 * Math.cos(angle)).toFixed(2))}
-                      y2={Number((75 + 46 * Math.sin(angle)).toFixed(2))}
-                      stroke="#E2E8F0"
-                      strokeWidth={0.8}
-                    />
-                  )
+                {measuredAxes.map((a, i) => {
+                  const angle = -Math.PI / 2 + (i * 2 * Math.PI / Math.max(1, measuredAxes.length))
+                  return <Line key={i} x1={105} y1={75} x2={Number((105 + 46 * Math.cos(angle)).toFixed(2))} y2={Number((75 + 46 * Math.sin(angle)).toFixed(2))} stroke="#E2E8F0" strokeWidth={0.8} />
                 })}
 
-                <Polygon
-                  points={getRadarCoords(105, 75, 46, targetScores)}
-                  fill="none"
-                  stroke="#10B981"
-                  strokeWidth={1}
-                  strokeDasharray="2,2"
-                />
 
                 <Polygon
                   points={getRadarCoords(105, 75, 46, radarScores)}
-                  fill="rgba(21, 128, 61, 0.22)"
+                  fill="#BBF7D0"
                   stroke="#15803D"
                   strokeWidth={1.8}
                 />
 
                 {radarScores.map((s, i) => {
-                  const angle = -Math.PI / 2 + (i * Math.PI / 3)
+                  const angle = -Math.PI / 2 + (i * 2 * Math.PI / Math.max(1, radarScores.length))
                   const r = 46 * (Math.max(0, Math.min(100, Number(s) || 0)) / 100)
                   return (
                     <Circle
@@ -1541,29 +1279,20 @@ export default function CareerReportPdf({ reportData = {} }) {
                   )
                 })}
 
-                <Text x={105} y={19} fontSize={6.2} textAnchor="middle" fill="#0F172A" fontFamily="Helvetica-Bold">
-                  {radarAxes[0]?.subject} {radarAxes[0]?.current}%
-                </Text>
-                <Text x={155} y={51} fontSize={6.2} textAnchor="start" fill="#0F172A" fontFamily="Helvetica-Bold">
-                  {radarAxes[1]?.subject} {radarAxes[1]?.current}%
-                </Text>
-                <Text x={155} y={103} fontSize={6.2} textAnchor="start" fill="#0F172A" fontFamily="Helvetica-Bold">
-                  {radarAxes[2]?.subject} {radarAxes[2]?.current}%
-                </Text>
-                <Text x={105} y={135} fontSize={6.2} textAnchor="middle" fill="#0F172A" fontFamily="Helvetica-Bold">
-                  {radarAxes[3]?.subject} {radarAxes[3]?.current}%
-                </Text>
-                <Text x={55} y={103} fontSize={6.2} textAnchor="end" fill="#0F172A" fontFamily="Helvetica-Bold">
-                  {radarAxes[4]?.subject} {radarAxes[4]?.current}%
-                </Text>
-                <Text x={55} y={51} fontSize={6.2} textAnchor="end" fill="#0F172A" fontFamily="Helvetica-Bold">
-                  {radarAxes[5]?.subject} {radarAxes[5]?.current}%
-                </Text>
+                {measuredAxes.map((a, i) => {
+                  const angle = -Math.PI / 2 + (i * 2 * Math.PI / Math.max(1, measuredAxes.length))
+                  const lx = 105 + 58 * Math.cos(angle)
+                  const ly = 75 + 58 * Math.sin(angle)
+                  return (
+                    <Text key={a.key} x={Number(lx.toFixed(1))} y={Number(ly.toFixed(1))} fontSize={6.4} textAnchor={lx < 90 ? 'end' : lx > 120 ? 'start' : 'middle'} fill="#0F172A" fontFamily="Helvetica-Bold">
+                      {a.subject} {a.current}%
+                    </Text>
+                  )
+                })}
               </Svg>
-              <View style={{ flexDirection: 'row', gap: 10, marginTop: 2 }}>
-                <Text style={{ fontSize: 6.2, color: '#15803D' }}>■ Current</Text>
-                <Text style={{ fontSize: 6.2, color: '#10B981' }}>-- Post-Fix Target</Text>
-              </View>
+              <Text style={{ fontSize: 7.3, color: '#64748B', textAlign: 'center', marginTop: 2, lineHeight: 1.3 }}>
+                Each point is a measured part of your report. Points nearer the edge are stronger. Parts we could not measure are left out, not guessed.
+              </Text>
             </View>
           </View>
 
@@ -1571,23 +1300,23 @@ export default function CareerReportPdf({ reportData = {} }) {
           <View style={styles.col2}>
             <View style={[styles.card, { padding: 8, gap: 4 }]}>
               <Text style={{ fontSize: 7.5, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginBottom: 1 }}>
-                Category Performance Benchmarks
+                The same numbers, in plain words
               </Text>
 
               {radarAxes.map((row, idx) => {
-                const isPass = row.current >= row.target
-                const color = isPass ? '#16A34A' : row.current >= 60 ? '#D97706' : '#DC2626'
+                const color = row.current == null ? '#94A3B8' : row.current >= 70 ? '#16A34A' : row.current >= 45 ? '#D97706' : '#B45309'
                 return (
-                  <View key={idx} style={{ marginBottom: 2 }}>
+                  <View key={idx} style={{ marginBottom: 3 }}>
                     <View style={styles.rowBetween}>
-                      <Text style={{ fontSize: 6.8, color: '#334155' }}>{row.label || row.subject}</Text>
-                      <Text style={{ fontSize: 6.8, fontFamily: 'Courier-Bold', color }}>
-                        {row.current}% <Text style={{ fontSize: 5.8, color: '#94A3B8' }}>(Tgt {row.target}%)</Text>
-                      </Text>
+                      <Text style={{ fontSize: 7.4, color: '#334155' }}>{row.label}</Text>
+                      <Text style={{ fontSize: 7.4, fontFamily: 'Helvetica-Bold', color }}>{row.current == null ? 'not assessed' : `${row.current}%`}</Text>
                     </View>
-                    <View style={styles.barTrack}>
-                      <View style={{ width: `${Math.max(0, Math.min(100, Number(row.current) || 0)).toFixed(1)}%`, height: 5, backgroundColor: color, borderRadius: 2.5 }} />
-                    </View>
+                    <Text style={{ fontSize: 7.3, color: '#64748B' }}>{row.desc}</Text>
+                    {row.current != null ? (
+                      <View style={styles.barTrack}>
+                        <View style={{ width: `${row.current}%`, height: 5, backgroundColor: color, borderRadius: 2.5 }} />
+                      </View>
+                    ) : null}
                   </View>
                 )
               })}
@@ -1596,9 +1325,9 @@ export default function CareerReportPdf({ reportData = {} }) {
         </View>
 
         {/* 90-Day Job Search Funnel & Conversion Velocity */}
-        <View style={styles.sectionTitleRow} minPresenceAhead={90} wrap={false}>
-          <Text style={styles.sectionTitle}>90-Day Job Search Funnel &amp; Proportional Flow</Text>
-          <Text style={styles.sectionTag}>STAGE METRICS</Text>
+        <View style={styles.sectionTitleRow} minPresenceAhead={60} wrap={false}>
+          <Text style={styles.sectionTitle}>Your Last 90 Days, in Your Own Numbers</Text>
+          <Text style={styles.sectionTag}>YOUR FUNNEL</Text>
         </View>
 
         <View style={styles.card}>
@@ -1606,8 +1335,8 @@ export default function CareerReportPdf({ reportData = {} }) {
             <Text style={{ fontSize: 8.5, fontFamily: 'Helvetica-Bold', color: '#0F172A' }}>
               90-Day Pipeline: {formatNum(totalApps90d)} Applications Sent
             </Text>
-            <Text style={{ fontSize: 7.2, color: '#64748B' }}>
-              Screen Callback: <Text style={{ fontFamily: 'Helvetica-Bold', color: Number(screenRate) < 5 ? '#DC2626' : '#16A34A' }}>{screenRate}%</Text>
+            <Text style={{ fontSize: 7.8, color: '#64748B' }}>
+              Screen Callback: <Text style={{ fontFamily: 'Helvetica-Bold', color: '#0F172A' }}>{screenRate}%</Text>
             </Text>
           </View>
 
@@ -1648,21 +1377,21 @@ export default function CareerReportPdf({ reportData = {} }) {
             <View style={{ flexDirection: 'row', gap: 6 }}>
               {/* Stage 1: Applications */}
               <View style={{ flex: 1, backgroundColor: '#F0FDF4', borderWidth: 1, borderColor: '#BBF7D0', borderRadius: 5, padding: 6, alignItems: 'center' }}>
-                <Text style={{ fontSize: 6.5, fontFamily: 'Helvetica-Bold', color: '#15803D', textTransform: 'uppercase' }}>
+                <Text style={{ fontSize: 7.8, fontFamily: 'Helvetica-Bold', color: '#15803D', textTransform: 'uppercase' }}>
                   100% Volume
                 </Text>
-                <Text style={{ fontSize: 8.5, fontFamily: 'Courier-Bold', color: '#0F172A', marginTop: 1 }}>
+                <Text style={{ fontSize: 8.5, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginTop: 1 }}>
                   {formatNum(totalApps90d)}
                 </Text>
                 <Text style={{ fontSize: 5.8, color: '#64748B' }}>Applications</Text>
               </View>
 
               {/* Stage 2: Screens */}
-              <View style={{ flex: 1, backgroundColor: Number(screenRate) < 5 ? '#FFF1F2' : '#F0FDF4', borderWidth: 1, borderColor: Number(screenRate) < 5 ? '#FECDD3' : '#BBF7D0', borderRadius: 5, padding: 6, alignItems: 'center' }}>
-                <Text style={{ fontSize: 6.5, fontFamily: 'Helvetica-Bold', color: Number(screenRate) < 5 ? '#DC2626' : '#15803D', textTransform: 'uppercase' }}>
+              <View style={{ flex: 1, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 5, padding: 6, alignItems: 'center' }}>
+                <Text style={{ fontSize: 7.8, fontFamily: 'Helvetica-Bold', color: '#B45309', textTransform: 'uppercase' }}>
                   {screenRate}% Callback
                 </Text>
-                <Text style={{ fontSize: 8.5, fontFamily: 'Courier-Bold', color: Number(screenRate) < 5 ? '#DC2626' : '#0F172A', marginTop: 1 }}>
+                <Text style={{ fontSize: 8.5, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginTop: 1 }}>
                   {formatNum(screens)}
                 </Text>
                 <Text style={{ fontSize: 5.8, color: '#64748B' }}>Recruiter Screens</Text>
@@ -1670,10 +1399,10 @@ export default function CareerReportPdf({ reportData = {} }) {
 
               {/* Stage 3: Tech Rounds */}
               <View style={{ flex: 1, backgroundColor: '#FEF3C7', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 5, padding: 6, alignItems: 'center' }}>
-                <Text style={{ fontSize: 6.5, fontFamily: 'Helvetica-Bold', color: '#D97706', textTransform: 'uppercase' }}>
+                <Text style={{ fontSize: 7.8, fontFamily: 'Helvetica-Bold', color: '#D97706', textTransform: 'uppercase' }}>
                   {techPassRate}% Pass
                 </Text>
-                <Text style={{ fontSize: 8.5, fontFamily: 'Courier-Bold', color: '#0F172A', marginTop: 1 }}>
+                <Text style={{ fontSize: 8.5, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginTop: 1 }}>
                   {formatNum(techs)}
                 </Text>
                 <Text style={{ fontSize: 5.8, color: '#64748B' }}>Tech Rounds</Text>
@@ -1681,10 +1410,10 @@ export default function CareerReportPdf({ reportData = {} }) {
 
               {/* Stage 4: Offers */}
               <View style={{ flex: 1, backgroundColor: '#F0FDF4', borderWidth: 1, borderColor: '#BBF7D0', borderRadius: 5, padding: 6, alignItems: 'center' }}>
-                <Text style={{ fontSize: 6.5, fontFamily: 'Helvetica-Bold', color: '#16A34A', textTransform: 'uppercase' }}>
+                <Text style={{ fontSize: 7.8, fontFamily: 'Helvetica-Bold', color: '#16A34A', textTransform: 'uppercase' }}>
                   {offerRate}% Offer
                 </Text>
-                <Text style={{ fontSize: 8.5, fontFamily: 'Courier-Bold', color: '#0F172A', marginTop: 1 }}>
+                <Text style={{ fontSize: 8.5, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginTop: 1 }}>
                   {formatNum(offers)}
                 </Text>
                 <Text style={{ fontSize: 5.8, color: '#64748B' }}>Job Offers</Text>
@@ -1692,33 +1421,17 @@ export default function CareerReportPdf({ reportData = {} }) {
             </View>
           </View>
 
-          {/* Horizontal Callback Benchmark Bar */}
-          <View style={{ marginTop: 4, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 4, padding: 7 }}>
-            <View style={[styles.rowBetween, { marginBottom: 2 }]}>
-              <Text style={{ fontSize: 7.2, fontFamily: 'Helvetica-Bold', color: '#0F172A' }}>
-                How Fast You Get Recruiter Calls
-              </Text>
-              <Text style={{ fontSize: 7.2, fontFamily: 'Courier-Bold', color: Number(screenRate) < 5 ? '#DC2626' : '#16A34A' }}>
-                {screenRate}% Actual vs 5.0% Industry Benchmark
-              </Text>
-            </View>
-            <View style={styles.barTrack}>
-              <View style={{ width: `${Math.max(0, Math.min(100, ((Number(screenRate) || 0) / 5) * 50)).toFixed(1)}%`, height: 5, backgroundColor: Number(screenRate) < 5 ? '#DC2626' : '#16A34A', borderRadius: 2.5 }} />
-            </View>
-            <Text style={{ fontSize: 6.8, color: Number(screenRate) < 5 ? '#DC2626' : '#16A34A', marginTop: 2 }}>
-              {Number(screenRate) < 5
-                ? `MAIN PROBLEM: Actual callback (${screenRate}%) is lagging behind the 5.0% competitive baseline. High application volume without interview conversion indicates automated ATS keyword drop-off.`
-                : `HEALTHY PIPELINE: Callback rate (${screenRate}%) meets or exceeds the competitive 5.0% benchmark.`}
-            </Text>
-          </View>
+          <Text style={{ fontSize: 7.4, color: '#334155', lineHeight: 1.35, marginTop: 4 }}>
+            In plain words: {formatNum(screens)} of your {formatNum(totalApps90d)} applications became recruiter screens ({screenRate}%), and {formatNum(techs)} of those screens became technical rounds ({techPassRate}%). What matters is the step where your own numbers stop, which is {currentPhaseShort}.
+          </Text>
         </View>
 
         {/* ─────────────────────────────────────────────────────────────
             3. PERSONALIZED ACTION ROADMAP
             ───────────────────────────────────────────────────────────── */}
-        <View style={styles.sectionTitleRow} minPresenceAhead={90} wrap={false}>
-          <Text style={styles.sectionTitle}>Top Strategic Priorities</Text>
-          <Text style={styles.sectionTag}>QUICK WINS</Text>
+        <View style={styles.sectionTitleRow} minPresenceAhead={60} wrap={false}>
+          <Text style={styles.sectionTitle}>Your Top 3 Actions</Text>
+          <Text style={styles.sectionTag}>START HERE</Text>
         </View>
 
         {/* Top 3 Strategic Priorities */}
@@ -1727,19 +1440,19 @@ export default function CareerReportPdf({ reportData = {} }) {
             const paPointers = toPdfPointers(
               [pa.steps, pa.actionSteps, pa.bullets, pa.actions],
               pa.whatToDo || pa.action || pa.description,
-              [pa.whyItMatters, pa.successMetric ? `Target: ${pa.successMetric}` : '']
+              [pa.whyItMatters, pa.successSignal ? `Good sign: ${pa.successSignal}` : '']
             )
             return (
               <View key={idx} style={styles.col3}>
                 <View style={styles.card}>
                   <View style={[styles.rowBetween, { marginBottom: 2 }]}>
-                    <Text style={{ fontSize: 7, fontFamily: 'Helvetica-Bold', color: '#15803D' }}>
+                    <Text style={{ fontSize: 7.6, fontFamily: 'Helvetica-Bold', color: '#15803D' }}>
                       PRIORITY 0{pa.priority || idx + 1}
                     </Text>
                     <Text style={styles.tagNeutral}>PHASE 1</Text>
                   </View>
                   {pa?.locked ? (
-                    <Text style={{ fontSize: 7, color: '#64748B', fontStyle: 'italic' }}>
+                    <Text style={{ fontSize: 7.6, color: '#64748B', fontStyle: 'italic' }}>
                       Locked - Book Free 1:1 Strategy Call to Unlock
                     </Text>
                   ) : (
@@ -1748,7 +1461,7 @@ export default function CareerReportPdf({ reportData = {} }) {
                         {safeStr(pa.title)}
                       </Text>
                       {paPointers.map((pt, pIdx) => (
-                        <Text key={pIdx} style={{ fontSize: 6.6, color: '#334155', lineHeight: 1.28, marginBottom: pIdx < paPointers.length - 1 ? 2 : 0 }}>
+                        <Text key={pIdx} style={{ fontSize: 7.3, color: '#334155', lineHeight: 1.28, marginBottom: pIdx < paPointers.length - 1 ? 2 : 0 }}>
                           • {pt}
                         </Text>
                       ))}
@@ -1760,16 +1473,23 @@ export default function CareerReportPdf({ reportData = {} }) {
           })}
         </View>
 
-        <View style={styles.sectionTitleRow} minPresenceAhead={90} wrap={false}>
-          <Text style={styles.sectionTitle}>7-Day Rapid Triage Checklist</Text>
-          <Text style={styles.sectionTag}>DAILY SPRINT</Text>
+        {laterActions.length > 0 ? (
+          <Text style={{ fontSize: 7.4, color: '#64748B', marginBottom: 6 }}>Later, after the top 3: {laterActions.map((a) => safeStr(a?.title || a)).filter(Boolean).join(' - ')}</Text>
+        ) : null}
+        {priorityActions.length === 0 ? (
+          <View style={styles.card}><Text style={{ fontSize: 8, color: '#334155' }}>Your priority actions will appear here once the diagnosis is complete.</Text></View>
+        ) : null}
+        {sevenDayTasks.length > 0 ? (<>
+        <View style={styles.sectionTitleRow} minPresenceAhead={60} wrap={false}>
+          <Text style={styles.sectionTitle}>Your First 3 Days</Text>
+          <Text style={styles.sectionTag}>ONE STEP AT A TIME</Text>
         </View>
 
         {/* 7-Day Quick-Win Plan */}
         <View style={{ marginBottom: 6 }}>
           {sevenDayTasks.some((t) => t?.locked) ? (
             <View style={[styles.card, { padding: 5 }]} wrap={false}>
-              <Text style={{ fontSize: 7.2, color: '#64748B', fontStyle: 'italic' }}>
+              <Text style={{ fontSize: 7.8, color: '#64748B', fontStyle: 'italic' }}>
                 Locked - Book Free 1:1 Call to Unlock
               </Text>
             </View>
@@ -1780,14 +1500,14 @@ export default function CareerReportPdf({ reportData = {} }) {
                 t.action,
                 [
                   t.deliverable ? `Deliverable: ${t.deliverable}` : '',
-                  t.metricTarget ? `Target: ${t.metricTarget}` : '',
+                  '',
                 ]
               )
               return (
                 <View key={idx} style={styles.dayCard} wrap={false}>
                   <View style={styles.rowBetween}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, flex: 1, paddingRight: 6 }}>
-                      <Text style={{ fontSize: 6.8, fontFamily: 'Helvetica-Bold', color: '#15803D', backgroundColor: '#F0FDF4', paddingHorizontal: 4, paddingVertical: 1, borderRadius: 2 }}>
+                      <Text style={{ fontSize: 7.5, fontFamily: 'Helvetica-Bold', color: '#15803D', backgroundColor: '#F0FDF4', paddingHorizontal: 4, paddingVertical: 1, borderRadius: 2 }}>
                         DAY {t.day || idx + 1}
                       </Text>
                       <Text style={{ fontSize: 8, fontFamily: 'Helvetica-Bold', color: '#0F172A' }}>
@@ -1795,20 +1515,20 @@ export default function CareerReportPdf({ reportData = {} }) {
                       </Text>
                     </View>
                     {t.metricTarget ? (
-                      <Text style={{ fontSize: 6.5, fontFamily: 'Helvetica-Bold', color: '#16A34A', backgroundColor: '#DCFCE7', paddingHorizontal: 4, paddingVertical: 1, borderRadius: 2 }}>
+                      <Text style={{ fontSize: 7.8, fontFamily: 'Helvetica-Bold', color: '#16A34A', backgroundColor: '#DCFCE7', paddingHorizontal: 4, paddingVertical: 1, borderRadius: 2 }}>
                         {safeStr(t.metricTarget)}
                       </Text>
                     ) : null}
                   </View>
                   <View style={{ marginTop: 2 }}>
                     {dayPointers.map((pt, pIdx) => (
-                      <Text key={pIdx} style={{ fontSize: 6.9, color: '#334155', lineHeight: 1.28, marginBottom: pIdx < dayPointers.length - 1 ? 1.5 : 0 }}>
+                      <Text key={pIdx} style={{ fontSize: 7.5, color: '#334155', lineHeight: 1.28, marginBottom: pIdx < dayPointers.length - 1 ? 1.5 : 0 }}>
                         • {pt}
                       </Text>
                     ))}
                   </View>
                   {t.deliverable ? (
-                    <Text style={{ fontSize: 6.6, color: '#64748B', marginTop: 2 }}>
+                    <Text style={{ fontSize: 7.3, color: '#64748B', marginTop: 2 }}>
                       <Text style={{ fontFamily: 'Helvetica-Bold', color: '#475569' }}>Deliverable: </Text>
                       {safeStr(t.deliverable)}
                     </Text>
@@ -1819,9 +1539,14 @@ export default function CareerReportPdf({ reportData = {} }) {
           )}
         </View>
 
-        <View style={styles.sectionTitleRow} minPresenceAhead={90} wrap={false}>
-          <Text style={styles.sectionTitle}>30 / 60 / 90-Day Connected Milestone Track</Text>
-          <Text style={styles.sectionTag}>LONG-TERM PATHWAY</Text>
+        {sevenDayLaterCount > 0 ? (
+          <Text style={{ fontSize: 7.4, color: '#64748B', marginBottom: 6 }}>The remaining {sevenDayLaterCount} day-steps come after these three - one step at a time, not all at once.</Text>
+        ) : null}
+        </>) : null}
+        {milestonePathway.length > 0 ? (<>
+        <View style={styles.sectionTitleRow} minPresenceAhead={60} wrap={false}>
+          <Text style={styles.sectionTitle}>After That: 30 / 60 / 90 Days</Text>
+          <Text style={styles.sectionTag}>LATER, NOT NOW</Text>
         </View>
 
         {/* 30/60/90 Connected Horizontal SVG Timeline */}
@@ -1850,14 +1575,14 @@ export default function CareerReportPdf({ reportData = {} }) {
                 p.goal || p.plan,
                 [
                   p.deliverable ? `Deliverable: ${p.deliverable}` : '',
-                  p.successSignal ? `Target: ${p.successSignal}` : '',
+                  p.successSignal ? `Good sign: ${p.successSignal}` : '',
                 ]
               )
               return (
                 <View key={idx} style={styles.col3}>
                   <View style={styles.milestoneCard}>
                     {p?.locked ? (
-                      <Text style={{ fontSize: 7, color: '#64748B', fontStyle: 'italic' }}>
+                      <Text style={{ fontSize: 7.6, color: '#64748B', fontStyle: 'italic' }}>
                         {safeStr(p.lockedReason, 'Locked - Book Free 1:1 Call to Unlock')}
                       </Text>
                     ) : (
@@ -1866,13 +1591,13 @@ export default function CareerReportPdf({ reportData = {} }) {
                           {safeStr(p.stage)}
                         </Text>
                         {mPointers.map((pt, pIdx) => (
-                          <Text key={pIdx} style={{ fontSize: 6.5, color: '#475569', lineHeight: 1.25, marginBottom: pIdx < mPointers.length - 1 ? 2 : 0 }}>
+                          <Text key={pIdx} style={{ fontSize: 7.8, color: '#475569', lineHeight: 1.25, marginBottom: pIdx < mPointers.length - 1 ? 2 : 0 }}>
                             • {pt}
                           </Text>
                         ))}
                         <View style={{ borderTopWidth: 1, borderTopColor: '#E2E8F0', paddingTop: 2, marginTop: 3 }}>
-                          <Text style={{ fontSize: 6.5, color: '#64748B' }}>
-                            <Text style={{ fontFamily: 'Helvetica-Bold' }}>Target: </Text>
+                          <Text style={{ fontSize: 7.8, color: '#64748B' }}>
+                            <Text style={{ fontFamily: 'Helvetica-Bold' }}>Good sign: </Text>
                             {safeStr(p.successSignal || p.deliverable)}
                           </Text>
                         </View>
@@ -1885,21 +1610,22 @@ export default function CareerReportPdf({ reportData = {} }) {
           </View>
         </View>
 
-        {/* ─────────────────────────────────────────────────────────────
-            4. RESUME AUDIT & SIDE-BY-SIDE SUMMARY REWRITE
+
+        {/* 4. RESUME AUDIT & SIDE-BY-SIDE SUMMARY REWRITE
             ───────────────────────────────────────────────────────────── */}
-        <View style={styles.sectionTitleRow} minPresenceAhead={90} wrap={false}>
-          <Text style={styles.sectionTitle}>Resume Deep Diagnosis & ATS Scoring</Text>
-          <Text style={styles.sectionTag}>5-POINT RUBRIC</Text>
+        </>) : null}
+        <View style={styles.sectionTitleRow} minPresenceAhead={60} wrap={false}>
+          <Text style={styles.sectionTitle}>Your Resume, Section by Section</Text>
+          <Text style={styles.sectionTag}>WHAT WE FOUND</Text>
         </View>
 
         <View style={styles.card}>
           {Object.entries(resumeSectionAudit)
             .filter(([secKey]) => secKey !== 'header' || !resumeSectionAudit.headerAndContact)
             .map(([secKey, secVal]) => {
-            const score = secVal?.score10 ?? 7
-            const isCrit = score < 6
-            const isWarn = score >= 6 && score < 8
+            const score = typeof secVal?.score10 === 'number' ? secVal.score10 : null
+            const isCrit = score != null && score < 6
+            const isWarn = score != null && score >= 6 && score < 8
             const title = secVal?.name || secKey.replace(/([A-Z])/g, ' $1')
             return (
               <View key={secKey} wrap={false} style={{ borderBottomWidth: 1, borderBottomColor: '#F1F5F9', paddingVertical: 2.5 }}>
@@ -1908,22 +1634,20 @@ export default function CareerReportPdf({ reportData = {} }) {
                     {title}
                   </Text>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                    <Text style={{ fontSize: 7.2, fontFamily: 'Helvetica-Bold', color: isCrit ? '#DC2626' : isWarn ? '#D97706' : '#16A34A' }}>
-                      {score}/10
-                    </Text>
-                    <Text style={isCrit ? styles.tagCritical : isWarn ? styles.tagWarn : styles.tagPass}>
-                      {isCrit ? 'FIX REQUIRED' : isWarn ? 'NEEDS POLISH' : 'PASS'}
-                    </Text>
+                    {score != null ? (<>
+                      <Text style={{ fontSize: 7.8, fontFamily: 'Helvetica-Bold', color: isCrit ? '#DC2626' : isWarn ? '#D97706' : '#16A34A' }}>{score}/10</Text>
+                      <Text style={isCrit ? styles.tagCritical : isWarn ? styles.tagWarn : styles.tagPass}>{isCrit ? 'FIX FIRST' : isWarn ? 'POLISH' : 'GOOD'}</Text>
+                    </>) : null}
                   </View>
                 </View>
                 {secVal?.hurtingReason && (
-                  <Text style={{ fontSize: 6.8, color: '#DC2626', marginTop: 1 }}>
+                  <Text style={{ fontSize: 7.5, color: '#DC2626', marginTop: 1 }}>
                     <Text style={{ fontFamily: 'Helvetica-Bold' }}>Issue: </Text>
                     {safeStr(secVal.hurtingReason)}
                   </Text>
                 )}
                 {secVal?.requiredImprovement && (
-                  <Text style={{ fontSize: 6.8, color: '#475569', marginTop: 1 }}>
+                  <Text style={{ fontSize: 7.5, color: '#475569', marginTop: 1 }}>
                     <Text style={{ fontFamily: 'Helvetica-Bold', color: '#15803D' }}>Fix: </Text>
                     {safeStr(secVal.requiredImprovement)}
                   </Text>
@@ -1933,7 +1657,7 @@ export default function CareerReportPdf({ reportData = {} }) {
           })}
         </View>
 
-        {/* Side-by-Side Executive Summary Rewrite */}
+        {/* Your Summary: Before and After */}
         {(() => {
           const recruiterFindings =
             (Array.isArray(resumeAgent?.humanRecruiterDiagnosis) && resumeAgent.humanRecruiterDiagnosis.length > 0
@@ -1972,16 +1696,16 @@ export default function CareerReportPdf({ reportData = {} }) {
                         </Text>
                         <Text style={tagStyle}>{sev.toUpperCase()}</Text>
                       </View>
-                      <Text style={{ fontSize: 7, fontFamily: 'Helvetica-Bold', color: '#1E293B', marginTop: 1.5 }}>
+                      <Text style={{ fontSize: 7.6, fontFamily: 'Helvetica-Bold', color: '#1E293B', marginTop: 1.5 }}>
                         {safeStr(item.finding)}
                       </Text>
                       {item.whyRecruitersCare ? (
-                        <Text style={{ fontSize: 6.6, color: '#64748B', marginTop: 1 }}>
+                        <Text style={{ fontSize: 7.3, color: '#64748B', marginTop: 1 }}>
                           <Text style={{ fontFamily: 'Helvetica-Bold' }}>Why recruiters care: </Text>
                           {safeStr(item.whyRecruitersCare)}
                         </Text>
                       ) : null}
-                      <Text style={{ fontSize: 6.6, color: '#15803D', marginTop: 1 }}>
+                      <Text style={{ fontSize: 7.3, color: '#15803D', marginTop: 1 }}>
                         <Text style={{ fontFamily: 'Helvetica-Bold' }}>Exact fix: </Text>
                         {safeStr(item.exactFix)}
                       </Text>
@@ -1994,19 +1718,19 @@ export default function CareerReportPdf({ reportData = {} }) {
         })()}
 
         {/* Side-by-Side Executive Summary Rewrite */}
-        <View style={styles.sectionTitleRow} minPresenceAhead={90} wrap={false}>
-          <Text style={styles.sectionTitle}>Side-by-Side Executive Summary Rewrite</Text>
-          <Text style={styles.sectionTag}>SIDE-BY-SIDE DIFF</Text>
+        <View style={styles.sectionTitleRow} minPresenceAhead={60} wrap={false}>
+          <Text style={styles.sectionTitle}>Your Summary: Before and After</Text>
+          <Text style={styles.sectionTag}>COMPARE</Text>
         </View>
 
         <View style={styles.grid2}>
           <View style={styles.col2}>
             <View style={styles.diffOriginalCard}>
               <View style={[styles.rowBetween, { marginBottom: 2 }]}>
-                <Text style={{ fontSize: 6.8, fontFamily: 'Helvetica-Bold', color: '#DC2626' }}>
-                  BEFORE: GENERIC SUMMARY
+                <Text style={{ fontSize: 7.5, fontFamily: 'Helvetica-Bold', color: '#DC2626' }}>
+                  BEFORE: YOUR CURRENT SUMMARY
                 </Text>
-                <Text style={styles.tagCritical}>WEAK</Text>
+                <Text style={styles.tagNeutral}>CURRENT</Text>
               </View>
               <Text style={styles.monoText}>
                 {originalSummary}
@@ -2017,28 +1741,26 @@ export default function CareerReportPdf({ reportData = {} }) {
           <View style={styles.col2}>
             <View style={styles.diffRewrittenCard}>
               <View style={[styles.rowBetween, { marginBottom: 2 }]}>
-                <Text style={{ fontSize: 6.8, fontFamily: 'Helvetica-Bold', color: '#16A34A' }}>
-                  AFTER: ROLE-ALIGNED EXECUTIVE REWRITE
+                <Text style={{ fontSize: 7.5, fontFamily: 'Helvetica-Bold', color: '#16A34A' }}>
+                  AFTER: SUGGESTED SUMMARY
                 </Text>
                 <Text style={summaryOpt?.summaryRewriteLocked || isRedacted ? styles.tagNeutral : styles.tagPass}>
-                  {summaryOpt?.summaryRewriteLocked || isRedacted ? 'LOCKED' : 'OPTIMIZED'}
+                  {summaryOpt?.summaryRewriteLocked || isRedacted ? 'LOCKED' : rewrittenSummary ? 'SUGGESTED' : 'NOT READY'}
                 </Text>
               </View>
               {summaryOpt?.summaryRewriteLocked || isRedacted ? (
-                <Text style={{ fontSize: 7, color: '#64748B', fontStyle: 'italic' }}>
-                  Locked - Book Free 1:1 Call to Unlock
-                </Text>
+                <Text style={{ fontSize: 7.4, color: '#64748B', fontStyle: 'italic' }}>Locked - Book Free 1:1 Call to Unlock</Text>
+              ) : rewrittenSummary ? (
+                <Text style={styles.monoBold}>{rewrittenSummary}</Text>
               ) : (
-                <Text style={styles.monoBold}>
-                  {rewrittenSummary}
-                </Text>
+                <Text style={{ fontSize: 7.4, color: '#64748B', fontStyle: 'italic' }}>A rewritten summary is not ready yet, so we are not showing your current summary again and calling it new.</Text>
               )}
             </View>
           </View>
         </View>
 
         {/* Job Keywords Match Matrix */}
-        <View style={styles.sectionTitleRow} minPresenceAhead={160} wrap={false}>
+        <View style={styles.sectionTitleRow} minPresenceAhead={60} wrap={false}>
           <Text style={styles.sectionTitle}>Job Keywords Match</Text>
           <Text style={styles.sectionTag}>SKILLS MATCH</Text>
         </View>
@@ -2047,7 +1769,7 @@ export default function CareerReportPdf({ reportData = {} }) {
           <View style={styles.col3}>
             <View style={styles.card}>
               <View style={[styles.rowBetween, { marginBottom: 3 }]}>
-                <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#16A34A' }}>PROVEN IN YOUR JOBS</Text>
+                <Text style={{ fontSize: 7.6, fontFamily: 'Helvetica-Bold', color: '#16A34A' }}>PROVEN IN YOUR JOBS</Text>
                 <Text style={styles.tagPass}>{verifiedKeywords.length}</Text>
               </View>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3 }}>
@@ -2056,7 +1778,7 @@ export default function CareerReportPdf({ reportData = {} }) {
                     <Text key={idx} style={styles.chipVerified}>{safeStr(kw)}</Text>
                   ))
                 ) : (
-                  <Text style={{ fontSize: 6.5, color: '#64748B', fontStyle: 'italic' }}>No verified skills identified in experience bullets.</Text>
+                  <Text style={{ fontSize: 7.8, color: '#64748B', fontStyle: 'italic' }}>No verified skills identified in experience bullets.</Text>
                 )}
               </View>
             </View>
@@ -2065,7 +1787,7 @@ export default function CareerReportPdf({ reportData = {} }) {
           <View style={styles.col3}>
             <View style={styles.card}>
               <View style={[styles.rowBetween, { marginBottom: 3, alignItems: 'flex-start' }]}>
-                <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#D97706', flex: 1, paddingRight: 6 }}>
+                <Text style={{ fontSize: 7.6, fontFamily: 'Helvetica-Bold', color: '#D97706', flex: 1, paddingRight: 6 }}>
                   LISTED IN SKILLS ONLY (NOT DEMONSTRATED)
                 </Text>
                 <Text style={styles.tagWarn}>{skillsOnlyKeywords.length}</Text>
@@ -2081,10 +1803,10 @@ export default function CareerReportPdf({ reportData = {} }) {
                     )
                   })
                 ) : (
-                  <Text style={{ fontSize: 6.5, color: '#64748B', fontStyle: 'italic' }}>None listed exclusively in skills section.</Text>
+                  <Text style={{ fontSize: 7.8, color: '#64748B', fontStyle: 'italic' }}>None listed exclusively in skills section.</Text>
                 )}
                 {lockedSkillsOnlyCount > 0 && (
-                  <Text style={{ fontSize: 6.2, color: '#64748B', fontStyle: 'italic' }}>
+                  <Text style={{ fontSize: 7.6, color: '#64748B', fontStyle: 'italic' }}>
                     +{lockedSkillsOnlyCount} more locked - Book Free 1:1 Strategy Call to Unlock
                   </Text>
                 )}
@@ -2095,7 +1817,7 @@ export default function CareerReportPdf({ reportData = {} }) {
           <View style={styles.col3}>
             <View style={styles.card}>
               <View style={[styles.rowBetween, { marginBottom: 3, alignItems: 'flex-start' }]}>
-                <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#DC2626', flex: 1, paddingRight: 6 }}>
+                <Text style={{ fontSize: 7.6, fontFamily: 'Helvetica-Bold', color: '#DC2626', flex: 1, paddingRight: 6 }}>
                   MISSING TARGET KEYWORDS (UNPROVEN)
                 </Text>
                 <Text style={styles.tagCritical}>{missingKeywords.length + lockedMissingCount}</Text>
@@ -2150,10 +1872,10 @@ export default function CareerReportPdf({ reportData = {} }) {
                     })}
                   </View>
                 ) : (
-                  <Text style={{ fontSize: 6.5, color: '#64748B', fontStyle: 'italic' }}>No missing critical skills detected.</Text>
+                  <Text style={{ fontSize: 7.8, color: '#64748B', fontStyle: 'italic' }}>No missing critical skills detected.</Text>
                 )}
                 {lockedMissingCount > 0 && (
-                  <Text style={{ fontSize: 6.2, color: '#64748B', fontStyle: 'italic' }}>
+                  <Text style={{ fontSize: 7.6, color: '#64748B', fontStyle: 'italic' }}>
                     +{lockedMissingCount} more locked - Book Free 1:1 Strategy Call to Unlock
                   </Text>
                 )}
@@ -2223,24 +1945,21 @@ export default function CareerReportPdf({ reportData = {} }) {
         {/* ─────────────────────────────────────────────────────────────
             5. SIDE-BY-SIDE BULLET REWRITES
             ───────────────────────────────────────────────────────────── */}
-        <View style={styles.sectionTitleRow} minPresenceAhead={90} wrap={false}>
-          <Text style={styles.sectionTitle}>High-Impact Bullet Rewrites (STAR Method Framework)</Text>
-          <Text style={styles.sectionTag}>FULL SUITE</Text>
+        <View style={styles.sectionTitleRow} minPresenceAhead={60} wrap={false}>
+          <Text style={styles.sectionTitle}>Your Bullet Rewrites</Text>
+          <Text style={styles.sectionTag}>BEFORE / AFTER</Text>
         </View>
 
-        <View style={[styles.card, { padding: 5, marginBottom: 5 }]} wrap={false}>
-          <Text style={{ fontSize: 6.8, fontFamily: 'Helvetica-Bold', color: '#15803D', marginBottom: 1 }}>
-            5-PART RESUME PLAYBOOK FORMULA:
-          </Text>
-          <Text style={{ fontSize: 6.8, color: '#334155' }}>
-            Strong Action Verb + Hard Technical Tool/Scope + Scale/Collaboration + Natural Calibrated Metric + Business Outcome.
+        <View style={[styles.card, { padding: 6, marginBottom: 5 }]}>
+          <Text style={{ fontSize: 7.6, color: '#334155', lineHeight: 1.35 }}>
+            Numbers marked <Text style={{ fontFamily: 'Helvetica-Bold', color: '#B45309' }}>suggested</Text> were added by us as a starting point. Each one has a basis and a prep note so you can check it against your real work, swap in your actual number, or remove it. Never use a number you cannot explain in an interview.
           </Text>
         </View>
 
         {bulletRewrites.length > 0 ? (
           <>
             {bulletRewrites.map((b, idx) => (
-            <View key={idx} style={styles.bulletBentoCard} wrap={false}>
+            <View key={idx} style={styles.bulletBentoCard}>
               <View style={[styles.rowBetween, { marginBottom: 2 }]}>
                 <Text style={{ fontSize: 7.8, fontFamily: 'Helvetica-Bold', color: '#0F172A' }}>
                   Bullet Rewrite #{idx + 1}
@@ -2261,15 +1980,15 @@ export default function CareerReportPdf({ reportData = {} }) {
                       NEW ADDED
                     </Text>
                   )}
-                  <Text style={styles.tagNeutral}>STAR METHOD SYNTAX</Text>
+                  
                 </View>
               </View>
 
               <View style={styles.grid2}>
                 <View style={styles.col2}>
                   <View style={styles.diffOriginalCard}>
-                    <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#DC2626', marginBottom: 2 }}>
-                      BEFORE (ORIGINAL WEAK / UNQUANTIFIED):
+                    <Text style={{ fontSize: 7.6, fontFamily: 'Helvetica-Bold', color: '#DC2626', marginBottom: 2 }}>
+                      BEFORE (YOUR ORIGINAL):
                     </Text>
                     <Text style={styles.monoText}>{safeStr(b.original || b.bullet || b.originalText)}</Text>
                   </View>
@@ -2277,8 +1996,8 @@ export default function CareerReportPdf({ reportData = {} }) {
 
                 <View style={styles.col2}>
                   <View style={styles.diffRewrittenCard}>
-                    <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#16A34A', marginBottom: 2 }}>
-                      AFTER (MEASURABLE IMPACT & OUTCOME):
+                    <Text style={{ fontSize: 7.6, fontFamily: 'Helvetica-Bold', color: '#16A34A', marginBottom: 2 }}>
+                      AFTER (SUGGESTED REWRITE):
                     </Text>
                     <Text style={styles.monoBold}>{safeStr(b.rewritten || b.suggestedRewrite || b.correctedText || b.improved)}</Text>
                   </View>
@@ -2288,18 +2007,18 @@ export default function CareerReportPdf({ reportData = {} }) {
               {(b.whyItWorks || b.why || b.critique) && (
                 <View style={{ marginTop: 2, paddingTop: 2, borderTopWidth: 1, borderTopColor: '#F1F5F9' }}>
                   {b.critique && (
-                    <Text style={{ fontSize: 6.5, color: '#DC2626', marginBottom: 1 }}>
+                    <Text style={{ fontSize: 7.8, color: '#DC2626', marginBottom: 1 }}>
                       <Text style={{ fontFamily: 'Helvetica-Bold', color: '#991B1B' }}>Issue: </Text>
                       {safeStr(b.critique)}
                     </Text>
                   )}
-                  <Text style={{ fontSize: 6.8, color: '#166534' }}>
+                  <Text style={{ fontSize: 7.5, color: '#166534' }}>
                     <Text style={{ fontFamily: 'Helvetica-Bold', color: '#14532D' }}>Focus: </Text>
                     {safeStr(b.focusNote || b.whyItWorks || b.why || 'Restructures task description into verified STAR Method format: Situation/Task + Action + Measurable Result.')}
                   </Text>
                   {Array.isArray(b.addedMetrics) && b.addedMetrics.length > 0 ? (
                     <Text style={{ fontSize: 6.3, color: '#B45309', marginTop: 1.5 }}>
-                      <Text style={{ fontFamily: 'Helvetica-Bold' }}>Added Metrics (Verify): </Text>
+                      <Text style={{ fontFamily: 'Helvetica-Bold' }}>Suggested numbers - check against your real work: </Text>
                       {b.addedMetrics.map(safeStr).join(' • ')}
                     </Text>
                   ) : null}
@@ -2309,9 +2028,14 @@ export default function CareerReportPdf({ reportData = {} }) {
                       {b.addedKeywords.map(safeStr).join(' • ')}
                     </Text>
                   ) : null}
-                  {b.metricNote ? (
-                    <Text style={{ fontSize: 6.2, color: '#64748B', marginTop: 1 }}>
-                      Note: {safeStr(b.metricNote)}
+                  {b.metricBasis ? (
+                    <Text style={{ fontSize: 7.5, color: '#475569', marginTop: 1.5, lineHeight: 1.3 }}>
+                      <Text style={{ fontFamily: 'Helvetica-Bold' }}>Why this number: </Text>{safeStr(b.metricBasis)}
+                    </Text>
+                  ) : null}
+                  {b.metricVerify || b.metricDefend ? (
+                    <Text style={{ fontSize: 7.5, color: '#475569', marginTop: 1, lineHeight: 1.3 }}>
+                      <Text style={{ fontFamily: 'Helvetica-Bold' }}>Before you use it: </Text>{safeStr(b.metricVerify || b.metricDefend)} Full defence and swap options are in your prep notes.
                     </Text>
                   ) : null}
                 </View>
@@ -2325,7 +2049,7 @@ export default function CareerReportPdf({ reportData = {} }) {
                     <Text style={{ fontSize: 7.4, fontFamily: 'Helvetica-Bold', color: '#0F172A' }}>
                       Bullet Rewrite #{bulletRewrites.length + lIdx + 1}
                     </Text>
-                    <Text style={{ fontSize: 7, color: '#64748B', fontStyle: 'italic' }}>
+                    <Text style={{ fontSize: 7.6, color: '#64748B', fontStyle: 'italic' }}>
                       Locked - Book Free 1:1 Call to Unlock
                     </Text>
                   </View>
@@ -2335,10 +2059,10 @@ export default function CareerReportPdf({ reportData = {} }) {
         ) : (
           <View style={[styles.card, { padding: 12, alignItems: 'center' }]} wrap={false}>
             <Text style={{ fontSize: 8.5, fontFamily: 'Helvetica-Bold', color: '#16A34A', marginBottom: 2 }}>
-              PASS: All Experience Bullets Meet Recruiter Standards
+              No bullet rewrites to show yet
             </Text>
-            <Text style={{ fontSize: 7.2, color: '#475569', textAlign: 'center' }}>
-              All experience bullets meet quantification and action-verb benchmarks.
+            <Text style={{ fontSize: 7.8, color: '#475569', textAlign: 'center' }}>
+              We could not produce rewrites we trust for this report, so we are not filling this space with generic examples.
             </Text>
           </View>
         )}
@@ -2346,9 +2070,9 @@ export default function CareerReportPdf({ reportData = {} }) {
         {/* ─────────────────────────────────────────────────────────────
             6. LINKEDIN STUDIO, 2x2 BENTO ABOUT & STRATEGY CALL CTA
             ───────────────────────────────────────────────────────────── */}
-        <View style={styles.sectionTitleRow} minPresenceAhead={90} wrap={false}>
-          <Text style={styles.sectionTitle}>LinkedIn Studio & Recruiter Search SEO</Text>
-          <Text style={styles.sectionTag}>PROFILE AUDIT</Text>
+        <View style={styles.sectionTitleRow} minPresenceAhead={60} wrap={false}>
+          <Text style={styles.sectionTitle}>Your LinkedIn</Text>
+          <Text style={styles.sectionTag}>ONE SCORE</Text>
         </View>
 
         {/* Candidate LinkedIn Identity & Score Header */}
@@ -2381,7 +2105,7 @@ export default function CareerReportPdf({ reportData = {} }) {
               <Text style={{ fontSize: 9, fontFamily: 'Helvetica-Bold', color: '#0F172A' }}>
                 {candidateName}
               </Text>
-              {linkedinScoreVal != null && (
+              {linkedinAssessed && linkedinScoreVal != null && (
                 <Text style={{ fontSize: 8, fontFamily: 'Helvetica-Bold', color: '#166534' }}>
                   LinkedIn Score: {Math.round(Number(linkedinScoreVal))}/100
                 </Text>
@@ -2389,51 +2113,50 @@ export default function CareerReportPdf({ reportData = {} }) {
             </View>
             {linkedinProfileUrl ? (
               <Link src={linkedinProfileUrl} style={{ textDecoration: 'none', marginTop: 2 }}>
-                <Text style={{ fontSize: 7, color: '#15803D' }}>{safeStr(linkedinProfileUrl)}</Text>
+                <Text style={{ fontSize: 7.6, color: '#15803D' }}>{safeStr(linkedinProfileUrl)}</Text>
               </Link>
             ) : (
-              <Text style={{ fontSize: 7, color: '#64748B', marginTop: 2 }}>
+              <Text style={{ fontSize: 7.6, color: '#64748B', marginTop: 2 }}>
                 Target Positioning: {targetRole}
               </Text>
             )}
           </View>
         </View>
 
-        <View style={styles.card}>
-          {Object.entries(linkedinAudit).map(([secKey, secVal]) => {
-            const score = secVal?.score10 ?? 7
-            const isCrit = score < 6
-            const isWarn = score >= 6 && score < 8
-            const title = secVal?.name || secKey.replace(/([A-Z])/g, ' $1')
-            return (
-              <View key={secKey} wrap={false} style={{ borderBottomWidth: 1, borderBottomColor: '#F1F5F9', paddingVertical: 2 }}>
-                <View style={styles.rowBetween}>
-                  <Text style={{ fontSize: 7.5, fontFamily: 'Helvetica-Bold', color: '#0F172A', textTransform: 'capitalize' }}>
-                    {title}
-                  </Text>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                    <Text style={{ fontSize: 7.2, fontFamily: 'Helvetica-Bold', color: isCrit ? '#DC2626' : isWarn ? '#D97706' : '#16A34A' }}>
-                      {score}/10
-                    </Text>
-                    <Text style={isCrit ? styles.tagCritical : isWarn ? styles.tagWarn : styles.tagPass}>
-                      {isCrit ? 'FIX' : isWarn ? 'POLISH' : 'PASS'}
-                    </Text>
-                  </View>
-                </View>
-                {secVal?.hurtingReason && (
-                  <Text style={{ fontSize: 6.8, color: '#DC2626', marginTop: 1 }}>
-                    {safeStr(secVal.hurtingReason)}
-                  </Text>
-                )}
+        {linkedinAssessed ? (
+          <View style={styles.card}>
+            <Text style={{ fontSize: 7.6, color: '#334155', lineHeight: 1.35, marginBottom: 4 }}>
+              One LinkedIn score: <Text style={{ fontFamily: 'Helvetica-Bold', color: '#166534' }}>{Math.round(Number(linkedinScoreVal))}/100</Text>. A polished profile is a good thing - recruiters search LinkedIn the way software searches a resume. We only flag claims that look false.
+            </Text>
+            {linkedinTruthIssues.length > 0 ? linkedinTruthIssues.slice(0, 5).map((t, i) => (
+              <View key={i} style={{ borderTopWidth: 1, borderTopColor: '#F1F5F9', paddingVertical: 3 }}>
+                <Text style={{ fontSize: 7.4, fontFamily: 'Helvetica-Bold', color: '#B45309' }}>{safeStr(t.title || t.type || 'Check this claim')}</Text>
+                <Text style={{ fontSize: 7.8, color: '#334155', lineHeight: 1.3 }}>{safeStr(t.evidence || t.detail || t.description)}</Text>
+                {t.fix || t.recommendation ? <Text style={{ fontSize: 7.8, color: '#166534' }}>Fix: {safeStr(t.fix || t.recommendation)}</Text> : null}
               </View>
-            )
-          })}
-        </View>
+            )) : (
+              <Text style={{ fontSize: 7.4, color: '#166534' }}>No false claims found. Dates and titles line up with your resume.</Text>
+            )}
+            {linkedinFindings.map((f) => (
+              <View key={f.key} style={{ borderTopWidth: 1, borderTopColor: '#F1F5F9', paddingVertical: 3 }}>
+                <Text style={{ fontSize: 7.4, fontFamily: 'Helvetica-Bold', color: '#0F172A', textTransform: 'capitalize' }}>{f.name}</Text>
+                {f.finding ? <Text style={{ fontSize: 7.8, color: '#334155', lineHeight: 1.3 }}>{safeStr(f.finding)}</Text> : null}
+                {f.fix ? <Text style={{ fontSize: 7.8, color: '#166534' }}>Fix: {safeStr(f.fix)}</Text> : null}
+              </View>
+            ))}
+          </View>
+        ) : (
+          <View style={styles.card}>
+            <Text style={{ fontSize: 8, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginBottom: 2 }}>LinkedIn not assessed</Text>
+            <Text style={{ fontSize: 7.4, color: '#475569', lineHeight: 1.35 }}>We could not access your LinkedIn profile in this run, so there is no LinkedIn score and no invented profile advice. Add a public profile link and re-run to get this section.</Text>
+          </View>
+        )}
 
         {/* 3 AI Recruiter Headlines */}
-        <View style={styles.sectionTitleRow} minPresenceAhead={90} wrap={false}>
-          <Text style={styles.sectionTitle}>Recruiter-Searchable Headline Options (Recruiter-SEO Optimized)</Text>
-          <Text style={styles.sectionTag}>SEARCH INDEXED</Text>
+        {linkedinHeadlines.length > 0 ? (<>
+        <View style={styles.sectionTitleRow} minPresenceAhead={60} wrap={false}>
+          <Text style={styles.sectionTitle}>Headline Options Recruiters Can Find</Text>
+          <Text style={styles.sectionTag}>OPEN TO WORK</Text>
         </View>
 
         {linkedinHeadlines.map((h, idx) => {
@@ -2441,10 +2164,10 @@ export default function CareerReportPdf({ reportData = {} }) {
             return (
               <View key={idx} style={[styles.card, { padding: 5, marginBottom: 4 }]} wrap={false}>
                 <View style={styles.rowBetween}>
-                  <Text style={{ fontSize: 7.2, fontFamily: 'Helvetica-Bold', color: '#15803D' }}>
+                  <Text style={{ fontSize: 7.8, fontFamily: 'Helvetica-Bold', color: '#15803D' }}>
                     Option 0{idx + 1}
                   </Text>
-                  <Text style={{ fontSize: 7, color: '#64748B', fontStyle: 'italic' }}>
+                  <Text style={{ fontSize: 7.6, color: '#64748B', fontStyle: 'italic' }}>
                     {safeStr(h.lockedReason, 'Locked - Book Free 1:1 Call to Unlock')}
                   </Text>
                 </View>
@@ -2455,11 +2178,11 @@ export default function CareerReportPdf({ reportData = {} }) {
           return (
             <View key={idx} style={styles.card} wrap={false}>
               <View style={[styles.rowBetween, { marginBottom: 1 }]}>
-                <Text style={{ fontSize: 7.2, fontFamily: 'Helvetica-Bold', color: '#15803D' }}>
+                <Text style={{ fontSize: 7.8, fontFamily: 'Helvetica-Bold', color: '#15803D' }}>
                   Option 0{idx + 1} • {safeStr(h.formula || h.style || 'Best Overall • Recommended')}
                 </Text>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#64748B', backgroundColor: '#F1F5F9', paddingVertical: 1, paddingHorizontal: 3.5, borderRadius: 2 }}>
+                  <Text style={{ fontSize: 7.6, fontFamily: 'Helvetica-Bold', color: '#64748B', backgroundColor: '#F1F5F9', paddingVertical: 1, paddingHorizontal: 3.5, borderRadius: 2 }}>
                     {headlineStr.length}/220 chars
                   </Text>
                   <Text style={styles.tagNeutral}>RECRUITER-SEO</Text>
@@ -2469,7 +2192,7 @@ export default function CareerReportPdf({ reportData = {} }) {
                 {headlineStr}
               </Text>
               {h.whyItWorks && (
-                <Text style={{ fontSize: 6.8, color: '#64748B' }}>
+                <Text style={{ fontSize: 7.5, color: '#64748B' }}>
                   <Text style={{ fontFamily: 'Helvetica-Bold' }}>Why it works: </Text>
                   {safeStr(h.whyItWorks)}
                 </Text>
@@ -2479,8 +2202,10 @@ export default function CareerReportPdf({ reportData = {} }) {
         })}
 
         {/* 3-Paragraph Storytelling About Narrative */}
-        <View style={styles.sectionTitleRow} minPresenceAhead={90} wrap={false}>
-          <Text style={styles.sectionTitle}>Story-Driven LinkedIn About Rewrite (3-Paragraph Architecture)</Text>
+        </>) : null}
+        {journeyText ? (<>
+        <View style={styles.sectionTitleRow} minPresenceAhead={60} wrap={false}>
+          <Text style={styles.sectionTitle}>Your About Section, Rewritten</Text>
           <Text style={styles.sectionTag}>~1,000 CHARACTERS</Text>
         </View>
 
@@ -2494,7 +2219,7 @@ export default function CareerReportPdf({ reportData = {} }) {
           {(aboutRewrite?.locked || linkedinAgent.optimizations?.aboutRewriteLocked) ? (
             <View style={styles.aboutPillar}>
               <Text style={styles.aboutPillarLabel}>2 & 3. SPECIALIZATION, PROOF & CTA</Text>
-              <Text style={{ fontSize: 7, color: '#64748B', fontStyle: 'italic' }}>
+              <Text style={{ fontSize: 7.6, color: '#64748B', fontStyle: 'italic' }}>
                 Locked - Book Free 1:1 Strategy Call to Unlock the remaining About rewrite & Experience upgrades
               </Text>
             </View>
@@ -2525,10 +2250,10 @@ export default function CareerReportPdf({ reportData = {} }) {
           {/* Keywords Weaved Footer if present & unlocked */}
           {!aboutRewrite?.locked && !linkedinAgent.optimizations?.aboutRewriteLocked && aboutKeywords.length > 0 && (
             <View style={[styles.rowBetween, { marginTop: 2, paddingTop: 3, borderTopWidth: 0.5, borderTopColor: '#E2E8F0' }]}>
-              <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: '#15803D' }}>
+              <Text style={{ fontSize: 7.6, fontFamily: 'Helvetica-Bold', color: '#15803D' }}>
                 INDEXED KEYWORDS WEAVED:
               </Text>
-              <Text style={{ fontSize: 6.2, fontFamily: 'Helvetica', color: '#64748B' }}>
+              <Text style={{ fontSize: 7.6, fontFamily: 'Helvetica', color: '#64748B' }}>
                 {aboutKeywords.slice(0, 8).join(' • ')}
               </Text>
             </View>
@@ -2539,7 +2264,7 @@ export default function CareerReportPdf({ reportData = {} }) {
         <View style={styles.grid2}>
           <View style={styles.col2}>
             <View style={styles.card}>
-              <Text style={{ fontSize: 6.8, fontFamily: 'Helvetica-Bold', color: '#15803D', marginBottom: 2 }}>
+              <Text style={{ fontSize: 7.5, fontFamily: 'Helvetica-Bold', color: '#15803D', marginBottom: 2 }}>
                 TOP 3 PINNED SKILLS (RECRUITER CARDS)
               </Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3 }}>
@@ -2551,11 +2276,11 @@ export default function CareerReportPdf({ reportData = {} }) {
           </View>
           <View style={styles.col2}>
             <View style={styles.card}>
-              <Text style={{ fontSize: 6.8, fontFamily: 'Helvetica-Bold', color: '#475569', marginBottom: 2 }}>
-                HIGH-DEMAND SKILLS TO ADD
+              <Text style={{ fontSize: 7.5, fontFamily: 'Helvetica-Bold', color: '#475569', marginBottom: 2 }}>
+                SKILLS WORTH ADDING (ONLY IF TRUE FOR YOU)
               </Text>
               {(linkedinAgent?.optimizations?.recommendedSkillsLocked || recommendedSkills.some((sk) => sk?.locked)) ? (
-                <Text style={{ fontSize: 6.8, color: '#64748B', fontStyle: 'italic' }}>
+                <Text style={{ fontSize: 7.5, color: '#64748B', fontStyle: 'italic' }}>
                   Locked - Book Free 1:1 Call to Unlock
                 </Text>
               ) : (
@@ -2591,7 +2316,7 @@ export default function CareerReportPdf({ reportData = {} }) {
             <View style={styles.grid2} wrap={false}>
               <View style={styles.col2}>
                 <View style={styles.card}>
-                  <Text style={{ fontSize: 6.8, fontFamily: 'Helvetica-Bold', color: '#15803D', marginBottom: 2 }}>
+                  <Text style={{ fontSize: 7.5, fontFamily: 'Helvetica-Bold', color: '#15803D', marginBottom: 2 }}>
                     YOE-MATCHED OPEN-TO-WORK TITLES
                   </Text>
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3 }}>
@@ -2603,11 +2328,11 @@ export default function CareerReportPdf({ reportData = {} }) {
               </View>
               <View style={styles.col2}>
                 <View style={styles.card}>
-                  <Text style={{ fontSize: 6.8, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginBottom: 2 }}>
+                  <Text style={{ fontSize: 7.5, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginBottom: 2 }}>
                     HIRING MANAGER LINKEDIN SEARCHES
                   </Text>
                   {hmSearches.map((q, idx) => (
-                    <Text key={idx} style={{ fontSize: 6.5, color: '#334155', marginBottom: 1.5 }}>
+                    <Text key={idx} style={{ fontSize: 7.8, color: '#334155', marginBottom: 1.5 }}>
                       {idx + 1}. {safeStr(q)}
                     </Text>
                   ))}
@@ -2617,69 +2342,28 @@ export default function CareerReportPdf({ reportData = {} }) {
           )
         })()}
 
-        {/* Visual Identity & Crafture Network Card */}
-        <View style={styles.grid2}>
-          <View style={styles.col2}>
-            <View style={styles.card}>
-              <Text style={{ fontSize: 6.8, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginBottom: 2 }}>
-                PROFILE PHOTO AI STUDIO PROMPT
-              </Text>
-              {(linkedinAgent?.optimizations?.visualPromptsLocked || visualPrompts?.locked) ? (
-                <Text style={{ fontSize: 6.8, color: '#64748B', fontStyle: 'italic', lineHeight: 1.25 }}>
-                  Locked - Book Free 1:1 Call to Unlock
-                </Text>
-              ) : (
-                <Text style={{ fontSize: 6.8, color: '#475569', lineHeight: 1.25 }}>
-                  {safeStr(visualPrompts.profilePicturePrompt || visualPrompts.profilePhotoPrompt)}
-                </Text>
-              )}
-            </View>
-          </View>
-          <View style={styles.col2}>
-            <View style={styles.cardHighlighted}>
-              <View style={[styles.rowBetween, { marginBottom: 2 }]}>
-                <Text style={{ fontSize: 6.8, fontFamily: 'Helvetica-Bold', color: '#15803D' }}>
-                  CRAFTURE NETWORK
-                </Text>
-                <Text style={styles.tagPass}>RECOMMENDED</Text>
-              </View>
-              <Text style={{ fontSize: 6.8, color: '#334155', lineHeight: 1.25 }}>
-                {safeStr(networkingRec.recommendation || networkingRec.bottleneck)}
-              </Text>
-              <Link
-                src={
-                  cleanWaNum
-                    ? `https://wa.me/${cleanWaNum}?text=${encodeURIComponent(`Hi Crafture team, I'm ${candidateName} targeting ${targetRole} (Career Health Score: ${Math.round(Number(overallScore || 70))}/100) and I'd like to request access to Crafture Network.`)}`
-                    : `https://wa.me/?text=${encodeURIComponent(`Hi Crafture team, I'm ${candidateName} targeting ${targetRole} (Career Health Score: ${Math.round(Number(overallScore || 70))}/100) and I'd like to request access to Crafture Network.`)}`
-                }
-                style={{ fontSize: 6.8, fontFamily: 'Helvetica-Bold', color: '#15803D', marginTop: 4, textDecoration: 'underline' }}
-              >
-                Request Crafture Network Access on WhatsApp
-              </Link>
-            </View>
-          </View>
-        </View>
+        </>) : null}
 
         {/* 7. Final Conversion, Community & Socials Section (tightened vertical spacing to stay on Page 8) */}
         <View style={{ marginTop: 0 }}>
           <EditorialBanner imageSrc={pdfCtaBanner}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
               <Image src={craftureLogo} style={{ width: 13, height: 13, borderRadius: 3 }} />
-              <Text style={{ fontSize: 6.8, fontFamily: 'Helvetica-Bold', color: '#15803D', letterSpacing: 0.6, textTransform: 'uppercase' }}>
-                {isReportUnlocked ? 'FULL REPORT UNLOCKED • NEXT STEPS' : 'PREVIEW • UNLOCK FULL ROADMAP'}
+              <Text style={{ fontSize: 7.5, fontFamily: 'Helvetica-Bold', color: '#15803D', letterSpacing: 0.6, textTransform: 'uppercase' }}>
+                {isReportUnlocked ? 'YOUR NEXT STEP' : 'PREVIEW • UNLOCK FULL REPORT'}
               </Text>
             </View>
 
             <Text style={{ fontSize: 12, fontFamily: 'Helvetica-Bold', color: '#0F172A', letterSpacing: -0.2, lineHeight: 1.2, marginTop: 2.5 }}>
               {isReportUnlocked
-                ? `Ready to Execute Your ${targetRole} Transition Live?`
-                : `Unlock Your Complete Career GPS Report & Updated ATS Resume`}
+                ? 'Want help putting this into practice?'
+                : 'Unlock your complete Career GPS report'}
             </Text>
 
             <Text style={{ fontSize: 7.4, color: '#334155', lineHeight: 1.32, marginTop: 2.5 }}>
               {isReportUnlocked
-                ? `Your full Career GPS report is unlocked. Book your free 1:1 strategy session to put your 30/60/90 roadmap to work, access free career tools, and connect with our tech community.`
-                : `This is a short preview. To unlock your complete problem breakdown, full 7-day & 30/60/90 roadmap, rewritten resume bullets, free career tools & personalized guidance — book your free 1:1 strategy call.`}
+                ? 'This is your full report. On a free 1:1 call we walk through your top 3 actions, check every suggested number against your real work, and send your free ATS resume and prep notes after the call.'
+                : 'This is a short preview. Book your free 1:1 call to unlock the complete report, your rewritten bullets, and your prep notes.'}
             </Text>
 
             {/* Primary Action Row */}
@@ -2694,7 +2378,7 @@ export default function CareerReportPdf({ reportData = {} }) {
                   textDecoration: 'none',
                 }}
               >
-                <Text style={{ fontSize: 7.2, fontFamily: 'Helvetica-Bold', color: '#FFFFFF' }}>
+                <Text style={{ fontSize: 7.8, fontFamily: 'Helvetica-Bold', color: '#FFFFFF' }}>
                   Book Free 1-on-1 Strategy Call {'->'}
                 </Text>
               </Link>
@@ -2709,7 +2393,7 @@ export default function CareerReportPdf({ reportData = {} }) {
                   textDecoration: 'none',
                 }}
               >
-                <Text style={{ fontSize: 7.2, fontFamily: 'Helvetica-Bold', color: '#FFFFFF' }}>
+                <Text style={{ fontSize: 7.8, fontFamily: 'Helvetica-Bold', color: '#FFFFFF' }}>
                   Connect on WhatsApp
                 </Text>
               </Link>
@@ -2725,7 +2409,7 @@ export default function CareerReportPdf({ reportData = {} }) {
                     textDecoration: 'none',
                   }}
                 >
-                  <Text style={{ fontSize: 7.2, fontFamily: 'Helvetica-Bold', color: '#FFFFFF' }}>
+                  <Text style={{ fontSize: 7.8, fontFamily: 'Helvetica-Bold', color: '#FFFFFF' }}>
                     {communityLabel} {'->'}
                   </Text>
                 </Link>
@@ -2740,9 +2424,9 @@ export default function CareerReportPdf({ reportData = {} }) {
                 What You Get on Your Free 1:1 Strategy Session
               </Text>
               <Text style={{ fontSize: 7.1, color: '#475569', lineHeight: 1.24 }}>
-                • Full line-by-line ATS bullet rewrites &amp; recruiter keyword calibration for {targetRole}{'\n'}
-                • Complete 7-Day Rapid Triage &amp; 30/60/90-Day Milestone Execution Roadmap{'\n'}
-                • Free career tools, interview prep frameworks &amp; personalized guidance
+                • Walk through your top 3 actions and check every suggested number together{'\n'}
+                • Your free ATS resume and interview prep notes, sent after the call{'\n'}
+                • Answers to your questions about this report
               </Text>
             </View>
 
@@ -2761,7 +2445,7 @@ export default function CareerReportPdf({ reportData = {} }) {
               >
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Image src={craftureLogo} style={{ width: 14, height: 14, borderRadius: 3 }} />
-                <Text style={{ fontSize: 7.2, fontFamily: 'Helvetica-Bold', color: '#334155' }}>
+                <Text style={{ fontSize: 7.8, fontFamily: 'Helvetica-Bold', color: '#334155' }}>
                   Crafture Career GPS
                 </Text>
               </View>
@@ -2813,7 +2497,7 @@ export default function CareerReportPdf({ reportData = {} }) {
                           )}
                         </Svg>
                       )}
-                      <Text style={{ fontSize: 7.2, fontFamily: 'Helvetica-Bold', color: iconColor }}>
+                      <Text style={{ fontSize: 7.8, fontFamily: 'Helvetica-Bold', color: iconColor }}>
                         {item.label}
                       </Text>
                     </Link>

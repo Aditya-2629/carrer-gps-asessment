@@ -11,6 +11,7 @@ import {
 import { useReportGuideStore } from '../../store/useReportGuideStore'
 import CrafturePoseMascot from '../common/CrafturePoseMascot'
 import TaperedFunnelDiagram from './TaperedFunnelDiagram'
+import { resolveReportPhase } from '../../lib/reportMetrics'
 
 export default function FunnelAndConversionSection({
   funnelData: _funnelData,
@@ -93,53 +94,24 @@ export default function FunnelAndConversionSection({
   )
   const joiningStatus = String(f90.joiningStatus || answers.joiningStatus || 'No Offer Yet')
 
-  // Internal progress bar scale references (not shown as rule thresholds)
-  const targetCalls = Number(roleBenchmark.expectedCalls90d || 36)
-  const targetTech = Number(roleBenchmark.expectedTech90d || 16)
-  const targetFinals = Number(roleBenchmark.expectedFinal90d || 6)
-
   const targetAppsLabel = `${totalApps90d.toLocaleString()} sent / 90d`
   const targetCallsLabel = `${screens} recruiter calls`
   const targetTechLabel = `${technicalRounds} tech rounds`
   const targetFinalLabel = `${finalRounds} final loops`
-
-  // 2. Conversion Velocity Rates (90-Day Math)
   const screenRate = totalApps90d > 0 ? ((screens / totalApps90d) * 100).toFixed(1) : '0.0'
   const screenToTechRate = screens > 0 ? ((technicalRounds / screens) * 100).toFixed(0) : '0'
   const techToFinalRate = technicalRounds > 0 ? ((finalRounds / technicalRounds) * 100).toFixed(0) : '0'
   const finalToOfferRate = finalRounds > 0 ? ((offers / finalRounds) * 100).toFixed(0) : '0'
-
   const numScreenRate = Number(screenRate)
-  const screenRateColor = screens >= targetCalls
-    ? 'text-emerald-500'
-    : screens >= Math.round(targetCalls * 0.6)
-    ? 'text-amber-500'
-    : 'text-rose-500'
-
+  const screenRateColor = 'text-[var(--text-primary)]'
   const numTechRate = Number(techToFinalRate)
-  const techRateColor = technicalRounds >= targetTech
-    ? 'text-emerald-500'
-    : technicalRounds >= Math.round(targetTech * 0.5)
-    ? 'text-amber-500'
-    : 'text-rose-500'
-
+  const techRateColor = 'text-[var(--text-primary)]'
   const numOfferRate = Number(finalToOfferRate)
-  const offerRateColor = offers > 0
-    ? 'text-emerald-500'
-    : finalRounds >= targetFinals
-    ? 'text-amber-500'
-    : 'text-rose-500'
+  const offerRateColor = offers > 0 ? 'text-emerald-500' : 'text-[var(--text-primary)]'
 
   // 3. Drop-Off Gate Resolution (strictly consistent across all components)
-  const phaseId = Number(
-    reportData?.phase?.id ??
-    reportData?.bottleneckStageId ??
-    reportData?.primary_bottleneck?.phaseId ??
-    reportData?.primary_bottleneck?.id ??
-    reportData?.current_phase_id ??
-    reportData?.funnel_stages?.bottleneckStageId ??
-    1
-  )
+  const resolvedPhase = resolveReportPhase(reportData)
+  const phaseId = resolvedPhase.id
 
   // Funnel stages with quiet neutral slate ramp, highlighting ONLY the detected Drop-Off Gate in #F43F5E
   const FUNNEL_STAGES = [
@@ -150,7 +122,7 @@ export default function FunnelAndConversionSection({
       count: totalApps90d,
       unit: 'sent / 90d',
       icon: PaperPlaneTilt,
-      color: phaseId === 1 ? '#F43F5E' : '#15803D',
+      color: phaseId === 1 ? '#D97706' : '#15803D',
       isDropOffGate: phaseId === 1,
       dropOffLabel: 'Phase 1: Drop-off before recruiter calls & assessments',
       targetLabel: targetAppsLabel,
@@ -162,7 +134,7 @@ export default function FunnelAndConversionSection({
       count: screens,
       unit: 'recruiter calls',
       icon: PhoneCall,
-      color: phaseId === 2 ? '#F43F5E' : '#94A3B8',
+      color: phaseId === 2 ? '#D97706' : '#94A3B8',
       isDropOffGate: phaseId === 2,
       dropOffLabel: 'Phase 2: Drop-off after recruiter calls & assessments',
       targetLabel: targetCallsLabel,
@@ -174,7 +146,7 @@ export default function FunnelAndConversionSection({
       count: assessments + aiInterviews,
       unit: 'tests & video',
       icon: Cpu,
-      color: (phaseId === 2 && (assessments > 0 || aiInterviews > 0)) ? '#F43F5E' : '#CBD5E1',
+      color: (phaseId === 2 && (assessments > 0 || aiInterviews > 0)) ? '#D97706' : '#CBD5E1',
       isDropOffGate: phaseId === 2 && (assessments > 0 || aiInterviews > 0),
       dropOffLabel: 'OA / CodeSignal Assessment Drop-off',
       targetLabel: 'Tests & AI screens',
@@ -186,7 +158,7 @@ export default function FunnelAndConversionSection({
       count: technicalRounds,
       unit: 'live panels',
       icon: Code,
-      color: phaseId === 3 ? '#F43F5E' : '#94A3B8',
+      color: phaseId === 3 ? '#D97706' : '#94A3B8',
       isDropOffGate: phaseId === 3,
       dropOffLabel: 'Phase 3: Live coding / System design panel friction',
       targetLabel: targetTechLabel,
@@ -198,7 +170,7 @@ export default function FunnelAndConversionSection({
       count: finalRounds,
       unit: 'onsite loops',
       icon: UsersThree,
-      color: phaseId === 4 ? '#F43F5E' : '#CBD5E1',
+      color: phaseId === 4 ? '#D97706' : '#CBD5E1',
       isDropOffGate: phaseId === 4,
       dropOffLabel: 'Phase 4: Final rounds not turning into offers yet',
       targetLabel: targetFinalLabel,
@@ -240,7 +212,7 @@ export default function FunnelAndConversionSection({
           </div>
         </div>
         <p className="text-xs sm:text-sm text-[var(--text-secondary)] font-medium">
-          Your 90-day hiring numbers for {roleBenchmark.targetRole || 'Software Engineer'} ({roleBenchmark.experienceTier || '3-5'} YOE)
+          Your own numbers from the last 90 days, and the step where they stop
         </p>
       </div>
 
@@ -253,7 +225,7 @@ export default function FunnelAndConversionSection({
           </span>
 
           <span className="text-xs font-mono px-2.5 py-1 rounded-md bg-[var(--surface-sunken)] border border-[var(--border-default)] text-[var(--text-secondary)]">
-            Where You Get Stuck: <strong className="text-rose-600 dark:text-rose-400 font-semibold">Phase {phaseId}</strong>
+            Where you get stuck: <strong className="text-amber-600 dark:text-amber-400 font-semibold">{resolvedPhase.short}</strong>
           </span>
         </div>
 
@@ -267,26 +239,23 @@ export default function FunnelAndConversionSection({
           screenRate={screenRate}
           techRate={techToFinalRate}
           offerRate={finalToOfferRate}
-          leakTitle={storeReport?.phase?.shortName || storeReport?.phase?.name || 'Recruiter Screens'}
+          leakTitle={resolvedPhase.short}
           leakDiagnosis={rejectionData?.insight || storeReport?.primary_bottleneck?.diagnosis || storeReport?.primary_bottleneck?.title || ''}
         />
 
         {/* 3-Column Funnel Diagnosis Grid */}
         {(() => {
           const activeGate = FUNNEL_STAGES.find((s) => s.isDropOffGate) || FUNNEL_STAGES[0]
-          const leakTitle = storeReport?.phase?.shortName || storeReport?.phase?.name || activeGate.name
+          const leakTitle = resolvedPhase.short
           const whyHappens =
-            rejectionData?.insight ||
-            activeGate.dropOffLabel ||
-            storeReport?.phase?.stuckDescription ||
             storeReport?.primary_bottleneck?.diagnosis ||
-            'Candidate pipeline experiences conversion friction at this stage.'
+            storeReport?.primary_bottleneck?.summary ||
+            rejectionData?.insight ||
+            'The detailed cause is in your main bottleneck above.'
           const immediateFix =
+            storeReport?.primary_bottleneck?.firstTest?.action ||
             storeReport?.primary_bottleneck?.recoveryTarget ||
-            storeReport?.primary_bottleneck?.recommendedPivot ||
-            (phaseId <= 1
-              ? 'Upgrade weak bullets with quantified STAR outcomes and weave proven market keywords.'
-              : 'Sharpen role-aligned case studies and direct hiring-manager outreach.')
+            'Start with your top action above.'
           return (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div className="p-3.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 space-y-1">
@@ -294,7 +263,7 @@ export default function FunnelAndConversionSection({
                   <WarningCircle size={14} weight="fill" /> 1. Where You&apos;re Stuck
                 </span>
                 <p className="text-xs font-semibold text-[var(--text-primary)] leading-relaxed">
-                  Phase {phaseId}: {leakTitle} ({screenRate}% screen rate)
+                  {leakTitle} - {screens} screens from {totalApps90d.toLocaleString()} applications ({screenRate}%)
                 </p>
               </div>
               <div className="p-3.5 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 space-y-1">
@@ -329,9 +298,9 @@ export default function FunnelAndConversionSection({
             <div className="relative w-full h-2 rounded-full bg-slate-200 dark:bg-[#102118] overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${
-                  screens >= targetCalls ? 'bg-emerald-500' : screens >= Math.round(targetCalls * 0.6) ? 'bg-amber-500' : 'bg-rose-500'
+                  'bg-emerald-500'
                 }`}
-                style={{ width: `${Math.min(100, Math.max(5, (screens / targetCalls) * 100))}%` }}
+                style={{ width: `${Math.min(100, Math.max(2, Number(screenRate) * 4))}%` }}
               />
             </div>
             <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)]">
@@ -352,9 +321,9 @@ export default function FunnelAndConversionSection({
             <div className="relative w-full h-2 rounded-full bg-slate-200 dark:bg-[#102118] overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${
-                  technicalRounds >= targetTech ? 'bg-emerald-500' : technicalRounds >= Math.round(targetTech * 0.5) ? 'bg-amber-500' : 'bg-rose-500'
+                  'bg-amber-500'
                 }`}
-                style={{ width: `${Math.min(100, Math.max(5, (technicalRounds / targetTech) * 100))}%` }}
+                style={{ width: `${Math.min(100, Math.max(2, Number(screenToTechRate)))}%` }}
               />
             </div>
             <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)]">
