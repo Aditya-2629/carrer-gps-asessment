@@ -142,12 +142,18 @@ export async function collectHealthReport({ pingTimeoutMs = 5000 } = {}) {
     // Generation load (0.1 CPU) par ek slow ping false HEALTH_DB_DOWN
     // deta tha jabki DB connected tha aur job save ho raha tha.
     // Ek retry: dono fail tabhi dikkat.
-    const pingOnce = () => Promise.race([
+    const pingOnce = (ms) => Promise.race([
       mongoose.connection.db.admin().ping().then(() => true).catch(() => false),
-      new Promise((r) => setTimeout(() => r(false), pingTimeoutMs)),
+      new Promise((r) => setTimeout(() => r(false), ms)),
     ])
-    dbPingOk = await pingOnce()
-    if (!dbPingOk) dbPingOk = await pingOnce()
+    dbPingOk = await pingOnce(pingTimeoutMs)
+    // Retry chhota (28 Dec Team D): 5s+5s = /health worst-case 10s rukta
+    // tha, admin proxy timeout/502 ke paas. 5s+2s mein wahi false-alarm
+    // protection, health jawab tez. Dono fail tabhi HEALTH_DB_DOWN.
+    if (!dbPingOk) {
+      dbPingOk = await pingOnce(2000)
+      console.warn(`[Health] DB ping pehle fail, retry ${dbPingOk ? 'ok — false alarm tha, DB down nahi' : 'bhi fail — HEALTH_DB_DOWN sach ho sakta hai'} (readyState=${readyState})`)
+    }
   }
   let llmKeys = []
   try { llmKeys = keyPools.openrouter.getStats() } catch { llmKeys = [] }

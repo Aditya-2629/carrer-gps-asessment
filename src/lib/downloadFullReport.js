@@ -49,7 +49,10 @@ export async function downloadFullVisualReport(
   { isTeaserLocked = false } = {}
 ) {
   if (typeof window === 'undefined') return false
-  if (isCurrentlyGenerating) return false
+  if (isCurrentlyGenerating) {
+    showToast('Your PDF is already being prepared. Please wait a few seconds.', 'info')
+    return false
+  }
 
   isCurrentlyGenerating = true
 
@@ -125,7 +128,13 @@ export async function downloadFullVisualReport(
     const element = React.createElement(CareerReportPdf, { reportData: finalReportData })
     let blob
     try {
-      blob = await pdf(element).toBlob()
+      // Team E 28 Dec: no timeout meant a hung render froze the download
+      // forever (flag never reset, every later click silently ignored).
+      blob = await Promise.race([
+        pdf(element).toBlob(),
+        new Promise((_, reject) => setTimeout(
+          () => reject(new Error('PDF generation timed out. Please tap Download again.')), 45000)),
+      ])
     } catch (pdfErr) {
       console.error('[downloadFullReport] @react-pdf/renderer toBlob failed:', pdfErr)
       const wrapped = new Error(

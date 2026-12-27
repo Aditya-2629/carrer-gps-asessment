@@ -80,8 +80,10 @@ export function createAccessCodeService(store) {
     }
     const normalized = normalizeAccessCode(code)
     if (!normalized || normalized.length !== 6) {
-      recordFailed(ipKey, userKey)
-      return { status: 404, body: { success: false, message: 'Invalid access code.' } }
+      // Team E 28 Dec: a typo (missing/extra character) is not a brute-force
+      // guess — it must not burn one of the 5 lockout attempts. Only
+      // well-formed 6-character guesses count toward the rate limit.
+      return { status: 404, body: { success: false, message: 'Invalid access code. Please check the 6-character code and try again.' } }
     }
     const user = await store.findUserById(userId)
     if (!user) return { status: 404, body: { success: false, message: 'User account not found.' } }
@@ -90,6 +92,12 @@ export function createAccessCodeService(store) {
     }
     if (user.reportUnlocked === true) {
       return { status: 400, body: { success: false, message: 'Your report is already unlocked.' } }
+    }
+    if (!user.aiReport) {
+      // Team E 28 Dec: redeeming before a report exists burned the
+      // single-use coupon, and report generation then reset the unlock.
+      // Refuse without consuming the code.
+      return { status: 409, body: { success: false, code: 'NO_REPORT_YET', message: 'Your report is not ready yet, so your coupon has not been used. Please apply it after your report is generated.' } }
     }
     const now = new Date()
     // Atomic single-use redemption — only this code, only for this user.

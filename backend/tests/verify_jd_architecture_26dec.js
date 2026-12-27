@@ -15,8 +15,10 @@ check('batch 10 verified', JD_PIPELINE_CONFIG.analysisBatchSize === 10 && JD_PIP
 check('free chain order Nemotron->Particle->Lightning',
   JD_PIPELINE_CONFIG.backgroundFreeChain.join() === 'nvidia/nemotron-3.5-super-vl:free,particle-ai/particle-1:free,nvidia/nemotron-3.5-lightning:free')
 check('paid model background mein block', (() => { try { assertFreeModel('google/gemini-2.5-flash-lite'); return false } catch { return true } })())
-check('paid fallback default BAND, free-only rule (Point 9, 27 Dec)',
-  JD_PIPELINE_CONFIG.paidFallbackModel === 'openai/gpt-oss-120b' && JD_PIPELINE_CONFIG.paidFallbackEnabled === false)
+// TeamF 28 Dec: Aditya 27 Dec shaam rule — paid fallback default ON,
+// sirf poori free chain fail hone par; kill switch env se band.
+check('paid fallback default ON, sirf all-free-fail par (27 Dec shaam rule)',
+  JD_PIPELINE_CONFIG.paidFallbackModel === 'openai/gpt-oss-120b' && JD_PIPELINE_CONFIG.paidFallbackEnabled === true)
 
 // 2. Upload trigger: thin bucket par scraper turant, duplicate join, bhara bucket ready
 {
@@ -60,7 +62,7 @@ check('paid fallback default BAND, free-only rule (Point 9, 27 Dec)',
   check('matching analysed count 100 ready', matchingSample(fill.analysedJobs).ready && matchingSample(fill.analysedJobs).sampleSize === 100)
 }
 
-// 4. Free fail = ruk jao, paid kabhi nahi, analysed-so-far bacha rahe
+// 4. Free fail = paid fallback (27 Dec shaam); kill switch par ruk jao + flag
 {
   let freeCalls = 0
   const fill = await runBucketFill({
@@ -69,11 +71,20 @@ check('paid fallback default BAND, free-only rule (Point 9, 27 Dec)',
     analyzePaidFallbackBatch: async (batch) => ({ analysedJobs: batch }),
     analyzeFreeBatch: async () => { freeCalls++; throw new Error('429 upstream') },
   })
-  // Point 9 (27 Dec): free fail = stop + flag, paid silent kabhi nahi.
-  check('free fail par paid call 0%, analysed honest 0', fill.analysedCount === 0 && fill.paidFallbackCount === 0)
-  check('saare 10 free batch try hue, flag laga', freeCalls === 10 && fill.freeFailureCount === 10 && fill.adminFlags.length === 10)
-  check('error report hua (chup nahi)', Boolean(fill.backgroundError))
-  check('matching ready nahi (honest)', matchingSample(fill.analysedJobs).ready === false)
+  // 27 Dec shaam rule: saare free fail -> paid fallback, candidate atke nahi.
+  check('saare free fail par paid fallback, analysed 100%', fill.analysedCount === 100 && fill.paidFallbackCount === 10)
+  check('saare 10 free batch pehle try hue', freeCalls === 10 && fill.freeFailureCount === 10)
+  check('paid fallback batchLog mein visible (chup nahi)', fill.batchLog.filter((b) => b.lane === 'paid_fallback').length === 10)
+  check('matching ready (paid fallback se sample pura)', matchingSample(fill.analysedJobs).ready === true)
+  // Kill switch: paid band ho to free fail = stop + flag, paid 0%.
+  const killed = await runBucketFill({
+    bucketKey: 'fs::6-8',
+    config: { ...JD_PIPELINE_CONFIG, paidFallbackEnabled: false },
+    scrapeStream: async (onItems) => { const all = Array.from({ length: 20 }, (_, i) => jd(i)); onItems(all); return all },
+    analyzePaidFallbackBatch: async (batch) => ({ analysedJobs: batch }),
+    analyzeFreeBatch: async () => { throw new Error('429 upstream') },
+  })
+  check('kill switch par paid call 0%, flag laga, error report', killed.paidFallbackCount === 0 && killed.adminFlags.length === 2 && Boolean(killed.backgroundError))
 }
 
 // 5. Kam JD mili (20) — honest sample, matching taiyaar nahi

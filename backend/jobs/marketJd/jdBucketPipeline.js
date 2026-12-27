@@ -159,7 +159,16 @@ export async function runBucketFill({
       readyForMatching: analysedJobs.length >= (config.matchingReadyCount || 35),
     }
   }
-  const keyOf = (jd) => String(jd?.url || jd?.jobUrl || jd?.sourceJobId || jd?.id || `${jd?.title || ''}::${jd?.company || ''}`).toLowerCase()
+  // TeamF 28 Dec: tracking-param/www/http variant ek hi JD hai;
+  // title::company::location fallback taaki alag sheher ki opening bache.
+  const keyOf = (jd) => {
+    const url = String(jd?.url || jd?.jobUrl || jd?.sourceUrl || '').trim().toLowerCase()
+      .replace(/^https?:\/\//, '').replace(/^www\./, '').split(/[?#]/)[0].replace(/\/+$/, '')
+    if (url) return `url:${url}`
+    const id = String(jd?.sourceJobId || jd?.id || '').trim().toLowerCase()
+    if (id) return `id:${id}`
+    return `tc:${String(jd?.title || '').toLowerCase()}::${String(jd?.company || '').toLowerCase()}::${String(jd?.location || '').toLowerCase()}`
+  }
 
   const enqueueBatch = (batch) => {
     batchLog.push({ lane: 'free_primary', size: batch.length })

@@ -109,11 +109,17 @@ export function buildHarvestActorInput({ role, specialization = 'general', locat
     queryFilter = `${queryFilter ? `${queryFilter} ` : ''}${cleanSpec}${negBySpec}`.trim()
   }
 
+  // TeamF 28 Dec duplicate/overspend fix: harvestapi maxItems PER
+  // title x location hai (22 Dec proof: 50 x 3 titles = ~150 aaye the).
+  // Total target ko titles mein baanto, warna 110 x 4 titles = 440 tak
+  // charge ho sakta tha. ceil taaki 35 wala matching minimum na toote
+  // (36 cap), 110 par cap 112 — 2 extra, duplicate charge se sasta.
+  const totalTarget = Math.max(12, Math.min(maxItems, 110))
+  const perTitle = Math.max(1, Math.ceil(totalTarget / Math.max(1, finalTitles.length)))
   return {
     jobTitles: finalTitles,
     locations: [location],
-    // The 75 cap was removed (27 Dec 2026 IST): up to 100+10=110 in one call.
-    maxItems: Math.max(35, Math.min(maxItems, 110)),
+    maxItems: perTitle,
     postedLimit: 'month',
     sortBy: 'relevance',
     ...(queryFilter ? { queryFilter } : {}),
@@ -235,17 +241,25 @@ export function buildApifyJdScraperInput(targetRole = 'Software Engineer', optio
         ...baseTitles,
       ]))
     : baseTitles
+  const finalTitles = Array.isArray(options.titles) && options.titles.length > 0
+    ? options.titles
+    : defaultTitles
+  const finalLocations = Array.isArray(options.locations) && options.locations.length > 0
+    ? options.locations
+    : ['United States', 'Remote', 'New York, NY', 'San Francisco, CA']
+  // TeamF 28 Dec: rows bhi per title x location jaata hai — total target
+  // baanto, warna 110 rows x 4 titles x 4 locations charge-risk hai.
+  // cheap_scraper par saveOnlyUniqueItems ON (Aditya 22 Dec: duplicate
+  // JD na aaye, na charge ho) — field actorInput se override nahi hoga.
+  const perSearchRows = Math.max(1, Math.ceil(rows / Math.max(1, finalTitles.length * finalLocations.length)))
   return {
-    titles: Array.isArray(options.titles) && options.titles.length > 0
-      ? options.titles
-      : defaultTitles,
+    titles: finalTitles,
     // At the whole-country "United States" level, LinkedIn throttles quickly.
     // Passing major US tech locations bypasses the actor pagination block.
-    locations: Array.isArray(options.locations) && options.locations.length > 0
-      ? options.locations
-      : ['United States', 'Remote', 'New York, NY', 'San Francisco, CA'],
-    rows,
-    maxJobs: rows,
+    locations: finalLocations,
+    rows: perSearchRows,
+    maxJobs: perSearchRows,
+    saveOnlyUniqueItems: true,
     publishedAt: options.publishedAt || 'r2592000', // Past 1 month
     proxy: {
       useApifyProxy: true,
@@ -257,6 +271,8 @@ export function buildApifyJdScraperInput(targetRole = 'Software Engineer', optio
     easyApply: false,
     under10Applicants: false,
     ...(options.actorInput || {}),
+    // Duplicate-removal kabhi override se band nahi hoga (TeamF 28 Dec).
+    saveOnlyUniqueItems: true,
   }
 }
 

@@ -59,9 +59,25 @@ export function bottleneckTextOf(...sources) {
   for (const src of sources) { const t = displayTextOf(src); if (t) return t }
   return ''
 }
+/* Clamp a 0-100 score (chief-critic fix 28 Dec: LinkedIn 150 rendered
+ * "150/100", ATS 150/-5 rendered as-is). Null stays null. */
+export function clampScore100Of(v) {
+  const n = numOrNull(v)
+  return n === null ? null : Math.min(100, Math.max(0, n))
+}
+/* Pct value -> 0-100 integer. Strictly between 0 and 1 is a ratio
+ * (0.72 -> 72, never 1%); exactly 1 stays 1 in a pct-shaped field and
+ * becomes 100 only in the rate-shaped matchRate field. Clamps 0-100. */
+const normalizePctOf = (n, ratioField = false) => {
+  if (n === null) return null
+  const pct = (n > 0 && n < 1) || (ratioField && n === 1) ? n * 100 : n
+  return Math.round(Math.min(100, Math.max(0, pct)))
+}
 export function atsMatchPctOf(ka = {}) {
-  const direct = numOrNull(ka.marketMatchPct ?? ka.matchPercent ?? ka.atsMatchPct ?? ka.matchRate ?? ka.coveragePct ?? ka.pct ?? null)
-  if (direct !== null) return Math.round(direct)
+  const direct = numOrNull(ka.marketMatchPct ?? ka.matchPercent ?? ka.atsMatchPct ?? ka.coveragePct ?? ka.pct ?? null)
+  if (direct !== null) return normalizePctOf(direct)
+  const rate = numOrNull(ka.matchRate ?? null)
+  if (rate !== null) return normalizePctOf(rate, true)
   const proven = arr(ka.matchedInExperience || ka.provenInExperience || ka.evidencedInWork || ka.proven || ka.matchedKeywords || ka.matchedSkills || ka.matched)
   const missing = arr(ka.missingFromResume || ka.missingKeywords || ka.missingHardSkills || ka.missing)
   return proven.length + missing.length > 0 ? Math.round((proven.length / (proven.length + missing.length)) * 100) : null
@@ -380,7 +396,7 @@ export function buildV2Dossier(user) {
       atsMatchPct: marketMatchPct,
     },
     linkedin: {
-      score: linkedinDataAvailable ? numOrNull(la.score) : null,
+      score: linkedinDataAvailable ? clampScore100Of(la.score) : null,
       dataAvailable: linkedinDataAvailable,
       truthIssues,
       falsehoods: truthIssues,

@@ -19,6 +19,7 @@ import { normalizeAtsPunctuation, hasSkillOrSynonym } from '../synthesis/fullRes
 import { checkRewrite, buildAdminFlags } from './rewriteGuards.js'
 import { runRewriteCritic, buildFixRetryMessages, runDeterministicResumeCritic } from './rewriteCritic.js'
 import { computeAdminTriage } from './adminTriage.js'
+import { formatCodeErrorReasons } from '../../../utils/qualityGateLog.js'
 
 const STEMMED_TYPO_FIXES = [
   [/\bExamin\b/g, 'Examined'],
@@ -778,7 +779,9 @@ export async function runResumeQaCritic({
     adminSendChecklistRequired: adminTriage.adminSendChecklistRequired,
     needsAdminReview: adminTriage.needsAdminReview,
   }
-  console.log(`[ResumeQACritic] codeErrors=${checks.errors.length} critic=${critic.status}${critic.degraded ? ` (${critic.reason})` : ''} fixed=${issuesFixed.length}`)
+  console.log(`[ResumeQACritic] codeErrors=${checks.errors.length} reviews=${checks.reviews.length} critic=${critic.status}${critic.degraded ? ` (${critic.reason})` : ''} fixed=${issuesFixed.length}`)
+  if (checks.errors.length) console.warn(`[ResumeQACritic] codeErrorReasons (${checks.errors.length}): ${formatCodeErrorReasons(checks.errors)}`)
+  if (checks.reviews.length) console.log(`[ResumeQACritic] codeReviewReasons (${checks.reviews.length}): ${formatCodeErrorReasons(checks.reviews)}`)
   return {
     summary: currentSummary,
     bullets: currentBullets,

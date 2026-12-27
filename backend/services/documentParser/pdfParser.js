@@ -29,13 +29,16 @@ export class PDFParser {
       const parser = new PDFParse({ data: buffer })
       const docInfo = await parser.getInfo().catch(() => null)
       const pageCount = docInfo?.pages || 1
+      // Team E 28 Dec: a 100-page PDF looped page-by-page with no cap —
+      // upload freeze. A resume lives in the first pages; cap the read.
+      const pagesToRead = Math.min(pageCount, 15)
 
       const pages = []
       let aggregatedText = ''
 
       // Attempt per-page extraction
       let perPageFailed = false
-      for (let p = 1; p <= pageCount; p++) {
+      for (let p = 1; p <= pagesToRead; p++) {
         try {
           const pageRes = await parser.getPageText(p)
           const rawPageText = typeof pageRes === 'string' ? pageRes : pageRes?.text || ''
@@ -110,7 +113,12 @@ export class PDFParser {
       const textOnly = aggregatedText.replace(/--- Page \d+ ---/g, '').trim()
       if (textOnly.length < 200) {
         try {
-          const ocrText = await ocrPdfBuffer(buffer)
+          // OCR has no internal timeout and shares one worker: a stuck
+          // scan must fail with the scanned-file message, not hang upload.
+          const ocrText = await Promise.race([
+            ocrPdfBuffer(buffer),
+            new Promise((resolve) => setTimeout(() => resolve(''), 45000)),
+          ])
           if (ocrText && ocrText.trim().length > textOnly.length) {
             aggregatedText = TextNormalizer.cleanText(ocrText)
             pages.length = 0
@@ -123,7 +131,7 @@ export class PDFParser {
       }
 
       // Evaluate quality and warnings
-      const evaluation = TextNormalizer.evaluateExtraction(aggregatedText, pageCount)
+      const evaluation = TextNormalizer.evaluateExtraction(aggregatedText, pagesToRead)
 
       return {
         text: aggregatedText.trim(),

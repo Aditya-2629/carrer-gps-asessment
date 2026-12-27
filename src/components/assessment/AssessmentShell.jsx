@@ -41,7 +41,11 @@ export default function AssessmentShell() {
   }, [formData])
   const step = steps[Math.min(currentStep, steps.length - 1)]
   const totalSteps = steps.length
-  const progress = Math.round(((currentStep + 1) / totalSteps) * 100)
+  // Team E 28 Dec: if the conflict follow-up disappears (answer fixed)
+  // while the candidate sits on it, currentStep can pass the end —
+  // progress showed 109% and the label "Step 12 / 11". Clamp both.
+  const safeStepIndex = Math.min(currentStep, totalSteps - 1)
+  const progress = Math.min(100, Math.round(((safeStepIndex + 1) / totalSteps) * 100))
   const activeChapter = CHAPTERS.find((c) => step.id >= c.range[0] && step.id <= c.range[1]) || CHAPTERS[0]
 
   useEffect(() => {
@@ -213,7 +217,7 @@ export default function AssessmentShell() {
               </span>
             </div>
             <span className="text-[var(--text-muted)] font-mono font-semibold">
-              Step {currentStep + 1} / {totalSteps} ({progress}%)
+              Step {safeStepIndex + 1} / {totalSteps} ({progress}%)
             </span>
           </div>
         </div>
@@ -237,6 +241,7 @@ export default function AssessmentShell() {
               <AnimatedContent distance={14} direction={direction > 0 ? 'forward' : 'backward'} duration={0.35}>
                 <StepRenderer
                   step={step}
+                  stepIndex={safeStepIndex}
                   totalSteps={totalSteps}
                   onNext={goNext}
                   onBack={goBack}

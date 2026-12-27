@@ -25,7 +25,7 @@ import { DEFAULT_PRICING, getEffectiveUsdToInrRate } from '../utils/costTracker.
 import {
   buildV2Dossier, evaluateShipGateForDeliver, stampShipGateOverride,
   extractShipGate, leadV2Flags, resolvePrepSource, renderPrepDesignPdfBuffer,
-  buildAttempts, displayTextOf, bottleneckTextOf, atsMatchPctOf, numberOrNullOf,
+  buildAttempts, displayTextOf, bottleneckTextOf, atsMatchPctOf, numberOrNullOf, clampScore100Of,
 } from '../services/adminV2View.js'
 import { recordError } from '../services/errorTracking.js'
 import { buildAdminUpdatedResume } from '../utils/adminUpdatedResume.js'
@@ -309,7 +309,7 @@ export function calculateLeadMetrics(user) {
     numberOrNullOf(r.score) ??
     numberOrNullOf(r.heroScore)
   const resumeScore = numberOrNullOf(dash.score)
-  const linkedinScore = numberOrNullOf(la.score)
+  const linkedinScore = clampScore100Of(la.score)
 
   // Discrepancies between Resume & LinkedIn
   const discrepancies = la.crossAudit?.discrepancies || la.discrepancyReport?.discrepancies || []

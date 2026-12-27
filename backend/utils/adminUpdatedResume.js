@@ -25,15 +25,35 @@ export function cleanRewriteText(text='', original=''){
   if(t && !/[.!?]$/.test(t)) t+='.'
   return t
 }
+// Chief-critic fix 28 Dec: same senseless-fallback class as the
+// writing lane — default was "reaching <anything>" per metric
+// ("reaching 3x faster queries, reaching 2 senior analysts"). Verb
+// attachment only on clear fit; otherwise one neutral "with ..." clause.
+function metricPhrase(metric){
+  const lower=metric.toLowerCase()
+  if(/^(serving|reaching|covering|handling|supporting|indexing|processing|across|for)\b/i.test(metric)) return metric
+  const count=/^[\d][\d,.]*[KMB]?\+?\s/i.test(metric)
+  if(count&&/\b(chunks?|documents?|records?|rows?)\b/.test(lower)) return `covering ${metric}`
+  if(count&&/\b(checks?|tests?|validations?)\b/.test(lower)) return `backed by ${metric}`
+  if(count&&/\b(views?|dashboards?|reports?)\b/.test(lower)) return `surfacing ${metric}`
+  if(count&&/\b(users?|stakeholders?|clients?|teams?)\b/.test(lower)) return `reaching ${metric}`
+  if(/%/.test(metric)&&/\b(reduction|improvement|increase|decrease|accuracy|boost|lift)\b/.test(lower)) return `achieving ${/^[aeiou]/i.test(metric)?'an':'a'} ${metric}`
+  if(/\$\d/.test(metric)&&/\b(savings?|revenue|cost|sales)\b/.test(lower)) return `delivering ${metric}`
+  return `with ${metric}`
+}
 export function weaveMetrics(text='', metrics=[]){
   let t=String(text||'').trim()
+  const missing=[]
   for(const m of metrics||[]){
     const metric=String(m?.text||m||'').trim(); if(!metric) continue
     if(t.toLowerCase().includes(metric.toLowerCase())) continue
-    const phrase=/^(serving|reaching|covering|handling|supporting|indexing|processing|across|for)\b/i.test(metric)?metric:`reaching ${metric}`
-    t=t.replace(/\.?\s*$/, '')+', '+phrase+'.'
+    missing.push(metric)
   }
-  return t
+  if(!missing.length||!t) return t
+  const clause=missing.length===1
+    ? metricPhrase(missing[0])
+    : `with ${missing.length===2?missing.join(' and '):missing.slice(0,-1).join(', ')+', and '+missing[missing.length-1]}`
+  return t.replace(/\.?\s*$/, '')+', '+clause+'.'
 }
 const SKILL_CATEGORY={
   enzyme:'Testing & Quality',jest:'Testing & Quality','react testing library':'Testing & Quality',junit:'Testing & Quality',pytest:'Testing & Quality',jasmine:'Testing & Quality',karma:'Testing & Quality',protractor:'Testing & Quality',supertest:'Testing & Quality',

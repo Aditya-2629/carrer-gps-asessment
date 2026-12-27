@@ -25,7 +25,7 @@ CRITICAL EXTRACTION RULES:
    - degree: Degree and Major (e.g., "M.S., Business Analytics", "B.Tech, Computer Science and Engineering")
    - location: City, State/Country (e.g., "Chicago, IL", "Hoboken, NJ", "Kolhapur, India")
    - dates: "August 2023 – May 2025"
-5. PROJECTS: Extract project title, tech stack (comma-separated), dates, link/url if present, description if present, and bullet points. Never drop a project link or date.
+5. PROJECTS: Extract project title, tech stack (comma-separated), dates, link/url if present, description if present, and bullet points. Never drop a project link or date. A CONSULTING PROJECTS / CLIENT PROJECTS / CLIENT ENGAGEMENTS / PROFESSIONAL PROJECTS heading is projects[] — never fold those entries into the preceding employer's experiences[] bullets, and never drop the section. Do not label a project personal/work/academic/internship unless the candidate explicitly stated that label.
 6. TECHNICAL SKILLS: Extract categorized skills (e.g., "Programming Languages", "Cloud & DevOps", "Databases & Messaging"). Do not split parentheses or slashes across items.
 7. CERTIFICATIONS: Extract certifications as a clean array of strings (e.g., ["Google Data Analytics", "Bloomberg Market Concepts"]).
 8. CONTACT: Extract candidate's name, email, phone, location, LinkedIn URL, GitHub URL, and portfolio/website URL if present.
@@ -83,7 +83,7 @@ OUTPUT FORMAT (JSON ONLY):
   "achievements": ["Achievement 1"],
   "languages": ["English (Fluent)", "Hindi (Native)"],
   "links": [{ "label": "Portfolio", "url": "example.com" }],
-  "inferredSpecialization": "concise open-ended PRIMARY functional/domain specialization using evidence weighting: Paid experiences[] = 1.0 (primary), Academic/Independent projects[] = 0.4 (secondary, NEVER override paid work), Skills-list-only = 0.2. Return null if generic.",
+  "inferredSpecialization": "concise open-ended PRIMARY functional/domain specialization using evidence weighting: Paid experiences[] = 1.0 (primary), Academic/Independent projects[] = 0.4 (secondary, NEVER override paid work), Skills-list-only = 0.2. Return null if generic. ONE weak word never decides a domain: a lone mention like 'healthcare engagements' in a supply-chain resume is NOT Healthcare Payer — a niche domain needs at least two distinct strong anchors in paid work (e.g. Medicaid + claims, payer + HIPAA) and must outweigh the dominant paid-work domain.",
   "industryVertical": "regulated/niche industry vertical ONLY if directly proven in paid experiences[] (e.g. 'Healthcare Payer', 'FinTech', else null)",
   "secondarySpecializations": ["optional 0-2 secondary project or emerging tracks (e.g. 'Applied GenAI / RAG')"],
   "specializationEvidence": ["1-3 verbatim phrases from paid experiences[] directly proving inferredSpecialization (NOT generic tools/firms like 'SQL', 'FAISS', or 'PwC')"]

@@ -61,7 +61,7 @@ export async function parseResumeDeterministic(req, res) {
       marketPrefetch,
     })
   } catch (err) {
-    if (err.statusCode === 422 || err.code === 'NOT_A_RESUME' || err.code === 'SCANNED_OR_EMPTY_FILE') {
+    if (err.statusCode === 422 || ['NOT_A_RESUME', 'SCANNED_OR_EMPTY_FILE', 'OLD_DOC_FORMAT', 'NOT_A_DOCUMENT'].includes(err.code)) {
       return res.status(422).json({
         success: false,
         code: err.code || 'NOT_A_RESUME',

@@ -19,7 +19,7 @@ import { runWiredPipeline } from './wiredResumePipeline.js'
 import { realisticApplicationTarget, extractCandidateComment } from './wireupGuards.js'
 import { computeEvidenceScore } from './dynamicDiagnosis/evidenceScore.js'
 import { buildPrepBrief } from './prepBrief.js'
-import { buildPrepDesignData, renderPrepDesignPdf } from './prepDesignAdapter.js'
+import { buildPrepDesignData } from './prepDesignAdapter.js'
 import { computeAdminTriage } from '../agents/resume/validation/adminTriage.js'
 import { computeShipGate } from '../agents/resume/validation/guardHardening.js'
 import {
@@ -574,10 +574,20 @@ export async function runJoinedBackend(input = {}, deps = {}) {
     unknowns: diagnosis.diagnosis?.unknowns || [] })
   let prepDesignPdf = null
   if (deps.renderPrepPdfPath) {
-    prepDesignPdf = await renderPrepDesignPdf(prepDesignData, deps.renderPrepPdfPath)
-      .then((r) => ({ path: deps.renderPrepPdfPath, pages: r.pages, scale: r.scale,
-        lastFill: r.lastFill, validation: r.validation }))
-      .catch((err) => ({ path: null, error: String(err?.message || err) }))
+    // 28 Dec Team D (PDF worker all paths): ye akela bacha main-thread
+    // pdfkit render tha — production mein deps.renderPrepPdfPath koi
+    // pass nahi karta (dormant), par kal koi pass kare to ek pathological
+    // prep doc poora backend freeze kar sakta tha, bilkul 27 Dec wale
+    // do freezes jaisa. Ab admin wala worker-thread render hi chalega
+    // (hard timeout + terminate), buffer file mein likha jayega.
+    prepDesignPdf = await (async () => {
+      const { renderPrepDesignPdfBuffer } = await import('./adminV2View.js')
+      const fs = await import('node:fs')
+      const r = await renderPrepDesignPdfBuffer(prepDesignData)
+      fs.writeFileSync(deps.renderPrepPdfPath, r.buffer)
+      return { path: deps.renderPrepPdfPath, pages: r.pages, scale: null,
+        lastFill: null, validation: r.validation }
+    })().catch((err) => ({ path: null, error: String(err?.message || err) }))
   }
   const prep = {
     ...(wired.ok ? wired.adminDelivery : {}),

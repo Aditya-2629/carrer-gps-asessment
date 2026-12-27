@@ -79,7 +79,12 @@ router.post('/track', analyticsLimiter, express.text({ type: 'text/plain', limit
       req.headers['x-vercel-ip-city'] ||
       req.headers['cf-ipcity'] ||
       ''
-    if (city) updateFields.city = decodeURIComponent(String(city)).slice(0, 100)
+    if (city) {
+      // Malformed %-encoding par decodeURIComponent throw karta tha aur
+      // poora ping 200 ok:false mein kho jaata tha (28 Dec Team D).
+      try { updateFields.city = decodeURIComponent(String(city)).slice(0, 100) }
+      catch { updateFields.city = String(city).slice(0, 100) }
+    }
 
     if (payload.userId && mongoose.Types.ObjectId.isValid(payload.userId)) {
       updateFields.userId = payload.userId

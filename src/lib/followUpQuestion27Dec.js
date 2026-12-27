@@ -111,6 +111,21 @@ export function detectConflictFollowUp(formData = {}, options = {}) {
        'I get no calls at all', 'I do not know'])
   }
 
+  // 3b. Visa contradiction (only judged once the final answer exists, so
+  // the step count never changes mid-flow): citizen/GC + no sponsorship
+  // needed, yet the biggest problem picked is visa/sponsorship.
+  const visa = String(fd.visa || '')
+  const sponsor = String(fd.sponsor || '')
+  if (/visa|sponsorship/i.test(selected) &&
+      /citizen|green card|gc-ead/i.test(visa) && /^no$/i.test(sponsor.trim())) {
+    return step('visa_vs_frustration',
+      'Quick check: you said you are a US citizen or Green Card holder and need no sponsorship, but you picked visa as your biggest problem. Which is true?',
+      'This helps us find the right reason.',
+      ['Visa is not my problem — something else stops me',
+       'I do need sponsorship — my visa answer was wrong',
+       'I do not know'])
+  }
+
   // 4. alreadyTried: "nothing" + some things tried, both.
   const tried = Array.isArray(fd.alreadyTried) ? fd.alreadyTried : []
   if (tried.includes('Nothing structured yet') && tried.length > 1) {

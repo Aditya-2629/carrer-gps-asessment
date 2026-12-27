@@ -9,6 +9,7 @@
 import { aiGateway, llmGateway } from '../../../ai/gateway/llmGateway.js'
 import { PRECISION } from '../../../ai/promptPrecision.js'
 import { isConcreteTechSkill, BANNED_CROSS_DOMAIN_JUNK, sanitizeSkillToken } from './dynamicSkillExtractor.js'
+import { classifySkillsWithJev } from './jevDecisionClassifier.js'
 import {
   extractSkillsFromJd,
   extractResponsibilitiesFromJd,
@@ -85,8 +86,19 @@ export function parseLlmJson(rawOutput) {
 export const BATCH_SIZE = 10
 export const MICRO_BATCH_SIZE = 5
 
+/** URL canonical form: scheme/www/query/fragment hatao, taaki tracking
+ * param wala variant duplicate na bane (TeamF 28 Dec). */
+export function normalizeJdUrl(rawUrl) {
+  let u = String(rawUrl || '').trim().toLowerCase()
+  if (!u) return ''
+  u = u.replace(/^https?:\/\//, '').replace(/^www\./, '')
+  u = u.split(/[?#]/)[0].replace(/\/+$/, '')
+  return u
+}
+
 /**
- * Deduplicates scraped Jds by jobUrl, url, sourceJobId, or title::company fallback.
+ * Deduplicates scraped Jds by normalized URL, LinkedIn job id, sourceJobId,
+ * or title::company::location fallback (multi-key, TeamF 28 Dec).
  * Prevents pagination overlaps and combined scrapers from counting identical jobs twice.
  */
 export function deduplicateJds(jds = []) {
@@ -100,22 +112,34 @@ export function deduplicateJds(jds = []) {
   for (const job of jds) {
     if (!job || typeof job !== 'object') continue
 
+    // TeamF 28 Dec duplicate-zero: ek hi JD tracking-param / www / http
+    // variant URL ke saath dobara aa sakta hai, aur same title+company+
+    // location wala repost alag URL se bhi. Saari keys check + add hoti
+    // hain — koi ek match = duplicate. Location fallback mein hai taaki
+    // alag sheher ki asal alag opening galti se na kate.
     const rawUrl = job.jobUrl || job.url || job.sourceUrl || ''
-    const cleanUrl = rawUrl ? String(rawUrl).trim().toLowerCase().replace(/\/+$/, '') : ''
+    const cleanUrl = rawUrl ? normalizeJdUrl(rawUrl) : ''
+    const linkedinJobId = cleanUrl.match(/linkedin\.com\/jobs\/view\/(?:[^/?#]*-)?(\d{6,})/)?.[1] || ''
 
     const sourceJobId = job.sourceJobId || job.id || job.jobId || ''
-    const cleanId = sourceJobId ? String(sourceJobId).trim() : ''
+    const cleanId = sourceJobId ? String(sourceJobId).trim().toLowerCase() : ''
 
-    const title = String(job.title || job.jobTitle || '').toLowerCase().trim()
-    const company = String(job.company || job.companyName || '').toLowerCase().trim()
-    const fallbackKey = (title && company) ? `${title}::${company}` : ''
+    const title = String(job.title || job.jobTitle || '').toLowerCase().replace(/\s+/g, ' ').trim()
+    const company = String(job.company || job.companyName || '').toLowerCase().replace(/\s+/g, ' ').trim()
+    const location = String(typeof job.location === 'object' ? (job.location?.name || job.location?.city || '') : (job.location || ''))
+      .toLowerCase().replace(/\s+/g, ' ').trim()
+    const companyKey = company.replace(/\b(inc|llc|corp|corporation|ltd|co)\b\.?/gi, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()
+    const fallbackKey = (title && companyKey) ? `${title}::${companyKey}::${location}` : ''
 
-    const key = cleanUrl || cleanId || fallbackKey
+    const keys = [
+      cleanUrl ? `url:${cleanUrl}` : '',
+      linkedinJobId ? `li:${linkedinJobId}` : '',
+      cleanId ? `id:${cleanId}` : '',
+      fallbackKey ? `tc:${fallbackKey}` : '',
+    ].filter(Boolean)
 
-    if (key) {
-      if (seen.has(key)) continue
-      seen.add(key)
-    }
+    if (keys.some((k) => seen.has(k))) continue
+    keys.forEach((k) => seen.add(k))
 
     const normCompany = company
       .replace(/\b(inc|llc|corp|corporation|ltd|co)\b\.?/gi, '')
@@ -1056,8 +1080,12 @@ ${formattedJobs}`
     throw firstFreeError
   }
 
-  // Jev decision filter removed (Aditya, 27 Dec 2026): JD analysis stays
-  // free-model + deterministic guards only, no paid decision/fallback lane.
+  // Step 1.5: Jev System One Decision Filter
+  const allExtractedCandidates = Array.from(new Set(
+    analyzedJobs.flatMap((j) => j.skills || [])
+  ))
+  const { validSkills: jevApprovedSkills } = await classifySkillsWithJev(allExtractedCandidates, role)
+  const jevApprovedSet = new Set(jevApprovedSkills.map((s) => s.toLowerCase()))
 
   // Step 2: Deterministic Mathematical Aggregation (100% Accurate Counting)
   const skillOccurrences = new Map()
@@ -1071,7 +1099,7 @@ ${formattedJobs}`
     const jobWeight = Number.isFinite(job?.purityWeight) ? job.purityWeight : 1
     const jobSkills = new Set((job.skills || [])
       .map((s) => normalizeCanonicalSkill(s) || s)
-      .filter((s) => s && isConcreteTechSkill(s))
+      .filter((s) => s && isConcreteTechSkill(s) && jevApprovedSet.has(s.toLowerCase()))
     )
     for (const skill of jobSkills) {
       if (!isConcreteTechSkill(skill)) continue
@@ -1201,7 +1229,12 @@ export async function analyzeAndAggregateJdCorpus(rawJds = [], bucketKey = '') {
     .replace(/-/g, ' ')
     .replace(/\b\w/g, (c) => c.toUpperCase())
 
-  return await analyzeJdBatchWithGemini(roleClean, dedupedJds, { experienceBucket: expPart || '3-5' })
+  // TeamF 28 Dec: paid fallback sirf poori free chain fail hone par
+  // (cascade andar free pehle hai), kill switch config mein hai.
+  return await analyzeJdBatchWithGemini(roleClean, dedupedJds, {
+    experienceBucket: expPart || '3-5',
+    allowPaidFallback: JD_PIPELINE_CONFIG.paidFallbackEnabled === true,
+  })
 }
 
 export default {

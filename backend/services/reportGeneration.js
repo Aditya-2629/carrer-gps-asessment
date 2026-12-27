@@ -7,6 +7,7 @@
 import mongoose from 'mongoose'
 import { extractCandidateComment, realisticApplicationTarget, sanitizePromptField } from './wireupGuards.js'
 import { classifyLinkedInInput } from '../utils/linkedinUrlUtils.js'
+import { classifySpecialization } from '../utils/specializationClassifier.js'
 import { recordError } from './errorTracking.js'
 import User from '../models/User.js'
 import getGeminiPrompt from '../utils/geminiPrompt.js'
@@ -65,6 +66,10 @@ function laneDone(params, stage, agent, message, promise) {
     stageLog(stage, 'end', startedAt)
     emitProgress(params, `${stage}_done`, agent, message)
     return r
+  }, (err) => {
+    // Fail par bhi stage log (28 Dec Team D): freeze aur fail ek jaise nahi.
+    console.error(`[ReportGen] stage=${stage} fail ms=${Date.now() - startedAt} error=${err?.name || 'Error'}: ${String(err?.message || err).slice(0, 300)}`)
+    throw err
   })
 }
 
@@ -1244,12 +1249,17 @@ export async function generateReportBundle(params = {}, options = {}) {
   const groundedPreEvidence = rawCanonEvidence
     .filter((ev) => !GENERIC_NON_DOMAIN_EV.has(ev.toLowerCase()) && paidExpCorpusLower.includes(ev.toLowerCase()))
     .slice(0, 3)
+  // TeamF 28 Dec: Darshan bug — ek akela 'healthcare' shabd supply-chain
+  // candidate ko Healthcare Payer bana raha tha. Niche domain tabhi jab
+  // paid work mein >=2 alag strong anchors hon aur woh dominant domain
+  // se jeete; warna inferred spec reject, targetRole/general chalega.
+  const specVerdict = classifySpecialization({ paidCorpus: paidExpCorpusLower, targetRole, claimedSpec: rawCanonSpec })
   let effectiveSpecialization =
     (explicitSpec && explicitSpec.toLowerCase() !== 'general')
       ? explicitSpec
-      : ((rawCanonSpec && rawCanonSpec.toLowerCase() !== 'general' && groundedPreEvidence.length > 0)
+      : ((rawCanonSpec && rawCanonSpec.toLowerCase() !== 'general' && groundedPreEvidence.length > 0 && specVerdict.claimedSpecAccepted)
           ? rawCanonSpec
-          : null)
+          : (specVerdict.specialization || null))
   let resolvedSpecEvidence = groundedPreEvidence
   const rawCanonVert = String(resumeJson?.industryVertical || params.industryVertical || '').trim()
   let resolvedIndustryVertical = (rawCanonVert && rawCanonVert.toLowerCase() !== 'general' && groundedPreEvidence.length > 0)
@@ -1395,11 +1405,7 @@ export async function generateReportBundle(params = {}, options = {}) {
   const verifiedYoeStr = (Number.isFinite(verifiedYoeNum) && verifiedYoeNum > 0)
     ? `${Math.floor(verifiedYoeNum)}+ years`
     : ''
-  const detectedDomain = effectiveSpecialization || (
-    /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|edi\s*837|ehr)\b/i.test(paidExpCorpusLower)
-      ? 'Healthcare Payer / Medicaid / Claims'
-      : (targetRole || 'General')
-  )
+  const detectedDomain = effectiveSpecialization || specVerdict.specialization || (targetRole || 'General')
 
   // Stage 1 (TeamC 28 Dec): writer lane pehle shuru — LinkedIn scrape
   // uske parallel chal raha hai, writer scrape ka wait nahi karta.
@@ -1603,6 +1609,7 @@ export async function generateReportBundle(params = {}, options = {}) {
   // the report still builds, with the phase_signal_fallback label on the bottleneck
   // — static is not sold by calling it dynamic.
   emitProgress(params, 'dynamic_diagnosis', 'overall', 'Finding the main reason behind your result…')
+  const _dynStartedAt = stageLog('dynamic_diagnosis', 'start')
   try {
     const dynamicResult = await runCheckpointed('dynamic_diagnosis', () => runDirectDiagnosisForReport(
       {
@@ -1621,8 +1628,10 @@ export async function generateReportBundle(params = {}, options = {}) {
       { generateFn: params.dynamicDiagnosisGenerateFn || undefined }
     ), (r) => r && r.status !== 'ERROR')
     applyDynamicDiagnosisToReport(report, dynamicResult)
+    stageLog('dynamic_diagnosis', 'end', _dynStartedAt)
     emitProgress(params, 'dynamic_diagnosis_done', 'overall', 'Main reason found. Putting your report together…')
   } catch (dynErr) {
+    console.error(`[ReportGen] stage=dynamic_diagnosis fail ms=${Date.now() - _dynStartedAt} error=${dynErr?.name || 'Error'}: ${String(dynErr?.message || dynErr).slice(0, 300)}`)
     // The runner itself does not throw; this is the last safety net.
     void recordError({
       step: 'diagnosis', code: 'DIAGNOSIS_FAILED', userId: user?._id || userId,

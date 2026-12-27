@@ -247,11 +247,11 @@ async function main() {
 
   await check('OTP verify: full aiReport unredacted return NAHI hota (resend bypass band)', () => {
     assert(!/report:\s*user\.aiReport/.test(otp), 'verifyOtp returns raw aiReport — teaser bypass')
-    assert(/redactReportForTeaser/.test(otp), 'otpController redactor use nahi karta')
+    assert(/redactReport(ForTeaser|Async)/.test(otp), 'otpController redactor use nahi karta')
   })
   await check('SSE generate-report-stream: report redacted jaata hai', () => {
     const seg = assess.slice(assess.indexOf('generateReportStream'), assess.indexOf('chatResume'))
-    assert(/redactReportForTeaser/.test(seg), 'stream unredacted report bhejta hai — teaser bypass')
+    assert(/redactReport(ForTeaser|Async)/.test(seg), 'stream unredacted report bhejta hai — teaser bypass')
   })
   await check('settings fail ho to fail-CLOSED (teaser on), fail-open nahi', () => {
     const bad = []
@@ -264,8 +264,8 @@ async function main() {
     assert(/isAdmin/.test(seg) && /403/.test(seg), 'docx candidate ko mil sakta hai')
   })
   await check('public report + PDF: redacted (teaser lock mirror)', () => {
-    assert(/getPublicReportPdfById[\s\S]*?redactReportForTeaser/.test(assess), 'public PDF redaction missing')
-    assert(/getPublicReportById[\s\S]*?redactReportForTeaser/.test(assess), 'public report redaction missing')
+    assert(/getPublicReportPdfById[\s\S]*?redactReport(ForTeaser|Async)/.test(assess), 'public PDF redaction missing')
+    assert(/getPublicReportById[\s\S]*?redactReport(ForTeaser|Async)/.test(assess), 'public report redaction missing')
   })
   await check('coupon redeem route: session-guard ke peeche, body userId trust nahi', () => {
     assert(/redeem-code', userSessionGuard/.test(server), 'redeem route guard missing')

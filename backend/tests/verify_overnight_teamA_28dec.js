@@ -14,7 +14,7 @@ ok('no ship gate blocked warning', !lead.includes('Ship gate blocked: admin prev
 const dash=read('src/components/report/ReportDashboard.jsx')
 ok('mobile coupon stacked above feedback', dash.includes('bottom-[calc(4.75rem+env(safe-area-inset-bottom))]'))
 const renderer=read('src/components/assessment/StepRenderer.jsx')
-ok('step label clamped', renderer.includes('Math.min(step.id, totalSteps'))
+ok('step label clamped', renderer.includes('Math.min((stepIndex ?? step.id - 1) + 1, totalSteps'))
 const { buildAdminUpdatedResume } = await import('../utils/adminUpdatedResume.js')
 const r=buildAdminUpdatedResume({
   canonical:{summary:'S',experiences:[{company:'BofA',bullets:[{id:'1',text:'Cut page-load times.'}]}],projects:[],

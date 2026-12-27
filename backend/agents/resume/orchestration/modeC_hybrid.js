@@ -16,6 +16,7 @@
  */
 
 import crypto from 'crypto'
+import { classifySpecialization } from '../../../utils/specializationClassifier.js'
 import { serializeResumeForLLM } from '../resumeAgent.inputSerializer.js'
 import { ResumeAgentValidator } from '../resumeAgent.validator.js'
 import { llmGateway } from '../../../ai/gateway/llmGateway.js'
@@ -1684,10 +1685,13 @@ export async function executeModeC({
           .map((m) => m.keyword)
           .filter(Boolean)
         const priorityMissingSkills = highFreqMissing.length > 0 ? highFreqMissing : missingMarketSkills
-        const fullTextForDomain = JSON.stringify(canonicalResume || {}).toLowerCase()
-        const detectedDomain = /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|edi\s*837|ehr)\b/i.test(fullTextForDomain)
-          ? 'Healthcare Payer & Claims'
-          : (effectiveRole || 'General')
+        // TeamF 28 Dec: Darshan bug — akela 'healthcare' shabd domain nahi
+        // banata. Paid experiences par >=2 strong anchors + dominant jeet.
+        const paidCorpusForDomain = (Array.isArray(canonicalResume?.experiences) ? canonicalResume.experiences : [])
+          .map((e) => `${e?.company || ''} ${e?.role || e?.title || ''} ${(Array.isArray(e?.bullets) ? e.bullets : []).map((b) => (typeof b === 'string' ? b : b?.text || '')).join(' ')}`)
+          .join(' ').toLowerCase()
+        const detectedDomain = classifySpecialization({ paidCorpus: paidCorpusForDomain, targetRole: effectiveRole }).specialization
+          || (effectiveRole || 'General')
         const hurtingBulletIds = (Array.isArray(parsedForValidation.bulletAudit) ? parsedForValidation.bulletAudit : [])
           .filter((b) => b?.status === 'hurting' || b?.impact === 'hurting' || !/\d/.test(String(b?.originalText || b?.original || '')))
           .map((b) => b.bulletId)

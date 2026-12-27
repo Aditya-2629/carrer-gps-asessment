@@ -2,6 +2,7 @@ import { ApifyClient } from 'apify-client'
 import { apifyKeyPool } from './smartKeyPool.js'
 import { costTracker } from './costTracker.js'
 import { settleApifyRunCost } from './apifyRunCost.js'
+import { normalizeLinkedInUrl } from './linkedinUrlUtils.js'
 
 export const activeScrapes = new Map() // url -> Promise<profile>
 // Completed-scrape cache (22:40 latency fix): background scrape 22:35
@@ -307,25 +308,19 @@ export const scrapeLinkedInProfile = (linkedinUrl, options = {}) => {
     return Promise.resolve(null)
   }
 
-  let formattedUrl = linkedinUrl.trim()
-
-  // Ensure URL starts with https://
-  if (!formattedUrl.startsWith('https://')) {
-    if (formattedUrl.startsWith('http://')) {
-      formattedUrl = formattedUrl.replace(/^http:\/\//i, 'https://')
-    } else {
-      formattedUrl = `https://${formattedUrl}`
-    }
-  }
-
-  // LinkedIn URL format validation (must start with https:// and match profile pattern)
-  const linkedinRegex = /^https:\/\/(www\.)?linkedin\.com\/in\/[\w\-%.]+\/?$/i
-  if (!linkedinRegex.test(formattedUrl)) {
+  // TeamF 28 Dec: wahi strict normalizer jo classifyLinkedInInput use
+  // karta hai — in.linkedin.com subdomain aur ?query wala asal URL pehle
+  // yahan throw karke scrape_failed ban raha tha, jabki input valid tha.
+  // Normalized URL hi actor ko jaata hai, cache key bhi wahi — variant
+  // URL se duplicate scrape zero.
+  const formattedUrl = normalizeLinkedInUrl(linkedinUrl)
+  if (!formattedUrl) {
     throw new Error('Invalid LinkedIn URL format. Must be a valid profile link (e.g. https://www.linkedin.com/in/username).')
   }
 
   const cleanUrl = normalizeLinkedinSlug(formattedUrl) || formattedUrl.trim().toLowerCase()
   const cached = completedScrapeCache.get(cleanUrl)
+  if (cached && Date.now() - cached.at >= SCRAPE_CACHE_TTL_MS) completedScrapeCache.delete(cleanUrl)
   if (cached && Date.now() - cached.at < SCRAPE_CACHE_TTL_MS) {
     console.log(`[ApifyScraper] Reusing cached LinkedIn scrape for: ${cleanUrl} (age ${Math.round((Date.now() - cached.at) / 1000)}s, 0 new Apify runs)`)
     return Promise.resolve(structuredClone(cached.profile))
@@ -343,7 +338,9 @@ export const scrapeLinkedInProfile = (linkedinUrl, options = {}) => {
       }
 
       const actorId = process.env.APIFY_LINKEDIN_ACTOR_ID || 'harvestapi/linkedin-profile-scraper'
-      const maxItemsLimit = Number(process.env.APIFY_LINKEDIN_MAX_ITEMS) || 100
+      // TeamF 28 Dec: ek profile scrape par maxItems 100 charge-risk tha.
+      // Ek URL = ek profile; env override bhi 5 par capped.
+      const maxItemsLimit = Math.min(5, Math.max(1, Number(process.env.APIFY_LINKEDIN_MAX_ITEMS) || 1))
 
       try {
         return await apifyKeyPool.executeWithRetry(

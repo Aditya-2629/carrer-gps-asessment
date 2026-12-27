@@ -99,7 +99,11 @@ function pushEvent(job, stage, message, agent = null) {
 function resumeOrphanJob(jobId, userId, parsedProfile, sessionId) {
   if (reportJobQueue.positionOf(jobId) !== -1) return false
   if (running.has(jobId)) return false
-  if (!parsedProfile) return false
+  // TeamC orphan fix: semanticProfile null (legacy/refresh job) par
+  // resume rukna nahi chahiye — processJob null-safe hai aur
+  // generateReportBundle user record se answers/resume load karta hai.
+  // Pehle aisa job hamesha queued atka rehta tha (local restart proof).
+  if (!parsedProfile) parsedProfile = {}
   const guard = (globalThis.__reportJobGuard ||= { runningByUser: new Map(), hits: new Map() })
   guard.runningByUser.set(userId, jobId)
   costTracker.setActiveRunId(jobId, userId, sessionId || null)

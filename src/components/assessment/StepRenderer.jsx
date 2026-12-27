@@ -23,7 +23,7 @@ import { STEPS } from '../../lib/assessmentSteps'
 import { normalizeLinkedInUrl } from '../../lib/linkedinUrlUtils'
 import { validateVisaStep, validateFunnelStep, validateOutreachStep, checkLinkedIn, parseRangeOrNumber } from '../../lib/formValidation'
 
-export default function StepRenderer({ step, totalSteps, onNext, onBack, isFirst, isLast }) {
+export default function StepRenderer({ step, onNext, onBack, isFirst, isLast, stepIndex, totalSteps }) {
   const { formData, setFormData, resumeAnalysis } = useAppStore()
   const [error, setError] = useState('')
   const [shaking, setShaking] = useState(false)
@@ -270,8 +270,8 @@ export default function StepRenderer({ step, totalSteps, onNext, onBack, isFirst
 
     if (step.type === 'phone') {
       const digits = String(val).replace(/\D/g, '')
-      if (digits.length < 10) {
-        triggerError('Please enter a valid 10-digit phone number.')
+      if (digits.length < 10 || digits.length > 15) {
+        triggerError('Please enter a valid phone number with country code, or tap Skip.')
         return false
       }
     }
@@ -371,9 +371,9 @@ export default function StepRenderer({ step, totalSteps, onNext, onBack, isFirst
 
         <span
           className="inline-flex items-center px-2.5 py-1 rounded-md font-mono text-xs font-semibold text-[var(--text-secondary)] bg-[var(--surface-sunken)] border border-[var(--border-default)] tabular-nums"
-          aria-label={`Step ${Math.min(step.id, totalSteps || STEPS.length)} of ${totalSteps || STEPS.length}`}
+          aria-label={`Step ${Math.min((stepIndex ?? step.id - 1) + 1, totalSteps || STEPS.length)} of ${totalSteps || STEPS.length}`}
         >
-          Step {Math.min(step.id, totalSteps || STEPS.length)} of {totalSteps || STEPS.length}
+          Step {Math.min((stepIndex ?? step.id - 1) + 1, totalSteps || STEPS.length)} of {totalSteps || STEPS.length}
         </span>
       </div>
 
@@ -553,7 +553,16 @@ export default function StepRenderer({ step, totalSteps, onNext, onBack, isFirst
         {step.required === false && step.name !== 'linkedin' && (!isLast || step.skippable) && (
           <button
             type="button"
-            onClick={onNext}
+            onClick={() => {
+              // Team E 28 Dec: Skip used to keep a half-typed / wrongly
+              // auto-detected WhatsApp number in the submitted answers.
+              // Skipping clears an invalid number; a valid one is kept.
+              if (step.type === 'phone') {
+                const digits = String(formData.phone || '').replace(/\D/g, '')
+                if (digits.length < 10 || digits.length > 15) setFormData('phone', '')
+              }
+              onNext()
+            }}
             className="btn-ghost min-h-[44px] active:scale-[0.98] transition-transform select-none"
             aria-label="Skip this question"
           >

@@ -191,6 +191,9 @@ export class ResumeAgent {
     }
 
     const rawTextToValidate = parsedDoc?.rawText || resumeText || ''
+    if (!rawTextToValidate.trim() && parsedDoc?.userMessage) {
+      throw new ResumeValidationError(parsedDoc.userCode || 'NOT_A_RESUME', parsedDoc.userMessage)
+    }
     const contentValidation = validateResumeContent(rawTextToValidate, filename || parsedDoc?.filename || '')
     if (!contentValidation.valid) {
       throw new ResumeValidationError(contentValidation.code, contentValidation.message)
@@ -322,6 +325,9 @@ export class ResumeAgent {
       }
 
       const rawTextToValidate = parsedDoc?.rawText || resumeText || ''
+      if (!rawTextToValidate.trim() && parsedDoc?.userMessage) {
+        throw new ResumeValidationError(parsedDoc.userCode || 'NOT_A_RESUME', parsedDoc.userMessage)
+      }
       const contentValidation = validateResumeContent(rawTextToValidate, filename || parsedDoc?.filename || '')
       if (!contentValidation.valid) {
         throw new ResumeValidationError(contentValidation.code, contentValidation.message)
@@ -1172,7 +1178,7 @@ export class ResumeAgent {
 
       const telemetryRecord = span.finish({ success: false, error: { ...err, message: sanitizedMsg } })
       const isBudgetExceeded = err instanceof ContextBudgetExceededError || err.code === 'CONTEXT_BUDGET_EXCEEDED'
-      const isValidationError = err instanceof ResumeValidationError || err.code === 'NOT_A_RESUME' || err.code === 'SCANNED_OR_EMPTY_FILE'
+      const isValidationError = err instanceof ResumeValidationError || err.code === 'NOT_A_RESUME' || ['SCANNED_OR_EMPTY_FILE', 'OLD_DOC_FORMAT', 'NOT_A_DOCUMENT'].includes(err.code)
       const statusClassification = isValidationError ? err.code : (isBudgetExceeded ? 'CONTEXT_BUDGET_EXCEEDED' : 'PROVIDER_ERROR')
 
       return {

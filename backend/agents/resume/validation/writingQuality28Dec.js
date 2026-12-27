@@ -27,11 +27,15 @@ const numbersIn = (s) => new Set((String(s || '').match(/\$?[\d][\d,.]*%?\+?/g) 
 
 // Dictionary-first grammar repairs from saved output. Order matters.
 const GRAMMAR_FIXES = [
-  [/\banalytics modeled\b/gi, 'analytics model'],
   [/\bforecasts accuracy\b/gi, 'forecast accuracy'],
   [/\btesting, error tracking and logged\b/gi, 'testing, error tracking and logging'],
-  [/\bdata modeled\b/gi, 'data model'],
-  [/\breport modeled\b/gi, 'report model'],
+  // "modeled" -> "model" ONLY in noun position (chief-critic fix
+  // 28 Dec): determiner before it, or a gerund/noun tail after it
+  // ("centralized analytics modeled linking SCM" -> model linking).
+  // Verb use stays a verb: "Data modeled in Snowflake cut query
+  // time" must NOT become "data model in Snowflake".
+  [/\b(a|an|the|centralized|centralised|unified|shared)\s+(analytics|data|report)\s+modeled\b/gi, '$1 $2 model'],
+  [/\b(analytics|data|report)\s+modeled(?=\s+(?:linking|covering|supporting|for\s+(?:the|a|an)\b))/gi, '$1 model'],
   [/\bMySQL-style indexing\b/gi, 'indexing'],
   [/\bused AWS\b(?![^.]*\b(?:EC2|S3|Lambda|deployed|hosted)\b)/gi, ''],
 ]
@@ -87,12 +91,17 @@ export function repairWritingGrammar(text = '', expected = 'past') {
     out = PRESENT_OPENERS[key] + out.slice(opener.length)
   }
   // Weak openers: same ownership, stronger verb (never led/owned).
+  // Chief-critic fix 28 Dec: "Worked on" -> "Delivered" and
+  // "Responsible for" -> "Owned delivery of" were ownership upgrades
+  // the candidate never claimed — removed. Those openers stay as
+  // written; only same-ownership swaps remain.
   out = out.replace(/^Assisted\b/, 'Supported')
     .replace(/^Helped\b/, 'Supported')
     .replace(/^Participated in\b/, 'Contributed to')
-    .replace(/^Worked on\b/, 'Delivered')
-    .replace(/^Responsible for\b/, 'Owned delivery of')
-  return clean(out.replace(/\s+([,.;])/g, '$1').replace(/,\s*,/g, ','))
+  out = clean(out.replace(/\s+([,.;])/g, '$1').replace(/,\s*,/g, ','))
+  // A complete bullet that merely starts lowercase gets its capital
+  // back instead of being treated as a fragment (chief-critic fix).
+  return out.replace(/^[a-z]/, (c) => c.toUpperCase())
 }
 
 // Fabricated event/clause markers: drop only when absent from original.
@@ -137,36 +146,82 @@ export function restoreProvenToolSwap(text = '', original = '') {
   return out
 }
 
+// Chief-critic fix 28 Dec: a declared metric counts as woven only
+// when BOTH its number (with unit) AND its context words are in the
+// text. Number alone was a false match: bullet "Cut report time by
+// 40%" does not contain declared "40% churn reduction".
+const METRIC_STOPWORDS = new Set(['by', 'per', 'in', 'of', 'the', 'and', 'with',
+  'from', 'to', 'about', 'over', 'under', 'across', 'for', 'a', 'an', 'on', 'at'])
+const stemWord = (w) => w.toLowerCase()
+  .replace(/(tion|sion)$/, '').replace(/(ing|edly|ed|es|s)$/, '')
+const contextWords = (metric) => [...new Set(clean(metric).toLowerCase()
+  .replace(/[^a-z\s-]/g, ' ').split(/[\s-]+/)
+  .filter((w) => w.length >= 3 && !METRIC_STOPWORDS.has(w)).map(stemWord))]
 const metricInText = (metric, text) => {
-  const nums = [...numbersIn(metric)]
-  if (!nums.length) return clean(text).toLowerCase().includes(clean(metric).toLowerCase())
-  const tNums = numbersIn(text)
-  return nums.every((n) => tNums.has(n))
+  const m = clean(metric)
+  const t = clean(text)
+  if (!m) return true
+  if (t.toLowerCase().includes(m.toLowerCase())) return true
+  const nums = [...numbersIn(m)]
+  if (!nums.length) return false
+  const tNums = numbersIn(t)
+  if (!nums.every((n) => tNums.has(n))) return false
+  // Unit must match too: "40%" is not woven by a bare "40", and a
+  // "3x" multiplier is not woven by a bare "3".
+  for (const n of nums) {
+    const esc = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    if (new RegExp(`${esc}\\s*%`).test(m) &&
+        !new RegExp(`${esc}\\s*(?:%|percent\\b)`, 'i').test(t)) return false
+    if (new RegExp(`${esc}\\s*x\\b`, 'i').test(m) &&
+        !new RegExp(`${esc}\\s*(?:x\\b|times\\b)`, 'i').test(t)) return false
+    if (new RegExp(`\\$\\s*${esc}`).test(m) &&
+        !new RegExp(`\\$\\s*${esc}`).test(t)) return false
+  }
+  const ctx = contextWords(m)
+  if (!ctx.length) return true
+  const tWords = new Set(t.toLowerCase().replace(/[^a-z\s-]/g, ' ')
+    .split(/[\s-]+/).filter(Boolean).map(stemWord))
+  const hits = ctx.filter((w) => tWords.has(w)).length
+  // One context word: it must be there. Two or more: a majority must
+  // be there, so "40% churn reduction" is not satisfied by "churn"
+  // alone next to an unrelated 40%.
+  return ctx.length === 1 ? hits === 1 : hits > ctx.length / 2
 }
+// Verb attachment ONLY where the metric shape clearly fits the verb
+// (chief-critic fix: the old default "reaching <anything>" produced
+// "reaching 3x faster queries, reaching 2 senior analysts"). Every
+// other shape uses the neutral "with <metric>" appositive, which is
+// grammatical for multipliers, people counts, durations and money.
 function metricAttachment(metric) {
   const m = clean(metric)
   const lower = m.toLowerCase()
-  if (/chunks?|documents?|records?|rows?/.test(lower)) return `covering ${m}`
-  if (/checks?|tests?|validations?/.test(lower)) return `backed by ${m}`
-  if (/views?|dashboards?|reports?/.test(lower)) return `surfacing ${m}`
-  if (/users?|stakeholders?|clients?|teams?/.test(lower)) return `reaching ${m}`
-  if (/%/.test(m) && /(reduction|improvement|increase|decrease|accuracy|boost|lift)/.test(lower)) return `achieving ${/^[aeiou]/i.test(m) ? 'an' : 'a'} ${m}`
-  if (/%/.test(m)) return `improving results by ${m}`
-  if (/\$/.test(m)) return `delivering ${m}`
-  if (/hours?|days?|weeks?/.test(lower)) return `saving ${m}`
-  return `reaching ${m}`
+  const count = /^[\d][\d,.]*\+?\s/.test(m)
+  if (count && /\b(chunks?|documents?|records?|rows?)\b/.test(lower)) return `covering ${m}`
+  if (count && /\b(checks?|tests?|validations?)\b/.test(lower)) return `backed by ${m}`
+  if (count && /\b(views?|dashboards?|reports?)\b/.test(lower)) return `surfacing ${m}`
+  if (count && /\b(users?|stakeholders?|clients?|teams?)\b/.test(lower)) return `reaching ${m}`
+  if (/%/.test(m) && /\b(reduction|improvement|increase|decrease|accuracy|boost|lift)\b/.test(lower)) return `achieving ${/^[aeiou]/i.test(m) ? 'an' : 'a'} ${m}`
+  if (/\$/.test(m) && /\b(savings?|revenue|cost|sales)\b/.test(lower)) return `delivering ${m}`
+  return `with ${m}`
 }
+const joinList = (items) => items.length <= 2
+  ? items.join(' and ')
+  : `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`
 /** Declared suggested metric MUST be in the bullet text (USP). */
 export function weaveDeclaredMetrics(bullet = {}) {
   let text = clean(bullet.rewritten || bullet.rewrittenText || bullet.text || '')
-  const woven = []
-  for (const metric of bullet.addedMetrics || []) {
-    if (!/\d/.test(String(metric)) || metricInText(metric, text)) continue
-    const base = text.replace(/[.;\s]+$/, '')
-    text = `${base}, ${metricAttachment(metric)}.`
-    woven.push(metric)
-  }
-  return { text, woven }
+  const missing = (bullet.addedMetrics || [])
+    .filter((metric) => /\d/.test(String(metric)) && !metricInText(metric, text))
+  if (!missing.length || !text) return { text, woven: [] }
+  const base = text.replace(/[.;\s]+$/, '')
+  // One clause for all missing metrics — never a repeated participle
+  // chain. A single clear-fit metric keeps its verb attachment;
+  // anything else (or several at once) rides one "with ..." clause.
+  const clause = missing.length === 1
+    ? metricAttachment(missing[0])
+    : `with ${joinList(missing.map((m) => clean(m)))}`
+  text = `${base}, ${clause}.`
+  return { text, woven: missing }
 }
 
 export function isMechanicalRewrite(original = '', rewritten = '') {
@@ -178,10 +233,25 @@ export function isMechanicalRewrite(original = '', rewritten = '') {
   return overlap / Math.max(a.size, b.size) > 0.85
 }
 
+// Chief-critic fix 28 Dec: a short COMPLETE bullet is not a fragment
+// ("Led team of 5." was being replaced by the original, losing the
+// rewrite and its metric), and a lowercase opener with a verb is a
+// complete bullet missing a capital, not an orphan tail. Fragment =
+// no verb at all (orphan noun tail like "supplier OTIF metrics in
+// Tableau for the procurement team.") or under 3 words.
+const VERB_WORDS = new Set(['led', 'built', 'cut', 'drove', 'ran', 'made',
+  'wrote', 'took', 'gave', 'grew', 'won', 'set', 'kept', 'brought',
+  'taught', 'sold', 'sent', 'held', 'found', 'left', 'met', 'paid'])
+const hasVerb = (words) => words.some((w) => {
+  const lw = w.toLowerCase().replace(/[^a-z]/g, '')
+  return VERB_WORDS.has(lw) || /(ed|ing)$/.test(lw) && lw.length > 4
+})
 const isFragment = (text) => {
   const t = clean(text)
+  if (!t) return true
   const words = t.split(/\s+/).filter(Boolean)
-  return words.length < 5 || /^[a-z]/.test(t)
+  if (words.length < 3) return true
+  return !hasVerb(words)
 }
 
 /** Full bullet lane. Pointer count invariant: never drops a bullet. */
@@ -235,14 +305,35 @@ export function ensureSummaryResultMetric(summary = '', originalBullets = [], or
     .filter((t) => /\$[\d]|\d+(?:\.\d+)?%/.test(t))
     .sort((a, b) => (/\$/.test(b) - /\$/.test(a)))
   if (!candidates.length) return { summary: input, changed: false, issue: 'no_original_metric' }
-  // Clause carrying the metric, capped, candidate's own words only.
-  let clause = candidates[0].split(/[;]/)[0].trim()
-  const metricAt = clause.search(/\$[\d]|\d+(?:\.\d+)?%/)
-  const tail = clause.slice(metricAt).match(/^[^,.;]*/)?.[0] || ''
-  clause = clean(`${clause.slice(0, metricAt)}${tail}`)
-  const words = clause.split(/\s+/)
-  if (words.length > 14) clause = words.slice(0, 14).join(' ')
-  clause = clause.replace(/^[a-z]/, (c) => c.toUpperCase()).replace(/[.\s]+$/, '')
+  // Clause carrying the metric, candidate's own words only, NEVER cut
+  // mid-sentence (chief-critic fix 28 Dec: the old 14-word cap could
+  // end a summary "...during the 2025."). Prefer a complete segment
+  // that fits; if no segment fits, use the full clause uncut — a long
+  // complete sentence beats a short broken one.
+  const DANGLING_END = /\b(during|in|by|to|for|with|and|the|a|an|of|on|at|from)$/i
+  const tidyClause = (s) => {
+    let c = clean(s).replace(/[.\s]+$/, '')
+    c = c.replace(/\bduring the \d{4}$/i, '').trim()
+    while (DANGLING_END.test(c)) c = c.replace(/\s+\S+$/, '').trim()
+    return c.replace(/^[a-z]/, (ch) => ch.toUpperCase())
+  }
+  let clause = ''
+  for (const cand of candidates) {
+    const segments = cand.split(/[;]/).flatMap((seg) => {
+      const trimmed = seg.trim()
+      const commaParts = trimmed.split(/,/).map((p) => p.trim()).filter(Boolean)
+      return [trimmed, ...commaParts]
+    }).filter((seg) => /\$[\d]|\d+(?:\.\d+)?%/.test(seg))
+    const fitting = segments
+      .map(tidyClause)
+      .filter((seg) => {
+        const n = seg.split(/\s+/).filter(Boolean).length
+        return n >= 3 && n <= 16 && !DANGLING_END.test(seg)
+      })
+      .sort((a, b) => b.split(/\s+/).length - a.split(/\s+/).length)
+    if (fitting.length) { clause = fitting[0]; break }
+  }
+  if (!clause) clause = tidyClause(candidates[0].split(/[;]/)[0])
   if (!clause || input.toLowerCase().includes(clause.toLowerCase().slice(0, 24))) {
     return { summary: input, changed: false }
   }
@@ -259,4 +350,4 @@ export function stripCertificationBold(certs = []) {
         title: c?.title ? String(c.title).replace(/\*\*/g, '') : c?.title })
 }
 
-export const WRITING_RULE_28DEC = `21. Writing quality (28 Dec, saved-output faults): NO mechanical rewrite — a tense-only edit of the original is a failed bullet. Every bullet must change structure or proof: result/scope first, named tool/system, audience/scale, and where code selected it the suggested metric/baseline. Never add a fabricated clause or event the original does not claim (no invented drop-off step, returning-user concentration, security-testing tail, or senseless tool weave like REST APIs/Azure DevOps where the original tool was Azure Data Factory — original tools stay exact). Grammar: one tense per role in EVERY verb including secondary verbs ("Cut ...; delivered", never "Cut ...; deliver" or "Improved ... and reducing"); noun phrases stay nouns ("analytics model", "forecast accuracy"). Summary must carry one real result metric from the bullets and must never be the original summary copied or merely trimmed. Declared addedMetrics must appear word-for-word inside the rewritten text — declaration without text is a failed bullet.`
+export const WRITING_RULE_28DEC = `21. Writing quality (28 Dec, saved-output faults): NO mechanical rewrite — a tense-only edit of the original is a failed bullet. Every bullet must change structure or proof: result/scope first, named tool/system, audience/scale, and where code selected it the suggested metric/baseline. Never add a fabricated clause or event the original does not claim (no invented drop-off step, returning-user concentration, security-testing tail, or senseless tool weave like REST APIs/Azure DevOps where the original tool was Azure Data Factory — original tools stay exact). Grammar: one tense per role in EVERY verb including secondary verbs ("Cut ...; delivered", never "Cut ...; deliver" or "Improved ... and reducing"); noun phrases stay nouns ("analytics model", "forecast accuracy"). Summary must carry one real result metric from the bullets and must never be the original summary copied or merely trimmed. Declared addedMetrics must appear word-for-word inside the rewritten text — declaration without text is a failed bullet. Never upgrade ownership: "Worked on" stays worked-on level and "Responsible for" stays responsibility level — never rewrite them as delivered/owned/led unless the original already claims that ownership.`

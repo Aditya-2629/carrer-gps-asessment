@@ -579,8 +579,13 @@ export const saveAnswers = async (req, res) => {
       linkedin_agent: user.linkedin_agent || user.linkedinAgent || null,
     })
   } catch (error) {
+    // 28 Dec Team D: catch-all 503 retryable + simple message; raw error
+    // candidate ko kabhi nahi, validation 400 upar alag return hote hain.
     console.error('Error in saveAnswers controller:', error)
-    return res.status(400).json({ message: error.message || 'Internal server error.' })
+    return res.status(503).json({
+      success: false, code: 'SAVE_ANSWERS_RETRY', retryable: true,
+      message: 'We could not save your answers just now. Please wait a moment and try again.',
+    })
   }
   })
 }

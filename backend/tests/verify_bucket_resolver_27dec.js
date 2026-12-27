@@ -117,8 +117,11 @@ check('config target 100 + extra 10 = request 110',
   JD_PIPELINE_CONFIG.scrapeTarget === 100 && JD_PIPELINE_CONFIG.scrapeExtra === 10 && JD_PIPELINE_CONFIG.scrapeRequestCount === 110)
 check('harvest input maxItems 110 (75 cap gaya)',
   buildHarvestActorInput({ role: 'Backend Engineer', maxItems: 110 }).maxItems === 110)
-check('bebity input rows/maxJobs 110',
-  (() => { const i = buildApifyJdScraperInput('Backend Engineer', { rows: 110, maxJobs: 110 }); return i.rows === 110 && i.maxJobs === 110 })())
+// TeamF 28 Dec: rows per title x location hai, total cap ~110 rakha jata
+// hai (110 x titles x locations charge-risk band), saveOnlyUniqueItems ON.
+check('bebity input total cap ~110 + saveOnlyUniqueItems ON',
+  (() => { const i = buildApifyJdScraperInput('Backend Engineer', { rows: 110, maxJobs: 110, locations: ['United States'] })
+    return i.titles.length * i.locations.length * i.rows <= 112 && i.rows === i.maxJobs && i.saveOnlyUniqueItems === true })())
 check('plan scrapeRequestCount 110', planBucketFill({ mode: 'user_facing' }).scrapeRequestCount === 110)
 {
   const jd = (i) => ({ title: `Backend Engineer ${i}`, company: `Co${i}`, url: `https://x/${i}`, description: 'x'.repeat(200) })

@@ -36,6 +36,7 @@ import { runQualityLanes, structuredResumeFromFinalBullets,
 import { measureSummaryCoverage } from './summaryCritic27Dec.js'
 import { applySkillsWallFix } from './skillsWallCritic27Dec.js'
 import { applyWritingQualityToBullets, ensureSummaryResultMetric, stripCertificationBold, WRITING_RULE_28DEC } from '../validation/writingQuality28Dec.js'
+import { formatCodeErrorReasons, formatShipGateReasons } from '../../../utils/qualityGateLog.js'
 
 // Suggested metrics are verified by Aditya with the candidate on the call
 // (admin panel flow) — there is no candidate-facing confirmation screen.
@@ -2403,7 +2404,9 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         || qualityLanes?.gatePass === false
         || (qualityLanes?.reader?.flag && qualityLanes.reader.flag !== 'none'),
     }
-    console.log(`[FullResumeRewrite] qualityGate codeErrors=${checks.errors.length} reviews=${checks.reviews.length} critic=${finalCriticStatus} (llm=${critic.status})${critic.degraded ? ` (${critic.reason})` : ''} adminFlags=${adminFlags.length} triage=${adminTriage.priority}/${adminTriage.score}`)
+    console.log(`[FullResumeRewrite] qualityGate codeErrors=${checks.errors.length} reviews=${checks.reviews.length} critic=${finalCriticStatus} (llm=${critic.status})${critic.degraded ? ` (${critic.reason})` : ''} adminFlags=${adminFlags.length} triage=${adminTriage.priority}/${adminTriage.score} shipGateBlocked=${Boolean(qualityGate.shipGate?.blocked)} shipGateReasons=${formatShipGateReasons(qualityGate.shipGate)}`)
+    if (checks.errors.length) console.warn(`[FullResumeRewrite] qualityGate codeErrorReasons (${checks.errors.length}): ${formatCodeErrorReasons(checks.errors)}`)
+    if (checks.reviews.length) console.log(`[FullResumeRewrite] qualityGate codeReviewReasons (${checks.reviews.length}): ${formatCodeErrorReasons(checks.reviews)}`)
     // RERATE2 headline empty 100/100: a canonical headline often does not exist
     // at all. Alekya rule: headline = target title + bullet-PROVEN tools
     // only (a claimed-but-unproven wall skill is not in the headline).

@@ -744,7 +744,11 @@ export async function runDetachedBackgroundScrape(bucketKey) {
 
     if (validBackgroundJds.length >= 15) {
       console.log(`[MarketJdJobs] Analyzing ${validBackgroundJds.length} background JDs dynamically via Gemini Flash...`)
-      const bgAnalysis = await analyzeJdBatchWithGemini(roleName, validBackgroundJds, { preferFreeModels: true })
+      // TeamF 28 Dec: free primary, paid sirf saare free fail par.
+      const bgAnalysis = await analyzeJdBatchWithGemini(roleName, validBackgroundJds, {
+        preferFreeModels: true,
+        allowPaidFallback: JD_PIPELINE_CONFIG.paidFallbackEnabled === true,
+      })
       const nextVersion = await saveUpgradedMarketVersion(bucketKey, validBackgroundJds, bgAnalysis, {
         source: 'apify_background_worker',
         actorId: 'bebity/linkedin-jobs-scraper',
