@@ -15,7 +15,7 @@ import User from '../models/User.js'
 import AgentRun from '../models/AgentRun.js'
 import ReportJob from '../models/ReportJob.js'
 import LlmCallLog from '../models/LlmCallLog.js'
-import AppSettings, { getGlobalSettings, DEFAULT_MESSAGE_TEMPLATES, normalizeSocialLinksConfig } from '../models/AppSettings.js'
+import AppSettings, { getGlobalSettings, invalidateGlobalSettingsCache, DEFAULT_MESSAGE_TEMPLATES, normalizeSocialLinksConfig } from '../models/AppSettings.js'
 import { buildCandidateResumeDocx } from '../services/docxResumeService.js'
 import { isR2Configured, uploadToR2 } from '../services/r2StorageService.js'
 import { sendResendEmail, sendCandidateUnlockedEmail, resolvePublicFrontendUrl } from '../utils/adminEmails.js'
@@ -1324,6 +1324,7 @@ export async function updateAppSettings(req, res) {
       doc.markModified('messageTemplates')
     }
     const saved = await doc.save()
+    invalidateGlobalSettingsCache()
     const updated = saved.toObject()
     const fx = await getEffectiveUsdToInrRate()
 

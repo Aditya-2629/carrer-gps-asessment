@@ -41,7 +41,8 @@ export function gzipJson(req, res, next) {
       const gz = zlib.gzipSync(text, { level: 6 })
       res.setHeader('Content-Type', 'application/json; charset=utf-8')
       res.setHeader('Content-Encoding', 'gzip')
-      res.setHeader('Vary', 'Accept-Encoding')
+      const vary = res.getHeader('Vary')
+      res.setHeader('Vary', vary ? `${vary}, Accept-Encoding` : 'Accept-Encoding')
       res.removeHeader('Content-Length')
       return res.end(gz)
     } catch {

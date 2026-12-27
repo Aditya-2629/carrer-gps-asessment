@@ -335,9 +335,17 @@ app.post('/api/webhooks/booking', async (req, res) => {
 // mauka mile); baaki dikkat par 200 + status DIKKAT (LLM key ki wajah
 // se restart-loop na bane). Dikkat transition error tracking mein
 // record hota hai, theek hone par khud resolve.
+// PERF: health har baar DB ping (~330ms doori) karta tha; 10s cache.
+let _healthCache = { at: 0, report: null }
 app.get('/health', async (req, res) => {
   try {
-    const report = await collectHealthReport()
+    let report
+    if (_healthCache.report && Date.now() - _healthCache.at < 10 * 1000) {
+      report = _healthCache.report
+    } else {
+      report = await collectHealthReport()
+      _healthCache = { at: Date.now(), report }
+    }
     void healthTransitionRecorder.observe(report)
     const httpStatus = report.checks.database.status === 'ok' ? 200 : 503
     return res.status(httpStatus).json({

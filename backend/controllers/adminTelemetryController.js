@@ -245,6 +245,8 @@ export async function getFallbackAndErrorAnalytics(req, res) {
  */
 export async function getLlmCallsAndQuotas(req, res) {
   try {
+    const cached = adminCacheGet('llm-quotas')
+    if (cached) return res.status(200).json(cached)
     const [logs, runs, fx] = await Promise.all([
       LlmCallLog.find({}).sort({ createdAt: -1 }).limit(60).lean(),
       AgentRun.find({}).sort({ createdAt: -1 }).limit(60).lean(),
@@ -416,7 +418,7 @@ export async function getLlmCallsAndQuotas(req, res) {
       ? Number((aggCandidateUsd / candidateCountAgg.length).toFixed(5))
       : 0
 
-    return res.status(200).json({
+    return res.status(200).json(adminCacheSet('llm-quotas', {
       success: true,
       summary: {
         totalCallsLogged: detailedCalls.length,
@@ -477,7 +479,7 @@ export async function getLlmCallsAndQuotas(req, res) {
           percentageUsed: 28,
         },
       },
-    })
+    }))
   } catch (err) {
     console.error('[AdminTelemetryController] getLlmCallsAndQuotas error:', err)
     return res.status(500).json({ success: false, message: err.message })
@@ -1194,6 +1196,8 @@ export async function cleanupStaleSessions(_req, res) {
  */
 export async function getAttributionAnalytics(_req, res) {
   try {
+    const cached = adminCacheGet('attribution')
+    if (cached) return res.status(200).json(cached)
     const [visitAgg, userAgg] = await Promise.all([
       VisitorSession.aggregate([
         {
@@ -1282,10 +1286,10 @@ export async function getAttributionAnalytics(_req, res) {
       }))
       .sort((a, b) => b.submissions - a.submissions || b.visits - a.visits)
 
-    return res.status(200).json({
+    return res.status(200).json(adminCacheSet('attribution', {
       success: true,
       attribution,
-    })
+    }))
   } catch (err) {
     console.error('[AdminTelemetry] getAttributionAnalytics error:', err)
     return res.status(500).json({ success: false, message: 'Failed to retrieve attribution analytics.' })
@@ -1299,6 +1303,9 @@ export async function getAttributionAnalytics(_req, res) {
 export async function getSkillGapHeatmap(req, res) {
   try {
     const targetRole = String(req.query?.targetRole || '').trim()
+    const cacheKey = `skill-gaps:${targetRole || 'ALL'}`
+    const cached = adminCacheGet(cacheKey)
+    if (cached) return res.status(200).json(cached)
     const query = { aiReport: { $ne: null } }
     if (targetRole && targetRole !== 'ALL') {
       const escaped = targetRole.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -1310,8 +1317,21 @@ export async function getSkillGapHeatmap(req, res) {
       ]
     }
 
+    // PERF: poora resume_agent (bhaari) ki jagah sirf missing-skill lists
     const users = await User.find(query)
-      .select('aiReport.resume_agent aiReport.missing_skills aiReport.missingSkills')
+      .select([
+        'aiReport.resume_agent.keywordAlignment.missingFromResume',
+        'aiReport.resume_agent.keywordAlignment.missingMarketSkillsRanked',
+        'aiReport.resume_agent.keywordAlignment.criticalMissing',
+        'aiReport.resume_agent.keywordAlignment.missingKeywords',
+        'aiReport.resume_agent.keywordAlignment.missingSkills',
+        'aiReport.resume_agent.missingFromResume',
+        'aiReport.resume_agent.missingMarketSkillsRanked',
+        'aiReport.resume_agent.criticalMissing',
+        'aiReport.resume_agent.missingKeywords',
+        'aiReport.resume_agent.dashboard.missingKeywords',
+        'aiReport.missing_skills', 'aiReport.missingSkills',
+      ].join(' '))
       .lean()
 
     const counts = new Map()
@@ -1356,12 +1376,12 @@ export async function getSkillGapHeatmap(req, res) {
       .sort((a, b) => b.count - a.count)
       .slice(0, 15)
 
-    return res.status(200).json({
+    return res.status(200).json(adminCacheSet(cacheKey, {
       success: true,
       totalCandidates,
       targetRole: targetRole || 'ALL',
       skills,
-    })
+    }))
   } catch (err) {
     console.error('[AdminTelemetry] getSkillGapHeatmap error:', err)
     return res.status(500).json({ success: false, message: 'Failed to retrieve skill gap heatmap.' })
