@@ -13,13 +13,17 @@ export const VISA_OPTIONS = [
 
 // Applications: a range band + 'Not sure' instead of an exact number.
 // If a band is picked, the numeric midpoint goes only with the estimate flag.
+// Ranges set by Aditya (27 Dec 2026): 0, then directly 100–200 up to
+// more than 2000. Midpoint is only an estimate for funnel maths/phase;
+// the band id rides along so diagnosis quotes the range, not a count.
 export const APPLICATION_BANDS = [
   { id: '0', label: '0 — I have not started applying yet', midpoint: 0 },
-  { id: '1-50', label: '1–50', midpoint: 25 },
-  { id: '51-150', label: '51–150', midpoint: 100 },
-  { id: '151-300', label: '151–300', midpoint: 225 },
-  { id: '301-600', label: '301–600', midpoint: 450 },
-  { id: '600+', label: 'More than 600', midpoint: 750 },
+  { id: '100-200', label: '100–200', midpoint: 150 },
+  { id: '200-500', label: '200–500', midpoint: 350 },
+  { id: '500-800', label: '500–800', midpoint: 650 },
+  { id: '800-1300', label: '800–1300', midpoint: 1050 },
+  { id: '1300-2000', label: '1300–2000', midpoint: 1650 },
+  { id: '2000+', label: 'More than 2000', midpoint: 2500 },
   { id: 'not_sure', label: 'I do not remember exactly / Not sure', midpoint: null },
 ]
 

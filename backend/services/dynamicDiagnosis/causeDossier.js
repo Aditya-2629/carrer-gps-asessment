@@ -153,10 +153,18 @@ export function parseBand(v) {
   const raw = typeof v === 'object' ? (v.raw ?? v.value ?? v.rawAnswer ?? v.selected) : v
   if (raw == null || typeof raw === 'number') return null
   const range = String(raw).match(/(\d+)\s*[–—-]\s*(\d+)/)
-  if (!range) return null
-  const min = Number(range[1]), max = Number(range[2])
-  if (!(max > min)) return null
-  return { min, max, label: `${min}–${max}` }
+  if (range) {
+    const min = Number(range[1]), max = Number(range[2])
+    if (!(max > min)) return null
+    return { min, max, label: `${min}–${max}` }
+  }
+  // Open-ended band id, e.g. "2000+" (more than 2000 applications).
+  const open = String(raw).trim().match(/^(\d+)\s*\+$/)
+  if (open) {
+    const min = Number(open[1])
+    return { min, max: null, label: `more than ${min}` }
+  }
+  return null
 }
 
 function stringList(v, max = 20, redactFn = null) {
@@ -318,7 +326,10 @@ export function buildCauseDossier(input = {}) {
   // null above; the range rides alongside so diagnosis quotes "151–300".
   funnel.bands = {}
   const bandSources = {
-    applications90d: funnelStages?.applications90d ?? f90.applications90d ?? answers?.applications90d,
+    // Frontend sends the band id separately (applications90dBand) with a
+    // midpoint estimate in applications90d; the id is the range truth.
+    applications90d: answers?.applications90dBand ?? f90.applications90dBand
+      ?? funnelStages?.applications90d ?? f90.applications90d ?? answers?.applications90d,
     recruiterScreens90d: funnelStages?.recruiterScreens ?? answers?.recruiterScreens ?? f90.recruiterScreens,
     technicalRounds90d: funnelStages?.technicalRounds ?? answers?.technicalRounds ?? f90.technicalRounds,
     finalRounds90d: funnelStages?.finalRounds ?? answers?.finalRounds ?? f90.finalRounds,

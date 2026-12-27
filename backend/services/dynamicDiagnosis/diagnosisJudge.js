@@ -395,7 +395,8 @@ export function judgeDiagnosis({ diagnosis, dossier, playbookReference = [], ban
   if (appBand) {
     // Quoting a band bound (or midpoint, already caught as invented
     // number) as an exact application count is invented precision.
-    const exactBandClaim = new RegExp(`\\b(${appBand.min}|${appBand.max})\\s+applications\\b`, 'i')
+    const bounds = [appBand.min, appBand.max].filter((n) => n != null).join('|')
+    const exactBandClaim = new RegExp(`\\b(${bounds})\\s+applications\\b`, 'i')
     if (exactBandClaim.test(text) && !text.includes(appBand.label)) {
       flags.push(`Applications were reported as a band (${appBand.label}), not an exact count. Quote the band, never a single exact number.`)
     }

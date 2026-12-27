@@ -137,7 +137,7 @@ export const EASY_COPY = {
       id: "funnel90d", title: "Your last 90 days, in numbers",
       helper: "For each row, pick a number close to the truth. A rough guess is fine. If you do not know, tap 'I do not know'. Do not worry if a number is 0.",
       rows: [
-        { label: "Jobs you applied to", helper: "All jobs you applied to in the last 90 days.", options: ["0", "1 to 50", "51 to 150", "151 to 300", "301 to 600", "More than 600", "I do not know"] },
+        { label: "Jobs you applied to", helper: "All jobs you applied to in the last 90 days.", options: ["0", "100 to 200", "200 to 500", "500 to 800", "800 to 1300", "1300 to 2000", "More than 2000", "I do not know"] },
         { label: "First calls with a recruiter", helper: "Short first calls. The recruiter checks if you fit the job.", options: ["0", "1 to 5", "6 to 15", "16 to 25", "26 to 40", "More than 40", "I do not know"] },
         { label: "Online tests with no person", helper: "A test link comes by email. No person talks to you. Example: HackerRank.", options: ["0", "1 to 2", "3 to 5", "6 to 10", "11 to 20", "More than 20", "I do not know"] },
         { label: "Recorded video answers with no person", helper: "You record answers on camera. No person talks to you. Example: HireVue.", options: ["0", "1 to 2", "3 to 5", "6 to 10", "11 to 15", "More than 15", "I do not know"] },
