@@ -9,7 +9,6 @@
 import { aiGateway, llmGateway } from '../../../ai/gateway/llmGateway.js'
 import { PRECISION } from '../../../ai/promptPrecision.js'
 import { isConcreteTechSkill, BANNED_CROSS_DOMAIN_JUNK, sanitizeSkillToken } from './dynamicSkillExtractor.js'
-import { classifySkillsWithJev } from './jevDecisionClassifier.js'
 import {
   extractSkillsFromJd,
   extractResponsibilitiesFromJd,
@@ -1057,12 +1056,8 @@ ${formattedJobs}`
     throw firstFreeError
   }
 
-  // Step 1.5: Jev System One Decision Filter
-  const allExtractedCandidates = Array.from(new Set(
-    analyzedJobs.flatMap((j) => j.skills || [])
-  ))
-  const { validSkills: jevApprovedSkills } = await classifySkillsWithJev(allExtractedCandidates, role)
-  const jevApprovedSet = new Set(jevApprovedSkills.map((s) => s.toLowerCase()))
+  // Jev decision filter removed (Aditya, 27 Dec 2026): JD analysis stays
+  // free-model + deterministic guards only, no paid decision/fallback lane.
 
   // Step 2: Deterministic Mathematical Aggregation (100% Accurate Counting)
   const skillOccurrences = new Map()
@@ -1076,7 +1071,7 @@ ${formattedJobs}`
     const jobWeight = Number.isFinite(job?.purityWeight) ? job.purityWeight : 1
     const jobSkills = new Set((job.skills || [])
       .map((s) => normalizeCanonicalSkill(s) || s)
-      .filter((s) => s && isConcreteTechSkill(s) && jevApprovedSet.has(s.toLowerCase()))
+      .filter((s) => s && isConcreteTechSkill(s))
     )
     for (const skill of jobSkills) {
       if (!isConcreteTechSkill(skill)) continue
