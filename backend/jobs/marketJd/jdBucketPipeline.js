@@ -25,12 +25,13 @@ export const JD_PIPELINE_CONFIG = {
   thinThreshold: 35,          // fewer than 35 analysed in the bucket = thin, scrape trigger
   backgroundBatchSize: 10,    // batch 10 verified best: skills correct 99.5%, invented 0.2% (batch 5: 97.3%, batch 20: 98.2%)
   analysisBatchSize: 10,      // both lanes batch 10, into the queue as they arrive
-  // Paid fallback DEFAULT OFF (Aditya free-only rule, Point 9 decision
-  // 27 Dec 2026 IST): if the free chain fails, STOP + flag; paid never silently.
-  // It will run only on explicit opt-in: paidFallbackEnabled:true deliberately in config, or env
-  // JD_PAID_FALLBACK_ENABLED=true (only after Aditya's fresh approval).
+  // Paid fallback DEFAULT ON (Aditya decision 27 Dec 2026 IST evening):
+  // free primary always; paid GPT-OSS ONLY after the whole free chain
+  // (all three free models) fails, so the candidate never gets stuck.
+  // "Free ka matlab bilkul free nahi kar dena, candidate ruk jayega."
+  // Kill switch only: JD_PAID_FALLBACK_ENABLED=false/0/no/off.
   paidFallbackModel: process.env.JD_PAID_FALLBACK_MODEL || 'openai/gpt-oss-120b',
-  paidFallbackEnabled: ['1','true','yes','on'].includes(String(process.env.JD_PAID_FALLBACK_ENABLED || '').trim().toLowerCase()),
+  paidFallbackEnabled: !['0','false','no','off'].includes(String(process.env.JD_PAID_FALLBACK_ENABLED ?? 'true').trim().toLowerCase()),
   // Probe (Aditya 26 Dec 2026 23:03-23:08): only in background refresh,
   // first a 20 JD purity check, then the big call. In front of the user (bucket zero,
   // user waiting) NO probe at all — straight to the 100 call; the user's
@@ -174,11 +175,12 @@ export async function runBucketFill({
         } catch (freeErr) {
           freeFailureCount++
           if (!paidFallbackFn || config.paidFallbackEnabled !== true) {
-            // Free fail = stop + flag (free-only rule). Paid never silent.
+            // Only reachable if the kill switch JD_PAID_FALLBACK_ENABLED=false
+            // is set deliberately. Default: paid fallback runs (see config).
             adminFlags.push({ kind: 'jd_free_analysis_failed', severity: 'review', bucketKey,
               reason: freeErr.message,
-              action: 'JD free chain failed; paid fallback is off (free-only rule). The bucket is on analysed-so-far; refresh when the free model returns or take paid approval from Aditya.' })
-            console.warn(`[JdBucketPipeline] FREE FAIL STOP (${bucketKey}): ${freeErr.message}. Paid fallback is off — flag set, batch stopped.`)
+              action: 'JD free chain failed and paid fallback is disabled by env kill switch. The bucket is on analysed-so-far.' })
+            console.warn(`[JdBucketPipeline] FREE FAIL STOP (${bucketKey}): ${freeErr.message}. Paid fallback disabled by env — flag set, batch stopped.`)
             throw freeErr
           }
           // PAID FALLBACK: all of the free chain failed, only then paid. Visible log certain.

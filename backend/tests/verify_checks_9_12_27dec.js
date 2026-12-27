@@ -27,8 +27,8 @@ check('9 ek-shabd skill JD mein na ho to grounded nahi (Server)', !isSkillGround
 check('9 full-stop wala Python. grounded (tod-phod bug fix)', isSkillGroundedInJd('Python', jd).grounded)
 check('9 C# symbol grounded', isSkillGroundedInJd('C#', 'We need a C# developer with .NET experience building APIs for healthcare clients in production systems today.').grounded)
 
-// ── Point 9 paid fallback band ──
-check('9 paidFallbackEnabled default BAND', JD_PIPELINE_CONFIG.paidFallbackEnabled === false)
+// ── Point 9 paid fallback: default ON after whole free chain (Aditya 27 Dec evening) ──
+check('9 paidFallbackEnabled default ON', JD_PIPELINE_CONFIG.paidFallbackEnabled === true)
 {
   let paidCalls = 0
   const fill = await runBucketFill({
@@ -37,20 +37,19 @@ check('9 paidFallbackEnabled default BAND', JD_PIPELINE_CONFIG.paidFallbackEnabl
     analyzeFreeBatch: async () => { throw new Error('free chain 429') },
     analyzePaidFallbackBatch: async (b) => { paidCalls++; return { analysedJobs: b } },
   })
-  check('9 free fail par paid call 0%', paidCalls === 0 && fill.paidFallbackCount === 0)
-  check('9 free fail par flag + analysed-so-far honest', fill.freeFailureCount === 1 && fill.adminFlags[0]?.kind === 'jd_free_analysis_failed' && fill.analysedCount === 0)
+  check('9 free fail par paid fallback chala, candidate ruka nahi', paidCalls === 1 && fill.paidFallbackCount === 1 && fill.analysedCount === 10)
 }
 {
-  // Explicit opt-in (Aditya approval) par hi paid chalega — rollback raasta zinda
+  // Kill switch: explicit off par paid band, flag lagega
   let paidCalls = 0
   const fill = await runBucketFill({
     bucketKey: 'test::3-5',
-    config: { ...JD_PIPELINE_CONFIG, paidFallbackEnabled: true },
+    config: { ...JD_PIPELINE_CONFIG, paidFallbackEnabled: false },
     scrapeStream: async (onItems) => { const items = Array.from({ length: 10 }, (_, i) => ({ title: 'DA', company: `C${i}`, url: `u${i}` })); onItems(items); return items },
     analyzeFreeBatch: async () => { throw new Error('free chain 429') },
     analyzePaidFallbackBatch: async (b) => { paidCalls++; return { analysedJobs: b } },
   })
-  check('9 explicit opt-in par paid fallback chala (1 batch)', paidCalls === 1 && fill.analysedCount === 10)
+  check('9 kill switch off par paid 0% + flag', paidCalls === 0 && fill.paidFallbackCount === 0 && fill.adminFlags[0]?.kind === 'jd_free_analysis_failed')
 }
 {
   const src = fs.readFileSync(new URL('../agents/resume/market/llmJdSkillAnalyzer.js', import.meta.url), 'utf8')
