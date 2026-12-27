@@ -21,6 +21,7 @@ export const EASY_COPY = {
       helper: "We will read your resume. We will check your work, your skills, and your contact details.",
       drop: "Drop your resume here, or tap to choose a file",
       dropSub: "PDF or Word file. Biggest size: 5 MB. A scanned photo of a resume will not work.",
+      badges: ["We check your numbers and compare your resume with 100 real job posts"],
       states: ["Uploading your resume...", "Reading your resume...", "Almost done...", "Done. We read your resume."],
       done: "We read your resume. Check your name and last job on the next screen.",
       errors: {
