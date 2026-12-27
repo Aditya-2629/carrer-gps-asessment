@@ -76,7 +76,7 @@ export function makeCriticTenseFn(llmGenerate = null, { model = QUALITY_MODEL } 
 
 // ---- (c) summary best-of-2 ------------------------------------------
 // Permanent summary-number handling (26 Dec 2026 evening, Aditya:
-// "jugaad nahi"). Root cause of live invented-number:0 on 8/8 versions:
+// "no makeshift fix"). Root cause of live invented-number:0 on 8/8 versions:
 // prompt bullets were labelled [0_7] style keys and the model copied
 // the citation into the summary; the checker then read 0 (and 7) as
 // invented metrics. Fix at every layer, not one regex:
@@ -112,20 +112,20 @@ export function stripSummaryArtifacts(summary) {
 const splitSentences = (s) => s.split(/(?<=[.!?])\s+/).filter(Boolean)
 const wordCount = (s) => s.split(/\s+/).filter(Boolean).length
 
-// Label-leak (live Sanjana 26 Dec 18:29 IST): model ne bullet-label
-// jaisa tukda summary mein ghusa diya — "achieved Healthcare 3:
-// Refined dashboard..." — aur 3 code-years se match hone par
-// invented-number check ne pakda hi nahi, awkward summary ship ho
-// gaya. Ye chhoti galti class hai (Aditya 18:25: chhoti galti par
-// fallback nahi, critic specific change + gate recheck), fact
-// invention nahi: label ka digit koi metric claim nahi hai, isliye
-// woh invented-number mein bhi nahi gina jata (position-aware).
-// Anchor pattern: achieved/delivered/result/highlight type shabd +
-// 0-3 label shabd + bare 1-2 digit + colon + Capitalised clause.
+// Label-leak (live Sanjana 26 Dec 18:29 IST): the model pushed a bullet-label
+// like fragment into the summary — "achieved Healthcare 3:
+// Refined dashboard..." — and when 3 matched the code years, the
+// invented-number check did not catch it at all, and the awkward summary shipped.
+// This is a small-fault class (Aditya 18:25: on a small fault, no
+// fallback; a critic specific change + gate recheck), not fact
+// invention: the label digit is not a metric claim, so
+// it is not counted in invented-number either (position-aware).
+// Anchor pattern: an achieved/delivered/result/highlight type word +
+// 0-3 label words + a bare 1-2 digit + colon + a Capitalised clause.
 // Generic pattern: Title-Case label + bare digit + colon + past/
-// gerund verb. Legit colon bachte hain: percent ("95%:"), noun ke
-// baad number ("3 teams:"), saal ("2023:"), ratio ("3:1"), code
-// ("ICD-10:"), Phase/Version/Step/Level type asal label.
+// gerund verb. Legit colons survive: percent ("95%:"), a number after a noun
+// ("3 teams:"), a year ("2023:"), a ratio ("3:1"), a code
+// ("ICD-10:"), a real Phase/Version/Step/Level type label.
 const LABEL_LEAK_ANCHOR = /\b(?:achieved|delivered|completed|result|outcome|highlight|achievement|bullet|experience|project|role|task)\b(?:\s+(?!(?:achieved|delivered|completed|result|outcome|highlight|achievement|bullet|experience|project|role|task)\b)(?![A-Za-z]+(?:ed|ing)\b)[A-Za-z][\w&/-]*){0,3}?\s+\d{1,2}\s*:\s+(?=[A-Z][a-z]+)/gi
 const LABEL_LEAK_GENERIC = /\b(?!(?:Phase|Version|Step|Part|Level|Tier|Grade|Class|Type|Category)\b)[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2}\s+\d{1,2}\s*:\s+(?=[A-Z][a-z]+(?:ed|ing)\b)/g
 export function findSummaryLabelLeaks(summary) {
@@ -158,14 +158,14 @@ export function scoreSummaryVersion(summary, resume, { claimableYears = null } =
   const bulletValues = new Set(extractNumberValues(bulletCorpus).map((n) => n.value))
   const labelLeaks = findSummaryLabelLeaks(s)
   const inventedNums = [...new Map(extractNumberValues(s)
-    // Label-leak ka digit metric claim nahi hai — woh sirf
-    // label-leak issue hai (chhoti galti), invented fact nahi.
+    // A label-leak digit is not a metric claim — it is only
+    // a label-leak issue (a small fault), not an invented fact.
     .filter((n) => !labelLeaks.some((l) => n.index >= l.index && n.index < l.end))
     .filter((n) => n.value !== years && !bulletValues.has(n.value))
     .map((n) => [n.value, n.raw])).values()]
   // Unified summary system (27 Dec): best-of-2 version must also pass
   // live overview coverage (role/domain + >=2 bullet-proven skills +
-  // >=1 real metric, no tool-list opener, no khaali, 40-60 words).
+  // >=1 real metric, no tool-list opener, no empty phrase, 40-60 words).
   const coverage = measureSummaryCoverage({ summary: s,
     bullets: [...(resume.roles || []), ...(resume.projects || [])]
       .flatMap((x) => x.bullets || []),
@@ -175,8 +175,8 @@ export function scoreSummaryVersion(summary, resume, { claimableYears = null } =
   const coverageIssues = coverage.issues
     .filter((i) => i.slot !== 'words') // words already via rebuild
     .map((i) => `summary-coverage-${i.slot}`)
-  // Suggested metric summary mein nahi: number jo sirf addedMetricMeta
-  // se aaya hai aur original bullet mein nahi tha, woh leak hai.
+  // No suggested metric in the summary: a number that came only from addedMetricMeta
+  // and was not in the original bullet is a leak.
   const originalValues = new Set(extractNumberValues(
     (resume.originalBullets || []).join(' ')).map((n) => n.value))
   const suggestedValues = new Set((resume.addedMetricMeta || [])
@@ -233,20 +233,20 @@ export function repairSummaryVersion(summary, resume, opts = {}) {
 }
 
 // ---- summary result-lead critic fix (Aditya 26 Dec 18:24 IST) -------
-// Chhoti galti par pura summary reject nahi: gate ne pakda hai to
-// chhota specific change karao. Order pakka hai:
-//  (1) code/dictionary certain pehle — fragment first sentence +
-//      result second sentence ho to deterministic merge, koi LLM nahi;
-//  (2) warna critic LLM ko exact instruction: exact current first
-//      sentence, exact result bullet + exact number code-chosen,
-//      sirf first sentence wapas, touch nothing else;
-//  (3) code sirf first sentence replace karta hai, baaki sentences
-//      byte-identical rehti hain, phir pura gate recheck
-//      (scoreSummaryVersion); fail ho to version invalid hi rehta hai
-//      aur pickSummary code summary fallback deta hai. Galti bahar
-//      kabhi nahi jaati. Sirf tab chalta hai jab koi version valid
-//      nahi hai aur kam se kam ek version ka SOLE issue
-//      no-result-lead hai — valid version hai to extra call zero.
+// On a small fault, do not reject the whole summary: if the gate caught it, get
+// a small specific change made. The order is fixed:
+//  (1) code/dictionary certain first — if there is a fragment first sentence +
+//      a result second sentence, a deterministic merge, no LLM;
+//  (2) otherwise an exact instruction to the critic LLM: the exact current first
+//      sentence, the exact result bullet + exact number code-chosen,
+//      only the first sentence back, touch nothing else;
+//  (3) code replaces only the first sentence, the other sentences
+//      stay byte-identical, then a full gate recheck
+//      (scoreSummaryVersion); on fail the version stays invalid
+//      and pickSummary gives the code summary fallback. The fault never goes
+//      out. This runs only when no version is valid
+//      and at least one version's SOLE issue
+//      is no-result-lead — if a valid version exists, zero extra calls.
 export function hasResultLead(sentence) {
   const first = String(sentence || '')
     .replace(/\b\d+\+?\s*(?:years?|yrs?)\b/gi, 'YEARS')
@@ -261,7 +261,7 @@ export function codeResultLeadRepair(summary, resume, opts = {}) {
   const [s1, s2, ...rest] = sentences
   if (hasResultLead(s1) || !hasResultLead(s2)) return null
   if (wordCount(s1) > 10) return null
-  // Fragment patterns code ko pakke pata hain: "Title – 3 years." /
+  // Code knows the fragment patterns for certain: "Title – 3 years." /
   // "Title 3 years." / "Title, 3 years." Merge: "Title with 3 years
   // experience <result sentence decapitalised>".
   const m = s1.match(/^(.+?)[\s,]*[–—-]?\s*(\d+)\+?\s*(?:years?|yrs?)\.?$/i)
@@ -280,9 +280,9 @@ export function codeResultLeadRepair(summary, resume, opts = {}) {
   return { ...scored, repairs: ['code-result-lead-merge'] }
 }
 
-// Code-chosen exact result for the critic: improvement % pehle,
-// scale count dusra, accuracy-type % sabse peeche; current role
-// ko halka bonus. Critic number choose nahi karta, code deta hai.
+// Code-chosen exact result for the critic: improvement % first,
+// scale count second, accuracy-type % last; a light bonus for the current role.
+// The critic does not choose the number; code gives it.
 export function pickSummaryResultBullet(resume) {
   let best = null
   ;(resume.roles || []).forEach((r, ri) => (r.bullets || []).forEach((b, bi) => {
@@ -300,9 +300,9 @@ export function pickSummaryResultBullet(resume) {
   return best
 }
 
-// Chhoti galti = ek sentence ka specific change. Badi/fact galti
+// Small fault = a specific change to one sentence. A big/fact fault
 // (invented number, years overclaim, intern label, broken grammar)
-// yahan NAHI aati — woh fallback/block hi rahegi.
+// does NOT come here — it stays a fallback/block.
 export const SUMMARY_SMALL_ISSUES = ['no-result-lead', 'years-missing']
 export const isSummarySmallIssue = (i) => SUMMARY_SMALL_ISSUES.includes(i)
   || i.startsWith('employer-repeat:') || i.startsWith('unbacked-acronym:')
@@ -333,22 +333,22 @@ export function summaryFixSentenceIndex(version, resume) {
   }
   return 0
 }
-// Code-certain chhoti repairs: employer dusri baar "at/for/with X"
-// phrase mein ho to phrase hatao; unbacked acronym paren/standalone
-// token hatao. Har repair gate recheck se guzarta hai, warna null.
+// Code-certain small repairs: if the employer appears a second time in an "at/for/with X"
+// phrase, remove the phrase; remove an unbacked acronym paren/standalone
+// token. Every repair goes through a gate recheck, otherwise null.
 export function codeSmallSummaryRepair(version, resume, opts = {}) {
   let s = stripSummaryArtifacts(version.summary || '')
   const repairs = []
   for (const issue of version.issues || []) {
     if (issue.startsWith('label-leak:')) {
-      // Code-certain strip sirf tab jab colon ke baad past/gerund
-      // verb ho: "experience achieved Healthcare 3: Refined" ->
-      // "experience refined". Proper noun aaye to code guess nahi
-      // karta, critic specific change karega. Gate recheck pakka.
+      // A code-certain strip only when there is a past/gerund verb after the colon:
+      // "experience achieved Healthcare 3: Refined" ->
+      // "experience refined". If a proper noun comes, code does not guess;
+      // the critic will make the specific change. Gate recheck is certain.
       for (const leak of [...findSummaryLabelLeaks(s)].reverse()) {
         const after = s.slice(leak.end).replace(/^\s+/, '')
-        // Whole token hi verb ho: "UnitedHealth" ka "United" tukda
-        // past-tense samajh ke strip karna wrong-fix hoga.
+        // The whole token must be the verb: stripping the "United" fragment of
+        // "UnitedHealth" as past tense would be a wrong fix.
         const verb = (after.match(/^[A-Z][a-z]+(?=[\s,.;])/) || [])[0]
         if (!verb || !/(?:ed|ing)$/i.test(verb)) continue
         const before = s.slice(0, leak.index)
@@ -385,9 +385,9 @@ export function codeSmallSummaryRepair(version, resume, opts = {}) {
   if (!repairs.length) return null
   const scored = scoreSummaryVersion(s, resume, opts)
   if (scored.valid) return { ...scored, repairs }
-  // Partial: ek chhoti galti code se gayi, dusri critic ke liye bachi
-  // (alag sentence mein). Sirf tab jab issue ghate hon aur koi naya
-  // issue na aaya ho — warna pura reject, fallback hi sahi hai.
+  // Partial: one small fault went by code, the second is left for the critic
+  // (in a different sentence). Only when issues have decreased and no new
+  // issue has come — otherwise a full reject; the fallback is right.
   if (opts.partial && scored.issues.length < (version.issues || []).length
       && scored.issues.every(isSummarySmallIssue))
     return { ...scored, repairs, partial: true }
@@ -415,8 +415,8 @@ export function buildSummaryCriticFixMessages(resume, version, { years = null } 
   ] }
 }
 
-// Apply critic answer: sirf sentence 1 badalta hai, baaki byte-identical,
-// phir pura gate recheck. Kuch bhi off ho to reject — fallback code summary.
+// Apply the critic answer: only sentence 1 changes, the rest byte-identical,
+// then a full gate recheck. If anything is off, reject — fallback code summary.
 export function applySummaryCriticFix(version, parsed, resume, opts = {}) {
   const reject = (reason) => ({ accepted: false, reason })
   if (!parsed || typeof parsed !== 'object' || parsed.unsure)
@@ -448,9 +448,9 @@ export async function runSummaryCriticFix(resume, versions, { llmGenerate = null
     && v.issues.every(isSummarySmallIssue))
   if (!candidates.length)
     return { versions, criticFix: { ...meta, reason: 'no-small-issue-fail-big-or-fact-fallback' } }
-  // (1) code certain pehle, zero call. Saare candidate repair karo
-  // (label-leak dono version mein ho sakta hai) taaki pick natural
-  // version chun sake, pehla repaired majboori na bane.
+  // (1) code certain first, zero calls. Repair all candidates
+  // (a label-leak can be in both versions) so the pick can choose the natural
+  // version, and the first repaired one does not become forced.
   const codeRepaired = new Map()
   for (const c of candidates) {
     const repaired = codeResultLeadRepair(c.summary, resume, { claimableYears: years })
@@ -465,13 +465,13 @@ export async function runSummaryCriticFix(resume, versions, { llmGenerate = null
       method: 'code-repair', accepted: true,
       reason: `code-repair:${[...codeRepaired].map(([k, r]) => `${k}:${r.repairs.join(',')}`).join(';')}` } }
   }
-  // (2) critic specific chhota change, ek hi call, best candidate par.
-  // Sabse zyada headroom wala candidate: replacement sentence ko
-  // word budget ke andar rehna hai (tod-phod: 69w version + 18w
-  // replacement = 82w gate fail; 65w version aaram se fit hota).
-  // Partial code repair pehle: ek issue code-certain gaya to critic
-  // ko sirf bacha hua ek sentence fix karna hai (label-leak +
-  // unbacked-acronym alag sentence mein ho to bhi pass ho).
+  // (2) a critic specific small change, one call, on the best candidate.
+  // The candidate with the most headroom: the replacement sentence must stay
+  // inside the word budget (break-test: a 69w version + an 18w
+  // replacement = 82w gate fail; a 65w version fits easily).
+  // Partial code repair first: if one issue went code-certain, the critic
+  // only has to fix the one remaining sentence (label-leak +
+  // unbacked-acronym in different sentences can still pass).
   const criticCandidates = candidates.map((c) => {
     const partial = codeSmallSummaryRepair(c, resume,
       { claimableYears: years, partial: true })
@@ -528,10 +528,10 @@ export function buildSummaryBestOf2Messages(resume, { domainLabel = '' } = {}) {
   const title = (resume.headline || resume.roles?.[0]?.title || 'Professional').split('|')[0].trim()
   // No numeric bullet keys here: live GPT-OSS copied [0_7] citations
   // into summaries, which read as invented numbers (26 Dec).
-  // Result-bearing bullets pehle (live 26 Dec Sanjana: pehle 14
-  // bullet mein sirf 95% accuracy tha, 20%/15% improvement bullet
-  // kat gaye, model ne error JSON diya "missing numeric result
-  // leads"). Current role ke bullet bhi rakho, cap 14 hi hai.
+  // Result-bearing bullets first (live 26 Dec Sanjana: the first 14
+  // bullets had only 95% accuracy, the 20%/15% improvement bullets
+  // were cut, and the model gave error JSON "missing numeric result
+  // leads"). Keep current-role bullets too; the cap is still 14.
   const allBullets = (resume.roles || []).flatMap((r, ri) =>
     (r.bullets || []).map((b) => ({ ri, text: `- (${r.company}, ${r.dates}) ${b}`,
       result: hasResultLead(b) })))
@@ -590,8 +590,8 @@ export async function runSummaryBestOf2(resume, { llmGenerate = null, domainLabe
     return { key: k, rawVersion, preRepairIssues: pre.issues,
       preRepairWords: pre.words, ...repaired }
   })
-  // Result-lead sole fail -> code merge, warna critic chhota change,
-  // gate recheck, fail par code summary fallback (pickSummary).
+  // Result-lead sole fail -> code merge, otherwise a critic small change,
+  // gate recheck, and on fail the code summary fallback (pickSummary).
   const { versions, criticFix } = await runSummaryCriticFix(resume,
     scoredVersions, { llmGenerate, years })
   return { versions, years, rawText, salvaged: parsed.salvaged, criticFix,
@@ -684,11 +684,11 @@ export async function runReaderCritic(resume, { llmGenerate = null, summaryVersi
   return { ...v, estCostPaise: est.estPaise, est, expectedOutputTokens: 380, maxOutputTokens: 650 }
 }
 
-// Reader critic exact fix apply (Aditya 18:25): critic ne exact
-// Replace "x" with "y" diya hai to woh chhota change lagao, sirf
-// flag karke mat chhodo. Code guards: exact words bullet mein hon,
-// number multiset na badle, lambai zyada na badle. Caller gate
-// recheck karke worsen ho to revert karta hai.
+// Apply the reader critic exact fix (Aditya 18:25): if the critic gave an exact
+// Replace "x" with "y", apply that small change; do not just
+// flag it and leave it. Code guards: the exact words must be in the bullet,
+// the number multiset must not change, and the length must not change much. The caller
+// gate-rechecks and reverts if it worsens.
 export function applyReaderWeakBulletFixes(resume, reader) {
   const out = JSON.parse(JSON.stringify(resume))
   const applied = [], rejected = []
@@ -774,11 +774,11 @@ export function validatePrepProse(parsed, resume, metas) {
     llmSharePct: cards.length ? Math.round(llmCards / cards.length * 100) : null }
 }
 
-// Prep card chhoti galti par code fallback nahi (Aditya 18:25):
-// invalid card -> critic exact key/field/metric specific change,
-// validatePrepProse gate recheck, fail par hi code card fallback.
-// Invented dollar = fact invention (badi galti) — critic nahi,
-// seedha code fallback.
+// No code fallback on a prep card small fault (Aditya 18:25):
+// invalid card -> a critic exact key/field/metric specific change,
+// validatePrepProse gate recheck, and only on fail the code card fallback.
+// An invented dollar = fact invention (a big fault) — no critic,
+// straight to the code fallback.
 export const PREP_SMALL_REASONS = ['llm-card-missing', 'field-too-short',
   'metric-not-named-traceability', 'repeated-sentence-across-cards']
 export async function runPrepCriticFix(resume, metas, parsed, validated, { llmGenerate = null } = {}) {
@@ -808,7 +808,7 @@ export async function runPrepCriticFix(resume, metas, parsed, validated, { llmGe
   if (!criticParsed?.cards)
     return { ...validated, criticFix: { ...meta, attempted: true, criticCalls: 1,
       estCostPaise: est.estPaise, reason: 'critic-unparseable-code-fallback' } }
-  // Merge: critic card sirf invalid keys ke liye, baaki original.
+  // Merge: critic cards only for invalid keys, the rest original.
   const merged = { cards: metas.map((m) => {
     const key = `${m.roleIndex}_${m.bulletIndex}`
     const fixed = criticParsed.cards.find((c) => String(c?.key) === key)
@@ -817,7 +817,7 @@ export async function runPrepCriticFix(resume, metas, parsed, validated, { llmGe
   const revalidated = validatePrepProse(merged, resume, metas)
   const fixedCards = revalidated.cards.filter((c, i) =>
     c.source === 'llm' && validated.cards[i].source !== 'llm').length
-  // Gate recheck: pehle se valid card kharab ho to pura reject.
+  // Gate recheck: if an already valid card gets worse, reject everything.
   const regressed = revalidated.cards.some((c, i) =>
     validated.cards[i].source === 'llm' && c.source !== 'llm')
   if (regressed) return { ...validated, criticFix: { ...meta, attempted: true,
@@ -863,8 +863,8 @@ export async function runPrepProseLane(resume, { llmGenerate = null } = {}) {
 
 export function prepCardsToMarkdown(name, prep) {
   const lines = [`# ${name} — preparation document (quality lane)`, '',
-    'SUGGESTED vs ACTUAL: har number SUGGESTED hai — asal number se swap/verify karein, jo defend nahi kar sakte wo mat rakhein.', '']
-  if (!prep.cards.length) lines.push('_Koi suggested metric nahi — resume pehle se metric-dense hai._')
+    'SUGGESTED vs ACTUAL: every number is SUGGESTED — swap/verify it with the real number; do not keep what you cannot defend.', '']
+  if (!prep.cards.length) lines.push('_No suggested metric — the resume is already metric-dense._')
   for (const c of prep.cards) lines.push(
     `## [${c.key}] SUGGESTED: ${c.metric} (${c.source})`,
     `- Bullet: ${c.bullet}`, `- Basis: ${c.basis}`, `- Defence: ${c.defence}`,
@@ -931,8 +931,8 @@ export function structuredResumeFromWriter(canonical, writer, { name = '', domai
     prepCards: meta.map((m) => ({ metric: m.metric,
       bulletId: `exp_${m.roleIndex}_b${m.bulletIndex}` })),
     domainKeywords, inputSkillsLines: linesFrom(canonical.skills),
-    // Detail/depth gate ke liye asal original bullets (canonical),
-    // writer ke rewritten nahi.
+    // The real original bullets (canonical) for the detail/depth gate,
+    // not the writer's rewritten ones.
     originalBullets: [...(canonical.experiences || canonical.experience || []),
       ...(canonical.projects || [])]
       .flatMap((e) => (e.bullets || []).map((b) =>
@@ -940,9 +940,9 @@ export function structuredResumeFromWriter(canonical, writer, { name = '', domai
 }
 
 // Exact shipped-text adapter (27 Dec Point 2 live wire): final
-// bullets[] hi source hain — isNewAdded bullet bhi aata hai,
-// canonical slot par nirbhar nahi. bulletId map se gate/reader fix
-// wapas usi bullet par lagta hai.
+// bullets[] are the source — an isNewAdded bullet also comes in,
+// with no dependence on a canonical slot. Through the bulletId map, a gate/reader fix
+// lands back on that same bullet.
 export function structuredResumeFromFinalBullets({
   canonical = {}, bullets = [], categorizedSkills = {}, summary = '',
   headline = '', name = '', domainKeywords = [],
@@ -997,8 +997,8 @@ export function structuredResumeFromFinalBullets({
     bulletIdByKey }
 }
 
-// Gate/reader ke baad structured text wapas final bullets[] par:
-// sirf text badalta hai, bulletId/metric/keyword metadata waisa hi.
+// After gate/reader, structured text goes back onto the final bullets[]:
+// only the text changes; bulletId/metric/keyword metadata stays the same.
 export function applyStructuredTextToBullets(bullets, structured) {
   const textById = {}
   ;(structured.roles || []).forEach((r, ri) => (r.bullets || []).forEach((t, bi) => {
@@ -1019,9 +1019,9 @@ export function applyStructuredTextToBullets(bullets, structured) {
 }
 
 // Standing fallback rule (Aditya 27 Dec 2026 IST 03:23): quality
-// girti dikhe to purani achhi haalat par wapas, flag ke saath.
-// Gate fails badhe = poora lane rollback; summary coverage gira =
-// sirf summary purani wali.
+// if quality looks like it is falling, go back to the old good state, with a flag.
+// Gate fails increased = whole lane rollback; summary coverage fell =
+// only the summary goes back to the old one.
 export function decideLaneRollback({ preFails = 0, finalFails = 0,
   originalCoveragePct = null, newCoveragePct = null } = {}) {
   if (finalFails > preFails)
@@ -1030,8 +1030,8 @@ export function decideLaneRollback({ preFails = 0, finalFails = 0,
   if (originalCoveragePct !== null && newCoveragePct !== null
       && newCoveragePct < originalCoveragePct)
     return { rollbackAll: false, keepOriginalSummary: true,
-      reason: `summary coverage ${originalCoveragePct}% -> ${newCoveragePct}%, purani summary rakhi` }
-  return { rollbackAll: false, keepOriginalSummary: false, reason: 'quality giri nahi' }
+      reason: `summary coverage ${originalCoveragePct}% -> ${newCoveragePct}%, kept the old summary` }
+  return { rollbackAll: false, keepOriginalSummary: false, reason: 'quality did not fall' }
 }
 
 const gateAuditOf = (resume) => auditExportedPdfText(resumeToExportedText(resume), {
@@ -1046,7 +1046,7 @@ export async function runQualityLanes(resume, {
   llmGenerate = null, writerRetryFn = null, domainLabel = '', maxWriterCalls = 2,
   originalBullets = null, keywords = [], includePrepProse = true,
 } = {}) {
-  // Call count asal gin-ti hai (mock/live dono), estimate alag label.
+  // The call count is the real count (mock/live both); the estimate is labelled separately.
   const callCounts = {}
   const baseGenerate = gen(llmGenerate)
   const countingGenerate = async (params) => {
@@ -1061,21 +1061,21 @@ export async function runQualityLanes(resume, {
     maxIterations: 4, maxWriterCalls, writerRetryFn,
     criticTenseFn: makeCriticTenseFn(llmGenerate),
     requireCriticTense: true, enforceOpts: { domainLabel },
-    // Detail/depth gate async path mein bhi (gateOfResume common).
+    // The detail/depth gate in the async path too (gateOfResume common).
     gateOpts: { originalBullets: originalBullets || resume.originalBullets || [],
       keywords } })
   stages.afterGateLoop = loop.gate
   let current = loop.resume
-  // Summary AFTER gate loop (tod-phod 26 Dec): summary-first let a
+  // Summary AFTER gate loop (break-test 26 Dec): summary-first let a
   // reverted invented-event metric (65% recall) re-enter via the
-  // summary lead. Final bullets hi summary ka source hain.
+  // summary lead. The final bullets are the source of the summary.
   const summaryLane = await runSummaryBestOf2(current, { llmGenerate, domainLabel })
   const reader = await runReaderCritic(current,
     { llmGenerate, summaryVersions: summaryLane.versions })
   const pick = pickSummary(current, summaryLane.versions,
     reader.ok ? reader.summaryPick : null, { domainLabel })
   current = { ...current, summary: pick.summary }
-  // Reader exact chhote fix lagao, gate recheck; worsen ho to revert.
+  // Apply reader exact small fixes, gate recheck; revert if it worsens.
   let readerFix = { applied: [], rejected: [], reverted: false }
   if (reader.ok && reader.weakBullets?.length) {
     const beforeFails = gateAuditOf(current).gate.fails?.length ?? 0
@@ -1100,8 +1100,8 @@ export async function runQualityLanes(resume, {
     summaryGateFallback = true
   }
   stages.final = finalAudit.gate
-  // Live wire par prep prose band (Point 1 prep gate alag lane hai,
-  // takraav nahi); joinedBackend purana vyavhaar chahe to true rakhe.
+  // Prep prose off on the live wire (the Point 1 prep gate is a separate lane,
+  // no clash); if joinedBackend wants the old behaviour, it keeps true.
   const prep = includePrepProse
     ? await runPrepProseLane(current, { llmGenerate })
     : { skipped: true, reason: 'prep-prose-off-live-wire-point1-owns-prep', estCostPaise: 0 }

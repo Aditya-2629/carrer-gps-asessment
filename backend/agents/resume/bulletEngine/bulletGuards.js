@@ -4,7 +4,7 @@
  * Complements rewriteGuards.checkRewrite (which owns section/cert/degree
  * preservation, YOE, summary invention, traceability). This layer adds
  * the evidence-first checks checkRewrite does not do:
- *   keyword retention (proven keyword dropped = error, list ke saath)
+ *   keyword retention (proven keyword dropped = error, with a list)
  *   ownership calibration (contributed/supported -> led = error)
  *   summary-only skill claimed as proven = error
  *   invented metric via metric ladder (unflagged new number = error)

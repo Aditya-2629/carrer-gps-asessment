@@ -117,9 +117,9 @@ export function normalizeSuggestedMetrics(rewrite) {
     // clause ("by about 20%", "covering 200K+ members"). Literal
     // phrase matching dropped those declarations, then the guard
     // reverted the bullet as metric_unflagged — planner metric
-    // kabhi land hi nahi hota tha. Declaration tabhi rakho jab uska
-    // numeric token (value + strong unit %/K/M/x) bullet mein ho;
-    // absent number (declared 90%, bullet mein nahi) ab bhi drop.
+    // never landed. Keep a declaration only when its
+    // numeric token (value + strong unit %/K/M/x) is in the bullet;
+    // an absent number (declared 90%, not in the bullet) still drops.
     const declTokens = [...core.matchAll(/(\d[\d,.]*)(\s*(?:%|K\+?|M\+?|x\b))?/gi)]
       .map((m) => ({ value: m[1].replace(/,/g, ''), unit: (m[2] || '').trim().replace('+', '').toLowerCase() }))
     const textTokens = [...text.matchAll(/(\d[\d,.]*)(\s*(?:%|K\+?|M\+?|x\b))?/gi)]
@@ -864,10 +864,10 @@ export async function batchWeaveBulletsWithLLM({
           metricVerify: rewrite.metricVerify || '',
           metricInterviewQuestion: rewrite.metricInterviewQuestion || '',
           metricDefend: rewrite.metricDefend || '',
-          // bulletId + original: controller isi se weaver lane ko
-          // bulletAudit mein merge karta hai (ek hi gate/disclosure
-          // sach); bina inke woven label DOCX se chup-chaap gir
-          // sakta tha jab bulletAudit rewrite use overwrite kare.
+          // bulletId + original: the controller uses these to merge the weaver lane
+          // into bulletAudit (one gate/disclosure
+          // truth); without them a woven label could silently drop from the DOCX
+          // when the bulletAudit rewrite overwrites it.
           bulletId: item.bulletId,
           section: item.section,
           original: item.originalText,

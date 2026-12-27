@@ -1,25 +1,25 @@
 /**
  * Synthesis summary gate (27 Dec 2026, critic audit Point 4, Aditya
- * approve 03:25 IST). Diagnosis lane majboot thi par bagal wali
- * synthesis summary (executiveSummary + primaryBottleneck) par critic
- * 0%, gate 0% — sirf JSON parse, template default chup-chaap bhar
- * jata tha bina flag.
+ * approved 03:25 IST). The diagnosis lane was strong but the neighbouring
+ * synthesis summary (executiveSummary + primaryBottleneck) had critic
+ * 0%, gate 0% — only JSON parse; the template default quietly filled
+ * in with no flag.
  *
- * FLAG-ONLY pehle (audit cons): gate kabhi achhi summary reject/block
- * nahi karta, report rukti nahi. Flag adminFlags mein review severity
- * se jata hai taaki generic summary dikhe, chhupe nahi.
+ * FLAG-ONLY first (audit cons): the gate never rejects/blocks a good summary,
+ * the report does not stop. The flag goes into adminFlags at review severity
+ * so a generic summary is seen, not hidden.
  *
- * Standing rule 03:23 (quality girne par fallback): summary khaali ho
- * ya exact template default ho, tabhi deterministic candidate-specific
- * fallback banta hai (triage ke asal fact se). Fallback tabhi lagta
- * hai jab uska generic score asal summary se behtar ho; warna purani
- * summary hi rehti hai (rollback) aur flag lagta hai. LLM summary ko
- * gate kabhi badalta nahi — sirf flag.
+ * Standing rule 03:23 (fallback if quality drops): only if the summary is empty
+ * or the exact template default is a deterministic candidate-specific
+ * fallback built (from triage's real facts). The fallback is used only
+ * if its generic score is better than the real summary's; otherwise the old
+ * summary stays (rollback) and a flag is raised. The gate never changes
+ * an LLM summary — flag only.
  */
 const norm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9% ]+/g, ' ').replace(/\s+/g, ' ').trim()
 
-// Template/default aur hollow-praise phrase — prompt mein banned the,
-// gate ab pakadta hai.
+// Template/default and hollow-praise phrases — banned in the prompt,
+// now caught by the gate.
 export const SYNTHESIS_TEMPLATE_PHRASES = [
   'demonstrates strong foundational technical capabilities',
   'market competency coverage and high upside',
@@ -58,7 +58,7 @@ function specificTokens(ctx = {}) {
   ;(ctx.companies || []).forEach((s) => push(s, 'company'))
   ;(ctx.missingSkills || []).forEach((s) => push(s, 'missing_skill'))
   if (ctx.phaseName) push(ctx.phaseName, 'phase')
-  // Asal funnel/metric number candidate-specific hai; akela % nahi.
+  // A real funnel/metric number is candidate-specific; a lone % is not.
   for (const n of [ctx.calls90d, ctx.totalApps90d, ctx.assessments90d, ctx.metricRatio, ctx.coveragePercentage]) {
     if (Number.isFinite(Number(n)) && Number(n) > 0) toks.push({ s: String(Math.round(Number(n))), kind: 'number', num: true })
   }
@@ -84,30 +84,30 @@ export function checkSynthesisSummary({ executiveSummary = '', bottleneck = {} }
   const summaryTouches = touches(summary, toks)
   const bottleneckTouches = touches(`${bottleneck?.title || ''} ${diagnosis} ${pivot}`, toks)
 
-  if (!summary) flags.push({ type: 'summary_empty', severity: 'review', fix: 'Executive summary khaali hai; deterministic candidate-specific fallback lagao.' })
-  else if (summary.split(/\s+/).length < 12) flags.push({ type: 'summary_too_short', severity: 'review', fix: 'Summary 12 shabd se chhoti hai; candidate ke asal cause/skill se 2-3 line banao.' })
+  if (!summary) flags.push({ type: 'summary_empty', severity: 'review', fix: 'The executive summary is empty; use the deterministic candidate-specific fallback.' })
+  else if (summary.split(/\s+/).length < 12) flags.push({ type: 'summary_too_short', severity: 'review', fix: 'The summary is shorter than 12 words; write 2-3 lines from the real cause/skill of the candidate.' })
 
   for (const [field, text] of [['executiveSummary', summary], ['bottleneck.diagnosis', diagnosis], ['bottleneck.recommendedPivot', pivot]]) {
     const n = norm(text)
     for (const p of SYNTHESIS_TEMPLATE_PHRASES) {
-      if (n.includes(p)) flags.push({ type: 'template_phrase', field, phrase: p, severity: 'review', fix: `"${p}" hatao; candidate ke asal skill/company/funnel number se wahi baat kaho.` })
+      if (n.includes(p)) flags.push({ type: 'template_phrase', field, phrase: p, severity: 'review', fix: `Remove "${p}"; say the same thing with the real skill/company/funnel number of the candidate.` })
     }
-    if (INTERNAL_ID.test(text)) flags.push({ type: 'internal_id_leak', field, severity: 'review', fix: 'Internal ID hatao, company/project naam se kaho.' })
+    if (INTERNAL_ID.test(text)) flags.push({ type: 'internal_id_leak', field, severity: 'review', fix: 'Remove the internal ID; say it with the company/project name.' })
   }
 
-  // Swap test: role naam akela specific nahi (template default mein bhi
-  // hota hai). Kam se kam 2 candidate-specific touch chahiye.
+  // Swap test: a role name alone is not specific (it is also in the template
+  // default). At least 2 candidate-specific touches are needed.
   if (summary && summaryTouches.length < 2) {
-    flags.push({ type: 'summary_generic_swap', severity: 'review', touches: summaryTouches.length, fix: 'Summary kisi bhi candidate par lag sakti hai; kam se kam 2 asal detail (skill/company/funnel number) jodo.' })
+    flags.push({ type: 'summary_generic_swap', severity: 'review', touches: summaryTouches.length, fix: 'The summary could fit any candidate; add at least 2 real details (skill/company/funnel number).' })
   }
   if ((diagnosis || pivot) && bottleneckTouches.length < 1) {
-    flags.push({ type: 'bottleneck_generic_swap', severity: 'review', touches: 0, fix: 'Bottleneck candidate ke cause se juda nahi; asal funnel/skill number se jodo.' })
+    flags.push({ type: 'bottleneck_generic_swap', severity: 'review', touches: 0, fix: 'The bottleneck is not tied to the cause of the candidate; tie it with a real funnel/skill number.' })
   }
   if (diagnosis && pivot && norm(diagnosis) === norm(pivot)) {
-    flags.push({ type: 'bottleneck_duplicate', severity: 'review', fix: 'Diagnosis aur pivot ek hi text hai; pivot mein concrete fix + measurable target do.' })
+    flags.push({ type: 'bottleneck_duplicate', severity: 'review', fix: 'Diagnosis and pivot are the same text; give a concrete fix + measurable target in the pivot.' })
   }
 
-  // Generic score %: har flag wazan, cap 100. Naap ke liye hai, block nahi.
+  // Generic score %: every flag has weight, cap 100. For measuring, not blocking.
   const weights = { summary_empty: 100, summary_too_short: 40, template_phrase: 25, internal_id_leak: 20, summary_generic_swap: 35, bottleneck_generic_swap: 25, bottleneck_duplicate: 20 }
   const genericScore = Math.min(100, flags.reduce((a, f) => a + (weights[f.type] || 10), 0))
   return {
@@ -138,9 +138,9 @@ export function buildCandidateSpecificSummary(ctx = {}) {
 
 /**
  * Flag-only apply + quality fallback (03:23 rule).
- * - LLM summary: kabhi badli nahi, sirf flag.
- * - Khaali/exact-template summary: deterministic fallback tabhi jab
- *   generic score behtar ho; warna purani summary (rollback) + flag.
+ * - LLM summary: never changed, flag only.
+ * - Empty/exact-template summary: deterministic fallback only if the
+ *   generic score is better; otherwise the old summary (rollback) + flag.
  */
 export function applySynthesisSummaryGate({ executiveSummary = '', bottleneck = {}, isTemplateDefault = false } = {}, ctx = {}) {
   const before = checkSynthesisSummary({ executiveSummary, bottleneck }, ctx)
@@ -151,13 +151,13 @@ export function applySynthesisSummaryGate({ executiveSummary = '', bottleneck = 
   if (needsFallback) {
     const candidate = buildCandidateSpecificSummary(ctx)
     const after = checkSynthesisSummary({ executiveSummary: candidate, bottleneck }, ctx)
-    // Fallback khud candidate-specific ho (kam se kam 2 touch) aur
-    // generic score behtar ho, tabhi lagega; warna rollback.
+    // The fallback itself must be candidate-specific (at least 2 touches) and
+    // its generic score better; only then is it used, otherwise rollback.
     if (candidate && after.summaryTouches >= 2 && after.genericScore < before.genericScore) {
       summary = candidate
       fallbackUsed = true
     } else {
-      rolledBack = true // fallback behtar nahi, purani achhi haalat rakho
+      rolledBack = true // fallback not better; keep the old good state
     }
   }
   const finalCheck = checkSynthesisSummary({ executiveSummary: summary, bottleneck }, ctx)
@@ -168,7 +168,7 @@ export function applySynthesisSummaryGate({ executiveSummary = '', bottleneck = 
     field: f.field || 'executiveSummary',
     action: f.fix,
   }))
-  if (rolledBack) adminFlags.push({ kind: 'synthesis_summary_review', severity: 'review', reason: 'fallback_rolled_back', field: 'executiveSummary', action: 'Deterministic fallback generic score mein behtar nahi tha, purani summary rakhi gayi; admin dekhe.' })
+  if (rolledBack) adminFlags.push({ kind: 'synthesis_summary_review', severity: 'review', reason: 'fallback_rolled_back', field: 'executiveSummary', action: 'The deterministic fallback was not better on generic score, so the old summary was kept; admin please look.' })
   return {
     executiveSummary: summary,
     gate: { ...finalCheck, genericScoreBefore: before.genericScore, fallbackUsed, rolledBack },

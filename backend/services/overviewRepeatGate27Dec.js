@@ -1,11 +1,11 @@
 /**
- * Overview repeat gate (27 Dec 2026). Overview suggestions pehle
- * repeated/templatized aate the; anti-repetition sirf prompt line thi,
- * code gate nahi tha. Ye gate ek hi plan ke andar duplicate/near-
- * duplicate card aur step pakadta hai aur duplicate step ko candidate-
- * specific step se badalta hai. Cross-candidate similarity production
- * mein ek report par naapi nahi ja sakti, isliye template title ko
- * candidate context se personalize karna deterministic builder ka kaam hai.
+ * Overview repeat gate (27 Dec 2026). Overview suggestions used to come
+ * repeated/templatized; anti-repetition was only a prompt line,
+ * there was no code gate. This gate catches duplicate/near-
+ * duplicate cards and steps inside one plan and replaces a duplicate step with a candidate-
+ * specific step. Cross-candidate similarity cannot be measured on one
+ * report in production, so personalizing a template title with
+ * candidate context is the deterministic builder's job.
  */
 const norm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim()
 export function fiveGrams(t) {
@@ -77,8 +77,8 @@ export function dedupeOverviewPlan(plan = {}, ctx = {}) {
           `Write the ${skill} question a recruiter is most likely to ask you, and your honest two-line answer.`,
         ]
         let fresh = freshVariants[replaced % freshVariants.length]
-        // Replacement khud duplicate na bane: variant ghumao, phir bhi
-        // takraye to card/step ka anchor jodo.
+        // The replacement itself must not become a duplicate: rotate variants; if it still
+        // clashes, add the card/step anchor.
         for (let k = 1; k <= freshVariants.length && seenSteps.has(norm(fresh)); k++) {
           fresh = freshVariants[(replaced + k) % freshVariants.length]
         }
@@ -104,12 +104,12 @@ export function dedupeOverviewPlan(plan = {}, ctx = {}) {
 export default { checkOverviewRepetition, dedupeOverviewPlan, textSimilarity }
 
 // ---- Point 6 (27 Dec 2026 IST, audit): alreadyTried repeat repair ----
-// Candidate ne jo try kar liya wahi plan mein dobara aana sabse badi
-// credibility maar hai. Questionnaire ke 6 asal option concept mein
-// bandhe hain; "Other: <free text>" token-overlap se pakda jata hai.
-// Repair step ko next-level kaam se badalta hai (kyun kaam nahi kiya,
-// naapo, ek cheez badlo) — wahi kaam dobara kabhi nahi. Kharcha 0:
-// code gate + code repair, LLM call koi nahi.
+// What the candidate already tried coming again in the plan is the biggest
+// credibility hit. The questionnaire's 6 real options are tied to concepts;
+// "Other: <free text>" is caught by token-overlap.
+// Repair replaces the step with next-level work (why it did not work,
+// measure, change one thing) — never the same work again. Cost 0:
+// code gate + code repair, no LLM call.
 export const ALREADY_TRIED_CONCEPTS = [
   { id: 'resume_ats', value: 'Rewrote resume for ATS',
     detect: /\b(rewrite|rewrote|redo|revise|update|optimi[sz]e|fix|tailor|rework|refresh|improve|polish|add keywords? (to|in)|keyword[- ]?(stuff|optimi[sz]e))\b[^.]{0,60}\b(resume|cv|ats)\b|\b(resume|cv)\b[^.]{0,40}\b(rewrite|revise|update|optimi[sz]e|tailor|ats[- ]?friendly|keywords?)\b|\bats[- ]?(friendly|optimi[sz]e|keywords?)\b/i },
@@ -124,8 +124,8 @@ export const ALREADY_TRIED_CONCEPTS = [
   { id: 'course', value: 'Course or certificate',
     detect: /\b(take|took|complete|finish|enrol+|do|get)\b[^.]{0,40}\b(course|certificate|certification)\b|\b(course|certification)\b[^.]{0,30}\b(complete|finish|enrol+)\b/i },
 ]
-// Next-level framing repeat nahi hai: naapna / kyun fail hua / ek cheez
-// badalna asal naya kaam hai, isliye detector use chhodta hai.
+// Next-level framing is not a repeat: measuring / why it failed / changing one thing
+// is real new work, so the detector leaves it alone.
 const NEXT_LEVEL_RE = /\b(already (tried|did|done)|you (already|tried)|why it (did not|didn't|has not)|measure|compare (the )?results?|what changed|which (one|version) (worked|got)|stop (doing|repeating)|instead of (repeating|doing)|do not repeat|don't repeat|next level|one variable|change only one)\b/i
 
 export function triedConceptsOf(alreadyTried = []) {
@@ -149,7 +149,7 @@ export function triedConceptsOf(alreadyTried = []) {
 const contentTokens = (t) => new Set(norm(t).split(' ')
   .filter((w) => w.length >= 5 && !['already', 'tried', 'twice', 'again', 'with', 'from', 'that', 'this'].includes(w)))
 
-// Ek text alreadyTried repeat hai ya nahi. Return concept id / 'other' / null.
+// Whether one text is an alreadyTried repeat. Returns concept id / 'other' / null.
 export function alreadyTriedHit(text, tried = {}) {
   const t = String(text || '')
   if (!t.trim() || NEXT_LEVEL_RE.test(t)) return null
@@ -189,9 +189,9 @@ export function checkPlanAlreadyTried(plan = {}, alreadyTried = []) {
   return { pass: flags.length === 0, flags, tried }
 }
 
-// Next-level replacement: wahi kaam dobara nahi, uske aage ka kaam —
-// naapo kyun kaam nahi kiya, ek cheez badlo, proof jodo. Candidate
-// anchor (skill/company/role) har replacement mein, taaki generic na lage.
+// Next-level replacement: not the same work again, the work after it —
+// measure why it did not work, change one thing, add proof. A candidate
+// anchor (skill/company/role) in every replacement, so it does not look generic.
 function nextLevelStep(concept, ctx = {}, n = 0) {
   const skill = (ctx.missingSkills || [])[n % Math.max(1, (ctx.missingSkills || []).length)] || ctx.targetRole || 'your target role'
   const company = ctx.presentCompany || 'your latest role'
@@ -271,16 +271,16 @@ export function repairPlanAlreadyTried(plan = {}, ctx = {}) {
   return { plan: out, repaired, flags: checkPlanAlreadyTried(out, ctx.alreadyTried).flags }
 }
 
-// Standing rule rollback faisla (pure, testable): repair ke baad repeat
-// ghata nahi, ya duplicate/template badha, ya step count badla — to
-// purani achhi haalat hi ship hogi, flag ke saath.
+// Standing-rule rollback decision (pure, testable): after repair, if repeats did not
+// drop, or duplicate/template rose, or the step count changed — then
+// the old good state ships, with a flag.
 export function decidePlanRollback(before = {}, after = {}) {
   const worsened = []
   if ((after.alreadyTriedRepeats ?? 0) > (before.alreadyTriedRepeats ?? 0))
     worsened.push(`alreadyTried repeats ${before.alreadyTriedRepeats}->${after.alreadyTriedRepeats}`)
-  // Net quality: alreadyTried repeat bada sudhar hai; uske badle
-  // near-duplicate flag ka chhota badhna rollback nahi hai. Flag
-  // badhotri sudhar se zyada ho tabhi quality giri mani jayegi.
+  // Net quality: an alreadyTried repeat is a big improvement; in exchange,
+  // a small rise in near-duplicate flags is not a rollback. Quality counts as
+  // dropped only if the flag increase is bigger than the improvement.
   const repeatGain = Math.max(0, (before.alreadyTriedRepeats ?? 0)
     - (after.alreadyTriedRepeats ?? 0))
   if ((after.repeatFlags ?? 0) - (before.repeatFlags ?? 0) > repeatGain)
@@ -299,10 +299,10 @@ const planShape = (plan, alreadyTried) => {
     alreadyTriedRepeats: checkPlanAlreadyTried(plan, alreadyTried).flags.length }
 }
 
-// Ek hi finalize: dedupe -> alreadyTried repair -> dobara check.
-// overview_repeat_check.fail ab koi andekha nahi karega: pass tabhi
-// jab duplicate/template AUR alreadyTried repeat dono 0 hon; bacha
-// repeat admin flag banega (needsAdminReview), silent ship nahi.
+// One finalize: dedupe -> alreadyTried repair -> check again.
+// Nobody will ignore overview_repeat_check.fail now: pass only
+// when duplicate/template AND alreadyTried repeats are both 0; a leftover
+// repeat becomes an admin flag (needsAdminReview), no silent ship.
 export function finalizeOverviewPlan(plan = {}, ctx = {}) {
   const deduped = dedupeOverviewPlan(plan, ctx)
   const before = planShape(deduped, ctx.alreadyTried || [])
@@ -330,17 +330,17 @@ export function finalizeOverviewPlan(plan = {}, ctx = {}) {
     finalPlan.adminFlags = [...(finalPlan.adminFlags || []), {
       kind: decision.rollback ? 'plan_repair_rolled_back' : 'plan_repeat_unresolved',
       action: decision.rollback
-        ? `Plan repair se quality girti dikhi (${decision.worsened.join('; ')}), purani haalat par rollback. Admin haath se dekhe.`
-        : `Plan mein repeat bacha hai (duplicate/template ${repCheck.flags.length}, alreadyTried repeat ${triedCheck.flags.length}). Send se pehle admin theek kare.`,
+        ? `Plan repair looked like it dropped quality (${decision.worsened.join('; ')}), rolled back to the old state. Admin please check by hand.`
+        : `A repeat is left in the plan (duplicate/template ${repCheck.flags.length}, alreadyTried repeat ${triedCheck.flags.length}). Admin please fix before sending.`,
     }]
   }
   return finalPlan
 }
 
-// Diagnosis firstAction gate bypass band (audit Point 6): firstTest
-// alreadyTried repeat ho to next-level banta hai (cause/why waisa hi),
-// Day-1 card ka wahi step takraye to Day-1 step badalta hai — pehla
-// kadam ek hi baar, do jagah ek jaisa nahi.
+// Diagnosis firstAction gate bypass closed (audit Point 6): if firstTest is an
+// alreadyTried repeat it becomes next-level (cause/why unchanged); if the
+// Day-1 card's same step clashes, the Day-1 step changes — the first
+// step only once, not the same in two places.
 export function resolveFirstActionClash({ firstAction = null,
   sevenDayQuickPlan = [], alreadyTried = [], ctx = {} } = {}) {
   const flags = []

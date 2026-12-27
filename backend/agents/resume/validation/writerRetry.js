@@ -32,8 +32,8 @@ export function densityTopUpPlan(resume = {}) {
   const curTotal = current?.bullets?.length || 0
   const curNumbered = current ? current.bullets.filter(hasMetricNumber).length : 0
   const needOverall = Math.max(0, Math.ceil(total * 0.45) - numbered)
-  // Pass band 45-65%: target band ke andar (50%), 55% ceil chhote role
-  // ko 66.7% overshoot karke fail kar raha tha (tod-phod 26 Dec).
+  // Pass band 45-65%: target inside the band (50%); a 55% ceiling was making
+  // a small role overshoot to 66.7% and fail (break-test 26 Dec).
   const needCurrent = curTotal ? Math.max(0, Math.round(curTotal * 0.5) - curNumbered) : 0
   const capLeft = Math.max(0, CAP_TOTAL - (resume.addedMetricMeta?.length || 0))
   const need = Math.min(capLeft, Math.max(needOverall, needCurrent))
@@ -46,12 +46,12 @@ export function densityTopUpPlan(resume = {}) {
   const targets = []
   const eligible = (b) => !hasMetricNumber(b)
     && !/proof.of.concept|\bPOC\b|proposed|design.only/i.test(b)
-  // Weakest role first (USP allocation), lekin current-density need
-  // guarantee: targets mein current-role bullets >= needCurrent hon,
-  // warna aakhri non-current target current bullet se swap (tod-phod
-  // 26 Dec: weakest-first current ko bhool gaya, gate block raha).
-  // Current-role targets band ceiling (65%) se upar nahi: 4/6=66.7%
-  // current-density fail hai (tod-phod 26 Dec).
+  // Weakest role first (USP allocation), but guarantee the current-density
+  // need: targets must include current-role bullets >= needCurrent,
+  // otherwise swap the last non-current target with a current bullet (break-test
+  // 26 Dec: weakest-first forgot the current role and the gate stayed blocked).
+  // Current-role targets not above the band ceiling (65%): 4/6=66.7%
+  // is a current-density fail (break-test 26 Dec).
   const currentCeiling = curTotal
     ? Math.max(needCurrent, Math.floor(curTotal * 0.65) - curNumbered) : Infinity
   for (const { ri, role, perRoleLeft, isCurrent } of order) {

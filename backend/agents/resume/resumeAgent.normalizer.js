@@ -1008,7 +1008,7 @@ export class ResumeNormalizer {
       const extractionWarnings = []
       let confidence = typeof doc.confidence === 'number' ? doc.confidence : 0.9
       if (!rawText.trim()) {
-        // Bina data ke 0.9 confidence jhooth hai: empty input = no extraction.
+        // A 0.9 confidence with no data would be false: empty input = no extraction.
         confidence = 0
         extractionWarnings.push({
           type: 'empty_input',
@@ -1194,7 +1194,7 @@ export class ResumeNormalizer {
     }
 
     return {
-      name: name || '', // Team1: invented 'Candidate' naam nahi — khaali = parse gate pakdega
+      name: name || '', // Team1: no invented 'Candidate' name — empty = the parse gate will catch it
       headline: headline || '',
       targetRole: targetRoleOverride || cleanRoleTitle(headline) || '',
       phone: phone || null,

@@ -19,8 +19,8 @@ export const WRITER_RULES_26DEC = `
 - Summary-experience alignment: every employer/domain/tool claim in the summary must appear in that employer's bullets; no unbacked summary claim.
 - Remove only obvious duplicate skill expansions (Excel + Advanced Excel); never trim the wall, never cut bullets to force one page, never add intern/part-time labels the candidate did not state.
 - Tense: current role present, ended roles/projects past, including mid-bullet and secondary verbs.
-- Detail/depth restore (26 Dec evening, response test: new 0% forced-choice, thin laga): har original pointer/detail rakho — tool, scope, audience, method, constraint, outcome. Bullet ki lambai original bullet ke 90-115% rakho; kaatna sirf dohraav/filler hai, baat nahi. Resume total words original ke 95% se kam nahi (summary/wall alag). Chhota saaf resume goal nahi hai; detail hi depth hai.
-- JD keyword weaving: brief.jdKeywords mein se jo keyword candidate ke wall/original bullet mein proof rakhta hai, use usi bullet mein natural jagah ghusao jahan woh kaam hua (exact keyword phrase, ek bullet mein max 2 naye keyword). Jiska proof nahi, woh wall-only rahega, bullet mein invent nahi hoga. Target: JD keyword coverage original se kam kabhi nahi, bullet coverage badhe sirf wall nahi.` + PRECISION.writer
+- Detail/depth restore (26 Dec evening, response test: new 0% forced-choice, felt thin): keep every original pointer/detail — tool, scope, audience, method, constraint, outcome. Keep bullet length at 90-115% of the original bullet; cut only repetition/filler, not substance. Resume total words not less than 95% of the original (summary/wall separate). A short clean resume is not the goal; detail itself is depth.
+- JD keyword weaving: from brief.jdKeywords, a keyword that has proof in the candidate's wall/original bullet should be woven at a natural place in that same bullet where that work happened (exact keyword phrase, max 2 new keywords in one bullet). One with no proof will stay wall-only and will not be invented into a bullet. Target: JD keyword coverage never less than the original; bullet coverage should rise, not only the wall.` + PRECISION.writer
 
 const yearsBetween = (a, b) => Math.max(0, (b - a) / (365.25 * 24 * 3600 * 1000))
 
@@ -93,19 +93,19 @@ export function dedupeObviousSkillDuplicates(names = []) {
 }
 
 // --- Confidence rules 26 Dec 2026 night (judge confidence 59.5-65.5%,
-// target >75%): margin summary/headline/keyword exact-phrase se aata hai,
-// detail barabar rehne par bhi. GPT-OSS ko specific instruction:
+// target >75%): the margin comes from summary/headline/keyword exact-phrase,
+// even when detail stays equal. Specific instruction to GPT-OSS:
 export const CONFIDENCE_RULES_26DEC = `
-13. Confidence rules (26 Dec night critic loop; gate/critic check karega):
-- Headline: target title + bullet-proven top tools + "Open to Work" exact phrase hamesha. Headline mein wall-only unproven skill kabhi nahi.
-- Summary pehla sentence: sabse bada proven result/scale pehle, phir domain. Teen result ek sentence mein mat jodo. Summary ki har claim bullet mein proof rakhe.
-- JD keyword exact phrase: brief.jdKeywords ka exact phrase (jaise "Data Visualization", "Statistical Analysis", "REST APIs") sirf wahan likho jahan candidate ka kaam proof deta hai — synonym ko exact phrase mein badalna proof hai, naya skill jodna invention hai. Proof nahi to phrase bilkul nahi, wall-only bhi nahi agar candidate ne claim hi nahi kiya.
-- Skills wall: exact duplicate skill do category mein dobara mat likho (Java teen baar = dump smell); har category mein bullet-proven skill pehle, wall-only baad mein. Wall trim kabhi nahi.
-- Kamzor bullet (koi result/scope nahi): result ya scope pehle clause mein lao, number invent kiye bina; filler tail ("improving efficiency") kaato, pointer nahi.
-- Number format ek jaisa: scale par comma (100,000+), percent par %; plus-form added number max 2.`
+13. Confidence rules (26 Dec night critic loop; gate/critic will check):
+- Headline: target title + bullet-proven top tools + "Open to Work" exact phrase always. Never a wall-only unproven skill in the headline.
+- Summary first sentence: biggest proven result/scale first, then domain. Do not join three results in one sentence. Every summary claim must have proof in a bullet.
+- JD keyword exact phrase: write the exact phrase from brief.jdKeywords (such as "Data Visualization", "Statistical Analysis", "REST APIs") only where the candidate's work gives proof — changing a synonym into the exact phrase is proof; adding a new skill is invention. No proof means no phrase at all, not even wall-only if the candidate never claimed it.
+- Skills wall: do not write an exact duplicate skill again in two categories (Java three times = dump smell); in every category bullet-proven skills first, wall-only later. Never trim the wall.
+- Weak bullet (no result/scope): bring result or scope into the first clause, without inventing a number; cut the filler tail ("improving efficiency"), not the pointer.
+- Number format uniform: comma on scale (100,000+), % on percent; plus-form added numbers max 2.`
 
-// Headline mein "Open to Work" code-certain jodo (dictionary pattern:
-// chhoti galti, code fix, LLM call nahi).
+// Add "Open to Work" to the headline code-certain (dictionary pattern:
+// small fault, code fix, no LLM call).
 export function ensureOpenToWorkHeadline(headline = '') {
   const h = String(headline || '').trim()
   if (!h) return 'Open to Work'
@@ -113,8 +113,8 @@ export function ensureOpenToWorkHeadline(headline = '') {
   return `${h} | Open to Work`
 }
 
-// Wall exact-duplicate dedupe across categories: pehli jagah rakho,
-// baad wali exact repeat hatao. Coverage nahi girta, dump smell girta hai.
+// Wall exact-duplicate dedupe across categories: keep the first place,
+// remove later exact repeats. Coverage does not fall; dump smell falls.
 export function dedupeExactWallSkills(categorized = {}) {
   const seen = new Set(); const removed = []; const out = {}
   for (const [cat, skills] of Object.entries(categorized || {})) {
@@ -129,38 +129,38 @@ export function dedupeExactWallSkills(categorized = {}) {
   return { categorized: out, removed }
 }
 
-// Human-voice rule (Aditya 26 Dec 2026 IST 23:29): rewrite machine-generated
-// bilkul nahi lagna chahiye.
+// Human-voice rule (Aditya 26 Dec 2026 IST 23:29): the rewrite must not
+// look machine-generated at all.
 export const HUMAN_VOICE_RULE_26DEC = `
-14. Human voice (Aditya hard rule): resume candidate ke apne likhe jaisa lage, machine-generated bilkul nahi.
-- Candidate ke apne shabd/phrase jahan sahi hain wahan barkaraar rakho; sirf galti, tense, ya kamzor jagah badlo. Har bullet ko ek hi template (verb + tool + result) mein mat dhaalo — bullet ki lambai aur shape natural vary kare, kuch chhote kuch lambe jaise insaan likhta hai.
-- Summary machine-jaisi nahi: "results-driven professional with X years of experience in leveraging..." type opener banned. Candidate ki awaaz mein seedhi baat, uske domain ke shabd.
-- Ek hi opener/verb 3 se zyada bullet mein nahi; ek hi tail clause do bullet mein nahi; har bullet mein number ghusana bhi machine tell hai — density rule ke andar raho. Code gate naapega (27 Dec): opener max 3, lambai CV kam se kam 15% (6+ bullet), template naap max 40%, khaali phrase summary+bullet dono mein 0, candidate ke asal shabd 50% se kam bache to flag. Lambai variance original ke 90-115% ke andar, pointer kaat kar nahi.
-- Judge test: padhne wale ko lage candidate ne khud likha hai, bas achhe se edit hua hai.`
+14. Human voice (Aditya hard rule): the resume should look like the candidate wrote it themselves, not machine-generated at all.
+- Keep the candidate's own words/phrases where they are right; change only mistakes, tense, or weak places. Do not cast every bullet into one template (verb + tool + result) — bullet length and shape should vary naturally, some short, some long, the way a person writes.
+- Summary not machine-like: "results-driven professional with X years of experience in leveraging..." type opener banned. Straight talk in the candidate's voice, in their domain's words.
+- The same opener/verb in no more than 3 bullets; the same tail clause in no two bullets; pushing a number into every bullet is also a machine tell — stay inside the density rule. Code gate will measure (27 Dec): opener max 3, length CV at least 15% (6+ bullets), template measure max 40%, empty phrases 0 in both summary+bullets, flag if less than 50% of the candidate's actual words remain. Length variance within 90-115% of the original, not by cutting pointers.
+- Judge test: the reader should feel the candidate wrote it themselves, just well edited.`
 
-// --- Claude rules 26 Dec 2026 night (Aditya: jo ho sakta hai achhe se
-// implement karo). USP barkaraar: suggested metrics clean mein prep
-// defence ke saath, skills wall bada, JD coverage kabhi nahi girta.
-// One-tap confirm abhi implement NAHI (Aditya ka faisla baki) — sirf
-// claim tag design note neeche hai.
+// --- Claude rules 26 Dec 2026 night (Aditya: whatever can be done, implement it well).
+// USP kept: suggested metrics in the clean version with prep
+// defence, skills wall large, JD coverage never falls.
+// One-tap confirm is NOT implemented yet (Aditya's decision pending) — only
+// the claim tag design note is below.
 export const CLAUDE_RULES_26DEC = `
-15. Claude rules (26 Dec night; machine feel kam, USP poora):
-- Skills wall sajawat: 4-5 category, har category EK hi line mein, bullet-proven skill pehle, wall-only baad mein. Exact duplicate ek hi baar. Top-10 JD skill jo candidate ke paas hai woh kisi bullet mein bhi aaye (proof wala bullet, invent nahi). Wall se skill sirf size ke liye kabhi mat ghatao — tool-heavy role (DevOps/data) mein 25-30 genuine skill chalega, kaato mat. Category ko 7-7 ki continuation line mein MAT todo — 26 Dec r5-vs-r6 same-judge blind test mein wall split machine feel +7 points le gaya aur r5 75% forced-choice jeeta; split wapas liya gaya hai.
-- Metric density: numbered bullet kul ka max 50%, latest role mein zyada, purane role mein kam. Lagataar 2 se zyada metric bullet nahi — beech mein bina-number wala scope/story bullet rakho. Asli (source) number insaani dikhne ke liye kabhi mat hatao; density cap sirf suggested number jodne par hai. Sales/performance-marketing role mein 60-70% density normal hai, wahan cap 70%.
-- Summary voice DYNAMIC hai (Aditya 27 Dec 2026): brief.summaryVoice ka faisla code naap se aata hai — original mein "I" natural + baat specific ho to first-person rakho, sirf JD shabd ghusao; "I" hai par baat khaali ho to no-I mein badlo specific banao; "I" hai hi nahi to no-I rakho, zabardasti "I" kabhi nahi. Lambai 40-60 words. Neeche SUMMARY VOICE FAISLA wali exact instruction hi final hai, seniority/role-type se awaaz tay mat karo.
-- First-person VARIANT option (27 Dec unseen test): mazboot+specific summary (specificity 50%+, strength 55%+, khaali max ek phrase) par hi writer-made first-person variant allowed hai jab brief mein variant mode ho — "I" exact 1-3 baar, candidate ke asal number/shabd barkaraar. Kamzor/khaali/bina-summary par variant kabhi nahi, no-I hi. Default faisla variant se nahi badalta.
-- Section order variant (27 Dec): default proof-first (summary, experience, projects, skills, education, certifications) hi hai; competencies-first (summary ke turant baad skills/Core Competencies) sirf brief.sectionOrder flag par judge A/B ke liye hai. Dono mein wall poora, koi section gayab nahi, content nahi badlega sirf hierarchy.
-- Bullet order: JD-relevant aur sabse mazboot bullet upar SIRF jab candidate ki story flow na toote; har role mein ek jaisa uniform reorder mat karo (uniform rhythm machine tell hai, r6 test). Weak bullet (koi result/scope nahi) shrink karo ya filler tail kaato — pointer retention 85% se upar barkaraar, original detail gayab nahi. Current role ke bullet present tense mein, passive fragment opener ("Manual reporting replaced with...", "Trends compared to...") banned — exact verb se shuru karo (Replaces/Compares), dictionary-first repair.
-- Claim tag (design note, one-tap confirm Aditya ka faisla baki): har number/skill claim ka tag prep mein rakho — source (original mein tha), derived (source se arithmetic), suggested (size humne diya, prep defence ke saath clean mein rahega USP se), confirmed (candidate ne confirm kiya). Tag sirf hisaab ke liye hai, suggested ko clean se hatana abhi rule nahi hai.`
+15. Claude rules (26 Dec night; less machine feel, USP complete):
+- Skills wall presentation: 4-5 categories, every category in ONE line, bullet-proven skills first, wall-only later. Exact duplicate only once. A top-10 JD skill the candidate has should also appear in some bullet (a bullet with proof, not invented). Never reduce skills from the wall just for size — in a tool-heavy role (DevOps/data) 25-30 genuine skills are fine; do not cut. Do NOT break a category into 7-7 continuation lines — in the 26 Dec r5-vs-r6 same-judge blind test the wall split took machine feel +7 points and r5 won 75% forced-choice; the split has been taken back.
+- Metric density: numbered bullets max 50% of the total, more in the latest role, less in older roles. No more than 2 metric bullets in a row — keep a no-number scope/story bullet in between. Never remove actual (source) numbers to look human; the density cap is only on adding suggested numbers. In sales/performance-marketing roles 60-70% density is normal; the cap there is 70%.
+- Summary voice is DYNAMIC (Aditya 27 Dec 2026): the brief.summaryVoice decision comes from code measurement — if "I" in the original is natural + the content is specific, keep first-person and only weave in JD words; if "I" is there but the content is empty, change to no-I and make it specific; if there is no "I" at all, keep no-I, never force "I". Length 40-60 words. The exact SUMMARY VOICE DECISION instruction below is final; do not decide the voice from seniority/role-type.
+- First-person VARIANT option (27 Dec unseen test): a writer-made first-person variant is allowed only on a strong+specific summary (specificity 50%+, strength 55%+, empty max one phrase) when the brief has variant mode — "I" exactly 1-3 times, the candidate's actual numbers/words kept. Never a variant on a weak/empty/no-summary case; no-I only. The default decision does not change because of the variant.
+- Section order variant (27 Dec): the default is proof-first (summary, experience, projects, skills, education, certifications) only; competencies-first (skills/Core Competencies right after the summary) is only on the brief.sectionOrder flag for judge A/B. In both, the wall is complete, no section missing; content will not change, only hierarchy.
+- Bullet order: JD-relevant and strongest bullets on top ONLY when the candidate's story flow does not break; do not do the same uniform reorder in every role (uniform rhythm is a machine tell, r6 test). Shrink a weak bullet (no result/scope) or cut its filler tail — pointer retention kept above 85%, original detail not missing. Current role bullets in present tense; passive fragment openers ("Manual reporting replaced with...", "Trends compared to...") banned — start with the exact verb (Replaces/Compares), dictionary-first repair.
+- Claim tag (design note, one-tap confirm Aditya's decision pending): keep a tag for every number/skill claim in prep — source (it was in the original), derived (arithmetic from source), suggested (we gave the size; it will stay in the clean version with prep defence, for the USP), confirmed (the candidate confirmed it). The tag is only for accounting; removing suggested from the clean version is not a rule yet.`
 
 const TOOL_HEAVY = /devops|data engineer|platform|cloud|site reliability|sre/i
 const SALES_ROLE = /sales|performance marketing|growth marketing|media buy/i
 const FIRST_PERSON_OK = /startup|design|content|copywrit|brand/i
 
-// Wall sajawat: proof pehle, category EK line mein (skill kabhi ghatao
-// mat). 7-7 continuation split 26 Dec r5-vs-r6 same-judge blind test mein
-// machine feel badha gaya (r6 machine 73.5% vs r5 66.5%), isliye split
-// wapas liya gaya. Tool-heavy mein cap 30.
+// Wall presentation: proof first, category in ONE line (never reduce skills).
+// The 7-7 continuation split increased machine feel in the 26 Dec r5-vs-r6 same-judge blind test
+// (r6 machine 73.5% vs r5 66.5%), so the split
+// was taken back. Cap 30 in tool-heavy.
 export function organizeSkillsWall(categorized = {}, { proven = new Set(), role = '' } = {}) {
   const { categorized: deduped, removed } = dedupeExactWallSkills(categorized)
   const cap = TOOL_HEAVY.test(role) ? 30 : 35
@@ -171,10 +171,10 @@ export function organizeSkillsWall(categorized = {}, { proven = new Set(), role 
     out[cat] = sorted; total += sorted.length
   }
   return { categorized: out, removed, total, cap, overCap: total > cap,
-    note: total > cap ? 'wall cap se upar hai par skill ghatao mat — sajawat hi ilaaj hai (USP)' : 'wall cap ke andar' }
+    note: total > cap ? 'wall is above the cap but do not reduce skills — presentation is the only remedy (USP)' : 'wall within the cap' }
 }
 
-// Density check: sirf suggested jodne ka cap; source number kabhi nahi hat-ta.
+// Density check: cap only on adding suggested; source numbers are never removed.
 export function checkMetricDensity(roles = [], { role = '' } = {}) {
   const capPct = SALES_ROLE.test(role) ? 70 : 50
   const hasNum = (t) => /\d/.test(String(t).replace(/\b(?:19|20)\d{2}\b/g, ''))
@@ -190,12 +190,12 @@ export function checkMetricDensity(roles = [], { role = '' } = {}) {
   const densityPct = tot ? Math.round(100 * num / tot) : 0
   return { densityPct, capPct, overCap: densityPct > capPct, maxConsecutive: maxConsec,
     consecutiveOk: maxConsec <= 2, perRole,
-    note: 'cap sirf suggested number par; source number kabhi mat hatao' }
+    note: 'cap only on suggested numbers; never remove source numbers' }
 }
 
-// Summary check: 40-60 words. Faisla (brief.summaryVoice) ho to gate
-// usi se milega (27 Dec dynamic); faisla na ho to purana default
-// bina-"I" (startup/design/content variant) barkaraar hai.
+// Summary check: 40-60 words. If there is a decision (brief.summaryVoice), the gate
+// will match it (27 Dec dynamic); if there is no decision, the old default
+// without "I" (startup/design/content variant) is kept.
 export function checkSummaryStyle(summary = '', { role = '', decision = null } = {}) {
   const words = String(summary).trim().split(/\s+/).filter(Boolean).length
   const firstPerson = /\bI\b|\bmy\b/i.test(summary)
@@ -211,8 +211,8 @@ export function checkSummaryStyle(summary = '', { role = '', decision = null } =
     ok: words >= 40 && words <= 60 && (!firstPerson || firstPersonAllowed) }
 }
 
-// Bullet order: JD-relevant + numbered mazboot bullet upar; weak neeche
-// (hatao nahi — pointer retention barkaraar, sirf order badlo).
+// Bullet order: JD-relevant + numbered strong bullets on top; weak below
+// (do not remove — pointer retention kept, only change the order).
 export function orderBulletsByRelevance(bullets = [], jdKeywords = []) {
   const kws = jdKeywords.map((k) => String(k).toLowerCase())
   const score = (b) => { const t = (typeof b === 'string' ? b : b.text || '').toLowerCase()
@@ -222,8 +222,8 @@ export function orderBulletsByRelevance(bullets = [], jdKeywords = []) {
 }
 
 // Claim tag design note (one-tap confirm pending Aditya decision):
-// source | derived | suggested | confirmed. Suggested clean mein
-// rahega (USP) jab tak Aditya one-tap par faisla nahi deta.
+// source | derived | suggested | confirmed. Suggested will stay in the clean version
+// (USP) until Aditya gives a decision on one-tap.
 export function tagClaim({ inOriginal = false, arithmeticFromSource = false,
   candidateConfirmed = false } = {}) {
   if (candidateConfirmed) return 'confirmed'

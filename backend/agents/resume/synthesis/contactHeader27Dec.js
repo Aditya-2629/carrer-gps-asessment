@@ -1,23 +1,23 @@
 // Resume header contact fixed order (Aditya, 27 Dec 2026 IST):
-// location pehle, phir mobile, phir email, phir LinkedIn, phir
-// GitHub, phir portfolio. Candidate kisi bhi order mein de, output
-// hamesha isi order mein. Header lamba ho to font size kam karke ek
-// line mein adjust karo — mobile number neeche kabhi na gire
-// (Darshan mein gira tha). Jo item candidate ke paas nahi woh skip,
-// invent kabhi nahi. Link clickable preserved rahega.
-// Python renderer (services/pythonDocxGenerator.py) yahi constants
-// mirror karta hai — ek jagah badlo to doosri bhi badlo.
+// location first, then mobile, then email, then LinkedIn, then
+// GitHub, then portfolio. Whatever order the candidate gives, the output
+// is always in this order. If the header is long, reduce the font size and adjust it into one
+// line — the mobile number must never fall below
+// (it fell in Darshan's case). An item the candidate does not have is skipped,
+// never invented. Links will stay clickable and preserved.
+// The Python renderer (services/pythonDocxGenerator.py) mirrors these same constants
+// — change one place and change the other too.
 
 export const CONTACT_HEADER_ORDER = Object.freeze([
   'location', 'phone', 'email', 'linkedin', 'github', 'portfolio',
 ])
 
-// Ek-line naap exact labelled: US Letter 612pt, margin 620dxa=31pt
-// dono taraf, usable 550pt. Times New Roman ausat akshar chaudaai
-// 0.46em se hisaab. Font 9.5pt se shuru, 0.5pt kadam se ghatega,
-// floor 7pt — usse chhota padhna mushkil. Floor par bhi na aaye to
-// display label chhota hoga (LinkedIn/Portfolio shabd, href wahi
-// clickable) — item giraega nahi, mobile neeche nahi jayega.
+// One-line measure exact labelled: US Letter 612pt, margin 620dxa=31pt
+// on both sides, usable 550pt. Calculated from Times New Roman average character width
+// 0.46em. Font starts at 9.5pt, shrinks in 0.5pt steps,
+// floor 7pt — smaller than that is hard to read. If it still does not fit at the floor,
+// the display label becomes short (the word LinkedIn/Portfolio, href stays
+// clickable) — the item will not drop, the mobile will not go below.
 export const CONTACT_HEADER_FONT = Object.freeze({
   baseSizePt: 9.5,
   minSizePt: 7,
@@ -38,9 +38,9 @@ const isGenericLink = (v) => {
 const visibleUrl = (v) => clean(v).replace(/^https?:\/\/(?:www\.)?/i, '').replace(/\/+$/, '')
 const hrefOf = (v) => (/^https?:\/\//i.test(clean(v)) ? clean(v) : `https://${visibleUrl(v)}`)
 
-// Candidate fields kisi bhi order/shape mein aaye, items hamesha
-// fixed order mein bante hain. Missing/generic item skip — URL
-// invent kabhi nahi hota.
+// Whatever order/shape candidate fields come in, items always
+// build in the fixed order. Missing/generic item skipped — a URL
+// is never invented.
 export function buildContactHeaderItems(fields = {}) {
   const items = []
   const push = (kind, display, href = null) => {
@@ -53,17 +53,17 @@ export function buildContactHeaderItems(fields = {}) {
   if (!isGenericLink(fields.linkedin)) {
     push('linkedin', visibleUrl(fields.linkedin), hrefOf(fields.linkedin))
   }
-  // Asal URL hi display hoga (Claude 27 Dec: header mein sirf
-  // "GitHub" shabd tha, URL nahi) — label sirf tab jab header
-  // font floor par bhi ek line mein na aaye (neeche wala shrink).
+  // Only the actual URL will display (Claude 27 Dec: the header had only
+  // the word "GitHub", not the URL) — label only when the header
+  // does not fit in one line even at the font floor (the shrink below).
   if (!isGenericLink(fields.github)) {
     push('github', visibleUrl(fields.github), hrefOf(fields.github))
   }
   if (!isGenericLink(fields.portfolio)) {
     push('portfolio', visibleUrl(fields.portfolio), hrefOf(fields.portfolio))
   }
-  // Font floor (7pt) par bhi ek line na aaye to lamba display label
-  // chhota karo — href/clickable wahi rahega, item gayab nahi hoga.
+  // If it does not fit in one line even at the font floor (7pt), shorten the long display label
+  // — href/clickable stays the same, the item will not disappear.
   const fitsAtFloor = (list) => contactHeaderText(list).length
     * CONTACT_HEADER_FONT.avgCharWidthEm * CONTACT_HEADER_FONT.minSizePt
     <= CONTACT_HEADER_FONT.usableWidthPt
@@ -96,9 +96,9 @@ export function contactHeaderFontSize(items = []) {
     shrunk: sizePt < f.baseSizePt }
 }
 
-// Gate: order sahi, ek line, link clickable, kuch invented nahi.
-// sourceFields candidate ke asal fields hain — har item unhi se
-// trace hona chahiye.
+// Gate: order right, one line, links clickable, nothing invented.
+// sourceFields are the candidate's actual fields — every item must
+// trace back to them.
 export function checkContactHeader(items = [], sourceFields = {}) {
   const issues = []
   const orderIdx = items.map((i) => CONTACT_HEADER_ORDER.indexOf(i.kind))
@@ -106,46 +106,46 @@ export function checkContactHeader(items = [], sourceFields = {}) {
     issues.push({ type: 'contact_unknown_kind',
       detail: items.filter((i) => !CONTACT_HEADER_ORDER.includes(i.kind))
         .map((i) => i.kind).join(', '),
-      fix: 'Header mein sirf location/phone/email/linkedin/github/portfolio rakho.' })
+      fix: 'Keep only location/phone/email/linkedin/github/portfolio in the header.' })
   }
   for (let k = 1; k < orderIdx.length; k++) {
     if (orderIdx[k] <= orderIdx[k - 1]) {
       issues.push({ type: 'contact_order_wrong',
         detail: items.map((i) => i.kind).join(' > '),
-        fix: `Contact order fixed hai: ${CONTACT_HEADER_ORDER.join(' > ')} — isi order mein rakho.` })
+        fix: `Contact order is fixed: ${CONTACT_HEADER_ORDER.join(' > ')} — keep it in this order.` })
       break
     }
   }
   const font = contactHeaderFontSize(items)
   if (items.length && !font.fitsOneLine) {
     issues.push({ type: 'contact_header_wraps',
-      detail: `${font.chars} chars, ${font.sizePt}pt par bhi ~${font.estimatedWidthPt}pt > ${font.usableWidthPt}pt usable`,
-      fix: 'Header ek line mein rakho: font floor 7pt tak ghatao, phir bhi na aaye to display chhota karo (label), item girao/invent mat karo.' })
+      detail: `${font.chars} chars, even at ${font.sizePt}pt ~${font.estimatedWidthPt}pt > ${font.usableWidthPt}pt usable`,
+      fix: 'Keep the header in one line: shrink the font to the 7pt floor; if it still does not fit, shorten the display (label); do not drop or invent an item.' })
   }
   for (const item of items) {
     const source = clean(sourceFields[item.kind])
     if (!source) {
       issues.push({ type: 'contact_invented', detail: `${item.kind}: ${item.display}`,
-        fix: `${item.kind} candidate ke paas nahi hai — header se hatao, invent mat karo.` })
+        fix: `The candidate does not have ${item.kind} — remove it from the header, do not invent it.` })
       continue
     }
     if (['email', 'linkedin', 'github', 'portfolio'].includes(item.kind)
         && !item.href) {
       issues.push({ type: 'contact_link_not_clickable', detail: item.kind,
-        fix: `${item.kind} clickable hyperlink rakho, href candidate ke diye URL se hi bane.` })
+        fix: `Keep ${item.kind} as a clickable hyperlink; the href must be built only from the URL the candidate gave.` })
     }
     if (item.href && item.kind !== 'email') {
       const hrefKey = visibleUrl(item.href).toLowerCase()
       const sourceKey = visibleUrl(source).toLowerCase()
       if (!hrefKey.includes(sourceKey) && !sourceKey.includes(hrefKey)) {
         issues.push({ type: 'contact_link_invented',
-          detail: `${item.kind} href ${item.href} candidate ke ${source} se trace nahi hota`,
-          fix: 'Link candidate ka diya URL hi rakho, naya URL mat banao.' })
+          detail: `${item.kind} href ${item.href} does not trace to the candidate's ${source}`,
+          fix: 'Keep the link as the URL the candidate gave; do not make a new URL.' })
       }
     }
     if (item.kind === 'email' && item.href !== `mailto:${source}`) {
       issues.push({ type: 'contact_link_invented', detail: `email href ${item.href}`,
-        fix: 'Email href candidate ke email ka mailto hi rakho.' })
+        fix: "Keep the email href as the mailto of the candidate's email." })
     }
   }
   return { ok: issues.length === 0, order: items.map((i) => i.kind),

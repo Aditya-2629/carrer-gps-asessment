@@ -26,7 +26,7 @@ export function keywordCoverage(keywords = [], text = '') {
   const hit = keywords.filter((k) => hay.includes(String(k).toLowerCase()))
   return { coveragePct: keywords.length ? Math.round(hit.length / keywords.length * 1000) / 10 : null, hit, missing: keywords.filter((k) => !hit.includes(k)) }
 }
-// Weaving plan: keyword sirf wahan jahan proof hai (wall ya original bullet).
+// Weaving plan: a keyword only where there is proof (wall or original bullet).
 export function weavingPlan(keywords = [], wall = [], originalBullets = [], newBullets = []) {
   const wallHay = wall.join(' ').toLowerCase()
   return keywords.map((k) => {
@@ -35,7 +35,7 @@ export function weavingPlan(keywords = [], wall = [], originalBullets = [], newB
     const proofBullet = originalBullets.findIndex((b) => String(b).toLowerCase().includes(kl))
     const inWall = wallHay.includes(kl)
     return { keyword: k, inNew, proof: proofBullet >= 0 ? `bullet_${proofBullet}` : inWall ? 'wall-only' : 'none',
-      action: inNew ? 'already' : proofBullet >= 0 ? `weave into bullet_${proofBullet} exact phrase, touch nothing else` : inWall ? 'wall-only, prep verify, bullet mein invent mat karo' : 'skip, no proof' }
+      action: inNew ? 'already' : proofBullet >= 0 ? `weave into bullet_${proofBullet} exact phrase, touch nothing else` : inWall ? 'wall-only, prep verify, do not invent it in a bullet' : 'skip, no proof' }
   })
 }
 export function detailDepthGate({ originalBullets, newBullets, newText, keywords }) {
@@ -43,7 +43,7 @@ export function detailDepthGate({ originalBullets, newBullets, newText, keywords
   const len = bulletLengthRatio(originalBullets, newBullets)
   const kw = keywordCoverage(keywords, newText)
   const fails = []
-  if (ret.retentionPct !== null && ret.retentionPct < 85) fails.push({ code: 'pointer-retention', pct: ret.retentionPct, fix: 'critic specific: exact dropped pointer exact bullet mein wapas, touch nothing else', dropped: ret.dropped.slice(0, 5) })
-  if (len.pass === false) fails.push({ code: 'bullet-thin', ratioPct: len.ratioPct, fix: 'critic specific: original detail clause wapas, lambai 90-115%' })
+  if (ret.retentionPct !== null && ret.retentionPct < 85) fails.push({ code: 'pointer-retention', pct: ret.retentionPct, fix: 'critic specific: put the exact dropped pointer back in the exact bullet, touch nothing else', dropped: ret.dropped.slice(0, 5) })
+  if (len.pass === false) fails.push({ code: 'bullet-thin', ratioPct: len.ratioPct, fix: 'critic specific: restore the original detail clause, length 90-115%' })
   return { pass: !fails.length, fails, retention: ret, length: len, keyword: kw }
 }

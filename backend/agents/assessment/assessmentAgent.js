@@ -588,9 +588,9 @@ export function synthesizeRootCauseAndActions({
   seniorityTier = 'Mid-Level',
 } = {}) {
   const ans = { ...answers }
-  // Questionnaire audit 27 Dec: biggestChallenge aksar sirf 'Other'
-  // hota hai (frontend selected sync karta tha, note nahi) — asal
-  // jawab frustration.note hai. Evidence mein wahi jaye.
+  // Questionnaire audit 27 Dec: biggestChallenge is often only 'Other'
+  // (the frontend synced the selected value, not the note) — the real
+  // answer is frustration.note. That is what goes into the evidence.
   const statedChallenge = answerText(ans.frustration)
     || (ans.biggestChallenge && ans.biggestChallenge !== 'Other' ? answerText(ans.biggestChallenge) : '')
   if (statedChallenge) ans.biggestChallenge = statedChallenge

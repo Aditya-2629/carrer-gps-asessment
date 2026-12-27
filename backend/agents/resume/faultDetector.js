@@ -314,13 +314,13 @@ export function detectResumeFaults(resume, options = {}) {
 
   const faults = []
   const add = (f) => faults.push({ owner: 'candidate', ...f })
-  // Team5 M04/M14: khaali resume chup nahi; future date fault.
+  // Team5 M04/M14: an empty resume is not silent; future date is a fault.
   if (!r.roles.length && !r.projects.length && !r.skills.length && !String(r.summary||'').trim())
-    add({ type: 'empty_resume', severity: 'critical', why: 'Resume khaali hai — content nahi mila, dobara upload karein.' })
+    add({ type: 'empty_resume', severity: 'critical', why: 'The resume is empty — no content was found, please upload again.' })
   for (const role of r.roles) {
     const m = String(role.dates||'').match(/(\d{4})/)
     if (m && Number(m[1]) * 12 > nowIdx + 12)
-      add({ type: 'future_date', severity: 'major', why: `Future date (${role.dates}) — start date aaj se aage hai, theek karein.` })
+      add({ type: 'future_date', severity: 'major', why: `Future date (${role.dates}) — the start date is ahead of today, please fix it.` })
   }
 
   const roleText = (role) =>
@@ -471,10 +471,10 @@ export function detectResumeFaults(resume, options = {}) {
     const claimSentence = sentencesOf(claimMatch.text)
       .find((s) => s.includes(claimMatch.match.slice(0, 12))) ||
       claimMatch.text
-    // Domain claim sirf tab jab years ek hi domain se bandhe hon:
-    // "6 years in healthcare" haan, lekin "6+ years of experience in
-    // banking and healthcare" kul experience hai, ek domain ka daava
-    // nahi — Alekya case, jhootha flag laga tha (23 Dec 2026).
+    // A domain claim counts only when the years are tied to one domain:
+    // "6 years in healthcare" yes, but "6+ years of experience in
+    // banking and healthcare" is total experience, not a claim about
+    // one domain — Alekya case, a false flag was raised (23 Dec 2026).
     const scopeMatch = claimSentence.match(
       /years?\b[^.,;]*?\b(?:in|of|within)\s+([^.,;]+)/i)
     const scopePhrase = scopeMatch ? scopeMatch[1] : ''
@@ -496,11 +496,11 @@ export function detectResumeFaults(resume, options = {}) {
       problems.push(`the claim (${fmtMonths(yoeClaim.claimMonths)}) ` +
         `exceeds ALL dated job time combined (${fmtMonths(totalJobMonths)})`)
     }
-    // Reality rule (Aditya, 23 Dec 2026): degree/college ke saath
-    // overlap wala role poora experience gina jaata hai (last-year
-    // job asli hai). Claim kul role-time se mile to mismatch nahi;
-    // overlap sirf degree_overlap_unlabelled confirm-question hai,
-    // experience se minus kabhi nahi.
+    // Reality rule (Aditya, 23 Dec 2026): a role overlapping a
+    // degree/college counts as full experience (a last-year
+    // job is real). If the claim matches total role time, no mismatch;
+    // overlap is only a degree_overlap_unlabelled confirm-question,
+    // never minus from experience.
     if (domainClaim && domainMonths !== null &&
       yoeClaim.claimMonths > domainMonths + TOL) {
       severity = severity || 'medium'

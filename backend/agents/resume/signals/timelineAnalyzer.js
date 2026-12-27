@@ -48,9 +48,9 @@ export function parseDateToken(token, referenceDate = new Date()) {
   if (monthYearMatch) {
     const monthKey = monthYearMatch[1].slice(0, 3)
     const month = MONTH_NAMES[monthKey] || MONTH_NAMES[monthYearMatch[1]]
-    if (!month) return null // Team1: galat month (Smarch) January nahi banta
+    if (!month) return null // Team1: a wrong month (Smarch) does not become January
     const year = parseInt(monthYearMatch[2], 10)
-    if (year < 1900 || year > 2100) return null // Team5: future/absurd year token rakho, flag parseDateRange dega (chup-chaap null nahi)
+    if (year < 1900 || year > 2100) return null // Team5: keep a future/absurd year token; parseDateRange will flag it (no silent null)
     return { year, month, raw: token.trim(), isPresent: false }
   }
 
@@ -74,7 +74,7 @@ export function parseDateToken(token, referenceDate = new Date()) {
   const slashMatch = clean.match(/^(\d{1,2})[-\/](\d{4})$/)
   if (slashMatch) {
     const month = parseInt(slashMatch[1], 10)
-    if (month < 1 || month > 12) return null // Team1: month 13 accept nahi
+    if (month < 1 || month > 12) return null // Team1: month 13 is not accepted
     return { year: parseInt(slashMatch[2], 10), month, raw: token.trim(), isPresent: false }
   }
 
@@ -112,8 +112,8 @@ export function parseDateRange(rangeStr, referenceDate = new Date()) {
 
   const startVal = startParsed.year * 12 + startParsed.month
   const rawEndVal = (endParsed || startParsed).year * 12 + (endParsed || startParsed).month
-  // Team1 wire-up date guard (wireupGuards.validateDateRange wala rule):
-  // future/reversed/absurd date flag, YOE mein jhoothe months kabhi nahi.
+  // Team1 wire-up date guard (the wireupGuards.validateDateRange rule):
+  // flag future/reversed/absurd dates; never false months in YOE.
   const { year: nowYear, month: nowMonth } = getCurrentDate(referenceDate)
   const nowVal = nowYear * 12 + nowMonth
   const flags = []
@@ -124,7 +124,7 @@ export function parseDateRange(rangeStr, referenceDate = new Date()) {
   if (startParsed.year > nowYear + 1 || (endParsed || startParsed).year > nowYear + 1) flags.push('absurd_future_date')
   const validForDuration = !flags.includes('future_start_date') &&
     !flags.includes('reversed_date_range') && !flags.includes('absurd_past_date')
-  const endVal = Math.min(rawEndVal, nowVal) // future hissa YOE mein nahi
+  const endVal = Math.min(rawEndVal, nowVal) // the future part is not in YOE
   const durationMonths = validForDuration ? Math.max(0, endVal - startVal + 1) : 0
 
   return {

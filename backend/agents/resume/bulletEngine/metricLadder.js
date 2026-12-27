@@ -8,13 +8,12 @@
  *                         "halved" -> 50%, "doubled" -> 100% increase)
  *   suggested_unverified new number the model proposes. Declared in
  *                        addedMetrics + flagged suggested_unverified =
- *                        honest suggestion: DOCX mein BY DEFAULT jaata
- *                        hai (Aditya, 22 Dec 2026: "by default ye
- *                        cheezein karni hi hain"), preparation document
- *                        mein disclosed, admin ko list dikhti hai par
- *                        confirm gate block nahi karta. Undeclared new
- *                        numbers (addedMetrics mein declare nahi) chhupaya
- *                        jhooth hai: blocked, unflagged=error.
+ *                        honest suggestion: it goes into the DOCX BY DEFAULT
+ *                        (Aditya, 22 Dec 2026: "these things must be done
+ *                        by default"), disclosed in the preparation document,
+ *                        the admin sees the list but the confirm gate does not
+ *                        block. Undeclared new numbers (not declared in
+ *                        addedMetrics) are a hidden falsehood: blocked, unflagged=error.
  *   none                 no metric in the bullet.
  *
  * DOCX gate alignment: services/confirmationRecord.js gateBulletsForDocx
@@ -32,7 +31,7 @@ import {
 
 // Fraction phrases need fraction CONTEXT: "half-day workshop" and
 // "first quarter review" are calendar words, not 50%/25% results
-// (critic round 22 Dec 2026 — incidental fraction derived a jhooth).
+// (critic round 22 Dec 2026 — an incidental fraction derived a falsehood).
 const FRACTION_PHRASES = [
   { re: /\b(?:about|around|approximately|approx\.?|nearly|almost|roughly)\s+(?:half|one[-\s]half)\b|\bby\s+(?:about\s+|around\s+|nearly\s+)?half\b|\bhalf\s+of\b|\bone[-\s]half\b|\b(?:cut|reduced|reducing|dropped|lowered|slashed|halved)\b[^.]{0,40}\bhalf\b/i, pct: 50, label: 'half' },
   { re: /\btwo[-\s]thirds?\b/i, pct: 66, label: 'two-thirds' },
@@ -521,8 +520,8 @@ export function classifyMetric(bullet = {}, { confirmed: confirmedOpt = false } 
   }
 
   // Suggested / invented rung. Declared + flagged = honest suggestion,
-  // DOCX mein by default (disclosed in prep doc + admin list, no confirm
-  // gate). Undeclared = chhupaya jhooth: blocked from DOCX.
+  // Into the DOCX by default (disclosed in prep doc + admin list, no confirm
+  // gate). Undeclared = a hidden falsehood: blocked from DOCX.
   const allNewRaws = [...new Set([...newTokens.map((t) => t.raw), ...newMultipliers])]
   // Declared flag must cover the ACTUAL new numbers: declaring "10%" (or
   // "banana") does not flag an invented "90%" in the bullet text.
@@ -608,9 +607,9 @@ export function classifyMetric(bullet = {}, { confirmed: confirmedOpt = false } 
     everyNewDeclared,
     policyBlockedMetrics,
     prepDocEntry,
-    // Default-allow: declared+flagged suggested metric DOCX mein jaata
-    // hai bina admin confirm. isNewAdded bullet khud unconfirmed ho to
-    // bullet hi bahar hai (invented story gate alag hai).
+    // Default-allow: a declared+flagged suggested metric goes into the DOCX
+    // without admin confirm. If an isNewAdded bullet is itself unconfirmed,
+    // the bullet itself is out (the invented-story gate is separate).
     docxEligible: flagged && (!bullet.isNewAdded || confirmed),
     adminFlag: {
       bulletId: bullet.bulletId || null,

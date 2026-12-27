@@ -214,10 +214,10 @@ export const CONTROLLED_ROLES = [
 ]
 
 /**
- * Experience saal — Aditya fix 27 Dec 2026 IST:
- * 1. Resume job DATES se asal saal (overlap merge, intern exclude).
- * 2. Dates na milein tabhi parser-total / regex / block andaza,
- *    aur woh andaza LABELLED rahega (source + isEstimate).
+ * Experience years — Aditya fix 27 Dec 2026 IST:
+ * 1. Real years from resume job DATES (overlap merged, intern excluded).
+ * 2. Only if dates are not found, a parser-total / regex / block estimate,
+ *    and that estimate stays LABELLED (source + isEstimate).
  */
 const MONTH_INDEX = { jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,sept:8,oct:9,nov:10,dec:11,
   january:0,february:1,march:2,april:3,june:5,july:6,august:7,september:8,october:9,november:10,december:11 }
@@ -264,7 +264,7 @@ function experienceIntervals(canonicalResume, now) {
   return intervals
 }
 
-/** Dates se asal saal; overlap do baar nahi gina jayega. */
+/** Real years from dates; overlap is not counted twice. */
 export function computeExperienceYearsFromDates(canonicalResume = null, { now = new Date() } = {}) {
   const intervals = experienceIntervals(canonicalResume, now).sort((a, b) => a[0] - b[0])
   if (!intervals.length) return null
@@ -276,12 +276,12 @@ export function computeExperienceYearsFromDates(canonicalResume = null, { now = 
   months += curEnd - curStart + 1
   if (months <= 0) return null
   return { years: Math.round((months / 12) * 10) / 10, months, intervalsUsed: intervals.length,
-    source: 'resume_dates', isEstimate: false, label: 'resume job dates se gina gaya' }
+    source: 'resume_dates', isEstimate: false, label: 'counted from resume job dates' }
 }
 
 /**
  * @returns {{years:number, source:string, isEstimate:boolean, label:string}|null}
- * Dates sabse upar; andaza sirf dates na milein tab, labelled.
+ * Dates first; an estimate only when dates are not found, labelled.
  */
 export function extractResumeYearsDetailed(canonicalResume = null, resumeText = '', { now = new Date() } = {}) {
   const fromDates = computeExperienceYearsFromDates(canonicalResume, { now })
@@ -295,7 +295,7 @@ export function extractResumeYearsDetailed(canonicalResume = null, resumeText = 
     canonicalResume?.candidate?.experienceSummary?.totalYears
   if (directYears != null && !isNaN(directYears) && Number(directYears) > 0) {
     return { years: Number(directYears), source: 'parser_total', isEstimate: true,
-      label: 'andaaza: parser ka totalExperienceYears (dates nahi mile)' }
+      label: 'estimate: parser totalExperienceYears (dates not found)' }
   }
 
   const text = ((typeof canonicalResume?.summary === 'string' ? canonicalResume.summary : canonicalResume?.summary?.text || '') + ' ' + (resumeText || '')).toLowerCase()
@@ -308,7 +308,7 @@ export function extractResumeYearsDetailed(canonicalResume = null, resumeText = 
     if (match && match[1]) {
       const y = parseInt(match[1], 10)
       if (y > 0 && y < 45) return { years: y, source: 'regex_claim', isEstimate: true,
-        label: 'andaaza: resume mein likha "X years experience" (dates nahi mile)' }
+        label: 'estimate: "X years experience" written in the resume (dates not found)' }
     }
   }
 
@@ -317,12 +317,12 @@ export function extractResumeYearsDetailed(canonicalResume = null, resumeText = 
     const blockCount = list.length
     const years = blockCount >= 4 ? 7 : blockCount >= 2 ? 4 : 2
     return { years, source: 'block_count_estimate', isEstimate: true,
-      label: `andaaza: ${blockCount} job block gin kar (dates nahi mile)` }
+      label: `estimate: counted ${blockCount} job blocks (dates not found)` }
   }
   return null
 }
 
-/** Back-compat: sirf saal. Source chahiye to extractResumeYearsDetailed. */
+/** Back-compat: years only. For the source, use extractResumeYearsDetailed. */
 export function extractResumeYears(canonicalResume = null, resumeText = '') {
   return extractResumeYearsDetailed(canonicalResume, resumeText)?.years ?? null
 }
@@ -505,10 +505,10 @@ export const DOMAIN_SLUGS = ['healthcare', 'fintech', 'supply-chain', 'ai-genai'
 
 /**
  * Bucket key: role::band | role::domain::band | role::specialization::band
- * (backend ka khaas key backend-engineer::band hai.)
- * domainSlug back-compat ke liye middle segment hi rehta hai taaki purane
- * consumer scrape query ke liye label bana sakein; asal domain
- * domainOnlySlug mein, specialization specializationSlug mein.
+ * (the special backend key is backend-engineer::band.)
+ * For back-compat, domainSlug stays the middle segment so old
+ * consumers can build a label for the scrape query; the real domain is in
+ * domainOnlySlug, and the specialization in specializationSlug.
  */
 export function parseBucketKey(bucketKey = '') {
   const parts = String(bucketKey || '').split('::').filter(Boolean)
@@ -528,7 +528,7 @@ export function parseBucketKey(bucketKey = '') {
     domainOnlySlug: 'general', specializationSlug: null, experienceBucket: parts[1] || '3-5' }
 }
 
-/** Controlled specialization list — sirf yahi bucket key mein ja sakti hain. */
+/** Controlled specialization list — only these can go into a bucket key. */
 export function slugifySpecialization(value = '') {
   const slug = String(value || '').toLowerCase().trim()
     .replace(/full[\s_-]?stack/g, 'full-stack')
@@ -561,12 +561,12 @@ function paidExperienceCorpus(canonicalResume) {
 }
 
 /**
- * Specialization sirf saboot par (Aditya fix 27 Dec 2026 IST):
- * - user ne khud bola, ya
- * - LLM inferred + evidence phrase jo paid experience mein asal mein hai, ya
- * - target/experience title mein specialization ka naam, ya
- * - paid experience mein kam se kam 2 alag keyword aur tie nahi.
- * Saboot nahi = null. Skills-list/project akela saboot nahi.
+ * Specialization only on proof (Aditya fix 27 Dec 2026 IST):
+ * - the user said it themselves, or
+ * - LLM inferred + an evidence phrase that is really in paid experience, or
+ * - the specialization name in the target/experience title, or
+ * - at least 2 distinct keywords in paid experience and no tie.
+ * No proof = null. A skills list/project alone is not proof.
  */
 export function detectControlledSpecialization({
   roleKey = '', targetRole = '', canonicalResume = null,
@@ -678,8 +678,8 @@ export function resolveMarketBucket({
   specializationEvidence = null,
   now = new Date(),
 }) {
-  // Saal: resume DATES sabse upar; caller ka totalExperienceYears bhi
-  // dates se neeche. Andaza labelled rahega (source + isEstimate).
+  // Years: resume DATES first; the caller's totalExperienceYears is also
+  // below dates. An estimate stays labelled (source + isEstimate).
   const yearsDetail = extractResumeYearsDetailed(canonicalResume, resumeText, { now })
   let explicitResumeYears = null
   let yearsSource = null
@@ -691,7 +691,7 @@ export function resolveMarketBucket({
   } else if (totalExperienceYears != null && !isNaN(totalExperienceYears) && Number(totalExperienceYears) > 0) {
     explicitResumeYears = Number(totalExperienceYears)
     yearsSource = 'parser_total'; yearsIsEstimate = true
-    yearsLabel = 'andaaza: caller ka totalExperienceYears (dates nahi mile)'
+    yearsLabel = 'estimate: caller totalExperienceYears (dates not found)'
   } else if (yearsDetail) {
     explicitResumeYears = yearsDetail.years
     yearsSource = yearsDetail.source; yearsIsEstimate = yearsDetail.isEstimate; yearsLabel = yearsDetail.label
@@ -706,15 +706,15 @@ export function resolveMarketBucket({
   } else if (rawUserAnswer) {
     resolvedYears = typeof rawUserAnswer === 'number' ? rawUserAnswer : mapYearsToBucket(rawUserAnswer)
     yearsSource = yearsSource || 'user_answer'; yearsIsEstimate = true
-    yearsLabel = yearsLabel || 'andaaza: user ka jawab (dates nahi mile)'
+    yearsLabel = yearsLabel || 'estimate: user answer (dates not found)'
   } else if (jdReq.minYears != null) {
     resolvedYears = jdReq.minYears
     yearsSource = 'jd_requirement'; yearsIsEstimate = true
-    yearsLabel = 'andaaza: JD requirement (resume dates nahi mile)'
+    yearsLabel = 'estimate: JD requirement (resume dates not found)'
   } else {
     resolvedYears = 4 // mid-level fallback
     yearsSource = 'mid_level_default'; yearsIsEstimate = true
-    yearsLabel = 'andaaza: mid-level default (koi saboot nahi)'
+    yearsLabel = 'estimate: mid-level default (no proof)'
   }
 
   let experienceBucket = typeof resolvedYears === 'string' && BUCKET_EXPERIENCE_RANGES.includes(resolvedYears)
@@ -732,12 +732,12 @@ export function resolveMarketBucket({
   const roleSlug = roleMeta.roleKey
   const domainSlug = detectCandidateDomainSlug(canonicalResume, primaryRoleSource, resumeText)
 
-  // Specialization bucket key mein (27 Dec 2026 IST) — controlled list,
-  // saboot bina null. Ek hi middle segment hai: domain ho to domain
-  // jeetega (healthcare/fintech bucket pehle se bane hain), warna
-  // specialization. Backend ka khaas key backend-engineer::band hai
-  // (bucket pehle se usi naam par hai), full-stack ka
-  // software-engineer::full-stack::band. Fallback hamesha base bucket.
+  // Specialization in the bucket key (27 Dec 2026 IST) — controlled list,
+  // null without proof. There is one middle segment: if there is a domain, the domain
+  // wins (healthcare/fintech buckets already exist), otherwise the
+  // specialization. The special backend key is backend-engineer::band
+  // (the bucket already has that name), and full-stack's is
+  // software-engineer::full-stack::band. The fallback is always the base bucket.
   const spec = detectControlledSpecialization({
     roleKey: roleSlug,
     targetRole: primaryRoleSource,
@@ -756,9 +756,9 @@ export function resolveMarketBucket({
   const bucketKey = domainBucketKey || specBucketKey || baseBucketKey
   const fallbackBucketKeys = [...new Set([baseBucketKey, specBucketKey, domainBucketKey].filter((k) => k && k !== bucketKey))]
 
-  // Saboot bina specialization null — 'general' bana kar nahi bhejna.
-  // Domain label alag hai, woh specialization nahi kehlayega jab spec null ho
-  // aur domain bhi na ho; domain ho to purane consumer ke liye label rahega.
+  // Without proof, specialization is null — do not send it as 'general'.
+  // The domain label is separate; it is not called a specialization when spec is null
+  // and there is no domain either; if there is a domain, the label stays for old consumers.
   let resolvedSpecialization = null
   let specializationSource = 'none'
   if (specializationSlug) {

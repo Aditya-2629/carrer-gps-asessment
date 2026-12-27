@@ -1,5 +1,5 @@
 // Keyword-padding + claim-quality guard (v8 / D, 23 Dec 2026;
-// generalized after critic tod-phod, same day).
+// generalized after the critic break-test, same day).
 //
 // Blind review of C (v7) caught the woven labels sitting in the bullet
 // as visible padding instead of work: "applying statistics to improve

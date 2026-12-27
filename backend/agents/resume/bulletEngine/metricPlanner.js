@@ -126,9 +126,9 @@ function templateFor(bullet) {
       basis: 'Extract/transform scripts for one reporting area usually feed a handful of downstream workflows; a small floor avoids an inflated platform claim. Prep verify must name the workflows or drop the number.',
     }
   }
-  // Validation/stakeholder bullet mein 'reporting' shabd hone se
-  // artifact_scope nahi lagega — unke apne template neeche hain
-  // (density sim mein type-repeat ki wajah yahi thi).
+  // A 'reporting' word in a validation/stakeholder bullet does not make
+  // artifact_scope apply — they have their own templates below
+  // (this was the cause of the type-repeat in the density sim).
   if (/\b(?:dashboards?|reports?|reporting|review pack|kpis?)\b/.test(low) &&
       !/\b(?:validation|reconciliation|profiling|stakeholders?|collaborat\w*|requirements?)\b/.test(low)) {
     const n = weekly ? pickVariant(bullet, [3, 4, 5]) : pickVariant(bullet, [5, 6, 8])
@@ -315,8 +315,8 @@ export function planSuggestedMetrics(bullets = [], { maxNew = 4 } = {}) {
     const tpl = templateFor(bullet)
     const signals = signalsFor(bullet)
     // Type priority (Claude ranking: scale/time/outcome > checks/
-    // coverage/audience) — warna validation-checks bullet current
-    // role ka slot exception-patterns se le jaata tha.
+    // coverage/audience) — otherwise a validation-checks bullet took the
+    // current role's slot from exception-patterns.
     const typePriority = { time_saved: 12, frequency_scope: 10, artifact_scope: 8,
       evaluation_scope: 8, scenario_scope: 8, workflow_scope: 6, volume_scope: 6,
       system_scope: 4, check_scope: 2, coverage_scope: 2, audience_scope: 0 }[tpl?.type] || 0
@@ -453,10 +453,10 @@ export function planSuggestedMetrics(bullets = [], { maxNew = 4 } = {}) {
 }
 
 // Project evidence audit (Claude Sanjana retest: projects 5/10,
-// generic, no scale/findings/links). Scale/finding/link sirf input
-// support kare to resume mein aayega — invent kabhi nahi. Input
-// mein na ho to prep-verify: candidate se dataset size, ek concrete
-// finding, aur link maango; na mile to project chhota rakho.
+// generic, no scale/findings/links). Scale/finding/link come into the resume
+// only if the input supports them — never invent. If not in the input,
+// prep-verify: ask the candidate for the dataset size, one concrete
+// finding, and a link; if not found, keep the project small.
 export function auditProjectEvidence(bullets = []) {
   const out = []
   const projects = new Map()

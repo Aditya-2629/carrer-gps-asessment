@@ -10,7 +10,7 @@
  * below are legacy exports (applyDeterministicQaSweep /
  * enforceUniformRoleTense) retained only for compatibility, not used here.
  * Critic failure returns an honest degraded qualityGate, never a fake pass.
- * Primary GPT-OSS 120B OpenRouter, fallback ON (OpenRouter ke andar), flagged when used.
+ * Primary GPT-OSS 120B OpenRouter, fallback ON (inside OpenRouter), flagged when used.
  */
 
 import { llmGateway } from '../../../ai/gateway/llmGateway.js'

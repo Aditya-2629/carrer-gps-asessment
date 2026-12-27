@@ -317,19 +317,19 @@ export function build7DayRapidTriageSprint(
  * @returns {{xp_level: string, xp_current: number, xp_progress: string, missions: Array<object>}}
  */
 /**
- * MISSION BOARD BAND HAI (Point 12, Aditya faisla 27 Dec 2026 IST):
- * 6 fixed mission, 4 har candidate ke liye shabd-shah ek jaise —
- * generic risk 90%+. Wire MAT karo. Galti se wire ho jaye to bhi ye
- * guard null dega; sirf jaan-boojh kar options.allowGenericMissionBoard
- * === true (aur env MISSION_BOARD_ENABLED=true) par hi board banega.
- * Asli candidate-specific board bane tabhi ye guard hate.
+ * MISSION BOARD IS OFF (Point 12, Aditya decision 27 Dec 2026 IST):
+ * 6 fixed missions, 4 word-for-word identical for every candidate —
+ * generic risk 90%+. Do NOT wire it. Even if wired by mistake, this
+ * guard returns null; only with deliberate options.allowGenericMissionBoard
+ * === true (and env MISSION_BOARD_ENABLED=true) will the board be built.
+ * Remove this guard only when a real candidate-specific board exists.
  */
 export const MISSION_BOARD_ENABLED = ['1', 'true', 'yes', 'on']
   .includes(String(process.env.MISSION_BOARD_ENABLED || '').trim().toLowerCase())
 
 export function buildGamifiedMissionBoard(priorityActions = [], phaseId = 1, candidateScore = 70, options = {}) {
   if (!MISSION_BOARD_ENABLED || options?.allowGenericMissionBoard !== true) {
-    console.warn('[MissionBoard] Guard: generic mission board band hai (Point 12) — null diya, wire mat karo.')
+    console.warn('[MissionBoard] Guard: generic mission board is off (Point 12) — returned null, do not wire it.')
     return null
   }
   const score = Math.max(0, Math.min(100, Number(candidateScore) || 70))

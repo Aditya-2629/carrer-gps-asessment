@@ -570,8 +570,8 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
   // ── 1. Headline vs Target Role Title Drift & Wasted Opener (Red Flag 7A) ───
   if (profile.headline) {
     const headlineStr = typeof profile?.headline === 'string' ? profile.headline.trim() : ''
-    // "Open to Work" wasted opener NAHI hai — hiring managers Boolean
-    // search mein yahi phrase use karte hain (Aditya locked rule).
+    // "Open to Work" is NOT a wasted opener — hiring managers use this
+    // exact phrase in Boolean search (Aditya locked rule).
     const isSeekingHeadline =
       /^(actively\s+seeking|seeking|looking\s+for|searching\s+for|aspiring)\b/i.test(headlineStr) ||
       /\|\s*UCM\s*\|/i.test(headlineStr)
@@ -620,11 +620,11 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
   for (const rExp of resumeExperiences) {
     let matchedExp = null
     let matchMeta = null
-    // Same company ki multiple LinkedIn entries (promotion history) mein
-    // pehli entry nahi, resume role se sabse zyada milti entry chuno —
-    // resume latest-role-only (Senior) ho aur LinkedIn par Analyst +
-    // Senior dono hon to Analyst se compare karke galat title-drift
-    // nahi lagega.
+    // Among multiple LinkedIn entries for the same company (promotion history),
+    // choose not the first entry but the one closest to the resume role —
+    // if the resume is latest-role-only (Senior) and LinkedIn has both Analyst +
+    // Senior, comparing against Analyst would wrongly raise title-drift.
+    // (So pick the best-matching entry.)
     let bestMatchScore = -Infinity
     for (const le of linkedInExperiences) {
       const match = matchCompany(rExp.company, le.company)
@@ -640,9 +640,9 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
       const rYears = extractYears(rExp.dates || `${rExp.startDate || ''} - ${rExp.endDate || ''}`)
       const lYears = extractYears(le.dates || `${le.startDate || ''} - ${le.endDate || ''}`)
       if (rYears.length && lYears.length) score -= Math.abs(rYears[0] - lYears[0])
-      // Mahine-level start proximity: same company par Intern (Feb 2024)
-      // aur Full-time (Oct 2024) dono hon to resume Intern entry ko
-      // Feb wali LinkedIn entry se hi compare karo, Oct wali se nahi.
+      // Month-level start proximity: if the same company has both Intern (Feb 2024)
+      // and Full-time (Oct 2024), compare the resume Intern entry only with the
+      // Feb LinkedIn entry, not the Oct one.
       const monthIdx = (txt) => {
         const m = String(txt || '').match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+((?:19|20)\d{2})\b/i)
         if (!m) return null
@@ -740,11 +740,11 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
     // Red Flag 2: Check Title Drift at this company
     const rRoleNorm = normalizeName(rExp.role)
     const lRoleNorm = normalizeName(lExp.title)
-    // Title variant falsehood nahi hai: Software Engineer = Software
+    // A title variant is not a falsehood: Software Engineer = Software
     // Developer, Healthcare Data Analyst = Data Analyst, BI Analyst =
-    // Data Analyst, aur same-company exact-dates par Intern shabd ka
-    // farak (Business Analyst vs Business Analyst Intern) bhi nahi.
-    // Seniority badhana (Analyst -> Senior/Manager) variant nahi hai.
+    // Data Analyst, and on same-company exact dates the word Intern
+    // difference (Business Analyst vs Business Analyst Intern) is not either.
+    // Raising seniority (Analyst -> Senior/Manager) is not a variant.
     const titleVariant = isTitleVariant(lExp.title, [rExp.role], { ignoreIntern: true })
     if (rRoleNorm && lRoleNorm && rRoleNorm !== lRoleNorm && !titleVariant) {
       const rTokens = rRoleNorm.split(' ').filter((w) => w.length > 1)
@@ -1167,7 +1167,7 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
   const datesCheck = checkDateConsistency(profile, { canonicalResume })
   for (const entry of datesCheck.entries) {
     if (entry.status !== 'mismatch') continue
-    // Purana timeline_drift usi company par pehle se hai to duplicate nahi
+    // If an old timeline_drift already exists for the same company, no duplicate
     const already = timelineMismatches.some((m) => m.type === 'timeline_drift' &&
       String(m.company || '').toLowerCase() === String(entry.label || '').toLowerCase())
     if (already) continue
@@ -1182,7 +1182,7 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
       resumeClaim: entry.resumeDates || 'Dates not specified',
       linkedinClaim: entry.linkedinDates || 'Dates not specified',
       diagnosis: entry.detail,
-      recommendation: `Resume aur LinkedIn dono par ek hi sahi ${entry.kind === 'education' ? 'education' : 'employment'} dates rakho (${entry.label}).`,
+      recommendation: `Keep the same correct ${entry.kind === 'education' ? 'education' : 'employment'} dates on both the resume and LinkedIn (${entry.label}).`,
     }
     timelineMismatches.push(obs)
     discrepancies.push(obs)

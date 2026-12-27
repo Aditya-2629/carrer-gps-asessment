@@ -1,11 +1,11 @@
 // Wired resume pipeline — Team1 land 24 Dec 2026 (local only).
-// Ek production caller: sanitize -> parse gate -> profile derive -> OptionC
+// One production caller: sanitize -> parse gate -> profile derive -> OptionC
 // (thin density) -> polish (flag default OFF, fail-open) -> planner full opts
-// -> content audit -> summary chain 9 -> skills proven-first (wall kata nahi,
-// unconfirmed JD skill wall mein nahi) -> headline -> two versions -> prep
-// admin outbox (candidate download nahi, locked flow).
-// Canned-metric personalisation Team2 (templatized) ka unit hai — yahan sirf
-// optional personaliseFn hook hai, default koi badlav nahi.
+// -> content audit -> summary chain 9 -> skills proven-first (wall not cut,
+// unconfirmed JD skills not in the wall) -> headline -> two versions -> prep
+// admin outbox (no candidate download, locked flow).
+// Canned-metric personalisation is Team2's (templatized) unit — here there is only
+// an optional personaliseFn hook; by default no change.
 import * as md from '../agents/resume/bulletEngine/metricDensity.js'
 import { polishResume } from './resumeClaudePolish.js'
 import { buildTwoVersions } from './resumePlaceholders.js'
@@ -62,12 +62,12 @@ export function runWiredPipeline(rawResume, {
 } = {}) {
   const t0 = Date.now()
   ledger?.beginUser?.()
-  // Polish flag behaviour saaf: explicit opt > env > OFF default.
+  // Polish flag behaviour, clear: explicit opt > env > OFF default.
   const polishOn = polishLane === true ||
     (polishLane === null && process.env.RESUME_POLISH_LANE === 'on')
   const polishFlag = { on: polishOn, source: polishLane !== null ? 'explicit_opt'
     : process.env.RESUME_POLISH_LANE === 'on' ? 'env_RESUME_POLISH_LANE=on' : 'default_OFF',
-    failOpen: true, note: 'flag OFF = production behaviour unchanged; ON par bhi fail = original resume' }
+    failOpen: true, note: 'flag OFF = production behaviour unchanged; even when ON, failure = original resume' }
 
   const { resume: sanitized, dropped: sanitizeDropped } = sanitizeResume(rawResume)
   const parse = assessParse({ text: JSON.stringify(sanitized), resume: sanitized })
@@ -77,8 +77,8 @@ export function runWiredPipeline(rawResume, {
   const originalBullets = bulletsOf(clone(sanitized))
   const coverageBefore = coverageOf(sanitized, jdLabels)
   const claimedSkills = (sanitized.skills || []).map((s) => s?.name || s).filter(Boolean)
-  // Unconfirmed JD skill wall mein NAHI: jdDemanded sirf QA-confirmed
-  // (na mile to claimed∩JD). JD labels coverage audit ke liye alag.
+  // Unconfirmed JD skills NOT in the wall: jdDemanded only QA-confirmed
+  // (if not found, claimed∩JD). JD labels are separate for the coverage audit.
   const confirmed = confirmedSkills ??
     jdLabels.filter((l) => claimedSkills.some((s) => s.toLowerCase() === l.toLowerCase()))
 
@@ -89,14 +89,14 @@ export function runWiredPipeline(rawResume, {
   if (rawDensity < 0.40) { optionC = md.applyOptionC(resume, { jdLabels, targetBullets: 28 }); resume = optionC.resume }
 
   let polishChanges = 0
-  // Team5 integration: confirmedSkills production wiring — JD labels
-  // saare bhejo, QA-confirmed alag; unconfirmed wall mein nahi,
-  // prep-verify mein (polish OFF par bhi list banti hai, USP wall up).
+  // Team5 integration: confirmedSkills production wiring — send all
+  // JD labels, QA-confirmed separate; unconfirmed not in the wall,
+  // in prep-verify (the list is built even with polish OFF, USP wall up).
   let prepVerify = jdLabels
     .filter((l) => !confirmed.some((c) => c.toLowerCase() === l.toLowerCase())
       && !claimedSkills.some((c) => String(c).toLowerCase() === l.toLowerCase()))
     .map((skill) => ({ kind: 'jd_skill_unconfirmed', skill,
-      question: `Kya aapne ${skill} asal kaam mein use kiya hai? Confirm ho to skills wall mein jayega.` }))
+      question: `Have you used ${skill} in real work? If confirmed, it will go into the skills wall.` }))
   if (polishOn) {
     try {
       const polished = polishResume(resume, { jdDemandedSkills: jdLabels, claimedSkills, confirmedSkills: confirmed })
@@ -116,7 +116,7 @@ export function runWiredPipeline(rawResume, {
     skills: sanitized.skills, originalBullets,
   }
   let planned = md.planDensityMetrics(cap.plannerBullets, plannerOpts)
-  // Cap se bahar bullets untouched wapas jodo (content na kate)
+  // Add bullets beyond the cap back untouched (content must not be cut)
   if (cap.cappedOut > 0) {
     const plannedIds = new Set(planned.bullets.map((b) => b.bulletId))
     planned = { ...planned, bullets: [...planned.bullets,
@@ -146,7 +146,7 @@ export function runWiredPipeline(rawResume, {
   runSummary('fixSummaryLastSentence', (s) => md.fixSummaryLastSentence(s, planned.bullets, { jdLabels, coverageText: JSON.stringify(resume.skills) }))
   runSummary('dedupeSummaryImpactNumbers', (s) => md.dedupeSummaryImpactNumbers(s, planned.bullets, { jdLabels, coverageText: JSON.stringify(resume.skills) }))
 
-  // Skills chain caller (proven-first, wall kata nahi)
+  // Skills chain caller (proven-first, wall not cut)
   const skillsBefore = (resume.skills || []).length
   resume.skills = md.ensureDashboardSkills(resume).skills
   resume.skills = md.ensureHeadlineSkills(resume, { jdLabels: confirmed }).skills
@@ -161,8 +161,8 @@ export function runWiredPipeline(rawResume, {
   resume.skills = md.dedupeNearDuplicateSkills(resume.skills, { jdLabels }).skills
   const backed = md.orderSkillsWithinCategory(resume.skills, planned.bullets)
   resume.skills = backed.skills
-  // USP guard: original claimed skill wall se kabhi na kate (dedupe
-  // near-duplicate bhi nahi) — missing claimed skill wapas wall mein.
+  // USP guard: an original claimed skill must never be cut from the wall (not even
+  // as a near-duplicate) — a missing claimed skill goes back into the wall.
   {
     const have = new Set(resume.skills.map((x) => String(x?.name || x).toLowerCase()))
     for (const orig of sanitized.skills || []) {
@@ -237,8 +237,8 @@ export function runWiredPipeline(rawResume, {
   }
   const gateResult = runGateRepairLoopSync(structuredForGate, {
     maxIterations: 4, maxWriterCalls: 2, writerRetryFn, criticTenseFn,
-    // Detail/depth gate (26 Dec): original pointers + bullet length
-    // gate mein; weaving plan proof-only audit mein.
+    // Detail/depth gate (26 Dec): original pointers + bullet length in the
+    // gate; weaving plan in the proof-only audit.
     gateOpts: { originalBullets, keywords: jdLabels },
     enforceOpts: { domainLabel } })
   // Enforced/repaired text is what ships: map summary + bullets +
@@ -255,9 +255,9 @@ export function runWiredPipeline(rawResume, {
     if (gateResult.resume.prepCards) planned.prepCards = gateResult.resume.prepCards
   }
 
-  // Prep delivery local flow: admin outbox entry (candidate download NAHI)
+  // Prep delivery local flow: admin outbox entry (NO candidate download)
   const prepDoc = buildPrepDoc({ resume: two.cleanResume, planned, timelinePrepCards, impactPrepCards, prepVerify })
-  // Prep doc deterministic hai — LLM tokens 0, ledger mein nahi.
+  // The prep doc is deterministic — LLM tokens 0, not in the ledger.
   const adminDelivery = {
     status: gateResult.pass ? 'pending_admin_send' : 'blocked_gate_fail',
     gate: { pass: gateResult.pass, iterationsUsed: gateResult.iterationsUsed,
@@ -268,7 +268,7 @@ export function runWiredPipeline(rawResume, {
     candidateDownloadAllowed: false,
     cleanResume: two.cleanResume, draftResume: two.draftResume,
     prepDocMarkdown: prepDoc, prepCards: planned.prepCards || [], prepVerify,
-    note: 'locked flow: free ATS resume + prep admin bhejega call booking ke baad; candidate download nahi',
+    note: 'locked flow: admin will send the free ATS resume + prep after the call booking; no candidate download',
   }
   return { ok: true, resume, cleanResume: two.cleanResume, draftResume: two.draftResume,
     planned, profile, plannerOpts: { ...plannerOpts, originalBullets: `${originalBullets.length} bullets`,
@@ -288,24 +288,24 @@ export function buildPrepDoc({ resume, planned, timelinePrepCards = [], impactPr
   const name = resume.candidate?.name || resume.name || 'Candidate'
   const cards = planned.prepCards || []
   return `# ${name} — preparation document\n\n` +
-    'SUGGESTED vs ACTUAL: neeche har number SUGGESTED hai (system ne scope se ' +
-    'andaaza lagaya hai) — ye aapka asal number NAHI hai. Resume bhejne se pehle ' +
-    'har suggested number ko apne asal number se match/swap karein; jo number ' +
-    'aap defend nahi kar sakte wo mat rakhein. Suggested floor sirf tab rakhein ' +
-    'jab scope sach mein utna ho.\n\n' +
-    (cards.length ? cards.map((c) => `## ${c.id || ''} — SUGGESTED: ${c.metric || ''} (actual se swap/verify karein)\n- Bullet: ${c.suggested || ''}\n- Basis: ${c.basis || ''}\n- Swap: ${c.swapInstruction || ''}\n- Verify: ${c.verifyInstruction || ''}\n- Interview question: ${c.interviewQuestion || ''}\n- Defence: ${c.defence || ''}\n- Your number: ${c.yourNumber || ''}\n`).join('\n')
-      : '_Koi suggested metric nahi — resume pehle se metric-dense hai ya koi defensible shape nahi mila._\n') +
+    'SUGGESTED vs ACTUAL: every number below is SUGGESTED (the system estimated it ' +
+    'from scope) — this is NOT your actual number. Before sending the resume, ' +
+    'match/swap every suggested number with your actual number; do not keep a number ' +
+    'you cannot defend. Keep a suggested floor only when ' +
+    'the scope really is that much.\n\n' +
+    (cards.length ? cards.map((c) => `## ${c.id || ''} — SUGGESTED: ${c.metric || ''} (swap/verify with your actual)\n- Bullet: ${c.suggested || ''}\n- Basis: ${c.basis || ''}\n- Swap: ${c.swapInstruction || ''}\n- Verify: ${c.verifyInstruction || ''}\n- Interview question: ${c.interviewQuestion || ''}\n- Defence: ${c.defence || ''}\n- Your number: ${c.yourNumber || ''}\n`).join('\n')
+      : '_No suggested metric — the resume is already metric-dense or no defensible shape was found._\n') +
     (impactPrepCards.length ? `\n## Older-role impact questions (prep only)\n` +
       impactPrepCards.map((c) => `### ${c.title}\n- Question: ${c.question}\n- Defence: ${c.defence}\n- Swap: ${c.swapInstruction}\n`).join('\n') : '') +
-    (prepVerify.length ? `\n## JD skills — confirm karein (wall mein abhi NAHI)\n` +
-      prepVerify.map((v) => `- ${v.skill}: ${v.question || 'Confirm karein — asal kaam mein use kiya hai?'}\n`).join('') : '') +
-    (timelinePrepCards.length ? `\n## Timeline questions (prep only, resume mein print nahi)\n` +
+    (prepVerify.length ? `\n## JD skills — please confirm (NOT in the wall yet)\n` +
+      prepVerify.map((v) => `- ${v.skill}: ${v.question || 'Please confirm — have you used it in real work?'}\n`).join('') : '') +
+    (timelinePrepCards.length ? `\n## Timeline questions (prep only, not printed in the resume)\n` +
       timelinePrepCards.map((c) => `### ${c.title}\n- Question: ${c.question}\n- Defence: ${c.defence}\n- Swap: ${c.swapInstruction}\n`).join('\n') : '')
 }
-// Page-balance: render callback caller deta hai (docx->pdf), yahan sirf
-// profile trials + best choose — content kata nahi, sirf layout profile.
+// Page-balance: the caller gives the render callback (docx->pdf); here only
+// profile trials + best choice — content is not cut, only the layout profile.
 export function choosePageBalanceProfile({ renderOnce, maxTrials = 6 } = {}) {
-  if (typeof renderOnce !== 'function') throw new Error('renderOnce callback chahiye')
+  if (typeof renderOnce !== 'function') throw new Error('renderOnce callback is required')
   let rendered = renderOnce(null)
   const trials = [{ profile: 'default', pages: rendered.pages, ...md.pageFillReport(rendered.pageLines) }]
   const score = (r) => r.pages === 2 && r.pageLines[0] >= 36

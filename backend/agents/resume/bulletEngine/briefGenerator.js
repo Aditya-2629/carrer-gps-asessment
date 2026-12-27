@@ -1,5 +1,5 @@
 /**
- * Brief Generator — halka brief for the writer model, heavy prompt nahi.
+ * Brief Generator — a light brief for the writer model, not a heavy prompt.
  *
  * Per bullet: method + reason, tense, ownership, metric rule, anchor
  * skills with JD evidence. Global rules stay one short list. The model

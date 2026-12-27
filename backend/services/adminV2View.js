@@ -114,14 +114,14 @@ export async function renderPrepDesignPdfBuffer(designData) {
 }
 
 /**
- * Report visibility (Point 10, 27 Dec 2026 IST): admin queue mein dikhe
- * kaunsi report asal LLM se bani, kaunsi template se, kaunsi diagnosis
- * fail/fallback. Flag pehle se bante the (usedTemplate, adminFlags,
- * synthesisSummaryGate, diagnosis isFallback/status) par admin tak
- * jaate nahi the. Purani report mein field nahi = honest null
- * ('pata nahi'), kabhi invented false nahi. Template flag severity
- * 'review' hai, 'urgent' nahi (alarm-fatigue guard).
- * Rollback flag: ADMIN_VISIBILITY_FLAGS=off -> purana behaviour.
+ * Report visibility (Point 10, 27 Dec 2026 IST): the admin queue shows
+ * which report was made by the real LLM, which by template, which diagnosis
+ * failed/fell back. Flags were already being made (usedTemplate, adminFlags,
+ * synthesisSummaryGate, diagnosis isFallback/status) but were not reaching
+ * admin. No field in an old report = honest null
+ * ('not known'), never an invented false. Template flag severity
+ * is 'review', not 'urgent' (alarm-fatigue guard).
+ * Rollback flag: ADMIN_VISIBILITY_FLAGS=off -> old behaviour.
  */
 export const adminVisibilityEnabled = () =>
   !['0', 'false', 'no', 'off'].includes(String(process.env.ADMIN_VISIBILITY_FLAGS || 'on').trim().toLowerCase())
@@ -156,19 +156,19 @@ export function extractReportVisibility(aiReport = {}) {
   const linkedinTruthIssueCount = arr(r.linkedin_agent?.truthIssues).length
   const reasons = []
   if (templateUsed) reasons.push({ kind: 'template_used', severity: 'review',
-    label: 'Template se bani report (LLM fail) — bhejne se pehle padho' })
+    label: 'Report made from template (LLM failed) — read before sending' })
   if (diagnosisFlag) reasons.push({ kind: 'diagnosis_fallback_or_failed', severity: 'review',
-    label: `Diagnosis ${diagnosisStatus || 'fallback'} — bottleneck asal cause hai ya nahi, check karo` })
+    label: `Diagnosis ${diagnosisStatus || 'fallback'} — check whether the bottleneck is the real cause` })
   if (synthesisGate && (synthesisGate.flags?.length || synthesisGate.rolledBack)) {
     reasons.push({ kind: 'synthesis_summary_flag', severity: 'review',
-      label: 'Overview summary gate flag — pehla page padh ke bhejo' })
+      label: 'Overview summary gate flag — read the first page before sending' })
   }
   if (linkedinTruthIssueCount > 0) reasons.push({ kind: 'linkedin_truth_issues', severity: 'review',
-    label: `LinkedIn truth issue ${linkedinTruthIssueCount} — jhooth wala hissa check karo` })
+    label: `LinkedIn truth issue ${linkedinTruthIssueCount} — check the false part` })
   if (flagKinds.has('jd_free_analysis_failed')) reasons.push({ kind: 'jd_free_analysis_failed', severity: 'review',
-    label: 'JD free analysis fail (paid band hai) — bucket purana/thin ho sakta hai' })
+    label: 'JD free analysis failed (paid is off) — the bucket may be old/thin' })
   return {
-    templateUsed, // true | false | null (purani report: pata nahi)
+    templateUsed, // true | false | null (old report: not known)
     degraded: degradedSignals.length ? degradedSignals.some(Boolean) : null,
     diagnosisStatus, diagnosisFallback, diagnosisFlag,
     synthesisGateFlag: Boolean(synthesisGate && (synthesisGate.flags?.length || synthesisGate.rolledBack)),
@@ -188,12 +188,12 @@ export function leadV2Flags(user) {
     needsAdminReview: extractNeedsAdminReview(r) === true,
     prepStatus: r.prep?.status || (prepDesignDataOf(user) ? 'design_ready_pending_admin_send' : null),
   }
-  if (!adminVisibilityEnabled()) return base // rollback: purana shape
+  if (!adminVisibilityEnabled()) return base // rollback: old shape
   const vis = extractReportVisibility(r)
   return {
     ...base,
-    // Template/diagnosis flag admin queue mein (Point 10). needsAdminReview
-    // bhi review par uthta hai taaki purana filter inhe pakde; urgent nahi.
+    // Template/diagnosis flags in the admin queue (Point 10). needsAdminReview
+    // also rises on review so the old filter catches these; not urgent.
     needsAdminReview: base.needsAdminReview || vis.visibilityPriority === 'review',
     templateUsed: vis.templateUsed,
     diagnosisFlag: vis.diagnosisFlag,

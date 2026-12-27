@@ -138,7 +138,7 @@ app.use(cors({
 }))
 
 // Reduce JSON/URL-encoded payload limit to 2mb (Multer manages 10mb file uploads separately)
-// Widget feedback images (data URLs) ke liye bada limit, sirf is path par
+// Bigger limit for widget feedback images (data URLs), only on this path
 app.use('/api/feedback/widget', express.json({ limit: '8mb' }))
 app.use(express.json({ limit: '2mb' }))
 app.use(express.urlencoded({ limit: '2mb', extended: true }))
@@ -168,7 +168,7 @@ const feedbackLimiter = rateLimit({
   },
 })
 
-// JSON gzip (admin payload 11x chhota; SSE/CSV/PDF untouched, GZIP_JSON=off rollback)
+// JSON gzip (admin payload 11x smaller; SSE/CSV/PDF untouched, GZIP_JSON=off rollback)
 app.use(gzipJson)
 
 // Mount rate limiters on public entrypoints
@@ -242,12 +242,12 @@ app.get('/api/report/:id/pdf', getPublicReportPdfById)
 // Booking Webhook Auto-Sync (SuperProfile / Calendly)
 app.post('/api/webhooks/booking', async (req, res) => {
   try {
-    // Webhook spoof guard (27 Dec tod-phod): BOOKING_WEBHOOK_SECRET set
-    // ho to header match zaroori (SuperProfile/Calendly mein wahi secret
-    // daalna hoga). Set na ho to purana flow chalta hai (fallback) —
-    // webhook sirf callBooked mark karta hai, report unlock NAHI karta,
-    // isliye leak risk nahi, sirf fake-booking risk hai. Secret set
-    // karna Aditya ka ek-step kaam hai (flag in audit report).
+    // Webhook spoof guard (27 Dec fault-injection): if BOOKING_WEBHOOK_SECRET is set,
+    // the header must match (the same secret must be entered in SuperProfile/Calendly).
+    // If not set, the old flow runs (fallback) —
+    // the webhook only marks callBooked, it does NOT unlock the report,
+    // so there is no leak risk, only fake-booking risk. Setting the secret
+    // is a one-step job for Aditya (flag in audit report).
     const webhookSecret = (process.env.BOOKING_WEBHOOK_SECRET || '').trim()
     if (webhookSecret) {
       const given = String(req.headers['x-webhook-secret'] || req.headers['x-booking-secret'] || '')
@@ -329,13 +329,13 @@ app.post('/api/webhooks/booking', async (req, res) => {
   }
 })
 
-// Health Check — asal halat, sirf zinda nahi (25 Dec 2026).
-// database / queue / llm har hisse ka ok|dikkat plain detail ke saath.
-// Database down ho to 503 (traffic/host ko sach pata chale, restart ka
-// mauka mile); baaki dikkat par 200 + status DIKKAT (LLM key ki wajah
-// se restart-loop na bane). Dikkat transition error tracking mein
-// record hota hai, theek hone par khud resolve.
-// PERF: health har baar DB ping (~330ms doori) karta tha; 10s cache.
+// Health Check — the real state, not just alive (25 Dec 2026).
+// database / queue / llm: each part ok|dikkat with plain detail.
+// If the database is down, 503 (traffic/host learns the truth, gets a chance
+// to restart); on other problems 200 + status DIKKAT (so an LLM key does not
+// cause a restart loop). A problem transition is recorded in error tracking,
+// and resolves itself when fixed.
+// PERF: health used to ping the DB every time (~330ms away); 10s cache.
 let _healthCache = { at: 0, report: null }
 app.get('/health', async (req, res) => {
   try {
@@ -352,7 +352,7 @@ app.get('/health', async (req, res) => {
       ...report,
       message: report.ok
         ? 'Career GPS API is running smoothly.'
-        : `Dikkat hai: ${report.dikkat.join(', ')} — detail checks mein hai.`,
+        : `There is a problem: ${report.dikkat.join(', ')} — details are in checks.`,
     })
   } catch (err) {
     console.error('[Health] Report fail:', err?.message || err)
@@ -360,7 +360,7 @@ app.get('/health', async (req, res) => {
   }
 })
 
-// Liveness: process zinda hai ya nahi, bas itna (host restart ke liye).
+// Liveness: whether the process is alive, only that (for host restart).
 app.get('/health/live', (req, res) => {
   res.status(200).json({ status: 'UP', uptimeSeconds: Math.round(process.uptime()) })
 })
@@ -429,18 +429,18 @@ const startServer = async () => {
   try {
     const mongoUri = process.env.MONGO_URI || 'mongodb://localhost:27017/career-gps'
     // Explicit pool (utils/mongoPool.js): default maxPoolSize 100/instance
-    // Atlas M0 ke ~500 total limit ko kha jata; queue 4 reports ke hisaab
-    // se 15 kaafi hai. Env se override: MONGO_MAX_POOL_SIZE aadi.
-    // Startup par DB thodi der down ho to backoff ke saath kuch try;
-    // phir bhi na jude to exit(1) — host (Render/systemd/supervisor)
-    // process ko dobara uthayega.
+    // would eat the Atlas M0 ~500 total limit; for a queue of 4 reports,
+    // 15 is enough. Override via env: MONGO_MAX_POOL_SIZE etc.
+    // If the DB is down for a short while at startup, a few tries with backoff;
+    // if it still does not connect, exit(1) — the host (Render/systemd/supervisor)
+    // will restart the process.
     await connectWithRetry(() => mongoose.connect(mongoUri, mongoConnectOptions()))
     console.log('Successfully connected to MongoDB database.')
 
-    // DB-down ke time buffer hue error events ab likh do. Runtime mein
-    // connection toote to record + backoff reconnect (apne aap uthna);
-    // wapas jude to flush + DB error groups khud resolve. recordError
-    // kabhi throw nahi karta, ye listeners server ko nahi gira sakte.
+    // Write the error events buffered during DB-down now. At runtime, if the
+    // connection breaks: record + backoff reconnect (recover on its own);
+    // on reconnect: flush + DB error groups resolve themselves. recordError
+    // never throws; these listeners cannot crash the server.
     void flushPendingErrors()
     const dbReconnect = createDbReconnectManager({
       connect: () => mongoose.connect(mongoUri, mongoConnectOptions()),
@@ -451,8 +451,8 @@ const startServer = async () => {
     })
     mongoose.connection.on('connected', () => dbReconnect.onConnected())
     mongoose.connection.on('reconnected', () => dbReconnect.onConnected())
-    // Apne aap check: har minute health + dikkat record/resolve +
-    // atke orphan job ki safai.
+    // Self-check: every minute health + problem record/resolve +
+    // cleanup of stuck orphan jobs.
     startHealthSelfCheck()
 
     await syncDbApiKeys()
@@ -521,10 +521,10 @@ const startServer = async () => {
     process.on('SIGTERM', () => shutdown('SIGTERM'))
     process.on('SIGINT', () => shutdown('SIGINT'))
 
-    // Crash par zombie process nahi: record karke saaf exit(1), taaki
-    // host (Render/systemd/scripts/supervise.js) use apne aap uthaye.
+    // No zombie process on crash: record and exit(1) cleanly, so the
+    // host (Render/systemd/scripts/supervise.js) restarts it on its own.
     const crashExit = (kind, err) => {
-      console.error(`[Server] ${kind} — restart ke liye exit kar raha hoon:`, err?.stack || err)
+      console.error(`[Server] ${kind} — exiting for restart:`, err?.stack || err)
       Promise.race([
         recordError({
           step: 'other', code: 'PROCESS_CRASH',
@@ -537,10 +537,10 @@ const startServer = async () => {
     process.on('unhandledRejection', (err) => crashExit('unhandledRejection', err))
   } catch (error) {
     console.error('Failed to initialize connection or start server:', error)
-    // Capture: connect ke BAAD ki startup step fail ho to DB up hai aur
-    // event likh jayega. Connect hi fail ho to DB down hai — event sirf
-    // buffer/console mein rahega aur process exit ke saath jayega; us
-    // case mein upar wala console log hi saboot hai (jhoothi guarantee nahi).
+    // Capture: if a startup step AFTER connect fails, the DB is up and the
+    // event will be written. If connect itself fails, the DB is down — the event
+    // stays only in buffer/console and goes with the process exit; in that
+    // case the console log above is the only proof (no false guarantee).
     await recordError({
       step: 'database', code: 'DB_CONNECT_FAILED',
       message: error?.message || String(error),

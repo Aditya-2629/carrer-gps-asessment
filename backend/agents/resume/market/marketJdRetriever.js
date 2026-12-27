@@ -44,21 +44,21 @@ export async function triggerFastCatchForBucket(bucketKey, options = {}) {
 
   const fastCatchPromise = (async () => {
     try {
-      console.log(`[MarketJdRetriever] Bucket fill: ek scrape ${JD_PIPELINE_CONFIG.scrapeRequestCount} JD streaming, batch ${JD_PIPELINE_CONFIG.analysisBatchSize} analysis queue, saari free primary, paid sirf fallback — ${bucketKey}`)
+      console.log(`[MarketJdRetriever] Bucket fill: one scrape of ${JD_PIPELINE_CONFIG.scrapeRequestCount} JDs streaming, batch ${JD_PIPELINE_CONFIG.analysisBatchSize} analysis queue, all free primary, paid only as fallback — ${bucketKey}`)
       const { roleKey, domainSlug, experienceBucket: expBucket } = parseBucketKey(bucketKey)
       const roleDef = Array.isArray(CONTROLLED_ROLES) ? CONTROLLED_ROLES.find((r) => r.roleKey === roleKey) : null
       const roleClean = options.roleName || roleDef?.roleName || roleKey.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
       const resolvedSpec = options.specialization || (domainSlug !== 'general' ? formatSpecializationLabel(domainSlug) : 'general')
 
-      // Aggregation har batch ke baad analysed-so-far par — matching jitni
-      // analyse hui utni use karegi (35 minimum, zyada taiyaar to zyada).
+      // Aggregation after every batch on the analysed-so-far set — matching uses
+      // as many as are analysed (35 minimum, more if more are ready).
       let lastAnalysis = null
       const aggregate = async (jobs) => {
         const { fallbackCorpusExtraction } = await import('./llmJdSkillAnalyzer.js')
         return fallbackCorpusExtraction(jobs, roleClean)
       }
-      // User ke saamne hai: probe BILKUL nahi, seedha 100 wali call.
-      // Purity ka khel matching ke wazan mein hoga.
+      // The user is waiting: absolutely no probe, straight to the 100 call.
+      // Purity is handled in the matching weights.
       const fillPlan = planBucketFill({ mode: 'user_facing' })
       const specKeywords = /full[- ]?stack/i.test(resolvedSpec)
         ? ['react', 'spring', 'java', 'full stack']
@@ -66,8 +66,8 @@ export async function triggerFastCatchForBucket(bucketKey, options = {}) {
       const fill = await runBucketFill({
         bucketKey,
         scrapeStream: async (onItems) => {
-          // fetchBucketJdsStreaming onJds ko valid JD deta hai; pipeline ko
-          // cumulative valid list hi chahiye, prepareJds identity rahega.
+          // fetchBucketJdsStreaming gives valid JDs to onJds; the pipeline needs
+          // the cumulative valid list, and prepareJds stays the identity.
           const valid = await fetchBucketJdsStreaming({
             role: roleClean, bucketKey, specialization: resolvedSpec,
             mockJds: options.mockJds || null,
@@ -76,17 +76,17 @@ export async function triggerFastCatchForBucket(bucketKey, options = {}) {
           return valid
         },
         prepareJds: (jds) => withPurityWeights(deduplicateJds(jds || []), specKeywords),
-        // Free primary hamesha; paid GPT-OSS sirf free chain fail par
-        // fallback (Aditya 27 Dec 2026 IST 00:45), visible/logged pipeline mein.
+        // Free primary always; paid GPT-OSS only as a fallback if the free chain
+        // fails (Aditya 27 Dec 2026 IST 00:45), visible/logged in the pipeline.
         analyzeFreeBatch: async (batch) => {
           const r = await analyzeJdBatchWithGemini(roleClean, batch, { experienceBucket: expBucket, allowPaidFallback: false })
           lastAnalysis = r
           return r
         },
-        // Free-only rule (Point 9): paid fallback default band hai;
-        // pipeline config opt-in ke bina is fn ko bulayegi hi nahi, aur
-        // bulaye bhi to allowPaidFallback explicit true ke bina analyzer
-        // paid nahi chalayega (stop + flag).
+        // Free-only rule (Point 9): the paid fallback is off by default;
+        // without the pipeline config opt-in this fn is not called at all, and
+        // even if called, without allowPaidFallback explicitly true the analyzer
+        // will not run paid (stop + flag).
         analyzePaidFallbackBatch: async (batch) => {
           const r = await analyzeJdBatchWithGemini(roleClean, batch, { experienceBucket: expBucket, paidFallbackOnly: true, allowPaidFallback: JD_PIPELINE_CONFIG.paidFallbackEnabled === true })
           lastAnalysis = r
@@ -118,7 +118,7 @@ export async function triggerFastCatchForBucket(bucketKey, options = {}) {
         } catch (persistErr) {
           console.warn(`[MarketJdRetriever] Failed to persist bucket fill: ${persistErr.message}`)
         }
-        // Doosra scrape kabhi nahi — background isi scrape ki baaki JD thi.
+        // Never a second scrape — the background JDs were the rest of this same scrape.
         return {
           status: 'healthy', bucketKey, version: stagedVersion,
           sampleSize: uniqueFastJds.length, marketProfile: fastMarketProfile,
@@ -210,8 +210,8 @@ export async function ensurePriorityMarketBucket({
     }
   } catch (_dbErr) {}
 
-  // 4. Bucket mein >= 35 analysed JD hai to taiyaar; thin (<35) hai to
-  // upload par hi scraper turant chalega (question time mein parallel).
+  // 4. If the bucket has >= 35 analysed JDs it is ready; if thin (<35), the
+  // scraper runs immediately on upload (in parallel during question time).
   if (sampleSize >= JD_PIPELINE_CONFIG.thinThreshold) {
     return {
       ready: true,
@@ -223,7 +223,7 @@ export async function ensurePriorityMarketBucket({
   }
 
   // 4a. If domain-scoped bucket (< 8 JDs), warm it in background and fall back to baseBucketKey (role::yoe) if populated
-  if (baseBucketKey && baseBucketKey !== bucketKey) { // domain ya specialization bucket: warm karo, base fallback do
+  if (baseBucketKey && baseBucketKey !== bucketKey) { // domain or specialization bucket: warm it, give the base fallback
     triggerFastCatchForBucket(bucketKey, {
       targetCount: 35,
       timeoutMs: 50000,
@@ -272,7 +272,7 @@ export async function ensurePriorityMarketBucket({
   }
 
   // 5. If under-sampled (<8 JDs), immediately start or join Priority Fast-Sprint (25-35 JDs)
-  console.log(`[FastCatch] priority sprint started: Bucket "${bucketKey}" for role "${cleanRole}" has ${sampleSize} analysed JDs (< ${JD_PIPELINE_CONFIG.thinThreshold}). Starting bucket fill (ek scrape 100, batch 10 queue)...`)
+  console.log(`[FastCatch] priority sprint started: Bucket "${bucketKey}" for role "${cleanRole}" has ${sampleSize} analysed JDs (< ${JD_PIPELINE_CONFIG.thinThreshold}). Starting bucket fill (one scrape of 100, batch 10 queue)...`)
 
   const sprintPromise = triggerFastCatchForBucket(bucketKey, {
     targetCount: 35,

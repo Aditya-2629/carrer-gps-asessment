@@ -1,17 +1,17 @@
 /**
  * JD grounding gate (Point 9, 27 Dec 2026 IST) — zero-paid code check.
- * Extracted skill asal JD text mein hona chahiye; invented skill bucket
- * mein nahi ghusegi. Synonym galti se reject na ho, isliye alias table +
- * token-containment (order-free, halka stem) dono raaste hain.
- * JD text khaali/chhota (<50 chars) ho to verify mumkin nahi — skill
- * rakho, 'unverifiable' flag karo (quality girane wala tod-phod guard).
- * Rollback flag: JD_GROUNDING_GATE=off ya options.groundingGate===false.
+ * An extracted skill must be in the real JD text; an invented skill will not
+ * enter the bucket. So a synonym is not rejected by mistake, there are two paths:
+ * the alias table + token-containment (order-free, light stem).
+ * If the JD text is empty/small (<50 chars), verification is not possible — keep
+ * the skill and flag it 'unverifiable' (a break-test guard against lowering quality).
+ * Rollback flag: JD_GROUNDING_GATE=off or options.groundingGate===false.
  */
 export const jdGroundingEnabled = (options = {}) =>
   options?.groundingGate !== false &&
   !['0', 'false', 'no', 'off'].includes(String(process.env.JD_GROUNDING_GATE || 'on').trim().toLowerCase())
 
-// canonical -> JD mein milne wale roop (chhota alias bhi, lamba bhi)
+// canonical -> forms found in the JD (short alias and long form)
 const ALIASES = {
   javascript: ['javascript', 'js', 'ecmascript'],
   typescript: ['typescript', 'ts'],
@@ -76,13 +76,13 @@ const ALIASES = {
   seo: ['seo', 'search engine optimization'],
 }
 
-// '.' separator hai (Python. / Node.js dono sahi pakdein); dono taraf
-// ek jaisa norm hota hai isliye node.js -> 'node js' match ho jata hai.
+// '.' is a separator (so Python. / Node.js are both caught correctly); both sides
+// get the same norm, so node.js -> 'node js' matches.
 const norm = (s) => ` ${String(s || '').toLowerCase().replace(/[^a-z0-9+#/]+/g, ' ').replace(/\s+/g, ' ')} `
 const stem = (w) => w.length > 5 ? w.replace(/(ing|edly|ed|es|s)$/, '') : w
 const STOP = new Set(['and', 'the', 'for', 'with', 'management', 'development', 'skills', 'skill', 'tools', 'tool', 'experience', 'knowledge', 'proficiency', 'expertise', 'using', 'based', 'driven'])
 
-/** Ek skill JD text mein grounded hai ya nahi. */
+/** Whether one skill is grounded in the JD text. */
 export function isSkillGroundedInJd(skill, jdText) {
   const raw = String(skill || '').trim()
   const text = String(jdText || '')
@@ -93,20 +93,20 @@ export function isSkillGroundedInJd(skill, jdText) {
   for (const f of forms) {
     const needle = norm(f).trim()
     if (needle && hay.includes(` ${needle} `)) return { grounded: true, via: f === raw.toLowerCase() ? 'exact' : 'alias' }
-    // c#, c++, node.js jaise symbol wale roop raw text mein dekho
+    // look for symbol forms like c#, c++, node.js in the raw text
     if (/[+#]/.test(f) && text.toLowerCase().includes(f)) return { grounded: true, via: 'symbol' }
   }
-  // Token containment: skill ke saare arth-wale shabd JD mein kahin bhi
-  // (order alag chalega, halka stem chalega). Ek-shabd skill yahan nahi
-  // aayegi — uske liye exact/alias hi saboot hai, warna 'data' jaisi
-  // aam cheez har JD mein grounded ban jayegi.
+  // Token containment: all the meaningful words of the skill anywhere in the JD
+  // (a different order is fine, a light stem is fine). A one-word skill does not
+  // come here — for it, exact/alias is the only proof, otherwise a common thing
+  // like 'data' would become grounded in every JD.
   const tokens = norm(raw).trim().split(' ').filter((w) => w.length > 2 && !STOP.has(w))
   if (tokens.length >= 2) {
     const hayTokens = new Set(hay.trim().split(' ').map(stem))
     if (tokens.every((t) => hayTokens.has(stem(t)) || hay.includes(` ${t} `))) {
       return { grounded: true, via: 'token_containment' }
     }
-    // Acronym: "Electronic Health Record" -> EHR JD mein
+    // Acronym: "Electronic Health Record" -> EHR in the JD
     const acronym = tokens.map((t) => t[0]).join('')
     if (acronym.length >= 3 && hay.includes(` ${acronym} `)) return { grounded: true, via: 'acronym' }
   }
@@ -114,8 +114,8 @@ export function isSkillGroundedInJd(skill, jdText) {
 }
 
 /**
- * Ek JD ki skill list par gate. Return {kept, dropped, unverifiable}.
- * Rollback (gate off) par sab kept, dropped khaali.
+ * Gate on one JD's skill list. Returns {kept, dropped, unverifiable}.
+ * On rollback (gate off), everything is kept and dropped is empty.
  */
 export function groundSkillsForJd(skills = [], jdText = '', options = {}) {
   const list = [...new Set((Array.isArray(skills) ? skills : []).filter(Boolean))]

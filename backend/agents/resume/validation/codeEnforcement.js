@@ -95,9 +95,9 @@ export function enforceMetricCap(resume, { capTotal = CAP_TOTAL, capPerRole = CA
     }).length, 0)
   // Density guard: added metrics only until ~50% numbered overall.
   // Metric-dense original (Alekya lesson, 26 Dec): original numbered
-  // density >=40% ho to suggested metrics 0 — asal numbers pehle se
-  // hain, suggested jodna credibility ghataata hai, response nahi
-  // badhaata. Saare suggested revert hote hain (neeche), prep prune.
+  // density is >=40%, suggested metrics are 0 — the real numbers are already
+  // there, and adding suggested ones lowers credibility, it does not raise
+  // response. All suggested ones are reverted (below), and prep is pruned.
   const originalDensityPct = totalBullets
     ? Math.round(originalNumbered / totalBullets * 1000) / 10 : null
   const metricDense = totalBullets > 0 && originalNumbered / totalBullets >= 0.40

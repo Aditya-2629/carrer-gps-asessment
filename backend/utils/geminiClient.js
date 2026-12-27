@@ -1,11 +1,11 @@
-// Lazy SDK load: staging copy mein node_modules absent ho to bhi
-// module import na mare (joined_x_grades missing-dep). Asal call par
-// package missing ho to saaf error, chup-chaap fake success nahi.
+// Lazy SDK load: even if node_modules is absent in the staging copy,
+// module import must not crash (joined_x_grades missing-dep). On a real call,
+// if the package is missing, give a clear error, never a silent fake success.
 let _GoogleGenerativeAI = null
 async function loadGoogleGenerativeAI() {
   if (!_GoogleGenerativeAI) {
     try { ({ GoogleGenerativeAI: _GoogleGenerativeAI } = await import('@google/generative-ai')) }
-    catch { throw new Error('@google/generative-ai missing hai — backend/ mein npm install karo') }
+    catch { throw new Error('@google/generative-ai is missing — run npm install in backend/') }
   }
   return _GoogleGenerativeAI
 }

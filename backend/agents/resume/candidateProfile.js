@@ -1,33 +1,33 @@
-// Candidate profile — dynamic pipeline ki neev (23 Dec 2026 IST).
+// Candidate profile — the foundation of the dynamic pipeline (23 Dec 2026 IST).
 //
-// Audit (AUDIT-hardcoded-dynamic.md) ne dikhaya: pipeline ke niyam
-// chaar asli candidate ke shape par bane the — supply-chain summary
-// template, data-analyst tool lexicon, fixed 600-word/45-word trigger,
-// fixed bullet cap, ek domain label. Ye module resume JSON se
-// candidate ka apna profile nikaalta hai taaki niyam profile se
-// chalein, candidate ke naam/shape se nahi:
-//   - experience band (fresher/early/mid/senior) date-maths se,
-//     Present = system date (kabhi hardcode nahi)
-//   - domain(s) bullet evidence gin kar — ek se zyada ho sakta hai
-//     (banking + healthcare wala candidate ek label mein band nahi)
-//   - current role hai/nahi, number density, gap/overlap list
+// The audit (AUDIT-hardcoded-dynamic.md) showed: the pipeline rules
+// were built on the shape of four real candidates — a supply-chain summary
+// template, a data-analyst tool lexicon, a fixed 600-word/45-word trigger,
+// a fixed bullet cap, one domain label. This module extracts the
+// candidate's own profile from the resume JSON so the rules run from the profile,
+// not from the candidate's name/shape:
+//   - experience band (fresher/early/mid/senior) from date maths,
+//     Present = system date (never hardcoded)
+//   - domain(s) by counting bullet evidence — there can be more than one
+//     (a banking + healthcare candidate is not locked into one label)
+//   - whether there is a current role, number density, gap/overlap list
 //   - claimed vs proved skill set, years-claim vs date-maths mismatch
-//   - band se summary shape, headline tool cap, bullet budget
+//   - summary shape, headline tool cap and bullet budget from the band
 //
-// Production critic design note: production mein zyada se zyada EK
-// chhota critic call (faultDetector buildFaultCriticBrief wala brief,
-// ek round, findings validate karke). Paanch-seat panel kabhi
-// production nahi — wo dev-only harness hai, guard barkarar.
+// Production critic design note: in production at most ONE
+// small critic call (the faultDetector buildFaultCriticBrief brief,
+// one round, with findings validated). The five-seat panel is never
+// in production — it is a dev-only harness, and the guard stays.
 import { normalizeResumeForFaults, parseDateRange } from './faultDetector.js'
 
 const txt = (b) => (typeof b === 'string' ? b : (b?.text || ''))
 const hasNumber = (s) => /\d/.test(s)
 const OUTCOME_RE = /\d+(?:\.\d+)?\s*%|\$[\d,.]+[kmb]?|\b(?:saving|saved|freeing|cut|reduced|improved|increased|lowered|raised)\b[^.]{0,40}\b(?:hours?|days?|weeks?|%)/i
 
-// Domain evidence shabd — ye label zabardasti nahi lagate, sirf
-// bullet mein gin-te hain. Jis domain ka saboot hai wahi profile mein
-// aayega; do domain ka saboot ho to dono. Naya domain jodna = ek
-// entry, koi rule nahi badalta.
+// Domain evidence words — these do not force a label, they are only
+// counted in bullets. Only a domain with proof comes into the profile;
+// if two domains have proof, both do. Adding a new domain = one
+// entry, no rule changes.
 export const DOMAIN_EVIDENCE = {
   healthcare: ['healthcare', 'medical claims', 'claims', 'eligibility', 'ehr', 'emr', 'hipaa', 'hedis', 'medicaid', 'medicare', 'icd-10', 'cpt', 'pmpm', 'prior authorization', 'patient', 'clinical', 'payer', 'utilization'],
   'supply-chain': ['supply chain', 'supply-chain', 'inventory', 'demand planning', 'forecast', 'sku', 'skus', 'procurement', 'logistics', 'warehouse', 'replenishment', 'safety stock', 'reorder', 'manufacturing'],
@@ -66,7 +66,7 @@ export function bandForMonths(totalMonths, roleCount) {
   return 'senior'
 }
 
-// Band se shape — fixed 600-word / 45-word trigger ki jagah.
+// Shape from the band — instead of a fixed 600-word / 45-word trigger.
 export const BAND_SHAPE = {
   fresher: { summaryWords: [35, 60], wordTarget: 450, headlineToolCap: 3, headlineMaxChars: 95, projectWeight: 'high', leadWith: 'projects+skills' },
   early: { summaryWords: [45, 70], wordTarget: 550, headlineToolCap: 4, headlineMaxChars: 95, projectWeight: 'medium', leadWith: 'current-role proof' },
@@ -74,8 +74,8 @@ export const BAND_SHAPE = {
   senior: { summaryWords: [55, 90], wordTarget: 700, headlineToolCap: 5, headlineMaxChars: 100, projectWeight: 'low', leadWith: 'results+domain+scope' },
 }
 
-// Bullet budget role ki lambai + recency se. Purana role current se
-// zyada kabhi nahi; fresher mein project budget zyada (proof wahi hai).
+// Bullet budget from role length + recency. An older role never gets more
+// than the current one; for a fresher the project budget is larger (that is the proof).
 export function bulletBudgetForRole({ months = null, isRecent = false, recentBulletCount = null, band = 'mid' } = {}) {
   let byDuration
   if (months === null) byDuration = 7
@@ -86,10 +86,10 @@ export function bulletBudgetForRole({ months = null, isRecent = false, recentBul
   else byDuration = 9
   if (isRecent) return byDuration
   if (recentBulletCount === null) return byDuration
-  // Purana role: current se ek kam target, lekin duration budget se
-  // zyada nahi, aur current se zyada to bilkul nahi. Floor 3 (bahut
-  // chhota current role ho to bhi purana proof poora na ude) — lekin
-  // floor bhi current count se oopar nahi jaayega jab current >= 3.
+  // Older role: target one less than current, but not more than the duration
+  // budget, and never more than current at all. Floor 3 (even if the current
+  // role is very small, the older proof should not vanish completely) — but
+  // the floor also will not go above the current count when current >= 3.
   const floor = Math.min(4, Math.max(3, recentBulletCount))
   return Math.max(Math.min(floor, recentBulletCount || floor),
     Math.min(byDuration, Math.max(floor, recentBulletCount - 1)))
@@ -106,8 +106,8 @@ function yearsClaimIn(text) {
   const scope = s.match(/years?\b[^.,;]*?\b(?:in|of|within)\s+([^.,;]+)/i)
   return {
     years: Number(m[1]), raw: m[0],
-    // "banking and healthcare" kul experience hai, ek domain ka daava
-    // nahi (Alekya jhootha-flag sabak).
+    // "banking and healthcare" is total experience, not a claim about
+    // one domain (the Alekya false-flag lesson).
     multiIndustry: scope ? /\band\b/i.test(scope[1]) : false,
     scopePhrase: scope ? scope[1].trim() : '',
   }
@@ -149,13 +149,13 @@ export function buildCandidateProfile(resume = {}, options = {}) {
   const currentRole = roles.find((x) => x.isCurrent) || null
   const recentRole = currentRole || roles[0] || null
 
-  // Domain evidence: paid-role bullet pehle, project bullet alag gin
-  // kar (side project domain nahi banata, sirf note hota hai).
+  // Domain evidence: paid-role bullets first, project bullets counted
+  // separately (a side project does not create a domain, it is only noted).
   const paidText = r.roles.flatMap((x) => [x.role, ...x.bullets]).join('\n')
   const projectText = r.projects.flatMap((p) => [p.title, ...p.bullets]).join('\n')
-  // Fresher (koi role nahi): project hi proof hai, domain wahi se
-  // aayega — warna profile domain khaali reh jaata tha (tod-phod
-  // 23 Dec 2026). Role hai to side-project domain nahi banata.
+  // Fresher (no role): the project is the proof, the domain comes from there
+  // — otherwise the profile domain stayed empty (break-test
+  // 23 Dec 2026). If there is a role, a side project does not create a domain.
   const domainText = r.roles.length ? paidText : projectText
   const domains = Object.entries(DOMAIN_EVIDENCE).map(([name, terms]) => {
     const hits = terms.map((t) => ({ term: t, count: termCount(domainText, t) }))
@@ -172,9 +172,9 @@ export function buildCandidateProfile(resume = {}, options = {}) {
   const sorted = roles.filter((x) => x.interval)
     .sort((a, b) => a.interval.start - b.interval.start)
   const gaps = []
-  // Gap pichhle role se nahi, ab tak ke sabse lambe coverage se
-  // ginna hai — overlap wala role beech ka samay bharta hai, warna
-  // jhootha gap + cap lag jaata tha (tod-phod 23 Dec 2026).
+  // Count the gap from the longest coverage so far, not from the previous role
+  // — an overlapping role fills the time in between, otherwise
+  // a false gap + cap was applied (break-test 23 Dec 2026).
   let coverEnd = sorted[0]?.interval.end ?? null
   let coverRole = sorted[0] || null
   for (let i = 1; i < sorted.length; i++) {

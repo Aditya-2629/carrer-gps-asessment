@@ -38,9 +38,9 @@ import { PRECISION } from '../ai/promptPrecision.js'
 import { redactReportForTeaser } from '../utils/teaserRedactor.js'
 import { getGlobalSettings } from '../models/AppSettings.js'
 
-// Teaser lock (27 Dec tod-phod): locked candidate ka chat dossier
-// REDACTED report se banta hai — locked missing keywords / rewrites
-// chat ke through leak nahi honge. Settings fail = fail-closed.
+// Teaser lock (27 Dec fault-injection): a locked candidate's chat dossier
+// is built from the REDACTED report — locked missing keywords / rewrites
+// will not leak through chat. Settings fail = fail-closed.
 async function teaserLockedDossier(user) {
   const settings = await getGlobalSettings().catch(() => null)
   const teaserModeEnabled = settings ? Boolean(settings.teaserModeEnabled) : true
@@ -49,7 +49,7 @@ async function teaserLockedDossier(user) {
   const safeUser = { ...user, aiReport: redactReportForTeaser(user?.aiReport || {}, { teaserModeEnabled, reportUnlocked }) }
   const dossier = extractCandidateDossier(safeUser)
   dossier.teaserLocked = true
-  // Locked bullet items dossier mein nahi (recommendation = rewrite leak)
+  // Locked bullet items stay out of the dossier (recommendation = rewrite leak)
   dossier.bulletGaps = (dossier.bulletGaps || []).filter((b) => b.bullet)
   return dossier
 }
@@ -440,7 +440,7 @@ export const buildChatbotSystemPrompt = (dossier = {}, extraContext = '', intent
 
   const extraContextBlock = extraContext ? `\n\n[RELEVANT CRAFTURE FAQS & INTELLIGENCE]\n${extraContext}` : ''
 
-  // Teaser lock: locked report ke rewrites/keywords chat se nahi khulenge.
+  // Teaser lock: a locked report's rewrites/keywords will not open through chat.
   const teaserLockBlock = dossier.teaserLocked
     ? `\n\n[TEASER LOCK — HARD RULE]\nThis candidate's full report is locked (50% preview). You may discuss only the visible diagnosis above. Do NOT write ready-to-paste rewritten bullets, a rewritten summary, LinkedIn headline/About rewrites, cold DM scripts, or list missing keywords beyond those already named above. If asked for any of those, warmly say they unlock free after booking the 1:1 call, messaging on WhatsApp, or entering a coupon code in the report — and offer to explain the visible diagnosis instead.`
     : ''

@@ -1968,7 +1968,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
   ]
 }`
 
-            // Primary lane GPT-OSS 120B via OpenRouter, fallback ON (OpenRouter ke andar)
+            // Primary lane GPT-OSS 120B via OpenRouter, fallback ON (inside OpenRouter)
             // to any other provider/model. Failure = degraded +
             // original bullets, never a silent model swap.
             try {
@@ -2220,7 +2220,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
           let repairRes = null
           let repairObj = null
 
-          // Primary lane GPT-OSS 120B via OpenRouter, fallback ON (OpenRouter ke andar).
+          // Primary lane GPT-OSS 120B via OpenRouter, fallback ON (inside OpenRouter).
           try {
             repairRes = await llmGateway.generate({
               purpose: 'resume_analysis',

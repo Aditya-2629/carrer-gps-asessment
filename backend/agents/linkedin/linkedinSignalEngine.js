@@ -151,7 +151,7 @@ export function extractLinkedInSignals(rawOrNormalizedProfile = {}, resumeContex
       hasExperiences: experiences.length > 0,
       educationCount: education.length,
       hasEducation: education.length > 0,
-      // Duplicate claimed skills ek hi gine jayenge
+      // Duplicate claimed skills are counted only once
       skillsCount: (typeof profile.skillsCount === 'number' && profile.skillsCount > skills.length)
         ? profile.skillsCount
         : new Set(skills.map((x) => String(typeof x === 'string' ? x : x?.name || '').toLowerCase().trim()).filter(Boolean)).size,

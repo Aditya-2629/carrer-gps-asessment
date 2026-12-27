@@ -1,12 +1,12 @@
-// Summary voice dynamic (Aditya 27 Dec 2026 IST): candidate ki awaaz
-// mazboot hai to wahi rakho, kamzor hai to badlo — faisla code naap se,
-// andaze se nahi. Teen signal: (1) "I" kitni baar / natural hai ya bhara
-// hua, (2) specific number/asal kaam hai ya khaali badi baatein,
-// (3) bullet bhasha template wali hai ya alag-alag.
-// Faisla: I natural + specific = first-person rakho, sirf JD shabd ghusao.
-// I hai par khaali = no-I mein badlo, specific banao. I hai hi nahi =
-// no-I rakho, zabardasti I kabhi nahi. Summary hi nahi = bullet se
-// specific no-I summary banao. Zero paid, pure code, local only.
+// Summary voice dynamic (Aditya 27 Dec 2026 IST): if the candidate's voice
+// is strong, keep it; if weak, change it — the decision comes from code measurement,
+// not from a guess. Three signals: (1) how many times "I" appears / natural or stuffed,
+// (2) specific numbers/actual work or empty big claims,
+// (3) bullet language is template-like or varied.
+// Decision: I natural + specific = keep first-person, only weave in JD words.
+// I present but empty = change to no-I, make it specific. No I at all =
+// keep no-I, never force I. No summary at all = build a
+// specific no-I summary from the bullets. Zero paid, pure code, local only.
 
 export const KHAALI_PHRASES = [
   'results-driven', 'results driven', 'proven track record', 'passionate',
@@ -23,9 +23,9 @@ export const KHAALI_PHRASES = [
   'enhance operational efficiency', 'support strategic decision',
 ]
 
-// Specificity: result number sabse bada saboot (max 50%), phir tool/
-// system naam (max 40%). Dono na ho to summary khaali hai, chahe
-// lambai kitni bhi ho.
+// Specificity: a result number is the biggest proof (max 50%), then tool/
+// system names (max 40%). If neither is there, the summary is empty, whatever
+// its length.
 export function specificityOf(spec) {
   return Math.min(100,
     Math.min(spec.resultNumbers.length, 2) * 25
@@ -37,24 +37,24 @@ const wordsOf = (t) => String(t || '').trim().split(/\s+/).filter(Boolean)
 const sentencesOf = (t) => String(t || '').split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean)
 const pct = (n, d) => (d > 0 ? Math.round((100 * n) / d) : 0)
 
-// Specific = asal number (saal wala number nahi), %/$/scale, ya
-// tool/system jaisa capitalized naam jo aam shabd nahi hai.
+// Specific = an actual number (not a year number), %/$/scale, or
+// a capitalized tool/system-like name that is not a common word.
 export function specificSignals(text = '') {
   const t = String(text || '')
   const raw = [...t.matchAll(/(\$?\d[\d,]*(?:\.\d+)?\s*(?:%|\+|k\b|m\b|million|billion)?)(\s*(?:years?|yrs?)\b)?/gi)]
   const numbers = raw.map((m) => m[1].trim())
-    .filter((n) => !/^(?:19|20)\d{2}$/.test(n)) // calendar year specific nahi
-  // Result number: %/$/scale wala. Saal wala ("6+ years"), code wala
-  // (Section 508, EDI 837, ICD-10) result nahi hai — woh sirf number hai.
+    .filter((n) => !/^(?:19|20)\d{2}$/.test(n)) // a calendar year is not specific
+  // Result number: one with %/$/scale. A year one ("6+ years") or a code one
+  // (Section 508, EDI 837, ICD-10) is not a result — that is only a number.
   const resultNumbers = raw
     .filter((m) => !m[2])
     .map((m) => m[1].trim())
     .filter((n) => /%|\$|k$|m$|million|billion/i.test(n)
       || (/\+$/.test(n) && Number(n.replace(/[^\d.]/g, '')) >= 20)
       || Number(n.replace(/[^\d.]/g, '')) >= 10000)
-  // Tool/system/employer naam: vaakya ke beech mein capitalized shabd
-  // (Python, Tableau, Snowflake) ya acronym/code shape (SQL, CI/CD).
-  // Vaakya-shuru wala capitalized shabd saboot nahi hai.
+  // Tool/system/employer name: a capitalized word in the middle of a sentence
+  // (Python, Tableau, Snowflake) or acronym/code shape (SQL, CI/CD).
+  // A capitalized word at the start of a sentence is not proof.
   const STOP_CAP = /^(The|And|With|For|In|At|On|To|Of|A|An|I|My|Currently|Before|Day|Strong|Skilled|Healthcare|Senior|Data|Business|Full|Stack|Software|Developer|Analyst|Engineer|Manager|Consultant|Professional|Summary|Experience|Years|Year|United|States|India|Chicago|Dallas|January|February|March|April|May|June|July|August|September|October|November|December)$/
   const toolLike = [...new Set(sentencesOf(t).flatMap((sent) =>
     wordsOf(sent).slice(1)
@@ -68,7 +68,7 @@ export function khaaliHits(text = '') {
   return KHAALI_PHRASES.filter((p) => low.includes(p))
 }
 
-// Bullet bhasha: opener dohraav + lambai ek-jaisi = template tell.
+// Bullet language: opener repetition + uniform length = template tell.
 export function bulletTemplateSignal(bullets = []) {
   const texts = (bullets || []).map((b) => (typeof b === 'string' ? b : b?.text || b?.rewritten || '')).filter(Boolean)
   if (texts.length < 3) return { bullets: texts.length, openerRepeatPct: 0, lengthCvPct: 0, templatePct: 0 }
@@ -81,13 +81,13 @@ export function bulletTemplateSignal(bullets = []) {
   const sd = Math.sqrt(lens.reduce((a, b) => a + (b - mean) ** 2, 0) / lens.length)
   const lengthCvPct = mean ? Math.round((100 * sd) / mean) : 0
   const openerRepeatPct = pct(repeated, texts.length)
-  // Template tell: opener dohraav zyada + lambai bilkul ek-jaisi (CV kam).
+  // Template tell: high opener repetition + length completely uniform (low CV).
   const templatePct = Math.min(100, Math.round(openerRepeatPct * 0.7
     + Math.max(0, 35 - lengthCvPct) * 0.85))
   return { bullets: texts.length, openerRepeatPct, lengthCvPct, templatePct }
 }
 
-// Original summary + bullet naap. Har score percent mein.
+// Original summary + bullet measure. Every score in percent.
 export function measureSummaryVoice({ summary = '', bullets = [], role = '' } = {}) {
   const text = String(summary || '').trim()
   const words = wordsOf(text).length
@@ -103,7 +103,7 @@ export function measureSummaryVoice({ summary = '', bullets = [], role = '' } = 
 
   const specificityPct = specificityOf(spec)
   const khaaliPct = Math.min(100, khaali.length * 34)
-  // I natural: hai, par har vaakya I se shuru nahi, ghana bhi nahi.
+  // I natural: present, but not every sentence starts with I, and not dense either.
   const iPerSentence = sentences.length ? +(iCount / sentences.length).toFixed(2) : 0
   const iNatural = iCount >= 1 && iCount <= 4 && iPerSentence <= 1
     && sentenceStartI <= Math.ceil(sentences.length / 2)
@@ -119,7 +119,7 @@ export function measureSummaryVoice({ summary = '', bullets = [], role = '' } = 
     toolLike: spec.toolLike.slice(0, 12),
     specificityPct, khaaliPhrases: khaali, khaaliPct,
     bulletTemplate: tpl,
-    // Awaaz ki taakat: specific upar, khaali/template neeche.
+    // Voice strength: specific up, empty/template down.
     voiceStrengthPct: Math.max(0, Math.min(100, Math.round(
       specificityPct * 0.65 + (100 - khaaliPct) * 0.2 + (100 - tpl.templatePct) * 0.15
       - (words > 60 ? 10 : 0)))),
@@ -127,22 +127,22 @@ export function measureSummaryVoice({ summary = '', bullets = [], role = '' } = 
   }
 }
 
-const SPECIFIC_OK = 35 // specificityPct isse upar = asal baat hai
-const KHAALI_OK = 34    // ek khaali phrase tak chalega, zyada = khaali summary
+const SPECIFIC_OK = 35 // specificityPct above this = real content
+const KHAALI_OK = 34    // up to one empty phrase is fine; more = empty summary
 
-// First-person VARIANT option (27 Dec 2026, unseen test ke baad):
-// chaaron asal original summary mein I 0% tha, par Alekya r7 mein
-// writer-made first-person jeeta tha. Isliye mazboot+specific summary
-// par first-person ek OPTION hai (judge A/B ke liye), default nahi —
-// default faisla upar wala dynamic hi rahega. Threshold exact aur
-// labelled hai, judge confidence ka andaza code mein hardcode nahi:
+// First-person VARIANT option (27 Dec 2026, after the unseen test):
+// in all four actual original summaries I was 0%, but in Alekya r7
+// writer-made first-person won. So on a strong+specific summary
+// first-person is an OPTION (for judge A/B), not the default —
+// the default decision stays the dynamic one above. Thresholds are exact and
+// labelled; no guess of judge confidence is hardcoded in code:
 //   specificityPct >= 50  (Alekya original 50%, Darshan unseen 50%,
-//                          Deepanjan unseen 75% — isse neeche baat patli)
+//                          Deepanjan unseen 75% — below this the content is thin)
 //   voiceStrengthPct >= 55 (Darshan 57%, Alekya 58%, Deepanjan 84%)
-//   khaaliPct <= 34       (max ek khaali phrase; Sanjana specificity
-//                          100% par khaali 100% thi — woh bahar rahegi)
-//   summary maujood ho, I bhara hua na ho.
-// Kamzor/khaali/bina-summary par variant milega hi nahi, no-I hi.
+//   khaaliPct <= 34       (max one empty phrase; Sanjana had specificity
+//                          100% but empty 100% — she will stay out)
+//   a summary must exist, and I must not be stuffed.
+// On weak/empty/no-summary there will be no variant at all, no-I only.
 export const FIRST_PERSON_VARIANT_THRESHOLDS = Object.freeze({
   minSpecificityPct: 50,
   minVoiceStrengthPct: 55,
@@ -167,63 +167,63 @@ export function firstPersonVariantEligibility(measure) {
       voiceStrengthPct: m.voiceStrengthPct ?? 0, khaaliPct: m.khaaliPct ?? 0,
       iCount: m.iCount ?? 0 },
     reason: eligible
-      ? `mazboot specific summary hai (specificity ${m.specificityPct}% >= ${th.minSpecificityPct}%, strength ${m.voiceStrengthPct}% >= ${th.minVoiceStrengthPct}%, khaali ${m.khaaliPct}% <= ${th.maxKhaaliPct}%) — first-person variant option khula hai, default faisla alag rahega`
-      : `first-person variant band hai (specificity ${m.specificityPct ?? 0}%/${th.minSpecificityPct}%, strength ${m.voiceStrengthPct ?? 0}%/${th.minVoiceStrengthPct}%, khaali ${m.khaaliPct ?? 0}%/${th.maxKhaaliPct}% max, summary ${m.hasSummary ? 'hai' : 'nahi hai'}) — kamzor/khaali par no-I hi` }
+      ? `strong specific summary (specificity ${m.specificityPct}% >= ${th.minSpecificityPct}%, strength ${m.voiceStrengthPct}% >= ${th.minVoiceStrengthPct}%, empty ${m.khaaliPct}% <= ${th.maxKhaaliPct}%) — first-person variant option is open; the default decision will stay separate`
+      : `first-person variant is closed (specificity ${m.specificityPct ?? 0}%/${th.minSpecificityPct}%, strength ${m.voiceStrengthPct ?? 0}%/${th.minVoiceStrengthPct}%, empty ${m.khaaliPct ?? 0}%/${th.maxKhaaliPct}% max, summary ${m.hasSummary ? 'present' : 'absent'}) — no-I only on weak/empty` }
 }
 
-// Faisla dynamic — har candidate ka naap alag, faisla alag.
+// Decision dynamic — every candidate's measure is different, the decision is different.
 export function decideSummaryVoice(measure) {
   const m = measure || {}
   if (!m.hasSummary) {
     return { voice: 'no-i', mode: 'build-specific-no-i',
-      reason: 'original summary hai hi nahi — bullet ke sabse mazboot result se specific no-I summary banao, I zabardasti nahi' }
+      reason: 'there is no original summary at all — build a specific no-I summary from the bullet\'s strongest result; do not force I' }
   }
   const specific = m.specificityPct >= SPECIFIC_OK
   const khaali = m.khaaliPct > KHAALI_OK || !specific
   if (m.iCount > 0 && m.iNatural && specific && m.khaaliPct <= KHAALI_OK) {
     return { voice: 'first-person', mode: 'keep-first-person',
-      reason: `I natural hai (${m.iCount} baar, ${m.iPerSentence}/vaakya) aur baat specific hai (${m.specificityPct}%) — candidate ki awaaz rakho, sirf JD shabd ghusao` }
+      reason: `I is natural (${m.iCount} times, ${m.iPerSentence}/sentence) and the content is specific (${m.specificityPct}%) — keep the candidate's voice, only weave in JD words` }
   }
   if (m.iCount > 0 && m.iBhara) {
     return { voice: 'no-i', mode: 'thin-i-to-no-i',
-      reason: `I bhara hua hai (${m.iCount} baar, ${m.iPerSentence}/vaakya) — machine/self-obsessed lagta hai, no-I mein badlo aur specific rakho` }
+      reason: `I is stuffed (${m.iCount} times, ${m.iPerSentence}/sentence) — looks machine/self-obsessed; change to no-I and keep it specific` }
   }
   if (m.iCount > 0 && m.iNatural && specific && m.khaaliPct > KHAALI_OK) {
     return { voice: 'first-person', mode: 'keep-first-person-strip-khaali',
-      reason: `I natural hai aur baat specific hai (${m.specificityPct}%), par khaali phrase bhare hain (${m.khaaliPct}%) — awaaz rakho, khaali phrase hatao` }
+      reason: `I is natural and the content is specific (${m.specificityPct}%), but empty phrases are stuffed in (${m.khaaliPct}%) — keep the voice, remove the empty phrases` }
   }
   if (m.iCount > 0 && khaali) {
     return { voice: 'no-i', mode: 'convert-khaali-to-no-i-specific',
-      reason: `I hai par baat khaali hai (specificity ${m.specificityPct}%, khaali ${m.khaaliPct}%) — no-I mein badlo, asal number/kaam lao` }
+      reason: `I is present but the content is empty (specificity ${m.specificityPct}%, empty ${m.khaaliPct}%) — change to no-I, bring in actual numbers/work` }
   }
   if (m.iCount > 0) {
     return { voice: 'first-person', mode: 'keep-first-person',
-      reason: `I hai aur baat theek hai (specificity ${m.specificityPct}%) — awaaz rakho` }
+      reason: `I is present and the content is fine (specificity ${m.specificityPct}%) — keep the voice` }
   }
-  // I hai hi nahi.
+  // No I at all.
   if (specific && m.khaaliPct > KHAALI_OK) {
     return { voice: 'no-i', mode: 'keep-no-i-strip-khaali',
-      reason: `I 0 baar, baat specific hai (${m.specificityPct}%) par khaali phrase bhare hain (${m.khaaliPct}%: ${m.khaaliPhrases.join(', ')}) — number/tool rakho, khaali phrase hatao, lambai 40-60 karo` }
+      reason: `I 0 times, content is specific (${m.specificityPct}%) but empty phrases are stuffed in (${m.khaaliPct}%: ${m.khaaliPhrases.join(', ')}) — keep numbers/tools, remove empty phrases, make length 40-60` }
   }
   if (specific && m.khaaliPct <= KHAALI_OK) {
     return { voice: 'no-i', mode: 'keep-no-i-preserve-words',
-      reason: `I 0 baar, baat specific hai (${m.specificityPct}%) — candidate ke shabd barkaraar, sirf JD shabd ghusao, I zabardasti nahi` }
+      reason: `I 0 times, content is specific (${m.specificityPct}%) — keep the candidate's words, only weave in JD words; do not force I` }
   }
   return { voice: 'no-i', mode: 'rebuild-no-i-specific',
-    reason: `I 0 baar aur baat khaali hai (specificity ${m.specificityPct}%, khaali ${m.khaaliPct}%) — no-I hi rakho par asal number/kaam se dobara banao` }
+    reason: `I 0 times and the content is empty (specificity ${m.specificityPct}%, empty ${m.khaaliPct}%) — keep no-I only, but rebuild it from actual numbers/work` }
 }
 
 export function summaryVoiceDecision({ summary = '', bullets = [], role = '', variant = null } = {}) {
   const measure = measureSummaryVoice({ summary, bullets, role })
   const decision = decideSummaryVoice(measure)
-  // Variant option hamesha naap ke saath brief mein jayega taaki judge
-  // A/B bina dobara naape ban sake; variant manga hi nahi to default
-  // faisla bilkul nahi badlega.
+  // The variant option will always go into the brief with the measure so a judge
+  // A/B can be built without measuring again; if no variant was asked for, the default
+  // decision will not change at all.
   const firstPersonVariant = firstPersonVariantEligibility(measure)
   const variantRequested = variant === 'first-person' || variant?.summary === 'first-person'
   if (variantRequested && firstPersonVariant.eligible) {
     return { voice: 'first-person', mode: 'variant-first-person-strong-specific',
-      reason: `VARIANT mode: ${firstPersonVariant.reason}. Original I ${measure.iCount} baar tha — ye writer-made first-person hai, candidate ke asal number/tool/shabd barkaraar rahenge.`,
+      reason: `VARIANT mode: ${firstPersonVariant.reason}. Original I was ${measure.iCount} times — this is writer-made first-person; the candidate's actual numbers/tools/words will be kept.`,
       measure, wordTarget: { min: 40, max: 60 }, firstPersonVariant,
       variant: { requested: 'first-person', eligible: true, applied: true } }
   }
@@ -235,88 +235,88 @@ export function summaryVoiceDecision({ summary = '', bullets = [], role = '', va
       : null }
 }
 
-// Writer ko exact instruction: kaun si awaaz, kitne shabd, kya rakho
-// kya badlo. Vague "achha likho" kabhi nahi (prompt precision rule).
+// Exact instruction to the writer: which voice, how many words, what to keep,
+// what to change. Never a vague "write well" (prompt precision rule).
 export function buildSummaryVoiceInstruction(decision, { jdKeywords = [] } = {}) {
   const d = decision || {}
   const m = d.measure || {}
   const keep = []
-  if (m.resultNumbers?.length) keep.push(`asal number barkaraar: ${m.resultNumbers.join(', ')}`)
-  if (m.toolLike?.length) keep.push(`tool/system naam barkaraar: ${m.toolLike.slice(0, 6).join(', ')}`)
+  if (m.resultNumbers?.length) keep.push(`actual numbers kept: ${m.resultNumbers.join(', ')}`)
+  if (m.toolLike?.length) keep.push(`tool/system names kept: ${m.toolLike.slice(0, 6).join(', ')}`)
   const drop = m.khaaliPhrases?.length
-    ? `ye khaali phrase summary mein bilkul nahi: ${m.khaaliPhrases.join(', ')}`
-    : 'khaali phrase ("results-driven", "proven track record", "passionate") bilkul nahi'
+    ? `these empty phrases must not be in the summary at all: ${m.khaaliPhrases.join(', ')}`
+    : 'no empty phrases ("results-driven", "proven track record", "passionate") at all'
   const jd = jdKeywords.length
-    ? `JD shabd sirf proof wale ghusao, exact phrase mein: ${jdKeywords.slice(0, 6).join(', ')} — jiska bullet proof nahi woh summary mein nahi`
-    : 'JD shabd sirf wahi ghusao jiska bullet proof hai'
+    ? `Weave in only JD words that have proof, in the exact phrase: ${jdKeywords.slice(0, 6).join(', ')} — one with no bullet proof does not go in the summary`
+    : 'Weave in only JD words that have bullet proof'
   const voiceLine = d.voice === 'first-person'
-    ? 'Awaaz FIRST-PERSON rakho jaise candidate khud bol raha hai: "I" kul 1-4 baar, har vaakya "I" se shuru mat karo, "my" chalega. Candidate ke apne shabd jahan sahi hain wahan barkaraar.'
-    : 'Awaaz bina-"I" wali rakho: "I", "my", "me" summary mein 0 baar. Zabardasti first-person mat banao.'
+    ? 'Keep the voice FIRST-PERSON, as if the candidate is speaking themselves: "I" 1-4 times in total, do not start every sentence with "I"; "my" is fine. Keep the candidate\'s own words where they are right.'
+    : 'Keep the voice without "I": "I", "my", "me" 0 times in the summary. Do not force first-person.'
   const modeLine = {
-    'keep-first-person': 'Original awaaz mazboot hai — usi ko rakho, sirf JD shabd aur sabse mazboot result pehle vaakya mein lao.',
-    'keep-no-i-preserve-words': 'Original baat specific hai — candidate ke shabd barkaraar rakho, sirf JD shabd ghusao aur lambai theek karo.',
-    'convert-khaali-to-no-i-specific': 'Original khaali hai — badi baatein hatao, bullet ka sabse mazboot asal result/scale pehle vaakya mein lao.',
-    'thin-i-to-no-i': 'Original mein "I" bhara hai — use hata kar seedhi specific baat likho.',
-    'rebuild-no-i-specific': 'Original khaali hai — bullet ke asal number/kaam se summary dobara banao, khaali phrase ek bhi nahi.',
-    'keep-first-person-strip-khaali': 'Awaaz aur specific baat rakho, sirf khaali phrase hatao.',
-    'keep-no-i-strip-khaali': 'Number/tool wali specific baat rakho, khaali phrase hatao, lambai 40-60 words karo.',
-    'build-specific-no-i': 'Original summary nahi hai — bullet ke sabse mazboot result, domain aur bullet-proven tool se summary banao.',
-    'variant-first-person-strong-specific': 'VARIANT mode hai: summary mazboot+specific hai isliye writer-made first-person allowed hai — "I" exact 1-3 baar natural jagah par, pehla vaakya sabse mazboot proven result se, candidate ke asal number/tool/domain shabd barkaraar. Ye awaaz candidate ki apni lage, har vaakya "I" se shuru mat karo, naya number/skill invent mat karo.',
+    'keep-first-person': 'The original voice is strong — keep that same voice; only bring JD words and the strongest result into the first sentence.',
+    'keep-no-i-preserve-words': 'The original content is specific — keep the candidate\'s words; only weave in JD words and fix the length.',
+    'convert-khaali-to-no-i-specific': 'The original is empty — remove the big claims; bring the bullet\'s strongest actual result/scale into the first sentence.',
+    'thin-i-to-no-i': '"I" is stuffed in the original — remove it and write straight, specific content.',
+    'rebuild-no-i-specific': 'The original is empty — rebuild the summary from the bullets\' actual numbers/work; not even one empty phrase.',
+    'keep-first-person-strip-khaali': 'Keep the voice and the specific content; remove only the empty phrases.',
+    'keep-no-i-strip-khaali': 'Keep the specific number/tool content, remove empty phrases, make the length 40-60 words.',
+    'build-specific-no-i': 'There is no original summary — build the summary from the bullets\' strongest result, domain and bullet-proven tools.',
+    'variant-first-person-strong-specific': 'This is VARIANT mode: the summary is strong+specific, so writer-made first-person is allowed — "I" exactly 1-3 times in natural places, first sentence from the strongest proven result, the candidate\'s actual numbers/tools/domain words kept. This voice should sound like the candidate\'s own; do not start every sentence with "I"; do not invent a new number/skill.',
   }[d.mode] || ''
   const variantLine = d.variant?.applied
-    ? `Variant threshold pass hai (specificity ${d.measure?.specificityPct}% >= ${FIRST_PERSON_VARIANT_THRESHOLDS.minSpecificityPct}%, strength ${d.measure?.voiceStrengthPct}% >= ${FIRST_PERSON_VARIANT_THRESHOLDS.minVoiceStrengthPct}%, khaali ${d.measure?.khaaliPct}% <= ${FIRST_PERSON_VARIANT_THRESHOLDS.maxKhaaliPct}%) — gate first-person allow karega, khaali phrase phir bhi 0.`
+    ? `Variant threshold passes (specificity ${d.measure?.specificityPct}% >= ${FIRST_PERSON_VARIANT_THRESHOLDS.minSpecificityPct}%, strength ${d.measure?.voiceStrengthPct}% >= ${FIRST_PERSON_VARIANT_THRESHOLDS.minVoiceStrengthPct}%, empty ${d.measure?.khaaliPct}% <= ${FIRST_PERSON_VARIANT_THRESHOLDS.maxKhaaliPct}%) — the gate will allow first-person; empty phrases still 0.`
     : (d.variant?.requested
-      ? `Variant manga tha par threshold pass nahi (${d.variant.reason}) — upar wali awaaz hi final hai, zabardasti first-person mat banao.`
+      ? `A variant was asked for but the threshold does not pass (${d.variant.reason}) — the voice above is final; do not force first-person.`
       : '')
   return [
-    `SUMMARY VOICE FAISLA (code naap se, brief.summaryVoice): voice=${d.voice}, mode=${d.mode}.`,
+    `SUMMARY VOICE DECISION (from code measure, brief.summaryVoice): voice=${d.voice}, mode=${d.mode}.`,
     voiceLine, modeLine, variantLine,
-    'Lambai exact 40-60 words, 2-3 vaakya. Pehla vaakya sabse mazboot proven result/scale, phir domain.',
-    keep.length ? `Rakho: ${keep.join('; ')}.` : 'Rakho: bullet-proven asal kaam hi, naya number/skill invent nahi.',
-    `Badlo/hatao: ${drop}.`,
+    'Length exactly 40-60 words, 2-3 sentences. First sentence the strongest proven result/scale, then domain.',
+    keep.length ? `Keep: ${keep.join('; ')}.` : 'Keep: only bullet-proven actual work; do not invent a new number/skill.',
+    `Change/remove: ${drop}.`,
     jd + '.',
-    'Machine-generated bilkul na lage: har vaakya ek hi shape ka nahi, candidate ke domain ke shabd, seedhi baat.',
+    'It must not look machine-generated at all: not every sentence in one shape; the candidate\'s domain words; straight talk.',
   ].filter(Boolean).join('\n')
 }
 
-// Gate: output summary faisle se milti hai ya nahi. Chhoti galti =
-// exact repair instruction (small-fault pattern), fallback nahi.
+// Gate: whether the output summary matches the decision or not. Small fault =
+// exact repair instruction (small-fault pattern), not fallback.
 export function checkSummaryVoiceOutput(summary = '', decision = null) {
   const text = String(summary || '').trim()
   const words = wordsOf(text).length
   const issues = []
-  if (!text) issues.push({ type: 'summary_missing', fix: '40-60 words ki summary likho, faisle wali awaaz mein.' })
+  if (!text) issues.push({ type: 'summary_missing', fix: 'Write a 40-60 word summary, in the voice from the decision.' })
   if (text && (words < 40 || words > 60)) {
     issues.push({ type: 'summary_words', detail: `${words} words`,
-      fix: `Summary exact 40-60 words karo (abhi ${words}), pointer/number kaate bina.` })
+      fix: `Make the summary exactly 40-60 words (currently ${words}), without cutting pointers/numbers.` })
   }
   const khaali = khaaliHits(text)
   if (khaali.length) {
     issues.push({ type: 'summary_khaali_phrase', detail: khaali.join(', '),
-      fix: `Ye khaali phrase hatao: ${khaali.join(', ')} — unki jagah bullet ka asal number/kaam likho, baaki summary mat chhedo.` })
+      fix: `Remove these empty phrases: ${khaali.join(', ')} — write the bullet's actual number/work in their place; do not touch the rest of the summary.` })
   }
   if (decision?.voice === 'no-i') {
     const fp = text.match(/\bI\b|\bmy\b|\bme\b/gi) || []
-    if (fp.length) issues.push({ type: 'summary_voice_mismatch', detail: `no-I faisla par first-person ${fp.length} baar`,
-      fix: 'Summary se "I/my/me" hatao, wahi baat bina-"I" mein likho, number/tool barkaraar rakho.' })
+    if (fp.length) issues.push({ type: 'summary_voice_mismatch', detail: `first-person ${fp.length} times against a no-I decision`,
+      fix: 'Remove "I/my/me" from the summary; write the same content without "I"; keep numbers/tools.' })
   }
   if (decision?.voice === 'first-person') {
     const iCount = (text.match(/\bI\b/g) || []).length
-    if (iCount === 0) issues.push({ type: 'summary_voice_mismatch', detail: 'first-person faisla par I 0 baar',
-      fix: 'Candidate ki first-person awaaz rakho: "I" 1-4 baar natural jagah par, har vaakya I se shuru mat karo.' })
-    if (iCount > 4) issues.push({ type: 'summary_voice_mismatch', detail: `I ${iCount} baar bhara hua`,
-      fix: `Summary mein "I" max 4 baar rakho (abhi ${iCount}), baaki vaakya seedhe likho.` })
-    // Variant writer-made hai, candidate ki apni awaaz nahi — isliye
-    // gate yahan sakht hai: I exact 1-3, zyada = machine/self-obsessed.
+    if (iCount === 0) issues.push({ type: 'summary_voice_mismatch', detail: 'I 0 times against a first-person decision',
+      fix: 'Keep the candidate\'s first-person voice: "I" 1-4 times in natural places; do not start every sentence with I.' })
+    if (iCount > 4) issues.push({ type: 'summary_voice_mismatch', detail: `I stuffed in ${iCount} times`,
+      fix: `Keep "I" in the summary to max 4 times (currently ${iCount}); write the other sentences straight.` })
+    // The variant is writer-made, not the candidate's own voice — so
+    // the gate is strict here: I exactly 1-3; more = machine/self-obsessed.
     if (decision?.variant?.applied && iCount > 3) {
-      issues.push({ type: 'summary_variant_i_too_many', detail: `variant mode mein I ${iCount} baar`,
-        fix: `Variant summary mein "I" exact 1-3 baar rakho (abhi ${iCount}), baaki vaakya seedhe likho, number/tool barkaraar rakho.` })
+      issues.push({ type: 'summary_variant_i_too_many', detail: `I ${iCount} times in variant mode`,
+        fix: `Keep "I" in the variant summary exactly 1-3 times (currently ${iCount}); write the other sentences straight; keep numbers/tools.` })
     }
   }
   const spec = specificSignals(text)
   if (text && spec.resultNumbers.length === 0 && spec.toolLike.length === 0) {
     issues.push({ type: 'summary_not_specific',
-      fix: 'Summary mein bullet-proven asal number/scale ya tool naam lao — khaali badi baat nahi chalegi, naya number invent mat karo.' })
+      fix: 'Bring a bullet-proven actual number/scale or tool name into the summary — empty big claims will not do; do not invent a new number.' })
   }
   return { ok: issues.length === 0, words, wordsOk: words >= 40 && words <= 60,
     voice: decision?.voice || null, mode: decision?.mode || null,
@@ -324,17 +324,17 @@ export function checkSummaryVoiceOutput(summary = '', decision = null) {
     issues }
 }
 
-// --- Machine tell naap (27 Dec 2026, unseen test: naya machine 62%
-// vs original 42.5% judge par). Code naap judge % ka daava nahi hai —
-// ye sirf template line ke teen pakke nishaan naapta hai jo code se
-// dikhte hain: (1) opener dohraav, (2) lambai ek-jaisi, (3) khaali
-// phrase. Candidate ke asal shabd kitne bache, ye bhi naap hai.
-// Threshold exact labelled, andaza confidence hardcode nahi.
+// --- Machine tell measure (27 Dec 2026, unseen test: new machine 62%
+// vs original 42.5% with judges). The code measure is not a claim of the judge % —
+// it measures only three firm signs of a template line that are visible in code:
+// (1) opener repetition, (2) uniform length, (3) empty
+// phrases. How many of the candidate's actual words remain is also measured.
+// Thresholds exact and labelled; no guessed confidence hardcoded.
 export const MACHINE_TELL_THRESHOLDS = Object.freeze({
-  maxOpenerRepeat: 3,        // ek opener 3 se zyada bullet mein = template
-  minLengthCvPct: 15,        // lambai CV isse kam = sab bullet ek naap ke
+  maxOpenerRepeat: 3,        // one opener in more than 3 bullets = template
+  minLengthCvPct: 15,        // length CV below this = all bullets one size
   minBulletsForLengthGate: 6,
-  maxTemplatePct: 40,        // bulletTemplateSignal isse upar = template line
+  maxTemplatePct: 40,        // bulletTemplateSignal above this = template line
   minCandidateWordRetentionPct: 50,
 })
 
@@ -374,28 +374,28 @@ export function measureMachineTell({ bullets = [], summary = '', originalBullets
   const issues = []
   if (maxOpenerCount > th.maxOpenerRepeat) {
     issues.push({ type: 'machine_opener_repeat',
-      detail: `opener "${maxOpener}" ${maxOpenerCount} bullet mein (max ${th.maxOpenerRepeat})`,
-      fix: `"${maxOpener}" se shuru hone wale ${maxOpenerCount - th.maxOpenerRepeat} bullet ka opener badlo — har bullet ka asal kaam wala verb use karo (candidate ke shabd se), pointer/number mat kaato.` })
+      detail: `opener "${maxOpener}" in ${maxOpenerCount} bullets (max ${th.maxOpenerRepeat})`,
+      fix: `Change the opener of ${maxOpenerCount - th.maxOpenerRepeat} bullets starting with "${maxOpener}" — use the verb of each bullet's actual work (from the candidate's words); do not cut pointers/numbers.` })
   }
   if (texts.length >= th.minBulletsForLengthGate && tpl.lengthCvPct < th.minLengthCvPct) {
     issues.push({ type: 'machine_length_uniform',
-      detail: `bullet lambai CV ${tpl.lengthCvPct}% (min ${th.minLengthCvPct}%), lambai ${Math.min(...lens)}-${Math.max(...lens)} words`,
-      fix: `Sab bullet ek naap ke mat rakho: kuch chhote scope bullet chhote hi rakho, kuch detail wale lambe — har bullet original ke 90-115% ke andar, pointer kaat kar lambai mat ghatao.` })
+      detail: `bullet length CV ${tpl.lengthCvPct}% (min ${th.minLengthCvPct}%), length ${Math.min(...lens)}-${Math.max(...lens)} words`,
+      fix: `Do not keep all bullets one size: keep some small scope bullets small and some detailed ones long — every bullet within 90-115% of the original; do not reduce length by cutting pointers.` })
   }
   if (tpl.templatePct > th.maxTemplatePct) {
     issues.push({ type: 'machine_template_high',
-      detail: `template naap ${tpl.templatePct}% (max ${th.maxTemplatePct}%), opener dohraav ${tpl.openerRepeatPct}%, lambai CV ${tpl.lengthCvPct}%`,
-      fix: 'Template line todo: opener alag-alag karo, lambai natural vary karo, ek hi tail clause do bullet mein mat rakho — candidate ke asal domain shabd barkaraar rakho.' })
+      detail: `template measure ${tpl.templatePct}% (max ${th.maxTemplatePct}%), opener repetition ${tpl.openerRepeatPct}%, length CV ${tpl.lengthCvPct}%`,
+      fix: 'Break the template line: make openers varied, vary length naturally, do not keep the same tail clause in two bullets — keep the candidate\'s actual domain words.' })
   }
   if (khaali.length) {
     issues.push({ type: 'machine_khaali_phrase', detail: khaali.join(', '),
-      fix: `Ye khaali phrase summary/bullet se hatao: ${khaali.join(', ')} — unki jagah candidate ka asal kaam/number likho, baaki text mat chhedo.` })
+      fix: `Remove these empty phrases from summary/bullets: ${khaali.join(', ')} — write the candidate's actual work/number in their place; do not touch the rest of the text.` })
   }
   if (candidateWordRetentionPct !== null
       && candidateWordRetentionPct < th.minCandidateWordRetentionPct) {
     issues.push({ type: 'machine_candidate_words_lost',
-      detail: `candidate ke asal shabd sirf ${candidateWordRetentionPct}% bache (min ${th.minCandidateWordRetentionPct}%)`,
-      fix: 'Candidate ke asal domain shabd/phrase wapas lao jahan sahi the — synonym se har bullet ko template bhasha mein mat badlo, sirf galti/tense/kamzor jagah badlo.' })
+      detail: `only ${candidateWordRetentionPct}% of the candidate's actual words remain (min ${th.minCandidateWordRetentionPct}%)`,
+      fix: 'Bring back the candidate\'s actual domain words/phrases where they were right — do not change every bullet into template language with synonyms; change only mistakes/tense/weak places.' })
   }
   return { ok: issues.length === 0, bullets: texts.length,
     templatePct: tpl.templatePct, openerRepeatPct: tpl.openerRepeatPct,
@@ -407,28 +407,28 @@ export function measureMachineTell({ bullets = [], summary = '', originalBullets
           mean: Math.round(lens.reduce((a, b) => a + b, 0) / lens.length) }
       : { min: 0, max: 0, mean: 0 },
     khaaliPhrases: khaali, khaaliPct, candidateWordRetentionPct,
-    // Code naap: template 65% wazan + khaali 35%. Judge ka machine %
-    // isse alag hai, ye sirf code-pakde nishaan ka score hai.
+    // Code measure: template 65% weight + empty 35%. The judge's machine %
+    // is different from this; this is only the score of code-caught signs.
     machineTellPct: Math.round(tpl.templatePct * 0.65 + khaaliPct * 0.35),
     thresholds: th, issues }
 }
 
-// Writer ko exact machine-tell instruction, original naap ke saath.
+// Exact machine-tell instruction to the writer, with the original measure.
 export function buildMachineTellInstruction(originalMeasure = null) {
   const th = MACHINE_TELL_THRESHOLDS
   const lines = [
-    `MACHINE TELL GATE (code naapega, brief.machineTell): ek opener max ${th.maxOpenerRepeat} bullet mein, bullet lambai CV kam se kam ${th.minLengthCvPct}% (${th.minBulletsForLengthGate}+ bullet ho to), template naap max ${th.maxTemplatePct}%.`,
-    'Opener diversity: har bullet ka opener uske asal kaam se aaye — ek hi verb ("Built", "Developed", "Led") baar-baar mat lagao, candidate ke apne verb/shabd jahan sahi hain wahan barkaraar rakho.',
-    'Lambai variance: sab bullet 18-30 words ke ek naap par mat lao — chhota scope bullet chhota, detail wala lamba, har bullet original lambai ke 90-115% ke andar. Lambai badalne ke liye pointer/detail mat kaato, filler tail kaat sakte ho.',
-    'Khaali phrase ban hai summary aur bullet dono mein: "results-driven", "proven track record", "passionate", "leveraging", "utilizing", "robust solutions", "enhance operational efficiency" type badi baat bilkul nahi — asal kaam, asal number, candidate ke domain shabd likho.',
-    'Ek hi tail clause do bullet mein nahi, har bullet mein number ghusana bhi machine tell hai — density rule ke andar raho, suggested metric clean mein prep defence ke saath rahega (USP).',
+    `MACHINE TELL GATE (code will measure, brief.machineTell): one opener in max ${th.maxOpenerRepeat} bullets, bullet length CV at least ${th.minLengthCvPct}% (when there are ${th.minBulletsForLengthGate}+ bullets), template measure max ${th.maxTemplatePct}%.`,
+    'Opener diversity: every bullet\'s opener should come from its actual work — do not use the same verb ("Built", "Developed", "Led") again and again; keep the candidate\'s own verbs/words where they are right.',
+    'Length variance: do not bring all bullets to one size of 18-30 words — a small scope bullet stays small, a detailed one long; every bullet within 90-115% of the original length. Do not cut pointers/detail to change length; you may cut a filler tail.',
+    'Empty phrases are banned in both summary and bullets: no big claims of the "results-driven", "proven track record", "passionate", "leveraging", "utilizing", "robust solutions", "enhance operational efficiency" type at all — write actual work, actual numbers, the candidate\'s domain words.',
+    'Not the same tail clause in two bullets; pushing a number into every bullet is also a machine tell — stay inside the density rule; suggested metrics will stay in the clean version with prep defence (USP).',
   ]
   if (originalMeasure?.maxOpenerCount > th.maxOpenerRepeat) {
-    lines.push(`Original mein opener "${originalMeasure.maxOpener}" ${originalMeasure.maxOpenerCount} baar hai — rewrite mein use max ${th.maxOpenerRepeat} par lao, baaki bullet ke opener asal kaam se badlo.`)
+    lines.push(`In the original, opener "${originalMeasure.maxOpener}" appears ${originalMeasure.maxOpenerCount} times — bring it to max ${th.maxOpenerRepeat} in the rewrite; change the other bullets' openers from their actual work.`)
   }
   if (originalMeasure && originalMeasure.bullets >= th.minBulletsForLengthGate
       && originalMeasure.lengthCvPct < th.minLengthCvPct) {
-    lines.push(`Original lambai CV sirf ${originalMeasure.lengthCvPct}% hai — rewrite mein natural variance lao (chhote bullet chhote, lambe lambe), detail kaate bina.`)
+    lines.push(`Original length CV is only ${originalMeasure.lengthCvPct}% — bring natural variance into the rewrite (small bullets small, long ones long), without cutting detail.`)
   }
   return lines.join('\n')
 }

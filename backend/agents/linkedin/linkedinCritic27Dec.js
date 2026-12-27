@@ -2,34 +2,34 @@
  * LinkedIn headline/about genericness critic (27 Dec 2026, critic audit
  * Point 5, Aditya approve 03:26 IST).
  *
- * Haalat pehle: code guard (~1,800+ line) jhooth pakadta tha, generic
- * nahi — LLM critic 0%, generic 30% naapa hua. Headline recruiter
- * search mein khada hoga ya nahi, ye pehli baar judge hota hai.
+ * State before: the code guard (~1,800+ lines) caught false claims, not generic
+ * copy — LLM critic 0%, generic measured 30%. Whether the headline will stand in recruiter
+ * search or not is judged for the first time here.
  *
- * Locked rules prompt + code dono mein bandhe hain:
- * - Chamak galat nahi hai — LinkedIn ka kaam recruiter search/notice
- *   hai. Sirf jhooth fault hai (invented title/skill/metric/date,
- *   false current job). Polished/keyword-rich hone par critic kabhi
- *   kaatne ko nahi kahega.
- * - Har headline mein exact "Open to Work" lazmi (code enforce).
- * - Ek hi final LinkedIn score candidate ko jata hai; critic ka
- *   genericScore internal hai (candidate payload se strip hota hai,
- *   naam hi *Score hai isiliye candidateStripSubScores hata deta hai).
+ * Locked rules are bound into both prompt + code:
+ * - Polish is not wrong — LinkedIn's job is recruiter search/notice.
+ *   Only a false claim is a fault (invented title/skill/metric/date,
+ *   false current job). The critic will never ask to cut for being
+ *   polished/keyword-rich.
+ * - Exact "Open to Work" required in every headline (code enforces).
+ * - Only one final LinkedIn score goes to the candidate; the critic's
+ *   genericScore is internal (stripped from the candidate payload;
+ *   the name itself is *Score, so candidateStripSubScores removes it).
  *
- * Flow (audit pros): pehle zero-paid code check. Copy majboot ho to
- * critic call 0%. Sirf kamzor case (generic flag) par 1 alag call,
- * exact fix maango — touch sirf flagged field, baaki waisa hi.
+ * Flow (audit pros): zero-paid code check first. If the copy is strong,
+ * critic calls 0%. Only on a weak case (generic flag), 1 separate call;
+ * ask for the exact fix — touch only the flagged field, the rest as it is.
  *
- * Standing rule 03:23 (quality girne par fallback): critic fix tabhi
- * lagta hai jab (a) validateGeneratedCopy (jhooth guard) pass ho,
- * (b) genericScore asal se behtar ho, (c) proven-skill touch gire
- * nahi, (d) Open to Work bache, (e) about sikude nahi. Warna purana
- * headline/about rollback + admin flag. Critic fail/parse-fail par
- * purani copy + degraded flag — silent 0%.
+ * Standing rule 03:23 (fallback if quality falls): a critic fix applies only
+ * when (a) validateGeneratedCopy (false-claim guard) passes,
+ * (b) genericScore is better than the original, (c) proven-skill touches do not fall,
+ * (d) Open to Work survives, (e) the about does not shrink. Otherwise old
+ * headline/about rollback + admin flag. On critic fail/parse-fail,
+ * old copy + degraded flag — not silent 0%.
  */
 const norm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9+#% ]+/g, ' ').replace(/\s+/g, ' ').trim()
 
-// Generic/hollow phrase — kisi bhi candidate par lag sakte hain.
+// Generic/hollow phrases — could apply to any candidate.
 export const LINKEDIN_GENERIC_PHRASES = [
   'results-driven', 'results driven', 'proven track record', 'dynamic professional',
   'passionate about', 'detail-oriented', 'detail oriented', 'team player',
@@ -69,9 +69,9 @@ function genericPhrasesIn(text) {
 }
 
 /**
- * Zero-paid code check. Headline swap-test: role akela specific nahi
- * (template mein bhi hota hai) — kam se kam 2 proven-skill touch ya
- * 1 skill + metric/company chahiye. About: kam se kam 3 touch.
+ * Zero-paid code check. Headline swap-test: role alone is not specific
+ * (it is in a template too) — need at least 2 proven-skill touches or
+ * 1 skill + metric/company. About: at least 3 touches.
  */
 export function checkLinkedInCopy({ headlines = [], aboutText = '' } = {}, ctx = {}) {
   const flags = []
@@ -80,12 +80,12 @@ export function checkLinkedInCopy({ headlines = [], aboutText = '' } = {}, ctx =
     const t = touches(text, ctx)
     const phrases = genericPhrasesIn(text)
     const local = []
-    if (!/\bOpen to Work\b/.test(text)) local.push({ type: 'headline_no_open_to_work', field: 'headline', index: i, fix: `Headline ${i + 1} ke aakhir mein exact "Open to Work" jodo, 220 char ke andar.` })
-    if (text.length > 220) local.push({ type: 'headline_too_long', field: 'headline', index: i, fix: `Headline ${i + 1} 220 char se lambi hai (${text.length}); beech ke segment kaato, role + Open to Work bachao.` })
-    if (!t.role) local.push({ type: 'headline_no_target_role', field: 'headline', index: i, fix: `Headline ${i + 1} "${ctx.targetRole || 'target role'}" se shuru karo taaki recruiter filter mein aaye.` })
-    if (WEAK_OPENER.test(text)) local.push({ type: 'headline_weak_opener', field: 'headline', index: i, fix: `Headline ${i + 1} ka kamzor opener hatao; role + proven skill se shuru karo.` })
-    for (const p of phrases) local.push({ type: 'generic_phrase', field: 'headline', index: i, phrase: p, fix: `Headline ${i + 1} se "${p}" hatao; usi jagah proven skill ya asal metric rakho.` })
-    if (t.count < 2) local.push({ type: 'headline_generic_swap', field: 'headline', index: i, touches: t.count, fix: `Headline ${i + 1} kisi bhi candidate par lag sakti hai; kam se kam 2 proven skill ya 1 skill + asal metric/company jodo (sirf proven list se).` })
+    if (!/\bOpen to Work\b/.test(text)) local.push({ type: 'headline_no_open_to_work', field: 'headline', index: i, fix: `Add the exact "Open to Work" at the end of headline ${i + 1}, within 220 chars.` })
+    if (text.length > 220) local.push({ type: 'headline_too_long', field: 'headline', index: i, fix: `Headline ${i + 1} is longer than 220 chars (${text.length}); cut a middle segment, save the role + Open to Work.` })
+    if (!t.role) local.push({ type: 'headline_no_target_role', field: 'headline', index: i, fix: `Start headline ${i + 1} with "${ctx.targetRole || 'target role'}" so it comes up in the recruiter filter.` })
+    if (WEAK_OPENER.test(text)) local.push({ type: 'headline_weak_opener', field: 'headline', index: i, fix: `Remove the weak opener of headline ${i + 1}; start with role + proven skill.` })
+    for (const p of phrases) local.push({ type: 'generic_phrase', field: 'headline', index: i, phrase: p, fix: `Remove "${p}" from headline ${i + 1}; put a proven skill or an actual metric in that place.` })
+    if (t.count < 2) local.push({ type: 'headline_generic_swap', field: 'headline', index: i, touches: t.count, fix: `Headline ${i + 1} could apply to any candidate; add at least 2 proven skills or 1 skill + an actual metric/company (only from the proven list).` })
     flags.push(...local)
     return { index: i, text, touches: t, phrases, flags: local }
   })
@@ -94,17 +94,17 @@ export function checkLinkedInCopy({ headlines = [], aboutText = '' } = {}, ctx =
   const at = touches(about, ctx)
   const aPhrases = genericPhrasesIn(about)
   const aboutFlags = []
-  if (!about) aboutFlags.push({ type: 'about_empty', field: 'about', fix: 'About khaali hai; proven skill + asal metric se 3 hisse banao.' })
+  if (!about) aboutFlags.push({ type: 'about_empty', field: 'about', fix: 'About is empty; build 3 parts from proven skills + actual metrics.' })
   else {
-    if (about.length < 400) aboutFlags.push({ type: 'about_too_short', field: 'about', fix: `About sirf ${about.length} char hai; proven kaam se 1400-1800 char tak badhao, kuchh invent mat karo.` })
-    for (const p of aPhrases) aboutFlags.push({ type: 'generic_phrase', field: 'about', phrase: p, fix: `About se "${p}" hatao; wahi baat asal skill/company/metric se kaho.` })
-    if (at.count < 3) aboutFlags.push({ type: 'about_generic_swap', field: 'about', touches: at.count, fix: 'About kisi bhi candidate par lag sakta hai; kam se kam 3 asal detail (proven skill/company/metric) jodo.' })
-    if (!at.metric) aboutFlags.push({ type: 'about_no_metric', field: 'about', fix: 'About mein ek asal number wala result jodo (resume se hi, invent nahi).' })
+    if (about.length < 400) aboutFlags.push({ type: 'about_too_short', field: 'about', fix: `About is only ${about.length} chars; grow it to 1400-1800 chars from proven work, do not invent anything.` })
+    for (const p of aPhrases) aboutFlags.push({ type: 'generic_phrase', field: 'about', phrase: p, fix: `Remove "${p}" from the About; say the same thing with an actual skill/company/metric.` })
+    if (at.count < 3) aboutFlags.push({ type: 'about_generic_swap', field: 'about', touches: at.count, fix: 'About could apply to any candidate; add at least 3 actual details (proven skill/company/metric).' })
+    if (!at.metric) aboutFlags.push({ type: 'about_no_metric', field: 'about', fix: 'Add one actual numbered result to the About (from the resume only, not invented).' })
   }
   flags.push(...aboutFlags)
 
   const weights = { headline_no_open_to_work: 30, headline_too_long: 20, headline_no_target_role: 25, headline_weak_opener: 15, headline_generic_swap: 35, about_empty: 60, about_too_short: 25, about_generic_swap: 35, about_no_metric: 15, generic_phrase: 15 }
-  // Generic % = flagged copy ka hissa, cap 100. Naap hai, block nahi.
+  // Generic % = the flagged share of the copy, cap 100. It is a measure, not a block.
   const genericScore = Math.min(100, flags.reduce((a, f) => a + (weights[f.type] || 10), 0))
   return {
     pass: flags.length === 0,
@@ -115,11 +115,11 @@ export function checkLinkedInCopy({ headlines = [], aboutText = '' } = {}, ctx =
   }
 }
 
-/** Precise critic prompt — chamak rule bandha hua, exact fix, touch-nothing-else. */
+/** Precise critic prompt — polish rule bound in, exact fix, touch-nothing-else. */
 export function buildLinkedInCriticMessages({ headlines = [], aboutText = '', check, ctx = {} } = {}) {
   const system = [
     'You are a LinkedIn headline/about critic for ONE candidate. Return ONLY JSON.',
-    'LOCKED RULE: a polished, keyword-rich ("chamak") profile is NOT a fault — LinkedIn exists for recruiter search and notice, like ATS for a resume. The ONLY fault is a false claim: invented title, invented skill, invented metric, invented date, or claiming a current job the candidate does not hold. Never ask to cut keywords, skills, or polish to look "more human".',
+    'LOCKED RULE: a polished, keyword-rich profile is NOT a fault — LinkedIn exists for recruiter search and notice, like ATS for a resume. The ONLY fault is a false claim: invented title, invented skill, invented metric, invented date, or claiming a current job the candidate does not hold. Never ask to cut keywords, skills, or polish to look "more human".',
     'Every headline MUST contain the exact phrase "Open to Work" and stay within 220 characters, and must lead with the target role.',
     'Fix ONLY the flagged fields listed. Touch nothing else. Use ONLY the proven skills, companies and metrics supplied — invent nothing. Keep every proven skill already present.',
     'Each fix must be specific: exact replacement text for that headline, or exact replacement About text. No vague advice.',
@@ -143,8 +143,8 @@ function parseJson(text) {
 
 /**
  * Critic apply + 03:23 fallback. deps: generateFn (mock seam / gateway),
- * validateFn = validateGeneratedCopy (jhooth guard), ensureOtw.
- * Copy majboot ho to call 0%. Fix quality giraaye to rollback + flag.
+ * validateFn = validateGeneratedCopy (false-claim guard), ensureOtw.
+ * If the copy is strong, calls 0%. If a fix drops quality, rollback + flag.
  */
 export async function applyLinkedInCritic({ headlines = [], aboutRewrite = {} } = {}, ctx = {}, deps = {}) {
   const aboutText = aboutRewrite?.fullText || ''
@@ -157,7 +157,7 @@ export async function applyLinkedInCritic({ headlines = [], aboutRewrite = {} } 
   if (before.pass) return base
   if (typeof deps.generateFn !== 'function') {
     return { ...base, critic: { ...base.critic, degraded: true },
-      adminFlags: [{ kind: 'linkedin_critic_review', severity: 'review', reason: 'critic_unavailable', action: 'Headline/about generic flag hai par critic call uplabdh nahi; purani copy rakhi, admin dekhe.' }] }
+      adminFlags: [{ kind: 'linkedin_critic_review', severity: 'review', reason: 'critic_unavailable', action: 'Headline/about has a generic flag but no critic call is available; old copy kept, admin to look.' }] }
   }
 
   let parsed = null
@@ -178,10 +178,10 @@ export async function applyLinkedInCritic({ headlines = [], aboutRewrite = {} } 
   base.critic.callCount = 1
   if (!parsed) {
     return { ...base, critic: { ...base.critic, degraded: true, rolledBack: true },
-      adminFlags: [{ kind: 'linkedin_critic_review', severity: 'review', reason: 'critic_failed', action: 'LinkedIn critic fail/parse-fail; purana headline/about rakha gaya, admin dekhe.' }] }
+      adminFlags: [{ kind: 'linkedin_critic_review', severity: 'review', reason: 'critic_failed', action: 'LinkedIn critic fail/parse-fail; old headline/about kept, admin to look.' }] }
   }
 
-  // Fix lagao sirf flagged field par.
+  // Apply the fix only on the flagged field.
   const ensureOtw = typeof deps.ensureOtw === 'function' ? deps.ensureOtw : (h) => h
   let newHeadlines = headlines
   const flaggedIdx = new Set(before.flags.filter((f) => f.field === 'headline').map((f) => f.index))
@@ -199,7 +199,7 @@ export async function applyLinkedInCritic({ headlines = [], aboutRewrite = {} } 
     newAboutText = parsed.aboutFix.trim().slice(0, 2600)
   }
 
-  // Jhooth guard dobara — critic jhooth laaye to fix reject.
+  // False-claim guard again — if the critic brings a false claim, reject the fix.
   let guardOk = true
   if (typeof deps.validateFn === 'function') {
     const v = deps.validateFn({ headlines: newHeadlines, aboutText: newAboutText, about: { ...aboutRewrite, fullText: newAboutText } }, deps.profile || {}, deps.resumeContext || {})
@@ -221,7 +221,7 @@ export async function applyLinkedInCritic({ headlines = [], aboutRewrite = {} } 
 
   if (!better) {
     return { ...base, critic: { ...base.critic, rolledBack: true, genericScore: { before: before.genericScore, after: before.genericScore, attempted: after.genericScore } },
-      adminFlags: [{ kind: 'linkedin_critic_review', severity: 'review', reason: 'critic_fix_rolled_back', action: `Critic fix quality mein behtar nahi tha (generic ${before.genericScore}% -> ${after.genericScore}%, guard ${guardOk ? 'pass' : 'fail'}); purana headline/about rakha gaya.` }] }
+      adminFlags: [{ kind: 'linkedin_critic_review', severity: 'review', reason: 'critic_fix_rolled_back', action: `Critic fix was not better in quality (generic ${before.genericScore}% -> ${after.genericScore}%, guard ${guardOk ? 'pass' : 'fail'}); old headline/about kept.` }] }
   }
 
   const parts = newAboutText.split(/\n\n+/)
@@ -240,7 +240,7 @@ export async function applyLinkedInCritic({ headlines = [], aboutRewrite = {} } 
     aboutRewrite: newAboutRewrite,
     critic: { ...base.critic, genericScore: { before: before.genericScore, after: after.genericScore }, flagsAfter: after.flags },
     adminFlags: after.flags.length
-      ? [{ kind: 'linkedin_critic_review', severity: 'review', reason: 'generic_remaining', action: `Critic ke baad bhi generic flag bache (${after.genericScore}%); admin dekhe.` }]
+      ? [{ kind: 'linkedin_critic_review', severity: 'review', reason: 'generic_remaining', action: `Generic flags remain even after the critic (${after.genericScore}%); admin to look.` }]
       : [],
   }
 }

@@ -146,10 +146,10 @@ export function deterministicRepairs(resume, fails = []) {
 }
 
 // gateOfResume sync (runGateRepairLoopSync) + async
-// (runGateRepairLoop) dono ka COMMON gate hai — detail/depth yahin
-// lagta hai taaki dono path ek jaise block karein, koi path chhoote
-// nahi. gateOpts.originalBullets mile tabhi detail gate chalta hai
-// (bina original ke pointer/length gin-na jhooth hoga).
+// (runGateRepairLoop) is the COMMON gate for both — detail/depth is applied
+// here so both paths block the same way and no path is missed.
+// The detail gate runs only when gateOpts.originalBullets is given
+// (counting pointer/length without the original would be false).
 const bulletTextOf = (b) => (typeof b === 'string' ? b
   : b?.rewritten || b?.text || b?.original || b?.bullet || '')
 const keywordTextOf = (k) => (typeof k === 'string' ? k
@@ -172,8 +172,8 @@ function gateOfResume(current, gateOpts = {}) {
     const wall = (current.skillsLines || []).flatMap((l) => l.names || [])
     const detail = detailDepthGate({ originalBullets, newBullets,
       newText: exportedText, keywords })
-    // Weaving plan proof-only hai: keyword sirf wahan jahan original
-    // bullet ya wall proof hai; no-proof = skip, invent nahi.
+    // The weaving plan is proof-only: a keyword only where the original
+    // bullet or wall is proof; no proof = skip, never invent.
     const plan = weavingPlan(keywords, wall, originalBullets, newBullets)
     audit.detailDepth = { ...detail, weavingPlan: plan }
     audit.weavingPlan = plan.filter((p) => p.proof !== 'none')

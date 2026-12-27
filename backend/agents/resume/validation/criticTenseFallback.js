@@ -1,14 +1,14 @@
 // Critic tense fallback — Aditya, 26 Dec 2026 17:31 + 17:33 IST.
 // Order is fixed: (1) dictionary test first — a verb in
 // VERB_DICTIONARY is fixed by code, critic is never called for it;
-// (2) dictionary mein nahi hai -> critic LLM ko bolo: sahi past /
-// present word according to resume, experience present hai ya past,
-// accordingly EK word change kare; (3) aaju-baaju ke words bhi
-// achhe se check kare — auxiliaries (has/have, is/are), agreement,
+// (2) not in the dictionary -> tell the critic LLM: the correct past /
+// present word according to the resume, whether the experience is present or past,
+// change exactly ONE word accordingly; (3) also check the neighbouring words
+// carefully — auxiliaries (has/have, is/are), agreement,
 // preposition / infinitive "to", -ing form, phrasal-verb particle —
-// replacement ke baad poora bullet grammar mein sahi hona chahiye,
-// zarurat ho to critic exact neighbouring-word correction bhi de,
-// sirf wahi words touch hon, baaki bullet bilkul nahi; (4) code
+// after the replacement the whole bullet must be grammatically correct,
+// if needed the critic also gives the exact neighbouring-word correction,
+// only those words are touched, the rest of the bullet not at all; (4) code
 // applies exactly those words, then gate + grammar re-check;
 // critic unsure / wrong form / grammar still broken -> block/admin,
 // never guess, never ship.

@@ -118,9 +118,9 @@ const numbersIn = (s) => [...String(s || '').matchAll(/\d+(?:\.\d+)?/g)].map((x)
 /**
  * X/TBD placeholder hits. Standalone X/XX/XXX, [X], TBD only — legit
  * alphanumeric terms are NOT placeholders: EDI X12, X12 837/835, ICD-10,
- * HL7, 3x. (Bug 24 Dec rerate: "EDI X12" ka X placeholder gin liya gaya
- * tha kyunki purana regex X ke baad digit allow karta tha.)
- * "improved by X%", "X users", "[X]" ab bhi pakde jayenge.
+ * HL7, 3x. (Bug 24 Dec rerate: the X in "EDI X12" was counted as a placeholder
+ * because the old regex allowed a digit after X.)
+ * "improved by X%", "X users", "[X]" are still caught.
  */
 export function findXPlaceholders(text) {
   return [...String(text || '').matchAll(
@@ -526,7 +526,7 @@ export async function runRewriteCritic({
       temperature: 0.1,
       maxTokens: 4000,
       signal,
-      // Code-gina gap/years critic ko bhi (26 Dec 2026).
+      // Code-counted gap/years also go to the critic (26 Dec 2026).
       roles: [...new Map(bullets.filter((b) => b?.dates && b?.section !== 'projects')
         .map((b) => [`${b.company}|${b.dates}`, { title: b.roleTitle, company: b.company, dates: b.dates, isCurrent: b.isCurrentRole }])).values()],
       messages: buildCriticMessages({ summary, originalSummary, bullets, brief, codeReviewIssues, targetRole, verifiedYoe }),
@@ -541,9 +541,9 @@ export async function runRewriteCritic({
         provider: res?.provider || 'openrouter', fallbackTriggered: Boolean(res?.fallbackTriggered), fallbackTrace: res?.fallbackTrace || [],
       }
     }
-    // Point 8: code wall-quality naap (dump/order/imbalance) critic
-    // verdict ke saath merge; critic wall trim kahe to USP-veto —
-    // woh issue hi girta hai, wall kabhi nahi kategi.
+    // Point 8: merge the code wall-quality measurement (dump/order/imbalance)
+    // with the critic verdict; if the critic says trim the wall, USP-veto —
+    // that issue itself drops, the wall is never cut.
     const wallMeasure = measureSkillsWall({
       categorizedSkills: brief?.categorizedSkills || {}, bullets })
     const { kept, vetoed } = vetoWallCutIssues(verdict.issues)

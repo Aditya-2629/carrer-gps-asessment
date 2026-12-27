@@ -1,6 +1,6 @@
 /**
- * Anchor sense check — the ONE definition of "ye skill is bullet mein
- * sense banati hai ya nahi" (22 Dec 2026, default-allow policy).
+ * Anchor sense check — the ONE definition of "does this skill make
+ * sense in this bullet or not" (22 Dec 2026, default-allow policy).
  *
  * Extracted verbatim from weavePlanner.js into a leaf module so the
  * weave planner, metricLadder's DOCX-gate mirror, proofReport and
@@ -73,7 +73,7 @@ const ANCHOR_GROUPS = [
   ['generative ai', 'genai', 'gen ai', 'rag', 'llm', 'llm api', 'llm apis', 'langchain', 'langgraph', 'faiss', 'embeddings', 'prompt engineering', 'vector search', 'chromadb'],
   ['process improvement', 'process improvements', 'streamlined', 'streamlining', 'streamline', 'automated reporting', 'automate reporting', 'automating reporting', 'automated recurring', 'automate weekly', 'automated weekly', 'automated manual', 'workflow automation', 'improved workflow', 'redesigned workflow', 'manual effort', 'manual reporting', 'manual work', 'reduced manual', 'cutting manual', 'cut manual', 'process efficiency', 'cycle time', 'turnaround time', 'freeing up'],
   ['leadership', 'led', 'leading', 'supervised', 'supervising', 'team lead', 'managed a team', 'managing a team', 'direct reports'],
-  // Mentoring alag group: migration lead karna mentoring ka saboot nahi.
+  // Mentoring is a separate group: leading a migration is not proof of mentoring.
   ['mentoring', 'mentored', 'coached', 'coaching'],
   ['communication', 'collaboration', 'stakeholder', 'stakeholders', 'partnered', 'partnering', 'cross-functional', 'collaborated', 'coordinated with', 'clients', 'business users', 'presented to', 'communicated with'],
   ['root cause analysis', 'root cause', 'root causes'],
@@ -81,8 +81,8 @@ const ANCHOR_GROUPS = [
   // 2026 JD-weave fallback): named tools stay strict-blocked above;
   // these are label families only, woven suggested-unverified with
   // prep disclosure, never as proven usage. Credential labels
-  // (SHRM) and weak-adjacency labels (Employee Relations) jaan-boojh
-  // kar absent hain — woh prep-doc lane hai, bullet claim nahi.
+  // (SHRM) and weak-adjacency labels (Employee Relations) are deliberately
+  // absent — that is the prep-doc lane, not a bullet claim.
   ['hedis', 'quality measures', 'payer', 'utilization', 'medicare', 'medicaid'],
   ['icd-10', 'icd', 'claims coding', 'clinical coding', 'diagnosis codes', 'denial', 'denials'],
   ['a/b testing', 'a/b test', 'experimentation', 'experiment', 'funnel', 'conversion'],
