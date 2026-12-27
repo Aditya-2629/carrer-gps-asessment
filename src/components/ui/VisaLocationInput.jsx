@@ -49,7 +49,7 @@ export default function VisaLocationInput({ value, onChange, error }) {
       <div className="space-y-2.5">
         <label className="block text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)] flex items-center gap-1.5">
           <IdentificationCard size={15} className="text-[var(--primary)]" />
-          1. What papers do you have now?
+          1. Which visa are you on?
         </label>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {VISA_OPTIONS.map(({ label, value: opt }) => {
@@ -74,7 +74,7 @@ export default function VisaLocationInput({ value, onChange, error }) {
       </div>
 
       <div className="space-y-2.5">
-        <label className="block text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">2. Will a company need to sponsor your visa?</label>
+        <label className="block text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">2. Does a company need to sponsor your visa?</label>
         <div className="grid grid-cols-2 gap-2">
           {SPONSOR_OPTIONS.map((opt) => (
             <button key={opt} type="button" onClick={() => handleSponsorSelect(opt)} className={`min-h-[44px] p-3 rounded-xl border text-left text-xs font-medium cursor-pointer ${sponsor === opt ? 'bg-[var(--primary)] text-white border-[var(--primary)] font-semibold' : 'bg-[var(--surface-sunken)] border-[var(--border-default)] text-[var(--text-primary)]'}`}>{opt}</button>

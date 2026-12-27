@@ -157,13 +157,25 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
     }
 
     if (step.type === 'visa-location') {
-      const r = validateVisaStep(val || {})
+      // handleValue syncs formData.visa to the plain string value (backend
+      // shape), overwriting the {visa, location, sponsor, jobType} object
+      // VisaLocationInput emits. Rebuild the object from the synced keys
+      // or validation always sees visa as empty, even when all 4 cards
+      // are filled.
+      const visaObj = (val && typeof val === 'object')
+        ? val
+        : { visa: val || formData.visa, location: formData.location, sponsor: formData.sponsor, jobType: formData.jobType }
+      const r = validateVisaStep(visaObj)
       if (!r.ok) { triggerError(r.error); return false }
       return true
     }
 
     if (step.type === 'outreach-referral') {
-      const r = validateOutreachStep(val || {})
+      // Same overwrite pattern as visa: formData.outreach is the string.
+      const outreachObj = (val && typeof val === 'object')
+        ? val
+        : { outreach: val || formData.outreach, referralsMonth: formData.referralsMonth }
+      const r = validateOutreachStep(outreachObj)
       if (!r.ok) { triggerError(r.error); return false }
       return true
     }
@@ -188,7 +200,7 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
     }
 
     if (val === undefined || val === null || val === '') {
-      triggerError(step.name === 'linkedin' ? 'Please paste your LinkedIn link, like linkedin.com/in/your-name.' : 'Please pick one answer. A rough guess is fine.')
+      triggerError('Please pick one answer. A rough guess is fine.')
       return false
     }
     if (val === 'Other') {
@@ -248,7 +260,7 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
             } catch {}
           }
         }
-        triggerError(checkLinkedIn(String(val)).error || 'Please paste a link like linkedin.com/in/your-name.')
+        triggerError(checkLinkedIn(String(val)).error || 'Please paste a link like linkedin.com/in/your-name. Or leave it blank and tap Skip.')
         return false
       }
     }
@@ -312,9 +324,9 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
   }, [handleNext])
 
   return (
-    <div className="quiz-card p-4 sm:p-8 relative flex flex-col min-h-[calc(100dvh_-_212px)] sm:min-h-0">
+    <div className="quiz-card p-5 sm:p-8 relative">
       {/* Clean Card Header: Chapter badge + Step X of 14 */}
-      <div className="flex items-center justify-between gap-3 mb-3 sm:mb-5">
+      <div className="flex items-center justify-between gap-3 mb-5">
         {step.chapter ? (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--surface-strong)] border border-[var(--border-default)] text-xs font-semibold tracking-wide text-[var(--primary)]">
             <span className="text-sm select-none">{step.icon || '🧭'}</span>
@@ -335,7 +347,7 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
         initial={{ opacity: 0, y: 4 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-        className="mb-4 sm:mb-6"
+        className="mb-5 sm:mb-6"
       >
         <h2
           className="text-xl sm:text-2xl font-bold leading-snug mb-2 text-[var(--text-primary)]"
@@ -372,7 +384,6 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
 
       {/* Input */}
       <motion.div
-        className="flex-1 flex flex-col justify-center sm:flex-none"
         animate={shaking ? { x: [0, -5, 5, -4, 4, 0] } : {}}
         transition={{ duration: 0.38 }}
       >
@@ -484,7 +495,7 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ delay: 0.15 }}
-        className="flex items-center gap-3 mt-auto pt-5 sm:mt-8 sm:pt-0"
+        className="flex items-center gap-3 mt-7 sm:mt-8"
       >
         {!isFirst && (
           <button

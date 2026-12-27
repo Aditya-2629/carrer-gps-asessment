@@ -21,6 +21,7 @@ export const EASY_COPY = {
       helper: "We will read your resume. We will check your work, your skills, and your contact details.",
       drop: "Drop your resume here, or tap to choose a file",
       dropSub: "PDF or Word file. Biggest size: 5 MB. A scanned photo of a resume will not work.",
+      badges: ["We check 90+ things in your resume", "We compare your resume with 100 real job posts"],
       states: ["Uploading your resume...", "Reading your resume...", "Almost done...", "Done. We read your resume."],
       done: "We read your resume. Check your name and last job on the next screen.",
       errors: {
@@ -33,15 +34,15 @@ export const EASY_COPY = {
       phoneOptional: { label: "Your WhatsApp number (you can skip this)", helper: "We use this only to send your report and talk to you. We do not sell your number.", error: "Please check this number. It looks too short. Or leave it blank and tap Skip." },
     },
     {
-      id: "linkedin", title: "Your LinkedIn link",
-      helper: "Recruiters search LinkedIn to find people. We will check your profile too.",
+      id: "linkedin", title: "Your LinkedIn link (you can skip this)",
+      helper: "Recruiters search LinkedIn to find people. If you give your link, we will check your profile too. No link? Tap Skip. Your report will still be made.",
       placeholder: "linkedin.com/in/your-name",
       badges: ["We check 40+ things on your LinkedIn", "We check if your resume and LinkedIn say the same thing"],
       errors: {
-        nameOnly: "This looks like only a name. Please paste your full link, like linkedin.com/in/your-name.",
-        companyPage: "This link goes to a company page. Please paste the link to your own profile.",
-        feed: "This link goes to the LinkedIn home page. Please paste the link to your own profile.",
-        other: "This link does not look right. Please paste a link like linkedin.com/in/your-name.",
+        nameOnly: "This looks like only a name. Please paste your full link, like linkedin.com/in/your-name. Or leave it blank and tap Skip.",
+        companyPage: "This link goes to a company page. Please paste the link to your own profile. Or leave it blank and tap Skip.",
+        feed: "This link goes to the LinkedIn home page. Please paste the link to your own profile. Or leave it blank and tap Skip.",
+        other: "This link does not look right. Please paste a link like linkedin.com/in/your-name. Or leave it blank and tap Skip.",
       },
     },
     {
@@ -58,7 +59,7 @@ export const EASY_COPY = {
     {
       id: "visa", title: "Can you work in the US?",
       helper: "Companies ask this first. Your answer helps us give you the right advice. Your answer will not lower your score.",
-      visaLabel: "1. What papers do you have now?",
+      visaLabel: "1. Which visa are you on?",
       visaOptions: [
         { label: "US citizen or Green Card", value: "US Citizen / Green Card / GC-EAD" },
         { label: "Student work permit (F-1 OPT, STEM OPT, or CPT)", value: "F1 OPT / STEM OPT / CPT" },
@@ -67,7 +68,7 @@ export const EASY_COPY = {
         { label: "Something else, or I live outside the US", value: "Other / Outside US" },
         { label: "I do not want to say", value: "Prefer not to say" },
       ],
-      sponsorLabel: "2. Will a company need to sponsor your visa?",
+      sponsorLabel: "2. Does a company need to sponsor your visa?",
       sponsorOptions: ["Yes, now", "Yes, later", "No", "I am not sure"],
       jobTypeLabel: "3. What type of job do you want?",
       jobTypeOptions: ["Full-time job", "Contract job", "Full-time or contract, both are fine"],
