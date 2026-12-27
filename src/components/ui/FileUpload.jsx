@@ -577,6 +577,18 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
         </AnimatePresence>
       </label>
 
+      {/* Live Verification Badges */}
+      <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5 pb-0.5">
+        <span className="inline-flex w-full sm:w-auto justify-center items-center gap-1.5 px-3 py-1.5 sm:py-1 rounded-full text-[11px] font-medium bg-emerald-50 dark:bg-[#102419] text-[#15803D] dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-500/30 shadow-2xs">
+          <CheckCircle size={13} weight="fill" className="text-[#15803D] dark:text-emerald-400 shrink-0" />
+          <span>We check 90+ things in your resume</span>
+        </span>
+        <span className="inline-flex w-full sm:w-auto justify-center items-center gap-1.5 px-3 py-1.5 sm:py-1 rounded-full text-[11px] font-medium bg-emerald-50 dark:bg-[#102419] text-[#15803D] dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-500/30 shadow-2xs">
+          <CheckCircle size={13} weight="fill" className="text-[#15803D] dark:text-emerald-400 shrink-0" />
+          <span>We compare your resume with 100 real job posts</span>
+        </span>
+      </div>
+
       {/* Real-time background analysis indicator */}
       {hasFile && isAnalyzing && !isError && (
         <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-800 dark:text-emerald-300 animate-pulse">

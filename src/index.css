@@ -502,6 +502,10 @@ h1, h2, h3, h4, h5, h6 {
   transform: translateY(-1px);
 }
 
+@media (max-width: 639px) {
+  .file-drop { padding: 22px 16px; }
+}
+
 .file-drop.uploaded {
   border-style: solid;
   border-color: var(--emerald);

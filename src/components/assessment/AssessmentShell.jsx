@@ -107,7 +107,7 @@ export default function AssessmentShell() {
       {/* Top Header Bar */}
       <header
         role="banner"
-        className="sticky top-0 z-50 px-4 py-2.5 sm:py-3 bg-[var(--surface-muted)] border-b border-[var(--border-default)] shadow-sm"
+        className="sticky top-0 z-50 px-3 py-2 sm:px-4 sm:py-3 bg-[var(--surface-muted)] border-b border-[var(--border-default)] shadow-sm"
       >
         <div className="max-w-4xl mx-auto flex items-center justify-between gap-4">
           {/* Brand mark */}
@@ -168,7 +168,7 @@ export default function AssessmentShell() {
       {/* Career GPS Waypoint Route Strip */}
       <nav
         aria-label="Career GPS Route Chapters"
-        className="bg-[var(--surface-sunken)] border-b border-[var(--border-default)] px-4 py-2"
+        className="bg-[var(--surface-sunken)] border-b border-[var(--border-default)] px-3 py-1.5 sm:px-4 sm:py-2"
       >
         <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
           {/* Chapter Waypoints (Desktop & Tablet) */}
@@ -220,7 +220,7 @@ export default function AssessmentShell() {
       {/* Step content */}
       <main
         id="main-content"
-        className="flex-1 flex flex-col items-center justify-center px-4 pt-5 pb-28 sm:px-4 sm:py-10 overflow-x-clip"
+        className="flex-1 flex flex-col items-center justify-start sm:justify-center px-3 pt-3 pb-24 sm:px-4 sm:py-10 overflow-x-clip"
       >
         <div className="w-full max-w-xl relative">
           <AnimatePresence mode="wait" custom={direction}>
