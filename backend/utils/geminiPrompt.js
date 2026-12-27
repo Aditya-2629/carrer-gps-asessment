@@ -499,18 +499,7 @@ ${compactDigest ? `  "executive_verdict": "<3-Part Tough-Love Executive Verdict:
     "<Priority 1 with specific tool/metric target>",
     "<Priority 2 with specific tool/metric target>",
     "<Priority 3 with specific tool/metric target>"
-  ],` : `  "mission_board": {
-    "xp_level": "<Gamified level based on score, e.g. Level 2: Strategic Positioner>",
-    "xp_current": 250,
-    "missions": [
-      { "title": "<High priority mission tailored to resume ATS gap>", "xp": "+25 XP", "impact": "High Impact" },
-      { "title": "<Mission tailored to LinkedIn SEO gap>", "xp": "+20 XP", "impact": "High Impact" },
-      { "title": "<Mission tailored to outreach velocity>", "xp": "+15 XP", "impact": "Medium Impact" },
-      { "title": "<Mission tailored to technical architecture proof>", "xp": "+15 XP", "impact": "Medium Impact" },
-      { "title": "<Mission tailored to mock interview defense>", "xp": "+20 XP", "impact": "High Impact" }
-    ]
-  },
-  "roadmap": [
+  ],` : `  "roadmap": [
     {
       "week": "Week 1",
       "theme": "Phase 1: Positioning",

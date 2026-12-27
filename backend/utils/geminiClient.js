@@ -1,4 +1,14 @@
-import { GoogleGenerativeAI } from '@google/generative-ai'
+// Lazy SDK load: staging copy mein node_modules absent ho to bhi
+// module import na mare (joined_x_grades missing-dep). Asal call par
+// package missing ho to saaf error, chup-chaap fake success nahi.
+let _GoogleGenerativeAI = null
+async function loadGoogleGenerativeAI() {
+  if (!_GoogleGenerativeAI) {
+    try { ({ GoogleGenerativeAI: _GoogleGenerativeAI } = await import('@google/generative-ai')) }
+    catch { throw new Error('@google/generative-ai missing hai — backend/ mein npm install karo') }
+  }
+  return _GoogleGenerativeAI
+}
 import { ProviderError, PROVIDER_ERROR_CODES } from '../ai/gateway/providerErrors.js'
 import { AITelemetry } from '../ai/telemetry/aiTelemetry.js'
 import {
@@ -390,7 +400,7 @@ export const generateContentWithFallback = async ({
   const deadline = requestStartTime + totalDeadlineMs
   const errors = []
 
-  const makeGenAI = _clientFactory || ((k) => new GoogleGenerativeAI(k))
+  const makeGenAI = _clientFactory || (async (k) => new (await loadGoogleGenerativeAI())(k))
   const waitFn = _sleepFn || sleep
 
   const resolveAlias = (m) => {
@@ -516,7 +526,7 @@ export const generateContentWithFallback = async ({
             `[Gemini] Attempting generation with key index #${keyIdx + 1} using model: ${currentModel} (attempt ${attempt}/${effectiveMaxRetries + 1})`
           )
 
-          const genAI = makeGenAI(currentKey)
+          const genAI = await makeGenAI(currentKey)
           const model = genAI.getGenerativeModel(
             { model: currentModel, generationConfig },
             { timeout: effectiveTimeoutMs, signal: attemptController.signal }
@@ -847,7 +857,7 @@ export const embedContentWithFallback = async (text, modelName = 'text-embedding
 
   try {
     return await geminiKeyPool.executeWithRetry(async (activeKey) => {
-      const genAI = new GoogleGenerativeAI(activeKey)
+      const genAI = new (await loadGoogleGenerativeAI())(activeKey)
       const embeddingModel = genAI.getGenerativeModel({ model: modelName })
       const result = await embeddingModel.embedContent(text.slice(0, 2000))
 

@@ -5,13 +5,14 @@
 import crypto from 'crypto'
 import { verifyAdminToken } from './adminAuth.js'
 
-const isProd = process.env.NODE_ENV === 'production'
+const isDev = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test'
+const devEphemeralSecret = isDev ? crypto.randomBytes(32).toString('hex') : ''
 
 const getUserSessionSecret = () => {
   return (
     process.env.USER_SESSION_SECRET ||
     process.env.ADMIN_SESSION_SECRET ||
-    (isProd ? '' : 'crafture-user-dev-secret-change-me')
+    (isDev ? devEphemeralSecret : '') // Team5 S08: hardcoded dev secret hata
   )
 }
 
@@ -46,7 +47,8 @@ export function verifyUserToken(token) {
   const [body, sig] = token.split('.')
   if (!body || !sig) return { valid: false }
 
-  const expected = sign(body)
+  let expected
+  try { expected = sign(body) } catch { return { valid: false } }
   if (!timingSafeEqual(sig, expected)) return { valid: false }
 
   try {
@@ -86,10 +88,10 @@ export async function userSessionGuard(req, res, next) {
   }
 
   // 2. User session token check (Bearer header, x-user-token, or query param for SSE streams)
+  // Team5 S09: token query-param mein nahi (log leak) — header hi.
   const userToken =
     (authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null) ||
-    req.headers['x-user-token'] ||
-    req.query?.token
+    req.headers['x-user-token']
 
   if (!userToken) {
     return res.status(401).json({

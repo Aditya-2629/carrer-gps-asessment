@@ -187,7 +187,7 @@ export function buildStraightTalkVerdict({
       severity: 'high',
       title: 'Sponsorship Questions Filtering You Out',
       proofPill: `${visa} · Sponsorship Filter`,
-      explanation: `Around 60–70% of cold job portals auto-reject candidates who need sponsorship at the screening checkboxes, which crushes cold callback rates below 2%.`,
+      explanation: `Many cold job portals filter on sponsorship checkboxes before a human sees the resume, which can crush cold callback rates even when the resume itself is strong.`,
       nextAction: `Prioritize employers with a track record of sponsoring ${visa} and enter through warm referrals instead of cold portals.`,
     })
   }

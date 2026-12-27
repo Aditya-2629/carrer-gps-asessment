@@ -13,6 +13,32 @@ export const VALID_FORM_KEYS = new Set([
   'searchDuration', 'prepLevel', 'SwitchReason',
 ])
 
+/**
+ * Questionnaire answer -> plain text, kabhi "[object Object]" nahi.
+ * Frustration step {selected, note} bhejta hai: selected 'Other' ho to
+ * candidate ke apne shabd (note) hi jawab hai; preset + note dono hon
+ * to dono. Nested/garbage object khaali string.
+ * (27 Dec 2026 questionnaire audit: plan prompt mein frustration object
+ * seedha template mein gaya, 100% "[object Object]", candidate ke
+ * custom shabd plan/root-cause tak pahunche hi nahi.)
+ */
+export function answerText(val) {
+  if (val == null) return ''
+  if (Array.isArray(val)) return val.map(answerText).filter(Boolean).join(', ')
+  if (typeof val === 'object') {
+    const note = typeof val.note === 'string' ? val.note.trim()
+      : typeof val.comment === 'string' ? val.comment.trim() : ''
+    const selected = typeof val.selected === 'string' ? val.selected.trim()
+      : typeof val.value === 'string' ? val.value.trim()
+      : typeof val.raw === 'string' ? val.raw.trim() : ''
+    if (note && (!selected || selected === 'Other')) return note
+    if (note && selected) return `${selected} — ${note}`
+    return selected || note || ''
+  }
+  const str = String(val).trim()
+  return str === 'undefined' || str === 'null' || str === '[object Object]' ? '' : str
+}
+
 export function formatAssessmentAnswer(keyOrVal, valIfKey, semanticProfile = null) {
   let key = typeof keyOrVal === 'string' && valIfKey !== undefined ? keyOrVal : ''
   let val = valIfKey !== undefined ? valIfKey : keyOrVal

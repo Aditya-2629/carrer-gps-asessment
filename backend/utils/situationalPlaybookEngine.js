@@ -856,7 +856,14 @@ function matchCandidateSituations({
     const numMatch = str.match(/(\d+)/);
     return numMatch ? Number(numMatch[1]) : 0;
   };
-  const joinField = (val) => (Array.isArray(val) ? val.join(' ') : String(val || '')).toLowerCase();
+  // {selected, note} object seedha String() karne se "[object object]"
+  // banta tha aur custom note par situation match kabhi hota hi nahi tha.
+  const joinField = (val) => {
+    const one = (v) => (v && typeof v === 'object'
+      ? [v.selected, v.note, v.comment, v.value].filter((x) => typeof x === 'string').join(' ')
+      : String(v || ''));
+    return (Array.isArray(val) ? val.map(one).join(' ') : one(val)).toLowerCase();
+  };
 
   const extHelp = joinField(ans.externalHelp || ans.external_help || ans.recruiter_type);
   const outreachWk = parseCountOrRange(ans.outreach ?? ans.outreachWeekly ?? ans.outreachCount ?? ans.dmsPerWeek ?? 0);
@@ -1081,7 +1088,7 @@ function buildThreeStepsForDay(phaseKey, dayIdx, domain, yoeTier, isVisa, highEa
             `Rebuild your resume into a single-column format with standard headings so automated scanners never skip your ${anchors.latestCompany} work.`
           ], seed + 'd1a'),
           `Pair all acronyms with full spelled-out names (e.g. 'Search Engine Optimization (SEO)', 'Continuous Integration and Continuous Delivery (CI/CD)') so ATS parsers match both forms.`,
-          `Add missing market skills (${missingText}) directly into your ${anchors.latestCompany} and ${anchors.topProject} bullets with clear outcomes.`
+          `Missing market skills (${missingText}) do not go into your ${anchors.latestCompany} bullets as proof you do not have. Learn the basics first, build one honest proof, then add the line.`
         ];
       case 1: // Day 2
         return [
@@ -1097,7 +1104,7 @@ function buildThreeStepsForDay(phaseKey, dayIdx, domain, yoeTier, isVisa, highEa
         ];
       case 3: // Day 4
         return [
-          `Update your LinkedIn headline to a searchable format (${cleanRole} | ${topTool} | ${secondTool}) to boost recruiter search rankings.`,
+          `Update your LinkedIn headline to a searchable format (${cleanRole} | ${topTool} | ${secondTool} | Open to Work) so recruiter Boolean searches find you.`,
           `Write a 3-paragraph About summary highlighting your total years of experience, core technical stack, and measurable career outcomes with an email CTA.`,
           `Audit all autofilled fields in job applications (Workday, Greenhouse, Lever) to fix blank entries or automatic 'N/A' errors.`
         ];
@@ -1309,9 +1316,9 @@ function buildDynamicPriorityActions({
   if (phaseKey === 'Phase 1') {
     return [
       {
-        title: `Add Numbers and Results to Your Top 5 Bullets`,
+        title: `Add Numbers and Results to Your Top 5 ${topTool} Bullets`,
         category: 'Resume Numbers & Results',
-        whyItMatters: 'Recruiters scan resumes in 7 seconds. Bullets without numbers get skipped immediately.',
+        whyItMatters: `Recruiters scan ${cleanRole} resumes in 7 seconds. ${topTool} bullets without numbers get skipped immediately.`,
         whatToDo: `Rewrite your top 5 work experience bullets using clear action verbs, real numbers, and ${topTool} proof.`,
         steps: [
           `Rewrite your 5 most recent work experience bullets using the STAR Method: Situation, Task, Action, and measurable Result.`,
@@ -1347,7 +1354,7 @@ function buildDynamicPriorityActions({
         roiScore: 90
       },
       {
-        title: `Use a Clean 1-Column Layout and Match Job Keywords`,
+        title: missingText ? `Match ${missingText.split(',')[0].trim()} Keywords in a Clean 1-Column Layout` : `Use a Clean 1-Column Layout for ${cleanRole} Keywords`,
         category: 'Resume Layout & ATS Safety',
         whyItMatters: 'Tables, two columns, and text boxes confuse resume scanners and cause them to drop your application.',
         whatToDo: `Convert your resume to a clean 1-column layout and add missing job skills (${missingText}) into your job bullets.`,

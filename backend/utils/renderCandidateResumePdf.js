@@ -1,0 +1,222 @@
+// Candidate resume PDF — old layout wired into the pipeline
+// (Aditya preference 26 Dec 2026): plain black headings #111111 with
+// thin line, serif (Times), Alekya why-rule bolding (tool/standard or
+// scale/result spans only, filler bold 0, cap 2 spans/bullet and
+// ~18% chars), single column, hanging indent, heading orphan 0,
+// clickable links. No Crafture green on the candidate resume — brand
+// stays on the report. Local only.
+import PDFDocument from 'pdfkit'
+import { buildContactHeaderItems } from '../agents/resume/synthesis/contactHeader27Dec.js'
+
+export const HEADING_COLOR = '#111111'
+const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+export function whyRuleBoldSpans(text, toolTerms = []) {
+  const cands = []
+  const metricRe = /\$[\d,.]+[KMB]?\+?|\d[\d,.]*\s?%\+?|\d[\d,.]*\+?\s(?:seconds?|hours?|days?|months?|years?|users?|employees?|pages?|components?|jobs?|services?|reports?|KPIs?|systems?|views?|records?|claims?|SKUs?|notes?|sprints?|dashboards?|types?|requests?|cases?|defects?|members?)\b/gi
+  for (const m of String(text).matchAll(metricRe))
+    cands.push({ start: m.index, end: m.index + m[0].length, text: m[0], why: 'scale/result', pri: 0 })
+  for (const term of toolTerms) {
+    if (!term || term.length < 3) continue
+    const m = String(text).match(new RegExp(`(?<![A-Za-z0-9])${esc(term)}(?![A-Za-z0-9])`, 'i'))
+    if (m) cands.push({ start: m.index, end: m.index + m[0].length, text: m[0], why: 'tool/standard', pri: 1 })
+  }
+  cands.sort((a, b) => a.pri - b.pri || (b.end - b.start) - (a.end - a.start))
+  const picked = []
+  let boldChars = 0
+  for (const c of cands) {
+    while (c.start > 0 && !/\s/.test(text[c.start - 1])) c.start--
+    while (c.end < text.length && !/\s/.test(text[c.end])) c.end++
+    c.text = text.slice(c.start, c.end)
+    if (picked.length >= 2) break
+    if (picked.some((p) => c.start < p.end && c.end > p.start)) continue
+    if (boldChars + (c.end - c.start) > text.length * 0.18) continue
+    picked.push(c); boldChars += c.end - c.start
+  }
+  for (const c of picked) while (c.end < text.length && '.,;:)'.includes(text[c.end])) c.end++
+  return picked.sort((a, b) => a.start - b.start)
+}
+
+// Plain exported text in the exact layout the gate parses.
+export function resumeToExportedText(r) {
+  const c = r.contact || {}
+  const lines = [r.name || '', r.headline || '',
+    [c.location, c.phone, c.email, c.linkedin].filter(Boolean).join('  |  '), '',
+    'PROFESSIONAL SUMMARY', r.summary || '', '', 'WORK EXPERIENCE']
+  for (const role of r.roles || []) {
+    lines.push(`${role.title} — ${role.company}`, role.dates || '')
+    for (const b of role.bullets || []) lines.push(`• ${b}`)
+  }
+  if ((r.projects || []).length) {
+    lines.push('', 'PROJECTS')
+    for (const p of r.projects) {
+      lines.push(p.title || '')
+      for (const b of p.bullets || []) lines.push(`• ${b}`)
+    }
+  }
+  lines.push('', 'TECHNICAL SKILLS')
+  for (const l of r.skillsLines || []) lines.push(`${l.category}: ${(l.names || []).join(', ')}`)
+  lines.push('', 'EDUCATION')
+  for (const e of r.education || []) {
+    lines.push(e.school ? `${e.degree} — ${e.school}` : e.degree || '')
+    if (e.dates) lines.push(e.dates)
+  }
+  if ((r.certifications || []).length) {
+    lines.push('', 'CERTIFICATIONS')
+    for (const cert of r.certifications) lines.push(`• ${typeof cert === 'string' ? cert : cert.name || ''}`)
+  }
+  return lines.join('\n')
+}
+
+export function renderCandidateResumePdf(r) {
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: 'LETTER', margins: { top: 40, bottom: 40, left: 46, right: 46 } })
+    const chunks = []
+    doc.on('data', (ch) => chunks.push(ch))
+    const audit = { spans: [], bulletChars: 0, boldChars: 0, pages: 1, headingColor: HEADING_COLOR, links: 0, linkHrefs: [] }
+    doc.on('pageAdded', () => { audit.pages += 1 })
+    doc.on('end', () => resolve({ buffer: Buffer.concat(chunks), audit }))
+    doc.on('error', reject)
+    const W = doc.page.width - 92
+    const toolTerms = (r.skillsLines || []).flatMap((l) => l.names || [])
+      .sort((a, b) => b.length - a.length)
+    const keepWithNext = (need = 90) => { if (doc.y > doc.page.height - 40 - need) doc.addPage() }
+    // Heading orphan 0% (Claude 27 Dec: Darshan "Projects" heading
+    // page 1 ke bottom par atki, content page 2 par): heading tabhi
+    // is page par jab uske baad kam se kam 2 line content bhi aaye.
+    // Bullet atomic hai (poora na aaye to agle page), isliye pehle
+    // block ki asal height reserve karo, sirf 2 line ka andaza nahi.
+    const blockH = (text, width = W - 20, size = 10) => {
+      doc.font('Times-Roman').fontSize(size)
+      const lines = Math.max(1, Math.ceil(doc.widthOfString(String(text || '')) / width))
+      return lines * size * 1.22 + 2.5
+    }
+    const heading = (t, firstBlockH = 26) => {
+      keepWithNext(30 + Math.max(26, firstBlockH))
+      doc.x = 46 // cursor kabhi right par atka na rahe (27 Dec layout bug)
+      doc.moveDown(0.55).font('Times-Bold').fontSize(11.5).fillColor(HEADING_COLOR).text(t.toUpperCase())
+      doc.moveTo(46, doc.y + 1.5).lineTo(46 + W, doc.y + 1.5).strokeColor(HEADING_COLOR).lineWidth(0.7).stroke()
+      doc.moveDown(0.32).fillColor(HEADING_COLOR)
+    }
+    const richText = (text, x, width, size = 10, noBold = false) => {
+      // Aditya 26 Dec 19:24 IST: certifications mein kuch bold nahi.
+      const spans = noBold ? [] : whyRuleBoldSpans(text, toolTerms)
+      audit.spans.push(...spans.map((s) => ({ text: s.text, why: s.why })))
+      audit.bulletChars += text.length
+      audit.boldChars += spans.reduce((n, s) => n + (s.end - s.start), 0)
+      const segs = []
+      let i = 0
+      for (const s of spans) {
+        if (s.start > i) segs.push({ t: text.slice(i, s.start), bold: false })
+        segs.push({ t: text.slice(s.start, s.end), bold: true }); i = s.end
+      }
+      if (i < text.length) segs.push({ t: text.slice(i), bold: false })
+      const words = []
+      for (const seg of segs) for (const part of seg.t.split(/(\s+)/)) {
+        if (!part) continue
+        if (/^\s+$/.test(part)) { if (words.length) words[words.length - 1].spaceAfter = true }
+        else words.push({ t: part, bold: seg.bold, spaceAfter: false })
+      }
+      const wOf = (w) => { doc.font(w.bold ? 'Times-Bold' : 'Times-Roman').fontSize(size); return doc.widthOfString(w.t) }
+      doc.font('Times-Roman').fontSize(size)
+      const spaceW = doc.widthOfString(' ')
+      const lines = []; let line = [], lineW = 0
+      for (const w of words) {
+        const ww = wOf(w); const add = (line.length ? spaceW : 0) + ww
+        if (line.length && lineW + add > width) { lines.push(line); line = [w]; lineW = ww }
+        else { line.push(w); lineW += add }
+      }
+      if (line.length) lines.push(line)
+      let y = doc.y
+      for (const ln of lines) {
+        let cx = x
+        ln.forEach((w, k) => {
+          doc.font(w.bold ? 'Times-Bold' : 'Times-Roman').fontSize(size).fillColor(HEADING_COLOR)
+          doc.text(w.t, cx, y, { lineBreak: false })
+          cx += wOf(w) + (k < ln.length - 1 ? spaceW : 0)
+        })
+        y += size * 1.22
+      }
+      doc.y = y + 2.5; doc.x = 46
+    }
+    const bullet = (t, noBold = false) => {
+      doc.font('Times-Roman').fontSize(10)
+      const h = doc.heightOfString(t, { width: W - 20, lineGap: 2.2 })
+      if (doc.y + h > doc.page.height - 40) doc.addPage()
+      const y = doc.y
+      doc.font('Times-Roman').fontSize(10).fillColor(HEADING_COLOR).text('•', 52, y, { width: 10 })
+      doc.y = y
+      richText(t, 66, W - 20, 10, noBold)
+    }
+    const c = r.contact || {}
+    doc.font('Times-Bold').fontSize(17).fillColor(HEADING_COLOR).text(r.name || '', { align: 'center' })
+    doc.font('Times-Roman').fontSize(9.8).text(r.headline || '', { align: 'center' })
+    // 27 Dec 2026 layout bug: contact line with lineBreak:false left
+    // doc.x at the right end, so summary+skills rendered squeezed in
+    // the right half with the left half blank (Claude layout 3/10 on
+    // Alekya/Sanjana/Haswanth). Fixed order location-mobile-email-
+    // LinkedIn-GitHub-portfolio, font shrinks to one line, and the
+    // cursor is reset to the left margin explicitly afterwards.
+    const headerItems = buildContactHeaderItems(c)
+    const headerText = headerItems.map((i) => i.display).join('  |  ')
+    let headerSize = 9.5
+    doc.font('Times-Roman')
+    while (headerSize > 6.5 && doc.fontSize(headerSize).widthOfString(headerText) > W) headerSize -= 0.25
+    const headerY = doc.y
+    doc.fontSize(headerSize).text(headerText, 46, headerY, { width: W, align: 'center', lineBreak: false })
+    doc.x = 46; doc.y = headerY + headerSize + 2
+    // Clickable link annotation har item ke apne rect par (Claude
+    // 27 Dec: chhah ke chhah PDF mein clickable link 0% mila).
+    // Pehle poori chaudaai par overlapping link lagta tha — aakhri
+    // wala jeet-ta tha, baaki dab jaate the. Ab centered line mein
+    // har item ki asal jagah naap ke wahi rect banta hai.
+    doc.font('Times-Roman').fontSize(headerSize)
+    const sepW = doc.widthOfString('  |  ')
+    let linkX = 46 + Math.max(0, (W - doc.widthOfString(headerText)) / 2)
+    headerItems.forEach((item, i) => {
+      const itemW = doc.widthOfString(item.display)
+      if (item.href) {
+        doc.link(linkX, headerY, itemW, headerSize + 2, item.href)
+        audit.links += 1; audit.linkHrefs.push(item.href)
+      }
+      linkX += itemW + (i < headerItems.length - 1 ? sepW : 0)
+    })
+    heading('Professional Summary', blockH(r.summary, W)); richText(r.summary || '', 46, W)
+    const firstRole = (r.roles || [])[0]
+    heading('Work Experience', firstRole
+      ? 30 + blockH((firstRole.bullets || [])[0] || '') : 26)
+    for (const role of r.roles || []) {
+      // Title line bold (company/title/date) — text mein ghule nahi
+      // (Claude 27 Dec: Alekya/Sanjana job title stand out nahi).
+      keepWithNext(34 + blockH((role.bullets || [])[0] || ''))
+      doc.font('Times-Bold').fontSize(10.5).fillColor(HEADING_COLOR).text(`${role.title} — ${role.company}`, { width: W })
+      doc.font('Times-BoldItalic').fontSize(9).text(role.dates || '')
+      doc.moveDown(0.12); (role.bullets || []).forEach(bullet); doc.moveDown(0.28)
+    }
+    if ((r.projects || []).length) {
+      const firstProj = r.projects[0]
+      heading('Projects', 22 + blockH((firstProj.bullets || [])[0] || ''))
+      for (const p of r.projects) {
+        keepWithNext(24 + blockH((p.bullets || [])[0] || ''))
+        doc.font('Times-Bold').fontSize(10.5).fillColor(HEADING_COLOR).text(p.title || '')
+        ;(p.bullets || []).forEach(bullet); doc.moveDown(0.28)
+      }
+    }
+    heading('Technical Skills', 26)
+    for (const line of r.skillsLines || []) {
+      doc.font('Times-Bold').fontSize(9.6).fillColor(HEADING_COLOR).text(`${line.category}: `, { continued: true })
+      doc.font('Times-Roman').fontSize(9.6).text((line.names || []).join(', '), { width: W, lineGap: 1 })
+    }
+    heading('Education', 30)
+    for (const e of r.education || []) {
+      doc.font('Times-Bold').fontSize(10).fillColor(HEADING_COLOR)
+        .text(e.school ? `${e.degree} — ${e.school}` : e.degree || '', { width: W })
+      if (e.dates) doc.font('Times-Italic').fontSize(9).text(e.dates)
+    }
+    if ((r.certifications || []).length) {
+      heading('Certifications', blockH(typeof r.certifications[0] === 'string' ? r.certifications[0] : r.certifications[0]?.name || ''))
+      r.certifications.forEach((cert) => bullet(typeof cert === 'string' ? cert : cert.name || '', true))
+    }
+    doc.end()
+  })
+}
