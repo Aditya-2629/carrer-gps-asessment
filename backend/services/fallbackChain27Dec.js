@@ -1,16 +1,16 @@
 /**
- * Fallback chain (Aditya faisla, 27 Dec 2026 IST 02:46):
- * overview/plan/report lane mein pehle GPT-OSS 120B, fail par
- * GPT-OSS par hi ek dobara try (OpenRouter round-robin doosre
- * provider par bhej deta hai, paid call fail hone ke chance bahut
- * kam), phir Gemini Flash-Lite OpenRouter ke through, aur
- * deterministic template sabse aakhri.
+ * Fallback chain (Aditya decision, 27 Dec 2026 IST 02:46):
+ * in the overview/plan/report lanes, first GPT-OSS 120B; on failure,
+ * one retry on GPT-OSS itself (OpenRouter round-robin sends it to another
+ * provider, so the chance of a paid call failing is very
+ * low), then Gemini Flash-Lite through OpenRouter, and
+ * the deterministic template last of all.
  *
- * Har attempt visible/logged hai: fallbackTrace + degraded +
- * adminFlags result mein jaate hain, silent fallback nahi.
- * Gateway ka apna andar wala fallback band rakha jata hai
- * (allowFallback:false) taaki chain bilkul yahi rahe — beech mein
- * koi aur model (llama/deepseek) chupke se na ghuse.
+ * Every attempt is visible/logged: fallbackTrace + degraded +
+ * adminFlags go into the result; no silent fallback.
+ * The gateway's own inner fallback is kept off
+ * (allowFallback:false) so the chain stays exactly this — no other
+ * model (llama/deepseek) can slip in quietly in between.
  */
 import { recordError } from './errorTracking.js'
 
@@ -23,10 +23,10 @@ export const FALLBACK_CHAIN = [
 /**
  * @param {Object} args
  * @param {string} args.lane - 'action_plan' | 'report_synthesis' | 'atlas_report'
- * @param {Function} args.generate - gateway generate ya test stand-in
- * @param {Object|Function} args.request - base request, ya (attempt)=>request
- * @param {Function} [args.validate] - (response)=>boolean usable hai ya nahi;
- *   invalid output bhi fail mana jata hai aur chain aage badhti hai
+ * @param {Function} args.generate - gateway generate or a test stand-in
+ * @param {Object|Function} args.request - base request, or (attempt)=>request
+ * @param {Function} [args.validate] - (response)=>boolean, whether usable;
+ *   invalid output also counts as failure and the chain moves ahead
  * @param {string} [args.primaryModel] - primary/retry model override
  * @returns {Promise<{response:Object|null, trace:Array, degraded:boolean,
  *   degradedReason:string|null, adminFlags:Array, usedTemplate:boolean,
@@ -47,22 +47,22 @@ export async function runFallbackChain({ lane, generate, request, validate, prim
         ...req,
         model: attempt.model,
         preferredProvider: 'openrouter',
-        // Chain yahin se chalegi; gateway ke andar ka fallback band,
-        // warna beech mein aur model ghus jayenge aur trace jhootha hoga.
+        // The chain runs from here; the gateway's inner fallback stays off,
+        // otherwise other models would slip in and the trace would be false.
         allowFallback: false,
       })
       const usable = typeof validate === 'function'
         ? Boolean(validate(response))
         : Boolean(response?.text || response?.content)
       if (!usable) {
-        const err = new Error(`[${attempt.model}] output usable nahi tha (khali ya shape galat)`)
+        const err = new Error(`[${attempt.model}] output was not usable (empty or wrong shape)`)
         err.code = 'UNUSABLE_OUTPUT'
         throw err
       }
       trace.push({ role: attempt.role, model: response?.actualModel || attempt.model, status: 'success', attemptIndex: i })
       const degraded = i > 0
       if (degraded) {
-        console.warn(`[FallbackChain] lane=${lane} ${attempt.role} par safal model=${attempt.model} trace=${JSON.stringify(trace)}`)
+        console.warn(`[FallbackChain] lane=${lane} succeeded on ${attempt.role} model=${attempt.model} trace=${JSON.stringify(trace)}`)
       }
       return {
         response,
@@ -70,7 +70,7 @@ export async function runFallbackChain({ lane, generate, request, validate, prim
         degraded,
         degradedReason: degraded ? `fallback_${attempt.role}` : null,
         adminFlags: degraded
-          ? [{ kind: 'llm_fallback_used', lane, reason: `fallback_${attempt.role}`, action: `${lane} lane mein ${attempt.role} (${attempt.model}) chala; primary fail hua tha, output check kar lo.` }]
+          ? [{ kind: 'llm_fallback_used', lane, reason: `fallback_${attempt.role}`, action: `In the ${lane} lane, ${attempt.role} (${attempt.model}) ran; the primary had failed, please check the output.` }]
           : [],
         usedTemplate: false,
         actualModel: response?.actualModel || attempt.model,
@@ -87,12 +87,12 @@ export async function runFallbackChain({ lane, generate, request, validate, prim
     }
   }
 
-  // Teeno fail: template sabse aakhri rasta, aur woh bhi chhupa nahi —
-  // admin Errors page par dikhega aur result mein flag jayega.
+  // All three failed: the template is the last resort, and not hidden either —
+  // it will show on the admin Errors page and a flag will go into the result.
   void recordError({
     step: 'llm',
     code: 'FALLBACK_CHAIN_EXHAUSTED',
-    message: `${lane} lane: GPT-OSS, GPT-OSS retry aur Gemini Flash-Lite teeno fail, deterministic template laga.`,
+    message: `${lane} lane: GPT-OSS, the GPT-OSS retry and Gemini Flash-Lite all failed; the deterministic template was used.`,
     meta: { lane, attempts: trace.map((t) => `${t.role}:${t.status}`).join(',') },
   })
   return {
@@ -102,7 +102,7 @@ export async function runFallbackChain({ lane, generate, request, validate, prim
     degradedReason: 'fallback_template_used',
     adminFlags: [{
       kind: 'llm_fallback_template', lane, reason: 'fallback_template_used',
-      action: `${lane} lane mein teeno LLM attempt fail hue, deterministic template laga hai; admin review/retry karo.`,
+      action: `In the ${lane} lane, all three LLM attempts failed and the deterministic template was used; admin, please review/retry.`,
     }],
     usedTemplate: true,
     actualModel: null,

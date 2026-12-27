@@ -1,6 +1,6 @@
 // Alekya universal patterns (v11/G, 23 Dec 2026 IST) — WHY rules,
-// never quotas. Aditya rule: sirf pattern jo sense banaye, market
-// mein kaam kare, response signal de; galat pattern mat pakdo.
+// never quotas. Aditya rule: only a pattern that makes sense, works in the market,
+// and gives a response signal; do not catch a wrong pattern.
 // Transferred (universal): headline search words, summary structure
 // with honest learning tail only where true, strongest-first bullets
 // with recent role heaviest, metric attached to a named object +

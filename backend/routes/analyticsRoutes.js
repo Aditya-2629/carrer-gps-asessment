@@ -121,8 +121,8 @@ router.post('/track', analyticsLimiter, express.text({ type: 'text/plain', limit
       stepRank = 1
     }
 
-    // Step kabhi peeche nahi: heartbeat/revisit ping step 11 wale ko step 1 nahi dikhayega.
-    // Exact drop-off point wahi rahega jahan banda asal mein ruka tha.
+    // The step never goes back: a heartbeat/revisit ping will not show a step 11 person at step 1.
+    // The exact drop-off point stays where the person actually stopped.
     const incomingOrder = stepOrder(updateFields.currentStep, updateFields.currentPhase)
     const existingOrder = existing ? stepOrder(existing.currentStep, existing.currentPhase) : -1
     if (existing && incomingOrder < existingOrder) {
@@ -132,8 +132,8 @@ router.post('/track', analyticsLimiter, express.text({ type: 'text/plain', limit
       if (existing.completed || existingOrder >= 12) delete updateFields.currentPhase
     }
 
-    // Converted check sirf pehli baar identity dikhne par (heartbeat par har baar query nahi):
-    // report ke baad dobara khula session ghost nahi banna chahiye.
+    // Converted check only the first time an identity is seen (no query on every heartbeat):
+    // a session opened again after the report should not become a ghost.
     const draftEmail = String(draft?.email || '').trim()
     const draftLinkedin = String(draft?.linkedin || '').trim()
     const identityFirstSeen = Boolean(
@@ -161,7 +161,7 @@ router.post('/track', analyticsLimiter, express.text({ type: 'text/plain', limit
         const results = await Promise.all(checks)
         if (results.some(Boolean)) updateFields.convertedElsewhere = true
       } catch {
-        // Analytics non-blocking hai; read-side ghost filter phir bhi completed ko rokta hai.
+        // Analytics is non-blocking; the read-side ghost filter still stops completed ones.
       }
     }
 

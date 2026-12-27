@@ -8,7 +8,7 @@ const visitorSessionSchema = new mongoose.Schema(
     currentStep: { type: String, default: '1' },
     currentStepName: { type: String, default: '' },
     currentStepLabel: { type: String, default: '' },
-    // Banda isi identity se pehle complete kar chuka hai (dobara site khola) — ghost nahi.
+    // The person has already completed with this identity (opened the site again) — not a ghost.
     convertedElsewhere: { type: Boolean, default: false, index: true },
     maxStepReached: { type: Number, default: 0, index: true },
     completed: { type: Boolean, default: false, index: true },
@@ -37,7 +37,7 @@ const visitorSessionSchema = new mongoose.Schema(
 
 // Auto-expire raw visitor sessions after 7 days (604800s) to protect MongoDB 512MB tier
 visitorSessionSchema.index({ lastHeartbeatAt: 1 }, { expireAfterSeconds: 604800 })
-// Admin overview 30-day funnel/device aggregation createdAt par chalti hai
+// The admin overview 30-day funnel/device aggregation runs on createdAt
 visitorSessionSchema.index({ createdAt: -1 })
 
 const VisitorSession = mongoose.model('VisitorSession', visitorSessionSchema)

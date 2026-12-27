@@ -107,7 +107,7 @@ export function stripSuggestedMetrics(text, addedMetrics = []) {
     if (!token) {
       // Multiplier / fraction phrases have no digit: "doubled",
       // "two-fold", "in half", "five times" must strip as phrases,
-      // warna undeclared claim verbatim render hota hai (critic).
+      // otherwise an undeclared claim renders verbatim (critic).
       const phrase = raw.trim().toLowerCase()
       // Verb multipliers ("and doubled throughput") cannot strip
       // cleanly — removing the verb breaks the sentence, so fail

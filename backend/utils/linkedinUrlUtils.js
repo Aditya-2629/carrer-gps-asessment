@@ -1,9 +1,9 @@
 /**
  * Shared LinkedIn URL Normalizer — Team1 wire-up land 24 Dec 2026.
- * Sirf poora linkedin.com/in/<slug> (bare domain ya https) accept.
- * Evil host, lookalike domain, sentence se slug, bare in/<word>,
- * javascript: — sab reject (dusre ka profile candidate ka nahi banega).
- * Subdomain (in.linkedin.com) aur trailing query/fragment accept.
+ * Accept only a full linkedin.com/in/<slug> (bare domain or https).
+ * Evil host, lookalike domain, a slug from a sentence, bare in/<word>,
+ * javascript: — all rejected (someone else's profile will not become the candidate's).
+ * A subdomain (in.linkedin.com) and trailing query/fragment are accepted.
  */
 export function normalizeLinkedInUrl(raw) {
   if (!raw || typeof raw !== 'string') return ''
@@ -17,10 +17,10 @@ export function normalizeLinkedInUrl(raw) {
 }
 
 /**
- * Document-text extraction (candidate ke apne resume text se): token-boundary
- * par linkedin.com/in/<slug> dhoondho. Evil host (evil.example/linkedin.com/...)
- * match nahi hoga kyunki token linkedin.com se shuru hona chahiye.
- * Form-field/supplied URL ke liye normalizeLinkedInUrl (strict) hi use karo.
+ * Document-text extraction (from the candidate's own resume text): look for
+ * linkedin.com/in/<slug> on a token boundary. An evil host (evil.example/linkedin.com/...)
+ * will not match because the token must start with linkedin.com.
+ * For a form-field/supplied URL, use only normalizeLinkedInUrl (strict).
  */
 export function extractLinkedInUrl(text) {
   if (!text || typeof text !== 'string') return ''
@@ -30,8 +30,8 @@ export function extractLinkedInUrl(text) {
 
 export default { normalizeLinkedInUrl, extractLinkedInUrl, classifyLinkedInInput }
 
-/** Team5/patch07: supplied field ka state — khaali=not_provided,
- * bhara par galat format=invalid_format (silent not_provided nahi). */
+/** Team5/patch07: the supplied field state — empty=not_provided,
+ * filled but wrong format=invalid_format (not a silent not_provided). */
 export function classifyLinkedInInput(raw) {
   if (!raw || !String(raw).trim()) return { state: 'not_provided', url: '' }
   const url = normalizeLinkedInUrl(String(raw))

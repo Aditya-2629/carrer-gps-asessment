@@ -1,29 +1,27 @@
 // ============================================================
-// PAANCH RECRUITER PANEL — DEVELOPMENT / TESTING ONLY
-// (Aditya, 23 Dec 2026 IST: "ye sab tujhe banane ka bol raha
-// hoon main" + "paanch call testing pipeline mein hai,
-// production mein OpenRouter se paanch API call nahi hone
-// chahiye")
+// FIVE RECRUITER PANEL — DEVELOPMENT / TESTING ONLY
+// (Aditya, 23 Dec 2026 IST: "I am telling you to make all this"
+// + "five calls are in the testing pipeline;
+// in production there must not be five API calls through OpenRouter")
 //
-// Ye harness dev-time quality gate hai: pipeline ke niyam
-// sudhaarne ke liye paanch specialized experienced-recruiter
-// seat resume ko fresh aankh se padhte hain. Goal reject
-// karna NAHI — response-driven resume ko hiring manager ko
-// forward karne layak banana hai.
+// This harness is a dev-time quality gate: to improve the pipeline rules,
+// five specialized experienced-recruiter
+// seats read the resume with fresh eyes. The goal is NOT to reject
+// — it is to make the response-driven resume fit to forward to a hiring manager.
 //
-// HARD GUARD: production mein ye module chalega hi nahi.
-// NODE_ENV=production ya production flag set ho to throw.
-// Production path mein paanch API call kabhi nahi hongi;
-// production mein zyada se zyada EK chhota critic call hai
-// (resumeCriticSeat.js, ek call paanch lens). Panel ki
-// seekh code niyam ban kar production jaati hai, panel khud
-// nahi jaata.
+// HARD GUARD: this module will not run in production at all.
+// Throw if NODE_ENV=production or the production flag is set.
+// In the production path there will never be five API calls;
+// in production there is at most ONE small critic call
+// (resumeCriticSeat.js, one call, five lenses). The panel's
+// learning goes to production as code rules; the panel itself
+// does not go.
 //
-// Seat jawab do tareeke se aate hain, dono record hote hain:
-//  1. deterministic stand-in (recruiterPanel, koi API nahi)
-//  2. bahar se diye gaye seatAnswers (dev mein Muse / koi
-//     model seat bankar jawab de, JSON mein record ho jaye)
-// Live API is harness mein hai hi nahi — kharcha zero.
+// Seat answers come in two ways, and both are recorded:
+//  1. deterministic stand-in (recruiterPanel, no API)
+//  2. seatAnswers given from outside (in dev, Muse / some
+//     model answers as a seat and it is recorded in JSON)
+// There is no live API in this harness at all — cost zero.
 // ============================================================
 import { recruiterPanel } from '../services/resumeCriticSeat.js'
 
@@ -36,30 +34,30 @@ export function assertDevOnly(env = process.env) {
     || env.PRODUCTION === '1' || env.PRODUCTION === 'true'
   if (prod) {
     throw new Error(
-      'RECRUITER PANEL BLOCKED: ye development/testing harness hai, '
-      + 'production mein nahi chalega. Production mein paanch API call '
-      + 'kabhi nahi — zyada se zyada ek chhota critic call '
-      + '(resumeCriticSeat.js). Panel ki seekh code niyam banao, '
-      + 'panel ko production mat le jao.')
+      'RECRUITER PANEL BLOCKED: this is a development/testing harness; '
+      + 'it will not run in production. In production, five API calls '
+      + 'never — at most one small critic call '
+      + '(resumeCriticSeat.js). Make the panel learning into code rules; '
+      + 'do not take the panel to production.')
   }
   return true
 }
 
 export const PANEL_SEATS = [
-  { seat: 1, name: 'Six-second scan + headline + summary daava-vs-saboot',
-    lens: 'Headline, summary ka har daava bullet saboot se milao, current role mein achievement dikha kya. Unsupported tool summary/headline se jayega, skills wall mein rahega.' },
+  { seat: 1, name: 'Six-second scan + headline + summary claim-vs-proof',
+    lens: 'Match the headline and every summary claim with bullet proof; did an achievement show in the current role? An unsupported tool will go from the summary/headline and stay in the skills wall.' },
   { seat: 2, name: 'Bullets achievement/metric/tense/repetition/balance',
-    lens: 'Har bullet kaam ka ya filler, metric+baseline, tense/grammar, dohraaya kaam, purana role current se bada to nahi.' },
+    lens: 'Every bullet useful or filler, metric+baseline, tense/grammar, repeated work, and whether an older role is bigger than the current one.' },
   { seat: 3, name: 'Response/ATS skills wall + keyword coverage (veto seat)',
-    lens: 'JD keyword coverage aur claimed skills wall response gate hai. Trim skills / one-page / keyword hatane wale fix par VETO. Claimed skill saboot bina bhi wall mein, kami prep verify mein.' },
+    lens: 'JD keyword coverage and the claimed skills wall are the response gate. VETO on a trim-skills / one-page / keyword-removing fix. A claimed skill stays in the wall even without proof; the gap goes in prep verify.' },
   { seat: 4, name: 'Timeline/truth/red-flag (override seat)',
-    lens: 'Gap, overlap, jhootha/inflated daava, baseline bina %. Candidate fact prep verify jaayega, number/label invent nahi, intern/part-time label kabhi nahi. Jhooth par ye seat sab par bhaari.' },
+    lens: 'Gap, overlap, a false/inflated claim, a % without a baseline. A candidate fact will go to prep verify; no number/label inventing, never an intern/part-time label. On a falsehood, this seat outweighs all.' },
   { seat: 5, name: 'Layout/bolding accomplishment/links/sections',
-    lens: 'Bold accomplishment dikhata hai ya sirf tool/filler, heading atka to nahi, links clickable, section miss nahi, pages/readability.' },
+    lens: 'Does bold show an accomplishment or only a tool/filler, is a heading stuck, are links clickable, is a section missing, pages/readability.' },
 ]
 
-// Seat 3 veto: jo fix coverage/keyword giraye, skills kaate,
-// one-page zabardasti kare — reject, verdict mein ginna nahi.
+// Seat 3 veto: a fix that drops coverage/keywords, cuts skills, or
+// forces one page — rejected, and not counted in the verdict.
 const VETO_RE = /\b(trim|cut|remove|drop|delete|shorten)\b[^.]*\b(skills?|keywords?|skills wall)\b|\bone[- ]page\b|\bremove\b[^.]*\b(bullets?|metrics?)\b[^.]*\b(length|shorter)\b/i
 const FALSEHOOD_RE = /falsehood|invented|jhooth|fake|fabricat/i
 
@@ -78,9 +76,9 @@ function verdictOf(findings) {
   return 'forward'
 }
 
-// PDF/plain text input ke liye halka parser: headline, summary,
-// bullets. JSON input hai to waisa ka waisa use karo — parser
-// sirf dev suvidha hai, pipeline ka hissa nahi.
+// A light parser for PDF/plain text input: headline, summary,
+// bullets. If the input is JSON, use it as it is — the parser
+// is only a dev convenience, not part of the pipeline.
 export function parseResumeText(text) {
   const lines = String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
   const headline = lines[1] || ''
@@ -105,24 +103,24 @@ export function runRecruiterPanel(resume, {
   assertDevOnly(env)
   const base = recruiterPanel(resume, { boldSpans, jdLabels, links, sections, strandedHeadings, pages })
 
-  // Bahar ke seat jawab record karo (dev stand-in): har finding
-  // exact line + fix ke saath, seat number ke hisaab se judega.
+  // Record outside seat answers (dev stand-in): every finding
+  // with an exact line + fix will join by seat number.
   const recorded = []
   if (seatAnswers) {
     for (const ans of seatAnswers) {
       const seat = base.seats.find((s) => s.seat === ans.seat)
-      if (!seat) throw new Error(`seatAnswers: seat ${ans.seat} hai hi nahi (1-5)`)
+      if (!seat) throw new Error(`seatAnswers: seat ${ans.seat} does not exist (1-5)`)
       for (const f of ans.findings || []) {
-        if (!f.quote) throw new Error(`seat ${ans.seat} finding mein exact line (quote) zaroori hai`)
+        if (!f.quote) throw new Error(`seat ${ans.seat} finding needs an exact line (quote)`)
         const finding = { ...f, seat: ans.seat, source: ans.source || 'recorded-stand-in' }
         seat.findings.push(finding)
         recorded.push(finding)
       }
       if (ans.verdict) seat.recordedVerdict = ans.verdict
-      // Har seat apne section ka 1-10 score dega (Aditya).
+      // Every seat will give a 1-10 score for its section (Aditya).
       if (ans.score !== undefined) {
         const sc = Number(ans.score)
-        if (!(sc >= 1 && sc <= 10)) throw new Error(`seat ${ans.seat} score 1-10 mein hona chahiye, mila ${ans.score}`)
+        if (!(sc >= 1 && sc <= 10)) throw new Error(`seat ${ans.seat} score must be within 1-10, got ${ans.score}`)
         seat.score = Math.round(sc * 10) / 10
         seat.scoreWhy = ans.scoreWhy || ''
         seat.scoreSource = ans.source || 'recorded-stand-in'
@@ -137,15 +135,15 @@ export function runRecruiterPanel(resume, {
       f.seat = f.seat ?? seat.seat
       if (isVetoed(f)) {
         f.vetoed = true
-        f.vetoedBy = 'seat-3 response/ATS (USP guard: coverage girane wala fix reject)'
+        f.vetoedBy = 'seat-3 response/ATS (USP guard: coverage-dropping fix rejected)'
         vetoed.push(f)
       }
     }
     seat.verdict = verdictOf(seat.findings)
-    // Recorded score na ho to deterministic stand-in score:
+    // If there is no recorded score, the deterministic stand-in score:
     // forward 8.5, forward-with-questions 7, not-yet 5,
-    // har live finding par -0.5 (floor 1). Label saaf hai —
-    // ye stand-in andaaz hai, seat ka diya score nahi.
+    // -0.5 on every live finding (floor 1). The label is clear —
+    // this is a stand-in estimate, not a score given by the seat.
     if (seat.score === undefined) {
       const live = seat.findings.filter((f) => !f.vetoed).length
       const baseScore = seat.verdict === 'forward' ? 8.5
@@ -160,11 +158,11 @@ export function runRecruiterPanel(resume, {
   let overall = base.seats.some((s) => s.verdict === 'not-yet') ? 'not-yet'
     : base.seats.some((s) => s.verdict === 'forward-with-questions')
       ? 'forward-with-questions' : 'forward'
-  // Truth seat override: jhooth hai to overall not-yet, baaki
-  // seat forward bole tab bhi.
+  // Truth seat override: if there is a falsehood, overall not-yet, even if the other
+  // seats say forward.
   if (falsehoods.length) overall = 'not-yet'
-  // Overall panel score: paanch seat score ka average (1 decimal),
-  // falsehood ho to cap 4 — jhooth par number bhi girta hai.
+  // Overall panel score: the average of the five seat scores (1 decimal);
+  // if there is a falsehood, cap 4 — on a falsehood the number also falls.
   let overallScore = Math.round((base.seats.reduce((a, s) => a + s.score, 0) / base.seats.length) * 10) / 10
   if (falsehoods.length) overallScore = Math.min(overallScore, 4)
 
@@ -174,7 +172,7 @@ export function runRecruiterPanel(resume, {
   return {
     candidate: candidate || resume.candidate?.name || '',
     devOnly: true,
-    productionGuard: 'panel development/testing only; production mein paanch API call kabhi nahi, zyada se zyada ek chhota critic call',
+    productionGuard: 'panel development/testing only; in production never five API calls, at most one small critic call',
     overall,
     overallScore,
     seats: base.seats.map((s) => ({
@@ -185,17 +183,17 @@ export function runRecruiterPanel(resume, {
     })),
     conflictRules: {
       truthOverride: falsehoods.length
-        ? `seat 4 falsehood (${falsehoods.length}) — overall not-yet, baaki verdict override`
-        : 'koi falsehood nahi mila',
+        ? `seat 4 falsehood (${falsehoods.length}) — overall not-yet, other verdicts overridden`
+        : 'no falsehood found',
       responseVeto: vetoed.length
-        ? `seat 3 ne ${vetoed.length} coverage-girane wala fix veto kiya`
-        : 'veto ki zaroorat nahi padi',
+        ? `seat 3 vetoed ${vetoed.length} coverage-dropping fix(es)`
+        : 'no veto was needed',
       vetoedFindings: vetoed,
     },
     coverage: { labelsPresent: labelsPresent.length, labelsTotal: jdLabels.length, labels: labelsPresent },
     recordedSeatFindings: recorded.length,
     apiCalls: 0,
-    note: 'dev harness, koi live API call nahi hua; seat jawab deterministic stand-in ya recorded JSON se aaye',
+    note: 'dev harness, no live API call happened; seat answers came from the deterministic stand-in or recorded JSON',
   }
 }
 
@@ -210,9 +208,9 @@ export function formatPanelSummary(result) {
       lines.push(`  - ${f.vetoed ? 'VETOED ' : ''}${f.key || f.type}: "${String(f.quote).slice(0, 120)}"`)
       lines.push(`    why: ${f.why}`)
       if (f.fixed && f.fixed !== f.quote) lines.push(`    fix: "${String(f.fixed).slice(0, 120)}"`)
-      if (f.route) lines.push(`    route: ${f.route} (candidate fact, invent nahi)`)
+      if (f.route) lines.push(`    route: ${f.route} (candidate fact, do not invent)`)
     }
-    if (!s.findings.length) lines.push('  - koi finding nahi, forward')
+    if (!s.findings.length) lines.push('  - no finding, forward')
   }
   lines.push(`Truth override: ${result.conflictRules.truthOverride}`)
   lines.push(`Response veto: ${result.conflictRules.responseVeto}`)

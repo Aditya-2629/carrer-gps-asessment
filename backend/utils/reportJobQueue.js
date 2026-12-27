@@ -52,14 +52,14 @@ export class ReportJobQueue {
       running: this.running.size,
       waiting: this.waiting.length,
       maxWaiting: this.maxWaiting,
-      // Sabse purana running job kitni der se chal raha hai — health
-      // check isi se "atka hai ya nahi" batata hai.
+      // How long the oldest running job has been running — the health
+      // check tells "stuck or not" from this.
       oldestRunningAgeMs: ages.length ? Math.max(...ages) : 0,
       metrics: { ...this.metrics },
     }
   }
 
-  /** Threshold se zyada der se running jobIds (stuck candidates). */
+  /** jobIds running for longer than the threshold (stuck candidates). */
   stuckRunningIds(stuckMs, now = Date.now()) {
     return [...this.runningSince.entries()]
       .filter(([, ts]) => now - ts > stuckMs)

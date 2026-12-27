@@ -209,7 +209,7 @@ function firstWord(text) {
  * "1. Built…", "-Built…") before verb/tense analysis. Hyphen-bullet
  * resumes reached the bullet engine with the marker still attached and
  * the opener read as unknown tense, so a present-tense rewrite in a
- * past role passed every guard (tod-phod round B, 22 Dec 2026).
+ * past role passed every guard (break-test round B, 22 Dec 2026).
  * A leading minus before a digit ("-5% errors") is a number, not a
  * marker, and is never stripped.
  */
@@ -524,7 +524,7 @@ function itemText(item) {
   // "LinkedIn LinkedIn: https://... https://..." verbatim.
   // Issuer/year/date included: a cert whose issuer was swapped
   // (Google -> Microsoft) or whose year vanished was invisible when
-  // only name/title were compared (tod-phod round B, 22 Dec 2026).
+  // only name/title were compared (break-test round B, 22 Dec 2026).
   const parts = [item.name, item.title, item.label, item.text, item.url, item.degree, item.school, item.institution,
     item.issuer, item.provider, item.organization, item.organisation,
     item.year, item.date, item.dates, item.expires, item.expiry, item.graduationYear]
@@ -557,15 +557,15 @@ const ANCHOR_GROUPS = [
   ['webpack', 'bundling', 'bundle', 'code splitting', 'lazy loading', 'vite', 'build tool'],
   ['cypress', 'playwright', 'selenium', 'end-to-end', 'e2e', 'ui testing', 'testing', 'qa'],
   // Label families — mirror of bulletEngine/anchorScore.js (22 Dec
-  // 2026): work hai, sirf JD wala label shabd missing hai. Weaver
-  // validation aur DOCX gate ek hi sense definition rakhein, warna
-  // weaver label revert kar dega gate tak pahunchne se pehle.
+  // 2026): the work is there, only the JD label word is missing. Weaver
+  // validation and the DOCX gate must keep the same sense definition, otherwise
+  // the weaver will revert the label before it reaches the gate.
   ['statistics', 'statistical', 'statistical analysis', 'regression analysis', 'regression model', 'regression models', 'arima', 'a/b test', 'a/b testing', 't-test', 'hypothesis test', 'hypothesis testing', 'significance testing', 'correlation analysis', 'statsmodels', 'funnel', 'variance'],
   ['data modeling', 'data modelling', 'data model', 'data models', 'star schema', 'dimensional model', 'dimensional modeling', 'schema design', 'entity relationship', 'erd', 'normalization'],
   ['generative ai', 'genai', 'gen ai', 'rag', 'llm', 'llm api', 'llm apis', 'langchain', 'langgraph', 'faiss', 'embeddings', 'prompt engineering', 'vector search', 'chromadb'],
   ['process improvement', 'process improvements', 'streamlined', 'streamlining', 'streamline', 'automated reporting', 'automate reporting', 'automating reporting', 'automated recurring', 'automate weekly', 'automated weekly', 'automated manual', 'workflow automation', 'improved workflow', 'redesigned workflow', 'manual effort', 'manual reporting', 'manual work', 'reduced manual', 'cutting manual', 'cut manual', 'process efficiency', 'cycle time', 'turnaround time', 'freeing up'],
   ['leadership', 'led', 'leading', 'supervised', 'supervising', 'team lead', 'managed a team', 'managing a team', 'direct reports'],
-  // Mentoring alag group: migration lead karna mentoring ka saboot nahi.
+  // Mentoring is a separate group: leading a migration is not proof of mentoring.
   ['mentoring', 'mentored', 'coached', 'coaching'],
   ['communication', 'collaboration', 'stakeholder', 'stakeholders', 'partnered', 'partnering', 'cross-functional', 'collaborated', 'coordinated with', 'clients', 'business users', 'presented to', 'communicated with'],
   ['root cause analysis', 'root cause', 'root causes'],
@@ -640,7 +640,7 @@ export function isNonUseForSkill(skill, text) {
   // earlier; built Pandas pipelines in this role" proves Pandas, and
   // "Not only Pandas but also NumPy" / "no errors using Pandas" /
   // "no fewer than 5 dashboards using Pandas" are positive use, not
-  // negation (tod-phod round B, 22 Dec 2026). One clean mention is
+  // negation (break-test round B, 22 Dec 2026). One clean mention is
   // proof; non-use only when EVERY mention is negated/admin.
   const mentionIsNonUse = (idx) => {
     const window = clean.slice(Math.max(0, idx - 45), idx + String(skill).length + 45)
@@ -671,7 +671,7 @@ export function isNonUseForSkill(skill, text) {
  * PostgreSQL evidence, a React bullet is not Angular evidence — even
  * though generic dashboard/query/frontend wording anchors the family.
  * Weaving the rival tool in invents usage of a tool the candidate
- * never touched (tod-phod round B, 22 Dec 2026). Only same-slot
+ * never touched (break-test round B, 22 Dec 2026). Only same-slot
  * rivals are families here; complementary/adjacent pairs (Excel ->
  * Tableau, Docker -> Kubernetes, SSIS -> Airflow) are blocked by
  * strictToolAnchor below instead (23 Dec 2026: family work does not
@@ -1334,11 +1334,11 @@ export function checkRewrite({
     if (name) knownCompanies.add(normText(name))
   }
 
-  // Baseline cap 3/resume (27 Dec 2026 IST 02:52, wapas): jo pair
-  // writer ne joda (original mein pair nahi tha) woh cap mein
-  // gina jayega; candidate ka apna pair cap se bahar hai. Vague
-  // percent par review sirf bache hue budget tak — sab par
-  // baseline lagaya to resume bhaari/machine-jaisa lagta hai.
+  // Baseline cap 3/resume (27 Dec 2026 IST 02:52, restored): a pair the
+  // writer added (the pair was not in the original) is counted in the cap;
+  // the candidate's own pair is outside the cap. Review of a vague
+  // percent only up to the remaining budget — putting a baseline on all of them
+  // makes the resume look heavy/machine-like.
   const bulletText = (b) => String(b?.rewrittenText || b?.rewritten || b?.readyToUseRewrite || '')
   const originalText = (b) => String(b?.original || b?.originalText || '')
   let addedBaselineCount = 0
@@ -1425,13 +1425,13 @@ export function checkRewrite({
         if (!seenPhrase.has(phrase)) seenPhrase.set(phrase, i)
       }
     }
-    // Vague percent baseline review WAPAS (Aditya, 27 Dec 2026
-    // IST 02:52): improvement percent bina before-after = vague,
-    // cap 3/resume ke andar sabse majboot bullet par justified
-    // strong-but-defendable baseline jodo, prep mein disclose.
-    // Wording ghumao par line seedhi-saaf; badi chhalang par
-    // causal link saaf. Budget khatm = review nahi (cap ki
-    // wajah se bache vague jaan-boojh kar bache hain).
+    // Vague percent baseline review RESTORED (Aditya, 27 Dec 2026
+    // IST 02:52): an improvement percent without before-after = vague;
+    // within the cap of 3/resume, add a justified strong-but-defendable
+    // baseline on the strongest bullet, and disclose it in prep.
+    // Vary the wording but keep the line straight and clear; on a big jump,
+    // make the causal link clear. Budget finished = no review (vague ones
+    // left because of the cap are deliberately left).
     {
       const vague = detectVaguePercent(rewritten)
       if (vague.vague && vagueBaselineBudget > 0) {
@@ -1442,13 +1442,13 @@ export function checkRewrite({
       }
     }
     // Baseline math (27 Dec 2026 IST, Claude baseline-zip result):
-    // percent + before-after dono hon to hisaab reader wala hoga —
+    // if both percent + before-after are present, the calculation must be the reader's —
     // "sped up 60%, 8 days to 5" aur "efficiency up 40%, 10 to 7"
-    // speed/efficiency hisaab se sahi the, reader ko galat lage.
-    // Mismatch = error, exact fix instruction ke saath.
-    // Ek-jaisa pattern (27 Dec 2026 IST 02:52): "from about X to
-    // about Y" roop ek resume mein ek se zyada baar = machine
-    // tell. Wording ghumao, par line seedhi aur saaf rakho.
+    // were right by speed/efficiency calculation but looked wrong to the reader.
+    // Mismatch = error, with an exact fix instruction.
+    // Same-looking pattern (27 Dec 2026 IST 02:52): the "from about X to
+    // about Y" form more than once in one resume = a machine
+    // tell. Vary the wording, but keep the line straight and clear.
     if (!baselinePatternFlagged && fromAboutFormCount > 1
         && /\bfrom\s+about\s+[\d$][^.;]*?\bto\s+about\s+[\d$]/i.test(rewritten)) {
       baselinePatternFlagged = true
@@ -1464,15 +1464,15 @@ export function checkRewrite({
           issue.fix)
       }
     }
-    // Teen quality rule (Aditya, 27 Dec 2026 IST 03:03):
-    // 1. Label (Personal/Work/Academic Project, Internship)
-    //    sirf original mein explicit ho tab; invent = error.
-    // 2. Kamzor number sirf humara added/suggested hate;
-    //    candidate ka original number dropped_number gate
-    //    pehle se bachata hai, ye check use chhoota hi nahi.
-    // 3. Fraud precision/recall sirf original mein dono hon
-    //    tab; ek/koi nahi = invent error, dono hon par
-    //    accuracy hi bola = review.
+    // Three quality rules (Aditya, 27 Dec 2026 IST 03:03):
+    // 1. A label (Personal/Work/Academic Project, Internship)
+    //    only when explicit in the original; invent = error.
+    // 2. A weak number is removed only if it is our added/suggested one;
+    //    the dropped_number gate already protects the candidate's original
+    //    number, and this check does not touch it at all.
+    // 3. Fraud precision/recall only when both are in the original;
+    //    one/none = invent error, both present but only
+    //    accuracy stated = review.
     for (const issue of checkLabelRule({
       original,
       originalContext: `${b.roleTitle || ''} ${b.company || ''}`,
@@ -1818,44 +1818,44 @@ export function checkRewrite({
     }
   }
 
-  // Summary voice gate (Aditya 27 Dec 2026): output awaaz code faisle
-  // (brief.summaryVoice) se milni chahiye — no-I faisle par I/my/me 0,
-  // first-person faisle par I 1-4 natural, khaali phrase 0, 40-60
-  // words, specific number/tool maujood. Chhoti galti = exact fix
-  // instruction writer ko wapas (small-fault pattern), fallback nahi.
+  // Summary voice gate (Aditya 27 Dec 2026): the output voice must match the code
+  // decision (brief.summaryVoice) — on a no-I decision, I/my/me 0;
+  // on a first-person decision, I 1-4 natural, empty phrase 0, 40-60
+  // words, a specific number/tool present. A small fault = an exact fix
+  // instruction back to the writer (small-fault pattern), not a fallback.
   if (brief?.summaryVoice?.voice && summaryText) {
     const voiceGate = checkSummaryVoiceOutput(summaryText, brief.summaryVoice)
     for (const issue of voiceGate.issues) {
       push(issue.type, 'error', null,
-        `Summary voice gate: ${issue.detail || issue.type} (faisla ${brief.summaryVoice.voice}/${brief.summaryVoice.mode}).`,
+        `Summary voice gate: ${issue.detail || issue.type} (decision ${brief.summaryVoice.voice}/${brief.summaryVoice.mode}).`,
         issue.fix)
     }
   }
-  // Summary overview critic gate (Aditya 27 Dec 2026 03:09): summary
-  // poore resume ka overview ho — strong point coverage, proven skill,
-  // asal metric, tool-list shuruaat nahi, khaali phrase nahi, 40-60
-  // words. Code naap yahan, faisla usi critic call mein piggyback
-  // (summaryCoverage packet), alag call nahi. Kami = exact chhota fix.
+  // Summary overview critic gate (Aditya 27 Dec 2026 03:09): the summary
+  // must be an overview of the whole resume — strong point coverage, proven skill,
+  // a real metric, no tool-list opening, no empty phrase, 40-60
+  // words. Code measurement here, decision piggybacked in the same critic call
+  // (summaryCoverage packet), no separate call. A gap = an exact small fix.
   if (summaryText) {
     const cov = measureSummaryCoverage({ summary: summaryText, bullets,
       skills: existingSkills, targetRole: brief?.targetRole || targetRole || '' })
     for (const issue of cov.issues) {
-      // words/khaali voice gate pehle hi error deta hai — duplicate nahi.
+      // the words/empty voice gate already gives an error — no duplicate.
       if ((issue.slot === 'words' || issue.slot === 'no_khaali')
         && brief?.summaryVoice?.voice) continue
-      // Point 7 (27 Dec 2026): coverage error-severity — error fix
-      // round mein jayega, bacha error admin review rokega; kamzor
-      // summary chup-chaap ship nahi. Applicability summaryCritic
-      // mein hai (metric/proven/role mumkin na ho to review).
+      // Point 7 (27 Dec 2026): coverage is error-severity — the error goes into
+      // the fix round, and a remaining error blocks admin review; a weak
+      // summary does not ship silently. Applicability is in summaryCritic
+      // (if metric/proven/role is not possible, review).
       push(issue.type, issue.severity || 'error', null, issue.detail, issue.fix)
     }
   }
   // Machine tell gate (27 Dec 2026, unseen machine 62% vs original
-  // 42.5%): opener dohraav, lambai ek-jaisi, template naap, khaali
-  // phrase, candidate shabd gayab — code naap se review issue exact
-  // fix ke saath (small-fault pattern), delivery block nahi; critic
-  // adjudicate karega. Summary khaali phrase voice gate mein error
-  // pehle se hai, yahan bullet/template nishaan pakde jate hain.
+  // 42.5%): opener repetition, same length, template measurement, empty
+  // phrase, candidate words missing — a review issue from the code measurement
+  // with an exact fix (small-fault pattern), not a delivery block; the critic
+  // will adjudicate. A summary empty phrase is already an error in the voice gate;
+  // here the bullet/template signs are caught.
   {
     const rewrittenBullets = (Array.isArray(bullets) ? bullets : [])
       .map((b) => b?.rewritten || b?.rewrittenText || '').filter(Boolean)
@@ -1865,13 +1865,13 @@ export function checkRewrite({
         originalBullets: (Array.isArray(bullets) ? bullets : [])
           .map((b) => b?.original || '').filter(Boolean) })
       for (const issue of tell.issues) {
-        // Summary-only khaali phrase voice gate pehle hi error deta hai;
-        // yahan duplicate mat banao jab bullet mein khaali nahi hai.
+        // The summary-only empty phrase already errors in the voice gate;
+        // do not make a duplicate here when there is no empty phrase in a bullet.
         if (issue.type === 'machine_khaali_phrase' && brief?.summaryVoice?.voice
             && !rewrittenBullets.some((t) => tell.khaaliPhrases
               .some((ph) => t.toLowerCase().includes(ph)))) continue
         push(issue.type, 'review', null,
-          `Machine tell naap ${tell.machineTellPct}% (template ${tell.templatePct}%, opener diversity ${tell.openerDiversityPct}%, lambai CV ${tell.lengthCvPct}%): ${issue.detail}`,
+          `Machine tell measurement ${tell.machineTellPct}% (template ${tell.templatePct}%, opener diversity ${tell.openerDiversityPct}%, length CV ${tell.lengthCvPct}%): ${issue.detail}`,
           issue.fix)
       }
     }
@@ -1983,9 +1983,9 @@ export function checkRewrite({
         }
       }
       // Project label rule (Aditya, 27 Dec 2026 IST 03:03):
-      // "(Personal Project)" type label project name mein sirf
-      // tab jab usi project ke original naam/text mein explicit
-      // ho. Dusre project ka label is project ko nahi milta.
+      // A "(Personal Project)" type label in a project name only
+      // when it is explicit in that same project's original name/text.
+      // Another project's label does not go to this project.
       if (field === 'projects') {
         for (const outItem of output) {
           const outText = itemText(outItem)
@@ -2101,7 +2101,7 @@ export function checkRewrite({
       // "SQL" vanishing while "MySQL" remains, "Java" while
       // "JavaScript" remains, "C" while "C++" remains and "R" while
       // "React" remains all passed the old includes() check — a real
-      // ATS keyword loss read as preserved (tod-phod round B).
+      // ATS keyword loss read as preserved (break-test round B).
       const PRESERVE_SYNONYMS = {
         js: 'javascript', ts: 'typescript', postgres: 'postgresql',
         'ms excel': 'excel', 'microsoft excel': 'excel', node: 'node.js',

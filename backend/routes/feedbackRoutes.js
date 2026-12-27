@@ -95,11 +95,11 @@ router.post('/', async (req, res) => {
 
 
 // ── Widget feedback proxy (27 Dec 2026) ──────────────────────────────────
-// Frontend widget pehle vault endpoint ko hardcoded key ke saath direct call
-// karta tha. Ab key sirf backend environment (FEEDBACK_API_KEY) mein hai;
-// widget apne backend ko call karta hai, backend vault ko forward karta hai.
-// Rate limit: server.js ka feedbackLimiter (10 / 15 min / IP) is path par bhi
-// lagta hai kyunki ye /api/feedback ke neeche hai.
+// The frontend widget used to call the vault endpoint directly with a hardcoded key.
+// Now the key is only in the backend environment (FEEDBACK_API_KEY);
+// the widget calls its own backend, and the backend forwards to the vault.
+// Rate limit: the server.js feedbackLimiter (10 / 15 min / IP) also applies on this path
+// because it is under /api/feedback.
 const VAULT_FEEDBACK_ENDPOINT = process.env.FEEDBACK_VAULT_ENDPOINT || 'https://vault.api.crafture.space/api/feedback'
 
 router.post('/widget', async (req, res) => {
@@ -112,8 +112,8 @@ router.post('/widget', async (req, res) => {
   }
   const apiKey = process.env.FEEDBACK_API_KEY
   if (!apiKey) {
-    // Admin-visible flag; key kabhi log nahi hoti. Candidate flow nahi tootta,
-    // widget sirf "try again" dikhata hai.
+    // Admin-visible flag; the key is never logged. The candidate flow does not break;
+    // the widget only shows "try again".
     console.error('[FeedbackWidget] ADMIN_FLAG feedback_widget_key_missing: FEEDBACK_API_KEY env not set, widget feedback dropped')
     return res.status(503).json({ success: false, message: 'Feedback is temporarily unavailable.' })
   }

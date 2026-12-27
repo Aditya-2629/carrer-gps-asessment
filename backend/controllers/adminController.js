@@ -20,9 +20,9 @@ import { adminCacheGet, adminCacheSet } from '../utils/adminCache.js'
 
 export const adminLoginController = async (req, res) => {
   const { email, password } = req.body || {}
-  // Brute-force protection (25 Dec, 2FA nahi): per-IP + per-account
+  // Brute-force protection (25 Dec, no 2FA): per-IP + per-account
   // limits, exponential lockout, generic error — utils/adminLoginGuard.js.
-  // req.ip trust-proxy ke peeche asal client IP hai (server.js).
+  // req.ip is the real client IP behind trust-proxy (server.js).
   const result = await adminLoginGuard.attempt({
     ip: req.ip || req.socket?.remoteAddress,
     email,

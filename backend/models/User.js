@@ -157,26 +157,26 @@ const userSchema = new mongoose.Schema(
   }
 )
 
-// ── Indexes (25 Dec 2026 prod-ready pass; har index asal query se) ──────────
-// Admin/CRM list newest-first + paginated hai (adminController.listUsers,
+// ── Indexes (25 Dec 2026 prod-ready pass; every index from a real query) ─────
+// The admin/CRM list is newest-first + paginated (adminController.listUsers,
 // adminLeadController.listLeads sort {createdAt:-1|1}) aur telemetry/stats
-// createdAt range chalate hain (aaj ke users, last-30-days) — bina index ke
-// poora collection scan + in-memory sort hota tha. Ek hi index dono kaam:
-// range filter bhi, sort bhi (reverse scan se oldest-first bhi).
+// run a createdAt range (today's users, last-30-days) — without an index there was a
+// full collection scan + in-memory sort. One index does both jobs:
+// the range filter and the sort (oldest-first too, by reverse scan).
 userSchema.index({ createdAt: -1 })
-// CRM kanban/stage filter: canonical field pipelineStage hai (updateLeadStage
-// yahi likhta hai, calculateLeadMetrics yahi padhta hai) — stage filter ke
-// saath newest-first list ke liye compound.
+// CRM kanban/stage filter: the canonical field is pipelineStage (updateLeadStage
+// writes this, calculateLeadMetrics reads this) — a compound for the
+// newest-first list with the stage filter.
 userSchema.index({ pipelineStage: 1, createdAt: -1 })
-// Legacy dual-write: listLeads ka stage filter abhi bhi
-// answers.leadPipeline.stage par query karta hai (updateLeadStage dono
-// jagah likhta hai). Jab tak wo query pipelineStage par shift nahi hoti,
-// ye index us asal query ko serve karta hai; shift ke baad hataya ja sakta hai.
+// Legacy dual-write: the listLeads stage filter still
+// queries answers.leadPipeline.stage (updateLeadStage writes in both
+// places). Until that query shifts to pipelineStage,
+// this index serves that real query; after the shift it can be removed.
 userSchema.index({ 'answers.leadPipeline.stage': 1, createdAt: -1 })
-// email unique (upar) report/OTP lookup by email serve karta hai, _id default
-// index report lookup by id. attribution.source index pehle se hai (analytics
-// group-by). Isse zyada index nahi — User write-heavy hai (report save),
-// faltu index har save slow karega.
+// email unique (above) serves report/OTP lookup by email, and the _id default
+// index serves report lookup by id. The attribution.source index already exists (analytics
+// group-by). No more indexes than this — User is write-heavy (report save), and a
+// useless index would slow every save.
 
 const User = mongoose.model('User', userSchema)
 export default User

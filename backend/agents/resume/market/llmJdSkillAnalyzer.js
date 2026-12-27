@@ -708,8 +708,8 @@ export async function fallbackCorpusExtraction(jds = [], role = 'Professional') 
       if (!seniorityOccurrences.has(lower)) {
         seniorityOccurrences.set(lower, { name: sig, count: 0 })
       }
-      // Weighted count / weighted denominator (Point 9): pehle count
-      // unweighted aur denominator weighted tha, % dab jata tha.
+      // Weighted count / weighted denominator (Point 9): before, the count was
+      // unweighted and the denominator weighted, so the % got suppressed.
       seniorityOccurrences.get(lower).count += (Number.isFinite(job?.purityWeight) ? job.purityWeight : 1)
     })
   }
@@ -805,36 +805,36 @@ export async function analyzeJdBatchWithGemini(role = 'Professional', jds = [], 
 
   const expBucket = options.experienceBucket || '3-5'
   const isSenior = expBucket === '6-8' || expBucket === '8+'
-  // Aditya faisla 27 Dec 2026 IST 00:45: JD analysis completely free
-  // primary (72-73 JD/minute measured), paid GPT-OSS sirf fallback —
-  // free chain ke saare model fail ho jayein tabhi, visible/logged.
-  // Paid primary kabhi nahi, chahe caller purana preferFreeModels bheje ya na.
+  // Aditya decision 27 Dec 2026 IST 00:45: JD analysis completely free
+  // primary (72-73 JD/minute measured), paid GPT-OSS only as fallback —
+  // only when all free-chain models fail, visible/logged.
+  // Never paid primary, whether the caller sends the old preferFreeModels or not.
   const { JD_PIPELINE_CONFIG, assertFreeModel, withPurityWeights } = await import('../../../jobs/marketJd/jdBucketPipeline.js')
   const paidFallbackModel = options?.paidFallbackModel
     || (options?.model && !String(options.model).endsWith(':free') ? options.model : null)
     || JD_PIPELINE_CONFIG.paidFallbackModel
   // Free-only rule (Point 9, 27 Dec 2026 IST): paid fallback default
-  // BAND. Sirf explicit allowPaidFallback===true AUR config/env opt-in
-  // dono ho tabhi paid model cascade mein aayega. paidFallbackOnly bhi
-  // bina explicit approval ke paid nahi chalayega — stop + flag.
+  // OFF. Only when explicit allowPaidFallback===true AND config/env opt-in
+  // both hold will a paid model come into the cascade. paidFallbackOnly also
+  // will not run paid without explicit approval — stop + flag.
   const allowPaidFallback = options?.allowPaidFallback === true
     && JD_PIPELINE_CONFIG.paidFallbackEnabled === true
   if (options?.paidFallbackOnly && !allowPaidFallback) {
-    const err = new Error('JD free chain fail; paid fallback band hai (free-only rule) — Aditya ki explicit approval ke bina paid nahi chalega.')
+    const err = new Error('JD free chain failed; paid fallback is off (free-only rule) — paid will not run without Aditya\'s explicit approval.')
     err.code = 'JD_FREE_FAILED_PAID_DISABLED'
     err.adminFlag = { kind: 'jd_free_analysis_failed', severity: 'review', reason: err.message,
-      action: 'Free model wapas aane par bucket refresh karo, ya paid ke liye Aditya se fresh approval lo.' }
+      action: 'Refresh the bucket when the free model returns, or take fresh approval from Aditya for paid.' }
     throw err
   }
-  // paidFallbackOnly: pipeline ne free chain fail dekh kar bulaya hai,
-  // tab sirf paid. Warna free chain pehle, paid aakhir mein fallback.
+  // paidFallbackOnly: the pipeline called after seeing the free chain fail,
+  // then paid only. Otherwise free chain first, paid as fallback at the end.
   const modelCascade = (options?.paidFallbackOnly
     ? [paidFallbackModel]
     : [
         ...JD_PIPELINE_CONFIG.backgroundFreeChain.map(assertFreeModel),
         ...(allowPaidFallback && paidFallbackModel ? [paidFallbackModel] : []),
       ]).filter((m, i, arr) => m && arr.indexOf(m) === i)
-  // Batch 10 verified sabse best dono lane mein (99.5% skills sahi).
+  // Batch 10 verified best in both lanes (99.5% skills correct).
   const batchSize = options?.batchSize || JD_PIPELINE_CONFIG.analysisBatchSize
   const totalJds = dedupedJds.length
   console.log(`[LlmJdAnalyzer] Starting scalable micro-batch analysis for ${totalJds} JDs (Role: "${role}")...`)
@@ -851,11 +851,11 @@ export async function analyzeJdBatchWithGemini(role = 'Professional', jds = [], 
   }))
 
   // Concurrency (Aditya 27 Dec 2026 IST 00:19-00:29): batch 10 ki calls
-  // sequential nahi, 5 batch EK SAATH (5 batch = 5 request, RPM cap 20 ke
-  // andar; 10 ek saath par provider 429 rok deta hai). Order preserve:
-  // har batch ka result apne slot mein. Ek batch fail ho to saath chal
-  // rahe baaki batch nahi rukte; 429 par free chain ka agla model
-  // (cascade neeche), paid sirf free chain fail par fallback.
+  // not sequential; 5 batches TOGETHER (5 batches = 5 requests, within the RPM cap of 20;
+  // at 10 together the provider blocks with 429). Order preserved:
+  // every batch's result in its own slot. If one batch fails, the other batches running alongside
+  // do not stop; on 429, the free chain's next model
+  // (cascade below); paid only as fallback on free chain fail.
   const totalBatches = Math.ceil(preparedJds.length / batchSize)
   const processBatch = async (batchIndex) => {
     const i = batchIndex * batchSize
@@ -914,10 +914,10 @@ ${formattedJobs}`
       for (const candidateModel of modelCascade) {
         const isFreeModel = candidateModel.endsWith(':free')
         if (!isFreeModel) {
-          // PAID FALLBACK visible/logged pakka — free chain fail ho chuki hai.
-          console.warn(`[LlmJdAnalyzer] PAID FALLBACK micro-batch ${batchNum}/${totalBatches}: free chain saare fail, paid model ${candidateModel} chal raha hai. Paid primary kabhi nahi.`)
+          // PAID FALLBACK visible/logged certain — the free chain has failed.
+          console.warn(`[LlmJdAnalyzer] PAID FALLBACK micro-batch ${batchNum}/${totalBatches}: all of the free chain failed; paid model ${candidateModel} is running. Never paid primary.`)
         }
-        // Reasoning-on kabhi atak sakta hai: ek retry, phir chain ka agla free model.
+        // Reasoning-on can sometimes stall: one retry, then the chain's next free model.
         for (let attempt = 0; attempt < (isFreeModel ? 2 : 1) && !succeededModel; attempt++) {
         try {
           const response = await aiGateway.execute({
@@ -929,7 +929,7 @@ ${formattedJobs}`
             temperature: 0.1,
             responseFormat: 'json',
             stage: 'MARKET_JD_DYNAMIC_ANALYSIS',
-            // Background: reasoning BAND pakka (Aditya 23:24) — batch 10 par 99.5% skills sahi, reasoning-on sirf dheema.
+            // Background: reasoning OFF fixed (Aditya 23:24) — batch 10 at 99.5% skills correct; reasoning-on only slower.
             ...(isFreeModel ? {
               reasoning: JD_PIPELINE_CONFIG.backgroundReasoning,
               maxTokens: JD_PIPELINE_CONFIG.backgroundMaxTokens,
@@ -972,9 +972,9 @@ ${formattedJobs}`
         const candidateSkills = rawSkills.length > 0
           ? rawSkills.map(normalizeCanonicalSkill).filter((s) => s && isConcreteTechSkill(s))
           : extractSkillsFromJd(item.cleanText).filter(isConcreteTechSkill)
-        // Grounding gate (Point 9): extracted skill asal JD mein ho.
-        // Invented skill bucket mein nahi ghusegi; dropped list job par
-        // flag ke roop mein rahegi (silent nahi). Rollback:
+        // Grounding gate (Point 9): an extracted skill must be in the actual JD.
+        // An invented skill will not enter the bucket; the dropped list will stay on the job
+        // as a flag (not silent). Rollback:
         // JD_GROUNDING_GATE=off / options.groundingGate=false.
         const grounding = groundSkillsForJd(candidateSkills,
           `${item.title}\n${item.description || item.cleanText}`, options)
@@ -1002,14 +1002,14 @@ ${formattedJobs}`
           groundingUnverifiable: grounding.unverifiable,
           responsibilities: Array.from(new Set(effectiveResps)),
           senioritySignals: Array.from(new Set(effectiveSeniority)),
-          analysisModel: succeededModel, // provenance: kis model ne analyse kiya
+          analysisModel: succeededModel, // provenance: which model analysed it
           analysisLane: usedFreeModel ? 'free_primary' : 'paid_fallback',
         })
       })
 
     } catch (err) {
-      // Free chain + paid fallback dono fail = batch fail, caller
-      // analysed-so-far rakhega. Deterministic se chup-chaap aage nahi.
+      // Free chain + paid fallback both fail = batch fail; the caller
+      // will keep analysed-so-far. Not silently onward with deterministic.
       err.code = 'JD_ANALYSIS_FREE_AND_PAID_FALLBACK_FAILED'
       throw err
     }
@@ -1024,8 +1024,8 @@ ${formattedJobs}`
     for (;;) {
       const batchIndex = nextBatch++
       if (batchIndex >= totalBatches) return
-      // Ek batch fail ho to baaki batch nahi rukte (Aditya 27 Dec);
-      // har batch free chain, phir paid fallback khud try karta hai.
+      // If one batch fails, the other batches do not stop (Aditya 27 Dec);
+      // every batch itself tries the free chain, then paid fallback.
       try {
         batchSlots[batchIndex] = await processBatch(batchIndex)
       } catch (err) {
@@ -1052,7 +1052,7 @@ ${formattedJobs}`
   const respOccurrences = new Map()
   const seniorityOccurrences = new Map()
 
-  // Purity wazan: specialization wali JD ka yogdaan zyada, off-spec ka kam.
+  // Purity weight: a specialization JD's contribution is more, an off-spec one's less.
   const totalWeight = analyzedJobs.reduce(
     (sum, j) => sum + (Number.isFinite(j?.purityWeight) ? j.purityWeight : 1), 0) || totalJds
   for (const job of analyzedJobs) {

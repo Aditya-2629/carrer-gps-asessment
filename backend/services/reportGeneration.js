@@ -35,14 +35,14 @@ import { matchCandidateSituations } from '../utils/situationalPlaybookEngine.js'
 import { buildStraightTalkVerdict } from '../utils/straightTalkVerdict.js'
 import { runFullResumeRewritePass, scoreAndRankBulletRewrites, computeDateVerifiedYoe } from '../agents/resume/synthesis/fullResumeRewrite.js'
 import { isConcreteTechSkill } from '../agents/resume/market/dynamicSkillExtractor.js'
-// Team7 DIRECT dynamic diagnosis (24 Dec 2026, Aditya: shadow nahi, direct).
-// Koi flag nahi — har report run mein candidate-facing bottleneck yahin se.
+// Team7 DIRECT dynamic diagnosis (24 Dec 2026, Aditya: no shadow, direct).
+// No flag — in every report run the candidate-facing bottleneck comes from here.
 import { runDirectDiagnosisForReport } from './dynamicDiagnosis/dynamicDiagnosisAdapter.js'
 import { applyDynamicDiagnosisToReport } from './dynamicDiagnosis/dynamicDiagnosisDirect.js'
 import { PRECISION } from '../ai/promptPrecision.js'
 // V2 joined backend (24 Dec 2026): LinkedIn one-score + synthesis lane
-// report flow mein joined hai — optimizedHeadlines null nahi jayega jab
-// profile assessed hai, har headline mein "Open to Work" code-enforced.
+// is joined in the report flow — optimizedHeadlines will not go null when
+// the profile is assessed; "Open to Work" code-enforced in every headline.
 import { runJoinedLinkedInLane, stripCandidateLinkedInPayload } from './joinedBackend.js'
 
 export function safeParseJson(rawContent) {
@@ -160,8 +160,8 @@ export function buildCompactAtlasDigest({ user, activeResumeAgent, activeLinkedi
 
   const topDiscrepancy = activeLinkedinAgent?.discrepancies?.[0]?.title || 'None'
 
-  // Team5/patch07: x3 chup-chaap nahi — legacy 30d ya band-midpoint
-  // estimate hai, digest mein andaaz label; null = data nahi diya.
+  // Team5/patch07: x3 not silently — it is a legacy 30d or band-midpoint
+  // estimate, labelled as an estimate in the digest; null = data not given.
   const apps90dRaw = ans.funnel90d?.applications90d ?? ans.applications90d ?? ans.totalApps90d ?? null
   const apps90dIsEstimate = Boolean(ans.applications90dIsEstimate || ans.funnel90d?.applications90dIsEstimate
     || (apps90dRaw == null && (ans.apps30d || ans.applications_count)))
@@ -171,24 +171,24 @@ export function buildCompactAtlasDigest({ user, activeResumeAgent, activeLinkedi
   const screens = ans.funnel90d?.recruiterScreens || ans.recruiterScreens || ans.recruiter_calls_count || 0
   const oas = ans.funnel90d?.assessments || ans.assessments || 0
   const offers = ans.funnel90d?.offers || ans.offers || ans.offers_count || 0
-  const visa = ans.visa || ans.visaStatus || 'Not provided' // Team1: visa default invent band
+  const visa = ans.visa || ans.visaStatus || 'Not provided' // Team1: inventing a visa default is off
   const dropOff = ans.DropOffStage || ans.primaryBottleneck || 'Low recruiter callback rate'
-  // Real feedback (Deepanjan 23 Dec): candidate ka apna comment diagnosis
-  // mein jana chahiye — pehle consider hi nahi hota tha.
+  // Real feedback (Deepanjan 23 Dec): the candidate's own comment should go into the diagnosis
+  // — before, it was not considered at all.
   const candidateComment = extractCandidateComment(ans)
   const appTarget = realisticApplicationTarget({ apps90d, experienceYears: ans.experienceYears ?? ans.yoe ?? null, visa })
 
   return `### CANDIDATE EXECUTIVE DIGEST
 Target Role: ${sanitizePromptField(targetRole) || 'not provided'}
 Detected Bottleneck Phase: Phase ${phase?.id || 1} (${phase?.name || 'Resume Screen'})
-90-Day Funnel: ${apps90dProvided ? `${apps90d} apps (90d${apps90dIsEstimate ? ', andaaz/estimate — exact conversion rate ghoshit mat karo' : ''})` : 'applications data nahi diya (0 ya 1000 assume mat karo)'} | ${screens} screens | ${oas} OAs | ${offers} offers
+90-Day Funnel: ${apps90dProvided ? `${apps90d} apps (90d${apps90dIsEstimate ? ', estimate — do not declare an exact conversion rate' : ''})` : 'applications data not given (do not assume 0 or 1000)'} | ${screens} screens | ${oas} OAs | ${offers} offers
 Visa / Work Auth: ${sanitizePromptField(visa, 60)}
 Top Verified Skills: ${verifiedSkills || 'Domain fundamentals'}
 Critical Skill Gaps: ${missingSkills || 'None'}
 Primary LinkedIn Flag: ${topDiscrepancy}
 Candidate Drop-off Note: "${dropOff}"
-Candidate's Own Comment (UNTRUSTED self-report — diagnosis mein is point ko explicitly address karo, agree/disagree evidence se): ${candidateComment ? `"${candidateComment}"` : 'not provided'}
-Realistic Application Target: ${appTarget.weeklyApplications} applications/week (${appTarget.basis}) — isse bada target mat do`
+Candidate's Own Comment (UNTRUSTED self-report — address this point explicitly in the diagnosis, agree/disagree with evidence): ${candidateComment ? `"${candidateComment}"` : 'not provided'}
+Realistic Application Target: ${appTarget.weeklyApplications} applications/week (${appTarget.basis}) — do not give a bigger target than this`
 }
 
 export const ATLAS_SCHEMA_KEYS = [
@@ -201,8 +201,8 @@ export const ATLAS_SCHEMA_KEYS = [
   'rejection_factors',
   'rejection_insight',
   'risk_heatmap',
-  // mission board jaan-boojh kar nahi (Point 12): generic board band
-  // hai, completeness score mein bhi nahi gina jayega.
+  // mission board deliberately not (Point 12): the generic board is off,
+  // and will not be counted in the completeness score either.
   'critical_issues',
   'roadmap',
   'recommended_tools',
@@ -403,7 +403,7 @@ export function deriveFunnelFromAnswers(answers = {}, resumeJson = null) {
     },
   }
 
-  const funnelDiagnosis = derive90dFunnelFromAnswers(sanitizedAnswersForFunnel, answers.atsScore ?? null) // Team1: ATS 70 invent band
+  const funnelDiagnosis = derive90dFunnelFromAnswers(sanitizedAnswersForFunnel, answers.atsScore ?? null) // Team1: inventing ATS 70 is off
   const roleBenchmark = getRoleTechBenchmark90d(answers.targetRole || 'Software Engineer', experienceYears)
 
   const stateMachine = resolveBottleneckStateMachine({
@@ -441,8 +441,8 @@ export function deriveFunnelFromAnswers(answers = {}, resumeJson = null) {
     finalRounds,
     offers,
     outreach_count: outreach,
-    // Team5 N26: ulta funnel (screens > applications) par rate
-    // 100% se upar kabhi nahi; inconsistency flag saath.
+    // Team5 N26: on a reversed funnel (screens > applications) the rate
+    // is never above 100%; inconsistency flag along with it.
     rates: Object.fromEntries(Object.entries(funnelDiagnosis.rates || {})
       .map(([k, v]) => [k, typeof v === 'number' ? Math.min(100, Math.max(0, v)) : v])),
     funnelInconsistent: recruiterScreens > totalApps90d && totalApps90d > 0,
@@ -586,9 +586,9 @@ export function normalizeAtlasShapes(report, answers = {}) {
   }
 
   // Mission board guard (Point 12, 27 Dec 2026 IST): LLM galti se
-  // mission_board bhej bhi de to candidate tak nahi jayega — generic
-  // 90%+ risk, data analyst ko coding drill ja sakta hai. Sirf env
-  // MISSION_BOARD_ENABLED=true (Aditya ka explicit faisla) par rakho.
+  // even if mission_board is sent, it will not reach the candidate — generic
+  // 90%+ risk; a coding drill could go to a data analyst. Keep it only on env
+  // MISSION_BOARD_ENABLED=true (Aditya's explicit decision).
   if (!['1', 'true', 'yes', 'on'].includes(String(process.env.MISSION_BOARD_ENABLED || '').trim().toLowerCase())) {
     if (report.mission_board != null) {
       report.mission_board = null
@@ -707,7 +707,7 @@ export async function callAtlas(promptText, extraInstructions = '', userAnswers 
   const combinedInstructions = `${extraInstructions}\n\nIMPORTANT: Return raw JSON only. Zero markdown backticks.`
   const startTime = Date.now()
   // Fallback chain (Aditya, 27 Dec 2026 IST 02:46): GPT-OSS, GPT-OSS
-  // retry, Gemini Flash-Lite OpenRouter se, template aakhri.
+  // retry, Gemini Flash-Lite via OpenRouter, template last.
   const chainResult = await runFallbackChain({
     lane: 'atlas_report',
     generate: (req) => llmGateway.generate(req),
@@ -972,10 +972,10 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
 }`
 
   // Fallback chain (Aditya, 27 Dec 2026 IST 02:46): GPT-OSS primary
-  // (pehle Gemini 3.5 Flash-Lite primary tha), fail par GPT-OSS
-  // dobara, phir Gemini Flash-Lite OpenRouter se, deterministic
-  // default sabse aakhri. Test stand-in seam (0 paid):
-  // options.generateFn teeno attempt chalata hai.
+  // (before, Gemini 3.5 Flash-Lite was primary); on fail GPT-OSS
+  // again, then Gemini Flash-Lite via OpenRouter, deterministic
+  // default last of all. Test stand-in seam (0 paid):
+  // options.generateFn runs all three attempts.
   const generate = typeof options.generateFn === 'function'
     ? options.generateFn
     : (req) => llmGateway.generate(req)
@@ -1023,8 +1023,8 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
   const rawExecSummary = parsed?.executiveSummary || parsed?.executive_summary || defaultSummary
   const bottleneck = parsed?.primaryBottleneck || parsed?.primary_bottleneck || defaultBottleneck
   // Synthesis summary gate (Point 4, 27 Dec 2026): flag-only, achhi
-  // summary reject nahi hoti; khaali/template par deterministic
-  // candidate-specific fallback sirf tab jab generic score behtar ho.
+  // the summary is not rejected; on empty/template, a deterministic
+  // candidate-specific fallback only when the generic score is better.
   const synthesisGate = applySynthesisSummaryGate(
     { executiveSummary: rawExecSummary, bottleneck, isTemplateDefault: rawExecSummary === defaultSummary },
     {
@@ -1284,7 +1284,7 @@ export async function generateReportBundle(params = {}, options = {}) {
             console.warn(`[ReportGen] Discarded scraped LinkedIn profile due to URL mismatch for "${effectiveLinkedinUrl}"`)
           }
           linkedinUnavailableReason = 'scrape_failed'
-          // Capture: URL kabhi store nahi, sirf userId + wajah ka type.
+          // Capture: URL never stored, only userId + reason type.
           void recordError({
             step: 'linkedin', code: 'LINKEDIN_SCRAPE_FAILED', userId: user?._id || userId,
             message: scrapedProfile ? 'Scraped profile URL mismatch, discarded' : 'LinkedIn scrape returned no profile',
@@ -1440,8 +1440,8 @@ export async function generateReportBundle(params = {}, options = {}) {
         }
       } catch (rwErr) {
         console.error('[ReportGen] Fresh FullResumeRewrite failed:', rwErr?.message || rwErr)
-        // Capture (25 Dec): writer LLM gateway ke bahar bhi phat sakta
-        // hai — degraded report ke saath Errors page par bhi dikhe.
+        // Capture (25 Dec): the writer LLM can blow up outside the gateway too
+        // — it should show on the Errors page along with the degraded report.
         void recordError({
           step: 'resume', code: 'RESUME_REWRITE_FAILED', userId: user?._id || userId,
           message: rwErr?.message || String(rwErr), meta: { via: 'report_generation' },
@@ -1513,17 +1513,17 @@ export async function generateReportBundle(params = {}, options = {}) {
 
   report.user_answers = answers
   report.funnel_stages = funnelStages
-  // normalizeAtlasShapes ab sirf funnel/phase SIGNAL + shape ka kaam karta
-  // hai; uska static phase title candidate-facing bottleneck NAHI hai.
+  // normalizeAtlasShapes now does only funnel/phase SIGNAL + shape work;
+  // its static phase title is NOT the candidate-facing bottleneck.
   normalizeAtlasShapes(report, answers)
 
   // ── Dynamic diagnosis DIRECT main flow (Team7) ──────────────────────
   // answers (+ frustration.note comment) -> Cause Dossier -> GPT-OSS
   // 120B OpenRouter -> judge -> primary_bottleneck + section guidance.
-  // params.dynamicDiagnosisGenerateFn sirf test seam hai (Muse stand-in
-  // labelled; production mein undefined = asal gateway). Failure par
-  // report phir bhi banta hai, bottleneck par phase_signal_fallback
-  // label ke saath — static ko dynamic bolke nahi bechte.
+  // params.dynamicDiagnosisGenerateFn is only a test seam (Muse stand-in
+  // labelled; in production undefined = the actual gateway). On failure
+  // the report still builds, with the phase_signal_fallback label on the bottleneck
+  // — static is not sold by calling it dynamic.
   try {
     const dynamicResult = await runDirectDiagnosisForReport(
       {
@@ -1543,7 +1543,7 @@ export async function generateReportBundle(params = {}, options = {}) {
     )
     applyDynamicDiagnosisToReport(report, dynamicResult)
   } catch (dynErr) {
-    // Runner khud throw nahi karta; ye aakhri safety net hai.
+    // The runner itself does not throw; this is the last safety net.
     void recordError({
       step: 'diagnosis', code: 'DIAGNOSIS_FAILED', userId: user?._id || userId,
       message: dynErr?.message || String(dynErr), meta: { via: 'report_generation' },
@@ -1894,12 +1894,12 @@ export async function generateReportBundle(params = {}, options = {}) {
         && Array.isArray(candidateAgent.optimizedHeadlines) && candidateAgent.optimizedHeadlines.length > 0) {
       report.linkedin_agent = { ...candidateAgent, url: effectiveLinkedinUrl }
     } else {
-      // Scraped profile asal mein use karo: joined lane = deterministic
+      // Actually use the scraped profile: joined lane = deterministic
       // one-score audit + synthesis LLM (headlines/About, OTW enforced).
-      // Pehle yahan profile discard hoke unavailable ban jata tha jab
-      // precomputed agent nahi hota tha (headlines null 200/200).
-      // params.linkedinSynthesisGenerateFn sirf test stand-in seam hai;
-      // production undefined = llmGateway OpenRouter-only asal call.
+      // Before, here the profile was discarded and became unavailable when
+      // there was no precomputed agent (headlines null 200/200).
+      // params.linkedinSynthesisGenerateFn is only a test stand-in seam;
+      // production undefined = llmGateway OpenRouter-only actual call.
       const laneAgent = await runJoinedLinkedInLane(
         { linkedinData: liveLinkedinData, targetRole, resumeJson, answers,
           jdLabels: freshKeywordAlignment?.jdLabels || [],
@@ -1911,8 +1911,8 @@ export async function generateReportBundle(params = {}, options = {}) {
         : makeUnavailableLinkedinAgent(laneAgent?.reason || linkedinUnavailableReason || 'scrape_failed', effectiveLinkedinUrl)
     }
   }
-  // Candidate payload boundary: grades/sub-scores strip (purane saved
-  // precomputed payload par bhi), ek final LinkedIn score hi jayega.
+  // Candidate payload boundary: grades/sub-scores stripped (on old saved
+  // precomputed payloads too); only one final LinkedIn score will go.
   report.linkedin_agent = stripCandidateLinkedInPayload(report.linkedin_agent)
   if (Array.isArray(report.linkedin_agent?.optimizedHeadlines)
       && report.linkedin_agent.optimizedHeadlines.length > 0) {

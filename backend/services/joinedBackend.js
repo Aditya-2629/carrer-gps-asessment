@@ -31,14 +31,14 @@ const txt = (v) => (typeof v === 'string' ? v : v?.selected || v?.note || '')
 
 /**
  * SINGLE metric source (critic rerate: prep count == suggested metrics
- * sirf 75/100 + 72/100 users par tha). Writer bullets ke addedMetrics +
- * redistributed scope-slot metrics EK list mein bante hain; synthesis
- * count, action-plan count aur prep cards teeno ISI list se gin-te
- * hain — wired pipeline ka apna planner prep ke liye doosra metric
- * system nahi chalata. Basis missing ho to card phir bhi banta hai
- * (basisMissing flag ke saath), metric chup-chaap girta nahi — warna
- * count phir alag ho jayega aur candidate bina defence ke number
- * defend karega. USP up: koi metric kata nahi, sirf gin-ti ek hui.
+ * was true for only 75/100 + 72/100 users). The addedMetrics of writer bullets +
+ * redistributed scope-slot metrics are made into ONE list; synthesis
+ * count, action-plan count and prep cards all count from THIS list
+ * — the wired pipeline planner does not run a second metric
+ * system for prep. If the basis is missing, the card is still made
+ * (with a basisMissing flag); the metric does not quietly drop — otherwise
+ * the count would differ again and the candidate would defend a number
+ * without a defence. USP up: no metric is cut, only the counting became one.
  */
 export function collectSuggestedMetrics(resume) {
   const out = []
@@ -75,8 +75,8 @@ export function collectSuggestedMetrics(resume) {
       metricInterviewQuestion: b.metricInterviewQuestion,
       metricDefend: b.metricDefend })
   }
-  // Redistributed metrics bullet se scope slot mein gaye hain, gayab
-  // nahi hue — prep mein unka card bhi count hoga (USP: metric kata nahi).
+  // Redistributed metrics went from a bullet into a scope slot; they did not
+  // disappear — their card in prep will also count (USP: metric not cut).
   for (const o of resume?.redistributedMetrics || []) push({
     bulletId: o.fromBulletId || o.bulletId || null,
     kind: 'suggested_metric_redistributed_scope_slot', metric: o.metric,
@@ -111,10 +111,10 @@ export function buildPrepCardsFromSuggested(suggested = [], findings = []) {
     id: `F-${String(i + 1).padStart(2, '0')}`,
     bulletId: f.bulletId, kind: 'suggested_finding', metric: f.finding,
     finding: f.finding,
-    status: 'SUGGESTED FINDING (not a metric) — project bullet par ek baar; asal finding se swap/verify karein',
+    status: 'SUGGESTED FINDING (not a metric) — once on the project bullet; swap/verify with your real finding',
     suggested: f.bulletText, original: f.original, company: f.company,
     basis: f.metricBasis, basisMissing: !String(f.metricBasis || '').trim(),
-    swapInstruction: 'Apni asal finding likhein agar alag hai; jo defend nahi kar sakte wo hata dein.',
+    swapInstruction: 'Write your real finding if it is different; remove what you cannot defend.',
     verifyInstruction: f.metricVerify,
     interviewQuestion: f.metricInterviewQuestion,
     defence: f.metricDefend,
@@ -129,12 +129,12 @@ function buildMetricPrepCards(suggested = []) {
     bulletId: s.bulletId, kind: s.kind, metric: s.metric,
     status: 'SUGGESTED — stays in clean resume; swap in your real number if better, otherwise verify/adjust/remove',
     suggested: s.bulletText, original: s.original, company: s.company,
-    basis: s.metricBasis || 'Basis writer ne nahi diya — admin call par asal scope confirm karein; bina confirm kiye ye number interview mein defend mat karein.',
+    basis: s.metricBasis || 'The writer did not give a basis — confirm your real scope on the admin call; do not defend this number in the interview without confirming.',
     basisMissing: s.basisMissing,
     swapInstruction: 'Swap in your real number if it is better; keep the suggested floor only if you can defend the scope in interview.',
-    verifyInstruction: s.metricVerify || `Confirm karein: "${s.metric}" asal scope se match karta hai ya nahi? Apna asal number likhein.`,
-    interviewQuestion: s.metricInterviewQuestion || `Interview mein poochha ja sakta hai: ye "${s.metric}" kahan se aaya, scope kya tha?`,
-    defence: s.metricDefend || 'Apne asal scope (team size, volume, cadence) se number ko jod kar samjhayein; scope defend na ho to number hata dein.',
+    verifyInstruction: s.metricVerify || `Please confirm: does "${s.metric}" match your real scope or not? Write your real number.`,
+    interviewQuestion: s.metricInterviewQuestion || `You may be asked in the interview: where did this "${s.metric}" come from, what was the scope?`,
+    defence: s.metricDefend || 'Explain the number by tying it to your real scope (team size, volume, cadence); if the scope cannot be defended, remove the number.',
     yourNumber: '______ (typed by candidate, never pre-filled)',
   }))
 }
@@ -152,10 +152,10 @@ export function buildPrepDocFromSuggested({ name = 'Candidate', cards = [],
 }
 
 /**
- * Candidate payload boundary: grades/sub-score hisse asal mein hatao.
- * Ek final LinkedIn score + scoreReason + truthIssues hi candidate ko
- * jayega. Purane precomputed payload (grades ke saath saved) par bhi
- * yehi strip lagega. adminDebug opt-in wala payload yahan nahi aata.
+ * Candidate payload boundary: actually remove the grades/sub-score parts.
+ * Only one final LinkedIn score + scoreReason + truthIssues will go to the
+ * candidate. This same strip applies to an old precomputed payload (saved with grades)
+ * too. An adminDebug opt-in payload does not come here.
  */
 export function stripCandidateLinkedInPayload(agent) {
   if (!agent || typeof agent !== 'object') return agent
@@ -169,16 +169,16 @@ export function stripCandidateLinkedInPayload(agent) {
 
 /**
  * Joined LinkedIn lane (RERATE veto fix, 24 Dec 2026): deterministic
- * one-score audit + generative synthesis (headlines/About) EK saath.
- * Pehle joined path sirf analyzeLinkedInProfile chalata tha, isliye
- * optimizedHeadlines 200/200 null tha aur candidate ko generic frontend
- * fallback headline milta tha. Ab evaluateLinkedIn chalta hai:
- * synthesis LLM call wired hai (production = llmGateway OpenRouter-only
- * GPT-OSS; deps.linkedinGenerateFn sirf test stand-in/mock seam hai,
- * 0 paid calls). Har headline par "Open to Work" code-enforced
- * (ensureOpenToWorkInHeadlines exit par), <=220 chars.
+ * one-score audit + generative synthesis (headlines/About) TOGETHER.
+ * Earlier the joined path ran only analyzeLinkedInProfile, so
+ * optimizedHeadlines was null 200/200 and the candidate got a generic frontend
+ * fallback headline. Now evaluateLinkedIn runs:
+ * the synthesis LLM call is wired (production = llmGateway OpenRouter-only
+ * GPT-OSS; deps.linkedinGenerateFn is only a test stand-in/mock seam,
+ * 0 paid calls). "Open to Work" code-enforced on every headline
+ * (ensureOpenToWorkInHeadlines at exit), <=220 chars.
  * No-data/inferred profile = honest not_assessed, score null,
- * optimizedHeadlines null — headline/score invent NAHI hoga.
+ * optimizedHeadlines null — headline/score will NOT be invented.
  */
 export async function runJoinedLinkedInLane(input = {}, deps = {}) {
   const { linkedinData = null, targetRole = '', resumeJson = {},
@@ -198,8 +198,8 @@ export async function runJoinedLinkedInLane(input = {}, deps = {}) {
     })
   } catch (e) {
     // Synthesis lane fail = deterministic audit + deterministic
-    // headlines (labelled fallback), kabhi null-headline chup-chaap nahi
-    // jab profile asal mein assessed hai.
+    // headlines (labelled fallback), never a quiet null-headline
+    // when the profile is actually assessed.
     try {
       const base = analyzeLinkedInProfile(linkedinData, resumeContext)
       if (base.dataAvailable) {
@@ -215,7 +215,7 @@ export async function runJoinedLinkedInLane(input = {}, deps = {}) {
     }
   }
   if (linkedin?.dataAvailable) {
-    // Exit guarantee: assessed profile par headlines non-null + OTW.
+    // Exit guarantee: on an assessed profile, headlines non-null + OTW.
     let headlines = ensureOpenToWorkInHeadlines(linkedin.optimizedHeadlines || [])
     if (!headlines.length) {
       const det = buildDeterministicOptimizations(linkedinData || {},
@@ -298,12 +298,12 @@ export function buildActionPlan({ diagnosis, resume, linkedin, answers = {}, key
 /**
  * Real synthesis (critic rerate: executiveSummary = bottleneck summary
  * + "First move" passthrough template 98/98, conflict synthesis 0).
- * Summary ab chaar hisso se banta hai — diagnosis cause, resume writer
- * state, LinkedIn one-score/truth state, first action — aur jahan ye
- * hisse aapas mein takraate hain wahan conflict saaf likha jata hai,
- * agreement ka jhootha daava nahi. Deterministic hai (0 paid calls);
- * har number upar wale single metric source / asal stage output se
- * aata hai, invent nahi hota.
+ * The summary is now built from four parts — diagnosis cause, resume writer
+ * state, LinkedIn one-score/truth state, first action — and where these
+ * parts clash with each other, the conflict is written clearly,
+ * no false claim of agreement. It is deterministic (0 paid calls);
+ * every number comes from the single metric source above / a real stage output,
+ * it is not invented.
  */
 export function synthesisConflicts({ diagnosis, resume, linkedin, candidateComment = null }) {
   const d = diagnosis?.diagnosis || null
@@ -313,19 +313,19 @@ export function synthesisConflicts({ diagnosis, resume, linkedin, candidateComme
   const liScore = linkedin?.dataAvailable ? linkedin.score : null
   if (d && truth.length && ['application', 'screening'].includes(stage))
     conflicts.push({ kind: 'linkedin_truth_vs_screening_cause',
-      text: `LinkedIn par ${truth.length} truth issue(s) (${[...new Set(truth.map((t) => t.type))].join(', ')}) bhi hain — screening leak sirf resume ka nahi ho sakta; recruiter resume aur LinkedIn dono dekhta hai, isliye mismatch theek karna first test ke saath-saath chalega.` })
+      text: `There are also ${truth.length} truth issue(s) on LinkedIn (${[...new Set(truth.map((t) => t.type))].join(', ')}) — the screening leak may not be from the resume alone; a recruiter sees both the resume and LinkedIn, so fixing the mismatch will run alongside the first test.` })
   if (d && truth.length && ['technical', 'final', 'offer'].includes(stage))
     conflicts.push({ kind: 'linkedin_truth_vs_downstream_stage',
-      text: `Funnel downstream (${stage}) tak ja raha hai, par LinkedIn truth issue(s) (${[...new Set(truth.map((t) => t.type))].join(', ')}) panel/recruiter cross-check mein kabhi bhi rukawat ban sakte hain — downstream fix ke saath ye bhi saaf karo.` })
+      text: `The funnel is going to downstream (${stage}), but LinkedIn truth issue(s) (${[...new Set(truth.map((t) => t.type))].join(', ')}) can become a blocker any time in a panel/recruiter cross-check — clean this up along with the downstream fix.` })
   if (d && typeof liScore === 'number' && liScore >= 85 && ['application', 'screening'].includes(stage))
     conflicts.push({ kind: 'strong_linkedin_vs_screening_leak',
-      text: `LinkedIn score ${liScore} mazboot hai, phir bhi screens kam hain — isliye leak profile visibility ka nahi lagta; targeting, sponsorship filter ya resume proof par shak zyada hai, LinkedIn sajawat par aur time mat lagao.` })
+      text: `The LinkedIn score ${liScore} is strong, yet screens are few — so the leak does not look like profile visibility; suspicion is more on targeting, the sponsorship filter or resume proof, do not spend more time decorating LinkedIn.` })
   if (d && typeof liScore === 'number' && liScore < 60 && ['technical', 'final', 'offer'].includes(stage))
     conflicts.push({ kind: 'weak_linkedin_vs_downstream_progress',
-      text: `LinkedIn score ${liScore} kamzor hai, phir bhi funnel ${stage} tak gaya hai — matlab profile abhi gate nahi bana; pehle downstream constraint, LinkedIn sudhaar uske baad (ulta order time waste karega).` })
+      text: `The LinkedIn score ${liScore} is weak, yet the funnel has reached ${stage} — meaning the profile has not become the gate yet; first the downstream constraint, LinkedIn improvement after that (the reverse order will waste time).` })
   if (resume?.degraded && d)
     conflicts.push({ kind: 'writer_degraded_vs_diagnosis_confidence',
-      text: 'Resume writer is run mein degraded raha (asal rewrite prove nahi hua), isliye diagnosis ka cause pakka ho sakta hai par rewritten resume ko final mat samjho — admin review/retry chahiye.' })
+      text: 'The resume writer stayed degraded in this run (a real rewrite was not proven), so the diagnosis cause may be certain but do not treat the rewritten resume as final — admin review/retry is needed.' })
   if (d && candidateComment) {
     const c = String(candidateComment)
     const commentStage = /final round/i.test(c) ? 'final'
@@ -334,11 +334,11 @@ export function synthesisConflicts({ diagnosis, resume, linkedin, candidateComme
       : /recruiter (call|ghost)|ghost|first call/i.test(c) ? 'screening' : null
     if (commentStage && stage && commentStage !== stage)
       conflicts.push({ kind: 'comment_stage_vs_diagnosis_stage',
-        text: `Aapke comment ka stage (${commentStage}) aur diagnosis ka primary stage (${stage}) alag hain — dono ko ek mat samjho; comment ka jawab neeche alag se diya hai aur primary constraint ${stage} par rakha hai, wajah commentResponse mein hai.` })
+        text: `The stage in your comment (${commentStage}) and the primary stage of the diagnosis (${stage}) are different — do not treat both as one; the answer to your comment is given separately below and the primary constraint is kept at ${stage}, the reason is in commentResponse.` })
   }
   if (!linkedin?.dataAvailable && d && ['application', 'screening'].includes(stage))
     conflicts.push({ kind: 'linkedin_not_assessed_screening_unknown',
-      text: 'LinkedIn assess nahi hua (data nahi), isliye screening cause ka ek hissa unknown hai — profile milte hi ye hissa dobara check hoga, abhi score invent nahi kiya gaya.' })
+      text: 'LinkedIn was not assessed (no data), so one part of the screening cause is unknown — as soon as the profile is available this part will be checked again; for now no score has been invented.' })
   return conflicts
 }
 
@@ -358,16 +358,16 @@ export function buildUnifiedSynthesis({ diagnosis, resume, linkedin, actionPlan,
     .filter((k) => k && k.length <= 40 && k.split(/\s+/).length <= 4))]
   const conflicts = synthesisConflicts({ diagnosis, resume, linkedin, candidateComment })
   const resumeLine = resume?.degraded
-    ? `Resume writer degraded raha — ${resume?.bullets?.length || 0} bullet(s) asal roop mein rakhe hain, rewrite final nahi hai.`
-    : `Rewritten resume mein ${resume?.bullets?.length || 0} bullet(s), ${suggested.length} suggested metric(s) (prep doc mein har ek ka basis/swap hai) aur ${wallCount} skill(s) ki wall hai${wovenKeywords.length ? `; JD keyword weave: ${wovenKeywords.slice(0, 6).join(', ')}` : '; JD keyword weave is run mein kamzor raha, prep-verify list dekho'}.`
+    ? `The resume writer stayed degraded — ${resume?.bullets?.length || 0} bullet(s) are kept in their real form, the rewrite is not final.`
+    : `The rewritten resume has ${resume?.bullets?.length || 0} bullet(s), ${suggested.length} suggested metric(s) (each one has a basis/swap in the prep doc) and a wall of ${wallCount} skill(s)${wovenKeywords.length ? `; JD keyword weave: ${wovenKeywords.slice(0, 6).join(', ')}` : '; the JD keyword weave stayed weak in this run, see the prep-verify list'}.`
   const linkedinLine = linkedin?.dataAvailable
-    ? `LinkedIn ka ek final score ${linkedin.score} hai${linkedin.truthIssues?.length ? `, ${linkedin.truthIssues.length} truth issue(s) ke saath jo neeche saboot ke saath diye hain` : ', bina kisi truth issue ke'}.`
-    : 'LinkedIn assess nahi hua (data nahi mila) — score invent nahi kiya gaya.'
+    ? `The one final LinkedIn score is ${linkedin.score}${linkedin.truthIssues?.length ? `, with ${linkedin.truthIssues.length} truth issue(s) given below with proof` : ', with no truth issue'}.`
+    : 'LinkedIn was not assessed (no data found) — no score has been invented.'
   const fb = diagnosis?.fallbackDiagnosis || null
   const executiveSummary = [
     d ? `${d.bottleneck.title}. ${d.primaryCause?.statement || d.bottleneck.summary}`
-      : fb ? `${fb.bottleneck.title}. ${fb.primaryCause?.statement || ''} (Labelled fallback — dynamic diagnosis judge pass nahi kar payi, dynamic cause ka daava nahi.)`
-      : 'Dynamic diagnosis is run mein judge pass nahi kar payi; ye summary labelled fallback hai, dynamic cause ka daava nahi.',
+      : fb ? `${fb.bottleneck.title}. ${fb.primaryCause?.statement || ''} (Labelled fallback — the dynamic diagnosis could not pass the judge, no claim of a dynamic cause.)`
+      : 'The dynamic diagnosis could not pass the judge in this run; this summary is a labelled fallback, no claim of a dynamic cause.',
     resumeLine,
     linkedinLine,
     ...conflicts.map((c) => `Tension: ${c.text}`),
@@ -431,14 +431,14 @@ export async function runJoinedBackend(input = {}, deps = {}) {
     rule: 'Steer emphasis to this cause only. Never cut metrics, skills wall, JD coverage or bullet story (USP up).',
   } : null
   // 2) Resume writer (FULL production prompt) with diagnosis guidance.
-  // JD weave kamzor tha (critic: addedKeywords teamD 0/100): writer ko
-  // sirf keywordAlignment ke hisse milte the, jdLabels nahi — alignment
-  // khaali ho to JD coverage writer tak pahunchta hi nahi tha. Ab
-  // jdLabels claimed/unclaimed mein baant kar poora JD set jata hai:
-  // claimed JD skill = prove karo (wall mein hai), unclaimed JD skill =
-  // missing (sirf asal kaam fit ho to weave, suggested_unverified +
-  // prep-verify; wall mein bina proof nahi). USP: JD coverage up,
-  // jhootha daava nahi.
+  // The JD weave was weak (critic: addedKeywords teamD 0/100): the writer got
+  // only parts of keywordAlignment, not jdLabels — if alignment was
+  // empty, JD coverage never reached the writer at all. Now
+  // jdLabels are split into claimed/unclaimed and the full JD set goes:
+  // claimed JD skill = prove it (it is in the wall), unclaimed JD skill =
+  // missing (weave only if real work fits, suggested_unverified +
+  // prep-verify; not in the wall without proof). USP: JD coverage up,
+  // no false claim.
   const claimedSkills = arr(resumeJson.skills)
     .map((s) => String(s?.name || s || '').trim()).filter(Boolean)
   const claimedLower = new Set(claimedSkills.map((s) => s.toLowerCase()))
@@ -497,8 +497,8 @@ export async function runJoinedBackend(input = {}, deps = {}) {
     }
   }
   // 3) LinkedIn ONE score + synthesis lane joined (headlines/About).
-  //    deps.linkedinGenerateFn = test stand-in seam; production mein
-  //    undefined = llmGateway (OpenRouter-only) asal synthesis call.
+  //    deps.linkedinGenerateFn = test stand-in seam; in production
+  //    undefined = llmGateway (OpenRouter-only) real synthesis call.
   const linkedin = await runJoinedLinkedInLane(
     { linkedinData, targetRole, resumeJson, answers, jdLabels,
       confirmedSkills, activityData: input.linkedinActivityData || null },
@@ -526,25 +526,25 @@ export async function runJoinedBackend(input = {}, deps = {}) {
   const actionPlan = buildActionPlan({ diagnosis, resume, linkedin, answers, keywordAlignment })
   stages.push({ stage: 'action_plan', status: 'SUCCESS', actions: actionPlan.priorityActions.length })
   // 5) Unified synthesis from all prior stages (no parallel orphan).
-  // Suggested metrics EK baar gin-te hain; synthesis + prep dono wahi
-  // list use karte hain (single source, count equality by construction).
+  // Suggested metrics are counted ONCE; synthesis + prep both use the same
+  // list (single source, count equality by construction).
   const suggestedMetrics = collectSuggestedMetrics(resume)
   const synthesis = buildUnifiedSynthesis({ diagnosis, resume, linkedin, actionPlan, answers, suggestedMetrics })
   stages.push({ stage: 'unified_synthesis', status: synthesis.source,
     conflicts: synthesis.conflicts.length })
-  // 6) Prep: wired pipeline sirf clean/draft + prep-verify ke liye;
-  //    prep cards/doc writer suggested metrics (single source) se
-  //    bante hain, wired planner ke apne metrics se NAHI — warna prep
-  //    un numbers ko defend karta jo clean/report resume mein hain hi
-  //    nahi (critic prep FAIL). Candidate download off (locked flow).
+  // 6) Prep: the wired pipeline is only for clean/draft + prep-verify;
+  //    prep cards/doc are built from writer suggested metrics (single source),
+  //    NOT from the wired planner own metrics — otherwise prep would
+  //    defend numbers that are not in the clean/report resume at all
+  //    (critic prep FAIL). Candidate download off (locked flow).
   const wired = runWiredPipeline(JSON.parse(JSON.stringify(resumeJson)),
     { jdLabels, confirmedSkills, answers })
   const suggestedFindings = collectSuggestedFindings(resume)
   // DEFEND gate (27 Dec 2026 IST, audit Point 1): expected =
-  // har suggested metric + har suggested baseline. Pehle
-  // baseline card banta hi nahi tha (collectSuggestedMetrics
-  // sirf addedMetrics gin-ta tha) — gate repair gayab card
-  // jodta hai, chaar slot (basis/defence/swap/verify) pakke.
+  // every suggested metric + every suggested baseline. Earlier
+  // a baseline card was never built (collectSuggestedMetrics
+  // counted only addedMetrics) — gate repair adds the missing card,
+  // four slots (basis/defence/swap/verify) certain.
   const expectedDefendItems = collectExpectedDefendItems({
     bullets: resume.bullets || [],
     prepDocEntries: resume.prepDocEntries || [],
@@ -641,8 +641,8 @@ export async function runJoinedBackend(input = {}, deps = {}) {
     prep.status = 'pending_admin_send_blocked'
     prep.shipGate = shipGate
   }
-  // Bina defence metric ship nahi: gate repair ke baad bhi fail
-  // ho to prep blocked, admin ko wajah dikhegi.
+  // No shipping a metric without a defence: if it still fails after gate repair,
+  // prep is blocked and admin will see the reason.
   if (!defendGateResult.gateAfter.ship) {
     prep.status = 'pending_admin_send_blocked'
     prep.defendGateBlocked = true

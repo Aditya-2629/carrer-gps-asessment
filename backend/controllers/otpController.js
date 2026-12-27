@@ -132,10 +132,10 @@ export const verifyOtp = async (req, res) => {
 
     const sessionToken = generateUserToken(user._id)
 
-    // Teaser lock (27 Dec tod-phod): resend-OTP ke baad verify par pehle
-    // FULL unredacted aiReport mil jata tha — locked teaser bypass.
-    // Report hamesha teaser state ke hisaab se redacted jayega;
-    // settings fail ho to fail-closed (teaser ON maano).
+    // Teaser lock (27 Dec break-test): before, on verify after resend-OTP, the
+    // FULL unredacted aiReport was given — a locked teaser bypass.
+    // The report always goes redacted according to the teaser state;
+    // if settings fail, fail-closed (assume teaser ON).
     const settings = await getGlobalSettings().catch(() => null)
     const teaserModeEnabled = settings ? Boolean(settings.teaserModeEnabled) : true
     const reportUnlocked = Boolean(user.reportUnlocked)

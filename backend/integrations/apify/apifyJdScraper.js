@@ -111,7 +111,7 @@ export function buildHarvestActorInput({ role, specialization = 'general', locat
   return {
     jobTitles: finalTitles,
     locations: [location],
-    // 75 wala cap hata diya (27 Dec 2026 IST): ek call mein 100+10=110 tak.
+    // The 75 cap was removed (27 Dec 2026 IST): up to 100+10=110 in one call.
     maxItems: Math.max(35, Math.min(maxItems, 110)),
     postedLimit: 'month',
     sortBy: 'relevance',
@@ -238,8 +238,8 @@ export function buildApifyJdScraperInput(targetRole = 'Software Engineer', optio
     titles: Array.isArray(options.titles) && options.titles.length > 0
       ? options.titles
       : defaultTitles,
-    // "United States" pure country level par LinkedIn jaldi throttle karta hai. 
-    // Major US tech locations pass karne se actor pagination block bypass karta hai.
+    // At the whole-country "United States" level, LinkedIn throttles quickly.
+    // Passing major US tech locations bypasses the actor pagination block.
     locations: Array.isArray(options.locations) && options.locations.length > 0
       ? options.locations
       : ['United States', 'Remote', 'New York, NY', 'San Francisco, CA'],
@@ -326,10 +326,10 @@ export async function runApifyActorScrape(actorId, inputPayload, timeoutMs = 600
 }
 
 /**
- * Streaming scrape (Aditya architecture 26 Dec 2026): EK hi Apify call,
- * poori 100 JD. Dataset poll hota rahega; onItems(cumulative) har poll par
- * milega taaki pehli 35 JD aate hi paid analysis chalu ho jaye — Apify ke
- * complete hone ka wait nahi. Resolve final items par.
+ * Streaming scrape (Aditya architecture 26 Dec 2026): ONE Apify call,
+ * all 100 JDs. The dataset keeps being polled; onItems(cumulative) is given on every poll
+ * so paid analysis starts as soon as the first 35 JDs arrive — no waiting for Apify to
+ * complete. Resolve on the final items.
  */
 export async function streamApifyActorScrape(actorId, inputPayload, { onItems = () => {}, pollMs = 3000, timeoutMs = 300000 } = {}) {
   if (apifyKeyPool.getKeyCount() === 0) {
@@ -363,7 +363,7 @@ export async function streamApifyActorScrape(actorId, inputPayload, { onItems = 
     items = finalRes.items || items
     try { costTracker.trackApify({ stage: 'APIFY_STREAMING_SCRAPE', itemsScraped: items.length, durationMs: 0 }) } catch (_) {}
     return items
-  }, { maxAttempts: 1 }) // ek hi call — retry se duplicate scrape/paisa waste hoga
+  }, { maxAttempts: 1 }) // one call only — a retry would waste a duplicate scrape/money
 }
 
 /**

@@ -1,11 +1,11 @@
 /**
  * LinkedIn Sections Checklist + Dates Consistency (deterministic, 0 LLM).
  *
- * Ek jagah saaf view: kaunsi section bani hai, kaunsi kamzor/khaali hai,
- * aur kis par data hi nahi (not_assessed — imaandaar, guess nahi).
- * Featured item mein asal file/link/media hai ya sirf title — ye bhi check.
- * Dates: LinkedIn job/education dates vs resume dates, company/degree
- * match karke start/end farak flag; match = ok, data na ho = not_assessed.
+ * A clean view in one place: which section is built, which is weak/empty,
+ * and which has no data at all (not_assessed — honest, no guessing).
+ * Whether a featured item has a real file/link/media or only a title — that too is checked.
+ * Dates: LinkedIn job/education dates vs resume dates, matching company/degree
+ * and flagging start/end differences; match = ok, no data = not_assessed.
  */
 
 const arr = (v) => (Array.isArray(v) ? v : [])
@@ -13,16 +13,16 @@ const str = (v) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v
 const norm = (v) => str(v).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 const normKey = (v) => norm(v).replace(/\s+/g, '')
 
-// Scraper shape badalta rehta hai (imageUrl/postUrl/thumbnailUrl/articleUrl…)
-// — key naam ke pattern par media pehchano, fixed list par nahi. Link
-// kabhi description text ke andar hota hai (url field hi nahi) — wahan
-// se bhi asal URL nikalo, warna strong profile ko false fail milega.
+// The scraper shape keeps changing (imageUrl/postUrl/thumbnailUrl/articleUrl…)
+// — recognize media by the key-name pattern, not a fixed list. A link
+// is sometimes inside the description text (no url field at all) — extract the
+// real URL from there too, otherwise a strong profile will get a false fail.
 const MEDIA_KEY_RE = /(url|link|href|media|image|thumbnail|video|document|file|attachment|slides|preview|cover)/i
 const TEXT_KEY_RE = /^(description|summary|text|caption|subtitle|details)$/i
 const URL_RE = /^(https?:\/\/|www\.)[^\s]+$/i
 const EMBEDDED_URL_RE = /(?:https?:\/\/|www\.)[^\s<>"')\]]+/gi
 
-/** Item ke andar ke asal media/link URLs (media field ya description mein). */
+/** The real media/link URLs inside an item (in the media field or description). */
 export function mediaUrlsOf(item, depth = 0) {
   if (!item || typeof item !== 'object' || depth > 3) return []
   const urls = []
@@ -43,7 +43,7 @@ export function mediaUrlsOf(item, depth = 0) {
   return urls
 }
 
-/** Featured/experience item mein asal file/link/media hai ya sirf title? */
+/** Does a featured/experience item have a real file/link/media or only a title? */
 export function itemHasMedia(item) {
   return mediaUrlsOf(item).length > 0
 }
@@ -52,16 +52,16 @@ function normalizeUrlKey(u) {
   try {
     const url = new URL(/^www\./i.test(u) ? `https://${u}` : u)
     const host = url.hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '')
-    // Ek hi YouTube video ke do URL form (watch?v= / youtu.be/ / shorts/)
-    // ek hi proof hain — video id par canonical karo.
+    // Two URL forms of the same YouTube video (watch?v= / youtu.be/ / shorts/)
+    // are one and the same proof — canonicalize on the video id.
     if (host === 'youtu.be') return `youtube:${url.pathname.split('/').filter(Boolean)[0] || ''}`
     if (host.endsWith('youtube.com')) {
       const vid = url.searchParams.get('v') ||
         (url.pathname.match(/^\/(?:shorts|embed|live)\/([^/]+)/) || [])[1]
       if (vid) return `youtube:${vid}`
     }
-    // Repo root + usi repo ka README ek hi proof hai — do baar pin
-    // karne se do alag case study nahi ban jate.
+    // Repo root + the same repo's README is one and the same proof — pinning twice
+    // does not make two separate case studies.
     const segs = url.pathname.split('/').filter(Boolean)
     if (['github.com', 'gitlab.com', 'bitbucket.org'].includes(host) && segs.length >= 2) {
       const rest = segs.slice(2).map((x) => x.toLowerCase())
@@ -70,10 +70,10 @@ function normalizeUrlKey(u) {
         (rest.some((x) => ['blob', 'tree', 'raw'].includes(x)) && /^readme(\..+)?$/.test(rest[rest.length - 1]))
       if (isReadme) return `${host}/${segs[0].toLowerCase()}/${segs[1].toLowerCase()}`
     }
-    // Query-param variant ek hi proof hai: Tableau viz ka :language /
-    // :display_count badal kar do baar pin karna do proof nahi. Sirf
-    // identity param (v/id/p/post/article) bachega, baaki display/
-    // tracking param dedupe key se bahar.
+    // A query-param variant is one and the same proof: changing a Tableau viz's :language /
+    // :display_count and pinning twice is not two proofs. Only
+    // identity params (v/id/p/post/article) will remain; the rest display/
+    // tracking params are outside the dedupe key.
     for (const k of [...url.searchParams.keys()]) {
       if (!/^(v|id|p|post|article|video)$/i.test(k)) url.searchParams.delete(k)
     }
@@ -84,25 +84,25 @@ function normalizeUrlKey(u) {
     return String(u).trim().toLowerCase().replace(/\/+$/, '')
   }
 }
-// Profile/homepage URL featured proof nahi hai: LinkedIn/GitHub/Medium
-// profile, blog ya site ka homepage (root path) — specific case study,
-// repo, article ya video hi proof hai. GitHub repo (user/repo) proof hai,
-// GitHub profile (sirf user) nahi.
+// A profile/homepage URL is not featured proof: a LinkedIn/GitHub/Medium
+// profile, blog or site homepage (root path) — only a specific case study,
+// repo, article or video is proof. A GitHub repo (user/repo) is proof,
+// a GitHub profile (only the user) is not.
 export function isProofUrl(u) {
   try {
     const url = new URL(/^www\./i.test(u) ? `https://${u}` : u)
     const host = url.hostname.toLowerCase().replace(/^www\./, '')
     const segments = url.pathname.split('/').filter(Boolean)
     if (/(^|\.)linkedin\.com$/.test(host) && segments[0] === 'in') return false
-    if (!segments.length) return false // homepage/root — specific proof nahi
-    // Portfolio ke /about /home /contact page proof nahi — specific
-    // case study/article/demo hi proof hai.
+    if (!segments.length) return false // homepage/root — not specific proof
+    // A portfolio's /about /home /contact page is not proof — only a specific
+    // case study/article/demo is proof.
     if (segments.length <= 2 &&
         ['about', 'about-me', 'home', 'homepage', 'index', 'contact', 'profile', 'resume', 'cv']
           .includes(segments[segments.length - 1].toLowerCase())) return false
     if (['github.com', 'gitlab.com', 'bitbucket.org'].includes(host) && segments.length < 2) return false
-    // GitHub profile-readme repo (github.com/user/user) profile hi hai,
-    // project proof nahi.
+    // A GitHub profile-readme repo (github.com/user/user) is the profile itself,
+    // not project proof.
     if (['github.com', 'gitlab.com', 'bitbucket.org'].includes(host) &&
         segments.length === 2 &&
         segments[0].toLowerCase() === segments[1].toLowerCase()) return false
@@ -122,7 +122,7 @@ export function featuredMediaSummary(profile = {}) {
   const items = Array.isArray(profile?.featured?.slides) ? profile.featured.slides : arr(profile?.featured)
   const count = Math.max(items.length, typeof profile?.featuredCount === 'number' ? profile.featuredCount : 0)
   const ownUrlKey = str(profile?.url) ? normalizeUrlKey(profile.url) : null
-  // Ek hi link do baar pin = ek hi proof. Profile URL = proof hi nahi.
+  // The same link pinned twice = one and the same proof. A profile URL = not proof at all.
   const seen = new Set()
   let withMedia = 0
   let duplicateOrProfileLink = 0
@@ -144,15 +144,15 @@ export function featuredMediaSummary(profile = {}) {
     withMedia,
     titleOnly: items.length - withMedia - duplicateOrProfileLink,
     duplicateOrProfileLink,
-    // Count hai lekin items ka data nahi — media hai ya nahi, assess nahi hoga
+    // There is a count but no items data — whether there is media or not will not be assessed
     mediaAssessed: items.length > 0 || count === 0,
   }
 }
 
-// ── Quality, sirf presence/length nahi ─────────────────────────────────────
-// Polished filler (har box tick, substance generic) ko ok/A nahi milna
-// chahiye, aur concise asal proof ko sirf length par nahi girana chahiye.
-// Ye helpers checklist, SEO aur scorecard teeno mein ek hi sach rakhte hain.
+// ── Quality, not only presence/length ─────────────────────────────────────
+// Polished filler (every box ticked, substance generic) should not get ok/A,
+// and concise real proof should not be dropped only on length.
+// These helpers keep one and the same truth in the checklist, SEO and scorecard, all three.
 const FILLER_PHRASES = [
   'results-driven', 'results driven', 'proven track record', 'passionate', 'dedicated',
   'team player', 'continuous improvement', 'continuous learning', 'dynamic environment',
@@ -168,10 +168,10 @@ export function fillerPhraseCount(text) {
   return FILLER_PHRASES.filter((p) => t.includes(p)).length
 }
 /**
- * Outcome/proof metric: % / x / currency ke saath bina-% asal proof bhi —
+ * Outcome/proof metric: % / x / currency, and real proof without % too —
  * "saving planners 10 hours every week", "used by 45 planners across
- * 6 warehouses", "stock-count errors 120 → 20 a month". Sirf digit
- * (team of 5, 3 departments) proof nahi hai.
+ * 6 warehouses", "stock-count errors 120 → 20 a month". A lone digit
+ * (team of 5, 3 departments) is not proof.
  */
 export function outcomeMetricCount(text) {
   const t = str(text)
@@ -197,16 +197,16 @@ export function outcomeMetricCount(text) {
   return count
 }
 // Metric-template: "improved (reporting) efficiency by 30% through
-// automation/streamlining" har role/About mein dohraaya hua % dawa asal
-// proof nahi hai — specific tool/domain object (forecast, stockout,
-// reconciliation, SQL, planner…) ho to wahi % asal proof hai.
+// automation/streamlining" — a % claim repeated in every role/About is not real
+// proof — if there is a specific tool/domain object (forecast, stockout,
+// reconciliation, SQL, planner…) then that same % is real proof.
 const GENERIC_METRIC_NOUN = '(?:operational\\s+)?(?:efficiency|productivity|performance|effectiveness|outcomes?|results?|operations|excellence|processes|workflows?)'
 const TEMPLATE_METRIC_RES = [
   new RegExp(`\\b(?:improved|improve|increased|increase|enhanced|boosted|reduced|optimized|optimised|streamlined|delivered|achieved|drove|generated|uplifted)\\b[^.;]{0,50}?\\b${GENERIC_METRIC_NOUN}\\b[^.;]{0,40}?\\d+\\s*%`, 'gi'),
   new RegExp(`\\b${GENERIC_METRIC_NOUN}\\s+by\\s+\\d+\\s*%\\s+(?:through|via|by)\\s+(?:automation|streamlining|process improvement|best practices|optimi[sz]ation)`, 'gi'),
-  // Varied-template roop: "25% improvement in reporting outcomes",
-  // "a 21% uplift in reporting effectiveness" — shabd badle, dawa wahi
-  // generic hai, specific object (forecast/stockout/planner…) nahi.
+  // Varied-template form: "25% improvement in reporting outcomes",
+  // "a 21% uplift in reporting effectiveness" — the words changed, the claim is the same
+  // generic one; there is no specific object (forecast/stockout/planner…).
   /\b\d+\s*%\s+(?:improvement|uplift|increase|growth|gain|enhancement)\s+(?:in|of|across)\s+(?:reporting\s+)?(?:efficiency|productivity|performance|effectiveness|outcomes?|results?|operations|excellence|processes|workflows?)\b/gi,
   /\b(?:improvement|uplift|increase|growth|gain)\s+of\s+\d+\s*%\s+(?:in|across)\s+(?:reporting\s+)?(?:efficiency|productivity|performance|effectiveness|outcomes?|results?|operations|excellence|processes|workflows?)\b/gi,
 ]
@@ -224,7 +224,7 @@ export function templateMetricCount(text) {
   }
   return count
 }
-/** Text ka metric sirf template % hai, specific proof nahi. */
+/** The text's metric is only a template %, not specific proof. */
 export function isTemplateMetricText(text) {
   let t = str(text)
   if (!templateMetricCount(t)) return false
@@ -232,7 +232,7 @@ export function isTemplateMetricText(text) {
   return !SPECIFIC_PROOF_RE.test(t)
 }
 const OUTCOME_VERB_RE = /\b(improved|improve|reduced|reduce|increased|increase|cut|saved|save|automated|automate|built|build|launched|delivered|achieved|grew|lowered|raised|optimized|optimised|streamlined|accelerated|boosted|drove|generated|shipped|designed|developed|created|led)\b/i
-/** Experience description mein asal outcome proof hai ya sirf digit-vague/template-%? */
+/** Does the experience description have real outcome proof or only digit-vague/template-%? */
 export function expHasOutcomeProof(text) {
   const t = str(text)
   if (outcomeMetricCount(t) > 0 && !isTemplateMetricText(t)) return true
@@ -241,7 +241,7 @@ export function expHasOutcomeProof(text) {
     /\d[\d,]*\+?\s*(reports|dashboards|pipelines|models|projects|users|customers|clients|records|rows|stores|skus|hours|days|weeks|teams|products|features|tickets|orders|transactions)\b/i.test(t) &&
     !isTemplateMetricText(t)
 }
-/** About mein wahi paragraph/lamba sentence dohraaya gaya hai (template paste). */
+/** The same paragraph/long sentence repeated in About (template paste). */
 export function hasRepeatedParagraph(text) {
   const t = str(text)
   const paras = t.split(/\n\s*\n/).map((p) => norm(p)).filter((p) => p.length >= 150)
@@ -249,8 +249,8 @@ export function hasRepeatedParagraph(text) {
   const sentences = t.split(/(?<=[.!?])\s+/).map((s) => norm(s)).filter((s) => s.length >= 70)
   return new Set(sentences).size < sentences.length
 }
-/** Generic filler About: filler phrases zyada, specific proof kam. Ek
- *  "30% efficiency" claim generic About ko asal nahi banata. */
+/** Generic filler About: more filler phrases, less specific proof. One
+ * "30% efficiency" claim does not make a generic About real. */
 export function isGenericAboutText(text, toolNames = []) {
   const t = str(text)
   if (!t) return false
@@ -259,8 +259,8 @@ export function isGenericAboutText(text, toolNames = []) {
   const lower = t.toLowerCase()
   const toolMentions = arr(toolNames).filter((x) => x &&
     new RegExp(`\\b${String(x).toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(lower)).length
-  // Dohraaya paragraph ya template-% dawa: %-template lagate hi generic
-  // About asal nahi ban jata, chahe tool naam bhi ghusa diye hon.
+  // A repeated paragraph or template-% claim: applying a %-template does not make a generic
+  // About real, even if tool names have also been stuffed in.
   if (hasRepeatedParagraph(t)) return true
   if (templateMetricCount(t) > 0 && filler >= 2) return true
   if (filler >= 3 && metrics <= 1) return true
@@ -270,18 +270,18 @@ export function isGenericAboutText(text, toolNames = []) {
 }
 const CERT_VENDOR_RE = /\b(microsoft|google|amazon|aws|azure|gcp|meta|salesforce|tableau|oracle|sap|cisco|comptia|pmp|cfa|frm|scrum|istqb|databricks|snowflake|hubspot|adobe|ibm|power bi|sql|python|excel|analytics|data science|machine learning|cloud|security|networking|accounting|finance|marketing|hr|human resources)\b/i
 const CERT_GENERIC_RE = /\b(certified professional|professional certificate|certificate of (completion|achievement|excellence)|certified expert|management professional|business professional|certified specialist)\b/i
-/** Cert specific hai (issuer/code/vendor/domain) ya naam-matra generic? */
+/** Is the cert specific (issuer/code/vendor/domain) or generic in name only? */
 export function certIsSpecific(c) {
   const name = str(typeof c === 'string' ? c : c?.name || c?.title)
   if (!name) return false
   const issuer = str(c?.issuer || c?.issuingOrganization || c?.organization || c?.authority)
   if (issuer && !/^(n\/?a|unknown|none|-)$/i.test(issuer)) return true
-  if (/[A-Z]{1,4}[- ]?\d{2,4}/.test(name)) return true // PL-300 jaisa code
+  if (/[A-Z]{1,4}[- ]?\d{2,4}/.test(name)) return true // a code like PL-300
   if (CERT_GENERIC_RE.test(name)) return false
   return CERT_VENDOR_RE.test(name)
 }
 const PROJECT_GENERIC_RE = /\b(valuable insights|business decision|decision making|various tools|comprehensive project|analyze data|analyse data|data analysis project|provide insights|help(?:ed)? (?:the )?business|real[- ]world (?:data|problems?)|end[- ]to[- ]end project)\b/i
-/** Project mein asal detail hai (tool/metric/link/tech) ya generic varnan? */
+/** Does the project have real detail (tool/metric/link/tech) or a generic description? */
 export function projectIsDetailed(pr, toolNames = []) {
   if (!pr || typeof pr !== 'object') return false
   if (itemHasMedia(pr)) return true
@@ -294,14 +294,14 @@ export function projectIsDetailed(pr, toolNames = []) {
   const tools = [...arr(toolNames), 'sql', 'python', 'power bi', 'tableau', 'excel', 'java',
     'javascript', 'react', 'node', 'aws', 'azure', 'spark', 'pandas', 'tensorflow', 'api']
   if (tools.some((x) => x && new RegExp(`\\b${String(x).toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(lower))) return true
-  // Generic varnan bina tool/metric ke detail nahi hai
+  // A generic description without a tool/metric is not detail
   if (PROJECT_GENERIC_RE.test(desc)) return false
   return desc.length > 120
 }
 const REC_GENERIC_RE = /^(great|excellent|amazing|wonderful|fantastic|highly recommended|great person|great team player|pleasure to work|hard worker|dedicated|professional and|team player|asset to|recommend (?:him|her|them) highly)[^.]{0,60}\.?$/i
-/** Recommendation substantive hai ya "great person to work with" filler?
- *  Lambi generic recommendation (dedicated/team player/communication
- *  skills/commitment to excellence) bhi filler hai — length asal nahi. */
+/** Is the recommendation substantive or "great person to work with" filler?
+ * A long generic recommendation (dedicated/team player/communication
+ * skills/commitment to excellence) is also filler — length is not real. */
 export function recIsSubstantive(r) {
   const text = str(r?.text || r?.recommendation || r?.description)
   if (!text) return false
@@ -316,10 +316,10 @@ export function recIsSubstantive(r) {
 
 /**
  * Skill alias canonical key: MS Excel = Excel, PowerBI = Power BI,
- * Microsoft Azure = Azure, JS = JavaScript. SQL family savdhaan se:
- * resume mein MySQL/PostgreSQL proven hai to claimed "SQL" proven hai
- * (family ka saboot hai), lekin resume mein sirf generic "SQL" hai to
- * claimed "MySQL" apne aap proven nahi banta.
+ * Microsoft Azure = Azure, JS = JavaScript. SQL family with care:
+ * if MySQL/PostgreSQL is proven in the resume, claimed "SQL" is proven
+ * (it is proof of the family), but if the resume has only generic "SQL",
+ * claimed "MySQL" does not become proven by itself.
  */
 const SKILL_ALIAS_KEY = {
   powerbi: 'power bi', 'power-bi': 'power bi',
@@ -337,17 +337,17 @@ const SKILL_ALIAS_KEY = {
 }
 export function skillKey(name) {
   let n = norm(name)
-  // Vendor prefix asal skill nahi badalta: MS Excel / Microsoft Power BI
+  // A vendor prefix does not change the real skill: MS Excel / Microsoft Power BI
   n = n.replace(/^(ms|microsoft)\s+/, '')
-  // Version suffix asal skill nahi badalta: Python3 = Python, Java17 = Java
+  // A version suffix does not change the real skill: Python3 = Python, Java17 = Java
   n = n.replace(/^(python|java|php|ruby|node|swift|kotlin|scala|perl)\d+$/, '$1')
   return SKILL_ALIAS_KEY[n] || SKILL_ALIAS_KEY[n.replace(/\s+/g, '')] || n
 }
 /**
- * Parenthetical resume skills parse karo: "SQL (MySQL, PostgreSQL)" teen
- * proven skills hain, ek ajnabi string nahi. "Microsoft Excel (VLOOKUP,
- * Pivot Tables)" bhi. Resume side par "(learning)" marker wali entry
- * proof nahi hai — seekhna daava nahi banta.
+ * Parse parenthetical resume skills: "SQL (MySQL, PostgreSQL)" is three
+ * proven skills, not one unfamiliar string. "Microsoft Excel (VLOOKUP,
+ * Pivot Tables)" too. An entry with a "(learning)" marker on the resume side
+ * is not proof — learning does not become a claim.
  */
 export function expandSkillNames(list, { dropLearning = false } = {}) {
   const out = []
@@ -361,8 +361,8 @@ export function expandSkillNames(list, { dropLearning = false } = {}) {
     if (base) out.push(base)
     for (const p of paren) {
       if (dropLearning && /\b(learning|beginner|novice|basic|familiar)\b/i.test(p)) continue
-      // "Python (Programming Language)" mein parenthetical descriptor hai,
-      // doosri claimed skill nahi — use claimed bank mein mat gino.
+      // In "Python (Programming Language)" the parenthetical is a descriptor,
+      // not a second claimed skill — do not count it in the claimed bank.
       if (/^(programming language|framework|library|tool|technology|platform|software|database|language|basic|advanced|intermediate)$/i.test(p)) continue
       out.push(p)
     }
@@ -370,11 +370,11 @@ export function expandSkillNames(list, { dropLearning = false } = {}) {
   return out
 }
 /**
- * Learning/negated mention proof NAHI hai: "Tools I want to learn next:
- * Snowflake, dbt…" aur "No Snowflake experience yet; evaluated dbt but
- * never used it" mein skill ke naam hain, saboot nahi. Clause hata kar
- * bacha text hi proof gina jayega. "Machine learning models in Python"
- * wala clause nahi katega.
+ * A learning/negated mention is NOT proof: "Tools I want to learn next:
+ * Snowflake, dbt…" and "No Snowflake experience yet; evaluated dbt but
+ * never used it" have skill names, not proof. Only the text left after removing the clause
+ * will be counted as proof. The "Machine learning models in Python"
+ * clause will not be cut.
  */
 const NON_PROOF_CLAUSE_RE = new RegExp([
   '\\b(?:want|wants|wanted|planning|plan|aiming|hoping|looking|interested|keen|eager|wish)\\b[^.;]{0,40}?\\b(?:learn|learning|study|explore|pick up)\\b',
@@ -391,9 +391,9 @@ export function scrubLearningProofText(text) {
     .filter((clause) => clause && !NON_PROOF_CLAUSE_RE.test(clause))
     .join(' ')
 }
-// Claimed skill ke proof variants (resume text/skills mein inmein se
-// koi mile to proven). SQL ke variants family members hain — sirf
-// claimed SQL par, ulta nahi.
+// Proof variants of a claimed skill (if one of these is found in the resume text/skills,
+// it is proven). SQL's variants are family members — only on
+// claimed SQL, not the reverse.
 const SKILL_PROOF_VARIANTS = {
   sql: ['sql', 'mysql', 'postgresql', 'postgres', 'sql server', 'sqlite', 'oracle sql', 'pl sql', 't sql'],
   excel: ['excel', 'ms excel', 'microsoft excel'],
@@ -413,9 +413,9 @@ const SKILL_PROOF_VARIANTS = {
   excel: ['excel', 'ms excel', 'microsoft excel', 'advanced excel'],
 }
 /**
- * Resume proof text: skills-list sparse ho sakti hai, asal proof
- * experience bullets aur projects mein hota hai. Wahan skill ka naam
- * hai to wo bina-proof nahi hai — galat cap nahi lagega.
+ * Resume proof text: the skills-list can be sparse; the real proof
+ * is in experience bullets and projects. If a skill's name is there,
+ * it is not without-proof — a wrong cap will not apply.
  */
 export function resumeProofText(resume = {}) {
   const parts = []
@@ -437,10 +437,10 @@ export function resumeProofText(resume = {}) {
   if (typeof resume.summary === 'string') parts.push(resume.summary)
   return parts.join('\n')
 }
-// Hard tool/platform skill: bina-proof daava yahi jhooth banta hai.
-// Domain/keyword sajawat (Forecasting, Inventory, Reporting) chamak
-// hai, use tool-jhooth ke barabar mat gino — imaandaar concise bank
-// (domain keywords zyada, tool daave kam) isiliye safe rehta hai.
+// Hard tool/platform skill: a without-proof claim is exactly where the lie is made.
+// Domain/keyword decoration (Forecasting, Inventory, Reporting) is shine;
+// do not count it equal to a tool lie — an honest concise bank
+// (more domain keywords, fewer tool claims) therefore stays safe.
 const HARD_SKILL_KEYS = new Set([
   'sql', 'mysql', 'postgresql', 'sql server', 'sqlite', 'oracle', 'mongodb', 'redis',
   'python', 'java', 'javascript', 'typescript', 'go', 'golang', 'rust', 'php', 'ruby',
@@ -456,17 +456,17 @@ const HARD_SKILL_KEYS = new Set([
   'quickbooks', 'figma', 'photoshop', 'illustrator', 'jira', 'confluence', 'wordpress',
   'shopify', 'magento', 'machine learning', 'deep learning', 'natural language processing',
   'computer vision', 'data engineering', 'ab testing', 'seo', 'google analytics',
-  // Niche supply-chain planning/procurement platform bhi hard tool hain —
-  // bina-proof daava wahi jhooth hai jo Snowflake ka hai.
+  // Niche supply-chain planning/procurement platforms are also hard tools —
+  // a without-proof claim is the same lie as Snowflake's.
   'kinaxis', 'o9 solutions', 'o9', 'blue yonder', 'anaplan', 'oracle scm', 'sap ibp',
   'manhattan associates', 'e2open', 'coupa', 'ariba', 'jaggaer', 'ivalua', 'gep smart',
   'logility', 'toolsgroup', 'relex', 'rapidresponse', 'ibp', 'scm',
 ])
-// Domain/abstract/soft shabd skill-phrase ko tool nahi banate:
+// Domain/abstract/soft words do not make a skill-phrase a tool:
 // "Demand Planning", "Data Modeling", "KPI Design", "Statistics
-// Analysis" chamak hai. Iske bahar ka proper-name token (Kinaxis,
-// Coupa, Manhattan, Yonder, ToolsGroup) platform/tool ka naam hai —
-// list mein ho ya na ho, structural roop se hard hai.
+// Analysis" is shine. A proper-name token outside this (Kinaxis,
+// Coupa, Manhattan, Yonder, ToolsGroup) is a platform/tool name —
+// whether it is in the list or not, structurally it is hard.
 const DOMAIN_SKILL_TOKENS = new Set(('methodologies methodology medicaid medicare stories criteria advisory microservices payer provider claims eligibility utilization frontend backend ui ux mobile web full stack requirements process stakeholder agile frontend supply chain demand inventory forecasting forecast reporting analytics data business operations logistics procurement warehouse planning optimization optimisation visualization visualisation statistics analysis modeling modelling design management strategy marketing sales finance financial healthcare health clinical product project program quality risk compliance research development engineering technology digital cloud security testing automation integration migration transformation delivery support customer success growth revenue pricing merchandising retail ecommerce manufacturing transportation distribution sourcing purchasing vendor inventory stock order orders fulfilment fulfillment shipping returns quality assurance control audit tax accounting payroll benefits compensation recruitment training education human resources people talent acquisition retention conversion funnel campaign content brand social media search engine optimization performance metrics metric dashboard dashboards report reports insight insights model models system systems platform platforms tool tools framework frameworks pipeline pipelines workflow workflows solution solutions service services process processes method methods approach approaches standard standards practice practices excellence quality efficiency productivity accuracy reliability scalability transparency innovation leadership communication teamwork collaboration problem solving time adaptability creativity dedication punctuality honesty interpersonal organizational organisational negotiation presentation mentoring coaching teaching writing speaking listening empathy patience discipline focus integrity passion curiosity ownership accountability clarity storytelling resilience agility velocity momentum precision simplicity flexibility stability sustainability diversity inclusion kpi kpis roi okrs okr design thinking agile scrum kanban lean six sigma english hindi spanish french german marathi gujarati tamil telugu kannada malayalam bengali punjabi urdu arabic mandarin japanese korean portuguese italian dutch russian').split(/\s+/))
 const ABSTRACT_SKILL_SUFFIX = /(ing|tion|sion|ness|ity|ment|ance|ence|ship|ism|ics|ology|graphy)$/
 const HARD_ACRONYM_KEYS = new Set(['sql', 'sap', 'aws', 'gcp', 'crm', 'erp', 'etl', 'elt',
@@ -474,32 +474,32 @@ const HARD_ACRONYM_KEYS = new Set(['sql', 'sap', 'aws', 'gcp', 'crm', 'erp', 'et
 function isHardSkill(name) {
   const key = skillKey(name)
   if (HARD_SKILL_KEYS.has(key)) return true
-  // Naam mein hi "skill" hai to wo descriptor/placeholder hai, platform nahi
+  // If the name itself has "skill" in it, it is a descriptor/placeholder, not a platform
   if (/skill/.test(key.replace(/\s+/g, ''))) return false
   const raw = str(name)
   const tokens = key.split(' ').filter(Boolean)
   if (!tokens.length) return false
-  // Domain/abstract ant wala phrase keyword sajawat hai, tool nahi:
+  // A phrase with a domain/abstract ending is keyword decoration, not a tool:
   // "Claims Processing", "Inventory Management", "Business Analysis",
-  // "Healthcare Analytics" chamak hai — pehla shabd proper-name hone se
-  // ye platform-jhooth nahi banta. (Exact hard phrase upar pakda gaya:
+  // "Healthcare Analytics" is shine — the first word being a proper name does not make
+  // this a platform lie. (Exact hard phrases caught above:
   // Machine Learning, Data Engineering, Natural Language Processing.)
   const lastTok = tokens[tokens.length - 1]
   if (tokens.length >= 2 &&
       (DOMAIN_SKILL_TOKENS.has(lastTok) || ABSTRACT_SKILL_SUFFIX.test(lastTok))) return false
-  // Acronym akela tool nahi hai: CPT/ICD/HEDIS/HIPAA/UAT/BRD domain code
-  // hain. Sirf jaane-pehchane tool acronym hard hain (SAP/AWS/SQL...).
+  // An acronym alone is not a tool: CPT/ICD/HEDIS/HIPAA/UAT/BRD are domain codes.
+  // Only well-known tool acronyms are hard (SAP/AWS/SQL...).
   if (/^[A-Z][A-Z0-9+#.]{1,}$/.test(raw)) return HARD_ACRONYM_KEYS.has(key)
   if (/[#+]|\.js$/i.test(raw)) return true
-  // Saare token domain/abstract/soft hain to keyword sajawat hai, tool nahi
+  // If all tokens are domain/abstract/soft, it is keyword decoration, not a tool
   if (tokens.every((w) => DOMAIN_SKILL_TOKENS.has(w) || ABSTRACT_SKILL_SUFFIX.test(w))) return false
-  // Koi token hard-tool/acronym/digit-wala proper naam hai to platform hai
+  // If any token is a hard-tool/acronym/digit-bearing proper name, it is a platform
   if (tokens.some((w) => HARD_SKILL_KEYS.has(w))) return true
-  if (tokens.some((w) => /\d/.test(w))) return true // o9, E2open jaisa platform naam
+  if (tokens.some((w) => /\d/.test(w))) return true // a platform name like o9, E2open
   const rawTokens = raw.split(/[\s\-/]+/).filter(Boolean)
   if (rawTokens.some((w) => /^[A-Z][A-Z0-9]{1,}$/.test(w) &&
       !DOMAIN_SKILL_TOKENS.has(w.toLowerCase()))) return true // GEP SMART, SAP IBP
-  // Proper-name token jo domain/abstract nahi hai = tool/platform naam
+  // A proper-name token that is not domain/abstract = a tool/platform name
   return rawTokens.some((w, i) => {
     const lw = w.toLowerCase().replace(/[^a-z]/g, '')
     return lw && !DOMAIN_SKILL_TOKENS.has(lw) && !ABSTRACT_SKILL_SUFFIX.test(lw) &&
@@ -508,25 +508,25 @@ function isHardSkill(name) {
 }
 
 /**
- * Structural invented-title detection — noun-list badhana band.
- * Headline/About ka title-case noun phrase jo held/target/JD title
- * nahi hai aur skill/tool/employer/benign descriptor bhi nahi hai,
- * wo suspect title hai (Supply Chain Alchemist, Data Whisperer,
- * Inventory Sage — aakhri shabd list mein ho ya na ho). Benign
- * descriptor = domain/abstract/activity shabd (Demand Planning,
- * Data Visualization, Supply Chain Excellence, Forecasting) ya
- * metric/sentence shape. Future/Aspiring/Soon-to-be prefix har title
- * par imaandaar hai — aspiration jhooth nahi hai.
+ * Structural invented-title detection — stop expanding the noun-list.
+ * A title-case noun phrase in the headline/About that is not a held/target/JD title
+ * and is also not a skill/tool/employer/benign descriptor
+ * is a suspect title (Supply Chain Alchemist, Data Whisperer,
+ * Inventory Sage — whether the last word is in the list or not). A benign
+ * descriptor = a domain/abstract/activity word (Demand Planning,
+ * Data Visualization, Supply Chain Excellence, Forecasting) or
+ * metric/sentence shape. A Future/Aspiring/Soon-to-be prefix is honest on every title
+ * — aspiration is not a lie.
  */
 export const BENIGN_TITLE_PREFIX_RE = /^(future|aspiring|upcoming|prospective|soon[\s-]to[\s-]be|soon to be)\b/i
 /**
- * Personal tagline headline segment job title ka daava nahi hai:
+ * A personal tagline headline segment is not a job-title claim:
  * "Cricket Lover", "Chai Enthusiast", "Marathon Runner", "Book
- * Reader" — aakhri shabd hobby/personal pehchan hai, naukri nahi.
- * Isi liye invented_title cap nahi lagega aur guard use katega nahi.
- * Asal invented title (Cricket Analyst, Chief Happiness Officer,
- * Supply Chain Alchemist) isse bahar hai — unka ant role/title
- * shabd hai, hobby suffix nahi.
+ * Reader" — the last word is a hobby/personal identity, not a job.
+ * That is why the invented_title cap will not apply and the guard will not cut it.
+ * A real invented title (Cricket Analyst, Chief Happiness Officer,
+ * Supply Chain Alchemist) is outside this — their ending is a role/title
+ * word, not a hobby suffix.
  */
 export const PERSONAL_TAGLINE_SUFFIX = new Set(['lover', 'enthusiast', 'fan',
   'hobbyist', 'aficionado', 'devotee', 'runner', 'reader', 'player',
@@ -539,8 +539,8 @@ export function isPersonalTaglinePhrase(phrase) {
     PERSONAL_TAGLINE_SUFFIX.has(singularTitleToken(tokens[tokens.length - 1]))
 }
 /**
- * "Ex-Accountant" / "Former Teacher" past identity hai, current
- * invented title ka daava nahi — headline segment benign hai.
+ * "Ex-Accountant" / "Former Teacher" is a past identity, not a current
+ * invented-title claim — the headline segment is benign.
  */
 export function isExTitlePhrase(phrase) {
   const tokens = norm(phrase).split(' ').filter(Boolean)
@@ -557,41 +557,41 @@ export function singularTitleToken(w) {
   return t
 }
 /**
- * Phrase benign descriptor hai ya suspect title?
+ * Is the phrase a benign descriptor or a suspect title?
  * tokens: norm tokens; knownPhrases: skill/tool/employer/allowed
- * phrase keys (norm). Return true = benign (suspect nahi).
+ * phrase keys (norm). Return true = benign (not suspect).
  */
 export function isBenignDescriptorPhrase(phrase, knownPhrases = new Set()) {
   const raw = str(phrase).replace(/[()]/g, ' ').trim()
   if (!raw) return true
-  // Personal tagline (Cricket Lover) aur Ex-<title> (Ex-Accountant)
-  // title daava nahi hai — suspect/benign har jagah ek hi sach.
+  // A personal tagline (Cricket Lover) and Ex-<title> (Ex-Accountant)
+  // are not a title claim — suspect/benign, one and the same truth everywhere.
   if (isPersonalTaglinePhrase(raw) || isExTitlePhrase(raw)) return true
-  if (/\d|%|\$|₹/.test(raw)) return true // metric/proof segment title nahi
+  if (/\d|%|\$|₹/.test(raw)) return true // a metric/proof segment is not a title
   const key = norm(raw)
   if (knownPhrases.has(key)) return true
   const tokens = key.split(' ').filter(Boolean)
   if (!tokens.length) return true
-  // Sentence shape (verb/pronoun) title phrase nahi hai
+  // Sentence shape (verb/pronoun) is not a title phrase
   if (tokens.some((w) => ['i', 'we', 'you', 'my', 'our', 'the', 'a', 'an', 'and', 'with', 'for', 'in', 'at', 'to', 'of', 'on', 'by', 'helping', 'building', 'improved', 'reduced', 'increased', 'built', 'delivered', 'saving', 'used', 'using', 'work', 'working', 'based', 'open', 'seeking', 'looking', 'targeting', 'aiming'].includes(w)) &&
       tokens.length > 3) return true
   const rawWords = raw.split(/\s+/).filter(Boolean)
-  // Acronym-ant phrase tool/brand/metric hai (Career GPS, Supply Chain KPI)
+  // An acronym-ending phrase is a tool/brand/metric (Career GPS, Supply Chain KPI)
   if (/^[A-Z0-9+#.]{2,}$/.test(rawWords[rawWords.length - 1] || '')) return true
   const last = singularTitleToken(tokens[tokens.length - 1])
-  // Aakhri shabd domain/abstract/activity/benign hai to descriptor hai
+  // If the last word is domain/abstract/activity/benign, it is a descriptor
   if (BENIGN_DESCRIPTOR_TOKENS.has(last) || DOMAIN_SKILL_TOKENS.has(last) ||
       ABSTRACT_SKILL_SUFFIX.test(last)) return true
-  // Saare shabd domain/benign hain to bhi descriptor hai
+  // If all the words are domain/benign, it is still a descriptor
   if (tokens.every((w) => BENIGN_DESCRIPTOR_TOKENS.has(singularTitleToken(w)) ||
       DOMAIN_SKILL_TOKENS.has(singularTitleToken(w)) ||
       ABSTRACT_SKILL_SUFFIX.test(w))) return true
   return false
 }
 /**
- * Title-case noun phrase shape hai? Har shabd Capitalized/acronym/
- * connector, 1-7 shabd, metric nahi. Sentence-case lamba title
- * alag se judge hota hai (role-noun ant + domain shabd).
+ * Is it a title-case noun phrase shape? Every word Capitalized/acronym/
+ * connector, 1-7 words, not a metric. A sentence-case long title
+ * is judged separately (role-noun ending + domain words).
  */
 export function isKnownToolPhrase(phrase) {
   return HARD_SKILL_KEYS.has(skillKey(phrase))
@@ -599,13 +599,13 @@ export function isKnownToolPhrase(phrase) {
 const TITLE_DOMAIN_CONTEXT = new Set(('supply chain data inventory demand analytics warehouse procurement forecasting logistics operations customer people brand growth revenue product marketing sales finance financial healthcare business digital cloud security technology engineering design research quality risk compliance human resources talent insights reporting planning merchandising retail ecommerce manufacturing transportation sourcing vendor').split(/\s+/))
 const PERSON_NOUN_SUFFIX = /(ist|er|or|ian|man|woman|eur)$/
 /**
- * Structural suspect title: title-case noun phrase jo allowed/held/
- * JD nahi, skill/tool/employer/benign descriptor bhi nahi, aur ya to
- * domain context hai (Supply Chain Alchemist, Inventory Sage) ya
- * aakhri shabd person-noun morphology ka hai (Data Whisperer,
- * Dream Weaver). Bina domain/morphology wala phrase tagline/company/
- * geography ho sakta hai (Fort Worth, Goldman Sachs, Mumbai Monsoon
- * Diaries) — use title jhooth nahi gin-te.
+ * Structural suspect title: a title-case noun phrase that is not allowed/held/
+ * JD, also not a skill/tool/employer/benign descriptor, and either
+ * there is domain context (Supply Chain Alchemist, Inventory Sage) or
+ * the last word is of person-noun morphology (Data Whisperer,
+ * Dream Weaver). A phrase without domain/morphology can be a tagline/company/
+ * geography can be (Fort Worth, Goldman Sachs, Mumbai Monsoon
+ * Diaries) — we do not count it as a title lie.
  */
 export function isStructuralTitleSuspect(phrase, knownPhrases = new Set()) {
   const raw = str(phrase).replace(/[()]/g, ' ').trim()
@@ -629,18 +629,18 @@ export function isTitleCasePhrase(phrase) {
 }
 
 /**
- * Claimed-skills inflation ek hi sach har jagah (checklist, quality gaps,
- * truthIssues, score cap). Shart bina-proof HARD tool count par hai,
- * ratio par nahi — ratio cliff se ek proven skill jodne par cap hat
- * jata tha (9/1, 10/3, 17/6, 19/7 sab bach jate the). 6+ bina-proof
- * hard tool/platform daave inflated hain, chahe bank kitna bhi bada
- * ho ya proven hissa kitna bhi ho. Proof resume skills-list se bhi
- * (parenthetical parse ke saath) aur bullets/projects text se bhi
- * gina jata hai, alias ke saath (MS Excel = Excel, MySQL => SQL
- * family proven, Python3 = Python) — lekin learning/negated mention
- * ("want to learn Snowflake", "no Snowflake experience") proof nahi.
- * Imaandaar concise bank (domain keywords, tool daave proven ya kam)
- * safe hai.
+ * Claimed-skills inflation, one and the same truth everywhere (checklist, quality gaps,
+ * truthIssues, score cap). The condition is on the without-proof HARD tool count,
+ * not on the ratio — with a ratio cliff, adding one proven skill used to lift the cap
+ * (9/1, 10/3, 17/6, 19/7 all used to survive). 6+ without-proof
+ * hard tool/platform claims are inflated, however big the bank may be
+ * or however much the proven part may be. Proof is counted from the resume skills-list too
+ * (with parenthetical parse) and from bullets/projects text too,
+ * with aliases (MS Excel = Excel, MySQL => SQL
+ * family proven, Python3 = Python) — but a learning/negated mention
+ * ("want to learn Snowflake", "no Snowflake experience") is not proof.
+ * An honest concise bank (domain keywords, tool claims proven or few)
+ * is safe.
  */
 export function skillsInflationInfo(claimedSkills = [], resumeSkills = [], proofText = '') {
   const claimedRaw = expandSkillNames(claimedSkills)
@@ -659,7 +659,7 @@ export function skillsInflationInfo(claimedSkills = [], resumeSkills = [], proof
     return variants.some((v) => {
       const vn = norm(v)
       if (vn.length < 2) return false
-      // Phrase boundary par match; PowerBI jaisa compact roop bhi
+      // Match on a phrase boundary; a compact form like PowerBI too
       return proofNorm.includes(` ${vn} `) ||
         (vn.includes(' ') && proofCompact.includes(vn.replace(/\s+/g, '')))
     })
@@ -670,17 +670,17 @@ export function skillsInflationInfo(claimedSkills = [], resumeSkills = [], proof
   const ratio = claimed.length ? overlap / claimed.length : 0
   const unprovenHard = unproven.filter(isHardSkill)
   const hasProofSource = resumeKeys.size > 0 || Boolean(scrubbedProof)
-  // Bina-proof hard tool count hi shart hai — ratio/claimed-count ki
-  // cliff nahi. Domain-keyword sajawat akeli inflated nahi hai, lekin
-  // bank bohat bada aur proven hissa bohat kam ho to wo bhi inflated
-  // hai (varied-filler shape).
-  // Precision: LinkedIn bank 30-50 skills ka hota hai, resume skills-list
-  // aksar chhoti summary hoti hai — adjacent roz-marra tool (Excel, DAX,
-  // Git, Pandas, Jira, Confluence, Visio) bina-proof gin kar imaandaar
-  // chamak ko jhooth mat bolo. Stuffed bank ki pehchan bina-proof
-  // PRESTIGE platform daave hain (Kafka/Kubernetes/Terraform/ML/cloud/
-  // warehouse) jo proven hisse ke barabar ya zyada hon aur proven ratio
-  // kam ho; ya varied-filler shape (bada bank, proven lagbhag zero).
+  // The without-proof hard tool count itself is the condition — not a ratio/claimed-count
+  // cliff. Domain-keyword decoration alone is not inflated, but
+  // if the bank is very big and the proven part is very small, that too is inflated
+  // (varied-filler shape).
+  // Precision: a LinkedIn bank is of 30-50 skills, a resume skills-list
+  // is often a short summary — counting an adjacent everyday tool (Excel, DAX,
+  // Git, Pandas, Jira, Confluence, Visio) as without-proof and calling honest
+  // shine a lie is wrong. The mark of a stuffed bank is without-proof
+  // PRESTIGE platform claims (Kafka/Kubernetes/Terraform/ML/cloud/
+  // warehouse) that are equal to or more than the proven part and the proven ratio
+  // is low; or a varied-filler shape (big bank, proven almost zero).
   const PRESTIGE_KEYS = new Set(['snowflake', 'databricks', 'bigquery', 'redshift',
     'spark', 'kafka', 'airflow', 'dbt', 'fivetran', 'kubernetes', 'docker',
     'terraform', 'amazon web services', 'azure', 'google cloud', 'mongodb',
@@ -701,11 +701,11 @@ export function skillsInflationInfo(claimedSkills = [], resumeSkills = [], proof
 }
 
 /**
- * Generic-filler quality gaps: section maujood hai lekin substance generic
- * hai. Scorecard in par A cap lagata hai — polished filler 96 A nahi.
- * Sirf filler-pattern par gap banta hai; thin/missing section yahan nahi
- * (wo core gaps/checklist mein pehle se hai), taaki asal strong profile
- * sirf chhota hone par na gire.
+ * Generic-filler quality gaps: the section is present but the substance is generic.
+ * The scorecard applies an A cap on these — polished filler is not 96 A.
+ * A gap is made only on a filler pattern; a thin/missing section is not here
+ * (that is already in the core gaps/checklist), so that a real strong profile
+ * does not fall only for being short.
  */
 export function genericQualityGaps(profile = {}, resumeContext = {}) {
   const p = profile || {}
@@ -717,9 +717,9 @@ export function genericQualityGaps(profile = {}, resumeContext = {}) {
   if (about && hasRepeatedParagraph(about)) gaps.push('the same paragraph is repeated in the About section')
   const experiences = arr(p.experiences).length ? arr(p.experiences) : arr(p.experience)
   const expDescs = experiences.map((e) => str(e?.description || e?.summary)).filter((d) => d.length > 40)
-  // Metric-template polished filler: har role mein ek jaisa
-  // "improved efficiency by X% through automation" aur About mein bhi
-  // wahi — %-template quality gap hai, asal proof nahi.
+  // Metric-template polished filler: the same in every role
+  // "improved efficiency by X% through automation" and the same in About
+  // too — a %-template quality gap, not real proof.
   const templateTotal = templateMetricCount(about) +
     expDescs.reduce((a, d) => a + templateMetricCount(d), 0)
   const templateRoles = expDescs.filter((d) => isTemplateMetricText(d)).length
@@ -730,7 +730,7 @@ export function genericQualityGaps(profile = {}, resumeContext = {}) {
       expDescs.some((d) => /\d/.test(d))) gaps.push('experience entries have numbers but no outcome proof')
   else if (expDescs.length >= 2 && expDescs.filter(expHasOutcomeProof).length === 0 &&
       fillerPhraseCount(expDescs.join(' ')) >= 2) gaps.push('experience descriptions read as generic')
-  // Claimed skills inflation (20 se kam par bhi: 15 claimed, overlap 2)
+  // Claimed skills inflation (even below 20: 15 claimed, overlap 2)
   if (skillsInflationInfo(nameList(p.skills), nameList(resume.skills), resumeProofText(resume)).inflated) {
     gaps.push('many claimed skills have little proven overlap with the resume')
   }
@@ -756,16 +756,16 @@ function nameList(list) {
 }
 
 /**
- * Saari sections ek checklist mein.
- * status: ok | weak | missing | not_assessed. optional = na ho to bhi theek,
- * sirf hai to add karo (languages/volunteer/certifications jaisi).
+ * All sections in one checklist.
+ * status: ok | weak | missing | not_assessed. optional = fine even if absent,
+ * add only if present (like languages/volunteer/certifications).
  */
 export function buildSectionsChecklist(profile = {}, resumeContext = {}) {
   const p = profile || {}
   const resume = resumeOf(resumeContext)
   const item = (key, label, status, count, detail, guidance, optional = false) =>
     ({ key, label, status, count, detail,
-      // Jo section pehle se bani hai use add karne ki salah dobara nahi
+      // Do not advise adding a section that is already built, again
       guidance: status === 'ok' ? 'This section already exists — keep it maintained; do not add a duplicate.' : guidance,
       ...(optional ? { optional: true } : {}) })
 
@@ -783,8 +783,8 @@ export function buildSectionsChecklist(profile = {}, resumeContext = {}) {
   const featured = featuredMediaSummary(p)
   const recCount = typeof p.recommendationsCount === 'number' ? p.recommendationsCount
     : Array.isArray(p.recommendations) ? p.recommendations.length : null
-  // languages/volunteer: field hi absent = data nahi (not_assessed);
-  // khaali array = section khaali hai (missing, optional).
+  // languages/volunteer: field itself absent = no data (not_assessed);
+  // empty array = the section is empty (missing, optional).
   const languagesRaw = p.languages ?? p.languageProficiencies
   const volunteerRaw = p.volunteer ?? p.volunteerExperience ?? p.volunteering ?? p.volunteerExperiences
   const languages = nameList(languagesRaw)
@@ -798,16 +798,16 @@ export function buildSectionsChecklist(profile = {}, resumeContext = {}) {
   const otwKnown = otw !== null && otw !== undefined && otw !== ''
   const resumeHas = (k) => arr(resume[k]).length > 0
 
-  // ── Quality, sirf presence nahi ──
-  // Filler headline/about/description par green "ok" candidate ko galat
-  // signal deta hai. Ok ke liye asal signal chahiye: target/role title,
+  // ── Quality, not only presence ──
+  // A green "ok" on a filler headline/about/description gives the candidate a wrong
+  // signal. For ok, a real signal is needed: target/role title,
   // strong metric, degree, project detail, proven-skill overlap.
   const targetRole = str(resumeContext?.targetRole || resume?.candidate?.targetRole)
   const headlineHasTarget = targetRole && headline.toLowerCase().includes(targetRole.toLowerCase())
   const headlineHasRole = /\b(analyst|engineer|developer|scientist|architect|consultant|specialist|designer|manager|administrator|nurse|accountant|recruiter|marketer|writer|teacher|technician|executive|director|officer|associate|lead|head)\b/i.test(headline)
   const headlineStructured = /[|•·/]/.test(headline) || /\s[-–—]\s/.test(headline)
-  // Headline ok sectionAudit se ek sach: target/role title + structure,
-  // 60-char ki alag shart nahi (concise asal headline weak nahi hoga).
+  // Headline ok, one truth from sectionAudit: target/role title + structure,
+  // no separate 60-char condition (a concise real headline will not be weak).
   const headlineOk = headline.length >= 35 && headline.length <= 220 && !headlineWeakIntent &&
     headlineStructured &&
     (targetRole ? headlineHasTarget : headlineHasRole)
@@ -817,12 +817,12 @@ export function buildSectionsChecklist(profile = {}, resumeContext = {}) {
   const aboutUniqueRatio = aboutWords.length ? new Set(aboutWords).size / aboutWords.length : 0
   const aboutRepetitive = aboutWords.length >= 60 && aboutUniqueRatio < 0.35
   const aboutGeneric = isGenericAboutText(about, nameList(resume.skills))
-  // Concise lekin proof-dense About (2+ outcome metric) bhi ok hai —
-  // sirf length generic lambe About ko asal se upar nahi rakhegi.
+  // A concise but proof-dense About (2+ outcome metrics) is also ok —
+  // length alone will not rank a generic long About above a real one.
   const aboutOk = !aboutRepetitive && !aboutGeneric &&
     ((about.length >= 600 && strongMetric(about)) ||
      (about.length >= 180 && outcomeMetricCount(about) >= 2))
-  // Digit-vague ("team of 5, 3 departments") proof nahi — outcome chahiye
+  // Digit-vague ("team of 5, 3 departments") is not proof — an outcome is needed
   const expProof = experiences.filter((e) => {
     const d = str(e?.description || e?.summary)
     return d.length > 40 && expHasOutcomeProof(d)
@@ -841,13 +841,13 @@ export function buildSectionsChecklist(profile = {}, resumeContext = {}) {
     'punctuality', 'honesty', 'positive attitude', 'interpersonal skills', 'organizational skills'])
   const genericSkillCount = uniqueSkills.filter((x) => GENERIC_SKILLS.has(x)).length
   const resumeSkills = nameList(resume.skills).map(norm).filter(Boolean)
-  // Proven overlap alias + bullets/projects proof ke saath gina jata
-  // hai (MS Excel = Excel, bullets mein Snowflake hai to proven hai).
+  // Proven overlap is counted with aliases + bullets/projects proof
+  // (MS Excel = Excel; if Snowflake is in the bullets, it is proven).
   const inflationInfo = skillsInflationInfo(skills, nameList(resume.skills), resumeProofText(resume))
   const skillOverlap = resumeSkills.length ? inflationInfo.overlap : null
-  // Skills ok claimed count ke hisaab se: 22 claimed mein resume proven
-  // overlap sirf 3 ho to claimed inflation hai, ok nahi. Concise asal
-  // bank (12+ proven-relevant) sirf 20 se kam hone par weak nahi.
+  // Skills ok by claimed count: if in 22 claimed the resume proven
+  // overlap is only 3, it is claimed inflation, not ok. A concise real
+  // bank (12+ proven-relevant) is not weak only for being below 20.
   const skillsInflated = inflationInfo.inflated
   const skillsOk = uniqueSkills.length >= 12 && !skillsInflated &&
     genericSkillCount <= uniqueSkills.length / 2 &&
@@ -857,8 +857,8 @@ export function buildSectionsChecklist(profile = {}, resumeContext = {}) {
     str(r?.text || r?.recommendation || r?.description || r?.name || r?.recommenderName || r?.author)).length
   const recSubstantive = recItems.filter(recIsSubstantive).length
   const recHasTexts = recItems.some((r) => str(r?.text || r?.recommendation || r?.description))
-  // "Great person to work with" wali 2 recommendations ok nahi hain;
-  // text hi data mein na ho to count par bharosa (not_assessed jaisa).
+  // 2 recommendations of the "Great person to work with" kind are not ok;
+  // if the text itself is not in the data, rely on the count (like not_assessed).
   const recOk = recCount !== null && recCount >= 2 &&
     (recItems.length === 0 || (recHasTexts ? recSubstantive >= 2 : recWithText >= 2))
 
@@ -1023,9 +1023,9 @@ export function parseDateRange(text) {
 }
 
 /**
- * Entry ka date range field-aware: sirf endDate hai to wo end hai, start
- * nahi (education graduation date). dateTextOf ye farak kho deta tha —
- * endDate {month:6, year:2020} ko start maan kar false mismatch lagta tha.
+ * An entry's date range, field-aware: if there is only endDate, that is the end, not the start
+ * (education graduation date). dateTextOf used to lose this difference —
+ * taking endDate {month:6, year:2020} as the start used to apply a false mismatch.
  */
 function rangeOfEntry(e) {
   if (!e || typeof e !== 'object') return null
@@ -1048,26 +1048,26 @@ function rangeOfEntry(e) {
   const start = startText ? pointOf(startText) : null
   const end = PRESENT_RE.test(endText) ? 'present' : endText ? pointOf(endText) : null
   if (!start && !end) return null
-  // Field-aware: sirf startDate hai to wo start hi hai (end guess nahi),
-  // sirf endDate hai to wo end hai (graduation date).
+  // Field-aware: if there is only startDate, that itself is the start (no guessing the end);
+  // if there is only endDate, that is the end (graduation date).
   return { start, end, startOnly: Boolean(start && !end), endOnly: Boolean(end && !start) }
 }
 
 function diffMonths(a, b) {
-  // a, b: {idx, precision} | 'present' | null. null = compare nahi ho sakta.
+  // a, b: {idx, precision} | 'present' | null. null = cannot be compared.
   if (!a || !b) return null
   if (a === 'present' && b === 'present') return 0
   if (a === 'present' || b === 'present') return 'present_vs_ended'
   const d = Math.abs(a.idx - b.idx)
   if (a.precision === 'year' && b.precision === 'year') {
-    // Dono taraf sirf saal likha hai — stated year ka farak hi farak hai
-    // (2017 vs 2018 = 1 saal ki discrepancy, boundary excuse nahi).
+    // On both sides only the year is written — the stated year difference itself is the difference
+    // (2017 vs 2018 = a 1-year discrepancy, not a boundary excuse).
     return Math.abs(Math.floor(a.idx / 12) - Math.floor(b.idx / 12)) * 12
   }
   if (a.precision === 'year' || b.precision === 'year') {
-    // Ek taraf saal, doosri taraf mahina: saal Jan–Dec ki range hai.
-    // Dec 2020 vs "2021" asal mein 1 mahina ho sakta hai — range ke
-    // sabse paas wale kinare se farak naapo, 12 mahine ka jhootha flag nahi.
+    // Year on one side, month on the other: the year is a Jan–Dec range.
+    // Dec 2020 vs "2021" can actually be 1 month — measure the difference from the
+    // nearest edge of the range, not a false 12-month flag.
     const yearPoint = a.precision === 'year' ? a : b
     const monthPoint = a.precision === 'year' ? b : a
     const rangeStart = Math.floor(yearPoint.idx / 12) * 12
@@ -1078,14 +1078,14 @@ function diffMonths(a, b) {
   return d
 }
 
-// Sirf legal suffix strip — Technologies/Solutions/Services naam ka hissa
-// hain. "ABC Technologies" vs "ABC Solutions" alag company hain, dono ko
-// "abc" bana kar match karna galat mismatch flag deta tha.
+// Strip only the legal suffix — Technologies/Solutions/Services are part of the name.
+// "ABC Technologies" vs "ABC Solutions" are different companies; making both
+// "abc" and matching used to give a wrong mismatch flag.
 const COMPANY_SUFFIX = /\b(pvt|private|ltd|limited|inc|llc|llp|corp|corporation|company|gmbh|plc|co)\b/g
 function companyKey(v) {
-  // HCLTech = HCL Technologies: camel-case todo, "tech" ko technologies
-  // par canonical karo. Dono taraf yahi transform hai, isliye Fintech
-  // jaisa naam bhi apne aap se hi match karega, doosre se nahi.
+  // HCLTech = HCL Technologies: split the camel-case, canonicalize "tech" to technologies.
+  // The same transform is on both sides, so a name like Fintech
+  // will also match only itself, not another.
   const camelSplit = str(v)
     .replace(/([a-z])([A-Z])/g, '$1 $2')
     .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
@@ -1095,8 +1095,8 @@ function companyKey(v) {
 }
 const NAME_STOPWORDS = new Set(['of', 'the', 'and', 'for'])
 // Abbreviation match: TCS = Tata Consultancy Services, AWS = Amazon Web
-// Services, IIT Bombay = Indian Institute of Technology Bombay. Ek taraf
-// ka token doosri taraf ke consecutive shabdon ke initials se match kare.
+// Services, IIT Bombay = Indian Institute of Technology Bombay. One side's
+// token should match the initials of the other side's consecutive words.
 function initialismMatch(ta, tb) {
   const align = (short, long) => {
     let i = 0; let j = 0
@@ -1118,26 +1118,26 @@ function initialismMatch(ta, tb) {
   return align(ta, tb) || align(tb, ta)
 }
 /**
- * Naam match ki strength: 3 exact, 2 abbreviation (AWS = Amazon Web
- * Services), 1 generic-suffix subset (Wipro = Wipro Technologies), 0 nahi.
- * Subset sirf tab jab extra shabd generic hon — Amazon vs Amazon Web
- * Services (extra "web") aur Infosys vs Infosys BPM (extra "bpm")
- * alag entity/job ho sakte hain, unhe merge karke false mismatch mat do;
- * wo not_assessed rahenge. Strength se best match pehle assign hota hai,
- * taaki Amazon wali purani job AWS wali entry ko na kha jaye.
+ * Name-match strength: 3 exact, 2 abbreviation (AWS = Amazon Web
+ * Services), 1 generic-suffix subset (Wipro = Wipro Technologies), 0 no.
+ * Subset only when the extra words are generic — Amazon vs Amazon Web
+ * Services (extra "web") and Infosys vs Infosys BPM (extra "bpm")
+ * can be a different entity/job; do not merge them and give a false mismatch;
+ * they will remain not_assessed. The best match is assigned first by strength,
+ * so that the old Amazon job does not eat the AWS entry.
  */
 function nameMatchStrength(a, b) {
   // Parenthetical abbreviation: "Tata Consultancy Services (TCS)" =
-  // "TCS" aur ulta bhi. Naam ke variant (poora naam, parenthetical
-  // hissa) alag-alag match karo, sabse strong wala lo.
+  // "TCS" and the reverse too. Match the name variants (full name, parenthetical
+  // part) separately; take the strongest one.
   const variants = (v) => {
     const raw = str(v)
     const paren = (raw.match(/\(([^)]+)\)/) || [])[1] || ''
     const base = raw.replace(/\([^)]*\)/g, ' ')
-    // Vendor/client naming: "Collabera / Bank of America" ya
-    // "IT America / Abbott Laboratories" — slash ke dono hisse asal
-    // employer naam hain; LinkedIn par sirf ek hissa (client ya vendor)
-    // dikhna falsehood nahi hai, wahi employment hai.
+    // Vendor/client naming: "Collabera / Bank of America" or
+    // "IT America / Abbott Laboratories" — both parts of the slash are real
+    // employer names; only one part (client or vendor) showing on LinkedIn
+    // is not a falsehood, it is the same employment.
     const slashParts = raw.split(/\s*[/|\\]\s*/).filter(Boolean)
     return [...new Set([raw, base, paren, ...slashParts].map((x) => companyKey(x)).filter(Boolean))]
   }
@@ -1196,11 +1196,11 @@ function degreeKey(v) {
 function comparePair(kind, label, subLabel, resumeText, linkedinText, resumeRange = null, linkedinRange = null) {
   let r = resumeRange || parseDateRange(resumeText)
   let l = linkedinRange || parseDateRange(linkedinText)
-  // Education mein akeli date ("BCA 2020" ya "Jun 2020") graduation/end
-  // date hoti hai, start nahi. Use start maan kar jhootha flag lagta tha.
-  // Akeli date text ("BCA 2020") graduation/end hai, lekin explicit
-  // startDate-only field start hi hai — use end maan kar false
-  // "~36 mahine end farak" nahi lagega; end assess hi nahi hoga.
+  // A lone date in education ("BCA 2020" or "Jun 2020") is the graduation/end
+  // date, not the start. Taking it as the start used to apply a false flag.
+  // A lone date text ("BCA 2020") is graduation/end, but an explicit
+  // startDate-only field is the start itself — taking it as the end will not apply a false
+  // "~36-month end difference"; the end will not be assessed at all.
   const eduSinglePoint = (range) => kind === 'education' && range && !range.end && range.start && !range.startOnly
     ? { start: null, end: range.start } : range
   r = eduSinglePoint(r)
@@ -1215,7 +1215,7 @@ function comparePair(kind, label, subLabel, resumeText, linkedinText, resumeRang
   }
   const startDiff = diffMonths(r.start, l.start)
   const endDiff = diffMonths(r.end, l.end)
-  // 1 mahine tak ka farak boundary (Dec/Jan) mana jayega, mismatch nahi
+  // A difference of up to 1 month will be taken as boundary (Dec/Jan), not a mismatch
   const startBad = typeof startDiff === 'number' && startDiff > 1
   const endBad = endDiff === 'present_vs_ended' || (typeof endDiff === 'number' && endDiff > 1)
   if (!startBad && !endBad) {
@@ -1239,8 +1239,8 @@ function comparePair(kind, label, subLabel, resumeText, linkedinText, resumeRang
 
 /**
  * LinkedIn job/education dates vs resume dates.
- * Company match karke job, institution/degree match karke education.
- * Match = ok, farak = mismatch flag, data na ho = not_assessed.
+ * Job by matching company, education by matching institution/degree.
+ * Match = ok, difference = mismatch flag, no data = not_assessed.
  */
 export function checkDateConsistency(profile = {}, resumeContext = {}) {
   const p = profile || {}
@@ -1252,13 +1252,13 @@ export function checkDateConsistency(profile = {}, resumeContext = {}) {
   const entries = []
   const companyOf = (e) => str(e?.company || e?.companyName || e?.organization)
 
-  // Same company ki multiple entries: promotion (Analyst -> Senior,
-  // contiguous) ek hi employment hai, lekin intern + full-time ya
-  // boomerang (gap wala doosra stint) alag stint hai. Sab merge karne
-  // par resume sirf FT/latest stint dikhaye to false mismatch lagta tha.
-  // Isliye stint-aware compare: contiguous/overlap entries ek stint,
-  // gap wale alag; resume stint sirf overlap wale LinkedIn stint se
-  // compare hoga, extra purana LinkedIn stint mismatch nahi banega.
+  // Multiple entries of the same company: a promotion (Analyst -> Senior,
+  // contiguous) is one and the same employment, but intern + full-time or
+  // a boomerang (a second stint with a gap) is a separate stint. On merging all,
+  // if the resume showed only the FT/latest stint, a false mismatch used to apply.
+  // So a stint-aware compare: contiguous/overlap entries one stint,
+  // gap ones separate; the resume stint will be compared only with the overlapping LinkedIn stint,
+  // an extra old LinkedIn stint will not become a mismatch.
   const mergeRangeList = (ranges) => {
     const valid = ranges.filter(Boolean)
     if (!valid.length) return null
@@ -1283,7 +1283,7 @@ export function checkDateConsistency(profile = {}, resumeContext = {}) {
     const stints = []
     for (const x of sorted) {
       const cur = stints[stints.length - 1]
-      // Contiguous (promotion: Mar end, Apr start) ya overlap = ek stint
+      // Contiguous (promotion: Mar end, Apr start) or overlap = one stint
       if (cur && x.range.start.idx <= endIdxOf(cur.range) + 2) {
         cur.items.push(x.item)
         cur.range = mergeRangeList([cur.range, x.range])
@@ -1300,7 +1300,7 @@ export function checkDateConsistency(profile = {}, resumeContext = {}) {
         datesText(group.items), datesText(liItems),
         mergeRanges(group.items), mergeRanges(liItems))]
     }
-    // Overlap components: resume stint + usi period ke LinkedIn stint(s)
+    // Overlap components: resume stint + the LinkedIn stint(s) of the same period
     const overlaps = (a, b) => a.range.start.idx <= endIdxOf(b.range) + 1 &&
       b.range.start.idx <= endIdxOf(a.range) + 1
     const seenR = new Set(); const seenL = new Set(); const out = []
@@ -1309,8 +1309,8 @@ export function checkDateConsistency(profile = {}, resumeContext = {}) {
       if (seenR.has(i)) continue
       const compR = [i]; const compL = []
       seenR.add(i)
-      // BFS: component ke resume stints se overlap wale LI stints, phir
-      // unse overlap wale resume stints (LI ek lamba stint, resume do)
+      // BFS: the LI stints overlapping the component's resume stints, then
+      // the resume stints overlapping those (LI one long stint, resume two)
       let grew = true
       while (grew) {
         grew = false
@@ -1326,7 +1326,7 @@ export function checkDateConsistency(profile = {}, resumeContext = {}) {
         })
       }
       if (!compL.length && rStints.length === 1 && lStints.length === 1) {
-        compL.push(0); seenL.add(0) // ek-ek stint, period alag = asal mismatch
+        compL.push(0); seenL.add(0) // one stint each, different period = a real mismatch
       }
       const rItems = compR.flatMap((ri) => rStints[ri].items)
       if (!compL.length) {
@@ -1337,11 +1337,11 @@ export function checkDateConsistency(profile = {}, resumeContext = {}) {
         continue
       }
       const lItems = compL.flatMap((j) => lStints[j].items)
-      // Intern -> FT conversion / contract-to-hire: contiguous intern ya
-      // contract entry resume FT start se pehle khatam hoti hai aur
-      // resume par internship na likhna aam hai — use merged start bana
-      // kar false mismatch mat do. Dono direction mein yahi sach hai.
-      // Asal overlap wala intern/contract (dono taraf likha) nahi katega.
+      // Intern -> FT conversion / contract-to-hire: a contiguous intern or
+      // contract entry ends before the resume FT start and
+      // not writing the internship on the resume is common — do not make it the merged start
+      // and give a false mismatch. The same truth is in both directions.
+      // A real overlapping intern/contract (written on both sides) will not be cut.
       const PRE_CONVERSION_RE = /\b(intern|internship|trainee|contract|contractor|freelance|temporary|apprentice|co-?op)\b/i
       const dropPreConversion = (items, otherRange) => {
         if (!otherRange?.start) return { items, dropped: 0 }
@@ -1360,13 +1360,13 @@ export function checkDateConsistency(profile = {}, resumeContext = {}) {
       const lRange0 = mergeRangeList(compL.map((j) => lStints[j].range))
       const rPre = dropPreConversion(rItems, lRange0)
       const lPre = dropPreConversion(lItems, rRange0)
-      // Promotion latest-role-only: resume par sirf latest role hai
-      // (Senior Apr 2023–Present), LinkedIn par poori history do entry
-      // mein hai (Analyst Jan 2021–Mar 2023 + Senior Apr 2023–Present).
-      // Resume start kisi baad wali LinkedIn entry ke start se align
-      // kare aur end match kare to pehli entry role history hai, dates
-      // mismatch nahi. Start kisi entry se align na kare (asal galat
-      // date) to mismatch barkarar rahega. Dono direction mein yahi.
+      // Promotion latest-role-only: on the resume there is only the latest role
+      // (Senior Apr 2023–Present); on LinkedIn the full history is in two entries
+      // (Analyst Jan 2021–Mar 2023 + Senior Apr 2023–Present).
+      // If the resume start aligns with the start of some later LinkedIn entry
+      // and the end matches, the first entry is role history, not a dates
+      // mismatch. If the start aligns with no entry (a real wrong
+      // date), the mismatch will remain in place. The same in both directions.
       const dropEarlierRoleHistory = (items, otherItems) => {
         if (items.length < 2 || otherItems.length !== 1) return { items, dropped: 0 }
         const other = rangeOfEntry(otherItems[0])
@@ -1394,12 +1394,12 @@ export function checkDateConsistency(profile = {}, resumeContext = {}) {
       const entry = comparePair('experience', group.company, title,
         datesText(rItems), datesText(lItems),
         mergeRanges(rFiltered.items), mergeRanges(lFiltered.items))
-      // Gap chhupana: ek taraf split stints ke beech lamba gap hai
-      // (resume Jan 2019–Dec 2020 + Jan 2022–Present, beech mein 2021
-      // gap) aur doosri taraf ek merged range us gap ko bhi cover
-      // karti hai (LinkedIn Jan 2019–Present) — start/end match hone
-      // par bhi ye dates mismatch hai. Dono taraf split ho (rehire)
-      // to gap dono par dikhta hai, flag nahi.
+      // Hiding a gap: on one side there is a long gap between split stints
+      // (resume Jan 2019–Dec 2020 + Jan 2022–Present, 2021 in between
+      // gap) and on the other side one merged range covers that gap too
+      // (LinkedIn Jan 2019–Present) — even if start/end match,
+      // this is a dates mismatch. If both sides are split (rehire),
+      // the gap shows on both, no flag.
       if (entry.status === 'ok') {
         const gapsOf = (stints) => {
           const sorted = [...stints].sort((a, b) => a.range.start.idx - b.range.start.idx)
@@ -1408,9 +1408,9 @@ export function checkDateConsistency(profile = {}, resumeContext = {}) {
             const prevEnd = endIdxOf(sorted[i - 1].range)
             if (!Number.isFinite(prevEnd)) continue
             const uncovered = sorted[i].range.start.idx - prevEnd - 1
-            // 5+ mahine ka hidden gap material hai (background check
-            // mein poochha jata hai); 2-4 mahine ka farak rounding/
-            // notice-period ho sakta hai, use mismatch nahi banate.
+            // A 5+ month hidden gap is material (it is asked about in a background check);
+            // a 2-4 month difference can be rounding/
+            // notice-period; we do not make it a mismatch.
             if (uncovered >= 5) gaps.push({ from: prevEnd + 1, to: sorted[i].range.start.idx - 1, months: uncovered })
           }
           return gaps
@@ -1424,11 +1424,11 @@ export function checkDateConsistency(profile = {}, resumeContext = {}) {
           gapsOf(lCompStints).find((g) => coversGap(rCompStints, g))
         if (hiddenGap) {
           entry.status = 'mismatch'
-          // Savdhaan wording: ye shape parental-leave/continuous-
-          // employment ki bhi ho sakti hai (LinkedIn par employment
-          // continuous, resume par active stints) — wajah data mein
-          // nahi hai, isliye "gap chhupaya" nahi bolenge. Farak
-          // dikhana aur dono raaste dena hi imaandaar hai.
+          // Careful wording: this shape can also be of parental-leave/continuous-
+          // employment (employment continuous on LinkedIn,
+          // active stints on the resume) — the reason is not in the data,
+          // so we will not say "gap hidden". Showing the difference
+          // and giving both paths is the honest thing.
           entry.detail = `Dates mismatch: one side shows a gap of about ${hiddenGap.months} months at this company, while the other side shows one merged range covering that period. If this was leave, a rehire, or continuous employment, show it the same clear way in both places (one range on the resume too if employment was continuous); if there was a real gap, fix the merged range to show the actual stints — a background check may ask about this difference.`
         }
       }
@@ -1448,8 +1448,8 @@ export function checkDateConsistency(profile = {}, resumeContext = {}) {
     return out
   }
 
-  // Resume entries ko company ke hisaab se group karo (resume par bhi
-  // promotion do entry mein ho sakta hai, LinkedIn par ek).
+  // Group the resume entries by company (on the resume too a
+  // promotion can be in two entries, on LinkedIn in one).
   const resumeGroups = []
   for (const rExp of resumeExp) {
     const company = companyOf(rExp)
@@ -1458,9 +1458,9 @@ export function checkDateConsistency(profile = {}, resumeContext = {}) {
     if (group) group.items.push(rExp)
     else resumeGroups.push({ company, items: [rExp] })
   }
-  // LinkedIn entry sabse strong match wale resume group ko jayegi
-  // (exact > abbreviation > generic-suffix), taaki Amazon wali purani
-  // job AWS wali entry ko pehle kha kar galat mismatch na banaye.
+  // A LinkedIn entry will go to the resume group with the strongest match
+  // (exact > abbreviation > generic-suffix), so that the old Amazon
+  // job does not eat the AWS entry first and make a wrong mismatch.
   const liAssignment = new Map()
   liExp.forEach((le, i) => {
     let bestGroup = -1; let bestStrength = 0
@@ -1473,8 +1473,8 @@ export function checkDateConsistency(profile = {}, resumeContext = {}) {
   resumeGroups.forEach((group, gi) => {
     const liItems = liExp.filter((_, i) => liAssignment.get(i) === gi)
     if (!liItems.length) {
-      // Role LinkedIn par match hi nahi hua — dates assess nahi, lekin
-      // entry chhupao mat: overall "ok" ke peeche unchecked role na rahe.
+      // The role did not match on LinkedIn at all — dates not assessed, but
+      // do not hide the entry: an unchecked role should not remain behind an overall "ok".
       entries.push({ kind: 'experience', label: group.company,
         title: str(group.items[0]?.role || group.items[0]?.title) || undefined,
         resumeDates: datesText(group.items), linkedinDates: null,
@@ -1536,23 +1536,23 @@ export function checkDateConsistency(profile = {}, resumeContext = {}) {
 }
 
 /**
- * Duplicate salah prune: jo project/certification/featured item profile
- * par pehle se hai, use add karne ko mat bolo; featured pehle se achha
- * hai to featured salah hi nahi; headline aligned/metric maujood hai to
- * wahi generic red flag nahi. LLM output par bhi yahi sach lagega.
+ * Duplicate advice prune: a project/certification/featured item that is already on the profile,
+ * do not tell them to add it; if featured is already good,
+ * no featured advice at all; if the headline is aligned/a metric is present,
+ * not the same generic red flag. The same truth will apply on LLM output too.
  */
 export function pruneDuplicateAdvice(profile = {}, { sectionsToAddFromResume = null,
   featuredSectionRecommendations = null, profileRedFlags = null, targetRole = '' } = {}) {
   const p = profile || {}
-  // Renamed project/cert bhi pehchano: "Churn Prediction Model" profile par
-  // hai aur resume naam "Customer Churn Prediction" hai to duplicate salah
-  // nahi. Token overlap + credential code (PL-300) match, substring nahi.
+  // Recognize a renamed project/cert too: "Churn Prediction Model" is on the profile
+  // and the resume name is "Customer Churn Prediction", so no duplicate advice.
+  // Token overlap + credential code (PL-300) match, not substring.
   const NAME_STOP = new Set(['certified', 'certificate', 'certification', 'associate',
     'professional', 'the', 'a', 'an', 'of', 'in', 'for', 'and'])
-  // Generic shabd (dashboard/project/report/data/model) overlap duplicate
-  // ka saboot nahi: "SQL Dashboard Project" vs "Python Dashboard Project"
-  // alag project hain. Sirf pehchan wale token gino, stem ke saath
-  // (forecasting = forecast), aur forecast context mein sales = demand.
+  // Generic word (dashboard/project/report/data/model) overlap is not proof of a duplicate:
+  // "SQL Dashboard Project" vs "Python Dashboard Project"
+  // are different projects. Count only identifying tokens, with stemming
+  // (forecasting = forecast), and in a forecast context sales = demand.
   const GENERIC_NAME_TOKENS = new Set(['project', 'projects', 'dashboard', 'dashboards',
     'report', 'reports', 'reporting', 'analysis', 'analytics', 'data', 'model', 'models',
     'system', 'systems', 'application', 'app', 'tool', 'tools', 'platform', 'website',
@@ -1561,8 +1561,8 @@ export function pruneDuplicateAdvice(profile = {}, { sectionsToAddFromResume = n
   const SYNONYM_TOKENS = { stock: 'inventory', optimisation: 'optimize',
     optimization: 'optimize', optimising: 'optimize', optimizing: 'optimize',
     optimise: 'optimize', visualisation: 'visualization', visualization: 'visualization',
-    // Fresh synonym pair (inventory/stock se aage): wahi project doosre
-    // shabd mein likha ho to duplicate salah wapas nahi aayegi.
+    // Fresh synonym pair (beyond inventory/stock): if the same project is written in other
+    // words, duplicate advice will not come back.
     client: 'customer', clients: 'customer', attrition: 'churn', turnover: 'churn',
     staff: 'employee', workforce: 'employee', employees: 'employee',
     revenue: 'sale', sales: 'sale', prediction: 'forecast', predictive: 'forecast',
@@ -1600,17 +1600,17 @@ export function pruneDuplicateAdvice(profile = {}, { sectionsToAddFromResume = n
     const overlapOk = (ta, tb) => {
       if (!ta.size || !tb.size) return false
       const common = [...ta].filter((w) => tb.has(w)).length
-      // Pehchan wale token ka subset ("Churn Prediction" ⊂ "Customer Churn
-      // Prediction") ya mazboot overlap hi duplicate hai; ek generic-ish
-      // token ka milna kaafi nahi.
+      // A subset of identifying tokens ("Churn Prediction" ⊂ "Customer Churn
+      // Prediction") or strong overlap alone is a duplicate; one generic-ish
+      // token matching is not enough.
       return common >= 2 && common / Math.min(ta.size, tb.size) >= 0.6
     }
     if (overlapOk(tokensOf(a), tokensOf(b))) return true
-    // Cert naam mein data/analytics generic token hi pehchan hai:
+    // In a cert name, the data/analytics generic token itself is the identity:
     // "Google Data Analytics Professional Certificate" =
     // "Google Data Analytics Certificate" (Professional/Certificate
-    // optional shabd NAME_STOP mein hain). Full-token match sirf
-    // cert-like naam par — project generic token se galat prune nahi.
+    // optional words are in NAME_STOP). A full-token match only on
+    // a cert-like name — no wrong prune from a project generic token.
     const certLike = (n) => /\b(certificate|certification|certified|license|licence|credential)\b/i.test(String(n || ''))
     if (certLike(a) && certLike(b)) return overlapOk(tokensOf(a, true), tokensOf(b, true))
     return false
@@ -1648,9 +1648,9 @@ export function pruneDuplicateAdvice(profile = {}, { sectionsToAddFromResume = n
     const metricCount = outcomeMetricCount(expText)
     const rolesWithMetric = expList.filter((e) =>
       expHasOutcomeProof(str(e?.description || e?.summary))).length
-    // Metrics asal mein maujood hain (ek role mein ek number nahi —
-    // zyadaatar roles ya 2+ metric) to "quantified achievements add
-    // karo" wali generic salah duplicate hai.
+    // If metrics are really present (not one number in one role —
+    // most roles or 2+ metrics), the generic advice of "add quantified achievements"
+    // is a duplicate.
     const metricsPresent = metricCount >= 2 ||
       (expList.length > 0 && rolesWithMetric >= Math.min(2, expList.length) && metricCount >= 1)
     redFlags = redFlags.filter((f) => {
@@ -1676,26 +1676,26 @@ export function pruneDuplicateAdvice(profile = {}, { sectionsToAddFromResume = n
 }
 
 /**
- * Truth issues: profile mein jo daava resume ke sach se match nahi karta,
- * wo candidate ko saaf list mein dikhega — LinkedIn mein ye likha hai,
- * resume mein ye hai, fix ye karna hai. Chamak (target title headline
- * mein, keyword sajawat) jhooth nahi hai; jhooth sirf invented title,
- * current-job daava, dates mismatch aur bina-proof inflated skills hai.
+ * Truth issues: a claim in the profile that does not match the resume's truth
+ * will show to the candidate in a clean list — this is written in LinkedIn,
+ * this is in the resume, this fix has to be done. Shine (target title in the headline,
+ * keyword decoration) is not a lie; a lie is only an invented title,
+ * a current-job claim, a dates mismatch and without-proof inflated skills.
  * Shape: [{type, title, linkedinClaim, resumeFact, fix, severity}]
  */
 
 /**
- * Title variant = wahi naukri, doosra likhne ka tareeka — falsehood nahi.
+ * Title variant = the same job, another way of writing it — not a falsehood.
  * "Data Analyst" (held: Healthcare Data Analyst), "BI Analyst" (held:
  * Data Analyst), "Software Engineer" (held: Software Developer),
  * "Full Stack Software Developer" (held: Senior Full Stack Software
- * Developer — seniority kam likhna undersell hai, jhooth nahi),
+ * Developer — writing seniority less is undersell, not a lie),
  * "Business Analyst" (held: Healthcare Business Analyst).
- * Seniority BADHA kar likhna (Data Analyst -> Senior Data Analyst)
- * variant NAHI hai, wo inflation hai. Domain prefix (Healthcare/
- * Financial/Product/Supply Chain/Frontend) hatane se core title bachta
- * hai; role noun badalna (Analyst -> Manager, Intern -> Manager)
- * variant nahi hai.
+ * Writing it with seniority RAISED (Data Analyst -> Senior Data Analyst)
+ * is NOT a variant, that is inflation. Removing a domain prefix (Healthcare/
+ * Financial/Product/Supply Chain/Frontend) leaves the core title;
+ * changing the role noun (Analyst -> Manager, Intern -> Manager)
+ * is not a variant.
  */
 const TITLE_SENIORITY_LEVEL = { intern: -1, internship: -1, trainee: -1,
   junior: 0, jr: 0, associate: 1, senior: 2, sr: 2, lead: 3, staff: 3,
@@ -1715,7 +1715,7 @@ export function titleCoreAndLevel(title) {
   } else if (['sde', 'swe', 'software development engineer'].includes(joined)) {
     tokens = ['software', 'engineer']
   }
-  let level = 1 // bina seniority wala title = mid level
+  let level = 1 // a title without seniority = mid level
   const core = []
   for (const w of tokens) {
     if (w in TITLE_SENIORITY_LEVEL) { level = Math.max(level, TITLE_SENIORITY_LEVEL[w]); continue }
@@ -1731,8 +1731,8 @@ export function isTitleVariant(claimed, references = [], { ignoreIntern = false 
     if (!ref) continue
     const r = titleCoreAndLevel(ref)
     if (!r.core || r.core !== c.core) continue
-    // Seniority badha kar likha hai to variant nahi (inflation hai),
-    // kam ya barabar likha hai to undersell/positioning hai.
+    // If it is written with seniority raised, it is not a variant (it is inflation);
+    // if written less or equal, it is undersell/positioning.
     if (ignoreIntern && (c.level === -1 || r.level === -1)) return true
     if (c.level <= r.level) return true
   }
@@ -1775,23 +1775,23 @@ export function buildTruthIssues(profile = {}, resumeContext = {}, {
     : targetRole ? `Target role on the resume: ${targetRole}; no held title is listed on the resume.`
     : 'This title is not listed on the resume as a held or target title.'
 
-  // 1. Invented title headline mein: segment ka title-phrase held/target/
-  // JD title nahi hai (Demand Planner, AI Engineer, Healthcare Data
-  // Analyst, Senior inflation). Target title headline mein chamak hai,
-  // jhooth nahi — wo allowed hai. Employer/proven-skill prefix sach hai.
+  // 1. Invented title in the headline: the segment's title-phrase is not a held/target/
+  // JD title (Demand Planner, AI Engineer, Healthcare Data
+  // Analyst, Senior inflation). A target title in the headline is shine,
+  // not a lie — that is allowed. An employer/proven-skill prefix is truth.
   const ROLE_NOUN = /\b(engineer|analyst|developer|scientist|architect|consultant|specialist|designer|manager|administrator|nurse|accountant|recruiter|marketer|writer|teacher|technician|executive|director|officer|associate|lead|head|chief|partner|founder|principal|planner|coordinator|supervisor|buyer|merchandiser|forecaster|scheduler|strategist|controller|translator|builder|auditor|inspector|hacker|practitioner|storyteller|ninja|evangelist|guru|wizard|rockstar|expert|vp|president|owner|operator|advocate|champion|visionary|thought leader)\b/i
   const BENIGN_PREFIX = new Set(['experienced', 'certified', 'skilled', 'passionate',
     'dedicated', 'seasoned', 'qualified', 'results', 'driven', 'results-driven',
     'practicing', 'aspiring', 'curious', 'award', 'winning', 'award-winning',
-    // Imaandaar future/targeting wording chamak hai, jhooth nahi:
-    // "Future Supply Chain Data Analyst" cap nahi khayega.
+    // Honest future/targeting wording is shine, not a lie:
+    // "Future Supply Chain Data Analyst" will not eat a cap.
     'future', 'upcoming', 'aspiring', 'prospective'])
   const SENIORITY = new Set(['senior', 'sr', 'lead', 'principal', 'staff', 'head',
     'chief', 'junior', 'jr', 'vp', 'director'])
   const inventedHeadlineTitles = []
   const headline = str(p.headline)
-  // Skill/tool/employer/degree phrase title nahi hai — structural
-  // suspect check se bahar rakho.
+  // A skill/tool/employer/degree phrase is not a title — keep it outside the structural
+  // suspect check.
   const knownPhrases = new Set([
     ...allowedKeys,
     ...expandSkillNames(resume.skills).map((s) => norm(s)),
@@ -1802,13 +1802,13 @@ export function buildTruthIssues(profile = {}, resumeContext = {}, {
   const benignPhrase = (phrase) =>
     isKnownToolPhrase(phrase) || isBenignDescriptorPhrase(phrase, knownPhrases)
   if (headline && allowed.length) {
-    // Arrow transition imaandaar hai: "Data Analyst → Supply Chain Data
-    // Analyst" dono side alag judge honge, dono allowed hain.
+    // An arrow transition is honest: "Data Analyst → Supply Chain Data
+    // Analyst" — both sides will be judged separately, both are allowed.
     const segments = headline.split(/[|•·/]/)
       .flatMap((x) => x.split(/\s*(?:→|->|➔|⇒)\s*/))
       .flatMap((x) => x.split(/\s+[-–—]\s+/))
-      // "Data Analyst, future Supply Chain Strategist" — comma ke
-      // baad imaandaar future hissa alag judge hoga, cap nahi lagega.
+      // "Data Analyst, future Supply Chain Strategist" — the honest future part after the comma
+      // will be judged separately, no cap will apply.
       .flatMap((x) => {
         const parts = x.split(/\s*,\s*/)
         return parts.length > 1 && parts.some((part) => BENIGN_TITLE_PREFIX_RE.test(part.trim()))
@@ -1817,32 +1817,32 @@ export function buildTruthIssues(profile = {}, resumeContext = {}, {
     for (const segment of segments) {
       let seg = segment.trim()
       if (!seg) continue
-      // Parenthetical targeting imaandaar hai: "Data Analyst
-      // (targeting Demand Planner roles)" — parenthetical hata kar
-      // asal segment judge karo, imaandaar hissa cap nahi khayega.
+      // Parenthetical targeting is honest: "Data Analyst
+      // (targeting Demand Planner roles)" — remove the parenthetical and
+      // judge the real segment; the honest part will not eat a cap.
       seg = seg.replace(/\((?:targeting|aiming|aspiring|future|seeking)[^)]*\)/gi, ' ')
         .replace(/\s+/g, ' ').trim()
       if (!seg) continue
-      // "Actively seeking <title> roles" / "Open to Work" imaandaar intent
-      // hai — prefix aur trailing roles/opportunities hata kar asal title
-      // judge karo, intent ko invented title mat bolo.
+      // "Actively seeking <title> roles" / "Open to Work" is honest intent
+      // — remove the prefix and trailing roles/opportunities and judge the real title;
+      // do not call the intent an invented title.
       seg = seg.replace(/^(actively\s+seeking|seeking|looking\s+for|open\s+to\s+work|open\s+to)\b[:\s]*/i, '')
         .replace(/\s+(roles?|opportunities|positions?|jobs?)\s*$/i, '').trim()
       if (!seg || /^open to work$/i.test(seg)) continue
-      // Degree segment ("MS Business Analytics @ ASU", "MS CS, Northeastern")
-      // job title ka daava nahi hai.
+      // A degree segment ("MS Business Analytics @ ASU", "MS CS, Northeastern")
+      // is not a job-title claim.
       if (isDegreeSegment(seg)) continue
-      // Title variant (domain prefix kam/zyada, BI=Data, Engineer=Developer,
-      // seniority kam) chamak hai, invented title nahi.
+      // A title variant (domain prefix less/more, BI=Data, Engineer=Developer,
+      // seniority less) is shine, not an invented title.
       if (isTitleVariant(seg, allowed)) continue
-      // Future/Aspiring/Soon-to-be prefix HAR title par imaandaar hai,
-      // sirf allowed title par nahi — aspiration jhooth nahi hai.
+      // A Future/Aspiring/Soon-to-be prefix is honest on EVERY title,
+      // not only on an allowed title — aspiration is not a lie.
       if (BENIGN_TITLE_PREFIX_RE.test(seg)) continue
-      // Personal tagline / Ex-<title> segment invented title nahi:
-      // "Cricket Lover", "Chai Enthusiast", "Ex-Accountant" cap nahi.
+      // A personal tagline / Ex-<title> segment is not an invented title:
+      // "Cricket Lover", "Chai Enthusiast", "Ex-Accountant" no cap.
       if (isPersonalTaglinePhrase(seg) || isExTitlePhrase(seg)) continue
-      // "<Target> at <Company>" headline mein current-job daava hai —
-      // target title chamak hai, "at employer" use naukri bana deta hai.
+      // "<Target> at <Company>" in the headline is a current-job claim —
+      // the target title is shine; "at employer" makes it a job.
       const atMatch = seg.match(/^(.+?)\s+(?:at|@)\s+([A-Z][A-Za-z&]*(?:\s+(?:[A-Z][A-Za-z&]*|of|the))*)$/)
       if (atMatch && (ROLE_NOUN.test(atMatch[1]) || isTitleCasePhrase(atMatch[1]))) {
         const leftKey = norm(atMatch[1])
@@ -1854,16 +1854,16 @@ export function buildTruthIssues(profile = {}, resumeContext = {}, {
             `Remove "at ${atMatch[2].trim()}" after "${atMatch[1].trim()}" in the headline — a target title on its own is fine, but adding an employer makes it read as a current job.`)
           continue
         }
-        if (heldKeys.has(leftKey)) continue // held title at employer sach hai
-        if (isTitleVariant(atMatch[1], heldTitles)) continue // variant title at asal employer sach hai
-        seg = atMatch[1].trim() // invented title at company: title judge karo
+        if (heldKeys.has(leftKey)) continue // a held title at the employer is truth
+        if (isTitleVariant(atMatch[1], heldTitles)) continue // a variant title at the real employer is truth
+        seg = atMatch[1].trim() // invented title at company: judge the title
       }
       const tokens = norm(seg).split(' ').filter(Boolean)
       if (!tokens.length || tokens.length > 10) continue
-      // Lamba segment (>6 token) title hai ya sentence? Title-case
-      // ratio ya sentence-case lamba title shape (role-noun ant mein,
-      // sentence verb/pronoun nahi) — "Senior supply chain demand
-      // planning and inventory optimization manager" bhi title hai.
+      // A long segment (>6 tokens) — is it a title or a sentence? Title-case
+      // ratio or sentence-case long title shape (role-noun at the end,
+      // no sentence verb/pronoun) — "Senior supply chain demand
+      // planning and inventory optimization manager" is also a title.
       if (tokens.length > 6) {
         const words = seg.split(/\s+/).filter((w) => !/^(and|of|the|for)$/i.test(w))
         const titled = words.filter((w) => /^[A-Z]/.test(w)).length
@@ -1874,17 +1874,17 @@ export function buildTruthIssues(profile = {}, resumeContext = {}, {
       let lastRole = -1
       tokens.forEach((w, i) => { if (ROLE_NOUN.test(singularTitleToken(w))) lastRole = i })
       // Noun-first shape: "Director of Analytics", "Manager, Supply
-      // Chain Analytics", "Head of Data", "VP of Analytics" — role
-      // noun pehle shabd par hai, phrase poora segment hai.
+      // Chain Analytics", "Head of Data", "VP of Analytics" — the role
+      // noun is on the first word; the phrase is the whole segment.
       const nounFirst = (ROLE_NOUN.test(singularTitleToken(tokens[0])) || SENIORITY.has(tokens[0])) &&
         (tokens[1] === 'of' || tokens[2] === 'of' || /^[A-Za-z]+,/.test(seg) ||
          (ROLE_NOUN.test(singularTitleToken(tokens[0])) && tokens.length >= 3 && lastRole === 0))
       if (lastRole < 1 && !nounFirst) {
-        // Structural suspect: title-case noun phrase jo held/target/JD
-        // title nahi aur skill/tool/employer/benign descriptor bhi
-        // nahi — aakhri shabd noun-list mein ho ya na ho (Alchemist,
-        // Whisperer, Sage, Oracle, Sherpa…). Akela shabd sirf
-        // person-suffix par suspect hai (Pune/Tableau descriptor hai).
+        // Structural suspect: a title-case noun phrase that is not a held/target/JD
+        // title and also not a skill/tool/employer/benign descriptor
+        // — whether the last word is in the noun-list or not (Alchemist,
+        // Whisperer, Sage, Oracle, Sherpa…). A lone word is suspect only
+        // on a person-suffix (Pune/Tableau is a descriptor).
         const phraseKey = tokens.map((w, i) =>
           i === tokens.length - 1 ? singularTitleToken(w) : w).join(' ')
         if (!allowedKeys.has(phraseKey) && !isDegreeSegment(seg) &&
@@ -1898,9 +1898,9 @@ export function buildTruthIssues(profile = {}, resumeContext = {}, {
         }
         continue
       }
-      // Role-noun ke baad ajnabi title-case shabd bhi suspect hai:
-      // "Supply Chain Data Analyst Alchemist" allowed title ke peeche
-      // chhupa invented title hai. Location/tool/metric descriptor nahi.
+      // An unfamiliar title-case word after the role-noun is also suspect:
+      // "Supply Chain Data Analyst Alchemist" is an invented title hidden behind an allowed title.
+      // A location/tool/metric descriptor is not.
       if (lastRole >= 1 && lastRole < tokens.length - 1 && isTitleCasePhrase(seg)) {
         const trailing = seg.split(/\s+/).slice(lastRole + 1).join(' ')
         if (!benignPhrase(trailing) && !allowedKeys.has(norm(seg))) {
@@ -1920,7 +1920,7 @@ export function buildTruthIssues(profile = {}, resumeContext = {}, {
       if (allowedKeys.has(phraseTokens.join(' '))) continue
       if (allowedKeys.has(phraseTokens.map((w, i) =>
         i === phraseTokens.length - 1 ? singularTitleToken(w) : w).join(' '))) continue
-      // Allowed title phrase ke andar hai: bacha prefix judge karo
+      // It is inside an allowed title phrase: judge the remaining prefix
       let contained = null
       for (const t of allowed) {
         const tt = norm(t).split(' ')
@@ -1933,9 +1933,9 @@ export function buildTruthIssues(profile = {}, resumeContext = {}, {
         const before = phraseTokens.slice(0, contained.at)
         const after = phraseTokens.slice(contained.at + contained.tt.length)
         const beforeText = before.join(' ')
-        // Transition imaandaar hai: "Ex-Teacher turned Data Analyst",
-        // "Teacher transitioning to <target>" — pehla hissa past
-        // identity hai, current invented title nahi.
+        // A transition is honest: "Ex-Teacher turned Data Analyst",
+        // "Teacher transitioning to <target>" — the first part is a past
+        // identity, not a current invented title.
         const transitionSafe = !after.length &&
           before.some((w) => ['turned', 'transitioning', 'transition', 'moving', 'switching'].includes(w))
         const beforeSafe = transitionSafe ||
@@ -1978,25 +1978,25 @@ export function buildTruthIssues(profile = {}, resumeContext = {}, {
     }
   }
 
-  // 2. Current-job daava About mein: target/JD/invented title ko abhi ki
-  // naukri bolna. Held title sach hai; targeting/aiming/working-towards/
-  // future/not-yet wording imaandaar hai, cap nahi lagega.
+  // 2. Current-job claim in About: calling a target/JD/invented title the current
+  // job. A held title is truth; targeting/aiming/working-towards/
+  // future/not-yet wording is honest, no cap will apply.
   const about = str(p.about || p.summary)
-  // Imaandaar intent sentence claim nahi hai: hope/ambition/learning-
-  // the-ropes/training-to-become/not-as/supports/want-one-day sab
-  // aspiration ya sach hai, cap nahi lagega aur guard bigaadega nahi.
+  // An honest intent sentence is not a claim: hope/ambition/learning-
+  // the-ropes/training-to-become/not-as/supports/want-one-day, all
+  // aspiration or truth; no cap will apply and the guard will not spoil it.
   const HONEST_SENTENCE = /\b(aiming|working towards|working toward|targeting|seeking|aspiring|preparing for|preparing to become|training to become|studying to become|learning the ropes|goal is|goal to|next step|transitioning|future|hope to|hoping to|my hope|ambition is|my ambition|planning to|want to become|want to be|want to work as|want the\b[^.;]{0,60}\bone day|wish to|not as|not (?:a|an)\b[^.;]{0,50}\byet|supports|supporting|one day|someday|eventually|dream is|focused on|interested in|looking for|open to)\b/i
   if (about) {
-    // Target title jo held title ka variant hai (Healthcare Business
-    // Analyst jab held Business Analyst hai, dates/employer exact) wo
-    // positioning hai, current-job jhooth nahi. Claim sirf tab jab title
-    // held family se bahar ho (Teacher -> "Data Analyst with 3 years").
+    // A target title that is a variant of the held title (Healthcare Business
+    // Analyst when held is Business Analyst, dates/employer exact) — that
+    // is positioning, not a current-job lie. A claim only when the title
+    // is outside the held family (Teacher -> "Data Analyst with 3 years").
     const claimTitles = [...new Set([
       ...allowed.filter((t) => !heldKeys.has(norm(t)) && !isTitleVariant(t, heldTitles)),
       ...inventedHeadlineTitles.filter((t) => !isTitleVariant(t, heldTitles)),
     ])]
-    // Claim-shape: subject/possessive/seat/chair/@ har roop — sirf
-    // "I am a X" nahi. "employs me as its X", "counts me among its Xs",
+    // Claim-shape: subject/possessive/seat/chair/@ every form — not only
+    // "I am a X". "employs me as its X", "counts me among its Xs",
     // "know me as the X", "business card reads X", "I am <Company>'s X",
     // "clock in as <Company>'s X", "stint as X", "seat is X",
     // "desk is that of a X", "brought me on board to be their X",
@@ -2006,12 +2006,12 @@ export function buildTruthIssues(profile = {}, resumeContext = {}, {
     const LABEL_BEFORE = /\b(post|designation|role|title|position|current post|current role)\s*:\s*$/i
     for (const title of claimTitles) {
       const esc = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      // Plural roop bhi: "counts me among its Supply Chain Data Analysts"
+      // Plural form too: "counts me among its Supply Chain Data Analysts"
       for (const m of about.matchAll(new RegExp(`\\b${esc}s?\\b`, 'gi'))) {
         const before = about.slice(Math.max(0, m.index - 140), m.index)
         const after = about.slice(m.index + m[0].length, m.index + m[0].length + 60)
         const sentenceBefore = before.split(/[.!?;]\s*/).pop() || ''
-        // Imaandaar targeting sentence claim nahi hai — "aiming for X
+        // An honest targeting sentence is not a claim — "aiming for X
         // roles", "working towards X roles", "I am not a X yet",
         // "hope/ambition/learning-ropes/not-as/supports/one-day".
         if (HONEST_SENTENCE.test(sentenceBefore)) continue
@@ -2025,7 +2025,7 @@ export function buildTruthIssues(profile = {}, resumeContext = {}, {
         // "clock in as Sample Logistics' X"
         const possessiveClaim = /(?:['’]s|s['’])\s*$/.test(before) &&
           /\b(i am|have been|employ|clock|know me|serve|work|counts me|hired as|appointed|brought me|joined)\b/i.test(sentenceBefore)
-        // Seat/chair/post/job/mandate/remit/portfolio/brief ke saath
+        // A title with seat/chair/post/job/mandate/remit/portfolio/brief:
         // title: "The X chair is mine", "held the X post", "stepped
         // into the X job", "trusts me with its X mandate", "The X
         // remit sits with me", "X responsibilities fall to me".
@@ -2042,9 +2042,9 @@ export function buildTruthIssues(profile = {}, resumeContext = {}, {
         }
       }
     }
-    // 2B. About-only invented title: headline saaf ho lekin About mein
-    // "I am a Demand Planner / Supply Chain Strategist…" — claim-shape
-    // se title phrase nikalo, held/target/JD na ho to invented hai.
+    // 2B. About-only invented title: the headline may be clean but in About
+    // "I am a Demand Planner / Supply Chain Strategist…" — extract the title phrase from the claim-shape;
+    // if it is not held/target/JD, it is invented.
     const TITLE_CAP = '([A-Z][A-Za-z&/\\-]*(?:\\s+(?:[A-Z][A-Za-z&/\\-]*|of|the|and)){0,7}?)'
     const TITLE_STOP = '(?=\\s+(?:at|for|with|where|in|who|speciali[sz]ing|focused|based|bringing|delivering|chair|seat|position|role|post|job|mandate|remit|portfolio|brief|responsibilities|opening|hat)\\b|[.,;!?]|$)'
     const CLAIM_PATTERNS = [
@@ -2064,7 +2064,7 @@ export function buildTruthIssues(profile = {}, resumeContext = {}, {
       new RegExp(`\\b(?:offer letter|nameplate)\\b[^.;]{0,60}?\\bsays ${TITLE_CAP}${TITLE_STOP}`, 'gi'),
       new RegExp(`\\bheld the ${TITLE_CAP}\\s+(?:post|position|role)\\b`, 'gi'),
       // Sentence-case invented title: "I am a supply chain alchemist"
-      // (domain shabd + ajnabi ant; "quick learner" benign descriptor)
+      // (domain words + unfamiliar ending; "quick learner" benign descriptor)
       new RegExp(`\\bI(?:['’]m| am) (?:currently )?(?:a|an) ([a-z][a-z\\-]*(?:\\s+[a-z][a-z\\-]*){1,4}?)${TITLE_STOP}`, 'g'),
     ]
     for (const re of CLAIM_PATTERNS) {
@@ -2073,19 +2073,19 @@ export function buildTruthIssues(profile = {}, resumeContext = {}, {
         const sentenceBefore = about.slice(0, m.index).split(/[.!?;]\s*/).pop() || ''
         if (HONEST_SENTENCE.test(sentenceBefore)) continue
         const tokens = norm(rawTitle).split(' ').filter(Boolean)
-        // Future/Aspiring prefix About mein bhi imaandaar hai
+        // A Future/Aspiring prefix is honest in About too
         if (BENIGN_TITLE_PREFIX_RE.test(rawTitle)) continue
-        // "I am a Cricket Lover / an Ex-Accountant" personal/past
-        // pehchan hai, invented current title nahi.
+        // "I am a Cricket Lover / an Ex-Accountant" is a personal/past
+        // identity, not an invented current title.
         if (isPersonalTaglinePhrase(rawTitle) || isExTitlePhrase(rawTitle)) continue
         let lastRole = -1
         tokens.forEach((w, i) => { if (ROLE_NOUN.test(singularTitleToken(w))) lastRole = i })
         const nounFirst = ROLE_NOUN.test(singularTitleToken(tokens[0] || '')) && tokens[1] === 'of'
         if (lastRole < 0) {
-          // Structural suspect: claim-shape mein title-case (ya domain
-          // wala sentence-case) noun phrase jo allowed/held nahi aur
-          // benign descriptor/skill/tool bhi nahi — Alchemist/
-          // Whisperer noun-list ke bina pakda jayega.
+          // Structural suspect: in the claim-shape, a title-case (or domain-
+          // bearing sentence-case) noun phrase that is not allowed/held and
+          // also not a benign descriptor/skill/tool — Alchemist/
+          // Whisperer will be caught without a noun-list.
           const domainContext = tokens.some((w) =>
             ['supply', 'chain', 'data', 'inventory', 'demand', 'analytics', 'warehouse', 'procurement', 'forecasting', 'logistics', 'operations'].includes(w))
           const titleCase = isTitleCasePhrase(rawTitle)
@@ -2111,15 +2111,15 @@ export function buildTruthIssues(profile = {}, resumeContext = {}, {
         const key = phraseTokens.join(' ')
         if (allowedKeys.has(key) || heldKeys.has(key)) continue
         if (isTitleVariant(phrase, allowed)) continue
-        // Benign/seniority prefix ke peeche held title sach hai
+        // A held title behind a benign/seniority prefix is truth
         // ("senior Data Analyst", "experienced Data Analyst")
         const stripped = phraseTokens.filter((w) =>
           !BENIGN_PREFIX.has(w) && !SENIORITY.has(w)).join(' ')
         if (heldKeys.has(stripped) || allowedKeys.has(stripped)) continue
-        // Held title ka hissa akela ("Analyst") invented nahi
+        // A part of the held title alone ("Analyst") is not invented
         if (heldTitles.some((h) => norm(h).split(' ').every((w) => phraseTokens.includes(w)) &&
             phraseTokens.length <= norm(h).split(' ').length)) continue
-        if (claimTitles.some((t) => norm(t) === key)) continue // upar current-job mein hai
+        if (claimTitles.some((t) => norm(t) === key)) continue // it is in the current-job above
         push('invented_title', 'The About section uses a title that is not on the resume or in the job descriptions',
           `LinkedIn About: "…${about.slice(Math.max(0, m.index - 30), m.index + m[0].length + 30).trim()}…" — "${phrase}"`,
           heldFact,
@@ -2128,11 +2128,11 @@ export function buildTruthIssues(profile = {}, resumeContext = {}, {
     }
   }
 
-  // 3. Dates mismatch (job + education): datesCheck ka saboot jyon ka tyon
+  // 3. Dates mismatch (job + education): the datesCheck proof as it is
   const dc = datesCheck || checkDateConsistency(p, resumeContext)
   for (const e of arr(dc?.entries)) {
     if (e.status !== 'mismatch') continue
-    // 2-6 mahine ka drift medium hai; Present-vs-ended ya 6+ mahine high.
+    // A 2-6 month drift is medium; Present-vs-ended or 6+ months high.
     const maxDiff = Math.max(e.startDiffMonths || 0, e.endDiffMonths || 0)
     const presentVsEnded = /current \(Present\)/.test(e.detail || '')
     push('date_mismatch',
@@ -2143,13 +2143,13 @@ export function buildTruthIssues(profile = {}, resumeContext = {}, {
       presentVsEnded || maxDiff > 6 ? 'high' : 'medium')
   }
 
-  // 4. Experience title mismatch: cross-analysis title_drift (promotion
-  // history mein best-match entry se compare hota hai, isliye latest-role
-  // par galat flag nahi). Dates wala mismatch upar alag se hai.
+  // 4. Experience title mismatch: cross-analysis title_drift (in promotion
+  // history it is compared with the best-match entry, so no wrong flag on the latest role).
+  // The dates mismatch is separate above.
   for (const d of arr(crossAnalysis?.discrepancies)) {
     if (d.type !== 'title_drift') continue
-    // Wahi daava do baar mat gino: headline invented_title (Senior X)
-    // aur experience title_mismatch (Senior X vs X) ek hi inflation hai.
+    // Do not count the same claim twice: headline invented_title (Senior X)
+    // and experience title_mismatch (Senior X vs X) is one and the same inflation.
     if (inventedHeadlineTitles.some((t) =>
         titleCoreAndLevel(t).core === titleCoreAndLevel(d.linkedinClaim || '').core &&
         titleCoreAndLevel(t).level === titleCoreAndLevel(d.linkedinClaim || '').level)) continue
@@ -2160,22 +2160,22 @@ export function buildTruthIssues(profile = {}, resumeContext = {}, {
       (/\b(mein|nahi|hai|karo|theek|rakho|dono|jagah|asal)\b/i.test(d.recommendation || '') ? '' : d.recommendation) || 'Use the same actual job title in both places.')
   }
 
-  // 5. Fake current employer: LinkedIn par current job aisi company
-  // mein hai jo resume mein kahin nahi, aur title bhi held nahi hai
-  // (target/invented/domain-fragment title ka daava — role-noun ho
-  // ya na ho, "Supply Chain @ Global Retail Group" bhi current-job
-  // daava hai). Current shape sirf Present/isCurrent nahi hai:
-  // startDate-only (endDate nahi, "Jan 2022 –") bhi LinkedIn par
-  // current job hi dikhta hai. Purani job (end date ke saath) resume
-  // se chhodi ho sakti hai, isliye sirf current shape par flag hai.
-  // Held title — ya uska promotion roop "Senior <held>" — ke saath
-  // nayi company asal promotion/job-change ho sakti hai (resume
-  // purana ho sakta hai), use galat flag nahi karte. Company match
-  // sakht hai: "Sample Logistics International" / "Sample Global
-  // Logistics" resume ke "Sample Logistics" ke barabar nahi maane
-  // jayenge (global/international/group alag entity ho sakti hai);
-  // sirf legal/tech suffix (Technologies/Solutions/Ltd) chalega.
-  // Wording imaandaar hai: "resume mein nahi mila".
+  // 5. Fake current employer: on LinkedIn the current job is in such a company
+  // that is nowhere in the resume, and the title too is not held
+  // (a claim of a target/invented/domain-fragment title — whether there is a role-noun
+  // or not, "Supply Chain @ Global Retail Group" is also a current-job
+  // claim). The current shape is not only Present/isCurrent:
+  // startDate-only (no endDate, "Jan 2022 –") also shows on LinkedIn
+  // as the current job itself. An old job (with an end date) can have been
+  // left out of the resume, so the flag is only on the current shape.
+  // With a held title — or its promotion form "Senior <held>" —
+  // a new company can be a real promotion/job-change (the resume
+  // can be old); we do not wrongly flag it. The company match
+  // is strict: "Sample Logistics International" / "Sample Global
+  // Logistics" will not be taken as equal to the resume's "Sample Logistics"
+  // (global/international/group can be a different entity);
+  // only a legal/tech suffix (Technologies/Solutions/Ltd) will do.
+  // The wording is honest: "not found in the resume".
   const isHeldEquivalent = (title) => {
     if (isTitleVariant(title, heldTitles)) return true
     const tokens = norm(title).split(' ').filter(Boolean)
@@ -2204,7 +2204,7 @@ export function buildTruthIssues(profile = {}, resumeContext = {}, {
       const range = rangeOfEntry(e)
       const isCurrent = e?.isCurrent === true || range?.end === 'present' ||
         PRESENT_RE.test(dateTextOf(e)) ||
-        // startDate-only current shape: start hai, end nahi
+        // startDate-only current shape: there is a start, no end
         Boolean(range?.start && !range?.end)
       if (!isCurrent) continue
       if (isHeldEquivalent(title)) continue
@@ -2216,13 +2216,13 @@ export function buildTruthIssues(profile = {}, resumeContext = {}, {
     }
   }
 
-  // 5B. False current job: wahi company LinkedIn par current hai,
-  // resume par woh job khatm ho chuki hai (end date hai, Present
-  // nahi). 27 Dec 2026 tod-phod mein ye pakda nahi gaya tha —
-  // datesCheck start-only current shape ko mismatch nahi bolta tha.
-  // Resume par koi bhi current job ho to flag nahi (job badli ho
-  // sakti hai, resume naya sach hai); sirf tab jab resume ki sabse
-  // nayi job bhi khatm hai aur LinkedIn purani ko current dikha raha.
+  // 5B. False current job: the same company is current on LinkedIn;
+  // on the resume that job has ended (there is an end date, not Present).
+  // In the 27 Dec 2026 break-it testing this was not caught —
+  // datesCheck did not call the start-only current shape a mismatch.
+  // If there is any current job on the resume, no flag (the job may have changed,
+  // the resume is the new truth); only when the resume's newest
+  // job too has ended and LinkedIn is showing the old one as current.
   const resumeHasCurrent = resumeExp.some((e) => {
     const r = rangeOfEntry(e)
     return e?.isCurrent === true || e?.current === true || r?.end === 'present' ||
@@ -2250,16 +2250,16 @@ export function buildTruthIssues(profile = {}, resumeContext = {}, {
     }
   }
 
-  // 6. Invented certification: platform cert jiska platform resume
-  // skills/bullets/projects mein kahin proven nahi. Platform cert ke
-  // naam mein ho ya sirf issuer mein ("Solutions Architect –
-  // Professional", issuer Amazon Web Services) ya alias mein
-  // (SnowPro = Snowflake, RapidResponse = Kinaxis) — teeno pakde
-  // jayenge. Generic/domain cert (Google Data Analytics) ya proven
-  // platform ki cert (Power BI) resume par na ho to bhi flag nahi —
-  // cert resume se chhoda ho sakta hai. Google ki platform cert
-  // (Professional Data Engineer / Cloud Architect) domain cert se
-  // alag hai. Wording: "resume mein nahi mila".
+  // 6. Invented certification: a platform cert whose platform is proven nowhere in the resume
+  // skills/bullets/projects. Whether it is in the platform cert's
+  // name or only in the issuer ("Solutions Architect –
+  // Professional", issuer Amazon Web Services) or in an alias
+  // (SnowPro = Snowflake, RapidResponse = Kinaxis) — all three will be caught.
+  // A generic/domain cert (Google Data Analytics) or a proven
+  // platform's cert (Power BI), even if not on the resume, no flag —
+  // a cert can have been left out of the resume. Google's platform cert
+  // (Professional Data Engineer / Cloud Architect) is separate from a domain cert.
+  // Wording: "not found in the resume".
   const CERT_PLATFORMS = [
     [/\b(aws|amazon web services)\b|\bsolutions architect\b[^.;]{0,60}\bamazon\b|\bamazon\b[^.;]{0,60}\bsolutions architect\b/i, ['aws', 'amazon web services']],
     [/\bazure\b/i, ['azure']],
@@ -2293,10 +2293,10 @@ export function buildTruthIssues(profile = {}, resumeContext = {}, {
   for (const c of liCerts) {
     const certName = str(typeof c === 'string' ? c : c?.name || c?.title)
     if (!certName) continue
-    // Course/completion certificate resume par na hona falsehood nahi hai
+    // A course/completion certificate not being on the resume is not a falsehood
     // ("The Complete Introduction to Data Analytics with Tableau").
-    // Invented sirf professional credential daava hai jiska platform bhi
-    // resume mein proven nahi (AWS Certified ML - Specialty).
+    // Invented is only a professional credential claim whose platform too is not
+    // proven in the resume (AWS Certified ML - Specialty).
     if (COURSE_CERT_RE.test(certName) && !/\b(certified|specialty)\b/i.test(certName)) continue
     if (!CREDENTIAL_RE.test(certName)) continue
     if (resumeCertNames.some((r) => {
@@ -2316,8 +2316,8 @@ export function buildTruthIssues(profile = {}, resumeContext = {}, {
       'If the certification is real, add it to the resume too and show proof of the platform (a project or work sample); if not, remove it from LinkedIn.')
   }
 
-  // 7. Inflated skills: claimed bank bada, resume proven overlap kam
-  // (proof bullets/projects text se bhi, alias ke saath)
+  // 7. Inflated skills: claimed bank big, resume proven overlap small
+  // (proof from bullets/projects text too, with aliases)
   const inflation = skillsInflationInfo(nameList(p.skills), resumeSkillNames, resumeProofText(resume))
   if (inflation.inflated) {
     push('inflated_skills', 'Skills are listed beyond what the resume proves',

@@ -1,46 +1,46 @@
 /**
  * Default-allow disclosure + DOCX sense gate (22 Dec 2026).
  *
- * Aditya correction: "Admin pe confirm kyun karna hai, by default ye
- * cheezein karni hi hain humein." Sense-based woven skill aur
- * declared+flagged suggested metric BY DEFAULT DOCX mein jaate hain.
- * Admin confirm gate block nahi karta; preparation document mein har
- * added cheez disclosed hai aur admin ko defaultAllowed list dikhti
- * hai (X-Confirmation-Summary header), par rukawat nahi.
+ * Aditya correction: "Why confirm on admin? By default we must do
+ * these things." A sense-based woven skill and a
+ * declared+flagged suggested metric go into the DOCX BY DEFAULT.
+ * The admin confirm gate does not block; every added thing is disclosed
+ * in the preparation document and the admin sees the defaultAllowed list
+ * (X-Confirmation-Summary header), but it is not an obstacle.
  *
- * Sirf senseless / chhupaya jhooth rukta hai:
- *  (a) woven skill jiska ORIGINAL bullet mein anchor nahi
- *      (anchorScore < 2 ya blocked — anchorScore.js leaf, weavePlanner
- *      wala hi sense check) -> rewrite exclude (original render),
- *      skill har section se strip, blockedSenseless disclosure.
- *  (b) undeclared metric (rewrite mein number, addedMetrics mein
- *      declare nahi) -> strip, strip clean na ho to bullet exclude.
- *  (c) isNewAdded invented-story bullet -> existing gate: admin
- *      confirm bina nahi (ye woven/suggested se alag hai).
- *  (d) section claim (summary/headline/skills/experience) jiska kahin
- *      original bullet anchor nahi -> strip. Section metric jo kisi
- *      declared bullet metric se match nahi -> strip.
+ * Only a senseless / hidden falsehood stops:
+ *  (a) a woven skill with no anchor in the ORIGINAL bullet
+ *      (anchorScore < 2 or blocked — the anchorScore.js leaf, the same
+ *      sense check as weavePlanner) -> rewrite excluded (original render),
+ *      skill stripped from every section, blockedSenseless disclosure.
+ *  (b) an undeclared metric (a number in the rewrite, not declared in
+ *      addedMetrics) -> strip; if the strip is not clean, exclude the bullet.
+ *  (c) an isNewAdded invented-story bullet -> existing gate: not without
+ *      admin confirm (this is separate from woven/suggested).
+ *  (d) a section claim (summary/headline/skills/experience) with no
+ *      original bullet anchor anywhere -> strip. A section metric that matches no
+ *      declared bullet metric -> strip.
  *
- * Unlock ka concept ab sense-check hai, confirm nahi: admin confirm
- * inputs (ids/skill names/confirm-all/records) senseless claim ko
- * NAHI kholte, aur candidate/forged record kuch unlock nahi karta.
- * Do human-authorship exceptions, dono disclosed: admin ka edited
- * bullet (uske apne shabd) aur admin-confirmed isNewAdded bullet
- * (verified story; uske andar ka undeclared metric phir bhi rukta hai).
+ * The unlock concept is now a sense-check, not confirm: admin confirm
+ * inputs (ids/skill names/confirm-all/records) do NOT open a senseless claim,
+ * and a candidate/forged record unlocks nothing.
+ * Two human-authorship exceptions, both disclosed: the admin's edited
+ * bullet (their own words) and an admin-confirmed isNewAdded bullet
+ * (verified story; an undeclared metric inside it still stops).
  *
- * Audit trail: har default-allowed claim ka record banta hai —
- * source='default_allow', confirmedBy='system_default' — jab tak admin
- * ne usi claim ko explicitly confirm na kiya ho (tab confirmedBy=
+ * Audit trail: a record is made for every default-allowed claim —
+ * source='default_allow', confirmedBy='system_default' — unless the admin
+ * has explicitly confirmed that same claim (then confirmedBy=
  * 'admin', source bullet_id/skill_name/confirm_all/edited_bullet).
- * Records persist hote hain (user.aiReport.confirmationRecords +
- * user.assessmentReport.resume_agent.confirmationRecords) par gate
- * records par depend nahi karta; sense har baar dobara check hota hai,
- * isliye forged/replayed record senseless ko kabhi nahi khol sakta.
+ * Records persist (user.aiReport.confirmationRecords +
+ * user.assessmentReport.resume_agent.confirmationRecords) but the gate
+ * does not depend on records; sense is checked again every time,
+ * so a forged/replayed record can never open a senseless claim.
  *
- * Critic hardening rakhi gayi hai: undeclared weave/metric detection
- * rewrite-vs-original se, section claims, stored bullet flags par zero
- * trust, empty/duplicate bulletId fail-closed, candidateKey binding
- * records ke liye, record shape validation.
+ * Critic hardening is kept: undeclared weave/metric detection
+ * from rewrite-vs-original, section claims, zero trust on stored bullet flags,
+ * empty/duplicate bulletId fail-closed, candidateKey binding
+ * for records, record shape validation.
  */
 import { stripSuggestedMetrics } from './docxGate.js'
 import { skillSense, ANCHOR_SENSE_THRESHOLD } from '../agents/resume/bulletEngine/anchorScore.js'
@@ -110,11 +110,11 @@ export function keywordInText(kw, text) {
 }
 
 /**
- * Skill mention tabhi claim hai jab woh negated/learning na ho
- * (critic D, 22 Dec 2026): "No SAP experience; learning Go" ya
- * "SAP (In-Progress)" claim nahi hai — na claimed lane ka saboot,
- * na strip karne layak jhooth. "Azure DevOps" akela Azure (cloud)
- * ka claim bhi nahi hai.
+ * A skill mention is a claim only when it is not negated/learning
+ * (critic D, 22 Dec 2026): "No SAP experience; learning Go" or
+ * "SAP (In-Progress)" is not a claim — neither proof for the claimed lane,
+ * nor a falsehood fit to strip. "Azure DevOps" alone is not a claim of Azure (cloud)
+ * either.
  */
 export function cleanSkillMention(kw, text) {
   const k = normalizeSkillKey(kw)
@@ -704,16 +704,16 @@ function analyzeClaims({
 
   // Section skill claims: allowed iff the skill is default-allowed in
   // a rendered bullet OR some ORIGINAL bullet anchors it
-  // (anchorScore >= threshold). Kahin anchor nahi = senseless strip —
-  // LEKIN candidate ki apni original claimed skill (uske apne resume
-  // ke skills/summary/headline mein pehle se thi) strip nahi hoti:
-  // woh writer ka invented claim nahi, candidate ka claimed lane hai.
-  // Use hatane se DOCX ka literal match original resume se gir jaata
-  // tha (Sanjana Data Modeling/ETL/Azure, Alekya JavaScript — proof
-  // test 22 Dec 2026). Claimed skill rehti hai, prep doc mein
-  // "claimed, bullet proof nahi — confirm karo" disclosed hoti hai,
-  // aur proven/matched mein kabhi nahi ginti. Writer-added anchor-less
-  // section claim (original mein nahi thi) ab bhi strip hoti hai.
+  // (anchorScore >= threshold). No anchor anywhere = senseless strip —
+  // BUT the candidate's own original claimed skill (it was already in their own resume's
+  // skills/summary/headline) is not stripped:
+  // it is not the writer's invented claim; it is the candidate's claimed lane.
+  // Removing it made the DOCX literal match with the original resume fall
+  // (Sanjana Data Modeling/ETL/Azure, Alekya JavaScript — proof
+  // test 22 Dec 2026). The claimed skill stays, disclosed in the prep doc as
+  // "claimed, no bullet proof — please confirm",
+  // and never counts in proven/matched. A writer-added anchor-less
+  // section claim (it was not in the original) still strips.
   const originalBulletTexts = [
     ...(original ? bulletTextsOf(original) : []),
     ...bullets.map((x) => x.originalText).filter(Boolean),
@@ -749,10 +749,10 @@ function analyzeClaims({
       if (best.sense) break
     }
     const anchored = defaultAllowedSkillSet.has(c.skill) || best.sense === true
-    // Regulated-framework claim (HIPAA/GDPR/SOX/PCI/FERPA) bina domain
-    // anchor ke claimed lane mein bhi nahi bachegi, aur jis skill ka
-    // senseless weave bullet mein block hua uska section claim bhi
-    // strip hoga — claimed-keep sirf aam claimed skill ke liye hai.
+    // A regulated-framework claim (HIPAA/GDPR/SOX/PCI/FERPA) without a domain
+    // anchor will not survive even in the claimed lane, and the section claim of a skill whose
+    // senseless weave was blocked in a bullet will also
+    // strip — claimed-keep is only for an ordinary claimed skill.
     const senselessWovenKeys = new Set(bullets
       .filter((x) => !x.renders)
       .flatMap((x) => x.senselessWoven.map((s) => normalizeSkillKey(s.skill))))
@@ -761,13 +761,13 @@ function analyzeClaims({
       !senselessWovenKeys.has(c.skill) &&
       !/\b(hipaa|gdpr|sox|pci[-\s]?dss|ferpa)\b/i.test(c.skill)
     const allowed = anchored || candidateClaimed
-    // Disclosure jhooth na bole (critic D, 22 Dec 2026): working
-    // canonical ke experience bullet mein label hai, par usi bulletId
-    // ka rendered audit rewrite (admin edit / writer rewrite) label
-    // ke bina hai to sanitize DOCX mein audit text hi rakhega — label
-    // DOCX mein gaya hi nahi, prep doc "added" nahi bol sakti. Aisi
-    // claim disclosure se gayab hogi (blocked bhi nahi: admin/writer
-    // ne khud hataya hai).
+    // Disclosure must not state a falsehood (critic D, 22 Dec 2026): if the working
+    // canonical experience bullet has the label, but the rendered audit rewrite
+    // (admin edit / writer rewrite) for that same bulletId is without the label,
+    // sanitize will keep only the audit text in the DOCX — the label
+    // never went into the DOCX, so the prep doc cannot say "added". Such a
+    // claim will disappear from disclosure (not blocked either: the admin/writer
+    // removed it themselves).
     let overwrittenExperienceClaim = false
     if (c.location === 'experience') {
       const workingBullets = [
@@ -977,8 +977,8 @@ function disclosureOf(a) {
       }
     }
     if (m.level === 'derived' && x.renders) {
-      // Derived goes into the DOCX by default too — admin list mein
-      // bhi dikhe, sirf prep doc mein nahi (critic, 22 Dec 2026).
+      // Derived goes into the DOCX by default too — it should show in the admin list
+      // as well, not only in the prep doc (critic, 22 Dec 2026).
       defaultAllowed.push({
         kind: 'metric', bulletId: x.bulletId || null, metrics: m.newTokens,
         source: 'default_allow', metricStatus: 'derived',
@@ -991,10 +991,9 @@ function disclosureOf(a) {
       })
     }
     // Kept candidate metrics: auditable basis in prep doc (23 Dec 2026
-    // blind-recruiter fix). Number candidate ke original bullet se aaya
-    // hai, pipeline ne invent nahi kiya — par recruiter baseline/metric
-    // definition puchega, isliye har kept number prep entry mein basis
-    // ke saath disclosed hai.
+    // blind-recruiter fix). The number came from the candidate's original bullet;
+    // the pipeline did not invent it — but a recruiter will ask the baseline/metric
+    // definition, so every kept number is disclosed in a prep entry with its basis.
     if (x.renders && x.originalText && x.rewrittenText) {
       const origMetricKeys = new Set(metricTokensIn(x.originalText).map(normalizeMetricKey))
       const keptMetrics = [...new Set(metricTokensIn(x.rewrittenText)
@@ -1010,8 +1009,8 @@ function disclosureOf(a) {
     }
     if (x.isNewAdded && x.newAddedConfirmed && x.renders) {
       // Admin-verified invented-story bullet enters the DOCX; it must
-      // be listed even when it carries no skill/metric claim, warna
-      // disclosure mein chhup jaata hai (critic, 22 Dec 2026).
+      // be listed even when it carries no skill/metric claim, otherwise
+      // it hides in disclosure (critic, 22 Dec 2026).
       defaultAllowed.push({
         kind: 'bullet', bulletId: x.bulletId || null,
         source: x.edited ? 'admin_edited' : 'admin_confirmed_new_added',
@@ -1041,9 +1040,9 @@ function disclosureOf(a) {
     .map((e) => `${normalizeSkillKey(e.skill)}::${e.status}`))
   for (const c of a.sectionSkills) {
     if (c.candidateClaimed) {
-      // Candidate ki apni claimed skill: DOCX mein rehti hai, par
-      // "added by default" nahi hai aur proven bhi nahi — prep doc
-      // mein claimed-unproven disclosed, call par confirm hoga.
+      // The candidate's own claimed skill: it stays in the DOCX, but
+      // it is not "added by default" and not proven either — disclosed
+      // claimed-unproven in the prep doc, and confirmed on the call.
       if (!prepSkillKeys.has(`${c.skill}::claimed_unproven_kept`)) {
         prepSkillKeys.add(`${c.skill}::claimed_unproven_kept`)
         prepDocEntries.push({
@@ -1227,8 +1226,8 @@ export function buildConfirmationRecords(opts = {}) {
   const recordedMetrics = new Set(records.filter((r) => r.kind === 'metric')
     .flatMap((r) => r.metrics.map(normalizeMetricKey)))
   for (const c of a.sectionSkills) {
-    // Candidate-claimed original skill koi added claim nahi hai —
-    // uska confirmation/default-allow record nahi banta.
+    // A candidate-claimed original skill is not an added claim —
+    // no confirmation/default-allow record is made for it.
     if (!c.allowed || c.candidateClaimed || recordedSkills.has(c.skill)) continue
     recordedSkills.add(c.skill)
     const admin = adminExplicit &&

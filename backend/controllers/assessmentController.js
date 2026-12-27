@@ -256,11 +256,11 @@ export const saveAnswers = async (req, res) => {
       }
     }
 
-    // Team5 N10/N27/N36: NoSQL/size/khaali-form guard store se pehle.
+    // Team5 N10/N27/N36: NoSQL/size/empty-form guard before storing.
     const answersCheck = validateAnswersInput(answers, semanticProfile)
     if (!answersCheck.ok) {
       return res.status(400).json({ success: false, code: 'INVALID_ANSWERS',
-        message: `Form data theek nahi hai: ${answersCheck.errors.join('; ')}` })
+        message: `The form data is not correct: ${answersCheck.errors.join('; ')}` })
     }
     const dupKey = crypto.createHash('sha256')
       .update(`${userId}:${JSON.stringify(answers)}:${req.file?.originalname || ''}:${req.file?.buffer?.length || 0}`)
@@ -268,13 +268,13 @@ export const saveAnswers = async (req, res) => {
     const dupAt = saveAnswersSeen.get(dupKey)
     if (dupAt && Date.now() - dupAt < 120000 && !req.file) {
       return res.status(200).json({ success: true, duplicate: true,
-        message: 'Yehi form abhi submit hua tha — dobara process nahi kiya.' })
+        message: 'This same form was just submitted — it was not processed again.' })
     }
     saveAnswersSeen.set(dupKey, Date.now())
     if (saveAnswersSeen.size > 1000) saveAnswersSeen.clear()
     if (!Object.keys(answers).some((k) => VALID_FORM_KEYS.has(k))) {
       return res.status(400).json({ success: false, code: 'ANSWERS_EMPTY',
-        message: 'Form khaali hai — pehle sawalon ke jawab bharein, phir submit karein.' })
+        message: 'The form is empty — please answer the questions first, then submit.' })
     }
     try {
       const user = await User.findById(userId)
@@ -595,18 +595,18 @@ export const saveAnswers = async (req, res) => {
     await user.save()
 
     await VisitorSession.updateMany(
-      // Team5 N35: email match se dusre ki session nahi judti —
-      // sirf apni userId wali session complete hoti hai.
+      // Team5 N35: an email match does not attach someone else's session —
+      // only the session with your own userId is completed.
       { userId: user._id },
       { $set: { completed: true, userId: user._id, maxStepReached: 4 } }
     ).catch(() => {})
 
-    // Team1 wire-up: parse-fail/empty resume par silent success band —
-    // saaf 422 + re-upload state (scanned/password/corrupt).
+    // Team1 wire-up: silent success on parse-fail/empty resume is off —
+    // a clear 422 + re-upload state (scanned/password/corrupt).
     if (!user.resumeJson?.experiences?.length && !user.resumeJson?.experience?.length && !user.resumeJson?.skills?.length) {
       return res.status(422).json({
         success: false, code: 'RESUME_PARSE_FAILED', nextAction: 'reupload_resume',
-        message: 'Aapka resume padha nahi ja saka (scanned/password/corrupt ho sakta hai). Kripya text wala PDF/DOCX dobara upload karein.',
+        message: 'Your resume could not be read (it may be scanned/password-protected/corrupt). Please upload a text PDF/DOCX again.',
       })
     }
     return res.status(200).json({
@@ -766,9 +766,9 @@ export const generateReportStream = async (req, res) => {
   try {
     sendProgress(10, 'Initializing knowledge context & market baselines...')
 
-    // Teaser lock (27 Dec tod-phod): naya report = locked start, bilkul
-    // generateReport jaisa. Pehle stream na unlock reset karta tha na
-    // redact — locked candidate ko FULL report mil jata tha.
+    // Teaser lock (27 Dec fault-injection): a new report = locked start, exactly
+    // like generateReport. Earlier the stream neither reset the unlock nor
+    // redacted — a locked candidate got the FULL report.
     await User.updateOne(
       { _id: userId },
       { $set: { reportUnlocked: false, unlockedAt: null, deliveredAt: null } }
@@ -793,7 +793,7 @@ export const generateReportStream = async (req, res) => {
       linkedinActivitySignals: user?.linkedinActivitySignals || aiReport?.linkedin_activity_signals || null,
     }, {
       teaserModeEnabled: settings ? Boolean(settings.teaserModeEnabled) : true, // fail-closed
-      reportUnlocked: false, // naya report hamesha locked start
+      reportUnlocked: false, // a new report always starts locked
     })
     res.write(`data: ${JSON.stringify({ complete: true, report: streamedReport })}\n\n`)
     res.end()
@@ -900,7 +900,7 @@ export const chatResume = async (req, res) => {
     const candidateName = r.candidateName || user.name || resumeData.candidate_name || 'Candidate'
     const firstName = candidateName.trim().split(/\s+/)[0]
     const targetRole = r.target_role || ans.targetRole || resumeData.target_role || 'Software Engineer'
-    const overallScore = r.career_health_score ?? 'not available in report' // Team1: invented 79 nahi
+    const overallScore = r.career_health_score ?? 'not available in report' // Team1: no invented 79
 
     const experiences = resumeData.experiences || resumeData.experience || []
     const currentExp = experiences[0] || {}
@@ -1416,11 +1416,11 @@ export const downloadAtsResumeDocx = async (req, res) => {
       .filter((s) => s && s.length >= 2)
 
     // Priority: admin-selected skills weave ONLY them. Otherwise BOTH
-    // lanes weave: JD-missing labels (work hai, shabd missing — demand
+    // lanes weave: JD-missing labels (the work exists, the word is missing — demand
     // order as stored) AND stranded claimed skills ("In Skills Section
-    // Only", prove in a bullet). Pehle stranded non-empty hote hi
-    // missing list kabhi weaver/gate tak pahunchti hi nahi thi, isliye
-    // confirmed label jodne ka raasta band tha (22 Dec 2026 wiring fix).
+    // Only", prove in a bullet). Earlier, as soon as stranded was non-empty, the
+    // missing list never reached the weaver/gate at all, so the path to
+    // add a confirmed label was closed (22 Dec 2026 wiring fix).
     const rawMissing = userSelectedSkills.length > 0
       ? userSelectedSkills
       : [
@@ -1579,9 +1579,9 @@ export const downloadAtsResumeDocx = async (req, res) => {
     // 3. Smart Single-Batch Natural Bullet Weaver & Interview Defense Integration
     const { tailoredExperiences, tailoredProjects, interviewLedger, weaveQualityGate } = await batchWeaveBulletsWithLLM({
       experiences: canonical.experiences || canonical.experience || [],
-      // Projects bhi weaver ko do (23 Dec 2026 blind-test bug): ML/GenAI
-      // evidence aksar project bullet mein hota hai; experience-only
-      // input par woh label kabhi weave hi nahi hota tha.
+      // Give projects to the weaver too (23 Dec 2026 blind-test bug): ML/GenAI
+      // evidence is often in a project bullet; with experience-only
+      // input that label was never woven at all.
       projects: canonical.projects || [],
       targetSkills: missingSkillsList,
       targetRole: canonical.target_role || ra.targetRole || user?.answers?.targetRole || 'Software Engineer',
@@ -1630,8 +1630,8 @@ export const downloadAtsResumeDocx = async (req, res) => {
     if (Array.isArray(tailoredProjects) && tailoredProjects.length > 0) {
       canonical.projects = tailoredProjects
     }
-    // Anchored label phir bhi missing hai to chup mat raho: prep doc +
-    // admin disclosure mein saaf likho (weaver coverage gate, 23 Dec 2026).
+    // If an anchored label is still missing, do not stay silent: write it clearly in
+    // the prep doc + admin disclosure (weaver coverage gate, 23 Dec 2026).
     const missingAnchoredLabels = Array.isArray(weaveQualityGate?.missingAnchoredLabels)
       ? weaveQualityGate.missingAnchoredLabels : []
     if (weaveQualityGate) {
@@ -1678,22 +1678,22 @@ export const downloadAtsResumeDocx = async (req, res) => {
         })
       : baseBulletAudit
 
-    // Weaver lane ko bulletAudit mein merge karo (22 Dec 2026 wiring
-    // fix): pehle weaver ka woven label sirf canonical experiences mein
-    // tha, aur sanitize ka rewriteLookup bulletAudit rewrite ko uspar
-    // overwrite kar deta tha — label DOCX se gir jaata, par disclosure
-    // "added by default" bolti rehti. Ab ek hi lane hai: merged entry
-    // classifyConfirmations + DOCX gate + sanitize teeno se guzarta
-    // hai, isliye disclosure aur DOCX ek hi sach bolte hain. Admin
-    // edit hamesha jeet-ta hai; isNewAdded entry chhedi nahi jaati.
+    // Merge the weaver lane into bulletAudit (22 Dec 2026 wiring
+    // fix): earlier the weaver woven label was only in canonical experiences,
+    // and the sanitize rewriteLookup overwrote the bulletAudit rewrite over it
+    // — the label fell out of the DOCX, but the disclosure kept saying
+    // "added by default". Now there is one lane: the merged entry passes
+    // through classifyConfirmations + DOCX gate + sanitize, all three, so
+    // disclosure and DOCX tell the same truth. An admin
+    // edit always wins; an isNewAdded entry is not touched.
     const wovenByBullet = new Map()
     for (const entry of (Array.isArray(interviewLedger) ? interviewLedger : [])) {
       const bid = entry?.bulletId ? String(entry.bulletId) : ''
       const skill = String(entry?.keyword || '').trim()
       const text = String(entry?.exactBullet || '').trim()
       // Metric-only ledger entries carry keyword null: they must still
-      // merge, warna declared suggested metric gate tak pahunchega hi
-      // nahi aur number undeclared ban ke strip ho jayega.
+      // merge, otherwise a declared suggested metric will never reach the gate
+      // and the number will be stripped as undeclared.
       if (!bid || !text || editedOverrides.has(bid)) continue
       if (!wovenByBullet.has(bid)) wovenByBullet.set(bid, { text, original: String(entry.original || ''), skills: [], emphasisSpans: Array.isArray(entry.emphasisSpans) ? entry.emphasisSpans : [], addedMetrics: [], metricBasis: '', metricVerify: '', metricInterviewQuestion: '', metricDefend: '' })
       const group = wovenByBullet.get(bid)
@@ -1764,16 +1764,16 @@ export const downloadAtsResumeDocx = async (req, res) => {
       }
     }
 
-    // Default-allow disclosure gate (Aditya, 22 Dec 2026: "Admin pe
-    // confirm kyun karna hai, by default ye cheezein karni hi hain
-    // humein"): sense-based woven skills (anchorScore >= 2 vs the
+    // Default-allow disclosure gate (Aditya, 22 Dec 2026: "Why confirm
+    // with admin, by default we simply have to do these things
+    // ourselves"): sense-based woven skills (anchorScore >= 2 vs the
     // original bullet) and declared+flagged suggested metrics enter
     // the DOCX BY DEFAULT. No 409: admin sees defaultAllowed +
     // blockedSenseless + prepDocEntries in X-Confirmation-Summary,
-    // and every added cheez is disclosed in the preparation document.
-    // Sirf senseless rukta hai: anchor-less woven skill, undeclared
-    // metric, section claim with no bullet anchor, aur unconfirmed
-    // isNewAdded invented-story bullet (confirm gate sirf iske liye:
+    // and every added thing is disclosed in the preparation document.
+    // Only the senseless stops: an anchor-less woven skill, an undeclared
+    // metric, a section claim with no bullet anchor, and an unconfirmed
+    // isNewAdded invented-story bullet (the confirm gate is only for this:
     // confirmedNewAddedBulletIds / confirmedAddedBullets / admin edit).
     // Admin confirm inputs for keywords/metrics are audit provenance
     // only — they cannot unlock a senseless claim, and a candidate /
@@ -1876,23 +1876,23 @@ export const downloadAtsResumeDocx = async (req, res) => {
       }
     }
     // Weaver-lane disclosure merged in, deduped by skill against the
-    // bulletAudit disclosure so admin/prep-doc list har added cheez
+    // bulletAudit disclosure so the admin/prep-doc list every added thing
     // exactly once.
     const disclosedSkillKeys = new Set(defaultAllowed
       .filter((d) => d.kind === 'keyword')
       .flatMap((d) => (d.skills || []).map((x) => String(x).toLowerCase().trim())))
-    // Gate ne jo skill block ki, woh weaver-lane se "allowed" banke
-    // disclosure mein wapas nahi aayegi (merged lane ke baad gate ka
-    // faisla hi antim sach hai).
+    // A skill the gate blocked will not come back into disclosure as "allowed"
+    // from the weaver lane (after the merged lane, the gate decision
+    // is the final truth).
     const blockedSkillKeys = new Set(blockedSenseless
       .filter((d) => d.kind === 'keyword')
       .flatMap((d) => (d.skills || []).map((x) => String(x).toLowerCase().trim())))
     const weaveOnlyAllowed = weaveDefaultAllowed.filter(
       (d) => !disclosedSkillKeys.has(String(d.skills[0] || '').toLowerCase().trim()) &&
         !blockedSkillKeys.has(String(d.skills[0] || '').toLowerCase().trim()) &&
-        // Admin-edited bullet par weaver label merge nahi hota aur
-        // DOCX mein admin ka text jaata hai — weave disclosure
-        // "added" bole to jhooth hoga (critic D, 22 Dec 2026).
+        // A weaver label does not merge onto an admin-edited bullet and
+        // the admin text goes into the DOCX — if the weave disclosure
+        // said "added" it would be false (critic D, 22 Dec 2026).
         !(d.bulletId && editedOverrides.has(String(d.bulletId))))
     const allDefaultAllowed = [...defaultAllowed, ...weaveOnlyAllowed, ...selectedSkillInProgress]
     const allBlockedSenseless = [...blockedSenseless, ...weaveBlockedSenseless, ...selectedSkillBlocked]
@@ -1999,8 +1999,8 @@ export const downloadAtsResumeDocx = async (req, res) => {
       // later downloads see one truth.
       user.aiReport.confirmationRecords = allConfirmationRecords
       user.assessmentReport.resume_agent.confirmationRecords = allConfirmationRecords
-      // Disclosure durable hai: prep doc isi se banta hai (har added
-      // cheez listed), header sirf admin panel ki turant list hai.
+      // The disclosure is durable: the prep doc is built from it (every added
+      // thing listed); the header is only the admin panel immediate list.
       const confirmationDisclosure = {
         policy: confirmationState.policy,
         defaultAllowed: allDefaultAllowed,

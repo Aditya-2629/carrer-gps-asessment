@@ -1,7 +1,7 @@
-// Per-bullet strength audit (Aditya, 23 Dec 2026): har bullet strong
-// hona chahiye, kahin na lage kuch bhi likh diya. Strong action verb,
+// Per-bullet strength audit (Aditya, 23 Dec 2026): every bullet should be strong;
+// it should never look like anything was just written. Strong action verb,
 // no filler, action + tool/method + scope-or-result, no vague ending.
-// Ownership honesty: weak verb sach hai to scope saaf, sole credit nahi.
+// Ownership honesty: if a weak verb is the truth, the scope is clear, no sole credit.
 import { paddingIssuesFor } from '../agents/resume/bulletEngine/paddingGuard.js'
 const STRONG_VERBS = new Set(('forecast build built automate automated consolidate consolidated query queried design designed run ran analyze analyzed scripted combined created versioned streamlined explored moved introduced trained cleaned presented gather gathered drive drove cut reduced improved developed develop automate consolidate build design run query analyze script combine create version streamline explore move introduce train clean present gather drive cut reduce improve lead led own owned deliver delivered ship shipped launch launched migrate migrated optimize optimized standardize standardized architect architected engineer engineered orchestrate orchestrated set tuned tune validate validated reconcile reconciled trace traced document documented recommend recommended partner partnered collaborate collaborated support supported enable enabled free freed save saved rank ranked segment segmented maintain maintained write wrote test tested own owned lead led add added flag flagged group grouped replace replaced apply applied').split(' '))
 const FILLER = [/^helped\s+(?:with|in|on)\b/i, // vague opener only; 'helping cut X by 18%' is honest attribution /\bworked on\b/i, /\bresponsible for\b/i,
@@ -42,8 +42,8 @@ export function auditBullet(text) {
   const partCount = Object.values(parts).filter(Boolean).length
   if (partCount < 3) issues.push(`only ${partCount}/5 parts`)
   if (!parts.metric && !parts.achievementTail) issues.push('no metric or achievement tail')
-  // Aditya principle: har bullet ya help karta hai ya harmful hai,
-  // neutral filler nahi hota. Weak = harmful until rewritten/removed.
+  // Aditya principle: every bullet either helps or is harmful;
+  // there is no neutral filler. Weak = harmful until rewritten/removed.
   return { text: t, strong: issues.length === 0, issues, parts,
     verdict: issues.length === 0 ? 'help' : 'harmful' }
 }

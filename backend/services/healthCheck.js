@@ -1,29 +1,29 @@
 /**
- * Health check + auto-recovery (25 Dec 2026, Aditya: "apne aap check
- * karta hai, phir apne aap hi uth jata hai agar down hai to").
+ * Health check + auto-recovery (25 Dec 2026, Aditya: "it checks itself,
+ * then gets back up on its own if it is down").
  *
- * /health sirf "zinda hai" nahi batata — har hisse ki asal halat:
- *   database : mongoose readyState (+ ping, timeout ke saath)
- *   queue    : kitne running/waiting, sabse purana running job atka to nahi
- *   llm      : OpenRouter key configured hai ya nahi + aakhri asal call
- *              ka status. Paid call karke check KABHI nahi hota.
- * Har hisse ka status 'ok' ya 'dikkat', plain detail ke saath.
- * Koi secret/masked key response mein nahi jata — sirf counts.
+ * /health does not just say "alive" — the real state of every part:
+ *   database : mongoose readyState (+ ping, with timeout)
+ *   queue    : how many running/waiting, whether the oldest running job is stuck
+ *   llm      : whether the OpenRouter key is configured + the status of the last
+ *              real call. Checking NEVER makes a paid call.
+ * Every part has status 'ok' or 'dikkat', with plain detail.
+ * No secret/masked key goes in the response — only counts.
  *
- * Dikkat aaye to error tracking mein record (transition par hi, har
- * probe par DB write nahi); theek ho jaye to wahi group khud resolve.
+ * When a problem comes, record it in error tracking (only on transition, no DB
+ * write on every probe); when fixed, the same group resolves itself.
  *
- * Auto-recovery jo asal mein mumkin hai:
- *   - DB connection toote to reconnect backoff ke saath (neeche
- *     createDbReconnectManager) + buffer hue error events flush.
- *   - Atka orphan job (restart ke baad queue mein nahi, DB mein
- *     running/queued pada hai) fail karke user ko free karna
- *     (recoverStuckJobs). Requeue mumkin nahi: job doc mein
- *     semanticProfile store nahi hota, isliye candidate dobara try
- *     karega — jhootha requeue claim nahi.
- *   - Process crash par restart hosting ka kaam hai (Render/systemd/
- *     scripts/supervise.js) — server.js crash par saaf exit(1) karta
- *     hai taaki host use utha sake. Setup note FIX-ROUND.md mein.
+ * Auto-recovery that is actually possible:
+ *   - If the DB connection breaks, reconnect with backoff (below,
+ *     createDbReconnectManager) + flush buffered error events.
+ *   - Fail a stuck orphan job (after restart not in the queue, lying in the DB
+ *     as running/queued) and free the user
+ *     (recoverStuckJobs). Requeue is not possible: the job doc does not store
+ *     semanticProfile, so the candidate will try again —
+ *     no false requeue claim.
+ *   - Restarting on a process crash is the hosting job (Render/systemd/
+ *     scripts/supervise.js) — server.js exits cleanly with exit(1) on crash
+ *     so the host can restart it. Setup note in FIX-ROUND.md.
  */
 import mongoose from 'mongoose'
 import { recordError, resolveErrorByStepCode, flushPendingErrors } from './errorTracking.js'
@@ -42,13 +42,13 @@ const READY_STATE_LABEL = {
 }
 
 /**
- * Shudh report builder — saare inputs injectable, tests isi ko chalate
- * hain. llmKeys: getStats() jaisi list (maskedKey yahan se aage nahi
- * jata, sirf counts nikalte hain).
+ * Pure report builder — all inputs injectable; tests run this one.
+ * llmKeys: a getStats()-like list (maskedKey does not go further than here,
+ * only counts come out).
  */
 export function buildHealthReport({
   dbReadyState = 0,
-  dbPingOk = null, // true/false/null (ping nahi hua)
+  dbPingOk = null, // true/false/null (ping did not happen)
   queueStats = {},
   stuckJobCount = 0,
   llmKeys = [],
@@ -62,10 +62,10 @@ export function buildHealthReport({
     status: dbOk ? 'ok' : 'dikkat',
     state: READY_STATE_LABEL[dbReadyState] || 'unknown',
     detail: dbOk
-      ? 'Database connected hai'
+      ? 'Database is connected'
       : dbReadyState === 1
-        ? 'Database connected dikh raha hai par ping fail hua'
-        : 'Database connected nahi hai — reconnect apne aap try ho raha hai',
+        ? 'Database looks connected but the ping failed'
+        : 'Database is not connected — reconnect is being tried automatically',
   }
 
   const running = queueStats.running ?? 0
@@ -79,10 +79,10 @@ export function buildHealthReport({
     oldestRunningAgeSeconds: Math.round((queueStats.oldestRunningAgeMs || 0) / 1000),
     stuckJobs: stuckJobCount,
     detail: queueDikkat
-      ? `${stuckJobCount} report job ${Math.round(stuckMs / 60000)} minute se zyada se atka hai`
+      ? `${stuckJobCount} report job(s) stuck for more than ${Math.round(stuckMs / 60000)} minutes`
       : running + waiting > 0
-        ? `${running} report ban rahe hain, ${waiting} line mein hain`
-        : 'Queue khali hai, koi report nahi ban raha',
+        ? `${running} reports are being made, ${waiting} are in the queue`
+        : 'The queue is empty, no report is being made',
   }
 
   const keysTotal = Array.isArray(llmKeys) ? llmKeys.length : 0
@@ -91,8 +91,8 @@ export function buildHealthReport({
   const lastCallAgeMs = lastLlmCall?.at
     ? now.getTime() - new Date(lastLlmCall.at).getTime()
     : null
-  // Aakhri call fail hui aur wo bhi haal ki hai (15 min) = dikkat.
-  // Purani fail ke baad koi call hi nahi hui to pakka nahi keh sakte.
+  // The last call failed and it is also recent (15 min) = a problem.
+  // If no call happened after an old failure, we cannot say for sure.
   const llmFailing = Boolean(
     lastLlmCall && lastLlmCall.ok === false
     && lastCallAgeMs !== null && lastCallAgeMs < 15 * 60 * 1000,
@@ -110,12 +110,12 @@ export function buildHealthReport({
       }
       : null,
     detail: keysTotal === 0
-      ? 'OpenRouter ki key configured nahi hai — report nahi banega'
+      ? 'The OpenRouter key is not configured — reports will not be made'
       : llmFailing
-        ? 'AI model ki aakhri call fail hui thi'
+        ? 'The last AI model call had failed'
         : lastLlmCall?.ok
-          ? 'AI model configured hai, aakhri call theek gayi thi'
-          : 'AI model configured hai (is process mein abhi koi call nahi hui)',
+          ? 'The AI model is configured, the last call went fine'
+          : 'The AI model is configured (no call has happened yet in this process)',
   }
 
   const checks = { database, queue, llm }
@@ -123,8 +123,8 @@ export function buildHealthReport({
     .filter(([, c]) => c.status !== 'ok')
     .map(([name]) => name)
   return {
-    // Purana contract: status 'UP' jab sab theek. Dikkat ho to saaf
-    // 'DIKKAT' + kaun se hisse mein hai.
+    // Old contract: status 'UP' when all is fine. On a problem, a clear
+    // 'DIKKAT' + which part it is in.
     status: dikkatWale.length ? 'DIKKAT' : 'UP',
     ok: dikkatWale.length === 0,
     dikkat: dikkatWale,
@@ -134,7 +134,7 @@ export function buildHealthReport({
   }
 }
 
-/** Asal inputs ke saath report (endpoint + self-check loop yahi use karte hain). */
+/** Report with real inputs (the endpoint + self-check loop use this). */
 export async function collectHealthReport({ pingTimeoutMs = 2000 } = {}) {
   const readyState = mongoose.connection.readyState
   let dbPingOk = null
@@ -156,13 +156,13 @@ export async function collectHealthReport({ pingTimeoutMs = 2000 } = {}) {
   })
 }
 
-// ── Dikkat transition recording ─────────────────────────────────────────────
-// Har health probe par recordError = DB write hammering. Sirf jab halat
-// badle: ok->dikkat par record, dikkat->ok par resolve.
+// ── Problem transition recording ────────────────────────────────────────────
+// recordError on every health probe = DB write hammering. Only when the state
+// changes: record on ok->dikkat, resolve on dikkat->ok.
 const HEALTH_ERRORS = {
   database: { step: 'database', code: 'HEALTH_DB_DOWN' },
   queue: { step: 'other', code: 'HEALTH_QUEUE_STUCK' },
-  llm: null, // code wajah par hai: configured nahi vs aakhri call fail
+  llm: null, // the code depends on the reason: not configured vs last call failed
 }
 
 export function createHealthTransitionRecorder({
@@ -192,8 +192,8 @@ export function createHealthTransitionRecorder({
         actions.push(`record:${target.code}`)
         if (name === 'llm') prevLlmCode.current = llmCode
       } else if (status === 'dikkat' && name === 'llm' && prevLlmCode.current !== llmCode) {
-        // Wajah badal gayi (key gayab -> call fail, ya ulta): purana
-        // group resolve, naya record.
+        // The reason changed (key missing -> call failed, or the reverse): resolve
+        // the old group, record a new one.
         void resolveFn('llm', prevLlmCode.current)
         void recordErrorFn({
           step: 'llm', code: llmCode,
@@ -219,12 +219,12 @@ export const healthTransitionRecorder = createHealthTransitionRecorder()
 
 // ── DB reconnect (auto-recovery) ────────────────────────────────────────────
 /**
- * Connection toote to backoff ke saath reconnect try karta hai
- * (2s, 4s, 8s… cap 60s). Atlas replica-set par driver khud bhi
- * reconnect karta hai; ye us case ke liye hai jahan connection poori
- * tarah band ho jaye (readyState 0) aur driver khud na uthe.
- * Wapas judne par buffer hue error events flush + DB wale error
- * groups resolve — Errors page par "theek ho gaya" dikhega.
+ * If the connection breaks, tries to reconnect with backoff
+ * (2s, 4s, 8s… cap 60s). On an Atlas replica-set the driver also
+ * reconnects itself; this is for the case where the connection closes
+ * completely (readyState 0) and the driver does not recover itself.
+ * On reconnecting, flush buffered error events + resolve the DB error
+ * groups — the Errors page will show "fixed".
  */
 export function createDbReconnectManager({
   connect,
@@ -246,7 +246,7 @@ export function createDbReconnectManager({
     if (stopped || timer) return
     const delay = Math.min(maxDelayMs, baseDelayMs * 2 ** attempts)
     attempts += 1
-    log.warn?.(`[Health] DB reconnect try ${attempts} — ${Math.round(delay / 1000)}s mein`)
+    log.warn?.(`[Health] DB reconnect try ${attempts} — in ${Math.round(delay / 1000)}s`)
     timer = setTimeoutFn(async () => {
       timer = null
       if (stopped) return
@@ -279,7 +279,7 @@ export function createDbReconnectManager({
     if (wasDown) {
       void resolveFn('database', 'DB_DISCONNECTED')
       void resolveFn('database', 'HEALTH_DB_DOWN')
-      log.log?.('[Health] Database wapas jud gaya — error groups resolve kar diye')
+      log.log?.('[Health] Database reconnected — error groups resolved')
     }
   }
 
@@ -291,8 +291,8 @@ export function createDbReconnectManager({
   return { onDisconnected, onConnected, schedule, stop, _attempts: () => attempts }
 }
 
-/** Startup connect: kuch try backoff ke saath, phir haar maan kar
- *  exit ka faisla caller ka (host process ko restart karega). */
+/** Startup connect: a few tries with backoff, then giving up and
+ *  exiting is the caller decision (the host will restart the process). */
 export async function connectWithRetry(connect, {
   maxAttempts = 5,
   baseDelayMs = 2000,
@@ -312,14 +312,14 @@ export async function connectWithRetry(connect, {
   throw lastErr
 }
 
-// ── Atke job ki recovery ────────────────────────────────────────────────────
+// ── Stuck job recovery ──────────────────────────────────────────────────────
 /**
- * Orphan job saaf karo: DB mein queued/running pada hai, threshold se
- * purana hai, aur is process ki queue mein hai hi nahi (restart ke
- * baad ka bacha hua). Use failed mark karke activeKey free kar do —
- * candidate hamesha ke liye atka nahi rahega, dobara try kar sakega.
- * Queue mein chal raha job yahan HAATH nahi lagta (wo khatm hokar khud
- * done/failed hoga; health mein dikkat dikhegi).
+ * Clean up an orphan job: lying queued/running in the DB, older than the
+ * threshold, and not in this process queue at all (left over after a
+ * restart). Mark it failed and free activeKey —
+ * the candidate will not stay stuck forever and can try again.
+ * A job running in the queue is NOT touched here (it will finish and become
+ * done/failed itself; health will show the problem).
  */
 export async function recoverStuckJobs({
   jobModel = ReportJob,
@@ -336,13 +336,13 @@ export async function recoverStuckJobs({
 
   const recovered = []
   for (const job of candidates || []) {
-    if (queue.positionOf(String(job._id)) !== -1) continue // asal mein chal raha hai
+    if (queue.positionOf(String(job._id)) !== -1) continue // really running
     await jobModel.updateOne(
       { _id: job._id },
       {
         $set: {
           status: 'failed',
-          error: 'Report job atka hua tha (server restart) — saaf kar diya gaya, dobara try karein.',
+          error: 'The report job was stuck (server restart) — it has been cleared, please try again.',
         },
         $unset: { activeKey: 1 },
       },
@@ -360,9 +360,9 @@ export async function recoverStuckJobs({
 
 // ── Self-check loop ─────────────────────────────────────────────────────────
 /**
- * Har interval par: health report banao, dikkat transition record/
- * resolve karo, atke orphan job saaf karo. Loop khud kabhi server ko
- * nahi girayega (har kadam catch mein hai).
+ * On every interval: build the health report, record/resolve problem
+ * transitions, clean stuck orphan jobs. The loop itself will never crash
+ * the server (every step is in a catch).
  */
 export function startHealthSelfCheck({
   intervalMs = (() => {
@@ -384,7 +384,7 @@ export function startHealthSelfCheck({
       if (mongoose.connection.readyState === 1) {
         const recovered = await sweep()
         if (recovered.length) {
-          log.warn?.(`[Health] ${recovered.length} atka job saaf kiya:`, recovered.join(', '))
+          log.warn?.(`[Health] Cleaned ${recovered.length} stuck job(s):`, recovered.join(', '))
         }
       }
     } catch (err) {
@@ -395,7 +395,7 @@ export function startHealthSelfCheck({
   }
   const timer = setInterval(tick, intervalMs)
   timer.unref?.()
-  // Pehla check turant (startup par orphan job bhi saaf ho jayenge).
+  // First check immediately (orphan jobs at startup will also be cleaned).
   void tick()
   return { stop: () => clearInterval(timer), tick }
 }

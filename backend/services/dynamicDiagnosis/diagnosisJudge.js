@@ -26,8 +26,8 @@
  *     smuggle a finding into the same sentence.
  *
  * A failed diagnosis gets ONE rewrite with these flags as feedback; if it
- * still fails it is returned as JUDGE_REJECTED (direct mode — candidate ko
- * fallback label ke saath report milta hai).
+ * still fails it is returned as JUDGE_REJECTED (direct mode — the candidate
+ * gets the report with a fallback label).
  */
 
 import { dossierNumbers, dossierSpecificTokens } from './causeDossier.js'
@@ -182,9 +182,9 @@ const LINKEDIN_CLAIM_WORDS =
   /\b(weak|strong|poor|good|bad|low|high|headline|banner|about section|profile (is|score)|connections?|activity|seo|score|optimis|optimiz|needs?|should|missing a|missing an|lacks?|dormant|inactive|visibility|search ranking|discoverability)\b/i
 
 function linkedinClaimFlags(rawText) {
-  // Team7: "LinkedIn Easy Apply" ek application CHANNEL hai, profile
-  // claim nahi — bina is exemption ke Easy Apply wale har candidate
-  // (bina LinkedIn profile) ka diagnosis galat reject hota tha.
+  // Team7: "LinkedIn Easy Apply" is an application CHANNEL, not a profile
+  // claim — without this exemption, every Easy Apply candidate's
+  // (without a LinkedIn profile) diagnosis was wrongly rejected.
   const text = String(rawText).replace(/linkedin\s+easy\s+apply/gi, 'Easy Apply channel')
   const sentences = text.split(/(?<=[.!?])\s+|\n+/).filter(Boolean)
   for (const sentence of sentences) {
@@ -245,10 +245,10 @@ export function judgeDiagnosis({ diagnosis, dossier, playbookReference = [], ban
     flags.push('Alternative cause must cite at least one dossier evidence item.')
   }
 
-  // Candidate ke apne shabd quote karna diagnosis ka claim nahi hai —
-  // comment ka verbatim hissa prediction/generic scan se bahar, warna
-  // "guaranteed offer chahiye" likhne wale candidate ka diagnosis hamesha
-  // reject hoga (Team7 tod-phod U2k).
+  // Quoting the candidate's own words is not a diagnosis claim —
+  // the verbatim part of the comment is outside the prediction/generic scan, otherwise
+  // the diagnosis of a candidate who wrote "guaranteed offer chahiye" would always
+  // be rejected (Team7 break-test U2k).
   let text = textOf(d)
   if (dossier?.candidateComment) {
     for (const frag of [dossier.candidateComment, dossier.candidateComment.slice(0, 140)]) {
@@ -351,8 +351,8 @@ export function judgeDiagnosis({ diagnosis, dossier, playbookReference = [], ban
     flags.push('Resume agent data does not exist, but the diagnosis makes resume findings. Remove them.')
   }
 
-  // 8. Candidate comment gate (Team7, Deepanjan 23 Dec): comment diya hai
-  // to diagnosis ko usi ka jawab dena padega — khaali/generic = reject.
+  // 8. Candidate comment gate (Team7, Deepanjan 23 Dec): if a comment is given,
+  // the diagnosis must answer it — empty/generic = reject.
   if (dossier?.candidateComment) {
     const cr = typeof d.commentResponse === 'string' ? d.commentResponse.trim() : ''
     if (cr.length < 40) {
@@ -420,12 +420,12 @@ export function judgeDiagnosis({ diagnosis, dossier, playbookReference = [], ban
   }
 
   // 10. Title/stage/comment consistency (critic rerate sample: title
-  // sponsor-filter par commentResponse "leak after first call" — andar
-  // ki inconsistency candidate ko dikhti hai). Title jo stage bolta
-  // hai wahi bottleneck.stage hona chahiye; commentResponse agar doosre
-  // stage ko primary leak bole to explicit reconciliation zaroori hai
-  // (comment ka topic alag hona galat nahi, bina reconcile kiye do
-  // primary stage bolna galat hai).
+  // sponsor-filter, commentResponse "leak after first call" — the inside
+  // inconsistency is visible to the candidate). The stage the title states
+  // must be bottleneck.stage; if commentResponse calls another
+  // stage the primary leak, explicit reconciliation is necessary
+  // (a different comment topic is not wrong; stating two
+  // primary stages without reconciling is wrong).
   {
     const STAGE_CUES = [
       ['application', /\b(sponsor\w* (filter|gate|screen\w*)|filter before (the )?resume|before (a human|humans|anyone) (sees|reads)|application (filter|gate|question)|easy apply (trap|filter|volume))\b/i],
@@ -442,7 +442,7 @@ export function judgeDiagnosis({ diagnosis, dossier, playbookReference = [], ban
     }
     const cr = typeof d.commentResponse === 'string' ? d.commentResponse : ''
     if (cr && stage) {
-      // Candidate ke apne shabd quote karna primary-stage daava nahi hai.
+      // Quoting the candidate's own words is not a primary-stage claim.
       let crOwn = cr
       if (dossier?.candidateComment) crOwn = crOwn.split(String(dossier.candidateComment).slice(0, 140)).join(' ')
       const crCues = cuesIn(crOwn).filter((s) => s !== stage)

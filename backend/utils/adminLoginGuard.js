@@ -1,44 +1,44 @@
 /**
- * Admin login brute-force protection (25 Dec 2026, Aditya ka decision:
- * 2FA/OTP NAHI — multiple log admin dekhte hain — lekin brute force
- * rukna chahiye).
+ * Admin login brute-force protection (25 Dec 2026, Aditya's decision:
+ * NO 2FA/OTP — multiple people see admin — but brute force
+ * must stop).
  *
- * Pehle: koi limit nahi thi, jitni baar chaaho password try karo.
- * Ab teen alag hisaab, taaki asal users lock na hon:
+ * Before: there was no limit; try the password as many times as you like.
+ * Now three separate counts, so real users do not get locked:
  *
- * 1. Pair (IP + account): 5 galat try / 15 min -> lockout. Lockout
- *    har baar dugna: 1, 2, 4, 8… min, zyada se zyada 60 min.
- *    Time-bound hai, permanent kabhi nahi. Lockout mein sahi password
- *    bhi usi IP se nahi chalega (attacker wali IP hi rukti hai).
- * 2. Sirf IP (koi bhi account): 20 galat try / 15 min -> IP lockout,
- *    wahi exponential backoff. Ek IP se kai accounts par try rukta hai.
- * 3. Sirf account (saare IP): 20 galat try / 15 min -> hard lock NAHI,
- *    sirf slow mode (har jawab mein delay) + security error event.
- *    Wajah: attacker account ko lock karke asal admin ko bahar na kar
- *    sake — sahi user dusre IP se hamesha login kar sakta hai.
+ * 1. Pair (IP + account): 5 wrong tries / 15 min -> lockout. The lockout
+ *    doubles every time: 1, 2, 4, 8… min, at most 60 min.
+ *    It is time-bound, never permanent. In lockout, even the correct password
+ *    will not work from that same IP (only the attacker's IP is stopped).
+ * 2. IP only (any account): 20 wrong tries / 15 min -> IP lockout,
+ *    the same exponential backoff. Tries on many accounts from one IP stop.
+ * 3. Account only (all IPs): 20 wrong tries / 15 min -> NO hard lock,
+ *    only slow mode (a delay in every answer) + a security error event.
+ *    Reason: an attacker must not lock the account and keep the real admin out
+ *    — the correct user can always log in from another IP.
  *
- * Sahi password par pair + account + IP counter reset (25 Dec fix:
- * office/shared IP par 19 galat try ke baad sahi login + 1 typo par
- * asal admin 429 kha raha tha). Brute force kamzor nahi hota: reset
- * sirf sahi password par hota hai — jiske paas sahi password hai wo
- * waise hi andar hai; bina success ke pair 5 / IP 20 wala lock
- * pehle jaisa hi lagta hai aur reset ke baad phir se arm ho jata hai.
- * Har galat jawab generic hai ("Invalid admin credentials.") — email
- * sahi hai ya password galat, ye kabhi pata nahi chalta. Galat try
- * par badhta delay bhi hai (timing se bhi kuch leak nahi).
+ * On the correct password, pair + account + IP counters reset (25 Dec fix:
+ * on an office/shared IP, after 19 wrong tries, a correct login + 1 typo was giving
+ * the real admin a 429). Brute force does not get weak: the reset
+ * happens only on the correct password — whoever has the correct password is
+ * inside anyway; without success, the pair 5 / IP 20 lock
+ * applies as before and re-arms after the reset.
+ * Every wrong answer is generic ("Invalid admin credentials.") — whether the email
+ * is correct or the password is wrong is never known. On a wrong try
+ * there is also a rising delay (nothing leaks from timing either).
  *
- * Locked halat mein har attempt DB write NAHI karta (25 Dec fix):
- * lock lagne wala fail pehle hi record hota hai; uske baad locked
- * attempts sirf har 60s mein ek baar record hote hain (beech wale
- * gin kar suppressedAttempts meta mein jate hain) — hammering se
- * pool-15 par write load nahi padega.
+ * In the locked state, every attempt does NOT do a DB write (25 Dec fix):
+ * the fail that applies the lock is already recorded first; after that, locked
+ * attempts are recorded only once every 60s (the ones in between
+ * are counted and go into suppressedAttempts meta) — hammering will not put
+ * write load on pool-15.
  *
- * Har failed attempt error tracking mein jata hai (step 'security',
- * meta mein sirf IP + counts — password/email kabhi store nahi).
+ * Every failed attempt goes into error tracking (step 'security',
+ * only IP + counts in meta — password/email are never stored).
  *
- * Note: counters in-memory hain (ek instance). Multiple instances
- * hon to har instance ka apna hisaab hoga — tab bhi brute force
- * bahut slow ho jata hai; DB-backed counters future ka kaam hai.
+ * Note: counters are in-memory (one instance). If there are multiple instances,
+ * every instance will have its own count — even then brute force
+ * becomes very slow; DB-backed counters are future work.
  */
 import crypto from 'crypto'
 import { recordError } from '../services/errorTracking.js'
@@ -46,12 +46,12 @@ import { recordError } from '../services/errorTracking.js'
 export const ADMIN_LOGIN_LIMITS = {
   windowMs: 15 * 60 * 1000,
   pairMaxFails: 5,        // IP+account
-  ipMaxFails: 20,         // sirf IP, koi bhi account
-  accountSlowFails: 20,   // sirf account -> slow mode, hard lock nahi
-  baseLockMs: 60 * 1000,  // pehla lockout 1 min
+  ipMaxFails: 20,         // IP only, any account
+  accountSlowFails: 20,   // account only -> slow mode, no hard lock
+  baseLockMs: 60 * 1000,  // first lockout 1 min
   maxLockMs: 60 * 60 * 1000,
   accountSlowDelayMs: 2000,
-  // Locked attempts ka error-record throttle (DB write coalesce).
+  // The error-record throttle for locked attempts (DB write coalesce).
   lockedRecordThrottleMs: 60 * 1000,
 }
 
@@ -89,7 +89,7 @@ export function createAdminLoginGuard({
     return false
   }
 
-  // Beech-beech mein purane buckets saaf — Map bina wajah nahi badhega.
+  // Clean old buckets from time to time — the Map will not grow without reason.
   function sweep(t) {
     if (buckets.size < 1000) return
     for (const [k, b] of buckets) {
@@ -114,10 +114,10 @@ export function createAdminLoginGuard({
     const lockedUntil = Math.max(pair.lockUntil, ipB.lockUntil)
     if (lockedUntil > t) {
       const retryAfterSeconds = Math.ceil((lockedUntil - t) / 1000)
-      // DB write coalesce: har locked attempt record nahi hota, sirf
-      // throttle window mein ek baar (beech wale gine jate hain).
-      // Lock lagne wala fail pehle hi ADMIN_LOGIN_LOCKED record kar
-      // chuka hai, isliye pehla locked attempt bhi yahan ruk sakta hai.
+      // DB write coalesce: every locked attempt is not recorded, only
+      // once in the throttle window (the ones in between are counted).
+      // The fail that applied the lock has already recorded ADMIN_LOGIN_LOCKED,
+      // so even the first locked attempt can stop here.
       const throttleMs = limits.lockedRecordThrottleMs ?? 60 * 1000
       const lastRecorded = pair.lastLockedRecordAt || ipB.lastLockedRecordAt || 0
       if (t - lastRecorded >= throttleMs) {
@@ -139,10 +139,10 @@ export function createAdminLoginGuard({
     const token = verify(email, password)
 
     if (token) {
-      // Sahi password: pair + account + IP teeno reset. Office/shared
-      // IP trap band: 19 galat + sahi login + 1 typo par asal admin
-      // 429 nahi khayega. Reset sirf success par hai, isliye bina
-      // sahi password wala attacker isse kuch nahi paata.
+      // Correct password: pair + account + IP all three reset. The office/shared
+      // IP trap is off: on 19 wrong + a correct login + 1 typo, the real admin
+      // will not get a 429. The reset is only on success, so an attacker without
+      // the correct password gets nothing from this.
       pair.fails = []; pair.lockUntil = 0; pair.lockCount = 0
       acctB.fails = []; acctB.lockCount = 0
       ipB.fails = []; ipB.lockUntil = 0; ipB.lockCount = 0
@@ -167,15 +167,15 @@ export function createAdminLoginGuard({
         accountSlowMode: accountSlow,
       },
     })
-    // Lock-transition record ho gaya — ab locked attempts throttle
-    // window tak DB write nahi karenge (upar wala coalesce).
+    // The lock-transition is recorded — now locked attempts will not do a DB write
+    // until the throttle window (the coalesce above).
     if (pairLocked || ipLocked) {
       pair.lastLockedRecordAt = t; ipB.lastLockedRecordAt = t
     }
 
-    // Badhta delay: 3rd fail se 0.5s, 1s, 2s… cap 5s. Account slow
-    // mode mein kam se kam accountSlowDelayMs. Sahi user ko ek-do
-    // galti par delay mehsoos bhi nahi hoga.
+    // Rising delay: from the 3rd fail, 0.5s, 1s, 2s… cap 5s. In account slow
+    // mode, at least accountSlowDelayMs. The correct user will not even feel
+    // a delay on one or two mistakes.
     const pairFails = pairLocked ? limits.pairMaxFails : pair.fails.length
     let delayMs = pairFails >= 3 ? Math.min(5000, 500 * 2 ** (pairFails - 3)) : 0
     if (accountSlow) delayMs = Math.max(delayMs, limits.accountSlowDelayMs)

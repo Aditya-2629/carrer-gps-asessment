@@ -24,8 +24,8 @@ export class DOCXParser {
     }
 
     try {
-      // Lazy: mammoth missing ho (staging bina node_modules) to import
-      // par crash nahi, parse par labelled warning (neeche catch).
+      // Lazy: if mammoth is missing (staging without node_modules), no crash on import;
+      // a labelled warning on parse (catch below).
       const mammoth = (await import('mammoth')).default
       // 1. Extract HTML representation to retain headings, lists, tables, and links
       const htmlResult = await mammoth.convertToHtml({ buffer })

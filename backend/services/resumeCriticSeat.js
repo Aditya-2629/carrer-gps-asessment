@@ -1,60 +1,59 @@
-// Critic seat (Aditya idea, 23 Dec 2026 IST): resume complete hone
-// ke baad ek chhota critic exact jagah pakadta hai jahan problem
-// hai, fix karta hai, dobara critic — jab tak saaf ya max two round.
-// Live mein ye ek chhoti API call hogi (GPT-OSS via OpenRouter,
-// final resume text par); abhi Muse stand-in = deterministic
-// critic, wahi contract: exact line quote + fixed line.
-// Fix sirf grammar/tense/repetition/summary/headline/bolding.
-// USP guard: jo fix keyword/coverage giraye wo REJECT.
+// Critic seat (Aditya idea, 23 Dec 2026 IST): after the resume is complete,
+// a small critic catches the exact place where the problem
+// is, fixes it, critic again — until clean or max two rounds.
+// Live, this will be one small API call (GPT-OSS via OpenRouter,
+// on the final resume text); right now Muse stand-in = deterministic
+// critic, same contract: exact line quote + fixed line.
+// Fixes only grammar/tense/repetition/summary/headline/bolding.
+// USP guard: a fix that drops keyword/coverage is REJECTED.
 //
-// KAMI JO ADITYA NE PAKDI (23 Dec 2026): pehla critic sirf
-// known-class checklist tha — jo galti pehle se list mein thi
-// wahi pakadta tha. Fresh recruiter-eye read nahi tha, isliye
-// Claude bina checklist ke padh kar aaram se tod deta tha
-// (summary daava, purana role bada, bold sirf tool). Ab critic
-// DO pass mein chalta hai, ek hi call mein:
-//  PASS 1 recruiter-eye fresh-read: bina checklist poora resume
-//   recruiter ki tarah padho — six-second scan (headline,
-//   current role, achievement dikha kya), summary ka har daava
-//   bullet se milao, purana role current se bada to nahi, bold
-//   accomplishment dikhata hai ya sirf tool. Jo atke wahi finding.
+// THE GAP ADITYA CAUGHT (23 Dec 2026): the first critic was only a
+// known-class checklist — it caught only faults already in the list.
+// There was no fresh recruiter-eye read, so
+// Claude, reading without a checklist, easily broke it
+// (summary claim, older role bigger, bold only tools). Now the critic
+// runs in TWO passes, in one call:
+//  PASS 1 recruiter-eye fresh-read: read the whole resume without a checklist
+//   like a recruiter — six-second scan (headline,
+//   current role, did an achievement show), match every summary claim
+//   against the bullets, is an older role bigger than the current one, does bold
+//   show accomplishment or only tools. Whatever snags is the finding.
 //  PASS 2 checklist: grammar/tense/repetition/headline/bolding.
-// Candidate-fact finding (current role mein result hi nahi)
-// fixable nahi — prep-verify jaati hai, number invent nahi hota,
-// loop use saaf karne ke chakkar mein nahi ghumta.
+// A candidate-fact finding (no result at all in the current role)
+// is not fixable — it goes to prep-verify, no number is invented,
+// and the loop does not spin trying to clean it.
 //
-// PAANCH RECRUITER PANEL (Aditya design, 23 Dec 2026): har seat
-// ek experienced recruiter, ek section specialized. Goal resume
-// reject karna NAHI — response-driven resume ko aage forward
-// karne layak banana hai, USP guard ke saath (keyword/coverage
-// girane wala fix reject, skills cut kabhi nahi).
-//  Seat 1: six-second scan + headline + summary daava-vs-saboot
+// FIVE RECRUITER PANEL (Aditya design, 23 Dec 2026): every seat
+// one experienced recruiter, specialized in one section. The goal is NOT to reject the resume
+// — it is to make the response-driven resume fit to forward,
+// with the USP guard (a fix that drops keyword/coverage is rejected, skills never cut).
+//  Seat 1: six-second scan + headline + summary claim-vs-proof
 //  Seat 2: bullets achievement/metric/tense/repetition
 //  Seat 3: skills wall + ATS keyword coverage (response gate)
-//  Seat 4: timeline/truth/red-flag (candidate fact alag)
+//  Seat 4: timeline/truth/red-flag (candidate facts separate)
 //  Seat 5: layout/bolding/readability/links/sections
-// Product mein paanch alag API call NAHI — ek call, paanch lens,
-// JSON output seats ke hisaab se. Paanch call = kharcha paanch
-// guna (estimate), ek call mein lens prompt lamba hota hai bas.
+// In the product NOT five separate API calls — one call, five lenses,
+// JSON output by seats. Five calls = five times the cost
+// (estimate); in one call the lens prompt is just longer.
 import { polishResume, fixSummaryClaims, fixSummaryGrammar } from './resumeClaudePolish.js'
 
 const txt = (b) => (typeof b === 'string' ? b : (b?.text || ''))
 const isCurrent = (exp) => /present|current/i.test(`${exp?.dates || exp?.duration || ''}`)
 
 export const CRITIC_MAX_ROUNDS = 2
-// Estimate only (label): ek round ~1,500 input + ~300 output token
-// (final resume text + chhota instruction). Asli kharcha live test
-// mein OpenRouter actuals se gina jayega, andaaz se nahi.
+// Estimate only (label): one round ~1,500 input + ~300 output tokens
+// (final resume text + small instruction). Actual cost will be counted in the live test
+// from OpenRouter actuals, not from a guess.
 export const CRITIC_COST_ESTIMATE = {
   label: 'estimate', inputTokensPerRound: 1900, outputTokensPerRound: 500, callsPerRound: 1, lenses: 5,
   maxRounds: CRITIC_MAX_ROUNDS,
-  note: 'andaaz hai, live API call par actual cost gina jayega',
+  note: 'this is an estimate; actual cost will be counted on the live API call',
 }
 
-// Critic ko sirf JSON jayega (Aditya, 23 Dec 2026): headline,
-// summary, har role ke bullets role+dates ke saath, projects.
-// Skills wall / education / contact NAHI bhejna — token bachega,
-// critic ko unki zaroorat bhi nahi.
+// Only JSON will go to the critic (Aditya, 23 Dec 2026): headline,
+// summary, every role's bullets with role+dates, projects.
+// Do NOT send skills wall / education / contact — tokens will be saved,
+// and the critic does not need them either.
 export function buildCriticPayload(resume, { boldSpans = [] } = {}) {
   return {
     ...(boldSpans.length ? { boldSpans } : {}),
@@ -129,8 +128,8 @@ const BASE_TO_PAST = Object.fromEntries(
 const EYE_TOOLS = ['Snowflake','BigQuery','Airflow','dbt','Spark','PySpark','Looker','Tableau','Power BI','Python','SQL','AWS','Azure','Docker','Kubernetes','React','Node.js','Java','Spring','TypeScript','MongoDB','PostgreSQL','Excel','DAX','SAS','R']
 const ACHIEVEMENT_RE = /\d+(?:\.\d+)?\s*%|\$\d|\d[\d,.]*\+?\s+(?:users|members|claims|records|rows|reports|dashboards|hours|teams|clients|employees|pages|queries|SKUs|KPIs)\b/i
 
-// PASS 1 stand-in: recruiter-eye fresh read. Checklist ke naam
-// nahi, pehli nazar mein jo atke wahi.
+// PASS 1 stand-in: recruiter-eye fresh read. Not checklist names;
+// whatever snags at first sight.
 export function recruiterEyeRead(resume, { boldSpans = [] } = {}) {
   const findings = []
   const exps = resume.experiences || []
@@ -142,7 +141,7 @@ export function recruiterEyeRead(resume, { boldSpans = [] } = {}) {
   if (!resume.headline) {
     findings.push({ type: 'recruiter-eye', key: 'six-second-headline',
       quote: resume.summary || '(no headline)', fixed: resume.summary || '',
-      why: 'six-second scan: headline hi nahi, recruiter ko role/tool ek nazar mein nahi dikha',
+      why: 'six-second scan: no headline at all, the recruiter does not see role/tool at a glance',
       fixable: false, route: 'prep-verify' })
   }
   if (recent) {
@@ -151,10 +150,10 @@ export function recruiterEyeRead(resume, { boldSpans = [] } = {}) {
       findings.push({ type: 'recruiter-eye', key: 'current-achievement',
         quote: txt((recent.bullets || [])[0]) || `${recent.company || recent.role}`,
         fixed: txt((recent.bullets || [])[0]) || '',
-        why: `six-second scan: current role (${recent.company || recent.role}) mein duty dikhti hai, achievement/result nahi — candidate fact hai, invent nahi hoga`,
+        why: `six-second scan: in the current role (${recent.company || recent.role}) duty shows, not achievement/result — this is a candidate fact, will not be invented`,
         fixable: false, route: 'prep-verify' })
     }
-    // Purana role current se bada?
+    // Is an older role bigger than the current one?
     const recentCount = (recent.bullets || []).length
     for (const exp of exps) {
       if (exp === recent) continue
@@ -163,12 +162,12 @@ export function recruiterEyeRead(resume, { boldSpans = [] } = {}) {
         findings.push({ type: 'bullet-balance', key: 'bullet-balance',
           quote: `${exp.company || exp.role} (${exp.dates || exp.duration || ''}): ${count} bullets`,
           fixed: `${exp.company || exp.role}: ${Math.max(4, recentCount - 1)} bullets`,
-          why: `fresh read: purana role (${exp.company || exp.role}, ${count} bullet) current (${recent.company || recent.role}, ${recentCount} bullet) se bada dikhta hai`,
+          why: `fresh read: older role (${exp.company || exp.role}, ${count} bullets) looks bigger than the current one (${recent.company || recent.role}, ${recentCount} bullets)`,
           fixable: true })
       }
     }
   }
-  // Summary ka har daava bullet se milao.
+  // Match every summary claim against the bullets.
   const summary = resume.summary || ''
   const unsupported = EYE_TOOLS.filter((tool) => {
     const re = new RegExp(`(?<![A-Za-z])${tool.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z])`, 'i')
@@ -177,7 +176,7 @@ export function recruiterEyeRead(resume, { boldSpans = [] } = {}) {
   const claimChanges = []
   let fixedSummary = fixSummaryClaims(summary, resume, claimChanges)
   if (unsupported.length || claimChanges.length) {
-    // Skilled-list ke bahar ka unsupported daava bhi hatao.
+    // Remove an unsupported claim outside the skilled-list too.
     for (const tool of unsupported) {
       if (new RegExp(`(?<![A-Za-z])${tool}(?![A-Za-z])`, 'i').test(fixedSummary)) {
         fixedSummary = fixedSummary
@@ -188,10 +187,10 @@ export function recruiterEyeRead(resume, { boldSpans = [] } = {}) {
     }
     findings.push({ type: 'recruiter-eye', key: 'summary-claim',
       quote: summary, fixed: fixedSummary,
-      why: `fresh read: summary daava bullet se nahi milta${unsupported.length ? ` (${unsupported.join(', ')} bina bullet saboot)` : ''}${claimChanges.length ? '; ' + claimChanges.join('; ') : ''}`,
+      why: `fresh read: summary claim does not match the bullets${unsupported.length ? ` (${unsupported.join(', ')} without bullet proof)` : ''}${claimChanges.length ? '; ' + claimChanges.join('; ') : ''}`,
       fixable: fixedSummary !== summary })
   }
-  // Bold accomplishment dikhata hai ya sirf tool?
+  // Does bold show accomplishment or only tools?
   if (boldSpans.length) {
     const TOOL_ONLY = /^(sql|t-sql|python|power bi|tableau|excel|aws( glue|s3)?|snowflake|dax|power query|r|spark|dbt|airflow|azure|docker|kubernetes|react|node\.js|java|spring|typescript|mongodb|postgresql)$/i
     const allToolOnly = boldSpans.every((span) => TOOL_ONLY.test(String(span).trim()))
@@ -200,15 +199,15 @@ export function recruiterEyeRead(resume, { boldSpans = [] } = {}) {
     if (allToolOnly && resultBullet) {
       findings.push({ type: 'bolding', key: 'bolding-tool-only',
         quote: resultBullet, fixed: resultBullet,
-        why: 'fresh read: bold sirf tool naam dikhata hai, accomplishment/result bold nahi (Alekya WHY chain: tool + result + standard)',
+        why: 'fresh read: bold shows only tool names; accomplishment/result is not bold (Alekya WHY chain: tool + result + standard)',
         fixable: true })
     }
   }
   return findings
 }
 
-// Deterministic stand-in critic: PASS 1 fresh read + PASS 2 checklist, wahi checks jo live critic karega,
-// exact quote + fixed line ke saath.
+// Deterministic stand-in critic: PASS 1 fresh read + PASS 2 checklist, the same checks the live critic will do,
+// with exact quote + fixed line.
 export function criticResume(resume, { boldSpans = [] } = {}) {
   const fresh = recruiterEyeRead(resume, { boldSpans })
   const freshKeys = new Set(fresh.map((f) => f.key))
@@ -216,8 +215,8 @@ export function criticResume(resume, { boldSpans = [] } = {}) {
   const push = (type, quote, fixed, why) => {
     if (quote && fixed && quote !== fixed) findings.push({ type, quote, fixed, why })
   }
-  // Summary checks — ek combined fixed line, taaki ek round mein
-  // saare summary fix lag jayein (stale quote par reject na ho).
+  // Summary checks — one combined fixed line, so all summary fixes
+  // apply in one round (no reject on a stale quote).
   const summary = resume.summary || ''
   let fixedSummary = summary
   const summaryWhys = []
@@ -225,7 +224,7 @@ export function criticResume(resume, { boldSpans = [] } = {}) {
     fixedSummary = fixedSummary
       .replace(/\bwith (?:mid|junior|entry)[- ]level experience\b/i, 'with experience')
       .replace(/\b(?:mid|junior|entry)[- ]level\s+/gi, '')
-    summaryWhys.push('self-label hatao')
+    summaryWhys.push('remove self-label')
   }
   const pcts = [...fixedSummary.matchAll(/\d+(?:\.\d+)?%/g)].map((m) => m[0])
   if (pcts.length >= 2) {
@@ -236,12 +235,12 @@ export function criticResume(resume, { boldSpans = [] } = {}) {
       fixedSummary = fixedSummary
         .replace(/,\s*(?:reducing|cutting|improving|increasing|lowering)[^,.;]*?\d+(?:\.\d+)?%[^,.;]*?(?:while|and)\s+[^,.;]*?\d+(?:\.\d+)?%[^,.;]*?(?=,\s*and\s|\.|;)/i, '')
         .replace(/\s{2,}/g, ' ')
-      summaryWhys.push('do alag metric jodna band')
+      summaryWhys.push('stop joining two separate metrics')
     }
   }
   if (/,\s+and\s+(building|developing|creating|designing)\b/i.test(fixedSummary)) {
     fixedSummary = fixedSummary.replace(/,\s+and\s+(building|developing|creating|designing)\b/i, ' and $1')
-    summaryWhys.push('bina wajah comma before and')
+    summaryWhys.push('comma before and without reason')
   }
   const grammarChanges = []
   fixedSummary = fixSummaryGrammar(fixedSummary, grammarChanges)
@@ -253,7 +252,7 @@ export function criticResume(resume, { boldSpans = [] } = {}) {
   fixedSummary = fixSummaryGrammar(fixedSummary, grammarChanges2)
   if (grammarChanges2.length) summaryWhys.push(...grammarChanges2)
   if (fixedSummary !== summary && !freshKeys.has('summary-claim')) push('summary', summary, fixedSummary, summaryWhys.join('; '))
-  // Bullet-count balance by recency: purana role current se bada nahi.
+  // Bullet-count balance by recency: an older role not bigger than the current one.
   const exps = resume.experiences || []
   const recent = exps.find(isCurrent) || exps[0]
   if (recent && exps.length > 1) {
@@ -265,7 +264,7 @@ export function criticResume(resume, { boldSpans = [] } = {}) {
         findings.push({ type: 'bullet-balance',
           quote: `${exp.company || exp.role} (${exp.dates || exp.duration || ''}): ${count} bullets`,
           fixed: `${exp.company || exp.role}: ${Math.max(4, recentCount - 1)} bullets`,
-          why: `purana role current (${recent.company || recent.role}, ${recentCount} bullet) se bada hai, kamzor/dohra merge-shrink karo, coverage giraye bina` })
+          why: `older role is bigger than the current one (${recent.company || recent.role}, ${recentCount} bullets); merge-shrink the weak/repeated parts, without dropping coverage` })
       }
     }
   }
@@ -281,14 +280,14 @@ export function criticResume(resume, { boldSpans = [] } = {}) {
       push('headline', resume.headline,
         resume.headline.split('|').map((x) => x.trim())
           .filter((x) => x.toLowerCase() !== seg.toLowerCase()).join(' | '),
-        `${seg} headline mein hai, bullet saboot nahi (skills wall mein rahega)`)
+        `${seg} is in the headline with no bullet proof (it will stay in the skills wall)`)
     }
   }
   // Grammar/tense per bullet + repetition
   const seenDashboard = []
   const checkBullet = (t, current, where) => {
     let fixed = t
-    // Infinitive chain mein past verb -> base
+    // Past verb in an infinitive chain -> base
     const verbAlt = [...Object.keys(PAST_TO_BASE), ...Object.values(PAST_TO_BASE)].join('|')
     const chainRe = new RegExp(`\\bto ((?:${verbAlt})(?:, (?:${verbAlt}))*(?:,? and (?:${verbAlt}))?)\\b`, 'gi')
     fixed = fixed.replace(chainRe, (m, chain) =>
@@ -298,7 +297,7 @@ export function criticResume(resume, { boldSpans = [] } = {}) {
       fixed = fixed.replace(/((?:; |, and | and ))(\w+)\b/g, (m, sep, w) =>
         BASE_TO_PAST[w.toLowerCase()] && !/\bto\s/i.test(t.slice(0, t.indexOf(m)))
           ? sep + BASE_TO_PAST[w.toLowerCase()] : m)
-      // Upar wala infinitive-protect dobara: to-chain base hi rahe
+      // The infinitive-protect above again: the to-chain stays base only
       fixed = fixed.replace(chainRe, (m, chain) =>
         'to ' + chain.replace(/\b\w+\b/g, (w) => PAST_TO_BASE[w.toLowerCase()] || w))
     }
@@ -308,7 +307,7 @@ export function criticResume(resume, { boldSpans = [] } = {}) {
         const a = new Set(t.toLowerCase().split(/\W+/)), b = new Set(d.toLowerCase().split(/\W+/))
         return [...a].filter((w) => b.has(w) && w.length > 3).length >= 8
       })
-      if (dup) push('repetition', t, t, 'dashboard bullet dohra hai, shrink karo')
+      if (dup) push('repetition', t, t, 'dashboard bullet is repeated, shrink it')
       seenDashboard.push(t)
     }
   }
@@ -319,7 +318,7 @@ export function criticResume(resume, { boldSpans = [] } = {}) {
     for (const b of proj.bullets || []) checkBullet(txt(b), false, proj.title)
   }
   // Bolding tool-only overcorrection (Sanjana retest): bold spans
-  // sirf tool naam hain aur metric accomplishment kahin bold nahi.
+  // are only tool names and the metric accomplishment is bold nowhere.
   if (boldSpans.length) {
     const TOOL_ONLY = /^(sql|t-sql|python|power bi|tableau|excel|aws( glue|s3)?|snowflake|dax|power query|r|spark|dbt|airflow|azure|docker|kubernetes|react|node\.js|java|spring)$/i
     const allToolOnly = boldSpans.every((span) => TOOL_ONLY.test(String(span).trim()))
@@ -328,21 +327,21 @@ export function criticResume(resume, { boldSpans = [] } = {}) {
       .find((b) => /\b(reducing|cutting|improving|increasing|lowering)\b[^.]*\d+%|\d+%\s+(improvement|accuracy)/i.test(b))
     if (allToolOnly && resultBullet && !freshKeys.has('bolding-tool-only')) {
       findings.push({ type: 'bolding', quote: resultBullet, fixed: resultBullet,
-        why: 'bolding sirf tool naam par hai, accomplishment/result phrase bold nahi (Alekya WHY chain: tool + result + standard)' })
+        why: 'bolding is only on tool names; the accomplishment/result phrase is not bold (Alekya WHY chain: tool + result + standard)' })
     }
   }
   // Bolding scattered generic
   for (const span of boldSpans) {
     if (/recurring reporting|value-based care|root cause|reconciliation/i.test(span)) {
       findings.push({ type: 'bolding', quote: span, fixed: span,
-        why: 'generic phrase bold hai, WHY rule: sirf tool/number/standard/named system' })
+        why: 'a generic phrase is bold; WHY rule: only tool/number/standard/named system' })
     }
   }
   return findings
 }
 
 
-// ---- Paanch recruiter panel (stand-in, ek call paanch lens) ----
+// ---- Five recruiter panel (stand-in, one call five lenses) ----
 const MONTHS = { jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,oct:9,nov:10,dec:11 }
 function parseRange(dates) {
   const m = String(dates || '').match(/([A-Za-z]{3,9})\s+(\d{4})\s*-\s*([A-Za-z]{3,9}|Present)\s*(\d{4})?/i)
@@ -363,7 +362,7 @@ export function recruiterPanel(resume, { boldSpans = [], jdLabels = [],
     return 2
   }
   const seats = [
-    { seat: 1, name: 'Six-second scan + headline + summary daava-vs-saboot', findings: [] },
+    { seat: 1, name: 'Six-second scan + headline + summary claim-vs-proof', findings: [] },
     { seat: 2, name: 'Bullets achievement/metric/tense/repetition', findings: [] },
     { seat: 3, name: 'Skills wall + ATS keyword coverage (response gate)', findings: [] },
     { seat: 4, name: 'Timeline/truth/red-flag', findings: [] },
@@ -372,18 +371,18 @@ export function recruiterPanel(resume, { boldSpans = [], jdLabels = [],
   for (const f of all) seats[seatOf(f) - 1].findings.push(f)
   const exps = resume.experiences || []
   const bulletTexts = exps.flatMap((e) => (e.bullets || []).map(txt))
-  // Seat 3: ATS coverage — JD label resume/wall mein hai ya nahi.
-  // Missing label honest miss ho sakta hai (candidate ne claim hi
-  // nahi kiya) — skills cut kabhi finding nahi banti.
+  // Seat 3: ATS coverage — whether the JD label is in the resume/wall or not.
+  // A missing label can be an honest miss (the candidate never claimed it
+  // at all) — cutting skills never becomes a finding.
   const coverage = coverageText(resume)
   const missing = jdLabels.filter((l) => !coverage.includes(l.toLowerCase()))
   for (const label of missing) {
     seats[2].findings.push({ type: 'ats', key: 'ats-missing',
       quote: resume.headline || label, fixed: resume.headline || label,
-      why: `JD keyword '${label}' resume/wall mein nahi — candidate claim kare to wall mein rakho, claim na ho to honest miss, invent mat karo`,
+      why: `JD keyword '${label}' is not in the resume/wall — if the candidate claims it, keep it in the wall; if there is no claim, it is an honest miss; do not invent it`,
       fixable: false, route: 'prep-verify' })
   }
-  // Seat 4: timeline gap + % baseline — candidate fact, alag.
+  // Seat 4: timeline gap + % baseline — candidate facts, separate.
   const ranges = exps.map((e) => ({ e, r: parseRange(e.dates || e.duration) }))
     .filter((x) => x.r && x.r.end < 9999 * 12).sort((a, b) => a.r.start - b.r.start)
   const eduRanges = (resume.education || []).map((e) => parseRange(e.dates || e.duration)).filter(Boolean)
@@ -399,7 +398,7 @@ export function recruiterPanel(resume, { boldSpans = [], jdLabels = [],
     seats[3].findings.push({ type: 'timeline', key: 'timeline-gap',
       quote: `${prev.e.company || prev.e.role} (${prev.e.dates || prev.e.duration}) -> ${next.e.company || next.e.role} (${next.e.dates || next.e.duration})`,
       fixed: `${prev.e.company || prev.e.role} -> ${next.e.company || next.e.role}`,
-      why: `timeline mein lagbhag ${gap} month gap — candidate fact, prep verify mein wajah taiyaar rakho, resume par label stamp nahi`,
+      why: `about a ${gap} month gap in the timeline — candidate fact; keep the reason ready in prep verify, no label stamp on the resume`,
       fixable: false, route: 'prep-verify' })
   }
   for (const exp of exps) {
@@ -409,16 +408,16 @@ export function recruiterPanel(resume, { boldSpans = [], jdLabels = [],
       if (pct && !/from\s+\d|baseline|->|\d+%\s+to\s+\d+%/i.test(t)) {
         seats[3].findings.push({ type: 'timeline', key: `percent-baseline-${pct[1]}`,
           quote: t, fixed: t,
-          why: `${pct[1]}% ka baseline/before-after bullet mein nahi — candidate fact, prep verify, number invent nahi`,
+          why: `the baseline/before-after of ${pct[1]}% is not in the bullet — candidate fact, prep verify, do not invent a number`,
           fixable: false, route: 'prep-verify' })
       }
     }
   }
-  // Seat 5: links/sections/pages/stranded (render ke baad ke fact).
+  // Seat 5: links/sections/pages/stranded (facts after render).
   if (links !== null && links.length === 0) {
     seats[4].findings.push({ type: 'layout', key: 'no-clickable-links',
       quote: resume.headline || '', fixed: resume.headline || '',
-      why: 'PDF mein ek bhi clickable link nahi — contact link preserve + clickable hona chahiye',
+      why: 'not even one clickable link in the PDF — contact links should be preserved + clickable',
       fixable: true })
   }
   if (sections) {
@@ -426,7 +425,7 @@ export function recruiterPanel(resume, { boldSpans = [], jdLabels = [],
       if (!present && name !== 'certifications') {
         seats[4].findings.push({ type: 'layout', key: `missing-section-${name}`,
           quote: resume.headline || name, fixed: resume.headline || name,
-          why: `${name} section gayab hai — original section miss nahi hona chahiye`,
+          why: `${name} section is missing — an original section should not be missed`,
           fixable: true })
       }
     }
@@ -434,13 +433,13 @@ export function recruiterPanel(resume, { boldSpans = [], jdLabels = [],
   for (const h of strandedHeadings) {
     seats[4].findings.push({ type: 'layout', key: 'stranded-heading',
       quote: h, fixed: h,
-      why: `heading '${h}' page ke foot par akela atka hai, content agle page par`,
+      why: `heading '${h}' is stuck alone at the foot of the page, content on the next page`,
       fixable: true })
   }
   if (pages !== null && pages > 2) {
     seats[4].findings.push({ type: 'layout', key: 'pages',
       quote: resume.headline || '', fixed: resume.headline || '',
-      why: `${pages} pages — do page se zyada, density/readability girti hai (one-page zabardasti nahi)`,
+      why: `${pages} pages — more than two pages, density/readability falls (no forcing one page)`,
       fixable: true })
   }
   for (const seat of seats) {
@@ -449,16 +448,16 @@ export function recruiterPanel(resume, { boldSpans = [], jdLabels = [],
     seat.verdict = fixable.length ? 'not-yet'
       : questions.length ? 'forward-with-questions' : 'forward'
     seat.why = fixable.length
-      ? `pipeline fault hai (${fixable.map((f) => f.key || f.type).join(', ')}) — fix karke forward karo`
+      ? `there is a pipeline fault (${fixable.map((f) => f.key || f.type).join(', ')}) — fix it and forward`
       : questions.length
-        ? `forward kar sakta hoon, sawaal saath jayenge (${questions.map((f) => f.key || f.type).join(', ')}) — candidate fact hai, resume jhooth nahi bol raha`
-        : 'is seat se forward — koi atka hua point nahi'
+        ? `I can forward it; questions will go along (${questions.map((f) => f.key || f.type).join(', ')}) — it is a candidate fact, the resume is not lying`
+        : 'forward from this seat — no stuck point'
   }
   const overall = seats.some((x) => x.verdict === 'not-yet') ? 'not-yet'
     : seats.some((x) => x.verdict === 'forward-with-questions')
       ? 'forward-with-questions' : 'forward'
   return { seats, overall,
-    design: 'ek API call, paanch lens, JSON seats output — paanch alag call nahi (kharcha paanch guna hota, estimate)',
+    design: 'one API call, five lenses, JSON seats output — not five separate calls (cost would be five times, estimate)',
     costEstimate: CRITIC_COST_ESTIMATE }
 }
 
@@ -471,8 +470,8 @@ function coverageText(resume) {
   ].join(' ').toLowerCase()
 }
 
-// Ek fix apply karo USP guard ke saath: coverage label/skill gira
-// to fix reject, resume waisa ka waisa.
+// Apply one fix with the USP guard: if a coverage label/skill falls,
+// reject the fix; the resume stays as it was.
 export function applyCriticFix(resume, finding, { jdLabels = [] } = {}) {
   const before = coverageText(resume)
   const next = JSON.parse(JSON.stringify(resume))
@@ -511,21 +510,21 @@ export function applyCriticFix(resume, finding, { jdLabels = [] } = {}) {
       return b
     })
   }
-  if (!applied) return { resume, applied: false, rejected: 'exact line mili nahi' }
+  if (!applied) return { resume, applied: false, rejected: 'exact line not found' }
   const after = coverageText(next)
   const labels = [...jdLabels,
     ...(resume.skills || []).map((s) => typeof s === 'string' ? s : s.name).filter(Boolean)]
   const dropped = labels.filter((l) =>
     before.includes(l.toLowerCase()) && !after.includes(l.toLowerCase()))
   if (dropped.length) {
-    return { resume, applied: false, rejected: `USP guard: coverage girta (${dropped.join(', ')})` }
+    return { resume, applied: false, rejected: `USP guard: coverage falls (${dropped.join(', ')})` }
   }
   return { resume: next, applied: true }
 }
 
-// Loop: critic exact line quote -> fix apply -> dobara critic,
-// jab tak saaf ya max two round. Live mein criticFn = API call,
-// abhi stand-in deterministic critic.
+// Loop: critic exact line quote -> apply fix -> critic again,
+// until clean or max two rounds. Live, criticFn = API call;
+// right now a stand-in deterministic critic.
 export function runCriticLoop(input, { jdLabels = [], boldSpans = [],
   criticFn = criticResume, maxRounds = CRITIC_MAX_ROUNDS } = {}) {
   let resume = JSON.parse(JSON.stringify(input))
@@ -536,15 +535,15 @@ export function runCriticLoop(input, { jdLabels = [], boldSpans = [],
     for (const f of findings) {
       if (f.fixable === false) { observations.push(f); continue }
       if (f.type === 'bolding' || f.type === 'repetition' || f.type === 'bullet-balance' || f.type === 'recruiter-eye') {
-        // Bolding renderer rule se, repetition polish shrink se —
-        // critic report karta hai, fix pipeline niyam se lagta hai.
+        // Bolding by renderer rule, repetition by polish shrink —
+        // the critic reports; the fix applies by pipeline rule.
         const polished = polishResume(resume, {}).resume
         if (JSON.stringify(polished) === JSON.stringify(resume) && f.type !== 'bolding') {
-          rejected.push({ ...f, rejected: 'pipeline niyam se fix nahi laga, applied nahi bola jayega' })
+          rejected.push({ ...f, rejected: 'fix did not apply by pipeline rule; will not be called applied' })
           continue
         }
         resume = polished
-        applied.push({ ...f, via: 'pipeline niyam (fresh-read/bolding/repetition/balance)' })
+        applied.push({ ...f, via: 'pipeline rule (fresh-read/bolding/repetition/balance)' })
         continue
       }
       const res = applyCriticFix(resume, f, { jdLabels })

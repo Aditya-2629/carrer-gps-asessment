@@ -16,8 +16,8 @@
  *    reads prep (interview questions live there) and swaps in their
  *    real number if it is better. A no-number fallback is also kept.
  * 3. Hire-worthy magnitude (24 Dec 2026 IST): inventory counts
- *    (views/checks/systems as headline) read low-level — "isse achha
- *    dalo hi mat". Suggested metrics are substantial scale/audience/
+ *    (views/checks/systems as headline) read low-level — "better
+ *    not to add it at all". Suggested metrics are substantial scale/audience/
  *    volume/risk shapes anchored to employer size, domain, stack and
  *    role level, lower-middle of the plausible band, floor form,
  *    defendable and swappable in prep. Outcome-shaped suggestions
@@ -237,7 +237,7 @@ function shapeCandidates(bullet, ctx) {
   // word anywhere in the resume + a generic reporting bullet)
   // leaked members/claims onto non-healthcare bullets, and bare
   // forecast/planning/demand leaked SKUs onto finance and
-  // sales-ops bullets. Wrong-domain metric ki jagah sahi-domain
+  // sales-ops bullets. Instead of a wrong-domain metric, a right-domain
   // substantial metric (USP up) — shapes below.
   const lowNoTeam = low.replace(/\bteam members?\b/g, 'team')
   const healthcare = /\b(?:claims?|members?|eligibility|ehr|hedis|pmpm|payer|clinical|patients?|medicare|medicaid|encounters?|prior authorization)\b/.test(lowNoTeam)
@@ -315,7 +315,7 @@ function shapeCandidates(bullet, ctx) {
       verifyHint: 'Active SKUs in your planning category from the item master/planning tool.',
       defendHint: 'How SKUs are segmented (ABC/XYZ) and forecast method per segment.' }))
   }
-  // Sahi-domain substantial scope (USP up): HR / mechanical /
+  // Right-domain substantial scope (USP up): HR / mechanical /
   // sales-ops / finance / fintech bullets carry their own scope
   // unit instead of members/claims/SKUs or a generic audience.
   if (hrDomain && mechanism && bullet.section !== 'projects') {
@@ -537,8 +537,8 @@ function shapeCandidates(bullet, ctx) {
   }
   // Automation / time — only where faster/manual claim already exists
   if (/\bturnaround\b/.test(low) && claimsFaster && !hasMetricNumber(t)) {
-    // Endpoints candidate scale se: enterprise/senior baseline
-    // lamba, ad-hoc chhota — ek hi 3->1 sabko nahi (canned fix).
+    // Endpoints from candidate scale: an enterprise/senior baseline is
+    // long, ad-hoc is small — not the same 3->1 for everyone (canned fix).
     const years = ctx.yearsExperience ?? null
     const before = ctx.employerScale === 'enterprise' ? 5
       : (years !== null && years >= 7) ? 4 : /ad-?hoc/.test(low) ? 2 : 3
@@ -607,7 +607,7 @@ function shapeCandidates(bullet, ctx) {
       defendHint: 'How scenarios differed and which ranked first.' }))
   }
   // PADDING METRIC BAN (blind re-test A 6.0 vs B 5.5, Aditya:
-  // "metrics banane ke liye ban rahe hain"): exact-count shapes
+  // "metrics are being made just to make metrics"): exact-count shapes
   // that only count their own list ("across 3 data domains
   // (claims, eligibility, EHR)", "across 4 definition areas")
   // add no information a reader cannot count themselves. They
@@ -629,15 +629,15 @@ function shapeCandidates(bullet, ctx) {
   }
 
   // Weak-outcome rework (metric_lane 8/9 fix, 24 Dec 2026): bullet
-  // khud kehta hai rework dropped/reduced aur mechanism bhi deta hai
+  // itself says rework dropped/reduced and also gives the mechanism
   // (dictionary / versioned scripts / shared definitions / templates),
-  // par planner ke paas is shape ka koi metric nahi tha — isliye
-  // single-bullet resume par suggested metric 0 reh jata tha (USP
-  // thin). Suggested percent modest, defined measure (report rework),
-  // basis/verify/defend ke saath; vague tail ko clause se replace
-  // karte hain (plan loop special-case), duplicate "rework dropped,
-  // cutting rework" nahi. Bina mechanism ke sirf "rework dropped"
-  // par shape NAHI — anchor zaroori hai, invention nahi.
+  // but the planner had no metric for this shape — so on a
+  // single-bullet resume the suggested metric stayed 0 (USP
+  // thin). The suggested percent is modest, a defined measure (report rework),
+  // with basis/verify/defend; we replace the vague tail with the clause
+  // (plan loop special-case), no duplicate "rework dropped,
+  // cutting rework". With no mechanism, only "rework dropped"
+  // gets NO shape — an anchor is necessary, not invention.
   if (/\brework\b/.test(low) &&
       /\b(?:dropped|dropping|reduced|reducing|cut|cutting|lower|fell|declined|less)\b/.test(low) &&
       /\b(?:dictionary|versioned|version control|git|shared definitions?|standard\w*|templates?|checklists?|documentation|definitions?)\b/.test(low) &&
@@ -655,9 +655,9 @@ function shapeCandidates(bullet, ctx) {
       skeleton: 'rework_reduction' }))
   }
   // Data-preparation volume: clean/prepare/standardize data before
-  // reporting is volume work; bina is shape ke aise bullets metric-less
-  // reh jate the (density thin). Domain scale shape ho to woh prio 0
-  // par pehle aata hai; yeh generic anchored fallback hai.
+  // reporting is volume work; without this shape such bullets stayed metric-less
+  // (density thin). If there is a domain scale shape, it comes first at prio 0;
+  // this is the generic anchored fallback.
   if (bullet.section !== 'projects' &&
       /\b(?:clean\w*|cleans\w*|prepar\w*|standardiz\w*|standardis\w*|profil\w*)\b/.test(low) &&
       /\b(?:data|records?|datasets?|extracts?)\b/.test(low) &&
@@ -675,8 +675,8 @@ function shapeCandidates(bullet, ctx) {
       defendHint: 'What was dirty most often, and what check proves the data is reporting-ready?' }))
   }
   // Tracker / script maintenance: maintained trackers/scripts for a
-  // team is recurring reporting scope, not a one-off. Count band wahi
-  // reports_maintained; clause tracker shabd rakhta hai.
+  // team is recurring reporting scope, not a one-off. The count band is the same
+  // reports_maintained; the clause keeps the tracker word.
   if (/\b(?:maintain\w*|kept|own\w*)\b/.test(low) &&
       /\b(?:trackers?|scripts?|queries|workbooks?)\b/.test(low) &&
       !/\b(?:dictionary|rework)\b/.test(low)) {
@@ -1259,8 +1259,8 @@ export function applySuggestedOutcomes(bullets = [], added = [], opts = {}) {
   // Scale-match outcome magnitude to the volume on the page.
   const maxVolumeK = Math.max(0, ...current.flatMap((b) =>
     [...textOf(b).matchAll(/([\d,.]+)(K|M)\+/g)].map((m) => Number(m[1].replace(/,/g, '')) * (m[2] === 'M' ? 1000 : 1))))
-  // Magnitude volume se continuous-ish (round 5), fixed tiers
-  // nahi — 10/15/20/30 hi sabko milta tha (canned fix).
+  // Magnitude continuous-ish from volume (round 5), not fixed tiers
+  // — everyone was getting only 10/15/20/30 (canned fix).
   // Round 3: outcome hours also level-banded — volume alone must
   // not hand a 2-year candidate a 35h/month claim.
   const yearsForCap = Number(opts.yearsExperience ?? profile.yearsExperience ?? NaN)
@@ -1406,9 +1406,9 @@ export function applyProjectFindings(bullets = [], added = [], opts = {}) {
   // smoker finding for HR/mechanical/finance projects, bare
   // "forecast" the demand finding, and everything else got the
   // same generic line (84/100 candidates, twice in 19/100).
-  // Finding ab project ke apne domain + named variables se
-  // banta hai; ek candidate mein same finding do baar kabhi
-  // nahi (dedupe), dusra project alag variant/skip.
+  // A finding is now made from the project's own domain + named variables;
+  // never the same finding twice in one candidate
+  // (dedupe); a second project gets a different variant/skip.
   // RERATE2: a finding is NOT a metric (no digit). It lives in
   // suggestedFindings on its own project bullet, once, with matching
   // prep basis — never in addedMetrics, where redistribution promoted
@@ -1446,12 +1446,12 @@ export function applyProjectFindings(bullets = [], added = [], opts = {}) {
     // domains (healthcare/fintech/software/supply-chain/BA) all
     // fell through to 'the headline result' boilerplate — 125/200
     // stand-in users, 7 distinct findings. Noun ab domain family
-    // ka outcome hai, lekin sirf title/bullet evidence par: koi
-    // naya skill/tool/fact nahi (utilization/volume/usage/movement
-    // JD skill labels nahi hain, undeclared-weave guard safe),
-    // suggested-finding prep-swap model unchanged. Zero domain
-    // evidence par neutral headline hi rahega — invented domain
-    // noun boilerplate se bhi bura hai.
+    // outcome, but only on title/bullet evidence: no
+    // new skill/tool/fact (utilization/volume/usage/movement
+    // are not JD skill labels, so the undeclared-weave guard is safe),
+    // suggested-finding prep-swap model unchanged. On zero domain
+    // evidence, the neutral headline stays — an invented domain
+    // noun is worse than boilerplate.
     const domainOutcomeNoun = () =>
       /fp&a|budget|ledger|month-end/.test(low) ? 'spend'
       : /sales|revenue/.test(low) ? 'sales'
@@ -1477,8 +1477,8 @@ export function applyProjectFindings(bullets = [], added = [], opts = {}) {
       noun = domainOutcomeNoun()
     }
     // Generic title noun (process improvement / requirements
-    // portfolio / forecasting practice) finding ko awkward
-    // banata hai — domain ka apna outcome noun use karo.
+    // portfolio / forecasting practice) makes the finding awkward
+    // — use the domain's own outcome noun.
     if (/^(?:process improvement|requirements portfolio|forecasting practice|public dataset|task web|expense splitter api|crm cleanup|pipeline health|sales performance|budget variance|attrition|defect|fraud pattern|demand|medical cost|customer churn)$/.test(noun)) {
       noun = /attrition|employee|onboarding/.test(low) ? 'attrition'
         : /defect|scrap|inspection/.test(low) ? 'defect rates'
@@ -1522,8 +1522,8 @@ export function applyProjectFindings(bullets = [], added = [], opts = {}) {
         `found ${noun} spiked in short windows rather than rising evenly over time`]
     if (/demand|inventory|sku|stock-out|fill rate|replenishment/.test(low))
       return ['found demand concentrated in a small set of high-volume items driving most variance',
-        // Fixed noun: ${noun} yahan 'forecast error'/'inventory
-        // movement' ho sakta hai — 'forecast error error' nahi.
+        // Fixed noun: ${noun} here can be 'forecast error'/'inventory
+        // movement' — not 'forecast error error'.
         'found forecast error concentrated in slow-moving items, while high-volume items forecast cleanly']
     if (/sales|revenue|category|region/.test(low))
       return [`found a small share of categories and regions accounted for most of the ${noun} variance`,
@@ -1533,8 +1533,8 @@ export function applyProjectFindings(bullets = [], added = [], opts = {}) {
           ? `identified the step where most users dropped off in ${noun} and simplified that flow`
           : `identified the step where most users dropped off, with ${noun} concentrated among returning users`,
         `found completion concentrated among returning users, with first-run drop-off the main gap`]
-    // Generic: candidate ke apne outcome noun ke saath, variant
-    // project title/tools se deterministic (random nahi).
+    // Generic: with the candidate's own outcome noun, the variant
+    // deterministic from project title/tools (not random).
     const variants = [
       `found ${noun} varied most across the segments compared, with one segment clearly separating from the rest`,
       `surfaced the segment driving most of the movement in ${noun}`,
@@ -1556,7 +1556,7 @@ export function applyProjectFindings(bullets = [], added = [], opts = {}) {
     if (/\b(?:found|finding|showed|surfaced|identified|revealed|strongest|concentrated|separating|linked to|drove|higher .{0,30}than|held up after|segment leading|driving most of the movement|dropped off)\b/i.test(groupText)) continue
     const finding = findingFor(title, groupText)
       .find((f) => !usedFindings.has(f) && !groupText.toLowerCase().includes(f.toLowerCase()))
-    if (!finding) continue // same finding dusri baar kabhi nahi
+    if (!finding) continue // never the same finding a second time
     usedFindings.add(finding)
     const i = idxs[0]; const before = repairBulletGrammar(textOf(out[i]))
     const next = repairBulletGrammar(`${before.replace(/[.;]\s*$/, '')}; ${finding}.`)
@@ -2687,8 +2687,8 @@ export function optionalProjectPrepSuggestion(bullets = []) {
 }
 
 
-// Aditya 24 Dec 2026 IST: projects basic lag rahe, thode metrics
-// jodo par defendable, kami rakho (not overclaim). Max ONE modest
+// Aditya 24 Dec 2026 IST: projects look basic; add a few metrics
+// but defendable, keep a gap (not overclaim). Max ONE modest
 // quantified finding per named public-dataset project, approx
 // wording, field-true, prep swap. No invented project/dollar/CMS,
 // honest personal label untouched, skills wall/coverage guarded.
@@ -2733,7 +2733,7 @@ export function applyProjectDefendableMetrics(bullets = [], added = [], opts = {
   if (ins >= 0) {
     const next = textOf(out[ins]).replace(/charges were highest for smokers, rising with age and BMI/i,
       'smokers averaged roughly 4x the charges of non-smokers, with charges rising with age and BMI')
-    const basis = 'Suggested quantified finding (Aditya: thode metrics, defendable, kami rakho): the Medical Cost Personal dataset (1,338 rows) smoker/non-smoker mean-charge gap is roughly fourfold (group means about 32K vs 8K in dataset charge units, no dollar claim printed), so "roughly 4x" quantifies the existing highest-for-smokers finding without overclaiming precision. Fields are only age/BMI/smoking/charges, which the dataset actually has. Prep swap: your real group means/ratio from the SQL/Tableau grouping; drop the ratio if you never grouped by smoking status.'
+    const basis = 'Suggested quantified finding (Aditya: a few metrics, defendable, keep a gap): the Medical Cost Personal dataset (1,338 rows) smoker/non-smoker mean-charge gap is roughly fourfold (group means about 32K vs 8K in dataset charge units, no dollar claim printed), so "roughly 4x" quantifies the existing highest-for-smokers finding without overclaiming precision. Fields are only age/BMI/smoking/charges, which the dataset actually has. Prep swap: your real group means/ratio from the SQL/Tableau grouping; drop the ratio if you never grouped by smoking status.'
     tryApply(ins, next, { metric: 'smokers averaged roughly 4x the charges of non-smokers',
       shape: 'project_finding_ratio|medical_cost_smoker', attachment: 'insurance_smoker_charge_ratio',
       valueTail: 'roughly 4x the charges of non-smokers', bulletType: 'project_finding_ratio',
@@ -2752,7 +2752,7 @@ export function applyProjectDefendableMetrics(bullets = [], added = [], opts = {
   if (dia >= 0) {
     const next = textOf(out[dia]).replace(/77% test accuracy \(ROC-AUC 0\.83\)/i,
       '77% test accuracy (ROC-AUC 0.83, 65% recall for diabetic cases)')
-    const basis = 'Suggested modest recall (Aditya: thode metrics, defendable, kami rakho): a simple classifier on Pima (768 records, about 35% diabetic) at ~77% accuracy / ROC-AUC 0.83 typically catches roughly two-thirds of diabetic cases at a default threshold, so ~65% recall is a deliberately modest, defendable band (about 60-70%), not a measured result and not rounded up. It answers the interviewer question accuracy/AUC alone leaves open: how many diabetic cases does it miss? Prep swap: your real recall/precision and split; remove recall if you never evaluated per-class performance.'
+    const basis = 'Suggested modest recall (Aditya: a few metrics, defendable, keep a gap): a simple classifier on Pima (768 records, about 35% diabetic) at ~77% accuracy / ROC-AUC 0.83 typically catches roughly two-thirds of diabetic cases at a default threshold, so ~65% recall is a deliberately modest, defendable band (about 60-70%), not a measured result and not rounded up. It answers the interviewer question accuracy/AUC alone leaves open: how many diabetic cases does it miss? Prep swap: your real recall/precision and split; remove recall if you never evaluated per-class performance.'
     tryApply(dia, next, { metric: '65% recall for diabetic cases',
       shape: 'model_recall|pima_classification', attachment: 'diabetes_model_recall',
       valueTail: '65% recall for diabetic cases', bulletType: 'model_recall',
@@ -3056,11 +3056,11 @@ export function planDensityMetrics(bullets = [], opts = {}) {
   const profile = inferProfile(opts)
   const diagBand = densityBandFor(profile)
   const atTarget = total > 0 && (quantifiedBefore / total) >= diagBand.low
-  // Metric density guard (wall side): suggested metrics kabhi
-  // quantified share ko 85% se upar na dhakelen (chhoti resume
-  // <=3 bullets exempt — wahan har bullet ka metric hi USP hai).
-  // Thin side budget pehle se targetDensity tak bharta hai; shape
-  // na mile to density.guard thin flag deta hai, invention nahi.
+  // Metric density guard (wall side): suggested metrics must never
+  // push the quantified share above 85% (a small resume with
+  // <=3 bullets is exempt — there, every bullet's metric is the USP).
+  // The thin side budget already fills up to targetDensity; if no shape
+  // is found, density.guard gives a thin flag, not invention.
   const maxFinalQuantified = total <= 3 ? total : Math.floor(0.85 * total)
   const budget = atTarget && needCurrent === 0 ? 0
     : Math.min(maxSuggested, Math.max(needOverall, needCurrent),
@@ -3203,9 +3203,9 @@ export function planDensityMetrics(bullets = [], opts = {}) {
       suggestedText = originalText.replace(/multiple sources/i, `${n} source systems`)
       if (!/[.]\s*$/.test(suggestedText)) suggestedText += '.'
     } else if (chosen.type === 'rework_reduction') {
-      // Vague tail ("so rework dropped") ko defined measure se
-      // replace karo; warna "rework dropped, cutting report rework
-      // by about 20%" duplicate padhta hai.
+      // Replace the vague tail ("so rework dropped") with the defined measure;
+      // otherwise "rework dropped, cutting report rework
+      // by about 20%" reads as a duplicate.
       suggestedText = originalText
         .replace(/,?\s*(?:so\s+)?(?:report\s+)?rework\s+(?:dropped|fell|declined|reduced|went down)\b/i,
           `, ${chosen.clause}`)
@@ -3636,9 +3636,9 @@ export function applyProfileGuards(shapes, bullet, ctx = {}) {
   const profile = ctx.profile || inferProfile(ctx)
   return shapes.filter((sh) => {
     // Fresher/entry with paid experience: employer-scale derivation
-    // band hai, par mechanism-sized metric (hours saved, rework %,
-    // tracker count) usi bullet ke kaam se banta hai — woh band
-    // karne se 1-year candidate ka resume metric-thin reh jata tha.
+    // band, but a mechanism-sized metric (hours saved, rework %,
+    // tracker count) is made from that same bullet's work — closing that band
+    // left a 1-year candidate's resume metric-thin.
     if (profile.band === 'fresher' && bullet.section !== 'projects' && sh.scale) return false
     if (profile.roleFamily === 'software_engineer' && !REPO_CHECKABLE.has(sh.type)) return false
     if (profile.roleFamily === 'business_analyst' && !BA_ALLOWED.has(sh.type)) return false
@@ -3665,12 +3665,12 @@ export function profilePrepAsks(profile = {}, added = []) {
   return asks
 }
 
-// Metric density guard (24 Dec 2026): ek jagah labelled counts +
-// verdict — thin (USP kamzor), healthy, ya wall (stuffed/fabricated
-// risk). Planner budget wall side enforce karta hai; yeh audit writer
-// + planner dono ke baad ke final bullets par bhi chal sakta hai taaki
-// koi lane chup-chaap density bigaad na de. Counts hamesha labelled:
-// quantifiedBullets of totalBullets, suggestedMetrics alag.
+// Metric density guard (24 Dec 2026): labelled counts + verdict in one place
+// — thin (USP weak), healthy, or wall (stuffed/fabricated
+// risk). The planner enforces the budget on the wall side; this audit can also run
+// on the final bullets after both writer + planner, so that
+// no lane silently spoils the density. Counts are always labelled:
+// quantifiedBullets of totalBullets, suggestedMetrics separate.
 export function auditMetricDensity(bullets = [], added = []) {
   const list = Array.isArray(bullets) ? bullets : []
   const totalBullets = list.length
@@ -3700,9 +3700,9 @@ export function auditMetricDensity(bullets = [], added = []) {
   const status = totalBullets >= 4 && densityPct < 40 ? 'thin'
     : totalBullets > 3 && densityPct > 85 ? 'wall' : 'healthy'
   if (status === 'thin') issues.push({ kind: 'density_thin',
-    detail: `${quantifiedBullets} of ${totalBullets} bullets quantified (${densityPct}%) — anchored shapes se badhao, invention se nahi` })
+    detail: `${quantifiedBullets} of ${totalBullets} bullets quantified (${densityPct}%) — increase it with anchored shapes, not with invention` })
   if (status === 'wall') issues.push({ kind: 'density_wall',
-    detail: `${quantifiedBullets} of ${totalBullets} bullets quantified (${densityPct}%) — stuffed/fabricated risk, weakest suggested hatao` })
+    detail: `${quantifiedBullets} of ${totalBullets} bullets quantified (${densityPct}%) — stuffed/fabricated risk, remove the weakest suggested ones` })
   return { totalBullets, quantifiedBullets, densityPct,
     suggestedMetrics: suggested.length, percentSuggested,
     status, ok: issues.length === 0, issues }
@@ -4547,9 +4547,9 @@ export function auditNumberClash(bullets = []) {
 // (5) Section order (Aditya, 24 Dec 2026 IST, corrected same
 // night): Headline, Professional Summary, Work Experience, Projects,
 // Technical Skills, Education, Certifications. Weak projects no
-// longer sink to last. 27 Dec unseen test ke baad competencies-first
-// variant config/flag se supported hai (Darshan split, judge pending)
-// par DEFAULT proof-first hi hai — bina evidence default nahi badla.
+// longer sink to last. After the 27 Dec unseen test, the competencies-first
+// variant is supported by config/flag (Darshan split, judge pending)
+// but the DEFAULT is still proof-first — the default was not changed without evidence.
 export function decideSectionOrder(resume = {}, { sectionOrderVariant = null } = {}) {
   const projects = resume.projects || []
   const pText = projects.flatMap((p) => (p.bullets || []).map((b) => textOf(b))).join(' ')
@@ -4560,7 +4560,7 @@ export function decideSectionOrder(resume = {}, { sectionOrderVariant = null } =
     variant: resolved.variant, variantSource: resolved.source,
     skillsHeading: resolved.skillsHeading,
     fullSectionOrder: [...resolved.order],
-    // Purana shape barkaraar (summary ke baad wale section).
+    // The old shape is kept (the sections after the summary).
     sectionOrder: resolved.order.filter((s) => s !== 'summary') }
 }
 

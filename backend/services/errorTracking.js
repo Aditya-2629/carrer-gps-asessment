@@ -2,23 +2,23 @@
  * Error tracking service (25 Dec 2026 prod-ready pass).
  *
  * recordError({ step, code, message, userId?, reportRef?, meta? })
- * - KABHI throw nahi karta: error tracking khud kabhi report/deliver/
- *   redeem ko nahi gira sakta. Fail ho to console + null return.
- * - Same step+code dobara aaye to count++, lastSeenAt update,
- *   affectedUserIds mein naya candidate id judta hai (distinct count).
- * - Resolved error dobara aaye to khud reopen ho jata hai
- *   (status open, reopenedCount++) — "fix kaam nahi kiya" dikhega.
+ * - NEVER throws: error tracking itself can never crash report/deliver/
+ *   redeem. On failure, console + return null.
+ * - If the same step+code comes again, count++, lastSeenAt updates,
+ *   a new candidate id joins affectedUserIds (distinct count).
+ * - If a resolved error comes again, it reopens itself
+ *   (status open, reopenedCount++) — "the fix did not work" will show.
  * - PRIVACY: email / resume text / LinkedIn URL / coupon code / token
- *   kabhi store nahi hota. Sanitizer meta ke private keys drop karta
- *   hai aur message/meta strings se email + URL hata deta hai.
- *   Sirf userId/reportRef ids rehte hain.
- * - DB hi down ho (database step) to event memory buffer mein rehta
- *   hai (cap 50) aur connection wapas aane par flushPendingErrors()
- *   use likh deta hai — server.js connect/reconnect par bulata hai.
+ *   is never stored. The sanitizer drops private keys from meta
+ *   and removes email + URL from message/meta strings.
+ *   Only userId/reportRef ids remain.
+ * - If the DB itself is down (database step), the event stays in a memory buffer
+ *   (cap 50) and flushPendingErrors() writes it when the connection returns
+ *   — server.js calls it on connect/reconnect.
  *
- * Store-agnostic hai (accessCodeService wala pattern): controller/
- * capture points default Mongoose store use karte hain, tests
- * in-memory store wire karke yahi logic chalate hain. Zero paid calls.
+ * It is store-agnostic (the accessCodeService pattern): controller/
+ * capture points use the default Mongoose store; tests wire an
+ * in-memory store and run the same logic. Zero paid calls.
  */
 import mongoose from 'mongoose'
 import ErrorEvent, { ERROR_STEPS } from '../models/ErrorEvent.js'
@@ -26,59 +26,59 @@ import ErrorEvent, { ERROR_STEPS } from '../models/ErrorEvent.js'
 export { ERROR_STEPS }
 
 // ── Plain-language summaries ────────────────────────────────────────────────
-// Admin list mein technical code nahi, ye line dikhegi. Code-specific
-// pehle, phir step ka generic.
+// In the admin list, not the technical code, this line will show. Code-specific
+// first, then the generic one for the step.
 const CODE_SUMMARIES = {
-  SHIP_GATE_BLOCKED: 'Report quality gate par ruka — candidate ko bhejna roka gaya (admin check chahiye)',
-  LINKEDIN_SCRAPE_FAILED: 'LinkedIn profile nahi khula — report bina LinkedIn data ke bana',
-  COUPON_INVALID: 'Candidate ne galat coupon code dala',
-  COUPON_ALREADY_USED: 'Coupon code pehle hi use ho chuka tha, dobara try hua',
-  COUPON_EXPIRED_OR_REVOKED: 'Coupon code expire/revoke ho chuka tha, candidate ne use karna chaha',
-  COUPON_RATE_LIMITED: 'Ek candidate ne bahut baar galat coupon try kiya — kuch der roka gaya',
-  COUPON_REDEEM_FAILED: 'Coupon lagane mein server error aaya — candidate ka report unlock nahi hua',
-  PREP_GENERATE_FAILED: 'Interview prep document nahi ban paya',
-  PREP_PDF_FAILED: 'Prep document ki PDF nahi ban payi',
-  REPORT_PDF_FAILED: 'Report ki PDF nahi ban payi — candidate download nahi kar paya',
-  DB_CONNECT_FAILED: 'Database se connection nahi bana — server start/connect fail',
-  DB_DISCONNECTED: 'Database connection beech mein toot gaya',
-  DB_RUNTIME_ERROR: 'Database ne error diya',
-  ADMIN_LOGIN_FAILED: 'Admin login par galat password try hua',
-  ADMIN_LOGIN_LOCKED: 'Admin login par baar baar galat password try ho raha hai — kuch der ke liye roka gaya',
-  REPORT_GENERATION_FAILED: 'Candidate ka report bante bante ruk gaya — report nahi ban paya',
-  DIAGNOSIS_FAILED: 'Report diagnosis wala hissa fail hua — report bina poori diagnosis ke bana',
-  RESUME_REWRITE_FAILED: 'Resume rewrite fail hua — purani/original bullets ke saath report bana, admin check chahiye',
-  RESUME_DOCX_FAILED: 'ATS resume ki Word file nahi ban payi — admin candidate ko bhej nahi paya',
-  JD_SCRAPE_FAILED: 'Job-market data scrape fail hua — purana market data hi chal raha hai',
-  HEALTH_DB_DOWN: 'Health check: database connection down hai — server khud reconnect try kar raha hai',
-  HEALTH_QUEUE_STUCK: 'Health check: report queue mein job atka hua lag raha hai',
-  HEALTH_LLM_NOT_CONFIGURED: 'Health check: AI model (OpenRouter) ki key configured nahi hai — report nahi banega',
-  HEALTH_LLM_FAILING: 'Health check: AI model ki aakhri call fail hui thi',
-  PROCESS_CRASH: 'Server process crash ho gaya — host use apne aap dobara utha raha hai',
-  JOB_STUCK_RECOVERED: 'Atka hua report job saaf kar diya gaya — candidate dobara try kar sakta hai',
+  SHIP_GATE_BLOCKED: 'Stopped at the report quality gate — sending to the candidate was blocked (admin check needed)',
+  LINKEDIN_SCRAPE_FAILED: 'The LinkedIn profile did not open — the report was made without LinkedIn data',
+  COUPON_INVALID: 'The candidate entered a wrong coupon code',
+  COUPON_ALREADY_USED: 'The coupon code had already been used; it was tried again',
+  COUPON_EXPIRED_OR_REVOKED: 'The coupon code had expired/been revoked; the candidate tried to use it',
+  COUPON_RATE_LIMITED: 'One candidate tried a wrong coupon many times — blocked for a while',
+  COUPON_REDEEM_FAILED: 'A server error came while applying the coupon — the report of the candidate did not unlock',
+  PREP_GENERATE_FAILED: 'The interview prep document could not be made',
+  PREP_PDF_FAILED: 'The PDF of the prep document could not be made',
+  REPORT_PDF_FAILED: 'The PDF of the report could not be made — the candidate could not download it',
+  DB_CONNECT_FAILED: 'The database connection was not made — server start/connect failed',
+  DB_DISCONNECTED: 'The database connection broke in between',
+  DB_RUNTIME_ERROR: 'The database gave an error',
+  ADMIN_LOGIN_FAILED: 'A wrong password was tried at admin login',
+  ADMIN_LOGIN_LOCKED: 'A wrong password is being tried again and again at admin login — blocked for a while',
+  REPORT_GENERATION_FAILED: 'The report of the candidate stopped while being made — the report could not be made',
+  DIAGNOSIS_FAILED: 'The report diagnosis part failed — the report was made without the full diagnosis',
+  RESUME_REWRITE_FAILED: 'Resume rewrite failed — the report was made with the old/original bullets, admin check needed',
+  RESUME_DOCX_FAILED: 'The Word file of the ATS resume could not be made — admin could not send it to the candidate',
+  JD_SCRAPE_FAILED: 'Job-market data scrape failed — the old market data is still running',
+  HEALTH_DB_DOWN: 'Health check: the database connection is down — the server is trying to reconnect itself',
+  HEALTH_QUEUE_STUCK: 'Health check: a job looks stuck in the report queue',
+  HEALTH_LLM_NOT_CONFIGURED: 'Health check: the AI model (OpenRouter) key is not configured — reports will not be made',
+  HEALTH_LLM_FAILING: 'Health check: the last AI model call had failed',
+  PROCESS_CRASH: 'The server process crashed — the host is restarting it on its own',
+  JOB_STUCK_RECOVERED: 'The stuck report job was cleared — the candidate can try again',
 }
 
 const STEP_SUMMARIES = {
-  diagnosis: 'Report diagnosis banane mein gadbad hui',
-  resume: 'Resume rewrite/check mein gadbad hui',
-  linkedin: 'LinkedIn check mein gadbad hui',
-  prep: 'Interview prep document mein gadbad hui',
-  deliver: 'Report candidate ko bhejne/unlock karne mein gadbad hui',
-  coupon: 'Coupon code mein gadbad hui',
-  scrape: 'Job-market data scrape karne mein gadbad hui',
-  pdf: 'PDF banane mein gadbad hui',
-  database: 'Database mein gadbad hui',
-  llm: 'AI model call fail hua — jawab nahi aaya',
-  security: 'Security se judi gadbad hui — koi bina permission ghusne ki koshish kar sakta hai',
-  other: 'Backend mein kuch gadbad hui',
+  diagnosis: 'Something went wrong while making the report diagnosis',
+  resume: 'Something went wrong in resume rewrite/check',
+  linkedin: 'Something went wrong in the LinkedIn check',
+  prep: 'Something went wrong in the interview prep document',
+  deliver: 'Something went wrong while sending/unlocking the report for the candidate',
+  coupon: 'Something went wrong with the coupon code',
+  scrape: 'Something went wrong while scraping job-market data',
+  pdf: 'Something went wrong while making the PDF',
+  database: 'Something went wrong in the database',
+  llm: 'The AI model call failed — no answer came',
+  security: 'Something security-related went wrong — someone may be trying to enter without permission',
+  other: 'Something went wrong in the backend',
 }
 
 export function plainSummary(step, code) {
   if (CODE_SUMMARIES[code]) return CODE_SUMMARIES[code]
   if (step === 'llm' && /RATE_LIMIT|429/.test(code || '')) {
-    return 'AI model ki limit khatm ho gayi (rate limit) — kuch der baad khud theek hoga'
+    return 'The AI model limit is over (rate limit) — it will fix itself after a while'
   }
   if (step === 'llm' && /TIMEOUT/.test(code || '')) {
-    return 'AI model ne time par jawab nahi diya (timeout)'
+    return 'The AI model did not answer in time (timeout)'
   }
   return STEP_SUMMARIES[step] || STEP_SUMMARIES.other
 }
@@ -87,17 +87,17 @@ export function plainSummary(step, code) {
 const PRIVATE_KEY_RE = /email|resume|password|passwd|token|secret|api[-_]?key|phone|mobile|whatsapp|linkedin|url|prompt|content|text|name|address|coupon|code_value|otp/i
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g
 const URL_RE = /https?:\/\/\S+/gi
-// Connection strings (DB error message mein aa sakti hain — host/user/
-// password kuch nahi bachega). Mongo pehle, phir koi bhi scheme://user:pass@host.
+// Connection strings (they can come in a DB error message — host/user/
+// password, nothing will remain). Mongo first, then any scheme://user:pass@host.
 const MONGO_URI_RE = /mongodb(?:\+srv)?:\/\/\S+/gi
 const CREDENTIAL_URI_RE = /\b[a-z][a-z0-9+.-]*:\/\/[^\s/@:]+(?::[^\s/@]*)?@[^\s]+/gi
 const BEARER_RE = /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi
 const SECRET_ASSIGN_RE = /\b(api[-_]?key|access[-_]?token|token|secret|password|passwd|otp)\s*[:=]\s*\S+/gi
-// Phone: +91/91/0 prefix wala Indian mobile, 5-5 / 3-3-4 grouped, aur
-// bare 10-digit mobile (6-9 se shuru). Aam counts saal/status/JD range
-// (35-50, 429, 2026) isse nahi kat-te — wo chhote hain ya group shape
-// alag hai. ObjectId ke andar ke digits bhi nahi kat-te (\b word ke
-// beech mein nahi lagta).
+// Phone: an Indian mobile with a +91/91/0 prefix, 5-5 / 3-3-4 grouped, and a
+// bare 10-digit mobile (starting 6-9). Common counts like year/status/JD range
+// (35-50, 429, 2026) are not cut by this — they are small or the group shape is
+// different. Digits inside an ObjectId are also not cut (\b does not fall in the
+// middle of a word).
 const PHONE_RE = /(?:\+\d{1,3}[\s.-]?)?(?:\(\d{3}\)\s?|\d{3}[- ])\d{3}[- ]\d{4}\b|\b(?:\+91[\s-]?|91[\s-]?|0)?[6-9]\d{4}[\s-]?\d{5}\b|\+\d{1,3}[\s.-]\d{4,5}[\s.-]\d{4,6}\b/g
 
 export function sanitizeText(value, maxLen = 500) {
@@ -117,8 +117,8 @@ export function sanitizeMeta(meta, depth = 0) {
   const out = {}
   for (const [key, val] of Object.entries(meta).slice(0, 20)) {
     if (PRIVATE_KEY_RE.test(key)) continue
-    // Number ke roop mein aaya 10-digit mobile bhi phone hi hai
-    // (timestamp 13-digit hota hai, wo nahi katta).
+    // A 10-digit mobile that came as a number is still a phone
+    // (a timestamp is 13-digit; that is not cut).
     if (typeof val === 'number' && Number.isInteger(val) && /^[6-9]\d{9}$/.test(String(val))) out[key] = '[phone]'
     else if (typeof val === 'number' && Number.isFinite(val)) out[key] = val
     else if (typeof val === 'boolean' || val === null) out[key] = val
@@ -135,7 +135,7 @@ export function sanitizeMeta(meta, depth = 0) {
 const validObjectId = (v) =>
   v && mongoose.Types.ObjectId.isValid(String(v)) ? String(v) : null
 
-// reportRef sirf id jaisi string rahe — email/URL ghus hi nahi sakta.
+// reportRef must stay an id-like string — an email/URL cannot enter at all.
 const cleanReportRef = (v) => {
   if (!v) return null
   const s = String(v).trim()
@@ -157,27 +157,27 @@ export function normalizeErrorInput(input = {}) {
   }
 }
 
-// ── WhatsApp alert — sirf design/TODO, asal bhej NAHI ───────────────────────
-// TODO (Aditya ke approval ke baad): jab koi naya step+code pehli baar
-// aaye YA count 1 ghante mein 5 cross kare, to admin WhatsApp par ek
-// line jaye: summary + count + admin errors page ka link. Cooldown
-// per step+code (6 ghante) taaki spam na ho; number env
-// ERROR_ALERT_WHATSAPP_NUMBER se. Candidate ka koi data message mein
-// nahi — sirf summary/count. Abhi ye hook jaan-boojh kar no-op hai.
-function maybeAlertWhatsApp(_event) { /* TODO: upar design dekho */ }
+// ── WhatsApp alert — design/TODO only, NOT actually sent ────────────────────
+// TODO (after Aditya approval): when a new step+code comes for the first time
+// OR the count crosses 5 in 1 hour, one line goes to the admin WhatsApp:
+// summary + count + link to the admin errors page. Cooldown
+// per step+code (6 hours) so there is no spam; the number from env
+// ERROR_ALERT_WHATSAPP_NUMBER. No candidate data in the message —
+// only summary/count. For now this hook is deliberately a no-op.
+function maybeAlertWhatsApp(_event) { /* TODO: see the design above */ }
 
 // ── Affected candidates cap ─────────────────────────────────────────────────
-// affectedUserIds bina cap ke phoolta tha (common error = hazaron ids ek
-// document mein, list query har baar poori array kheenchti thi). Ab sirf
-// aakhri 100 ids rehte hain; kul distinct count affectedCandidateCount
-// mein alag se badhta hai. Ek seema: jo id cap se bahar gir chuki hai wo
-// dobara aaye to count ek baar aur badh sakta hai (distinct ka exact
-// hisaab rakhne ke liye poori list rakhni padti — wahi phoolna hai).
+// affectedUserIds used to grow without a cap (a common error = thousands of ids in one
+// document; the list query pulled the full array every time). Now only the
+// last 100 ids remain; the total distinct count grows separately in
+// affectedCandidateCount. One limit: an id that has fallen beyond the cap, if it
+// comes again, can raise the count once more (keeping the exact distinct
+// account would need the full list — that is the same growth).
 export const AFFECTED_USER_IDS_CAP = 100
 
 export function nextAffectedState(existingIds, existingCount, userId) {
   const ids = (Array.isArray(existingIds) ? existingIds : []).map(String)
-  // Legacy doc: count field nahi hai to array ki length hi base hai.
+  // Legacy doc: if there is no count field, the array length is the base.
   let count = Math.max(Number(existingCount) || 0, ids.length)
   if (!userId) return { affectedUserIds: ids.slice(-AFFECTED_USER_IDS_CAP), affectedCandidateCount: count }
   const id = String(userId)
@@ -189,7 +189,7 @@ export function nextAffectedState(existingIds, existingCount, userId) {
 }
 
 // ── Store interface ─────────────────────────────────────────────────────────
-// store.upsertGrouped(normalized, now) -> doc (count/first/last/status sambhala hua)
+// store.upsertGrouped(normalized, now) -> doc (count/first/last/status handled)
 // store.list({ status, step, skip, limit }) -> { docs, total }
 // store.getById(id) -> doc|null
 // store.resolve(id, now) -> doc|null
@@ -234,8 +234,8 @@ export function createErrorTracker(store) {
     return doc ? shapeError(doc, { detail: true }) : null
   }
 
-  // Health auto-recovery: dikkat theek ho jaye to usi step+code wala
-  // group khud resolved mark ho jaye. Kabhi throw nahi karta.
+  // Health auto-recovery: when the problem is fixed, the group with the same
+  // step+code marks itself resolved. Never throws.
   async function resolveErrorByStepCode(step, code) {
     try {
       if (!ERROR_STEPS.includes(step) || !code || typeof store.resolveByStepCode !== 'function') return null
@@ -267,8 +267,8 @@ export function shapeError(doc, { detail = false } = {}) {
     count: doc.count,
     status: doc.status,
     reopenedCount: doc.reopenedCount || 0,
-    // Kul distinct count alag field mein hai (ids cap 100 hai); legacy
-    // doc par field na ho to array length hi sach hai.
+    // The total distinct count is in a separate field (ids cap is 100); on a legacy
+    // doc, if the field is absent, the array length is the truth.
     affectedCandidateCount: Math.max(Number(doc.affectedCandidateCount) || 0, affected.length),
     firstSeenAt: doc.firstSeenAt ? new Date(doc.firstSeenAt).toISOString() : null,
     lastSeenAt: doc.lastSeenAt ? new Date(doc.lastSeenAt).toISOString() : null,
@@ -279,14 +279,14 @@ export function shapeError(doc, { detail = false } = {}) {
   if (!detail) return base
   return {
     ...base,
-    // Detail mein asal (sanitized) message + meta; ids hi, private data nahi.
+    // In detail, the real (sanitized) message + meta; ids only, no private data.
     message: doc.message || '',
     meta: sanitizeMeta(doc.meta || {}),
     lastUserId: doc.lastUserId ? String(doc.lastUserId) : null,
     lastReportRef: doc.lastReportRef || null,
-    // EK contract (25 Dec fix round): UI yahi shape padhta hai —
-    // reportRefs = affected report/job ids (abhi aakhri wala store
-    // hota hai), affectedUserIds = aakhri 100 candidate ids.
+    // ONE contract (25 Dec fix round): the UI reads this shape —
+    // reportRefs = affected report/job ids (for now the last one is stored),
+    // affectedUserIds = the last 100 candidate ids.
     reportRefs: doc.lastReportRef ? [String(doc.lastReportRef)] : [],
     affectedUserIds: affected.map(String),
   }
@@ -309,7 +309,7 @@ const mongooseStore = {
         status: 'open',
         resolvedAt: null,
         meta: n.meta,
-        // Cap wala hisaab: aakhri 100 ids + kul count alag field mein.
+        // The cap account: the last 100 ids + the total count in a separate field.
         affectedUserIds: affected.affectedUserIds,
         affectedCandidateCount: affected.affectedCandidateCount,
         ...(n.userId ? { lastUserId: n.userId } : {}),
@@ -328,8 +328,8 @@ const mongooseStore = {
     if (status !== 'all') query.status = status
     if (step) query.step = step
     const [docs, total] = await Promise.all([
-      // List halki rahe: ids/message/meta sirf detail mein aate hain,
-      // count affectedCandidateCount field se milta hai.
+      // The list must stay light: ids/message/meta come only in detail;
+      // the count comes from the affectedCandidateCount field.
       ErrorEvent.find(query).select('-affectedUserIds -message -meta')
         .sort({ lastSeenAt: -1 }).skip(skip).limit(limit).lean(),
       ErrorEvent.countDocuments(query),
@@ -349,8 +349,8 @@ const mongooseStore = {
 
 const defaultTracker = createErrorTracker(mongooseStore)
 
-// DB down ho to buffer (database-step events DB mein tabhi likhe ja
-// sakte hain jab DB wapas aaye). Cap 50 — buffer khud leak nahi banega.
+// If the DB is down, buffer (database-step events can be written to the DB only
+// when the DB returns). Cap 50 — the buffer itself will not become a leak.
 const pendingBuffer = []
 export function pendingErrorCount() { return pendingBuffer.length }
 
@@ -358,7 +358,7 @@ export async function recordError(input) {
   try {
     if (mongoose.connection.readyState !== 1) {
       if (pendingBuffer.length < 50) pendingBuffer.push(input)
-      console.error('[ErrorTracking] DB connected nahi — error buffer mein rakha:',
+      console.error('[ErrorTracking] DB not connected — error kept in buffer:',
         input?.step, input?.code)
       return null
     }

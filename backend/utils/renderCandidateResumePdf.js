@@ -82,10 +82,10 @@ export function renderCandidateResumePdf(r) {
       .sort((a, b) => b.length - a.length)
     const keepWithNext = (need = 90) => { if (doc.y > doc.page.height - 40 - need) doc.addPage() }
     // Heading orphan 0% (Claude 27 Dec: Darshan "Projects" heading
-    // page 1 ke bottom par atki, content page 2 par): heading tabhi
-    // is page par jab uske baad kam se kam 2 line content bhi aaye.
-    // Bullet atomic hai (poora na aaye to agle page), isliye pehle
-    // block ki asal height reserve karo, sirf 2 line ka andaza nahi.
+    // stuck at the bottom of page 1, content on page 2): a heading only on
+    // this page when at least 2 lines of content also come after it.
+    // A bullet is atomic (if it does not fit fully, the next page), so reserve the first
+    // block's real height, not just an estimate of 2 lines.
     const blockH = (text, width = W - 20, size = 10) => {
       doc.font('Times-Roman').fontSize(size)
       const lines = Math.max(1, Math.ceil(doc.widthOfString(String(text || '')) / width))
@@ -93,13 +93,13 @@ export function renderCandidateResumePdf(r) {
     }
     const heading = (t, firstBlockH = 26) => {
       keepWithNext(30 + Math.max(26, firstBlockH))
-      doc.x = 46 // cursor kabhi right par atka na rahe (27 Dec layout bug)
+      doc.x = 46 // the cursor must never stay stuck on the right (27 Dec layout bug)
       doc.moveDown(0.55).font('Times-Bold').fontSize(11.5).fillColor(HEADING_COLOR).text(t.toUpperCase())
       doc.moveTo(46, doc.y + 1.5).lineTo(46 + W, doc.y + 1.5).strokeColor(HEADING_COLOR).lineWidth(0.7).stroke()
       doc.moveDown(0.32).fillColor(HEADING_COLOR)
     }
     const richText = (text, x, width, size = 10, noBold = false) => {
-      // Aditya 26 Dec 19:24 IST: certifications mein kuch bold nahi.
+      // Aditya 26 Dec 19:24 IST: nothing bold in certifications.
       const spans = noBold ? [] : whyRuleBoldSpans(text, toolTerms)
       audit.spans.push(...spans.map((s) => ({ text: s.text, why: s.why })))
       audit.bulletChars += text.length
@@ -165,11 +165,11 @@ export function renderCandidateResumePdf(r) {
     const headerY = doc.y
     doc.fontSize(headerSize).text(headerText, 46, headerY, { width: W, align: 'center', lineBreak: false })
     doc.x = 46; doc.y = headerY + headerSize + 2
-    // Clickable link annotation har item ke apne rect par (Claude
-    // 27 Dec: chhah ke chhah PDF mein clickable link 0% mila).
-    // Pehle poori chaudaai par overlapping link lagta tha — aakhri
-    // wala jeet-ta tha, baaki dab jaate the. Ab centered line mein
-    // har item ki asal jagah naap ke wahi rect banta hai.
+    // A clickable link annotation on every item's own rect (Claude
+    // 27 Dec: in all six PDFs, clickable links were 0%).
+    // Before, an overlapping link was put over the full width — the last
+    // one won, and the others were pressed down. Now, in the centered line,
+    // every item's real place is measured and that rect is made.
     doc.font('Times-Roman').fontSize(headerSize)
     const sepW = doc.widthOfString('  |  ')
     let linkX = 46 + Math.max(0, (W - doc.widthOfString(headerText)) / 2)
@@ -186,8 +186,8 @@ export function renderCandidateResumePdf(r) {
     heading('Work Experience', firstRole
       ? 30 + blockH((firstRole.bullets || [])[0] || '') : 26)
     for (const role of r.roles || []) {
-      // Title line bold (company/title/date) — text mein ghule nahi
-      // (Claude 27 Dec: Alekya/Sanjana job title stand out nahi).
+      // Title line bold (company/title/date) — it must not dissolve into the text
+      // (Claude 27 Dec: Alekya/Sanjana job titles did not stand out).
       keepWithNext(34 + blockH((role.bullets || [])[0] || ''))
       doc.font('Times-Bold').fontSize(10.5).fillColor(HEADING_COLOR).text(`${role.title} — ${role.company}`, { width: W })
       doc.font('Times-BoldItalic').fontSize(9).text(role.dates || '')

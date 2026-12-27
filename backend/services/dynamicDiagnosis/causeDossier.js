@@ -267,8 +267,8 @@ export function buildCauseDossier(input = {}) {
         : redact(v, 300)
     if (safeAnswers[key] === undefined) delete safeAnswers[key]
   }
-  // Team7: candidate ka apna comment (asal field answers.frustration.note,
-  // Deepanjan 23 Dec) — dossier mein alag labelled evidence, kabhi drop nahi.
+  // Team7: the candidate's own comment (real field answers.frustration.note,
+  // Deepanjan 23 Dec) — separate labelled evidence in the dossier, never dropped.
   const rawComment =
     (typeof answers?.frustration === 'object' ? answers.frustration?.note : null) ||
     (typeof answers?.biggestProblem === 'object' ? answers.biggestProblem?.note : null) ||
@@ -363,7 +363,7 @@ export function buildCauseDossier(input = {}) {
       : null,
   }
   // Offer-holder / healthy funnel is a fact the diagnosis must
-  // acknowledge, never a "proof gap" (critic: offer wale 9/9 proof-gap).
+  // acknowledge, never a "proof gap" (critic: offer holders 9/9 proof-gap).
   funnel.hasOffer = (funnel.offers90d ?? 0) >= 1
   // Validate/clamp: negatives become null (not reported), and a later
   // funnel stage can never exceed an earlier reported stage — otherwise
@@ -428,8 +428,8 @@ export function buildCauseDossier(input = {}) {
     addEvidence('answers', `Other free-text answer (${o.field}, not the candidate comment)`, o.text)
   }
   addEvidence('answers', 'Where they say they drop off', safeAnswers.DropOffStage || null)
-  // Point 11: takraav par poochha gaya 1 skip-able follow-up; jawab
-  // aaya ho to labelled evidence (skip = kuchh nahi, koi penalty nahi).
+  // Point 11: 1 skip-able follow-up asked on a conflict; if an answer
+  // came, labelled evidence (skip = nothing, no penalty).
   addEvidence('answers', 'Conflict follow-up clarification (candidate clarified contradictory answers)',
     typeof safeAnswers.conflictFollowUp === 'string' && safeAnswers.conflictFollowUp.trim()
       ? safeAnswers.conflictFollowUp.trim() : null)
@@ -498,8 +498,8 @@ export function buildCauseDossier(input = {}) {
       }
     }
   }
-  // Code-gina date hisaab dossier mein (26 Dec 2026): diagnosis LLM
-  // gap/years khud na gine, aaj ki date ke saath exact number mile.
+  // Code-counted date calculation in the dossier (26 Dec 2026): the diagnosis LLM
+  // must not count gap/years itself; it gets the exact number with today's date.
   resume.dateFacts = computeDateFacts(experiences)
   if (resume.dateFacts.exercised) {
     addEvidence('resume', 'Experience years (code-computed)',

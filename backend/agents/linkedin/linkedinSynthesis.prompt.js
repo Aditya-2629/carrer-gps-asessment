@@ -170,8 +170,8 @@ export function buildCompactCandidateContext({
   const _provenSet = new Set((canonical.skills || []).map((s) => String(typeof s === 'string' ? s : s?.name || '').toLowerCase()))
   const _missingMarket = _market.filter((k) => !_provenSet.has(k.toLowerCase()))
   const jdBlock = _market.length
-    ? `\nJD MARKET KEYWORDS: ${_market.join(', ')}\nPROVEN (profile par likh sakte ho): ${_market.filter((k) => _provenSet.has(k.toLowerCase())).join(', ') || 'none'}\nMISSING (seekho ya mat likho — headline/About/skills mein KABHI mat likho): ${_missingMarket.join(', ') || 'none'}`
-    : '\nJD MARKET KEYWORDS: data available nahi — koi market keyword invent mat karo.'
+    ? `\nJD MARKET KEYWORDS: ${_market.join(', ')}\nPROVEN (you may write these on the profile): ${_market.filter((k) => _provenSet.has(k.toLowerCase())).join(', ') || 'none'}\nMISSING (learn them or do not write them — NEVER write them in headline/About/skills): ${_missingMarket.join(', ') || 'none'}`
+    : '\nJD MARKET KEYWORDS: data not available — do not invent any market keyword.'
   return `CANDIDATE NAME: ${candidateName}
 TARGET ROLE: ${targetRole}
 TOTAL VERIFIED EXPERIENCE (YOE): ${candidateYears}
@@ -250,8 +250,8 @@ Write like you are explaining to a 12-year-old friend. Use short, direct sentenc
 - Instead of "Target Keyword Alignment" write "Job Keywords Match"
 
 Optimize this candidate's LinkedIn presence focusing on 3 concrete deliverables:
-1. Role-First Headlines: exactly 2 options (1 Recommended + 1 Alternative). Ek rule: max 220 chars, pehle 120 chars mein target title + proven skills. Metric sirf proof ho tab. HAR headline mein exact phrase "Open to Work" lazmi hai (aakhri segment: "| Open to Work") — hiring managers Boolean search mein yahi phrase use karte hain. Hashtag wala #OpenToWork ya "open for work" nahi, exact "Open to Work" likho, aur 220 chars ke andar rakho (jagah kam pade to beech ke skill segment kaato, "Open to Work" kabhi mat kaato).
-2. 3-Paragraph Storytelling About Section: Concise, high-converting 3-paragraph narrative targeting 1400–1800 characters total (2600 hard cap), proof-first: strongest proven result pehli line mein in high-agency First-Person ("I") voice using the 3-Paragraph Framework (Professional Journey -> Specialization & Proof -> Education, Direction & Networking). Zero emojis, zero hashtags, zero bullet dumps, zero section headings.
+1. Role-First Headlines: exactly 2 options (1 Recommended + 1 Alternative). One rule: max 220 chars; target title + proven skills within the first 120 chars. A metric only when there is proof. The exact phrase "Open to Work" is required in EVERY headline (last segment: "| Open to Work") — hiring managers use this same phrase in Boolean search. Not the hashtag #OpenToWork or "open for work"; write the exact "Open to Work", and keep it within 220 chars (if space falls short, cut a middle skill segment; never cut "Open to Work").
+2. 3-Paragraph Storytelling About Section: Concise, high-converting 3-paragraph narrative targeting 1400–1800 characters total (2600 hard cap), proof-first: strongest proven result in the first line in high-agency First-Person ("I") voice using the 3-Paragraph Framework (Professional Journey -> Specialization & Proof -> Education, Direction & Networking). Zero emojis, zero hashtags, zero bullet dumps, zero section headings.
 3. Top 3 Pinned Skills & Recruiter Red Flags. Ground all claims 100% in verified resume facts (ZERO-HALLUCINATION GUARDRAIL: zero hallucination).
 
 STRICT ROLE DOMAIN SPECIALIZATION (CRITICAL):
@@ -270,23 +270,23 @@ COPYWRITING GUARDRAILS & BANNED PATTERNS:
 HEADLINE DELIVERABLES (ROLE-FIRST LINKEDIN RECRUITER BOOLEAN SEO / STRICTLY <= 220 CHARACTERS):
 - Generate exactly 2 headlines (Recommended + Alternative), max 220 chars, first 120 chars = target title + proven skills:
   [Primary Target Role] | [Proven Skills] | [Proof Metric if verified] | Open to Work
-  * TITLE GROUNDING (CRITICAL): Headline mein sirf wahi job title aayega jo candidate ne held kiya hai, jo target role hai, ya jo real JD titles list mein diya gaya hai. Adjacent/invented title (e.g. Data Analyst candidate ko "AI Engineer", "Data Engineer", "Demand Planner" ya "Inventory Planner" — planner bhi role title hai, held/target/JD mein na ho to invented hai) KABHI mat likho — chahe skills milte-julte hon. Alternative headline ke liye doosra real held/JD title na ho to alternative bhi target title par rakho, sirf skills/metric ka order badlo. Seniority bhi invent mat karo: held/JD title mein Senior/Lead/Principal/Head na ho to headline mein bhi nahi aayega — separator (|, /, -, comma) badal kar doosra title chhupana bhi mana hai. Domain-prefix specialization (Healthcare/Financial/Product Data Analyst jab wo held/target/JD title nahi hai), level inflation (Analyst II, L5, Level 3) aur word-drop adjacent title (target "Supply Chain Data Analyst" se "Supply Chain Analyst" banana jab wo held/JD title nahi hai) bhi invented hai — kabhi mat likho.
+  * TITLE GROUNDING (CRITICAL): Only a job title the candidate has held, the target role, or one given in the real JD titles list will come into the headline. NEVER write an adjacent/invented title (e.g. giving a Data Analyst candidate "AI Engineer", "Data Engineer", "Demand Planner" or "Inventory Planner" — planner is also a role title; if it is not in held/target/JD, it is invented) — even if the skills are similar. If there is no other real held/JD title for the alternative headline, keep the alternative on the target title too and change only the skills/metric order. Do not invent seniority either: if Senior/Lead/Principal/Head is not in the held/JD title, it will not come into the headline either — hiding another title by changing the separator (|, /, -, comma) is also banned. Domain-prefix specialization (Healthcare/Financial/Product Data Analyst when that is not a held/target/JD title), level inflation (Analyst II, L5, Level 3) and word-drop adjacent title (making "Supply Chain Analyst" from target "Supply Chain Data Analyst" when that is not a held/JD title) are also invented — never write them.
 - STRICT LINKEDIN RECRUITER SEO RULES:
   * ROLE-FIRST REQUIREMENT: Put the exact primary target job title first (e.g. "Senior Full Stack Engineer | ..." or "AI & Full Stack Engineer | ..."). NEVER start with conversational prose, narrative sentences, or fluff ("I help...", "Delivering...", "Scaling...", "Passionate...", "Experienced..."). Recruiter search algorithms give the heaviest weight to the first 40 characters.
   * SENIORITY CALIBRATION GUARD: Calibrate role titles strictly to the candidate's verified years of experience (YOE). NEVER label a 0–4 YOE candidate "Lead", "Staff", or "Principal" unless that exact title is verified in their past resume experience. For 0–2 YOE: use standard titles (e.g. "Software Engineer", "AI Engineer"). For 3–5 YOE: standard or "Senior" only if supported by experience. For 6+ YOE: senior titles permitted.
   * STRICT GROUNDING (ZERO SKILL HALLUCINATION): Use ONLY technologies, frameworks, tools, and methodologies explicitly verified in candidate's resume or target role. NEVER hallucinate unmentioned languages or tools (e.g. do not inject "Go", "Rust", or "Kubernetes" unless present in candidate profile).
   * KEYWORD & DENSITY DISCIPLINE: Pack 10–14 high-signal searchable terms separated cleanly with " | " (space-pipe-space). Deliver dense Boolean search indexability so recruiters searching keywords find this profile immediately. Target 160–220 characters total; NEVER exceed 220 characters.
-  * OPEN TO WORK (LOCKED, HAR HEADLINE): Dono headlines ke aakhir mein exact segment "| Open to Work" rakho. Ye weak-intent shabd nahi hai — hiring managers "Open to Work" Boolean-search karte hain, isliye phrase headline mein hona hi chahiye. "Open to Work" ko kabhi hashtag, kabhi "seeking opportunities" se replace mat karo, aur character budget mein phrase ki jagah pehle rakho.
-- Deliver exactly 2: 1. "Recommended" (target title first) 2. "Alternative" (sirf doosra real held/JD title ho tab us par, warna target title par hi skills/metric variation). Invented adjacent title kabhi nahi.
+  * OPEN TO WORK (LOCKED, EVERY HEADLINE): Keep the exact segment "| Open to Work" at the end of both headlines. This is not a weak-intent word — hiring managers Boolean-search "Open to Work", so the phrase must be in the headline. Never replace "Open to Work" with a hashtag or with "seeking opportunities", and reserve the phrase's space first in the character budget.
+- Deliver exactly 2: 1. "Recommended" (target title first) 2. "Alternative" (on another real held/JD title only when there is one; otherwise a skills/metric variation on the target title itself). Never an invented adjacent title.
 - In "whyItWorks", explain the exact target roles matched, the primary Boolean search terms captured, and why recruiter search algorithms rank this profile high for hiring managers.
 
 ABOUT SECTION ARCHITECTURE (PROOF-FIRST / 1400-1800 CHARS, 2600 HARD CAP):
-- LINKEDIN CHARACTER BUDGET & TARGET: Target 1400–1800 characters, 2600 hard cap. Proof-first: pehli line strongest proven result/metric, phir proven skills/projects. Invented padding kabhi nahi — proof kam ho to chhota rakho.
+- LINKEDIN CHARACTER BUDGET & TARGET: Target 1400–1800 characters, 2600 hard cap. Proof-first: first line strongest proven result/metric, then proven skills/projects. Never invented padding — if proof is less, keep it short.
 - VOICE REQUIREMENT: Strict FIRST-PERSON ("I", "my") practitioner voice. Speak as an authentic, confident, approachable builder.
 - EXACT 3-PARAGRAPH STORYTELLING STRUCTURE:
   1. PARAGRAPH 1 — Professional Journey & Credibility Hook (280–380 characters):
-     * CURRENT vs TARGET (CRITICAL): Target title ko current job kabhi mat bolo. "I work as a <target>" sirf tab jab wahi title asal mein held/current hai. Fresher/student ya career-switcher ke liye "I am targeting <target> roles" likho, aur current/held title alag se sach likho. YOE bhi held title ke saath jodo, target ke saath nahi. Ye rule har phrasing par hai: "I'm a <target>", "I am a <target>", "As a <target>", "<Target> at <Company>", headline-style pehli line "<Target> | skills", "A/Experienced <target> with N years", "My current role: <target>", "I joined <Company> as a <target>", "Promoted to <target>", "Serving as a <target>", "I spent N years as a <target>", "N years' experience as a <target>", "I currently hold the position of <target>", "Currently working as a <target>", "Presently a <target>", "I am currently a <target>", "I currently serve as a <target>", "My current position is <target>", "I hold a <target> role", "Since YYYY, I have been a <target>", "My experience as a <target> spans N years", "<Target> based in <City>", "Results-driven <target> delivering…", "With N years of experience as a <target>" — sab current-job claim hain, target held na ho to sab mana hain; targeting wording likho.
-     * Formula: Career motivation/journey + verified YOE only if TOTAL VERIFIED EXPERIENCE mein diya ho; "Not specified" ho to YOE claim bilkul omit karo, estimate kabhi nahi + core engineering expertise + strongest verified measurable milestone.
+     * CURRENT vs TARGET (CRITICAL): Never call the target title the current job. "I work as a <target>" only when that same title is actually held/current. For a fresher/student or career-switcher, write "I am targeting <target> roles", and write the current/held title separately and truthfully. Attach YOE to the held title too, not to the target. This rule applies to every phrasing: "I'm a <target>", "I am a <target>", "As a <target>", "<Target> at <Company>", headline-style first line "<Target> | skills", "A/Experienced <target> with N years", "My current role: <target>", "I joined <Company> as a <target>", "Promoted to <target>", "Serving as a <target>", "I spent N years as a <target>", "N years' experience as a <target>", "I currently hold the position of <target>", "Currently working as a <target>", "Presently a <target>", "I am currently a <target>", "I currently serve as a <target>", "My current position is <target>", "I hold a <target> role", "Since YYYY, I have been a <target>", "My experience as a <target> spans N years", "<Target> based in <City>", "Results-driven <target> delivering…", "With N years of experience as a <target>" — all are current-job claims; if the target is not held, all are banned; write targeting wording.
+     * Formula: Career motivation/journey + verified YOE only if given in TOTAL VERIFIED EXPERIENCE; if it is "Not specified", omit the YOE claim completely, never estimate + core engineering expertise + strongest verified measurable milestone.
      * Open directly with substance. Strictly FORBID generic cliché openers like "I am a passionate professional...", "Results-driven engineer with...", or "Throughout my career...".
      * Ground strictly in verified resume metrics (e.g. latency cut, systems scaled, efficiency gains).
   2. PARAGRAPH 2 — Specialization & Concrete Proof (340–440 characters):
@@ -306,7 +306,7 @@ ABOUT SECTION ARCHITECTURE (PROOF-FIRST / 1400-1800 CHARS, 2600 HARD CAP):
 
 TOP 3 PINNED SKILLS & RED FLAGS:
 - Top 3 highest-leverage verified skills visible in recruiter search cards.
-- 3-4 candid recruiter red flags with actionable immediate fixes. Jo section/metric profile par pehle se hai, use add karne ki salah dobara mat do (duplicate salah band). Featured salah sirf asal resume project par do; generic video/repo/deep-dive template mat do.
+- 3-4 candid recruiter red flags with actionable immediate fixes. Do not advise adding again a section/metric that is already on the profile (no duplicate advice). Give Featured advice only on an actual resume project; do not give a generic video/repo/deep-dive template.
 
 REQUIRED JSON SCHEMA (RETURN ONLY VALID JSON):
 {
@@ -384,11 +384,11 @@ export function buildTask1HeadlinesAndBannerPrompt(params = {}) {
     resumeContext?.yearsOfExperience ||
     (resumeContext?.totalExperienceYears ? `${Math.floor(resumeContext.totalExperienceYears)}+ years` : null) ||
     (params.answers?.experience ? `${params.answers.experience}` : null) ||
-    'Not specified — YOE claim omit karo'
+    'Not specified — omit the YOE claim'
 
   const userContent = `${contextText}
 
-VERIFIED TOTAL EXPERIENCE: ${yoeVal} (strictly use this exact experience duration in the About section and seniority calibration; verified na ho to koi saal wala claim mat likho).
+VERIFIED TOTAL EXPERIENCE: ${yoeVal} (strictly use this exact experience duration in the About section and seniority calibration; if not verified, do not write any years claim).
 
 Analyze this candidate's profile against their resume for Task 1 (Headlines, About Story, Top 3 Pinned Skills, Profile Red Flags). Return ONLY the valid JSON object matching the Task 1 schema.`
 
@@ -438,8 +438,8 @@ FEATURED PROJECTS & SHOWCASES:
 - "projectShowcases": 2-sentence pitch (Sentence 1: problem & architecture; Sentence 2: scale/benchmark achieved for targetRole).
 - "sectionsToAddFromResume": Projects, certifications, and featured artifacts.
 
-PROVEN SKILLS BANK (20-25 MAX, SIRF PROVEN):
-- Domain pack / invented skill KABHI nahi. JD missing keywords = seekho ya mat likho.
+PROVEN SKILLS BANK (20-25 MAX, PROVEN ONLY):
+- Domain pack / invented skill NEVER. JD missing keywords = learn them or do not write them.
 - Group only proven skills into buckets:
   * "coreFunctional": Core methodologies, algorithms, and functional execution practices.
   * "toolsAndPlatforms": Concrete tools, platforms, runtime engines, databases, cloud infrastructure.
@@ -447,7 +447,7 @@ PROVEN SKILLS BANK (20-25 MAX, SIRF PROVEN):
   * "transferable": Cross-functional delivery, technical leadership, and strategic planning.
 
 RECRUITER VISIBILITY TACTICS:
-- 4 hyper-specific tactics: Open to Work Titles (sirf real JD titles, generic Specialist/II/III kabhi nahi), Top 3 Pinned Skills strategy, Hiring Manager LinkedIn Search Query, Showcase High-Impact Artifacts.
+- 4 hyper-specific tactics: Open to Work Titles (only real JD titles, never generic Specialist/II/III), Top 3 Pinned Skills strategy, Hiring Manager LinkedIn Search Query, Showcase High-Impact Artifacts.
 
 REQUIRED JSON SCHEMA (RETURN ONLY VALID JSON):
 {

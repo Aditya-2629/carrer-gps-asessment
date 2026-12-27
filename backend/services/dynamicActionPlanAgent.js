@@ -256,19 +256,19 @@ export function buildDeterministicActionPlan({
   const normalizedMilestones = normalizeThreeActionMilestones(playbookPlan.milestonePathway || [], [], 2)
   const normalizedSevenDay = normalizeSevenDayQuickPlan(playbookPlan.sevenDayQuickPlan || [], [], 2)
 
-  // Template body cause-driven (27 Dec 2026, Aditya fallback faisla):
-  // pehle deterministic plan chhah candidate mein 76-94% ek jaisa tha,
-  // 39 step, shared step 67%. Ab har card ke dono step candidate ke
-  // asal cause se bante hain — matched situation, missing skill,
-  // verified proof, latest company, boli hui problem — playbook body
-  // sirf grounding hai, candidate ko wahi text nahi jata. Step
-  // 39 se 26 (2 per card), generic line hati.
+  // Template body cause-driven (27 Dec 2026, Aditya fallback decision):
+  // before, the deterministic plan was 76-94% the same across six candidates,
+  // 39 steps, shared steps 67%. Now both steps of every card are made from the candidate's
+  // real cause — matched situation, missing skill,
+  // verified proof, latest company, stated problem — the playbook body
+  // is only grounding; that same text does not go to the candidate. Steps
+  // 39 to 26 (2 per card), and the generic line is removed.
   const situations = Array.isArray(playbookPlan.matchedSituations) ? playbookPlan.matchedSituations : []
   const statedProblem = answerText(answers.frustration)
     || (answers.biggestChallenge && answers.biggestChallenge !== 'Other' ? answerText(answers.biggestChallenge) : '')
   const pick = (arr, i) => (arr.length ? arr[Math.abs(i) % arr.length] : null)
-  // Har step ka apna number: variant aur hisse alag-alag ghumte hain
-  // taaki ek hi plan ke andar bhi step repeat na ho.
+  // Every step has its own number: the variant and the parts rotate separately
+  // so a step does not repeat even inside one plan.
   let stepCounter = 0
   const causeStep = () => {
     const n = stepCounter++
@@ -585,10 +585,10 @@ OUTPUT JSON SCHEMA:
 }`
 
   // Fallback chain (Aditya, 27 Dec 2026 IST 02:46): GPT-OSS primary,
-  // fail par GPT-OSS dobara try, phir Gemini Flash-Lite OpenRouter
-  // se, template sabse aakhri. Test stand-in seam (0 paid):
-  // options.generateFn teeno attempt chalata hai; production
-  // undefined = llmGateway. Stand-in fail ho to paid call nahi jati.
+  // on fail, GPT-OSS tries again, then Gemini Flash-Lite through OpenRouter,
+  // and the template last of all. Test stand-in seam (0 paid):
+  // options.generateFn runs all three attempts; production
+  // undefined = llmGateway. If the stand-in fails, no paid call goes.
   const generate = typeof options.generateFn === 'function'
     ? options.generateFn
     : (req) => llmGateway.generate(req)

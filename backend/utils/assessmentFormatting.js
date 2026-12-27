@@ -14,13 +14,13 @@ export const VALID_FORM_KEYS = new Set([
 ])
 
 /**
- * Questionnaire answer -> plain text, kabhi "[object Object]" nahi.
- * Frustration step {selected, note} bhejta hai: selected 'Other' ho to
- * candidate ke apne shabd (note) hi jawab hai; preset + note dono hon
- * to dono. Nested/garbage object khaali string.
- * (27 Dec 2026 questionnaire audit: plan prompt mein frustration object
- * seedha template mein gaya, 100% "[object Object]", candidate ke
- * custom shabd plan/root-cause tak pahunche hi nahi.)
+ * Questionnaire answer -> plain text, never "[object Object]".
+ * The frustration step sends {selected, note}: if selected is 'Other',
+ * the candidate's own words (note) are the answer; if preset + note both exist,
+ * both. A nested/garbage object is an empty string.
+ * (27 Dec 2026 questionnaire audit: in the plan prompt, the frustration object
+ * went straight into the template, 100% "[object Object]", and the candidate's
+ * custom words never reached plan/root-cause.)
  */
 export function answerText(val) {
   if (val == null) return ''

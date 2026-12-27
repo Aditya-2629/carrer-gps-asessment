@@ -68,9 +68,9 @@ export async function redeemAccessCode(req, res) {
       code: req.body?.code,
       ip: req.ip || req.headers['x-forwarded-for'],
     })
-    // Error tracking: asal redeem fails grouped dikhen. Coupon code ki
-    // value KABHI record nahi hoti (wo secret hai) — sirf fail ka type.
-    // 401 (auth nahi) aur 400 (report pehle se unlocked) error nahi hain.
+    // Error tracking: real redeem fails should show grouped. The coupon code
+    // value is NEVER recorded (it is a secret) — only the fail type.
+    // 401 (not auth) and 400 (report already unlocked) are not errors.
     const failCode = {
       404: 'COUPON_INVALID', 409: 'COUPON_ALREADY_USED',
       410: 'COUPON_EXPIRED_OR_REVOKED', 429: 'COUPON_RATE_LIMITED',

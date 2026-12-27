@@ -105,9 +105,9 @@ const exp = (role, startDate, endDate, bullets = []) => ({ role, company: 'Co', 
 // 5c. Dates na milein to andaza LABELLED
 {
   const regex = extractResumeYearsDetailed({ summary: '6 years of experience in data' }, '', { now: NOW })
-  check('regex andaza labelled', regex.years === 6 && regex.source === 'regex_claim' && regex.isEstimate === true && /andaaza/.test(regex.label))
+  check('regex estimate labelled', regex.years === 6 && regex.source === 'regex_claim' && regex.isEstimate === true && /estimate/.test(regex.label))
   const blocks = extractResumeYearsDetailed({ experiences: [exp('Analyst', '', ''), exp('Analyst', '', '')] }, '', { now: NOW })
-  check('block andaza labelled', blocks.source === 'block_count_estimate' && blocks.isEstimate === true)
+  check('block estimate labelled', blocks.source === 'block_count_estimate' && blocks.isEstimate === true)
   const r = resolveMarketBucket({ targetRole: 'Data Analyst', now: NOW,
     canonicalResume: { summary: '6 years of experience in data' } })
   check('resolver mein andaza label gaya', r.experienceYearsIsEstimate === true && r.experienceYearsSource === 'regex_claim')

@@ -1,25 +1,25 @@
 /**
  * Dynamic diagnosis — DIRECT main flow (Team7, 24 Dec 2026).
  *
- * Aditya correction 15:41 IST: "shadow-vadow jaisa kuch hai hi nahi.
- * Use accha lagega to wo direct push kar dega."
+ * Aditya correction 15:41 IST: "there is no such thing as shadow mode.
+ * If he likes it, he will push it directly."
  *
- * Matlab: koi flag nahi, koi shadow storage nahi. Har report generation
- * mein candidate answers (+ answers.frustration.note comment) -> Cause
+ * Meaning: no flag, no shadow storage. In every report generation,
+ * candidate answers (+ answers.frustration.note comment) -> Cause
  * Dossier -> diagnosis (GPT-OSS 120B via OpenRouter gateway, fallback
- * OpenRouter ke andar hi) -> judge gate (1 rewrite) -> diagnosis
- * candidate-facing report ka primary bottleneck + section guidance banta
- * hai. Purani static lane (normalizeAtlasShapes ka funnel-phase title
- * overwrite) ab sirf phase SIGNAL hai, candidate-facing title nahi.
+ * only inside OpenRouter) -> judge gate (1 rewrite) -> the diagnosis
+ * becomes the candidate-facing report's primary bottleneck + section guidance.
+ * The old static lane (the normalizeAtlasShapes funnel-phase title
+ * overwrite) is now only a phase SIGNAL, not a candidate-facing title.
  *
- * Failure honesty: LLM fail / judge reject ke baad report phir bhi banta
- * hai, par bottleneck par saaf label lagta hai
- * (diagnosis_source='phase_signal_fallback') — static text ko dynamic
- * bolke kabhi nahi becha jayega. USP lanes (suggested metrics clean+prep,
- * skills wall, JD coverage, bullet story) is module se chhuti nahi hain.
+ * Failure honesty: after an LLM fail / judge reject, the report is still made,
+ * but a clear label is put on the bottleneck
+ * (diagnosis_source='phase_signal_fallback') — static text will never be sold
+ * by calling it dynamic. The USP lanes (suggested metrics clean+prep,
+ * skills wall, JD coverage, bullet story) are not touched by this module.
  *
- * Dependencies injected (generateFn) taaki test mein Muse stand-in chal
- * sake — stand-in ko live GPT-OSS proof kabhi mat bolo.
+ * Dependencies injected (generateFn) so a Muse stand-in can run in tests
+ * — never call a stand-in live GPT-OSS proof.
  */
 
 import crypto from 'crypto'
@@ -32,9 +32,9 @@ import { resolveFirstActionClash } from '../overviewRepeatGate27Dec.js'
 export const DYNAMIC_DIAGNOSIS_MODEL = 'openai/gpt-oss-120b'
 export const DYNAMIC_DIAGNOSIS_VERSION = 'direct-v1-team7'
 
-// Same candidate + same evidence par do concurrent report runs do LLM
-// call na kharch karein (double-submit / retry). Cross-process race ke
-// liye DB unique index pending hai — report mein labelled hai.
+// On the same candidate + same evidence, two concurrent report runs should not spend two LLM
+// calls (double-submit / retry). For the cross-process race, a
+// DB unique index is pending — it is labelled in the report.
 const inFlight = new Map()
 
 export function parseDiagnosisJson(rawText) {
@@ -127,7 +127,7 @@ export async function runDynamicDiagnosisDirect(input = {}, deps = {}) {
       model: modelMeta,
       latencyMs: Date.now() - startedAt,
       error,
-      // Admin/debug ke liye; candidate report mein dossier raw nahi jata.
+      // For admin/debug; the raw dossier does not go in the candidate report.
       _dossier: dossier,
     }
   })()
@@ -211,9 +211,9 @@ export function buildFallbackDiagnosis(dossier = {}) {
 }
 
 /**
- * Diagnosis ko candidate-facing report sections mein map karo.
- * Shape purani wali hi (frontend tootega nahi), content candidate ke
- * asal cause se. SUCCESS na ho to honest fallback label.
+ * Map the diagnosis into candidate-facing report sections.
+ * The shape is the old one (the frontend will not break), and the content is from the candidate's
+ * real cause. If not SUCCESS, an honest fallback label.
  */
 
 // Single source for phase: diagnosis stage decides; old phase is a signal
@@ -314,7 +314,7 @@ export function applyDynamicDiagnosisToReport(report, result) {
   report.primaryBottleneck = bottleneck
   setPhaseFromStage(report, d.bottleneck.stage)
 
-  // Section guidance: har section candidate ke cause se, playbook script nahi.
+  // Section guidance: every section from the candidate's cause, not a playbook script.
   const sectionGuidance = {
     overview: { bottleneckTitle: d.bottleneck.title, stage: d.bottleneck.stage, summary: d.bottleneck.summary, commentResponse: d.commentResponse || '' },
     resumeFocus: d.bottleneck.stage === 'application' || d.bottleneck.stage === 'screening'
@@ -327,8 +327,8 @@ export function applyDynamicDiagnosisToReport(report, result) {
     },
   }
 
-  // Top priority #1 = firstTest (action items overwhelming wala fix:
-  // ek saaf pehla kadam, baaki list uske peeche cap ke saath).
+  // Top priority #1 = firstTest (the action-items-overwhelming fix:
+  // one clear first step, the rest of the list behind it with a cap).
   const firstAction = {
     title: d.firstTest.action,
     why: d.primaryCause.statement,
@@ -343,9 +343,9 @@ export function applyDynamicDiagnosisToReport(report, result) {
     return t && !t.includes(String(d.firstTest.action).toLowerCase().slice(0, 40))
   })
   // Deepanjan: at most 3 priority actions visible, rest labelled later.
-  // Point 6 (27 Dec 2026): firstAction gate bypass band — alreadyTried
-  // repeat next-level banta hai, Day-1 se takraav Day-1 step badal kar
-  // khatm hota hai. Cause/why waisa hi, kharcha 0 (code repair).
+  // Point 6 (27 Dec 2026): firstAction gate bypass off — an alreadyTried
+  // repeat becomes next-level, and a clash with Day-1 ends by changing the Day-1 step.
+  // Cause/why stays the same, cost 0 (code repair).
   const clash = resolveFirstActionClash({
     firstAction,
     sevenDayQuickPlan: report.sevenDayQuickPlan || [],

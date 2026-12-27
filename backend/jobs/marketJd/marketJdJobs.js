@@ -477,9 +477,9 @@ export async function fetchFastCatchJds({
 }
 
 /**
- * Ek hi scrape, poori 100 JD, streaming (Aditya architecture 26 Dec 2026).
- * onJds(validJdsCumulative) har poll par — pehli 35 aate hi caller paid
- * analysis chalu kar sakta hai. Doosra scrape kabhi nahi (duplicate proof).
+ * One scrape, all 100 JDs, streaming (Aditya architecture 26 Dec 2026).
+ * onJds(validJdsCumulative) on every poll — as soon as the first 35 arrive, the caller can start
+ * paid analysis. Never a second scrape (duplicate proof).
  */
 export async function fetchBucketJdsStreaming({ role = '', bucketKey = '', specialization = '', mockJds = null, onJds = () => {} } = {}) {
   const { roleKey, domainSlug, experienceBucket: expBucket } = parseBucketKey(bucketKey)
@@ -631,8 +631,8 @@ export async function saveUpgradedMarketVersion(bucketKey, validJds, analysis, s
  * Uses native Apify long-polling (.start() + .waitForFinish()) detached from HTTP request lifecycle.
  */
 export async function runDetachedBackgroundScrape(bucketKey) {
-  // DEPRECATED: doosra scrape kabhi nahi (single-scrape architecture).
-  console.log(`[MarketJdJobs] runDetachedBackgroundScrape(${bucketKey}) skipped: background usi ek 100-scrape se hoga.`)
+  // DEPRECATED: never a second scrape (single-scrape architecture).
+  console.log(`[MarketJdJobs] runDetachedBackgroundScrape(${bucketKey}) skipped: the background will come from that same one 100-scrape.`)
   return { success: false, reason: 'SINGLE_SCRAPE_ARCHITECTURE' }
   // eslint-disable-next-line no-unreachable
   console.log(`[MarketJdJobs] Starting detached background scrape for bucket: ${bucketKey}...`)
@@ -763,10 +763,10 @@ export async function runDetachedBackgroundScrape(bucketKey) {
  * Completely detached from Express request lifecycle.
  */
 export async function enqueueFullBackgroundBucket(bucketKey) {
-  // DEPRECATED (Aditya architecture 26 Dec 2026): doosra scrape kabhi nahi.
-  // Background JD usi ek 100-wale scrape se aati hain, free lane mein.
-  // Alag 50-scrape se 72% duplicate proof hai — isliye ye ab no-op hai.
-  console.log(`[MarketJdJobs] enqueueFullBackgroundBucket(${bucketKey}) skipped: single-scrape architecture, background usi scrape se hoga.`)
+  // DEPRECATED (Aditya architecture 26 Dec 2026): never a second scrape.
+  // Background JDs come from that same one 100 scrape, in the free lane.
+  // A separate 50-scrape has 72% duplicate proof — so this is now a no-op.
+  console.log(`[MarketJdJobs] enqueueFullBackgroundBucket(${bucketKey}) skipped: single-scrape architecture, the background will come from that same scrape.`)
   return { status: 'skipped_single_scrape_architecture', bucketKey }
 }
 

@@ -1,42 +1,42 @@
 // Candidate-review X placeholders (v12 / H, 23 Dec 2026 IST).
 //
-// Aditya correction: G had 12 yellow X — resume form jaisa lag raha
-// tha, aankhon mein khatak raha tha. Naya niyam:
-//  1. Metrics system khud banata hai jahan candidate ke diye
-//     number/scale/frequency se banta hai (derived arithmetic, e.g.
-//     weekly hours -> monthly hours), aur sense-based suggested
-//     metric default-allow lane (metricLadder cap ke andar) prep
-//     document mein basis + defence ke saath disclose hota hai.
-//  2. Baseline/count/period ke liye inline X NAHI. Woh prep-doc
-//     verify entry banta hai: suggested framing + basis + interview
-//     defence, candidate wahan verify/adjust karta hai. Resume
-//     bullet bina X mazboot rehta hai (stated % waisa hi).
-//  3. Inline X sirf wahan jahan fact sirf candidate jaanta hai aur
-//     bullet uske bina jhootha/adhoora hoga: ERP/system naam aur
-//     dollar disclosure permission. Role-type label KABHI inline X
-//     nahi (v13/I, Aditya: intern/part-time wala kahin nahi daalna) —
-//     degree-overlap sirf internalFaults (fault/admin level) mein
-//     rehta hai, resume par nahi, prep doc mein bracket roop mein nahi.
-//  4. Hard cap: zyada se zyada MAX_CANDIDATE_PLACEHOLDERS (4) X
-//     poore resume mein. Cap se bahar wale candidate-fact bhi
-//     prep-doc verify mein jaate hain, resume mein nahi.
-// Ek hi fact do jagah X nahi maangta (ERP naam ek baar; doosri
-// jagah plain "ERP" rehta hai, jawab prep doc se dono jagah lagega).
-// Placeholder wording English only, no digits (dollar X mein bhi
-// sirf "$X"), taaki % inventory / JD coverage recount na bigde.
-// Opt-in only: candidate-review copy ke liye, send-ready render
-// ke liye kabhi nahi. Bina bhare employer ko bhejna nahi.
+// Aditya correction: G had 12 yellow X — the resume looked like a form,
+// it was jarring to the eyes. New rule:
+//  1. The system itself makes metrics where they are built from the number/
+//     scale/frequency given by the candidate (derived arithmetic, e.g.
+//     weekly hours -> monthly hours), and a sense-based suggested
+//     metric in the default-allow lane (inside the metricLadder cap) is disclosed in the prep
+//     document with basis + defence.
+//  2. No inline X for baseline/count/period. That becomes a prep-doc
+//     verify entry: suggested framing + basis + interview
+//     defence; the candidate verifies/adjusts there. The resume
+//     bullet stays strong without X (the stated % as it is).
+//  3. Inline X only where the fact is known only to the candidate and
+//     the bullet would be false/incomplete without it: ERP/system name and
+//     dollar disclosure permission. A role-type label is NEVER inline X
+//     (v13/I, Aditya: do not put an intern/part-time one anywhere) —
+//     degree-overlap stays only in internalFaults (fault/admin level),
+//     not on the resume, not in bracket form in the prep doc.
+//  4. Hard cap: at most MAX_CANDIDATE_PLACEHOLDERS (4) X
+//     in the whole resume. Candidate facts beyond the cap also
+//     go into prep-doc verify, not into the resume.
+// One fact does not ask for X in two places (ERP name once; in the second
+// place plain "ERP" stays; the answer from the prep doc will apply in both places).
+// Placeholder wording English only, no digits (in the dollar X too,
+// only "$X"), so the % inventory / JD coverage recount does not break.
+// Opt-in only: for the candidate-review copy, never for the send-ready
+// render. Do not send to an employer unfilled.
 export const MAX_CANDIDATE_PLACEHOLDERS = 4
 
-// Inline-X eligible rules only (priority: ERP naam > dollar
-// disclosure). Role label eligible hi nahi. Baaki PREP_VERIFY_RULES.
+// Inline-X eligible rules only (priority: ERP name > dollar
+// disclosure). A role label is not eligible at all. The rest are PREP_VERIFY_RULES.
 const INLINE_RULES = [
   {
     id: 'erp_name', priority: 1,
     fault: 'ERP system name (SAP or other) — only candidate knows it',
     pattern: /\bERP\b/,
-    // v14/J: droppable shape — bracket gir jaye to sirf "ERP"
-    // bachta hai aur sentence poora rehta hai (as-submitted saaf).
+    // v14/J: droppable shape — if the bracket drops, only "ERP"
+    // remains and the sentence stays complete (as-submitted clean).
     replace: 'ERP [name: X]',
     placeholder: '[name: X]',
   },
@@ -50,11 +50,11 @@ const INLINE_RULES = [
 ]
 const ROLE_PLACEHOLDER_RE = /\s*\[Intern\/Part-time[^\]]*\]/gi
 
-// Baseline/count/period/runtime/impact facts: inline X nahi,
-// prep-doc verify. Har entry mein suggested framing (system ne
-// candidate ke stated number se banaya), basis aur defence hai —
-// candidate interview se pehle verify/adjust kare, resume par
-// form nahi bharna padta.
+// Baseline/count/period/runtime/impact facts: no inline X,
+// prep-doc verify. Every entry has a suggested framing (built by the system
+// from the stated number of the candidate), basis and defence —
+// the candidate verifies/adjusts before the interview; no form has to be
+// filled on the resume.
 const PREP_VERIFY_RULES = [
   {
     id: 'accuracy_baseline',
@@ -159,20 +159,20 @@ function parseRange(dates) {
   return { start, end }
 }
 
-// Derived metrics: candidate ke diye frequency number se system
-// khud metric banata hai (weekly hours -> monthly hours). Ye
-// arithmetic hai, invented fact nahi; prep doc mein basis ke
-// saath disclose hota hai. Result-% nahi banta, isliye metric
-// cap (RESULT_PERCENT_CAP) par koi asar nahi.
+// Derived metrics: from a frequency number given by the candidate, the system
+// itself makes a metric (weekly hours -> monthly hours). This is
+// arithmetic, not an invented fact; it is disclosed in the prep doc with
+// a basis. No result-% is made, so there is no effect on the metric
+// cap (RESULT_PERCENT_CAP).
 function deriveMetrics(text, location, derived) {
-  // v14/J: weekly->monthly restatement padding padta hai (Claude
-  // re-review). Ab derive nahi hota; purana bracket ho to strip.
+  // v14/J: a weekly->monthly restatement reads as padding (Claude
+  // re-review). It is no longer derived; if an old bracket exists, strip it.
   return text.replace(/\s*\(about [\d\u2013-]+ hours a month\)/gi, '')
 }
 
 export function injectCandidatePlaceholders(resume) {
   const out = JSON.parse(JSON.stringify(resume))
-  // Kahin bhi purana role placeholder ho (role/bullet/summary) — hatao.
+  // Wherever an old role placeholder is (role/bullet/summary) — remove it.
   const stripRole = (v) => {
     if (typeof v === 'string') return v.replace(ROLE_PLACEHOLDER_RE, '').replace(/\s{2,}/g, ' ').trim()
     if (Array.isArray(v)) return v.map(stripRole)
@@ -183,8 +183,8 @@ export function injectCandidatePlaceholders(resume) {
     return v
   }
   stripRole(out)
-  // v14/J idempotency: purana guidance-wala dollar placeholder
-  // hatao, saaf [about $X] ek hi baar lagega (guidance prep doc mein).
+  // v14/J idempotency: remove the old guidance dollar placeholder;
+  // a clean [about $X] will apply only once (guidance in the prep doc).
   const stripOldDollar = (v) => {
     if (typeof v === 'string') return v.replace(/\s*\[about \$X,[^\]]*\]/gi, '')
       .replace(/\[ERP name\]/gi, 'ERP')
@@ -198,13 +198,13 @@ export function injectCandidatePlaceholders(resume) {
   stripOldDollar(out)
   const placeholders = []
   const prepVerify = []
-  // Writer-injected X overflow (pre-final tod-phod B): writer khud
-  // 14-16 [X ...] bhar de to draft cap lagta hi nahi tha — cap sirf
-  // system ke lagaye X gin raha tha. Ab pehle se maujood X bhi cap
-  // mein gine jaate hain: document kram mein pehle
-  // MAX_CANDIDATE_PLACEHOLDERS bache, baaki graceful strip (clean
-  // wala hi tareeka, sentence poora) + prep verify note. System
-  // ke naye X bhi kul cap ke andar hi lagenge (neeche pass 2).
+  // Writer-injected X overflow (pre-final fault-injection B): if the writer itself
+  // filled 14-16 [X ...], the draft cap did not apply at all — the cap counted
+  // only the X placed by the system. Now X already present also count in the cap:
+  // in document order the first
+  // MAX_CANDIDATE_PLACEHOLDERS remain, the rest are gracefully stripped (the clean
+  // way, sentence complete) + a prep verify note. The new X of the system
+  // will also apply inside the total cap (pass 2 below).
   let existingXKept = 0
   let existingXStripped = 0
   const capExistingX = (text) => {
@@ -233,11 +233,11 @@ export function injectCandidatePlaceholders(resume) {
   if (existingXStripped > 0) {
     prepVerify.push({
       id: 'writer_x_overflow_prep_only',
-      fault: 'writer output mein X placeholder cap se zyada the',
+      fault: 'the writer output had X placeholders above the cap',
       location: 'summary/bullets',
-      suggestedMetric: `Draft mein sirf pehle ${MAX_CANDIDATE_PLACEHOLDERS} X bache, ${existingXStripped} zyada X graceful hata diye gaye (sentence poora rakha). Baaki fact prep document mein verify karo; resume form nahi banta.`,
-      basis: `Inline X hard cap is ${MAX_CANDIDATE_PLACEHOLDERS}, writer ke bhare X par bhi wahi cap hai.`,
-      defence: 'Har bache hue X ke liye asli number taiyaar rakho; hataye gaye fact interview mein bolne ke liye taiyaar rakho.',
+      suggestedMetric: `Only the first ${MAX_CANDIDATE_PLACEHOLDERS} X remain in the draft, ${existingXStripped} extra X were gracefully removed (the sentence was kept complete). Verify the remaining facts in the prep document; the resume does not become a form.`,
+      basis: `Inline X hard cap is ${MAX_CANDIDATE_PLACEHOLDERS}; the same cap applies to X filled by the writer.`,
+      defence: 'Keep the real number ready for every remaining X; keep the removed facts ready to say in the interview.',
       status: 'suggested_verify_in_prep_doc',
     })
   }
@@ -248,12 +248,12 @@ export function injectCandidatePlaceholders(resume) {
     .map((e) => parseRange(e.dates || e.duration || ''))
     .filter(Boolean)
 
-  // Pass 1: prep-verify scan + derived metrics (text mazboot,
-  // X nahi). Inline-X candidates collect karo, abhi lagao mat —
-  // cap priority se decide hoga.
+  // Pass 1: prep-verify scan + derived metrics (text strong,
+  // no X). Collect inline-X candidates, do not apply yet —
+  // the cap will decide by priority.
   const inlineCandidates = []
-  // Idempotency / same-fact-once: resume mein pehle se [ERP name]
-  // hai to doosri plain ERP mention par naya X nahi lagega.
+  // Idempotency / same-fact-once: if [ERP name] is already in the resume,
+  // a new X will not apply on the second plain ERP mention.
   const erpAlreadyMarked = /\[ERP name\]|ERP \[name: X\]/.test(JSON.stringify(out))
   const prepSeen = new Set()
   experiences.forEach((exp, expIdx) => {
@@ -264,9 +264,9 @@ export function injectCandidatePlaceholders(resume) {
         Math.min(roleRange.end, d.end) -
           Math.max(roleRange.start, d.start) + 1 >= 2)
       : null
-    // v13/I: role-type placeholder resume mein kahin nahi. Purana
-    // placeholder input mein ho to hatao; degree-overlap sirf
-    // internal fault/admin level par note karo.
+    // v13/I: no role-type placeholder anywhere in the resume. If an old
+    // placeholder is in the input, remove it; note degree-overlap only at
+    // internal fault/admin level.
     if (exp.role) exp.role = String(exp.role).replace(ROLE_PLACEHOLDER_RE, '').trim()
     if (!isCurrent && exp.role &&
       !ROLE_LABEL_RE.test(stripBrackets(exp.role)) &&
@@ -319,7 +319,7 @@ export function injectCandidatePlaceholders(resume) {
     })
   })
 
-  // Project dataset/result: inline X nahi, prep verify.
+  // Project dataset/result: no inline X, prep verify.
   for (const proj of out.projects || []) {
     const bullets = proj.bullets || []
     const projText = bullets
@@ -341,16 +341,16 @@ export function injectCandidatePlaceholders(resume) {
     })
   }
 
-  // Candidate-fact prep verify (Sanjana retest 6.5/10): ye fact
-  // system invent nahi karega — current-role result/scale,
-  // % baseline, turnaround number, timeline gap. Resume par
-  // koi label/X nahi, sirf prep doc verify list.
+  // Candidate-fact prep verify (Sanjana retest 6.5/10): the system will not
+  // invent these facts — current-role result/scale,
+  // % baseline, turnaround number, timeline gap. On the resume,
+  // no label/X, only the prep doc verify list.
   {
     const addPrep = (id, fault, location, suggestedMetric, defence) => {
       if (prepSeen.has(id)) return
       prepSeen.add(id)
       prepVerify.push({ id, fault, location, suggestedMetric,
-        basis: 'Candidate ka apna fact hai; system ne resume mein koi number/result invent nahi kiya.',
+        basis: 'This is the own fact of the candidate; the system invented no number/result in the resume.',
         defence, status: 'suggested_verify_in_prep_doc' })
     }
     const cur = experiences.find((e) => /present/i.test(`${e.duration || e.dates || ''}`)) || experiences[0]
@@ -361,17 +361,17 @@ export function injectCandidatePlaceholders(resume) {
         addPrep('current_role_results',
           'current role shows duties, no outcome/result',
           `${cur.company || ''} bullet`,
-          'Resume mein result invent nahi kiya. Prep mein taiyaar karo: current role ke 2-3 asli outcome — kya insight mili, kis decision mein use hui, kya badla.',
-          'Interview mein har current-role bullet par ek concrete outcome: decision, stakeholder, asar. Number sach ho tabhi resume mein jodo.')
+          'No result was invented in the resume. Prepare in prep: 2-3 real outcomes of the current role — what insight came, in which decision it was used, what changed.',
+          'In the interview, one concrete outcome on every current-role bullet: decision, stakeholder, effect. Add a number to the resume only if it is true.')
         addPrep('current_role_scale',
           'current role scale missing (members/claims volume/users)',
           `${cur.company || ''} bullet`,
-          'Scale invent nahi kiya. Prep mein asli scale likho: members, claim volume, report users, data size — jo sach hai.',
-          'Scale poochha jayega; bina number ke kaam chhota lagta hai. Asli volume yaad rakho, andaaz ko fact mat bano.')
+          'Scale was not invented. Write the real scale in prep: members, claim volume, report users, data size — whatever is true.',
+          'Scale will be asked; without a number the work looks small. Remember the real volume; do not make an estimate into a fact.')
       }
     }
-    // Har % jiska baseline bullet mein nahi aur specific rule ne
-    // pehle se cover nahi kiya (95/15/20 type).
+    // Every % whose baseline is not in the bullet and which a specific rule has
+    // not already covered (95/15/20 type).
     for (const exp of experiences) {
       for (const b of exp.bullets || []) {
         const text = typeof b === 'string' ? b : (b?.text || '')
@@ -381,22 +381,22 @@ export function injectCandidatePlaceholders(resume) {
           addPrep(`percent_baseline_${m[1].replace('.', '_')}`,
             `baseline/before-after behind ${m[1]}% claim`,
             `${exp.company || ''} bullet`,
-            `Stated ${m[1]}% resume mein barkarar. Prep mein before/after, measure ki definition aur period taiyaar karo.`,
-            `${m[1]}% ka matlab: kya measure hua, pehle kitna tha, baad mein kitna, kitne samay mein, tumhara hissa kitna.`)
+            `The stated ${m[1]}% stays in the resume. Prepare the before/after, the definition of the measure and the period in prep.`,
+            `What ${m[1]}% means: what was measured, how much it was before, how much after, in how much time, how much was your part.`)
         }
         if (/reducing[^.]*turnaround time/i.test(text) && !/\d/.test(text)) {
           addPrep('turnaround_quantification',
             'report turnaround reduction unquantified',
             `${exp.company || ''} bullet`,
-            'Turnaround number invent nahi kiya. Prep mein pehle/baad ka asli samay (hours/days) taiyaar karo.',
-            'Kitne samay se kitna hua aur kaise — ye number bina claim kamzor padta hai.')
+            'No turnaround number was invented. Prepare the real before/after time (hours/days) in prep.',
+            'From how much time to how much, and how — without this number the claim becomes weak.')
         }
       }
     }
     // Abstract efficiency % (Sahil retest 7.5/10: "decision-making
-    // efficiency by 22%" — kya badla, saaf nahi). Baseline entry
-    // ke upar definition bhi candidate fact hai; system matlab
-    // invent nahi karega, number resume mein barkarar.
+    // efficiency by 22%" — what changed is not clear). On top of the baseline entry,
+    // the definition is also a candidate fact; the system will not invent
+    // the meaning, the number stays in the resume.
     for (const exp of experiences) {
       for (const b of exp.bullets || []) {
         const text = typeof b === 'string' ? b : (b?.text || '')
@@ -405,15 +405,15 @@ export function injectCandidatePlaceholders(resume) {
           addPrep(`abstract_efficiency_${m[2].replace('.', '_')}`,
             `abstract "${m[1]} efficiency by ${m[2]}%" claim: what changed is undefined`,
             `${exp.company || ''} bullet`,
-            `${m[2]}% resume mein barkarar, definition invent nahi ki. Prep mein taiyaar karo: efficiency ka matlab kya tha (report banne ka samay, manual steps, decision cycle), pehle kitna tha, baad mein kitna.`,
-            `Recruiter poochhega ${m[2]}% efficiency matlab exactly kya badla; concrete before/after bina ye number abstract lagta hai.`)
+            `The ${m[2]}% stays in the resume, no definition was invented. Prepare in prep: what efficiency meant (report-making time, manual steps, decision cycle), how much it was before, how much after.`,
+            `A recruiter will ask what ${m[2]}% efficiency means exactly, what changed; without a concrete before/after this number looks abstract.`)
         }
       }
     }
-    // Model accuracy bina precision/recall/AUC (Sahil 8/10:
-    // fraud model "~85% accuracy" — fraud rare hota hai, sirf
-    // accuracy gumrah karti hai). Number candidate ka hai,
-    // system doosra metric invent nahi karega; prep verify.
+    // Model accuracy without precision/recall/AUC (Sahil 8/10:
+    // fraud model "~85% accuracy" — fraud is rare, accuracy alone
+    // misleads). The number belongs to the candidate,
+    // the system will not invent another metric; prep verify.
     for (const proj of out.projects || []) {
       const pText = (proj.bullets || [])
         .map((b) => typeof b === 'string' ? b : (b?.text || '')).join(' ')
@@ -422,23 +422,23 @@ export function injectCandidatePlaceholders(resume) {
         addPrep('model_accuracy_metric',
           'model accuracy claim without precision/recall/AUC',
           `${proj.title || 'project'} bullet`,
-          'Accuracy resume mein barkarar. Agar precision, recall ya AUC asal mein ginna tha to prep mein taiyaar rakho aur resume mein wahi jodo; nahi ginna tha to invent mat karo, class balance aur baseline batao.',
-          'Imbalanced data par accuracy gumrah karti hai; interviewer precision/recall/AUC aur positive-class rate poochhega.')
+          'Accuracy stays in the resume. If precision, recall or AUC was really calculated, keep it ready in prep and add that same one to the resume; if it was not calculated, do not invent it, state the class balance and baseline.',
+          'On imbalanced data accuracy misleads; the interviewer will ask precision/recall/AUC and the positive-class rate.')
       }
-      // Dashboard project vague: dataset ka naam/size, ek
-      // finding, link — teeno candidate fact hain (Sahil 8/10).
+      // Dashboard project vague: dataset name/size, one
+      // finding, link — all three are candidate facts (Sahil 8/10).
       if (/dashboard/i.test(`${proj.title || ''} ${pText}`) &&
           !proj.link && !proj.url &&
           !/https?:|github|tableau public/i.test(pText)) {
         addPrep('dashboard_project_evidence',
           'dashboard project: dataset name/size, one finding and link missing',
           `${proj.title || 'project'}`,
-          'Resume mein dataset/finding/link invent nahi kiya. Prep mein taiyaar karo: dataset ka naam aur size, ek concrete finding, aur GitHub/portfolio link agar hai to.',
-          'Bina dataset/finding ke project coursework jaisa lagta hai; ek asli finding aur link use saboot banata hai.')
+          'No dataset/finding/link was invented in the resume. Prepare in prep: the dataset name and size, one concrete finding, and a GitHub/portfolio link if there is one.',
+          'Without a dataset/finding the project looks like coursework; one real finding and a link make it proof.')
       }
     }
-    // Certification issuers gayab (Sahil 8/10): course title
-    // akela kamzor hai, issuer candidate fact hai.
+    // Certification issuers missing (Sahil 8/10): a course title
+    // alone is weak; the issuer is a candidate fact.
     const certs = (out.certifications || [])
       .map((c) => typeof c === 'string' ? c : (c?.name || c?.title || '')).filter(Boolean)
     if (certs.length && certs.every((c) =>
@@ -446,15 +446,15 @@ export function injectCandidatePlaceholders(resume) {
       addPrep('certification_issuers',
         'certifications listed without issuers',
         'Certifications section',
-        `Issuer invent nahi kiya. Prep mein har certification ka asal issuer taiyaar rakho (${certs.join('; ')}); recognized credential (ECBA/CCBA jaisa) ho to wahi aage rakho.`,
-        'Bina issuer ke certification course-title jaisa lagta hai; interviewer poochhega kisne diya aur kab.')
+        `No issuer was invented. Keep the real issuer of every certification ready in prep (${certs.join('; ')}); if it is a recognized credential (like ECBA/CCBA), keep that one in front.`,
+        'Without an issuer a certification looks like a course title; the interviewer will ask who gave it and when.')
     }
     // Domain line-of-business / platform / code-set confirm
-    // (Sahil baseline-ignore 7.5/10): MetLife health tha ya nahi,
-    // claims platform ka naam, ICD-10/CPT jaisi code-set asal mein
-    // istemal hui ya nahi — teeno candidate fact hain, system
-    // resume mein invent nahi karega. HEDIS/Star/Risk proof
-    // claimed_skill_proof grouped entry mein pehle se hai.
+    // (Sahil baseline-ignore 7.5/10): whether MetLife was health or not,
+    // the claims platform name, whether a code-set like ICD-10/CPT was really
+    // used or not — all three are candidate facts; the system
+    // will not invent them in the resume. HEDIS/Star/Risk proof
+    // is already in the claimed_skill_proof grouped entry.
     {
       const allBulletText = experiences
         .flatMap((e) => (e.bullets || []).map((b) =>
@@ -471,8 +471,8 @@ export function injectCandidatePlaceholders(resume) {
             addPrep(`line_of_business_${String(exp.company || 'role').toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
               `${exp.company || 'role'} line of business unclear (health, dental or other insurance)`,
               `${exp.company || ''} bullet`,
-              'Resume mein line of business invent nahi ki. Agar ye role health/dental tha to prep mein confirm karo aur bullet mein sachha domain shabd jodo; nahi tha to summary ka domain-years daava waisa hi rakho jaisa system ne rakha hai (total years alag, domain alag).',
-              'Recruiter poochhega ye kaam health insurance ka tha ya doosri line ka; sachha jawab taiyaar rakho, domain ghata-badha kar mat bolo.')
+              'No line of business was invented in the resume. If this role was health/dental, confirm in prep and add the true domain word to the bullet; if it was not, keep the domain-years claim in the summary exactly as the system kept it (total years separate, domain separate).',
+              'A recruiter will ask whether this work was health insurance or another line; keep the true answer ready, do not state the domain smaller or bigger.')
           }
         }
         if (/\b(claims|adjudication)\b/i.test(allBulletText) &&
@@ -480,19 +480,19 @@ export function injectCandidatePlaceholders(resume) {
           addPrep('claims_platform_confirm',
             'claims platform/system name missing from bullets',
             'Work Experience bullet',
-            'Platform naam invent nahi kiya. Jis claims platform par asal mein kaam kiya (Facets, QNXT, HealthEdge ya jo sach hai) use prep mein confirm karo; sach ho tabhi bullet mein jodo.',
-            'Healthcare BA se platform ka naam pakka poochha jayega; bina naam ke domain depth kamzor lagti hai.')
+            'No platform name was invented. Confirm in prep the claims platform you really worked on (Facets, QNXT, HealthEdge or whatever is true); add it to the bullet only if it is true.',
+            'A healthcare BA will certainly be asked the platform name; without a name, domain depth looks weak.')
         }
         if (!/\b(icd-?10|cpt|hcpcs|drg)\b/i.test(allBulletText)) {
           addPrep('code_sets_confirm',
             'code sets (ICD-10/CPT/HCPCS/DRG) not shown in bullets',
             'Work Experience bullet',
-            'Code-set istemal invent nahi kiya. Agar asal mein ICD-10/CPT/HCPCS/DRG ke saath kaam kiya hai to prep mein ek example taiyaar karo aur tabhi resume mein jodo; nahi kiya to mat jodo.',
-            'Claims role mein code-set sawaal aayega; sirf wahi bolo jo asal mein kiya hai.')
+            'No code-set use was invented. If you really worked with ICD-10/CPT/HCPCS/DRG, prepare one example in prep and only then add it to the resume; if you did not, do not add it.',
+            'In a claims role a code-set question will come; say only what you really did.')
         }
       }
     }
-    // Timeline gap: do role ke beech 6+ month, degree se cover na ho.
+    // Timeline gap: 6+ months between two roles, not covered by a degree.
     const roleRanges = experiences
       .map((e) => ({ e, r: parseRange(e.duration || e.dates || '') }))
       .filter((x) => x.r).sort((a, b) => a.r.start - b.r.start)
@@ -505,43 +505,43 @@ export function injectCandidatePlaceholders(resume) {
       addPrep('timeline_gap',
         `employment timeline gap of about ${gap} months between ${prev.e.company || 'previous role'} and ${next.e.company || 'next role'}`,
         'Work Experience dates',
-        'Resume par koi label/explanation stamp nahi kiya. Prep mein gap ki sachhi wajah ek line mein taiyaar rakho.',
-        'Gap par sawaal pakka hai; shaant, sachha, chhota jawab do — padhai, parivaar, visa, job search, jo sach hai.')
+        'No label/explanation was stamped on the resume. Keep the true reason for the gap ready in one line in prep.',
+        'A question on the gap is certain; give a calm, true, short answer — study, family, visa, job search, whatever is true.')
     }
   }
 
 
     // Anchored-outcome flag gate (five-critic, 23 Dec 2026 IST):
-    // flag sirf prep verify mein, resume rewrite invent nahi
-    // hota. Teen check: (a) current-role anchored rate purane
-    // role se kam, (b) % bina anchor ke, (c) repeated
-    // verb-object-tool bina progression ke. Ordering strongest
-    // first polish mein pehle se hai (bulletStrength), yahan
-    // sirf flag hai.
+    // the flag is only in prep verify; no resume rewrite is invented.
+    // Three checks: (a) current-role anchored rate below the older
+    // role, (b) % without an anchor, (c) repeated
+    // verb-object-tool without progression. Ordering strongest
+    // first is already in polish (bulletStrength); here
+    // there is only a flag.
     {
       const addPrep = (id, fault, location, suggestedMetric, defence) => {
         if (prepSeen.has(id)) return
         prepSeen.add(id)
         prepVerify.push({ id, fault, location, suggestedMetric,
-          basis: 'Candidate ka apna fact hai; system ne resume mein koi number/result invent nahi kiya.',
+          basis: 'This is the own fact of the candidate; the system invented no number/result in the resume.',
           defence, status: 'suggested_verify_in_prep_doc' })
       }
       const bulletTextOf = (b) => (typeof b === 'string' ? b : (b?.text || ''))
-      // Anchor = % ke saath wahi bullet mein baseline / scale /
-      // count / period / dollar. Hedge (approximately) anchor
-      // nahi hai.
+      // Anchor = baseline / scale / count / period / dollar in the same bullet
+      // with the %. A hedge (approximately) is not an
+      // anchor.
       const hasAnchor = (text) =>
         hasBaseline(text) ||
         /\b\d[\d,]*\+?\s+(?:users|employees|customers|members|patients|records|rows|pages|SKUs|orders|claims|reports|dashboards|hours|days|weeks|teams|clients|releases|scenarios|defects|warehouses|stores|transactions)\b/i.test(text) ||
         /\$[\d,.]+[MK]?\+?/.test(text) ||
         /\b(?:per|each|every)\s+(?:month|week|day|quarter|year)\b|\bmonthly\b|\bweekly\b|\bover\s+\d+\s+(?:months|weeks|quarters|years)\b/i.test(text) ||
         /\b(?:across|for|of)\s+\d[\d,]*\+?\b/.test(text)
-      // Anchored-outcome rate = metric/scale wala bullet / kul
-      // bullet, per role. Sirf % bullets ginne se Sanjana jaisa
-      // case miss hota tha: current role mein % hi nahi, purane
-      // mein 95/20/15% outcome hain — recent saboot kamzor hai,
-      // flag banna chahiye. % ke anchor ki sakhti alag check (b)
-      // mein hai.
+      // Anchored-outcome rate = bullets with metric/scale / total
+      // bullets, per role. Counting only % bullets missed a Sanjana-like
+      // case: no % at all in the current role, 95/20/15% outcomes in the older
+      // one — recent proof is weak,
+      // a flag should be made. The strictness of the % anchor is in separate check (b).
+      // (See below.)
       const outcomeRe = /\d+(?:\.\d+)?%|\$[\d,.]+[MK]?\+?|\b\d[\d,]*\+?\s+(?:users|employees|customers|members|patients|records|rows|pages|SKUs|orders|claims|reports|dashboards|hours|days|weeks|teams|clients|releases|scenarios|defects|warehouses|stores|transactions|queries|updates)\b/i
       const roleStats = experiences.map((exp) => {
         const bullets = (exp.bullets || []).map(bulletTextOf).filter(Boolean)
@@ -552,20 +552,20 @@ export function injectCandidatePlaceholders(resume) {
       const curStats = roleStats.find((r) =>
         /present/i.test(`${r.exp.duration || r.exp.dates || ''}`)) || roleStats[0]
       const olderStats = roleStats.filter((r) => r !== curStats && r.rate !== null)
-      // (a) Current anchored rate purane best rate se kam.
+      // (a) Current anchored rate below the older best rate.
       if (curStats && olderStats.length && curStats.bullets.length >= 3) {
         const olderBest = Math.max(...olderStats.map((r) => r.rate))
         const curRate = curStats.rate === null ? 0 : curStats.rate
         const olderAnchored = olderStats.reduce((a, r) => a + r.anchored, 0)
         if (olderAnchored >= 2 && curRate < olderBest) {
           addPrep('anchored_rate_current_below_older',
-            `current role anchored-outcome rate (${curStats.anchored}/${curStats.bullets.length} bullet metric/scale wale) older role se kam hai (best older rate ${Math.round(olderBest * 100)}%)`,
+            `current role anchored-outcome rate (${curStats.anchored}/${curStats.bullets.length} bullets with metric/scale) is below the older role (best older rate ${Math.round(olderBest * 100)}%)`,
             `${curStats.exp.company || ''} bullet`,
-            'Resume mein anchor invent nahi kiya. Prep mein current role ke har % ke liye baseline/scale/period taiyaar karo; purane role jitna anchored saboot current mein bhi chahiye, warna recruiter ko lagta hai recent kaam kamzor hai.',
-            'Recent role sabse pehle padha jaata hai; bina anchor wala % wahan sabse zyada sawaal khada karta hai.')
+            'No anchor was invented in the resume. Prepare baseline/scale/period for every % of the current role in prep; anchored proof like the older role is needed in the current one too, otherwise a recruiter feels the recent work is weak.',
+            'The recent role is read first; a % without an anchor there raises the most questions.')
         }
       }
-      // (b) % bina anchor: grouped ek entry, saare % gin kar.
+      // (b) % without an anchor: one grouped entry, counting all %.
       const unanchored = []
       for (const exp of experiences) {
         for (const b of exp.bullets || []) {
@@ -578,15 +578,15 @@ export function injectCandidatePlaceholders(resume) {
       }
       if (unanchored.length) {
         addPrep('anchored_percent_without_anchor',
-          `% claims bina anchor (baseline/scale/period usi bullet mein nahi): ${unanchored.join(', ')}`,
+          `% claims without an anchor (no baseline/scale/period in the same bullet): ${unanchored.join(', ')}`,
           'Work Experience bullet',
-          'Har % resume mein barkarar, anchor invent nahi kiya. Prep mein har ek ke liye before/after, denominator/scale aur period taiyaar karo; sachha anchor mile to bullet mein wahi jodo.',
-          'Bina anchor % interview mein sabse pehle pakda jaata hai: kitne par, kab se kab tak, pehle kitna tha.')
+          'Every % stays in the resume, no anchor was invented. Prepare before/after, denominator/scale and period for each one in prep; if a true anchor is found, add that same one to the bullet.',
+          'A % without an anchor is caught first in the interview: on how much, from when to when, how much it was before.')
       }
-      // (c) Repeated verb-object-tool bina progression: ek hi
-      // leading verb + object/tool signature 3+ bullet, 2+ role
-      // mein, aur recent bullet mein scale/metric/leadership/
-      // naya tool jaisi progression na ho.
+      // (c) Repeated verb-object-tool without progression: the same
+      // leading verb + object/tool signature in 3+ bullets, 2+ roles,
+      // and no progression like scale/metric/leadership/
+      // a new tool in the recent bullet.
       const HEAD_NOUNS = ['dashboards', 'dashboard', 'data', 'reports',
         'reporting', 'requirements', 'claims', 'pipelines', 'models',
         'test cases', 'test scenarios', 'specifications', 'queries']
@@ -594,9 +594,9 @@ export function injectCandidatePlaceholders(resume) {
         'Snowflake', 'dbt', 'Airflow', 'AWS', 'Azure', 'React', 'Node.js']
       const verbLemma = (text) => {
         // Stem: analyze/analyzed -> analyz, validate/validated
-        // -> validat, develop/developed -> develop. Bina stem ke
-        // Sanjana ka Analyze/Analyzed signature do hisso mein
-        // bant jaata tha aur repeated flag miss hota tha.
+        // -> validat, develop/developed -> develop. Without stemming,
+        // the Analyze/Analyzed signature of Sanjana split into two parts
+        // and the repeated flag was missed.
         const first = (String(text).trim().match(/^[A-Za-z]+/) || [''])[0].toLowerCase()
         return first.replace(/ied$/, 'y').replace(/(ing|ed|d|e)$/, '')
       }
@@ -628,17 +628,17 @@ export function injectCandidatePlaceholders(resume) {
         if (progression) continue
         repeatedFlags++
         addPrep(`repeated_verb_object_${sig.replace(/[^a-z0-9]+/gi, '_').toLowerCase()}`,
-          `repeated verb-object-tool bina progression: "${sig}" ${hits.length} bullet, ${roles.size} role mein (${[...roles].map((i) => experiences[i].company || experiences[i].role).join(', ')})`,
+          `repeated verb-object-tool without progression: "${sig}" in ${hits.length} bullets, ${roles.size} roles (${[...roles].map((i) => experiences[i].company || experiences[i].role).join(', ')})`,
           'Work Experience bullet',
-          'Resume rewrite invent nahi kiya. Prep mein taiyaar karo ki recent role mein ye kaam purane se bada/gehra kaise hai — scale, ownership, mushkil hissa; sachha farq mile to recent bullet mein wahi jodo.',
-          'Ek jaisa kaam har role mein bina badhat ke dikhe to recruiter ko growth nahi dikhti; recent wala sabse majboot hona chahiye.')
+          'No resume rewrite was invented. Prepare in prep how this work in the recent role is bigger/deeper than in the older one — scale, ownership, the hard part; if a true difference is found, add that same one to the recent bullet.',
+          'If the same kind of work shows in every role without growth, a recruiter does not see growth; the recent one should be the strongest.')
       }
     }
 
-  // Guard change (Aditya, 23 Dec 2026 IST): candidate-claimed
-  // skill bullet saboot na ho to bhi skills wall mein rehti hai
-  // (search gate USP). Saboot ki kami yahan prep-doc verify list
-  // mein jaati hai — ek grouped entry, resume se kuch nahi girta.
+  // Guard change (Aditya, 23 Dec 2026 IST): a candidate-claimed
+  // skill stays in the skills wall even without bullet proof
+  // (search gate USP). The shortage of proof goes here into the prep-doc verify list
+  // — one grouped entry, nothing drops from the resume.
   {
     const corpus = [
       out.summary || '',
@@ -663,18 +663,18 @@ export function injectCandidatePlaceholders(resume) {
         id: 'claimed_skill_proof',
         fault: 'claimed skills with no bullet/summary/project evidence in the resume',
         location: 'Technical Skills wall',
-        suggestedMetric: `Skills wall mein barkarar (search gate): ${unsupported.join(', ')}. Har ek ke liye ek asli kaam ka example taiyaar rakho; jo skill sach mein istemal nahi ki, use bhejne se pehle khud hata do.`,
-        basis: 'Candidate ne khud claim kiye hain; system ne koi skill jodi nahi. Bullet saboot na hona skill girane ki wajah nahi (guard change, 23 Dec 2026).',
-        defence: 'Interview mein har claimed skill par ek concrete example: kahan, kis kaam mein, kya result. Example na ho to skill resume se hata do.',
+        suggestedMetric: `They stay in the skills wall (search gate): ${unsupported.join(', ')}. Keep one real work example ready for each one; remove yourself, before sending, any skill you did not really use.`,
+        basis: 'The candidate claimed these themselves; the system added no skill. Having no bullet proof is not a reason to drop a skill (guard change, 23 Dec 2026).',
+        defence: 'In the interview, one concrete example for every claimed skill: where, in what work, what result. If there is no example, remove the skill from the resume.',
         status: 'suggested_verify_in_prep_doc',
         skills: unsupported,
       })
     }
   }
 
-  // Pass 2: hard cap. Priority order mein X lagao; ek hi rule
-  // (ek hi fact) do baar X nahi. Cap/rule se bahar wale prep
-  // verify mein jaate hain — resume form nahi banta.
+  // Pass 2: hard cap. Apply X in priority order; the same rule
+  // (the same fact) gets no X twice. Those beyond cap/rule go into prep
+  // verify — the resume does not become a form.
   const sorted = [...inlineCandidates]
     .sort((a, b) => a.priority - b.priority || a.order - b.order)
   const appliedRuleIds = new Set()
@@ -711,15 +711,15 @@ export const PLACEHOLDER_RE =
 
 export default injectCandidatePlaceholders
 
-// v15/K: DO version niyam (Claude prompt-test of J: 5/10 as
-// submitted — X pehle do bullet mein impression collapse kar
-// deta hai, data analyst ka kaam hi ye error pakadna hai).
-//  (1) DRAFT: injectCandidatePlaceholders wala, X yellow
-//      highlight, candidate bharne ke liye.
-//  (2) CLEAN SEND version: ek bhi visible X/bracket placeholder
-//      NAHI. Dollar clause gira hua, ERP sirf "ERP" (client
-//      ERP context prep doc mein), har sentence poora.
-// Clean hi default bhejne/test karne wala PDF hai.
+// v15/K: TWO-version rule (Claude prompt-test of J: 5/10 as
+// submitted — X in the first two bullets collapses the impression;
+// catching this error is exactly the job of a data analyst).
+//  (1) DRAFT: the injectCandidatePlaceholders one, X yellow
+//      highlighted, for the candidate to fill.
+//  (2) CLEAN SEND version: not even one visible X/bracket placeholder.
+//      The dollar clause dropped, ERP only "ERP" (client
+//      ERP context in the prep doc), every sentence complete.
+// Clean is the default PDF for sending/testing.
 export function renderCleanResume(resume) {
   const out = JSON.parse(JSON.stringify(resume))
   const clean = (v) => {

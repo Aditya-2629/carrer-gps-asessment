@@ -359,8 +359,8 @@ function computeRecruiterSignals({
 }
 
 
-// Team1 wire-up (24 Dec 2026): planner opts candidate data se derive —
-// bare call par jdLabels/originalBullets/summary wale rules fire nahi hote the.
+// Team1 wire-up (24 Dec 2026): derive planner opts from candidate data —
+// on a bare call, the jdLabels/originalBullets/summary rules did not fire.
 function buildPlannerOpts({ canonicalResume = {}, jdLabels = [], summary = '', skills = [], education = [], originalBullets = [], verifiedYoe = '', targetRole = '' } = {}) {
   const years = parseFloat(String(verifiedYoe || '').match(/[\d.]+/)?.[0] || '0') || null
   const level = years === null ? 'mid' : years < 2 ? 'entry' : years >= 6 ? 'senior' : 'mid'
@@ -390,10 +390,10 @@ export function buildFullResumeRewritePrompt({
   jdSampleSize = 0,
   workAuthorization = null,
   diagnosisGuidance = null,
-  // Variant flags (27 Dec): summaryVariant='first-person' sirf
-  // mazboot+specific summary par lagega (threshold code mein);
-  // sectionOrderVariant='competencies-first' judge A/B ke liye,
-  // default proof-first hi rahega.
+  // Variant flags (27 Dec): summaryVariant='first-person' applies only
+  // on a strong+specific summary (threshold in code);
+  // sectionOrderVariant='competencies-first' is for judge A/B,
+  // and the default stays proof-first.
   summaryVariant = null,
   sectionOrderVariant = null,
 }) {
@@ -594,8 +594,8 @@ export function buildFullResumeRewritePrompt({
       .filter((b) => b.section === 'experience' && b.company === r.company)
       .map((b) => b.text || '') }))
   // Summary voice dynamic (Aditya 27 Dec 2026): original summary +
-  // bullet bhasha code naapega, faisla brief mein jayega, exact
-  // instruction prompt mein. Writer andaze se awaaz nahi chunege.
+  // code will measure the bullet language, the decision goes in the brief, and the exact
+  // instruction in the prompt. The writer will not choose the voice by guess.
   brief.targetRole = targetRole
   brief.claimedSkills = rawSkills
   brief.summaryVoice = summaryVoiceDecision({
@@ -603,8 +603,8 @@ export function buildFullResumeRewritePrompt({
     variant: summaryVariant })
   brief.sectionOrder = resolveSectionOrderVariant({
     variant: sectionOrderVariant, resume: canonicalResume })
-  // Machine tell original naap: writer ko exact pata ho kahan
-  // template line hai (opener dohraav / lambai ek-jaisi).
+  // Machine tell original measurement: the writer should know exactly where
+  // the template line is (opener repetition / same length).
   brief.machineTellOriginal = measureMachineTell({
     bullets: bulletItems, summary: rawSummary })
   brief.domainYears = computeDomainYears(rolesWithBullets,
@@ -618,7 +618,7 @@ RULES:
 2. Skills where they make sense: prove skillsToProve first, then missing skills, only in a bullet whose actual work fits the skill (brief.suggestedBullets). Substitute a generic phrase with the specific skill; max 1 new skill per bullet; never append a tool list, never force a skill with no natural anchor — leaving it out is correct. A new bullet (isNewAdded) may only prove a skill already in the Skills section, in a real role/project, when it cannot fit an existing bullet.
 3. Metrics are mandatory where code selected them: brief.metricPlan.selected lists the strongest metric-weak bullets and a defensible suggested size for each. Add at most ONE added metric per bullet: that metric (or a same-size scope/frequency/time equivalent) inside each selected rewritten bullet only; do not add metrics to non-selected bullets merely because a number could fit, declare it in addedMetrics, and fill metricBasis, metricVerify, metricInterviewQuestion and metricDefend. Prefer scope/frequency/time over percentages; a suggested result percentage prefers the 8-35% band — never a tiny under-3% result and never round padding (exactly 50% or 100/1000-style sizes), and every percentage names the object it moved; never exceed brief.metricPlan.suggestedResultSlots new percentage results resume-wide and never stack a suggested metric on an already result-quantified bullet. On non-selected unquantified bullets add a suggested metric only where brief.metricFit says a number naturally fits, with the same declaration fields. Where no number fits, write a qualitative outcome. Project/IC bullets never gain enterprise $M, TB-scale, or million-user claims; never invent dollar impact; a before-after baseline on a candidate percent follows the BASELINE RULE below and is declared in suggestedBaseline with baselineBasis. ${BASELINE_WRITER_RULE}
 4. Tense per role (brief.roles): current role present tense, ended roles and projects past tense, every verb including secondary and irregular verbs. Never mix within a role.
-5. Strong, specific writing: bullet structure is result/scope in the first clause, then the tool or named system, then scope/audience — outcome-first, 18-30 words, varied openers, never a duty opener ("Responsible for", "Tasked with", "Worked on", "Helped with" — open with the action verb), no buzzwords ("leveraging", "utilizing", "spearheaded", "robust"), no bracket placeholders, and no repeated tail phrasing across bullets: each bullet carries new proof, never end two bullets with the same clause. Summary is ONE system only (rule 20 final hai, 27 Dec 2026): role/domain, at least two bullet-proven tools and one real result metric from the bullets must all land in the first two sentences, 40-60 words, but sentence ORDER follows the candidate's voice (rule 16) — strongest result first or role/domain first, never the same template opener for every candidate. Name "${targetRole}" at most once, correct years grammar ("1 year", never "1 years")${verifiedYoe ? `, use "${verifiedYoe}" exactly if years are stated` : ''}; no generic filler ("proven stack", "results-driven", "passionate", "dated bullets below") and no suggested metric number in the summary; keep verified headline figures with qualifiers, never claim Expert/Mastery beyond the evidence.${brief.summaryVoice?.voice === 'first-person' ? ' EXCEPTION (27 Dec variant, rule 16 final hai): summary voice first-person hai, isliye summary target role se khulna zaroori nahi — pehla vaakya candidate ki awaaz mein sabse mazboot proven result se khulega, role/domain dusre vaakya tak aa jayega; upar wali "opens with target role" wali baat is case mein lagu nahi.' : ''}
+5. Strong, specific writing: bullet structure is result/scope in the first clause, then the tool or named system, then scope/audience — outcome-first, 18-30 words, varied openers, never a duty opener ("Responsible for", "Tasked with", "Worked on", "Helped with" — open with the action verb), no buzzwords ("leveraging", "utilizing", "spearheaded", "robust"), no bracket placeholders, and no repeated tail phrasing across bullets: each bullet carries new proof, never end two bullets with the same clause. Summary is ONE system only (rule 20 is final, 27 Dec 2026): role/domain, at least two bullet-proven tools and one real result metric from the bullets must all land in the first two sentences, 40-60 words, but sentence ORDER follows the candidate's voice (rule 16) — strongest result first or role/domain first, never the same template opener for every candidate. Name "${targetRole}" at most once, correct years grammar ("1 year", never "1 years")${verifiedYoe ? `, use "${verifiedYoe}" exactly if years are stated` : ''}; no generic filler ("proven stack", "results-driven", "passionate", "dated bullets below") and no suggested metric number in the summary; keep verified headline figures with qualifiers, never claim Expert/Mastery beyond the evidence.${brief.summaryVoice?.voice === 'first-person' ? ' EXCEPTION (27 Dec variant, rule 16 is final): the summary voice is first-person, so the summary does not need to open with the target role — the first sentence will open in the candidate voice with the strongest proven result, and role/domain will come by the second sentence; the "opens with target role" point above does not apply in this case.' : ''}
 6. Preserve everything else verbatim: certifications, achievements, languages, links, education, project names/dates (brief.sectionsToPreserve). categorizedSkills must contain ALL brief.skillManifest.count manifest skills, each name echoed verbatim exactly once under its manifest category (count your entries before answering; set categorizedSkillsCount and skillsChecksum from the manifest), with parenthetical details, even when no bullet proves it yet — claimed skills stay in the skills wall for recruiter/ATS search and their missing proof is a preparation-document verify item, never a reason to drop them; a missing (not candidate-claimed) skill enters categorizedSkills only if it genuinely appears in a bullet. Category names are named domain/tool groups (e.g. Healthcare Domain, Data Platforms & Pipelines, Software Development, HR Operations) — never a dump label like "Additional Skills"/"Other Skills"; proven skills first inside each group, wall count unchanged.
 7. Coverage: return one entry for EVERY bulletId given, using the exact bulletId, plus any isNewAdded suggestions under rule 2 (with section and exact company). Whenever addedMetrics/addedKeywords is non-empty, rewritten contains the full updated text.
 8. Bullet engine brief (brief.bulletEngine): follow each bullet's method — duty bullets stay scope-only with no invented outcome, weave an anchor skill only into its anchor bullet, secondary-note/prep-doc skills never enter main-role bullets, contributed/supported ownership never becomes led.
@@ -654,7 +654,7 @@ Return ONLY valid JSON matching:
 
   const userPrompt = JSON.stringify({
     diagnosisGuidance,
-    // Code-gina date hisaab (26 Dec 2026): LLM gap/years khud na gine.
+    // Code-counted date calculation (26 Dec 2026): the LLM must not count gap/years itself.
     dateFacts: formatDateFactsBlock(computeDateFacts(experienceTimeline)),
     targetRole,
     detectedDomain,
@@ -969,12 +969,12 @@ export async function runFullResumeRewritePass({
           ...(Array.isArray(b.addedMetrics) ? b.addedMetrics.map((m) => normalizeAtsPunctuation(String(m)).trim()).filter(Boolean) : []),
           ...extractAddedMetrics(original, rewritten),
         ])]
-        // JD weave kamzor tha (critic: addedKeywords teamD 0/100):
-        // model ek bhi keyword declare kar de to code extraction band
-        // ho jata tha (ternary), isliye bullet mein asal woven JD
-        // keywords gin-ti mein aate hi nahi the. Metrics ki tarah
-        // union: declared + code-extracted (target JD set se), phir
-        // neeche present/not-in-original filter jhootha daava rokta hai.
+        // The JD weave was weak (critic: addedKeywords teamD 0/100):
+        // if the model declared even one keyword, code extraction stopped
+        // (ternary), so the real woven JD keywords in the bullet
+        // never came into the count. Like metrics, a
+        // union: declared + code-extracted (from the target JD set), then
+        // the present/not-in-original filter below stops a false claim.
         const rawKeywords = [...new Map([
           ...(Array.isArray(b.addedKeywords)
             ? b.addedKeywords.map((k) => normalizeAtsPunctuation(String(k)).trim()).filter(Boolean) : []),
@@ -996,7 +996,7 @@ export async function runFullResumeRewritePass({
       addedKeywords = addedKeywords.filter(
         (k) => !/^\d[\d,.+%$]*\+?$/.test(String(k || '').trim()) && matchesKeywordInText(rwLow, k) && !hasSkillOrSynonym(original, k)
       )
-      // Declared suggested metric kabhi girao mat: no substring presence
+      // Never drop a declared suggested metric: no substring presence
       // filter. Only a metric already in the ORIGINAL is verified, not
       // suggested, so that declaration is dropped.
       addedMetrics = retainDeclaredMetrics(
@@ -1009,10 +1009,10 @@ export async function runFullResumeRewritePass({
         metricInterviewQuestion: String(b.metricInterviewQuestion || '').trim(),
         metricDefend: String(b.metricDefend || '').trim(),
       } : { metricBasis: '', metricVerify: '', metricInterviewQuestion: '', metricDefend: '' }
-      // Suggested baseline (27 Dec 2026 IST 02:52, wapas): writer
-      // declare kare to wahi; bhool jaye to code pair pakad ke
-      // declaration bana deta hai — prep entry kabhi gayab nahi.
-      // Candidate ka apna pair (original mein tha) suggested nahi.
+      // Suggested baseline (27 Dec 2026 IST 02:52, restored): if the writer
+      // declares it, that one; if they forget, code catches the pair and
+      // makes the declaration — the prep entry never disappears.
+      // The candidate's own pair (it was in the original) is not suggested.
       const declaredBaseline = String(b.suggestedBaseline || '').trim()
       const detectedPair = !isNewAdded && extractBaselinePair(rewritten) && !extractBaselinePair(original)
         ? extractBaselinePair(rewritten) : null
@@ -1696,9 +1696,9 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           cleanRewrittenSummary = cleanBrackets(fixParsed.fixedSummary)
           applied += 1
         }
-        // Point 8 (27 Dec 2026): wall fix sirf category/order — skill
-        // set exact wahi na ho to USP-veto rollback, purani wall ship
-        // hogi flag ke saath. Wall kabhi kategi nahi.
+        // Point 8 (27 Dec 2026): a wall fix is only category/order — if the skill
+        // set is not exactly the same, USP-veto rollback, and the old wall ships
+        // with a flag. The wall is never cut.
         if (fixParsed.fixedCategorizedSkills) {
           const wallFix = applySkillsWallFix(
             normalizedCategorizedSkills, fixParsed.fixedCategorizedSkills)
@@ -1708,7 +1708,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
             applied += 1
           } else if (wallFix.rolledBack) {
             identityIssues.push({ type: 'skills_wall_fix_rolled_back',
-              detail: `Wall fix reject: ${wallFix.reason}. Purani wall hi ship hogi.` })
+              detail: `Wall fix rejected: ${wallFix.reason}. The old wall will ship.` })
           }
         }
         for (const rb of Array.isArray(fixParsed.bullets) ? fixParsed.bullets : []) {
@@ -1766,10 +1766,10 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     let checks = runChecks()
     let codeFixRollback = null
     if (checks.errors.length > 0) {
-      // Standing rule (27 Dec 2026): fix se quality gire to purani
-      // achhi haalat rollback + flag. Summary coverage ab error hai
-      // (Point 7), isliye ye fix round summary bhi chhu sakta hai —
-      // rollback bina kamzor summary aur bigad sakti thi.
+      // Standing rule (27 Dec 2026): if quality falls from a fix, roll back to the old
+      // good state + flag. Summary coverage is now an error
+      // (Point 7), so this fix round can also touch the summary —
+      // without rollback, a weak summary could get worse.
       const snap = () => ({
         errors: runChecks().errors.length,
         metrics: bullets.reduce((n, b) => n + (b.addedMetrics || []).length, 0),
@@ -1803,13 +1803,13 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       } else codeFixRollback = { rolledBack: false, worsened: [] }
     }
     // Bullet critic shift (Aditya 27 Dec 2026 IST 03:22, audit Point 3):
-    // critic ab code transforms ke BAAD chalta hai — jo bullet candidate
-    // ko jata hai wahi judge hota hai, code-jode metric/weave clause
-    // pehli baar LLM ki nazar se guzarte hain. Call count wahi (critic 1,
-    // fix sirf issue par), kharcha extra 0. Fix ke baad transforms +
-    // gate dobara (re-check lazmi). Standing rule 03:23: fix se quality
-    // gire (gate error badhe / USP metric-wall-keyword ghate) to purani
-    // achhi haalat par rollback + admin flag, girti quality ship nahi.
+    // the critic now runs AFTER code transforms — the bullet that goes to the candidate
+    // is the one judged, and code-added metric/weave clauses
+    // pass before the LLM's eyes for the first time. Same call count (critic 1,
+    // fix only on an issue), extra cost 0. After the fix, transforms +
+    // gate again (re-check is mandatory). Standing rule 03:23: if quality falls from a fix
+    // (gate errors rise / USP metric-wall-keyword falls), roll back to the old
+    // good state + admin flag; falling quality does not ship.
     let redistribution = { bullets, overflow: [], totalPreserved: 0 }
     let redistributedMetrics = []
     let jdWeaveFallback = { bullets, woven: [], skipped: [] }
@@ -1834,10 +1834,10 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       redistributedMetrics = redistribution.overflow
         .filter((o) => /\d/.test(String(o.metric || '')))
       // JD weave code fallback (USP up, RERATE2 wovenAfter 0%): writer
-      // missing JD skill weave na kare to code sirf weave-plan ke
-      // anchored (sense>=2, domain-gate pass) generic labels weave
-      // karta hai, suggested-unverified + prep disclosure ke saath.
-      // Named tool bina bullet-mechanism ke kabhi invent nahi hota.
+      // if it does not weave a missing JD skill, code weaves only the weave-plan's
+      // anchored (sense>=2, domain-gate pass) generic labels,
+      // with suggested-unverified + prep disclosure.
+      // A named tool is never invented without a bullet mechanism.
       jdWeaveFallback = applyJdWeaveFallback(bullets, bulletEnginePlan.weavePlan)
       bullets = applyFinalGuards(jdWeaveFallback.bullets)
       // Claim calibration (overnight Unit A): undeclared skill weave
@@ -1967,8 +1967,8 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     })
     applyCodeTransforms()
     checks = runChecks()
-    // Point 8: critic ko asal shipped wall mile (piggyback packet +
-    // wall-loss naap) — pehle categorizedSkills bheja hi nahi jata tha.
+    // Point 8: the critic gets the real shipped wall (piggyback packet +
+    // wall-loss measurement) — before, categorizedSkills was not sent at all.
     brief.categorizedSkills = normalizedCategorizedSkills
     const critic = await runRewriteCritic({
       llmGenerate: generate,
@@ -2004,8 +2004,8 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         worsened.push(`skills wall ${before.wall}->${after.wall}`)
       if (after.keywords < before.keywords)
         worsened.push(`JD keywords ${before.keywords}->${after.keywords}`)
-      // Planner metric wapas jod sakta hai par gut hua bullet
-      // (pointer/depth gayab) quality girna hai — rollback.
+      // The planner can add a metric back, but a gutted bullet
+      // (pointer/depth missing) is falling quality — rollback.
       if (after.words < before.words * 0.8)
         worsened.push(`bullet depth words ${before.words}->${after.words}`)
       const wordCount = (t) => String(t || '').split(/\s+/).filter(Boolean).length
@@ -2061,11 +2061,11 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         .map(({ b }) => b)
     }
     // Final addedKeywords reconciliation: planner/critic/tense guards
-    // bullet text badal sakte hain — addedKeywords final text se dobara
-    // gin-te hain (declared ∪ JD-target extraction, present-in-final aur
-    // not-in-original filter ke saath). Stale declaration jo final text
-    // mein nahi hai girta hai; asal woven JD keyword jo declare nahi
-    // hua tha judta hai. JD coverage gin-ti asal text ki hai, daave ki nahi.
+    // can change bullet text — addedKeywords are counted again from the final text
+    // (declared ∪ JD-target extraction, with present-in-final and
+    // not-in-original filters). A stale declaration that is not in the final text
+    // drops; a real woven JD keyword that was not declared
+    // is added. The JD coverage count is of the real text, not of the claim.
     for (const b of bullets) {
       const finalText = String(b.rewritten || '')
       const unchanged = !b.isNewAdded && b.original &&
@@ -2112,11 +2112,11 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     }
     // QualityLanes live wire (Aditya 27 Dec 2026 IST 03:20, audit
     // Point 2): gate + summary best-of-2 + reader critic FINAL shipped
-    // text par, saare code transform ke baad. Prep prose band hai —
-    // prep Point 1 lane ka hai, takraav nahi. Writer-retry yahan nahi
-    // (fix round pehle ho chuke; call bounded: summary 1 + reader 1,
-    // summary-critic-fix/critic-tense sirf fail par). Lane fail ho to
-    // rewrite nahi rukta, admin flag lagta hai — silent kabhi nahi.
+    // text, after all code transforms. Prep prose is off —
+    // prep is the Point 1 lane, no clash. No writer-retry here
+    // (fix rounds already done; calls bounded: summary 1 + reader 1,
+    // summary-critic-fix/critic-tense only on fail). If the lane fails,
+    // the rewrite does not stop; an admin flag is set — never silent.
     let qualityLanes = null
     try {
       const structured = structuredResumeFromFinalBullets({
@@ -2132,8 +2132,8 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         includePrepProse: false, maxWriterCalls: 0,
         keywords: allTargetKeywords || [],
       })
-      // Fallback (standing rule 03:23): gate fails badhe to poora
-      // lane rollback — purane bullets/summary/wall hi ship honge.
+      // Fallback (standing rule 03:23): if gate fails increase, the whole
+      // lane rolls back — the old bullets/summary/wall will ship.
       const coverageOf = (summary) => measureSummaryCoverage({
         summary, bullets,
         skills: Object.values(normalizedCategorizedSkills || {}).flat(),
@@ -2157,15 +2157,15 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         if (lost.length) { keywordReverts++; return bullets[i] }
         return b
       })
-      // Code-summary fallback tabhi jab asal summary khaali ho —
-      // writer summary guards pass karke aayi hai, lane parse fail
-      // par use code template se badalna quality girana hoga.
+      // Code-summary fallback only when the real summary is empty —
+      // the writer summary has come through the guards, and replacing it with a code
+      // template on a lane parse fail would lower quality.
       if (!rollback.rollbackAll && !rollback.keepOriginalSummary
           && lane.resume.summary && (lane.summary.chosen !== 'code-summary'
           || !cleanRewrittenSummary.trim()))
         cleanRewrittenSummary = lane.resume.summary
-      // Wall kabhi trim nahi: structured wall tabhi lo jab har asal
-      // skill maujood ho, warna purani wall hi ship hogi.
+      // Never trim the wall: take the structured wall only when every real
+      // skill is present, otherwise the old wall ships.
       const laneWall = Object.fromEntries((lane.resume.skillsLines || [])
         .map((l) => [l.category, l.names]))
       const laneSkillSet = new Set(Object.values(laneWall).flat()
@@ -2189,11 +2189,11 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
             (v) => v.key === lane.summary.chosen)?.coveragePct ?? null },
         callCounts: lane.callCounts, totalCalls: lane.totalCalls,
         estLaneCostPaise: lane.estLaneCostPaise,
-        estCostLabel: 'ESTIMATE Crusoe rate, live bill nahi',
+        estCostLabel: 'ESTIMATE Crusoe rate, not a live bill',
         bulletTextChanged: mapped.changed, rollback,
       }
-      // Final text badla hai to code checks + deterministic critic
-      // dobara, warna qualityGate purane text ka hoga.
+      // If the final text changed, code checks + deterministic critic
+      // again, otherwise qualityGate would be for the old text.
       checks = runChecks()
       Object.assign(finalDeterministicCritic, runDeterministicResumeCritic({
         bullets, summary: cleanRewrittenSummary, originalSummary: origSummaryText,
@@ -2212,45 +2212,45 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     })
     if (qualityLanes?.degraded) adminFlags.push({ bulletId: null,
       kind: 'quality_lanes_degraded',
-      action: `Quality lanes (gate/summary/reader) fail hue: ${qualityLanes.error}. Resume bina us check ke ja raha hai, admin haath se dekhe.` })
+      action: `Quality lanes (gate/summary/reader) failed: ${qualityLanes.error}. The resume is going without that check; admin, please check by hand.` })
     if (qualityLanes && qualityLanes.gatePass === false) adminFlags.push({
       bulletId: null, kind: 'quality_gate_blocked',
-      action: `Final gate fail: ${(qualityLanes.blockReasons || []).join('; ') || 'checklist fail'}. Send se pehle theek karo, USP (wall/metrics/JD coverage) kaat kar pass mat karo.` })
+      action: `Final gate fail: ${(qualityLanes.blockReasons || []).join('; ') || 'checklist fail'}. Fix it before sending; do not pass it by cutting the USP (wall/metrics/JD coverage).` })
     if (qualityLanes?.rollback?.rollbackAll) adminFlags.push({
       bulletId: null, kind: 'quality_lanes_rolled_back',
-      action: `Quality lane se quality girti dikhi (${qualityLanes.rollback.reason}); purani haalat par rollback kar diya, admin dekhe.` })
+      action: `Quality looked like it was falling from the quality lane (${qualityLanes.rollback.reason}); rolled back to the old state; admin, please check.` })
     if (qualityLanes?.reader?.flag && qualityLanes.reader.flag !== 'none')
       adminFlags.push({ bulletId: null, kind: 'reader_critic_flag',
-        action: `Reader critic score ${qualityLanes.reader.score}/10 (${qualityLanes.reader.flag}). Flag hai, block nahi — admin padh kar bheje.` })
+        action: `Reader critic score ${qualityLanes.reader.score}/10 (${qualityLanes.reader.flag}). This is a flag, not a block — admin, read it and send.` })
     if (codeFixRollback?.rolledBack) adminFlags.push({ bulletId: null,
       kind: 'code_fix_rolled_back',
-      action: `Code-checks fix se quality girti dikhi (${codeFixRollback.worsened.join('; ')}), purani achhi haalat par rollback kar diya. Gate error haath se dekho, USP kaat kar fix mat karo.` })
+      action: `Quality looked like it was falling from the code-checks fix (${codeFixRollback.worsened.join('; ')}); rolled back to the old good state. Check the gate error by hand; do not fix it by cutting the USP.` })
     if (criticFixRollback?.rolledBack) adminFlags.push({ bulletId: null,
       kind: 'critic_fix_rolled_back',
-      action: `Critic fix se quality girti dikhi (${criticFixRollback.worsened.join('; ')}), purani achhi haalat par rollback kar diya. Critic ke ${criticFixRollback.criticIssues} issue haath se dekho, USP kaat kar fix mat karo.` })
+      action: `Quality looked like it was falling from the critic fix (${criticFixRollback.worsened.join('; ')}); rolled back to the old good state. Check the critic's ${criticFixRollback.criticIssues} issues by hand; do not fix them by cutting the USP.` })
     for (const w of jdWeaveFallback.woven) {
       adminFlags.push({ bulletId: w.bulletId, kind: 'jd_weave_code_fallback',
         action: w.disclosure })
     }
     for (const v of claimCalibration.prepVerifySkills) {
       adminFlags.push({ bulletId: v.bulletId, kind: 'undeclared_skill_wall_only',
-        action: `"${v.skill}" rewritten bullet mein bina declaration ke tha; bullet se hata kar ${v.lane === 'invented_prep_verify_only' ? 'prep/admin verify' : 'skills wall (wall-only) + prep verify'} mein rakha hai. Candidate se confirm karo ki ye skill sach mein hai aur kis kaam mein use hua; bina proof bullet mein wapas mat dalo.` })
+        action: `"${v.skill}" was in a rewritten bullet without a declaration; it was removed from the bullet and kept in ${v.lane === 'invented_prep_verify_only' ? 'prep/admin verify' : 'skills wall (wall-only) + prep verify'}. Confirm with the candidate that this skill is real and in what work it was used; do not put it back in a bullet without proof.` })
     }
     for (const c of claimCalibration.changes) {
       for (const ch of c.changes.filter((x) => x.type === 'ownership_calibrated')) {
         adminFlags.push({ bulletId: c.bulletId, kind: 'ownership_calibrated',
-          action: `Ownership verb "${ch.from}" se "${ch.to}" par calibrate kiya — original bullet mein led/owned ka saboot nahi tha. Candidate confirm kare ki usne lead kiya tha tabhi verb wapas badhao.` })
+          action: `Ownership verb calibrated from "${ch.from}" to "${ch.to}" — there was no proof of led/owned in the original bullet. Only raise the verb back if the candidate confirms they led it.` })
       }
     }
     for (const c of claimCalibration.changes) {
       for (const ch of c.changes.filter((x) => x.type === 'delivery_verb_upgraded')) {
         adminFlags.push({ bulletId: c.bulletId, kind: 'delivery_verb_upgraded',
-          action: `Weak verb "${ch.from}" ko delivery verb "${ch.to}" kiya — object candidate ka apna deliverable hai, led/owned claim nahi badha. Candidate confirm kare ki reporting/deliverable usi ka tha.` })
+          action: `Weak verb "${ch.from}" was made the delivery verb "${ch.to}" — the object is the candidate's own deliverable, and the led/owned claim did not increase. The candidate should confirm the reporting/deliverable was theirs.` })
       }
     }
     for (const u of claimCalibration.unresolved) {
       adminFlags.push({ bulletId: u.bulletId, kind: 'undeclared_skill_unresolved',
-        action: `"${u.skill}" bullet se surakshit tareeke se nahi hataya ja saka (${u.reason}); guard error admin review mein rahega, send se pehle haath se theek karo.` })
+        action: `"${u.skill}" could not be removed from the bullet safely (${u.reason}); the guard error will stay in admin review; fix it by hand before sending.` })
     }
     if (!skillsWriterAudit.completeBeforeGuard) {
       skillsWriterAudit.guardRescued = true
@@ -2311,8 +2311,8 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       guardReviews: bulletEngine.guards.reviews,
       degraded: false, // model fallback = non-routine admin flag (review)
     })
-    // Fallback visibility: primary GPT-OSS 120B fail ho to dusra OpenRouter model
-    // chalegi (must), lekin admin ko dikhega kaunsa model asal mein chala.
+    // Fallback visibility: if primary GPT-OSS 120B fails, another OpenRouter model
+    // will run (must), but the admin will see which model actually ran.
     const modelFallback = {
       fallbackTriggered: Boolean(res?.fallbackTriggered || critic.fallbackTriggered),
       requestedModel: res?.requestedModel || model,
@@ -2324,7 +2324,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     }
     if (modelFallback.fallbackTriggered) {
       adminFlags.push({ bulletId: null, kind: 'model_fallback_used',
-        action: `Primary model fail hua; fallback model ${modelFallback.actualModel} (${modelFallback.provider}) ne rewrite kiya. Output admin review mein dekho.` })
+        action: `The primary model failed; fallback model ${modelFallback.actualModel} (${modelFallback.provider}) did the rewrite. Check the output in admin review.` })
     }
     const qualityGate = {
       codeChecks: { passed: checks.passed, errors: checks.errors, reviews: checks.reviews },
@@ -2387,9 +2387,9 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         || (qualityLanes?.reader?.flag && qualityLanes.reader.flag !== 'none'),
     }
     console.log(`[FullResumeRewrite] qualityGate codeErrors=${checks.errors.length} reviews=${checks.reviews.length} critic=${finalCriticStatus} (llm=${critic.status})${critic.degraded ? ` (${critic.reason})` : ''} adminFlags=${adminFlags.length} triage=${adminTriage.priority}/${adminTriage.score}`)
-    // RERATE2 headline empty 100/100: canonical headline aksar hota hi
-    // nahi. Alekya rule: headline = target title + bullet-PROVEN tools
-    // only (claimed-but-unproven wall skill headline mein nahi).
+    // RERATE2 headline empty 100/100: a canonical headline often does not exist
+    // at all. Alekya rule: headline = target title + bullet-PROVEN tools
+    // only (a claimed-but-unproven wall skill is not in the headline).
     const bulletCorpus = bullets.map((b) => b.rewritten || '').join('\n')
     const provenTools = rawSkillsList
       .filter((sk) => hasSkillOrSynonym(bulletCorpus, sk))
@@ -2430,17 +2430,17 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       skillManifest: { count: skillManifest.count, checksum: skillManifest.checksum, aliases: skillManifest.aliases },
       metricPlanner: { added: metricPlannerResult.added, prepVerify: metricPlannerResult.prepVerify, preservedResultPercentCount: metricPlannerResult.preservedResultPercentCount, resultPercentCap: metricPlannerResult.resultPercentCap },
       redistributedMetrics,
-      // Single metric source: har suggested metric ka EK prep entry,
-      // basis ho ya na ho. Pehle `&& b.metricBasis` filter basis-less
-      // metric ko prep se gira deta tha aur ek entry mein kai metrics
-      // band the — prep count == suggested count kabhi pakka nahi tha
-      // (critic rerate 75/100 + 72/100). Basis missing = flag, drop nahi.
-      prepDocEntries: [...bullets.flatMap((b) => (b.addedMetrics || []).filter((m) => /\d/.test(String(m))).map((m) => ({ bulletId: b.bulletId, kind: 'suggested_metric', status: 'default_allowed_disclosed', metric: m, metrics: [m], metricBasis: (b.metricBasis || '').toLowerCase().includes(String(m).toLowerCase().slice(0, 24)) ? b.metricBasis : `Suggested metric "${m}" for this bullet; verify against actuals and swap in your real number if better.`, basisMissing: !String(b.metricBasis || '').trim(), metricVerify: (b.metricVerify || '').toLowerCase().includes(String(m).toLowerCase().slice(0, 24)) ? b.metricVerify : `Verify, adjust or remove "${m}" before sending.`, metricInterviewQuestion: b.metricInterviewQuestion || `How did you measure "${m}"?`, metricDefend: (b.metricDefend || '').toLowerCase().includes(String(m).toLowerCase().slice(0, 24)) ? b.metricDefend : `Explain the scope, period and source behind "${m}".`, question: b.metricVerify || `Confirm karein: "${m}" asal scope se match karta hai ya nahi?` }))),
-        // suggested_baseline prep entry (Aditya, 27 Dec 2026 IST 02:52, wapas): har added baseline ki ek entry, please-check/swap/defend ke saath.
+      // Single metric source: ONE prep entry for every suggested metric,
+      // whether there is a basis or not. Before, the `&& b.metricBasis` filter dropped
+      // a basis-less metric from prep and several metrics were packed
+      // in one entry — prep count == suggested count was never certain
+      // (critic rerate 75/100 + 72/100). Basis missing = flag, not drop.
+      prepDocEntries: [...bullets.flatMap((b) => (b.addedMetrics || []).filter((m) => /\d/.test(String(m))).map((m) => ({ bulletId: b.bulletId, kind: 'suggested_metric', status: 'default_allowed_disclosed', metric: m, metrics: [m], metricBasis: (b.metricBasis || '').toLowerCase().includes(String(m).toLowerCase().slice(0, 24)) ? b.metricBasis : `Suggested metric "${m}" for this bullet; verify against actuals and swap in your real number if better.`, basisMissing: !String(b.metricBasis || '').trim(), metricVerify: (b.metricVerify || '').toLowerCase().includes(String(m).toLowerCase().slice(0, 24)) ? b.metricVerify : `Verify, adjust or remove "${m}" before sending.`, metricInterviewQuestion: b.metricInterviewQuestion || `How did you measure "${m}"?`, metricDefend: (b.metricDefend || '').toLowerCase().includes(String(m).toLowerCase().slice(0, 24)) ? b.metricDefend : `Explain the scope, period and source behind "${m}".`, question: b.metricVerify || `Please confirm: does "${m}" match the real scope or not?` }))),
+        // suggested_baseline prep entry (Aditya, 27 Dec 2026 IST 02:52, restored): one entry for every added baseline, with please-check/swap/defend.
         ...bullets.map((b) => buildBaselinePrepEntry({ bulletId: b.bulletId, originalBullet: b.original, rewrittenBullet: b.rewritten, baseline: b.suggestedBaseline, basis: b.baselineBasis })).filter(Boolean),
         ...bullets.flatMap((b) => (b.suggestedFindings || []).map((f) => ({ bulletId: b.bulletId, kind: 'suggested_finding', status: 'default_allowed_disclosed', metric: f.finding, finding: f.finding, metrics: [], metricBasis: f.metricBasis || '', basisMissing: !String(f.metricBasis || '').trim(), metricVerify: f.metricVerify || '', metricInterviewQuestion: f.metricInterviewQuestion || '', metricDefend: f.metricDefend || '', question: f.metricVerify || '' }))),
         ...redistributedMetrics.map((o) => ({ bulletId: o.fromBulletId, kind: 'suggested_metric_redistributed_scope_slot', status: 'default_allowed_disclosed', metric: o.metric, metrics: [o.metric], metricBasis: o.metricBasis || '', basisMissing: !String(o.metricBasis || '').trim(), metricVerify: o.metricVerify || '', metricInterviewQuestion: o.metricInterviewQuestion || '', metricDefend: o.metricDefend || '', question: o.metricVerify || '' })),
-        ...claimCalibration.prepVerifySkills.map((v) => ({ bulletId: v.bulletId, kind: 'skill_verify_wall_only', status: 'wall_only_prep_verify', skill: v.skill, metric: null, metrics: [], metricBasis: `"${v.skill}" bullet proof ke bina claim hua tha; bullet se hata kar ${v.lane === 'invented_prep_verify_only' ? 'prep verify' : 'skills wall (wall-only) + prep verify'} mein hai.`, metricVerify: `Verify "${v.skill}": candidate ne ye skill asal mein kahan use kiya? Ek dated kaam ka example mile tabhi bullet mein proof ke saath wapas aaye.`, metricInterviewQuestion: `Where did you use ${v.skill}, and what did you build or change with it?`, metricDefend: `Name the role/project, the task and the result for ${v.skill}; if there is no real example, keep it wall-only or drop the claim.`, question: `Confirm karein: "${v.skill}" ka asal istemal kahan hua tha?` }))],
+        ...claimCalibration.prepVerifySkills.map((v) => ({ bulletId: v.bulletId, kind: 'skill_verify_wall_only', status: 'wall_only_prep_verify', skill: v.skill, metric: null, metrics: [], metricBasis: `"${v.skill}" was claimed without bullet proof; it was removed from the bullet and is in ${v.lane === 'invented_prep_verify_only' ? 'prep verify' : 'skills wall (wall-only) + prep verify'}.`, metricVerify: `Verify "${v.skill}": where did the candidate actually use this skill? It comes back into a bullet with proof only if one dated work example is found.`, metricInterviewQuestion: `Where did you use ${v.skill}, and what did you build or change with it?`, metricDefend: `Name the role/project, the task and the result for ${v.skill}; if there is no real example, keep it wall-only or drop the claim.`, question: `Please confirm: where was "${v.skill}" actually used?` }))],
       qualityGate,
       adminFlags,
     }

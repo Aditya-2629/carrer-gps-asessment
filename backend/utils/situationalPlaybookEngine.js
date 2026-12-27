@@ -856,8 +856,8 @@ function matchCandidateSituations({
     const numMatch = str.match(/(\d+)/);
     return numMatch ? Number(numMatch[1]) : 0;
   };
-  // {selected, note} object seedha String() karne se "[object object]"
-  // banta tha aur custom note par situation match kabhi hota hi nahi tha.
+  // Putting a {selected, note} object straight through String() made "[object object]"
+  // and a situation match on the custom note never happened at all.
   const joinField = (val) => {
     const one = (v) => (v && typeof v === 'object'
       ? [v.selected, v.note, v.comment, v.value].filter((x) => typeof x === 'string').join(' ')

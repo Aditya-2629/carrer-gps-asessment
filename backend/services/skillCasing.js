@@ -84,7 +84,7 @@ export const SKILL_ACRONYM_MAP = {
   s3: 'S3',
   // Live-bucket critic acronyms (Html5/Css3/Jwt/Rbac/Wcag/Jaws/Nvda/Tdd/
   // Sdlc/Json/Rtm/Hedis/Fhir/Edi/Icd-10/Cpt/Hcpcs/Drg/Phi/Sas/Pmpm
-  // mangling band karo).
+  // stop the mangling).
   html5: 'HTML5',
   css3: 'CSS3',
   jwt: 'JWT',
@@ -175,9 +175,9 @@ export function formatSkillTitleCase(skillStr = '') {
     }
     if (word.length >= 2 && word === word.toUpperCase()) return word
     if (/[A-Z]/.test(word.slice(1))) return word // already mixed-case brand (Power, PySpark handled, DataFrame)
-    // Minor word sirf space ke baad chhota rehta hai; slash/hyphen
-    // ke baad nahi — "As-Is/To-Be" mein To capital hai, warna
-    // "As-Is/to-Be" banta tha (Sahil baseline-ignore 7.5/10).
+    // A minor word stays small only after a space; not after a slash/hyphen
+    // — in "As-Is/To-Be" the To is capital, otherwise
+    // "As-Is/to-Be" was made (Sahil baseline-ignore 7.5/10).
     if (offset > 0 && input[offset - 1] === ' ' && MINOR_WORDS.has(low)) return low
     return low.charAt(0).toUpperCase() + low.slice(1)
   })

@@ -420,10 +420,10 @@ function normalizePrepDocPayload(parsed = {}, context = {}) {
   const lowCount = claims.filter((c) => c.riskLevel === 'LOW').length
 
   const llmAdded = Array.isArray(parsed?.addedInRewrite) ? parsed.addedInRewrite : []
-  // DEFEND gate (27 Dec 2026 IST): metric/baseline entry par
-  // 12-wala slice cap nahi — cap metric ko prep se gira deta
-  // tha. LLM jo gira de, gate repair baad mein jod deta hai;
-  // yahan sirf shape saaf hota hai, chaar slot barkarar.
+  // DEFEND gate (27 Dec 2026 IST): no 12 slice cap on metric/baseline entries
+  // — the cap was dropping metrics from prep.
+  // Whatever the LLM drops, gate repair adds back later;
+  // here only the shape is cleaned, and the four slots stay.
   const addedInRewrite = (llmAdded.length > 0 ? llmAdded : addedInRewriteSeed)
     .map((item) => ({
       item: String(item?.item || item?.metric || '').trim(),
@@ -499,7 +499,7 @@ function normalizePrepDocPayload(parsed = {}, context = {}) {
 }
 
 // DEFEND gate expected list: writer bullets + prepDocEntries +
-// redistributed — har suggested metric/baseline ek entry.
+// redistributed — one entry for every suggested metric/baseline.
 function expectedDefendItemsOf(userDoc) {
   const fullRewrite = userDoc?.aiReport?.fullResumeRewrite || null
   const bullets = Array.isArray(fullRewrite?.bullets) && fullRewrite.bullets.length > 0
@@ -517,9 +517,9 @@ export async function generateInterviewPrepDoc(userDoc, { force = false } = {}) 
 
   const resumeHash = computePrepDocResumeHash(userDoc)
   if (!force && userDoc.interviewPrepDoc && userDoc.interviewPrepDocMeta?.resumeHash === resumeHash) {
-    // Purana cached doc DEFEND gate se pehle ka ho sakta hai:
-    // bina LLM call deterministic repair, phir gate. Fail ho to
-    // cached doc ship nahi hoga (throw, admin ko dikhega).
+    // An old cached doc can be from before the DEFEND gate:
+    // deterministic repair without an LLM call, then the gate. On fail, the
+    // cached doc will not ship (throw; the admin will see it).
     const { prepDoc, gateAfter } = applyPrepDefendGateToPrepDoc(
       userDoc.interviewPrepDoc, expectedDefendItemsOf(userDoc))
     if (!gateAfter.ship) {
@@ -573,8 +573,8 @@ export async function generateInterviewPrepDoc(userDoc, { force = false } = {}) 
       bullet: b.rewritten || b.rewrittenText || '',
     }))
 
-  // Seed: keyword cap 6 theek hai, metric/baseline par cap
-  // nahi — har expected item ki poori DEFEND entry seed mein.
+  // Seed: a keyword cap of 6 is fine, but no cap on metric/baseline
+  // — the full DEFEND entry for every expected item in the seed.
   const addedInRewriteSeed = [
     ...expectedDefendItems.map((item) => buildDefendEntry(item)),
     ...addedKeywords.slice(0, 6).map((kw) => ({
@@ -742,9 +742,9 @@ STRICT RULES:
     verifiedResources,
     addedInRewriteSeed,
   })
-  // DEFEND gate: LLM ne metric giraya ya slot khaali chhoda to
-  // deterministic repair (0-paid), phir dobara gate. Fail =
-  // bina defence metric ship nahi, throw admin ko dikhega.
+  // DEFEND gate: if the LLM dropped a metric or left a slot empty,
+  // deterministic repair (0-paid), then the gate again. Fail =
+  // a metric without defence does not ship; throw, and the admin will see it.
   const { prepDoc, gateBefore, gateAfter } = applyPrepDefendGateToPrepDoc(
     normalized, expectedDefendItems)
   if (!gateAfter.ship) {

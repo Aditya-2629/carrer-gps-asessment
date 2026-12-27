@@ -1,16 +1,16 @@
 /**
- * gzipJson — bina nayi dependency ke JSON responses gzip karo.
+ * gzipJson — gzip JSON responses without a new dependency.
  *
- * Kyun (27 Dec 2026 admin-slow profile): server par compression tha hi
- * nahi. Admin leads payload ~1.27 MB uncompressed ja raha tha; gzip
- * par wahi ~113 KB (11x chhota). Ye middleware sirf res.json ko
- * lapet-ta hai — SSE streams, CSV aur PDF (res.send) bilkul untouched.
+ * Why (27 Dec 2026 admin-slow profile): there was no compression on the server
+ * at all. The admin leads payload was going ~1.27 MB uncompressed; on gzip
+ * the same is ~113 KB (11x smaller). This middleware wraps only res.json
+ * — SSE streams, CSV and PDF (res.send) are completely untouched.
  *
  * Safety:
- * - Client ne Accept-Encoding: gzip nahi bheja -> purana behaviour.
- * - 1 KB se chhota body -> gzip ka fayda nahi, skip.
- * - Headers pehle se bheje gaye -> skip.
- * - Gzip fail ho jaye -> original JSON bhej do, request kabhi na gire.
+ * - The client did not send Accept-Encoding: gzip -> the old behaviour.
+ * - A body smaller than 1 KB -> no benefit from gzip, skip.
+ * - Headers already sent -> skip.
+ * - If gzip fails -> send the original JSON; the request must never fall.
  * - Rollback: GZIP_JSON=off env -> middleware no-op.
  */
 import zlib from 'node:zlib'

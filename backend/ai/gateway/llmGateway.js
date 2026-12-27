@@ -3,10 +3,10 @@
  * Serves as the single point of entry for all LLM calls.
  * Ensures the Resume Agent is decoupled from specific providers and models.
  * Production fallback MUST stay ON, but only inside OpenRouter
- * (Aditya, 22 Dec 2026): GPT-OSS 120B fail ho to dusra OpenRouter model,
- * direct Groq/Gemini calls production mein NAHI — wo lanes sirf testing
- * time ke liye the. Direct lanes sirf LLM_DIRECT_PROVIDER_TESTING=1 par
- * (default OFF). Benchmark mode mein fallback strictly disabled hai.
+ * (Aditya, 22 Dec 2026): if GPT-OSS 120B fails, another OpenRouter model;
+ * direct Groq/Gemini calls are NOT in production — those lanes were only for testing
+ * time. Direct lanes only on LLM_DIRECT_PROVIDER_TESTING=1
+ * (default OFF). In benchmark mode the fallback is strictly disabled.
  */
 
 import { aiConfig } from '../config/aiConfig.js'
@@ -24,8 +24,8 @@ import { recordError } from '../../services/errorTracking.js'
 import { jsonrepair } from 'jsonrepair'
 
 // Production fallback chain: OpenRouter ONLY (Aditya, 22 Dec 2026).
-// Fallback models bhi OpenRouter ke andar se aayenge (quality+costing
-// dekh ke). Direct Groq/Gemini lanes testing-only hain, default OFF.
+// Fallback models also come from inside OpenRouter (looking at quality+costing).
+// Direct Groq/Gemini lanes are testing-only, default OFF.
 export const PRODUCTION_FALLBACK_CHAIN = [
   'openrouter',
 ]
@@ -35,8 +35,8 @@ export function isDirectProviderTestingEnabled() {
   return v === '1' || v === 'true' || v === 'yes'
 }
 
-// OpenRouter model ids are vendor/model (slash wale). Bare ids
-// (gemini-*, llama-*) direct-provider lanes hain — production mein band.
+// OpenRouter model ids are vendor/model (with a slash). Bare ids
+// (gemini-*, llama-*) are direct-provider lanes — off in production.
 export function isOpenRouterModelId(modelId) {
   return typeof modelId === 'string' && modelId.includes('/')
 }
@@ -157,15 +157,15 @@ export const PROVIDER_MODEL_FALLBACKS = {
     'meta-llama/llama-3.3-70b-instruct',
     'deepseek/deepseek-v3.2',
   ],
-  // Testing-only (LLM_DIRECT_PROVIDER_TESTING=1); production chain mein nahi.
+  // Testing-only (LLM_DIRECT_PROVIDER_TESTING=1); not in the production chain.
   groq: [
     'openai/gpt-oss-120b',
   ],
 }
 
-// Health check ke liye aakhri asal LLM call ka halka status (25 Dec).
-// Paid call karke health check nahi hota — jo call waise bhi hui, usi
-// ka result yaad rehta hai. Benchmark calls ismein nahi aati.
+// A light status of the last real LLM call for the health check (25 Dec).
+// The health check is not done by making a paid call — the result of the call
+// that happened anyway is remembered. Benchmark calls do not come into this.
 let lastLlmCall = null
 export function getLastLlmCallStatus() {
   return lastLlmCall ? { ...lastLlmCall } : null
@@ -177,8 +177,8 @@ export class LLMGateway {
     this.config = config
     this.providers = {
       openrouter: new OpenRouterProvider(config.openRouter),
-      // Direct Groq lane testing-only hai (default OFF) — production
-      // mein instance hi nahi banta, call ja hi nahi sakti.
+      // The direct Groq lane is testing-only (default OFF) — in production
+      // the instance is not even made, so a call cannot go at all.
       groq: isDirectProviderTestingEnabled() ? new GroqProvider(config.groq) : null,
     }
   }
@@ -199,11 +199,11 @@ export class LLMGateway {
    * @returns {Promise<{ text: string, actualModel: string, latencyMs: number, requestId: string, tokens: object }>}
    */
   async generate(params = {}) {
-    // Today-date injection (26 Dec 2026, Aditya): har LLM prompt ko aaj
-    // ki asal date (IST) milti hai taaki model training wali purani date
-    // assume karke gap/years/current-role mein confuse na ho. Caller
-    // params.roles ya params.dateFacts de to code-gina gap/years block
-    // bhi jaata hai — LLM date math khud nahi karega.
+    // Today-date injection (26 Dec 2026, Aditya): every LLM prompt gets today's
+    // real date (IST) so the model does not assume an old training date
+    // and get confused on gap/years/current-role. If the caller
+    // gives params.roles or params.dateFacts, the code-counted gap/years block
+    // also goes — the LLM will not do date maths itself.
     if (Array.isArray(params.messages) && params.messages.length) {
       const injected = injectTodayIntoMessages(params.messages, {
         roles: params.roles || null,
@@ -230,11 +230,11 @@ export class LLMGateway {
           statusCode: err?.statusCode || null,
         }
       }
-      // Error tracking (25 Dec): fallback chain ke baad bhi fail = asal
-      // fail, admin Errors page par grouped dikhega. Benchmark/test
-      // calls record nahi hoti (noise). Prompt/candidate text kabhi
-      // meta mein nahi — sirf purpose/model/status. recordError kabhi
-      // throw nahi karta, asal error hamesha caller ko hi jayega.
+      // Error tracking (25 Dec): a fail even after the fallback chain = a real
+      // fail; it will show grouped on the admin Errors page. Benchmark/test
+      // calls are not recorded (noise). Prompt/candidate text never
+      // in meta — only purpose/model/status. recordError never
+      // throws; the real error always goes to the caller.
       if (!params.isBenchmark) {
         void recordError({
           step: 'llm',
@@ -313,8 +313,8 @@ export class LLMGateway {
 
     const directTesting = isDirectProviderTestingEnabled()
     if (!directTesting && typeof requestedModelId === 'string' && requestedModelId.startsWith('gemini-')) {
-      // Direct Gemini id ko OpenRouter wale google/ id par le jao —
-      // call OpenRouter par hi jayegi, direct Gemini par nahi.
+      // Take a direct Gemini id to the OpenRouter google/ id —
+      // the call will go on OpenRouter, not on direct Gemini.
       requestedModelId = `google/${requestedModelId}`
     }
     if (
@@ -351,7 +351,7 @@ export class LLMGateway {
     // Determine execution plan. Purpose-aware: when no explicit model is
     // requested, every registered model serving this purpose joins the chain
     // (registry order) before the production fallback chain — fallback
-    // OpenRouter models ke andar hi rehta hai (direct lanes testing-only).
+    // stays inside OpenRouter models (direct lanes testing-only).
     let modelsToTry = [requestedModelId]
     if (allowFallback) {
       if (purpose === 'bullet_batch_weave') {
@@ -392,17 +392,17 @@ export class LLMGateway {
       }
     }
 
-    // Provider rule (Aditya, 22 Dec 2026): fallback MUST hai, lekin
-    // OpenRouter ke andar hi. Direct Groq/Gemini lanes production path
-    // se bahar hain (testing flag default OFF). Fallback use logged +
-    // flagged hai (fallbackTrace/degraded/admin flag), silent nahi.
+    // Provider rule (Aditya, 22 Dec 2026): the fallback is a MUST, but
+    // only inside OpenRouter. Direct Groq/Gemini lanes are outside the production path
+    // (testing flag default OFF). Fallback use is logged +
+    // flagged (fallbackTrace/degraded/admin flag), not silent.
     if (!directTesting) {
       modelsToTry = modelsToTry.filter((m) => isOpenRouterModelId(m))
       if (modelsToTry.length === 0) modelsToTry = ['openai/gpt-oss-120b']
     }
     const isResumeCall = /^(?:resume_|full_resume_|bullet_|final_synthesis$)/i.test(String(routingTask || ''))
     const effPreferred = (!directTesting && preferredProvider && preferredProvider !== 'openrouter')
-      ? 'openrouter' // direct-provider preference production mein coerce
+      ? 'openrouter' // direct-provider preference coerced in production
       : (preferredProvider || (isResumeCall ? 'openrouter' : null))
     const effExcluded = excludeProvider || null
 
@@ -718,7 +718,7 @@ export class LLMGateway {
         const isRetryable =
           err.isRetryable ||
           (typeof err.statusCode === 'number' && err.statusCode >= 500 && err.statusCode < 600) ||
-          [408, 413, 429].includes(err.statusCode) /* Team5 S11: payment-error retry/fallback burn nahi */ ||
+          [408, 413, 429].includes(err.statusCode) /* Team5 S11: no payment-error retry/fallback burn */ ||
           (err.statusCode === 404 && i < modelsToTry.length - 1) ||
           (err.code === PROVIDER_ERROR_CODES.MODEL_NOT_FOUND && i < modelsToTry.length - 1) ||
           err.code === PROVIDER_ERROR_CODES.RATE_LIMIT ||

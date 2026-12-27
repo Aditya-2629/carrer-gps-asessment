@@ -1,40 +1,40 @@
 // Dynamic scorer + pipeline improvement loop (23 Dec 2026 IST).
 //
-// Aditya ka order: "pipeline ko improve kar scoring ke liye." Scorer
-// sirf report number nahi hai — ye loop hai:
-//   raw score -> pipeline fault khud fix -> re-score -> jab tak
-//   pipeline fault zero, ya fix coverage giraye (USP guard, tab
-//   fix reject aur loop band), ya fix se koi pragati na ho.
-// Candidate fact (current role number, % baseline, gap wajah) fix
-// nahi hota — prep verify mein jaata hai, cap wajah ke saath.
+// Aditya order: "improve the pipeline for scoring." The scorer
+// is not only a report number — it is a loop:
+//   raw score -> fix pipeline faults itself -> re-score -> until
+//   pipeline faults are zero, or a fix drops coverage (USP guard, then
+//   the fix is rejected and the loop stops), or a fix makes no progress.
+// A candidate fact (current role number, % baseline, gap reason) is not
+// fixed — it goes into prep verify, with the cap reason.
 //
-// Do score, alag label ke saath:
-//   checklistScore      — maujoodgi ginata hai (Claude checklist
+// Two scores, with separate labels:
+//   checklistScore      — counts presence (Claude checklist
 //                         weight: bullets 30, coverage 20,
 //                         titles/dates 14, headline+summary 12,
 //                         skills 8, layout 7, education 4,
 //                         projects 2, bolding 1, length 2 = 100)
-//   trustAdjustedScore  — checklist minus trust penalty (bina
-//                         baseline %, summary daava bina bullet
-//                         saboot, years claim date se na mile,
-//                         core tool sirf wall mein, unexplained
-//                         timeline). Sirf maujoodgi ginne se score
-//                         phoolta hai — Sahil checklist 80-84 lekin
-//                         blind recruiter read 6.5-7 tha, yahi saboot
-//                         hai. Trust score blind read ke paas
-//                         calibrate hai; ladder trust score se banta
-//                         hai, checklist ladder alag label mein.
+//   trustAdjustedScore  — checklist minus trust penalty (a % without
+//                         baseline, a summary claim without bullet
+//                         proof, a years claim not matching dates,
+//                         a core tool only in the wall, an unexplained
+//                         timeline). Counting presence alone inflates the score
+//                         — Sahil checklist 80-84 but the
+//                         blind recruiter read was 6.5-7; that is the proof.
+//                         The trust score is calibrated near the blind read;
+//                         the ladder is built from the trust score,
+//                         the checklist ladder is in a separate label.
 //
-// Cap code mein: current role 0 number = ladder max 7; core tool
-// sirf wall mein = max 7.5; timeline samajh na aaye (10+ mahine
+// Caps in code: current role 0 numbers = ladder max 7; core tool
+// only in the wall = max 7.5; timeline not understandable (10+ month
 // unexplained gap) = max 7.5; years claim date-maths fail = max 7.5.
 //
-// Production critic design note: production mein zyada se zyada EK
-// chhota critic call — faultDetector ka buildFaultCriticBrief ek
-// round, output validateFaultCriticOutput se, findings is fault
-// list ke oopar judti hain. Paanch-seat panel production mein kabhi
-// nahi (dev-only harness, NODE_ENV guard barkarar). Ye scorer khud
-// koi LLM call nahi karta.
+// Production critic design note: in production at most ONE
+// small critic call — one round of faultDetector buildFaultCriticBrief,
+// output through validateFaultCriticOutput, findings join on top of this fault
+// list. A five-seat panel never in production
+// (dev-only harness, NODE_ENV guard kept). This scorer itself
+// makes no LLM call.
 import { buildCandidateProfile } from './candidateProfile.js'
 import { detectResumeFaults, normalizeResumeForFaults } from './faultDetector.js'
 import { polishResume } from '../../services/resumeClaudePolish.js'
@@ -52,10 +52,10 @@ const termIn = (text, term) =>
   new RegExp(`(?<![A-Za-z])${escapeRe(term)}(?![A-Za-z])`, 'i').test(text)
 
 const BASIC_FILLER = ['xlookup', 'pivot tables', 'matplotlib', 'seaborn', 'lookups']
-// Named tool summary mein bina saboot = pipeline fix (hatao, wall
-// barkarar). Abstract/domain label (Demand Planning, Utilization
-// Management, BRD) summary mein search shabd hai — saboot candidate
-// prep example hai, pipeline use delete nahi karega.
+// A named tool in the summary without proof = pipeline fix (remove it, wall
+// kept). An abstract/domain label (Demand Planning, Utilization
+// Management, BRD) in the summary is a search word — the proof is a candidate
+// prep example; the pipeline will not delete it.
 const TOOL_LIKE = new Set(['snowflake','databricks','aws','azure','gcp','langchain','langgraph','kubernetes','docker','kafka','spark','pyspark','airflow','dbt','bigquery','redshift','tableau','power bi','looker','salesforce','sap','oracle','workday','epic','cerner','graphql','mongodb','postgresql','redis','flask','django','fastapi','react','angular','vue','node.js','spring boot','tensorflow','pytorch'])
 const isToolLike = (name) => TOOL_LIKE.has(String(name).toLowerCase())
 const DELTA_PCT_RE = /\d+(?:\.\d+)?\s*%/g
@@ -67,7 +67,7 @@ export function percentWithoutBaseline(bullets) {
   for (const b of bullets) {
     const pcts = [...String(b).matchAll(DELTA_PCT_RE)]
     if (!pcts.length || LEVEL_PCT_RE.test(b) || ANCHOR_RE.test(b)) continue
-    // Delta % hai (cut/improved/by X%) aur anchor nahi.
+    // It is a delta % (cut/improved/by X%) and there is no anchor.
     if (/\b(?:by|cut|reduced|improved|increased|lowered|raised|dropped|grew|fell|down|up)\b[^.]{0,30}\d+(?:\.\d+)?\s*%|\d+(?:\.\d+)?\s*%\s*(?:improvement|reduction|increase|decrease)/i.test(b)) {
       hits.push(b)
     }
@@ -95,11 +95,11 @@ export function scoreResume(resume = {}, options = {}) {
   const bulletText = [...allBullets, ...projectBullets].join('\n')
   const fullText = [r.headline, r.summary, bulletText, r.skills.join('\n')].join('\n')
   const words = fullText.split(/\s+/).filter(Boolean).length
-  // Team5 M03: khaali/sirf-naam resume par invented score nahi.
+  // Team5 M03: no invented score on an empty/name-only resume.
   if (words < 20 || allBullets.length + projectBullets.length === 0) {
     return { checklistScore: 0, trustAdjustedScore: 0, words, areas: {},
       pipelineFaults: [{ type: 'empty_resume', severity: 'critical',
-        why: 'Resume mein score karne layak content nahi hai — dobara upload karein.' }],
+        why: 'The resume has no content worth scoring — please upload again.' }],
       candidateFaults: [], caps: [], coverage: null, emptyResume: true }
   }
   const areas = {}
@@ -124,8 +124,8 @@ export function scoreResume(resume = {}, options = {}) {
       Math.min(6, outcomeCount * 1.2) +
       (allBullets.length >= 12 ? 3 : allBullets.length / 4) - pctDensityPenalty),
     cur
-      ? `current role ${cur.quantifiedBullets}/${cur.bulletCount} quantified, kul density ${density}, outcome bullet ${outcomeCount}${pctDensityPenalty ? ', % har bullet mein (density penalty)' : ''}`
-      : `current role nahi (band ${profile.band}), project quantified ${projQuant}/${projectBullets.length}, density ${density}`)
+      ? `current role ${cur.quantifiedBullets}/${cur.bulletCount} quantified, total density ${density}, outcome bullets ${outcomeCount}${pctDensityPenalty ? ', % in every bullet (density penalty)' : ''}`
+      : `no current role (band ${profile.band}), project quantified ${projQuant}/${projectBullets.length}, density ${density}`)
 
   // --- coverage 20 ---
   let coverageInfo = null
@@ -138,12 +138,12 @@ export function scoreResume(resume = {}, options = {}) {
       presentRatio: present.length / jdLabels.length,
       provedRatio: provedLabels.length / jdLabels.length }
     area('coverage', coverageInfo.presentRatio * 12 + coverageInfo.provedRatio * 8,
-      `JD label ${present.length}/${jdLabels.length} maujood, ${provedLabels.length} bullet-proved, wall-only: ${wallOnly.join(', ') || 'koi nahi'}`)
+      `JD labels ${present.length}/${jdLabels.length} present, ${provedLabels.length} bullet-proved, wall-only: ${wallOnly.join(', ') || 'none'}`)
   } else {
     const claimed = profile.skills.claimed.length
     const ratio = claimed ? profile.skills.proved.length / claimed : 0
     area('coverage', Math.min(16, ratio * 20),
-      `JD label nahi diye gaye — claimed skill proof ratio ${profile.skills.proved.length}/${claimed} se andaaz (cap 16, asli coverage JD pool se aayegi)`)
+      `JD labels were not given — estimated from the claimed skill proof ratio ${profile.skills.proved.length}/${claimed} (cap 16, real coverage will come from the JD pool)`)
   }
 
   // --- titles/dates 14 ---
@@ -151,23 +151,23 @@ export function scoreResume(resume = {}, options = {}) {
   const tdWhy = []
   for (const g of profile.unexplainedGaps) {
     const cut = g.months >= 10 ? 4 : 2.5
-    td -= cut; tdWhy.push(`${g.months}-mahine unexplained gap (-${cut})`)
+    td -= cut; tdWhy.push(`${g.months}-month unexplained gap (-${cut})`)
   }
-  // Reality rule (Aditya, 23 Dec 2026): college/degree ke saath
-  // overlap wala role poora experience hai (last-year job asli
-  // hoti hai) — total mein gina jaata hai, score se minus nahi.
-  // Overlap sirf confirm-question banta hai (faultDetector
-  // degree_overlap_unlabelled), yahan koi cut nahi.
+  // Reality rule (Aditya, 23 Dec 2026): a role overlapping
+  // college/degree is full experience (a last-year job is real)
+  // — it is counted in the total, not minus from the score.
+  // Overlap only becomes a confirm-question (faultDetector
+  // degree_overlap_unlabelled); no cut here.
   const roleOverlaps = profile.overlaps.filter((o) =>
     o.kind === 'role-role' && o.months >= 4)
   if (roleOverlaps.length) {
-    td -= 2; tdWhy.push(`${roleOverlaps.length} role-role overlap timeline sawaal (-2)`)
+    td -= 2; tdWhy.push(`${roleOverlaps.length} role-role overlap timeline question (-2)`)
   }
   if (profile.yearsClaimMismatch) { td -= 4; tdWhy.push('years claim date-maths fail (-4)') }
-  // Claim kul role-time (degree-overlap samet) se mile to sahi hai;
-  // degree ke bahar ke mahino se zyada hona galti nahi (reality rule).
-  if (!profile.hasCurrentRole && profile.band !== 'fresher') { td -= 1.5; tdWhy.push('current role nahi (-1.5)') }
-  area('titlesDates', td, tdWhy.join('; ') || 'timeline saaf, dates claim se milte hain')
+  // If the claim matches total role-time (including degree-overlap) it is right;
+  // being more than the months outside the degree is not a fault (reality rule).
+  if (!profile.hasCurrentRole && profile.band !== 'fresher') { td -= 1.5; tdWhy.push('no current role (-1.5)') }
+  area('titlesDates', td, tdWhy.join('; ') || 'timeline clear, dates match the claim')
 
   // --- headline+summary 12 ---
   const headline = r.headline || ''
@@ -189,7 +189,7 @@ export function scoreResume(resume = {}, options = {}) {
       (profile.domains.some((d) => d.terms.some((t) => termIn(r.summary, t))) || profile.yearsClaim ? 1 : 0) +
       (summaryWords >= swMin && summaryWords <= swMax + 25 ? 1 : 0) -
       Math.min(2, summaryUnproven.length + unprovenToolSegs.length),
-    `headline ${headline.length} chars${headlineWrap ? ` (cap ${profile.shape.headlineMaxChars} se lambi, wrap hogi)` : ''}, proved tool segment ${provedToolSegs.length}/${toolSegs.length}, summary ${summaryWords} words (band shape ${swMin}-${swMax})${summaryUnproven.length ? `, summary bina-saboot daava: ${summaryUnproven.slice(0, 4).join(', ')}` : ''}`)
+    `headline ${headline.length} chars${headlineWrap ? ` (longer than cap ${profile.shape.headlineMaxChars}, will wrap)` : ''}, proved tool segments ${provedToolSegs.length}/${toolSegs.length}, summary ${summaryWords} words (band shape ${swMin}-${swMax})${summaryUnproven.length ? `, summary claim without proof: ${summaryUnproven.slice(0, 4).join(', ')}` : ''}`)
 
   // --- skills 8 ---
   const claimedCount = profile.skills.claimed.length
@@ -202,7 +202,7 @@ export function scoreResume(resume = {}, options = {}) {
     (claimedCount >= 20 ? 3 : claimedCount >= 10 ? 2 : claimedCount >= 5 ? 1 : 0) +
       provedRatio * 3 + (categories.size >= 3 ? 2 : categories.size ? 1 : 0) -
       Math.min(1.5, basicPresent.length * 0.5),
-    `${claimedCount} claimed, ${profile.skills.proved.length} bullet-proved, ${categories.size} category${basicPresent.length ? `, basic filler: ${basicPresent.join(', ')}` : ''} (claimed wall mein rahega — USP)`)
+    `${claimedCount} claimed, ${profile.skills.proved.length} bullet-proved, ${categories.size} categories${basicPresent.length ? `, basic filler: ${basicPresent.join(', ')}` : ''} (claimed will stay in the wall — USP)`)
 
   // --- layout 7 ---
   const sections = [r.summary, r.roles.length, r.projects.length,
@@ -211,23 +211,23 @@ export function scoreResume(resume = {}, options = {}) {
   area('layout',
     sections * 0.8 + (pages === 2 ? 2 : pages === 1 ? (profile.band === 'fresher' ? 2 : 1.5)
       : pages ? 0.5 : 1.2) + (headlineWrap ? 0 : 1),
-    `${sections}/5 section, pages ${pages ?? 'nahi diye'}${headlineWrap ? ', headline wrap' : ''}`)
+    `${sections}/5 sections, pages ${pages ?? 'not given'}${headlineWrap ? ', headline wrap' : ''}`)
 
   // --- education 4 / projects 2 / bolding 1 / length 2 ---
   const edu = r.education[0]
   area('education', edu ? 2 + (edu.degree && edu.school ? 1 : 0) + (edu.dates ? 1 : 0) : 0,
-    edu ? `${edu.degree}, ${edu.school} (${edu.dates})` : 'education section nahi')
+    edu ? `${edu.degree}, ${edu.school} (${edu.dates})` : 'no education section')
   const projLink = r.projects.some((p) => /https?:|github|linkedin/i.test(
     `${p.title} ${p.techStack} ${p.bullets.join(' ')}`))
   area('projects',
     (r.projects.length ? 0.8 : 0) + (projQuant ? 0.7 : 0) + (projLink ? 0.5 : 0),
-    `${r.projects.length} project, quantified bullet ${projQuant}, link ${projLink ? 'hai' : 'nahi'} (band ${profile.band}, project weight ${profile.shape.projectWeight})`)
+    `${r.projects.length} projects, quantified bullets ${projQuant}, link ${projLink ? 'yes' : 'no'} (band ${profile.band}, project weight ${profile.shape.projectWeight})`)
   const boldSpans = options.boldSpans || null
   area('bolding', boldSpans === null ? 0.5
     : boldSpans.length / Math.max(1, allBullets.length) >= 2 ? 1
     : boldSpans.length ? 0.7 : 0.3,
-    boldSpans === null ? 'bold span data nahi diya — neutral 0.5'
-      : `${boldSpans.length} bold span, ${allBullets.length} bullet (WHY chain niyam)`)
+    boldSpans === null ? 'bold span data not given — neutral 0.5'
+      : `${boldSpans.length} bold spans, ${allBullets.length} bullets (WHY chain rule)`)
   const wt = profile.shape.wordTarget
   area('length', words >= wt && words <= wt + 450 ? 2
     : words < wt ? clamp(words / wt * 2, 0, 2)
@@ -242,46 +242,46 @@ export function scoreResume(resume = {}, options = {}) {
   const penalties = []
   if (noBaseline.length) penalties.push({
     type: 'percent_without_baseline', points: round1(Math.min(10, noBaseline.length * 1.4)),
-    evidence: `${noBaseline.length} bullet mein % bina baseline/period: "${noBaseline[0].slice(0, 110)}"`,
+    evidence: `${noBaseline.length} bullet(s) with % without baseline/period: "${noBaseline[0].slice(0, 110)}"`,
     owner: 'candidate' })
   if (summaryUnproven.length) penalties.push({
     type: 'summary_claim_unproven', points: Math.min(4, summaryUnproven.length),
-    evidence: `summary daava bina bullet saboot: ${summaryUnproven.slice(0, 5).join(', ')}`,
+    evidence: `summary claim without bullet proof: ${summaryUnproven.slice(0, 5).join(', ')}`,
     owner: summaryUnproven.some(isToolLike) ? 'pipeline' : 'candidate' })
   if (profile.yearsClaimMismatch) penalties.push({
     type: 'years_claim_mismatch', points: 6,
-    evidence: `"${profile.yearsClaim.raw}" lekin dates se kul ${profile.totalMonths} mahine`,
+    evidence: `"${profile.yearsClaim.raw}" but total ${profile.totalMonths} months from dates`,
     owner: 'pipeline' })
-  // Degree-overlap par trust penalty nahi: college ke saath wali
-  // job asli experience hai, sirf confirm-question (reality rule).
+  // No trust penalty on degree-overlap: a job alongside college
+  // is real experience, only a confirm-question (reality rule).
   const coreWallOnly = coverageInfo && coverageInfo.provedRatio < 0.65 &&
     coverageInfo.wallOnly.length >= 3
   if (coreWallOnly) penalties.push({
     type: 'core_tool_wall_only', points: 3,
-    evidence: `core label sirf wall mein: ${coverageInfo.wallOnly.slice(0, 6).join(', ')} (wall mein rahenge, saboot prep verify)`,
+    evidence: `core labels only in the wall: ${coverageInfo.wallOnly.slice(0, 6).join(', ')} (they will stay in the wall, proof in prep verify)`,
     owner: 'candidate' })
   else if (claimedCount > 30 && provedRatio < 0.4) penalties.push({
     type: 'claimed_wall_unproven', points: 2,
-    evidence: `${claimedCount} claimed mein sirf ${profile.skills.proved.length} bullet-proved (wall USP hai, bharosa prep se aayega)`,
+    evidence: `only ${profile.skills.proved.length} of ${claimedCount} claimed are bullet-proved (the wall is the USP, trust will come from prep)`,
     owner: 'candidate' })
   const bigGap = profile.unexplainedGaps.find((g) => g.months >= 10)
   if (bigGap) penalties.push({
     type: 'timeline_unexplained', points: 2,
-    evidence: `${bigGap.months}-mahine gap bina wajah (${bigGap.after} -> ${bigGap.before})`,
+    evidence: `${bigGap.months}-month gap without a reason (${bigGap.after} -> ${bigGap.before})`,
     owner: 'candidate' })
-  // Ajeeb/novelty title (Ninja/Wizard/Guru...) pehle chup-chaap pass
-  // ho jaata tha, ladder bhi nahi girta tha (tod-phod 23 Dec 2026).
-  // Title candidate ka daava hai — pipeline asli title invent nahi
-  // karega, prep verify mein jayega; trust penalty lagega.
+  // A strange/novelty title (Ninja/Wizard/Guru...) earlier quietly passed,
+  // and the ladder did not drop either (fault-injection 23 Dec 2026).
+  // The title is a candidate claim — the pipeline will not invent a real title;
+  // it will go into prep verify; a trust penalty will apply.
   const noveltyTitle = [headline, cur?.role || '']
     .find((t) => /\b(ninja|wizard|guru|rockstar|superstar|synergy|unicorn|evangelist|thought leader)\b/i.test(t))
   if (noveltyTitle) penalties.push({
     type: 'senior_title_inflation', points: 3,
-    evidence: `ajeeb title: "${noveltyTitle}" — recruiter search shabd nahi, bharosa girta hai`,
+    evidence: `strange title: "${noveltyTitle}" — not a recruiter search word, trust drops`,
     owner: 'candidate' })
   if (roleOverlaps.length) penalties.push({
     type: 'timeline_role_overlap', points: 2,
-    evidence: `do role ek saath: ${roleOverlaps.map((o) => `${o.role} (${o.months} mahine)`).join('; ')}`,
+    evidence: `two roles at the same time: ${roleOverlaps.map((o) => `${o.role} (${o.months} months)`).join('; ')}`,
     owner: 'candidate' })
   const trustPenalty = round1(Math.min(18,
     penalties.reduce((a, p) => a + p.points, 0)))
@@ -291,13 +291,13 @@ export function scoreResume(resume = {}, options = {}) {
   const caps = []
   if (cur && cur.bulletCount >= 3 && cur.quantifiedBullets === 0) caps.push({
     cap: 7, type: 'current_role_no_number',
-    reason: `current role ${cur.bulletCount} bullet, 0 number — ladder max 7 (candidate fact)` })
+    reason: `current role ${cur.bulletCount} bullets, 0 numbers — ladder max 7 (candidate fact)` })
   if (coreWallOnly) caps.push({ cap: 7.5, type: 'core_tool_wall_only',
-    reason: 'core tool sirf skills wall mein, bullet saboot nahi — ladder max 7.5' })
+    reason: 'core tool only in the skills wall, no bullet proof — ladder max 7.5' })
   if (bigGap) caps.push({ cap: 7.5, type: 'timeline_unexplained',
-    reason: `${bigGap.months}-mahine timeline gap samajh nahi aata — ladder max 7.5` })
+    reason: `${bigGap.months}-month timeline gap is not understandable — ladder max 7.5` })
   if (profile.yearsClaimMismatch) caps.push({ cap: 7.5, type: 'years_claim_mismatch',
-    reason: 'years claim date-maths se nahi milta — ladder max 7.5' })
+    reason: 'years claim does not match date-maths — ladder max 7.5' })
   const capValue = caps.length ? Math.min(...caps.map((c) => c.cap)) : 10
   const ladder = Math.min(ladderFromScore(trustAdjustedScore), capValue)
   const checklistLadder = Math.min(ladderFromScore(checklistScore), capValue)
@@ -343,65 +343,65 @@ function buildFaults(resume, profile, r, ctx) {
   if (cur && cur.bulletCount >= 3 && cur.quantifiedBullets === 0) raw.push({
     type: 'current_role_no_results', severity: 'high', section: 'experience',
     owner: 'candidate',
-    evidence: `${cur.role} at ${cur.company} (${cur.dates}) — ${cur.bulletCount} bullets, ek mein bhi number nahi. Pehla bullet: "${(r.roles.find((x) => x.company === cur.company)?.bullets[0] || '').slice(0, 150)}"`,
-    why: 'Recruiter sabse pehle current role dekhta hai; number nahi to duties ki list lagti hai, ladder cap 7.',
-    fixOrQuestion: 'Current role mein kitne dashboard/report bane, kitne log use karte hain, kitna time bacha? 3+ asli number, kam se kam 1 outcome — ye candidate fact hai, pipeline invent nahi karega.' })
+    evidence: `${cur.role} at ${cur.company} (${cur.dates}) — ${cur.bulletCount} bullets, no number in any of them. First bullet: "${(r.roles.find((x) => x.company === cur.company)?.bullets[0] || '').slice(0, 150)}"`,
+    why: 'A recruiter looks at the current role first; without numbers it looks like a list of duties, ladder cap 7.',
+    fixOrQuestion: 'In the current role, how many dashboards/reports were made, how many people use them, how much time was saved? 3+ real numbers, at least 1 outcome — this is a candidate fact, the pipeline will not invent it.' })
   if (ctx.headlineWrap) raw.push({
     type: 'headline_wrap', severity: 'medium', section: 'headline',
     owner: 'pipeline', evidence: `"${r.headline}" (${r.headline.length} chars, band cap ${profile.shape.headlineMaxChars})`,
-    why: 'Headline do line mein wrap hoti hai, six-second scan tootta hai.',
-    fixOrQuestion: 'Pipeline fix: sabse lamba positioning segment hatao (shabd bullet/wall mein barkarar, coverage nahi girta) ya tool count band cap tak rakho.' })
+    why: 'The headline wraps into two lines; the six-second scan breaks.',
+    fixOrQuestion: 'Pipeline fix: remove the longest positioning segment (the word stays in bullet/wall, coverage does not drop) or keep the tool count within the band cap.' })
   for (const o of ctx.roleOverlaps || []) raw.push({
     type: 'timeline_role_overlap', severity: 'medium', section: 'experience',
-    owner: 'candidate', evidence: `do role ek saath: ${o.role} (${o.months} mahine overlap)`,
-    why: 'Ek saath do full-time role timeline par sawaal uthata hai; dates galat hon to baaki claim bhi discount hote hain.',
-    fixOrQuestion: 'Dono role ki asli dates kya hain, kya ek contract/part-time tha? Prep mein confirm karo; resume par koi label pipeline nahi lagayega.' })
+    owner: 'candidate', evidence: `two roles at the same time: ${o.role} (${o.months} months overlap)`,
+    why: 'Two full-time roles at the same time raise a question on the timeline; if the dates are wrong, the other claims also get discounted.',
+    fixOrQuestion: 'What are the real dates of both roles, was one contract/part-time? Confirm in prep; the pipeline will not put any label on the resume.' })
   if (ctx.noveltyTitle) raw.push({
     type: 'senior_title_inflation', severity: 'medium', section: 'headline',
-    owner: 'candidate', evidence: `ajeeb title: "${ctx.noveltyTitle}"`,
-    why: 'Novelty title recruiter search mein nahi aata aur seniority ka daava bina saboot lagta hai.',
-    fixOrQuestion: 'Asli official title kya tha? Prep mein confirm karke headline/role mein wahi search-wala title rakho — pipeline title invent nahi karega.' })
+    owner: 'candidate', evidence: `strange title: "${ctx.noveltyTitle}"`,
+    why: 'A novelty title does not come up in recruiter search and the seniority claim looks without proof.',
+    fixOrQuestion: 'What was the real official title? Confirm in prep and keep that same search title in the headline/role — the pipeline will not invent a title.' })
   for (const seg of ctx.unprovenToolSegs) raw.push({
     type: 'headline_tool_unproven', severity: 'medium', section: 'headline',
-    owner: 'pipeline', evidence: `headline segment "${seg}" ka bullet saboot nahi`,
-    why: 'Headline search shabd hai; bina saboot tool pehle sawaal mein girta hai.',
-    fixOrQuestion: 'Pipeline fix: segment headline se hatao, skills wall mein claimed barkarar (USP).' })
+    owner: 'pipeline', evidence: `headline segment "${seg}" has no bullet proof`,
+    why: 'The headline is a search word; a tool without proof falls at the first question.',
+    fixOrQuestion: 'Pipeline fix: remove the segment from the headline; claimed stays in the skills wall (USP).' })
   if (ctx.summaryUnproven.length) raw.push({
     type: 'summary_claim_unproven', severity: 'medium', section: 'summary',
     owner: ctx.summaryUnproven.some(isToolLike) ? 'pipeline' : 'candidate',
-    evidence: `summary: "${r.summary.slice(0, 170)}" — bina bullet saboot: ${ctx.summaryUnproven.slice(0, 5).join(', ')}`,
-    why: 'Summary ka daava bullet mein na mile to pehle 6 second mein bharosa girta hai.',
+    evidence: `summary: "${r.summary.slice(0, 170)}" — without bullet proof: ${ctx.summaryUnproven.slice(0, 5).join(', ')}`,
+    why: 'If a summary claim is not found in a bullet, trust drops in the first 6 seconds.',
     fixOrQuestion: ctx.summaryUnproven.some(isToolLike)
-      ? 'Pipeline fix: bina-saboot tool summary se hatao, wall mein barkarar.'
-      : 'Ye domain/search shabd summary mein rahenge; har ek ka ek asli kaam ka example prep document ke liye taiyaar rakho.' })
+      ? 'Pipeline fix: remove the tool without proof from the summary; it stays in the wall.'
+      : 'These domain/search words will stay in the summary; keep one real work example for each ready for the prep document.' })
   if (profile.yearsClaimMismatch) raw.push({
     type: 'years_claim_mismatch', severity: 'high', section: 'summary',
     owner: 'pipeline',
-    evidence: `"${profile.yearsClaim.raw}" lekin role dates se kul ${profile.totalMonths} mahine (${profile.totalYears} saal)`,
-    why: 'Reviewer dates jodta hai; claim na mile to baaki number bhi discount hote hain.',
-    fixOrQuestion: `Pipeline fix: claim date-proved "${profile.yearsClaim.verifiedYears}+ years" tak lao ya hatao; candidate se prep mein confirm karo.` })
+    evidence: `"${profile.yearsClaim.raw}" but total ${profile.totalMonths} months (${profile.totalYears} years) from role dates`,
+    why: 'A reviewer adds up the dates; if the claim does not match, the other numbers also get discounted.',
+    fixOrQuestion: `Pipeline fix: bring the claim down to the date-proved "${profile.yearsClaim.verifiedYears}+ years" or remove it; confirm with the candidate in prep.` })
   const recent = profile.bulletBudgets.find((b) => b.isRecent)
   for (const b of profile.bulletBudgets) {
     if (!b.isRecent && recent && b.actual > recent.actual) raw.push({
       type: 'bullet_balance', severity: 'medium', section: 'experience',
       owner: 'pipeline',
-      evidence: `${b.company}: ${b.actual} bullet, current/recent ${recent.company}: ${recent.actual} bullet (budget ${b.budget})`,
-      why: 'Purana role current se bada dikhta hai, recency ka proof halka padta hai.',
-      fixOrQuestion: 'Pipeline fix: kamzor/dohra bullet merge-shrink, metric aur unique-skill bullet barkarar, keyword wall mein.' })
+      evidence: `${b.company}: ${b.actual} bullets, current/recent ${recent.company}: ${recent.actual} bullets (budget ${b.budget})`,
+      why: 'The old role looks bigger than the current one; the recency proof becomes light.',
+      fixOrQuestion: 'Pipeline fix: merge-shrink weak/repeated bullets; metric and unique-skill bullets stay, keywords in the wall.' })
   }
   if (ctx.basicPresent.length) raw.push({
     type: 'basic_skill_filler', severity: 'low', section: 'skills',
-    owner: 'pipeline', evidence: `basic filler wall mein: ${ctx.basicPresent.join(', ')}`,
-    why: 'Basic cheez wall mein seniority chhoti dikhati hai.',
-    fixOrQuestion: 'Pipeline fix: hatao, JD-demanded ho to rakho.' })
+    owner: 'pipeline', evidence: `basic filler in the wall: ${ctx.basicPresent.join(', ')}`,
+    why: 'A basic thing in the wall makes seniority look smaller.',
+    fixOrQuestion: 'Pipeline fix: remove it; if JD-demanded, keep it.' })
   if (ctx.coreWallOnly) raw.push({
     type: 'core_tool_wall_only', severity: 'medium', section: 'skills',
     owner: 'candidate',
-    evidence: `core JD label sirf wall mein: ${ctx.coverageInfo.wallOnly.slice(0, 8).join(', ')}`,
-    why: 'Search gate pass hoga (USP), lekin bullet saboot bina interview mein girenge; ladder cap 7.5.',
-    fixOrQuestion: 'Inmein se kaunsi asal kaam mein use hui? Ek-ek example prep document ke liye; wall se kuch nahi hatega.' })
+    evidence: `core JD labels only in the wall: ${ctx.coverageInfo.wallOnly.slice(0, 8).join(', ')}`,
+    why: 'The search gate will pass (USP), but without bullet proof they will fall in the interview; ladder cap 7.5.',
+    fixOrQuestion: 'Which of these were used in real work? One example each for the prep document; nothing will be removed from the wall.' })
 
-  // Detector faults merge (owner pipeline/candidate alag rakho).
+  // Merge detector faults (keep owner pipeline/candidate separate).
   try {
     const det = detectResumeFaults(resume, { now: ctx.options.now })
     for (const f of det.faults) {
@@ -419,14 +419,14 @@ function buildFaults(resume, profile, r, ctx) {
         type: f.type, severity: f.severity, section: f.section,
         owner: PIPELINE_TYPES.has(f.type) ? 'pipeline' : (f.owner || 'candidate'),
         evidence: f.evidence, why: f.explanation,
-        // Intern/part-time label kabhi suggest nahi (Aditya niyam) —
-        // detector ki labelling wali line hata kar candidate sawaal rakho.
+        // Never suggest an intern/part-time label (Aditya rule) —
+        // remove the detector labelling line and keep a candidate question.
         fixOrQuestion: String(f.confirmQuestion || '')
           .replace(/If overlap roles were internships\/part-time, labelling them resolves most of this\.?/i,
-            'Overlap ka sach prep mein confirm karo; resume par koi label nahi lagega.'),
+            'Confirm the truth of the overlap in prep; no label will go on the resume.'),
       })
     }
-  } catch { /* detector fail ho to scorer ke apne fault kaafi hain */ }
+  } catch { /* if the detector fails, the scorer own faults are enough */ }
 
   const seen = new Set()
   const ranked = raw.filter((f) => {
@@ -471,7 +471,7 @@ export function compareBeforeAfter(beforeResume, afterResume, options = {}) {
     trustDelta: round1(after.trustAdjustedScore - before.trustAdjustedScore),
     ladderBefore: before.ladder, ladderAfter: after.ladder,
     table: [
-      '| Area | Max | Pehle (raw) | Baad (pipeline) | Sudhaar |',
+      '| Area | Max | Before (raw) | After (pipeline) | Improvement |',
       '|---|---|---|---|---|',
       ...rows.map((x) => `| ${x.area} | ${x.max} | ${x.before} | ${x.after} | ${x.delta >= 0 ? '+' : ''}${x.delta} |`),
       `| **Checklist total** | 100 | **${before.checklistScore}** | **${after.checklistScore}** | **${round1(after.checklistScore - before.checklistScore) >= 0 ? '+' : ''}${round1(after.checklistScore - before.checklistScore)}** |`,
@@ -495,18 +495,18 @@ function coveragePresentRatio(resume, jdLabels) {
   return claimed.filter((s) => termIn(text, s)).length / claimed.length
 }
 
-// Improvement loop: pipeline fault fix -> re-score, jab tak pipeline
-// fault zero / coverage gire (USP guard, fix reject) / pragati ruke.
+// Improvement loop: pipeline fault fix -> re-score, until pipeline
+// faults are zero / coverage drops (USP guard, fix rejected) / progress stops.
 export function runImprovementLoop(resume, options = {}) {
   const maxRounds = options.maxRounds ?? 3
-  // Default fix: polish (profile-driven) + ek critic seat loop
-  // (deterministic stand-in; production mein yahi ek chhota critic
-  // call hoga, paanch panel kabhi nahi).
+  // Default fix: polish (profile-driven) + one critic seat loop
+  // (deterministic stand-in; in production this same one small critic
+  // call will happen, never a five panel).
   const fix = options.fixPipelineFaults || ((res) => {
     const polished = polishResume(res, {
       jdDemandedSkills: options.jdLabels || [],
-      // Claimed list polish tak pahunchani hai warna merge-back guard
-      // andha rehta hai (prefinal-C wiring gap).
+      // The claimed list must reach polish, otherwise the merge-back guard
+      // stays blind (prefinal-C wiring gap).
       claimedSkills: buildCandidateProfile(res).skills.claimed,
       confirmedSkills: options.confirmedSkills || [],
     })
@@ -537,7 +537,7 @@ export function runImprovementLoop(resume, options = {}) {
       rounds[rounds.length - 1].uspGuard = {
         beforeCoverage: round1(beforeCoverage * 100),
         afterCoverage: round1(afterCoverage * 100),
-        note: 'fix coverage girayega — reject, loop band (USP guard)' }
+        note: 'the fix would drop coverage — rejected, loop stopped (USP guard)' }
       break
     }
     if (JSON.stringify(nextResume) === JSON.stringify(current)) {

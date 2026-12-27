@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Dev-only recruiter panel runner. Production mein chalega hi
-// nahi (guard module mein hai). Koi live API call nahi.
+// Dev-only recruiter panel runner. It will not run in production
+// at all (the guard is in the module). No live API call.
 //
-// Chalao:
+// Run:
 //   node backend/dev/run-recruiter-panel.mjs --four-real
 //   node backend/dev/run-recruiter-panel.mjs --input resume.json --jd-labels "SQL,Python" --out panel.json
 //   node backend/dev/run-recruiter-panel.mjs --input resume.txt
@@ -12,7 +12,7 @@ import path from 'path'
 import { runRecruiterPanel, formatPanelSummary, parseResumeText, assertDevOnly }
   from './recruiterPanelHarness.js'
 
-assertDevOnly() // production ho to yahin ruk jayega
+assertDevOnly() // if production, it will stop right here
 
 const args = process.argv.slice(2)
 const get = (flag) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : null }

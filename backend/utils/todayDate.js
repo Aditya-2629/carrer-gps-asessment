@@ -1,15 +1,15 @@
 // Today-date + code-computed date facts — 26 Dec 2026 (Aditya commission).
-// LLM ko aaj ki date pata nahi hoti; wo training wali purani date assume
-// karke gap / experience-years / current-role ka hisaab galat kar deta hai
-// aur confuse hota hai. Fix: (1) har LLM prompt mein "Today's date is ..."
-// IST se inject hota hai (gateway single entry point), (2) gap/years ka
-// hisaab CODE gin ke deta hai — LLM date math khud nahi karega.
+// The LLM does not know today's date; it assumes an old training date
+// and gets the gap / experience-years / current-role calculation wrong
+// and confused. Fix: (1) in every LLM prompt, "Today's date is ..."
+// is injected from IST (gateway single entry point), (2) CODE counts and gives the gap/years
+// calculation — the LLM will not do date maths itself.
 
 const MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 }
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December']
 
-// Aaj ki date IST (Asia/Kolkata) mein. now injectable hai test ke liye.
+// Today's date in IST (Asia/Kolkata). now is injectable for tests.
 export function todayIST(now = new Date()) {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -33,7 +33,7 @@ export function todayPromptLine(now = new Date()) {
 }
 
 // Role dates parse: "Jan 2022 - Present", "2022-01 - 2024-06", "2020 - 2023",
-// ya alag startDate/endDate fields. Present/current = aaj (IST).
+// or separate startDate/endDate fields. Present/current = today (IST).
 export function parseRoleSpan(role = {}, today = todayIST()) {
   const parseOne = (p, isEnd) => {
     const s = String(p || '').trim()
@@ -72,8 +72,8 @@ export function parseRoleSpan(role = {}, today = todayIST()) {
 
 const monthLabel = (idx) => `${MONTH_NAMES[idx % 12].slice(0, 3)} ${Math.floor(idx / 12)}`
 
-// Gap + experience-years + current tenure, sab code se gina hua.
-// Overlap merge hota hai (do job ek saath = double count nahi).
+// Gap + experience-years + current tenure, all counted by code.
+// Overlap is merged (two jobs at once = no double count).
 export function computeDateFacts(roles = [], now = new Date()) {
   const today = todayIST(now)
   const spans = []
@@ -115,7 +115,7 @@ export function computeDateFacts(roles = [], now = new Date()) {
     exercised: true,
     totalMonths,
     totalYears: Math.round((totalMonths / 12) * 100) / 100,
-    // Summary mein bolne layak saal: computed se upar kabhi nahi.
+    // Years fit to state in the summary: never above the computed value.
     claimableYears: Math.floor(totalMonths / 12),
     gaps,
     largestGapMonths: gaps.reduce((m, g) => Math.max(m, g.months), 0),
@@ -132,7 +132,7 @@ export function computeDateFacts(roles = [], now = new Date()) {
   }
 }
 
-// Prompt block: LLM ko saaf bolo hisaab code ne kiya hai, khud mat ginno.
+// Prompt block: tell the LLM clearly that code did the calculation; do not count it yourself.
 export function formatDateFactsBlock(facts) {
   if (!facts?.exercised) return todayPromptLine()
   const lines = [
@@ -155,8 +155,8 @@ export function formatDateFactsBlock(facts) {
   return lines.join('\n')
 }
 
-// Messages mein today line (+ dateFacts block agar roles diye) inject karo.
-// Pehle se injected ho to dobara nahi (idempotent).
+// Inject the today line (+ the dateFacts block if roles are given) into messages.
+// If already injected, not again (idempotent).
 export function injectTodayIntoMessages(messages, { roles = null, dateFacts = null, now = new Date() } = {}) {
   const list = Array.isArray(messages) ? messages.map((m) => ({ ...m })) : []
   const already = list.some((m) => String(m?.content || '').includes("Today's date is"))

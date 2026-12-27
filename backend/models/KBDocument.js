@@ -49,10 +49,10 @@ const kbDocumentSchema = new mongoose.Schema(
   }
 )
 
-// Admin KB list newest-first sort karti hai (knowledgeBaseController
-// find().sort({createdAt:-1})) aur RAG sirf active docs padhta hai
-// (ragEngine find({isActive:true})) — dono ke liye ek-ek chhota index.
-// Collection chhoti hai, isse zyada kuch nahi.
+// The admin KB list sorts newest-first (knowledgeBaseController
+// find().sort({createdAt:-1})) and RAG reads only active docs
+// (ragEngine find({isActive:true})) — one small index for each.
+// The collection is small; nothing more than this.
 kbDocumentSchema.index({ createdAt: -1 })
 kbDocumentSchema.index({ isActive: 1 })
 

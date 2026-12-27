@@ -88,7 +88,7 @@ export async function userSessionGuard(req, res, next) {
   }
 
   // 2. User session token check (Bearer header, x-user-token, or query param for SSE streams)
-  // Team5 S09: token query-param mein nahi (log leak) — header hi.
+  // Team5 S09: token not in a query-param (log leak) — header only.
   const userToken =
     (authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null) ||
     req.headers['x-user-token']

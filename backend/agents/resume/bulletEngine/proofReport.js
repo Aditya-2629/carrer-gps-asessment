@@ -12,7 +12,7 @@
  *   alias of woven-but-unproven, not a confirm gate.
  * - Truth check result (bullet-engine guards).
  * - Keyword retention % (proven keywords kept / proven keywords total).
- * - Bullet quality score with transparent formula, hisaab dikhaya gaya:
+ * - Bullet quality score with a transparent formula, calculation shown:
  *     action 20 + tool 20 + scope 20 + result 25 + ownership 15 = 100
  *   Suggested-unverified metrics score 0 on result until confirmed.
  */
@@ -76,7 +76,7 @@ export function buildProofReport({
   guardResult = null,
   knownSkills = [],
   // keywordAlignment match% (benchmark denominator) when available, so the
-  // two hisaab sit side by side instead of contradicting each other.
+  // two calculations sit side by side instead of contradicting each other.
   alignmentCoverage = null,
   // RERATE2 measurement wiring: skills wall + full JD skill set, so
   // coverage is reported on labelled denominators instead of a single
@@ -192,7 +192,7 @@ export function buildProofReport({
     metricLevels[m.level] = (metricLevels[m.level] || 0) + 1
     if (m.prepDocEntry) prepDocEntries.push(m.prepDocEntry)
   }
-  // Har added cheez prep doc mein: woven skills bhi, sirf metrics nahi.
+  // Every added thing in the prep doc: woven skills too, not only metrics.
   // Declared addedKeywords + evidence skills detected in the rewrite
   // (undeclared weave) that no original bullet proves.
   const defaultAllowedWoven = []
@@ -233,11 +233,11 @@ export function buildProofReport({
 
   return {
     jdCoverage: {
-      // Ek hisaab, saaf label: this % is over the MISSING-skill evidence
+      // One calculation, clear label: this % is over the MISSING-skill evidence
       // list only, so "before" is ~0% by construction. It is NOT the
       // keywordAlignment match% (benchmark denominator) and the two must
       // never be shown as the same number (live-bucket critic: 0% vs
-      // alignment takraav).
+      // alignment clash).
       basis: 'missing_skill_evidence_only',
       basisLabel: `Coverage of the ${evidenceSkills.length} missing JD skill(s) targeted for weaving — before is near 0% by construction (these skills were missing). This is not the overall JD match %.`,
       alignmentMatchPercent: alignmentCoverage?.matchPercent ?? alignmentCoverage?.beforePercent ?? null,

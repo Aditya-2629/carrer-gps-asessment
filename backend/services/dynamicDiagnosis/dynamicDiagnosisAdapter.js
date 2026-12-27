@@ -1,11 +1,11 @@
 /**
  * Real wiring — dynamic diagnosis DIRECT (Team7, 24 Dec 2026).
- * Koi flag nahi: reportGeneration har run mein yahi bulata hai.
+ * No flag: reportGeneration calls this on every run.
  * Fallback chain (Aditya, 27 Dec 2026 IST 02:46): GPT-OSS primary,
- * fail par GPT-OSS dobara, phir Gemini Flash-Lite OpenRouter se,
- * phir labelled deterministic fallback. Gateway ka andar wala
- * fallback band hai taaki chain bilkul yahi rahe. Actual
- * model/provider har result mein record hota hai.
+ * on fail GPT-OSS again, then Gemini Flash-Lite through OpenRouter,
+ * then a labelled deterministic fallback. The gateway's inner
+ * fallback is off so the chain stays exactly this. The actual
+ * model/provider is recorded in every result.
  */
 import { llmGateway } from '../../ai/gateway/llmGateway.js'
 import { runFallbackChain } from '../fallbackChain27Dec.js'
@@ -31,7 +31,7 @@ export async function runDirectDiagnosisForReport(input = {}, deps = {}) {
       },
     })
     if (!chainResult.response) {
-      const err = new Error('overview diagnosis: teeno LLM attempt fail, labelled fallback lagega')
+      const err = new Error('overview diagnosis: all three LLM attempts failed, the labelled fallback will apply')
       err.fallbackTrace = chainResult.trace
       err.adminFlags = chainResult.adminFlags
       throw err

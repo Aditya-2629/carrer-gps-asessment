@@ -374,7 +374,7 @@ export function decodeHtmlEntities(str) {
     .replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'")
     .replace(/&#x2F;/gi, '/')
-    // Team5 M09: decode ke baad live tag kabhi bahar nahi.
+    // Team5 M09: after decode, a live tag never goes out.
     .replace(/<\s*script\b[^>]*>[\s\S]*?<\s*\/\s*script\s*>/gi, '')
     .replace(/<\s*\/?\s*(script|iframe|svg|object|embed|link|meta)\b[^>]*>/gi, '')
     .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
@@ -666,7 +666,7 @@ export function isGenericOrInventedLink(url = '') {
   const u = String(url || '').trim()
   if (!u) return true
   if (/^(?:javascript|vbscript|data|file|blob):/i.test(u.replace(/[\u0000-\u0020]/g, ''))) return true // Team1: dangerous scheme = invented/dangerous link
-  if (/^\/\//.test(u)) return true // protocol-relative = bahar ka host
+  if (/^\/\//.test(u)) return true // protocol-relative = an outside host
   if (/^(?:linkedin|github|gitlab|portfolio|website|kaggle|leetcode|hackerrank|profile|link)$/i.test(u)) return true
   if (/linkedin\.com\/in\/(?:linkedin|profile|user|username|name)\/?$/i.test(u)) return true
   if (/github\.com\/(?:github|profile|user|username)\/?$/i.test(u)) return true
@@ -677,8 +677,8 @@ export function isGenericOrInventedLink(url = '') {
  * Universal Canonical Adapter: Normalizes all raw parser variations
  * into consistent fields (candidate_name, target_role, contact, experiences with IDs)
  */
-// Team5 M05/M11/M12/N29: huge input caps — content chup-chaap nahi,
- // cap flags return mein; duplicate exact bullet ek baar.
+// Team5 M05/M11/M12/N29: huge input caps — content is not silently cut;
+ // cap flags are in the return; a duplicate exact bullet only once.
 export function capBullets(list = [], { max = 40, maxChars = 1500 } = {}) {
   const seen = new Set(); const out = []; let cappedOut = 0, duplicatesRemoved = 0, truncated = 0
   for (const b of Array.isArray(list) ? list : []) {
@@ -704,9 +704,9 @@ const cleanEmail = (e) => {
   return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t) ? t : ''
 }
 export function normalizeCanonical(rawInput = {}) {
-  // Team1: null/string/array input graceful empty canonical, crash/invent nahi.
+  // Team1: null/string/array input gives a graceful empty canonical, no crash/invent.
   const rawObj = (rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)) ? rawInput : {}
-  // Team1: entry par injection sanitize (script/onerror/svg/iframe/js link).
+  // Team1: injection sanitize on entry (script/onerror/svg/iframe/js link).
   const raw = sanitizeResume(rawObj).resume
   const c = raw.candidate || {}
   const exps = raw.experiences || raw.experience || []
@@ -772,8 +772,8 @@ export function normalizeCanonical(rawInput = {}) {
   for (const key of ['linkedin', 'github', 'portfolio', 'website']) {
     if (contact[key] && isGenericOrInventedLink(contact[key])) contact[key] = ''
   }
-  // Team1 wire-up: injection sanitize — dangerous scheme/host-spoof link drop,
-  // sahi https/mailto/tel/bare-domain bacha. LinkedIn sirf poora profile URL.
+  // Team1 wire-up: injection sanitize — drop a dangerous scheme/host-spoof link;
+  // a correct https/mailto/tel/bare-domain survives. LinkedIn only a full profile URL.
   if (contact.linkedin) contact.linkedin = sanitizeLinkedIn(contact.linkedin)
   for (const key of ['github', 'portfolio', 'website']) {
     if (contact[key]) contact[key] = sanitizeLink(contact[key])
@@ -811,7 +811,7 @@ export function normalizeCanonical(rawInput = {}) {
       ? normalizeCategorizedSkills(raw.skills)
       : raw.skills,
     summary: sanitizeText(decodeHtmlEntities(rawSummary)),
-    years_of_experience: raw.years_of_experience ?? raw.yearsExperience ?? null, // Team1: invented 3 saal band, unknown = null
+    years_of_experience: raw.years_of_experience ?? raw.yearsExperience ?? null, // Team1: the invented 3 years band is off, unknown = null
     experiences: exps.map((e, i) => {
       const id = e.id ?? `exp_${pad(i + 1, 3)}`
       return {
@@ -939,7 +939,7 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
   const candidateCorpus = candidateCorpusParts.filter(Boolean).join(' ').toLowerCase()
   // Bullet/project proof corpus ONLY: summary/skills mentions are claimed,
   // and a related tool (Tableau) is not proof of the JD skill itself
-  // (Data Visualization ghusa bina flag — live-bucket critic).
+  // (Data Visualization pushed in without a flag — live-bucket critic).
   const bulletProofCorpus = [
     ...(sanitized.experiences || []).flatMap((e) => (e.bullets || []).map((b) => b.text)),
     ...(sanitized.projects || []).flatMap((p) => (p.bullets || []).map((b) => b.text)),

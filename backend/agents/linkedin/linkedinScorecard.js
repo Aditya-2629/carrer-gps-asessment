@@ -1,12 +1,12 @@
 /**
- * LinkedIn Scorecard Engine — ek final score (Aditya design)
+ * LinkedIn Scorecard Engine — one final score (Aditya design)
  *
- * Candidate ko EK hi final LinkedIn score + ek line wajah (scoreReason)
- * dikhta hai. Andar search-visibility (60%, chamak ka poora credit) aur
- * proof/trust (40%, generic/template yahan) bante hain — hisse sirf
- * scoreBasis (admin/debug) mein hain. Cap sirf jhooth/mismatch par hai.
- * Category rubric (branding/visibility/completeness/alignment) issues
- * aur grades ke liye barkarar hai.
+ * The candidate sees only ONE final LinkedIn score + a one-line reason (scoreReason).
+ * Inside, search-visibility (60%, full credit for polish) and
+ * proof/trust (40%, generic/template here) are built — the parts are only
+ * in scoreBasis (admin/debug). The cap is only on falsehood/mismatch.
+ * The category rubric (branding/visibility/completeness/alignment) is kept for issues
+ * and grades.
  */
 
 import { featuredMediaSummary, isGenericAboutText, outcomeMetricCount } from './linkedinSections.js'
@@ -87,15 +87,15 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
       'Write 3 short paragraphs: Your background, your biggest wins with numbers, and how to reach you.'
     )
   } else if (about.isThin && outcomeMetricCount(about.text) >= 2 && about.length >= 180) {
-    // Concise lekin proof-dense: length ki chhoti penalty hi kaafi hai
+    // Concise but proof-dense: only a small length penalty is enough
     branding -= 5
     penalties.branding += 5
     addIssue(
       'low',
       'branding',
       'Your About section is concise',
-      `~${about.length} characters with quantified proof. Ek project story aur jodne se aur gehra hoga.`,
-      'Proof barkarar rakho; chaaho to ek project story aur jodo.'
+      `~${about.length} characters with quantified proof. Adding one more project story will make it deeper.`,
+      'Keep the proof; if you like, add one more project story.'
     )
   } else if (about.isThin) {
     branding -= 15
@@ -290,8 +290,8 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
         penalties.branding += 15
         addIssue(severity, 'branding', disc.title, disc.diagnosis, disc.recommendation)
       } else if (type === 'zero_recommendations') {
-        // Sirf tab jab sach mein 0 known hon; visibility penalty upar already
-        // lag chuka ho to dedupe set ise rok dega (ek defect, ek penalty).
+        // Only when truly 0 are known; if the visibility penalty above has already
+        // applied, the dedupe set will stop this (one defect, one penalty).
         if (visibility.recommendationsKnown !== false && visibility.recommendationsCount === 0) {
           visScore -= 15
           penalties.visibility += 15
@@ -438,15 +438,15 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
   let overall = 0
   for (const m of CATEGORY_META) overall += scores[m.key] * m.weight
 
-  // Cap: worst category + 50. Koi floor nahi — floor score ko upar
-  // dhakel kar defect chhupa deta tha (cap-floor contradiction).
+  // Cap: worst category + 50. No floor — a floor pushed the score up
+  // and hid the defect (cap-floor contradiction).
   const worst = Math.min(...CATEGORY_META.map((m) => scores[m.key]))
   overall = Math.min(overall, worst + 50)
 
   const categoryScore = round(clamp(overall, 0, 100))
-  // Final score/grade sectionAudit ke baad banta hai (neeche) — category
-  // score akela weak profile ko B dikha deta tha jab SEO SEARCH_INVISIBLE
-  // aur headline/about/featured/skills fail the.
+  // The final score/grade is built after sectionAudit (below) — the category
+  // score alone showed a weak profile as B when SEO was SEARCH_INVISIBLE
+  // and headline/about/featured/skills had failed.
 
   const grades = {}
   for (const m of CATEGORY_META) {
@@ -582,7 +582,7 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
   } else if (hlLength > 220 || (isBuzzwordHeavy && !hlHasMetrics)) {
     headlineScore10 = 6
     headlineStatus = 'warn'
-    headlineHurting = `Headline exceeds LinkedIn's 220-character limit (${hlLength} chars) or relies on generic buzzwords. Ek rule: max 220, pehle 120 chars mein target title + proven skills.`
+    headlineHurting = `Headline exceeds LinkedIn's 220-character limit (${hlLength} chars) or relies on generic buzzwords. One rule: max 220, target title + proven skills in the first 120 chars.`
   } else if (hlLength >= 35 && hlLength <= 220 && /[|•·/]/.test(hlText) && (headline.targetRoleMatches || headline.hasProfessionalRoleTitle)) {
     headlineScore10 = 10
     headlineStatus = 'pass'
@@ -629,7 +629,7 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     aboutStatus = 'fail'
     aboutHurting = 'The About section is generic filler — too many buzzwords, too little specific proof. One metric claim does not make a generic About real; write project/tool/result.'
   } else if (abLength >= 180 && outcomeMetricCount(abText) >= 2 && abLength < 600) {
-    // Concise proof-dense About sirf length par nahi girega
+    // A concise proof-dense About will not fall only on length
     aboutScore10 = 9
     aboutStatus = 'pass'
     aboutHurting = 'The About section is concise and proof-dense. Add one project story to deepen it if you like.'
@@ -654,8 +654,8 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     aboutHurting = 'Keep the About section proof-first: 1400-1800 characters target, 2600 hard cap. Strongest proven result in the first line.'
   }
 
-  // Featured Section /10 — item mein asal file/link/media hai ya sirf
-  // title, ye bhi count hota hai. Title-only featured proof nahi hai.
+  // Featured Section /10 — whether an item has a real file/link/media or only a
+  // title also counts. Title-only featured is not proof.
   const featuredItems = signals?.featured?.items || []
   const featuredMedia = featuredMediaSummary({
     url: signals?.featured?.profileUrl || visibility.profileUrl || '',
@@ -674,10 +674,10 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
   let featuredHurting = null
 
   if (completeness.featuredKnown === false && featuredCount === 0) {
-    // Unknown != known empty (RERATE2 rule, section audit mein bhi):
-    // scrape mein featured field hi nahi aaya to 0/10 fail ginna
-    // excellent profile ko bina saboot gira deta tha. Not assessed,
-    // sectionScore se bahar (activity ki tarah null).
+    // Unknown != known empty (RERATE2 rule, in the section audit too):
+    // if the featured field did not come in the scrape at all, counting a 0/10 fail
+    // dropped an excellent profile without proof. Not assessed,
+    // outside sectionScore (null, like activity).
     featuredScore10 = null
     featuredStatus = 'not_assessed'
     featuredHurting = 'Featured data did not come through in the scrape — it was not assessed, and not treated as empty.'
@@ -688,10 +688,10 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
   } else if (!featuredMedia.mediaAssessed) {
     featuredScore10 = 6
     featuredStatus = 'warn'
-    featuredHurting = `Featured mein ${featuredCount} item(s) hain, lekin file/link/media ka data available nahi — media hai ya sirf title, assess nahi kiya gaya.`
+    featuredHurting = `Featured has ${featuredCount} item(s), but file/link/media data is not available — whether there is media or only a title was not assessed.`
   } else if (featuredMedia.withMedia === 0 && featuredMedia.titleOnly > 0) {
-    // Title-only item: media scrape mein aaya hi nahi ho sakta — ye
-    // proof-absent ka saboot nahi hai. Warn + partial credit, fail nahi.
+    // A title-only item: media may simply not have come in the scrape — this is
+    // not proof of proof-absent. Warn + partial credit, not fail.
     featuredScore10 = featuredCount >= 2 ? 6 : 5
     featuredStatus = 'warn'
     featuredHurting = 'Featured item(s) exist but no file/link/media data came through. Pin a real case study, live demo or document link so the proof shows.'
@@ -718,11 +718,11 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
   if (skillsCount < 10) {
     skillsScore10 = skillsCount < 5 ? 2 : 4
     skillsStatus = 'fail'
-    skillsHurting = `Only ${skillsCount} proven skills listed. 20-25 proven skills recruiter search ke liye sahi range hai.`
+    skillsHurting = `Only ${skillsCount} proven skills listed. 20-25 proven skills is the right range for recruiter search.`
   } else if (skillsCount < 20) {
     skillsScore10 = 8
     skillsStatus = 'pass'
-    skillsHurting = `${skillsCount} skills listed. Proven skills 20-25 tak le jao; JD missing keywords pehle seekho, phir likho.`
+    skillsHurting = `${skillsCount} skills listed. Take proven skills to 20-25; first learn the JD missing keywords, then write them.`
   } else {
     skillsScore10 = 10
     skillsStatus = 'pass'
@@ -803,16 +803,16 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     },
   }
 
-  // ── Final ek score (Aditya design): search-visibility pehla gate hai,
-  // chamak sahi hai, galti sirf jhooth hai. Andar do hisse bante hain —
-  // searchScore (60%, chamak ka poora credit) aur trustScore (40%,
-  // proof/sach) — lekin candidate ko EK hi final score + ek line wajah
-  // (scoreReason) dikhta hai; hisse sirf scoreBasis (admin/debug) mein
-  // hain. Generic/template hona A par cap nahi lagata, wo trust hisse
-  // mein gina jata hai. Cap sirf jhooth par hai (invented title, date
-  // mismatch, current-job daava, bina-proof inflated skills), taaki
-  // sajaya jhootha profile asal proof wale se aage na jaye, aur
-  // imaandaar sajaya profile ko chamak ka poora fayda mile.
+  // ── Final one score (Aditya design): search-visibility is the first gate,
+  // polish is right, the fault is only falsehood. Inside, two parts are built —
+  // searchScore (60%, full credit for polish) and trustScore (40%,
+  // proof/truth) — but the candidate sees only ONE final score + a one-line reason
+  // (scoreReason); the parts are only in scoreBasis (admin/debug).
+  // Being generic/template does not cap an A; it is counted in the trust part.
+  // The cap is only on falsehood (invented title, date
+  // mismatch, current-job claim, inflated skills without proof), so that
+  // a polished false profile does not go ahead of one with real proof, and
+  // an honest polished profile gets the full benefit of polish.
   const assessedSections = Object.values(sectionAudit)
     .filter((x) => typeof x.score10 === 'number')
   const sectionScore = assessedSections.length
@@ -827,32 +827,32 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
         0.2 * (sectionScore ?? categoryScore), 0, 100))
 
   const coreGaps = []
-  // Featured title-only (media data nahi aaya) core gap nahi hai;
-  // khaali featured ya sirf profile/homepage link core gap hai.
+  // Featured title-only (media data did not come) is not a core gap;
+  // an empty featured or only a profile/homepage link is a core gap.
   if (completeness.featuredKnown !== false && (featuredMedia.count === 0 ||
       (featuredMedia.withMedia === 0 && featuredMedia.titleOnly === 0))) {
-    coreGaps.push('featured proof nahi')
+    coreGaps.push('no featured proof')
   }
-  if (skillsCount < 6) coreGaps.push('skills bank kamzor')
+  if (skillsCount < 6) coreGaps.push('thin skills bank')
   if (visibility.recommendationsKnown !== false && visibility.recommendationsCount === 0) coreGaps.push('recommendations 0')
-  if (connCount !== null && connCount < 200) coreGaps.push('connections 200 se kam')
-  if (!completeness.hasEducation && !(completeness.educationCount > 0)) coreGaps.push('education khaali')
-  if (completeness.projectsKnown !== false && completeness.projectsCount === 0) coreGaps.push('projects khaali')
-  if (!completeness.hasExperiences) coreGaps.push('experience khaali')
+  if (connCount !== null && connCount < 200) coreGaps.push('connections under 200')
+  if (!completeness.hasEducation && !(completeness.educationCount > 0)) coreGaps.push('education empty')
+  if (completeness.projectsKnown !== false && completeness.projectsCount === 0) coreGaps.push('projects empty')
+  if (!completeness.hasExperiences) coreGaps.push('experience empty')
   // RERATE2: timeline_drift from role omission is completeness, not a
   // lie. Only an explicit date_mismatch discrepancy is a date fault.
   const datesMismatch = (crossAnalysis?.discrepancies || [])
     .some((d) => d.type === 'date_mismatch')
   if (datesMismatch) coreGaps.push('dates mismatch')
   const minorGaps = []
-  if (completeness.certificationsKnown !== false && completeness.certificationsCount === 0) minorGaps.push('certifications khaali')
-  if (completeness.hasContactEmail === false) minorGaps.push('contact email visible nahi')
-  if (completeness.hasBanner === false) minorGaps.push('banner khaali')
+  if (completeness.certificationsKnown !== false && completeness.certificationsCount === 0) minorGaps.push('certifications empty')
+  if (completeness.hasContactEmail === false) minorGaps.push('contact email not visible')
+  if (completeness.hasBanner === false) minorGaps.push('banner empty')
   const qualityGaps = Array.isArray(signals?.qualityGaps) ? signals.qualityGaps : []
 
-  // Trust hisse: proof/sach ki katauti. Generic/template quality gaps,
-  // core proof kami, section fail aur resume-alignment farak yahan hai —
-  // search hisse ko chamak ka poora credit mil chuka hai.
+  // Trust part: proof/truth deduction. Generic/template quality gaps,
+  // core proof shortage, section fails and resume-alignment differences are here —
+  // the search part has already got full credit for polish.
   const trustDeductions = []
   let trust = 100
   const deduct = (points, reason) => {
@@ -860,53 +860,53 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     trust -= points
     trustDeductions.push(`${reason}: -${points}`)
   }
-  // Quality gaps: pehla gap sabse bhaari, baaki diminishing (11+8+8…)
-  // — har gap par flat 11 template number banata tha.
+  // Quality gaps: the first gap is the heaviest, the rest diminishing (11+8+8…)
+  // — a flat 11 on every gap made a template number.
   deduct(qualityGaps.length ? Math.min(40, 11 + (qualityGaps.length - 1) * 8) : 0,
     qualityGaps.length ? `generic/template substance (${qualityGaps.join(', ')})` : '')
   // Anti-double-count calibration (critic: excellent-thin honest
-  // profile avg 64 C-band): featured/skills/recommendations/
-  // connections/projects ki kami search hisse mein pehle hi kat chuki
-  // hai (SEO points nahi mile) — trust mein wahi kami dobara poori
-  // kaatna imaandaar complete profile ko C mein dhakel deta tha.
-  // Trust ab proof/truth ka hai: completeness gaps par chhoti katauti,
-  // dates/experience (sach se jude) par poori. Skills katauti
-  // shortfall ke hisaab se proportional hai.
+  // profile avg 64 C-band): the shortage in featured/skills/recommendations/
+  // connections/projects has already been cut in the search part
+  // (SEO points were not given) — cutting the same shortage again in full in trust
+  // pushed an honest complete profile into C.
+  // Trust is now about proof/truth: a small deduction on completeness gaps,
+  // full on dates/experience (tied to truth). The skills deduction is
+  // proportional to the shortfall.
   const CORE_DEDUCT = {
-    'featured proof nahi': 2.5,
-    'skills bank kamzor': Math.min(4, Math.max(0.5, (6 - skillsCount) * 0.7)),
+    'no featured proof': 2.5,
+    'thin skills bank': Math.min(4, Math.max(0.5, (6 - skillsCount) * 0.7)),
     'recommendations 0': 1.5,
-    'connections 200 se kam': 1, 'education khaali': 3, 'projects khaali': 2,
-    'experience khaali': 8, 'dates mismatch': 12,
+    'connections under 200': 1, 'education empty': 3, 'projects empty': 2,
+    'experience empty': 8, 'dates mismatch': 12,
   }
   for (const gap of coreGaps) deduct(CORE_DEDUCT[gap] || 4, gap)
-  deduct(minorGaps.length, minorGaps.length ? `chhoti kami (${minorGaps.join(', ')})` : '')
+  deduct(minorGaps.length, minorGaps.length ? `small gaps (${minorGaps.join(', ')})` : '')
   deduct(Math.min(8, failedSections * 2),
     failedSections ? `${failedSections} section(s) fail (headline/about/featured/skills)` : '')
-  // Alignment katauti sirf asal mismatch par hai (title/date/company/
-  // omission), salah wali discrepancies (skill gap, dropped impact,
-  // vendor/client framing, headline opener) par nahi — wo chamak/
-  // guidance hai, trust ka jhooth nahi.
+  // The alignment deduction is only on a real mismatch (title/date/company/
+  // omission), not on advisory discrepancies (skill gap, dropped impact,
+  // vendor/client framing, headline opener) — that is polish/
+  // guidance, not a trust falsehood.
   const SERIOUS_ALIGN = new Set(['title_drift', 'date_mismatch',
     'company_typo_unlinked_logo', 'education_mismatch'])
   const seriousAlign = (crossAnalysis?.discrepancies || [])
     .filter((d) => SERIOUS_ALIGN.has(d.type)).length
   deduct(Math.min(10, seriousAlign * 3),
-    seriousAlign ? 'resume-LinkedIn alignment farak' : '')
+    seriousAlign ? 'resume-LinkedIn alignment difference' : '')
   const trustScore = Math.round(clamp(trust, 0, 100) * 10) / 10
 
   let blended = Math.round((0.6 * searchScore + 0.4 * trustScore) * 10) / 10
   const capsApplied = []
-  // Jhooth calibration: cap akela kaafi nahi tha — polished liar cap 69
-  // par imaandaar strong profile ke barabar/upar aa jata tha. Ab har
-  // jhooth type severity ke hisaab se points bhi kaat-ta hai, taaki
-  // jhootha profile apne hi imaandaar roop (wahi chamak, jhooth bina)
-  // se hamesha neeche rahe. Cap ceiling hai, floor nahi — heavily
-  // flawed score raw profile ke hisaab se badalta hai, fixed template
-  // number nahi banta.
+  // Falsehood calibration: the cap alone was not enough — a polished liar at cap 69
+  // came equal to/above an honest strong profile. Now every
+  // falsehood type also cuts points by severity, so that
+  // a false profile always stays below its own honest form (same polish, without the falsehood).
+  // The cap is a ceiling, not a floor — a heavily
+  // flawed score changes with the raw profile; it does not become a fixed template
+  // number.
   const truthIssues = Array.isArray(signals?.truthIssues) ? signals.truthIssues : []
-  // Jhooth sirf asal truthIssues se. Dates mismatch bina truth issue ke
-  // alignment guidance hai, "jhooth theek karo" nahi (slight 5/30 bug).
+  // Falsehood only from real truthIssues. A dates mismatch without a truth issue is
+  // alignment guidance, not "fix the falsehood" (slight 5/30 bug).
   const lieTypes = [...new Set(truthIssues.map((x) => x?.type).filter(Boolean))]
   const LIE_PENALTY = { fake_employer: 14, current_job_claim: 12,
     invented_title: 10, invented_certification: 8, date_mismatch: 8,
@@ -917,9 +917,9 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     const t = issue?.type
     if (!t || !(t in LIE_PENALTY)) continue
     if (seenLie.has(t)) {
-      // Repeat jhooth bhi gin-ta hai (doosra invented title/cert alag
-      // daava hai) — pehle dedupe se do alag gadbad profile ek hi
-      // template number par ruk jate the.
+      // A repeat falsehood also counts (a second invented title/cert is a separate
+      // claim) — earlier, with dedupe, two different bad profiles stopped at the same
+      // template number.
       liePenalty += t === 'invented_certification' ? 3 : 2
       continue
     }
@@ -928,8 +928,8 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     liePenalty += issue.severity === 'medium' ? Math.ceil(base / 2) : base
   }
   liePenalty = Math.min(40, liePenalty)
-  // Kam raw score par penalty scale hoti hai (double-count nahi), par
-  // hamesha >0 rehti hai — imaandaar equivalent se neeche pakka.
+  // On a low raw score the penalty scales (no double-count), but
+  // it always stays >0 — certainly below the honest equivalent.
   const scaledPenalty = liePenalty
     ? Math.max(3, round(liePenalty * clamp(blended / 75, 0.55, 1))) : 0
   const severeTypes = truthIssues.filter((x) =>
@@ -944,32 +944,32 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
   if (lieTypes.length) {
     const before = blended
     blended = Math.min(lieCap, blended - scaledPenalty)
-    capsApplied.push(`Profile mein jhooth/mismatch hai (${lieTypes.join(', ')}) — sajawat ka fayda tabhi milega jab ye theek hoga. Score ${before} se ${scaledPenalty} points kaat kar ${gradeFor(lieCap).grade} (${gradeFor(lieCap).label}) se upar nahi rakha gaya.`)
+    capsApplied.push(`The profile has falsehood/mismatch (${lieTypes.join(', ')}) — the benefit of polish will come only when this is fixed. Cutting ${scaledPenalty} points from score ${before}, it was not kept above ${gradeFor(lieCap).grade} (${gradeFor(lieCap).label}).`)
   }
-  // Top-end compression (critic: EXC 94-97 shayad zyada uncha): 90 ke
-  // upar har point 0.6 gin-ta hai — excellent A-band mein rehta hai
-  // par 97 jaisa phula number nahi banta; 85-90 band untouched hai
-  // taaki concise-proof excellent ka A calibration na toote.
+  // Top-end compression (critic: EXC 94-97 perhaps too high): above 90,
+  // every point counts 0.6 — excellent stays in the A-band
+  // but an inflated number like 97 is not made; the 85-90 band is untouched
+  // so the A calibration of concise-proof excellent does not break.
   if (blended > 90) blended = 90 + (blended - 90) * 0.6
   const score = round(clamp(blended, 0, 100))
   const { grade, label } = gradeFor(score)
   // Distinct, specific reason (was 2 texts across 90 users): score +
-  // asal lie types ya top known gaps naam ke saath.
-  // Internal gap keys stay as-is (scoreBasis/admin); candidate-facing
+  // the real lie types or top known gaps, by name.
+  // Internal gap keys are simple English (scoreBasis/admin); candidate-facing
   // scoreReason renders clean English labels only. A polished profile
   // is good — only false claims are a fault, never the polish itself.
   const GAP_LABEL = {
-    'featured proof nahi': 'no featured proof of work',
-    'skills bank kamzor': 'a thin skills bank',
+    'no featured proof': 'no featured proof of work',
+    'thin skills bank': 'a thin skills bank',
     'recommendations 0': 'no recommendations',
-    'connections 200 se kam': 'fewer than 200 connections',
-    'education khaali': 'an empty education section',
-    'projects khaali': 'an empty projects section',
-    'experience khaali': 'an empty experience section',
+    'connections under 200': 'fewer than 200 connections',
+    'education empty': 'an empty education section',
+    'projects empty': 'an empty projects section',
+    'experience empty': 'an empty experience section',
     'dates mismatch': 'dates that do not match the resume',
-    'certifications khaali': 'no certifications listed',
-    'contact email visible nahi': 'no visible contact email',
-    'banner khaali': 'no banner image',
+    'certifications empty': 'no certifications listed',
+    'contact email not visible': 'no visible contact email',
+    'banner empty': 'no banner image',
   }
   const topGaps = [...coreGaps, ...minorGaps].slice(0, 2)
     .map((g) => GAP_LABEL[g] || g)
@@ -983,15 +983,15 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
           ? `Score ${score}: your profile will be found, and a polished profile is a good thing — what is missing is specific proof${qualityGaps.length ? ` (${qualityGaps[0]})` : ''}. Add real results and evidence.`
           : `Score ${score}: your profile looks good${topGaps.length ? `; fixing ${topGaps.join(' and ')} would raise the score further` : '; deeper proof would raise the score further'}.`
   const scoreBasis = {
-    // Admin/debug only — candidate render mein kabhi use nahi hoga.
-    // Candidate ko ek hi final score + scoreReason + truthIssues dikhta hai.
+    // Admin/debug only — never used in the candidate render.
+    // The candidate sees only one final score + scoreReason + truthIssues.
     visibility: 'admin_debug', candidateRender: false,
     searchScore, trustScore, categoryScore, seoScore, sectionScore, failedSections,
     coreGaps, minorGaps, qualityGaps, trustDeductions, lieTypes,
     liePenalty: scaledPenalty, lieCap,
     weights: { search: 0.6, trust: 0.4 },
     capsApplied,
-    note: 'Andar ke hisse (admin/debug): final score = search-visibility 60% (chamak ka poora credit) + proof/trust 40% (generic/template yahan gina jata hai); cap sirf jhooth/mismatch par hai. Candidate ko ek hi final score + scoreReason dikhta hai.',
+    note: 'Inner parts (admin/debug): final score = search-visibility 60% (full credit for polish) + proof/trust 40% (generic/template is counted here); the cap is only on falsehood/mismatch. The candidate sees only one final score + scoreReason.',
   }
 
   return {

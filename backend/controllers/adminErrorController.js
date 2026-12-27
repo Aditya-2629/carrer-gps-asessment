@@ -1,15 +1,15 @@
 /**
- * Admin error-tracking API (25 Dec 2026) — adminGuard ke peeche
- * (routes/adminRoutes.js mein router.use(adminGuard) ke baad).
+ * Admin error-tracking API (25 Dec 2026) — behind adminGuard
+ * (after router.use(adminGuard) in routes/adminRoutes.js).
  *
  *   GET  /api/admin/errors?status=open|resolved|all&step=llm&page=1&limit=50
  *        -> plain summary, step, count, first/last (ISO + IST),
  *           status, affectedCandidateCount
  *   GET  /api/admin/errors/:id
- *        -> detail: asal sanitized message/code/meta, lastUserId,
- *           lastReportRef, affectedUserIds (sirf ids, private data nahi)
+ *        -> detail: the real sanitized message/code/meta, lastUserId,
+ *           lastReportRef, affectedUserIds (only ids, no private data)
  *   POST /api/admin/errors/:id/resolve
- *        -> status resolved; wahi galti dobara aayi to khud reopen
+ *        -> status resolved; if the same fault comes again, it reopens itself
  */
 import { listErrors, getError, resolveError } from '../services/errorTracking.js'
 

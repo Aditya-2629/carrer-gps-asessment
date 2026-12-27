@@ -306,7 +306,7 @@ export function computeEvidenceScore(dossier = {}) {
     // Frontend renders displayState, never a bare blank/null.
     displayState: score == null
       ? { status: 'insufficient_data', value: null,
-          label: `Evidence score abhi nahi bana — sirf ${Math.round(coverage * 100)}% evidence measured hai (${availableMax}/${totalMax} points ke checks). Missing: ${missingPillars.join(', ') || 'kuch checks'}. Number invent nahi kiya gaya.`,
+          label: `Evidence score not made yet — only ${Math.round(coverage * 100)}% evidence is measured (${availableMax}/${totalMax} points of checks). Missing: ${missingPillars.join(', ') || 'some checks'}. No number was invented.`,
           coveragePct: Math.round(coverage * 100), missingPillars }
       : { status: 'measured', value: score,
           label: `Evidence score ${score}/100 (${Math.round(coverage * 100)}% evidence measured, confidence ${confidence}).`,

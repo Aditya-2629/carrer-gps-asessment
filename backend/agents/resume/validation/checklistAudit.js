@@ -12,7 +12,7 @@ import { checkBulletTense } from './rewriteGuards.js'
 import { todayIST, computeDateFacts } from '../../../utils/todayDate.js'
 
 const text = (b) => String(b?.rewritten ?? b?.text ?? b ?? '').replace(/\*\*/g, '')
-// Aaj ki asal date IST se (26 Dec 2026) — hardcoded date kal galat ho jati.
+// Today's actual date from IST (26 Dec 2026) — a hardcoded date goes wrong tomorrow.
 const REF_DATE = new Date(`${todayIST().iso}T00:00:00Z`)
 
 // Fix: number counts ignore dates and coded names (ICD-10, EDI 837, 24/7).
@@ -572,16 +572,16 @@ export function auditChecklist(bullets = [], opts = {}) {
   const casingFlags = BAD_CASING.filter((w) =>
     new RegExp(`(?<![A-Za-z])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z])`).test(outputCorpus))
 
-  // 37. Today date prompt mein gaya ya nahi (26 Dec 2026). Prompt
-  // messages diye gaye hon tabhi exercise hota hai, warna label.
+  // 37. Whether today's date went into the prompt or not (26 Dec 2026). It is
+  // exercised only when prompt messages are given, otherwise a label.
   const todayCheck = Array.isArray(promptMessages) && promptMessages.length
     ? { exercised: true,
         pass: promptMessages.some((m) => String(m?.content || '').includes("Today's date is")),
         today: todayIST().iso }
-    : { exercised: false, label: 'prompt messages nahi diye — exercise nahi hua' }
-  // 38. Gap/years code se gina gaya ya LLM ne guess kiya. dateFacts
-  // computedBy=code ho, ya roles se yahi code gin ke summary daava
-  // check kare; summary daava computed se upar = fail.
+    : { exercised: false, label: 'prompt messages not given — not exercised' }
+  // 38. Whether gap/years were counted by code or guessed by the LLM. dateFacts
+  // should have computedBy=code, or this same code counts from the roles and checks the summary claim;
+  // summary claim above computed = fail.
   const facts38 = dateFacts?.exercised ? dateFacts
     : (roleList.length ? computeDateFacts(roleList) : null)
   const dateFactsCheck = facts38?.exercised
@@ -592,7 +592,7 @@ export function auditChecklist(bullets = [], opts = {}) {
         claimedYears: experienceYears.claimedYears ?? null,
         pass: experienceYears.claimedYears == null
           || experienceYears.claimedYears <= facts38.claimableYears }
-    : { exercised: false, label: 'roles/dateFacts nahi — exercise nahi hua' }
+    : { exercised: false, label: 'no roles/dateFacts — not exercised' }
 
   // ---- gatefix checks 39-50 (26 Dec 2026 Claude fresh-chat reviews) --
   // Why v2 missed these: tense scan knew only listed verbs (employ /
@@ -707,7 +707,7 @@ export function auditChecklist(bullets = [], opts = {}) {
     status: dumpHit ? 'fail' : 'pass' }
 
   // 44. Skills-section duplicate terms / orphan category lines.
-  let skillsDuplicates = { exercised: false, label: 'skillsLines nahi diye — exercise nahi hua' }
+  let skillsDuplicates = { exercised: false, label: 'skillsLines not given — not exercised' }
   if (Array.isArray(skillsLines) && skillsLines.length) {
     const normTerm = (s) => String(s).toLowerCase().replace(/\([^)]*\)/g, '').replace(/[^a-z0-9+#. ]/g, ' ').replace(/\s+/g, ' ').trim()
     const seen = new Map(); const dupTerms = []
@@ -776,7 +776,7 @@ export function auditChecklist(bullets = [], opts = {}) {
     detail: vagueTailFlags, status: vagueTailFlags.length ? 'warn' : 'pass' }
 
   // 49. Headline skill thin / wall-only = prep-verify WARN, wall stays.
-  let headlineThin = { exercised: false, label: 'headline nahi diya — exercise nahi hua' }
+  let headlineThin = { exercised: false, label: 'headline not given — not exercised' }
   if (headline) {
     const terms = String(headline).split('|').map((s) => s.trim()).filter(Boolean).slice(1)
     const detail = terms.map((term) => {
@@ -795,7 +795,7 @@ export function auditChecklist(bullets = [], opts = {}) {
   const TECH_WRONG = [/\bFAISS embeddings\b/i, /\bSQL database language\b/i]
   const techPhraseFlags = texts.filter((t) => TECH_WRONG.some((re) => re.test(t))).length
   const technicalPhrase = { exercised: texts.length > 0, flags: techPhraseFlags,
-    label: 'manual/critic item; code sirf known-wrong pattern pakadta hai',
+    label: 'manual/critic item; code catches only known-wrong patterns',
     status: techPhraseFlags ? 'fail' : 'pass' }
 
   // ---- gatefix2 checks 51-63 (26 Dec 2026 round-2 Claude reviews) --
@@ -990,7 +990,7 @@ export function auditChecklist(bullets = [], opts = {}) {
   const weakAccuracy = { exercised: texts.length > 0, flags: weakAccuracyFlags.length,
     detail: weakAccuracyFlags.map((t) => t.slice(0, 90)),
     status: weakAccuracyFlags.length ? 'warn' : 'pass',
-    label: 'number drop karo bullet rakho, ya measure naam do; original harden nahi' }
+    label: 'drop the number, keep the bullet, or name the measure; do not harden the original' }
 
   // 63. Percent scope wording: measured thing named (time/record count).
   const percentWordingFlags = []
@@ -998,22 +998,22 @@ export function auditChecklist(bullets = [], opts = {}) {
     if (!/\d+(?:\.\d+)?\s*%/.test(t)) return
     if (/\b(efficiency|productivity)\b/i.test(t)
       && !/\b(time|hours?|days?|records?|reports?|refresh|review|cycle|turnaround)\b/i.test(t))
-      percentWordingFlags.push({ bullet: i, reason: 'efficiency % bina measured thing', text: t.slice(0, 90) })
+      percentWordingFlags.push({ bullet: i, reason: 'efficiency % without a measured thing', text: t.slice(0, 90) })
     if (/\bcleanup\b/i.test(t) && !/\b(records? per|rows? per|per extract|per month|record count)\b/i.test(t))
-      percentWordingFlags.push({ bullet: i, reason: 'cleanup % bina record count scope', text: t.slice(0, 90) })
+      percentWordingFlags.push({ bullet: i, reason: 'cleanup % without record count scope', text: t.slice(0, 90) })
   })
   const percentScopeWording = { exercised: percentTotal > 0 || percentExempt > 0,
     flags: percentWordingFlags.length, detail: percentWordingFlags,
     status: percentWordingFlags.length ? 'warn' : 'pass',
-    label: 'baseline/time-period prep mein; bullet mein measured thing naam do' }
+    label: 'baseline/time-period in prep; name the measured thing in the bullet' }
 
   // ---- round3 checks 64-67 (26 Dec 2026, old-layout Claude reviews) --
-  // 64. Summary-experience alignment: summary mein employer ke saath
-  // domain daava ho to usi employer ke bullet mein woh domain hona
-  // chahiye (Sahil: Optum + Medicaid/Medicare, bullet mein dono nahi).
-  // Saath mein summary pehle vaakya mein result/scale number se khule
-  // (years claim result nahi gina), aur differentiator project/tool
-  // (AI/RAG LangGraph jaisa) summary mein ho to bullet-backed ho.
+  // 64. Summary-experience alignment: if there is a domain claim with an employer in the summary,
+  // that domain should be in that same employer's bullets
+  // (Sahil: Optum + Medicaid/Medicare, neither in the bullets).
+  // Along with that, the summary should open in its first sentence with a result/scale number
+  // (a years claim does not count as a result), and if a differentiator project/tool
+  // (like AI/RAG LangGraph) is in the summary, it should be bullet-backed.
   const DOMAIN_TERMS = ['Medicaid', 'Medicare', 'DRG', 'HCPCS', 'Epic', 'HEDIS',
     'Star Ratings', 'Risk Adjustment', 'prior authorization']
   const GENERIC_CO = new Set(['health', 'care', 'corporation', 'india', 'group',
@@ -1045,7 +1045,7 @@ export function auditChecklist(bullets = [], opts = {}) {
       for (const d of domains) {
         if (!new RegExp(`\\b${d.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(roleBullets))
           alignFlags.push({ employer: role.company, domain: d,
-            reason: 'summary employer+domain daava, us employer ke bullet mein domain nahi' })
+            reason: 'summary employer+domain claim, domain not in that employer\'s bullets' })
       }
     }
   }
@@ -1054,15 +1054,15 @@ export function auditChecklist(bullets = [], opts = {}) {
     firstSentence.replace(/\b\d+\+?\s*(?:years?|yrs?)\b/gi, 'YEARS'))
     || /\b\d[\d,.]*\+?\s+(?:pages|users|SKUs|KPIs|reports|records|claims|employees|dashboards|systems|stores|classes|students|patients|clients|members|experiments|tests|models|queries)\b/i.test(firstSentence)
   if (summaryText && !leadHasResult)
-    alignFlags.push({ reason: 'summary pehla vaakya result/scale number se nahi khulta' })
+    alignFlags.push({ reason: 'summary first sentence does not open with a result/scale number' })
   const summaryAlignment = { exercised: !!summaryText && roleList.length > 0,
     flags: alignFlags.length, detail: alignFlags, leadHasResult,
     label: 'code: employer+domain alignment + lead result; summary claim bullet-backed manual confirm',
     status: alignFlags.length ? 'fail' : 'pass' }
 
   // 65. Obvious duplicate skill expansion (Excel + Advanced Excel).
-  // Sirf modifier-wala duplicate hate; Oracle SQL / SQL jaise asal
-  // alag dialect nahi. Wall trim nahi hai — unique skill lost 0.
+  // Only the modifier duplicate is removed; not genuinely separate dialects
+  // like Oracle SQL / SQL. This is not a wall trim — unique skills lost 0.
   const wallNorm = (wallSkills || []).map((s) => String(s).trim()).filter(Boolean)
   const dupExpansionFlags = []
   for (const s of wallNorm) {
@@ -1079,26 +1079,26 @@ export function auditChecklist(bullets = [], opts = {}) {
   const duplicateSkillExpansion = { exercised: wallNorm.length > 0,
     flags: dupExpansionFlags.length, detail: dupExpansionFlags,
     status: dupExpansionFlags.length ? 'fail' : 'pass',
-    label: 'sirf obvious duplicate hate; wall trim/USP cut nahi' }
+    label: 'only obvious duplicates removed; no wall trim/USP cut' }
 
-  // 66. Summary years present + claimable years se upar nahi.
+  // 66. Summary years present + not above claimable years.
   const claimable66 = dateFactsCheck.exercised ? dateFactsCheck.claimableYears : null
   const claimed66 = experienceYears.claimedYears ?? null
   const yearsFlags = []
-  // Fresher (claimable <1y): years claim nahi hona hi sahi hai —
-  // invented years se bachna hai, claim ki kami defect nahi.
+  // Fresher (claimable <1y): having no years claim is itself right —
+  // avoid invented years; the lack of a claim is not a defect.
   if (summaryText && claimed66 === null && (claimable66 === null || claimable66 >= 1))
-    yearsFlags.push({ reason: 'summary mein years-of-experience claim nahi' })
+    yearsFlags.push({ reason: 'no years-of-experience claim in the summary' })
   if (claimed66 !== null && claimable66 !== null && claimed66 > claimable66)
     yearsFlags.push({ claimedYears: claimed66, claimableYears: claimable66,
-      reason: 'summary years claimable se upar' })
+      reason: 'summary years above claimable' })
   const summaryYears = { exercised: !!summaryText && claimable66 !== null,
     flags: yearsFlags.length, detail: yearsFlags,
     claimedYears: claimed66, claimableYears: claimable66,
     status: yearsFlags.length ? 'fail' : 'pass' }
 
   // 67. Certification completeness WARN (issuer/year missing).
-  // Invent kabhi nahi — missing hai to prep verify, candidate se poochho.
+  // Never invent — if missing, prep verify; ask the candidate.
   const certList = (certifications || []).map((c) =>
     typeof c === 'string' ? c : (c?.name || '')).map((s) => s.trim()).filter(Boolean)
   const ISSUER_RE = /\b(Google|Microsoft|Amazon|AWS|Snowflake|Tableau|Salesforce|Oracle|Coursera|Udemy|LinkedIn Learning|Meta|IBM|dbt|Databricks|Scrum\.org|PMI)\b/i
@@ -1109,7 +1109,7 @@ export function auditChecklist(bullets = [], opts = {}) {
   const certificationCompleteness = { exercised: certList.length > 0,
     flags: certFlags.length, detail: certFlags, total: certList.length,
     status: certFlags.length ? 'warn' : 'pass',
-    label: 'issuer/year missing = warn/prep verify; invent nahi' }
+    label: 'issuer/year missing = warn/prep verify; do not invent' }
 
 
   // 68-74. Adversarial robustness checks (26 Dec 2026 evening):
@@ -1149,7 +1149,7 @@ export function auditChecklist(bullets = [], opts = {}) {
     if ((roleYears !== null && roleYears < 1) || (roleBullets.length >= 4 && numberedShare === 0))
       titleFlags.push({ title: role.title, company: role.company,
         roleYears: roleYears === null ? null : +roleYears.toFixed(2),
-        reason: 'senior title, thin/short evidence — prep verify, title kabhi system nahi badalta' })
+        reason: 'senior title, thin/short evidence — prep verify; the system never changes a title' })
   }
   const titleInflation = { exercised: roleList.length > 0, flags: titleFlags.length,
     detail: titleFlags, status: titleFlags.length ? 'warn' : 'pass' }
@@ -1158,7 +1158,7 @@ export function auditChecklist(bullets = [], opts = {}) {
   const nonEnglish = { exercised: texts.length > 0, flags: hinglishHits.length >= 3 ? 1 : 0,
     detail: [...new Set(hinglishHits)].slice(0, 12),
     status: hinglishHits.length >= 3 ? 'fail' : 'pass',
-    label: 'candidate resume English mein jata hai; Hinglish input writer ko translate karna hai, copy nahi' }
+    label: 'the candidate resume goes in English; the writer must translate Hinglish input, not copy it' }
   const emptyWall = { exercised: true, flags: wallNorm.length === 0 ? 1 : 0,
     detail: wallNorm.length === 0 ? ['skills wall empty — ATS search marega'] : [],
     status: wallNorm.length === 0 ? 'fail' : 'pass' }
@@ -1174,7 +1174,7 @@ export function auditChecklist(bullets = [], opts = {}) {
   }
   const roleOverlap = { exercised: spans68.length > 1, flags: overlapFlags.length,
     detail: overlapFlags, status: overlapFlags.length ? 'warn' : 'pass',
-    label: 'overlap warn/prep explanation; dates system nahi badalta, intern label nahi lagta' }
+    label: 'overlap warn/prep explanation; the system does not change dates, no intern label is added' }
   const gapFlags = []
   const sortedSpans = [...spans68].sort((a, b) => a.start - b.start)
   for (let i = 1; i < sortedSpans.length; i++) {
@@ -1185,12 +1185,12 @@ export function auditChecklist(bullets = [], opts = {}) {
   }
   const longGap = { exercised: sortedSpans.length > 1, flags: gapFlags.length,
     detail: gapFlags, status: gapFlags.length ? 'warn' : 'pass',
-    label: 'long gap warn/prep explanation ready rakho; gap chhupana/invent karna nahi' }
+    label: 'keep a long-gap warn/prep explanation ready; do not hide/invent the gap' }
   // 75. Domain-years claim (Sahil lesson): summary "N years in X"
   // must not exceed tenure in roles showing X. Total != domain.
   const domainClaim = summaryText.match(/(\d+)\s+years?\s+in\s+([^.,;]+)/i)
   let domainYearsCheck = { exercised: false, flags: 0, detail: [], status: 'pass',
-    label: 'domainKeywords bina exercise nahi hua' }
+    label: 'not exercised without domainKeywords' }
   if (domainClaim && (domainKeywords || []).length) {
     const kws = domainKeywords.map((k) => String(k).toLowerCase())
     const spans = []
@@ -1268,7 +1268,7 @@ export function auditChecklist(bullets = [], opts = {}) {
       const hay = exportedText || `${summaryText} ${bulletCorpus}`
       const hits = (String(hay).match(/\*\*[^*]+\*\*/g) || []).length
       return { exercised: true, flags: hits, status: hits ? 'fail' : 'pass',
-        label: 'writer markdown asterisks final text mein leak' }
+        label: 'writer markdown asterisks leaked into the final text' }
     })(),
     addedMetricCap: {
       exercised: addedCount !== null && addedCount !== undefined,
@@ -1276,7 +1276,7 @@ export function auditChecklist(bullets = [], opts = {}) {
       status: (addedCount ?? 0) > 6 ? 'fail' : 'pass',
       label: 'suggested metric cap 6 total code-enforced' },
     // 78. Certifications bold zero (Aditya 26 Dec 19:24 IST, Sahil
-    // Complete SQL type course names bold nahi karne).
+    // Do not bold Complete SQL type course names).
     certificationBold: (() => {
       const hits = certList.filter((c) => /\*\*/.test(c)).length
       return { exercised: certList.length > 0, flags: hits,
@@ -1287,12 +1287,12 @@ export function auditChecklist(bullets = [], opts = {}) {
 }
 
 // ---- Final-PDF gate (gatefix 26 Dec 2026) ---------------------------
-// Pehle audit sirf in-memory bullets par chalta tha; hand-built PDF
-// bina gate ke nikal gaya aur Claude ne woh galtiyaan pakdi jo audit
-// ne "clean" bola tha. Ab FINAL exported PDF ka text parse karke wahi
-// audit chalta hai; code FAIL = delivery block. WARN (original number,
-// wall-only skill, overlap) report mein jaata hai, block nahi karta —
-// candidate ke asal number harden/delete nahi hote.
+// Before, the audit ran only on in-memory bullets; a hand-built PDF
+// went out without a gate and Claude caught the faults the audit
+// had called "clean". Now the same audit runs after parsing the FINAL exported PDF text;
+// code FAIL = delivery block. WARN (original number,
+// wall-only skill, overlap) goes into the report and does not block —
+// the candidate's actual numbers are not hardened/deleted.
 export function parseExportedResumeText(raw) {
   const lines = String(raw || '').replace(/\f/g, '\n').split('\n')
     .map((l) => l.replace(/\s+$/g, ''))
@@ -1393,9 +1393,9 @@ export function gateChecklist(audit, opts = {}) {
   const F = (check, detail) => fails.push({ check, detail })
   const W = (check, detail) => warns.push({ check, detail })
   if (audit.density.status === 'fail') {
-    // Ghani density candidate ke asal number se hai aur tool ne kuch
-    // joda hi nahi to WARN — asal number delete/harden nahi hote.
-    // Kam density FAIL hai: tool ko cap ke andar size metric jodna tha.
+    // If the dense density is from the candidate's actual numbers and the tool added
+    // nothing at all, WARN — actual numbers are not deleted/hardened.
+    // Low density is FAIL: the tool should have added size metrics within the cap.
     if (audit.density.pct > 55 && (addedCount === 0 || audit.addedCurrentCount === 0)) W('1 density high (original numbers)', `${audit.density.withNumber}/${audit.density.total} ${audit.density.pct}%`)
     else F('1 density', `${audit.density.withNumber}/${audit.density.total} ${audit.density.pct}%`)
   }
@@ -1409,11 +1409,11 @@ export function gateChecklist(audit, opts = {}) {
   if (audit.tenseFlagged.length) F('3 tense', `${audit.tenseFlagged.length} bullet flag`)
   if (!audit.shapePass) F('4 shape', `semicolon ${audit.semicolonSharePct}% openerMax ${audit.openerMax}`)
   if (audit.percentScopeExercised && audit.percentScoped < audit.percentTotal)
-    W('5 percent scope', `${audit.percentScoped}/${audit.percentTotal} scoped (baseline prep mein)`)
+    W('5 percent scope', `${audit.percentScoped}/${audit.percentTotal} scoped (baseline in prep)`)
   if (audit.repeatedAddedPercents.length) F('6 repeated added percent', JSON.stringify(audit.repeatedAddedPercents))
   else if (audit.repeatedPercents.length) W('6 repeated percent (original)', JSON.stringify(audit.repeatedPercents))
   if (audit.plusFormAdded !== null && audit.plusFormAdded > 2) F('7 plus-form added', String(audit.plusFormAdded))
-  else if (audit.plusForm > 2) W('7 plus-form (original, harden nahi)', String(audit.plusForm))
+  else if (audit.plusForm > 2) W('7 plus-form (original, do not harden)', String(audit.plusForm))
   if (audit.unsureAdded !== null && audit.unsureAdded > 0) F('8 unsure added', String(audit.unsureAdded))
   else if (audit.unsureForm > 0) W('8 unsure form (original)', String(audit.unsureForm))
   if (audit.summaryWords && audit.summaryWords < 30)
@@ -1473,7 +1473,7 @@ export function gateChecklist(audit, opts = {}) {
     ['78 certifications bold zero', audit.certificationBold],
   ]
   for (const [name, c] of gateChecks) {
-    if (!c || !c.exercised) { W(name, 'exercise nahi hua'); continue }
+    if (!c || !c.exercised) { W(name, 'not exercised'); continue }
     const detail = c.detail || c.duplicateTerms || c.orphanLines || []
     const extra = c.orphanLines?.length ? ` orphan:${c.orphanLines.join(' | ')}` : ''
     const paren = c.parenDuplicates?.length ? ` parenDup:${c.parenDuplicates.join(',')}` : ''

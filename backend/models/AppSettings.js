@@ -198,8 +198,8 @@ const AppSettings = mongoose.model('AppSettings', appSettingsSchema)
 /**
  * Returns the singleton global AppSettings document, creating it with defaults if missing.
  */
-// PERF (27 Dec 2026): settings har request par Mongo ja raha tha
-// (ping hi ~330ms hai — doori). 15s cache; admin save par invalidate.
+// PERF (27 Dec 2026): settings were going to Mongo on every request
+// (the ping itself is ~330ms — distance). 15s cache; invalidate on admin save.
 // Rollback: SETTINGS_CACHE=off.
 let _settingsCache = { at: 0, doc: null }
 export function invalidateGlobalSettingsCache() {

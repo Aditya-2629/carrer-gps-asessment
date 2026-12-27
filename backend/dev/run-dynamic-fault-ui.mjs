@@ -1,10 +1,10 @@
-// Runner: chaaron asli candidate par dynamic fault list + preview page.
-// Local dev only. Production guard: panel ki tarah ye bhi prod mein nahi chalega.
+// Runner: dynamic fault list + preview page on all four real candidates.
+// Local dev only. Production guard: like the panel, this also will not run in prod.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { buildDynamicFaultList } from './dynamicFaultUi.mjs'
 
 if (process.env.NODE_ENV === 'production') {
-  console.error('DYNAMIC FAULT UI BLOCKED: dev preview only, production wiring alag step hai.')
+  console.error('DYNAMIC FAULT UI BLOCKED: dev preview only; production wiring is a separate step.')
   process.exit(1)
 }
 const DIR = process.env.HOME + '/workspace/your_files/other-candidates-run'
@@ -15,8 +15,8 @@ const CANDS = [
   { slug: 'haswanth-valluru', name: 'Haswanth Valluru', role: 'Supply Chain Data Analyst',
     domain: 'supply chain', domainKeywords: ['supply chain', 'inventory', 'demand', 'forecast'],
     domainVocab: ['safety stock', 'MAPE', 'reorder point', 'lead time', 'demand planning', 'inventory turnover', 'fill rate', 'S&OP'] },
-  // Alekya full-stack hai (banking + healthcare clients), healthcare
-  // data analyst nahi — galat domain dene se jhoothe fault bante the.
+  // Alekya is full-stack (banking + healthcare clients), not a healthcare
+  // data analyst — giving the wrong domain made false faults.
   { slug: 'alekya-maddu', name: 'Alekya Maddu', role: 'Senior Full Stack Developer',
     domain: 'full-stack', domainKeywords: [], domainVocab: [] },
   { slug: 'sahil-healthcare-ba', name: 'Sahil Kaushik', role: 'Healthcare Business Analyst',
@@ -51,8 +51,8 @@ button.on{background:#15803D;color:#fff;border-color:#15803D}
 .why,.fix{font-size:14px;margin:6px 0}.fix b{color:#15803D}
 .meta{color:#666;font-size:13px}
 </style></head><body>
-<h1>Har candidate ki apni galtiyaan — dynamic list</h1>
-<p class="sub">Ye fixed template nahi hai. Jo galti resume mein hai wahi dikhegi, impact ke hisaab se rank karke — exact line, result par asar kyun, aur fix ya candidate se sawaal. Candidate badlo, list poori badal jayegi.</p>
+<h1>Every candidate's own faults — dynamic list</h1>
+<p class="sub">This is not a fixed template. Only the fault that is in the resume will show, ranked by impact — the exact line, why the effect on the result, and a fix or a question for the candidate. Change the candidate and the whole list will change.</p>
 <div class="tabs" id="tabs"></div><div id="meta" class="meta"></div><div id="list"></div>
 <script>
 const DATA=${data};let cur=Object.keys(DATA)[0];
@@ -60,12 +60,12 @@ function render(){
  document.getElementById('tabs').innerHTML=Object.entries(DATA).map(([k,v])=>
   '<button class="'+(k===cur?'on':'')+'" onclick="cur=\\''+k+'\\';render()">'+v.name+'</button>').join('');
  const d=DATA[cur];
- document.getElementById('meta').textContent=d.name+' · '+d.role+' · kul '+d.summary.total+' galtiyaan ('+d.summary.high+' high, '+d.summary.medium+' medium, '+d.summary.low+' low) · candidate se sawaal '+d.summary.candidateOwned+', pipeline fix '+d.summary.pipelineOwned;
+ document.getElementById('meta').textContent=d.name+' · '+d.role+' · total '+d.summary.total+' faults ('+d.summary.high+' high, '+d.summary.medium+' medium, '+d.summary.low+' low) · questions for the candidate '+d.summary.candidateOwned+', pipeline fix '+d.summary.pipelineOwned;
  document.getElementById('list').innerHTML=d.faults.map(f=>
-  '<div class="card"><span class="rank">#'+f.rank+'</span> <span class="sev '+f.severity+'">'+f.severity+'</span> <b>'+f.type.replace(/_/g,' ')+'</b> <span class="meta">impact '+f.impactScore+' · '+f.section+' · '+(f.owner==='candidate'?'candidate se sawaal':'pipeline fix')+'</span>'+
+  '<div class="card"><span class="rank">#'+f.rank+'</span> <span class="sev '+f.severity+'">'+f.severity+'</span> <b>'+f.type.replace(/_/g,' ')+'</b> <span class="meta">impact '+f.impactScore+' · '+f.section+' · '+(f.owner==='candidate'?'question for the candidate':'pipeline fix')+'</span>'+
   '<div class="ev">'+f.evidence.replace(/</g,'&lt;')+'</div>'+
-  '<p class="why"><b>Result par asar:</b> '+f.whyItMatters.replace(/</g,'&lt;')+'</p>'+
-  '<p class="fix"><b>Fix / sawaal:</b> '+f.fixOrQuestion.replace(/</g,'&lt;')+'</p></div>').join('');
+  '<p class="why"><b>Effect on the result:</b> '+f.whyItMatters.replace(/</g,'&lt;')+'</p>'+
+  '<p class="fix"><b>Fix / question:</b> '+f.fixOrQuestion.replace(/</g,'&lt;')+'</p></div>').join('');
 }
 render();
 </script></body></html>`

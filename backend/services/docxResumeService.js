@@ -495,8 +495,8 @@ const EMPHASIS_SCALE_PATTERNS = [
   /\b\d[\d,.]*\+?\s*%/g,
   /\b\d[\d,.]*\+/g,
 ]
-// Alekya WHY chain (Sanjana retest): result phrase poora bold,
-// sirf tool naam nahi; filler/akela verb kabhi nahi.
+// Alekya WHY chain (Sanjana retest): bold the full result phrase,
+// not only the tool name; never filler/a lone verb.
 const EMPHASIS_RESULT_PATTERNS = [
   /\b(?:reducing|cutting|lowering|improving|increasing|raising|shortening|eliminating|freeing)\b[^,.;]{0,45}?\d[\d,.]*\s*%/gi,
   /\b\d[\d,.]*\s*%\s+(?:improvement|increase|reduction|decrease|accuracy|efficiency)\b(?:\s+in\s+[a-z]+(?:\s+[a-z]+){0,2})?/gi,
@@ -522,9 +522,9 @@ export function autoEmphasisSpans(text, candidateSkills = []) {
     if (paren) paren[1].split(',').forEach((x) => { if (x.trim().length >= 2) terms.add(x.trim()) })
   }
   // Filler bold zero — Python mirror (_generic_bold): generic
-  // activity phrase wall mein rahegi, bold sirf tool/number/
+  // activity phrase stays in the wall; bold only tool/number/
   // standard/result chain (Sahil baseline-ignore 7.5/10 heavy
-  // bolding; 70% cut reject, WHY chain barkarar).
+  // bolding; 70% cut rejected, WHY chain kept).
   const GENERIC_BOLD = /reporting|analysis|management|communication|collaboration|documentation|requirements|gathering|process|quality|validation|reconciliation|governance|storytelling|visualization|care$|operations|stakeholder|business|development|extraction|transformation|modeling|design$|testing|delivery|support|tracking|monitoring|specifications?|user stor|acceptance criteria|scenarios?|test cases?|stored procedures?|dictionaries|clinical|window functions?|star schema|use cases?|traceability|workflows?|guides?|sops?$|mapping|reviews?$|checks?$/i
   const STANDARDS = new Set(['HIPAA', 'PHI', 'HEDIS', 'ICD-10', 'CPT/HCPCS', 'DRG', 'PMPM', 'WCAG 2.1 AA', 'Section 508', 'EDI X12 837/835', 'HL7', 'FHIR', 'Medicaid', 'Medicare', 'Star Ratings', 'Risk Adjustment'])
   for (const term of [...terms].filter((t) => STANDARDS.has(t) || !GENERIC_BOLD.test(t))) {
@@ -703,10 +703,10 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
   }
 
   // Contact line — FIXED order (Aditya 27 Dec 2026): location >
-  // mobile > email > LinkedIn > GitHub > portfolio, candidate kisi
-  // bhi order mein de. Lamba header font ghata kar ek line mein
-  // (mobile neeche kabhi na gire), missing item skip, invent nahi,
-  // link clickable preserved. Gate checkContactHeader se.
+  // mobile > email > LinkedIn > GitHub > portfolio, whatever order the
+  // candidate gave. A long header shrinks its font to fit one line
+  // (mobile never drops below), missing items are skipped, nothing invented,
+  // links stay clickable. Gate via checkContactHeader.
   const portfolioUrl = contact.portfolio || contact.website || sanitizedResume.portfolio || sanitizedResume.website || ''
   const contactFields = {
     location: decodeHtmlEntities(contact.location || ''),
@@ -783,11 +783,11 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
 
   // Section order variant (27 Dec 2026): default proof-first
   // (summary > experience > projects > skills > education >
-  // certifications, purana layout barkaraar); competencies-first sirf
-  // config/flag par (summary > skills > experience > projects > ...)
-  // judge A/B ke liye. Har section block collect hota hai, phir
-  // variant order mein judta hai — content/heading style nahi badla,
-  // certifications bold 0% barkaraar.
+  // certifications, old layout kept); competencies-first only
+  // on config/flag (summary > skills > experience > projects > ...)
+  // for judge A/B. Every section block is collected, then
+  // joined in variant order — content/heading style unchanged,
+  // certifications bold 0% kept.
   const sectionOrder = resolveSectionOrderVariant({
     variant: config.sectionOrderVariant ?? null, resume: sanitizedResume })
   const sectionBlocks = {}
@@ -916,9 +916,9 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
 
   })
   // 5. SKILLS WALL (compact, categorized, dense bullet-proven wall).
-  // Default proof-first mein experience + projects ke BAAD (Alekya
-  // universal, v11/G); competencies-first variant mein summary ke
-  // turant baad. Heading variant se aata hai. No section dropped.
+  // In default proof-first, AFTER experience + projects (Alekya
+  // universal, v11/G); in the competencies-first variant, right
+  // after the summary. The heading comes from the variant. No section dropped.
   collectSection('skills', () => {
   if (skillGroups.length > 0) {
     children.push(createSectionHeading(sectionOrder.skillsHeading, config.tightSpacing ? 120 : 160, 60))
@@ -1130,7 +1130,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
   }
 
   })
-  // Variant order mein section jodo (summary upar pehle hi hai).
+  // Add sections in variant order (summary is already at the top).
   for (const key of sectionOrder.order) {
     if (key === 'summary') continue
     if (sectionBlocks[key]?.length) children.push(...sectionBlocks[key])
@@ -1326,12 +1326,12 @@ export async function buildAtsTailoredDocx(canonicalResume = {}, tailoredBullets
     jdKeywords
   )
 
-  // Two-lane wiring (prefinal-C, 23 Dec 2026 IST): polish lane ke
-  // grammar/tense/summary/headline fixes production DOCX tak tabhi
-  // pahunchte hain jab ye flag ON ho. Default OFF — production
-  // behaviour bilkul nahi badalta jab tak Aditya flag on na kare.
-  // Flag on par bhi polish fail ho to original sanitized resume hi
-  // render hota hai (fail-open, DOCX kabhi nahi rukta).
+  // Two-lane wiring (prefinal-C, 23 Dec 2026 IST): the polish lane's
+  // grammar/tense/summary/headline fixes reach the production DOCX only
+  // when this flag is ON. Default OFF — production
+  // behaviour does not change at all until Aditya turns the flag on.
+  // Even with the flag on, if polish fails the original sanitized resume
+  // is rendered (fail-open, DOCX never stops).
   if (options.polishLane === true || process.env.RESUME_POLISH_LANE === 'on') {
     try {
       const flattenSkills = (src) => {
@@ -1353,7 +1353,7 @@ export async function buildAtsTailoredDocx(canonicalResume = {}, tailoredBullets
         for (const key of Object.keys(sanitizedResume)) delete sanitizedResume[key]
         Object.assign(sanitizedResume, polished.resume)
         warnings.push(`polish lane applied (${(polished.changes || []).length} changes)`)
-        if (polished.prepVerify?.length) warnings.push(`prep-verify: ${polished.prepVerify.length} unconfirmed JD skills wall mein nahi gaye`)
+        if (polished.prepVerify?.length) warnings.push(`prep-verify: ${polished.prepVerify.length} unconfirmed JD skills did not go into the wall`)
       }
     } catch (err) {
       warnings.push(`polish lane skipped (fail-open): ${err?.message || err}`)
@@ -1466,12 +1466,12 @@ export async function buildAtsTailoredDocx(canonicalResume = {}, tailoredBullets
   const tenseWarnings = []
   const config = { tightMargin: false, tightFont: false, tightSpacing: true, shortenSummary: false, prioritizeBullets: false, tenseWarnings,
     // Section order variant flag (27 Dec): explicit option > resume
-    // field > env > default proof-first (resolver buildDocxModel mein).
+    // field > env > default proof-first (resolver in buildDocxModel).
     sectionOrderVariant: options.sectionOrderVariant ?? canonicalResume?.sectionOrderVariant ?? null }
   const resolvedSectionOrder = resolveSectionOrderVariant({
     variant: config.sectionOrderVariant, resume: sanitizedResume })
-  // Python fallback renderer ko bhi wahi variant mile (dono renderer
-  // ek order dein), aur contact header gate report result mein jaye.
+  // The Python fallback renderer must get the same variant too (both renderers
+  // give one order), and the contact header gate goes into the report result.
   sanitizedResume.sectionOrderVariant = resolvedSectionOrder.variant
   sanitizedResume.sectionOrder = resolvedSectionOrder.order.filter((x) => x !== 'summary')
   config.contactHeaderReport = {}
