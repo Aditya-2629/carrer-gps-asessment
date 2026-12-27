@@ -4,7 +4,7 @@ import { isChunkLoadError, reloadForStaleChunk } from '../../lib/chunkReload.js'
 export default class RootErrorBoundary extends React.Component {
   constructor(props) {
     super(props)
-    this.state = { hasError: false, error: null, errorInfo: null, showDetails: false }
+    this.state = { hasError: false, error: null, errorInfo: null }
   }
 
   static getDerivedStateFromError(error) {
@@ -65,7 +65,7 @@ export default class RootErrorBoundary extends React.Component {
                 Crafture Career GPS
               </h2>
               <p className="text-sm text-slate-400 leading-relaxed">
-                An unexpected interface issue occurred. Your saved progress is preserved.
+                Something went wrong. Your saved answers are safe. Please refresh the page.
               </p>
             </div>
 
@@ -75,7 +75,7 @@ export default class RootErrorBoundary extends React.Component {
                 onClick={this.handleReload}
                 className="py-2.5 px-5 rounded-xl text-sm font-semibold text-white bg-[#15803D] hover:bg-[#166534] transition-colors shadow-lg cursor-pointer"
               >
-                Refresh Page
+                Refresh page
               </button>
 
               <button
@@ -83,32 +83,10 @@ export default class RootErrorBoundary extends React.Component {
                 onClick={this.handleReset}
                 className="py-2.5 px-5 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-750 text-sm font-medium text-slate-200 transition-colors cursor-pointer"
               >
-                Restart Session
+                Start again
               </button>
             </div>
 
-            <div className="pt-2 text-left">
-              <button
-                type="button"
-                onClick={() => this.setState((prev) => ({ showDetails: !prev.showDetails }))}
-                className="text-xs text-slate-500 hover:text-slate-300 transition-colors underline cursor-pointer"
-              >
-                {this.state.showDetails ? 'Hide technical details' : 'Show technical details'}
-              </button>
-
-              {this.state.showDetails && (
-                <div className="mt-3 p-3 bg-slate-950/70 border border-slate-800/80 rounded-xl text-[11px] font-mono text-rose-300 max-h-48 overflow-y-auto text-left leading-normal">
-                  <div className="font-bold mb-1">
-                    {this.state.error?.name}: {this.state.error?.message}
-                  </div>
-                  {this.state.error?.stack && (
-                    <pre className="text-[10px] text-slate-400 whitespace-pre-wrap">
-                      {this.state.error.stack}
-                    </pre>
-                  )}
-                </div>
-              )}
-            </div>
           </div>
         </div>
       )

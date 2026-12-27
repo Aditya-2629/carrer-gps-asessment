@@ -427,20 +427,22 @@ export default function AnalysisLoader() {
             <WarningCircle size={32} weight="fill" />
           </div>
           <h3 className="text-xl font-bold text-[var(--text-primary)]" style={{ fontFamily: 'var(--font-head)' }}>
-            Processing Error
+            We hit a problem
           </h3>
-          <div className="bg-rose-500/5 p-4 rounded-xl border border-rose-500/20 text-xs text-rose-800 dark:text-rose-300 font-mono text-left leading-relaxed break-words">
-            {errorMessage}
-          </div>
+          <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+            {/resume/i.test(errorMessage)
+              ? 'We could not read your resume file. Please go back and upload the original PDF or Word file again.'
+              : 'Something went wrong while making your report. Your answers are safe. Please go back and try again.'}
+          </p>
           <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-            Please make sure your LinkedIn URL is public and valid, or re-upload a clear PDF/Word resume document.
+            Your saved answers will stay as they are.
           </p>
           <button
             onClick={() => setPhase(PHASES.ASSESSMENT)}
             className="w-full btn-primary min-h-[44px] text-xs py-3 rounded-xl flex items-center justify-center gap-2 cursor-pointer"
           >
             <ArrowLeft size={16} weight="bold" />
-            <span>Go Back to Assessment & Fix Input</span>
+            <span>Go back and try again</span>
           </button>
         </motion.div>
       </div>

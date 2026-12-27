@@ -604,9 +604,17 @@ export const saveAnswers = async (req, res) => {
     // Team1 wire-up: silent success on parse-fail/empty resume is off —
     // a clear 422 + re-upload state (scanned/password/corrupt).
     if (!user.resumeJson?.experiences?.length && !user.resumeJson?.experience?.length && !user.resumeJson?.skills?.length) {
+      // No file in this request means we never received it (e.g. page
+      // reload lost it) - do not blame the candidate's file as scanned.
+      if (!req.file) {
+        return res.status(422).json({
+          success: false, code: 'RESUME_FILE_MISSING', nextAction: 'reupload_resume',
+          message: 'We could not find your uploaded resume. Please upload your resume again.',
+        })
+      }
       return res.status(422).json({
         success: false, code: 'RESUME_PARSE_FAILED', nextAction: 'reupload_resume',
-        message: 'Your resume could not be read (it may be scanned/password-protected/corrupt). Please upload a text PDF/DOCX again.',
+        message: 'We could not read this resume file. Please upload the original PDF or Word file.',
       })
     }
     return res.status(200).json({

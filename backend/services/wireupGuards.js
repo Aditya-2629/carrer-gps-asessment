@@ -226,7 +226,7 @@ export function assessParse({ text = '', resume = null, fileName = '', parseErro
   return { ok, status: ok ? 'parsed' : 'parse_failed_needs_reupload',
     httpStatus: ok ? 200 : 422, reasons,
     userMessage: ok ? 'Resume received, moving ahead.'
-      : 'Your resume could not be read (it may be scanned/password-protected/corrupt). Please upload a text PDF/DOCX again — the report will not be made on an empty resume.',
+      : 'We could not read this resume file. Please upload the original PDF or Word file.',
     nextAction: ok ? 'continue_assessment' : 'reupload_resume',
     stats: { textChars: cleanText.length, experiences: exps.length, bullets, skills: skills.length, fileName } }
 }

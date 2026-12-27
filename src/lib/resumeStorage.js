@@ -7,6 +7,9 @@ const DB_NAME = 'crafture_resume_store'
 const DB_VERSION = 1
 const STORE_NAME = 'files'
 const RESUME_KEY = 'uploaded_resume'
+// Same-tab session flag: reload keeps sessionStorage, a new browser
+// session does not, so a previous candidate's file is never reused.
+const SESSION_FLAG = 'cgps_resume_file_in_session'
 
 function openDB() {
   return new Promise((resolve, reject) => {
@@ -31,6 +34,7 @@ function openDB() {
 
 export async function saveResumeFileToStorage(file) {
   if (!file || !(file instanceof Blob)) return
+  try { sessionStorage.setItem(SESSION_FLAG, file.name || 'resume') } catch (_e) {}
   try {
     const db = await openDB()
     if (!db) return
@@ -48,6 +52,7 @@ export async function saveResumeFileToStorage(file) {
 
 export async function getResumeFileFromStorage() {
   try {
+    if (!sessionStorage.getItem(SESSION_FLAG)) return null
     const db = await openDB()
     if (!db) return null
     return new Promise((resolve) => {
@@ -77,6 +82,7 @@ export async function getResumeFileFromStorage() {
 }
 
 export async function clearResumeFileFromStorage() {
+  try { sessionStorage.removeItem(SESSION_FLAG) } catch (_e) {}
   try {
     const db = await openDB()
     if (!db) return

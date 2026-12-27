@@ -106,15 +106,9 @@ const useAppStore = create((set) => ({
   phase: PHASES.ASSESSMENT,
   gateStep: GATE_STEPS.EMAIL,
   setPhase: (phase) => {
-    if (phase === PHASES.ASSESSMENT) {
-      clearResumeFileFromStorage().catch(() => {})
-      if (typeof window !== 'undefined') {
-        window.__uploadedResumeFile = null
-      }
-      set({ phase, resumeFile: null })
-    } else {
-      set({ phase })
-    }
+    // Never clear the uploaded resume on a phase change: after OTP or a
+    // reload the report step still needs the file. Explicit reset() clears it.
+    set({ phase })
   },
   setGateStep: (gateStep) => set({ gateStep }),
 
@@ -395,19 +389,15 @@ export const showToast = (message, type = 'info') => {
 
 if (typeof window !== 'undefined') {
   window.__useAppStore = useAppStore
-  // Never hydrate resume in ASSESSMENT phase — always show fresh empty dropzone
-  if (useAppStore.getState().phase === PHASES.ASSESSMENT) {
-    clearResumeFileFromStorage().catch(() => {})
-    window.__uploadedResumeFile = null
-    useAppStore.setState({ resumeFile: null })
-  } else {
-    getResumeFileFromStorage().then((storedFile) => {
-      if (storedFile && !useAppStore.getState().resumeFile) {
-        window.__uploadedResumeFile = storedFile
-        useAppStore.setState({ resumeFile: storedFile })
-      }
-    }).catch(() => {})
-  }
+  // Restore the uploaded resume after a reload (same-tab session only,
+  // enforced inside resumeStorage). Clearing it here broke report
+  // generation after OTP/reload with a false "scanned resume" error.
+  getResumeFileFromStorage().then((storedFile) => {
+    if (storedFile && !useAppStore.getState().resumeFile) {
+      window.__uploadedResumeFile = storedFile
+      useAppStore.setState({ resumeFile: storedFile })
+    }
+  }).catch(() => {})
 }
 
 export default useAppStore
