@@ -1591,7 +1591,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
             setCouponModalOpen(true)
           }}
           aria-haspopup="dialog"
-          className="print:hidden fixed left-3 bottom-4 sm:left-6 sm:bottom-6 z-40 inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-emerald-600/40 bg-[var(--surface-raised)] px-3.5 py-2 text-xs sm:text-sm font-semibold text-emerald-700 dark:text-emerald-400 shadow-lg hover:bg-emerald-50 dark:hover:bg-emerald-950 transition-colors cursor-pointer"
+          className="print:hidden fixed left-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] sm:left-6 sm:bottom-6 z-40 inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-emerald-600/40 bg-[var(--surface-raised)] px-3.5 py-2 text-xs sm:text-sm font-semibold text-emerald-700 dark:text-emerald-400 shadow-lg hover:bg-emerald-50 dark:hover:bg-emerald-950 transition-colors cursor-pointer"
         >
           <Ticket size={16} weight="bold" />
           Have a coupon?
