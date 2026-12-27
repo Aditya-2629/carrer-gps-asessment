@@ -30,7 +30,8 @@
     "pdf-parse": "^2.4.5",
     "pdfkit": "^0.20.2",
     "react": "^19.3.1",
-    "resend": "^6.17.2"
+    "resend": "^6.17.2",
+    "tesseract.js": "^6.0.1"
   },
   "devDependencies": {
     "nodemon": "^3.1.0"

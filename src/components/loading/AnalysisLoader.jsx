@@ -141,7 +141,7 @@ function mapEventToState(stage, agent, message) {
 }
 
 export default function AnalysisLoader() {
-  const { userId, formData, setReportData, setPhase } = useAppStore()
+  const { userId, formData, setReportData, setPhase, setCurrentStep } = useAppStore()
   const [errorMessage, setErrorMessage] = useState(null)
   const [jobStarted, setJobStarted] = useState(false)
   const [agentStates, setAgentStates] = useState({ resume: 'working', linkedin: 'working', overall: 'working' })
@@ -438,7 +438,7 @@ export default function AnalysisLoader() {
             Your saved answers will stay as they are.
           </p>
           <button
-            onClick={() => setPhase(PHASES.ASSESSMENT)}
+            onClick={() => { setCurrentStep(0, -1); setPhase(PHASES.ASSESSMENT) }}
             className="w-full btn-primary min-h-[44px] text-xs py-3 rounded-xl flex items-center justify-center gap-2 cursor-pointer"
           >
             <ArrowLeft size={16} weight="bold" />

@@ -5,6 +5,7 @@
 
 import { TextNormalizer } from './textNormalizer.js'
 import { PARSER_WARNINGS } from './parserTypes.js'
+import { ocrPdfBuffer } from './ocrParser.js'
 
 export class PDFParser {
   /**
@@ -102,6 +103,23 @@ export class PDFParser {
         }
       } catch (_linkErr) {
         // non-blocking link extraction
+      }
+
+      // Scanned / image-only PDF: almost no text layer. Read the pages
+      // with OCR instead of rejecting the candidate's resume.
+      const textOnly = aggregatedText.replace(/--- Page \d+ ---/g, '').trim()
+      if (textOnly.length < 200) {
+        try {
+          const ocrText = await ocrPdfBuffer(buffer)
+          if (ocrText && ocrText.trim().length > textOnly.length) {
+            aggregatedText = TextNormalizer.cleanText(ocrText)
+            pages.length = 0
+            pages.push({ pageNumber: 1, text: aggregatedText })
+            console.log(`[PDFParser] OCR recovered ${aggregatedText.length} chars from scanned/image PDF`)
+          }
+        } catch (ocrErr) {
+          console.warn('[PDFParser] OCR fallback failed:', ocrErr.message)
+        }
       }
 
       // Evaluate quality and warnings
