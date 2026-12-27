@@ -11,6 +11,7 @@ import FindingFeedback from '../models/FindingFeedback.js'
 import { apifyKeyPool, geminiKeyPool } from '../utils/smartKeyPool.js'
 import { purgeAllKeyCooldowns } from '../ai/gateway/roundRobinKeyManager.js'
 import { DEFAULT_PRICING, getEffectiveUsdToInrRate } from '../utils/costTracker.js'
+import { adminCacheGet, adminCacheSet } from '../utils/adminCache.js'
 
 /**
  * Stage name mapper based on agent and model purpose
@@ -855,6 +856,8 @@ export async function getOpenRouterBalance(req, res) {
  */
 export async function getAnalyticsOverview(req, res) {
   try {
+    const cached = adminCacheGet('analytics-overview')
+    if (cached) return res.status(200).json(cached)
     const fiveMinsAgo = new Date(Date.now() - 5 * 60 * 1000)
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
 
@@ -992,7 +995,7 @@ export async function getAnalyticsOverview(req, res) {
       if (row._id) deviceBreakdown[row._id] = row.count
     })
 
-    return res.status(200).json({
+    return res.status(200).json(adminCacheSet('analytics-overview', {
       success: true,
       liveActiveCount,
       funnel,
@@ -1010,7 +1013,7 @@ export async function getAnalyticsOverview(req, res) {
         referrer: s.referrer,
         abandonedDraft: s.abandonedDraft || {},
       })),
-    })
+    }))
   } catch (err) {
     console.error('[AdminTelemetry] getAnalyticsOverview error:', err)
     return res.status(500).json({ success: false, message: 'Failed to retrieve analytics overview.' })

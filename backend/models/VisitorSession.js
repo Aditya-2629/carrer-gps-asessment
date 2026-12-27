@@ -33,6 +33,8 @@ const visitorSessionSchema = new mongoose.Schema(
 
 // Auto-expire raw visitor sessions after 7 days (604800s) to protect MongoDB 512MB tier
 visitorSessionSchema.index({ lastHeartbeatAt: 1 }, { expireAfterSeconds: 604800 })
+// Admin overview 30-day funnel/device aggregation createdAt par chalti hai
+visitorSessionSchema.index({ createdAt: -1 })
 
 const VisitorSession = mongoose.model('VisitorSession', visitorSessionSchema)
 export default VisitorSession

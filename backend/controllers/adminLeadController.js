@@ -28,6 +28,7 @@ import {
   buildAttempts,
 } from '../services/adminV2View.js'
 import { recordError } from '../services/errorTracking.js'
+import { adminCacheGet, adminCacheSet } from '../utils/adminCache.js'
 
 /** Attempts (exact timestamps) for a set of raw user docs, keyed by id.
  *  One ReportJob query for the page; AgentRun fallback only for users
@@ -197,14 +198,20 @@ function costDetailFields(agg, id) {
   }
 }
 
+// PERF (27 Dec 2026): 'answers' poora select karne se har lead ke saath
+// answers.linkedinData (scraped LinkedIn blob, ~324KB/65 leads) aur
+// aiReport.user_answers uski duplicate copy aa rahi thi — leads payload
+// 1.27MB. Sirf wahi chhote subfields jo list/metrics asal mein padhte
+// hain. Dossier endpoint alag se full doc load karta hai, woh untouched.
 const LEAD_USER_SELECT = [
   'email', 'isVerified', 'createdAt', 'updatedAt', 'resumeName', 'linkedinUrl',
-  'answers',
+  'answers.name', 'answers.phone', 'answers.targetRole', 'answers.currentRole',
+  'answers.experience', 'answers.leadPipeline', 'answers.callBooked',
   'reportUnlocked', 'unlockedAt', 'deliveredAt', 'callBooked', 'callBookedAt', 'accessGrant',
   'pipelineStage', 'adminNotes', 'followUpDate',
   'totalCostUsd', 'totalCostInr', 'costBreakdown',
   'aiReport.career_health_score', 'aiReport.score', 'aiReport.heroScore', 'aiReport.gps_score', 'aiReport.primary_bottleneck',
-  'aiReport.phase', 'aiReport.funnel_phase_90d', 'aiReport.detectedPhase', 'aiReport.user_answers', 'aiReport.funnel_stages', 'aiReport.effectiveSpecialization', 'aiReport.experience_years',
+  'aiReport.phase', 'aiReport.funnel_phase_90d', 'aiReport.detectedPhase', 'aiReport.funnel_stages.bottleneckStageId', 'aiReport.effectiveSpecialization', 'aiReport.experience_years',
   'aiReport.resume_agent.dashboard.score', 'aiReport.resume_agent.candidateSnapshot',
   'aiReport.resume_agent.keywordAlignment.missingKeywords', 'aiReport.resume_agent.keywordAlignment.missingFromResume', 'aiReport.resume_agent.keywordAlignment.missingHardSkills',
   'aiReport.resume_agent.keywordAlignment.matchedKeywords', 'aiReport.resume_agent.keywordAlignment.matchedSkills',
@@ -378,8 +385,12 @@ export function calculateLeadMetrics(user) {
     bottleneckPhase: r.primary_bottleneck?.phase || r.bottleneck_phase || null,
     detectedPhase: r.detectedPhase || r.phase || r.funnel_phase_90d || r.primary_bottleneck?.phase || null,
     effectiveSpecialization: r.effectiveSpecialization || r.inferredSpecialization || null,
-    answers: user.answers || r.user_answers || {},
-    funnelStages: r.funnel_stages || null,
+    // PERF: list response mein scraped LinkedIn blob kabhi nahi
+    // (full-doc callers jaise updateLeadStage par bhi strip).
+    answers: (() => { const a = { ...(user.answers || {}) }; delete a.linkedinData; return a })(),
+    funnelStages: r.funnel_stages
+      ? { bottleneckStageId: r.funnel_stages.bottleneckStageId ?? null }
+      : null,
     reportUnlocked: Boolean(user.reportUnlocked),
     accessGrant: user.accessGrant || null,
     unlockedAt: user.unlockedAt || null,
@@ -580,6 +591,8 @@ export async function listLeads(req, res) {
 
 export async function getLeadStats(_req, res) {
   try {
+    const cached = adminCacheGet('leads-stats')
+    if (cached) return res.status(200).json(cached)
     const users = await User.find({})
       .select(LEAD_USER_SELECT)
       .lean()
@@ -630,7 +643,7 @@ export async function getLeadStats(_req, res) {
     const convertedOrPlaced = stages.converted + stages.placed + stages.scheduled
     const conversionRate = totalLeads > 0 ? `${((convertedOrPlaced / totalLeads) * 100).toFixed(1)}%` : '0.0%'
 
-    return res.status(200).json({
+    return res.status(200).json(adminCacheSet('leads-stats', {
       success: true,
       totalLeads,
       coachingHotLeads,
@@ -639,7 +652,7 @@ export async function getLeadStats(_req, res) {
       phaseBottlenecks,
       avgIntentScore,
       conversionRate,
-    })
+    }))
   } catch (err) {
     console.error('[AdminLeadController] getLeadStats error:', err)
     return res.status(500).json({ success: false, message: 'Failed to load lead stats.' })

@@ -24,6 +24,7 @@ import { syncDbApiKeys } from './ai/gateway/roundRobinKeyManager.js'
 import { apifyKeyPool } from './utils/smartKeyPool.js'
 import { syncRuntimeEngineConfigFromDb } from './controllers/adminDynamicController.js'
 import { mongoConnectOptions } from './utils/mongoPool.js'
+import { gzipJson } from './utils/gzipJson.js'
 import { recordError, flushPendingErrors } from './services/errorTracking.js'
 import {
   collectHealthReport, healthTransitionRecorder,
@@ -166,6 +167,9 @@ const feedbackLimiter = rateLimit({
     message: 'Too many feedback submissions. Please try again in 15 minutes.',
   },
 })
+
+// JSON gzip (admin payload 11x chhota; SSE/CSV/PDF untouched, GZIP_JSON=off rollback)
+app.use(gzipJson)
 
 // Mount rate limiters on public entrypoints
 app.use('/api/assessment', aiLimiter)

@@ -14,6 +14,7 @@ import { adminLogin } from '../utils/adminAuth.js'
 import { adminLoginGuard } from '../utils/adminLoginGuard.js'
 import { buildCandidateResumeDocx } from '../services/docxResumeService.js'
 import { DEFAULT_PRICING, getEffectiveUsdToInrRate } from '../utils/costTracker.js'
+import { adminCacheGet, adminCacheSet } from '../utils/adminCache.js'
 
 // ─── Auth ────────────────────────────────────────────────────────────────────
 
@@ -252,6 +253,8 @@ export const bulkDeleteUsers = async (req, res) => {
 
 export const getStats = async (_req, res) => {
   try {
+    const cached = adminCacheGet('admin-stats')
+    if (cached) return res.status(200).json(cached)
     const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
     const startOfToday = new Date()
     startOfToday.setHours(0, 0, 0, 0)
@@ -458,7 +461,7 @@ export const getStats = async (_req, res) => {
     const agg = reportAgg[0] || {}
     const round1 = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 10) / 10 : null)
 
-    return res.status(200).json({
+    return res.status(200).json(adminCacheSet('admin-stats', {
       success: true,
       usdToInrRate: fx.rate,
       usdRateSource: fx.source,
@@ -500,7 +503,7 @@ export const getStats = async (_req, res) => {
         dailyTrend,
         phaseBottlenecks,
       },
-    })
+    }))
   } catch (err) {
     console.error('[admin/stats]', err)
     return res.status(500).json({ success: false, message: 'Failed to load stats.' })
