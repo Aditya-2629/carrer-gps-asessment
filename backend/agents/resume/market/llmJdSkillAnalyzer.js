@@ -16,6 +16,38 @@ import {
   extractSenioritySignalsFromJd,
 } from './jdNormalizer.js'
 import { groundSkillsForJd } from './jdGroundingGate27Dec.js'
+import { JD_PIPELINE_CONFIG, assertFreeModel } from '../../../jobs/marketJd/jdBucketPipeline.js'
+
+// JD analysis is free-models-only (paid JD fallback stays OFF). Every helper
+// in this file runs the free chain with the gateway's inner fallback OFF, so
+// a free failure can never cascade into a paid model. Timeouts are sized
+// from measured free batch-10 latency (30-40s reasoning-off): a single JD or
+// a taxonomy batch gets 60s, a multi-JD 1-shot batch gets 120s.
+export async function generateJdFree({ messages, maxTokens = 2000, timeoutMs = 60000, stage = 'MARKET_JD_DYNAMIC_ANALYSIS', generateFn = null } = {}) {
+  const generate = typeof generateFn === 'function' ? generateFn : (req) => llmGateway.generate(req)
+  let lastError = null
+  for (const model of JD_PIPELINE_CONFIG.backgroundFreeChain.map(assertFreeModel)) {
+    try {
+      return await generate({
+        purpose: 'market_jd_analysis',
+        stage,
+        model,
+        preferredProvider: 'openrouter',
+        allowFallback: false,
+        reasoning: JD_PIPELINE_CONFIG.backgroundReasoning,
+        messages,
+        responseFormat: 'json_object',
+        temperature: 0.1,
+        maxTokens,
+        timeoutMs,
+      })
+    } catch (err) {
+      lastError = err
+      console.warn(`[LlmJdAnalyzer] free model ${model} failed (${err?.message || err}); trying next free model. Paid fallback stays OFF.`)
+    }
+  }
+  throw lastError || new Error('All free JD analysis models failed; paid fallback is off.')
+}
 
 // Safe dynamic jsonrepair fallback
 let jsonrepair = (s) => s
@@ -198,22 +230,17 @@ ${jdsTextList.map((jd, idx) => `--- JD #${idx + 1} ---\n${pruneJdText(jd)}`).joi
  * Executes a 1-shot batch LLM extraction across multiple JDs in a single request.
  * Drastically reduces latency and token cost by replacing per-JD iterations.
  */
-export async function extractSkillsFromBatch1Shot({ role = 'Professional', jdsTextList = [], timeoutMs = 35000 } = {}) {
+export async function extractSkillsFromBatch1Shot({ role = 'Professional', jdsTextList = [], timeoutMs = 120000 } = {}) {
   if (!Array.isArray(jdsTextList) || jdsTextList.length === 0) {
     return { totalJdsAnalyzed: 0, skills: [] }
   }
 
   const prompt = buildBatchJdExtractionPrompt(role, jdsTextList)
-  const response = await llmGateway.generate({
-    purpose: 'market_jd_analysis',
+  const response = await generateJdFree({
     stage: 'BATCH_1SHOT_JD_EXTRACTION',
-    model: 'google/gemini-2.5-flash-lite',
-    preferredProvider: 'openrouter',
     messages: [
       { role: 'user', content: prompt },
     ],
-    responseFormat: 'json_object',
-    temperature: 0.1,
     maxTokens: 2500,
     timeoutMs,
   })
@@ -442,22 +469,17 @@ export function normalizeCanonicalSkill(rawName = '') {
 /**
  * Step 1: Extracts raw required and preferred technical skills from a single JD
  */
-export async function extractSkillsFromSingleJd({ jobTitle = '', jobDescription = '', timeoutMs = 15000 }) {
+export async function extractSkillsFromSingleJd({ jobTitle = '', jobDescription = '', timeoutMs = 60000 }) {
   if (!jobDescription || typeof jobDescription !== 'string' || jobDescription.trim().length < 20) {
     return { required: [], preferred: [] }
   }
 
   try {
-    const response = await llmGateway.generate({
-      purpose: 'market_jd_analysis',
-      preferredProvider: 'openrouter',
-      model: 'google/gemini-2.5-flash-lite',
+    const response = await generateJdFree({
       messages: [
         { role: 'system', content: SKILL_EXTRACTION_SYSTEM_PROMPT + PRECISION.jd },
         { role: 'user', content: buildSkillExtractionUserMessage(jobTitle, jobDescription.slice(0, 3000)) },
       ],
-      responseFormat: { type: 'json_object' },
-      temperature: 0.1,
       maxTokens: 1000,
       timeoutMs,
     })
@@ -491,7 +513,7 @@ export async function extractSkillsFromSingleJd({ jobTitle = '', jobDescription 
 /**
  * Step 2: Normalizes an array of raw technical terms into canonical industry names
  */
-export async function normalizeTaxonomyWithLLM(rawTerms = [], timeoutMs = 20000) {
+export async function normalizeTaxonomyWithLLM(rawTerms = [], timeoutMs = 60000) {
   if (!Array.isArray(rawTerms) || rawTerms.length === 0) {
     return new Map()
   }
@@ -520,16 +542,11 @@ export async function normalizeTaxonomyWithLLM(rawTerms = [], timeoutMs = 20000)
   const uniqueUncached = Array.from(new Set(uncachedTerms))
 
   try {
-    const response = await llmGateway.generate({
-      purpose: 'market_jd_analysis',
-      preferredProvider: 'openrouter',
-      model: 'google/gemini-2.5-flash-lite',
+    const response = await generateJdFree({
       messages: [
         { role: 'system', content: TAXONOMY_NORMALIZER_SYSTEM_PROMPT + PRECISION.jd },
         { role: 'user', content: buildTaxonomyNormalizerUserMessage(uniqueUncached) },
       ],
-      responseFormat: { type: 'json_object' },
-      temperature: 0.1,
       maxTokens: 2000,
       timeoutMs,
     })
@@ -934,7 +951,7 @@ ${formattedJobs}`
               reasoning: JD_PIPELINE_CONFIG.backgroundReasoning,
               maxTokens: JD_PIPELINE_CONFIG.backgroundMaxTokens,
               timeoutMs: JD_PIPELINE_CONFIG.backgroundTimeoutMs,
-            } : { timeoutMs: 35000 }),
+            } : { timeoutMs: 90000 }),
             allowFallback: false,
           })
 

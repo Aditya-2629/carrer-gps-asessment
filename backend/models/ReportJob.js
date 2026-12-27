@@ -34,6 +34,10 @@ const reportJobSchema = new mongoose.Schema(
     // for the candidate's browser to re-send it. Cleared with the 24h TTL.
     semanticProfile: { type: mongoose.Schema.Types.Mixed, default: null },
     sessionId: { type: String, default: null },
+    // Finished paid-lane results { synthesis|action_plan|full_rewrite:
+    // { at, data } }. A deploy restart orphans the job; on resume these
+    // lanes are reused instead of re-running/re-billing the whole pipeline.
+    checkpoints: { type: mongoose.Schema.Types.Mixed, default: {} },
   },
   { timestamps: true }
 )

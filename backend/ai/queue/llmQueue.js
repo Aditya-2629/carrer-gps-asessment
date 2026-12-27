@@ -30,7 +30,9 @@ export function llmQueueEnvConfig() {
       grok: envInt('LLM_CONCURRENCY_GROK', 4),
     },
     maxQueueDepth: envInt('LLM_QUEUE_DEPTH', 50),
-    maxWaitMs: envInt('LLM_QUEUE_MAX_WAIT_MS', 30000),
+    // Heavy GPT-OSS attempts now run up to 60-90s; a 30s queue wait timed
+    // out lanes before their first attempt even started under concurrency.
+    maxWaitMs: envInt('LLM_QUEUE_MAX_WAIT_MS', 120000),
   }
 }
 
@@ -41,7 +43,7 @@ export class BoundedLLMQueue {
    * @param {number} [options.defaultConcurrency=2]
    * @param {number} [options.defaultIntervalMs=200] - Spacing between calls to same provider
    * @param {number} [options.maxQueueDepth=50] - Max waiting queue size
-   * @param {number} [options.maxWaitMs=30000] - Max time an item may wait in queue
+   * @param {number} [options.maxWaitMs=120000] - Max time an item may wait in queue
    */
   constructor({
     concurrencyLimits = {
@@ -54,7 +56,7 @@ export class BoundedLLMQueue {
     defaultConcurrency = 4,
     defaultIntervalMs = 150,
     maxQueueDepth = 50,
-    maxWaitMs = 30000,
+    maxWaitMs = 120000,
   } = {}) {
     this.concurrencyLimits = concurrencyLimits
     this.defaultConcurrency = defaultConcurrency

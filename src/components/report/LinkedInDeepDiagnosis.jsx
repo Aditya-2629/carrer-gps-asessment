@@ -39,7 +39,7 @@ import ResumeScoreCard from './ResumeScoreCard.jsx'
 import FeedbackThumbs from './FeedbackThumbs.jsx'
 import useAppStore from '../../store/useAppStore'
 import CrafturePoseMascot from '../common/CrafturePoseMascot'
-import { getHiringManagerSearches, deriveOpenToWorkTitlesByYoe } from '../../lib/hiringManagerQuery'
+import { getHiringManagerSearches, buildHiringManagerBooleanQuery, linkedInPeopleSearchUrl, deriveOpenToWorkTitlesByYoe } from '../../lib/hiringManagerQuery'
 
 const severityChip = {
   high: 'bg-red-500/10 text-red-600 border border-red-500/20',
@@ -1122,6 +1122,19 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
     Array.isArray(reportData?.hiringManagerSearches) && reportData.hiringManagerSearches.length > 0
       ? reportData.hiringManagerSearches.slice(0, 3)
       : getHiringManagerSearches(resolvedTargetRole || targetRole)
+  // Full Boolean string the candidate sees, copies, and searches with.
+  // Prefer a backend-supplied full Boolean query; otherwise build one from
+  // the role's hiring-manager title variants + recruiter terms.
+  const backendBooleanQuery = String(
+    reportData?.booleanSearchString || reportData?.hiringManagerSearchQuery || ''
+  ).trim()
+  const hiringManagerBooleanQuery =
+    /\bOR\b/.test(backendBooleanQuery) && /\bAND\b/.test(backendBooleanQuery)
+      ? backendBooleanQuery
+      : buildHiringManagerBooleanQuery(
+          resolvedTargetRole || targetRole,
+          candidateHiringManagerSearches
+        )
 
   const enforcedVisibilityTricks = [
     {
@@ -1139,8 +1152,8 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
     {
       category: 'HIRING MANAGER SEARCH',
       trick: '3. Find Hiring Managers on LinkedIn',
-      advice: 'Search any title below on LinkedIn, then pick your target Company filter to see real hiring managers.',
-      items: candidateHiringManagerSearches,
+      advice: 'Copy this Boolean search, or tap Search to open it on LinkedIn. Then add your target Company filter to see real hiring managers and recruiters.',
+      items: [hiringManagerBooleanQuery],
       isHiringManagerSearch: true,
     },
     {
@@ -2302,51 +2315,33 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
                     <div className="pt-2 border-t border-[var(--border-default)]">
                       {trick.isHiringManagerSearch || trick.category === 'HIRING MANAGER SEARCH' ? (
                         <div className="space-y-2">
-                          {trick.items.map((it, itIdx) => {
-                            const itemText = safeText(it)
-                            const copyTrickKey = `trick_${idx}_${itIdx}`
-                            const isCopied = copiedId === copyTrickKey
-
-                            return (
-                              <div
-                                key={itIdx}
-                                className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--surface-card)] border border-[var(--border-default)]"
-                              >
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                  <span className="w-5 h-5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-[10px] font-mono font-bold flex items-center justify-center shrink-0">
-                                    {itIdx + 1}
-                                  </span>
-                                  <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
-                                    {itemText}
-                                  </span>
-                                </div>
-                                <div className="flex items-center gap-1.5 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleCopy(itemText, copyTrickKey)}
-                                    className={`print-keep px-2 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 transition-all cursor-pointer uppercase tracking-wider ${
-                                      isCopied
-                                        ? 'bg-emerald-600 text-white'
-                                        : 'bg-[var(--surface-sunken)] hover:bg-black/10 dark:hover:bg-white/10 text-[var(--text-primary)] border border-[var(--border-default)]'
-                                    }`}
-                                    title="Copy search title"
-                                  >
-                                    {isCopied ? <Check size={11} weight="bold" /> : <Copy size={11} className="opacity-70" />}
-                                    {isCopied ? 'Copied' : 'Copy'}
-                                  </button>
-                                  <a
-                                    href={`https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(itemText)}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#0a66c2]/10 hover:bg-[#0a66c2]/20 text-[#0a66c2] dark:text-[#70b5f9] border border-[#0a66c2]/30 transition-all cursor-pointer"
-                                    title={`Search "${itemText}" on LinkedIn People Search`}
-                                  >
-                                    <span>Search →</span>
-                                  </a>
-                                </div>
-                              </div>
-                            )
-                          })}
+                          <p className="break-words rounded-lg bg-[var(--surface-card)] border border-[var(--border-default)] px-3 py-2 font-mono text-[11px] leading-relaxed text-[var(--text-primary)]">
+                            {hiringManagerBooleanQuery}
+                          </p>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(hiringManagerBooleanQuery, `trick_${idx}_boolean`)}
+                              className={`print-keep px-2.5 py-1.5 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer ${
+                                copiedId === `trick_${idx}_boolean`
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-[var(--surface-card)] hover:bg-black/10 dark:hover:bg-white/10 text-[var(--text-primary)] border border-[var(--border-default)]'
+                              }`}
+                              title="Copy the full Boolean search"
+                            >
+                              {copiedId === `trick_${idx}_boolean` ? <Check size={11} weight="bold" /> : <Copy size={11} className="opacity-70" />}
+                              {copiedId === `trick_${idx}_boolean` ? 'Copied' : 'Copy'}
+                            </button>
+                            <a
+                              href={linkedInPeopleSearchUrl(hiringManagerBooleanQuery)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-semibold bg-[#0a66c2]/10 hover:bg-[#0a66c2]/20 text-[#0a66c2] dark:text-[#70b5f9] border border-[#0a66c2]/30 transition-all cursor-pointer"
+                              title="Search this Boolean query on LinkedIn People Search"
+                            >
+                              <span>Search on LinkedIn →</span>
+                            </a>
+                          </div>
                         </div>
                       ) : (
                         <div className="flex flex-wrap gap-1.5">

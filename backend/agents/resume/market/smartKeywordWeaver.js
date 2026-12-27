@@ -428,7 +428,7 @@ export async function batchWeaveBulletsWithLLM({
   targetSkills = [],
   targetRole = 'Data Analyst',
   company = '',
-  timeoutMs = 30000,
+  timeoutMs = 60000,
   llmGenerate = null,
 }) {
   const generate = typeof llmGenerate === 'function'
@@ -665,7 +665,7 @@ export async function batchWeaveBulletsWithLLM({
       responseFormat: { type: 'json_object' },
       temperature: 0.2,
       maxTokens: Math.min(12000, 2500 + bullets.length * 450),
-      timeoutMs: timeoutMs || 15000,
+      timeoutMs: timeoutMs || 60000,
     })
     const raw = response?.text || '{}'
     let parsed
@@ -1674,7 +1674,7 @@ export async function weaveKeywordsAndBuildLedger({
       targetSkills: targetKws,
       targetRole: role,
       company: experiences[0]?.company || 'Enterprise',
-      timeoutMs: 30000,
+      timeoutMs: 60000,
     })
     if (result && ((Array.isArray(result.tailoredExperiences) && result.tailoredExperiences.length > 0) ||
       (Array.isArray(result.tailoredProjects) && result.tailoredProjects.length > 0))) {

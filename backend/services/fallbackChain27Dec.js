@@ -17,7 +17,7 @@ import { recordError } from './errorTracking.js'
 export const FALLBACK_CHAIN = [
   { role: 'primary', model: 'openai/gpt-oss-120b' },
   { role: 'gpt_oss_retry', model: 'openai/gpt-oss-120b' },
-  { role: 'gemini_fallback', model: 'google/gemini-2.5-flash-lite' },
+  { role: 'gemini_fallback', model: 'google/gemini-3.5-flash-lite' },
 ]
 
 /**

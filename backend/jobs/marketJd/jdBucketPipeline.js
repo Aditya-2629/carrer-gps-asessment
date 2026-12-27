@@ -53,6 +53,10 @@ export const JD_PIPELINE_CONFIG = {
   backgroundReasoning: { effort: 'none', exclude: true },
   backgroundMaxTokens: 8192,
   backgroundTimeoutMs: 120000,
+  // One scrape of 110 JDs: the Apify actor needs minutes, not seconds
+  // (apifyJdScraper DEFAULT_TIMEOUT_MS is 300s for 100 items). Streaming
+  // analysis starts on the first batches long before this deadline.
+  scrapeTimeoutMs: 300000,
   // Concurrency (Aditya 27 Dec 2026 IST 00:19-00:29): batch-10 calls
   // not one after another; 5 batches TOGETHER. 5 batches = only 5 requests
   // (each batch one request, 10 JDs inside it), within the RPM cap of 20.

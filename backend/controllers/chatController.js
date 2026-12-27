@@ -5,10 +5,10 @@
  * Grounded in the candidate's exact Context Dossier (~1,200 tokens: past companies,
  * actual resume bullets, missing target skills, LinkedIn discrepancies, and funnel numbers).
  *
- * Routing:
- *   - Primary: OpenRouter 'google/gemini-3.5-flash-lite' ($0.15/1M tokens, sub-cent)
- *   - Secondary Failover: Groq 'openai/gpt-oss-120b' (sub-second response)
- *   - Tertiary Failover: OpenRouter 'deepseek/deepseek-chat'
+ * Routing (27 Dec 2026, completely GPT-OSS paid, OpenRouter only):
+ *   - Primary: 'openai/gpt-oss-120b', one GPT-OSS retry, then
+ *     'google/gemini-3.5-flash-lite' as the only fallback.
+ *   - No direct Groq/Gemini lanes in production.
  *
  * Endpoints:
  *   - handleChatStream: SSE token streaming (/api/assessment/chat-stream)
@@ -566,7 +566,7 @@ Keep all answers short, direct, friendly, and practical. NEVER suggest Pramp or 
 /**
  * Streams tokens from OpenRouter completions with SSE chunks.
  */
-async function streamFromOpenRouter({ model = 'google/gemini-2.5-flash-lite', messages, onToken, timeoutMs = 20000 }) {
+async function streamFromOpenRouter({ model = 'openai/gpt-oss-120b', messages, onToken, timeoutMs = 60000 }) {
   const apiKey = (process.env.OPENROUTER_API_KEY || '').trim()
   if (!apiKey) throw new Error('Missing OPENROUTER_API_KEY')
 
@@ -591,62 +591,6 @@ async function streamFromOpenRouter({ model = 'google/gemini-2.5-flash-lite', me
   if (!res.ok) {
     const errText = await res.text().catch(() => '')
     throw new Error(`OpenRouter HTTP ${res.status}: ${errText.slice(0, 200)}`)
-  }
-
-  const reader = res.body.getReader()
-  const decoder = new TextDecoder('utf-8')
-  let buffer = ''
-
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    const lines = buffer.split('\n')
-    buffer = lines.pop() || ''
-
-    for (const line of lines) {
-      const trimmed = line.trim()
-      if (!trimmed || trimmed.startsWith(':')) continue
-      if (trimmed === 'data: [DONE]') return
-      if (trimmed.startsWith('data: ')) {
-        const jsonStr = trimmed.slice(6).trim()
-        if (jsonStr === '[DONE]') return
-        try {
-          const parsed = JSON.parse(jsonStr)
-          const token = parsed.choices?.[0]?.delta?.content || ''
-          if (token) onToken(token)
-        } catch (_) {}
-      }
-    }
-  }
-}
-
-/**
- * Secondary streaming failover via Groq (GPT-OSS 120B).
- */
-async function streamFromGroq({ model = 'openai/gpt-oss-120b', messages, onToken, timeoutMs = 15000 }) {
-  const apiKey = (process.env.GROQ_API_KEY || '').trim()
-  if (!apiKey) throw new Error('Missing GROQ_API_KEY')
-
-  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model,
-      messages,
-      temperature: 0.3,
-      max_tokens: 800,
-      stream: true,
-    }),
-    signal: AbortSignal.timeout(timeoutMs),
-  })
-
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '')
-    throw new Error(`Groq HTTP ${res.status}: ${errText.slice(0, 200)}`)
   }
 
   const reader = res.body.getReader()
@@ -756,40 +700,23 @@ export async function handleChatStream(req, res) {
 
     let streamedSuccess = false
 
-    // Primary: OpenRouter Gemini 3.5 Flash Lite
-    try {
-      await streamFromOpenRouter({
-        model: 'google/gemini-3.5-flash-lite',
-        messages,
-        onToken,
-        timeoutMs: 20000,
-      })
-      streamedSuccess = true
-    } catch (primaryErr) {
-      console.warn('[ChatController] OpenRouter streaming primary failed, trying Groq fallback:', primaryErr.message)
-      // Secondary: Groq GPT-OSS 120B
+    // Paid chain, OpenRouter only: GPT-OSS, GPT-OSS retry, Flash-Lite.
+    // Every attempt is logged; no direct Groq/deepseek lane.
+    const streamAttempts = [
+      { role: 'primary', model: 'openai/gpt-oss-120b', timeoutMs: 60000 },
+      { role: 'gpt_oss_retry', model: 'openai/gpt-oss-120b', timeoutMs: 60000 },
+      { role: 'gemini_fallback', model: 'google/gemini-3.5-flash-lite', timeoutMs: 45000 },
+    ]
+    for (const attempt of streamAttempts) {
       try {
-        await streamFromGroq({
-          model: 'openai/gpt-oss-120b',
-          messages,
-          onToken,
-          timeoutMs: 15000,
-        })
+        await streamFromOpenRouter({ model: attempt.model, messages, onToken, timeoutMs: attempt.timeoutMs })
         streamedSuccess = true
-      } catch (groqErr) {
-        console.warn('[ChatController] Groq streaming fallback failed, trying OpenRouter DeepSeek Chat:', groqErr.message)
-        // Tertiary: OpenRouter DeepSeek Chat
-        try {
-          await streamFromOpenRouter({
-            model: 'deepseek/deepseek-chat',
-            messages,
-            onToken,
-            timeoutMs: 25000,
-          })
-          streamedSuccess = true
-        } catch (tertiaryErr) {
-          console.warn('[ChatController] Tertiary streaming failed, falling back to non-streaming generation:', tertiaryErr.message)
+        if (attempt.role !== 'primary') {
+          console.warn(`[ChatController] FALLBACK USED streaming attempt=${attempt.role} model=${attempt.model}`)
         }
+        break
+      } catch (attemptErr) {
+        console.warn(`[ChatController] Streaming attempt=${attempt.role} model=${attempt.model} failed:`, attemptErr.message)
       }
     }
 
@@ -801,12 +728,13 @@ export async function handleChatStream(req, res) {
           task: 'report_chatbot',
           stage: 'REPORT_CHATBOT',
           preferredProvider: 'openrouter',
-          model: 'google/gemini-3.5-flash-lite',
+          model: 'openai/gpt-oss-120b',
+          fallbackModels: ['openai/gpt-oss-120b', 'google/gemini-3.5-flash-lite'],
           messages,
           responseFormat: 'text',
           temperature: 0.3,
           maxTokens: 1024,
-          timeoutMs: 20000,
+          timeoutMs: 45000,
         })
         const text = formatJsonChatResponse(fallbackRes.text || '')
         onToken(text)
@@ -901,61 +829,29 @@ export async function handleChatMessage(req, res) {
 
       let replyText = ''
       try {
-        // Priority 1: OpenRouter Gemini 3.5 Flash Lite
+        // GPT-OSS primary; gateway chain adds the GPT-OSS retry and the
+        // Flash-Lite fallback (visible in fallbackTrace).
         const response = await llmGateway.generate({
           purpose: 'assessment_report',
           task: 'report_chatbot',
           stage: 'REPORT_CHATBOT',
           reqId: chatReqId,
           preferredProvider: 'openrouter',
-          model: 'google/gemini-3.5-flash-lite',
+          model: 'openai/gpt-oss-120b',
+          fallbackModels: ['openai/gpt-oss-120b', 'google/gemini-3.5-flash-lite'],
           messages,
           responseFormat: 'text',
           temperature: 0.3,
           maxTokens: 800,
-          timeoutMs: 20000,
+          timeoutMs: 45000,
         })
         replyText = response.text
-      } catch (openRouterErr) {
-        console.warn('[ChatController] Chatbot primary model failed, falling back to Groq:', openRouterErr.message)
-        try {
-          // Priority 2: Groq OpenAI GPT-OSS 120B
-          const fallbackResponse = await llmGateway.generate({
-            purpose: 'assessment_report',
-            task: 'report_chatbot',
-            stage: 'REPORT_CHATBOT',
-            reqId: chatReqId,
-            preferredProvider: 'groq',
-            model: 'openai/gpt-oss-120b',
-            messages,
-            responseFormat: 'text',
-            temperature: 0.3,
-            maxTokens: 800,
-            timeoutMs: 15000,
-          })
-          replyText = fallbackResponse.text
-        } catch (groqErr) {
-          console.warn('[ChatController] Groq fallback failed, falling back to DeepSeek Chat:', groqErr.message)
-          // Priority 3: OpenRouter DeepSeek Chat
-          try {
-            const tertiaryResponse = await llmGateway.generate({
-              purpose: 'assessment_report',
-              task: 'report_chatbot',
-              stage: 'REPORT_CHATBOT',
-              reqId: chatReqId,
-              preferredProvider: 'openrouter',
-              model: 'deepseek/deepseek-chat',
-              messages,
-              responseFormat: 'text',
-              temperature: 0.3,
-              maxTokens: 1500,
-              timeoutMs: 20000,
-            })
-            replyText = tertiaryResponse.text
-          } catch (tertiaryErr) {
-            replyText = `I'm analyzing your profile for **${dossier.targetRole}**. The most critical priority right now is addressing **${dossier.primaryBottleneck}** with hands-on proof for **${dossier.verifiedSkills.slice(0, 3).join(', ') || 'your core stack'}**.\n\nWhich section of your report would you like to drill down on first?`
-          }
+        if (response.fallbackTriggered) {
+          console.warn('[ChatController] FALLBACK USED actualModel=', response.actualModel, JSON.stringify(response.fallbackTrace || []))
         }
+      } catch (chatErr) {
+        console.warn('[ChatController] Chatbot chain failed, using deterministic reply:', chatErr.message)
+        replyText = `I'm analyzing your profile for **${dossier.targetRole}**. The most critical priority right now is addressing **${dossier.primaryBottleneck}** with hands-on proof for **${dossier.verifiedSkills.slice(0, 3).join(', ') || 'your core stack'}**.\n\nWhich section of your report would you like to drill down on first?`
       }
 
       let cleanAnswer = formatJsonChatResponse(replyText || '')

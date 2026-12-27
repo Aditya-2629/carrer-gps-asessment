@@ -51,12 +51,18 @@ export const api = {
     }),
 
   // POST /api/otp/send-otp
+  // Errors carry .status and, when the backend sends it, .retryAfterSeconds
+  // (429 rate limit) so the UI can run an accurate resend cooldown.
   sendOtp: async ({ email }) => {
     try {
       const res = await client.post('/otp/send-otp', { email })
       return res.data
     } catch (err) {
-      throw new Error(err.response?.data?.message || 'Failed to send verification code.')
+      const e = new Error(err.response?.data?.message || 'We could not send the code. Please try again.')
+      e.status = err.response?.status || 500
+      e.retryAfterSeconds =
+        err.response?.data?.retryAfterSeconds ?? err.response?.data?.cooldownSeconds ?? null
+      throw e
     }
   },
 
@@ -66,7 +72,11 @@ export const api = {
       const res = await client.post('/otp/resend-otp', { email })
       return res.data
     } catch (err) {
-      throw new Error(err.response?.data?.message || 'Failed to resend verification code.')
+      const e = new Error(err.response?.data?.message || 'We could not send the code. Please try again.')
+      e.status = err.response?.status || 500
+      e.retryAfterSeconds =
+        err.response?.data?.retryAfterSeconds ?? err.response?.data?.cooldownSeconds ?? null
+      throw e
     }
   },
 
@@ -81,7 +91,7 @@ export const api = {
       // A shared report link has no OTP session — a coupon works only on your own
       // verified report. Say this clearly (the code is not burned).
       const message = status === 401
-        ? 'To use a coupon, first verify with your email OTP and open your own report — a coupon works only on your own report. Your code has not been used yet.'
+        ? 'Please verify your email first, then apply your coupon again. A coupon works only on your own report.'
         : (err.response?.data?.message || 'The coupon code could not be applied. Please check it and try again.')
       const e = new Error(message)
       e.status = status
@@ -95,7 +105,9 @@ export const api = {
       const res = await client.post('/otp/verify-otp', { email, otp })
       return res.data
     } catch (err) {
-      throw new Error(err.response?.data?.message || 'Invalid verification code.')
+      const e = new Error(err.response?.data?.message || 'That code did not work. Please check it and try again.')
+      e.status = err.response?.status || 500
+      throw e
     }
   },
 

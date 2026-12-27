@@ -182,7 +182,7 @@ export async function classifyChatIntentWithJev(question = '', options = {}) {
 
   // 2. Attempt Native OpenRouter Decisions API (typesafe/jev-1.14)
   const openRouterKey = (process.env.OPENROUTER_API_KEY || '').trim()
-  const timeoutMs = options.timeoutMs || 3000
+  const timeoutMs = options.timeoutMs || 10000
 
   if (openRouterKey && !options.mockOffline) {
     try {
@@ -251,7 +251,7 @@ export async function classifyChatIntentWithJev(question = '', options = {}) {
     }
   }
 
-  // 3. Fallback: Fast LLM Gateway (google/gemini-2.5-flash-lite)
+  // 3. Fallback: LLM Gateway GPT-OSS (gateway chain: GPT-OSS retry, then Flash-Lite)
   if (!options.mockOffline) {
     try {
       const gw = await getLlmGateway()
@@ -259,7 +259,8 @@ export async function classifyChatIntentWithJev(question = '', options = {}) {
         const response = await gw.generate({
           purpose: 'chat_intent_classification',
           preferredProvider: 'openrouter',
-          model: 'google/gemini-2.5-flash-lite',
+          model: 'openai/gpt-oss-120b',
+          fallbackModels: ['openai/gpt-oss-120b', 'google/gemini-3.5-flash-lite'],
           messages: [
             {
               role: 'system',
@@ -283,7 +284,7 @@ Output strictly valid JSON: { "intent": "<CHOICE>", "confidence": 0.95 }`,
           const result = {
             intent: choice,
             confidence: parsed.confidence || 0.9,
-            source: 'gemini_fallback',
+            source: 'llm_fallback',
             latencyMs: Date.now() - startTime,
           }
           setJevIntentCache(norm, result)

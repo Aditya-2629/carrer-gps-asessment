@@ -404,13 +404,13 @@ export async function evaluateThoughtLeadershipAndSocialSeo({
       purpose: 'resume_analysis',
       task: 'thought_leadership',
       preferredProvider: 'openrouter', providerScope: 'openrouter_only', allowFallback: true,
-      fallbackModels: ['google/gemini-3.5-flash', 'deepseek/deepseek-v3.2', 'google/gemini-3.5-flash-lite'],
+      fallbackModels: ['openai/gpt-oss-120b', 'google/gemini-3.5-flash-lite'],
       model: options?.model || 'openai/gpt-oss-120b',
       messages,
       temperature: 0.25,
       maxTokens: 3500,
       responseFormat: { type: 'json_object' },
-      timeoutMs: 25000,
+      timeoutMs: 60000,
     })
 
     let parsed = null

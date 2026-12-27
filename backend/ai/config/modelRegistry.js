@@ -88,6 +88,35 @@ export const MODEL_REGISTRY = {
     enabled: true,
   },
 
+  // JD free chain (jdBucketPipeline.backgroundFreeChain) — every chain model
+  // must be registered or the gateway rejects it as MODEL_NOT_FOUND and the
+  // free chain silently shrinks to its first model.
+  'particle-ai/particle-1:free': {
+    id: 'particle-ai/particle-1:free',
+    displayName: 'Particle 1 (OpenRouter Free)',
+    provider: 'openrouter',
+    purpose: ['market_jd_analysis'],
+    supportsJsonObject: false,
+    supportsSystemRole: true,
+    maxOutputTokens: 4096,
+    allowPersonalData: true,
+    contextWindow: 131072,
+    enabled: true,
+  },
+
+  'nvidia/nemotron-3.5-lightning:free': {
+    id: 'nvidia/nemotron-3.5-lightning:free',
+    displayName: 'NVIDIA Nemotron 3.5 Lightning (OpenRouter Free)',
+    provider: 'openrouter',
+    purpose: ['market_jd_analysis'],
+    supportsJsonObject: false,
+    supportsSystemRole: true,
+    maxOutputTokens: 4096,
+    allowPersonalData: true,
+    contextWindow: 131072,
+    enabled: true,
+  },
+
   'google/gemma-4-31b-it:free': {
     id: 'google/gemma-4-31b-it:free',
     displayName: 'Google Gemma 4 31B IT (OpenRouter Free)',
@@ -435,7 +464,7 @@ export const MODEL_REGISTRY = {
  */
 export const getModel = (modelId) => {
   if (!modelId) return null
-  if (modelId === 'openrouter') return MODEL_REGISTRY['google/gemini-2.5-flash-lite'] || MODEL_REGISTRY['google/gemini-3.5-flash-lite'] || MODEL_REGISTRY['google/gemini-3.5-flash']
+  if (modelId === 'openrouter') return MODEL_REGISTRY['openai/gpt-oss-120b']
   if (modelId === 'groq') return MODEL_REGISTRY['openai/gpt-oss-120b']
   if (modelId === 'gemini') return MODEL_REGISTRY['gemini-2.5-flash-lite'] || MODEL_REGISTRY['gemini-3.5-flash-lite']
   return MODEL_REGISTRY[modelId] || null

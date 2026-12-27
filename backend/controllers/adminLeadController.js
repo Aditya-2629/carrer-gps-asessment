@@ -89,37 +89,67 @@ function computeRunUsd(run) {
   return (inTok * rates.input + outTok * rates.output) / 1_000_000
 }
 
-const STAGE_CATEGORY_MAP = {
+export const STAGE_CATEGORY_MAP = {
   FULL_RESUME_REWRITE: 'resume',
   RESUME_QA_CRITIC: 'resume',
   RESUME_AUDIT: 'resume',
-  RESUME_PARSING: 'resume',
   RESUME: 'resume',
+  // Parser is its own ledger stage (27 Dec 2026): AI parser calls were
+  // stored as RESUME-PARSING (hyphen) and missed this map, so the stage
+  // breakdown total never matched the run total.
+  RESUME_PARSING: 'parser',
+  'RESUME-PARSING': 'parser',
   LINKEDIN_SYNTHESIS: 'linkedin',
   LINKEDIN_AUDIT: 'linkedin',
   LINKEDIN: 'linkedin',
+  THOUGHT_LEADERSHIP: 'linkedin',
   UNIFIED_SYNTHESIS: 'synthesis',
   MARKET_JD_DYNAMIC_ANALYSIS: 'synthesis',
+  BATCH_1SHOT_JD_EXTRACTION: 'synthesis',
   REPORT_SYNTHESIS: 'synthesis',
+  REPORT_GENERATION: 'synthesis',
+  ASSESSMENT_REPORT: 'synthesis',
+  DYNAMIC_DIAGNOSIS: 'synthesis',
+  FINAL_SYNTHESIS: 'synthesis',
   SYNTHESIS: 'synthesis',
   ACTION_PLAN_GENERATION: 'actionPlan',
   DYNAMIC_ACTION_PLAN: 'actionPlan',
   ACTION_PLAN: 'actionPlan',
   ACTIONPLAN: 'actionPlan',
+  REPORT_CHATBOT: 'chatbot',
+  CAREER_CHATBOT: 'chatbot',
+  INTERVIEW_PREP_DOC: 'prep',
 }
 
+// Every stage must land in a named category — an unmapped stage kept its
+// raw key and the visible stage total stopped matching the run total.
+export function categorizeStage(rawStage) {
+  const key = String(rawStage || 'UNIFIED_SYNTHESIS').trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_')
+  if (STAGE_CATEGORY_MAP[key]) return STAGE_CATEGORY_MAP[key]
+  if (/PARSING|PARSER/.test(key)) return 'parser'
+  if (/ACTION_PLAN/.test(key)) return 'actionPlan'
+  if (/LINKEDIN|THOUGHT_LEADERSHIP/.test(key)) return 'linkedin'
+  if (/CHATBOT|CHAT_/.test(key)) return 'chatbot'
+  if (/PREP/.test(key)) return 'prep'
+  if (/DECISION|JEV|TRIAGE/.test(key)) return 'decision'
+  if (/RESUME|BULLET|WRITER|REWRITE|CRITIC|QUALITY/.test(key)) return 'resume'
+  if (/SYNTHESIS|REPORT|DIAGNOSIS|MARKET_JD|JD_/.test(key)) return 'synthesis'
+  return 'other'
+}
+
+export const emptyStageBreakdown = () => ({
+  resume: 0, parser: 0, linkedin: 0, synthesis: 0, actionPlan: 0,
+  chatbot: 0, prep: 0, decision: 0, other: 0,
+})
+
 function normalizeStageBreakdown(rawBd = {}) {
-  const out = { resume: 0, linkedin: 0, synthesis: 0, actionPlan: 0 }
+  const out = emptyStageBreakdown()
   if (!rawBd || typeof rawBd !== 'object') return out
   for (const [k, v] of Object.entries(rawBd)) {
     const usd = Number(v || 0)
     if (!Number.isFinite(usd) || usd <= 0) continue
-    const cat = STAGE_CATEGORY_MAP[String(k).trim().toUpperCase()]
-    if (cat) {
-      out[cat] = Number((out[cat] + usd).toFixed(5))
-    } else {
-      out[k] = Number(((out[k] || 0) + usd).toFixed(5))
-    }
+    const cat = categorizeStage(k)
+    out[cat] = Number((out[cat] + usd).toFixed(5))
   }
   return out
 }
@@ -160,9 +190,8 @@ async function aggregateCostByUserIds(userIds = [], prefetched = null) {
     if (log.provider === 'openrouter') {
       openrouterMap.set(key, (openrouterMap.get(key) || 0) + usd)
     }
-    const rawStageKey = String(log.stage || 'UNIFIED_SYNTHESIS').trim().toUpperCase()
-    const stageCat = STAGE_CATEGORY_MAP[rawStageKey] || rawStageKey
-    const bd = breakdownMap.get(key) || { resume: 0, linkedin: 0, synthesis: 0, actionPlan: 0 }
+    const stageCat = categorizeStage(log.stage)
+    const bd = breakdownMap.get(key) || emptyStageBreakdown()
     bd[stageCat] = Number(((bd[stageCat] || 0) + usd).toFixed(5))
     breakdownMap.set(key, bd)
     const prompt = Number(log.promptTokens || 0) || 0

@@ -6,6 +6,16 @@ export function getHiringManagerSearches(targetRole = '') {
   const role = String(targetRole || '').trim()
   const lower = role.toLowerCase()
 
+  // 0. Supply Chain / Logistics / Procurement (before the generic analyst branch)
+  if (
+    lower.includes('supply chain') ||
+    lower.includes('logistics') ||
+    lower.includes('procurement') ||
+    lower.includes('inventory')
+  ) {
+    return ['Supply Chain Manager', 'Head of Supply Chain', 'Director of Operations']
+  }
+
   // 1. AI / Data Analyst / BI
   if (
     lower.includes('ai analyst') ||
@@ -120,6 +130,43 @@ export function getHiringManagerSearches(targetRole = '') {
 
 export function getHiringManagerSearchQuery(targetRole = '') {
   return getHiringManagerSearches(targetRole)[0]
+}
+
+/**
+ * Full LinkedIn Boolean people-search string for finding hiring managers.
+ * Title variants (dynamic from the target role, or backend-supplied titles)
+ * are OR-ed together and combined with hiring-manager / recruiter terms:
+ *   ("Analytics Manager" OR "Head of Data" OR "Director of Analytics")
+ *   AND ("hiring manager" OR recruiter OR "talent acquisition")
+ * This exact string is what the candidate sees, copies, and searches with.
+ */
+export function buildHiringManagerBooleanQuery(targetRole = '', titleVariants = null) {
+  const rawTitles =
+    Array.isArray(titleVariants) && titleVariants.length > 0
+      ? titleVariants
+      : getHiringManagerSearches(targetRole)
+  const seen = new Set()
+  const titles = []
+  for (const raw of rawTitles) {
+    const title = String(raw?.title || raw?.text || raw || '').trim().replace(/\s+/g, ' ')
+    if (!title) continue
+    const key = title.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    titles.push(title)
+    if (titles.length >= 3) break
+  }
+  if (titles.length === 0) titles.push(...getHiringManagerSearches(targetRole))
+  // A variant that is already a Boolean fragment is used as-is (parenthesised);
+  // a plain title is quoted so LinkedIn matches the exact phrase.
+  const titlePart = titles
+    .map((title) => (/\b(?:OR|AND|NOT)\b/.test(title) ? `(${title})` : `"${title.replace(/"/g, '')}"`))
+    .join(' OR ')
+  return `(${titlePart}) AND ("hiring manager" OR recruiter OR "talent acquisition")`
+}
+
+export function linkedInPeopleSearchUrl(booleanQuery = '') {
+  return `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(String(booleanQuery || '').trim())}`
 }
 
 /**

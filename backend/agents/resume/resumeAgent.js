@@ -6,6 +6,7 @@
  * Single LLM call (Synthesis Agent). All pre-processing is deterministic.
  */
 
+import crypto from 'node:crypto'
 import { DocumentParser } from '../../services/documentParser/index.js'
 import { DeterministicChunker, ContextBudgetExceededError } from './chunking/deterministicChunker.js'
 import { ResumeNormalizer, extractCleanPhoneNumber } from './resumeAgent.normalizer.js'
@@ -114,6 +115,42 @@ function reVerifyCanonicalContact(canonicalResume, rawTextToSearch = '') {
   }
 }
 
+
+// ── Parsed-resume file-hash cache (27 Dec 2026) ─────────────────────────────
+// Same file bytes (or same pasted text) parse once: upload preview ->
+// save-answers -> report reuse the canonical resume instead of re-parsing
+// (and never re-billing an AI parse). Bounded LRU, deep-cloned on hit so
+// callers mutating their copy cannot poison the cached one.
+const PARSED_RESUME_CACHE_MAX = 50
+const parsedResumeCache = (globalThis.__parsedResumeCache ||= new Map())
+
+export function resumeFileHash(buffer = null, resumeText = '') {
+  const hash = crypto.createHash('sha256')
+  if (buffer && buffer.length) hash.update(buffer)
+  else if (resumeText) hash.update(String(resumeText))
+  else return ''
+  return hash.digest('hex')
+}
+
+export function getCachedParsedResume(fileHash) {
+  if (!fileHash || !parsedResumeCache.has(fileHash)) return null
+  const entry = parsedResumeCache.get(fileHash)
+  parsedResumeCache.delete(fileHash)
+  parsedResumeCache.set(fileHash, entry) // LRU touch
+  return structuredClone(entry)
+}
+
+export function setCachedParsedResume(fileHash, entry) {
+  if (!fileHash || !entry?.canonicalResume) return
+  if (parsedResumeCache.has(fileHash)) parsedResumeCache.delete(fileHash)
+  parsedResumeCache.set(fileHash, structuredClone(entry))
+  while (parsedResumeCache.size > PARSED_RESUME_CACHE_MAX) {
+    parsedResumeCache.delete(parsedResumeCache.keys().next().value)
+  }
+}
+
+export function clearParsedResumeCache() { parsedResumeCache.clear() }
+
 export class ResumeAgent {
   /**
    * Deterministically parses, normalizes, and extracts canonical facts from a resume document.
@@ -131,6 +168,18 @@ export class ResumeAgent {
   }) {
     let parsedDoc = documentOverride
     let canonicalResume = canonicalResumeOverride
+
+    // File-hash reuse: identical bytes/text were already parsed (upload
+    // preview or an earlier submit) — no re-parse, no AI parser re-bill.
+    const fileHash = (!parsedDoc && !canonicalResume) ? resumeFileHash(buffer, resumeText) : ''
+    if (fileHash) {
+      const cached = getCachedParsedResume(fileHash)
+      if (cached?.canonicalResume) {
+        parsedDoc = cached.parsedDoc || { rawText: cached.canonicalResume.rawText || resumeText || '' }
+        canonicalResume = cached.canonicalResume
+        console.log(`[ResumeAgent] Parsed-resume cache hit (${fileHash.slice(0, 10)}…) — reusing canonical resume, 0 parse calls.`)
+      }
+    }
 
     if (!parsedDoc) {
       parsedDoc = await DocumentParser.parse({
@@ -154,6 +203,11 @@ export class ResumeAgent {
       })
       parsedDoc = chunkResult.parsedDoc
       canonicalResume = await ResumeNormalizer.normalizeAsync(parsedDoc, targetRole)
+      if (fileHash && canonicalResume) {
+        canonicalResume.metadata = canonicalResume.metadata || {}
+        canonicalResume.metadata.fileHash = fileHash
+        setCachedParsedResume(fileHash, { parsedDoc, canonicalResume })
+      }
     }
 
     if (canonicalResume) {
@@ -282,7 +336,19 @@ export class ResumeAgent {
 
       // ── Step 2: Normalize → Canonical Resume ────────────────────────────────
       if (!canonicalResume) {
-        canonicalResume = await ResumeNormalizer.normalizeAsync(parsedDoc, targetRole)
+        const fileHash = resumeFileHash(buffer, resumeText)
+        const cached = fileHash ? getCachedParsedResume(fileHash) : null
+        if (cached?.canonicalResume) {
+          canonicalResume = cached.canonicalResume
+          console.log(`[ResumeAgent] Parsed-resume cache hit (${fileHash.slice(0, 10)}…) — evaluate reuses canonical resume.`)
+        } else {
+          canonicalResume = await ResumeNormalizer.normalizeAsync(parsedDoc, targetRole)
+          if (fileHash && canonicalResume) {
+            canonicalResume.metadata = canonicalResume.metadata || {}
+            canonicalResume.metadata.fileHash = fileHash
+            setCachedParsedResume(fileHash, { parsedDoc, canonicalResume })
+          }
+        }
       }
       if (canonicalResume) {
         if (!canonicalResume.rawText && parsedDoc?.rawText) {

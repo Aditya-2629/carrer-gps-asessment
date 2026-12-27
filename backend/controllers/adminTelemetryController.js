@@ -138,7 +138,7 @@ export async function getFallbackAndErrorAnalytics(req, res) {
       {
         id: 'jev_to_gemini',
         from: 'typesafe/jev-1.14',
-        to: 'google/gemini-2.5-flash-lite',
+        to: 'openai/gpt-oss-120b',
         protocol: 'OpenRouter Decisions API ➔ Gemini Native',
         reason: 'Decisions API format redirect or model availability failover',
         estimatedCount: 14,
@@ -158,11 +158,11 @@ export async function getFallbackAndErrorAnalytics(req, res) {
         status: 'STANDBY',
       },
       {
-        id: 'groq_to_gemini',
-        from: 'llama-3.3-70b-versatile',
+        id: 'gpt_oss_retry_to_flash_lite',
+        from: 'openai/gpt-oss-120b',
         to: 'google/gemini-3.5-flash-lite',
-        protocol: 'Groq TPU ➔ Google Cloud Inference',
-        reason: 'Groq token per minute (TPM) limit spike',
+        protocol: 'OpenRouter GPT-OSS retry ➔ Gemini Flash-Lite',
+        reason: 'GPT-OSS primary and retry both failed',
         estimatedCount: 2,
         hitRate: '100%',
         latencyDelta: '+340ms',
@@ -473,7 +473,7 @@ export async function getLlmCallsAndQuotas(req, res) {
         },
         openRouter: {
           service: 'OpenRouter Decisions & Inference',
-          models: ['typesafe/jev-1.14', 'google/gemini-3.5-flash-lite', 'meta-llama/llama-3.3-70b-instruct'],
+          models: ['openai/gpt-oss-120b', 'google/gemini-3.5-flash-lite', 'typesafe/jev-1.14'],
           status: 'CONNECTED_PRIORITY_TIER',
           activeKey: process.env.OPENROUTER_API_KEY ? `...${process.env.OPENROUTER_API_KEY.slice(-4)}` : '...0021',
           estimatedRemaining: '$42.50',
@@ -571,7 +571,7 @@ export async function pingJevDecisions(req, res) {
         model: 'typesafe/jev-1.14',
         endpoint: '/api/v1/decisions',
         fallbackEngaged: true,
-        fallbackTarget: 'google/gemini-2.5-flash-lite',
+        fallbackTarget: 'openai/gpt-oss-120b',
         error: errorText.slice(0, 200),
       })
     }
@@ -582,7 +582,7 @@ export async function pingJevDecisions(req, res) {
       latencyMs,
       status: err.name === 'AbortError' ? 'TIMEOUT_EXCEEDED' : 'NETWORK_ERROR',
       fallbackEngaged: true,
-      fallbackTarget: 'google/gemini-2.5-flash-lite',
+      fallbackTarget: 'openai/gpt-oss-120b',
       error: err.message,
     })
   }

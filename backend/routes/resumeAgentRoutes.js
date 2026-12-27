@@ -273,7 +273,9 @@ Write the single 18-32 word publication-ready bullet now.`
           { role: 'system', content: systemPrompt + PRECISION.writer },
           { role: 'user', content: userPrompt },
         ],
-        model: 'google/gemini-2.5-flash-lite',
+        model: 'openai/gpt-oss-120b',
+        fallbackModels: ['openai/gpt-oss-120b', 'google/gemini-3.5-flash-lite'],
+        timeoutMs: 45000,
         preferredProvider: 'openrouter',
         responseFormat: 'json_object',
       })

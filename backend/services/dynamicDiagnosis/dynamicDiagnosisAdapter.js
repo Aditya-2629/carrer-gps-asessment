@@ -24,7 +24,7 @@ export async function runDirectDiagnosisForReport(input = {}, deps = {}) {
         responseFormat: { type: 'json_object' },
         temperature: 0.2,
         maxTokens: 1800,
-        timeoutMs: 45000,
+        timeoutMs: 60000,
       },
       validate: (res) => {
         try { return Boolean(JSON.parse(res?.text || res?.content || '')) } catch { return false }

@@ -718,7 +718,7 @@ export async function callAtlas(promptText, extraInstructions = '', userAnswers 
       messages: [{ role: 'user', content: promptText + ATLAS_FORMAT_CONTRACT + combinedInstructions }],
       responseFormat: 'json_object',
       temperature: 0.1,
-      timeoutMs: 15000,
+      timeoutMs: 60000,
     },
     validate: (res) => Boolean(safeParseJson(res?.text || res?.content || '')),
   })
@@ -993,7 +993,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
       responseFormat: { type: 'json_object' },
       temperature: 0.1,
       maxTokens: 2500,
-      timeoutMs: options.timeoutMs || 45000,
+      timeoutMs: options.timeoutMs || 60000,
     },
     validate: (res) => Boolean(safeParseJson(res?.text || res?.content || '')),
   })
@@ -1350,9 +1350,31 @@ export async function generateReportBundle(params = {}, options = {}) {
       : (targetRole || 'General')
   )
 
+  // Stage checkpoints (27 Dec 2026): each paid lane's result is persisted
+  // (params.onCheckpoint) as soon as it finishes. A deploy restart orphans
+  // the job; on resume, finished lanes are reused from params.checkpoints
+  // instead of re-running and re-billing the whole pipeline.
+  const checkpoints = (params.checkpoints && typeof params.checkpoints === 'object') ? params.checkpoints : {}
+  const runCheckpointed = async (stage, fn) => {
+    const saved = checkpoints[stage]
+    if (saved && saved.data != null) {
+      console.log(`[ReportGen] Checkpoint hit stage=${stage} — reusing finished lane, 0 LLM calls.`)
+      return saved.data
+    }
+    const result = await fn()
+    if (result != null && typeof params.onCheckpoint === 'function') {
+      try {
+        await params.onCheckpoint(stage, deCycle(result))
+      } catch (cpErr) {
+        console.warn(`[ReportGen] Checkpoint save failed stage=${stage}:`, cpErr.message)
+      }
+    }
+    return result
+  }
+
   // Stage 1: Parallel LLM Synthesis + Dynamic Action Plan + FullResumeRewrite + QACritic
   const [report, dynamicActionPlan, freshFullRewrite] = await Promise.all([
-    executeSinglePassSynthesis({
+    runCheckpointed('synthesis', () => executeSinglePassSynthesis({
       triage,
       user,
       resumeJson,
@@ -1362,8 +1384,8 @@ export async function generateReportBundle(params = {}, options = {}) {
       // Production undefined = llmGateway lanes unchanged.
       options: { ...options,
         generateFn: params.synthesisGenerateFn || options.synthesisGenerateFn || options.generateFn || undefined },
-    }),
-    generateDynamicActionPlan({
+    })),
+    runCheckpointed('action_plan', () => generateDynamicActionPlan({
       targetRole,
       answers,
       resumeJson,
@@ -1392,8 +1414,8 @@ export async function generateReportBundle(params = {}, options = {}) {
     }).catch((planErr) => {
       console.warn('[ReportGen] Dynamic action plan generation error:', planErr.message)
       return null
-    }),
-    (async () => {
+    })),
+    runCheckpointed('full_rewrite', async () => {
       try {
         // Rewrite pass includes its own quality gate (code checks + critic
         // agent + specific-feedback fix rounds). JD evidence with real
@@ -1454,7 +1476,7 @@ export async function generateReportBundle(params = {}, options = {}) {
           adminFlags: [flag],
         }
       }
-    })(),
+    }),
   ])
 
   if (dynamicActionPlan?.sevenDayQuickPlan) {

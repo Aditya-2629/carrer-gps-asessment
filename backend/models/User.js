@@ -114,6 +114,18 @@ const userSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.Mixed,
       default: null,
     },
+    // SHA-256 of the uploaded resume file whose parse is stored in
+    // resumeJson. Same hash on re-upload/refresh = reuse the stored parse,
+    // never re-parse (and never re-bill an AI parse) for identical bytes.
+    resumeFileHash: {
+      type: String,
+      default: '',
+    },
+    // Last OTP email send time — per-email cooldown survives restarts.
+    otpLastSentAt: {
+      type: Date,
+      default: null,
+    },
     linkedinUrl: {
       type: String,
       default: null,

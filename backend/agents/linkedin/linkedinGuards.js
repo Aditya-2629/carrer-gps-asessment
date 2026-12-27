@@ -17,10 +17,11 @@ export const ABOUT_TARGET_MAX = 1800
 export const ABOUT_HARD_CAP = 2600
 export const SKILLS_BANK_MAX = 25
 export const SKILLS_GOOD_MIN = 20
+// Paid chain (27 Dec 2026): GPT-OSS primary, GPT-OSS retry (the duplicate
+// is intentional), then Gemini 3.5 Flash-Lite. No non-lite Flash/deepseek.
 export const LINKEDIN_OPENROUTER_MODELS = [
   'openai/gpt-oss-120b',
-  'google/gemini-3.5-flash',
-  'deepseek/deepseek-v3.2',
+  'openai/gpt-oss-120b',
   'google/gemini-3.5-flash-lite',
 ]
 export const LINKEDIN_LLM_ROUTING = {

@@ -893,6 +893,7 @@ export async function runFullResumeRewritePass({
       reasoning: { effort: 'low' },
       temperature: 0.2,
       maxTokens: 10000,
+      timeoutMs: 90000,
       signal,
     })
 

@@ -206,7 +206,7 @@ export async function classifySkillsWithJev(tokens = [], role = 'Professional', 
               state: `Evaluating candidate skill extraction for target role: ${role}`,
               questions: questionsObj,
             }),
-            signal: AbortSignal.timeout(options.timeoutMs || 8000),
+            signal: AbortSignal.timeout(options.timeoutMs || 12000),
           })
           if (res.ok) {
             decJson = await res.json()
@@ -265,36 +265,22 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
   ]
 }`
 
-          let response = null
-          try {
-            response = await gw.generate({
-              purpose: 'skill_validation_decision',
-              preferredProvider: 'openrouter',
-              model: 'openai/gpt-oss-20b',
-              messages: [
-                { role: 'system', content: 'You are a strict discriminative decision classifier.' + PRECISION.classifier },
-                { role: 'user', content: decisionPrompt },
-              ],
-              responseFormat: { type: 'json_object' },
-              temperature: 0.0,
-              maxTokens: 2500,
-              timeoutMs: options.timeoutMs || 8000,
-            })
-          } catch (_microErr) {
-            response = await gw.generate({
-              purpose: 'skill_validation_decision',
-              preferredProvider: 'openrouter',
-              model: 'google/gemini-2.5-flash-lite',
-              messages: [
-                { role: 'system', content: 'You are a strict discriminative decision classifier.' + PRECISION.classifier },
-                { role: 'user', content: decisionPrompt },
-              ],
-              responseFormat: { type: 'json_object' },
-              temperature: 0.0,
-              maxTokens: 2500,
-              timeoutMs: options.timeoutMs || 8000,
-            })
-          }
+          // GPT-OSS primary; gateway chain adds the GPT-OSS retry and the
+          // Flash-Lite fallback (visible in fallbackTrace).
+          const response = await gw.generate({
+            purpose: 'skill_validation_decision',
+            preferredProvider: 'openrouter',
+            model: 'openai/gpt-oss-120b',
+            fallbackModels: ['openai/gpt-oss-120b', 'google/gemini-3.5-flash-lite'],
+            messages: [
+              { role: 'system', content: 'You are a strict discriminative decision classifier.' + PRECISION.classifier },
+              { role: 'user', content: decisionPrompt },
+            ],
+            responseFormat: { type: 'json_object' },
+            temperature: 0.0,
+            maxTokens: 2500,
+            timeoutMs: options.timeoutMs || 30000,
+          })
 
           const rawText = response?.text || response?.content || '{}'
           const cleaned = String(rawText).replace(/^[\s\S]*?```(?:json)?\s*/i, '').replace(/```[\s\S]*$/, '').trim()

@@ -25,7 +25,7 @@ const failGen = (failCount, okText = '{"ok":true}') => {
 
 await t('chain order exact: gpt-oss, gpt-oss retry, gemini flash-lite', async () => {
   assert.deepStrictEqual(FALLBACK_CHAIN.map((a) => a.model),
-    ['openai/gpt-oss-120b', 'openai/gpt-oss-120b', 'google/gemini-2.5-flash-lite'])
+    ['openai/gpt-oss-120b', 'openai/gpt-oss-120b', 'google/gemini-3.5-flash-lite'])
   assert.deepStrictEqual(FALLBACK_CHAIN.map((a) => a.role),
     ['primary', 'gpt_oss_retry', 'gemini_fallback'])
 })
@@ -54,7 +54,7 @@ await t('dono GPT-OSS fail, Gemini Flash-Lite pass', async () => {
   const gen = failGen(2)
   const r = await runFallbackChain({ lane: 'test', generate: gen, request: {} })
   assert.strictEqual(gen.calls.length, 3)
-  assert.strictEqual(gen.calls[2].model, 'google/gemini-2.5-flash-lite')
+  assert.strictEqual(gen.calls[2].model, 'google/gemini-3.5-flash-lite')
   assert.strictEqual(r.attemptRole, 'gemini_fallback')
   assert.strictEqual(r.usedTemplate, false)
 })
@@ -130,7 +130,7 @@ await t('report lane: teeno fail to deterministic default + admin flag', async (
   const gen = failGen(99)
   const out = await executeSinglePassSynthesis({ triage, user: { answers: {} }, resumeJson: {}, options: { generateFn: gen } })
   assert.strictEqual(gen.calls.length, 3)
-  assert.strictEqual(gen.calls[2].model, 'google/gemini-2.5-flash-lite')
+  assert.strictEqual(gen.calls[2].model, 'google/gemini-3.5-flash-lite')
   assert.strictEqual(out.degradedReason, 'fallback_template_used')
   assert(out.adminFlags.some((f) => f.kind === 'llm_fallback_template'))
   assert(out.executiveSummary.length > 10)

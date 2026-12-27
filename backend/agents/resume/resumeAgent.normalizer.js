@@ -372,54 +372,127 @@ export function extractCleanPhoneNumber(text) {
   return null
 }
 
+/**
+ * Is the deterministic parse good enough that paying for an AI parse would
+ * add nothing? Evidence: deterministic alone extracts Deepanjan's resume as
+ * 4 experiences / 41 skills. AI parsing is reserved for parses that clearly
+ * lost structure the raw text plainly contains.
+ * Returns { sufficient, reasons, counts } — reasons are logged, never silent.
+ */
+export function assessDeterministicParse(canonical = {}, rawText = '') {
+  const experiences = canonical.experience || canonical.experiences || []
+  const projects = canonical.projects || []
+  const skills = canonical.skills || []
+  const expBullets = experiences.reduce((n, e) => n + (Array.isArray(e?.bullets) ? e.bullets.length : 0), 0)
+  const projBullets = projects.reduce((n, e) => n + (Array.isArray(e?.bullets) ? e.bullets.length : 0), 0)
+  const skillCount = skills.reduce((n, sk) => n + (Array.isArray(sk?.skills) ? sk.skills.length : 1), 0)
+  const raw = String(rawText || canonical.rawText || '')
+  const reasons = []
+
+  const hasExperienceHeading = /^\s*(?:work\s+|professional\s+|employment\s+)?experience\b/im.test(raw)
+    || /\bemployment history\b/i.test(raw)
+  const hasSkillsHeading = /^\s*(?:technical\s+|core\s+)?skills\b/im.test(raw)
+    || /\btechnical proficien/i.test(raw)
+
+  if (experiences.length === 0 && projects.length === 0) reasons.push('no_experience_or_projects')
+  if (hasExperienceHeading && experiences.length === 0) reasons.push('experience_heading_but_no_experiences')
+  if (experiences.length > 0 && expBullets === 0 && raw.length > 1200) reasons.push('experiences_without_bullets')
+  if (hasSkillsHeading && skillCount < 3) reasons.push('skills_heading_but_few_skills')
+  if (!hasSkillsHeading && skillCount === 0 && raw.length > 1200) reasons.push('no_skills_extracted')
+  // A "experience" with no role at all (company = a prose sentence) is the
+  // deterministic parser guessing at unstructured text, not a real parse.
+  if (experiences.length > 0 && experiences.every((e) => !String(e?.role || '').trim())) {
+    reasons.push('experience_roles_missing')
+  }
+  const name = String(canonical.candidate?.name || '').trim()
+  if ((!name || name.toLowerCase() === 'candidate') && raw.length > 400) reasons.push('candidate_name_missing')
+
+  return {
+    sufficient: reasons.length === 0,
+    reasons,
+    counts: {
+      experiences: experiences.length,
+      projects: projects.length,
+      experienceBullets: expBullets,
+      projectBullets: projBullets,
+      skills: skillCount,
+    },
+  }
+}
+
 export class ResumeNormalizer {
   /**
-   * Asynchronous normalization pipeline
-   * Uses AI Resume Parser Agent to parse raw document text into canonical JSON.
-   * If structured experiences are already present, or if LLM parsing is not possible/offline,
-   * falls back safely to deterministic normalization.
+   * Asynchronous normalization pipeline (27 Dec 2026): deterministic parser
+   * FIRST; the paid AI parser runs only when the deterministic output is
+   * insufficient for the raw text (assessDeterministicParse). Structured
+   * input that already carries experiences never pays for parsing.
    *
    * @param {Object} parsedDoc - Output from DocumentParser.parse()
    * @param {string} [targetRoleOverride] - Optional target role passed by user/caller
+   * @param {Object} [options] - { aiParserFn } test seam (0 paid calls)
    * @returns {Promise<Object>} Canonical Resume Representation
    */
-  static async normalizeAsync(parsedDoc, targetRoleOverride = '') {
+  static async normalizeAsync(parsedDoc, targetRoleOverride = '', options = {}) {
     if (!parsedDoc) return this.normalize({}, targetRoleOverride)
 
-    const hasStructuredExp = Boolean(
-      (Array.isArray(parsedDoc.experiences) && parsedDoc.experiences.length > 0) ||
-      (Array.isArray(parsedDoc.experience) && parsedDoc.experience.length > 0) ||
-      (Array.isArray(parsedDoc.structuredResume?.experiences) && parsedDoc.structuredResume.experiences.length > 0) ||
-      (Array.isArray(parsedDoc.resumeJson?.experiences) && parsedDoc.resumeJson.experiences.length > 0)
-    )
+    const deterministic = this.normalize(parsedDoc, targetRoleOverride)
+    const assessment = assessDeterministicParse(deterministic, parsedDoc.rawText || '')
+    deterministic.metadata = deterministic.metadata || {}
+    deterministic.metadata.parserAssessment = assessment
 
-    // If structured experience is missing and we have rawText, invoke AI Resume Parser
-    if (!hasStructuredExp && parsedDoc.rawText && parsedDoc.rawText.trim().length >= 40) {
-      try {
-        const aiParsed = await parseResumeWithAI(parsedDoc.rawText, targetRoleOverride)
-        if (aiParsed && typeof aiParsed === 'object') {
-          // Merge AI parsed structured data into parsedDoc
-          const mergedDoc = {
-            ...parsedDoc,
-            experiences: aiParsed.experiences || parsedDoc.experiences,
-            projects: aiParsed.projects || parsedDoc.projects,
-            education: aiParsed.education || parsedDoc.education,
-            skills: aiParsed.skills || parsedDoc.skills,
-            certifications: aiParsed.certifications || parsedDoc.certifications,
-            achievements: aiParsed.achievements || parsedDoc.achievements,
-            languages: aiParsed.languages || parsedDoc.languages,
-            links: aiParsed.links || parsedDoc.links,
-            candidate: aiParsed.candidate || parsedDoc.candidate,
-            summary: aiParsed.summary || parsedDoc.summary,
-          }
-          return this.normalize(mergedDoc, targetRoleOverride)
-        }
-      } catch (err) {
-        console.warn('[ResumeNormalizer] AI parsing fallback to deterministic normalizer:', err.message)
-      }
+    const rawText = typeof parsedDoc.rawText === 'string' ? parsedDoc.rawText : ''
+    if (assessment.sufficient || rawText.trim().length < 40) {
+      deterministic.metadata.parserSource = 'deterministic'
+      return deterministic
     }
 
-    return this.normalize(parsedDoc, targetRoleOverride)
+    console.warn(`[ResumeNormalizer] Deterministic parse insufficient (${assessment.reasons.join(', ')}; counts=${JSON.stringify(assessment.counts)}) — AI parser (GPT-OSS) will run.`)
+    try {
+      const aiParserFn = typeof options.aiParserFn === 'function' ? options.aiParserFn : parseResumeWithAI
+      const aiParsed = await aiParserFn(rawText, targetRoleOverride)
+      if (aiParsed && typeof aiParsed === 'object') {
+        const mergedDoc = {
+          ...parsedDoc,
+          experiences: aiParsed.experiences || parsedDoc.experiences,
+          projects: aiParsed.projects || parsedDoc.projects,
+          education: aiParsed.education || parsedDoc.education,
+          skills: aiParsed.skills || parsedDoc.skills,
+          certifications: aiParsed.certifications || parsedDoc.certifications,
+          achievements: aiParsed.achievements || parsedDoc.achievements,
+          languages: aiParsed.languages || parsedDoc.languages,
+          links: aiParsed.links || parsedDoc.links,
+          candidate: aiParsed.candidate || parsedDoc.candidate,
+          summary: aiParsed.summary || parsedDoc.summary,
+          inferredSpecialization: aiParsed.inferredSpecialization || parsedDoc.inferredSpecialization,
+          industryVertical: aiParsed.industryVertical || parsedDoc.industryVertical,
+          secondarySpecializations: aiParsed.secondarySpecializations || parsedDoc.secondarySpecializations,
+          specializationEvidence: aiParsed.specializationEvidence || parsedDoc.specializationEvidence,
+        }
+        const aiCanonical = this.normalize(mergedDoc, targetRoleOverride)
+        const aiAssessment = assessDeterministicParse(aiCanonical, rawText)
+        // Keep whichever parse actually recovered more structure; never let
+        // a worse AI parse replace the deterministic one.
+        const score = (a) => a.counts.experiences * 10 + a.counts.experienceBullets + a.counts.projects * 5 + Math.min(a.counts.skills, 40)
+        if (score(aiAssessment) >= score(assessment)) {
+          aiCanonical.metadata = aiCanonical.metadata || {}
+          aiCanonical.metadata.parserSource = 'ai_gpt_oss'
+          aiCanonical.metadata.parserAssessment = aiAssessment
+          aiCanonical.metadata.parserMeta = aiParsed.parserMeta || null
+          // Preserve AI-inferred specialization fields on the canonical doc.
+          aiCanonical.inferredSpecialization = mergedDoc.inferredSpecialization || null
+          aiCanonical.industryVertical = mergedDoc.industryVertical || null
+          aiCanonical.secondarySpecializations = mergedDoc.secondarySpecializations || []
+          aiCanonical.specializationEvidence = mergedDoc.specializationEvidence || []
+          return aiCanonical
+        }
+        console.warn('[ResumeNormalizer] AI parse recovered less structure than deterministic — keeping deterministic parse.')
+      }
+    } catch (err) {
+      console.warn('[ResumeNormalizer] AI parser failed; keeping deterministic parse:', err.message)
+    }
+
+    deterministic.metadata.parserSource = 'deterministic_after_ai_failure'
+    return deterministic
   }
 
   /**

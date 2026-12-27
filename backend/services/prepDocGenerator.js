@@ -694,36 +694,25 @@ STRICT RULES:
 8. DEFEND (code gate enforces): "addedInRewrite" MUST contain exactly one metric entry for EVERY item in defendItems, item copied verbatim, each with basis, defenseTip, swapInstruction and verifyInstruction all naming that metric. A suggested metric or baseline without all four never ships.`
 
   const systemPromptPrecise = systemPrompt + PRECISION.prep
-  let res
-  try {
-    res = await llmGateway.generate({
-      purpose: 'interview_prep_doc',
-      model: 'openai/gpt-oss-120b',
-      preferredProvider: 'openrouter',
-      excludeProvider: 'groq',
-      responseFormat: 'json_object',
-      temperature: 0.25,
-      maxTokens: 7000,
-      messages: [
-        { role: 'system', content: systemPromptPrecise },
-        { role: 'user', content: JSON.stringify(compactContext) },
-      ],
-    })
-  } catch (primaryErr) {
-    res = await llmGateway.generate({
-      purpose: 'interview_prep_doc',
-      model: 'google/gemini-2.5-flash',
-      preferredProvider: 'openrouter',
-      excludeProvider: 'groq',
-      responseFormat: 'json_object',
-      temperature: 0.25,
-      maxTokens: 7000,
-      messages: [
-        { role: 'system', content: systemPromptPrecise },
-        { role: 'user', content: JSON.stringify(compactContext) },
-      ],
-    })
-  }
+  // GPT-OSS primary; the gateway chain adds the GPT-OSS retry and the
+  // Gemini 3.5 Flash-Lite fallback (visible in fallbackTrace). No second
+  // manual call — that would re-bill a fallback the gateway already tried.
+  const res = await llmGateway.generate({
+    purpose: 'interview_prep_doc',
+    stage: 'interview_prep_doc',
+    model: 'openai/gpt-oss-120b',
+    fallbackModels: ['openai/gpt-oss-120b', 'google/gemini-3.5-flash-lite'],
+    preferredProvider: 'openrouter',
+    excludeProvider: 'groq',
+    responseFormat: 'json_object',
+    temperature: 0.25,
+    maxTokens: 7000,
+    timeoutMs: 90000,
+    messages: [
+      { role: 'system', content: systemPromptPrecise },
+      { role: 'user', content: JSON.stringify(compactContext) },
+    ],
+  })
 
   const rawText = String(res?.text || '').replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/i, '').trim()
   let parsed = null
@@ -755,7 +744,7 @@ STRICT RULES:
   const meta = {
     generatedAt: new Date(),
     resumeHash,
-    model: res?.model || 'openai/gpt-oss-120b',
+    model: res?.actualModel || res?.model || 'openai/gpt-oss-120b',
     defendGate: gateAfter,
     defendGateBeforeRepair: gateBefore,
   }

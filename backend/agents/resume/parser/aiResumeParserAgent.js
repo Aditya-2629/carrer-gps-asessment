@@ -1,7 +1,11 @@
 /**
  * AI Resume Parser Agent — Career GPS
- * Uses fast LLM structured extraction (Gemini Flash / Groq) to parse raw resume text
- * into 100% accurate canonical JSON. Zero regex guessing.
+ * LLM structured extraction, used ONLY when the deterministic parser's
+ * output is insufficient (see ResumeNormalizer.normalizeAsync).
+ * Paid chain (27 Dec 2026): openai/gpt-oss-120b primary, one GPT-OSS retry,
+ * then google/gemini-3.5-flash-lite as the only fallback. Each attempt runs
+ * with the gateway's inner fallback OFF so the chain is exactly this and
+ * every attempt is visible in parserMeta.fallbackTrace.
  */
 
 import { llmGateway } from '../../../ai/gateway/llmGateway.js'
@@ -86,7 +90,13 @@ OUTPUT FORMAT (JSON ONLY):
 }
 `
 
-export async function parseResumeWithAI(rawText = '', targetRoleContext = '') {
+export const PARSER_ATTEMPTS = [
+  { role: 'primary', model: 'openai/gpt-oss-120b', timeoutMs: 90000 },
+  { role: 'gpt_oss_retry', model: 'openai/gpt-oss-120b', timeoutMs: 90000 },
+  { role: 'gemini_fallback', model: 'google/gemini-3.5-flash-lite', timeoutMs: 60000 },
+]
+
+export async function parseResumeWithAI(rawText = '', targetRoleContext = '', options = {}) {
   if (!rawText || rawText.trim().length < 40) {
     throw new Error('Raw resume text is too short or empty to parse.')
   }
@@ -98,37 +108,47 @@ RESUME RAW TEXT TO PARSE:
 ${rawText}
 `
 
-  try {
-    let rawResponse
+  const generate = typeof options.generateFn === 'function'
+    ? options.generateFn
+    : (req) => llmGateway.generate(req)
+  const fallbackTrace = []
+  let rawResponse = null
+  let lastError = null
+  for (let i = 0; i < PARSER_ATTEMPTS.length; i++) {
+    const attempt = PARSER_ATTEMPTS[i]
     try {
-      rawResponse = await llmGateway.generate({
-        purpose: 'resume-parsing',
+      rawResponse = await generate({
+        purpose: 'resume_parsing',
+        stage: 'resume_parsing',
         preferredProvider: 'openrouter',
-        model: 'google/gemini-3.5-flash-lite',
+        model: attempt.model,
+        allowFallback: false,
         messages: [
           { role: 'system', content: RESUME_PARSER_SYSTEM_PROMPT + PRECISION.parser },
           { role: 'user', content: userPrompt },
         ],
         responseFormat: 'json_object',
         temperature: 0.0,
-        timeoutMs: 30000,
+        timeoutMs: attempt.timeoutMs,
       })
-    } catch (openRouterErr) {
-      console.warn('[aiResumeParserAgent] OpenRouter primary parse failed, trying OpenRouter fallback model:', openRouterErr.message)
-      rawResponse = await llmGateway.generate({
-        purpose: 'resume-parsing',
-        preferredProvider: 'openrouter',
-        model: 'google/gemini-2.5-flash-lite',
-        messages: [
-          { role: 'system', content: RESUME_PARSER_SYSTEM_PROMPT + PRECISION.parser },
-          { role: 'user', content: userPrompt },
-        ],
-        responseFormat: 'json_object',
-        temperature: 0.0,
-        timeoutMs: 30000,
-      })
+      fallbackTrace.push({ role: attempt.role, model: rawResponse?.actualModel || attempt.model, status: 'success', attemptIndex: i })
+      if (i > 0) {
+        console.warn(`[aiResumeParserAgent] FALLBACK USED attempt=${attempt.role} model=${attempt.model} trace=${JSON.stringify(fallbackTrace)}`)
+      }
+      break
+    } catch (err) {
+      lastError = err
+      fallbackTrace.push({ role: attempt.role, model: attempt.model, status: 'failed', attemptIndex: i, error: String(err?.message || err).slice(0, 200) })
+      console.warn(`[aiResumeParserAgent] attempt=${attempt.role} model=${attempt.model} failed: ${err?.message || err}`)
     }
+  }
+  if (!rawResponse) {
+    const err = lastError || new Error('AI resume parser failed on every attempt.')
+    err.fallbackTrace = fallbackTrace
+    throw err
+  }
 
+  try {
     const textToParse = typeof rawResponse === 'string' ? rawResponse : rawResponse?.text || JSON.stringify(rawResponse)
     let parsed
     try {
@@ -222,6 +242,13 @@ ${rawText}
         : []
     }
 
+    if (parsed && typeof parsed === 'object') {
+      parsed.parserMeta = {
+        fallbackTrace,
+        degraded: fallbackTrace.length > 1,
+        actualModel: rawResponse?.actualModel || fallbackTrace[fallbackTrace.length - 1]?.model || null,
+      }
+    }
     return parsed
   } catch (err) {
     console.error('[AIResumeParser] Failed to parse resume with LLM:', err.message)

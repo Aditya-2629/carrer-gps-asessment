@@ -38,15 +38,16 @@ import { enqueueBucketRefresh } from '../jobs/marketJd/marketJdQueue.js'
 export const runtimeEngineConfig = {
   fastCatchTargetJds: parseInt(process.env.FAST_CATCH_TARGET_JDS || '35', 10),
   backgroundTargetJds: parseInt(process.env.MARKET_JD_TARGET_COUNT || '50', 10),
-  primaryModel: process.env.PRIMARY_MODEL || 'google/gemini-2.5-flash-lite',
-  fallbackModel: process.env.FALLBACK_MODEL || 'openai/gpt-oss-120b',
+  primaryModel: process.env.PRIMARY_MODEL || 'openai/gpt-oss-120b',
+  fallbackModel: process.env.FALLBACK_MODEL || 'google/gemini-3.5-flash-lite',
   enableLinkedinPlaybook: process.env.ENABLE_LINKEDIN_PLAYBOOK !== 'false',
   taskModels: {
-    resumeAudit: process.env.RESUME_MODEL || 'google/gemini-2.5-flash-lite',
-    linkedin: process.env.LINKEDIN_MODEL || 'google/gemini-2.5-flash-lite',
+    resumeAudit: process.env.RESUME_MODEL || 'openai/gpt-oss-120b',
+    linkedin: process.env.LINKEDIN_MODEL || 'openai/gpt-oss-120b',
     unifiedSynthesis: process.env.SYNTHESIS_MODEL || 'openai/gpt-oss-120b',
-    actionPlan: process.env.ACTION_PLAN_MODEL || 'google/gemini-2.5-flash-lite',
-    jdExtraction: process.env.JD_MODEL || 'google/gemini-2.5-flash-lite',
+    actionPlan: process.env.ACTION_PLAN_MODEL || 'openai/gpt-oss-120b',
+    // JD analysis is free-models-only; paid JD fallback stays OFF.
+    jdExtraction: process.env.JD_MODEL || 'nvidia/nemotron-3.5-super-vl:free',
     atlasChatbot: process.env.CHATBOT_MODEL || 'openai/gpt-oss-120b',
   },
   lastUpdated: new Date(),

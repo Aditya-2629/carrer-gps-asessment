@@ -606,7 +606,9 @@ OUTPUT JSON SCHEMA:
       responseFormat: { type: 'json_object' },
       temperature: attempt.role === 'primary' ? 0.5 : 0.2,
       maxTokens: 3000,
-      timeoutMs: attempt.role === 'gemini_fallback' ? 45000 : (options.timeoutMs || 15000),
+      // GPT-OSS writing a 3000-token plan: 60s per attempt (production
+      // timed out at 6395ms x3 under the old 15s budget). Flash-Lite 45s.
+      timeoutMs: attempt.role === 'gemini_fallback' ? 45000 : (options.timeoutMs || 60000),
     }),
     validate: (res) => {
       const parsed = safeParseJson(res?.text || res?.content || '')

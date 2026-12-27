@@ -5,6 +5,17 @@ import { generateUserToken } from '../utils/userAuth.js'
 import { sendOtpEmail } from '../utils/adminEmails.js'
 import { redactReportForTeaser } from '../utils/teaserRedactor.js'
 import { getGlobalSettings } from '../models/AppSettings.js'
+import { reserveOtpSend, releaseOtpSend } from '../utils/otpRateLimit.js'
+
+function tooManyOtpRequests(res, retryAfterSeconds) {
+  const seconds = Math.max(1, retryAfterSeconds || 60)
+  return res.status(429).set('Retry-After', String(seconds)).json({
+    success: false,
+    code: 'OTP_COOLDOWN',
+    retryAfterSeconds: seconds,
+    message: `Please wait ${seconds} seconds before asking for a new code.`,
+  })
+}
 
 // Send OTP (First-time or re-test)
 export const sendOtp = async (req, res) => {
@@ -14,8 +25,15 @@ export const sendOtp = async (req, res) => {
     return res.status(400).json({ success: false, message: 'Email address is required.' })
   }
 
+  const normalizedEmail = email.toLowerCase().trim()
+  // Cooldown first, reserved synchronously: repeated clicks (or the same
+  // email from many IPs) get a clear 429 instead of another email. Nothing
+  // is reset or deleted until a send is actually allowed.
+  const existing = await User.findOne({ email: normalizedEmail }).select('otpLastSentAt').lean().catch(() => null)
+  const reservation = reserveOtpSend({ email: normalizedEmail, ip: req.ip, lastSentAt: existing?.otpLastSentAt || null })
+  if (!reservation.allowed) return tooManyOtpRequests(res, reservation.retryAfterSeconds)
+
   try {
-    const normalizedEmail = email.toLowerCase().trim()
     const otp = generateOTP()
     const otpExpiresAt = new Date(Date.now() + 10 * 60 * 1000)
 
@@ -23,6 +41,7 @@ export const sendOtp = async (req, res) => {
     if (user) {
       user.otp = otp
       user.otpExpiresAt = otpExpiresAt
+      user.otpLastSentAt = new Date()
       user.isVerified = false
       user.aiReport = null // Reset previous report on re-test, but keep linkedinData & resumeJson intact
       await user.save()
@@ -31,6 +50,7 @@ export const sendOtp = async (req, res) => {
         email: normalizedEmail,
         otp,
         otpExpiresAt,
+        otpLastSentAt: new Date(),
         isVerified: false,
       })
     }
@@ -40,6 +60,7 @@ export const sendOtp = async (req, res) => {
 
     const mailResult = await sendOtpEmail(normalizedEmail, otp)
     if (!mailResult.ok) {
+      releaseOtpSend({ email: normalizedEmail, ip: req.ip })
       console.error('[OTP] Email send failed:', mailResult.error)
       return res.status(502).json({
         success: false,
@@ -49,6 +70,7 @@ export const sendOtp = async (req, res) => {
 
     return res.status(200).json({ success: true, message: 'Verification code sent to your email.' })
   } catch (error) {
+    releaseOtpSend({ email: normalizedEmail, ip: req.ip })
     console.error('Error in sendOtp controller:', error)
     return res.status(500).json({ success: false, message: 'Internal server error.' })
   }
@@ -62,8 +84,12 @@ export const resendOtp = async (req, res) => {
     return res.status(400).json({ success: false, message: 'Email address is required.' })
   }
 
+  const normalizedEmail = email.toLowerCase().trim()
+  const existing = await User.findOne({ email: normalizedEmail }).select('otpLastSentAt').lean().catch(() => null)
+  const reservation = reserveOtpSend({ email: normalizedEmail, ip: req.ip, lastSentAt: existing?.otpLastSentAt || null })
+  if (!reservation.allowed) return tooManyOtpRequests(res, reservation.retryAfterSeconds)
+
   try {
-    const normalizedEmail = email.toLowerCase().trim()
     let user = await User.findOne({ email: normalizedEmail })
 
     const otp = generateOTP()
@@ -74,11 +100,13 @@ export const resendOtp = async (req, res) => {
         email: normalizedEmail,
         otp,
         otpExpiresAt,
+        otpLastSentAt: new Date(),
         isVerified: false,
       })
     } else {
       user.otp = otp
       user.otpExpiresAt = otpExpiresAt
+      user.otpLastSentAt = new Date()
       user.isVerified = false
       await user.save()
     }
@@ -87,6 +115,7 @@ export const resendOtp = async (req, res) => {
 
     const mailResult = await sendOtpEmail(normalizedEmail, otp)
     if (!mailResult.ok) {
+      releaseOtpSend({ email: normalizedEmail, ip: req.ip })
       console.error('[OTP] Email resend failed:', mailResult.error)
       return res.status(502).json({
         success: false,
@@ -96,6 +125,7 @@ export const resendOtp = async (req, res) => {
 
     return res.status(200).json({ success: true, message: 'Verification code resent to your email.' })
   } catch (error) {
+    releaseOtpSend({ email: normalizedEmail, ip: req.ip })
     console.error('Error in resendOtp controller:', error)
     return res.status(500).json({ success: false, message: 'Failed to resend verification code.' })
   }

@@ -456,7 +456,10 @@ export class CostTracker {
 
       const record = {
         type: 'LLM',
-        stage: String(stage || 'LLM_GENERATION').toUpperCase(),
+        // Normalize hyphens/spaces: 'resume-parsing' must land in the same
+        // RESUME_PARSING bucket the admin ledger maps, or stage totals
+        // silently miss the parser cost and stop matching the run total.
+        stage: String(stage || 'LLM_GENERATION').toUpperCase().replace(/[^A-Z0-9_]/g, '_'),
         provider: String(provider || 'unknown'),
         model: String(model || 'unknown'),
         promptTokens: pTokens,

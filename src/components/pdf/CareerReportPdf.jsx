@@ -24,6 +24,7 @@ import {
 import craftureLogo from '../../assets/images/crafture-logo.jpg'
 import pdfHeroBanner from '../../assets/images/pdf-hero-banner.png'
 import pdfCtaBanner from '../../assets/images/pdf-cta-banner.jpg'
+import { buildHiringManagerBooleanQuery } from '../../lib/hiringManagerQuery'
 import { getCareerHealthAxes, resolveFourPillars, resolveTopPriorities, resolveReportPhase, resolveReportUnlocked, repairJoinedWords, ensureOpenToWork } from '../../lib/reportMetrics'
 
 // Disable automatic hyphenation across the entire document to avoid awkward "En-gineer" splits
@@ -2294,19 +2295,21 @@ export default function CareerReportPdf({ reportData = {} }) {
           </View>
         </View>
 
-        {/* YOE-Matched Open-to-Work Titles & 3 Hiring Manager Searches */}
+        {/* YOE-Matched Open-to-Work Titles & Hiring Manager Boolean Search */}
         {(() => {
-          const hmSearches = (
+          const hmTitleVariants =
             Array.isArray(reportData?.hiringManagerSearches) && reportData.hiringManagerSearches.length > 0
-              ? reportData.hiringManagerSearches
+              ? reportData.hiringManagerSearches.slice(0, 3)
               : Array.isArray(linkedinAgent?.hiringManagerSearches) && linkedinAgent.hiringManagerSearches.length > 0
-              ? linkedinAgent.hiringManagerSearches
-              : [
-                  `Hiring ${targetRole}`,
-                  `${targetRole} Manager OR Lead`,
-                  `Talent Acquisition ${targetRole}`,
-                ]
-          ).slice(0, 3)
+              ? linkedinAgent.hiringManagerSearches.slice(0, 3)
+              : null
+          const backendBooleanQuery = String(
+            reportData?.booleanSearchString || reportData?.hiringManagerSearchQuery || ''
+          ).trim()
+          const hmBooleanQuery =
+            /\bOR\b/.test(backendBooleanQuery) && /\bAND\b/.test(backendBooleanQuery)
+              ? backendBooleanQuery
+              : buildHiringManagerBooleanQuery(targetRole, hmTitleVariants)
 
           const rawTitles = Array.isArray(linkedinAgent?.optimizations?.openToWorkTitles) && linkedinAgent.optimizations.openToWorkTitles.length > 0
             ? linkedinAgent.optimizations.openToWorkTitles
@@ -2331,11 +2334,12 @@ export default function CareerReportPdf({ reportData = {} }) {
                   <Text style={{ fontSize: 7.5, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginBottom: 2 }}>
                     HIRING MANAGER LINKEDIN SEARCHES
                   </Text>
-                  {hmSearches.map((q, idx) => (
-                    <Text key={idx} style={{ fontSize: 7.8, color: '#334155', marginBottom: 1.5 }}>
-                      {idx + 1}. {safeStr(q)}
-                    </Text>
-                  ))}
+                  <Text style={{ fontSize: 7.8, color: '#334155', marginBottom: 1.5 }}>
+                    {safeStr(hmBooleanQuery)}
+                  </Text>
+                  <Text style={{ fontSize: 7.2, color: '#64748B' }}>
+                    Paste this Boolean search into LinkedIn People Search, then add your target Company filter.
+                  </Text>
                 </View>
               </View>
             </View>

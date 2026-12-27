@@ -14,15 +14,16 @@ console.log('===================================================================
 
 // 1. Verify TASK_MODEL_ROUTING
 console.log('--- TEST 1: TASK_MODEL_ROUTING Mapping ---')
-assert.strictEqual(TASK_MODEL_ROUTING.resume_synthesis, 'google/gemini-3.5-flash')
-assert.strictEqual(TASK_MODEL_ROUTING.bullet_rewrites, 'google/gemini-3.5-flash')
-assert.strictEqual(TASK_MODEL_ROUTING.linkedin_synthesis, 'google/gemini-3.5-flash')
-assert.strictEqual(TASK_MODEL_ROUTING.thought_leadership, 'google/gemini-3.5-flash')
-assert.strictEqual(TASK_MODEL_ROUTING.report_generation, 'google/gemini-3.5-flash')
-assert.strictEqual(TASK_MODEL_ROUTING.unified_synthesis, 'google/gemini-3.5-flash')
-assert.strictEqual(TASK_MODEL_ROUTING.jd_extraction, 'google/gemini-2.5-flash-lite')
-assert.strictEqual(TASK_MODEL_ROUTING.fast_catch, 'google/gemini-2.5-flash-lite')
-assert.strictEqual(TASK_MODEL_ROUTING.judge_gate, 'google/gemini-2.5-flash-lite')
+// 27 Dec 2026: completely GPT-OSS paid; JD purposes free-models-only.
+assert.strictEqual(TASK_MODEL_ROUTING.resume_synthesis, 'openai/gpt-oss-120b')
+assert.strictEqual(TASK_MODEL_ROUTING.bullet_rewrites, 'openai/gpt-oss-120b')
+assert.strictEqual(TASK_MODEL_ROUTING.linkedin_synthesis, 'openai/gpt-oss-120b')
+assert.strictEqual(TASK_MODEL_ROUTING.thought_leadership, 'openai/gpt-oss-120b')
+assert.strictEqual(TASK_MODEL_ROUTING.report_generation, 'openai/gpt-oss-120b')
+assert.strictEqual(TASK_MODEL_ROUTING.unified_synthesis, 'openai/gpt-oss-120b')
+assert.ok(TASK_MODEL_ROUTING.jd_extraction.endsWith(':free'))
+assert.ok(TASK_MODEL_ROUTING.fast_catch.endsWith(':free'))
+assert.strictEqual(TASK_MODEL_ROUTING.judge_gate, 'openai/gpt-oss-120b')
 assert.strictEqual(TASK_MODEL_ROUTING.jev_decision, 'typesafe/jev-1.14')
 assert.strictEqual(TASK_MODEL_ROUTING.skill_validation_decision, 'typesafe/jev-1.14')
 assert.strictEqual(TASK_MODEL_ROUTING.bullet_triage_decision, 'typesafe/jev-1.14')
@@ -32,39 +33,57 @@ console.log('PASS: All 13 task model routings strictly verified.')
 // 2. Verify PROVIDER_MODEL_FALLBACKS
 console.log('\n--- TEST 2: PROVIDER_MODEL_FALLBACKS Hierarchy ---')
 const expectedOpenRouter = [
-  'google/gemini-3.5-flash',
+  'openai/gpt-oss-120b',
+  'openai/gpt-oss-120b',
   'google/gemini-3.5-flash-lite',
-  'google/gemini-2.5-flash-lite',
-  'meta-llama/llama-3.3-70b-instruct',
-  'deepseek/deepseek-v3.2',
 ]
 assert.deepStrictEqual(PROVIDER_MODEL_FALLBACKS.openrouter, expectedOpenRouter)
 assert.deepStrictEqual(PROVIDER_MODEL_FALLBACKS.groq, ['openai/gpt-oss-120b'])
-console.log('PASS: OpenRouter fallback hierarchy: Gemini 3.5 Flash -> 3.5 Flash Lite -> 2.5 Flash Lite -> Llama 3.3 -> DeepSeek.')
+console.log('PASS: OpenRouter fallback chain: GPT-OSS -> GPT-OSS retry -> Gemini 3.5 Flash-Lite.')
 
 // 3. Verify Default Policies & aiConfig
 console.log('\n--- TEST 3: Default Policies & aiConfig Resolution ---')
-assert.strictEqual(aiConfig.defaultResumeModel, 'google/gemini-3.5-flash')
+assert.strictEqual(aiConfig.defaultResumeModel, 'openai/gpt-oss-120b')
 const resolvedPolicy = resolveTaskPolicy('final_synthesis')
-assert.strictEqual(resolvedPolicy.model, 'google/gemini-3.5-flash')
+assert.strictEqual(resolvedPolicy.model, 'openai/gpt-oss-120b')
 console.log(`PASS: Default resume synthesis policy resolves to "${resolvedPolicy.model}".`)
 
-// 4. Test Live Gateway Execution & Telemetry
-console.log('\n--- TEST 4: Live Gateway Execution with Task Routing & Telemetry ---')
+// 4. Gateway execution with a MOCK provider (zero paid calls): primary
+// GPT-OSS fails, GPT-OSS retry succeeds, heavy-lane timeout floor applies.
+console.log('\n--- TEST 4: Gateway Chain & Timeout Floor (mock provider) ---')
 const mockMessages = [{ role: 'user', content: 'Output JSON: {"ping": "pong", "status": "active"}' }]
-
+const attempts = []
+const originalGenerate = llmGateway.providers.openrouter.generate.bind(llmGateway.providers.openrouter)
+llmGateway.providers.openrouter.generate = async (req) => {
+  attempts.push({ model: req.model, timeoutMs: req.timeoutMs })
+  if (attempts.length === 1) {
+    const err = new Error('mock timeout')
+    err.code = 'TIMEOUT'; err.statusCode = 504; err.isRetryable = true
+    throw err
+  }
+  return {
+    text: '{"ping":"pong","status":"active"}', actualModel: req.model,
+    provider: 'openrouter', latencyMs: 5, finishReason: 'stop',
+    tokens: { prompt: 10, completion: 5, total: 15, cost: 0 },
+    usage: { prompt_tokens: 10, completion_tokens: 5 },
+  }
+}
 try {
   const result = await llmGateway.generate({
-    purpose: 'resume_synthesis',
+    purpose: 'dynamic_action_plan',
     messages: mockMessages,
     responseFormat: 'json_object',
     temperature: 0.1,
     maxTokens: 50,
+    timeoutMs: 15000, // old caller budget: heavy floor must raise per-attempt timeout
   })
-  console.log(`PASS: Gateway execution completed via ${result.provider} (${result.actualModel || result.model}) in ${result.latencyMs}ms.`)
-  assert(result.text.includes('pong') || result.text.includes('active'), 'Response content verification')
-} catch (err) {
-  console.log(`Gateway fallback/outcome logged: ${err.message}`)
+  assert.deepStrictEqual(attempts.map((a) => a.model), ['openai/gpt-oss-120b', 'openai/gpt-oss-120b'])
+  assert.ok(attempts.every((a) => a.timeoutMs >= 60000), JSON.stringify(attempts))
+  assert.strictEqual(result.fallbackTriggered, true)
+  assert.ok(result.text.includes('pong'))
+  console.log(`PASS: GPT-OSS retry after mock timeout; per-attempt timeouts ${JSON.stringify(attempts.map((a) => a.timeoutMs))}.`)
+} finally {
+  llmGateway.providers.openrouter.generate = originalGenerate
 }
 
 console.log('\n======================================================================')

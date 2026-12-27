@@ -7,9 +7,10 @@ import {
   ArrowRight,
   SpinnerGap,
   DownloadSimple,
+  Ticket,
 } from '@phosphor-icons/react'
 import TeaserLockBlock from '../TeaserLockBlock'
-import UnlockModal, { CouponUnlockForm } from '../UnlockModal'
+import UnlockModal, { CouponModal } from '../UnlockModal'
 import useAppStore, { PHASES, showToast } from '../../store/useAppStore'
 import { api, getApiBaseUrl, normalizeReportData } from '../../lib/api'
 import { trackAnalytics, trackFunnelEvent } from '../../lib/analytics'
@@ -842,6 +843,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
     socialLinksConfig: null,
   })
   const [unlockModalState, setUnlockModalState] = useState({ open: false, contextLabel: '' })
+  const [couponModalOpen, setCouponModalOpen] = useState(false)
   const openUnlockModal = (contextLabel = '') => {
     trackFunnelEvent('teaser_unlock_modal_opened', { contextLabel })
     setUnlockModalState({ open: true, contextLabel })
@@ -1285,6 +1287,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
           // if the server report does not come, refetch fallback — teaser
           // placeholders will not stay stuck in the unlocked UI.
           setUnlockModalState({ open: false, contextLabel: '' })
+          setCouponModalOpen(false)
           setTeaserConfig((prev) => ({ ...prev, reportUnlocked: true }))
           let fullReport = data?.report || null
           if (!fullReport) {
@@ -1403,36 +1406,6 @@ function ReportDashboardContent({ sharedReportId = null }) {
 
       {/* ─── Main Story-Driven Content Container (Max Width 1280px) ─── */}
       <main className="max-w-7xl mx-auto px-3 sm:px-4 pt-4 sm:pt-6 pb-28 sm:pb-32 space-y-10 print:px-0 print:py-0 print:pb-0 print:space-y-3">
-        {/* Locked preview: coupon entry is visible right at the top,
-            not hidden inside a modal behind a locked section. */}
-        {isTeaserLocked && (
-          <section
-            aria-label="Unlock your full report"
-            className="print:hidden rounded-2xl border border-emerald-500/30 bg-[var(--surface-card)] p-4 sm:p-5 space-y-3"
-          >
-            <div className="space-y-1">
-              <h2 className="text-base sm:text-lg font-bold text-[var(--text-primary)]">
-                You are seeing a preview. Your full report is locked.
-              </h2>
-              <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
-                Have a coupon code? Enter it below to unlock the full report right away.
-                No coupon? Book a free 15-minute call or message us on WhatsApp to unlock.
-              </p>
-            </div>
-            <CouponUnlockForm
-              source="report_top"
-              idSuffix="report-top"
-              onCouponUnlocked={handleCouponUnlocked}
-            />
-            <button
-              type="button"
-              onClick={() => openUnlockModal('')}
-              className="text-xs sm:text-sm font-semibold text-emerald-700 dark:text-emerald-400 underline underline-offset-2 cursor-pointer"
-            >
-              See all unlock options
-            </button>
-          </section>
-        )}
         {/* Top-Level Diagnostic Error Gate */}
         {(reportData.partialFailure || (Array.isArray(reportData.failedAgents) && reportData.failedAgents.length > 0)) && (
           <div className="rounded-2xl border-2 border-red-500 bg-red-500/10 p-5 mb-6 text-red-900 dark:text-red-200">
@@ -1600,6 +1573,28 @@ function ReportDashboardContent({ sharedReportId = null }) {
 
       {/* Atlas Expandable Chat Drawer (Static pill launcher hidden in favor of living copilot) */}
       <ReportChatbot hideLauncher={true} />
+
+      {/* Small floating coupon entry: stays visible across every locked
+          report section/tab instead of a large card at the top. */}
+      {isTeaserLocked && !couponModalOpen && !unlockModalState.open && (
+        <button
+          type="button"
+          onClick={() => {
+            trackFunnelEvent('coupon_modal_opened', { source: 'floating_coupon_button' })
+            setCouponModalOpen(true)
+          }}
+          aria-haspopup="dialog"
+          className="print:hidden fixed left-3 bottom-4 sm:left-6 sm:bottom-6 z-40 inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-emerald-600/40 bg-[var(--surface-raised)] px-3.5 py-2 text-xs sm:text-sm font-semibold text-emerald-700 dark:text-emerald-400 shadow-lg hover:bg-emerald-50 dark:hover:bg-emerald-950 transition-colors cursor-pointer"
+        >
+          <Ticket size={16} weight="bold" />
+          Have a coupon?
+        </button>
+      )}
+      <CouponModal
+        isOpen={couponModalOpen}
+        onClose={() => setCouponModalOpen(false)}
+        onCouponUnlocked={handleCouponUnlocked}
+      />
 
       {/* Interactive Teaser Unlock Modal */}
       <UnlockModal

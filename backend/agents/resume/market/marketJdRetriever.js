@@ -35,7 +35,7 @@ export const inFlightFastCatch = (globalThis.__inFlightFastCatch ||= new Map())
  */
 export async function triggerFastCatchForBucket(bucketKey, options = {}) {
   const targetCount = options.targetCount || 35
-  const timeoutMs = options.timeoutMs || 50000
+  const timeoutMs = options.timeoutMs || JD_PIPELINE_CONFIG.scrapeTimeoutMs
 
   if (inFlightFastCatch.has(bucketKey)) {
     console.log(`[MarketJdRetriever] triggerFastCatchForBucket: Fast-Catch already in-flight for ${bucketKey}. Joining shared promise...`)
@@ -71,6 +71,7 @@ export async function triggerFastCatchForBucket(bucketKey, options = {}) {
           const valid = await fetchBucketJdsStreaming({
             role: roleClean, bucketKey, specialization: resolvedSpec,
             mockJds: options.mockJds || null,
+            timeoutMs,
             onJds: (validJds) => onItems(validJds),
           })
           return valid
@@ -226,7 +227,7 @@ export async function ensurePriorityMarketBucket({
   if (baseBucketKey && baseBucketKey !== bucketKey) { // domain or specialization bucket: warm it, give the base fallback
     triggerFastCatchForBucket(bucketKey, {
       targetCount: 35,
-      timeoutMs: 50000,
+      timeoutMs: JD_PIPELINE_CONFIG.scrapeTimeoutMs,
       autoRefresh: true,
       roleName: cleanRole,
       specialization: resolvedSpecialization,
@@ -276,7 +277,7 @@ export async function ensurePriorityMarketBucket({
 
   const sprintPromise = triggerFastCatchForBucket(bucketKey, {
     targetCount: 35,
-    timeoutMs: 50000,
+    timeoutMs: JD_PIPELINE_CONFIG.scrapeTimeoutMs,
     autoRefresh: true,
     roleName: cleanRole,
     specialization: resolvedSpecialization,
@@ -514,11 +515,11 @@ export async function getMarketDataForBucket(bucketKey, options = {}) {
       }
     }
 
-    // 3. EMPTY / COLD BUCKET: Trigger Synchronous Fast-Catch (target: 35 JDs, 50s timeout)
+    // 3. EMPTY / COLD BUCKET: Trigger Synchronous Fast-Catch (one 110-JD scrape, streaming analysis; scrape deadline 300s)
     if (!options.bypassFastCatch) {
       const fastCatchRes = await triggerFastCatchForBucket(bucketKey, {
         targetCount: options.targetCount || 35,
-        timeoutMs: options.timeoutMs || 50000,
+        timeoutMs: options.timeoutMs || JD_PIPELINE_CONFIG.scrapeTimeoutMs,
         autoRefresh,
         mockJds: options.mockJds || null,
         roleName: options.roleName || bucket?.roleName || null,

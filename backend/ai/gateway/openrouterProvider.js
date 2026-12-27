@@ -1,7 +1,8 @@
 /**
  * OpenRouter Provider Implementation
  * Uses native fetch to interact with OpenRouter's OpenAI-compatible completions API.
- * Configured for Paid Priority tier with Google Gemini 3.5 Flash and fast failover models.
+ * Paid lanes run GPT-OSS 120B primary (gateway chain: GPT-OSS retry, then
+ * Gemini 3.5 Flash-Lite); JD lanes run free models only.
  */
 
 import { aiConfig } from '../config/aiConfig.js'
@@ -20,7 +21,7 @@ export class OpenRouterProvider {
   }
 
   async generate({
-    model = 'google/gemini-3.5-flash',
+    model = 'openai/gpt-oss-120b',
     messages = [],
     temperature = 0.3,
     maxTokens = 4096,
@@ -42,7 +43,7 @@ export class OpenRouterProvider {
     }
 
     // Preserve :free suffix by default so free models hit free tier first; only strip when allowPaidFallback is explicitly true
-    const rawModel = String(model || 'google/gemini-3.5-flash').trim()
+    const rawModel = String(model || 'openai/gpt-oss-120b').trim()
     const targetModel = allowPaidFallback ? rawModel.replace(/:free$/, '') : rawModel
 
     const payload = {

@@ -4,6 +4,7 @@ import { jsonrepair } from 'jsonrepair'
 import crypto from 'crypto'
 import natural from 'natural'
 import { recordLearningSignal } from './marketLearning.js'
+import { JD_PIPELINE_CONFIG, assertFreeModel } from '../../../jobs/marketJd/jdBucketPipeline.js'
 
 // In-memory LRU cache to prevent repeated LLM calls on identical JD texts
 export const JD_SKILL_CACHE = new Map()
@@ -259,8 +260,9 @@ export function assignHeuristicCategory(skill = '') {
 }
 
 /**
- * Extracts skills dynamically from JD text via Fast LLM Gateway (Gemini Flash / Groq)
- * with in-memory caching, self-learning persistence, and heuristic fallback.
+ * Extracts skills dynamically from JD text via the free JD model chain
+ * (JD analysis is free-models-only; paid fallback stays OFF), with
+ * in-memory caching, self-learning persistence, and heuristic fallback.
  */
 export async function extractSkillsDynamically(jdText = '', options = {}) {
   if (!jdText || typeof jdText !== 'string' || jdText.trim().length < 30) {
@@ -278,18 +280,33 @@ export async function extractSkillsDynamically(jdText = '', options = {}) {
   // Tier 1: Fast LLM Structured Extraction
   if (!options.bypassLLM) {
     try {
-      const response = await llmGateway.generate({
-        purpose: 'resume-parsing',
-        model: options.model || 'openai/gpt-oss-120b',
-        messages: [
-          { role: 'system', content: DYNAMIC_EXTRACTOR_SYSTEM_PROMPT + PRECISION.jd },
-          { role: 'user', content: `Extract technical skills and tools from this Job Description:\n\n${cleanText}` },
-        ],
-        temperature: 0.1,
-        maxTokens: 1500,
-        responseFormat: { type: 'json_object' },
-        preferredProvider: 'groq',
-      })
+      let response = null
+      let lastFreeError = null
+      for (const freeModel of JD_PIPELINE_CONFIG.backgroundFreeChain.map(assertFreeModel)) {
+        try {
+          response = await llmGateway.generate({
+            purpose: 'market_jd_analysis',
+            stage: 'MARKET_JD_DYNAMIC_ANALYSIS',
+            model: freeModel,
+            allowFallback: false,
+            reasoning: JD_PIPELINE_CONFIG.backgroundReasoning,
+            messages: [
+              { role: 'system', content: DYNAMIC_EXTRACTOR_SYSTEM_PROMPT + PRECISION.jd },
+              { role: 'user', content: `Extract technical skills and tools from this Job Description:\n\n${cleanText}` },
+            ],
+            temperature: 0.1,
+            maxTokens: 1500,
+            responseFormat: { type: 'json_object' },
+            preferredProvider: 'openrouter',
+            timeoutMs: 60000,
+          })
+          break
+        } catch (freeErr) {
+          lastFreeError = freeErr
+          console.warn(`[DynamicSkillExtractor] free model ${freeModel} failed (${freeErr?.message || freeErr}); trying next free model. Paid fallback stays OFF.`)
+        }
+      }
+      if (!response) throw lastFreeError || new Error('All free JD analysis models failed; paid fallback is off.')
 
       const rawJson = response?.text || '{}'
       let parsed = null

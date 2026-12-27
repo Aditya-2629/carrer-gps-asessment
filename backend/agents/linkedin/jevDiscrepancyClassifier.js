@@ -2,7 +2,7 @@
  * Jev System One Discrepancy & Title Drift Classifier — Career GPS
  *
  * Ultrafast discriminative career alignment model (typesafe/jev-1.14 via OpenRouter Decisions API)
- * Failover chain (OpenRouter ONLY, NO direct Gemini/Groq): typesafe/jev-1.14 -> google/gemini-3.5-flash-lite -> google/gemini-3.5-flash -> deterministic token overlap.
+ * Failover chain (OpenRouter ONLY, NO direct Gemini/Groq): typesafe/jev-1.14 -> openai/gpt-oss-120b -> GPT-OSS retry -> google/gemini-3.5-flash-lite -> deterministic token overlap.
  * Replaces brittle substring matching with calibrated career progression choices:
  * - IDENTICAL_OR_EQUIVALENT: Same core role / industry synonyms (0% false alarms)
  * - NATURAL_PROMOTION_OR_SENIORITY: Same track with natural seniority progression
@@ -164,7 +164,7 @@ export async function classifyTitleDriftWithJev(resumeTitle = '', linkedinTitle 
                 }
               }
             }),
-            signal: AbortSignal.timeout(options.timeoutMs || 6000)
+            signal: AbortSignal.timeout(options.timeoutMs || 12000)
           })
           if (res.ok) {
             decJson = await res.json()
@@ -195,7 +195,7 @@ export async function classifyTitleDriftWithJev(resumeTitle = '', linkedinTitle 
     }
   }
 
-  // Attempt 2: LLM Gateway, OpenRouter-only chain (jev -> gemini-3.5-flash-lite -> gemini-3.5-flash)
+  // Attempt 2: LLM Gateway, OpenRouter-only chain (jev -> GPT-OSS -> GPT-OSS retry -> gemini-3.5-flash-lite)
   const prompt = `You are Jev, a discriminative decision engine specializing in executive background checks.
 TASK:
 Compare Candidate's Resume Title with their LinkedIn Profile Title and select exactly one Choice:
@@ -218,26 +218,18 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
     const gw = await getLlmGateway()
     if (!gw) throw new Error('Gateway offline in test sandbox')
 
+    // Gateway chain: Jev -> GPT-OSS -> GPT-OSS retry -> Flash-Lite (visible
+    // in fallbackTrace). No second manual attempt — that would re-bill the
+    // same fallback the gateway already tried.
     const response = await gw.generate({
       purpose: 'title_drift_decision',
-      preferredProvider: 'openrouter', providerScope: 'openrouter_only', allowFallback: true, fallbackModels: ['google/gemini-3.5-flash-lite','google/gemini-3.5-flash'],
+      preferredProvider: 'openrouter', providerScope: 'openrouter_only', allowFallback: true,
+      fallbackModels: ['openai/gpt-oss-120b', 'openai/gpt-oss-120b', 'google/gemini-3.5-flash-lite'],
       model: options.model || 'typesafe/jev-1.14', task: 'title_drift_decision',
       messages: [{ role: 'user', content: prompt }],
       responseFormat: { type: 'json_object' },
       temperature: 0.0,
-      timeoutMs: 6000,
-    }).catch(async () => {
-      // Automatic failover — inside OpenRouter only (NO direct Gemini)
-      console.warn('[JevDiscrepancy] jev failed, OpenRouter-internal fallback to google/gemini-3.5-flash-lite')
-      return await gw.generate({
-        purpose: 'title_drift_decision', task: 'title_drift_decision',
-        preferredProvider: 'openrouter', providerScope: 'openrouter_only', allowFallback: true, fallbackModels: ['google/gemini-3.5-flash'],
-        model: 'google/gemini-3.5-flash-lite',
-        messages: [{ role: 'user', content: prompt }],
-        responseFormat: { type: 'json_object' },
-        temperature: 0.0,
-        timeoutMs: 8000,
-      })
+      timeoutMs: 12000,
     })
 
     const raw = response?.text || response?.content || '{}'

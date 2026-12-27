@@ -399,42 +399,57 @@ export const saveAnswers = async (req, res) => {
         }).catch(() => {})
       }
 
-      // Wipe previous candidate resumeJson to prevent stale cache contamination across tests!
-      user.resumeJson = null
-
-      // Client canonicalResume/precomputed never trusted; parse file server-side.
-      let precomputed = null
-
-      // 1. If ResumeAgent has already parsed the uploaded file into canonicalResume,
-      // reject stale/corrupted precomputed data (stemmed words or truncated roles) before reusing
-      const precomputedStr = precomputed ? JSON.stringify(precomputed) : ''
-      const precomputedExps = precomputed?.experience || precomputed?.experiences || []
-      const hasCorruptPrecomputed =
-        /\b(?:Examin|Replac|Compar|Investigat)\b/.test(precomputedStr) ||
-        (Array.isArray(precomputedExps) && precomputedExps.some((e) => !Array.isArray(e?.bullets) || e.bullets.length === 0))
-
-      if (precomputed && !hasCorruptPrecomputed && (precomputed.candidate || precomputed.experience || precomputed.experiences || precomputed.skills)) {
-        console.log(`[AssessmentController] Reusing precomputed canonicalResume for ${req.file.originalname} (0ms mapping, 0 LLM calls)`)
-        user.resumeJson = mapCanonicalResumeToResumeJson(precomputed)
+      // Same file bytes as the stored parse: reuse resumeJson as-is
+      // (refresh/re-submit must not re-parse or re-bill). A different file
+      // wipes the previous parse so stale data never contaminates a run.
+      const uploadedFileHash = crypto.createHash('sha256').update(req.file.buffer).digest('hex')
+      const reuseStoredParse = Boolean(
+        user.resumeFileHash && user.resumeFileHash === uploadedFileHash
+        && user.resumeJson
+        && (user.resumeJson.experiences?.length || user.resumeJson.experience?.length || user.resumeJson.skills?.length)
+      )
+      if (reuseStoredParse) {
+        console.log(`[AssessmentController] Same resume file hash (${uploadedFileHash.slice(0, 10)}…) — reusing stored parse, 0 parse calls.`)
       } else {
-        if (hasCorruptPrecomputed) {
-          console.log(`[AssessmentController] Bypassed stale/stemmed precomputed canonicalResume for ${req.file.originalname}; re-parsing buffer cleanly`)
-        }
-        // Deterministic parse via ResumeAgent.prepareCanonicalContext (0 LLM calls, ~50ms)
-        try {
-          const targetRole = answers.targetRole || answers.role || ''
-          const canonicalCtx = await ResumeAgent.prepareCanonicalContext({
-            buffer: req.file.buffer,
-            mimeType: req.file.mimetype,
-            filename: req.file.originalname,
-            targetRole,
-          })
-          if (canonicalCtx?.canonicalResume && (canonicalCtx.canonicalResume.experience?.length || canonicalCtx.canonicalResume.experiences?.length || canonicalCtx.canonicalResume.skills?.length)) {
-            console.log(`[AssessmentController] Mapped canonicalResume from ResumeAgent for ${req.file.originalname} (0ms LLM time)`)
-            user.resumeJson = mapCanonicalResumeToResumeJson(canonicalCtx.canonicalResume)
+        user.resumeJson = null
+        user.resumeFileHash = uploadedFileHash
+      }
+
+      if (!reuseStoredParse) {
+        // Client canonicalResume/precomputed never trusted; parse file server-side.
+        let precomputed = null
+
+        // 1. If ResumeAgent has already parsed the uploaded file into canonicalResume,
+        // reject stale/corrupted precomputed data (stemmed words or truncated roles) before reusing
+        const precomputedStr = precomputed ? JSON.stringify(precomputed) : ''
+        const precomputedExps = precomputed?.experience || precomputed?.experiences || []
+        const hasCorruptPrecomputed =
+          /\b(?:Examin|Replac|Compar|Investigat)\b/.test(precomputedStr) ||
+          (Array.isArray(precomputedExps) && precomputedExps.some((e) => !Array.isArray(e?.bullets) || e.bullets.length === 0))
+
+        if (precomputed && !hasCorruptPrecomputed && (precomputed.candidate || precomputed.experience || precomputed.experiences || precomputed.skills)) {
+          console.log(`[AssessmentController] Reusing precomputed canonicalResume for ${req.file.originalname} (0ms mapping, 0 LLM calls)`)
+          user.resumeJson = mapCanonicalResumeToResumeJson(precomputed)
+        } else {
+          if (hasCorruptPrecomputed) {
+            console.log(`[AssessmentController] Bypassed stale/stemmed precomputed canonicalResume for ${req.file.originalname}; re-parsing buffer cleanly`)
           }
-        } catch (prepErr) {
-          console.warn('[AssessmentController] Deterministic prepareCanonicalContext fallback:', prepErr.message)
+          // Deterministic parse via ResumeAgent.prepareCanonicalContext (0 LLM calls, ~50ms)
+          try {
+            const targetRole = answers.targetRole || answers.role || ''
+            const canonicalCtx = await ResumeAgent.prepareCanonicalContext({
+              buffer: req.file.buffer,
+              mimeType: req.file.mimetype,
+              filename: req.file.originalname,
+              targetRole,
+            })
+            if (canonicalCtx?.canonicalResume && (canonicalCtx.canonicalResume.experience?.length || canonicalCtx.canonicalResume.experiences?.length || canonicalCtx.canonicalResume.skills?.length)) {
+              console.log(`[AssessmentController] Mapped canonicalResume from ResumeAgent for ${req.file.originalname} (0ms LLM time)`)
+              user.resumeJson = mapCanonicalResumeToResumeJson(canonicalCtx.canonicalResume)
+            }
+          } catch (prepErr) {
+            console.warn('[AssessmentController] Deterministic prepareCanonicalContext fallback:', prepErr.message)
+          }
         }
       }
 
@@ -1002,41 +1017,29 @@ RULES:
 
       let replyText = ''
       try {
-        // Priority 1: OpenRouter Paid Tier (1.05M Context, Instant 1.5s Response)
+        // GPT-OSS primary; gateway chain adds the GPT-OSS retry and the
+        // Flash-Lite fallback (visible in fallbackTrace).
         const response = await llmGateway.generate({
           purpose: 'assessment_report',
           task: 'report_chatbot',
           stage: 'REPORT_CHATBOT',
           reqId: chatReqId,
           preferredProvider: 'openrouter',
-          model: 'google/gemini-3.5-flash-lite',
+          model: 'openai/gpt-oss-120b',
+          fallbackModels: ['openai/gpt-oss-120b', 'google/gemini-3.5-flash-lite'],
           messages: chatMessages,
           responseFormat: 'text',
           temperature: 0.3,
           maxTokens: 800,
-          timeoutMs: 25000,
+          timeoutMs: 45000,
         })
         replyText = response?.text || ''
-      } catch (openRouterErr) {
-        console.warn('[ChatController] OpenRouter primary failed, trying OpenRouter fallback model:', openRouterErr.message)
-        try {
-          const fallbackResponse = await llmGateway.generate({
-            purpose: 'assessment_report',
-            task: 'report_chatbot',
-            stage: 'REPORT_CHATBOT',
-            reqId: chatReqId,
-            preferredProvider: 'openrouter',
-            model: 'google/gemini-2.5-flash-lite',
-            messages: chatMessages,
-            responseFormat: 'text',
-            temperature: 0.3,
-            maxTokens: 800,
-            timeoutMs: 20000,
-          })
-          replyText = fallbackResponse?.text || ''
-        } catch (fallbackErr) {
-          replyText = `Regarding your primary bottleneck with **${primaryBottleneck}**: to fix this immediately, update your LinkedIn Experience section to include your tenure at **${recentCompany}** (${recentRole}) matching your resume dates. This eliminates background check discrepancies.\n\nWould you like me to generate the exact description bullets to paste into your LinkedIn role?`
+        if (response?.fallbackTriggered) {
+          console.warn('[ChatController] FALLBACK USED actualModel=', response.actualModel, JSON.stringify(response.fallbackTrace || []))
         }
+      } catch (chatErr) {
+        console.warn('[ChatController] Chatbot chain failed, using deterministic reply:', chatErr.message)
+        replyText = `Regarding your primary bottleneck with **${primaryBottleneck}**: to fix this immediately, update your LinkedIn Experience section to include your tenure at **${recentCompany}** (${recentRole}) matching your resume dates. This eliminates background check discrepancies.\n\nWould you like me to generate the exact description bullets to paste into your LinkedIn role?`
       }
 
       let cleanAnswer = (replyText || '').trim()
@@ -1613,7 +1616,7 @@ export const downloadAtsResumeDocx = async (req, res) => {
       targetSkills: missingSkillsList,
       targetRole: canonical.target_role || ra.targetRole || user?.answers?.targetRole || 'Software Engineer',
       company: canonical.experiences?.[0]?.company || 'my organization',
-      timeoutMs: 15000, // 15s budget ensures LLM finishes without script fallback
+      timeoutMs: 60000, // GPT-OSS weave of a full bullet batch needs a realistic budget
     })
 
     const weaveAdminFlags = Array.isArray(weaveQualityGate?.adminFlags) ? weaveQualityGate.adminFlags : []

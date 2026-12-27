@@ -853,7 +853,7 @@ export async function runLinkedInSynthesis(
           // Code-counted gap/years (26 Dec 2026): the gateway will add a dateFacts block.
           roles: profile?.experiences || resumeContext?.canonicalResume?.experiences
             || resumeContext?.canonicalResume?.experience || [],
-          responseFormat: { type: 'json_object' }, timeoutMs: 45000,
+          responseFormat: { type: 'json_object' }, timeoutMs: 60000,
         })
         llmMeta.push({ task: taskName, provider: response?.provider || 'openrouter',
           requestedModel: effectiveModel, actualModel: response?.actualModel || null,

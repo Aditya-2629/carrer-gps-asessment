@@ -2241,8 +2241,11 @@ export async function resolveMarketProfileForKeywords({
     return { ...exactDoc.marketProfile, jobs: Array.isArray(exactDoc.jobs) ? exactDoc.jobs : (exactDoc.marketProfile.jobs || []) }
   }
 
-  // Exact bucket has < 8 JDs: wait up to 32s for priority Fast-Catch before falling back to sibling
-  const WAIT_GATE_MS = 32000
+  // Exact bucket has < 8 JDs: wait for priority Fast-Catch before falling
+  // back to sibling. Free batch-10 analysis alone measures 30-40s and the
+  // scrape streams in parallel, so 32s cut the gate before 35 JDs could be
+  // analysed; 90s is bounded and matches the report-job wait gate.
+  const WAIT_GATE_MS = 90000
   const keyParts = resolvedKey.split('::')
   const expPart = keyParts[keyParts.length - 1]
   const rolePart = keyParts[0]

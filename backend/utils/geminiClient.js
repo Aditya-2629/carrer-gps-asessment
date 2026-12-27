@@ -142,11 +142,11 @@ export function parseGeminiQuotaDetails(err) {
 /**
  * Active Production Verified Models in priority order:
  */
+// Flash-Lite only (27 Dec 2026): non-lite Flash/Pro defaults are removed;
+// paid production lanes run GPT-OSS via OpenRouter, this direct client is
+// only a testing/embedding helper.
 export const VERIFIED_GEMINI_MODELS = [
   'gemini-3.5-flash-lite',
-  'gemini-3.8-flash',
-  'gemini-3.1-pro',
-  'gemini-3.1-pro-preview',
 ]
 
 export const DEPRECATED_TRAP_MODELS = new Set([

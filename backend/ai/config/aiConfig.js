@@ -67,10 +67,10 @@ export const aiConfig = {
   },
   get defaultResumeModel() {
     if (process.env.RESUME_PRIMARY_MODEL) return process.env.RESUME_PRIMARY_MODEL
-    return 'google/gemini-3.5-flash'
+    return 'openai/gpt-oss-120b'
   },
   get defaultTimeoutMs() {
-    return parseInt(process.env.AI_DEFAULT_TIMEOUT_MS || '20000', 10)
+    return parseInt(process.env.AI_DEFAULT_TIMEOUT_MS || '60000', 10)
   },
   groq: {
     get baseUrl() {
@@ -101,7 +101,7 @@ export const aiConfig = {
       return 'openai/gpt-oss-120b'
     },
     get timeoutMs() {
-      return parseInt(process.env.GROQ_TIMEOUT_MS || '35000', 10)
+      return parseInt(process.env.GROQ_TIMEOUT_MS || '60000', 10)
     },
     maxRetries: 2,
   },
@@ -113,7 +113,7 @@ export const aiConfig = {
       return (process.env.OPENROUTER_API_KEY || '').trim()
     },
     get defaultModel() {
-      return 'google/gemini-3.5-flash'
+      return 'openai/gpt-oss-120b'
     },
     get appUrl() {
       return process.env.APP_URL || 'https://careergps.api.crafture.me'
@@ -122,12 +122,12 @@ export const aiConfig = {
       return 'Crafture Career GPS'
     },
     get timeoutMs() {
-      return parseInt(process.env.OPENROUTER_TIMEOUT_MS || '45000', 10)
+      return parseInt(process.env.OPENROUTER_TIMEOUT_MS || '60000', 10)
     },
     maxRetries: 2,
   },
   get totalDeadlineMs() {
-    return parseInt(process.env.AI_TOTAL_DEADLINE_MS || '120000', 10)
+    return parseInt(process.env.AI_TOTAL_DEADLINE_MS || '240000', 10)
   },
   gemini: {
     get defaultModel() {

@@ -271,7 +271,7 @@ export async function fetchFastCatchJds({
   role = '',
   bucketKey = '',
   targetCount = 35,
-  timeoutMs = 90000,
+  timeoutMs = 240000,
   mockJds = null,
   specialization = '',
 } = {}) {
@@ -354,7 +354,7 @@ export async function fetchFastCatchJds({
   let primaryItems = []
   let primaryError = null
   try {
-    primaryItems = await runApifyActorScrape(actorId, actorInput, Math.min(timeoutMs, 45000))
+    primaryItems = await runApifyActorScrape(actorId, actorInput, Math.min(timeoutMs, 120000))
   } catch (primErr) {
     primaryError = primErr
     console.warn(`[MarketJdJobs] Primary scrape attempt encountered error: ${primErr.message}`)
@@ -385,7 +385,7 @@ export async function fetchFastCatchJds({
     let broaderItems = []
     let broaderError = null
     try {
-      broaderItems = await runApifyActorScrape(actorId, broaderActorInput, Math.min(timeoutMs, 45000))
+      broaderItems = await runApifyActorScrape(actorId, broaderActorInput, Math.min(timeoutMs, 120000))
     } catch (broadErr) {
       broaderError = broadErr
       console.warn(`[MarketJdJobs] Broader retry attempt encountered error: ${broadErr.message}`)
@@ -432,7 +432,7 @@ export async function fetchFastCatchJds({
         country: 'US',
         location: 'United States',
         maxItems: Math.max(15, fastCatchCount),
-      }, Math.min(45000, timeoutMs))
+      }, Math.min(120000, timeoutMs))
     } catch (fbErr) {
       fbError = fbErr
       console.warn(`[MarketJdJobs] Fallback scraper also failed: ${fbErr.message}`)
@@ -481,7 +481,7 @@ export async function fetchFastCatchJds({
  * onJds(validJdsCumulative) on every poll — as soon as the first 35 arrive, the caller can start
  * paid analysis. Never a second scrape (duplicate proof).
  */
-export async function fetchBucketJdsStreaming({ role = '', bucketKey = '', specialization = '', mockJds = null, onJds = () => {} } = {}) {
+export async function fetchBucketJdsStreaming({ role = '', bucketKey = '', specialization = '', mockJds = null, onJds = () => {}, timeoutMs = JD_PIPELINE_CONFIG.scrapeTimeoutMs } = {}) {
   const { roleKey, domainSlug, experienceBucket: expBucket } = parseBucketKey(bucketKey)
   const resolvedRole = role || roleKey.replace(/-/g, ' ')
   const resolvedSpec = specialization || (domainSlug !== 'general' ? formatSpecializationLabel(domainSlug) : 'general')
@@ -507,6 +507,7 @@ export async function fetchBucketJdsStreaming({ role = '', bucketKey = '', speci
         locations: ['United States'], rows: JD_PIPELINE_CONFIG.scrapeRequestCount, maxJobs: JD_PIPELINE_CONFIG.scrapeRequestCount,
       })
   const items = await streamApifyActorScrape(actorId, input, {
+    timeoutMs,
     onItems: (cumulative) => onJds(prepare(cumulative)),
   })
   return prepare(items)

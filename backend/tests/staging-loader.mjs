@@ -61,9 +61,19 @@ const STUBS = {
     export class Table {} export class TableRow {} export class TableCell {}
     export const Packer = { toBuffer: async () => Buffer.from('') }
     export const AlignmentType = {}; export const HeadingLevel = {}
-    export const BorderStyle = {}; export const WidthType = {}`,
+    export const BorderStyle = {}; export const WidthType = {}
+    export class ExternalHyperlink {} export class TabStopType {} export const UnderlineType = {}
+    export const ShadingType = {}; export const LevelFormat = {}; export class SectionType {}`,
   esbuild: `export const build = async () => ({}); export const transform = async () => ({ code: '' }); export default { build, transform }`,
   resend: `export class Resend { constructor() { this.emails = { send: async () => ({}) } } }`,
+  pdfkit: `export default class PDFDocument { constructor() { throw new Error('staging stub: pdfkit missing (npm install)') } }`,
+  react: `export default {}; export const createElement = () => null; export const Fragment = 'Fragment'`,
+  'react/jsx-runtime': `export const jsx = () => null; export const jsxs = () => null; export const Fragment = 'Fragment'`,
+  '@react-pdf/renderer': `export const Document = () => null; export const Page = () => null;
+    export const Text = () => null; export const View = () => null;
+    export const StyleSheet = { create: (x) => x }; export const Font = { register() {} };
+    export const renderToBuffer = async () => Buffer.from(''); export default {}`,
+  'tesseract.js': `export default { createWorker: async () => { throw new Error('staging stub: tesseract missing (npm install)') } }`,
 }
 const warned = new Set()
 export async function resolve(specifier, context, nextResolve) {

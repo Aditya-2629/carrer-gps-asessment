@@ -88,7 +88,7 @@ export async function triageBulletWithJev(bulletText = '', targetRole = 'Profess
                 }
               }
             }),
-            signal: AbortSignal.timeout(options.timeoutMs || 5000)
+            signal: AbortSignal.timeout(options.timeoutMs || 12000)
           })
           if (res.ok) {
             decJson = await res.json()
@@ -147,20 +147,11 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
       purpose: 'bullet_triage_decision',
       preferredProvider: 'openrouter',
       model: options.model || 'typesafe/jev-1.14',
+      fallbackModels: ['openai/gpt-oss-120b', 'openai/gpt-oss-120b', 'google/gemini-3.5-flash-lite'],
       messages: [{ role: 'user', content: prompt }],
       responseFormat: { type: 'json_object' },
       temperature: 0.0,
-      timeoutMs: options.timeoutMs || 5000,
-    }).catch(async () => {
-      return await gw.generate({
-        purpose: 'bullet_triage_decision',
-        preferredProvider: 'openrouter',
-        model: 'google/gemini-2.5-flash-lite',
-        messages: [{ role: 'user', content: prompt }],
-        responseFormat: { type: 'json_object' },
-        temperature: 0.0,
-        timeoutMs: 6000,
-      })
+      timeoutMs: options.timeoutMs || 12000,
     })
 
     const raw = response?.text || response?.content || '{}'

@@ -167,7 +167,7 @@ export async function applyLinkedInCritic({ headlines = [], aboutRewrite = {} } 
       ...(deps.routing || {}), model: deps.model,
       messages: buildLinkedInCriticMessages({ headlines, aboutText, check: before, ctx }),
       temperature: 0.2, maxTokens: 2048,
-      responseFormat: { type: 'json_object' }, timeoutMs: 45000,
+      responseFormat: { type: 'json_object' }, timeoutMs: 60000,
     })
     parsed = parseJson(response?.text)
     base.critic.usage = response?.usage || response?.tokens || null

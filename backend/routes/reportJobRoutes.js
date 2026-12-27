@@ -176,6 +176,17 @@ router.post('/', createJobLimiter, async (req, res) => {
       releaseReservation()
       return res.status(202).json({ success: true, jobId: latestJob._id.toString(), duplicate: true, done: true, queuePosition: -1 })
     }
+    // Completed-report reuse: an earlier finished job for the exact same
+    // profile (same answers) is returned as-is — a refresh or re-submit
+    // after a deploy must not start (and bill) a second full pipeline.
+    if (profileHash) {
+      const doneJob = await ReportJob.findOne({ userId, status: 'done', profileHash, aiReport: { $ne: null } })
+        .sort({ createdAt: -1 }).select('_id').lean().catch(() => null)
+      if (doneJob) {
+        releaseReservation()
+        return res.status(202).json({ success: true, jobId: doneJob._id.toString(), duplicate: true, done: true, reused: true, queuePosition: -1 })
+      }
+    }
     hits.push(nowMs); guard.hits.set(userId, hits)
 
     // Reset unlock/delivery flags for every new report run so re-submitted emails start locked in Teaser Mode
@@ -261,6 +272,12 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
     try {
       const job = await ReportJob.findById(jobId)
       if (!job) return
+      // Already finished (e.g. orphan sweep raced the original worker):
+      // never re-run or re-bill a completed report.
+      if (job.status === 'done' && job.aiReport) {
+        console.log(`[ReportJob] job ${jobId} already done — reusing completed report, 0 LLM calls.`)
+        return
+      }
       job.status = 'running'
       pushEvent(job, 'job_started', 'Job started — spinning up your agent team…', 'all')
       pushEvent(job, 'agents_running', 'Deploying Resume, LinkedIn & Atlas agents in parallel…', 'all')
@@ -318,8 +335,10 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
         pushEvent(job, 'market_benchmarking', `Comparing your profile with 100 real market JDs (${targetRole})…`, 'market')
         await job.save().catch(() => {})
         try {
-          // 50s safety timeout so jobs never hang indefinitely
-          const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve({ status: 'timeout' }), 50000))
+          // 120s safety timeout so jobs never hang indefinitely
+          // Free batch-10 JD analysis measures 30-40s and the scrape streams
+          // in parallel; 50s cut the gate before 35 JDs were analysed.
+          const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve({ status: 'timeout' }), 120000))
           const catchResult = await Promise.race([activeCatchPromise, timeoutPromise])
           console.log(`[report-jobs] Wait Gate resolved for ${resolvedBucketKey} with status:`, catchResult?.status || 'done')
           if (catchResult && catchResult.status !== 'timeout' && catchResult.marketProfile) {
@@ -339,6 +358,16 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
       targetJobDescription: semanticProfile?.targetJobDescription || '',
       marketData: resolvedMarketData || null,
       onProgress: ({ stage, message, agent }) => pushEvent(job, stage, message, agent || null),
+      // Stage checkpoints: finished paid lanes survive a deploy restart and
+      // are reused on orphan resume instead of re-billing the pipeline.
+      checkpoints: (job.checkpoints && typeof job.checkpoints === 'object') ? job.checkpoints : {},
+      onCheckpoint: async (stage, data) => {
+        await ReportJob.updateOne(
+          { _id: jobId },
+          { $set: { [`checkpoints.${stage}`]: { at: new Date().toISOString(), data } } }
+        )
+        console.log(`[ReportJob] checkpoint saved job=${jobId} stage=${stage}`)
+      },
     })
 
     // Single terminal event WITH the payload — clients close on report_ready,
