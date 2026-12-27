@@ -1,4 +1,4 @@
-import { useCallback, useState, useEffect } from 'react'
+import { useCallback, useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ArrowLeft, ArrowRight, RocketLaunch, WarningCircle, CheckCircle } from '@phosphor-icons/react'
 import useAppStore from '../../store/useAppStore'
@@ -30,7 +30,29 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
   const [activeReaction, setActiveReaction] = useState(null)
 
   const currentValue = formData[step.name]
-  const isAnalyzingResume = (step.name === 'resume' || step.type === 'file') && resumeAnalysis?.status === 'analyzing'
+  const isResumeStep = step.name === 'resume' || step.type === 'file'
+  const isAnalyzingResume = isResumeStep && resumeAnalysis?.status === 'analyzing'
+  // Next stays grey/disabled on the resume step until the upload has fully
+  // completed; it turns active green the moment analysis completes.
+  const isResumeReady =
+    isResumeStep &&
+    resumeAnalysis?.status === 'completed' &&
+    Boolean(resumeAnalysis?.data?.canonicalResume || resumeAnalysis?.data?.analysis)
+  const isNextDisabled = isResumeStep && !isResumeReady
+
+  // One subtle pulse/shine when the upload completes, so the user notices
+  // Next is now active. Only on the transition into "completed", not on
+  // every render or when returning to an already-completed resume step.
+  const [justBecameReady, setJustBecameReady] = useState(false)
+  const prevResumeStatusRef = useRef(resumeAnalysis?.status)
+  useEffect(() => {
+    const prevStatus = prevResumeStatusRef.current
+    prevResumeStatusRef.current = resumeAnalysis?.status
+    if (!isResumeReady || prevStatus === 'completed') return undefined
+    setJustBecameReady(true)
+    const timer = setTimeout(() => setJustBecameReady(false), 1800)
+    return () => clearTimeout(timer)
+  }, [isResumeReady, resumeAnalysis?.status])
 
   useEffect(() => {
     setActiveReaction(null)
@@ -525,12 +547,15 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
         <button
           type="button"
           onClick={handleNext}
-          disabled={isAnalyzingResume}
-          className={`btn-primary flex-1 min-h-[44px] active:scale-[0.98] transition-transform select-none ${
-            isAnalyzingResume ? 'opacity-80 cursor-wait' : ''
-          }`}
+          disabled={isNextDisabled}
+          className={`btn-primary flex-1 min-h-[44px] active:scale-[0.98] select-none ${
+            isNextDisabled
+              ? `btn-next-waiting ${isAnalyzingResume ? 'cursor-wait' : 'cursor-not-allowed'}`
+              : ''
+          } ${justBecameReady ? 'btn-next-ready' : ''}`}
           id={isLast ? `submit-btn-${step.id}` : `next-btn-${step.id}`}
           aria-busy={isAnalyzingResume}
+          aria-disabled={isNextDisabled || undefined}
         >
           {isAnalyzingResume ? (
             <span className="flex items-center justify-center gap-2">

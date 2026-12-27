@@ -268,6 +268,65 @@ h1, h2, h3, h4, h5, h6 {
   box-shadow: none;
 }
 
+/* Resume step: Next stays plain grey (not pale green) until the upload
+   completes, then the normal green .btn-primary takes over. */
+.btn-primary.btn-next-waiting:disabled {
+  background: #9ca3af;
+  color: rgba(255, 255, 255, 0.92);
+  opacity: 1;
+  box-shadow: none;
+}
+
+/* One subtle pulse + shine sweep the moment the resume upload completes,
+   so the user notices Next has turned active. */
+.btn-primary.btn-next-ready {
+  overflow: hidden;
+  animation: next-ready-pulse 0.9s ease-in-out 2;
+}
+
+.btn-primary.btn-next-ready::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 35%,
+    rgba(255, 255, 255, 0.45) 50%,
+    transparent 65%
+  );
+  transform: translateX(-120%);
+  animation: next-ready-shine 0.9s ease-in-out 2;
+  pointer-events: none;
+}
+
+@keyframes next-ready-pulse {
+  0%,
+  100% {
+    box-shadow: 0 1px 2px rgba(21, 128, 61, 0.25);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(21, 128, 61, 0.22), 0 4px 14px rgba(21, 128, 61, 0.35);
+    transform: scale(1.02);
+  }
+}
+
+@keyframes next-ready-shine {
+  from {
+    transform: translateX(-120%);
+  }
+  to {
+    transform: translateX(120%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-primary.btn-next-ready,
+  .btn-primary.btn-next-ready::after {
+    animation: none;
+  }
+}
+
 .btn-ghost {
   color: var(--text-muted);
   font-family: var(--font-body);
