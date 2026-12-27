@@ -135,14 +135,19 @@ export function buildHealthReport({
 }
 
 /** Report with real inputs (the endpoint + self-check loop use this). */
-export async function collectHealthReport({ pingTimeoutMs = 2000 } = {}) {
+export async function collectHealthReport({ pingTimeoutMs = 5000 } = {}) {
   const readyState = mongoose.connection.readyState
   let dbPingOk = null
   if (readyState === 1 && mongoose.connection.db) {
-    dbPingOk = await Promise.race([
+    // Generation load (0.1 CPU) par ek slow ping false HEALTH_DB_DOWN
+    // deta tha jabki DB connected tha aur job save ho raha tha.
+    // Ek retry: dono fail tabhi dikkat.
+    const pingOnce = () => Promise.race([
       mongoose.connection.db.admin().ping().then(() => true).catch(() => false),
       new Promise((r) => setTimeout(() => r(false), pingTimeoutMs)),
     ])
+    dbPingOk = await pingOnce()
+    if (!dbPingOk) dbPingOk = await pingOnce()
   }
   let llmKeys = []
   try { llmKeys = keyPools.openrouter.getStats() } catch { llmKeys = [] }

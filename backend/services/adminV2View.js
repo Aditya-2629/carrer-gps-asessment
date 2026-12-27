@@ -254,6 +254,9 @@ export function leadV2Flags(user) {
   const gate = extractShipGate(r)
   const base = {
     shipGateBlocked: Boolean(gate?.blocked),
+    // Flag-only (27 Dec): badge wording clear — delivery kabhi block nahi.
+    shipGateLabel: gate?.blocked ? 'Quality flag — delivery allowed' : null,
+    deliveryAllowed: true,
     shipGateReasons: gate?.reasons || [],
     needsAdminReview: extractNeedsAdminReview(r) === true,
     prepStatus: r.prep?.status || (prepDesignDataOf(user) ? 'design_ready_pending_admin_send' : null),

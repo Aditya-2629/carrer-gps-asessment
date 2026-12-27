@@ -28,6 +28,7 @@ import {
   buildAttempts,
 } from '../services/adminV2View.js'
 import { recordError } from '../services/errorTracking.js'
+import { buildAdminUpdatedResume } from '../utils/adminUpdatedResume.js'
 import { adminCacheGet, adminCacheSet, adminCacheInvalidate, adminCacheGetStale } from '../utils/adminCache.js'
 
 /** Attempts (exact timestamps) for a set of raw user docs, keyed by id.
@@ -944,6 +945,8 @@ export async function getCandidateDossier(req, res) {
         whyItMatters: b.whyItMatters || matchedRewrite?.whyItMatters || null,
         anatomy: b.anatomy || b.tags || b.signals || null,
         isOverriddenByAdmin: Boolean(matchedRewrite?.isOverriddenByAdmin),
+        addedMetrics: matchedRewrite?.addedMetrics || b.addedMetrics || [],
+        addedKeywords: matchedRewrite?.addedKeywords || b.addedKeywords || [],
       }
     })
 
@@ -988,18 +991,21 @@ export async function getCandidateDossier(req, res) {
 
     // Original vs Updated ATS Resume JSON for Diff Viewer
     const originalResumeJson = user.resumeJson || resumeProfile
-    const updatedResumeJson =
-      ra.canonicalResume ||
-      ra.tailoredResume || {
-        ...originalResumeJson,
-        summary: ra.summaryRewrite || originalResumeJson.summary,
-        bulletRewrites: bullets.map((b) => ({
-          bulletId: b.bulletId,
-          section: b.section,
-          originalText: b.originalText,
-          proposedRewrite: b.proposedRewrite,
-        })),
-      }
+    // Preview = canonical par full rewrites applied (pehle canonical
+    // original hi preview tha: 0/28 applied). Metrics/highlight/sections saath.
+    const updatedResumeJson = buildAdminUpdatedResume({
+      canonical: ra.canonicalResume || ra.tailoredResume || {},
+      original: originalResumeJson || {},
+      rewrites: rawRewrites.length ? rawRewrites : bullets,
+      summaryRewrite: ra.summaryRewrite || ra.rewrittenSummary
+        || ra.summaryOptimization?.rewrittenSummary || aiReport.summaryOptimization?.rewrittenSummary || '',
+      categorizedSkills: ra.categorizedSkills || ra.skillsWall || aiReport.categorizedSkills || null,
+      candidate: {
+        name: leadInfo.candidateName, targetRole: leadInfo.targetRole,
+        email: user.email, phone: leadInfo.phone,
+        linkedin: user.linkedinUrl || '',
+      },
+    })
 
     // 4-Phase / Agent Scorecards
     const phases = [

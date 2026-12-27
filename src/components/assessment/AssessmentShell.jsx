@@ -237,6 +237,7 @@ export default function AssessmentShell() {
               <AnimatedContent distance={14} direction={direction > 0 ? 'forward' : 'backward'} duration={0.35}>
                 <StepRenderer
                   step={step}
+                  totalSteps={totalSteps}
                   onNext={goNext}
                   onBack={goBack}
                   isFirst={currentStep === 0}

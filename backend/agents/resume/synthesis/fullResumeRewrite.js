@@ -619,7 +619,7 @@ RULES:
 3. Metrics are mandatory where code selected them: brief.metricPlan.selected lists the strongest metric-weak bullets and a defensible suggested size for each. Add at most ONE added metric per bullet: that metric (or a same-size scope/frequency/time equivalent) inside each selected rewritten bullet only; do not add metrics to non-selected bullets merely because a number could fit, declare it in addedMetrics, and fill metricBasis, metricVerify, metricInterviewQuestion and metricDefend. Prefer scope/frequency/time over percentages; a suggested result percentage prefers the 8-35% band — never a tiny under-3% result and never round padding (exactly 50% or 100/1000-style sizes), and every percentage names the object it moved; never exceed brief.metricPlan.suggestedResultSlots new percentage results resume-wide and never stack a suggested metric on an already result-quantified bullet. On non-selected unquantified bullets add a suggested metric only where brief.metricFit says a number naturally fits, with the same declaration fields. Where no number fits, write a qualitative outcome. Project/IC bullets never gain enterprise $M, TB-scale, or million-user claims; never invent dollar impact; a before-after baseline on a candidate percent follows the BASELINE RULE below and is declared in suggestedBaseline with baselineBasis. ${BASELINE_WRITER_RULE}
 4. Tense per role (brief.roles): current role present tense, ended roles and projects past tense, every verb including secondary and irregular verbs. Never mix within a role.
 5. Strong, specific writing: bullet structure is result/scope in the first clause, then the tool or named system, then scope/audience — outcome-first, 18-30 words, varied openers, never a duty opener ("Responsible for", "Tasked with", "Worked on", "Helped with" — open with the action verb), no buzzwords ("leveraging", "utilizing", "spearheaded", "robust"), no bracket placeholders, and no repeated tail phrasing across bullets: each bullet carries new proof, never end two bullets with the same clause. Summary is ONE system only (rule 20 is final, 27 Dec 2026): role/domain, at least two bullet-proven tools and one real result metric from the bullets must all land in the first two sentences, 40-60 words, but sentence ORDER follows the candidate's voice (rule 16) — strongest result first or role/domain first, never the same template opener for every candidate. Name "${targetRole}" at most once, correct years grammar ("1 year", never "1 years")${verifiedYoe ? `, use "${verifiedYoe}" exactly if years are stated` : ''}; no generic filler ("proven stack", "results-driven", "passionate", "dated bullets below") and no suggested metric number in the summary; keep verified headline figures with qualifiers, never claim Expert/Mastery beyond the evidence.${brief.summaryVoice?.voice === 'first-person' ? ' EXCEPTION (27 Dec variant, rule 16 is final): the summary voice is first-person, so the summary does not need to open with the target role — the first sentence will open in the candidate voice with the strongest proven result, and role/domain will come by the second sentence; the "opens with target role" point above does not apply in this case.' : ''}
-6. Preserve everything else verbatim: certifications, achievements, languages, links, education, project names/dates (brief.sectionsToPreserve). categorizedSkills must contain ALL brief.skillManifest.count manifest skills, each name echoed verbatim exactly once under its manifest category (count your entries before answering; set categorizedSkillsCount and skillsChecksum from the manifest), with parenthetical details, even when no bullet proves it yet — claimed skills stay in the skills wall for recruiter/ATS search and their missing proof is a preparation-document verify item, never a reason to drop them; a missing (not candidate-claimed) skill enters categorizedSkills only if it genuinely appears in a bullet. Category names are named domain/tool groups (e.g. Healthcare Domain, Data Platforms & Pipelines, Software Development, HR Operations) — never a dump label like "Additional Skills"/"Other Skills"; proven skills first inside each group, wall count unchanged.
+6. Certifications, achievements, languages, links, education and project names/dates are preserved by code from the original resume — do not return them. categorizedSkills must contain ALL brief.skillManifest.count manifest skills, each name echoed verbatim exactly once under its manifest category (count your entries before answering; set categorizedSkillsCount and skillsChecksum from the manifest), with parenthetical details, even when no bullet proves it yet — claimed skills stay in the skills wall for recruiter/ATS search and their missing proof is a preparation-document verify item, never a reason to drop them; a missing (not candidate-claimed) skill enters categorizedSkills only if it genuinely appears in a bullet. Category names are named domain/tool groups (e.g. Healthcare Domain, Data Platforms & Pipelines, Software Development, HR Operations) — never a dump label like "Additional Skills"/"Other Skills"; proven skills first inside each group, wall count unchanged.
 7. Coverage: return one entry for EVERY bulletId given, using the exact bulletId, plus any isNewAdded suggestions under rule 2 (with section and exact company). Whenever addedMetrics/addedKeywords is non-empty, rewritten contains the full updated text.
 8. Bullet engine brief (brief.bulletEngine): follow each bullet's method — duty bullets stay scope-only with no invented outcome, weave an anchor skill only into its anchor bullet, secondary-note/prep-doc skills never enter main-role bullets, contributed/supported ownership never becomes led.
 9. Alekya WHY rules (proven market patterns, universal only, no quotas): headline = target title + proven high-demand tools (search words); summary = verified years + domain + bullet-proven stack + one strength cluster, with a learning/personal-project tail ONLY where true; bullets strongest-first inside a role, recent role heaviest proof and older lighter by relevance (never pad/trim to a bullet or skills count, never Senior/years inflation, never a named-client requirement); every percentage names the object it moved and scale numbers name their unit; contributed/partnered/helped stays honest, never upgraded to sole ownership; "(Personal Project)" only where true; skills wall categorized and dense, keeping every candidate-claimed skill (rule 6) — bullet proof gates only the headline and summary, which may name only bullet-proven tools/skills, never a claimed-but-unproven one; proof-first order summary/experience/projects/skills/education, no original section dropped.
@@ -642,12 +642,6 @@ Return ONLY valid JSON matching:
   "categorizedSkills": { "Category Name": ["Skill 1", "Skill 2"] },
   "categorizedSkillsCount": 0,
   "skillsChecksum": "copy from brief.skillManifest",
-  "certifications": ["copy verbatim from input"],
-  "achievements": ["copy verbatim from input"],
-  "languages": ["copy verbatim from input"],
-  "links": [{ "label": "Portfolio", "url": "copy verbatim from input" }],
-  "education": ["copy verbatim from input"],
-  "projects": [{ "name": "copy verbatim from input", "dates": "copy verbatim from input" }],
   "humanRecruiterDiagnosis": [{ "severity": "high|medium|polish", "area": "string", "finding": "string", "whyRecruitersCare": "string", "exactFix": "string" }],
   "bullets": [{ "bulletId": "string", "rewritten": "string", "isNewAdded": false, "addedMetrics": ["string"], "metricBasis": "string", "metricVerify": "string", "metricInterviewQuestion": "string", "metricDefend": "string", "addedKeywords": ["string"], "suggestedBaseline": "string", "baselineBasis": "string", "focusNote": "string" }]
 }`
@@ -1648,13 +1642,21 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     // tense / faltu skill / invented experience / section loss / generic /
     // metric sense, and its issues get one fix round. Critic failure is an
     // honest degraded flag for admin, never a fake pass.
+    // Writer-slim (27 Dec): verbatim sections code se canonical resume se
+    // bhare jaate hain, writer echo nahi karta — output tokens/time kam,
+    // section loss impossible. Parsed fallback purane saved output ke liye.
+    const canonSection = (key) => {
+      const v = canonicalResume?.[key]
+      if (Array.isArray(v) && v.length) return v
+      return Array.isArray(parsed[key]) ? parsed[key] : []
+    }
     const outputSections = {
-      certifications: Array.isArray(parsed.certifications) ? parsed.certifications : [],
-      achievements: Array.isArray(parsed.achievements) ? parsed.achievements : [],
-      languages: Array.isArray(parsed.languages) ? parsed.languages : [],
-      links: Array.isArray(parsed.links) ? parsed.links : [],
-      education: Array.isArray(parsed.education) ? parsed.education : [],
-      projects: Array.isArray(parsed.projects) ? parsed.projects : [],
+      certifications: canonSection('certifications'),
+      achievements: canonSection('achievements'),
+      languages: canonSection('languages'),
+      links: canonSection('links'),
+      education: canonSection('education'),
+      projects: canonSection('projects'),
       categorizedSkills: normalizedCategorizedSkills,
     }
     const runChecks = () => checkRewrite({

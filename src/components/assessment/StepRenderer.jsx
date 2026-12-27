@@ -23,7 +23,7 @@ import { STEPS } from '../../lib/assessmentSteps'
 import { normalizeLinkedInUrl } from '../../lib/linkedinUrlUtils'
 import { validateVisaStep, validateFunnelStep, validateOutreachStep, checkLinkedIn, parseRangeOrNumber } from '../../lib/formValidation'
 
-export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) {
+export default function StepRenderer({ step, totalSteps, onNext, onBack, isFirst, isLast }) {
   const { formData, setFormData, resumeAnalysis } = useAppStore()
   const [error, setError] = useState('')
   const [shaking, setShaking] = useState(false)
@@ -371,9 +371,9 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
 
         <span
           className="inline-flex items-center px-2.5 py-1 rounded-md font-mono text-xs font-semibold text-[var(--text-secondary)] bg-[var(--surface-sunken)] border border-[var(--border-default)] tabular-nums"
-          aria-label={`Step ${step.id} of ${STEPS.length}`}
+          aria-label={`Step ${Math.min(step.id, totalSteps || STEPS.length)} of ${totalSteps || STEPS.length}`}
         >
-          Step {step.id} of {STEPS.length}
+          Step {Math.min(step.id, totalSteps || STEPS.length)} of {totalSteps || STEPS.length}
         </span>
       </div>
 
