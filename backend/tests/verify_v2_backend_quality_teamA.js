@@ -66,7 +66,7 @@ check('U2 executiveSummary passthrough nahi: resume+LinkedIn+conflict+first move
     answers: { frustration: { note: 'I reach final rounds and they pick someone else' } } })
   assert.ok(!syn.executiveSummary.startsWith('Applications filtered'), 'purana passthrough bacha')
   assert.ok(syn.executiveSummary.includes('4 suggested metric'), syn.executiveSummary)
-  assert.ok(syn.executiveSummary.includes('LinkedIn ka ek final score 88'), syn.executiveSummary)
+  assert.ok(syn.executiveSummary.includes('The one final LinkedIn score is 88'), syn.executiveSummary)
   assert.ok(syn.executiveSummary.includes('First move:'), syn.executiveSummary)
   const kinds = syn.conflicts.map((c) => c.kind)
   assert.ok(kinds.includes('linkedin_truth_vs_screening_cause'), kinds.join(','))

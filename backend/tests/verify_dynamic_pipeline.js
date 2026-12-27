@@ -225,7 +225,7 @@ const wrapHeadline = {
 check('before/after table area-wise sudhaar gin kar', () => {
   const { resume: after } = polishResume(structuredClone(wrapHeadline))
   const cmp = compareBeforeAfter(wrapHeadline, after, { now: NOW, jdLabels: ['SQL', 'Power BI', 'Medicaid', 'UAT'] })
-  assert.ok(cmp.table.includes('| Area | Max | Pehle (raw) | Baad (pipeline) | Sudhaar |'))
+  assert.ok(cmp.table.includes('| Area | Max | Before (raw) | After (pipeline) | Improvement |'))
   assert.ok(cmp.table.includes('Trust-adjusted'))
   assert.equal(cmp.rows.length, 10)
   assert.ok(after.headline.length <= 100, after.headline)

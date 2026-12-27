@@ -62,7 +62,7 @@ t('template bullet tell zyada', m8.bulletTemplate.templatePct > d1.measure.bulle
 const ins1 = buildSummaryVoiceInstruction(d1, { jdKeywords: ['Data Visualization'] })
 t('instruction first-person exact', /FIRST-PERSON/.test(ins1) && /40-60 words/.test(ins1) && /Data Visualization/.test(ins1))
 const ins3 = buildSummaryVoiceInstruction(d3)
-t('instruction no-i exact', /0 baar/.test(ins3) && /barkaraar/.test(ins3))
+t('instruction no-i exact', /0 times/.test(ins3) && /Keep:/.test(ins3))
 const ins2 = buildSummaryVoiceInstruction(d2)
 t('instruction khaali phrase naam se', /results-driven/.test(ins2))
 
@@ -71,7 +71,7 @@ const goodNoI = 'Healthcare data analyst working across medical claims, eligibil
 t('gate no-i sahi pass', checkSummaryVoiceOutput(goodNoI, d3).ok)
 const badNoI = goodNoI.replace('Automating', 'I automated')
 const gBad = checkSummaryVoiceOutput(badNoI, d3)
-t('gate no-i mein I fail', !gBad.ok && gBad.issues.some((i) => i.type === 'summary_voice_mismatch' && /hatao/.test(i.fix)))
+t('gate no-i mein I fail', !gBad.ok && gBad.issues.some((i) => i.type === 'summary_voice_mismatch' && /Remove/.test(i.fix)))
 const goodFP = 'Healthcare data analyst working across medical claims and eligibility data. In my current role I cut manual reporting effort by 20% with SQL and Python automation, and the Power BI dashboards I maintain track utilization and total cost of care for two health plans.'
 t('gate first-person sahi pass', checkSummaryVoiceOutput(goodFP, d1).ok)
 t('gate first-person mein I gayab fail',
@@ -119,7 +119,7 @@ const built = buildFullResumeRewritePrompt({
 })
 t('brief.summaryVoice wired', built.brief.summaryVoice?.voice === 'no-i')
 t('prompt mein exact faisla instruction',
-  /SUMMARY VOICE FAISLA/.test(built.messages[0].content)
+  /SUMMARY VOICE DECISION/.test(built.messages[0].content)
   && /40-60 words/.test(built.messages[0].content))
 
 console.log(`summary-voice tod-phod ${pass}/${total} = ${Math.round(100 * pass / total)}%`)

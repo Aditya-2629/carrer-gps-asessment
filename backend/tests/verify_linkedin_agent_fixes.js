@@ -18615,11 +18615,11 @@ check('critic4 sections: synonym duplicate, Google cert variant, No Certificatio
   const readme = buildSectionsChecklist({ featured: [
     { title: 'GitHub', url: 'https://github.com/sampleuser/sampleuser' },
     { title: 'Portfolio', url: 'https://sample.example.com/about' }] }, {})
-  assert.notEqual(readme.find((x) => x.key === 'featured').status, 'ok', 'profile-readme + /about featured proof nahi')
+  assert.notEqual(readme.find((x) => x.key === 'featured').status, 'ok', 'profile-readme + /about is not featured proof')
   const home = buildSectionsChecklist({ featured: [
     { title: 'About', url: 'https://sample.example.com/about' },
     { title: 'Home', url: 'https://sample.example.com/home' }] }, {})
-  assert.notEqual(home.find((x) => x.key === 'featured').status, 'ok', '/about + /home featured proof nahi')
+  assert.notEqual(home.find((x) => x.key === 'featured').status, 'ok', '/about + /home is not featured proof')
   const tableau = buildSectionsChecklist({ featured: [
     { title: 'Viz', url: 'https://public.tableau.com/views/Sales/Dashboard?:language=en' },
     { title: 'Viz again', url: 'https://public.tableau.com/views/Sales/Dashboard?:language=fr&:display_count=n' }] }, {})

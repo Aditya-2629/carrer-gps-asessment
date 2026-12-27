@@ -50,8 +50,8 @@ const dVar = summaryVoiceDecision({ summary: strongSummary, bullets: bulletsVari
 t('variant mode first-person', dVar.voice === 'first-person'
   && dVar.mode === 'variant-first-person-strong-specific' && dVar.variant.applied)
 const insVar = buildSummaryVoiceInstruction(dVar)
-t('variant instruction exact', /VARIANT/.test(insVar) && /1-3 baar/.test(insVar)
-  && /specificity \d+% >= 50%/.test(insVar) && /khaali phrase phir bhi 0/.test(insVar))
+t('variant instruction exact', /VARIANT/.test(insVar) && /1-3 times/.test(insVar)
+  && /specificity \d+% >= 50%/.test(insVar) && /empty phrases still 0/.test(insVar))
 const fpOut = 'Healthcare data analyst working across medical claims and eligibility data. In my current role I cut manual reporting effort by 20% with SQL and Python automation, and the Power BI dashboards I maintain track utilization and total cost of care for two health plans.'
 t('gate variant first-person allow', checkSummaryVoiceOutput(fpOut, dVar).ok)
 const fpTooMany = fpOut.replace('Healthcare data analyst', 'I am a healthcare data analyst')
@@ -66,7 +66,7 @@ for (const [name, summary] of [['khaali', khaaliSummary], ['kamzor', weakSummary
   t(`variant ${name} par band, no-I`, d.voice === 'no-i' && d.variant.applied === false
     && d.firstPersonVariant.eligible === false)
   t(`variant ${name} instruction zabardasti nahi`,
-    /zabardasti first-person mat banao/.test(buildSummaryVoiceInstruction(d)))
+    /do not force first-person/.test(buildSummaryVoiceInstruction(d)))
 }
 // Sanjana pattern: specificity high par khaali bhara = variant band
 const sanjanaLike = 'Healthcare Data Analyst with a proven track record automating reporting, reducing manual effort by 20% while maintaining 95% data accuracy in Power BI and Tableau. Aiming to apply data-driven insights to enhance operational efficiency.'
@@ -122,8 +122,8 @@ const tellLost = measureMachineTell({
 t('candidate shabd gayab flag', tellLost.issues
   .some((i) => i.type === 'machine_candidate_words_lost'))
 const insTell = buildMachineTellInstruction(tellBad)
-t('machine instruction exact', /max 3 bullet/.test(insTell) && /CV kam se kam 15%/.test(insTell)
-  && /khaali phrase ban/i.test(insTell) && /90-115%/.test(insTell) && /"built" 8 baar/.test(insTell))
+t('machine instruction exact', /max 3 bullet/.test(insTell) && /CV at least 15%/.test(insTell)
+  && /empty phrases are banned/i.test(insTell) && /90-115%/.test(insTell) && /"built" appears 8 times/.test(insTell))
 // checkRewrite gate wiring: template bullet review issue exact fix ke saath
 const rwTell = checkRewrite({
   bullets: tplBullets.map((b, i) => ({ bulletId: `b${i}`, original: humanBullets[i % humanBullets.length], rewritten: b })),
@@ -131,7 +131,7 @@ const rwTell = checkRewrite({
   brief: { summaryVoice: dDefault } })
 const rwIssues = rwTell.issues || rwTell
 t('checkRewrite machine tell review', rwIssues.some((i) => i.type === 'machine_opener_repeat'
-  && i.severity === 'review' && /opener badlo/.test(i.fix)))
+  && i.severity === 'review' && /Change the opener/.test(i.fix)))
 
 // --- 4. Contact header fixed order ---
 t('contact order fixed list', CONTACT_HEADER_ORDER.join(',')

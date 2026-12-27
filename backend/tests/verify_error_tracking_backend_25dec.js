@@ -77,9 +77,9 @@ const oid = () => new mongoose.Types.ObjectId()
     meta.ip === '1.2.3.4' && meta.status === 409 && meta.nested.purpose === 'resume_analysis')
   ok('message se email+URL hat-te hain',
     sanitizeText('fail for a@b.com see https://x.com/in/foo') === 'fail for [email] see [url]')
-  ok('plain summary Hinglish, technical nahi',
-    /LinkedIn profile nahi khula/.test(plainSummary('linkedin', 'LINKEDIN_SCRAPE_FAILED')))
-  ok('security summary plain', /galat password/.test(plainSummary('security', 'ADMIN_LOGIN_LOCKED')))
+  ok('plain summary simple English, not technical',
+    /The LinkedIn profile did not open/.test(plainSummary('linkedin', 'LINKEDIN_SCRAPE_FAILED')))
+  ok('security summary plain', /wrong password/.test(plainSummary('security', 'ADMIN_LOGIN_LOCKED')))
 }
 
 // ── 4) Error tracking core (in-memory store, asal logic) ─────────────────────

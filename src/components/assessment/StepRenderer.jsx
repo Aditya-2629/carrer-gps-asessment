@@ -92,8 +92,8 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
       } else if (step.name === 'frustration' || step.type === 'frustration-custom') {
         const selectedOpt = typeof value === 'object' && value !== null ? value.selected : value
         const note = typeof value === 'object' && value !== null ? (value.note || '') : ''
-        // 'Other' akela jawab nahi hai — candidate ke apne shabd hi
-        // biggestProblem hain, warna report mein sirf "Other" jata tha.
+        // 'Other' alone is not an answer — the candidate's own words are
+        // the biggestProblem, otherwise only "Other" reached the report.
         const stated = selectedOpt === 'Other' ? note : (note ? `${selectedOpt} — ${note}` : selectedOpt)
         setFormData('biggestProblem', stated || '')
         setFormData('biggestChallenge', stated || '')

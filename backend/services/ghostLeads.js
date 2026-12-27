@@ -1,12 +1,12 @@
 // Ghost / drop-off lead logic (27 Dec 2026).
 //
-// Real-data finding: 23 ghost sessions, 22 ka visitorId ek completed session
-// se match karta tha aur 17 ka email/LinkedIn/phone ek report wale User se.
-// Wajah: report ke baad site dobara khulne par naya sessionId banta hai,
-// localStorage se purana formData (name/email/phone) draft mein chala jata
-// hai aur step 1 ping ek "ghost" bana deta hai — banda form complete kar
-// chuka hota hai. Isliye ghost = sirf incomplete session NAHI; jo identity
-// pehle hi complete/report tak pahunch chuki hai wo drop-off mein nahi aayegi.
+// Real-data finding: 23 ghost sessions; 22 had a visitorId matching a completed session
+// and 17 had an email/LinkedIn/phone matching a User with a report.
+// Reason: when the site is opened again after the report, a new sessionId is created,
+// the old formData (name/email/phone) from localStorage goes into the draft
+// and the step 1 ping creates a "ghost" — the person has already completed
+// the form. So a ghost is NOT only an incomplete session; an identity that has
+// already reached complete/report will not appear in drop-off.
 
 export const STEP_TITLES = {
   1: 'Upload your resume',
@@ -48,7 +48,7 @@ export function stepOrder(currentStep, currentPhase) {
   return 0
 }
 
-/** Exact point jahan banda ruka — admin mein yahi dikhta hai, raw "1" nahi. */
+/** Exact point where the person stopped — this is what shows in admin, not raw "1". */
 export function dropOffStepLabel(session = {}) {
   if (session.currentStepLabel) {
     const step = String(session.currentStep ?? '').trim()
@@ -103,9 +103,9 @@ function addIdentity(index, { email, linkedin, phone } = {}) {
 }
 
 /**
- * Converted identity index: completed sessions + report wale users.
+ * Converted identity index: completed sessions + users with a report.
  * completedSessions: VisitorSession docs (visitorId, abandonedDraft)
- * reportUsers: User docs jinke paas aiReport hai (email, linkedinUrl, phone paths)
+ * reportUsers: User docs that have an aiReport (email, linkedinUrl, phone paths)
  */
 export function buildConvertedIndex(completedSessions = [], reportUsers = []) {
   const index = {
@@ -132,7 +132,7 @@ export function buildConvertedIndex(completedSessions = [], reportUsers = []) {
   return index
 }
 
-/** True matlab ye banda pehle hi complete kar chuka hai — ghost nahi hai. */
+/** True means this person has already completed — not a ghost. */
 export function isConvertedGhost(session = {}, index) {
   if (!index) return false
   if (session.completed === true || session.convertedElsewhere === true) return true
@@ -143,7 +143,7 @@ export function isConvertedGhost(session = {}, index) {
   if (email && index.emails.has(email)) return true
   if (linkedin && index.linkedins.has(linkedin)) return true
   if (phone && index.phones.has(phone)) return true
-  // Same browser (visitorId) + same email completed session mein = wahi banda dobara aaya.
+  // Same browser (visitorId) + same email in a completed session = the same person came again.
   if (session.visitorId && email && index.completedVisitorEmails.has(`${session.visitorId}|${email}`)) return true
   return false
 }
@@ -153,8 +153,8 @@ export function filterTrueGhosts(sessions = [], index) {
 }
 
 /**
- * DB se true ghosts lao: pehle candidates, phir converted identity hatao.
- * Overview/export/bulk-delete teeno yahi use karte hain taaki logic ek jagah rahe.
+ * Bring true ghosts from the DB: candidates first, then remove converted identities.
+ * Overview/export/bulk-delete all use this same logic so it stays in one place.
  */
 export async function fetchTrueGhosts({ VisitorSession, User, limit = 50 } = {}) {
   const candidateLimit = Math.max(limit * 4, 200)

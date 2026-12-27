@@ -1,6 +1,6 @@
 // Proposed new module: src/lib/formValidation.js (Team3 patch 01/02/04/05)
-// Pure functions, no React. Rule: jo candidate ne bhara nahi, wo null/'not_answered'
-// rehta hai — kabhi Citizen/1000/6-15 jaisa fake default nahi banta.
+// Pure functions, no React. Rule: what the candidate did not fill in stays
+// null/'not_answered' — never a fake default like Citizen/1000/6-15.
 
 export const VISA_OPTIONS = [
   'US Citizen / Green Card / GC-EAD',
@@ -11,16 +11,16 @@ export const VISA_OPTIONS = [
   'Prefer not to say',
 ]
 
-// Applications: exact number ki jagah range band + 'Not sure'.
-// Band chuna to numeric midpoint sirf estimate flag ke saath jata hai.
+// Applications: a range band + 'Not sure' instead of an exact number.
+// If a band is picked, the numeric midpoint goes only with the estimate flag.
 export const APPLICATION_BANDS = [
-  { id: '0', label: '0 — abhi apply shuru nahi kiya', midpoint: 0 },
+  { id: '0', label: '0 — I have not started applying yet', midpoint: 0 },
   { id: '1-50', label: '1–50', midpoint: 25 },
   { id: '51-150', label: '51–150', midpoint: 100 },
   { id: '151-300', label: '151–300', midpoint: 225 },
   { id: '301-600', label: '301–600', midpoint: 450 },
-  { id: '600+', label: '600 se zyada', midpoint: 750 },
-  { id: 'not_sure', label: 'Exact yaad nahi / Not sure', midpoint: null },
+  { id: '600+', label: 'More than 600', midpoint: 750 },
+  { id: 'not_sure', label: 'I do not remember exactly / Not sure', midpoint: null },
 ]
 
 export function validateVisaStep(value) {
@@ -29,13 +29,13 @@ export function validateVisaStep(value) {
     return {
       ok: false,
       error:
-        'Apna work authorization chuno — ya "Prefer not to say" dabao. Hum khud se Citizen assume nahi karenge, isliye khaali chhodne par aage nahi badh sakte.',
+        'Please pick your work authorization — or tap "I do not want to say". We will not assume you are a Citizen, so you cannot move ahead if you leave this empty.',
     }
   }
   if (!VISA_OPTIONS.includes(visa)) {
-    return { ok: false, error: 'Ye visa option pehchana nahi gaya. List se ek option chuno, ya "Prefer not to say" dabao.' }
+    return { ok: false, error: 'We did not recognize this visa option. Please pick one option from the list, or tap "I do not want to say".' }
   }
-  // Location optional hai: na chuna to null (Nationwide assume nahi hoga)
+  // Location is optional: if not picked, null (Nationwide will not be assumed)
   return { ok: true, visa, location: value?.location || null }
 }
 
@@ -49,18 +49,18 @@ export function validateFunnelStep(value) {
     return {
       ok: false,
       error:
-        'Pichhle 90 din mein kitni jobs apply ki — ek range chuno, exact number yaad na ho to "Exact yaad nahi" dabao. Hum khud se 1000 assume nahi karenge.',
+        'How many jobs did you apply to in the last 90 days? Please pick a range. If you do not remember the exact number, tap "I do not know". We will not assume 1000 for you.',
     }
   }
   const out = { warnings: [] }
   if (band) {
     out.applications90dBand = band.id
-    out.applications90d = band.midpoint // null jab not_sure
+    out.applications90d = band.midpoint // null when not_sure
     out.applications90dIsEstimate = band.id !== '0' && band.id !== 'not_sure'
   } else {
     const n = Number(exact)
     if (!Number.isFinite(n) || n < 0 || n > 99999) {
-      return { ok: false, error: 'Applications ka number 0 se 99,999 ke beech hona chahiye. Range chunnna aasan rahega.' }
+      return { ok: false, error: 'The applications number must be between 0 and 99,999. Picking a range will be easier.' }
     }
     out.applications90d = Math.round(n)
     out.applications90dIsEstimate = false
@@ -68,19 +68,19 @@ export function validateFunnelStep(value) {
   for (const stage of FUNNEL_STAGES) {
     const raw = v[stage]
     if (raw === undefined || raw === null || raw === 'not_sure') {
-      out[stage] = null // not answered — 0 assume nahi
+      out[stage] = null // not answered — do not assume 0
       continue
     }
     const n = Number(raw)
     if (!Number.isFinite(n) || n < 0 || n > 9999) {
-      return { ok: false, error: `"${stage}" ka number sahi nahi lag raha (0–9,999). Theek karo ya "Not sure" dabao.` }
+      return { ok: false, error: `The "${stage}" number does not look right (0–9,999). Please fix it or tap "I do not know".` }
     }
     out[stage] = Math.round(n)
   }
-  out.joiningStatus = v.joiningStatus || null // 'No Offer Yet' assume nahi
-  // Naram warning, rok nahi: screens applications se zyada
+  out.joiningStatus = v.joiningStatus || null // do not assume 'No Offer Yet'
+  // Soft warning, not a block: screens are more than applications
   if (out.applications90d !== null && out.recruiterScreens !== null && out.recruiterScreens > out.applications90d && out.applications90d > 0) {
-    out.warnings.push('Recruiter screens applications se zyada dikh rahe hain — ek baar numbers check kar lo, phir bhi aage badh sakte ho.')
+    out.warnings.push('Your recruiter screens look higher than your applications — please check the numbers once. You can still move ahead.')
   }
   return { ok: true, value: out }
 }
@@ -91,14 +91,14 @@ export function validateOutreachStep(value) {
   if (!outreach && !referralsMonth) {
     return {
       ok: false,
-      error: 'Ek range chuno — andaaz chalega, exact yaad na ho to "Not sure" dabao. Hum khud se 6–15 assume nahi karenge.',
+      error: 'Please pick a range — a rough guess is fine. If you do not remember exactly, tap "I do not know". We will not assume 6–15 for you.',
     }
   }
   return { ok: true, outreach: outreach || null, referralsMonth: referralsMonth || null }
 }
 
-// LinkedIn: required step, skip nahi. Galat format = saaf error + example.
-// Bare 'in/name' sirf tab jab poori string wahi ho (purana regex 'working in/marketing' ko bhi pakad leta tha).
+// LinkedIn: optional step. Empty passes via Next; wrong format = clear error + example.
+// Bare 'in/name' only when the whole string is just that (the old regex also caught 'working in/marketing').
 export function checkLinkedIn(raw) {
   const trimmed = String(raw || '').trim()
   if (!trimmed) return { ok: true, skipped: true, normalized: '' }
@@ -106,38 +106,38 @@ export function checkLinkedIn(raw) {
   const bare = trimmed.match(/^\/?in\/([a-zA-Z0-9_%-]+)\/?$/i)
   const username = (direct?.[1] || bare?.[1] || '').replace(/[.,;)>\]"']+$/, '')
   if (username) return { ok: true, skipped: false, normalized: `https://www.linkedin.com/in/${username}` }
-  let wajah = 'Ye profile link nahi lag raha.'
+  let reason = 'This does not look like a profile link.'
   if (/linkedin\.com\/(feed|company|jobs|school|groups)/i.test(trimmed)) {
-    wajah = 'Ye LinkedIn ka feed/company page hai, tumhari profile nahi.'
+    reason = 'This is a LinkedIn feed/company page, not your profile.'
   } else if (!trimmed.includes('.') && !trimmed.includes('/')) {
-    wajah = 'Ye sirf naam lag raha hai, profile link nahi.'
+    reason = 'This looks like just a name, not a profile link.'
   } else if (/linkedin\.com\/in\/?$/i.test(trimmed)) {
-    wajah = 'Link aadha hai — /in/ ke baad tumhara username missing hai.'
+    reason = 'The link is incomplete — your username is missing after /in/.'
   }
   return {
     ok: false,
-    error: `${wajah} Apni profile khol ke address bar se pura link paste karo, jaise linkedin.com/in/your-name.`,
+    error: `${reason} Please open your profile and paste the full link from the address bar, like linkedin.com/in/your-name.`,
   }
 }
 
-// Error = wajah + agla step. Backend ki technical string user ko kabhi raw nahi dikhegi.
+// Error = reason + next step. The backend technical string is never shown raw to the user.
 const ERROR_MAP = [
-  [/invalid user id/i, 'Tumhara session pehchana nahi gaya. Page refresh karke email se dobara verify karo — bhara hua form saved hai, dobara nahi bharna padega.'],
-  [/unauthorized|email not verified/i, 'Email verify nahi hua hai, isliye report nahi ban sakti. Email par aaya code daalo, phir Submit dabao.'],
-  [/session token invalid|session.*expired|token.*expired/i, 'Session khatm ho gaya hai (suraksha ke liye). Email par naya code bheja jayega — code daalte hi wahi se aage badhoge jahan ruke the.'],
-  [/failed to process/i, 'Hamari taraf se kuch atak gaya, tumhari galti nahi hai. Ek minute ruk ke dobara Submit dabao; phir bhi na ho to page refresh karo — form saved rahega.'],
-  [/network error|failed to fetch|unable to connect/i, 'Internet connection atak raha hai. Network check karke dobara try karo — bhara hua form saved hai.'],
-  [/timeout|timed out/i, 'Jawab aane mein zyada time lag gaya. Dobara try karo; report ban rahi ho to loading screen par wapas aa jaoge.'],
-  [/file too large|payload too large|413/i, 'Resume file bahut badi hai (5MB tak chalegi). Chhoti PDF ya DOCX upload karo.'],
-  [/unsupported|invalid file|only pdf/i, 'Ye file format nahi chalega. Resume PDF ya DOCX mein upload karo.'],
+  [/invalid user id/i, 'We could not recognize your session. Please refresh the page and verify again with your email — your filled form is saved, you will not have to fill it again.'],
+  [/unauthorized|email not verified/i, 'Your email is not verified, so the report cannot be made. Please enter the code sent to your email, then tap Submit.'],
+  [/session token invalid|session.*expired|token.*expired/i, 'Your session has ended (for safety). A new code will be sent to your email — as soon as you enter the code, you will continue from where you stopped.'],
+  [/failed to process/i, 'Something got stuck on our side. It is not your fault. Please wait one minute and tap Submit again. If it still does not work, refresh the page — your form will stay saved.'],
+  [/network error|failed to fetch|unable to connect/i, 'Your internet connection looks stuck. Please check your network and try again — your filled form is saved.'],
+  [/timeout|timed out/i, 'The answer took too long to come. Please try again. If your report is being made, you will come back to the loading screen.'],
+  [/file too large|payload too large|413/i, 'Your resume file is too big (up to 5MB will work). Please upload a smaller PDF or DOCX.'],
+  [/unsupported|invalid file|only pdf/i, 'This file format will not work. Please upload your resume as a PDF or DOCX.'],
 ]
 
-export function friendlyError(raw, fallback = 'Kuch atak gaya. Ek baar dobara try karo — bhara hua form saved hai, dobara nahi bharna padega.') {
+export function friendlyError(raw, fallback = 'Something got stuck. Please try once again — your filled form is saved, you will not have to fill it again.') {
   const msg = typeof raw === 'string' ? raw : raw?.response?.data?.message || raw?.message || ''
   for (const [pattern, text] of ERROR_MAP) {
     if (pattern.test(msg)) return text
   }
-  // Anjaan technical string raw mat dikhao
+  // Never show an unknown technical string raw
   if (/error|exception|undefined|null|stack|sql|mongo|axios/i.test(msg)) return fallback
   return msg.trim() || fallback
 }

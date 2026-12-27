@@ -170,7 +170,7 @@ t('P7 formulaic nahi: alag order wali summary bhi pass', () => {
   const resultFirst = 'Cut manual reporting by about 25 hours a month with SQL and Python pipelines feeding Power BI dashboards. Healthcare data analyst on claims and clinical operations for a national payer, guiding monthly utilization reviews across regional programs and service lines.'
   const m = measureSummaryCoverage({ summary: resultFirst, ...base })
   assert.strictEqual(m.errorIssues.length, 0, JSON.stringify(m.issues))
-  assert(buildSummaryOverviewInstruction().includes('Ek template sab par nahi'))
+  assert(buildSummaryOverviewInstruction().includes('No one template for everyone'))
 })
 
 // ---------- Point 8: skills wall critic piggyback + USP veto ----------

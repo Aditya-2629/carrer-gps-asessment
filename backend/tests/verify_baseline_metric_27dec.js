@@ -25,7 +25,7 @@ t('rule purana mana gaya', !/suggested baseline REMOVED|do NOT invent or add a b
 // Prep entry wapas: suggested_baseline, please-check/swap/defend.
 const prepEntry = buildBaselinePrepEntry({ bulletId: 'exp_001_b01', originalBullet: 'Efficiency rose 40%.', rewrittenBullet: 'Efficiency rose 40% — about 10 days before, about 6 now.', baseline: 'about 10 days before, about 6 now' })
 t('prep entry kind suggested_baseline', prepEntry && prepEntry.kind === 'suggested_baseline')
-t('prep entry humne add kiya disclose', /humne add kiya hai/.test(prepEntry.metricBasis) && /humne add kiya hai/.test(prepEntry.question))
+t('prep entry we-added disclose', /was added by us/.test(prepEntry.metricBasis) && /was added by us/.test(prepEntry.question))
 t('prep entry please check swap defend', /Please check/.test(prepEntry.metricVerify) && /swap/.test(prepEntry.metricVerify) && prepEntry.metricDefend.length > 10)
 t('prep entry bina baseline null', buildBaselinePrepEntry({ bulletId: 'x' }) === null)
 const rewriteSrc = readFileSync(new URL('../agents/resume/synthesis/fullResumeRewrite.js', import.meta.url), 'utf8')

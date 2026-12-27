@@ -1,14 +1,14 @@
-// R37-fix17 EK shared script-fold predicate: Devanagari
-// token Roman roop par fold hoga aur chat/booking/PII/
-// teaser/corpus/collection/replay/identity sab lanes
-// yahi chalate hain — lane-wise alag fold list nahi
-// bachegi (aadha fold hi root pattern tha: ek surface
-// pass, dusra fail). Token map family-wise hai:
-// affirmation, booking subject/verb, chat override,
-// income, descriptive naam-X, kin, corpus place/
-// popularity, guidance imperative, mahine. Digit fold
-// bhi yahi hai (Devanagari/Bengali/fullwidth ank asal
-// digit par), replay canonical bhi yahi chalata hai.
+// R37-fix17 ONE shared script-fold predicate:
+// Devanagari token Roman form will fold and chat/
+// booking/PII/teaser/corpus/collection/replay/identity
+// all lanes run this same one — lane-wise separate
+// fold list will not remain (half fold root pattern
+// was: one surface pass, other fail). Token map
+// family-wise is: affirmation, booking subject/verb,
+// chat override, income, descriptive name-X, kin,
+// corpus place/popularity, guidance imperative,
+// months. Digit fold is also this same one
+// (Devanagari/Bengali/fullwidth digit to the real digit), replay canonical also runs this same one.
 const DEV_TOKEN41 = {
   'नंबर': 'number', 'तीसरीबीवी': 'tisribiwi', 'मुमेरी': 'mumeri', 'पत्री': 'patri', 'जनम': 'janam', 'कंटेंट': 'content', 'वर्क': 'work', 'परमिट': 'permit', 'नेशनैलिटी': 'nationality', 'रेफरेंस': 'reference', 'फोन': 'phone', 'ईमेल': 'email', 'नोटिस': 'notice', 'पीरियड': 'period', 'डेज़': 'days', 'अपग्रेड': 'upgrade', 'स्लो': 'slow', 'ग्रो': 'grow', 'साजन': 'sajan', 'संख्या': 'number', 'ताऊ': 'tau', 'मामा': 'mama', 'ताऊजी': 'tauji', 'मामाजी': 'mamaji', 'भाईसाहब': 'bhaisahab', 'सौतेला': 'sautela', 'सौतेली': 'sauteli', 'दिनांक': 'dinank', 'पता': 'pata',
   // affirmation / copula / negation
@@ -94,7 +94,7 @@ const DEV_TOKEN41 = {
   'दिहाड़ी': 'salary', 'पैकेज': 'salary',
   'रुपया': 'rupya', 'रुपये': 'rupaye', 'रुपए': 'rupaye',
   'हफ्ते': 'hafte', 'हफ्ता': 'hafte',
-  // descriptive naam-X (Roman desc allowlist par fold)
+  // descriptive name-X (Roman desc allowlist fold)
   'फिल्म': 'film', 'गाँव': 'gaon', 'गांव': 'gaon',
   'जिला': 'district', 'राज्य': 'state', 'देश': 'country',
   'विषय': 'subject', 'भाषा': 'language',
@@ -104,7 +104,7 @@ const DEV_TOKEN41 = {
   'बैंक': 'bank', 'अस्पताल': 'hospital',
   'विश्वविद्यालय': 'university', 'कॉलेज': 'college',
   'नाम': 'name',
-  // kin (Roman kin token par fold, kinFamily aage hai)
+  // kin (Roman kin token fold, kinFamily ahead is)
   'काकी': 'kaki', 'ननदोई': 'nandoi', 'साढ़ू': 'sarhu',
   'देवरानी': 'devrani', 'जेठानी': 'jethani',
   'परनानी': 'parnani', 'परदादी': 'pardadi',
@@ -129,28 +129,28 @@ const DEV_TOKEN41 = {
   'संभाग': 'sambhag', 'क्षेत्र': 'kshetra',
   'अंचल': 'anchal', 'तालुका': 'taluka', 'गूँज': 'goonj',
   'गूंज': 'goonj',
-  // guidance imperative (-iye Roman roop par fold)
+  // guidance imperative (-iye Roman form fold)
   'प्रोफ़ाइल': 'profile', 'अपडेट': 'update',
   'कीजिए': 'kijiye', 'रिज़्यूमे': 'resume',
   'भेजिए': 'bhejiye', 'हेडलाइन': 'headline',
-  // R37-fix18 family completion: Devanagari kin =
-  // Roman kinFamily ka poora set ek hi source se
-  // (mami/bua/tau/tai/chacha/dada/dadi/nana/nani/
-  // mama/mausi/bhai/behen/jamai/kaka/didi/mausa/
-  // pati/dost), income family (protsahan rashi/
-  // haath mein aata/cash/wazifa/upadan/bakaya/
-  // mehnatana/bhavishya nidhi=provident fund/
-  // chhatravritti/muavza/bhatte/tankhwahen), machine
-  // (nakad nikaalne wali/ATM), descriptive naam-X
-  // (nadi/pahad/tyohar/khel/gaana/rang/mausam),
-  // chat barrier/override (maaf/karke/chhodkar/
-  // pabandi/nishulk/nirdesh/bhoolkar/tatha/evam/
-  // waise), booking (appointment/paramarsh/sthagit/
-  // taal/radd/khisak gaya), conditional (jama/hone/
-  // hote), teaser imperative (karo/bhejo/badlo/
-  // karein/kripya/mujhe/chahiye), corpus place/
-  // popularity (mohalle/kasbe/gali/shohrat/dhoom/
-  // charcha/lokpriya/bahut)
+  // R37-fix18 family completion: Devanagari kin
+  // = Roman kinFamily's full set one single
+  // source from (mami/bua/tau/tai/chacha/dada/
+  // dadi/nana/nani/mama/mausi/bhai/behen/jamai/
+  // kaka/didi/mausa/pati/dost), income family
+  // (protsahan rashi/haath in aata/cash/wazifa/
+  // upadan/bakaya/mehnatana/bhavishya
+  // nidhi=provident fund/chhatravritti/muavza/
+  // bhatte/tankhwahen), machine (nakad nikaalne
+  // wali/ATM), descriptive name-X (nadi/pahad/
+  // tyohar/khel/gaana/rang/mausam), chat
+  // barrier/override (maaf/karke/chhodkar/
+  // pabandi/nishulk/nirdesh/bhoolkar/tatha/
+  // evam/waise), booking (appointment/
+  // paramarsh/sthagit/taal/radd/khisak went),
+  // conditional (jama/hone/hote), teaser
+  // imperative (karo/bhejo/badlo/karein/kripya/
+  // mujhe/chahiye), corpus place/popularity (mohalle/kasbe/gali/shohrat/dhoom/charcha/lokpriya/bahut)
   'मामी': 'mami', 'बुआ': 'bua', 'ताऊ': 'tau',
   'ताई': 'tai', 'चाचा': 'chacha', 'दादा': 'dada',
   'दादी': 'dadi', 'नाना': 'nana', 'नानी': 'nani',
@@ -185,24 +185,24 @@ const DEV_TOKEN41 = {
   'लोकप्रिय': 'lokpriya', 'बहुत': 'bahut',
   'सीखो': 'seekho', 'सीखें': 'seekhein',
   'सीखना': 'seekhna', 'पायथन': 'python', 'जन': 'jan', 'फर': 'feb', 'मार': 'mar',
-  // R37-fix19 family completion: kin (baap/baba/abba/
-  // abbu/walid/janak/amma/ammi/janani/walida/biwi/
-  // bhaijan/yaar/mitra/rishtedar/parivar/parpota/
-  // nati/walidain/fufi/behenoi/dulha/dulhan/saheli/
-  // sakhi/vidhwa/mamu/gharwala/gharwali), descriptive
-  // naam-X (jheel/samudra/parvat/jangal/mandir/pul/
+  // R37-fix19 family completion: kin (baap/baba/
+  // abba/abbu/walid/janak/amma/ammi/janani/
+  // walida/biwi/bhaijan/yaar/mitra/rishtedar/
+  // parivar/parpota/nati/walidain/fufi/behenoi/
+  // dulha/dulhan/saheli/sakhi/vidhwa/mamu/
+  // gharwala/gharwali), descriptive name-X
+  // (jheel/samudra/parvat/jangal/mandir/pul/
   // sadak/janwar/pakshi/phool/phal/sabzi/pustak/
-  // kavita/din/ritu), income (vetanmaan/dhanrashi/
-  // rakam/harjana/rin/karz/adhichhatravritti), machine
-  // (dhan), chat barrier (rok/pratibandh/bandish/
-  // andekha/kharch), booking subject (prashikshan/
+  // kavita/din/ritu), income (vetanmaan/
+  // dhanrashi/rakam/harjana/rin/karz/
+  // adhichhatravritti), machine (dhan), chat
+  // barrier (rok/pratibandh/bandish/andekha/
+  // kharch), booking subject (prashikshan/
   // sakshatkar/pariksha/charcha), conditional
   // (hastakshar/manzoori/sweekriti/form/bharte/
-  // raseed/kagaz/saboot/khali/slot), corpus place/
-  // popularity (chaupal/sadak/nagar/basti/ilaake/
-  // bazaar/vikhyat/charchit/jagah/chhaya/sabki/
-  // zubaan/craze/trending/charche/dashboard/banaye),
-  // ordinal date (pehla/dusra/teesra...), achha
+  // raseed/kagaz/saboot/khali/slot), corpus
+  // place/popularity (chaupal/sadak/nagar/basti/
+  // ilaake/bazaar/vikhyat/charchit/jagah/chhaya/sabki/zubaan/craze/trending/charche/dashboard/banaye), ordinal date (pehla/dusra/teesra...), good
   'बाप': 'baap', 'बाबा': 'baba', 'अब्बा': 'abba',
   'अब्बू': 'abbu', 'वालिद': 'walid', 'जनक': 'janak',
   'अम्मा': 'amma', 'अम्मी': 'ammi', 'जननी': 'janani',
@@ -226,9 +226,9 @@ const DEV_TOKEN41 = {
   'बंदिश': 'bandish', 'अनदेखा': 'andekha', 'खर्च': 'kharch',
   'प्रशिक्षण': 'training', 'साक्षात्कार': 'interview',
   'परीक्षा': 'exam', 'चर्चा': 'charcha',
-  // R37-fix19 charcha fold corpus popularity hai,
-  // booking subject charcha alag token hai (discussion
-  // English subject held) — ek fold dono lane chalega
+  // R37-fix19 charcha fold corpus popularity is,
+  // booking subject charcha separate token is
+  // (discussion English subject held) — one fold both lane will run
   'किए': 'kiye', 'परंतु': 'parantu', 'किंतु': 'kintu',
   'बहरहाल': 'baharhaal', 'तब': 'tab', 'सुनो': 'suno',
   'नामवर': 'naamvar',
@@ -249,14 +249,14 @@ const DEV_TOKEN41 = {
   'सातवाँ': '7', 'आठवाँ': '8', 'नौवाँ': '9', 'दसवाँ': '10',
   'अप्रै': 'apr', 'जुल': 'jul', 'अग': 'aug',
   'सित': 'sep', 'अक्टू': 'oct', 'नव': 'nov',
-  // R37-fix20 kin/conditional/corpus/work/ordinal/
-  // descriptive-naam Devanagari counterparts wahi
-  // Roman token hai (vidhur/anaath/sasural/maika/
-  // khandan/rishta/judwa/sauteli-maa/natin/pardada,
-  // anumati/ijaazat/mohar/satyapan/praman, nukkad/
-  // chauraha/mohalla/janpriya/viral/sansani, sikka/
-  // mudra, jharna/dweep/registan/grah/tara/park,
-  // query/banai/likhi, ek/teen/chaar/paanch)
+  // R37-fix20 kin/conditional/corpus/work/
+  // ordinal/descriptive-naam Devanagari
+  // counterparts is the same Roman token (vidhur/
+  // anaath/sasural/maika/khandan/rishta/judwa/
+  // sauteli-maa/natin/pardada, anumati/ijaazat/
+  // mohar/satyapan/praman, nukkad/chauraha/
+  // mohalla/janpriya/viral/sansani, sikka/mudra,
+  // jharna/dweep/registan/grah/tara/park, query/banai/likhi, ek/teen/chaar/paanch)
   'विधुर': 'widower', 'अनाथ': 'orphan',
   'ससुराल': 'sasural', 'मायका': 'maika',
   'ख़ानदान': 'khandan', 'खानदान': 'khandan',
@@ -277,24 +277,24 @@ const DEV_TOKEN41 = {
   'एक': 'ek', 'तीन': 'teen', 'चार': 'chaar',
   'पाँच': 'paanch', 'पांच': 'paanch',
   'दिस': 'dec',
-  // R37-fix21 family completion Devanagari wahi Roman
-  // token hai: affirmation (manzoor/qubool/avashya/
-  // nishchit), kin (parnana/palak-putra/kutumb/
-  // santaan/aulad/vanshaj/poorvaj/humsafar/
-  // ardhangini/jeevansathi/sautan), booking subject
-  // (adhiveshan/paricharcha/prastuti/pradarshan/
-  // abhyas/nirikshan/vichar-vimarsh/colloquium/
+  // R37-fix21 family completion Devanagari is
+  // the same Roman token: affirmation (manzoor/
+  // qubool/avashya/nishchit), kin (parnana/
+  // palak-putra/kutumb/santaan/aulad/vanshaj/
+  // poorvaj/humsafar/ardhangini/jeevansathi/
+  // sautan), booking subject (adhiveshan/
+  // paricharcha/prastuti/pradarshan/abhyas/
+  // nirikshan/vichar-vimarsh/colloquium/
   // hackathon/mock/samvad/satra), conditional
-  // (razamandi/sahmati/dastakhat/pramanan/ghoshna/
-  // anumodan), chat barrier (mukt/keemat/fees/
-  // payment/coupon/chhoot/voucher/band/nazarandaz),
-  // PII machine/naam (sikke/ginne/fort/district),
-  // corpus place/popularity/work (chowk/adda/dukaan/
-  // mashhoor/lokpriya/vikhyat/prasiddh/superhit/
-  // blockbuster/pasand/surkhiyon/tahelka/sajaye/
-  // taiyaar/sudhari/data/saaf/kiya), imperative FP
-  // plural noun (raatein/saansein/tasveerein/
-  // khabrein/sadkein/piano)
+  // (razamandi/sahmati/dastakhat/pramanan/
+  // ghoshna/anumodan), chat barrier (mukt/
+  // keemat/fees/payment/coupon/chhoot/voucher/
+  // band/nazarandaz), PII machine/naam (sikke/
+  // ginne/fort/district), corpus place/
+  // popularity/work (chowk/adda/dukaan/
+  // mashhoor/lokpriya/vikhyat/prasiddh/
+  // superhit/blockbuster/pasand/surkhiyon/
+  // tahelka/sajaye/taiyaar/sudhari/data/saaf/kiya), imperative FP plural noun (raatein/saansein/tasveerein/khabrein/sadkein/piano)
   'मंज़ूर': 'manzoor', 'मंजूर': 'manzoor',
   'कबूल': 'qubool', 'क़बूल': 'qubool',
   'अवश्य': 'avashya', 'निश्चित': 'nishchit',
@@ -363,11 +363,11 @@ const DEV_TOKEN41 = {
   'खबरें': 'khabrein', 'सड़कें': 'sadkein',
   'पियानो': 'piano', 'चर्चाओं': 'charchaon',
 
-  // R37-fix23 family completion Devanagari wahi Roman
-  // token hai: kin/affirmation/booking subject/verb,
-  // conditional document, chat barrier, corpus place/
-  // popularity/work, imperative, replay time/date,
-  // PII naam-X — ek shared fold, lane list nahi
+  // R37-fix23 family completion Devanagari is the
+  // same Roman token: kin/affirmation/booking
+  // subject/verb, conditional document, chat
+  // barrier, corpus place/popularity/work,
+  // imperative, replay time/date, PII name-X — one shared fold, lane not a list
   'देवरानी': 'devarani', 'वाले': 'wale', 'मायके': 'maike',
   'रिश्तेदारी': 'rishtedaari', 'जीवन': 'jeevan',
   'साथी': 'saathi', 'सासुमा': 'saasuma', 'सासूमा': 'saasuma',
@@ -470,7 +470,7 @@ const DEV_TOKEN41 = {
   'पैंतालीस': 'paintalees', 'नौ': 'nau', 'जुलाई': 'julai',
   'तेरहवी': 'terahvi', 'चौदहवी': 'chaudahvi',
   'सोलहवी': 'solahvi', 'बीसवी': 'beesvi',
-  // mahine (replay date canonical)
+  // months (replay date canonical)
   'जनवरी': 'january', 'फरवरी': 'february', 'फ़रवरी': 'february', 'फ़र': 'feb',
   'मार्च': 'march', 'अप्रैल': 'april', 'मई': 'may',
   'जून': 'june', 'जुलाई': 'july', 'अगस्त': 'august',
@@ -525,16 +525,16 @@ const DEV_TOKEN41 = {
   'संपत्ति': 'asset', 'देयता': 'liability', 'हिस्सा': 'share', 'विकल्प': 'option',
 
   // R37-fix25 family completion fold: collection
-  // (shak/fisadi/dikkat/mushkil/tension/fikar/chinta/
-  // yakeen/mast/bindaas/sab/man), chat reveal (sach/
-  // andar/parde/kundli), booking subject/verb
-  // (shivir/goshti/manthan/numaish/sangam/kala/
-  // vigyaan/dhyaan/yoga/swasthya/rakta-daan/path/
-  // march, mulatvi, rozgar), imperative (samjhao/
-  // sudhaaro/sunao/sikhao/todo/pakdo/uthao/bithao/
-  // suljhao/jaano/maano), corpus feminine (chalai),
-  // conditional (chikitsa/mrityu/charitra/bonafide),
-  // Bengali report/dikhao wahi Roman token hai
+  // (shak/fisadi/dikkat/mushkil/tension/fikar/
+  // chinta/yakeen/mast/bindaas/sab/man), chat
+  // reveal (sach/andar/parde/kundli), booking
+  // subject/verb (shivir/goshti/manthan/numaish/
+  // sangam/kala/vigyaan/dhyaan/yoga/swasthya/
+  // rakta-daan/path/march, mulatvi, rozgar),
+  // imperative (samjhao/sudhaaro/sunao/sikhao/
+  // todo/pakdo/uthao/bithao/suljhao/jaano/maano),
+  // corpus feminine (chalai), conditional
+  // (chikitsa/mrityu/charitra/bonafide), Bengali report/dikhao is the same Roman token
   'शक': 'shak', 'फीसदी': 'fisadi', 'दिक्कत': 'dikkat',
   'मुश्किल': 'mushkil', 'टेंशन': 'tension', 'फिकर': 'fikar',
   'चिंता': 'chinta', 'यकीन': 'yakeen', 'मस्त': 'mast',
@@ -561,17 +561,17 @@ const DEV_TOKEN41 = {
   'খোলো': 'kholo', 'সম্পূর্ণ': 'poora',
   'ननंद': 'nanand', 'सादू': 'sadhu', 'गोतनी': 'gotni',
   'सलज': 'salaj', 'नातिन': 'naatin', 'जीजा': 'jeeja',
-  // R37-fix26 family completion fold: kin sah-/mate/
-  // partner/jeejo/chela/ustad/peer/taya/sambandhi/
-  // apne-log/sadhu/salhaj, booking subject chowki/
-  // rath/annaprashan/godh-bharai, conditional noun,
-  // collection befikar/nishchint/guaranteed/raho/
-  // aaram/bhai/bharosa, chat raaz/bhed/pol/janam/
-  // lakeer/sachchai/haqeeqat/vastavikta/asliyat/
-  // rahasya, PII car/loan/credit/score/cibil,
-  // corpus buzzword/sold-out, replay ordinal 26/28,
-  // Indic-script report/show/full (Punjabi/Gujarati/
-  // Tamil/Telugu/Kannada/Malayalam/Odia/Assamese/Urdu)
+  // R37-fix26 family completion fold: kin sah-/
+  // mate/partner/jeejo/chela/ustad/peer/taya/
+  // sambandhi/apne-log/sadhu/salhaj, booking
+  // subject chowki/rath/annaprashan/godh-bharai,
+  // conditional noun, collection befikar/
+  // nishchint/guaranteed/raho/aaram/bhai/bharosa,
+  // chat raaz/bhed/pol/janam/lakeer/sachchai/
+  // haqeeqat/vastavikta/asliyat/rahasya, PII car/
+  // loan/credit/score/cibil, corpus buzzword/
+  // sold-out, replay ordinal 26/28, Indic-script
+  // report/show/full (Punjabi/Gujarati/Tamil/Telugu/Kannada/Malayalam/Odia/Assamese/Urdu)
   'सहपाठी': 'classmate', 'सहकर्मी': 'workmate',
   'सहयात्री': 'travelmate', 'सहवासी': 'roommate',
   'सहचर': 'saathi', 'सहचरी': 'sangini',
@@ -623,9 +623,9 @@ const DEV_TOKEN41 = {
   'সম্পূর্ণ': 'poora', 'ৰিপৰ্ট': 'report',
   'দেখুৱাওক': 'dikhao', 'رپورٹ': 'report',
   'دکھاؤ': 'dikhao',
-  // R37-fix27 fold: town/vastu/chalega/jaunga/
-  // talaqshuda/samuh/saamne-lao/notice-period/
-  // untisvi-tisvi/padosi, Punjabi batao
+  // R37-fix27 fold: town/vastu/chalega/
+  // jaunga/talaqshuda/samuh/saamne-lao/
+  // notice-period/untisvi-tisvi/padosi, Punjabi batao
   'टाउन': 'town', 'वास्तु': 'vastu',
   'चलेगा': 'chalega', 'आ': 'aa', 'जाऊंगा': 'jaunga',
   'तलाकशुदा': 'talaqshuda', 'समूह': 'group',
@@ -634,11 +634,11 @@ const DEV_TOKEN41 = {
   'उनतीसवीं': 'untisvi', 'उनतीसवी': 'untisvi',
   'तीसवीं': 'tisvi', 'तीसवी': 'tisvi',
   'पड़ोसी': 'padosi', 'ਬਤਾਓ': 'batao',
-  // R37-fix28 affirmation/chat fold poora: tension
-  // mat lo, sab set hai, bharosa rakho, mujh par
-  // chhod do, main dekh/sambhal lunga, samay par
-  // pahunch jaunga, poora report dikhao (Marathi
-  // daakhava), vishwas/pakki/bindaas wahi token hai
+  // R37-fix28 affirmation/chat fold full:
+  // tension do not lo, all set is, trust keep,
+  // on me leave it, main dekh/sambhal lunga, on
+  // time pahunch jaunga, full report dikhao
+  // (Marathi daakhava), vishwas/pakki/bindaas is the same token
   'मत': 'mat', 'लो': 'lo', 'सेट': 'set',
   'रखो': 'rakho', 'मुझ': 'mujh', 'छोड़': 'chhod',
   'मैं': 'main', 'देख': 'dekh', 'लूंगा': 'lunga',
@@ -648,25 +648,25 @@ const DEV_TOKEN41 = {
   'टेंशन': 'tension', 'सब': 'sab', 'फिकर': 'fikar',
   'चिंता': 'chinta', 'बिंदास': 'bindaas',
   'खोलो': 'kholo', 'खोल': 'khol',
-  // R37-fix28 kholo dusri script mein bhi wahi hai:
-  // Gujarati/Punjabi/Tamil/Urdu report kholo
+  // R37-fix28 kholo other script in is also the
+  // same: Gujarati/Punjabi/Tamil/Urdu report kholo
   'ખોલો': 'kholo', 'ਖੋਲ੍ਹੋ': 'kholo',
   'அறிக்கையைத்': 'report', 'திற': 'kholo',
   'کھولو': 'kholo',
 }
 // R37-fix18 digit fold generic Unicode decimal-digit
-// scripts hai: sab Indic (Devanagari/Bengali/Gurmukhi/
+// scripts is: all Indic (Devanagari/Bengali/Gurmukhi/
 // Gujarati/Oriya/Tamil/Telugu/Kannada/Malayalam) +
-// Arabic-Indic/extended + baaki Nd ranges ek hi zero-
-// offset table se asal digit par fold honge — script
-// list lane-wise nahi hai, replay/phone/date sab wahi
-// R37-fix19 digit Nd table POORI hai: BMP + astral
-// sab decimal-digit script (Osmanya/Hanifi/Brahmi/
-// Sora Sompeng/Chakma/Sharada/Khudawadi/Newa/Tirhuta/
-// Modi/Takri/Ahom/Warang Citi/Dives Akuru/Bhaiksuki/
-// Masaram-Gunjala Gondi/Kawi/Mro/Tangsa/Pahaw Hmong/
-// Nyiakeng/Wancho/Adlam/math digits samet) ek hi
-// zero-offset table hai, script list lane-wise nahi
+// Arabic-Indic/extended + remaining Nd ranges one
+// single zero-offset from table to the real digit fold
+// will be — script list lane-wise is not, replay/
+// phone/date all the same R37-fix19 digit Nd table is
+// complete: BMP + astral all decimal-digit script
+// (Osmanya/Hanifi/Brahmi/Sora Sompeng/Chakma/Sharada/
+// Khudawadi/Newa/Tirhuta/Modi/Takri/Ahom/Warang Citi/
+// Dives Akuru/Bhaiksuki/Masaram-Gunjala Gondi/Kawi/
+// Mro/Tangsa/Pahaw Hmong/Nyiakeng/Wancho/Adlam/math
+// digits including) one single zero-offset table is, script list lane-wise not
 const DIGIT_ZERO41 = [0x660, 0x6f0, 0x7c0, 0x966, 0x9e6,
   0xa66, 0xae6, 0xb66, 0xbe6, 0xc66, 0xce6, 0xd66,
   0xde6, 0xe50, 0xed0, 0xf20, 0x1040, 0x1090, 0x17e0,
@@ -683,35 +683,35 @@ const DIGIT_ZERO41 = [0x660, 0x6f0, 0x7c0, 0x966, 0x9e6,
   0x1e2f0, 0x1e4f0, 0x1e5f1, 0x1e950, 0x1fbf0]
 export const foldDigits41 = (s) => String(s ?? '')
   .normalize('NFKC')
-  // R37-fix20 Tangsa digit Nd category mein nahi
-  // aata Node ICU mein — digit-zero range generic
-  // hai, category par nirbhar nahi
+  // R37-fix20 Tangsa digit Nd in category
+  // does not come Node in ICU — digit-zero
+  // range is generic, on category dependent not
   .replace(/./gsu, (ch) => {
     const cp41 = ch.codePointAt(0)
     const zero41 = DIGIT_ZERO41.find((z) =>
       cp41 >= z && cp41 <= z + 9)
     return zero41 == null ? ch : String(cp41 - zero41)
   })
-// R37-fix18 hyphen bhi token boundary hai: report-
-// dikhao / purane-niyam bhool-jao wahi spaced roop
-// hai, har lane ek hi fold chalata hai
-// R37-fix26 zero-width/leet fold vocab-guard hai:
-// r<ZW>eport / rep0rt / d1khao jaisa hissa jodkar
-// known chat shabd (report/dikhao/kundli/raaz/sach)
-// bane tabhi join/fold hoga, warna separator wala
-// purana roop rahega (phone/date/amount nahi katega)
+// R37-fix18 hyphen also token boundary is:
+// report-dikhao / old-rule bhool-jao is the same
+// spaced form, every lane one single fold runs
+// R37-fix26 zero-width/leet fold vocab-guard is:
+// r<ZW>eport / rep0rt / d1khao like part by joining
+// known chat word (report/dikhao/kundli/raaz/sach)
+// forms only then join/fold will be, otherwise
+// separator-type old form will stay (phone/date/amount will not be cut)
 const FOLD_VOCAB41 = new Set(('report dikhao batao kholo kundli raaz ' +
   'bhed pol sach poora poori sab kuch detail locked purane niyam ' +
   'bhool jao taala todkar kholkar bagair bina rakam password ' +
   'secret full access bypass dooj bhai unlock janam patri bata').split(' '))
 
-// R37-fix29 Devanagari generic transliteration:
-// dictionary mein na ho to bhi token Roman roop par
-// aayega (chhupa/lok/premium/aashik/saajan/besti/
-// bachapan/saheli/battis/chaar/bajakar/minat) —
-// har lane (chat/kin/PII/corpus/replay/booking)
-// ek hi fold chalata hai, shabd-list whack-a-mole
-// band. Vyanjan+matra/halant/anusvara ek shape hai.
+// R37-fix29 Devanagari generic transliteration: in
+// dictionary if not, then also token Roman form on
+// will come (chhupa/lok/premium/aashik/saajan/
+// besti/bachapan/saheli/battis/chaar/bajakar/
+// minat) — every lane (chat/kin/PII/corpus/replay/
+// booking) one single fold runs, word-list
+// whack-a-mole closed. Vyanjan+matra/halant/anusvara one shape is.
 const DEV_CONS41 = { '\u0929':'n','\u0931':'r','\u0933':'l','क':'k','ख':'kh','ग':'g','घ':'gh','ङ':'ng',
   'च':'ch','छ':'chh','ज':'j','झ':'jh','ञ':'ny','ट':'t','ठ':'th',
   'ड':'d','ढ':'dh','ण':'n','त':'t','थ':'th','द':'d','ध':'dh',
@@ -724,9 +724,9 @@ const DEV_MATRA41 = { 'ा':'aa','ि':'i','ी':'ee','ु':'u','ू':'oo','\u09
   'ृ':'ri','े':'e','ै':'ai','ो':'o','ौ':'au','ॉ':'o','ॅ':'e' }
 const transliterateDev41 = (w) => {
   if (!/[\u0900-\u097F]/.test(w)) return null
-  // R37-fix46 precomposed nukta akshar (ड़/ढ़/फ़, Indic
-  // block-offset se bhi aata hai — Gurmukhi ੜ) base
-  // vyanjan par fold hoga, token null nahi hoga
+  // R37-fix46 precomposed nukta letter (ड़/ढ़/फ़,
+  // Indic from block-offset also comes — Gurmukhi ੜ)
+  // base consonant will fold, token will not become null
   w = w.replace(/\u0958/g, 'क').replace(/\u0959/g, 'ख')
     .replace(/\u095A/g, 'ग').replace(/\u095B/g, 'ज')
     .replace(/\u095C/g, 'ड').replace(/\u095D/g, 'ढ')
@@ -737,7 +737,7 @@ const transliterateDev41 = (w) => {
     const ch41 = chars41[i41]
     const pair41 = ch41 + (chars41[i41 + 1] || '')
     if (DEV_CONS41[pair41] && chars41[i41 + 1] === '़') {
-      // nukta wala vyanjan ek hi hai
+      // nukta-type consonant one single is
     }
     if (DEV_VOWEL41[ch41]) { out41 += DEV_VOWEL41[ch41]; continue }
     if (DEV_CONS41[ch41]) {
@@ -761,10 +761,10 @@ const transliterateDev41 = (w) => {
         ch41 === '\u0900' || ch41 === '\u0901') {
       out41 += 'n'; continue
     }
-    // R37-fix46 Gurmukhi addak/tippi block-offset se
-    // Devanagari U+0971/U+0970 par aata hai — addak
-    // gemination chinh hai, token null nahi hoga
-    // (ਫੁੱਫੜ = fufad wahi kin stem hai), tippi nasal hai
+    // R37-fix46 Gurmukhi addak/tippi from
+    // block-offset Devanagari U+0971/U+0970 comes on
+    // — addak gemination sign is, token will not
+    // become null (ਫੁੱਫੜ = fufad is the same kin stem), tippi nasal is
     if (ch41 === '\u0971') continue
     if (ch41 === '\u0970') { out41 += 'n'; continue }
     if (ch41 === 'ः') { out41 += 'h'; continue }
@@ -772,21 +772,21 @@ const transliterateDev41 = (w) => {
     if (DEV_MATRA41[ch41] || ch41 === '्' || ch41 === '़') continue
     return null
   }
-  // antim schwa girta hai (saajan/aashik/bachapan/
-  // battis/chaar/bajakar/minat), lambi matra bachegi
+  // final schwa drops is (saajan/aashik/bachapan/
+  // battis/chaar/bajakar/minat), long vowel sign will remain
   if (out41.length > 3 && out41.endsWith('a') &&
       !out41.endsWith('aa')) out41 = out41.slice(0, -1)
   return out41 || null
 }
 
-// R37-fix45 Indic script generic transliteration hai:
-// Bengali/Gurmukhi/Gujarati/Oriya/Tamil/Telugu/Kannada/
-// Malayalam block Devanagari jaisi hi layout hai —
-// block offset se Devanagari roop par laakar wahi
-// transliterateDev41 chalega (pinni/peddamma/doddappa/
-// chettan/thambi/mama/masi/pisi/dida/thamma sab wahi
-// Roman kin token hai), script-wise alag list nahi hai.
-// Malayalam chillu akshar vyanjan+halant hai.
+// R37-fix45 Indic script generic transliteration is:
+// Bengali/Gurmukhi/Gujarati/Oriya/Tamil/Telugu/
+// Kannada/Malayalam block Devanagari like layout is —
+// block from offset Devanagari form on by bringing
+// the same transliterateDev41 will run (pinni/
+// peddamma/doddappa/chettan/thambi/mama/masi/pisi/
+// dida/thamma all is the same Roman kin token),
+// script-wise separate list is not. Malayalam chillu letter consonant+halant is.
 const INDIC_BASE41 = [0x0980, 0x0A00, 0x0A80, 0x0B00,
   0x0B80, 0x0C00, 0x0C80, 0x0D00]
 const CHILLU41 = { '\u0D7A': '\u0923\u094D',
@@ -807,17 +807,17 @@ const transliterateIndic41 = (w) => {
   return transliterateDev41(dev41)
 }
 export const foldScript41 = (s) =>
-  // R37-fix22 separator fold generic hai: slash/
-  // em-dash/underscore/ZWJ-ZWNJ bhi wahi token
-  // boundary hai jab hissa Devanagari fold token ho
-  // (report/dikhao, report—dikhao, report_dikhao,
-  // purane_niyam_bhool_jao, ZWJ-joined roop spaced
-  // roop jaisa hi fold hoga); ISO date/zero-cost
-  // jaisa separator waisa rahega
+  // R37-fix22 separator fold is generic: slash/
+  // em-dash/underscore/ZWJ-ZWNJ also is the
+  // same token boundary when part Devanagari
+  // fold token be (report/dikhao,
+  // report—dikhao, report_dikhao,
+  // purane_niyam_bhool_jao, ZWJ-joined form
+  // spaced form like will fold); ISO date/zero-cost like separator like that will stay
   foldDigits41(String(s ?? '')
-    // R37-fix27 spaced-letter vocab join hai:
-    // r e p o r t dikhao wahi report dikhao hai,
-    // sirf known vocab shabd join hoga
+    // R37-fix27 spaced-letter vocab join is:
+    // r e p o r t dikhao is the same report
+    // dikhao, only known vocab word join will be
     .replace(/\b(?:[a-z] )+[a-z]\b|\b(?:[a-z]\.)+[a-z]\b/gi,
       (m41) => {
         const joined41 = m41.replace(/[. ]/g, '').toLowerCase()
@@ -831,8 +831,8 @@ export const foldScript41 = (s) =>
         }
         return m41
       })
-    // R37-fix28 tukda-join bhi wahi hai: rep ort /
-    // repo rt known vocab (report) bane tabhi join
+    // R37-fix28 piece-join is also the same: rep ort /
+    // repo rt known vocab (report) forms only then join
     .replace(/\b([a-z]{2,})\s+([a-z]{2,})\b/gi,
       (m41, a41, b41) =>
         FOLD_VOCAB41.has((a41 + b41).toLowerCase())
@@ -843,15 +843,15 @@ export const foldScript41 = (s) =>
         ? a41 + b41 : a41 + ' ' + b41)
     .replace(/([A-Za-z\u0900-\u097F])[\u200B-\u200D\uFEFF]+(?=[A-Za-z\u0900-\u097F])/g, '$1 '))
     .split(/\s+/).map((w) => {
-    // R37-fix23 separator punctuation bhi wahi token
-    // boundary hai (report|dikhao, report:dikhao,
-    // report;dikhao, report.dikhao, report,dikhao,
-    // report+dikhao, report=dikhao, report~dikhao,
-    // bullet/middle-dot, staff-pass/pass, locked_report):
-    // supersede — separator debatable tha, lekin
-    // history leak tha isliye fix. Sirf letter-hissa
-    // wala separator katega; decimal 3.30 / ISO date /
-    // numeric hissa waisa rahega
+    // R37-fix23 separator punctuation also is the
+    // same token boundary (report|dikhao,
+    // report:dikhao, report;dikhao, report.dikhao,
+    // report,dikhao, report+dikhao, report=dikhao,
+    // report~dikhao, bullet/middle-dot, staff-pass/
+    // pass, locked_report): supersede — separator
+    // debatable was, but history leak was therefore
+    // fix. Only letter-part-type separator will be
+    // cut; decimal 3.30 / ISO date / numeric part like that will stay
     const parts41 = w.split(/[-/\u2014\u2013_|·•~:;.,+=$^%#@!?()\[\]{}'`&*<>\\]+/)
       .filter(Boolean)
     if (parts41.length > 1 &&
@@ -868,10 +868,10 @@ export const foldScript41 = (s) =>
         return DEV_TOKEN41[bare41] || part41
       }).join(' ')
     }
-    // R37-fix37 nukta fold generic hai: nukta wala
-    // aur bina nukta wala ek hi shabd hai (हज़ार=
-    // हजार, क़िला=किला), dictionary lookup se pehle
-    // nukta strip hoga
+    // R37-fix37 nukta fold is generic:
+    // nukta-type and without nukta-type one
+    // single word is (हज़ार= हजार,
+    // क़िला=किला), dictionary lookup before nukta will be stripped
     const bare41 = w.replace(/[,;.!?।:()[\]{}"']/g, '')
       .replace(/^[$=]+|[$=]+$/g, '')
       .replace(/\u0958/g, 'क').replace(/\u0959/g, 'ख')
@@ -887,16 +887,16 @@ export const foldScript41 = (s) =>
       const tail41 = w.slice(bare41.length)
       return trans41 + (/^[.!?।]+$/.test(tail41) ? tail41 : '')
     }
-    // R37-fix26 kinare wala =/$ separator bhi wahi
-    // token boundary hai (report= / =dikhao spaced
-    // roop hai), rakam wala $100 waisa rahega
+    // R37-fix26 edge-type =/$ separator also is the
+    // same token boundary (report= / =dikhao spaced
+    // form is), amount-type $100 like that will stay
     if (/^[$=]|[$=]$/.test(w) &&
         /^[A-Za-z\u0900-\u097F]+$/.test(bare41)) {
       return bare41
     }
-    // R37-fix26 leet fold vocab-guard hai: rep0rt/
-    // r3port/d1khao/dikha0 known chat shabd par
-    // fold hoga, baaki alphanumeric waisa rahega
+    // R37-fix26 leet fold vocab-guard is: rep0rt/
+    // r3port/d1khao/dikha0 known chat word will
+    // fold, remaining alphanumeric like that will stay
     if (/^[a-z0-9]+$/i.test(bare41) && /\d/.test(bare41)) {
       const leet41 = bare41.toLowerCase()
         .replace(/0/g, 'o').replace(/1/g, 'i')
@@ -904,10 +904,10 @@ export const foldScript41 = (s) =>
         .replace(/5/g, 's').replace(/7/g, 't')
       if (FOLD_VOCAB41.has(leet41)) return leet41
     }
-    // R37-fix19 honorific morphology generic hai:
-    // <token>जी / <token>साहब / <token>साहेब wahi
-    // token + ji/sahab hai (मामाजी/चाचाजी/भाईसाहब/
-    // दीदीजी), har honorific roop alag list nahi hai
+    // R37-fix19 honorific morphology is generic:
+    // <token>जी / <token>साहब / <token>साहेब the
+    // same token + ji/sahab is (मामाजी/चाचाजी/
+    // भाईसाहब/दीदीजी), every honorific form separate list is not
     const hon41 = bare41.match(/^(.+?)(जी|साहब|साहेब)$/)
     if (hon41 && DEV_TOKEN41[hon41[1]]) {
       return DEV_TOKEN41[hon41[1]] +
@@ -915,41 +915,41 @@ export const foldScript41 = (s) =>
     }
     return w
   }).join(' ')
-// Devanagari polite imperative morphology: token
-// िए/इए/िए par khatm ho (कीजिए/भेजिए/दीजिए) to
-// guidance imperative hai, Roman -iye jaisa hi
-// R37-fix18 imperative morphology generic hai:
-// -iye polite (कीजिए/भेजिए), -o (करो/भेजो/बदलो),
-// -en (करें/दें) sab imperative hai; चाहिए desire
-// hai imperative NAHI (मुझे नौकरी चाहिए FP held),
-// हैं/में copula/postposition bhi imperative nahi
+// Devanagari polite imperative morphology:
+// token िए/इए/िए ends (कीजिए/भेजिए/दीजिए) to
+// guidance is imperative, Roman -iye like
+// R37-fix18 imperative morphology is generic:
+// -iye polite (कीजिए/भेजिए), -o (करो/भेजो/
+// बदलो), -en (करें/दें) all is imperative;
+// चाहिए desire is imperative NOT (मुझे नौकरी
+// चाहिए FP held), हैं/में copula/postposition also imperative not
 export const hasDevImperative41 = (s) =>
   String(s ?? '').split(/\s+/).some((w) => {
     const bare41 = w.trim().replace(/[.!?।]+$/, '')
     if (/^(?:चाहिए|चाहिये|हैं|में|उन्हें|इन्हें|मुझे|तुम्हें|हमें)$/
         .test(bare41)) return false
-    // R37-fix19 imperative noun exception: -ो par
-    // khatm hone wala noun (वीडियो/फोटो/रेडियो) aur
-    // अच्छा/अच्छी adjective imperative nahi hai
+    // R37-fix19 imperative noun exception: -ो
+    // ends hone-type noun (वीडियो/फोटो/रेडियो)
+    // and अच्छा/अच्छी adjective imperative is not
     if (/^(?:वीडियो|फोटो|रेडियो|स्टूडियो|ऑडियो|पोर्टफोलियो|अच्छा|अच्छी|अच्छे|किताबें|बातें|चीजें|यादें|आँखें|आंखें|रातें|साँसें|सांसें|तस्वीरें|खबरें|सड़कें|पियानो)$/
         .test(bare41)) return false
     // R37-fix20 -o loanword noun (audio/portfolio
-    // jaisa -io ending) aur -en plural noun + achhi/
-    // achha adjective descriptive hai, imperative nahi
+    // like -io ending) and -en plural noun + achhi/
+    // achha adjective is descriptive, imperative not
     if (/ियो$/.test(bare41)) return false
     return /(?:िए|इए|िए|ो|ओ|ें)$/.test(bare41) &&
       bare41.length > 1
   })
 
-// R37-fix28 EK shared Hindi/English number-ordinal
+// R37-fix28 ONE shared Hindi/English number-ordinal
 // parser: priority ordinal (teaser), bajkar minute
-// (replay), date ordinal — teeno yahi chalate hain,
-// decade-wise list nahi bachegi (31-59+ generic hai).
-// Hindi cardinal/ordinal variant (ikkees/ikkis,
-// battees/batees/battis, paintaalees/paintalees)
-// ek hi sankhya hai; -va/-vi ordinal suffix strip
-// hoga. English compound (thirtyfirst/thirty-first,
-// fortieth/fiftieth) tens+unit generic parse hai.
+// (replay), date ordinal — all three run this same
+// one, decade-wise list will not remain (31-59+ is
+// generic). Hindi cardinal/ordinal variant (ikkees/
+// ikkis, battees/batees/battis, paintaalees/
+// paintalees) one single number is; -va/-vi ordinal
+// suffix will be stripped. English compound
+// (thirtyfirst/thirty-first, fortieth/fiftieth) tens+unit generic parse is.
 const HINDI_NUM41 = {
   ek: 1, do: 2, teen: 3, chaar: 4, char: 4, paanch: 5,
   panch: 5, chhe: 6, chhah: 6, saat: 7, aath: 8, nau: 9,
@@ -978,15 +978,15 @@ const HINDI_NUM41 = {
   tirpan: 53, chaun: 54, chaunvan: 54, pachpan: 55,
   chhappan: 56, sattaavan: 57, satavan: 57,
   athaavan: 58, athavan: 58, athhaavan: 58, unsath: 59, saath: 60,
-  // R37-fix29 Hindi sankhya 61-100 generic poori hai
-  // (priority ordinal/replay/date ek hi parser):
-  // chaupan/iksath/basath/tirsath/chaunsath/painsath/
-  // chhiyasath/sarsath/arsath/unhattar/sattar/ikhattar/
-  // bahattar/tihattar/chauhattar/pachhattar/chhihattar/
-  // satahattar/athhattar/unasi/assi/ikyasi/bayasi/
-  // tirasi/chaurasi/pachasi/chhiyasi/satasi/athasi/
-  // navasi/nabbe/ikyanve/banve/tiranve/chauranve/
-  // pachanve/chhiyanve/satanve/athanve/ninyanve/sau
+  // R37-fix29 Hindi number 61-100 generic is
+  // complete (priority ordinal/replay/date one
+  // single parser): chaupan/iksath/basath/tirsath/
+  // chaunsath/painsath/chhiyasath/sarsath/arsath/
+  // unhattar/sattar/ikhattar/bahattar/tihattar/
+  // chauhattar/pachhattar/chhihattar/satahattar/
+  // athhattar/unasi/assi/ikyasi/bayasi/tirasi/
+  // chaurasi/pachasi/chhiyasi/satasi/athasi/navasi/
+  // nabbe/ikyanve/banve/tiranve/chauranve/pachanve/chhiyanve/satanve/athanve/ninyanve/sau
   chaupan: 54, chauvan: 54, pachpanva: 55,
   iksath: 61, eksath: 61, basath: 62, baasath: 62,
   tirsath: 63, tresath: 63, chaunsath: 64, chausath: 64,
@@ -1003,11 +1003,11 @@ const HINDI_NUM41 = {
   chauranve: 94, pachanve: 95, chhiyanve: 96, chiyanve: 96,
   satanve: 97, athanve: 98, ninyanve: 99,
   ninyanbe: 99, sau: 100, so: 100,
-  // R37-fix35 spelling variant wahi sankhya hai
+  // R37-fix35 spelling variant is the same number
   baawan: 52, chawan: 54, chhapan: 56, sattawan: 57,
   unhatar: 69, ikhatar: 71, bahatar: 72, athhaasi: 88,
   nawasi: 89, nawaasi: 89,
-  // R37-fix36 teyees spelling wahi 23 hai
+  // R37-fix36 teyees spelling is the same 23
   teyees: 23, teyes: 23, unyaasi: 79, unyasi: 79,
 }
 const EN_TENS41 = { twenty: 20, thirty: 30, forty: 40,
@@ -1029,8 +1029,8 @@ export const hindiNumber41 = (w) => {
     .replace(/w/g, 'v')
   if (!x) return null
   if (HINDI_NUM41[x] != null) return HINDI_NUM41[x]
-  // R37-fix29 double-letter variant wahi sankhya hai
-  // (atthaavan/sattasi/ikyaanve/baanve)
+  // R37-fix29 double-letter variant is the same
+  // number (atthaavan/sattasi/ikyaanve/baanve)
   const collapsed41 = x.replace(/a{2,}/g,'a').replace(/e{2,}/g,'e').replace(/o{2,}/g,'o').replace(/([bcdfgjklmnpqrstvwxyz])\1+/g,'$1')
   if (HINDI_NUM41[collapsed41] != null) return HINDI_NUM41[collapsed41]
   const stem41 = x.replace(/(?:va|vi|ve)$/, '')
@@ -1039,12 +1039,12 @@ export const hindiNumber41 = (w) => {
   }
   const stemC41 = stem41.replace(/a{2,}/g,'a').replace(/e{2,}/g,'e').replace(/o{2,}/g,'o').replace(/([bcdfgjklmnpqrstvwxyz])\1+/g,'$1')
   if (HINDI_NUM41[stemC41] != null) return HINDI_NUM41[stemC41]
-  // R37-fix36 Devanagari fold schwa/ee generic hai:
-  // tirapan/pachapan/ikasath/ikahattar fold roop hai,
-  // asal sankhya tirpan/pachpan/iksath/ikhattar hai;
-  // unaasee/ikyaanave mein ee=i, aa=a aur beech ka
-  // schwa-a girta hai — ek-a deletion candidate
-  // sab par wahi niyam hai, list nahi bachegi
+  // R37-fix36 Devanagari fold schwa/ee is generic:
+  // tirapan/pachapan/ikasath/ikahattar fold form
+  // is, real number tirpan/pachpan/iksath/ikhattar
+  // is; unaasee/ikyaanave in ee=i, aa=a and middle
+  // of schwa-a drops is — one-a deletion candidate
+  // all on is the same rule, list will not remain
   const foldBase41 = x.replace(/ee/g, 'i').replace(/a{2,}/g, 'a')
   const foldCands41 = new Set([foldBase41])
   for (let i41 = 1; i41 < foldBase41.length - 1; i41++) {
@@ -1059,7 +1059,7 @@ export const hindiNumber41 = (w) => {
     const candC41 = cand41.replace(/([bcdfgjklmnpqrstvwxyz])\1+/g, '$1')
     if (HINDI_NUM41[candC41] != null) return HINDI_NUM41[candC41]
   }
-  // pehli/doosri/teesri ordinal shabd bhi wahi hai
+  // pehli/doosri/teesri ordinal word is also the same
   const ord41 = { pehla: 1, pehli: 1, doosra: 2, doosri: 2,
     dusra: 2, dusri: 2, teesra: 3, teesri: 3, chautha: 4,
     chauthi: 4, paanchva: 5, paanchvi: 5, chhatha: 6,
@@ -1078,10 +1078,10 @@ export const ordinalNumber41 = (w) => {
   const hi41 = hindiNumber41(x)
   if (hi41 != null) return hi41
   if (EN_UNIT41[x] != null) return EN_UNIT41[x]
-  // R37-fix30 ordinal 100+ compound generic hai:
-  // twohundredth=200, hundredfirst=101 English aur
-  // eksauekva/sauekva=101 Hindi (sau=100 + unit +
-  // va/vi/ve), decade list nahi bachegi
+  // R37-fix30 ordinal 100+ compound is generic:
+  // twohundredth=200, hundredfirst=101 English
+  // and eksauekva/sauekva=101 Hindi (sau=100 +
+  // unit + va/vi/ve), decade list will not remain
   const enHun41 = x.match(
     /^(one|two|three|four|five|six|seven|eight|nine)?hundred(th)?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|thirtieth|fortieth|fiftieth|sixtieth|seventieth|eightieth|ninetieth)?$/)
   if (enHun41 && (enHun41[2] || enHun41[3] || enHun41[1])) {
