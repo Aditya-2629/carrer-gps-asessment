@@ -21,7 +21,6 @@ export const EASY_COPY = {
       helper: "We will read your resume. We will check your work, your skills, and your contact details.",
       drop: "Drop your resume here, or tap to choose a file",
       dropSub: "PDF or Word file. Biggest size: 5 MB. A scanned photo of a resume will not work.",
-      badges: ["We check 90+ things in your resume", "We compare your resume with 100 real job posts"],
       states: ["Uploading your resume...", "Reading your resume...", "Almost done...", "Done. We read your resume."],
       done: "We read your resume. Check your name and last job on the next screen.",
       errors: {
@@ -34,15 +33,15 @@ export const EASY_COPY = {
       phoneOptional: { label: "Your WhatsApp number (you can skip this)", helper: "We use this only to send your report and talk to you. We do not sell your number.", error: "Please check this number. It looks too short. Or leave it blank and tap Skip." },
     },
     {
-      id: "linkedin", title: "Your LinkedIn link (you can skip this)",
-      helper: "Recruiters search LinkedIn to find people. If you give your link, we will check your profile too. No link? Tap Skip. Your report will still be made.",
+      id: "linkedin", title: "Your LinkedIn link",
+      helper: "Recruiters search LinkedIn to find people. We will check your profile too.",
       placeholder: "linkedin.com/in/your-name",
       badges: ["We check 40+ things on your LinkedIn", "We check if your resume and LinkedIn say the same thing"],
       errors: {
-        nameOnly: "This looks like only a name. Please paste your full link, like linkedin.com/in/your-name. Or leave it blank and tap Skip.",
-        companyPage: "This link goes to a company page. Please paste the link to your own profile. Or leave it blank and tap Skip.",
-        feed: "This link goes to the LinkedIn home page. Please paste the link to your own profile. Or leave it blank and tap Skip.",
-        other: "This link does not look right. Please paste a link like linkedin.com/in/your-name. Or leave it blank and tap Skip.",
+        nameOnly: "This looks like only a name. Please paste your full link, like linkedin.com/in/your-name.",
+        companyPage: "This link goes to a company page. Please paste the link to your own profile.",
+        feed: "This link goes to the LinkedIn home page. Please paste the link to your own profile.",
+        other: "This link does not look right. Please paste a link like linkedin.com/in/your-name.",
       },
     },
     {

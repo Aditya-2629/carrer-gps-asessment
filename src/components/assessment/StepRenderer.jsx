@@ -188,7 +188,7 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
     }
 
     if (val === undefined || val === null || val === '') {
-      triggerError('Please pick one answer. A rough guess is fine.')
+      triggerError(step.name === 'linkedin' ? 'Please paste your LinkedIn link, like linkedin.com/in/your-name.' : 'Please pick one answer. A rough guess is fine.')
       return false
     }
     if (val === 'Other') {
@@ -248,7 +248,7 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
             } catch {}
           }
         }
-        triggerError(checkLinkedIn(String(val)).error || 'Please paste a link like linkedin.com/in/your-name. Or leave it blank and tap Skip.')
+        triggerError(checkLinkedIn(String(val)).error || 'Please paste a link like linkedin.com/in/your-name.')
         return false
       }
     }

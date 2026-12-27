@@ -97,7 +97,7 @@ export function validateOutreachStep(value) {
   return { ok: true, outreach: outreach || null, referralsMonth: referralsMonth || null }
 }
 
-// LinkedIn: khaali = skip OK (optional step). Galat format = saaf error + example + skip rasta.
+// LinkedIn: required step, skip nahi. Galat format = saaf error + example.
 // Bare 'in/name' sirf tab jab poori string wahi ho (purana regex 'working in/marketing' ko bhi pakad leta tha).
 export function checkLinkedIn(raw) {
   const trimmed = String(raw || '').trim()
@@ -116,7 +116,7 @@ export function checkLinkedIn(raw) {
   }
   return {
     ok: false,
-    error: `${wajah} Apni profile khol ke address bar se pura link paste karo, jaise linkedin.com/in/your-name. LinkedIn nahi hai ya abhi nahi dena? Field khaali chhod ke Next dabao — report phir bhi banegi, bas LinkedIn check nahi hoga.`,
+    error: `${wajah} Apni profile khol ke address bar se pura link paste karo, jaise linkedin.com/in/your-name.`,
   }
 }
 
