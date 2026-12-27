@@ -136,13 +136,16 @@ async function aggregateCostByUserIds(userIds = []) {
   const callMap = new Map()
   if (!userIds.length) return { totalMap, openrouterMap, breakdownMap, detailMap, tokenMap, callMap }
 
+  // Cost detail fail ho to leads list nahi girni chahiye.
   const [logs, runs] = await Promise.all([
     LlmCallLog.find({ userId: { $in: userIds } })
       .select('userId stage provider costUsd promptTokens completionTokens totalTokens')
-      .lean(),
+      .lean()
+      .catch(() => []),
     AgentRun.find({ userId: { $in: userIds } })
       .select('userId cost model')
-      .lean(),
+      .lean()
+      .catch(() => []),
   ])
 
   for (const log of logs) {
@@ -215,34 +218,43 @@ const LEAD_USER_SELECT = [
   'aiReport.usedTemplate', 'aiReport.degraded', 'aiReport.adminFlags',
   'aiReport.telemetry.usedTemplate', 'aiReport.telemetry.degraded', 'aiReport.telemetry.synthesisSummaryGate',
   'aiReport.synthesisSummaryGate', 'aiReport.action_plan.usedTemplate', 'aiReport.action_plan.adminFlags',
-  'aiReport.dynamic_diagnosis.status', 'aiReport.primary_bottleneck.isFallback',
-  'aiReport.primary_bottleneck.diagnosis_status', 'aiReport.linkedin_agent.truthIssues',
+  // NOTE: aiReport.primary_bottleneck parent upar already selected hai;
+  // uske sub-path (isFallback/diagnosis_status) dobara select karne se
+  // MongoDB "Path collision" throw karta tha -> leads list hamesha 500.
+  'aiReport.dynamic_diagnosis.status', 'aiReport.linkedin_agent.truthIssues',
   'resumeJson.target_role', 'resumeJson.name', 'resumeJson.candidate', 'resumeJson.totalExperienceYears', 'resumeJson.years_of_experience',
 ].join(' ')
 
 // ─── Helper: Calculate Intent Score & Lead Metadata ─────────────────────────
 
+const asObj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {})
+const asStr = (v) => (typeof v === 'string' && v.trim() ? v : null)
+
 export function calculateLeadMetrics(user) {
-  const r = user.aiReport || {}
-  const ra = r.resume_agent || {}
-  const dash = ra.dashboard || {}
-  const la = r.linkedin_agent || {}
-  const rj = user.resumeJson || r.resume_json || {}
-  const candidate = rj.candidate || {}
+  user = asObj(user)
+  const r = asObj(user.aiReport)
+  const ra = asObj(r.resume_agent)
+  const dash = asObj(ra.dashboard)
+  const la = asObj(r.linkedin_agent)
+  const rj = asObj(user.resumeJson || r.resume_json)
+  const candidate = asObj(rj.candidate)
+  const answers = asObj(user.answers)
+  const email = asStr(user.email) || ''
 
   const candidateName =
-    candidate.name ||
-    ra.candidateSnapshot?.name ||
-    user.answers?.name ||
-    user.resumeName?.replace(/\.[^.]+$/, '').replace(/[_-]/g, ' ') ||
-    user.email.split('@')[0]
+    asStr(candidate.name) ||
+    asStr(asObj(ra.candidateSnapshot).name) ||
+    asStr(answers.name) ||
+    asStr(user.resumeName)?.replace(/\.[^.]+$/, '').replace(/[_-]/g, ' ') ||
+    email.split('@')[0] ||
+    'Unknown'
 
   const firstName = candidateName.trim().split(/\s+/)[0] || 'there'
 
   const targetRole =
-    rj.target_role ||
-    ra.candidateSnapshot?.targetRole ||
-    user.answers?.targetRole ||
+    asStr(rj.target_role) ||
+    asStr(asObj(ra.candidateSnapshot).targetRole) ||
+    asStr(answers.targetRole) ||
     'Software Professional'
 
   const overallScore =
@@ -402,6 +414,37 @@ export function calculateLeadMetrics(user) {
   }
 }
 
+
+// Ek kharaab/purana lead record poori list ko 500 na kare: us lead ko
+// minimal shape mein dikhao, baaki leads normal.
+export function safeCalculateLeadMetrics(user) {
+  try {
+    return calculateLeadMetrics(user)
+  } catch (err) {
+    console.error('[AdminLeadController] lead metrics failed for one record:', err?.message)
+    const u = asObj(user)
+    return {
+      id: String(u._id || ''), userId: String(u._id || ''),
+      name: asStr(u.email) || 'Unknown', candidateName: asStr(u.email) || 'Unknown',
+      firstName: 'there', email: asStr(u.email) || '', phone: '', jobTitle: '', yoe: null,
+      targetRole: 'Software Professional', atsScore: null, overallScore: null,
+      resumeScore: null, linkedinScore: null, bottleneckPhase: null, detectedPhase: null,
+      effectiveSpecialization: null, answers: {}, funnelStages: null,
+      reportUnlocked: Boolean(u.reportUnlocked), accessGrant: u.accessGrant || null,
+      unlockedAt: u.unlockedAt || null, deliveredAt: u.deliveredAt || null,
+      callBooked: Boolean(u.callBooked), callBookedAt: u.callBookedAt || null,
+      followUpDate: u.followUpDate || null, discrepancyCount: 0,
+      missingSkills: [], topMissingSkills: [], matchedSkills: [], topMatchedSkills: [],
+      intentScore: 15, tier: 'COACHING_HOT', leadTier: 'COACHING_HOT',
+      pipelineStage: 'new', leadStage: 'new', adminNotes: '', leadNotes: '',
+      lastContactedAt: null, hasResume: Boolean(u.resumeName), hasReport: false,
+      linkedinUrl: asStr(u.linkedinUrl), pitches: { email: '', whatsapp: '' },
+      personalizedPitch: '', whatsappPitch: '', createdAt: u.createdAt || null,
+      metricsError: true,
+    }
+  }
+}
+
 // ─── GET /api/admin/leads ───────────────────────────────────────────────────
 
 export async function listLeads(req, res) {
@@ -464,7 +507,7 @@ export async function listLeads(req, res) {
       userCostMap = new Map(pageUsers.map((u) => [String(u._id), Number(u.totalCostUsd || 0)]))
       userBreakdownMap = new Map(pageUsers.map((u) => [String(u._id), u.costBreakdown || {}]))
       rawUserById = new Map(pageUsers.map((u) => [String(u._id), u]))
-      paginatedLeads = pageUsers.map(calculateLeadMetrics)
+      paginatedLeads = pageUsers.map(safeCalculateLeadMetrics)
     } else {
       const allMatchingUsers = await User.find(query)
         .select(LEAD_USER_SELECT)
@@ -474,7 +517,7 @@ export async function listLeads(req, res) {
       userBreakdownMap = new Map(allMatchingUsers.map((u) => [String(u._id), u.costBreakdown || {}]))
       rawUserById = new Map(allMatchingUsers.map((u) => [String(u._id), u]))
 
-      let computedLeads = allMatchingUsers.map(calculateLeadMetrics)
+      let computedLeads = allMatchingUsers.map(safeCalculateLeadMetrics)
       if (tier && tier !== 'ALL') {
         computedLeads = computedLeads.filter((lead) => lead.leadTier === tier)
       }
@@ -541,7 +584,7 @@ export async function getLeadStats(_req, res) {
       .select(LEAD_USER_SELECT)
       .lean()
 
-    const computed = users.map(calculateLeadMetrics)
+    const computed = users.map(safeCalculateLeadMetrics)
 
     let coachingHotLeads = 0
     let recruiterReadyLeads = 0
@@ -703,7 +746,7 @@ export async function exportLeadsCsv(req, res) {
       .select(LEAD_USER_SELECT)
       .lean()
 
-    const leads = users.map(calculateLeadMetrics)
+    const leads = users.map(safeCalculateLeadMetrics)
 
     // Build CSV
     const headers = [
