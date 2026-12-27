@@ -1,17 +1,22 @@
-import mascotWave from './mascot_wave.webp'
-import mascotThinking from './mascot_thinking.webp'
-import mascotReading from './mascot_reading.webp'
-import mascotLaptop from './mascot_laptop.webp'
-import mascotChart from './mascot_chart.webp'
-import mascotClipboard from './mascot_clipboard.webp'
-import mascotRoadmap from './mascot_roadmap.webp'
-import mascotThumbsup from './mascot_thumbsup.webp'
-import mascotAngry from './mascot_angry.webp'
-import mascotHappy from './mascot_happy.webp'
-import mascotSad from './mascot_sad.webp'
-import mascotShocked from './mascot_shocked.webp'
-import mascotIdle from './mascot_idle.webp'
-import mascotWorking from './mascot_working.webp'
+// 27 Dec 2026: poses point at the posters already on GitHub main
+// (public/mascot/posters/*.webp) so the V2 snapshot push carries no
+// binary files. 10 poses are exact/near-exact matches; reading,
+// clipboard, sad and idle use the nearest poster (thinking,
+// roadmap-point, facepalm, wave-hello) until the original webps land.
+const mascotWave = '/mascot/posters/wave-hello.webp'
+const mascotThinking = '/mascot/posters/thinking.webp'
+const mascotReading = '/mascot/posters/thinking.webp'
+const mascotLaptop = '/mascot/posters/laptop-working.webp'
+const mascotChart = '/mascot/posters/chart-point.webp'
+const mascotClipboard = '/mascot/posters/roadmap-point.webp'
+const mascotRoadmap = '/mascot/posters/roadmap-point.webp'
+const mascotThumbsup = '/mascot/posters/thumbsup.webp'
+const mascotAngry = '/mascot/posters/angry.webp'
+const mascotHappy = '/mascot/posters/happy-dance.webp'
+const mascotSad = '/mascot/posters/facepalm.webp'
+const mascotShocked = '/mascot/posters/shocked.webp'
+const mascotIdle = '/mascot/posters/wave-hello.webp'
+const mascotWorking = '/mascot/posters/laptop-working.webp'
 
 export {
   mascotWave,
