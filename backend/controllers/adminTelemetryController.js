@@ -1545,6 +1545,12 @@ export async function getPostHogAnalytics(_req, res) {
     return res.status(200).json(payload)
   } catch (err) {
     console.error('[AdminTelemetry] getPostHogAnalytics error:', err.message)
+    // Negative cache 60s: PostHog down ho to har admin poll 2x12s hold
+    // nahi karega (27 Dec load audit).
+    _posthogCache = {
+      fetchedAt: Date.now(),
+      payload: { success: false, configured: true, error: err.message, funnel: {} },
+    }
     return res.status(200).json({
       success: false,
       configured: true,

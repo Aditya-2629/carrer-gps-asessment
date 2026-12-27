@@ -183,8 +183,13 @@ export async function checkAndScheduleStaleBuckets() {
       schedulerStatus = 'idle'
       currentBucket = null
       console.log('[MarketAutoScheduler] All market buckets are enriched (>= 100 JDs) and up to date. Zero jobs needed.')
-      // Run self-learning rollup when quiet
-      await runSelfLearningRollup().catch(() => {})
+      // Self-learning rollup throttled to 6h (27 Dec load audit: quiet
+      // system par har 3-min tick = 480 full FindingFeedback aggregations
+      // per day on 0.1 CPU, bina naye feedback ke bhi).
+      if (Date.now() - (globalThis.__lastLearningRollupAt || 0) > 6 * 60 * 60 * 1000) {
+        globalThis.__lastLearningRollupAt = Date.now()
+        await runSelfLearningRollup().catch(() => {})
+      }
       return
     }
 
