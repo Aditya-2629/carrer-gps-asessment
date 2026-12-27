@@ -14,8 +14,7 @@ import {
 } from 'lucide-react'
 import useAppStore from '../../store/useAppStore'
 
-const FEEDBACK_ENDPOINT = 'https://vault.api.crafture.space/api/feedback'
-const FEEDBACK_API_KEY = '007_haiSecret'
+const FEEDBACK_ENDPOINT = `${(import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/$/, '')}/feedback/widget`
 const MAX_IMAGES = 4
 
 const TYPES = [
@@ -161,7 +160,6 @@ export default function FeedbackWidget({ appName = 'Career GPS', version = '1.0.
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-api-key': FEEDBACK_API_KEY,
         },
         body: JSON.stringify(payload),
       })
@@ -187,17 +185,17 @@ export default function FeedbackWidget({ appName = 'Career GPS', version = '1.0.
 
   return (
     <>
-      {/* Global Floating Trigger (compact icon-only on mobile, full pill on desktop) */}
+      {/* Global Floating Trigger */}
       <button
         type="button"
         onClick={() => setOpen(true)}
         aria-label="Send feedback or report a bug"
-        className="fixed bottom-3.5 right-3 sm:bottom-5 sm:right-5 z-[9990] inline-flex items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--surface-card)]/95 p-2.5 sm:px-3.5 sm:py-2.5 text-xs font-semibold text-[var(--text-primary)] shadow-lg backdrop-blur-md transition-all hover:-translate-y-0.5 hover:border-[var(--primary)] hover:shadow-xl active:scale-95 cursor-pointer"
+        data-floating="feedback" className="fixed bottom-4 left-3 right-auto sm:left-auto sm:bottom-5 sm:right-5 z-[9990] inline-flex items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--surface-card)]/95 px-3 py-2 sm:px-3.5 sm:py-2.5 text-xs font-semibold text-[var(--text-primary)] shadow-lg backdrop-blur-md transition-all hover:-translate-y-0.5 hover:border-[var(--primary)] hover:shadow-xl active:scale-95 cursor-pointer"
       >
         <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--primary-light)] text-[var(--primary)]">
           <MessageSquarePlus className="h-3.5 w-3.5" />
         </span>
-        <span className="hidden sm:inline">Feedback</span>
+        <span>Feedback</span>
       </button>
 
       {/* Feedback Modal */}
@@ -291,7 +289,7 @@ export default function FeedbackWidget({ appName = 'Career GPS', version = '1.0.
                       value={message}
                       onChange={(e) => setMessage(e.target.value)}
                       placeholder={activeType.placeholder}
-                      className="w-full resize-none rounded-xl border border-[var(--border-default)] bg-[var(--surface-base)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-subtle)] focus:border-[var(--primary)] focus:outline-none focus:ring-2 focus:ring-[var(--primary-ring)]"
+                      className="w-full resize-none rounded-xl border border-[var(--border-default)] bg-[var(--surface-base)] px-3 py-2 sm:px-3.5 sm:py-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-subtle)] focus:border-[var(--primary)] focus:outline-none focus:ring-2 focus:ring-[var(--primary-ring)]"
                     />
                   </div>
 

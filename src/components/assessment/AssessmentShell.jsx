@@ -1,20 +1,18 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo, lazy, Suspense } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Sun, Moon } from '@phosphor-icons/react'
 import useAppStore, { PHASES } from '../../store/useAppStore'
 import { STEPS, CHAPTERS } from '../../lib/assessmentSteps'
+import { detectConflictFollowUp } from '../../lib/followUpQuestion27Dec'
 import StepRenderer from './StepRenderer'
+// Bundle (25 Dec, round 2): copilot companion (gsap + mascot poses) is an
+// overlay guide, not first paint — load it after the assessment shell.
+const CraftureLivingCopilot = lazy(() => import('../report/CraftureLivingCopilot'))
 import brandLogo from '../../assets/images/crafture-logo.jpg'
 import { api } from '../../lib/api'
-import {
-  normalizeLinkedInUrl,
-  isLinkedinProfileMatchingUrl,
-  writeCachedLinkedinScrape,
-  clearCachedLinkedinScrape,
-} from '../../lib/linkedinUrlUtils'
 import { trackAnalytics } from '../../lib/analytics'
 import { AnimatedContent } from '../motion'
-import DraggableMascot from '../common/DraggableMascot'
+import MascotReaction from '../common/MascotReaction'
 
 const slideVariants = {
   enter: (dir) => ({
@@ -35,8 +33,15 @@ const slideVariants = {
 
 export default function AssessmentShell() {
   const { currentStep, direction, setCurrentStep, setPhase, formData, theme, toggleTheme } = useAppStore()
-  const step = STEPS[currentStep]
-  const totalSteps = STEPS.length
+  // Point 11: takraav ho to 1 skip-able follow-up aakhir mein judta hai;
+  // takraav na ho to purana flow bilkul waisa hi (candidate bhaagne ka
+  // risk sirf tab, jab jawab khud takra rahe hon).
+  const steps = useMemo(() => {
+    const followUp = detectConflictFollowUp(formData || {})
+    return followUp ? [...STEPS, followUp] : STEPS
+  }, [formData])
+  const step = steps[Math.min(currentStep, steps.length - 1)]
+  const totalSteps = steps.length
   const progress = Math.round(((currentStep + 1) / totalSteps) * 100)
   const activeChapter = CHAPTERS.find((c) => step.id >= c.range[0] && step.id <= c.range[1]) || CHAPTERS[0]
 
@@ -63,36 +68,24 @@ export default function AssessmentShell() {
   const goNext = () => {
     // Scrape LinkedIn profile via Apify (0 LLM calls) when user advances from LinkedIn question
     if (step.name === 'linkedin') {
-      const rawLinkedinUrl = useAppStore.getState().formData?.linkedin || formData?.linkedin || ''
-      const linkedinUrl = normalizeLinkedInUrl(rawLinkedinUrl)
-      if (!linkedinUrl) {
-        useAppStore.getState().setFormData('linkedinData', null)
-        clearCachedLinkedinScrape()
-      } else if (typeof window !== 'undefined') {
-        const activeUrl = normalizeLinkedInUrl(window.__linkedinScrapeUrl || window.__linkedinScrapeInProgress || '')
-        if (activeUrl !== linkedinUrl || !window.__linkedinScrapePromise) {
-          clearCachedLinkedinScrape()
-          window.__linkedinScrapeUrl = linkedinUrl
+      const linkedinUrl = useAppStore.getState().formData?.linkedin || formData?.linkedin
+      if (linkedinUrl && typeof window !== 'undefined') {
+        if (window.__linkedinScrapeInProgress !== linkedinUrl && !window.__linkedinScrapePromise) {
           window.__linkedinScrapeInProgress = linkedinUrl
           window.__linkedinScrapePromise = api
             .scrapeLinkedInProfile(linkedinUrl)
             .then((res) => {
-              if (window.__linkedinScrapeUrl === linkedinUrl) {
-                window.__linkedinScrapeInProgress = null
-              }
-              if (res?.profile && isLinkedinProfileMatchingUrl(res.profile, linkedinUrl)) {
+              window.__linkedinScrapeInProgress = null
+              if (res?.profile) {
                 useAppStore.getState().setFormData('linkedinData', res.profile)
-                writeCachedLinkedinScrape(linkedinUrl, res.profile)
-                return res.profile
+                try {
+                  sessionStorage.setItem('craftureLinkedinScrape', JSON.stringify(res.profile))
+                } catch (_e) {}
               }
-              useAppStore.getState().setFormData('linkedinData', null)
-              clearCachedLinkedinScrape()
-              return null
+              return res?.profile || null
             })
             .catch(() => {
-              if (window.__linkedinScrapeUrl === linkedinUrl) {
-                window.__linkedinScrapeInProgress = null
-              }
+              window.__linkedinScrapeInProgress = null
               return null
             })
         }
@@ -130,6 +123,12 @@ export default function AssessmentShell() {
             </span>
           </div>
 
+          <MascotReaction
+            mood={progress >= 85 ? 'roadmap' : progress >= 50 ? 'chart' : 'thinking'}
+            size={52}
+            label="Crafture mascot thinking with you"
+            className="hidden sm:inline-block shrink-0"
+          />
           {/* Actions & Theme */}
           <div className="flex items-center gap-2">
             {/* Theme Switcher Button */}
@@ -227,7 +226,7 @@ export default function AssessmentShell() {
       {/* Step content */}
       <main
         id="main-content"
-        className="flex-1 flex flex-col items-center justify-center px-3 sm:px-4 pt-6 pb-24 sm:py-10 sm:pb-12 overflow-x-clip"
+        className="flex-1 flex flex-col items-center justify-center px-3 sm:px-4 pt-6 pb-32 sm:py-10 overflow-x-clip"
       >
         <div className="w-full max-w-xl relative">
           <AnimatePresence mode="wait" custom={direction}>
@@ -253,22 +252,8 @@ export default function AssessmentShell() {
         </div>
       </main>
 
-      {/* Single Draggable Animated Mascot in Bottom-Right Corner above Feedback */}
-      <DraggableMascot
-        pose={
-          currentStep === 0
-            ? 'wave'
-            : currentStep === totalSteps - 1
-            ? 'thumbsup'
-            : step?.type === 'file' || step?.name === 'resume' || /linkedin/i.test(step?.name || '')
-            ? 'laptop'
-            : ['funnel-grid', 'quantitative', 'number-na', 'preset-number'].includes(step?.type) ||
-              /apps|funnel|interviews|offers/i.test(step?.name || '')
-            ? 'chart'
-            : 'thinking'
-        }
-        size={140}
-      />
+      {/* 3D Living Copilot Companion (Assessment Guidance Mode) */}
+      <Suspense fallback={null}><CraftureLivingCopilot context="assessment" currentStep={currentStep} step={step} /></Suspense>
     </div>
   )
 }

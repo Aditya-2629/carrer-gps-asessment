@@ -10,6 +10,11 @@ services:
     rootDir: backend
     buildCommand: npm install
     startCommand: npm start
+    # Asal health (database/queue/llm): database down par /health 503
+    # deta hai taaki Render instance ko unhealthy samjhe. Agar staging
+    # par DB dikkat ke time restart-loop dikhe to ise /health/live
+    # (sirf process zinda) kar dena — detail FIX-ROUND.md mein hai.
+    healthCheckPath: /health
     plan: free # change to "starter" ($7/mo) to avoid cold starts
     autoDeploy: true # redeploy automatically on every git push
 

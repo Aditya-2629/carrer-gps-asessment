@@ -50,7 +50,8 @@ export function GlobalToast() {
     <div
       role="alert"
       aria-live="assertive"
-      className="fixed bottom-6 right-6 z-[9999] max-w-md flex items-center gap-3 rounded-xl px-4 py-3 shadow-2xl backdrop-blur-md border transition-all animate-in fade-in slide-in-from-bottom-4 duration-200"
+      data-toast="global"
+      className="fixed top-3 left-3 right-3 sm:top-6 sm:left-auto sm:right-6 sm:max-w-md z-[9999] flex items-center gap-3 rounded-xl px-4 py-3 shadow-2xl backdrop-blur-md border transition-all animate-in fade-in slide-in-from-top-4 duration-200"
       style={{
         backgroundColor: 'rgba(15, 23, 42, 0.96)',
         color: '#F8FAFC',
@@ -87,7 +88,8 @@ export default function Toast({ message, onClose, type = 'success' }) {
     <div
       role="alert"
       aria-live="assertive"
-      className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 rounded-xl bg-gray-900 text-white px-4 py-3 shadow-2xl border border-gray-700/60 transition-all animate-in fade-in slide-in-from-bottom-3 duration-200"
+      data-toast="local"
+      className="fixed top-20 left-3 right-3 sm:top-24 sm:left-auto sm:right-6 sm:max-w-md z-[9998] flex items-center gap-2.5 rounded-xl bg-gray-900 text-white px-4 py-3 shadow-2xl border border-gray-700/60 transition-all animate-in fade-in slide-in-from-top-3 duration-200"
     >
       <IconComponent className={`h-4 w-4 shrink-0 ${config.iconColor}`} />
       <span className="text-xs font-semibold tracking-wide">{message}</span>

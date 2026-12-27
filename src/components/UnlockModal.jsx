@@ -8,14 +8,12 @@ import {
   CheckCircle,
   ArrowRight,
   ShieldCheck,
-  Ticket,
-  SpinnerGap,
 } from '@phosphor-icons/react'
-import { api } from '../lib/api'
 import { trackEvent } from '../lib/posthog'
+import { api } from '../lib/api'
 import { SpotlightCard, MagnetButton, ShimmerButton, ShinyText } from './motion'
 
-const DEFAULT_HEADLINE = '50% Preview — Unlock Your Complete Career GPS Report & Updated ATS Resume'
+const DEFAULT_HEADLINE = 'See your full report'
 const DEFAULT_SUBTEXT =
   'Book your free 15-min strategy call or message us on WhatsApp to unlock all bullet rewrites, missing keywords, LinkedIn positioning & your updated ATS resume.'
 
@@ -28,60 +26,28 @@ export default function UnlockModal({
   targetRole = 'your target role',
   healthScore = 72,
   onBookCall,
-  onUnlocked,
+  onCouponUnlocked,
 }) {
   const dialogRef = useRef(null)
-  const reduceMotion = useReducedMotion()
-  const [showCodeForm, setShowCodeForm] = useState(false)
-  const [accessCode, setAccessCode] = useState('')
-  const [isRedeeming, setIsRedeeming] = useState(false)
-  const [codeError, setCodeError] = useState('')
-
-  useEffect(() => {
-    if (!isOpen) return
-    setCodeError('')
+  const [couponCode, setCouponCode] = useState('')
+  const [couponState, setCouponState] = useState({ busy: false, error: '', done: false })
+  // Coupon fail = sirf inline error; call/WhatsApp wala purana rasta
+  // (fallback) hamesha dikhta rehta hai, kuch lock/break nahi hota.
+  const applyCoupon = async () => {
+    const code = couponCode.trim()
+    if (!code || couponState.busy) return
+    setCouponState({ busy: true, error: '', done: false })
     try {
-      const pending = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('pendingAccessCode') : null
-      if (pending) {
-        const clean = String(pending).trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6)
-        if (clean) {
-          setAccessCode(clean)
-          setShowCodeForm(true)
-        }
-      }
-    } catch (_e) {}
-  }, [isOpen])
-
-  const handleApplyCode = async (e) => {
-    e?.preventDefault()
-    const clean = String(accessCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
-    if (clean.length !== 6) {
-      setCodeError('Please enter a valid 6-character access code.')
-      return
-    }
-    setIsRedeeming(true)
-    setCodeError('')
-    try {
-      const res = await api.redeemAccessCode({ code: clean })
-      if (!res?.success || !res?.reportUnlocked) {
-        throw new Error(res?.message || 'Unable to apply access code.')
-      }
-      try {
-        sessionStorage.removeItem('pendingAccessCode')
-      } catch (_e) {}
-      trackEvent('access_code_redeemed', { source: 'unlock_modal', targetRole })
-      setAccessCode('')
-      setShowCodeForm(false)
-      if (typeof onUnlocked === 'function') {
-        onUnlocked(res.report || null, res.accessGrant || null)
-      }
+      const data = await api.redeemAccessCode(code)
+      setCouponState({ busy: false, error: '', done: true })
+      trackEvent('coupon_redeemed', { source: 'unlock_modal' })
+      if (typeof onCouponUnlocked === 'function') onCouponUnlocked(data)
       dialogRef.current?.close()
     } catch (err) {
-      setCodeError(err?.message || 'Invalid access code.')
-    } finally {
-      setIsRedeeming(false)
+      setCouponState({ busy: false, error: err.message || 'Coupon code apply nahi hua.', done: false })
     }
   }
+  const reduceMotion = useReducedMotion()
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -139,7 +105,7 @@ export default function UnlockModal({
     'https://superprofile.bio/bookings/crafture?sessionId=678f9349e36a40199ee74cbe'
   const ctaHeadline = teaserSettings?.ctaHeadline || DEFAULT_HEADLINE
   const ctaSubtext = teaserSettings?.ctaSubtext || DEFAULT_SUBTEXT
-  const ctaButtonLabel = teaserSettings?.ctaButtonLabel || 'Book Free 1:1 Strategy Call'
+  const ctaButtonLabel = teaserSettings?.ctaButtonLabel || 'Book my free 15-minute call'
 
   const cleanWa = String(
     teaserSettings?.whatsappNumber || teaserSettings?.whatsappCtaNumber || ''
@@ -179,7 +145,7 @@ export default function UnlockModal({
           {/* Top Bar: Preview Badge + X Close */}
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-[#102419] border border-emerald-500/30">
-              <ShinyText>50% Preview • Unlock Complete Report</ShinyText>
+              <ShinyText>See your full report</ShinyText>
             </span>
 
             <button
@@ -260,68 +226,36 @@ export default function UnlockModal({
             </MagnetButton>
           </div>
 
-          {/* Secondary Access Code Toggle (subtle, keeps Call Booking as primary CTA) */}
-          <div className="pt-1 border-t border-[var(--border-default)]">
-            {!showCodeForm ? (
-              <div className="flex justify-center pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowCodeForm(true)
-                    setCodeError('')
-                  }}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] underline underline-offset-2 transition-colors cursor-pointer"
-                >
-                  <Ticket size={14} weight="duotone" />
-                  <span>Have an access code?</span>
-                </button>
-              </div>
-            ) : (
-              <form onSubmit={handleApplyCode} className="space-y-2 pt-1.5">
-                <label
-                  htmlFor="access-code-input"
-                  className="block text-[11px] font-semibold text-[var(--text-secondary)]"
-                >
-                  Enter your 6-character access code
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    id="access-code-input"
-                    type="text"
-                    inputMode="text"
-                    autoComplete="off"
-                    maxLength={6}
-                    value={accessCode}
-                    onChange={(e) => {
-                      const next = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6)
-                      setAccessCode(next)
-                      if (codeError) setCodeError('')
-                    }}
-                    placeholder="e.g. AB2CD3"
-                    disabled={isRedeeming}
-                    className="flex-1 min-h-[40px] px-3 rounded-lg bg-[var(--surface-sunken)] border border-[var(--border-default)] focus:border-emerald-500 focus:outline-none text-sm font-mono font-semibold tracking-widest uppercase text-[var(--text-primary)] placeholder:tracking-normal placeholder:font-normal placeholder:text-[var(--text-muted)]"
-                  />
-                  <button
-                    type="submit"
-                    disabled={isRedeeming || accessCode.length !== 6}
-                    className="min-h-[40px] px-4 rounded-lg bg-[var(--text-primary)] hover:opacity-90 disabled:opacity-50 text-[var(--surface-base)] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-opacity cursor-pointer disabled:cursor-not-allowed shrink-0"
-                  >
-                    {isRedeeming ? (
-                      <>
-                        <SpinnerGap size={14} className="animate-spin" />
-                        <span>Applying…</span>
-                      </>
-                    ) : (
-                      <span>Apply</span>
-                    )}
-                  </button>
-                </div>
-                {codeError && (
-                  <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
-                    {codeError}
-                  </p>
-                )}
-              </form>
+          {/* Coupon code (admin se mila ho to) — daalte hi auto unlock */}
+          <div className="rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] p-3.5 space-y-2">
+            <label htmlFor="coupon-code" className="text-xs font-bold text-[var(--text-primary)]">
+              Coupon code hai? Yahan daalo, report turant unlock ho jayegi
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="coupon-code"
+                value={couponCode}
+                onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                onKeyDown={(e) => { if (e.key === 'Enter') applyCoupon() }}
+                placeholder="ABC123"
+                maxLength={12}
+                autoComplete="off"
+                className="min-w-0 flex-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-raised)] px-3 py-2 text-sm font-mono tracking-widest text-[var(--text-primary)]"
+              />
+              <button
+                type="button"
+                onClick={applyCoupon}
+                disabled={couponState.busy || !couponCode.trim()}
+                className="shrink-0 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold px-4 py-2 cursor-pointer"
+              >
+                {couponState.busy ? 'Checking…' : 'Apply'}
+              </button>
+            </div>
+            {couponState.error && (
+              <p role="alert" className="text-xs text-red-600 dark:text-red-400">{couponState.error}</p>
+            )}
+            {couponState.done && (
+              <p className="text-xs text-emerald-600 dark:text-emerald-400">Coupon lag gaya — full report unlock ho gayi.</p>
             )}
           </div>
 

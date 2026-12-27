@@ -20,14 +20,8 @@ import FrustrationCustomInput from '../ui/FrustrationCustomInput'
 import VisaLocationInput from '../ui/VisaLocationInput'
 import OutreachReferralInput from '../ui/OutreachReferralInput'
 import { STEPS } from '../../lib/assessmentSteps'
-import {
-  normalizeLinkedInUrl,
-  getLinkedinSlug,
-  isLinkedinProfileMatchingUrl,
-  writeCachedLinkedinScrape,
-  clearCachedLinkedinScrape,
-} from '../../lib/linkedinUrlUtils'
-import { parseRangeOrNumber } from '../../../backend/agents/assessment/assessmentAgent'
+import { normalizeLinkedInUrl } from '../../lib/linkedinUrlUtils'
+import { validateVisaStep, validateFunnelStep, validateOutreachStep, checkLinkedIn, parseRangeOrNumber } from '../../lib/formValidation'
 
 export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) {
   const { formData, setFormData, resumeAnalysis } = useAppStore()
@@ -53,44 +47,39 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
       setFormData(step.name, value)
       setError('')
 
-      // Immediately clear stale LinkedIn scrape cache whenever URL is cleared or changed
-      if (step.name === 'linkedin') {
-        const nextSlug = getLinkedinSlug(typeof value === 'string' ? value : '')
-        const cachedSlug = getLinkedinSlug(formData.linkedinData?.url || formData.linkedinData?.profileUrl || formData.linkedinData?.linkedinUrl || '')
-        if (!nextSlug || (cachedSlug && nextSlug !== cachedSlug)) {
-          setFormData('linkedinData', null)
-          clearCachedLinkedinScrape()
-        }
-      }
-
       // Synchronize backward-compatible keys
       if (step.name === 'funnel90d' && typeof value === 'object' && value !== null) {
-        const screens = value.recruiterScreens ?? value.screens ?? 0
-        const finals = value.finalRounds ?? value.finals ?? 0
+        // Null stays null: untouched stage is "not answered", never 0/1000/'No Offer Yet'.
+        const screens = value.recruiterScreens ?? value.screens ?? null
+        const finals = value.finalRounds ?? value.finals ?? null
         setFormData('interviews', screens)
         setFormData('humanScreen', screens)
         setFormData('recruiterScreens', screens)
-        setFormData('assessments', value.assessments ?? 0)
-        setFormData('aiInterviews', value.aiInterviews ?? 0)
-        setFormData('technicalRounds', value.technicalRounds ?? 0)
+        setFormData('assessments', value.assessments ?? null)
+        setFormData('aiInterviews', value.aiInterviews ?? null)
+        setFormData('technicalRounds', value.technicalRounds ?? null)
         setFormData('finalRounds', finals)
-        setFormData('offers', value.offers ?? 0)
-        setFormData('joiningStatus', value.joiningStatus || 'No Offer Yet')
-        const defaultApps90 = value.applications90d ?? formData.applications90d ?? (formData.apps30d ? parseRangeOrNumber(formData.apps30d, 0) * 3 : 1000)
-        setFormData('applications90d', defaultApps90)
+        setFormData('offers', value.offers ?? null)
+        setFormData('joiningStatus', value.joiningStatus || null)
+        setFormData('applications90d', value.applications90d ?? null)
+        setFormData('applications90dBand', value.applications90dBand ?? null)
+        setFormData('applications90dIsEstimate', Boolean(value.applications90dIsEstimate))
       } else if (step.name === 'apps30d') {
         const rawNum = parseRangeOrNumber(value, 0)
         const weekly = Math.round(rawNum / 4.33)
         setFormData('appsWeek', weekly)
       } else if (step.name === 'visa' && typeof value === 'object' && value !== null) {
-        if (value.visa) setFormData('visa', value.visa)
-        if (value.location) setFormData('location', value.location)
+        setFormData('visa', value.visa ?? null)
+        setFormData('location', value.location ?? null)
+        setFormData('sponsor', value.sponsor ?? null)
+        setFormData('jobType', value.jobType ?? null)
       } else if (step.name === 'outreach' && typeof value === 'object' && value !== null) {
-        if (value.outreach) setFormData('outreach', value.outreach)
-        if (value.referralsMonth) setFormData('referralsMonth', value.referralsMonth)
+        setFormData('outreach', value.outreach ?? null)
+        setFormData('referralsMonth', value.referralsMonth ?? null)
       } else if (step.name === 'searchMethods') {
-        let style = 'Speed-Clicker ⚡ — 80%+ LinkedIn \'Easy Apply\' & one-click blasts'
-        if (Array.isArray(value)) {
+        let style = null
+        if (Array.isArray(value) && value.length > 0) {
+          style = 'Speed-Clicker ⚡ — 80%+ LinkedIn \'Easy Apply\' & one-click blasts'
           if (value.some((v) => v.includes('Referrals'))) {
             style = 'Referral Hunter 🤝 — DMing hiring managers, engineers & alumni before applying'
           } else if (value.some((v) => v.includes('Direct Recruiter'))) {
@@ -102,8 +91,12 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
         setFormData('searchStyle', style)
       } else if (step.name === 'frustration' || step.type === 'frustration-custom') {
         const selectedOpt = typeof value === 'object' && value !== null ? value.selected : value
-        setFormData('biggestProblem', selectedOpt || '')
-        setFormData('biggestChallenge', selectedOpt || '')
+        const note = typeof value === 'object' && value !== null ? (value.note || '') : ''
+        // 'Other' akela jawab nahi hai — candidate ke apne shabd hi
+        // biggestProblem hain, warna report mein sirf "Other" jata tha.
+        const stated = selectedOpt === 'Other' ? note : (note ? `${selectedOpt} — ${note}` : selectedOpt)
+        setFormData('biggestProblem', stated || '')
+        setFormData('biggestChallenge', stated || '')
       }
 
       if (step.reaction?.[value]) {
@@ -158,14 +151,20 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
     }
 
     if (step.type === 'funnel-grid') {
+      const r = validateFunnelStep(val || {})
+      if (!r.ok) { triggerError(r.error); return false }
       return true
     }
 
     if (step.type === 'visa-location') {
+      const r = validateVisaStep(val || {})
+      if (!r.ok) { triggerError(r.error); return false }
       return true
     }
 
     if (step.type === 'outreach-referral') {
+      const r = validateOutreachStep(val || {})
+      if (!r.ok) { triggerError(r.error); return false }
       return true
     }
 
@@ -180,15 +179,20 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
 
     if (step.type === 'frustration-custom') {
       const selected = typeof val === 'object' && val !== null ? val.selected : val
-      if (!selected || !String(selected).trim()) {
-        triggerError('Please select what you believe is your biggest problem.')
+      const note = typeof val === 'object' && val !== null ? (val.note || '') : ''
+      if (!selected || !String(selected).trim() || (selected === 'Other' && !String(note).trim())) {
+        triggerError('Please pick your biggest problem. If you picked Something else, please write your problem in the box.')
         return false
       }
       return true
     }
 
     if (val === undefined || val === null || val === '') {
-      triggerError('This field is required.')
+      triggerError('Please pick one answer. A rough guess is fine.')
+      return false
+    }
+    if (val === 'Other') {
+      triggerError('Please write your answer in the box, or pick another answer.')
       return false
     }
 
@@ -213,7 +217,7 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
     }
 
     if (Array.isArray(val) && val.length === 0) {
-      triggerError('Please select at least one option.')
+      triggerError('Please pick at least one answer.')
       return false
     }
 
@@ -244,7 +248,7 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
             } catch {}
           }
         }
-        triggerError('Please enter a valid LinkedIn URL (e.g. linkedin.com/in/username).')
+        triggerError(checkLinkedIn(String(val)).error || 'Please paste a link like linkedin.com/in/your-name. Or leave it blank and tap Skip.')
         return false
       }
     }
@@ -259,43 +263,35 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
     }
     if (!validate()) return
 
-    // Step background scrape trigger: non-blocking LinkedIn scrape strictly scoped to normalized URL
-    if (step.name === 'linkedin') {
-      const url = normalizeLinkedInUrl(typeof formData.linkedin === 'string' ? formData.linkedin.trim() : '')
-      if (!url) {
+    // Step background scrape trigger: non-blocking LinkedIn scrape
+    if (step.name === 'linkedin' && typeof formData.linkedin === 'string' && formData.linkedin.trim()) {
+      const url = normalizeLinkedInUrl(formData.linkedin.trim()) || formData.linkedin.trim()
+      const currentSlug = url.toLowerCase().match(/linkedin\.com\/in\/([^/?#]+)/)?.[1] || ''
+      const cachedUrl = formData.linkedinData?.url || formData.linkedinData?.profileUrl || ''
+      const cachedSlug = cachedUrl.toLowerCase().match(/linkedin\.com\/in\/([^/?#]+)/)?.[1] || ''
+      if (currentSlug && cachedSlug && currentSlug !== cachedSlug) {
         useAppStore.getState().setFormData('linkedinData', null)
-        clearCachedLinkedinScrape()
-      } else {
-        const currentSlug = getLinkedinSlug(url)
-        const cachedSlug = getLinkedinSlug(formData.linkedinData?.url || formData.linkedinData?.profileUrl || formData.linkedinData?.linkedinUrl || '')
-        if (!cachedSlug || currentSlug !== cachedSlug) {
-          useAppStore.getState().setFormData('linkedinData', null)
-          clearCachedLinkedinScrape()
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.removeItem('craftureLinkedinScrape')
         }
-        window.__linkedinScrapeUrl = url
-        window.__linkedinScrapeInProgress = url
-        window.__linkedinScrapePromise = api
-          .scrapeLinkedInProfile(url)
-          .then((res) => {
-            if (window.__linkedinScrapeUrl === url) {
-              window.__linkedinScrapeInProgress = null
-            }
-            if (res?.success && res?.profile && isLinkedinProfileMatchingUrl(res.profile, url)) {
-              useAppStore.getState().setFormData('linkedinData', res.profile)
-              writeCachedLinkedinScrape(url, res.profile)
-              return res.profile
-            }
-            useAppStore.getState().setFormData('linkedinData', null)
-            clearCachedLinkedinScrape()
-            return null
-          })
-          .catch(() => {
-            if (window.__linkedinScrapeUrl === url) {
-              window.__linkedinScrapeInProgress = null
-            }
-            return null
-          })
+        if (typeof window !== 'undefined') {
+          window.__linkedinScrapeInProgress = null
+          window.__linkedinScrapePromise = null
+        }
       }
+      window.__linkedinScrapePromise = api
+        .scrapeLinkedInProfile(url)
+        .then((res) => {
+          if (res?.success && res?.profile) {
+            useAppStore.getState().setFormData('linkedinData', res.profile)
+            try {
+              sessionStorage.setItem('craftureLinkedinScrape', JSON.stringify(res.profile))
+            } catch (_e) {}
+            return res.profile
+          }
+          return null
+        })
+        .catch(() => null)
     }
 
     onNext()
@@ -438,11 +434,11 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
               <div className="flex flex-wrap items-center gap-2 mt-3">
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium bg-emerald-50 dark:bg-[#102419] text-[#15803D] dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-500/30 shadow-2xs">
                   <CheckCircle size={13} weight="fill" className="text-[#15803D] dark:text-emerald-400 shrink-0" />
-                  <span>Checked on 100+ LinkedIn Parameters</span>
+                  <span>We check 40+ things on your LinkedIn</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium bg-emerald-50 dark:bg-[#102419] text-[#15803D] dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-500/30 shadow-2xs">
                   <CheckCircle size={13} weight="fill" className="text-[#15803D] dark:text-emerald-400 shrink-0" />
-                  <span>Recruiter Search &amp; Resume Sync Check</span>
+                  <span>We check if your resume and LinkedIn say the same thing</span>
                 </span>
               </div>
             )}
@@ -502,6 +498,17 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
           </button>
         )}
 
+        {step.required === false && (!isLast || step.skippable) && (
+          <button
+            type="button"
+            onClick={onNext}
+            className="btn-ghost min-h-[44px] active:scale-[0.98] transition-transform select-none"
+            aria-label="Skip this question"
+          >
+            Skip
+          </button>
+        )}
+
         <button
           type="button"
           onClick={handleNext}
@@ -515,11 +522,11 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
           {isAnalyzingResume ? (
             <span className="flex items-center justify-center gap-2">
               <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-              <span>Scanning Resume...</span>
+              <span>Reading your resume...</span>
             </span>
           ) : isLast ? (
             <>
-              <span>Submit Assessment</span>
+              <span>See my report</span>
               <RocketLaunch size={16} weight="bold" />
             </>
           ) : (

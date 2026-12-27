@@ -2,14 +2,20 @@ import { useState, useEffect, lazy, Suspense } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import useAppStore, { PHASES } from './store/useAppStore'
 import GatePhase from './components/gate/GatePhase'
-import AssessmentShell from './components/assessment/AssessmentShell'
-import AnalysisLoader from './components/loading/AnalysisLoader'
 import { GlobalToast } from './components/common/Toast'
-import FeedbackWidget from './components/common/FeedbackWidget'
+// Bundle (25 Dec, round 2): floating feedback widget loads after first paint.
+const FeedbackWidget = lazy(() => import('./components/common/FeedbackWidget'))
 import { trackAnalytics } from './lib/analytics'
-import { resolveSharedReportId } from './lib/reportLink'
 
+// Bundle (25 Dec): landing first paint is GatePhase only. Assessment,
+// analysis loader (gsap/confetti mascot) and report load on phase entry.
+const AssessmentShell = lazy(() => import('./components/assessment/AssessmentShell'))
+const AnalysisLoader = lazy(() => import('./components/loading/AnalysisLoader'))
 const ReportDashboard = lazy(() => import('./components/report/ReportDashboard'))
+
+const PhaseFallback = (
+  <div className="min-h-screen flex items-center justify-center bg-[var(--surface-base)] text-[var(--text-secondary)] text-sm">Loading...</div>
+)
 
 const phaseVariants = {
   initial: { opacity: 0 },
@@ -29,21 +35,6 @@ export default function App() {
 
     window.addEventListener('popstate', handleLocationChange)
     return () => window.removeEventListener('popstate', handleLocationChange)
-  }, [])
-
-  // Capture optional ?code=XXXXXX access code into tab-isolated sessionStorage ONLY (never localStorage)
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof sessionStorage === 'undefined') return
-    try {
-      const params = new URLSearchParams(window.location.search)
-      const rawCode = params.get('code')
-      if (rawCode) {
-        const normalized = String(rawCode).trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6)
-        if (normalized) {
-          sessionStorage.setItem('pendingAccessCode', normalized)
-        }
-      }
-    } catch (_e) {}
   }, [])
 
   // Send initial landing visitor heartbeat & keepalive every 30s
@@ -67,9 +58,9 @@ export default function App() {
     return () => clearInterval(timer)
   }, [phase])
 
-  // Public Report Route (supports /report, /report/:id, legacy /report?userId=:id,
-  // /report-preview, /career-gps-report). Path ID wins; query ID must be strict 24-hex.
-  const sharedReportId = resolveSharedReportId(pathname, window.location.search)
+  // Public Report Route (supports /report, /report/:id, /report-preview, /career-gps-report)
+  const reportIdMatch = pathname.match(/^\/report\/([^/]+)\/?$/i)
+  const sharedReportId = reportIdMatch ? reportIdMatch[1] : null
   const isReportRoute =
     Boolean(sharedReportId) ||
     [
@@ -84,7 +75,7 @@ export default function App() {
     return (
       <>
         <GlobalToast />
-        <FeedbackWidget appName="Career GPS" version="1.0.0" />
+        <Suspense fallback={null}><FeedbackWidget appName="Career GPS" version="1.0.0" /></Suspense>
         <div className="min-h-screen bg-[var(--surface-base)] text-[var(--text-primary)] relative transition-colors duration-150">
           <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-[var(--surface-base)] text-[var(--text-secondary)] text-sm">Loading report...</div>}>
             <ReportDashboard sharedReportId={sharedReportId} />
@@ -100,9 +91,11 @@ export default function App() {
     return (
       <>
         <GlobalToast />
-        <FeedbackWidget appName="Career GPS" version="1.0.0" />
+        <Suspense fallback={null}><FeedbackWidget appName="Career GPS" version="1.0.0" /></Suspense>
         <div className="min-h-screen bg-[var(--surface-base)] text-[var(--text-primary)] relative transition-colors duration-150">
-          <AnalysisLoader />
+          <Suspense fallback={PhaseFallback}>
+            <AnalysisLoader />
+          </Suspense>
         </div>
       </>
     )
@@ -112,7 +105,7 @@ export default function App() {
   return (
     <>
       <GlobalToast />
-      <FeedbackWidget appName="Career GPS" version="1.0.0" />
+      <Suspense fallback={null}><FeedbackWidget appName="Career GPS" version="1.0.0" /></Suspense>
       <div className="min-h-screen bg-[var(--surface-base)] text-[var(--text-primary)] relative transition-colors duration-150">
         <div className="relative z-10">
           <AnimatePresence mode="wait">
@@ -123,12 +116,16 @@ export default function App() {
             )}
             {phase === PHASES.ASSESSMENT && (
               <motion.div key="assessment" {...phaseVariants}>
-                <AssessmentShell />
+                <Suspense fallback={PhaseFallback}>
+                  <AssessmentShell />
+                </Suspense>
               </motion.div>
             )}
             {phase === PHASES.LOADING && (
               <motion.div key="loading" {...phaseVariants}>
-                <AnalysisLoader />
+                <Suspense fallback={PhaseFallback}>
+                  <AnalysisLoader />
+                </Suspense>
               </motion.div>
             )}
             {phase === PHASES.REPORT && (
