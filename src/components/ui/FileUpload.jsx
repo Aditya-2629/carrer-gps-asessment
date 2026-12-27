@@ -292,18 +292,10 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
       const isAllowedExt =
         lowerName.endsWith('.pdf') ||
         lowerName.endsWith('.docx') ||
-        lowerName.endsWith('.doc') ||
-        lowerName.endsWith('.txt')
+        lowerName.endsWith('.doc')
 
-      const allowedMimes = [
-        'application/pdf',
-        'application/msword',
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        'text/plain',
-      ]
-
-      if (!isAllowedExt && !allowedMimes.includes(file.type)) {
-        const msg = 'Please upload a PDF or DOCX Word document.'
+      if (!isAllowedExt) {
+        const msg = 'Please upload your resume as a PDF, DOC, or DOCX file. Other file types are not allowed.'
         setFileError(msg)
         showToast(msg, 'error')
         return
@@ -437,7 +429,7 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
         <input
           id={`file-input-${step?.id || 'resume'}`}
           type="file"
-          accept=".pdf,.doc,.docx,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+          accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
           onChange={handleInput}
           disabled={isAnalyzing}
           className="sr-only"
@@ -566,7 +558,7 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
               </div>
               <div className="text-center">
                 <p className="font-medium text-sm text-[var(--text-primary)]">
-                  Drop your resume (PDF or DOCX), or{' '}
+                  Drop your resume (PDF, DOC or DOCX), or{' '}
                   <span style={{ color: 'var(--primary)' }} className="underline font-semibold">
                     browse
                   </span>

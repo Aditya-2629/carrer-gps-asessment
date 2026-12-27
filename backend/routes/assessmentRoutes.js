@@ -12,18 +12,10 @@ const upload = multer({
   storage: storage,
   limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit
   fileFilter: (req, file, cb) => {
-    const allowedMimeTypes = [
-      'application/pdf',
-      'application/msword',
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      'application/octet-stream',
-      'application/x-zip-compressed',
-      'text/plain',
-    ]
     const ext = (file.originalname || '').toLowerCase()
-    const isAllowedExt = ext.endsWith('.pdf') || ext.endsWith('.docx') || ext.endsWith('.doc') || ext.endsWith('.txt')
+    const isAllowedExt = ext.endsWith('.pdf') || ext.endsWith('.docx') || ext.endsWith('.doc')
 
-    if (allowedMimeTypes.includes(file.mimetype) || isAllowedExt) {
+    if (isAllowedExt) {
       cb(null, true)
     } else {
       cb(new Error('Only PDF, DOC, and DOCX files are allowed.'), false)

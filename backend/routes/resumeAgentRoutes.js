@@ -29,16 +29,11 @@ const upload = multer({
   storage,
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
-    const allowed = [
-      'application/pdf',
-      'application/msword',
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      'text/plain',
-    ]
-    if (allowed.includes(file.mimetype) || file.originalname.endsWith('.pdf') || file.originalname.endsWith('.docx')) {
+    const ext = (file.originalname || '').toLowerCase()
+    if (ext.endsWith('.pdf') || ext.endsWith('.docx') || ext.endsWith('.doc')) {
       cb(null, true)
     } else {
-      cb(new Error('Only PDF, DOCX, DOC, and TXT files are supported.'), false)
+      cb(new Error('Only PDF, DOC, and DOCX files are allowed.'), false)
     }
   },
 })
