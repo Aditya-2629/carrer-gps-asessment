@@ -7,6 +7,15 @@ import { getGlobalSettings } from '../models/AppSettings.js'
 import { reserveOtpSend, releaseOtpSend } from '../utils/otpRateLimit.js'
 import { normalizeEmail, isRenamableOtpStub } from '../utils/otpStub.js'
 
+
+// LOCAL TEST ONLY (Aditya 27 Dec 2026): email/OTP bypass for local
+// end-to-end harness. Hard-gated: requires LOCAL_OTP_BYPASS=1 AND
+// NODE_ENV !== 'production'. Production default is OFF and can never
+// enable it, even if the flag leaks into prod env.
+export const localOtpBypassEnabled = () =>
+  process.env.LOCAL_OTP_BYPASS === '1' && process.env.NODE_ENV !== 'production'
+export const LOCAL_TEST_OTP = '000000'
+
 function tooManyOtpRequests(res, retryAfterSeconds) {
   const seconds = Math.max(1, retryAfterSeconds || 60)
   return res.status(429).set('Retry-After', String(seconds)).json({
@@ -35,7 +44,7 @@ export const sendOtp = async (req, res) => {
   if (!reservation.allowed) return tooManyOtpRequests(res, reservation.retryAfterSeconds)
 
   try {
-    const otp = generateOTP()
+    const otp = localOtpBypassEnabled() ? LOCAL_TEST_OTP : generateOTP()
     const otpExpiresAt = new Date(Date.now() + 10 * 60 * 1000)
 
     let user = await User.findOne({ email: normalizedEmail })
@@ -79,7 +88,7 @@ export const sendOtp = async (req, res) => {
       })
     }
 
-    const mailResult = await sendOtpEmail(normalizedEmail, otp)
+    const mailResult = localOtpBypassEnabled() ? { ok: true, localBypass: true } : await sendOtpEmail(normalizedEmail, otp)
     if (!mailResult.ok) {
       releaseOtpSend({ email: normalizedEmail, ip: req.ip })
       console.error('[OTP] Email send failed:', mailResult.error)
@@ -133,7 +142,7 @@ export const resendOtp = async (req, res) => {
       await user.save()
     }
 
-    const mailResult = await sendOtpEmail(normalizedEmail, otp)
+    const mailResult = localOtpBypassEnabled() ? { ok: true, localBypass: true } : await sendOtpEmail(normalizedEmail, otp)
     if (!mailResult.ok) {
       releaseOtpSend({ email: normalizedEmail, ip: req.ip })
       console.error('[OTP] Email resend failed:', mailResult.error)
