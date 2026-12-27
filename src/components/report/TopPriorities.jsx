@@ -78,7 +78,7 @@ export default function TopPriorities({ missionBoardData, resumeAgent, reportDat
 
   // Add remaining resume issues or critical issues
   if (agentActions.length < 3 && Array.isArray(resumeAgent?.issues)) {
-    for (const iss of resumeAgent.issues) {
+    for (const iss of resumeAgent?.issues || []) {
       if (agentActions.length >= 3) break
       agentActions.push({
         num: String(agentActions.length + 1).padStart(2, '0'),
@@ -93,7 +93,7 @@ export default function TopPriorities({ missionBoardData, resumeAgent, reportDat
   }
 
   if (agentActions.length < 3 && Array.isArray(reportData?.critical_issues)) {
-    for (const iss of reportData.critical_issues) {
+    for (const iss of reportData?.critical_issues || []) {
       if (agentActions.length >= 3) break
       agentActions.push({
         num: String(agentActions.length + 1).padStart(2, '0'),

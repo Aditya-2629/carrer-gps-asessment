@@ -620,7 +620,15 @@ export function normalizeReportData(data) {
     mission_board: data.mission_board ?? null,
     resume_json: data.resume_json ?? null,
     linkedin_json: data.linkedin_json ?? null,
-    resume_agent: data.resume_agent ?? null,
+    resume_agent: data.resume_agent ?? data.resumeAgent ?? {
+      summaryOptimization: data.summaryOptimization ?? data.dashboard?.summaryOptimization ?? null,
+      bulletRewrites: data.allBulletRewrites ?? data.fullBulletRewrites ?? data.bulletRewrites ?? data.bullet_rewrites ?? [],
+      allBulletRewrites: data.allBulletRewrites ?? data.fullBulletRewrites ?? [],
+      dashboard: data.dashboard ?? null,
+      issues: data.critical_issues ?? [],
+      canonicalResume: data.resume_json ?? null,
+      categorizedSkills: data.categorizedSkills ?? null,
+    },
     linkedin_agent: data.linkedin_agent ?? null,
     judge: data.judge ?? null,
     dashboard: data.dashboard ?? null,
@@ -658,7 +666,7 @@ export function normalizeReportData(data) {
     longApplyPct: data.longApplyPct ?? data.funnel_diagnosis?.longApplyPct ?? null,
     easyApplyTrap: data.easyApplyTrap ?? data.funnel_diagnosis?.easyApplyTrap ?? null,
     writingQualityAudit: data.writingQualityAudit ?? data.dashboard?.writingQualityAudit ?? data.resume_agent?.writingQualityAudit ?? data.resume_agent?.dashboard?.writingQualityAudit ?? null,
-    bulletRewrites: Array.isArray(data.bulletRewrites) ? data.bulletRewrites : (Array.isArray(data.bullet_rewrites) ? data.bullet_rewrites : (data.resume_agent?.dashboard?.bulletAudit ?? data.resume_agent?.bulletRewrites ?? null)),
+    bulletRewrites: Array.isArray(data.allBulletRewrites) ? data.allBulletRewrites : (Array.isArray(data.fullBulletRewrites) ? data.fullBulletRewrites : (Array.isArray(data.bulletRewrites) ? data.bulletRewrites : (Array.isArray(data.bullet_rewrites) ? data.bullet_rewrites : (data.resume_agent?.dashboard?.bulletAudit ?? data.resume_agent?.allBulletRewrites ?? data.resume_agent?.bulletRewrites ?? null)))),
     summaryOptimization: data.summaryOptimization ?? data.resume_agent?.summaryOptimization ?? data.resume_agent?.dashboard?.summaryOptimization ?? null,
     humanRecruiterDiagnosis: Array.isArray(data.humanRecruiterDiagnosis)
       ? data.humanRecruiterDiagnosis

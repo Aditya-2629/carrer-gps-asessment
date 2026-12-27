@@ -96,8 +96,15 @@ export function ensureCompleteReport(report, canonicalResume = {}) {
   // Summary: rewritten khaali ho to original summary, report aadhi nahi.
   const originalSummary = typeof canonicalResume?.summary === 'string'
     ? canonicalResume.summary : (canonicalResume?.summary?.text || '')
-  const ra = report.resume_agent || (report.resume_agent = {})
-  if (!ra.summaryOptimization) ra.summaryOptimization = {}
+  const ra = (report.resume_agent && typeof report.resume_agent === 'object')
+    ? report.resume_agent : (report.resume_agent = {})
+  // summaryOptimization kabhi null/non-object nahi (27 Dec live crash:
+  // frontend resume section null par gira). Hamesha object, summary
+  // original se bhari hui.
+  if (!ra.summaryOptimization || typeof ra.summaryOptimization !== 'object') {
+    ra.summaryOptimization = (report.summaryOptimization && typeof report.summaryOptimization === 'object')
+      ? { ...report.summaryOptimization } : {}
+  }
   if (!String(ra.summaryOptimization.rewrittenSummary || '').trim() && originalSummary) {
     ra.summaryOptimization.rewrittenSummary = originalSummary
     ra.summaryOptimization.summarySource = 'original_fallback'
@@ -144,6 +151,10 @@ export function ensureCompleteReport(report, canonicalResume = {}) {
     ra.bulletRewrites = report.showcaseBulletRewrites
     ra.bullet_rewrites = report.showcaseBulletRewrites
   }
+  // Top-level mirror: poll/teaser payload mein resume_agent slim ho to
+  // bhi frontend ko summary + full pointers milen.
+  report.summaryOptimization = ra.summaryOptimization
+  if (!report.categorizedSkills && ra.categorizedSkills) report.categorizedSkills = ra.categorizedSkills
   report.completeness = {
     pointersTotal: originals.length,
     pointersPresent: present,

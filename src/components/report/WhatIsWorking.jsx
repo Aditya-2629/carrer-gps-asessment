@@ -47,7 +47,7 @@ export default function WhatIsWorking({ resumeJsonData, resumeAgent, reportData 
 
   // Fallback 1: Derive from passing ATS checklist items from Resume Agent
   if (strengthsList.length === 0 && Array.isArray(resumeAgent?.dashboard?.checks)) {
-    const passedChecks = resumeAgent.dashboard.checks.filter((c) => c.status === 'pass')
+    const passedChecks = (resumeAgent?.dashboard?.checks || []).filter((c) => c.status === 'pass')
     for (const c of passedChecks) {
       strengthsList.push({
         id: `check_${c.id}`,

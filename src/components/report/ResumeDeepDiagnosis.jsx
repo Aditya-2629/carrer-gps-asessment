@@ -115,7 +115,7 @@ function SectionHeader({ icon, title, accent }) {
   )
 }
 
-export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propReportData, isTeaserLocked = false, teaserLockProps = {} }) {
+export default function ResumeDeepDiagnosis({ resumeAgent: propResumeAgent, reportData: propReportData, isTeaserLocked = false, teaserLockProps = {} }) {
   const [toastMsg, setToastMsg] = useState('')
   const [isDownloadingDocx, setIsDownloadingDocx] = useState(false)
   const [copiedSummary, setCopiedSummary] = useState(false)
@@ -126,11 +126,26 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
   const storeReportData = useAppStore((s) => s.reportData)
   const reportData = propReportData || storeReportData || {}
 
+  // Null-safe (27 Dec live crash): resume_agent null/degraded ho to bhi
+  // resume section render ho — pointers/summary/skills top-level report
+  // fields aur canonical resume se bharo, crash kabhi nahi.
+  const resumeAgent = propResumeAgent || reportData?.resume_agent || reportData?.resumeAgent || {
+    summaryOptimization: reportData?.summaryOptimization || reportData?.dashboard?.summaryOptimization || null,
+    bulletRewrites: reportData?.allBulletRewrites || reportData?.fullBulletRewrites || reportData?.bulletRewrites || reportData?.bullet_rewrites || [],
+    allBulletRewrites: reportData?.allBulletRewrites || reportData?.fullBulletRewrites || [],
+    dashboard: reportData?.dashboard || null,
+    issues: reportData?.critical_issues || [],
+    canonicalResume: reportData?.resume_json || reportData?.resumeJson || null,
+    candidateSnapshot: reportData?.candidateSnapshot || {},
+    categorizedSkills: reportData?.categorizedSkills || null,
+    keywordAlignment: reportData?.keywordAlignment || null,
+  }
+
   const dashboard = resumeAgent?.dashboard || {}
   const issues = (resumeAgent?.issues || []).filter(Boolean)
   const priorityActions = (resumeAgent?.priorityActions || []).filter(Boolean)
   const strengths = (resumeAgent?.strengths || []).filter(Boolean)
-  const snapshot = resumeAgent?.candidateSnapshot || {}
+  const snapshot = resumeAgent?.candidateSnapshot || reportData?.candidateSnapshot || {}
   const firstName = (snapshot.name || '').split(' ')[0]
   const variant = theme === 'dark' ? 'dark' : 'light'
 
@@ -156,11 +171,25 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
     return unique.length > 0 ? unique : ['BigQuery', 'Looker', 'Databricks', 'Airflow', 'dbt', 'Snowflake', 'Docker']
   }, [dashboard?.keywordAlignment?.skillsOnlyUnverified, resumeAgent?.keywordAlignment?.skillsOnlyUnverified, interviewLedger])
 
-  const rawSummaryOpt = resumeAgent.summaryOptimization || null
-  const summaryOptimization = rawSummaryOpt
+  const canonicalSummary =
+    resumeAgent?.canonicalResume?.summary?.text ||
+    resumeAgent?.canonicalResume?.summary ||
+    reportData?.resume_json?.summary?.text ||
+    reportData?.resume_json?.summary ||
+    ''
+  const rawSummaryOpt =
+    resumeAgent?.summaryOptimization ||
+    resumeAgent?.dashboard?.summaryOptimization ||
+    reportData?.summaryOptimization ||
+    reportData?.dashboard?.summaryOptimization ||
+    (canonicalSummary
+      ? { status: 'needs_rewrite', currentSummary: canonicalSummary, originalSummary: canonicalSummary, rewrittenSummary: canonicalSummary, summarySource: 'original_fallback' }
+      : null)
+  const summaryOptimization = rawSummaryOpt && typeof rawSummaryOpt === 'object'
     ? {
         ...rawSummaryOpt,
-        rewrittenSummary: cleanRewriteText(rawSummaryOpt.rewrittenSummary),
+        currentSummary: rawSummaryOpt.currentSummary || rawSummaryOpt.originalSummary || canonicalSummary || '',
+        rewrittenSummary: cleanRewriteText(rawSummaryOpt.rewrittenSummary || canonicalSummary),
       }
     : null
 
@@ -170,13 +199,15 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
     if (Array.isArray(dashboard?.bulletAudit) && dashboard.bulletAudit.length > 0) {
       return dashboard.bulletAudit
     }
-    // 2. Check resumeAgent?.bulletRewrites / bullet_rewrites
-    const raBullets = resumeAgent?.bulletRewrites || resumeAgent?.bullet_rewrites
+    // 2. Full pointer list pehle (retention 100%), phir bulletRewrites
+    const raBullets = resumeAgent?.allBulletRewrites || resumeAgent?.fullBulletRewrites || resumeAgent?.bulletRewrites || resumeAgent?.bullet_rewrites
     if (Array.isArray(raBullets) && raBullets.length > 0) {
       return raBullets
     }
     // 3. Check reportData?.bullet_rewrites / resume_rewrites / resume_agent?.bulletRewrites
     const repBullets =
+      reportData?.allBulletRewrites ||
+      reportData?.fullBulletRewrites ||
       reportData?.bullet_rewrites ||
       reportData?.resume_rewrites ||
       reportData?.bulletRewrites ||
@@ -194,7 +225,7 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
       []
     const fallbackList = []
     for (const exp of expList) {
-      for (const b of exp.bullets || []) {
+      for (const b of exp?.bullets || exp?.bulletPoints || []) {
         const text = typeof b === 'string' ? b : b?.text || b?.original
         if (text) {
           fallbackList.push({
@@ -587,7 +618,7 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
     })
   }, [issues, resolvedBullets])
 
-  if (!resumeAgent?.dashboard && !resumeAgent?.issues?.length) return null
+  if (!resumeAgent?.dashboard && !resumeAgent?.issues?.length && !resolvedBullets.length && !summaryOptimization) return null
 
   return (
     <section id="resume-ai" className="space-y-8 scroll-mt-28 print:space-y-6">
@@ -788,7 +819,7 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
       {/* Two Column Grid: Recruiter's Read & What's Working */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Overall review */}
-        {(resumeAgent.overallReview?.summary || typeof resumeAgent.overallReview === 'string') && (
+        {(resumeAgent?.overallReview?.summary || typeof resumeAgent?.overallReview === 'string') && (
           <div className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-xl p-6 flex flex-col justify-between shadow-xs">
             <div>
               <div className="flex items-center justify-between gap-2 mb-3">
@@ -801,9 +832,9 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
               </div>
               <p className="text-xs sm:text-sm text-[var(--text-primary)] leading-relaxed whitespace-pre-line">
                 {cleanRecruiterSummary(
-                  typeof resumeAgent.overallReview === 'string'
+                  typeof resumeAgent?.overallReview === 'string'
                     ? resumeAgent.overallReview
-                    : resumeAgent.overallReview?.summary,
+                    : resumeAgent?.overallReview?.summary,
                   firstName,
                   dashboard,
                   resolvedBullets
@@ -848,10 +879,10 @@ export default function ResumeDeepDiagnosis({ resumeAgent, reportData: propRepor
       {(() => {
         const recruiterFindings =
           (Array.isArray(resumeAgent?.humanRecruiterDiagnosis) && resumeAgent.humanRecruiterDiagnosis.length > 0
-            ? resumeAgent.humanRecruiterDiagnosis
+            ? resumeAgent?.humanRecruiterDiagnosis
             : null) ||
           (Array.isArray(resumeAgent?.dashboard?.humanRecruiterDiagnosis) && resumeAgent.dashboard.humanRecruiterDiagnosis.length > 0
-            ? resumeAgent.dashboard.humanRecruiterDiagnosis
+            ? resumeAgent?.dashboard?.humanRecruiterDiagnosis
             : null) ||
           (Array.isArray(propReportData?.humanRecruiterDiagnosis) && propReportData.humanRecruiterDiagnosis.length > 0
             ? propReportData.humanRecruiterDiagnosis
