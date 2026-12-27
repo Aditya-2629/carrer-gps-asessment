@@ -141,7 +141,7 @@ function mapEventToState(stage, agent, message) {
 }
 
 export default function AnalysisLoader() {
-  const { userId, formData, setReportData, setPhase } = useAppStore()
+  const { userId, formData, setReportData, setPhase, setCurrentStep } = useAppStore()
   const [errorMessage, setErrorMessage] = useState(null)
   const [jobStarted, setJobStarted] = useState(false)
   const [agentStates, setAgentStates] = useState({ resume: 'working', linkedin: 'working', overall: 'working' })
@@ -283,132 +283,122 @@ export default function AnalysisLoader() {
   }
 
   // ── Start job + subscribe ──────────────────────────────────────────────────
+  // Refresh-safe (27 Dec live bug): only a refresh happened, answers are
+  // saved. Same answers return the existing job from the backend; a job
+  // orphaned by a deploy restart is re-queued. Polling is the reliable
+  // path; the live stream uses fetch so the session token travels in a
+  // header (EventSource cannot send headers and always got 401).
   useEffect(() => {
     if (!userId || window.location.search.includes('preview=true') || window.location.search.includes('mock=true')) return
 
     let pollTimer = null
+    let resumeTimer = null
     let active = true
-
-    const userEmail = formData?.email || formData?.step1?.email || null
-
     let currentJobId = null
+    const seenEvents = new Set()
+    const abort = new AbortController()
 
-    let consecutiveReport404s = 0
+    const applyJob = (job) => {
+      for (const ev of job.events || []) {
+        const key = `${ev.at}|${ev.stage}|${ev.agent || ''}|${ev.message || ''}`
+        if (seenEvents.has(key)) continue
+        seenEvents.add(key)
+        applyEvent(ev)
+      }
+      if (job.status === 'done' && job.aiReport) { handleReport(job.aiReport); return true }
+      if (job.status === 'failed') {
+        setErrorMessage(job.error || 'Generation failed.')
+        return true
+      }
+      return false
+    }
+
+    const pollOnce = async () => {
+      if (!active || redirectedRef.current || !currentJobId) return
+      try {
+        const job = await api.getReportJob(currentJobId)
+        if (active && !redirectedRef.current) applyJob(job)
+      } catch (_e) { /* keep polling */ }
+    }
+
     const startPolling = (jobId) => {
       if (jobId) currentJobId = jobId
       if (pollTimer) return
-      pollTimer = setInterval(async () => {
-        if (!active || redirectedRef.current) {
-          if (pollTimer) clearInterval(pollTimer)
-          return
-        }
-
-        // 1. Check report-job status via poll endpoint
-        if (currentJobId) {
-          try {
-            const job = await api.getReportJob(currentJobId)
-            if (!active || redirectedRef.current) return
-            for (const ev of job.events || []) applyEvent(ev)
-            if (job.status === 'done' && job.aiReport) {
-              handleReport(job.aiReport)
-              if (pollTimer) clearInterval(pollTimer)
-              return
-            }
-            if (job.status === 'failed') {
-              setErrorMessage(job.error || 'Generation failed.')
-              if (pollTimer) clearInterval(pollTimer)
-              return
-            }
-          } catch (_e) {
-            /* keep polling */
-          }
-          return
-        }
-
-        // 2. Parallel fallback when no active jobId yet: stop after 2 consecutive 404/empty responses
-        if (consecutiveReport404s < 2) {
-          try {
-            const savedReport = await api.getReport({ userId, email: userEmail })
-            if (savedReport && active && !redirectedRef.current) {
-              handleReport(savedReport)
-              if (pollTimer) clearInterval(pollTimer)
-              return
-            }
-            consecutiveReport404s += 1
-          } catch (_e) {
-            consecutiveReport404s += 1
-          }
-        }
-      }, 2500)
+      pollTimer = setInterval(pollOnce, 2500)
+      pollOnce()
     }
 
-    // Start polling immediately in parallel with job creation / SSE
-    startPolling(null)
-
-    // Immediate check in case report was already generated previously or in background
-    api
-      .getReport({ userId, email: userEmail })
-      .then((existingReport) => {
-        if (existingReport && active && !redirectedRef.current) {
-          handleReport(existingReport)
-        }
-      })
-      .catch(() => {})
-
-    // Share exact same in-flight job promise across React.StrictMode double-mounts
-    let jobPromise = inflightJobByUser.get(userId)
-    if (!jobPromise) {
-      jobPromise = api.startReportJob({ userId, formData }).catch((err) => {
-        inflightJobByUser.delete(userId)
-        throw err
-      })
-      inflightJobByUser.set(userId, jobPromise)
-    }
-
-    jobPromise
-      .then(({ jobId }) => {
-        if (!active || redirectedRef.current) return
-        setJobStarted(true)
-
-        // Always call startPolling immediately in parallel with EventSource
-        startPolling(jobId)
-
-        // Subscribe via SSE
+    const streamEvents = async (jobId) => {
+      try {
         const token = useAppStore.getState().sessionToken || localStorage.getItem('crafture_session_token') || ''
-        const sseUrl = `${API_BASE}/report-jobs/${jobId}/stream${token ? `?token=${encodeURIComponent(token)}` : ''}`
-        const source = new EventSource(sseUrl)
-        sourceRef.current = source
-
-        source.onmessage = (e) => {
-          if (!active || redirectedRef.current) return
-          try {
-            const event = JSON.parse(e.data)
-            applyEvent(event)
-            if (event.stage === 'report_ready' || event.stage === 'job_failed') {
-              source.close()
-            }
-          } catch (_e) {
-            /* malformed frame */
+        const res = await fetch(`${API_BASE}/report-jobs/${jobId}/stream`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          signal: abort.signal,
+        })
+        if (!res.ok || !res.body) return
+        const reader = res.body.getReader()
+        const decoder = new TextDecoder()
+        let buffer = ''
+        while (active && !redirectedRef.current) {
+          const { done, value } = await reader.read()
+          if (done) break
+          buffer += decoder.decode(value, { stream: true })
+          const frames = buffer.split('\n\n')
+          buffer = frames.pop() || ''
+          for (const frame of frames) {
+            const line = frame.split('\n').find((l) => l.startsWith('data: '))
+            if (!line) continue
+            try {
+              const event = JSON.parse(line.slice(6))
+              const key = `${event.at}|${event.stage}|${event.agent || ''}|${event.message || ''}`
+              if (!seenEvents.has(key)) { seenEvents.add(key); applyEvent(event) }
+            } catch (_e) { /* malformed frame */ }
           }
         }
+      } catch (_e) { /* polling continues */ }
+    }
 
-        source.onerror = () => {
-          // Keep polling running even if SSE closes or fails
-          source.close()
-          if (active && !redirectedRef.current) {
-            startPolling(jobId)
-          }
-        }
-      })
-      .catch((err) => {
-        if (active && !redirectedRef.current) {
-          setErrorMessage(err?.message || 'Failed to start report generation.')
-        }
-      })
+    const begin = async () => {
+      // Backend dedupe: same answers return the running/done job, changed
+      // answers start a fresh one. A refresh therefore resumes, never refills.
+
+      let jobPromise = inflightJobByUser.get(userId)
+      if (!jobPromise) {
+        jobPromise = api.startReportJob({ userId, formData }).catch((err) => {
+          inflightJobByUser.delete(userId)
+          throw err
+        })
+        inflightJobByUser.set(userId, jobPromise)
+      }
+      const { jobId } = await jobPromise
+      if (!active || redirectedRef.current) return
+      setJobStarted(true)
+      startPolling(jobId)
+      streamEvents(jobId)
+
+      // Self-heal: if a deploy restart orphans the job while this screen is
+      // open, re-asking with the same answers re-queues it. No refill, no
+      // second run when it is already running or done.
+      resumeTimer = setInterval(async () => {
+        if (!active || redirectedRef.current) return
+        try {
+          const r = await api.resumeReportJob({ userId, formData })
+          if (r.jobId && r.jobId !== currentJobId) { currentJobId = r.jobId; pollOnce() }
+        } catch (_e) { /* next tick retries */ }
+      }, 45000)
+    }
+
+    begin().catch((err) => {
+      if (active && !redirectedRef.current) {
+        setErrorMessage(err?.message || 'Failed to start report generation.')
+      }
+    })
 
     return () => {
       active = false
+      abort.abort()
       if (pollTimer) clearInterval(pollTimer)
+      if (resumeTimer) clearInterval(resumeTimer)
       sourceRef.current?.close()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -438,7 +428,7 @@ export default function AnalysisLoader() {
             Your saved answers will stay as they are.
           </p>
           <button
-            onClick={() => setPhase(PHASES.ASSESSMENT)}
+            onClick={() => { setCurrentStep(0, -1); setPhase(PHASES.ASSESSMENT) }}
             className="w-full btn-primary min-h-[44px] text-xs py-3 rounded-xl flex items-center justify-center gap-2 cursor-pointer"
           >
             <ArrowLeft size={16} weight="bold" />

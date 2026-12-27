@@ -26,6 +26,9 @@ const reportJobSchema = new mongoose.Schema(
     // duplicate POSTs collide in the DB (11000) instead of both spending —
     // the in-memory guard alone had a check-then-await race.
     activeKey: { type: String, default: undefined },
+    // Hash of the submitted profile: refresh with same answers returns this
+    // job instead of starting (and paying for) a second run.
+    profileHash: { type: String, default: '' },
   },
   { timestamps: true }
 )

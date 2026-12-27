@@ -354,6 +354,20 @@ export const api = {
     }
   },
 
+  // POST /api/report-jobs only (no save-answers): refresh/resume path.
+  // Same answers return the existing job; an orphaned job is re-queued.
+  resumeReportJob: async ({ userId, formData }) => {
+    const { buildSemanticAssessmentPayload } = await import('./assessmentSteps.js')
+    const semanticProfile = buildSemanticAssessmentPayload(formData || {})
+    const res = await client.post('/report-jobs', {
+      userId,
+      sessionId: getVisitorSessionId(),
+      semanticProfile,
+    })
+    if (!res.data?.jobId) throw new Error('Failed to resume report job.')
+    return { jobId: res.data.jobId, done: Boolean(res.data.done) }
+  },
+
   // GET /api/report-jobs/:id — poll fallback when SSE unavailable
   getReportJob: async (jobId) => {
     const res = await client.get(`/report-jobs/${jobId}`)
@@ -432,7 +446,7 @@ export const api = {
       if (userId) params.userId = userId
       if (email) params.email = email
       const res = await client.get('/assessment/report', { params })
-      if (!res.data) return null
+      if (!res.data || res.data.reportReady === false) return null
       return normalizeReportData(res.data)
     } catch (err) {
       if (err.response?.status === 404) {

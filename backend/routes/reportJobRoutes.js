@@ -48,9 +48,14 @@ const router = Router()
 
 // Protect all report job endpoints behind authenticated user session (prevents IDOR)
 router.use(userSessionGuard)
-// Team5 S02/N15: real rate-limit (the package was already there, unused)
-router.use(rateLimit({ windowMs: 60 * 60 * 1000, max: 30,
-  message: { success: false, message: 'Too many requests — please try again after one hour.' } }))
+// Rate limits (27 Dec live bug): creating a job is rare, but the loading
+// screen polls job status every 2.5s. One shared 30/hour limit killed
+// polling after ~75 seconds and froze candidates at 80% forever.
+// Create stays strict; status/stream reads get a poll-sized budget.
+const createJobLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 30,
+  message: { success: false, message: 'Too many requests — please try again after one hour.' } })
+const pollJobLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 900,
+  message: { success: false, message: 'Too many requests — please try again after some time.' } })
 
 // Per-job event bus (in-memory; single-instance safe)
 const bus = (globalThis.__reportJobBus ||= new EventEmitter())
@@ -72,8 +77,28 @@ function pushEvent(job, stage, message, agent = null) {
   return event
 }
 
+// Same answers => same hash. A refresh re-sends the same profile, so we can
+// resume/return the existing job instead of paying for a second run.
+function profileHashOf(profile) {
+  try { return crypto.createHash('sha256').update(JSON.stringify(profile || {})).digest('hex') } catch { return '' }
+}
+
+// A job in Mongo but not in this process's queue = orphaned by a deploy /
+// restart mid-run. Re-queue it with the profile from the saved session so
+// the candidate resumes instead of staring at a frozen loading screen.
+function resumeOrphanJob(jobId, userId, parsedProfile, sessionId) {
+  if (reportJobQueue.positionOf(jobId) !== -1) return false
+  const guard = (globalThis.__reportJobGuard ||= { runningByUser: new Map(), hits: new Map() })
+  guard.runningByUser.set(userId, jobId)
+  costTracker.setActiveRunId(jobId, userId, sessionId || null)
+  const admitted = reportJobQueue.enqueue(jobId, () =>
+    processJob(jobId, userId, parsedProfile, { sessionId: sessionId || null }))
+  if (!admitted.accepted) { guard.runningByUser.delete(userId); return false }
+  return true
+}
+
 // ─── Create job ──────────────────────────────────────────────────────────────
-router.post('/', async (req, res) => {
+router.post('/', createJobLimiter, async (req, res) => {
   try {
     const settings = await getGlobalSettings().catch(() => null)
     if (settings?.aiPaused) {
@@ -124,6 +149,23 @@ router.post('/', async (req, res) => {
     const user = await User.findById(userId).select('isVerified answers').lean()
     if (!user) { releaseReservation(); return res.status(404).json({ success: false, message: 'User not found.' }) }
     if (!user.isVerified) { releaseReservation(); return res.status(403).json({ success: false, message: 'Email not verified.' }) }
+
+    // Refresh / resume (27 Dec live bug): same saved answers must return the
+    // existing job — running, orphaned-by-restart, or already done — never a
+    // second paid run and never a frozen loader.
+    const profileHash = profileHashOf(parsedProfile)
+    const latestJob = await ReportJob.findOne({ userId }).sort({ createdAt: -1 })
+      .select('_id status profileHash').lean().catch(() => null)
+    if (latestJob && (latestJob.status === 'queued' || latestJob.status === 'running')) {
+      const jid = latestJob._id.toString()
+      const resumed = resumeOrphanJob(jid, userId, parsedProfile, sessionId)
+      guard.runningByUser.set(userId, jid)
+      return res.status(202).json({ success: true, jobId: jid, duplicate: true, resumed, queuePosition: reportJobQueue.positionOf(jid) })
+    }
+    if (latestJob && latestJob.status === 'done' && profileHash && latestJob.profileHash === profileHash) {
+      releaseReservation()
+      return res.status(202).json({ success: true, jobId: latestJob._id.toString(), duplicate: true, done: true, queuePosition: -1 })
+    }
     hits.push(nowMs); guard.hits.set(userId, hits)
 
     // Reset unlock/delivery flags for every new report run so re-submitted emails start locked in Teaser Mode
@@ -136,6 +178,7 @@ router.post('/', async (req, res) => {
     try {
       job = await ReportJob.create({
         userId,
+        profileHash,
         status: 'queued',
         activeKey: String(userId),
         events: [
@@ -155,14 +198,11 @@ router.post('/', async (req, res) => {
         // Restart recovery: a job stuck queued/running >30 min with no
         // in-process queue entry is dead — clear it so the user is not
         // blocked forever, then ask client to retry (fresh create).
-        if (twin && Date.now() - new Date(twin.createdAt).getTime() > 30 * 60e3
-            && reportJobQueue.positionOf(twin._id.toString()) === -1) {
-          await ReportJob.updateOne({ _id: twin._id }, { $set: { status: 'failed', error: 'Stale job cleared after restart' }, $unset: { activeKey: 1 } }).catch(() => {})
-          return res.status(409).set('Retry-After', '3').json({ success: false, code: 'STALE_JOB_CLEARED', message: 'The old stuck report was cleared — please try again.' })
-        }
         if (twin) {
-          guard.runningByUser.set(userId, twin._id.toString())
-          return res.status(202).json({ success: true, jobId: twin._id.toString(), duplicate: true, queuePosition: reportJobQueue.positionOf(twin._id.toString()) })
+          const jid = twin._id.toString()
+          const resumed = resumeOrphanJob(jid, userId, parsedProfile, sessionId)
+          guard.runningByUser.set(userId, jid)
+          return res.status(202).json({ success: true, jobId: jid, duplicate: true, resumed, queuePosition: reportJobQueue.positionOf(jid) })
         }
       }
       throw createErr
@@ -357,7 +397,7 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
 export const runJobInBackground = processJob
 
 // ─── Poll fallback ───────────────────────────────────────────────────────────
-router.get('/:id', async (req, res) => {
+router.get('/:id', pollJobLimiter, async (req, res) => {
   try {
     const job = await ReportJob.findById(req.params.id).select('status events aiReport error userId').lean()
     if (!job) return res.status(404).json({ success: false, message: 'Job not found.' })
@@ -381,7 +421,7 @@ router.get('/:id', async (req, res) => {
 })
 
 // ─── SSE stream ──────────────────────────────────────────────────────────────
-router.get('/:id/stream', async (req, res) => {
+router.get('/:id/stream', pollJobLimiter, async (req, res) => {
   const { id } = req.params
   if (!mongoose.Types.ObjectId.isValid(id)) {
     return res.status(400).json({ success: false, message: 'Invalid job id.' })

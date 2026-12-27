@@ -119,6 +119,27 @@ const allowedOrigins = [
   ...adminOrigins,
 ].filter(Boolean)
 
+// CORS headers on EVERY response, including errors (27 Dec live bug):
+// a 401/429/500 without these headers shows in the browser as a CORS
+// block and the candidate screen freezes with no usable message.
+const isOriginAllowed = (origin) => {
+  if (!origin) return true
+  const o = origin.replace(/\/$/, '')
+  return allowedOrigins.some((a) => a.replace(/\/$/, '') === o)
+    || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o)
+    || /^https:\/\/([a-z0-9-]+\.)*crafture\.(me|workers\.dev)$/i.test(o)
+    || (o.includes('carrer-gps') && o.includes('onrender.com'))
+}
+app.use((req, res, next) => {
+  const origin = req.headers.origin
+  if (origin && isOriginAllowed(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin)
+    res.setHeader('Access-Control-Allow-Credentials', 'true')
+    res.setHeader('Vary', 'Origin')
+  }
+  next()
+})
+
 app.use(cors({
   origin: (origin, callback) => {
     if (!origin) return callback(null, true)
@@ -131,7 +152,7 @@ app.use(cors({
     if (isAllowed || isLocalhost || isCraftureSubdomain || isRenderFallback) {
       return callback(null, true)
     }
-    callback(new Error(`CORS blocked: ${origin} not in allowed list`))
+    callback(null, false) // no CORS headers for blocked origins; never throw (error page would lose headers)
   },
   credentials: true,
   allowedHeaders: ['Content-Type', 'Authorization', 'x-admin-token', 'x-admin-api-key', 'x-requested-with'],
@@ -173,7 +194,8 @@ app.use(gzipJson)
 
 // Mount rate limiters on public entrypoints
 app.use('/api/assessment', aiLimiter)
-app.use('/api/report-jobs', aiLimiter)
+// /api/report-jobs has its own limiters (create strict, poll-sized reads);
+// the AI limiter here froze the loading screen's resume checks.
 app.use('/api/resume-agent', aiLimiter)
 app.use('/api/linkedin-agent', aiLimiter)
 app.use('/api/feedback', feedbackLimiter)
