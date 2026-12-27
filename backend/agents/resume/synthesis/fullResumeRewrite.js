@@ -35,6 +35,7 @@ import { runQualityLanes, structuredResumeFromFinalBullets,
   applyStructuredTextToBullets, decideLaneRollback } from '../validation/qualityLanes.js'
 import { measureSummaryCoverage } from './summaryCritic27Dec.js'
 import { applySkillsWallFix } from './skillsWallCritic27Dec.js'
+import { applyWritingQualityToBullets, ensureSummaryResultMetric, stripCertificationBold, WRITING_RULE_28DEC } from '../validation/writingQuality28Dec.js'
 
 // Suggested metrics are verified by Aditya with the candidate on the call
 // (admin panel flow) — there is no candidate-facing confirmation screen.
@@ -631,6 +632,7 @@ ${WRITER_RULES_26DEC}${CONFIDENCE_RULES_26DEC}${HUMAN_VOICE_RULE_26DEC}${CLAUDE_
 20. ${buildSummaryOverviewInstruction()}
 18. ${buildSectionOrderInstruction(brief.sectionOrder)}
 ${QUALITY_RULES_WRITER_27DEC}
+${WRITING_RULE_28DEC}
 
 Return ONLY valid JSON matching:
 {
@@ -818,13 +820,24 @@ export async function runFullResumeRewritePass({
     // untouched), repeated-tail dedupe (pointer/metric/keyword
     // never dropped). Idempotent, USP up, fail-open: a refinement
     // failure ships the mapped bullets, never blocks the report.
+    let refinedBullets = mapped
     try {
       const refined = applyRefinementGuards(mapped)
       refinementLog.push(...refined.changes)
-      return refined.bullets
+      refinedBullets = refined.bullets
     } catch (refinementErr) {
       console.warn('[FullResumeRewrite] Refinement guards failed open:', refinementErr?.message || refinementErr)
-      return mapped
+    }
+    // Writing quality lane (28 Dec Team B): grammar/tense dictionary,
+    // fabricated-clause strip, proven-tool restore, declared-metric
+    // weave, fragment->original. Pointer count invariant, USP up.
+    try {
+      const wq = applyWritingQualityToBullets(refinedBullets)
+      refinementLog.push(...wq.changes.map((c) => ({ ...c, lane: 'writing_quality_28dec' })))
+      return wq.bullets
+    } catch (wqErr) {
+      console.warn('[FullResumeRewrite] Writing quality lane failed open:', wqErr?.message || wqErr)
+      return refinedBullets
     }
   }
   if (bulletItems.length === 0) return degradedResult('no_bullets_to_rewrite')
@@ -1651,7 +1664,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       return Array.isArray(parsed[key]) ? parsed[key] : []
     }
     const outputSections = {
-      certifications: canonSection('certifications'),
+      certifications: stripCertificationBold(canonSection('certifications')),
       achievements: canonSection('achievements'),
       languages: canonSection('languages'),
       links: canonSection('links'),
@@ -1901,6 +1914,8 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           suggestedMetrics: bullets.flatMap((b) => b.addedMetrics || []),
         })
         if (summaryGuard.changed) cleanRewrittenSummary = summaryGuard.summary
+        const summaryMetric = ensureSummaryResultMetric(cleanRewrittenSummary, bulletItems, origSummaryText)
+        if (summaryMetric.changed) cleanRewrittenSummary = summaryMetric.summary
         const wallGuard = relabelSkillsWall(normalizedCategorizedSkills, { provenSkills: provenTools })
         if (wallGuard.changed) {
           normalizedCategorizedSkills = wallGuard.categorizedSkills

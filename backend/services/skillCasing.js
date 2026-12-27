@@ -120,6 +120,8 @@ export const SKILL_ACRONYM_MAP = {
   pytest: 'pytest',
   aa: 'AA',
   oauth: 'OAuth',
+  sap: 'SAP', ecc: 'ECC', mm: 'MM', ewm: 'EWM', mrp: 'MRP', otif: 'OTIF',
+  's/4hana': 'S/4HANA', hana: 'HANA', scm: 'SCM',
   websockets: 'WebSockets',
   socket: 'Socket',
 }
@@ -127,6 +129,7 @@ export const SKILL_ACRONYM_MAP = {
 // Dotted brands titlecase splits at the dot ("React.JS", "Node.JS",
 // "D3.JS" — Alekya v2 critic). Restore brand casing before word casing.
 const DOTTED_BRANDS = [
+  [/\bs\/4hana\b/gi, 'S/4HANA'],
   [/\breact\.js\b/gi, 'React.js'],
   [/\bnode\.js\b/gi, 'Node.js'],
   [/\bnext\.js\b/gi, 'Next.js'],

@@ -33,7 +33,8 @@ const CATEGORY_HINTS = [
   [/hipaa|medicaid|medicare|hedis|payer|claims|clinical|ehr|emr|prior authoriz|eligibility/i, 'Healthcare Domain'],
   [/recruiting|onboarding|headcount|attrition|payroll|benefits administration|hris|workday|\bats\b/i, 'HR Operations'],
   [/variance analysis|budget|financial|fp&a|general ledger|month-end/i, 'Finance & Analysis'],
-  [/inventory|supply chain|demand planning|manufacturing|\berp\b|warehouse|replenishment/i, 'Supply Chain & Operations'],
+  [/inventory|supply chain|demand planning|manufacturing|\berp\b|warehouse|replenishment|procurement|supplier|\bmrp\b|s&op|\bsap\b|s\/4hana|oracle scm|\botif\b|3pl|\bewm\b/i, 'Supply Chain & Operations'],
+  [/power bi|tableau|excel|looker|qlik/i, 'BI & Reporting'],
   [/pipedrive|hubspot|salesforce|\bcrm\b|pipeline hygiene|territory/i, 'CRM & Sales Tools'],
   [/requirements gathering|stakeholder|\bbrd\b|\bfrd\b|user stor|use cases?|acceptance criteria|process mapping|workflow analysis|visio/i, 'Business Analysis & Process'],
   [/snowflake|airflow|dbt|databricks|bigquery|redshift|\betl\b|\belt\b|data pipeline/i, 'Data Platforms & Pipelines'],
@@ -41,7 +42,7 @@ const CATEGORY_HINTS = [
   [/process improvement|workflow|root[-\s]?cause|requirements|stakeholder|agile|scrum|uat/i, 'Tools & Practices'],
   [/statistics|machine learning|data visualization|data modeling|forecasting|regression|\beda\b|cohort/i, 'Analytics'],
   [/generative ai|\bllm\b|\brag\b|prompt/i, 'AI (Project)'],
-  [/sql|python|excel|power bi|tableau|database|oracle|mysql|postgres/i, 'Programming & Databases'],
+  [/\bsql\b|python|database|mysql|postgres|mongodb/i, 'Programming & Databases'],
 ]
 /**
  * Named category for a skill, or null when no taxonomy hint fits.
