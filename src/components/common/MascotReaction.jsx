@@ -43,6 +43,16 @@ const FILES = {
   trophy: 'trophy-lift',
 }
 
+// Blazer colour correction (27 Dec): kuch clips mein blazer navy/black dikhta
+// hai, kuch mein Crafture green. Navy wale moods par hue-shift se blazer
+// green range mein aata hai; green walon par sirf halka lift taaki rang
+// bigde nahi. Poster + video dono par same filter — kabhi mismatch nahi.
+const NAVY_BLAZER_MOODS = new Set(['chart', 'facepalm', 'laptop', 'roadmap', 'thumbsup', 'trophy'])
+const blazerFilter = (mood) =>
+  NAVY_BLAZER_MOODS.has(mood)
+    ? 'hue-rotate(-38deg) brightness(1.32) saturate(1.65)'
+    : 'brightness(1.12) saturate(1.28)'
+
 const LOADERS = {
   'wave-hello': () => import('./mascot-data/wave-hello'),
   'happy-dance': () => import('./mascot-data/happy-dance'),
@@ -165,7 +175,7 @@ export default function MascotReaction({
           width={size}
           height={size}
           loading={eager ? 'eager' : 'lazy'}
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain' }}
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', filter: blazerFilter(mood) }}
         />
       )}
       {!posterOnly && asset && (
@@ -179,7 +189,7 @@ export default function MascotReaction({
           onPlaying={() => setVideoPlaying(true)}
           onError={() => { setVideoPlaying(false); setVideoFailed(true) }}
           aria-hidden="true"
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain' }}
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', filter: blazerFilter(mood) }}
         />
       )}
       {tapToPlay && !started && !posterOnly && (
