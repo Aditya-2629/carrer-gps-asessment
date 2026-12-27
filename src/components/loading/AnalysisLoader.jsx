@@ -429,7 +429,16 @@ export default function AnalysisLoader() {
             Your saved answers will stay as they are.
           </p>
           <button
-            onClick={() => { setCurrentStep(0, -1); setPhase(PHASES.ASSESSMENT) }}
+            onClick={() => {
+              // Error screen often sits on /report/:id, where App keeps the
+              // report route from the URL alone. Changing phase/step without
+              // leaving that URL re-rendered this same error screen, so the
+              // button looked dead. Go to '/' (upload step = step 0) too.
+              // Saved answers stay: no reset here.
+              setCurrentStep(0, -1)
+              setPhase(PHASES.ASSESSMENT)
+              navigateTo('/')
+            }}
             className="w-full btn-primary min-h-[44px] text-xs py-3 rounded-xl flex items-center justify-center gap-2 cursor-pointer"
           >
             <ArrowLeft size={16} weight="bold" />

@@ -1,6 +1,7 @@
 import React from 'react'
 import { WarningCircle, ArrowsClockwise, FileText } from '@phosphor-icons/react'
 import useAppStore, { PHASES } from '../../store/useAppStore'
+import { navigateTo } from '../../lib/navigation'
 
 export default class ReportErrorBoundary extends React.Component {
   constructor(props) {
@@ -37,7 +38,12 @@ export default class ReportErrorBoundary extends React.Component {
 
   handleRetest = () => {
     try {
+      // Same /report/:id trap as the loader error button: phase alone does
+      // not leave the report route, so also navigate to '/' (upload step).
+      useAppStore.getState().setCurrentStep(0, -1)
       useAppStore.getState().setPhase(PHASES.ASSESSMENT)
+      this.setState({ hasError: false, error: null, errorInfo: null })
+      navigateTo('/')
     } catch (_e) {
       window.location.href = '/'
     }
