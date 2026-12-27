@@ -416,7 +416,8 @@ export function calculateLeadMetrics(user) {
     overallScore,
     resumeScore,
     linkedinScore,
-    bottleneckPhase: r.primary_bottleneck?.phase || r.bottleneck_phase || null,
+    bottleneckPhase: r.primary_bottleneck?.phase || r.primaryBottleneck?.phase || r.bottleneck_phase || r.detectedPhase || r.phase || r.funnel_phase_90d || r.primary_bottleneck?.headline || null,
+    atsMatchPct: (() => { const ka = ra.keywordAlignment || r.keyword_alignment || r.keywordAlignment || {}; const direct = ka.marketMatchPct ?? ka.matchPercent ?? ka.atsMatchPct; if (typeof direct === 'number') return Math.round(direct); const matched = (ka.matchedKeywords || ka.matchedInExperience || ka.proven || []).length; const missing = (ka.missingKeywords || ka.missingFromResume || ka.missing || []).length; return matched + missing > 0 ? Math.round((matched / (matched + missing)) * 100) : null })(),
     detectedPhase: r.detectedPhase || r.phase || r.funnel_phase_90d || r.primary_bottleneck?.phase || null,
     effectiveSpecialization: r.effectiveSpecialization || r.inferredSpecialization || null,
     // PERF: never the scraped LinkedIn blob in a list response

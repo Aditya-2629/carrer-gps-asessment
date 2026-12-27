@@ -5,6 +5,68 @@ const norm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').tr
 const textOf = (b) => (typeof b === 'string' ? b : b?.text || b?.original || b?.originalText || '')
 const rewriteOf = (r) => r?.proposedRewrite || r?.rewrittenText || r?.rewritten || r?.rewrite || r?.suggestedRewrite || r?.correctedText || ''
 
+
+// --- Remaining preview fixes (27 Dec night) ---
+const FABRICATED = [
+  /[,;]?\s*identified the step where most users dropped off[^.]*/gi,
+  /[,;]?\s*concentrated among returning users[^.]*/gi,
+  /\s*\|\s*personal finance[^.]*/gi,
+]
+export function cleanRewriteText(text='', original=''){
+  let t=String(text||'').trim()
+  for(const re of FABRICATED){ if(!re.test(String(original||''))) t=t.replace(re,''); re.lastIndex=0 }
+  const fixes=[
+    [/^Cuts\b/,'Cut'],[/\band boost\b/g,'and boosted'],[/\band test\b/g,'and tested'],
+    [/\band develop\b/g,'and developed'],[/\band build\b/g,'and built'],[/\band design\b/g,'and designed'],
+    [/\bDeveloped and test\b/g,'Developed and tested'],[/\bBuilt and test\b/g,'Built and tested'],
+    [/\s+([,.;])/g,'$1'],[/\s{2,}/g,' '],
+  ]
+  for(const [re,r] of fixes) t=t.replace(re,r)
+  if(t && !/[.!?]$/.test(t)) t+='.'
+  return t
+}
+export function weaveMetrics(text='', metrics=[]){
+  let t=String(text||'').trim()
+  for(const m of metrics||[]){
+    const metric=String(m?.text||m||'').trim(); if(!metric) continue
+    if(t.toLowerCase().includes(metric.toLowerCase())) continue
+    const phrase=/^(serving|reaching|covering|handling|supporting|indexing|processing|across|for)\b/i.test(metric)?metric:`reaching ${metric}`
+    t=t.replace(/\.?\s*$/, '')+', '+phrase+'.'
+  }
+  return t
+}
+const SKILL_CATEGORY={
+  enzyme:'Testing & Quality',jest:'Testing & Quality','react testing library':'Testing & Quality',junit:'Testing & Quality',pytest:'Testing & Quality',jasmine:'Testing & Quality',karma:'Testing & Quality',protractor:'Testing & Quality',supertest:'Testing & Quality',
+  jwt:'Security & Accessibility',oauth:'Security & Accessibility','oauth 2 0':'Security & Accessibility',rbac:'Security & Accessibility',wcag:'Security & Accessibility','wcag 2 1 aa':'Security & Accessibility','section 508':'Security & Accessibility',aria:'Security & Accessibility',jaws:'Security & Accessibility',nvda:'Security & Accessibility',voiceover:'Security & Accessibility',lighthouse:'Security & Accessibility','spring security':'Security & Accessibility',
+  langgraph:'AI / LLM',langchain:'AI / LLM',rag:'AI / LLM','retrieval augmented generation':'AI / LLM',embeddings:'AI / LLM','prompt engineering':'AI / LLM','chunking strategies':'AI / LLM','microsoft copilot':'AI / LLM',
+}
+const eduText=(e)=>typeof e==='string'?e:[e?.degree,e?.program,e?.title,e?.name,e?.field,e?.major,e?.institution,e?.school,e?.university,e?.college,e?.text,e?.description].filter(Boolean).join(' ')
+function normalizeEducation(...sources){
+  const out=[],seen=new Set()
+  for(const src of sources) for(const e of [].concat(src||[])){
+    if(!e) continue
+    const raw=eduText(e).trim(); const n=norm(raw)
+    if(!n||n==='degree'||n==='degree degree') continue
+    const degree=typeof e==='string'?e:(e.degree||e.program||e.title||e.name||e.text||'')
+    const institution=typeof e==='object'?(e.institution||e.school||e.university||e.college||''):''
+    if(norm(degree)==='degree'&&!institution) continue
+    const key=norm(`${degree} ${institution} ${e?.field||e?.major||''}`)
+    if(seen.has(key)) continue; seen.add(key)
+    out.push(typeof e==='string'?{degree:e}:{...e,degree:degree||institution,institution,field:e.field||e.major||'',dates:e.dates||e.date||e.year||e.graduationYear||'',location:e.location||''})
+  }
+  return out
+}
+function normalizeCertifications(...sources){
+  const out=[],seen=new Set()
+  for(const src of sources) for(const c of [].concat(src||[])){
+    if(!c) continue
+    const name=typeof c==='string'?c:(c.name||c.title||c.certification||c.text||'')
+    if(!name||seen.has(norm(name))) continue; seen.add(norm(name))
+    out.push(typeof c==='string'?c:{...c,name})
+  }
+  return out
+}
+
 export function buildAdminUpdatedResume({ canonical = {}, original = {}, rewrites = [], summaryRewrite = '', categorizedSkills = null, candidate = {} } = {}) {
   const base = canonical && Object.keys(canonical).length ? canonical : original
   const byId = new Map(), byText = new Map()
@@ -20,9 +82,11 @@ export function buildAdminUpdatedResume({ canonical = {}, original = {}, rewrite
       total += 1
       const id = typeof b === 'object' ? String(b.id || b.bulletId || '') : ''
       const r = (id && byId.get(id)) || byText.get(norm(textOf(b)))
-      const rw = r ? rewriteOf(r) : ''
+      const addedMetricsRaw = Array.isArray(r?.addedMetrics) ? r.addedMetrics.filter(Boolean) : []
+      const rwClean = r ? cleanRewriteText(rewriteOf(r), textOf(b)) : ''
+      const rw = rwClean ? weaveMetrics(rwClean, addedMetricsRaw) : ''
       if (rw && norm(rw) !== norm(textOf(b))) applied += 1
-      const addedMetrics = Array.isArray(r?.addedMetrics) ? r.addedMetrics.filter(Boolean) : []
+      const addedMetrics = addedMetricsRaw
       metrics += addedMetrics.length
       return {
         bulletId: id || r?.bulletId || null,
@@ -49,15 +113,12 @@ export function buildAdminUpdatedResume({ canonical = {}, original = {}, rewrite
     for (const s of [].concat(list || [])) {
       const name = typeof s === 'string' ? s : s?.name
       if (!name || seenSkill.has(norm(name))) continue
-      seenSkill.add(norm(name)); out.push(name)
+      seenSkill.add(norm(name)); const forced=SKILL_CATEGORY[norm(name)]; if(forced&&forced!==cat){(cleanSkills[forced]=cleanSkills[forced]||[]).push(name)}else out.push(name)
     }
-    if (out.length) cleanSkills[cat] = out
+    if (out.length) cleanSkills[cat] = [...(cleanSkills[cat]||[]), ...out]
   }
-  const cleanEdu = (base.education || original.education || []).filter((e) => {
-    const t = norm(typeof e === 'string' ? e : `${e?.degree || ''} ${e?.school || e?.institution || ''} ${e?.field || ''}`)
-    return t && t !== 'degree' && t !== 'degree degree'
-  })
-  const certifications = (base.certifications || original.certifications || []).filter(Boolean)
+  const cleanEdu = normalizeEducation(base.education, original.education, base.educations, original.educations)
+  const certifications = normalizeCertifications(base.certifications, original.certifications, base.certificates, original.certificates)
   const links = base.links || original.links || []
   const contact = base.contact || base.candidate?.contact || {}
   const header = {
