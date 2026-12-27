@@ -75,6 +75,17 @@ export default function MascotReaction({
   const [posterOnly, setPosterOnly] = useState(false)
   const [started, setStarted] = useState(false)
   const [asset, setAsset] = useState(null)
+  // Poster and video must NEVER show together: the WebM is transparent, so a
+  // poster left underneath shows through as a second overlapping mascot.
+  // Poster shows only until the video actually plays (or if it fails /
+  // poster-only Safari + reduced-motion path).
+  const [videoPlaying, setVideoPlaying] = useState(false)
+  const [videoFailed, setVideoFailed] = useState(false)
+
+  useEffect(() => {
+    setVideoPlaying(false)
+    setVideoFailed(false)
+  }, [file])
   const hasLoadedRef = useRef(false)
 
   useEffect(() => {
@@ -137,6 +148,7 @@ export default function MascotReaction({
   }, [visible, tapToPlay, started, posterOnly, asset])
 
   const poster = asset ? asset.poster : fallbackSrc
+  const showPoster = poster && (posterOnly || videoFailed || !videoPlaying)
 
   return (
     <span
@@ -146,7 +158,7 @@ export default function MascotReaction({
       role="img"
       aria-label={label}
     >
-      {poster && (
+      {showPoster && (
         <img
           src={poster}
           alt=""
@@ -163,8 +175,9 @@ export default function MascotReaction({
           loop
           playsInline
           preload="none"
-          poster={asset.poster}
           src={asset.video}
+          onPlaying={() => setVideoPlaying(true)}
+          onError={() => { setVideoPlaying(false); setVideoFailed(true) }}
           aria-hidden="true"
           style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain' }}
         />
