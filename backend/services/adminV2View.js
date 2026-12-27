@@ -27,7 +27,45 @@ const PREP_DESIGN_TIMEOUT_MS = (() => {
 })()
 
 const arr = (v) => (Array.isArray(v) ? v : [])
-const numOrNull = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+const numOrNull = (v) => {
+  if (v === null || v === undefined || v === '') return null
+  if (typeof v === 'object') {
+    if (Array.isArray(v)) return null
+    for (const k of ['value','score','pct','percent','percentage','points','count','total','marketMatchPct','matchPercent','atsMatchPct']) {
+      const n = numOrNull(v[k]); if (n !== null) return n
+    }
+    return null
+  }
+  const n = Number(String(v).replace(/%$/, '').trim())
+  return Number.isFinite(n) ? n : null
+}
+/* Any shape -> display string. Phase/bottleneck objects
+ * {id,shortName,name,stage,source} / {phase:{...}} must never reach the
+ * admin UI as an object child (React error #31 dossier crash). */
+export function numberOrNullOf(v) { return numOrNull(v) }
+export function displayTextOf(v) {
+  if (v === null || v === undefined) return ''
+  if (typeof v === 'string') return v.trim()
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v)
+  if (Array.isArray(v)) return v.map(displayTextOf).filter(Boolean).join(', ')
+  if (typeof v === 'object') {
+    for (const k of ['name','shortName','label','title','phase','bottleneckPhase','bottleneck','primaryBottleneck','headline','stage','text','message','summary','description','detail','value']) {
+      const t = displayTextOf(v[k]); if (t) return t
+    }
+  }
+  return ''
+}
+export function bottleneckTextOf(...sources) {
+  for (const src of sources) { const t = displayTextOf(src); if (t) return t }
+  return ''
+}
+export function atsMatchPctOf(ka = {}) {
+  const direct = numOrNull(ka.marketMatchPct ?? ka.matchPercent ?? ka.atsMatchPct ?? ka.matchRate ?? ka.coveragePct ?? ka.pct ?? null)
+  if (direct !== null) return Math.round(direct)
+  const proven = arr(ka.matchedInExperience || ka.provenInExperience || ka.evidencedInWork || ka.proven || ka.matchedKeywords || ka.matchedSkills || ka.matched)
+  const missing = arr(ka.missingFromResume || ka.missingKeywords || ka.missingHardSkills || ka.missing)
+  return proven.length + missing.length > 0 ? Math.round((proven.length / (proven.length + missing.length)) * 100) : null
+}
 
 /** Ship gate may live top-level (joinedBackend) or inside the rewrite
  *  quality gate (reportGeneration/fullResumeRewrite). Check both. */
@@ -43,7 +81,9 @@ export function extractShipGate(aiReport = {}) {
   if (!gate || typeof gate !== 'object') return null
   return {
     blocked: Boolean(gate.blocked),
-    reasons: arr(gate.reasons).map(String),
+    label: gate.blocked ? 'Needs review — delivery allowed' : null,
+    deliveryAllowed: true,
+    reasons: arr(gate.reasons).map((r) => displayTextOf(r)).filter(Boolean),
     action: gate.action || null,
   }
 }
@@ -287,30 +327,30 @@ export function buildV2Dossier(user) {
   const bottleneck = r.primary_bottleneck || r.primaryBottleneck || null
   const dyn = r.dynamic_diagnosis || {}
 
-  const proven = arr(ka.matchedInExperience || ka.provenInExperience || ka.evidencedInWork || ka.proven)
+  const proven = arr(ka.matchedInExperience || ka.provenInExperience || ka.evidencedInWork || ka.proven || ka.matchedKeywords || ka.matchedSkills || ka.matched)
   const skillsOnly = arr(ka.skillsOnlyUnverified || ka.skillsOnly)
-  const missing = arr(ka.missingFromResume || ka.missingKeywords || ka.missing)
+  const missing = arr(ka.missingFromResume || ka.missingKeywords || ka.missingHardSkills || ka.missing)
   const wallFromSkills = ra.categorizedSkills
     ? Object.values(ra.categorizedSkills).flat().filter(Boolean).length
     : null
-  const marketMatchPct =
-    numOrNull(ka.marketMatchPct) ??
-    numOrNull(ka.matchPercent) ??
-    (proven.length + missing.length > 0
-      ? Math.round((proven.length / (proven.length + missing.length)) * 100)
-      : null)
+  const marketMatchPct = atsMatchPctOf(ka)
 
   const truthIssues = arr(la.truthIssues)
   const linkedinDataAvailable =
     typeof la.dataAvailable === 'boolean'
       ? la.dataAvailable
       : numOrNull(la.score) !== null || truthIssues.length > 0
-  const recommendedHeadline =
+  const recommendedHeadline = displayTextOf(
     arr(r.optimizedHeadlines)[0] ||
     arr(la.optimizedHeadlines)[0] ||
     la.optimizations?.headline?.recommended ||
     la.recommendedHeadline ||
     null
+  ) || null
+  const bottleneckPhase = bottleneckTextOf(
+    bottleneck?.phase, bottleneck, r.bottleneck_phase, r.detectedPhase,
+    r.phase, r.funnel_phase_90d, dyn.diagnosis?.bottleneck, dyn.diagnosis?.phase
+  ) || null
 
   return {
     shipGate: extractShipGate(r),
@@ -318,15 +358,18 @@ export function buildV2Dossier(user) {
     adminTriage: extractAdminTriage(r),
     needsAdminReview: extractNeedsAdminReview(r),
     adminShipGateOverrideAt: user?.adminShipGateOverrideAt || null,
-    commentResponse:
-      r.commentResponse || bottleneck?.commentResponse || dyn.diagnosis?.commentResponse || null,
-    candidateComment: r.candidateComment || dyn.candidateComment || null,
+    commentResponse: displayTextOf(r.commentResponse || bottleneck?.commentResponse || dyn.diagnosis?.commentResponse) || null,
+    candidateComment: displayTextOf(r.candidateComment || dyn.candidateComment) || null,
     diagnosis: {
-      summary: bottleneck?.summary || bottleneck?.diagnosis || dyn.diagnosis?.bottleneck?.summary || null,
-      bottleneck,
-      source: bottleneck?.diagnosis_source || null,
+      summary: displayTextOf(bottleneck?.summary || bottleneck?.diagnosis || dyn.diagnosis?.bottleneck?.summary) || null,
+      /* String, never the raw object — admin renders this as a child. */
+      bottleneck: bottleneckPhase,
+      bottleneckPhase,
+      source: displayTextOf(bottleneck?.diagnosis_source || bottleneck?.source) || null,
       isFallback: Boolean(bottleneck?.isFallback),
     },
+    bottleneckPhase,
+    atsMatchPct: marketMatchPct,
     score_breakdown: r.score_breakdown || null,
     keyword_alignment: {
       proven,
@@ -334,6 +377,7 @@ export function buildV2Dossier(user) {
       missing,
       skillsWallCount: numOrNull(ka.skillsWallCount) ?? wallFromSkills,
       marketMatchPct,
+      atsMatchPct: marketMatchPct,
     },
     linkedin: {
       score: linkedinDataAvailable ? numOrNull(la.score) : null,

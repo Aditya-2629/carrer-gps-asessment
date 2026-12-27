@@ -25,7 +25,7 @@ import { DEFAULT_PRICING, getEffectiveUsdToInrRate } from '../utils/costTracker.
 import {
   buildV2Dossier, evaluateShipGateForDeliver, stampShipGateOverride,
   extractShipGate, leadV2Flags, resolvePrepSource, renderPrepDesignPdfBuffer,
-  buildAttempts,
+  buildAttempts, displayTextOf, bottleneckTextOf, atsMatchPctOf, numberOrNullOf,
 } from '../services/adminV2View.js'
 import { recordError } from '../services/errorTracking.js'
 import { buildAdminUpdatedResume } from '../utils/adminUpdatedResume.js'
@@ -249,6 +249,10 @@ const LEAD_USER_SELECT = [
   'aiReport.resume_agent.dashboard.score', 'aiReport.resume_agent.candidateSnapshot',
   'aiReport.resume_agent.keywordAlignment.missingKeywords', 'aiReport.resume_agent.keywordAlignment.missingFromResume', 'aiReport.resume_agent.keywordAlignment.missingHardSkills',
   'aiReport.resume_agent.keywordAlignment.matchedKeywords', 'aiReport.resume_agent.keywordAlignment.matchedSkills',
+  'aiReport.resume_agent.keywordAlignment.matchedInExperience', 'aiReport.resume_agent.keywordAlignment.skillsOnlyUnverified',
+  'aiReport.resume_agent.keywordAlignment.marketMatchPct', 'aiReport.resume_agent.keywordAlignment.matchPercent',
+  'aiReport.resume_agent.keywordAlignment.atsMatchPct', 'aiReport.resume_agent.keywordAlignment.skillsWallCount',
+  'aiReport.keyword_alignment', 'aiReport.keywordAlignment', 'aiReport.primaryBottleneck', 'aiReport.bottleneck_phase',
   'aiReport.resume_json.target_role', 'aiReport.resume_json.candidate',
   'aiReport.linkedin_agent.score', 'aiReport.linkedin_agent.crossAudit.discrepancies', 'aiReport.linkedin_agent.discrepancyReport.discrepancies',
   // V2 flags only (small subpaths, never the whole aiReport doc)
@@ -299,16 +303,13 @@ export function calculateLeadMetrics(user) {
     'Software Professional'
 
   const overallScore =
-    typeof r.career_health_score === 'object' && r.career_health_score !== null
-      ? r.career_health_score.overall
-      : typeof r.career_health_score === 'number'
-      ? r.career_health_score
-      : typeof dash.score === 'number'
-      ? dash.score
-      : (r.gps_score || null)
-
-  const resumeScore = typeof dash.score === 'number' ? dash.score : null
-  const linkedinScore = typeof la.score === 'number' ? la.score : null
+    numberOrNullOf(r.career_health_score?.overall ?? r.career_health_score) ??
+    numberOrNullOf(dash.score) ??
+    numberOrNullOf(r.gps_score) ??
+    numberOrNullOf(r.score) ??
+    numberOrNullOf(r.heroScore)
+  const resumeScore = numberOrNullOf(dash.score)
+  const linkedinScore = numberOrNullOf(la.score)
 
   // Discrepancies between Resume & LinkedIn
   const discrepancies = la.crossAudit?.discrepancies || la.discrepancyReport?.discrepancies || []
@@ -408,18 +409,20 @@ export function calculateLeadMetrics(user) {
     candidateName,
     firstName,
     email: user.email,
-    phone: user.answers?.phone || candidate.phone || '',
-    jobTitle: user.answers?.currentRole || rj.experiences?.[0]?.role || '',
-    yoe: (rj.totalExperienceYears ? `${rj.totalExperienceYears} yrs` : null) || (r.experience_years ? `${r.experience_years} yrs` : null) || rj.years_of_experience || user.answers?.experience || null,
+    phone: displayTextOf(user.answers?.phone || candidate.phone),
+    jobTitle: displayTextOf(user.answers?.currentRole || rj.experiences?.[0]?.role),
+    yoe: displayTextOf(rj.totalExperienceYears ? `${displayTextOf(rj.totalExperienceYears)} yrs` : r.experience_years ? `${displayTextOf(r.experience_years)} yrs` : rj.years_of_experience || user.answers?.experience) || null,
     targetRole,
     atsScore: overallScore,
     overallScore,
     resumeScore,
     linkedinScore,
-    bottleneckPhase: r.primary_bottleneck?.phase || r.primaryBottleneck?.phase || r.bottleneck_phase || r.detectedPhase || r.phase || r.funnel_phase_90d || r.primary_bottleneck?.headline || null,
-    atsMatchPct: (() => { const ka = ra.keywordAlignment || r.keyword_alignment || r.keywordAlignment || {}; const direct = ka.marketMatchPct ?? ka.matchPercent ?? ka.atsMatchPct; if (typeof direct === 'number') return Math.round(direct); const matched = (ka.matchedKeywords || ka.matchedInExperience || ka.proven || []).length; const missing = (ka.missingKeywords || ka.missingFromResume || ka.missing || []).length; return matched + missing > 0 ? Math.round((matched / (matched + missing)) * 100) : null })(),
-    detectedPhase: r.detectedPhase || r.phase || r.funnel_phase_90d || r.primary_bottleneck?.phase || null,
-    effectiveSpecialization: r.effectiveSpecialization || r.inferredSpecialization || null,
+    /* String only: r.phase may be {id,shortName,name,stage,source} — an
+     * object here crashed dossier tabs (React #31) and blanked Candidates. */
+    bottleneckPhase: bottleneckTextOf(r.primary_bottleneck?.phase, r.primaryBottleneck?.phase, r.primary_bottleneck, r.primaryBottleneck, r.bottleneck_phase, r.detectedPhase, r.phase, r.funnel_phase_90d) || null,
+    atsMatchPct: atsMatchPctOf(ra.keywordAlignment || r.keyword_alignment || r.keywordAlignment || {}),
+    detectedPhase: bottleneckTextOf(r.detectedPhase, r.phase, r.funnel_phase_90d, r.primary_bottleneck?.phase, r.primary_bottleneck) || null,
+    effectiveSpecialization: displayTextOf(r.effectiveSpecialization || r.inferredSpecialization) || null,
     // PERF: never the scraped LinkedIn blob in a list response
     // (strip it even for full-doc callers like updateLeadStage).
     answers: (() => { const a = { ...(user.answers || {}) }; delete a.linkedinData; return a })(),
@@ -1010,7 +1013,7 @@ export async function getCandidateDossier(req, res) {
 
     // 4-Phase / Agent Scorecards
     const phases = [
-      { name: 'Career Health', score: leadInfo.overallScore ?? 0, summary: aiReport.primary_bottleneck?.headline || '' },
+      { name: 'Career Health', score: leadInfo.overallScore ?? 0, summary: displayTextOf(aiReport.primary_bottleneck?.headline || aiReport.primary_bottleneck) },
       { name: 'Resume Lab', score: leadInfo.resumeScore ?? 0, summary: dash.gradeLabel || '' },
       { name: 'LinkedIn Studio', score: leadInfo.linkedinScore ?? 0, summary: linkedinProfile.activitySignals?.recencyTier || '' },
       { name: 'Intent Score', score: leadInfo.intentScore ?? 0, summary: leadInfo.leadTier || '' },
@@ -1122,8 +1125,8 @@ export async function getCandidateDossier(req, res) {
       topSkills: Array.isArray(rj.top_skills) && rj.top_skills.length > 0
         ? rj.top_skills
         : (Array.isArray(rj.flatSkills) ? rj.flatSkills.slice(0, 15) : []),
-      detectedPhase: aiReport.detectedPhase || aiReport.phase || aiReport.funnel_phase_90d || aiReport.primary_bottleneck?.phase || null,
-      primaryBottleneck: aiReport.primary_bottleneck || aiReport.primaryBottleneck || null,
+      detectedPhase: bottleneckTextOf(aiReport.detectedPhase, aiReport.phase, aiReport.funnel_phase_90d, aiReport.primary_bottleneck?.phase, aiReport.primary_bottleneck) || null,
+      primaryBottleneck: bottleneckTextOf(aiReport.primary_bottleneck, aiReport.primaryBottleneck) || null,
       targetFitVerdict: aiReport.targetFitVerdict || null,
     }
     const questionnaireAnswers = {
@@ -1660,7 +1663,7 @@ export async function generateLeadPrepDoc(req, res) {
     const force = Boolean(req.body?.force)
     const shipGate = extractShipGate(user.aiReport || {})
     const shipGateWarning = shipGate?.blocked
-      ? 'Ship gate blocked: admin preview only, do not send to candidate without override.'
+      ? 'Needs review — delivery allowed. Quality flag only; review the reasons before sending.'
       : null
     const prep = resolvePrepSource(user)
     if (prep.kind === 'design') {
