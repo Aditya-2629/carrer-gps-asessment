@@ -9,7 +9,7 @@ import {
   DownloadSimple,
 } from '@phosphor-icons/react'
 import TeaserLockBlock from '../TeaserLockBlock'
-import UnlockModal from '../UnlockModal'
+import UnlockModal, { CouponUnlockForm } from '../UnlockModal'
 import useAppStore, { PHASES, showToast } from '../../store/useAppStore'
 import { api, getApiBaseUrl, normalizeReportData } from '../../lib/api'
 import { trackAnalytics, trackFunnelEvent } from '../../lib/analytics'
@@ -1279,6 +1279,33 @@ function ReportDashboardContent({ sharedReportId = null }) {
     onUnlock: openUnlockModal,
   }
 
+  const handleCouponUnlocked = async (data) => {
+          // Coupon auto-unlock (27 Dec): full report right away, without a reload.
+          // Keep the old report display fields (name/role/CTA config);
+          // if the server report does not come, refetch fallback — teaser
+          // placeholders will not stay stuck in the unlocked UI.
+          setUnlockModalState({ open: false, contextLabel: '' })
+          setTeaserConfig((prev) => ({ ...prev, reportUnlocked: true }))
+          let fullReport = data?.report || null
+          if (!fullReport) {
+            try { fullReport = await api.getReport({ userId, email }) } catch (_e) { fullReport = null }
+          }
+          if (fullReport) {
+            setReportData(normalizeReportData({
+              ...reportData,
+              ...fullReport,
+              candidateName: fullReport.candidateName || reportData?.candidateName,
+              targetRole: fullReport.targetRole || reportData?.targetRole,
+              socialLinksConfig: fullReport.socialLinksConfig || reportData?.socialLinksConfig,
+              callBookingUrl: fullReport.callBookingUrl || reportData?.callBookingUrl,
+              whatsappCtaNumber: fullReport.whatsappCtaNumber || reportData?.whatsappCtaNumber,
+              reportUnlocked: true,
+              __teaserRedacted: false,
+            }))
+          }
+          showToast('Coupon applied — your full report is unlocked!', 'success')
+  }
+
   const handleDownloadPdf = async () => {
     trackFunnelEvent('pdf_downloaded', { source: 'sticky_nav', isTeaserLocked, candidateName })
     setIsDownloadingPdf(true)
@@ -1376,6 +1403,36 @@ function ReportDashboardContent({ sharedReportId = null }) {
 
       {/* ─── Main Story-Driven Content Container (Max Width 1280px) ─── */}
       <main className="max-w-7xl mx-auto px-3 sm:px-4 pt-4 sm:pt-6 pb-28 sm:pb-32 space-y-10 print:px-0 print:py-0 print:pb-0 print:space-y-3">
+        {/* Locked preview: coupon entry is visible right at the top,
+            not hidden inside a modal behind a locked section. */}
+        {isTeaserLocked && (
+          <section
+            aria-label="Unlock your full report"
+            className="print:hidden rounded-2xl border border-emerald-500/30 bg-[var(--surface-card)] p-4 sm:p-5 space-y-3"
+          >
+            <div className="space-y-1">
+              <h2 className="text-base sm:text-lg font-bold text-[var(--text-primary)]">
+                You are seeing a preview. Your full report is locked.
+              </h2>
+              <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+                Have a coupon code? Enter it below to unlock the full report right away.
+                No coupon? Book a free 15-minute call or message us on WhatsApp to unlock.
+              </p>
+            </div>
+            <CouponUnlockForm
+              source="report_top"
+              idSuffix="report-top"
+              onCouponUnlocked={handleCouponUnlocked}
+            />
+            <button
+              type="button"
+              onClick={() => openUnlockModal('')}
+              className="text-xs sm:text-sm font-semibold text-emerald-700 dark:text-emerald-400 underline underline-offset-2 cursor-pointer"
+            >
+              See all unlock options
+            </button>
+          </section>
+        )}
         {/* Top-Level Diagnostic Error Gate */}
         {(reportData.partialFailure || (Array.isArray(reportData.failedAgents) && reportData.failedAgents.length > 0)) && (
           <div className="rounded-2xl border-2 border-red-500 bg-red-500/10 p-5 mb-6 text-red-900 dark:text-red-200">
@@ -1554,32 +1611,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
         targetRole={targetRole}
         healthScore={healthScore}
         onBookCall={handleBookCall}
-        onCouponUnlocked={async (data) => {
-          // Coupon auto-unlock (27 Dec): full report right away, without a reload.
-          // Keep the old report display fields (name/role/CTA config);
-          // if the server report does not come, refetch fallback — teaser
-          // placeholders will not stay stuck in the unlocked UI.
-          setUnlockModalState({ open: false, contextLabel: '' })
-          setTeaserConfig((prev) => ({ ...prev, reportUnlocked: true }))
-          let fullReport = data?.report || null
-          if (!fullReport) {
-            try { fullReport = await api.getReport({ userId, email }) } catch (_e) { fullReport = null }
-          }
-          if (fullReport) {
-            setReportData(normalizeReportData({
-              ...reportData,
-              ...fullReport,
-              candidateName: fullReport.candidateName || reportData?.candidateName,
-              targetRole: fullReport.targetRole || reportData?.targetRole,
-              socialLinksConfig: fullReport.socialLinksConfig || reportData?.socialLinksConfig,
-              callBookingUrl: fullReport.callBookingUrl || reportData?.callBookingUrl,
-              whatsappCtaNumber: fullReport.whatsappCtaNumber || reportData?.whatsappCtaNumber,
-              reportUnlocked: true,
-              __teaserRedacted: false,
-            }))
-          }
-          showToast('Coupon applied — your full report is unlocked!', 'success')
-        }}
+        onCouponUnlocked={handleCouponUnlocked}
       />
     </div>
   )

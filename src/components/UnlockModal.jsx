@@ -17,6 +17,64 @@ const DEFAULT_HEADLINE = 'See your full report'
 const DEFAULT_SUBTEXT =
   'Book your free 15-min strategy call or message us on WhatsApp to unlock all bullet rewrites, missing keywords, LinkedIn positioning & your updated ATS resume.'
 
+
+// Shared coupon form: used inside the unlock modal AND directly on the
+// locked teaser report, so a candidate with a coupon can always see
+// where to enter it without hunting for a locked section to click.
+export function CouponUnlockForm({ onCouponUnlocked, source = 'unlock_modal', idSuffix = 'modal' }) {
+  const [couponCode, setCouponCode] = useState('')
+  const [couponState, setCouponState] = useState({ busy: false, error: '', done: false })
+  // Coupon fail = only an inline error; the call/WhatsApp path always
+  // stays visible, nothing locks or breaks.
+  const applyCoupon = async () => {
+    const code = couponCode.trim()
+    if (!code || couponState.busy) return
+    setCouponState({ busy: true, error: '', done: false })
+    try {
+      const data = await api.redeemAccessCode(code)
+      setCouponState({ busy: false, error: '', done: true })
+      trackEvent('coupon_redeemed', { source })
+      if (typeof onCouponUnlocked === 'function') onCouponUnlocked(data)
+    } catch (err) {
+      setCouponState({ busy: false, error: err.message || 'The coupon code could not be applied.', done: false })
+    }
+  }
+  const inputId = `coupon-code-${idSuffix}`
+  return (
+    <div className="rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] p-3.5 space-y-2">
+      <label htmlFor={inputId} className="text-xs font-bold text-[var(--text-primary)]">
+        Have a coupon code? Enter it here and your report will unlock right away
+      </label>
+      <div className="flex gap-2">
+        <input
+          id={inputId}
+          value={couponCode}
+          onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+          onKeyDown={(e) => { if (e.key === 'Enter') applyCoupon() }}
+          placeholder="ABC123"
+          maxLength={12}
+          autoComplete="off"
+          className="min-w-0 flex-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-raised)] px-3 py-2 text-sm font-mono tracking-widest text-[var(--text-primary)]"
+        />
+        <button
+          type="button"
+          onClick={applyCoupon}
+          disabled={couponState.busy || !couponCode.trim()}
+          className="shrink-0 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold px-4 py-2 cursor-pointer"
+        >
+          {couponState.busy ? 'Checking…' : 'Apply'}
+        </button>
+      </div>
+      {couponState.error && (
+        <p role="alert" className="text-xs text-red-600 dark:text-red-400">{couponState.error}</p>
+      )}
+      {couponState.done && (
+        <p className="text-xs text-emerald-600 dark:text-emerald-400">Coupon applied — your full report is unlocked.</p>
+      )}
+    </div>
+  )
+}
+
 export default function UnlockModal({
   isOpen,
   onClose,
@@ -29,24 +87,6 @@ export default function UnlockModal({
   onCouponUnlocked,
 }) {
   const dialogRef = useRef(null)
-  const [couponCode, setCouponCode] = useState('')
-  const [couponState, setCouponState] = useState({ busy: false, error: '', done: false })
-  // Coupon fail = only an inline error; the old call/WhatsApp path
-  // (fallback) always stays visible, nothing locks or breaks.
-  const applyCoupon = async () => {
-    const code = couponCode.trim()
-    if (!code || couponState.busy) return
-    setCouponState({ busy: true, error: '', done: false })
-    try {
-      const data = await api.redeemAccessCode(code)
-      setCouponState({ busy: false, error: '', done: true })
-      trackEvent('coupon_redeemed', { source: 'unlock_modal' })
-      if (typeof onCouponUnlocked === 'function') onCouponUnlocked(data)
-      dialogRef.current?.close()
-    } catch (err) {
-      setCouponState({ busy: false, error: err.message || 'The coupon code could not be applied.', done: false })
-    }
-  }
   const reduceMotion = useReducedMotion()
 
   useEffect(() => {
@@ -226,38 +266,14 @@ export default function UnlockModal({
             </MagnetButton>
           </div>
 
-          {/* Coupon code (if you got one from the admin) — auto unlock as soon as it is entered */}
-          <div className="rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] p-3.5 space-y-2">
-            <label htmlFor="coupon-code" className="text-xs font-bold text-[var(--text-primary)]">
-              Have a coupon code? Enter it here and your report will unlock right away
-            </label>
-            <div className="flex gap-2">
-              <input
-                id="coupon-code"
-                value={couponCode}
-                onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
-                onKeyDown={(e) => { if (e.key === 'Enter') applyCoupon() }}
-                placeholder="ABC123"
-                maxLength={12}
-                autoComplete="off"
-                className="min-w-0 flex-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-raised)] px-3 py-2 text-sm font-mono tracking-widest text-[var(--text-primary)]"
-              />
-              <button
-                type="button"
-                onClick={applyCoupon}
-                disabled={couponState.busy || !couponCode.trim()}
-                className="shrink-0 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold px-4 py-2 cursor-pointer"
-              >
-                {couponState.busy ? 'Checking…' : 'Apply'}
-              </button>
-            </div>
-            {couponState.error && (
-              <p role="alert" className="text-xs text-red-600 dark:text-red-400">{couponState.error}</p>
-            )}
-            {couponState.done && (
-              <p className="text-xs text-emerald-600 dark:text-emerald-400">Coupon applied — your full report is unlocked.</p>
-            )}
-          </div>
+          <CouponUnlockForm
+            source="unlock_modal"
+            idSuffix="modal"
+            onCouponUnlocked={(data) => {
+              if (typeof onCouponUnlocked === 'function') onCouponUnlocked(data)
+              dialogRef.current?.close()
+            }}
+          />
 
           {/* Trust Footer */}
           <div className="pt-1 flex items-center justify-center gap-1.5 text-xs text-[var(--text-muted)]">
