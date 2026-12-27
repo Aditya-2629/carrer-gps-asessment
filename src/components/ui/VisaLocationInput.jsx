@@ -94,7 +94,7 @@ export default function VisaLocationInput({ value, onChange, error }) {
       <div className="space-y-2.5">
         <label className="block text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)] flex items-center gap-1.5">
           <Compass size={15} className="text-[var(--primary)]" />
-          4. Where can you work? (you can skip this)
+          4. Where can you work?
         </label>
         <div className="space-y-2">
           {LOCATION_OPTIONS.map(({ label, value: opt }) => {

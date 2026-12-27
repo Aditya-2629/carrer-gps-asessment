@@ -300,27 +300,26 @@ export default function CraftureLivingCopilot({
         return 'reading'
       }
 
-      if (stepName === 'apps30d' || stepName === 'funnel90d' || stepName === 'targetedMatchPct') {
-        return 'chart'
+      // Situation-wise pose per question — no pose repeats on the next
+      // question, and 'thinking' (idea bulb) is not stuck for 3-4 steps.
+      const STEP_POSE = {
+        linkedin: 'laptop', // checking the profile on a laptop
+        phone: 'wave', // hello, your number
+        visa: 'roadmap', // work route / where you can work
+        targetRole: 'roadmap', // target route
+        targetedMatchPct: 'chart', // match numbers
+        apps30d: 'chart',
+        searchMethods: 'thinking', // thinking how to search
+        externalHelp: 'thumbsup', // someone helping = support
+        consultancy: 'laptop',
+        outreach: 'wave', // reaching out to people
+        funnel90d: 'chart', // 90-day numbers
+        alreadyTried: 'facepalm', // tried everything, still stuck
+        DropOffStage: 'shocked', // where people drop off
+        biggestChallenge: 'angry', // the roadblock
+        frustration: 'angry', // biggest problem right now
       }
-
-      if (stepName === 'linkedin') {
-        return 'laptop'
-      }
-
-      // Diagnostic quiz questions
-      if (
-        stepName === 'targetRole' ||
-        stepName === 'visa' ||
-        stepName === 'DropOffStage' ||
-        stepName === 'biggestChallenge' ||
-        stepName === 'searchMethods' ||
-        stepName === 'alreadyTried' ||
-        stepName === 'consultancy' ||
-        stepName === 'outreach'
-      ) {
-        return 'thinking'
-      }
+      if (STEP_POSE[stepName]) return STEP_POSE[stepName]
 
       return 'wave'
     }
