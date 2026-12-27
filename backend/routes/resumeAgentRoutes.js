@@ -19,6 +19,7 @@ import PromptExample from '../models/PromptExample.js'
 import { resolveDomainFromRole, normalizeRoleKey } from '../services/promptExampleService.js'
 import { llmGateway } from '../ai/gateway/llmGateway.js'
 import { replaceUnverifiedNumericTokens } from '../agents/resume/validation/claimValidator.js'
+import { PRECISION } from '../ai/promptPrecision.js'
 
 const router = express.Router()
 
@@ -274,7 +275,7 @@ Write the single 18-32 word publication-ready bullet now.`
         purpose: 'resume_analysis',
         task: 'bullet_rewrites',
         messages: [
-          { role: 'system', content: systemPrompt },
+          { role: 'system', content: systemPrompt + PRECISION.writer },
           { role: 'user', content: userPrompt },
         ],
         model: 'google/gemini-2.5-flash-lite',

@@ -93,4 +93,55 @@ router.post('/', async (req, res) => {
   }
 })
 
+
+// ── Widget feedback proxy (27 Dec 2026) ──────────────────────────────────
+// Frontend widget pehle vault endpoint ko hardcoded key ke saath direct call
+// karta tha. Ab key sirf backend environment (FEEDBACK_API_KEY) mein hai;
+// widget apne backend ko call karta hai, backend vault ko forward karta hai.
+// Rate limit: server.js ka feedbackLimiter (10 / 15 min / IP) is path par bhi
+// lagta hai kyunki ye /api/feedback ke neeche hai.
+const VAULT_FEEDBACK_ENDPOINT = process.env.FEEDBACK_VAULT_ENDPOINT || 'https://vault.api.crafture.space/api/feedback'
+
+router.post('/widget', async (req, res) => {
+  const { app, type, message, pageUrl, version, contactEmail, images } = req.body || {}
+  if (!message || typeof message !== 'string' || !message.trim() || message.length > 5000) {
+    return res.status(400).json({ success: false, message: 'Feedback message is required.' })
+  }
+  if (images !== undefined && (!Array.isArray(images) || images.length > 4 || images.some((i) => typeof i !== 'string' || i.length > 2_000_000))) {
+    return res.status(400).json({ success: false, message: 'Images too large or too many.' })
+  }
+  const apiKey = process.env.FEEDBACK_API_KEY
+  if (!apiKey) {
+    // Admin-visible flag; key kabhi log nahi hoti. Candidate flow nahi tootta,
+    // widget sirf "try again" dikhata hai.
+    console.error('[FeedbackWidget] ADMIN_FLAG feedback_widget_key_missing: FEEDBACK_API_KEY env not set, widget feedback dropped')
+    return res.status(503).json({ success: false, message: 'Feedback is temporarily unavailable.' })
+  }
+  try {
+    const payload = {
+      app: typeof app === 'string' ? app.slice(0, 100) : 'career-gps',
+      type: ['bug', 'feature', 'feedback'].includes(type) ? type : 'feedback',
+      message: message.trim(),
+      pageUrl: typeof pageUrl === 'string' ? pageUrl.slice(0, 500) : undefined,
+      ...(version ? { version: String(version).slice(0, 50) } : {}),
+      ...(contactEmail ? { contactEmail: String(contactEmail).slice(0, 200) } : {}),
+      ...(images?.length ? { images } : {}),
+    }
+    const vaultRes = await fetch(VAULT_FEEDBACK_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(10000),
+    })
+    if (!vaultRes.ok) {
+      console.error(`[FeedbackWidget] ADMIN_FLAG feedback_vault_error: vault responded ${vaultRes.status}`)
+      return res.status(502).json({ success: false, message: 'Could not send feedback right now.' })
+    }
+    return res.status(200).json({ success: true, message: 'Feedback sent.' })
+  } catch (err) {
+    console.error('[FeedbackWidget] ADMIN_FLAG feedback_vault_unreachable:', err?.name || 'error')
+    return res.status(502).json({ success: false, message: 'Could not send feedback right now.' })
+  }
+})
+
 export default router

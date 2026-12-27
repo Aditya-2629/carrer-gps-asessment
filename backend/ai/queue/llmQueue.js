@@ -11,6 +11,29 @@
 
 import { ProviderError, PROVIDER_ERROR_CODES } from '../gateway/providerErrors.js'
 
+// 25 Dec 2026: concurrency env-configurable for staging load test.
+// Default stays 4/provider — do NOT raise production default without
+// staging evidence (provider 429 behaviour unmeasured). Staging steps:
+// LLM_CONCURRENCY_OPENROUTER=8, load 5/10/25 jobs, watch 429s + bill,
+// then 12 only if clean. See CONCURRENCY-FIX-25DEC.md.
+function envInt(name, fallback) {
+  const v = Number.parseInt(process.env[name] || '', 10)
+  return Number.isFinite(v) && v >= 1 ? v : fallback
+}
+export function llmQueueEnvConfig() {
+  return {
+    concurrencyLimits: {
+      gemini: envInt('LLM_CONCURRENCY_GEMINI', 4),
+      groq: envInt('LLM_CONCURRENCY_GROQ', 4),
+      nvidia: envInt('LLM_CONCURRENCY_NVIDIA', 4),
+      openrouter: envInt('LLM_CONCURRENCY_OPENROUTER', 4),
+      grok: envInt('LLM_CONCURRENCY_GROK', 4),
+    },
+    maxQueueDepth: envInt('LLM_QUEUE_DEPTH', 50),
+    maxWaitMs: envInt('LLM_QUEUE_MAX_WAIT_MS', 30000),
+  }
+}
+
 export class BoundedLLMQueue {
   /**
    * @param {Object} options
@@ -169,6 +192,11 @@ export class BoundedLLMQueue {
 
     const item = queue.shift()
     if (!item) return
+    // More slots free + more waiting: keep dispatching (interval pacing
+    // in the next pump call still spaces provider calls).
+    if (queue.length > 0 && active + 1 < limit) {
+      setTimeout(() => this.pump(provider), this.defaultIntervalMs)
+    }
 
     clearTimeout(item.timeoutId)
     this.activeCounts.set(provider, active + 1)
@@ -208,5 +236,5 @@ export class BoundedLLMQueue {
   }
 }
 
-export const llmQueue = new BoundedLLMQueue()
+export const llmQueue = new BoundedLLMQueue(llmQueueEnvConfig())
 export default llmQueue

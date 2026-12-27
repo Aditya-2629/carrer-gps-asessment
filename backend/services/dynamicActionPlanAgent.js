@@ -6,6 +6,10 @@ import {
   buildDynamicPlaybookPlan,
 } from '../utils/situationalPlaybookEngine.js'
 import { getDiagnosticLensForProfile } from '../utils/craftureKnowledgeBase.js'
+import { PRECISION } from '../ai/promptPrecision.js'
+import { finalizeOverviewPlan } from './overviewRepeatGate27Dec.js'
+import { runFallbackChain } from './fallbackChain27Dec.js'
+import { answerText } from '../utils/assessmentFormatting.js'
 
 function safeParseJson(rawContent) {
   if (!rawContent || typeof rawContent !== 'string') return null
@@ -59,26 +63,25 @@ const ARCHETYPE_TEAM_LABELS = {
  * and recruiter diagnostics. Tailored dynamically to the candidate's targetRole,
  * skills, resume proof density, and funnel friction.
  */
-function normalizeThreeStepPriorityActions(actions = [], fallbackActions = []) {
+function normalizeThreeStepPriorityActions(actions = [], fallbackActions = [], stepsPerCard = 3) {
   const result = []
   for (let i = 0; i < 3; i++) {
     const act = actions[i] || fallbackActions[i] || {}
     const fb = fallbackActions[i] || {}
 
     let rawSteps = Array.isArray(act.steps) ? act.steps.filter((s) => typeof s === 'string' && s.trim().length > 0) : []
-    if (rawSteps.length < 3 && typeof act.whatToDo === 'string' && act.whatToDo.length > 30) {
+    if (rawSteps.length < stepsPerCard && typeof act.whatToDo === 'string' && act.whatToDo.length > 30) {
       const splitSentences = act.whatToDo.split(/(?<=[.!?])\s+/).filter(Boolean)
       rawSteps = [...rawSteps, ...splitSentences]
     }
 
-    const fbSteps = Array.isArray(fb.steps) && fb.steps.length >= 3 ? fb.steps : [
-      'Audit your current assets against domain standards and target job descriptions.',
-      'Implement concrete changes using verified production metrics and the STAR Method (Situation, Task, Action, Result).',
-      'Review output against target criteria and track stage conversion velocity.'
+    const fbSteps = Array.isArray(fb.steps) && fb.steps.length >= 1 ? fb.steps : [
+      fb.whatToDo || 'Pick the one change that unblocks your next application batch.',
+      fb.successMetric ? `Done when: ${fb.successMetric}` : 'Write down what changed before you apply again.',
     ]
 
     const finalSteps = []
-    for (let sIdx = 0; sIdx < 3; sIdx++) {
+    for (let sIdx = 0; sIdx < stepsPerCard; sIdx++) {
       finalSteps.push(rawSteps[sIdx] || fbSteps[sIdx] || fbSteps[0])
     }
 
@@ -99,26 +102,25 @@ function normalizeThreeStepPriorityActions(actions = [], fallbackActions = []) {
   return result
 }
 
-function normalizeThreeActionMilestones(milestones = [], fallbackMilestones = []) {
+function normalizeThreeActionMilestones(milestones = [], fallbackMilestones = [], stepsPerCard = 3) {
   const result = []
   for (let i = 0; i < 3; i++) {
     const m = milestones[i] || fallbackMilestones[i] || {}
     const fb = fallbackMilestones[i] || {}
 
     let rawActions = Array.isArray(m.actions) ? m.actions.filter((a) => typeof a === 'string' && a.trim().length > 0) : []
-    if (rawActions.length < 3 && typeof m.plan === 'string' && m.plan.length > 20) {
+    if (rawActions.length < stepsPerCard && typeof m.plan === 'string' && m.plan.length > 20) {
       const splitSentences = m.plan.split(/(?<=[.!?])\s+/).filter(Boolean)
       rawActions = [...rawActions, ...splitSentences]
     }
 
-    const fbActions = Array.isArray(fb.actions) && fb.actions.length >= 3 ? fb.actions : [
-      'Execute core milestone objectives with measurable weekly quotas and tracking.',
-      'Refine application and interview artifacts using empirical recruiter feedback.',
-      'Track stage conversion gates to confirm advancement to the next phase.'
+    const fbActions = Array.isArray(fb.actions) && fb.actions.length >= 1 ? fb.actions : [
+      fb.goal || 'Finish the main goal for this period.',
+      fb.successSignal ? `Done when: ${fb.successSignal}` : 'Check the result before the next period starts.',
     ]
 
     const finalActions = []
-    for (let aIdx = 0; aIdx < 3; aIdx++) {
+    for (let aIdx = 0; aIdx < stepsPerCard; aIdx++) {
       finalActions.push(rawActions[aIdx] || fbActions[aIdx] || fbActions[0])
     }
 
@@ -138,26 +140,25 @@ function normalizeThreeActionMilestones(milestones = [], fallbackMilestones = []
   return result
 }
 
-function normalizeSevenDayQuickPlan(days = [], fallbackDays = []) {
+function normalizeSevenDayQuickPlan(days = [], fallbackDays = [], stepsPerCard = 3) {
   const result = []
   for (let i = 0; i < 7; i++) {
     const d = days[i] || fallbackDays[i] || {}
     const fb = fallbackDays[i] || {}
 
     let rawSteps = Array.isArray(d.steps) ? d.steps.filter((s) => typeof s === 'string' && s.trim().length > 0) : []
-    if (rawSteps.length < 3 && typeof d.action === 'string' && d.action.length > 20) {
+    if (rawSteps.length < stepsPerCard && typeof d.action === 'string' && d.action.length > 20) {
       const splitSentences = d.action.split(/(?<=[.!?])\s+/).filter(Boolean)
       rawSteps = [...rawSteps, ...splitSentences]
     }
 
-    const fbSteps = Array.isArray(fb.steps) && fb.steps.length >= 3 ? fb.steps : [
-      'Audit the primary focus area for today against benchmark criteria.',
-      'Implement concrete changes naming exact tools, metrics, and evidence.',
-      'Review output against target criteria before closing the sprint day.'
+    const fbSteps = Array.isArray(fb.steps) && fb.steps.length >= 1 ? fb.steps : [
+      fb.action || 'Do the main task for today first.',
+      fb.deliverable ? `Done when: ${fb.deliverable}` : 'Write down what changed today.',
     ]
 
     const finalSteps = []
-    for (let sIdx = 0; sIdx < 3; sIdx++) {
+    for (let sIdx = 0; sIdx < stepsPerCard; sIdx++) {
       finalSteps.push(rawSteps[sIdx] || fbSteps[sIdx] || fbSteps[0])
     }
 
@@ -251,12 +252,68 @@ export function buildDeterministicActionPlan({
     variationSeed: options.variationSeed || Date.now(),
   })
 
-  const normalizedPriority = normalizeThreeStepPriorityActions(playbookPlan.priorityActions || [], [])
-  const normalizedMilestones = normalizeThreeActionMilestones(playbookPlan.milestonePathway || [], [])
-  const normalizedSevenDay = normalizeSevenDayQuickPlan(playbookPlan.sevenDayQuickPlan || [], [])
+  const normalizedPriority = normalizeThreeStepPriorityActions(playbookPlan.priorityActions || [], [], 2)
+  const normalizedMilestones = normalizeThreeActionMilestones(playbookPlan.milestonePathway || [], [], 2)
+  const normalizedSevenDay = normalizeSevenDayQuickPlan(playbookPlan.sevenDayQuickPlan || [], [], 2)
 
-  return {
+  // Template body cause-driven (27 Dec 2026, Aditya fallback faisla):
+  // pehle deterministic plan chhah candidate mein 76-94% ek jaisa tha,
+  // 39 step, shared step 67%. Ab har card ke dono step candidate ke
+  // asal cause se bante hain — matched situation, missing skill,
+  // verified proof, latest company, boli hui problem — playbook body
+  // sirf grounding hai, candidate ko wahi text nahi jata. Step
+  // 39 se 26 (2 per card), generic line hati.
+  const situations = Array.isArray(playbookPlan.matchedSituations) ? playbookPlan.matchedSituations : []
+  const statedProblem = answerText(answers.frustration)
+    || (answers.biggestChallenge && answers.biggestChallenge !== 'Other' ? answerText(answers.biggestChallenge) : '')
+  const pick = (arr, i) => (arr.length ? arr[Math.abs(i) % arr.length] : null)
+  // Har step ka apna number: variant aur hisse alag-alag ghumte hain
+  // taaki ek hi plan ke andar bhi step repeat na ho.
+  let stepCounter = 0
+  const causeStep = () => {
+    const n = stepCounter++
+    const sit = pick(situations, n)
+    const missing = pick(finalMissingList, Math.floor(n / 2))
+    const verified = pick(verifiedSkillsList, Math.floor(n / 3))
+    const variants = [
+      sit?.actionableFix ? `Your main blocker first: ${sit.actionableFix}` : null,
+      missing ? `Close your ${missing} gap for ${targetRole} roles: learn the basics, then add one honest proof line only after you have used it.` : null,
+      verified ? `Prove ${verified} from your ${cleanCompany} work: pick one bullet, name the task, the tool, and the result in plain words.` : null,
+      sit?.diagnosis ? `Fix this first: ${sit.diagnosis}` : null,
+      statedProblem ? `Work on the problem you wrote yourself: "${statedProblem.slice(0, 160)}" — note the last three times it happened and what they had in common.` : null,
+      verified ? `Say your ${verified} story from ${cleanCompany} out loud in one minute: problem, your part, result. Record it once and listen.` : null,
+      missing ? `Find two live ${targetRole} job posts asking for ${missing}; copy the exact words they use into your notes, not into your resume yet.` : null,
+      sit?.rootCause ? `Why this keeps happening: ${sit.rootCause} Write one line on how you will answer it on the next call.` : null,
+      verified ? `Open your ${cleanCompany} bullet that uses ${verified} and underline the number in it; if there is no number, write what changed because of that work.` : null,
+      missing ? `Spend forty minutes on ${missing} basics today, then write three lines on where it would fit in your ${cleanCompany} work.` : null,
+      sit?.exampleScript ? `Practice this line out loud twice: ${sit.exampleScript}` : null,
+      verified ? `Message one person from ${cleanCompany} who saw your ${verified} work and ask if they will back it up if a recruiter calls.` : null,
+      missing ? `Check whether ${missing} is truly needed for the ${targetRole} posts you want, or only nice to have; note the answer with two post links.` : null,
+      sit?.exitKpi ? `Your finish line for this blocker: ${sit.exitKpi} Write today's number next to it.` : null,
+    ].filter(Boolean)
+    return variants.length ? variants[n % variants.length] : null
+  }
+  const applyCauseBody = (cards, key, withWhy) => cards.forEach((card, i) => {
+    const pair = [causeStep(), causeStep()].filter(Boolean)
+    if (pair.length) card[key] = pair.slice(0, 2)
+    if (withWhy) {
+      const sit = pick(situations, i)
+      if (sit?.diagnosis && card.whyItMatters) card.whyItMatters = sit.diagnosis
+    }
+  })
+  applyCauseBody(normalizedPriority, 'steps', true)
+  applyCauseBody(normalizedSevenDay, 'steps', false)
+  applyCauseBody(normalizedMilestones, 'actions', false)
+  if (statedProblem && normalizedSevenDay[0] && Array.isArray(normalizedSevenDay[0].steps)) {
+    normalizedSevenDay[0].steps = [
+      `Start with the problem you wrote yourself: "${statedProblem.slice(0, 220)}" — today, write down the last three times it happened and what each one had in common.`,
+      ...normalizedSevenDay[0].steps.slice(1),
+    ]
+  }
+
+  return finalizeOverviewPlan({
     ...playbookPlan,
+    candidateStatedProblem: statedProblem || null,
     priorityActions: normalizedPriority,
     top_actions: normalizedPriority,
     milestonePathway: normalizedMilestones,
@@ -266,7 +323,7 @@ export function buildDeterministicActionPlan({
     unquantifiedBulletsCount: playbookPlan.unquantifiedBulletsCount,
     totalBulletsCount: playbookPlan.totalBulletsCount,
     missingSkillsPriority: finalMissingList.slice(0, 5),
-  }
+  }, { missingSkills: finalMissingList, targetRole, presentCompany: cleanCompany, alreadyTried: answers.alreadyTried || [] })
 }
 
 export async function generateDynamicActionPlan({
@@ -431,7 +488,8 @@ Candidate Search Habits & Pain Points:
 - External Help / Agency: ${answers.externalHelp || 'Solo'}
 - Weekly Outreach / Monthly Referrals: ${answers.outreach || '0'} DMs/wk | ${answers.referralsMonth || '0'} referrals/mo
 - Already Tried: ${Array.isArray(answers.alreadyTried) ? answers.alreadyTried.join(', ') : (answers.alreadyTried || 'None')}
-- Biggest Frustration / Challenge: ${answers.frustration || answers.biggestChallenge || 'Not specified'}
+- ALREADY-TRIED RULE (27 Dec 2026): never suggest again anything in Already Tried, in any card title, step or milestone. For each tried item give only the next level: measure why it did not work, compare results, change only one variable. Code checks every step against Already Tried and replaces repeats.
+- Biggest Frustration / Challenge: ${answerText(answers.frustration) || (answers.biggestChallenge !== 'Other' ? answerText(answers.biggestChallenge) : '') || 'Not specified'}
 MATCHED SITUATIONAL PLAYBOOK DIAGNOSES:
 ${(fallback.matchedSituations || []).map((s) => `• [${s.id}] ${s.area} | Trigger: ${s.trigger}\n  Diagnosis: ${s.diagnosis}\n  Root Cause: ${s.rootCause}\n  Actionable Fix: ${s.actionableFix}\n  Script/Example: ${s.exampleScript}\n  Exit KPI: ${s.exitKpi}`).join('\n\n')}
 
@@ -526,48 +584,46 @@ OUTPUT JSON SCHEMA:
   ]
 }`
 
-  let response = null
-  // 1. Primary: Groq with openai/gpt-oss-120b (fast, eliminates OpenRouter timeouts and burns zero credits)
-  try {
-    response = await llmGateway.generate({
+  // Fallback chain (Aditya, 27 Dec 2026 IST 02:46): GPT-OSS primary,
+  // fail par GPT-OSS dobara try, phir Gemini Flash-Lite OpenRouter
+  // se, template sabse aakhri. Test stand-in seam (0 paid):
+  // options.generateFn teeno attempt chalata hai; production
+  // undefined = llmGateway. Stand-in fail ho to paid call nahi jati.
+  const generate = typeof options.generateFn === 'function'
+    ? options.generateFn
+    : (req) => llmGateway.generate(req)
+  const chainResult = await runFallbackChain({
+    lane: 'action_plan',
+    generate,
+    primaryModel: options.model || undefined,
+    request: (attempt) => ({
       purpose: 'dynamic_action_plan',
       task: 'action_plan_generation',
-      preferredProvider: options.preferredProvider || 'groq',
-      model: options.model || 'openai/gpt-oss-120b',
       messages: [
-        { role: 'system', content: systemPrompt },
+        { role: 'system', content: systemPrompt + PRECISION.diagnosis },
         { role: 'user', content: userPrompt },
       ],
       responseFormat: { type: 'json_object' },
-      temperature: 0.5,
+      temperature: attempt.role === 'primary' ? 0.5 : 0.2,
       maxTokens: 3000,
-      timeoutMs: options.timeoutMs || 15000,
-    })
-  } catch (primErr) {
-    console.warn('[DynamicActionPlanAgent] Primary Groq action plan generation failed:', primErr.message)
-  }
-
-  // 2. Secondary Fallback: OpenRouter with google/gemini-3.5-flash-lite
-  if (!response?.text && !response?.content) {
-    try {
-      console.log('[DynamicActionPlanAgent] Invoking secondary fallback via OpenRouter (google/gemini-3.5-flash-lite)...')
-      response = await llmGateway.generate({
-        purpose: 'dynamic_action_plan',
-        task: 'action_plan_generation',
-        preferredProvider: 'openrouter',
-        model: 'google/gemini-2.5-flash-lite',
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-        responseFormat: { type: 'json_object' },
-        temperature: 0.2,
-        maxTokens: 3000,
-        timeoutMs: 45000,
-      })
-    } catch (secErr) {
-      console.warn('[DynamicActionPlanAgent] Secondary fallback failed:', secErr.message)
-    }
+      timeoutMs: attempt.role === 'gemini_fallback' ? 45000 : (options.timeoutMs || 15000),
+    }),
+    validate: (res) => {
+      const parsed = safeParseJson(res?.text || res?.content || '')
+      return Boolean(parsed
+        && Array.isArray(parsed.sevenDayQuickPlan) && parsed.sevenDayQuickPlan.length >= 5
+        && Array.isArray(parsed.milestonePathway) && parsed.milestonePathway.length >= 3)
+    },
+  })
+  const response = chainResult.response
+  const chainMeta = {
+    fallbackTrace: chainResult.trace,
+    degraded: chainResult.degraded,
+    degradedReason: chainResult.degradedReason,
+    adminFlags: chainResult.adminFlags,
+    needsAdminReview: chainResult.usedTemplate,
+    actualModel: chainResult.actualModel,
+    fallbackAttemptRole: chainResult.attemptRole,
   }
 
   if (response) {
@@ -597,7 +653,7 @@ OUTPUT JSON SCHEMA:
 
       const resolvedQuery = parsed.hiringManagerSearchQuery || parsed.booleanSearchString || fallback.hiringManagerSearchQuery || fallback.booleanSearchString
 
-      return {
+      return finalizeOverviewPlan({
         recruiterVerdict: parsed.recruiterVerdict || parsed.sixSecondRecruiterVerdict || fallback.recruiterVerdict,
         sixSecondRecruiterVerdict: parsed.sixSecondRecruiterVerdict || parsed.recruiterVerdict || fallback.sixSecondRecruiterVerdict,
         hiringManagerSearches: fallback.hiringManagerSearches || hiringManagerSearches,
@@ -615,24 +671,28 @@ OUTPUT JSON SCHEMA:
         roadmap: normalizedMilestones,
         matchedSituations: fallback.matchedSituations || [],
         isDynamic: true,
-      }
+        ...chainMeta,
+      }, { missingSkills: missingSkillsList, targetRole, presentCompany, alreadyTried: answers.alreadyTried || [] })
     }
   }
 
   const normalizedFallbackPriority = normalizeThreeStepPriorityActions(
     fallback.priorityActions || fallback.top_actions || [],
-    []
+    [],
+    2
   )
   const normalizedFallbackMilestones = normalizeThreeActionMilestones(
     fallback.milestonePathway || fallback.strategicRoadmap || [],
-    []
+    [],
+    2
   )
   const normalizedFallbackSevenDay = normalizeSevenDayQuickPlan(
     fallback.sevenDayQuickPlan || [],
-    []
+    [],
+    2
   )
 
-  return {
+  return finalizeOverviewPlan({
     ...fallback,
     priorityActions: normalizedFallbackPriority,
     top_actions: normalizedFallbackPriority,
@@ -642,7 +702,8 @@ OUTPUT JSON SCHEMA:
     sevenDayQuickPlan: normalizedFallbackSevenDay,
     matchedSituations: fallback.matchedSituations || [],
     isDynamic: false,
-  }
+    ...chainMeta,
+  }, { missingSkills: missingSkillsList, targetRole, presentCompany, alreadyTried: answers.alreadyTried || [] })
 }
 
 export default {

@@ -3,6 +3,8 @@ import generateOTP from '../utils/generateOTP.js'
 import ReportJob from '../models/ReportJob.js'
 import { generateUserToken } from '../utils/userAuth.js'
 import { sendOtpEmail } from '../utils/adminEmails.js'
+import { redactReportForTeaser } from '../utils/teaserRedactor.js'
+import { getGlobalSettings } from '../models/AppSettings.js'
 
 // Send OTP (First-time or re-test)
 export const sendOtp = async (req, res) => {
@@ -130,12 +132,25 @@ export const verifyOtp = async (req, res) => {
 
     const sessionToken = generateUserToken(user._id)
 
+    // Teaser lock (27 Dec tod-phod): resend-OTP ke baad verify par pehle
+    // FULL unredacted aiReport mil jata tha — locked teaser bypass.
+    // Report hamesha teaser state ke hisaab se redacted jayega;
+    // settings fail ho to fail-closed (teaser ON maano).
+    const settings = await getGlobalSettings().catch(() => null)
+    const teaserModeEnabled = settings ? Boolean(settings.teaserModeEnabled) : true
+    const reportUnlocked = Boolean(user.reportUnlocked)
+    const safeReport = user.aiReport
+      ? redactReportForTeaser(user.aiReport, { teaserModeEnabled, reportUnlocked })
+      : null
+
     return res.status(200).json({
       success: true,
       message: 'Email verified successfully.',
       userId: user._id,
       sessionToken,
-      report: user.aiReport || null,
+      report: safeReport,
+      teaserModeEnabled,
+      reportUnlocked,
       hasAnswers: Boolean(user.answers && Object.keys(user.answers).length > 0),
     })
   } catch (error) {

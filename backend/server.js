@@ -23,6 +23,12 @@ import { initMarketAutoScheduler } from './jobs/marketJd/marketAutoScheduler.js'
 import { syncDbApiKeys } from './ai/gateway/roundRobinKeyManager.js'
 import { apifyKeyPool } from './utils/smartKeyPool.js'
 import { syncRuntimeEngineConfigFromDb } from './controllers/adminDynamicController.js'
+import { mongoConnectOptions } from './utils/mongoPool.js'
+import { recordError, flushPendingErrors } from './services/errorTracking.js'
+import {
+  collectHealthReport, healthTransitionRecorder,
+  createDbReconnectManager, connectWithRetry, startHealthSelfCheck,
+} from './services/healthCheck.js'
 
 // Load environment variables
 dotenv.config()
@@ -100,7 +106,6 @@ const frontendOrigins = [
 // CORS — public web, external admin panels, and localhost
 const allowedOrigins = [
   'https://careergps.crafture.me',
-  'https://www.careergps.crafture.me',
   'https://careergps.admin.crafture.me',
   'https://admin.crafture.me',
   'https://career-gps-admin.crafture.workers.dev',
@@ -132,6 +137,8 @@ app.use(cors({
 }))
 
 // Reduce JSON/URL-encoded payload limit to 2mb (Multer manages 10mb file uploads separately)
+// Widget feedback images (data URLs) ke liye bada limit, sirf is path par
+app.use('/api/feedback/widget', express.json({ limit: '8mb' }))
 app.use(express.json({ limit: '2mb' }))
 app.use(express.urlencoded({ limit: '2mb', extended: true }))
 
@@ -202,7 +209,7 @@ app.get('/api/settings/public', async (_req, res) => {
     })
   } catch {
     return res.status(200).json({
-      teaserModeEnabled: false,
+      teaserModeEnabled: true, // fail-closed: settings fail = teaser ON
       teaserVisiblePercent: 50,
       bookingUrl: 'https://superprofile.bio/bookings/crafture?sessionId=678f9349e36a40199ee74cbe',
       whatsappNumber: '',
@@ -221,7 +228,7 @@ app.get('/api/settings/public', async (_req, res) => {
   }
 })
 
-// Single-use Access Code / Coupon Unlock (OTP-verified session mandatory)
+// Access-code redeem: OTP-verified candidate only, unlocks own report only.
 app.post('/api/report/redeem-code', userSessionGuard, redeemAccessCode)
 
 // Public Shareable Report Route (zero extra DB storage; reads from existing User/Assessment record)
@@ -231,6 +238,21 @@ app.get('/api/report/:id/pdf', getPublicReportPdfById)
 // Booking Webhook Auto-Sync (SuperProfile / Calendly)
 app.post('/api/webhooks/booking', async (req, res) => {
   try {
+    // Webhook spoof guard (27 Dec tod-phod): BOOKING_WEBHOOK_SECRET set
+    // ho to header match zaroori (SuperProfile/Calendly mein wahi secret
+    // daalna hoga). Set na ho to purana flow chalta hai (fallback) —
+    // webhook sirf callBooked mark karta hai, report unlock NAHI karta,
+    // isliye leak risk nahi, sirf fake-booking risk hai. Secret set
+    // karna Aditya ka ek-step kaam hai (flag in audit report).
+    const webhookSecret = (process.env.BOOKING_WEBHOOK_SECRET || '').trim()
+    if (webhookSecret) {
+      const given = String(req.headers['x-webhook-secret'] || req.headers['x-booking-secret'] || '')
+      const a = Buffer.from(given), bBuf = Buffer.from(webhookSecret)
+      const { timingSafeEqual } = await import('node:crypto')
+      if (a.length !== bBuf.length || !timingSafeEqual(a, bBuf)) {
+        return res.status(401).json({ success: false, message: 'Invalid webhook secret.' })
+      }
+    }
     const b = req.body || {}
     const rawEmail =
       b.email ||
@@ -303,9 +325,32 @@ app.post('/api/webhooks/booking', async (req, res) => {
   }
 })
 
-// Health Check
-app.get('/health', (req, res) => {
-  res.status(200).json({ status: 'UP', message: 'Career GPS API is running smoothly.' })
+// Health Check — asal halat, sirf zinda nahi (25 Dec 2026).
+// database / queue / llm har hisse ka ok|dikkat plain detail ke saath.
+// Database down ho to 503 (traffic/host ko sach pata chale, restart ka
+// mauka mile); baaki dikkat par 200 + status DIKKAT (LLM key ki wajah
+// se restart-loop na bane). Dikkat transition error tracking mein
+// record hota hai, theek hone par khud resolve.
+app.get('/health', async (req, res) => {
+  try {
+    const report = await collectHealthReport()
+    void healthTransitionRecorder.observe(report)
+    const httpStatus = report.checks.database.status === 'ok' ? 200 : 503
+    return res.status(httpStatus).json({
+      ...report,
+      message: report.ok
+        ? 'Career GPS API is running smoothly.'
+        : `Dikkat hai: ${report.dikkat.join(', ')} — detail checks mein hai.`,
+    })
+  } catch (err) {
+    console.error('[Health] Report fail:', err?.message || err)
+    return res.status(503).json({ status: 'DIKKAT', ok: false, dikkat: ['health_check'] })
+  }
+})
+
+// Liveness: process zinda hai ya nahi, bas itna (host restart ke liye).
+app.get('/health/live', (req, res) => {
+  res.status(200).json({ status: 'UP', uptimeSeconds: Math.round(process.uptime()) })
 })
 
 // ─── Global Error Handler ─────────────────────────────────────────────────────
@@ -371,8 +416,32 @@ app.use((err, req, res, next) => {
 const startServer = async () => {
   try {
     const mongoUri = process.env.MONGO_URI || 'mongodb://localhost:27017/career-gps'
-    await mongoose.connect(mongoUri)
+    // Explicit pool (utils/mongoPool.js): default maxPoolSize 100/instance
+    // Atlas M0 ke ~500 total limit ko kha jata; queue 4 reports ke hisaab
+    // se 15 kaafi hai. Env se override: MONGO_MAX_POOL_SIZE aadi.
+    // Startup par DB thodi der down ho to backoff ke saath kuch try;
+    // phir bhi na jude to exit(1) — host (Render/systemd/supervisor)
+    // process ko dobara uthayega.
+    await connectWithRetry(() => mongoose.connect(mongoUri, mongoConnectOptions()))
     console.log('Successfully connected to MongoDB database.')
+
+    // DB-down ke time buffer hue error events ab likh do. Runtime mein
+    // connection toote to record + backoff reconnect (apne aap uthna);
+    // wapas jude to flush + DB error groups khud resolve. recordError
+    // kabhi throw nahi karta, ye listeners server ko nahi gira sakte.
+    void flushPendingErrors()
+    const dbReconnect = createDbReconnectManager({
+      connect: () => mongoose.connect(mongoUri, mongoConnectOptions()),
+    })
+    mongoose.connection.on('disconnected', () => dbReconnect.onDisconnected())
+    mongoose.connection.on('error', (err) => {
+      void recordError({ step: 'database', code: 'DB_RUNTIME_ERROR', message: err?.message || String(err) })
+    })
+    mongoose.connection.on('connected', () => dbReconnect.onConnected())
+    mongoose.connection.on('reconnected', () => dbReconnect.onConnected())
+    // Apne aap check: har minute health + dikkat record/resolve +
+    // atke orphan job ki safai.
+    startHealthSelfCheck()
 
     await syncDbApiKeys()
     await syncRuntimeEngineConfigFromDb()
@@ -439,8 +508,31 @@ const startServer = async () => {
 
     process.on('SIGTERM', () => shutdown('SIGTERM'))
     process.on('SIGINT', () => shutdown('SIGINT'))
+
+    // Crash par zombie process nahi: record karke saaf exit(1), taaki
+    // host (Render/systemd/scripts/supervise.js) use apne aap uthaye.
+    const crashExit = (kind, err) => {
+      console.error(`[Server] ${kind} — restart ke liye exit kar raha hoon:`, err?.stack || err)
+      Promise.race([
+        recordError({
+          step: 'other', code: 'PROCESS_CRASH',
+          message: `${kind}: ${err?.message || String(err)}`,
+        }),
+        new Promise((r) => setTimeout(r, 2000)),
+      ]).finally(() => process.exit(1))
+    }
+    process.on('uncaughtException', (err) => crashExit('uncaughtException', err))
+    process.on('unhandledRejection', (err) => crashExit('unhandledRejection', err))
   } catch (error) {
     console.error('Failed to initialize connection or start server:', error)
+    // Capture: connect ke BAAD ki startup step fail ho to DB up hai aur
+    // event likh jayega. Connect hi fail ho to DB down hai — event sirf
+    // buffer/console mein rahega aur process exit ke saath jayega; us
+    // case mein upar wala console log hi saboot hai (jhoothi guarantee nahi).
+    await recordError({
+      step: 'database', code: 'DB_CONNECT_FAILED',
+      message: error?.message || String(error),
+    }).catch(() => {})
     process.exit(1)
   }
 }

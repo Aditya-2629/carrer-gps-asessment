@@ -34,6 +34,25 @@ import {
   JEV_CHAT_INTENTS,
 } from '../agents/resume/scoring/jevChatIntentClassifier.js'
 import { derive90dFunnelFromAnswers, getRoleTechBenchmark90d } from '../utils/funnelPhaseEngine.js'
+import { PRECISION } from '../ai/promptPrecision.js'
+import { redactReportForTeaser } from '../utils/teaserRedactor.js'
+import { getGlobalSettings } from '../models/AppSettings.js'
+
+// Teaser lock (27 Dec tod-phod): locked candidate ka chat dossier
+// REDACTED report se banta hai — locked missing keywords / rewrites
+// chat ke through leak nahi honge. Settings fail = fail-closed.
+async function teaserLockedDossier(user) {
+  const settings = await getGlobalSettings().catch(() => null)
+  const teaserModeEnabled = settings ? Boolean(settings.teaserModeEnabled) : true
+  const reportUnlocked = Boolean(user?.reportUnlocked)
+  if (!teaserModeEnabled || reportUnlocked) return extractCandidateDossier(user)
+  const safeUser = { ...user, aiReport: redactReportForTeaser(user?.aiReport || {}, { teaserModeEnabled, reportUnlocked }) }
+  const dossier = extractCandidateDossier(safeUser)
+  dossier.teaserLocked = true
+  // Locked bullet items dossier mein nahi (recommendation = rewrite leak)
+  dossier.bulletGaps = (dossier.bulletGaps || []).filter((b) => b.bullet)
+  return dossier
+}
 
 /**
  * Guardrail: Converts any accidental LLM raw JSON responses into clean conversational Markdown.
@@ -421,6 +440,11 @@ export const buildChatbotSystemPrompt = (dossier = {}, extraContext = '', intent
 
   const extraContextBlock = extraContext ? `\n\n[RELEVANT CRAFTURE FAQS & INTELLIGENCE]\n${extraContext}` : ''
 
+  // Teaser lock: locked report ke rewrites/keywords chat se nahi khulenge.
+  const teaserLockBlock = dossier.teaserLocked
+    ? `\n\n[TEASER LOCK — HARD RULE]\nThis candidate's full report is locked (50% preview). You may discuss only the visible diagnosis above. Do NOT write ready-to-paste rewritten bullets, a rewritten summary, LinkedIn headline/About rewrites, cold DM scripts, or list missing keywords beyond those already named above. If asked for any of those, warmly say they unlock free after booking the 1:1 call, messaging on WhatsApp, or entering a coupon code in the report — and offer to explain the visible diagnosis instead.`
+    : ''
+
   let intentSpecializedBlock = ''
   if (intentId === 'REWRITE_BULLET') {
     intentSpecializedBlock = `\n\n[INTENT DIRECTIVE: RESUME BULLET REWRITE]
@@ -536,7 +560,7 @@ Keep all answers short, direct, friendly, and practical. NEVER suggest Pramp or 
 4. READY-TO-USE EXAMPLES: When asked to write a bullet or message, write the EXACT ready-to-copy text in a \`\`\`text ... \`\`\` block.
 5. NEXT STEP: End every response with 1 simple, natural next step or question.
 6. 90-DAY FUNNEL COACHING: If the candidate asks why they are not getting calls or offers, cite their 90-day funnel phase (${funnelDiagnosis.phase || 'Phase 1'}: ${funnelDiagnosis.phaseName || 'Resume to Screening'}) and concrete numbers (${funnelDiagnosis.calls90d ?? funnel.recruiterScreens} calls vs benchmark 36). If Easy Apply is high (${funnelDiagnosis.easyApplyPct || 0}%), tell them plainly to stop clicking Easy Apply and switch to tailored company site applications with matching keywords.
-7. SITUATIONAL PLAYBOOK SOURCING: When advising on outreach, elevator pitches, salary discussions, or resume restructuring, leverage the candidate's exact matched situations and example scripts (SIT-01 to SIT-30) without generic filler.${intentSpecializedBlock}${extraContextBlock}`
+7. SITUATIONAL PLAYBOOK SOURCING: When advising on outreach, elevator pitches, salary discussions, or resume restructuring, leverage the candidate's exact matched situations and example scripts (SIT-01 to SIT-30) without generic filler.${intentSpecializedBlock}${extraContextBlock}${teaserLockBlock}`
 }
 
 /**
@@ -677,7 +701,7 @@ export async function handleChatStream(req, res) {
       return res.status(401).json({ success: false, message: 'Session expired or user not found. Please reload your report.' })
     }
 
-    const dossier = extractCandidateDossier(user)
+    const dossier = await teaserLockedDossier(user)
 
     // Optional RAG context enrichment with 2s timeout guard
     let ragKnowledgeContext = ''
@@ -714,7 +738,7 @@ export async function handleChatStream(req, res) {
       : rawQuestion
 
     const messages = [
-      { role: 'system', content: systemPrompt },
+      { role: 'system', content: systemPrompt + PRECISION.diagnosis },
       ...historyMessages,
       { role: 'user', content: String(userMessageContent).slice(0, 1200) },
     ]
@@ -828,7 +852,7 @@ export async function handleChatMessage(req, res) {
       return res.status(401).json({ success: false, message: 'Session expired or user not found. Please reload your report.' })
     }
 
-    const dossier = extractCandidateDossier(user)
+    const dossier = await teaserLockedDossier(user)
     const intent = classifyChatIntent(rawQuestion)
 
     // Optional RAG context enrichment with 2s timeout guard & Crafture FAQ injection
@@ -865,7 +889,7 @@ export async function handleChatMessage(req, res) {
       : rawQuestion
 
     const messages = [
-      { role: 'system', content: systemPrompt },
+      { role: 'system', content: systemPrompt + PRECISION.diagnosis },
       ...historyMessages,
       { role: 'user', content: String(userMessageContent).slice(0, 1200) },
     ]

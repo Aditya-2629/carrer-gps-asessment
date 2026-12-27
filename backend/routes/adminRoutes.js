@@ -84,12 +84,17 @@ import {
   getAttributionAnalytics,
   getSkillGapHeatmap,
 } from '../controllers/adminTelemetryController.js'
-import { adminGuard } from '../utils/adminAuth.js'
 import {
   bulkCreateAccessCodes,
   listAccessCodes,
   revokeAccessCode,
 } from '../controllers/adminAccessCodeController.js'
+import {
+  listAdminErrors,
+  getAdminError,
+  resolveAdminError,
+} from '../controllers/adminErrorController.js'
+import { adminGuard } from '../utils/adminAuth.js'
 
 const router = Router()
 
@@ -114,10 +119,17 @@ router.post('/leads/:id/override-bullet', overrideBulletRewrite)
 router.post('/leads/:id/prep-doc/generate', generateLeadPrepDoc)
 router.get('/leads/:id/prep-doc/pdf', downloadLeadPrepDocPdf)
 
-// ── Single-Use Access Codes / Trial Coupon Unlock System ─────────────────────
-router.post('/access-codes/bulk', bulkCreateAccessCodes)
+// ── Access Codes / Coupons (single-use, admin-generated) ────────────────────
 router.get('/access-codes', listAccessCodes)
-router.patch('/access-codes/:id/revoke', revokeAccessCode)
+router.post('/access-codes/bulk-generate', bulkCreateAccessCodes)
+router.post('/access-codes/bulk', bulkCreateAccessCodes) // old-backend alias
+router.post('/access-codes/:id/revoke', revokeAccessCode)
+router.patch('/access-codes/:id/revoke', revokeAccessCode) // old-backend alias
+
+// ── Error Tracking (grouped step+code, plain-language summary) ──────────────
+router.get('/errors', listAdminErrors)
+router.get('/errors/:id', getAdminError)
+router.post('/errors/:id/resolve', resolveAdminError)
 
 // ── Global App Settings (50% Teaser Mode & CTAs) ─────────────────────────────
 router.get('/settings', getAppSettings)

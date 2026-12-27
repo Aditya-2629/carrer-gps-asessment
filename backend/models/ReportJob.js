@@ -21,6 +21,11 @@ const reportJobSchema = new mongoose.Schema(
     ],
     aiReport: { type: mongoose.Schema.Types.Mixed, default: null },
     error: { type: String, default: null },
+    // 25 Dec 2026 idempotency: set to String(userId) while queued/running,
+    // unset on done/failed. Unique sparse index below makes concurrent
+    // duplicate POSTs collide in the DB (11000) instead of both spending —
+    // the in-memory guard alone had a check-then-await race.
+    activeKey: { type: String, default: undefined },
   },
   { timestamps: true }
 )
@@ -28,6 +33,10 @@ const reportJobSchema = new mongoose.Schema(
 // 24-hour TTL index: automatically purges completed/failed in-flight job documents after 24 hours
 // without affecting the permanent User.aiReport stored on the User document.
 reportJobSchema.index({ createdAt: 1 }, { expireAfterSeconds: 86400 })
+// One active (queued/running) job per user, enforced by Mongo itself.
+// NOTE deploy: if legacy duplicate active jobs exist, index build fails —
+// clear stale queued/running jobs first (staging checklist).
+reportJobSchema.index({ activeKey: 1 }, { unique: true, sparse: true })
 
 const ReportJob = mongoose.model('ReportJob', reportJobSchema)
 export default ReportJob

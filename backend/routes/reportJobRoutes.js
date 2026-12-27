@@ -11,6 +11,7 @@
  */
 
 import { Router } from 'express'
+import rateLimit from 'express-rate-limit'
 import crypto from 'crypto'
 import { EventEmitter } from 'node:events'
 import mongoose from 'mongoose'
@@ -28,11 +29,13 @@ import { inFlightFastCatch, triggerFastCatchForBucket, ensurePriorityMarketBucke
 import { resolveMarketBucket } from '../agents/resume/market/marketBucketResolver.js'
 import JobMarketBucket from '../models/JobMarketBucket.js'
 import JobMarketVersion from '../models/JobMarketVersion.js'
+import { reportJobQueue } from '../utils/reportJobQueue.js'
+import { recordError } from '../services/errorTracking.js'
 
 async function redactForRequest(report, userId, isAdmin) {
   if (!report || isAdmin) return report
   const [settings, user] = await Promise.all([
-    getGlobalSettings().catch(() => ({ teaserModeEnabled: false })),
+    getGlobalSettings().catch(() => ({ teaserModeEnabled: true })), // fail-closed
     userId ? User.findById(userId).select('reportUnlocked').lean().catch(() => null) : null,
   ])
   return redactReportForTeaser(report, {
@@ -45,10 +48,22 @@ const router = Router()
 
 // Protect all report job endpoints behind authenticated user session (prevents IDOR)
 router.use(userSessionGuard)
+// Team5 S02/N15: asal rate-limit (package pehle se tha, use nahi hota tha)
+router.use(rateLimit({ windowMs: 60 * 60 * 1000, max: 30,
+  message: { success: false, message: 'Bahut zyada requests — ek ghante baad dobara try karein.' } }))
 
 // Per-job event bus (in-memory; single-instance safe)
 const bus = (globalThis.__reportJobBus ||= new EventEmitter())
 bus.setMaxListeners(50)
+
+// Candidate-visible queue position updates over the same SSE bus.
+reportJobQueue.onPosition = (jobId, position) => {
+  bus.emit(jobId, {
+    at: new Date().toISOString(), stage: 'queued', agent: 'all',
+    message: `You are number ${position} in line — your report starts soon.`,
+    queuePosition: position,
+  })
+}
 
 function pushEvent(job, stage, message, agent = null) {
   const event = { at: new Date().toISOString(), stage, message, agent }
@@ -69,7 +84,7 @@ router.post('/', async (req, res) => {
       })
     }
 
-    const { userId, sessionId, semanticProfile, precomputedResumeAgent, precomputedResumeJson, linkedinData } = req.body || {}
+    const { userId, sessionId, semanticProfile } = req.body || {} // client precomputed*/linkedinData ignored
     if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
       return res.status(400).json({ success: false, message: 'Valid userId is required.' })
     }
@@ -83,9 +98,33 @@ router.post('/', async (req, res) => {
       }
     }
 
+    // Idempotency (25 Dec 2026 race fix): reserve SYNCHRONOUSLY before any
+    // await, so concurrent duplicate POSTs cannot both pass the check.
+    // DB backstop: ReportJob.activeKey unique sparse index (11000 below).
+    // Duplicate check runs BEFORE the 5/hour hit counter (critic finding:
+    // a duplicate must not burn the user's hourly allowance).
+    const guard = (globalThis.__reportJobGuard ||= { runningByUser: new Map(), hits: new Map() })
+    const existingJobId = guard.runningByUser.get(userId)
+    if (existingJobId && existingJobId !== 'reserving') {
+      return res.status(202).json({ success: true, jobId: existingJobId, duplicate: true, queuePosition: reportJobQueue.positionOf(existingJobId) })
+    }
+    if (existingJobId === 'reserving') {
+      // Twin request is mid-create; DB index will hand us the same job.
+      const twin = await ReportJob.findOne({ activeKey: String(userId) }).select('_id').lean().catch(() => null)
+      if (twin) return res.status(202).json({ success: true, jobId: twin._id.toString(), duplicate: true, queuePosition: reportJobQueue.positionOf(twin._id.toString()) })
+      return res.status(409).set('Retry-After', '3').json({ success: false, code: 'JOB_CREATING', message: 'Report ban raha hai — ek pal ruk kar dobara try karein.' })
+    }
+    guard.runningByUser.set(userId, 'reserving')
+    const releaseReservation = () => {
+      if (guard.runningByUser.get(userId) === 'reserving') guard.runningByUser.delete(userId)
+    }
+    const nowMs = Date.now()
+    const hits = (guard.hits.get(userId) || []).filter((t) => nowMs - t < 3600e3)
+    if (hits.length >= 5) { releaseReservation(); return res.status(429).json({ success: false, code: 'RATE_LIMITED', message: 'Bahut zyada report requests — kuch der baad try karein.' }) }
     const user = await User.findById(userId).select('isVerified answers').lean()
-    if (!user) return res.status(404).json({ success: false, message: 'User not found.' })
-    if (!user.isVerified) return res.status(403).json({ success: false, message: 'Email not verified.' })
+    if (!user) { releaseReservation(); return res.status(404).json({ success: false, message: 'User not found.' }) }
+    if (!user.isVerified) { releaseReservation(); return res.status(403).json({ success: false, message: 'Email not verified.' }) }
+    hits.push(nowMs); guard.hits.set(userId, hits)
 
     // Reset unlock/delivery flags for every new report run so re-submitted emails start locked in Teaser Mode
     await User.updateOne(
@@ -93,26 +132,67 @@ router.post('/', async (req, res) => {
       { $set: { reportUnlocked: false, unlockedAt: null, deliveredAt: null } }
     ).catch(() => {})
 
-    const job = await ReportJob.create({
-      userId,
-      status: 'queued',
-      events: [
-        {
-          at: new Date().toISOString(),
-          stage: 'agents_running',
-          agent: 'all',
-          message: 'Deploying Resume, LinkedIn & Atlas agents in parallel…',
-        },
-      ],
-    })
+    let job
+    try {
+      job = await ReportJob.create({
+        userId,
+        status: 'queued',
+        activeKey: String(userId),
+        events: [
+          {
+            at: new Date().toISOString(),
+            stage: 'queued',
+            agent: 'all',
+            message: 'Your report is in line — starting shortly…',
+          },
+        ],
+      })
+    } catch (createErr) {
+      releaseReservation()
+      if (createErr?.code === 11000) {
+        // DB idempotency: another active job for this user already exists.
+        const twin = await ReportJob.findOne({ activeKey: String(userId) }).select('_id createdAt').lean().catch(() => null)
+        // Restart recovery: a job stuck queued/running >30 min with no
+        // in-process queue entry is dead — clear it so the user is not
+        // blocked forever, then ask client to retry (fresh create).
+        if (twin && Date.now() - new Date(twin.createdAt).getTime() > 30 * 60e3
+            && reportJobQueue.positionOf(twin._id.toString()) === -1) {
+          await ReportJob.updateOne({ _id: twin._id }, { $set: { status: 'failed', error: 'Stale job cleared after restart' }, $unset: { activeKey: 1 } }).catch(() => {})
+          return res.status(409).set('Retry-After', '3').json({ success: false, code: 'STALE_JOB_CLEARED', message: 'Purana atka report saaf kar diya — dobara try karein.' })
+        }
+        if (twin) {
+          guard.runningByUser.set(userId, twin._id.toString())
+          return res.status(202).json({ success: true, jobId: twin._id.toString(), duplicate: true, queuePosition: reportJobQueue.positionOf(twin._id.toString()) })
+        }
+      }
+      throw createErr
+    }
     const jobId = job._id.toString()
+    guard.runningByUser.set(userId, jobId) // duplicate submit = wahi job
     costTracker.setActiveRunId(jobId, userId, sessionId || null)
-    // Fire-and-forget worker — the client is streaming, not waiting on this
-    processJob(jobId, userId, parsedProfile, { precomputedResumeAgent, precomputedResumeJson, linkedinData, sessionId: sessionId || null })
+    // FIFO queue + semaphore (25 Dec): bounded running jobs, visible
+    // position for waiters, 429 + Retry-After only when queue is full.
+    const admitted = reportJobQueue.enqueue(jobId, () =>
+      processJob(jobId, userId, parsedProfile, { sessionId: sessionId || null }))
+    if (!admitted.accepted) {
+      guard.runningByUser.delete(userId)
+      await ReportJob.deleteOne({ _id: jobId }).catch(() => {})
+      return res.status(429).set('Retry-After', String(admitted.retryAfterSeconds)).json({
+        success: false, code: 'QUEUE_FULL', retryAfterSeconds: admitted.retryAfterSeconds,
+        message: 'Bahut saare reports line mein hain — thodi der baad try karein.',
+      })
+    }
+    if (admitted.position > 0) {
+      pushEvent(job, 'queued', `You are number ${admitted.position} in line — your report starts soon.`, 'all')
+      await job.save().catch(() => {})
+      bus.emit(jobId, { at: new Date().toISOString(), stage: 'queued', message: `You are number ${admitted.position} in line.`, agent: 'all', queuePosition: admitted.position })
+    }
 
-    return res.status(202).json({ success: true, jobId })
+    return res.status(202).json({ success: true, jobId, queuePosition: admitted.position })
   } catch (err) {
     console.error('[ReportJob] create failed:', err)
+    const g = globalThis.__reportJobGuard
+    if (g) for (const [u, j] of g.runningByUser) if (j === 'reserving') g.runningByUser.delete(u)
     return res.status(500).json({ success: false, message: 'Failed to create report job.' })
   }
 })
@@ -183,7 +263,7 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
       }
 
       if (activeCatchPromise) {
-        pushEvent(job, 'market_benchmarking', `Comparing your profile against 90+ live market JDs for ${targetRole}…`, 'market')
+        pushEvent(job, 'market_benchmarking', `Tumhari profile ko 35–50 real market JDs se compare kar rahe hain (${targetRole})…`, 'market')
         await job.save().catch(() => {})
         try {
           // 50s safety timeout so jobs never hang indefinitely
@@ -204,9 +284,6 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
       runId: jobId,
       jobId,
       semanticProfile,
-      precomputedResumeAgent: options.precomputedResumeAgent || null,
-      precomputedResumeJson: options.precomputedResumeJson || null,
-      precomputedLinkedinData: options.linkedinData || null,
       targetJobDescription: semanticProfile?.targetJobDescription || '',
       marketData: resolvedMarketData || null,
       onProgress: ({ stage, message, agent }) => pushEvent(job, stage, message, agent || null),
@@ -217,6 +294,7 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
     const cleanReport = JSON.parse(JSON.stringify(aiReport))
     job.aiReport = cleanReport
     job.status = 'done'
+    job.activeKey = undefined // free the idempotency slot
     const finalEvent = { at: new Date().toISOString(), stage: 'report_ready', message: 'Report ready.', agent: 'overall', report: cleanReport }
     job.events.push({ at: finalEvent.at, stage: finalEvent.stage, message: finalEvent.message, agent: finalEvent.agent })
     await job.save()
@@ -242,10 +320,18 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
     bus.emit(jobId, finalEvent)
   } catch (err) {
     console.error('[ReportJob] processing failed:', err.message)
+    // Capture (25 Dec): report job ka final fail — LLM gateway ke
+    // bahar phata ho tab bhi Errors page par dikhega. Flow same hai.
+    void recordError({
+      step: 'diagnosis', code: 'REPORT_GENERATION_FAILED', userId,
+      reportRef: jobId, message: err?.message || String(err),
+      meta: { via: 'report_job' },
+    })
     try {
       const job = await ReportJob.findById(jobId)
       if (job) {
         job.status = 'failed'
+        job.activeKey = undefined // free the idempotency slot
         job.error = err.message
         pushEvent(job, 'job_failed', err.message, 'all')
         await job.save()
@@ -257,6 +343,9 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
   } finally {
     costTracker.printRunSummary(jobId)
     running.delete(jobId)
+    // Team1: idempotency guard saaf karo taaki agla legit job na atke
+    const guard = globalThis.__reportJobGuard
+    if (guard) for (const [u, j] of guard.runningByUser) if (j === jobId) guard.runningByUser.delete(u)
     // Free SSE listeners for this job shortly after completion
     setTimeout(() => {
       bus.removeAllListeners(jobId)
@@ -278,22 +367,14 @@ router.get('/:id', async (req, res) => {
       return res.status(403).json({ success: false, message: 'Forbidden: You do not have permission to view this report job.' })
     }
 
-    // Fallback: If user already has aiReport saved in MongoDB, treat job as done immediately
-    if (job.status !== 'done' && job.userId) {
-      try {
-        const user = await User.findById(job.userId).select('aiReport').lean()
-        if (user?.aiReport) {
-          job.status = 'done'
-          job.aiReport = user.aiReport
-        }
-      } catch (_e) {}
-    }
+    // Team1 wire-up: stale fallback HATA — job done nahi to purana aiReport
+    // "done" bana ke kabhi nahi (galat resume ka report bharosa todta hai).
 
     if (job.aiReport) {
       job.aiReport = await redactForRequest(job.aiReport, job.userId, req.isAdmin)
     }
 
-    return res.status(200).json({ success: true, ...job })
+    return res.status(200).json({ success: true, ...job, queuePosition: reportJobQueue.positionOf(String(job._id)) })
   } catch (err) {
     return res.status(500).json({ success: false, message: 'Failed to load job.' })
   }
@@ -314,16 +395,7 @@ router.get('/:id/stream', async (req, res) => {
     return res.status(403).json({ success: false, message: 'Forbidden: You do not have permission to view this report job.' })
   }
 
-  // Fallback: If user already has aiReport saved, recover immediately
-  if (job.status !== 'done' && job.userId) {
-    try {
-      const user = await User.findById(job.userId).select('aiReport').lean()
-      if (user?.aiReport) {
-        job.status = 'done'
-        job.aiReport = user.aiReport
-      }
-    } catch (_e) {}
-  }
+  // Team1 wire-up: stale fallback HATA (stream par bhi) — upar poll wala rule.
 
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',

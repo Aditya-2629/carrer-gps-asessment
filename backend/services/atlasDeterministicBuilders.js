@@ -316,7 +316,22 @@ export function build7DayRapidTriageSprint(
  * @param {number} [candidateScore=70] - Overall career GPS health score
  * @returns {{xp_level: string, xp_current: number, xp_progress: string, missions: Array<object>}}
  */
-export function buildGamifiedMissionBoard(priorityActions = [], phaseId = 1, candidateScore = 70) {
+/**
+ * MISSION BOARD BAND HAI (Point 12, Aditya faisla 27 Dec 2026 IST):
+ * 6 fixed mission, 4 har candidate ke liye shabd-shah ek jaise —
+ * generic risk 90%+. Wire MAT karo. Galti se wire ho jaye to bhi ye
+ * guard null dega; sirf jaan-boojh kar options.allowGenericMissionBoard
+ * === true (aur env MISSION_BOARD_ENABLED=true) par hi board banega.
+ * Asli candidate-specific board bane tabhi ye guard hate.
+ */
+export const MISSION_BOARD_ENABLED = ['1', 'true', 'yes', 'on']
+  .includes(String(process.env.MISSION_BOARD_ENABLED || '').trim().toLowerCase())
+
+export function buildGamifiedMissionBoard(priorityActions = [], phaseId = 1, candidateScore = 70, options = {}) {
+  if (!MISSION_BOARD_ENABLED || options?.allowGenericMissionBoard !== true) {
+    console.warn('[MissionBoard] Guard: generic mission board band hai (Point 12) — null diya, wire mat karo.')
+    return null
+  }
   const score = Math.max(0, Math.min(100, Number(candidateScore) || 70))
   const phase = Number(phaseId) || 1
 

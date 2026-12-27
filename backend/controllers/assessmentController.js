@@ -22,15 +22,24 @@ import { generateReportBundle } from '../services/reportGeneration.js'
 import { VALID_FORM_KEYS } from '../utils/assessmentFormatting.js'
 import { generateAtsResumeDocx } from '../utils/resumeDocxGenerator.js'
 import { buildAtsTailoredDocx } from '../services/docxResumeService.js'
+import {
+  classifyConfirmations,
+  buildConfirmationRecords,
+  mergeConfirmationRecords,
+  confirmationSummary,
+  skillSense,
+} from '../services/confirmationRecord.js'
 import { determineSkillBucket, cleanTargetRoleTitle, sanitizeAndValidateResume } from '../services/resumeValidator.js'
 import { weaveKeywordsAndBuildLedger, batchWeaveBulletsWithLLM } from '../agents/resume/market/smartKeywordWeaver.js'
 import { llmGateway } from '../ai/gateway/llmGateway.js'
 import { costTracker } from '../utils/costTracker.js'
-import { DOCXParser } from '../services/documentParser/docxParser.js'
-import { PDFParser } from '../services/documentParser/pdfParser.js'
 import { analyzeTimeline } from '../agents/resume/signals/timelineAnalyzer.js'
 import { isR2Configured, uploadToR2 } from '../services/r2StorageService.js'
 import { redactReportForTeaser } from '../utils/teaserRedactor.js'
+import { validateAnswersInput, validateResumeFile } from '../services/wireupGuards.js'
+import { recordError } from '../services/errorTracking.js'
+import { PRECISION } from '../ai/promptPrecision.js'
+import crypto from 'crypto'
 
 function compactLinkedinData(raw) {
   if (!raw || typeof raw !== 'object') return null
@@ -72,205 +81,6 @@ export function decodeHtmlEntities(str) {
     .replace(/&#39;|&apos;/gi, "'")
 }
 
-// Helper function to parse uploaded resume to JSON using Gemini API with multi-key & model fallback
-const parseResumeToJSON = async (fileBuffer, mimeType = '', filename = '') => {
-  if (!fileBuffer || fileBuffer.length === 0) {
-    throw new Error('Resume file is empty or corrupted. Please upload a valid document.')
-  }
-
-  const prompt = `
-You are an expert Resume Parser and ATS Specialist.
-Analyze the attached resume document and convert it into a structured JSON object.
-
-CRITICAL: Return ONLY a valid, raw JSON object (NO markdown fences, NO backticks, NO surrounding text).
-
-STRICT EXPERIENCE & BOUNDARY RULES:
-1. EXPERIENCE BOUNDARIES: A company name, employment date range, or location header must NEVER be placed inside the "bullets" array of any experience block.
-2. If you encounter a new company name (e.g. "Company A", "Company B", "Enterprise Corp"), treat it as the START of a completely new experience object.
-3. In each experience object:
-   - "role": ONLY the candidate's exact title (e.g. "Software Engineer", "Full Stack Developer"). NEVER put company name or dates inside "role".
-   - "company": ONLY the employer organization name (e.g. "Company A", "Company B").
-   - "location": City and State/Country (e.g. "New York, NY", "San Francisco, CA"). NEVER put programming languages or skills in "location".
-   - "startDate" and "endDate": The timeline (e.g. "Jul 2022", "Jun 2024").
-4. "bullets": Every item MUST be an actual technical achievement or responsibility starting with an active action verb. Discard any bullet that is simply a company name, date, or location header.
-5. "skills": Return an array of discrete, individual technical skills (e.g. ["Python", "Go", "Docker", "AWS"]). Do not return malformed strings with unbalanced parentheses.
-
-Use this exact schema:
-{
-  "candidate_name": "Full name",
-  "target_role": "Target or current job title",
-  "years_of_experience": "Estimated total years of experience",
-  "contact": {
-    "email": "Email address or N/A",
-    "phone": "Phone number or N/A",
-    "location": "City, State/Country or N/A",
-    "linkedin": "LinkedIn URL or N/A",
-    "github": "GitHub URL or N/A"
-  },
-  "experiences": [
-    {
-      "role": "Software Engineer",
-      "company": "Company Name",
-      "location": "City, State",
-      "startDate": "Mon YYYY",
-      "endDate": "Mon YYYY or Present",
-      "isCurrent": false,
-      "bullets": [
-        "Verbatim achievement starting with action verb..."
-      ]
-    }
-  ],
-  "projects": [
-    {
-      "title": "Project Title",
-      "techStack": "Technologies used",
-      "bullets": ["Verbatim bullet..."]
-    }
-  ],
-  "skills": ["Skill1", "Skill2"],
-  "education": ["Degree, Institution, Year"]
-}
-`
-
-  const cleanFilename = String(filename || '').toLowerCase()
-  const cleanMime = String(mimeType || '').toLowerCase()
-  const isDocx =
-    cleanFilename.endsWith('.docx') ||
-    cleanFilename.endsWith('.doc') ||
-    cleanMime.includes('word') ||
-    cleanMime.includes('officedocument')
-
-  let resumeText = ''
-
-  if (isDocx) {
-    // 1. DOCX Support: Extract structured text & bullets via Mammoth
-    console.log(`[AssessmentController] Parsing Word document (${filename || 'resume.docx'}) via DOCXParser...`)
-    const docxResult = await DOCXParser.parse(fileBuffer)
-    resumeText = docxResult?.text?.trim() || ''
-  } else {
-    // 2. PDF Support: Extract text via PDFParser with pdf-parse fallback
-    try {
-      const pdfResult = await PDFParser.parse(fileBuffer)
-      resumeText = pdfResult?.text?.trim() || ''
-      if (!resumeText) {
-        const pdfParse = (await import('pdf-parse')).default || (await import('pdf-parse')).PDFParse
-        const pdfData = await pdfParse(fileBuffer)
-        resumeText = pdfData?.text?.trim() || ''
-      }
-    } catch (pdfErr) {
-      console.warn('[AssessmentController] PDF parsing failed:', pdfErr.message)
-      resumeText = ''
-    }
-  }
-
-  const readableCharsCount = (resumeText.match(/[a-zA-Z0-9]/g) || []).length
-  const isBinaryPdf = /%PDF-\d\.\d/.test(resumeText.slice(0, 50))
-
-  if (!resumeText || readableCharsCount < 40 || isBinaryPdf) {
-    throw new Error('Could not extract readable text from this PDF. It may be scanned/image-only or password-protected.')
-  }
-
-  const userPrompt = `${prompt}\n\nCANDIDATE RESUME TEXT CONTENT:\n\n${resumeText.slice(0, 15000)}`
-
-  // Use OpenRouter via LLMGateway (Bypasses Google direct 429 quota lockouts)
-  const { text: responseText } = await llmGateway.generate({
-    purpose: 'resume_parsing',
-    task: 'resume_synthesis',
-    preferredProvider: 'openrouter',
-    model: 'google/gemini-2.5-flash-lite',
-    messages: [{ role: 'user', content: userPrompt }],
-    responseFormat: 'json_object',
-    temperature: 0.1,
-    maxTokens: 4096,
-  })
-
-  let parsed = null
-  const cleanJson = responseText.replace(/```json/gi, '').replace(/```/g, '').trim()
-  try {
-    parsed = JSON.parse(cleanJson)
-  } catch (_e) {
-    const { jsonrepair } = await import('jsonrepair')
-    parsed = JSON.parse(jsonrepair(cleanJson))
-  }
-
-  // Sanitize missing_ats_keywords to remove any placeholder values
-  const placeholderPatterns = [
-    /^keyword\d+$/i,
-    /quantified roi metrics/i,
-    /star achievement bullets/i,
-    /ci\/cd automation/i,
-    /kubernetes orchestration/i,
-  ]
-  const allExtractedSkills = [
-    ...(Array.isArray(parsed.skills) ? parsed.skills : []),
-    ...(Array.isArray(parsed.top_skills) ? parsed.top_skills : [])
-  ].map((s) => (typeof s === 'string' ? s : s?.name || '')).filter(Boolean)
-
-  if (Array.isArray(parsed.missing_ats_keywords)) {
-    parsed.missing_ats_keywords = parsed.missing_ats_keywords
-      .map((kw) => (typeof kw === 'string' ? kw.trim() : ''))
-      .filter((kw) => {
-        if (!kw || placeholderPatterns.some((p) => p.test(kw))) return false
-        const kwLower = kw.toLowerCase()
-        const isAlreadyPresent = allExtractedSkills.some((s) => {
-          const sLower = s.toLowerCase()
-          if (sLower === kwLower || sLower.includes(kwLower) || kwLower.includes(sLower)) return true
-          const tokens = sLower.split(/[^a-z0-9+#.]+/).filter(Boolean)
-          return tokens.includes(kwLower)
-        })
-        return !isAlreadyPresent
-      })
-  } else {
-    parsed.missing_ats_keywords = []
-  }
-
-  if (parsed.candidate_name) parsed.candidate_name = decodeHtmlEntities(parsed.candidate_name)
-  if (parsed.target_role) parsed.target_role = decodeHtmlEntities(parsed.target_role)
-  if (Array.isArray(parsed.skills)) parsed.skills = parsed.skills.map(s => typeof s === 'string' ? decodeHtmlEntities(s) : s)
-  if (Array.isArray(parsed.top_skills)) parsed.top_skills = parsed.top_skills.map(s => typeof s === 'string' ? decodeHtmlEntities(s) : s)
-
-  if (parsed.summary != null) {
-    if (typeof parsed.summary === 'string') {
-      parsed.summary = decodeHtmlEntities(parsed.summary).trim()
-    } else if (typeof parsed.summary === 'object') {
-      const summaryText = parsed.summary.text || parsed.summary.content || parsed.summary.summary || ''
-      parsed.summary = decodeHtmlEntities(String(summaryText)).trim()
-    } else {
-      parsed.summary = String(parsed.summary).trim()
-    }
-  } else {
-    parsed.summary = ''
-  }
-
-  if (parsed.executive_ai_critique) {
-    parsed.executive_ai_critique = balanceParentheses(decodeHtmlEntities(parsed.executive_ai_critique))
-  }
-  if (Array.isArray(parsed.experiences)) {
-    parsed.experiences.forEach((exp) => {
-      if (exp.role) exp.role = decodeHtmlEntities(exp.role)
-      if (exp.company) exp.company = decodeHtmlEntities(exp.company)
-      if (Array.isArray(exp.bullets)) {
-        exp.bullets = exp.bullets.map((b) => (typeof b === 'string' ? balanceParentheses(decodeHtmlEntities(b)) : b))
-      }
-    })
-  }
-  if (Array.isArray(parsed.projects)) {
-    parsed.projects.forEach((proj) => {
-      if (proj.title) proj.title = decodeHtmlEntities(proj.title)
-      if (Array.isArray(proj.bullets)) {
-        proj.bullets = proj.bullets.map((b) => (typeof b === 'string' ? balanceParentheses(decodeHtmlEntities(b)) : b))
-      }
-    })
-  }
-  if (Array.isArray(parsed.strengths)) {
-    parsed.strengths = parsed.strengths.map((s) => (typeof s === 'string' ? balanceParentheses(decodeHtmlEntities(s)) : s))
-  }
-  if (Array.isArray(parsed.red_flags)) {
-    parsed.red_flags = parsed.red_flags.map((rf) => (typeof rf === 'string' ? balanceParentheses(decodeHtmlEntities(rf)) : rf))
-  }
-
-  return parsed
-}
 
 export function mapCanonicalResumeToResumeJson(canonicalResume) {
   if (!canonicalResume || typeof canonicalResume !== 'object') return null
@@ -297,8 +107,11 @@ export function mapCanonicalResumeToResumeJson(canonicalResume) {
   canonicalResume.totalExperienceYears = totalExperienceYears
   canonicalResume.years_of_experience = years_of_experience
 
+  const cleanMapText = (v) => decodeHtmlEntities(String(v || ''))
+    .replace(/\[Extracted\s+Document\s+Links:[^\]]*\]/gi, ' ')
+    .replace(/\s{2,}/g, ' ').trim()
   const experiences = Array.isArray(rawExp) ? rawExp.map((e) => ({
-    role: e.role || e.title || '',
+    role: cleanMapText(e.role || e.title || '').replace(/\s+(?:United States(?:\s*\/\s*India)?|India|USA|Remote)$/i, '').trim(),
     company: e.company || e.organization || '',
     location: e.location || '',
     startDate: e.startDate || e.start_date || '',
@@ -312,24 +125,55 @@ export function mapCanonicalResumeToResumeJson(canonicalResume) {
   const rawProj = canonicalResume.projects || []
   const projects = Array.isArray(rawProj) ? rawProj.map((p) => ({
     title: p.title || p.name || '',
-    techStack: Array.isArray(p.techStack) ? p.techStack.join(', ') : (p.techStack || (Array.isArray(p.technologies) ? p.technologies.join(', ') : '')),
-    bullets: Array.isArray(p.bullets)
+    techStack: Array.isArray(p.techStack) ? p.techStack.join(', ') : (p.techStack || (Array.isArray(p.technologies) ? p.technologies.join(', ') : (p.technologies || ''))),
+    dates: p.dates || (p.startDate && p.endDate ? `${p.startDate} - ${p.endDate}` : (p.startDate || '')),
+    startDate: p.startDate || '',
+    endDate: p.endDate || '',
+    description: p.description || '',
+    link: p.link || p.url || p.demo || p.github || '',
+    url: p.url || p.link || p.demo || p.github || '',
+    bullets: Array.isArray(p.bullets) && p.bullets.length > 0
       ? p.bullets.map((b) => (typeof b === 'string' ? b : b?.text || b?.bullet || '')).filter(Boolean)
-      : [],
+      : [p.description].filter(Boolean),
   })) : []
+
+  // Certifications / achievements / languages / links must survive the
+  // canonical -> resumeJson hop (previously certifications were dropped here
+  // even though the canonical resume had them).
+  const toTextList = (arr) => (Array.isArray(arr) ? arr : [])
+    .map((item) => cleanMapText(typeof item === 'string' ? item : (item?.name || item?.text || item?.title || '')))
+    .filter(Boolean)
+  const certifications = toTextList(
+    canonicalResume.certifications || canonicalResume.licensesAndCertifications || []
+  )
+  const achievements = toTextList(canonicalResume.achievements || [])
+  const languages = toTextList(canonicalResume.languages || [])
+  const links = (Array.isArray(canonicalResume.links) ? canonicalResume.links : [])
+    .map((item) => {
+      if (typeof item === 'string') return { label: '', url: item.trim() }
+      return {
+        label: String(item?.label || item?.name || item?.title || '').trim(),
+        url: String(item?.url || item?.link || item?.href || '').trim(),
+      }
+    })
+    .filter((l) => l.url)
+  const portfolioLink = links.find((l) => /portfolio|website|personal\s*site/i.test(l.label))
 
   const rawSkills = canonicalResume.skills || []
   let skills = []
   if (Array.isArray(rawSkills)) {
-    skills = rawSkills.map((s) => (typeof s === 'string' ? s : s?.name || '')).filter(Boolean)
+    skills = rawSkills.map((s) => cleanMapText(typeof s === 'string' ? s : s?.name || '')).filter(Boolean)
   } else if (rawSkills && typeof rawSkills === 'object') {
-    skills = Object.values(rawSkills).flat().map((s) => (typeof s === 'string' ? s : s?.name || '')).filter(Boolean)
+    skills = Object.values(rawSkills).flat().map((s) => cleanMapText(typeof s === 'string' ? s : s?.name || '')).filter(Boolean)
   }
 
   const rawEdu = canonicalResume.education || []
   const education = Array.isArray(rawEdu) ? rawEdu.map((ed) => {
-    if (typeof ed === 'string') return ed
-    return [ed.degree, ed.institution || ed.school, ed.year || ed.graduationYear].filter(Boolean).join(', ')
+    if (typeof ed === 'string') return cleanMapText(ed)
+    // Graduation year only (last year of the range), never start year.
+    const years = String(ed.dates || ed.year || ed.graduationYear || '').match(/\b(?:19|20)\d{2}\b/g)
+    const gradYear = years && years.length ? years[years.length - 1] : ''
+    return [cleanMapText(ed.degree), cleanMapText(ed.institution || ed.school), gradYear].filter(Boolean).join(', ')
   }).filter(Boolean) : []
 
   let summary = ''
@@ -341,7 +185,9 @@ export function mapCanonicalResumeToResumeJson(canonicalResume) {
 
   return {
     candidate_name: cand.name || canonicalResume.candidate_name || '',
-    target_role: cand.targetRole || canonicalResume.target_role || '',
+    headline: cleanMapText(cand.headline || canonicalResume.headline || ''),
+    target_role: cleanMapText(cand.targetRole || canonicalResume.target_role || '')
+      .replace(/\s+(?:United States(?:\s*\/\s*India)?|India|USA|Remote)$/i, '').trim(),
     totalExperienceYears: totalExperienceYears || 0,
     years_of_experience: years_of_experience || '3+ years',
     contact: {
@@ -355,6 +201,8 @@ export function mapCanonicalResumeToResumeJson(canonicalResume) {
         '',
       linkedin: cand.contact?.linkedin || canonicalResume.contact?.linkedin || cand.linkedin || '',
       github: cand.contact?.github || canonicalResume.contact?.github || cand.github || '',
+      portfolio: cand.contact?.portfolio || canonicalResume.contact?.portfolio || cand.portfolio || portfolioLink?.url || '',
+      website: cand.contact?.website || canonicalResume.contact?.website || cand.website || portfolioLink?.url || '',
     },
     summary,
     experiences,
@@ -362,11 +210,16 @@ export function mapCanonicalResumeToResumeJson(canonicalResume) {
     projects,
     skills,
     education,
+    certifications,
+    achievements,
+    languages,
+    links,
     canonicalResume,
   }
 }
 
 // Save answers and resume upload
+const saveAnswersSeen = new Map() // Team5 N14: duplicate submit guard (single-instance; DB unique index pending)
 export const saveAnswers = async (req, res) => {
   const { userId } = req.body
   let { answers, semanticProfile } = req.body
@@ -403,6 +256,26 @@ export const saveAnswers = async (req, res) => {
       }
     }
 
+    // Team5 N10/N27/N36: NoSQL/size/khaali-form guard store se pehle.
+    const answersCheck = validateAnswersInput(answers, semanticProfile)
+    if (!answersCheck.ok) {
+      return res.status(400).json({ success: false, code: 'INVALID_ANSWERS',
+        message: `Form data theek nahi hai: ${answersCheck.errors.join('; ')}` })
+    }
+    const dupKey = crypto.createHash('sha256')
+      .update(`${userId}:${JSON.stringify(answers)}:${req.file?.originalname || ''}:${req.file?.buffer?.length || 0}`)
+      .digest('hex')
+    const dupAt = saveAnswersSeen.get(dupKey)
+    if (dupAt && Date.now() - dupAt < 120000 && !req.file) {
+      return res.status(200).json({ success: true, duplicate: true,
+        message: 'Yehi form abhi submit hua tha — dobara process nahi kiya.' })
+    }
+    saveAnswersSeen.set(dupKey, Date.now())
+    if (saveAnswersSeen.size > 1000) saveAnswersSeen.clear()
+    if (!Object.keys(answers).some((k) => VALID_FORM_KEYS.has(k))) {
+      return res.status(400).json({ success: false, code: 'ANSWERS_EMPTY',
+        message: 'Form khaali hai — pehle sawalon ke jawab bharein, phir submit karein.' })
+    }
     try {
       const user = await User.findById(userId)
 
@@ -493,60 +366,19 @@ export const saveAnswers = async (req, res) => {
       }
     }
 
-    // Check if linkedinData was already pre-scraped from Step 11 (only accept if URL matches!)
-    if (answers.linkedinData && extractedLinkedinUrl) {
-      try {
-        const parsedLi = typeof answers.linkedinData === 'string'
-          ? JSON.parse(answers.linkedinData)
-          : answers.linkedinData
-        if (isLinkedinProfileMatchingUrl(parsedLi, extractedLinkedinUrl)) {
-          user.linkedinData = compactLinkedinData({ ...parsedLi, url: parsedLi.url || parsedLi.profileUrl || parsedLi.linkedinUrl || extractedLinkedinUrl })
-        } else {
-          console.warn(`[AssessmentController] Discarded mismatched pre-scraped linkedinData (expected slug: "${submittedSlug}")`)
-          user.linkedinData = null
-          user.linkedinProfile = null
-        }
-      } catch (_e) {
-        user.linkedinData = null
-        user.linkedinProfile = null
-      }
-    } else if (answers.linkedinData && !extractedLinkedinUrl) {
+    // Client-supplied LinkedIn/activity JSON never trusted; server scrapes.
+    if (answers.linkedinData && !extractedLinkedinUrl) {
       user.linkedinData = null
       user.linkedinProfile = null
     }
 
-    if (extractedLinkedinUrl && answers.linkedinActivityData) {
-      try {
-        user.linkedinActivityData = typeof answers.linkedinActivityData === 'string'
-          ? JSON.parse(answers.linkedinActivityData)
-          : answers.linkedinActivityData
-      } catch (_e) {
-        user.linkedinActivityData = answers.linkedinActivityData
-      }
-    }
-
-    if (extractedLinkedinUrl && answers.linkedinActivitySignals) {
-      try {
-        user.linkedinActivitySignals = typeof answers.linkedinActivitySignals === 'string'
-          ? JSON.parse(answers.linkedinActivitySignals)
-          : answers.linkedinActivitySignals
-      } catch (_e) {
-        user.linkedinActivitySignals = answers.linkedinActivitySignals
-      }
-    }
-
-    const assessmentResults = req.body?.assessmentResults || answers?.assessmentResults || null
-    if (extractedLinkedinUrl && assessmentResults) {
-      if (assessmentResults.linkedinActivityData) {
-        user.linkedinActivityData = assessmentResults.linkedinActivityData
-      }
-      if (assessmentResults.linkedinActivitySignals) {
-        user.linkedinActivitySignals = assessmentResults.linkedinActivitySignals
-      }
-    }
-
     // 1. Handle uploaded resume file FIRST via Multer (never store binary Buffer in MongoDB)
     if (req.file) {
+      const fileCheck = validateResumeFile(req.file.buffer, req.file.originalname)
+      if (!fileCheck.ok) {
+        return res.status(422).json({ success: false, code: fileCheck.code,
+          nextAction: 'reupload_resume', message: fileCheck.message })
+      }
       user.resumeData = null
       user.resumeName = req.file.originalname
       if (!extractedLinkedinUrl) {
@@ -559,7 +391,7 @@ export const saveAnswers = async (req, res) => {
         user.linkedinAgent = null
       }
       if (isR2Configured()) {
-        const r2Key = `resumes/${user._id}/${Date.now()}_${req.file.originalname.replace(/[^\w.\-]/g, '_')}`
+        const r2Key = `resumes/${user._id}/${crypto.randomUUID()}_${req.file.originalname.replace(/[^\w.\-]/g, '_')}`
         uploadToR2(r2Key, req.file.buffer, req.file.mimetype).then((r2Res) => {
           if (r2Res.uploaded) {
             User.updateOne({ _id: user._id }, { $set: { resumeR2Key: r2Res.key } }).catch(() => {})
@@ -570,26 +402,8 @@ export const saveAnswers = async (req, res) => {
       // Wipe previous candidate resumeJson to prevent stale cache contamination across tests!
       user.resumeJson = null
 
-      // Check for precomputed canonicalResume from background ResumeAgent or request
+      // Client canonicalResume/precomputed never trusted; parse file server-side.
       let precomputed = null
-      if (req.body?.precomputedResumeJson) {
-        try {
-          precomputed = typeof req.body.precomputedResumeJson === 'string'
-            ? JSON.parse(req.body.precomputedResumeJson)
-            : req.body.precomputedResumeJson
-        } catch (_e) {
-          precomputed = null
-        }
-      }
-      if (!precomputed && req.body?.canonicalResume) {
-        try {
-          precomputed = typeof req.body.canonicalResume === 'string'
-            ? JSON.parse(req.body.canonicalResume)
-            : req.body.canonicalResume
-        } catch (_e) {
-          precomputed = null
-        }
-      }
 
       // 1. If ResumeAgent has already parsed the uploaded file into canonicalResume,
       // reject stale/corrupted precomputed data (stemmed words or truncated roles) before reusing
@@ -781,15 +595,20 @@ export const saveAnswers = async (req, res) => {
     await user.save()
 
     await VisitorSession.updateMany(
-      {
-        $or: [
-          { userId: user._id },
-          ...(user.email ? [{ 'abandonedDraft.email': user.email }] : []),
-        ],
-      },
+      // Team5 N35: email match se dusre ki session nahi judti —
+      // sirf apni userId wali session complete hoti hai.
+      { userId: user._id },
       { $set: { completed: true, userId: user._id, maxStepReached: 4 } }
     ).catch(() => {})
 
+    // Team1 wire-up: parse-fail/empty resume par silent success band —
+    // saaf 422 + re-upload state (scanned/password/corrupt).
+    if (!user.resumeJson?.experiences?.length && !user.resumeJson?.experience?.length && !user.resumeJson?.skills?.length) {
+      return res.status(422).json({
+        success: false, code: 'RESUME_PARSE_FAILED', nextAction: 'reupload_resume',
+        message: 'Aapka resume padha nahi ja saka (scanned/password/corrupt ho sakta hai). Kripya text wala PDF/DOCX dobara upload karein.',
+      })
+    }
     return res.status(200).json({
       message: 'Answers, resume, and LinkedIn data processed successfully.',
       resumeJson: user.resumeJson,
@@ -898,7 +717,7 @@ export const generateReport = async (req, res) => {
         linkedinActivitySignals: user?.linkedinActivitySignals || aiReport?.linkedin_activity_signals || null,
       }
       const responsePayload = redactReportForTeaser(rawPayload, {
-        teaserModeEnabled: Boolean(settings?.teaserModeEnabled),
+        teaserModeEnabled: settings ? Boolean(settings.teaserModeEnabled) : true, // fail-closed
         reportUnlocked: Boolean(user?.reportUnlocked),
       })
       if (settings?.teaserModeEnabled && !user?.reportUnlocked) {
@@ -907,6 +726,10 @@ export const generateReport = async (req, res) => {
       return res.status(200).json(responsePayload)
     } catch (error) {
       console.error('Error in generateReport controller:', error)
+      void recordError({
+        step: 'diagnosis', code: 'REPORT_GENERATION_FAILED', userId,
+        message: error?.message || String(error), meta: { via: 'generate_report' },
+      })
       const status = error.statusCode || 400
       return res.status(status).json({ message: error.message || 'Failed to generate AI report. Please try again.' })
     }
@@ -943,6 +766,14 @@ export const generateReportStream = async (req, res) => {
   try {
     sendProgress(10, 'Initializing knowledge context & market baselines...')
 
+    // Teaser lock (27 Dec tod-phod): naya report = locked start, bilkul
+    // generateReport jaisa. Pehle stream na unlock reset karta tha na
+    // redact — locked candidate ko FULL report mil jata tha.
+    await User.updateOne(
+      { _id: userId },
+      { $set: { reportUnlocked: false, unlockedAt: null, deliveredAt: null } }
+    ).catch(() => {})
+
     const { user, aiReport } = await generateReportBundle({
       userId,
       onProgress: ({ stage, message }) => {
@@ -956,15 +787,22 @@ export const generateReportStream = async (req, res) => {
     })
 
     sendProgress(100, 'Assessment complete! Rendering dashboard...')
-    const streamedReport = {
+    const streamedReport = redactReportForTeaser({
       ...aiReport,
       linkedinActivityData: user?.linkedinActivityData || aiReport?.linkedin_activity_data || null,
       linkedinActivitySignals: user?.linkedinActivitySignals || aiReport?.linkedin_activity_signals || null,
-    }
+    }, {
+      teaserModeEnabled: settings ? Boolean(settings.teaserModeEnabled) : true, // fail-closed
+      reportUnlocked: false, // naya report hamesha locked start
+    })
     res.write(`data: ${JSON.stringify({ complete: true, report: streamedReport })}\n\n`)
     res.end()
   } catch (err) {
     console.error('SSE Report Stream Error:', err)
+    void recordError({
+      step: 'diagnosis', code: 'REPORT_GENERATION_FAILED', userId,
+      message: err?.message || String(err), meta: { via: 'generate_report_stream' },
+    })
     res.write(`data: ${JSON.stringify({ error: err.message || 'Generation failed' })}\n\n`)
     res.end()
   }
@@ -1047,9 +885,7 @@ export const chatResume = async (req, res) => {
     if (userId && mongoose.Types.ObjectId.isValid(userId)) {
       user = await User.findById(userId).lean()
     }
-    if (!user) {
-      user = await User.findOne().sort({ createdAt: -1 }).lean()
-    }
+    // Never fall back to latest candidate (cross-candidate dossier leak).
     if (!user) {
       return res.status(404).json({ message: 'Candidate report not found.' })
     }
@@ -1064,7 +900,7 @@ export const chatResume = async (req, res) => {
     const candidateName = r.candidateName || user.name || resumeData.candidate_name || 'Candidate'
     const firstName = candidateName.trim().split(/\s+/)[0]
     const targetRole = r.target_role || ans.targetRole || resumeData.target_role || 'Software Engineer'
-    const overallScore = r.career_health_score || 79
+    const overallScore = r.career_health_score ?? 'not available in report' // Team1: invented 79 nahi
 
     const experiences = resumeData.experiences || resumeData.experience || []
     const currentExp = experiences[0] || {}
@@ -1105,8 +941,8 @@ export const chatResume = async (req, res) => {
 - Name: ${firstName} (${candidateName})
 - Target Role: ${targetRole} | Health Score: ${overallScore}/100
 - Career History: ${allCompanyNames} (Anchor: ${recentRole} at ${recentCompany})
-- Verified Skills: ${verifiedStack || 'React, AWS, Microservices, CI/CD'}
-- High-Priority Missing Keywords: ${missingStack || 'TypeScript, Spring Boot, Java, Kafka'}
+- Verified Skills: ${verifiedStack || 'not available in report'}
+- High-Priority Missing Keywords: ${missingStack || 'not available in report'}
 - #1 Primary Bottleneck: "${primaryBottleneck}"
   -> Context & Fix: ${bottleneckFix}
 - LinkedIn Flag: ${discrepancyNote}
@@ -1130,7 +966,7 @@ RULES:
     }))
 
     const chatMessages = [
-      { role: 'system', content: systemPrompt },
+      { role: 'system', content: systemPrompt + PRECISION.diagnosis },
       { role: 'system', content: executiveDossier },
       ...cleanHistory,
       { role: 'user', content: question },
@@ -1159,15 +995,15 @@ RULES:
         })
         replyText = response?.text || ''
       } catch (openRouterErr) {
-        console.warn('[ChatController] OpenRouter primary failed, trying fallback:', openRouterErr.message)
+        console.warn('[ChatController] OpenRouter primary failed, trying OpenRouter fallback model:', openRouterErr.message)
         try {
           const fallbackResponse = await llmGateway.generate({
             purpose: 'assessment_report',
             task: 'report_chatbot',
             stage: 'REPORT_CHATBOT',
             reqId: chatReqId,
-            preferredProvider: 'gemini',
-            model: 'gemini-3.5-flash-lite',
+            preferredProvider: 'openrouter',
+            model: 'google/gemini-2.5-flash-lite',
             messages: chatMessages,
             responseFormat: 'text',
             temperature: 0.3,
@@ -1175,7 +1011,7 @@ RULES:
             timeoutMs: 20000,
           })
           replyText = fallbackResponse?.text || ''
-        } catch (geminiErr) {
+        } catch (fallbackErr) {
           replyText = `Regarding your primary bottleneck with **${primaryBottleneck}**: to fix this immediately, update your LinkedIn Experience section to include your tenure at **${recentCompany}** (${recentRole}) matching your resume dates. This eliminates background check discrepancies.\n\nWould you like me to generate the exact description bullets to paste into your LinkedIn role?`
         }
       }
@@ -1248,8 +1084,8 @@ export const bookCall = async (req, res) => {
 
 // Retrieve existing persisted report for a user
 export const getReport = async (req, res) => {
-  const userId = req.params?.userId || req.query?.userId
-  const email = req.query?.email
+  const userId = req.isAdmin ? (req.params?.userId || req.query?.userId) : req.userId
+  const email = req.isAdmin ? req.query?.email : null
 
   if (!userId && !email) {
     return res.status(400).json({ message: 'User ID or Email is required.' })
@@ -1276,7 +1112,7 @@ export const getReport = async (req, res) => {
       })
     }
 
-    const settings = await getGlobalSettings().catch(() => ({ teaserModeEnabled: false }))
+    const settings = await getGlobalSettings().catch(() => ({ teaserModeEnabled: true })) // fail-closed: settings fail = teaser ON
     const teaserModeEnabled = Boolean(settings.teaserModeEnabled)
     const reportUnlocked = Boolean(user.reportUnlocked)
     const safeReport = redactReportForTeaser(user.aiReport, { teaserModeEnabled, reportUnlocked })
@@ -1311,7 +1147,7 @@ export const getTeaserConfig = async (req, res) => {
     })
   } catch (err) {
     console.error('Error in getTeaserConfig:', err)
-    return res.status(200).json({ teaserModeEnabled: false, reportUnlocked: false })
+    return res.status(200).json({ teaserModeEnabled: true, reportUnlocked: false }) // fail-closed
   }
 }
 
@@ -1330,7 +1166,7 @@ export const getPublicReportById = async (req, res) => {
       User.findById(id)
         .select('name targetRole answers aiReport reportUnlocked resumeJson')
         .lean(),
-      getGlobalSettings().catch(() => ({ teaserModeEnabled: false, teaserVisiblePercent: 50 })),
+      getGlobalSettings().catch(() => ({ teaserModeEnabled: true, teaserVisiblePercent: 50 })), // fail-closed
     ])
 
     if (!user || !user.aiReport) {
@@ -1425,7 +1261,7 @@ export const getPublicReportPdfById = async (req, res) => {
       User.findById(id)
         .select('name targetRole answers aiReport reportUnlocked resumeJson')
         .lean(),
-      getGlobalSettings().catch(() => ({ teaserModeEnabled: false })),
+      getGlobalSettings().catch(() => ({ teaserModeEnabled: true })), // fail-closed: settings fail = teaser ON
     ])
 
     if (!user || !user.aiReport) {
@@ -1465,6 +1301,10 @@ export const getPublicReportPdfById = async (req, res) => {
     const { renderCareerReportPdfBuffer } = await import('../utils/renderCareerReportPdf.js')
     const pdfBuffer = await renderCareerReportPdfBuffer(safeAssessment)
     if (!pdfBuffer) {
+      void recordError({
+        step: 'pdf', code: 'REPORT_PDF_FAILED', userId: id,
+        message: 'Report PDF render returned empty buffer', meta: { via: 'public_report_pdf' },
+      })
       return res.status(500).json({ success: false, message: 'Failed to render PDF report.' })
     }
 
@@ -1474,14 +1314,28 @@ export const getPublicReportPdfById = async (req, res) => {
     return res.status(200).send(pdfBuffer)
   } catch (error) {
     console.error('[getPublicReportPdfById] Error:', error)
+    void recordError({
+      step: 'pdf', code: 'REPORT_PDF_FAILED', userId: id,
+      message: error?.message || String(error), meta: { via: 'public_report_pdf' },
+    })
     return res.status(500).json({ success: false, message: 'Failed to generate PDF report.' })
   }
 }
 
 export const downloadAtsResumeDocx = async (req, res) => {
   try {
-    const rawUserId = req.params?.userId || req.query?.userId || req.body?.userId
-    const rawEmail = req.query?.email || req.body?.email
+    // Admin-only send-ready ATS resume. Candidate does not download it
+    // directly; Aditya verifies on the call and sends from admin panel.
+    // Email/userId in params/query/body is never identity (IDOR).
+    const isAdmin = req.isAdmin === true
+    if (!isAdmin) {
+      return res.status(403).json({
+        code: 'ADMIN_ONLY',
+        message: 'The tailored ATS resume is sent by admin after verification on the call; it is not a candidate direct download.',
+      })
+    }
+    const rawUserId = req.isAdmin ? (req.params?.userId || req.query?.userId || req.body?.userId) : req.userId
+    const rawEmail = req.isAdmin ? (req.query?.email || req.body?.email) : null
 
     const cleanUserId = (rawUserId && rawUserId !== 'undefined' && rawUserId !== 'null') ? String(rawUserId).trim() : null
     const cleanEmail = (rawEmail && rawEmail !== 'undefined' && rawEmail !== 'null') ? String(rawEmail).toLowerCase().trim() : null
@@ -1500,11 +1354,19 @@ export const downloadAtsResumeDocx = async (req, res) => {
       user = await User.findOne({ _id: cleanUserId })
     }
 
-    const directPayload = req.body?.reportData || req.body?.canonicalResume ? req.body : null
+    // Direct payload only from authenticated admin (checked above); it can
+    // never substitute for a user record for a non-admin caller.
+    const directPayload = isAdmin && (req.body?.reportData || req.body?.canonicalResume) ? req.body : null
     if (!user && !directPayload) {
       return res.status(404).json({ message: 'User assessment not found.' })
     }
 
+    // Records are bound to this candidate: a confirmation recorded for
+    // one candidate must never unlock another candidate's DOCX, even
+    // though bulletIds are positional (exp_0_b1 everywhere).
+    const candidateKey = user
+      ? (String(user._id || user.email || cleanUserId || cleanEmail || '') || null)
+      : null
     const aiReport = user?.aiReport || directPayload?.reportData || {}
     const ra = aiReport.resume_agent || user?.resume_agent || directPayload?.resume_agent || {}
     const rawCanonical = directPayload?.canonicalResume || ra.canonicalResume || user?.resumeJson || {
@@ -1514,6 +1376,11 @@ export const downloadAtsResumeDocx = async (req, res) => {
     }
 
     const canonical = JSON.parse(JSON.stringify(rawCanonical))
+    // Pristine original for confirmation classification: the working
+    // canonical below absorbs rewritten summary, injected skills and
+    // woven bullets, so checking "did the candidate claim this" against
+    // it would see the writer's own claims as original.
+    const originalCanonicalForGate = JSON.parse(JSON.stringify(rawCanonical))
     canonical.target_role = cleanTargetRoleTitle('', canonical.target_role || user.targetRole || user.answers?.targetRole || 'Professional')
 
     // 1. Executive Summary Rewrite wiring
@@ -1529,8 +1396,8 @@ export const downloadAtsResumeDocx = async (req, res) => {
     if (summaryRewrite) {
       canonical.summary = summaryRewrite
     } else if (!canonical.summary) {
-      const roleTitle = canonical.target_role || 'Software Engineer'
-      canonical.summary = `Results-driven ${roleTitle} with experience delivering scalable systems, optimized cloud-native workflows, and reliable production architectures. Proven track record of improving operational efficiency, driving cross-functional collaboration, and delivering measurable business outcomes.`
+      // Missing summary stays empty/honest; code never fabricates one.
+      canonical.summary = ''
     }
 
     // 2. Missing target keywords collection and skills injection
@@ -1548,13 +1415,19 @@ export const downloadAtsResumeDocx = async (req, res) => {
       .map((s) => (typeof s === 'string' ? s.trim() : (s?.keyword || s?.name || '').trim()))
       .filter((s) => s && s.length >= 2)
 
-    // Priority: If user selected missing skills, weave ONLY them! If user selected nothing, automatically weave stranded skills from "In Skills Section Only"!
+    // Priority: admin-selected skills weave ONLY them. Otherwise BOTH
+    // lanes weave: JD-missing labels (work hai, shabd missing — demand
+    // order as stored) AND stranded claimed skills ("In Skills Section
+    // Only", prove in a bullet). Pehle stranded non-empty hote hi
+    // missing list kabhi weaver/gate tak pahunchti hi nahi thi, isliye
+    // confirmed label jodne ka raasta band tha (22 Dec 2026 wiring fix).
     const rawMissing = userSelectedSkills.length > 0
       ? userSelectedSkills
-      : (strandedSkillsOnly.length > 0 ? strandedSkillsOnly : [
+      : [
           ...(Array.isArray(ra.keywordAlignment?.missingKeywords) ? ra.keywordAlignment.missingKeywords : []),
           ...(Array.isArray(ra.keywordAlignment?.missingFromResume) ? ra.keywordAlignment.missingFromResume : []),
-        ])
+          ...strandedSkillsOnly,
+        ]
 
     const missingSkillsList = []
     const seenKw = new Set()
@@ -1575,15 +1448,38 @@ export const downloadAtsResumeDocx = async (req, res) => {
     const verifiedSet = new Set((verifiedApplied || []).map((a) => a.keyword.toLowerCase().trim()))
     const userSelectedSet = new Set(userSelectedSkills.map((s) => s.toLowerCase().trim()))
 
+    // Default-allow: a selected missing skill with a bullet anchor
+    // (anchorScore >= 2 vs an original bullet) enters Technical Skills
+    // by default, disclosed below. Anchor-less selected skill only
+    // enters as an honest "(In-Progress)" label when admin explicitly
+    // confirmed it; otherwise it is blocked + disclosed, never stuffed.
+    const originalBulletTextsForSense = [
+      ...(Array.isArray(originalCanonicalForGate.experiences) ? originalCanonicalForGate.experiences : []),
+      ...(Array.isArray(originalCanonicalForGate.projects) ? originalCanonicalForGate.projects : []),
+    ].flatMap((item) => (Array.isArray(item?.bullets) ? item.bullets : [])
+      .map((b) => (typeof b === 'string' ? b : (b?.text || ''))))
+    const selectedSkillBlocked = []
+    const selectedSkillInProgress = []
     const skillsToInject = []
     for (const kw of missingSkillsList) {
       const kwLow = kw.toLowerCase().trim()
       if (verifiedSet.has(kwLow)) {
         // Demonstrable evidence in corpus: safe to inject directly
         skillsToInject.push(kw)
-      } else if (userSelectedSet.has(kwLow)) {
-        // Explicitly requested by candidate: append indicator so recruiters do not flag as keyword stuffing
+      } else if (userSelectedSet.has(kwLow) &&
+          originalBulletTextsForSense.some((t) => skillSense(kw, t).sense)) {
+        skillsToInject.push(kw)
+      } else if (isAdmin && userSelectedSet.has(kwLow) && req.body?.confirmedSelectedSkills === true) {
         skillsToInject.push(`${kw} (In-Progress)`)
+        selectedSkillInProgress.push({
+          kind: 'keyword', bulletId: 'section:skills', location: 'skills',
+          skills: [kw], source: 'admin_confirmed_in_progress', lane: 'selected_skill',
+        })
+      } else if (userSelectedSet.has(kwLow)) {
+        selectedSkillBlocked.push({
+          kind: 'keyword', bulletId: 'section:skills', location: 'skills',
+          skills: [kw], reason: 'section_claim_no_anchor', lane: 'selected_skill',
+        })
       }
       // Otherwise unverified and not user-selected: omit to prevent blind keyword stuffing
     }
@@ -1623,7 +1519,7 @@ export const downloadAtsResumeDocx = async (req, res) => {
     }
 
     const editedOverrides = new Map()
-    const bodyEdited = Array.isArray(req.body?.editedBullets)
+    const bodyEdited = !isAdmin ? [] : Array.isArray(req.body?.editedBullets)
       ? req.body.editedBullets
       : (Array.isArray(req.body?.bulletRewrites) && req.body?.hasUserEdits ? req.body.bulletRewrites : [])
     for (const eb of bodyEdited) {
@@ -1681,16 +1577,69 @@ export const downloadAtsResumeDocx = async (req, res) => {
     }
 
     // 3. Smart Single-Batch Natural Bullet Weaver & Interview Defense Integration
-    const { tailoredExperiences, interviewLedger } = await batchWeaveBulletsWithLLM({
+    const { tailoredExperiences, tailoredProjects, interviewLedger, weaveQualityGate } = await batchWeaveBulletsWithLLM({
       experiences: canonical.experiences || canonical.experience || [],
+      // Projects bhi weaver ko do (23 Dec 2026 blind-test bug): ML/GenAI
+      // evidence aksar project bullet mein hota hai; experience-only
+      // input par woh label kabhi weave hi nahi hota tha.
+      projects: canonical.projects || [],
       targetSkills: missingSkillsList,
       targetRole: canonical.target_role || ra.targetRole || user?.answers?.targetRole || 'Software Engineer',
       company: canonical.experiences?.[0]?.company || 'my organization',
       timeoutMs: 15000, // 15s budget ensures LLM finishes without script fallback
     })
 
+    const weaveAdminFlags = Array.isArray(weaveQualityGate?.adminFlags) ? weaveQualityGate.adminFlags : []
+    // Default-allow (Aditya, 22 Dec 2026): sense-based woven skills go
+    // into the DOCX by default, disclosed to admin + preparation
+    // document — no 409 confirm gate. The weaver already reverts a
+    // senseless weave (validateWovenBullet skill_no_sense) before it
+    // reaches tailoredExperiences; reverted bullets surface below as
+    // blockedSenseless. Admin may still explicitly confirm a skill by
+    // name (audit provenance), but confirmation is not a gate.
+    const wovenFlags = weaveAdminFlags.filter((f) => f?.kind === 'woven_missing_skill')
+    const confirmedWoven = new Set(
+      (Array.isArray(req.body?.confirmedWovenSkills) ? req.body.confirmedWovenSkills : [])
+        .map((x) => String(x).toLowerCase().trim())
+    )
+    const confirmedKeywordSkills = [...confirmedWoven]
+    const weaveDefaultAllowed = wovenFlags.map((f) => ({
+      kind: 'keyword',
+      bulletId: f.bulletId || null,
+      skills: [f.skill],
+      source: 'default_allow',
+      lane: 'smart_weaver',
+      rewrittenText: f.rewritten || '',
+      original: f.original || '',
+    }))
+    const weaveBlockedSenseless = (Array.isArray(weaveQualityGate?.revertedBullets)
+      ? weaveQualityGate.revertedBullets : [])
+      .flatMap((rb) => (Array.isArray(rb?.issues) ? rb.issues : [])
+        .filter((i) => i?.type === 'skill_no_sense')
+        .map((i) => ({
+          kind: 'keyword',
+          bulletId: rb.bulletId || i.bulletId || null,
+          skills: [String(i.detail || '').match(/Skill "([^"]+)"/)?.[1]].filter(Boolean),
+          reason: 'senseless_woven_skill_blocked',
+          lane: 'smart_weaver',
+          detail: i.detail || '',
+        })))
     if (tailoredExperiences && tailoredExperiences.length > 0) {
       canonical.experiences = tailoredExperiences
+    }
+    if (Array.isArray(tailoredProjects) && tailoredProjects.length > 0) {
+      canonical.projects = tailoredProjects
+    }
+    // Anchored label phir bhi missing hai to chup mat raho: prep doc +
+    // admin disclosure mein saaf likho (weaver coverage gate, 23 Dec 2026).
+    const missingAnchoredLabels = Array.isArray(weaveQualityGate?.missingAnchoredLabels)
+      ? weaveQualityGate.missingAnchoredLabels : []
+    if (weaveQualityGate) {
+      if (user?.aiReport) {
+        user.aiReport.weave_quality_gate = weaveQualityGate
+        user.aiReport.weaveAdminFlags = weaveAdminFlags
+        user.markModified?.('aiReport')
+      }
     }
 
     // Cache updated interview defense ledger on user report
@@ -1719,7 +1668,7 @@ export const downloadAtsResumeDocx = async (req, res) => {
               : (Array.isArray(ra.tailoredBullets) && ra.tailoredBullets.length > 0)
                 ? ra.tailoredBullets
                 : []
-    const bulletAudit = editedOverrides.size > 0
+    const editedBulletAudit = editedOverrides.size > 0
       ? baseBulletAudit.map((b) => {
           if (b?.bulletId && editedOverrides.has(b.bulletId)) {
             const edited = editedOverrides.get(b.bulletId)
@@ -1728,6 +1677,266 @@ export const downloadAtsResumeDocx = async (req, res) => {
           return b
         })
       : baseBulletAudit
+
+    // Weaver lane ko bulletAudit mein merge karo (22 Dec 2026 wiring
+    // fix): pehle weaver ka woven label sirf canonical experiences mein
+    // tha, aur sanitize ka rewriteLookup bulletAudit rewrite ko uspar
+    // overwrite kar deta tha — label DOCX se gir jaata, par disclosure
+    // "added by default" bolti rehti. Ab ek hi lane hai: merged entry
+    // classifyConfirmations + DOCX gate + sanitize teeno se guzarta
+    // hai, isliye disclosure aur DOCX ek hi sach bolte hain. Admin
+    // edit hamesha jeet-ta hai; isNewAdded entry chhedi nahi jaati.
+    const wovenByBullet = new Map()
+    for (const entry of (Array.isArray(interviewLedger) ? interviewLedger : [])) {
+      const bid = entry?.bulletId ? String(entry.bulletId) : ''
+      const skill = String(entry?.keyword || '').trim()
+      const text = String(entry?.exactBullet || '').trim()
+      // Metric-only ledger entries carry keyword null: they must still
+      // merge, warna declared suggested metric gate tak pahunchega hi
+      // nahi aur number undeclared ban ke strip ho jayega.
+      if (!bid || !text || editedOverrides.has(bid)) continue
+      if (!wovenByBullet.has(bid)) wovenByBullet.set(bid, { text, original: String(entry.original || ''), skills: [], emphasisSpans: Array.isArray(entry.emphasisSpans) ? entry.emphasisSpans : [], addedMetrics: [], metricBasis: '', metricVerify: '', metricInterviewQuestion: '', metricDefend: '' })
+      const group = wovenByBullet.get(bid)
+      group.text = text
+      if (!group.original && entry.original) group.original = String(entry.original)
+      if (skill && !group.skills.some((s) => s.toLowerCase() === skill.toLowerCase())) group.skills.push(skill)
+      for (const m of (Array.isArray(entry.addedMetrics) ? entry.addedMetrics : [])) {
+        if (m && !group.addedMetrics.includes(m)) group.addedMetrics.push(m)
+      }
+      if (!group.metricBasis && entry.metricBasis) group.metricBasis = entry.metricBasis
+      if (!group.metricVerify && entry.metricVerify) group.metricVerify = entry.metricVerify
+      if (!group.metricInterviewQuestion && entry.metricInterviewQuestion) group.metricInterviewQuestion = entry.metricInterviewQuestion
+      if (!group.metricDefend && entry.metricDefend) group.metricDefend = entry.metricDefend
+    }
+    const bulletAudit = [...editedBulletAudit]
+    for (const [bid, group] of wovenByBullet) {
+      const idx = bulletAudit.findIndex((b) => String(b?.bulletId || '') === bid)
+      if (idx >= 0) {
+        const existing = bulletAudit[idx]
+        if (existing?.isNewAdded) continue
+        const existingText = String(existing.rewrittenText || existing.readyToUseRewrite || existing.rewritten || '')
+        const labelPresent = group.skills.every((s) =>
+          existingText.toLowerCase().includes(s.toLowerCase()))
+        // Declared suggested metrics ride only when the text that
+        // actually renders carries them; a declaration for a number
+        // absent from the final text is false disclosure.
+        const finalText = labelPresent ? existingText : group.text
+        const metricsInFinal = (group.addedMetrics || []).filter((m) =>
+          finalText.toLowerCase().includes(String(m).replace(/^(?:about|around|roughly|approximately|approx\.?|nearly|almost)\s+/i, '').toLowerCase()))
+        bulletAudit[idx] = {
+          ...existing,
+          ...(labelPresent ? {} : {
+            rewrittenText: group.text,
+            readyToUseRewrite: group.text,
+            rewritten: group.text,
+          }),
+          addedKeywords: [...new Set([
+            ...(Array.isArray(existing.addedKeywords) ? existing.addedKeywords : []),
+            ...group.skills,
+          ])],
+          addedMetrics: [...new Set([
+            ...(Array.isArray(existing.addedMetrics) ? existing.addedMetrics : []),
+            ...metricsInFinal,
+          ])],
+          ...(metricsInFinal.length > 0 ? {
+            metricStatus: 'suggested_unverified',
+            metricBasis: group.metricBasis || existing.metricBasis || '',
+            metricVerify: group.metricVerify || existing.metricVerify || '',
+            metricInterviewQuestion: group.metricInterviewQuestion || existing.metricInterviewQuestion || '',
+            metricDefend: group.metricDefend || existing.metricDefend || '',
+          } : {}),
+          ...(labelPresent ? {} : { emphasisSpans: group.emphasisSpans || [] }),
+        }
+      } else {
+        bulletAudit.push({
+          bulletId: bid,
+          original: group.original,
+          rewrittenText: group.text,
+          addedKeywords: group.skills,
+          addedMetrics: group.addedMetrics || [],
+          metricStatus: (group.addedMetrics || []).length > 0 ? 'suggested_unverified' : 'none',
+          metricBasis: group.metricBasis || '',
+          metricVerify: group.metricVerify || '',
+          metricInterviewQuestion: group.metricInterviewQuestion || '',
+          metricDefend: group.metricDefend || '',
+          emphasisSpans: group.emphasisSpans || [],
+        })
+      }
+    }
+
+    // Default-allow disclosure gate (Aditya, 22 Dec 2026: "Admin pe
+    // confirm kyun karna hai, by default ye cheezein karni hi hain
+    // humein"): sense-based woven skills (anchorScore >= 2 vs the
+    // original bullet) and declared+flagged suggested metrics enter
+    // the DOCX BY DEFAULT. No 409: admin sees defaultAllowed +
+    // blockedSenseless + prepDocEntries in X-Confirmation-Summary,
+    // and every added cheez is disclosed in the preparation document.
+    // Sirf senseless rukta hai: anchor-less woven skill, undeclared
+    // metric, section claim with no bullet anchor, aur unconfirmed
+    // isNewAdded invented-story bullet (confirm gate sirf iske liye:
+    // confirmedNewAddedBulletIds / confirmedAddedBullets / admin edit).
+    // Admin confirm inputs for keywords/metrics are audit provenance
+    // only — they cannot unlock a senseless claim, and a candidate /
+    // forged record unlocks nothing (sense-check is the unlock).
+    // Audit records persist on user.aiReport.confirmationRecords and
+    // user.assessmentReport.resume_agent.confirmationRecords:
+    // system_default/default_allow for default-allowed claims, admin
+    // records where admin explicitly confirmed/edited.
+    const persistedConfirmationRecords = user
+      ? (user.aiReport?.confirmationRecords ||
+         user.assessmentReport?.resume_agent?.confirmationRecords || [])
+      : (ra.confirmationRecords || [])
+    // An "edit" that resubmits the writer's exact text is not admin
+    // authorship and confirms nothing; only a real text change counts
+    // as admin's own words on that bullet.
+    const auditRewriteById = new Map(baseBulletAudit
+      .filter((b) => b?.bulletId)
+      .map((b) => [String(b.bulletId),
+        String(b.rewrittenText || b.readyToUseRewrite || b.rewritten || '').trim()]))
+    const editedConfirmIds = [...editedOverrides.entries()]
+      .filter(([id, txt]) => !auditRewriteById.has(String(id)) ||
+        auditRewriteById.get(String(id)) !== String(txt).trim())
+      .map(([id]) => String(id))
+    const confirmedKeywordIds = new Set([
+      ...(isAdmin && Array.isArray(req.body?.confirmedKeywordBulletIds) ? req.body.confirmedKeywordBulletIds : []),
+      ...(isAdmin ? editedConfirmIds : []),
+    ].map(String))
+    const confirmAllKeywords = isAdmin &&
+      (req.body?.confirmedAddedKeywords === true || req.body?.confirmedWovenMissingSkills === true)
+    const confirmedMetricIds = new Set([
+      ...(isAdmin && Array.isArray(req.body?.confirmedMetricBulletIds) ? req.body.confirmedMetricBulletIds : []),
+      ...(isAdmin ? editedConfirmIds : []),
+    ].map(String))
+    const confirmAllMetrics = isAdmin && req.body?.confirmedAddedMetrics === true
+
+    const confirmedNewAddedIds = new Set([
+      ...(isAdmin && Array.isArray(req.body?.confirmedNewAddedBulletIds) ? req.body.confirmedNewAddedBulletIds : []),
+      ...(isAdmin ? editedConfirmIds : []),
+    ].map(String))
+    const confirmAllNewAdded = isAdmin && req.body?.confirmedAddedBullets === true
+    const {
+      defaultAllowed,
+      blockedSenseless,
+      prepDocEntries,
+      pendingKeywordConfirmations,
+      pendingMetricConfirmations: pendingAddedMetrics,
+      effectiveConfirmedKeywordBulletIds,
+      effectiveConfirmedMetricBulletIds,
+    } = classifyConfirmations({
+      bulletAudit,
+      jdKeywords: missingSkillsList,
+      canonicalResume: originalCanonicalForGate,
+      workingCanonicalResume: canonical,
+      originalCanonicalResume: originalCanonicalForGate,
+      confirmedKeywordBulletIds: [...confirmedKeywordIds],
+      confirmedKeywordSkills,
+      confirmAllKeywords,
+      confirmedMetricBulletIds: [...confirmedMetricIds],
+      confirmAllMetrics,
+      editedBulletIds: editedConfirmIds,
+      confirmedNewAddedBulletIds: [...confirmedNewAddedIds],
+      confirmAllNewAdded,
+      persistedRecords: persistedConfirmationRecords,
+      candidateKey,
+    })
+
+    const newConfirmationRecords = buildConfirmationRecords({
+      bulletAudit,
+      jdKeywords: missingSkillsList,
+      canonicalResume: originalCanonicalForGate,
+      workingCanonicalResume: canonical,
+      originalCanonicalResume: originalCanonicalForGate,
+      confirmedKeywordBulletIds: [...confirmedKeywordIds],
+      confirmedKeywordSkills,
+      confirmAllKeywords,
+      confirmedMetricBulletIds: [...confirmedMetricIds],
+      confirmAllMetrics,
+      editedBulletIds: editedConfirmIds,
+      confirmedNewAddedBulletIds: [...confirmedNewAddedIds],
+      confirmAllNewAdded,
+      confirmedBy: 'admin',
+      candidateKey,
+    })
+    const allConfirmationRecords = mergeConfirmationRecords(
+      persistedConfirmationRecords,
+      newConfirmationRecords
+    )
+    // Persist the audit trail (system_default default-allow entries +
+    // any explicit admin confirmations) with the report state.
+    if (user && newConfirmationRecords.length > 0) {
+      if (!user.aiReport) user.aiReport = {}
+      if (!user.assessmentReport) user.assessmentReport = {}
+      if (!user.assessmentReport.resume_agent) user.assessmentReport.resume_agent = {}
+      user.aiReport.confirmationRecords = allConfirmationRecords
+      user.assessmentReport.resume_agent.confirmationRecords = allConfirmationRecords
+      user.markModified?.('aiReport')
+      user.markModified?.('assessmentReport')
+      if (typeof user.save === 'function') {
+        await user.save().catch((err) => console.warn('Non-fatal: failed to persist confirmation records:', err.message))
+      }
+    }
+    // Weaver-lane disclosure merged in, deduped by skill against the
+    // bulletAudit disclosure so admin/prep-doc list har added cheez
+    // exactly once.
+    const disclosedSkillKeys = new Set(defaultAllowed
+      .filter((d) => d.kind === 'keyword')
+      .flatMap((d) => (d.skills || []).map((x) => String(x).toLowerCase().trim())))
+    // Gate ne jo skill block ki, woh weaver-lane se "allowed" banke
+    // disclosure mein wapas nahi aayegi (merged lane ke baad gate ka
+    // faisla hi antim sach hai).
+    const blockedSkillKeys = new Set(blockedSenseless
+      .filter((d) => d.kind === 'keyword')
+      .flatMap((d) => (d.skills || []).map((x) => String(x).toLowerCase().trim())))
+    const weaveOnlyAllowed = weaveDefaultAllowed.filter(
+      (d) => !disclosedSkillKeys.has(String(d.skills[0] || '').toLowerCase().trim()) &&
+        !blockedSkillKeys.has(String(d.skills[0] || '').toLowerCase().trim()) &&
+        // Admin-edited bullet par weaver label merge nahi hota aur
+        // DOCX mein admin ka text jaata hai — weave disclosure
+        // "added" bole to jhooth hoga (critic D, 22 Dec 2026).
+        !(d.bulletId && editedOverrides.has(String(d.bulletId))))
+    const allDefaultAllowed = [...defaultAllowed, ...weaveOnlyAllowed, ...selectedSkillInProgress]
+    const allBlockedSenseless = [...blockedSenseless, ...weaveBlockedSenseless, ...selectedSkillBlocked]
+    const prepSkillStatus = new Set(prepDocEntries.filter((e) => e.skill)
+      .map((e) => `${String(e.skill).toLowerCase().trim()}::${e.status}`))
+    const blockedPrepEntries = [...weaveBlockedSenseless, ...selectedSkillBlocked]
+      .flatMap((d) => (d.skills || []).map((skill) => ({ d, skill })))
+      .filter(({ skill }) => !prepSkillStatus.has(`${skill.toLowerCase().trim()}::blocked`))
+      .map(({ d, skill }) => ({
+        bulletId: d.bulletId, kind: 'blocked_senseless_skill', skill,
+        status: 'blocked',
+        question: `Not added to your resume: "${skill}" has no supporting bullet work, so it was blocked. If you genuinely have ${skill} experience, tell admin with a real example; otherwise prepare/learn it before claiming it.`,
+      }))
+    const inProgressPrepEntries = selectedSkillInProgress
+      .filter((d) => !prepSkillStatus.has(`${d.skills[0].toLowerCase().trim()}::default_allowed_disclosed`))
+      .map((d) => ({
+        bulletId: d.bulletId, kind: 'woven_skill', skill: d.skills[0],
+        status: 'default_allowed_disclosed',
+        question: `Added to your resume as "${d.skills[0]} (In-Progress)": this is labelled as learning/in-progress, not proven experience. Be ready to explain your learning plan for ${d.skills[0]} in the interview.`,
+      }))
+    const allPrepDocEntries = [
+      ...prepDocEntries,
+      ...weaveOnlyAllowed.map((d) => ({
+        bulletId: d.bulletId, kind: 'woven_skill', skill: d.skills[0],
+        status: 'default_allowed_disclosed',
+        question: `Added to your resume by default: "${d.skills[0]}" was woven into a bullet whose work connects to it. Be ready to explain your real hands-on experience with ${d.skills[0]} in the interview; if you do not have it, tell admin and it will be removed.`,
+      })),
+      ...blockedPrepEntries,
+      ...inProgressPrepEntries,
+      ...missingAnchoredLabels.map((skill) => ({
+        bulletId: null, kind: 'missing_anchored_label', skill,
+        status: 'weave_failed_disclosed',
+        question: `Not yet on your resume: "${skill}" matches work in your bullets and JD demand, but the weaving step did not place the exact label. Admin: regenerate or add it on the call; candidate: be ready to explain your ${skill} work in the interview.`,
+      })),
+    ]
+    const confirmationState = confirmationSummary({
+      records: allConfirmationRecords,
+      defaultAllowed: allDefaultAllowed,
+      blockedSenseless: allBlockedSenseless,
+      prepDocEntries: allPrepDocEntries,
+      pendingKeywordConfirmations,
+      pendingMetricConfirmations: pendingAddedMetrics,
+      persisted: Boolean(user),
+    })
 
     const currentLoc = String(
       canonical.contact?.location ||
@@ -1746,7 +1955,19 @@ export const downloadAtsResumeDocx = async (req, res) => {
     }
 
     const jdKeywords = missingSkillsList.map((kw) => ({ keyword: kw, count: 1 }))
-    const { buffer: docxBuffer, pages, mode, warnings, appliedKeywords, pendingKeywords } = await buildAtsTailoredDocx(canonical, bulletAudit, jdKeywords)
+    const { buffer: docxBuffer, pages, mode, warnings, appliedKeywords, pendingKeywords, confirmationGate } = await buildAtsTailoredDocx(canonical, bulletAudit, jdKeywords, {
+      confirmedKeywordBulletIds: effectiveConfirmedKeywordBulletIds,
+      confirmedAddedKeywords: confirmAllKeywords,
+      confirmedMetricBulletIds: effectiveConfirmedMetricBulletIds,
+      confirmedAddedMetrics: confirmAllMetrics,
+      confirmedNewAddedBulletIds: confirmAllNewAdded ? bulletAudit.filter((b) => b?.isNewAdded).map((b) => String(b.bulletId || '')) : [...confirmedNewAddedIds],
+      confirmedAddedBullets: confirmAllNewAdded,
+      confirmedKeywordSkills,
+      editedBulletIds: editedConfirmIds,
+      confirmationRecords: allConfirmationRecords,
+      candidateKey,
+      originalCanonicalResume: originalCanonicalForGate,
+    })
 
     const candidateName = (
       canonical.candidate_name ||
@@ -1767,8 +1988,28 @@ export const downloadAtsResumeDocx = async (req, res) => {
       if (!user.assessmentReport) user.assessmentReport = {}
       if (!user.assessmentReport.resume_agent) user.assessmentReport.resume_agent = {}
       user.assessmentReport.resume_agent.interviewLedger = interviewLedger
-      user.assessmentReport.resume_agent.canonicalResume = canonical
-      user.resumeJson = canonical
+      // Tailored/woven canonical is stored separately; the original
+      // canonicalResume/resumeJson must never be contaminated by woven
+      // claims that are still unverified.
+      user.assessmentReport.resume_agent.tailoredCanonicalResume = canonical
+      user.assessmentReport.resume_agent.weaveQualityGate = weaveQualityGate || null
+      user.assessmentReport.resume_agent.weaveAdminFlags = weaveAdminFlags
+      // Confirmation records: what was confirmed, by whom, when. Both
+      // report locations carry the same merged array so admin reads and
+      // later downloads see one truth.
+      user.aiReport.confirmationRecords = allConfirmationRecords
+      user.assessmentReport.resume_agent.confirmationRecords = allConfirmationRecords
+      // Disclosure durable hai: prep doc isi se banta hai (har added
+      // cheez listed), header sirf admin panel ki turant list hai.
+      const confirmationDisclosure = {
+        policy: confirmationState.policy,
+        defaultAllowed: allDefaultAllowed,
+        blockedSenseless: allBlockedSenseless,
+        prepDocEntries: allPrepDocEntries,
+        generatedAt: new Date().toISOString(),
+      }
+      user.aiReport.confirmationDisclosure = confirmationDisclosure
+      user.assessmentReport.resume_agent.confirmationDisclosure = confirmationDisclosure
       if (typeof user.markModified === 'function') {
         user.markModified('aiReport')
         user.markModified('assessmentReport')
@@ -1785,16 +2026,33 @@ export const downloadAtsResumeDocx = async (req, res) => {
 
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`)
-    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, X-Resume-Pages, X-Resume-Fit-Mode, X-Interview-Ledger-Count, X-Interview-Ledger, X-Tailored-Experiences')
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, X-Resume-Pages, X-Resume-Fit-Mode, X-Interview-Ledger-Count, X-Interview-Ledger, X-Tailored-Experiences, X-Confirmation-Summary')
     res.setHeader('X-Interview-Ledger-Count', String(interviewLedger?.length || 0))
     res.setHeader('X-Interview-Ledger', Buffer.from(JSON.stringify(interviewLedger || [])).toString('base64'))
     res.setHeader('X-Tailored-Experiences', Buffer.from(JSON.stringify(tailoredExperiences || [])).toString('base64'))
+    const compactDisclosure = (list) => (Array.isArray(list) ? list : [])
+      .map(({ rewrittenText, original, ...rest }) => rest)
+    res.setHeader('X-Confirmation-Summary', Buffer.from(JSON.stringify({
+      ...confirmationState,
+      defaultAllowed: compactDisclosure(confirmationState.defaultAllowed),
+      blockedSenseless: compactDisclosure(confirmationState.blockedSenseless),
+      pendingKeywords: compactDisclosure(confirmationState.pendingKeywords),
+      pendingMetrics: compactDisclosure(confirmationState.pendingMetrics),
+      gateExcluded: confirmationGate?.excluded || [],
+      gateDefaultAllowed: compactDisclosure(confirmationGate?.defaultAllowed),
+      gateBlockedSenseless: compactDisclosure(confirmationGate?.blockedSenseless),
+    })).toString('base64'))
     res.setHeader('X-Resume-Pages', String(pages))
     res.setHeader('X-Resume-Fit-Mode', mode || 'measured')
     res.setHeader('Content-Length', docxBuffer.length)
     return res.end(docxBuffer)
   } catch (err) {
     console.error('Error generating ATS docx resume:', err)
+    void recordError({
+      step: 'resume', code: 'RESUME_DOCX_FAILED',
+      userId: req.params?.userId || req.query?.userId || req.body?.userId || null,
+      message: err?.message || String(err), meta: { via: 'ats_docx_download' },
+    })
     return res.status(500).json({ message: 'Failed to generate tailored Word document.', error: err.message })
   }
 }

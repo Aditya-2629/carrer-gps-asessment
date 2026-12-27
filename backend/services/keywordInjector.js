@@ -9,7 +9,8 @@ const NUM_REGEX = /(?:\$?\d+(?:,\d+)*(?:\.\d+)?(?:k|m|b)?%?\+?|\b\d+x\b)/gi
 export function extractNumbers(text) {
   if (!text || typeof text !== 'string') return []
   const matches = text.match(NUM_REGEX) || []
-  return matches.map((n) => n.toLowerCase().replace(/[,+]/g, '').trim())
+  // Exact tokens: keep value+unit+plus so 5 != 50, 12 != 120, 5+ != 5.
+  return matches.map((n) => n.toLowerCase().replace(/[,\s]/g, '').trim())
 }
 
 export function findNumberViolations(originalText, rewrittenText) {
@@ -30,25 +31,9 @@ export function findNumberViolations(originalText, rewrittenText) {
 }
 
 export function injectKeywordNaturally(bulletText, keyword) {
-  if (!bulletText || !keyword) return { text: bulletText, injected: false }
-
-  // Check if keyword is already present
-  const kwRegex = new RegExp(`\\b${escapeRegExp(keyword)}\\b`, 'i')
-  if (kwRegex.test(bulletText)) {
-    return { text: bulletText, injected: false }
-  }
-
-  // 1. Natural insertion into tool/method clauses: "using X, Y..." -> "using X, Y, and [Keyword]..."
-  const usingMatch = bulletText.match(/(using|with|via|through)\s+([^,.;]+(?:,\s*[^,.;]+)*)/i)
-  if (usingMatch) {
-    const clause = usingMatch[0]
-    // Append keyword naturally
-    const updatedClause = clause.replace(/(\s+and\s+)/i, ', ') + `, and ${keyword}`
-    const updatedText = bulletText.replace(clause, updatedClause)
-    return { text: updatedText, injected: true }
-  }
-
-  // 2. Fallback: Prepend to process description if sentence has clear action verb
+  // Code checks, it does not write: keyword weaving is the model's job
+  // (pinned writer/weaver lanes with admin flags). Never splice a keyword
+  // into a sentence by regex.
   return { text: bulletText, injected: false }
 }
 

@@ -3,7 +3,6 @@
  * Extracts text from PDF buffers while preserving page boundaries and detecting layout anomalies.
  */
 
-import { PDFParse } from 'pdf-parse'
 import { TextNormalizer } from './textNormalizer.js'
 import { PARSER_WARNINGS } from './parserTypes.js'
 
@@ -25,6 +24,7 @@ export class PDFParser {
     }
 
     try {
+      const { PDFParse } = await import('pdf-parse')
       const parser = new PDFParse({ data: buffer })
       const docInfo = await parser.getInfo().catch(() => null)
       const pageCount = docInfo?.pages || 1

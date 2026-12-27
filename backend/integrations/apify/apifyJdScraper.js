@@ -111,7 +111,8 @@ export function buildHarvestActorInput({ role, specialization = 'general', locat
   return {
     jobTitles: finalTitles,
     locations: [location],
-    maxItems: Math.max(35, Math.min(maxItems, 75)),
+    // 75 wala cap hata diya (27 Dec 2026 IST): ek call mein 100+10=110 tak.
+    maxItems: Math.max(35, Math.min(maxItems, 110)),
     postedLimit: 'month',
     sortBy: 'relevance',
     ...(queryFilter ? { queryFilter } : {}),
@@ -325,6 +326,47 @@ export async function runApifyActorScrape(actorId, inputPayload, timeoutMs = 600
 }
 
 /**
+ * Streaming scrape (Aditya architecture 26 Dec 2026): EK hi Apify call,
+ * poori 100 JD. Dataset poll hota rahega; onItems(cumulative) har poll par
+ * milega taaki pehli 35 JD aate hi paid analysis chalu ho jaye — Apify ke
+ * complete hone ka wait nahi. Resolve final items par.
+ */
+export async function streamApifyActorScrape(actorId, inputPayload, { onItems = () => {}, pollMs = 3000, timeoutMs = 300000 } = {}) {
+  if (apifyKeyPool.getKeyCount() === 0) {
+    console.warn(`[Apify JdScraper] No Apify tokens configured for streaming "${actorId}".`)
+    return []
+  }
+  const limit = inputPayload.maxItems || inputPayload.rows || inputPayload.maxJobs || 100
+  return await apifyKeyPool.executeWithRetry(async (activeToken) => {
+    const client = new ApifyClient({ token: activeToken, timeoutSecs: Math.round(timeoutMs / 1000), maxRetries: 2 })
+    let run
+    try {
+      run = await client.actor(actorId).start(inputPayload)
+    } catch (callErr) {
+      if (/residential|proxy/i.test(callErr.message) && inputPayload?.proxy?.apifyProxyGroups) {
+        run = await client.actor(actorId).start({ ...inputPayload, proxy: { useApifyProxy: true } })
+      } else throw callErr
+    }
+    if (!run?.id || !run?.defaultDatasetId) return []
+    const deadline = Date.now() + timeoutMs
+    let items = []
+    for (;;) {
+      const res = await client.dataset(run.defaultDatasetId).listItems({ limit, clean: true })
+      items = res.items || []
+      try { onItems(items) } catch (_) {}
+      const status = await client.run(run.id).get()
+      if (['SUCCEEDED', 'FAILED', 'ABORTED', 'TIMED-OUT'].includes(status?.status)) break
+      if (Date.now() > deadline) break
+      await new Promise((r) => setTimeout(r, pollMs))
+    }
+    const finalRes = await client.dataset(run.defaultDatasetId).listItems({ limit, clean: true })
+    items = finalRes.items || items
+    try { costTracker.trackApify({ stage: 'APIFY_STREAMING_SCRAPE', itemsScraped: items.length, durationMs: 0 }) } catch (_) {}
+    return items
+  }, { maxAttempts: 1 }) // ek hi call — retry se duplicate scrape/paisa waste hoga
+}
+
+/**
  * Scrapes live job descriptions using SmartKeyPool rotation with sticky success.
  */
 export async function scrapeLiveJobDescriptions(searchParams, options = {}) {
@@ -465,7 +507,7 @@ export async function fetchMarketJdCandidates(searchSpec, options = {}) {
 
   const startTime = Date.now()
 
-  const targetCandidates = Math.min(Math.max(12, maxCandidates), 50)
+  const targetCandidates = Math.min(Math.max(12, maxCandidates), 110) // 50/75 cap hata (27 Dec 2026 IST)
   const resolvedRole = (Array.isArray(options.titles) && options.titles[0])
     || searchSpec.role
     || searchSpec.query

@@ -29,24 +29,19 @@ const userSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    // Access-code (coupon) grant that unlocked the report, if any.
     accessGrant: {
-      source: {
-        type: String,
-        enum: ['coupon', 'call_booked', 'admin', null],
-        default: null,
-      },
-      code: {
-        type: String,
-        default: null,
-      },
-      batchLabel: {
-        type: String,
-        default: null,
-      },
-      grantedAt: {
-        type: Date,
-        default: null,
-      },
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
+    // Admin explicitly overrode a blocked ship gate to deliver/unlock.
+    adminShipGateOverrideAt: {
+      type: Date,
+      default: null,
+    },
+    adminShipGateOverride: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
     },
     callBooked: {
       type: Boolean,
@@ -123,10 +118,6 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
-    linkedinProfile: {
-      type: mongoose.Schema.Types.Mixed,
-      default: null,
-    },
     linkedinData: {
       type: mongoose.Schema.Types.Mixed,
       default: null,
@@ -166,7 +157,26 @@ const userSchema = new mongoose.Schema(
   }
 )
 
+// ── Indexes (25 Dec 2026 prod-ready pass; har index asal query se) ──────────
+// Admin/CRM list newest-first + paginated hai (adminController.listUsers,
+// adminLeadController.listLeads sort {createdAt:-1|1}) aur telemetry/stats
+// createdAt range chalate hain (aaj ke users, last-30-days) — bina index ke
+// poora collection scan + in-memory sort hota tha. Ek hi index dono kaam:
+// range filter bhi, sort bhi (reverse scan se oldest-first bhi).
 userSchema.index({ createdAt: -1 })
+// CRM kanban/stage filter: canonical field pipelineStage hai (updateLeadStage
+// yahi likhta hai, calculateLeadMetrics yahi padhta hai) — stage filter ke
+// saath newest-first list ke liye compound.
+userSchema.index({ pipelineStage: 1, createdAt: -1 })
+// Legacy dual-write: listLeads ka stage filter abhi bhi
+// answers.leadPipeline.stage par query karta hai (updateLeadStage dono
+// jagah likhta hai). Jab tak wo query pipelineStage par shift nahi hoti,
+// ye index us asal query ko serve karta hai; shift ke baad hataya ja sakta hai.
+userSchema.index({ 'answers.leadPipeline.stage': 1, createdAt: -1 })
+// email unique (upar) report/OTP lookup by email serve karta hai, _id default
+// index report lookup by id. attribution.source index pehle se hai (analytics
+// group-by). Isse zyada index nahi — User write-heavy hai (report save),
+// faltu index har save slow karega.
 
 const User = mongoose.model('User', userSchema)
 export default User

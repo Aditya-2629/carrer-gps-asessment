@@ -20,8 +20,10 @@ import {
   filterJdsBySeniority,
   filterJdsByDomainRelevance,
   runApifyActorScrape,
+  streamApifyActorScrape,
   DEFAULT_APIFY_JOB_ACTOR,
 } from '../../integrations/apify/apifyJdScraper.js'
+import { JD_PIPELINE_CONFIG } from './jdBucketPipeline.js'
 import { processAndSelectTopJds } from '../../agents/resume/market/jdNormalizer.js'
 import { buildMarketProfile } from '../../agents/resume/market/marketProfileBuilder.js'
 import { analyzeJdBatchWithGemini, analyzeAndAggregateJdCorpus, pruneJdText, deduplicateJds } from '../../agents/resume/market/llmJdSkillAnalyzer.js'
@@ -30,6 +32,7 @@ import { buildDomainSkillsFromJobs } from '../../agents/resume/market/marketSkil
 import { ApifyClient } from 'apify-client'
 import { apifyKeyPool } from '../../utils/smartKeyPool.js'
 import { costTracker } from '../../utils/costTracker.js'
+import { recordError } from '../../services/errorTracking.js'
 export { ensurePriorityMarketBucket } from '../../agents/resume/market/marketJdRetriever.js'
 
 export const MIN_SAMPLE_THRESHOLD = 15
@@ -100,7 +103,7 @@ export async function executeBucketRefresh(bucketKey, options = {}) {
     if (!Array.isArray(options.mockJds) || options.mockJds.length === 0) {
       scrapeResult = await fetchMarketJdCandidates(searchSpec, {
         ...options,
-        maxCandidates: parseInt(process.env.MARKET_JD_TARGET_COUNT || '50', 10),
+        maxCandidates: parseInt(process.env.MARKET_JD_TARGET_COUNT || String(JD_PIPELINE_CONFIG.scrapeRequestCount), 10),
       })
       rawCandidates = scrapeResult.candidates || []
     }
@@ -213,6 +216,11 @@ export async function executeBucketRefresh(bucketKey, options = {}) {
     }
   } catch (err) {
     console.error(`[MarketJdJobs] Refresh failed for ${bucketKey}:`, err.message)
+    void recordError({
+      step: 'scrape', code: 'JD_SCRAPE_FAILED',
+      message: err?.message || String(err),
+      meta: { via: 'bucket_refresh', bucketKey },
+    })
     // Zero downtime fallback: keep existing version serving users
     bucket.status = bucket.activeVersion > 0 ? 'healthy' : 'failed'
     bucket.refreshError = err.message
@@ -469,10 +477,46 @@ export async function fetchFastCatchJds({
 }
 
 /**
+ * Ek hi scrape, poori 100 JD, streaming (Aditya architecture 26 Dec 2026).
+ * onJds(validJdsCumulative) har poll par — pehli 35 aate hi caller paid
+ * analysis chalu kar sakta hai. Doosra scrape kabhi nahi (duplicate proof).
+ */
+export async function fetchBucketJdsStreaming({ role = '', bucketKey = '', specialization = '', mockJds = null, onJds = () => {} } = {}) {
+  const { roleKey, domainSlug, experienceBucket: expBucket } = parseBucketKey(bucketKey)
+  const resolvedRole = role || roleKey.replace(/-/g, ' ')
+  const resolvedSpec = specialization || (domainSlug !== 'general' ? formatSpecializationLabel(domainSlug) : 'general')
+  const prepare = (items) => {
+    const raw = (items || []).map((item) => ({
+      title: item.title || item.jobTitle || resolvedRole,
+      company: normalizeCompanyString(item.company?.name || item.companyName || item.company),
+      location: typeof item.location === 'object' ? (item.location?.name || item.location?.city || 'United States') : (item.location || 'United States'),
+      description: item.descriptionText || item.description || item.jobDescription || item.text || item.body || '',
+      url: item.linkedinUrl || item.url || item.link || '',
+    })).filter((j) => (j.description || '').length >= 100)
+    return deduplicateJds(filterJdsByDomainRelevance(filterJdsBySeniority(raw, expBucket), roleKey, resolvedSpec))
+  }
+  if (Array.isArray(mockJds)) {
+    const valid = prepare(mockJds)
+    onJds(valid)
+    return valid
+  }
+  const actorId = process.env.APIFY_JOB_ACTOR_ID || DEFAULT_APIFY_JOB_ACTOR
+  const input = actorId.includes('harvestapi')
+    ? buildHarvestActorInput({ role: resolvedRole, specialization: resolvedSpec, location: 'United States', maxItems: JD_PIPELINE_CONFIG.scrapeRequestCount, experienceBucket: expBucket })
+    : buildApifyJdScraperInput(`${resolvedRole} ${resolvedSpec !== 'general' ? resolvedSpec : ''}`.trim(), {
+        locations: ['United States'], rows: JD_PIPELINE_CONFIG.scrapeRequestCount, maxJobs: JD_PIPELINE_CONFIG.scrapeRequestCount,
+      })
+  const items = await streamApifyActorScrape(actorId, input, {
+    onItems: (cumulative) => onJds(prepare(cumulative)),
+  })
+  return prepare(items)
+}
+
+/**
  * Persists an upgraded Market Version to MongoDB atomically swapping previous versions.
  */
 export async function saveUpgradedMarketVersion(bucketKey, validJds, analysis, sourceMetadata = {}) {
-  const { roleKey, domainSlug, experienceBucket: parsedExp } = parseBucketKey(bucketKey)
+  const { roleKey, domainSlug, specializationSlug, experienceBucket: parsedExp } = parseBucketKey(bucketKey)
   if (/^(?:professional|general-professional)$/i.test(roleKey)) {
     throw new Error(`Refusing to save generic fallback bucket "${bucketKey}".`)
   }
@@ -491,7 +535,7 @@ export async function saveUpgradedMarketVersion(bucketKey, validJds, analysis, s
       bucketKey: sanitizedBucketKey,
       roleKey,
       roleName: roleName || roleKey.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
-      specialization: 'general',
+      specialization: specializationSlug ? formatSpecializationLabel(specializationSlug) : (domainSlug !== 'general' ? formatSpecializationLabel(domainSlug) : 'general'),
       experienceBucket,
       activeVersion: 0,
       status: 'refreshing',
@@ -587,6 +631,10 @@ export async function saveUpgradedMarketVersion(bucketKey, validJds, analysis, s
  * Uses native Apify long-polling (.start() + .waitForFinish()) detached from HTTP request lifecycle.
  */
 export async function runDetachedBackgroundScrape(bucketKey) {
+  // DEPRECATED: doosra scrape kabhi nahi (single-scrape architecture).
+  console.log(`[MarketJdJobs] runDetachedBackgroundScrape(${bucketKey}) skipped: background usi ek 100-scrape se hoga.`)
+  return { success: false, reason: 'SINGLE_SCRAPE_ARCHITECTURE' }
+  // eslint-disable-next-line no-unreachable
   console.log(`[MarketJdJobs] Starting detached background scrape for bucket: ${bucketKey}...`)
   const [roleKey, experienceBucket] = bucketKey.split('::')
   let bucket = await JobMarketBucket.findOne({ bucketKey })
@@ -616,8 +664,8 @@ export async function runDetachedBackgroundScrape(bucketKey) {
         }
       : buildApifyJdScraperInput(roleName, {
           locations: ['United States', 'Remote', 'New York, NY', 'San Francisco, CA'],
-          rows: 75,
-          maxJobs: 75,
+          rows: JD_PIPELINE_CONFIG.scrapeRequestCount,
+          maxJobs: JD_PIPELINE_CONFIG.scrapeRequestCount,
         })
 
     let run
@@ -715,14 +763,11 @@ export async function runDetachedBackgroundScrape(bucketKey) {
  * Completely detached from Express request lifecycle.
  */
 export async function enqueueFullBackgroundBucket(bucketKey) {
-  setImmediate(async () => {
-    try {
-      await runDetachedBackgroundScrape(bucketKey)
-    } catch (err) {
-      console.warn(`[MarketJdJobs] Detached background scrape encountered error for ${bucketKey}: ${err.message}`)
-    }
-  })
-  return { status: 'queued', bucketKey }
+  // DEPRECATED (Aditya architecture 26 Dec 2026): doosra scrape kabhi nahi.
+  // Background JD usi ek 100-wale scrape se aati hain, free lane mein.
+  // Alag 50-scrape se 72% duplicate proof hai — isliye ye ab no-op hai.
+  console.log(`[MarketJdJobs] enqueueFullBackgroundBucket(${bucketKey}) skipped: single-scrape architecture, background usi scrape se hoga.`)
+  return { status: 'skipped_single_scrape_architecture', bucketKey }
 }
 
 export default {

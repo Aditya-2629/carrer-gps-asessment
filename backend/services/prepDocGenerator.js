@@ -11,7 +11,13 @@
 
 import crypto from 'node:crypto'
 import { llmGateway } from '../ai/gateway/llmGateway.js'
+import { PRECISION } from '../ai/promptPrecision.js'
+import { computeDateFacts, formatDateFactsBlock } from '../utils/todayDate.js'
 import ResumeAgentValidator from '../agents/resume/resumeAgent.validator.js'
+import {
+  collectExpectedDefendItems, buildDefendEntry,
+  applyPrepDefendGateToPrepDoc,
+} from './prepDefendGate27Dec.js'
 
 export const TECH_DOCS_MAP = [
   {
@@ -414,15 +420,27 @@ function normalizePrepDocPayload(parsed = {}, context = {}) {
   const lowCount = claims.filter((c) => c.riskLevel === 'LOW').length
 
   const llmAdded = Array.isArray(parsed?.addedInRewrite) ? parsed.addedInRewrite : []
+  // DEFEND gate (27 Dec 2026 IST): metric/baseline entry par
+  // 12-wala slice cap nahi — cap metric ko prep se gira deta
+  // tha. LLM jo gira de, gate repair baad mein jod deta hai;
+  // yahan sirf shape saaf hota hai, chaar slot barkarar.
   const addedInRewrite = (llmAdded.length > 0 ? llmAdded : addedInRewriteSeed)
-    .slice(0, 12)
     .map((item) => ({
-      item: String(item?.item || '').trim(),
+      item: String(item?.item || item?.metric || '').trim(),
+      metric: String(item?.metric || item?.item || '').trim(),
       type: String(item?.type || 'keyword').toLowerCase() === 'metric' ? 'metric' : 'keyword',
+      kind: item?.kind || null,
+      bulletId: item?.bulletId || null,
       verifyTag: '[VERIFY BEFORE INTERVIEW]',
+      basis: String(item?.basis || item?.metricBasis || '').trim(),
+      defence: String(item?.defence || item?.defenseTip || item?.metricDefend || '').trim(),
       defenseTip: String(
-        item?.defenseTip || 'Confirm exact scope and figures against your project records before discussing.'
+        item?.defenseTip || item?.defence || item?.metricDefend
+        || 'Confirm exact scope and figures against your project records before discussing.'
       ).trim(),
+      swapInstruction: String(item?.swapInstruction || '').trim(),
+      verifyInstruction: String(item?.verifyInstruction || item?.metricVerify || '').trim(),
+      interviewQuestion: String(item?.interviewQuestion || item?.metricInterviewQuestion || '').trim(),
     }))
     .filter((i) => i.item)
 
@@ -480,14 +498,38 @@ function normalizePrepDocPayload(parsed = {}, context = {}) {
   }
 }
 
+// DEFEND gate expected list: writer bullets + prepDocEntries +
+// redistributed — har suggested metric/baseline ek entry.
+function expectedDefendItemsOf(userDoc) {
+  const fullRewrite = userDoc?.aiReport?.fullResumeRewrite || null
+  const bullets = Array.isArray(fullRewrite?.bullets) && fullRewrite.bullets.length > 0
+    ? fullRewrite.bullets
+    : (Array.isArray(userDoc?.aiReport?.bulletRewrites) ? userDoc.aiReport.bulletRewrites : [])
+  return collectExpectedDefendItems({
+    bullets,
+    prepDocEntries: fullRewrite?.prepDocEntries || userDoc?.aiReport?.prepDocEntries || [],
+    redistributedMetrics: fullRewrite?.redistributedMetrics || [],
+  })
+}
+
 export async function generateInterviewPrepDoc(userDoc, { force = false } = {}) {
   if (!userDoc) throw new Error('User document is required')
 
   const resumeHash = computePrepDocResumeHash(userDoc)
   if (!force && userDoc.interviewPrepDoc && userDoc.interviewPrepDocMeta?.resumeHash === resumeHash) {
+    // Purana cached doc DEFEND gate se pehle ka ho sakta hai:
+    // bina LLM call deterministic repair, phir gate. Fail ho to
+    // cached doc ship nahi hoga (throw, admin ko dikhega).
+    const { prepDoc, gateAfter } = applyPrepDefendGateToPrepDoc(
+      userDoc.interviewPrepDoc, expectedDefendItemsOf(userDoc))
+    if (!gateAfter.ship) {
+      throw new Error(`Prep DEFEND gate failed on cached doc: coverage ${gateAfter.coveragePct}%`)
+    }
+    userDoc.interviewPrepDoc = prepDoc
+    if (typeof userDoc.save === 'function') await userDoc.save()
     return {
-      prepDoc: userDoc.interviewPrepDoc,
-      meta: userDoc.interviewPrepDocMeta,
+      prepDoc,
+      meta: { ...userDoc.interviewPrepDocMeta, defendGate: gateAfter },
       cached: true,
     }
   }
@@ -497,6 +539,7 @@ export async function generateInterviewPrepDoc(userDoc, { force = false } = {}) 
   const bulletRewrites = Array.isArray(fullRewrite?.bullets) && fullRewrite.bullets.length > 0
     ? fullRewrite.bullets
     : (Array.isArray(userDoc.aiReport?.bulletRewrites) ? userDoc.aiReport.bulletRewrites : [])
+  const expectedDefendItems = expectedDefendItemsOf(userDoc)
 
   const candidateName =
     canonicalResume?.candidate?.name ||
@@ -530,22 +573,22 @@ export async function generateInterviewPrepDoc(userDoc, { force = false } = {}) 
       bullet: b.rewritten || b.rewrittenText || '',
     }))
 
+  // Seed: keyword cap 6 theek hai, metric/baseline par cap
+  // nahi — har expected item ki poori DEFEND entry seed mein.
   const addedInRewriteSeed = [
+    ...expectedDefendItems.map((item) => buildDefendEntry(item)),
     ...addedKeywords.slice(0, 6).map((kw) => ({
       item: kw,
       type: 'keyword',
       defenseTip: `Anchor "${kw}" to a concrete deliverable or artifact you personally built or maintained.`,
-    })),
-    ...addedMetrics.slice(0, 6).map((m) => ({
-      item: m.metrics.join(', '),
-      type: 'metric',
-      defenseTip: `Verify exact baseline and measurement window for (${m.metrics.join(', ')}) before interviews.`,
     })),
   ]
 
   const verifiedResources = matchVerifiedTechResources(canonicalResume, fullRewrite, bulletRewrites)
 
   const compactContext = {
+    dateFacts: formatDateFactsBlock(computeDateFacts(
+      canonicalResume?.experiences || canonicalResume?.experience || [])),
     candidateName,
     targetRole,
     yoeBucket,
@@ -572,6 +615,9 @@ export async function generateInterviewPrepDoc(userDoc, { force = false } = {}) 
     })),
     addedKeywords,
     addedMetrics,
+    defendItems: expectedDefendItems.map((i) => ({
+      kind: i.kind, bulletId: i.bulletId, metric: i.metric,
+    })),
   }
 
   const systemPrompt = `You are a Principal Technical Interviewer and Career Defense Strategist preparing a candidate for tough live interviews.
@@ -589,7 +635,10 @@ RETURN ONLY VALID JSON matching this exact schema:
     {
       "item": "exact keyword or metric added in rewrite",
       "type": "keyword" | "metric",
-      "defenseTip": "1-line practical tip on how to explain/defend it honestly in an interview"
+      "basis": "for metric/baseline items: why this size fits this bullet, naming the metric",
+      "defenseTip": "how to explain/defend it honestly in an interview, naming the metric",
+      "swapInstruction": "swap in your real number instruction, naming the metric",
+      "verifyInstruction": "what to check before sending, naming the metric"
     }
   ],
   "top5Questions": [
@@ -641,8 +690,10 @@ STRICT RULES:
 4. "top5Questions" MUST contain exactly 5 highest-risk probing questions.
 5. "prepPlan" MUST contain 6 to 8 grouped knowledge areas.
 6. NEVER invent URLs or external links. Use clean ASCII punctuation.
-7. ANTI-HALLUCINATION: NEVER invent specific unverified numbers, runtimes, dataset sizes, or model names inside "quickTip" or "goodAnswerCovers[]" (e.g., never invent "12-min -> 6-min", "200 clinician questions", or "BioClinicalBERT"). When exact numbers are missing from the resume, phrase them as reusable templates like "Quote your actual before/after runtime (X min -> Y min)".`
+7. ANTI-HALLUCINATION: NEVER invent specific unverified numbers, runtimes, dataset sizes, or model names inside "quickTip" or "goodAnswerCovers[]" (e.g., never invent "12-min -> 6-min", "200 clinician questions", or "BioClinicalBERT"). When exact numbers are missing from the resume, phrase them as reusable templates like "Quote your actual before/after runtime (X min -> Y min)".
+8. DEFEND (code gate enforces): "addedInRewrite" MUST contain exactly one metric entry for EVERY item in defendItems, item copied verbatim, each with basis, defenseTip, swapInstruction and verifyInstruction all naming that metric. A suggested metric or baseline without all four never ships.`
 
+  const systemPromptPrecise = systemPrompt + PRECISION.prep
   let res
   try {
     res = await llmGateway.generate({
@@ -654,7 +705,7 @@ STRICT RULES:
       temperature: 0.25,
       maxTokens: 7000,
       messages: [
-        { role: 'system', content: systemPrompt },
+        { role: 'system', content: systemPromptPrecise },
         { role: 'user', content: JSON.stringify(compactContext) },
       ],
     })
@@ -668,7 +719,7 @@ STRICT RULES:
       temperature: 0.25,
       maxTokens: 7000,
       messages: [
-        { role: 'system', content: systemPrompt },
+        { role: 'system', content: systemPromptPrecise },
         { role: 'user', content: JSON.stringify(compactContext) },
       ],
     })
@@ -685,16 +736,28 @@ STRICT RULES:
     throw new Error('Failed to parse Interview Prep Doc JSON from LLM')
   }
 
-  const prepDoc = normalizePrepDocPayload(parsed, {
+  const normalized = normalizePrepDocPayload(parsed, {
     candidateName,
     targetRole,
     verifiedResources,
     addedInRewriteSeed,
   })
+  // DEFEND gate: LLM ne metric giraya ya slot khaali chhoda to
+  // deterministic repair (0-paid), phir dobara gate. Fail =
+  // bina defence metric ship nahi, throw admin ko dikhega.
+  const { prepDoc, gateBefore, gateAfter } = applyPrepDefendGateToPrepDoc(
+    normalized, expectedDefendItems)
+  if (!gateAfter.ship) {
+    throw new Error(
+      `Prep DEFEND gate failed: coverage ${gateAfter.coveragePct}% `
+      + `missing ${gateAfter.missing.length} incomplete ${gateAfter.incomplete.length}`)
+  }
   const meta = {
     generatedAt: new Date(),
     resumeHash,
     model: res?.model || 'openai/gpt-oss-120b',
+    defendGate: gateAfter,
+    defendGateBeforeRepair: gateBefore,
   }
 
   userDoc.interviewPrepDoc = prepDoc

@@ -18,7 +18,7 @@ import { stripFillInSlots, findMalformedFillInSlots } from './fillInSlots.js'
 import {
   buildBulletSourceTokens,
   tagEvidenceStatus,
-  replaceUnverifiedNumericTokens,
+  findUnverifiedNumericTokens,
 } from './claimValidator.js'
 
 // Patterns that indicate a potential new unsupported fact in correctedText
@@ -229,13 +229,13 @@ export function validateRewrite(
       // Only preserve numbers that appear in addedMetrics; still strip any other unverified numbers
       evidenceStatus = 'AI_CALIBRATED'
     } else {
-      sanitizedText = replaceUnverifiedNumericTokens(correctedText, bulletSourceTokens, canonicalResume, {
+      const unverified = findUnverifiedNumericTokens(correctedText, bulletSourceTokens, canonicalResume, {
         bulletId,
         sourceText: originalText,
         evidenceStatus: options.evidenceStatus,
       })
-      evidenceStatus = 'GROUNDED_QUALITATIVE'
-      violations.push(`[${bulletId}] Unverified numeric claim in rewrite sanitized to grounded qualitative outcome.`)
+      evidenceStatus = 'SUGGESTED_UNVERIFIED'
+      violations.push(`[${bulletId}] Unverified numeric claim flagged suggested_unverified for admin: ${unverified.join(', ')}.`)
     }
   }
 
@@ -254,7 +254,6 @@ export function validateRewrite(
   for (const claim of FORBIDDEN_NEW_CLAIMS) {
     if (lowerCorrected.includes(claim) && !lowerSource.includes(claim)) {
       violations.push(`[${bulletId}] Forbidden off-domain phrase in correctedText: "${claim}"`)
-      sanitizedText = sanitizedText.replace(new RegExp(`\\s*[,;]?\\s*(?:for|to|across|with)?\\s*${claim.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'gi'), '').trim()
     }
   }
 

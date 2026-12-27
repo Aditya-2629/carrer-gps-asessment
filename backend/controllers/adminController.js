@@ -11,6 +11,7 @@ import LlmCallLog from '../models/LlmCallLog.js'
 import FindingFeedback from '../models/FindingFeedback.js'
 import ReportJob from '../models/ReportJob.js'
 import { adminLogin } from '../utils/adminAuth.js'
+import { adminLoginGuard } from '../utils/adminLoginGuard.js'
 import { buildCandidateResumeDocx } from '../services/docxResumeService.js'
 import { DEFAULT_PRICING, getEffectiveUsdToInrRate } from '../utils/costTracker.js'
 
@@ -18,11 +19,20 @@ import { DEFAULT_PRICING, getEffectiveUsdToInrRate } from '../utils/costTracker.
 
 export const adminLoginController = async (req, res) => {
   const { email, password } = req.body || {}
-  const token = adminLogin(email, password)
-  if (!token) {
-    return res.status(401).json({ success: false, message: 'Invalid admin credentials.' })
+  // Brute-force protection (25 Dec, 2FA nahi): per-IP + per-account
+  // limits, exponential lockout, generic error — utils/adminLoginGuard.js.
+  // req.ip trust-proxy ke peeche asal client IP hai (server.js).
+  const result = await adminLoginGuard.attempt({
+    ip: req.ip || req.socket?.remoteAddress,
+    email,
+    password,
+    verify: adminLogin,
+  })
+  if (!result.ok) {
+    if (result.retryAfterSeconds) res.setHeader('Retry-After', String(result.retryAfterSeconds))
+    return res.status(result.status).json({ success: false, message: result.message })
   }
-  return res.status(200).json({ success: true, token, expiresInHours: 24 })
+  return res.status(200).json({ success: true, token: result.token, expiresInHours: 24 })
 }
 
 // ─── Shared filter builder ───────────────────────────────────────────────────

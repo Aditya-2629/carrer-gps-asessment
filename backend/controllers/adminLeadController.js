@@ -13,6 +13,7 @@
 import nodemailer from 'nodemailer'
 import User from '../models/User.js'
 import AgentRun from '../models/AgentRun.js'
+import ReportJob from '../models/ReportJob.js'
 import LlmCallLog from '../models/LlmCallLog.js'
 import AppSettings, { getGlobalSettings, DEFAULT_MESSAGE_TEMPLATES, normalizeSocialLinksConfig } from '../models/AppSettings.js'
 import { buildCandidateResumeDocx } from '../services/docxResumeService.js'
@@ -21,6 +22,56 @@ import { sendResendEmail, sendCandidateUnlockedEmail, resolvePublicFrontendUrl }
 import { generateInterviewPrepDoc } from '../services/prepDocGenerator.js'
 import { renderPrepDocPdfBuffer } from '../utils/renderPrepDocPdf.js'
 import { DEFAULT_PRICING, getEffectiveUsdToInrRate } from '../utils/costTracker.js'
+import {
+  buildV2Dossier, evaluateShipGateForDeliver, stampShipGateOverride,
+  extractShipGate, leadV2Flags, resolvePrepSource, renderPrepDesignPdfBuffer,
+  buildAttempts,
+} from '../services/adminV2View.js'
+import { recordError } from '../services/errorTracking.js'
+
+/** Attempts (exact timestamps) for a set of raw user docs, keyed by id.
+ *  One ReportJob query for the page; AgentRun fallback only for users
+ *  with no surviving job (24h TTL). See buildAttempts for honesty rules. */
+async function attemptsByUserId(rawUsers = []) {
+  const ids = rawUsers.map((u) => u._id).filter(Boolean)
+  const jobsByUser = new Map()
+  const runsByUser = new Map()
+  if (ids.length) {
+    const jobs = await ReportJob.find({ userId: { $in: ids } })
+      .select('_id userId status createdAt updatedAt')
+      .sort({ createdAt: 1 })
+      .lean()
+      .catch(() => [])
+    for (const j of jobs) {
+      const k = String(j.userId)
+      if (!jobsByUser.has(k)) jobsByUser.set(k, [])
+      jobsByUser.get(k).push(j)
+    }
+    const noJobIds = ids.filter((id) => !jobsByUser.has(String(id)))
+    if (noJobIds.length) {
+      const runs = await AgentRun.find({ userId: { $in: noJobIds } })
+        .select('_id userId agent status latencyMs createdAt updatedAt')
+        .sort({ createdAt: 1 })
+        .limit(1000)
+        .lean()
+        .catch(() => [])
+      for (const r of runs) {
+        const k = String(r.userId)
+        if (!runsByUser.has(k)) runsByUser.set(k, [])
+        runsByUser.get(k).push(r)
+      }
+    }
+  }
+  const out = new Map()
+  for (const u of rawUsers) {
+    out.set(String(u._id), buildAttempts({
+      user: u,
+      reportJobs: jobsByUser.get(String(u._id)) || [],
+      agentRuns: runsByUser.get(String(u._id)) || [],
+    }))
+  }
+  return out
+}
 
 const INR_PER_USD = 94
 
@@ -70,27 +121,28 @@ function normalizeStageBreakdown(rawBd = {}) {
   return out
 }
 
+// Token/call detail (27 Dec admin audit): purana numeric costBreakdown
+// waisa hi rehta hai (rollback-safe); detail alag fields mein jaata hai.
+// Rollback flag: ADMIN_COST_DETAIL=off -> detail null, purana shape.
+export const adminCostDetailEnabled = () =>
+  !['0', 'false', 'no', 'off'].includes(String(process.env.ADMIN_COST_DETAIL || 'on').trim().toLowerCase())
+
 async function aggregateCostByUserIds(userIds = []) {
   const totalMap = new Map()
   const openrouterMap = new Map()
   const breakdownMap = new Map()
-  if (!userIds.length) return { totalMap, openrouterMap, breakdownMap }
+  const detailMap = new Map()
+  const tokenMap = new Map()
+  const callMap = new Map()
+  if (!userIds.length) return { totalMap, openrouterMap, breakdownMap, detailMap, tokenMap, callMap }
 
   const [logs, runs] = await Promise.all([
     LlmCallLog.find({ userId: { $in: userIds } })
-      .select('userId stage provider costUsd')
-      .lean()
-      .catch((err) => {
-        console.warn('[AdminLeadController] LlmCallLog cost lookup failed:', err?.message || err)
-        return []
-      }),
+      .select('userId stage provider costUsd promptTokens completionTokens totalTokens')
+      .lean(),
     AgentRun.find({ userId: { $in: userIds } })
       .select('userId cost model')
-      .lean()
-      .catch((err) => {
-        console.warn('[AdminLeadController] AgentRun cost lookup failed:', err?.message || err)
-        return []
-      }),
+      .lean(),
   ])
 
   for (const log of logs) {
@@ -105,6 +157,20 @@ async function aggregateCostByUserIds(userIds = []) {
     const bd = breakdownMap.get(key) || { resume: 0, linkedin: 0, synthesis: 0, actionPlan: 0 }
     bd[stageCat] = Number(((bd[stageCat] || 0) + usd).toFixed(5))
     breakdownMap.set(key, bd)
+    const prompt = Number(log.promptTokens || 0) || 0
+    const completion = Number(log.completionTokens || 0) || 0
+    const tokens = Number(log.totalTokens || 0) || (prompt + completion)
+    const detail = detailMap.get(key) || {}
+    const d = detail[stageCat] || { costUsd: 0, tokens: 0, promptTokens: 0, completionTokens: 0, callCount: 0 }
+    d.costUsd = Number((d.costUsd + usd).toFixed(5)); d.tokens += tokens
+    d.promptTokens += prompt; d.completionTokens += completion; d.callCount += 1
+    detail[stageCat] = d; detailMap.set(key, detail)
+    const tu = tokenMap.get(key) || { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
+    tu.promptTokens += prompt; tu.completionTokens += completion; tu.totalTokens += tokens
+    tokenMap.set(key, tu)
+    const cc = callMap.get(key) || { total: 0 }
+    cc[stageCat] = (cc[stageCat] || 0) + 1; cc.total += 1
+    callMap.set(key, cc)
   }
 
   for (const run of runs) {
@@ -113,43 +179,45 @@ async function aggregateCostByUserIds(userIds = []) {
       totalMap.set(key, (totalMap.get(key) || 0) + computeRunUsd(run))
     }
   }
-  return { totalMap, openrouterMap, breakdownMap }
+  return { totalMap, openrouterMap, breakdownMap, detailMap, tokenMap, callMap }
+}
+
+/** Detail fields for one candidate; nulls (honest) when no LlmCallLog
+ *  rows survive or ADMIN_COST_DETAIL=off (rollback to old shape). */
+function costDetailFields(agg, id) {
+  if (!adminCostDetailEnabled()) return { costBreakdownDetail: null, tokenUsage: null, callCounts: null }
+  const key = String(id)
+  return {
+    costBreakdownDetail: agg.detailMap?.get(key) || null,
+    tokenUsage: agg.tokenMap?.get(key) || null,
+    callCounts: agg.callMap?.get(key) || null,
+  }
 }
 
 const LEAD_USER_SELECT = [
-  'email', 'isVerified', 'createdAt', 'resumeName', 'linkedinUrl',
+  'email', 'isVerified', 'createdAt', 'updatedAt', 'resumeName', 'linkedinUrl',
+  'answers',
   'reportUnlocked', 'unlockedAt', 'deliveredAt', 'callBooked', 'callBookedAt', 'accessGrant',
   'pipelineStage', 'adminNotes', 'followUpDate',
   'totalCostUsd', 'totalCostInr', 'costBreakdown',
-  'answers.name', 'answers.phone', 'answers.currentRole', 'answers.targetRole', 'answers.experience',
-  'answers.location', 'answers.visa', 'answers.leadPipeline', 'answers.callBooked',
-  'answers.applications90d', 'answers.apps30d', 'answers.funnel90d',
-  'answers.recruiterScreens', 'answers.assessments', 'answers.aiInterviews',
-  'answers.technicalRounds', 'answers.finalRounds', 'answers.offers',
-  'answers.biggestChallenge', 'answers.DropOffStage', 'answers.searchMethods',
-  'answers.targetedMatchPct', 'answers.outreach', 'answers.referralsMonth',
-  'answers.externalHelp', 'answers.alreadyTried', 'answers.frustration',
-  'aiReport.career_health_score', 'aiReport.score', 'aiReport.heroScore', 'aiReport.gps_score',
-  'aiReport.primary_bottleneck.phase', 'aiReport.bottleneck_phase',
-  'aiReport.phase', 'aiReport.funnel_phase_90d', 'aiReport.detectedPhase',
-  'aiReport.funnel_stages', 'aiReport.effectiveSpecialization', 'aiReport.inferredSpecialization',
-  'aiReport.experience_years',
-  'aiReport.resume_agent.dashboard.score',
-  'aiReport.resume_agent.candidateSnapshot.name', 'aiReport.resume_agent.candidateSnapshot.targetRole',
-  'aiReport.resume_agent.keywordAlignment.missingKeywords',
-  'aiReport.resume_agent.keywordAlignment.missingFromResume',
-  'aiReport.resume_agent.keywordAlignment.missingHardSkills',
-  'aiReport.resume_agent.keywordAlignment.matchedKeywords',
-  'aiReport.resume_agent.keywordAlignment.matchedSkills',
-  'aiReport.resume_json.target_role',
-  'aiReport.resume_json.candidate.name', 'aiReport.resume_json.candidate.phone', 'aiReport.resume_json.candidate.linkedin',
-  'aiReport.linkedin_agent.score', 'aiReport.linkedin_agent.dataAvailable',
-  'aiReport.linkedin_agent.crossAudit.discrepancies.title',
-  'aiReport.linkedin_agent.discrepancyReport.discrepancies.title',
-  'resumeJson.target_role', 'resumeJson.name',
-  'resumeJson.candidate.name', 'resumeJson.candidate.phone', 'resumeJson.candidate.linkedin',
-  'resumeJson.experiences.role',
-  'resumeJson.totalExperienceYears', 'resumeJson.years_of_experience',
+  'aiReport.career_health_score', 'aiReport.score', 'aiReport.heroScore', 'aiReport.gps_score', 'aiReport.primary_bottleneck',
+  'aiReport.phase', 'aiReport.funnel_phase_90d', 'aiReport.detectedPhase', 'aiReport.user_answers', 'aiReport.funnel_stages', 'aiReport.effectiveSpecialization', 'aiReport.experience_years',
+  'aiReport.resume_agent.dashboard.score', 'aiReport.resume_agent.candidateSnapshot',
+  'aiReport.resume_agent.keywordAlignment.missingKeywords', 'aiReport.resume_agent.keywordAlignment.missingFromResume', 'aiReport.resume_agent.keywordAlignment.missingHardSkills',
+  'aiReport.resume_agent.keywordAlignment.matchedKeywords', 'aiReport.resume_agent.keywordAlignment.matchedSkills',
+  'aiReport.resume_json.target_role', 'aiReport.resume_json.candidate',
+  'aiReport.linkedin_agent.score', 'aiReport.linkedin_agent.crossAudit.discrepancies', 'aiReport.linkedin_agent.discrepancyReport.discrepancies',
+  // V2 flags only (small subpaths, never the whole aiReport doc)
+  'aiReport.shipGate', 'aiReport.needsAdminReview', 'aiReport.adminTriage',
+  'aiReport.rewriteQualityGate.shipGate', 'aiReport.rewriteQualityGate.needsAdminReview',
+  'aiReport.prep.status',
+  // Point 10 visibility: template/diagnosis flag queue tak (chhote subpath)
+  'aiReport.usedTemplate', 'aiReport.degraded', 'aiReport.adminFlags',
+  'aiReport.telemetry.usedTemplate', 'aiReport.telemetry.degraded', 'aiReport.telemetry.synthesisSummaryGate',
+  'aiReport.synthesisSummaryGate', 'aiReport.action_plan.usedTemplate', 'aiReport.action_plan.adminFlags',
+  'aiReport.dynamic_diagnosis.status', 'aiReport.primary_bottleneck.isFallback',
+  'aiReport.primary_bottleneck.diagnosis_status', 'aiReport.linkedin_agent.truthIssues',
+  'resumeJson.target_role', 'resumeJson.name', 'resumeJson.candidate', 'resumeJson.totalExperienceYears', 'resumeJson.years_of_experience',
 ].join(' ')
 
 // ─── Helper: Calculate Intent Score & Lead Metadata ─────────────────────────
@@ -167,8 +235,7 @@ export function calculateLeadMetrics(user) {
     ra.candidateSnapshot?.name ||
     user.answers?.name ||
     user.resumeName?.replace(/\.[^.]+$/, '').replace(/[_-]/g, ' ') ||
-    (user.email || '').split('@')[0] ||
-    'Candidate'
+    user.email.split('@')[0]
 
   const firstName = candidateName.trim().split(/\s+/)[0] || 'there'
 
@@ -302,16 +369,9 @@ export function calculateLeadMetrics(user) {
     answers: user.answers || r.user_answers || {},
     funnelStages: r.funnel_stages || null,
     reportUnlocked: Boolean(user.reportUnlocked),
+    accessGrant: user.accessGrant || null,
     unlockedAt: user.unlockedAt || null,
     deliveredAt: user.deliveredAt || null,
-    accessGrant: user.accessGrant?.source
-      ? {
-          source: user.accessGrant.source,
-          code: user.accessGrant.code || null,
-          batchLabel: user.accessGrant.batchLabel || null,
-          grantedAt: user.accessGrant.grantedAt || null,
-        }
-      : null,
     callBooked: Boolean(user.callBooked || leadStage === 'call_booked' || leadStage === 'scheduled' || user.answers?.callBooked),
     callBookedAt: user.callBookedAt || null,
     followUpDate: user.followUpDate || null,
@@ -338,6 +398,7 @@ export function calculateLeadMetrics(user) {
     personalizedPitch,
     whatsappPitch,
     createdAt: user.createdAt,
+    ...leadV2Flags(user),
   }
 }
 
@@ -350,45 +411,35 @@ export async function listLeads(req, res) {
     const { tier, stage, role, q, sort = 'newest' } = req.query
 
     const query = {}
-    const andClauses = []
 
     // Search query on email or resumeName
     if (q && String(q).trim()) {
       const escaped = String(q).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      andClauses.push({ $or: [{ email: new RegExp(escaped, 'i') }, { resumeName: new RegExp(escaped, 'i') }] })
+      query.$or = [{ email: new RegExp(escaped, 'i') }, { resumeName: new RegExp(escaped, 'i') }]
     }
 
     // Role filter
     if (role && String(role).trim() && role !== 'ALL') {
       const roleEscaped = String(role).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      andClauses.push({
-        $or: [
-          { 'aiReport.resume_json.target_role': new RegExp(roleEscaped, 'i') },
-          { 'resumeJson.target_role': new RegExp(roleEscaped, 'i') },
-          { 'answers.targetRole': new RegExp(roleEscaped, 'i') },
-        ],
-      })
+      query.$or = [
+        ...(query.$or || []),
+        { 'aiReport.resume_json.target_role': new RegExp(roleEscaped, 'i') },
+        { 'resumeJson.target_role': new RegExp(roleEscaped, 'i') },
+        { 'answers.targetRole': new RegExp(roleEscaped, 'i') },
+      ]
     }
 
     // Stage filter in mongo
     if (stage && stage !== 'ALL') {
       if (stage === 'new') {
-        andClauses.push({
-          $or: [
-            { 'answers.leadPipeline.stage': 'new' },
-            { 'answers.leadPipeline.stage': { $exists: false } },
-            { 'answers.leadPipeline': { $exists: false } },
-          ],
-        })
+        query.$or = [
+          { 'answers.leadPipeline.stage': 'new' },
+          { 'answers.leadPipeline.stage': { $exists: false } },
+          { 'answers.leadPipeline': { $exists: false } },
+        ]
       } else {
-        andClauses.push({ 'answers.leadPipeline.stage': stage })
+        query['answers.leadPipeline.stage'] = stage
       }
-    }
-
-    if (andClauses.length === 1) {
-      Object.assign(query, andClauses[0])
-    } else if (andClauses.length > 1) {
-      query.$and = andClauses
     }
 
     const canPaginateInDb = (!tier || tier === 'ALL') && (sort === 'newest' || sort === 'oldest')
@@ -396,6 +447,7 @@ export async function listLeads(req, res) {
     let paginatedLeads = []
     let userCostMap = new Map()
     let userBreakdownMap = new Map()
+    let rawUserById = new Map()
 
     if (canPaginateInDb) {
       const sortSpec = { createdAt: sort === 'oldest' ? 1 : -1 }
@@ -411,6 +463,7 @@ export async function listLeads(req, res) {
       total = countRes
       userCostMap = new Map(pageUsers.map((u) => [String(u._id), Number(u.totalCostUsd || 0)]))
       userBreakdownMap = new Map(pageUsers.map((u) => [String(u._id), u.costBreakdown || {}]))
+      rawUserById = new Map(pageUsers.map((u) => [String(u._id), u]))
       paginatedLeads = pageUsers.map(calculateLeadMetrics)
     } else {
       const allMatchingUsers = await User.find(query)
@@ -419,6 +472,7 @@ export async function listLeads(req, res) {
 
       userCostMap = new Map(allMatchingUsers.map((u) => [String(u._id), Number(u.totalCostUsd || 0)]))
       userBreakdownMap = new Map(allMatchingUsers.map((u) => [String(u._id), u.costBreakdown || {}]))
+      rawUserById = new Map(allMatchingUsers.map((u) => [String(u._id), u]))
 
       let computedLeads = allMatchingUsers.map(calculateLeadMetrics)
       if (tier && tier !== 'ALL') {
@@ -434,17 +488,13 @@ export async function listLeads(req, res) {
       total = computedLeads.length
       paginatedLeads = computedLeads.slice((page - 1) * limit, page * limit)
     }
-    const [{ totalMap: costMap, openrouterMap, breakdownMap }, fx] = await Promise.all([
-      aggregateCostByUserIds(paginatedLeads.map((l) => l.id)).catch((costErr) => {
-        console.warn('[AdminLeadController] listLeads aggregateCostByUserIds fallback:', costErr?.message || costErr)
-        return { totalMap: new Map(), openrouterMap: new Map(), breakdownMap: new Map() }
-      }),
-      getEffectiveUsdToInrRate().catch((fxErr) => {
-        console.warn('[AdminLeadController] listLeads getEffectiveUsdToInrRate fallback:', fxErr?.message || fxErr)
-        return { rate: INR_PER_USD, source: 'fallback_default', autoSyncUsdRate: false, lastSyncedAt: null }
-      }),
+    const [costAgg, fx, attemptsMap] = await Promise.all([
+      aggregateCostByUserIds(paginatedLeads.map((l) => l.id)),
+      getEffectiveUsdToInrRate(),
+      attemptsByUserId(paginatedLeads.map((l) => rawUserById.get(l.id)).filter(Boolean)),
     ])
-    const inrPerUsd = Number(fx?.rate) > 0 ? Number(fx.rate) : INR_PER_USD
+    const { totalMap: costMap, openrouterMap, breakdownMap } = costAgg
+    const inrPerUsd = fx.rate
     const leadsWithCost = paginatedLeads.map((l) => {
       const aggCost = costMap.get(l.id) || 0
       const savedCost = userCostMap.get(l.id) || 0
@@ -464,6 +514,9 @@ export async function listLeads(req, res) {
         aiCostInr: costInr,
         openrouterCostInr,
         costBreakdown,
+        ...costDetailFields(costAgg, l.id),
+        attempts: attemptsMap.get(l.id)?.attempts || [],
+        attemptsMeta: attemptsMap.get(l.id)?.attemptsMeta || null,
       }
     })
 
@@ -475,7 +528,7 @@ export async function listLeads(req, res) {
       leads: leadsWithCost,
     })
   } catch (err) {
-    console.error(`[AdminLeadController] listLeads error: ${err?.message || err}`, err)
+    console.error('[AdminLeadController] listLeads error:', err)
     return res.status(500).json({ success: false, message: 'Failed to retrieve leads.' })
   }
 }
@@ -819,21 +872,15 @@ export async function getCandidateDossier(req, res) {
       { name: 'Intent Score', score: leadInfo.intentScore ?? 0, summary: leadInfo.leadTier || '' },
     ]
 
-    const [{ totalMap: costMap, openrouterMap, breakdownMap }, fx] = await Promise.all([
-      aggregateCostByUserIds([user._id]).catch((costErr) => {
-        console.warn('[AdminLeadController] getCandidateDossier aggregateCostByUserIds fallback:', costErr?.message || costErr)
-        return { totalMap: new Map(), openrouterMap: new Map(), breakdownMap: new Map() }
-      }),
-      getEffectiveUsdToInrRate().catch((fxErr) => {
-        console.warn('[AdminLeadController] getCandidateDossier getEffectiveUsdToInrRate fallback:', fxErr?.message || fxErr)
-        return { rate: INR_PER_USD, source: 'fallback_default', autoSyncUsdRate: false, lastSyncedAt: null }
-      }),
+    const [costAgg, fx] = await Promise.all([
+      aggregateCostByUserIds([user._id]),
+      getEffectiveUsdToInrRate(),
     ])
-    const dossierInrRate = Number(fx?.rate) > 0 ? Number(fx.rate) : INR_PER_USD
+    const { totalMap: costMap, openrouterMap, breakdownMap } = costAgg
     const costUsd = Number(Math.max(costMap.get(String(user._id)) || 0, Number(user.totalCostUsd || 0)).toFixed(5))
-    const costInr = Number((costUsd * dossierInrRate).toFixed(2))
+    const costInr = Number((costUsd * fx.rate).toFixed(2))
     const openrouterCostUsd = Number((openrouterMap.get(String(user._id)) || 0).toFixed(5))
-    const openrouterCostInr = Number((openrouterCostUsd * dossierInrRate).toFixed(2))
+    const openrouterCostInr = Number((openrouterCostUsd * fx.rate).toFixed(2))
     const savedBd = user.costBreakdown || {}
     const aggBd = breakdownMap.get(String(user._id)) || {}
     const costBreakdown = Object.keys(aggBd).length > 0 ? aggBd : normalizeStageBreakdown(savedBd)
@@ -846,6 +893,7 @@ export async function getCandidateDossier(req, res) {
       aiCostInr: costInr,
       openrouterCostInr,
       costBreakdown,
+      ...costDetailFields(costAgg, user._id),
     }
 
     // Repeat-candidate score history matching same normalized email or last-10-digit phone
@@ -977,6 +1025,10 @@ export async function getCandidateDossier(req, res) {
       },
     }
 
+    const dossierAttempts = (await attemptsByUserId([user])).get(String(user._id)) ||
+      { attempts: [], attemptsMeta: null }
+    const v2 = { ...buildV2Dossier(user), attempts: dossierAttempts.attempts, attemptsMeta: dossierAttempts.attemptsMeta }
+
     return res.status(200).json({
       success: true,
       lead: leadWithCost,
@@ -991,6 +1043,7 @@ export async function getCandidateDossier(req, res) {
       aiCostInr: costInr,
       openrouterCostInr,
       costBreakdown,
+      ...costDetailFields(costAgg, user._id),
       scoreHistory,
       phases,
       resumeProfile,
@@ -1015,6 +1068,9 @@ export async function getCandidateDossier(req, res) {
         missing: (keywordAlignment.allMissing?.length > 0 ? keywordAlignment.allMissing : leadInfo.topMissingSkills) || [],
       },
       pitches: leadInfo.pitches,
+      attempts: dossierAttempts.attempts,
+      attemptsMeta: dossierAttempts.attemptsMeta,
+      v2,
       hasOriginalResume: Boolean(user.resumeName),
       resumeFileName: user.resumeName || 'resume.pdf',
     })
@@ -1258,6 +1314,21 @@ export async function toggleLeadUnlock(req, res) {
       ? req.body.reportUnlocked
       : (req.method === 'POST' ? true : !Boolean(user.reportUnlocked))
 
+    // Unlocking exposes the full report to the candidate: same ship
+    // gate as deliver. Locking again is always allowed.
+    if (nextUnlocked && !user.reportUnlocked) {
+      const decision = evaluateShipGateForDeliver(user, req.body || {})
+      if (!decision.allowed) {
+        void recordError({
+          step: 'deliver', code: 'SHIP_GATE_BLOCKED', userId: user._id,
+          message: 'Ship gate blocked unlock (409)',
+          meta: { via: 'unlock', reasons: decision.shipGate?.reasons || [] },
+        })
+        return res.status(decision.status).json(decision.body)
+      }
+      if (decision.override) stampShipGateOverride(user, decision.shipGate)
+    }
+
     user.reportUnlocked = nextUnlocked
     user.unlockedAt = nextUnlocked ? (user.unlockedAt || new Date()) : null
     await user.save()
@@ -1288,6 +1359,20 @@ export async function deliverFullReport(req, res) {
     const includeReport = !prepDocOnly && req.body?.includeReport !== false
     const attachDocx = !prepDocOnly && req.body?.attachDocx !== false && req.body?.includeResume !== false
     const includePrepDoc = prepDocOnly || Boolean(req.body?.includePrepDoc)
+
+    // Ship gate: blocked report must not reach the candidate (resume,
+    // prep or unlock) unless admin explicitly overrides; override is
+    // stamped on the user before anything is sent.
+    const gateDecision = evaluateShipGateForDeliver(user, req.body || {})
+    if (!gateDecision.allowed) {
+      void recordError({
+        step: 'deliver', code: 'SHIP_GATE_BLOCKED', userId: user._id,
+        message: 'Ship gate blocked deliver (409)',
+        meta: { via: 'deliver', reasons: gateDecision.shipGate?.reasons || [] },
+      })
+      return res.status(gateDecision.status).json(gateDecision.body)
+    }
+    if (gateDecision.override) stampShipGateOverride(user, gateDecision.shipGate)
 
     // 1. Unlock report immediately & stamp timestamps (skip unlocking if prepDocOnly === true)
     const now = new Date()
@@ -1325,14 +1410,25 @@ export async function deliverFullReport(req, res) {
 
     // 2b. Optionally generate/fetch cached Interview Defense & Prep Doc PDF
     let prepDocBuffer = null
+    let prepSource = null
     const safePrepName = String(candidateName).replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_') || 'Candidate'
     const prepDocFilename = `Interview_Prep_Doc_${safePrepName}.pdf`
     if (includePrepDoc) {
       try {
-        const { prepDoc } = await generateInterviewPrepDoc(user, { force: Boolean(req.body?.forcePrepDoc) })
-        prepDocBuffer = await renderPrepDocPdfBuffer(prepDoc)
+        const prep = resolvePrepSource(user)
+        prepSource = prep.source
+        if (prep.kind === 'design') {
+          prepDocBuffer = (await renderPrepDesignPdfBuffer(prep.designData)).buffer
+        } else {
+          const { prepDoc } = await generateInterviewPrepDoc(user, { force: Boolean(req.body?.forcePrepDoc) })
+          prepDocBuffer = await renderPrepDocPdfBuffer(prepDoc)
+        }
       } catch (prepErr) {
         console.warn('[AdminLeadController] Non-fatal prep doc generation error:', prepErr.message)
+        void recordError({
+          step: 'prep', code: 'PREP_PDF_FAILED', userId: user._id,
+          message: prepErr?.message || String(prepErr), meta: { via: 'deliver' },
+        })
       }
     }
 
@@ -1388,6 +1484,10 @@ export async function deliverFullReport(req, res) {
       pdfAttached,
       docxAttached: Boolean(docxBuffer),
       prepDocAttached: Boolean(prepDocBuffer),
+      prepSource,
+      shipGate: gateDecision.shipGate,
+      shipGateOverridden: gateDecision.override,
+      adminShipGateOverrideAt: user.adminShipGateOverrideAt || null,
       emailSent,
       emailId,
       emailError,
@@ -1411,15 +1511,40 @@ export async function generateLeadPrepDoc(req, res) {
       return res.status(404).json({ success: false, message: 'Candidate not found.' })
     }
     const force = Boolean(req.body?.force)
+    const shipGate = extractShipGate(user.aiReport || {})
+    const shipGateWarning = shipGate?.blocked
+      ? 'Ship gate blocked: admin preview only, do not send to candidate without override.'
+      : null
+    const prep = resolvePrepSource(user)
+    if (prep.kind === 'design') {
+      return res.status(200).json({
+        success: true,
+        cached: true,
+        source: prep.source,
+        prepDoc: null,
+        prepDesignData: prep.designData,
+        meta: { generator: 'prep-v2-design', candidateDownloadAllowed: false },
+        shipGate,
+        shipGateWarning,
+      })
+    }
     const { prepDoc, meta, cached } = await generateInterviewPrepDoc(user, { force })
     return res.status(200).json({
       success: true,
       cached,
+      source: prep.source,
       prepDoc,
+      prepDesignData: prep.designData,
       meta,
+      shipGate,
+      shipGateWarning,
     })
   } catch (err) {
     console.error('[AdminLeadController] generateLeadPrepDoc error:', err)
+    void recordError({
+      step: 'prep', code: 'PREP_GENERATE_FAILED', userId: req.params?.id,
+      message: err?.message || String(err), meta: { via: 'admin_generate' },
+    })
     return res.status(500).json({ success: false, message: err?.message || 'Failed to generate Interview Prep Doc.' })
   }
 }
@@ -1436,11 +1561,22 @@ export async function downloadLeadPrepDocPdf(req, res) {
       return res.status(404).json({ success: false, message: 'Candidate not found.' })
     }
     const force = String(req.query?.force || '').toLowerCase() === 'true'
-    const { prepDoc } = await generateInterviewPrepDoc(user, { force })
-    const pdfBuffer = await renderPrepDocPdfBuffer(prepDoc)
+    // Admin preview/download only (route is behind adminGuard); the
+    // candidate never downloads prep. Ship-gate state rides in headers.
+    const shipGate = extractShipGate(user.aiReport || {})
+    const prep = resolvePrepSource(user)
+    let pdfBuffer
+    let prepDoc = null
+    if (prep.kind === 'design') {
+      pdfBuffer = (await renderPrepDesignPdfBuffer(prep.designData)).buffer
+    } else {
+      ;({ prepDoc } = await generateInterviewPrepDoc(user, { force }))
+      pdfBuffer = await renderPrepDocPdfBuffer(prepDoc)
+    }
 
     const candidateName =
       prepDoc?.candidateName ||
+      prep.designData?.name ||
       user.resumeJson?.candidate?.name ||
       user.answers?.name ||
       user.email.split('@')[0]
@@ -1451,9 +1587,16 @@ export async function downloadLeadPrepDocPdf(req, res) {
     res.setHeader('Content-Type', 'application/pdf')
     res.setHeader('Content-Disposition', `${disposition}; filename="${filename}"`)
     res.setHeader('Content-Length', pdfBuffer.length)
+    res.setHeader('X-Prep-Source', prep.source)
+    res.setHeader('X-Ship-Gate-Blocked', shipGate?.blocked ? 'true' : 'false')
+    if (shipGate?.blocked) res.setHeader('X-Ship-Gate-Reasons', shipGate.reasons.join(','))
     return res.send(pdfBuffer)
   } catch (err) {
     console.error('[AdminLeadController] downloadLeadPrepDocPdf error:', err)
+    void recordError({
+      step: 'pdf', code: 'PREP_PDF_FAILED', userId: req.params?.id,
+      message: err?.message || String(err), meta: { via: 'admin_prep_pdf' },
+    })
     return res.status(500).json({ success: false, message: err?.message || 'Failed to render Interview Prep Doc PDF.' })
   }
 }
