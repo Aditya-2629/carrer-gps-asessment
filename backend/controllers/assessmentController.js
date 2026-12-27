@@ -604,21 +604,6 @@ export const saveAnswers = async (req, res) => {
     // Team1 wire-up: silent success on parse-fail/empty resume is off —
     // a clear 422 + re-upload state (scanned/password/corrupt).
     if (!user.resumeJson?.experiences?.length && !user.resumeJson?.experience?.length && !user.resumeJson?.skills?.length) {
-      // Upload-time parse already read this resume (mobile/LinkedIn were
-      // extracted from it). If the file itself did not reach this request
-      // (reload/deploy), fall back to that parsed canonical resume
-      // instead of falsely calling a readable resume unreadable.
-      try {
-        const pre = typeof req.body?.precomputedResumeJson === 'string'
-          ? JSON.parse(req.body.precomputedResumeJson)
-          : req.body?.precomputedResumeJson
-        if (pre && (pre.experience?.length || pre.experiences?.length || pre.skills?.length)) {
-          user.resumeJson = mapCanonicalResumeToResumeJson(pre)
-          await user.save()
-        }
-      } catch (_preErr) {}
-    }
-    if (!user.resumeJson?.experiences?.length && !user.resumeJson?.experience?.length && !user.resumeJson?.skills?.length) {
       // No file in this request means we never received it (e.g. page
       // reload lost it) - do not blame the candidate's file as scanned.
       if (!req.file) {

@@ -52,9 +52,7 @@ export async function saveResumeFileToStorage(file) {
 
 export async function getResumeFileFromStorage() {
   try {
-    // Legacy sessions uploaded before the flag existed: a live form
-    // draft in this tab proves it is the same candidate session.
-    if (!sessionStorage.getItem(SESSION_FLAG) && !sessionStorage.getItem('career_gps_form_data')) return null
+    if (!sessionStorage.getItem(SESSION_FLAG)) return null
     const db = await openDB()
     if (!db) return null
     return new Promise((resolve) => {
