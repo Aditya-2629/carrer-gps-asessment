@@ -1,6 +1,28 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
+// SKIP guard (prefinal-A, 23 Dec 2026): prerequisites absent from
+// this partial local copy (documentParser, utils/keywordAlignment,
+// signals/precomputedSignals) and the fixture is a Windows-only
+// path on Aditya's laptop. Guard runs BEFORE .env load / imports,
+// so a partial copy can never trigger the live rewrite call below.
+// In a full repo with the DOCX present, behaviour is unchanged —
+// note that run is a LIVE LLM round-trip, not an offline suite.
+const DOCX_PATH = 'C:\\Users\\hp\\Downloads\\Haswanth-AI Data Analyst-Resume.docx'
+const requiredModules = [
+  '../services/documentParser/docxParser.js',
+  '../utils/keywordAlignment.js',
+  '../agents/resume/signals/precomputedSignals.js',
+]
+const missingPrereqs = [
+  ...requiredModules.filter((m) => !fs.existsSync(new URL(m, import.meta.url))),
+  ...(fs.existsSync(DOCX_PATH) ? [] : [`fixture DOCX ${DOCX_PATH}`]),
+]
+if (missingPrereqs.length) {
+  console.log(`SKIP verify_round_trip_trust: missing ${missingPrereqs.join(', ')} — suite not run, 0 checks executed, no .env loaded, no LLM call`)
+  process.exit(0)
+}
+
 if (fs.existsSync('./backend/.env')) {
   process.loadEnvFile('./backend/.env')
 }
@@ -13,7 +35,6 @@ const { computeKeywordAlignment } = await import('../utils/keywordAlignment.js')
 const { computePrecomputedSignals } = await import('../agents/resume/signals/precomputedSignals.js')
 const { computeScorecard } = await import('../agents/resume/scoring/resumeScorecard.js')
 
-const DOCX_PATH = 'C:\\Users\\hp\\Downloads\\Haswanth-AI Data Analyst-Resume.docx'
 assert.ok(fs.existsSync(DOCX_PATH), `Missing Haswanth DOCX at ${DOCX_PATH}`)
 
 const buf = fs.readFileSync(DOCX_PATH)
