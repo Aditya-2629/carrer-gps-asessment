@@ -1,20 +1,20 @@
-// Teen quality rule — Aditya approve, 27 Dec 2026 IST 03:03.
-// Shartein exact, teeno mein ek hi usool: candidate ke original
-// mein jo explicitly hai wahi chalega, hum invent nahi karenge.
+// Three quality rules — Aditya approved, 27 Dec 2026 IST 03:03.
+// Conditions exact, one principle in all three: only what is explicit
+// in the candidate's original will be used; we will not invent.
 //
-// 1. Project label work/personal sirf tab jab original mein
-//    explicitly dikhe; internship label sirf tab jab original
-//    mein explicitly mention ho. Nahi dikhe to label invent
-//    mat karo (date overlap dekh kar intern guess karna banned).
-// 2. Kamzor number sirf humare added/suggested hat sakte hain;
-//    candidate ke original number chahe weak lagein, bilkul
-//    mat chhedo — risky hai. (dropped_number gate pehle se
-//    original number bachata hai; ye module humare weak
-//    suggested ko pakadta hai.)
-// 3. Fraud bullet mein precision/recall sirf tab jab candidate
-//    ne original mein DONO shabd pehle se likhe hon. Ek hi
-//    likha ho ya koi na ho to accuracy waisa hi rahega —
-//    zyadatar candidate par ye rule chalega hi nahi.
+// 1. Project label work/personal only when it shows explicitly in
+//    the original; internship label only when explicitly mentioned
+//    in the original. If it does not show, do not invent a label
+//    (guessing intern from date overlap is banned).
+// 2. Only our added/suggested weak numbers can be removed; the
+//    candidate's original numbers, however weak they look, must not
+//    be touched at all — it is risky. (The dropped_number gate already
+//    protects original numbers; this module catches our weak
+//    suggested ones.)
+// 3. Precision/recall in a fraud bullet only when the candidate
+//    already wrote BOTH words in the original. If only one is
+//    written or none, accuracy stays as it is —
+//    for most candidates this rule will not apply at all.
 
 const LABEL_PATTERNS = [
   { kind: 'personal_project', re: /\bpersonal\s+project\b/i, label: 'Personal Project' },
@@ -24,7 +24,7 @@ const LABEL_PATTERNS = [
 ]
 
 // Original context = bullet + role title + company/project name.
-// Label wahi explicit mana jayega jo inmein dikhe.
+// Only a label that shows in these counts as explicit.
 export function explicitLabelsIn(text) {
   const t = String(text || '')
   return LABEL_PATTERNS.filter((p) => p.re.test(t)).map((p) => p.kind)
@@ -45,10 +45,10 @@ export function checkLabelRule({ original = '', originalContext = '', rewritten 
   return issues
 }
 
-// Humara added/suggested kamzor number: tiny percent (<3% result)
-// ya chhota count jo impact nahi dikhata ("3 customer groups",
-// "10+ recommendations" — Claude ke example). Candidate ka
-// original number is check ke dayre se bahar hai, hamesha.
+// Our added/suggested weak number: tiny percent (<3% result)
+// or a small count that shows no impact ("3 customer groups",
+// "10+ recommendations" — Claude's examples). The candidate's
+// original number is outside this check's scope, always.
 const WEAK_COUNT_NOUNS = /\b(groups?|recommendations?|items?|reports?|dashboards?|categories|segments?|clusters?)\b/i
 export function weakSuggestedMetrics(addedMetrics = [], rewritten = '') {
   const weak = []
@@ -58,8 +58,8 @@ export function weakSuggestedMetrics(addedMetrics = [], rewritten = '') {
     if (pct && Number(pct[1]) < 3) { weak.push(s); continue }
     const count = s.match(/(\d+(?:\.\d+)?)\s*\+?/)
     if (count && Number(count[1]) <= 10 && WEAK_COUNT_NOUNS.test(`${s} ${rewritten}`)) {
-      // Number ke aas-paas weak noun ho tabhi; "3 hours" type
-      // time/scale kamzor nahi mana jayega.
+      // Only if a weak noun is near the number; "3 hours" type
+      // time/scale does not count as weak.
       const at = String(rewritten || '').indexOf(count[1])
       const window = at >= 0 ? String(rewritten).slice(at, at + 40) : s
       if (WEAK_COUNT_NOUNS.test(window) || WEAK_COUNT_NOUNS.test(s)) weak.push(s)
@@ -72,13 +72,13 @@ export function checkWeakSuggestedRule({ addedMetrics = [], rewritten = '' } = {
   return weakSuggestedMetrics(addedMetrics, rewritten).map((m) => ({
     kind: 'weak_suggested_metric',
     metric: m,
-    fix: `Remove our added weak number "${m}" from this bullet (and from addedMetrics): a tiny suggested count/percent weakens the bullet. Candidate ke original number bilkul mat chhedo, chahe weak lagein. Touch nothing else.`,
+    fix: `Remove our added weak number "${m}" from this bullet (and from addedMetrics): a tiny suggested count/percent weakens the bullet. Do not touch the candidate's original numbers at all, however weak they look. Touch nothing else.`,
   }))
 }
 
-// Fraud precision/recall: dono shabd original mein hon tabhi
-// rewritten mein aa sakte hain. Dono hon aur rewritten sirf
-// accuracy bole to review (writer ko dono istemaal karne the).
+// Fraud precision/recall: only if both words are in the original can
+// they appear in the rewritten text. If both are there and the rewritten
+// text says only accuracy, review it (the writer should have used both).
 export function checkFraudMetricRule({ original = '', rewritten = '' } = {}) {
   const issues = []
   const orig = String(original || '')
@@ -101,4 +101,4 @@ export function checkFraudMetricRule({ original = '', rewritten = '' } = {}) {
   return issues
 }
 
-export const QUALITY_RULES_WRITER_27DEC = `19. Teen quality rule (27 Dec 2026 IST 03:03, Aditya decision — teeno mein usool ek hai: jo candidate ke original mein explicitly hai wahi chalega, invent kuchh nahi): (a) Project label "Personal Project" / "Work Project" / "Academic Project" aur role label "Internship"/"Intern" sirf tab likho jab candidate ke original resume mein woh label explicitly dikhe (project name, role title ya bullet mein). Original mein nahi dikhta to label mat lagao — date overlap ya degree ke saath job dekh kar internship/personal guess karna banned hai, woh prep verify item hai. Explicit label original mein hai to use preserve karo. (b) Kamzor number: humare added/suggested number kamzor hon (tiny under-3% result, ya "3 customer groups" / "10+ recommendations" jaisa chhota count jo impact nahi dikhata) to woh suggested number hi hata do, majboot suggested rakho. Candidate ke ORIGINAL number chahe weak lagein ya zyada lagein, bilkul mat chhedo — woh candidate ke number hain, hatana risky hai; har original number exact preserve hoga. (c) Fraud bullet mein precision/recall sirf tab likho jab candidate ne original mein DONO shabd (precision aur recall) pehle se likhe hon; tab model result ko unhi do shabdon mein bolo, bare "accuracy" nahi. Sirf ek shabd likha ho ya koi na ho to candidate ki accuracy wording waisi hi rakho, precision/recall invent mat karo — ye rule zyadatar candidate par lagega hi nahi, aur woh theek hai.\n`
+export const QUALITY_RULES_WRITER_27DEC = `19. Three quality rules (27 Dec 2026 IST 03:03, Aditya decision — one principle in all three: only what is explicit in the candidate's original will be used, invent nothing): (a) Write the project labels "Personal Project" / "Work Project" / "Academic Project" and the role label "Internship"/"Intern" only when that label shows explicitly in the candidate's original resume (in the project name, role title or bullet). If it does not show in the original, do not add the label — guessing internship/personal from date overlap or a job alongside a degree is banned; that is a prep verify item. If the explicit label is in the original, preserve it. (b) Weak numbers: if our added/suggested numbers are weak (a tiny under-3% result, or a small count like "3 customer groups" / "10+ recommendations" that shows no impact), remove that suggested number itself and keep the strong suggested ones. The candidate's ORIGINAL numbers, however weak or however large they look, must not be touched at all — they are the candidate's numbers and removing them is risky; every original number will be preserved exactly. (c) Write precision/recall in a fraud bullet only when the candidate already wrote BOTH words (precision and recall) in the original; then state the model result in those two words, not bare "accuracy". If only one word is written or none, keep the candidate's accuracy wording as it is and do not invent precision/recall — this rule will not apply to most candidates at all, and that is fine.\n`

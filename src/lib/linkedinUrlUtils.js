@@ -16,8 +16,8 @@ export function normalizeLinkedInUrl(raw) {
     }
   }
 
-  // 2. Bare in/<username> sirf tab, jab poori string wahi ho
-  //    (warna 'working in/marketing' bhi profile ban jata tha)
+  // 2. Bare in/<username> only when the whole string is just that
+  //    (otherwise 'working in/marketing' would also become a profile)
   const bareInMatch = trimmed.match(/^\/?in\/([a-zA-Z0-9_%-]+)\/?$/i)
   if (bareInMatch && bareInMatch[1]) {
     const username = bareInMatch[1].replace(/[.,;)>\]"']+$/, '').trim()

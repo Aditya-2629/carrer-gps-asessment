@@ -32,12 +32,12 @@ import { buildSectionsChecklist, buildTruthIssues, checkDateConsistency, feature
 export const LINKEDIN_AGENT_VERSION = '4.1.0-v2'
 
 /**
- * Candidate payload mein doosra score nahi jayega — asal mein hatao,
- * sirf mark nahi. Candidate ko ek final score + scoreReason +
- * truthIssues + search guidance (penalties ki critique) milta hai.
- * seoScore/searchScore/trustScore sirf adminDebug mein hain, jo
- * sirf includeAdminDebug opt-in (admin route) par banta hai aur
- * candidate payload/route mein kabhi nahi jata.
+ * No second score will go in the candidate payload — remove it for real,
+ * do not just mark it. The candidate gets one final score + scoreReason +
+ * truthIssues + search guidance (a critique of the penalties).
+ * seoScore/searchScore/trustScore are only in adminDebug, which
+ * is built only on the includeAdminDebug opt-in (admin route) and
+ * never goes into the candidate payload/route.
  */
 export function candidateRecruiterSeoGuidance(recruiterSeo) {
   if (!recruiterSeo || typeof recruiterSeo !== 'object') return null
@@ -47,14 +47,14 @@ export function candidateRecruiterSeoGuidance(recruiterSeo) {
   }
 }
 /**
- * Candidate payload mein EK hi final score jayega. Andar ke sub-score
- * (grades.*.score, sectionAudit.*.score10, thoughtLeadership ke
- * domainAlignmentScore/substanceVsFluffScore, activitySignals ke
- * substanceScore/domainKeywordOverlapScore) candidate copy se asal
- * mein strip hote hain — status/label/wajah bachegi, number nahi.
- * Asal values sirf adminDebug opt-in mein milti hain. Scorecard ke
- * andar ki computation isse nahi badalti, strip sirf payload
- * boundary par hai.
+ * Only ONE final score will go in the candidate payload. The inner sub-scores
+ * (grades.*.score, sectionAudit.*.score10, thoughtLeadership's
+ * domainAlignmentScore/substanceVsFluffScore, activitySignals'
+ * substanceScore/domainKeywordOverlapScore) are actually stripped from the
+ * candidate copy — status/label/reason will remain, the number will not.
+ * The real values are available only in the adminDebug opt-in. The scorecard's
+ * inner computation does not change because of this; the strip is only at the payload
+ * boundary.
  */
 export function candidateStripSubScores(value) {
   if (Array.isArray(value)) return value.map(candidateStripSubScores)
@@ -98,15 +98,15 @@ function makeNoDataResult(reason = 'not_provided') {
 }
 
 /**
- * @deprecated Round-2: resume se profile invent karna band. Hamesha null —
- * missing LinkedIn = not_assessed, inferred profile kabhi score nahi hoga.
+ * @deprecated Round-2: inventing a profile from the resume is stopped. Always null —
+ * missing LinkedIn = not_assessed, an inferred profile will never be scored.
  */
 export function inferProfileFromResume() {
   return null
 }
 
 export function resolveEffectiveProfile(rawProfile, resumeContext = {}) {
-  // GUARD: resume se profile invent karke score NAHI. Sirf asal scraped profile.
+  // GUARD: NO scoring by inventing a profile from the resume. Only the real scraped profile.
   return normalizeLinkedInProfile(rawProfile)
 }
 
@@ -118,11 +118,11 @@ export function calculateRecruiterSeoScore({ headline = '', about = '', experien
   skills = null, skillsCount = null, resumeSkills = null, featured = null, featuredCount = null,
   featuredKnown = true,
   recommendationsCount = null, recommendations = null, connectionsCount = null, profileUrl = '' } = {}) {
-  // Search-visibility hisse (andar ka hisse, candidate ko ek hi final
-  // score dikhta hai): recruiter search mein chamak ka poora credit —
-  // target title, keyword sajawat, skills bank, featured, connections.
-  // Generic/template/inflated hona yahan sajaa nahi hai; wo proof/trust
-  // hisse aur truthIssues mein gina jata hai. Galti sirf jhooth hai.
+  // Search-visibility parts (inner parts; the candidate sees only one final
+  // score): full credit for shine in recruiter search —
+  // target title, keyword decoration, skills bank, featured, connections.
+  // Being generic/template/inflated is not punished here; that is counted in the proof/trust
+  // part and truthIssues. The only fault is a lie.
   const penalties = []
   const headlineLower = (headline || '').toLowerCase()
   let score = 0
@@ -133,13 +133,13 @@ export function calculateRecruiterSeoScore({ headline = '', about = '', experien
     score += points
     if (critique) penalties.push({ rule, impact: `${Math.round(points * 10) / 10} pts`, critique })
   }
-  // Calibration (critic rerate: bahut-gadbad 24/24 exactly 34 template
+  // Calibration (critic rerate: very-messed-up 24/24 exactly 34 template
   // score, excellent-thin avg 64): coarse buckets (skills 5/10/15,
-  // connections 0/1/3/5) same-shape profiles ko ek hi number par
-  // chipka dete the. Ab har hisse asal quantity par continuous hai —
-  // anchors purane bucket points par hain, beech mein interpolation,
-  // upar diminishing returns (20 skills = 13, 35+ = 15; EXC 94-97
-  // wala top-end phulaav bhi yahin ghata hai).
+  // connections 0/1/3/5) stuck same-shape profiles on one and the same number.
+  // Now every part is continuous on the real quantity —
+  // anchors are on the old bucket points, interpolation in between,
+  // diminishing returns above (20 skills = 13, 35+ = 15; the EXC 94-97
+  // top-end inflation also shrinks right here).
   const curve = (x, anchors) => {
     if (!Number.isFinite(x) || x <= anchors[0][0]) return anchors[0][1]
     for (let i = 1; i < anchors.length; i++) {
@@ -151,8 +151,8 @@ export function calculateRecruiterSeoScore({ headline = '', about = '', experien
     return anchors[anchors.length - 1][1]
   }
 
-  // 1. Target title headline mein (20). Title variant (seniority/domain
-  // prefix kam) ko near-exact credit — core title hi search match hai.
+  // 1. Target title in the headline (20). A title variant (seniority/domain
+  // prefix less) gets near-exact credit — the core title itself is the search match.
   const targetCore = (targetRole || '').toLowerCase()
     .replace(/\b(senior|sr|lead|principal|staff|junior|jr|healthcare|clinical|financial|product)\b\s*/g, '')
     .replace(/\s+/g, ' ').trim()
@@ -180,20 +180,20 @@ export function calculateRecruiterSeoScore({ headline = '', about = '', experien
   else add(segments.length >= 2 ? 4 : 0, 'UNSTRUCTURED_HEADLINE',
     'Headline lacks structured separator syntax (Role | Core Stack | Impact Metric).')
 
-  // 3. Weak-intent shabd nahi (10)
+  // 3. No weak-intent words (10)
   if (!/\b(aspiring|seeking|looking for|fresher|entry[\s-]level|actively looking)\b/i.test(headlineLower)) score += 10
   else add(0, 'WEAK_INTENT_KEYWORD',
     'Recruiter search algorithms prioritize active practitioners, not "aspiring" titles.')
 
-  // 4. About: length + keyword/metric chamak (15). Generic ya keyword-
-  // bhara About search mein dikhega, isliye yahan poora credit; generic
-  // hona trust hisse mein gina jayega, search mein sajaa nahi.
+  // 4. About: length + keyword/metric shine (15). A generic or keyword-
+  // stuffed About will show in search, so full credit here; being generic
+  // will be counted in the trust part, not punished in search.
   const aboutText = about || ''
   const aboutMetrics = outcomeMetricCount(aboutText)
-  // Length curve purane anchors par (100->5, 300->9, 600->11, 1200->12)
+  // Length curve on the old anchors (100->5, 300->9, 600->11, 1200->12)
   // + metric proof up to +3; concise proof-dense About (180+ chars,
-  // 2+ metrics) ko 13 ka floor — chhota asal proof lambe filler se
-  // neeche nahi girega.
+  // 2+ metrics) gets a floor of 13 — short real proof will not fall below
+  // long filler.
   let aboutScore = curve(aboutText.length, [[0, 0], [100, 5], [300, 10.5], [600, 12], [1200, 12.5]])
     + Math.min(3, aboutMetrics * 1.5)
   if (aboutText.length >= 180 && aboutMetrics >= 2) aboutScore = Math.max(aboutScore, 13)
@@ -209,14 +209,14 @@ export function calculateRecruiterSeoScore({ headline = '', about = '', experien
     ? 'About section is too brief to pass recruiter semantic search filters.'
     : 'Your About section is empty or very short — your profile will not rank in semantic search.')
 
-  // 5. Skills bank (15) — data na ho to points nahi, guess nahi
+  // 5. Skills bank (15) — if there is no data, no points, no guessing
   const skillNames = Array.isArray(skills)
     ? [...new Set(skills.map((x) => String(typeof x === 'string' ? x : x?.name || '').toLowerCase().trim()).filter(Boolean))]
     : null
   const skillTotal = skillNames ? skillNames.length
     : (typeof skillsCount === 'number' ? skillsCount : null)
-  // Claimed skills search filter mein dikhti hain, isliye count ka poora
-  // credit; bina-proof inflated skills truthIssues + trust cap mein hai.
+  // Claimed skills show in the search filter, so full credit for the count;
+  // inflated skills without proof are in truthIssues + the trust cap.
   if (skillTotal === null) { assessedMax -= 15; add(0, 'SKILLS_NOT_ASSESSED', 'Skills data is not available — skills points were not assessed for search visibility.') }
   else {
     const skillScore = curve(skillTotal, [[0, 0], [3, 4], [5, 7], [8, 10], [12, 12.5], [20, 14], [35, 15]])
@@ -227,7 +227,7 @@ export function calculateRecruiterSeoScore({ headline = '', about = '', experien
     else add(skillScore, 'SKILLS_BANK_EMPTY', 'Your skills bank is empty or nearly empty.')
   }
 
-  // 6. Featured proof (10): asal alag media/link, title-only nahi
+  // 6. Featured proof (10): real separate media/link, not title-only
   const featuredSummary = featuredMediaSummary({
     featured: Array.isArray(featured) ? featured : [],
     featuredCount: typeof featuredCount === 'number' ? featuredCount
@@ -249,8 +249,8 @@ export function calculateRecruiterSeoScore({ headline = '', about = '', experien
     : 'Your Featured section is empty — there is no visual proof.')
 
   // 7. Recommendations (5) + connections (5) — continuous: 800 vs
-  // 2000 connections aur 1 vs 3 recommendations alag number dein,
-  // ek bucket number nahi (template-score todna hai).
+  // 2000 connections and 1 vs 3 recommendations should give different numbers,
+  // not one bucket number (the template score has to be broken).
   const recTotal = typeof recommendationsCount === 'number' ? recommendationsCount
     : (Array.isArray(recommendations) ? recommendations.length : null)
   if (recTotal !== null) {
@@ -269,16 +269,16 @@ export function calculateRecruiterSeoScore({ headline = '', about = '', experien
       : `${connectionsCount} connections is very low.`)
   } else { assessedMax -= 5; add(0, 'CONNECTIONS_NOT_ASSESSED', 'Connections data is not available — this was not assessed.') }
 
-  // 8. Experience metric chamak (10): description mein number/metric
-  // daava search/semantic ranking mein dikhta hai, poora credit. Daava
-  // template/generic hai ya asal proof, ye trust hisse ka sawal hai.
+  // 8. Experience metric shine (10): a number/metric claim in the description
+  // shows in search/semantic ranking, full credit. Whether the claim is
+  // template/generic or real proof is a question for the trust part.
   const expList = Array.isArray(experiences) ? experiences : []
   const expWithMetric = expList.filter((e) =>
     outcomeMetricCount(String(e?.description || e?.summary || '')) > 0).length
   const expWithDesc = expList.filter((e) => String(e?.description || e?.summary || '').length > 60).length
-  // Ratio-continuous: desc coverage 3 points tak, metric coverage 7
-  // tak — 1/2 roles metric par purana ~6 hi rehta hai, par 2/3, 3/4
-  // jaise asal farak number mein dikhte hain.
+  // Ratio-continuous: desc coverage up to 3 points, metric coverage up to 7
+  // — on 1/2 roles with a metric the old ~6 stays, but real differences like 2/3, 3/4
+  // show in the number.
   const expScore = expList.length
     ? 3 * (expWithDesc / expList.length) + 7 * (expWithMetric / expList.length) : 0
   if (expWithMetric >= 2 && expScore >= 9) score += expScore
@@ -289,9 +289,9 @@ export function calculateRecruiterSeoScore({ headline = '', about = '', experien
   const finalScore = Math.max(0, Math.min(
     Math.round((assessedMax > 0 ? (score / assessedMax) * 100 : score) * 10) / 10, 100))
   return {
-    // Admin/debug only — seoScore candidate render mein use nahi hota;
-    // candidate ko ek hi final score + scoreReason + truthIssues dikhta
-    // hai, aur search guidance ke roop mein sirf penalties ki critique.
+    // Admin/debug only — seoScore is not used in the candidate render;
+    // the candidate sees only one final score + scoreReason + truthIssues,
+    // and as search guidance only a critique of the penalties.
     visibility: 'admin_debug', candidateRender: false,
     seoScore: finalScore,
     status: finalScore >= 80 ? 'RECRUITER_MAGNET' : finalScore >= 60 ? 'AVERAGE_VISIBILITY' : 'SEARCH_INVISIBLE',
@@ -330,15 +330,15 @@ export function analyzeLinkedInProfile(rawProfile, resumeContext = {}, activityS
   const crossAnalysis = analyzeCrossAgentDiscrepancies(profile, resumeContext, signals)
   const otw = jdTitlesWithSource(resumeContext, targetRole)
   const datesCheck = checkDateConsistency(profile, resumeContext)
-  // Jhooth/mismatch list score se pehle: final score par lie-cap lagega,
-  // aur candidate ko ek score ke neeche har item saboot + fix ke saath
-  // dikhega. Search/trust hisse sirf scoreBasis (admin/debug) mein hain.
+  // Lie/mismatch list before the score: a lie-cap will apply to the final score,
+  // and below one score the candidate will see every item with proof + fix.
+  // The search/trust parts are only in scoreBasis (admin/debug).
   const truthIssues = buildTruthIssues(profile, resumeContext, {
     datesCheck, crossAnalysis,
     allowedTitles: [...(otw.jdTitles || []), ...(otw.targetHeldTitles || [])],
   })
-  // Search hisse scorecard se PEHLE — final ek score search (60) +
-  // proof/trust (40) se banta hai, jhooth par cap ke saath.
+  // Search part BEFORE the scorecard — the final one score is made of search (60) +
+  // proof/trust (40), with a cap on lies.
   const recruiterSeo = calculateRecruiterSeoScore({
     headline: profile.headline || '',
     about: profile.about || '',
@@ -365,15 +365,15 @@ export function analyzeLinkedInProfile(rawProfile, resumeContext = {}, activityS
     score: scorecard.score,
     grade: scorecard.grade,
     gradeLabel: scorecard.gradeLabel,
-    // Candidate payload: andar ke score hisse asal mein hate hue hain
+    // Candidate payload: the inner score parts are actually removed
     scoreBasis: candidateScoreBasis(scorecard.scoreBasis),
     scoreReason: scorecard.scoreReason || null,
     truthIssues,
-    // Grades/sub-scores candidate payload mein NAHI (RERATE 24 Dec:
-    // grades object 85/85 scored users par tha). Ek final score +
-    // scoreReason + truthIssues hi candidate ko jayega; grades ke asal
-    // number sirf adminDebug opt-in mein. sectionAudit mein
-    // status/label/wajah bachegi, .score10 number nahi.
+    // Grades/sub-scores NOT in the candidate payload (RERATE 24 Dec:
+    // the grades object was on 85/85 scored users). Only one final score +
+    // scoreReason + truthIssues will go to the candidate; the real grade
+    // numbers only in the adminDebug opt-in. In sectionAudit,
+    // status/label/reason will remain, the .score10 number will not.
     sectionAudit: candidateStripSubScores(scorecard.sectionAudit || {}),
     checks: scorecard.checks,
     issues: scorecard.issues,
@@ -389,10 +389,10 @@ export function analyzeLinkedInProfile(rawProfile, resumeContext = {}, activityS
     activitySignals: activitySignals ? candidateStripSubScores(activitySignals) : null,
     thoughtLeadership: null,
     recruiterSeo: candidateRecruiterSeoGuidance(recruiterSeo),
-    // Admin/debug hisse sirf opt-in par, alag field mein — candidate
-    // route ye kabhi set nahi karta, isliye candidate ko nahi jata.
-    // Strip hue sub-score (grades/sectionAudit/activitySignals ke
-    // asal number) bhi sirf yahin milte hain.
+    // Admin/debug parts only on opt-in, in a separate field — the candidate
+    // route never sets this, so it does not go to the candidate.
+    // The stripped sub-scores (the real numbers of grades/sectionAudit/activitySignals)
+    // are also available only here.
     ...(options?.includeAdminDebug
       ? { adminDebug: { scoreBasis: scorecard.scoreBasis || null, recruiterSeo,
           grades: scorecard.grades || null,
@@ -444,8 +444,8 @@ export async function evaluateLinkedIn({
   const rawData = linkedinData || profile || null
   let normalized = normalizeLinkedInProfile(rawData)
 
-  // GUARD (agent ke andar): missing/invalid/inferred profile = honest not-assessed.
-  // Resume se profile invent karke score kabhi nahi, fake/sample/previous data kabhi nahi.
+  // GUARD (inside the agent): missing/invalid/inferred profile = honest not-assessed.
+  // Never score by inventing a profile from the resume, never fake/sample/previous data.
   if (isInferredProfile(rawData) || normalized.inferredFromResume) {
     return makeNoDataResult('inferred_profile_rejected')
   }
@@ -586,7 +586,7 @@ export async function evaluateLinkedIn({
     profileUrl: normalized.url || '',
   })
 
-  // Har rewritten headline mein "Open to Work" — exit point par enforce.
+  // "Open to Work" in every rewritten headline — enforce at the exit point.
   const headlines = ensureOpenToWorkInHeadlines(optimizations?.headlines || [])
 
   const networkingRecommendation =
@@ -597,9 +597,9 @@ export async function evaluateLinkedIn({
   const visualPrompts = optimizations?.visualPrompts || null
 
   const candidateSeo = candidateRecruiterSeoGuidance(recruiterSeo)
-  // thoughtLeadership/activitySignals ke sub-score candidate copy se
-  // strip; asal values adminDebug opt-in mein (baseResult se aaya
-  // adminDebug sirf opt-in par hota hai, candidate ko kabhi nahi).
+  // The thoughtLeadership/activitySignals sub-scores are stripped from the candidate copy;
+  // the real values are in the adminDebug opt-in (the adminDebug that came from baseResult
+  // is only on opt-in, never to the candidate).
   const candidateThoughtLeadership = thoughtLeadership
     ? candidateStripSubScores(thoughtLeadership) : thoughtLeadership
   const candidateActivitySignals = activitySignals

@@ -31,8 +31,8 @@ export default function UnlockModal({
   const dialogRef = useRef(null)
   const [couponCode, setCouponCode] = useState('')
   const [couponState, setCouponState] = useState({ busy: false, error: '', done: false })
-  // Coupon fail = sirf inline error; call/WhatsApp wala purana rasta
-  // (fallback) hamesha dikhta rehta hai, kuch lock/break nahi hota.
+  // Coupon fail = only an inline error; the old call/WhatsApp path
+  // (fallback) always stays visible, nothing locks or breaks.
   const applyCoupon = async () => {
     const code = couponCode.trim()
     if (!code || couponState.busy) return
@@ -44,7 +44,7 @@ export default function UnlockModal({
       if (typeof onCouponUnlocked === 'function') onCouponUnlocked(data)
       dialogRef.current?.close()
     } catch (err) {
-      setCouponState({ busy: false, error: err.message || 'Coupon code apply nahi hua.', done: false })
+      setCouponState({ busy: false, error: err.message || 'The coupon code could not be applied.', done: false })
     }
   }
   const reduceMotion = useReducedMotion()
@@ -226,10 +226,10 @@ export default function UnlockModal({
             </MagnetButton>
           </div>
 
-          {/* Coupon code (admin se mila ho to) — daalte hi auto unlock */}
+          {/* Coupon code (if you got one from the admin) — auto unlock as soon as it is entered */}
           <div className="rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] p-3.5 space-y-2">
             <label htmlFor="coupon-code" className="text-xs font-bold text-[var(--text-primary)]">
-              Coupon code hai? Yahan daalo, report turant unlock ho jayegi
+              Have a coupon code? Enter it here and your report will unlock right away
             </label>
             <div className="flex gap-2">
               <input
@@ -255,7 +255,7 @@ export default function UnlockModal({
               <p role="alert" className="text-xs text-red-600 dark:text-red-400">{couponState.error}</p>
             )}
             {couponState.done && (
-              <p className="text-xs text-emerald-600 dark:text-emerald-400">Coupon lag gaya — full report unlock ho gayi.</p>
+              <p className="text-xs text-emerald-600 dark:text-emerald-400">Coupon applied — your full report is unlocked.</p>
             )}
           </div>
 

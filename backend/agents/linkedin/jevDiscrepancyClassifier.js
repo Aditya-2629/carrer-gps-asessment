@@ -2,7 +2,7 @@
  * Jev System One Discrepancy & Title Drift Classifier — Career GPS
  *
  * Ultrafast discriminative career alignment model (typesafe/jev-1.14 via OpenRouter Decisions API)
- * Failover chain (OpenRouter ONLY, direct Gemini/Groq NAHI): typesafe/jev-1.14 -> google/gemini-3.5-flash-lite -> google/gemini-3.5-flash -> deterministic token overlap.
+ * Failover chain (OpenRouter ONLY, NO direct Gemini/Groq): typesafe/jev-1.14 -> google/gemini-3.5-flash-lite -> google/gemini-3.5-flash -> deterministic token overlap.
  * Replaces brittle substring matching with calibrated career progression choices:
  * - IDENTICAL_OR_EQUIVALENT: Same core role / industry synonyms (0% false alarms)
  * - NATURAL_PROMOTION_OR_SENIORITY: Same track with natural seniority progression
@@ -89,11 +89,11 @@ export function classifyTitleDriftSync(resumeTitle = '', linkedinTitle = '') {
     return JEV_DISCREPANCY_CACHE.get(cacheKey)
   }
 
-  // Deterministic fallback: title-variant sach hai (Software Engineer =
+  // Deterministic fallback: a title variant is true (Software Engineer =
   // Software Developer, Healthcare Data Analyst = Data Analyst, BI
-  // Analyst = Data Analyst); wahi core par seniority badhana promotion/
-  // inflation hai; role noun badalna (Analyst -> Manager) severe hai.
-  // Sirf ek shabd share hona ("Business" dono mein) equivalent nahi hai.
+  // Analyst = Data Analyst); raising seniority on the same core is promotion/
+  // inflation; changing the role noun (Analyst -> Manager) is severe.
+  // Sharing only one word ("Business" in both) is not equivalent.
   const variant = isTitleVariant(linkedinTitle, [resumeTitle], { ignoreIntern: true })
   const rc = titleCoreAndLevel(resumeTitle)
   const lc = titleCoreAndLevel(linkedinTitle)
@@ -227,7 +227,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
       temperature: 0.0,
       timeoutMs: 6000,
     }).catch(async () => {
-      // Automatic failover — OpenRouter ke andar hi (direct Gemini NAHI)
+      // Automatic failover — inside OpenRouter only (NO direct Gemini)
       console.warn('[JevDiscrepancy] jev failed, OpenRouter-internal fallback to google/gemini-3.5-flash-lite')
       return await gw.generate({
         purpose: 'title_drift_decision', task: 'title_drift_decision',

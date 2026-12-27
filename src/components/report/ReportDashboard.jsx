@@ -1555,10 +1555,10 @@ function ReportDashboardContent({ sharedReportId = null }) {
         healthScore={healthScore}
         onBookCall={handleBookCall}
         onCouponUnlocked={async (data) => {
-          // Coupon auto-unlock (27 Dec): full report turant, bina reload.
-          // Purane report ke display fields (naam/role/CTA config) bache
-          // rahein; server report na aaye to refetch fallback — teaser
-          // placeholders unlocked UI mein atke nahi rahenge.
+          // Coupon auto-unlock (27 Dec): full report right away, without a reload.
+          // Keep the old report display fields (name/role/CTA config);
+          // if the server report does not come, refetch fallback — teaser
+          // placeholders will not stay stuck in the unlocked UI.
           setUnlockModalState({ open: false, contextLabel: '' })
           setTeaserConfig((prev) => ({ ...prev, reportUnlocked: true }))
           let fullReport = data?.report || null
@@ -1578,7 +1578,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
               __teaserRedacted: false,
             }))
           }
-          showToast('Coupon lag gaya — full report unlock ho gayi!', 'success')
+          showToast('Coupon applied — your full report is unlocked!', 'success')
         }}
       />
     </div>

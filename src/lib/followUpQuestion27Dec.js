@@ -1,8 +1,8 @@
 // Conditional follow-up (Point 11, 27 Dec 2026 IST) — zero LLM, code-triggered.
-// Sirf tab jab jawab aapas mein takrayein; hamesha 1 hi sawal, hamesha
-// skip-able (required:false) taaki candidate bhaagne ka risk kam rahe.
-// Takraav nahi = null = purana 11-step flow bilkul waisa hi.
-// Rollback flag: VITE_FOLLOWUP_QUESTION=off (build-time) ya
+// Only when answers conflict with each other; always just 1 question, always
+// skip-able (required:false) so the risk of the candidate running away stays low.
+// No conflict = null = the old 11-step flow exactly as it was.
+// Rollback flag: VITE_FOLLOWUP_QUESTION=off (build-time) or
 // options.enabled===false.
 
 const num = (v) => {
@@ -47,9 +47,9 @@ const step = (kind, label, sublabel, options) => ({
 })
 
 /**
- * @returns {object|null} follow-up step ya null (takraav nahi).
+ * @returns {object|null} follow-up step or null (no conflict).
  * Priority: impossible funnel > comment-vs-funnel > frustration-vs-funnel
- * > alreadyTried takraav. Ek baar mein sirf pehla takraav.
+ * > alreadyTried conflict. Only the first conflict at a time.
  */
 export function detectConflictFollowUp(formData = {}, options = {}) {
   const envOff = typeof import.meta !== 'undefined' && import.meta.env?.VITE_FOLLOWUP_QUESTION === 'off'
@@ -58,7 +58,7 @@ export function detectConflictFollowUp(formData = {}, options = {}) {
   const f = funnelOf(fd)
   const { selected, note } = frustrationOf(fd)
 
-  // 1. Impossible funnel: aage ka number peeche wale se bada.
+  // 1. Impossible funnel: a later number is bigger than the one before it.
   const chain = [['applications', f.apps], ['recruiter calls', f.screens],
     ['technical interviews', f.technical], ['final interviews', f.final], ['offers', f.offers]]
     .filter(([, v]) => v !== null)
@@ -72,7 +72,7 @@ export function detectConflictFollowUp(formData = {}, options = {}) {
     }
   }
 
-  // 2. Comment interview ki kahani, funnel mein interview 0.
+  // 2. The comment tells an interview story, but interviews are 0 in the funnel.
   const interviews = (f.screens || 0) + (f.technical || 0) + (f.final || 0)
   if (note && interviews === 0 &&
       /interview|recruiter (call|screen)|phone screen|final round|offer/i.test(note) &&
@@ -85,7 +85,7 @@ export function detectConflictFollowUp(formData = {}, options = {}) {
        'I do not know'])
   }
 
-  // 3. Frustration vs funnel takraav.
+  // 3. Frustration vs funnel conflict.
   if (/nobody calls|no.*call.*back|almost nobody/i.test(selected) && (f.screens || 0) >= 5) {
     return step('frustration_vs_funnel',
       `Quick check: you picked "nobody calls me", but you also wrote ${f.screens} recruiter calls. What stops you most?`,
@@ -111,7 +111,7 @@ export function detectConflictFollowUp(formData = {}, options = {}) {
        'I get no calls at all', 'I do not know'])
   }
 
-  // 4. alreadyTried: "nothing" + kuch tried dono.
+  // 4. alreadyTried: "nothing" + some things tried, both.
   const tried = Array.isArray(fd.alreadyTried) ? fd.alreadyTried : []
   if (tried.includes('Nothing structured yet') && tried.length > 1) {
     return step('already_tried_conflict',

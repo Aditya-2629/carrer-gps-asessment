@@ -43,11 +43,11 @@ const FILES = {
   trophy: 'trophy-lift',
 }
 
-// Blazer colour (27 Dec): navy/black blazer wale 6 clips (chart, facepalm,
-// laptop, roadmap, thumbsup, trophy) ke frames mein selective recolor se
-// Crafture green baked hai — CSS hue filter kaafi nahi tha (blazer dark hi
-// raha, props ke rang bigad gaye). Ab sab par sirf halka lift, poster +
-// video dono par same — kabhi mismatch nahi.
+// Blazer colour (27 Dec): in the frames of the 6 clips with a navy/black blazer
+// (chart, facepalm, laptop, roadmap, thumbsup, trophy), Crafture green is baked
+// in with a selective recolor — a CSS hue filter was not enough (the blazer stayed
+// dark, the prop colours got spoiled). Now only a light lift on everything, the
+// same on poster + video — never a mismatch.
 const blazerFilter = () => 'brightness(1.08) saturate(1.18)'
 
 const LOADERS = {

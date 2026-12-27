@@ -1,14 +1,14 @@
 // Skills wall critic piggyback (Aditya 27 Dec 2026 IST, audit Point 8):
-// wall par LLM critic 0% tha — categorizedSkills critic call mein
-// bheja hi nahi jata tha. Completeness gate mazboot hai (wall kabhi
-// girti nahi), quality gate khaali tha: category sahi hai ya nahi,
-// proven-first order, dump category, ek category mein sab ghusa hua.
-// Piggyback rule: alag LLM call NAHI. Code naap yahan, packet usi
-// rewrite-critic call mein (buildCriticMessages), fix usi fix round
-// mein. USP-VETO HARDCORE: wall kabhi mat kaato — critic sirf
-// category/order badal sakta hai; trim/cut wala fix code veto karega,
-// aur fix apply tabhi hoga jab har skill exact ek baar, naam verbatim,
-// count wahi ho (manifest verify). Warna purani wall rollback + flag.
+// the LLM critic on the wall was 0% — categorizedSkills was never
+// sent in the critic call at all. The completeness gate is strong (the wall never
+// falls), the quality gate was empty: is the category right or not,
+// proven-first order, dump category, everything stuffed into one category.
+// Piggyback rule: NO separate LLM call. Code measures here, the packet goes in the same
+// rewrite-critic call (buildCriticMessages), the fix in the same fix round.
+// USP-VETO HARDCORE: never cut the wall — the critic can only
+// change category/order; code will veto a trim/cut fix,
+// and a fix applies only when every skill is exact once, names verbatim,
+// count the same (manifest verify). Otherwise old wall rollback + flag.
 
 const norm = (s) => String(s || '').toLowerCase().replace(/\*\*/g, '').trim()
 const DUMP_RE = /^(additional|other|miscellaneous|misc|general|various|core)?\s*(skills?|competencies|tools?|technologies)?$/i
@@ -23,8 +23,8 @@ export function wallEntries(categorizedSkills = {}) {
   })).filter((e) => e.category && e.names.length)
 }
 
-// Code naap: dump category, proven-first order todna, ek category mein
-// 60%+ wall (dump jaisa), duplicate skill. Proven = bullet mein hai.
+// Code measure: dump category, breaking proven-first order, 60%+ of the wall
+// in one category (dump-like), duplicate skill. Proven = it is in a bullet.
 export function measureSkillsWall({ categorizedSkills = {}, bullets = [] } = {}) {
   const entries = wallEntries(categorizedSkills)
   const total = entries.reduce((n, e) => n + e.names.length, 0)
@@ -40,28 +40,28 @@ export function measureSkillsWall({ categorizedSkills = {}, bullets = [] } = {})
   for (const e of entries) {
     if (DUMP_RE.test(e.category) && !/core (skills|competencies)/i.test(e.category))
       issues.push({ type: 'skills_wall_dump_category', severity: 'review', bulletId: null,
-        detail: `Skills wall category "${e.category}" dump label hai (${e.names.length} skill) — recruiter ko expertise nahi, list dikhti hai.`,
-        fix: `"${e.category}" ke skill named domain/tool groups mein rakho (jaise Healthcare Domain, Data Platforms & Pipelines). Ek bhi skill mat kaato, sirf category badlo.` })
+        detail: `Skills wall category "${e.category}" is a dump label (${e.names.length} skills) — the recruiter sees a list, not expertise.`,
+        fix: `Put the skills of "${e.category}" into named domain/tool groups (such as Healthcare Domain, Data Platforms & Pipelines). Do not cut even one skill, only change the category.` })
     if (total >= 8 && e.names.length / total > 0.6 && entries.length > 1)
       issues.push({ type: 'skills_wall_imbalance', severity: 'review', bulletId: null,
-        detail: `Skills wall ka ${Math.round((100 * e.names.length) / total)}% ek hi category "${e.category}" mein hai (${e.names.length}/${total}).`,
-        fix: `"${e.category}" ko 2-3 named groups mein baanto taaki scan-ability bade. Wall count wahi rahega, skill ek bhi kam nahi hoga.` })
-    // Proven-first: unproven ke baad proven aaye to order toda.
+        detail: `${Math.round((100 * e.names.length) / total)}% of the skills wall is in a single category "${e.category}" (${e.names.length}/${total}).`,
+        fix: `Split "${e.category}" into 2-3 named groups so scan-ability improves. The wall count will stay the same; not even one skill will be reduced.` })
+    // Proven-first: if a proven skill comes after an unproven one, the order is broken.
     let seenUnproven = null
     for (const name of e.names) {
       if (!isProven(name)) { if (!seenUnproven) seenUnproven = name }
       else if (seenUnproven) {
         issues.push({ type: 'skills_wall_order', severity: 'review', bulletId: null,
-          detail: `Category "${e.category}" mein bullet-proven "${name}" bina-proof "${seenUnproven}" ke baad hai — proven pehle hona chahiye.`,
-          fix: `"${e.category}" mein proven skill pehle rakho ("${name}" ko "${seenUnproven}" se pehle). Order hi badlo, skill mat kaato.` })
+          detail: `In category "${e.category}", bullet-proven "${name}" is after unproven "${seenUnproven}" — proven should come first.`,
+          fix: `In "${e.category}", put proven skills first ("${name}" before "${seenUnproven}"). Change only the order, do not cut any skill.` })
         break
       }
     }
     for (const name of e.names) {
       const k = norm(name)
       if (seen.has(k)) issues.push({ type: 'skills_wall_duplicate', severity: 'review', bulletId: null,
-        detail: `Skill "${name}" wall mein do baar hai ("${seen.get(k)}" aur "${e.category}").`,
-        fix: `"${name}" ek hi category mein rakho; duplicate hatao, asal skill nahi.` })
+        detail: `Skill "${name}" appears twice in the wall ("${seen.get(k)}" and "${e.category}").`,
+        fix: `Keep "${name}" in only one category; remove the duplicate, not the actual skill.` })
       else seen.set(k, e.category)
     }
   }
@@ -70,7 +70,7 @@ export function measureSkillsWall({ categorizedSkills = {}, bullets = [] } = {})
     issues }
 }
 
-// Critic call ke liye compact packet — yahi piggyback hai.
+// Compact packet for the critic call — this is the piggyback.
 export function skillsWallCriticPacket(measure) {
   if (!measure || !measure.total) return null
   return {
@@ -81,8 +81,8 @@ export function skillsWallCriticPacket(measure) {
   }
 }
 
-// USP-veto: critic fix wall trim/cut/shorten keh raha ho to issue hi
-// veto — wall kabhi nahi kategi, chahe critic kahe.
+// USP-veto: if a critic fix says trim/cut/shorten the wall, veto the issue
+// itself — the wall will never be cut, whatever the critic says.
 const WALL_CUT_RE = /\b(remove|cut|trim|delete|drop|shorten|reduce|limit)\b[^.]{0,60}\b(skills? wall|skills? section|wall|skills? list|categor)/i
 export function vetoWallCutIssues(issues = []) {
   const kept = []
@@ -95,9 +95,9 @@ export function vetoWallCutIssues(issues = []) {
   return { kept, vetoed }
 }
 
-// Fix apply + manifest verify: fixed wall tabhi lagegi jab skill set
-// exact wahi ho (har naam verbatim ek baar, count wahi). Warna
-// rollback: purani wall + flag. Category/order badalna hi allowed hai.
+// Fix apply + manifest verify: the fixed wall applies only when the skill set
+// is exactly the same (every name verbatim once, count the same). Otherwise
+// rollback: old wall + flag. Only changing category/order is allowed.
 export function applySkillsWallFix(currentWall = {}, fixedWall = null) {
   if (!fixedWall || typeof fixedWall !== 'object' || Array.isArray(fixedWall))
     return { applied: false, wall: currentWall, reason: 'no_fixed_wall' }
@@ -111,7 +111,7 @@ export function applySkillsWallFix(currentWall = {}, fixedWall = null) {
   const added = after.filter((n) => (bMap.get(norm(n)) || 0) < (aMap.get(norm(n)) || 0))
   if (lost.length || added.length || after.length !== before.length)
     return { applied: false, wall: currentWall, rolledBack: true,
-      reason: `wall set badla (lost: ${[...new Set(lost)].join(', ') || '0'}; added: ${[...new Set(added)].join(', ') || '0'}; count ${before.length}->${after.length}) — USP veto, purani wall rollback` }
+      reason: `wall set changed (lost: ${[...new Set(lost)].join(', ') || '0'}; added: ${[...new Set(added)].join(', ') || '0'}; count ${before.length}->${after.length}) — USP veto, old wall rollback` }
   const wall = Object.fromEntries(afterEntries.map((e) => [e.category, e.names]))
-  return { applied: true, wall, reason: 'category/order fix, wall set exact wahi' }
+  return { applied: true, wall, reason: 'category/order fix, wall set exactly the same' }
 }

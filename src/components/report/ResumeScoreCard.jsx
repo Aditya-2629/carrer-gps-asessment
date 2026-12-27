@@ -166,7 +166,7 @@ export default function ResumeScoreCard({
         </div>
       </div>
 
-      {/* 6 Resume Pillars Split Compare Bars (LinkedIn: ek final score, pillars nahi) */}
+      {/* 6 Resume Pillars Split Compare Bars (LinkedIn: one final score, no pillars) */}
       {!isLinkedInScore && (
       <div className="p-4 sm:p-5 border-b border-[var(--border-default)]/70 bg-[var(--surface-sunken)] print:break-inside-avoid">
         <CompareBars

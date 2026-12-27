@@ -12,7 +12,7 @@ export function getFriendlyErrorMessage(err, fallback = 'Something went wrong on
   if (typeof err === 'string') {
     const trimmed = err.trim()
     if (!trimmed || trimmed === '[object Object]') return fallback
-    return fallback // raw server text user ko kabhi nahi
+    return fallback // never show raw server text to the user
   }
 
   // Response data from axios/fetch wrapper
@@ -46,7 +46,7 @@ export function getFriendlyErrorMessage(err, fallback = 'Something went wrong on
     // Clean common prefixes
     const cleaned = msg.replace(/^(Error|AxiosError|Uncaught):\s*/i, '')
     if (cleaned && cleaned !== '[object Object]') {
-      return fallback // raw error text user ko kabhi nahi
+      return fallback // never show raw error text to the user
     }
   }
 

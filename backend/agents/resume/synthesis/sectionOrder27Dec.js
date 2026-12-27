@@ -1,14 +1,14 @@
-// Section order variant (27 Dec 2026, unseen test): Darshan par ek
-// judge ko original ki Core Competencies upar wali hierarchy zyada
-// scan-friendly lagi, skills neeche hona naya wala kamzor point tha;
-// doosra judge metric-led summary/headline par naya chuna (split).
-// Alekya layout (proof-first) se takraav judge se hi suljhega, isliye
-// dono order code support karega par DEFAULT abhi nahi badlega —
-// bina evidence default badalna mana hai. Variant sirf config/flag se:
+// Section order variant (27 Dec 2026, unseen test): on Darshan, one
+// judge found the original's Core Competencies-on-top hierarchy more
+// scan-friendly, and skills lower down was the new version's weak point;
+// the other judge picked the new one for its metric-led summary/headline (split).
+// The clash with the Alekya layout (proof-first) will be settled by judges only, so
+// code supports both orders but the DEFAULT does not change yet —
+// changing the default without evidence is not allowed. Variant only via config/flag:
 // explicit opt > resume.sectionOrderVariant > env
 // RESUME_SECTION_ORDER_VARIANT > default proof-first.
-// USP dono mein barkaraar: skills wall poora, koi section gayab nahi,
-// suggested metric/prep par order ka koi asar nahi. Zero paid, local.
+// USP kept in both: skills wall complete, no section missing,
+// order has no effect on suggested metrics/prep. Zero paid, local.
 
 export const SECTION_ORDER_VARIANTS = Object.freeze({
   'proof-first': Object.freeze({
@@ -16,14 +16,14 @@ export const SECTION_ORDER_VARIANTS = Object.freeze({
     order: Object.freeze(['summary', 'experience', 'projects', 'skills',
       'education', 'certifications']),
     skillsHeading: 'Technical Skills',
-    evidence: 'Alekya benchmark + r7 order; default hai, evidence bina nahi badlega',
+    evidence: 'Alekya benchmark + r7 order; this is the default, will not change without evidence',
   }),
   'competencies-first': Object.freeze({
     label: 'Competencies-first (Darshan original hierarchy, judge pending)',
     order: Object.freeze(['summary', 'skills', 'experience', 'projects',
       'education', 'certifications']),
     skillsHeading: 'Core Competencies',
-    evidence: 'Darshan unseen split: ek judge ko competencies-upar scan-friendly laga; faisla judge A/B se hoga',
+    evidence: 'Darshan unseen split: one judge found competencies-on-top scan-friendly; decision will come from judge A/B',
   }),
 })
 
@@ -43,9 +43,9 @@ export function normalizeSectionOrderVariant(value) {
   return ALIASES[String(value).trim().toLowerCase()] || null
 }
 
-// Resolver: kaun sa order chalega aur kahan se aaya, dono labelled.
-// Galat value par default chalega aur valid=false dikhega — chupchaap
-// doosra order kabhi nahi lagega.
+// Resolver: which order will run and where it came from, both labelled.
+// On a wrong value the default runs and valid=false shows — another
+// order will never be applied silently.
 export function resolveSectionOrderVariant({ variant = null, resume = null, env = null } = {}) {
   const envValue = env === null
     ? (typeof process !== 'undefined' ? process.env?.RESUME_SECTION_ORDER_VARIANT : null)
@@ -65,7 +65,7 @@ export function resolveSectionOrderVariant({ variant = null, resume = null, env 
     return { variant: DEFAULT_SECTION_ORDER_VARIANT, source,
       requested: value, valid: false,
       ...SECTION_ORDER_VARIANTS[DEFAULT_SECTION_ORDER_VARIANT],
-      note: `galat sectionOrderVariant "${value}" — default proof-first chalega` }
+      note: `wrong sectionOrderVariant "${value}" — default proof-first will run` }
   }
   return { variant: DEFAULT_SECTION_ORDER_VARIANT, source: 'default',
     requested: null, valid: true,
@@ -74,8 +74,8 @@ export function resolveSectionOrderVariant({ variant = null, resume = null, env 
 
 export function buildSectionOrderInstruction(resolved) {
   const r = resolved || resolveSectionOrderVariant()
-  return `SECTION ORDER (config/flag se, brief.sectionOrder): variant=${r.variant} (${r.source}), order=${r.order.join(' > ')}, skills heading="${r.skillsHeading}". ` +
+  return `SECTION ORDER (via config/flag, brief.sectionOrder): variant=${r.variant} (${r.source}), order=${r.order.join(' > ')}, skills heading="${r.skillsHeading}". ` +
     (r.variant === 'competencies-first'
-      ? 'Skills/competencies section summary ke turant baad aayega, phir experience/projects — wall poora rakho, koi skill ghatao mat, bullet proof aur suggested metric waisa hi rahega. Ye judge A/B variant hai, content nahi badlega sirf hierarchy badlegi.'
-      : 'Proof-first default hai: experience/projects pehle, skills wall uske baad — wall poora rakho, koi section gayab nahi.')
+      ? 'Skills/competencies section comes right after the summary, then experience/projects — keep the wall complete, do not drop any skill, bullet proof and suggested metrics stay as they are. This is a judge A/B variant; content will not change, only the hierarchy will.'
+      : 'Proof-first is the default: experience/projects first, skills wall after that — keep the wall complete, no section missing.')
 }

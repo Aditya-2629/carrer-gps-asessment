@@ -361,7 +361,7 @@ export async function evaluateThoughtLeadershipAndSocialSeo({
   const coreSkills = extractVerifiedSkills(resumeContext)
   const projects = extractVerifiedProjects(resumeContext)
 
-  // Bina posts data ke ghost/dormant claim NAHI — honest not-assessed.
+  // Without posts data, NO ghost/dormant claim — honest not-assessed.
   const postsDataAvailable = activitySignals?.postsDataAvailable === true
   if (!postsDataAvailable) {
     return { status: 'not_assessed', dataAvailable: false, isGhostProfile: false,

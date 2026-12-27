@@ -88,11 +88,11 @@ export const api = {
       return res.data
     } catch (err) {
       const status = err.response?.status || 500
-      // Shared report link par OTP session nahi hota — coupon sirf apni
-      // verified report par lagta hai, ye saaf batao (code burn nahi hota).
+      // A shared report link has no OTP session — a coupon works only on your own
+      // verified report. Say this clearly (the code is not burned).
       const message = status === 401
-        ? 'Coupon lagane ke liye pehle apni email OTP se verify karke apni report kholo — coupon sirf apni report par lagta hai, code abhi use nahi hua hai.'
-        : (err.response?.data?.message || 'Coupon code apply nahi hua. Dobara check karo.')
+        ? 'To use a coupon, first verify with your email OTP and open your own report — a coupon works only on your own report. Your code has not been used yet.'
+        : (err.response?.data?.message || 'The coupon code could not be applied. Please check it and try again.')
       const e = new Error(message)
       e.status = status
       throw e

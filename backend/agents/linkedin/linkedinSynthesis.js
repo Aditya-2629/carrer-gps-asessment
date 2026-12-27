@@ -1,7 +1,7 @@
 /**
  * LinkedIn Generative Optimizer (V3.0)
  *
- * Unified LinkedIn synthesis via OpenRouter ONLY (openai/gpt-oss-120b primary, fallback OpenRouter ke andar hi; Groq/Gemini direct NAHI)
+ * Unified LinkedIn synthesis via OpenRouter ONLY (openai/gpt-oss-120b primary, fallback inside OpenRouter only; NO direct Groq/Gemini)
  * that analyzes the concrete differences between the candidate's actual scraped LinkedIn profile
  * and their parsed Resume.
  *
@@ -32,19 +32,19 @@ import { applyLinkedInCritic } from './linkedinCritic27Dec.js'
  * Never outputs Senior/Lead/Staff/Principal for 0-2 yrs, and never outputs Lead/Staff/Principal for 3-5 yrs.
  */
 export function deriveOpenToWorkTitles(targetRole, resumeContext = {}) {
-  // Sirf real JD titles / held titles. Generic Specialist/II/III kabhi nahi.
+  // Only real JD titles / held titles. Never generic Specialist/II/III.
   const titles = jdTitles(resumeContext, typeof targetRole === 'string' ? targetRole.trim() : '')
   return titles.length ? titles : []
 }
 
 /**
- * Locked rule (Aditya, 24 Dec 2026): har rewritten LinkedIn headline mein
- * exact phrase "Open to Work" hona hi chahiye — hiring managers Boolean
- * search mein yahi phrase use karte hain. Code-enforced (prompt par bharosa
- * nahi), headline hamesha <=220 chars: phrase na ho to aakhir mein jodo,
- * jagah banane ke liye pehle title segment ko chhod kar beech wale
- * segments peeche se kaato. Variant (#OpenToWork, open-to-work,
- * Open for Work) exact phrase se badlo.
+ * Locked rule (Aditya, 24 Dec 2026): every rewritten LinkedIn headline must
+ * have the exact phrase "Open to Work" — hiring managers use this very phrase in Boolean
+ * search. Code-enforced (no relying on the prompt),
+ * headline always <=220 chars: if the phrase is absent, add it at the end;
+ * to make room, cut the middle segments from the back, leaving the first title segment.
+ * Replace variants (#OpenToWork, open-to-work,
+ * Open for Work) with the exact phrase.
  */
 export function ensureOpenToWork(headline, maxChars = 220) {
   const OTW = 'Open to Work'
@@ -59,8 +59,8 @@ export function ensureOpenToWork(headline, maxChars = 220) {
   if (!hasOtw) segments.push(OTW)
   while (segments.join(' | ').length > maxChars && segments.length > 2) {
     const otwIdx = segments.findIndex((s) => /\bOpen to Work\b/.test(s))
-    // Pehle sabse lambe beech-wale segment ko comma/word boundary par trim
-    // karo (skills bachein), poora segment tabhi hatao jab trim se na bane.
+    // First trim the longest middle segment at a comma/word boundary
+    // (so skills survive); remove a whole segment only when trimming will not do.
     const excess = segments.join(' | ').length - maxChars
     let trimIdx = -1
     segments.forEach((s, i) => {
@@ -88,7 +88,7 @@ export function ensureOpenToWork(headline, maxChars = 220) {
   return out.slice(0, maxChars)
 }
 
-/** Headline list ke har item par ensureOpenToWork (string ya object shape). */
+/** ensureOpenToWork on every item of the headline list (string or object shape). */
 export function ensureOpenToWorkInHeadlines(headlines) {
   return (Array.isArray(headlines) ? headlines : []).map((h) =>
     typeof h === 'string'
@@ -97,7 +97,7 @@ export function ensureOpenToWorkInHeadlines(headlines) {
 }
 
 const FALLBACK_NOTE = 'Basic suggestions (deterministic fallback) — LLM synthesis was not available, so this copy is a proof-only basic version.'
-/** Validation ke baad headline gir jaye to proven fallback se re-pad karke 2 karo. */
+/** If the headline falls after validation, re-pad from the proven fallback and make it 2. */
 function padHeadlines(validatedHeadlines, candidates, profile, resumeContext) {
   const out = [...(validatedHeadlines || [])]
   const seen = new Set(out.map((h) => String(h.headline || h).toLowerCase()))
@@ -107,8 +107,8 @@ function padHeadlines(validatedHeadlines, candidates, profile, resumeContext) {
     const h = v.headlines[0]
     if (h && !seen.has(String(h.headline || h).toLowerCase())) { out.push(h); seen.add(String(h.headline || h).toLowerCase()) }
   }
-  // Validation ke BAAD Open to Work enforce karo, taaki koi guard phrase
-  // kaat bhi de to candidate ko jaane wali headline mein phrase rahe.
+  // Enforce Open to Work AFTER validation, so that even if a guard cuts the phrase,
+  // the phrase stays in the headline that goes to the candidate.
   return ensureOpenToWorkInHeadlines(out.slice(0, 2))
 }
 
@@ -117,7 +117,7 @@ function padHeadlines(validatedHeadlines, candidates, profile, resumeContext) {
  * coreFunctional, toolsAndPlatforms, industrySpecific, transferable.
  */
 export function buildCategorizedSkillsBank(effectiveSkills = [], targetRole = '', canonical = {}) {
-  // Proven-only, max 25. Domain packs hata diye — invented skill profile par nahi jayegi.
+  // Proven-only, max 25. Domain packs removed — an invented skill will not go on the profile.
   const proven = provenSkills({ skills: effectiveSkills }, { canonicalResume: canonical }).slice(0, 25)
   const toolsAndPlatforms = proven.filter((s) => isConcreteTechSkill(s))
   const coreFunctional = proven.filter((s) => !isConcreteTechSkill(s))
@@ -201,7 +201,7 @@ export function buildDeterministicOptimizations(
     .filter(isValidSkill)
     .map(formatSkillName)
 
-  // Proven only. Market/missing skills profile copy mein NAHI (keywordMap mein learn list).
+  // Proven only. Market/missing skills NOT in profile copy (learn list in keywordMap).
   const effectiveSkills = uniqueCandidateSkills.slice(0, 25)
 
   const topStack = effectiveSkills.slice(0, 3).join(' | ')
@@ -242,9 +242,9 @@ export function buildDeterministicOptimizations(
     if (bestMetricPhrase && bestMetricNum) break
   }
 
-  // Sirf bullet ki asal verb+metric phrase. Akela number ("400 SKUs",
-  // "3 stores") scope hai, gain nahi — use "driving 400 performance
-  // gains" banana jhootha metric hai, isliye fallback phrase nahi.
+  // Only the bullet's real verb+metric phrase. A lone number ("400 SKUs",
+  // "3 stores") is scope, not a gain — turning it into "driving 400 performance
+  // gains" is a false metric, so no fallback phrase.
   const metricPhrase = bestMetricPhrase || ''
   const yoeInfo = verifiedYoe(effectiveProfile, effectiveResumeContext)
   const yoeText = yoeInfo?.text || null
@@ -254,10 +254,10 @@ export function buildDeterministicOptimizations(
   const bullet2 = allBullets[1] || ''
   const bullet3 = allBullets[2] || ''
 
-  // Alternative headline title: SIRF held title, target title, ya real JD
-  // title. Adjacent/invented title (AI Engineer, Data Engineer jaisa jo na
-  // held hai na JD mein hai) kabhi nahi — recruiter galat role mein
-  // search karega aur interview mein pakda jayega.
+  // Alternative headline title: ONLY a held title, target title, or real JD
+  // title. Never an adjacent/invented title (like AI Engineer, Data Engineer, which is neither
+  // held nor in the JD) — the recruiter will search in the wrong role
+  // and it will be caught in the interview.
   const otwTitlesEarly = jdTitlesWithSource(effectiveResumeContext, targetRole)
   const normTitleKey = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '')
   const currentHeldTitle = String(exp[0]?.role || exp[0]?.title ||
@@ -348,10 +348,10 @@ export function buildDeterministicOptimizations(
     }
   }
 
-  // About proof-first: 1400-1800 target, 2600 hard cap. Sirf proven bullets/skills.
+  // About proof-first: 1400-1800 target, 2600 hard cap. Only proven bullets/skills.
   const proofBullets = allBullets.slice(0, 6)
-  // Current/held title alag, target title alag. Target ko current job
-  // kabhi nahi bolenge (fresher ke liye "I work as a Data Analyst" jhooth).
+  // Current/held title is separate, target title is separate. We will never call the target the current job
+  // (for a fresher, "I work as a Data Analyst" is a lie).
   const currentTitle = String(exp[0]?.role || exp[0]?.title ||
     effectiveProfile?.currentTitle || effectiveProfile?.experiences?.[0]?.title || '').trim()
   const targetIsCurrent = currentTitle && normTitleKey(currentTitle) === normTitleKey(targetRole)
@@ -375,7 +375,7 @@ export function buildDeterministicOptimizations(
   let directionAndNetworking = `${eduOrCertPrefix}am focused on ${targetRole} roles where ${primaryDomainSkill} proof matters. ` +
     (proofBullets[5] ? `${proofBullets[5]} ` : '') +
     `If you are hiring for ${targetRole} or building in this space, let's connect.`
-  // Target length tak sirf proven material jodo (invented padding nahi).
+  // Add only proven material up to the target length (no invented padding).
   const extraProof = [...proofBullets.slice(6), ...(canonical.projects || []).flatMap((pr) => (pr.bullets || []).map((b) => typeof b === 'string' ? b : b.text || ''))].filter(Boolean)
   let fullText = [professionalJourney, specializationAndProof, directionAndNetworking].join('\n\n')
   let ei = 0
@@ -547,8 +547,8 @@ export function buildDeterministicOptimizations(
   })
 
   // Generic featured template (60-second video / live repo / architecture
-  // deep-dive) band — candidate ke paas hai ya nahi, bina jaane salah nahi.
-  // Sirf asal resume project, jo featured par pehle se nahi hai.
+  // deep-dive) stopped — no advice without knowing whether the candidate has it or not.
+  // Only a real resume project that is not already on featured.
   const featuredSectionRecommendations = featuredAlreadyGood ? []
     : projectItems.filter((pi) => !nameAlreadyOnProfile(pi.title, liFeaturedItems)).slice(0, 3)
 
@@ -631,8 +631,8 @@ export function buildDeterministicOptimizations(
 
   const gate = alreadyGoodGate(effectiveProfile, effectiveResumeContext, targetRole, [...effectiveDiscrepancies, ...(Array.isArray(blockers) ? blockers : [])])
   const keywordMap = buildKeywordMap(effectiveProfile, effectiveResumeContext)
-  // Red flags asal profile dekh kar: headline pehle se aligned hai ya
-  // experience mein metric pehle se hai to wahi generic salah dobara nahi.
+  // Red flags by looking at the real profile: if the headline is already aligned or
+  // a metric is already in the experience, do not give the same generic advice again.
   const currentHeadlineText = String(effectiveProfile?.headline || '')
   const headlineAligned = currentHeadlineText.toLowerCase().includes(targetRole.toLowerCase()) &&
     !/\b(aspiring|seeking|looking for|fresher|student)\b/i.test(currentHeadlineText)
@@ -646,8 +646,8 @@ export function buildDeterministicOptimizations(
       explanation: 'LinkedIn experience entries without metrics read as task lists rather than demonstrated impact.',
       fix: 'Add 2-3 outcome-driven bullets with numbers from your resume into each role.' }] : []),
   ]
-  // Already-good: keep current. About >2600 ho to keep-current contradiction nahi —
-  // sirf cap tak trim, mode alag label, deltaFix mein saaf.
+  // Already-good: keep current. If About >2600, keep-current is not a contradiction —
+  // only trim to the cap, mode labelled separately, clear in deltaFix.
   const currentAboutText = String(effectiveProfile?.about || '')
   const keepAbout = gate.alreadyGood && currentAboutText && currentAboutText.length <= ABOUT_HARD_CAP
   const trimAbout = gate.alreadyGood && currentAboutText.length > ABOUT_HARD_CAP
@@ -738,7 +738,7 @@ function tryParseJson(text) {
 }
 
 /**
- * Executes LinkedIn Profile Synthesis via OpenRouter only (fallback bhi OpenRouter-internal, logged).
+ * Executes LinkedIn Profile Synthesis via OpenRouter only (fallback also OpenRouter-internal, logged).
  *
  * Directives:
  * - Compares candidate's actual scraped LinkedIn profile against their verified Resume
@@ -786,7 +786,7 @@ export async function runLinkedInSynthesis(
   const yoeInfo = verifiedYoe(profile, resumeContext)
   const yoeClause = yoeInfo?.text || null
 
-  // Already-good gate LLM path par bhi: delta only, full rewrite generate NAHI
+  // Already-good gate on the LLM path too: delta only, do NOT generate a full rewrite
   const gate = alreadyGoodGate(profile, resumeContext, typeof targetRole === 'string' ? targetRole : '', [...discrepancies, ...(options?.truthIssues || [])])
   if (gate.alreadyGood && !options?.forceRewrite) {
     const det = buildDeterministicOptimizations(profile, resumeContext, missingSkills, discrepancies, options?.truthIssues || [])
@@ -794,7 +794,7 @@ export async function runLinkedInSynthesis(
       generationMode: 'delta_only_no_llm', llmMeta: [], fallbackTriggered: false }
   }
 
-  // MODEL RULE: OpenRouter only, fallback OpenRouter ke andar hi (Groq/Gemini direct NAHI).
+  // MODEL RULE: OpenRouter only, fallback inside OpenRouter only (NO direct Groq/Gemini).
   const effectiveModel = options?.model || 'openai/gpt-oss-120b'
   const llmMeta = []
   const effectiveAnswers = options?.answers || resumeContext?.answers || null
@@ -842,7 +842,7 @@ export async function runLinkedInSynthesis(
     async function executeTask(taskName, messages, maxTokens) {
       try {
         // options.generateFn = test seam (stand-in/mock, 0 paid calls).
-        // Production mein undefined = asal llmGateway (OpenRouter-only).
+        // In production, undefined = the real llmGateway (OpenRouter-only).
         const generate = typeof options?.generateFn === 'function'
           ? options.generateFn
           : (req) => llmGateway.generate(req)
@@ -850,7 +850,7 @@ export async function runLinkedInSynthesis(
           purpose: 'linkedin_analysis', task: 'linkedin_synthesis',
           ...LINKEDIN_LLM_ROUTING, model: effectiveModel,
           messages, temperature: 0.25, maxTokens,
-          // Code-gina gap/years (26 Dec 2026): gateway dateFacts block jodega.
+          // Code-counted gap/years (26 Dec 2026): the gateway will add a dateFacts block.
           roles: profile?.experiences || resumeContext?.canonicalResume?.experiences
             || resumeContext?.canonicalResume?.experience || [],
           responseFormat: { type: 'json_object' }, timeoutMs: 45000,
@@ -938,7 +938,7 @@ export async function runLinkedInSynthesis(
         ? rawAbout.keywordsUsed
         : fallback.aboutRewrite.keywordsUsed || []
 
-      // YOE guard: verified YOE hi rahega, baaki validateGeneratedCopy hata dega
+      // YOE guard: only the verified YOE will stay; validateGeneratedCopy will remove the rest
       if (yoeClause) {
         const understatedRegex = /\b(?:over\s+)?(?:5\+|5|3\+|3)\s*(?:years|yrs)\b/gi
         if (understatedRegex.test(professionalJourney)) {
@@ -1183,13 +1183,13 @@ export async function runLinkedInSynthesis(
     const categorizedSkills = fallback.categorizedSkills // proven-only; LLM bank ignore (invented risk)
     const visualPrompts = fallback.visualPrompts
 
-    // OTW items LLM ke bharose nahi — derived real JD/target titles hi jayenge
+    // OTW items not left to the LLM — only derived real JD/target titles will go
     const otwFinal = jdTitlesWithSource(resumeContext, targetRole)
     visibilityTricks = (visibilityTricks || []).map((t) =>
       /open to work/i.test(`${t?.category || ''} ${t?.trick || ''}`)
         ? { ...t, ...otwVisibilityTrick(otwFinal) }
         : t)
-    // SAARE LLM fields validate — experience bullets, about sub-fields, featured,
+    // Validate ALL LLM fields — experience bullets, about sub-fields, featured,
     // project technologies, certifications, visibility/OTW, banner, prompts, flags
     const validatedFinal = validateGeneratedCopy(
       { headlines, aboutText: aboutRewrite?.fullText || '', about: aboutRewrite,
@@ -1210,8 +1210,8 @@ export async function runLinkedInSynthesis(
     experienceUpgrades = (validatedFinal.experienceUpgrades || experienceUpgrades).map((e) => ({ ...e, afterText: (e.bullets || []).join('\n') }))
     featuredSectionRecommendations = validatedFinal.featuredSectionRecommendations || featuredSectionRecommendations
     sectionsToAddFromResume = validatedFinal.sectionsToAddFromResume || sectionsToAddFromResume
-    // Duplicate salah band — LLM bhi pehle se maujood section add karne
-    // ko bole to prune (maintained profile ko wahi salah dobara nahi).
+    // Duplicate advice stopped — even if the LLM says to add a section that already exists,
+    // prune it (do not give a maintained profile the same advice again).
     const pruned = pruneDuplicateAdvice(profile, {
       sectionsToAddFromResume, featuredSectionRecommendations,
       profileRedFlags: validatedFinal.profileRedFlags || profileRedFlags, targetRole })
@@ -1222,8 +1222,8 @@ export async function runLinkedInSynthesis(
     bannerStrategy = validatedFinal.bannerStrategy || bannerStrategy
     visualPresenceTips = validatedFinal.visualPresenceTips || visualPresenceTips
     // Point 5 (27 Dec): headline/about genericness critic — code check
-    // pehle, majboot copy par call 0%, kamzor par 1 call, quality
-    // gire to purani copy rollback + flag (03:23 rule).
+    // first, 0% calls on strong copy, 1 call on weak copy; if quality
+    // falls, roll back to the old copy + flag (03:23 rule).
     const criticCompanies = [...new Set([
       ...((canonical.experience || canonical.experiences || []).map((e) => e?.company).filter(Boolean)),
       ...((profile?.experiences || []).map((e) => e?.company).filter(Boolean)),

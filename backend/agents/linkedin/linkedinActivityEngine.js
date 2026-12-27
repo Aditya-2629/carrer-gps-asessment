@@ -110,8 +110,8 @@ export function matchTokenInText(token, text) {
 export function extractLinkedInActivitySignals(activityData, targetRole = '', coreSkills = []) {
   // Defensive input normalization
   const hasData = Boolean(activityData && typeof activityData === 'object')
-  // Posts data sirf tab mana jayega jab scrape ne posts array diya ho.
-  // Bina posts data ke ghost/dormant claim NAHI (honest not-assessed).
+  // Posts data counts only when the scrape gave a posts array.
+  // Without posts data, NO ghost/dormant claim (honest not-assessed).
   const postsDataAvailable = hasData && Array.isArray(activityData.posts) && activityData.available !== false
   const available = postsDataAvailable
   const rawPosts = hasData && Array.isArray(activityData.posts) ? activityData.posts : []

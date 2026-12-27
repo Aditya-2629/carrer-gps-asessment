@@ -82,8 +82,8 @@ export async function downloadFullVisualReport(
     // Single-pass redaction: if already server-redacted (__teaserRedacted === true), use as-is;
     // otherwise if isTeaserLocked is true, redact ONCE here.
     let baseReportData = reportData
-    // Defense-in-depth (27 Dec): caller isTeaserLocked bhool bhi jaye to
-    // report ke apne teaser flags se redact hoga — teaser PDF leak nahi.
+    // Defense-in-depth (27 Dec): even if the caller forgets isTeaserLocked,
+    // it will redact from the report's own teaser flags — no teaser PDF leak.
     const flagsLocked = Boolean(reportData?.teaserModeEnabled && !reportData?.reportUnlocked)
     if (reportData?.__teaserRedacted !== true && (isTeaserLocked || flagsLocked)) {
       const { redactReportForTeaser } = await import('../../backend/utils/teaserRedactor.js')

@@ -1,37 +1,37 @@
 /**
  * JD missing-skill weave CODE FALLBACK (24 Dec 2026, USP up).
  *
- * Problem (RERATE2): writer model (stand-in mein, aur live mein bhi
- * kabhi-kabhi) missing JD skills bullet mein weave hi nahi karta tha —
- * wovenAfter 0% har user par, chahe anchor bullet maujood ho. JD
- * coverage USP hai; writer ki omission par poora USP girna nahi chahiye.
+ * Problem (RERATE2): the writer model (in stand-in, and sometimes live too)
+ * simply did not weave missing JD skills into bullets —
+ * wovenAfter 0% for every user, even when an anchor bullet existed. JD
+ * coverage is the USP; the whole USP should not fall on a writer omission.
  *
- * Yeh fallback writer ke BAAD chalta hai aur sirf wohi skill weave
- * karta hai jo bullet-engine weave plan ne pehle se `weave_anchor`
- * lane diya ho (anchorScore >= 2 original bullet par, domain gate
+ * This fallback runs AFTER the writer and weaves only the skill
+ * that the bullet-engine weave plan already gave the `weave_anchor`
+ * lane (anchorScore >= 2 on the original bullet, domain gate
  * pass, max 1 new skill per bullet, prep-doc-only / secondary-note
- * kabhi nahi). Named-tool skills (Snowflake, dbt, Tableau...) strict
- * anchor se blocked rehte hain — bullet mein tool ka naam/mechanism
- * nahi to code tool usage invent NAHI karta. Weave hamesha
- * suggested_unverified + needsConfirmation + prep disclosure ke saath
- * jata hai (proofReport defaultAllowedWoven), proven coverage
- * (`after`) isse nahi badhta — sirf wovenAfter lane badhta hai.
+ * never). Named-tool skills (Snowflake, dbt, Tableau...) stay blocked by the strict
+ * anchor — if the tool name/mechanism is not in the bullet,
+ * code does NOT invent tool usage. A weave always
+ * goes with suggested_unverified + needsConfirmation + prep disclosure
+ * (proofReport defaultAllowedWoven); proven coverage
+ * (`after`) does not rise from this — only the wovenAfter lane rises.
  *
- * Clause mapped generic labels ke liye natural work-clause hai;
- * unmapped label tabhi weave hota hai jab anchor token se clause ban
- * sake, warna prep-doc lane hi rehta hai (padding staple nahi).
+ * The clause is a natural work-clause for mapped generic labels;
+ * an unmapped label is woven only when a clause can be built from the anchor token,
+ * otherwise it stays in the prep-doc lane (not padding staple).
  */
 import { skillSense } from './anchorScore.js'
 
-// Skills-row labels: ATS inhe skills wall mein padhta hai; bullet mein
-// force karna padding hai (weaver ka v10/F rule, yahan bhi wahi).
+// Skills-row labels: ATS reads these in the skills wall; forcing them into a bullet
+// is padding (the weaver's v10/F rule, the same here).
 const SKILLS_ROW_LABELS = new Set([
   'process improvement', 'data visualization', 'statistics',
 ])
 
-// Natural clause per generic label family (universal, candidate-
-// specific nahi). Clause bullet ke apne kaam ko naam deta hai;
-// skill usi kaam ka hissa bankar aata hai, alag daava bankar nahi.
+// Natural clause per generic label family (universal, not candidate-
+// specific). The clause names the bullet's own work;
+// the skill comes as part of that work, not as a separate claim.
 const CLAUSE_BY_SKILL = new Map(Object.entries({
   'hedis': ', including HEDIS quality measures in the payer reporting',
   'icd-10': ', including ICD-10 denial patterns in the claims reporting',
@@ -71,7 +71,7 @@ const presentIn = (skill, text) => {
  *   anchorBulletId,anchorScore,anchorReasons}]})
  * Returns { bullets, woven: [{skill,bulletId,anchorScore,reasons,
  *   source}], skipped: [{skill,reason}] }
- * Input bullets mutate nahi hote; woven bullet ki copy banti hai.
+ * Input bullets are not mutated; a copy of the woven bullet is made.
  */
 export function applyJdWeaveFallback(bullets = [], weavePlan = {}, { maxWeaves = 3 } = {}) {
   const list = (Array.isArray(bullets) ? bullets : []).map((b) => ({ ...b }))
@@ -82,8 +82,8 @@ export function applyJdWeaveFallback(bullets = [], weavePlan = {}, { maxWeaves =
   for (const b of list) {
     for (const kw of b.wovenMissingSkills || []) alreadyWovenMissing.add(String(kw).toLowerCase())
   }
-  // Writer ne pehle se kuch missing weave kiya ho to fallback sirf
-  // bachi hui jagah bharta hai; total woven-missing cap 3 (stuffing nahi).
+  // If the writer already wove some missing skills, the fallback fills
+  // only the remaining space; total woven-missing cap 3 (no stuffing).
   let budget = Math.max(0, maxWeaves - alreadyWovenMissing.size)
   const wovenSkillKeys = new Set(alreadyWovenMissing)
   const usedBullets = new Set(list
@@ -109,9 +109,9 @@ export function applyJdWeaveFallback(bullets = [], weavePlan = {}, { maxWeaves =
     if (!bullet || bullet.isNewAdded) {
       skipped.push({ skill, reason: 'anchor_bullet_missing_or_new' }); continue
     }
-    // Code fallback sirf paid-experience bullet par: project bullet
-    // par missing-skill claim sabse kamzor proof hai, writer kare to
-    // alag baat, code khud project mein claim nahi ghusata.
+    // Code fallback only on a paid-experience bullet: a missing-skill claim on a project bullet
+    // is the weakest proof; if the writer does it that is a different matter,
+    // code itself does not push a claim into a project.
     if (/^projects?$/i.test(String(bullet.section || ''))) {
       skipped.push({ skill, reason: 'project_anchor_code_fallback_skips' }); continue
     }
@@ -123,8 +123,8 @@ export function applyJdWeaveFallback(bullets = [], weavePlan = {}, { maxWeaves =
     if (!rewritten || presentIn(skill, rewritten) || presentIn(skill, original)) {
       skipped.push({ skill, reason: 'already_present' }); continue
     }
-    // Dobara sense check original par (plan purana ho sakta hai;
-    // strict tool anchor yahan bhi invention rokta hai).
+    // Sense check again on the original (the plan may be old;
+    // the strict tool anchor stops invention here too).
     const sense = skillSense(skill, original)
     if (!sense.sense) {
       skipped.push({ skill, reason: 'anchor_sense_failed', reasons: sense.reasons }); continue
@@ -149,7 +149,7 @@ export function applyJdWeaveFallback(bullets = [], weavePlan = {}, { maxWeaves =
       skill, bulletId: bullet.bulletId, anchorScore: sense.score,
       reasons: sense.reasons, source: 'code_fallback_anchored',
       status: 'suggested_unverified',
-      disclosure: `"${skill}" code fallback se anchor bullet mein weave hua (writer ne chhoda tha); suggested-unverified hai, prep doc mein disclose hoga, candidate confirm kare to hi proven.`,
+      disclosure: `"${skill}" was woven into the anchor bullet by code fallback (the writer had left it out); it is suggested-unverified, will be disclosed in the prep doc, and is proven only if the candidate confirms it.`,
     })
   }
   return { bullets: list, woven, skipped }

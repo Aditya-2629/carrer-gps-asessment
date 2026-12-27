@@ -394,13 +394,13 @@ export function normalizeLinkedInProfile(rawProfile = {}) {
       ''
   )
   const isGhostPicture = !pictureUrl || /ghost_person|ghost-person|default-avatar|no-photo|camera\.png/i.test(pictureUrl)
-  const hasPicture = !isGhostPicture && Boolean(pictureUrl) // stale boolean bina URL ke nahi chalega
+  const hasPicture = !isGhostPicture && Boolean(pictureUrl) // a stale boolean without a URL will not do
 
   const bannerUrl = extractImageUrl(
     rawProfile.bannerUrl || rawProfile.coverUrl || rawProfile.backgroundUrl || rawProfile.coverPicture || rawProfile.backgroundPicture || rawProfile.banner || ''
   )
   const isDefaultBanner = !bannerUrl || /default-banner|banner-default|default_banner/i.test(bannerUrl)
-  const hasBanner = !isDefaultBanner && Boolean(bannerUrl) // stale hasBanner:true bina URL = false
+  const hasBanner = !isDefaultBanner && Boolean(bannerUrl) // stale hasBanner:true without a URL = false
 
   // Visibility / Social Proof
   const connectionsCount = parseCount(
@@ -423,8 +423,8 @@ export function normalizeLinkedInProfile(rawProfile = {}) {
   const hasCustomUrl =
     /linkedin\.com\/in\/[^/]+/i.test(url) && !/pub-|ACoAA/i.test(url)
 
-  // Languages/volunteer: source mein field hi nahi = null (not_assessed),
-  // khaali array = section khaali (missing). Dono ko ek mat samjho.
+  // Languages/volunteer: field absent in the source = null (not_assessed),
+  // empty array = section empty (missing). Do not treat the two as one.
   const rawLanguages = rawProfile.languages ?? rawProfile.languageProficiencies
   const languages = rawLanguages === null || rawLanguages === undefined ? null
     : (Array.isArray(rawLanguages) ? rawLanguages : [rawLanguages])

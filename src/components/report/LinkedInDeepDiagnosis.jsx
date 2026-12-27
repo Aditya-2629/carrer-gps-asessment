@@ -86,11 +86,11 @@ const safeText = (val) => {
   return String(val)
 }
 
-// Locked rule (Aditya, 24 Dec 2026): har rewritten LinkedIn headline mein
-// "Open to Work" hona hi chahiye (Boolean search). Code-enforced, <=220 chars:
-// phrase na ho to aakhir mein jodo, jagah banane ke liye pehle title segment
-// ko chhod kar baaki segments peeche se kaato. Variant (#OpenToWork,
-// open-to-work, Open for Work) ko exact phrase se badlo.
+// Locked rule (Aditya, 24 Dec 2026): every rewritten LinkedIn headline must
+// have "Open to Work" (Boolean search). Code-enforced, <=220 chars:
+// if the phrase is missing, add it at the end; to make room, cut the other
+// segments from the back, leaving the first title segment. Replace variants
+// (#OpenToWork, open-to-work, Open for Work) with the exact phrase.
 export function ensureOpenToWork(headline, maxChars = 220) {
   const OTW = 'Open to Work'
   let text = String(headline || '').replace(/\s+/g, ' ').trim()
@@ -102,12 +102,12 @@ export function ensureOpenToWork(headline, maxChars = 220) {
   if (hasOtw && text.length <= maxChars) return text
   const segments = text.split(/\s*[|•·]\s*/).map((s) => s.trim()).filter(Boolean)
   if (!hasOtw) segments.push(OTW)
-  // Pehla segment (target title) aur OTW segment kabhi mat kaato;
-  // beech wale segments peeche se hatao jab tak fit na ho.
+  // Never cut the first segment (target title) or the OTW segment;
+  // remove the middle segments from the back until it fits.
   while (segments.join(' | ').length > maxChars && segments.length > 2) {
     const otwIdx = segments.findIndex((s) => /\bOpen to Work\b/.test(s))
-    // Pehle sabse lambe beech-wale segment ko comma/word boundary par trim
-    // karo (skills bachein), poora segment tabhi hatao jab trim se na bane.
+    // First trim the longest middle segment at a comma/word boundary
+    // (so skills stay); remove the whole segment only if trimming does not work.
     const excess = segments.join(' | ').length - maxChars
     let trimIdx = -1
     segments.forEach((s, i) => {
@@ -126,7 +126,7 @@ export function ensureOpenToWork(headline, maxChars = 220) {
   }
   let out = segments.join(' | ')
   if (out.length > maxChars) {
-    // Sirf title + OTW bache aur phir bhi lamba: title ko word-boundary par kaato.
+    // Only title + OTW left and still too long: cut the title at a word boundary.
     const suffix = ` | ${OTW}`
     const head = segments.filter((s) => !/\bOpen to Work\b/.test(s)).join(' | ') || segments[0]
     const room = Math.max(0, maxChars - suffix.length)
@@ -461,15 +461,15 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
   )
   const isBlankProfile = !hasUserLinkedinUrl && !linkedinAgent?.dataAvailable && !linkedinAgent?.inferredFromResume
 
-  // Backend contract: LinkedIn data na ho to score null + dataAvailable false
-  // (not_provided / insufficient / inferred rejected). Score sirf tab jab
-  // backend ne asal profile assess kiya ho — score_breakdown ya koi default
-  // kabhi score ka saboot nahi hai. Data na ho = could-not-access, no score.
+  // Backend contract: if there is no LinkedIn data, score null + dataAvailable false
+  // (not_provided / insufficient / inferred rejected). A score only when the
+  // backend assessed the real profile — a score_breakdown or any default is
+  // never proof of a score. No data = could-not-access, no score.
   const liAgent = linkedinAgent || reportData?.linkedin_agent || null
   const hasLinkedInData = liAgent?.dataAvailable === true || typeof liAgent?.score === 'number'
   const couldNotAccessLinkedIn = !hasLinkedInData
   const linkedInAccessReason = liAgent?.reason || liAgent?.status || null
-  // Falsehood list (USP: chhupana kabhi nahi) — duplicate type+claim ek baar.
+  // Falsehood list (USP: never hide) — duplicate type+claim only once.
   const truthIssues = (() => {
     const raw = liAgent?.truthIssues || reportData?.linkedin_agent?.truthIssues || []
     const seen = new Set()
@@ -1204,10 +1204,10 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
     ? top3SkillsForTricks.join(', ')
     : (isDataAnalystRole ? 'SQL, Power BI, and Python' : 'React, TypeScript, and Node.js')
 
-  // Ek hi final LinkedIn score. Data na ho to scorecard null hai aur
-  // could-not-access state dikhta hai — invented score/grade/sub-grade kabhi
-  // nahi. Grades khaali rakhe hain taaki sub-score chips duplicate score na
-  // banayein; section status/hurting-reason neeche audit card mein hai.
+  // Only one final LinkedIn score. If there is no data, the scorecard is null and
+  // the could-not-access state shows — never an invented score/grade/sub-grade.
+  // Grades are kept empty so sub-score chips do not make a duplicate score;
+  // section status/hurting-reason is in the audit card below.
   const effectiveScorecard = rawScorecard
     ? {
         ...rawScorecard,
@@ -1226,8 +1226,8 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
       }
     : null
 
-  // Headlines: har rewritten headline par Open to Work code-enforced,
-  // duplicate headline cards ek baar.
+  // Headlines: Open to Work code-enforced on every rewritten headline,
+  // duplicate headline cards only once.
   const displayHeadlines = (() => {
     const seen = new Set()
     const out = []
@@ -1280,7 +1280,7 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
       {/* ── 0. Live Scraped Profile Snapshot (if profile data is available) ────── */}
       <LiveScrapedProfileSnapshot profileData={profileData} activitySignals={activitySignals} />
 
-      {/* ── 1. Ek final score, ya could-not-access (score invent kabhi nahi) ── */}
+      {/* ── 1. One final score, or could-not-access (never invent a score) ── */}
       {couldNotAccessLinkedIn ? (
         <div
           id="linkedin-could-not-access"
@@ -1317,7 +1317,7 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
         </>
       )}
 
-      {/* ── 1A. Falsehood / mismatch list — USP, kabhi chhupana nahi ──────── */}
+      {/* ── 1A. Falsehood / mismatch list — USP, never hide ─────────────────── */}
       {truthIssues.length > 0 && (
         <div
           id="linkedin-truth-issues"
@@ -1365,7 +1365,7 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
         </div>
       )}
 
-      {/* ── 1B. Section-by-Section Audit (status only, ek final score upar hai) ── */}
+      {/* ── 1B. Section-by-Section Audit (status only, one final score above) ── */}
       {hasLinkedInData && (
       <div
         id="linkedin-audit"
@@ -1458,7 +1458,7 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
       </div>
       )}
 
-      {/* ── Recruiter search guidance (koi doosra score nahi) ────────────── */}
+      {/* ── Recruiter search guidance (no second score) ───────────────────── */}
       {hasLinkedInData && recruiterSeo?.penalties?.length > 0 && (
       <div className="bg-white dark:bg-[#0B1711] border border-slate-200 dark:border-[#1B3326] rounded-xl p-5 shadow-xs space-y-4">
         <div className="border-b border-slate-100 dark:border-[#1B3326] pb-3">
