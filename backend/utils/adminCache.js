@@ -1,15 +1,15 @@
 /**
- * adminCache — heavy admin GETs ke liye chhota in-memory TTL cache.
+ * adminCache — a small in-memory TTL cache for heavy admin GETs.
  *
- * Kyun (27 Dec 2026 admin-slow profile): AdminShell har 15 second mein
- * analytics/overview poll karta hai aur Overview page ek saath 11 calls
- * maarta hai; stats/overview/leads-stats har baar poori aggregation
- * dobara chalate the (Mongo round-trip ~300ms each). 20s cache se
- * repeat/poll calls turant jawab deti hain; data zyada se zyada 20s
- * purana ho sakta hai — admin dashboard ke liye theek, candidate flow
- * isse bilkul nahi chhoota.
+ * Why (27 Dec 2026 admin-slow profile): AdminShell polls
+ * analytics/overview every 15 seconds and the Overview page makes 11 calls
+ * at once; stats/overview/leads-stats ran the full aggregation
+ * again every time (Mongo round-trip ~300ms each). With a 20s cache,
+ * repeat/poll calls answer immediately; data can be at most 20s
+ * old — fine for the admin dashboard, and the candidate flow
+ * is not touched by this at all.
  *
- * Rollback: ADMIN_CACHE=off env -> hamesha miss (purana behaviour).
+ * Rollback: ADMIN_CACHE=off env -> always a miss (the old behaviour).
  */
 const store = new Map()
 export const ADMIN_CACHE_TTL_MS = 20 * 1000
@@ -20,11 +20,11 @@ export function adminCacheEnabled() {
   )
 }
 
-export function adminCacheGet(key) {
+export function adminCacheGet(key, ttlMs = ADMIN_CACHE_TTL_MS) {
   if (!adminCacheEnabled()) return null
   const hit = store.get(key)
   if (!hit) return null
-  if (Date.now() - hit.at > ADMIN_CACHE_TTL_MS) {
+  if (Date.now() - hit.at > ttlMs) {
     store.delete(key)
     return null
   }
@@ -33,8 +33,21 @@ export function adminCacheGet(key) {
 
 export function adminCacheSet(key, payload) {
   if (!adminCacheEnabled()) return payload
+  // Bound the store: keyed entries (leads pages/filters) must not grow
+  // forever on a long-lived process. Oldest-first eviction is enough.
+  if (store.size >= 200 && !store.has(key)) {
+    store.delete(store.keys().next().value)
+  }
   store.set(key, { at: Date.now(), payload })
   return payload
+}
+
+/** Drop every entry whose key starts with prefix (mutation invalidation,
+ *  e.g. a lead unlock must not serve the cached locked list). */
+export function adminCacheInvalidate(prefix) {
+  for (const key of store.keys()) {
+    if (key.startsWith(prefix)) store.delete(key)
+  }
 }
 
 /** Test/maintenance helper. */

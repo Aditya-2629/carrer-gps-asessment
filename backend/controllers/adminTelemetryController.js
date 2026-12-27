@@ -659,6 +659,11 @@ let _openRouterBalanceCache = { fetchedAt: 0, openrouter: null }
 
 export async function getOpenRouterBalance(req, res) {
   try {
+    // PERF (27 Dec): shell+overview+telemetry poll this; only the
+    // OpenRouter part was cached, the DB spend aggregation ran every
+    // time. Whole response 30s cache (balance moves slowly).
+    const cachedBalance = adminCacheGet('openrouter-balance', 30 * 1000)
+    if (cachedBalance) return res.status(200).json(cachedBalance)
     let fx = { rate: 94, source: 'manual_admin', autoSyncUsdRate: true, lastSyncedAt: null }
     try {
       fx = await getEffectiveUsdToInrRate()
@@ -823,7 +828,7 @@ export async function getOpenRouterBalance(req, res) {
     }
     const totalCandidateCostUsd = Number((allCandidateLogs?.[0]?.candidateUsd || 0).toFixed(5))
     const totalMarketCostUsd = Number((allCandidateLogs?.[0]?.marketUsd || 0).toFixed(5))
-    return res.status(200).json({
+    return res.status(200).json(adminCacheSet('openrouter-balance', {
       success: true,
       ...openrouter,
       rateInr,
@@ -846,7 +851,7 @@ export async function getOpenRouterBalance(req, res) {
         outputTokensToday,
         last7Days,
       },
-    })
+    }))
   } catch (err) {
     console.error('[openrouter-balance]', err)
     return res.status(500).json({ success: false, message: 'Failed to retrieve OpenRouter balance.' })
@@ -890,7 +895,7 @@ export async function getAnalyticsOverview(req, res) {
         { $match: { createdAt: { $gte: thirtyDaysAgo } } },
         { $group: { _id: '$device', count: { $sum: 1 } } },
       ]),
-      // True ghosts only: completed/report wali identity drop-off mein nahi (ghostLeads.js)
+      // True ghosts only: a completed/report identity is not in drop-off (ghostLeads.js)
       fetchTrueGhosts({ VisitorSession, User, limit: 50 }),
       DailyAnalyticsSummary.find({})
         .sort({ date: -1 })
@@ -1036,7 +1041,7 @@ export async function deleteGhostLead(req, res) {
 export async function bulkDeleteGhostLeads(req, res) {
   try {
     const sessionIds = Array.isArray(req.body?.sessionIds) ? req.body.sessionIds.filter(Boolean) : []
-    // Bina ids ke sirf true ghosts delete hon — completed lead ka session galti se na ude.
+    // Without ids, only true ghosts are deleted — a completed lead's session must not go by mistake.
     const ids = sessionIds.length > 0
       ? sessionIds
       : (await fetchTrueGhosts({ VisitorSession, User, limit: 1000 })).map((g) => g.sessionId)
@@ -1294,7 +1299,7 @@ export async function getSkillGapHeatmap(req, res) {
       ]
     }
 
-    // PERF: poora resume_agent (bhaari) ki jagah sirf missing-skill lists
+    // PERF: only the missing-skill lists instead of the whole resume_agent (heavy)
     const users = await User.find(query)
       .select([
         'aiReport.resume_agent.keywordAlignment.missingFromResume',

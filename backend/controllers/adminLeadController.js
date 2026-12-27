@@ -28,17 +28,17 @@ import {
   buildAttempts,
 } from '../services/adminV2View.js'
 import { recordError } from '../services/errorTracking.js'
-import { adminCacheGet, adminCacheSet } from '../utils/adminCache.js'
+import { adminCacheGet, adminCacheSet, adminCacheInvalidate } from '../utils/adminCache.js'
 
 /** Attempts (exact timestamps) for a set of raw user docs, keyed by id.
  *  One ReportJob query for the page; AgentRun fallback only for users
  *  with no surviving job (24h TTL). See buildAttempts for honesty rules. */
-async function attemptsByUserId(rawUsers = []) {
+async function attemptsByUserId(rawUsers = [], prefetched = null) {
   const ids = rawUsers.map((u) => u._id).filter(Boolean)
   const jobsByUser = new Map()
   const runsByUser = new Map()
   if (ids.length) {
-    const jobs = await ReportJob.find({ userId: { $in: ids } })
+    const jobs = prefetched?.jobs ?? await ReportJob.find({ userId: { $in: ids } })
       .select('_id userId status createdAt updatedAt')
       .sort({ createdAt: 1 })
       .lean()
@@ -50,12 +50,14 @@ async function attemptsByUserId(rawUsers = []) {
     }
     const noJobIds = ids.filter((id) => !jobsByUser.has(String(id)))
     if (noJobIds.length) {
-      const runs = await AgentRun.find({ userId: { $in: noJobIds } })
-        .select('_id userId agent status latencyMs createdAt updatedAt')
-        .sort({ createdAt: 1 })
-        .limit(1000)
-        .lean()
-        .catch(() => [])
+      const runs = prefetched?.runs
+        ? prefetched.runs.filter((r) => noJobIds.some((id) => String(id) === String(r.userId)))
+        : await AgentRun.find({ userId: { $in: noJobIds } })
+          .select('_id userId agent status latencyMs createdAt updatedAt')
+          .sort({ createdAt: 1 })
+          .limit(1000)
+          .lean()
+          .catch(() => [])
       for (const r of runs) {
         const k = String(r.userId)
         if (!runsByUser.has(k)) runsByUser.set(k, [])
@@ -122,13 +124,13 @@ function normalizeStageBreakdown(rawBd = {}) {
   return out
 }
 
-// Token/call detail (27 Dec admin audit): purana numeric costBreakdown
-// waisa hi rehta hai (rollback-safe); detail alag fields mein jaata hai.
-// Rollback flag: ADMIN_COST_DETAIL=off -> detail null, purana shape.
+// Token/call detail (27 Dec admin audit): the old numeric costBreakdown
+// stays as it is (rollback-safe); the detail goes in separate fields.
+// Rollback flag: ADMIN_COST_DETAIL=off -> detail null, the old shape.
 export const adminCostDetailEnabled = () =>
   !['0', 'false', 'no', 'off'].includes(String(process.env.ADMIN_COST_DETAIL || 'on').trim().toLowerCase())
 
-async function aggregateCostByUserIds(userIds = []) {
+async function aggregateCostByUserIds(userIds = [], prefetched = null) {
   const totalMap = new Map()
   const openrouterMap = new Map()
   const breakdownMap = new Map()
@@ -137,17 +139,19 @@ async function aggregateCostByUserIds(userIds = []) {
   const callMap = new Map()
   if (!userIds.length) return { totalMap, openrouterMap, breakdownMap, detailMap, tokenMap, callMap }
 
-  // Cost detail fail ho to leads list nahi girni chahiye.
-  const [logs, runs] = await Promise.all([
-    LlmCallLog.find({ userId: { $in: userIds } })
-      .select('userId stage provider costUsd promptTokens completionTokens totalTokens')
-      .lean()
-      .catch(() => []),
-    AgentRun.find({ userId: { $in: userIds } })
-      .select('userId cost model')
-      .lean()
-      .catch(() => []),
-  ])
+  // If cost detail fails, the leads list should not fall.
+  const [logs, runs] = prefetched
+    ? [prefetched.logs || [], prefetched.runs || []]
+    : await Promise.all([
+      LlmCallLog.find({ userId: { $in: userIds } })
+        .select('userId stage provider costUsd promptTokens completionTokens totalTokens')
+        .lean()
+        .catch(() => []),
+      AgentRun.find({ userId: { $in: userIds } })
+        .select('userId cost model')
+        .lean()
+        .catch(() => []),
+    ])
 
   for (const log of logs) {
     const key = String(log.userId)
@@ -198,11 +202,11 @@ function costDetailFields(agg, id) {
   }
 }
 
-// PERF (27 Dec 2026): 'answers' poora select karne se har lead ke saath
-// answers.linkedinData (scraped LinkedIn blob, ~324KB/65 leads) aur
-// aiReport.user_answers uski duplicate copy aa rahi thi — leads payload
-// 1.27MB. Sirf wahi chhote subfields jo list/metrics asal mein padhte
-// hain. Dossier endpoint alag se full doc load karta hai, woh untouched.
+// PERF (27 Dec 2026): selecting all of 'answers' brought, with every lead,
+// answers.linkedinData (scraped LinkedIn blob, ~324KB/65 leads) and
+// aiReport.user_answers, its duplicate copy — a leads payload of
+// 1.27MB. Only the small subfields that list/metrics actually read.
+// The dossier endpoint loads the full doc separately; that is untouched.
 const LEAD_USER_SELECT = [
   'email', 'isVerified', 'createdAt', 'updatedAt', 'resumeName', 'linkedinUrl',
   'answers.name', 'answers.phone', 'answers.targetRole', 'answers.currentRole',
@@ -221,13 +225,13 @@ const LEAD_USER_SELECT = [
   'aiReport.shipGate', 'aiReport.needsAdminReview', 'aiReport.adminTriage',
   'aiReport.rewriteQualityGate.shipGate', 'aiReport.rewriteQualityGate.needsAdminReview',
   'aiReport.prep.status',
-  // Point 10 visibility: template/diagnosis flag queue tak (chhote subpath)
+  // Point 10 visibility: template/diagnosis flags up to the queue (small subpaths)
   'aiReport.usedTemplate', 'aiReport.degraded', 'aiReport.adminFlags',
   'aiReport.telemetry.usedTemplate', 'aiReport.telemetry.degraded', 'aiReport.telemetry.synthesisSummaryGate',
   'aiReport.synthesisSummaryGate', 'aiReport.action_plan.usedTemplate', 'aiReport.action_plan.adminFlags',
-  // NOTE: aiReport.primary_bottleneck parent upar already selected hai;
-  // uske sub-path (isFallback/diagnosis_status) dobara select karne se
-  // MongoDB "Path collision" throw karta tha -> leads list hamesha 500.
+  // NOTE: the aiReport.primary_bottleneck parent is already selected above;
+  // selecting its sub-paths (isFallback/diagnosis_status) again made
+  // MongoDB throw "Path collision" -> the leads list always 500.
   'aiReport.dynamic_diagnosis.status', 'aiReport.linkedin_agent.truthIssues',
   'resumeJson.target_role', 'resumeJson.name', 'resumeJson.candidate', 'resumeJson.totalExperienceYears', 'resumeJson.years_of_experience',
 ].join(' ')
@@ -385,8 +389,8 @@ export function calculateLeadMetrics(user) {
     bottleneckPhase: r.primary_bottleneck?.phase || r.bottleneck_phase || null,
     detectedPhase: r.detectedPhase || r.phase || r.funnel_phase_90d || r.primary_bottleneck?.phase || null,
     effectiveSpecialization: r.effectiveSpecialization || r.inferredSpecialization || null,
-    // PERF: list response mein scraped LinkedIn blob kabhi nahi
-    // (full-doc callers jaise updateLeadStage par bhi strip).
+    // PERF: never the scraped LinkedIn blob in a list response
+    // (strip it even for full-doc callers like updateLeadStage).
     answers: (() => { const a = { ...(user.answers || {}) }; delete a.linkedinData; return a })(),
     funnelStages: r.funnel_stages
       ? { bottleneckStageId: r.funnel_stages.bottleneckStageId ?? null }
@@ -426,8 +430,8 @@ export function calculateLeadMetrics(user) {
 }
 
 
-// Ek kharaab/purana lead record poori list ko 500 na kare: us lead ko
-// minimal shape mein dikhao, baaki leads normal.
+// One bad/old lead record should not make the whole list 500: show that lead
+// in a minimal shape, and the other leads normally.
 export function safeCalculateLeadMetrics(user) {
   try {
     return calculateLeadMetrics(user)
@@ -463,6 +467,14 @@ export async function listLeads(req, res) {
     const page = Math.max(1, parseInt(req.query.page, 10) || 1)
     const limit = Math.min(100, Math.max(5, parseInt(req.query.limit, 10) || 20))
     const { tier, stage, role, q, sort = 'newest' } = req.query
+
+    // PERF (27 Dec CRM-slow): Overview polls leads?limit=100 every 15s and
+    // CRM fetches the same list; uncached, each call paid 2-3 sequential
+    // Mongo round-trips (~330ms each, DB is far from the server). 15s
+    // cache keyed by the exact query; lead mutations invalidate below.
+    const leadsCacheKey = `leads:${page}:${limit}:${tier || ''}:${stage || ''}:${role || ''}:${q || ''}:${sort}`
+    const cachedLeads = adminCacheGet(leadsCacheKey, 15 * 1000)
+    if (cachedLeads) return res.status(200).json(cachedLeads)
 
     const query = {}
 
@@ -542,10 +554,35 @@ export async function listLeads(req, res) {
       total = computedLeads.length
       paginatedLeads = computedLeads.slice((page - 1) * limit, page * limit)
     }
-    const [costAgg, fx, attemptsMap] = await Promise.all([
-      aggregateCostByUserIds(paginatedLeads.map((l) => l.id)),
+    // One parallel enrichment batch: cost logs, agent runs (shared by the
+    // cost aggregate AND the attempts fallback — AgentRun was queried
+    // twice), report jobs and FX. Previously attempts ran ReportJob then
+    // AgentRun sequentially after the cost batch: an extra round-trip.
+    const leadIds = paginatedLeads.map((l) => l.id)
+    const [logs, runs, jobs, fx] = await Promise.all([
+      leadIds.length
+        ? LlmCallLog.find({ userId: { $in: leadIds } })
+          .select('userId stage provider costUsd promptTokens completionTokens totalTokens')
+          .lean().catch(() => [])
+        : [],
+      leadIds.length
+        ? AgentRun.find({ userId: { $in: leadIds } })
+          .select('_id userId agent status latencyMs cost model createdAt updatedAt')
+          .sort({ createdAt: 1 }).lean().catch(() => [])
+        : [],
+      leadIds.length
+        ? ReportJob.find({ userId: { $in: leadIds } })
+          .select('_id userId status createdAt updatedAt')
+          .sort({ createdAt: 1 }).lean().catch(() => [])
+        : [],
       getEffectiveUsdToInrRate(),
-      attemptsByUserId(paginatedLeads.map((l) => rawUserById.get(l.id)).filter(Boolean)),
+    ])
+    const [costAgg, attemptsMap] = await Promise.all([
+      aggregateCostByUserIds(leadIds, { logs, runs }),
+      attemptsByUserId(
+        paginatedLeads.map((l) => rawUserById.get(l.id)).filter(Boolean),
+        { jobs, runs },
+      ),
     ])
     const { totalMap: costMap, openrouterMap, breakdownMap } = costAgg
     const inrPerUsd = fx.rate
@@ -574,13 +611,13 @@ export async function listLeads(req, res) {
       }
     })
 
-    return res.status(200).json({
+    return res.status(200).json(adminCacheSet(leadsCacheKey, {
       success: true,
       total,
       page,
       pages: Math.ceil(total / limit) || 1,
       leads: leadsWithCost,
-    })
+    }))
   } catch (err) {
     console.error('[AdminLeadController] listLeads error:', err)
     return res.status(500).json({ success: false, message: 'Failed to retrieve leads.' })
@@ -724,6 +761,7 @@ export async function updateLeadStage(req, res) {
     user.markModified('answers')
     await user.save()
 
+    adminCacheInvalidate('leads:'); adminCacheInvalidate('leads-stats')
     return res.status(200).json({
       success: true,
       message: 'Lead pipeline metadata updated successfully.',
@@ -744,6 +782,7 @@ export async function deleteLead(req, res) {
       return res.status(404).json({ success: false, message: 'Candidate not found.' })
     }
     await AgentRun.deleteMany({ userId: id }).catch(() => {})
+    adminCacheInvalidate('leads:'); adminCacheInvalidate('leads-stats')
     return res.status(200).json({ success: true, deletedId: id })
   } catch (err) {
     console.error('[AdminLeadController] deleteLead error:', err)
@@ -1390,6 +1429,7 @@ export async function toggleLeadUnlock(req, res) {
     user.unlockedAt = nextUnlocked ? (user.unlockedAt || new Date()) : null
     await user.save()
 
+    adminCacheInvalidate('leads:'); adminCacheInvalidate('leads-stats')
     return res.status(200).json({
       success: true,
       userId: user._id,
@@ -1529,6 +1569,7 @@ export async function deliverFullReport(req, res) {
       ? `https://wa.me/${waDigits}?text=${encodeURIComponent(whatsappMessage)}`
       : `https://wa.me/?text=${encodeURIComponent(whatsappMessage)}`
 
+    adminCacheInvalidate('leads:'); adminCacheInvalidate('leads-stats')
     return res.status(200).json({
       success: true,
       delivered: true,
