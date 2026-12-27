@@ -11,6 +11,7 @@ import {
 } from '@phosphor-icons/react'
 import { trackEvent } from '../lib/posthog'
 import { api } from '../lib/api'
+import useAppStore from '../store/useAppStore'
 import { SpotlightCard, MagnetButton, ShimmerButton, ShinyText } from './motion'
 
 const DEFAULT_HEADLINE = 'See your full report'
@@ -24,6 +25,12 @@ const DEFAULT_SUBTEXT =
 export function CouponUnlockForm({ onCouponUnlocked, source = 'unlock_modal', idSuffix = 'modal' }) {
   const [couponCode, setCouponCode] = useState('')
   const [couponState, setCouponState] = useState({ busy: false, error: '', done: false })
+  const [needsOtp, setNeedsOtp] = useState(false)
+  const [otp, setOtp] = useState('')
+  const [otpSent, setOtpSent] = useState(false)
+  const savedEmail = useAppStore((st) => st.email)
+  const setSessionToken = useAppStore((st) => st.setSessionToken)
+  const setUserId = useAppStore((st) => st.setUserId)
   // Coupon fail = only an inline error; the call/WhatsApp path always
   // stays visible, nothing locks or breaks.
   const applyCoupon = async () => {
@@ -36,8 +43,35 @@ export function CouponUnlockForm({ onCouponUnlocked, source = 'unlock_modal', id
       trackEvent('coupon_redeemed', { source })
       if (typeof onCouponUnlocked === 'function') onCouponUnlocked(data)
     } catch (err) {
-      setCouponState({ busy: false, error: err.message || 'The coupon code could not be applied.', done: false })
+      // Session token missing/expired (e.g. report restored after refresh):
+      // do not dead-end. Re-verify OTP right here, then retry the same coupon.
+      if (err.status === 401) {
+        setNeedsOtp(true)
+        setCouponState({ busy: false, error: 'Please verify your email once more below. Your coupon has not been used yet.', done: false })
+      } else {
+        setCouponState({ busy: false, error: err.message || 'The coupon code could not be applied.', done: false })
+      }
     }
+  }
+  const verifyAndRetry = async () => {
+    if (!savedEmail || otp.trim().length < 6 || couponState.busy) return
+    setCouponState({ busy: true, error: '', done: false })
+    try {
+      const data = await api.verifyOtp({ email: savedEmail, otp: otp.trim() })
+      if (data.sessionToken) setSessionToken(data.sessionToken)
+      if (data.userId) setUserId(data.userId)
+      setNeedsOtp(false)
+      const redeemed = await api.redeemAccessCode(couponCode.trim())
+      setCouponState({ busy: false, error: '', done: true })
+      trackEvent('coupon_redeemed', { source })
+      if (typeof onCouponUnlocked === 'function') onCouponUnlocked(redeemed)
+    } catch (err) {
+      setCouponState({ busy: false, error: err.message || 'Verification failed. Please try again.', done: false })
+    }
+  }
+  const sendOtpAgain = async () => {
+    if (!savedEmail) return
+    try { await api.sendOtp({ email: savedEmail }); setOtpSent(true) } catch (_e) {}
   }
   const inputId = `coupon-code-${idSuffix}`
   return (
@@ -67,6 +101,16 @@ export function CouponUnlockForm({ onCouponUnlocked, source = 'unlock_modal', id
       </div>
       {couponState.error && (
         <p role="alert" className="text-xs text-red-600 dark:text-red-400">{couponState.error}</p>
+      )}
+      {needsOtp && (
+        <div className="space-y-2 rounded-lg border border-[var(--border-default)] p-2.5">
+          <p className="text-xs text-[var(--text-secondary)]">We sent a code to {savedEmail || 'your email'}. Enter it here:</p>
+          <div className="flex gap-2">
+            <input value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="6-digit code" inputMode="numeric" className="min-w-0 flex-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-raised)] px-3 py-2 text-sm tracking-widest text-[var(--text-primary)]" />
+            <button type="button" onClick={verifyAndRetry} disabled={couponState.busy || otp.length < 6} className="shrink-0 rounded-lg bg-emerald-600 disabled:opacity-50 text-white text-xs font-semibold px-3 py-2 cursor-pointer">Verify &amp; apply</button>
+          </div>
+          <button type="button" onClick={sendOtpAgain} className="text-xs underline text-[var(--text-secondary)] cursor-pointer">{otpSent ? 'Code sent again' : 'Send a new code'}</button>
+        </div>
       )}
       {couponState.done && (
         <p className="text-xs text-emerald-600 dark:text-emerald-400">Coupon applied — your full report is unlocked.</p>
