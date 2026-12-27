@@ -52,7 +52,10 @@ router.use(userSessionGuard)
 // screen polls job status every 2.5s. One shared 30/hour limit killed
 // polling after ~75 seconds and froze candidates at 80% forever.
 // Create stays strict; status/stream reads get a poll-sized budget.
-const createJobLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 30,
+// 180/hour: the loading screen's 45s self-heal re-POSTs the same answers
+// (duplicate resume, no new spend — the 5/hour new-job guard below is the
+// real spend limit). At 30/hour a long run's self-heal died after ~22 min.
+const createJobLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 180,
   message: { success: false, message: 'Too many requests — please try again after one hour.' } })
 const pollJobLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 900,
   message: { success: false, message: 'Too many requests — please try again after some time.' } })
@@ -86,8 +89,11 @@ function profileHashOf(profile) {
 // A job in Mongo but not in this process's queue = orphaned by a deploy /
 // restart mid-run. Re-queue it with the profile from the saved session so
 // the candidate resumes instead of staring at a frozen loading screen.
+const PROCESS_BOOT_AT = Date.now()
+
 function resumeOrphanJob(jobId, userId, parsedProfile, sessionId) {
   if (reportJobQueue.positionOf(jobId) !== -1) return false
+  if (!parsedProfile) return false
   const guard = (globalThis.__reportJobGuard ||= { runningByUser: new Map(), hits: new Map() })
   guard.runningByUser.set(userId, jobId)
   costTracker.setActiveRunId(jobId, userId, sessionId || null)
@@ -155,10 +161,14 @@ router.post('/', createJobLimiter, async (req, res) => {
     // second paid run and never a frozen loader.
     const profileHash = profileHashOf(parsedProfile)
     const latestJob = await ReportJob.findOne({ userId }).sort({ createdAt: -1 })
-      .select('_id status profileHash').lean().catch(() => null)
+      .select('_id status profileHash semanticProfile sessionId').lean().catch(() => null)
     if (latestJob && (latestJob.status === 'queued' || latestJob.status === 'running')) {
       const jid = latestJob._id.toString()
-      const resumed = resumeOrphanJob(jid, userId, parsedProfile, sessionId)
+      // Backfill the stored profile for jobs created before it was saved.
+      if (!latestJob.semanticProfile && parsedProfile) {
+        await ReportJob.updateOne({ _id: jid }, { $set: { semanticProfile: parsedProfile, sessionId: sessionId || null } }).catch(() => {})
+      }
+      const resumed = resumeOrphanJob(jid, userId, parsedProfile || latestJob.semanticProfile, sessionId || latestJob.sessionId)
       guard.runningByUser.set(userId, jid)
       return res.status(202).json({ success: true, jobId: jid, duplicate: true, resumed, queuePosition: reportJobQueue.positionOf(jid) })
     }
@@ -179,6 +189,8 @@ router.post('/', createJobLimiter, async (req, res) => {
       job = await ReportJob.create({
         userId,
         profileHash,
+        semanticProfile: parsedProfile || null,
+        sessionId: sessionId || null,
         status: 'queued',
         activeKey: String(userId),
         events: [
@@ -396,10 +408,39 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
 
 export const runJobInBackground = processJob
 
+// ─── Orphan self-heal (27 Dec, second live hit) ─────────────────────────────
+// Every deploy restarts the backend and orphans the running job; the old
+// instance overlaps the new one briefly, so only resume once this process
+// is 90s old (old instance is gone by then — no double paid run). The poll
+// path heals a candidate who is watching; the startup sweep heals one who
+// closed the tab. Both use the profile stored on the job.
+const ORPHAN_GRACE_MS = 90_000
+function maybeResumeOrphan(job) {
+  if (!job || (job.status !== 'queued' && job.status !== 'running')) return false
+  if (Date.now() - PROCESS_BOOT_AT < ORPHAN_GRACE_MS) return false
+  if (reportJobQueue.positionOf(String(job._id)) !== -1) return false
+  const resumed = resumeOrphanJob(String(job._id), String(job.userId), job.semanticProfile, job.sessionId)
+  if (resumed) console.log(`[ReportJob] orphan job ${job._id} re-queued after restart`)
+  return resumed
+}
+
+async function sweepOrphanJobs() {
+  try {
+    if (mongoose.connection.readyState !== 1) return
+    const stale = await ReportJob.find({
+      status: { $in: ['queued', 'running'] },
+      createdAt: { $gt: new Date(Date.now() - 2 * 3600e3) },
+    }).select('_id status userId semanticProfile sessionId').lean()
+    for (const job of stale) maybeResumeOrphan(job)
+  } catch (_e) { /* next sweep retries */ }
+}
+setTimeout(sweepOrphanJobs, ORPHAN_GRACE_MS + 5_000).unref?.()
+setInterval(sweepOrphanJobs, 5 * 60_000).unref?.()
+
 // ─── Poll fallback ───────────────────────────────────────────────────────────
 router.get('/:id', pollJobLimiter, async (req, res) => {
   try {
-    const job = await ReportJob.findById(req.params.id).select('status events aiReport error userId').lean()
+    const job = await ReportJob.findById(req.params.id).select('status events aiReport error userId semanticProfile sessionId').lean()
     if (!job) return res.status(404).json({ success: false, message: 'Job not found.' })
 
     // IDOR protection: only job owner or admin can inspect this job
@@ -409,6 +450,10 @@ router.get('/:id', pollJobLimiter, async (req, res) => {
 
     // Team1 wire-up: stale fallback REMOVED — if the job is not done, never mark
     // an old aiReport as "done" (a wrong-resume report breaks trust).
+
+    maybeResumeOrphan(job)
+    delete job.semanticProfile // never echo the stored profile to the client
+    delete job.sessionId
 
     if (job.aiReport) {
       job.aiReport = await redactForRequest(job.aiReport, job.userId, req.isAdmin)

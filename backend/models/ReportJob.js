@@ -29,6 +29,11 @@ const reportJobSchema = new mongoose.Schema(
     // Hash of the submitted profile: refresh with same answers returns this
     // job instead of starting (and paying for) a second run.
     profileHash: { type: String, default: '' },
+    // Submitted profile, stored so a job orphaned by a deploy restart can be
+    // re-queued by the server itself (startup sweep / poll) without waiting
+    // for the candidate's browser to re-send it. Cleared with the 24h TTL.
+    semanticProfile: { type: mongoose.Schema.Types.Mixed, default: null },
+    sessionId: { type: String, default: null },
   },
   { timestamps: true }
 )
