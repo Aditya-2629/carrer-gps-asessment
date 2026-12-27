@@ -1,5 +1,6 @@
 import { normalizeLinkedInProfile } from './linkedinNormalizer.js'
 import { classifyTitleDriftWithJev, classifyTitleDriftSync } from './jevDiscrepancyClassifier.js'
+import { checkDateConsistency, isTitleVariant } from './linkedinSections.js'
 
 function normalizeName(str) {
   const val = typeof str === 'string' ? str : (str?.name || str?.text || String(str || ''))
@@ -569,9 +570,10 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
   // ── 1. Headline vs Target Role Title Drift & Wasted Opener (Red Flag 7A) ───
   if (profile.headline) {
     const headlineStr = typeof profile?.headline === 'string' ? profile.headline.trim() : ''
+    // "Open to Work" wasted opener NAHI hai — hiring managers Boolean
+    // search mein yahi phrase use karte hain (Aditya locked rule).
     const isSeekingHeadline =
-      /^(actively\s+seeking|seeking|looking\s+for|open\s+to|searching\s+for|aspiring)\b/i.test(headlineStr) ||
-      /open\s+to\s+work/i.test(headlineStr) ||
+      /^(actively\s+seeking|seeking|looking\s+for|searching\s+for|aspiring)\b/i.test(headlineStr) ||
       /\|\s*UCM\s*\|/i.test(headlineStr)
 
     const isWastedOpener = isSeekingHeadline
@@ -618,12 +620,42 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
   for (const rExp of resumeExperiences) {
     let matchedExp = null
     let matchMeta = null
+    // Same company ki multiple LinkedIn entries (promotion history) mein
+    // pehli entry nahi, resume role se sabse zyada milti entry chuno —
+    // resume latest-role-only (Senior) ho aur LinkedIn par Analyst +
+    // Senior dono hon to Analyst se compare karke galat title-drift
+    // nahi lagega.
+    let bestMatchScore = -Infinity
     for (const le of linkedInExperiences) {
       const match = matchCompany(rExp.company, le.company)
-      if (match?.matched) {
+      if (!match?.matched) continue
+      const rTitle = normalizeName(rExp.role || rExp.title)
+      const lTitle = normalizeName(le.title || le.role)
+      let score = 0
+      if (rTitle && lTitle && rTitle === lTitle) score += 10
+      else if (rTitle && lTitle) {
+        const rT = new Set(rTitle.split(' '))
+        score += lTitle.split(' ').filter((w) => rT.has(w)).length
+      }
+      const rYears = extractYears(rExp.dates || `${rExp.startDate || ''} - ${rExp.endDate || ''}`)
+      const lYears = extractYears(le.dates || `${le.startDate || ''} - ${le.endDate || ''}`)
+      if (rYears.length && lYears.length) score -= Math.abs(rYears[0] - lYears[0])
+      // Mahine-level start proximity: same company par Intern (Feb 2024)
+      // aur Full-time (Oct 2024) dono hon to resume Intern entry ko
+      // Feb wali LinkedIn entry se hi compare karo, Oct wali se nahi.
+      const monthIdx = (txt) => {
+        const m = String(txt || '').match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+((?:19|20)\d{2})\b/i)
+        if (!m) return null
+        const mon = { jan:0, feb:1, mar:2, apr:3, may:4, jun:5, jul:6, aug:7, sep:8, sept:8, oct:9, nov:10, dec:11 }[m[1].toLowerCase()]
+        return (+m[2]) * 12 + mon
+      }
+      const rStart = monthIdx(rExp.dates || rExp.startDate)
+      const lStart = monthIdx(le.dates || le.startDate || le.duration)
+      if (rStart !== null && lStart !== null) score -= Math.abs(rStart - lStart) / 6
+      if (score > bestMatchScore) {
+        bestMatchScore = score
         matchedExp = le
         matchMeta = match
-        break
       }
     }
 
@@ -708,7 +740,13 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
     // Red Flag 2: Check Title Drift at this company
     const rRoleNorm = normalizeName(rExp.role)
     const lRoleNorm = normalizeName(lExp.title)
-    if (rRoleNorm && lRoleNorm && rRoleNorm !== lRoleNorm) {
+    // Title variant falsehood nahi hai: Software Engineer = Software
+    // Developer, Healthcare Data Analyst = Data Analyst, BI Analyst =
+    // Data Analyst, aur same-company exact-dates par Intern shabd ka
+    // farak (Business Analyst vs Business Analyst Intern) bhi nahi.
+    // Seniority badhana (Analyst -> Senior/Manager) variant nahi hai.
+    const titleVariant = isTitleVariant(lExp.title, [rExp.role], { ignoreIntern: true })
+    if (rRoleNorm && lRoleNorm && rRoleNorm !== lRoleNorm && !titleVariant) {
       const rTokens = rRoleNorm.split(' ').filter((w) => w.length > 1)
       const lTokens = lRoleNorm.split(' ').filter((w) => w.length > 1)
       const common = rTokens.filter((t) => lTokens.includes(t))
@@ -1125,6 +1163,31 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
     }
   }
 
+  // ── Dates match check (job + education, start + end) ──
+  const datesCheck = checkDateConsistency(profile, { canonicalResume })
+  for (const entry of datesCheck.entries) {
+    if (entry.status !== 'mismatch') continue
+    // Purana timeline_drift usi company par pehle se hai to duplicate nahi
+    const already = timelineMismatches.some((m) => m.type === 'timeline_drift' &&
+      String(m.company || '').toLowerCase() === String(entry.label || '').toLowerCase())
+    if (already) continue
+    const obs = {
+      id: `date_mismatch_${entry.kind}_${timelineMismatches.length + 1}`,
+      type: 'date_mismatch',
+      severity: 'high',
+      title: entry.kind === 'education'
+        ? `Education Dates Mismatch at "${entry.label}"`
+        : `Employment Dates Mismatch at "${entry.label}"`,
+      company: entry.label,
+      resumeClaim: entry.resumeDates || 'Dates not specified',
+      linkedinClaim: entry.linkedinDates || 'Dates not specified',
+      diagnosis: entry.detail,
+      recommendation: `Resume aur LinkedIn dono par ek hi sahi ${entry.kind === 'education' ? 'education' : 'employment'} dates rakho (${entry.label}).`,
+    }
+    timelineMismatches.push(obs)
+    discrepancies.push(obs)
+  }
+
   // Deduplicate discrepancies by ID/title so items never duplicate
   const seenDiscKeys = new Set()
   const cleanDiscrepancies = []
@@ -1168,6 +1231,7 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
     droppedImpact,
     missingSections,
     visualAudit,
+    datesCheck,
     discrepancies: cleanDiscrepancies,
     missingSkills: missingSkills.slice(0, 10),
     summary,
@@ -1175,7 +1239,9 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
   }
 }
 
-export function classifyConsistencyTier({ summary = {}, discrepancies = [], timelineMismatches = [], titleDrift = [] } = {}) {
+export function classifyConsistencyTier({ summary = {}, discrepancies = [], timelineMismatches = [], titleDrift = [], hasEvidence = true } = {}) {
+  if (!hasEvidence) return { tier: 'Not Assessed', points: null, maxPoints: 2, badge: 'Not Assessed',
+    description: 'Consistency was not assessed — no Strong Match by default.' }
   const highSev = summary.high ?? discrepancies.filter((d) => d.severity === 'high').length
   const medSev = summary.medium ?? discrepancies.filter((d) => d.severity === 'medium').length
   const timelineCount = summary.timelineMismatchesCount ?? timelineMismatches.length

@@ -1,4 +1,5 @@
 import { llmGateway } from '../../../ai/gateway/llmGateway.js'
+import { PRECISION } from '../../../ai/promptPrecision.js'
 import { jsonrepair } from 'jsonrepair'
 import crypto from 'crypto'
 import natural from 'natural'
@@ -281,7 +282,7 @@ export async function extractSkillsDynamically(jdText = '', options = {}) {
         purpose: 'resume-parsing',
         model: options.model || 'openai/gpt-oss-120b',
         messages: [
-          { role: 'system', content: DYNAMIC_EXTRACTOR_SYSTEM_PROMPT },
+          { role: 'system', content: DYNAMIC_EXTRACTOR_SYSTEM_PROMPT + PRECISION.jd },
           { role: 'user', content: `Extract technical skills and tools from this Job Description:\n\n${cleanText}` },
         ],
         temperature: 0.1,

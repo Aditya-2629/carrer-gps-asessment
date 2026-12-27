@@ -10,6 +10,7 @@
 
 import { jsonrepair } from 'jsonrepair'
 import { llmGateway } from '../../ai/gateway/llmGateway.js'
+import { PRECISION } from '../../ai/promptPrecision.js'
 import {
   buildThoughtLeadershipSystemPrompt,
   buildThoughtLeadershipUserPrompt,
@@ -360,17 +361,16 @@ export async function evaluateThoughtLeadershipAndSocialSeo({
   const coreSkills = extractVerifiedSkills(resumeContext)
   const projects = extractVerifiedProjects(resumeContext)
 
-  // 1. FAST-PATH: Ghost profile, zero posts, or LLM explicitly disabled
-  const isGhost = Boolean(
-    activitySignals?.status === 'ghost_profile' ||
-      activitySignals?.isGhostProfile ||
-      activitySignals?.postsAnalyzedCount === 0 ||
-      !Array.isArray(posts) ||
-      posts.length === 0
-  )
-
+  // Bina posts data ke ghost/dormant claim NAHI — honest not-assessed.
+  const postsDataAvailable = activitySignals?.postsDataAvailable === true
+  if (!postsDataAvailable) {
+    return { status: 'not_assessed', dataAvailable: false, isGhostProfile: false,
+      verdict: 'Posts data is not available — activity/thought leadership was not assessed.',
+      thoughtLeadershipAudit: null, actionablePostTemplates: [], thirtyDayCalendar: [] }
+  }
+  const isGhost = Boolean(activitySignals?.isGhostProfile || activitySignals?.postsAnalyzedCount === 0)
   if (isGhost || options?.runLlm === false) {
-    return buildDeterministicThoughtLeadership(targetRole, coreSkills, projects, isGhost)
+    return { ...buildDeterministicThoughtLeadership(targetRole, coreSkills, projects, isGhost), status: 'assessed', isFallback: true, degraded: true, fallbackNote: 'Basic suggestions (deterministic fallback) — LLM synthesis was not available.' }
   }
 
   // 2. ACTIVE PROFILE LLM SYNTHESIS
@@ -392,16 +392,20 @@ export async function evaluateThoughtLeadershipAndSocialSeo({
     })
 
     const messages = [
-      { role: 'system', content: systemPrompt },
+      { role: 'system', content: systemPrompt + PRECISION.linkedin },
       { role: 'user', content: userPrompt },
     ]
 
-    const response = await llmGateway.generate({
+    // options.generateFn = test seam (stand-in/mock, 0 paid calls).
+    const generate = typeof options?.generateFn === 'function'
+      ? options.generateFn
+      : (req) => llmGateway.generate(req)
+    const response = await generate({
       purpose: 'resume_analysis',
       task: 'thought_leadership',
-      preferredProvider: options?.preferredProvider || 'openrouter',
-      excludeProvider: options?.excludeProvider,
-      model: options?.model,
+      preferredProvider: 'openrouter', providerScope: 'openrouter_only', allowFallback: true,
+      fallbackModels: ['google/gemini-3.5-flash', 'deepseek/deepseek-v3.2', 'google/gemini-3.5-flash-lite'],
+      model: options?.model || 'openai/gpt-oss-120b',
       messages,
       temperature: 0.25,
       maxTokens: 3500,
@@ -426,14 +430,18 @@ export async function evaluateThoughtLeadershipAndSocialSeo({
     }
 
     if (!parsed) {
-      console.warn('[ThoughtLeadershipEvaluator] LLM returned empty/unparseable JSON, using deterministic fallback')
-      return fallback
+      console.warn('[ThoughtLeadershipEvaluator] LLM returned empty/unparseable JSON, using deterministic fallback (labelled)')
+      return { ...fallback, isFallback: true, degraded: true, fallbackNote: 'Basic suggestions (deterministic fallback) — LLM synthesis was not available.',
+        llmMeta: { provider: response?.provider || 'openrouter', actualModel: response?.actualModel || null, fallbackTriggered: Boolean(response?.fallbackTriggered), fallbackTrace: response?.fallbackTrace || [], usage: response?.usage || response?.tokens || null } }
     }
 
-    return mergeWithDefaults(parsed, fallback)
+    if (response?.fallbackTriggered) console.warn('[ThoughtLeadershipEvaluator] fallback (OpenRouter-internal):', JSON.stringify(response.fallbackTrace))
+    return { ...mergeWithDefaults(parsed, fallback), isFallback: false,
+      degraded: Boolean(response?.fallbackTriggered),
+      llmMeta: { provider: response?.provider || 'openrouter', actualModel: response?.actualModel || null, fallbackTriggered: Boolean(response?.fallbackTriggered), fallbackTrace: response?.fallbackTrace || [], usage: response?.usage || response?.tokens || null } }
   } catch (err) {
-    console.warn('[ThoughtLeadershipEvaluator] LLM synthesis failed, using fallback:', err.message)
-    return fallback
+    console.warn('[ThoughtLeadershipEvaluator] LLM synthesis failed, using deterministic fallback (labelled):', err.message)
+    return { ...fallback, isFallback: true, degraded: true, fallbackNote: 'Basic suggestions (deterministic fallback) — LLM synthesis was not available.', fallbackReason: err.message }
   }
 }
 

@@ -7,6 +7,8 @@
  * 100% deterministic, zero LLM calls.
  */
 
+import { isInferredProfile, inferredMarkers, profileEvidence } from './linkedinGuards.js'
+
 const NOT_SPECIFIED = /^(?:not\s*specified|n\/?a|none|null|undefined|unknown|\s*)$/i
 
 export function extractImageUrl(val) {
@@ -86,7 +88,7 @@ function normalizeExperience(exp) {
 
   const formattedDateRange = [
     exp.startDate?.text || (exp.startDate?.year ? `${exp.startDate.month ? exp.startDate.month + '/' : ''}${exp.startDate.year}` : exp.startDate),
-    exp.endDate?.text || (exp.endDate?.year ? `${exp.endDate.month ? exp.endDate.month + '/' : ''}${exp.endDate.year}` : (exp.isCurrent ? 'Present' : exp.endDate)),
+    exp.endDate?.text || (exp.endDate?.year ? `${exp.endDate.month ? exp.endDate.month + '/' : ''}${exp.endDate.year}` : ((exp.isCurrent || exp.current === true) ? 'Present' : exp.endDate)),
   ]
     .filter(Boolean)
     .join(' – ')
@@ -108,6 +110,8 @@ function normalizeExperience(exp) {
   const location = sanitizeText(exp.location?.parsed?.text || exp.location?.linkedinText || exp.location || exp.geo)
   const companyLogo = exp.companyLogo === null ? null : (extractImageUrl(exp.companyLogo) || null)
 
+  const media = exp.media || exp.attachments || exp.documents || exp.files ||
+    exp.images || exp.videos || exp.links || null
   return {
     title: title || 'Role Not Specified',
     company: company || 'Company Not Specified',
@@ -116,7 +120,8 @@ function normalizeExperience(exp) {
     dates,
     description,
     location,
-    isCurrent: Boolean(exp.isCurrent || /present|current/i.test(dates)),
+    ...(media ? { media } : {}),
+    isCurrent: Boolean(exp.isCurrent || exp.current === true || /present|current/i.test(dates)),
   }
 }
 
@@ -291,9 +296,14 @@ export function normalizeLinkedInProfile(rawProfile = {}) {
       featured: [],
       connectionsCount: null,
       recommendationsCount: null,
-      url: '',
+      recommendations: [], languages: null, volunteer: null,
+      industry: '', currentTitle: '', currentCompany: '',
+      contactEmail: '', openToWork: null, skillsCount: 0, experienceCount: 0,
+      featuredCount: 0, url: '',
       hasCustomUrl: false,
       isValid: false,
+      inferredFromResume: isInferredProfile(rawProfile),
+      ...inferredMarkers(rawProfile),
     }
   }
 
@@ -384,25 +394,25 @@ export function normalizeLinkedInProfile(rawProfile = {}) {
       ''
   )
   const isGhostPicture = !pictureUrl || /ghost_person|ghost-person|default-avatar|no-photo|camera\.png/i.test(pictureUrl)
-  const hasPicture = typeof rawProfile.hasPicture === 'boolean'
-    ? rawProfile.hasPicture
-    : (!isGhostPicture && Boolean(pictureUrl))
+  const hasPicture = !isGhostPicture && Boolean(pictureUrl) // stale boolean bina URL ke nahi chalega
 
   const bannerUrl = extractImageUrl(
     rawProfile.bannerUrl || rawProfile.coverUrl || rawProfile.backgroundUrl || rawProfile.coverPicture || rawProfile.backgroundPicture || rawProfile.banner || ''
   )
   const isDefaultBanner = !bannerUrl || /default-banner|banner-default|default_banner/i.test(bannerUrl)
-  const hasBanner = typeof rawProfile.hasBanner === 'boolean'
-    ? rawProfile.hasBanner
-    : (!isDefaultBanner && Boolean(bannerUrl))
+  const hasBanner = !isDefaultBanner && Boolean(bannerUrl) // stale hasBanner:true bina URL = false
 
   // Visibility / Social Proof
   const connectionsCount = parseCount(
     rawProfile.connectionsCount ?? rawProfile.connections ?? rawProfile.connectionCount
   )
-  const recommendationsCount = parseCount(
-    rawProfile.recommendationsCount ?? rawProfile.recommendations ?? rawProfile.recommendationCount ?? rawProfile.receivedRecommendations
+  const recArrRaw = Array.isArray(rawProfile.recommendations) ? rawProfile.recommendations : []
+  const recCountParsed = parseCount(
+    rawProfile.recommendationsCount ?? (typeof rawProfile.recommendations === 'number' ? rawProfile.recommendations : null) ?? rawProfile.recommendationCount ?? rawProfile.receivedRecommendations
   )
+  const recommendationsCount = recArrRaw.length
+    ? (recArrRaw.length >= 10 && typeof recCountParsed === 'number' && recCountParsed > recArrRaw.length ? recCountParsed : recArrRaw.length)
+    : recCountParsed
 
   const rawUrl = sanitizeText(rawProfile.url || rawProfile.profileUrl || rawProfile.publicIdentifier)
   const url = rawUrl.startsWith('http')
@@ -412,6 +422,22 @@ export function normalizeLinkedInProfile(rawProfile = {}) {
     : ''
   const hasCustomUrl =
     /linkedin\.com\/in\/[^/]+/i.test(url) && !/pub-|ACoAA/i.test(url)
+
+  // Languages/volunteer: source mein field hi nahi = null (not_assessed),
+  // khaali array = section khaali (missing). Dono ko ek mat samjho.
+  const rawLanguages = rawProfile.languages ?? rawProfile.languageProficiencies
+  const languages = rawLanguages === null || rawLanguages === undefined ? null
+    : (Array.isArray(rawLanguages) ? rawLanguages : [rawLanguages])
+        .map((l) => typeof l === 'string' ? { name: sanitizeText(l) }
+          : { name: sanitizeText(l?.name || l?.language), proficiency: sanitizeText(l?.proficiency || l?.level) })
+        .filter((l) => l.name)
+  const rawVolunteer = rawProfile.volunteer ?? rawProfile.volunteerExperience ??
+    rawProfile.volunteering ?? rawProfile.volunteerExperiences
+  const volunteer = rawVolunteer === null || rawVolunteer === undefined ? null
+    : (Array.isArray(rawVolunteer) ? rawVolunteer : [rawVolunteer])
+        .map((v) => typeof v === 'string' ? { role: sanitizeText(v), organization: '' }
+          : { role: sanitizeText(v?.role || v?.title), organization: sanitizeText(v?.organization || v?.company) })
+        .filter((v) => v.role || v.organization)
 
   const isValid = Boolean(fullName || headline || experiences.length > 0)
 
@@ -434,12 +460,38 @@ export function normalizeLinkedInProfile(rawProfile = {}) {
     featured,
     connectionsCount,
     recommendationsCount,
+    recommendations: Array.isArray(rawProfile.recommendations) ? rawProfile.recommendations.slice(0, 10) : [],
+    languages,
+    volunteer,
+    industry: sanitizeText(rawProfile.industry || rawProfile.industryName),
+    currentTitle: sanitizeText(rawProfile.currentTitle || rawProfile.jobTitle || experiences[0]?.title),
+    currentCompany: sanitizeText(rawProfile.currentCompany || rawProfile.companyName || experiences[0]?.company),
+    contactEmail: sanitizeText(rawProfile.contactEmail || rawProfile.email || rawProfile.contactInfo?.email),
+    openToWork: rawProfile.openToWork ?? rawProfile.isOpenToWork ?? null,
+    skillsCount: typeof rawProfile.skillsCount === 'number' ? rawProfile.skillsCount : skills.length,
+    experienceCount: typeof rawProfile.experienceCount === 'number' ? rawProfile.experienceCount : experiences.length,
+    featuredCount: Math.max(featured.length, typeof rawProfile.featuredCount === 'number' ? rawProfile.featuredCount : 0),
+    educationCount: Math.max(education.length, rawProfile.educationCount || 0),
+    projectsCount: Math.max(projects.length, rawProfile.projectsCount || 0),
+    certificationsCount: Math.max(certifications.length, rawProfile.certificationsCount || 0),
+    // RERATE2: field absent in scrape = UNKNOWN, explicit empty = known
+    // zero. Unknown must not be scored as known-empty (excellent avg 61).
+    featuredKnown: Array.isArray(rawProfile.featured) || typeof rawProfile.featuredCount === 'number',
+    projectsKnown: Array.isArray(rawProfile.projects) || typeof rawProfile.projectsCount === 'number',
+    certificationsKnown: Array.isArray(rawProfile.certifications) ||
+      Array.isArray(rawProfile.licensesAndCertifications) || typeof rawProfile.certificationsCount === 'number',
+    bannerKnown: Boolean(bannerUrl) || 'bannerUrl' in rawProfile || 'coverUrl' in rawProfile ||
+      'backgroundUrl' in rawProfile || 'banner' in rawProfile,
+    contactKnown: Boolean(rawProfile.contactEmail || rawProfile.email || rawProfile.contactInfo?.email) ||
+      'contactEmail' in rawProfile || 'contactInfo' in rawProfile,
     url,
     hasCustomUrl,
     isValid,
-    inferredFromResume: Boolean(rawProfile.inferredFromResume),
+    ...inferredMarkers(rawProfile),
+    inferredFromResume: isInferredProfile(rawProfile),
     apifyQuotaFallback: Boolean(rawProfile.apifyQuotaFallback),
-    profileSource: rawProfile.profileSource || (rawProfile.inferredFromResume ? 'resume_inferred' : 'scraped'),
+    profileSource: rawProfile.profileSource || rawProfile.source || (isInferredProfile(rawProfile) ? 'resume_inferred' : 'scraped'),
+    evidence: profileEvidence({ about, experiences, skills, topSkills, education, projects, featured, certifications, connectionsCount, recommendationsCount }),
   }
 }
 

@@ -24,243 +24,275 @@ import { computeLinkedInScorecard } from './linkedinScorecard.js'
 import {
   synthesizeLinkedInOptimizations,
   buildDeterministicOptimizations,
+  ensureOpenToWorkInHeadlines,
 } from './linkedinSynthesis.js'
+import { buildKeywordMap, recruiterFilterChecklist, pasteGuide, alreadyGoodGate, isInferredProfile, profileEvidence, jdTitlesWithSource } from './linkedinGuards.js'
+import { buildSectionsChecklist, buildTruthIssues, checkDateConsistency, featuredMediaSummary, genericQualityGaps, outcomeMetricCount } from './linkedinSections.js'
 
 export const LINKEDIN_AGENT_VERSION = '4.1.0-v2'
 
 /**
+ * Candidate payload mein doosra score nahi jayega — asal mein hatao,
+ * sirf mark nahi. Candidate ko ek final score + scoreReason +
+ * truthIssues + search guidance (penalties ki critique) milta hai.
+ * seoScore/searchScore/trustScore sirf adminDebug mein hain, jo
+ * sirf includeAdminDebug opt-in (admin route) par banta hai aur
+ * candidate payload/route mein kabhi nahi jata.
+ */
+export function candidateRecruiterSeoGuidance(recruiterSeo) {
+  if (!recruiterSeo || typeof recruiterSeo !== 'object') return null
+  return {
+    penalties: (Array.isArray(recruiterSeo.penalties) ? recruiterSeo.penalties : [])
+      .map((p) => ({ rule: p.rule, critique: p.critique })),
+  }
+}
+/**
+ * Candidate payload mein EK hi final score jayega. Andar ke sub-score
+ * (grades.*.score, sectionAudit.*.score10, thoughtLeadership ke
+ * domainAlignmentScore/substanceVsFluffScore, activitySignals ke
+ * substanceScore/domainKeywordOverlapScore) candidate copy se asal
+ * mein strip hote hain — status/label/wajah bachegi, number nahi.
+ * Asal values sirf adminDebug opt-in mein milti hain. Scorecard ke
+ * andar ki computation isse nahi badalti, strip sirf payload
+ * boundary par hai.
+ */
+export function candidateStripSubScores(value) {
+  if (Array.isArray(value)) return value.map(candidateStripSubScores)
+  if (!value || typeof value !== 'object') return value
+  const out = {}
+  for (const [k, v] of Object.entries(value)) {
+    if (/score10$/i.test(k) || /score$/i.test(k)) continue
+    out[k] = candidateStripSubScores(v)
+  }
+  return out
+}
+export function candidateScoreBasis(scoreBasis) {
+  if (!scoreBasis || typeof scoreBasis !== 'object') return null
+  const { coreGaps, minorGaps, qualityGaps, lieTypes, capsApplied } = scoreBasis
+  return { coreGaps, minorGaps, qualityGaps, lieTypes, capsApplied }
+}
+
+/**
  * Builds the empty/no-data payload when profile is null or unparseable.
  */
-function makeNoDataResult() {
+function makeNoDataResult(reason = 'not_provided') {
+  const na = (label) => ({ status: 'not_assessed', label, hurtingReason: 'LinkedIn data is not available — this was not assessed.' })
   return {
-    agent: 'linkedin',
-    version: LINKEDIN_AGENT_VERSION,
-    computedAt: new Date().toISOString(),
-    dataAvailable: false,
-    score: 0,
-    grade: 'F',
-    gradeLabel: 'No Data',
-    grades: {},
-    sectionAudit: {
-      headline: { score10: 0, status: 'fail', label: 'Headline', hurtingReason: 'Profile data unavailable' },
-      about: { score10: 0, status: 'fail', label: 'About Section', hurtingReason: 'Profile data unavailable' },
-      featured: { score10: 0, status: 'fail', label: 'Featured Section', hurtingReason: 'Profile data unavailable' },
-      skills: { score10: 0, status: 'fail', label: 'Skills Bank', hurtingReason: 'Profile data unavailable' },
-      activityAndNetworking: { score10: 0, status: 'fail', label: 'Activity & Networking', hurtingReason: 'Profile data unavailable' },
-    },
-    checks: [],
-    issues: [],
-    timelineMismatches: [],
-    timelineWarnings: [],
-    titleDrift: [],
-    skillGaps: [],
-    discrepancies: [],
-    droppedImpact: [],
-    missingSkills: [],
-    missingSections: [],
-    visualAudit: { hasPicture: false, hasBanner: false, issues: [] },
-    activitySignals: null,
-    thoughtLeadership: null,
-    optimizations: null,
+    agent: 'linkedin', version: LINKEDIN_AGENT_VERSION, computedAt: new Date().toISOString(),
+    dataAvailable: false, status: 'not_assessed', reason,
+    score: null, grade: null, gradeLabel: 'Not Assessed',
+    optimizedHeadlines: null,
+    sectionAudit: { headline: na('Headline'), about: na('About Section'), featured: na('Featured Section'),
+      skills: na('Skills Bank'), activityAndNetworking: na('Activity & Networking') },
+    checks: [], issues: [], timelineMismatches: [], timelineWarnings: [], titleDrift: [],
+    skillGaps: [], discrepancies: [], droppedImpact: [], missingSkills: [], missingSections: [],
+    visualAudit: { hasPicture: null, hasBanner: null, issues: [] },
+    activitySignals: null, thoughtLeadership: null, optimizations: null,
+    keywordMap: null, recruiterFilterChecklist: null, pasteGuide: null,
+    sectionsChecklist: [], scoreBasis: null, scoreReason: 'LinkedIn data is not available — no score was assessed.', truthIssues: [],
+    datesCheck: { status: 'not_assessed', checked: 0, mismatches: 0, entries: [],
+      note: 'LinkedIn data is not available — dates were not assessed.' },
+    openToWorkTitles: null, openToWorkTitlesSource: null, openToWorkNote: null, jdTitles: null, targetHeldTitles: null, jdTitleCounts: null, jdTitlesSample: null, jdBucketKey: null, jdTargetRole: null,
     summary: { fix: 0, warn: 0, pass: 0 },
   }
 }
 
 /**
- * Resolves the effective LinkedIn profile:
- * If a valid scraped or uploaded profile is provided, uses it.
- * If raw LinkedIn data is missing/invalid, infers profile foundations from verified resumeContext.
- *
- * @param {Object} rawProfile
- * @param {Object} resumeContext
- * @returns {Object} Normalized profile (isValid: true or false)
+ * @deprecated Round-2: resume se profile invent karna band. Hamesha null —
+ * missing LinkedIn = not_assessed, inferred profile kabhi score nahi hoga.
  */
-export function inferProfileFromResume(rawProfile, resumeContext = {}) {
-  const canonical =
-    resumeContext?.canonicalResume ||
-    resumeContext?.resumeJson ||
-    resumeContext?.resumeAgent?.canonicalResume ||
-    resumeContext
-
-  const candidateSnap = resumeContext?.candidateSnapshot || resumeContext?.resumeAgent?.candidateSnapshot || {}
-
-  const candidateName =
-    canonical?.candidate?.name ||
-    canonical?.candidate_name ||
-    canonical?.name ||
-    candidateSnap.name ||
-    resumeContext?.candidateName ||
-    ''
-
-  const rawTargetRole =
-    resumeContext?.targetRole ||
-    canonical?.candidate?.targetRole ||
-    canonical?.candidate_name_target_role ||
-    canonical?.target_role ||
-    canonical?.targetRole ||
-    candidateSnap.targetRole ||
-    ''
-  const targetRole = (
-    typeof rawTargetRole === 'string'
-      ? rawTargetRole
-      : (rawTargetRole?.title || rawTargetRole?.value || rawTargetRole?.label || rawTargetRole?.name || rawTargetRole?.targetRole || String(rawTargetRole || ''))
-  ).trim()
-
-  const resumeExperiences = Array.isArray(canonical?.experience)
-    ? canonical.experience
-    : Array.isArray(canonical?.experiences)
-    ? canonical.experiences
-    : []
-
-  const rawSkills =
-    canonical?.skills ||
-    canonical?.top_skills ||
-    canonical?.technical_skills ||
-    candidateSnap.coreSkills ||
-    candidateSnap.topSkills ||
-    []
-
-  const resumeSkills = (Array.isArray(rawSkills) ? rawSkills : [])
-    .map((s) => (typeof s === 'string' ? s : s?.name || s?.skill))
-    .filter(Boolean)
-
-  const resumeEducation = Array.isArray(canonical?.education)
-    ? canonical.education
-    : Array.isArray(canonical?.educations)
-    ? canonical.educations
-    : []
-
-  const resumeCerts = Array.isArray(canonical?.certifications)
-    ? canonical.certifications
-    : Array.isArray(canonical?.licensesAndCertifications)
-    ? canonical.licensesAndCertifications
-    : []
-
-  const resumeProjects = Array.isArray(canonical?.projects)
-    ? canonical.projects
-    : Array.isArray(canonical?.featuredProjects)
-    ? canonical.featuredProjects
-    : []
-
-  const rawObj = rawProfile && typeof rawProfile === 'object' ? rawProfile : {}
-  const rawUrl = rawObj.url || rawObj.linkedinUrl || rawObj.profileUrl || ''
-
-  const headline = `${targetRole || 'Professional'} | ${resumeSkills.slice(0, 4).join(' · ')}`
-  const about =
-    canonical?.summary?.text ||
-    (typeof canonical?.summary === 'string' ? canonical.summary : '') ||
-    canonical?.professional_summary ||
-    canonical?.executive_ai_critique ||
-    ''
-
-  return {
-    fullName: candidateName || 'Candidate',
-    headline,
-    about,
-    experiences: resumeExperiences.map((exp) => ({
-      title: exp.role || exp.title || exp.position || 'Role Not Specified',
-      company: exp.company || exp.companyName || 'Company Not Specified',
-      dates: exp.dates || exp.duration || exp.dateRange || '',
-      description: Array.isArray(exp.bullets)
-        ? exp.bullets.map((b) => (typeof b === 'string' ? b : b.text || '')).join('\n')
-        : (exp.description || ''),
-      location: exp.location || '',
-      isCurrent: Boolean(exp.isCurrent || /present|current/i.test(exp.dates || exp.duration || '')),
-    })),
-    education: resumeEducation.map((edu) => ({
-      school: edu.institution || edu.school || edu.university || '',
-      degree: edu.degree || '',
-      fieldOfStudy: edu.field || edu.fieldOfStudy || edu.major || '',
-      dates: edu.dates || edu.year || '',
-    })),
-    certifications: resumeCerts,
-    projects: resumeProjects,
-    skills: resumeSkills,
-    connectionsCount: null,
-    recommendationsCount: null,
-    pictureUrl: '',
-    bannerUrl: '',
-    hasPicture: false,
-    hasBanner: false,
-    url: rawUrl,
-    hasCustomUrl: Boolean(rawUrl && /linkedin\.com\/in\/[^/]+/i.test(rawUrl)),
-    isValid: true,
-    inferredFromResume: true,
-    isPrivateProfile: true,
-    apifyQuotaFallback: true,
-    profileSource: 'resume_inferred',
-  }
+export function inferProfileFromResume() {
+  return null
 }
 
 export function resolveEffectiveProfile(rawProfile, resumeContext = {}) {
-  let profile = normalizeLinkedInProfile(rawProfile)
-  const isPoisonedOrPrivate =
-    !profile.isValid ||
-    (profile.fullName === 'Not Specified' && (!profile.experiences || profile.experiences.length === 0))
-
-  if (profile.isValid && !isPoisonedOrPrivate && !profile.inferredFromResume) {
-    return profile
-  }
-
-  // Profile is private or unscraped: infer clean baseline from verified resume
-  const inferred = inferProfileFromResume(rawProfile, resumeContext)
-  inferred.inferredFromResume = true
-  inferred.isPrivateProfile = true
-  return inferred
+  // GUARD: resume se profile invent karke score NAHI. Sirf asal scraped profile.
+  return normalizeLinkedInProfile(rawProfile)
 }
 
 /**
  * Evaluates LinkedIn Recruiter Search Visibility Index (0-100)
  * Simulates recruiter boolean search ranking algorithms on LinkedIn Recruiter.
  */
-export function calculateRecruiterSeoScore({ headline = '', about = '', experiences = [], targetRole = '' }) {
-  let score = 100
+export function calculateRecruiterSeoScore({ headline = '', about = '', experiences = [], targetRole = '',
+  skills = null, skillsCount = null, resumeSkills = null, featured = null, featuredCount = null,
+  featuredKnown = true,
+  recommendationsCount = null, recommendations = null, connectionsCount = null, profileUrl = '' } = {}) {
+  // Search-visibility hisse (andar ka hisse, candidate ko ek hi final
+  // score dikhta hai): recruiter search mein chamak ka poora credit —
+  // target title, keyword sajawat, skills bank, featured, connections.
+  // Generic/template/inflated hona yahan sajaa nahi hai; wo proof/trust
+  // hisse aur truthIssues mein gina jata hai. Galti sirf jhooth hai.
   const penalties = []
   const headlineLower = (headline || '').toLowerCase()
-
-  // 1. Weak / Desperate phrasing penalty
-  if (/\b(aspiring|seeking|looking for|open to work|fresher|entry[\s-]level|actively looking)\b/i.test(headlineLower)) {
-    score -= 21
-    penalties.push({
-      rule: 'WEAK_INTENT_KEYWORD',
-      impact: '-21 pts',
-      critique: 'Recruiter search algorithms prioritize active practitioners, not "aspiring" titles.',
-    })
+  let score = 0
+  // RERATE2: unknown section (field absent in scrape) is NOT known
+  // zero. Renormalize over assessed components only.
+  let assessedMax = 100
+  const add = (points, rule, critique) => {
+    score += points
+    if (critique) penalties.push({ rule, impact: `${Math.round(points * 10) / 10} pts`, critique })
+  }
+  // Calibration (critic rerate: bahut-gadbad 24/24 exactly 34 template
+  // score, excellent-thin avg 64): coarse buckets (skills 5/10/15,
+  // connections 0/1/3/5) same-shape profiles ko ek hi number par
+  // chipka dete the. Ab har hisse asal quantity par continuous hai —
+  // anchors purane bucket points par hain, beech mein interpolation,
+  // upar diminishing returns (20 skills = 13, 35+ = 15; EXC 94-97
+  // wala top-end phulaav bhi yahin ghata hai).
+  const curve = (x, anchors) => {
+    if (!Number.isFinite(x) || x <= anchors[0][0]) return anchors[0][1]
+    for (let i = 1; i < anchors.length; i++) {
+      if (x <= anchors[i][0]) {
+        const [x0, y0] = anchors[i - 1]; const [x1, y1] = anchors[i]
+        return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+      }
+    }
+    return anchors[anchors.length - 1][1]
   }
 
-  // 2. Missing target role anchor in headline
-  if (targetRole && !headlineLower.includes(targetRole.toLowerCase())) {
-    score -= 22
-    penalties.push({
-      rule: 'MISSING_EXACT_ROLE_TITLE',
-      impact: '-22 pts',
-      critique: `Your headline does not contain exact keyword "${targetRole}", burying you in recruiter boolean queries.`,
-    })
+  // 1. Target title headline mein (20). Title variant (seniority/domain
+  // prefix kam) ko near-exact credit — core title hi search match hai.
+  const targetCore = (targetRole || '').toLowerCase()
+    .replace(/\b(senior|sr|lead|principal|staff|junior|jr|healthcare|clinical|financial|product)\b\s*/g, '')
+    .replace(/\s+/g, ' ').trim()
+  const heldTitles = (Array.isArray(experiences) ? experiences : [])
+    .map((e) => String(e?.title || '').toLowerCase().trim()).filter((t) => t.length >= 4)
+  if (targetRole && headlineLower.includes(targetRole.toLowerCase())) score += 20
+  else if (targetCore && targetCore.split(' ').length >= 2 && headlineLower.includes(targetCore)) score += 16
+  else if (heldTitles.some((t) => headlineLower.includes(t))) {
+    // Held structured professional title: real search match, exact
+    // target title still better (20) — was partial-word 8 (excellent 61).
+    add(15, 'HELD_TITLE_NOT_TARGET', `Your headline has your actual held title; adding the exact target title "${targetRole}" will make recruiter search stronger.`)
+  }
+  else if (targetRole && targetRole.toLowerCase().split(/\s+/)
+      .filter((w) => w.length > 2).some((w) => headlineLower.includes(w))) {
+    add(8, 'PARTIAL_ROLE_TITLE', `Your headline does not contain the exact target title "${targetRole}" — an exact title match carries the most weight in recruiter boolean search.`)
+  } else {
+    add(0, 'MISSING_EXACT_ROLE_TITLE', targetRole
+      ? `Your headline does not contain exact keyword "${targetRole}", burying you in recruiter boolean queries.`
+      : 'Your headline has no clear role title.')
   }
 
-  // 3. Lack of primary tech stack / proof metric in headline
-  if (!headline.includes('|') && !headline.includes('•') && !headline.includes('–')) {
-    score -= 15
-    penalties.push({
-      rule: 'UNSTRUCTURED_HEADLINE',
-      impact: '-15 pts',
-      critique: 'Headline lacks structured separator syntax (Role | Core Stack | Impact Metric).',
-    })
+  // 2. Structured headline: separator + skills/proof segment (10)
+  const segments = (headline || '').split(/[|•·]/).map((x) => x.trim()).filter(Boolean)
+  if (segments.length >= 2 && segments.slice(1).join(' ').length >= 8) score += 10
+  else add(segments.length >= 2 ? 4 : 0, 'UNSTRUCTURED_HEADLINE',
+    'Headline lacks structured separator syntax (Role | Core Stack | Impact Metric).')
+
+  // 3. Weak-intent shabd nahi (10)
+  if (!/\b(aspiring|seeking|looking for|fresher|entry[\s-]level|actively looking)\b/i.test(headlineLower)) score += 10
+  else add(0, 'WEAK_INTENT_KEYWORD',
+    'Recruiter search algorithms prioritize active practitioners, not "aspiring" titles.')
+
+  // 4. About: length + keyword/metric chamak (15). Generic ya keyword-
+  // bhara About search mein dikhega, isliye yahan poora credit; generic
+  // hona trust hisse mein gina jayega, search mein sajaa nahi.
+  const aboutText = about || ''
+  const aboutMetrics = outcomeMetricCount(aboutText)
+  // Length curve purane anchors par (100->5, 300->9, 600->11, 1200->12)
+  // + metric proof up to +3; concise proof-dense About (180+ chars,
+  // 2+ metrics) ko 13 ka floor — chhota asal proof lambe filler se
+  // neeche nahi girega.
+  let aboutScore = curve(aboutText.length, [[0, 0], [100, 5], [300, 10.5], [600, 12], [1200, 12.5]])
+    + Math.min(3, aboutMetrics * 1.5)
+  if (aboutText.length >= 180 && aboutMetrics >= 2) aboutScore = Math.max(aboutScore, 13)
+  aboutScore = Math.min(15, aboutScore)
+  if (aboutScore >= 14) score += aboutScore
+  else if (aboutText.length >= 180 && aboutMetrics >= 2 && aboutText.length < 600)
+    add(aboutScore, 'CONCISE_PROOF_ABOUT', 'Your About section is concise and proof-dense; you can add one project story to make it deeper.')
+  else if (aboutText.length >= 600 && aboutMetrics === 0)
+    add(aboutScore, 'ABOUT_NO_METRIC', 'Your About section is long but has no number- or result-based claim — put your strongest result in the first line.')
+  else if (aboutText.length >= 300)
+    add(aboutScore, 'SPECIFIC_ABOUT', 'Your About section is specific; putting your strongest proven result (with a number) in the first line will make it deeper — do not pad it for length.')
+  else add(aboutScore, 'INSUFFICIENT_ABOUT_LENGTH', aboutText.length >= 100
+    ? 'About section is too brief to pass recruiter semantic search filters.'
+    : 'Your About section is empty or very short — your profile will not rank in semantic search.')
+
+  // 5. Skills bank (15) — data na ho to points nahi, guess nahi
+  const skillNames = Array.isArray(skills)
+    ? [...new Set(skills.map((x) => String(typeof x === 'string' ? x : x?.name || '').toLowerCase().trim()).filter(Boolean))]
+    : null
+  const skillTotal = skillNames ? skillNames.length
+    : (typeof skillsCount === 'number' ? skillsCount : null)
+  // Claimed skills search filter mein dikhti hain, isliye count ka poora
+  // credit; bina-proof inflated skills truthIssues + trust cap mein hai.
+  if (skillTotal === null) { assessedMax -= 15; add(0, 'SKILLS_NOT_ASSESSED', 'Skills data is not available — skills points were not assessed for search visibility.') }
+  else {
+    const skillScore = curve(skillTotal, [[0, 0], [3, 4], [5, 7], [8, 10], [12, 12.5], [20, 14], [35, 15]])
+    if (skillTotal >= 20) score += skillScore
+    else if (skillTotal >= 5) add(skillScore, 'SKILLS_BANK_FOCUSED', skillTotal >= 10
+      ? `${skillTotal} skills are listed — add more proven, relevant skills, not padding.`
+      : `${skillTotal} focused skills are listed — add only skills proven in your actual work, not to make the list longer.`)
+    else add(skillScore, 'SKILLS_BANK_EMPTY', 'Your skills bank is empty or nearly empty.')
   }
 
-  // 4. Empty or generic About section
-  if (!about || about.length < 100) {
-    score -= 15
-    penalties.push({
-      rule: 'INSUFFICIENT_ABOUT_LENGTH',
-      impact: '-15 pts',
-      critique: 'About section is too brief (<150 characters) to pass recruiter semantic search filters.',
-    })
-  }
+  // 6. Featured proof (10): asal alag media/link, title-only nahi
+  const featuredSummary = featuredMediaSummary({
+    featured: Array.isArray(featured) ? featured : [],
+    featuredCount: typeof featuredCount === 'number' ? featuredCount
+      : (Array.isArray(featured) ? featured.length : 0),
+    url: profileUrl,
+  })
+  if (featuredSummary.withMedia >= 2)
+    score += curve(featuredSummary.withMedia, [[2, 8.5], [3, 10]])
+  else if (featuredSummary.withMedia === 1) add(6, 'FEATURED_THIN', 'Featured has only 1 actual media/link item — pin one more case study or demo.')
+  else if (featuredSummary.titleOnly >= 2) add(curve(featuredSummary.titleOnly, [[2, 6], [4, 7.5]]), 'FEATURED_TITLE_ONLY', 'Featured has 2+ items, but no media/link data came through in the scrape — pin an actual case study or demo link so the proof is visible.')
+  else if (featuredSummary.titleOnly === 1) add(3, 'FEATURED_TITLE_ONLY', 'Featured has 1 item, but no media/link data came through — pin an actual case study or demo link.')
+  else if (featuredSummary.count > 0 && !featuredSummary.mediaAssessed) {
+    add(3, 'FEATURED_NOT_ASSESSED', 'Media data for your Featured items is not available — proof was not assessed.')
+  } else if (!featuredKnown) {
+    assessedMax -= 10
+    add(0, 'FEATURED_NOT_ASSESSED', 'Featured data did not come through in the scrape — it was not assessed and was not treated as empty.')
+  } else add(0, 'FEATURED_NO_PROOF', featuredSummary.count > 0
+    ? 'Your Featured item(s) have no actual file, link or media (only a title, duplicate or profile link) — they provide no proof.'
+    : 'Your Featured section is empty — there is no visual proof.')
 
-  const finalScore = Math.max(25, Math.min(score, 100))
+  // 7. Recommendations (5) + connections (5) — continuous: 800 vs
+  // 2000 connections aur 1 vs 3 recommendations alag number dein,
+  // ek bucket number nahi (template-score todna hai).
+  const recTotal = typeof recommendationsCount === 'number' ? recommendationsCount
+    : (Array.isArray(recommendations) ? recommendations.length : null)
+  if (recTotal !== null) {
+    const recScore = curve(recTotal, [[0, 0], [1, 3], [2, 4.5], [3, 5]])
+    if (recTotal >= 2) score += recScore
+    else if (recTotal === 1) add(recScore, 'RECOMMENDATIONS_THIN', 'You have only 1 recommendation — 2-3 real recommendations build trust.')
+    else add(0, 'NO_RECOMMENDATIONS', 'You have 0 recommendations — proof from real people is missing.')
+  } else { assessedMax -= 5; add(0, 'RECOMMENDATIONS_NOT_ASSESSED', 'Recommendations data is not available — this was not assessed.') }
+  if (typeof connectionsCount === 'number') {
+    const connScore = curve(Math.log10(Math.max(1, connectionsCount)),
+      [[1, 0], [2, 1], [2.3, 3], [2.7, 4.3], [3, 4.7], [3.7, 5]])
+    if (connectionsCount >= 500) score += connScore
+    else if (connectionsCount >= 200) add(connScore, 'CONNECTIONS_THIN', `${connectionsCount} connections — search reach grows at 500+.`)
+    else add(connScore, 'CONNECTIONS_LOW', connectionsCount >= 100
+      ? `${connectionsCount} connections is low — 2nd/3rd-degree search reach is limited.`
+      : `${connectionsCount} connections is very low.`)
+  } else { assessedMax -= 5; add(0, 'CONNECTIONS_NOT_ASSESSED', 'Connections data is not available — this was not assessed.') }
 
+  // 8. Experience metric chamak (10): description mein number/metric
+  // daava search/semantic ranking mein dikhta hai, poora credit. Daava
+  // template/generic hai ya asal proof, ye trust hisse ka sawal hai.
+  const expList = Array.isArray(experiences) ? experiences : []
+  const expWithMetric = expList.filter((e) =>
+    outcomeMetricCount(String(e?.description || e?.summary || '')) > 0).length
+  const expWithDesc = expList.filter((e) => String(e?.description || e?.summary || '').length > 60).length
+  // Ratio-continuous: desc coverage 3 points tak, metric coverage 7
+  // tak — 1/2 roles metric par purana ~6 hi rehta hai, par 2/3, 3/4
+  // jaise asal farak number mein dikhte hain.
+  const expScore = expList.length
+    ? 3 * (expWithDesc / expList.length) + 7 * (expWithMetric / expList.length) : 0
+  if (expWithMetric >= 2 && expScore >= 9) score += expScore
+  else if (expWithMetric >= 1) add(expScore, 'EXPERIENCE_PROOF_THIN', 'Only some role(s) have a metric or proof — put an outcome number in every role.')
+  else if (expWithDesc > 0) add(expScore, 'EXPERIENCE_NO_METRICS', 'Your experience descriptions have no quantified proof.')
+  else add(0, 'EXPERIENCE_NO_PROOF', 'Your experience entries have no detail or proof.')
+
+  const finalScore = Math.max(0, Math.min(
+    Math.round((assessedMax > 0 ? (score / assessedMax) * 100 : score) * 10) / 10, 100))
   return {
+    // Admin/debug only — seoScore candidate render mein use nahi hota;
+    // candidate ko ek hi final score + scoreReason + truthIssues dikhta
+    // hai, aur search guidance ke roop mein sirf penalties ki critique.
+    visibility: 'admin_debug', candidateRender: false,
     seoScore: finalScore,
     status: finalScore >= 80 ? 'RECRUITER_MAGNET' : finalScore >= 60 ? 'AVERAGE_VISIBILITY' : 'SEARCH_INVISIBLE',
     penalties,
@@ -276,11 +308,13 @@ export function calculateRecruiterSeoScore({ headline = '', about = '', experien
  * @param {Object} [activitySignals] - deterministic activity & social signals
  * @returns {Object} Canonical LinkedIn Agent report
  */
-export function analyzeLinkedInProfile(rawProfile, resumeContext = {}, activitySignals = null) {
+export function analyzeLinkedInProfile(rawProfile, resumeContext = {}, activitySignals = null, options = {}) {
   const profile = normalizeLinkedInProfile(rawProfile)
-  if (!profile.isValid) {
-    return makeNoDataResult()
+  if (isInferredProfile(rawProfile) || profile.inferredFromResume) {
+    return makeNoDataResult('inferred_profile_rejected')
   }
+  if (!profile.isValid) return makeNoDataResult('not_provided')
+  if (!profileEvidence(profile).sufficient) return makeNoDataResult('insufficient_profile_evidence')
 
   const rawTargetRole =
     resumeContext?.targetRole ||
@@ -294,14 +328,32 @@ export function analyzeLinkedInProfile(rawProfile, resumeContext = {}, activityS
 
   const signals = extractLinkedInSignals(profile, resumeContext)
   const crossAnalysis = analyzeCrossAgentDiscrepancies(profile, resumeContext, signals)
-  const scorecard = computeLinkedInScorecard(signals, crossAnalysis, targetRole, activitySignals)
-
+  const otw = jdTitlesWithSource(resumeContext, targetRole)
+  const datesCheck = checkDateConsistency(profile, resumeContext)
+  // Jhooth/mismatch list score se pehle: final score par lie-cap lagega,
+  // aur candidate ko ek score ke neeche har item saboot + fix ke saath
+  // dikhega. Search/trust hisse sirf scoreBasis (admin/debug) mein hain.
+  const truthIssues = buildTruthIssues(profile, resumeContext, {
+    datesCheck, crossAnalysis,
+    allowedTitles: [...(otw.jdTitles || []), ...(otw.targetHeldTitles || [])],
+  })
+  // Search hisse scorecard se PEHLE — final ek score search (60) +
+  // proof/trust (40) se banta hai, jhooth par cap ke saath.
   const recruiterSeo = calculateRecruiterSeoScore({
     headline: profile.headline || '',
     about: profile.about || '',
     experiences: profile.experiences || [],
     targetRole,
+    skills: profile.skills || [], skillsCount: profile.skillsCount,
+    resumeSkills: resumeContext?.canonicalResume?.skills || resumeContext?.canonicalResume?.technical_skills || null,
+    featured: profile.featured || [], featuredCount: profile.featuredCount, featuredKnown: profile.featuredKnown !== false,
+    recommendationsCount: profile.recommendationsCount, recommendations: profile.recommendations || null,
+    connectionsCount: profile.connectionsCount,
+    profileUrl: profile.url || '',
   })
+  const scorecard = computeLinkedInScorecard(
+    { ...signals, recruiterSeo, qualityGaps: genericQualityGaps(profile, resumeContext), truthIssues },
+    crossAnalysis, targetRole, activitySignals)
 
   return {
     agent: 'linkedin',
@@ -313,8 +365,16 @@ export function analyzeLinkedInProfile(rawProfile, resumeContext = {}, activityS
     score: scorecard.score,
     grade: scorecard.grade,
     gradeLabel: scorecard.gradeLabel,
-    grades: scorecard.grades,
-    sectionAudit: scorecard.sectionAudit,
+    // Candidate payload: andar ke score hisse asal mein hate hue hain
+    scoreBasis: candidateScoreBasis(scorecard.scoreBasis),
+    scoreReason: scorecard.scoreReason || null,
+    truthIssues,
+    // Grades/sub-scores candidate payload mein NAHI (RERATE 24 Dec:
+    // grades object 85/85 scored users par tha). Ek final score +
+    // scoreReason + truthIssues hi candidate ko jayega; grades ke asal
+    // number sirf adminDebug opt-in mein. sectionAudit mein
+    // status/label/wajah bachegi, .score10 number nahi.
+    sectionAudit: candidateStripSubScores(scorecard.sectionAudit || {}),
     checks: scorecard.checks,
     issues: scorecard.issues,
     timelineMismatches: crossAnalysis.timelineMismatches,
@@ -326,9 +386,29 @@ export function analyzeLinkedInProfile(rawProfile, resumeContext = {}, activityS
     missingSkills: crossAnalysis.missingSkills,
     missingSections: crossAnalysis.missingSections || [],
     visualAudit: crossAnalysis.visualAudit || { hasPicture: false, hasBanner: false, issues: [] },
-    activitySignals: activitySignals || null,
+    activitySignals: activitySignals ? candidateStripSubScores(activitySignals) : null,
     thoughtLeadership: null,
-    recruiterSeo,
+    recruiterSeo: candidateRecruiterSeoGuidance(recruiterSeo),
+    // Admin/debug hisse sirf opt-in par, alag field mein — candidate
+    // route ye kabhi set nahi karta, isliye candidate ko nahi jata.
+    // Strip hue sub-score (grades/sectionAudit/activitySignals ke
+    // asal number) bhi sirf yahin milte hain.
+    ...(options?.includeAdminDebug
+      ? { adminDebug: { scoreBasis: scorecard.scoreBasis || null, recruiterSeo,
+          grades: scorecard.grades || null,
+          sectionAudit: scorecard.sectionAudit || null,
+          activitySignals: activitySignals || null } }
+      : {}),
+    sectionsChecklist: buildSectionsChecklist(profile, resumeContext),
+    datesCheck,
+    keywordMap: buildKeywordMap(profile, resumeContext),
+    recruiterFilterChecklist: recruiterFilterChecklist(profile, resumeContext),
+    pasteGuide: pasteGuide(),
+    openToWorkTitles: otw.titles, openToWorkTitlesSource: otw.source, openToWorkNote: otw.note,
+    jdTitles: otw.jdTitles, targetHeldTitles: otw.targetHeldTitles,
+    jdTitleCounts: otw.jdTitleCounts, jdTitlesSample: otw.jdTitlesSample,
+    jdBucketKey: otw.jdBucketKey, jdTargetRole: otw.jdTargetRole,
+    alreadyGoodGate: alreadyGoodGate(profile, resumeContext, targetRole, truthIssues),
     optimizedHeadlines: null,
     optimizations: null,
     summary: {
@@ -364,28 +444,13 @@ export async function evaluateLinkedIn({
   const rawData = linkedinData || profile || null
   let normalized = normalizeLinkedInProfile(rawData)
 
-  // If scraped/provided profile is missing, poisoned, or invalid, infer from resume context
-  const hasResume = Boolean(
-    resumeContext?.canonicalResume ||
-    resumeContext?.resumeJson ||
-    resumeContext?.resumeAgent?.canonicalResume ||
-    resumeContext?.targetRole ||
-    resumeContext?.extractedFacts ||
-    resumeContext?.candidateSnapshot
-  )
-
-  const isPoisonedOrEmpty =
-    !normalized.isValid ||
-    (normalized.fullName === 'Not Specified' && (!normalized.experiences || normalized.experiences.length === 0))
-
-  if (isPoisonedOrEmpty) {
-    if (hasResume) {
-      normalized = resolveEffectiveProfile(rawData, resumeContext)
-    }
-    if (!normalized.isValid) {
-      return makeNoDataResult()
-    }
+  // GUARD (agent ke andar): missing/invalid/inferred profile = honest not-assessed.
+  // Resume se profile invent karke score kabhi nahi, fake/sample/previous data kabhi nahi.
+  if (isInferredProfile(rawData) || normalized.inferredFromResume) {
+    return makeNoDataResult('inferred_profile_rejected')
   }
+  if (!normalized.isValid) return makeNoDataResult('not_provided')
+  if (!profileEvidence(normalized).sufficient) return makeNoDataResult('insufficient_profile_evidence')
 
   // Extract candidate ground truth for signals & thought leadership
   const rawTargetRole =
@@ -423,7 +488,8 @@ export async function evaluateLinkedIn({
   }
   let baseResult
   try {
-    baseResult = analyzeLinkedInProfile(normalized, resumeContext, activitySignals)
+    baseResult = analyzeLinkedInProfile(normalized, resumeContext, activitySignals,
+      { includeAdminDebug: options?.includeAdminDebug === true })
   } catch (baseErr) {
     console.warn('[LinkedInAgent] analyzeLinkedInProfile encountered error, generating fallback base:', baseErr.message)
     baseResult = makeNoDataResult()
@@ -452,16 +518,20 @@ export async function evaluateLinkedIn({
       baseResult.discrepancies || [],
       signals,
       {
-        excludeProvider: excludeProvider || resumeContext?.excludeProvider,
-        preferredProvider: preferredProvider || resumeContext?.preferredProvider,
         answers: effectiveAnswers,
+        // Test seam: stand-in/mock generateFn (0 paid calls).
+        // Production undefined = llmGateway OpenRouter-only.
+        generateFn: typeof options?.generateFn === 'function' ? options.generateFn : undefined,
+        truthIssues: baseResult.truthIssues || [],
       }
     ).catch((synthErr) => {
       console.warn('[LinkedInAgent] Generative synthesis encountered error, falling back to deterministic:', synthErr.message)
       return buildDeterministicOptimizations(
         normalized,
         resumeContext,
-        baseResult.missingSkills || []
+        baseResult.missingSkills || [],
+        baseResult.discrepancies || [],
+        baseResult.truthIssues || []
       )
     })
 
@@ -471,8 +541,6 @@ export async function evaluateLinkedIn({
       resumeContext,
       options: {
         runLlm: true,
-        preferredProvider: preferredProvider || resumeContext?.preferredProvider,
-        excludeProvider: excludeProvider || resumeContext?.excludeProvider,
         answers: effectiveAnswers,
         ...options,
       },
@@ -493,7 +561,9 @@ export async function evaluateLinkedIn({
     optimizations = buildDeterministicOptimizations(
       normalized,
       resumeContext,
-      baseResult.missingSkills || []
+      baseResult.missingSkills || [],
+      baseResult.discrepancies || [],
+      baseResult.truthIssues || []
     )
     thoughtLeadership = buildDeterministicThoughtLeadership(
       targetRole,
@@ -508,9 +578,16 @@ export async function evaluateLinkedIn({
     about: normalized.about || '',
     experiences: normalized.experiences || [],
     targetRole,
+    skills: normalized.skills || [], skillsCount: normalized.skillsCount,
+    resumeSkills: resumeContext?.canonicalResume?.skills || resumeContext?.canonicalResume?.technical_skills || null,
+    featured: normalized.featured || [], featuredCount: normalized.featuredCount, featuredKnown: normalized.featuredKnown !== false,
+    recommendationsCount: normalized.recommendationsCount, recommendations: normalized.recommendations || null,
+    connectionsCount: normalized.connectionsCount,
+    profileUrl: normalized.url || '',
   })
 
-  const headlines = optimizations?.headlines || []
+  // Har rewritten headline mein "Open to Work" — exit point par enforce.
+  const headlines = ensureOpenToWorkInHeadlines(optimizations?.headlines || [])
 
   const networkingRecommendation =
     activitySignals?.networkingRecommendation ||
@@ -519,19 +596,48 @@ export async function evaluateLinkedIn({
 
   const visualPrompts = optimizations?.visualPrompts || null
 
+  const candidateSeo = candidateRecruiterSeoGuidance(recruiterSeo)
+  // thoughtLeadership/activitySignals ke sub-score candidate copy se
+  // strip; asal values adminDebug opt-in mein (baseResult se aaya
+  // adminDebug sirf opt-in par hota hai, candidate ko kabhi nahi).
+  const candidateThoughtLeadership = thoughtLeadership
+    ? candidateStripSubScores(thoughtLeadership) : thoughtLeadership
+  const candidateActivitySignals = activitySignals
+    ? candidateStripSubScores(activitySignals) : activitySignals
   return {
     ...baseResult,
+    ...(baseResult.adminDebug
+      ? { adminDebug: { ...baseResult.adminDebug,
+          thoughtLeadership: thoughtLeadership || null,
+          activitySignals: activitySignals || null } }
+      : {}),
     inferredFromResume: Boolean(normalized.inferredFromResume),
-    activitySignals,
+    activitySignals: candidateActivitySignals,
     networkingRecommendation,
-    thoughtLeadership,
-    recruiterSeo,
+    thoughtLeadership: candidateThoughtLeadership,
+    recruiterSeo: candidateSeo,
     visualPrompts,
     optimizedHeadlines: headlines,
+    keywordMap: optimizations?.keywordMap || buildKeywordMap(normalized, resumeContext),
+    recruiterFilterChecklist: optimizations?.recruiterFilterChecklist || recruiterFilterChecklist(normalized, resumeContext),
+    pasteGuide: optimizations?.pasteGuide || pasteGuide(),
+    openToWorkTitles: optimizations?.openToWorkTitles || jdTitlesWithSource(resumeContext, targetRole).titles,
+    openToWorkTitlesSource: optimizations?.openToWorkTitlesSource || jdTitlesWithSource(resumeContext, targetRole).source,
+    openToWorkNote: optimizations?.openToWorkNote || jdTitlesWithSource(resumeContext, targetRole).note,
+    jdTitles: optimizations?.jdTitles ?? jdTitlesWithSource(resumeContext, targetRole).jdTitles,
+    targetHeldTitles: optimizations?.targetHeldTitles ?? jdTitlesWithSource(resumeContext, targetRole).targetHeldTitles,
+    jdTitleCounts: optimizations?.jdTitleCounts ?? jdTitlesWithSource(resumeContext, targetRole).jdTitleCounts,
+    jdTitlesSample: optimizations?.jdTitlesSample ?? jdTitlesWithSource(resumeContext, targetRole).jdTitlesSample,
+    jdBucketKey: optimizations?.jdBucketKey ?? jdTitlesWithSource(resumeContext, targetRole).jdBucketKey,
+    jdTargetRole: optimizations?.jdTargetRole ?? jdTitlesWithSource(resumeContext, targetRole).jdTargetRole,
+    alreadyGoodGate: optimizations?.alreadyGoodGate || alreadyGoodGate(normalized, resumeContext, targetRole, baseResult.truthIssues || []),
+    sectionsChecklist: optimizations?.sectionsChecklist || buildSectionsChecklist(normalized, resumeContext),
+    datesCheck: optimizations?.datesCheck || checkDateConsistency(normalized, resumeContext),
+    validationFlags: optimizations?.validationFlags || [],
     optimizations: {
       ...(optimizations || {}),
-      thoughtLeadership,
-      recruiterSeo,
+      thoughtLeadership: candidateThoughtLeadership,
+      recruiterSeo: candidateSeo,
       headlines,
       networkingRecommendation,
       visualPrompts,

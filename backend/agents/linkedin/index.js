@@ -26,6 +26,13 @@ export { analyzeCrossAgentDiscrepancies } from './linkedinCrossAnalyzer.js'
 export { computeLinkedInScorecard } from './linkedinScorecard.js'
 
 export {
+  buildSectionsChecklist,
+  checkDateConsistency,
+  featuredMediaSummary,
+  itemHasMedia,
+} from './linkedinSections.js'
+
+export {
   LINKEDIN_SYSTEM_PROMPT,
   LINKEDIN_SYNTHESIS_SYSTEM_PROMPT,
   buildLinkedInUserPrompt,
@@ -44,6 +51,8 @@ export {
   evaluateLinkedIn,
   analyzeLinkedInProfile,
   calculateRecruiterSeoScore,
+  candidateRecruiterSeoGuidance,
+  candidateScoreBasis,
   LINKEDIN_AGENT_VERSION,
 } from './linkedinAgent.js'
 

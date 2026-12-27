@@ -81,8 +81,8 @@ export function extractLinkedInSignals(rawOrNormalizedProfile = {}, resumeContex
   // ── 2. About Section Depth Signals ────────────────────────────────────────
   const aboutLength = about.length
   const isAboutMissing = aboutLength === 0
-  const isAboutThin = !isAboutMissing && aboutLength < 200
-  const isAboutOptimal = aboutLength >= 800 && aboutLength <= 2600
+  const isAboutThin = !isAboutMissing && aboutLength < 600
+  const isAboutOptimal = aboutLength >= 1400 && aboutLength <= 1800
   const hasAboutMetrics = /\d/.test(about)
   const aboutParagraphs = about ? about.split(/\n\s*\n/).filter((p) => p.trim().length > 0).length : 0
 
@@ -135,6 +135,7 @@ export function extractLinkedInSignals(rawOrNormalizedProfile = {}, resumeContex
       connectionBracket,
       recommendationsCount: recommendations,
       hasRecommendations: recommendations !== null && recommendations > 0,
+      recommendationsKnown: recommendations !== null && recommendations !== undefined,
       profileUrl: profile.url,
       hasCustomUrl,
     },
@@ -142,16 +143,31 @@ export function extractLinkedInSignals(rawOrNormalizedProfile = {}, resumeContex
       count: featured.length,
       hasFeatured: featured.length > 0,
       items: featured,
+      profileUrl: profile.url || '',
     },
     completeness: {
-      experienceCount: experiences.length,
+      experienceCount: typeof profile.experienceCount === 'number' ? profile.experienceCount : experiences.length,
       expWithDescription,
       hasExperiences: experiences.length > 0,
       educationCount: education.length,
       hasEducation: education.length > 0,
-      skillsCount: skills.length,
+      // Duplicate claimed skills ek hi gine jayenge
+      skillsCount: (typeof profile.skillsCount === 'number' && profile.skillsCount > skills.length)
+        ? profile.skillsCount
+        : new Set(skills.map((x) => String(typeof x === 'string' ? x : x?.name || '').toLowerCase().trim()).filter(Boolean)).size,
       skills,
-      featuredCount: featured.length,
+      featuredCount: typeof profile.featuredCount === 'number' ? profile.featuredCount : featured.length,
+      projectsCount: typeof profile.projectsCount === 'number' ? profile.projectsCount
+        : (Array.isArray(profile.projects) ? profile.projects.length : 0),
+      certificationsCount: typeof profile.certificationsCount === 'number' ? profile.certificationsCount
+        : (Array.isArray(profile.certifications) ? profile.certifications.length : 0),
+      hasContactEmail: profile.contactKnown === false ? null : Boolean(profile.contactEmail),
+      hasBanner: profile.bannerKnown === false ? null
+        : Boolean(profile.hasBanner && profile.bannerUrl),
+      featuredKnown: profile.featuredKnown !== false,
+      projectsKnown: profile.projectsKnown !== false,
+      certificationsKnown: profile.certificationsKnown !== false,
+      hasPicture: Boolean(profile.hasPicture && profile.pictureUrl),
     },
     raw: {
       experiences,

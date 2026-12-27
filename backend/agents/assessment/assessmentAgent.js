@@ -10,6 +10,8 @@
  *  - Persona & Agent Directives (preserved for Maya, Liam, Atlas Coach)
  */
 
+import { answerText } from '../../utils/assessmentFormatting.js'
+
 export function cleanTargetRoleTitle(prefix, baseRole) {
   if (!baseRole && !prefix) return 'Professional'
   if (!baseRole) return String(prefix).trim()
@@ -586,6 +588,12 @@ export function synthesizeRootCauseAndActions({
   seniorityTier = 'Mid-Level',
 } = {}) {
   const ans = { ...answers }
+  // Questionnaire audit 27 Dec: biggestChallenge aksar sirf 'Other'
+  // hota hai (frontend selected sync karta tha, note nahi) — asal
+  // jawab frustration.note hai. Evidence mein wahi jaye.
+  const statedChallenge = answerText(ans.frustration)
+    || (ans.biggestChallenge && ans.biggestChallenge !== 'Other' ? answerText(ans.biggestChallenge) : '')
+  if (statedChallenge) ans.biggestChallenge = statedChallenge
   const areas = scores?.areas || {}
 
   // Find strongest area by percentage
@@ -714,7 +722,7 @@ export function synthesizeRootCauseAndActions({
       whyItMatters: isVerifiedFinalRound
         ? `Reaching final rounds for ${candidateRole} confirms verified technical capabilities. Converting at the final decision gate requires aligning on leadership presence, cultural fit, and strategic project vision.`
         : `With limited final-round sample size, your primary bottleneck is expanding technical conversion volume and securing multiple parallel final rounds for ${candidateRole}.`,
-      evidence: ans.biggestChallenge || ans.frustration || (isVerifiedFinalRound
+      evidence: ans.biggestChallenge || answerText(ans.frustration) || (isVerifiedFinalRound
         ? `Candidate completed ${rawFinals90} final interview rounds but has not yet converted to a formal written offer.`
         : `Candidate has limited final-round volume (${rawFinals90} recorded); pipeline expansion is required before assessing closing friction.`),
     }

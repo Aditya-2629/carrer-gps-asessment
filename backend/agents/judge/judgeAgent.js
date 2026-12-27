@@ -14,6 +14,7 @@
 
 import { defineAgent, runAgentLifecycle, generateStructured, registerPrompt } from '../core/index.js'
 import { generateContentWithFallback } from '../../utils/geminiClient.js'
+import { PRECISION } from '../../ai/promptPrecision.js'
 
 export const JUDGE_AGENT = defineAgent({
   id: 'judge',
@@ -59,7 +60,7 @@ JSON shape:
   },
   "flags": ["..."],
   "summary": "one honest sentence"
-}`
+}` + PRECISION.critic
 
 registerPrompt('judge-quality', 'judge-quality-v2', JUDGE_SYSTEM_PROMPT)
 

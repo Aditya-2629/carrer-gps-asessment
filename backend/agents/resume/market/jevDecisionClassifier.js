@@ -15,6 +15,7 @@ import SkillDecisionCache from '../../../models/SkillDecisionCache.js'
 import { isConcreteTechSkill } from './dynamicSkillExtractor.js'
 import { normalizeCanonicalSkill } from './llmJdSkillAnalyzer.js'
 import { isValidMarketSkillToken } from './marketSkillDemandRegistry.js'
+import { PRECISION } from '../../../ai/promptPrecision.js'
 
 const JEV_GENERIC_SOFT_PHRASES = new Set([
   'best practices', 'team collaboration', 'concept communication',
@@ -271,7 +272,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
               preferredProvider: 'openrouter',
               model: 'openai/gpt-oss-20b',
               messages: [
-                { role: 'system', content: 'You are a strict discriminative decision classifier.' },
+                { role: 'system', content: 'You are a strict discriminative decision classifier.' + PRECISION.classifier },
                 { role: 'user', content: decisionPrompt },
               ],
               responseFormat: { type: 'json_object' },
@@ -285,7 +286,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
               preferredProvider: 'openrouter',
               model: 'google/gemini-2.5-flash-lite',
               messages: [
-                { role: 'system', content: 'You are a strict discriminative decision classifier.' },
+                { role: 'system', content: 'You are a strict discriminative decision classifier.' + PRECISION.classifier },
                 { role: 'user', content: decisionPrompt },
               ],
               responseFormat: { type: 'json_object' },

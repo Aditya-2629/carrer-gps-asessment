@@ -1,14 +1,15 @@
 /**
- * LinkedIn Scorecard Engine — 100-Point Recruiter Rubric
+ * LinkedIn Scorecard Engine — ek final score (Aditya design)
  *
- * Evaluates LinkedIn profile across 4 weighted categories:
- * 1. Branding & Story (30%)
- * 2. Search Visibility & SEO (25%)
- * 3. Profile Completeness (20%)
- * 4. Resume-LinkedIn Alignment & Consistency (25%)
- *
- * Contract shape is 100% backward-compatible with ResumeScoreCard & LinkedInDeepDiagnosis.
+ * Candidate ko EK hi final LinkedIn score + ek line wajah (scoreReason)
+ * dikhta hai. Andar search-visibility (60%, chamak ka poora credit) aur
+ * proof/trust (40%, generic/template yahan) bante hain — hisse sirf
+ * scoreBasis (admin/debug) mein hain. Cap sirf jhooth/mismatch par hai.
+ * Category rubric (branding/visibility/completeness/alignment) issues
+ * aur grades ke liye barkarar hai.
  */
+
+import { featuredMediaSummary, isGenericAboutText, outcomeMetricCount } from './linkedinSections.js'
 
 const GRADE_BANDS = [
   { min: 85, grade: 'A', label: 'Excellent' },
@@ -85,6 +86,17 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
       'The About section helps recruiters find you on LinkedIn. Leaving it empty hurts your search ranking.',
       'Write 3 short paragraphs: Your background, your biggest wins with numbers, and how to reach you.'
     )
+  } else if (about.isThin && outcomeMetricCount(about.text) >= 2 && about.length >= 180) {
+    // Concise lekin proof-dense: length ki chhoti penalty hi kaafi hai
+    branding -= 5
+    penalties.branding += 5
+    addIssue(
+      'low',
+      'branding',
+      'Your About section is concise',
+      `~${about.length} characters with quantified proof. Ek project story aur jodne se aur gehra hoga.`,
+      'Proof barkarar rakho; chaaho to ek project story aur jodo.'
+    )
   } else if (about.isThin) {
     branding -= 15
     penalties.branding += 15
@@ -94,6 +106,16 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
       'Your About section is too short',
       `Only ~${about.length} characters. Recruiters want to read about your real projects.`,
       'Write a few short paragraphs showing 2-3 projects and the tools you used.'
+    )
+  } else if (isGenericAboutText(about.text)) {
+    branding -= 15
+    penalties.branding += 15
+    addIssue(
+      'medium',
+      'branding',
+      'Your About section is generic',
+      'The About section has too much buzzword/filler and too little specific proof — longer does not mean real.',
+      'Write a specific project, tool and quantified result; remove generic claims.'
     )
   } else if (!about.hasMetrics) {
     branding -= 10
@@ -131,7 +153,7 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     )
   }
 
-  if (!visibility.hasRecommendations) {
+  if (visibility.recommendationsKnown !== false && visibility.recommendationsCount === 0) {
     visScore -= 15
     penalties.visibility += 15
     addIssue(
@@ -203,33 +225,40 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     )
   }
 
-  if (completeness.skillsCount < 5) {
+  if (completeness.skillsCount < 10) {
     compScore -= 20
     penalties.completeness += 20
     addIssue(
       'medium',
       'completeness',
-      'You have fewer than 5 skills listed',
+      'You have fewer than 10 proven skills listed',
       `Only ${completeness.skillsCount} skills listed. Recruiters search for candidates by matching skills.`,
-      'Add at least 10-15 tools and skills for your target job.'
+      'Add proven tools/skills (20-25 total). Learn JD keywords first, then list them.'
     )
-  } else if (completeness.skillsCount < 10) {
-    compScore -= 10
-    penalties.completeness += 10
+  } else if (completeness.skillsCount < 20) {
+    compScore -= 5
+    penalties.completeness += 5
     addIssue(
       'low',
       'completeness',
-      'You have fewer than 10 skills listed',
-      `${completeness.skillsCount} skills listed. Strong profiles usually list 15-20 relevant skills.`,
-      'Add 5-10 more tools and skills you use.'
+      'You have fewer than 20 proven skills listed',
+      `${completeness.skillsCount} skills listed. Strong profiles list 20-25 proven relevant skills.`,
+      'Add proven skills you actually use, up to 20-25 total.'
     )
   }
 
   // ── 4. Resume-LinkedIn Alignment & Consistency (25%) ─────────────────────
   let consistency = 100
   if (crossAnalysis?.hasResumeContext) {
+    const penalizedTypes = new Set()
+    // Already penalized above: headline defects, zero recommendations, low skills.
+    if (headline.isMissing || headline.isTooShort || headline.isTooLong || (targetRole && !headline.targetRoleMatches)) penalizedTypes.add('headline_wasted_opener')
+    if (visibility.recommendationsCount === 0) penalizedTypes.add('zero_recommendations')
+    if (completeness.skillsCount < 20) penalizedTypes.add('skill_gap')
     for (const disc of crossAnalysis.discrepancies || []) {
       const type = disc.type
+      if (penalizedTypes.has(type)) continue
+      penalizedTypes.add(type)
       const severity = disc.severity || (['title_drift', 'timeline_drift', 'education_mismatch', 'company_typo_unlinked_logo'].includes(type) ? 'high' : 'medium')
       
       if (type === 'company_typo_unlinked_logo') {
@@ -240,7 +269,7 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
         consistency -= 20
         penalties.consistency += 20
         addIssue(severity, 'consistency', disc.title, disc.diagnosis, disc.recommendation)
-      } else if (type === 'timeline_drift') {
+      } else if (type === 'timeline_drift' || type === 'date_mismatch') {
         consistency -= 20
         penalties.consistency += 20
         addIssue(severity, 'consistency', disc.title, disc.diagnosis, disc.recommendation)
@@ -261,7 +290,9 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
         penalties.branding += 15
         addIssue(severity, 'branding', disc.title, disc.diagnosis, disc.recommendation)
       } else if (type === 'zero_recommendations') {
-        if (visibility.hasRecommendations) {
+        // Sirf tab jab sach mein 0 known hon; visibility penalty upar already
+        // lag chuka ho to dedupe set ise rok dega (ek defect, ek penalty).
+        if (visibility.recommendationsKnown !== false && visibility.recommendationsCount === 0) {
           visScore -= 15
           penalties.visibility += 15
           addIssue(severity, 'visibility', disc.title, disc.diagnosis, disc.recommendation)
@@ -299,7 +330,8 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
   const hasActivitySignals = Boolean(
     effectiveActivity &&
     typeof effectiveActivity === 'object' &&
-    effectiveActivity.available !== false &&
+    effectiveActivity.postsDataAvailable === true &&
+    effectiveActivity.status !== 'not_assessed' &&
     effectiveActivity.status !== 'unscraped'
   )
 
@@ -380,12 +412,12 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
   }
 
   const scores = {
-    branding: clamp(branding, 5, 100),
-    visibility: clamp(visScore, 5, 100),
-    completeness: clamp(compScore, 5, 100),
-    alignment: clamp(consistency, 5, 100),
-    consistency: clamp(consistency, 5, 100),
-    ...(hasActivitySignals ? { activity: clamp(activityScore, 5, 100) } : {}),
+    branding: clamp(branding, 0, 100),
+    visibility: clamp(visScore, 0, 100),
+    completeness: clamp(compScore, 0, 100),
+    alignment: clamp(consistency, 0, 100),
+    consistency: clamp(consistency, 0, 100),
+    ...(hasActivitySignals ? { activity: clamp(activityScore, 0, 100) } : {}),
   }
 
   const CATEGORY_META = hasActivitySignals
@@ -406,13 +438,15 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
   let overall = 0
   for (const m of CATEGORY_META) overall += scores[m.key] * m.weight
 
-  // Cap gracefully: worst category + 50 (floor at 75 if branding and completeness are strong >= 85)
+  // Cap: worst category + 50. Koi floor nahi — floor score ko upar
+  // dhakel kar defect chhupa deta tha (cap-floor contradiction).
   const worst = Math.min(...CATEGORY_META.map((m) => scores[m.key]))
-  const minFloor = (scores.branding >= 85 && scores.completeness >= 80) ? 75 : 60
-  overall = Math.min(overall, Math.max(worst + 50, minFloor))
+  overall = Math.min(overall, worst + 50)
 
-  const score = round(clamp(overall, 5, 100))
-  const { grade, label } = gradeFor(score)
+  const categoryScore = round(clamp(overall, 0, 100))
+  // Final score/grade sectionAudit ke baad banta hai (neeche) — category
+  // score akela weak profile ko B dikha deta tha jab SEO SEARCH_INVISIBLE
+  // aur headline/about/featured/skills fail the.
 
   const grades = {}
   for (const m of CATEGORY_META) {
@@ -466,8 +500,8 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     {
       id: 'li_recommendations',
       label: 'Peer Recommendations',
-      status: visibility.hasRecommendations ? 'pass' : 'fail',
-      detail: visibility.recommendationsCount !== null ? `${visibility.recommendationsCount} recommendation(s)` : 'None found',
+      status: visibility.recommendationsKnown === false ? 'warn' : visibility.hasRecommendations ? 'pass' : 'fail',
+      detail: visibility.recommendationsCount !== null && visibility.recommendationsCount !== undefined ? `${visibility.recommendationsCount} recommendation(s)` : 'Recommendations data unavailable — not assessed',
       category: 'visibility',
     },
     {
@@ -487,7 +521,7 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     {
       id: 'li_skills',
       label: 'Skills Bank Coverage',
-      status: completeness.skillsCount >= 10 ? 'pass' : completeness.skillsCount >= 5 ? 'warn' : 'fail',
+      status: completeness.skillsCount >= 20 ? 'pass' : completeness.skillsCount >= 10 ? 'warn' : 'fail',
       detail: `${completeness.skillsCount} skills listed on LinkedIn`,
       category: 'completeness',
     },
@@ -501,7 +535,7 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     {
       id: 'li_timeline_align',
       label: 'Employment Timeline Consistency',
-      status: (crossAnalysis?.discrepancies || []).some((d) => d.type === 'timeline_drift') ? 'fail' : 'pass',
+      status: (crossAnalysis?.discrepancies || []).some((d) => d.type === 'timeline_drift' || d.type === 'date_mismatch') ? 'fail' : 'pass',
       detail: crossAnalysis?.hasResumeContext ? 'Dates cross-checked against background check criteria' : 'Resume context unavailable',
       category: 'consistency',
     },
@@ -545,18 +579,18 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     headlineScore10 = 1
     headlineStatus = 'fail'
     headlineHurting = 'Your headline only states a generic title, student status, or lacks your target role and proof metrics, causing recruiter search filters to miss you.'
-  } else if (hlLength > 120 || (isBuzzwordHeavy && !hlHasMetrics)) {
+  } else if (hlLength > 220 || (isBuzzwordHeavy && !hlHasMetrics)) {
     headlineScore10 = 6
     headlineStatus = 'warn'
-    headlineHurting = `Headline exceeds 120 characters (${hlLength} chars) or relies on generic buzzwords without a proof hook, causing mobile search card truncation.`
-  } else if (hlWordCount >= 10 && hlWordCount <= 22 && hlHasMetrics && (headline.targetRoleMatches || headline.hasProfessionalRoleTitle)) {
+    headlineHurting = `Headline exceeds LinkedIn's 220-character limit (${hlLength} chars) or relies on generic buzzwords. Ek rule: max 220, pehle 120 chars mein target title + proven skills.`
+  } else if (hlLength >= 35 && hlLength <= 220 && /[|•·/]/.test(hlText) && (headline.targetRoleMatches || headline.hasProfessionalRoleTitle)) {
     headlineScore10 = 10
     headlineStatus = 'pass'
     headlineHurting = null
   } else {
     headlineScore10 = 7
     headlineStatus = 'warn'
-    headlineHurting = 'Headline lacks a 15–20 word structure with a clear curiosity-driven or metric-backed proof hook and 3 core role keywords.'
+    headlineHurting = 'Keep the target title + proven skills within the first 120 characters of the headline (max 220). Add a metric only when you have proof.'
   }
 
   // About Section /10
@@ -583,40 +617,92 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     aboutHurting = emojiCount > 2
       ? `About section contains excessive emoji usage (${emojiCount} emojis), which reads as informal or amateur to corporate and executive recruiters.`
       : 'About section lacks quantified outcomes, scale metrics, or measurable proof of impact.'
+  } else if (abLength >= 300 && (() => {
+    const w = abText.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean)
+    return w.length >= 60 && new Set(w).size / w.length < 0.35
+  })()) {
+    aboutScore10 = 4
+    aboutStatus = 'fail'
+    aboutHurting = 'The About section repeats keywords too much — it has length but no proof or story. Write real results and work; do not repeat keywords.'
+  } else if (isGenericAboutText(abText)) {
+    aboutScore10 = 5
+    aboutStatus = 'fail'
+    aboutHurting = 'The About section is generic filler — too many buzzwords, too little specific proof. One metric claim does not make a generic About real; write project/tool/result.'
+  } else if (abLength >= 180 && outcomeMetricCount(abText) >= 2 && abLength < 600) {
+    // Concise proof-dense About sirf length par nahi girega
+    aboutScore10 = 9
+    aboutStatus = 'pass'
+    aboutHurting = 'The About section is concise and proof-dense. Add one project story to deepen it if you like.'
   } else if (abParagraphCount <= 1 || !hasLineBreaks) {
     aboutScore10 = 6
     aboutStatus = 'warn'
     aboutHurting = 'About section is formatted as an unbroken dense wall of text lacking skimmable paragraph breaks.'
-  } else if (abLength >= 600 && abHasMetrics && emojiCount <= 2 && hasCta) {
+  } else if (abLength >= 300 && (() => {
+    const w = abText.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean)
+    return w.length >= 60 && new Set(w).size / w.length < 0.35
+  })()) {
+    aboutScore10 = 4
+    aboutStatus = 'fail'
+    aboutHurting = 'The About section repeats keywords too much — it has length but no proof or story. Write real results and work; do not repeat keywords.'
+  } else if (abLength >= 1400 && abLength <= 1800 && abHasMetrics && emojiCount <= 2) {
     aboutScore10 = 10
     aboutStatus = 'pass'
     aboutHurting = null
   } else {
     aboutScore10 = 8
     aboutStatus = 'pass'
-    aboutHurting = 'About section is structured well but could feature a more compelling first-line credibility hook and peer invitation to connect.'
+    aboutHurting = 'Keep the About section proof-first: 1400-1800 characters target, 2600 hard cap. Strongest proven result in the first line.'
   }
 
-  // Featured Section /10
-  const featuredCount = Number(
-    signals?.featured?.count ??
-    signals?.completeness?.featuredCount ??
-    completeness?.featuredCount ??
-    (signals?.featured?.items?.length || 0)
-  )
+  // Featured Section /10 — item mein asal file/link/media hai ya sirf
+  // title, ye bhi count hota hai. Title-only featured proof nahi hai.
+  const featuredItems = signals?.featured?.items || []
+  const featuredMedia = featuredMediaSummary({
+    url: signals?.featured?.profileUrl || visibility.profileUrl || '',
+    featured: featuredItems,
+    featuredCount: Number(
+      signals?.featured?.count ??
+      signals?.completeness?.featuredCount ??
+      completeness?.featuredCount ??
+      featuredItems.length
+    ),
+  })
+  const featuredCount = featuredMedia.count
 
   let featuredScore10 = 0
   let featuredStatus = 'fail'
   let featuredHurting = null
 
-  if (featuredCount === 0) {
+  if (completeness.featuredKnown === false && featuredCount === 0) {
+    // Unknown != known empty (RERATE2 rule, section audit mein bhi):
+    // scrape mein featured field hi nahi aaya to 0/10 fail ginna
+    // excellent profile ko bina saboot gira deta tha. Not assessed,
+    // sectionScore se bahar (activity ki tarah null).
+    featuredScore10 = null
+    featuredStatus = 'not_assessed'
+    featuredHurting = 'Featured data did not come through in the scrape — it was not assessed, and not treated as empty.'
+  } else if (featuredCount === 0) {
     featuredScore10 = 0
     featuredStatus = 'fail'
     featuredHurting = 'Your Featured section is empty. Recruiters cannot see visual social proof, project case studies, or architectural demos of your work.'
-  } else if (featuredCount === 1) {
+  } else if (!featuredMedia.mediaAssessed) {
     featuredScore10 = 6
     featuredStatus = 'warn'
-    featuredHurting = 'Featured section has only 1 item or lacks rich visual thumbnails, project case studies, or live interactive demonstrations.'
+    featuredHurting = `Featured mein ${featuredCount} item(s) hain, lekin file/link/media ka data available nahi — media hai ya sirf title, assess nahi kiya gaya.`
+  } else if (featuredMedia.withMedia === 0 && featuredMedia.titleOnly > 0) {
+    // Title-only item: media scrape mein aaya hi nahi ho sakta — ye
+    // proof-absent ka saboot nahi hai. Warn + partial credit, fail nahi.
+    featuredScore10 = featuredCount >= 2 ? 6 : 5
+    featuredStatus = 'warn'
+    featuredHurting = 'Featured item(s) exist but no file/link/media data came through. Pin a real case study, live demo or document link so the proof shows.'
+  } else if (featuredMedia.withMedia === 0) {
+    featuredScore10 = featuredCount >= 2 ? 4 : 3
+    featuredStatus = 'fail'
+    featuredHurting = 'Featured item(s) only have a profile/homepage link, no real file/link/media. Pin a case study, live demo or document — a profile link is not proof.'
+  } else if (featuredMedia.withMedia === 1) {
+    featuredScore10 = 8
+    featuredStatus = 'warn'
+    featuredHurting = 'Only 1 Featured item has a file/link/media. Pin one more real case study/demo link.'
   } else {
     featuredScore10 = 10
     featuredStatus = 'pass'
@@ -629,14 +715,14 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
   let skillsStatus = 'warn'
   let skillsHurting = null
 
-  if (skillsCount < 15) {
+  if (skillsCount < 10) {
     skillsScore10 = skillsCount < 5 ? 2 : 4
     skillsStatus = 'fail'
-    skillsHurting = `Only ${skillsCount} skills listed. Listing under 15 skills severely throttles your profile in LinkedIn Recruiter search algorithms, which rank candidates by exact skill-slot matches.`
-  } else if (skillsCount < 50) {
-    skillsScore10 = skillsCount < 30 ? 6 : 7
-    skillsStatus = 'warn'
-    skillsHurting = `You have underutilized LinkedIn's 50-skill allotment (${skillsCount}/50 skills). Missing domain keywords reduce your chances of matching boolean filters.`
+    skillsHurting = `Only ${skillsCount} proven skills listed. 20-25 proven skills recruiter search ke liye sahi range hai.`
+  } else if (skillsCount < 20) {
+    skillsScore10 = 8
+    skillsStatus = 'pass'
+    skillsHurting = `${skillsCount} skills listed. Proven skills 20-25 tak le jao; JD missing keywords pehle seekho, phir likho.`
   } else {
     skillsScore10 = 10
     skillsStatus = 'pass'
@@ -658,10 +744,14 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
   let activityStatus = 'warn'
   let activityHurting = null
 
-  if (isDormant || (!hasActivitySignals && isConnUnder500)) {
+  if (!hasActivitySignals) {
+    activityScore10 = null
+    activityStatus = 'not_assessed'
+    activityHurting = 'Posts data is not available — activity was not assessed. No ghost/dormant claim is made without posts data.'
+  } else if (isDormant) {
     activityScore10 = 2
     activityStatus = 'fail'
-    activityHurting = 'Dormant activity feed with 0 recent posts in the last 30 days and under 500 connections limits algorithmic feed distribution and reduces search visibility for recruiters sourcing your target role.'
+    activityHurting = 'No recent posts were found in the scraped posts data — feed visibility is limited.'
   } else if (isConnUnder500) {
     activityScore10 = 4
     activityStatus = 'fail'
@@ -713,10 +803,203 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     },
   }
 
+  // ── Final ek score (Aditya design): search-visibility pehla gate hai,
+  // chamak sahi hai, galti sirf jhooth hai. Andar do hisse bante hain —
+  // searchScore (60%, chamak ka poora credit) aur trustScore (40%,
+  // proof/sach) — lekin candidate ko EK hi final score + ek line wajah
+  // (scoreReason) dikhta hai; hisse sirf scoreBasis (admin/debug) mein
+  // hain. Generic/template hona A par cap nahi lagata, wo trust hisse
+  // mein gina jata hai. Cap sirf jhooth par hai (invented title, date
+  // mismatch, current-job daava, bina-proof inflated skills), taaki
+  // sajaya jhootha profile asal proof wale se aage na jaye, aur
+  // imaandaar sajaya profile ko chamak ka poora fayda mile.
+  const assessedSections = Object.values(sectionAudit)
+    .filter((x) => typeof x.score10 === 'number')
+  const sectionScore = assessedSections.length
+    ? round((assessedSections.reduce((a, x) => a + x.score10, 0) / assessedSections.length) * 10)
+    : null
+  const seoRaw = signals?.recruiterSeo?.seoScore ?? signals?.seoScore ?? null
+  const seoScore = typeof seoRaw === 'number' && Number.isFinite(seoRaw)
+    ? clamp(Math.round(seoRaw * 10) / 10, 0, 100) : null
+  const failedSections = assessedSections.filter((x) => x.status === 'fail').length
+  const searchScore = seoScore !== null ? seoScore
+    : round(clamp(0.5 * scores.visibility + 0.3 * scores.branding +
+        0.2 * (sectionScore ?? categoryScore), 0, 100))
+
+  const coreGaps = []
+  // Featured title-only (media data nahi aaya) core gap nahi hai;
+  // khaali featured ya sirf profile/homepage link core gap hai.
+  if (completeness.featuredKnown !== false && (featuredMedia.count === 0 ||
+      (featuredMedia.withMedia === 0 && featuredMedia.titleOnly === 0))) {
+    coreGaps.push('featured proof nahi')
+  }
+  if (skillsCount < 6) coreGaps.push('skills bank kamzor')
+  if (visibility.recommendationsKnown !== false && visibility.recommendationsCount === 0) coreGaps.push('recommendations 0')
+  if (connCount !== null && connCount < 200) coreGaps.push('connections 200 se kam')
+  if (!completeness.hasEducation && !(completeness.educationCount > 0)) coreGaps.push('education khaali')
+  if (completeness.projectsKnown !== false && completeness.projectsCount === 0) coreGaps.push('projects khaali')
+  if (!completeness.hasExperiences) coreGaps.push('experience khaali')
+  // RERATE2: timeline_drift from role omission is completeness, not a
+  // lie. Only an explicit date_mismatch discrepancy is a date fault.
+  const datesMismatch = (crossAnalysis?.discrepancies || [])
+    .some((d) => d.type === 'date_mismatch')
+  if (datesMismatch) coreGaps.push('dates mismatch')
+  const minorGaps = []
+  if (completeness.certificationsKnown !== false && completeness.certificationsCount === 0) minorGaps.push('certifications khaali')
+  if (completeness.hasContactEmail === false) minorGaps.push('contact email visible nahi')
+  if (completeness.hasBanner === false) minorGaps.push('banner khaali')
+  const qualityGaps = Array.isArray(signals?.qualityGaps) ? signals.qualityGaps : []
+
+  // Trust hisse: proof/sach ki katauti. Generic/template quality gaps,
+  // core proof kami, section fail aur resume-alignment farak yahan hai —
+  // search hisse ko chamak ka poora credit mil chuka hai.
+  const trustDeductions = []
+  let trust = 100
+  const deduct = (points, reason) => {
+    if (points <= 0) return
+    trust -= points
+    trustDeductions.push(`${reason}: -${points}`)
+  }
+  // Quality gaps: pehla gap sabse bhaari, baaki diminishing (11+8+8…)
+  // — har gap par flat 11 template number banata tha.
+  deduct(qualityGaps.length ? Math.min(40, 11 + (qualityGaps.length - 1) * 8) : 0,
+    qualityGaps.length ? `generic/template substance (${qualityGaps.join(', ')})` : '')
+  // Anti-double-count calibration (critic: excellent-thin honest
+  // profile avg 64 C-band): featured/skills/recommendations/
+  // connections/projects ki kami search hisse mein pehle hi kat chuki
+  // hai (SEO points nahi mile) — trust mein wahi kami dobara poori
+  // kaatna imaandaar complete profile ko C mein dhakel deta tha.
+  // Trust ab proof/truth ka hai: completeness gaps par chhoti katauti,
+  // dates/experience (sach se jude) par poori. Skills katauti
+  // shortfall ke hisaab se proportional hai.
+  const CORE_DEDUCT = {
+    'featured proof nahi': 2.5,
+    'skills bank kamzor': Math.min(4, Math.max(0.5, (6 - skillsCount) * 0.7)),
+    'recommendations 0': 1.5,
+    'connections 200 se kam': 1, 'education khaali': 3, 'projects khaali': 2,
+    'experience khaali': 8, 'dates mismatch': 12,
+  }
+  for (const gap of coreGaps) deduct(CORE_DEDUCT[gap] || 4, gap)
+  deduct(minorGaps.length, minorGaps.length ? `chhoti kami (${minorGaps.join(', ')})` : '')
+  deduct(Math.min(8, failedSections * 2),
+    failedSections ? `${failedSections} section(s) fail (headline/about/featured/skills)` : '')
+  // Alignment katauti sirf asal mismatch par hai (title/date/company/
+  // omission), salah wali discrepancies (skill gap, dropped impact,
+  // vendor/client framing, headline opener) par nahi — wo chamak/
+  // guidance hai, trust ka jhooth nahi.
+  const SERIOUS_ALIGN = new Set(['title_drift', 'date_mismatch',
+    'company_typo_unlinked_logo', 'education_mismatch'])
+  const seriousAlign = (crossAnalysis?.discrepancies || [])
+    .filter((d) => SERIOUS_ALIGN.has(d.type)).length
+  deduct(Math.min(10, seriousAlign * 3),
+    seriousAlign ? 'resume-LinkedIn alignment farak' : '')
+  const trustScore = Math.round(clamp(trust, 0, 100) * 10) / 10
+
+  let blended = Math.round((0.6 * searchScore + 0.4 * trustScore) * 10) / 10
+  const capsApplied = []
+  // Jhooth calibration: cap akela kaafi nahi tha — polished liar cap 69
+  // par imaandaar strong profile ke barabar/upar aa jata tha. Ab har
+  // jhooth type severity ke hisaab se points bhi kaat-ta hai, taaki
+  // jhootha profile apne hi imaandaar roop (wahi chamak, jhooth bina)
+  // se hamesha neeche rahe. Cap ceiling hai, floor nahi — heavily
+  // flawed score raw profile ke hisaab se badalta hai, fixed template
+  // number nahi banta.
+  const truthIssues = Array.isArray(signals?.truthIssues) ? signals.truthIssues : []
+  // Jhooth sirf asal truthIssues se. Dates mismatch bina truth issue ke
+  // alignment guidance hai, "jhooth theek karo" nahi (slight 5/30 bug).
+  const lieTypes = [...new Set(truthIssues.map((x) => x?.type).filter(Boolean))]
+  const LIE_PENALTY = { fake_employer: 14, current_job_claim: 12,
+    invented_title: 10, invented_certification: 8, date_mismatch: 8,
+    title_mismatch: 6, inflated_skills: 6 }
+  let liePenalty = 0
+  const seenLie = new Set()
+  for (const issue of truthIssues) {
+    const t = issue?.type
+    if (!t || !(t in LIE_PENALTY)) continue
+    if (seenLie.has(t)) {
+      // Repeat jhooth bhi gin-ta hai (doosra invented title/cert alag
+      // daava hai) — pehle dedupe se do alag gadbad profile ek hi
+      // template number par ruk jate the.
+      liePenalty += t === 'invented_certification' ? 3 : 2
+      continue
+    }
+    seenLie.add(t)
+    const base = LIE_PENALTY[t]
+    liePenalty += issue.severity === 'medium' ? Math.ceil(base / 2) : base
+  }
+  liePenalty = Math.min(40, liePenalty)
+  // Kam raw score par penalty scale hoti hai (double-count nahi), par
+  // hamesha >0 rehti hai — imaandaar equivalent se neeche pakka.
+  const scaledPenalty = liePenalty
+    ? Math.max(3, round(liePenalty * clamp(blended / 75, 0.55, 1))) : 0
+  const severeTypes = truthIssues.filter((x) =>
+    ['fake_employer', 'current_job_claim'].includes(x?.type) ||
+    (x?.type === 'invented_title' && x?.severity !== 'medium'))
+    .map((x) => x.type)
+  const severeCount = new Set(severeTypes).size
+  // RERATE2: heavy liars scored same as honest slight (45.7 vs 45.8).
+  const lieCap = severeCount >= 2 || lieTypes.length >= 3 ? 44
+    : severeCount === 1 || lieTypes.length >= 2 ? 54
+    : lieTypes.length === 1 ? 64 : null
+  if (lieTypes.length) {
+    const before = blended
+    blended = Math.min(lieCap, blended - scaledPenalty)
+    capsApplied.push(`Profile mein jhooth/mismatch hai (${lieTypes.join(', ')}) — sajawat ka fayda tabhi milega jab ye theek hoga. Score ${before} se ${scaledPenalty} points kaat kar ${gradeFor(lieCap).grade} (${gradeFor(lieCap).label}) se upar nahi rakha gaya.`)
+  }
+  // Top-end compression (critic: EXC 94-97 shayad zyada uncha): 90 ke
+  // upar har point 0.6 gin-ta hai — excellent A-band mein rehta hai
+  // par 97 jaisa phula number nahi banta; 85-90 band untouched hai
+  // taaki concise-proof excellent ka A calibration na toote.
+  if (blended > 90) blended = 90 + (blended - 90) * 0.6
+  const score = round(clamp(blended, 0, 100))
+  const { grade, label } = gradeFor(score)
+  // Distinct, specific reason (was 2 texts across 90 users): score +
+  // asal lie types ya top known gaps naam ke saath.
+  // Internal gap keys stay as-is (scoreBasis/admin); candidate-facing
+  // scoreReason renders clean English labels only. A polished profile
+  // is good — only false claims are a fault, never the polish itself.
+  const GAP_LABEL = {
+    'featured proof nahi': 'no featured proof of work',
+    'skills bank kamzor': 'a thin skills bank',
+    'recommendations 0': 'no recommendations',
+    'connections 200 se kam': 'fewer than 200 connections',
+    'education khaali': 'an empty education section',
+    'projects khaali': 'an empty projects section',
+    'experience khaali': 'an empty experience section',
+    'dates mismatch': 'dates that do not match the resume',
+    'certifications khaali': 'no certifications listed',
+    'contact email visible nahi': 'no visible contact email',
+    'banner khaali': 'no banner image',
+  }
+  const topGaps = [...coreGaps, ...minorGaps].slice(0, 2)
+    .map((g) => GAP_LABEL[g] || g)
+  const scoreReason = truthIssues.length
+    ? `Score ${score}: a polished profile is good and helps recruiters find you, but ${truthIssues.length} claim(s) (${lieTypes.join(', ')}) do not match your resume — fix those false or mismatched claims, and keep the polish.`
+    : score >= 85
+      ? `Score ${score}: your profile shows up well in recruiter search and the proof behind it is strong${topGaps.length ? `; only small fixes remain: ${topGaps.join(' and ')}` : ''}.`
+      : searchScore < 60
+        ? `Score ${score}: your profile is hard to find in recruiter search${topGaps.length ? ` — fix ${topGaps.join(' and ')} first` : ' — add your target title to the headline and strengthen the skills bank'}.`
+        : trustScore < 70
+          ? `Score ${score}: your profile will be found, and a polished profile is a good thing — what is missing is specific proof${qualityGaps.length ? ` (${qualityGaps[0]})` : ''}. Add real results and evidence.`
+          : `Score ${score}: your profile looks good${topGaps.length ? `; fixing ${topGaps.join(' and ')} would raise the score further` : '; deeper proof would raise the score further'}.`
+  const scoreBasis = {
+    // Admin/debug only — candidate render mein kabhi use nahi hoga.
+    // Candidate ko ek hi final score + scoreReason + truthIssues dikhta hai.
+    visibility: 'admin_debug', candidateRender: false,
+    searchScore, trustScore, categoryScore, seoScore, sectionScore, failedSections,
+    coreGaps, minorGaps, qualityGaps, trustDeductions, lieTypes,
+    liePenalty: scaledPenalty, lieCap,
+    weights: { search: 0.6, trust: 0.4 },
+    capsApplied,
+    note: 'Andar ke hisse (admin/debug): final score = search-visibility 60% (chamak ka poora credit) + proof/trust 40% (generic/template yahan gina jata hai); cap sirf jhooth/mismatch par hai. Candidate ko ek hi final score + scoreReason dikhta hai.',
+  }
+
   return {
     score,
     grade,
     gradeLabel: label,
+    scoreBasis,
+    scoreReason,
     grades,
     sectionAudit,
     checks,
