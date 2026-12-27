@@ -554,7 +554,7 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
               className="flex flex-col items-center gap-3"
             >
               <div
-                className="w-14 h-14 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105"
+                className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105"
                 style={{
                   background: 'var(--surface-strong)',
                   color: 'var(--primary)',
@@ -576,18 +576,6 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
           )}
         </AnimatePresence>
       </label>
-
-      {/* Live Verification Badges */}
-      <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5 pb-0.5">
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium bg-emerald-50 dark:bg-[#102419] text-[#15803D] dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-500/30 shadow-2xs">
-          <CheckCircle size={13} weight="fill" className="text-[#15803D] dark:text-emerald-400 shrink-0" />
-          <span>We check 90+ things in your resume</span>
-        </span>
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium bg-emerald-50 dark:bg-[#102419] text-[#15803D] dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-500/30 shadow-2xs">
-          <CheckCircle size={13} weight="fill" className="text-[#15803D] dark:text-emerald-400 shrink-0" />
-          <span>We compare your resume with 100 real job posts</span>
-        </span>
-      </div>
 
       {/* Real-time background analysis indicator */}
       {hasFile && isAnalyzing && !isError && (
