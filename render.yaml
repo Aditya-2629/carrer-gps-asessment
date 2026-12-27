@@ -26,6 +26,17 @@ services:
         value: production
       - key: MONGO_URI
         sync: false # Mark as secret — set manually in Render dashboard
+      # Session signing secrets (set real values in the Render dashboard).
+      # USER_SESSION_SECRET must be its own value: when it is missing, user
+      # tokens fall back to ADMIN_SESSION_SECRET. The role checks in
+      # adminAuth/userAuth keep the two token types apart either way, but a
+      # dedicated secret is the correct production setup. Setting or
+      # rotating USER_SESSION_SECRET invalidates existing candidate session
+      # tokens once — they simply verify OTP again (non-destructive).
+      - key: USER_SESSION_SECRET
+        sync: false
+      - key: ADMIN_SESSION_SECRET
+        sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: SMTP_HOST

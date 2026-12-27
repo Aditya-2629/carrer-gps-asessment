@@ -148,11 +148,15 @@ export function CouponUnlockForm({ onCouponUnlocked, source = 'unlock_modal', id
     } catch (err) {
       if (verified && err.status === 401) {
         // Verified, but the session was still not accepted for the coupon.
-        // Keep the OTP panel open with a clear next step; do not loop.
+        // Never send the candidate back into another OTP round — that loop
+        // is exactly what stranded a verified candidate on 27 Dec 2026.
+        // Close the OTP panel; tapping Apply coupon re-checks with the
+        // fresh session, and WhatsApp is the human fallback.
         setOtp('')
+        setNeedsOtp(false)
         setCouponState({
           busy: false,
-          error: 'Your email is verified, but we could not apply the coupon yet. Please request a new code below and verify once more.',
+          error: 'Your email is verified, but we could not apply the coupon yet. Please tap Apply coupon once more, or message us on WhatsApp and we will unlock your report for you.',
           done: false,
         })
       } else if (verified) {

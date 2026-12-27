@@ -1,6 +1,5 @@
 import User from '../models/User.js'
 import generateOTP from '../utils/generateOTP.js'
-import ReportJob from '../models/ReportJob.js'
 import { generateUserToken } from '../utils/userAuth.js'
 import { sendOtpEmail } from '../utils/adminEmails.js'
 import { redactReportForTeaser } from '../utils/teaserRedactor.js'
@@ -39,11 +38,19 @@ export const sendOtp = async (req, res) => {
 
     let user = await User.findOne({ email: normalizedEmail })
     if (user) {
+      // OTP issue must NEVER destroy candidate state. This endpoint is
+      // unauthenticated and is also used to re-verify an already verified
+      // candidate (e.g. coupon unlock after the 24h session token lapses):
+      // the old code set isVerified=false, nulled aiReport and deleted all
+      // report jobs here, so a coupon re-verification wiped the very report
+      // being unlocked (27 Dec 2026 production bug, DB-confirmed), and
+      // anyone who knew a candidate's email could wipe their report.
+      // A re-test overwrites aiReport when its new report job completes;
+      // a same-answers job is reused by profileHash, changed answers run
+      // fresh — no pre-emptive reset is needed.
       user.otp = otp
       user.otpExpiresAt = otpExpiresAt
       user.otpLastSentAt = new Date()
-      user.isVerified = false
-      user.aiReport = null // Reset previous report on re-test, but keep linkedinData & resumeJson intact
       await user.save()
     } else {
       user = await User.create({
@@ -54,9 +61,6 @@ export const sendOtp = async (req, res) => {
         isVerified: false,
       })
     }
-
-    // Clean up any stale in-flight or completed jobs for this user
-    await ReportJob.deleteMany({ userId: user._id }).catch(() => {})
 
     const mailResult = await sendOtpEmail(normalizedEmail, otp)
     if (!mailResult.ok) {
@@ -104,14 +108,13 @@ export const resendOtp = async (req, res) => {
         isVerified: false,
       })
     } else {
+      // Same non-destructive rule as sendOtp: resending a code must not
+      // unverify the candidate or delete their report jobs.
       user.otp = otp
       user.otpExpiresAt = otpExpiresAt
       user.otpLastSentAt = new Date()
-      user.isVerified = false
       await user.save()
     }
-
-    await ReportJob.deleteMany({ userId: user._id }).catch(() => {})
 
     const mailResult = await sendOtpEmail(normalizedEmail, otp)
     if (!mailResult.ok) {

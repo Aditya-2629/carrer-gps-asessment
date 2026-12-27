@@ -69,6 +69,14 @@ export function verifyAdminToken(token) {
   try {
     const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'))
     if (!payload.exp || payload.exp < Date.now()) return { valid: false }
+    // Role check is mandatory: user session tokens share this exact
+    // base64url(payload).hmac format, and when USER_SESSION_SECRET is not
+    // set they are signed with ADMIN_SESSION_SECRET (userAuth fallback).
+    // Without this check every OTP-verified candidate token verified as an
+    // admin token — userSessionGuard then set isAdmin without userId and
+    // coupon redeem always failed 401 (27 Dec 2026 production bug), and a
+    // candidate token could pass adminGuard.
+    if (payload.role !== 'admin') return { valid: false }
     return { valid: true, email: payload.email }
   } catch (_e) {
     return { valid: false }

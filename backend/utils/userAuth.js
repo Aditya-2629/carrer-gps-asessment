@@ -54,6 +54,10 @@ export function verifyUserToken(token) {
   try {
     const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'))
     if (!payload.exp || payload.exp < Date.now()) return { valid: false }
+    // An admin token must never act as a user token (same format, and the
+    // secret falls back to ADMIN_SESSION_SECRET when USER_SESSION_SECRET
+    // is unset): require a userId and reject the admin role outright.
+    if (!payload.userId || payload.role === 'admin') return { valid: false }
     return { valid: true, userId: payload.userId }
   } catch (_e) {
     return { valid: false }
@@ -78,30 +82,33 @@ export async function userSessionGuard(req, res, next) {
   }
 
   const authHeader = req.headers.authorization || ''
-  const adminToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : req.headers['x-admin-token']
-  if (adminToken) {
-    const { valid } = verifyAdminToken(adminToken)
-    if (valid) {
+  const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null
+
+  // 2. User session token check FIRST (Bearer header or x-user-token;
+  // Team5 S09: token not in a query-param (log leak) — header only).
+  // Order matters: user and admin tokens share one format and, when
+  // USER_SESSION_SECRET is unset, one secret. Checking admin first
+  // misclassified every verified candidate as admin (isAdmin set, userId
+  // never set), so coupon redeem — the one route that trusts only
+  // req.userId — always returned 401 (27 Dec 2026 production bug).
+  const userToken = bearerToken || req.headers['x-user-token']
+  const { valid: userValid, userId } = userToken
+    ? verifyUserToken(userToken)
+    : { valid: false, userId: null }
+
+  if (!userValid || !userId) {
+    // 3. Admin session token fallback (role-checked in verifyAdminToken).
+    const adminToken = bearerToken || req.headers['x-admin-token']
+    if (adminToken && verifyAdminToken(adminToken).valid) {
       req.isAdmin = true
       return next()
     }
-  }
-
-  // 2. User session token check (Bearer header, x-user-token, or query param for SSE streams)
-  // Team5 S09: token not in a query-param (log leak) — header only.
-  const userToken =
-    (authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null) ||
-    req.headers['x-user-token']
-
-  if (!userToken) {
-    return res.status(401).json({
-      success: false,
-      message: 'Authentication required. Please verify your email via OTP.',
-    })
-  }
-
-  const { valid, userId } = verifyUserToken(userToken)
-  if (!valid || !userId) {
+    if (!userToken) {
+      return res.status(401).json({
+        success: false,
+        message: 'Authentication required. Please verify your email via OTP.',
+      })
+    }
     return res.status(401).json({
       success: false,
       message: 'Session token invalid or expired. Please verify your email via OTP.',
@@ -110,7 +117,7 @@ export async function userSessionGuard(req, res, next) {
 
   req.userId = userId
 
-  // 3. IDOR Prevention: If a target userId is in params, body, or query, enforce match
+  // 4. IDOR Prevention: If a target userId is in params, body, or query, enforce match
   const targetUserId = req.params?.userId || req.body?.userId || req.query?.userId
   if (targetUserId && String(targetUserId) !== String(userId)) {
     return res.status(403).json({
