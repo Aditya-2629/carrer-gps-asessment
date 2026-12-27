@@ -42,8 +42,9 @@ export default function App() {
     const ping = () => {
       const fd = useAppStore.getState().formData || {}
       trackAnalytics({
-        currentPhase: phase === PHASES.GATE ? 'landing' : String(phase || 'landing').toLowerCase(),
-        currentStep: phase === PHASES.GATE ? 'landing' : undefined,
+        // At the gate, the heartbeat was sending 'landing' and overwriting the email/OTP step.
+        currentPhase: String(phase || 'landing').toLowerCase(),
+        currentStep: undefined,
         abandonedDraft: {
           name: fd.name || fd.fullName || '',
           email: fd.email || '',

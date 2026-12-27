@@ -32,9 +32,9 @@ const slideVariants = {
 
 export default function AssessmentShell() {
   const { currentStep, direction, setCurrentStep, setPhase, formData, theme, toggleTheme } = useAppStore()
-  // Point 11: takraav ho to 1 skip-able follow-up aakhir mein judta hai;
-  // takraav na ho to purana flow bilkul waisa hi (candidate bhaagne ka
-  // risk sirf tab, jab jawab khud takra rahe hon).
+  // Point 11: if answers conflict, 1 skip-able follow-up is added at the end;
+  // if there is no conflict, the old flow stays exactly the same (the risk of
+  // the candidate running away is only there when the answers themselves conflict).
   const steps = useMemo(() => {
     const followUp = detectConflictFollowUp(formData || {})
     return followUp ? [...STEPS, followUp] : STEPS
@@ -50,6 +50,8 @@ export default function AssessmentShell() {
       trackAnalytics({
         currentPhase: 'assessment',
         currentStep: String(currentStep + 1),
+        currentStepName: step?.name || '',
+        currentStepLabel: step?.label || step?.sceneTitle || '',
         abandonedDraft: {
           name: fd.name || fd.fullName || '',
           email: fd.email || '',
@@ -122,7 +124,7 @@ export default function AssessmentShell() {
             </span>
           </div>
 
-          {/* Ek hi moving mascot poori screen par (bottom copilot); header mein sirf logo. */}
+          {/* Only one moving mascot on the whole screen (bottom copilot); only the logo in the header. */}
           {/* Actions & Theme */}
           <div className="flex items-center gap-2">
             {/* Theme Switcher Button */}

@@ -90,7 +90,7 @@ function getClientDevice() {
  * Non-blocking analytics heartbeat & abandoned lead draft tracker.
  * Uses navigator.sendBeacon when available with fetch(keepalive) fallback.
  */
-export function trackAnalytics({ currentPhase, currentStep, abandonedDraft, userId } = {}) {
+export function trackAnalytics({ currentPhase, currentStep, currentStepName, currentStepLabel, abandonedDraft, userId } = {}) {
   if (typeof window === 'undefined') return
   try {
     const attribution = getAttribution()
@@ -99,6 +99,8 @@ export function trackAnalytics({ currentPhase, currentStep, abandonedDraft, user
       visitorId: getVisitorId(),
       currentPhase,
       currentStep: currentStep !== undefined ? String(currentStep) : undefined,
+      currentStepName: currentStepName || undefined,
+      currentStepLabel: currentStepLabel || undefined,
       device: getClientDevice(),
       referrer: attribution.referrer || document.referrer || '',
       attribution,

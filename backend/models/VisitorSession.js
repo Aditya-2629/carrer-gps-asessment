@@ -6,6 +6,10 @@ const visitorSessionSchema = new mongoose.Schema(
     visitorId: { type: String, default: '', index: true },
     currentPhase: { type: String, default: 'assessment' },
     currentStep: { type: String, default: '1' },
+    currentStepName: { type: String, default: '' },
+    currentStepLabel: { type: String, default: '' },
+    // Banda isi identity se pehle complete kar chuka hai (dobara site khola) — ghost nahi.
+    convertedElsewhere: { type: Boolean, default: false, index: true },
     maxStepReached: { type: Number, default: 0, index: true },
     completed: { type: Boolean, default: false, index: true },
     lastHeartbeatAt: { type: Date, default: Date.now },

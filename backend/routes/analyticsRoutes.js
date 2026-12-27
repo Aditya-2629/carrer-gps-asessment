@@ -3,6 +3,8 @@ import rateLimit from 'express-rate-limit'
 import mongoose from 'mongoose'
 import VisitorSession from '../models/VisitorSession.js'
 import DailyAnalyticsSummary from '../models/DailyAnalyticsSummary.js'
+import User from '../models/User.js'
+import { stepOrder } from '../services/ghostLeads.js'
 
 const router = Router()
 
@@ -58,6 +60,8 @@ router.post('/track', analyticsLimiter, express.text({ type: 'text/plain', limit
     if (payload.currentStep !== undefined && payload.currentStep !== null) {
       updateFields.currentStep = String(payload.currentStep).slice(0, 32)
     }
+    if (payload.currentStepName) updateFields.currentStepName = String(payload.currentStepName).slice(0, 64)
+    if (payload.currentStepLabel) updateFields.currentStepLabel = String(payload.currentStepLabel).slice(0, 128)
     if (payload.referrer) updateFields.referrer = String(payload.referrer).slice(0, 256)
 
     const attr = payload.attribution && typeof payload.attribution === 'object' ? payload.attribution : {}
@@ -92,7 +96,7 @@ router.post('/track', analyticsLimiter, express.text({ type: 'text/plain', limit
       }
     }
 
-    const existing = await VisitorSession.findOne({ sessionId }).select('currentPhase currentStep maxStepReached completed').lean()
+    const existing = await VisitorSession.findOne({ sessionId }).select('currentPhase currentStep currentStepName currentStepLabel maxStepReached completed convertedElsewhere abandonedDraft.email abandonedDraft.linkedin').lean()
 
     // Map phase/step to monotonic step rank: 0=landing, 1=step1(1-3), 2=step2(4-7), 3=step3(8+/otp/loading), 4=report
     let stepRank = 0
@@ -115,6 +119,50 @@ router.post('/track', analyticsLimiter, express.text({ type: 'text/plain', limit
       stepRank = 2
     } else if (stepStr === 'step1_resume' || phaseLower === 'assessment' || (!isNaN(stepNum) && stepNum >= 1)) {
       stepRank = 1
+    }
+
+    // Step kabhi peeche nahi: heartbeat/revisit ping step 11 wale ko step 1 nahi dikhayega.
+    // Exact drop-off point wahi rahega jahan banda asal mein ruka tha.
+    const incomingOrder = stepOrder(updateFields.currentStep, updateFields.currentPhase)
+    const existingOrder = existing ? stepOrder(existing.currentStep, existing.currentPhase) : -1
+    if (existing && incomingOrder < existingOrder) {
+      delete updateFields.currentStep
+      delete updateFields.currentStepName
+      delete updateFields.currentStepLabel
+      if (existing.completed || existingOrder >= 12) delete updateFields.currentPhase
+    }
+
+    // Converted check sirf pehli baar identity dikhne par (heartbeat par har baar query nahi):
+    // report ke baad dobara khula session ghost nahi banna chahiye.
+    const draftEmail = String(draft?.email || '').trim()
+    const draftLinkedin = String(draft?.linkedin || '').trim()
+    const identityFirstSeen = Boolean(
+      (draftEmail && !existing?.abandonedDraft?.email) ||
+      (draftLinkedin && !existing?.abandonedDraft?.linkedin) ||
+      (!existing && (draftEmail || draftLinkedin))
+    )
+    if (!existing?.completed && !existing?.convertedElsewhere && identityFirstSeen) {
+      try {
+        const escRe = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        const checks = []
+        if (draftEmail) {
+          checks.push(User.exists({ aiReport: { $ne: null }, email: new RegExp(`^${escRe(draftEmail)}$`, 'i') }))
+          if (updateFields.visitorId) {
+            checks.push(VisitorSession.exists({
+              completed: true,
+              visitorId: updateFields.visitorId,
+              'abandonedDraft.email': new RegExp(`^${escRe(draftEmail)}$`, 'i'),
+            }))
+          }
+        }
+        if (draftLinkedin) {
+          checks.push(User.exists({ aiReport: { $ne: null }, linkedinUrl: draftLinkedin }))
+        }
+        const results = await Promise.all(checks)
+        if (results.some(Boolean)) updateFields.convertedElsewhere = true
+      } catch {
+        // Analytics non-blocking hai; read-side ghost filter phir bhi completed ko rokta hai.
+      }
     }
 
     const upsertRes = await VisitorSession.updateOne(

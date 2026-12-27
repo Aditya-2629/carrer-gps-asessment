@@ -12,6 +12,7 @@ import { apifyKeyPool, geminiKeyPool } from '../utils/smartKeyPool.js'
 import { purgeAllKeyCooldowns } from '../ai/gateway/roundRobinKeyManager.js'
 import { DEFAULT_PRICING, getEffectiveUsdToInrRate } from '../utils/costTracker.js'
 import { adminCacheGet, adminCacheSet } from '../utils/adminCache.js'
+import { dropOffStepLabel, fetchTrueGhosts } from '../services/ghostLeads.js'
 
 /**
  * Stage name mapper based on agent and model purpose
@@ -889,22 +890,8 @@ export async function getAnalyticsOverview(req, res) {
         { $match: { createdAt: { $gte: thirtyDaysAgo } } },
         { $group: { _id: '$device', count: { $sum: 1 } } },
       ]),
-      VisitorSession.find({
-        completed: { $ne: true },
-        maxStepReached: { $lt: 4 },
-        currentPhase: { $ne: 'report' },
-        $or: [
-          { 'abandonedDraft.name': { $ne: '' } },
-          { 'abandonedDraft.email': { $ne: '' } },
-          { 'abandonedDraft.phone': { $ne: '' } },
-          { 'abandonedDraft.linkedin': { $ne: '' } },
-          { 'abandonedDraft.targetRole': { $ne: '' } },
-          { 'abandonedDraft.resumeFilename': { $ne: '' } },
-        ],
-      })
-        .sort({ lastHeartbeatAt: -1 })
-        .limit(50)
-        .lean(),
+      // True ghosts only: completed/report wali identity drop-off mein nahi (ghostLeads.js)
+      fetchTrueGhosts({ VisitorSession, User, limit: 50 }),
       DailyAnalyticsSummary.find({})
         .sort({ date: -1 })
         .limit(90)
@@ -1009,6 +996,9 @@ export async function getAnalyticsOverview(req, res) {
         sessionId: s.sessionId,
         currentPhase: s.currentPhase,
         currentStep: s.currentStep,
+        currentStepName: s.currentStepName || '',
+        dropOffStepLabel: dropOffStepLabel(s),
+        maxStepReached: s.maxStepReached,
         lastHeartbeatAt: s.lastHeartbeatAt,
         device: s.device,
         city: s.city,
@@ -1022,19 +1012,6 @@ export async function getAnalyticsOverview(req, res) {
   }
 }
 
-const GHOST_LEAD_FILTER = {
-  completed: { $ne: true },
-  maxStepReached: { $lt: 4 },
-  currentPhase: { $ne: 'report' },
-  $or: [
-    { 'abandonedDraft.name': { $ne: '' } },
-    { 'abandonedDraft.email': { $ne: '' } },
-    { 'abandonedDraft.phone': { $ne: '' } },
-    { 'abandonedDraft.linkedin': { $ne: '' } },
-    { 'abandonedDraft.targetRole': { $ne: '' } },
-    { 'abandonedDraft.resumeFilename': { $ne: '' } },
-  ],
-}
 
 /**
  * DELETE /api/admin/analytics/ghosts/:sessionId
@@ -1059,8 +1036,11 @@ export async function deleteGhostLead(req, res) {
 export async function bulkDeleteGhostLeads(req, res) {
   try {
     const sessionIds = Array.isArray(req.body?.sessionIds) ? req.body.sessionIds.filter(Boolean) : []
-    const filter = sessionIds.length > 0 ? { sessionId: { $in: sessionIds } } : GHOST_LEAD_FILTER
-    const result = await VisitorSession.deleteMany(filter)
+    // Bina ids ke sirf true ghosts delete hon — completed lead ka session galti se na ude.
+    const ids = sessionIds.length > 0
+      ? sessionIds
+      : (await fetchTrueGhosts({ VisitorSession, User, limit: 1000 })).map((g) => g.sessionId)
+    const result = await VisitorSession.deleteMany({ sessionId: { $in: ids } })
     return res.status(200).json({ success: true, deletedCount: result.deletedCount || 0 })
   } catch (err) {
     console.error('[AdminTelemetry] bulkDeleteGhostLeads error:', err)
@@ -1073,10 +1053,7 @@ export async function bulkDeleteGhostLeads(req, res) {
  */
 export async function exportGhostLeadsCsv(_req, res) {
   try {
-    const ghosts = await VisitorSession.find(GHOST_LEAD_FILTER)
-      .sort({ lastHeartbeatAt: -1 })
-      .limit(1000)
-      .lean()
+    const ghosts = await fetchTrueGhosts({ VisitorSession, User, limit: 1000 })
 
     const esc = (v) => {
       const s = v == null ? '' : String(v)
@@ -1092,7 +1069,7 @@ export async function exportGhostLeadsCsv(_req, res) {
       'LinkedIn',
       'Resume File',
       'Phase',
-      'Step',
+      'Drop-off Step',
       'Device',
       'City',
       'Referrer',
@@ -1110,7 +1087,7 @@ export async function exportGhostLeadsCsv(_req, res) {
         d.linkedin || '',
         d.resumeFilename || '',
         s.currentPhase || '',
-        s.currentStep || '',
+        dropOffStepLabel(s),
         s.device || '',
         s.city || '',
         s.referrer || '',
