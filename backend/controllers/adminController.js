@@ -15,6 +15,7 @@ import { adminLoginGuard } from '../utils/adminLoginGuard.js'
 import { buildCandidateResumeDocx } from '../services/docxResumeService.js'
 import { DEFAULT_PRICING, getEffectiveUsdToInrRate } from '../utils/costTracker.js'
 import { adminCacheGet, adminCacheSet } from '../utils/adminCache.js'
+import { APIFY_ESTIMATED_COST_PER_SCRAPE_USD } from '../utils/apifyRunCost.js'
 
 // ─── Auth ────────────────────────────────────────────────────────────────────
 
@@ -314,6 +315,20 @@ export const getStats = async (_req, res) => {
                 $cond: [{ $eq: ['$provider', 'openrouter'] }, { $ifNull: ['$costUsd', 0] }, 0],
               },
             },
+            apifySum: {
+              $sum: {
+                $cond: [{ $eq: ['$provider', 'apify'] }, { $ifNull: ['$costUsd', 0] }, 0],
+              },
+            },
+            apifyUnknownCalls: {
+              $sum: {
+                $cond: [
+                  { $and: [{ $eq: ['$provider', 'apify'] }, { $or: [{ $eq: ['$costUsd', null] }, { $eq: ['$costUsd', 0] }] }] },
+                  1,
+                  0,
+                ],
+              },
+            },
             candidateSum: {
               $sum: {
                 $cond: [
@@ -335,6 +350,13 @@ export const getStats = async (_req, res) => {
             },
             avgIn: { $avg: '$promptTokens' },
             avgOut: { $avg: '$completionTokens' },
+            avgReasoning: { $avg: '$reasoningTokens' },
+            unknownCostCalls: {
+              $sum: { $cond: [{ $and: [{ $eq: ['$costUsd', null] }, { $ne: ['$status', 'failed'] }] }, 1, 0] },
+            },
+            usageMissingCalls: {
+              $sum: { $cond: [{ $eq: ['$usageStatus', 'missing'] }, 1, 0] },
+            },
           },
         },
       ]),
@@ -363,12 +385,46 @@ export const getStats = async (_req, res) => {
         {
           $match: {
             userId: { $ne: null },
-            provider: { $ne: 'apify' },
             stage: { $ne: 'MARKET_JD_DYNAMIC_ANALYSIS' },
           },
         },
-        { $group: { _id: '$userId', sumCost: { $sum: { $ifNull: ['$costUsd', 0] } } } },
-        { $group: { _id: null, count: { $sum: 1 }, sumCost: { $sum: '$sumCost' } } },
+        {
+          $group: {
+            _id: '$userId',
+            // OpenRouter-only share (the admin default view).
+            openrouterCost: {
+              $sum: { $cond: [{ $eq: ['$provider', 'openrouter'] }, { $ifNull: ['$costUsd', 0] }, 0] },
+            },
+            // Apify share: only charges actually returned by Apify.
+            // Null/0 rows are the old call()-return reads — unknown, and
+            // counted separately so the UI can label the estimate.
+            apifyCost: {
+              $sum: { $cond: [{ $eq: ['$provider', 'apify'] }, { $ifNull: ['$costUsd', 0] }, 0] },
+            },
+            apifyCalls: { $sum: { $cond: [{ $eq: ['$provider', 'apify'] }, 1, 0] } },
+            apifyUnknownCalls: {
+              $sum: {
+                $cond: [
+                  { $and: [{ $eq: ['$provider', 'apify'] }, { $or: [{ $eq: ['$costUsd', null] }, { $eq: ['$costUsd', 0] }] }] },
+                  1,
+                  0,
+                ],
+              },
+            },
+            sumCost: { $sum: { $ifNull: ['$costUsd', 0] } },
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            count: { $sum: 1 },
+            sumCost: { $sum: '$sumCost' },
+            openrouterCost: { $sum: '$openrouterCost' },
+            apifyCost: { $sum: '$apifyCost' },
+            apifyCalls: { $sum: '$apifyCalls' },
+            apifyUnknownCalls: { $sum: '$apifyUnknownCalls' },
+          },
+        },
       ]),
       LlmCallLog.aggregate([
         {
@@ -377,6 +433,12 @@ export const getStats = async (_req, res) => {
             costUsd: { $sum: { $ifNull: ['$costUsd', 0] } },
             calls: { $sum: 1 },
             tokens: { $sum: { $ifNull: ['$totalTokens', 0] } },
+            promptTokens: { $sum: { $ifNull: ['$promptTokens', 0] } },
+            completionTokens: { $sum: { $ifNull: ['$completionTokens', 0] } },
+            reasoningTokens: { $sum: { $ifNull: ['$reasoningTokens', 0] } },
+            unknownCostCalls: {
+              $sum: { $cond: [{ $and: [{ $eq: ['$costUsd', null] }, { $ne: ['$status', 'failed'] }] }, 1, 0] },
+            },
           },
         },
         { $sort: { costUsd: -1 } },
@@ -392,6 +454,8 @@ export const getStats = async (_req, res) => {
 
     const todayLlmSpendUsd = Number(todayLogAgg?.[0]?.sum || 0)
     const todayOpenrouterSpendUsd = Number(Number(todayLogAgg?.[0]?.openrouterSum || 0).toFixed(5))
+    const todayApifySpendUsd = Number(Number(todayLogAgg?.[0]?.apifySum || 0).toFixed(5))
+    const todayApifyUnknownCostCalls = Number(todayLogAgg?.[0]?.apifyUnknownCalls || 0)
     const todayPaidSpendUsd = Number(todayLogAgg?.[0]?.paidSum || 0)
     const todayTotalSpendUsd = Number(todayLlmSpendUsd.toFixed(5))
 
@@ -399,10 +463,27 @@ export const getStats = async (_req, res) => {
     const marketScrapeCostUsd = Number((bucketAllAgg?.[0]?.marketUsd || 0).toFixed(5))
     const completedCount = Number(candidateUserAgg?.[0]?.count || 0)
     const completedCostSum = Number(candidateUserAgg?.[0]?.sumCost || 0)
-    const avgCandidateCostUsd = completedCount > 0 ? Number((completedCostSum / completedCount).toFixed(5)) : 0
-    const avgCostPerLeadUsd = avgCandidateCostUsd
-    const avgTotalCostPerLeadUsd = avgCandidateCostUsd
-    const avgOpenrouterCostPerLeadUsd = avgCandidateCostUsd
+    const openrouterCostSum = Number(candidateUserAgg?.[0]?.openrouterCost || 0)
+    const apifyActualCostSum = Number(candidateUserAgg?.[0]?.apifyCost || 0)
+    const apifyCalls = Number(candidateUserAgg?.[0]?.apifyCalls || 0)
+    const apifyUnknownCostCalls = Number(candidateUserAgg?.[0]?.apifyUnknownCalls || 0)
+    const perLead = (sum) => (completedCount > 0 ? Number((sum / completedCount).toFixed(5)) : 0)
+    // Cost-toggle contract (27 Dec 2026): "OpenRouter only" is the default
+    // per-candidate number; "All cost" adds the Apify share. These were
+    // previously the SAME value, so the toggle changed nothing on screen.
+    const avgOpenrouterCostPerLeadUsd = perLead(openrouterCostSum)
+    const avgApifyActualCostPerLeadUsd = perLead(apifyActualCostSum)
+    // All-cost with actuals only (unknown Apify rows contribute 0 here).
+    const avgTotalCostPerLeadUsd = perLead(openrouterCostSum + apifyActualCostSum)
+    // All-cost where unknown Apify rows carry the flat estimate — the UI
+    // must label this figure as an estimate, never as the actual bill.
+    const avgTotalWithApifyEstimateUsd = perLead(
+      openrouterCostSum +
+        apifyActualCostSum +
+        apifyUnknownCostCalls * APIFY_ESTIMATED_COST_PER_SCRAPE_USD
+    )
+    const avgCandidateCostUsd = avgTotalCostPerLeadUsd
+    const avgCostPerLeadUsd = avgTotalCostPerLeadUsd
     const avgInputTokens = Math.round(todayLogAgg?.[0]?.avgIn || 0)
     const avgOutputTokens = Math.round(todayLogAgg?.[0]?.avgOut || 0)
 
@@ -413,6 +494,10 @@ export const getStats = async (_req, res) => {
       costInr: Number(((m.costUsd || 0) * fx.rate).toFixed(2)),
       calls: m.calls || 0,
       tokens: m.tokens || 0,
+      promptTokens: m.promptTokens || 0,
+      completionTokens: m.completionTokens || 0,
+      reasoningTokens: m.reasoningTokens || 0,
+      unknownCostCalls: m.unknownCostCalls || 0,
     }))
 
     const dailyMap = new Map()
@@ -477,6 +562,9 @@ export const getStats = async (_req, res) => {
         todayTotalSpendInr: Number((todayTotalSpendUsd * fx.rate).toFixed(2)),
         todayOpenrouterSpendUsd,
         todayOpenrouterSpendInr: Number((todayOpenrouterSpendUsd * fx.rate).toFixed(2)),
+        todayApifySpendUsd,
+        todayApifySpendInr: Number((todayApifySpendUsd * fx.rate).toFixed(2)),
+        todayApifyUnknownCostCalls,
         todayPaidSpendUsd: Number(todayPaidSpendUsd.toFixed(5)),
         todayFreeTierValueUsd: 0,
         todayLlmSpendInr: Number((todayLlmSpendUsd * fx.rate).toFixed(2)),
@@ -491,9 +579,19 @@ export const getStats = async (_req, res) => {
         avgTotalCostPerLeadInr: Number((avgTotalCostPerLeadUsd * fx.rate).toFixed(2)),
         avgOpenrouterCostPerLeadUsd,
         avgOpenrouterCostPerLeadInr: Number((avgOpenrouterCostPerLeadUsd * fx.rate).toFixed(2)),
+        avgApifyActualCostPerLeadUsd,
+        avgApifyActualCostPerLeadInr: Number((avgApifyActualCostPerLeadUsd * fx.rate).toFixed(2)),
+        avgTotalWithApifyEstimateUsd,
+        avgTotalWithApifyEstimateInr: Number((avgTotalWithApifyEstimateUsd * fx.rate).toFixed(2)),
+        apifyCalls,
+        apifyUnknownCostCalls,
+        apifyEstimatedCostPerScrapeUsd: APIFY_ESTIMATED_COST_PER_SCRAPE_USD,
         avgCostPerLeadInr: Number((avgCostPerLeadUsd * fx.rate).toFixed(2)),
         avgInputTokens,
         avgOutputTokens,
+        avgReasoningTokens: Math.round(todayLogAgg?.[0]?.avgReasoning || 0),
+        todayUnknownCostCalls: todayLogAgg?.[0]?.unknownCostCalls || 0,
+        todayUsageMissingCalls: todayLogAgg?.[0]?.usageMissingCalls || 0,
         usdToInrRate: fx.rate,
         usdRateSource: fx.source,
         avgCareerScore: round1(agg.avgCareer),

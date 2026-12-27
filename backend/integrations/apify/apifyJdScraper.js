@@ -10,6 +10,7 @@
 import { ApifyClient } from 'apify-client'
 import { apifyKeyPool } from '../../utils/smartKeyPool.js'
 import { costTracker } from '../../utils/costTracker.js'
+import { settleApifyRunCost } from '../../utils/apifyRunCost.js'
 
 export const DEFAULT_APIFY_JOB_ACTOR = 'harvestapi/linkedin-job-search'
 export const FALLBACK_APIFY_JOB_ACTOR = 'misceres/indeed-scraper'
@@ -314,10 +315,14 @@ export async function runApifyActorScrape(actorId, inputPayload, timeoutMs = 600
     console.log(`[Apify JdScraper] Actor "${actorId}" finished in ${durationMs}ms. Retrieved ${items?.length || 0} candidate items.`)
 
     try {
+      // call() returns usageTotalUsd=0; re-read the run endpoint until
+      // the real charge settles (null = unknown, never a fake $0).
+      const settled = await settleApifyRunCost(client, run)
       costTracker.trackApify({
         stage: actorId.includes('indeed') ? 'INDEED_FALLBACK_SCRAPE' : 'APIFY_ACTOR_SCRAPE',
         itemsScraped: items?.length || 0,
         durationMs,
+        costUsd: settled.costUsd,
       })
     } catch (_) {}
 
@@ -621,10 +626,12 @@ export async function fetchMarketJdCandidates(searchSpec, options = {}) {
     console.log(`[Apify JdScraper] Run finished in ${durationMs}ms. Retrieved ${candidates.length} candidate items.`)
 
     try {
+      const settled = await settleApifyRunCost(client, run)
       costTracker.trackApify({
         stage: 'FULL_BUCKET_JD_SCRAPE',
         itemsScraped: candidates.length,
         durationMs,
+        costUsd: settled.costUsd,
       })
     } catch (_) {}
 

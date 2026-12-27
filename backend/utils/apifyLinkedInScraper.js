@@ -1,6 +1,7 @@
 import { ApifyClient } from 'apify-client'
 import { apifyKeyPool } from './smartKeyPool.js'
 import { costTracker } from './costTracker.js'
+import { settleApifyRunCost } from './apifyRunCost.js'
 
 export const activeScrapes = new Map() // url -> Promise<profile>
 
@@ -371,9 +372,13 @@ export const scrapeLinkedInProfile = (linkedinUrl, options = {}) => {
             }
 
             try {
+              // call() returns usageTotalUsd=0; the real charge settles on
+              // the run endpoint seconds after SUCCEEDED — re-read it.
+              const settled = await settleApifyRunCost(client, run)
               costTracker.trackApify({
                 stage: 'LINKEDIN_PROFILE_SCRAPE',
                 itemsScraped: items.length || 1,
+                costUsd: settled.costUsd,
               })
             } catch (_costErr) {
               /* non-fatal */
