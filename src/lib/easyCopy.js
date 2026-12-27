@@ -2,7 +2,7 @@
 // Rules: short sentences. Daily words. One idea per line.
 // ATS = the software companies use to read resumes first. Say this the first time.
 // JD = job post. Say "job post" to the user. Do not say JD to the user.
-// Honest numbers only: 90+ resume checks, 40+ LinkedIn checks, 35-50 real job posts.
+// Honest numbers only: 90+ resume checks, 40+ LinkedIn checks, 100 real job posts.
 // Option VALUES stay old (backend data). Only labels change. See value/label split note in report.
 
 export const EASY_COPY = {
@@ -21,7 +21,7 @@ export const EASY_COPY = {
       helper: "We will read your resume. We will check your work, your skills, and your contact details.",
       drop: "Drop your resume here, or tap to choose a file",
       dropSub: "PDF or Word file. Biggest size: 5 MB. A scanned photo of a resume will not work.",
-      badges: ["We check 90+ things in your resume", "We compare your resume with 35 to 50 real job posts"],
+      badges: ["We check 90+ things in your resume", "We compare your resume with 100 real job posts"],
       states: ["Uploading your resume...", "Reading your resume...", "Almost done...", "Done. We read your resume."],
       done: "We read your resume. Check your name and last job on the next screen.",
       errors: {
@@ -208,7 +208,7 @@ export const EASY_COPY = {
     helper: "This takes about 1 minute. Please keep this page open.",
     steps: [
       { title: "1. Reading your resume", helper: "We check 90+ things in your resume." },
-      { title: "2. Checking LinkedIn and real job posts", helper: "We compare your resume with 35 to 50 real job posts for your type of job." },
+      { title: "2. Checking LinkedIn and real job posts", helper: "We compare your resume with 100 real job posts for your type of job." },
       { title: "3. Making your plan", helper: "We write what is wrong, why, and what to do first." },
     ],
     checksResume: ["Can the resume software (ATS) read your resume?", "Words from job posts that your resume is missing", "Numbers and results in your work", "Does your resume fit the job you want?"],

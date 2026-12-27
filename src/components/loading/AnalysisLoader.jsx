@@ -31,7 +31,7 @@ const inflightJobByUser = new Map()
 // ── Agent pipeline model ─────────────────────────────────────────────────────
 const AGENT_NODES = [
   { id: 'resume', shortLabel: 'Your resume', label: '1. Reading your resume', hint: 'We check 90+ things in your resume.', icon: FileText },
-  { id: 'linkedin', shortLabel: 'LinkedIn and job posts', label: '2. Checking LinkedIn and real job posts', hint: 'We compare your resume with 35 to 50 real job posts for your type of job.', icon: LinkedinLogo },
+  { id: 'linkedin', shortLabel: 'LinkedIn and job posts', label: '2. Checking LinkedIn and real job posts', hint: 'We compare your resume with 100 real job posts for your type of job.', icon: LinkedinLogo },
   { id: 'overall', shortLabel: 'Your plan', label: '3. Making your plan', hint: 'We write what is wrong, why, and what to do first.', icon: Compass },
 ]
 
@@ -631,9 +631,9 @@ export default function AnalysisLoader() {
                 <Target size={14} weight="bold" />
               </div>
               <div className="text-left">
-                <div className="text-[11px] font-bold leading-tight">35 to 50 real job posts</div>
+                <div className="text-[11px] font-bold leading-tight">100 real job posts</div>
                 <div className="text-[9px] font-mono opacity-70">
-                  {agentStates.overall === 'done' || isCompleteMorph ? '✓ Matched' : 'Comparing with 35 to 50 real job posts...'}
+                  {agentStates.overall === 'done' || isCompleteMorph ? '✓ Matched' : 'Comparing with 100 real job posts...'}
                 </div>
               </div>
             </motion.div>
