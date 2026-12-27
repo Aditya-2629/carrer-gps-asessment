@@ -38,6 +38,16 @@ const reportJobSchema = new mongoose.Schema(
     // { at, data } }. A deploy restart orphans the job; on resume these
     // lanes are reused instead of re-running/re-billing the whole pipeline.
     checkpoints: { type: mongoose.Schema.Types.Mixed, default: {} },
+    // Lease/claim (27 Dec 2026 night): exactly one worker runs a job.
+    // Claim is atomic (utils/reportJobResume.js claimFilter); heartbeat
+    // renews the lease while running. Watchdog SIGKILL / deploy restart
+    // leaves the lease to expire, then the orphan sweep re-queues the job
+    // and checkpoints make finished paid lanes free on resume.
+    workerId: { type: String, default: null },
+    leaseExpiresAt: { type: Date, default: null },
+    heartbeatAt: { type: Date, default: null },
+    attempts: { type: Number, default: 0 },
+    lastResumedAt: { type: Date, default: null },
   },
   { timestamps: true }
 )

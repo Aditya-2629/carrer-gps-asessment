@@ -29,6 +29,10 @@ import { resolveMarketBucket } from '../agents/resume/market/marketBucketResolve
 import JobMarketBucket from '../models/JobMarketBucket.js'
 import JobMarketVersion from '../models/JobMarketVersion.js'
 import { reportJobQueue } from '../utils/reportJobQueue.js'
+import {
+  WORKER_ID, JOB_LEASE_MS, JOB_HEARTBEAT_MS, JOB_MAX_ATTEMPTS,
+  claimFilter, claimUpdate, filterCheckpoints, isLeaseLive,
+} from '../utils/reportJobResume.js'
 import { recordError } from '../services/errorTracking.js'
 
 async function redactForRequest(report, userId, isAdmin) {
@@ -88,10 +92,9 @@ function profileHashOf(profile) {
 // A job in Mongo but not in this process's queue = orphaned by a deploy /
 // restart mid-run. Re-queue it with the profile from the saved session so
 // the candidate resumes instead of staring at a frozen loading screen.
-const PROCESS_BOOT_AT = Date.now()
-
 function resumeOrphanJob(jobId, userId, parsedProfile, sessionId) {
   if (reportJobQueue.positionOf(jobId) !== -1) return false
+  if (running.has(jobId)) return false
   if (!parsedProfile) return false
   const guard = (globalThis.__reportJobGuard ||= { runningByUser: new Map(), hits: new Map() })
   guard.runningByUser.set(userId, jobId)
@@ -268,15 +271,46 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
 
   return costTracker.runWithContext({ runId: jobId, userId, sessionId: options.sessionId || null }, async () => {
     costTracker.setActiveRunId(jobId, userId, options.sessionId || null)
+    let heartbeatTimer = null
     try {
-      const job = await ReportJob.findById(jobId)
-      if (!job) return
-      // Already finished (e.g. orphan sweep raced the original worker):
-      // never re-run or re-bill a completed report.
-      if (job.status === 'done' && job.aiReport) {
-        console.log(`[ReportJob] job ${jobId} already done — reusing completed report, 0 LLM calls.`)
+      // Atomic lease claim (27 Dec night): deploy overlap / watchdog
+      // refork mein do worker ek job utha sakte hain — claim sirf ek
+      // jeetega, dusra bina paid call kiye wapas jayega. Freeze mein
+      // graceful possible nahi; lease expire + checkpoint hi resume hai.
+      const job = await ReportJob.findOneAndUpdate(
+        claimFilter(jobId), claimUpdate(), { new: true },
+      )
+      if (!job) {
+        const existing = await ReportJob.findById(jobId).select('status aiReport workerId').lean().catch(() => null)
+        if (existing?.status === 'done' && existing.aiReport) {
+          console.log(`[ReportJob] job ${jobId} already done — reusing completed report, 0 LLM calls.`)
+        } else {
+          console.log(`[ReportJob] job ${jobId} owned by another live worker — not re-running, 0 LLM calls.`)
+        }
         return
       }
+      if ((job.attempts || 0) > JOB_MAX_ATTEMPTS) {
+        job.status = 'failed'
+        job.activeKey = undefined
+        job.workerId = null
+        job.leaseExpiresAt = null
+        job.error = 'Your report could not be completed after several tries. Please try again.'
+        pushEvent(job, 'job_failed', job.error, 'all')
+        await job.save().catch(() => {})
+        bus.emit(jobId, { at: new Date().toISOString(), stage: 'job_failed', message: job.error, agent: 'all' })
+        return
+      }
+      if ((job.attempts || 0) > 1) {
+        console.log(`[ReportJob] job ${jobId} resumed attempt=${job.attempts} checkpoints=${Object.keys(job.checkpoints || {}).join(',') || 'none'}`)
+        pushEvent(job, 'resumed', 'Your report is continuing from where it stopped.', 'all')
+      }
+      heartbeatTimer = setInterval(() => {
+        ReportJob.updateOne(
+          { _id: jobId, workerId: WORKER_ID },
+          { $set: { heartbeatAt: new Date(), leaseExpiresAt: new Date(Date.now() + JOB_LEASE_MS) } },
+        ).catch(() => {})
+      }, JOB_HEARTBEAT_MS)
+      heartbeatTimer.unref?.()
       job.status = 'running'
       pushEvent(job, 'job_started', 'Job started — spinning up your agent team…', 'all')
       pushEvent(job, 'agents_running', 'Deploying Resume, LinkedIn & Atlas agents in parallel…', 'all')
@@ -359,11 +393,11 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
       onProgress: ({ stage, message, agent }) => pushEvent(job, stage, message, agent || null),
       // Stage checkpoints: finished paid lanes survive a deploy restart and
       // are reused on orphan resume instead of re-billing the pipeline.
-      checkpoints: (job.checkpoints && typeof job.checkpoints === 'object') ? job.checkpoints : {},
+      checkpoints: filterCheckpoints(job.checkpoints, job.profileHash),
       onCheckpoint: async (stage, data) => {
         await ReportJob.updateOne(
-          { _id: jobId },
-          { $set: { [`checkpoints.${stage}`]: { at: new Date().toISOString(), data } } }
+          { _id: jobId, workerId: WORKER_ID },
+          { $set: { [`checkpoints.${stage}`]: { at: new Date().toISOString(), profileHash: job.profileHash || '', data } } }
         )
         console.log(`[ReportJob] checkpoint saved job=${jobId} stage=${stage}`)
       },
@@ -375,6 +409,8 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
     job.aiReport = cleanReport
     job.status = 'done'
     job.activeKey = undefined // free the idempotency slot
+    job.workerId = null
+    job.leaseExpiresAt = null
     const finalEvent = { at: new Date().toISOString(), stage: 'report_ready', message: 'Report ready.', agent: 'overall', report: cleanReport }
     job.events.push({ at: finalEvent.at, stage: finalEvent.stage, message: finalEvent.message, agent: finalEvent.agent })
     await job.save()
@@ -419,6 +455,8 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
       if (job) {
         job.status = 'failed'
         job.activeKey = undefined // free the idempotency slot
+        job.workerId = null
+        job.leaseExpiresAt = null
         job.error = err.message
         pushEvent(job, 'job_failed', err.message, 'all')
         await job.save()
@@ -428,6 +466,7 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
       /* job doc gone — nothing to do */
     }
   } finally {
+    if (heartbeatTimer) clearInterval(heartbeatTimer)
     costTracker.printRunSummary(jobId)
     running.delete(jobId)
     // Team1: clear the idempotency guard so the next legit job does not get stuck
@@ -443,17 +482,18 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
 
 export const runJobInBackground = processJob
 
-// ─── Orphan self-heal (27 Dec, second live hit) ─────────────────────────────
-// Every deploy restarts the backend and orphans the running job; the old
-// instance overlaps the new one briefly, so only resume once this process
-// is 90s old (old instance is gone by then — no double paid run). The poll
-// path heals a candidate who is watching; the startup sweep heals one who
-// closed the tab. Both use the profile stored on the job.
-const ORPHAN_GRACE_MS = 90_000
+// ─── Orphan self-heal (27 Dec, second live hit; lease upgrade raat ko) ─────
+// Deploy/watchdog restart job ko orphan karta hai. Pehle 90s grace tha
+// taaki old+new instance double paid run na karein; ab atomic lease claim
+// wohi suraksha deta hai, isiliye resume turant ho sakta hai — claim
+// haarna wala worker bina paid call wapas jata hai. Poll path watching
+// candidate ko, sweep tab-band candidate ko heal karta hai. Dono job par
+// stored profile use karte hain; checkpoint finished lanes free rakhta hai.
 function maybeResumeOrphan(job) {
   if (!job || (job.status !== 'queued' && job.status !== 'running')) return false
-  if (Date.now() - PROCESS_BOOT_AT < ORPHAN_GRACE_MS) return false
+  if (isLeaseLive(job)) return false // live worker chala raha hai
   if (reportJobQueue.positionOf(String(job._id)) !== -1) return false
+  if (running.has(String(job._id))) return false
   const resumed = resumeOrphanJob(String(job._id), String(job.userId), job.semanticProfile, job.sessionId)
   if (resumed) console.log(`[ReportJob] orphan job ${job._id} re-queued after restart`)
   return resumed
@@ -462,20 +502,51 @@ function maybeResumeOrphan(job) {
 async function sweepOrphanJobs() {
   try {
     if (mongoose.connection.readyState !== 1) return
+    // No 2h window: queue mein 2h se zyada wait kiya job bhi restart ke
+    // baad lost nahi hona chahiye. Oldest first (FIFO), lease-expired hi.
     const stale = await ReportJob.find({
       status: { $in: ['queued', 'running'] },
-      createdAt: { $gt: new Date(Date.now() - 2 * 3600e3) },
-    }).select('_id status userId semanticProfile sessionId').lean()
+      $or: [
+        { leaseExpiresAt: { $exists: false } },
+        { leaseExpiresAt: null },
+        { leaseExpiresAt: { $lte: new Date() } },
+      ],
+    }).sort({ createdAt: 1 }).limit(50)
+      .select('_id status userId semanticProfile sessionId leaseExpiresAt').lean()
     for (const job of stale) maybeResumeOrphan(job)
   } catch (_e) { /* next sweep retries */ }
 }
-setTimeout(sweepOrphanJobs, ORPHAN_GRACE_MS + 5_000).unref?.()
-setInterval(sweepOrphanJobs, 5 * 60_000).unref?.()
+// Boot ke turant baad ek sweep (Mongo ready hone par hi chalega), phir
+// har 60s — lease 60s ka hai, isiliye watchdog kill ke baad resume
+// zyada se zyada ~2 min mein queue mein wapas aata hai.
+setTimeout(sweepOrphanJobs, 10_000).unref?.()
+setInterval(sweepOrphanJobs, 60_000).unref?.()
+
+/**
+ * Graceful shutdown (normal deploy/SIGTERM): queue pump band, is process
+ * ke running jobs wapas 'queued' + lease clear — next boot sweep unhe
+ * checkpoint se resume karega. Freeze/SIGKILL mein ye chal hi nahi sakta;
+ * wahan lease expiry + sweep hi rasta hai (sach, chhupaya nahi).
+ */
+export async function releaseRunningJobsForShutdown() {
+  reportJobQueue.stop()
+  const ids = [...running]
+  if (!ids.length) return 0
+  const res = await ReportJob.updateMany(
+    { _id: { $in: ids }, workerId: WORKER_ID, status: 'running' },
+    {
+      $set: { status: 'queued', workerId: null, leaseExpiresAt: null },
+      $push: { events: { at: new Date().toISOString(), stage: 'queued', agent: 'all', message: 'Your report is continuing — it will resume in a moment.' } },
+    },
+  ).catch(() => null)
+  console.log(`[ReportJob] graceful shutdown: ${res?.modifiedCount ?? 0} running job(s) released for resume`)
+  return res?.modifiedCount ?? 0
+}
 
 // ─── Poll fallback ───────────────────────────────────────────────────────────
 router.get('/:id', pollJobLimiter, async (req, res) => {
   try {
-    const job = await ReportJob.findById(req.params.id).select('status events aiReport error userId semanticProfile sessionId').lean()
+    const job = await ReportJob.findById(req.params.id).select('status events aiReport error userId semanticProfile sessionId leaseExpiresAt').lean()
     if (!job) return res.status(404).json({ success: false, message: 'Job not found.' })
 
     // IDOR protection: only job owner or admin can inspect this job
@@ -489,6 +560,7 @@ router.get('/:id', pollJobLimiter, async (req, res) => {
     maybeResumeOrphan(job)
     delete job.semanticProfile // never echo the stored profile to the client
     delete job.sessionId
+    delete job.leaseExpiresAt
 
     if (job.aiReport) {
       job.aiReport = await redactForRequest(job.aiReport, job.userId, req.isAdmin)

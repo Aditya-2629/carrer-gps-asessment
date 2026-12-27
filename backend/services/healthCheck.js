@@ -16,11 +16,10 @@
  * Auto-recovery that is actually possible:
  *   - If the DB connection breaks, reconnect with backoff (below,
  *     createDbReconnectManager) + flush buffered error events.
- *   - Fail a stuck orphan job (after restart not in the queue, lying in the DB
- *     as running/queued) and free the user
- *     (recoverStuckJobs). Requeue is not possible: the job doc does not store
- *     semanticProfile, so the candidate will try again —
- *     no false requeue claim.
+ *   - Stuck orphan job: profile stored hai to orphan sweep use checkpoint
+ *     se resume karega — health use failed NAHI karega (warna candidate
+ *     retry = naya paid run). Sirf resume-impossible job (profile nahi /
+ *     attempts khatm / bahut purana) failed hota hai (recoverStuckJobs).
  *   - Restarting on a process crash is the hosting job (Render/systemd/
  *     scripts/supervise.js) — server.js exits cleanly with exit(1) on crash
  *     so the host can restart it. Setup note in FIX-ROUND.md.
@@ -31,6 +30,7 @@ import { reportJobQueue } from '../utils/reportJobQueue.js'
 import { getLastLlmCallStatus } from '../ai/gateway/llmGateway.js'
 import { keyPools } from '../ai/gateway/roundRobinKeyManager.js'
 import ReportJob from '../models/ReportJob.js'
+import { stuckJobDecision } from '../utils/reportJobResume.js'
 
 export const STUCK_JOB_MS = (() => {
   const v = Number.parseInt(process.env.REPORT_JOB_STUCK_MS || '', 10)
@@ -314,12 +314,12 @@ export async function connectWithRetry(connect, {
 
 // ── Stuck job recovery ──────────────────────────────────────────────────────
 /**
- * Clean up an orphan job: lying queued/running in the DB, older than the
- * threshold, and not in this process queue at all (left over after a
- * restart). Mark it failed and free activeKey —
- * the candidate will not stay stuck forever and can try again.
- * A job running in the queue is NOT touched here (it will finish and become
- * done/failed itself; health will show the problem).
+ * Orphan job ka faisla (27 Dec night): pehle ye har 15-min purane orphan ko
+ * failed kar deta tha — checkpoint hote hue bhi candidate ko naya paid run
+ * karna padta. Ab stuckJobDecision: profile stored + attempts bache = job
+ * orphan sweep ke resume ke liye chhodo; sirf resume-impossible (profile
+ * nahi / attempts khatm / 24h se purana) failed + activeKey free.
+ * Queue mein chal raha ya live lease wala job haath nahi lagta.
  */
 export async function recoverStuckJobs({
   jobModel = ReportJob,
@@ -332,21 +332,33 @@ export async function recoverStuckJobs({
   const candidates = await jobModel.find({
     status: { $in: ['queued', 'running'] },
     updatedAt: { $lt: cutoff },
-  }).select('_id userId status updatedAt').lean()
+  }).select('_id userId status updatedAt createdAt attempts leaseExpiresAt').lean()
 
   const recovered = []
   for (const job of candidates || []) {
     if (queue.positionOf(String(job._id)) !== -1) continue // really running
-    await jobModel.updateOne(
-      { _id: job._id },
+    let hasProfile = job.hasProfile ?? (job.semanticProfile != null)
+    if (job.hasProfile == null && job.semanticProfile == null && typeof jobModel.exists === 'function') {
+      // Profile bada hota hai — select mein nahi manga, sirf existence check.
+      hasProfile = Boolean(await jobModel.exists({ _id: job._id, semanticProfile: { $ne: null } }).catch(() => null))
+    }
+    const decision = stuckJobDecision({ ...job, hasProfile }, now.getTime())
+    if (decision !== 'fail') continue // resume/wait: sweep heal karega
+    // Atomic: status + updatedAt wahi ho tabhi fail — claim race mein
+    // resume shuru ho gaya ho to use failed mat karo.
+    const res = await jobModel.updateOne(
+      { _id: job._id, status: { $in: ['queued', 'running'] }, updatedAt: { $lt: cutoff } },
       {
         $set: {
           status: 'failed',
-          error: 'The report job was stuck (server restart) — it has been cleared, please try again.',
+          workerId: null,
+          leaseExpiresAt: null,
+          error: 'Your report could not be completed. Please try again.',
         },
         $unset: { activeKey: 1 },
       },
     )
+    if (res && res.modifiedCount === 0) continue
     recovered.push(String(job._id))
     void recordErrorFn({
       step: 'diagnosis', code: 'JOB_STUCK_RECOVERED',

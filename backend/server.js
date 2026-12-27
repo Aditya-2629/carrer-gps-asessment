@@ -11,7 +11,7 @@ import knowledgeBaseRoutes from './routes/knowledgeBaseRoutes.js'
 import resumeAgentRoutes from './routes/resumeAgentRoutes.js'
 import linkedinAgentRoutes from './routes/linkedinAgentRoutes.js'
 import adminRoutes from './routes/adminRoutes.js'
-import reportJobRoutes from './routes/reportJobRoutes.js'
+import reportJobRoutes, { releaseRunningJobsForShutdown } from './routes/reportJobRoutes.js'
 import feedbackRoutes from './routes/feedbackRoutes.js'
 import analyticsRoutes from './routes/analyticsRoutes.js'
 import AppSettings, { getGlobalSettings, DEFAULT_SOCIAL_LINKS_CONFIG, normalizeSocialLinksConfig } from './models/AppSettings.js'
@@ -540,6 +540,15 @@ const startServer = async () => {
       forceExitTimer.unref()
 
       try {
+        // 0. Running report jobs wapas queued + lease clear (27 Dec
+        // night): next boot sweep checkpoint se resume karega, dobara
+        // paisa nahi. Freeze/SIGKILL mein ye chal nahi sakta — wahan
+        // lease expiry + sweep hi rasta hai.
+        await Promise.race([
+          releaseRunningJobsForShutdown().catch(() => {}),
+          new Promise((r) => setTimeout(r, 3000)),
+        ])
+
         // 1. Stop accepting new HTTP requests and drain active sockets
         await new Promise((resolve, reject) => {
           server.close((err) => {

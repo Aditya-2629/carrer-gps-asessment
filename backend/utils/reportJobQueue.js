@@ -35,6 +35,7 @@ export class ReportJobQueue {
     this.running = new Set()
     this.runningSince = new Map() // jobId -> start ts (stuck detection)
     this.waiting = [] // FIFO [{ jobId, run, resolve, reject }]
+    this.stopped = false // graceful shutdown: no new pumps, DB keeps jobs queued
     this.metrics = { enqueued: 0, completed: 0, failed: 0, rejectedFull: 0 }
   }
 
@@ -76,7 +77,14 @@ export class ReportJobQueue {
    * admitted (position 0 = starts now); { accepted:false, retryAfterSeconds }
    * when the waiting queue is full. The job itself runs async via run().
    */
+  /** Graceful shutdown: running jobs finish/release, waiting jobs stay
+   *  queued in Mongo and the next boot's orphan sweep re-queues them. */
+  stop() { this.stopped = true }
+
   enqueue(jobId, run) {
+    if (this.stopped) {
+      return { accepted: false, retryAfterSeconds: 30, shuttingDown: true }
+    }
     if (this.positionOf(jobId) !== -1) {
       return { accepted: true, position: this.positionOf(jobId), duplicate: true }
     }
@@ -102,6 +110,7 @@ export class ReportJobQueue {
   }
 
   pump() {
+    if (this.stopped) return
     while (this.running.size < this.concurrency && this.waiting.length > 0) {
       const entry = this.waiting.shift()
       this.running.add(entry.jobId)

@@ -44,6 +44,7 @@ import { PRECISION } from '../ai/promptPrecision.js'
 // is joined in the report flow — optimizedHeadlines will not go null when
 // the profile is assessed; "Open to Work" code-enforced in every headline.
 import { runJoinedLinkedInLane, stripCandidateLinkedInPayload } from './joinedBackend.js'
+import { makeCheckpointRunner } from '../utils/reportJobResume.js'
 
 export function safeParseJson(rawContent) {
   if (!rawContent || typeof rawContent !== 'string') return null
@@ -1241,6 +1242,18 @@ export async function generateReportBundle(params = {}, options = {}) {
     industryVertical: resolvedIndustryVertical,
   })
 
+  // Stage checkpoints (27 Dec 2026): har finished paid lane Mongo mein
+  // persist hoti hai (params.onCheckpoint, await ke saath). Watchdog kill /
+  // deploy restart ke baad resume par finished lane reuse — 0 LLM call,
+  // dobara paisa nahi. Degraded result checkpoint nahi hota (predicate),
+  // warna transient failure resume par hamesha chipka rahega.
+  const runCheckpointed = makeCheckpointRunner({
+    checkpoints: (params.checkpoints && typeof params.checkpoints === 'object') ? params.checkpoints : {},
+    onCheckpoint: typeof params.onCheckpoint === 'function'
+      ? (stage, result) => params.onCheckpoint(stage, deCycle(result))
+      : null,
+  })
+
   // Resolve LinkedIn data & concurrent scraping strictly scoped to THIS run's submitted URL
   const effectiveLinkedinUrl = String(
     params.linkedinUrl ??
@@ -1273,7 +1286,7 @@ export async function generateReportBundle(params = {}, options = {}) {
         console.warn(`[ReportGen] Discarded mismatched stored user.linkedinData for "${effectiveLinkedinUrl}"`)
       }
       try {
-        const scrapedProfile = await scrapeLinkedInProfile(effectiveLinkedinUrl).catch((err) => {
+        const scrapedProfile = await runCheckpointed('linkedin_scrape', () => scrapeLinkedInProfile(effectiveLinkedinUrl), (r) => Boolean(r)).catch((err) => {
           console.warn('[ReportGen] LinkedIn profile scrape non-fatal fallback:', err.message)
           return null
         })
@@ -1349,28 +1362,6 @@ export async function generateReportBundle(params = {}, options = {}) {
       ? 'Healthcare Payer / Medicaid / Claims'
       : (targetRole || 'General')
   )
-
-  // Stage checkpoints (27 Dec 2026): each paid lane's result is persisted
-  // (params.onCheckpoint) as soon as it finishes. A deploy restart orphans
-  // the job; on resume, finished lanes are reused from params.checkpoints
-  // instead of re-running and re-billing the whole pipeline.
-  const checkpoints = (params.checkpoints && typeof params.checkpoints === 'object') ? params.checkpoints : {}
-  const runCheckpointed = async (stage, fn) => {
-    const saved = checkpoints[stage]
-    if (saved && saved.data != null) {
-      console.log(`[ReportGen] Checkpoint hit stage=${stage} — reusing finished lane, 0 LLM calls.`)
-      return saved.data
-    }
-    const result = await fn()
-    if (result != null && typeof params.onCheckpoint === 'function') {
-      try {
-        await params.onCheckpoint(stage, deCycle(result))
-      } catch (cpErr) {
-        console.warn(`[ReportGen] Checkpoint save failed stage=${stage}:`, cpErr.message)
-      }
-    }
-    return result
-  }
 
   // Stage 1: Parallel LLM Synthesis + Dynamic Action Plan + FullResumeRewrite + QACritic
   const [report, dynamicActionPlan, freshFullRewrite] = await Promise.all([
@@ -1476,7 +1467,7 @@ export async function generateReportBundle(params = {}, options = {}) {
           adminFlags: [flag],
         }
       }
-    }),
+    }, (r) => !r?.degraded),
   ])
 
   if (dynamicActionPlan?.sevenDayQuickPlan) {
@@ -1547,7 +1538,7 @@ export async function generateReportBundle(params = {}, options = {}) {
   // the report still builds, with the phase_signal_fallback label on the bottleneck
   // — static is not sold by calling it dynamic.
   try {
-    const dynamicResult = await runDirectDiagnosisForReport(
+    const dynamicResult = await runCheckpointed('dynamic_diagnosis', () => runDirectDiagnosisForReport(
       {
         userId: user?._id ? String(user._id) : (userId ? String(userId) : null),
         candidateName: user?.name || answers?.name || resumeJson?.candidate?.name || '',
@@ -1562,7 +1553,7 @@ export async function generateReportBundle(params = {}, options = {}) {
         matchedSituations: report.matched_situations || [],
       },
       { generateFn: params.dynamicDiagnosisGenerateFn || undefined }
-    )
+    ), (r) => r && r.status !== 'ERROR')
     applyDynamicDiagnosisToReport(report, dynamicResult)
   } catch (dynErr) {
     // The runner itself does not throw; this is the last safety net.
@@ -1922,12 +1913,12 @@ export async function generateReportBundle(params = {}, options = {}) {
       // there was no precomputed agent (headlines null 200/200).
       // params.linkedinSynthesisGenerateFn is only a test stand-in seam;
       // production undefined = llmGateway OpenRouter-only actual call.
-      const laneAgent = await runJoinedLinkedInLane(
+      const laneAgent = await runCheckpointed('linkedin_lane', () => runJoinedLinkedInLane(
         { linkedinData: liveLinkedinData, targetRole, resumeJson, answers,
           jdLabels: freshKeywordAlignment?.jdLabels || [],
           activityData: liveLinkedinPosts || user?.linkedinActivityData || null },
         { linkedinGenerateFn: params.linkedinSynthesisGenerateFn
-            || options.linkedinSynthesisGenerateFn || undefined })
+            || options.linkedinSynthesisGenerateFn || undefined }), (r) => Boolean(r?.dataAvailable))
       report.linkedin_agent = laneAgent?.dataAvailable
         ? { ...laneAgent, url: effectiveLinkedinUrl }
         : makeUnavailableLinkedinAgent(laneAgent?.reason || linkedinUnavailableReason || 'scrape_failed', effectiveLinkedinUrl)
