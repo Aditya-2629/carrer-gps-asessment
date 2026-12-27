@@ -1041,7 +1041,11 @@ export default function CraftureLivingCopilot({
           onDoubleClick={handleMascotDoubleClick}
           onMouseEnter={() => setIsStageHovered(true)}
           onMouseLeave={() => setIsStageHovered(false)}
-          className="relative w-[76px] h-[76px] sm:w-[148px] sm:h-[148px] flex items-center justify-center select-none group/mascot"
+          className={`relative flex items-center justify-center select-none group/mascot ${
+            isAssessment
+              ? 'w-14 h-14 sm:w-[148px] sm:h-[148px]'
+              : 'w-[76px] h-[76px] sm:w-[148px] sm:h-[148px]'
+          }`}
           title="Click to chat with Atlas · Drag to move"
         >
           {/* Tight radial-gradient elliptical floor shadow underneath */}

@@ -312,9 +312,9 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
   }, [handleNext])
 
   return (
-    <div className="quiz-card p-6 sm:p-8 relative">
+    <div className="quiz-card p-5 sm:p-8 relative">
       {/* Clean Card Header: Chapter badge + Step X of 14 */}
-      <div className="flex items-center justify-between gap-3 mb-4">
+      <div className="flex items-center justify-between gap-3 mb-5">
         {step.chapter ? (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--surface-strong)] border border-[var(--border-default)] text-xs font-semibold tracking-wide text-[var(--primary)]">
             <span className="text-sm select-none">{step.icon || '🧭'}</span>
@@ -335,7 +335,7 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
         initial={{ opacity: 0, y: 4 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-        className="mb-6"
+        className="mb-5 sm:mb-6"
       >
         <h2
           className="text-xl sm:text-2xl font-bold leading-snug mb-2 text-[var(--text-primary)]"
@@ -483,7 +483,7 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast }) 
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ delay: 0.15 }}
-        className="flex items-center gap-3 mt-8"
+        className="flex items-center gap-3 mt-7 sm:mt-8"
       >
         {!isFirst && (
           <button

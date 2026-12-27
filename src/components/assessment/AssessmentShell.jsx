@@ -108,7 +108,7 @@ export default function AssessmentShell() {
       {/* Top Header Bar */}
       <header
         role="banner"
-        className="sticky top-0 z-50 px-4 py-3 bg-[var(--surface-muted)] border-b border-[var(--border-default)] shadow-sm"
+        className="sticky top-0 z-50 px-4 py-2.5 sm:py-3 bg-[var(--surface-muted)] border-b border-[var(--border-default)] shadow-sm"
       >
         <div className="max-w-4xl mx-auto flex items-center justify-between gap-4">
           {/* Brand mark */}
@@ -123,12 +123,16 @@ export default function AssessmentShell() {
             </span>
           </div>
 
-          <MascotReaction
-            mood={progress >= 85 ? 'roadmap' : progress >= 50 ? 'chart' : 'thinking'}
-            size={52}
-            label="Crafture mascot thinking with you"
-            className="hidden sm:inline-block shrink-0"
-          />
+          {/* Mobile: sirf logo + ek chhota bottom mascot. Header mascot
+              desktop-only (inline display style hidden class ko override
+              kar raha tha, isliye wrapper div se chhupaya hai). */}
+          <div className="hidden sm:block shrink-0">
+            <MascotReaction
+              mood={progress >= 85 ? 'roadmap' : progress >= 50 ? 'chart' : 'thinking'}
+              size={52}
+              label="Crafture mascot thinking with you"
+            />
+          </div>
           {/* Actions & Theme */}
           <div className="flex items-center gap-2">
             {/* Theme Switcher Button */}
@@ -226,7 +230,7 @@ export default function AssessmentShell() {
       {/* Step content */}
       <main
         id="main-content"
-        className="flex-1 flex flex-col items-center justify-center px-3 sm:px-4 pt-6 pb-32 sm:py-10 overflow-x-clip"
+        className="flex-1 flex flex-col items-center justify-center px-4 pt-5 pb-28 sm:px-4 sm:py-10 overflow-x-clip"
       >
         <div className="w-full max-w-xl relative">
           <AnimatePresence mode="wait" custom={direction}>
