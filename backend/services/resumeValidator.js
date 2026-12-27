@@ -4,10 +4,16 @@
  * Grammar Normalization, and Missing Keywords Injection with Evidence Verification.
  */
 
-import { toPresentTense } from '../agents/resume/signals/patterns.js'
+import { sanitizeText, sanitizeLink, sanitizeLinkedIn, sanitizeResume } from './wireupGuards.js'
+
+// Code checks and warns; it never writes resume text (no tense swaps,
+// no keyword weaving, no invented summary/metric). Model writes.
 
 export const SENTINEL_ONLY = /^(?:degree|university|college|school|company|candidate|resume|n\/a|null|undefined)$/i
-export const SENTINEL_DEBUG = /\[Extracted Document Links:[^\]]*\]|\bundefined\b|\bnull\b/gi
+// "null payloads" / "undefined behavior" are legitimate tech phrases,
+// not parser sentinels (Alekya v2 critic) — strip null/undefined only
+// when not followed by a tech noun.
+export const SENTINEL_DEBUG = /\[Extracted Document Links:[^\]]*\]|\bundefined\b(?!\s+(?:behavior|values?|variables?|functions?|errors?|types?))|\bnull\b(?!\s+(?:payloads?|values?|pointers?|checks?|safety|references?|handling|exceptions?|objects?|fields?))/gi
 export const PLACEHOLDER_REGEX = /\[(?:ADD|TODO|TBD|INSERT)[^\]]*\]/i
 
 export const BANNED_BUZZWORDS = [
@@ -18,7 +24,39 @@ export const BANNED_BUZZWORDS = [
 
 export const META_COMMENTARY_WORDS = /\b(maintained clean chronological formatting|chronological formatting|integrating [A-Za-z0-9\s]+ into the primary|format of the resume|section with verified dates|re-written to|rewritten for ATS|as requested in the prompt)\b/i
 export const ACTION_VERB_REGEX = /\b(built|developed|designed|implemented|automated|led|reduced|increased|analy[sz]ed|delivered|created|managed|architected|migrated|optimized|engineered|spearheaded|orchestrated|coordinated|facilitated|deployed|resolved|scaled|formulated|directed|established|executed)\w*/i
-export const COMPANY_HEADER_REGEX = /^(?:Kitcoek|Recibo|Accenture|Deloitte|Infosys|TCS|PwC|Amazon|Google|Microsoft|\b[A-Za-z0-9\s&.,-]{2,40}\s+(?:Technologies|Tech|Solutions|Pvt|Ltd|LLC|Inc|Corporation|Corp))\b/i
+// Weak opener = the OPENING words hide the action ("Responsible for",
+// "Worked on", "Helped with"...). The old check ran a past-tense-only
+// verb list over the whole bullet, so every present-tense opener
+// (Develop / Automate / Gather / Query / Run...) was flagged weak —
+// 19 false warnings on one resume (reality-test critic, 22 Dec 2026).
+const WEAK_OPENER_RE = /^(?:responsible\s+for|worked\s+on|helped(?:\s+with)?|assisted(?:\s+with|\s+in)?|participated(?:\s+in)?|involved\s+in|tasked\s+with|duties\s+included|in\s+charge\s+of)\b/i
+const STRONG_OPENER_VERBS = new Set((
+  'develop automate consolidate query gather build design run script combine analyze analyse create segment maintain streamline write explore move add set tune train clean present lead led drive deliver implement architect migrate optimize optimise engineer coordinate facilitate deploy resolve scale formulate direct establish execute manage own spearhead orchestrate reduce increase improve cut save achieve enable boost lower raise accelerate eliminate prevent grow shrink halve double triple launch introduce transform modernize modernise digitize digitise refactor debug test validate reconcile forecast model dashboard report track monitor audit review document define partner collaborate support champion own handle oversee supervise mentor coach negotiate present publish research investigate identify recommend evaluate assess measure quantify prioritize prioritise plan execute ship release integrate configure administer troubleshoot diagnose repair upgrade replace retire decommission procure source negotiate forecast budget allocate approve verify ensure enforce comply inspect certify train onboard recruit hire interview'
+).split(/\s+/))
+export function isWeakOpener(text) {
+  const clean = String(text || '').replace(/^[\s\u2022\-*\u25aa\u2013\u2014]+/, '').trim()
+  if (!clean) return false
+  if (WEAK_OPENER_RE.test(clean)) return true
+  const opener = clean.match(/^([A-Za-z][A-Za-z'-]*)/)?.[1]?.toLowerCase() || ''
+  if (!opener) return false
+  // Present/base, past (-ed/-ied) and gerund forms of a known action verb
+  // are strong openers in either tense.
+  const stems = [opener, opener.replace(/ies$/, 'y'), opener.replace(/ied$/, 'y'),
+    opener.replace(/ed$/, ''), opener.replace(/ed$/, 'e'),
+    opener.replace(/ing$/, ''), opener.replace(/ing$/, 'e'),
+    opener.replace(/es$/, ''), opener.replace(/s$/, '')]
+  if (stems.some((v) => STRONG_OPENER_VERBS.has(v))) return false
+  if (ACTION_VERB_REGEX.test(opener)) return false
+  // Unknown opener word: only flag when it is clearly not a verb shape
+  // (noun/adjective-led fragment), never merely for being unlisted.
+  return !/(?:e|ed|ing|ize|ise|ify|ate)$/.test(opener)
+}
+
+// Word boundary after the corporate suffix ("Corp" must not match
+// "Corporate", "Tech" must not match "technology") and a header-only
+// remainder — a sentence mentioning "... Solutions team to ..." is a
+// bullet, not a leaked header (live-bucket critic).
+export const COMPANY_HEADER_REGEX = /^(?:(?:Kitcoek|Recibo|Accenture|Deloitte|Infosys|TCS|PwC|Amazon|Google|Microsoft)(?:\s+(?:Technologies|Tech|Solutions|Services|Pvt|Ltd|LLC|Inc|Corporation|Corp)\b\.?)?|[A-Z][A-Za-z0-9&.,-]*(?:\s+[A-Z][A-Za-z0-9&.,-]*){0,4}\s+(?:Technologies|Tech|Solutions|Pvt|Ltd|LLC|Inc|Corporation|Corp)\b\.?)(?:\s*,?\s*[A-Z][A-Za-z ,.'-]{1,30})?\s*$/i
 
 // Safe bullet marker regex preserving leading Markdown bold tags (e.g. **Built**)
 export const SAFE_BULLET_STRIP_REGEX = /^([•\-\u2022\u25E6\u2043\u2219]|\*(?!\*))\s*/
@@ -85,14 +123,11 @@ export function repairGrammar(rawText) {
     .replace(/\breduced of\b/gi, 'reduced')
     .replace(/\bassisted with to\b/gi, 'assisted with')
     .replace(/\bachievedsecurity\b/gi, 'achieved security')
-    .replace(/sanitization\s+security\s+audit\s+compliance/gi, 'sanitization, achieving 100% security audit compliance')
+    // NOTE: no invented-metric repair here. The old sanitization ->
+    // "achieving 100% security audit compliance" replacement fabricated
+    // a metric; grammar cleanup must never add claims.
     .replace(/\bzero-\s+downtime\b/gi, 'zero-downtime')
     .replace(/\bintent-\s+classification\b/gi, 'intent-classification')
-    // Purge repetitive microservice boilerplate clauses
-    .replace(/,?\s*by establishing decoupled microservice boundaries and resilient caching(?:,\s*enhancing operational throughput,\s*reducing execution latency,\s*and ensuring continuous production uptime)?\.?/gi, '.')
-    .replace(/,?\s*enhancing operational throughput,\s*reducing execution latency,\s*and ensuring continuous production uptime\.?/gi, '.')
-    // Buzzword rephrasings
-    .replace(/\bas measured by\s+([^,.;]+)/gi, 'targeting $1')
     .replace(/\s*—\s*/g, ', ')
     .replace(SENTINEL_DEBUG, '')
     // Clean dangling placeholder phrases cleanly
@@ -113,6 +148,9 @@ import {
   findNumberViolations,
   injectKeywordNaturally,
 } from './keywordInjector.js'
+import { formatSkillTitleCase, normalizeCategorizedSkills } from './skillCasing.js'
+
+export { formatSkillTitleCase, normalizeCategorizedSkills }
 
 export {
   extractNumbers,
@@ -157,7 +195,9 @@ export function isLeakedHeader(text) {
   const t = String(text || '').trim()
   if (t.length < 15) return true
   const isCompanyLike = COMPANY_HEADER_REGEX.test(t)
-  return isCompanyLike && !ACTION_VERB_REGEX.test(t)
+  // "Worked / Partnered / Supported ..." openers are bullets, never headers.
+  const hasBulletOpener = /^(?:worked|partnered|supported|assisted|contributed|provided|performed|handled|utilized|used|applied|responsible)\b/i.test(t)
+  return isCompanyLike && !hasBulletOpener && !ACTION_VERB_REGEX.test(t)
 }
 
 const SHORT_MONTHS = {
@@ -334,6 +374,10 @@ export function decodeHtmlEntities(str) {
     .replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'")
     .replace(/&#x2F;/gi, '/')
+    // Team5 M09: decode ke baad live tag kabhi bahar nahi.
+    .replace(/<\s*script\b[^>]*>[\s\S]*?<\s*\/\s*script\s*>/gi, '')
+    .replace(/<\s*\/?\s*(script|iframe|svg|object|embed|link|meta)\b[^>]*>/gi, '')
+    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
 }
 
 /**
@@ -605,16 +649,83 @@ export function determineSkillBucket(skill, targetRole = '') {
   return 'Backend & APIs'
 }
 
+/** Normalized URL key for link dedupe (scheme/www/trailing slash off). */
+export function normalizeLinkKey(url = '') {
+  return String(url || '').trim().toLowerCase()
+    .replace(/^\[.*?\]\((.*?)\)$/, '$1')
+    .replace(/^https?:\/\/(?:www\.)?/, '')
+    .replace(/\/+$/, '')
+}
+
+/**
+ * A bare label ("LinkedIn", "GitHub", "Portfolio") or a synthesized
+ * generic URL (linkedin.com/in/LinkedIn) is NOT a real link — never
+ * render or invent one (live-bucket critic).
+ */
+export function isGenericOrInventedLink(url = '') {
+  const u = String(url || '').trim()
+  if (!u) return true
+  if (/^(?:javascript|vbscript|data|file|blob):/i.test(u.replace(/[\u0000-\u0020]/g, ''))) return true // Team1: dangerous scheme = invented/dangerous link
+  if (/^\/\//.test(u)) return true // protocol-relative = bahar ka host
+  if (/^(?:linkedin|github|gitlab|portfolio|website|kaggle|leetcode|hackerrank|profile|link)$/i.test(u)) return true
+  if (/linkedin\.com\/in\/(?:linkedin|profile|user|username|name)\/?$/i.test(u)) return true
+  if (/github\.com\/(?:github|profile|user|username)\/?$/i.test(u)) return true
+  return false
+}
+
 /**
  * Universal Canonical Adapter: Normalizes all raw parser variations
  * into consistent fields (candidate_name, target_role, contact, experiences with IDs)
  */
-export function normalizeCanonical(raw = {}) {
+// Team5 M05/M11/M12/N29: huge input caps — content chup-chaap nahi,
+ // cap flags return mein; duplicate exact bullet ek baar.
+export function capBullets(list = [], { max = 40, maxChars = 1500 } = {}) {
+  const seen = new Set(); const out = []; let cappedOut = 0, duplicatesRemoved = 0, truncated = 0
+  for (const b of Array.isArray(list) ? list : []) {
+    let text = decodeHtmlEntities(safeString(b)).replace(/[\r\n]+/g, ' ').trim()
+    if (!text) continue
+    if (text.length > maxChars) { text = text.slice(0, maxChars).trim(); truncated++ }
+    const key = text.toLowerCase()
+    if (seen.has(key)) { duplicatesRemoved++; continue }
+    seen.add(key)
+    if (out.length >= max) { cappedOut++; continue }
+    out.push({ text, orig: b })
+  }
+  return { bullets: out, cappedOut, duplicatesRemoved, truncated }
+}
+const cleanName = (n) => {
+  const t = sanitizeText(decodeHtmlEntities(safeString(n))).replace(/[\r\n]+/g, ' ')
+    .replace(/[^\p{L}\p{M} .'-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 80)
+  return /\p{L}/u.test(t) ? t : ''
+}
+const cleanEmail = (e) => {
+  const rawE = safeString(e).trim(); if (/\s/.test(rawE)) return ''
+  const t = rawE.slice(0, 254)
+  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t) ? t : ''
+}
+export function normalizeCanonical(rawInput = {}) {
+  // Team1: null/string/array input graceful empty canonical, crash/invent nahi.
+  const rawObj = (rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)) ? rawInput : {}
+  // Team1: entry par injection sanitize (script/onerror/svg/iframe/js link).
+  const raw = sanitizeResume(rawObj).resume
   const c = raw.candidate || {}
   const exps = raw.experiences || raw.experience || []
   const projs = raw.projects || raw.featuredProjects || []
   const edu = raw.education || raw.educations || []
-  const certs = raw.certifications || raw.licensesAndCertifications || []
+  const certs = raw.certifications || raw.licensesAndCertifications || raw.canonicalResume?.certifications || []
+  const toTextList = (arr) => (Array.isArray(arr) ? arr : [])
+    .map((item) => decodeHtmlEntities(safeString(typeof item === 'string' ? item : (item?.name || item?.text || item?.title || ''))))
+    .filter(Boolean)
+  const achievements = toTextList(raw.achievements || raw.canonicalResume?.achievements || [])
+  const languages = toTextList(raw.languages || raw.canonicalResume?.languages || [])
+  const links = (Array.isArray(raw.links) ? raw.links : (raw.canonicalResume?.links || []))
+    .map((item) => (typeof item === 'string'
+      ? { label: '', url: item.trim() }
+      : {
+          label: safeString(item?.label || item?.name || item?.title || ''),
+          url: safeString(item?.url || item?.link || item?.href || ''),
+        }))
+    .filter((l) => l.url)
 
   let rawSummary = safeString(
     raw.summary?.text ?? (typeof raw.summary === 'string' ? raw.summary : (raw.professional_summary || raw.summaryText || ''))
@@ -622,13 +733,85 @@ export function normalizeCanonical(raw = {}) {
   const rawTarget = safeString(c.targetRole || raw.target_role || raw.targetRole || '')
   const cleanTarget = cleanTargetRoleTitle('', decodeHtmlEntities(rawTarget))
 
+  // Headline preservation: the candidate's own headline carries domain +
+  // tool keywords ("Data Analyst | Supply Chain Analytics | SQL | Python
+  // | Power BI"). target_role alone ("Data Analyst") must never replace
+  // it at render time (reality-test critic, 22 Dec 2026). Pick the
+  // richest headline-shaped value from every shape the pipeline emits.
+  const headlineCandidates = [
+    safeString(raw.headline || ''),
+    safeString(c.headline || ''),
+    safeString(raw.originalHeadline || ''),
+    ...(Array.isArray(raw.header) ? raw.header.map((l) => safeString(l)) : []),
+  ].map((h) => decodeHtmlEntities(h).trim())
+    .filter((h) => h && !h.includes('@') && !/\d{3}[-. ]\d{3}/.test(h) &&
+      h.toLowerCase() !== safeString(c.name || raw.candidate_name || '').toLowerCase())
+  const headline = headlineCandidates
+    .sort((a, b) => (b.includes('|') - a.includes('|')) || (b.length - a.length))[0] || ''
+
+  // Contact: merge nested (candidate.contact / raw.contact) and top-level
+  // shapes, then expose BOTH — nested `contact` and flattened top-level
+  // phone/email/location/linkedin/github/portfolio — so no renderer can
+  // silently drop the contact line by reading the other shape.
+  const contact = {}
+  for (const src of [c.contact, raw.contact]) {
+    if (src && typeof src === 'object') {
+      for (const [k, v] of Object.entries(src)) {
+        if (v && !contact[k]) contact[k] = v
+      }
+    }
+  }
+  for (const key of ['phone', 'email', 'location', 'linkedin', 'github', 'portfolio', 'website']) {
+    if (!contact[key] && (raw[key] || c[key])) contact[key] = raw[key] || c[key]
+  }
+  if (contact.location && typeof contact.location === 'object') {
+    contact.location = extractLocation(contact.location)
+  }
+  // Bare labels are not URLs: "LinkedIn" in the linkedin field must not
+  // become linkedin.com/in/LinkedIn downstream.
+  for (const key of ['linkedin', 'github', 'portfolio', 'website']) {
+    if (contact[key] && isGenericOrInventedLink(contact[key])) contact[key] = ''
+  }
+  // Team1 wire-up: injection sanitize — dangerous scheme/host-spoof link drop,
+  // sahi https/mailto/tel/bare-domain bacha. LinkedIn sirf poora profile URL.
+  if (contact.linkedin) contact.linkedin = sanitizeLinkedIn(contact.linkedin)
+  for (const key of ['github', 'portfolio', 'website']) {
+    if (contact[key]) contact[key] = sanitizeLink(contact[key])
+  }
+  // LINKS section must not repeat the contact line: drop links that
+  // duplicate contact linkedin/github/portfolio, generic labels, and
+  // duplicates within the list itself (all four live resumes had a
+  // duplicate LINKS section).
+  const contactLinkKeys = new Set(
+    [contact.linkedin, contact.github, contact.portfolio, contact.website]
+      .filter(Boolean).map(normalizeLinkKey)
+  )
+  const seenLinkKeys = new Set()
+  const cleanedLinks = links.filter((l) => {
+    if (isGenericOrInventedLink(l.url)) return false
+    const key = normalizeLinkKey(l.url)
+    if (!key || contactLinkKeys.has(key) || seenLinkKeys.has(key)) return false
+    seenLinkKeys.add(key)
+    return true
+  })
+
   return {
     ...raw,
-    candidate_name: decodeHtmlEntities(safeString(c.name || raw.candidate_name || raw.name || '')),
+    candidate_name: cleanName(c.name || raw.candidate_name || raw.name || ''),
     target_role: cleanTarget,
-    contact: c.contact || raw.contact || {},
-    summary: decodeHtmlEntities(rawSummary),
-    years_of_experience: raw.years_of_experience || raw.yearsExperience || 3,
+    headline: headline ? formatSkillTitleCase(headline) : '',
+    contact,
+    phone: contact.phone || '',
+    email: cleanEmail(contact.email || ''),
+    location: contact.location || '',
+    linkedin: contact.linkedin || '',
+    github: contact.github || '',
+    portfolio: contact.portfolio || contact.website || '',
+    skills: (raw.skills && typeof raw.skills === 'object' && !Array.isArray(raw.skills))
+      ? normalizeCategorizedSkills(raw.skills)
+      : raw.skills,
+    summary: sanitizeText(decodeHtmlEntities(rawSummary)),
+    years_of_experience: raw.years_of_experience ?? raw.yearsExperience ?? null, // Team1: invented 3 saal band, unknown = null
     experiences: exps.map((e, i) => {
       const id = e.id ?? `exp_${pad(i + 1, 3)}`
       return {
@@ -638,9 +821,8 @@ export function normalizeCanonical(raw = {}) {
         role: decodeHtmlEntities(safeString(e.role || e.title || '')),
         location: decodeHtmlEntities(extractLocation(e.location)),
         duration: formatDateRange(e.startDate, e.endDate || e.duration, e.isCurrent) || safeString(e.duration || '').replace(/\s*[–-]\s*$/, ''),
-        bullets: (e.bullets || []).map((b, j) => {
-          const text = decodeHtmlEntities(safeString(b))
-          const bId = (typeof b === 'object' && b?.id) ? b.id : `${id}_b${pad(j + 1, 2)}`
+        bullets: capBullets(e.bullets || []).bullets.map(({ text, orig }, j) => {
+          const bId = (typeof orig === 'object' && orig?.id) ? orig.id : `${id}_b${pad(j + 1, 2)}`
           return { id: bId, text }
         }),
       }
@@ -653,10 +835,11 @@ export function normalizeCanonical(raw = {}) {
         title: decodeHtmlEntities(safeString(p.title || p.name || 'Project')),
         techStack: decodeHtmlEntities(safeString(p.techStack || (Array.isArray(p.technologies) ? p.technologies.join(', ') : (p.technologies || '')))),
         dates: formatDateRange(p.startDate, p.endDate || p.dates, false) || safeString(p.dates || '').replace(/\s*[–-]\s*$/, ''),
-        link: safeString(p.link || p.github || ''),
-        bullets: (Array.isArray(p.bullets) ? p.bullets : [p.description].filter(Boolean)).map((b, j) => {
-          const text = decodeHtmlEntities(safeString(b))
-          const bId = (typeof b === 'object' && b?.id) ? b.id : `${id}_b${pad(j + 1, 2)}`
+        description: safeString(p.description || ''),
+        link: safeString(p.link || p.url || p.demo || p.github || ''),
+        url: safeString(p.url || p.link || p.demo || p.github || ''),
+        bullets: capBullets(Array.isArray(p.bullets) && p.bullets.length > 0 ? p.bullets : [p.description].filter(Boolean)).bullets.map(({ text, orig }, j) => {
+          const bId = (typeof orig === 'object' && orig?.id) ? orig.id : `${id}_b${pad(j + 1, 2)}`
           return { id: bId, text }
         }),
       }
@@ -671,6 +854,9 @@ export function normalizeCanonical(raw = {}) {
       }
     }),
     certifications: certs.map((ct) => decodeHtmlEntities(safeString(typeof ct === 'string' ? ct : ct?.name || ct?.title || ''))).filter(Boolean),
+    achievements,
+    languages,
+    links: cleanedLinks,
   }
 }
 
@@ -693,11 +879,34 @@ const EVIDENCE_ALIASES = {
   'data visualization': ['tableau', 'power bi', 'looker', 'dashboards', 'metabase'],
 }
 
+// v10/F skills-row labels: Process Improvement / Data Visualization /
+// Statistics live in the Technical Skills row; bullets carry the
+// WORK evidence, not the literal label (forcing it in read as
+// keyword stuffing — E testing review). Work evidence in a bullet
+// therefore injects the label into skills, exactly as a literal
+// mention did. Evidence is mechanism-specific (dashboards built,
+// reporting automated freeing hours, regression/ARIMA/t-tests),
+// never a bare related-tool claim.
+const SKILLS_ROW_EVIDENCE = {
+  'process improvement': [
+    /\bautomat\w*\b[^.]{0,80}\b(freeing|hours|manual|effort|reporting|workflow|efficiency|improvement)/i,
+    /\b(freeing|saved|saving)\b[^.]{0,40}\b(hours|manual effort)/i,
+  ],
+  'data visualization': [
+    /\b(power bi|tableau|looker|qlik)\s+dashboards?\b/i,
+    /\bdashboards?\b[^.]{0,60}\b(kpis?|users|stakeholders|requirements)\b/i,
+  ],
+  statistics: [
+    /\b(regression|arima|exponential smoothing|t-tests?|hypothesis testing)\b/i,
+  ],
+}
+
 /**
  * Checks if a URL is fake, dummy, or sentinel
  */
 function isFakeUrl(url) {
   if (!url) return true
+  if (isGenericOrInventedLink(url)) return true
   return /example\.com|fakeurl|dummy|placeholder|localhost|\[|\]/i.test(url)
 }
 
@@ -709,6 +918,7 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
   const warnings = []
   const appliedKeywords = []
   const pendingKeywords = []
+  const adminFlags = []
 
   const normalized = normalizeCanonical(canonicalResume)
   const sanitized = JSON.parse(JSON.stringify(normalized))
@@ -727,6 +937,13 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
     ...(sanitized.education || []).flatMap((ed) => [ed.degree, ed.school]),
   ]
   const candidateCorpus = candidateCorpusParts.filter(Boolean).join(' ').toLowerCase()
+  // Bullet/project proof corpus ONLY: summary/skills mentions are claimed,
+  // and a related tool (Tableau) is not proof of the JD skill itself
+  // (Data Visualization ghusa bina flag — live-bucket critic).
+  const bulletProofCorpus = [
+    ...(sanitized.experiences || []).flatMap((e) => (e.bullets || []).map((b) => b.text)),
+    ...(sanitized.projects || []).flatMap((p) => (p.bullets || []).map((b) => b.text)),
+  ].filter(Boolean).join(' ').toLowerCase()
 
   // 3. Process Missing JD Keywords
   const normalizedJdKeywords = (Array.isArray(jdKeywords) ? jdKeywords : [])
@@ -738,6 +955,19 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
       }
     })
     .filter((k) => k.keyword.length >= 2)
+  // Declared skills-row labels from gated bullets join the keyword
+  // list even when the JD bucket slice did not carry them: their
+  // home is the skills row, evidence-checked below like the rest.
+  for (const b of tailoredBullets || []) {
+    for (const kw of b?.addedKeywords || []) {
+      const keyword = String(kw || '').trim()
+      if (SKILLS_ROW_EVIDENCE[keyword.toLowerCase()] &&
+        !normalizedJdKeywords.some(
+          (k) => k.keyword.toLowerCase() === keyword.toLowerCase())) {
+        normalizedJdKeywords.push({ keyword, count: 1 })
+      }
+    }
+  }
 
   const existingSkillsSet = new Set()
   const registerSkill = (name) => {
@@ -766,13 +996,26 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
     const kwLow = keyword.toLowerCase()
     if (existingSkillsSet.has(kwLow)) return
 
-    // Evidence check: direct mention in candidate corpus or via verified aliases
-    const directMention = new RegExp(`\\b${kwLow.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(candidateCorpus)
+    // Evidence = direct mention in an experience/project BULLET only.
+    // Alias/related-tool or summary/skills mention is claimed at best:
+    // no silent injection, admin flag + pending instead.
+    const kwRe = new RegExp(`\\b${kwLow.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')
+    const directMention = kwRe.test(bulletProofCorpus)
     const aliases = EVIDENCE_ALIASES[kwLow] || []
-    const aliasMention = aliases.some((al) => candidateCorpus.includes(al))
-    const hasEvidence = directMention || aliasMention
+    const aliasMention = aliases.some((al) => new RegExp(`\\b${al.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(candidateCorpus))
+    const claimedMention = !directMention && (kwRe.test(candidateCorpus) || aliasMention)
+    // Evidence alone never silently injects: the label must also
+    // be declared on a gated bullet (writer evidence claim that
+    // passed the default-allow gate), else it stays pending with
+    // an admin flag (live-bucket critic rule).
+    const declaredSkillsRow = (tailoredBullets || []).some((b) =>
+      (b?.addedKeywords || []).some(
+        (kw) => String(kw || '').trim().toLowerCase() === kwLow))
+    const skillsRowEvidence = declaredSkillsRow &&
+      (SKILLS_ROW_EVIDENCE[kwLow] || [])
+        .some((re) => re.test(bulletProofCorpus))
 
-    if (hasEvidence) {
+    if (directMention || skillsRowEvidence) {
       // A. Inject into Technical Skills under exact matching category bucket
       const categoryBucket = determineSkillBucket(keyword, sanitized.target_role)
       if (Array.isArray(sanitized.skills)) {
@@ -789,12 +1032,23 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
       appliedKeywords.push({ keyword, location: `Technical Skills (${categoryBucket})` })
       verifiedKeywordsToInject.push({ keyword, kwLow, aliases })
     } else {
-      // No evidence: DO NOT inject into resume; push to pendingKeywords
+      // No bullet proof: DO NOT inject into resume; pending + admin flag
+      // when a related/claimed mention tempted the injection.
+      if (claimedMention) {
+        const flag = {
+          kind: 'related_skill_injection_blocked',
+          keyword,
+          action: `"${keyword}" is only claimed/related (summary, skills list or a related tool), not proven in a bullet. It was NOT injected into Technical Skills; confirm hands-on use with the candidate before adding.`,
+        }
+        adminFlags.push(flag)
+        warnings.push({ type: 'related_skill_injection_blocked', keyword, message: flag.action })
+      }
       pendingKeywords.push({
         keyword,
         jdCount: count,
-        status: 'Add only if true',
+        status: claimedMention ? 'Claimed/related only — confirm before adding' : 'Add only if true',
         suggestedLocation: 'Technical Skills or Projects',
+        ...(claimedMention ? { adminFlag: 'related_skill_injection_blocked' } : {}),
       })
     }
   })
@@ -840,17 +1094,30 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
     }
   }
 
-  // 6. Professional Summary (Synthesize role-aligned fallback if missing)
-  let sum = sanitized.summary || ''
-  if (!sum) {
-    const roleTitle = sanitized.target_role || 'Software Professional'
-    sum = `Results-driven ${roleTitle} with experience delivering scalable systems, optimized workflows, and reliable production architectures. Proven track record of improving operational efficiency, driving cross-functional collaboration, and delivering measurable business outcomes.`
+  // Keep flattened top-level contact fields in sync with the cleaned
+  // nested contact (renderers read either shape).
+  if (sanitized.contact) {
+    for (const key of ['phone', 'email', 'location', 'linkedin', 'github', 'portfolio']) {
+      sanitized[key] = sanitized.contact[key] || sanitized[key] || ''
+    }
   }
-  sum = repairGrammar(sum)
-  const openP = (sum.match(/\(/g) || []).length
-  const closeP = (sum.match(/\)/g) || []).length
-  if (openP > closeP) sum += ')'.repeat(openP - closeP)
-  if (!/[.!?]$/.test(sum)) sum += '.'
+
+  // 6. Professional Summary: missing stays missing (honest empty +
+  // warning). Code never fabricates a generic summary.
+  let sum = sanitized.summary || ''
+  if (!sum.trim()) {
+    warnings.push({
+      type: 'missing_summary', field: 'summary',
+      message: 'No professional summary on the resume; left empty instead of fabricating one. Admin/model to write it from verified facts.',
+    })
+    sum = ''
+  } else {
+    sum = repairGrammar(sum)
+    const openP = (sum.match(/\(/g) || []).length
+    const closeP = (sum.match(/\)/g) || []).length
+    if (openP > closeP) sum += ')'.repeat(openP - closeP)
+    if (!/[.!?]$/.test(sum)) sum += '.'
+  }
   sanitized.summary = sum
 
   // 7. Known Companies for Cross-Company Leak Detection
@@ -876,10 +1143,13 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
     role = role.replace(/\s*[(|,-]?\s*\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}.*$/i, '')
                .replace(/\s*\b(?:19|20)\d{2}\b.*$/, '').trim()
 
-    // Deduplicate location if present inside company string
+    // Deduplicate location only when it is a separated suffix
+    // ("Acme, Chicago"). A bare-space suffix is part of the legal
+    // employer name ("OPTUM INDIA", "PwC USA") and must survive even
+    // when the location field repeats it (Sanjana re-run critic).
     let location = String(exp.location || '').trim()
     if (company && location && company.toLowerCase().includes(location.toLowerCase())) {
-      company = company.replace(new RegExp(`,?\\s*${location.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'), '').trim()
+      company = company.replace(new RegExp(`\\s*[,|\\-]\\s*${location.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'), '').trim()
     }
 
     const isCurrent = exp.isCurrent === true || /present|current|now/i.test(exp.endDate || '') || /present|current|now/i.test(exp.dates || '') || /present|current|now/i.test(exp.duration || '')
@@ -908,13 +1178,9 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
         }
       }
 
-      // Check Placeholders: Never delete text leaving an incomplete fragment.
       if (PLACEHOLDER_REGEX.test(candidateText)) {
-        candidateText = cleanPlaceholderClause(candidateText)
-        if (!candidateText || candidateText.length < 15) {
-          warnings.push({ type: 'needs_input', bulletId: bId, message: `Rewrite contained unresolved placeholder; reverted to original bullet.` })
-          candidateText = origText
-        }
+        warnings.push({ type: 'needs_input', bulletId: bId, message: 'Rewrite contained unresolved placeholder; reverted to original bullet (code does not rewrite around placeholders).' })
+        candidateText = origText
       }
 
       // Truth Check: Strict Number Integrity (allow LLM-calibrated addedMetrics)
@@ -940,47 +1206,27 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
       // Cross-company leak check (e.g. Shure inside PwC)
       const otherCompanies = allCompanies.filter((c) => c.toLowerCase() !== company.toLowerCase())
       for (const otherC of otherCompanies) {
-        if (otherC.length >= 4 && new RegExp(`\\b${otherC.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(candidateText)) {
-          warnings.push({ type: 'cross_company_leak', company: otherC, hostCompany: company, bulletId: bId })
-          candidateText = candidateText.replace(new RegExp(`\\s*(?:at|for|with)\\s+${otherC.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s+[A-Za-z]+)?`, 'gi'), '').trim()
+        if (otherC.length >= 4 && new RegExp(`\\b${otherC.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(candidateText) &&
+            !new RegExp(`\\b${otherC.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(origText)) {
+          warnings.push({ type: 'cross_company_leak', company: otherC, hostCompany: company, bulletId: bId, message: 'Rewrite names another employer; reverted to original bullet.' })
+          candidateText = origText
         }
       }
 
-      // Generic Term Rephrasing for verified JD keywords
+      // Generic term -> JD keyword: code does NOT weave/replace text.
+      // Surface a suggestion for the model/admin instead.
       for (const item of verifiedKeywordsToInject) {
         const { keyword, kwLow } = item
-        const genericRules = [
-          {
-            matches: ['sql', 'postgresql', 'postgres', 'mysql', 'oracle'],
-            test: /\brelational databases?\b|\brdbms\b/i,
-            replace: (t) => t.replace(/\brelational databases?\b|\brdbms\b/gi, `${keyword} database`),
-          },
-          {
-            matches: ['docker'],
-            test: /\b(?:containers?|containerized|containerization)\b/i,
-            replace: (t) => t.replace(/\bcontainerized\b/gi, `${keyword}-containerized`)
-                             .replace(/\bcontainers?\b/gi, `${keyword} containers`)
-                             .replace(/\bcontainerization\b/gi, `${keyword} containerization`),
-          },
-          {
-            matches: ['aws', 'azure', 'gcp', 'google cloud'],
-            test: /\bcloud infrastructure\b|\bcloud environment\b/i,
-            replace: (t) => t.replace(/\bcloud infrastructure\b|\bcloud environment\b/gi, `${keyword} cloud infrastructure`),
-          },
-          {
-            matches: ['fastapi', 'express', 'flask'],
-            test: /\brestful apis?\b|\brest apis?\b/i,
-            replace: (t) => t.replace(/\brestful apis?\b|\brest apis?\b/gi, `${keyword} REST endpoints`),
-          },
-        ]
-
-        for (const gr of genericRules) {
-          if (gr.matches.includes(kwLow) && gr.test.test(candidateText)) {
-            candidateText = gr.replace(candidateText)
-            appliedKeywords.push({ keyword, location: `Replaced generic terminology in ${bId}` })
-            item.injectedInBullet = true
-            break
-          }
+        const genericHit =
+          (['sql', 'postgresql', 'postgres', 'mysql', 'oracle'].includes(kwLow) && /\brelational databases?\b|\brdbms\b/i.test(candidateText)) ||
+          (kwLow === 'docker' && /\b(?:containers?|containerized|containerization)\b/i.test(candidateText)) ||
+          (['aws', 'azure', 'gcp', 'google cloud'].includes(kwLow) && /\bcloud infrastructure\b|\bcloud environment\b/i.test(candidateText)) ||
+          (['fastapi', 'express', 'flask'].includes(kwLow) && /\brestful apis?\b|\brest apis?\b/i.test(candidateText))
+        if (genericHit && !new RegExp(`\\b${keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(candidateText)) {
+          warnings.push({
+            type: 'keyword_weave_suggestion', keyword, bulletId: bId,
+            message: `Bullet uses a generic term where verified keyword "${keyword}" could be named by the model; code left the text unchanged.`,
+          })
         }
       }
 
@@ -1000,24 +1246,19 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
       }
 
       // Weak opener check: NEVER drop bullet! Emit warning and KEEP the bullet.
-      if (!ACTION_VERB_REGEX.test(candidateText)) {
+      if (isWeakOpener(candidateText)) {
         warnings.push({ type: 'weak_opener', bullet: candidateText, bulletId: bId })
       }
 
-      // Enforce active present tense on opening verb ONLY if bullet does not already contain past-tense verbs
+      // Tense opener: check + warn only. Code never swaps the verb.
       if (isCurrent && candidateText) {
-        const m = candidateText.match(/^([•\-*▪–—\s]*)([A-Za-z]+)\b(.*)$/s)
-        if (m) {
-          const prefix = m[1]
-          const firstWord = m[2]
-          const rest = m[3]
-          const hasPastVerbInRest = /\b(?:coordinated|validated|analyzed|delivered|implemented|designed|developed|managed|automated|conducted|documented|defined|streamlined|leveraged|created|supported|reviewed|prepared|tracked|collaborated|partnered|built|led|drove|optimized|established|spearheaded|consolidated|audited|facilitated)\b/i.test(rest)
-          if (!hasPastVerbInRest) {
-            const presentWord = toPresentTense(firstWord)
-            if (presentWord && presentWord.toLowerCase() !== firstWord.toLowerCase()) {
-              candidateText = `${prefix}${presentWord}${rest}`
-            }
-          }
+        const m = candidateText.match(/^[•\-*▪–—\s]*([A-Za-z]+)\b/)
+        if (m && /(?:ed|built|led|drove|ran|wrote|made|took|gave|found|kept|sent|grew|knew|chose|spoke|broke|won|lost|paid|sold|told|thought|bought|brought|caught|taught|met|held|stood|understood|became|began|fell|drew|paid)$/i.test(m[1]) &&
+            !/^(?:need|speed|seed|indeed)$/i.test(m[1])) {
+          warnings.push({
+            type: 'tense_opener', bulletId: bId, opener: m[1],
+            message: `Current-role bullet opens with past-tense "${m[1]}"; model/admin to fix, code left text unchanged.`,
+          })
         }
       }
 
@@ -1075,11 +1316,8 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
       }
 
       if (PLACEHOLDER_REGEX.test(candidateText)) {
-        candidateText = cleanPlaceholderClause(candidateText)
-        if (!candidateText || candidateText.length < 15) {
-          warnings.push({ type: 'needs_input', bulletId: pbId })
-          candidateText = origText
-        }
+        warnings.push({ type: 'needs_input', bulletId: pbId, message: 'Rewrite contained unresolved placeholder; reverted to original bullet.' })
+        candidateText = origText
       }
 
       // Check Number Integrity on project rewrites (allow LLM-calibrated addedMetrics)
@@ -1099,7 +1337,7 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
       candidateText = repairGrammar(candidateText)
 
       // Weak opener check: emit warning and KEEP bullet
-      if (!ACTION_VERB_REGEX.test(candidateText)) {
+      if (isWeakOpener(candidateText)) {
         warnings.push({ type: 'weak_opener', bullet: candidateText, bulletId: pbId })
       }
 
@@ -1115,6 +1353,8 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
       dates,
       label,
       link,
+      url: link,
+      description: p.description || '',
       bullets: cleanBullets,
     }
   }).filter((p) => p.title)
@@ -1150,10 +1390,15 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
     })
     .filter((c) => c && c.length >= 2 && !SENTINEL_ONLY.test(c))
 
+  // Team1 wire-up: final output par injection sanitize (script/onerror/
+  // svg/iframe/javascript:) — stored XSS raasta band, content na kate.
+  const finalClean = sanitizeResume(sanitized)
+  if (finalClean.dropped.length) warnings.push({ type: 'injection_sanitized', dropped: finalClean.dropped })
   return {
-    sanitizedResume: sanitized,
+    sanitizedResume: finalClean.resume,
     warnings,
     appliedKeywords,
     pendingKeywords,
+    adminFlags,
   }
 }

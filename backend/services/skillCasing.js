@@ -1,0 +1,248 @@
+/**
+ * Skill casing + category sanity — shared by the rewrite pass, the
+ * sanitizer and both DOCX builders (JS + Python mirror).
+ *
+ * Titlecase must never mangle known acronyms / brand casings:
+ * "Dbt" -> "dbt", "Bi & Reporting" -> "BI & Reporting",
+ * "Ai (Project)" -> "AI (Project)", "Sql" -> "SQL".
+ * (Reality-test critic round, 22 Dec 2026.)
+ */
+
+export const SKILL_ACRONYM_MAP = {
+  dbt: 'dbt',
+  bi: 'BI',
+  ai: 'AI',
+  ml: 'ML',
+  sql: 'SQL',
+  nosql: 'NoSQL',
+  etl: 'ETL',
+  elt: 'ELT',
+  aws: 'AWS',
+  gcp: 'GCP',
+  api: 'API',
+  apis: 'APIs',
+  rest: 'REST',
+  ci: 'CI',
+  cd: 'CD',
+  kpi: 'KPI',
+  kpis: 'KPIs',
+  dax: 'DAX',
+  eda: 'EDA',
+  uat: 'UAT',
+  erp: 'ERP',
+  crm: 'CRM',
+  // RERATE2: HR-domain acronyms were case-mangled (ATS->Ats, HRIS->Hris).
+  ats: 'ATS',
+  hris: 'HRIS',
+  shrm: 'SHRM',
+  fmla: 'FMLA',
+  eeoc: 'EEOC',
+  sku: 'SKU',
+  skus: 'SKUs',
+  hipaa: 'HIPAA',
+  rag: 'RAG',
+  llm: 'LLM',
+  faiss: 'FAISS',
+  jira: 'JIRA',
+  vba: 'VBA',
+  seo: 'SEO',
+  sem: 'SEM',
+  html: 'HTML',
+  css: 'CSS',
+  js: 'JS',
+  ui: 'UI',
+  ux: 'UX',
+  qa: 'QA',
+  brd: 'BRD',
+  frd: 'FRD',
+  srs: 'SRS',
+  wms: 'WMS',
+  tms: 'TMS',
+  hr: 'HR',
+  fp: 'FP',
+  pandas: 'Pandas',
+  numpy: 'NumPy',
+  scipy: 'SciPy',
+  pyspark: 'PySpark',
+  postgresql: 'PostgreSQL',
+  mysql: 'MySQL',
+  snowflake: 'Snowflake',
+  airflow: 'Airflow',
+  tableau: 'Tableau',
+  excel: 'Excel',
+  git: 'Git',
+  github: 'GitHub',
+  gitlab: 'GitLab',
+  streamlit: 'Streamlit',
+  'scikit-learn': 'Scikit-learn',
+  statsmodels: 'Statsmodels',
+  matplotlib: 'Matplotlib',
+  seaborn: 'Seaborn',
+  xlookup: 'XLOOKUP',
+  athena: 'Athena',
+  redshift: 'Redshift',
+  s3: 'S3',
+  // Live-bucket critic acronyms (Html5/Css3/Jwt/Rbac/Wcag/Jaws/Nvda/Tdd/
+  // Sdlc/Json/Rtm/Hedis/Fhir/Edi/Icd-10/Cpt/Hcpcs/Drg/Phi/Sas/Pmpm
+  // mangling band karo).
+  html5: 'HTML5',
+  css3: 'CSS3',
+  jwt: 'JWT',
+  rbac: 'RBAC',
+  wcag: 'WCAG',
+  jaws: 'JAWS',
+  nvda: 'NVDA',
+  tdd: 'TDD',
+  bdd: 'BDD',
+  sdlc: 'SDLC',
+  json: 'JSON',
+  xml: 'XML',
+  rtm: 'RTM',
+  hedis: 'HEDIS',
+  fhir: 'FHIR',
+  hl7: 'HL7',
+  edi: 'EDI',
+  icd: 'ICD',
+  'icd-10': 'ICD-10',
+  cpt: 'CPT',
+  hcpcs: 'HCPCS',
+  drg: 'DRG',
+  phi: 'PHI',
+  pii: 'PII',
+  sas: 'SAS',
+  pmpm: 'PMPM',
+  r: 'R',
+  c: 'C',
+  // Alekya v2 critic: Jsp/Ajax/Aria/Pytest/WCAG 2.1 Aa mangling.
+  jsp: 'JSP',
+  ajax: 'AJAX',
+  aria: 'ARIA',
+  pytest: 'pytest',
+  aa: 'AA',
+  oauth: 'OAuth',
+  websockets: 'WebSockets',
+  socket: 'Socket',
+}
+
+// Dotted brands titlecase splits at the dot ("React.JS", "Node.JS",
+// "D3.JS" — Alekya v2 critic). Restore brand casing before word casing.
+const DOTTED_BRANDS = [
+  [/\breact\.js\b/gi, 'React.js'],
+  [/\bnode\.js\b/gi, 'Node.js'],
+  [/\bnext\.js\b/gi, 'Next.js'],
+  [/\bexpress\.js\b/gi, 'Express.js'],
+  [/\bd3\.js\b/gi, 'D3.js'],
+  [/\bvue\.js\b/gi, 'Vue.js'],
+  [/\bangular\.js\b/gi, 'Angular.js'],
+  [/\bnest\.js\b/gi, 'Nest.js'],
+  [/\bnuxt\.js\b/gi, 'Nuxt.js'],
+  [/\bsocket\.io\b/gi, 'Socket.IO'],
+  // Version suffixes stay lowercase: "React Router 7.x", "Bootstrap 4.x/5.x".
+  [/(\d)\.X\b/g, '$1.x'],
+]
+
+const MINOR_WORDS = new Set(['and', 'or', 'of', 'the', 'for', 'in', 'on', 'to', 'with', 'via', 'by'])
+
+/** Acronym-safe titlecase for a skill or category label. */
+export function formatSkillTitleCase(skillStr = '') {
+  if (!skillStr || typeof skillStr !== 'string') return ''
+  // Whole-string ALL CAPS (headline / category shouted by a parser) is
+  // decapped first; acronym map below restores SQL/BI/AI/dbt casing.
+  // RERATE2: a single short ALL-CAPS token is an acronym the candidate
+  // claimed (ATS, HRIS) — never decap it into Ats/Hris. Only multi-word
+  // shouted strings (categories) are decapped.
+  const trimmed = skillStr.trim()
+  if (/^[A-Z][A-Z0-9+#.-]{1,7}$/.test(trimmed) && !SKILL_ACRONYM_MAP[trimmed.toLowerCase()]) {
+    return trimmed
+  }
+  const input = skillStr === skillStr.toUpperCase() && /[A-Z]{3,}/.test(skillStr) &&
+      /\s/.test(trimmed)
+    ? skillStr.toLowerCase()
+    : skillStr
+  const cased = input.replace(/[A-Za-z][A-Za-z0-9-]*/g, (word, offset) => {
+    const low = word.toLowerCase()
+    if (SKILL_ACRONYM_MAP[low]) return SKILL_ACRONYM_MAP[low]
+    // Hyphenated compounds: case each part ("root-cause" -> "Root-Cause",
+    // "scikit-learn" handled by map above).
+    if (word.includes('-')) {
+      return word.split('-').map((part) => {
+        const pLow = part.toLowerCase()
+        if (SKILL_ACRONYM_MAP[pLow]) return SKILL_ACRONYM_MAP[pLow]
+        if (part.length >= 2 && part === part.toUpperCase()) return part
+        if (/[A-Z]/.test(part.slice(1))) return part
+        return pLow.charAt(0).toUpperCase() + pLow.slice(1)
+      }).join('-')
+    }
+    if (word.length >= 2 && word === word.toUpperCase()) return word
+    if (/[A-Z]/.test(word.slice(1))) return word // already mixed-case brand (Power, PySpark handled, DataFrame)
+    // Minor word sirf space ke baad chhota rehta hai; slash/hyphen
+    // ke baad nahi — "As-Is/To-Be" mein To capital hai, warna
+    // "As-Is/to-Be" banta tha (Sahil baseline-ignore 7.5/10).
+    if (offset > 0 && input[offset - 1] === ' ' && MINOR_WORDS.has(low)) return low
+    return low.charAt(0).toUpperCase() + low.slice(1)
+  })
+  return DOTTED_BRANDS.reduce((acc, [re, rep]) => acc.replace(re, rep), cased)
+}
+
+// Statistics / experimentation skills never belong in an engineering /
+// cloud bucket (critic: Regression + A/B Testing sat under
+// "Data Engineering, Quality & Cloud").
+const STATS_SKILL_RE = /^(regression|a\/b\b.*|hypothesis testing|statistical analysis|statistics|t-?tests?|anova|chi-?square|experiment(ation)? design|cohort analysis)$/i
+const VIZ_SKILL_RE = /^(data visualization|data visualisation|dashboarding|visualization|visualisation)$/i
+// "Regression" (exact) and "A/B Testing" are statistics, not software
+// regression testing — they also leave a Testing & QA bucket.
+const ENGINEERING_CAT_RE = /engineering|cloud|infrastructure|devops|backend|platform|testing|\bqa\b/i
+const ANALYTICS_CAT_RE = /domain|analytics|statistics|analysis/i
+const BI_CAT_RE = /\bbi\b|reporting|visual/i
+
+/**
+ * Normalize a categorized-skills object: acronym-safe casing on category
+ * names and skill names, and move mis-bucketed stats/viz skills to the
+ * analytics / BI category that already exists (or a clearly named new
+ * one). Skill set is never changed — only casing and bucket.
+ */
+export function normalizeCategorizedSkills(categorized) {
+  if (!categorized || typeof categorized !== 'object' || Array.isArray(categorized)) return categorized
+  const out = {}
+  for (const [cat, items] of Object.entries(categorized)) {
+    const cleanCat = formatSkillTitleCase(String(cat || '').replace(/_/g, ' ').trim())
+    if (!cleanCat) continue
+    const list = (Array.isArray(items) ? items : [items])
+      .map((s) => formatSkillTitleCase(String(typeof s === 'string' ? s : (s?.name || s?.keyword || '')).trim()))
+      .filter(Boolean)
+    out[cleanCat] = [...(out[cleanCat] || []), ...list]
+  }
+  const findCat = (re) => Object.keys(out).find((c) => re.test(c))
+  const move = (skillRe, targetRe, fallbackCat) => {
+    for (const cat of Object.keys(out)) {
+      if (!ENGINEERING_CAT_RE.test(cat) && targetRe.test(cat)) continue
+      const staying = []
+      for (const skill of out[cat]) {
+        const base = skill.replace(/\s*\(.*\)\s*$/, '').trim()
+        if (skillRe.test(base) && ENGINEERING_CAT_RE.test(cat)) {
+          const target = findCat(targetRe) || fallbackCat
+          out[target] = out[target] || []
+          if (!out[target].some((s) => s.toLowerCase() === skill.toLowerCase())) out[target].push(skill)
+        } else {
+          staying.push(skill)
+        }
+      }
+      out[cat] = staying
+    }
+  }
+  move(STATS_SKILL_RE, ANALYTICS_CAT_RE, 'Statistics & Analytics')
+  move(VIZ_SKILL_RE, BI_CAT_RE, 'BI & Reporting')
+  for (const cat of Object.keys(out)) {
+    const seen = new Set()
+    out[cat] = out[cat].filter((s) => {
+      const k = s.toLowerCase()
+      if (seen.has(k)) return false
+      seen.add(k)
+      return true
+    })
+    if (out[cat].length === 0) delete out[cat]
+  }
+  return out
+}
+
+export default { SKILL_ACRONYM_MAP, formatSkillTitleCase, normalizeCategorizedSkills }

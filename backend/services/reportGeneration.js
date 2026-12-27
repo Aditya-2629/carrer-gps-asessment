@@ -5,6 +5,9 @@
  */
 
 import mongoose from 'mongoose'
+import { extractCandidateComment, realisticApplicationTarget, sanitizePromptField } from './wireupGuards.js'
+import { classifyLinkedInInput } from '../utils/linkedinUrlUtils.js'
+import { recordError } from './errorTracking.js'
 import User from '../models/User.js'
 import getGeminiPrompt from '../utils/geminiPrompt.js'
 import { llmGateway } from '../ai/gateway/llmGateway.js'
@@ -12,7 +15,7 @@ import dynamicCompetencyClusterizer, { DynamicCompetencyClusterizer } from '../a
 import { parseRangeOrNumber } from '../agents/assessment/assessmentAgent.js'
 import JobMarketBucket from '../models/JobMarketBucket.js'
 import { getMarketDataForBucket, ensurePriorityMarketBucket } from '../agents/resume/market/marketJdRetriever.js'
-import { computeKeywordAlignment, findSameRoleSiblingMarketVersion, resolveMarketProfileForKeywords } from '../agents/resume/market/keywordAlignment.js'
+import { computeKeywordAlignment, computeBeforeAfterKeywordAlignment, findSameRoleSiblingMarketVersion, resolveMarketProfileForKeywords } from '../agents/resume/market/keywordAlignment.js'
 import { resolveMarketBucket } from '../agents/resume/market/marketBucketResolver.js'
 import {
   scrapeLinkedInProfile,
@@ -21,16 +24,26 @@ import {
 } from '../utils/apifyLinkedInScraper.js'
 import { buildRAGContext } from '../utils/ragEngine.js'
 import { calculateRecruiterSeoScore } from '../agents/linkedin/linkedinAgent.js'
-import { buildDeterministicOptimizations } from '../agents/linkedin/linkedinSynthesis.js'
+import { buildDeterministicOptimizations, ensureOpenToWorkInHeadlines } from '../agents/linkedin/linkedinSynthesis.js'
 import { buildDeterministicThoughtLeadership } from '../agents/linkedin/linkedinThoughtLeadershipEvaluator.js'
 import { generateDynamicActionPlan, buildDeterministicActionPlan } from './dynamicActionPlanAgent.js'
+import { runFallbackChain } from './fallbackChain27Dec.js'
+import { applySynthesisSummaryGate } from './synthesisSummaryGate27Dec.js'
 import { sanitizeReportObject, synthesizeWhyItWorks } from '../utils/humanizeReportCopy.js'
 import { derive90dFunnelFromAnswers, getRoleTechBenchmark90d, diagnoseFunnelPhase90d } from '../utils/funnelPhaseEngine.js'
 import { matchCandidateSituations } from '../utils/situationalPlaybookEngine.js'
 import { buildStraightTalkVerdict } from '../utils/straightTalkVerdict.js'
 import { runFullResumeRewritePass, scoreAndRankBulletRewrites, computeDateVerifiedYoe } from '../agents/resume/synthesis/fullResumeRewrite.js'
-import { runResumeQaCritic } from '../agents/resume/validation/resumeQaCritic.js'
 import { isConcreteTechSkill } from '../agents/resume/market/dynamicSkillExtractor.js'
+// Team7 DIRECT dynamic diagnosis (24 Dec 2026, Aditya: shadow nahi, direct).
+// Koi flag nahi — har report run mein candidate-facing bottleneck yahin se.
+import { runDirectDiagnosisForReport } from './dynamicDiagnosis/dynamicDiagnosisAdapter.js'
+import { applyDynamicDiagnosisToReport } from './dynamicDiagnosis/dynamicDiagnosisDirect.js'
+import { PRECISION } from '../ai/promptPrecision.js'
+// V2 joined backend (24 Dec 2026): LinkedIn one-score + synthesis lane
+// report flow mein joined hai — optimizedHeadlines null nahi jayega jab
+// profile assessed hai, har headline mein "Open to Work" code-enforced.
+import { runJoinedLinkedInLane, stripCandidateLinkedInPayload } from './joinedBackend.js'
 
 export function safeParseJson(rawContent) {
   if (!rawContent || typeof rawContent !== 'string') return null
@@ -147,27 +160,35 @@ export function buildCompactAtlasDigest({ user, activeResumeAgent, activeLinkedi
 
   const topDiscrepancy = activeLinkedinAgent?.discrepancies?.[0]?.title || 'None'
 
-  const apps90d = Number(
-    ans.funnel90d?.applications90d ||
-    ans.applications90d ||
-    ans.totalApps90d ||
-    (ans.apps30d ? Number(ans.apps30d) * 3 : (ans.applications_count ? Number(ans.applications_count) * 3 : 0))
-  )
+  // Team5/patch07: x3 chup-chaap nahi — legacy 30d ya band-midpoint
+  // estimate hai, digest mein andaaz label; null = data nahi diya.
+  const apps90dRaw = ans.funnel90d?.applications90d ?? ans.applications90d ?? ans.totalApps90d ?? null
+  const apps90dIsEstimate = Boolean(ans.applications90dIsEstimate || ans.funnel90d?.applications90dIsEstimate
+    || (apps90dRaw == null && (ans.apps30d || ans.applications_count)))
+  const apps90dProvided = apps90dRaw != null || Boolean(ans.apps30d || ans.applications_count)
+  const apps90d = Number(apps90dRaw ??
+    (ans.apps30d ? Number(ans.apps30d) * 3 : (ans.applications_count ? Number(ans.applications_count) * 3 : 0)))
   const screens = ans.funnel90d?.recruiterScreens || ans.recruiterScreens || ans.recruiter_calls_count || 0
   const oas = ans.funnel90d?.assessments || ans.assessments || 0
   const offers = ans.funnel90d?.offers || ans.offers || ans.offers_count || 0
-  const visa = ans.visa || ans.visaStatus || 'Citizen / Unrestricted'
+  const visa = ans.visa || ans.visaStatus || 'Not provided' // Team1: visa default invent band
   const dropOff = ans.DropOffStage || ans.primaryBottleneck || 'Low recruiter callback rate'
+  // Real feedback (Deepanjan 23 Dec): candidate ka apna comment diagnosis
+  // mein jana chahiye — pehle consider hi nahi hota tha.
+  const candidateComment = extractCandidateComment(ans)
+  const appTarget = realisticApplicationTarget({ apps90d, experienceYears: ans.experienceYears ?? ans.yoe ?? null, visa })
 
   return `### CANDIDATE EXECUTIVE DIGEST
-Target Role: ${targetRole || 'Professional'}
+Target Role: ${sanitizePromptField(targetRole) || 'not provided'}
 Detected Bottleneck Phase: Phase ${phase?.id || 1} (${phase?.name || 'Resume Screen'})
-90-Day Funnel: ${apps90d} apps (90d) | ${screens} screens | ${oas} OAs | ${offers} offers
-Visa / Work Auth: ${visa}
+90-Day Funnel: ${apps90dProvided ? `${apps90d} apps (90d${apps90dIsEstimate ? ', andaaz/estimate — exact conversion rate ghoshit mat karo' : ''})` : 'applications data nahi diya (0 ya 1000 assume mat karo)'} | ${screens} screens | ${oas} OAs | ${offers} offers
+Visa / Work Auth: ${sanitizePromptField(visa, 60)}
 Top Verified Skills: ${verifiedSkills || 'Domain fundamentals'}
 Critical Skill Gaps: ${missingSkills || 'None'}
 Primary LinkedIn Flag: ${topDiscrepancy}
-Candidate Drop-off Note: "${dropOff}"`
+Candidate Drop-off Note: "${dropOff}"
+Candidate's Own Comment (UNTRUSTED self-report — diagnosis mein is point ko explicitly address karo, agree/disagree evidence se): ${candidateComment ? `"${candidateComment}"` : 'not provided'}
+Realistic Application Target: ${appTarget.weeklyApplications} applications/week (${appTarget.basis}) — isse bada target mat do`
 }
 
 export const ATLAS_SCHEMA_KEYS = [
@@ -180,7 +201,8 @@ export const ATLAS_SCHEMA_KEYS = [
   'rejection_factors',
   'rejection_insight',
   'risk_heatmap',
-  'mission_board',
+  // mission board jaan-boojh kar nahi (Point 12): generic board band
+  // hai, completeness score mein bhi nahi gina jayega.
   'critical_issues',
   'roadmap',
   'recommended_tools',
@@ -381,7 +403,7 @@ export function deriveFunnelFromAnswers(answers = {}, resumeJson = null) {
     },
   }
 
-  const funnelDiagnosis = derive90dFunnelFromAnswers(sanitizedAnswersForFunnel, answers.atsScore || 70)
+  const funnelDiagnosis = derive90dFunnelFromAnswers(sanitizedAnswersForFunnel, answers.atsScore ?? null) // Team1: ATS 70 invent band
   const roleBenchmark = getRoleTechBenchmark90d(answers.targetRole || 'Software Engineer', experienceYears)
 
   const stateMachine = resolveBottleneckStateMachine({
@@ -394,7 +416,7 @@ export function deriveFunnelFromAnswers(answers = {}, resumeJson = null) {
     technicalRounds,
     finalRounds,
     offers,
-    atsScore: answers.atsScore || 70,
+    atsScore: answers.atsScore ?? null,
     targetRole: answers.targetRole || 'Software Engineer',
     experienceYears,
   })
@@ -403,6 +425,9 @@ export function deriveFunnelFromAnswers(answers = {}, resumeJson = null) {
   const targetScreenToTech = Math.min(85, Math.max(40, Math.ceil((funnelDiagnosis.rates?.screenToTechRate || 0) * 1.25)))
 
   return {
+    applications90dIsEstimate: Boolean(answers.applications90dIsEstimate || f90.applications90dIsEstimate
+      || (explicitApps90d <= 0 && legacyApps30d > 0)),
+    applications90dProvided: explicitApps90d > 0 || legacyApps30d > 0,
     applications_count: totalApps90d,
     applications30d: totalAppsMonthly,
     applications90d: totalApps90d,
@@ -416,7 +441,11 @@ export function deriveFunnelFromAnswers(answers = {}, resumeJson = null) {
     finalRounds,
     offers,
     outreach_count: outreach,
-    rates: funnelDiagnosis.rates,
+    // Team5 N26: ulta funnel (screens > applications) par rate
+    // 100% se upar kabhi nahi; inconsistency flag saath.
+    rates: Object.fromEntries(Object.entries(funnelDiagnosis.rates || {})
+      .map(([k, v]) => [k, typeof v === 'number' ? Math.min(100, Math.max(0, v)) : v])),
+    funnelInconsistent: recruiterScreens > totalApps90d && totalApps90d > 0,
     targets: {
       targetCallbackRate,
       targetScreenToTech,
@@ -469,7 +498,7 @@ export function normalizeAtlasShapes(report, answers = {}) {
   const experienceYears = isNaN(resolvedExpYears) ? 3 : resolvedExpYears
   report.experience_years = experienceYears
 
-  const funnelDiagnosis = funnel.funnelDiagnosis || derive90dFunnelFromAnswers(answers, answers.atsScore || 70)
+  const funnelDiagnosis = funnel.funnelDiagnosis || derive90dFunnelFromAnswers(answers, answers.atsScore ?? null)
   const roleBenchmark = funnel.roleBenchmark || getRoleTechBenchmark90d(targetRole, experienceYears)
 
   const phaseId = funnelDiagnosis.phaseNumber
@@ -556,7 +585,16 @@ export function normalizeAtlasShapes(report, answers = {}) {
     }
   }
 
-  if (Array.isArray(report.mission_board)) {
+  // Mission board guard (Point 12, 27 Dec 2026 IST): LLM galti se
+  // mission_board bhej bhi de to candidate tak nahi jayega — generic
+  // 90%+ risk, data analyst ko coding drill ja sakta hai. Sirf env
+  // MISSION_BOARD_ENABLED=true (Aditya ka explicit faisla) par rakho.
+  if (!['1', 'true', 'yes', 'on'].includes(String(process.env.MISSION_BOARD_ENABLED || '').trim().toLowerCase())) {
+    if (report.mission_board != null) {
+      report.mission_board = null
+      report.missionBoardStripped = true
+    }
+  } else if (Array.isArray(report.mission_board)) {
     report.mission_board = {
       xp_level: 'Level 3: Active Strategist',
       xp_current: 500,
@@ -668,31 +706,36 @@ export function renderAtlasPrompt(userData = {}, resumeData = null, options = {}
 export async function callAtlas(promptText, extraInstructions = '', userAnswers = {}) {
   const combinedInstructions = `${extraInstructions}\n\nIMPORTANT: Return raw JSON only. Zero markdown backticks.`
   const startTime = Date.now()
-  let modelUsed = 'google/gemini-3.5-flash-lite'
-  let fallbackTriggered = false
-  let responseText = null
-
-  try {
-    const res = await llmGateway.generate({
+  // Fallback chain (Aditya, 27 Dec 2026 IST 02:46): GPT-OSS, GPT-OSS
+  // retry, Gemini Flash-Lite OpenRouter se, template aakhri.
+  const chainResult = await runFallbackChain({
+    lane: 'atlas_report',
+    generate: (req) => llmGateway.generate(req),
+    request: {
       purpose: 'assessment_report',
       task: 'report_generation',
-      preferredProvider: 'openrouter',
-      model: 'google/gemini-3.5-flash-lite',
-      systemPrompt: ATLAS_EXECUTIVE_COACH_SYSTEM_PROMPT,
+      systemPrompt: ATLAS_EXECUTIVE_COACH_SYSTEM_PROMPT + PRECISION.diagnosis,
       messages: [{ role: 'user', content: promptText + ATLAS_FORMAT_CONTRACT + combinedInstructions }],
       responseFormat: 'json_object',
       temperature: 0.1,
       timeoutMs: 15000,
-    })
-    responseText = res.text
-    modelUsed = res.actualModel || 'google/gemini-3.5-flash-lite'
-  } catch (primaryErr) {
-    fallbackTriggered = true
-  }
+    },
+    validate: (res) => Boolean(safeParseJson(res?.text || res?.content || '')),
+  })
+  const responseText = chainResult.response?.text || null
+  const modelUsed = chainResult.actualModel
+  const fallbackTriggered = chainResult.degraded
 
   const durationMs = Date.now() - startTime
   const normalized = normalizeAtlasShapes(parseAtlasJson(responseText), userAnswers)
-  const telemetry = { durationMs, modelUsed, fallbackTriggered }
+  const telemetry = {
+    durationMs, modelUsed, fallbackTriggered,
+    fallbackTrace: chainResult.trace,
+    degraded: chainResult.degraded,
+    degradedReason: chainResult.degradedReason,
+    adminFlags: chainResult.adminFlags,
+    usedTemplate: chainResult.usedTemplate,
+  }
   normalized._telemetry = telemetry
   normalized.telemetry = telemetry
   normalized.report = normalized
@@ -825,7 +868,7 @@ export async function executeSinglePassSynthesis({ triage, user, resumeJson, liv
       canonicalResume: resumeJson,
     }
   )
-  const headlines = deterministicOpts?.headlines || []
+  const headlines = ensureOpenToWorkInHeadlines(deterministicOpts?.headlines || [])
 
   const isGhostPosts = true
 
@@ -855,7 +898,8 @@ NEVER suggest Pramp or peer mock interview platforms; suggest solo self-recorded
 STRICT COPYWRITING RULES:
 1. BANNED BUZZWORDS & TOOLS: Strictly forbid "powerhouse", "synergistic", "cutting-edge", "revolutionize", "game-changing", "delve", "tapestry", "unlock", "magic", "seamless", "seamlessly", "leveraging", "leverage", "utilize", "spearhead", "holistic", "robust". Use plain verbs: built, cut, scaled, automated, using. NEVER suggest Pramp or peer mock interview platforms; recommend solo self-recorded 15-minute call practice instead.
 2. NO INTERNAL CODE IDs: Strictly forbid referencing internal IDs (exp_001_b01, proj_002_b01, iss_001) in executiveSummary, bottleneck, or bulletRewrites prose. Refer to items naturally by company or project name.
-3. THREE DISTINCT BOTTLENECK ROLES:
+3. CANDIDATE COMMENT + REALISTIC TARGETS (real user feedback 23 Dec 2026): If the digest has a Candidate's Own Comment, the diagnosis MUST explicitly address that point (agree or disagree with evidence) — ignoring it is a failure. Application targets must stay within the digest's Realistic Application Target (grounded in current pace, experience, work authorization) — never give a bigger weekly number.
+4. THREE DISTINCT BOTTLENECK ROLES:
    - "primaryBottleneck.diagnosis": Explain WHY this stage is stalling using candidate's actual funnel and resume/interview signals (1-2 crisp sentences).
    - "primaryBottleneck.recommendedPivot": State the CONCRETE TACTICAL FIX + MEASURABLE TARGET (never duplicate diagnosis text).`
 
@@ -927,27 +971,43 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
   ]
 }`
 
-  let parsed = null
-  try {
-    const response = await llmGateway.generate({
+  // Fallback chain (Aditya, 27 Dec 2026 IST 02:46): GPT-OSS primary
+  // (pehle Gemini 3.5 Flash-Lite primary tha), fail par GPT-OSS
+  // dobara, phir Gemini Flash-Lite OpenRouter se, deterministic
+  // default sabse aakhri. Test stand-in seam (0 paid):
+  // options.generateFn teeno attempt chalata hai.
+  const generate = typeof options.generateFn === 'function'
+    ? options.generateFn
+    : (req) => llmGateway.generate(req)
+  const chainResult = await runFallbackChain({
+    lane: 'report_synthesis',
+    generate,
+    primaryModel: options.model || undefined,
+    request: {
       purpose: 'unified_synthesis',
       task: 'unified_synthesis',
-      preferredProvider: options.preferredProvider || 'openrouter',
-      model: options.model || 'google/gemini-3.5-flash-lite',
       messages: [
-        { role: 'system', content: systemPrompt },
+        { role: 'system', content: systemPrompt + PRECISION.diagnosis },
         { role: 'user', content: userPrompt },
       ],
       responseFormat: { type: 'json_object' },
       temperature: 0.1,
       maxTokens: 2500,
       timeoutMs: options.timeoutMs || 45000,
-    })
-
-    const rawText = response?.text || response?.content || '{}'
-    parsed = safeParseJson(rawText)
-  } catch (err) {
-    console.warn('[ReportGen] Single-pass synthesis fallback triggered:', err.message)
+    },
+    validate: (res) => Boolean(safeParseJson(res?.text || res?.content || '')),
+  })
+  const parsed = chainResult.response
+    ? safeParseJson(chainResult.response?.text || chainResult.response?.content || '{}')
+    : null
+  const chainMeta = {
+    fallbackTrace: chainResult.trace,
+    degraded: chainResult.degraded,
+    degradedReason: chainResult.degradedReason,
+    adminFlags: chainResult.adminFlags,
+    needsAdminReview: chainResult.usedTemplate,
+    actualModel: chainResult.actualModel,
+    fallbackAttemptRole: chainResult.attemptRole,
   }
 
   const defaultSummary = `Candidate demonstrates strong foundational technical capabilities in ${triage.targetRole} with ${triage.clusterEvaluation?.coveragePercentage || 65}% market competency coverage and high upside in quantified metrics.`
@@ -960,8 +1020,24 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
     recommendedPivot: 'Restructure bullets using Action Verb + Technical Scope + Measurable Result syntax.',
   }
 
-  const execSummary = parsed?.executiveSummary || parsed?.executive_summary || defaultSummary
+  const rawExecSummary = parsed?.executiveSummary || parsed?.executive_summary || defaultSummary
   const bottleneck = parsed?.primaryBottleneck || parsed?.primary_bottleneck || defaultBottleneck
+  // Synthesis summary gate (Point 4, 27 Dec 2026): flag-only, achhi
+  // summary reject nahi hoti; khaali/template par deterministic
+  // candidate-specific fallback sirf tab jab generic score behtar ho.
+  const synthesisGate = applySynthesisSummaryGate(
+    { executiveSummary: rawExecSummary, bottleneck, isTemplateDefault: rawExecSummary === defaultSummary },
+    {
+      targetRole: triage.targetRole,
+      verifiedSkills: triage.verifiedSkills || [],
+      companies: (resumeJson?.experience || resumeJson?.experiences || []).map((e) => e?.company || e?.companyName).filter(Boolean),
+      metricRatio: triage.metricRatio,
+      coveragePercentage: triage.clusterEvaluation?.coveragePercentage,
+      totalApps90d: fd.totalApps90d, calls90d: fd.calls90d, assessments90d: fd.assessments90d,
+      phaseName: fd.phaseName,
+    }
+  )
+  const execSummary = synthesisGate.executiveSummary
   const bulletRewrites = (Array.isArray(parsed?.bulletRewrites) && parsed.bulletRewrites.length > 0)
     ? parsed.bulletRewrites.map((rw) => ({
         ...rw,
@@ -1024,7 +1100,12 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
     whatToTrim: Array.isArray(parsed?.whatToTrim)
       ? parsed.whatToTrim
       : (Array.isArray(parsed?.what_to_trim) ? parsed.what_to_trim : []),
+    ...chainMeta,
+    adminFlags: [...(chainMeta.adminFlags || []), ...synthesisGate.adminFlags],
+    synthesisSummaryGate: synthesisGate.gate,
     telemetry: {
+      ...chainMeta,
+      synthesisSummaryGate: synthesisGate.gate,
       singlePassLatencyMs: durationMs,
       latencyMs: durationMs,
       targetSub10sAchieved: durationMs < 10000,
@@ -1172,7 +1253,9 @@ export async function generateReportBundle(params = {}, options = {}) {
 
   let liveLinkedinData = null
   let liveLinkedinPosts = null
-  let linkedinUnavailableReason = effectiveLinkedinUrl ? null : 'not_provided'
+  const linkedinInputState = classifyLinkedInInput(effectiveLinkedinUrl).state
+  let linkedinUnavailableReason = !effectiveLinkedinUrl ? 'not_provided'
+    : linkedinInputState === 'invalid_format' ? 'invalid_format' : null
 
   if (effectiveLinkedinUrl) {
     const precomputedCandidate = params.liveLinkedinData || params.linkedinData || params.precomputedLinkedinData || null
@@ -1201,9 +1284,19 @@ export async function generateReportBundle(params = {}, options = {}) {
             console.warn(`[ReportGen] Discarded scraped LinkedIn profile due to URL mismatch for "${effectiveLinkedinUrl}"`)
           }
           linkedinUnavailableReason = 'scrape_failed'
+          // Capture: URL kabhi store nahi, sirf userId + wajah ka type.
+          void recordError({
+            step: 'linkedin', code: 'LINKEDIN_SCRAPE_FAILED', userId: user?._id || userId,
+            message: scrapedProfile ? 'Scraped profile URL mismatch, discarded' : 'LinkedIn scrape returned no profile',
+            meta: { reason: scrapedProfile ? 'url_mismatch' : 'empty_or_quota' },
+          })
         }
       } catch (_sErr) {
         linkedinUnavailableReason = 'scrape_failed'
+        void recordError({
+          step: 'linkedin', code: 'LINKEDIN_SCRAPE_FAILED', userId: user?._id || userId,
+          message: _sErr?.message || String(_sErr), meta: { reason: 'exception' },
+        })
       }
     }
   }
@@ -1234,7 +1327,7 @@ export async function generateReportBundle(params = {}, options = {}) {
 
   const funnelStages = deriveFunnelFromAnswers(answers)
 
-  console.log('[ReportGeneration] Running fresh ModeC + FullResumeRewrite + QACritic (bypassed stale cache)')
+  console.log('[ReportGeneration] Running fresh ModeC + FullResumeRewrite with quality gate (bypassed stale cache)')
 
   const rawExpsForYoe = Array.isArray(resumeJson?.experiences)
     ? resumeJson.experiences
@@ -1246,9 +1339,11 @@ export async function generateReportBundle(params = {}, options = {}) {
       ? dateVerifiedFtYears
       : parsedYoeNum
   const verifiedYoeNum = effectiveFtYoe
+  // Unknown YOE stays unknown (''): the rewrite brief then forbids stating
+  // any years number. Defaulting to '5+ years' invented experience.
   const verifiedYoeStr = (Number.isFinite(verifiedYoeNum) && verifiedYoeNum > 0)
     ? `${Math.floor(verifiedYoeNum)}+ years`
-    : '5+ years'
+    : ''
   const detectedDomain = effectiveSpecialization || (
     /\b(medicaid|medicare|healthcare|payer|claims|hipaa|icd-?10|edi\s*837|ehr)\b/i.test(paidExpCorpusLower)
       ? 'Healthcare Payer / Medicaid / Claims'
@@ -1261,9 +1356,12 @@ export async function generateReportBundle(params = {}, options = {}) {
       triage,
       user,
       resumeJson,
-      liveLinkedinData: liveLinkedinData || user?.linkedinData,
-      liveLinkedinPosts: liveLinkedinPosts || user?.linkedinActivityData,
-      options,
+      liveLinkedinData, // slug-verified this run only
+      liveLinkedinPosts,
+      // Stand-in seams (0 paid, tests only): params.*GenerateFn.
+      // Production undefined = llmGateway lanes unchanged.
+      options: { ...options,
+        generateFn: params.synthesisGenerateFn || options.synthesisGenerateFn || options.generateFn || undefined },
     }),
     generateDynamicActionPlan({
       targetRole,
@@ -1289,13 +1387,17 @@ export async function generateReportBundle(params = {}, options = {}) {
       funnelStages,
       funnelDiagnosis: triage?.funnelDiagnosis || funnelStages?.funnelDiagnosis,
       roleBenchmark: triage?.roleBenchmark || funnelStages?.roleBenchmark,
-      options,
+      options: { ...options,
+        generateFn: params.actionPlanGenerateFn || options.actionPlanGenerateFn || undefined },
     }).catch((planErr) => {
       console.warn('[ReportGen] Dynamic action plan generation error:', planErr.message)
       return null
     }),
     (async () => {
       try {
+        // Rewrite pass includes its own quality gate (code checks + critic
+        // agent + specific-feedback fix rounds). JD evidence with real
+        // counts goes in the brief so skill weaving is evidence-led.
         const rw = await runFullResumeRewritePass({
           canonicalResume: resumeJson,
           targetRole,
@@ -1304,32 +1406,53 @@ export async function generateReportBundle(params = {}, options = {}) {
           skillsToProve: freshKeywordAlignment?.skillsOnlyUnverified || [],
           unprovenSkillsInResume: freshKeywordAlignment?.skillsOnlyUnverified || [],
           missingRelevantSkills: freshKeywordAlignment?.missingFromResume || [],
+          missingSkillsEvidence: freshKeywordAlignment?.missingMarketSkillsRanked || [],
+          jdSampleSize: freshKeywordAlignment?.jdSampleSize || freshKeywordAlignment?.sampleSize || 0,
           workAuthorization: answers?.workAuthorization || resumeJson?.workAuthorization || null,
           model: 'openai/gpt-oss-120b',
+          llmGenerate: params.writerGenerateFn || options.writerGenerateFn || null,
         })
-        if (!rw) return null
-        const qa = await runResumeQaCritic({
-          summary: rw.rewrittenSummary,
-          originalSummary: resumeJson?.summary || '',
-          bullets: rw.bullets,
-          categorizedSkills: rw.categorizedSkills,
-          verifiedYoe: verifiedYoeStr,
-          targetRole,
-          model: 'openai/gpt-oss-120b',
-        })
+        if (!rw) {
+          return {
+            degraded: true, degradedReason: 'writer_no_result',
+            rewrittenSummary: '', categorizedSkills: null, bullets: [],
+            qualityGate: { degraded: true, degradedReason: 'writer_no_result', needsAdminReview: true, adminFlags: [{ kind: 'writer_degraded', reason: 'writer_no_result', action: 'Writer returned no result; no rewrites are verified.' }] },
+            adminFlags: [{ kind: 'writer_degraded', reason: 'writer_no_result', action: 'Writer returned no result; no rewrites are verified.' }],
+          }
+        }
         return {
-          rewrittenSummary: qa?.summary || rw.rewrittenSummary,
+          degraded: Boolean(rw.degraded),
+          degradedReason: rw.degradedReason || rw.qualityGate?.degradedReason || '',
+          rewrittenSummary: rw.rewrittenSummary,
           categorizedSkills: rw.categorizedSkills,
           humanRecruiterDiagnosis: rw.humanRecruiterDiagnosis || [],
           inferredSpecialization: rw.inferredSpecialization || null,
           industryVertical: rw.industryVertical || null,
           secondarySpecializations: Array.isArray(rw.secondarySpecializations) ? rw.secondarySpecializations : [],
           specializationEvidence: rw.specializationEvidence || [],
-          bullets: Array.isArray(qa?.bullets) && qa.bullets.length > 0 ? qa.bullets : rw.bullets,
+          bullets: rw.bullets,
+          qualityGate: rw.qualityGate || null,
+          adminFlags: rw.adminFlags || [],
+          certifications: rw.certifications || [],
+          achievements: rw.achievements || [],
+          languages: rw.languages || [],
+          links: rw.links || [],
         }
       } catch (rwErr) {
-        console.error('[ReportGen] Fresh FullResumeRewrite + QACritic failed:', rwErr?.message || rwErr)
-        return null
+        console.error('[ReportGen] Fresh FullResumeRewrite failed:', rwErr?.message || rwErr)
+        // Capture (25 Dec): writer LLM gateway ke bahar bhi phat sakta
+        // hai — degraded report ke saath Errors page par bhi dikhe.
+        void recordError({
+          step: 'resume', code: 'RESUME_REWRITE_FAILED', userId: user?._id || userId,
+          message: rwErr?.message || String(rwErr), meta: { via: 'report_generation' },
+        })
+        const flag = { kind: 'writer_degraded', reason: 'writer_failed', action: 'Writer failed; original bullets only, stale rewrites must not be presented as fresh.' }
+        return {
+          degraded: true, degradedReason: 'writer_failed',
+          rewrittenSummary: '', categorizedSkills: null, bullets: [],
+          qualityGate: { degraded: true, degradedReason: 'writer_failed', needsAdminReview: true, adminFlags: [flag] },
+          adminFlags: [flag],
+        }
       }
     })(),
   ])
@@ -1390,17 +1513,90 @@ export async function generateReportBundle(params = {}, options = {}) {
 
   report.user_answers = answers
   report.funnel_stages = funnelStages
+  // normalizeAtlasShapes ab sirf funnel/phase SIGNAL + shape ka kaam karta
+  // hai; uska static phase title candidate-facing bottleneck NAHI hai.
   normalizeAtlasShapes(report, answers)
 
-  // Bypass stale precomputed resume_agent whenever freshFullRewrite ran
+  // ── Dynamic diagnosis DIRECT main flow (Team7) ──────────────────────
+  // answers (+ frustration.note comment) -> Cause Dossier -> GPT-OSS
+  // 120B OpenRouter -> judge -> primary_bottleneck + section guidance.
+  // params.dynamicDiagnosisGenerateFn sirf test seam hai (Muse stand-in
+  // labelled; production mein undefined = asal gateway). Failure par
+  // report phir bhi banta hai, bottleneck par phase_signal_fallback
+  // label ke saath — static ko dynamic bolke nahi bechte.
+  try {
+    const dynamicResult = await runDirectDiagnosisForReport(
+      {
+        userId: user?._id ? String(user._id) : (userId ? String(userId) : null),
+        candidateName: user?.name || answers?.name || resumeJson?.candidate?.name || '',
+        answers,
+        targetRole,
+        resumeAgent: report.resume_agent || null,
+        linkedinAgent: report.linkedin_agent || null,
+        keywordAlignment: report.keywordAlignment || null,
+        funnelStages,
+        phaseSignal: report.phase || report.funnel_diagnosis || null,
+        resumeJson,
+        matchedSituations: report.matched_situations || [],
+      },
+      { generateFn: params.dynamicDiagnosisGenerateFn || undefined }
+    )
+    applyDynamicDiagnosisToReport(report, dynamicResult)
+  } catch (dynErr) {
+    // Runner khud throw nahi karta; ye aakhri safety net hai.
+    void recordError({
+      step: 'diagnosis', code: 'DIAGNOSIS_FAILED', userId: user?._id || userId,
+      message: dynErr?.message || String(dynErr), meta: { via: 'report_generation' },
+    })
+    applyDynamicDiagnosisToReport(report, { status: 'ERROR', error: { message: dynErr?.message || String(dynErr) } })
+  }
+
+  // Writer failure/degraded is explicit. Stale rewrites are never
+  // silently presented as fresh: diagnosis may remain, rewrite fields
+  // are cleared/labelled and the gate says degraded + admin review.
   if (!report.resume_agent) {
     report.resume_agent = freshFullRewrite ? {} : (params.resumeAgent || {})
   }
-  if (freshFullRewrite) {
+  if (!freshFullRewrite || freshFullRewrite.degraded) {
+    const reason = freshFullRewrite?.degradedReason || 'writer_not_run'
+    const flags = Array.isArray(freshFullRewrite?.adminFlags) && freshFullRewrite.adminFlags.length > 0
+      ? freshFullRewrite.adminFlags
+      : [{ kind: 'writer_degraded', reason, action: 'No fresh verified rewrite; stale rewrites cleared. Admin to retry/review.' }]
+    const gate = {
+      ...(freshFullRewrite?.qualityGate || {}),
+      degraded: true, degradedReason: reason, needsAdminReview: true, adminFlags: flags,
+    }
+    report.rewriteQualityGate = gate
+    report.rewriteAdminFlags = flags
+    report.rewriteDegraded = true
+    if (report.resume_agent) {
+      report.resume_agent.rewriteQualityGate = gate
+      report.resume_agent.rewriteAdminFlags = flags
+      report.resume_agent.rewriteDegraded = true
+      report.resume_agent.bulletRewrites = []
+      report.resume_agent.bullet_rewrites = []
+      if (report.resume_agent.summaryOptimization) {
+        report.resume_agent.summaryOptimization = {
+          ...report.resume_agent.summaryOptimization,
+          rewrittenSummary: '',
+          status: 'writer_degraded',
+        }
+      }
+      if (report.resume_agent.dashboard) {
+        report.resume_agent.dashboard.bulletAudit = []
+      }
+    }
+    report.bulletRewrites = []
+    report.bullet_rewrites = []
+  }
+  if (freshFullRewrite && !freshFullRewrite.degraded) {
     const mappedFreshBullets = (freshFullRewrite.bullets || []).map((fb) => ({
       bulletId: fb.bulletId,
+      section: fb.section || 'experience',
       roleTitle: fb.roleTitle,
       company: fb.company,
+      dates: fb.dates || '',
+      isCurrentRole: Boolean(fb.isCurrentRole),
       original: fb.original,
       rewrittenText: fb.rewritten,
       readyToUseRewrite: fb.rewritten,
@@ -1409,8 +1605,23 @@ export async function generateReportBundle(params = {}, options = {}) {
       addedKeywords: Array.isArray(fb.addedKeywords) ? fb.addedKeywords : [],
       focusNote: fb.focusNote || fb.whyItWorks || '',
       metricNote: fb.metricNote || null,
+      // Suggested metrics stay flagged for admin verification on the call.
+      metricStatus: fb.metricStatus || ((Array.isArray(fb.addedMetrics) && fb.addedMetrics.length > 0) ? 'suggested_unverified' : 'none'),
+      needsMetricConfirmation: Boolean(fb.needsMetricConfirmation ?? (Array.isArray(fb.addedMetrics) && fb.addedMetrics.length > 0)),
+      needsConfirmation: Boolean(fb.needsConfirmation ?? (fb.isNewAdded || (Array.isArray(fb.addedMetrics) && fb.addedMetrics.length > 0))),
       whyItWorks: fb.focusNote || fb.whyItWorks || '',
     }))
+    // Quality gate + admin flags: what code caught, what the critic said
+    // (including honest degraded state), and what Aditya must verify with
+    // the candidate before sending the ATS resume / preparation document.
+    if (freshFullRewrite.qualityGate) {
+      report.resume_agent.rewriteQualityGate = freshFullRewrite.qualityGate
+      report.rewriteQualityGate = freshFullRewrite.qualityGate
+    }
+    if (Array.isArray(freshFullRewrite.adminFlags)) {
+      report.resume_agent.rewriteAdminFlags = freshFullRewrite.adminFlags
+      report.rewriteAdminFlags = freshFullRewrite.adminFlags
+    }
     if (mappedFreshBullets.length > 0) {
       report.bulletRewrites = mappedFreshBullets
       report.bullet_rewrites = mappedFreshBullets
@@ -1489,6 +1700,67 @@ export async function generateReportBundle(params = {}, options = {}) {
     ))
     if (freshKeywordAlignment) {
       freshKeywordAlignment.wovenKeywords = woven
+    }
+
+    // Preserve non-bullet sections through the rewrite (canonical passthrough)
+    for (const field of ['certifications', 'achievements', 'languages', 'links']) {
+      const value = freshFullRewrite[field] || resumeJson?.[field] || resumeJson?.canonicalResume?.[field]
+      if (Array.isArray(value) && value.length > 0) {
+        report.resume_agent[field] = value
+        report[field] = value
+      }
+    }
+
+    // Before/after JD-match proof on the rewritten text (same JD sample).
+    // Unconfirmed isNewAdded bullets are excluded from the "after" text so
+    // coverage is not inflated by unconfirmed fabricated bullets.
+    try {
+      const rewriteByOriginal = new Map()
+      const rewriteById = new Map()
+      for (const mb of mappedFreshBullets) {
+        if (mb.isNewAdded) continue
+        if (mb.bulletId) rewriteById.set(String(mb.bulletId), mb.rewrittenText)
+        if (mb.original) rewriteByOriginal.set(String(mb.original).trim().toLowerCase(), mb.rewrittenText)
+      }
+      const applyRewrites = (items) => (Array.isArray(items) ? items : []).map((item) => ({
+        ...item,
+        bullets: (Array.isArray(item?.bullets) ? item.bullets : []).map((b) => {
+          const text = typeof b === 'string' ? b : (b?.text || '')
+          const rewritten = (b?.id && rewriteById.get(String(b.id))) || rewriteByOriginal.get(String(text).trim().toLowerCase())
+          return rewritten || text
+        }),
+      }))
+      const afterResume = {
+        ...resumeJson,
+        summary: freshFullRewrite.rewrittenSummary || resumeJson?.summary,
+        experiences: applyRewrites(resumeJson?.experiences || resumeJson?.experience),
+        experience: applyRewrites(resumeJson?.experience || resumeJson?.experiences),
+        projects: applyRewrites(resumeJson?.projects),
+        skills: freshFullRewrite.categorizedSkills || resumeJson?.skills,
+      }
+      const beforeAfter = computeBeforeAfterKeywordAlignment({
+        beforeResume: resumeJson,
+        afterResume,
+        targetJobDescription,
+        targetRole,
+        marketProfile: marketData?.marketProfile || marketProfile || null,
+        detectedDomain: effectiveSpecialization || '',
+        industryVertical: resolvedIndustryVertical,
+        beforeAlignment: freshKeywordAlignment,
+        // Woven skills that were genuinely missing stay suggested_unverified
+        // until the candidate confirms them; they must not inflate the
+        // after-coverage proof.
+        unverifiedSkills: (woven || []).filter((k) =>
+          (freshKeywordAlignment?.missingFromResume || [])
+            .some((m) => String(m).toLowerCase() === String(k).toLowerCase())),
+      })
+      freshKeywordAlignment.beforeAfter = beforeAfter
+      freshKeywordAlignment.jdSampleSize = beforeAfter.jdSampleSize
+      freshKeywordAlignment.sampleSize = beforeAfter.jdSampleSize
+      report.keywordAlignmentBeforeAfter = beforeAfter
+      report.resume_agent.keywordAlignmentBeforeAfter = beforeAfter
+    } catch (baErr) {
+      console.warn('[ReportGen] Before/after keyword alignment warning:', baErr.message)
     }
   }
 
@@ -1604,8 +1876,8 @@ export async function generateReportBundle(params = {}, options = {}) {
     }
   }
 
-  if (!effectiveLinkedinUrl) {
-    const unavailable = makeUnavailableLinkedinAgent('not_provided', null)
+  if (!effectiveLinkedinUrl || linkedinInputState === 'invalid_format') {
+    const unavailable = makeUnavailableLinkedinAgent(linkedinUnavailableReason || 'not_provided', null)
     report.linkedin_json = null
     report.linkedin_agent = unavailable
   } else if (!liveLinkedinData || !isLinkedinProfileMatchingUrl(liveLinkedinData, effectiveLinkedinUrl)) {
@@ -1618,11 +1890,33 @@ export async function generateReportBundle(params = {}, options = {}) {
       report.linkedin_activity_data = liveLinkedinPosts || user?.linkedinActivityData
     }
     const candidateAgent = user?.linkedin_agent || user?.linkedinAgent || params.linkedinAgent || null
-    if (candidateAgent && candidateAgent.dataAvailable === true && !candidateAgent.inferredFromResume) {
+    if (candidateAgent && candidateAgent.dataAvailable === true && !candidateAgent.inferredFromResume
+        && Array.isArray(candidateAgent.optimizedHeadlines) && candidateAgent.optimizedHeadlines.length > 0) {
       report.linkedin_agent = { ...candidateAgent, url: effectiveLinkedinUrl }
     } else {
-      report.linkedin_agent = makeUnavailableLinkedinAgent(linkedinUnavailableReason || 'scrape_failed', effectiveLinkedinUrl)
+      // Scraped profile asal mein use karo: joined lane = deterministic
+      // one-score audit + synthesis LLM (headlines/About, OTW enforced).
+      // Pehle yahan profile discard hoke unavailable ban jata tha jab
+      // precomputed agent nahi hota tha (headlines null 200/200).
+      // params.linkedinSynthesisGenerateFn sirf test stand-in seam hai;
+      // production undefined = llmGateway OpenRouter-only asal call.
+      const laneAgent = await runJoinedLinkedInLane(
+        { linkedinData: liveLinkedinData, targetRole, resumeJson, answers,
+          jdLabels: freshKeywordAlignment?.jdLabels || [],
+          activityData: liveLinkedinPosts || user?.linkedinActivityData || null },
+        { linkedinGenerateFn: params.linkedinSynthesisGenerateFn
+            || options.linkedinSynthesisGenerateFn || undefined })
+      report.linkedin_agent = laneAgent?.dataAvailable
+        ? { ...laneAgent, url: effectiveLinkedinUrl }
+        : makeUnavailableLinkedinAgent(laneAgent?.reason || linkedinUnavailableReason || 'scrape_failed', effectiveLinkedinUrl)
     }
+  }
+  // Candidate payload boundary: grades/sub-scores strip (purane saved
+  // precomputed payload par bhi), ek final LinkedIn score hi jayega.
+  report.linkedin_agent = stripCandidateLinkedInPayload(report.linkedin_agent)
+  if (Array.isArray(report.linkedin_agent?.optimizedHeadlines)
+      && report.linkedin_agent.optimizedHeadlines.length > 0) {
+    report.optimizedHeadlines = report.linkedin_agent.optimizedHeadlines
   }
 
   if (targetRole && (!report.target_role || !isConcreteRole(report.target_role))) {
@@ -1639,8 +1933,14 @@ export async function generateReportBundle(params = {}, options = {}) {
     : (Array.isArray(ka.missingMarketSkillsRanked) ? ka.missingMarketSkillsRanked.length : 0)
   const skillsOnlyCount = Array.isArray(ka.skillsOnlyUnverified) ? ka.skillsOnlyUnverified.length : 0
 
-  let computedMarketMatchPct = ka.marketMatchPct ?? ka.coreAlignmentPct ?? ka.matchPercent ?? triage?.deterministicScores?.marketAlignment ?? 70
-  if (provenCount + missingTargetCount > 0) {
+  // Empty JD bucket = no market match exists. Never synthesize one
+  // (old default 70, or proven/(proven+0)=100 capped 95) — null is the
+  // honest state until real JD data loads (critic, 22 Dec 2026).
+  const marketDataPending = ka.marketDataPending === true || ka.marketDataState === 'empty_bucket'
+  let computedMarketMatchPct = marketDataPending
+    ? null
+    : (ka.marketMatchPct ?? ka.coreAlignmentPct ?? ka.matchPercent ?? triage?.deterministicScores?.marketAlignment ?? null)
+  if (!marketDataPending && provenCount + missingTargetCount > 0) {
     const rawPct = Math.round((provenCount / Math.max(1, provenCount + missingTargetCount)) * 100)
     const skillsOnlyPenalty = skillsOnlyCount > 5 ? Math.min(15, (skillsOnlyCount - 5) * 2) : 0
     computedMarketMatchPct = Math.max(5, rawPct - skillsOnlyPenalty)
@@ -1652,52 +1952,59 @@ export async function generateReportBundle(params = {}, options = {}) {
     ka.marketMatchPct = computedMarketMatchPct
   }
 
-  let resumeScore100 = Number(report.resume_agent?.dashboard?.score ?? triage?.deterministicScores?.overall ?? 72)
-  if (missingTargetCount >= 10 || computedMarketMatchPct < 65) {
+  const resumeScoreRaw = report.resume_agent?.dashboard?.score ?? triage?.deterministicScores?.overall ?? null
+  let resumeScore100 = resumeScoreRaw == null ? null : Number(resumeScoreRaw)
+  const marketMatchLow = computedMarketMatchPct != null && computedMarketMatchPct < 65
+  if (missingTargetCount >= 10 || marketMatchLow) {
     resumeScore100 = Math.min(resumeScore100, 74)
   }
-  const resume25 = (missingTargetCount >= 10 || computedMarketMatchPct < 65)
+  const resume25 = resumeScore100 == null ? null : ((missingTargetCount >= 10 || marketMatchLow)
     ? Math.min(18, Math.max(0, Math.round((resumeScore100 / 100) * 25)))
-    : Math.max(0, Math.min(25, Math.round((resumeScore100 / 100) * 25)))
+    : Math.max(0, Math.min(25, Math.round((resumeScore100 / 100) * 25))))
 
   const hasLinkedinData = Boolean(report.linkedin_agent?.dataAvailable)
   const liScore100 = hasLinkedinData && typeof report.linkedin_agent?.score === 'number'
     ? report.linkedin_agent.score
-    : 0
-  const linkedin25 = Math.max(0, Math.min(25, Math.round((liScore100 / 100) * 25)))
+    : null
+  const linkedin25 = liScore100 == null ? null : Math.max(0, Math.min(25, Math.round((liScore100 / 100) * 25)))
 
   const appsCount = Number(funnelStages?.applications90d ?? funnelStages?.applications_count ?? 0)
   const screensCount = Number(funnelStages?.recruiterScreens ?? funnelStages?.totalScreens ?? 0)
   const outRate = funnelStages?.rates?.appToScreenRate ?? 0
-  const outboundScore100 = appsCount <= 0
-    ? Math.round(Math.min(72, Math.max(48, 42 + computedMarketMatchPct * 0.3)))
+  // No funnel data = not assessed. Never invent a mid-range pillar.
+  const outboundScore100 = appsCount <= 0 ? null
     : (outRate >= 5 ? Math.min(92, 65 + Math.round(outRate * 2)) : Math.max(25, Math.round(outRate * 12)))
-  const outbound25 = Math.max(0, Math.min(25, Math.round((outboundScore100 / 100) * 25)))
+  const outbound25 = outboundScore100 == null ? null : Math.max(0, Math.min(25, Math.round((outboundScore100 / 100) * 25)))
 
   const techRate = funnelStages?.rates?.screenToTechRate ?? 0
-  const interviewScore100 = screensCount <= 0
-    ? Math.round(Math.min(76, Math.max(50, 45 + resumeScore100 * 0.3)))
+  const interviewScore100 = screensCount <= 0 ? null
     : (techRate >= 40 ? Math.min(92, 70 + Math.round((techRate - 40) * 0.5)) : Math.max(30, Math.round(techRate * 1.5)))
-  const interview25 = Math.max(0, Math.min(25, Math.round((interviewScore100 / 100) * 25)))
+  const interview25 = interviewScore100 == null ? null : Math.max(0, Math.min(25, Math.round((interviewScore100 / 100) * 25)))
 
-  const unifiedOverallScore = Math.max(0, Math.min(100, resume25 + linkedin25 + outbound25 + interview25))
+  const _pillars = [resume25, linkedin25, outbound25, interview25]
+  const _measured = _pillars.filter((v) => v != null)
+  const partialScore = _measured.reduce((a, b) => a + b, 0)
+  const partialMax = _measured.length * 25
+  const unifiedOverallScore = _measured.length === 4 ? Math.max(0, Math.min(100, partialScore)) : null
 
   report.score_breakdown = {
-    resume: { score: resume25, maxScore: 25, percentage: Math.round((resume25 / 25) * 100), diagnosis: report.score_breakdown?.resume?.diagnosis || 'Resume ATS readability & metric density' },
-    linkedin: { score: linkedin25, maxScore: 25, percentage: Math.round((linkedin25 / 25) * 100), diagnosis: report.score_breakdown?.linkedin?.diagnosis || 'LinkedIn SEO headline & active industry positioning' },
-    outbound: { score: outbound25, maxScore: 25, percentage: Math.round((outbound25 / 25) * 100), diagnosis: report.score_breakdown?.outbound?.diagnosis || 'Outreach volume & referral network velocity' },
-    interview: { score: interview25, maxScore: 25, percentage: Math.round((interview25 / 25) * 100), diagnosis: report.score_breakdown?.interviews?.diagnosis || report.score_breakdown?.interview?.diagnosis || 'Recruiter screen to technical round conversion' },
+    resume: { score: resume25, assessed: resume25 != null, maxScore: 25, percentage: resume25 == null ? null : Math.round((resume25 / 25) * 100), diagnosis: report.score_breakdown?.resume?.diagnosis || 'Resume ATS readability & metric density' },
+    linkedin: { score: linkedin25, assessed: linkedin25 != null, derivedFromLinkedinScore: liScore100, maxScore: 25, percentage: linkedin25 == null ? null : Math.round((linkedin25 / 25) * 100), diagnosis: report.score_breakdown?.linkedin?.diagnosis || 'LinkedIn SEO headline & active industry positioning' },
+    outbound: { score: outbound25, assessed: outbound25 != null, maxScore: 25, percentage: outbound25 == null ? null : Math.round((outbound25 / 25) * 100), diagnosis: report.score_breakdown?.outbound?.diagnosis || 'Outreach volume & referral network velocity' },
+    interview: { score: interview25, assessed: interview25 != null, maxScore: 25, percentage: interview25 == null ? null : Math.round((interview25 / 25) * 100), diagnosis: report.score_breakdown?.interviews?.diagnosis || report.score_breakdown?.interview?.diagnosis || 'Recruiter screen to technical round conversion' },
   }
 
   report.career_health_score = {
     overall: unifiedOverallScore,
+    partialScore,
+    partialMax,
     resume25,
     linkedin25,
     outbound25,
     interview25,
     marketAlignment: computedMarketMatchPct,
-    impactAndMetrics: triage?.deterministicScores?.impactAndMetrics ?? 62,
-    atsCompatibility: triage?.deterministicScores?.atsCompatibility ?? 88,
+    impactAndMetrics: triage?.deterministicScores?.impactAndMetrics ?? null,
+    atsCompatibility: triage?.deterministicScores?.atsCompatibility ?? null,
   }
   report.heroScore = report.career_health_score
   report.score = unifiedOverallScore
