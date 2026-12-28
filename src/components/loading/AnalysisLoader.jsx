@@ -18,7 +18,7 @@ import { motion, AnimatePresence, useReducedMotion } from 'framer-motion'
 import { WarningCircle, ArrowLeft, FileText, LinkedinLogo, Compass, Check, CheckCircle, Sparkle, ChartBar, Clock, MagnifyingGlass, Target, TrendUp } from '@phosphor-icons/react'
 import useAppStore, { PHASES } from '../../store/useAppStore'
 import { api, normalizeReportData } from '../../lib/api'
-import { navigateTo } from '../../lib/navigation'
+import { navigateTo, navigateReplace } from '../../lib/navigation'
 import {
   readPersistedReportJobId, clearPersistedReportJobId, answersAlreadySaved,
   progressForStage, queueWaitText,
@@ -230,11 +230,9 @@ export default function AnalysisLoader() {
     setTimeout(() => {
       setReportData(normalized)
       setPhase(PHASES.REPORT)
-      navigateTo('/report')
-      if (typeof window !== 'undefined' && window.location.pathname !== '/report') {
-        window.history.pushState(null, '', '/report')
-        window.dispatchEvent(new PopStateEvent('popstate'))
-      }
+      // Replace /loading in history: Back from /report must not return
+      // here and restart generation.
+      navigateReplace('/report')
     }, reduceMotion ? 60 : 700)
   }
 
@@ -315,6 +313,15 @@ export default function AnalysisLoader() {
   useEffect(() => {
     if (!userId || window.location.search.includes('preview=true') || window.location.search.includes('mock=true')) return
 
+    // Completed report already in store (Back/forward, re-OTP with same
+    // answers, tab restore): never auto-start a new generation — go
+    // straight to the existing report. Zero paid calls on this path.
+    if (useAppStore.getState().reportData) {
+      setPhase(PHASES.REPORT)
+      navigateReplace('/report')
+      return
+    }
+
     let pollTimer = null
     let resumeTimer = null
     let active = true
@@ -371,6 +378,12 @@ export default function AnalysisLoader() {
         const status = err?.response?.status || err?.status || 0
         if (status === 404 || status === 403) {
           // Persisted job gaya (TTL/ownership) — purana id saaf, fresh begin.
+          // Lekin completed report store mein ho to fresh generation kabhi nahi.
+          if (useAppStore.getState().reportData) {
+            setPhase(PHASES.REPORT)
+            navigateReplace('/report')
+            return
+          }
           clearPersistedReportJobId(userId)
           currentJobId = null
           begin(true).catch(() => {})

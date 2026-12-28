@@ -6,7 +6,6 @@ import {
   Compass,
   ArrowRight,
   SpinnerGap,
-  DownloadSimple,
   Ticket,
 } from '@phosphor-icons/react'
 import TeaserLockBlock from '../TeaserLockBlock'
@@ -15,7 +14,6 @@ import useAppStore, { PHASES, showToast } from '../../store/useAppStore'
 import { api, getApiBaseUrl, normalizeReportData } from '../../lib/api'
 import { trackAnalytics, trackFunnelEvent } from '../../lib/analytics'
 import { navigateTo } from '../../lib/navigation'
-import { downloadFullVisualReport } from '../../lib/downloadFullReport'
 import { getFriendlyErrorMessage } from '../../lib/errorMessages'
 import AnalysisLoader from '../loading/AnalysisLoader'
 
@@ -835,18 +833,20 @@ function ReportDashboardContent({ sharedReportId = null }) {
     Boolean(sharedReportId) || (!storeReportData && Boolean(userId || email))
   )
   const [sharedReportError, setSharedReportError] = useState(false)
-  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false)
-  const [teaserConfig, setTeaserConfig] = useState({
-    teaserModeEnabled: false,
+  // Pehla render report data se deterministic: async teaser-config
+  // fetch ke baad lock flip hota tha to 7-day block pehle dikh ke
+  // phir gayab/clip ho jata tha (back/forward par alag-alag).
+  const [teaserConfig, setTeaserConfig] = useState(() => ({
+    teaserModeEnabled: storeReportData?.teaserModeEnabled === true,
     teaserVisiblePercent: 50,
-    reportUnlocked: false,
+    reportUnlocked: storeReportData?.reportUnlocked === true,
     callBookingUrl: 'https://superprofile.bio/bookings/crafture?sessionId=678f9349e36a40199ee74cbe',
     whatsappCtaNumber: '',
     ctaHeadline: '50% Preview — Unlock Your Complete Career GPS Report & Updated ATS Resume',
     ctaSubtext: 'Book your free 15-min strategy call or message us on WhatsApp to unlock all bullet rewrites, missing keywords, LinkedIn positioning & your updated ATS resume.',
     ctaButtonLabel: 'Book Free 1:1 Strategy Call',
     socialLinksConfig: null,
-  })
+  }))
   const [unlockModalState, setUnlockModalState] = useState({ open: false, contextLabel: '' })
   const [couponModalOpen, setCouponModalOpen] = useState(false)
   const openUnlockModal = (contextLabel = '') => {
@@ -1323,26 +1323,6 @@ function ReportDashboardContent({ sharedReportId = null }) {
           showToast('Coupon applied — your full report is unlocked!', 'success')
   }
 
-  const handleDownloadPdf = async () => {
-    trackFunnelEvent('pdf_downloaded', { source: 'sticky_nav', isTeaserLocked }) // Round19 naam hata
-    setIsDownloadingPdf(true)
-    try {
-      const resolvedSocialConfig = teaserConfig.socialLinksConfig || reportData?.socialLinksConfig || null
-      await downloadFullVisualReport(
-        {
-          ...reportData,
-          whatsappCtaNumber: teaserConfig.whatsappCtaNumber || reportData?.whatsappCtaNumber || '',
-          callBookingUrl: bookingUrl || reportData?.callBookingUrl || '',
-          ...(resolvedSocialConfig ? { socialLinksConfig: resolvedSocialConfig } : {}),
-        },
-        candidateName,
-        { isTeaserLocked }
-      )
-    } finally {
-      setIsDownloadingPdf(false)
-    }
-  }
-
   return (
     <div className="bg-[var(--surface-base)] text-[var(--text-primary)] transition-colors duration-150 overflow-x-clip">
       {/* ─── Top Brand Header ─── */}
@@ -1368,28 +1348,6 @@ function ReportDashboardContent({ sharedReportId = null }) {
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              onClick={handleDownloadPdf}
-              disabled={isDownloadingPdf}
-              className="min-h-[44px] px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] hover:opacity-90 disabled:opacity-60 text-white shadow-xs transition-opacity flex items-center gap-1.5 cursor-pointer"
-              title={isTeaserLocked ? 'Download preview report as PDF' : 'Download full report as PDF'}
-            >
-              <DownloadSimple size={14} weight="bold" />
-              <span>
-                {isDownloadingPdf ? (
-                  <>
-                    <span className="sm:hidden">PDF...</span>
-                    <span className="hidden sm:inline">Generating PDF...</span>
-                  </>
-                ) : (
-                  <>
-                    <span className="sm:hidden">PDF</span>
-                    <span className="hidden sm:inline">{isTeaserLocked ? 'Download Preview PDF' : 'Download Full Report'}</span>
-                  </>
-                )}
-              </span>
-            </button>
-
             <button
               onClick={toggleTheme}
               className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg border border-[var(--border-default)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-sunken)] transition-colors cursor-pointer"
@@ -1419,7 +1377,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
       />
 
       {/* ─── Main Story-Driven Content Container (Max Width 1280px) ─── */}
-      <main className="max-w-7xl mx-auto px-3 sm:px-4 pt-4 sm:pt-6 pb-28 sm:pb-32 space-y-10 print:px-0 print:py-0 print:pb-0 print:space-y-3">
+      <main className="max-w-7xl mx-auto px-3 sm:px-4 pt-4 sm:pt-6 pb-[calc(9rem+env(safe-area-inset-bottom))] sm:pb-32 space-y-10 print:px-0 print:py-0 print:pb-0 print:space-y-3">
         {/* Top-Level Diagnostic Error Gate */}
         {(reportData.partialFailure || (Array.isArray(reportData.failedAgents) && reportData.failedAgents.length > 0)) && (
           <div className="rounded-2xl border-2 border-red-500 bg-red-500/10 p-5 mb-6 text-red-900 dark:text-red-200">
@@ -1598,7 +1556,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
             setCouponModalOpen(true)
           }}
           aria-haspopup="dialog"
-          className="print:hidden fixed left-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] sm:left-6 sm:bottom-6 z-40 inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-emerald-600/40 bg-[var(--surface-raised)] px-3.5 py-2 text-xs sm:text-sm font-semibold text-emerald-700 dark:text-emerald-400 shadow-lg hover:bg-emerald-50 dark:hover:bg-emerald-950 transition-colors cursor-pointer"
+          className="print:hidden fixed left-3 bottom-[calc(4rem+env(safe-area-inset-bottom))] sm:left-6 sm:bottom-6 z-40 inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-emerald-600/40 bg-[var(--surface-raised)] px-3 py-2 sm:px-3.5 text-xs sm:text-sm font-semibold text-emerald-700 dark:text-emerald-400 shadow-lg hover:bg-emerald-50 dark:hover:bg-emerald-950 transition-colors cursor-pointer"
         >
           <Ticket size={16} weight="bold" />
           {/* Round 4 phone: pill chhota — report text kam dhake */}

@@ -138,7 +138,7 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
             result.analysis?.candidateSnapshot?.presentRole ||
             result.analysis?.candidateSnapshot?.targetRole ||
             result.canonicalResume?.candidate?.targetRole ||
-            'Software Engineer'
+            ''
 
           const bulkUpdates = {}
           if (detectedLinkedin) {
@@ -165,17 +165,14 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
             bulkUpdates.linkedin = ''
             bulkUpdates.linkedinData = null
           }
-          // Always overwrite identity fields from newly parsed resume (never keep stale test candidate)
-          if (detectedName) {
-            bulkUpdates.name = detectedName
-            bulkUpdates.fullName = detectedName
-          }
-          if (detectedEmail) {
-            bulkUpdates.email = detectedEmail
-          }
-          // Always infer target role from last work experience
-          if (mostRecentRole && (!isCustomLocked || !formData.targetRole)) {
-            bulkUpdates.targetRole = mostRecentRole
+          // Always overwrite identity fields from THIS resume — empty
+          // bhi likho, warna pichhle candidate ka name/email/role reh
+          // jata tha jab naye resume mein woh field na mile.
+          bulkUpdates.name = detectedName || ''
+          bulkUpdates.fullName = detectedName || ''
+          bulkUpdates.email = detectedEmail || ''
+          if (!isCustomLocked || !formData.targetRole) {
+            bulkUpdates.targetRole = mostRecentRole || ''
           }
 
           const rawPhone =
@@ -205,9 +202,7 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
             result.canonicalResume?.location ||
             result.analysis?.candidateSnapshot?.location ||
             ''
-          if (detectedLocation) {
-            bulkUpdates.location = detectedLocation
-          }
+          bulkUpdates.location = detectedLocation || ''
 
           if (Object.keys(bulkUpdates).length > 0) {
             useAppStore.getState().setBulkFormData(bulkUpdates)
@@ -302,38 +297,22 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
       }
 
       setFileError('')
+      // New upload = new candidate: questionnaire answers, funnel,
+      // problem statement, gate email, verified user aur purana
+      // report sab saaf (pehle sirf identity fields saaf hote the,
+      // answers pre-selected reh jate the). Iske baad sirf is resume
+      // se extract hue fields prefill honge.
+      useAppStore.getState().startNewCandidateSession()
       onChange(file)
       useAppStore.getState().setResumeFile(file)
       if (typeof window !== 'undefined') {
         window.__uploadedResumeFile = file
       }
-
-      // 1. Clear all previous candidate session storage entries immediately when a new file is selected
-      if (typeof sessionStorage !== 'undefined') {
-        sessionStorage.removeItem('craftureResumeReport')
-        sessionStorage.removeItem('craftureLinkedinScrape')
-      }
-      if (typeof window !== 'undefined') {
-        window.__linkedinScrapeInProgress = null
-        window.__linkedinScrapePromise = null
-      }
-
-      // 2. Reset the store state to ensure no previous candidate metadata is sent
       useAppStore.getState().setResumeAnalysis({
         status: 'idle',
         data: null,
         error: null,
         filename: file.name,
-      })
-      useAppStore.getState().setBulkFormData({
-        name: '',
-        fullName: '',
-        email: '',
-        location: '',
-        linkedin: '',
-        linkedinData: null,
-        targetRole: '',
-        phone: '',
       })
 
       // 2. Client-side instant scan for LinkedIn URL & Phone

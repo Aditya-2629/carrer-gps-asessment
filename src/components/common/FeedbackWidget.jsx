@@ -75,7 +75,12 @@ function compressImageToDataUrl(file, maxDim = 1280, quality = 0.78) {
 }
 
 export default function FeedbackWidget({ appName = 'Career GPS', version = '1.0.0' }) {
-  const storeEmail = useAppStore((s) => s.formData?.email || '')
+  // Prefill verified report email (OTP wala), resume se extract hua
+  // email nahi — dono alag ho sakte hain (test/report email vs resume
+  // email, Alekya test 28 Dec). Verified na ho to hi resume email.
+  const verifiedEmail = useAppStore((s) => s.email || '')
+  const resumeEmail = useAppStore((s) => s.formData?.email || '')
+  const storeEmail = verifiedEmail || resumeEmail
   const [open, setOpen] = useState(false)
   const [type, setType] = useState('bug')
   const [message, setMessage] = useState('')
@@ -87,9 +92,13 @@ export default function FeedbackWidget({ appName = 'Career GPS', version = '1.0.
   const [submitted, setSubmitted] = useState(false)
   const fileInputRef = useRef(null)
 
+  const lastPrefillRef = useRef('')
   useEffect(() => {
-    if (open && !contactEmail && storeEmail) {
-      setContactEmail(storeEmail)
+    // Field khaali ho ya pichhla prefill hi pada ho to current verified
+    // email lagao; user ne khud type kiya ho to kabhi overwrite nahi.
+    if (open && storeEmail && (!contactEmail || contactEmail === lastPrefillRef.current)) {
+      lastPrefillRef.current = storeEmail
+      if (contactEmail !== storeEmail) setContactEmail(storeEmail)
     }
   }, [open, storeEmail, contactEmail])
 
@@ -199,12 +208,13 @@ export default function FeedbackWidget({ appName = 'Career GPS', version = '1.0.
         type="button"
         onClick={() => setOpen(true)}
         aria-label="Send feedback or report a bug"
-        data-floating="feedback" className="fixed bottom-3 left-3 right-auto sm:left-auto sm:bottom-5 sm:right-5 z-[9990] inline-flex items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--surface-card)]/95 px-3 py-2 sm:px-3.5 sm:py-2.5 text-xs font-semibold text-[var(--text-primary)] shadow-lg backdrop-blur-md transition-all hover:-translate-y-0.5 hover:border-[var(--primary)] hover:shadow-xl active:scale-95 cursor-pointer"
+        data-floating="feedback" className="fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom))] left-3 right-auto sm:left-auto sm:bottom-5 sm:right-5 z-[9990] inline-flex min-h-[40px] sm:min-h-0 items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--surface-card)]/95 px-2.5 py-2 sm:px-3.5 sm:py-2.5 text-xs font-semibold text-[var(--text-primary)] shadow-lg backdrop-blur-md transition-all hover:-translate-y-0.5 hover:border-[var(--primary)] hover:shadow-xl active:scale-95 cursor-pointer"
       >
         <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--primary-light)] text-[var(--primary)]">
           <MessageSquarePlus className="h-3.5 w-3.5" />
         </span>
-        <span>Feedback</span>
+        {/* Phone par icon-only: label wala pill report text dhakta tha */}
+        <span className="hidden sm:inline">Feedback</span>
       </button>
 
       {/* Feedback Modal */}

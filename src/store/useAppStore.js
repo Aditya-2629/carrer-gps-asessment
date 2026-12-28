@@ -129,12 +129,18 @@ function loadInitialState() {
     userId = sessionStorage.getItem(STORAGE_KEYS.USER_ID) || localStorage.getItem(STORAGE_KEYS.USER_ID) || null
     email = sessionStorage.getItem(STORAGE_KEYS.EMAIL) || localStorage.getItem(STORAGE_KEYS.EMAIL) || ''
     isVerified = (sessionStorage.getItem(STORAGE_KEYS.IS_VERIFIED) || localStorage.getItem(STORAGE_KEYS.IS_VERIFIED)) === 'true'
-    const rawForm = sessionStorage.getItem(STORAGE_KEYS.FORM_DATA) || localStorage.getItem(STORAGE_KEYS.FORM_DATA)
+    // Questionnaire answers sirf same-tab session se prefill honge.
+    // Pehle localStorage fallback tha: naya session / naya candidate
+    // khulta tha to pichhle candidate ka email, problem statement,
+    // funnel aur answers pehle se selected milte the (Alekya test
+    // 28 Dec). Report/userId/email recovery ke liye localStorage se
+    // aate rahenge, lekin answers nahi. Same-tab refresh par
+    // sessionStorage maujood hai, wahan resume barkarar hai.
+    const rawForm = sessionStorage.getItem(STORAGE_KEYS.FORM_DATA)
     if (rawForm) {
       const parsed = JSON.parse(rawForm)
       delete parsed.resume
       formData = sanitizeFormData(parsed)
-      sessionStorage.setItem(STORAGE_KEYS.FORM_DATA, JSON.stringify(formData))
     }
   } catch (e) {
     console.warn('[Store] Failed to parse stored auth/formData:', e)
@@ -407,6 +413,47 @@ const useAppStore = create((set) => ({
   // Dev OTP fallback
   devOtp: '',
   setDevOtp: (devOtp) => set({ devOtp }),
+
+  // New upload = new candidate session (28 Dec stale-prefill fix):
+  // questionnaire answers, funnel, gate email, verified user, old
+  // report aur purane job/answers markers sab saaf. Sirf is naye
+  // resume se extract hue fields (name/LinkedIn/phone/role) baad mein
+  // prefill honge. Caller iske turant baad naya resume file set karta hai.
+  startNewCandidateSession: () => {
+    const prevUserId = useAppStore.getState().userId
+    try {
+      if (typeof window !== 'undefined') {
+        for (const k of [
+          STORAGE_KEYS.REPORT_DATA, STORAGE_KEYS.USER_ID, STORAGE_KEYS.EMAIL,
+          STORAGE_KEYS.FORM_DATA, STORAGE_KEYS.IS_VERIFIED,
+          'crafture_session_token', 'craftureFullReport',
+          'craftureResumeReport', 'craftureLinkedinScrape',
+          ...(prevUserId ? [`craftureReportJob:${prevUserId}`, `craftureAnswersSaved:${prevUserId}`] : []),
+        ]) {
+          try { localStorage.removeItem(k) } catch {}
+          try { sessionStorage.removeItem(k) } catch {}
+        }
+        window.__uploadedResumeFile = null
+        window.__linkedinScrapeInProgress = null
+        window.__linkedinScrapePromise = null
+      }
+      // IndexedDB resume file yahan clear nahi: caller turant nayi file
+      // usi key par save karta hai (overwrite). Async clear baad mein
+      // land hota to nayi file hi udd jati.
+    } catch {}
+    set({
+      gateStep: GATE_STEPS.EMAIL,
+      email: '',
+      userId: null,
+      isVerified: false,
+      sessionToken: null,
+      formData: {},
+      reportData: null,
+      resumeFile: null,
+      resumeAnalysis: { status: 'idle', data: null, error: null, filename: null },
+      devOtp: '',
+    })
+  },
 
   // Reset
   reset: () => {

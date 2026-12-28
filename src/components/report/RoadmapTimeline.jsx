@@ -344,7 +344,6 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
 export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigateSection: _onNavigateSection, reportData, isTeaserLocked = false }) {
   const [activeView, setActiveView] = useState('7day')
   const [showRestOfWeek, setShowRestOfWeek] = useState(false)
-  const [showWeek, setShowWeek] = useState(false)
   const [showLaterGoals, setShowLaterGoals] = useState(false)
   const effectivePhaseId = Number(
     reportData?.phase?.id ??
@@ -551,10 +550,13 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigat
       ? roadmapData
       : defaultPhases
 
-  // Dedupe repeated day titles; week starts collapsed so the only visible
-  // action cards on load are the Top 3 (was 9: Top3 + Day1-3 + Extra3).
+  // Dedupe repeated day titles. Days 1-3 hamesha report data se
+  // deterministic dikhte hain (pehle showWeek state tha: "Show my
+  // 7-day plan" click ke baad back/forward par remount se block
+  // gayab ho jata tha). Days 4-7 ek button ke peeche, woh bhi
+  // har mount par ek jaisa default.
   const cappedWeek = dedupeActions(sevenDayPlan.slice(0, 7), [], (d) => d?.title)
-  const visibleDays = !showWeek ? [] : showRestOfWeek ? cappedWeek : cappedWeek.slice(0, 3)
+  const visibleDays = showRestOfWeek ? cappedWeek : cappedWeek.slice(0, 3)
   const hiddenDayCount = cappedWeek.length - visibleDays.length
 
   const aiMilestones = rawAiMilestones.slice(0, 3).map((p, idx) => {
@@ -656,11 +658,6 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigat
           )}
         </div>
 
-        {!showWeek && cappedWeek.length > 0 && (
-          <button type="button" onClick={() => setShowWeek(true)} className="min-h-[44px] w-full rounded-xl border border-[var(--border-default)] text-sm font-semibold text-[var(--text-primary)] cursor-pointer">
-            Show my 7-day plan ({cappedWeek.length} days)
-          </button>
-        )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {visibleDays.map((item, idx) => {
             if (isTeaserLocked && (item?.locked || reportData?.__teaserRedacted)) {

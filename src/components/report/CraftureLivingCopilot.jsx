@@ -1001,7 +1001,7 @@ export default function CraftureLivingCopilot({
   return (
     <div
       data-floating="mascot"
-      className={`fixed ${isAssessment ? 'bottom-3 right-3 sm:bottom-6 sm:right-6' : 'bottom-4 right-3 sm:bottom-20 sm:right-6'} z-40 pointer-events-none select-none print:hidden flex flex-col items-end max-w-[calc(100vw-1.5rem)]`}
+      className={`fixed ${isAssessment ? 'bottom-[calc(0.75rem+env(safe-area-inset-bottom))] right-3 sm:bottom-6 sm:right-6' : 'bottom-[calc(0.75rem+env(safe-area-inset-bottom))] right-3 sm:bottom-20 sm:right-6'} z-40 pointer-events-none select-none print:hidden flex flex-col items-end max-w-[calc(100vw-1.5rem)]`}
       aria-label="Crafture Living Copilot Companion"
     >
       {/* ─── Studio-Grade Forest Green Mascot (Locked 148px desktop / mobile 76px (390px overlap fix)) ─── */}
@@ -1043,8 +1043,8 @@ export default function CraftureLivingCopilot({
           onMouseLeave={() => setIsStageHovered(false)}
           className={`relative flex items-center justify-center select-none group/mascot ${
             isAssessment
-              ? 'w-20 h-20 sm:w-[148px] sm:h-[148px]'
-              : 'w-[76px] h-[76px] sm:w-[148px] sm:h-[148px]'
+              ? 'w-[60px] h-[60px] sm:w-[148px] sm:h-[148px]'
+              : 'w-[60px] h-[60px] sm:w-[148px] sm:h-[148px]'
           }`}
           title="Click to chat with Atlas · Drag to move"
         >
@@ -1092,7 +1092,7 @@ export default function CraftureLivingCopilot({
             <motion.div
               initial={{ opacity: 0, y: 4 }}
               whileHover={{ opacity: 1, y: 0 }}
-              className="absolute -bottom-1 right-0 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 px-2.5 py-0.5 rounded-md bg-slate-900/90 dark:bg-white/90 text-white dark:text-slate-900 text-[11px] font-mono tracking-tight shadow-md whitespace-nowrap pointer-events-none z-20 flex items-center gap-1.5"
+              className="absolute -bottom-1 right-0 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 px-2.5 py-0.5 rounded-md bg-slate-900/90 dark:bg-white/90 text-white dark:text-slate-900 text-[11px] font-mono tracking-tight shadow-md whitespace-nowrap pointer-events-none z-20 hidden sm:flex items-center gap-1.5"
             >
               <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
               <span>

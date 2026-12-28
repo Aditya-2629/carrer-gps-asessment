@@ -5,6 +5,7 @@ import { SpinnerGap, ArrowLeft, ArrowRight, WarningCircle } from '@phosphor-icon
 import useAppStore, { GATE_STEPS, PHASES, showToast } from '../../store/useAppStore'
 import { api } from '../../lib/api'
 import { navigateTo } from '../../lib/navigation'
+import { answersAlreadySaved } from '../../lib/reportJobRecovery'
 import { getFriendlyErrorMessage } from '../../lib/errorMessages'
 import { trackAnalytics } from '../../lib/analytics'
 import { trackEvent, identifyCandidate } from '../../lib/posthog'
@@ -62,11 +63,21 @@ export default function OTPStep() {
       trackEvent('assessment_submitted') // Round19 email/userId PostHog nahi
       setIsError(false)
       setIsVerifiedSuccess(true)
+      const prevState = useAppStore.getState()
+      const keepCompletedReport = Boolean(
+        prevState.reportData &&
+        prevState.userId &&
+        prevState.userId === data.userId &&
+        answersAlreadySaved(data.userId, prevState.formData)
+      )
       setUserId(data.userId)
       if (data.sessionToken) {
         setSessionToken(data.sessionToken)
       }
-      setReportData(null)
+      // Same candidate + same answers re-verifying: completed report
+      // rakho, loader guard seedha /report bhejega — duplicate paid
+      // generation nahi. Answers badle hon to purana report saaf.
+      if (!keepCompletedReport) setReportData(null)
       setTimeout(() => {
         setPhase(PHASES.LOADING)
         navigateTo('/loading')

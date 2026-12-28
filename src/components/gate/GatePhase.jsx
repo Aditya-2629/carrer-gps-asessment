@@ -11,7 +11,7 @@ export default function GatePhase() {
   const gateStep = useAppStore((s) => s.gateStep)
 
   return (
-    <div className="min-h-[100dvh] flex flex-col items-center justify-center px-4 py-12">
+    <div className="min-h-[100dvh] flex flex-col items-center justify-center px-4 pt-12 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:pb-12">
       {/* Brand logo */}
       <motion.div
         initial={{ opacity: 0, y: -10 }}

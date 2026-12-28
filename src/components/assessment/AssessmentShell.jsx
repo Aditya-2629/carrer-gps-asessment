@@ -226,7 +226,7 @@ export default function AssessmentShell() {
       {/* Step content */}
       <main
         id="main-content"
-        className="flex-1 flex flex-col items-center justify-start sm:justify-center px-3 pt-3 pb-24 sm:px-4 sm:py-10 overflow-x-clip"
+        className="flex-1 flex flex-col items-center justify-start sm:justify-center px-3 pt-3 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-4 sm:py-10 overflow-x-clip"
       >
         <div className="w-full max-w-xl relative">
           <AnimatePresence mode="wait" custom={direction}>

@@ -31,6 +31,15 @@ export default function App() {
   useEffect(() => {
     const handleLocationChange = () => {
       setPathname(window.location.pathname)
+      // Back/forward sync: /report replaces /loading in history, so Back
+      // lands on '/'. Phase must follow the URL or the report re-renders
+      // on '/' (dead Back button). Report data stays in the store, so
+      // Forward to /report shows the same report, no regeneration.
+      const st = useAppStore.getState()
+      if (window.location.pathname === '/' && (st.phase === PHASES.REPORT || st.phase === PHASES.LOADING)) {
+        st.setCurrentStep(0, -1)
+        st.setPhase(PHASES.ASSESSMENT)
+      }
     }
 
     window.addEventListener('popstate', handleLocationChange)
