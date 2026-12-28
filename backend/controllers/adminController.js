@@ -5,6 +5,7 @@
  * export always agree on what "current filters" mean.
  */
 
+import { csvCell } from '../utils/csvEscape.js'
 import User from '../models/User.js'
 import AgentRun from '../models/AgentRun.js'
 import LlmCallLog from '../models/LlmCallLog.js'
@@ -16,10 +17,15 @@ import { buildCandidateResumeDocx } from '../services/docxResumeService.js'
 import { DEFAULT_PRICING, getEffectiveUsdToInrRate } from '../utils/costTracker.js'
 import { adminCacheGet, adminCacheSet } from '../utils/adminCache.js'
 import { APIFY_ESTIMATED_COST_PER_SCRAPE_USD } from '../utils/apifyRunCost.js'
+import { dailyCostPipeline, foldDailyCostRows, phaseGroupPipeline, foldPhaseRows } from '../utils/adminAggregates.js' // Round18 unbounded find -> DB group
+import { cascadeDeleteCandidateData } from '../utils/candidateDeletion.js' // Round20 poora PII cascade
 
 // ─── Auth ────────────────────────────────────────────────────────────────────
 
 export const adminLoginController = async (req, res) => {
+  // Round16: Express4 async throw = process crash; DB hiccup login par
+  // poora server restart karta tha. Honest 500, crash nahi.
+  try {
   const { email, password } = req.body || {}
   // Brute-force protection (25 Dec, no 2FA): per-IP + per-account
   // limits, exponential lockout, generic error — utils/adminLoginGuard.js.
@@ -35,6 +41,10 @@ export const adminLoginController = async (req, res) => {
     return res.status(result.status).json({ success: false, message: result.message })
   }
   return res.status(200).json({ success: true, token: result.token, expiresInHours: 24 })
+  } catch (err) {
+    console.error('Admin login error:', err?.message || err)
+    return res.status(500).json({ success: false, message: 'Login failed. Please try again.' })
+  }
 }
 
 // ─── Shared filter builder ───────────────────────────────────────────────────
@@ -42,8 +52,8 @@ export const adminLoginController = async (req, res) => {
 function buildUserFilters(query) {
   const filters = {}
 
-  if (query.q && String(query.q).trim()) {
-    const q = String(query.q).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  if (typeof query.q === 'string' && query.q.trim()) {
+    const q = query.q.trim().slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') // Round15 regex length cap
     filters.$or = [{ email: new RegExp(q, 'i') }, { resumeName: new RegExp(q, 'i') }]
   }
   if (query.verified === 'true') filters.isVerified = true
@@ -84,7 +94,7 @@ function extractScores(user) {
     resumeScore: r.resume_agent?.dashboard?.score ?? null,
     linkedinScore: r.linkedin_agent?.score ?? null,
     linkedinActivityTier: r.linkedin_agent?.activitySignals?.recencyTier || (r.linkedin_agent?.activitySignals?.isGhostProfile ? 'Dormant' : null),
-    isGhostProfile: Boolean(r.linkedin_agent?.activitySignals?.isGhostProfile),
+    isGhostProfile: r.linkedin_agent?.activitySignals?.isGhostProfile === true, // Round80
     targetRole: r.resume_json?.target_role || r.target_role || null,
     primaryProfile: r.resume_agent?.candidateSnapshot?.primaryProfile || null,
   }
@@ -94,7 +104,7 @@ function extractScores(user) {
 
 export const listUsers = async (req, res) => {
   try {
-    const page = Math.max(1, parseInt(req.query.page, 10) || 1)
+    const page = Math.min(1000, Math.max(1, parseInt(req.query.page, 10) || 1)) // Round10 huge skip DoS cap
     const limit = Math.min(100, Math.max(5, parseInt(req.query.limit, 10) || 20))
     const sort = SORTS[req.query.sort] || SORTS.newest
 
@@ -209,12 +219,9 @@ export const deleteUser = async (req, res) => {
     const deleted = await User.findByIdAndDelete(id)
     if (!deleted) return res.status(404).json({ success: false, message: 'User not found.' })
 
-    // Cascade delete user-associated reports, runs, and feedback
-    await Promise.allSettled([
-      ReportJob.deleteMany({ userId: id }),
-      AgentRun.deleteMany({ userId: id }),
-      FindingFeedback.deleteMany({ userId: id }),
-    ])
+    // Round20: poora cascade — VisitorSession/AccessCode/LlmCallLog
+    // identity/R2 resume bhi (candidateDeletion.js).
+    await cascadeDeleteCandidateData([id], [deleted.resumeR2Key, ...(deleted.deliveryR2Keys || [])], [deleted.email]) // Round23 delivery docx bhi // Round21 email-draft sessions bhi
 
     return res.status(200).json({ success: true, message: `User ${deleted.email} and cascading records permanently deleted.` })
   } catch (err) {
@@ -226,18 +233,21 @@ export const deleteUser = async (req, res) => {
 export const bulkDeleteUsers = async (req, res) => {
   try {
     const { userIds } = req.body || {}
-    if (!Array.isArray(userIds) || userIds.length === 0) {
+    if (!Array.isArray(userIds) || userIds.length === 0 || userIds.length > 500) { // Round10 bulk cap
       return res.status(400).json({ success: false, message: 'userIds array is required.' })
     }
 
-    const deleteResult = await User.deleteMany({ _id: { $in: userIds } })
-
-    // Cascade delete associated records
-    await Promise.allSettled([
-      ReportJob.deleteMany({ userId: { $in: userIds } }),
-      AgentRun.deleteMany({ userId: { $in: userIds } }),
-      FindingFeedback.deleteMany({ userId: { $in: userIds } }),
-    ])
+    // Round16: garbage/object ids CastError 500 dete the; sirf asal ids.
+    const cleanUserIds = userIds.filter((v) => typeof v === 'string' && /^[a-f0-9]{24}$/i.test(v))
+    if (cleanUserIds.length === 0) {
+      return res.status(400).json({ success: false, message: 'No valid user ids provided.' })
+    }
+    // Round20: R2 keys delete se pehle uthao, warna raw resume reh jayega.
+    const doomed = await User.find({ _id: { $in: cleanUserIds } }).select('resumeR2Key deliveryR2Keys email').lean().catch(() => [])
+    const r2Keys = doomed.flatMap((d) => [d.resumeR2Key, ...(d.deliveryR2Keys || [])]) // Round23
+    const doomedEmails = doomed.map((d) => d.email) // Round21 draft-session match
+    const deleteResult = await User.deleteMany({ _id: { $in: cleanUserIds } })
+    await cascadeDeleteCandidateData(cleanUserIds, r2Keys, doomedEmails)
 
     return res.status(200).json({
       success: true,
@@ -443,12 +453,9 @@ export const getStats = async (_req, res) => {
         },
         { $sort: { costUsd: -1 } },
       ]),
-      LlmCallLog.find({ createdAt: { $gte: new Date(startOfTodayIst.getTime() - 29 * 24 * 60 * 60 * 1000) } })
-        .select('createdAt costUsd stage provider')
-        .lean(),
-      User.find({ aiReport: { $ne: null } })
-        .select('aiReport.phase aiReport.bottleneckStageId aiReport.funnel_stages.bottleneckStageId aiReport.primary_bottleneck.phase aiReport.detectedPhase aiReport.funnel_phase_90d')
-        .lean(),
+      // Round18: 30 din ke saare log + saare report users RAM mein aate the.
+      LlmCallLog.aggregate(dailyCostPipeline(new Date(startOfTodayIst.getTime() - 29 * 24 * 60 * 60 * 1000))),
+      User.aggregate(phaseGroupPipeline()),
     ])
     const fx = await getEffectiveUsdToInrRate()
 
@@ -500,18 +507,7 @@ export const getStats = async (_req, res) => {
       unknownCostCalls: m.unknownCostCalls || 0,
     }))
 
-    const dailyMap = new Map()
-    for (const log of dailyTrendAgg || []) {
-      const dk = new Date(new Date(log.createdAt).getTime() + IST_OFFSET_MS).toISOString().slice(0, 10)
-      const cur = dailyMap.get(dk) || { date: dk, costUsd: 0, candidateReportCostUsd: 0, marketScrapeCostUsd: 0, calls: 0 }
-      const usd = Number(log.costUsd || 0)
-      cur.costUsd += usd
-      if (String(log.stage || '').toUpperCase().includes('MARKET_JD_DYNAMIC_ANALYSIS')) cur.marketScrapeCostUsd += usd
-      else if (String(log.provider || '').toLowerCase() !== 'apify') cur.candidateReportCostUsd += usd
-      cur.calls += 1
-      dailyMap.set(dk, cur)
-    }
-    const dailyTrend = Array.from(dailyMap.values())
+    const dailyTrend = Array.from(foldDailyCostRows(dailyTrendAgg).values()) // Round18 DB-grouped rows
       .sort((a, b) => a.date.localeCompare(b.date))
       .map((d) => ({
         date: d.date,
@@ -522,20 +518,7 @@ export const getStats = async (_req, res) => {
         calls: d.calls,
       }))
 
-    const phaseCounts = { 1: 0, 2: 0, 3: 0, 4: 0 }
-    for (const u of reportPhaseUsers || []) {
-      const r = u?.aiReport
-      if (!r) continue
-      const pid = Number(r?.phase?.id ?? r?.bottleneckStageId ?? r?.funnel_stages?.bottleneckStageId ?? 0)
-      if (pid >= 1 && pid <= 4) phaseCounts[pid] += 1
-      else {
-        const pStr = String(r?.primary_bottleneck?.phase || r?.detectedPhase || r?.funnel_phase_90d || '')
-        if (/phase\s*1|resume\s*->\s*screen|ats/i.test(pStr)) phaseCounts[1] += 1
-        else if (/phase\s*2|screen\s*->\s*tech/i.test(pStr)) phaseCounts[2] += 1
-        else if (/phase\s*3|tech\s*->\s*final/i.test(pStr)) phaseCounts[3] += 1
-        else if (/phase\s*4|final\s*->\s*offer/i.test(pStr)) phaseCounts[4] += 1
-      }
-    }
+    const phaseCounts = foldPhaseRows(reportPhaseUsers) // Round18 DB-grouped phase rows
     const phaseBottlenecks = [
       { phaseId: 1, label: 'Phase 1: Resume -> Screen', count: phaseCounts[1] },
       { phaseId: 2, label: 'Phase 2: Screen -> Tech', count: phaseCounts[2] },
@@ -610,11 +593,7 @@ export const getStats = async (_req, res) => {
 
 // ─── CSV export (same filters as the table) ──────────────────────────────────
 
-const csvEscape = (v) => {
-  if (v === null || v === undefined) return ''
-  const s = String(v)
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
-}
+const csvEscape = csvCell // Round9: formula-injection-safe (utils/csvEscape.js)
 
 export const exportUsersCsv = async (req, res) => {
   try {

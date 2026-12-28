@@ -18,6 +18,8 @@ import { measureSkillsWall, skillsWallCriticPacket, vetoWallCutIssues }
   from '../synthesis/skillsWallCritic27Dec.js'
 
 export const CRITIC_MODEL = 'openai/gpt-oss-120b'
+const s67=(v)=>typeof v==='string'?v:'' // Round67: array/object garbage asal text nahi
+
 
 export function buildCriticMessages({
   summary = '',
@@ -64,7 +66,7 @@ If everything is clean return { "verdict": "pass", "issues": [] }. Do not invent
       company: b.company,
       roleTitle: b.roleTitle,
       dates: b.dates,
-      isCurrentRole: Boolean(b.isCurrentRole),
+      isCurrentRole: b.isCurrentRole === true, // Round80
       isNewAdded: Boolean(b.isNewAdded),
       original: b.original || '',
       rewritten: b.rewritten || b.rewrittenText || '',
@@ -123,7 +125,7 @@ const numbersIn = (s) => [...String(s || '').matchAll(/\d+(?:\.\d+)?/g)].map((x)
  * "improved by X%", "X users", "[X]" are still caught.
  */
 export function findXPlaceholders(text) {
-  return [...String(text || '').matchAll(
+  return [...s67(text).matchAll(
     /(?<![A-Za-z0-9])X{1,3}(?![A-Za-z0-9])|\[X\]|\bTBD\b/g)]
 }
 
@@ -136,18 +138,18 @@ export function findXPlaceholders(text) {
  * ", covering <fragment>" grammar. A finding may stay ONCE on its own
  * project bullet as suggestedFindings with its own prep basis/verify.
  */
-export const isDigitMetric = (m) => /\d/.test(String(m || ''))
+export const isDigitMetric = (m) => /\d/.test(s67(m))
 export const isFragmentMetric = (m) => {
-  const s = String(m || '').trim()
+  const s = s67(m).trim()
   return Boolean(s) && !/\d/.test(s)
 }
 const FINDING_VERB_RE = /^(showed|found|surfaced|identified|revealed|highlighted)\b/i
 export const isFindingFragment = (m) => isFragmentMetric(m) &&
-  (FINDING_VERB_RE.test(String(m).trim()) || String(m).trim().split(/\s+/).length >= 6)
+  (FINDING_VERB_RE.test(s67(m).trim()) || s67(m).trim().split(/\s+/).length >= 6)
 
 /** Grammar corruption left by fragment/metric clause surgery. */
 export function repairBulletGrammar(text = '') {
-  let t = String(text || '')
+  let t = s67(text)
   t = t.replace(/,\s*covering\s*,/gi, ',')
     .replace(/;\s*;/g, ';')
     .replace(/,\s*;/g, ';')
@@ -538,7 +540,7 @@ export async function runRewriteCritic({
         degraded: true, reason: 'critic_output_unusable',
         issues: deterministic.issues, deterministic,
         model: res?.actualModel || model, tokens: res?.tokens || null,
-        provider: res?.provider || 'openrouter', fallbackTriggered: Boolean(res?.fallbackTriggered), fallbackTrace: res?.fallbackTrace || [],
+        provider: res?.provider || 'openrouter', fallbackTriggered: res?.fallbackTriggered === true, fallbackTrace: res?.fallbackTrace || [],
       }
     }
     // Point 8: merge the code wall-quality measurement (dump/order/imbalance)
@@ -557,7 +559,7 @@ export async function runRewriteCritic({
       issues: mergedIssues, deterministic,
       model: res?.actualModel || model,
       provider: res?.provider || 'openrouter',
-      fallbackTriggered: Boolean(res?.fallbackTriggered),
+      fallbackTriggered: res?.fallbackTriggered === true,
       fallbackTrace: res?.fallbackTrace || [],
       tokens: res?.tokens || null,
       usage: res?.usage || res?.tokens || null,
@@ -604,7 +606,7 @@ Return ONLY valid JSON: { ${summaryFlagged ? '"fixedSummary": "string", ' : ''}$
       .filter((b) => flaggedIds.has(b.bulletId))
       .map((b) => ({
         bulletId: b.bulletId, section: b.section, company: b.company,
-        isCurrentRole: Boolean(b.isCurrentRole), isNewAdded: Boolean(b.isNewAdded),
+        isCurrentRole: b.isCurrentRole === true, // Round80 isNewAdded: Boolean(b.isNewAdded),
         original: b.original || '', currentRewritten: b.rewritten || b.rewrittenText || '',
         addedMetrics: b.addedMetrics || [], addedKeywords: b.addedKeywords || [],
       })),

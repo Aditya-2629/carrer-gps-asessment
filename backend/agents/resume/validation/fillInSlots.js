@@ -35,7 +35,7 @@ export const FILL_IN_SLOT_PATTERN = /\[ADD:\s*([^\]]*)\]/g
  * @returns {string}
  */
 export function stripFillInSlots(text) {
-  if (!text || typeof text !== 'string') return text || ''
+  if (typeof text !== 'string') return ''
   return text.replace(FILL_IN_SLOT_PATTERN, ' ')
 }
 

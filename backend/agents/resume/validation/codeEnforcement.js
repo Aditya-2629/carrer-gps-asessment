@@ -11,9 +11,11 @@ import { stripCodedNames } from './checklistAudit.js'
 
 export const CAP_TOTAL = 6
 export const CAP_PER_ROLE = 4
+// Round69: array/object String() coercion se asal fake/crash nahi
+const s69=(v)=>typeof v==='string'?v:(typeof v==='number'&&Number.isFinite(v)?String(v):'')
 
 export function stripMarkdown(s) {
-  return String(s ?? '')
+  return s69(s)
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/__([^_]+)__/g, '$1')
     .replace(/(^|\s)\*([^*\n]+)\*/g, '$1$2')
@@ -28,7 +30,7 @@ const CODED = /\b(?:EDI|ICD|CPT|HCPCS|WCAG|Section|Bootstrap|Python|Java|Node|An
 export function hasMetricNumber(t) {
   // Same coded-name stripping as the gate audit, else density
   // budget overcounts originals (WCAG 2.1, EDI 837 are not metrics).
-  const s = stripCodedNames(String(t || '')).replace(CODED, ' ')
+  const s = stripCodedNames(s69(t)).replace(CODED, ' ')
     .replace(/\b(?:19|20)\d{2}\b/g, ' ')
     .replace(/\b24\/7\b/g, ' ')
   return /\d/.test(s)
@@ -55,7 +57,7 @@ const EVENT_PATTERNS = [
 export function judgeInventedEvents(addedMetricMeta = []) {
   const flags = []
   for (const m of addedMetricMeta) {
-    const hit = EVENT_PATTERNS.find((p) => p.re.test(m.metric || ''))
+    const hit = EVENT_PATTERNS.find((p) => p.re.test(s69(m?.metric)))
     if (hit) flags.push({ ...m, kind: hit.kind, judge: 'code-heuristic (manual/LLM-judge class)' })
   }
   return flags
@@ -300,7 +302,7 @@ export function buildCodeSummary(resume, { claimableYears = null, domainLabel = 
 }
 
 export function summaryNeedsRebuild(summary, { claimableYears = null, bulletCorpus = '' } = {}) {
-  const s = String(summary || '')
+  const s = s69(summary)
   if (!s.trim()) return 'empty'
   const words = s.split(/\s+/).filter(Boolean).length
   const floor = claimableYears !== null && claimableYears < 1 ? 30 : 40 // unified 27 Dec 40-60, fresher floor 30

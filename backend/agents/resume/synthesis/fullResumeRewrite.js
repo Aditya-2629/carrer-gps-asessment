@@ -48,7 +48,7 @@ export function normalizeAtsPunctuation(s) {
         .replace(/[\u00A0\u202F\u2007]/g, ' ')
         .replace(/[\u2010\u2011\u2012]/g, '-')
         .replace(/\b(\d+(?:\.\d+)?)\s+([KMB])\b/g, '$1$2')
-    : s
+    : '' // Round77: array s passthrough tha, asal string salamat
 }
 
 export function formatSkillTitleCase(skillStr = '') {
@@ -75,7 +75,7 @@ export function hasSkillOrSynonym(original = '', skill = '') {
 }
 
 export function isRealMetricWithUnit(m = '') {
-  const s = String(m || '').trim()
+  const s = (typeof m === 'string' ? m : '').trim() // Round77 array metric fake nahi
   if (!s || !/\d/.test(s)) return false
   // A bare count with "+" ("25+", "40+") IS a suggested metric — rejecting
   // it dropped the admin flag entirely (live-bucket critic).
@@ -91,8 +91,8 @@ export function isRealMetricWithUnit(m = '') {
  * substring filtering dropped those flags (live-bucket critic).
  */
 export function metricPresentInText(metric = '', text = '') {
-  const m = String(metric || '').toLowerCase()
-  const t = String(text || '').toLowerCase()
+  const m = (typeof metric === 'string' ? metric : '').toLowerCase() // Round77 array metric/text fake nahi
+  const t = (typeof text === 'string' ? text : '').toLowerCase()
   if (!m.trim() || !t.trim()) return false
   if (t.includes(m.trim())) return true
   const numTokens = (s) => (s.match(/\d[\d,.]*\+?%?/g) || [])
@@ -258,7 +258,7 @@ function computeRecruiterSignals({
     const dates = exp?.dates || `${exp?.startDate || ''} - ${exp?.endDate || ''}`.trim()
     const { startMs, endMs } = parseDateRangeMs(dates, exp?.startDate, exp?.endDate || (exp?.isCurrent ? 'Present' : ''))
     const months = startMs && endMs ? Math.max(1, Math.round((endMs - startMs) / MS_PER_MONTH)) : null
-    return { company, role, dates, startMs, endMs, months, isCurrent: Boolean(exp?.isCurrent || /\b(?:present|currently|current|now|till\s+date|to\s+date|till\s+now|ongoing)\b/i.test(dates)) }
+    return { company, role, dates, startMs, endMs, months, isCurrent: exp?.isCurrent === true || /\b(?:present|currently|current|now|till\s+date|to\s+date|till\s+now|ongoing)\b/i.test(dates) } // Round80
   })
 
   const chronoJobs = parsedJobs
@@ -437,7 +437,7 @@ export function buildFullResumeRewritePrompt({
     const company = exp?.company || exp?.employer || `Company ${eIdx + 1}`
     const roleTitle = exp?.role || exp?.title || targetRole
     const dates = exp?.dates || `${exp?.startDate || ''} - ${exp?.endDate || ''}`
-    const isCurrent = Boolean(exp?.isCurrent || /\b(?:present|currently|current|now|till\s+date|to\s+date|till\s+now|ongoing)\b/i.test(dates))
+    const isCurrent = exp?.isCurrent === true || /\b(?:present|currently|current|now|till\s+date|to\s+date|till\s+now|ongoing)\b/i.test(dates)
     ;(exp?.bullets || []).forEach((b, bIdx) => {
       const text = typeof b === 'string' ? b : (b?.text || b?.original || '')
       if (!text.trim()) return
@@ -1036,7 +1036,7 @@ export async function runFullResumeRewritePass({
         roleTitle: meta.roleTitle || targetRole,
         company: meta.company || '',
         dates: meta.dates || '',
-        isCurrentRole: Boolean(meta.isCurrentRole),
+        isCurrentRole: meta.isCurrentRole === true,
         original,
         rewritten: repairJoinedWords(rewritten),
         isNewAdded,
@@ -2332,12 +2332,12 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     // Fallback visibility: if primary GPT-OSS 120B fails, another OpenRouter model
     // will run (must), but the admin will see which model actually ran.
     const modelFallback = {
-      fallbackTriggered: Boolean(res?.fallbackTriggered || critic.fallbackTriggered),
+      fallbackTriggered: res?.fallbackTriggered === true || critic.fallbackTriggered === true,
       requestedModel: res?.requestedModel || model,
       actualModel: res?.actualModel || model,
       provider: res?.provider || 'openrouter',
       fallbackTrace: res?.fallbackTrace || [],
-      criticFallbackTriggered: Boolean(critic.fallbackTriggered),
+      criticFallbackTriggered: critic.fallbackTriggered === true,
       criticActualModel: critic.model || model,
     }
     if (modelFallback.fallbackTriggered) {
@@ -2419,17 +2419,19 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     const builtHeadline = buildDynamicHeadlineBridge(targetRole,
       canonicalResume?.experiences?.[0]?.title || canonicalResume?.experience?.[0]?.title || '',
       provenTools)
-    const finalHeadline = ensureOpenToWorkHeadline(String(canonicalResume?.headline ||
-      canonicalResume?.candidate?.headline || '').trim() || builtHeadline)
+    // Round50: headline object String() se [object Object] final headline.
+    const rawHeadline50 = [canonicalResume?.headline, canonicalResume?.candidate?.headline]
+      .find((v) => typeof v === 'string' && v.trim()) || ''
+    const finalHeadline = ensureOpenToWorkHeadline(rawHeadline50.trim() || builtHeadline)
 
 
     return {
       provider: res?.provider || 'openrouter',
       model: res?.actualModel || model,
       requestedModel: res?.requestedModel || model,
-      fallbackTriggered: Boolean(res?.fallbackTriggered),
+      fallbackTriggered: res?.fallbackTriggered === true,
       fallbackTrace: res?.fallbackTrace || [],
-      degraded: Boolean(res?.fallbackTriggered),
+      degraded: res?.fallbackTriggered === true,
       tokens: res?.tokens || null,
       usage: res?.usage || res?.tokens || null,
       rewrittenSummary: cleanRewrittenSummary,
@@ -2523,9 +2525,12 @@ export function scoreAndRankBulletRewrites(bullets = []) {
   return scored.map((s) => s.bullet)
 }
 
+// Round63: ['8']/['10']/true Number()/String() se asal score/YOE/role fake
+const n63=(v)=>typeof v==='number'&&Number.isFinite(v)?v:typeof v==='string'&&/^-?\d+(?:\.\d+)?$/.test(v.trim())?Number(v.trim()):null
+const s63=(v)=>typeof v==='string'?v:''
 export function buildDynamicHeadlineBridge(targetRole = '', primaryTitle = '', topCompetencies = []) {
-  const cleanTarget = String(targetRole || '').trim()
-  const cleanPrimary = String(primaryTitle || '').trim()
+  const cleanTarget = s63(targetRole).trim()
+  const cleanPrimary = s63(primaryTitle).trim()
   const stop = new Set(['and', 'the', 'for', 'with', 'of', 'in', 'to', 'senior', 'junior', 'lead', 'staff', 'principal', 'associate', 'consultant', 'specialist'])
   const tokenize = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !stop.has(w))
 
@@ -2538,13 +2543,13 @@ export function buildDynamicHeadlineBridge(targetRole = '', primaryTitle = '', t
       titlePart = `${cleanTarget} | ${cleanPrimary}`
     }
   }
-  const comps = Array.isArray(topCompetencies) ? topCompetencies.filter(Boolean).slice(0, 3).join(' / ') : ''
+  const comps = Array.isArray(topCompetencies) ? topCompetencies.filter((x) => typeof x === 'string' && x.trim()).slice(0, 3).join(' / ') : ''
   if (titlePart && comps) return `${titlePart} — ${comps}`
   return titlePart || comps || ''
 }
 
 function buildDynamicWhatToTrim(canonicalResume = {}, bullets = []) {
-  const yoe = Number(canonicalResume?.totalExperienceYears ?? canonicalResume?.candidate?.totalExperienceYears ?? 0)
+  const yoe = n63(canonicalResume?.totalExperienceYears) ?? n63(canonicalResume?.candidate?.totalExperienceYears) ?? 0
   const projs = Array.isArray(canonicalResume?.projects) ? canonicalResume.projects : []
   if (yoe >= 5 && (projs.length > 0 || (Array.isArray(bullets) && bullets.length >= 25))) {
     return ['Keep academic or portfolio projects to 1–2 lines so your recent enterprise impact owns Page 1.']
@@ -2554,11 +2559,11 @@ function buildDynamicWhatToTrim(canonicalResume = {}, bullets = []) {
 
 function enrichDiagnosisWithWorkAuth(diagnosis = [], workAuth = null) {
   const list = Array.isArray(diagnosis) ? [...diagnosis] : []
-  const authStr = String(workAuth || '').trim()
+  const authStr = s63(workAuth).trim()
   if (!authStr || !/\b(f-?1|opt|stem\s*opt|cpt|h-?1b|sponsorship|visa)\b/i.test(authStr)) {
     return list
   }
-  const alreadyHasAuth = list.some((d) => /\b(opt|cpt|h-?1b|sponsorship|e-?verify|visa)\b/i.test(`${d?.area || ''} ${d?.finding || ''} ${d?.exactFix || ''}`))
+  const alreadyHasAuth = list.some((d) => /\b(opt|cpt|h-?1b|sponsorship|e-?verify|visa)\b/i.test(`${s63(d?.area)} ${s63(d?.finding)} ${s63(d?.exactFix)}`))
   if (!alreadyHasAuth) {
     const isStemOpt = /stem\s*opt/i.test(authStr)
     const script = isStemOpt

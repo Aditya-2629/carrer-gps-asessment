@@ -19,7 +19,12 @@ import { detailDepthGate, weavingPlan } from './detailDepth.js'
 const VAGUE_ENDING = /,?\s*(improving|enhancing|boosting|increasing|reducing|lowering|freeing|shortening|streamlining)\s+[^.;]{0,60}\.?$/i
 
 export function deterministicRepairs(resume, fails = []) {
-  const r = JSON.parse(JSON.stringify(resume))
+  const r = JSON.parse(JSON.stringify(resume && typeof resume === 'object' && !Array.isArray(resume) ? resume : {}))
+  // Round75: array summary/bullet passthrough candidate resume mein jaata tha.
+  if (typeof r.summary !== 'string') r.summary = ''
+  for (const role of [...(r.roles || []), ...(r.projects || [])]) {
+    if (role && typeof role === 'object') role.bullets = (Array.isArray(role.bullets) ? role.bullets : []).filter((b) => typeof b === 'string')
+  }
   const applied = []
   const failText = fails.map((f) => f.check).join(' ')
   // tense: dictionary-first (Aditya 26 Dec evening). Only verbs in

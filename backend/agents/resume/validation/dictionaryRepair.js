@@ -1,3 +1,5 @@
+// Round68: array/object garbage asal text nahi — string-only guard.
+const s68=(v)=>typeof v==='string'?v:''
 // Dictionary-first, specific-elsewhere repair — Aditya, 26 Dec 2026
 // evening. Pattern: (a) defect fix certain in a dictionary/table ->
 // code fixes directly; (b) not certain -> SPECIFIC instruction to
@@ -118,6 +120,7 @@ for (const [base, [past, p3, ing]] of Object.entries(VERB_DICTIONARY)) {
   P3_TO_BASE[p3] = b; ING_TO_BASE[ing] = b
 }
 export const verbForm = (base, form) => {
+  if (typeof base!=='string') return null
   const e = VERB_DICTIONARY[base] || VERB_DICTIONARY[`${base}_`]
   if (!e) return null
   return form === 'past' ? e[0] : form === 'present3' ? e[1] : form === 'ing' ? e[2] : base
@@ -130,7 +133,7 @@ const capLike = (orig, rep) => /^[A-Z]/.test(orig) ? rep[0].toUpperCase() + rep.
 // block — code never guesses a form.
 export function repairTenseBullet(bullet, { current = false } = {}) {
   const fixes = []; const unknown = []
-  let b = String(bullet || '')
+  let b = s68(bullet)
   // 1. malformed forms anywhere (builded -> built / builds)
   b = b.replace(/\b([A-Za-z]+)\b/g, (w) => {
     const base = MALFORMED_VERBS[w.toLowerCase()]

@@ -38,9 +38,11 @@ const ALIASES = {
   'skills-upar': 'competencies-first',
 }
 
+// Round70: array variant String() coercion se competencies-first asal
+// variant + valid:true fake banta tha (Alekya layout lane). Sirf asal string.
 export function normalizeSectionOrderVariant(value) {
-  if (!value) return null
-  return ALIASES[String(value).trim().toLowerCase()] || null
+  if (!value || typeof value !== 'string') return null
+  return ALIASES[value.trim().toLowerCase()] || null
 }
 
 // Resolver: which order will run and where it came from, both labelled.
@@ -73,7 +75,10 @@ export function resolveSectionOrderVariant({ variant = null, resume = null, env 
 }
 
 export function buildSectionOrderInstruction(resolved) {
-  const r = resolved || resolveSectionOrderVariant()
+  // Round77: array/garbage resolved par r.order.join crash tha — default honest.
+  const r = (resolved && typeof resolved === 'object' && !Array.isArray(resolved)
+    && Array.isArray(resolved.order) && resolved.order.every((x) => typeof x === 'string')
+    && typeof resolved.variant === 'string') ? resolved : resolveSectionOrderVariant()
   return `SECTION ORDER (via config/flag, brief.sectionOrder): variant=${r.variant} (${r.source}), order=${r.order.join(' > ')}, skills heading="${r.skillsHeading}". ` +
     (r.variant === 'competencies-first'
       ? 'Skills/competencies section comes right after the summary, then experience/projects — keep the wall complete, do not drop any skill, bullet proof and suggested metrics stay as they are. This is a judge A/B variant; content will not change, only the hierarchy will.'

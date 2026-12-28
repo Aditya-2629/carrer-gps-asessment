@@ -28,8 +28,8 @@ export function wallEntries(categorizedSkills = {}) {
 export function measureSkillsWall({ categorizedSkills = {}, bullets = [] } = {}) {
   const entries = wallEntries(categorizedSkills)
   const total = entries.reduce((n, e) => n + e.names.length, 0)
-  const bulletText = (bullets || [])
-    .map((b) => (typeof b === 'string' ? b : b?.rewritten || b?.original || b?.text || ''))
+  const bulletText = (bullets || []) // Round75: array bullet text proven-skill fake tha
+    .map((b) => (typeof b === 'string' ? b : [b?.rewritten, b?.original, b?.text].find((v) => typeof v === 'string') || ''))
     .join('\n').toLowerCase()
   const isProven = (name) => {
     const core = norm(name).replace(/\s*\([^)]*\)\s*/g, ' ').trim()

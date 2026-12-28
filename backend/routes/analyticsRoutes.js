@@ -5,8 +5,26 @@ import VisitorSession from '../models/VisitorSession.js'
 import DailyAnalyticsSummary from '../models/DailyAnalyticsSummary.js'
 import User from '../models/User.js'
 import { stepOrder } from '../services/ghostLeads.js'
+import { verifyUserToken } from '../utils/userAuth.js'
+import { wrapRouter } from '../utils/asyncHandler.js' // Round17 async-crash class: har handler surakshit
 
 const router = Router()
+wrapRouter(router) // Round17: async throw = honest 500, poora process crash nahi
+
+// Round18: unauth track har naye sessionId par VisitorSession doc banata
+// tha — rotating sessionIds se DB bloat (120/min/IP limiter ke andar bhi
+// 7200 doc/hour/IP). Naye session per IP cap; existing heartbeat kabhi
+// nahi rukta (candidate flow safe), analytics drop hona flow nahi todta.
+const newSessionHits = new Map() // ip -> [ts]
+function allowNewSession(ip) {
+  const now = Date.now()
+  const hits = (newSessionHits.get(ip) || []).filter((t) => now - t < 3600_000)
+  if (hits.length >= 30) { newSessionHits.set(ip, hits); return false }
+  hits.push(now)
+  if (newSessionHits.size > 10000 && !newSessionHits.has(ip)) newSessionHits.delete(newSessionHits.keys().next().value)
+  newSessionHits.set(ip, hits)
+  return true
+}
 
 const analyticsLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -62,13 +80,13 @@ router.post('/track', analyticsLimiter, express.text({ type: 'text/plain', limit
     }
     if (payload.currentStepName) updateFields.currentStepName = String(payload.currentStepName).slice(0, 64)
     if (payload.currentStepLabel) updateFields.currentStepLabel = String(payload.currentStepLabel).slice(0, 128)
-    if (payload.referrer) updateFields.referrer = String(payload.referrer).slice(0, 256)
+    if (payload.referrer) updateFields.referrer = String(payload.referrer).split(/[?#]/)[0].replace(/^(https?:\/\/)[^/@]+@/i, '$1').replace(/\/report\/[^/]+/g, '/report/:id').slice(0, 256) // Round24 query/hash/report-id + Round26 userinfo creds DB mein nahi
 
     const attr = payload.attribution && typeof payload.attribution === 'object' ? payload.attribution : {}
     const attrSource = String(attr.source || payload.utm_source || '').trim().slice(0, 100)
     const attrMedium = String(attr.medium || payload.utm_medium || '').trim().slice(0, 100)
     const attrCampaign = String(attr.campaign || payload.utm_campaign || '').trim().slice(0, 128)
-    const attrReferrer = String(attr.referrer || payload.referrer || '').trim().slice(0, 256)
+    const attrReferrer = String(attr.referrer || payload.referrer || '').trim().split(/[?#]/)[0].replace(/^(https?:\/\/)[^/@]+@/i, '$1').replace(/\/report\/[^/]+/g, '/report/:id').slice(0, 256) // Round24 + Round26 userinfo
     if (attrSource) updateFields['attribution.source'] = attrSource
     if (attrMedium) updateFields['attribution.medium'] = attrMedium
     if (attrCampaign) updateFields['attribution.campaign'] = attrCampaign
@@ -86,7 +104,16 @@ router.post('/track', analyticsLimiter, express.text({ type: 'text/plain', limit
       catch { updateFields.city = String(city).slice(0, 100) }
     }
 
-    if (payload.userId && mongoose.Types.ObjectId.isValid(payload.userId)) {
+    // Round12: unauth analytics kisi bhi userId ko session se jod sakta
+    // tha + completed mark karke ghost/CRM stats poison kar sakta tha.
+    // userId binding + completed sirf tab jab session token wahi user
+    // prove kare; baaki heartbeat waise hi chalta hai (flow drop nahi).
+    const bearer = String(req.headers.authorization || '').startsWith('Bearer ')
+      ? String(req.headers.authorization).slice(7) : (req.headers['x-user-token'] || '')
+    const vt = bearer ? verifyUserToken(bearer) : { valid: false }
+    const verifiedSelf = Boolean(vt.valid && payload.userId
+      && String(vt.userId) === String(payload.userId))
+    if (verifiedSelf && mongoose.Types.ObjectId.isValid(payload.userId)) {
       updateFields.userId = payload.userId
     }
 
@@ -110,7 +137,7 @@ router.post('/track', analyticsLimiter, express.text({ type: 'text/plain', limit
     const stepNum = parseInt(stepStr, 10)
     if (phaseLower === 'report' || stepStr === 'report') {
       stepRank = 4
-      updateFields.completed = true
+      if (verifiedSelf) updateFields.completed = true
     } else if (
       phaseLower === 'loading' ||
       phaseLower === 'otp' ||
@@ -139,8 +166,10 @@ router.post('/track', analyticsLimiter, express.text({ type: 'text/plain', limit
 
     // Converted check only the first time an identity is seen (no query on every heartbeat):
     // a session opened again after the report should not become a ghost.
-    const draftEmail = String(draft?.email || '').trim()
-    const draftLinkedin = String(draft?.linkedin || '').trim()
+    // Round12: draftEmail uncapped RegExp + Mongo query mein jaata tha.
+    const draftEmailRaw = String(draft?.email || '').trim().slice(0, 254)
+    const draftEmail = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(draftEmailRaw) ? draftEmailRaw : ''
+    const draftLinkedin = String(draft?.linkedin || '').trim().slice(0, 300)
     const identityFirstSeen = Boolean(
       (draftEmail && !existing?.abandonedDraft?.email) ||
       (draftLinkedin && !existing?.abandonedDraft?.linkedin) ||
@@ -170,6 +199,9 @@ router.post('/track', analyticsLimiter, express.text({ type: 'text/plain', limit
       }
     }
 
+    if (!existing && !allowNewSession(String(req.ip || req.socket?.remoteAddress || 'unknown'))) {
+      return res.status(200).json({ ok: false, code: 'SESSION_CAP' })
+    }
     const upsertRes = await VisitorSession.updateOne(
       { sessionId },
       {
@@ -184,11 +216,17 @@ router.post('/track', analyticsLimiter, express.text({ type: 'text/plain', limit
     const todayKey = new Date().toISOString().slice(0, 10)
     const inc = {}
     if ((upsertRes?.upsertedCount || 0) > 0) inc.totalVisitors = 1
-    if (stepRank === 4 && !existing?.completed && existing?.currentPhase !== 'report') {
+    if (verifiedSelf && stepRank === 4 && !existing?.completed && existing?.currentPhase !== 'report') {
       inc.completedReports = 1
     }
-    if (updateFields.currentStep && updateFields.currentStep !== existing?.currentStep) {
-      inc[`stepDropoffs.${updateFields.currentStep}`] = 1
+    // Round10: currentStep seedha $inc path banta tha — "a.b.$x" nested
+    // path injection + har distinct string DailyAnalyticsSummary mein naya
+    // field (doc bloat DoS). Sirf asal funnel steps count hote hain.
+    const KNOWN_STEPS = new Set(['landing','step1_resume','step2_linkedin','step3_context','email','otp','loading','report',
+      ...Array.from({ length: 12 }, (_, i) => String(i + 1))])
+    if (updateFields.currentStep && updateFields.currentStep !== existing?.currentStep
+        && KNOWN_STEPS.has(String(updateFields.currentStep).toLowerCase())) {
+      inc[`stepDropoffs.${String(updateFields.currentStep).toLowerCase()}`] = 1
     }
     if (Object.keys(inc).length > 0) {
       DailyAnalyticsSummary.findOneAndUpdate(

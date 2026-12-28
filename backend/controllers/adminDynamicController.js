@@ -196,7 +196,7 @@ export async function getEngineConfig(_req, res) {
     }
 
     // 3. Bucket Health Summary
-    const buckets = await JobMarketBucket.find({}).lean()
+    const buckets = await JobMarketBucket.find({}).select('status jobCount').lean() // Round19 full bucket docs (JD arrays) RAM mein nahi
     const bucketSummary = {
       total: buckets.length,
       healthy: buckets.filter((b) => b.status === 'healthy').length,
@@ -456,9 +456,11 @@ export async function testDynamicKey(req, res) {
       url = 'https://api.groq.com/openai/v1/models'
       headers.Authorization = `Bearer ${testKey}`
     } else if (provider === 'gemini') {
-      url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(testKey)}`
+      url = 'https://generativelanguage.googleapis.com/v1beta/models'
+      headers['x-goog-api-key'] = testKey // Round10: secret URL query mein nahi (proxy/log leak)
     } else if (provider === 'apify') {
-      url = `https://api.apify.com/v2/users/me?token=${encodeURIComponent(testKey)}`
+      url = 'https://api.apify.com/v2/users/me'
+      headers.Authorization = `Bearer ${testKey}` // Round10 secret URL mein nahi
     } else {
       return res.status(400).json({ success: false, message: `Unsupported provider "${provider}".` })
     }
@@ -475,8 +477,8 @@ export async function testDynamicKey(req, res) {
 
     if (provider === 'apify') {
       const limitsRes = await fetch(
-        `https://api.apify.com/v2/users/me/limits?token=${encodeURIComponent(testKey)}`,
-        { signal: AbortSignal.timeout(8000) }
+        'https://api.apify.com/v2/users/me/limits',
+        { headers: { Authorization: `Bearer ${testKey}` }, signal: AbortSignal.timeout(8000) }
       ).catch(() => null)
       const limitsJson = limitsRes?.ok ? await limitsRes.json().catch(() => null) : null
       const maxMonthlyUsageUsd = limitsJson?.data?.limits?.maxMonthlyUsageUsd
@@ -566,9 +568,11 @@ export async function triggerLiveBucketScrape(req, res) {
           await bucket.save()
         })
         .catch(async (err) => {
+          // Round17: catch ke andar save throw = unhandledRejection =
+          // process crash. Status save best-effort, crash kabhi nahi.
           bucket.status = 'failed'
           bucket.refreshError = err.message
-          await bucket.save()
+          await bucket.save().catch(() => {})
         })
 
       return res.status(202).json({

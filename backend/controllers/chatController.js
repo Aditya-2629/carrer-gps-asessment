@@ -38,6 +38,7 @@ import { derive90dFunnelFromAnswers, getRoleTechBenchmark90d } from '../utils/fu
 import { PRECISION } from '../ai/promptPrecision.js'
 import { redactReportAsync } from '../utils/redactReportAsync.js'
 import { getGlobalSettings } from '../models/AppSettings.js'
+import { acquirePaidLane, paidLane429 } from '../utils/paidLaneGuard.js'
 
 // Teaser lock (27 Dec fault-injection): a locked candidate's chat dossier
 // is built from the REDACTED report — locked missing keywords / rewrites
@@ -567,7 +568,7 @@ Keep all answers short, direct, friendly, and practical. NEVER suggest Pramp or 
 /**
  * Streams tokens from OpenRouter completions with SSE chunks.
  */
-async function streamFromOpenRouter({ model = 'openai/gpt-oss-120b', messages, onToken, timeoutMs = 60000 }) {
+async function streamFromOpenRouter({ model = 'openai/gpt-oss-120b', messages, onToken, timeoutMs = 60000, clientSignal = null }) {
   const apiKey = (process.env.OPENROUTER_API_KEY || '').trim()
   if (!apiKey) throw new Error('Missing OPENROUTER_API_KEY')
 
@@ -591,7 +592,9 @@ async function streamFromOpenRouter({ model = 'openai/gpt-oss-120b', messages, o
         ? { provider: providerRoutingForModel(model) }
         : {}),
     }),
-    signal: AbortSignal.timeout(timeoutMs),
+    // Round10: candidate tab band kare to paid stream + retry chain
+    // 165s tak chalta rehta tha. Client disconnect = turant abort.
+    signal: clientSignal ? AbortSignal.any([AbortSignal.timeout(timeoutMs), clientSignal]) : AbortSignal.timeout(timeoutMs),
   })
 
   if (!res.ok) {
@@ -646,6 +649,21 @@ export async function handleChatStream(req, res) {
       return res.status(401).json({ success: false, message: 'Session expired or user not found. Please reload your report.' })
     }
 
+    // Round12: aiPaused kill-switch chat paid lane par lagta hi nahi tha,
+    // aur per-user cap nahi tha (distributed IP burn). Admin bypass.
+    if (!req.isAdmin) {
+      const settings = await getGlobalSettings().catch(() => null)
+      if (settings?.aiPaused) {
+        return res.status(503).json({ success: false, code: 'AI_PAUSED', message: settings.maintenanceMessage || 'AI Career GPS analysis is temporarily paused for maintenance.' })
+      }
+    }
+    const chatGuard = req.isAdmin
+      ? { allowed: true, release: () => {} }
+      : acquirePaidLane('chat', userId, { maxPerHour: 60, maxConcurrent: 2 })
+    if (!chatGuard.allowed) {
+      return paidLane429(res, chatGuard, 'Many questions in a short time — please wait for the countdown and ask again.')
+    }
+    res.on('close', () => chatGuard.release())
     const user = await User.findById(userId).lean()
     if (!user) {
       return res.status(401).json({ success: false, message: 'Session expired or user not found. Please reload your report.' })
@@ -677,7 +695,7 @@ export async function handleChatStream(req, res) {
 
     // Sliding memory window: keep only last 6 turns; expand truncation to 800 chars for bullet memory
     const historyMessages = Array.isArray(conversationHistory)
-      ? conversationHistory.slice(-6).map((m) => ({
+      ? conversationHistory.slice(-6).filter((m) => m && typeof m === 'object').map((m) => ({
           role: m.role === 'agent' || m.role === 'assistant' ? 'assistant' : 'user',
           content: String(m.text || m.content || '').slice(0, 800),
         }))
@@ -700,8 +718,12 @@ export async function handleChatStream(req, res) {
     res.setHeader('X-Accel-Buffering', 'no')
     res.flushHeaders?.()
 
+    const clientAbort = new AbortController()
+    req.on('close', () => clientAbort.abort())
     const onToken = (token) => {
-      res.write(`data: ${JSON.stringify({ token })}\n\n`)
+      // Round17: token callback stream reader ke beech chalta hai —
+      // client gaya ho to write throw poori chat gira deta tha.
+      try { if (!clientAbort.signal.aborted && !res.writableEnded) res.write(`data: ${JSON.stringify({ token })}\n\n`) } catch { /* client gone */ }
     }
 
     let streamedSuccess = false
@@ -715,7 +737,8 @@ export async function handleChatStream(req, res) {
     ]
     for (const attempt of streamAttempts) {
       try {
-        await streamFromOpenRouter({ model: attempt.model, messages, onToken, timeoutMs: attempt.timeoutMs })
+        if (clientAbort.signal.aborted) break
+        await streamFromOpenRouter({ model: attempt.model, messages, onToken, timeoutMs: attempt.timeoutMs, clientSignal: clientAbort.signal })
         streamedSuccess = true
         if (attempt.role !== 'primary') {
           console.warn(`[ChatController] FALLBACK USED streaming attempt=${attempt.role} model=${attempt.model}`)
@@ -727,7 +750,7 @@ export async function handleChatStream(req, res) {
     }
 
     // Final safety fallback: non-streaming via llmGateway
-    if (!streamedSuccess) {
+    if (!streamedSuccess && !clientAbort.signal.aborted) {
       try {
         const fallbackRes = await llmGateway.generate({
           purpose: 'assessment_report',
@@ -749,16 +772,17 @@ export async function handleChatStream(req, res) {
       }
     }
 
-    res.write('data: [DONE]\n\n')
-    res.end()
+    try { if (!res.writableEnded) res.write('data: [DONE]\n\n') } catch { /* client gone */ }
+    try { res.end() } catch { /* client gone */ }
   } catch (err) {
     console.error('[ChatController] Fatal error in handleChatStream:', err)
     if (!res.headersSent) {
       return res.status(500).json({ message: 'Streaming failed' })
     }
-    res.write(`data: ${JSON.stringify({ error: err.message })}\n\n`)
-    res.write('data: [DONE]\n\n')
-    res.end()
+    // Round17: catch ke andar write throw = crash class, best-effort.
+    try { if (!res.writableEnded) res.write(`data: ${JSON.stringify({ error: 'Chat streaming failed. Please try again.' })}\n\n`) } catch { /* client gone */ } // Round10 err leak band
+    try { if (!res.writableEnded) res.write('data: [DONE]\n\n') } catch { /* client gone */ }
+    try { res.end() } catch { /* client gone */ }
   }
 }
 
@@ -781,6 +805,21 @@ export async function handleChatMessage(req, res) {
       return res.status(401).json({ success: false, message: 'Session expired or user not found. Please reload your report.' })
     }
 
+    // Round12: aiPaused kill-switch chat paid lane par lagta hi nahi tha,
+    // aur per-user cap nahi tha (distributed IP burn). Admin bypass.
+    if (!req.isAdmin) {
+      const settings = await getGlobalSettings().catch(() => null)
+      if (settings?.aiPaused) {
+        return res.status(503).json({ success: false, code: 'AI_PAUSED', message: settings.maintenanceMessage || 'AI Career GPS analysis is temporarily paused for maintenance.' })
+      }
+    }
+    const chatGuard = req.isAdmin
+      ? { allowed: true, release: () => {} }
+      : acquirePaidLane('chat', userId, { maxPerHour: 60, maxConcurrent: 2 })
+    if (!chatGuard.allowed) {
+      return paidLane429(res, chatGuard, 'Many questions in a short time — please wait for the countdown and ask again.')
+    }
+    res.on('close', () => chatGuard.release())
     const user = await User.findById(userId).lean()
     if (!user) {
       return res.status(401).json({ success: false, message: 'Session expired or user not found. Please reload your report.' })
@@ -812,7 +851,7 @@ export async function handleChatMessage(req, res) {
 
     // Sliding memory window: last 6 turns, expanded to 800 chars for bullet memory
     const historyMessages = Array.isArray(conversationHistory)
-      ? conversationHistory.slice(-6).map((m) => ({
+      ? conversationHistory.slice(-6).filter((m) => m && typeof m === 'object').map((m) => ({
           role: m.role === 'agent' || m.role === 'assistant' ? 'assistant' : 'user',
           content: String(m.text || m.content || '').slice(0, 800),
         }))

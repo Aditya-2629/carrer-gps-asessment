@@ -95,8 +95,10 @@ import {
   resolveAdminError,
 } from '../controllers/adminErrorController.js'
 import { adminGuard } from '../utils/adminAuth.js'
+import { wrapRouter } from '../utils/asyncHandler.js' // Round17 async-crash class: har handler surakshit
 
 const router = Router()
+wrapRouter(router) // Round17: async throw = honest 500, poora process crash nahi
 
 // Public admin login
 router.post('/login', adminLoginController)

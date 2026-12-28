@@ -165,7 +165,7 @@ export class BoundedLLMQueue {
       }
 
       queue.push(item)
-      this.pump(provider)
+      this.pump(provider).catch(() => {}) // Round17
     })
   }
 
@@ -188,7 +188,7 @@ export class BoundedLLMQueue {
     const intervalWithJitter = this.defaultIntervalMs + Math.floor(Math.random() * 50)
     if (elapsed < intervalWithJitter) {
       const delay = intervalWithJitter - elapsed
-      setTimeout(() => this.pump(provider), delay)
+      setTimeout(() => { this.pump(provider).catch(() => {}) }, delay) // Round17 pump rejection crash nahi
       return
     }
 
@@ -197,7 +197,7 @@ export class BoundedLLMQueue {
     // More slots free + more waiting: keep dispatching (interval pacing
     // in the next pump call still spaces provider calls).
     if (queue.length > 0 && active + 1 < limit) {
-      setTimeout(() => this.pump(provider), this.defaultIntervalMs)
+      setTimeout(() => { this.pump(provider).catch(() => {}) }, this.defaultIntervalMs)
     }
 
     clearTimeout(item.timeoutId)
@@ -214,7 +214,7 @@ export class BoundedLLMQueue {
       const currentActive = this.getActiveCount(provider)
       this.activeCounts.set(provider, Math.max(0, currentActive - 1))
       // Trigger next task in queue
-      setImmediate(() => this.pump(provider))
+      setImmediate(() => { this.pump(provider).catch(() => {}) })
     }
   }
 

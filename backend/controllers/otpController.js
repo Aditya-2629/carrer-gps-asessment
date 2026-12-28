@@ -6,14 +6,18 @@ import { redactReportAsync } from '../utils/redactReportAsync.js'
 import { getGlobalSettings } from '../models/AppSettings.js'
 import { reserveOtpSend, releaseOtpSend } from '../utils/otpRateLimit.js'
 import { normalizeEmail, isRenamableOtpStub } from '../utils/otpStub.js'
+import { hashOtp, otpMatches, otpVerifyGate, recordOtpVerifyFail, clearOtpVerifyFails } from '../utils/otpHash.js'
 
 
 // LOCAL TEST ONLY (Aditya 27 Dec 2026): email/OTP bypass for local
 // end-to-end harness. Hard-gated: requires LOCAL_OTP_BYPASS=1 AND
 // NODE_ENV !== 'production'. Production default is OFF and can never
 // enable it, even if the flag leaks into prod env.
+// Round22 fail-closed: NODE_ENV unset prod par flag leak = 000000 OTP
+// sabke liye. Ab sirf explicit development/test (local harness
+// NODE_ENV=development set kare).
 export const localOtpBypassEnabled = () =>
-  process.env.LOCAL_OTP_BYPASS === '1' && process.env.NODE_ENV !== 'production'
+  process.env.LOCAL_OTP_BYPASS === '1' && ['development', 'test'].includes(process.env.NODE_ENV)
 export const LOCAL_TEST_OTP = '000000'
 
 function tooManyOtpRequests(res, retryAfterSeconds) {
@@ -27,11 +31,17 @@ function tooManyOtpRequests(res, retryAfterSeconds) {
 }
 
 // Send OTP (First-time or re-test)
-export const sendOtp = async (req, res) => {
-  const { email, previousEmail } = req.body
+// Round11: email shape bina garbage string par User record + Resend
+// call banta tha (DB bloat, distributed). Book-call wala hi shape.
+const isEmailShape = (e) =>
+  typeof e === 'string' && e.trim().length <= 254 &&
+  /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(e.trim())
 
-  if (!email) {
-    return res.status(400).json({ success: false, message: 'Email address is required.' })
+export const sendOtp = async (req, res) => {
+  const { email, previousEmail } = req.body || {}
+
+  if (!isEmailShape(email)) {
+    return res.status(400).json({ success: false, message: 'A valid email address is required.' })
   }
 
   const normalizedEmail = normalizeEmail(email)
@@ -74,14 +84,14 @@ export const sendOtp = async (req, res) => {
       // A re-test overwrites aiReport when its new report job completes;
       // a same-answers job is reused by profileHash, changed answers run
       // fresh — no pre-emptive reset is needed.
-      user.otp = otp
+      user.otp = hashOtp(normalizedEmail, otp) // Round8: plaintext DB mein nahi
       user.otpExpiresAt = otpExpiresAt
       user.otpLastSentAt = new Date()
       await user.save()
     } else {
       user = await User.create({
         email: normalizedEmail,
-        otp,
+        otp: hashOtp(normalizedEmail, otp),
         otpExpiresAt,
         otpLastSentAt: new Date(),
         isVerified: false,
@@ -108,10 +118,10 @@ export const sendOtp = async (req, res) => {
 
 // Resend OTP
 export const resendOtp = async (req, res) => {
-  const { email } = req.body
+  const { email } = req.body || {}
 
-  if (!email) {
-    return res.status(400).json({ success: false, message: 'Email address is required.' })
+  if (!isEmailShape(email)) {
+    return res.status(400).json({ success: false, message: 'A valid email address is required.' })
   }
 
   const normalizedEmail = email.toLowerCase().trim()
@@ -122,13 +132,16 @@ export const resendOtp = async (req, res) => {
   try {
     let user = await User.findOne({ email: normalizedEmail })
 
-    const otp = generateOTP()
+    // Round27 local e2e fault: resend par random OTP banta tha par local
+    // bypass mein email jaata hi nahi tha — resend ke baad 000000 kaam
+    // nahi karta tha, local harness wahin atak jaata tha. sendOtp jaisa hi.
+    const otp = localOtpBypassEnabled() ? LOCAL_TEST_OTP : generateOTP()
     const otpExpiresAt = new Date(Date.now() + 10 * 60 * 1000)
 
     if (!user) {
       user = await User.create({
         email: normalizedEmail,
-        otp,
+        otp: hashOtp(normalizedEmail, otp),
         otpExpiresAt,
         otpLastSentAt: new Date(),
         isVerified: false,
@@ -136,7 +149,7 @@ export const resendOtp = async (req, res) => {
     } else {
       // Same non-destructive rule as sendOtp: resending a code must not
       // unverify the candidate or delete their report jobs.
-      user.otp = otp
+      user.otp = hashOtp(normalizedEmail, otp) // Round8: plaintext DB mein nahi
       user.otpExpiresAt = otpExpiresAt
       user.otpLastSentAt = new Date()
       await user.save()
@@ -162,18 +175,24 @@ export const resendOtp = async (req, res) => {
 
 // Verify OTP
 export const verifyOtp = async (req, res) => {
-  const { email, otp } = req.body
-
-  if (!email || !otp) {
+  const { email, otp } = req.body || {}
+  // Round8 type guard: object email/otp ($operator class) par .toLowerCase
+  // crash / query injection dono band.
+  if (!isEmailShape(email) || (typeof otp !== 'string' && typeof otp !== 'number') || !otp) {
     return res.status(400).json({ success: false, message: 'Email and verification code are required.' })
   }
+  const normalizedEmail = normalizeEmail(email)
+  const gate = otpVerifyGate(normalizedEmail)
+  if (!gate.allowed) return tooManyOtpRequests(res, gate.retryAfterSeconds)
 
   try {
-    const user = await User.findOne({ email: email.toLowerCase().trim() })
+    const user = await User.findOne({ email: normalizedEmail })
 
-    if (!user || user.otp !== otp) {
+    if (!user || !otpMatches(normalizedEmail, String(otp), user.otp)) {
+      recordOtpVerifyFail(normalizedEmail)
       return res.status(400).json({ success: false, message: 'Invalid verification code.' })
     }
+    clearOtpVerifyFails(normalizedEmail)
 
     // Expiry check (10 minutes)
     if (user.otpExpiresAt && new Date() > new Date(user.otpExpiresAt)) {

@@ -17,8 +17,9 @@ export const SUMMARY_CRITIC_THRESHOLDS = Object.freeze({
   maxToolListOpenerTools: 3, // 3+ tools comma-listed in the first sentence = tool-list opener
 })
 
-const wordsOf = (t) => String(t || '').trim().split(/\s+/).filter(Boolean)
-const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9+#.]+/g, ' ').trim()
+const s75 = (v) => (typeof v === 'string' ? v : '') // Round75: array summary coverage fake tha
+const wordsOf = (t) => s75(t).trim().split(/\s+/).filter(Boolean)
+const norm = (s) => s75(s).toLowerCase().replace(/[^a-z0-9+#.]+/g, ' ').trim()
 const hasPhrase = (text, phrase) => {
   const p = norm(phrase)
   return p.length >= 2 && ` ${norm(text)} `.includes(` ${p} `)
@@ -30,7 +31,7 @@ const hasPhrase = (text, phrase) => {
 // headline/summary only bullet-proven).
 export function provenSkillsOf({ skills = [], bullets = [] } = {}) {
   const bulletText = (bullets || [])
-    .map((b) => (typeof b === 'string' ? b : b?.rewritten || b?.original || b?.text || ''))
+    .map((b) => (typeof b === 'string' ? b : [b?.rewritten, b?.original, b?.text].find((v) => typeof v === 'string') || ''))
     .join('\n')
   const flat = (skills || []).flatMap((s) => {
     if (typeof s === 'string') return s.split(/[,•|]/).map((x) => x.trim())
@@ -58,10 +59,10 @@ export function provenSkillsOf({ skills = [], bullets = [] } = {}) {
 export function measureSummaryCoverage({
   summary = '', bullets = [], skills = [], targetRole = '', domainWords = [],
 } = {}) {
-  const text = String(summary || '').replace(/\*\*/g, '').trim()
+  const text = s75(summary).replace(/\*\*/g, '').trim()
   const words = wordsOf(text).length
   const bulletTexts = (bullets || [])
-    .map((b) => (typeof b === 'string' ? b : b?.rewritten || b?.original || b?.text || ''))
+    .map((b) => (typeof b === 'string' ? b : [b?.rewritten, b?.original, b?.text].find((v) => typeof v === 'string') || ''))
     .filter(Boolean)
   const proven = provenSkillsOf({ skills, bullets })
   const inSummarySkills = proven.filter((sk) => hasPhrase(text, sk))

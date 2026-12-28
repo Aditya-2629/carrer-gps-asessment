@@ -23,6 +23,9 @@
  * Admin panel UI is LAST/untouched; this is backend semantics only.
  */
 
+// Round62: ['5']/'xxxxx'/null Number()/.length se fake urgent/review + crash
+const n62=(v)=>typeof v==='number'&&Number.isFinite(v)?v:(typeof v==='string'&&/^\d+(?:\.\d+)?$/.test(v.trim())?Number(v.trim()):0)
+const list62=(v)=>Array.isArray(v)?v:[]
 const ROUTINE_FLAG_KINDS = new Set([
   'suggested_metric',
   'suggested_metric_redistributed_scope_slot',
@@ -59,25 +62,25 @@ export function computeAdminTriage({
   const flags = Array.isArray(adminFlags) ? adminFlags : []
   const routineFlags = flags.filter((f) => ROUTINE_FLAG_KINDS.has(f?.kind))
   const nonRoutineFlags = flags.filter((f) => !ROUTINE_FLAG_KINDS.has(f?.kind))
-  const detUrgent = (deterministicIssues || [])
+  const detUrgent = list62(deterministicIssues)
     .filter((i) => !REVIEW_DETERMINISTIC_TYPES.has(i?.type))
-  const detReview = (deterministicIssues || [])
+  const detReview = list62(deterministicIssues)
     .filter((i) => REVIEW_DETERMINISTIC_TYPES.has(i?.type))
 
-  add('writer_degraded', degraded ? 1 : 0, 'urgent', 100)
-  add('code_check_errors', codeErrors.length, 'urgent', 40)
+  add('writer_degraded', degraded===true ? 1 : 0, 'urgent', 100)
+  add('code_check_errors', list62(codeErrors).length, 'urgent', 40)
   add('deterministic_corruption', detUrgent.length, 'urgent', 40)
-  add('bullet_engine_guard_errors', guardErrors.length, 'urgent', 40)
-  add('identity_issues', identityIssues.length, 'urgent', 30)
-  add('critic_degraded', criticDegraded ? 1 : 0, 'review', 25)
-  add('critic_unresolved', criticUnresolved ? 1 : 0, 'review', 20)
+  add('bullet_engine_guard_errors', list62(guardErrors).length, 'urgent', 40)
+  add('identity_issues', list62(identityIssues).length, 'urgent', 30)
+  add('critic_degraded', criticDegraded===true ? 1 : 0, 'review', 25)
+  add('critic_unresolved', criticUnresolved===true ? 1 : 0, 'review', 20)
   add('deterministic_quality', detReview.length, 'review', 10)
-  add('code_check_reviews', codeReviews.length, 'review', 8)
-  add('bullet_engine_guard_reviews', guardReviews.length, 'review', 8)
+  add('code_check_reviews', list62(codeReviews).length, 'review', 8)
+  add('bullet_engine_guard_reviews', list62(guardReviews).length, 'review', 8)
   add('non_routine_admin_flags', nonRoutineFlags.length, 'review', 8)
-  add('linkedin_truth_issues', Number(linkedinTruthIssueCount) || 0, 'review', 6)
+  add('linkedin_truth_issues', n62(linkedinTruthIssueCount), 'review', 6)
   add('diagnosis_not_success',
-    diagnosisStatus && diagnosisStatus !== 'SUCCESS' ? 1 : 0, 'review', 15)
+    typeof diagnosisStatus==='string' && diagnosisStatus && diagnosisStatus !== 'SUCCESS' ? 1 : 0, 'review', 15)
   add('routine_usp_verification', routineFlags.length, 'routine', 1)
 
   const priority = reasons.some((r) => r.severity === 'urgent')

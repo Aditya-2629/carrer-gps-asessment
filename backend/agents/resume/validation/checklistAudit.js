@@ -10,14 +10,16 @@
 // NOT faked here; it stays manual/critic in the checklist file.
 import { checkBulletTense } from './rewriteGuards.js'
 import { todayIST, computeDateFacts } from '../../../utils/todayDate.js'
+const s67=(v)=>typeof v==='string'?v:'' // Round67: array/object garbage asal text nahi
 
-const text = (b) => String(b?.rewritten ?? b?.text ?? b ?? '').replace(/\*\*/g, '')
+
+const text = (b) => (typeof b==='string'?b:(s67(b?.rewritten) || s67(b?.text))).replace(/\*\*/g, '')
 // Today's actual date from IST (26 Dec 2026) — a hardcoded date goes wrong tomorrow.
 const REF_DATE = new Date(`${todayIST().iso}T00:00:00Z`)
 
 // Fix: number counts ignore dates and coded names (ICD-10, EDI 837, 24/7).
 export function stripCodedNames(t) {
-  return String(t || '')
+  return s67(t)
     .replace(/\bICD[-\s]?\d+(?:\.\d+)?\b/gi, 'ICD')
     .replace(/\bEDI\s*\d{3}\b/gi, 'EDI')
     .replace(/\b24\s*\/\s*7\b/g, 'round-the-clock')
@@ -43,7 +45,7 @@ const WORD_FRACTION_RE = /\b(?:about|roughly|nearly|almost|approximately)\s+(?:h
 // ("three Agile sprints" — Claude counted Sahil 11/23, digit-scan 10/23).
 // "one" excluded (article-like: "One policy change...").
 const WORD_NUMBER_RE = /\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\s+(?:[A-Za-z]+\s+)?(?:sprints?|teams?|reports?|dashboards?|systems?|services?|jobs?|releases?|groups?|categories|types?|sources?|stakeholders?|users?)\b/i
-const hasNumber = (t) => /\d/.test(stripCodedNames(t)) || WORD_FRACTION_RE.test(t) || WORD_NUMBER_RE.test(t)
+const hasNumber = (t) => /\d/.test(stripCodedNames(t)) || WORD_FRACTION_RE.test(s67(t)) || WORD_NUMBER_RE.test(s67(t))
 const numbersIn = (t) => [...stripCodedNames(t).matchAll(/\$?\d[\d,]*(?:\.\d+)?\s*(?:%|[kKmM]\b|\+)?/g)]
   .map((m) => m[0].replace(/[\s,]/g, '').toLowerCase()).filter((s) => /\d/.test(s))
 const normNum = (s) => String(s).replace(/[\s,$]/g, '').toLowerCase()
@@ -62,7 +64,7 @@ const BASELINE_RE = /\bfrom\b|\bto\b|\bbaseline\b|\bbefore\b|\bafter\b|\bwas\b|\
 
 const MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 }
 export function parseDateRange(dates) {
-  const s = String(dates || '')
+  const s = s67(dates)
   const parts = s.split(/\s*[-–—]\s*/)
   const parse = (p, isEnd) => {
     if (!p) return null
@@ -1294,7 +1296,8 @@ export function auditChecklist(bullets = [], opts = {}) {
 // wall-only skill, overlap) goes into the report and does not block —
 // the candidate's actual numbers are not hardened/deleted.
 export function parseExportedResumeText(raw) {
-  const lines = String(raw || '').replace(/\f/g, '\n').split('\n')
+  // Round77: array raw String() coercion se asal resume naam/headline fake tha.
+  const lines = (typeof raw === 'string' ? raw : '').replace(/\f/g, '\n').split('\n')
     .map((l) => l.replace(/\s+$/g, ''))
   const HEADINGS = /^(PROFESSIONAL SUMMARY|WORK EXPERIENCE|EXPERIENCE|PROJECTS|TECHNICAL SKILLS|SKILLS|EDUCATION|CERTIFICATIONS?)$/i
   const DATE_RE = /^((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{4})\s*[-–—]\s*((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}|Present|Current)$/i

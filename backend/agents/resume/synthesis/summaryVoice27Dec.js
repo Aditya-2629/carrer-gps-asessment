@@ -8,7 +8,9 @@
 // keep no-I, never force I. No summary at all = build a
 // specific no-I summary from the bullets. Zero paid, pure code, local only.
 
+const s67=(v)=>typeof v==='string'?v:'' // Round67: array/object garbage asal text nahi
 export const KHAALI_PHRASES = [
+
   'results-driven', 'results driven', 'proven track record', 'passionate',
   'dynamic professional', 'detail-oriented', 'detail oriented', 'team player',
   'fast-paced', 'fast paced', 'strong communication', 'excellent communication',
@@ -27,20 +29,23 @@ export const KHAALI_PHRASES = [
 // system names (max 40%). If neither is there, the summary is empty, whatever
 // its length.
 export function specificityOf(spec) {
+  // Round77: array/garbage spec par .length crash tha — honest 0, asal spec salamat.
+  const arr77 = (v) => (Array.isArray(v) ? v : [])
+  const rn = arr77(spec?.resultNumbers), tl = arr77(spec?.toolLike), nums = arr77(spec?.numbers)
   return Math.min(100,
-    Math.min(spec.resultNumbers.length, 2) * 25
-    + Math.min(spec.toolLike.length, 8) * 5
-    + (spec.numbers.length > spec.resultNumbers.length ? 10 : 0))
+    Math.min(rn.length, 2) * 25
+    + Math.min(tl.length, 8) * 5
+    + (nums.length > rn.length ? 10 : 0))
 }
 
-const wordsOf = (t) => String(t || '').trim().split(/\s+/).filter(Boolean)
-const sentencesOf = (t) => String(t || '').split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean)
+const wordsOf = (t) => s67(t).trim().split(/\s+/).filter(Boolean)
+const sentencesOf = (t) => s67(t).split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean)
 const pct = (n, d) => (d > 0 ? Math.round((100 * n) / d) : 0)
 
 // Specific = an actual number (not a year number), %/$/scale, or
 // a capitalized tool/system-like name that is not a common word.
 export function specificSignals(text = '') {
-  const t = String(text || '')
+  const t = s67(text)
   const raw = [...t.matchAll(/(\$?\d[\d,]*(?:\.\d+)?\s*(?:%|\+|k\b|m\b|million|billion)?)(\s*(?:years?|yrs?)\b)?/gi)]
   const numbers = raw.map((m) => m[1].trim())
     .filter((n) => !/^(?:19|20)\d{2}$/.test(n)) // a calendar year is not specific
@@ -64,13 +69,13 @@ export function specificSignals(text = '') {
 }
 
 export function khaaliHits(text = '') {
-  const low = String(text || '').toLowerCase()
+  const low = s67(text).toLowerCase()
   return KHAALI_PHRASES.filter((p) => low.includes(p))
 }
 
 // Bullet language: opener repetition + uniform length = template tell.
 export function bulletTemplateSignal(bullets = []) {
-  const texts = (bullets || []).map((b) => (typeof b === 'string' ? b : b?.text || b?.rewritten || '')).filter(Boolean)
+  const texts = (Array.isArray(bullets)?bullets:[]).map((b) => (typeof b === 'string' ? b : s67(b?.text) || s67(b?.rewritten))).filter(Boolean)
   if (texts.length < 3) return { bullets: texts.length, openerRepeatPct: 0, lengthCvPct: 0, templatePct: 0 }
   const openers = texts.map((t) => (wordsOf(t)[0] || '').toLowerCase().replace(/[^a-z-]/g, ''))
   const counts = {}
@@ -89,7 +94,7 @@ export function bulletTemplateSignal(bullets = []) {
 
 // Original summary + bullet measure. Every score in percent.
 export function measureSummaryVoice({ summary = '', bullets = [], role = '' } = {}) {
-  const text = String(summary || '').trim()
+  const text = s67(summary).trim()
   const words = wordsOf(text).length
   const sentences = sentencesOf(text)
   const iCount = (text.match(/\bI\b/g) || []).length
@@ -123,7 +128,7 @@ export function measureSummaryVoice({ summary = '', bullets = [], role = '' } = 
     voiceStrengthPct: Math.max(0, Math.min(100, Math.round(
       specificityPct * 0.65 + (100 - khaaliPct) * 0.2 + (100 - tpl.templatePct) * 0.15
       - (words > 60 ? 10 : 0)))),
-    role: String(role || ''),
+    role: s67(role),
   }
 }
 
@@ -282,7 +287,7 @@ export function buildSummaryVoiceInstruction(decision, { jdKeywords = [] } = {})
 // Gate: whether the output summary matches the decision or not. Small fault =
 // exact repair instruction (small-fault pattern), not fallback.
 export function checkSummaryVoiceOutput(summary = '', decision = null) {
-  const text = String(summary || '').trim()
+  const text = s67(summary).trim()
   const words = wordsOf(text).length
   const issues = []
   if (!text) issues.push({ type: 'summary_missing', fix: 'Write a 40-60 word summary, in the voice from the decision.' })
@@ -344,7 +349,7 @@ const STOP_WORDS = new Set(['with', 'from', 'that', 'this', 'were', 'have',
   'been', 'across', 'using', 'used', 'into', 'their', 'they', 'them',
   'then', 'than', 'over', 'under', 'about', 'which', 'while', 'where'])
 const contentWordsOf = (texts) => new Set(texts.flatMap((t) =>
-  String(t).toLowerCase().match(/[a-z][a-z0-9+#.-]{3,}/g) || [])
+  s67(t).toLowerCase().match(/[a-z][a-z0-9+#.-]{3,}/g) || [])
   .filter((w) => !STOP_WORDS.has(w)))
 
 export function measureMachineTell({ bullets = [], summary = '', originalBullets = [] } = {}) {

@@ -50,8 +50,10 @@ export function buildSourceFactTokens(canonicalResume) {
   const tokens = new Set()
   if (!canonicalResume || typeof canonicalResume !== 'object') return tokens
 
+  // Round70: array bullet/company/summary String() coercion se asal source
+  // fact tokens fake bante the — invented metric verified lagta (USP lane).
   const addText = (text) => {
-    if (text) extractFactTokens(String(text)).forEach((t) => tokens.add(t))
+    if (typeof text === 'string' && text) extractFactTokens(text).forEach((t) => tokens.add(t))
   }
 
   const summaryText =
@@ -239,7 +241,8 @@ export function findUnverifiedNumericTokens(correctedText, sourceTokens, canonic
  * results as suggested_unverified instead.
  */
 export function replaceUnverifiedNumericTokens(correctedText) {
-  return correctedText
+  // Round70: array text passthrough se asal claim text fake wapas jaata tha.
+  return typeof correctedText === 'string' ? correctedText : ''
 }
 
 /**
@@ -254,9 +257,10 @@ export function tagEvidenceStatus(rewriteText, sourceTokens, options = {}) {
   if (options.evidenceStatus === 'CANDIDATE_CONFIRMED') return 'CANDIDATE_CONFIRMED'
   if (options.evidenceStatus === 'CALCULATED') return 'CALCULATED'
 
-  if (!rewriteText || typeof rewriteText !== 'string') {
-    return 'GROUNDED_QUALITATIVE'
-  }
+  if (!rewriteText) return 'GROUNDED_QUALITATIVE'
+  // Round70: array rewrite ['Saved $50000'] GROUNDED fake tha — unverified
+  // dollar claim grounded lagta. Non-string claim = UNVERIFIED honest.
+  if (typeof rewriteText !== 'string') return 'UNVERIFIED'
 
   const factTokens = extractFactTokens(rewriteText)
   const nonYearTokens = Array.from(factTokens).filter((t) => !/^(?:19|20)\d{2}$/.test(t))

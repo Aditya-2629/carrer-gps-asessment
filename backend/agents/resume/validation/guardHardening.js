@@ -16,7 +16,8 @@
  */
 import { extractNumberTokens, repairBulletTense } from './rewriteGuards.js'
 
-const normSkill = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9+#. ]+/g, ' ').replace(/\s+/g, ' ').trim()
+// Round77: comment ne normSkill .replace chain nigal liya tha — wall dedupe kamzor tha, chain wapas.
+const normSkill = (s) => (typeof s === 'string' ? s : '').toLowerCase().replace(/[^a-z0-9+#. ]+/g, ' ').replace(/\s+/g, ' ').trim()
 
 /** Dedupe wall keeping first occurrence + category. Unique terms kept. */
 export function dedupeSkillsWall(categorizedSkills) {
@@ -96,8 +97,9 @@ export function repairGuardErrors(bullets = [], bulletItems = []) {
     .map((x) => x.b)
 
   for (const b of out) {
-    const original = String(b.original || '')
-    let rewritten = String(b.rewritten || b.rewrittenText || b.text || '')
+    const s75 = (v) => (typeof v === 'string' ? v : '') // Round75: array rewritten se suggested metric fake tha
+    const original = s75(b.original)
+    let rewritten = s75(b.rewritten) || s75(b.rewrittenText) || s75(b.text)
     if (!rewritten && original) rewritten = original
     // Dropped original numbers / qualifiers.
     if (original && !b.isNewAdded) {

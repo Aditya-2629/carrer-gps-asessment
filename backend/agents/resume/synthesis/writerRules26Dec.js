@@ -26,16 +26,26 @@ const yearsBetween = (a, b) => Math.max(0, (b - a) / (365.25 * 24 * 3600 * 1000)
 
 // Domain tenure: only roles whose title/company/bullets show the domain
 // keywords count. Overlaps merged so double-counting cannot inflate.
+const str51 = (v) => (typeof v === 'string' ? v : '')
+const plain51 = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null)
+const bulletText51 = (b) => (typeof b === 'string' ? b
+  : plain51(b) ? str51(b.text) || str51(b.rewritten) || str51(b.rewrittenText) : '')
+
 export function computeDomainYears(roles = [], domainKeywords = []) {
-  const kws = domainKeywords.map((k) => String(k).toLowerCase()).filter(Boolean)
+  // Round51: null role / bullets string / keywords string par crash,
+  // object company/dates perRole mein passthrough — sirf asal shape.
+  const kws = (Array.isArray(domainKeywords) ? domainKeywords : [])
+    .filter((k) => typeof k === 'string').map((k) => k.toLowerCase()).filter(Boolean)
   const spans = []
   const perRole = []
-  for (const r of roles) {
-    const hay = `${r.title || ''} ${r.company || ''} ${(r.bullets || []).join(' ')}`.toLowerCase()
+  for (const raw of Array.isArray(roles) ? roles : []) {
+    const r = plain51(raw) || {}
+    const bullets = Array.isArray(r.bullets) ? r.bullets.map(bulletText51) : []
+    const hay = `${str51(r.title)} ${str51(r.company)} ${bullets.join(' ')}`.toLowerCase()
     const inDomain = kws.length === 0 || kws.some((k) => hay.includes(k))
-    const { start, end } = parseDateRange(r.dates || '')
+    const { start, end } = parseDateRange(str51(r.dates))
     const yrs = start && end ? yearsBetween(start, end) : 0
-    perRole.push({ company: r.company || '', dates: r.dates || '', inDomain, years: +yrs.toFixed(2) })
+    perRole.push({ company: str51(r.company), dates: str51(r.dates), inDomain, years: +yrs.toFixed(2) })
     if (inDomain && start && end) spans.push([start.getTime(), end.getTime()])
   }
   spans.sort((a, b) => a[0] - b[0])
@@ -51,14 +61,22 @@ export function computeDomainYears(roles = [], domainKeywords = []) {
 }
 
 // Weakest-role-first allocation of the suggested-metric cap.
-export function allocateSuggestedMetrics(roles = [], { capTotal = 6, capPerRole = 4, hasNumber } = {}) {
-  const num = hasNumber || ((t) => /\d/.test(String(t).replace(/\b(?:19|20)\d{2}\b/g, '')))
-  const stats = roles.map((r, i) => {
-    const bullets = r.bullets || []
-    const numbered = bullets.filter((b) => num(typeof b === 'string' ? b : b.text || b.rewritten || '')).length
-    return { roleIndex: i, company: r.company || '', total: bullets.length, numbered,
+export function allocateSuggestedMetrics(roles = [], opts = {}) {
+  // Round51: cap [6]/true/'6'/-1 par allocated -1/fake cap, null role /
+  // bullets string crash — cap sirf band-wala integer, baaki default.
+  const o = plain51(opts) || {}
+  const capBand = (v, dflt) => (Number.isInteger(v) && v >= 0 && v <= 20 ? v : dflt)
+  const capTotal = capBand(o.capTotal, 6)
+  const capPerRole = capBand(o.capPerRole, 4)
+  const num = typeof o.hasNumber === 'function' ? o.hasNumber
+    : ((t) => /\d/.test(str51(t).replace(/\b(?:19|20)\d{2}\b/g, '')))
+  const stats = (Array.isArray(roles) ? roles : []).map((raw, i) => {
+    const r = plain51(raw) || {}
+    const bullets = Array.isArray(r.bullets) ? r.bullets : []
+    const numbered = bullets.filter((b) => num(bulletText51(b))).length
+    return { roleIndex: i, company: str51(r.company), total: bullets.length, numbered,
       share: bullets.length ? numbered / bullets.length : 1,
-      isCurrent: /present|current/i.test(r.dates || '') || Boolean(r.isCurrent) }
+      isCurrent: /present|current/i.test(str51(r.dates)) || r.isCurrent === true }
   })
   // weakest first; current role wins ties (second priority overall)
   const order = [...stats].sort((a, b) => a.share - b.share || (b.isCurrent - a.isCurrent))
@@ -81,11 +99,13 @@ const OBVIOUS_DUP = [
 ]
 // Remove only obvious expansions when the base skill is also present.
 export function dedupeObviousSkillDuplicates(names = []) {
-  const lower = new Set(names.map((n) => String(n).trim().toLowerCase()))
+  // Round51: string names crash, object/true/array skill wall mein kept.
+  const list = (Array.isArray(names) ? names : []).filter((n) => typeof n === 'string' && n.trim())
+  const lower = new Set(list.map((n) => n.trim().toLowerCase()))
   const removed = []
-  const kept = names.filter((n) => {
+  const kept = list.filter((n) => {
     for (const [re, base] of OBVIOUS_DUP) {
-      if (re.test(String(n).trim()) && lower.has(base)) { removed.push(n); return false }
+      if (re.test(n.trim()) && lower.has(base)) { removed.push(n); return false }
     }
     return true
   })
@@ -107,9 +127,14 @@ export const CONFIDENCE_RULES_26DEC = `
 // Add "Open to Work" to the headline code-certain (dictionary pattern:
 // small fault, code fix, no LLM call).
 export function ensureOpenToWorkHeadline(headline = '') {
-  const h = String(headline || '').trim()
+  // Round46: "Not Open to Work" / "Open to Workshops" locked phrase
+  // jaisa pass ho jaata tha — negation hatao, word-boundary check karo.
+  const h = (typeof headline === 'string' ? headline : '').trim() // Round50 object/true/array fake nahi
+    .replace(/\b(?:not|never|no longer)\s+#?open[\s-]*to[\s-]*work\b/gi, '')
+    .replace(/\b(?:not|never|no longer)\s+open for work\b/gi, '')
+    .replace(/\s*\|\s*(?=\|)/g, '').replace(/^[\s|]+|[\s|]+$/g, '').trim()
   if (!h) return 'Open to Work'
-  if (/open to work/i.test(h)) return h
+  if (/\bopen to work\b/i.test(h)) return h
   return `${h} | Open to Work`
 }
 
@@ -117,10 +142,14 @@ export function ensureOpenToWorkHeadline(headline = '') {
 // remove later exact repeats. Coverage does not fall; dump smell falls.
 export function dedupeExactWallSkills(categorized = {}) {
   const seen = new Set(); const removed = []; const out = {}
-  for (const [cat, skills] of Object.entries(categorized || {})) {
+  // Round50: category string ho to char-char skills (S/Q/L wall mein),
+  // object/true/array skill wall mein passthrough + asal SQL duplicate kha jaata tha.
+  const cats = categorized && typeof categorized === 'object' && !Array.isArray(categorized) ? categorized : {}
+  for (const [cat, skills] of Object.entries(cats)) {
     out[cat] = []
-    for (const sk of skills || []) {
-      const key = String(sk).trim().toLowerCase()
+    for (const sk of Array.isArray(skills) ? skills : []) {
+      if (typeof sk !== 'string') continue
+      const key = sk.trim().toLowerCase()
       if (!key) continue
       if (seen.has(key)) { removed.push(sk); continue }
       seen.add(key); out[cat].push(sk)
@@ -161,9 +190,13 @@ const FIRST_PERSON_OK = /startup|design|content|copywrit|brand/i
 // The 7-7 continuation split increased machine feel in the 26 Dec r5-vs-r6 same-judge blind test
 // (r6 machine 73.5% vs r5 66.5%), so the split
 // was taken back. Cap 30 in tool-heavy.
-export function organizeSkillsWall(categorized = {}, { proven = new Set(), role = '' } = {}) {
+export function organizeSkillsWall(categorized = {}, opts = {}) {
+  // Round51: proven string/array par .has crash, opts null crash,
+  // role array par tool-heavy cap fake — sirf asal Set/string.
+  const o = plain51(opts) || {}
+  const proven = o.proven instanceof Set ? o.proven : new Set()
   const { categorized: deduped, removed } = dedupeExactWallSkills(categorized)
-  const cap = TOOL_HEAVY.test(role) ? 30 : 35
+  const cap = TOOL_HEAVY.test(str51(o.role)) ? 30 : 35
   const out = {}; let total = 0
   for (const [cat, skills] of Object.entries(deduped)) {
     const sorted = [...skills].sort((a, b) =>
@@ -175,13 +208,16 @@ export function organizeSkillsWall(categorized = {}, { proven = new Set(), role 
 }
 
 // Density check: cap only on adding suggested; source numbers are never removed.
-export function checkMetricDensity(roles = [], { role = '' } = {}) {
-  const capPct = SALES_ROLE.test(role) ? 70 : 50
-  const hasNum = (t) => /\d/.test(String(t).replace(/\b(?:19|20)\d{2}\b/g, ''))
+export function checkMetricDensity(roles = [], opts = {}) {
+  // Round51: null role/bullet crash, roles string crash, role array
+  // par sales cap 70 fake — density gate asal shape par hi.
+  const capPct = SALES_ROLE.test(str51(plain51(opts)?.role)) ? 70 : 50
+  const hasNum = (t) => /\d/.test(str51(t).replace(/\b(?:19|20)\d{2}\b/g, ''))
   let tot = 0, num = 0, maxConsec = 0
-  const perRole = roles.map((r, i) => {
-    const bs = r.bullets || []; let n = 0, cur = 0, mx = 0
-    for (const b of bs) { const t = typeof b === 'string' ? b : b.text || ''
+  const perRole = (Array.isArray(roles) ? roles : []).map((raw, i) => {
+    const r = plain51(raw) || {}
+    const bs = Array.isArray(r.bullets) ? r.bullets : []; let n = 0, cur = 0, mx = 0
+    for (const b of bs) { const t = bulletText51(b)
       if (hasNum(t)) { n++; cur++; mx = Math.max(mx, cur) } else cur = 0 }
     tot += bs.length; num += n; maxConsec = Math.max(maxConsec, mx)
     return { roleIndex: i, total: bs.length, numbered: n,
@@ -196,10 +232,16 @@ export function checkMetricDensity(roles = [], { role = '' } = {}) {
 // Summary check: 40-60 words. If there is a decision (brief.summaryVoice), the gate
 // will match it (27 Dec dynamic); if there is no decision, the old default
 // without "I" (startup/design/content variant) is kept.
-export function checkSummaryStyle(summary = '', { role = '', decision = null } = {}) {
-  const words = String(summary).trim().split(/\s+/).filter(Boolean).length
+export function checkSummaryStyle(summary = '', opts = {}) {
+  // Round51: summary object "[object Object]" 2 words, array summary
+  // asal words gin ke gate pass lane — sirf asal string summary.
+  const o = plain51(opts) || {}
+  const role = str51(o.role)
+  const decision = plain51(o.decision)
+  summary = str51(summary)
+  const words = summary.trim().split(/\s+/).filter(Boolean).length
   const firstPerson = /\bI\b|\bmy\b/i.test(summary)
-  if (decision?.voice) {
+  if (typeof decision?.voice === 'string' && decision.voice) {
     const gate = checkSummaryVoiceOutput(summary, decision)
     return { words, wordsOk: gate.wordsOk, firstPerson,
       firstPersonAllowed: decision.voice === 'first-person',
@@ -214,20 +256,27 @@ export function checkSummaryStyle(summary = '', { role = '', decision = null } =
 // Bullet order: JD-relevant + numbered strong bullets on top; weak below
 // (do not remove — pointer retention kept, only change the order).
 export function orderBulletsByRelevance(bullets = [], jdKeywords = []) {
-  const kws = jdKeywords.map((k) => String(k).toLowerCase())
-  const score = (b) => { const t = (typeof b === 'string' ? b : b.text || '').toLowerCase()
+  // Round51: bullets string crash, garbage bullet/keyword passthrough
+  // order mein — sirf asal bullet (string/plain object), asal keyword.
+  const kws = (Array.isArray(jdKeywords) ? jdKeywords : [])
+    .filter((k) => typeof k === 'string' && k.trim()).map((k) => k.toLowerCase())
+  const list = (Array.isArray(bullets) ? bullets : [])
+    .filter((b) => typeof b === 'string' || plain51(b))
+  const score = (b) => { const t = bulletText51(b).toLowerCase()
     return kws.filter((k) => t.includes(k)).length * 2 + (/\d/.test(t) ? 1 : 0) }
-  return bullets.map((b, i) => ({ b, i, s: score(b) }))
+  return list.map((b, i) => ({ b, i, s: score(b) }))
     .sort((a, c) => c.s - a.s || a.i - c.i).map((x) => x.b)
 }
 
 // Claim tag design note (one-tap confirm pending Aditya decision):
 // source | derived | suggested | confirmed. Suggested will stay in the clean version
 // (USP) until Aditya gives a decision on one-tap.
-export function tagClaim({ inOriginal = false, arithmeticFromSource = false,
-  candidateConfirmed = false } = {}) {
-  if (candidateConfirmed) return 'confirmed'
-  if (inOriginal) return 'source'
-  if (arithmeticFromSource) return 'derived'
+export function tagClaim(input = {}) {
+  // Round51: 'yes'/[1] truthy par confirmed/source provenance jhooth,
+  // null par crash — tag sirf asal boolean true par (USP accounting).
+  const o = plain51(input) || {}
+  if (o.candidateConfirmed === true) return 'confirmed'
+  if (o.inOriginal === true) return 'source'
+  if (o.arithmeticFromSource === true) return 'derived'
   return 'suggested'
 }

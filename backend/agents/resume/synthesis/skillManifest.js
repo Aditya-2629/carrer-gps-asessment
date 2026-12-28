@@ -20,7 +20,8 @@
  * and triggers a targeted repair listing only the missing names.
  */
 
-const clean = (s) => String(s || '').replace(/[\u00A0\u202F\u2007]/g, ' ').replace(/\s{2,}/g, ' ').trim()
+// Round77: comment ne NBSP/space .replace chain nigal liya tha — chain wapas, asal wall salamat.
+const clean = (s) => (typeof s === 'string' ? s : '').replace(/[\u00A0\u202F\u2007]/g, ' ').replace(/\s{2,}/g, ' ').trim()
 const normKey = (s) => clean(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 const baseName = (s) => clean(s).replace(/\s*\([^)]*\)\s*/g, '').trim()
 
@@ -53,8 +54,8 @@ const CATEGORY_HINTS = [
  */
 export function inferSkillCategory(name, existingCats = []) {
   for (const [re, cat] of CATEGORY_HINTS) {
-    if (re.test(String(name || ''))) {
-      const match = (existingCats || []).find((c) => c.toLowerCase() === cat.toLowerCase())
+    if (clean(name) && re.test(clean(name))) { // Round66
+      const match = (Array.isArray(existingCats) ? existingCats : []).find((c) => typeof c === 'string' && c.toLowerCase() === cat.toLowerCase())
       return match || cat
     }
   }

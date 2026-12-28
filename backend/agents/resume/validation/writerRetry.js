@@ -14,8 +14,10 @@ import { buildSpecificInstructions } from './dictionaryRepair.js'
 
 // Crusoe GPT-OSS rates used in 25-26 Dec ledgers.
 export const CRUSOE = { inputPer1M: 0.05, outputPer1M: 0.25, inrPerUSD: 88 }
+// Round69: array/object String() coercion se asal fake/crash nahi
+const s69=(v)=>typeof v==='string'?v:(typeof v==='number'&&Number.isFinite(v)?String(v):'')
 export function estimateRetryCostPaise(instructionText, { maxOutputTokens = 900 } = {}) {
-  const inputTokens = Math.ceil(String(instructionText).length / 4)
+  const inputTokens = Math.ceil(s69(instructionText).length / 4)
   const usd = (inputTokens / 1e6) * CRUSOE.inputPer1M
     + (maxOutputTokens / 1e6) * CRUSOE.outputPer1M
   return { inputTokens, maxOutputTokens, estPaise: +(usd * CRUSOE.inrPerUSD * 100).toFixed(2) }

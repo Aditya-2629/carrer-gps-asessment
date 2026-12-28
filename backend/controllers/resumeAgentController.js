@@ -7,6 +7,8 @@
 import { ResumeAgent } from '../agents/resume/index.js'
 import { ensurePriorityMarketBucket } from '../agents/resume/market/marketJdRetriever.js'
 import { costTracker } from '../utils/costTracker.js'
+import { acquirePaidLane, paidLane429 } from '../utils/paidLaneGuard.js'
+import { getGlobalSettings } from '../models/AppSettings.js'
 
 /**
  * POST /api/resume-agent/parse-deterministic
@@ -15,13 +17,26 @@ import { costTracker } from '../utils/costTracker.js'
  * Automatically triggers Priority Fast-Sprint Market Scraping non-blocking if bucket has < 8 JDs.
  */
 export async function parseResumeDeterministic(req, res) {
+  // Round14: unauth parse lane sirf per-IP aiLimiter (15/15min) ke peeche
+  // thi — distributed IPs se ek saath sainkadon PDF/DOCX parse 1-CPU
+  // Render saturate kar sakte the (generation queue bhi usi CPU par).
+  // Global concurrent 4 + per-IP concurrent 2/hourly 60, honest countdown.
+  const parseGlobal = acquirePaidLane('parse-global', 'all', { maxPerHour: 100000, maxConcurrent: 4 })
+  if (!parseGlobal.allowed) {
+    return paidLane429(res, parseGlobal, 'Many resumes are being read right now. Your file is safe — please wait for the countdown and try again.')
+  }
+  const parseIp = acquirePaidLane('parse-ip', req.ip || 'unknown', { maxPerHour: 60, maxConcurrent: 2 })
+  if (!parseIp.allowed) {
+    parseGlobal.release()
+    return paidLane429(res, parseIp, 'Many resumes are being read right now. Your file is safe — please wait for the countdown and try again.')
+  }
   try {
     const canonicalCtx = await ResumeAgent.prepareCanonicalContext({
       buffer: req.file?.buffer || null,
       mimeType: req.file?.mimetype || '',
       filename: req.file?.originalname || '',
-      resumeText: req.body?.resumeText || '',
-      targetRole: req.body?.targetRole || '',
+      resumeText: String(req.body?.resumeText || '').slice(0, 150000), // Round11 unauth caps
+      targetRole: String(req.body?.targetRole || '').slice(0, 80),
     })
 
     const extractedRole =
@@ -42,6 +57,7 @@ export async function parseResumeDeterministic(req, res) {
           roleTitle: extractedRole,
           experienceYears: extractedExp,
           canonicalResume: canonicalCtx.canonicalResume,
+          source: 'prefetch', // Round9: parse-deterministic pre-OTP unauth hai
         })
         marketPrefetch = {
           bucketKey: prefetchRes.bucketKey,
@@ -69,7 +85,11 @@ export async function parseResumeDeterministic(req, res) {
         error: err.message,
       })
     }
-    return res.status(500).json({ success: false, error: err.message, message: err.message })
+    console.error('[parseResumeDeterministic] error:', err?.message || err)
+    return res.status(500).json({ success: false, error: 'Could not read this resume. Please try again.', message: 'Could not read this resume. Please try again.' }) // Round9 leak band
+  } finally {
+    parseGlobal.release()
+    parseIp.release()
   }
 }
 
@@ -79,19 +99,35 @@ export async function parseResumeDeterministic(req, res) {
  * Gated behind user session authentication or admin key.
  */
 export async function evaluateResume(req, res) {
+  // Round12: aiPaused + per-user paid cap evaluate lane par bhi (admin bypass).
+  if (!req.isAdmin) {
+    const settings = await getGlobalSettings().catch(() => null)
+    if (settings?.aiPaused) {
+      return res.status(503).json({ success: false, code: 'AI_PAUSED', message: settings.maintenanceMessage || 'AI Career GPS analysis is temporarily paused for maintenance.' })
+    }
+    const evalGuard = acquirePaidLane('evaluate', req.userId, { maxPerHour: 10, maxConcurrent: 2 })
+    if (!evalGuard.allowed) {
+      return paidLane429(res, evalGuard, 'Many evaluations in a short time — please wait for the countdown and try again.')
+    }
+    res.on('close', () => evalGuard.release())
+  }
   const runId = `eval_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
   const sessionId = req.body?.sessionId || req.headers['x-session-id'] || null
-  const userId = req.body?.userId || req.user?._id || null
+  // Round10: multipart body guard ke baad parse hoti hai — body.userId
+  // doosre candidate par cost attribution poison kar sakta tha.
+  const userId = req.isAdmin ? (req.body?.userId || null) : (req.userId || null)
   costTracker.setActiveRunId(runId, userId, sessionId)
 
   try {
-    const targetRole = req.body?.targetRole || ''
-    const targetJobDescription = req.body?.targetJobDescription || req.body?.targetJd || ''
-    const experienceLevel = req.body?.experienceLevel || ''
-    const linkedinUrl = req.body?.linkedinUrl || req.body?.linkedin || ''
-    const model = req.body?.model || null
+    const targetRole = String(req.body?.targetRole || '').slice(0, 80)
+    const targetJobDescription = String(req.body?.targetJobDescription || req.body?.targetJd || '').slice(0, 30000)
+    const experienceLevel = String(req.body?.experienceLevel || '').slice(0, 40)
+    const linkedinUrl = String(req.body?.linkedinUrl || req.body?.linkedin || '').slice(0, 300)
+    // Round10 paid-burn: candidate body se mehenga registry model
+    // (gemini-3.1-pro-preview class) chun sakta tha. Model sirf admin.
+    const model = req.isAdmin ? (req.body?.model || null) : null
     const isSynthetic = req.body?.isSynthetic === true || req.body?.isSynthetic === 'true'
-    const resumeText = req.body?.resumeText || ''
+    const resumeText = String(req.body?.resumeText || '').slice(0, 150000)
 
     // Verify at least one input source is provided
     if (!req.file && (!resumeText || !resumeText.trim())) {
@@ -162,7 +198,7 @@ export async function evaluateResume(req, res) {
     console.error('[ResumeAgentRoute] Evaluation error:', err)
     return res.status(500).json({
       success: false,
-      error: err.message || 'Internal server error evaluating resume.',
+      error: 'Could not evaluate this resume. Please try again.',
     })
   }
 }

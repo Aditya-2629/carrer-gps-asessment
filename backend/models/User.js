@@ -110,6 +110,12 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    // Round23: deliver par R2 deliveries/ docx keys track — pehle ye
+    // objects candidate delete cascade se bahar the (orphan PII hamesha).
+    deliveryR2Keys: {
+      type: [String],
+      default: [],
+    },
     resumeJson: {
       type: mongoose.Schema.Types.Mixed,
       default: null,

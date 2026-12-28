@@ -34,11 +34,17 @@ import { weaveKeywordsAndBuildLedger, batchWeaveBulletsWithLLM } from '../agents
 import { llmGateway } from '../ai/gateway/llmGateway.js'
 import { costTracker } from '../utils/costTracker.js'
 import { analyzeTimeline } from '../agents/resume/signals/timelineAnalyzer.js'
-import { isR2Configured, uploadToR2 } from '../services/r2StorageService.js'
+import { isR2Configured, uploadToR2, deleteFromR2 } from '../services/r2StorageService.js'
 import { redactReportAsync } from '../utils/redactReportAsync.js'
+import { regenerationUnlockReset } from '../utils/unlockGrant.js'
 import { validateAnswersInput, validateResumeFile } from '../services/wireupGuards.js'
 import { recordError } from '../services/errorTracking.js'
+import { acquirePaidLane, paidLane429 } from '../utils/paidLaneGuard.js'
+import { verifyUserToken } from '../utils/userAuth.js'
+import { verifyAdminToken } from '../utils/adminAuth.js'
 import { PRECISION } from '../ai/promptPrecision.js'
+import { sanitizeMongoInputs } from '../utils/sanitizeMongoInputs.js' // Round18 multipart/JSON.parse sanitizer bypass band
+import { normalizeLinkedInUrl, extractLinkedInUrl } from '../utils/linkedinUrlUtils.js' // Round28 strict extraction (substring bypass band)
 import crypto from 'crypto'
 
 function compactLinkedinData(raw) {
@@ -116,7 +122,7 @@ export function mapCanonicalResumeToResumeJson(canonicalResume) {
     location: e.location || '',
     startDate: e.startDate || e.start_date || '',
     endDate: e.endDate || e.end_date || '',
-    isCurrent: Boolean(e.isCurrent || e.current),
+    isCurrent: e.isCurrent === true || e.current === true, // Round80
     bullets: Array.isArray(e.bullets)
       ? e.bullets.map((b) => (typeof b === 'string' ? b : b?.text || b?.bullet || '')).filter(Boolean)
       : (Array.isArray(e.bulletPoints) ? e.bulletPoints : []),
@@ -221,7 +227,14 @@ export function mapCanonicalResumeToResumeJson(canonicalResume) {
 // Save answers and resume upload
 const saveAnswersSeen = new Map() // Team5 N14: duplicate submit guard (single-instance; DB unique index pending)
 export const saveAnswers = async (req, res) => {
-  const { userId } = req.body
+  const { userId } = req.body || {}
+  // Round10 IDOR: userSessionGuard multer se PEHLE chalta hai, multipart
+  // body tab khaali hoti hai — guard ka body.userId check bypass ho jaata
+  // tha. Koi bhi OTP-verified user doosre candidate ke answers/resume
+  // overwrite + LinkedIn clear kar sakta tha. Ownership yahan, parse ke baad.
+  if (!req.isAdmin && userId && String(req.userId || '') !== String(userId)) {
+    return res.status(403).json({ success: false, message: 'Forbidden: You do not have permission to access this resource.' })
+  }
   let { answers, semanticProfile } = req.body
 
   if (!userId || !answers) {
@@ -256,6 +269,9 @@ export const saveAnswers = async (req, res) => {
       }
     }
 
+    // Round18: multipart JSON.parse sanitizer bypass — parsed objects bhi sanitize.
+    answers = sanitizeMongoInputs(answers)
+    if (semanticProfile && typeof semanticProfile === 'object') semanticProfile = sanitizeMongoInputs(semanticProfile)
     // Team5 N10/N27/N36: NoSQL/size/empty-form guard before storing.
     const answersCheck = validateAnswersInput(answers, semanticProfile)
     if (!answersCheck.ok) {
@@ -318,19 +334,28 @@ export const saveAnswers = async (req, res) => {
       user.attribution = { source: 'direct', medium: '', campaign: '', referrer: '' }
     }
 
-    // 1. Determine LinkedIn URL strictly submitted in THIS run's answers
+    // 1. Determine LinkedIn URL strictly submitted in THIS run's answers.
+    // Round28: pehle sirf substring 'linkedin.com/in/' dekha jaata tha —
+    // 'javascript:alert(1)//linkedin.com/in/x' aur
+    // 'https://evil.example/linkedin.com/in/x' dono pass hokar
+    // user.linkedinUrl mein store ho jaate the (admin href click-XSS +
+    // galat profile scrape class). Ab wahi strict normalizer jo scrape
+    // lane use karta hai: explicit field = poora URL valid ho, baaki
+    // answers = token-boundary extraction. Store canonical URL hi hoga.
     let extractedLinkedinUrl = null
     const explicitUrlCandidates = [answers.linkedin, answers.linkedinUrl, answers['linkedin-url']]
     for (const candidate of explicitUrlCandidates) {
-      if (typeof candidate === 'string' && candidate.includes('linkedin.com/in/')) {
-        extractedLinkedinUrl = candidate.trim()
+      const normalized = typeof candidate === 'string' ? normalizeLinkedInUrl(candidate) : ''
+      if (normalized) {
+        extractedLinkedinUrl = normalized
         break
       }
     }
     if (!extractedLinkedinUrl) {
       for (const [, val] of Object.entries(answers)) {
-        if (typeof val === 'string' && val.includes('linkedin.com/in/')) {
-          extractedLinkedinUrl = val.trim()
+        const extracted = typeof val === 'string' ? extractLinkedInUrl(val) : ''
+        if (extracted) {
+          extractedLinkedinUrl = extracted
           break
         }
       }
@@ -392,9 +417,14 @@ export const saveAnswers = async (req, res) => {
       }
       if (isR2Configured()) {
         const r2Key = `resumes/${user._id}/${crypto.randomUUID()}_${req.file.originalname.replace(/[^\w.\-]/g, '_')}`
+        // Round23: purani raw resume R2 par orphan reh jaati thi — nayi
+        // upload safal ho to purani key delete (delete cascade sirf
+        // latest resumeR2Key jaanta hai).
+        const previousR2Key = user.resumeR2Key || null
         uploadToR2(r2Key, req.file.buffer, req.file.mimetype).then((r2Res) => {
           if (r2Res.uploaded) {
             User.updateOne({ _id: user._id }, { $set: { resumeR2Key: r2Res.key } }).catch(() => {})
+            if (previousR2Key && previousR2Key !== r2Res.key) void deleteFromR2(previousR2Key)
           }
         }).catch(() => {})
       }
@@ -428,11 +458,11 @@ export const saveAnswers = async (req, res) => {
           (Array.isArray(precomputedExps) && precomputedExps.some((e) => !Array.isArray(e?.bullets) || e.bullets.length === 0))
 
         if (precomputed && !hasCorruptPrecomputed && (precomputed.candidate || precomputed.experience || precomputed.experiences || precomputed.skills)) {
-          console.log(`[AssessmentController] Reusing precomputed canonicalResume for ${req.file.originalname} (0ms mapping, 0 LLM calls)`)
+          console.log('[AssessmentController] Reusing precomputed canonicalResume (0ms mapping, 0 LLM calls)') // Round20 filename log mein nahi
           user.resumeJson = mapCanonicalResumeToResumeJson(precomputed)
         } else {
           if (hasCorruptPrecomputed) {
-            console.log(`[AssessmentController] Bypassed stale/stemmed precomputed canonicalResume for ${req.file.originalname}; re-parsing buffer cleanly`)
+            console.log('[AssessmentController] Bypassed stale/stemmed precomputed canonicalResume; re-parsing buffer cleanly') // Round20
           }
           // Deterministic parse via ResumeAgent.prepareCanonicalContext (0 LLM calls, ~50ms)
           try {
@@ -444,7 +474,7 @@ export const saveAnswers = async (req, res) => {
               targetRole,
             })
             if (canonicalCtx?.canonicalResume && (canonicalCtx.canonicalResume.experience?.length || canonicalCtx.canonicalResume.experiences?.length || canonicalCtx.canonicalResume.skills?.length)) {
-              console.log(`[AssessmentController] Mapped canonicalResume from ResumeAgent for ${req.file.originalname} (0ms LLM time)`)
+              console.log('[AssessmentController] Mapped canonicalResume from ResumeAgent (0ms LLM time)') // Round20
               user.resumeJson = mapCanonicalResumeToResumeJson(canonicalCtx.canonicalResume)
             }
           } catch (prepErr) {
@@ -504,7 +534,7 @@ export const saveAnswers = async (req, res) => {
     if (extractedLinkedinUrl) {
       user.linkedinUrl = extractedLinkedinUrl
       if (user.linkedinData && !isLinkedinProfileMatchingUrl(user.linkedinData, extractedLinkedinUrl)) {
-        console.warn(`[AssessmentController] Discarding stale user.linkedinData (does not match submitted "${extractedLinkedinUrl}")`)
+        console.warn('[AssessmentController] Discarding stale user.linkedinData (URL mismatch)') // Round22 profile URL log mein nahi
         user.linkedinData = null
         user.linkedinProfile = null
       } else if (user.linkedinData) {
@@ -525,9 +555,13 @@ export const saveAnswers = async (req, res) => {
       user.linkedinAgent = unavailable
     }
 
-    user.reportUnlocked = false
-    user.unlockedAt = null
+    // Round 4 safe default: coupon grant preserve (count generation
+    // entry par), call/admin unlock reset — utils/unlockGrant.js.
+    const saveReset = regenerationUnlockReset(user)
+    user.reportUnlocked = saveReset.fields.reportUnlocked
+    user.unlockedAt = saveReset.fields.unlockedAt
     user.deliveredAt = null
+    if (saveReset.fields.accessGrant) { user.accessGrant = saveReset.fields.accessGrant; user.markModified?.('accessGrant') }
 
     await user.save()
 
@@ -612,6 +646,18 @@ export const generateReport = async (req, res) => {
     return res.status(400).json({ message: 'Invalid User ID format.' })
   }
 
+  // Round12: direct generation report-job queue + 5/hour guard bypass
+  // karta tha (sirf per-IP limiter). Per-user wahi 5/hour + concurrent 1;
+  // admin bypass. Stream lane ke saath bucket shared hai.
+  const genGuard = req.isAdmin
+    ? { allowed: true, release: () => {} }
+    : acquirePaidLane('generation', userId, { maxPerHour: 5, maxConcurrent: 1 })
+  if (!genGuard.allowed) {
+    return paidLane429(res, genGuard, genGuard.reason === 'concurrent'
+      ? 'Your report is already being made — please wait for it to finish.'
+      : 'You have created several reports in the last hour. Please wait for the countdown — your saved answers stay safe.')
+  }
+  try {
   const pipelineRunId = String(userId)
   costTracker.setActiveRunId(pipelineRunId)
 
@@ -621,6 +667,13 @@ export const generateReport = async (req, res) => {
     } catch (e) {
       console.warn('Could not parse semanticProfile JSON in generateReport:', e)
     }
+  }
+  // Round11: report-job par 200KB cap tha, yahan 2MB body seedha bundle
+  // mein jaata tha. Bada = null (candidate drop nahi, profile optional).
+  if (semanticProfile != null &&
+      (typeof semanticProfile !== 'object' || Array.isArray(semanticProfile) ||
+       JSON.stringify(semanticProfile).length > 200000)) {
+    semanticProfile = null
   }
 
   const reportRunId = String(userId)
@@ -635,7 +688,7 @@ export const generateReport = async (req, res) => {
 
       // Reset unlock/delivery flags for every new report run and clear stale LinkedIn cache on missing/mismatched URL
       const existingUser = await User.findById(userId)
-        .select('linkedinUrl linkedinData linkedinProfile answers')
+        .select('linkedinUrl linkedinData linkedinProfile answers reportUnlocked unlockedAt accessGrant')
         .lean()
         .catch(() => null)
       const submittedLiUrl = String(
@@ -645,7 +698,7 @@ export const generateReport = async (req, res) => {
         existingUser?.answers?.['linkedin-url'] ??
         ''
       ).trim()
-      const userResetFields = { reportUnlocked: false, unlockedAt: null, deliveredAt: null }
+      const userResetFields = { ...regenerationUnlockReset(existingUser, { countRegeneration: true }).fields }
       if (!submittedLiUrl) {
         const unavailable = makeUnavailableLinkedinAgent('not_provided', null)
         userResetFields.linkedinUrl = null
@@ -696,9 +749,10 @@ export const generateReport = async (req, res) => {
         message: error?.message || String(error), meta: { via: 'generate_report' },
       })
       const status = error.statusCode || 400
-      return res.status(status).json({ message: error.message || 'Failed to generate AI report. Please try again.' })
+      return res.status(status).json({ message: 'Failed to generate AI report. Please try again.' }) // Round11 err leak band
     }
   })
+  } finally { genGuard.release() }
 }
 
 // Live Server-Sent Events (SSE) Report Stream
@@ -718,14 +772,26 @@ export const generateReportStream = async (req, res) => {
     return res.status(400).json({ message: 'Valid User ID required.' })
   }
 
+  // Round12: stream bhi wahi generation bucket (direct lane bypass band).
+  const genGuard = req.isAdmin
+    ? { allowed: true, release: () => {} }
+    : acquirePaidLane('generation', userId, { maxPerHour: 5, maxConcurrent: 1 })
+  if (!genGuard.allowed) {
+    return paidLane429(res, genGuard, 'Your report is already being made or you have created several reports in the last hour — please wait for the countdown.')
+  }
+  res.on('close', () => genGuard.release())
+
   // Set SSE Headers
   res.setHeader('Content-Type', 'text/event-stream')
   res.setHeader('Cache-Control', 'no-cache, no-transform')
   res.setHeader('Connection', 'keep-alive')
   res.flushHeaders?.()
 
+  // Round17: client beech mein gaya ho to res.write throw kar sakta
+  // hai — progress callback generation ke beech chalta hai, wahan
+  // throw = report fail/crash class. Write best-effort.
   const sendProgress = (percent, message) => {
-    res.write(`data: ${JSON.stringify({ percent, message, timestamp: Date.now() })}\n\n`)
+    try { if (!res.writableEnded) res.write(`data: ${JSON.stringify({ percent, message, timestamp: Date.now() })}\n\n`) } catch { /* client gone */ }
   }
 
   try {
@@ -734,9 +800,13 @@ export const generateReportStream = async (req, res) => {
     // Teaser lock (27 Dec fault-injection): a new report = locked start, exactly
     // like generateReport. Earlier the stream neither reset the unlock nor
     // redacted — a locked candidate got the FULL report.
+    // Round 4: coupon grant safe-default preserve (unlockGrant.js);
+    // redact neeche actual state se, hardcoded locked nahi.
+    const streamUser = await User.findById(userId).select('reportUnlocked unlockedAt accessGrant').lean().catch(() => null)
+    const streamReset = regenerationUnlockReset(streamUser, { countRegeneration: true })
     await User.updateOne(
       { _id: userId },
-      { $set: { reportUnlocked: false, unlockedAt: null, deliveredAt: null } }
+      { $set: streamReset.fields }
     ).catch(() => {})
 
     const { user, aiReport } = await generateReportBundle({
@@ -756,18 +826,19 @@ export const generateReportStream = async (req, res) => {
       linkedinActivitySignals: user?.linkedinActivitySignals || aiReport?.linkedin_activity_signals || null,
     }, {
       teaserModeEnabled: settings ? Boolean(settings.teaserModeEnabled) : true, // fail-closed
-      reportUnlocked: false, // a new report always starts locked
+      reportUnlocked: streamReset.preserved, // coupon-preserved unlock only, warna locked
     })
-    res.write(`data: ${JSON.stringify({ complete: true, report: streamedReport })}\n\n`)
-    res.end()
+    try { if (!res.writableEnded) res.write(`data: ${JSON.stringify({ complete: true, report: streamedReport })}\n\n`) } catch { /* client gone */ }
+    try { res.end() } catch { /* client gone */ }
   } catch (err) {
     console.error('SSE Report Stream Error:', err)
     void recordError({
       step: 'diagnosis', code: 'REPORT_GENERATION_FAILED', userId,
       message: err?.message || String(err), meta: { via: 'generate_report_stream' },
     })
-    res.write(`data: ${JSON.stringify({ error: err.message || 'Generation failed' })}\n\n`)
-    res.end()
+    // Round17: catch ke andar write throw = handler se bahar crash class.
+    try { if (!res.writableEnded) res.write(`data: ${JSON.stringify({ error: 'Generation failed. Please try again.' })}\n\n`) } catch { /* client gone */ } // Round11 err leak band
+    try { res.end() } catch { /* client gone */ }
   }
 }
 
@@ -1017,10 +1088,12 @@ export const handleChatMessage = chatResume
 
 // Book a call lead notification
 export const bookCall = async (req, res) => {
-  const { email } = req.body
-
-  if (!email) {
-    return res.status(400).json({ message: 'Email is required.' })
+  const { email } = req.body || {}
+  // Round9: unauth endpoint admin inbox mein HTML bhejta tha — email field
+  // mein markup = HTML injection. Sirf asal email shape chalega.
+  if (typeof email !== 'string' || email.length > 254 ||
+      !/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(email.trim())) {
+    return res.status(400).json({ message: 'A valid email is required.' })
   }
 
   try {
@@ -1036,7 +1109,7 @@ export const bookCall = async (req, res) => {
 // Retrieve existing persisted report for a user
 export const getReport = async (req, res) => {
   const userId = req.isAdmin ? (req.params?.userId || req.query?.userId) : req.userId
-  const email = req.isAdmin ? req.query?.email : null
+  const email = req.isAdmin && typeof req.query?.email === 'string' ? req.query.email.slice(0, 254) : null // Round18 object email crash band
 
   if (!userId && !email) {
     return res.status(400).json({ message: 'User ID or Email is required.' })
@@ -1089,7 +1162,15 @@ export const getTeaserConfig = async (req, res) => {
     const settings = await getGlobalSettings()
     const userId = req.query?.userId
     let reportUnlocked = false
-    if (userId && mongoose.Types.ObjectId.isValid(userId)) {
+    // Round12: unauth teaser-config kisi bhi userId ka reportUnlocked
+    // bata deta tha (oracle). Ab sirf wahi candidate (session token
+    // match) ya admin dekh sakta hai; baaki ko false.
+    const bearer = String(req.headers.authorization || '').startsWith('Bearer ')
+      ? String(req.headers.authorization).slice(7) : (req.headers['x-user-token'] || '')
+    const vt = bearer ? verifyUserToken(bearer) : { valid: false }
+    const isSelf = vt.valid && String(vt.userId) === String(userId)
+    const isAdminReq = bearer ? verifyAdminToken(bearer).valid : false
+    if ((isSelf || isAdminReq) && userId && mongoose.Types.ObjectId.isValid(userId)) {
       const user = await User.findById(userId).select('reportUnlocked').lean()
       reportUnlocked = Boolean(user?.reportUnlocked)
     }
@@ -1111,6 +1192,10 @@ export const getTeaserConfig = async (req, res) => {
  * Public shareable report endpoint (zero extra DB storage; reads directly from User/Assessment record).
  */
 export const getPublicReportById = async (req, res) => {
+  // Round8: unlocked full report shared cache mein kabhi na jaye.
+  res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate')
+  res.setHeader('Referrer-Policy', 'no-referrer') // Round18 report-id URL referrer se leak na ho
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow')
   const { id } = req.params
   if (!id || !mongoose.Types.ObjectId.isValid(id)) {
     return res.status(404).json({ success: false, message: 'Report not found or invalid ID.' })
@@ -1206,6 +1291,9 @@ export const getPublicReportById = async (req, res) => {
  * Public candidate PDF download — mirrors teaser lock state (redacted unless unlocked or teaser off).
  */
 export const getPublicReportPdfById = async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate')
+  res.setHeader('Referrer-Policy', 'no-referrer') // Round18 report-id URL referrer se leak na ho
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow')
   const { id } = req.params
   if (!id || !mongoose.Types.ObjectId.isValid(id)) {
     return res.status(404).json({ success: false, message: 'Report not found or invalid ID.' })
@@ -1932,7 +2020,7 @@ export const downloadAtsResumeDocx = async (req, res) => {
       directPayload?.candidateName ||
       ra.candidateName ||
       'Candidate'
-    ).replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_') || 'Candidate'
+    ).replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_').slice(0, 60) || 'Candidate' // Round14: 100k-char naam = header-too-large crash class
 
     const filename = `${candidateName}_Tailored_ATS_Resume.docx`
 
@@ -1983,11 +2071,16 @@ export const downloadAtsResumeDocx = async (req, res) => {
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`)
     res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, X-Resume-Pages, X-Resume-Fit-Mode, X-Interview-Ledger-Count, X-Interview-Ledger, X-Tailored-Experiences, X-Confirmation-Summary')
     res.setHeader('X-Interview-Ledger-Count', String(interviewLedger?.length || 0))
-    res.setHeader('X-Interview-Ledger', Buffer.from(JSON.stringify(interviewLedger || [])).toString('base64'))
-    res.setHeader('X-Tailored-Experiences', Buffer.from(JSON.stringify(tailoredExperiences || [])).toString('base64'))
+    // Round18: ledger header unbounded tha — bade resume par header-too-large
+    // se poora docx download toot sakta tha. Ledger DB mein saved hai hi;
+    // header sirf turant UI update ke liye hai, cap par omit (count rehta hai).
+    const ledgerB64 = Buffer.from(JSON.stringify(interviewLedger || [])).toString('base64')
+    if (ledgerB64.length <= 24000) res.setHeader('X-Interview-Ledger', ledgerB64)
+    const expB64 = Buffer.from(JSON.stringify(tailoredExperiences || [])).toString('base64')
+    if (expB64.length <= 24000) res.setHeader('X-Tailored-Experiences', expB64)
     const compactDisclosure = (list) => (Array.isArray(list) ? list : [])
       .map(({ rewrittenText, original, ...rest }) => rest)
-    res.setHeader('X-Confirmation-Summary', Buffer.from(JSON.stringify({
+    const summaryB64 = Buffer.from(JSON.stringify({
       ...confirmationState,
       defaultAllowed: compactDisclosure(confirmationState.defaultAllowed),
       blockedSenseless: compactDisclosure(confirmationState.blockedSenseless),
@@ -1996,7 +2089,8 @@ export const downloadAtsResumeDocx = async (req, res) => {
       gateExcluded: confirmationGate?.excluded || [],
       gateDefaultAllowed: compactDisclosure(confirmationGate?.defaultAllowed),
       gateBlockedSenseless: compactDisclosure(confirmationGate?.blockedSenseless),
-    })).toString('base64'))
+    })).toString('base64')
+    if (summaryB64.length <= 24000) res.setHeader('X-Confirmation-Summary', summaryB64) // Round18 header cap (upar ledger note)
     res.setHeader('X-Resume-Pages', String(pages))
     res.setHeader('X-Resume-Fit-Mode', mode || 'measured')
     res.setHeader('Content-Length', docxBuffer.length)
@@ -2008,7 +2102,7 @@ export const downloadAtsResumeDocx = async (req, res) => {
       userId: req.params?.userId || req.query?.userId || req.body?.userId || null,
       message: err?.message || String(err), meta: { via: 'ats_docx_download' },
     })
-    return res.status(500).json({ message: 'Failed to generate tailored Word document.', error: err.message })
+    return res.status(500).json({ message: 'Failed to generate tailored Word document.' }) // Round11 err leak band
   }
 }
 
@@ -2034,7 +2128,7 @@ export function persistAssessmentActivitySignals(user, assessmentResults = {}) {
  */
 export async function prefetchMarket(req, res) {
   try {
-    const targetRole = String(req.body?.targetRole || '').trim()
+    const targetRole = String(req.body?.targetRole || '').trim().slice(0, 80) // Round9: role-string cap
     const rawExp = req.body?.experienceYears ?? req.body?.experience ?? null
     const totalExpYears = Number(
       req.body?.totalExperienceYears ??
@@ -2047,11 +2141,19 @@ export async function prefetchMarket(req, res) {
       return res.status(400).json({ success: false, message: 'Valid targetRole is required.' })
     }
 
+    // Round12: unauth prefetch par 2MB resume object seedha bucket
+    // resolver CPU mein jaata tha. Bada object = sirf years rakho.
+    let prefetchResume = req.body?.resumeJson || req.body?.canonicalResume || null
+    if (prefetchResume != null && (typeof prefetchResume !== 'object' || Array.isArray(prefetchResume)
+        || JSON.stringify(prefetchResume).length > 200000)) {
+      prefetchResume = totalExpYears > 0 ? { totalExperienceYears: totalExpYears } : null
+    }
     const prefetchRes = await ensurePriorityMarketBucket({
       roleTitle: targetRole,
       experienceYears: rawExp,
       userAnswerYoe,
-      canonicalResume: req.body?.resumeJson || req.body?.canonicalResume || (totalExpYears > 0 ? { totalExperienceYears: totalExpYears } : null),
+      canonicalResume: prefetchResume || (totalExpYears > 0 ? { totalExperienceYears: totalExpYears } : null),
+      source: 'prefetch', // Round9: unauth pre-OTP, global spend cap lagega
     })
 
     if (prefetchRes.ready) {

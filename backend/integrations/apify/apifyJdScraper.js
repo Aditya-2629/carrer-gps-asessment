@@ -19,6 +19,52 @@ export const DEFAULT_TIMEOUT_MS = 300000  // 5 minutes for 100 items
 export const DEFAULT_MAX_RETRIES = 3
 
 /**
+ * Round 4 (28 Dec): prod APIFY_JOB_ACTOR_ID env se aata hai, code se
+ * confirm nahi hota kaunsa actor set hai. Schema actor ke hisaab se
+ * alag hai, isliye har call site ek hi classifier use karega:
+ *  - harvestapi/*            -> jobTitles/locations/maxItems(per title)
+ *  - bebity / cheap_scraper / *linkedin-jobs* -> titles/locations/rows
+ *    (per title x location) + saveOnlyUniqueItems
+ *  - *indeed*                -> position/country/maxItems
+ *  - unknown                 -> linkedin-jobs schema assume (maujooda
+ *    behaviour, prod todna nahi) par loud warn, taaki logs se actor
+ *    mismatch turant dikhe. Default (env na ho) harvestapi hai.
+ */
+export function classifyApifyJobActor(actorId = '') {
+  const id = String(actorId || '').toLowerCase()
+  if (id.includes('harvestapi')) return { schema: 'harvest', known: true }
+  if (id.includes('indeed')) return { schema: 'indeed', known: true }
+  if (id.includes('bebity') || id.includes('cheap') || id.includes('linkedin-jobs') || id.includes('linkedin_job')) {
+    return { schema: 'linkedin-jobs', known: true }
+  }
+  return { schema: 'linkedin-jobs', known: false }
+}
+
+export function warnIfUnknownActor(actorId, where) {
+  const c = classifyApifyJobActor(actorId)
+  if (!c.known) {
+    console.warn(`[Apify JdScraper] UNKNOWN actor "${actorId}" (${where}) — linkedin-jobs schema (titles/locations/rows) assume kiya. Prod env APIFY_JOB_ACTOR_ID verify karo, galat schema = khaali/charge-risk scrape.`)
+  }
+  return c
+}
+
+/**
+ * Dataset read limit: input ke maxItems/rows PER-TITLE (harvest) ya
+ * PER-TITLE-x-LOCATION (linkedin-jobs) hain. Pehle listItems limit
+ * wahi per-search number tha — 110 target par sirf ~28 items padhe
+ * jaate the, baaki scrape charge hoke bhi truncate. Total yahan banta
+ * hai, cap 250 (charge pehle hi ho chuka, padhna free hai).
+ */
+export function datasetLimitForInput(input = {}, totalLimit = null) {
+  const titles = Array.isArray(input.jobTitles) ? input.jobTitles.length
+    : Array.isArray(input.titles) ? input.titles.length : 1
+  const locations = Array.isArray(input.locations) ? input.locations.length : 1
+  const per = input.maxItems || input.rows || input.maxJobs || 40
+  const computed = input.jobTitles ? per * titles : per * titles * locations
+  return Math.min(250, Math.max(totalLimit || 0, computed, per))
+}
+
+/**
  * Calibrated Boolean Search Query Generator
  * Builds high-precision queries for Apify actors with negative keyword exclusion.
  */
@@ -134,8 +180,12 @@ export function filterJdsBySeniority(jds = [], experienceBucket = '3-5') {
   if (!Array.isArray(jds) || jds.length === 0) return []
 
   const seniorRejectRegex = /\b(intern|internship|co-op|coop|student|trainee|apprentice|entry[\s-]level|junior|jr\.?|new\s+grad|university\s+graduate)\b/i
-  const midRejectRegex = /\b(intern|internship|co-op|coop|student|trainee|apprentice|entry[\s-]level|junior|jr\.?|new\s+grad|university\s+graduate)\b/i
-  const juniorRejectRegex = /\b(senior|lead|principal|staff|director|vp|head\s+of)\b/i
+  // Round3: 3-5 bucket kept Principal/Director/VP/Staff titles — their
+  // skill demands pollute a mid-level bucket (purity leak). Senior/Lead
+  // stay (legit at 3-5); clear exec/principal titles go. 0-2 also
+  // rejects Manager titles.
+  const midRejectRegex = /\b(intern|internship|co-op|coop|student|trainee|apprentice|entry[\s-]level|junior|jr\.?|new\s+grad|university\s+graduate|principal|staff|director|vp|vice\s+president|head\s+of|chief|c[teof]o)\b/i
+  const juniorRejectRegex = /\b(senior|sr\.?|lead|principal|staff|director|vp|vice\s+president|head\s+of|chief|manager)\b/i
 
   return jds.filter((jd) => {
     const title = String(jd.title || jd.jobTitle || '').trim()
@@ -280,6 +330,7 @@ export function buildApifyJdScraperInput(targetRole = 'Software Engineer', optio
  * Generic runner for any Apify job scraping actor with proxy fallback and dataset retrieval.
  */
 export async function runApifyActorScrape(actorId, inputPayload, timeoutMs = 60000) {
+  warnIfUnknownActor(actorId, 'runApifyActorScrape')
   if (apifyKeyPool.getKeyCount() === 0) {
     console.warn(`[Apify JdScraper] No Apify tokens configured in environment for "${actorId}".`)
     return []
@@ -300,7 +351,7 @@ export async function runApifyActorScrape(actorId, inputPayload, timeoutMs = 600
     try {
       run = await client.actor(actorId).call(currentInput, {
         waitSecs: timeoutSecs,
-        maxItems: currentInput.rows || currentInput.maxJobs || currentInput.maxItems || 40,
+        maxItems: datasetLimitForInput(currentInput),
       })
     } catch (callErr) {
       if (/residential|proxy/i.test(callErr.message) && currentInput?.proxy?.apifyProxyGroups) {
@@ -311,7 +362,7 @@ export async function runApifyActorScrape(actorId, inputPayload, timeoutMs = 600
         }
         run = await client.actor(actorId).call(currentInput, {
           waitSecs: timeoutSecs,
-          maxItems: currentInput.rows || currentInput.maxJobs || currentInput.maxItems || 40,
+          maxItems: datasetLimitForInput(currentInput),
         })
       } else {
         throw callErr
@@ -323,7 +374,7 @@ export async function runApifyActorScrape(actorId, inputPayload, timeoutMs = 600
     }
 
     const { items } = await client.dataset(run.defaultDatasetId).listItems({
-      limit: currentInput.rows || currentInput.maxJobs || currentInput.maxItems || 40,
+      limit: datasetLimitForInput(currentInput),
       clean: true,
     })
 
@@ -352,12 +403,14 @@ export async function runApifyActorScrape(actorId, inputPayload, timeoutMs = 600
  * so paid analysis starts as soon as the first 35 JDs arrive — no waiting for Apify to
  * complete. Resolve on the final items.
  */
-export async function streamApifyActorScrape(actorId, inputPayload, { onItems = () => {}, pollMs = 3000, timeoutMs = 300000 } = {}) {
+export async function streamApifyActorScrape(actorId, inputPayload, { onItems = () => {}, pollMs = 3000, timeoutMs = 300000, totalLimit = null } = {}) {
   if (apifyKeyPool.getKeyCount() === 0) {
     console.warn(`[Apify JdScraper] No Apify tokens configured for streaming "${actorId}".`)
     return []
   }
-  const limit = inputPayload.maxItems || inputPayload.rows || inputPayload.maxJobs || 100
+  warnIfUnknownActor(actorId, 'streamApifyActorScrape')
+  const limit = datasetLimitForInput(inputPayload, totalLimit)
+  const streamStart = Date.now()
   return await apifyKeyPool.executeWithRetry(async (activeToken) => {
     const client = new ApifyClient({ token: activeToken, timeoutSecs: Math.round(timeoutMs / 1000), maxRetries: 2 })
     let run
@@ -382,7 +435,12 @@ export async function streamApifyActorScrape(actorId, inputPayload, { onItems = 
     }
     const finalRes = await client.dataset(run.defaultDatasetId).listItems({ limit, clean: true })
     items = finalRes.items || items
-    try { costTracker.trackApify({ stage: 'APIFY_STREAMING_SCRAPE', itemsScraped: items.length, durationMs: 0 }) } catch (_) {}
+    // Round 4: streaming cost settle bhi (pehle duration 0 + cost
+    // unknown hamesha — ledger mein scrape kharcha gayab tha).
+    try {
+      const settled = await settleApifyRunCost(client, run)
+      costTracker.trackApify({ stage: 'APIFY_STREAMING_SCRAPE', itemsScraped: items.length, durationMs: Date.now() - streamStart, costUsd: settled.costUsd })
+    } catch (_) {}
     return items
   }, { maxAttempts: 1 }) // one call only — a retry would waste a duplicate scrape/money
 }
@@ -403,23 +461,22 @@ export async function scrapeLiveJobDescriptions(searchParams, options = {}) {
     const resolvedLocation = searchParams.location || 'United States'
     const targetRows = Math.max(50, options.rows || searchParams.rows || 50)
 
-    const payload = typeof searchParams === 'object' && searchParams !== null
-      ? {
-          titles: Array.isArray(searchParams.titles) && searchParams.titles.length > 0
-            ? searchParams.titles
-            : [resolvedRole],
-          locations: Array.isArray(searchParams.locations) && searchParams.locations.length > 0
-            ? searchParams.locations
-            : [resolvedLocation],
-          rows: targetRows,
-          maxJobs: targetRows,
-          proxy: {
-            useApifyProxy: true,
-            apifyProxyGroups: ['RESIDENTIAL'],
-          },
-          ...searchParams,
-        }
-      : searchParams
+    // Round 4: pehle yeh hamesha linkedin-jobs schema (titles/rows)
+    // bhejta tha — prod actor harvestapi (default) ho to galat schema.
+    // Ab classifier se sahi schema; caller ke explicit fields last.
+    const { schema } = warnIfUnknownActor(actorId, 'scrapeLiveJobDescriptions')
+    const schemaPayload = schema === 'harvest'
+      ? buildHarvestActorInput({ role: resolvedRole, location: resolvedLocation, maxItems: targetRows })
+      : schema === 'indeed'
+        ? { position: resolvedRole, country: 'US', location: resolvedLocation, maxItems: targetRows }
+        : buildApifyJdScraperInput(resolvedRole, {
+            titles: Array.isArray(searchParams.titles) && searchParams.titles.length > 0 ? searchParams.titles : undefined,
+            locations: Array.isArray(searchParams.locations) && searchParams.locations.length > 0 ? searchParams.locations : [resolvedLocation],
+            rows: targetRows,
+          })
+    const { role: _r, title: _t, query: _q, location: _l, rows: _rows, ...callerExtras } =
+      (typeof searchParams === 'object' && searchParams !== null) ? searchParams : {}
+    const payload = { ...schemaPayload, ...callerExtras, ...(schema === 'linkedin-jobs' ? { saveOnlyUniqueItems: true } : {}) }
 
     let run
     try {
@@ -433,7 +490,11 @@ export async function scrapeLiveJobDescriptions(searchParams, options = {}) {
         throw callErr
       }
     }
-    const { items } = await client.dataset(run.defaultDatasetId).listItems()
+    const { items } = await client.dataset(run.defaultDatasetId).listItems({ limit: datasetLimitForInput(payload, targetRows), clean: true })
+    try {
+      const settled = await settleApifyRunCost(client, run)
+      costTracker.trackApify({ stage: 'APIFY_LIVE_SCRAPE', itemsScraped: items?.length || 0, durationMs: 0, costUsd: settled.costUsd })
+    } catch (_) {}
     return items || []
   }, { maxAttempts: options.maxRetries || 3 })
 }
@@ -535,7 +596,7 @@ export async function fetchMarketJdCandidates(searchSpec, options = {}) {
     || 'Software Engineer'
   const resolvedSpecialization = options.specialization || searchSpec.specialization || 'general'
   const resolvedLocation = (Array.isArray(options.locations) && options.locations[0]) || 'United States'
-  const isHarvestApi = actorId.includes('harvestapi')
+  const isHarvestApi = warnIfUnknownActor(actorId, 'fetchMarketJdCandidates').schema === 'harvest'
 
   const actorInput = isHarvestApi
     ? buildHarvestActorInput({
@@ -560,7 +621,7 @@ export async function fetchMarketJdCandidates(searchSpec, options = {}) {
       timeoutSecs,
       maxRetries: 3,
     })
-    console.log(`[Apify JdScraper] Starting Actor run "${actorId}" with key ...${activeToken.slice(-4)} for query: "${resolvedRole}" (Target: ${targetCandidates} JDs, Timeout: ${timeoutSecs}s)...`)
+    console.log(`[Apify JdScraper] Starting Actor run "${actorId}" for query: "${resolvedRole}" (Target: ${targetCandidates} JDs, Timeout: ${timeoutSecs}s)...`)
 
     let currentInput = { ...actorInput }
     let run
@@ -591,7 +652,7 @@ export async function fetchMarketJdCandidates(searchSpec, options = {}) {
     }
 
     let { items } = await client.dataset(run.defaultDatasetId).listItems({
-      limit: targetCandidates,
+      limit: datasetLimitForInput(actorInput, targetCandidates),
       clean: true,
     })
 
@@ -662,6 +723,8 @@ export async function fetchMarketJdCandidates(searchSpec, options = {}) {
 }
 
 export default {
+  classifyApifyJobActor,
+  datasetLimitForInput,
   buildSearchSpecification,
   buildApifyJdScraperInput,
   buildHarvestActorInput,

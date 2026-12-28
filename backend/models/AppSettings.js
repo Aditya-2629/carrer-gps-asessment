@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'
+import { isPublicHttpsImageUrl } from '../utils/publicHttpsImageUrl.js' // Round30 customLogo private-host stored band
 
 export const DEFAULT_MESSAGE_TEMPLATES = [
   {
@@ -74,21 +75,24 @@ export const DEFAULT_SOCIAL_LINKS_CONFIG = {
 export function normalizeSocialLinksConfig(raw) {
   const src = raw && typeof raw === 'object' ? raw : {}
   const rawItems = Array.isArray(src.items) && src.items.length > 0 ? src.items : DEFAULT_SOCIAL_LINKS_CONFIG.items
-  const items = rawItems.map((item, idx) => ({
+  // Round10: items unbounded + har customLogoUrl 250KB = public settings
+  // payload bloat; javascript: url stored-XSS class. Cap + https-only.
+  const safeUrl = (u) => (/^https:\/\/[^\s]+$/i.test(String(u || '').trim()) ? String(u).trim().slice(0, 500) : '')
+  const items = rawItems.slice(0, 12).map((item, idx) => ({
     key: String(item?.key || `social_${idx}`).trim().slice(0, 40),
     label: String(item?.label || 'Link').trim().slice(0, 60),
-    url: String(item?.url || '').trim().slice(0, 500),
+    url: safeUrl(item?.url),
     iconType: ['linkedin', 'instagram', 'youtube', 'website', 'x', 'custom'].includes(item?.iconType)
       ? item.iconType
       : 'website',
-    customLogoUrl: String(item?.customLogoUrl || '').trim().slice(0, 250000),
+    customLogoUrl: (/^data:image\/(png|jpeg|jpg|webp|gif);base64,/.test(String(item?.customLogoUrl || '').trim()) || isPublicHttpsImageUrl(String(item?.customLogoUrl || '').trim())) ? String(item.customLogoUrl).trim().slice(0, 250000) : '', // Round30: https private/LAN logo settings payload mein store nahi hoga
     enabled: Boolean(item?.enabled),
   }))
   return {
     enabled: Boolean(src.enabled),
     communityEnabled: Boolean(src.communityEnabled),
     communityLabel: String(src.communityLabel || 'Join Our Community').trim().slice(0, 80) || 'Join Our Community',
-    communityUrl: String(src.communityUrl || '').trim().slice(0, 500),
+    communityUrl: safeUrl(src.communityUrl),
     items,
   }
 }

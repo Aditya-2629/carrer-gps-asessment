@@ -10,6 +10,7 @@
  * - Candidate Dossier "God Mode" deep payload & bullet override
  */
 
+import { csvCell } from '../utils/csvEscape.js'
 import nodemailer from 'nodemailer'
 import User from '../models/User.js'
 import AgentRun from '../models/AgentRun.js'
@@ -30,6 +31,7 @@ import {
 import { recordError } from '../services/errorTracking.js'
 import { buildAdminUpdatedResume } from '../utils/adminUpdatedResume.js'
 import { adminCacheGet, adminCacheSet, adminCacheInvalidate, adminCacheGetStale } from '../utils/adminCache.js'
+import { cascadeDeleteCandidateData } from '../utils/candidateDeletion.js' // Round20 poora PII cascade
 
 /** Attempts (exact timestamps) for a set of raw user docs, keyed by id.
  *  One ReportJob query for the page; AgentRun fallback only for users
@@ -499,7 +501,7 @@ export function safeCalculateLeadMetrics(user) {
 export async function listLeads(req, res) {
   let leadsCacheKey = null
   try {
-    const page = Math.max(1, parseInt(req.query.page, 10) || 1)
+    const page = Math.min(1000, Math.max(1, parseInt(req.query.page, 10) || 1)) // Round10 huge skip DoS cap
     const limit = Math.min(100, Math.max(5, parseInt(req.query.limit, 10) || 20))
     const { tier, stage, role, q, sort = 'newest' } = req.query
 
@@ -507,41 +509,46 @@ export async function listLeads(req, res) {
     // CRM fetches the same list; uncached, each call paid 2-3 sequential
     // Mongo round-trips (~330ms each, DB is far from the server). 15s
     // cache keyed by the exact query; lead mutations invalidate below.
-    leadsCacheKey = `leads:${page}:${limit}:${tier || ''}:${stage || ''}:${role || ''}:${q || ''}:${sort}`
+    // Round45: component mein ':' ghus ke dusre filter ki key se takraata tha
+    // (tier='a:b',stage='c' === tier='a',stage='b:c') — admin ko galat leads
+    // list cached milti thi. Har component encode, takraav band.
+    leadsCacheKey = `leads:${page}:${limit}:${[tier, stage, role, q, sort].map((v, i) => encodeURIComponent(String(v || '').slice(0, [40, 60, 100, 100, 40][i]))).join(':')}` // Round29 caps
     const cachedLeads = adminCacheGet(leadsCacheKey, 30 * 1000)
     if (cachedLeads) return res.status(200).json(cachedLeads)
 
-    const query = {}
-
-    // Search query on email or resumeName
-    if (q && String(q).trim()) {
-      const escaped = String(q).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      query.$or = [{ email: new RegExp(escaped, 'i') }, { resumeName: new RegExp(escaped, 'i') }]
+    // Round15 filter bug: q/role/stage teeno ek hi query.$or share karte
+    // the — role q ke saath OR ho jaata tha (AND hona chahiye tha) aur
+    // stage='new' q/role ko poora overwrite kar deta tha, CRM galat leads
+    // dikhata tha. Ab har filter apna $and clause. q/role length cap bhi
+    // (uncapped regex Mongo CPU), stage sirf string (object query band).
+    const andClauses = []
+    const qStr = typeof q === 'string' ? q.trim().slice(0, 100) : ''
+    if (qStr) {
+      const escaped = qStr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      andClauses.push({ $or: [{ email: new RegExp(escaped, 'i') }, { resumeName: new RegExp(escaped, 'i') }] })
     }
-
-    // Role filter
-    if (role && String(role).trim() && role !== 'ALL') {
-      const roleEscaped = String(role).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      query.$or = [
-        ...(query.$or || []),
+    const roleStr = typeof role === 'string' ? role.trim().slice(0, 100) : ''
+    if (roleStr && roleStr !== 'ALL') {
+      const roleEscaped = roleStr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      andClauses.push({ $or: [
         { 'aiReport.resume_json.target_role': new RegExp(roleEscaped, 'i') },
         { 'resumeJson.target_role': new RegExp(roleEscaped, 'i') },
         { 'answers.targetRole': new RegExp(roleEscaped, 'i') },
-      ]
+      ] })
     }
-
-    // Stage filter in mongo
-    if (stage && stage !== 'ALL') {
-      if (stage === 'new') {
-        query.$or = [
+    const stageStr = typeof stage === 'string' ? stage.slice(0, 60) : ''
+    if (stageStr && stageStr !== 'ALL') {
+      if (stageStr === 'new') {
+        andClauses.push({ $or: [
           { 'answers.leadPipeline.stage': 'new' },
           { 'answers.leadPipeline.stage': { $exists: false } },
           { 'answers.leadPipeline': { $exists: false } },
-        ]
+        ] })
       } else {
-        query['answers.leadPipeline.stage'] = stage
+        andClauses.push({ 'answers.leadPipeline.stage': stageStr })
       }
     }
+    const query = andClauses.length ? { $and: andClauses } : {}
 
     const canPaginateInDb = (!tier || tier === 'ALL') && (sort === 'newest' || sort === 'oldest')
     let total = 0
@@ -567,15 +574,17 @@ export async function listLeads(req, res) {
       rawUserById = new Map(pageUsers.map((u) => [String(u._id), u]))
       paginatedLeads = pageUsers.map(safeCalculateLeadMetrics)
     } else {
-      const allMatchingUsers = await User.find(query)
-        .select(LEAD_USER_SELECT)
-        .lean()
-
-      userCostMap = new Map(allMatchingUsers.map((u) => [String(u._id), Number(u.totalCostUsd || 0)]))
-      userBreakdownMap = new Map(allMatchingUsers.map((u) => [String(u._id), u.costBreakdown || {}]))
-      rawUserById = new Map(allMatchingUsers.map((u) => [String(u._id), u]))
-
-      let computedLeads = allMatchingUsers.map(safeCalculateLeadMetrics)
+      // Round15: tier/score-sort path poori User collection (heavy
+      // LEAD_USER_SELECT) ek array mein load karta tha — admin poll par
+      // 512MB instance OOM class jaise-jaise candidates badhen. Ab cursor
+      // stream: ek doc ek baar, sirf chhota computed lead + cost rakho;
+      // page ke raw docs neeche ek query se (attempts ke liye).
+      let computedLeads = []
+      for await (const u of User.find(query).select(LEAD_USER_SELECT).lean().cursor()) {
+        userCostMap.set(String(u._id), Number(u.totalCostUsd || 0))
+        userBreakdownMap.set(String(u._id), u.costBreakdown || {})
+        computedLeads.push(safeCalculateLeadMetrics(u))
+      }
       if (tier && tier !== 'ALL') {
         computedLeads = computedLeads.filter((lead) => lead.leadTier === tier)
       }
@@ -588,6 +597,11 @@ export async function listLeads(req, res) {
       })
       total = computedLeads.length
       paginatedLeads = computedLeads.slice((page - 1) * limit, page * limit)
+      const pageIds = paginatedLeads.map((l) => l.id).filter(Boolean)
+      if (pageIds.length) {
+        const pageRaw = await User.find({ _id: { $in: pageIds } }).select(LEAD_USER_SELECT).lean().catch(() => [])
+        rawUserById = new Map(pageRaw.map((u) => [String(u._id), u]))
+      }
     }
     // One parallel enrichment batch: cost logs, agent runs (shared by the
     // cost aggregate AND the attempts fallback — AgentRun was queried
@@ -667,12 +681,10 @@ export async function getLeadStats(_req, res) {
   try {
     const cached = adminCacheGet('leads-stats')
     if (cached) return res.status(200).json(cached)
-    const users = await User.find({})
-      .select(LEAD_USER_SELECT)
-      .lean()
-
-    const computed = users.map(safeCalculateLeadMetrics)
-
+    // Round14: unbounded User.find({}) + computed array dono poori
+    // collection memory mein laate the (admin overview poll par bhi).
+    // Cursor se ek-ek lead ginna hai — stats poore, memory bounded.
+    let totalLeadsCount = 0
     let coachingHotLeads = 0
     let recruiterReadyLeads = 0
     let totalIntent = 0
@@ -686,7 +698,9 @@ export async function getLeadStats(_req, res) {
     }
 
     const phaseCounts = { 1: 0, 2: 0, 3: 0, 4: 0 }
-    computed.forEach((lead) => {
+    for await (const userDoc of User.find({}).select(LEAD_USER_SELECT).lean().cursor()) {
+      const lead = safeCalculateLeadMetrics(userDoc)
+      totalLeadsCount++
       if (lead.leadTier === 'COACHING_HOT') coachingHotLeads++
       if (lead.leadTier === 'RECRUITER_READY') recruiterReadyLeads++
       totalIntent += lead.intentScore || 0
@@ -703,7 +717,7 @@ export async function getLeadStats(_req, res) {
       else if (/phase\s*2|screen\s*->\s*tech/i.test(pStr)) phaseCounts[2]++
       else if (/phase\s*3|tech\s*->\s*final/i.test(pStr)) phaseCounts[3]++
       else if (/phase\s*4|final\s*->\s*offer/i.test(pStr)) phaseCounts[4]++
-    })
+    }
 
     const phaseBottlenecks = [
       { phaseId: 1, label: 'Phase 1: Resume -> Screen', count: phaseCounts[1] },
@@ -712,7 +726,7 @@ export async function getLeadStats(_req, res) {
       { phaseId: 4, label: 'Phase 4: Final -> Offer', count: phaseCounts[4] },
     ]
 
-    const totalLeads = computed.length
+    const totalLeads = totalLeadsCount
     const avgIntentScore = totalLeads > 0 ? Math.round(totalIntent / totalLeads) : 0
     const convertedOrPlaced = stages.converted + stages.placed + stages.scheduled
     const conversionRate = totalLeads > 0 ? `${((convertedOrPlaced / totalLeads) * 100).toFixed(1)}%` : '0.0%'
@@ -753,26 +767,42 @@ export async function updateLeadStage(req, res) {
 
     user.answers = user.answers || {}
 
+    // Round16 caps + email shape: uncapped CRM fields + invalid/duplicate
+    // email seedha save par 500 (duplicate key) deta tha, honest 400 nahi.
     if (typeof name === 'string' && name.trim()) {
-      user.name = name.trim()
-      user.answers.name = name.trim()
+      user.name = name.trim().slice(0, 120)
+      user.answers.name = user.name
     }
     if (typeof email === 'string' && email.trim()) {
-      user.email = email.trim().toLowerCase()
+      const cleanEmail = email.trim().toLowerCase().slice(0, 254)
+      if (!/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(cleanEmail)) {
+        return res.status(400).json({ success: false, message: 'A valid email address is required.' })
+      }
+      if (cleanEmail !== user.email) {
+        const clash = await User.findOne({ email: cleanEmail }).select('_id').lean()
+        if (clash && String(clash._id) !== String(user._id)) {
+          return res.status(409).json({ success: false, message: 'Another candidate already uses this email.' })
+        }
+      }
+      user.email = cleanEmail
     }
     if (typeof phone === 'string') {
-      user.answers.phone = phone.trim()
+      user.answers.phone = phone.trim().slice(0, 32)
     }
     if (typeof targetRole === 'string' && targetRole.trim()) {
-      user.targetRole = targetRole.trim()
-      user.answers.targetRole = targetRole.trim()
+      user.targetRole = targetRole.trim().slice(0, 120)
+      user.answers.targetRole = user.targetRole
     }
 
     if (nextStage) user.pipelineStage = nextStage
     const nextNotes = adminNotes !== undefined ? adminNotes : notes
-    if (nextNotes !== undefined) user.adminNotes = String(nextNotes)
+    if (nextNotes !== undefined) user.adminNotes = String(nextNotes).slice(0, 5000)
     if (followUpDate !== undefined) {
-      user.followUpDate = followUpDate ? new Date(followUpDate) : null
+      const parsedFollowUp = followUpDate ? new Date(followUpDate) : null
+      if (parsedFollowUp && Number.isNaN(parsedFollowUp.getTime())) {
+        return res.status(400).json({ success: false, message: 'Follow-up date is not a valid date.' })
+      }
+      user.followUpDate = parsedFollowUp
     }
     if (typeof callBooked === 'boolean') {
       user.callBooked = callBooked
@@ -787,7 +817,7 @@ export async function updateLeadStage(req, res) {
     user.answers.leadPipeline = {
       ...existingPipeline,
       stage: nextStage || user.pipelineStage || existingPipeline.stage || 'new',
-      notes: nextNotes !== undefined ? String(nextNotes) : (existingPipeline.notes || ''),
+      notes: nextNotes !== undefined ? String(nextNotes).slice(0, 5000) : (existingPipeline.notes || ''),
       lastContactedAt:
         nextStage === 'contacted' || nextStage === 'scheduled' || nextStage === 'call_booked' || nextStage === 'follow_up'
           ? new Date()
@@ -818,7 +848,9 @@ export async function deleteLead(req, res) {
     if (!user) {
       return res.status(404).json({ success: false, message: 'Candidate not found.' })
     }
-    await AgentRun.deleteMany({ userId: id }).catch(() => {})
+    // Round20: sirf AgentRun nahi — ReportJob/VisitorSession/coupon/
+    // cost-identity/R2 resume sab cascade (candidateDeletion.js).
+    await cascadeDeleteCandidateData([id], [user.resumeR2Key, ...(user.deliveryR2Keys || [])], [user.email]) // Round23 delivery docx bhi // Round21 email-draft sessions bhi
     adminCacheInvalidate('leads:'); adminCacheInvalidate('leads-stats')
     return res.status(200).json({ success: true, deletedId: id })
   } catch (err) {
@@ -832,6 +864,8 @@ export async function deleteLead(req, res) {
 export async function exportLeadsCsv(req, res) {
   try {
     const users = await User.find({})
+      .sort({ createdAt: -1 })
+      .limit(5000) // Round13: unbounded find memory; users export jaisa hi cap
       .select(LEAD_USER_SELECT)
       .lean()
 
@@ -855,7 +889,7 @@ export async function exportLeadsCsv(req, res) {
       'Lead Notes',
     ]
 
-    const csvEscape = (val) => `"${String(val ?? '').replace(/"/g, '""').replace(/[\r\n]+/g, ' ')}"`
+    const csvEscape = (val) => csvCell(String(val ?? '').replace(/[\r\n]+/g, ' ')) // Round9 formula-safe
 
     const rows = leads.map((l) => [
       csvEscape(l.candidateName),
@@ -1057,11 +1091,12 @@ export async function getCandidateDossier(req, res) {
     const priorDocs = historyFilters.length
       ? await User.find({ $or: historyFilters })
           .select('_id answers.targetRole resumeJson.target_role aiReport.career_health_score createdAt')
-          .sort({ createdAt: 1 })
+          .sort({ createdAt: -1 })
+          .limit(100) // Round18 repeat-history unbounded find band (latest 100)
           .lean()
       : []
 
-    const scoreHistory = priorDocs.map((doc) => {
+    const scoreHistory = priorDocs.slice().reverse().map((doc) => { // Round18 latest-100 ko chronological
       const rawScore = doc.aiReport?.career_health_score
       const overallScore =
         typeof rawScore === 'object' && rawScore !== null
@@ -1382,20 +1417,30 @@ export async function updateAppSettings(req, res) {
     if (typeof pct === 'number' && Number.isFinite(pct)) {
       update.teaserVisiblePercent = Math.min(95, Math.max(10, pct))
     }
-    if (typeof callBookingUrl === 'string') update.callBookingUrl = callBookingUrl.trim()
-    if (typeof whatsappCtaNumber === 'string') update.whatsappCtaNumber = whatsappCtaNumber.trim()
+    // Round11: stored javascript:/data: booking URL candidate report mein
+    // href banta tha. Sirf https (ya khaali = default) chalega.
+    if (typeof callBookingUrl === 'string') {
+      const u = callBookingUrl.trim().slice(0, 500)
+      if (!u || /^https:\/\/[^\s<>"']+$/i.test(u)) update.callBookingUrl = u
+      else return res.status(400).json({ success: false, message: 'Booking URL must be an https link.' })
+    }
+    if (typeof whatsappCtaNumber === 'string') {
+      update.whatsappCtaNumber = whatsappCtaNumber.replace(/[^\d+]/g, '').slice(0, 20)
+    }
+    // Round16 caps: uncapped settings strings har public settings/report
+    // payload mein jaati theen (admin galti = sab candidate par bloat).
     const headline = ctaHeadline ?? fomoHeadline
-    if (typeof headline === 'string') update.ctaHeadline = headline.trim()
+    if (typeof headline === 'string') update.ctaHeadline = headline.trim().slice(0, 300)
     const subtext = ctaSubtext ?? fomoSubtext
-    if (typeof subtext === 'string') update.ctaSubtext = subtext.trim()
+    if (typeof subtext === 'string') update.ctaSubtext = subtext.trim().slice(0, 1000)
     const btnLabel = ctaButtonLabel ?? fomoCtaLabel
-    if (typeof btnLabel === 'string') update.ctaButtonLabel = btnLabel.trim()
+    if (typeof btnLabel === 'string') update.ctaButtonLabel = btnLabel.trim().slice(0, 120)
     if (typeof autoSyncUsdRate === 'boolean') update.autoSyncUsdRate = autoSyncUsdRate
     if (typeof usdToInrRate === 'number' && Number.isFinite(usdToInrRate) && usdToInrRate > 10) {
       update.usdToInrRate = Number(usdToInrRate.toFixed(2))
     }
     if (typeof aiPaused === 'boolean') update.aiPaused = aiPaused
-    if (typeof maintenanceMessage === 'string') update.maintenanceMessage = maintenanceMessage.trim()
+    if (typeof maintenanceMessage === 'string') update.maintenanceMessage = maintenanceMessage.trim().slice(0, 500)
     if (messageTemplates !== undefined) {
       update.messageTemplates = normalizeTemplatesArray(messageTemplates)
     }
@@ -1496,7 +1541,13 @@ export async function toggleLeadUnlock(req, res) {
 
 // ─── POST /api/admin/leads/:id/deliver-full ─────────────────────────────────
 
+const deliverInFlight = new Set() // Round16 double-click = double email + double PDF/docx CPU
 export async function deliverFullReport(req, res) {
+  const deliverKey = String(req.params?.id || '')
+  if (deliverInFlight.has(deliverKey)) {
+    return res.status(409).json({ success: false, message: 'Delivery for this candidate is already running — please wait for it to finish.' })
+  }
+  deliverInFlight.add(deliverKey)
   try {
     const { id } = req.params
     const user = await User.findById(id)
@@ -1543,14 +1594,19 @@ export async function deliverFullReport(req, res) {
     // 2. Build tailored .docx resume on-demand (supports ?version=updated|original) ONLY when attachDocx === true
     const version = String(req.body?.version || req.query?.version || 'updated').toLowerCase()
     let docxBuffer = null
-    let docxFilename = `${String(candidateName).replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_') || 'Candidate'}_Updated_ATS_Resume.docx`
+    let docxFilename = `${String(candidateName).replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_').slice(0, 60) || 'Candidate'}_Updated_ATS_Resume.docx` // Round14: naam 60-char cap, header-too-large crash band
     if (attachDocx) {
       try {
         const built = await buildCandidateResumeDocx(user, version)
         docxBuffer = built?.buffer || null
         if (built?.filename) docxFilename = built.filename
         if (docxBuffer && isR2Configured()) {
-          uploadToR2(`deliveries/${user._id}/${docxFilename}`, docxBuffer, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document').catch(() => {})
+          // Round23: delivery docx key user par track, taaki candidate
+          // delete cascade use bhi R2 se hata sake (orphan PII band).
+          const deliveryKey = `deliveries/${user._id}/${docxFilename}`
+          uploadToR2(deliveryKey, docxBuffer, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+            .then((r) => { if (r.uploaded) return User.updateOne({ _id: user._id }, { $addToSet: { deliveryR2Keys: deliveryKey } }) })
+            .catch(() => {})
         }
       } catch (docxErr) {
         console.warn('[AdminLeadController] Non-fatal docx generation error:', docxErr.message)
@@ -1560,7 +1616,7 @@ export async function deliverFullReport(req, res) {
     // 2b. Optionally generate/fetch cached Interview Defense & Prep Doc PDF
     let prepDocBuffer = null
     let prepSource = null
-    const safePrepName = String(candidateName).replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_') || 'Candidate'
+    const safePrepName = String(candidateName).replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_').slice(0, 60) || 'Candidate' // Round14: 100k-char naam = header-too-large crash class
     const prepDocFilename = `Interview_Prep_Doc_${safePrepName}.pdf`
     if (includePrepDoc) {
       try {
@@ -1646,6 +1702,8 @@ export async function deliverFullReport(req, res) {
   } catch (err) {
     console.error('[AdminLeadController] deliverFullReport error:', err)
     return res.status(500).json({ success: false, message: 'Failed to deliver full report.' })
+  } finally {
+    deliverInFlight.delete(deliverKey)
   }
 }
 
@@ -1730,7 +1788,7 @@ export async function downloadLeadPrepDocPdf(req, res) {
       user.resumeJson?.candidate?.name ||
       user.answers?.name ||
       user.email.split('@')[0]
-    const safeName = String(candidateName).replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_') || 'Candidate'
+    const safeName = String(candidateName).replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_').slice(0, 60) || 'Candidate' // Round14: 100k-char naam = header-too-large crash class
     const filename = `Interview_Prep_Doc_${safeName}.pdf`
     const disposition = String(req.query?.download || '') === '1' ? 'attachment' : 'inline'
 

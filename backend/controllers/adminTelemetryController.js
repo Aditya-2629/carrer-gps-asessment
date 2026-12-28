@@ -1,3 +1,4 @@
+import { csvCell } from '../utils/csvEscape.js'
 import mongoose from 'mongoose'
 import AgentRun from '../models/AgentRun.js'
 import LlmCallLog from '../models/LlmCallLog.js'
@@ -13,6 +14,7 @@ import { purgeAllKeyCooldowns } from '../ai/gateway/roundRobinKeyManager.js'
 import { DEFAULT_PRICING, getEffectiveUsdToInrRate } from '../utils/costTracker.js'
 import { adminCacheGet, adminCacheGetStale, adminCacheSet } from '../utils/adminCache.js'
 import { dropOffStepLabel, fetchTrueGhosts } from '../services/ghostLeads.js'
+import { dailyCostPipeline, foldDailyCostRows, phaseGroupPipeline, foldPhaseRows } from '../utils/adminAggregates.js' // Round18 unbounded find -> DB group
 
 /**
  * Stage name mapper based on agent and model purpose
@@ -102,9 +104,18 @@ export async function getFallbackAndErrorAnalytics(req, res) {
         .sort({ createdAt: -1 })
         .limit(100)
         .lean(),
-      User.find({ createdAt: { $gte: thirtyDaysAgo } })
-        .select('isVerified linkedinUrl resumeName aiReport.career_health_score aiReport.resume_agent.dashboard.score resumeJson.target_role')
-        .lean(),
+      // Round19: 30-din ke saare users RAM mein nahi — DB-side counts.
+      User.aggregate([
+        { $match: { createdAt: { $gte: thirtyDaysAgo } } },
+        { $group: { _id: null,
+          total: { $sum: 1 },
+          missingResume: { $sum: { $cond: [{ $not: ['$resumeName'] }, 1, 0] } },
+          missingLinkedIn: { $sum: { $cond: [{ $not: ['$linkedinUrl'] }, 1, 0] } },
+          unverifiedOtp: { $sum: { $cond: [{ $not: ['$isVerified'] }, 1, 0] } },
+          corruptOrScannedPdf: { $sum: { $cond: [{ $and: ['$resumeName', { $not: ['$resumeJson.target_role'] }, { $not: ['$aiReport.resume_agent'] }] }, 1, 0] } },
+          failedReportGeneration: { $sum: { $cond: [{ $and: ['$resumeName', { $not: ['$aiReport.career_health_score'] }, { $not: ['$aiReport.resume_agent'] }] }, 1, 0] } },
+        } },
+      ]),
       AgentRun.countDocuments({ createdAt: { $gte: thirtyDaysAgo } }),
     ])
     const rateInr = Number(fx?.rate) > 0 ? Number(fx.rate) : 94
@@ -120,17 +131,14 @@ export async function getFallbackAndErrorAnalytics(req, res) {
     })
 
     // 3. User upload & pipeline bottlenecks
+    const _b = allUsers?.[0] || {}
     const userBottlenecks = {
-      missingResume: allUsers.filter((u) => !u.resumeName).length,
-      missingLinkedIn: allUsers.filter((u) => !u.linkedinUrl).length,
-      unverifiedOtp: allUsers.filter((u) => !u.isVerified).length,
-      corruptOrScannedPdf: allUsers.filter(
-        (u) => u.resumeName && !u.resumeJson?.target_role && !u.aiReport?.resume_agent
-      ).length,
-      failedReportGeneration: allUsers.filter(
-        (u) => u.resumeName && !u.aiReport?.career_health_score && !u.aiReport?.resume_agent
-      ).length,
-      totalUsersAudited: allUsers.length,
+      missingResume: _b.missingResume || 0,
+      missingLinkedIn: _b.missingLinkedIn || 0,
+      unverifiedOtp: _b.unverifiedOtp || 0,
+      corruptOrScannedPdf: _b.corruptOrScannedPdf || 0,
+      failedReportGeneration: _b.failedReportGeneration || 0,
+      totalUsersAudited: _b.total || 0,
     }
 
     // 4. Fallback triggers & SLA preservation
@@ -614,6 +622,7 @@ export async function getSelfLearningInsights(req, res) {
         .lean(),
 
       PromptExample.find()
+        .select('-upVoters -downVoters') // Round14: voter userIds admin payload mein nahi
         .sort({ score: -1, upVotes: -1 })
         .limit(20)
         .lean(),
@@ -756,9 +765,8 @@ export async function getOpenRouterBalance(req, res) {
     if (mongoose.connection?.readyState === 1) {
       try {
         ;[recentLogs, allCandidateLogs] = await Promise.all([
-          LlmCallLog.find({ createdAt: { $gte: sevenDaysAgoIst } })
-            .select('createdAt costUsd costInr model provider stage userId promptTokens completionTokens')
-            .lean(),
+          // Round18: 7 din ke saare log RAM mein aate the — DB group.
+          LlmCallLog.aggregate(dailyCostPipeline(sevenDaysAgoIst)),
           LlmCallLog.aggregate([
             {
               $group: {
@@ -798,24 +806,17 @@ export async function getOpenRouterBalance(req, res) {
     let outputTokensToday = 0
     const byDate = new Map()
 
-    for (const log of recentLogs) {
-      const usd = Number(log?.costUsd || 0)
-      const dateKey = toIstDateKey(log.createdAt)
-      const dayEntry = byDate.get(dateKey) || { date: dateKey, spendUsd: 0, costUsd: 0, candidateReportCostUsd: 0, marketScrapeCostUsd: 0, runs: 0 }
-      dayEntry.spendUsd += usd
-      dayEntry.costUsd += usd
-      if (isMarketScrapeLog(log)) dayEntry.marketScrapeCostUsd += usd
-      else if (!isApifyLog(log)) dayEntry.candidateReportCostUsd += usd
-      dayEntry.runs += 1
-      byDate.set(dateKey, dayEntry)
-
-      if (new Date(log.createdAt) >= startOfTodayIst) {
-        todayUsd += usd
-        if (isMarketScrapeLog(log)) todayMarketUsd += usd
-        else if (!isApifyLog(log)) todayCandidateUsd += usd
-        runsToday += 1
-        inputTokensToday += Number(log?.promptTokens || 0)
-        outputTokensToday += Number(log?.completionTokens || 0)
+    // Round18 grouped rows: date x kind, tokens saath mein.
+    const todayKey = toIstDateKey(new Date())
+    for (const [dateKey, v] of foldDailyCostRows(recentLogs)) {
+      byDate.set(dateKey, { date: dateKey, spendUsd: v.costUsd, costUsd: v.costUsd, candidateReportCostUsd: v.candidateReportCostUsd, marketScrapeCostUsd: v.marketScrapeCostUsd, runs: v.calls })
+      if (dateKey === todayKey) {
+        todayUsd += v.costUsd
+        todayMarketUsd += v.marketScrapeCostUsd
+        todayCandidateUsd += v.candidateReportCostUsd
+        runsToday += v.calls
+        inputTokensToday += v.promptTokens
+        outputTokensToday += v.completionTokens
       }
     }
 
@@ -917,24 +918,14 @@ export async function getAnalyticsOverview(req, res) {
       User.countDocuments({ aiReport: { $ne: null } }),
       User.countDocuments({ callBooked: true }),
       User.countDocuments({ reportUnlocked: true }),
-      LlmCallLog.find({ createdAt: { $gte: new Date(Date.now() - 90 * 24 * 60 * 60 * 1000) } })
-        .select('createdAt costUsd costInr stage provider')
-        .lean(),
-      User.find({ aiReport: { $ne: null } })
-        .select('aiReport.phase aiReport.bottleneckStageId aiReport.funnel_stages.bottleneckStageId aiReport.primary_bottleneck.phase aiReport.detectedPhase aiReport.funnel_phase_90d')
-        .lean(),
+      // Round18: 90 din ke saare log + saare report users RAM mein aate the.
+      LlmCallLog.aggregate(dailyCostPipeline(new Date(Date.now() - 90 * 24 * 60 * 60 * 1000))),
+      User.aggregate(phaseGroupPipeline()),
     ])
 
-    const costByIstDate = new Map()
-    for (const log of dailyCostLogs || []) {
-      const dk = toIstDateKey(log.createdAt)
-      const cur = costByIstDate.get(dk) || { costUsd: 0, candidateReportCostUsd: 0, marketScrapeCostUsd: 0, llmCalls: 0 }
-      const usd = Number(log.costUsd || 0)
-      cur.costUsd += usd
-      if (isMarketScrapeLog(log)) cur.marketScrapeCostUsd += usd
-      else if (!isApifyLog(log)) cur.candidateReportCostUsd += usd
-      cur.llmCalls += 1
-      costByIstDate.set(dk, cur)
+    const costByIstDate = new Map() // Round18 DB-grouped rows se wahi shape
+    for (const [dk, v] of foldDailyCostRows(dailyCostLogs)) {
+      costByIstDate.set(dk, { costUsd: v.costUsd, candidateReportCostUsd: v.candidateReportCostUsd, marketScrapeCostUsd: v.marketScrapeCostUsd, llmCalls: v.calls })
     }
 
     const mergedDailyMap = new Map()
@@ -966,7 +957,13 @@ export async function getAnalyticsOverview(req, res) {
       }
     }
     const mergedDailyHistory = Array.from(mergedDailyMap.values()).sort((a, b) => a.date.localeCompare(b.date))
-    const phaseBottlenecks = computePhaseBottlenecks(reportUsersForBottleneck)
+    const _pc = foldPhaseRows(reportUsersForBottleneck) // Round18 grouped rows, shape wahi array
+    const phaseBottlenecks = [
+      { phaseId: 1, label: 'Phase 1: Resume -> Screen', count: _pc[1] },
+      { phaseId: 2, label: 'Phase 2: Screen -> Tech', count: _pc[2] },
+      { phaseId: 3, label: 'Phase 3: Tech -> Final', count: _pc[3] },
+      { phaseId: 4, label: 'Phase 4: Final -> Offer', count: _pc[4] },
+    ]
 
     const funnelUnlocked = usersUnlocked
     const funnelCallBooked = Math.max(usersCallBooked, funnelUnlocked)
@@ -1048,7 +1045,7 @@ export async function deleteGhostLead(req, res) {
  */
 export async function bulkDeleteGhostLeads(req, res) {
   try {
-    const sessionIds = Array.isArray(req.body?.sessionIds) ? req.body.sessionIds.filter(Boolean) : []
+    const sessionIds = Array.isArray(req.body?.sessionIds) ? req.body.sessionIds.filter((v) => typeof v === 'string' && v.trim()).slice(0, 1000) : [] // Round20 unbounded $in cap
     // Without ids, only true ghosts are deleted — a completed lead's session must not go by mistake.
     const ids = sessionIds.length > 0
       ? sessionIds
@@ -1068,10 +1065,7 @@ export async function exportGhostLeadsCsv(_req, res) {
   try {
     const ghosts = await fetchTrueGhosts({ VisitorSession, User, limit: 1000 })
 
-    const esc = (v) => {
-      const s = v == null ? '' : String(v)
-      return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
-    }
+    const esc = csvCell // Round9: formula-injection-safe
 
     const header = [
       'Session ID',
@@ -1292,7 +1286,7 @@ export async function getAttributionAnalytics(_req, res) {
  */
 export async function getSkillGapHeatmap(req, res) {
   try {
-    const targetRole = String(req.query?.targetRole || '').trim()
+    const targetRole = String(req.query?.targetRole || '').trim().slice(0, 100) // Round29 uncapped regex + cache-key length band
     const cacheKey = `skill-gaps:${targetRole || 'ALL'}`
     const cached = adminCacheGet(cacheKey)
     if (cached) return res.status(200).json(cached)
@@ -1308,7 +1302,10 @@ export async function getSkillGapHeatmap(req, res) {
     }
 
     // PERF: only the missing-skill lists instead of the whole resume_agent (heavy)
-    const users = await User.find(query)
+    // Round19: saare report users ek array mein nahi — cursor stream.
+    let totalCandidates = 0
+    const counts = new Map()
+    for await (const u of User.find(query)
       .select([
         'aiReport.resume_agent.keywordAlignment.missingFromResume',
         'aiReport.resume_agent.keywordAlignment.missingMarketSkillsRanked',
@@ -1322,10 +1319,8 @@ export async function getSkillGapHeatmap(req, res) {
         'aiReport.resume_agent.dashboard.missingKeywords',
         'aiReport.missing_skills', 'aiReport.missingSkills',
       ].join(' '))
-      .lean()
-
-    const counts = new Map()
-    for (const u of users) {
+      .lean().cursor()) {
+      totalCandidates += 1
       const ra = u.aiReport?.resume_agent || {}
       const ka = ra.keywordAlignment || {}
       const dash = ra.dashboard || {}
@@ -1356,7 +1351,6 @@ export async function getSkillGapHeatmap(req, res) {
       }
     }
 
-    const totalCandidates = users.length
     const skills = Array.from(counts.entries())
       .map(([skill, count]) => ({
         skill,

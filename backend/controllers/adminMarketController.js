@@ -443,9 +443,15 @@ export async function deleteBucketCascade(req, res) {
  */
 export async function bulkDeleteBuckets(req, res) {
   try {
-    const { bucketKeys } = req.body || {}
-    if (!Array.isArray(bucketKeys) || bucketKeys.length === 0) {
+    const { bucketKeys: rawBucketKeys } = req.body || {}
+    if (!Array.isArray(rawBucketKeys) || rawBucketKeys.length === 0 || rawBucketKeys.length > 200) { // Round10 bulk cap
       return res.status(400).json({ success: false, message: 'Array of bucketKeys is required.' })
+    }
+    // Round30: element type/length cap bacha tha — object/huge string
+    // seedha $in query mein jaata tha. Sirf chhoti string keys.
+    const bucketKeys = rawBucketKeys.filter((k) => typeof k === 'string' && k.trim() && k.length <= 200)
+    if (bucketKeys.length === 0) {
+      return res.status(400).json({ success: false, message: 'No valid bucketKeys provided.' })
     }
 
     const [deletedBuckets, deletedVersions] = await Promise.all([
@@ -744,10 +750,10 @@ export async function updateBucketSkillsBulk(req, res) {
         if (c === 'supporting') return 'Supporting'
         return 'Core'
       }
-      versionDoc.marketProfile.skills = req.body.skills
+      versionDoc.marketProfile.skills = req.body.skills.slice(0, 500) // Round18 unbounded skills array DB bloat band
         .filter((s) => s && (s.skill || s.name))
         .map((s) => {
-          const name = String(s.skill || s.name).trim()
+          const name = String(s.skill || s.name).trim().slice(0, 120) // Round18 naam cap
           const weight = Math.min(100, Math.max(1, Number(s.weight ?? s.percentage ?? 50)))
           const cat = normTier(s.category)
           const count = Math.round((weight / 100) * sampleSize)

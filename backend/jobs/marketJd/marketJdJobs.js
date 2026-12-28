@@ -372,7 +372,9 @@ export async function fetchFastCatchJds({
       ? {
           jobTitles: [broaderRole, broaderRole.includes(' ') ? broaderRole.split(' ').slice(0, 2).join(' ') : broaderRole],
           locations: ['United States', 'Remote'],
-          maxItems: fastCatchCount,
+          // Round 4: harvest maxItems per title x location hai —
+          // fastCatchCount seedha = 2x2=4 guna charge-risk tha.
+          maxItems: Math.max(1, Math.ceil(fastCatchCount / 4)),
           postedLimit: 'month',
           sortBy: 'relevance',
         }
@@ -508,6 +510,7 @@ export async function fetchBucketJdsStreaming({ role = '', bucketKey = '', speci
       })
   const items = await streamApifyActorScrape(actorId, input, {
     timeoutMs,
+    totalLimit: JD_PIPELINE_CONFIG.scrapeRequestCount,
     onItems: (cumulative) => onJds(prepare(cumulative)),
   })
   return prepare(items)

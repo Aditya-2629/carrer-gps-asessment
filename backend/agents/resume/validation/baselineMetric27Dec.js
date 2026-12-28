@@ -1,3 +1,5 @@
+// Round68: array/object garbage asal text nahi — string-only guard.
+const s68=(v)=>typeof v==='string'?v:''
 // Baseline metric — Aditya decision, 27 Dec 2026 IST 02:52:
 // bring the baseline BACK, implement it well. Without-baseline
 // Claude average 6.75, baseline-v2 6.5 — the score was not the baseline
@@ -39,7 +41,7 @@ const LEVEL_RE = /\b(score|accuracy|compliance|uptime|coverage|pass rate|precisi
 // rewriteGuards gives a vague_percent_baseline review on this
 // (the strongest bullet first, inside the cap of 3/resume).
 export function detectVaguePercent(bullet) {
-  const text = String(bullet || '').replace(/\*\*/g, '')
+  const text = s68(bullet).replace(/\*\*/g, '')
   const percents = [...text.matchAll(PERCENT_RE)].map((m) => Number(m[1]))
   if (!percents.length) return { vague: false, percents: [], reason: 'no_percent' }
   if (BASELINE_PATTERNS.some((re) => re.test(text))) {
@@ -63,17 +65,17 @@ export const BASELINE_WRITER_RULE = `BASELINE RULE (27 Dec 2026 IST 02:52, Adity
 // It goes with the existing basis/defence/swap/verify, not a separate
 // duplicate section.
 export function buildBaselinePrepEntry({ bulletId, originalBullet, rewrittenBullet, baseline, basis } = {}) {
-  if (!bulletId || !baseline) return null
+  if (!bulletId || typeof baseline!=='string' || !baseline) return null
   return {
     bulletId,
     kind: 'suggested_baseline',
     status: 'default_allowed_disclosed',
     metric: baseline,
     metrics: [baseline],
-    originalBullet: originalBullet || '',
-    rewrittenBullet: rewrittenBullet || '',
-    metricBasis: basis || `Baseline "${baseline}" was added by us, sized around the own percent of the candidate — this is a suggested size, not a verified fact.`,
-    basisMissing: !String(basis || '').trim(),
+    originalBullet: s68(originalBullet),
+    rewrittenBullet: s68(rewrittenBullet),
+    metricBasis: s68(basis) || `Baseline "${baseline}" was added by us, sized around the own percent of the candidate — this is a suggested size, not a verified fact.`,
+    basisMissing: !s68(basis).trim(),
     metricVerify: `Please check: does "${baseline}" match your real before-after or not? If you have your real number, swap it in; if not, confirm whether this size is defendable or not.`,
     metricInterviewQuestion: `Your resume says ${baseline} — what was the starting point, over what period, and how was it measured?`,
     metricDefend: `Explain the before value, the after value, the period and the source behind "${baseline}"; if the real numbers differ, swap them in — the percent stays the candidate's own.`,
@@ -101,7 +103,7 @@ export function baselineConsistent({ percent, before, after, direction }) {
 // whatever the direction word (faster/efficiency/shorter) is.
 const UNIT_SECONDS = { second: 1, sec: 1, minute: 60, min: 60, hour: 3600, hr: 3600, day: 86400, week: 604800 }
 const unitOf = (s) => {
-  const m = String(s || '').toLowerCase().match(/\b(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?)\b/)
+  const m = s68(s).toLowerCase().match(/\b(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?)\b/)
   return m ? m[1].replace(/s$/, '') : null
 }
 
@@ -109,7 +111,7 @@ const unitOf = (s) => {
 // "from 35% of teams to 56%", "from 10 in every 100 bookings to 8",
 // "from 4 hours to under 90 minutes", "(from 8 hours to 4 hours)".
 export function extractBaselinePair(bullet) {
-  const text = String(bullet || '').replace(/\*\*/g, '')
+  const text = s68(bullet).replace(/\*\*/g, '')
   // Try every "from" one by one: a bullet also has an earlier "data from
   // 6+ source systems" kind of from; that stretched the real baseline
   // pair long and swallowed the claim inside the pair
@@ -198,7 +200,7 @@ export function extractBaselinePair(bullet) {
 const QUALIFIER_RE = /(roughly|about|around|approximately|approx\.?|nearly|~)\s*$/i
 
 export function checkBaselineMath(bullet) {
-  const text = String(bullet || '').replace(/\*\*/g, '')
+  const text = s68(bullet).replace(/\*\*/g, '')
   const pair = extractBaselinePair(text)
   if (!pair) return { ok: true, issues: [], reason: 'no_pair' }
   const { before, after } = pair

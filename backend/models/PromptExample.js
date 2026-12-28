@@ -38,6 +38,12 @@ const promptExampleSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    // Round14: ek user ek example par sirf ek up + ek down vote gin
+    // sakta hai (atomic $addToSet + $ne filter). Pehle findingId badal
+    // badal ke / up-down flip karke ek hi user upVotes >=2 gate akele
+    // pass karke fabricated bullet sabke prompt mein poison kar sakta tha.
+    upVoters: { type: [mongoose.Schema.Types.ObjectId], default: [] },
+    downVoters: { type: [mongoose.Schema.Types.ObjectId], default: [] },
     score: {
       type: Number,
       default: 1,

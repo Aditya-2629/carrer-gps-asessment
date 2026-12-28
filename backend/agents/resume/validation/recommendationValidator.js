@@ -14,6 +14,8 @@
  */
 
 export const RECOMMENDATION_VALIDATOR_VERSION = '1.0'
+const s67=(v)=>typeof v==='string'?v:'' // Round67: array/object garbage asal text nahi
+
 
 const STOP_WORDS = new Set([
   'the', 'a', 'an', 'is', 'are', 'was', 'were', 'in', 'on', 'at', 'to', 'for',
@@ -47,7 +49,7 @@ export function tokenizeMeaningfulWords(text) {
  * @returns {number} Overlap score between 0.0 and 1.0
  */
 export function computeOverlapScore(diagnosis, recommendation) {
-  if (!diagnosis || !recommendation) return 0
+  if (!s67(diagnosis) || !s67(recommendation)) return 0
 
   const diagClean = diagnosis.trim().toLowerCase()
   const recClean = recommendation.trim().toLowerCase()

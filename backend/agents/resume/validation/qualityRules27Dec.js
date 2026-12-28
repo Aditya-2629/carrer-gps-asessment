@@ -1,3 +1,5 @@
+// Round68: array/object garbage asal text nahi — string-only guard.
+const s68=(v)=>typeof v==='string'?v:''
 // Three quality rules — Aditya approved, 27 Dec 2026 IST 03:03.
 // Conditions exact, one principle in all three: only what is explicit
 // in the candidate's original will be used; we will not invent.
@@ -26,15 +28,15 @@ const LABEL_PATTERNS = [
 // Original context = bullet + role title + company/project name.
 // Only a label that shows in these counts as explicit.
 export function explicitLabelsIn(text) {
-  const t = String(text || '')
+  const t = s68(text)
   return LABEL_PATTERNS.filter((p) => p.re.test(t)).map((p) => p.kind)
 }
 
 export function checkLabelRule({ original = '', originalContext = '', rewritten = '' } = {}) {
   const issues = []
-  const origKinds = new Set(explicitLabelsIn(`${original} ${originalContext}`))
+  const origKinds = new Set(explicitLabelsIn(`${s68(original)} ${s68(originalContext)}`))
   for (const p of LABEL_PATTERNS) {
-    if (p.re.test(String(rewritten || '')) && !origKinds.has(p.kind)) {
+    if (p.re.test(s68(rewritten)) && !origKinds.has(p.kind)) {
       issues.push({
         kind: 'invented_label',
         label: p.label,
@@ -53,15 +55,15 @@ const WEAK_COUNT_NOUNS = /\b(groups?|recommendations?|items?|reports?|dashboards
 export function weakSuggestedMetrics(addedMetrics = [], rewritten = '') {
   const weak = []
   for (const m of Array.isArray(addedMetrics) ? addedMetrics : []) {
-    const s = String(m || '')
+    const s = s68(m)
     const pct = s.match(/(\d+(?:\.\d+)?)\s*%/)
     if (pct && Number(pct[1]) < 3) { weak.push(s); continue }
     const count = s.match(/(\d+(?:\.\d+)?)\s*\+?/)
-    if (count && Number(count[1]) <= 10 && WEAK_COUNT_NOUNS.test(`${s} ${rewritten}`)) {
+    if (count && Number(count[1]) <= 10 && WEAK_COUNT_NOUNS.test(`${s} ${s68(rewritten)}`)) {
       // Only if a weak noun is near the number; "3 hours" type
       // time/scale does not count as weak.
-      const at = String(rewritten || '').indexOf(count[1])
-      const window = at >= 0 ? String(rewritten).slice(at, at + 40) : s
+      const at = s68(rewritten).indexOf(count[1])
+      const window = at >= 0 ? s68(rewritten).slice(at, at + 40) : s
       if (WEAK_COUNT_NOUNS.test(window) || WEAK_COUNT_NOUNS.test(s)) weak.push(s)
     }
   }
@@ -81,8 +83,8 @@ export function checkWeakSuggestedRule({ addedMetrics = [], rewritten = '' } = {
 // text says only accuracy, review it (the writer should have used both).
 export function checkFraudMetricRule({ original = '', rewritten = '' } = {}) {
   const issues = []
-  const orig = String(original || '')
-  const rw = String(rewritten || '')
+  const orig = s68(original)
+  const rw = s68(rewritten)
   if (!/\bfraud\b/i.test(`${orig} ${rw}`)) return issues
   const origBoth = /\bprecision\b/i.test(orig) && /\brecall\b/i.test(orig)
   const rwPrecision = /\bprecision\b/i.test(rw)

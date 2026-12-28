@@ -16,7 +16,9 @@ import { repairTenseBullet, VERB_DICTIONARY, MALFORMED_VERBS }
   from './dictionaryRepair.js'
 
 const clone = (x) => JSON.parse(JSON.stringify(x))
-const isCurrent = (role) => /present|current/i.test(role?.dates || '')
+// Round69: array/object String() coercion se asal fake/crash nahi
+const s69=(v)=>typeof v==='string'?v:(typeof v==='number'&&Number.isFinite(v)?String(v):'')
+const isCurrent = (role) => /present|current/i.test(s69(role?.dates))
 
 // Tasks = unknown verbs whose form mismatches the required tense,
 // AFTER dictionary repair has had first chance. Current role without
@@ -25,7 +27,7 @@ const isCurrent = (role) => /present|current/i.test(role?.dates || '')
 export function collectCriticTenseTasks(resume = {}) {
   const tasks = []
   const scan = (bullets, { section, ri, company, dates, current }) => {
-    ;(bullets || []).forEach((text, bi) => {
+    ;(Array.isArray(bullets)?bullets:[]).forEach((rawText, bi) => { const text=s69(rawText); if(!text) return
       if (current && !/;/.test(text)) return
       const { unknown } = repairTenseBullet(text, { current })
       // Auxiliary/infinitive + unknown inflected verb ("has
@@ -67,9 +69,9 @@ export function collectCriticTenseTasks(resume = {}) {
 }
 
 export function neighboursOf(bullet, word) {
-  const toks = String(bullet).split(/\s+/)
+  const toks = s69(bullet).split(/\s+/)
   const clean = (t) => t.replace(/[^A-Za-z'-]/g, '')
-  const idx = toks.findIndex((t) => clean(t).toLowerCase() === word.toLowerCase())
+  const idx = toks.findIndex((t) => clean(t).toLowerCase() === s69(word).toLowerCase())
   if (idx < 0) return { before: [], after: [] }
   return { index: idx,
     before: toks.slice(Math.max(0, idx - 3), idx).map(clean),
@@ -176,7 +178,7 @@ export function validateCriticTenseAnswer(task, answer) {
 // tense mismatch left. Broken grammar = block, not ship.
 export function bulletGrammarIssues(bullet, { current = false } = {}) {
   const issues = []
-  const toks = String(bullet).split(/\s+/).map((t) => t.replace(/[^A-Za-z'-]/g, ''))
+  const toks = s69(bullet).split(/\s+/).map((t) => t.replace(/[^A-Za-z'-]/g, ''))
     .filter(Boolean)
   toks.forEach((tok, i) => {
     const lw = tok.toLowerCase(); const next = (toks[i + 1] || '').toLowerCase()

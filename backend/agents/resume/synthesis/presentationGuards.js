@@ -30,19 +30,20 @@
  */
 import { inferSkillCategory } from './skillManifest.js'
 
-const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim()
-const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const s66 = (v) => (typeof v === 'string' ? v : '') // Round66: array summary/years asal writing fake nahi, spacing/density/Alekya bold salamat
+const clean = (s) => s66(s).replace(/\s+/g, ' ').trim()
+const escRe = (s) => s66(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 export const GENERIC_SUMMARY_RE =
   /\b(?:proven stack|results[-\s]driven|passionate|dated bullets below|dynamic professional|detail[-\s]oriented|team player|hard[-\s]working|self[-\s]starter|go[-\s]getter|synergy|leverage[sd]? (?:my|his|her|their) skills)\b/i
 
 function countOccurrences(haystack, needle) {
   if (!needle) return 0
-  return (String(haystack).toLowerCase().split(String(needle).toLowerCase()).length - 1)
+  return (s66(haystack).toLowerCase().split(s66(needle).toLowerCase()).length - 1)
 }
 
 export function fixYearsGrammar(text) {
-  return String(text || '')
+  return s66(text)
     .replace(/\b1\s+years\b/gi, '1 year')
     .replace(/\b1\s+yrs\b/gi, '1 yr')
     .replace(/\b1\s+months\b/gi, '1 month')

@@ -36,6 +36,9 @@ import { CRUSOE } from './writerRetry.js'
 import { measureSummaryCoverage } from '../synthesis/summaryCritic27Dec.js'
 
 export const READER_FLAG_THRESHOLD = 7.0
+// Round63: ['8']/['10']/true Number()/String() se asal score/YOE/role fake
+const n63=(v)=>typeof v==='number'&&Number.isFinite(v)?v:typeof v==='string'&&/^-?\d+(?:\.\d+)?$/.test(v.trim())?Number(v.trim()):null
+const s63=(v)=>typeof v==='string'?v:''
 export const READER_STRONG_FLAG_THRESHOLD = 6.0
 export const QUALITY_MODEL = 'openai/gpt-oss-120b'
 
@@ -49,7 +52,8 @@ const parseJson = (text) => {
   }
 }
 export function estimateLaneCostPaise(messages, maxOutputTokens) {
-  const chars = (messages || []).reduce((n, m) => n + String(m.content || '').length, 0)
+  const chars = (Array.isArray(messages) ? messages : []).reduce((n, m) => n + s63(m?.content).length, 0)
+  maxOutputTokens = n63(maxOutputTokens) ?? 0
   const inputTokens = Math.ceil(chars / 4)
   const usd = (inputTokens / 1e6) * CRUSOE.inputPer1M
     + (maxOutputTokens / 1e6) * CRUSOE.outputPer1M
@@ -94,7 +98,8 @@ export function extractNumberValues(text) {
   const out = []
   const re = /\$?\d[\d,]*(?:\.\d+)?\s*([KMB])?\b\+?%?/gi
   let m
-  while ((m = re.exec(String(text || '')))) {
+  // Round77: array text/sentence/summary coercion/crash se asal number/result fake tha.
+  while ((m = re.exec(typeof text === 'string' ? text : ''))) {
     const raw = m[0]
     const num = parseFloat(raw.replace(/[$,+%\s]/g, '').replace(/[KMB]$/i, ''))
     if (!Number.isFinite(num)) continue
@@ -248,7 +253,7 @@ export function repairSummaryVersion(summary, resume, opts = {}) {
 //      and at least one version's SOLE issue
 //      is no-result-lead — if a valid version exists, zero extra calls.
 export function hasResultLead(sentence) {
-  const first = String(sentence || '')
+  const first = (typeof sentence === 'string' ? sentence : '')
     .replace(/\b\d+\+?\s*(?:years?|yrs?)\b/gi, 'YEARS')
   return /\$?\d[\d,.]*\s*(?:%|\+|[KMB]\b)/.test(first)
     || /\d[\d,.]*\+?\s+(?:pages|users|SKUs|KPIs|reports|records|claims|employees|dashboards|systems|stores|classes|students|patients|clients|members|experiments|tests|models|queries)\b/i.test(first)
@@ -285,7 +290,7 @@ export function codeResultLeadRepair(summary, resume, opts = {}) {
 // The critic does not choose the number; code gives it.
 export function pickSummaryResultBullet(resume) {
   let best = null
-  ;(resume.roles || []).forEach((r, ri) => (r.bullets || []).forEach((b, bi) => {
+  ;(Array.isArray(resume?.roles) ? resume.roles : []).forEach((r, ri) => (r.bullets || []).forEach((b, bi) => {
     const text = String(b || '')
     if (!hasResultLead(text)) return
     let score = ri === 0 ? 2 : 0
@@ -507,18 +512,18 @@ export async function runSummaryCriticFix(resume, versions, { llmGenerate = null
 // employer <=1, no invented number, no template words, sentence-length
 // variance >0, 3-5 sentences. 100% = all 8.
 export function summaryNaturalnessPct(version) {
-  if (!version) return 0
-  const s = version.summary || ''
+  if (!version || typeof version !== 'object') return 0
+  const s = typeof version.summary === 'string' ? version.summary : ''
   const sentences = s.split(/(?<=[.!?])\s+/).filter(Boolean)
   const checks = [
     version.valid === true,
-    !(version.issues || []).some((i) => i.startsWith('employer-repeat')),
-    !(version.issues || []).some((i) => i.startsWith('invented-number')),
+    !(Array.isArray(version.issues) ? version.issues : []).some((i) => typeof i === 'string' && i.startsWith('employer-repeat')),
+    !(Array.isArray(version.issues) ? version.issues : []).some((i) => typeof i === 'string' && i.startsWith('invented-number')),
     !/\b(results-driven|passionate|proven track record|dynamic|synergy|leveraging|utilizing)\b/i.test(s),
     (version.naturalness ?? 0) > 0,
     sentences.length >= 3 && sentences.length <= 5,
     !/\*\*/.test(s),
-    !/\b(intern|internship)\b/i.test(s) || !(version.issues || []).includes('intern-label-not-in-input'),
+    !/\b(intern|internship)\b/i.test(s) || !(Array.isArray(version.issues) ? version.issues : []).includes('intern-label-not-in-input'),
   ]
   return Math.round(checks.filter(Boolean).length / checks.length * 100)
 }
@@ -635,39 +640,39 @@ export function buildReaderCriticMessages(resume, { summaryVersions = [] } = {})
 }
 
 export function validateReaderCritic(parsed, resume, { summaryVersions = [] } = {}) {
-  if (!parsed || typeof parsed !== 'object') return { ok: false, reason: 'reader-unparseable' }
-  const score = Number(parsed.score)
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ok: false, reason: 'reader-unparseable' }
+  const score = n63(parsed.score)
   if (!Number.isFinite(score) || score < 0 || score > 10 || (score * 2) % 1 !== 0)
     return { ok: false, reason: `reader-score-invalid:${parsed.score}` }
   const validKeys = new Set()
-  ;(resume.roles || []).forEach((r, ri) => (r.bullets || []).forEach((_, bi) => validKeys.add(`${ri}_${bi}`)))
-  ;(resume.projects || []).forEach((p, pi) => (p.bullets || []).forEach((_, bi) => validKeys.add(`p${pi}_${bi}`)))
+  ;(Array.isArray(resume?.roles) ? resume.roles : []).forEach((r, ri) => (r.bullets || []).forEach((_, bi) => validKeys.add(`${ri}_${bi}`)))
+  ;(Array.isArray(resume?.projects) ? resume.projects : []).forEach((p, pi) => (p.bullets || []).forEach((_, bi) => validKeys.add(`p${pi}_${bi}`)))
   const USP_CUT = /\b(remove|cut|trim|delete|drop|shorten)\b[^.]{0,60}\b(skills? wall|skills? section|suggested metrics?|metrics?|one page|1 page|jd keywords?)\b|\b(add|label|call)\b[^.]{0,40}\b(intern|internship)\b|\b(add|invent)\b[^.]{0,40}\$\s?\d/i
   const rawWeak = Array.isArray(parsed.weakBullets) ? parsed.weakBullets : []
-  const vetoReasons = rawWeak.filter((w) => USP_CUT.test(String(w?.fix || '')))
-    .map((w) => `usp-cut-fix:${w.key}`)
+  const vetoReasons = rawWeak.filter((w) => USP_CUT.test(s63(w?.fix)))
+    .map((w) => `usp-cut-fix:${s63(w?.key)}`)
   const bulletByKey = {}
-  ;(resume.roles || []).forEach((r, ri) => (r.bullets || []).forEach((b, bi) => { bulletByKey[`${ri}_${bi}`] = b }))
-  ;(resume.projects || []).forEach((pr, pi) => (pr.bullets || []).forEach((b, bi) => { bulletByKey[`p${pi}_${bi}`] = b }))
+  ;(Array.isArray(resume?.roles) ? resume.roles : []).forEach((r, ri) => (Array.isArray(r?.bullets) ? r.bullets : []).forEach((b, bi) => { bulletByKey[`${ri}_${bi}`] = b }))
+  ;(resume.projects || []).forEach((pr, pi) => (Array.isArray(pr?.bullets) ? pr.bullets : []).forEach((b, bi) => { bulletByKey[`p${pi}_${bi}`] = b }))
   const exactFinding = (w) => {
-    const bullet = bulletByKey[String(w?.key)] || ''
-    const problem = String(w?.problem || '').trim()
-    const m = String(w?.fix || '').match(/Replace\s+"([^"]+)"\s+with\s+"([^"]+)"/i)
+    const bullet = bulletByKey[s63(w?.key)] || ''
+    const problem = s63(w?.problem).trim()
+    const m = s63(w?.fix).match(/Replace\s+"([^"]+)"\s+with\s+"([^"]+)"/i)
     return Boolean(bullet && problem.length >= 3 && bullet.includes(problem)
       && m && bullet.includes(m[1]) && m[2].trim() && m[1] !== m[2])
   }
-  const genericRejected = rawWeak.filter((w) => validKeys.has(String(w?.key))
-    && !USP_CUT.test(String(w?.fix || '')) && !exactFinding(w)).length
+  const genericRejected = rawWeak.filter((w) => validKeys.has(s63(w?.key))
+    && !USP_CUT.test(s63(w?.fix)) && !exactFinding(w)).length
   const weak = rawWeak.slice(0, 5)
-    .filter((w) => validKeys.has(String(w?.key)) && exactFinding(w)
-      && !USP_CUT.test(w.fix))
-    .map((w) => ({ key: String(w.key), problem: String(w.problem || '').slice(0, 160),
-      fix: String(w.fix).trim() }))
-  const validSummaryKeys = summaryVersions.filter((v) => v.valid).map((v) => v.key)
+    .filter((w) => validKeys.has(s63(w?.key)) && exactFinding(w)
+      && !USP_CUT.test(s63(w?.fix)))
+    .map((w) => ({ key: s63(w.key), problem: s63(w.problem).slice(0, 160),
+      fix: s63(w.fix).trim() }))
+  const validSummaryKeys = (Array.isArray(summaryVersions) ? summaryVersions : []).filter((v) => v?.valid === true).map((v) => s63(v.key))
   const summaryPick = validSummaryKeys.includes(parsed.summaryPick) ? parsed.summaryPick : null
   return { ok: true, score, weakBullets: weak, summaryPick,
-    summaryPickReason: String(parsed.summaryPickReason || '').slice(0, 160),
-    deductions: (Array.isArray(parsed.deductions) ? parsed.deductions : []).map(String).slice(0, 10),
+    summaryPickReason: s63(parsed.summaryPickReason).slice(0, 160),
+    deductions: (Array.isArray(parsed.deductions) ? parsed.deductions : []).filter((d) => typeof d === 'string').slice(0, 10),
     flag: score < READER_STRONG_FLAG_THRESHOLD ? 'strong-admin-flag'
       : score < READER_FLAG_THRESHOLD ? 'admin-flag' : 'none',
     uspVeto: vetoReasons.length > 0, vetoReasons, genericRejected,
@@ -1022,8 +1027,9 @@ export function applyStructuredTextToBullets(bullets, structured) {
 // if quality looks like it is falling, go back to the old good state, with a flag.
 // Gate fails increased = whole lane rollback; summary coverage fell =
 // only the summary goes back to the old one.
-export function decideLaneRollback({ preFails = 0, finalFails = 0,
-  originalCoveragePct = null, newCoveragePct = null } = {}) {
+export function decideLaneRollback(opts = {}) {
+  const { preFails = 0, finalFails = 0 } = { preFails: n63(opts?.preFails) ?? 0, finalFails: n63(opts?.finalFails) ?? 0 }
+  const originalCoveragePct = n63(opts?.originalCoveragePct), newCoveragePct = n63(opts?.newCoveragePct)
   if (finalFails > preFails)
     return { rollbackAll: true, keepOriginalSummary: true,
       reason: `gate fails ${preFails} -> ${finalFails}, quality giri` }

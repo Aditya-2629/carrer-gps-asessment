@@ -18,6 +18,8 @@ import { ResumeAgentValidator } from '../resumeAgent.validator.js'
 import { normalizeAtsPunctuation, hasSkillOrSynonym } from '../synthesis/fullResumeRewrite.js'
 import { checkRewrite, buildAdminFlags } from './rewriteGuards.js'
 import { runRewriteCritic, buildFixRetryMessages, runDeterministicResumeCritic } from './rewriteCritic.js'
+const s67=(v)=>typeof v==='string'?v:'' // Round67: array/object garbage asal text nahi
+
 import { computeAdminTriage } from './adminTriage.js'
 import { formatCodeErrorReasons } from '../../../utils/qualityGateLog.js'
 
@@ -48,8 +50,8 @@ const TRAILING_FILLER_RE = /,?\s+(?:improving|ensuring|supporting|driving|enabli
 const NUMBER_WORD_MAP = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10' }
 
 export function findDroppedNumbers(original = '', rewritten = '') {
-  const orig = String(original || '').trim()
-  const rw = String(rewritten || '').trim()
+  const orig = s67(original).trim()
+  const rw = s67(rewritten).trim()
   if (!orig || !rw) return []
   const tokens = orig.match(/\$?\d[\d,.]*\s*(?:[%KMBkmb+]|-\d+[%KMBkmb+]?)?|\b(?:two|three|four|five|six|seven|eight|nine|ten)\s+(?:days?|weeks?|months?|years?|hours?|releases?|teams?|systems?)\b/gi) || []
   const rwLow = rw.toLowerCase().replace(/,/g, '')
@@ -422,7 +424,7 @@ export function enforceUniformRoleTense(bullets = [], issuesFixed = []) {
   for (const group of roleGroups.values()) {
     const getText = (b) => String(b.rewrittenText ?? b.rewritten ?? b.readyToUseRewrite ?? '').trim()
     const isCurrent = group.some(
-      (b) => Boolean(b.isCurrentRole) || /\b(?:present|current|now)\b/i.test(String(b.dates || ''))
+      (b) => b.isCurrentRole === true || /\b(?:present|current|now)\b/i.test(String(b.dates || '')) // Round80
     )
     for (const b of group) {
       let txt = getText(b)
@@ -599,7 +601,7 @@ function varyRepetitiveOpeners(bullets = [], issuesFixed = []) {
     seenCounts.set(rootVerb, count)
     if (count < 3) continue
 
-    const isCurrent = b.section !== 'projects' && (Boolean(b.isCurrentRole) || /\b(?:present|current|now)\b/i.test(String(b.dates || '')))
+    const isCurrent = b.section !== 'projects' && (b.isCurrentRole === true || /\b(?:present|current|now)\b/i.test(String(b.dates || '')))
     const pool = isCurrent ? OPENER_SYNONYMS_PRESENT[rootVerb] : OPENER_SYNONYMS_PAST[PRESENT_TO_PAST_OPENERS[rootVerb]?.toLowerCase() || openerLow]
     if (!pool || pool.length === 0) continue
 
@@ -764,11 +766,11 @@ export async function runResumeQaCritic({
         .map((i) => [`${i.bulletId || ''}|${i.type}|${i.detail || ''}`, i])).values()],
       llmIssues: critic.issues || [], deterministicFinal,
       model: critic.model || model,
-      provider: critic.provider || null, fallbackTriggered: Boolean(critic.fallbackTriggered),
+      provider: critic.provider || null, fallbackTriggered: critic.fallbackTriggered === true,
       fallbackTrace: critic.fallbackTrace || [],
     },
-    modelFallback: { fallbackTriggered: Boolean(critic.fallbackTriggered), actualModel: critic.model || model },
-    degraded: Boolean(critic.fallbackTriggered),
+    modelFallback: { fallbackTriggered: critic.fallbackTriggered === true, actualModel: critic.model || model },
+    degraded: critic.fallbackTriggered === true,
     fixError,
     remainingIssues: checks.issues,
     adminFlags,

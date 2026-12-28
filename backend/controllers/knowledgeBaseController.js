@@ -7,13 +7,17 @@ import {
   queryRAGSystem,
 } from '../utils/ragEngine.js'
 import { generateContentWithFallback } from '../utils/geminiClient.js'
+import { zipUncompressedTotal, MAX_DOCX_UNCOMPRESSED } from '../services/documentParser/docxParser.js' // Round18 KB lane zip-bomb precheck (resume lane mein tha, yahan nahi)
 
 // Import text parsers dynamically with fallbacks
-let pdfParse = null
+let PDFParseCtor = null
 let mammoth = null
 
 try {
-  pdfParse = (await import('pdf-parse')).default
+  // Round35: pdf-parse v2 ka koi default export nahi hai — purana
+  // `.default` hamesha undefined tha, isliye har KB PDF chup-chaap
+  // paid Gemini fallback par jaata tha (5MB se bada seedha khaali).
+  PDFParseCtor = (await import('pdf-parse')).PDFParse
 } catch (e) {
   console.warn('pdf-parse module load notice, will use Gemini fallback for PDF parsing if needed.')
 }
@@ -25,21 +29,32 @@ try {
 }
 
 // Extract raw text from uploaded Buffer based on mimetype / extension
-const extractTextFromBuffer = async (buffer, mimeType, originalName) => {
+// Round35: test ke liye export
+export const extractTextFromBuffer = async (buffer, mimeType, originalName) => {
   const ext = originalName.split('.').pop().toLowerCase()
 
   // 1. Text or Markdown files (.txt, .md)
-  if (ext === 'txt' || ext === 'md' || mimeType.includes('text/')) {
-    return buffer.toString('utf-8')
+  // Round36: mime-only text lane band — .pdf naam + text/plain mime
+  // raw binary ko text bana ke cap/parse dono bypass karta tha; aur
+  // txt lane par 2M cap hi nahi tha (15MB txt = 31k chunks, har chunk
+  // par embedding call + 100ms delay = 52 minute class). Baaki lanes
+  // jaisa hi cap.
+  if (ext === 'txt' || ext === 'md') {
+    return buffer.toString('utf-8').slice(0, 2_000_000)
   }
 
   // 2. Word documents (.docx, .doc)
   if (ext === 'docx' || ext === 'doc' || mimeType.includes('word')) {
+    const uncompressed = zipUncompressedTotal(buffer)
+    if (uncompressed !== null && uncompressed > MAX_DOCX_UNCOMPRESSED) {
+      console.warn(`[KB] ADMIN_FLAG kb_docx_zip_bomb_rejected: uncompressed ${uncompressed} bytes`)
+      return ''
+    }
     if (mammoth) {
       try {
         const result = await mammoth.extractRawText({ buffer })
         if (result && result.value && result.value.trim()) {
-          return result.value.trim()
+          return result.value.trim().slice(0, 2_000_000) // Round18 text cap
         }
       } catch (err) {
         console.warn('Mammoth docx parsing error, trying Gemini fallback:', err.message)
@@ -49,19 +64,32 @@ const extractTextFromBuffer = async (buffer, mimeType, originalName) => {
 
   // 3. PDF documents (.pdf)
   if (ext === 'pdf' || mimeType.includes('pdf')) {
-    if (pdfParse) {
+    if (PDFParseCtor) {
+      const parser = new PDFParseCtor({ data: buffer })
       try {
-        const parsed = await pdfParse(buffer)
+        // KB document resume se bada ho sakta hai: 100-page cap,
+        // text cap slice ke saath (1000-page PDF RAM class band).
+        const parsed = await parser.getText({ first: 100 })
         if (parsed && parsed.text && parsed.text.trim()) {
-          return parsed.text.trim()
+          return parsed.text.trim().slice(0, 2_000_000) // Round18 text cap
         }
       } catch (err) {
         console.warn('pdf-parse error, trying Gemini fallback:', err.message)
+      } finally {
+        await parser.destroy?.().catch(() => {})
       }
     }
   }
 
-  // 4. Gemini AI Fallback for PDF/DOCX if libraries fail or missing
+  // 4. Gemini AI Fallback — Round18: 15MB file base64 paid call mein jaati thi; 5MB se badi par fallback nahi.
+  if (buffer.length > 5 * 1024 * 1024) return ''
+  // Round36: naam/mime jhootha ho to paid call nahi — asal PDF/DOCX
+  // magic bytes hi Gemini tak jaayein, corrupt/renamed binary nahi.
+  const head = buffer.subarray(0, 8)
+  const isPdfBytes = head.subarray(0, 5).toString('latin1') === '%PDF-'
+  const isZipBytes = head[0] === 0x50 && head[1] === 0x4b
+  const isOleBytes = head[0] === 0xd0 && head[1] === 0xcf && head[2] === 0x11 && head[3] === 0xe0
+  if (!isPdfBytes && !isZipBytes && !isOleBytes) return ''
   try {
     const filePart = {
       inlineData: {
@@ -74,13 +102,15 @@ const extractTextFromBuffer = async (buffer, mimeType, originalName) => {
       contents: [prompt, filePart],
       modelName: 'gemini-3.6-flash',
     })
-    if (text && text.trim()) return text.trim()
+    if (text && text.trim()) return text.trim().slice(0, 2_000_000) // Round36 cap baaki lanes jaisa
   } catch (err) {
     console.error('Gemini fallback text extraction error:', err.message)
   }
 
-  // Final fallback: standard string conversion
-  return buffer.toString('utf-8')
+  // Round36: Gemini fail ho to binary garbage KB mein nahi jaayega —
+  // pehle raw bytes text ban ke chunk/embed hote the. Honest khaali,
+  // upload handler saaf error deta hai.
+  return ''
 }
 
 // Helper to parse markdown text to section objects
@@ -308,14 +338,14 @@ export const uploadRAGDocument = async (req, res) => {
     })
   } catch (error) {
     console.error('Error uploading RAG Document:', error)
-    return res.status(500).json({ message: error.message || 'Failed to process RAG document.' })
+    return res.status(500).json({ message: 'Failed to process RAG document.' }) // Round19 internal error detail client ko nahi
   }
 }
 
 // GET /api/knowledge-base/documents
 export const listRAGDocuments = async (req, res) => {
   try {
-    const docs = await KBDocument.find().sort({ createdAt: -1 }).select('-rawText')
+    const docs = await KBDocument.find().sort({ createdAt: -1 }).select('-rawText').limit(200).lean() // Round19 unbounded list band
     return res.status(200).json({ success: true, documents: docs })
   } catch (error) {
     console.error('Error listing RAG Documents:', error)

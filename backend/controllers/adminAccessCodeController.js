@@ -82,6 +82,7 @@ export async function redeemAccessCode(req, res) {
         meta: { status },
       })
     }
+    if (status === 429 && body?.retryAfterSeconds) res.setHeader('Retry-After', String(body.retryAfterSeconds))
     return res.status(status).json(body)
   } catch (err) {
     console.error(`[AccessCodeController] redeemAccessCode error: ${err?.message || err}`, err)

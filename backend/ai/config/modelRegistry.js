@@ -463,7 +463,7 @@ export const MODEL_REGISTRY = {
  * Retrieve model entry by ID
  */
 export const getModel = (modelId) => {
-  if (!modelId) return null
+  if (!modelId || typeof modelId !== 'string') return null // Round75: array model allowed fake tha
   if (modelId === 'openrouter') return MODEL_REGISTRY['openai/gpt-oss-120b']
   if (modelId === 'groq') return MODEL_REGISTRY['openai/gpt-oss-120b']
   if (modelId === 'gemini') return MODEL_REGISTRY['gemini-2.5-flash-lite'] || MODEL_REGISTRY['gemini-3.5-flash-lite']
@@ -492,6 +492,7 @@ export const isModelAllowedForData = (modelId, isSynthetic = false) => {
  * List models enabled for a specific purpose
  */
 export const listModelsForPurpose = (purpose = 'resume_analysis') => {
+  if (typeof purpose !== 'string') return [] // Round75
   const normalizedPurpose = purpose === 'resume-parsing' ? 'resume_analysis' : purpose
   return Object.values(MODEL_REGISTRY).filter((m) => m.enabled && (m.purpose.includes(purpose) || m.purpose.includes(normalizedPurpose)))
 }

@@ -23,6 +23,7 @@ export const TICK_FREQUENCY_MS = 3 * 60 * 1000 // Evaluate every 3 minutes
 
 // Internal mutex and telemetry state
 let isEnriching = false
+let tickRunning = false // Round15 sync tick mutex (neeche)
 let lastEnrichmentFinishedAt = null
 let lastRunAt = null
 let currentBucket = null
@@ -38,10 +39,17 @@ let deferredReason = null
 export async function isSystemIdle() {
   const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000)
 
-  const [activeVisitors, runningJobs] = await Promise.all([
-    VisitorSession.countDocuments({ lastHeartbeatAt: { $gte: fiveMinutesAgo } }).catch(() => 0),
-    ReportJob.countDocuments({ status: { $in: ['queued', 'running'] } }).catch(() => 0),
-  ])
+  // Round15: DB error par catch 0 deta tha = "idle" — DB down hote hue
+  // scheduler scrape shuru kar deta tha. Ab DB na mile to defer (honest).
+  let activeVisitors, runningJobs
+  try {
+    ;[activeVisitors, runningJobs] = await Promise.all([
+      VisitorSession.countDocuments({ lastHeartbeatAt: { $gte: fiveMinutesAgo } }),
+      ReportJob.countDocuments({ status: { $in: ['queued', 'running'] } }),
+    ])
+  } catch {
+    return { idle: false, reason: 'Database unavailable — deferring background enrichment', details: { activeVisitors: -1, runningJobs: -1, fastCatchCount: inFlightFastCatch?.size || 0 } }
+  }
 
   const fastCatchCount = inFlightFastCatch?.size || 0
 
@@ -124,6 +132,19 @@ export async function getSchedulerTelemetry() {
  * Main Scheduler Tick: Processes strictly 1 bucket at a time when system is idle.
  */
 export async function checkAndScheduleStaleBuckets() {
+  // Round15 race: isEnriching mutex idle-check + bucket-find ke BAAD
+  // lagta tha — slow DB par do tick ek saath dono pass karke do scrape
+  // chala sakte the. Tick guard synchronously, pehle await se pehle.
+  if (tickRunning) return
+  tickRunning = true
+  try {
+    return await checkAndScheduleStaleBucketsInner()
+  } finally {
+    tickRunning = false
+  }
+}
+
+async function checkAndScheduleStaleBucketsInner() {
   if (isEnriching) {
     console.log(`[MarketAutoScheduler] Already enriching bucket "${currentBucket}". Skipping tick.`)
     return

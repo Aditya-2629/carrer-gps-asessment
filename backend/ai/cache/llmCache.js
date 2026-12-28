@@ -20,7 +20,14 @@ export class LLMCache {
   constructor({ defaultTtlMs = 3600000, maxEntries = 500 } = {}) {
     this.defaultTtlMs = defaultTtlMs
     this.maxEntries = maxEntries
-    this.store = new Map() // fingerprint -> { response, expiresAt, createdAt, tokens }
+    this.store = new Map() // fingerprint -> { response, expiresAt, createdAt, tokens, bytes }
+    // Round21 load: sirf entry-count cap tha (500) — bade synthesis
+    // response (~60KB+) ke saath cache akela tens of MB RAM le sakta tha
+    // 384MB-heap wale instance par. Byte budget bhi: kul ~32MB, ek
+    // entry 512KB se badi cache hi nahi hoti (call phir bhi chalta hai).
+    this.maxBytes = 32 * 1024 * 1024
+    this.maxEntryBytes = 512 * 1024
+    this.totalBytes = 0
     this.hits = 0
     this.misses = 0
     this.savedTokens = 0
@@ -71,6 +78,7 @@ export class LLMCache {
     const now = Date.now()
 
     if (now >= entry.expiresAt) {
+      this.totalBytes -= entry.bytes || 0
       this.store.delete(fingerprint)
       this.misses++
       return null
@@ -102,11 +110,17 @@ export class LLMCache {
    */
   set(fingerprint, response, ttlMs = this.defaultTtlMs) {
     if (!fingerprint || !response) return
+    const bytes = (typeof response.text === 'string' ? response.text.length : 0) + 1024
+    if (bytes > this.maxEntryBytes) return // Round21: bahut badi entry cache nahi
 
-    // Evict oldest entry if at capacity
-    if (this.store.size >= this.maxEntries) {
+    const existing = this.store.get(fingerprint)
+    if (existing) { this.totalBytes -= existing.bytes || 0; this.store.delete(fingerprint) }
+    // Evict oldest until entry-count aur byte budget dono ke andar.
+    while (this.store.size >= this.maxEntries || this.totalBytes + bytes > this.maxBytes) {
       const oldestKey = this.store.keys().next().value
-      if (oldestKey) this.store.delete(oldestKey)
+      if (!oldestKey) break
+      this.totalBytes -= this.store.get(oldestKey)?.bytes || 0
+      this.store.delete(oldestKey)
     }
 
     const now = Date.now()
@@ -115,7 +129,9 @@ export class LLMCache {
       expiresAt: now + ttlMs,
       createdAt: now,
       tokens: response.tokens || {},
+      bytes,
     })
+    this.totalBytes += bytes
   }
 
   /**
@@ -123,6 +139,8 @@ export class LLMCache {
    * @param {string} fingerprint
    */
   delete(fingerprint) {
+    const entry = this.store.get(fingerprint)
+    if (entry) this.totalBytes -= entry.bytes || 0
     return this.store.delete(fingerprint)
   }
 
@@ -131,6 +149,7 @@ export class LLMCache {
    */
   clear() {
     this.store.clear()
+    this.totalBytes = 0
     this.hits = 0
     this.misses = 0
     this.savedTokens = 0

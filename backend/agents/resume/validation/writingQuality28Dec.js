@@ -1,3 +1,5 @@
+// Round68: array/object garbage asal text nahi — string-only guard.
+const s68=(v)=>typeof v==='string'?v:''
 /**
  * Writing quality lane — overnight Team B, 28 Dec 2026 (zero paid).
  * Saved Alekya/Darshan output faults this closes deterministically:
@@ -21,8 +23,8 @@
  * a clause carrying an original number is never stripped.
  */
 
-const clean = (s) => String(s || '').replace(/\s{2,}/g, ' ').trim()
-const numbersIn = (s) => new Set((String(s || '').match(/\$?[\d][\d,.]*%?\+?/g) || [])
+const clean = (s) => s68(s).replace(/\s{2,}/g, ' ').trim()
+const numbersIn = (s) => new Set((s68(s).match(/\$?[\d][\d,.]*%?\+?/g) || [])
   .map((n) => n.replace(/[$,%+]/g, '')))
 
 // Dictionary-first grammar repairs from saved output. Order matters.
@@ -116,7 +118,7 @@ const FABRICATED_PATTERNS = [
 ]
 export function stripFabricatedClauses(text = '', original = '') {
   let out = clean(text)
-  const orig = String(original || '').toLowerCase()
+  const orig = s68(original).toLowerCase()
   const origNums = numbersIn(original)
   for (const re of FABRICATED_PATTERNS) {
     out = out.replace(re, (m) => {
@@ -138,7 +140,7 @@ const TOOL_SWAPS = [
 export function restoreProvenToolSwap(text = '', original = '') {
   let out = clean(text)
   for (const { wrong, proven } of TOOL_SWAPS) {
-    if (new RegExp(proven.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(original) &&
+    if (new RegExp(proven.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(s68(original)) &&
         !new RegExp(proven.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(out)) {
       out = out.replace(wrong, proven)
     }
@@ -210,8 +212,8 @@ const joinList = (items) => items.length <= 2
 /** Declared suggested metric MUST be in the bullet text (USP). */
 export function weaveDeclaredMetrics(bullet = {}) {
   let text = clean(bullet.rewritten || bullet.rewrittenText || bullet.text || '')
-  const missing = (bullet.addedMetrics || [])
-    .filter((metric) => /\d/.test(String(metric)) && !metricInText(metric, text))
+  const missing = (Array.isArray(bullet.addedMetrics) ? bullet.addedMetrics : [])
+    .filter((metric) => typeof metric==='string' && /\d/.test(metric) && !metricInText(metric, text))
   if (!missing.length || !text) return { text, woven: [] }
   const base = text.replace(/[.;\s]+$/, '')
   // One clause for all missing metrics — never a repeated participle
@@ -254,11 +256,49 @@ const isFragment = (text) => {
   return !hasVerb(words)
 }
 
+// Round3 (Darshan re-measure): a declared suggested metric whose
+// context words share ZERO vocabulary with the original bullet is a
+// wrong-domain template metric (e.g. "40% churn reduction" appended
+// to an S&OP Snowflake bullet; DevOps uptime/lead-time metrics on a
+// supply-chain resume). Suggested metrics are USP and stay — but only
+// when grounded in the bullet's own work vocabulary. Ungrounded
+// trailing attachment clause is stripped and the declaration dropped
+// so prep never claims it. Original numbers are never touched: if
+// the metric number is an original number, nothing is stripped.
+export function stripUngroundedDeclaredMetrics(bullet = {}) {
+  const original = clean(bullet.original || bullet.originalText || '')
+  let text = clean(bullet.rewritten || bullet.rewrittenText || bullet.text || '')
+  const declared = (Array.isArray(bullet.addedMetrics) ? bullet.addedMetrics : []).filter((m)=>typeof m==='string')
+  if (!original || !text || !declared.length) return { text, kept: declared, stripped: [] }
+  const origWords = new Set(original.toLowerCase().replace(/[^a-z\s-]/g, ' ')
+    .split(/[\s-]+/).filter(Boolean).map(stemWord))
+  const origNums = numbersIn(original)
+  const kept = []; const stripped = []
+  for (const metric of declared) {
+    const ctx = contextWords(metric)
+    // Scope/count metrics (3 regions, 1,000+ document chunks, 70
+    // validation checks) are legit suggested scope even when their
+    // nouns are new. Only wrong-DOMAIN outcome nouns strip.
+    const domainOutcome = /\b(churn|uptime|downtime|revenue|conversion|retention|acquisition|deployment lead time|infrastructure cost|service uptime|sales growth|cart abandonment|bounce rate)\b/i.test(metric)
+    const grounded = !domainOutcome || !ctx.length || ctx.some((w) => origWords.has(w))
+    const isOriginalNumber = [...numbersIn(metric)].some((n) => origNums.has(n))
+    if (grounded || isOriginalNumber) { kept.push(metric); continue }
+    stripped.push(metric)
+    const esc = clean(metric).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    text = text
+      .replace(new RegExp(`[,;]\\s*(?:reaching|achieving|delivering|covering|surfacing|backed by|with)\\s+(?:an?\\s+)?${esc}\\.?$`, 'i'), '.')
+      .replace(new RegExp(`[,;][^,;.]*${esc}[^,;.]*`, 'i'), '')
+    text = clean(text.replace(/\s+([,.;])/g, '$1').replace(/,\s*\./g, '.'))
+    if (text && !/[.!?]$/.test(text)) text += '.'
+  }
+  return { text, kept, stripped }
+}
+
 /** Full bullet lane. Pointer count invariant: never drops a bullet. */
 export function applyWritingQualityToBullets(bullets = []) {
   const changes = []
   let mechanical = 0
-  const out = (bullets || []).map((b) => {
+  const out = (Array.isArray(bullets) ? bullets : []).map((rawB) => { const b = rawB && typeof rawB==='object' ? rawB : {}
     const original = clean(b.original || b.originalText || '')
     let text = clean(b.rewritten || b.rewrittenText || b.text || '')
     const expected = b.isCurrentRole && b.section !== 'projects' ? 'present' : 'past'
@@ -270,7 +310,13 @@ export function applyWritingQualityToBullets(bullets = []) {
     text = restoreProvenToolSwap(text, original)
     text = stripFabricatedClauses(text, original)
     text = repairWritingGrammar(text, expected)
-    const next = { ...b, rewritten: text, rewrittenText: text, text }
+    const ungrounded = stripUngroundedDeclaredMetrics({ ...b, rewritten: text })
+    if (ungrounded.stripped.length) {
+      text = ungrounded.text
+      changes.push({ bulletId: b.bulletId, kind: 'senseless_metric_stripped', metrics: ungrounded.stripped })
+    }
+    const next = { ...b, rewritten: text, rewrittenText: text, text,
+      addedMetrics: ungrounded.kept }
     const { text: wovenText, woven } = weaveDeclaredMetrics(next)
     if (woven.length) {
       next.rewritten = wovenText; next.rewrittenText = wovenText; next.text = wovenText
@@ -280,7 +326,7 @@ export function applyWritingQualityToBullets(bullets = []) {
       changes.push({ bulletId: b.bulletId, kind: 'grammar_fabricated_repair' })
     }
     if (original && isMechanicalRewrite(original, next.rewritten) &&
-        !(b.addedMetrics || []).length && !(b.addedKeywords || []).length) {
+        !(Array.isArray(b.addedMetrics)?b.addedMetrics:[]).length && !(Array.isArray(b.addedKeywords)?b.addedKeywords:[]).length) {
       mechanical += 1
       next.mechanicalRewrite = true
     }
@@ -300,8 +346,8 @@ export function ensureSummaryResultMetric(summary = '', originalBullets = [], or
   if (/\d+(?:\.\d+)?%|\$[\d]/.test(input) && !identical) {
     return { summary: input, changed: false }
   }
-  const candidates = (originalBullets || [])
-    .map((b) => clean(typeof b === 'string' ? b : (b.text || b.original || '')))
+  const candidates = (Array.isArray(originalBullets) ? originalBullets : [])
+    .map((b) => clean(typeof b === 'string' ? b : (b && typeof b==='object' ? (b.text || b.original || '') : '')))
     .filter((t) => /\$[\d]|\d+(?:\.\d+)?%/.test(t))
     .sort((a, b) => (/\$/.test(b) - /\$/.test(a)))
   if (!candidates.length) return { summary: input, changed: false, issue: 'no_original_metric' }
@@ -344,10 +390,10 @@ export function ensureSummaryResultMetric(summary = '', originalBullets = [], or
 
 /** Certifications: never bold (Aditya rule). */
 export function stripCertificationBold(certs = []) {
-  return (certs || []).map((c) => typeof c === 'string'
+  return (Array.isArray(certs) ? certs : []).map((c) => typeof c === 'string'
     ? c.replace(/\*\*/g, '')
-    : { ...c, name: String(c?.name || '').replace(/\*\*/g, ''),
-        title: c?.title ? String(c.title).replace(/\*\*/g, '') : c?.title })
+    : c && typeof c==='object' ? { ...c, name: s68(c.name).replace(/\*\*/g, ''),
+        title: typeof c.title==='string' ? c.title.replace(/\*\*/g, '') : '' } : { name: '', title: '' })
 }
 
 export const WRITING_RULE_28DEC = `21. Writing quality (28 Dec, saved-output faults): NO mechanical rewrite — a tense-only edit of the original is a failed bullet. Every bullet must change structure or proof: result/scope first, named tool/system, audience/scale, and where code selected it the suggested metric/baseline. Never add a fabricated clause or event the original does not claim (no invented drop-off step, returning-user concentration, security-testing tail, or senseless tool weave like REST APIs/Azure DevOps where the original tool was Azure Data Factory — original tools stay exact). Grammar: one tense per role in EVERY verb including secondary verbs ("Cut ...; delivered", never "Cut ...; deliver" or "Improved ... and reducing"); noun phrases stay nouns ("analytics model", "forecast accuracy"). Summary must carry one real result metric from the bullets and must never be the original summary copied or merely trimmed. Declared addedMetrics must appear word-for-word inside the rewritten text — declaration without text is a failed bullet. Never upgrade ownership: "Worked on" stays worked-on level and "Responsible for" stays responsibility level — never rewrite them as delivered/owned/led unless the original already claims that ownership.`

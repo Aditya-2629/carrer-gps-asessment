@@ -181,6 +181,9 @@ function buildRoleContextBlock(targetRole) {
  * @returns {Array<{role: string, content: string}>}
  */
 export async function buildSynthesisMessages(state) {
+// Round63: ['8']/['10']/true Number()/String() se asal score/YOE/role fake
+const n63=(v)=>typeof v==='number'&&Number.isFinite(v)?v:typeof v==='string'&&/^-?\d+(?:\.\d+)?$/.test(v.trim())?Number(v.trim()):null
+const s63=(v)=>typeof v==='string'?v:''
   const compactResume = state.compactResume || ''
   const signals = state.signals
   const resumeFacts = state.resumeFacts
@@ -328,18 +331,18 @@ CRITICAL INSTRUCTION: Tailor the Professional Summary Rewrite and Bullet Rewrite
 
   // ── Keyword Alignment & Keyword Weaver (V4 Dynamic Recruiter Roast Engine) ──
   const currentExp = experiences[0] || {}
-  const currentTitle = currentExp.role || currentExp.title || resolvedTargetRole || 'Professional'
-  const currentCompany = currentExp.company || currentExp.employer || 'Recent Organization'
-  const candidateName = state.canonicalResume?.candidate?.name || state.canonicalResume?.candidate_name || state.candidateSnapshot?.name || 'Candidate'
+  const currentTitle = s63(currentExp.role) || s63(currentExp.title) || s63(resolvedTargetRole) || 'Professional'
+  const currentCompany = s63(currentExp.company) || s63(currentExp.employer) || 'Recent Organization'
+  const candidateName = s63(state.canonicalResume?.candidate?.name) || s63(state.canonicalResume?.candidate_name) || s63(state.candidateSnapshot?.name) || 'Candidate'
   // YOE Single Source of Truth: always derive from parsed canonicalResume.totalExperienceYears first
-  const parsedYoeNum = Number(state.canonicalResume?.totalExperienceYears)
+  const parsedYoeNum = n63(state.canonicalResume?.totalExperienceYears)
   const yearsOfExperience =
     (Number.isFinite(parsedYoeNum) && parsedYoeNum > 0 ? `${Math.floor(parsedYoeNum)}+ years` : null) ||
-    state.canonicalResume?.years_of_experience ||
+    s63(state.canonicalResume?.years_of_experience) ||
     '5+ years'
 
-  let missingKeywords = state.keywordAlignment?.missingFromResume || state.keywordAlignment?.missingKeywords || []
-  let skillsOnlyKeywords = state.keywordAlignment?.skillsOnlyUnverified || []
+  let missingKeywords = (Array.isArray(state.keywordAlignment?.missingFromResume) ? state.keywordAlignment.missingFromResume : Array.isArray(state.keywordAlignment?.missingKeywords) ? state.keywordAlignment.missingKeywords : []).filter((x) => typeof x === 'string')
+  let skillsOnlyKeywords = (Array.isArray(state.keywordAlignment?.skillsOnlyUnverified) ? state.keywordAlignment.skillsOnlyUnverified : []).filter((x) => typeof x === 'string')
 
   if ((!missingKeywords.length && !skillsOnlyKeywords.length) && state.canonicalResume) {
     const computedKw = computeKeywordAlignment({

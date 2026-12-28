@@ -31,13 +31,14 @@ import {
   detectVerbTense, repairBulletTense, wordBoundaryIncludes, contentTokens,
 } from './rewriteGuards.js'
 import { boldingCapStats } from '../bulletEngine/claimCalibration.js'
+const s67=(v)=>typeof v==='string'?v:'' // Round67: array/object garbage asal text nahi
 
 const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 function bulletText(b) {
   if (typeof b === 'string') return b
   if (!b || typeof b !== 'object') return ''
-  return String(b.rewritten ?? b.rewrittenText ?? b.text ?? '')
+  return s67(b.rewritten) || s67(b.rewrittenText) || s67(b.text)
 }
 
 function withBulletText(b, text) {
@@ -51,7 +52,7 @@ function withBulletText(b, text) {
 const PERCENT_RE = /(\d+(?:\.\d+)?)(\s*%|\s*-?\s*percent\b|\s*-?\s*per\s*cent\b)/gi
 
 function percentTokens(text) {
-  return [...String(text || '').matchAll(PERCENT_RE)]
+  return [...s67(text).matchAll(PERCENT_RE)]
     .map((m) => ({ value: parseFloat(m[1]), raw: m[0], index: m.index }))
 }
 
@@ -332,7 +333,7 @@ function verbForm(base, isCurrentRole) {
  *   left (sole-verb form would inflate helped -> did).
  */
 export function repairDutyOpenerText(text = '', { isCurrentRole = false } = {}) {
-  const t = String(text || '')
+  const t = s67(text)
   const m = t.match(/^(\s*(?:[-•·▪◦*–—>»]\s+)?)(Responsible\s+for|Tasked\s+with|Worked\s+on|Helped\s+with)\s+(.+)$/is)
   if (!m) return { text: t, changed: false }
   const [, prefix, openerRaw, restRaw] = m
@@ -480,7 +481,7 @@ export function calibrateSuggestedPercentSize(bullets = []) {
     const addedMetrics = [...b.addedMetrics]
     let touched = false
     addedMetrics.forEach((metric, metricIdx) => {
-      const declaration = String(metric || '')
+      const declaration = typeof metric === 'string' ? metric : '' // Round73 array metric declaration coercion nahi
       const pct = percentTokens(declaration)[0]
       if (!pct) return
       const oldValue = pct.value
@@ -594,7 +595,10 @@ function tailTrimCandidate(earlierText, laterText) {
  */
 export function dedupeRepeatedTails(bullets = []) {
   const changes = []
-  const list = Array.isArray(bullets) ? [...bullets] : []
+  // Round77: array rewritten bullet passthrough tha — honest empty, asal bullet salamat.
+  const list = (Array.isArray(bullets) ? bullets : []).map((b) =>
+    b && typeof b === 'object' && !bulletText(b) && ('rewritten' in b || 'rewrittenText' in b || 'text' in b)
+      ? { ...b, rewritten: '', rewrittenText: '', text: '' } : b)
   for (let j = 0; j < list.length; j += 1) {
     // Bounded loop to a fixed point (idempotent): after one trim
     // a new repeated tail may surface; at most 3 trims per bullet.
@@ -794,7 +798,7 @@ function lowercaseOpener(clause) {
  * connector — leaves the bullet exactly as written.
  */
 export function repairResultFirstText(text = '', { isCurrentRole = false } = {}) {
-  const t = String(text || '')
+  const t = typeof text === 'string' ? text : '' // Round73 array bullet coercion se asal result-first rewrite nahi
   const unchanged = (reason) => ({ text: t, changed: false, reason })
   const prefixMatch = t.match(/^(\s*(?:[-•·▪◦*–—>»]\s+)?)([\s\S]*)$/)
   const prefix = prefixMatch ? prefixMatch[1] : ''

@@ -105,8 +105,8 @@ export async function discoverVerifiedGeminiModels(
     const controller = new AbortController()
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
-    const res = await fetch(url, { signal: controller.signal })
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models'
+    const res = await fetch(url, { signal: controller.signal, headers: { 'x-goog-api-key': apiKey } }) // Round10 secret URL mein nahi
     clearTimeout(timeoutId)
 
     if (!res.ok) {

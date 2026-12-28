@@ -25,6 +25,8 @@ import { checkSummaryVoiceOutput, measureMachineTell } from '../synthesis/summar
 import { measureSummaryCoverage } from '../synthesis/summaryCritic27Dec.js'
 import { checkBaselineMath, detectVaguePercent, extractBaselinePair } from './baselineMetric27Dec.js'
 import { checkLabelRule, checkWeakSuggestedRule, checkFraudMetricRule } from './qualityRules27Dec.js'
+// Round69: array/object String() coercion se asal fake/crash nahi
+const s69=(v)=>typeof v==='string'?v:(typeof v==='number'&&Number.isFinite(v)?String(v):'')
 
 // ---------------------------------------------------------------- verbs --
 // present base -> past. Irregulars first (went/did/has/built/led/...),
@@ -174,7 +176,7 @@ const SAME_FORM = new Set(['cut', 'set', 'put', 'read', 'hit', 'let', 'cost', 's
 
 /** Classify one word's verb tense. Unknown words stay unknown — code does not guess. */
 export function detectVerbTense(rawWord = '') {
-  const word = String(rawWord || '').toLowerCase().replace(/[^a-z'-]/g, '')
+  const word = s69(rawWord).toLowerCase().replace(/[^a-z'-]/g, '')
   if (!word) return { tense: 'unknown', base: null, word }
   if (AUX_PRESENT.has(word)) return { tense: 'present', base: word === 'has' || word === 'have' ? 'have' : word, word }
   if (AUX_PAST.has(word)) return { tense: 'past', base: PAST_TO_BASE.get(word) || word, word }
@@ -468,7 +470,7 @@ const STOPWORDS = new Set(('the a an and or of to in for with on by from at as i
   'than then so such when while where which who whom what how also both').split(' '))
 
 export function contentTokens(text = '') {
-  const tokens = String(text || '').toLowerCase().match(/[a-z][a-z0-9+#.-]{1,}/g) || []
+  const tokens = s69(text).toLowerCase().match(/[a-z][a-z0-9+#.-]{1,}/g) || []
   const out = new Set()
   for (const raw of tokens) {
     let t = raw.replace(/[.-]+$/, '')
@@ -503,7 +505,7 @@ export function extractNumbers(text = '') {
 // zero-width joiners inside a skill name (Kubernete\u200bs) must not make a
 // claim invisible to the guards while staying readable to a human/ATS.
 export function foldUnicode(s) {
-  return String(s ?? '')
+  return s69(s)
     .normalize('NFKC')
     .replace(/[‘’]/g, "'")
     .replace(/[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g, '')
@@ -588,7 +590,7 @@ const ANCHOR_GROUPS = [
   ['demand planning', 'inventory', 'replenishment', 'forecast', 'sku', 'stock'],
 ]
 
-const escapeRe = (t) => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const escapeRe = (t) => s69(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /**
  * Word-boundary phrase match. Substring matching is how "Go" matched
@@ -686,10 +688,10 @@ const COMPETING_TOOL_FAMILIES = [
   ['MongoDB', 'Cassandra', 'DynamoDB', 'CouchDB'],
   ['AWS', 'Azure', 'GCP'],
 ]
-const toolKey = (s) => String(s || '').toLowerCase().replace(/[\s-]+/g, '')
+const toolKey = (s) => s69(s).toLowerCase().replace(/[\s-]+/g, '')
 export function competingToolInBullet(skill, bulletText) {
   const text = foldUnicode(bulletText)
-  const skillLow = String(skill || '').toLowerCase().trim()
+  const skillLow = s69(skill).toLowerCase().trim()
   for (const family of COMPETING_TOOL_FAMILIES) {
     const own = family.find((t) => toolKey(t) === toolKey(skillLow) ||
       wordBoundaryIncludes(skillLow, t.toLowerCase()))
@@ -1007,12 +1009,14 @@ export function buildRewriteBrief({
 
   const missing = (Array.isArray(missingSkillsEvidence) ? missingSkillsEvidence : [])
     .map((entry) => {
-      const skill = typeof entry === 'string' ? entry : (entry?.skill || entry?.keyword || entry?.name || '')
+      const skill = typeof entry === 'string' ? entry : (typeof entry?.skill === 'string' ? entry.skill : typeof entry?.keyword === 'string' ? entry.keyword : typeof entry?.name === 'string' ? entry.name : '')
       if (!skill) return null
-      const jdCount = typeof entry === 'object' ? Number(entry.count ?? entry.jdCount ?? entry.frequency ?? 0) : 0
-      const total = typeof entry === 'object'
-        ? Number(entry.totalJds ?? entry.jdSampleSize ?? jdSampleSize ?? 0)
-        : Number(jdSampleSize || 0)
+      // Round61: count/total ['80']/['100'] Number() se "in 80 of 100 JDs" fake evidence
+      const n61=(v)=>typeof v==='number'&&Number.isFinite(v)?v:typeof v==='string'&&/^\d+(?:\.\d+)?$/.test(v.trim())?Number(v.trim()):null
+      const jdCount = typeof entry === 'object' && entry ? (n61(entry.count) ?? n61(entry.jdCount) ?? n61(entry.frequency) ?? 0) : 0
+      const total = typeof entry === 'object' && entry
+        ? (n61(entry.totalJds) ?? n61(entry.jdSampleSize) ?? n61(jdSampleSize) ?? 0)
+        : (n61(jdSampleSize) ?? 0)
       return skillBrief(skill, 'missing_from_resume', {
         jdEvidence: jdCount > 0 && total > 0
           ? { jdCount, jdSampleSize: total, label: `in ${jdCount} of ${total} JDs` }
@@ -1081,7 +1085,7 @@ export function buildRewriteBrief({
     yoeGuidance: verifiedYoe
       ? `Use exactly "${verifiedYoe}" if years of experience are mentioned. Never state a different number.`
       : 'Years of experience are NOT verified. Do not state any years-of-experience number that is not already in the original summary.',
-    jdSampleSize: Number(jdSampleSize || 0) || null,
+    jdSampleSize: (typeof jdSampleSize === 'number' && Number.isFinite(jdSampleSize) ? jdSampleSize : typeof jdSampleSize === 'string' && /^\d+(?:\.\d+)?$/.test(jdSampleSize.trim()) ? Number(jdSampleSize.trim()) : null) || null,
     roles,
     skillsToProve: prove,
     missingSkills: missing,

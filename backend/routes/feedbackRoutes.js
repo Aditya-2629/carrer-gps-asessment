@@ -10,6 +10,9 @@ import mongoose from 'mongoose'
 import FindingFeedback from '../models/FindingFeedback.js'
 import PromptExample from '../models/PromptExample.js'
 import { resolveDomainFromRole, normalizeRoleKey } from '../services/promptExampleService.js'
+import { userSessionGuard } from '../utils/userAuth.js'
+import { wrapRouter } from '../utils/asyncHandler.js' // Round17 async-crash class: har handler surakshit
+import { isPublicHttpsImageUrl } from '../utils/publicHttpsImageUrl.js' // Round30 widget https image private-host band
 
 function stripPii(text = '') {
   if (!text || typeof text !== 'string') return ''
@@ -21,8 +24,11 @@ function stripPii(text = '') {
 }
 
 const router = Router()
+wrapRouter(router) // Round17: async throw = honest 500, poora process crash nahi
 
-router.post('/', async (req, res) => {
+// Round8: pehle unauthenticated tha — koi bhi kisi userId se feedback +
+// PromptExample upvote poison kar sakta tha. Widget neeche public rehta hai.
+router.post('/', userSessionGuard, async (req, res) => {
   try {
     const {
       userId,
@@ -42,48 +48,70 @@ router.post('/', async (req, res) => {
     if (!agent || !findingId || !['up', 'down'].includes(rating)) {
       return res.status(400).json({ success: false, message: 'agent, findingId and rating (up|down) are required.' })
     }
-
+    // Round10 caps: 2MB comment/before/after DB + PromptExample bloat,
+    // stripPii regex CPU. Asal feedback chhota hota hai.
+    const cap = (v, n) => (typeof v === 'string' ? v.slice(0, n) : v)
+    const agentC = cap(String(agent), 60), findingC = cap(String(findingId), 120)
+    const commentC = cap(comment, 1000), beforeC = cap(beforeText, 2000), afterC = cap(afterText, 2000)
+    // Round14 vote poisoning (Round10 fix adhoora tha): vote uniqueness
+    // (user, agent, findingId) par thi — findingId arbitrary string hai,
+    // ek user f1/f2/f3... bhej ke ya up->down->up flip karke upVotes
+    // akele >=2 gate tak inflate kar sakta tha, fabricated bullet sabke
+    // prompt mein. Ab uniqueness (example, user) par hai: PromptExample
+    // upVoters/downVoters atomic $addToSet + $ne filter, ek user ka ek
+    // up aur ek down hi ginega, race mein bhi.
     await FindingFeedback.findOneAndUpdate(
-      { userId, agent, findingId },
-      { userId, agent, findingId, rating, comment: comment || null },
+      { userId, agent: agentC, findingId: findingC },
+      { userId, agent: agentC, findingId: findingC, rating, comment: commentC || null },
       { upsert: true, new: true, setDefaultsOnInsert: true }
     )
 
-    // Dynamic Few-Shot Upsert
-    if (rating === 'up' && afterText) {
-      const cleanRole = normalizeRoleKey(roleKey || req.body?.targetRole || 'general')
-      const domain = resolveDomainFromRole(roleKey || req.body?.targetRole || '')
-      const cleanSection = ['bullet_rewrite', 'linkedin_headline', 'linkedin_about'].includes(sectionType)
-        ? sectionType
-        : (agent === 'linkedin' ? 'linkedin_headline' : 'bullet_rewrite')
-
-      const cleanBefore = stripPii(beforeText || '')
-      const cleanAfter = stripPii(afterText)
-
-      await PromptExample.findOneAndUpdate(
-        { roleKey: cleanRole, sectionType: cleanSection, anonymizedAfter: cleanAfter },
-        {
-          $setOnInsert: {
-            roleKey: cleanRole,
-            domain,
-            sectionType: cleanSection,
-            anonymizedBefore: cleanBefore,
-            anonymizedAfter: cleanAfter,
-          },
-          $inc: { upVotes: 1 },
-          $set: { lastVotedAt: new Date() },
-        },
-        { upsert: true, new: true }
-      )
-    } else if (rating === 'down' && afterText) {
-      const cleanAfter = stripPii(afterText)
-      await PromptExample.findOneAndUpdate(
-        { anonymizedAfter: cleanAfter },
-        {
-          $inc: { downVotes: 1 },
-          $set: { lastVotedAt: new Date() },
+    // Dynamic Few-Shot Upsert — vote sirf tab count jab yeh user is
+    // example par pehle wohi rating na de chuka ho (atomic, race-safe).
+    // score bhi $inc se saath badhta hai (pre-save hook update par chalta
+    // nahi tha, sort stale score par hota tha).
+    if (afterC && typeof afterC === 'string') {
+      const cleanAfter = stripPii(afterC)
+      if (cleanAfter) {
+        const voterField = rating === 'up' ? 'upVoters' : 'downVoters'
+        const countField = rating === 'up' ? 'upVotes' : 'downVotes'
+        let exampleId = null
+        if (rating === 'up') {
+          const cleanRole = normalizeRoleKey(roleKey || req.body?.targetRole || 'general')
+          const domain = resolveDomainFromRole(roleKey || req.body?.targetRole || '')
+          const cleanSection = ['bullet_rewrite', 'linkedin_headline', 'linkedin_about'].includes(sectionType)
+            ? sectionType
+            : (agent === 'linkedin' ? 'linkedin_headline' : 'bullet_rewrite')
+          const ex = await PromptExample.findOneAndUpdate(
+            { roleKey: cleanRole, sectionType: cleanSection, anonymizedAfter: cleanAfter },
+            {
+              $setOnInsert: {
+                roleKey: cleanRole,
+                domain,
+                sectionType: cleanSection,
+                anonymizedBefore: stripPii(beforeC || ''),
+                anonymizedAfter: cleanAfter,
+                upVotes: 0, downVotes: 0, score: 0, upVoters: [], downVoters: [],
+              },
+            },
+            { upsert: true, new: true }
+          )
+          exampleId = ex?._id
+        } else {
+          const ex = await PromptExample.findOne({ anonymizedAfter: cleanAfter }).select('_id').lean()
+          exampleId = ex?._id
         }
-      )
+        if (exampleId) {
+          await PromptExample.findOneAndUpdate(
+            { _id: exampleId, [voterField]: { $ne: userId } },
+            {
+              $inc: { [countField]: 1, score: rating === 'up' ? 1 : -1 },
+              $addToSet: { [voterField]: userId },
+              $set: { lastVotedAt: new Date() },
+            }
+          )
+        }
+      }
     }
 
     return res.status(200).json({ success: true, message: 'Feedback recorded.' })
@@ -107,8 +135,23 @@ router.post('/widget', async (req, res) => {
   if (!message || typeof message !== 'string' || !message.trim() || message.length > 5000) {
     return res.status(400).json({ success: false, message: 'Feedback message is required.' })
   }
-  if (images !== undefined && (!Array.isArray(images) || images.length > 4 || images.some((i) => typeof i !== 'string' || i.length > 2_000_000))) {
+  // Round10: arbitrary string vault jaata tha — svg/html data-URL stored
+  // XSS class admin vault mein. Sirf raster data-URL ya https image.
+  // Round30: https image koi bhi host tha — https://169.254.x / LAN naam
+  // vault tak jaata tha (vault fetch kare to SSRF class). Sirf public https.
+  const okImage = (i) => typeof i === 'string' && i.length <= 2_000_000
+    && (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/.test(i) || isPublicHttpsImageUrl(i))
+  if (images !== undefined && (!Array.isArray(images) || images.length > 4 || images.some((i) => !okImage(i)))) {
     return res.status(400).json({ success: false, message: 'Images too large or too many.' })
+  }
+  // Round31: length cap regex se PEHLE — 2MB pageUrl/contactEmail par
+  // regex CPU unauth lane par chalta tha, slice baad mein hota tha.
+  if (pageUrl !== undefined && (typeof pageUrl !== 'string' || pageUrl.length > 2048 || !/^https?:\/\//.test(pageUrl))) {
+    return res.status(400).json({ success: false, message: 'Invalid page URL.' })
+  }
+  if (contactEmail !== undefined && contactEmail !== ''
+      && (typeof contactEmail !== 'string' || contactEmail.trim().length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail.trim()))) {
+    return res.status(400).json({ success: false, message: 'Invalid contact email.' })
   }
   const apiKey = process.env.FEEDBACK_API_KEY
   if (!apiKey) {
@@ -122,7 +165,7 @@ router.post('/widget', async (req, res) => {
       app: typeof app === 'string' ? app.slice(0, 100) : 'career-gps',
       type: ['bug', 'feature', 'feedback'].includes(type) ? type : 'feedback',
       message: message.trim(),
-      pageUrl: typeof pageUrl === 'string' ? pageUrl.slice(0, 500) : undefined,
+      pageUrl: typeof pageUrl === 'string' ? pageUrl.split(/[?#]/)[0].replace(/^(https?:\/\/)[^/@]+@/i, '$1').replace(/\/report\/[^/]+/g, '/report/:id').slice(0, 500) : undefined, // Round25 report-id + Round26 userinfo creds vault nahi
       ...(version ? { version: String(version).slice(0, 50) } : {}),
       ...(contactEmail ? { contactEmail: String(contactEmail).slice(0, 200) } : {}),
       ...(images?.length ? { images } : {}),
