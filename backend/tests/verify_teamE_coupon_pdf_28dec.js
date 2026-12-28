@@ -115,7 +115,7 @@ await check('upload: empty buffer stays scanned/empty warning', async () => {
 // Source-level wiring (phone UI / mobile / PDF freeze / questionnaire)
 await check('mobile: coupon button stacks above Feedback, safe-area aware', async () => {
   const dash = read('src/components/report/ReportDashboard.jsx')
-  assert(/bottom-\[calc\(4\.75rem\+env\(safe-area-inset-bottom\)\)\]/.test(dash), 'coupon not stacked')
+  assert(/bottom-\[calc\(3\.75rem\+env\(safe-area-inset-bottom\)\)\]/.test(dash), 'coupon not stacked')
   assert(!/fixed left-3 bottom-4/.test(dash), 'old overlapping position remains')
 })
 await check('phone UI: step label/progress clamped, no Step 12 of 11 / 109%', async () => {

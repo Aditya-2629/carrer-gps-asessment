@@ -12,6 +12,31 @@
  */
 const lanes = new Map() // `${lane}:${userId}` -> { hits: number[], running: number }
 const WINDOW_MS = 3600_000
+// Cross-lane generation hold: report-job lane and direct
+// generate/stream lane had separate guards, so one candidate could
+// run BOTH at once — double paid generation, double coupon-regen
+// count, last-writer-wins stale report. One hold per user across
+// every generation lane; direct lane checks it in acquirePaidLane,
+// report-job lane checks isGenerationRunning before creating a job.
+const generationHolds = new Map() // userId -> holderId
+export function holdGeneration(userId, holderId) {
+  const key = typeof userId === 'string' && userId ? userId : null
+  if (!key) return false
+  const existing = generationHolds.get(key)
+  if (existing && existing !== holderId) return false
+  generationHolds.set(key, holderId)
+  return true
+}
+export function releaseGeneration(userId, holderId) {
+  const key = typeof userId === 'string' && userId ? userId : null
+  if (key && generationHolds.get(key) === holderId) generationHolds.delete(key)
+}
+export function isGenerationRunning(userId) {
+  const key = typeof userId === 'string' && userId ? userId : 'unknown'
+  if (generationHolds.has(key)) return true
+  const entry = lanes.get(`generation:${key}`)
+  return Boolean(entry && entry.running > 0)
+}
 
 // Round71: array lane/userId String() se asal user ka concurrent slot
 // kabza kar leta tha (candidate error/DoS) — sirf asal string identity.
@@ -44,6 +69,9 @@ export function acquirePaidLane(lane, userId, { maxPerHour = 5, maxConcurrent = 
   // ginna hi band, concurrent cap waisa hi.
   const trackHits = maxPerHour < 10000
   if (trackHits) entry.hits = entry.hits.filter((t) => now - t < WINDOW_MS)
+  if (lane === 'generation' && generationHolds.has(s71(userId))) {
+    return { allowed: false, reason: 'concurrent', retryAfterSeconds: 30, release: () => {} }
+  }
   if (entry.running >= maxConcurrent) {
     return { allowed: false, reason: 'concurrent', retryAfterSeconds: 30, release: () => {} }
   }
@@ -75,5 +103,5 @@ export function paidLane429(res, guard, message) {
     .json({ success: false, code: 'RATE_LIMITED', retryAfterSeconds, message: typeof message === 'string' ? message : 'Please wait and try again.' })
 }
 
-export function _resetPaidLanesForTest() { lanes.clear() }
+export function _resetPaidLanesForTest() { lanes.clear(); generationHolds.clear() }
 export function _paidLaneSizeForTest() { return lanes.size }

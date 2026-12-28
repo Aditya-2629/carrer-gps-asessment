@@ -16,8 +16,25 @@ const LOCKED_REASON = 'Locked — Book Free 1:1 Call to Unlock'
 // MissingSkills / keyword-gap / skillsToLearn will all be caught by one single rule.
 // Round-29 digit-suffix structural: guidanceText2/pitchText2
 // match in every family after stripping the trailing digit
-const normK = (k) => String(k).toLowerCase().replace(/[^a-z0-9]/g, '')
-  .replace(/\d+$/, '')
+// Perf (28 Dec verify6 timeout): pure string folds/classifiers run per
+// node per pass over mirrored report copies — bounded memo, clear-all
+// when full. Values are pure functions of the input string only.
+const memoBounded = (fn, max = 20000) => {
+  const cache = new Map()
+  return (x) => {
+    const key = String(x)
+    if (key.length > 8000) return fn(x)
+    let v = cache.get(key)
+    if (v === undefined) {
+      v = fn(x)
+      if (cache.size >= max) cache.clear()
+      cache.set(key, v)
+    }
+    return v
+  }
+}
+const normK = memoBounded((k) => String(k).toLowerCase().replace(/[^a-z0-9]/g, '')
+  .replace(/\d+$/, ''))
 const isMissingKey = (k) => {
   const n = normK(k)
   // Round-12 section-exception bypass closed: only real missingSections
@@ -1131,7 +1148,8 @@ function redactClusterList(clusters, ctx = null) {
   if (!Array.isArray(clusters)) return clusters
   const tailNames = ctx ? [...ctx.universe].filter((n) => n && !ctx.visible.has(n)) : []
   const flatOf = (v) => JSON.stringify(v ?? '').toLowerCase().replace(/[^a-z0-9+#.]/g, '')
-  const hasTail = (v) => tailNames.some((n) => flatOf(v).includes(n))
+  // Perf: flatOf stringifies the whole subtree — once, not per tail name.
+  const hasTail = (v) => { const flat = flatOf(v); return tailNames.some((n) => flat.includes(n)) }
   return clusters.map((cluster) => {
     if (!cluster || typeof cluster !== 'object') {
       // Round-12 string cluster: only visible missing name itself will show,
@@ -1291,13 +1309,14 @@ function redactSummaryOptimization(val) {
     if (!node || typeof node !== 'object') return node
     const out = {}
     for (const [k, v] of Object.entries(node)) {
-      if (/^(rewrittenSummary|executiveSummaryRewrite|rewritten|rewrite|after|summary|executiveSummary|summaryText|fullText|text|content|bio|about|hook)$/i.test(k)) continue
+      if (/^(shippedSummary|rewrittenSummary|executiveSummaryRewrite|rewritten|rewrite|after|summary|executiveSummary|summaryText|fullText|text|content|bio|about|hook)$/i.test(k)) continue
       out[k] = stripNested(v)
     }
     return out
   }
   return {
     ...stripNested(val),
+    shippedSummary: undefined,
     rewrittenSummary: undefined,
     executiveSummaryRewrite: undefined,
     rewritten: undefined,
@@ -2907,12 +2926,12 @@ const decodeTailEncodings = (x) => {
   }
   return v
 }
-const foldFullwidth = (x) => decodeTailEncodings(x)
+const foldFullwidth = memoBounded((x) => decodeTailEncodings(x)
   .normalize('NFKC')
   .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .replace(/[\u200B-\u200D\uFEFF]/g, '')
   .replace(/[аеорсхуіјѕһкмнтвАВЕКМНОРСТХІЈЅαβεικνορτυχΑΒΕΗΙΚΜΝΟΡΤΧΖ]/g,
-    (ch) => HOMOGLYPH[ch] || ch)
+    (ch) => HOMOGLYPH[ch] || ch))
 // Leet fold only letters between: M1ss9 -> miss9 (score/number safe)
 const leetFold = (x) => String(x)
   // Round-19 M!ss leet: ! letters between i is
@@ -2920,7 +2939,7 @@ const leetFold = (x) => String(x)
   .replace(/(?<=[a-z])1(?=[a-z])/gi, 'i').replace(/(?<=[a-z])0(?=[a-z])/gi, 'o')
   .replace(/(?<=[a-z])3(?=[a-z])/gi, 'e').replace(/(?<=[a-z])4(?=[a-z])/gi, 'a')
   .replace(/(?<=[a-z])5(?=[a-z])/gi, 's').replace(/(?<=[a-z])7(?=[a-z])/gi, 't')
-const flatName = (x) => leetFold(foldFullwidth(x)).toLowerCase().replace(/[^a-z0-9+#]/g, '').replace(/0+(?=\d)/g, '')
+const flatName = memoBounded((x) => leetFold(foldFullwidth(x)).toLowerCase().replace(/[^a-z0-9+#]/g, '').replace(/0+(?=\d)/g, ''))
 function createTailScrubber(missingCtx) {
   const tailNorms = [...missingCtx.universe]
     .filter((n) => n && !missingCtx.visible.has(n))
@@ -2987,6 +3006,26 @@ function createTailScrubber(missingCtx) {
     return new RegExp(
       `(?<![A-Za-z0-9+#])${chunks.map(chunkRe).join('[\\s\\-_/]*')}(?![A-Za-z0-9+#])`, 'gi')
   }
+  // Perf: compiled span regexes + flat probe forms are fixed for this
+  // scrubber — build once, not per string (69k strings x ~100 forms).
+  const nameReCache = new Map()
+  const nameReCached = (raw) => {
+    let re = nameReCache.get(raw)
+    if (re === undefined) { re = nameRe(raw); nameReCache.set(raw, re) }
+    if (re) re.lastIndex = 0
+    return re
+  }
+  const probeFormsPre = tailForms.map(flatName).filter((f) => f.length >= 3)
+  const probeForms4Pre = probeFormsPre.filter((f) => f.length >= 4)
+  const revVariantsPre = probeFormsPre.map((f) => {
+    const revFlat = (x) => x.split('').reverse().join('')
+    const alpha = f.replace(/[0-9+#]/g, ''); const rest = f.replace(/[a-z]/g, '')
+    return [revFlat(f), revFlat(alpha) + rest, rest + revFlat(alpha), rest + alpha]
+      .filter((v) => v.length >= 3)
+  })
+  const shortTailCompoundRes = tailForms.map(flatName).filter((f) => f.length < 3)
+    .map((f) => new RegExp(
+      `\\b${escRe14(f)}[- ]?(?:profiles?|developers?|engineers?|skills?|experts?|jobs?|career|tools?|stack|platform|specialists?|analysts?|consultants?|architects?|gurus?|ninjas?|wizards?|wizardry|users?|workflows?|solutions?|services?|powered|based|driven|first|native|ready|enabled|devs?|learning|learn|coding|programming)\\b`, 'gi'))
   const scrubString = (input) => {
     const str = foldFullwidth(input)
     if (!tailForms.length) return str
@@ -2995,13 +3034,13 @@ function createTailScrubber(missingCtx) {
     // visible span will not be cut; a visible inside a tail span will not stay either.
     const spans = []
     for (const raw of visibleRaw) {
-      const re = nameRe(raw); if (!re) continue
+      const re = nameReCached(raw); if (!re) continue
       for (const m of str.matchAll(re)) {
         spans.push({ start: m.index, end: m.index + m[0].length, tail: false })
       }
     }
     for (const form of tailForms) {
-      const re = nameRe(form); if (!re) continue
+      const re = nameReCached(form); if (!re) continue
       for (const m of str.matchAll(re)) {
         spans.push({ start: m.index, end: m.index + m[0].length, tail: true })
       }
@@ -3023,11 +3062,8 @@ function createTailScrubber(missingCtx) {
     out += str.slice(pos)
     // Round-16 short-tail compound: aiprofile / godeveloper like
     // stuck done short tail (AI/Go) is a claim — full token lock.
-    for (const form of tailForms) {
-      const f = flatName(form)
-      if (f.length >= 3) continue
-      const compound = new RegExp(
-        `\\b${escRe14(f)}[- ]?(?:profiles?|developers?|engineers?|skills?|experts?|jobs?|career|tools?|stack|platform|specialists?|analysts?|consultants?|architects?|gurus?|ninjas?|wizards?|wizardry|users?|workflows?|solutions?|services?|powered|based|driven|first|native|ready|enabled|devs?|learning|learn|coding|programming)\\b`, 'gi')
+    for (const compound of shortTailCompoundRes) {
+      compound.lastIndex = 0
       out = out.replace(compound, '[Locked]')
     }
     // ai-powered residue: span 'AI' lock did, '-powered' alone
@@ -3039,23 +3075,17 @@ function createTailScrubber(missingCtx) {
     // the span regex has already caught its standalone/encoded form.
     let probe = out
     for (const raw of visibleRaw) {
-      const re = nameRe(raw)
+      const re = nameReCached(raw)
       if (re) probe = probe.replace(re, ' ')
     }
     const probeFlat = flatName(probe)
-    const probeForms = tailForms.map(flatName).filter((f) => f.length >= 3)
+    const probeForms = probeFormsPre
     if (probeForms.some((f) => probeFlat.includes(f))) return LOCKED_REASON
     // Round-18 encoded tail form: reversed (9Miss/ssiM9), ROT13
     // (Zvff9), base64 token (TWlzczk=), charcode list
     // (77,105,115,115,57) — by decoding tail if found, then full string lock.
-    const revFlat = (x) => x.split('').reverse().join('')
-    const revVariants = (f) => {
-      const alpha = f.replace(/[0-9+#]/g, ''); const rest = f.replace(/[a-z]/g, '')
-      return [revFlat(f), revFlat(alpha) + rest, rest + revFlat(alpha),
-        rest + alpha]
-    }
-    if (probeForms.some((f) =>
-        revVariants(f).some((v) => v.length >= 3 && probeFlat.includes(v)))) {
+    if (revVariantsPre.some((variants) =>
+        variants.some((v) => probeFlat.includes(v)))) {
       return LOCKED_REASON
     }
     const rot13 = probeFlat.replace(/[a-z]/g, (ch) =>
@@ -3065,12 +3095,12 @@ function createTailScrubber(missingCtx) {
     for (let shift = 1; shift < 26; shift++) {
       const shifted = probeFlat.replace(/[a-z]/g, (ch) =>
         String.fromCharCode(((ch.charCodeAt(0) - 97 + shift) % 26) + 97))
-      if (probeForms.some((f) => f.length >= 4 && shifted.includes(f))) return LOCKED_REASON
+      if (probeForms4Pre.some((f) => shifted.includes(f))) return LOCKED_REASON
     }
     // Round-21 Atbash: Nrhh9 (a<->z) on decoding tail if found, then lock
     const atbash = probeFlat.replace(/[a-z]/g, (ch) =>
       String.fromCharCode(219 - ch.charCodeAt(0)))
-    if (probeForms.some((f) => f.length >= 4 && atbash.includes(f))) return LOCKED_REASON
+    if (probeForms4Pre.some((f) => atbash.includes(f))) return LOCKED_REASON
     // Round-21 base32 tail: JVUXG4ZZ = Miss9 decode-check
     const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
     for (const tok of String(str).match(/\b[A-Z2-7]{8,}={0,6}\b/g) || []) {
@@ -3235,12 +3265,17 @@ function createTailScrubber(missingCtx) {
   // {a:'Miss',b:'9'} — joining consecutive leaves forms a
   // tail/visible; long exact match first. Path marks go to the
   // structural walk (relative path, \x1f separator).
+  const splitTargetsPre = [
+    ...visibleRaw.map((r) => ({ flat: flatName(r), tail: false })),
+    ...tailForms.map((r) => ({ flat: flatName(r), tail: true })),
+  ].filter((t) => t.flat.length >= 2)
+    .sort((x, y) => y.flat.length - x.flat.length || Number(x.tail) - Number(y.tail))
   const splitLeafMarks = (node, basePath = '') => {
     const leaves = []
     const collect = (n, path) => {
       if (typeof n === 'string' || typeof n === 'number') {
         const flat = flatName(n)
-        if (flat) leaves.push({ path, flat })
+        if (flat) leaves.push({ path, flat, revFlat: flat.split('').reverse().join('') })
         return
       }
       if (Array.isArray(n)) { n.forEach((v, i) => collect(v, `${path}\x1f${i}`)); return }
@@ -3249,11 +3284,7 @@ function createTailScrubber(missingCtx) {
       }
     }
     collect(node, basePath)
-    const targets = [
-      ...visibleRaw.map((r) => ({ flat: flatName(r), tail: false })),
-      ...tailForms.map((r) => ({ flat: flatName(r), tail: true })),
-    ].filter((t) => t.flat.length >= 2)
-      .sort((x, y) => y.flat.length - x.flat.length || Number(x.tail) - Number(y.tail))
+    const targets = splitTargetsPre
     const marks = new Map()
     // Round-17 reversed split: ['9','Miss'] reverse order and
     // ['9','ssiM'] reverse letter — both tail form are.
@@ -3263,10 +3294,16 @@ function createTailScrubber(missingCtx) {
       for (const variant of variants) {
         for (let i = 0; i < leaves.length; i++) {
           if (marks.has(leaves[i].path)) continue
+          // Perf guard (28 Dec verify6 60s timeout): joined only grows
+          // by appending, so if leaf i alone is a prefix of neither
+          // variant nor (reversed) target, the inner loop breaks at
+          // j=i without marking — skip it outright. Same marks.
+          if (!variant.startsWith(leaves[i].flat) &&
+              !target.flat.startsWith(leaves[i].revFlat)) continue
           let joined = ''; let joinedRevLeaves = ''
           for (let j = i; j < leaves.length && !marks.has(leaves[j].path); j++) {
             joined += leaves[j].flat
-            joinedRevLeaves += rev(leaves[j].flat)
+            joinedRevLeaves += leaves[j].revFlat
             if ((joined === variant || joinedRevLeaves === target.flat || joinedRevLeaves === variant) && j > i) {
               for (let k = i; k <= j; k++) marks.set(leaves[k].path, target.tail)
               break
@@ -3281,6 +3318,13 @@ function createTailScrubber(missingCtx) {
     for (const target of targets.filter((t) => t.tail)) {
       for (let i = 0; i < leaves.length; i++) {
         if (marks.has(leaves[i].path)) continue
+        // Perf guard (28 Dec verify6 60s timeout, root cause): a mark
+        // needs leaf i + later leaves to EQUAL target.flat, so leaf i
+        // must be a proper prefix of it. Without this, every i scanned
+        // every gap — O(tailTargets x leaves^2) on a full report
+        // (~17k leaves at root, called again per array). Same marks.
+        if (leaves[i].flat.length >= target.flat.length ||
+            !target.flat.startsWith(leaves[i].flat)) continue
         for (let gap = i + 1; gap < leaves.length; gap++) {
           let joined = leaves[i].flat
           for (let j = gap + 1; j < leaves.length; j++) {
@@ -4405,6 +4449,9 @@ export function redactReportForTeaser(reportData, { teaserModeEnabled = true, re
     const clean = (v, key = '') => {
       if (typeof v === 'number' && Number.isFinite(v)) return v
       if (key === 'applicationsIsEstimate' && typeof v === 'boolean') return v
+      // Verify11 density source label (enum, no text leak): teaser
+      // canonical must stay byte-identical to unlocked.
+      if (key === 'densitySource' && v === 'shipped_bullets') return v
       if (v && typeof v === 'object' && !Array.isArray(v)) {
         const o = {}
         for (const [k, x] of Object.entries(v)) { const c = clean(x, k); if (c !== undefined) o[k] = c }
@@ -4524,7 +4571,8 @@ export function redactReportForTeaser(reportData, { teaserModeEnabled = true, re
   }
   const tailNames = [...missingCtx.universe].filter((n) => n && !missingCtx.visible.has(n))
   const flatOf = (v) => JSON.stringify(v ?? '').toLowerCase().replace(/[^a-z0-9+#.]/g, '')
-  const hasTail = (v) => tailNames.some((n) => flatOf(v).includes(n))
+  // Perf: flatOf stringifies the whole subtree — once, not per tail name.
+  const hasTail = (v) => { const flat = flatOf(v); return tailNames.some((n) => flat.includes(n)) }
   // Discrepancies/findings/issues: type variants skills_gap/
   // keyword_mismatch/ats_gap also skill-gap are; tail name item
   // lock, remaining guidance strip with visible.

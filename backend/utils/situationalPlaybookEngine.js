@@ -8,6 +8,7 @@
  * with 3 distinct, tailored bullet points per card across Top 3 Actions, 7-Day Sprint, and Roadmap.
  */
 
+import { computeBulletDensity, computeDensityFromTexts } from '../agents/resume/bulletEngine/metricNumber.js'
 // Round59: Number(['10'])/String(['Acme']) se senior situation/company/role fake tha.
 const s59=(v)=>typeof v==='string'?v:''
 const n59=(v)=>typeof v==='number'&&Number.isFinite(v)?v:(typeof v==='string'&&/^-?\d+(\.\d+)?$/.test(v.trim())?Number(v.trim()):0)
@@ -83,10 +84,10 @@ const PLAYBOOK_SITUATIONS = [
     "area": "Q2: Target Role",
     "trigger": "Senior 6-8+ Yrs candidate getting junior/mid screens",
     "phase": "Phase 2",
-    "diagnosis": "Recruiters keep pitching you $95k-$110k mid-level roles below your experience.",
-    "rootCause": "Your bullets describe individual task execution ('wrote scripts', 'fixed bugs') instead of architecture, scale, cost, or mentoring.",
-    "actionableFix": "Lead top 3 bullets of your latest role with system scale, cross-team ownership, SLA targets, and dollar/latency impact.",
-    "exampleScript": "Rewrite: 'Architected multi-region Kafka + Kubernetes event pipeline handling 18M events/day at 99.98% SLA, cutting AWS compute by $14k/mo.'",
+    "diagnosis": "Senior experience can read junior when bullets list tasks instead of scope and ownership.",
+    "rootCause": "Bullets that describe individual tasks hide the scale, ownership, and results a senior hire is judged on.",
+    "actionableFix": "Lead the top bullets of your latest role with scope, ownership, and a real result number from your own work.",
+    "exampleScript": "Rewrite one bullet as: scope you owned, action you took, and the real result number from your work.",
     "exitKpi": "Target comp alignment >= 80% of screens"
   },
   {
@@ -680,19 +681,25 @@ function resolveDomainStack(targetRole = '', verifiedSkills = [], missingSkills 
   const roleLower = s59(targetRole).toLowerCase();
   const allSkillsStr = [...(Array.isArray(verifiedSkills)?verifiedSkills:[]), ...(Array.isArray(missingSkills)?missingSkills:[])].filter((s)=>typeof s==='string').join(' ').toLowerCase();
 
-  if (/data|analyst|analytics|bi\b|business intelligence|tableau|power bi|sql/i.test(roleLower)) {
+  const verifiedTools = (Array.isArray(verifiedSkills) ? verifiedSkills : [])
+    .filter((x) => typeof x === 'string' && x.trim()).slice(0, 5);
+  // Lane C grounding: domain from the role words themselves, in
+  // specificity order. "Supply Chain Analyst" is not Data
+  // Analytics (Snowflake/BigQuery leak), "Data Scientist" is not
+  // generic data, and an unknown role is not Software Engineering.
+  if (/\bsupply\s+chain\b|\berp\b|\bsap\b|\boracle\s+scm\b|\blogistics\b|\bprocurement\b|\binventory\b|\boperations\b/.test(roleLower)) {
     return {
-      key: 'DATA_ANALYTICS',
-      label: 'Data Analytics & Business Intelligence',
-      coreTools: 'SQL, Snowflake, Power BI, Tableau, dbt, Python',
-      primaryTools: ['SQL', 'Snowflake', 'Power BI', 'Tableau', 'dbt'],
-      secondaryTools: 'Excel pivot modeling, Git version control, BigQuery, Star Schema design',
-      projectExample: 'enterprise dimensional data model and executive KPI dashboard with automated reconciliation',
-      metricExample: 'query runtime reduced by 45% and automated reconciliation across 850k+ daily records',
-      interviewFocus: 'live SQL window functions, dimensional schema design, and analytical storytelling with stakeholders',
-      dmFocus: 'sharing an interactive dashboard walkthrough and automated data reconciliation pipeline repo'
+      key: 'SUPPLY_CHAIN_OPS',
+      label: 'Supply Chain & Operations',
+      coreTools: verifiedTools.join(', ') || 'your proven operations tools',
+      primaryTools: verifiedTools.length ? verifiedTools : ['your proven tools', 'your domain systems'],
+      secondaryTools: 'the tools your target job posts name',
+      projectExample: 'a process improvement from your own operations work, with the before and after numbers',
+      metricExample: 'a real before-and-after number from your own work (time, cost, accuracy, or volume)',
+      interviewFocus: 'walking through one operations problem end to end: situation, your part, result',
+      dmFocus: 'sharing one concrete operations result from your recent work'
     };
-  } else if (/ai\b|ml\b|machine learning|deep learning|nlp|computer vision|data scientist|data science|llm|rag/i.test(roleLower)) {
+  } else if (/\bai\b|\bml\b|machine learning|deep learning|\bnlp\b|computer vision|data scientist|data science|\bllm\b|\brag\b/i.test(roleLower)) {
     return {
       key: 'AI_ML',
       label: 'AI & Machine Learning Engineering',
@@ -703,6 +710,18 @@ function resolveDomainStack(targetRole = '', verifiedSkills = [], missingSkills 
       metricExample: 'inference latency reduced by 38% and retrieval precision@k lifted from 68% to 91% on benchmarks',
       interviewFocus: 'retrieval architecture trade-offs, model latency vs accuracy calibration, and live problem solving',
       dmFocus: 'sharing production RAG pipeline architecture benchmarks and model latency optimization repos'
+    };
+  } else if (/\bdata\b|\banalyst\b|\banalytics\b|\bbi\b|business intelligence|tableau|power bi|\bsql\b/i.test(roleLower)) {
+    return {
+      key: 'DATA_ANALYTICS',
+      label: 'Data Analytics & Business Intelligence',
+      coreTools: 'SQL, Snowflake, Power BI, Tableau, dbt, Python',
+      primaryTools: ['SQL', 'Snowflake', 'Power BI', 'Tableau', 'dbt'],
+      secondaryTools: 'Excel pivot modeling, Git version control, BigQuery, Star Schema design',
+      projectExample: 'enterprise dimensional data model and executive KPI dashboard with automated reconciliation',
+      metricExample: 'query runtime reduced by 45% and automated reconciliation across 850k+ daily records',
+      interviewFocus: 'live SQL window functions, dimensional schema design, and analytical storytelling with stakeholders',
+      dmFocus: 'sharing an interactive dashboard walkthrough and automated data reconciliation pipeline repo'
     };
   } else if (/product|pm\b|program manager|scrum/i.test(roleLower)) {
     return {
@@ -728,8 +747,7 @@ function resolveDomainStack(targetRole = '', verifiedSkills = [], missingSkills 
       interviewFocus: 'distributed failure modes, disaster recovery scenarios, cluster autoscaling, and container security',
       dmFocus: 'sharing Terraform infrastructure-as-code modules and automated Kubernetes zero-downtime deployment repos'
     };
-  } else {
-    // Software Engineering default
+  } else if (/\bsoftware\b|\bdeveloper\b|\bengineer\b|\bfrontend\b|\bbackend\b|\bfull\s*stack\b/.test(roleLower)) {
     return {
       key: 'SOFTWARE_ENG',
       label: 'Software Engineering & Distributed Systems',
@@ -740,6 +758,19 @@ function resolveDomainStack(targetRole = '', verifiedSkills = [], missingSkills 
       metricExample: 'API response latency reduced by 52% and system throughput scaled to 8,500 requests per second under peak load',
       interviewFocus: 'system design trade-offs, data consistency vs availability, concurrency, and live coding execution',
       dmFocus: 'sharing production microservices architecture repos and API latency optimization benchmarks'
+    };
+  } else {
+    // Unknown domain: tools come from the candidate, never invented.
+    return {
+      key: 'GENERAL',
+      label: 'Your Target Role',
+      coreTools: verifiedTools.join(', ') || 'your proven skills',
+      primaryTools: verifiedTools.length ? verifiedTools : ['your proven skills', 'your domain tools'],
+      secondaryTools: 'the skills your target job posts name',
+      projectExample: 'one strong result from your recent work, told in plain words',
+      metricExample: 'a real number from your own work (scope, time, cost, or result)',
+      interviewFocus: 'telling your strongest work story clearly: problem, your part, result',
+      dmFocus: 'sharing one concrete result from your recent work'
     };
   }
 }
@@ -775,8 +806,8 @@ function resolveCandidateAnchors(ctx = {}) {
     latestCompany,
     topProject,
     easyApplyPct: n59(fun.easyApplyPct ?? ans.easyApplyPct ?? 0),
-    outreach: ans.outreach ?? ans.outreachWeekly ?? '0',
-    referralsMonth: ans.referralsMonth ?? '0',
+    outreach: ans.outreach ?? ans.outreachWeekly ?? null,
+    referralsMonth: ans.referralsMonth ?? null,
     targetedMatch: Array.isArray(ans.targetedMatchPct) ? ans.targetedMatchPct[0] : (ans.targetedMatchPct || ''),
     challenge: ans.frustration || ans.biggestChallenge || '',
   };
@@ -789,18 +820,24 @@ function resolveCandidateAnchors(ctx = {}) {
 function interpolateCandidateTokens(text, ctx = {}) {
   if (!text || typeof text !== 'string') return '';
   const role = s59(ctx.targetRole) || 'Software Engineer';
-  const yoe = (typeof ctx.experienceYears==='number'||typeof ctx.experienceYears==='string') && ctx.experienceYears!=='' ? `${ctx.experienceYears} YOE` : '3-5 YOE';
+  // Lane C grounding: unknown stays unknown. Invented defaults
+  // (Docker/AWS missing, Python/React verified, 12 calls, 1800
+  // apps, 3-5 YOE) leaked into plans for candidates who never
+  // said any of it.
+  const yoe = (typeof ctx.experienceYears==='number' && ctx.experienceYears > 0)
+    || (typeof ctx.experienceYears==='string' && ctx.experienceYears!=='' && ctx.experienceYears!=='0')
+    ? `${ctx.experienceYears} YOE` : 'your experience level';
   const missing = (ctx.missingSkills && ctx.missingSkills.length > 0)
     ? ctx.missingSkills.slice(0, 5).join(', ')
-    : 'Docker, AWS, CI/CD, Kubernetes, TypeScript';
+    : 'the skills your target job posts ask for';
   const unverified = (ctx.skillsOnlyUnverified && ctx.skillsOnlyUnverified.length > 0)
     ? ctx.skillsOnlyUnverified.slice(0, 5).join(', ')
-    : 'Redis, Kafka, GraphQL';
+    : 'skills listed without work proof';
   const verified = (ctx.verifiedSkills && ctx.verifiedSkills.length > 0)
     ? ctx.verifiedSkills.slice(0, 5).join(', ')
-    : 'Python, React, Node.js';
-  const calls = n59(ctx.funnelDiagnosis?.calls90d) || 12;
-  const totalApps = n59(ctx.funnelDiagnosis?.totalApps90d) || 1800;
+    : 'your proven skills';
+  const calls = n59(ctx.funnelDiagnosis?.calls90d) || 'your recent';
+  const totalApps = n59(ctx.funnelDiagnosis?.totalApps90d) || 'your recent';
   const anchors = resolveCandidateAnchors(ctx);
 
   return text
@@ -813,8 +850,8 @@ function interpolateCandidateTokens(text, ctx = {}) {
     .replace(/\[Calls 90d\]/gi, String(calls))
     .replace(/\[Apps 90d\]/gi, String(totalApps))
     .replace(/\[EasyApplyPct\]/gi, `${anchors.easyApplyPct}%`)
-    .replace(/\[Outreach\]/gi, String(anchors.outreach))
-    .replace(/\[Referrals\]/gi, String(anchors.referralsMonth));
+    .replace(/\[Outreach\]/gi, anchors.outreach === null ? 'your outreach' : String(anchors.outreach))
+    .replace(/\[Referrals\]/gi, anchors.referralsMonth === null ? 'your referrals' : String(anchors.referralsMonth));
 }
 
 /**
@@ -869,6 +906,10 @@ function matchCandidateSituations({
   };
 
   const extHelp = joinField(ans.externalHelp || ans.external_help || ans.recruiter_type);
+  const outreachAnswered = [ans.outreach, ans.outreachWeekly, ans.outreachCount, ans.dmsPerWeek]
+    .some((v) => v !== undefined && v !== null && v !== '');
+  const referralsAnswered = [ans.referralsMonth, ans.referrals, ans.referralsPerMonth]
+    .some((v) => v !== undefined && v !== null && v !== '');
   const outreachWk = parseCountOrRange(ans.outreach ?? ans.outreachWeekly ?? ans.outreachCount ?? ans.dmsPerWeek ?? 0);
   const referralsMo = parseCountOrRange(ans.referralsMonth ?? ans.referrals ?? ans.referralsPerMonth ?? 0);
   const targetedMatchText = joinField(ans.targetedMatchPct || ans.matchPreference || '');
@@ -980,8 +1021,11 @@ function matchCandidateSituations({
   // -------------------------------------------------------------
   // Q7: Outreach (SIT-16, SIT-17)
   // -------------------------------------------------------------
-  if (outreachWk < 6 || referralsMo <= 1 || ans.outreachVolume === 'low' || ans.outreachActive === false) {
-    addMatch('SIT-16', `Low direct outreach (${outreachWk}/wk) and referral volume (${referralsMo}/mo).`);
+  // Lane C: unanswered outreach/referrals are unknown, not zero.
+  // The old default made SIT-16 fire for nearly every candidate.
+  if ((outreachAnswered && outreachWk < 6) || (referralsAnswered && referralsMo <= 1)
+    || ans.outreachVolume === 'low' || ans.outreachActive === false) {
+    addMatch('SIT-16', `Low direct outreach (${outreachAnswered ? `${outreachWk}/wk` : 'not stated'}) and referral volume (${referralsAnswered ? `${referralsMo}/mo` : 'not stated'}).`);
   }
 
   if (outreachType.includes('generic') || ans.outreachTemplated === true) {
@@ -992,9 +1036,10 @@ function matchCandidateSituations({
   // Q8-Q9: 90-Day Funnel Phase Diagnosis (SIT-18 to SIT-21 + Phase 4/5)
   // -------------------------------------------------------------
   const phase = fun.phase || '';
+  const hasFunnelData = totalApps > 0 || calls > 0 || tech > 0 || finalRounds > 0 || offers > 0;
   const joiningStatus = (s59(ans.funnel90d?.joiningStatus) || s59(ans.joiningStatus)).toLowerCase();
   const screensAndAssessments = calls + n59(fun.assessments90d ?? ans.assessments ?? ans.funnel90d?.assessments ?? 0) + n59(fun.aiInterviews90d ?? ans.aiInterviews ?? ans.funnel90d?.aiInterviews ?? 0);
-  if (phase === 'Phase 4' || finalRounds >= 5) {
+  if ((phase === 'Phase 4' && hasFunnelData) || finalRounds >= 5) {
     addMatch('SIT-21', `Phase 4 Focus: ${finalRounds} final loops reached with ${offers} offers. Executive presence, behavioral depth, or salary negotiation friction.`);
     addMatch('SIT-31', 'Phase 4 Behavioral & Human Connection: Prepare structured stories, 5 Closing Questions, and 24-hour thank-you follow-ups.');
     if (interviewIssue.includes('salary') || interviewIssue.includes('comp') || interviewIssue.includes('visa') || interviewIssue.includes('negotiate') || interviewIssue.includes('behavior')) {
@@ -1006,11 +1051,12 @@ function matchCandidateSituations({
     if (ans.hasCareerGap === true || ans.careerGapMonths >= 6 || resumeJson?.hasCareerGap === true || interviewIssue.includes('gap') || interviewIssue.includes('switch')) {
       addMatch('SIT-34', 'Phase 4 Career Gap / Job-Hopping: Frame transitions around growth and 2-3 year direction without criticizing past employers.');
     }
-  } else if (phase === 'Phase 3' || tech > 16 || (tech >= 16 && finalRounds >= 4)) {
+  } else if ((phase === 'Phase 3' && hasFunnelData) || tech > 16 || (tech >= 16 && finalRounds >= 4)) {
     addMatch('SIT-20', `Phase 3 Focus: ${tech} technical rounds converted to ${finalRounds} final rounds. Live coding or architecture explanation gap.`);
-  } else if (phase === 'Phase 2' || screensAndAssessments >= 36 || tech >= 13) {
+  } else if ((phase === 'Phase 2' && hasFunnelData) || screensAndAssessments >= 36 || tech >= 13) {
     addMatch('SIT-19', `Phase 2 Focus: ${calls} screening calls and ${screensAndAssessments - calls} assessments converted to ${tech} technical rounds. Screening story or pitch gap.`);
-  } else if (phase === 'Phase 1' || (screensAndAssessments <= 35 && tech <= 12)) {
+  } else if (hasFunnelData && screensAndAssessments <= 35 && tech <= 12) {
+    // Lane C: no funnel answers = no Phase 1 diagnosis invented.
     addMatch('SIT-18', `Phase 1 Focus: ${totalApps} applications generated ${calls} calls and ${screensAndAssessments - calls} assessments. ATS parse or keyword deficit.`);
   }
 
@@ -1058,11 +1104,8 @@ function matchCandidateSituations({
     addMatch('SIT-30', 'Applying to job postings older than 7 days where recruiter queues already exceed 200 applicants.');
   }
 
-  // Fallback guarantee: if fewer than 2 matched, attach relevant defaults
-  if (matched.length === 0) {
-    addMatch('SIT-06');
-    addMatch('SIT-18');
-  }
+  // Lane C: zero matched situations is an honest result; the old
+  // fallback invented unproven-skills + Phase 1 diagnoses.
 
   return matched;
 }
@@ -1811,9 +1854,9 @@ function buildDynamicPlaybookPlan({
     // Pick a concrete example script if available for this day/phase
     let exampleScript = '';
     if (validPhaseKey === 'Phase 1' && idx === 5) {
-      exampleScript = `Hi [First Name], noticed you lead engineering for [Team] at [Company]. I am a ${targetRole} specializing in ${domain.primaryTools[0]}. Applied directly to Req #[ID]—would love to share how my experience with ${domain.primaryTools[1]} aligns.`;
+      exampleScript = `Hi [First Name], I am a ${targetRole} with proven work in ${domain.primaryTools[0]}. I applied for the ${targetRole} opening at [Company] and would value a short conversation on how my experience fits the role.`;
     } else if (validPhaseKey === 'Phase 2' && idx === 0) {
-      exampleScript = `I am a ${targetRole} with ${yoe} years of experience specializing in ${domain.primaryTools.slice(0, 3).join(', ')}. Most recently at [Company], I ${domain.metricExample}. Now targeting senior engineering roles focused on scalable backend systems.`;
+      exampleScript = `I am a ${targetRole}${yoe > 0 ? ` with ${yoe} years of experience` : ''} specializing in ${domain.primaryTools.slice(0, 3).join(', ')}. Most recently at [Company], my work included ${domain.projectExample}.`;
     }
 
     return {
@@ -1871,11 +1914,11 @@ function buildDynamicPlaybookPlan({
   // 7. Construct primary recruiter verdict from matched situations
   const topSits = matched.slice(0, 3);
   const diagnosesList = topSits.map(s => `• ${s.area}: ${s.diagnosis}`).join('\n');
-  const primaryRootCause = topSits[0]?.rootCause || 'Resume keywords are not indexed in work experience bullets, dropping your application before recruiter review.';
-  const primaryFix = topSits[0]?.actionableFix || 'Convert your resume to a 1-column format and add quantified bullet points for your top 5 technical skills.';
+  const primaryRootCause = topSits[0]?.rootCause || 'No single blocker stood out from the answers and resume facts provided.';
+  const primaryFix = topSits[0]?.actionableFix || 'Start with the priority actions below, built from your target role and proven skills.';
 
-  const recruiterVerdict = `Based on your 90-day search metrics and background in ${targetRole} (${yoe} YOE), here is the direct diagnosis:\n\n${diagnosesList}\n\nRoot Cause: ${primaryRootCause}\nImmediate Pivot: ${primaryFix}`;
-  const sixSecondRecruiterVerdict = `${topSits[0]?.diagnosis || 'Resume keywords are not indexed in work experience bullets.'} Immediate Pivot: ${primaryFix}`;
+  const recruiterVerdict = `Based on your background in ${targetRole}${yoe > 0 ? ` (${yoe} YOE)` : ''}, here is the direct diagnosis:\n\n${diagnosesList || 'No matched blocker from the facts provided.'}\n\nRoot Cause: ${primaryRootCause}\nImmediate Pivot: ${primaryFix}`;
+  const sixSecondRecruiterVerdict = `${topSits[0]?.diagnosis || primaryRootCause} Immediate Pivot: ${primaryFix}`;
 
   // 8. Build dynamic Hiring Manager Search Query for LinkedIn
   const hiringManagerSearches = getHiringManagerSearches(targetRole);
@@ -1884,27 +1927,41 @@ function buildDynamicPlaybookPlan({
 
   // 9. Pick the best concrete outreach script from matched situations
   const outreachSit = matched.find(m => m.exampleScript && m.exampleScript.length > 20 && (m.id === 'SIT-17' || m.id === 'SIT-01' || m.id === 'SIT-02' || m.id === 'SIT-07')) || matched[0];
-  const coldOutreachScript = outreachSit?.exampleScript || `Hi [First Name], noticed you lead engineering for [Team/Domain] at [Company]. I'm a ${targetRole} specializing in ${topTech.join(', ')}. Recently built [Specific Project] that reduced latency by 35%. I saw your team's opening for ${targetRole} (Req #[ID]) and applied directly—would love 5 minutes to share how my experience aligns.`;
+  const topTech = (Array.isArray(verifiedSkills) ? verifiedSkills : [])
+    .map((x) => (typeof x === 'string' ? x : (x?.name || x?.skill || '')))
+    .filter(Boolean).slice(0, 3);
+  // Lane C: no invented project, metric, or engineering team.
+  const coldOutreachScript = outreachSit?.exampleScript || `Hi [First Name], I am a ${targetRole}${topTech.length ? ` with proven work in ${topTech.join(', ')}` : ''}. I applied for the ${targetRole} opening at [Company] and would value a short conversation on how my experience fits the role.`;
 
-  // 10. Bullet metrics
-  let totalBullets = 0;
-  let unquantifiedCount = 0;
+  // 10. Bullet metrics — verify11 one-source: shipped bullet text,
+  // one predicate, denominator = all bullets (exp + projects).
+  // Stale hasQuantifier/needsMetric flags said "14 unquantified"
+  // beside canonical 12/28 quantified. Final assembly restamps
+  // these from canonicalNumbers (action plan runs parallel to the
+  // writer, so its audit may still be pre-rewrite here).
+  let bulletDensity;
   if (Array.isArray(bulletAudit) && bulletAudit.length > 0) {
-    totalBullets = bulletAudit.length;
-    unquantifiedCount = bulletAudit.filter(b => b.hasQuantifier === false || b.needsMetric === true).length;
+    bulletDensity = computeBulletDensity(bulletAudit);
   } else if (resumeJson) {
-    const expList = Array.isArray(resumeJson.experience) ? resumeJson.experience : (Array.isArray(resumeJson.experiences) ? resumeJson.experiences : []);
-    for (const exp of expList) {
+    const texts = [];
+    const sections = [
+      ...(Array.isArray(resumeJson.experience) ? resumeJson.experience
+        : (Array.isArray(resumeJson.experiences) ? resumeJson.experiences : [])),
+      ...(Array.isArray(resumeJson.projects) ? resumeJson.projects : []),
+    ];
+    for (const exp of sections) {
       const bullets = Array.isArray(exp.bullets) ? exp.bullets : (Array.isArray(exp.bulletPoints) ? exp.bulletPoints : []);
       for (const b of bullets) {
-        totalBullets++;
         const text = typeof b === 'string' ? b : (b?.text || b?.bullet || '');
-        if (!/\d+%|\$\d+|\d+\+|\b\d+\b/.test(text)) {
-          unquantifiedCount++;
-        }
+        if (text) texts.push(text);
       }
     }
+    bulletDensity = computeDensityFromTexts(texts);
+  } else {
+    bulletDensity = computeDensityFromTexts([]);
   }
+  const totalBullets = bulletDensity.total;
+  const unquantifiedCount = bulletDensity.unquantified;
 
   return {
     recruiterVerdict,
@@ -1921,6 +1978,10 @@ function buildDynamicPlaybookPlan({
     coldOutreachScript,
     unquantifiedBulletsCount: unquantifiedCount,
     totalBulletsCount: totalBullets,
+    quantifiedBulletsCount: bulletDensity.quantified,
+    quantifiedPct: bulletDensity.quantifiedPct,
+    densityPct: bulletDensity.densityPct,
+    bulletDensity,
     missingSkillsPriority: (missingSkills || []).slice(0, 5),
     matchedSituations: matched,
     funnelDiagnosis,

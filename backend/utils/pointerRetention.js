@@ -20,6 +20,11 @@
  * hote — sirf preserve + flag hote hain.
  */
 
+import {
+  ensureNonEmptyRewrites, syncShippedRewriteAliases,
+  resolveShippedRewriteText,
+} from './emptyRewriteGuard.js'
+
 // Round49: object/true/array metric fake-present, string addedMetrics
 // char-char declared, string bullet list char-char pointer banta tha.
 const str49 = (v) => (typeof v === 'string' ? v : '')
@@ -43,9 +48,20 @@ export function metricPresentInText(metric, text) {
   const num = core[1]
   const suffix = (core[2] || '').toLowerCase()
   const flat = t.replace(/,/g, '').toLowerCase()
-  const escNum = num.replace('.', '\\.')
+  const escNum = num.replace(/\./g, '\\.')
   if (m.trimStart().startsWith('$')) {
-    return new RegExp(`\\$\\s*${escNum}\\s*${suffix}`).test(flat)
+    // Regex-audit 28 Dec: raw suffix interpolation turned "$1,000+"
+    // into /\$\s*1000\s*+/ ("Nothing to repeat"). Branch the
+    // suffix like metricPresentLocal (baselineMetric27Dec): each
+    // kind escaped, suffix still required (Round37), and a bare
+    // "$1000" must not prefix-match "$10000".
+    if (suffix === '+') return new RegExp(`\\$\\s*${escNum}\\s*\\+`).test(flat)
+    if (suffix === '%') return new RegExp(`\\$\\s*${escNum}\\s*%`).test(flat)
+    if (suffix === 'k' || suffix === 'm') {
+      return new RegExp(`\\$\\s*${escNum}\\s*${suffix}\\b`).test(flat)
+        || flat.includes(`$${num}${suffix}`)
+    }
+    return new RegExp(`\\$\\s*${escNum}(?![\\d.])`).test(flat)
   }
   if (suffix === 'k' || suffix === 'm') {
     return new RegExp(`\\b${escNum}\\s*${suffix}\\b`).test(flat)
@@ -62,9 +78,9 @@ export function metricPresentInText(metric, text) {
 }
 
 function writerTextOf(b) {
-  const v = b?.proposedRewrite || b?.rewrittenText || b?.readyToUseRewrite
-    || b?.rewritten || b?.rewrite || b?.suggestedRewrite || null
-  return typeof v === 'string' && v ? v : null
+  // Verify6: declared-keyword-aware shipped text — the alias
+  // carrying the woven skill wins over a stale alias without it.
+  return resolveShippedRewriteText(b) || null
 }
 const strList49 = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' || (typeof x === 'number' && Number.isFinite(x))) : [])
 
@@ -102,24 +118,41 @@ export function buildFullBulletList(input = {}) {
       || null
     const proposedRewrite = writerTextOf(writer) || writerTextOf(b) || null
     if (writer) seen.add(writer)
-    full.push({
+    const entry = {
       ...b,
       bulletId: (typeof b?.bulletId === 'string' && b.bulletId) || (typeof writer?.bulletId === 'string' && writer.bulletId) || null,
       original: str49(b?.original) || str49(b?.text) || str49(b?.originalText) || str49(writer?.original),
       originalText: str49(b?.originalText) || str49(b?.text) || str49(b?.original) || str49(writer?.original),
-      // Scorecard ka rewrite (candidate-facing, null ho sakta hai) aur
-      // writer ka asal text (proposedRewrite) — dono alag, koi gayab nahi.
-      rewrite: b?.rewrite ?? null,
       proposedRewrite,
       rewrittenText: proposedRewrite,
-      addedMetrics: strList49(writer?.addedMetrics).length
-        ? strList49(writer?.addedMetrics) : strList49(b?.addedMetrics),
+      // Verify7: writer declaration is authoritative when a writer
+      // bullet exists — an EMPTY writer list means reconciliation
+      // removed phantom/duplicate declarations; falling back to the
+      // audit copy resurrected them (declared 8 vs in-text 5).
+      addedMetrics: writer
+        ? strList49(writer.addedMetrics) : strList49(b?.addedMetrics),
+      suggestedBaseline: str49(writer?.suggestedBaseline)
+        || str49(b?.suggestedBaseline) || '',
+      baselineBasis: str49(writer?.baselineBasis)
+        || str49(b?.baselineBasis) || '',
       addedKeywords: strList49(writer?.addedKeywords).length
         ? strList49(writer?.addedKeywords) : strList49(b?.addedKeywords),
       isNewAdded: Boolean(b?.isNewAdded || writer?.isNewAdded),
       metricStatus: writer?.metricStatus || b?.metricStatus || null,
+      needsMetricConfirmation: Boolean(
+        writer?.needsMetricConfirmation || b?.needsMetricConfirmation),
       focusNote: b?.focusNote || writer?.focusNote || null,
-    })
+    }
+    // Verify6 shipped-text truth: ONE shipped text in every alias.
+    // Scorecard rewrite=null (85%-identical weave clause) beside
+    // proposedRewrite=clause shipped the original to rewrite/text
+    // consumers while weaveGate counted the weave. Audit `text`
+    // stays the original (before/after); every rewrite alias now
+    // carries the writer text. No writer text: leave as-is, the
+    // empty guard below fills from original + flags.
+    if (proposedRewrite) syncShippedRewriteAliases(entry, proposedRewrite)
+    else entry.rewrite = b?.rewrite ?? null
+    full.push(entry)
   }
   // Writer bullets jo audit mein nahi aaye (naye added / id mismatch) —
   // woh bhi full list mein, pointer kabhi chup-chaap drop nahi.
@@ -127,47 +160,70 @@ export function buildFullBulletList(input = {}) {
     if (seen.has(w)) continue
     // Round37: same-original extra writer bhi pointer hai — drop nahi.
     const proposedRewrite = writerTextOf(w)
-    full.push({
+    const entry = {
       bulletId: (typeof w?.bulletId === 'string' && w.bulletId) || null,
       section: w?.section || 'experience',
-      original: str49(w?.original) || str49(w?.text),
-      originalText: str49(w?.original) || str49(w?.text),
+      original: str49(w?.original) || str49(w?.originalText),
+      originalText: str49(w?.originalText) || str49(w?.original),
       rewrite: proposedRewrite,
       proposedRewrite,
       rewrittenText: proposedRewrite,
       addedMetrics: strList49(w?.addedMetrics),
+      suggestedBaseline: str49(w?.suggestedBaseline) || '',
+      baselineBasis: str49(w?.baselineBasis) || '',
       addedKeywords: strList49(w?.addedKeywords),
       isNewAdded: Boolean(w?.isNewAdded),
       metricStatus: w?.metricStatus || null,
       focusNote: w?.focusNote || null,
-    })
+    }
+    if (proposedRewrite) syncShippedRewriteAliases(entry, proposedRewrite)
+    full.push(entry)
   }
-  return full
+  // Verify5: shipped full list never carries an empty rewrite —
+  // original fills it (flagged on the entry), removal only when the
+  // original is empty too.
+  return ensureNonEmptyRewrites(full, { source: 'full_bullet_list' }).bullets
 }
 
-/** Declared-metric vs text gate. Flags bante hain, metric drop nahi hota. */
+/** Declared-metric vs shipped-text gate (Verify7 contract:
+ * declared count == in-text count on the shipped list). A declared
+ * metric absent from the shipped text is a phantom: declaration
+ * removed + admin flag, prep never defends it. The number was not
+ * in the shipped resume, so no USP text is lost; a real size must
+ * be woven into the bullet properly and re-declared. */
 export function declaredMetricGate(fullList = []) {
   const flags = []
   let declared = 0
   let inText = 0
+  let dropped = 0
   for (const b of Array.isArray(fullList) ? fullList : []) {
-    const text = str49(b?.proposedRewrite) || str49(b?.rewrittenText) || str49(b?.rewrite)
-    for (const metric of strList49(b?.addedMetrics)) {
-      declared += 1
+    if (!b || typeof b !== 'object') continue
+    const text = str49(b.proposedRewrite) || str49(b.rewrittenText) || str49(b.rewrite)
+    const kept = []
+    for (const metric of strList49(b.addedMetrics)) {
       if (metricPresentInText(metric, text)) {
+        kept.push(metric)
+        declared += 1
         inText += 1
       } else {
+        dropped += 1
         flags.push({
           kind: 'declared_metric_text_mismatch',
-          bulletId: b?.bulletId || null,
+          bulletId: b.bulletId || null,
           metric: metricStr49(metric),
-          action: 'Declared suggested metric rewritten text mein nahi hai — admin/prep mein candidate se verify karo, resume text mein claim mat karo jab tak text mein na aaye.',
+          removed: true,
+          action: 'Declared suggested metric shipped rewritten text mein nahi hai — declaration hata di gayi taaki declared count shipped text se match kare aur prep phantom number defend na kare. Size real hai to bullet mein sahi se weave karke re-declare karo.',
         })
-        b.metricStatus = 'declared_not_in_text'
       }
     }
+    b.addedMetrics = kept
+    if (!kept.length && !str49(b.suggestedBaseline).trim()
+      && b.metricStatus === 'suggested_unverified') {
+      b.metricStatus = 'none'
+      b.needsMetricConfirmation = false
+    }
   }
-  return { flags, declared, inText }
+  return { flags, declared, inText, dropped }
 }
 
 /**

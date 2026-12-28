@@ -3,12 +3,15 @@
 // 0/28 rewrites applied, metrics gayab, sections adhoore.
 // Round58: array text/metric/company/summary String() se asal preview
 // fake + '[object Object]' metric — string-only har lane mein.
-import { classifyMetric, suggestedMetricPolicyViolations } from '../agents/resume/bulletEngine/metricLadder.js'
+import { classifyMetric, suggestedMetricPolicyViolations, metricBasisDisclosure } from '../agents/resume/bulletEngine/metricLadder.js'
+import { resolveShippedRewriteText } from './emptyRewriteGuard.js'
 
 const str58 = (v) => (typeof v === 'string' ? v : '')
 const norm = (t) => str58(t).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
-const textOf = (b) => (typeof b === 'string' ? b : str58(b?.text) || str58(b?.original) || str58(b?.originalText))
-const rewriteOf = (r) => [r?.proposedRewrite, r?.rewrittenText, r?.rewritten, r?.rewrite, r?.suggestedRewrite, r?.correctedText].find((v) => typeof v === 'string' && v) || ''
+const textOf = (b) => (typeof b === 'string' ? b : str58(b?.original) || str58(b?.originalText) || str58(b?.text))
+// Verify6: readyToUseRewrite/improved missing + proposed-first
+// without declared check could preview the stale alias.
+const rewriteOf = (r) => resolveShippedRewriteText(r)
 
 
 // --- Remaining preview fixes (27 Dec night) ---
@@ -137,9 +140,10 @@ export function buildAdminUpdatedResume({ canonical = {}, original = {}, rewrite
         metrics: verdict.undeclaredNewTokens?.length ? verdict.undeclaredNewTokens : verdict.newTokens,
         reason: verdict.policyBlockedMetrics?.[0]?.reason || 'undeclared_metric',
       })
-      // Weave lane: declared metric text mein na ho tab bhi policy
-      // (basis/size) pass kare tabhi weave ho — 95%/basis-less declared
-      // number weave se preview mein nahi ghusega.
+      // Weave lane: declared metric text mein na ho tab bhi size
+      // policy pass kare tabhi weave ho — 95% declared number weave
+      // se preview mein nahi ghusega. Basis-less declared metric
+      // kept hai, basis reconstructed + flagged (Lane A audit).
       const policyBad = new Set(suggestedMetricPolicyViolations({
         declaredMetrics: addedMetricsRaw, rewrittenText: rwClean, bullet: r || {},
       }).map((v) => String(v.metric)))
@@ -154,6 +158,8 @@ export function buildAdminUpdatedResume({ canonical = {}, original = {}, rewrite
         rewritten: rw || textOf(b),
         text: rw || textOf(b),
         addedMetrics,
+        ...(addedMetrics.length ? (() => { const d = metricBasisDisclosure(r || {}, addedMetrics)
+          return { metricBasis: d.metricBasis, basisMissing: d.basisMissing, basisReconstructed: d.basisReconstructed } })() : {}),
         addedKeywords: Array.isArray(r?.addedKeywords) ? r.addedKeywords.filter((v) => typeof v === 'string' && v) : [],
         isNewAdded: Boolean(r?.isNewAdded),
         inventedMetricBlocked: inventedBlocked, // Round81 preview guard

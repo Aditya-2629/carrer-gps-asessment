@@ -24,7 +24,12 @@ export function normalizeLinkedInUrl(raw) {
  */
 export function extractLinkedInUrl(text) {
   if (!text || typeof text !== 'string') return ''
-  const m = text.match(/(?:^|[\s|(<"'])((?:https?:\/\/)?(?:[a-z0-9-]+\.)?linkedin\.com\/in\/[A-Za-z0-9\-_%]+\/?)/i)
+  // Round81: "LinkedIn:linkedin.com/in/x" (colon, no space) is a real
+  // header shape — colon/semicolon are token boundaries too. A dot or
+  // letter before the host (evil.linkedin.com.evil / notlinkedin)
+  // still cannot match: boundary set excludes word chars and dots
+  // except the allowed subdomain form inside the capture.
+  const m = text.match(/(?:^|[\s|(<"':;])((?:https?:\/\/)?(?:[a-z0-9-]+\.)?linkedin\.com\/in\/[A-Za-z0-9\-_%]+\/?)/i)
   return m ? normalizeLinkedInUrl(m[1]) : ''
 }
 

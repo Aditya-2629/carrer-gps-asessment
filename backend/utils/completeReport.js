@@ -12,6 +12,10 @@
 // Round58: array/true/object bullet/company/summary String() se asal
 // pointer/summary fake + text-array par crash tha — string-only.
 import { dedupeCategorizedSkills, dedupeSkillList } from '../services/skillCasing.js'
+import { stampShippedSummary } from '../agents/resume/synthesis/summaryCritic27Dec.js'
+import {
+  ensureNonEmptyRewrites, syncShippedRewriteAliases,
+} from './emptyRewriteGuard.js'
 const str58 = (v) => (typeof v === 'string' ? v : '')
 const norm = (s) => str58(s).trim().toLowerCase().replace(/\s+/g, ' ')
 const textOf = (b) => (typeof b === 'string' ? b : (str58(b?.text) || str58(b?.bullet) || str58(b?.original)))
@@ -115,6 +119,45 @@ export function ensureCompleteReport(report, canonicalResume = {}) {
     ? canonicalResume.summary : str58(canonicalResume?.summary?.text)
   const ra = (report.resume_agent && typeof report.resume_agent === 'object')
     ? report.resume_agent : (report.resume_agent = {})
+  // Verify5: EVERY shipped bullet list (full, showcase, bulletRewrites
+  // aliases, audit, upgrades — report + resume_agent mirrors) is
+  // cleaned, not only the full list: an empty rewrite fills from the
+  // original, removal only when the original is empty too, each
+  // list's fill/removal count flagged. Locked teaser entries are
+  // deliberate redaction and stay untouched.
+  // Verify6 shipped-text truth: sync every shipped entry's aliases
+  // to the one declared-aware shipped text before it leaves
+  // assembly — a weave clause in proposedRewrite beside a stale
+  // rewrite/improved (or vice versa) shipped without the skill to
+  // whichever consumer read the stale alias, while weaveGate
+  // counted it. Locked teaser entries are never touched.
+  const syncList = (list) => (Array.isArray(list) ? list : []).map((b) =>
+    (b && typeof b === 'object' && !Array.isArray(b) && !b.locked)
+      ? syncShippedRewriteAliases({ ...b })
+      : b)
+  const cleanShippedList = (owner, key, source) => {
+    if (!owner || !Array.isArray(owner[key])) return null
+    const cleaned = ensureNonEmptyRewrites(owner[key], { source })
+    owner[key] = syncList(cleaned.bullets)
+    if (cleaned.flag) flags.push(cleaned.flag)
+    return owner[key]
+  }
+  const cleanedFull = ensureNonEmptyRewrites(full, { source: 'allBulletRewrites' })
+  cleanedFull.bullets = syncList(cleanedFull.bullets)
+  if (cleanedFull.flag) flags.push(cleanedFull.flag)
+  full.length = 0
+  full.push(...cleanedFull.bullets)
+  for (const [owner, prefix] of [[report, 'report'], [ra, 'resume_agent']]) {
+    for (const key of ['showcaseBulletRewrites', 'bulletRewrites',
+      'bullet_rewrites', 'bulletUpgrades', 'bulletSuggestions',
+      'bulletAudit', 'tailoredBullets']) {
+      cleanShippedList(owner, key, `${prefix}.${key}`)
+    }
+    if (owner.dashboard && typeof owner.dashboard === 'object') {
+      cleanShippedList(owner.dashboard, 'bulletAudit',
+        `${prefix}.dashboard.bulletAudit`)
+    }
+  }
   // summaryOptimization kabhi null/non-object nahi (27 Dec live crash:
   // frontend resume section null par gira). Hamesha object, summary
   // original se bhari hui.
@@ -130,6 +173,10 @@ export function ensureCompleteReport(report, canonicalResume = {}) {
   if (!str58(ra.summaryOptimization.originalSummary).trim() && originalSummary) {
     ra.summaryOptimization.originalSummary = originalSummary
   }
+  // Final shipped-summary stamp: whatever path built the report,
+  // shippedSummary/shippedSummarySource/status agree on one version.
+  stampShippedSummary(ra.summaryOptimization,
+    { originalSummary: originalSummary || undefined })
 
   // Skills wall: khaali ho to canonical skills se (USP wall kabhi gayab nahi).
   const wall = skillsWallOf(report, canonicalResume)
@@ -141,7 +188,7 @@ export function ensureCompleteReport(report, canonicalResume = {}) {
 
   // Sections maujoodgi proof.
   const sections = {
-    summary: Boolean((str58(ra.summaryOptimization.rewrittenSummary) || originalSummary).trim()),
+    summary: Boolean((str58(ra.summaryOptimization.shippedSummary) || originalSummary).trim()),
     experience: originals.some((p) => p.section === 'experience')
       || Boolean((Array.isArray(canonicalResume.experiences) ? canonicalResume.experiences : Array.isArray(canonicalResume.experience) ? canonicalResume.experience : []).length),
     projects: originals.some((p) => p.section === 'projects')

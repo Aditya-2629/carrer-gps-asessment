@@ -18,6 +18,7 @@ import { Worker } from 'node:worker_threads'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
+import { stampCanonicalNumbers } from './unlockedQualityFixes.js'
 
 const WORKER_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'redactReportWorker.js')
 const TIMEOUT_MS = Math.min(60_000, Math.max(5_000, Number(process.env.REDACT_TIMEOUT_MS) || 20_000))
@@ -77,6 +78,8 @@ function minimalLockedReport(report) {
     reportLocked: true,
     score: typeof r.score === 'number' ? r.score : null,
     careerScore: typeof r.careerScore === 'number' ? r.careerScore : null,
+    canonicalNumbers: (r.canonicalNumbers && typeof r.canonicalNumbers === 'object')
+      ? r.canonicalNumbers : null,
     target_role: typeof r.target_role === 'string' ? r.target_role : '',
     message: 'Your report is ready. Please refresh in a moment to view it.',
   }
@@ -84,6 +87,15 @@ function minimalLockedReport(report) {
 
 export async function redactReportAsync(report, options = {}) {
   if (!report || typeof report !== 'object') return report
+  // Lane C (28 Dec, admin 75 vs candidate 69): EVERY candidate read
+  // funnels through here (getReport, public report + PDF, OTP verify,
+  // report-job poll/SSE, chat dossier, preview email, generation
+  // return) — restamp canonical numbers from the FULL stored report
+  // before any redaction, so locked/unlocked/admin all read one
+  // number even on old reports saved before the stamp existed. The
+  // teaser redactor preserves canonicalNumbers; legacy score fields
+  // are mirrored by the stamp. Stored doc is not mutated.
+  report = stampCanonicalNumbers(report)
   if (!options.teaserModeEnabled || options.reportUnlocked) return report
   const joinKey = cacheKey(report, options)
   if (joinKey && inFlight.has(joinKey)) return inFlight.get(joinKey)

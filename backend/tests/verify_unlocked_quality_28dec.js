@@ -99,8 +99,11 @@ ok(cn.overallScore === cn.pillars.resume25 + cn.pillars.linkedin25 + cn.pillars.
 ok(report.score === cn.overallScore && report.gps_score === cn.overallScore &&
    report.career_health_score.overall === cn.overallScore && report.gps_scores.gps_score === cn.overallScore,
   '2c purane score fields canonical se mirror (header 75 wala contradiction khatm)')
-ok(cn.bullets.total === 28 && cn.bullets.quantified === 10 && cn.bullets.unquantified === 18,
-  '2d quantified count final list ke originals se (10/28)')
+// Verify11: density shipped rewrites se (har rewrite quantified hai
+// is fixture mein); original count alag labelled field mein.
+ok(cn.bullets.total === 28 && cn.bullets.quantified === 28 && cn.bullets.unquantified === 0 &&
+   cn.bullets.quantifiedPct === 100 && cn.bullets.originalQuantified === 28,
+  '2d quantified count final SHIPPED list se (28/28); fixture originals mein bhi team-number hai, original labelled 28/28')
 ok(cn.bullets.starCompliant + cn.bullets.starNeedsWork === cn.bullets.starTotal,
   '2e STAR compliant+needsWork = total')
 const dash = report.resume_agent.dashboard

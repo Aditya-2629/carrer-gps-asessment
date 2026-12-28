@@ -17,6 +17,7 @@ import {
   isModelPermanentlyUnavailable,
 } from '../ai/gateway/geminiModelDiscovery.js'
 import { geminiKeyPool } from './smartKeyPool.js'
+import { GeminiLaneBlockedError, flagGeminiBlocked } from '../ai/gateway/paidLanePolicy.js'
 
 /**
  * Collects and deduplicates all available Gemini API keys from environment variables
@@ -30,7 +31,9 @@ export const getAllGeminiKeys = () => {
  * Executes a task using Gemini API with automatic key retry & rotation via SmartKeyPool.
  */
 export async function callGeminiApiWithRetry(taskFn, options = {}) {
-  return await geminiKeyPool.executeWithRetry(taskFn, options)
+  // 28 Dec 2026: direct Gemini lane blocked hai (paid lane sirf GPT-OSS
+  // via OpenRouter). Task execute nahi hoga, attempt flag hoga.
+  throw new GeminiLaneBlockedError('direct_gemini_client', options?.model || 'gemini')
 }
 
 export { geminiKeyPool }
@@ -145,9 +148,7 @@ export function parseGeminiQuotaDetails(err) {
 // Flash-Lite only (27 Dec 2026): non-lite Flash/Pro defaults are removed;
 // paid production lanes run GPT-OSS via OpenRouter, this direct client is
 // only a testing/embedding helper.
-export const VERIFIED_GEMINI_MODELS = [
-  'gemini-3.5-flash-lite',
-]
+export const VERIFIED_GEMINI_MODELS = [] // Gemini lane blocked (28 Dec 2026)
 
 export const DEPRECATED_TRAP_MODELS = new Set([
   'gemini-1.0-pro',
@@ -381,6 +382,10 @@ export const generateContentWithFallback = async ({
   _clientFactory = null,
   _sleepFn = null,
 }) => {
+  // Hard block: koi bhi caller/env (GEMINI_MODEL, GEMINI_FORCE_MODELS)
+  // direct Gemini paid call nahi chala sakta. Neeche ka purana chain code
+  // unreachable hai, sirf history/reference ke liye rakha hai.
+  throw new GeminiLaneBlockedError('direct_gemini_generate', modelName)
   const effectiveMaxRetries = typeof maxAttempts === 'number' ? Math.max(0, maxAttempts - 1) : maxRetries
   const allKeys = getAllGeminiKeys()
 
@@ -848,6 +853,9 @@ export const generateContentWithFallback = async ({
  * Generates embeddings with multi-key fallback without logging API keys.
  */
 export const embedContentWithFallback = async (text, modelName = 'text-embedding-004') => {
+  // Gemini embedding bhi blocked: RAG keyword scoring par chalega.
+  flagGeminiBlocked('gemini_embedding', modelName, 'blocked_keyword_fallback')
+  return null
   if (!text || !text.trim()) return null
 
   if (geminiKeyPool.getKeyCount() === 0) {

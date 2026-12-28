@@ -33,8 +33,15 @@ export function whyRuleBoldSpans(text, toolTerms = []) {
     if (boldChars + (c.end - c.start) > text.length * 0.18) continue
     picked.push(c); boldChars += c.end - c.start
   }
-  for (const c of picked) while (c.end < text.length && '.,;:)'.includes(text[c.end])) c.end++
-  return picked.sort((a, b) => a.start - b.start)
+  // Bold the span, not its trailing punctuation: expansion above
+  // pulled "30%." / "95%," / "(SQL)" into the span, so the period
+  // and comma rendered bold (28 Dec bullet/metric audit lane).
+  for (const c of picked) {
+    while (c.end > c.start && '.,;:)'.includes(text[c.end - 1])) c.end--
+    while (c.start < c.end && '([{"\''.includes(text[c.start])) c.start++
+    c.text = text.slice(c.start, c.end)
+  }
+  return picked.filter((c) => c.end > c.start).sort((a, b) => a.start - b.start)
 }
 
 // Plain exported text in the exact layout the gate parses.
@@ -44,9 +51,13 @@ export function resumeToExportedText(r) {
   const a77 = (v) => (Array.isArray(v) ? v : [])
   const src = r && typeof r === 'object' ? r : {}
   const c = src.contact && typeof src.contact === 'object' ? src.contact : {}
+  // Round81: exported/gate text carries the FULL fixed header order
+  // (github/portfolio were missing) and only sections with content
+  // (fresher with no experience got an empty WORK EXPERIENCE heading).
   const lines = [s77(src.name), s77(src.headline),
-    [c.location, c.phone, c.email, c.linkedin].map(s77).filter(Boolean).join('  |  '), '',
-    'PROFESSIONAL SUMMARY', s77(src.summary), '', 'WORK EXPERIENCE']
+    [c.location, c.phone, c.email, c.linkedin, c.github, c.portfolio || c.website].map(s77).filter(Boolean).join('  |  ')]
+  if (s77(src.summary)) lines.push('', 'PROFESSIONAL SUMMARY', s77(src.summary))
+  if (a77(src.roles).length) lines.push('', 'WORK EXPERIENCE')
   for (const role of a77(src.roles)) {
     if (!role || typeof role !== 'object') continue
     lines.push(`${s77(role.title)} — ${s77(role.company)}`, s77(role.dates))
@@ -56,21 +67,48 @@ export function resumeToExportedText(r) {
     lines.push('', 'PROJECTS')
     for (const p of a77(src.projects)) {
       if (!p || typeof p !== 'object') continue
-      lines.push(s77(p.title))
+      lines.push([s77(p.title), s77(p.techStack), s77(p.link || p.url), s77(p.dates)].filter(Boolean).join(' | '))
       for (const b of a77(p.bullets)) if (typeof b === 'string') lines.push(`• ${b}`)
     }
   }
-  lines.push('', 'TECHNICAL SKILLS')
-  for (const l of a77(src.skillsLines)) if (l && typeof l === 'object') lines.push(`${s77(l.category)}: ${a77(l.names).filter((x) => typeof x === 'string').join(', ')}`)
-  lines.push('', 'EDUCATION')
-  for (const e of a77(src.education)) {
-    if (!e || typeof e !== 'object') continue
-    lines.push(s77(e.school) ? `${s77(e.degree)} — ${s77(e.school)}` : s77(e.degree))
-    if (s77(e.dates)) lines.push(s77(e.dates))
+  if (a77(src.skillsLines).length) {
+    lines.push('', 'TECHNICAL SKILLS')
+    for (const l of a77(src.skillsLines)) if (l && typeof l === 'object') lines.push(`${s77(l.category)}: ${a77(l.names).filter((x) => typeof x === 'string').join(', ')}`)
+  }
+  if (a77(src.education).length) {
+    lines.push('', 'EDUCATION')
+    for (const e of a77(src.education)) {
+      if (!e || typeof e !== 'object') continue
+      lines.push(s77(e.school) ? `${s77(e.degree)} — ${s77(e.school)}` : s77(e.degree))
+      if (s77(e.dates)) lines.push(s77(e.dates))
+      if (s77(e.gpa)) lines.push(s77(e.gpa))
+      for (const d of a77(e.details)) if (typeof d === 'string') lines.push(d)
+    }
   }
   if (a77(src.certifications).length) {
     lines.push('', 'CERTIFICATIONS')
-    for (const cert of a77(src.certifications)) lines.push(`• ${typeof cert === 'string' ? cert : s77(cert?.name)}`)
+    for (const cert of a77(src.certifications)) {
+      if (typeof cert === 'string') { lines.push(`• ${cert}`); continue }
+      const parts = [s77(cert?.name), s77(cert?.issuer), s77(cert?.year)].filter(Boolean)
+      lines.push(`• ${parts.join(' | ')}`)
+    }
+  }
+  const textItems = (arr) => a77(arr).map((x) => typeof x === 'string' ? x : s77(x?.text || x?.name)).filter(Boolean)
+  if (textItems(src.achievements).length) {
+    lines.push('', 'ACHIEVEMENTS')
+    for (const t of textItems(src.achievements)) lines.push(`• ${t}`)
+  }
+  if (textItems(src.languages).length) {
+    lines.push('', 'LANGUAGES', textItems(src.languages).join('  |  '))
+  }
+  const linkItems = a77(src.links).map((x) => typeof x === 'string' ? x : [s77(x?.label), s77(x?.url || x?.link)].filter(Boolean).join(': ')).filter(Boolean)
+  if (linkItems.length) {
+    lines.push('', 'LINKS')
+    for (const t of linkItems) lines.push(`• ${t}`)
+  }
+  if (textItems(src.misc).length) {
+    lines.push('', 'ADDITIONAL INFORMATION')
+    for (const t of textItems(src.misc)) lines.push(`• ${t}`)
   }
   return lines.join('\n')
 }
@@ -188,9 +226,9 @@ export function renderCandidateResumePdf(r) {
       }
       linkX += itemW + (i < headerItems.length - 1 ? sepW : 0)
     })
-    heading('Professional Summary', blockH(r.summary, W)); richText(r.summary || '', 46, W)
+    if (r.summary) { heading('Professional Summary', blockH(r.summary, W)); richText(r.summary || '', 46, W) }
     const firstRole = (r.roles || [])[0]
-    heading('Work Experience', firstRole
+    if ((r.roles || []).length) heading('Work Experience', firstRole
       ? 30 + blockH((firstRole.bullets || [])[0] || '') : 26)
     for (const role of r.roles || []) {
       // Title line bold (company/title/date) — it must not dissolve into the text
@@ -209,20 +247,23 @@ export function renderCandidateResumePdf(r) {
         ;(p.bullets || []).forEach(bullet); doc.moveDown(0.28)
       }
     }
-    heading('Technical Skills', 26)
+    if ((r.skillsLines || []).length) heading('Technical Skills', 26)
     for (const line of r.skillsLines || []) {
       doc.font('Times-Bold').fontSize(9.6).fillColor(HEADING_COLOR).text(`${line.category}: `, { continued: true })
       doc.font('Times-Roman').fontSize(9.6).text((line.names || []).join(', '), { width: W, lineGap: 1 })
     }
-    heading('Education', 30)
+    if ((r.education || []).length) heading('Education', 30)
     for (const e of r.education || []) {
       doc.font('Times-Bold').fontSize(10).fillColor(HEADING_COLOR)
         .text(e.school ? `${e.degree} — ${e.school}` : e.degree || '', { width: W })
       if (e.dates) doc.font('Times-Italic').fontSize(9).text(e.dates)
+      if (e.gpa) doc.font('Times-Roman').fontSize(9.5).text(e.gpa)
+      for (const d of e.details || []) doc.font('Times-Roman').fontSize(9.5).text(d)
     }
     if ((r.certifications || []).length) {
       heading('Certifications', blockH(typeof r.certifications[0] === 'string' ? r.certifications[0] : r.certifications[0]?.name || ''))
-      r.certifications.forEach((cert) => bullet(typeof cert === 'string' ? cert : cert.name || '', true))
+      r.certifications.forEach((cert) => bullet(typeof cert === 'string' ? cert
+        : [cert.name, cert.issuer, cert.year].filter(Boolean).join(' | '), true))
     }
     doc.end()
   })

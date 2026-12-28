@@ -1,19 +1,24 @@
 import KBDocument from '../models/KBDocument.js'
 import KnowledgeBase from '../models/KnowledgeBase.js'
 import defaultKnowledgeBase from './knowledgeBase.js'
-import { embedContentWithFallback } from './geminiClient.js'
 
 // ─────────────────────────────────────────────────
 // VECTOR EMBEDDING ENGINE
 // ─────────────────────────────────────────────────
 
-// Generate real embedding via Gemini text-embedding-004 with multi-key fallback
+// Gemini embedding BLOCKED (28 Dec 2026): embedding null milta hai aur
+// retrieval deterministic keyword/BM25 scoring par chalta hai.
 // Round71: array text chunkText crash + array-number cosine asal
 // similarity fake — sirf asal string / finite-number vector.
 const s71 = (v) => (typeof v === 'string' ? v : '')
+let _embeddingBlockFlagged = false
 export const generateEmbedding = async (text) => {
   if (!s71(text).trim()) return null
-  return await embedContentWithFallback(text)
+  if (!_embeddingBlockFlagged) {
+    _embeddingBlockFlagged = true
+    console.warn('[ADMIN_FLAG] gemini_lane_blocked context=rag_embedding model=text-embedding-004 action=blocked_keyword_fallback')
+  }
+  return null
 }
 
 // Batch embed multiple texts efficiently with rate limiting

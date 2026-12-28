@@ -21,6 +21,12 @@
  */
 import { computeStarMethodAudit } from '../agents/resume/signals/precomputedSignals.js'
 import { dedupeSkillList, dedupeCategorizedSkills } from '../services/skillCasing.js'
+import {
+  ensureNonEmptyRewrites, resolveShippedRewriteText,
+  syncShippedRewriteAliases,
+} from './emptyRewriteGuard.js'
+import { computeBulletDensity, computeOriginalBulletDensity }
+  from '../agents/resume/bulletEngine/metricNumber.js'
 
 const str = (v) => (typeof v === 'string' ? v : '')
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
@@ -29,11 +35,27 @@ const clamp25 = (v) => Math.max(0, Math.min(25, Math.round(v)))
 const to25 = (v100) => (v100 == null ? null : clamp25((v100 / 100) * 25))
 
 // ── 1. Bullet rewrite sync ──────────────────────────────────────────
-const rewriteTextOf = (b) => {
-  const v = b?.proposedRewrite || b?.rewrittenText || b?.readyToUseRewrite ||
-    b?.rewritten || b?.rewrite || b?.improved || b?.suggestedRewrite || ''
-  return typeof v === 'string' ? v.trim() : ''
+const rewriteTextOf = (b) => resolveShippedRewriteText(b)
+// Verify6: between two candidate shipped texts, the one carrying
+// the declared woven keywords wins — a stale alias/list without
+// the clause must not overwrite the weave.
+const pickShippedText = (a, b, declared = []) => {
+  const texts = [a, b].filter((t) => typeof t === 'string' && t.trim())
+  if (!texts.length) return ''
+  if (!declared.length) return texts[0]
+  let best = texts[0]
+  let bestScore = -1
+  for (const t of texts) {
+    const score = declared.filter((k) =>
+      t.toLowerCase().includes(String(k).toLowerCase())).length
+    if (score > bestScore) { best = t; bestScore = score }
+  }
+  return best
 }
+const declaredOf = (...entries) => [...new Set(entries.flatMap((e) => [
+  ...(Array.isArray(e?.addedKeywords) ? e.addedKeywords : []),
+  ...(Array.isArray(e?.wovenMissingSkills) ? e.wovenMissingSkills : []),
+]).filter((k) => typeof k === 'string' && k.trim()))]
 const originalTextOf = (b) => str(b?.original) || str(b?.originalText) || str(b?.text)
 
 /**
@@ -66,21 +88,24 @@ export function mergeRewritesIntoAudit(auditIn, fullIn) {
     if (match) consumed.add(match)
     const writerText = rewriteTextOf(match)
     const ownText = rewriteTextOf(item)
-    const finalText = writerText || ownText
-    if (!finalText) return item
-    return {
+    const finalText = pickShippedText(writerText, ownText, declaredOf(match, item))
+    if (!finalText) {
+      // Verify5: no writer text anywhere — original fills the
+      // shipped audit rewrite, declared additions cleared, flagged.
+      const orig = originalTextOf(item) || originalTextOf(match)
+      if (!orig.trim()) return item
+      return { ...item, rewrite: orig, rewritten: orig, improved: orig,
+        rewrittenText: orig, readyToUseRewrite: orig, proposedRewrite: orig,
+        addedMetrics: [], addedKeywords: [],
+        rewriteSource: 'original_fallback', emptyRewriteFilled: true }
+    }
+    return syncShippedRewriteAliases({
       ...item,
-      rewrite: finalText,
-      rewritten: finalText,
-      improved: finalText,
-      rewrittenText: finalText,
-      readyToUseRewrite: finalText,
-      proposedRewrite: finalText,
       addedMetrics: Array.isArray(match?.addedMetrics) && match.addedMetrics.length
         ? match.addedMetrics : (Array.isArray(item.addedMetrics) ? item.addedMetrics : []),
       addedKeywords: Array.isArray(match?.addedKeywords) && match.addedKeywords.length
         ? match.addedKeywords : (Array.isArray(item.addedKeywords) ? item.addedKeywords : []),
-    }
+    }, finalText)
   })
 }
 
@@ -116,10 +141,10 @@ export function finalBulletList(report) {
       const key = b.bulletId ? `id:${b.bulletId}` : `orig:${normText(originalTextOf(b))}`
       const prev = byKey.get(key) || byKey.get(`orig:${normText(originalTextOf(b))}`)
       if (!prev) { byKey.set(key, { ...b }); continue }
-      const text = rewriteTextOf(prev) || rewriteTextOf(b)
+      const text = pickShippedText(
+        rewriteTextOf(prev), rewriteTextOf(b), declaredOf(prev, b))
       const merged = { ...b, ...prev }
-      if (text) Object.assign(merged, { rewrite: text, rewritten: text, rewrittenText: text,
-        proposedRewrite: text, readyToUseRewrite: text, improved: text })
+      if (text) syncShippedRewriteAliases(merged, text)
       if (!Array.isArray(merged.addedMetrics) || !merged.addedMetrics.length) merged.addedMetrics = b.addedMetrics || []
       if (!Array.isArray(merged.addedKeywords) || !merged.addedKeywords.length) merged.addedKeywords = b.addedKeywords || []
       byKey.set(key, merged)
@@ -132,7 +157,11 @@ export function finalBulletList(report) {
     if (seen.has(o)) continue
     seen.add(o); out.push(b)
   }
-  return out
+  // Verify6: single-source entries sync too — divergent aliases on
+  // the only list still ship stale text to some consumer.
+  const synced = out.map((b) => syncShippedRewriteAliases({ ...b }))
+  // Verify5: merged shipped list never carries an empty rewrite.
+  return ensureNonEmptyRewrites(synced, { source: 'unlocked_final_bullet_list' }).bullets
 }
 
 /** ONE funnel stamp: web/PDF/admin candidate ke diye numbers hi
@@ -142,7 +171,10 @@ export function computeCanonicalFunnel(report) {
   const f90 = (answers.funnel90d && typeof answers.funnel90d === 'object') ? answers.funnel90d : {}
   const stages = report?.funnel_stages || {}
   const diag = report?.funnel_diagnosis || report?.funnelDiagnosis || {}
-  const count = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.round(v)) : null)
+  // Numeric strings are real candidate answers too (frontend funnel
+  // resolver parses them); backend stamp must not zero them out.
+  const count = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.round(v))
+    : typeof v === 'string' && /^\d[\d,]*$/.test(v.trim()) ? Math.max(0, Math.round(Number(v.replace(/,/g, '')))) : null)
   const first = (...vals) => { for (const v of vals) { const n = count(v); if (n != null) return n } return 0 }
   const apps30d = count(answers.apps30d); const appsWeek = count(answers.appsWeek)
   return {
@@ -162,17 +194,27 @@ export function computeCanonicalFunnel(report) {
   }
 }
 
-const QUANTIFIED_RE = /(?:\d+(?:\.\d+)?\s?%|\$\s?\d|\b\d+(?:\.\d+)?\s?(?:x|times|ms|seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|users?|clients?|customers?|requests?|rows?|records?|reports?|dashboards?|tickets?|gb|tb|mb|k|m|b)\b|\b\d{1,3}(?:,\d{3})+\b|\b\d+\+\b)/i
+/**
+ * Verify11 density one-source: quantified counts the SHIPPED bullet
+ * text (rewrite alias, original only when no rewrite ships) with
+ * the planner/quality-lane predicate, denominator = every shipped
+ * bullet. Canonical used to count originals with a narrow regex
+ * (7/28 = 25%) beside quality lanes at 43% on shipped text.
+ * Original density stays available, labelled, never competing.
+ */
+export function shippedBulletDensity(report) {
+  return computeBulletDensity(finalBulletList(report))
+}
 export function isQuantifiedOriginal(bullet) {
-  if (bullet?.hasQuantifier === true || bullet?.isQuantified === true) return true
-  return QUANTIFIED_RE.test(originalTextOf(bullet))
+  return computeOriginalBulletDensity([bullet]).quantified > 0
 }
 
 /**
  * Ek hi source: overall = chaar pillars ka sum (sab measured hon tab),
  * resumeScore = dashboard score (resume25 ka % nahi — wahi 68 vs 69
- * wala confusion tha), bullet counts final list ke ORIGINALS se
- * (rewrite text se nahi, warna locked/unlocked badal jaate hain).
+ * wala confusion tha), bullet density final SHIPPED list se
+ * (verify11 one-source; locked teaser wahi stamp preserve karta hai,
+ * isliye locked/unlocked phir bhi ek rahte hain).
  */
 export function computeCanonicalNumbers(report) {
   const sb = report?.score_breakdown || report?.gps_scores?.four_pillars || report?.four_pillars || {}
@@ -193,11 +235,19 @@ export function computeCanonicalNumbers(report) {
   const bullets = finalBulletList(report)
   const star = computeStarMethodAudit(
     bullets.map((b) => ({ text: originalTextOf(b), section: b.section, id: b.bulletId })))
-  const quantified = bullets.filter(isQuantifiedOriginal).length
+  const density = computeBulletDensity(bullets)
+  const originalDensity = computeOriginalBulletDensity(bullets)
+  const quantified = density.quantified
   const helping = bullets.filter((b) => b.verdict === 'helping').length
   const hurting = bullets.filter((b) => b.verdict === 'hurting').length
 
-  return {
+  // Lane C (28 Dec): a read may carry only a projection / teaser-
+  // redacted copy whose pillar inputs are scrubbed, while the stored
+  // canonical stamp (computed from the FULL report) is still present.
+  // Recomputing from the degraded copy would overwrite the true stamp
+  // with a partial one. Full inputs (4 measured pillars) always win —
+  // that is how old reports with a stale/wrong stamp get restamped.
+  const computed = {
     overallScore,
     partialScore: measured.length ? partialScore : null,
     partialMax: measured.length ? measured.length * 25 : null,
@@ -207,10 +257,16 @@ export function computeCanonicalNumbers(report) {
     linkedinScore,
     funnel: computeCanonicalFunnel(report),
     bullets: {
-      total: bullets.length,
+      total: density.total,
       quantified,
-      unquantified: Math.max(0, bullets.length - quantified),
-      quantifiedPct: bullets.length ? Math.round((quantified / bullets.length) * 100) : null,
+      unquantified: density.unquantified,
+      quantifiedPct: density.quantifiedPct,
+      densityPct: density.densityPct,
+      density: density.density,
+      densitySource: density.source,
+      originalQuantified: originalDensity.quantified,
+      originalUnquantified: originalDensity.unquantified,
+      originalQuantifiedPct: originalDensity.quantifiedPct,
       starCompliant: star.compliantCount,
       starNeedsWork: star.nonStarCount,
       starTotal: star.totalBullets,
@@ -218,6 +274,174 @@ export function computeCanonicalNumbers(report) {
       hurting,
     },
   }
+  // Lane C (28 Dec): a read may carry only a projection / teaser-
+  // redacted copy whose pillar inputs are scrubbed, while the stored
+  // canonical stamp (computed from the FULL report) is still present.
+  // Recomputing from the degraded copy would overwrite the true stamp
+  // with a partial one. Full inputs (4 measured pillars) always win —
+  // that is how old reports with a stale/wrong stamp get restamped.
+  // Stored stamp may predate funnel/bullets fields: fill those from
+  // the recompute, never drop them.
+  const stored = report?.canonicalNumbers
+  if (overallScore == null && stored && typeof stored === 'object' &&
+      !Array.isArray(stored) && num(stored.overallScore) != null) {
+    return {
+      ...computed,
+      ...stored,
+      funnel: stored.funnel && typeof stored.funnel === 'object'
+        ? stored.funnel : computed.funnel,
+      // Shipped bullets in hand beat a stored stamp: old stamps
+      // counted originals (verify11 7/28 beside shipped 12/28).
+      bullets: computed.bullets.total > 0 ? computed.bullets
+        : (stored.bullets && typeof stored.bullets === 'object'
+          ? stored.bullets : computed.bullets),
+    }
+  }
+  return computed
+}
+
+/**
+ * Verify11: every density consumer reads the canonical shipped
+ * stamp — same numerator, denominator and pct. Born-stale fields
+ * (action plan ran parallel to the writer on the pre-rewrite audit:
+ * "14 unquantified"; score_parts read the pre-stamp dashboard;
+ * quality-lane gate detail was exp-only) are restamped here, at
+ * generation (applyUnlockedQualityFixes) and on every read
+ * (stampCanonicalNumbers, old reports included). Containers along
+ * written paths are cloned, so a stored doc is never mutated.
+ */
+export function mirrorDensityConsumers(report, canonical) {
+  const b = canonical?.bullets
+  if (!report || typeof report !== 'object' || !b || !(b.total > 0)) return report
+  const density = {
+    source: b.densitySource || 'shipped_bullets',
+    total: b.total, totalBullets: b.total,
+    quantified: b.quantified, quantifiedBullets: b.quantified,
+    withNumber: b.quantified,
+    unquantified: b.unquantified, unquantifiedBullets: b.unquantified,
+    quantifiedPct: b.quantifiedPct, densityPct: b.quantifiedPct,
+    pct: b.quantifiedPct,
+    density: b.density ?? Number((b.quantified / b.total).toFixed(3)),
+  }
+  const quantification = (prev) => ({
+    ...(prev && typeof prev === 'object' ? prev : {}),
+    totalBullets: b.total, quantifiedBullets: b.quantified,
+    unquantifiedBullets: b.unquantified,
+    quantifiedPct: b.quantifiedPct, densityPct: b.quantifiedPct,
+    density: density.density, source: density.source,
+  })
+  const cloneAt = (parent, key) => {
+    const v = parent?.[key]
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+    const c = { ...v }; parent[key] = c; return c
+  }
+  const ra = cloneAt(report, 'resume_agent')
+  const dash = ra ? cloneAt(ra, 'dashboard') : null
+  if (dash) {
+    dash.quantification = quantification(dash.quantification)
+    if (dash.bulletStats) dash.bulletStats = quantification(dash.bulletStats)
+    if (Array.isArray(dash.checks)) {
+      dash.checks = dash.checks.map((c) => (c?.id === 'quantified_evidence'
+        ? { ...c, detail: `${b.quantified} of ${b.total} bullets include a hard number`,
+            status: density.density >= 0.4 ? 'pass' : density.density >= 0.2 ? 'warn' : 'fail' }
+        : c))
+    }
+  }
+  if (ra?.quantification) ra.quantification = quantification(ra.quantification)
+  if (ra?.bulletStats) ra.bulletStats = quantification(ra.bulletStats)
+  if (report.quantification) report.quantification = quantification(report.quantification)
+  if (report.bulletStats) report.bulletStats = quantification(report.bulletStats)
+  const rootDash = cloneAt(report, 'dashboard')
+  if (rootDash) rootDash.quantification = quantification(rootDash.quantification)
+
+  // Action plan (parallel lane, pre-rewrite audit counts).
+  for (const key of ['dynamic_action_plan', 'action_plan']) {
+    const plan = cloneAt(report, key)
+    if (plan) {
+      plan.unquantifiedBulletsCount = b.unquantified
+      plan.totalBulletsCount = b.total
+      plan.quantifiedBulletsCount = b.quantified
+      plan.quantifiedPct = b.quantifiedPct
+      plan.densityPct = b.quantifiedPct
+      plan.bulletDensity = { ...density }
+    }
+  }
+  // Score parts (read the pre-stamp dashboard at assembly).
+  if (Array.isArray(report.score_parts)) {
+    report.score_parts = report.score_parts.map((part) =>
+      (part?.id === 'resume_proof'
+        ? { ...part, assessed: true, status: 'measured',
+            percentage: b.quantifiedPct,
+            basis: `${b.quantified} of ${b.total} bullets carry a number.` }
+        : part))
+  }
+  // Telemetry carries the same stamp, never its own count.
+  for (const key of ['telemetry', '_telemetry']) {
+    const t = cloneAt(report, key)
+    if (t) t.bulletDensity = { ...density }
+  }
+  if (ra) {
+    const t = cloneAt(ra, 'telemetry')
+    if (t) t.bulletDensity = { ...density }
+  }
+  // Quality lanes: density object + gate detail text.
+  const restampGateList = (list) => (Array.isArray(list)
+    ? list.map((f) => (/^1 density\b/.test(String(f?.check || ''))
+      ? { ...f, detail: `${b.quantified}/${b.total} ${b.quantifiedPct}%` } : f))
+    : list)
+  const stampQualityLanes = (holder) => {
+    const ql = holder ? cloneAt(holder, 'qualityLanes') : null
+    if (!ql) return
+    ql.density = { ...density }
+    const audit = cloneAt(ql, 'audit')
+    if (audit) audit.density = { ...density }
+    const stages = cloneAt(ql, 'stages')
+    if (stages) {
+      for (const stageKey of Object.keys(stages)) {
+        const stage = cloneAt(stages, stageKey)
+        if (stage) {
+          stage.fails = restampGateList(stage.fails)
+          stage.warns = restampGateList(stage.warns)
+        }
+      }
+    }
+  }
+  stampQualityLanes(report)
+  if (ra) stampQualityLanes(ra)
+  for (const holder of [report, ra]) {
+    const gate = holder ? cloneAt(holder, 'rewriteQualityGate') : null
+    if (gate) stampQualityLanes(gate)
+  }
+  // Section-audit prose counts (scorecard, exp-only originals).
+  const restampAuditText = (holder) => {
+    const audit = holder ? cloneAt(holder, 'sectionAudit') : null
+    const exp = audit ? cloneAt(audit, 'experience') : null
+    if (!exp) return
+    for (const key of ['hurtingReason', 'whatsHurting']) {
+      if (typeof exp[key] !== 'string') continue
+      exp[key] = exp[key]
+        .replace(/Only \d+ of \d+ bullets \(\d+%\)/,
+          `Only ${b.quantified} of ${b.total} bullets (${b.quantifiedPct}%)`)
+        .replace(/\b\d+ of \d+ bullets \(\d+%\) already contain/,
+          `${b.quantified} of ${b.total} bullets (${b.quantifiedPct}%) already contain`)
+        .replace(/\b0 of \d+ bullets \(0%\) contain/,
+          `${b.quantified} of ${b.total} bullets (${b.quantifiedPct}%) contain`)
+    }
+  }
+  restampAuditText(report)
+  if (ra) restampAuditText(ra)
+  if (dash) restampAuditText(dash)
+  // Stored triage rollup, when a report carries one.
+  for (const key of ['triage', 'deterministicTriage']) {
+    const t = cloneAt(report, key)
+    if (t && ('metricRatio' in t || 'quantifiedCount' in t)) {
+      t.quantifiedCount = b.quantified
+      t.totalBullets = b.total
+      t.metricRatio = b.quantifiedPct
+      t.quantificationRatio = b.quantifiedPct
+    }
+  }
+  return report
 }
 
 // ── 6. Contractor framing guard ─────────────────────────────────────
@@ -415,8 +639,16 @@ export function applyUnlockedQualityFixes(report, { canonicalResume = {}, answer
     report.score = canonical.overallScore
     report.careerScore = canonical.overallScore
     report.gps_score = canonical.overallScore
+    report.overallScore = canonical.overallScore
     if (report.career_health_score && typeof report.career_health_score === 'object') {
       report.career_health_score.overall = canonical.overallScore
+    } else if (report.career_health_score != null) {
+      report.career_health_score = canonical.overallScore
+    }
+    if (report.heroScore && typeof report.heroScore === 'object') {
+      report.heroScore.overall = canonical.overallScore
+    } else if (report.heroScore != null) {
+      report.heroScore = canonical.overallScore
     }
     if (report.gps_scores && typeof report.gps_scores === 'object') {
       report.gps_scores.gps_score = canonical.overallScore
@@ -456,6 +688,7 @@ export function applyUnlockedQualityFixes(report, { canonicalResume = {}, answer
       if (ra) ra.writingQualityAudit = dash.writingQualityAudit
     }
   }
+  mirrorDensityConsumers(report, canonical)
   return report
 }
 
@@ -478,8 +711,77 @@ export function applyUnlockedQualityFixes(report, { canonicalResume = {}, answer
  */
 export function stampCanonicalNumbers(report) {
   if (!report || typeof report !== 'object' || Array.isArray(report)) return report
-  return { ...report, canonicalNumbers: computeCanonicalNumbers(report) }
+  const canonical = computeCanonicalNumbers(report)
+  const out = { ...report, canonicalNumbers: canonical }
+  // Lane C (28 Dec, admin 75 vs candidate 69): stamping only
+  // canonicalNumbers left every legacy score field at its raw stored
+  // value, and admin surfaces read those fields — so admin and
+  // candidate showed different numbers for the same old report.
+  // Mirror the canonical overall into EVERY legacy alias on the read
+  // copy (stored doc untouched; nested objects cloned). Partial
+  // reports (overallScore null) keep their fields: a partial sum
+  // must never be labelled as a /100 overall.
+  if (canonical.overallScore != null) {
+    const s = canonical.overallScore
+    out.score = s
+    out.careerScore = s
+    out.gps_score = s
+    out.overallScore = s
+    out.career_health_score = (report.career_health_score &&
+      typeof report.career_health_score === 'object' &&
+      !Array.isArray(report.career_health_score))
+      ? { ...report.career_health_score, overall: s }
+      : s
+    if (report.heroScore && typeof report.heroScore === 'object' &&
+        !Array.isArray(report.heroScore)) {
+      out.heroScore = { ...report.heroScore, overall: s }
+    } else if (report.heroScore != null) {
+      out.heroScore = s
+    }
+    if (report.gps_scores && typeof report.gps_scores === 'object' &&
+        !Array.isArray(report.gps_scores)) {
+      out.gps_scores = { ...report.gps_scores, gps_score: s }
+    }
+  }
+  mirrorDensityConsumers(out, canonical)
+  return out
 }
+
+/**
+ * The ONE overall-score resolution for any read surface (admin list /
+ * dossier / history, chat, email, candidate): canonical recomputed
+ * from the full stored report first; legacy fields only when the
+ * canonical overall cannot be measured (partial report), never as a
+ * competing source beside a measurable canonical number.
+ */
+export function canonicalOverallScore(report) {
+  if (!report || typeof report !== 'object' || Array.isArray(report)) return null
+  const canonical = computeCanonicalNumbers(report)
+  if (canonical.overallScore != null) return canonical.overallScore
+  const legacy = [
+    report.career_health_score?.overall ?? report.career_health_score,
+    report.gps_score, report.score, report.careerScore,
+    report.heroScore?.overall ?? report.heroScore, report.overallScore,
+  ]
+  for (const v of legacy) { const n = num(v); if (n != null) return n }
+  return null
+}
+
+/** Mongo projection subpaths a partial read must select so the
+ * canonical restamp can recompute from the same inputs as a full
+ * read (old reports have no stored stamp to fall back on). */
+export const CANONICAL_SCORE_SELECT = [
+  'aiReport.canonicalNumbers', 'aiReport.score_breakdown',
+  'aiReport.gps_scores.four_pillars', 'aiReport.four_pillars',
+  'aiReport.scores.outreach.score', 'aiReport.scores.interview.score',
+  'aiReport.linkedin_agent.dataAvailable',
+  // Pillar fallbacks + legacy overall aliases canonicalOverallScore
+  // reads — a partial projection must recompute the same number as
+  // a full read, never a partial/different one.
+  'aiReport.resume_agent.dashboard.score', 'aiReport.linkedin_agent.score',
+  'aiReport.career_health_score', 'aiReport.gps_score', 'aiReport.score',
+  'aiReport.careerScore', 'aiReport.heroScore', 'aiReport.overallScore',
+]
 
 export function syncRewritesForCandidateRead(report) {
   if (!report || typeof report !== 'object' || Array.isArray(report)) return report

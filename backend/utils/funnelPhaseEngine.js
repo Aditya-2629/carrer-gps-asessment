@@ -87,25 +87,29 @@ export function mapExperienceYearsToTier(years) {
 export function normalizeRoleToBenchmark(targetRole = '') {
   if (!targetRole || typeof targetRole !== 'string') return '' // Round75: array role par default benchmark fake tha
   const r = targetRole.toLowerCase().trim()
+  // Lane C: word boundaries only. Bare substrings sent "Supply
+  // Chain Analyst" to the AI/ML benchmark (ch**ai**n), "Mobile
+  // Developer" to BI (mo**bi**le), "Latest ..." to QA (la**test**).
+  // Domain roles resolve before generic analyst/engineer words.
+  if (/\bgen(?:erative)?\s*ai\b|\bllm\b|foundation model|\bprompt\s+engineer/.test(r)) return 'Generative AI / LLM Engineer'
+  if (/\bai\s*\/\s*ml\b|\bmachine\s+learning\b|\bdeep\s+learning\b|\bai\s+engineer\b|\bml\s+engineer\b/.test(r)) return 'AI / ML Engineer'
+  if (/\bdata\s+scientist\b/.test(r)) return 'Data Scientist'
+  if (/\bdata\s+engineer\b|\betl\b|\bbig\s+data\b/.test(r)) return 'Data Engineer'
+  if (/\bsupply\s+chain\b|\berp\b|\bsap\b|\boracle\s+scm\b|\blogistics\b|\bprocurement\b|\binventory\b/.test(r)) return 'ERP / Supply Chain Consultant'
+  if (/\bbusiness\s+analyst\b|\bfunctional\s+analyst\b|\bsystems?\s+analyst\b/.test(r)) return 'Business Analyst'
+  if (/\bdata\s+analyst\b|\bbi\b|\bbusiness\s+intelligence\b|\btableau\b|\bpower\s*bi\b|\breporting\s+analyst\b/.test(r)) return 'Data Analyst / BI Specialist'
+  if (/\bdevops\b|\bsre\b|\bsite\s+reliability\b|\bcloud\s+engineer\b|\binfrastructure\b/.test(r) && !/\bsecurity\b/.test(r)) return 'DevOps & Cloud Engineer'
+  if (/\bsecurity\b|\binfosec\b|\bcyber\b|\bsoc\b/.test(r)) return 'Cloud Security Engineer'
+  if (/\bqa\b|\bsdet\b|\btest(?:ing)?\s+engineer\b|\bquality\s+assurance\b|\bautomation\s+engineer\b/.test(r)) return 'QA / SDET Automation Engineer'
+  if (/\bfrontend\b|\bfront-end\b|\bui\s+engineer\b|\breact\s+developer\b/.test(r)) return 'Frontend Developer'
+  if (/\bbackend\b|\bback-end\b|\bapi\s+engineer\b|\bserver\s+engineer\b/.test(r)) return 'Backend Engineer'
+  if (/\bfull\s*stack\b|\bfull-stack\b|\bfullstack\b/.test(r)) return 'Full Stack Developer'
+  if (/\bproduct\s+manager\b|\btechnical\s+product\b/.test(r)) return 'Product Manager'
+  if (/\bproject\s+manager\b|\bprogram\s+manager\b|\bscrum\s+master\b|\bagile\s+coach\b/.test(r)) return 'Project / Program Manager'
+  if (/\bsoftware\b|\bdeveloper\b|\bengineer\b|\bcoder\b/.test(r)) return 'Software Engineer'
 
-  if (/gen(?:erative)?\s*ai|llm|foundation model|prompt/i.test(r)) return 'Generative AI / LLM Engineer'
-  if (/(?:ai|ml|machine\s*learning|deep\s*learning)/i.test(r) && !/product|manager/i.test(r)) return 'AI / ML Engineer'
-  if (/data\s*scientist/i.test(r)) return 'Data Scientist'
-  if (/data\s*engineer|etl|pipeline|big\s*data/i.test(r)) return 'Data Engineer'
-  if (/data\s*analyst|bi|business\s*intelligence|tableau|power\s*bi/i.test(r)) return 'Data Analyst / BI Specialist'
-  if (/devops|sre|site\s*reliability|cloud\s*engineer|infrastructure/i.test(r) && !/security/i.test(r)) return 'DevOps & Cloud Engineer'
-  if (/security|infosec|cyber|soc/i.test(r)) return 'Cloud Security Engineer'
-  if (/qa|sdet|test|quality|automation\s*engineer/i.test(r)) return 'QA / SDET Automation Engineer'
-  if (/frontend|front-end|ui\s*engineer|react\s*developer/i.test(r)) return 'Frontend Developer'
-  if (/backend|back-end|api\s*engineer|server\s*engineer/i.test(r)) return 'Backend Engineer'
-  if (/full\s*stack|full-stack|fullstack/i.test(r)) return 'Full Stack Developer'
-  if (/product\s*manager|technical\s*product/i.test(r)) return 'Product Manager'
-  if (/project\s*manager|program\s*manager|scrum\s*master|agile\s*coach/i.test(r)) return 'Project / Program Manager'
-  if (/business\s*analyst|functional\s*analyst|systems\s*analyst/i.test(r)) return 'Business Analyst'
-  if (/erp|sap|salesforce|supply\s*chain|oracle/i.test(r)) return 'ERP / Supply Chain Consultant'
-  if (/software|developer|engineer|coder/i.test(r)) return 'Software Engineer'
-
-  return 'Software Engineer'
+  // Unknown role: no invented Software Engineer benchmark identity.
+  return ''
 }
 
 /**
@@ -230,12 +234,16 @@ export const ROLE_TECH_BENCHMARKS_90D = Object.freeze({
 export function getRoleTechBenchmark90d(targetRole = 'Software Engineer', experienceYears = 3) {
   const normRole = normalizeRoleToBenchmark(targetRole)
   const tier = mapExperienceYearsToTier(experienceYears)
-  const roleGroup = ROLE_TECH_BENCHMARKS_90D[normRole] || ROLE_TECH_BENCHMARKS_90D['Software Engineer']
-  const benchmark = roleGroup[tier] || roleGroup['3-5']
+  const roleGroup = ROLE_TECH_BENCHMARKS_90D[normRole]
+  // Generic numbers only, labelled as such — never presented as a
+  // role benchmark the candidate does not belong to.
+  const benchmark = (roleGroup || ROLE_TECH_BENCHMARKS_90D['Software Engineer'])[tier]
+    || (roleGroup || ROLE_TECH_BENCHMARKS_90D['Software Engineer'])['3-5']
 
   return {
-    targetRole: normRole,
-    canonicalRole: normRole,
+    targetRole: normRole || (typeof targetRole === 'string' ? targetRole : ''),
+    canonicalRole: normRole || 'General',
+    benchmarkSource: roleGroup ? 'role' : 'generic-fallback',
     experienceTier: tier,
     ...benchmark,
   }

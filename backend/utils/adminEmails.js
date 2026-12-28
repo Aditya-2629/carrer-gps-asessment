@@ -3,6 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import nodemailer from 'nodemailer'
 import { redactReportAsync } from './redactReportAsync.js'
+import { canonicalOverallScore } from './unlockedQualityFixes.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ASSETS_DIR = path.resolve(__dirname, '../assets')
@@ -149,13 +150,8 @@ function extractReportMeta(user, aiReport, settings = {}) {
     aiReport?.resume_agent?.candidateSnapshot?.targetRole ||
     user.answers?.targetRole ||
     'your target role', 120) || 'your target role'
-  const rawHealth = aiReport?.career_health_score
-  const scoreVal =
-    typeof rawHealth === 'object' && rawHealth !== null
-      ? (Number.isFinite(n59(rawHealth.overall)) ? Math.round(n59(rawHealth.overall)) : 72)
-      : Number.isFinite(n59(rawHealth))
-        ? Math.round(n59(rawHealth))
-        : 72
+  const canonicalScore = canonicalOverallScore(aiReport || {})
+  const scoreVal = canonicalScore != null ? Math.round(canonicalScore) : 72
   const bottleneckHeadline = oneLine(
     aiReport?.primary_bottleneck?.headline ||
     aiReport?.primary_bottleneck?.title ||
@@ -611,7 +607,7 @@ export const sendAdminReportEmail = async (userEmail, answers = {}, aiReport = {
     let reportHtml = `
       <div style="background:#f9fafb; padding:20px; border:1px solid #e5e7eb; border-radius:12px; margin-top:20px; font-family: sans-serif;">
         <h3 style="color:#10b981; margin-top:0; border-bottom: 2px solid #10b981; padding-bottom: 8px;">AI Career GPS Report</h3>
-        <p style="font-size: 15px;"><strong>Overall Score:</strong> <span style="color:#10b981; font-weight:bold; font-size:18px;">${escHtml(aiReport.career_health_score)}/100</span> (${escHtml(aiReport.score_label)})</p>
+        <p style="font-size: 15px;"><strong>Overall Score:</strong> <span style="color:#10b981; font-weight:bold; font-size:18px;">${escHtml(canonicalOverallScore(aiReport) ?? 'N/A')}/100</span> (${escHtml(aiReport.score_label)})</p>
         <table style="width:100%; border-collapse:collapse; margin: 15px 0;">
           <tr>
             <td style="padding: 6px 0; color: #4b5563;"><strong>Resume Score:</strong></td>

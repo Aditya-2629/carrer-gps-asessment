@@ -60,7 +60,7 @@ t('template bullet tell zyada', m8.bulletTemplate.templatePct > d1.measure.bulle
 
 // 9. Writer instruction exact hai
 const ins1 = buildSummaryVoiceInstruction(d1, { jdKeywords: ['Data Visualization'] })
-t('instruction first-person exact', /FIRST-PERSON/.test(ins1) && /40-60 words/.test(ins1) && /Data Visualization/.test(ins1))
+t('instruction first-person exact', /FIRST-PERSON/.test(ins1) && /40-75 words/.test(ins1) && /Data Visualization/.test(ins1))
 const ins3 = buildSummaryVoiceInstruction(d3)
 t('instruction no-i exact', /0 times/.test(ins3) && /Keep:/.test(ins3))
 const ins2 = buildSummaryVoiceInstruction(d2)
@@ -120,7 +120,7 @@ const built = buildFullResumeRewritePrompt({
 t('brief.summaryVoice wired', built.brief.summaryVoice?.voice === 'no-i')
 t('prompt mein exact faisla instruction',
   /SUMMARY VOICE DECISION/.test(built.messages[0].content)
-  && /40-60 words/.test(built.messages[0].content))
+  && /40-75 words/.test(built.messages[0].content))
 
 console.log(`summary-voice tod-phod ${pass}/${total} = ${Math.round(100 * pass / total)}%`)
 if (pass !== total) process.exit(1)
