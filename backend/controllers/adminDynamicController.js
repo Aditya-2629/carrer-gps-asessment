@@ -27,6 +27,8 @@ import {
   TASK_MODEL_ROUTING,
   TASK_METADATA,
   setModelOverrides,
+  normalizePaidModelId,
+  isGeminiModelId,
 } from '../ai/gateway/llmGateway.js'
 import {
   fetchFastCatchJds,
@@ -38,17 +40,17 @@ import { enqueueBucketRefresh } from '../jobs/marketJd/marketJdQueue.js'
 export const runtimeEngineConfig = {
   fastCatchTargetJds: parseInt(process.env.FAST_CATCH_TARGET_JDS || '35', 10),
   backgroundTargetJds: parseInt(process.env.MARKET_JD_TARGET_COUNT || '50', 10),
-  primaryModel: process.env.PRIMARY_MODEL || 'openai/gpt-oss-120b',
-  fallbackModel: process.env.FALLBACK_MODEL || 'google/gemini-3.5-flash-lite',
+  primaryModel: normalizePaidModelId(process.env.PRIMARY_MODEL || 'openai/gpt-oss-120b'),
+  fallbackModel: normalizePaidModelId(process.env.FALLBACK_MODEL || 'openai/gpt-oss-120b'),
   enableLinkedinPlaybook: process.env.ENABLE_LINKEDIN_PLAYBOOK !== 'false',
   taskModels: {
-    resumeAudit: process.env.RESUME_MODEL || 'openai/gpt-oss-120b',
-    linkedin: process.env.LINKEDIN_MODEL || 'openai/gpt-oss-120b',
-    unifiedSynthesis: process.env.SYNTHESIS_MODEL || 'openai/gpt-oss-120b',
-    actionPlan: process.env.ACTION_PLAN_MODEL || 'openai/gpt-oss-120b',
+    resumeAudit: normalizePaidModelId(process.env.RESUME_MODEL || 'openai/gpt-oss-120b'),
+    linkedin: normalizePaidModelId(process.env.LINKEDIN_MODEL || 'openai/gpt-oss-120b'),
+    unifiedSynthesis: normalizePaidModelId(process.env.SYNTHESIS_MODEL || 'openai/gpt-oss-120b'),
+    actionPlan: normalizePaidModelId(process.env.ACTION_PLAN_MODEL || 'openai/gpt-oss-120b'),
     // JD analysis is free-models-only; paid JD fallback stays OFF.
     jdExtraction: process.env.JD_MODEL || 'nvidia/nemotron-3.5-super-vl:free',
-    atlasChatbot: process.env.CHATBOT_MODEL || 'openai/gpt-oss-120b',
+    atlasChatbot: normalizePaidModelId(process.env.CHATBOT_MODEL || 'openai/gpt-oss-120b'),
   },
   lastUpdated: new Date(),
 }
@@ -102,7 +104,7 @@ async function buildTaskModelsPayload(overrides = {}) {
       provider: inferProviderFromModel(activeModel),
       activeModel,
       defaultModel,
-      fallbackModel: meta.fallbackModel || 'google/gemini-3.5-flash-lite',
+      fallbackModel: meta.fallbackModel || 'openai/gpt-oss-120b',
       avgInputTokens,
       avgOutputTokens,
       isOverridden: Boolean(typeof override === 'string' && override.trim() && override.trim() !== defaultModel),
@@ -132,8 +134,8 @@ async function buildTaskModelsSummary(overrides = {}) {
       (typeof directOverride === 'string' && directOverride.trim()) ||
       info?.activeModel ||
       TASK_MODEL_ROUTING[backendKey] ||
-      'google/gemini-3.5-flash-lite'
-    taskModels[uiKey] = activeModel
+      'openai/gpt-oss-120b'
+    taskModels[uiKey] = isGeminiModelId(activeModel) ? normalizePaidModelId(activeModel) : activeModel
     avgTokens[uiKey] = {
       input: info?.avgInputTokens ?? 0,
       output: info?.avgOutputTokens ?? 0,
@@ -349,8 +351,12 @@ export async function injectDynamicKey(req, res) {
       return res.status(400).json({ success: false, message: 'provider and key are required.' })
     }
 
-    if (!['openrouter', 'groq', 'gemini', 'apify'].includes(provider)) {
-      return res.status(400).json({ success: false, message: `Unknown provider "${provider}". Use openrouter, groq, gemini, or apify.` })
+    if (provider === 'gemini') {
+      console.warn('[ADMIN_FLAG] gemini_lane_blocked context=admin_key_inject model=gemini action=blocked_not_executed')
+      return res.status(400).json({ success: false, message: 'Gemini lane is blocked: paid lane is GPT-OSS 120B via OpenRouter only. Gemini keys are not accepted.' })
+    }
+    if (!['openrouter', 'groq', 'apify'].includes(provider)) {
+      return res.status(400).json({ success: false, message: `Unknown provider "${provider}". Use openrouter, groq, or apify.` })
     }
 
     // Persist into AppSettings.apiKeys[provider]
@@ -366,7 +372,6 @@ export async function injectDynamicKey(req, res) {
     applyDbApiKeys(updated?.apiKeys || {})
 
     if (provider === 'apify') apifyKeyPool.addKey(cleanToken, true)
-    if (provider === 'gemini') geminiKeyPool.addKey(cleanToken, true)
     if (provider === 'openrouter' && !process.env.OPENROUTER_API_KEY) {
       process.env.OPENROUTER_API_KEY = cleanToken
     }
@@ -456,8 +461,8 @@ export async function testDynamicKey(req, res) {
       url = 'https://api.groq.com/openai/v1/models'
       headers.Authorization = `Bearer ${testKey}`
     } else if (provider === 'gemini') {
-      url = 'https://generativelanguage.googleapis.com/v1beta/models'
-      headers['x-goog-api-key'] = testKey // Round10: secret URL query mein nahi (proxy/log leak)
+      console.warn('[ADMIN_FLAG] gemini_lane_blocked context=admin_key_test model=gemini action=blocked_not_executed')
+      return res.status(400).json({ success: false, message: 'Gemini lane is blocked: paid lane is GPT-OSS 120B via OpenRouter only.' })
     } else if (provider === 'apify') {
       url = 'https://api.apify.com/v2/users/me'
       headers.Authorization = `Bearer ${testKey}` // Round10 secret URL mein nahi
@@ -612,8 +617,8 @@ export async function syncRuntimeEngineConfigFromDb() {
     if (saved && typeof saved === 'object') {
       if (saved.fastCatchTargetJds !== undefined) runtimeEngineConfig.fastCatchTargetJds = saved.fastCatchTargetJds
       if (saved.backgroundTargetJds !== undefined) runtimeEngineConfig.backgroundTargetJds = saved.backgroundTargetJds
-      if (typeof saved.primaryModel === 'string' && saved.primaryModel) runtimeEngineConfig.primaryModel = saved.primaryModel
-      if (typeof saved.fallbackModel === 'string' && saved.fallbackModel) runtimeEngineConfig.fallbackModel = saved.fallbackModel
+      if (typeof saved.primaryModel === 'string' && saved.primaryModel) runtimeEngineConfig.primaryModel = normalizePaidModelId(saved.primaryModel)
+      if (typeof saved.fallbackModel === 'string' && saved.fallbackModel) runtimeEngineConfig.fallbackModel = normalizePaidModelId(saved.fallbackModel)
       if (saved.enableLinkedinPlaybook !== undefined) runtimeEngineConfig.enableLinkedinPlaybook = Boolean(saved.enableLinkedinPlaybook)
       if (saved.lastUpdated) runtimeEngineConfig.lastUpdated = saved.lastUpdated
     }
@@ -653,10 +658,10 @@ export async function updateEngineConfig(req, res) {
       }
     }
     if (primaryModel !== undefined && typeof primaryModel === 'string') {
-      runtimeEngineConfig.primaryModel = primaryModel.trim()
+      runtimeEngineConfig.primaryModel = normalizePaidModelId(primaryModel.trim())
     }
     if (fallbackModel !== undefined && typeof fallbackModel === 'string') {
-      runtimeEngineConfig.fallbackModel = fallbackModel.trim()
+      runtimeEngineConfig.fallbackModel = normalizePaidModelId(fallbackModel.trim())
     }
     if (enableLinkedinPlaybook !== undefined) {
       runtimeEngineConfig.enableLinkedinPlaybook = Boolean(enableLinkedinPlaybook)
@@ -674,8 +679,12 @@ export async function updateEngineConfig(req, res) {
       const applyMap = (src) => {
         for (const [k, v] of Object.entries(src)) {
           if (typeof v === 'string' && v.trim()) {
-            nextOverrides[k] = v.trim()
-            if (runtimeEngineConfig.taskModels) runtimeEngineConfig.taskModels[k] = v.trim()
+            // Gemini override persist nahi hoga: paid -> GPT-OSS, free
+            // Gemini -> drop (free default chain rahegi).
+            if (isGeminiModelId(v.trim()) && v.trim().endsWith(':free')) { delete nextOverrides[k]; continue }
+            const cleanVal = isGeminiModelId(v.trim()) ? normalizePaidModelId(v.trim()) : v.trim()
+            nextOverrides[k] = cleanVal
+            if (runtimeEngineConfig.taskModels) runtimeEngineConfig.taskModels[k] = cleanVal
           } else {
             delete nextOverrides[k]
           }
@@ -685,8 +694,8 @@ export async function updateEngineConfig(req, res) {
       if (taskModels && typeof taskModels === 'object' && !Array.isArray(taskModels)) applyMap(taskModels)
       if (modelOverrides && typeof modelOverrides === 'object') applyMap(modelOverrides)
       if (typeof taskKey === 'string' && taskKey.trim()) {
-        if (typeof modelId === 'string' && modelId.trim()) {
-          nextOverrides[taskKey.trim()] = modelId.trim()
+        if (typeof modelId === 'string' && modelId.trim() && !(isGeminiModelId(modelId.trim()) && modelId.trim().endsWith(':free'))) {
+          nextOverrides[taskKey.trim()] = isGeminiModelId(modelId.trim()) ? normalizePaidModelId(modelId.trim()) : modelId.trim()
         } else {
           delete nextOverrides[taskKey.trim()]
         }

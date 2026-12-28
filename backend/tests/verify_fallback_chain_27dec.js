@@ -1,7 +1,7 @@
 /**
  * Fallback chain tod-phod (27 Dec 2026, Aditya faisla 02:46):
- * GPT-OSS primary -> GPT-OSS retry -> Gemini Flash-Lite OpenRouter
- * -> deterministic template aakhri. Zero-paid mock, koi paid call nahi.
+ * GPT-OSS primary -> GPT-OSS retry -> GPT-OSS retry (Gemini blocked
+ * 28 Dec 2026) -> deterministic template aakhri. Zero-paid mock, koi paid call nahi.
  */
 import assert from 'assert'
 import { runFallbackChain, FALLBACK_CHAIN } from '../services/fallbackChain27Dec.js'
@@ -23,11 +23,11 @@ const failGen = (failCount, okText = '{"ok":true}') => {
   return gen
 }
 
-await t('chain order exact: gpt-oss, gpt-oss retry, gemini flash-lite', async () => {
+await t('chain order exact: gpt-oss, gpt-oss retry, gpt-oss retry_2 (no Gemini)', async () => {
   assert.deepStrictEqual(FALLBACK_CHAIN.map((a) => a.model),
-    ['openai/gpt-oss-120b', 'openai/gpt-oss-120b', 'google/gemini-3.5-flash-lite'])
+    ['openai/gpt-oss-120b', 'openai/gpt-oss-120b', 'openai/gpt-oss-120b'])
   assert.deepStrictEqual(FALLBACK_CHAIN.map((a) => a.role),
-    ['primary', 'gpt_oss_retry', 'gemini_fallback'])
+    ['primary', 'gpt_oss_retry', 'gpt_oss_retry_2'])
 })
 await t('primary pass: ek hi call, degraded nahi, gateway fallback band', async () => {
   const gen = failGen(0)
@@ -50,12 +50,12 @@ await t('primary fail, GPT-OSS retry pass', async () => {
   assert.strictEqual(r.trace[0].status, 'failed')
   assert.strictEqual(r.trace[1].status, 'success')
 })
-await t('dono GPT-OSS fail, Gemini Flash-Lite pass', async () => {
+await t('dono GPT-OSS fail, GPT-OSS retry_2 pass', async () => {
   const gen = failGen(2)
   const r = await runFallbackChain({ lane: 'test', generate: gen, request: {} })
   assert.strictEqual(gen.calls.length, 3)
-  assert.strictEqual(gen.calls[2].model, 'google/gemini-3.5-flash-lite')
-  assert.strictEqual(r.attemptRole, 'gemini_fallback')
+  assert.strictEqual(gen.calls[2].model, 'openai/gpt-oss-120b')
+  assert.strictEqual(r.attemptRole, 'gpt_oss_retry_2')
   assert.strictEqual(r.usedTemplate, false)
 })
 await t('teeno fail: template, degraded + admin flag, response null', async () => {
@@ -81,8 +81,10 @@ await t('invalid output bhi fail: chain aage badhti hai', async () => {
 const validPlan = JSON.stringify({
   recruiterVerdict: 'Test verdict',
   priorityActions: [{ title: 'A', steps: ['s1', 's2', 's3'] }],
-  sevenDayQuickPlan: Array.from({ length: 7 }, (_, i) => ({ day: i + 1, title: `Day ${i + 1}`, steps: ['a', 'b', 'c'] })),
-  milestonePathway: ['30 Days', '60 Days', '90 Days'].map((period) => ({ period, goal: 'g', actions: ['a', 'b', 'c'] })),
+  // Grounded steps: plan validator swap test (28 Dec) rejects a plan
+  // naming neither role nor skill nor company.
+  sevenDayQuickPlan: Array.from({ length: 7 }, (_, i) => ({ day: i + 1, title: `Day ${i + 1}`, steps: [`Prove SQL work at UnitedHealth for Healthcare Data Analyst roles, proof ${i + 1} differs.`, `b${i}`, `c${i}`] })),
+  milestonePathway: ['30 Days', '60 Days', '90 Days'].map((period, i) => ({ period, goal: 'g', actions: [`Close the Snowflake gap with one honest proof line, milestone ${i + 1} differs.`, `b${i}`, `c${i}`] })),
 })
 const planArgs = {
   targetRole: 'Healthcare Data Analyst',
@@ -91,12 +93,12 @@ const planArgs = {
   answers: { experienceYears: 8, frustration: 'Call nahi aata' },
   resumeJson: { experience: [{ company: 'UnitedHealth' }] },
 }
-await t('plan lane: dono GPT-OSS fail, Gemini se dynamic plan', async () => {
+await t('plan lane: dono GPT-OSS fail, GPT-OSS retry_2 se dynamic plan', async () => {
   const gen = failGen(2, validPlan)
   const plan = await generateDynamicActionPlan({ ...planArgs, options: { generateFn: gen, variationSeed: 42 } })
   assert.strictEqual(gen.calls.length, 3)
   assert.strictEqual(plan.isDynamic, true)
-  assert.strictEqual(plan.fallbackAttemptRole, 'gemini_fallback')
+  assert.strictEqual(plan.fallbackAttemptRole, 'gpt_oss_retry_2')
   assert.strictEqual(plan.degraded, true)
   assert.strictEqual(plan.fallbackTrace.length, 3)
 })
@@ -130,7 +132,7 @@ await t('report lane: teeno fail to deterministic default + admin flag', async (
   const gen = failGen(99)
   const out = await executeSinglePassSynthesis({ triage, user: { answers: {} }, resumeJson: {}, options: { generateFn: gen } })
   assert.strictEqual(gen.calls.length, 3)
-  assert.strictEqual(gen.calls[2].model, 'google/gemini-3.5-flash-lite')
+  assert.strictEqual(gen.calls[2].model, 'openai/gpt-oss-120b')
   assert.strictEqual(out.degradedReason, 'fallback_template_used')
   assert(out.adminFlags.some((f) => f.kind === 'llm_fallback_template'))
   assert(out.executiveSummary.length > 10)

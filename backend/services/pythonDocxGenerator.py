@@ -1451,6 +1451,20 @@ def build_docx_from_json(resume_data, output_path):
                     r_ed.font.size = Pt(10)
                     r_ed.font.bold = True
 
+                # Round81 mirror: GPA/coursework/honors render.
+                _edu_extra = []
+                _gpa = decode_html_entities(edu.get('gpa') or edu.get('cgpa') or '')
+                if _gpa:
+                    _edu_extra.append(_gpa if re.match(r'(?i)(cgpa|gpa|percentage)', _gpa) else f"GPA: {_gpa}")
+                for _d in edu.get('details') or []:
+                    _t = decode_html_entities(_d if isinstance(_d, str) else '')
+                    if _t:
+                        _edu_extra.append(_t)
+                for _extra in _edu_extra:
+                    p_ex = add_p(space_after=2)
+                    r_ex = p_ex.add_run(_extra)
+                    r_ex.font.name = 'Times New Roman'
+                    r_ex.font.size = Pt(9.5)
                 if degree or loc:
                     p_deg = add_p(space_after=2)
                     if degree:
@@ -1470,6 +1484,14 @@ def build_docx_from_json(resume_data, output_path):
         valid_certs = []
         for cert in certifications:
             c_text = decode_html_entities(cert if isinstance(cert, str) else (cert.get('name') or cert.get('title') or ''))
+            # Round81 mirror: issuer/year render once.
+            if c_text and not isinstance(cert, str):
+                _issuer = decode_html_entities(cert.get('issuer') or '')
+                _year = str(cert.get('year') or '')
+                if _issuer and _issuer.lower() not in c_text.lower():
+                    c_text = f"{c_text} | {_issuer}"
+                if _year and _year not in c_text:
+                    c_text = f"{c_text} | {_year}"
             if c_text and not is_reference_noise(c_text):
                 valid_certs.append(c_text)
         if valid_certs:
@@ -1593,10 +1615,22 @@ def build_docx_from_json(resume_data, output_path):
                 r.font.name = 'Times New Roman'
                 r.font.size = Pt(10)
 
+    # Round81 mirror: misc/additional information renders.
+    misc_items = _to_items(resume_data.get('misc') or resume_data.get('additionalInformation'))
+    if misc_items:
+        add_header("Additional Information")
+        for text in misc_items:
+            pb = add_p(space_after=3.5)
+            pb.paragraph_format.left_indent = Inches(0.2)
+            pb.add_run("\u2022  ").font.size = Pt(9)
+            r = pb.add_run(text)
+            r.font.name = 'Times New Roman'
+            r.font.size = Pt(10)
+
     _known_sections = ('Professional Summary', 'Work Experience',
                        'Projects', 'Technical Skills', 'Core Competencies',
                        'Education', 'Certifications',
-                       'Achievements', 'Languages', 'Links')
+                       'Achievements', 'Languages', 'Links', 'Additional Information')
     render_report['sectionOrder'] = [
         t for p in doc.paragraphs
         for t in _known_sections

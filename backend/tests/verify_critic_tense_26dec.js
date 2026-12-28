@@ -1,4 +1,6 @@
 // Critic tense fallback + check-40 calibration — 26 Dec 2026 evening.
+// 28 Dec lane-2: fixture verb orchestrate entered the dictionary, so
+// the unknown-verb fixture is now galvanize (still not in dictionary).
 // Run: node tests/verify_critic_tense_26dec.js  (0 paid)
 import { collectCriticTenseTasks, buildCriticTenseInstruction,
   validateCriticTenseAnswer, applyCriticTenseFix, bulletGrammarIssues,
@@ -12,10 +14,10 @@ const check = (name, cond) => { if (cond) { pass++; console.log('PASS', name) }
   else { fail++; console.log('FAIL', name) } }
 
 const ended = { roles: [{ company: 'OldCo', dates: 'Jan 2020 - Dec 2022',
-  bullets: ['Orchestrates sales reporting for 25 managers.'] }] }
+  bullets: ['Galvanizes sales reporting for 25 managers.'] }] }
 const tasks = collectCriticTenseTasks(ended)
 check('unknown verb task, ended=past', tasks.length === 1
-  && tasks[0].word === 'Orchestrates' && tasks[0].requiredTense === 'past')
+  && tasks[0].word === 'Galvanizes' && tasks[0].requiredTense === 'past')
 check('dictionary verb no critic task', collectCriticTenseTasks(
   { roles: [{ company: 'OldCo', dates: 'Jan 2020 - Dec 2022',
     bullets: ['Build sales reports and run queries.'] }] }).length === 0)
@@ -28,27 +30,27 @@ check('instruction: neighbours + aux check + word-only + unsure',
   && ins.includes('neighbourFixes') && ins.includes('ENDED')
   && ins.includes('Never guess'))
 check('valid replacement applies one word only', (() => {
-  const v = validateCriticTenseAnswer(tasks[0], { replacement: 'orchestrated' })
+  const v = validateCriticTenseAnswer(tasks[0], { replacement: 'galvanized' })
   const out = applyCriticTenseFix(ended, tasks[0], v)
-  return out.ok && out.text === 'Orchestrated sales reporting for 25 managers.' })())
+  return out.ok && out.text === 'Galvanized sales reporting for 25 managers.' })())
 check('unsure blocks', !validateCriticTenseAnswer(tasks[0], { unsure: true }).ok)
 check('malformed blocks', !validateCriticTenseAnswer(tasks[0],
-  { replacement: 'orchestrateed' }).ok)
+  { replacement: 'galvanizeed' }).ok)
 check('different verb blocks', !validateCriticTenseAnswer(tasks[0],
   { replacement: 'managed' }).ok)
 check('present form for past blocks', !validateCriticTenseAnswer(tasks[0],
-  { replacement: 'orchestrating' }).ok)
+  { replacement: 'galvanizing' }).ok)
 check('neighbour non-adjacent blocks', !validateCriticTenseAnswer(tasks[0],
-  { replacement: 'orchestrated',
+  { replacement: 'galvanized',
     neighbourFixes: [{ word: 'managers', replacement: 'leaders' }] }).ok)
 check('neighbour fix adjacent applies', (() => {
   const r = { roles: [{ company: 'OldCo', dates: 'Jan 2020 - Dec 2022',
-    bullets: ['Orchestrates migration reviews across 25 managers.'] }] }
+    bullets: ['Galvanizes migration reviews across 25 managers.'] }] }
   const t = collectCriticTenseTasks(r)[0]
-  const v = validateCriticTenseAnswer(t, { replacement: 'orchestrated',
+  const v = validateCriticTenseAnswer(t, { replacement: 'galvanized',
     neighbourFixes: [{ word: 'across', replacement: 'for' }] })
   const out = applyCriticTenseFix(r, t, v)
-  return out.ok && out.text === 'Orchestrated migration reviews for 25 managers.' })())
+  return out.ok && out.text === 'Galvanized migration reviews for 25 managers.' })())
 check('aux neighbour decides form: is+present3 task, passive ok', (() => {
   const r = { roles: [{ company: 'NowCo', dates: 'Jan 2023 - Present',
     bullets: ['Builds reports for 40 stakeholders; each suggestion is reviews before commit.'] }] }
@@ -56,9 +58,9 @@ check('aux neighbour decides form: is+present3 task, passive ok', (() => {
   return !!t && validateCriticTenseAnswer(t, { replacement: 'reviewed' }).ok
     && !validateCriticTenseAnswer(t, { replacement: 'reviewingg' }).ok })())
 check('grammar recheck catches has/is/they + present3',
-  bulletGrammarIssues('Has orchestrates reviews.').length > 0
-  && bulletGrammarIssues('They orchestrates reviews.').length > 0
-  && bulletGrammarIssues('Orchestrated reviews.').length === 0)
+  bulletGrammarIssues('Has galvanizes reviews.').length > 0
+  && bulletGrammarIssues('They galvanizes reviews.').length > 0
+  && bulletGrammarIssues('Galvanized reviews.').length === 0)
 check('passive tail not converted: is reviewed stays',
   repairTenseBullet('Builds reports; each suggestion is reviewed before commit.',
     { current: true }).text.includes('is reviewed'))

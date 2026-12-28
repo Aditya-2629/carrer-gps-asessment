@@ -21,6 +21,7 @@
  * closed (null) on any broken remnant so the caller reverts to the
  * candidate's original bullet instead of rendering a torn line.
  */
+import { cleanStripGarble, hasStripGarble } from '../utils/stripGarble.js'
 import {
   fractionClaimsIn, parseFractionDeclaration,
 } from '../agents/resume/bulletEngine/fractionClaims.js'
@@ -58,6 +59,7 @@ const phrasePattern = (phrase) => String(phrase).trim().toLowerCase()
 // Post-strip grammar gate: a torn remnant fails closed (null) and
 // the caller reverts to the original bullet. Clean strips only.
 function stripGrammarBroken(out, addedMetrics) {
+  if (hasStripGarble(out)) return true // verify13 torn hyphen/possessive/article
   if (!out || out.split(/\s+/).filter(Boolean).length < 3) return true
   if (/(^|\s)[-–—]\d/.test(out)) return true // orphan range tail "-3 hours"
   if (/\d\s*[-–—]\s*([,.;:]|$)/.test(out)) return true
@@ -68,6 +70,10 @@ function stripGrammarBroken(out, addedMetrics) {
   // Qualifier left governing nothing: "saving roughly of weekly
   // prep", "saving roughly hours of prep".
   if (/\b(?:roughly|about|around|nearly|almost)\s+of\b/i.test(out)) return true
+  // Lane D 28 Dec: "by roughly 60% for weekly" stripped to
+  // "by roughly for weekly" shipped — qualifier governing a
+  // preposition is torn, fail closed.
+  if (/\b(?:by\s+)?(?:roughly|about|around|nearly|almost|approximately)\s+(?:for|with|in|on|at|to|from|across|weekly|daily|monthly)\b/i.test(out)) return true
   if (/\b(?:roughly|about|around|nearly|almost)\s+(?:hours?|days?|weeks?|minutes?|months?|years?|extracts?)\b/i.test(out)) return true
   // Comparative claim gutted its clause: "making prep twice as
   // fast" -> "making prep." A <=3-word final clause after removing
@@ -147,7 +153,7 @@ export function stripSuggestedMetrics(text, addedMetrics = []) {
     .replace(/\s+\bby\s+(?=(?:weekly|daily|monthly|annually|yearly|across)\b)/gi, ' ')
     .replace(/\s+\bby\s+(?:about|around|roughly|approximately|approx\.?|nearly|almost)?\s*(?=[,.;:]|$)/gi, '')
     .replace(/\s+\b(?:about|around|roughly|approximately|approx\.?|nearly|almost)\s*(?=[,.;:]|$)/gi, '')
-  out = out.replace(/\s{2,}/g, ' ').replace(/\s+([,.;:])/g, '$1').trim()
+  out = cleanStripGarble(out.replace(/\s{2,}/g, ' ').replace(/\s+([,.;:])/g, '$1').trim())
   for (const metric of metrics) {
     const raw = metric
     if (/%|percent/i.test(raw)) {

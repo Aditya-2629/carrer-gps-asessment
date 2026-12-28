@@ -6,7 +6,6 @@ import {
   batchGenerateEmbeddings,
   queryRAGSystem,
 } from '../utils/ragEngine.js'
-import { generateContentWithFallback } from '../utils/geminiClient.js'
 import { zipUncompressedTotal, MAX_DOCX_UNCOMPRESSED } from '../services/documentParser/docxParser.js' // Round18 KB lane zip-bomb precheck (resume lane mein tha, yahan nahi)
 
 // Import text parsers dynamically with fallbacks
@@ -19,13 +18,13 @@ try {
   // paid Gemini fallback par jaata tha (5MB se bada seedha khaali).
   PDFParseCtor = (await import('pdf-parse')).PDFParse
 } catch (e) {
-  console.warn('pdf-parse module load notice, will use Gemini fallback for PDF parsing if needed.')
+  console.warn('pdf-parse module load notice, deterministic PDF parsing unavailable (Gemini fallback blocked).')
 }
 
 try {
   mammoth = (await import('mammoth')).default
 } catch (e) {
-  console.warn('mammoth module load notice, will use Gemini fallback for DOCX parsing if needed.')
+  console.warn('mammoth module load notice, deterministic DOCX parsing unavailable (Gemini fallback blocked).')
 }
 
 // Extract raw text from uploaded Buffer based on mimetype / extension
@@ -57,7 +56,7 @@ export const extractTextFromBuffer = async (buffer, mimeType, originalName) => {
           return result.value.trim().slice(0, 2_000_000) // Round18 text cap
         }
       } catch (err) {
-        console.warn('Mammoth docx parsing error, trying Gemini fallback:', err.message)
+        console.warn('Mammoth docx parsing error, no Gemini fallback (blocked):', err.message)
       }
     }
   }
@@ -74,40 +73,19 @@ export const extractTextFromBuffer = async (buffer, mimeType, originalName) => {
           return parsed.text.trim().slice(0, 2_000_000) // Round18 text cap
         }
       } catch (err) {
-        console.warn('pdf-parse error, trying Gemini fallback:', err.message)
+        console.warn('pdf-parse error, no Gemini fallback (blocked):', err.message)
       } finally {
         await parser.destroy?.().catch(() => {})
       }
     }
   }
 
-  // 4. Gemini AI Fallback — Round18: 15MB file base64 paid call mein jaati thi; 5MB se badi par fallback nahi.
-  if (buffer.length > 5 * 1024 * 1024) return ''
-  // Round36: naam/mime jhootha ho to paid call nahi — asal PDF/DOCX
-  // magic bytes hi Gemini tak jaayein, corrupt/renamed binary nahi.
-  const head = buffer.subarray(0, 8)
-  const isPdfBytes = head.subarray(0, 5).toString('latin1') === '%PDF-'
-  const isZipBytes = head[0] === 0x50 && head[1] === 0x4b
-  const isOleBytes = head[0] === 0xd0 && head[1] === 0xcf && head[2] === 0x11 && head[3] === 0xe0
-  if (!isPdfBytes && !isZipBytes && !isOleBytes) return ''
-  try {
-    const filePart = {
-      inlineData: {
-        data: buffer.toString('base64'),
-        mimeType: mimeType || 'application/pdf',
-      },
-    }
-    const prompt = 'Extract all readable text from this document verbatim. Return raw text only with line breaks, no markdown formatting or comments.'
-    const { text } = await generateContentWithFallback({
-      contents: [prompt, filePart],
-      modelName: 'gemini-3.6-flash',
-    })
-    if (text && text.trim()) return text.trim().slice(0, 2_000_000) // Round36 cap baaki lanes jaisa
-  } catch (err) {
-    console.error('Gemini fallback text extraction error:', err.message)
-  }
+  // 4. Gemini fallback BLOCKED (28 Dec 2026: paid lane sirf GPT-OSS).
+  // Deterministic parsers (mammoth/pdf-parse) upar chal chuke; woh fail
+  // hon to honest khaali + admin flag, koi paid Gemini extraction nahi.
+  console.warn('[ADMIN_FLAG] gemini_lane_blocked context=kb_extract model=gemini action=blocked_deterministic_only')
 
-  // Round36: Gemini fail ho to binary garbage KB mein nahi jaayega —
+  // Round36: parser fail ho to binary garbage KB mein nahi jaayega —
   // pehle raw bytes text ban ke chunk/embed hote the. Honest khaali,
   // upload handler saaf error deta hai.
   return ''

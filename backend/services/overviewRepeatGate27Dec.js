@@ -340,7 +340,7 @@ export function finalizeOverviewPlan(plan = {}, ctx = {}) {
       kind: decision.rollback ? 'plan_repair_rolled_back' : 'plan_repeat_unresolved',
       action: decision.rollback
         ? `Plan repair looked like it dropped quality (${decision.worsened.join('; ')}), rolled back to the old state. Admin please check by hand.`
-        : `A repeat is left in the plan (duplicate/template ${repCheck.flags.length}, alreadyTried repeat ${triedCheck.flags.length}). Admin please fix before sending.`,
+        : `A repeat is left in the plan (duplicate/template ${repCheck.flags.length}, alreadyTried repeat ${triedCheck.flags.length}). Exact fault(s): ${[...repCheck.flags, ...triedCheck.flags].slice(0, 6).map((f) => JSON.stringify(f)).join('; ')}. Expected fix: change only the named card/step (next-level step for alreadyTried concepts, never the same suggestion again), then re-check. Admin please fix before sending.`,
     }]
   }
   return finalPlan

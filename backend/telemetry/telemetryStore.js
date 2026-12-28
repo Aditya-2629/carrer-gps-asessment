@@ -24,7 +24,7 @@ class TelemetryRingBuffer {
       id: s75(call.id, '') || `req_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
       agent: s75(call.agent, 'resume'),
       stage: s75(call.stage, 'General Synthesis'),
-      model: s75(call.model, 'google/gemini-3.5-flash-lite'),
+      model: s75(call.model, 'openai/gpt-oss-120b'),
       inputTokens: n75(call.inputTokens),
       outputTokens: n75(call.outputTokens),
       totalTokens: n75(call.inputTokens) + n75(call.outputTokens),

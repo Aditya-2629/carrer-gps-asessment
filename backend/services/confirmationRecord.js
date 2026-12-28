@@ -43,14 +43,19 @@
  * for records, record shape validation.
  */
 import { stripSuggestedMetrics } from './docxGate.js'
+import { cleanStripGarble } from '../utils/stripGarble.js'
 import { skillSense, ANCHOR_SENSE_THRESHOLD } from '../agents/resume/bulletEngine/anchorScore.js'
 import {
   classifyMetric, derivablePercents, multiplierClaims,
   RESULT_PERCENT_CAP, allocateResultPercentCap, declaredResultClaim,
   preservedResultClaimCount, resultClaimTokensIn, suggestedMetricPolicyViolations,
+  metricBasisDisclosure,
 } from '../agents/resume/bulletEngine/metricLadder.js'
 import { foldUnicode, extractNumberTokens } from '../agents/resume/validation/rewriteGuards.js'
 import { paddingIssuesFor } from '../agents/resume/bulletEngine/paddingGuard.js'
+import {
+  resolveShippedRewriteText, syncShippedRewriteAliases,
+} from '../utils/emptyRewriteGuard.js'
 
 export const CONFIRMATION_POLICY = 'default_allow_disclosed'
 export { ANCHOR_SENSE_THRESHOLD, skillSense }
@@ -87,9 +92,10 @@ const asIdSet = (ids) => new Set(
   (Array.isArray(ids) ? ids : []).map(cleanId).filter(Boolean)
 )
 const bulletIdOf = (b) => cleanId(b?.bulletId)
-const rewriteTextOf = (b) => strOnly(
-  b?.rewrittenText || b?.readyToUseRewrite || b?.rewritten || b?.rewrittenBullet || b?.rewrite || ''
-)
+// Verify6: proposedRewrite/improved missing here meant the DOCX
+// gate judged (and could strip/exclude on) a stale alias while the
+// woven clause shipped via another alias. Declared-aware one text.
+const rewriteTextOf = (b) => resolveShippedRewriteText(b)
 const originalTextOf = (b) => strOnly(
   b?.original || b?.originalBullet || b?.originalText || b?.sourceText || ''
 )
@@ -160,14 +166,16 @@ export function stripSkillPhrase(text, skill) {
   const pat = k.split(' ')
     .map((word) => [...word].map(charPat).join('[\\u200b-\\u200f\\ufeff]*'))
     .join('[\\s\\-_/]+')
-  return text
+  return cleanStripGarble(text
+    .replace(new RegExp(`(^|[^a-z0-9+#])${pat}[-–—][a-z]{3,}(?=$|[^a-z0-9+#])`, 'gi'), '$1')
+    .replace(new RegExp(`(^|[^a-z0-9+#])${pat}['’]s\\s+`, 'gi'), '$1')
     .replace(new RegExp(`(^|[^a-z0-9+#])${pat}(?=$|[^a-z0-9+#])`, 'gi'), '$1')
     .replace(/\s+([,.;:!?|/])/g, '$1')
     .replace(/([|/])\s*([|/])/g, '$1')
     .replace(/^\s*[|/]\s*/, '')
     .replace(/\s*[|/]\s*$/, '')
     .replace(/\s{2,}/g, ' ')
-    .trim()
+    .trim())
 }
 
 // ---------- metric tokens ----------
@@ -586,9 +594,11 @@ function analyzeClaims({
   // in the final bullets. Candidate-original (and derived/admin)
   // claims consume slots first and are never stripped; declared
   // suggested result claims fill only the remaining slots, strongest
-  // first. Scope/time/count declarations are uncapped. Excess,
-  // over-50% and basis-empty declared metrics are policy-blocked:
-  // gate strips them, disclosure/prep doc say why (never silent).
+  // first. Scope/time/count declarations are uncapped. Excess and
+  // over-50% declared metrics are policy-blocked: gate strips them,
+  // disclosure/prep doc say why (never silent). Basis-empty declared
+  // metrics are kept with a reconstructed, flagged basis (Lane A
+  // audit, 28 Dec) — a basis not stored must not drop a clean rewrite.
   // Admin-edited and admin-confirmed new-added bullets are human
   // authorship: exempt from blocking, their claims count as preserved.
   let preservedResultPercentCount = 0
@@ -908,17 +918,23 @@ function disclosureOf(a) {
     const m = x.metric
     if (m.level === 'suggested_unverified') {
       if (x.renders && x.declaredMetrics.length > 0) {
+        const gateBasis = metricBasisDisclosure(x.bullet || {}, x.declaredMetrics)
         defaultAllowed.push({
           kind: 'metric', bulletId: x.bulletId || null, metrics: x.declaredMetrics,
           source: 'default_allow', metricStatus: 'suggested_unverified',
+          ...(gateBasis.basisMissing
+            ? { basisMissing: true, basisReconstructed: true, metricBasis: gateBasis.metricBasis } : {}),
           rewrittenText: x.rewrittenText, original: x.originalText,
         })
         // Metric-lane disclosure: basis / verify / interview question /
         // defend guidance from the writer ride into the prep entry so
         // the preparation document can tell the candidate exactly
         // which number was suggested, why, and how to defend it.
+        const basisDisclosure = metricBasisDisclosure(x.bullet || {}, x.declaredMetrics)
         const metricDisclosure = {
-          ...(x.bullet?.metricBasis ? { metricBasis: x.bullet.metricBasis } : {}),
+          metricBasis: basisDisclosure.metricBasis,
+          basisMissing: basisDisclosure.basisMissing,
+          basisReconstructed: basisDisclosure.basisReconstructed,
           ...(x.bullet?.metricVerify ? { metricVerify: x.bullet.metricVerify } : {}),
           ...(x.bullet?.metricInterviewQuestion ? { metricInterviewQuestion: x.bullet.metricInterviewQuestion } : {}),
           ...(x.bullet?.metricDefend ? { metricDefend: x.bullet.metricDefend } : {}),
@@ -960,7 +976,7 @@ function disclosureOf(a) {
           question: `Not added to your resume: "${x.undeclaredMetrics.join(', ')}" appeared without being declared as a suggested metric, so it was removed. If this number is real, tell admin so it can be added honestly.`,
         })
       }
-      // Policy-blocked declared metrics (cap / size / basis): visible
+      // Policy-blocked declared metrics (cap / size): visible
       // in admin blocked list AND prep doc with the exact reason —
       // dropped-by-cap is disclosed, never silent (v7).
       for (const reason of [...new Set((x.policyBlockedMetrics || []).map((p) => p.reason))]) {
@@ -978,7 +994,7 @@ function disclosureOf(a) {
             ? `Not added to your resume: the suggested number "${metrics.join(', ')}" was dropped by the resume-wide metric cap — only the strongest ${RESULT_PERCENT_CAP} percentage/result numbers are kept, and your original numbers are kept first. Too many percentages make a resume read fabricated, so this one was removed; the bullet itself stays.`
             : reason === 'suggested_metric_too_large'
               ? `Not added to your resume: the suggested number "${metrics.join(', ')}" is over the 50% limit for a suggested result, so it was removed. If a change that large is real, tell admin with the baseline so it can be added honestly.`
-              : `Not added to your resume: the suggested number "${metrics.join(', ')}" came with no basis explaining why that size fits this work, so it was removed.`,
+              : `Not added to your resume: the suggested number "${metrics.join(', ')}" was removed by metric policy (${reason}).`,
         })
       }
       if (!x.renders && x.declaredMetrics.length > 0) {
@@ -1392,8 +1408,8 @@ export function gateBulletsForDocx(tailoredBullets = [], opts = {}) {
       ...policyBlocked.map((p) => p.metric),
     ]
     if (stripMetrics.length > 0) {
-      const textKey = b.rewrittenText != null ? 'rewrittenText' : 'rewritten'
-      const strippedRaw = stripSuggestedMetrics(b[textKey] || x.rewrittenText, stripMetrics)
+      const strippedRaw = stripSuggestedMetrics(
+        resolveShippedRewriteText(b) || x.rewrittenText, stripMetrics)
       // Verify the strip actually removed every blocked claim:
       // multiplier words ("doubled") have no digit for the stripper
       // and would otherwise ride through unchanged.
@@ -1407,15 +1423,18 @@ export function gateBulletsForDocx(tailoredBullets = [], opts = {}) {
               .test(strippedRaw))))
         ? strippedRaw : null
       if (stripped) {
-        gatedBullets.push({
-          ...b, [textKey]: stripped,
+        // Verify6: strip syncs EVERY alias — updating one textKey
+        // left the blocked metric (or a stale pre-weave text) in
+        // proposedRewrite/rewrite for the next consumer.
+        gatedBullets.push(syncShippedRewriteAliases({
+          ...b,
           addedMetrics: x.declaredMetrics,
           metricStrippedForDocx: true,
           undeclaredMetricsStripped: x.undeclaredMetrics,
           ...(policyBlocked.length ? { policyBlockedMetrics: policyBlocked } : {}),
           ...((x.metricCapDropped || []).length
             ? { metricCapDropped: x.metricCapDropped } : {}),
-        })
+        }, stripped))
       } else {
         excluded.push({
           bulletId: x.bulletId || null,
@@ -1429,7 +1448,7 @@ export function gateBulletsForDocx(tailoredBullets = [], opts = {}) {
       }
       continue
     }
-    gatedBullets.push(b)
+    gatedBullets.push(syncShippedRewriteAliases({ ...b }))
   }
 
   // Strip list: blocked skills that are not default-allowed anywhere.

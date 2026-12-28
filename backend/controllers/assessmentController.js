@@ -36,13 +36,15 @@ import { costTracker } from '../utils/costTracker.js'
 import { analyzeTimeline } from '../agents/resume/signals/timelineAnalyzer.js'
 import { isR2Configured, uploadToR2, deleteFromR2 } from '../services/r2StorageService.js'
 import { redactReportAsync } from '../utils/redactReportAsync.js'
-import { syncRewritesForCandidateRead, stampCanonicalNumbers } from '../utils/unlockedQualityFixes.js' // Round81 purane report rewrites candidate read par sync
+import { syncRewritesForCandidateRead, stampCanonicalNumbers, canonicalOverallScore } from '../utils/unlockedQualityFixes.js' // Round81 purane report rewrites candidate read par sync
+import { resolveShippedRewriteText, syncShippedRewriteAliases } from '../utils/emptyRewriteGuard.js'
 import { regenerationUnlockReset } from '../utils/unlockGrant.js'
 import { validateAnswersInput, validateResumeFile } from '../services/wireupGuards.js'
 import { recordError } from '../services/errorTracking.js'
-import { acquirePaidLane, paidLane429 } from '../utils/paidLaneGuard.js'
+import { acquirePaidLane, paidLane429, isGenerationRunning } from '../utils/paidLaneGuard.js'
 import { verifyUserToken } from '../utils/userAuth.js'
 import { verifyAdminToken, verifyPreviewToken } from '../utils/adminAuth.js'
+import { extractShipGate } from '../services/adminV2View.js'
 import { PRECISION } from '../ai/promptPrecision.js'
 import { sanitizeMongoInputs } from '../utils/sanitizeMongoInputs.js' // Round18 multipart/JSON.parse sanitizer bypass band
 import { normalizeLinkedInUrl, extractLinkedInUrl } from '../utils/linkedinUrlUtils.js' // Round28 strict extraction (substring bypass band)
@@ -575,6 +577,11 @@ export const saveAnswers = async (req, res) => {
     // Round 4 safe default: coupon grant preserve (count generation
     // entry par), call/admin unlock reset — utils/unlockGrant.js.
     const saveReset = regenerationUnlockReset(user)
+    // New answers/resume supersede the stored report: mark it stale so
+    // no surface (candidate read, coupon, admin deliver/preview)
+    // presents the previous report as current while regeneration runs
+    // or if it never runs. Cleared on fresh generation / hash reuse.
+    if (user.aiReport) user.reportStaleAt = new Date()
     user.reportUnlocked = saveReset.fields.reportUnlocked
     user.unlockedAt = saveReset.fields.unlockedAt
     user.deliveredAt = null
@@ -666,8 +673,12 @@ export const generateReport = async (req, res) => {
   // Round12: direct generation report-job queue + 5/hour guard bypass
   // karta tha (sirf per-IP limiter). Per-user wahi 5/hour + concurrent 1;
   // admin bypass. Stream lane ke saath bucket shared hai.
+  // Admin bypasses the hourly cap, never concurrency: a second
+  // generation beside a running report job is double paid work.
   const genGuard = req.isAdmin
-    ? { allowed: true, release: () => {} }
+    ? (isGenerationRunning(userId)
+      ? { allowed: false, reason: 'concurrent', retryAfterSeconds: 30, release: () => {} }
+      : { allowed: true, release: () => {} })
     : acquirePaidLane('generation', userId, { maxPerHour: 5, maxConcurrent: 1 })
   if (!genGuard.allowed) {
     return paidLane429(res, genGuard, genGuard.reason === 'concurrent'
@@ -796,7 +807,9 @@ export const generateReportStream = async (req, res) => {
 
   // Round12: stream bhi wahi generation bucket (direct lane bypass band).
   const genGuard = req.isAdmin
-    ? { allowed: true, release: () => {} }
+    ? (isGenerationRunning(userId)
+      ? { allowed: false, reason: 'concurrent', retryAfterSeconds: 30, release: () => {} }
+      : { allowed: true, release: () => {} })
     : acquirePaidLane('generation', userId, { maxPerHour: 5, maxConcurrent: 1 })
   if (!genGuard.allowed) {
     return paidLane429(res, genGuard, 'Your report is already being made or you have created several reports in the last hour — please wait for the countdown.')
@@ -956,7 +969,7 @@ export const chatResume = async (req, res) => {
     const candidateName = r.candidateName || user.name || resumeData.candidate_name || 'Candidate'
     const firstName = candidateName.trim().split(/\s+/)[0]
     const targetRole = r.target_role || ans.targetRole || resumeData.target_role || 'Software Engineer'
-    const overallScore = r.career_health_score ?? 'not available in report' // Team1: no invented 79
+    const overallScore = canonicalOverallScore(r) ?? 'not available in report' // Team1: no invented 79; Lane C canonical
 
     const experiences = resumeData.experiences || resumeData.experience || []
     const currentExp = experiences[0] || {}
@@ -1036,7 +1049,7 @@ RULES:
       let replyText = ''
       try {
         // GPT-OSS primary; gateway chain adds the GPT-OSS retry and the
-        // Flash-Lite fallback (visible in fallbackTrace).
+        // GPT-OSS retry fallback (visible in fallbackTrace).
         const response = await llmGateway.generate({
           purpose: 'assessment_report',
           task: 'report_chatbot',
@@ -1044,7 +1057,7 @@ RULES:
           reqId: chatReqId,
           preferredProvider: 'openrouter',
           model: 'openai/gpt-oss-120b',
-          fallbackModels: ['openai/gpt-oss-120b', 'google/gemini-3.5-flash-lite'],
+          fallbackModels: ['openai/gpt-oss-120b', 'openai/gpt-oss-120b'],
           messages: chatMessages,
           responseFormat: 'text',
           temperature: 0.3,
@@ -1150,12 +1163,16 @@ export const getReport = async (req, res) => {
       return res.status(404).json({ message: 'User not found.' })
     }
 
-    if (!user.aiReport) {
+    const isAdminRead = req.isAdmin === true || req.isPreview === true
+    if (!user.aiReport || (user.reportStaleAt && !isAdminRead)) {
       // Not an error: the report is still being made. 200 + flag keeps the
-      // candidate console clean while the loader waits.
+      // candidate console clean while the loader waits. A stale report
+      // (new answers saved, regeneration pending) is never served as
+      // current to the candidate; admin/preview still see it, flagged.
       return res.status(200).json({
         success: true,
         reportReady: false,
+        reportStale: Boolean(user.reportStaleAt),
         message: 'Your report is still being made.',
         isVerified: user.isVerified,
         hasAnswers: Boolean(user.answers && Object.keys(user.answers).length > 0),
@@ -1164,7 +1181,11 @@ export const getReport = async (req, res) => {
 
     const settings = await getGlobalSettings().catch(() => ({ teaserModeEnabled: true })) // fail-closed: settings fail = teaser ON
     const teaserModeEnabled = Boolean(settings.teaserModeEnabled)
-    const reportUnlocked = Boolean(user.reportUnlocked)
+    const candidateReportUnlocked = Boolean(user.reportUnlocked)
+    // Admin preview is a full admin read (signed 15-min token): a
+    // locked candidate report must not render locked in preview.
+    // Candidate truth rides along separately; nothing is mutated.
+    const reportUnlocked = candidateReportUnlocked || isAdminRead
     // Round81: unlocked purane report ke rewrites audit mein sync karo
     // (admin mein the, candidate mein gayab). Locked par kabhi nahi.
     const readableReport = stampCanonicalNumbers((!teaserModeEnabled || reportUnlocked)
@@ -1174,6 +1195,10 @@ export const getReport = async (req, res) => {
       ...safeReport,
       teaserModeEnabled,
       reportUnlocked,
+      candidateReportUnlocked,
+      isPreview: req.isPreview === true,
+      reportStale: Boolean(user.reportStaleAt),
+      reportStaleAt: user.reportStaleAt || null,
       callBookingUrl: settings.callBookingUrl || '',
       whatsappCtaNumber: settings.whatsappCtaNumber || '',
     })
@@ -1198,13 +1223,18 @@ export const getTeaserConfig = async (req, res) => {
     const isAdminReq = bearer ? verifyAdminToken(bearer).valid : false
     const pv = verifyPreviewToken(req.headers['x-preview-token'])
     const isPreview = pv.valid && String(pv.userId) === String(userId)
+    let candidateReportUnlocked = false
     if ((isSelf || isAdminReq || isPreview) && userId && mongoose.Types.ObjectId.isValid(userId)) {
       const user = await User.findById(userId).select('reportUnlocked').lean()
-      reportUnlocked = Boolean(user?.reportUnlocked)
+      candidateReportUnlocked = Boolean(user?.reportUnlocked)
+      // Preview/admin view is fully unlocked; candidate truth separate.
+      reportUnlocked = candidateReportUnlocked || isPreview || isAdminReq
     }
     return res.status(200).json({
       teaserModeEnabled: Boolean(settings.teaserModeEnabled),
       reportUnlocked,
+      candidateReportUnlocked,
+      isPreview,
       callBookingUrl: settings.callBookingUrl || '',
       whatsappCtaNumber: settings.whatsappCtaNumber || '',
       socialLinksConfig: normalizeSocialLinksConfig(settings.socialLinksConfig),
@@ -1232,13 +1262,15 @@ export const getPublicReportById = async (req, res) => {
   try {
     const [user, settings] = await Promise.all([
       User.findById(id)
-        .select('name targetRole answers aiReport reportUnlocked resumeJson')
+        .select('name targetRole answers aiReport reportUnlocked reportStaleAt resumeJson')
         .lean(),
       getGlobalSettings().catch(() => ({ teaserModeEnabled: true, teaserVisiblePercent: 50 })), // fail-closed
     ])
 
-    if (!user || !user.aiReport) {
-      return res.status(404).json({ success: false, message: 'Report not found or expired.' })
+    if (!user || !user.aiReport || user.reportStaleAt) {
+      // Stale = previous report after a new submission; public link
+      // must not serve it as current while regeneration is pending.
+      return res.status(404).json({ success: false, code: user?.reportStaleAt ? 'REPORT_STALE' : undefined, message: 'Report not found or expired.' })
     }
 
     const candidateName =
@@ -1332,13 +1364,13 @@ export const getPublicReportPdfById = async (req, res) => {
   try {
     const [user, settings] = await Promise.all([
       User.findById(id)
-        .select('name targetRole answers aiReport reportUnlocked resumeJson')
+        .select('name targetRole answers aiReport reportUnlocked reportStaleAt resumeJson')
         .lean(),
       getGlobalSettings().catch(() => ({ teaserModeEnabled: true })), // fail-closed: settings fail = teaser ON
     ])
 
-    if (!user || !user.aiReport) {
-      return res.status(404).json({ success: false, message: 'Report not found or expired.' })
+    if (!user || !user.aiReport || user.reportStaleAt) {
+      return res.status(404).json({ success: false, code: user?.reportStaleAt ? 'REPORT_STALE' : undefined, message: 'Report not found or expired.' })
     }
 
     const candidateName =
@@ -1458,10 +1490,13 @@ export const downloadAtsResumeDocx = async (req, res) => {
 
     // 1. Executive Summary Rewrite wiring
     const summaryRewrite =
+      ra.summaryOptimization?.shippedSummary ||
       ra.summaryOptimization?.rewrittenSummary ||
       ra.executiveSummaryRewrite ||
+      ra.dashboard?.summaryOptimization?.shippedSummary ||
       ra.dashboard?.summaryOptimization?.rewrittenSummary ||
       ra.overallReview?.summary ||
+      aiReport.summaryOptimization?.shippedSummary ||
       aiReport.summaryOptimization?.rewrittenSummary ||
       aiReport.executiveSummaryRewrite ||
       null
@@ -1612,7 +1647,7 @@ export const downloadAtsResumeDocx = async (req, res) => {
     ].map((rw) => {
       if (rw?.bulletId && editedOverrides.has(rw.bulletId)) {
         const edited = editedOverrides.get(rw.bulletId)
-        return { ...rw, rewrittenText: edited, readyToUseRewrite: edited, rewritten: edited, rewrittenBullet: edited }
+        return syncShippedRewriteAliases({ ...rw }, edited)
       }
       return rw
     })
@@ -1622,12 +1657,21 @@ export const downloadAtsResumeDocx = async (req, res) => {
       const rewriteMap = new Map()
       rawDirectRewrites.forEach((rw) => {
         const orig = (rw.originalBullet || rw.original || rw.originalText || rw.sourceText || '').trim().toLowerCase()
-        const target = (rw.rewrittenBullet || rw.rewrite || rw.tailoredBullet || rw.text || rw.rewrittenText || '').trim()
+        // Verify6 concrete drop: `rw.text` (the ORIGINAL on audit
+        // entries) beat rewrittenText/proposedRewrite here, so a
+        // scorecard-suppressed weave (rewrite=null, clause in
+        // proposedRewrite) "upgraded" the canonical bullet to its
+        // own original and the clause vanished before DOCX. One
+        // declared-aware shipped text; an original-equal target
+        // never overwrites a real rewrite for the same pointer.
+        const target = resolveShippedRewriteText(rw).trim()
         if (orig && target) {
-          rewriteMap.set(orig, target)
-          if (orig.length >= 35) {
-            rewriteMap.set(orig.slice(0, 35), target)
+          const keep = (key) => {
+            const prev = rewriteMap.get(key)
+            if (!prev || prev.trim().toLowerCase() === orig) rewriteMap.set(key, target)
           }
+          keep(orig)
+          if (orig.length >= 35) keep(orig.slice(0, 35))
         }
       })
 
@@ -1745,7 +1789,7 @@ export const downloadAtsResumeDocx = async (req, res) => {
       ? baseBulletAudit.map((b) => {
           if (b?.bulletId && editedOverrides.has(b.bulletId)) {
             const edited = editedOverrides.get(b.bulletId)
-            return { ...b, rewrittenText: edited, readyToUseRewrite: edited, rewritten: edited }
+            return syncShippedRewriteAliases({ ...b }, edited)
           }
           return b
         })
@@ -1802,6 +1846,9 @@ export const downloadAtsResumeDocx = async (req, res) => {
             rewrittenText: group.text,
             readyToUseRewrite: group.text,
             rewritten: group.text,
+            proposedRewrite: group.text,
+            rewrite: group.text,
+            improved: group.text,
           }),
           addedKeywords: [...new Set([
             ...(Array.isArray(existing.addedKeywords) ? existing.addedKeywords : []),
@@ -2121,6 +2168,11 @@ export const downloadAtsResumeDocx = async (req, res) => {
       gateBlockedSenseless: compactDisclosure(confirmationGate?.blockedSenseless),
     })).toString('base64')
     if (summaryB64.length <= 24000) res.setHeader('X-Confirmation-Summary', summaryB64) // Round18 header cap (upar ledger note)
+    const gate = extractShipGate(aiReport || {})
+    res.setHeader('X-Ship-Gate-Blocked', gate?.blocked ? 'true' : 'false')
+    res.setHeader('X-Resume-Held', gate?.resumeHeld ? 'true' : 'false')
+    if (gate?.blocked) res.setHeader('X-Ship-Gate-Reasons', gate.reasons.join(','))
+    res.setHeader('X-Report-Stale', user?.reportStaleAt ? 'true' : 'false')
     res.setHeader('X-Resume-Pages', String(pages))
     res.setHeader('X-Resume-Fit-Mode', mode || 'measured')
     res.setHeader('Content-Length', docxBuffer.length)

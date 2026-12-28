@@ -32,6 +32,7 @@ import { recordError } from '../services/errorTracking.js'
 import { buildAdminUpdatedResume } from '../utils/adminUpdatedResume.js'
 import { adminCacheGet, adminCacheSet, adminCacheInvalidate, adminCacheGetStale } from '../utils/adminCache.js'
 import { cascadeDeleteCandidateData } from '../utils/candidateDeletion.js' // Round20 poora PII cascade
+import { canonicalOverallScore, CANONICAL_SCORE_SELECT } from '../utils/unlockedQualityFixes.js'
 
 /** Attempts (exact timestamps) for a set of raw user docs, keyed by id.
  *  One ReportJob query for the page; AgentRun fallback only for users
@@ -247,6 +248,7 @@ const LEAD_USER_SELECT = [
   'pipelineStage', 'adminNotes', 'followUpDate',
   'totalCostUsd', 'totalCostInr', 'costBreakdown',
   'aiReport.career_health_score', 'aiReport.score', 'aiReport.heroScore', 'aiReport.gps_score', 'aiReport.primary_bottleneck',
+  ...CANONICAL_SCORE_SELECT, // Lane C: purana report bhi canonical restamp ho
   'aiReport.phase', 'aiReport.funnel_phase_90d', 'aiReport.detectedPhase', 'aiReport.funnel_stages.bottleneckStageId', 'aiReport.effectiveSpecialization', 'aiReport.experience_years',
   'aiReport.resume_agent.dashboard.score', 'aiReport.resume_agent.candidateSnapshot',
   'aiReport.resume_agent.keywordAlignment.missingKeywords', 'aiReport.resume_agent.keywordAlignment.missingFromResume', 'aiReport.resume_agent.keywordAlignment.missingHardSkills',
@@ -260,6 +262,15 @@ const LEAD_USER_SELECT = [
   // V2 flags only (small subpaths, never the whole aiReport doc)
   'aiReport.shipGate', 'aiReport.needsAdminReview', 'aiReport.adminTriage',
   'aiReport.rewriteQualityGate.shipGate', 'aiReport.rewriteQualityGate.needsAdminReview',
+  // Every ship-gate/triage mirror extractShipGate merges — list must
+  // not read clear while dossier (full doc) reads held.
+  'aiReport.prep.shipGate', 'aiReport.qualityGate.shipGate',
+  'aiReport.resume_agent.rewriteQualityGate.shipGate',
+  'aiReport.resume_agent.rewriteQualityGate.needsAdminReview',
+  'aiReport.qualityGate.needsAdminReview',
+  'aiReport.rewriteQualityGate.adminTriage',
+  'aiReport.resume_agent.rewriteQualityGate.adminTriage',
+  'aiReport.qualityGate.adminTriage', 'reportStaleAt',
   'aiReport.prep.status',
   // Point 10 visibility: template/diagnosis flags up to the queue (small subpaths)
   'aiReport.usedTemplate', 'aiReport.degraded', 'aiReport.adminFlags',
@@ -304,12 +315,11 @@ export function calculateLeadMetrics(user) {
     asStr(answers.targetRole) ||
     'Software Professional'
 
-  const overallScore =
-    numberOrNullOf(r.career_health_score?.overall ?? r.career_health_score) ??
-    numberOrNullOf(dash.score) ??
-    numberOrNullOf(r.gps_score) ??
-    numberOrNullOf(r.score) ??
-    numberOrNullOf(r.heroScore)
+  // Lane C (admin 75 vs candidate 69): lead list/dossier/pitch/CSV
+  // candidate wala hi canonical number padhe. Canonical na bane
+  // (partial report) tabhi legacy fallback, dash score kabhi overall
+  // ka substitute nahi.
+  const overallScore = canonicalOverallScore(r)
   const resumeScore = numberOrNullOf(dash.score)
   const linkedinScore = clampScore100Of(la.score)
 
@@ -396,11 +406,18 @@ export function calculateLeadMetrics(user) {
 
   if (leadTier === 'RECRUITER_READY') {
     const verifiedStack = topMatchedSkills.slice(0, 3).join(', ') || 'modern engineering systems'
-    personalizedPitch = `Hi ${firstName}, your verified profile scored an impressive ${overallScore || 82}/100 for ${targetRole} on Career GPS! With your background in ${verifiedStack}, our hiring partners have active openings matching your profile. Are you open to exploring exclusive roles this week?`
-    whatsappPitch = `Hi ${firstName}, your ${targetRole} profile scored ${overallScore || 82}/100 on Career GPS. We have a direct hiring partner match for your stack — open to a quick intro?`
+    // Honest score (28 Dec lane B): RECRUITER_READY can trigger on
+    // resumeScore alone with no canonical overall — never invent 82.
+    // Score phrase only with the real canonical number; no invented
+    // hiring-partner match claim either.
+    const scorePhrase = overallScore !== null
+      ? `scored ${overallScore}/100 for ${targetRole} on Career GPS`
+      : `came out strong for ${targetRole} on Career GPS`
+    personalizedPitch = `Hi ${firstName}, your verified profile ${scorePhrase}! With your background in ${verifiedStack}, you look ready for recruiter screens. Are you open to exploring roles this week?`
+    whatsappPitch = `Hi ${firstName}, your ${targetRole} profile ${scorePhrase}. Open to a quick intro call?`
   } else {
     const missingStr = topMissingSkills.slice(0, 3).join(', ') || 'high-frequency market tools'
-    personalizedPitch = `Hi ${firstName}, I reviewed your Career GPS assessment for ${targetRole}. You have solid foundational experience, but your resume is currently missing key high-demand keywords (${missingStr}) required by ATS filters. Our team can help bridge these gaps with guaranteed recruiter visibility. Would you be open to a quick 10-minute strategy review?`
+    personalizedPitch = `Hi ${firstName}, I reviewed your Career GPS assessment for ${targetRole}. You have solid foundational experience, but your resume is currently missing key high-demand keywords (${missingStr}) required by ATS filters. Our team can help bridge these gaps and improve recruiter visibility. Would you be open to a quick 10-minute strategy review?`
     whatsappPitch = `Hi ${firstName}, saw your Career GPS assessment for ${targetRole}. Noticed a quick keyword fix (${topMissingSkills[0] || 'market alignment'}) that will boost recruiter screens. Open to a 5-min chat?`
   }
 
@@ -1054,7 +1071,8 @@ export async function getCandidateDossier(req, res) {
       original: originalResumeJson || {},
       rewrites: rawRewrites.length ? rawRewrites : bullets,
       summaryRewrite: ra.summaryRewrite || ra.rewrittenSummary
-        || ra.summaryOptimization?.rewrittenSummary || aiReport.summaryOptimization?.rewrittenSummary || '',
+        || ra.summaryOptimization?.shippedSummary || ra.summaryOptimization?.rewrittenSummary
+        || aiReport.summaryOptimization?.shippedSummary || aiReport.summaryOptimization?.rewrittenSummary || '',
       categorizedSkills: ra.categorizedSkills || ra.skillsWall || aiReport.categorizedSkills || null,
       candidate: {
         name: leadInfo.candidateName, targetRole: leadInfo.targetRole,
@@ -1108,20 +1126,14 @@ export async function getCandidateDossier(req, res) {
     }
     const priorDocs = historyFilters.length
       ? await User.find({ $or: historyFilters })
-          .select('_id answers.targetRole resumeJson.target_role aiReport.career_health_score createdAt')
+          .select(['_id answers.targetRole resumeJson.target_role aiReport.career_health_score aiReport.gps_score aiReport.score aiReport.resume_agent.dashboard.score aiReport.linkedin_agent.score createdAt', ...CANONICAL_SCORE_SELECT].join(' '))
           .sort({ createdAt: -1 })
           .limit(100) // Round18 repeat-history unbounded find band (latest 100)
           .lean()
       : []
 
     const scoreHistory = priorDocs.slice().reverse().map((doc) => { // Round18 latest-100 ko chronological
-      const rawScore = doc.aiReport?.career_health_score
-      const overallScore =
-        typeof rawScore === 'object' && rawScore !== null
-          ? Number(rawScore.overall ?? null)
-          : typeof rawScore === 'number'
-            ? rawScore
-            : null
+      const overallScore = canonicalOverallScore(doc.aiReport || {})
       return {
         _id: String(doc._id),
         targetRole: doc.answers?.targetRole || doc.resumeJson?.target_role || 'General',
@@ -1558,6 +1570,10 @@ export async function toggleLeadUnlock(req, res) {
       ? req.body.reportUnlocked
       : (req.method === 'POST' ? true : !Boolean(user.reportUnlocked))
 
+    if (nextUnlocked && user.reportStaleAt && req.body?.allowStaleReport !== true) {
+      return res.status(409).json({ success: false, code: 'REPORT_STALE', reportStale: true,
+        message: 'A new report is still being made for this candidate. Unlock after it is ready, or send allowStaleReport to unlock the previous report.' })
+    }
     // Unlocking exposes the full report to the candidate: same ship
     // gate as deliver. Locking again is always allowed.
     if (nextUnlocked && !user.reportUnlocked) {
@@ -1606,24 +1622,44 @@ export async function deliverFullReport(req, res) {
       return res.status(404).json({ success: false, message: 'Candidate not found.' })
     }
 
+    if (user.reportStaleAt && req.body?.allowStaleReport !== true) {
+      return res.status(409).json({ success: false, code: 'REPORT_STALE', reportStale: true,
+        message: 'A new report is still being made for this candidate. Deliver after it is ready, or send allowStaleReport to deliver the previous report.' })
+    }
     const prepDocOnly = Boolean(req.body?.prepDocOnly)
     const includeReport = !prepDocOnly && req.body?.includeReport !== false
-    const attachDocx = !prepDocOnly && req.body?.attachDocx !== false && req.body?.includeResume !== false
-    const includePrepDoc = prepDocOnly || Boolean(req.body?.includePrepDoc)
-
-    // Ship gate: blocked report must not reach the candidate (resume,
-    // prep or unlock) unless admin explicitly overrides; override is
-    // stamped on the user before anything is sent.
+    // Ship gate disposition: report/unlock NEVER held. Small fault /
+    // needsAdminReview = admin flag only, resume+prep ship. True
+    // safety remainder holds resume/prep attachments until admin
+    // fixes or explicitly overrides (stamped before sending).
     const gateDecision = evaluateShipGateForDeliver(user, req.body || {})
+    const attachDocx = !prepDocOnly && req.body?.attachDocx !== false
+      && req.body?.includeResume !== false && gateDecision.resumeAllowed
+    const includePrepDoc = (prepDocOnly || Boolean(req.body?.includePrepDoc))
+      && gateDecision.prepAllowed
     if (gateDecision.warning) {
-      // Gate sirf admin flag hai (Aditya 27 Dec raat): deliver rukega nahi.
       void recordError({
         step: 'deliver', code: 'SHIP_GATE_WARNING', userId: user._id,
-        message: 'Ship gate warning on deliver (flag only, not blocked)',
-        meta: { via: 'deliver', reasons: gateDecision.shipGate?.reasons || [] },
+        message: gateDecision.resumeHeld
+          ? 'Ship gate safety hold on deliver (report ships, resume/prep held)'
+          : 'Ship gate warning on deliver (flag only, not blocked)',
+        meta: { via: 'deliver', reasons: gateDecision.shipGate?.reasons || [],
+          safetyReasons: gateDecision.shipGate?.safetyReasons || [] },
       })
     }
     if (gateDecision.override) stampShipGateOverride(user, gateDecision.shipGate)
+    if (prepDocOnly && gateDecision.prepHeld) {
+      // Prep-only request on a safety hold: prep does not go, but
+      // the candidate report is untouched (still unlockable/shippable).
+      return res.status(409).json({
+        success: false,
+        message: 'Prep is held by a safety ship-gate reason. Fix it or deliver with explicit overrideShipGate.',
+        shipGate: gateDecision.shipGate,
+        resumeHeld: gateDecision.resumeHeld,
+        prepHeld: gateDecision.prepHeld,
+        reportShips: true,
+      })
+    }
 
     // 1. Unlock report immediately & stamp timestamps (skip unlocking if prepDocOnly === true)
     const now = new Date()
@@ -1744,6 +1780,9 @@ export async function deliverFullReport(req, res) {
       prepSource,
       shipGate: gateDecision.shipGate,
       shipGateOverridden: gateDecision.override,
+      resumeHeld: gateDecision.resumeHeld,
+      prepHeld: gateDecision.prepHeld,
+      reportShips: true,
       adminShipGateOverrideAt: user.adminShipGateOverrideAt || null,
       emailSent,
       emailId,
@@ -1771,9 +1810,11 @@ export async function generateLeadPrepDoc(req, res) {
     }
     const force = Boolean(req.body?.force)
     const shipGate = extractShipGate(user.aiReport || {})
-    const shipGateWarning = shipGate?.blocked
-      ? 'Needs review — delivery allowed. Quality flag only; review the reasons before sending.'
-      : null
+    const shipGateWarning = shipGate?.resumeHeld
+      ? 'Safety flag — report ships, resume/prep held until fixed or explicitly overridden.'
+      : shipGate?.flagged
+        ? 'Needs review — delivery allowed. Quality flag only; review the reasons before sending.'
+        : null
     const prep = resolvePrepSource(user)
     if (prep.kind === 'design') {
       return res.status(200).json({

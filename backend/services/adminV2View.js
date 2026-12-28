@@ -13,6 +13,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
 import { pdfRenderLimiter } from '../utils/renderCareerReportPdf.js'
+import { shipGateDisposition } from '../agents/resume/validation/guardHardening.js'
 
 const PREP_DESIGN_WORKER_PATH = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -106,69 +107,112 @@ export function atsMatchPctOf(kaIn = {}) {
 }
 
 /** Ship gate may live top-level (joinedBackend) or inside the rewrite
- *  quality gate (reportGeneration/fullResumeRewrite). Check both. */
+ *  quality gate (reportGeneration/fullResumeRewrite). Merge every
+ *  copy: first-wins let an unblocked top/prep copy shadow a blocked
+ *  nested gate (verify7 audit), understating reasons in admin. */
 export function extractShipGate(aiReport = {}) {
   const r = aiReport || {}
-  const gate =
-    r.shipGate ||
-    r.prep?.shipGate ||
-    r.rewriteQualityGate?.shipGate ||
-    r.resume_agent?.rewriteQualityGate?.shipGate ||
-    r.qualityGate?.shipGate ||
-    null
-  if (!gate || typeof gate !== 'object') return null
+  const gates = [
+    r.shipGate,
+    r.prep?.shipGate,
+    r.rewriteQualityGate?.shipGate,
+    r.resume_agent?.rewriteQualityGate?.shipGate,
+    r.qualityGate?.shipGate,
+  ].filter((g) => g && typeof g === 'object')
+  if (!gates.length) return null
+  const reasons = [...new Set(gates.flatMap((g) =>
+    arr(g.reasons).map((x) => displayTextOf(x)).filter(Boolean)))]
+  // Legacy gate blocked with no reasons = unclassified hold for
+  // resume/prep; the report still ships. Known small reasons are
+  // reclassified here so an old blocked=true copy can never hold
+  // delivery for a small fault (repair-weightage, 28 Dec Lane C).
+  if (!reasons.length && gates.some((g) => Boolean(g.blocked)))
+    reasons.push('unclassified_legacy_block')
+  const disposition = shipGateDisposition(reasons, {
+    repairAttempted: gates.some((g) => g.repairAttempted === true) ? true
+      : gates.some((g) => g.repairAttempted === false) ? false : null,
+    fallbackAttempted: gates.some((g) => g.fallbackAttempted === true) ? true
+      : gates.some((g) => g.fallbackAttempted === false) ? false : null,
+  })
   return {
-    blocked: Boolean(gate.blocked),
-    label: gate.blocked ? 'Needs review — delivery allowed' : null,
-    deliveryAllowed: true,
-    reasons: arr(gate.reasons).map((r) => displayTextOf(r)).filter(Boolean),
-    action: gate.action || null,
+    ...disposition,
+    label: disposition.resumeHeld
+      ? 'Safety flag — report ships, resume/prep held'
+      : disposition.flagged ? 'Needs review — delivery allowed' : null,
+    action: disposition.action,
   }
 }
 
 export function extractAdminTriage(aiReport = {}) {
   const r = aiReport || {}
-  return (
-    r.adminTriage ||
-    r.rewriteQualityGate?.adminTriage ||
-    r.resume_agent?.rewriteQualityGate?.adminTriage ||
-    null
-  )
+  // Highest-priority copy wins; a routine top-level copy must not
+  // shadow an urgent nested triage (same mirror fault as ship gate).
+  const copies = [
+    r.adminTriage,
+    r.rewriteQualityGate?.adminTriage,
+    r.resume_agent?.rewriteQualityGate?.adminTriage,
+    r.qualityGate?.adminTriage,
+  ].filter((t) => t && typeof t === 'object')
+  if (!copies.length) return null
+  const rank = { urgent: 3, review: 2, routine: 1 }
+  return copies.sort((a, b) =>
+    ((rank[b.priority] || 0) - (rank[a.priority] || 0))
+    || ((Number(b.score) || 0) - (Number(a.score) || 0)))[0]
 }
 
 export function extractNeedsAdminReview(aiReport = {}) {
   const r = aiReport || {}
-  if (typeof r.needsAdminReview === 'boolean') return r.needsAdminReview
-  if (typeof r.rewriteQualityGate?.needsAdminReview === 'boolean') return r.rewriteQualityGate.needsAdminReview
-  if (typeof r.resume_agent?.rewriteQualityGate?.needsAdminReview === 'boolean') {
-    return r.resume_agent.rewriteQualityGate.needsAdminReview
-  }
+  // OR across every mirror, never first-boolean-wins: verify7 shipped
+  // top-level false over nested true + triage urgent + blocked gate,
+  // and the admin queue filter read false. Null only when no copy
+  // carries any signal (old report: honestly not known).
   const triage = extractAdminTriage(r)
-  if (typeof triage?.needsAdminReview === 'boolean') return triage.needsAdminReview
   const gate = extractShipGate(r)
-  if (gate) return gate.blocked
-  return null
+  const signals = [
+    r.needsAdminReview,
+    r.rewriteQualityGate?.needsAdminReview,
+    r.resume_agent?.rewriteQualityGate?.needsAdminReview,
+    r.qualityGate?.needsAdminReview,
+    triage?.needsAdminReview,
+    gate ? gate.flagged : undefined,
+  ].filter((v) => typeof v === 'boolean')
+  if (!signals.length) return null
+  return signals.some(Boolean)
 }
 
 /**
- * Deliver/unlock decision — Aditya final direction 27 Dec 2026 raat:
- * report poori bane, yahi priority hai. Quality/ship gate candidate
- * report KABHI nahi rokega, sirf admin flag/warning banega. Gate
- * blocked ho tab bhi deliver/unlock allowed hai; caller warning ko
- * admin flag ke roop mein record karta hai.
+ * Deliver/unlock decision — report poori bane, yahi priority hai.
+ * Quality/ship gate candidate report KABHI nahi rokega. Small fault
+ * = admin flag only, resume/prep bhi jayegi. Sirf true safety fault
+ * resume/prep hold karega (explicit override se release); caller
+ * warning ko admin flag ke roop mein record karta hai.
  */
 export function evaluateShipGateForDeliver(user, body = {}) {
   const gate = extractShipGate(user?.aiReport || {})
-  if (!gate?.blocked) return { allowed: true, override: false, shipGate: gate, warning: null }
+  // Report/unlock: ALWAYS allowed, safety included — candidate and
+  // report are never wasted. Resume/prep: held only on a safety
+  // remainder, released by explicit admin override. Small faults
+  // and needsAdminReview hold nothing (admin flag only).
+  const override = Boolean(gate?.resumeHeld && body?.overrideShipGate === true)
+  const resumeAllowed = !gate?.resumeHeld || override
   return {
     allowed: true,
-    override: body?.overrideShipGate === true,
+    reportAllowed: true,
+    resumeAllowed,
+    prepAllowed: resumeAllowed,
+    resumeHeld: Boolean(gate?.resumeHeld) && !override,
+    prepHeld: Boolean(gate?.prepHeld) && !override,
+    override,
     shipGate: gate,
-    warning: {
+    warning: gate?.flagged ? {
       kind: 'ship_gate_warning',
       reasons: gate.reasons,
-      action: 'Quality/ship gate ne issue flag kiya hai, par report candidate ko jayegi — gate sirf admin flag hai, block nahi.',
-    },
+      safetyReasons: gate.safetyReasons,
+      smallFaultReasons: gate.smallFaultReasons,
+      action: gate.resumeHeld && !override
+        ? 'Report candidate ko jayegi; safety reason par resume/prep held hai — admin fix kare ya explicit override de.'
+        : 'Quality/ship gate ne issue flag kiya hai, par report/resume/prep candidate ko jayegi — gate sirf admin flag hai, block nahi.',
+    } : null,
   }
 }
 
@@ -332,12 +376,22 @@ export function leadV2Flags(user) {
   const r = user?.aiReport || {}
   const gate = extractShipGate(r)
   const base = {
+    // blocked = resume/prep safety hold only; flagged = any reason.
     shipGateBlocked: Boolean(gate?.blocked),
-    // Flag-only (27 Dec): badge wording clear — delivery kabhi block nahi.
-    shipGateLabel: gate?.blocked ? 'Quality flag — delivery allowed' : null,
+    shipGateFlagged: Boolean(gate?.flagged),
+    resumeHeld: Boolean(gate?.resumeHeld),
+    prepHeld: Boolean(gate?.prepHeld),
+    reportShips: true,
+    shipGateLabel: gate?.resumeHeld
+      ? 'Safety flag — report ships, resume/prep held'
+      : gate?.flagged ? 'Quality flag — delivery allowed' : null,
     deliveryAllowed: true,
     shipGateReasons: gate?.reasons || [],
+    shipGateSafetyReasons: gate?.safetyReasons || [],
+    shipGateSmallFaultReasons: gate?.smallFaultReasons || [],
     needsAdminReview: extractNeedsAdminReview(r) === true,
+    reportStale: Boolean(user?.reportStaleAt),
+    reportStaleAt: user?.reportStaleAt || null,
     prepStatus: r.prep?.status || (prepDesignDataOf(user) ? 'design_ready_pending_admin_send' : null),
   }
   if (!adminVisibilityEnabled()) return base // rollback: old shape
@@ -397,6 +451,8 @@ export function buildV2Dossier(user) {
     adminTriage: extractAdminTriage(r),
     needsAdminReview: extractNeedsAdminReview(r),
     adminShipGateOverrideAt: user?.adminShipGateOverrideAt || null,
+    reportStale: Boolean(user?.reportStaleAt),
+    reportStaleAt: user?.reportStaleAt || null,
     commentResponse: displayTextOf(r.commentResponse || bottleneck?.commentResponse || dyn.diagnosis?.commentResponse) || null,
     candidateComment: displayTextOf(r.candidateComment || dyn.candidateComment) || null,
     diagnosis: {

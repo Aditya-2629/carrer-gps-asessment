@@ -300,7 +300,7 @@ Write the single 18-32 word publication-ready bullet now.`
           { role: 'user', content: userPrompt },
         ],
         model: 'openai/gpt-oss-120b',
-        fallbackModels: ['openai/gpt-oss-120b', 'google/gemini-3.5-flash-lite'],
+        fallbackModels: ['openai/gpt-oss-120b', 'openai/gpt-oss-120b'],
         timeoutMs: 45000,
         preferredProvider: 'openrouter',
         responseFormat: 'json_object',

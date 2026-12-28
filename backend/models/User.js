@@ -98,6 +98,21 @@ const userSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.Mixed,
       default: null,
     },
+    // Delivery-lane stale marker: set when new answers/resume are saved
+    // over an existing report, cleared when a fresh report for the
+    // current profile is generated/reused. While set, aiReport is the
+    // PREVIOUS report — candidate/public reads, coupon redeem and
+    // admin deliver/unlock must not treat it as current.
+    reportStaleAt: {
+      type: Date,
+      default: null,
+    },
+    // Profile hash the stored aiReport was generated for (cross-lane
+    // duplicate-generation reuse: direct generate -> report-job).
+    reportProfileHash: {
+      type: String,
+      default: '',
+    },
     resumeData: {
       type: Buffer,
       default: null,

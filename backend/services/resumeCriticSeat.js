@@ -35,7 +35,8 @@
 // In the product NOT five separate API calls — one call, five lenses,
 // JSON output by seats. Five calls = five times the cost
 // (estimate); in one call the lens prompt is just longer.
-import { polishResume, fixSummaryClaims, fixSummaryGrammar } from './resumeClaudePolish.js'
+import { polishResume, safeFixSummaryClaims, fixSummaryGrammar } from './resumeClaudePolish.js'
+import { cleanStripGarble } from '../utils/stripGarble.js'
 
 // Round56: array/true bullet text String() se asal bullet fake, section
 // string/null item par critic crash — sirf asal string/object chale.
@@ -191,15 +192,28 @@ export function recruiterEyeRead(resumeIn, { boldSpans: boldIn = [] } = {}) {
     return re.test(summary) && !re.test(proofLow)
   })
   const claimChanges = []
-  let fixedSummary = fixSummaryClaims(summary, resume, claimChanges)
+  let fixedSummary = safeFixSummaryClaims(summary, resume, claimChanges)
   if (unsupported.length || claimChanges.length) {
     // Remove an unsupported claim outside the skilled-list too.
     for (const tool of unsupported) {
-      if (new RegExp(`(?<![A-Za-z])${tool}(?![A-Za-z])`, 'i').test(fixedSummary)) {
-        fixedSummary = fixedSummary
-          .replace(new RegExp(`\\b(?:strong in|skilled in|experience with|expertise in) ${tool}(?:,| and)?\\s*`, 'i'), '')
-          .replace(new RegExp(`,?\\s*(?:and\\s+)?${tool}\\b`, 'i'), '')
-          .replace(/\s{2,}/g, ' ').replace(/\s+([.;,])/g, '$1')
+      // Regex-audit 28 Dec: 'Node.js' is literal — unescaped dot
+      // matched/stripped 'NodeXjs'. Escape + lookaround boundary
+      // (\b never fires after C#/C++-style endings). Guard
+      // isolation: a removal crash degrades to keeping the summary
+      // + flag, never kills the critic/writer/report.
+      try {
+        const escTool = String(tool).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        if (new RegExp(`(?<![A-Za-z0-9+#])${escTool}(?![A-Za-z0-9+#])`, 'i').test(fixedSummary)) {
+          fixedSummary = fixedSummary
+            .replace(new RegExp(`\\b(?:strong in|skilled in|experience with|expertise in) ${escTool}(?![A-Za-z0-9+#])(?:,| and)?\\s*`, 'i'), '')
+            .replace(new RegExp(`,?\\s*(?:and\\s+)?${escTool}(?![A-Za-z0-9+#])`, 'i'), '')
+            .replace(/\s{2,}/g, ' ').replace(/\s+([.;,])/g, '$1')
+          fixedSummary = cleanStripGarble(fixedSummary)
+        }
+      } catch (e) {
+        const flag = `summary-claim removal guard degraded for ${tool}: skipped (${e?.message || e}); summary kept as-is`
+        claimChanges.push(flag)
+        console.warn(`[critic] ${flag}`)
       }
     }
     findings.push({ type: 'recruiter-eye', key: 'summary-claim',
@@ -264,7 +278,7 @@ export function criticResume(resumeIn, { boldSpans = [] } = {}) {
   fixedSummary = fixSummaryGrammar(fixedSummary, grammarChanges)
   if (grammarChanges.length) summaryWhys.push(...grammarChanges)
   const claimChanges = []
-  fixedSummary = fixSummaryClaims(fixedSummary, resume, claimChanges)
+  fixedSummary = safeFixSummaryClaims(fixedSummary, resume, claimChanges)
   if (claimChanges.length) summaryWhys.push(...claimChanges)
   const grammarChanges2 = []
   fixedSummary = fixSummaryGrammar(fixedSummary, grammarChanges2)

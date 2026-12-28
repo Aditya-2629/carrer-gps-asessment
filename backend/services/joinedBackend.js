@@ -484,9 +484,9 @@ export async function runJoinedBackend(input = {}, deps = {}) {
         writerRetryFn: async ({ resume: r, instructions }) => runWriterRetryPass({
           resume: r, instructions,
           llmGenerate: deps.qualityGenerateFn || deps.writerGenerateFn || null }) })
-      if (qualityLanes.resume?.summary) resume.rewrittenSummary = qualityLanes.resume.summary
+      if (qualityLanes.resume?.summary) { resume.rewrittenSummary = qualityLanes.resume.summary; resume.shippedSummary = qualityLanes.resume.summary; resume.shippedSummarySource = (qualityLanes.summary?.chosen === 'code-summary' || qualityLanes.summary?.gateFallback) ? 'deterministic_rebuild' : 'writer_rewrite' }
       stages.push({ stage: 'quality_lanes',
-        status: qualityLanes.gatePass ? 'SUCCESS' : 'BLOCKED_GATE',
+        status: qualityLanes.gatePass ? 'SUCCESS' : 'FLAGGED_GATE',
         readerScore: qualityLanes.reader?.score ?? null,
         readerFlag: qualityLanes.reader?.flag || null,
         summaryChosen: qualityLanes.summary?.chosen || null,
@@ -638,21 +638,34 @@ export async function runJoinedBackend(input = {}, deps = {}) {
       ? (linkedin.truthIssues?.length || 0) : 0,
     diagnosisStatus: diagnosis.status || null,
   })
-  // Judge blocks bad report from admin send (25 Dec guard hardening):
-  // diagnosis reject / code errors / unresolved critic = blocked with
-  // reasons, never a silent ship. Candidate teaser flow unchanged.
+  // Ship gate over post-repair remainders: small faults flag only
+  // (report/resume/prep ship), safety holds resume/prep, report
+  // always ships flagged. Never a silent ship, never wasted.
   const shipGate = computeShipGate({
     diagnosisStatus: diagnosis.status || null,
     codeErrors: resumeGate.codeChecks?.errors || [],
     criticUnresolved: Boolean(resumeGate.criticUnresolved),
     deterministicIssues: resumeGate.critic?.deterministicFinal?.issues || [],
+    // Verify7 audit: bullet-engine + quality-lanes blockers belong in
+    // reasons here too, not only in triage.
+    guardErrors: resumeGate.bulletEngine?.guards?.errors || [],
+    qualityLanes: resumeGate.qualityLanes || qualityLanes || null,
+    identityIssues: resumeGate.identityIssues || [],
+    // Repair/fallback already ran upstream (gate repair loop,
+    // ship-gate repair, code-summary/original fallbacks).
+    repairAttempted: Boolean(resumeGate.shipGateRepair?.attempted
+      || qualityLanes?.history?.length),
+    fallbackAttempted: Boolean(qualityLanes?.summary?.gateFallback
+      || qualityLanes?.summary?.chosen === 'code-summary'
+      || resumeGate.qualityLanes?.rollback?.rollbackAll),
   })
-  if (shipGate.blocked) {
-    prep.status = 'pending_admin_send_blocked'
-    prep.shipGate = shipGate
-  }
-  // No shipping a metric without a defence: if it still fails after gate repair,
-  // prep is blocked and admin will see the reason.
+  // Small fault: prep stays pending_admin_send, flagged only.
+  // Safety remainder: prep held; report still ships flagged.
+  prep.shipGate = shipGate
+  prep.shipGateFlagged = shipGate.flagged
+  if (shipGate.resumeHeld) prep.status = 'pending_admin_send_blocked'
+  // No shipping a metric without a defence: undisclosed suggested
+  // metric is a safety fault for prep (report still ships flagged).
   if (!defendGateResult.gateAfter.ship) {
     prep.status = 'pending_admin_send_blocked'
     prep.defendGateBlocked = true
@@ -691,7 +704,11 @@ export async function runJoinedBackend(input = {}, deps = {}) {
     interview: { score: _techRate == null ? null : _to25(_techRate >= 40 ? Math.min(92, 70 + Math.round((_techRate - 40) * 0.5)) : Math.max(30, Math.round(_techRate * 1.5))), assessed: _techRate != null, maxScore: 25, diagnosis: 'Recruiter screen to technical round conversion' } }
   const resume_agent = { dashboard: { score: _rScore, keywordAlignment: keyword_alignment },
     keywordAlignment: keyword_alignment, bulletRewrites: resume.bullets || [],
-    summaryOptimization: { rewrittenSummary: resume.rewrittenSummary || '' },
+    summaryOptimization: { rewrittenSummary: resume.shippedSummary || resume.rewrittenSummary || '',
+      shippedSummary: resume.shippedSummary || resume.rewrittenSummary || '',
+      shippedSummarySource: resume.shippedSummarySource || undefined,
+      status: resume.shippedSummarySource === 'deterministic_rebuild' ? 'rebuilt'
+        : resume.shippedSummarySource === 'original_fallback' ? 'needs_rewrite' : 'rewritten' },
     candidateSnapshot: { name: input.candidateName || '', targetRole } }
   const report = { score_breakdown, keyword_alignment, funnel_stages, resume_agent,
     user_answers: answers, targetRole,
@@ -699,8 +716,8 @@ export async function runJoinedBackend(input = {}, deps = {}) {
     laterActions: actionPlan.laterActions || [],
     shipGate,
     adminTriage,
-    needsAdminReview: adminTriage.needsAdminReview || shipGate.blocked,
-    adminSendChecklistRequired: adminTriage.adminSendChecklistRequired || shipGate.blocked }
+    needsAdminReview: adminTriage.needsAdminReview || shipGate.flagged,
+    adminSendChecklistRequired: adminTriage.adminSendChecklistRequired || shipGate.flagged }
   applyDynamicDiagnosisToReport(report, diagnosis)
   // One later list everywhere (actionPlan == synthesis == report).
   const mergedLater = [...new Map([...(report.laterActions || []),

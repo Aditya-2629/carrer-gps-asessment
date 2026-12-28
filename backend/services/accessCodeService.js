@@ -105,6 +105,11 @@ export function createAccessCodeService(store) {
       // Yeh guess nahi hai, rate-limit attempt bhi burn nahi hoga.
       return { status: 409, body: { success: false, code: 'COUPON_EXHAUSTED', message: 'This coupon already unlocked your earlier report and its free regenerations are over. Book the free 1:1 call or message us on WhatsApp to unlock this report.' } }
     }
+    if (user.reportStaleAt) {
+      // Previous report after a new submission: redeeming now would
+      // unlock the stale report and burn the single-use coupon.
+      return { status: 409, body: { success: false, code: 'REPORT_STALE', message: 'Your new report is still being made, so your coupon has not been used. Please apply it after your new report is ready.' } }
+    }
     if (!user.aiReport) {
       // Team E 28 Dec: redeeming before a report exists burned the
       // single-use coupon, and report generation then reset the unlock.

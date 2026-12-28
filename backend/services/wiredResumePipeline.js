@@ -10,6 +10,7 @@ import * as md from '../agents/resume/bulletEngine/metricDensity.js'
 import { polishResume } from './resumeClaudePolish.js'
 import { buildTwoVersions } from './resumePlaceholders.js'
 import { runGateRepairLoopSync } from '../agents/resume/validation/gateRepairLoop.js'
+import { shipGateDisposition } from '../agents/resume/validation/guardHardening.js'
 import { clone, txt, sanitizeResume, assessParse, deriveProfile,
   capForPlanner, honestReportDefaults } from './wireupGuards.js'
 
@@ -220,6 +221,13 @@ export function runWiredPipeline(rawResume, {
     addedCurrentCount: (planned.bullets || []).filter((b) => b.isCurrentRole && (b.addedMetrics || []).length).length,
     // 26 Dec evening: code enforcement needs per-bullet added-metric
     // meta (cap revert to original) + prep cards (prune on revert).
+    // Exact original per structured slot for truncated/incomplete
+    // rollback in the ship gate (verify4).
+    originalByKey: Object.fromEntries((planned.bullets || []).flatMap((b) => {
+      const m = String(b.bulletId || '').match(/^(?:experience|exp)_(\d+)_b(\d+)$/)
+      return m && typeof b.original === 'string'
+        ? [[`${m[1]}_${m[2]}`, b.original]] : []
+    })),
     addedMetricMeta: (planned.bullets || []).flatMap((b) => {
       const m = String(b.bulletId || '').match(/^(?:experience|exp)_(\d+)_b(\d+)$/)
       if (!m) return []
@@ -264,8 +272,23 @@ export function runWiredPipeline(rawResume, {
   // Prep delivery local flow: admin outbox entry (NO candidate download)
   const prepDoc = buildPrepDoc({ resume: two.cleanResume, planned, timelinePrepCards, impactPrepCards, prepVerify })
   // The prep doc is deterministic — LLM tokens 0, not in the ledger.
+  // Repair loop already ran (repair first, writer-retry fallback).
+  // Small checklist remainder: prep pending + flagged, never held.
+  // Safety check remainder: prep held, report still ships flagged.
+  const gateDisposition = shipGateDisposition(
+    (gateResult.blockReasons || []).map((r) => {
+      const label = typeof r === 'string' ? r : (r?.check || r?.type || '')
+      const num = String(label).match(/^\s*(\d+)\b/)?.[1]
+      return num ? `quality_lanes_check_${num}`
+        : `quality_lanes_${String(label).toLowerCase()
+            .replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')}`
+    }), { repairAttempted: true,
+      fallbackAttempted: (gateResult.writerCalls || 0) > 0 })
   const adminDelivery = {
-    status: gateResult.pass ? 'pending_admin_send' : 'blocked_gate_fail',
+    status: gateDisposition.resumeHeld
+      ? 'blocked_gate_fail' : 'pending_admin_send',
+    gateFlagged: gateDisposition.flagged,
+    shipGate: gateDisposition,
     gate: { pass: gateResult.pass, iterationsUsed: gateResult.iterationsUsed,
       blockReasons: gateResult.blockReasons, history: gateResult.history,
       writerCalls: gateResult.writerCalls,

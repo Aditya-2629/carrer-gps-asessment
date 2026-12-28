@@ -1,5 +1,4 @@
 import { llmGateway } from '../ai/gateway/llmGateway.js'
-import { classifyRoleArchetype } from '../agents/core/roleArchetypeClassifier.js'
 import { derive90dFunnelFromAnswers, getRoleTechBenchmark90d } from '../utils/funnelPhaseEngine.js'
 import {
   matchCandidateSituations,
@@ -7,10 +6,11 @@ import {
 } from '../utils/situationalPlaybookEngine.js'
 import { getDiagnosticLensForProfile } from '../utils/craftureKnowledgeBase.js'
 import { PRECISION } from '../ai/promptPrecision.js'
-import { finalizeOverviewPlan } from './overviewRepeatGate27Dec.js'
+import { finalizeOverviewPlan, checkOverviewRepetition, checkPlanAlreadyTried } from './overviewRepeatGate27Dec.js'
 import { runFallbackChain } from './fallbackChain27Dec.js'
 import { answerText } from '../utils/assessmentFormatting.js'
 import { sanitizeActionText } from '../utils/unlockedQualityFixes.js'
+import { garbleIn } from './sectionGarbleGuard28Dec.js'
 
 function safeParseJson(rawContent) {
   if (!rawContent || typeof rawContent !== 'string') return null
@@ -128,7 +128,7 @@ function normalizeThreeActionMilestones(milestones = [], fallbackMilestones = []
     result.push({
       ...fb,
       ...m,
-      period: m.period || fb.period || (i === 0 ? '30 Days' : i === 1 ? '60 Days' : '90 Days'),
+      period: ['30 Days', '60 Days', '90 Days'][i], // Lane D: index is truth, duplicate LLM periods never ship
       stage: m.stage || fb.stage || `Stage ${i + 1}`,
       goal: m.goal || fb.goal || 'Achieve benchmark conversion targets.',
       actions: finalActions,
@@ -166,7 +166,7 @@ function normalizeSevenDayQuickPlan(days = [], fallbackDays = [], stepsPerCard =
     result.push({
       ...fb,
       ...d,
-      day: d.day || i + 1,
+      day: i + 1, // Lane D: index is truth, duplicate LLM day numbers never ship
       title: d.title || fb.title || `Day ${i + 1} Execution`,
       action: d.action || fb.action || finalSteps.join(' '),
       steps: finalSteps,
@@ -203,7 +203,6 @@ export function buildDeterministicActionPlan({
   if (!signals || typeof signals !== 'object' || Array.isArray(signals)) signals = {}
   if (!bottleneck || typeof bottleneck !== 'object' || Array.isArray(bottleneck)) bottleneck = {}
   if (!funnelStages || typeof funnelStages !== 'object' || Array.isArray(funnelStages)) funnelStages = {}
-  const archetype = classifyRoleArchetype(targetRole, verifiedSkills)
 
   // Candidate-Specific Verified Skills
   const verifiedSkillsList = (Array.isArray(verifiedSkills) ? verifiedSkills : [])
@@ -228,9 +227,10 @@ export function buildDeterministicActionPlan({
   const supportingList = Array.isArray(missingSupportingSkills)
     ? missingSupportingSkills.map((s) => (typeof s === 'string' ? s : [s?.skill, s?.name].find((v) => typeof v === 'string') || '')).map((s) => s.trim()).filter(Boolean)
     : []
-  const fallbackMissing = hasExplicitZeroCore
-    ? supportingList.slice(0, 3)
-    : archetype.mandatoryTools.filter((t) => !verifiedSkillsList.some((v) => t.toLowerCase().includes(v.toLowerCase()))).slice(0, 3)
+  // Lane C grounding: missing skills come from JD evidence only.
+  // Archetype mandatoryTools invented gaps (e.g. Snowflake/BigQuery
+  // for a supply-chain candidate) when no JD list was passed.
+  const fallbackMissing = supportingList.slice(0, 3)
   const finalMissingList = missingSkillsList.length > 0 ? missingSkillsList : fallbackMissing
 
   // Extract Experience and Company Context
@@ -242,11 +242,19 @@ export function buildDeterministicActionPlan({
   const cleanCompany = rawCompany.split('|')[0].trim() || 'your latest company'
 
   const funnelDiagnosis = options.funnelDiagnosis || funnelStages?.funnelDiagnosis || derive90dFunnelFromAnswers(answers, options.atsScore || 70)
-  const roleBenchmark = options.roleBenchmark || funnelStages?.roleBenchmark || getRoleTechBenchmark90d(targetRole, answers.experienceYears || resumeJson?.totalExperienceYears || 3)
+  // Lane C years source: resume date-computed years first; a
+  // questionnaire bucket never overrides them, and unknown is
+  // never shown as 3.
+  const resolvedYears = [resumeJson?.totalExperienceYears,
+    resumeJson?.candidate?.totalExperienceYears, answers.experienceYears]
+    .map((v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null))
+    .find((v) => v !== null) ?? null
+  const roleBenchmark = options.roleBenchmark || funnelStages?.roleBenchmark
+    || getRoleTechBenchmark90d(targetRole, resolvedYears ?? undefined)
 
   const playbookPlan = buildDynamicPlaybookPlan({
     targetRole,
-    experienceYears: answers.experienceYears ?? resumeJson?.totalExperienceYears ?? 3,
+    experienceYears: resolvedYears ?? 0,
     answers,
     funnelDiagnosis,
     roleBenchmark,
@@ -332,8 +340,292 @@ export function buildDeterministicActionPlan({
     sevenDayQuickPlan: normalizedSevenDay,
     unquantifiedBulletsCount: playbookPlan.unquantifiedBulletsCount,
     totalBulletsCount: playbookPlan.totalBulletsCount,
+    quantifiedBulletsCount: playbookPlan.quantifiedBulletsCount,
+    quantifiedPct: playbookPlan.quantifiedPct,
+    densityPct: playbookPlan.densityPct,
+    bulletDensity: playbookPlan.bulletDensity,
     missingSkillsPriority: finalMissingList.slice(0, 5),
   }, { missingSkills: finalMissingList, targetRole, presentCompany: cleanCompany, alreadyTried: answers.alreadyTried || [] })
+}
+
+
+// Plan critic (lane E, 28 Dec 2026): shape faults with exact
+// location + expected fix, so the fallback-chain retry is a repair
+// call with a precise brief — not the identical prompt re-rolled.
+// Acceptance thresholds are unchanged (>=5 days, >=3 milestones);
+// the EXPECTED text states the schema the prompt actually asked for.
+export function validateActionPlanOutput(res, ctx = {}) {
+  const text = typeof res?.text === 'string' ? res.text
+    : typeof res?.content === 'string' ? res.content : ''
+  const parsed = safeParseJson(text)
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, faults: [{ fault: text.trim()
+        ? `output is not a parseable JSON object; it starts: ${JSON.stringify(text.slice(0, 160))}`
+        : 'output text is empty',
+      location: 'response.text',
+      expected: 'Return ONE raw JSON object only (no markdown, no prose) with recruiterVerdict, hiringManagerSearchQuery, booleanSearchString, coldOutreachScript, priorityActions (exactly 3), sevenDayQuickPlan (exactly 7), milestonePathway (exactly 3: 30/60/90 Days).' }] }
+  }
+  const faults = []
+  const days = parsed.sevenDayQuickPlan
+  if (!Array.isArray(days) || days.length < 5) {
+    faults.push({ fault: `sevenDayQuickPlan has ${Array.isArray(days) ? days.length : 'no'} day(s), gate needs at least 5`,
+      location: 'sevenDayQuickPlan',
+      expected: 'sevenDayQuickPlan: exactly 7 entries, day 1 to 7, each with title, action, steps (exactly 3 strings), deliverable, metricTarget. Keep the valid days already written; add only the missing day(s).' })
+  }
+  if (Array.isArray(days)) {
+    days.forEach((d, i) => {
+      if (!d || typeof d !== 'object' || !Array.isArray(d.steps) || d.steps.filter(Boolean).length < 1) {
+        faults.push({ fault: `day entry ${i + 1} has no usable steps array`,
+          location: `sevenDayQuickPlan[${i}].steps`,
+          expected: `sevenDayQuickPlan[${i}]: title, action, steps with exactly 3 concrete step strings, deliverable, metricTarget. Touch no other day.` })
+      }
+    })
+  }
+  const miles = parsed.milestonePathway
+  if (!Array.isArray(miles) || miles.length < 3) {
+    faults.push({ fault: `milestonePathway has ${Array.isArray(miles) ? miles.length : 'no'} milestone(s), gate needs 3`,
+      location: 'milestonePathway',
+      expected: 'milestonePathway: exactly 3 entries with period "30 Days", "60 Days", "90 Days", each with goal, actions (at least 3 strings), deliverable, successSignal. Keep valid milestones; add only the missing period(s).' })
+  }
+  if (Array.isArray(miles)) {
+    miles.slice(0, 3).forEach((m, i) => {
+      if (!m || typeof m !== 'object' || !Array.isArray(m.actions) || m.actions.filter(Boolean).length < 1) {
+        faults.push({ fault: `milestone entry ${i + 1} (${m?.period || 'no period'}) has no usable actions array`,
+          location: `milestonePathway[${i}].actions`,
+          expected: `milestonePathway[${i}]: period "${['30 Days', '60 Days', '90 Days'][i]}", goal, actions with at least 3 concrete action strings, deliverable, successSignal. Touch no other milestone.` })
+      }
+    })
+  }
+  // Lane C grounding critic: precise fault + location + expected
+  // repair (highest weightage in the repair brief — grounding
+  // faults are listed before shape faults by unshift below).
+  const groundingFaults = []
+  const roleText = String(ctx.targetRole || '').toLowerCase()
+  const knownSkills = [...(ctx.verifiedSkills || []), ...(ctx.missingSkills || [])]
+    .map((x) => String(typeof x === 'string' ? x : (x?.name || x?.skill || '')).toLowerCase())
+    .filter(Boolean)
+  const planText = JSON.stringify(parsed)
+  const AI_ML_TERMS = ['pytorch', 'tensorflow', 'mlflow', 'inference latency',
+    'model evaluation', 'feature engineering', 'rag pipeline', 'vector database',
+    'ai/ml benchmark', 'machine learning benchmark']
+  const roleIsAiMl = /\bai\b|\bml\b|machine learning|data scientist/.test(roleText)
+  if (ctx.targetRole && !roleIsAiMl) {
+    for (const term of AI_ML_TERMS) {
+      if (planText.toLowerCase().includes(term)
+        && !knownSkills.some((k) => k.includes(term) || term.includes(k))) {
+        groundingFaults.push({
+          fault: `plan mentions AI/ML term "${term}" but target role is "${ctx.targetRole}" and it is in neither verified nor JD-missing skills`,
+          location: 'plan text',
+          expected: `Remove every "${term}" reference; ground steps only in the target role, verified skills, and JD-missing skills given. Touch nothing else.`,
+        })
+        break
+      }
+    }
+  }
+  const outreachAnswered = [ctx.answers?.outreach, ctx.answers?.outreachWeekly,
+    ctx.answers?.referralsMonth].some((v) => v !== undefined && v !== null && v !== '')
+  if (ctx.answers && !outreachAnswered
+    && /\b(?:0|zero|no)\s+(?:outreach|referrals?|dms?)\b|low (?:direct )?outreach/i.test(planText)) {
+    groundingFaults.push({
+      fault: 'plan claims low/zero outreach or referrals but the candidate never answered outreach/referral questions',
+      location: 'plan text',
+      expected: 'Remove the outreach/referral diagnosis and any invented outreach count; unanswered is unknown, not zero. Keep all other steps unchanged.',
+    })
+  }
+  // Audit lane 28 Dec: same grounding discipline beyond AI/ML —
+  // markdown leak, hiring guarantee/prediction, LinkedIn finding
+  // with no LinkedIn data, other-domain leak, generic swap test.
+  const planLower = planText.toLowerCase()
+  if (/\*\*|```|(?:^|\\n)#{1,3}\s/.test(planText)) {
+    groundingFaults.push({
+      fault: 'plan text contains markdown (** / ## / ```) that would leak to the candidate',
+      location: 'plan text',
+      expected: 'Remove every markdown marker; plain sentences only. Keep the same steps and facts.',
+    })
+  }
+  if (/\bguarantee[ds]?\b[^.!?]{0,40}\b(offer|interview|callback|job)\b|\bwill (get|receive|land|secure) (a |an |the )?(job|offer|interview|callback)\b|\b\d+(?:\.\d+)?\s*%\s*(more|increase|higher|boost)\b[^.!?]{0,40}\b(callbacks?|interviews?|offers?|responses?|screens?|calls?)\b/i.test(planText)) {
+    groundingFaults.push({
+      fault: 'plan promises/guarantees a hiring outcome or a percentage lift in callbacks',
+      location: 'plan text',
+      expected: 'Delete the guarantee/prediction wording; state the action and the observable signal instead, never a hiring outcome.',
+    })
+  }
+  if (ctx.linkedinDataAvailable === false
+    && /\blinkedin\b[^.!?]{0,80}\b(weak|poor|headline is|banner is|about section is|score|dormant|inactive|missing a|missing an|lacks|connections? (is|are) (low|only))\b/i.test(planText.replace(/linkedin\s+easy\s+apply/gi, 'Easy Apply channel'))) {
+    groundingFaults.push({
+      fault: 'plan makes a LinkedIn profile finding but no LinkedIn data was provided/assessed',
+      location: 'plan text',
+      expected: 'Remove the LinkedIn finding; LinkedIn was not assessed, so only a generic "add your LinkedIn URL for assessment" step may remain.',
+    })
+  }
+  const DOMAIN_LEAKS = [
+    ['healthcare', /\b(hipaa|hedis|icd-?10|epic ehr|payer claims|clinical workflow)\b/i,
+      /health|clinical|payer|medical|nurse|pharma/i],
+    ['finance', /\b(sox compliance|gaap|fp&a|general ledger|month-end close)\b/i,
+      /financ|account|fp&a|treasury|audit/i],
+    ['sales', /\b(quota attainment|pipeline coverage|cold-calling quota|territory plan)\b/i,
+      /sales|account executive|business development|revenue/i],
+    ['devops', /\b(kubernetes clusters?|terraform modules?|ci\/cd pipelines?)\b/i,
+      /devops|sre|platform|infrastructure|cloud engineer/i],
+  ]
+  for (const [domain, re, roleRe] of DOMAIN_LEAKS) {
+    const m = re.exec(planText)
+    if (m && ctx.targetRole && !roleRe.test(roleText)
+      && !knownSkills.some((k) => planLower.includes(k) && k.includes(m[0].toLowerCase().split(' ')[0]))) {
+      groundingFaults.push({
+        fault: `plan mentions ${domain} term "${m[0]}" but target role is "${ctx.targetRole}" and it is in neither verified nor JD-missing skills`,
+        location: 'plan text',
+        expected: `Remove every "${m[0]}" reference; ground steps only in the target role, verified skills, and JD-missing skills given. Touch nothing else.`,
+      })
+      break
+    }
+  }
+  // Swap test: a plan touching neither the target role nor any known
+  // skill/company fits every candidate unchanged — generic.
+  const roleWords = roleText.split(/[^a-z0-9+#]+/)
+    .filter((w) => w.length >= 4 && !['senior', 'junior', 'lead', 'staff'].includes(w))
+  const touches = [roleText, ...roleWords, ...knownSkills,
+    String(ctx.presentCompany || '').toLowerCase()].filter((x) => x && x.length >= 3)
+  if (touches.length && !touches.some((x) => planLower.includes(x))) {
+    groundingFaults.push({
+      fault: 'plan never names the target role, a verified/JD-missing skill, or the latest company — it would fit any candidate unchanged',
+      location: 'plan text',
+      expected: `Name "${ctx.targetRole || 'the target role'}" and the given verified/missing skills inside the steps themselves, not only in titles.`,
+    })
+  }
+  // Lane D 28 Dec audit: garble, invented tool-shape skill,
+  // invented employer, outcome counts, search-query hijack.
+  // (Empty priorityActions / duplicate day/period are small faults:
+  // deterministic fill + index-forced normalize, no retry waste.)
+  const valuesText = (() => { const out = []; const walk = (v) => {
+    if (typeof v === 'string') out.push(v)
+    else if (Array.isArray(v)) v.forEach(walk)
+    else if (v && typeof v === 'object') Object.values(v).forEach(walk) }
+    walk(parsed); return out.join('\n') })()
+  const garble = valuesText.split('\n').flatMap((line) => garbleIn(line))
+    .filter((g) => g.kind !== 'markdown_leak')
+  if (garble.length) {
+    groundingFaults.push({ fault: `plan text carries garble (${garble[0].kind}: "${garble[0].match}")`,
+      location: 'plan text',
+      expected: 'Rewrite that exact garbled wording in plain complete sentences; keep the same steps and facts.' })
+  }
+  {
+    const knownText = [...knownSkills, roleText,
+      String(ctx.presentCompany || '').toLowerCase(),
+      'linkedin easy apply star ats jd boolean recruiter hiring manager'].join(' ')
+    const toolTokens = [...new Set([...valuesText.matchAll(/\b[A-Za-z][A-Za-z0-9+#.]*\b/g)]
+      .map((m) => m[0])
+      .filter((t) => (/[a-z][A-Z]/.test(t) || /^[A-Z]{4,}$/.test(t))
+        && !knownText.includes(t.toLowerCase())))]
+    if (toolTokens.length) {
+      groundingFaults.push({ fault: `plan names tool(s) in neither verified nor JD-missing skills: ${toolTokens.slice(0, 4).join(', ')}`,
+        location: 'plan text',
+        expected: `Remove every ${toolTokens[0]} reference; name only verified/JD-missing skills given. Touch nothing else.` })
+    }
+    const COMPANIES = ['google', 'microsoft', 'amazon', 'apple', 'meta', 'netflix', 'uber', 'adobe', 'oracle', 'ibm', 'intel', 'nvidia', 'deloitte', 'accenture', 'infosys', 'wipro', 'cognizant', 'capgemini', 'flipkart', 'salesforce', 'servicenow', 'workday', 'paypal', 'mckinsey']
+    const company = COMPANIES.find((c) => new RegExp(`\\b${c}\\b`, 'i').test(valuesText)
+      && !knownText.includes(c))
+    if (company) {
+      groundingFaults.push({ fault: `plan names employer "${company}" which is not the candidate's latest company`,
+        location: 'plan text',
+        expected: `Remove every "${company}" reference; the only company that may be named is ${ctx.presentCompany || 'none (do not name a company)'}.` })
+    }
+  }
+  if (/\b(expect|get|receive|land|secure|earn)\s+\d+\s+(interviews?|offers?|callbacks?|screens?|calls?)\b|\b\d{3,}\s+(applications?|jobs)\b/i.test(valuesText)) {
+    groundingFaults.push({ fault: 'plan promises an invented outcome count or mass-application volume',
+      location: 'plan text',
+      expected: 'Delete the outcome count / mass volume; give a small targeted batch and the observable signal instead.' })
+  }
+  if (ctx.expectedSearchQuery
+      && parsed.hiringManagerSearchQuery
+      && String(parsed.hiringManagerSearchQuery).trim() !== String(ctx.expectedSearchQuery).trim()) {
+    groundingFaults.push({ fault: `hiringManagerSearchQuery was rewritten to "${parsed.hiringManagerSearchQuery}" instead of the ground-truth query`,
+      location: 'hiringManagerSearchQuery',
+      expected: `hiringManagerSearchQuery and booleanSearchString must be exactly "${ctx.expectedSearchQuery}".` })
+  }
+  // Lane E loop closure (28 Dec night): repeat/alreadyTried faults
+  // used to bypass the reprompt loop entirely — finalizeOverviewPlan
+  // deterministic-deduped them after the chain, flag-only remainder.
+  // Now they are critic faults in the repair brief (exact card/step),
+  // so the LLM rewrites the repeated step itself; deterministic
+  // dedupe in finalize is the fallback after the bounded chain, and
+  // its remainder stays flagged. Only EXACT duplicate steps and
+  // template phrases enter the reprompt brief: near-duplicate cards
+  // at the overview gate's 50% similarity also match legit plans
+  // whose cards share role/skill structure (63-69% in fixtures), so
+  // rejecting on that would burn the whole chain on a good plan —
+  // near-duplicates stay deterministic-dedupe + flagged remainder.
+  const repeat = checkOverviewRepetition(parsed)
+  // Flattened steps in the same order checkOverviewRepetition uses,
+  // so a duplicate fault can quote the exact repeated step. Only a
+  // real instruction (>=25 chars) earns a reprompt; a repeated
+  // placeholder label is a shape/garble fault, not a repeat repair.
+  const flatSteps = [...(parsed.priorityActions || []),
+    ...(parsed.sevenDayQuickPlan || []), ...(parsed.milestonePathway || [])]
+    .filter((c) => c && typeof c === 'object' && !Array.isArray(c))
+    .flatMap((c) => [...(Array.isArray(c.steps) ? c.steps : []),
+      ...(Array.isArray(c.actions) ? c.actions : [])])
+    .filter((x) => typeof x === 'string' && x.trim())
+  for (const f of repeat.flags
+    .filter((x) => x.type === 'template_phrase'
+      || (x.type === 'duplicate_step'
+        && String(flatSteps[x.j] || '').trim().length >= 25))
+    .slice(0, 6)) {
+    groundingFaults.push({
+      fault: f.type === 'duplicate_step'
+        ? `plan step #${f.j + 1} is an exact duplicate of step #${f.i + 1}: "${String(flatSteps[f.j] || '').slice(0, 120)}"`
+        : f.type === 'template_phrase'
+          ? `plan card #${f.i + 1} carries template phrase "${f.phrase}"`
+          : `plan cards #${f.i + 1} and #${f.j + 1} are near-duplicates (${f.similarity}% similar)`,
+      location: f.type === 'duplicate_step' ? `plan steps[${f.j}]` : `plan cards[${f.i}]`,
+      expected: 'Rewrite ONLY the later repeated card/step into a different concrete next action grounded in the target role, verified/JD-missing skills and latest company; keep every other card/step unchanged. No template wording.',
+    })
+  }
+  if (ctx.alreadyTried) {
+    for (const f of checkPlanAlreadyTried(parsed, ctx.alreadyTried).flags.slice(0, 6)) {
+      groundingFaults.push({
+        fault: `${f.list}[${f.card}]${f.step !== undefined ? `.${f.field}[${f.step}]` : `.${f.field}`} repeats what the candidate already tried (${f.concept})`,
+        location: `${f.list}[${f.card}]${f.step !== undefined ? `.${f.field}[${f.step}]` : `.${f.field}`}`,
+        expected: 'Replace ONLY that repeated suggestion with the next level: measure why it did not work, change one variable, add proof. Never suggest the same work again; keep everything else unchanged.',
+      })
+    }
+  }
+  return { ok: faults.length === 0 && groundingFaults.length === 0,
+    faults: [...groundingFaults, ...faults] }
+}
+
+// Shipped-plan revalidation (Lane E): the chain validates the raw
+// model output, but normalize/fill/finalize mutate it afterwards.
+// Re-run the same critic on the exact shipped cards (meta/flags
+// stripped so admin text cannot false-trigger grounding faults);
+// a remainder is flagged, never silently shipped as clean.
+export function shippedPlanValidation(plan = {}, ctx = {}) {
+  const shipped = {
+    recruiterVerdict: plan.recruiterVerdict || '',
+    coldOutreachScript: plan.coldOutreachScript || '',
+    priorityActions: plan.priorityActions || [],
+    sevenDayQuickPlan: plan.sevenDayQuickPlan || [],
+    milestonePathway: plan.milestonePathway || [],
+  }
+  // Search-query hijack already resolved to code ground truth in the
+  // shipped plan; do not re-flag the resolved query against itself.
+  const { expectedSearchQuery, ...restCtx } = ctx
+  return validateActionPlanOutput(
+    { text: JSON.stringify(shipped) }, restCtx)
+}
+
+
+export function attachShippedPlanValidation(plan = {}, ctx = {}) {
+  const validation = shippedPlanValidation(plan, ctx)
+  plan.shippedValidation = { ok: validation.ok, faults: validation.faults }
+  if (!validation.ok) {
+    plan.needsAdminReview = true
+    plan.adminFlags = [...(plan.adminFlags || []), {
+      kind: 'action_plan_shipped_revalidation_fault', severity: 'review',
+      lane: 'action_plan', reason: 'shipped_plan_still_faulty_after_loop_and_fallback',
+      action: `Shipped action plan revalidation still faults after the bounded repair loop + deterministic finalize: ${validation.faults.slice(0, 4).map((f) => `${f.location}: ${f.fault}`).join('; ')}. Admin to fix before sending; remainder only.` }]
+  }
+  return plan
 }
 
 export async function generateDynamicActionPlan({
@@ -356,7 +648,7 @@ export async function generateDynamicActionPlan({
 } = {}) {
   const startTime = Date.now()
   const variationSeed = options.variationSeed || Date.now()
-  const presentCompany = options.presentCompany || resumeJson?.experience?.[0]?.company || resumeJson?.experiences?.[0]?.company || 'Recent Role'
+  const presentCompany = options.presentCompany || resumeJson?.experience?.[0]?.company || resumeJson?.experiences?.[0]?.company || ''
   const apps30d = Number(answers.applicationsLast30Days || Math.round((funnelStages.applications90d || 0) / 3) || 0)
   const apps90d = Number(funnelStages.applications90d || apps30d * 3 || 0)
   const screens = Number(funnelStages.recruiterScreens || funnelStages.screens || answers.recruiterScreens || 0)
@@ -385,7 +677,11 @@ export async function generateDynamicActionPlan({
   }
 
   const funnelDiagnosis = options.funnelDiagnosis || funnelStages?.funnelDiagnosis || derive90dFunnelFromAnswers(answers, options.atsScore || 70)
-  const roleBenchmark = options.roleBenchmark || funnelStages?.roleBenchmark || getRoleTechBenchmark90d(targetRole, answers.experienceYears || 3)
+  const roleBenchmark = options.roleBenchmark || funnelStages?.roleBenchmark
+    || getRoleTechBenchmark90d(targetRole,
+      [resumeJson?.totalExperienceYears, resumeJson?.candidate?.totalExperienceYears,
+        answers.experienceYears]
+        .find((v) => typeof v === 'number' && Number.isFinite(v) && v > 0))
 
   const fallback = buildDeterministicActionPlan({
     targetRole,
@@ -460,7 +756,7 @@ Tailor the 7-day quick plan and 30/60/90 milestones directly to candidate's diag
   * If delayed/blocked: cross-check job dates/titles/degrees using genuine history only (never fabricate documents), brief past HR/references, monitor BGC portals, confirm written visa/location terms before resigning, and keep one fast HR email thread.
   * If evaluating/onboarding: review full written offer terms (never rely on verbal promises), score with a 4-part decision matrix, set a transition budget, and complete Day-1 equipment/login checks early.
 - ROOT CAUSE PRIORITY ORDER: Always order issues by (1) Critical Blocker (visa/BGC/missing required credential), (2) High-Priority Root Cause (current phase bottleneck), (3) Supporting Root Cause (networking/follow-up/setup), (4) External Constraint (kept separate from candidate-controlled steps).
-- PERSONALIZATION & ANTI-REPETITION RULE: Keep Crafture's playbook strategy and exact candidate numbers intact, but rewrite every pointer naturally in the candidate's own context (naming their latest company "${presentCompany}", top missing skills, YOE level, and stated frustration/challenge). Never repeat identical boilerplate phrases across cards. Keep 100% 5th-grade plain English, zero corporate/AI buzzwords, and zero internal Phase thresholds.
+- PERSONALIZATION & ANTI-REPETITION RULE: Keep Crafture's playbook strategy and exact candidate numbers intact, but rewrite every pointer naturally in the candidate's own context (naming their latest company ${presentCompany ? `"${presentCompany}"` : '(not provided — do not invent a company name)'}, top missing skills, YOE level, and stated frustration/challenge). Never repeat identical boilerplate phrases across cards. Keep 100% 5th-grade plain English, zero corporate/AI buzzwords, and zero internal Phase thresholds.
 ${funnelDiagnosis.easyApplyTrap ? '- EASY APPLY TRAP WARNING: Candidate relies heavily on Easy Apply with low conversion. Explicitly mandate shifting to tailored direct company ATS applications and targeted networking in Day 1-7.' : ''}
 - STRICT PRIVACY RULE: NEVER quote internal threshold numbers or rules (such as 35/36, 13/16, 4/5, 4,000 apps, or the 60% Easy Apply rule) to the candidate in any output field. Only give practical, plain-English steps.
 
@@ -475,7 +771,7 @@ Respond in STRICT JSON format matching the schema provided.`
 
   const userPrompt = `CANDIDATE DIAGNOSTIC CONTEXT:
 Target Role: ${targetRole}
-Recent Company Context: ${presentCompany}
+Recent Company Context: ${presentCompany || 'Not provided — do not invent a company name'}
 90-Day Funnel Phase: ${funnelDiagnosis.phase} (${funnelDiagnosis.phaseName})
 Phase Trigger: ${funnelDiagnosis.triggerReason} | Target: ${funnelDiagnosis.targetGoal}
 90-Day Funnel Rates: Call Rate: ${funnelDiagnosis.callRatePct}% | Screen->Tech: ${funnelDiagnosis.screenToTechPct}% | Tech->Final: ${funnelDiagnosis.techToFinalPct}%
@@ -491,12 +787,12 @@ Funnel Stage Counts:
 - Final Rounds: ${funnelDiagnosis.finalRounds90d}
 - Written Offers: ${funnelDiagnosis.offers90d}
 - Offer & Joining Status: ${answers?.funnel90d?.joiningStatus || answers?.joiningStatus || 'No Offer Yet'}
-- Diagnostic Experience Lens (${getDiagnosticLensForProfile(funnelDiagnosis.phaseNumber, answers.experienceYears ?? resumeJson?.totalExperienceYears ?? 3).experienceLens.label}): ${getDiagnosticLensForProfile(funnelDiagnosis.phaseNumber, answers.experienceYears ?? resumeJson?.totalExperienceYears ?? 3).experienceLens.focus}
+- Diagnostic Experience Lens (${getDiagnosticLensForProfile(funnelDiagnosis.phaseNumber, resumeJson?.totalExperienceYears ?? answers.experienceYears ?? 0).experienceLens.label}): ${getDiagnosticLensForProfile(funnelDiagnosis.phaseNumber, resumeJson?.totalExperienceYears ?? answers.experienceYears ?? 0).experienceLens.focus}
 Candidate Search Habits & Pain Points:
 - Targeted JD Match %: ${Array.isArray(answers.targetedMatchPct) ? answers.targetedMatchPct.join(', ') : (answers.targetedMatchPct || 'Not specified')}
 - Search Channels Used: ${Array.isArray(answers.searchMethods) ? answers.searchMethods.join(', ') : (answers.searchMethods || 'Not specified')}
-- External Help / Agency: ${answers.externalHelp || 'Solo'}
-- Weekly Outreach / Monthly Referrals: ${answers.outreach || '0'} DMs/wk | ${answers.referralsMonth || '0'} referrals/mo
+- External Help / Agency: ${answers.externalHelp || 'Not specified (unknown — do not assume solo or agency)'}
+- Weekly Outreach / Monthly Referrals: ${answers.outreach ?? 'Not specified (unknown, not zero)'} DMs/wk | ${answers.referralsMonth ?? 'Not specified (unknown, not zero)'} referrals/mo
 - Already Tried: ${Array.isArray(answers.alreadyTried) ? answers.alreadyTried.join(', ') : (answers.alreadyTried || 'None')}
 - ALREADY-TRIED RULE (27 Dec 2026): never suggest again anything in Already Tried, in any card title, step or milestone. For each tried item give only the next level: measure why it did not work, compare results, change only one variable. Code checks every step against Already Tried and replaces repeats.
 - Biggest Frustration / Challenge: ${answerText(answers.frustration) || (answers.biggestChallenge !== 'Other' ? answerText(answers.biggestChallenge) : '') || 'Not specified'}
@@ -506,13 +802,13 @@ ${(fallback.matchedSituations || []).map((s) => `• [${s.id}] ${s.area} | Trigg
 Market Benchmark (${roleBenchmark.targetRole || targetRole}, ${roleBenchmark.experienceTier || 'Mid'}): Target Apps (90d): ${roleBenchmark.targetApps90d} | Min ATS: ${roleBenchmark.minAtsTarget} | Calls: ${roleBenchmark.expectedCalls90d} | Tech: ${roleBenchmark.expectedTech90d} | Final: ${roleBenchmark.expectedFinal90d}
 Weak/Hurting Resume Areas & Summary Gaps:
 - Unquantified Resume Bullets: ${fallback.unquantifiedBulletsCount} of ${fallback.totalBulletsCount}
-- Section Audit Gaps: ${weakResumeAreas.join('; ') || 'Executive summary & quantified experience bullets need calibration'}
+- Section Audit Gaps: ${weakResumeAreas.join('; ') || 'No section audit provided — do not claim section findings'}
 - Contact Merge Anomaly: ${Boolean(signals?.contactMerge?.isContactMerged)}
-Verified Technical Skills: ${verifiedSkills.slice(0, 12).join(', ') || 'Core technical stack'}
+Verified Technical Skills: ${verifiedSkills.slice(0, 12).join(', ') || 'None provided — do not invent a stack'}
 Missing Core Market Skills (${Array.isArray(missingCoreSkills) ? missingCoreSkills.length : fallback.missingSkillsPriority.length}): ${(Array.isArray(missingCoreSkills) ? missingCoreSkills : fallback.missingSkillsPriority).slice(0, 5).join(', ') || 'NONE (0 core skills missing — DO NOT invent missing tools like Snowflake, BigQuery, or dbt; focus Priority #1 on proving listed-only skills in work bullets with real numbers)'}
 Missing Supporting Skills: ${(Array.isArray(missingSupportingSkills) ? missingSupportingSkills : []).slice(0, 5).join(', ') || 'None'}
 Listed in Skills Only (Unverified in Bullets): ${skillsOnlyList.slice(0, 10).join(', ') || 'None flagged'}
-LinkedIn Audit Gaps: ${linkedinGapParts.join('; ') || 'Featured section empty, headline SEO, and outbound velocity'}
+LinkedIn Audit Gaps: ${linkedinGapParts.join('; ') || 'No LinkedIn audit gaps provided — LinkedIn may be unassessed; do not claim headline/featured/activity findings'}
 
 OUTPUT JSON SCHEMA:
 {
@@ -595,7 +891,7 @@ OUTPUT JSON SCHEMA:
 }`
 
   // Fallback chain (Aditya, 27 Dec 2026 IST 02:46): GPT-OSS primary,
-  // on fail, GPT-OSS tries again, then Gemini Flash-Lite through OpenRouter,
+  // on fail, GPT-OSS tries again, then one more GPT-OSS retry (Gemini blocked),
   // and the template last of all. Test stand-in seam (0 paid):
   // options.generateFn runs all three attempts; production
   // undefined = llmGateway. If the stand-in fails, no paid call goes.
@@ -617,15 +913,17 @@ OUTPUT JSON SCHEMA:
       temperature: attempt.role === 'primary' ? 0.5 : 0.2,
       maxTokens: 3000,
       // GPT-OSS writing a 3000-token plan: 60s per attempt (production
-      // timed out at 6395ms x3 under the old 15s budget). Flash-Lite 45s.
-      timeoutMs: attempt.role === 'gemini_fallback' ? 45000 : (options.timeoutMs || 60000),
+      // timed out at 6395ms x3 under the old 15s budget).
+      timeoutMs: options.timeoutMs || 60000,
     }),
-    validate: (res) => {
-      const parsed = safeParseJson(res?.text || res?.content || '')
-      return Boolean(parsed
-        && Array.isArray(parsed.sevenDayQuickPlan) && parsed.sevenDayQuickPlan.length >= 5
-        && Array.isArray(parsed.milestonePathway) && parsed.milestonePathway.length >= 3)
-    },
+    validate: (res) => validateActionPlanOutput(res, {
+      targetRole, answers, verifiedSkills, missingSkills: missingSkillsList,
+      presentCompany,
+      expectedSearchQuery: hiringManagerSearchQuery,
+      alreadyTried: answers.alreadyTried || [],
+      linkedinDataAvailable: Object.keys(linkedinAudit || {}).length > 0
+        || Object.keys(linkedinSignals || {}).length > 0,
+    }),
   })
   const response = chainResult.response
   const chainMeta = {
@@ -663,9 +961,55 @@ OUTPUT JSON SCHEMA:
         fallback.sevenDayQuickPlan || []
       )
 
-      const resolvedQuery = parsed.hiringManagerSearchQuery || parsed.booleanSearchString || fallback.hiringManagerSearchQuery || fallback.booleanSearchString
+      // Questionnaire must visibly drive the plan: if the LLM plan
+      // never touches the candidate's own stated problem, Day 1 gets
+      // the deterministic stated-problem step (code repair, 0 paid)
+      // and the fill is admin-flagged below, never silent.
+      const statedProblem = answerText(answers.frustration)
+        || (answers.biggestChallenge && answers.biggestChallenge !== 'Other'
+          ? answerText(answers.biggestChallenge) : '')
+      let statedProblemFilled = false
+      if (statedProblem && normalizedSevenDayPlan[0]?.steps?.length) {
+        const distinctive = [...new Set(statedProblem.toLowerCase()
+          .split(/[^a-z0-9+#]+/).filter((w) => w.length >= 6))]
+        const planLower = JSON.stringify(parsed).toLowerCase()
+        const touched = distinctive.filter((w) => planLower.includes(w)).length
+        if (distinctive.length >= 2 && touched < 2) {
+          normalizedSevenDayPlan[0].steps = [
+            normalizedSevenDayPlan[0].steps[0],
+            `Start with the problem you wrote yourself: "${statedProblem.slice(0, 220)}" — today, write down the last three times it happened and what each one had in common.`,
+            ...normalizedSevenDayPlan[0].steps.slice(2),
+          ]
+          statedProblemFilled = true
+        }
+      }
 
-      return finalizeOverviewPlan({
+      // Lane D 28 Dec: search query is code ground truth; an LLM-
+      // rewritten Boolean/title (hijack) never ships.
+      const resolvedQuery = fallback.hiringManagerSearchQuery || fallback.booleanSearchString || hiringManagerSearchQuery
+
+      // Lane B: shape gate accepts on days+milestones so a good plan is
+      // never template-wasted over a small fault; fields the model
+      // omitted are deterministic-filled per-field by normalize* above.
+      // That fill must not be silent — name each filled field for admin.
+      const deterministicFilledFields = []
+      if (!Array.isArray(parsed.priorityActions) || parsed.priorityActions.length < 3
+          || parsed.priorityActions.slice(0, 3).some((a) => !Array.isArray(a?.steps) || a.steps.filter(Boolean).length < 1)) {
+        deterministicFilledFields.push('priorityActions')
+      }
+      if (!parsed.recruiterVerdict && !parsed.sixSecondRecruiterVerdict) deterministicFilledFields.push('recruiterVerdict')
+      if (!parsed.coldOutreachScript) deterministicFilledFields.push('coldOutreachScript')
+      if (Array.isArray(parsed.sevenDayQuickPlan) && parsed.sevenDayQuickPlan.length < 7) deterministicFilledFields.push('sevenDayQuickPlan')
+      if (statedProblemFilled) deterministicFilledFields.push('statedProblemDay1Step')
+      const fillMeta = deterministicFilledFields.length
+        ? { deterministicFilledFields,
+            adminFlags: [...(chainMeta.adminFlags || []),
+              { kind: 'action_plan_deterministic_fill', severity: 'review', lane: 'action_plan',
+                reason: 'small_fault_deterministic_fill',
+                action: `Action plan accepted on days+milestones; model omitted/thin field(s) ${deterministicFilledFields.join(', ')} were deterministic-filled from candidate facts, not LLM-written. Admin to look.` }] }
+        : {}
+
+      return attachShippedPlanValidation(finalizeOverviewPlan({
         recruiterVerdict: parsed.recruiterVerdict || parsed.sixSecondRecruiterVerdict || fallback.recruiterVerdict,
         sixSecondRecruiterVerdict: parsed.sixSecondRecruiterVerdict || parsed.recruiterVerdict || fallback.sixSecondRecruiterVerdict,
         hiringManagerSearches: fallback.hiringManagerSearches || hiringManagerSearches,
@@ -676,6 +1020,10 @@ OUTPUT JSON SCHEMA:
         top_actions: normalizedPriorityActions,
         unquantifiedBulletsCount: fallback.unquantifiedBulletsCount,
         totalBulletsCount: fallback.totalBulletsCount,
+        quantifiedBulletsCount: fallback.quantifiedBulletsCount,
+        quantifiedPct: fallback.quantifiedPct,
+        densityPct: fallback.densityPct,
+        bulletDensity: fallback.bulletDensity,
         missingSkillsPriority: fallback.missingSkillsPriority,
         sevenDayQuickPlan: normalizedSevenDayPlan,
         milestonePathway: normalizedMilestones,
@@ -684,7 +1032,8 @@ OUTPUT JSON SCHEMA:
         matchedSituations: fallback.matchedSituations || [],
         isDynamic: true,
         ...chainMeta,
-      }, { missingSkills: missingSkillsList, targetRole, presentCompany, alreadyTried: answers.alreadyTried || [] })
+        ...fillMeta,
+      }, { missingSkills: missingSkillsList, targetRole, presentCompany, alreadyTried: answers.alreadyTried || [] }), { targetRole, answers, verifiedSkills, missingSkills: missingSkillsList, presentCompany, alreadyTried: answers.alreadyTried || [], linkedinDataAvailable: Object.keys(linkedinAudit || {}).length > 0 || Object.keys(linkedinSignals || {}).length > 0 })
     }
   }
 
@@ -704,7 +1053,7 @@ OUTPUT JSON SCHEMA:
     2
   )
 
-  return finalizeOverviewPlan({
+  return attachShippedPlanValidation(finalizeOverviewPlan({
     ...fallback,
     priorityActions: normalizedFallbackPriority,
     top_actions: normalizedFallbackPriority,
@@ -715,10 +1064,13 @@ OUTPUT JSON SCHEMA:
     matchedSituations: fallback.matchedSituations || [],
     isDynamic: false,
     ...chainMeta,
-  }, { missingSkills: missingSkillsList, targetRole, presentCompany, alreadyTried: answers.alreadyTried || [] })
+  }, { missingSkills: missingSkillsList, targetRole, presentCompany, alreadyTried: answers.alreadyTried || [] }), { targetRole, answers, verifiedSkills, missingSkills: missingSkillsList, presentCompany, alreadyTried: answers.alreadyTried || [], linkedinDataAvailable: Object.keys(linkedinAudit || {}).length > 0 || Object.keys(linkedinSignals || {}).length > 0 })
 }
 
 export default {
   generateDynamicActionPlan,
   buildDeterministicActionPlan,
+  validateActionPlanOutput,
+  shippedPlanValidation,
+  attachShippedPlanValidation,
 }

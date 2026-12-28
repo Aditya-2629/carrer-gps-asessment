@@ -142,6 +142,8 @@ export const SKILL_ACRONYM_MAP = {
   freshdesk: 'Freshdesk', zendesk: 'Zendesk', sharepoint: 'SharePoint',
   onedrive: 'OneDrive', powerpoint: 'PowerPoint', nextjs: 'Next.js',
   ms: 'MS', fico: 'FICO', golang: 'Golang',
+  // Round81: brand casing mangled (.Net / Powerbi) — recruiter search exact.
+  powerbi: 'Power BI', dotnet: '.NET', 'aspnet': 'ASP.NET',
 }
 
 // Dotted brands titlecase splits at the dot ("React.JS", "Node.JS",
@@ -159,6 +161,7 @@ const DOTTED_BRANDS = [
   [/\bnuxt\.js\b/gi, 'Nuxt.js'],
   [/\bsocket\.io\b/gi, 'Socket.IO'],
   [/\basp\.net\b/gi, 'ASP.NET'],
+  [/(^|\s)\.net\b/gi, '$1.NET'],
   // Version suffixes stay lowercase: "React Router 7.x", "Bootstrap 4.x/5.x".
   [/(\d)\.X\b/g, '$1.x'],
 ]
@@ -266,12 +269,15 @@ export function normalizeCategorizedSkills(categorized) {
   }
   move(STATS_SKILL_RE, ANALYTICS_CAT_RE, 'Statistics & Analytics')
   move(VIZ_SKILL_RE, BI_CAT_RE, 'BI & Reporting')
+  // Round81: dedupe is global across categories (SQL under Languages
+  // AND Tools rendered twice); first category keeps the skill, the
+  // unique set never shrinks. Symbol-aware key: C/C++/C# stay distinct.
+  const seenGlobal = new Set()
   for (const cat of Object.keys(out)) {
-    const seen = new Set()
     out[cat] = out[cat].filter((s) => {
-      const k = s.toLowerCase()
-      if (seen.has(k)) return false
-      seen.add(k)
+      const k = s.toLowerCase().replace(/[^a-z0-9+#.]+/g, '')
+      if (!k || seenGlobal.has(k)) return false
+      seenGlobal.add(k)
       return true
     })
     if (out[cat].length === 0) delete out[cat]

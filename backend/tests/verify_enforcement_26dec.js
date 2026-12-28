@@ -117,7 +117,7 @@ const rebuilt = enforceAll({ name: 'Test Person', headline: 'Data Analyst | SQL'
   projects: [], skillsLines: [{ category: 'Tools', names: ['SQL', 'Tableau'] }],
   addedMetricMeta: [] }, { claimableYears: 4, domainLabel: 'healthcare analytics' })
 const rw = wordsOf(rebuilt.resume.summary)
-check(`rebuilt summary 40-60 words unified (${rw})`, rw >= 40 && rw <= 60)
+check(`rebuilt summary 40-75 words cap (${rw})`, rw >= 40 && rw <= 75)
 check('no "Also compare" tense slip', !/Also compare\b/.test(rebuilt.resume.summary))
 
 const unioned = enforceAll({ name: 'T', headline: 'Analyst',

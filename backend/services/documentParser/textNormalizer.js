@@ -20,7 +20,12 @@ export class TextNormalizer {
       .replace(/[\u201C\u201D]/g, '"') // smart double quotes
       .replace(/[\u2013\u2014]/g, '-') // en-dash, em-dash
       .replace(/\u00A0/g, ' ') // non-breaking spaces
-      .replace(/[ \t]+/g, ' ') // collapse multiple spaces within a line
+      // Round81: collapse only 1-2 spaces/tabs. A 3+ space run is the
+      // two-column gutter signal (detectMultiColumn + normalizer
+      // de-interleave convert it to pipe rows); collapsing it here
+      // glued sidebar+main column into one fake line upstream.
+      .replace(/\t/g, '   ')
+      .replace(/(?<! ) {2}(?! )/g, ' ')
       .replace(/^[ \t]*(?:--\s*)?(?:page\s+)?\d+\s+(?:of|\/)\s+\d+(?:\s*--)?\s*$/gim, '') // strip page numbers (e.g. "-- 1 of 2 --", "1 of 2")
       .replace(/^[ \t]*---\s*Page\s+\d+\s*---\s*$/gim, '') // strip parser page banners
       .replace(/\n{3,}/g, '\n\n') // collapse excessive blank lines

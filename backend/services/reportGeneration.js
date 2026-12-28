@@ -30,7 +30,7 @@ import { buildDeterministicOptimizations, ensureOpenToWorkInHeadlines } from '..
 import { buildDeterministicThoughtLeadership } from '../agents/linkedin/linkedinThoughtLeadershipEvaluator.js'
 import { generateDynamicActionPlan, buildDeterministicActionPlan } from './dynamicActionPlanAgent.js'
 import { runFallbackChain } from './fallbackChain27Dec.js'
-import { applySynthesisSummaryGate } from './synthesisSummaryGate27Dec.js'
+import { applySynthesisSummaryGate, stampShippedSummary, checkSynthesisSummary } from './synthesisSummaryGate27Dec.js'
 import { sanitizeReportObject, synthesizeWhyItWorks } from '../utils/humanizeReportCopy.js'
 import { derive90dFunnelFromAnswers, getRoleTechBenchmark90d, diagnoseFunnelPhase90d } from '../utils/funnelPhaseEngine.js'
 import { matchCandidateSituations } from '../utils/situationalPlaybookEngine.js'
@@ -49,7 +49,14 @@ import { runJoinedLinkedInLane, stripCandidateLinkedInPayload } from './joinedBa
 import { makeCheckpointRunner } from '../utils/reportJobResume.js'
 import { buildFullBulletList, declaredMetricGate, showcaseFilterFlag } from '../utils/pointerRetention.js'
 import { ensureCompleteReport, extractOriginalPointers } from '../utils/completeReport.js'
+import {
+  ensureNonEmptyRewrites, syncShippedRewriteAliases,
+} from '../utils/emptyRewriteGuard.js'
+import { recomputeWeaveGate } from '../agents/resume/bulletEngine/jdWeaveFallback.js'
 import { applyUnlockedQualityFixes } from '../utils/unlockedQualityFixes.js'
+import { computeDensityFromTexts } from '../agents/resume/bulletEngine/metricNumber.js'
+import { shipGateDisposition } from '../agents/resume/validation/guardHardening.js'
+import { profileHashOf } from '../utils/profileHash.js'
 
 // Stage instrumentation (22:40 fix): har stage start/end log, taaki
 // agli baar 19.8s/29.9s wali khamoshi ka proof mile, andaza nahi.
@@ -93,6 +100,52 @@ export function safeParseJson(rawContent) {
     // jsonrepair (already a dep, gateway uses it) is string-aware.
     try { const r = JSON.parse(jsonrepair(jsonStr)); return (r && typeof r === 'object') ? r : null } catch (_rErr) { return null }
   }
+}
+
+
+// Lane E (28 Dec 2026): parse/shape critic faults for the chain
+// retry brief — exact fault/location/expected, never a blind re-roll.
+export function jsonObjectFaults(res, expectedFields) {
+  const text = typeof res?.text === 'string' ? res.text
+    : typeof res?.content === 'string' ? res.content : ''
+  const parsed = safeParseJson(text)
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return true
+  return { ok: false, faults: [{ fault: text.trim()
+      ? `output is not a parseable JSON object; it starts: ${JSON.stringify(text.slice(0, 160))}`
+      : 'output text is empty',
+    location: 'response.text',
+    expected: `Return ONE raw JSON object only (no markdown fences, no prose before or after) with these top-level fields: ${expectedFields}.` }] }
+}
+
+// Synthesis critic faults (Lane E, 28 Dec night): the chain validate
+// used to check JSON shape only, so a generic executiveSummary /
+// bottleneck shipped flag-only with a deterministic summary swap.
+// Now checkSynthesisSummary faults enter the fallback-chain repair
+// brief (exact field/phrase/expected, supplied touches named), the
+// rewrite is revalidated by the same check, and the deterministic
+// gate below is the fallback only after the bounded chain fails.
+export function synthesisOutputFaults(res, ctx = {}) {
+  const shape = jsonObjectFaults(res,
+    'executiveSummary, primaryBottleneck, bulletRewrites (array), strategicRoadmap (array), targetFitVerdict, seniorityToneAudit, whatToTrim (array)')
+  if (shape !== true) return shape
+  const text = typeof res?.text === 'string' ? res.text
+    : typeof res?.content === 'string' ? res.content : ''
+  const parsed = safeParseJson(text) || {}
+  const check = checkSynthesisSummary({
+    executiveSummary: parsed.executiveSummary || parsed.executive_summary || '',
+    bottleneck: parsed.primaryBottleneck || parsed.primary_bottleneck || {},
+  }, ctx)
+  if (check.pass) return true
+  const touches = [
+    ...(ctx.verifiedSkills || []).slice(0, 5),
+    ...(ctx.companies || []).slice(0, 2),
+    ctx.targetRole || '',
+  ].filter(Boolean).join(', ')
+  return { ok: false, faults: check.flags.map((f) => ({
+    fault: `${f.type}${f.phrase ? ` ("${f.phrase}")` : ''} in ${f.field || 'executiveSummary'} (generic ${check.genericScore}%, summary touches ${check.summaryTouches}, bottleneck touches ${check.bottleneckTouches})`,
+    location: f.field || 'executiveSummary',
+    expected: `${f.fix} Use only supplied candidate facts (${touches || 'target role, verified skills, companies, funnel numbers in the prompt'}); invent nothing. Keep every other field exactly as in your previous output.`,
+  })) }
 }
 
 export const GENERIC_ROLE_TITLES = new Set([
@@ -769,7 +822,7 @@ export async function callAtlas(promptText, extraInstructions = '', userAnswers 
   const combinedInstructions = `${extraInstructions}\n\nIMPORTANT: Return raw JSON only. Zero markdown backticks.`
   const startTime = Date.now()
   // Fallback chain (Aditya, 27 Dec 2026 IST 02:46): GPT-OSS, GPT-OSS
-  // retry, Gemini Flash-Lite via OpenRouter, template last.
+  // retry, GPT-OSS retry again (Gemini blocked), template last.
   const chainResult = await runFallbackChain({
     lane: 'atlas_report',
     generate: (req) => llmGateway.generate(req),
@@ -782,7 +835,7 @@ export async function callAtlas(promptText, extraInstructions = '', userAnswers 
       temperature: 0.1,
       timeoutMs: 60000,
     },
-    validate: (res) => Boolean(safeParseJson(res?.text || res?.content || '')),
+    validate: (res) => jsonObjectFaults(res, 'career_health_score, score_label, key_advantage, primary_bottleneck, executive_verdict, risk_matrix, top_priorities, critical_issues (array), market_reality_check, funnel_stages, career_journey'),
   })
   const responseText = chainResult.response?.text || null
   const modelUsed = chainResult.actualModel
@@ -815,8 +868,15 @@ export function performLocalPreTriage(params = {}) {
 
   const experiences = resumeJson?.experience || resumeJson?.experiences || []
   const allBullets = []
-  if (Array.isArray(experiences)) {
-    for (const exp of experiences) {
+  // Verify11: denominator = experience + project bullets, same as
+  // shipped density; triage runs pre-rewrite, so this is the
+  // labelled ORIGINAL density (final report restamps shipped).
+  const bulletSections = [
+    ...(Array.isArray(experiences) ? experiences : []),
+    ...(Array.isArray(resumeJson?.projects) ? resumeJson.projects : []),
+  ]
+  if (bulletSections.length) {
+    for (const exp of bulletSections) {
       const bList = exp.bulletPoints || exp.bullets || exp.highlights || exp.achievements || []
       if (Array.isArray(bList)) {
         for (const b of bList) {
@@ -827,10 +887,10 @@ export function performLocalPreTriage(params = {}) {
     }
   }
 
-  // Calculate Quantified Metrics Ratio deterministically
-  const quantifiedCount = allBullets.filter((b) => /\d+[%kKmMbB]?|\$\d+/g.test(String(b))).length
-  const totalBullets = Math.max(1, allBullets.length)
-  const metricRatio = Math.round((quantifiedCount / totalBullets) * 100)
+  const originalDensity = computeDensityFromTexts(allBullets)
+  const quantifiedCount = originalDensity.quantified
+  const totalBullets = originalDensity.total
+  const metricRatio = originalDensity.quantifiedPct ?? 0
 
   // Candidate verified skills
   const rawSkills = resumeJson?.skills || resumeJson?.top_skills || user?.skills || params.candidateSkills || []
@@ -885,8 +945,10 @@ export function performLocalPreTriage(params = {}) {
     totalBullets,
     totalBulletPoints: allBullets.length,
     quantifiedCount,
+    unquantifiedCount: originalDensity.unquantified,
     quantificationRatio: metricRatio,
     metricRatio,
+    densitySource: 'original_bullets_pre_rewrite',
     candidateSkills: verifiedSkills,
     verifiedSkills,
     clustering: clusterResult.evaluation,
@@ -1034,8 +1096,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
 }`
 
   // Fallback chain (Aditya, 27 Dec 2026 IST 02:46): GPT-OSS primary
-  // (before, Gemini 3.5 Flash-Lite was primary); on fail GPT-OSS
-  // again, then Gemini Flash-Lite via OpenRouter, deterministic
+  // on fail GPT-OSS again, then GPT-OSS retry (Gemini blocked), deterministic
   // default last of all. Test stand-in seam (0 paid):
   // options.generateFn runs all three attempts.
   const generate = typeof options.generateFn === 'function'
@@ -1057,7 +1118,16 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
       maxTokens: 2500,
       timeoutMs: options.timeoutMs || 60000,
     },
-    validate: (res) => Boolean(safeParseJson(res?.text || res?.content || '')),
+    validate: (res) => synthesisOutputFaults(res, {
+      targetRole: triage.targetRole,
+      verifiedSkills: triage.verifiedSkills || [],
+      companies: (resumeJson?.experience || resumeJson?.experiences || [])
+        .map((e) => e?.company || e?.companyName).filter(Boolean),
+      metricRatio: triage.metricRatio,
+      coveragePercentage: triage.clusterEvaluation?.coveragePercentage,
+      totalApps90d: fd.totalApps90d, calls90d: fd.calls90d,
+      assessments90d: fd.assessments90d, phaseName: fd.phaseName,
+    }),
   })
   const parsed = chainResult.response
     ? safeParseJson(chainResult.response?.text || chainResult.response?.content || '{}')
@@ -1495,7 +1565,12 @@ export async function generateReportBundle(params = {}, options = {}) {
         return {
           degraded: Boolean(rw.degraded),
           degradedReason: rw.degradedReason || rw.qualityGate?.degradedReason || '',
-          rewrittenSummary: rw.rewrittenSummary,
+          rewrittenSummary: rw.shippedSummary || rw.rewrittenSummary,
+          shippedSummary: rw.shippedSummary || rw.rewrittenSummary || '',
+          shippedSummarySource: rw.shippedSummarySource || undefined,
+          summarySource: rw.summarySource || undefined,
+          summaryDecision: rw.summaryDecision || undefined,
+          summaryAdminFlags: rw.summaryAdminFlags || [],
           categorizedSkills: rw.categorizedSkills,
           humanRecruiterDiagnosis: rw.humanRecruiterDiagnosis || [],
           inferredSpecialization: rw.inferredSpecialization || null,
@@ -1563,28 +1638,39 @@ export async function generateReportBundle(params = {}, options = {}) {
       options: { ...options,
         generateFn: params.synthesisGenerateFn || options.synthesisGenerateFn || options.generateFn || undefined },
     })))
-  // Round3 parallel: dynamic diagnosis depends on synthesis output
-  // (resume_agent/keywordAlignment) + answers/triage only — NOT on
-  // writer/action-plan. Chain it off synthesis so it overlaps the
-  // writer tail instead of starting after the slowest lane.
-  const dynamicPromise = synthesisPromise.then(async (synthReport) => {
-    if (!synthReport.matched_situations) {
-      synthReport.matched_situations = matchCandidateSituations({
-        targetRole,
-        experienceYears: resumeJson?.totalExperienceYears ?? resumeJson?.candidate?.totalExperienceYears ?? answers.experienceYears ?? 3,
-        answers,
-        funnelDiagnosis: synthReport.funnel_diagnosis || triage?.funnelDiagnosis || {},
-        roleBenchmark: triage?.roleBenchmark || {},
-        keywordAlignment: synthReport.resume_agent?.keywordAlignment || {},
-        missingSkills: params.missingSkills || triage?.clustering?.missingSkills || [],
-        skillsOnlyUnverified: synthReport.resume_agent?.keywordAlignment?.skillsOnlyUnverified || [],
-        verifiedSkills: triage?.verifiedSkills || [],
-        linkedinSignals: user?.linkedinActivitySignals || {},
-        signals: params.signals || {},
-        resumeJson,
-      })
-      synthReport.matchedSituations = synthReport.matched_situations
-    }
+  // Round3 parallel + 28 Dec decoupling: dynamic diagnosis does NOT
+  // consume synthesis output. executeSinglePassSynthesis returns no
+  // resume_agent / funnel_diagnosis / phase / linkedin_agent /
+  // matched_situations (rawOut + sanitizeReportObject add none, and
+  // the synthesis checkpoint stores that same shape), so every
+  // synthReport.* read below was already falling through to
+  // params.resumeAgent / freshKeywordAlignment / triage. Starting
+  // diagnosis without waiting for synthesis therefore feeds it
+  // byte-identical inputs (resume_agent quality unchanged) and a
+  // synthesis failure no longer kills the diagnosis checkpoint.
+  // Lane C 28 Dec (verify7) still applies: it must see the LinkedIn
+  // lane result, so that wait stays.
+  const dynamicPromise = (linkedinLanePromise
+    ? linkedinLanePromise.catch(() => null)
+    : Promise.resolve(null)
+  ).then(async (laneLinkedinAgent) => {
+    const matchedSituations = matchCandidateSituations({
+      targetRole,
+      experienceYears: resumeJson?.totalExperienceYears ?? resumeJson?.candidate?.totalExperienceYears ?? answers.experienceYears ?? 3,
+      answers,
+      funnelDiagnosis: triage?.funnelDiagnosis || {},
+      roleBenchmark: triage?.roleBenchmark || {},
+      // Identical to the pre-decoupling input: synthReport.resume_agent
+      // never existed, so this was always {} / []. Feeding fresh
+      // alignment here would change the diagnosis prompt — not done.
+      keywordAlignment: {},
+      missingSkills: params.missingSkills || triage?.clustering?.missingSkills || [],
+      skillsOnlyUnverified: [],
+      verifiedSkills: triage?.verifiedSkills || [],
+      linkedinSignals: user?.linkedinActivitySignals || {},
+      signals: params.signals || {},
+      resumeJson,
+    })
     emitProgress(params, 'dynamic_diagnosis', 'overall', 'Finding the main reason behind your result…')
     const dynAt = stageLog('dynamic_diagnosis', 'start')
     try {
@@ -1593,21 +1679,17 @@ export async function generateReportBundle(params = {}, options = {}) {
           userId: user?._id ? String(user._id) : (userId ? String(userId) : null),
           candidateName: user?.name || answers?.name || resumeJson?.candidate?.name || '',
           answers, targetRole,
-          resumeAgent: synthReport.resume_agent || null,
-          linkedinAgent: synthReport.linkedin_agent || null,
+          resumeAgent: params.resumeAgent || null,
+          linkedinAgent: laneLinkedinAgent || precomputedLinkedinAgent || null,
           // Fresh deterministic alignment hi dossier ko jaaye. Pehle
           // synthReport.keywordAlignment ( aksar undefined ) jaata tha,
           // isliye Resume proof / Job keyword match "Not assessed yet"
           // rehte the jabki data pipeline mein maujood tha.
-          keywordAlignment: freshKeywordAlignment
-            || synthReport.resume_agent?.dashboard?.keywordAlignment
-            || synthReport.resume_agent?.keywordAlignment
-            || synthReport.keywordAlignment
-            || null,
+          keywordAlignment: freshKeywordAlignment || null,
           funnelStages,
-          phaseSignal: synthReport.phase || synthReport.funnel_diagnosis || null,
+          phaseSignal: triage?.funnelDiagnosis || null,
           resumeJson,
-          matchedSituations: synthReport.matched_situations || [],
+          matchedSituations,
         },
         { generateFn: params.dynamicDiagnosisGenerateFn || undefined }
       ), (r) => r && r.status !== 'ERROR')
@@ -1736,6 +1818,12 @@ export async function generateReportBundle(params = {}, options = {}) {
     const gate = {
       ...(freshFullRewrite?.qualityGate || {}),
       degraded: true, degradedReason: reason, needsAdminReview: true, adminFlags: flags,
+      // Original-pointer fallback ships the full report flagged;
+      // writer-degraded alone holds nothing.
+      shipGate: shipGateDisposition(
+        [...(freshFullRewrite?.qualityGate?.shipGate?.reasons || []),
+          'quality_lanes_degraded'],
+        { repairAttempted: true, fallbackAttempted: true }),
     }
     report.rewriteQualityGate = gate
     report.rewriteAdminFlags = flags
@@ -1762,16 +1850,31 @@ export async function generateReportBundle(params = {}, options = {}) {
         report.resume_agent.bulletRewrites = originalFilled
         report.resume_agent.bullet_rewrites = originalFilled
       }
-      if (report.resume_agent.summaryOptimization) {
-        report.resume_agent.summaryOptimization = {
-          ...report.resume_agent.summaryOptimization,
-          status: 'writer_degraded_original_fallback',
-        }
-      }
+      // Degraded writer: deterministic rebuild ships (resolveSummaryShip in
+      // fullResumeRewrite degradedResult), original as-is never ships
+      // silently. stampShippedSummary makes shippedSummary the single
+      // source and status truthful (rebuilt / needs_rewrite only when
+      // the original fallback ships, flagged); writer-degraded state
+      // stays in rewriteDegraded/rewriteAdminFlags above.
+      report.resume_agent.summaryOptimization = stampShippedSummary(
+        report.resume_agent.summaryOptimization || {}, {
+          // Degraded fresh writer is authoritative even when empty
+          // (original fallback, flagged) — a stale earlier-lane
+          // summary must not ship labelled as a fresh rewrite.
+          // No fresh writer at all: keep the analysis summary.
+          shippedSummary: freshFullRewrite
+            ? (freshFullRewrite.shippedSummary || freshFullRewrite.rewrittenSummary || '')
+            : undefined,
+          shippedSummarySource: freshFullRewrite?.shippedSummarySource
+            || freshFullRewrite?.summarySource || undefined,
+          summaryDecision: freshFullRewrite?.summaryDecision || undefined,
+          originalSummary: typeof resumeJson?.summary === 'string'
+            ? resumeJson.summary : (resumeJson?.summary?.text || undefined),
+        })
     }
   }
   if (freshFullRewrite && !freshFullRewrite.degraded) {
-    const mappedFreshBullets = (freshFullRewrite.bullets || []).map((fb) => ({
+    let mappedFreshBullets = (freshFullRewrite.bullets || []).map((fb) => ({
       bulletId: fb.bulletId,
       section: fb.section || 'experience',
       roleTitle: fb.roleTitle,
@@ -1779,19 +1882,47 @@ export async function generateReportBundle(params = {}, options = {}) {
       dates: fb.dates || '',
       isCurrentRole: fb.isCurrentRole === true, // Round80
       original: fb.original,
+      originalText: fb.original,
+      // Verify6: mapped bullets carried only rewrittenText/
+      // readyToUseRewrite — consumers reading rewritten/rewrite/
+      // proposedRewrite/improved (DOCX lookup, gate, admin) saw
+      // no weave. Stamp every shipped alias at mapping time.
       rewrittenText: fb.rewritten,
       readyToUseRewrite: fb.rewritten,
+      rewritten: fb.rewritten,
+      rewrite: fb.rewritten,
+      proposedRewrite: fb.rewritten,
+      improved: fb.rewritten,
       isNewAdded: Boolean(fb.isNewAdded),
       addedMetrics: Array.isArray(fb.addedMetrics) ? fb.addedMetrics : [],
+      // Verify7 Lane A: baseline declaration must survive mapping —
+      // dropping it here shipped pair numbers with no flag/prep
+      // disclosure downstream (metric_unflagged, prep blocked).
+      suggestedBaseline: typeof fb.suggestedBaseline === 'string'
+        ? fb.suggestedBaseline : '',
+      baselineBasis: typeof fb.baselineBasis === 'string'
+        ? fb.baselineBasis : '',
       addedKeywords: Array.isArray(fb.addedKeywords) ? fb.addedKeywords : [],
       focusNote: fb.focusNote || fb.whyItWorks || '',
       metricNote: fb.metricNote || null,
+      // Lane A audit (28 Dec): metric basis/verify/defend must be
+      // stored with the rewrite — dropping them here made downstream
+      // guards treat a clean rewrite as basis-less and drop it.
+      metricBasis: fb.metricBasis || '',
+      metricVerify: fb.metricVerify || '',
+      metricInterviewQuestion: fb.metricInterviewQuestion || '',
+      metricDefend: fb.metricDefend || '',
+      ...(fb.basisMissing ? { basisMissing: true, basisReconstructed: Boolean(fb.basisReconstructed) } : {}),
       // Suggested metrics stay flagged for admin verification on the call.
-      metricStatus: fb.metricStatus || ((Array.isArray(fb.addedMetrics) && fb.addedMetrics.length > 0) ? 'suggested_unverified' : 'none'),
-      needsMetricConfirmation: Boolean(fb.needsMetricConfirmation ?? (Array.isArray(fb.addedMetrics) && fb.addedMetrics.length > 0)),
-      needsConfirmation: Boolean(fb.needsConfirmation ?? (fb.isNewAdded || (Array.isArray(fb.addedMetrics) && fb.addedMetrics.length > 0))),
+      metricStatus: fb.metricStatus || (((Array.isArray(fb.addedMetrics) && fb.addedMetrics.length > 0) || fb.suggestedBaseline) ? 'suggested_unverified' : 'none'),
+      needsMetricConfirmation: Boolean(fb.needsMetricConfirmation ?? ((Array.isArray(fb.addedMetrics) && fb.addedMetrics.length > 0) || fb.suggestedBaseline)),
+      needsConfirmation: Boolean(fb.needsConfirmation ?? (fb.isNewAdded || (Array.isArray(fb.addedMetrics) && fb.addedMetrics.length > 0) || fb.suggestedBaseline)),
       whyItWorks: fb.focusNote || fb.whyItWorks || '',
     }))
+    // Verify5: mapped shipped list never carries an empty rewrite.
+    const mappedEmptyGuard = ensureNonEmptyRewrites(mappedFreshBullets,
+      { source: 'report_mapped_fresh_bullets' })
+    mappedFreshBullets = mappedEmptyGuard.bullets
     // Quality gate + admin flags: what code caught, what the critic said
     // (including honest degraded state), and what Aditya must verify with
     // the candidate before sending the ATS resume / preparation document.
@@ -1799,9 +1930,47 @@ export async function generateReportBundle(params = {}, options = {}) {
       report.resume_agent.rewriteQualityGate = freshFullRewrite.qualityGate
       report.rewriteQualityGate = freshFullRewrite.qualityGate
     }
-    if (Array.isArray(freshFullRewrite.adminFlags)) {
-      report.resume_agent.rewriteAdminFlags = freshFullRewrite.adminFlags
-      report.rewriteAdminFlags = freshFullRewrite.adminFlags
+    // Lane C 28 Dec (verify7 audit): computeShipGate accepts
+    // diagnosisStatus but the writer lane never had it (diagnosis runs
+    // parallel, applied above), so a JUDGE_REJECTED fallback never
+    // appeared in shipGate.reasons. Merge it here, after the writer
+    // gate is assigned — admin sees diagnosis_judge_rejected in the
+    // blocked list instead of only in dynamic_diagnosis.status.
+    if (dynamicResult?.status && dynamicResult.status !== 'SUCCESS'
+        && report.rewriteQualityGate) {
+      const prior = report.rewriteQualityGate.shipGate || { reasons: [] }
+      const reason = `diagnosis_${String(dynamicResult.status).toLowerCase()}`
+      // Diagnosis fallback is a SMALL fault: report/resume/prep ship
+      // flagged, nothing held. Disposition recomputes blocked from
+      // the full reason list (safety remainders still hold resume).
+      const sg = shipGateDisposition(
+        [...(Array.isArray(prior.reasons) ? prior.reasons : []), reason],
+        { repairAttempted: prior.repairAttempted ?? null,
+          fallbackAttempted: true })
+      report.rewriteQualityGate.shipGate = sg
+      if (sg.flagged) {
+        report.rewriteQualityGate.needsAdminReview = true
+        report.rewriteQualityGate.adminSendChecklistRequired = true
+        report.needsAdminReview = true
+        if (report.resume_agent?.rewriteQualityGate) {
+          report.resume_agent.rewriteQualityGate.needsAdminReview = true
+          report.resume_agent.rewriteQualityGate.shipGate = sg
+        }
+      }
+    }
+    // Mirror nested gate -> top level even when diagnosis succeeded:
+    // writer needsAdminReview/shipGate blocked must not sit under a
+    // top-level false (verify7 queue-filter miss).
+    if (report.rewriteQualityGate?.needsAdminReview === true
+        || report.rewriteQualityGate?.shipGate?.flagged) {
+      report.needsAdminReview = true
+    }
+    if (Array.isArray(freshFullRewrite.adminFlags) || mappedEmptyGuard.flag) {
+      const flags = [...(Array.isArray(freshFullRewrite.adminFlags)
+        ? freshFullRewrite.adminFlags : []),
+        ...(mappedEmptyGuard.flag ? [mappedEmptyGuard.flag] : [])]
+      report.resume_agent.rewriteAdminFlags = flags
+      report.rewriteAdminFlags = flags
     }
     if (mappedFreshBullets.length > 0) {
       report.bulletRewrites = mappedFreshBullets
@@ -1809,12 +1978,21 @@ export async function generateReportBundle(params = {}, options = {}) {
       report.resume_agent.bulletRewrites = mappedFreshBullets
     }
     const rawCanonSum = typeof resumeJson?.summary === 'string' ? resumeJson.summary : (resumeJson?.summary?.text || '')
-    report.resume_agent.summaryOptimization = {
-      status: rawCanonSum ? 'needs_rewrite' : 'missing',
+    // Shipped summary single source (verify4): status describes the
+    // SHIPPED text (rewritten/rebuilt), never hardcoded needs_rewrite
+    // beside a distinct rewrite; the original's audit verdict is
+    // preserved in originalSummaryStatus. Prior diagnosis etc. kept.
+    report.resume_agent.summaryOptimization = stampShippedSummary({
+      ...(report.resume_agent.summaryOptimization || {}),
       originalSummary: rawCanonSum || 'No Professional Summary section found on resume',
       currentSummary: rawCanonSum || 'No Professional Summary section found on resume',
-      rewrittenSummary: freshFullRewrite.rewrittenSummary || '',
-    }
+    }, {
+      shippedSummary: freshFullRewrite.shippedSummary || freshFullRewrite.rewrittenSummary || '',
+      shippedSummarySource: freshFullRewrite.shippedSummarySource
+        || freshFullRewrite.summarySource || undefined,
+      adminFlags: freshFullRewrite.summaryAdminFlags || undefined,
+      originalSummary: rawCanonSum || undefined,
+    })
     if (freshFullRewrite.categorizedSkills) {
       report.resume_agent.categorizedSkills = freshFullRewrite.categorizedSkills
     }
@@ -1913,7 +2091,7 @@ export async function generateReportBundle(params = {}, options = {}) {
       }))
       const afterResume = {
         ...resumeJson,
-        summary: freshFullRewrite.rewrittenSummary || resumeJson?.summary,
+        summary: freshFullRewrite.shippedSummary || freshFullRewrite.rewrittenSummary || resumeJson?.summary,
         experiences: applyRewrites(resumeJson?.experiences || resumeJson?.experience),
         experience: applyRewrites(resumeJson?.experience || resumeJson?.experiences),
         projects: applyRewrites(resumeJson?.projects),
@@ -2024,7 +2202,12 @@ export async function generateReportBundle(params = {}, options = {}) {
   if (resolvedAuditBullets.length > 0) {
     const rankedBullets = scoreAndRankBulletRewrites(resolvedAuditBullets)
     const highValueBullets = rankedBullets.filter((b) => !b.isCosmeticOnly)
-    const showcaseBullets = highValueBullets.length >= 3 ? highValueBullets : rankedBullets
+    // Verify5: showcase (candidate-facing shipped list) never
+    // carries an empty rewrite — original fills it, count flagged.
+    const showcaseGuard = ensureNonEmptyRewrites(
+      highValueBullets.length >= 3 ? highValueBullets : rankedBullets,
+      { source: 'report_showcase_bullets' })
+    const showcaseBullets = showcaseGuard.bullets
     // Pointer retention (Alekya audit): FULL list alag field mein,
     // showcase sirf candidate teaser hai — full list kabhi overwrite
     // nahi hogi. Writer text proposedRewrite mein bacha rehta hai
@@ -2033,7 +2216,15 @@ export async function generateReportBundle(params = {}, options = {}) {
     const fullBulletList = buildFullBulletList({ auditBullets: resolvedAuditBullets, writerBullets })
     const metricGate = declaredMetricGate(fullBulletList)
     const showcaseFlag = showcaseFilterFlag(fullBulletList.length, showcaseBullets.length)
-    const pointerFlags = [...metricGate.flags, ...(showcaseFlag ? [showcaseFlag] : [])]
+    const fullEmptyFilled = fullBulletList.filter((b) => b.emptyRewriteFilled).length
+    const pointerFlags = [...metricGate.flags, ...(showcaseFlag ? [showcaseFlag] : []),
+      ...(showcaseGuard.flag ? [showcaseGuard.flag] : []),
+      ...(fullEmptyFilled ? [{
+        bulletId: null, kind: 'empty_rewrites_filled_from_original',
+        count: fullEmptyFilled, filledCount: fullEmptyFilled, removedCount: 0,
+        source: 'report_full_bullet_list',
+        action: `${fullEmptyFilled} shipped bullet(s) in the full list had an empty rewrite and were filled with the original bullet text. Admin, check why the writer/fallback returned no rewrite for these pointers before sending.`,
+      }] : [])]
     if (pointerFlags.length) {
       report.pointerAdminFlags = pointerFlags
       if (report.resume_agent) report.resume_agent.pointerAdminFlags = pointerFlags
@@ -2053,9 +2244,15 @@ export async function generateReportBundle(params = {}, options = {}) {
     }
   }
   const canonicalSummaryRaw = typeof resumeJson?.summary === 'string' ? resumeJson.summary : (resumeJson?.summary?.text || '')
-  if (canonicalSummaryRaw && report.resume_agent?.summaryOptimization && (!report.resume_agent.summaryOptimization.originalSummary || /not provided/i.test(report.resume_agent.summaryOptimization.originalSummary))) {
-    report.resume_agent.summaryOptimization.originalSummary = canonicalSummaryRaw
-    report.resume_agent.summaryOptimization.currentSummary = canonicalSummaryRaw
+  if (report.resume_agent?.summaryOptimization) {
+    if (canonicalSummaryRaw && (!report.resume_agent.summaryOptimization.originalSummary || /not provided/i.test(report.resume_agent.summaryOptimization.originalSummary))) {
+      report.resume_agent.summaryOptimization.originalSummary = canonicalSummaryRaw
+      report.resume_agent.summaryOptimization.currentSummary = canonicalSummaryRaw
+    }
+    // Re-stamp with the now-known original: a shipped text equal to
+    // the original is relabelled original_fallback/needs_rewrite.
+    stampShippedSummary(report.resume_agent.summaryOptimization,
+      { originalSummary: canonicalSummaryRaw || undefined })
   }
 
   // Ensure writingQualityAudit is mirrored across canonical keys
@@ -2288,6 +2485,66 @@ export async function generateReportBundle(params = {}, options = {}) {
   } catch (uqErr) {
     console.warn('[ReportGen] unlocked quality fixes warning:', uqErr.message)
   }
+  // Verify6 shipped-text truth, final assembly recompute: weaveGate
+  // was computed on writer bullets before scorecard/pointer/
+  // completeReport/unlocked assembly transformed aliases — gate
+  // said wovenTotal 5 while a shipped-text audit counted 0.
+  // Recompute from the FINAL shipped list (allBulletRewrites, every
+  // alias verified), prune the woven list to what actually ships,
+  // and flag any declared weave that assembly dropped. Report
+  // still completes; the shortfall is honest, never faked.
+  try {
+    const shippedBullets = Array.isArray(report.allBulletRewrites)
+      ? report.allBulletRewrites : []
+    const gateOwners = [report, report.resume_agent].filter(
+      (o) => o && typeof o === 'object')
+    const seenGates = new Set()
+    for (const owner of gateOwners) {
+      const qg = owner.rewriteQualityGate
+      const be = qg?.bulletEngine
+      const fallback = be?.jdWeaveFallback
+      if (!fallback || seenGates.has(fallback)) continue
+      seenGates.add(fallback)
+      const weavePlan = be.weavePlan || {
+        skillAssignments: (fallback.woven || []).map((w) => ({
+          skill: w.skill, bulletId: w.bulletId,
+        })),
+      }
+      const priorGate = fallback.weaveGate || null
+      const gate = recomputeWeaveGate(shippedBullets, weavePlan, priorGate)
+      const finalKeys = new Set(gate.anchoredWoven.map((w) =>
+        `${String(w.skill).toLowerCase()}|${w.bulletId || ''}`))
+      const woven = (fallback.woven || []).filter((w) =>
+        finalKeys.has(`${String(w.skill).toLowerCase()}|${w.bulletId || ''}`))
+      const removedWoven = (fallback.woven || [])
+        .filter((w) => !woven.includes(w))
+        .map((w) => ({ skill: w.skill, bulletId: w.bulletId || null,
+          reason: 'not_in_final_shipped_text' }))
+      fallback.woven = woven
+      fallback.weaveGate = {
+        ...gate,
+        removedWoven: [...(gate.removedWoven || []), ...removedWoven],
+        recomputedAfterAssembly: true,
+      }
+      if (removedWoven.length || gate.declaredNotInShippedText?.length) {
+        const flag = {
+          bulletId: null,
+          kind: 'weave_not_in_shipped_text',
+          action: `weaveGate recomputed after assembly from the final shipped bullets: wovenTotal ${gate.wovenTotal} (was ${priorGate?.wovenTotal ?? 'unknown'}); ${removedWoven.map((w) => w.skill).join(', ') || 'declared weave(s)'} not present in every shipped rewrite alias — counted 0, wall-only + prep-verify until the shipped text carries it.`,
+        }
+        for (const o of gateOwners) {
+          const existing = Array.isArray(o.rewriteAdminFlags)
+            ? o.rewriteAdminFlags : []
+          if (!existing.some((f) => f?.kind === flag.kind && f?.action === flag.action)) {
+            o.rewriteAdminFlags = [...existing, flag]
+          }
+        }
+        console.warn(`[ReportGen] weave shipped-text recompute wovenTotal=${gate.wovenTotal} removed=${removedWoven.map((w) => w.skill).join(',')}`)
+      }
+    }
+  } catch (weaveErr) {
+    console.warn('[ReportGen] weave shipped-text recompute warning:', weaveErr.message)
+  }
 
   // Save to user if available (trim redundant duplicate mirror keys on persisted aiReport)
   if (user) {
@@ -2300,6 +2557,11 @@ export async function generateReportBundle(params = {}, options = {}) {
       ...persistedReport
     } = report
     user.aiReport = persistedReport
+    // Fresh report for the current submission: stale marker clears,
+    // profile hash stamps for cross-lane duplicate reuse.
+    user.reportStaleAt = null
+    const hashProfile = params.semanticProfile || user.semanticProfile || null
+    if (hashProfile) user.reportProfileHash = profileHashOf(hashProfile)
     user.careerScore = report.career_health_score
     if (!effectiveLinkedinUrl) {
       user.linkedinUrl = null

@@ -746,7 +746,7 @@ export async function runDetachedBackgroundScrape(bucketKey) {
     validBackgroundJds = deduplicateJds(validBackgroundJds)
 
     if (validBackgroundJds.length >= 15) {
-      console.log(`[MarketJdJobs] Analyzing ${validBackgroundJds.length} background JDs dynamically via Gemini Flash...`)
+      console.log(`[MarketJdJobs] Analyzing ${validBackgroundJds.length} background JDs dynamically via free chain (paid GPT-OSS fallback only)...`)
       // TeamF 28 Dec: free primary, paid sirf saare free fail par.
       const bgAnalysis = await analyzeJdBatchWithGemini(roleName, validBackgroundJds, {
         preferFreeModels: true,

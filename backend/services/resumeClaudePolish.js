@@ -29,6 +29,7 @@
 //     only from candidate's own data in same role/project.
 // NOT done: forcing one page (Alekya 2pp benchmark; keep the page
 // tight), intern/part-time placeholder (Aditya banned).
+import { cleanStripGarble } from '../utils/stripGarble.js'
 import { buildCandidateProfile, bulletBudgetForRole, DOMAIN_EVIDENCE }
   from '../agents/resume/candidateProfile.js'
 
@@ -210,7 +211,14 @@ export function fixSummaryClaims(summary, resume, changes = []) {
   const normText = (t) => ` ${String(t).toLowerCase().replace(/[/-]/g, ' ').replace(/\s+/g, ' ')} `
   const bulletNorm = normText(bulletText)
   for (const tool of toolUniverse) {
-    const re = new RegExp(`(?<![A-Za-z])${tool.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z])`, 'i')
+    // Regex-audit 28 Dec: claimed tools are literal text, never a
+    // pattern — raw interpolation crashed on C++ ("Nothing to
+    // repeat") and Node.js matched NodeXjs. Reuse the escaped form
+    // in EVERY replace below; boundary is a lookaround, not \b,
+    // because \b never fires after C# / C++ (non-word + space) and
+    // (?![A-Za-z0-9+#]) stops C matching inside C++/C#.
+    const escTool = String(tool).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const re = new RegExp(`(?<![A-Za-z0-9+#])${escTool}(?![A-Za-z0-9+#])`, 'i')
     if (!re.test(s) || re.test(bulletText) ||
         bulletNorm.includes(normText(tool))) continue
     const before = s
@@ -219,24 +227,28 @@ export function fixSummaryClaims(summary, resume, changes = []) {
       // sentence — removing only the tool left a "Snowflake data
       // warehousing." fragment claim (break-test
       // 23 Dec 2026). Claimed kept in the wall (USP).
-      .replace(new RegExp(`\\bExpert in ${tool}\\b[^.;]*\\.\\s*`, 'i'), '')
+      // Sentence end is dot+space+capital (or end), NOT any dot:
+      // [^.;]* stopped at the dot inside a later "Node.js" and
+      // left a "js." fragment ("Expert in C++ and Node.js.").
+      .replace(new RegExp(`\\bExpert in ${escTool}(?![A-Za-z0-9+#])[^;]*?\\.(?=\\s+[A-Z]|\\s*$)\\s*`, 'i'), '')
       // Removing "tool and <verb>" broke grammar: "for demand
       // planning and builds" -> "for builds" (Haswanth, break-test
       // 23 Dec 2026; the i-flag ran the capital-lookahead on lowercase too).
       // If the next word is a verb, keep the phrase;
       // if it is a noun/capital, remove the unproven claim.
-      .replace(new RegExp(`\\b(on|with|using|in) ${tool} and ([A-Za-z]+)`, 'gi'),
+      .replace(new RegExp(`\\b(on|with|using|in) ${escTool} and ([A-Za-z]+)`, 'gi'),
         (m, prep, next) => (SUMMARY_VERBS.has(next.toLowerCase()) ? m : `${prep} ${next}`))
-      .replace(new RegExp(`, ${tool},`, 'i'), ',')
-      .replace(new RegExp(`, and ${tool}\\b`, 'i'), '')
+      .replace(new RegExp(`, ${escTool},`, 'i'), ',')
+      .replace(new RegExp(`, and ${escTool}(?![A-Za-z0-9+#])`, 'i'), '')
       // If a list item is being removed (", X and Y"), 'and' will stay with Y;
       // otherwise a missing-and list like "...authorization, utilization..." forms
       // (Sahil 8/10 root cause).
-      .replace(new RegExp(`(,\\s*)?\\b${tool} and ([A-Za-z]+)`, 'gi'),
+      .replace(new RegExp(`(,\\s*)?(?<![A-Za-z0-9+#])${escTool} and ([A-Za-z]+)`, 'gi'),
         (m, comma, next) => (SUMMARY_VERBS.has(next.toLowerCase())
           ? m : (comma ? `, and ${next}` : next)))
-      .replace(new RegExp(`\\b(?:strong in|skilled in|experience with|expertise in) ${tool}\\b\\s*`, 'i'), '')
+      .replace(new RegExp(`\\b(?:strong in|skilled in|experience with|expertise in) ${escTool}(?![A-Za-z0-9+#])\\s*`, 'i'), '')
       .replace(/\s{2,}/g, ' ').replace(/\s+([.;,])/g, '$1')
+    s = cleanStripGarble(s)
     if (s !== before) {
       changes.push(`summary: removed a claim without bullet proof (${tool}; kept in the skills wall)`)
     }
@@ -569,6 +581,21 @@ export function fixAsIsToBe(text) {
   return (typeof text === 'string' ? text : '').replace(/\bas-is\s*\/\s*to-be\b/gi, 'As-Is/To-Be')
 }
 
+// Guard isolation (regex-audit 28 Dec): a summary-claim guard crash
+// must degrade — skip this guard, keep the summary as-is, log +
+// flag in changes — never kill the writer/report. Callers use this
+// wrapper, not fixSummaryClaims directly.
+export function safeFixSummaryClaims(summary, resume, changes = []) {
+  try {
+    return fixSummaryClaims(summary, resume, changes)
+  } catch (e) {
+    const flag = `summary-claim guard degraded: skipped (${e?.message || e}); summary kept as-is, skill wall untouched`
+    if (Array.isArray(changes)) changes.push(flag)
+    console.warn(`[polish] ${flag}`)
+    return typeof summary === 'string' ? summary : String(summary || '')
+  }
+}
+
 function polishSummary(resume, changes) {
   const s = String(resume.summary || '')
   // Length alone is not a summary rewrite trigger (four-real test:
@@ -588,7 +615,7 @@ function polishSummary(resume, changes) {
   // domain-years after the vague phrase is removed (the phrase
   // shows in full only then).
   sClean = splitSummaryToolPileup(sClean, changes)
-  sClean = fixSummaryClaims(sClean, resume, changes)
+  sClean = safeFixSummaryClaims(sClean, resume, changes)
   sClean = fixSummaryVagueAndStacking(sClean, changes)
   sClean = fixSummaryDomainYears(sClean, resume, changes)
   sClean = fixSummaryOpening(sClean, resume, changes)
@@ -2324,7 +2351,7 @@ export function floorGuessRanges(resume, changes = []) {
   }
 }
 
-export function polishResume(input, { jdDemandedSkills = [], claimedSkills = null, confirmedSkills = null } = {}) {
+function polishResumeInner(input, { jdDemandedSkills = [], claimedSkills = null, confirmedSkills = null } = {}) {
   const resume = JSON.parse(JSON.stringify(input))
   const changes = []
   resume.skills = (resume.skills || []).filter((sk) => String(typeof sk === 'string' ? sk : sk?.name || '').trim())
@@ -2432,5 +2459,20 @@ export function polishResume(input, { jdDemandedSkills = [], claimedSkills = nul
     })
   }
   return { resume, changes, prepVerify: jdMerge.prepVerify || [] }
+}
+// Guard isolation (regex-audit 28 Dec): ANY polish guard crash
+// degrades to the unpolished resume + flag/log — polish is a
+// quality layer, it must never kill the writer/report.
+export function polishResume(input, opts = {}) {
+  try {
+    return polishResumeInner(input, opts)
+  } catch (e) {
+    const flag = `polish guard degraded: skipped polish (${e?.message || e}); resume shipped unpolished`
+    console.warn(`[polish] ${flag}`)
+    let resume
+    try { resume = JSON.parse(JSON.stringify(input)) }
+    catch { resume = (input && typeof input === 'object') ? input : {} }
+    return { resume, changes: [flag], prepVerify: [] }
+  }
 }
 export default polishResume

@@ -30,7 +30,10 @@ export const JD_PIPELINE_CONFIG = {
   // (all three free models) fails, so the candidate never gets stuck.
   // "Free ka matlab bilkul free nahi kar dena, candidate ruk jayega."
   // Kill switch only: JD_PAID_FALLBACK_ENABLED=false/0/no/off.
-  paidFallbackModel: process.env.JD_PAID_FALLBACK_MODEL || 'openai/gpt-oss-120b',
+  // Env JD_PAID_FALLBACK_MODEL Gemini/other paid model de to bhi paid
+  // fallback sirf GPT-OSS chalega (28 Dec 2026). Kill switch neeche wala
+  // JD_PAID_FALLBACK_ENABLED hi hai, woh untouched hai.
+  paidFallbackModel: 'openai/gpt-oss-120b',
   paidFallbackEnabled: !['0','false','no','off'].includes(String(process.env.JD_PAID_FALLBACK_ENABLED ?? 'true').trim().toLowerCase()),
   // Probe (Aditya 26 Dec 2026 23:03-23:08): only in background refresh,
   // first a 20 JD purity check, then the big call. In front of the user (bucket zero,

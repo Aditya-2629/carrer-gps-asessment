@@ -5,6 +5,7 @@
  */
 
 import { sanitizeText, sanitizeLink, sanitizeLinkedIn, sanitizeResume } from './wireupGuards.js'
+import { resolveShippedRewriteText } from '../utils/emptyRewriteGuard.js'
 
 // Code checks and warns; it never writes resume text (no tense swaps,
 // no keyword weaving, no invented summary/metric). Model writes.
@@ -276,10 +277,14 @@ export function normalizeEducationItem(edu) {
     const remaining = raw.split(/,\s*/).map((p) => p.trim()).filter((p) => p.length >= 2)
     let school = ''
     let degree = ''
+    let gpa = ''
     for (const p of remaining) {
+      // Round81: "BCA, Gujarat University, 2022, CGPA 7.44" made
+      // "CGPA 7.44" the degree. GPA is its own preserved field.
+      if (/^(?:cgpa|gpa|percentage)\b/i.test(p)) { gpa = p; continue }
       if (/\b(university|institute|college|school|academy|polytechnic|iit|nit|bits|kit|stevens)\b/i.test(p)) {
         school = p
-      } else if (/\b(master|bachelor|b\.?tech|m\.?tech|m\.?s\.?|b\.?s\.?|ph\.?d|mba|associate|science|degree|engineering)\b/i.test(p)) {
+      } else if (/\b(master|bachelor|b\.?tech|m\.?tech|m\.?s\.?|b\.?s\.?|ph\.?d|mba|bca|mca|bba|b\.?com|m\.?com|b\.?sc|m\.?sc|hsc|ssc|diploma|associate|science|degree|engineering)\b/i.test(p)) {
         degree = p
       } else if (!school) {
         school = p
@@ -292,6 +297,7 @@ export function normalizeEducationItem(edu) {
       degree,
       location,
       dates: formatEducationDates(dates),
+      ...(gpa ? { gpa } : {}),
     }
   }
 
@@ -359,7 +365,10 @@ export function normalizeEducationItem(edu) {
   if (SENTINEL_ONLY.test(school)) school = ''
   if (SENTINEL_ONLY.test(degree)) degree = ''
 
-  return { school, degree, location, dates }
+  // Round81: GPA/details survive normalization (original numbers).
+  const gpa = safeString(edu.gpa || edu.cgpa || '').trim()
+  const details = Array.isArray(edu.details) ? edu.details.map((d) => safeString(d)).filter(Boolean) : []
+  return { school, degree, location, dates, ...(gpa ? { gpa } : {}), ...(details.length ? { details } : {}) }
 }
 
 /**
@@ -500,15 +509,12 @@ export function buildRewriteLookup(tailoredBullets = []) {
     tailoredBullets.forEach((item, idx) => {
       if (!item) return
       const id = item.bulletId || item.id
-      const origText = item.originalText || item.text || item.original || item.bullet || ''
-      const rawRewrite =
-        item.rewritten ||
-        item.rewrittenText ||
-        item.readyToUseRewrite ||
-        item.rewriteOption ||
-        item.rewrite ||
-        item.suggestedRewrite ||
-        (item.originalText && item.text !== item.originalText ? item.text : null)
+      const origText = item.original || item.originalText || item.text || item.bullet || ''
+      // Verify6: proposedRewrite/improved were missing here and
+      // `rewritten` won over the alias carrying the woven clause —
+      // DOCX shipped without the skill weaveGate counted. One
+      // declared-aware shipped text for every alias shape.
+      const rawRewrite = resolveShippedRewriteText(item) || null
 
       if (!rawRewrite || typeof rawRewrite !== 'string') return
 
@@ -853,19 +859,34 @@ export function normalizeCanonical(rawInput = {}) {
         }),
       }
     }),
-    education: edu.map((ed) => {
+    education: (Array.isArray(edu) ? edu : []).map((ed) => {
       const norm = normalizeEducationItem(ed)
       return {
         degree: decodeHtmlEntities(norm.degree),
         school: decodeHtmlEntities(norm.school),
         location: decodeHtmlEntities(norm.location),
         dates: decodeHtmlEntities(norm.dates),
+        ...(norm.gpa ? { gpa: decodeHtmlEntities(norm.gpa) } : {}),
+        ...(norm.details?.length ? { details: norm.details.map((d) => decodeHtmlEntities(d)) } : {}),
       }
     }),
-    certifications: certs.map((ct) => decodeHtmlEntities(safeString(typeof ct === 'string' ? ct : ct?.name || ct?.title || ''))).filter(Boolean),
+    // Round81: issuer/year/credential survive — mapping certs to bare
+    // name strings dropped them before render.
+    certifications: (Array.isArray(certs) ? certs : []).map((ct) => {
+      if (typeof ct === 'string') return decodeHtmlEntities(ct)
+      const name = decodeHtmlEntities(safeString(ct?.name || ct?.title || ''))
+      if (!name) return ''
+      return {
+        name,
+        issuer: decodeHtmlEntities(safeString(ct?.issuer || '')),
+        year: safeString(ct?.year || ''),
+        ...(ct?.credential ? { credential: safeString(ct.credential) } : {}),
+      }
+    }).filter(Boolean),
     achievements,
     languages,
     links: cleanedLinks,
+    misc: toTextList(raw.misc || raw.additionalInformation || raw.canonicalResume?.misc || []),
   }
 }
 
@@ -1008,9 +1029,12 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
     // Evidence = direct mention in an experience/project BULLET only.
     // Alias/related-tool or summary/skills mention is claimed at best:
     // no silent injection, admin flag + pending instead.
-    const kwRe = new RegExp(`\\b${kwLow.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')
+    // Lookarounds, not \b: JD keyword can be C++/C#/.NET (\b never matches those).
+    const kwRe = new RegExp(`(?<![A-Za-z0-9+#_])${kwLow.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9+#_])`, 'i')
     const directMention = kwRe.test(bulletProofCorpus)
     const aliases = EVIDENCE_ALIASES[kwLow] || []
+    // \b kept deliberately: EVIDENCE_ALIASES values are fixed word-char terms
+    // (t-sql, ec2, s3); lookarounds would lose 's3+'/'ec2#' style mentions.
     const aliasMention = aliases.some((al) => new RegExp(`\\b${al.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(candidateCorpus))
     const claimedMention = !directMention && (kwRe.test(candidateCorpus) || aliasMention)
     // Evidence alone never silently injects: the label must also
@@ -1212,11 +1236,12 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
         candidateText = origText
       }
 
-      // Cross-company leak check (e.g. Shure inside PwC)
+      // Cross-company leak check (e.g. Shure inside PwC). Lookarounds, not \b:
+      // company can end non-word (Yahoo!, Acme Inc.).
       const otherCompanies = allCompanies.filter((c) => c.toLowerCase() !== company.toLowerCase())
       for (const otherC of otherCompanies) {
-        if (otherC.length >= 4 && new RegExp(`\\b${otherC.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(candidateText) &&
-            !new RegExp(`\\b${otherC.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(origText)) {
+        if (otherC.length >= 4 && new RegExp(`(?<![A-Za-z0-9+#_])${otherC.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9+#_])`, 'i').test(candidateText) &&
+            !new RegExp(`(?<![A-Za-z0-9+#_])${otherC.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9+#_])`, 'i').test(origText)) {
           warnings.push({ type: 'cross_company_leak', company: otherC, hostCompany: company, bulletId: bId, message: 'Rewrite names another employer; reverted to original bullet.' })
           candidateText = origText
         }
@@ -1231,6 +1256,8 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
           (kwLow === 'docker' && /\b(?:containers?|containerized|containerization)\b/i.test(candidateText)) ||
           (['aws', 'azure', 'gcp', 'google cloud'].includes(kwLow) && /\bcloud infrastructure\b|\bcloud environment\b/i.test(candidateText)) ||
           (['fastapi', 'express', 'flask'].includes(kwLow) && /\brestful apis?\b|\brest apis?\b/i.test(candidateText))
+        // \b kept deliberately: genericHit only fires for a fixed word-char
+        // keyword set (sql/docker/aws/fastapi/...); \b keeps 'Docker+' matching.
         if (genericHit && !new RegExp(`\\b${keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(candidateText)) {
           warnings.push({
             type: 'keyword_weave_suggestion', keyword, bulletId: bId,

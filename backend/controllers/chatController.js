@@ -7,7 +7,7 @@
  *
  * Routing (27 Dec 2026, completely GPT-OSS paid, OpenRouter only):
  *   - Primary: 'openai/gpt-oss-120b', one GPT-OSS retry, then
- *     'google/gemini-3.5-flash-lite' as the only fallback.
+ *     'openai/gpt-oss-120b' as the only fallback.
  *   - No direct Groq/Gemini lanes in production.
  *
  * Endpoints:
@@ -37,6 +37,7 @@ import {
 import { derive90dFunnelFromAnswers, getRoleTechBenchmark90d } from '../utils/funnelPhaseEngine.js'
 import { PRECISION } from '../ai/promptPrecision.js'
 import { redactReportAsync } from '../utils/redactReportAsync.js'
+import { canonicalOverallScore } from '../utils/unlockedQualityFixes.js'
 import { getGlobalSettings } from '../models/AppSettings.js'
 import { acquirePaidLane, paidLane429 } from '../utils/paidLaneGuard.js'
 
@@ -376,7 +377,7 @@ export function extractCandidateDossier(user = {}) {
     currentCompany,
     targetRole,
     seniorityTier: seniorityBand,
-    careerHealthScore: (typeof report.career_health_score === 'object' && report.career_health_score !== null ? report.career_health_score.overall : report.career_health_score) || report.gps_score || report.overallScore || 70,
+    careerHealthScore: canonicalOverallScore(report) ?? 70, // Lane C: candidate/admin wala canonical number
     topExperiences,
     verifiedSkills,
     missingSkills,
@@ -569,6 +570,14 @@ Keep all answers short, direct, friendly, and practical. NEVER suggest Pramp or 
  * Streams tokens from OpenRouter completions with SSE chunks.
  */
 async function streamFromOpenRouter({ model = 'openai/gpt-oss-120b', messages, onToken, timeoutMs = 60000, clientSignal = null }) {
+  // Direct-stream lane gateway bypass karti hai, isliye yahi guard:
+  // Gemini model kabhi stream nahi hoga (block + flag).
+  if (/gemini|flash-lite/i.test(String(model || '')) && !String(model).includes('capgemini')) {
+    console.warn(`[ADMIN_FLAG] gemini_lane_blocked context=chat_stream model=${model} action=blocked_not_executed`)
+    const err = new Error('Gemini lane blocked: paid lane is GPT-OSS 120B via OpenRouter only.')
+    err.code = 'GEMINI_LANE_BLOCKED'
+    throw err
+  }
   const apiKey = (process.env.OPENROUTER_API_KEY || '').trim()
   if (!apiKey) throw new Error('Missing OPENROUTER_API_KEY')
 
@@ -586,8 +595,8 @@ async function streamFromOpenRouter({ model = 'openai/gpt-oss-120b', messages, o
       temperature: 0.3,
       max_tokens: 800,
       stream: true,
-      // Paid GPT-OSS provider order (Crusoe bf16 pehle, fallback on);
-      // Gemini fallback attempt par null, routing untouched.
+      // Paid GPT-OSS provider order (Crusoe pehle, Vertex, Prime Intellect,
+      // Baseten last; allow_fallbacks on).
       ...(providerRoutingForModel(model)
         ? { provider: providerRoutingForModel(model) }
         : {}),
@@ -728,12 +737,12 @@ export async function handleChatStream(req, res) {
 
     let streamedSuccess = false
 
-    // Paid chain, OpenRouter only: GPT-OSS, GPT-OSS retry, Flash-Lite.
+    // Paid chain, OpenRouter only: GPT-OSS, GPT-OSS retry, GPT-OSS retry (Gemini blocked).
     // Every attempt is logged; no direct Groq/deepseek lane.
     const streamAttempts = [
       { role: 'primary', model: 'openai/gpt-oss-120b', timeoutMs: 60000 },
       { role: 'gpt_oss_retry', model: 'openai/gpt-oss-120b', timeoutMs: 60000 },
-      { role: 'gemini_fallback', model: 'google/gemini-3.5-flash-lite', timeoutMs: 45000 },
+      { role: 'gpt_oss_retry_2', model: 'openai/gpt-oss-120b', timeoutMs: 60000 },
     ]
     for (const attempt of streamAttempts) {
       try {
@@ -758,7 +767,7 @@ export async function handleChatStream(req, res) {
           stage: 'REPORT_CHATBOT',
           preferredProvider: 'openrouter',
           model: 'openai/gpt-oss-120b',
-          fallbackModels: ['openai/gpt-oss-120b', 'google/gemini-3.5-flash-lite'],
+          fallbackModels: ['openai/gpt-oss-120b', 'openai/gpt-oss-120b'],
           messages,
           responseFormat: 'text',
           temperature: 0.3,
@@ -875,7 +884,7 @@ export async function handleChatMessage(req, res) {
       let replyText = ''
       try {
         // GPT-OSS primary; gateway chain adds the GPT-OSS retry and the
-        // Flash-Lite fallback (visible in fallbackTrace).
+        // GPT-OSS retry fallback (visible in fallbackTrace).
         const response = await llmGateway.generate({
           purpose: 'assessment_report',
           task: 'report_chatbot',
@@ -883,7 +892,7 @@ export async function handleChatMessage(req, res) {
           reqId: chatReqId,
           preferredProvider: 'openrouter',
           model: 'openai/gpt-oss-120b',
-          fallbackModels: ['openai/gpt-oss-120b', 'google/gemini-3.5-flash-lite'],
+          fallbackModels: ['openai/gpt-oss-120b', 'openai/gpt-oss-120b'],
           messages,
           responseFormat: 'text',
           temperature: 0.3,

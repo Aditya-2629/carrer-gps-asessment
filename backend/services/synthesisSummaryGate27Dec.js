@@ -16,6 +16,18 @@
  * summary stays (rollback) and a flag is raised. The gate never changes
  * an LLM summary — flag only.
  */
+// Resume-summary ship decision (28 Dec lane B): re-exported here so
+// reportGeneration, which already imports applySynthesisSummaryGate
+// from this module, can resolve what summary ships (good rewrite
+// untouched; rewrite failed / needs_rewrite / unrewritten =>
+// deterministic rebuild from original facts; original only when a
+// rebuild is impossible, with admin flag) without a new import path.
+// This is the RESUME summary; the executive-summary gate below stays
+// flag-only as approved 27 Dec.
+export { resolveSummaryShip, buildDeterministicSummaryRebuild,
+  stampShippedSummary, pickShippedSummary, shippedSummarySourceOf }
+  from '../agents/resume/synthesis/summaryCritic27Dec.js'
+
 // Round57: array summary String() se asal summary ban ke gate pass
 // kar jaata tha, skills/companies string par crash — sirf asal string/list/number.
 const strOnly = (v) => (typeof v === 'string' ? v : '')

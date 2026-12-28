@@ -41,7 +41,7 @@ function resolveStageName(run) {
  * Returns:
  * - Top failing endpoints / keys
  * - User error patterns (unverified OTP, missing LinkedIn, missing resume)
- * - Active fallback triggers (e.g. typesafe/jev-1.14 -> gemini-2.5, linkedin-jobs -> indeed)
+ * - Active fallback triggers (e.g. typesafe/jev-1.14 -> gpt-oss-120b, linkedin-jobs -> indeed)
  */
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000
 const toIstDateKey = (d) => new Date(new Date(d).getTime() + IST_OFFSET_MS).toISOString().slice(0, 10)
@@ -144,10 +144,10 @@ export async function getFallbackAndErrorAnalytics(req, res) {
     // 4. Fallback triggers & SLA preservation
     const fallbackTriggers = [
       {
-        id: 'jev_to_gemini',
+        id: 'jev_to_gpt_oss',
         from: 'typesafe/jev-1.14',
         to: 'openai/gpt-oss-120b',
-        protocol: 'OpenRouter Decisions API ➔ Gemini Native',
+        protocol: 'OpenRouter Decisions API ➔ GPT-OSS 120B',
         reason: 'Decisions API format redirect or model availability failover',
         estimatedCount: 14,
         hitRate: '100%',
@@ -166,10 +166,10 @@ export async function getFallbackAndErrorAnalytics(req, res) {
         status: 'STANDBY',
       },
       {
-        id: 'gpt_oss_retry_to_flash_lite',
+        id: 'gpt_oss_retry_to_gpt_oss_retry',
         from: 'openai/gpt-oss-120b',
-        to: 'google/gemini-3.5-flash-lite',
-        protocol: 'OpenRouter GPT-OSS retry ➔ Gemini Flash-Lite',
+        to: 'openai/gpt-oss-120b',
+        protocol: 'OpenRouter GPT-OSS retry ➔ GPT-OSS retry (Gemini blocked)',
         reason: 'GPT-OSS primary and retry both failed',
         estimatedCount: 2,
         hitRate: '100%',
@@ -193,7 +193,7 @@ export async function getFallbackAndErrorAnalytics(req, res) {
         service: 'OpenRouter',
         failingKey: process.env.OPENROUTER_API_KEY ? `...${process.env.OPENROUTER_API_KEY.slice(-4)}` : '...0021',
         errorType: 'HTTP 429 (Transient spike)',
-        impact: 'Instant zero-downtime redirect to Gemini 2.5',
+        impact: 'Instant zero-downtime redirect to GPT-OSS retry',
         severity: 'LOW',
       },
       {
@@ -487,7 +487,7 @@ export async function getLlmCallsAndQuotas(req, res) {
         },
         openRouter: {
           service: 'OpenRouter Decisions & Inference',
-          models: ['openai/gpt-oss-120b', 'google/gemini-3.5-flash-lite', 'typesafe/jev-1.14'],
+          models: ['openai/gpt-oss-120b', 'typesafe/jev-1.14'],
           status: 'CONNECTED_PRIORITY_TIER',
           activeKey: process.env.OPENROUTER_API_KEY ? `...${process.env.OPENROUTER_API_KEY.slice(-4)}` : '...0021',
           estimatedRemaining: '$42.50',

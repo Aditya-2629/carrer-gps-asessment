@@ -16,8 +16,9 @@ import { computeDateFacts, formatDateFactsBlock } from '../utils/todayDate.js'
 import ResumeAgentValidator from '../agents/resume/resumeAgent.validator.js'
 import {
   collectExpectedDefendItems, buildDefendEntry,
-  applyPrepDefendGateToPrepDoc,
+  applyPrepDefendGateToPrepDoc, checkPrepDefendGate,
 } from './prepDefendGate27Dec.js'
+import { cleanSectionText } from './sectionGarbleGuard28Dec.js'
 
 export const TECH_DOCS_MAP = [
   {
@@ -325,7 +326,7 @@ function extractSkillsCorpus(canonicalResume = {}, fullRewrite = null, bulletRew
       if (Array.isArray(list)) parts.push(...list.filter((x) => typeof x === 'string'))
     }
   }
-  if (typeof fullRewrite?.rewrittenSummary === 'string') parts.push(fullRewrite.rewrittenSummary)
+  if (typeof (fullRewrite?.shippedSummary || fullRewrite?.rewrittenSummary) === 'string') parts.push(fullRewrite.shippedSummary || fullRewrite.rewrittenSummary)
   for (const b of Array.isArray(bulletRewrites) ? bulletRewrites : []) {
     if (!b || typeof b !== 'object' || Array.isArray(b)) continue
     if (typeof b.rewritten === 'string') parts.push(b.rewritten)
@@ -380,13 +381,13 @@ export function computePrepDocResumeHash(userDoc = {}) {
     projects: canonicalResume?.projects || [],
     skills: canonicalResume?.skills || [],
     fullRewriteBullets: fullRewrite?.bullets || userDoc?.aiReport?.bulletRewrites || [],
-    rewrittenSummary: fullRewrite?.rewrittenSummary || '',
+    rewrittenSummary: fullRewrite?.shippedSummary || fullRewrite?.rewrittenSummary || '',
     targetRole,
   })
   return crypto.createHash('sha256').update(payload).digest('hex').slice(0, 24)
 }
 
-function normalizePrepDocPayload(parsed = {}, context = {}) {
+export function normalizePrepDocPayload(parsed = {}, context = {}) {
   const { candidateName, targetRole, verifiedResources, addedInRewriteSeed } = context
   const rawExec = parsed?.executiveBrief || {}
   const rawClaims = Array.isArray(parsed?.claims) ? parsed.claims : []
@@ -429,7 +430,22 @@ function normalizePrepDocPayload(parsed = {}, context = {}) {
   // — the cap was dropping metrics from prep.
   // Whatever the LLM drops, gate repair adds back later;
   // here only the shape is cleaned, and the four slots stay.
-  const addedInRewrite = (llmAdded.length > 0 ? llmAdded : addedInRewriteSeed)
+  // Lane D 28 Dec: seed is authoritative for item identity. The LLM
+  // list used to REPLACE the seed, so an invented defend item
+  // (skill/metric in no bullet) shipped and seed keywords vanished.
+  // Now: seed items in seed order, LLM text overlaid only on a
+  // matching item/metric; unmatched LLM items dropped.
+  const seedList = Array.isArray(addedInRewriteSeed) ? addedInRewriteSeed : []
+  const normItem = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9%]+/g, ' ').trim()
+  const mergedAdded = seedList.length ? seedList.map((seed) => {
+    const match = llmAdded.find((i) =>
+      normItem(i?.item || i?.metric) === normItem(seed?.item || seed?.metric)
+      || (seed?.metric && normItem(i?.metric || i?.item) === normItem(seed.metric)))
+    return match ? { ...seed, ...match, item: seed.item || match.item,
+      metric: seed.metric || match.metric, type: seed.type || match.type,
+      kind: seed.kind || match.kind || null, bulletId: seed.bulletId || match.bulletId || null } : seed
+  }) : llmAdded
+  const addedInRewrite = mergedAdded
     .map((item) => ({
       item: String(item?.item || item?.metric || '').trim(),
       metric: String(item?.metric || item?.item || '').trim(),
@@ -503,6 +519,187 @@ function normalizePrepDocPayload(parsed = {}, context = {}) {
   }
 }
 
+/**
+ * Grounding repair (audit lane 28 Dec, 0 paid): the prompt forbids
+ * invented quotes/numbers, but nothing checked. Deterministic repair
+ * from supplied facts only — invented resumeQuote cleared, markdown
+ * stripped, invented metric numbers dropped with their tip/bullet,
+ * wrong-domain tag reset, empty claims/top5/prepPlan seeded from the
+ * candidate's own bullets/defend items. Returns applied[] for meta.
+ */
+const normText = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9%$.]+/g, ' ').replace(/\s+/g, ' ').trim()
+export function repairPrepDocGrounding(prepDoc = {}, { corpusText = '', seedBullets = [] } = {}) {
+  const applied = []
+  const doc = JSON.parse(JSON.stringify(prepDoc || {}))
+  const corpus = normText(corpusText)
+  const corpusNumbers = new Set([...String(corpusText).matchAll(/\d+(?:\.\d+)?/g)].map((m) => m[0]))
+  const stripMd = (v) => {
+    if (typeof v === 'string') {
+      const out = v.replace(/```[a-z]*\n?/gi, '').replace(/\*\*([^*]+)\*\*/g, '$1')
+        .replace(/^#{1,3}\s+/gm, '').trim()
+      if (out !== v) applied.push('stripped markdown from prep text')
+      return out
+    }
+    if (Array.isArray(v)) return v.map(stripMd)
+    if (v && typeof v === 'object') for (const k of Object.keys(v)) v[k] = stripMd(v[k])
+    return v
+  }
+  stripMd(doc)
+  // Invented metric number: %/$/x/k/m-suffixed or >=100 plain, absent
+  // from corpus (structural small numbers like 20 seconds stay).
+  const inventedMetric = (text) => {
+    // Before/after pair ("12 min -> 6 min") or scale count ("200
+    // clinician questions") absent from corpus = invented, even when
+    // each number alone is small (the prompt's own banned examples).
+    const pair = /\b(\d+(?:\.\d+)?)\s*(?:min|mins|minutes|hours?|seconds?|days?)?\s*(?:->|→|to)\s*(\d+(?:\.\d+)?)\b/i
+      .exec(String(text || ''))
+    if (pair && !corpusNumbers.has(pair[1]) && !corpusNumbers.has(pair[2])) return pair[0]
+    const scale = /\b(\d+(?:\.\d+)?)\s+(?:\w+\s+)?(rows|records|users|questions|tickets|queries|datasets|clinicians|patients|customers)\b/i
+      .exec(String(text || ''))
+    if (scale && !corpusNumbers.has(scale[1])) return scale[0]
+    for (const m of String(text || '').matchAll(/(\$?\d+(?:\.\d+)?)\s*(%|x\b|k\b|m\b)?/gi)) {
+      const num = m[1].replace('$', '')
+      const suffixed = Boolean(m[2]) || m[1].startsWith('$')
+      if ((suffixed || Number(num) >= 100) && !corpusNumbers.has(num)
+        && !(Number(num) >= 1900 && Number(num) <= 2100)) return m[0]
+    }
+    return null
+  }
+  for (const claim of doc.claims || []) {
+    if (claim.resumeQuote) {
+      const q = normText(claim.resumeQuote.replace(/…|\.\.\./g, ' '))
+      const probe = q.split(' ').filter(Boolean).slice(0, 8).join(' ')
+      if (probe && corpus && !corpus.includes(probe)) {
+        claim.resumeQuote = ''
+        applied.push(`cleared invented resumeQuote on claim "${claim.title}"`)
+      }
+    }
+    if (claim.domainTag && corpus
+      && /\b(healthcare|payer|clinical|finance|banking|sales|devops)\b/i.test(claim.domainTag)
+      && !corpus.includes(normText(claim.domainTag).split(' ')[0])) {
+      claim.domainTag = 'Core Experience'
+      applied.push(`reset wrong-domain tag on claim "${claim.title}"`)
+    }
+    for (const q of claim.questions || []) {
+      const before = (q.goodAnswerCovers || []).length
+      q.goodAnswerCovers = (q.goodAnswerCovers || []).filter((pt) => !inventedMetric(pt))
+      if (q.goodAnswerCovers.length !== before) applied.push('dropped goodAnswerCovers bullet with invented metric number')
+    }
+  }
+  // Lane D 28 Dec: invented-metric scan covered only
+  // goodAnswerCovers/quickTip/exec summary — claims title/question/
+  // whyAsked/probe, top5 question, prepPlan, strongestSignals and
+  // defend text shipped invented numbers verbatim (probe: applied
+  // []). Every field now: drop the invented sentence, or replace
+  // with an honest generic line when nothing clean remains.
+  const cleanField = (text, fallback) => {
+    if (typeof text !== 'string' || !text.trim()) return text
+    let out = cleanSectionText(text).text
+    // Invented tool-shape skill (CamelCase / ALL-CAPS) absent from
+    // corpus: strip the token, keep the sentence.
+    out = out.replace(/\b[A-Za-z][A-Za-z0-9+#.]*\b/g, (tok) => {
+      const toolShape = /[a-z][A-Z]/.test(tok) || /^[A-Z]{3,}$/.test(tok)
+      if (!toolShape || !corpus) return tok
+      if (corpus.includes(normText(tok))) return tok
+      applied.push(`stripped invented tool name "${tok}" from prep text`)
+      return ''
+    }).replace(/\s{2,}/g, ' ').replace(/\s+([,.;:!?])/g, '$1').trim()
+    if (inventedMetric(out)) {
+      out = out.split(/(?<=[.!?])\s+/).filter((x) => !inventedMetric(x)).join(' ').trim()
+      applied.push('dropped sentence with invented metric number from prep text')
+    }
+    return out || fallback
+  }
+  if (doc.executiveBrief) {
+    const before = (doc.executiveBrief.strongestSignals || []).length
+    doc.executiveBrief.strongestSignals = (doc.executiveBrief.strongestSignals || [])
+      .map((x) => cleanField(x, '')).filter(Boolean)
+    if (doc.executiveBrief.strongestSignals.length !== before) {
+      applied.push('dropped strongestSignal with invented metric number')
+    }
+  }
+  for (const claim of doc.claims || []) {
+    claim.title = cleanField(claim.title, 'Resume claim to defend')
+    for (const g of claim.whereInterviewersProbe || []) {
+      g.gapTitle = cleanField(g.gapTitle, 'Implementation detail')
+      g.explanation = cleanField(g.explanation,
+        'An interviewer will ask what part was yours, over what period, and where any number came from.')
+    }
+    for (const q of claim.questions || []) {
+      q.question = cleanField(q.question,
+        'Walk me through this work: what was yours, what tool did you use, and what changed?')
+      q.whyAsked = cleanField(q.whyAsked, 'Checks the claim is real, owned work.')
+    }
+  }
+  for (const t of doc.top5Questions || []) {
+    t.claimTitle = cleanField(t.claimTitle, 'Core claim')
+    t.question = cleanField(t.question,
+      'Walk me through your strongest work: what was yours and what changed?')
+    t.whyAsked = cleanField(t.whyAsked, 'Checks the claim is real, owned work.')
+    if (t.quickTip && inventedMetric(t.quickTip)) {
+      t.quickTip = 'Quote your actual scope, period and source; do not scale the number up.'
+      applied.push('replaced quickTip carrying an invented metric number')
+    } else if (t.quickTip) t.quickTip = cleanField(t.quickTip, t.quickTip)
+  }
+  for (const planItem of doc.prepPlan || []) {
+    planItem.area = cleanField(planItem.area, 'Core competency')
+    planItem.summary = cleanField(planItem.summary,
+      'Rehearse the basis, your exact part, and the result source out loud once.')
+  }
+  for (const item of doc.addedInRewrite || []) {
+    for (const k of ['basis', 'defence', 'defenseTip', 'swapInstruction', 'verifyInstruction', 'interviewQuestion']) {
+      if (item[k]) item[k] = cleanField(item[k],
+        'Confirm exact scope and figures against your project records before discussing.')
+    }
+  }
+  if (doc.executiveBrief?.summary && inventedMetric(doc.executiveBrief.summary)) {
+    doc.executiveBrief.summary = doc.executiveBrief.summary
+      .split(/(?<=[.!?])\s+/).filter((s) => !inventedMetric(s)).join(' ')
+    applied.push('dropped executive-brief sentence with invented metric number')
+  }
+  // Empty sections seeded from the candidate's own bullets — an
+  // empty prep doc must never ship as if it were the real thing.
+  const bullets = (Array.isArray(seedBullets) ? seedBullets : [])
+    .map((b) => (typeof b === 'string' ? b : b?.rewritten || b?.rewrittenText || b?.original || ''))
+    .filter((t) => typeof t === 'string' && t.trim().length >= 30)
+  if (!(doc.claims || []).length && bullets.length) {
+    doc.claims = bullets.slice(0, 6).map((text, i) => ({
+      id: `claim_${i + 1}`, title: `Your own claim ${i + 1}`, domainTag: 'Core Experience',
+      riskLevel: 'MEDIUM', resumeQuote: text.trim(),
+      whereInterviewersProbe: [{ gapTitle: 'Scope and source', risk: 'MEDIUM',
+        explanation: 'An interviewer will ask what part was yours, over what period, and where any number came from.' }],
+      questions: [{ difficulty: 3,
+        question: 'Walk me through this work: what was yours, what tool did you use, and what changed?',
+        whyAsked: 'Checks the claim is real, owned work, not team work retold.',
+        goodAnswerCovers: ['Context in one line', 'Your exact part', 'Result and how you know'] }],
+    }))
+    applied.push('seeded empty claims from candidate bullets (deterministic)')
+    if (doc.executiveBrief?.riskCounts) {
+      doc.executiveBrief.riskCounts = { high: 0, medium: doc.claims.length, low: 0 }
+    }
+  }
+  if (!(doc.top5Questions || []).length && (doc.claims || []).length) {
+    doc.top5Questions = doc.claims.slice(0, 5).map((c, i) => ({
+      rank: i + 1, claimTitle: c.title,
+      question: c.questions?.[0]?.question || 'Walk me through this work.',
+      whyAsked: c.questions?.[0]?.whyAsked || 'Checks the claim is real, owned work.',
+      quickTip: 'Lead with your exact part, then the result and its source.',
+    }))
+    applied.push('seeded empty top5Questions from claims (deterministic)')
+  }
+  if (!(doc.prepPlan || []).length && (doc.addedInRewrite || []).length) {
+    doc.prepPlan = doc.addedInRewrite.slice(0, 6).map((i) => ({
+      area: `Defend: ${i.item}`, priority: 'HIGH', estMinutes: 30,
+      summary: 'Say the basis, defence, swap and verify lines out loud once.',
+    }))
+    applied.push('seeded empty prepPlan from defend items (deterministic)')
+    if (doc.executiveBrief) {
+      doc.executiveBrief.totalPrepHours = Math.round((doc.prepPlan.length * 30 / 60) * 2) / 2
+    }
+  }
+  return { prepDoc: doc, applied: [...new Set(applied)] }
+}
+
 // DEFEND gate expected list: writer bullets + prepDocEntries +
 // redistributed — one entry for every suggested metric/baseline.
 function expectedDefendItemsOf(userDoc) {
@@ -517,7 +714,82 @@ function expectedDefendItemsOf(userDoc) {
   })
 }
 
-export async function generateInterviewPrepDoc(userDoc, { force = false } = {}) {
+
+// ---- Prep critic -> specific reprompt loop (Lane E, 28 Dec night) --
+// Before: ONE LLM call, then deterministic grounding/DEFEND repair
+// silently fixed whatever the model dropped/invented, and a gate
+// remainder threw. A flag was treated as done. Now the code critic
+// below measures the model's OWN output (raw addedInRewrite vs the
+// expected DEFEND items, grounding faults, section shape) and each
+// fault goes back as an exact repair brief (fault/location/expected)
+// for a bounded reprompt; the rewrite is re-criticised before it can
+// ship. Deterministic grounding/DEFEND repair runs ONLY after the
+// loop fails to clear the faults, and the remainder is flagged in
+// meta.criticLoop — never silent.
+export const PREP_CRITIC_MAX_ROUNDS = 2
+export function prepCriticFaults(parsed, {
+  expectedDefendItems = [], normalized = null, groundingApplied = [],
+} = {}) {
+  const faults = []
+  const raw = parsed && typeof parsed === 'object' ? parsed : {}
+  const gate = checkPrepDefendGate({
+    expected: expectedDefendItems,
+    entries: Array.isArray(raw.addedInRewrite) ? raw.addedInRewrite : [],
+  })
+  for (const m of gate.missing) faults.push({
+    fault: `addedInRewrite has no entry for suggested ${m.kind === 'suggested_baseline' ? 'baseline' : 'metric'} "${m.metric}"${m.bulletId ? ` (bullet ${m.bulletId})` : ''}`,
+    location: 'addedInRewrite',
+    expected: `Add exactly one addedInRewrite entry with item "${m.metric}" copied verbatim and basis, defenseTip, swapInstruction, verifyInstruction EACH naming "${m.metric}". Do not cut the metric.`,
+  })
+  for (const inc of gate.incomplete) faults.push({
+    fault: `addedInRewrite entry "${inc.metric}"${inc.bulletId ? ` (bullet ${inc.bulletId})` : ''} has empty/other-number slot(s): ${inc.slots.join(', ')}`,
+    location: `addedInRewrite["${inc.metric}"]`,
+    expected: `Rewrite only the ${inc.slots.join(', ')} slot(s) of the "${inc.metric}" entry so each names "${inc.metric}" itself; keep the other slots and every other entry unchanged.`,
+  })
+  for (const g of groundingApplied) faults.push({
+    fault: `grounding critic: ${g}`,
+    location: 'prepDoc text',
+    expected: 'Rewrite that exact field using only facts/numbers/quotes present in the supplied context; invent no number, tool, quote or domain. Keep every other field unchanged.',
+  })
+  const claims = Array.isArray(raw.claims) ? raw.claims : []
+  if (claims.length < 6 || claims.length > 8) faults.push({
+    fault: `claims has ${claims.length} entr${claims.length === 1 ? 'y' : 'ies'}, schema needs 6-8`,
+    location: 'claims',
+    expected: 'claims: 6-8 highest-risk claims from the supplied bullets only, each with verbatim resumeQuote, 1-2 whereInterviewersProbe, 2-3 questions with 3 goodAnswerCovers.',
+  })
+  const top5 = Array.isArray(raw.top5Questions) ? raw.top5Questions : []
+  if (top5.length !== 5) faults.push({
+    fault: `top5Questions has ${top5.length} entr${top5.length === 1 ? 'y' : 'ies'}, schema needs exactly 5`,
+    location: 'top5Questions',
+    expected: 'top5Questions: exactly 5 probing questions, each rank/claimTitle/question/whyAsked/quickTip, grounded only in supplied claims.',
+  })
+  const plan = Array.isArray(raw.prepPlan) ? raw.prepPlan : []
+  if (plan.length < 6 || plan.length > 8) faults.push({
+    fault: `prepPlan has ${plan.length} entr${plan.length === 1 ? 'y' : 'ies'}, schema needs 6-8`,
+    location: 'prepPlan',
+    expected: 'prepPlan: 6-8 grouped areas, each area/priority/estMinutes (30-120)/summary, from the supplied defend items and claims only.',
+  })
+  if (normalized && !(normalized.executiveBrief?.summary || '').trim()) faults.push({
+    fault: 'executiveBrief.summary is empty',
+    location: 'executiveBrief.summary',
+    expected: 'One crisp 35-55 word paragraph: interview readiness, key strengths, primary defense risks — supplied facts only.',
+  })
+  return faults
+}
+
+export function buildPrepRepairMessages({ systemPrompt, compactContext, previous, faults, round, maxRounds }) {
+  return [
+    { role: 'system', content: systemPrompt },
+    { role: 'user', content: JSON.stringify(compactContext) },
+    { role: 'user', content: [
+      `REPAIR BRIEF (prep critic round ${round} of ${maxRounds}): your previous prep doc was rejected by the code quality check for the exact fault(s) below. Fix ONLY these, at the exact location each names, exactly as its Expected fix says. Keep every other field, entry and sentence EXACTLY as in your previous output. Return the COMPLETE corrected JSON object only — raw JSON, no markdown, no explanation. Invent no number, tool, quote, URL or domain that is not in the supplied context.`,
+      ...faults.map((f, i) => `${i + 1}. FAULT: ${f.fault} | LOCATION: ${f.location} | EXPECTED FIX: ${f.expected}`),
+      `YOUR PREVIOUS OUTPUT (repair this exact object; do not start over): ${JSON.stringify(previous).slice(0, 12000)}`,
+    ].join('\n') },
+  ]
+}
+
+export async function generateInterviewPrepDoc(userDoc, { force = false, generateFn = null } = {}) {
   if (!userDoc) throw new Error('User document is required')
 
   const resumeHash = computePrepDocResumeHash(userDoc)
@@ -550,25 +822,25 @@ export async function generateInterviewPrepDoc(userDoc, { force = false } = {}) 
     canonicalResume?.candidate?.name ||
     canonicalResume?.candidate_name ||
     userDoc.answers?.name ||
-    (userDoc.email ? userDoc.email.split('@')[0] : 'Candidate')
+    'Candidate'
 
   const targetRole =
     userDoc.answers?.targetRole ||
     userDoc.aiReport?.targetRole ||
     canonicalResume?.candidate?.targetRole ||
-    'Professional'
+    'target role'
 
   const yoeBucket =
     userDoc.answers?.experience ||
     userDoc.answers?.yoe ||
     userDoc.aiReport?.verifiedYoe ||
-    `${canonicalResume?.totalExperienceYears || 'Mid-level'} years`
+    canonicalResume?.totalExperienceYears ? `${canonicalResume.totalExperienceYears} years` : 'Not specified'
 
   const funnelBottleneck =
     userDoc.aiReport?.funnelDiagnostic?.primaryBottleneck ||
     userDoc.aiReport?.diagnosticSummary?.primaryBottleneck ||
     userDoc.answers?.biggestChallenge ||
-    'Technical & Behavioral Interview Conversion'
+    'Not specified'
 
   const addedKeywords = [...new Set(bulletRewrites.flatMap((b) => (Array.isArray(b?.addedKeywords) ? b.addedKeywords : [])))]
   const addedMetrics = bulletRewrites
@@ -598,7 +870,7 @@ export async function generateInterviewPrepDoc(userDoc, { force = false } = {}) 
     targetRole,
     yoeBucket,
     funnelBottleneck,
-    summary: fullRewrite?.rewrittenSummary || canonicalResume?.summary || '',
+    summary: fullRewrite?.shippedSummary || fullRewrite?.rewrittenSummary || canonicalResume?.summary || '',
     experiences: (canonicalResume?.experiences || canonicalResume?.experience || []).slice(0, 5).map((e) => ({
       role: e.role || e.title || '',
       company: e.company || '',
@@ -700,42 +972,132 @@ STRICT RULES:
 
   const systemPromptPrecise = systemPrompt + PRECISION.prep
   // GPT-OSS primary; the gateway chain adds the GPT-OSS retry and the
-  // Gemini 3.5 Flash-Lite fallback (visible in fallbackTrace). No second
+  // GPT-OSS retry fallback (visible in fallbackTrace; Gemini blocked). No second
   // manual call — that would re-bill a fallback the gateway already tried.
-  const res = await llmGateway.generate({
-    purpose: 'interview_prep_doc',
-    stage: 'interview_prep_doc',
-    model: 'openai/gpt-oss-120b',
-    fallbackModels: ['openai/gpt-oss-120b', 'google/gemini-3.5-flash-lite'],
-    preferredProvider: 'openrouter',
-    excludeProvider: 'groq',
-    responseFormat: 'json_object',
-    temperature: 0.25,
-    maxTokens: 7000,
-    timeoutMs: 90000,
-    messages: [
-      { role: 'system', content: systemPromptPrecise },
-      { role: 'user', content: JSON.stringify(compactContext) },
-    ],
-  })
-
-  const rawText = String(res?.text || '').replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/i, '').trim()
+  // Timeout/empty/unparseable LLM output must not waste the prep
+  // doc (admin 500 / prep silently missing from the unlock email):
+  // deterministic seed doc, labelled degraded in meta + prepDoc,
+  // DEFEND gate still enforced below. generateFn is a 0-paid test seam.
+  let res = null
   let parsed = null
+  let degradedReason = null
   try {
-    parsed = JSON.parse(rawText)
-  } catch {
-    parsed = ResumeAgentValidator.cleanAndParse(rawText)
+    const generate = typeof generateFn === 'function'
+      ? generateFn : (req) => llmGateway.generate(req)
+    res = await generate({
+      purpose: 'interview_prep_doc',
+      stage: 'interview_prep_doc',
+      model: 'openai/gpt-oss-120b',
+      fallbackModels: ['openai/gpt-oss-120b', 'openai/gpt-oss-120b'],
+      preferredProvider: 'openrouter',
+      excludeProvider: 'groq',
+      responseFormat: 'json_object',
+      temperature: 0.25,
+      maxTokens: 7000,
+      timeoutMs: 90000,
+      messages: [
+        { role: 'system', content: systemPromptPrecise },
+        { role: 'user', content: JSON.stringify(compactContext) },
+      ],
+    })
+    const rawText = String(res?.text || res?.content || '').replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/i, '').trim()
+    if (!rawText) degradedReason = 'empty_llm_output'
+    else {
+      try { parsed = JSON.parse(rawText) } catch {
+        parsed = ResumeAgentValidator.cleanAndParse(rawText)
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        parsed = null
+        degradedReason = 'unparseable_llm_output'
+      }
+    }
+  } catch (err) {
+    degradedReason = `llm_failed: ${String(err?.message || err).slice(0, 160)}`
   }
-  if (!parsed || typeof parsed !== 'object') {
-    throw new Error('Failed to parse Interview Prep Doc JSON from LLM')
-  }
+  if (!parsed) parsed = {}
 
-  const normalized = normalizePrepDocPayload(parsed, {
-    candidateName,
-    targetRole,
-    verifiedResources,
-    addedInRewriteSeed,
-  })
+  // Critic->specific-reprompt loop on the model's own output.
+  // Transport/empty/unparseable already burned the gateway chain, so
+  // no extra paid call there (deterministic seed, labelled degraded);
+  // a parseable output with content faults earns bounded reprompts.
+  const assessPrep = (candidate) => {
+    const normRaw = normalizePrepDocPayload(candidate, {
+      candidateName, targetRole, verifiedResources, addedInRewriteSeed,
+    })
+    const grounded = repairPrepDocGrounding(normRaw, {
+      corpusText: JSON.stringify(compactContext),
+      seedBullets: bulletRewrites,
+    })
+    return { normalizedRaw: normRaw, normalized: grounded.prepDoc,
+      groundingApplied: grounded.applied,
+      faults: prepCriticFaults(candidate, {
+        expectedDefendItems, normalized: normRaw,
+        groundingApplied: grounded.applied }) }
+  }
+  let assessed = assessPrep(parsed)
+  const criticLoop = { rounds: [], initialFaults: assessed.faults,
+    remainingFaults: assessed.faults, deterministicFallbackAfterLoop: false }
+  if (!degradedReason && assessed.faults.length) {
+    const generate = typeof generateFn === 'function'
+      ? generateFn : (req) => llmGateway.generate(req)
+    for (let round = 1; round <= PREP_CRITIC_MAX_ROUNDS; round++) {
+      let candidate = null
+      try {
+        const repairRes = await generate({
+          purpose: 'interview_prep_doc_repair',
+          stage: 'interview_prep_doc_repair',
+          model: 'openai/gpt-oss-120b',
+          fallbackModels: ['openai/gpt-oss-120b'],
+          preferredProvider: 'openrouter',
+          excludeProvider: 'groq',
+          responseFormat: 'json_object',
+          temperature: 0.2,
+          maxTokens: 7000,
+          timeoutMs: 90000,
+          messages: buildPrepRepairMessages({
+            systemPrompt: systemPromptPrecise, compactContext,
+            previous: parsed, faults: assessed.faults,
+            round, maxRounds: PREP_CRITIC_MAX_ROUNDS }),
+        })
+        const repairRaw = String(repairRes?.text || repairRes?.content || '')
+          .replace(/^```json\s*/i, '').replace(/^```\s*/i, '')
+          .replace(/\s*```$/i, '').trim()
+        try { candidate = JSON.parse(repairRaw) } catch {
+          candidate = ResumeAgentValidator.cleanAndParse(repairRaw)
+        }
+        if (!candidate || typeof candidate !== 'object'
+            || Array.isArray(candidate)) candidate = null
+      } catch { candidate = null }
+      if (!candidate) {
+        criticLoop.rounds.push({ round,
+          faultsBefore: assessed.faults.length, accepted: false,
+          reason: 'repair_call_failed_or_unparseable' })
+        break
+      }
+      const candAssessed = assessPrep(candidate)
+      const sameFaults = JSON.stringify(candAssessed.faults.map((f) => f.fault))
+        === JSON.stringify(assessed.faults.map((f) => f.fault))
+      const accepted = candAssessed.faults.length < assessed.faults.length
+        || (candAssessed.faults.length === assessed.faults.length && !sameFaults
+          && round < PREP_CRITIC_MAX_ROUNDS)
+      criticLoop.rounds.push({ round,
+        faultsBefore: assessed.faults.length,
+        faultsAfter: candAssessed.faults.length, accepted,
+        reason: accepted ? 'revalidated_fewer_or_rotated_faults'
+          : 'repair_not_better_revalidated' })
+      if (!accepted) break
+      parsed = candidate
+      assessed = candAssessed
+      if (!assessed.faults.length) break
+    }
+  }
+  criticLoop.remainingFaults = assessed.faults
+  criticLoop.deterministicFallbackAfterLoop = assessed.faults.length > 0
+  const normalized = assessed.normalized
+  const groundingApplied = assessed.groundingApplied
+  if (degradedReason) {
+    normalized.generationNote = 'Basic prep doc (deterministic fallback) — the detailed prep generation did not complete in this run, so this copy is built only from your own resume bullets and defend items. Admin can re-run for the full version.'
+  }
   // DEFEND gate: if the LLM dropped a metric or left a slot empty,
   // deterministic repair (0-paid), then the gate again. Fail =
   // a metric without defence does not ship; throw, and the admin will see it.
@@ -746,10 +1108,20 @@ STRICT RULES:
       `Prep DEFEND gate failed: coverage ${gateAfter.coveragePct}% `
       + `missing ${gateAfter.missing.length} incomplete ${gateAfter.incomplete.length}`)
   }
+  // Shipped doc revalidated on the exact entries that ship.
+  const shippedValidation = checkPrepDefendGate({
+    expected: expectedDefendItems, entries: prepDoc.addedInRewrite })
   const meta = {
     generatedAt: new Date(),
     resumeHash,
-    model: res?.actualModel || res?.model || 'openai/gpt-oss-120b',
+    criticLoop,
+    shippedValidation,
+    model: degradedReason ? 'deterministic_fallback'
+      : (res?.actualModel || res?.model || 'openai/gpt-oss-120b'),
+    degraded: Boolean(degradedReason),
+    degradedReason,
+    groundingApplied,
+    needsAdminReview: Boolean(degradedReason || groundingApplied.length || criticLoop.remainingFaults.length),
     defendGate: gateAfter,
     defendGateBeforeRepair: gateBefore,
   }
@@ -765,6 +1137,11 @@ STRICT RULES:
 
 export default {
   TECH_DOCS_MAP,
+  normalizePrepDocPayload,
+  repairPrepDocGrounding,
+  prepCriticFaults,
+  buildPrepRepairMessages,
+  PREP_CRITIC_MAX_ROUNDS,
   matchVerifiedTechResources,
   computePrepDocResumeHash,
   generateInterviewPrepDoc,

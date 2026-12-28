@@ -254,7 +254,12 @@ export function repairPrepDefendEntries({ expected = [], entries = [], keywordCa
     }
   })
   const keywordEntries = ents
+    // Lane D 28 Dec: an extra METRIC entry not in expected is an
+    // invented metric (cached-doc path kept it); plain keyword
+    // entries stay, capped.
     .filter((e, i) => !used.has(i) && entryMetric(e)
+      && e.type !== 'metric'
+      && !/^\$?\d/.test(entryMetric(e))
       && !exp.some((x) => norm(x.metric) === norm(entryMetric(e))))
     .slice(0, keywordCap)
     .map((e) => ({

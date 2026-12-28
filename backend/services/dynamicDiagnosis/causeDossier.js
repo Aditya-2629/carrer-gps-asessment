@@ -2,7 +2,7 @@
  * Cause Dossier — structured, PII-redacted evidence bundle for the dynamic
  * diagnosis (DIRECT).
  *
- * Pure module: no imports from the rest of the backend, no I/O. Everything
+ * Pure module: no I/O; only import is the leaf density predicate. Everything
  * the diagnosis LLM is allowed to cite lives here, with stable evidence ids
  * (E1, E2, ...) so the judge can verify every claim against the dossier.
  *
@@ -16,6 +16,8 @@
  *  - The deterministic phase detection is included as a SIGNAL, labelled
  *    as such. It is not the verdict.
  */
+
+import { computeDensityFromTexts } from '../../agents/resume/bulletEngine/metricNumber.js'
 
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g
 // Obfuscated emails: name [at] gmail [dot] com / name(at)gmail.com
@@ -117,8 +119,10 @@ export function redactPiiText(text, known = '') {
         )
       } else if (part.length === 2) {
         // Short name parts (Jo, Al, Ed): case-sensitive so common
-        // lowercase words survive.
-        out = out.replace(new RegExp(`\\b${escapeRe(part)}\\b`, 'g'), '[candidate]')
+        // lowercase words survive. Lookarounds, not \b (same accent class as
+        // the >=3 branch): a 2-char part can end non-word (Jó, O') and \b
+        // would never redact it.
+        out = out.replace(new RegExp(`(?<![A-Za-zÀ-ÿ0-9+#_])${escapeRe(part)}(?![A-Za-zÀ-ÿ0-9+#_])`, 'g'), '[candidate]')
       }
     }
   }
@@ -463,7 +467,14 @@ export function buildCauseDossier(input = {}) {
   const ka = keywordAlignment || resumeAgent?.keywordAlignment || resumeAgent?.dashboard?.keywordAlignment || null
   const resumeScore = resumeAgent?.dashboard?.score ?? resumeAgent?.score
   const resume = {
-    dataAvailable: Boolean(resumeAgent && (typeof resumeScore === 'number' || (resumeAgent.issues || []).length > 0 || ka)),
+    // Lane C 28 Dec (verify7): keywordAlignment is passed separately and is
+    // real resume evidence even when synthReport.resume_agent is absent.
+    // Requiring resumeAgent here made dataAvailable=false while the same
+    // dossier shipped proven/missing-skill evidence (E20-E22), so the judge
+    // rejected the model for citing evidence we gave it. Agent SCORE
+    // availability is a separate fact (agentScoreAvailable).
+    dataAvailable: Boolean(ka || typeof resumeScore === 'number' || (resumeAgent?.issues || []).length > 0),
+    agentScoreAvailable: typeof resumeScore === 'number',
     score: typeof resumeScore === 'number' ? resumeScore : null,
     targetRole: redact(resumeAgent?.candidateSnapshot?.targetRole || '', 120) || null,
     experienceLevel: redact(resumeAgent?.candidateSnapshot?.experienceLevel || '', 80) || null,
@@ -494,7 +505,10 @@ export function buildCauseDossier(input = {}) {
         }
       : null,
   }
-  if (!resume.dataAvailable) resume.reason = 'resume_agent_unavailable'
+  if (!resume.dataAvailable) resume.reason = 'resume_evidence_unavailable'
+  else if (!resume.agentScoreAvailable) {
+    resume.scoreNote = 'Resume agent score unavailable; the keyword-alignment evidence below is real and may be cited. Do not claim a resume score.'
+  }
   addEvidence('resume', 'Resume agent score (0-100)', resume.score)
   addEvidence('resume', 'Skills proven in experience', resume.keywordAlignment?.provenInExperience?.join(', ') || null)
   addEvidence('resume', 'Market skills missing from resume', resume.keywordAlignment?.missingFromResume?.join(', ') || null)
@@ -509,22 +523,27 @@ export function buildCauseDossier(input = {}) {
     : Array.isArray(resumeJson?.experience)
       ? resumeJson.experience
       : []
-  let totalBullets = 0
-  let quantifiedBullets = 0
   const pastTitles = []
-  for (const exp of experiences.slice(0, 8)) {
+  const bulletTexts = []
+  // Verify11: denominator exp + projects, one predicate. Dossier
+  // reads the original resume, so this is labelled original density;
+  // shipped density is canonicalNumbers at assembly.
+  const sections = [...experiences.slice(0, 8),
+    ...(Array.isArray(resumeJson?.projects) ? resumeJson.projects : [])]
+  for (const exp of sections) {
     const title = redact(exp?.title || exp?.role || exp?.position || '', 100)
     if (title) pastTitles.push(title)
     const bullets = exp?.bullets || exp?.bulletPoints || exp?.highlights || []
     if (Array.isArray(bullets)) {
       for (const b of bullets) {
         const txt = typeof b === 'string' ? b : b?.text || b?.bullet || ''
-        if (!String(txt).trim()) continue
-        totalBullets += 1
-        if (/\d/.test(String(txt))) quantifiedBullets += 1
+        if (String(txt).trim()) bulletTexts.push(String(txt))
       }
     }
   }
+  const originalDensity = computeDensityFromTexts(bulletTexts)
+  const totalBullets = originalDensity.total
+  const quantifiedBullets = originalDensity.quantified
   // Code-counted date calculation in the dossier (26 Dec 2026): the diagnosis LLM
   // must not count gap/years itself; it gets the exact number with today's date.
   resume.dateFacts = computeDateFacts(experiences)
@@ -535,7 +554,7 @@ export function buildCauseDossier(input = {}) {
           ? resume.dateFacts.gaps.map((g) => `${g.from} to ${g.to} (${g.months} months)`).join('; ')
           : 'none'}; today is ${resume.dateFacts.today.long}`)
   }
-  resume.bullets = totalBullets > 0 ? { total: totalBullets, quantified: quantifiedBullets } : null
+  resume.bullets = totalBullets > 0 ? { total: totalBullets, quantified: quantifiedBullets, unquantified: originalDensity.unquantified, quantifiedPct: originalDensity.quantifiedPct, source: 'original_bullets_pre_rewrite' } : null
   resume.pastTitles = pastTitles.slice(0, 6)
   addEvidence('resume', 'Past job titles', resume.pastTitles.join(' | ') || null)
   addEvidence(
@@ -611,7 +630,8 @@ export function buildCauseDossier(input = {}) {
 
   const dataGaps = []
   if (!linkedin.dataAvailable) dataGaps.push(`LinkedIn: ${linkedin.reason}`)
-  if (!resume.dataAvailable) dataGaps.push('Resume agent output unavailable')
+  if (!resume.dataAvailable) dataGaps.push('Resume evidence unavailable')
+  else if (!resume.agentScoreAvailable) dataGaps.push('Resume agent score unavailable (keyword evidence available)')
   if (funnel.bands.applications90d) dataGaps.push(`Exact application count unknown (band ${funnel.bands.applications90d.label} only)`)
   else if (funnel.applications90d == null) dataGaps.push('Application volume not reported')
   if (!funnel.sanity.ok) dataGaps.push(`Funnel numbers inconsistent: ${funnel.sanity.issues.join('; ')}`)
@@ -681,12 +701,19 @@ export function dossierSpecificTokens(dossier) {
   // specific H-1B diagnosis scored only kubernetes+graphql = 2 touches
   // and was rejected as generic. Keep them, normalised to ASCII hyphen.
   const SHORT_SPECIFIC = new Set(['h-1b', 'h1b', 'opt', 'cpt', 'gc', 'tn', 'ead', 'f-1', 'stem'])
+  // Short tech tokens the length>=4 filter dropped before diagnosisJudge:
+  // a C++/C#/.NET candidate's most specific missing skill never counted
+  // as a swap-test touch. (.net is length 4 but listed so a trailing
+  // sentence dot, ".NET.", still normalises to it below.)
+  const SHORT_TECH = new Set(['c++', 'c#', '.net'])
   const addWords = (text) => {
     const norm = String(text || '').toLowerCase().replace(/[‐-―]/g, '-')
     for (const w of norm.split(/[^a-z0-9+#.-]+/)) {
-      const t = w.replace(/^-+|-+$/g, '')
+      // Strip sentence punctuation: "c++." / ".net." must reach the judge
+      // as c++ / .net, or its escaped-token regex can never match prose.
+      const t = w.replace(/^-+|-+$/g, '').replace(/\.+$/, '')
       if (!t || GENERIC_TOKENS.has(t) || roleWords.has(t)) continue
-      if (t.length >= 4 || SHORT_SPECIFIC.has(t)) tokens.add(t)
+      if (t.length >= 4 || SHORT_SPECIFIC.has(t) || SHORT_TECH.has(t)) tokens.add(t)
     }
   }
   addWords(dossier?.answers?.visa)

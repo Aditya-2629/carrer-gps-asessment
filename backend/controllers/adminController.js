@@ -19,6 +19,8 @@ import { adminCacheGet, adminCacheSet } from '../utils/adminCache.js'
 import { APIFY_ESTIMATED_COST_PER_SCRAPE_USD } from '../utils/apifyRunCost.js'
 import { dailyCostPipeline, foldDailyCostRows, phaseGroupPipeline, foldPhaseRows } from '../utils/adminAggregates.js' // Round18 unbounded find -> DB group
 import { cascadeDeleteCandidateData } from '../utils/candidateDeletion.js' // Round20 poora PII cascade
+import { canonicalOverallScore, stampCanonicalNumbers, CANONICAL_SCORE_SELECT } from '../utils/unlockedQualityFixes.js'
+import { extractShipGate } from '../services/adminV2View.js'
 
 // ─── Auth ────────────────────────────────────────────────────────────────────
 
@@ -90,7 +92,10 @@ const SORTS = {
 function extractScores(user) {
   const r = user.aiReport || {}
   return {
-    careerScore: typeof r.career_health_score === 'object' && r.career_health_score !== null ? r.career_health_score.overall : (typeof r.career_health_score === 'number' ? r.career_health_score : (r.gps_score || null)),
+    // Lane C: admin list/detail/CSV candidate wala hi canonical number
+    // padhe — raw career_health_score (75) nahi. Selects canonical
+    // inputs laate hain taaki purana report bhi restamp ho sake.
+    careerScore: canonicalOverallScore(r),
     resumeScore: r.resume_agent?.dashboard?.score ?? null,
     linkedinScore: r.linkedin_agent?.score ?? null,
     linkedinActivityTier: r.linkedin_agent?.activitySignals?.recencyTier || (r.linkedin_agent?.activitySignals?.isGhostProfile ? 'Dormant' : null),
@@ -115,7 +120,7 @@ export const listUsers = async (req, res) => {
         .sort(sort)
         .skip((page - 1) * limit)
         .limit(limit)
-        .select('email isVerified createdAt resumeName linkedinUrl aiReport.career_health_score aiReport.resume_agent.dashboard.score aiReport.linkedin_agent.score aiReport.linkedin_agent.activitySignals aiReport.resume_json.target_role aiReport.resume_agent.candidateSnapshot.primaryProfile')
+        .select(['email isVerified createdAt resumeName linkedinUrl aiReport.career_health_score aiReport.gps_score aiReport.score aiReport.resume_agent.dashboard.score aiReport.linkedin_agent.score aiReport.linkedin_agent.activitySignals aiReport.resume_json.target_role aiReport.resume_agent.candidateSnapshot.primaryProfile', ...CANONICAL_SCORE_SELECT].join(' '))
         .lean(),
     ])
 
@@ -153,6 +158,7 @@ export const getUserDetail = async (req, res) => {
       success: true,
       user: {
         ...rest,
+        ...(rest.aiReport ? { aiReport: stampCanonicalNumbers(rest.aiReport) } : {}),
         hasResume: Boolean(resumeData || user.resumeJson || user.resumeName),
         ...extractScores(user),
       },
@@ -169,7 +175,7 @@ export const downloadResume = async (req, res) => {
   try {
     const version = String(req.query?.version || 'updated').toLowerCase()
     const user = await User.findById(req.params.id)
-      .select('email answers resumeData resumeName resumeJson aiReport.resume_agent resume_agent')
+      .select('email answers resumeData resumeName resumeJson reportStaleAt aiReport.resume_agent aiReport.shipGate aiReport.prep.shipGate aiReport.rewriteQualityGate.shipGate aiReport.qualityGate.shipGate resume_agent')
       .lean()
     if (!user) {
       return res.status(404).json({ success: false, message: 'Candidate not found.' })
@@ -178,6 +184,13 @@ export const downloadResume = async (req, res) => {
     // On-demand .docx generation directly from canonicalResume JSON (supports ?version=original|updated)
     if (user.resumeJson || user.aiReport?.resume_agent?.canonicalResume || user.resume_agent?.canonicalResume) {
       const { buffer, filename } = await buildCandidateResumeDocx(user, version)
+      // Admin may inspect a held/stale resume, but never blind:
+      // ship-gate + stale state ride in headers (prep PDF pattern).
+      const gate = extractShipGate(user.aiReport || {})
+      res.setHeader('X-Ship-Gate-Blocked', gate?.blocked ? 'true' : 'false')
+      res.setHeader('X-Resume-Held', gate?.resumeHeld ? 'true' : 'false')
+      if (gate?.blocked) res.setHeader('X-Ship-Gate-Reasons', gate.reasons.join(','))
+      res.setHeader('X-Report-Stale', user.reportStaleAt ? 'true' : 'false')
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
       return res.send(buffer)
@@ -204,7 +217,7 @@ export const downloadReport = async (req, res) => {
     if (!user?.aiReport) return res.status(404).json({ success: false, message: 'No report generated yet.' })
     res.setHeader('Content-Type', 'application/json')
     res.setHeader('Content-Disposition', `attachment; filename="report_${user.email.replace(/[^\w.\-]/g, '_')}.json"`)
-    return res.send(JSON.stringify(user.aiReport, null, 2))
+    return res.send(JSON.stringify(stampCanonicalNumbers(user.aiReport), null, 2)) // canonical restamp, candidate wala number
   } catch (err) {
     console.error('Admin downloadReport error:', err)
     return res.status(500).json({ success: false, message: 'Failed to download report.' })
@@ -602,7 +615,7 @@ export const exportUsersCsv = async (req, res) => {
     const users = await User.find(filters)
       .sort(sort)
       .limit(5000)
-      .select('email isVerified createdAt resumeName linkedinUrl aiReport.career_health_score aiReport.resume_agent.dashboard.score aiReport.linkedin_agent.score aiReport.linkedin_agent.activitySignals aiReport.resume_json.target_role aiReport.resume_agent.candidateSnapshot.primaryProfile')
+      .select(['email isVerified createdAt resumeName linkedinUrl aiReport.career_health_score aiReport.gps_score aiReport.score aiReport.resume_agent.dashboard.score aiReport.linkedin_agent.score aiReport.linkedin_agent.activitySignals aiReport.resume_json.target_role aiReport.resume_agent.candidateSnapshot.primaryProfile', ...CANONICAL_SCORE_SELECT].join(' '))
       .lean()
 
     const header = ['Email', 'Joined', 'Verified', 'Has Resume', 'Resume File', 'LinkedIn URL', 'Target Role', 'Career Score', 'Resume Score', 'LinkedIn Score', 'LinkedIn Activity', 'Profile']

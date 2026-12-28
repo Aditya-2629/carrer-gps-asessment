@@ -11,6 +11,7 @@ import { stripSuggestedMetrics } from './docxGate.js'
 import { polishResume } from './resumeClaudePolish.js'
 import { resolveSectionOrderVariant } from '../agents/resume/synthesis/sectionOrder27Dec.js'
 import { buildContactHeaderItems, contactHeaderFontSize, checkContactHeader } from '../agents/resume/synthesis/contactHeader27Dec.js'
+import { finalBulletList } from '../utils/unlockedQualityFixes.js'
 
 async function generateDocxViaPython(resumeData) {
   const tmpDir = os.tmpdir()
@@ -241,7 +242,11 @@ export function groupByCategory(skills = [], targetRole = '') {
   if (!Array.isArray(skills) && typeof skills === 'object') {
     return finalizeSkillEntries(
       Object.entries(normalizeCategorizedSkills(skills))
-        .filter(([k]) => !/general|other/i.test(k))
+        // Round81 (wall audit): General/Other categories were FILTERED
+        // OUT here — every skill under them vanished from the DOCX
+        // wall (USP cut at render). Dump label renamed to a named
+        // group instead; count invariant, no skill dropped.
+        .map(([k, v]) => [/^(general|other( skills)?|additional( skills)?|miscellaneous|misc|various)$/i.test(k.trim()) ? 'Tools & Practices' : k, v])
         .map(([k, v]) => {
           let mappedKey = k
           // Round6 six-resume visual: compound categories keep the
@@ -333,14 +338,11 @@ export function groupByCategory(skills = [], targetRole = '') {
     return s.trim()
   }).filter((s) => s.length >= 1)
 
-  const BANNED_SKILLS = new Set([
-    'agile/scrum', 'agile', 'scrum', 'oop & design patterns', 'oop', 'design patterns',
-    'code review', 'full-stack development', 'full-stack', 'performance optimization',
-    'secure coding', 'unit & integration testing', 'software engineering', 'problem solving',
-    'communication', 'team player', 'leadership',
-  ])
-
-  const unique = Array.from(new Set(cleanTokens)).filter((s) => !BANNED_SKILLS.has(s.toLowerCase().trim()))
+  // Round81: no banned-skill cut at render. Agile/Scrum/OOP/code
+  // review are JD keywords the candidate claimed — claimed skills
+  // stay in the wall for ATS/recruiter search (USP rule); quality
+  // ordering belongs to the critic, never a silent render-time drop.
+  const unique = Array.from(new Set(cleanTokens))
 
   const isNonTech =
     /product\s+manager|project\s+manager|scrum|design|ux\b|ui\b|marketing|sales|recruiter|human\s+resources|hr\b|finance|financial|accountant|nurse|healthcare|clinical|operations|supply\s+chain|compliance|business\s+analyst/i.test(targetRole) &&
@@ -1111,6 +1113,15 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
           })
         )
       }
+      // Round81: GPA/coursework/honors preserved at parse must render.
+      const eduExtra = [edu.gpa ? (/^(?:cgpa|gpa|percentage)/i.test(edu.gpa) ? edu.gpa : `GPA: ${edu.gpa}`) : '',
+        ...(Array.isArray(edu.details) ? edu.details : [])].filter(Boolean)
+      for (const extra of eduExtra) {
+        children.push(new Paragraph({
+          spacing: { before: 0, after: 35 },
+          children: [new TextRun({ text: decodeHtmlEntities(extra), size: bodySize, font: 'Times New Roman', color: '444444' })],
+        }))
+      }
     })
   }
 
@@ -1121,7 +1132,12 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
     children.push(createSectionHeading('Certifications', config.tightSpacing ? 170 : 210, config.tightSpacing ? 70 : 80))
     certifications.forEach((cert) => {
       const rawCert = typeof cert === 'string' ? cert : cert?.name || cert?.title || ''
+      // Round81: issuer/year render once (not if already in the name).
+      const issuer = typeof cert === 'object' ? decodeHtmlEntities(cert?.issuer || '') : ''
+      const year = typeof cert === 'object' ? String(cert?.year || '') : ''
       const certText = decodeHtmlEntities(rawCert)
+        + (issuer && !decodeHtmlEntities(rawCert).toLowerCase().includes(issuer.toLowerCase()) ? ` | ${issuer}` : '')
+        + (year && !decodeHtmlEntities(rawCert).includes(year) ? ` | ${year}` : '')
       if (!certText) return
       children.push(
         new Paragraph({
@@ -1194,6 +1210,20 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
     })
   }
 
+  // Round81: misc/additional information (interests, references,
+  // visa/notice-period lines) renders — no original section missing.
+  const miscItems = toTextItems(sanitizedResume.misc || sanitizedResume.additionalInformation)
+  if (miscItems.length > 0) {
+    children.push(createSectionHeading('Additional Information', config.tightSpacing ? 170 : 210, config.tightSpacing ? 70 : 80))
+    miscItems.forEach((text) => {
+      children.push(new Paragraph({
+        bullet: { level: 0 },
+        spacing: { before: 0, after: 35 },
+        indent: { left: 288, hanging: 216 },
+        children: [new TextRun({ text, size: bodySize, font: 'Times New Roman', color: '222222' })],
+      }))
+    })
+  }
   })
   // Add sections in variant order (summary is already at the top).
   for (const key of sectionOrder.order) {
@@ -1685,15 +1715,25 @@ export async function buildCandidateResumeDocx(user, version = 'updated', opts =
 
   // Updated version: apply rewrittenSummary + bulletUpgrades + missing keywords
   const rewrittenSummary =
+    ra.summaryOptimization?.shippedSummary ||
     ra.summaryOptimization?.rewrittenSummary ||
     ra.executiveSummaryRewrite ||
+    ra.dashboard?.summaryOptimization?.shippedSummary ||
     ra.dashboard?.summaryOptimization?.rewrittenSummary ||
+    user?.aiReport?.summaryOptimization?.shippedSummary ||
+    user?.aiReport?.summaryOptimization?.rewrittenSummary ||
+    user?.aiReport?.executiveSummaryRewrite ||
     null
   if (rewrittenSummary) {
     canonical.summary = rewrittenSummary
   }
 
-  const bulletAudit = ra.dashboard?.bulletAudit || ra.bulletAudit || ra.bulletRewrites || []
+  // One source with web/PDF: merged final list (audit verdicts +
+  // writer text wherever it lives). Audit-only read dropped rewrites
+  // that exist only in allBulletRewrites / with audit rewrite=null.
+  const mergedBullets = finalBulletList(user?.aiReport || { resume_agent: ra })
+  const bulletAudit = mergedBullets.length ? mergedBullets
+    : (ra.dashboard?.bulletAudit || ra.bulletAudit || ra.bulletRewrites || [])
   const missingList = ra.keywordAlignment?.missingKeywords || ra.keywordAlignment?.missingFromResume || []
   const jdKeywords = missingList
     .map((kw) => ({

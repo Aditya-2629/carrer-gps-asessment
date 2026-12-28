@@ -36,7 +36,7 @@ export function summarizePlaybookReference(matchedSituations = [], max = 4, know
     .filter((s) => s.id)
 }
 
-export function buildDiagnosisMessages({ dossier, playbookReference = [], judgeFeedback = null } = {}) {
+export function buildDiagnosisMessages({ dossier, playbookReference = [], judgeFeedback = null, priorJudgeFeedback = null, previousDiagnosis = null } = {}) {
   const system = `You are a senior hiring-market diagnostician for Crafture Career GPS. Your job is to find the ONE real bottleneck in this candidate's job search and the most likely cause behind it, using only the evidence dossier provided.
 
 HARD RULES:
@@ -81,12 +81,32 @@ Return ONLY valid JSON with exactly this shape:
   ]
 
   if (judgeFeedback?.length) {
+    // Lane E (28 Dec 2026) critic->repair brief: each judge flag
+    // already carries exact fault + field location + expected fix.
+    // The previous diagnosis itself must reach the repair call —
+    // without it the model rewrites blind and rotates into new
+    // faults. Current faults are the work list; prior faults are
+    // do-not-reintroduce only, not still-failing claims.
     userParts.push(
       '',
-      'YOUR PREVIOUS DIAGNOSIS WAS REJECTED BY THE QUALITY JUDGE FOR THESE REASONS:',
-      ...judgeFeedback.map((f) => `- ${f}`),
-      'Rewrite the full JSON diagnosis fixing every point. Stay inside the dossier evidence.'
+      'REPAIR BRIEF — YOUR PREVIOUS DIAGNOSIS WAS REJECTED BY THE QUALITY JUDGE. Fix ONLY the numbered faults below, at the exact field location each one names, exactly as its Expected fix says. Keep every field and sentence not named in a fault EXACTLY as in your previous diagnosis below. Return the COMPLETE corrected JSON object.',
+      ...judgeFeedback.map((f, i) => `${i + 1}. FAULT: ${f}`),
     )
+    if (priorJudgeFeedback?.length) {
+      userParts.push(
+        'Earlier faults already fixed in your previous diagnosis — do NOT reintroduce any of these:',
+        ...priorJudgeFeedback.map((f) => `- ${f}`),
+      )
+    }
+    if (previousDiagnosis) {
+      userParts.push(
+        'YOUR PREVIOUS DIAGNOSIS (repair this exact object; do not start over):',
+        typeof previousDiagnosis === 'string'
+          ? previousDiagnosis.slice(0, 4000)
+          : JSON.stringify(previousDiagnosis, null, 2),
+      )
+    }
+    userParts.push('Stay inside the dossier evidence. No new numbers, no new claims beyond fixing the named faults.')
   }
 
   userParts.push('', 'Return ONLY the JSON object now.')

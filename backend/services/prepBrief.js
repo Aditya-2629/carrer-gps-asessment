@@ -86,8 +86,10 @@ export function claimCards(opts = {}) {
         ? 'You can explain how you found this and how you checked it.'
         : 'You know the scope, period and source behind this number.',
       probe: str(c.interviewQuestion) || `How did you get "${claim}"?`,
-      basis: str(c.basis), defence: str(c.defence),
-      swap: str(c.swapInstruction), verify: str(c.verifyInstruction),
+      basis: str(c.basis) || 'Basis not recorded — treat this as unverified until you confirm the real scope and source.',
+      defence: str(c.defence) || 'Name the artefact, your part, and one decision; if you cannot, remove the claim before sending.',
+      swap: str(c.swapInstruction) || 'Swap in your real number, or remove the claim.',
+      verify: str(c.verifyInstruction) || 'Confirm this against your real work before the interview.',
       yourNumber: typeof c.yourNumber === 'string' || typeof c.yourNumber === 'number' ? c.yourNumber : null,
     })
   }
@@ -227,7 +229,7 @@ export function prepQuestions(opts = {}) {
     skeleton: SKELETON, anchor: str(c.evidence) || null,
     claimId: str(c.id) || null,
   }) }
-  for (const g of gaps.slice(0, 3)) {
+  for (const g of gaps.filter((x) => !String(x.theme || '').startsWith('Diagnosis unknowns')).slice(0, 3)) {
     const items = arr(g.items).map(str).filter(Boolean)
     if (!items.length) continue
     qs.push({
@@ -252,13 +254,14 @@ export function prepQuestions(opts = {}) {
 /** Short time-boxed plan. Cap 120 minutes — calm, finishable. */
 export function timeBoxedPlan(opts = {}) {
   const claims = arr(plain(opts)?.claims).filter(plain)
+  const linkedinAvailable = plain(opts)?.linkedinAvailable === true
   const high = claims.filter((c) => c.risk === 'high').length
   const blocks = [
     { minutes: 20, task: 'Swap/verify every suggested number: write your real number or remove the claim.' },
     { minutes: high ? 30 : 20, task: 'Say each claim card out loud once, using the skeleton. Record yourself if possible.' },
     { minutes: 25, task: 'Answer the easy + medium questions out loud; keep each answer under 2 minutes.' },
     { minutes: 15, task: 'Hard questions + gap plan: one honest line per gap, no bluffing.' },
-    { minutes: 10, task: 'Final read: resume, LinkedIn and your answers must tell the same story (titles, dates, numbers).' },
+    { minutes: 10, task: linkedinAvailable ? 'Final read: resume, LinkedIn and your answers must tell the same story (titles, dates, numbers).' : 'Final read: resume and your answers must tell the same story (titles, dates, numbers). LinkedIn was not assessed here.' },
   ]
   const total = blocks.reduce((n, b) => n + b.minutes, 0)
   return { totalMinutes: Math.min(total, 120), blocks,
@@ -277,7 +280,7 @@ export function buildPrepBrief(opts = {}) {
   const claims = claimCards({ cards, resume })
   const gaps = aggregateGaps({ prepVerify, missingSkills, unknowns })
   const questions = prepQuestions({ signals, claims, gaps, targetRole })
-  const plan = timeBoxedPlan({ claims, questions })
+  const plan = timeBoxedPlan({ claims, questions, linkedinAvailable: plain(linkedin)?.dataAvailable === true })
   const startHere = [
     ...claims.filter((c) => c.risk === 'high').slice(0, 3)
       .map((c) => `Verify "${c.claim}" first — highest probe risk (${c.id}).`),
@@ -293,7 +296,7 @@ export function buildPrepBrief(opts = {}) {
   return brief
 }
 
-const clip = (v, n) => { const t = clean(v); return t.length > n ? `${t.slice(0, n - 1)}…` : t }
+const clip = (v, n) => { const t = clean(v); if (t.length <= n) return t; const cut = t.slice(0, n - 1); const sp = cut.lastIndexOf(' '); return `${sp > n * 0.6 ? cut.slice(0, sp) : cut}…` }
 const SHORT_SKELETON = 'Good-answer skeleton: context -> your part -> method -> number + source -> result -> one limit.'
 
 export function renderPrepBriefMarkdown(opts = {}) {

@@ -99,7 +99,7 @@ await check('JD weave fallback: anchored generic weave, named tool blocked, dedu
   assert.ok(!r.bullets.some((b) => /Snowflake/.test(b.rewritten)), 'named tool invent nahi')
   assert.ok(r.skipped.some((s) => s.skill === 'Snowflake'))
   assert.ok(r.skipped.some((s) => s.reason === 'project_anchor_code_fallback_skips'))
-  assert.ok(r.skipped.some((s) => s.reason === 'skills_row_label_wall_satisfies'))
+  assert.ok(!r.skipped.some((s) => s.reason === 'skills_row_label_wall_satisfies'), 'anchored label not wall-skipped')
   // Idempotent-ish: dusri baar chalane par duplicate weave nahi
   const r2 = applyJdWeaveFallback(r.bullets, plan)
   assert.equal(r2.woven.length, 0)
