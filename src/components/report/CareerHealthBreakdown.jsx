@@ -1,6 +1,7 @@
 import { motion } from 'framer-motion'
 import { Star } from '@phosphor-icons/react'
 import { CountUp } from '../motion'
+import { resolveOverallDisplay, resolveFourPillars } from '../../lib/reportMetrics.js'
 
 export default function CareerHealthBreakdown({
   healthScore,
@@ -17,47 +18,41 @@ export default function CareerHealthBreakdown({
     scores ||
     {}
 
-  const rawHealth =
-    healthScore ??
-    (typeof reportData?.career_health_score === 'object' && reportData?.career_health_score !== null
-      ? reportData.career_health_score.overall
-      : reportData?.career_health_score) ??
-    reportData?.score ??
-    50
-
-  const resolvedHealthScore = Math.min(100, Math.max(0, Number(rawHealth) || 50))
+  // Canonical overall pehle (28 Dec) — header/body ek hi number,
+  // invented 50 default kabhi nahi.
+  const overallDisplay = resolveOverallDisplay(reportData)
+  const rawHealth = healthScore ?? overallDisplay?.score ?? null
+  const resolvedHealthScore = rawHealth == null ? null : Math.min(100, Math.max(0, Number(rawHealth)))
 
   const resolvedScoreLabel =
     scoreLabel ||
     reportData?.score_label ||
-    (resolvedHealthScore >= 75
+    (resolvedHealthScore == null
+      ? 'Not assessed yet'
+      : resolvedHealthScore >= 75
       ? 'Strong'
       : resolvedHealthScore >= 50
       ? 'Developing'
       : 'Emerging')
 
   // 1. Core 4 Equal-Weight Pillars (25% each)
-  const resumeScore =
-    resolvedFourPillars?.resume?.score ??
-    reportData?.resume_agent?.dashboard?.score ??
-    70
-  const linkedinScore =
-    resolvedFourPillars?.linkedin?.score ??
-    reportData?.linkedin_agent?.score ??
-    65
-  const outreachScore =
-    resolvedFourPillars?.outreach?.score ??
-    60
-  const interviewScore =
-    resolvedFourPillars?.interviews?.score ??
-    55
+  // Pillars canonical/resolveFourPillars se (x/25), resume/linkedin
+  // score canonical stamp se — invented 70/65/60/55 defaults band.
+  const pillars = resolveFourPillars(reportData)
+  const cn = reportData?.canonicalNumbers
+  const resumeScore = typeof cn?.resumeScore === 'number' ? cn.resumeScore
+    : (reportData?.resume_agent?.dashboard?.score ?? (pillars.resume25 == null ? null : pillars.resume25 * 4))
+  const linkedinScore = typeof cn?.linkedinScore === 'number' ? cn.linkedinScore
+    : (reportData?.linkedin_agent?.score ?? (pillars.linkedin25 == null ? null : pillars.linkedin25 * 4))
+  const outreachScore = pillars.outbound25 == null ? null : pillars.outbound25 * 4
+  const interviewScore = pillars.interview25 == null ? null : pillars.interview25 * 4
 
   // 2. Computed Sub-dimensions from agent telemetry
   const resumeAgent = reportData?.resume_agent || {}
   const quantDensity = resumeAgent?.precomputedSignals?.quantification?.density
   const impactBulletScore = typeof quantDensity === 'number'
     ? Math.round(quantDensity * 100)
-    : (resumeAgent?.dashboard?.grades?.impact?.score ?? Math.min(100, Math.round(resumeScore * 0.95)))
+    : (resumeAgent?.dashboard?.grades?.impact?.score ?? (resumeScore == null ? null : Math.min(100, Math.round(resumeScore * 0.95))))
 
   const linkedinAgent = reportData?.linkedin_agent || {}
   const discrepanciesCount = Array.isArray(linkedinAgent?.discrepancies)
@@ -78,14 +73,14 @@ export default function CareerHealthBreakdown({
   const screens = Number(f90.recruiterScreens || f90.screens || userAnswers.interviews || 0)
   const techs = Number(f90.technicalRounds || f90.assessments || 0)
 
-  const targetedAppRatio = Math.min(
+  const targetedAppRatio = outreachScore == null ? null : Math.min(
     100,
     Math.max(30, Math.round(outreachScore * 1.05))
   )
 
   const screenToTechConversion = screens > 0
     ? Math.min(100, Math.round((techs / screens) * 100))
-    : Math.min(100, Math.max(25, Math.round(interviewScore * 0.9)))
+    : (interviewScore == null ? null : Math.min(100, Math.max(25, Math.round(interviewScore * 0.9))))
 
   const metrics = [
     { name: 'Resume & ATS Readability', score: resumeScore, target: 85, key: 'resume' },
@@ -99,7 +94,8 @@ export default function CareerHealthBreakdown({
   ]
 
   // Find strongest metric and lagging metrics dynamically
-  const sortedMetrics = [...metrics].sort((a, b) => b.score - a.score)
+  const visibleMetrics = metrics.filter((m) => typeof m.score === 'number' && Number.isFinite(m.score))
+  const sortedMetrics = [...visibleMetrics].sort((a, b) => b.score - a.score)
   const strongest = sortedMetrics[0] || metrics[0]
   const lagging = sortedMetrics.slice(-2)
 
@@ -134,7 +130,7 @@ export default function CareerHealthBreakdown({
                 stroke="var(--primary)"
                 strokeWidth="10"
                 strokeDasharray="264"
-                strokeDashoffset={264 - (264 * resolvedHealthScore) / 100}
+                strokeDashoffset={264 - (264 * (resolvedHealthScore || 0)) / 100}
                 strokeLinecap="round"
                 fill="transparent"
                 style={{ transition: 'stroke-dashoffset 1.5s ease-in-out' }}
@@ -142,7 +138,7 @@ export default function CareerHealthBreakdown({
             </svg>
             <div className="absolute flex flex-col items-center">
               <span className="text-5xl font-semibold tabular-nums text-[var(--text-primary)]" style={{ fontFamily: 'var(--font-head)' }}>
-                <CountUp to={resolvedHealthScore} duration={1.2} />
+                {resolvedHealthScore == null ? '—' : <CountUp to={resolvedHealthScore} duration={1.2} />}
               </span>
               <span className="text-xs text-[var(--text-muted)] font-mono font-medium">/100</span>
             </div>
@@ -156,7 +152,7 @@ export default function CareerHealthBreakdown({
 
         {/* Right: Dynamic Parameter Bars */}
         <div className="lg:col-span-8 space-y-3">
-          {metrics.map((item) => (
+          {visibleMetrics.map((item) => (
             <div key={item.name} className="flex items-center gap-3.5 text-sm">
               <span className="w-44 text-[var(--text-primary)] truncate font-semibold">{item.name}</span>
 

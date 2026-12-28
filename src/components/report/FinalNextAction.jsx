@@ -39,6 +39,7 @@ export default function FinalNextAction({
   whatsappNumber = '',
   socialLinksConfig = null,
   healthScore = null,
+  healthScoreMax = 100,
 }) {
   const rawTargetRole =
     reportData?.assessment_agent?.candidateProfile?.targetRole ||
@@ -181,15 +182,13 @@ export default function FinalNextAction({
               </MagnetButton>
 
               {(() => {
-                const rawScore =
-                  healthScore ??
-                  reportData?.career_health_score ??
-                  reportData?.overallScore ??
-                  72
+                // Same overall score as header/hero (prop from
+                // resolveOverallDisplay); no second source, no 72.
+                const rawScore = typeof healthScore === 'number' ? healthScore : null
                 const cleanWa = String(
                   whatsappNumber || reportData?.whatsappCtaNumber || ''
                 ).replace(/\D/g, '')
-                const waMessage = `Hi Crafture team, I'm ${candidateName} targeting ${targetRole} (Career Health Score: ${rawScore}/100) and would like to unlock my complete Career GPS Report.`
+                const waMessage = `Hi Crafture team, I'm ${candidateName} targeting ${targetRole}${rawScore != null ? ` (Career Health Score: ${rawScore}/${healthScoreMax})` : ''} and would like to unlock my complete Career GPS Report.`
                 const waHref = cleanWa
                   ? `https://wa.me/${cleanWa}?text=${encodeURIComponent(waMessage)}`
                   : `https://wa.me/?text=${encodeURIComponent(waMessage)}`

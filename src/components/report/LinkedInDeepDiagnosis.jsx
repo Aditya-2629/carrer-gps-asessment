@@ -38,10 +38,12 @@ import {
   Lightning,
 } from '@phosphor-icons/react'
 import ResumeScoreCard from './ResumeScoreCard.jsx'
+import { ensureOpenToWork as repairHeadline, dedupeSkillChips } from '../../lib/reportMetrics.js'
 import FeedbackThumbs from './FeedbackThumbs.jsx'
 import useAppStore from '../../store/useAppStore'
 import CrafturePoseMascot from '../common/CrafturePoseMascot'
 import { getHiringManagerSearches, buildHiringManagerBooleanQuery, linkedInPeopleSearchUrl, deriveOpenToWorkTitlesByYoe } from '../../lib/hiringManagerQuery'
+import { resolveLinkedInIdentity } from '../../lib/linkedinIdentity.js'
 
 const severityChip = {
   high: 'bg-red-500/10 text-red-600 border border-red-500/20',
@@ -95,51 +97,10 @@ const safeText = (val) => {
 // segments from the back, leaving the first title segment. Replace variants
 // (#OpenToWork, open-to-work, Open for Work) with the exact phrase.
 export function ensureOpenToWork(headline, maxChars = 220) {
-  const OTW = 'Open to Work'
-  let text = (typeof headline === 'string' ? headline : '').replace(/\s+/g, ' ').trim() // Round50 object/true/array fake nahi
-    // Round46: "Not Open to Work" locked phrase jaisa pass ho jaata tha.
-    .replace(/\b(?:not|never|no longer)\s+#?open[\s-]*to[\s-]*work\b/gi, '')
-    .replace(/\b(?:not|never|no longer)\s+open for work\b/gi, '')
-    .replace(/#?\bopen[\s-]*to[\s-]*work\b/gi, OTW)
-    .replace(/\bopen for work\b/gi, OTW)
-    .replace(/[\s|•·\-–—]+$/, '').trim()
-  if (!text) return OTW
-  const hasOtw = /\bOpen to Work\b/.test(text)
-  if (hasOtw && text.length <= maxChars) return text
-  const segments = text.split(/\s*[|•·]\s*/).map((s) => s.trim()).filter(Boolean)
-  if (!hasOtw) segments.push(OTW)
-  // Never cut the first segment (target title) or the OTW segment;
-  // remove the middle segments from the back until it fits.
-  while (segments.join(' | ').length > maxChars && segments.length > 2) {
-    const otwIdx = segments.findIndex((s) => /\bOpen to Work\b/.test(s))
-    // First trim the longest middle segment at a comma/word boundary
-    // (so skills stay); remove the whole segment only if trimming does not work.
-    const excess = segments.join(' | ').length - maxChars
-    let trimIdx = -1
-    segments.forEach((s, i) => {
-      if (i > 0 && i !== otwIdx && (trimIdx < 0 || s.length > segments[trimIdx].length)) trimIdx = i
-    })
-    if (trimIdx > 0 && segments[trimIdx].length > excess + 8) {
-      const room = segments[trimIdx].length - excess
-      const trimmed = segments[trimIdx].slice(0, room)
-        .replace(/,\s*[^,]*$/, '').replace(/\s+\S*$/, '').replace(/[,\s]+$/, '').trim()
-      if (trimmed) { segments[trimIdx] = trimmed; continue }
-    }
-    let dropIdx = segments.length - 1
-    if (dropIdx === otwIdx) dropIdx -= 1
-    if (dropIdx <= 0) break
-    segments.splice(dropIdx, 1)
-  }
-  let out = segments.join(' | ')
-  if (out.length > maxChars) {
-    // Only title + OTW left and still too long: cut the title at a word boundary.
-    const suffix = ` | ${OTW}`
-    const head = segments.filter((s) => !/\bOpen to Work\b/.test(s)).join(' | ') || segments[0]
-    const room = Math.max(0, maxChars - suffix.length)
-    const cut = head.slice(0, room).replace(/\s+\S*$/, '').trim() || head.slice(0, room).trim()
-    out = cut ? `${cut}${suffix}` : OTW
-  }
-  return out.slice(0, maxChars)
+  // 28 Dec: ek hi headline guard (reportMetrics mirror of backend
+  // repairHeadlineText) — complete segment, dangling tail nahi,
+  // word-boundary cut, "Open to Work" exact.
+  return repairHeadline(headline)
 }
 
 function isConcreteTechSkill(skill) {
@@ -149,7 +110,10 @@ function isConcreteTechSkill(skill) {
   if (/\s+and\s+/i.test(trimmed)) return false
 
   const words = trimmed.split(/\s+/)
-  if (words.length > 3) return false
+  // 28 Dec hard/soft: soft skills hard nahi, 3-shabd tools hard hain
+  if (/^(communication|leadership|teamwork|collaboration|problem solving|critical thinking|time management|stakeholder management|people management|conflict resolution|negotiation|presentation skills|interpersonal skills|adaptability|creativity|attention to detail|decision making|emotional intelligence|mentoring|coaching|public speaking|active listening|empathy|team leadership|team collaboration|verbal communication|written communication)$/i.test(trimmed)) return false
+  if (words.length > 3 && !/\b(sql|python|tableau|excel|salesforce|sap|oracle|microsoft|aws|azure|kafka|spark|airflow|snowflake|databricks|looker|dbt|power bi|google cloud|amazon web|apache)\b/i.test(trimmed)) return false
+  if (words.length > 5) return false
 
   const KNOWN_TOOLS = new Set([
     'sql', 'python', 'r', 'power bi', 'tableau', 'snowflake', 'bigquery', 'looker', 'looker studio',
@@ -163,6 +127,7 @@ function isConcreteTechSkill(skill) {
 
   const lower = trimmed.toLowerCase()
   if (KNOWN_TOOLS.has(lower)) return true
+  if (/\b(sql|python|tableau|excel|salesforce|sap|oracle|microsoft|aws|azure|gcp|kafka|spark|airflow|snowflake|databricks|looker|dbt|power bi|google|amazon|apache|kubernetes|docker|react|angular|mongodb|postgresql|mysql|redis|terraform|jenkins|linux|hadoop|bigquery|redshift|alteryx|ssis|ssrs|vba|dax|jira|confluence|git|graphql|pandas|numpy|tensorflow|pytorch)\b/i.test(trimmed)) return true
 
   if (/^(sql|python|power\s+bi|tableau|snowflake|bigquery|looker|dbt|databricks|aws|azure|gcp|react|node|docker|kubernetes|kafka|spark|airflow|excel)/i.test(trimmed)) {
     return true
@@ -266,7 +231,7 @@ function isValidSkill(skill) {
   return true
 }
 
-function LiveScrapedProfileSnapshot({ profileData, activitySignals }) {
+function LiveScrapedProfileSnapshot({ profileData, activitySignals, score = null }) {
   const [isBioExpanded, setIsBioExpanded] = useState(false)
   if (!profileData || typeof profileData !== 'object') return null
 
@@ -274,15 +239,17 @@ function LiveScrapedProfileSnapshot({ profileData, activitySignals }) {
     profileData.fullName ||
     profileData.name ||
     [profileData.firstName, profileData.lastName].filter(Boolean).join(' ') ||
-    'LinkedIn Member'
-  const headline = (profileData.headline || '').trim()
+    'Your LinkedIn profile'
+  const rawHeadline = (profileData.headline || profileData.currentHeadline || profileData.title || '').trim()
+  const headline = /^(not specified|not_specified|n\/a)$/i.test(rawHeadline) ? '' : rawHeadline
   const pictureUrl =
+    profileData.photoUrl ||
+    profileData.profilePicture ||
+    profileData.avatar ||
+    profileData.image ||
     profileData.pictureUrl ||
     profileData.profilePic ||
     profileData.profilePicHighQuality ||
-    profileData.profilePicture ||
-    profileData.avatar ||
-    profileData.photoUrl ||
     profileData.displayPictureUrl ||
     profileData.img ||
     ''
@@ -293,12 +260,25 @@ function LiveScrapedProfileSnapshot({ profileData, activitySignals }) {
     || /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(String(pictureUrl || ''))
     ? pictureUrl : ''
   const url = profileData.url || profileData.linkedinUrl || ''
-  const connections = profileData.connectionsCount || profileData.connections || '500+'
+  // No invented defaults: teaser identity may be partial (photo/name/
+  // headline/score only) — a fake "500+" / "Not Specified" tile would
+  // break the trust this card exists to build. Real values only.
+  const connections = profileData.connectionsCount || profileData.connections || null
+  const followers = profileData.followersCount || profileData.followers || null
   const location = typeof profileData.location === 'string'
     ? profileData.location
-    : (profileData.location?.name || profileData.location?.text || 'Not Specified')
-  const experiencesCount = (profileData.experiences || profileData.positions || []).length
+    : (profileData.location?.name || profileData.location?.text || '')
+  // Teaser identity carries experiencesCount, not the experiences array.
+  const experiencesCount = profileData.experiencesCount
+    ?? (profileData.experiences || profileData.positions || []).length
   const about = (profileData.about || profileData.summary || '').trim()
+  // Absent value = '—', never a fake '500+' / 'Not Specified'.
+  const metaTiles = [
+    { label: 'Connections', value: connections || '—', icon: Users },
+    { label: 'Location', value: location || '—', icon: MapPin },
+    { label: 'Roles Scraped', value: experiencesCount > 0 ? `${experiencesCount} Experience${experiencesCount === 1 ? '' : 's'}` : '—', icon: Briefcase },
+    { label: 'Followers', value: followers || '—', icon: Users },
+  ]
 
   const initials = fullName
     .split(/\s+/)
@@ -344,6 +324,11 @@ function LiveScrapedProfileSnapshot({ profileData, activitySignals }) {
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                 ✓ Verified Profile Signal
               </span>
+              {typeof score === 'number' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#0a66c2]/10 text-[#0a66c2] border border-[#0a66c2]/25 tabular-nums">
+                  LinkedIn score {score}/100
+                </span>
+              )}
             </div>
             {url && (
               <a
@@ -372,48 +357,25 @@ function LiveScrapedProfileSnapshot({ profileData, activitySignals }) {
         </div>
       )}
 
-      {/* 4-Column Metadata Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-        <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted,#f8fafc)] dark:bg-[#102118] p-3">
-          <div className="text-[11px] text-[var(--text-tertiary)] flex items-center gap-1.5 font-medium">
-            <Users size={14} className="text-[#0a66c2]" />
-            Connections
-          </div>
-          <div className="text-sm font-bold text-[var(--text-primary)] mt-1">
-            {connections}
-          </div>
+      {/* Metadata grid — real scraped values, '—' when absent */}
+      {metaTiles.length > 0 && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          {metaTiles.map((tile) => {
+            const TileIcon = tile.icon
+            return (
+              <div key={tile.label} className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted,#f8fafc)] dark:bg-[#102118] p-3">
+                <div className="text-[11px] text-[var(--text-tertiary)] flex items-center gap-1.5 font-medium">
+                  <TileIcon size={14} className="text-[#0a66c2]" />
+                  {tile.label}
+                </div>
+                <div className="text-sm font-bold text-[var(--text-primary)] mt-1 truncate" title={String(tile.value)}>
+                  {tile.value}
+                </div>
+              </div>
+            )
+          })}
         </div>
-
-        <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted,#f8fafc)] dark:bg-[#102118] p-3">
-          <div className="text-[11px] text-[var(--text-tertiary)] flex items-center gap-1.5 font-medium">
-            <MapPin size={14} className="text-[#0a66c2]" />
-            Location
-          </div>
-          <div className="text-sm font-bold text-[var(--text-primary)] mt-1 truncate" title={location}>
-            {location}
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted,#f8fafc)] dark:bg-[#102118] p-3">
-          <div className="text-[11px] text-[var(--text-tertiary)] flex items-center gap-1.5 font-medium">
-            <Briefcase size={14} className="text-[#0a66c2]" />
-            Roles Scraped
-          </div>
-          <div className="text-sm font-bold text-[var(--text-primary)] mt-1">
-            {experiencesCount} Experience{experiencesCount === 1 ? '' : 's'}
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted,#f8fafc)] dark:bg-[#102118] p-3">
-          <div className="text-[11px] text-[var(--text-tertiary)] flex items-center gap-1.5 font-medium">
-            <Users size={14} className="text-[#0a66c2]" />
-            Followers
-          </div>
-          <div className="text-sm font-bold text-[var(--text-primary)] mt-1">
-            {profileData.followersCount || profileData.followers || '500+'}
-          </div>
-        </div>
-      </div>
+      )}
 
       {/* Collapsible About Bio */}
       {about && about !== 'Not Specified' && (
@@ -442,7 +404,7 @@ function LiveScrapedProfileSnapshot({ profileData, activitySignals }) {
   )
 }
 
-export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propReportData, isTeaserLocked = false, teaserLockProps = {} }) {
+export default function LinkedInDeepDiagnosis({ linkedinAgent: linkedinAgentProp, reportData: propReportData, isTeaserLocked = false, teaserLockProps = {} }) {
   const theme = useAppStore((s) => s.theme)
   const resumeAnalysis = useAppStore((s) => s.resumeAnalysis)
   const storeReportData = useAppStore((s) => s.reportData)
@@ -450,36 +412,33 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
   const variant = theme === 'dark' ? 'dark' : 'light'
   const [copiedId, setCopiedId] = useState(null)
 
+  // Any agent shape counts (prop / linkedin_agent / linkedinAgent camel
+  // copy) — a missing prop must not blank a real assessed profile.
+  const linkedinAgent = linkedinAgentProp || reportData?.linkedin_agent || reportData?.linkedinAgent || null
+
   const activitySignals = linkedinAgent?.activitySignals || reportData?.linkedin_agent?.activitySignals || reportData?.linkedin_activity_signals || null
 
-  const profileData = useMemo(() => {
-    let p = reportData?.linkedin_json || reportData?.user_answers?.linkedinData || linkedinAgent?.scrapedProfile || null
-    if (typeof p === 'string') {
-      try {
-        p = JSON.parse(p)
-      } catch {
-        p = null
-      }
-    }
-    return p
-  }, [reportData, linkedinAgent])
-
-  const hasUserLinkedinUrl = Boolean(
-    reportData?.user_answers?.linkedin ||
-    reportData?.user_answers?.linkedinUrl ||
-    reportData?.user_answers?.['linkedin-url'] ||
-    reportData?.linkedin_json?.url ||
-    linkedinAgent?.url
+  // Identity merged field-by-field from every preserved shape
+  // (linkedin_json / scrapedProfile / flat teaser fields). An empty
+  // redacted stub no longer shadows the real profile, and identity
+  // (photo/name/headline) or a score proves scrape+analysis happened:
+  // teaser shows the identity card + score, never Blank/could-not-access.
+  // Those states remain only when there is genuinely no data.
+  const identity = useMemo(
+    () => resolveLinkedInIdentity(reportData, linkedinAgentProp),
+    [reportData, linkedinAgentProp]
   )
-  const isBlankProfile = !hasUserLinkedinUrl && !linkedinAgent?.dataAvailable && !linkedinAgent?.inferredFromResume
+  const profileData = identity.profile
+  const linkedInScore = identity.score
+  const isBlankProfile = identity.isBlankProfile
 
   // Backend contract: if there is no LinkedIn data, score null + dataAvailable false
   // (not_provided / insufficient / inferred rejected). A score only when the
   // backend assessed the real profile — a score_breakdown or any default is
   // never proof of a score. No data = could-not-access, no score.
-  const liAgent = linkedinAgent || reportData?.linkedin_agent || null
-  const hasLinkedInData = liAgent?.dataAvailable === true || typeof liAgent?.score === 'number'
-  const couldNotAccessLinkedIn = !hasLinkedInData
+  const liAgent = identity.agent || linkedinAgent || null
+  const hasLinkedInData = identity.hasLinkedInData
+  const couldNotAccessLinkedIn = identity.couldNotAccess
   const linkedInAccessReason = liAgent?.reason || liAgent?.status || null
   // Falsehood list (USP: never hide) — duplicate type+claim only once.
   const truthIssues = (() => {
@@ -1229,10 +1188,10 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
     : 0
   const aboutCharCount = fullAboutText.length
 
-  const rawScorecard = (liAgent && typeof liAgent.score === 'number' && liAgent.dashboard)
-    ? liAgent.dashboard
-    : (liAgent && typeof liAgent.score === 'number')
-    ? liAgent
+  // Score from the identity resolver: teaser-preserved score (any field
+  // name/shape) shows the same scorecard as unlocked.
+  const rawScorecard = linkedInScore != null
+    ? (liAgent?.dashboard && typeof liAgent.dashboard === 'object' ? liAgent.dashboard : (liAgent || {}))
     : null
 
   const topSkillStr = (top3SkillsForTricks && top3SkillsForTricks.length > 0)
@@ -1246,9 +1205,9 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
   const effectiveScorecard = rawScorecard
     ? {
         ...rawScorecard,
-        score: liAgent.score,
-        grade: liAgent.grade || rawScorecard.grade || null,
-        gradeLabel: liAgent.gradeLabel || rawScorecard.gradeLabel || '',
+        score: linkedInScore,
+        grade: liAgent?.grade || rawScorecard.grade || null,
+        gradeLabel: liAgent?.gradeLabel || rawScorecard.gradeLabel || '',
         grades: {},
         checks: Array.isArray(rawScorecard.checks)
           ? rawScorecard.checks.map((c, i) => ({
@@ -1312,8 +1271,10 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
         </div>
       )}
 
-      {/* ── 0. Live Scraped Profile Snapshot (if profile data is available) ────── */}
-      <LiveScrapedProfileSnapshot profileData={profileData} activitySignals={activitySignals} />
+      {/* ── 0. Live Scraped Profile Snapshot — teaser mein bhi: photo,
+          naam, headline, score dikhe to candidate ko trust ho ki
+          scrape + analysis sach mein hua. ────── */}
+      <LiveScrapedProfileSnapshot profileData={profileData} activitySignals={activitySignals} score={linkedInScore} />
 
       {/* ── 1. One final score, or could-not-access (never invent a score) ── */}
       {couldNotAccessLinkedIn ? (
@@ -1331,6 +1292,20 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
           </p>
           <p className="text-xs text-[var(--text-muted)]">
             The headline and About suggestions below are built from your resume only.
+          </p>
+        </div>
+      ) : linkedInScore == null ? (
+        // Profile was read (identity card above) but no score was
+        // assessed — say that plainly, never "could not access".
+        <div
+          id="linkedin-profile-read-no-score"
+          className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-2xl p-5 sm:p-6 space-y-2 shadow-xs"
+        >
+          <h3 className="text-sm font-bold text-[var(--text-primary)]">
+            We read your LinkedIn profile
+          </h3>
+          <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+            Your profile above is the one we assessed. A LinkedIn score is not shown because the profile did not have enough evidence to score it fairly — we will not guess a score.
           </p>
         </div>
       ) : (
@@ -2133,12 +2108,22 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                  {[
-                    { label: 'Tools & Platforms', items: categorizedSkills.toolsAndPlatforms || [] },
-                    { label: 'Core Functional', items: categorizedSkills.coreFunctional || [] },
-                    { label: 'Industry & Standards', items: categorizedSkills.industrySpecific || [] },
-                    { label: 'Transferable & Leadership', items: categorizedSkills.transferable || [] },
-                  ].filter((b) => b.items.length > 0).map((bucket, bIdx) => (
+                  {(() => {
+                    // 28 Dec: buckets ke paar case-insensitive dedupe
+                    const seenKeys = new Set()
+                    const dedupeBucket = (items) => dedupeSkillChips(items || []).filter((sk) => {
+                      const k = String(typeof sk === 'string' ? sk : sk?.name || '').toLowerCase().replace(/[^a-z0-9+#]/g, '')
+                      if (!k || seenKeys.has(k)) return false
+                      seenKeys.add(k)
+                      return true
+                    })
+                    return [
+                      { label: 'Tools & Platforms', items: dedupeBucket(categorizedSkills.toolsAndPlatforms) },
+                      { label: 'Core Functional', items: dedupeBucket(categorizedSkills.coreFunctional) },
+                      { label: 'Industry & Standards', items: dedupeBucket(categorizedSkills.industrySpecific) },
+                      { label: 'Transferable & Leadership', items: dedupeBucket(categorizedSkills.transferable) },
+                    ]
+                  })().filter((b) => b.items.length > 0).map((bucket, bIdx) => (
                     <div key={bIdx} className="p-3.5 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">

@@ -11,6 +11,7 @@ import {
 } from '../../store/useReportGuideStore'
 import { ArrowRight, X, MessageSquare } from 'lucide-react'
 import useAppStore from '../../store/useAppStore'
+import { resolveOverallDisplay } from '../../lib/reportMetrics'
 
 const ASSESSMENT_STEP_TIPS = {
   resume: {
@@ -328,13 +329,12 @@ export default function CraftureLivingCopilot({
     if (isChatOpen || isUnlockModalOpen) return 'thinking'
     if (isAsleep) return 'idle'
 
-    const rawScore =
-      reportData?.overall_score ??
-      (typeof reportData?.career_health_score === 'object'
-        ? reportData?.career_health_score?.overall
-        : reportData?.career_health_score) ??
-      null
-    const overallScore = typeof rawScore === 'number' && Number.isFinite(rawScore) ? rawScore : null
+    // Same overall as header/hero; partial score scaled only for the
+    // mascot mood threshold, never displayed.
+    const overallDisplay = resolveOverallDisplay(reportData)
+    const overallScore = overallDisplay
+      ? Math.round((overallDisplay.score / overallDisplay.max) * 100)
+      : null
     const isCriticalLowScore = overallScore !== null && overallScore < 55
 
     const rawCallback =
@@ -1043,8 +1043,8 @@ export default function CraftureLivingCopilot({
           onMouseLeave={() => setIsStageHovered(false)}
           className={`relative flex items-center justify-center select-none group/mascot ${
             isAssessment
-              ? 'w-[60px] h-[60px] sm:w-[148px] sm:h-[148px]'
-              : 'w-[60px] h-[60px] sm:w-[148px] sm:h-[148px]'
+              ? 'w-[52px] h-[52px] sm:w-[148px] sm:h-[148px]'
+              : 'w-[52px] h-[52px] sm:w-[148px] sm:h-[148px]'
           }`}
           title="Click to chat with Atlas · Drag to move"
         >

@@ -32,11 +32,12 @@ export default function CareerHealthSnapshot({ reportData, onNavigateSection }) 
     }
   })()
 
+  const cnResume = reportData?.canonicalNumbers?.resumeScore
   const resumeArea = computedScores?.resume || {
-    points: Math.round(((reportData?.resume_agent?.dashboard?.score || 70) / 100) * 25),
+    points: Math.round((((typeof cnResume === 'number' ? cnResume : reportData?.resume_agent?.dashboard?.score) || 0) / 100) * 25),
     maxPoints: 25,
     title: 'Resume / Career Documents',
-    percentage: 70,
+    percentage: typeof cnResume === 'number' ? cnResume : (reportData?.resume_agent?.dashboard?.score ?? 0),
     checks: [],
   }
 
@@ -60,11 +61,12 @@ export default function CareerHealthSnapshot({ reportData, onNavigateSection }) 
 
   const consistencyTier = typeof rawTier === 'object' ? (rawTier?.badge || rawTier?.tier || 'Strong Match') : String(rawTier || 'Strong Match')
 
+  const cnLinkedin = reportData?.canonicalNumbers?.linkedinScore
   const linkedinArea = computedScores?.linkedin || {
-    points: Math.round(((reportData?.linkedin_agent?.score || 65) / 100) * 15),
+    points: Math.round((((typeof cnLinkedin === 'number' ? cnLinkedin : reportData?.linkedin_agent?.score) || 0) / 100) * 15),
     maxPoints: 15,
     title: 'LinkedIn / Professional Brand',
-    percentage: 65,
+    percentage: typeof cnLinkedin === 'number' ? cnLinkedin : (reportData?.linkedin_agent?.score ?? 0),
     consistencyTier,
     checks: [],
   }

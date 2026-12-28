@@ -19,6 +19,7 @@ import DiffSnippetCard from './DiffSnippetCard'
 import ProgramPricingCard from './ProgramPricingCard'
 import { useReportGuideStore } from '../../store/useReportGuideStore'
 import { getFriendlyErrorMessage } from '../../lib/errorMessages'
+import { resolveOverallDisplay } from '../../lib/reportMetrics'
 
 /**
  * Smoothly scrolls to a section by element id (supports `#final-cta`, `#next-action`, etc.)
@@ -571,13 +572,12 @@ export default function ReportChatbot({ hideLauncher = false }) {
     return typeof raw === 'string' && raw.trim() ? raw.trim() : 'Application & Targeting Alignment'
   }, [reportData])
 
-  const overallScore = useMemo(() => {
-    const raw = reportData?.career_health_score ?? reportData?.gps_score ?? 72
-    if (typeof raw === 'object' && raw !== null) {
-      return Number(raw.overall ?? raw.score ?? 72)
-    }
-    return typeof raw === 'number' ? raw : (Number(raw) || 72)
-  }, [reportData])
+  // Same overall as header/hero (resolveFourPillars), never
+  // career_health_score/gps_score/72 — 28 Dec score mismatch.
+  const overallDisplay = useMemo(() => resolveOverallDisplay(reportData), [reportData])
+  const overallScore = overallDisplay?.score ?? null
+  const overallMax = overallDisplay?.max ?? 100
+  const overallLabel = overallScore != null ? `${overallScore}/${overallMax}` : 'not assessed yet'
 
   const topSkill = useMemo(() => {
     const skills =
@@ -598,8 +598,8 @@ export default function ReportChatbot({ hideLauncher = false }) {
       ? `looked at your work at **${latestCompany}**`
       : `looked at your work experience`
 
-    return `Hey **${firstName}**! I'm **Atlas, your career coach at Crafture**. We reviewed your **${targetRole}** profile (**${overallScore}/100**), ${companyClause}, and found where you are getting stuck: **${bottleneckTitle}**.\n\nAsk me anything! I can rewrite your resume bullets, practice interview questions, or help you get more recruiter calls. What should we tackle first?`
-  }, [firstName, targetRole, overallScore, latestCompany, bottleneckTitle])
+    return `Hey **${firstName}**! I'm **Atlas, your career coach at Crafture**. We reviewed your **${targetRole}** profile (**${overallLabel}**), ${companyClause}, and found where you are getting stuck: **${bottleneckTitle}**.\n\nAsk me anything! I can rewrite your resume bullets, practice interview questions, or help you get more recruiter calls. What should we tackle first?`
+  }, [firstName, targetRole, overallLabel, latestCompany, bottleneckTitle])
 
   const [open, setOpen] = useState(false)
   const [isExpanded, setIsExpanded] = useState(false)
@@ -962,7 +962,7 @@ export default function ReportChatbot({ hideLauncher = false }) {
           <span className="sm:hidden">Ask Atlas</span>
           <span className="hidden sm:inline">Ask Crafture Copilot</span>
           <span className="text-[10px] font-mono bg-white/20 dark:bg-white/10 px-1.5 py-0.5 rounded-md tabular-nums">
-            {overallScore}/100
+            {overallLabel}
           </span>
         </button>
       )}
@@ -997,7 +997,7 @@ export default function ReportChatbot({ hideLauncher = false }) {
                   </span>
                 </div>
                 <div className="text-[10px] text-[var(--text-muted)] truncate max-w-[160px] sm:max-w-[280px]">
-                  {targetRole} • Health Score {overallScore}/100
+                  {targetRole} • Health Score {overallLabel}
                 </div>
               </div>
             </div>
