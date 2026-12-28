@@ -310,3 +310,108 @@ export function dedupeSkillChips(list) {
   }
   return out
 }
+
+/** ONE funnel source (web + PDF + admin preview): candidate ke diye
+ * numbers hi sach hain. Band choice estimate hai — exact jhooth nahi,
+ * applicationsIsEstimate saath chalega taaki har surface "About" bole. */
+const funnelCount = (v) => {
+  if (typeof v === 'number' && Number.isFinite(v)) return Math.max(0, Math.round(v))
+  if (typeof v === 'string' && /^\d[\d,]*$/.test(v.trim())) return Math.max(0, Math.round(Number(v.replace(/,/g, ''))))
+  return null
+}
+const firstCount = (...vals) => { for (const v of vals) { const n = funnelCount(v); if (n != null) return n } return 0 }
+export function resolveReportFunnel(reportData, formData = null) {
+  const answers = reportData?.user_answers || reportData?.answers || formData || {}
+  const f90 = (answers.funnel90d && typeof answers.funnel90d === 'object') ? answers.funnel90d : {}
+  const stages = reportData?.funnel_stages || {}
+  const diag = reportData?.funnel_diagnosis || reportData?.funnelDiagnosis || {}
+  const cn = reportData?.canonicalNumbers?.funnel
+  if (cn && typeof cn === 'object') {
+    return { applications90d: firstCount(cn.applications90d), recruiterScreens: firstCount(cn.recruiterScreens),
+      assessments: firstCount(cn.assessments), aiInterviews: firstCount(cn.aiInterviews),
+      technicalRounds: firstCount(cn.technicalRounds), finalRounds: firstCount(cn.finalRounds),
+      offers: firstCount(cn.offers), applicationsIsEstimate: cn.applicationsIsEstimate === true }
+  }
+  const apps30d = funnelCount(answers.apps30d)
+  const appsWeek = funnelCount(answers.appsWeek)
+  const applications90d = firstCount(diag.totalApps90d, stages.applications90d, f90.applications90d,
+    answers.applications90d, answers.totalApps90d,
+    apps30d != null ? apps30d * 3 : null, appsWeek != null ? Math.round(appsWeek * 13) : null,
+    stages.applications_count)
+  return {
+    applications90d,
+    recruiterScreens: firstCount(diag.calls90d, stages.recruiterScreens, stages.recruiter_calls_count, f90.recruiterScreens, f90.screens, answers.recruiterScreens, answers.calls90d, answers.interviews, answers.humanScreen),
+    assessments: firstCount(stages.assessments, f90.assessments, answers.assessments, answers.oas, answers.oa),
+    aiInterviews: firstCount(stages.aiInterviews, f90.aiInterviews, answers.aiInterviews),
+    technicalRounds: firstCount(diag.techRounds90d, stages.technicalRounds, f90.technicalRounds, f90.technicals, f90.techs, answers.technicalRounds, answers.technical),
+    finalRounds: firstCount(diag.finalRounds90d, stages.finalRounds, f90.finalRounds, f90.finals, answers.finalRounds, answers.finals),
+    offers: firstCount(diag.offers90d, stages.offers, f90.offers, answers.offers),
+    applicationsIsEstimate: f90.applications90dIsEstimate === true || answers.applications90dIsEstimate === true || stages.applications90dIsEstimate === true,
+  }
+}
+
+/** ONE bullet-rewrite source (web + PDF): PDF chhah lists jodta tha,
+ * web sirf audit+allBulletRewrites — isiliye kuch rewrites web par
+ * gayab, PDF mein maujood. Ab dono yahi merged list padhenge: audit
+ * ke verdict/flags bachein, writer text jahan bhi ho wahan se aaye,
+ * audit se bahar ke pointer bhi na khoyein. Locked item locked hi. */
+const bulletOriginalOf = (b) => (typeof (b?.original || b?.originalText || b?.text || b?.bullet) === 'string'
+  ? (b.original || b.originalText || b.text || b.bullet).trim() : '')
+const bulletRewriteOf = (b) => {
+  const v = b?.proposedRewrite || b?.rewrittenText || b?.readyToUseRewrite || b?.rewritten ||
+    b?.rewrite || b?.improved || b?.suggestedRewrite || b?.correctedText || b?.upgrade
+  return typeof v === 'string' ? v.trim() : ''
+}
+export function bulletRewriteSources(reportData) {
+  const ra = reportData?.resume_agent || {}
+  const dash = ra.dashboard || reportData?.dashboard || {}
+  return [
+    ra.allBulletRewrites, ra.fullBulletRewrites, reportData?.allBulletRewrites, reportData?.fullBulletRewrites,
+    ra.bulletUpgrades, ra.bulletRewrites, ra.bulletSuggestions,
+    reportData?.bulletRewrites, reportData?.bullet_rewrites, reportData?.resume_rewrites,
+    dash.bulletAudit, ra.bulletAudit, reportData?.bulletAudit,
+  ].filter((a) => Array.isArray(a) && a.length)
+}
+export function resolveBulletRewrites(reportData) {
+  const ra = reportData?.resume_agent || {}
+  const dash = ra.dashboard || reportData?.dashboard || {}
+  const audit = (Array.isArray(dash.bulletAudit) && dash.bulletAudit.length) ? dash.bulletAudit
+    : (Array.isArray(ra.bulletAudit) && ra.bulletAudit.length) ? ra.bulletAudit : []
+  const norm = (s) => s.toLowerCase().replace(/\s+/g, ' ')
+  const writerById = new Map(); const writerByOrig = new Map(); const extras = []
+  for (const list of bulletRewriteSources(reportData)) {
+    for (const b of list) {
+      if (!b || typeof b !== 'object' || b.locked) continue
+      const text = bulletRewriteOf(b); const orig = bulletOriginalOf(b)
+      if (b.bulletId && text && !writerById.has(String(b.bulletId))) writerById.set(String(b.bulletId), b)
+      if (orig && text && !writerByOrig.has(norm(orig))) writerByOrig.set(norm(orig), b)
+      if (orig) extras.push(b)
+    }
+  }
+  const seenOrig = new Set(); const seenId = new Set()
+  const stamp = (item, match) => {
+    const text = bulletRewriteOf(match) || bulletRewriteOf(item)
+    if (!text) return item
+    return { ...item, rewrite: text, rewritten: text, rewrittenText: text, proposedRewrite: text,
+      readyToUseRewrite: text, improved: text,
+      addedMetrics: (Array.isArray(match?.addedMetrics) && match.addedMetrics.length) ? match.addedMetrics : (item.addedMetrics || []),
+      addedKeywords: (Array.isArray(match?.addedKeywords) && match.addedKeywords.length) ? match.addedKeywords : (item.addedKeywords || []) }
+  }
+  const out = []
+  for (const item of audit) {
+    if (!item || typeof item !== 'object') continue
+    if (item.locked) { out.push(item); continue }
+    const match = writerById.get(String(item.bulletId || '')) || writerByOrig.get(norm(bulletOriginalOf(item)))
+    out.push(stamp(item, match))
+    if (item.bulletId) seenId.add(String(item.bulletId))
+    if (bulletOriginalOf(item)) seenOrig.add(norm(bulletOriginalOf(item)))
+  }
+  for (const b of extras) {
+    const orig = bulletOriginalOf(b)
+    if ((b.bulletId && seenId.has(String(b.bulletId))) || seenOrig.has(norm(orig))) continue
+    if (b.bulletId) seenId.add(String(b.bulletId))
+    seenOrig.add(norm(orig))
+    out.push(stamp({ ...b, original: orig }, b))
+  }
+  return out
+}

@@ -11,7 +11,7 @@ import {
 import { useReportGuideStore } from '../../store/useReportGuideStore'
 import CrafturePoseMascot from '../common/CrafturePoseMascot'
 import TaperedFunnelDiagram from './TaperedFunnelDiagram'
-import { resolveReportPhase } from '../../lib/reportMetrics'
+import { resolveReportPhase, resolveReportFunnel } from '../../lib/reportMetrics'
 
 export default function FunnelAndConversionSection({
   funnelData: _funnelData,
@@ -38,63 +38,20 @@ export default function FunnelAndConversionSection({
     return Math.max(0, Math.round(num))
   }
 
-  const f90 = answers.funnel90d || reportData?.funnel_stages || reportData?.funnel_diagnosis || {}
+  const f90 = answers.funnel90d || {}
   const roleBenchmark = reportData?.roleBenchmark || reportData?.funnel_stages?.roleBenchmark || {}
-
-  // 90-Day Application Count (strictly 90-day volume, never divided by 3)
-  const rawApps90d =
-    reportData?.funnel_diagnosis?.totalApps90d ??
-    reportData?.funnel_stages?.applications90d ??
-    f90.applications90d ??
-    answers.applications90d ??
-    answers.totalApps90d ??
-    (answers.apps30d != null ? Number(answers.apps30d) * 3 : (answers.appsWeek != null ? Math.round(Number(answers.appsWeek) * 13) : 0))
-  const totalApps90d = parseFunnelCount(rawApps90d, 0)
-
-  // Real counts strictly from inputs — strictly recruiter calls, NOT combined with OAs or AI interviews
-  const screens = parseFunnelCount(
-    reportData?.funnel_diagnosis?.calls90d ??
-    reportData?.funnel_stages?.recruiterScreens ??
-    reportData?.funnel_stages?.recruiter_calls_count ??
-    f90.recruiterScreens ??
-    f90.screens ??
-    answers.recruiterScreens ??
-    answers.calls90d ??
-    answers.interviews ??
-    answers.humanScreen ??
-    0,
-    0
-  )
-  const assessments = parseFunnelCount(f90.assessments ?? answers.assessments ?? answers.oas ?? 0, 0)
-  const aiInterviews = parseFunnelCount(f90.aiInterviews ?? answers.aiInterviews ?? 0, 0)
-  const technicalRounds = parseFunnelCount(
-    reportData?.funnel_diagnosis?.techRounds90d ??
-    reportData?.funnel_stages?.technicalRounds ??
-    f90.technicalRounds ??
-    answers.technicalRounds ??
-    0,
-    0
-  )
-  const finalRounds = parseFunnelCount(
-    reportData?.funnel_diagnosis?.finalRounds90d ??
-    reportData?.funnel_stages?.finalRounds ??
-    f90.finalRounds ??
-    f90.finals ??
-    answers.finalRounds ??
-    0,
-    0
-  )
-  const offers = parseFunnelCount(
-    reportData?.funnel_diagnosis?.offers90d ??
-    reportData?.funnel_stages?.offers ??
-    f90.offers ??
-    answers.offers ??
-    0,
-    0
-  )
+  // ONE funnel source — PDF wahi numbers dikhayega.
+  const funnel = resolveReportFunnel(reportData, formData)
+  const totalApps90d = funnel.applications90d
+  const screens = funnel.recruiterScreens
+  const assessments = funnel.assessments
+  const aiInterviews = funnel.aiInterviews
+  const technicalRounds = funnel.technicalRounds
+  const finalRounds = funnel.finalRounds
+  const offers = funnel.offers
   const joiningStatus = String(f90.joiningStatus || answers.joiningStatus || 'No Offer Yet')
 
-  const targetAppsLabel = `${totalApps90d.toLocaleString()} sent / 90d`
+  const targetAppsLabel = `${funnel.applicationsIsEstimate ? 'About ' : ''}${totalApps90d.toLocaleString()} sent / 90d`
   const targetCallsLabel = `${screens} recruiter calls`
   const targetTechLabel = `${technicalRounds} tech rounds`
   const targetFinalLabel = `${finalRounds} final loops`

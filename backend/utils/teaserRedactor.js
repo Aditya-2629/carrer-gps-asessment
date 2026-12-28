@@ -4402,11 +4402,12 @@ export function redactReportForTeaser(reportData, { teaserModeEnabled = true, re
   const canonicalNumbersSnap = (() => {
     const cn = cloned.canonicalNumbers
     if (!cn || typeof cn !== 'object' || Array.isArray(cn)) return null
-    const clean = (v) => {
+    const clean = (v, key = '') => {
       if (typeof v === 'number' && Number.isFinite(v)) return v
+      if (key === 'applicationsIsEstimate' && typeof v === 'boolean') return v
       if (v && typeof v === 'object' && !Array.isArray(v)) {
         const o = {}
-        for (const [k, x] of Object.entries(v)) { const c = clean(x); if (c !== undefined) o[k] = c }
+        for (const [k, x] of Object.entries(v)) { const c = clean(x, k); if (c !== undefined) o[k] = c }
         return Object.keys(o).length ? o : undefined
       }
       return undefined

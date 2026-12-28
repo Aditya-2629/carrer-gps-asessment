@@ -97,17 +97,69 @@ function pillarFrom(sbEntry, fallback100) {
 
 /** Final bullet list: full list pehle, warna audit, warna showcase. */
 export function finalBulletList(report) {
-  const candidates = [
+  // 28 Dec PDF-vs-web: PDF chhah lists jodta tha, backend/web sirf
+  // allBulletRewrites — kuch rewrites web par gayab the. Ab SAARI
+  // lists ek merged list: audit verdict bache, writer text jahan ho
+  // wahan se, audit se bahar ka pointer bhi na khoye.
+  const ra = report?.resume_agent || {}
+  const lists = [
     report?.allBulletRewrites, report?.fullBulletRewrites,
-    report?.resume_agent?.allBulletRewrites, report?.resume_agent?.fullBulletRewrites,
-    report?.resume_agent?.dashboard?.bulletAudit, report?.bulletRewrites,
-  ]
-  for (const c of candidates) {
-    if (Array.isArray(c) && c.some((b) => b && !b.locked && originalTextOf(b))) {
-      return c.filter((b) => b && !b.locked && originalTextOf(b))
+    ra.allBulletRewrites, ra.fullBulletRewrites,
+    ra.bulletUpgrades, ra.bulletRewrites, ra.bulletSuggestions,
+    report?.bulletRewrites, report?.bullet_rewrites, report?.resume_rewrites,
+    ra.dashboard?.bulletAudit, ra.bulletAudit, report?.dashboard?.bulletAudit, report?.bulletAudit,
+  ].filter((a) => Array.isArray(a) && a.length)
+  const byKey = new Map()
+  for (const list of lists) {
+    for (const b of list) {
+      if (!b || typeof b !== 'object' || b.locked || !originalTextOf(b)) continue
+      const key = b.bulletId ? `id:${b.bulletId}` : `orig:${normText(originalTextOf(b))}`
+      const prev = byKey.get(key) || byKey.get(`orig:${normText(originalTextOf(b))}`)
+      if (!prev) { byKey.set(key, { ...b }); continue }
+      const text = rewriteTextOf(prev) || rewriteTextOf(b)
+      const merged = { ...b, ...prev }
+      if (text) Object.assign(merged, { rewrite: text, rewritten: text, rewrittenText: text,
+        proposedRewrite: text, readyToUseRewrite: text, improved: text })
+      if (!Array.isArray(merged.addedMetrics) || !merged.addedMetrics.length) merged.addedMetrics = b.addedMetrics || []
+      if (!Array.isArray(merged.addedKeywords) || !merged.addedKeywords.length) merged.addedKeywords = b.addedKeywords || []
+      byKey.set(key, merged)
     }
   }
-  return []
+  // id-key aur orig-key duplicate ek hi pointer ho sakte hain — orig se dedupe.
+  const seen = new Set(); const out = []
+  for (const b of byKey.values()) {
+    const o = normText(originalTextOf(b))
+    if (seen.has(o)) continue
+    seen.add(o); out.push(b)
+  }
+  return out
+}
+
+/** ONE funnel stamp: web/PDF/admin candidate ke diye numbers hi
+ * padhein; band estimate "About" ke saath, exact kabhi nahi. */
+export function computeCanonicalFunnel(report) {
+  const answers = report?.user_answers || report?.answers || {}
+  const f90 = (answers.funnel90d && typeof answers.funnel90d === 'object') ? answers.funnel90d : {}
+  const stages = report?.funnel_stages || {}
+  const diag = report?.funnel_diagnosis || report?.funnelDiagnosis || {}
+  const count = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.round(v)) : null)
+  const first = (...vals) => { for (const v of vals) { const n = count(v); if (n != null) return n } return 0 }
+  const apps30d = count(answers.apps30d); const appsWeek = count(answers.appsWeek)
+  return {
+    applications90d: first(diag.totalApps90d, stages.applications90d, f90.applications90d,
+      answers.applications90d, answers.totalApps90d,
+      apps30d != null ? apps30d * 3 : null, appsWeek != null ? Math.round(appsWeek * 13) : null,
+      stages.applications_count),
+    recruiterScreens: first(diag.calls90d, stages.recruiterScreens, stages.recruiter_calls_count,
+      f90.recruiterScreens, f90.screens, answers.recruiterScreens, answers.calls90d, answers.interviews, answers.humanScreen),
+    assessments: first(stages.assessments, f90.assessments, answers.assessments, answers.oas, answers.oa),
+    aiInterviews: first(stages.aiInterviews, f90.aiInterviews, answers.aiInterviews),
+    technicalRounds: first(diag.techRounds90d, stages.technicalRounds, f90.technicalRounds, f90.technicals, f90.techs, answers.technicalRounds, answers.technical),
+    finalRounds: first(diag.finalRounds90d, stages.finalRounds, f90.finalRounds, f90.finals, answers.finalRounds, answers.finals),
+    offers: first(diag.offers90d, stages.offers, f90.offers, answers.offers),
+    applicationsIsEstimate: f90.applications90dIsEstimate === true ||
+      answers.applications90dIsEstimate === true || stages.applications90dIsEstimate === true,
+  }
 }
 
 const QUANTIFIED_RE = /(?:\d+(?:\.\d+)?\s?%|\$\s?\d|\b\d+(?:\.\d+)?\s?(?:x|times|ms|seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|users?|clients?|customers?|requests?|rows?|records?|reports?|dashboards?|tickets?|gb|tb|mb|k|m|b)\b|\b\d{1,3}(?:,\d{3})+\b|\b\d+\+\b)/i
@@ -153,6 +205,7 @@ export function computeCanonicalNumbers(report) {
     pillars,
     resumeScore,
     linkedinScore,
+    funnel: computeCanonicalFunnel(report),
     bullets: {
       total: bullets.length,
       quantified,

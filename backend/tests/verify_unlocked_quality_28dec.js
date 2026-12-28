@@ -171,7 +171,7 @@ ok(day90.length === 2 && day90.every((a) => !uq.isGarbledFragment(a)),
 
 // FE wiring source checks (purane saved reports bhi)
 const src = (f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8')
-ok(src('../../src/components/report/ResumeDeepDiagnosis.jsx').includes('MERGE (28 Dec'),
+ok(src('../../src/components/report/ResumeDeepDiagnosis.jsx').includes('resolveBulletRewrites(reportData)'),
   'FE1 resume section audit+full merge')
 ok(src('../../src/lib/reportMetrics.js').includes('canonicalNumbers'),
   'FE2 overall canonical se')

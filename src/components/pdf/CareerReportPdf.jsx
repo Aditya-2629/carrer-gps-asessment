@@ -27,7 +27,7 @@ import pdfCtaBanner from '../../assets/images/pdf-cta-banner.jpg'
 import { buildHiringManagerBooleanQuery } from '../../lib/hiringManagerQuery'
 import { safeHref } from '../../lib/safeHref' // Round26: PDF Link src scheme guard (web Round12, PDF bacha tha)
 import { isPublicHttpsImageUrl } from '../../lib/publicHttpsImageUrl.js' // Round29 PDF image http/private-host guard
-import { getCareerHealthAxes, resolveFourPillars, resolveTopPriorities, resolveReportPhase, resolveReportUnlocked, repairJoinedWords, ensureOpenToWork } from '../../lib/reportMetrics'
+import { getCareerHealthAxes, resolveFourPillars, resolveTopPriorities, resolveReportPhase, resolveReportUnlocked, repairJoinedWords, ensureOpenToWork, resolveOverallDisplay, resolveReportFunnel, resolveBulletRewrites } from '../../lib/reportMetrics'
 
 // Disable automatic hyphenation across the entire document to avoid awkward "En-gineer" splits
 Font.registerHyphenationCallback((word) => [word])
@@ -530,34 +530,27 @@ export default function CareerReportPdf({ reportData = {} }) {
   const radarAxes = healthMetrics.axes
   const measuredAxes = healthMetrics.measuredAxes
   const radarScores = measuredAxes.map((a) => a.current)
-  const overallDisplay = overallScore != null ? `${overallScore}/100` : partialMax > 0 ? `${partialScore}/${partialMax} measured so far` : 'Not assessed yet'
-  const scoreLabel = overallScore == null ? 'Partial - some parts not assessed' : overallScore >= 75 ? 'Strong' : overallScore >= 50 ? 'Developing' : 'Emerging'
+  // ONE score: web header/hero wahi resolveOverallDisplay padhta hai.
+  const overall = resolveOverallDisplay(reportData)
+  const overallDisplay = overall ? (overall.isPartial ? `${overall.score}/${overall.max} measured so far` : `${overall.score}/100`) : 'Not assessed yet'
+  const scoreLabel = !overall || overall.isPartial ? 'Partial - some parts not assessed' : overall.score >= 75 ? 'Strong' : overall.score >= 50 ? 'Developing' : 'Emerging'
 
   const pResume = resume25
   const pLinkedin = linkedin25
   const pOutbound = outbound25
   const pInterview = interview25
 
-  // 2. 90-Day Funnel Metrics
-  const answers = reportData?.user_answers || reportData?.answers || {}
-  const funnelStages = reportData?.funnel_stages || {}
-  const f90 = answers.funnel90d || {}
-
-  const apps30d = Number(answers.apps30d || answers.applications_count || 0)
-  const totalApps90d = Number(
-    funnelStages.applications90d ??
-    f90.applications90d ??
-    answers.applications90d ??
-    (apps30d > 0 ? apps30d * 3 : Number(funnelStages.applications_count || 0))
-  )
-
-  const screens = Number(funnelStages.recruiterScreens ?? f90.recruiterScreens ?? answers.recruiterScreens ?? 0)
-  const assessments = Number(funnelStages.assessments ?? f90.assessments ?? answers.assessments ?? 0)
-  const aiInterviews = Number(funnelStages.aiInterviews ?? f90.aiInterviews ?? answers.aiInterviews ?? 0)
+  // 2. 90-Day Funnel Metrics — ONE source (web wahi resolver)
+  const funnel = resolveReportFunnel(reportData)
+  const totalApps90d = funnel.applications90d
+  const appsLabel = `${funnel.applicationsIsEstimate ? 'About ' : ''}${formatNum(totalApps90d)}`
+  const screens = funnel.recruiterScreens
+  const assessments = funnel.assessments
+  const aiInterviews = funnel.aiInterviews
   const screensAndAssessments = screens + assessments + aiInterviews
-  const techs = Number(funnelStages.technicalRounds ?? f90.technicalRounds ?? answers.technicalRounds ?? 0)
-  const finals = Number(funnelStages.finalRounds ?? f90.finalRounds ?? answers.finalRounds ?? 0)
-  const offers = Number(funnelStages.offers ?? f90.offers ?? answers.offers ?? 0)
+  const techs = funnel.technicalRounds
+  const finals = funnel.finalRounds
+  const offers = funnel.offers
 
   const screenRate = totalApps90d > 0 ? ((screens / totalApps90d) * 100).toFixed(1) : '0.0'
   const techPassRate = screens > 0 ? ((techs / screens) * 100).toFixed(1) : '0.0'
@@ -817,67 +810,33 @@ export default function CareerReportPdf({ reportData = {} }) {
       .filter(Boolean)
   )
 
-  // Bullet Rewrites: Un-capped dynamic aggregation across all sources (Zero Hardcoded Dummy Arrays)
-  const candidateBulletSources = [
-    ...(Array.isArray(resumeAgent.bulletUpgrades) ? resumeAgent.bulletUpgrades : []),
-    ...(Array.isArray(resumeAgent.bulletRewrites) ? resumeAgent.bulletRewrites : []),
-    ...(Array.isArray(resumeAgent.bulletSuggestions) ? resumeAgent.bulletSuggestions : []),
-    ...(Array.isArray(resumeDashboard.bulletAudit) ? resumeDashboard.bulletAudit : []),
-    ...(Array.isArray(reportData?.bulletRewrites) ? reportData.bulletRewrites : []),
-    ...(Array.isArray(reportData?.bullet_rewrites) ? reportData.bullet_rewrites : []),
-  ]
-
-  const hasNonCosmeticBullet = candidateBulletSources.some((b) => b && typeof b === 'object' && !b.isCosmeticOnly)
+  // Bullet Rewrites — ONE source: web wahi resolveBulletRewrites
+  // padhta hai, isiliye PDF/web rewrite list kabhi alag nahi hogi.
+  const sharedBullets = resolveBulletRewrites(reportData)
+  const hasNonCosmeticBullet = sharedBullets.some((b) => b && !b.isCosmeticOnly)
   const bulletMap = new Map()
-  for (const b of candidateBulletSources) {
-    if (!b || typeof b !== 'object') continue
+  for (const b of sharedBullets) {
+    if (!b || typeof b !== 'object' || b.locked) continue
     if (hasNonCosmeticBullet && b.isCosmeticOnly) continue
-    const rewritten = b.rewritten || b.rewrittenText || b.suggestedRewrite || b.correctedText || b.improved
+    const rewritten = b.rewritten || b.rewrittenText || b.proposedRewrite || b.suggestedRewrite || b.correctedText || b.improved
     if (!rewritten || typeof rewritten !== 'string' || !rewritten.trim()) continue
-
     const original = b.original || b.bullet || b.originalText || b.text || ''
-    // Invented-bullet gate: no original work = not shown, unless confirmed.
     if (!String(original).trim() && !(b.candidateConfirmed || b.adminConfirmed || b.evidenceStatus === 'CANDIDATE_CONFIRMED')) continue
-    if (original && rewritten) {
-      const cleanOrig = original.trim().replace(/^[•\-*▪–—·\s]+/, '').replace(/[.!?]+$/, '').toLowerCase()
-      const cleanRw = rewritten.trim().replace(/^[•\-*▪–—·\s]+/, '').replace(/[.!?]+$/, '').toLowerCase()
-      if (cleanOrig === cleanRw) continue
-      const origWords = cleanOrig.split(/\s+/)
-      const rwWords = cleanRw.split(/\s+/)
-      if (origWords.length === rwWords.length && origWords.length > 3) {
-        let sameCount = 0
-        for (let i = 1; i < origWords.length; i++) {
-          if (origWords[i] === rwWords[i]) sameCount++
-        }
-        if (sameCount / (origWords.length - 1) >= 0.85) continue
-      }
-    }
-    const bulletId = b.bulletId || b.id || (original ? original.slice(0, 45).toLowerCase().replace(/\s+/g, ' ') : null)
-    if (!bulletId) continue
-
-    if (!bulletMap.has(bulletId)) {
-      bulletMap.set(bulletId, {
-        bulletId,
-        original,
-        rewritten: repairJoinedWords(rewritten.trim()),
-        whyItWorks: repairJoinedWords(b.focusNote || b.whyItWorks || b.why || ''),
-        critique: b.critique || b.issue || b.reason || null,
-        metricOpportunities: Array.isArray(b.metricOpportunities) ? b.metricOpportunities : [],
-        metricNote: b.metricNote || null,
-        metricBasis: b.metricBasis || '', metricVerify: b.metricVerify || '', metricDefend: b.metricDefend || '',
-        addedMetrics: Array.isArray(b.addedMetrics) ? b.addedMetrics : [],
-        addedKeywords: Array.isArray(b.addedKeywords) ? b.addedKeywords : [],
-        isNewAdded: b.isNewAdded === true, // Round78
-        focusNote: b.focusNote || b.whyItWorks || b.why || null,
-        evidenceStatus: b.evidenceStatus || null,
-        confirmedMetric: b.confirmedMetric || null,
-      })
-    }
+    const cleanOrig = original.trim().replace(/^[\u2022\-*\u25aa\u2013\u2014\u00b7\s]+/, '').replace(/[.!?]+$/, '').toLowerCase()
+    const cleanRw = rewritten.trim().replace(/^[\u2022\-*\u25aa\u2013\u2014\u00b7\s]+/, '').replace(/[.!?]+$/, '').toLowerCase()
+    if (cleanOrig && cleanOrig === cleanRw) continue
+    const bulletId = b.bulletId || b.id || cleanOrig.slice(0, 45)
+    if (!bulletId || bulletMap.has(bulletId)) continue
+    bulletMap.set(bulletId, { ...b, bulletId, original, rewritten: repairJoinedWords(rewritten.trim()),
+      whyItWorks: repairJoinedWords(b.focusNote || b.whyItWorks || b.why || ''),
+      critique: b.critique || b.issue || b.reason || null,
+      addedMetrics: Array.isArray(b.addedMetrics) ? b.addedMetrics : [],
+      addedKeywords: Array.isArray(b.addedKeywords) ? b.addedKeywords : [] })
   }
 
   const effectiveLockedBulletsCount = Array.isArray(resumeDashboard?.bulletAudit)
     ? resumeDashboard.bulletAudit.filter((b) => b?.locked).length
-    : candidateBulletSources.filter((b) => b?.locked).length
+    : sharedBullets.filter((b) => b?.locked).length
 
   const bulletRewrites = Array.from(bulletMap.values())
 
@@ -1137,7 +1096,7 @@ export default function CareerReportPdf({ reportData = {} }) {
               funnelDiag?.stuckBullets,
               [
                 `${currentPhaseName} - this is the step where your numbers stop moving.`,
-                `${formatNum(totalApps90d)} applications in 90 days led to ${formatNum(screens)} recruiter screens, ${formatNum(techs)} technical rounds and ${formatNum(offers)} offers.`,
+                `${appsLabel} applications in 90 days led to ${formatNum(screens)} recruiter screens, ${formatNum(techs)} technical rounds and ${formatNum(offers)} offers.`,
                 safeStr(bottleneck.title),
               ]
             )
@@ -1345,7 +1304,7 @@ export default function CareerReportPdf({ reportData = {} }) {
         <View style={styles.card}>
           <View style={[styles.rowBetween, { marginBottom: 4 }]}>
             <Text style={{ fontSize: 8.5, fontFamily: 'Helvetica-Bold', color: '#0F172A' }}>
-              90-Day Pipeline: {formatNum(totalApps90d)} Applications Sent
+              90-Day Pipeline: {appsLabel} Applications Sent
             </Text>
             <Text style={{ fontSize: 7.8, color: '#64748B' }}>
               Screen Callback: <Text style={{ fontFamily: 'Helvetica-Bold', color: '#0F172A' }}>{screenRate}%</Text>
@@ -1434,7 +1393,7 @@ export default function CareerReportPdf({ reportData = {} }) {
           </View>
 
           <Text style={{ fontSize: 7.4, color: '#334155', lineHeight: 1.35, marginTop: 4 }}>
-            In plain words: {formatNum(screens)} of your {formatNum(totalApps90d)} applications became recruiter screens ({screenRate}%), and {formatNum(techs)} of those screens became technical rounds ({techPassRate}%). What matters is the step where your own numbers stop, which is {currentPhaseShort}.
+            In plain words: {formatNum(screens)} of your {appsLabel} applications became recruiter screens ({screenRate}%), and {formatNum(techs)} of those screens became technical rounds ({techPassRate}%). What matters is the step where your own numbers stop, which is {currentPhaseShort}.
           </Text>
         </View>
 
@@ -2011,7 +1970,7 @@ export default function CareerReportPdf({ reportData = {} }) {
                     <Text style={{ fontSize: 7.6, fontFamily: 'Helvetica-Bold', color: '#16A34A', marginBottom: 2 }}>
                       AFTER (SUGGESTED REWRITE):
                     </Text>
-                    <Text style={styles.monoBold}>{safeStr(b.rewritten || b.suggestedRewrite || b.correctedText || b.improved)}</Text>
+                    <Text style={styles.monoBold}>{safeStr(b.rewritten || b.rewrittenText || b.proposedRewrite || b.suggestedRewrite || b.correctedText || b.improved)}</Text>
                   </View>
                 </View>
               </View>

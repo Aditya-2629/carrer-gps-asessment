@@ -36,7 +36,7 @@ import { getFriendlyErrorMessage } from '../../lib/errorMessages'
 import { decodeHtmlEntities } from '../../../backend/agents/assessment/assessmentAgent'
 import { getCompanySponsorStatus } from '../../lib/sponsorIntelligence.js'
 import CrafturePoseMascot from '../common/CrafturePoseMascot.jsx'
-import { dedupeSkillChips } from '../../lib/reportMetrics.js'
+import { dedupeSkillChips, resolveBulletRewrites } from '../../lib/reportMetrics.js'
 
 /**
  * ResumeDeepDiagnosis — the Resume Specialist Agent's section inside the MAIN
@@ -197,50 +197,11 @@ export default function ResumeDeepDiagnosis({ resumeAgent: propResumeAgent, repo
       }
     : null
 
-  // Unified resolvedBullets: reads from dashboard, bulletRewrites, or raw canonical parsed bullets
+  // Unified resolvedBullets — ONE source (PDF wahi resolver):
+  // audit + saari writer lists merged, koi rewrite gayab nahi.
   const resolvedBullets = useMemo(() => {
-    // 1. dashboard.bulletAudit + full rewrite list MERGE (28 Dec live:
-    // audit mein rewrite null tha, writer text allBulletRewrites mein
-    // tha — unlocked section mein rewrites gayab ho gaye the).
-    if (Array.isArray(dashboard?.bulletAudit) && dashboard.bulletAudit.length > 0) {
-      const fullList = resumeAgent?.allBulletRewrites || resumeAgent?.fullBulletRewrites ||
-        reportData?.allBulletRewrites || reportData?.fullBulletRewrites || []
-      if (!Array.isArray(fullList) || fullList.length === 0) return dashboard.bulletAudit
-      const textOf = (b) => String(b?.proposedRewrite || b?.rewrittenText || b?.readyToUseRewrite || b?.rewritten || b?.rewrite || '').trim()
-      const origOf = (b) => String(b?.original || b?.originalText || b?.text || '').trim().toLowerCase().replace(/\s+/g, ' ')
-      const byId = new Map(fullList.filter((b) => b?.bulletId).map((b) => [String(b.bulletId), b]))
-      const byOrig = new Map(fullList.filter((b) => origOf(b)).map((b) => [origOf(b), b]))
-      return dashboard.bulletAudit.map((item) => {
-        if (!item || item.locked) return item
-        const match = byId.get(String(item.bulletId || '')) || byOrig.get(origOf(item))
-        const writerText = textOf(match)
-        if (!writerText) return item
-        return {
-          ...item,
-          rewrite: writerText, rewritten: writerText, improved: writerText,
-          rewrittenText: writerText, readyToUseRewrite: writerText, proposedRewrite: writerText,
-          addedMetrics: Array.isArray(match?.addedMetrics) && match.addedMetrics.length ? match.addedMetrics : item.addedMetrics,
-          addedKeywords: Array.isArray(match?.addedKeywords) && match.addedKeywords.length ? match.addedKeywords : item.addedKeywords,
-        }
-      })
-    }
-    // 2. Full pointer list pehle (retention 100%), phir bulletRewrites
-    const raBullets = resumeAgent?.allBulletRewrites || resumeAgent?.fullBulletRewrites || resumeAgent?.bulletRewrites || resumeAgent?.bullet_rewrites
-    if (Array.isArray(raBullets) && raBullets.length > 0) {
-      return raBullets
-    }
-    // 3. Check reportData?.bullet_rewrites / resume_rewrites / resume_agent?.bulletRewrites
-    const repBullets =
-      reportData?.allBulletRewrites ||
-      reportData?.fullBulletRewrites ||
-      reportData?.bullet_rewrites ||
-      reportData?.resume_rewrites ||
-      reportData?.bulletRewrites ||
-      reportData?.resume_agent?.bulletRewrites ||
-      reportData?.resume_agent?.bullet_rewrites
-    if (Array.isArray(repBullets) && repBullets.length > 0) {
-      return repBullets
-    }
+    const shared = resolveBulletRewrites(reportData)
+    if (shared.length > 0) return shared
     // 4. Parsed experience bullets fallback from canonical resume
     const expList =
       resumeAgent?.canonicalResume?.experiences ||
