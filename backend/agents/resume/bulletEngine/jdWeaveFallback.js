@@ -1157,27 +1157,37 @@ const TACKED_CLAUSE_PATTERNS = [
   /\bhighlighting\s+[^.;]{1,50}\s+(skill|expertise)\b/i,
 ]
 const DANGLING_TAIL_RE = /,\s*(using|leveraging|via|with)\s+([A-Z][^.;,]{1,80})(?:\.{1,3})?\s*$/
+function normalizeTailCompare(s = '') {
+  return String(s || '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/[.;,\s]+$/, '')
+    .trim()
+}
+function originalEndsWithTail(original = '', tailMatch = null) {
+  if (!original || !tailMatch) return false
+  const normOrig = normalizeTailCompare(original)
+  const normTail = normalizeTailCompare(tailMatch[0])
+  if (!normOrig || !normTail) return false
+  return normOrig.endsWith(normTail)
+}
 export function hasTackedWeaveClause(text = '', original = '') {
   const s = String(text || '')
   if (TACKED_CLAUSE_PATTERNS.some((re) => re.test(s))) return true
   const tailMatch = s.match(DANGLING_TAIL_RE)
-  if (tailMatch) {
-    const phrase = tailMatch[2].trim().toLowerCase()
-    const origLow = String(original || '').toLowerCase()
-    if (!origLow || !origLow.includes(phrase)) return true
-  }
+  if (tailMatch && !originalEndsWithTail(original, tailMatch)) return true
   return false
 }
 /**
- * Sprint 5D: deterministically strip structural semicolon-append (including
- * past-tense "added as a skill anchor") and dangling-tail weave clauses.
- * Loops up to 3 passes so stacked tails are completely removed.
+ * Sprint 5D/5G (Option A): deterministically strip structural semicolon-append
+ * (including past-tense "added as a skill anchor") and ANY newly appended
+ * dangling tail (strip unless originalText already ended with that exact tail,
+ * normalized case/whitespace/punctuation). Loops up to 3 passes.
  */
 export function stripTackedWeaveClause(text = '', original = '') {
   let out = String(text || '')
   let stripped = false
   const semiStripRe = /;\s*[A-Z][^.;]{1,60}\s+(?:add(?:s|ed|ing)?|refin(?:es?|ed|ing)|ensur(?:es?|ed|ing)|support(?:s|ed|ing)?|enhanc(?:es?|ed|ing)|driv(?:es?|en|ing)|provid(?:es?|ed|ing)|enabl(?:es?|ed|ing)|strengthen(?:s|ed|ing)?|deliver(?:s|ed|ing)?|integrat(?:es?|ed|ing))\b[^.]*/g
-  const origLow = String(original || '').toLowerCase()
   for (let pass = 0; pass < 3; pass++) {
     let changed = false
     if (semiStripRe.test(out)) {
@@ -1187,13 +1197,10 @@ export function stripTackedWeaveClause(text = '', original = '') {
       changed = true
     }
     const tailMatch = out.match(DANGLING_TAIL_RE)
-    if (tailMatch) {
-      const phrase = tailMatch[2].trim().toLowerCase()
-      if (!origLow || !origLow.includes(phrase)) {
-        out = out.slice(0, tailMatch.index)
-        stripped = true
-        changed = true
-      }
+    if (tailMatch && !originalEndsWithTail(original, tailMatch)) {
+      out = out.slice(0, tailMatch.index)
+      stripped = true
+      changed = true
     }
     if (!changed) break
   }

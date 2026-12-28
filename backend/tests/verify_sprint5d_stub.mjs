@@ -213,5 +213,57 @@ await test('(f) Sprint 5E strips all 6 dangling ", using X." tails (incl. ellips
   assert.ok(frr.includes('rewrittenSummary: finalSummaryShipped'), 'fullResumeRewrite must return shippedResume.summary')
 })
 
+// (g) Sprint 5G Option A: ending-match dangling-tail rule + 3-surface audit
+await test('(g) Sprint 5G strips newly appended tails reusing words inside original & preserves verbatim original endings', async () => {
+  const { buildShippedReport } = await import('../utils/canonicalShippedSchema.js')
+  const { hasTackedWeaveClause } = await import('../agents/resume/bulletEngine/jdWeaveFallback.js')
+
+  const rawBullets = [
+    {
+      bulletId: 'exp_001_b01', section: 'experience', company: 'Acme',
+      original: 'Build dashboards tracking KPI Reporting and HIPAA and PHI metrics.',
+      rewritten: 'Built dashboards for compliance, using KPI Reporting.',
+      addedKeywords: ['KPI Reporting'],
+    },
+    {
+      bulletId: 'exp_001_b02', section: 'experience', company: 'Acme',
+      original: 'Reviewed HIPAA and PHI governance checklists across teams.',
+      rewritten: 'Reviewed governance checklists across teams, using HIPAA and PHI.',
+      addedKeywords: ['HIPAA'],
+    },
+    {
+      bulletId: 'proj_001_b01', section: 'projects', projectName: 'API Platform',
+      original: 'Built APIs in Python, using FastAPI.',
+      rewritten: 'Built REST APIs in Python, using FastAPI.',
+      addedKeywords: [],
+    },
+  ]
+  const report = buildShippedReport({
+    reportUnlocked: true,
+    rewriteQualityGate: { bulletEngine: { weavePlan: { weaveGate: { target: 6 }, skillAssignments: [] } } },
+    resume_agent: { allBulletRewrites: rawBullets },
+  }, { bullets: rawBullets })
+
+  // Case 1 & 2: newly appended tail reusing inner words MUST be stripped
+  assert.equal(report.bullets[0].text, 'Built dashboards for compliance.')
+  assert.equal(report.bullets[1].text, 'Reviewed governance checklists across teams.')
+  // Case 3: original already ended with exact tail -> preserved verbatim
+  assert.equal(report.bullets[2].text, 'Built REST APIs in Python, using FastAPI.')
+
+  // Direct 3-surface audit across bullets[], experience[].bullets[], projects[].bullets[]
+  const surfaces = [
+    report.bullets,
+    report.experience.flatMap((e) => e.bullets),
+    report.projects.flatMap((p) => p.bullets),
+  ]
+  for (const list of surfaces) {
+    for (const b of list) {
+      assert.equal(hasTackedWeaveClause(b.text, b.originalText), false, `newly appended tail leaked: "${b.text}"`)
+    }
+  }
+  assert.equal(report.weaves.wovenTotal, 0)
+  console.log('  3-SURFACE AUDIT (5G): bullets[]=0 | experience[].bullets[]=0 | projects[].bullets[]=0 | preserved_original_ending=1')
+})
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed (STUB / LOCAL ONLY — 0 paid API calls)`)
 process.exit(failed > 0 ? 1 : 0)
