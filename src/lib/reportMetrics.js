@@ -358,9 +358,24 @@ export function resolveReportFunnel(reportData, formData = null) {
 const bulletOriginalOf = (b) => (typeof (b?.original || b?.originalText || b?.text || b?.bullet) === 'string'
   ? (b.original || b.originalText || b.text || b.bullet).trim() : '')
 const bulletRewriteOf = (b) => {
-  const v = b?.proposedRewrite || b?.rewrittenText || b?.readyToUseRewrite || b?.rewritten ||
-    b?.rewrite || b?.improved || b?.suggestedRewrite || b?.correctedText || b?.upgrade
-  return typeof v === 'string' ? v.trim() : ''
+  // Verify6 shipped-text truth (mirror of backend
+  // resolveShippedRewriteText): when aliases diverge, the alias
+  // carrying the declared woven keywords wins over a stale alias.
+  const aliases = [b?.proposedRewrite, b?.rewrittenText, b?.readyToUseRewrite,
+    b?.rewritten, b?.rewrite, b?.improved, b?.suggestedRewrite,
+    b?.correctedText, b?.rewrittenBullet, b?.tailoredBullet, b?.upgrade]
+    .filter((v) => typeof v === 'string' && v.trim()).map((v) => v.trim())
+  if (!aliases.length) return ''
+  const declared = [...(Array.isArray(b?.addedKeywords) ? b.addedKeywords : []),
+    ...(Array.isArray(b?.wovenMissingSkills) ? b.wovenMissingSkills : [])]
+    .filter((k) => typeof k === 'string' && k.trim())
+  if (!declared.length) return aliases[0]
+  let best = aliases[0]; let bestScore = -1
+  for (const t of aliases) {
+    const score = declared.filter((k) => t.toLowerCase().includes(k.toLowerCase())).length
+    if (score > bestScore) { best = t; bestScore = score }
+  }
+  return best
 }
 export function bulletRewriteSources(reportData) {
   const ra = reportData?.resume_agent || {}
@@ -390,10 +405,20 @@ export function resolveBulletRewrites(reportData) {
   }
   const seenOrig = new Set(); const seenId = new Set()
   const stamp = (item, match) => {
-    const text = bulletRewriteOf(match) || bulletRewriteOf(item)
+    const declared = [...(Array.isArray(match?.addedKeywords) ? match.addedKeywords : []),
+      ...(Array.isArray(item?.addedKeywords) ? item.addedKeywords : [])]
+    const candidates = [bulletRewriteOf(match), bulletRewriteOf(item)].filter(Boolean)
+    let text = candidates[0] || ''
+    if (declared.length && candidates.length > 1) {
+      let bestScore = -1
+      for (const t of candidates) {
+        const score = declared.filter((k) => t.toLowerCase().includes(String(k).toLowerCase())).length
+        if (score > bestScore) { text = t; bestScore = score }
+      }
+    }
     if (!text) return item
     return { ...item, rewrite: text, rewritten: text, rewrittenText: text, proposedRewrite: text,
-      readyToUseRewrite: text, improved: text,
+      readyToUseRewrite: text, improved: text, suggestedRewrite: text, correctedText: text,
       addedMetrics: (Array.isArray(match?.addedMetrics) && match.addedMetrics.length) ? match.addedMetrics : (item.addedMetrics || []),
       addedKeywords: (Array.isArray(match?.addedKeywords) && match.addedKeywords.length) ? match.addedKeywords : (item.addedKeywords || []) }
   }

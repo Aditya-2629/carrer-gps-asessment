@@ -669,8 +669,7 @@ export default function CareerReportPdf({ reportData = {} }) {
   const sevenDayTasksAll = (Array.isArray(actionPlan.sevenDayQuickPlan) && actionPlan.sevenDayQuickPlan.length > 0)
     ? actionPlan.sevenDayQuickPlan.slice(0, 7)
     : (Array.isArray(reportData?.sevenDayQuickPlan) ? reportData.sevenDayQuickPlan.slice(0, 7) : [])
-  const sevenDayTasks = isRedacted ? [{ locked: true, lockedReason: 'Locked - Book Free 1:1 Call to Unlock' }] : sevenDayTasksAll.slice(0, 3)
-  const sevenDayLaterCount = Math.max(0, sevenDayTasksAll.length - sevenDayTasks.length)
+  const sevenDayTasks = isRedacted ? [{ locked: true, lockedReason: 'Locked - Book Free 1:1 Call to Unlock' }] : sevenDayTasksAll
 
   const rawMilestonePathway = (Array.isArray(actionPlan.milestonePathway) && actionPlan.milestonePathway.length > 0)
     ? actionPlan.milestonePathway.slice(0, 3)
@@ -693,14 +692,16 @@ export default function CareerReportPdf({ reportData = {} }) {
   const bulletAuditList = (Array.isArray(resumeDashboard?.bulletAudit) && resumeDashboard.bulletAudit.length > 0)
     ? resumeDashboard.bulletAudit
     : (Array.isArray(reportData?.bullet_rewrites) ? reportData.bullet_rewrites : [])
-  const totalExpCount = resumeDashboard?.quantification?.totalBullets ||
+  const totalExpCount = reportData?.canonicalNumbers?.bullets?.total ||
+                        resumeDashboard?.quantification?.totalBullets ||
                         resumeDashboard?.bulletStats?.totalBullets ||
                         resumeAgent?.quantification?.totalBullets ||
                         bulletAuditList.length ||
                         (Array.isArray(canonicalResume?.experiences)
                           ? canonicalResume.experiences.reduce((sum, e) => sum + (e.bullets?.length || 0), 0)
                           : 0)
-  const quantCount = resumeDashboard?.quantification?.quantifiedBullets ??
+  const quantCount = reportData?.canonicalNumbers?.bullets?.quantified ??
+                     resumeDashboard?.quantification?.quantifiedBullets ??
                      resumeDashboard?.bulletStats?.quantifiedBullets ??
                      resumeAgent?.quantification?.quantifiedBullets ??
                      bulletAuditList.filter((b) => b.hasQuantifier || b.status === 'pass' || isTrueQuantifiedPdf(b.text || b.originalText || b.original || '')).length
@@ -726,7 +727,7 @@ export default function CareerReportPdf({ reportData = {} }) {
 
   // Professional Summary Rewrite (YOE Single Source of Truth: canonicalResume.totalExperienceYears first)
   const summaryOpt = resumeAgent?.summaryOptimization || reportData?.summary_optimization || {}
-  const rawRewrittenSummary = summaryOpt.rewrittenSummary || summaryOpt.executiveSummaryRewrite || reportData?.summary_rewrite || ''
+  const rawRewrittenSummary = summaryOpt.shippedSummary || summaryOpt.rewrittenSummary || summaryOpt.executiveSummaryRewrite || reportData?.summary_rewrite || ''
   const normSummary = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim()
   const rawCanonSummary = typeof canonicalResume?.summary === 'string'
     ? canonicalResume.summary
@@ -1452,8 +1453,8 @@ export default function CareerReportPdf({ reportData = {} }) {
         ) : null}
         {sevenDayTasks.length > 0 ? (<>
         <View style={styles.sectionTitleRow} minPresenceAhead={60} wrap={false}>
-          <Text style={styles.sectionTitle}>Your First 3 Days</Text>
-          <Text style={styles.sectionTag}>ONE STEP AT A TIME</Text>
+          <Text style={styles.sectionTitle}>Your 7-Day Plan</Text>
+          <Text style={styles.sectionTag}>DAYS 1 TO 7</Text>
         </View>
 
         {/* 7-Day Quick-Win Plan */}
@@ -1510,14 +1511,11 @@ export default function CareerReportPdf({ reportData = {} }) {
           )}
         </View>
 
-        {sevenDayLaterCount > 0 ? (
-          <Text style={{ fontSize: 7.4, color: '#64748B', marginBottom: 6 }}>The remaining {sevenDayLaterCount} day-steps come after these three - one step at a time, not all at once.</Text>
-        ) : null}
         </>) : null}
         {milestonePathway.length > 0 ? (<>
         <View style={styles.sectionTitleRow} minPresenceAhead={60} wrap={false}>
           <Text style={styles.sectionTitle}>After That: 30 / 60 / 90 Days</Text>
-          <Text style={styles.sectionTag}>LATER, NOT NOW</Text>
+          <Text style={styles.sectionTag}>30, 60 AND 90-DAY GOALS</Text>
         </View>
 
         {/* 30/60/90 Connected Horizontal SVG Timeline */}

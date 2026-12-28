@@ -47,7 +47,9 @@ const scrollTo = (id) => {
 }
 
 export default function AgentScoreboard({ reportData }) {
-  const careerScore = typeof reportData?.career_health_score === 'number' ? reportData.career_health_score : null
+  const careerScore = typeof reportData?.canonicalNumbers?.overallScore === 'number'
+    ? reportData.canonicalNumbers.overallScore
+    : typeof reportData?.career_health_score === 'number' ? reportData.career_health_score : null
   const resumeDash = reportData?.resume_agent?.dashboard
   const linkedin = reportData?.linkedin_agent
 

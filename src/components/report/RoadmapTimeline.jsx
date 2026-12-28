@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { Check, Trophy } from '@phosphor-icons/react'
 import { classifyRoleArchetype } from '../../../backend/agents/core/roleArchetypeClassifier.js'
 import CrafturePoseMascot from '../common/CrafturePoseMascot'
@@ -342,9 +341,6 @@ function getFallbackSevenDayPlan(targetRole, topSkills, effectivePhaseId, funnel
 }
 
 export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigateSection: _onNavigateSection, reportData, isTeaserLocked = false }) {
-  const [activeView, setActiveView] = useState('7day')
-  const [showRestOfWeek, setShowRestOfWeek] = useState(false)
-  const [showLaterGoals, setShowLaterGoals] = useState(false)
   const effectivePhaseId = Number(
     reportData?.phase?.id ??
     reportData?.bottleneckStageId ??
@@ -550,14 +546,10 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigat
       ? roadmapData
       : defaultPhases
 
-  // Dedupe repeated day titles. Days 1-3 hamesha report data se
-  // deterministic dikhte hain (pehle showWeek state tha: "Show my
-  // 7-day plan" click ke baad back/forward par remount se block
-  // gayab ho jata tha). Days 4-7 ek button ke peeche, woh bhi
-  // har mount par ek jaisa default.
+  // Full plan hamesha ek saath: Days 1-7 aur 30/60/90, koi
+  // show-more button nahi (28 Dec directive).
   const cappedWeek = dedupeActions(sevenDayPlan.slice(0, 7), [], (d) => d?.title)
-  const visibleDays = showRestOfWeek ? cappedWeek : cappedWeek.slice(0, 3)
-  const hiddenDayCount = cappedWeek.length - visibleDays.length
+  const visibleDays = cappedWeek
 
   const aiMilestones = rawAiMilestones.slice(0, 3).map((p, idx) => {
     const fallbackPhase = defaultPhases[idx] || {}
@@ -584,16 +576,16 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigat
       data-mascot-emotion="thinking"
       className="space-y-6"
     >
-      {/* Section Header with Segmented View Switcher */}
+      {/* Section Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-[var(--border-default)] pb-4">
         <div className="flex items-center gap-3.5">
           <CrafturePoseMascot
-            pose={activeView === '7day' ? 'clipboard' : 'roadmap'}
+            pose='clipboard'
             size={74}
             animation="float"
             showShadow={false}
             className="shrink-0 hidden sm:inline-flex"
-            alt={activeView === '7day' ? 'Action Plan Mascot' : 'Roadmap Mascot'}
+            alt='Action Plan Mascot'
           />
           <div>
             <span className="text-xs font-mono font-medium text-[#15803D] dark:text-emerald-400 block">
@@ -611,35 +603,10 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigat
           </div>
         </div>
 
-        {/* Clean Segmented Switcher (Screen View) */}
-        <div className="inline-flex items-center gap-1 bg-[var(--surface-sunken)] p-1 rounded-xl border border-[var(--border-default)] shrink-0 print:hidden self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={() => setActiveView('7day')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-              activeView === '7day'
-                ? 'bg-[var(--surface-card)] text-[#15803D] dark:text-emerald-400 shadow-xs border border-emerald-200/60 dark:border-emerald-800/60'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            7-Day Quick Plan
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveView('pathway')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-              activeView === 'pathway'
-                ? 'bg-[var(--surface-card)] text-emerald-700 dark:text-emerald-400 shadow-xs border border-emerald-200/60 dark:border-emerald-800/60'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            30 / 60 / 90 Pathway
-          </button>
-        </div>
       </div>
 
       {/* ── 1. 7-Day Rapid Triage Plan (Compact 2-Column Checklist Grid) ── */}
-      <div className={`space-y-4 ${activeView === '7day' ? 'block' : 'hidden print:block'}`}>
+      <div className="space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-[#15803D] dark:bg-emerald-400" />
@@ -648,14 +615,8 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigat
             </span>
           </div>
           <span className="text-[11px] font-mono font-medium px-2.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50 text-emerald-800 dark:text-emerald-300">
-            Days 1 to 3 are open
+            Days 1 to 7
           </span>
-          {hiddenDayCount > 0 && !showRestOfWeek && (
-            <button type="button" onClick={() => setShowRestOfWeek(true)} className="min-h-[44px] px-3 rounded-lg border border-[var(--border-default)] text-xs font-semibold cursor-pointer">Show Days 4 to 7 ({hiddenDayCount} more)</button>
-          )}
-          {showRestOfWeek && cappedWeek.length > 3 && (
-            <button type="button" onClick={() => setShowRestOfWeek(false)} className="min-h-[44px] px-3 rounded-lg border border-[var(--border-default)] text-xs font-semibold cursor-pointer">Hide Days 4 to 7</button>
-          )}
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -763,7 +724,7 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigat
       </div>
 
       {/* ── 2. 30 / 60 / 90 Day Milestone Pathway (Compact 3-Column Grid) ── */}
-      <div className={`space-y-4 ${activeView === 'pathway' ? 'block' : 'hidden print:block print:mt-6'}`}>
+      <div className="space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-600 dark:bg-emerald-400" />
@@ -772,15 +733,12 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId, onNavigat
             </span>
           </div>
           <span className="text-[11px] font-mono font-medium px-2.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50 text-emerald-700 dark:text-emerald-300">
-            30-day goal is open
+            30, 60 and 90-day goals
           </span>
-          {!showLaterGoals && aiMilestones.length > 1 && (
-            <button type="button" onClick={() => setShowLaterGoals(true)} className="min-h-[44px] px-3 rounded-lg border border-[var(--border-default)] text-xs font-semibold cursor-pointer">Show 60-day and 90-day goals</button>
-          )}
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          {(showLaterGoals ? aiMilestones : aiMilestones.slice(0, 1)).map((p, idx) => (
+          {aiMilestones.map((p, idx) => (
             <div
               key={p.period || idx}
               className={`p-4 sm:p-5 rounded-xl border flex flex-col justify-between space-y-4 transition-colors ${

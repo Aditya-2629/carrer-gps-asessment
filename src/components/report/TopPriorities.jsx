@@ -145,7 +145,11 @@ export default function TopPriorities({ missionBoardData, resumeAgent, reportDat
     }
   })
 
-  const healthScore = reportData?.career_health_score || 50
+  const healthScore = (typeof reportData?.canonicalNumbers?.overallScore === 'number'
+    ? reportData.canonicalNumbers.overallScore
+    : typeof reportData?.career_health_score === 'number'
+      ? reportData.career_health_score
+      : reportData?.career_health_score?.overall) || 50
   const xpCurrent = Number(missionBoardData?.xp_current) || Math.round(healthScore * 10)
   const rawXpLevel = missionBoardData?.xp_level
   const xpLevel = typeof rawXpLevel === 'string' ? rawXpLevel : (healthScore >= 75 ? 'Level 5: Offer Master' : healthScore >= 60 ? 'Level 4: Market Strategist' : 'Level 3: Active Optimizer')

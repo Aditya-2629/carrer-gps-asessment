@@ -539,13 +539,13 @@ export const api = {
 export function normalizeReportData(data) {
   if (!data) return null
 
-  const scoresResume = data.resume_agent?.dashboard?.score ?? data.scores?.resume?.score ?? data.score_breakdown?.resume?.score ?? data.resume_json?.ats_score ?? 50
+  const scoresResume = data.resume_agent?.dashboard?.score ?? data.scores?.resume?.score ?? data.score_breakdown?.resume?.score ?? data.resume_json?.ats_score ?? null
   const scoresResumeDiag = data.scores?.resume?.diagnosis ?? data.score_breakdown?.resume?.diagnosis ?? data.resume_agent?.overallReview?.summary ?? data.resume_agent?.issues?.[0]?.diagnosis ?? 'Lacks customized keyword matching.'
-  const scoresLinkedin = data.linkedin_agent?.score ?? data.scores?.linkedin?.score ?? data.score_breakdown?.linkedin?.score ?? 50
+  const scoresLinkedin = data.linkedin_agent?.score ?? data.scores?.linkedin?.score ?? data.score_breakdown?.linkedin?.score ?? null
   const scoresLinkedinDiag = data.scores?.linkedin?.diagnosis ?? data.score_breakdown?.linkedin?.diagnosis ?? data.linkedin_agent?.issues?.[0]?.diagnosis ?? 'Profile activity is low.'
-  const scoresOutreach = data.scores?.outreach?.score ?? data.score_breakdown?.outreach?.score ?? data.score_breakdown?.outreach ?? 50
+  const scoresOutreach = data.scores?.outreach?.score ?? data.score_breakdown?.outreach?.score ?? data.score_breakdown?.outreach ?? null
   const scoresOutreachDiag = data.scores?.outreach?.diagnosis ?? data.score_breakdown?.outreach?.diagnosis ?? 'Needs multi-channel networking.'
-  const scoresInterview = data.scores?.interview?.score ?? data.score_breakdown?.interviews?.score ?? data.score_breakdown?.interview?.score ?? 50
+  const scoresInterview = data.scores?.interview?.score ?? data.score_breakdown?.interviews?.score ?? data.score_breakdown?.interview?.score ?? null
   const scoresInterviewDiag = data.scores?.interview?.diagnosis ?? data.score_breakdown?.interviews?.diagnosis ?? data.score_breakdown?.interview?.diagnosis ?? 'Needs more structured practice.'
 
   const critical_issues = (data.critical_issues || []).map((issue, idx) => ({
@@ -604,9 +604,12 @@ export function normalizeReportData(data) {
 
   return {
     ...data,
-    career_health_score: (typeof data.career_health_score === 'object' && data.career_health_score !== null
-      ? data.career_health_score.overall
-      : data.career_health_score) ?? 60,
+    // Lane C: canonical stamp pehle — admin/candidate ek hi number.
+    career_health_score: (typeof data.canonicalNumbers?.overallScore === 'number'
+      ? data.canonicalNumbers.overallScore
+      : typeof data.career_health_score === 'object' && data.career_health_score !== null
+        ? data.career_health_score.overall
+        : data.career_health_score) ?? null,
     score_label: data.score_label ?? 'Survival Mode',
     scores: {
       resume: { score: scoresResume, diagnosis: scoresResumeDiag },

@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion'
 import { Star } from '@phosphor-icons/react'
 import { CountUp } from '../motion'
-import { resolveOverallDisplay, resolveFourPillars } from '../../lib/reportMetrics.js'
+import { resolveOverallDisplay, resolveFourPillars, resolveReportFunnel } from '../../lib/reportMetrics.js'
 
 export default function CareerHealthBreakdown({
   healthScore,
@@ -61,17 +61,11 @@ export default function CareerHealthBreakdown({
   const crossConsistencyScore = linkedinAgent?.crossAnalysis?.consistencyScore ??
     Math.max(35, 100 - discrepanciesCount * 15)
 
-  const userAnswers = reportData?.user_answers || {}
-  const f90 = userAnswers?.funnel90d || {}
-  const apps = Number(
-    reportData?.funnel_diagnosis?.totalApps90d ||
-    reportData?.funnel_stages?.applications90d ||
-    f90.applications90d ||
-    userAnswers.applications90d ||
-    (userAnswers.apps30d ? Number(userAnswers.apps30d) * 3 : 0)
-  )
-  const screens = Number(f90.recruiterScreens || f90.screens || userAnswers.interviews || 0)
-  const techs = Number(f90.technicalRounds || f90.assessments || 0)
+  // One funnel source with web funnel section + PDF (canonical stamp).
+  const funnel = resolveReportFunnel(reportData)
+  const apps = funnel.applications90d
+  const screens = funnel.recruiterScreens
+  const techs = funnel.technicalRounds
 
   const targetedAppRatio = outreachScore == null ? null : Math.min(
     100,

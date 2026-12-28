@@ -187,13 +187,15 @@ export default function ResumeDeepDiagnosis({ resumeAgent: propResumeAgent, repo
     reportData?.summaryOptimization ||
     reportData?.dashboard?.summaryOptimization ||
     (canonicalSummary
-      ? { status: 'needs_rewrite', currentSummary: canonicalSummary, originalSummary: canonicalSummary, rewrittenSummary: canonicalSummary, summarySource: 'original_fallback' }
+      ? { status: 'needs_rewrite', originalSummaryStatus: 'needs_rewrite', currentSummary: canonicalSummary, originalSummary: canonicalSummary, rewrittenSummary: canonicalSummary, shippedSummary: canonicalSummary, shippedSummarySource: 'original_fallback', summarySource: 'original_fallback' }
       : null)
   const summaryOptimization = rawSummaryOpt && typeof rawSummaryOpt === 'object'
     ? {
         ...rawSummaryOpt,
         currentSummary: rawSummaryOpt.currentSummary || rawSummaryOpt.originalSummary || canonicalSummary || '',
-        rewrittenSummary: cleanRewriteText(rawSummaryOpt.rewrittenSummary || canonicalSummary),
+        // shippedSummary is the single source of what ships; rewrittenSummary is the legacy mirror.
+        shippedSummary: cleanRewriteText(rawSummaryOpt.shippedSummary || rawSummaryOpt.rewrittenSummary || canonicalSummary),
+        rewrittenSummary: cleanRewriteText(rawSummaryOpt.shippedSummary || rawSummaryOpt.rewrittenSummary || canonicalSummary),
       }
     : null
 
@@ -1070,6 +1072,16 @@ export default function ResumeDeepDiagnosis({ resumeAgent: propResumeAgent, repo
               {summaryOptimization.status === 'needs_rewrite' && (
                 <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25">
                   Needs Upgrade
+                </span>
+              )}
+              {summaryOptimization.status === 'rewritten' && (
+                <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
+                  Rewrite Ready
+                </span>
+              )}
+              {summaryOptimization.status === 'rebuilt' && (
+                <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
+                  Rewrite Ready
                 </span>
               )}
               {summaryOptimization.status === 'strong' && (
