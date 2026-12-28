@@ -538,14 +538,25 @@ export async function listLeads(req, res) {
     }
     const stageStr = typeof stage === 'string' ? stage.slice(0, 60) : ''
     if (stageStr && stageStr !== 'ALL') {
+      // Round81: canonical pipelineStage bhi dekho — re-submit par
+      // answers overwrite se leadPipeline ud jaata tha aur stage
+      // filter updated lead ko dhoondh hi nahi paata tha.
       if (stageStr === 'new') {
         andClauses.push({ $or: [
+          { pipelineStage: 'new' },
+          { pipelineStage: { $exists: false } },
           { 'answers.leadPipeline.stage': 'new' },
-          { 'answers.leadPipeline.stage': { $exists: false } },
-          { 'answers.leadPipeline': { $exists: false } },
+        ] })
+      } else if (stageStr === 'scheduled' || stageStr === 'call_booked') {
+        andClauses.push({ $or: [
+          { pipelineStage: { $in: ['scheduled', 'call_booked'] } },
+          { 'answers.leadPipeline.stage': { $in: ['scheduled', 'call_booked'] } },
         ] })
       } else {
-        andClauses.push({ 'answers.leadPipeline.stage': stageStr })
+        andClauses.push({ $or: [
+          { pipelineStage: stageStr },
+          { 'answers.leadPipeline.stage': stageStr },
+        ] })
       }
     }
     const query = andClauses.length ? { $and: andClauses } : {}
@@ -689,12 +700,19 @@ export async function getLeadStats(_req, res) {
     let recruiterReadyLeads = 0
     let totalIntent = 0
 
+    // Round81: follow_up/unlocked/call_booked/lost yahan the hi nahi —
+    // woh leads 'new' mein gin jaate the, stage badalne par bhi
+    // Overview pipeline numbers nahi hilte the.
     const stages = {
       new: 0,
       contacted: 0,
       scheduled: 0,
+      call_booked: 0,
+      follow_up: 0,
+      unlocked: 0,
       converted: 0,
       placed: 0,
+      lost: 0,
     }
 
     const phaseCounts = { 1: 0, 2: 0, 3: 0, 4: 0 }
@@ -1205,6 +1223,39 @@ export async function getCandidateDossier(req, res) {
         linkedinData: undefined,
         linkedinActivityData: undefined,
       },
+      // Round81 flat aliases: purana admin flat qa[key] padhta tha aur
+      // nested shape par visa/funnel khali dikhta tha. Nested groups
+      // waise ke waise, flat keys saath mein (koi data invent nahi).
+      fullName: ans.name || leadInfo.candidateName || null,
+      email: user.email || null,
+      phone: ans.phone || leadInfo.phone || null,
+      targetRole: ans.targetRole || null,
+      experience: ans.experience || null,
+      location: ans.location || null,
+      linkedinUrl: user.linkedinUrl || ans.linkedin || null,
+      visaStatus: ans.visa || ans.visaStatus || null,
+      visa: ans.visa || ans.visaStatus || null,
+      sponsor: ans.sponsor || null,
+      jobType: ans.jobType || null,
+      jdMatchPct: ans.targetedMatchPct ?? null,
+      targetedMatchPct: ans.targetedMatchPct ?? null,
+      searchMethods: ans.searchMethods || [],
+      externalHelp: ans.externalHelp ?? null,
+      weeklyOutreach: ans.outreach ?? null,
+      monthlyReferrals: ans.referralsMonth ?? null,
+      applications90d: f90.applications90d ?? ans.applications90d ?? ans.apps30d ?? null,
+      recruiterScreens: f90.recruiterScreens ?? f90.screens ?? ans.recruiterScreens ?? null,
+      assessments: f90.assessments ?? ans.assessments ?? null,
+      aiInterviews: f90.aiInterviews ?? ans.aiInterviews ?? null,
+      technicalRounds: f90.technicalRounds ?? f90.technicals ?? ans.technicalRounds ?? null,
+      finalRounds: f90.finalRounds ?? f90.finals ?? ans.finalRounds ?? null,
+      offers: f90.offers ?? ans.offers ?? null,
+      offerStatus: f90.joiningStatus ?? ans.offerStatus ?? null,
+      biggestChallenge: ans.biggestChallenge ?? null,
+      alreadyTried: ans.alreadyTried || [],
+      mainFrustration: ans.frustration ?? null,
+      frustration: ans.frustration ?? null,
+      dropOffStage: ans.DropOffStage ?? ans.dropOffStage ?? null,
     }
 
     const dossierAttempts = (await attemptsByUserId([user])).get(String(user._id)) ||

@@ -22,10 +22,11 @@ import {
 } from './linkedinSynthesis.prompt.js'
 import { getDynamicFewShotExamples } from '../../services/promptExampleService.js'
 import { getHiringManagerSearches } from '../../utils/situationalPlaybookEngine.js'
-import { repairJoinedWords } from '../../utils/candidateText.js'
+import { repairJoinedWords, repairHeadlineText } from '../../utils/candidateText.js'
 import { provenSkills, verifiedYoe, buildKeywordMap, recruiterFilterChecklist, pasteGuide, alreadyGoodGate, validateGeneratedCopy, jdTitles, jdTitlesWithSource, otwVisibilityTrick, LINKEDIN_LLM_ROUTING, ABOUT_HARD_CAP } from './linkedinGuards.js'
 import { buildSectionsChecklist, checkDateConsistency, featuredMediaSummary, pruneDuplicateAdvice } from './linkedinSections.js'
 import { applyLinkedInCritic } from './linkedinCritic27Dec.js'
+import { dedupeSkillList, dedupeCategorizedSkills } from '../../services/skillCasing.js'
 
 /**
  * Dynamically derives 5 YOE-aware Open-to-Work titles based on the candidate's actual target role and experience.
@@ -47,49 +48,9 @@ export function deriveOpenToWorkTitles(targetRole, resumeContext = {}) {
  * Open for Work) with the exact phrase.
  */
 export function ensureOpenToWork(headline, maxChars = 220) {
-  const OTW = 'Open to Work'
-  // Round77: comment ne whitespace .replace chain nigal liya tha — chain wapas, asal headline salamat.
-  let text = repairJoinedWords(typeof headline === 'string' ? headline : '').replace(/\s+/g, ' ').trim()
-    // Round46: "Not Open to Work" locked phrase jaisa pass ho jaata tha.
-    .replace(/\b(?:not|never|no longer)\s+#?open[\s-]*to[\s-]*work\b/gi, '')
-    .replace(/\b(?:not|never|no longer)\s+open for work\b/gi, '')
-    .replace(/#?\bopen[\s-]*to[\s-]*work\b/gi, OTW)
-    .replace(/\bopen for work\b/gi, OTW)
-    .replace(/[\s|•·\-–—]+$/, '').trim()
-  if (!text) return OTW
-  const hasOtw = /\bOpen to Work\b/.test(text)
-  if (hasOtw && text.length <= maxChars) return text
-  const segments = text.split(/\s*[|•·]\s*/).map((s) => s.trim()).filter(Boolean)
-  if (!hasOtw) segments.push(OTW)
-  while (segments.join(' | ').length > maxChars && segments.length > 2) {
-    const otwIdx = segments.findIndex((s) => /\bOpen to Work\b/.test(s))
-    // First trim the longest middle segment at a comma/word boundary
-    // (so skills survive); remove a whole segment only when trimming will not do.
-    const excess = segments.join(' | ').length - maxChars
-    let trimIdx = -1
-    segments.forEach((s, i) => {
-      if (i > 0 && i !== otwIdx && (trimIdx < 0 || s.length > segments[trimIdx].length)) trimIdx = i
-    })
-    if (trimIdx > 0 && segments[trimIdx].length > excess + 8) {
-      const room = segments[trimIdx].length - excess
-      const trimmed = segments[trimIdx].slice(0, room)
-        .replace(/,\s*[^,]*$/, '').replace(/\s+\S*$/, '').replace(/[,\s]+$/, '').trim()
-      if (trimmed) { segments[trimIdx] = trimmed; continue }
-    }
-    let dropIdx = segments.length - 1
-    if (dropIdx === otwIdx) dropIdx -= 1
-    if (dropIdx <= 0) break
-    segments.splice(dropIdx, 1)
-  }
-  let out = segments.join(' | ')
-  if (out.length > maxChars) {
-    const suffix = ` | ${OTW}`
-    const head = segments.filter((s) => !/\bOpen to Work\b/.test(s)).join(' | ') || segments[0]
-    const room = Math.max(0, maxChars - suffix.length)
-    const cut = head.slice(0, room).replace(/\s+\S*$/, '').trim() || head.slice(0, room).trim()
-    out = cut ? `${cut}${suffix}` : OTW
-  }
-  return out.slice(0, maxChars)
+  // 28 Dec: tooti headline guard — complete segments, dangling tail
+  // hatao, cap par word-boundary cut, "Open to Work" exact hamesha.
+  return repairHeadlineText(headline, maxChars)
 }
 
 /** ensureOpenToWork on every item of the headline list (string or object shape). */
@@ -125,10 +86,10 @@ function padHeadlines(validatedHeadlines, candidates, profile, resumeContext) {
  */
 export function buildCategorizedSkillsBank(effectiveSkills = [], targetRole = '', canonical = {}) {
   // Proven-only, max 25. Domain packs removed — an invented skill will not go on the profile.
-  const proven = provenSkills({ skills: effectiveSkills }, { canonicalResume: canonical }).slice(0, 25)
+  const proven = dedupeSkillList(provenSkills({ skills: effectiveSkills }, { canonicalResume: canonical })).slice(0, 25)
   const toolsAndPlatforms = proven.filter((s) => isConcreteTechSkill(s))
   const coreFunctional = proven.filter((s) => !isConcreteTechSkill(s))
-  return { coreFunctional, toolsAndPlatforms, industrySpecific: [], transferable: [],
+  return { ...dedupeCategorizedSkills({ coreFunctional, toolsAndPlatforms, industrySpecific: [], transferable: [] }),
     totalCount: proven.length, provenOnly: true, note: 'Only proven skills (20-25 target). Learn JD missing keywords first, or do not list them.' }
 }
 
@@ -897,13 +858,9 @@ export async function runLinkedInSynthesis(
     const rawHeadlines = task1Result?.headlines || task2Result?.headlines
     if (Array.isArray(rawHeadlines) && rawHeadlines.length > 0) {
       headlines = rawHeadlines.slice(0, 2).map((h, i) => {
-        let text = String(h.headline || h.text || fallback.headlines[i]?.headline || '').trim()
-        if (text.length > 220) {
-          text = text.slice(0, 220).replace(/\s*\|?\s*[^|]*$/, '').trim()
-          if (!text) {
-            text = String(h.headline || h.text || fallback.headlines[i]?.headline || '').slice(0, 220).trim()
-          }
-        }
+        // 28 Dec: hard slice headline tod deta tha — ensureOpenToWork
+        // (repairHeadlineText) hi cap + completeness sambhalega.
+        const text = String(h.headline || h.text || fallback.headlines[i]?.headline || '').trim()
         return {
           formula: h.formula || fallback.headlines[i]?.formula || `Option ${i + 1}`,
           headline: ensureOpenToWork(text),

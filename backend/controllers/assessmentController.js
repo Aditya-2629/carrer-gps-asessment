@@ -36,6 +36,7 @@ import { costTracker } from '../utils/costTracker.js'
 import { analyzeTimeline } from '../agents/resume/signals/timelineAnalyzer.js'
 import { isR2Configured, uploadToR2, deleteFromR2 } from '../services/r2StorageService.js'
 import { redactReportAsync } from '../utils/redactReportAsync.js'
+import { syncRewritesForCandidateRead } from '../utils/unlockedQualityFixes.js' // Round81 purane report rewrites candidate read par sync
 import { regenerationUnlockReset } from '../utils/unlockGrant.js'
 import { validateAnswersInput, validateResumeFile } from '../services/wireupGuards.js'
 import { recordError } from '../services/errorTracking.js'
@@ -310,6 +311,12 @@ export const saveAnswers = async (req, res) => {
           sanitizedAnswers[k] = v
         }
       }
+    // Round81: re-submit par answers overwrite CRM pipeline stage
+    // (answers.leadPipeline) uda deta tha — admin stage wapas 'new'
+    // lagta tha. Pipeline/callBooked admin-owned hai, candidate
+    // answers se kabhi overwrite nahi.
+    if (user.answers?.leadPipeline) sanitizedAnswers.leadPipeline = user.answers.leadPipeline
+    if (user.answers?.callBooked !== undefined) sanitizedAnswers.callBooked = user.answers.callBooked
     user.answers = sanitizedAnswers
     if (semanticProfile) {
       user.semanticProfile = semanticProfile
@@ -1158,7 +1165,11 @@ export const getReport = async (req, res) => {
     const settings = await getGlobalSettings().catch(() => ({ teaserModeEnabled: true })) // fail-closed: settings fail = teaser ON
     const teaserModeEnabled = Boolean(settings.teaserModeEnabled)
     const reportUnlocked = Boolean(user.reportUnlocked)
-    const safeReport = await redactReportAsync(user.aiReport, { teaserModeEnabled, reportUnlocked })
+    // Round81: unlocked purane report ke rewrites audit mein sync karo
+    // (admin mein the, candidate mein gayab). Locked par kabhi nahi.
+    const readableReport = (!teaserModeEnabled || reportUnlocked)
+      ? syncRewritesForCandidateRead(user.aiReport) : user.aiReport
+    const safeReport = await redactReportAsync(readableReport, { teaserModeEnabled, reportUnlocked })
     return res.status(200).json({
       ...safeReport,
       teaserModeEnabled,
@@ -1284,7 +1295,9 @@ export const getPublicReportById = async (req, res) => {
       ctaButtonLabel: settings.ctaButtonLabel || 'Book Free 1:1 Strategy Call',
     }
 
-    const safeAssessment = await redactReportAsync(assessment, {
+    const readableAssessment = (!teaserSettings.teaserModeEnabled || reportUnlocked)
+      ? syncRewritesForCandidateRead(assessment) : assessment // Round81
+    const safeAssessment = await redactReportAsync(readableAssessment, {
       teaserModeEnabled: teaserSettings.teaserModeEnabled,
       reportUnlocked,
     })

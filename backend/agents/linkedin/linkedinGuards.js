@@ -7,6 +7,7 @@
  * LLM fields validate, non-lexicon capitalized tool names also
  * catch, word-boundary matching (Java != JavaScript, Go != going), YOE/metric of all forms.
  */
+import { repairHeadlineText } from '../../utils/candidateText.js'
 import { cleanJdTitle, isGenericJdTitle, mergeJdTitleCounts, allowedSeniorityForYoe, jdTitleKey, isValidJdSample } from '../../utils/jdTitles.js'
 import { foldScript41 } from '../../utils/scriptFold.js'
 import { BENIGN_TITLE_PREFIX_RE, isBenignDescriptorPhrase, isExTitlePhrase, isKnownToolPhrase, isPersonalTaglinePhrase, PERSONAL_TAGLINE_SUFFIX, isTitleCasePhrase, isStructuralTitleSuspect, singularTitleToken, expandSkillNames } from './linkedinSections.js'
@@ -3472,7 +3473,7 @@ export function validateGeneratedCopy(input = {}, profile = {}, resumeContext = 
   }
   const cleanHeadlines = arr(headlines).map((h) => {
     const text = typeof h === 'string' ? h : h?.headline || h?.text || ''
-    const cleaned = stripInventedTitles(cleanText(text, 'headline')).slice(0, HEADLINE_MAX_CHARS)
+    const cleaned = repairHeadlineText(stripInventedTitles(cleanText(text, 'headline')), HEADLINE_MAX_CHARS) // 28 Dec: hard slice mid-word tod deta tha
     return typeof h === 'string' ? cleaned : { ...h, headline: cleaned,
       ...(h?.whyItWorks ? { whyItWorks: cleanText(h.whyItWorks, 'headline.whyItWorks') } : {}) }
   }).filter((h) => str(typeof h === 'string' ? h : h.headline))

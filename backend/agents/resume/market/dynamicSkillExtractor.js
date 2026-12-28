@@ -5,6 +5,7 @@ import crypto from 'crypto'
 import natural from 'natural'
 import { recordLearningSignal } from './marketLearning.js'
 import { JD_PIPELINE_CONFIG, assertFreeModel } from '../../../jobs/marketJd/jdBucketPipeline.js'
+import { isSoftSkillName, hasHardToolToken } from '../../../services/skillCasing.js'
 
 // In-memory LRU cache to prevent repeated LLM calls on identical JD texts
 export const JD_SKILL_CACHE = new Map()
@@ -158,6 +159,13 @@ export function isConcreteTechSkill(token) {
 
   const low = clean.toLowerCase()
   const upper = clean.toUpperCase()
+
+  // 28 Dec hard/soft fix: soft skills hard nahi ("Communication" tool
+  // nahi hai); asal tool token wala phrase hard hai chahe 3+ shabd ho.
+  if (isSoftSkillName(clean)) return false
+  // Asal tool token ("Power BI", "Microsoft Power BI") generic-word
+  // barrier se pehle hard hai — warna Power BI hi gir jaata tha.
+  if (hasHardToolToken(clean) && clean.length >= 2 && clean.length <= 35) return true
 
   // Banned cross-domain contaminated terms guard
   if (BANNED_CROSS_DOMAIN_JUNK.has(low)) return false

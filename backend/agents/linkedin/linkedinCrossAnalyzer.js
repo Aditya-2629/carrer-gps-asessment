@@ -1,6 +1,8 @@
 import { normalizeLinkedInProfile } from './linkedinNormalizer.js'
 import { classifyTitleDriftWithJev, classifyTitleDriftSync } from './jevDiscrepancyClassifier.js'
 import { checkDateConsistency, isTitleVariant } from './linkedinSections.js'
+import { isSoftSkillName, hasHardToolToken } from '../../services/skillCasing.js'
+import { hasContractorEvidence } from '../../utils/unlockedQualityFixes.js'
 
 // Round64: array company/degree asal match fake na kare
 const s64 = (v) => (typeof v === 'string' ? v : '')
@@ -233,7 +235,8 @@ export function isConcreteTechSkill(skill) {
   if (/\s+and\s+/i.test(trimmed)) return false
 
   const words = trimmed.split(/\s+/)
-  if (words.length > 3) return false
+  if (words.length > 3 && !hasHardToolToken(trimmed)) return false
+  if (words.length > 5) return false
 
   const KNOWN_TOOLS = new Set([
     'sql', 'python', 'r', 'power bi', 'tableau', 'bigquery', 'looker', 'looker studio',
@@ -247,6 +250,10 @@ export function isConcreteTechSkill(skill) {
 
   const lower = trimmed.toLowerCase()
   if (KNOWN_TOOLS.has(lower)) return true
+  // 28 Dec hard/soft fix: soft skill hard bank mein nahi; 3-shabd wale
+  // asal tools ("Microsoft Power BI", "Google Cloud Platform") hard hain.
+  if (isSoftSkillName(trimmed)) return false
+  if (hasHardToolToken(trimmed)) return true
 
   // Check known tool patterns
   if (/^(sql|python|power\s+bi|tableau|bigquery|looker|dbt|databricks|aws|azure|gcp|react|node|docker|kafka|spark|airflow|excel)/i.test(trimmed)) {
@@ -717,13 +724,20 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
         company: rCompDisplay,
         resumeClaim: rCompDisplay,
         linkedinClaim: `${lCompDisplay}${lExp.companyLogo === null ? ' (Unlinked Company Page — Grey Placeholder Logo)' : ''}`,
-        diagnosis: `Your LinkedIn profile spells the employer as '${lCompDisplay}'${matchMeta?.diff > 0 ? ' (minor typo)' : ''}, which breaks official LinkedIn company logo binding, whereas your resume lists '${rCompDisplay}' (${matchMeta?.isVendorClientMatch ? 'Staffing Vendor / End Client' : 'Verified Employer Name'}).`,
+        diagnosis: `Your LinkedIn profile spells the employer as '${lCompDisplay}'${matchMeta?.diff > 0 ? ' (minor typo)' : ''}, which breaks official LinkedIn company logo binding, whereas your resume lists '${rCompDisplay}' (${matchMeta?.isVendorClientMatch && hasContractorEvidence(String(rExp.company || ''), String(lExp.company || ''), String(rExp.role || ''), String(lExp.title || '')) ? 'Staffing Vendor / End Client' : 'Verified Employer Name'}).`,
         recommendation: `Fix the spelling on LinkedIn to match the official LinkedIn Company Page ("${String(rCompDisplay).split(/[/|\\—–-]/)[1]?.trim() || rCompDisplay}") and select the verified organization from the dropdown so the official logo renders.`,
       }
       timelineMismatches.push(typoObs)
       discrepancies.push(typoObs)
     } else if (matchMeta?.isVendorClientMatch) {
-      const vendorObs = {
+      // 28 Dec: slash wala company naam akela contractor evidence nahi
+      // hai. Evidence (contract/freelance/C2C/staffing shabd) ho tabhi
+      // vendor/client framing; warna sirf employer-name alignment.
+      const contractorEvidence = hasContractorEvidence(
+        String(rExp.company || ''), String(lExp.company || ''),
+        String(rExp.role || ''), String(lExp.title || ''),
+        String(rExp.description || ''), String(lExp.description || ''))
+      const vendorObs = contractorEvidence ? {
         id: `vendor_client_${timelineMismatches.length + 1}`,
         type: 'vendor_client_alignment',
         severity: 'low',
@@ -732,7 +746,17 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
         resumeClaim: rExp.company,
         linkedinClaim: lExp.company,
         diagnosis: `Your resume lists this position as "${rExp.company}" while LinkedIn displays "${lExp.company}". During automated employer background checks, staffing vendor vs. end-client representations must be synchronized to prevent verification delays.`,
-        recommendation: `Ensure consistent Vendor/Client framing ("${rExp.company.replace(/\s*\/\s*/, ' — Client: ')}") during background checks, and upgrade your bullet descriptions with the quantified metrics below.`,
+        recommendation: `Ensure consistent Vendor/Client framing ("${String(rExp.company).replace(/\s*\/\s*/, ' — Client: ')}") during background checks, and upgrade your bullet descriptions with the quantified metrics below.`,
+      } : {
+        id: `employer_name_${timelineMismatches.length + 1}`,
+        type: 'employer_name_alignment',
+        severity: 'low',
+        title: `Employer Name Alignment ("${rExp.company}")`,
+        company: rExp.company,
+        resumeClaim: rExp.company,
+        linkedinClaim: lExp.company,
+        diagnosis: `Your resume lists this employer as "${rExp.company}" while LinkedIn displays "${lExp.company}". Keep the employer name written the same way in both places so background checks match without delay.`,
+        recommendation: `Use one consistent employer name ("${rExp.company}") on your resume and LinkedIn, and upgrade your bullet descriptions with the quantified metrics below.`,
       }
       discrepancies.push(vendorObs)
     }

@@ -3,6 +3,7 @@
 // USP intact: skills wall stays, suggested metrics stay (size only),
 // no one-page cut, no invented intern/part-time labels, no invented
 // events/facts/links. Local only.
+import { repairHeadlineText } from '../../../utils/candidateText.js'
 import { parseDateRange } from '../validation/checklistAudit.js'
 import { PRECISION } from '../../../ai/promptPrecision.js'
 import { checkSummaryVoiceOutput } from './summaryVoice27Dec.js'
@@ -127,15 +128,9 @@ export const CONFIDENCE_RULES_26DEC = `
 // Add "Open to Work" to the headline code-certain (dictionary pattern:
 // small fault, code fix, no LLM call).
 export function ensureOpenToWorkHeadline(headline = '') {
-  // Round46: "Not Open to Work" / "Open to Workshops" locked phrase
-  // jaisa pass ho jaata tha — negation hatao, word-boundary check karo.
-  const h = (typeof headline === 'string' ? headline : '').trim() // Round50 object/true/array fake nahi
-    .replace(/\b(?:not|never|no longer)\s+#?open[\s-]*to[\s-]*work\b/gi, '')
-    .replace(/\b(?:not|never|no longer)\s+open for work\b/gi, '')
-    .replace(/\s*\|\s*(?=\|)/g, '').replace(/^[\s|]+|[\s|]+$/g, '').trim()
-  if (!h) return 'Open to Work'
-  if (/\bopen to work\b/i.test(h)) return h
-  return `${h} | Open to Work`
+  // 28 Dec: tooti headline guard + 220 cap word-boundary par,
+  // "Open to Work" exact hamesha (repairHeadlineText ek hi jagah).
+  return repairHeadlineText(headline, 220)
 }
 
 // Wall exact-duplicate dedupe across categories: keep the first place,
