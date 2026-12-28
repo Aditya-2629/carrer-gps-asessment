@@ -39,9 +39,12 @@ function groupBulletsBySection(bullets = []) {
     if (!b || typeof b !== 'object') continue
     const text = resolveShippedRewriteText(b)
     const section = str(b.section || 'experience').toLowerCase()
+    const orig = typeof b.original === 'string' ? b.original : (typeof b.originalText === 'string' ? b.originalText : '')
     const entry = {
       bulletId: b.bulletId || null,
-      original: typeof b.original === 'string' ? b.original : (typeof b.originalText === 'string' ? b.originalText : ''),
+      original: orig,
+      originalText: orig,
+      text,
       rewritten: text,
       isNewAdded: Boolean(b.isNewAdded),
       addedMetrics: arr(b.addedMetrics).filter((x) => typeof x === 'string' && x.trim()),
@@ -173,10 +176,16 @@ export function buildShippedResume({
   weavePlan = null,
 } = {}) {
   const cleanBullets = arr(bullets).map((b) => {
+    const origRaw = typeof b.original === 'string' ? b.original : (typeof b.originalText === 'string' ? b.originalText : '')
     const rw = resolveShippedRewriteText(b)
     return {
       ...b,
       schemaVersion: 'shipped-v1',
+      original: origRaw,
+      originalText: origRaw,
+      // Sprint 5C canonical invariant: .text ALWAYS holds the shipped rewritten text
+      // (never stale original when a rewrite shipped).
+      text: rw,
       rewritten: rw,
       rewrittenText: rw,
       readyToUseRewrite: rw,

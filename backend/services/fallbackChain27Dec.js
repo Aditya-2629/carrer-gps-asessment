@@ -115,6 +115,7 @@ export async function runFallbackChain({ lane, generate, request, validate, prim
   let lastError = null
   let repairFaults = null
   let repairPreviousOutput = ''
+  const rejectedReasons = []
 
   for (let i = 0; i < chain.length; i++) {
     const attempt = chain[i]
@@ -189,6 +190,12 @@ export async function runFallbackChain({ lane, generate, request, validate, prim
       // a transport error retries the original prompt unchanged.
       repairFaults = err?.code === 'UNUSABLE_OUTPUT' ? (err.faults || []) : null
       repairPreviousOutput = err?.code === 'UNUSABLE_OUTPUT' ? (err.previousOutput || '') : ''
+      if (repairFaults?.length) {
+        for (const f of repairFaults.slice(0, 6)) {
+          const line = `${f.location || 'response'}: ${f.fault}`
+          if (!rejectedReasons.includes(line)) rejectedReasons.push(line)
+        }
+      }
       trace.push({
         role: attempt.role, model: attempt.model, status: 'failed', attemptIndex: i,
         error: String(err?.message || err).slice(0, 300),
@@ -207,9 +214,10 @@ export async function runFallbackChain({ lane, generate, request, validate, prim
     message: `${lane} lane: GPT-OSS and both GPT-OSS retries all failed; the deterministic template was used.`,
     meta: { lane, attempts: trace.map((t) => `${t.role}:${t.status}`).join(',') },
   })
-  return {
+    return {
     response: null,
     trace,
+    rejectedReasons,
     degraded: true,
     degradedReason: 'fallback_template_used',
     adminFlags: [{

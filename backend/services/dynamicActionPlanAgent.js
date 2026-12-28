@@ -651,17 +651,39 @@ export function shippedPlanValidation(plan = {}, ctx = {}) {
 }
 
 
+/**
+ * Sprint 5C: only allow InMail mentions when LinkedIn data/context is available;
+ * otherwise cleanly rewrite to direct hiring manager email.
+ */
+export function sanitizePlanInMail(plan, { linkedinDataAvailable = false } = {}) {
+  if (linkedinDataAvailable || !plan || typeof plan !== 'object') return plan
+  const walk = (v) => {
+    if (typeof v === 'string') {
+      return v
+        .replace(/\bLinkedIn\s+InMails?\b/gi, 'direct hiring manager email')
+        .replace(/\bInMails?\b/gi, 'direct email')
+    }
+    if (Array.isArray(v)) return v.map(walk)
+    if (v && typeof v === 'object') {
+      return Object.fromEntries(Object.entries(v).map(([k, val]) => [k, walk(val)]))
+    }
+    return v
+  }
+  return walk(plan)
+}
+
 export function attachShippedPlanValidation(plan = {}, ctx = {}) {
-  const validation = shippedPlanValidation(plan, ctx)
-  plan.shippedValidation = { ok: validation.ok, faults: validation.faults }
+  const safePlan = sanitizePlanInMail(plan, { linkedinDataAvailable: Boolean(ctx.linkedinDataAvailable) })
+  const validation = shippedPlanValidation(safePlan, ctx)
+  safePlan.shippedValidation = { ok: validation.ok, faults: validation.faults }
   if (!validation.ok) {
-    plan.needsAdminReview = true
-    plan.adminFlags = [...(plan.adminFlags || []), {
+    safePlan.needsAdminReview = true
+    safePlan.adminFlags = [...(safePlan.adminFlags || []), {
       kind: 'action_plan_shipped_revalidation_fault', severity: 'review',
       lane: 'action_plan', reason: 'shipped_plan_still_faulty_after_loop_and_fallback',
       action: `Shipped action plan revalidation still faults after the bounded repair loop + deterministic finalize: ${validation.faults.slice(0, 4).map((f) => `${f.location}: ${f.fault}`).join('; ')}. Admin to fix before sending; remainder only.` }]
   }
-  return plan
+  return safePlan
 }
 
 export async function generateDynamicActionPlan({
@@ -1139,4 +1161,5 @@ export default {
   validateActionPlanOutput,
   shippedPlanValidation,
   attachShippedPlanValidation,
+  sanitizePlanInMail,
 }

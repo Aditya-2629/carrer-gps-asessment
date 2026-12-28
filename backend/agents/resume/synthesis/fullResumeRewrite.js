@@ -12,7 +12,7 @@ import { computeDateFacts, formatDateFactsBlock } from '../../../utils/todayDate
 import { repairJoinedWords, honestFocusNote } from '../../../utils/candidateText.js'
 import { ResumeAgentValidator } from '../resumeAgent.validator.js'
 import { keywordMatchesText } from '../market/keywordAlignment.js'
-import { buildRewriteBrief, checkRewrite, buildAdminFlags, repairBulletTense, stripInventedSeniority, repairBrokenParticipleModifiers, repairTermEchoes } from '../validation/rewriteGuards.js'
+import { buildRewriteBrief, checkRewrite, buildAdminFlags, repairBulletTense, stripInventedSeniority, repairBrokenParticipleModifiers, repairTermEchoes, repairSubjectVerbAgreement } from '../validation/rewriteGuards.js'
 import { dedupeSkillsWall, repairGuardErrors, computeShipGate } from '../validation/guardHardening.js'
 import { repairBulletSafety } from '../validation/bulletSafetyRepair.js'
 import { runRewriteCritic, buildFixRetryMessages, runDeterministicResumeCritic, redistributeMetricStacking, sanitizeMetricDeclarations, isJunkMetricDeclaration, revalidateCriticIssuesAgainstShipped, actionableFixIssues, buildSummaryRepairBrief, resolveSummaryRepair, validateSummaryRepair } from '../validation/rewriteCritic.js'
@@ -22,7 +22,7 @@ import { runBulletCriticLoop } from '../bulletEngine/criticLoop.js'
 import { buildShippedResume } from '../../../utils/canonicalShippedSchema.js'
 import { planDensityMetrics as planSuggestedMetrics } from '../bulletEngine/metricDensity.js'
 import { computeDensityFromTexts } from '../bulletEngine/metricNumber.js'
-import { applyJdWeaveFallback, stripNoSenseWeaves, stripDomainHijackWeaves, recomputeWeaveGate, applyWeaveTopUpAfterRollback, attemptTargetedNaturalReweave } from '../bulletEngine/jdWeaveFallback.js'
+import { applyJdWeaveFallback, stripNoSenseWeaves, stripDomainHijackWeaves, recomputeWeaveGate, applyWeaveTopUpAfterRollback, attemptTargetedNaturalReweave, stripTackedWeaveClause } from '../bulletEngine/jdWeaveFallback.js'
 import { stripMarkdownLeak, stripMarkdownFromBullets } from '../../../utils/markdownGuard.js'
 import { calibrateBulletClaims } from '../bulletEngine/claimCalibration.js'
 import { applyKeywordOwnershipGuard } from '../bulletEngine/keywordOwnershipGuard.js'
@@ -3747,11 +3747,17 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         bullets = bullets.map((b) => {
           const cur = String(b.rewritten || resolveShippedRewriteText(b) || '')
           if (!cur) return b
-          const pFix = repairBrokenParticipleModifiers(cur)
+          const orig = String(b.original || b.originalText || '')
+          const tackFixed = stripTackedWeaveClause(cur, orig)
+          const pFix = repairBrokenParticipleModifiers(tackFixed.text)
           const eFix = repairTermEchoes(pFix.text)
-          if (pFix.fixes.length > 0 || eFix.fixes.length > 0) {
-            shipGateRepair.actions.push(`bullet-grammar-repaired:${b.bulletId}`)
-            return syncShippedRewriteAliases({ ...b }, eFix.text)
+          const svFix = repairSubjectVerbAgreement(eFix.text)
+          if (tackFixed.stripped || pFix.fixes.length > 0 || eFix.fixes.length > 0 || svFix.fixes.length > 0) {
+            if (tackFixed.stripped) shipGateRepair.actions.push(`tacked-clause-stripped:${b.bulletId}`)
+            if (pFix.fixes.length > 0 || eFix.fixes.length > 0 || svFix.fixes.length > 0) {
+              shipGateRepair.actions.push(`bullet-grammar-repaired:${b.bulletId}`)
+            }
+            return syncShippedRewriteAliases({ ...b }, svFix.text)
           }
           return b
         })

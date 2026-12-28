@@ -1150,22 +1150,51 @@ export function applyWeaveTopUpAfterRollback(bullets = [], weavePlan = {},
 const TACKED_CLAUSE_PATTERNS = [
   /\bincluding\s+[^.;,]{1,80}\s+as\s+part\s+of\s+this\s+work\b/i,
   /\badd(s|ed|ing)?\s+as\s+(an?\s+)?(skill\s+anchor|anchor(\s+skill)?|target(\s+skill)?|core(\s+skill)?|key(\s+skill)?|skill)\b/i,
-  /;\s*[A-Z][^.;]{2,50}\s+add(s|ed|ing)?\s+as\b/i,
+  /;\s*[A-Z][^.;]{1,60}\s+(?:adds?|refines?|ensures?|supports?|enhances?|drives?|provides?|enables?|strengthens?|delivers?|integrates?)\b/,
   /\bshowcasing\s+[^.;]{1,50}\s+expertise\b/i,
   /\bdemonstrating\s+[^.;]{1,50}\s+(skill|expertise|proficiency)\b/i,
   /\bhighlighting\s+[^.;]{1,50}\s+(skill|expertise)\b/i,
 ]
+const DANGLING_TAIL_RE = /,\s*(using|leveraging|via|with)\s+([A-Z][^.;,]{1,40})\.?\s*$/
 export function hasTackedWeaveClause(text = '', original = '') {
   const s = String(text || '')
   if (TACKED_CLAUSE_PATTERNS.some((re) => re.test(s))) return true
-  // Sprint 5B: reject dangling trailing ", using <Phrase>." when absent from original
-  const tailUsing = s.match(/,\s*using\s+([^.;,]{2,60})\.?\s*$/i)
-  if (tailUsing) {
-    const phrase = tailUsing[1].trim().toLowerCase()
+  const tailMatch = s.match(DANGLING_TAIL_RE)
+  if (tailMatch) {
+    const phrase = tailMatch[2].trim().toLowerCase()
     const origLow = String(original || '').toLowerCase()
     if (!origLow || !origLow.includes(phrase)) return true
   }
   return false
+}
+/**
+ * Sprint 5C: deterministically strip structural semicolon-append or
+ * dangling-tail weave clauses if a retry still leaves them in shipped text.
+ */
+export function stripTackedWeaveClause(text = '', original = '') {
+  let out = String(text || '')
+  let stripped = false
+  // 1. Strip semicolon-introduced meta/filler clause
+  const semiRe = /;\s*[A-Z][^.;]{1,60}\s+(?:adds?|refines?|ensures?|supports?|enhances?|drives?|provides?|enables?|strengthens?|delivers?|integrates?)\b[^.]*/g
+  if (semiRe.test(out)) {
+    out = out.replace(semiRe, '')
+    stripped = true
+  }
+  // 2. Strip trailing ", using|leveraging|via|with <Skill>." when absent from original
+  const tailMatch = out.match(DANGLING_TAIL_RE)
+  if (tailMatch) {
+    const phrase = tailMatch[2].trim().toLowerCase()
+    const origLow = String(original || '').toLowerCase()
+    if (!origLow || !origLow.includes(phrase)) {
+      out = out.slice(0, tailMatch.index)
+      stripped = true
+    }
+  }
+  if (stripped) {
+    out = out.replace(/[;,\s]+$/, '').trim()
+    if (out && !/[.!?]$/.test(out)) out += '.'
+  }
+  return { text: out, stripped }
 }
 export const TACKED_CLAUSE_BAN_RE = new RegExp(
   TACKED_CLAUSE_PATTERNS.map((r) => r.source).join('|'),
@@ -1248,4 +1277,4 @@ export async function attemptTargetedNaturalReweave({
   return { bullets: list, rewoven, skipped, attempts }
 }
 
-export default { applyJdWeaveFallback, stripNoSenseWeaves, stripDomainHijackWeaves, stripSkillMention, recomputeWeaveGate, skillInShippedText, applyWeaveTopUpAfterRollback, attemptTargetedNaturalReweave, hasTackedWeaveClause, TACKED_CLAUSE_BAN_RE, WEAVE_APPEND_MAX_CHARS }
+export default { applyJdWeaveFallback, stripNoSenseWeaves, stripDomainHijackWeaves, stripSkillMention, recomputeWeaveGate, skillInShippedText, applyWeaveTopUpAfterRollback, attemptTargetedNaturalReweave, hasTackedWeaveClause, stripTackedWeaveClause, TACKED_CLAUSE_BAN_RE, WEAVE_APPEND_MAX_CHARS }

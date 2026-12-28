@@ -2009,11 +2009,24 @@ export function checkRewrite({
       }
     } else if (original) {
       // Traceability: a rewrite must still be about the original work.
+      // Sprint 5C: distinguish a genuine synonym/paraphrased rewrite that
+      // preserves every original verified number from a fabricated bullet.
       const ratio = overlapRatio(contentTokens(original), contentTokens(rewritten))
+      const origNums = extractNumberTokens(original)
+      const rwNumValues = new Set(extractNumberTokens(rewritten).map((t) => t.value))
+      const preservesAllOrigMetrics = origNums.length > 0 && origNums.every((t) => rwNumValues.has(t.value))
+      const inventsDollarOrIntern = (/\$\s?\d/.test(rewritten) && !/\$\s?\d/.test(original))
+        || (/\bintern(ship)?\b/i.test(rewritten) && !/\bintern(ship)?\b/i.test(original))
       if (contentTokens(original).size >= 4 && ratio < 0.15) {
-        push('invented_experience', 'error', id,
-          `Rewritten bullet barely traces to the original (overlap ${Math.round(ratio * 100)}%).`,
-          'Rewrite the original work itself; do not replace it with different experience.')
+        if (preservesAllOrigMetrics && !inventsDollarOrIntern) {
+          push('weak_traceability', 'review', id,
+            `Paraphrased bullet preserves original metrics (overlap ${Math.round(ratio * 100)}%).`,
+            'Verify phrasing matches the original work; no fact was dropped.')
+        } else {
+          push('invented_experience', 'error', id,
+            `Rewritten bullet barely traces to the original (overlap ${Math.round(ratio * 100)}%).`,
+            'Rewrite the original work itself; do not replace it with different experience.')
+        }
       } else if (contentTokens(original).size >= 4 && ratio < 0.3) {
         push('weak_traceability', 'review', id,
           `Rewritten bullet weakly traces to the original (overlap ${Math.round(ratio * 100)}%).`,
@@ -2813,4 +2826,39 @@ export function repairTermEchoes(text = '') {
   return { text: out, fixes }
 }
 
-export default { detectVerbTense, checkBulletTense, buildRewriteBrief, checkRewrite, buildAdminFlags, wordBoundaryIncludes, isNonUseSkillContext, extractNumberTokens, stripInventedSeniority, repairBrokenParticipleModifiers, repairTermEchoes }
+/**
+ * Sprint 5C deterministic subject-verb agreement repair: fixes plural-noun +
+ * singular-verb mismatches commonly introduced by partial bullet edits
+ * (e.g. "actions that reduces" -> "actions that reduce", "processes refines" -> "processes refine").
+ */
+const PLURAL_SV_VERBS = [
+  'reduces', 'refines', 'improves', 'enables', 'supports', 'enhances',
+  'drives', 'provides', 'strengthens', 'delivers', 'integrates', 'increases',
+  'decreases', 'accelerates', 'automates', 'simplifies', 'eliminates',
+  'generates', 'maintains', 'handles', 'creates', 'tracks', 'prevents',
+  'cuts', 'builds', 'runs', 'serves', 'helps', 'ensures', 'allows',
+]
+const PLURAL_SV_NOUNS = 'actions|processes|workflows|pipelines|dashboards|models|systems|tools|checks|steps|rules|metrics|reports|queries|scripts|services|tasks|items|teams|users|features|changes|updates|controls|tests|jobs|records|alerts|events|signals|issues|errors|bugs|gaps|skills|bullets|metrics'
+const PLURAL_SV_RE = new RegExp(`\\b(${PLURAL_SV_NOUNS})(\\s+that)?\\s+(${PLURAL_SV_VERBS.join('|')})\\b`, 'gi')
+function singularToBaseVerb(v) {
+  const low = v.toLowerCase()
+  if (low === 'simplifies') return 'simplify'
+  if (low.endsWith('ies')) return `${v.slice(0, -3)}y`
+  if (low.endsWith('ches') || low.endsWith('shes') || low.endsWith('xes') || low.endsWith('zes') || low.endsWith('sses')) {
+    return v.slice(0, -2)
+  }
+  return v.slice(0, -1)
+}
+export function repairSubjectVerbAgreement(text = '') {
+  let out = String(text || '')
+  const fixes = []
+  out = out.replace(PLURAL_SV_RE, (match, noun, thatPart = '', verb) => {
+    const fixedVerb = singularToBaseVerb(verb)
+    const fixed = `${noun}${thatPart || ''} ${fixedVerb}`
+    if (match !== fixed) fixes.push({ from: match, to: fixed })
+    return fixed
+  })
+  return { text: out, fixes }
+}
+
+export default { detectVerbTense, checkBulletTense, buildRewriteBrief, checkRewrite, buildAdminFlags, wordBoundaryIncludes, isNonUseSkillContext, extractNumberTokens, stripInventedSeniority, repairBrokenParticipleModifiers, repairTermEchoes, repairSubjectVerbAgreement }
