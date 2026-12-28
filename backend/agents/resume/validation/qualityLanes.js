@@ -46,6 +46,10 @@ const n63=(v)=>typeof v==='number'&&Number.isFinite(v)?v:typeof v==='string'&&/^
 const s63=(v)=>typeof v==='string'?v:''
 export const READER_STRONG_FLAG_THRESHOLD = 6.0
 export const QUALITY_MODEL = 'openai/gpt-oss-120b'
+// Sprint 4 hard cap: prevent runaway hidden retries inside qualityLanes
+// (previously criticTense + summaryBestOf2 + summaryFix + reader + gateLoop
+// could burn 12+ extra calls on a single flagged resume).
+export const LANE_LLM_MAX_CALLS = 4
 
 const gen = (llmGenerate) => typeof llmGenerate === 'function'
   ? llmGenerate : (params) => llmGateway.generate(params)
@@ -1393,10 +1397,18 @@ export async function runQualityLanes(resume, {
   // code summary shipped thin and blocked on its own coverage.
   const declaredSummary = originalSummary || resume.originalSummary || ''
   // The call count is the real count (mock/live both); the estimate is labelled separately.
+  // Sprint 4: enforce ONE hard cap (LANE_LLM_MAX_CALLS = 4) across ALL internal
+  // qualityLanes LLM calls (criticTense + summaryBestOf2 + reader + summaryFix loops).
   const callCounts = {}
+  const laneLlmBudget = { used: 0, max: LANE_LLM_MAX_CALLS }
   const baseGenerate = gen(llmGenerate)
   const countingGenerate = async (params) => {
     const purpose = params?.purpose || 'unknown'
+    if (laneLlmBudget.used >= laneLlmBudget.max) {
+      callCounts[`${purpose}:capped`] = (callCounts[`${purpose}:capped`] || 0) + 1
+      return { text: '', content: '', capped: true, reason: 'lane_llm_budget_exhausted' }
+    }
+    laneLlmBudget.used += 1
     callCounts[purpose] = (callCounts[purpose] || 0) + 1
     return baseGenerate(params)
   }
@@ -1479,6 +1491,7 @@ export async function runQualityLanes(resume, {
         { key: pick.chosen, ...scoredPick },
         { llmGenerate, years, voice: current.summaryVoice || null,
           domainLabel,
+          maxRounds: Math.min(1, Math.max(0, laneLlmBudget.max - laneLlmBudget.used)),
           extraFaults: summaryGateFails.map((f) => ({
             rule: 'summary_gate', detail: String(f),
             fix: 'rewrite the summary so this exact gate check passes; keep every verified fact and must-cover name' })) })

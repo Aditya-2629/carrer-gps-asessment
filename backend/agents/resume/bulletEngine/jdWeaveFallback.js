@@ -943,6 +943,21 @@ export function recomputeWeaveGate(bullets = [], weavePlan = {}, priorGate = nul
         }
         continue
       }
+      // Sprint 4 honest counter invariant: a skill counts as WOVEN only if
+      // rewrittenText !== originalText AND the skill phrase is actually in
+      // rewrittenText. Verbatim-unchanged bullets NEVER inflate wovenTotal.
+      const origNorm = s73(b.original || b.originalText).trim().replace(/\s+/g, ' ').toLowerCase()
+      const rwNorm = s73(resolveShippedRewriteText(b)).trim().replace(/\s+/g, ' ').toLowerCase()
+      if (!rwNorm || rwNorm === origNorm || !presentIn(skill, rwNorm)) {
+        if (!alreadyPresentInOriginal.some((x) => x.skill.toLowerCase() === key)) {
+          alreadyPresentInOriginal.push({
+            skill,
+            bulletId: b.bulletId || null,
+            reason: !rwNorm || rwNorm === origNorm ? 'unchanged_bullet_not_woven' : 'absent_in_rewritten_text',
+          })
+        }
+        continue
+      }
       // In the original bullet already = proven, not woven; never
       // counts toward wovenTotal (Lane A probe 28 Dec), and is not
       // "remaining unwoven" either — it needs no weave.
@@ -1116,4 +1131,94 @@ export function applyWeaveTopUpAfterRollback(bullets = [], weavePlan = {},
   }
 }
 
-export default { applyJdWeaveFallback, stripNoSenseWeaves, stripDomainHijackWeaves, stripSkillMention, recomputeWeaveGate, skillInShippedText, applyWeaveTopUpAfterRollback, WEAVE_APPEND_MAX_CHARS }
+/**
+ * Sprint 4B Task 1B — Targeted Natural Re-Weave (within globalRetryBudget).
+ *
+ * When a proof-backed `weave_anchor` skill is absent from its assigned bullet
+ * (skipped by writer or lost in a phrasing/rollback pass), try ONE targeted
+ * natural LLM re-weave on that exact bullet BEFORE giving up to Skills Wall
+ * + Prep Doc. Enforces Decision #2 strict evidence gate:
+ *  - No-proof / unanchored skills are NEVER sent to the LLM (0 false weaves).
+ *  - Tacked machine clauses ("including X as part of this work") are rejected.
+ *  - Returned bullet must differ from original, literally contain the skill,
+ *    and stay non-empty.
+ */
+const TACKED_CLAUSE_BAN_RE = /\bincluding\s+[^.;,]{1,80}\s+as\s+part\s+of\s+this\s+work\b/i
+export async function attemptTargetedNaturalReweave({
+  bullets = [],
+  weavePlan = {},
+  rewriteFn = null,
+  remainingBudget = 0,
+} = {}) {
+  const list = Array.isArray(bullets) ? bullets.map((b) => ({ ...b })) : []
+  const rewoven = []
+  const skipped = []
+  let attempts = 0
+  if (typeof rewriteFn !== 'function' || remainingBudget <= 0) {
+    return { bullets: list, rewoven, skipped, attempts }
+  }
+  const plans = (Array.isArray(weavePlan?.plans) && weavePlan.plans.length)
+    ? weavePlan.plans
+    : (Array.isArray(weavePlan?.skillAssignments) ? weavePlan.skillAssignments : [])
+        .map((a) => ({ skill: a?.skill, lane: 'weave_anchor', anchorBulletId: a?.bulletId, priority: a?.priority || 'core' }))
+  // Core missing skills first, then supporting/bonus
+  const ordered = [...plans]
+    .filter((p) => p?.lane === 'weave_anchor' && s73(p?.skill) && s73(p?.anchorBulletId))
+    .sort((a, b) => (a.priority === 'core' ? 0 : 1) - (b.priority === 'core' ? 0 : 1))
+
+  const byId = new Map(list.filter((b) => s73(b?.bulletId)).map((b) => [String(b.bulletId), b]))
+  const usedSkills = new Set()
+
+  for (const pl of ordered) {
+    if (attempts >= remainingBudget) break
+    const skill = s73(pl.skill).trim()
+    const key = skill.toLowerCase()
+    if (usedSkills.has(key)) continue
+    const b = byId.get(String(pl.anchorBulletId))
+    if (!b || b.isNewAdded) continue
+    const original = s73(b.original || b.originalText).trim()
+    const current = resolveShippedRewriteText(b).trim()
+    if (!original) continue
+    // Already present in original = candidate-proven, no weave needed
+    if (presentIn(skill, original)) {
+      skipped.push({ skill, bulletId: b.bulletId, reason: 'already_present_in_original' })
+      continue
+    }
+    // Already cleanly woven in rewritten text
+    if (current && current !== original && presentIn(skill, current)) {
+      usedSkills.add(key)
+      continue
+    }
+    // Strict Decision #2 evidence gate: refuse no-proof skills before spending a call
+    const sense = skillSense(skill, original)
+    if (!sense.sense) {
+      skipped.push({ skill, bulletId: b.bulletId, reason: 'anchor_sense_failed', reasons: sense.reasons })
+      continue
+    }
+    attempts += 1
+    let candidate = null
+    try {
+      const res = await rewriteFn({ bullet: b, skill, original, current, sense, attempt: attempts })
+      candidate = typeof res === 'string' ? res.trim() : s73(res?.rewritten).trim()
+    } catch (err) {
+      skipped.push({ skill, bulletId: b.bulletId, reason: `reweave_error:${err?.message || err}` })
+      continue
+    }
+    if (!candidate || candidate === original || !presentIn(skill, candidate)) {
+      skipped.push({ skill, bulletId: b.bulletId, reason: 'reweave_missing_skill_or_unchanged' })
+      continue
+    }
+    if (TACKED_CLAUSE_BAN_RE.test(candidate)) {
+      skipped.push({ skill, bulletId: b.bulletId, reason: 'reweave_rejected_tacked_clause' })
+      continue
+    }
+    syncShippedRewriteAliases(b, candidate)
+    b.addedKeywords = [...new Set([...(Array.isArray(b.addedKeywords) ? b.addedKeywords : []), skill])]
+    b.wovenMissingSkills = [...new Set([...(Array.isArray(b.wovenMissingSkills) ? b.wovenMissingSkills : []), skill])]
+    usedSkills.add(key)
+    rewoven.push({ skill, bulletId: b.bulletId, anchorScore: sense.score, rewritten: candidate })
+  }
+  return { bullets: list, rewoven, skipped, attempts }
+}
+
+export default { applyJdWeaveFallback, stripNoSenseWeaves, stripDomainHijackWeaves, stripSkillMention, recomputeWeaveGate, skillInShippedText, applyWeaveTopUpAfterRollback, attemptTargetedNaturalReweave, WEAVE_APPEND_MAX_CHARS }

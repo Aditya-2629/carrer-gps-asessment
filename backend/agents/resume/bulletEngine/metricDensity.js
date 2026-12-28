@@ -5080,16 +5080,36 @@ export function cutFillerPhrases(bullets = [], { jdLabels = [] } = {}) {
 // construction (same words), bullet count +1 recorded.
 export function splitLongCompoundBullets(bullets = [], { minChars = 230 } = {}) {
   const out = []; const splits = []
+  const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+  const seenText = new Set(bullets.map((x) => norm(textOf(x))).filter(Boolean))
+  const seenIds = new Set(bullets.map((x) => String(x?.bulletId || '')).filter(Boolean))
   for (const b of bullets) {
     const t = textOf(b)
-    const m = t.length >= minChars && t.match(/^(.{80,}?);\s+((?:document|define|prepare|validate|reconcile|prepare|gather|translate|developed|analyzed|used|performed)\b[^;]*)$/i)
+    const m = t.length >= minChars && t.match(/^(.{80,}?);\s+((?:document|define|prepare|validate|reconcile|gather|translate|developed|analyzed|used|performed)\b[^;]*)$/i)
     if (!m) { out.push(b); continue }
-    const first = m[1].trim().replace(/[.;]\s*$/, '') + '.'
-    let second = m[2].trim()
-    second = second[0].toUpperCase() + second.slice(1)
-    if (!/[.]\s*$/.test(second)) second += '.'
+    const firstRaw = m[1].trim().replace(/[.;:\s]+$/, '')
+    const secondRaw = m[2].trim().replace(/[.;:\s]+$/, '')
+    const firstNorm = norm(firstRaw)
+    const secondNorm = norm(secondRaw)
+    // Sprint 4 strict invariant: NEVER emit an empty, whitespace-only, fragment,
+    // or duplicate sibling split bullet. On any violation, keep the intact original.
+    if (!firstRaw || !secondRaw || firstRaw.length < 20 || secondRaw.length < 20 || firstNorm === secondNorm) {
+      out.push(b); continue
+    }
+    if (seenText.has(secondNorm)) {
+      out.push(b); continue
+    }
+    const splitId = `${b.bulletId}_split`
+    if (b.bulletId && seenIds.has(splitId)) {
+      out.push(b); continue
+    }
+    const first = `${firstRaw}.`
+    const second = `${secondRaw[0].toUpperCase()}${secondRaw.slice(1)}.`
+    seenText.add(firstNorm)
+    seenText.add(secondNorm)
+    if (b.bulletId) seenIds.add(splitId)
     out.push({ ...b, rewritten: first, rewrittenText: first, text: first })
-    out.push({ ...b, bulletId: `${b.bulletId}_split`, rewritten: second,
+    out.push({ ...b, bulletId: splitId, rewritten: second,
       rewrittenText: second, text: second, addedMetrics: [] })
     splits.push({ bulletId: b.bulletId, first, second })
   }

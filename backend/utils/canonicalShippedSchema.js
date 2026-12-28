@@ -19,6 +19,15 @@ import { declaredMetricGate } from './pointerRetention.js'
 const str = (v) => (typeof v === 'string' ? v.trim() : '')
 const arr = (v) => (Array.isArray(v) ? v : [])
 
+function deepFreeze(value) {
+  if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value
+  Object.freeze(value)
+  for (const key of Object.keys(value)) {
+    deepFreeze(value[key])
+  }
+  return value
+}
+
 function groupBulletsBySection(bullets = []) {
   const experience = []
   const projects = []
@@ -247,7 +256,7 @@ export function buildShippedReport(report = {}, {
     ? unlocked
     : (report?.reportUnlocked === true || report?.unlocked === true)
 
-  return {
+  return deepFreeze({
     schemaVersion: 'shipped-v1',
     summary: shippedResume.summary,
     summarySource: shippedResume.summarySource,
@@ -272,7 +281,7 @@ export function buildShippedReport(report = {}, {
     funnel: cn.funnel || report?.funnel_stages || null,
     plan: report?.dynamic_action_plan || report?.action_plan || null,
     unlocked: isUnlocked,
-  }
+  })
 }
 
 export default {
@@ -280,4 +289,5 @@ export default {
   buildShippedReport,
   computeShippedDensity,
   computeShippedWeaveCounts,
+  deepFreeze,
 }

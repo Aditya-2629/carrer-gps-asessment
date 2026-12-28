@@ -510,9 +510,22 @@ export function validateActionPlanOutput(res, ctx = {}) {
       expected: 'Rewrite that exact garbled wording in plain complete sentences; keep the same steps and facts.' })
   }
   {
+    // Sprint 4 fix: legitimate public learning / job-board / visa-research
+    // platforms are NOT invented candidate tools or employers. Keep real
+    // candidate-claim checks strict on resume/summary/bullet claims!
+    const EXTERNAL_CAREER_PLATFORMS = [
+      'youtube', 'google', 'builtin', 'built in', 'myvisajobs', 'indeed',
+      'glassdoor', 'levels.fyi', 'levelsfyi', 'dice', 'monster',
+      'careerbuilder', 'wellfound', 'angellist', 'handshake', 'blind',
+      'stratascratch', 'leetcode', 'hackerrank', 'coursera', 'udemy',
+      'github', 'apollo', 'e-verify', 'everify', 'uscis', 'h1bdata',
+      'h1bgrader', 'linkedin', 'notion', 'loom', 'excel', 'powerpoint',
+      'zoom', 'slack', 'calendly', 'chatgpt', 'postman', 'kaggle',
+    ]
     const knownText = [...knownSkills, roleText,
       String(ctx.presentCompany || '').toLowerCase(),
-      'linkedin easy apply star ats jd boolean recruiter hiring manager'].join(' ')
+      'linkedin easy apply star ats jd boolean recruiter hiring manager',
+      ...EXTERNAL_CAREER_PLATFORMS].join(' ')
     const toolTokens = [...new Set([...valuesText.matchAll(/\b[A-Za-z][A-Za-z0-9+#.]*\b/g)]
       .map((m) => m[0])
       .filter((t) => (/[a-z][A-Z]/.test(t) || /^[A-Z]{4,}$/.test(t))
@@ -522,9 +535,10 @@ export function validateActionPlanOutput(res, ctx = {}) {
         location: 'plan text',
         expected: `Remove every ${toolTokens[0]} reference; name only verified/JD-missing skills given. Touch nothing else.` })
     }
-    const COMPANIES = ['google', 'microsoft', 'amazon', 'apple', 'meta', 'netflix', 'uber', 'adobe', 'oracle', 'ibm', 'intel', 'nvidia', 'deloitte', 'accenture', 'infosys', 'wipro', 'cognizant', 'capgemini', 'flipkart', 'salesforce', 'servicenow', 'workday', 'paypal', 'mckinsey']
+    const COMPANIES = ['microsoft', 'amazon', 'apple', 'meta', 'netflix', 'uber', 'adobe', 'oracle', 'ibm', 'intel', 'nvidia', 'deloitte', 'accenture', 'infosys', 'wipro', 'cognizant', 'capgemini', 'salesforce', 'servicenow', 'workday', 'paypal', 'mckinsey']
     const company = COMPANIES.find((c) => new RegExp(`\\b${c}\\b`, 'i').test(valuesText)
-      && !knownText.includes(c))
+      && !String(ctx.presentCompany || '').toLowerCase().includes(c)
+      && !roleText.includes(c))
     if (company) {
       groundingFaults.push({ fault: `plan names employer "${company}" which is not the candidate's latest company`,
         location: 'plan text',
@@ -772,7 +786,7 @@ Tailor the 7-day quick plan and 30/60/90 milestones directly to candidate's diag
   * If delayed/blocked: cross-check job dates/titles/degrees using genuine history only (never fabricate documents), brief past HR/references, monitor BGC portals, confirm written visa/location terms before resigning, and keep one fast HR email thread.
   * If evaluating/onboarding: review full written offer terms (never rely on verbal promises), score with a 4-part decision matrix, set a transition budget, and complete Day-1 equipment/login checks early.
 - ROOT CAUSE PRIORITY ORDER: Always order issues by (1) Critical Blocker (visa/BGC/missing required credential), (2) High-Priority Root Cause (current phase bottleneck), (3) Supporting Root Cause (networking/follow-up/setup), (4) External Constraint (kept separate from candidate-controlled steps).
-- PERSONALIZATION & ANTI-REPETITION RULE: Keep Crafture's playbook strategy and exact candidate numbers intact, but rewrite every pointer naturally in the candidate's own context (naming their latest company ${presentCompany ? `"${presentCompany}"` : '(not provided — do not invent a company name)'}, top missing skills, YOE level, and stated frustration/challenge). Never repeat identical boilerplate phrases across cards. Keep 100% 5th-grade plain English, zero corporate/AI buzzwords, and zero internal Phase thresholds.
+- PERSONALIZATION & ANTI-REPETITION RULE: Keep Crafture's playbook strategy and exact candidate numbers intact, but rewrite every pointer naturally in the candidate's own context (naming their latest company ${presentCompany ? `"${presentCompany}"` : '(not provided — do not invent a company name)'}, top missing skills, YOE level, and stated frustration/challenge). Never repeat identical boilerplate phrases across cards. You MAY cite public learning or job-search platforms (e.g. YouTube, BuiltIn, MyVisaJobs, Google, Levels.fyi, USCIS) as external resources, never as candidate employers or resume skills. Keep 100% 5th-grade plain English, zero corporate/AI buzzwords, and zero internal Phase thresholds.
 ${funnelDiagnosis.easyApplyTrap ? '- EASY APPLY TRAP WARNING: Candidate relies heavily on Easy Apply with low conversion. Explicitly mandate shifting to tailored direct company ATS applications and targeted networking in Day 1-7.' : ''}
 - STRICT PRIVACY RULE: NEVER quote internal threshold numbers or rules (such as 35/36, 13/16, 4/5, 4,000 apps, or the 60% Easy Apply rule) to the candidate in any output field. Only give practical, plain-English steps.
 

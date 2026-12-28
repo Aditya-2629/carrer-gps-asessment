@@ -12,7 +12,7 @@ import { computeDateFacts, formatDateFactsBlock } from '../../../utils/todayDate
 import { repairJoinedWords, honestFocusNote } from '../../../utils/candidateText.js'
 import { ResumeAgentValidator } from '../resumeAgent.validator.js'
 import { keywordMatchesText } from '../market/keywordAlignment.js'
-import { buildRewriteBrief, checkRewrite, buildAdminFlags, repairBulletTense } from '../validation/rewriteGuards.js'
+import { buildRewriteBrief, checkRewrite, buildAdminFlags, repairBulletTense, stripInventedSeniority, repairBrokenParticipleModifiers } from '../validation/rewriteGuards.js'
 import { dedupeSkillsWall, repairGuardErrors, computeShipGate } from '../validation/guardHardening.js'
 import { repairBulletSafety } from '../validation/bulletSafetyRepair.js'
 import { runRewriteCritic, buildFixRetryMessages, runDeterministicResumeCritic, redistributeMetricStacking, sanitizeMetricDeclarations, isJunkMetricDeclaration, revalidateCriticIssuesAgainstShipped, actionableFixIssues, buildSummaryRepairBrief, resolveSummaryRepair, validateSummaryRepair } from '../validation/rewriteCritic.js'
@@ -22,7 +22,7 @@ import { runBulletCriticLoop } from '../bulletEngine/criticLoop.js'
 import { buildShippedResume } from '../../../utils/canonicalShippedSchema.js'
 import { planDensityMetrics as planSuggestedMetrics } from '../bulletEngine/metricDensity.js'
 import { computeDensityFromTexts } from '../bulletEngine/metricNumber.js'
-import { applyJdWeaveFallback, stripNoSenseWeaves, stripDomainHijackWeaves, recomputeWeaveGate, applyWeaveTopUpAfterRollback } from '../bulletEngine/jdWeaveFallback.js'
+import { applyJdWeaveFallback, stripNoSenseWeaves, stripDomainHijackWeaves, recomputeWeaveGate, applyWeaveTopUpAfterRollback, attemptTargetedNaturalReweave } from '../bulletEngine/jdWeaveFallback.js'
 import { stripMarkdownLeak, stripMarkdownFromBullets } from '../../../utils/markdownGuard.js'
 import { calibrateBulletClaims } from '../bulletEngine/claimCalibration.js'
 import { applyKeywordOwnershipGuard } from '../bulletEngine/keywordOwnershipGuard.js'
@@ -3141,6 +3141,51 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       liveBulletCriticLoop = { status: 'degraded', degraded: true, error: String(bclErr?.message || bclErr), rewriteCalls: 0, attemptsByBulletId: {}, remainingIssues: [], adminFlags: [] }
       console.error('[FullResumeRewrite] bullet critic loop degraded:', bclErr?.message || bclErr)
     }
+    // Sprint 4B Task 1B: targeted natural re-weave for proof-backed
+    // assigned skills skipped by writer or lost during repair/rollback,
+    // strictly bounded by globalRetryBudget (Decision #1 + #2).
+    if (globalRetryBudget.used < globalRetryBudget.max && (bulletEnginePlan?.weavePlan?.skillAssignments?.length || 0) > 0) {
+      try {
+        const reweaveRes = await attemptTargetedNaturalReweave({
+          bullets,
+          weavePlan: bulletEnginePlan.weavePlan,
+          remainingBudget: Math.min(2, globalRetryBudget.max - globalRetryBudget.used),
+          rewriteFn: async ({ skill, original, current }) => {
+            const res = await generate({
+              purpose: 'targeted_natural_reweave',
+              model,
+              preferredProvider: 'openrouter',
+              responseFormat: 'json_object',
+              temperature: 0.2,
+              maxTokens: 350,
+              signal,
+              messages: [
+                { role: 'system', content: 'Integrate the SINGLE assigned skill naturally into this exact resume bullet using real candidate work wording. Never tack clauses like "including X as part of this work". Preserve every fact, number, and qualifier. Return ONLY JSON: {"rewritten":"..."}' },
+                { role: 'user', content: `SKILL_TO_WEAVE: ${skill}\nORIGINAL: ${original}\nCURRENT: ${current}` },
+              ],
+            })
+            const raw = String(res?.text || res?.content || '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim()
+            let parsed = null
+            try { parsed = JSON.parse(raw) } catch { parsed = ResumeAgentValidator.cleanAndParse(raw) }
+            return typeof parsed?.rewritten === 'string' ? parsed.rewritten.trim() : null
+          },
+        })
+        if (reweaveRes.attempts > 0) {
+          globalRetryBudget.used += reweaveRes.attempts
+          if (reweaveRes.rewoven.length > 0) {
+            bullets = reweaveRes.bullets.map((b) => syncShippedRewriteAliases({ ...b }, b.rewritten || resolveShippedRewriteText(b)))
+            checks = runChecks()
+            jdWeaveFallback = {
+              ...(jdWeaveFallback || {}),
+              woven: [...(jdWeaveFallback?.woven || []), ...reweaveRes.rewoven],
+              weaveGate: recomputeWeaveGate(bullets, bulletEnginePlan.weavePlan, jdWeaveFallback?.weaveGate),
+            }
+          }
+        }
+      } catch (rwErr) {
+        console.warn('[FullResumeRewrite] targeted natural re-weave skipped:', rwErr?.message || rwErr)
+      }
+    }
     // Ship-gate repair before flagging (28 Dec 2026, Alekya run):
     // quality-lane/fix-round text can reintroduce a past-tense opener
     // in a current role ("Showcased...", "Collaborated...") and a
@@ -3222,11 +3267,21 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           initialIssues: scored.issues || [], extraFaults,
           summary: cleanRewrittenSummary,
           deterministicFallbackAllowed: true }
+      if (globalRetryBudget.used >= globalRetryBudget.max)
+        return { attempted: false, accepted: false, stage,
+          reason: 'global_retry_budget_exhausted',
+          rounds: [], criticCalls: 0, estCostPaise: 0,
+          initialIssues: scored.issues || [], extraFaults,
+          summary: cleanRewrittenSummary,
+          deterministicFallbackAllowed: true }
+      const remBudget = Math.max(0, globalRetryBudget.max - globalRetryBudget.used)
       const loop = await runSummaryCriticRewriteLoop(structured,
         { key: 'shipped-summary', ...scored },
         { llmGenerate: generate, voice: brief.summaryVoice?.voice || null,
           domainLabel: detectedDomain || '', extraFaults,
+          maxRounds: Math.min(1, remBudget),
           validateCandidate: (candidate) => shippedSummaryFaults(candidate) })
+      globalRetryBudget.used += (loop.criticCalls || 0)
       return { attempted: true, accepted: loop.accepted, stage,
         reason: loop.reason, rounds: loop.rounds,
         criticCalls: loop.criticCalls, estCostPaise: loop.estCostPaise,
@@ -3678,6 +3733,27 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           cleanRewrittenSummary = freshCodeSummary
           shipGateRepair.summarySource = 'deterministic_summary_recovery'
           shipGateRepair.actions.push(`summary-recovery-adopted:errors ${preRecoveryChecks.errors.length}->${candidateChecks.errors.length}`)
+        }
+      }
+      // Sprint 4 deterministic summary cleanup: repair broken tense-shifted
+      // noun modifiers (e.g. "processed guides" -> "process guides") and strip
+      // any unbacked Senior/Staff/Principal/Lead/Manager title modifier.
+      {
+        const partFixed = repairBrokenParticipleModifiers(cleanRewrittenSummary)
+        if (partFixed.fixes.length > 0) {
+          cleanRewrittenSummary = partFixed.text
+          shipGateRepair.actions.push(`participle-modifier-repaired:${partFixed.fixes.map((f) => `${f.from}->${f.to}`).join(',')}`)
+        }
+        const roleTitlesForSeniority = (canonicalResume?.experiences || canonicalResume?.experience || [])
+          .map((e) => e?.role || e?.title || '').join(' ')
+        const senFixed = stripInventedSeniority(cleanRewrittenSummary, {
+          originalSummary: origSummaryText,
+          roleTitles: roleTitlesForSeniority,
+          verifiedYears: lockedClaimableYears,
+        })
+        if (senFixed.stripped.length > 0) {
+          cleanRewrittenSummary = senFixed.text
+          shipGateRepair.actions.push(`seniority-invented-stripped:${senFixed.stripped.join(',')}`)
         }
       }
       if (shipped53.summary !== cleanRewrittenSummary && shipGateRepair.summarySource !== 'deterministic_summary_recovery') {

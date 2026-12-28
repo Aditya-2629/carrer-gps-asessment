@@ -2422,7 +2422,7 @@ export function checkRewrite({
   // Fresher/junior inflated to Senior/Staff/Principal in the summary when
   // neither the original summary nor any real role title carries it.
   {
-    const seniorRe = /\b(senior|staff|principal|distinguished|lead)\b/i
+    const seniorRe = /\b(senior|staff|principal|distinguished|lead|manager)\b/i
     const roleTitles = (canonicalResume?.experiences || canonicalResume?.experience || [])
       .map((e) => e?.role || e?.title || '').join(' ')
     if (seniorRe.test(foldUnicode(summaryText)) && !seniorRe.test(foldUnicode(originalSummary || '')) &&
@@ -2730,4 +2730,67 @@ export function buildAdminFlags(bullets = [], { missingSkills = [], existingSkil
   return flags
 }
 
-export default { detectVerbTense, checkBulletTense, buildRewriteBrief, checkRewrite, buildAdminFlags, wordBoundaryIncludes, isNonUseSkillContext, extractNumberTokens }
+/**
+ * Sprint 4 deterministic guard: strip unbacked seniority modifiers
+ * (Senior / Staff / Principal / Distinguished / Lead / Manager) from a
+ * summary when neither the original summary, real role titles, nor
+ * >= 5 verified years support them. Universal dynamic rule.
+ */
+export function stripInventedSeniority(summaryText = '', {
+  originalSummary = '',
+  roleTitles = '',
+  verifiedYears = null,
+} = {}) {
+  const src = String(summaryText || '')
+  if (!src.trim()) return { text: src, stripped: [] }
+  const seniorRe = /\b(senior|staff|principal|distinguished|lead|manager)\b/gi
+  const hasSeniority = (s) => /\b(senior|staff|principal|distinguished|lead|manager)\b/i.test(foldUnicode(s || ''))
+  if (hasSeniority(originalSummary) || hasSeniority(roleTitles)) {
+    return { text: src, stripped: [] }
+  }
+  const yearsNum = typeof verifiedYears === 'number'
+    ? verifiedYears
+    : (Number.parseFloat(String(verifiedYears || '').match(/(\d+(?:\.\d+)?)/)?.[1] || '') || 0)
+  if (yearsNum >= 5) return { text: src, stripped: [] }
+  const stripped = []
+  const cleaned = src
+    .replace(seniorRe, (m) => { stripped.push(m); return '' })
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+([.,;:])/g, '$1')
+    .replace(/^\s*([a-z])/, (_, c) => c.toUpperCase())
+    .trim()
+  return { text: cleaned, stripped }
+}
+
+/**
+ * Sprint 4 deterministic grammar/participle guard: fixes unambiguous
+ * tense-shifted noun modifiers in summaries (e.g., "processed guides" ->
+ * "process guides", "tested scripts" -> "test scripts"). Conservative
+ * allowlist — never mutates valid passive clauses ("processed claims",
+ * "reviewed pull requests").
+ */
+const BROKEN_PARTICIPLE_MAP = [
+  [/\bprocessed\s+(guides?|manuals?|playbooks?|templates?|checklists?|runbooks?|sops?|workflows?|frameworks?|standards?|protocols?|procedures?|policies|maps?|diagrams?|flows?|documents?|documentation)\b/gi, 'process $1'],
+  [/\btested\s+(guides?|manuals?|playbooks?|plans?|strategies?|cases?|scripts?|suites?|harnesses?|frameworks?|protocols?)\b/gi, 'test $1'],
+  [/\btracked\s+(systems?|tools?|sheets?|logs?|boards?|dashboards?|guides?|workflows?)\b/gi, 'tracking $1'],
+  [/\breported\s+(guides?|manuals?|templates?|dashboards?|workflows?|frameworks?|pipelines?|tools?|layers?)\b/gi, 'reporting $1'],
+  [/\bmonitored\s+(guides?|dashboards?|tools?|alerts?|systems?|frameworks?|pipelines?|stacks?)\b/gi, 'monitoring $1'],
+  [/\bscheduled\s+(guides?|tools?|frameworks?|pipelines?|systems?|engines?)\b/gi, 'scheduling $1'],
+  [/\bsupported\s+(guides?|manuals?|playbooks?|tickets?|queues?|tiers?|teams?|desks?)\b/gi, 'support $1'],
+  [/\baudited\s+(guides?|manuals?|logs?|trails?|checklists?|frameworks?|templates?)\b/gi, 'audit $1'],
+  [/\bmapped\s+(guides?|templates?|docs?|documentation|layers?|schemas?)\b/gi, 'mapping $1'],
+]
+export function repairBrokenParticipleModifiers(text = '') {
+  let out = String(text || '')
+  const fixes = []
+  for (const [re, replacement] of BROKEN_PARTICIPLE_MAP) {
+    out = out.replace(re, (match, noun) => {
+      const fixed = replacement.replace('$1', noun)
+      if (match !== fixed) fixes.push({ from: match, to: fixed })
+      return fixed
+    })
+  }
+  return { text: out, fixes }
+}
+
+export default { detectVerbTense, checkBulletTense, buildRewriteBrief, checkRewrite, buildAdminFlags, wordBoundaryIncludes, isNonUseSkillContext, extractNumberTokens, stripInventedSeniority, repairBrokenParticipleModifiers }
