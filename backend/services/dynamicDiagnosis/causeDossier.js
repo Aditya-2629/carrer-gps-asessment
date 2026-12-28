@@ -480,9 +480,17 @@ export function buildCauseDossier(input = {}) {
     keywordAlignment: ka
       ? {
           provenInExperience: stringListOrNull(ka.matchedInExperience || ka.evidencedInWork, 25, redact),
-          missingFromResume: stringListOrNull(ka.missingFromResume || ka.missingMarketSkillsRanked, 25, redact),
+          // Empty missing list (empty bucket) ko ranked objects se
+          // mat bharo — woh missing proof nahi, pending market hai.
+          missingFromResume: stringListOrNull(
+            Array.isArray(ka.missingFromResume) ? ka.missingFromResume : ka.missingMarketSkillsRanked, 25, redact),
           skillsOnlyUnverified: stringListOrNull(ka.skillsOnlyUnverified, 25, redact),
-          marketMatchPct: typeof ka.marketMatchPct === 'number' ? ka.marketMatchPct : null,
+          marketMatchPct: typeof ka.marketMatchPct === 'number' ? ka.marketMatchPct
+            : (typeof ka.matchPercent === 'number' ? ka.matchPercent
+              : (typeof ka.matchRate === 'number' ? ka.matchRate : null)),
+          marketDataPending: ka.marketDataPending === true || ka.marketDataState === 'empty_bucket',
+          jdSampleSize: typeof ka.jdSampleSize === 'number' ? ka.jdSampleSize
+            : (typeof ka.sampleSize === 'number' ? ka.sampleSize : null),
         }
       : null,
   }

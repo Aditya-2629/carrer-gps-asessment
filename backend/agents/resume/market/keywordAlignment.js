@@ -1715,7 +1715,9 @@ export const SEMANTIC_SLOTS = {
   },
   cloud_slot: {
     matchKw: /\b(aws|azure|gcp|docker|kubernetes|k8s|ecs|eks|terraform|ci\/cd|clouds?|ansible|helm|cloudformation|linux|git|github|gitlab)\b/i,
-    matchBullet: /\b(deploy|deployment|deploying|microservices?|infrastructure|clouds?|containers?|containerized|pipelines?|clusters?|ci\/cd|version\s+control|releases?)\b/i,
+    // Bare "pipelines" hata diya: ETL/data pipeline bullet cloud
+    // slot match karke Docker weave kar deta tha (invented job).
+    matchBullet: /\b(deploy|deployment|deploying|microservices?|infrastructure|clouds?|containers?|containerized|ci\/cd\s+pipelines?|deployment\s+pipelines?|clusters?|ci\/cd|version\s+control)\b/i,
   },
   messaging_slot: {
     matchKw: /\b(kafka|rabbitmq|sqs|sns|redis|pub\/sub|celery|eventbridge|messages?|message\s+queues?|activemq)\b/i,
@@ -1853,18 +1855,35 @@ export const KEYWORD_INTERVIEW_CHEATSHEET = {
   },
 }
 
-export function getTalkingPointsForKeyword(keywordIn, slot = 'cloud_slot') {
+export function getTalkingPointsForKeyword(keywordIn, slot = 'cloud_slot', evidence = null) {
   const keyword = str49(keywordIn).trim() || 'this skill'
   const low = keyword.toLowerCase()
-  if (KEYWORD_INTERVIEW_CHEATSHEET[low]) {
-    return { ...KEYWORD_INTERVIEW_CHEATSHEET[low] }
-  }
-  for (const [key, data] of Object.entries(KEYWORD_INTERVIEW_CHEATSHEET)) {
-    if (low !== 'this skill' && (low.includes(key) || key.includes(low))) {
-      return { ...data }
+  // Evidence-gated script (28 Dec Docker case): resume bullet mein
+  // skill ka proof na ho to script kabhi "Verified in experience"
+  // ya invented job/metric nahi bolega. Unsupported = skills-wall
+  // only + prep verify; concepts seekhne ke liye hain, claim nahi.
+  const provenInBullet = evidence?.provenInBullet === true
+  const base = KEYWORD_INTERVIEW_CHEATSHEET[low]
+    || Object.entries(KEYWORD_INTERVIEW_CHEATSHEET)
+      .find(([key]) => low !== 'this skill' && (low.includes(key) || key.includes(low)))?.[1]
+    || null
+  if (!provenInBullet) {
+    return {
+      evidenceStatus: 'suggested_unverified',
+      verifiedInExperience: false,
+      whyRecruiterLookedForThis: base?.whyRecruiterLookedForThis
+        || `Recruiters screen for ${keyword} to verify hands-on execution.`,
+      howToSpeakToIt: `Your resume does not yet prove ${keyword} in a work bullet. Keep it on the skills wall only until you can name a real task where you used it yourself; prepare the concepts below, but do not claim a job, project or metric you cannot show.`,
+      sampleInterviewAnswer: `I have listed ${keyword} in my skills, but my resume bullets do not prove it yet. If asked, I will say plainly what I have and have not done with it, and explain the concepts I am preparing — I will not invent experience.`,
+      keyConceptsToMention: base?.keyConceptsToMention
+        || ['Core concepts', 'Production best practices', 'Error handling & resilience'],
+      prepVerify: `Confirm honestly: have you used ${keyword} in real work? If yes, add that bullet with the real scope. If not, keep it wall-only or remove it before sending.`,
     }
   }
+  if (base) return { ...base, evidenceStatus: 'proven_in_bullet', verifiedInExperience: true }
   return {
+    evidenceStatus: 'proven_in_bullet',
+    verifiedInExperience: true,
     whyRecruiterLookedForThis: `Recruiters screen for ${keyword} as an industry-standard skill to verify hands-on execution and modern stack proficiency.`,
     howToSpeakToIt: `Explain your architecture decisions with ${keyword}, how you integrated it with surrounding services, and the measurable reliability or performance gains achieved.`,
     sampleInterviewAnswer: `I leveraged ${keyword} to streamline our engineering workflow and enhance production stability, ensuring our team delivered dependable, scalable results.`,
@@ -1877,7 +1896,8 @@ export function buildInterviewTalkingPointsLedger(wovenResults = []) {
   return wovenResults.filter((i) => i && typeof i === 'object').map((item) => {
     const kw = str49(item.wovenKeyword) || (Array.isArray(item.wovenKeywords) ? str49(item.wovenKeywords[0]) : '')
     const points = (item.interviewTalkingPoints && typeof item.interviewTalkingPoints === 'object')
-      ? item.interviewTalkingPoints : getTalkingPointsForKeyword(kw, item.slot)
+      ? item.interviewTalkingPoints
+      : getTalkingPointsForKeyword(kw, item.slot, { provenInBullet: item.verifiedInExperience === true })
     return {
       keyword: kw,
       slot: str49(item.slot) || 'cloud_slot',
@@ -1888,6 +1908,9 @@ export function buildInterviewTalkingPointsLedger(wovenResults = []) {
       wovenBullet: str49(item.readyToUseRewrite) || str49(item.rewrittenText),
       recruiterCritique: str49(item.recruiterCritique),
       interviewTalkingPoints: points,
+      evidenceStatus: item.evidenceStatus || points.evidenceStatus || 'suggested_unverified',
+      verifiedInExperience: item.verifiedInExperience === true && points.verifiedInExperience === true,
+      prepVerify: item.prepVerify || points.prepVerify || null,
       whyRecruiterLookedForThis: points.whyRecruiterLookedForThis,
       howToSpeakToIt: points.howToSpeakToIt,
       sampleInterviewAnswer: points.sampleInterviewAnswer,
@@ -2078,14 +2101,11 @@ export function weaveKeywordsIntoBullets(experiences = [], missingKeywords = [],
       return slotDef.matchBullet.test(fb.origText)
     })
 
-    // If no slot match, fallback to any unused bullet with length >= 25
-    if (!targetCandidate) {
-      targetCandidate = flattenedBullets.find((fb) => {
-        if (usedBulletIds.has(fb.bulletId)) return false
-        if (kwRegex.test(fb.origText)) return false
-        return fb.origText.length >= 25
-      })
-    }
+    // No slot match = no weave. Pehle koi bhi lambi bullet (e.g. ETL
+    // job) utha kar Docker weave ho jaata tha aur script usi job ka
+    // invented experience claim karta tha. Unsupported skill
+    // wall-only + prep-verify rahegi, random bullet mein nahi ghusegi.
+    if (!targetCandidate) continue
 
     if (targetCandidate) {
       const rewritten = naturalWeave(targetCandidate.origText, cand.keyword, slot)
@@ -2098,14 +2118,19 @@ export function weaveKeywordsIntoBullets(experiences = [], missingKeywords = [],
         company: targetCandidate.company,
         role: targetCandidate.role,
         originalText: targetCandidate.origText,
-        recruiterCritique: `Line lacked verified hands-on evidence of ${cand.keyword} (${cand.source === 'missing_jd' ? 'high-demand JD keyword' : 'stranded technical skill'}). Woven into tooling clause.`,
+        recruiterCritique: `Line lacked verified hands-on evidence of ${cand.keyword} (${cand.source === 'missing_jd' ? 'high-demand JD keyword' : 'listed skill, not proven in bullets'}). Suggested label only — keep only if you truly used it; otherwise wall-only.`,
         wovenKeyword: cand.keyword,
         wovenKeywords: [cand.keyword],
         slot,
         priority: cand.priority,
+        // Woven skill original bullet mein proven nahi hai:
+        // suggested_unverified, kabhi verified-in-experience nahi.
+        evidenceStatus: 'suggested_unverified',
+        verifiedInExperience: false,
+        prepVerify: `Confirm honestly: have you used ${cand.keyword} in real work? If not, remove the label and keep it off the resume (wall-only at most).`,
         readyToUseRewrite: rewritten,
         rewrittenText: rewritten,
-        interviewTalkingPoints: getTalkingPointsForKeyword(cand.keyword, slot),
+        interviewTalkingPoints: getTalkingPointsForKeyword(cand.keyword, slot, { provenInBullet: false }),
       })
     }
   }
@@ -2152,7 +2177,15 @@ export function weaveKeywordsIntoBullets(experiences = [], missingKeywords = [],
 export async function findSameRoleSiblingMarketVersion(exactKey) {
   try {
     if (!exactKey || typeof exactKey !== 'string' || !exactKey.includes('::')) return null
-    const [roleSlug, yoeBucket] = exactKey.split('::')
+    // 3-part key (role::specialization::band) sahi parse karo: pehle
+    // split[1] ko YOE samjha jaata tha aur koi bhi same-role bucket
+    // (healthcare/data-heavy) sibling ban jaata tha — Full Stack par
+    // BigQuery/Looker/dbt chips yahi se aa sakte the. Sibling sirf
+    // same specialization ya base role bucket hoga.
+    const parts = exactKey.split('::').filter(Boolean)
+    const roleSlug = parts[0]
+    const middleSlug = parts.length >= 3 ? parts[1] : null
+    const yoeBucket = parts[parts.length - 1]
     if (!roleSlug) return null
 
     // Strictly same role prefix query
@@ -2168,6 +2201,11 @@ export async function findSameRoleSiblingMarketVersion(exactKey) {
     const candidateBuckets = new Map()
     for (const v of versions) {
       if (v.bucketKey === exactKey) continue
+      const vParts = String(v.bucketKey || '').split('::').filter(Boolean)
+      const vMiddle = vParts.length >= 3 ? vParts[1] : null
+      // Dusri specialization/domain ka bucket kabhi sibling nahi;
+      // base (2-part) ya same-middle hi chalega.
+      if (vMiddle && vMiddle !== middleSlug) continue
       const jdsCount = v.jobs?.length || v.totalJds || v.marketProfile?.sampleSize || 0
       const skillsCount = Array.isArray(v.marketProfile?.skills) ? v.marketProfile.skills.length : 0
       if (jdsCount >= 8 && skillsCount >= 4) {
@@ -2190,8 +2228,10 @@ export async function findSameRoleSiblingMarketVersion(exactKey) {
     const targetIdx = YOE_INDEX[yoeBucket] ?? 1.5
 
     const sortedCandidates = Array.from(candidateBuckets.values()).sort((a, b) => {
-      const aExp = a.siblingKey.split('::')[1] || ''
-      const bExp = b.siblingKey.split('::')[1] || ''
+      const aParts = a.siblingKey.split('::').filter(Boolean)
+      const bParts = b.siblingKey.split('::').filter(Boolean)
+      const aExp = aParts[aParts.length - 1] || ''
+      const bExp = bParts[bParts.length - 1] || ''
       const distA = Math.abs((YOE_INDEX[aExp] ?? 1.5) - targetIdx)
       const distB = Math.abs((YOE_INDEX[bExp] ?? 1.5) - targetIdx)
       if (distA !== distB) return distA - distB

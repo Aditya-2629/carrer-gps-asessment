@@ -293,6 +293,14 @@ export function isTrueQuantified(text) {
   if (/\b(?:\d+\s*-?\s*person(?:\s+(?:team|squad|pod|group|department|org|organization|engineers|staff|members))?|team\s+of\s+\d+|led\s+\d+\s*(?:engineers|developers|people|analysts|members|designers))\b/i.test(clean)) return true
   // 7. Production scale descriptors with numbers (e.g. 24-bed ICU, 50+ enterprise clients)
   if (/\b\d{2,}\+?\s+(?:production|enterprise|distributed|active|concurrent|client|bed)\b/i.test(clean)) return true
+  // 7b. Number + work-context noun counts (28 Dec: "50+ APIs" aur
+  // "3-person team" wale bullets 0/28 quantified dikh rahe the kyunki
+  // noun list mein APIs/screens/modules jaise shabd hi nahi the).
+  if (/\b\d+(?:,\d{3})*\+?\s*(?:[a-z]+-)?(?:rest\s+)?(?:apis?|endpoints?|screens?|pages?|modules?|components?|jobs?|workflows?|datasets?|models?|features?|services?|microservices?|integrations?|automations?|dashboards?|reports?|queries|tables?|pipelines?|deployments?|releases?|tickets?|users?|customers?|clients?|records?|transactions?|requests?|events?|tests?|test\s+cases?|environments?|clusters?|nodes?|servers?|containers?|members?|engineers?|developers?|people|stakeholders?|vendors?|partners?|regions?|countries|stores?|warehouses?|skus?|orders?|invoices?|claims?|patients?|students?|employees?)\b/i.test(clean)) return true
+  // 7c. "50+" / "100+" scale marker with a following noun phrase
+  if (/\b\d+\+\s+[a-z][a-z-]+\b/i.test(clean)) return true
+  // 7d. Spelled-out small counts with context (three-person team, five APIs)
+  if (/\b(?:two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty)[-\s](?:person|member|engineer|developer)?[-\s]?(?:team|apis?|endpoints?|services?|modules?|dashboards?|reports?|pipelines?|members?|engineers?|developers?|people)\b/i.test(clean)) return true
   // 8. WCAG compliance standards with specific version or levels
   if (/\bwcag\s*(?:2\.[012]|2\s*aa)\b/i.test(clean)) return true
 
@@ -902,10 +910,9 @@ export function computeScorecard({
   const totalPossibleParts = Math.max(1, totalBullets * 5)
   const fivePartRatio = activeParts / totalPossibleParts
   const fivePartBonus = fivePartRatio >= 0.7 ? 5 : 0
-  const origQuantCount = bulletAudit.filter((b) => /\d+[%kKmMbB]?|\$\d+/.test(String(b.originalText || b.original || ''))).length
-  const origQuantDensity = (typeof quant.density === 'number' && Number.isFinite(quant.density))
-    ? quant.density
-    : (totalBullets > 0 ? origQuantCount / totalBullets : 0)
+  const origQuantCount = bulletAudit.filter((b) => b.hasQuantifier === true
+    || isTrueQuantified(String(b.text || b.originalText || b.original || ''))).length
+  const origQuantDensity = totalBullets > 0 ? origQuantCount / totalBullets : 0
   const baseImpactScore = Math.round(35 + origQuantDensity * 55)
   const hurtingImpactPenalty = Math.min(hurtingCount, 8)
 
@@ -1383,11 +1390,21 @@ function buildChecks({
     allBulletTexts = bulletAudit.map((b) => String(b?.original || b?.originalText || b?.rewritten || '').trim()).filter(Boolean)
   }
 
-  // 1. Quantified achievements
-  const effectiveTotalBullets = (quant?.totalBullets > 0 ? quant.totalBullets : allBulletTexts.length) || bulletAudit.length
-  const effectiveQuantifiedBullets = quant?.totalBullets > 0
-    ? (quant.quantifiedBullets ?? 0)
-    : allBulletTexts.filter((t) => /\d/.test(t)).length
+  // 1. Quantified achievements — ek hi source: bulletAudit
+  // (isTrueQuantified + signals). Pehle check purana quant rollup
+  // padhta tha aur section audit naya count, dono alag bolte the.
+  const auditQuantified = Array.isArray(bulletAudit) && bulletAudit.length > 0
+    ? bulletAudit.filter((b) => b.hasQuantifier === true || b.isQuantified === true
+        || isTrueQuantified(b.text || b.originalText || b.original || '')).length
+    : null
+  const effectiveTotalBullets = (Array.isArray(bulletAudit) && bulletAudit.length > 0)
+    ? bulletAudit.length
+    : ((quant?.totalBullets > 0 ? quant.totalBullets : allBulletTexts.length) || bulletAudit.length)
+  const effectiveQuantifiedBullets = auditQuantified != null
+    ? auditQuantified
+    : (quant?.totalBullets > 0
+      ? (quant.quantifiedBullets ?? 0)
+      : allBulletTexts.filter((t) => isTrueQuantified(t)).length)
   const density = effectiveTotalBullets > 0 ? effectiveQuantifiedBullets / effectiveTotalBullets : (quant?.density || 0)
   checks.push({
     id: 'quantified_evidence',
@@ -1817,39 +1834,46 @@ export function buildBulletAudit({ analysis, canonicalResume, bulletSignalsList,
         let fivePartFlags
         let isResponsibilityOnly
 
+        // Helping/hurting ek hi sach se: bullet ke apne parts.
+        // Pehle koi bhi issue/upgrade/missingElement/status-warn
+        // STAR-complete quantified bullet ko bhi hurting bana deta tha
+        // (5 STAR-complete, 0/28 helping — 28 Dec). Minor polish
+        // (status warn) helping verdict nahi badlega; hurting sirf
+        // jab metric+outcome dono gayab hon ya responsibility-only ho.
+        const detHasVerb = !hasWeakOpener && sig?.tenseIssue !== 'gerund_opening'
+        const detHasSkill = Boolean(sig?.technologyCount > 0 || (sig?.technologies && sig.technologies.length > 0))
+        const detHasCollab = /team|cross-functional|stakeholder|partner|mentor|lead|client|engineer/i.test(b.text)
+        const detHasMetric = Boolean(sig?.hasQuantifier || isTrueQuantified(b.text))
+        const detHasOutcome = Boolean(detHasMetric || sig?.hasQualitativeOutcome
+          || /result|improv|reduc|increas|achiev|accelerat|deliver|launch|ship|automat|migrat|optimi[sz]/i.test(b.text))
+
         if (bEval) {
-          verdict = bEval.verdict === 'hurting' ? 'hurting' : 'helping'
           const flags = bEval.fivePartFlags && typeof bEval.fivePartFlags === 'object' ? bEval.fivePartFlags : {}
           fivePartFlags = {
-            actionVerb: Boolean(flags.actionVerb),
-            hardSkill: Boolean(flags.hardSkill),
-            collaboration: Boolean(flags.collaboration),
-            metric: Boolean(flags.metric),
-            outcome: Boolean(flags.outcome),
+            actionVerb: Boolean(flags.actionVerb) || detHasVerb,
+            hardSkill: Boolean(flags.hardSkill) || detHasSkill,
+            collaboration: Boolean(flags.collaboration) || detHasCollab,
+            metric: Boolean(flags.metric) || detHasMetric,
+            outcome: Boolean(flags.outcome) || detHasOutcome,
           }
-          isResponsibilityOnly = Boolean(bEval.isResponsibilityOnly)
+          isResponsibilityOnly = Boolean(bEval.isResponsibilityOnly) && !fivePartFlags.metric && !fivePartFlags.outcome
         } else {
-          const hasVerb = !hasWeakOpener && sig?.tenseIssue !== 'gerund_opening'
-          const hasSkill = Boolean(sig?.technologyCount > 0 || (sig?.technologies && sig.technologies.length > 0))
-          const hasCollab = /team|cross-functional|stakeholder|partner|mentor|lead|client|engineer/i.test(b.text)
-          const hasMetric = Boolean(sig?.hasQuantifier || /\d+%?|\$\d+/i.test(b.text))
-          const hasOutcome = Boolean(sig?.hasQuantifier || sig?.hasQualitativeOutcome || /result|improv|reduc|increas|achiev|accelerat/i.test(b.text))
-
           fivePartFlags = {
-            actionVerb: hasVerb,
-            hardSkill: hasSkill,
-            collaboration: hasCollab,
-            metric: hasMetric,
-            outcome: hasOutcome,
+            actionVerb: detHasVerb,
+            hardSkill: detHasSkill,
+            collaboration: detHasCollab,
+            metric: detHasMetric,
+            outcome: detHasOutcome,
           }
-          isResponsibilityOnly = Boolean(hasWeakOpener && !hasMetric && !hasOutcome)
-          verdict = isOrigStrongQuantified && !issue
-            ? 'helping'
-            : (status === 'pass' && !hasWeakOpener && (hasMetric || hasOutcome)) ? 'helping' : 'hurting'
+          isResponsibilityOnly = Boolean(hasWeakOpener && !detHasMetric && !detHasOutcome)
         }
+        const partsPresent = Object.values(fivePartFlags).filter(Boolean).length
+        const starComplete = partsPresent >= 4 && fivePartFlags.metric && fivePartFlags.outcome
+        verdict = (starComplete
+          || (fivePartFlags.actionVerb && (fivePartFlags.metric || fivePartFlags.outcome) && !isResponsibilityOnly))
+          ? 'helping' : 'hurting'
 
-        if (verdict === 'hurting' || isEvalHurting || status !== 'pass') {
-          verdict = 'hurting'
+        if (verdict === 'hurting') {
           if (status === 'pass') {
             status = 'warn'
           }
@@ -1948,6 +1972,7 @@ export function buildBulletAudit({ analysis, canonicalResume, bulletSignalsList,
           category: issue?.category || null,
           verdict,
           fivePartFlags,
+          starComplete,
           isResponsibilityOnly,
           impactScore: status === 'pass' ? 92 : status === 'warn' ? 68 : 35,
         })

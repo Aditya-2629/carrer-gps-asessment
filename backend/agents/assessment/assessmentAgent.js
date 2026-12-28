@@ -185,8 +185,12 @@ export function computeCareerGpsScore({
   const ans = { ...answers }
 
   // ── Pillar 1: Resume & ATS Integrity (Max 25 pts, Weight: 25%) ──
-  const resumeScore100 = resumeAgent?.dashboard?.score ?? resumeAgent?.score ?? 68
-  const resumeEarned = Math.min(25, Math.max(0, Math.round((resumeScore100 / 100) * 25)))
+  // Score na ho to invented 68 nahi: pillar not_assessed, GPS
+  // measured pillars par renormalize hoga (neeche).
+  const resumeScoreRaw = resumeAgent?.dashboard?.score ?? resumeAgent?.score ?? null
+  const resumeAssessed = typeof resumeScoreRaw === 'number' && Number.isFinite(resumeScoreRaw)
+  const resumeScore100 = resumeAssessed ? resumeScoreRaw : 0
+  const resumeEarned = resumeAssessed ? Math.min(25, Math.max(0, Math.round((resumeScore100 / 100) * 25))) : null
   const resumeRatio = resumeScore100 / 100
 
   const resumeChecks = [
@@ -205,7 +209,11 @@ export function computeCareerGpsScore({
   ]
 
   // ── Pillar 2: LinkedIn & Cross-Channel Consistency (Max 25 pts, Weight: 25%) ──
-  const liScore100 = linkedinAgent?.score ?? 65
+  // Profile assess na hua ho to invented 65 kabhi nahi (28 Dec:
+  // URL diya, scrape fail, phir bhi andar 65 chal raha tha).
+  const liAssessed = linkedinAgent?.dataAvailable === true
+    && typeof linkedinAgent?.score === 'number' && Number.isFinite(linkedinAgent.score)
+  const liScore100 = liAssessed ? linkedinAgent.score : 0
   const liBasePts = Math.round((liScore100 / 100) * 20) // Scaled to 20 pts
 
   // Resume ↔ LinkedIn consistency (up to 5 pts)
@@ -217,18 +225,23 @@ export function computeCareerGpsScore({
     titleDrift: linkedinAgent?.discrepanciesAnalysis?.titleDrift || [],
   })
   const rawConsistencyPts = consistencyClassifier.points ?? 1.5 // 0 to 2
-  const consistencyPts = Math.min(5, Math.max(0, Math.round((rawConsistencyPts / 2) * 5 * 10) / 10))
-  const liEarned = Math.min(25, Math.max(0, Math.round(liBasePts + consistencyPts)))
+  const consistencyPts = liAssessed
+    ? Math.min(5, Math.max(0, Math.round((rawConsistencyPts / 2) * 5 * 10) / 10)) : null
+  const liEarned = liAssessed
+    ? Math.min(25, Math.max(0, Math.round(liBasePts + consistencyPts))) : null
   const liRatio = liScore100 / 100
 
+  const liCheck = (name, max, pts) => liAssessed
+    ? { name, max, points: pts, status: 'measured' }
+    : { name, max, points: null, status: 'not_assessed' }
   const liChecks = [
-    { name: 'Headline & positioning', max: 4, points: Math.min(4, Math.round(4 * liRatio * 10) / 10) },
-    { name: 'About section', max: 4, points: Math.min(4, Math.round(4 * liRatio * 10) / 10) },
-    { name: 'Experience quality', max: 4, points: Math.min(4, Math.round(4 * liRatio * 10) / 10) },
-    { name: 'Target-role alignment', max: 3, points: Math.min(3, Math.round(3 * liRatio * 10) / 10) },
-    { name: 'Skills & expertise', max: 3, points: Math.min(3, Math.round(3 * liRatio * 10) / 10) },
-    { name: 'Profile completeness', max: 2, points: Math.min(2, Math.round(2 * liRatio * 10) / 10) },
-    { name: 'Resume ↔ LinkedIn consistency', max: 5, points: consistencyPts },
+    liCheck('Headline & positioning', 4, Math.min(4, Math.round(4 * liRatio * 10) / 10)),
+    liCheck('About section', 4, Math.min(4, Math.round(4 * liRatio * 10) / 10)),
+    liCheck('Experience quality', 4, Math.min(4, Math.round(4 * liRatio * 10) / 10)),
+    liCheck('Target-role alignment', 3, Math.min(3, Math.round(3 * liRatio * 10) / 10)),
+    liCheck('Skills & expertise', 3, Math.min(3, Math.round(3 * liRatio * 10) / 10)),
+    liCheck('Profile completeness', 2, Math.min(2, Math.round(2 * liRatio * 10) / 10)),
+    liCheck('Resume ↔ LinkedIn consistency', 5, consistencyPts),
   ]
 
   // ── Pillar 3: Outreach & Pipeline Sourcing Velocity (Max 25 pts, Weight: 25%) ──
@@ -320,31 +333,39 @@ export function computeCareerGpsScore({
   ]
   const careerReadinessEarned = Math.min(5, Math.round(careerReadinessChecks.reduce((a, c) => a + c.points, 0)))
 
-  // Total GPS Score out of 100 (Exact sum of the 4 balanced pillars)
-  const gps_score = Math.min(100, Math.max(0,
-    resumeEarned + liEarned + outreachEarned + interviewEarned
-  ))
+  // Total GPS Score: measured pillars par renormalize; not_assessed
+  // pillar invented points nahi dega. Coverage saath jaata hai.
+  const _pillarPts = [resumeEarned, liEarned, outreachEarned, interviewEarned]
+  const _measuredPts = _pillarPts.filter((v) => v != null)
+  const gpsCoverage = _measuredPts.length / 4
+  const gps_score = _measuredPts.length
+    ? Math.min(100, Math.max(0, Math.round(
+        (_measuredPts.reduce((a, b) => a + b, 0) / (_measuredPts.length * 25)) * 100)))
+    : null
 
-  const grade = gps_score >= 85 ? 'A' : gps_score >= 70 ? 'B' : gps_score >= 55 ? 'C' : 'D'
-  const gradeLabel = gps_score >= 85 ? 'Excellent' : gps_score >= 70 ? 'Good' : gps_score >= 55 ? 'Needs Optimization' : 'Critical Focus Required'
+  const grade = gps_score == null ? null : gps_score >= 85 ? 'A' : gps_score >= 70 ? 'B' : gps_score >= 55 ? 'C' : 'D'
+  const gradeLabel = gps_score == null ? 'Not Assessed' : gps_score >= 85 ? 'Excellent' : gps_score >= 70 ? 'Good' : gps_score >= 55 ? 'Needs Optimization' : 'Critical Focus Required'
 
   // Four Balanced Pillars (25% Each)
   const four_pillars = {
     resume: {
-      score: Math.round((resumeEarned / 25) * 100),
+      score: resumeAssessed ? Math.round((resumeEarned / 25) * 100) : null,
+      assessed: resumeAssessed,
       points: resumeEarned,
       maxPoints: 25,
       weight: '25%',
       title: 'Resume & ATS Integrity',
     },
     linkedin: {
-      score: Math.round((liEarned / 25) * 100),
+      score: liAssessed ? Math.round((liEarned / 25) * 100) : null,
+      assessed: liAssessed,
+      reason: liAssessed ? null : (linkedinAgent?.reason || 'not_provided'),
       points: liEarned,
       maxPoints: 25,
       weight: '25%',
       title: 'LinkedIn & Cross-Channel Consistency',
-      consistencyTier: consistencyClassifier.tier,
-      consistencyDetails: consistencyClassifier,
+      consistencyTier: liAssessed ? consistencyClassifier.tier : null,
+      consistencyDetails: liAssessed ? consistencyClassifier : null,
     },
     outreach: {
       score: Math.round((outreachEarned / 25) * 100),
@@ -364,24 +385,28 @@ export function computeCareerGpsScore({
 
   return {
     gps_score,
+    gpsCoverage,
+    pillarsMeasured: _measuredPts.length,
     grade,
     gradeLabel,
     four_pillars,
     areas: {
       resume: {
         points: resumeEarned,
+        assessed: resumeAssessed,
         maxPoints: 25,
-        percentage: Math.round((resumeEarned / 25) * 100),
+        percentage: resumeAssessed ? Math.round((resumeEarned / 25) * 100) : null,
         title: 'Resume & Career Documents',
         checks: resumeChecks,
       },
       linkedin: {
-        points: Math.round((liEarned / 25) * 15),
+        points: liAssessed ? Math.round((liEarned / 25) * 15) : null,
+        assessed: liAssessed,
         maxPoints: 15,
-        percentage: Math.round((liEarned / 25) * 100),
+        percentage: liAssessed ? Math.round((liEarned / 25) * 100) : null,
         title: 'LinkedIn & Professional Brand',
-        consistencyTier: consistencyClassifier.tier,
-        consistencyDetails: consistencyClassifier,
+        consistencyTier: liAssessed ? consistencyClassifier.tier : null,
+        consistencyDetails: liAssessed ? consistencyClassifier : null,
         checks: liChecks,
       },
       jobSearch: {

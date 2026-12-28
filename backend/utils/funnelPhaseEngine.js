@@ -59,8 +59,20 @@ const scalar48 = (v) => {
   return null
 }
 const count48 = (v) => Math.max(0, scalar48(v) ?? 0)
+// Questionnaire range strings ("5–10") entered funnel ka hissa hain:
+// midpoint, deriveFunnelFromAnswers ke parseRangeOrNumber jaisa hi —
+// pehle yahan range = 0/missing ban jaata tha, report mein midpoint.
+const rangeOrScalar48 = (v) => {
+  const n = scalar48(v)
+  if (n !== null) return n
+  if (typeof v !== 'string') return null
+  const m = v.trim().replace(/,/g, '').match(/(\d+(?:\.\d+)?)\s*[–—-]\s*(\d+(?:\.\d+)?)/)
+  if (m) return Math.round(((Number(m[1]) + Number(m[2])) / 2) * 10) / 10
+  const single = v.trim().replace(/,/g, '').match(/^(\d+(?:\.\d+)?)\+?$/)
+  return single ? Number(single[1]) : null
+}
 const firstCount48 = (...vals) => {
-  for (const v of vals) { const n = scalar48(v); if (n !== null) return Math.max(0, n) }
+  for (const v of vals) { const n = rangeOrScalar48(v); if (n !== null) return Math.max(0, n) }
   return 0
 }
 
@@ -274,10 +286,28 @@ export function diagnoseFunnelPhase90d({
   const atsRaw = scalar48(atsScore)
   const ats = atsRaw === null ? null : Math.max(0, Math.min(100, atsRaw))
 
-  const callRatePct = totalApps > 0 ? Number(((calls / totalApps) * 100).toFixed(1)) : 0
-  const screenToTechPct = calls > 0 ? Number(((tech / calls) * 100).toFixed(1)) : 0
-  const techToFinalPct = tech > 0 ? Number(((finals / tech) * 100).toFixed(1)) : 0
-  const finalToOfferPct = finals > 0 ? Number(((offers / finals) * 100).toFixed(1)) : 0
+  // Ek hi entered funnel, ek hi denominator chain:
+  // applications -> screening stage (calls + assessments + AI
+  // interviews, teeno entered counts) -> technical -> final -> offer.
+  // Pehle appToScreen sirf calls/apps tha aur screenToTech sirf
+  // tech/calls, jabki phase gate calls+assessments+AI ginta tha —
+  // isiliye ek hi page par 38% aur 53% dono "pass rate" dikhte the.
+  const pctOf = (num, den) => (den > 0 ? Number(Math.min(100, (num / den) * 100).toFixed(1)) : 0)
+  const callRatePct = pctOf(calls, totalApps)
+  const appToScreeningPct = pctOf(screensAndAssessments, totalApps)
+  const screenToTechPct = pctOf(tech, screensAndAssessments)
+  const techToFinalPct = pctOf(finals, tech)
+  const finalToOfferPct = pctOf(offers, finals)
+  const stageRates = [
+    { id: 'applications_to_screening', label: 'Applications to screening (calls + assessments + AI interviews)',
+      numerator: screensAndAssessments, denominator: totalApps, pct: appToScreeningPct },
+    { id: 'screening_to_technical', label: 'Screening stage to technical rounds',
+      numerator: tech, denominator: screensAndAssessments, pct: screenToTechPct },
+    { id: 'technical_to_final', label: 'Technical rounds to final rounds',
+      numerator: finals, denominator: tech, pct: techToFinalPct },
+    { id: 'final_to_offer', label: 'Final rounds to offers',
+      numerator: offers, denominator: finals, pct: finalToOfferPct },
+  ]
 
   let phase = 'Phase 1'
   let phaseNumber = 1
@@ -370,11 +400,17 @@ export function diagnoseFunnelPhase90d({
     offers90d: offers,
     atsScore: ats,
     callRatePct,
+    appToScreeningPct,
     screenToTechPct,
     techToFinalPct,
     finalToOfferPct,
+    stageRates,
     rates: {
-      appToScreenRate: callRatePct,
+      // appToScreenRate = screening stage (calls+assessments+AI) /
+      // applications — wahi denominator jo phase gate use karta hai.
+      // Sirf-calls wala rate callRatePct naam se alag rakha hai.
+      appToScreenRate: appToScreeningPct,
+      callRate: callRatePct,
       screenToTechRate: screenToTechPct,
       techToFinalRate: techToFinalPct,
       finalToOfferRate: finalToOfferPct,
@@ -391,7 +427,9 @@ export function derive90dFunnelFromAnswers(answers = {}, atsScore = 70) {
   const ans = answers && typeof answers === 'object' ? answers : {}
   const f90 = (ans.funnel90d && typeof ans.funnel90d === 'object' && !Array.isArray(ans.funnel90d)) ? ans.funnel90d : {}
 
-  const explicitApps90d = firstCount48(f90.applications90d, ans.applications90d, ans.totalApps90d)
+  // Entered top-level answers pehle, funnel90d mirror baad mein —
+  // deriveFunnelFromAnswers ka order bhi yahi hai (ek entered funnel).
+  const explicitApps90d = firstCount48(ans.applications90d, ans.totalApps90d, f90.applications90d)
   const legacyApps30d = count48(ans.apps30d)
   const totalApps90d = explicitApps90d > 0 ? explicitApps90d : (legacyApps30d > 0 ? legacyApps30d * 3 : count48(ans.applications_count))
 
@@ -422,18 +460,17 @@ export function derive90dFunnelFromAnswers(answers = {}, atsScore = 70) {
     ans.recruiterCalls, ans.screeningCalls, ans.calls90d,
     f90.screens, ans.screens
   )
-  const assessments90d = firstCount48(f90.assessments, ans.assessments, ans.oas, f90.oas)
-  const aiInterviews90d = firstCount48(f90.aiInterviews, ans.aiInterviews)
+  const assessments90d = firstCount48(ans.assessments, ans.oas, f90.assessments, f90.oas)
+  const aiInterviews90d = firstCount48(ans.aiInterviews, f90.aiInterviews)
   const techRounds90d = firstCount48(
-    f90.technicalRounds, f90.technicals, ans.technicalRounds,
-    ans.interviewsHeld, ans.interviews, ans.techInterviews,
-    ans.techRounds90d, ans.technical
+    ans.technicalRounds, ans.interviewsHeld, ans.interviews, ans.techInterviews,
+    ans.techRounds90d, ans.technical, f90.technicalRounds, f90.technicals
   )
   const finalRounds90d = firstCount48(
-    f90.finalRounds, f90.finals, ans.finalRounds,
-    ans.finalRoundInterviews, ans.finalRounds90d, ans.finals
+    ans.finalRounds, ans.finalRoundInterviews, ans.finalRounds90d, ans.finals,
+    f90.finalRounds, f90.finals
   )
-  const offers90d = firstCount48(f90.offers, ans.offers, ans.offersCount, ans.offers90d)
+  const offers90d = firstCount48(ans.offers, ans.offersCount, ans.offers90d, f90.offers)
 
   return diagnoseFunnelPhase90d({
     totalApps90d,

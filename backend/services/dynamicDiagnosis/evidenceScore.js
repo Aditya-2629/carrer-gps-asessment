@@ -86,7 +86,8 @@ export function computeEvidenceScore(dossierIn = {}) {
   const proven = arrLen(ka.provenInExperience)
   const missing = arrLen(ka.missingFromResume)
   const skillsOnly = arrLen(ka.skillsOnlyUnverified)
-  const keywordMeasured = proven != null && missing != null && proven + missing > 0
+  const keywordMeasured = ka.marketDataPending !== true
+    && proven != null && missing != null && proven + missing > 0
   const bulletsRaw = plain(resume.bullets)
   const bullets = (finiteOrNull(bulletsRaw.total) != null && finiteOrNull(bulletsRaw.quantified) != null)
     ? bulletsRaw : null
@@ -100,7 +101,9 @@ export function computeEvidenceScore(dossierIn = {}) {
       keywordMeasured ? (proven / (proven + missing)) * 10 : 0,
       keywordMeasured
         ? `${proven} proven vs ${missing} missing market skills.`
-        : 'Keyword alignment not available.'
+        : (ka.marketDataPending === true
+          ? 'Job keyword match not assessed yet: the JD bucket for this role has no real job posts loaded, so no market comparison was invented.'
+          : 'Keyword alignment not available.')
     ),
     check(
       'resume_skills_only',

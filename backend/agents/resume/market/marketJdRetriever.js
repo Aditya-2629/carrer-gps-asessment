@@ -337,8 +337,9 @@ export async function ensurePriorityMarketBucket({
  */
 async function findNearestPopulatedBucket(bucketKey) {
   try {
-    const { roleKey, experienceBucket: currentExp } = parseBucketKey(bucketKey)
+    const { roleKey, experienceBucket: currentExp, middleSlug } = parseBucketKey(bucketKey)
     if (!roleKey) return null
+    const ownMiddle = String(bucketKey).split('::').filter(Boolean).length >= 3 ? middleSlug : null
 
     const expOrderMap = {
       '0-2': ['3-5', '6-8', '8+'],
@@ -390,6 +391,12 @@ async function findNearestPopulatedBucket(bucketKey) {
 
     for (const candBucket of siblingBuckets) {
       if (candBucket.bucketKey === bucketKey) continue
+      // Dusri specialization/domain ka bucket sibling nahi (Full Stack
+      // par healthcare/data bucket ke chips aa jaate the). Sirf base
+      // role bucket ya same-middle specialization chalega.
+      const candParts = String(candBucket.bucketKey || '').split('::').filter(Boolean)
+      const candMiddle = candParts.length >= 3 ? candParts[1] : null
+      if (candMiddle && candMiddle !== ownMiddle) continue
       const candVersion =
         (await JobMarketVersion.findOne({
           bucketKey: candBucket.bucketKey,

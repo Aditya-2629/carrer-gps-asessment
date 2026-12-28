@@ -230,6 +230,28 @@ function setPhaseFromStage(report, stage) {
   const ph = STAGE_PHASE[String(stage || '').toLowerCase()]
   if (!ph) return
   report.phase = { id: ph.id, shortName: ph.shortName, name: `Phase ${ph.id}: ${ph.shortName}`, stage, source: 'dynamic_diagnosis' }
+  // Saare phase mirrors ek saath: pehle sirf report.phase badalta tha,
+  // funnel_stages/funnel_phase_90d purana phase rakhe rehte the —
+  // overview Phase 4, bottleneck section Phase 1 (28 Dec Alekya).
+  report.bottleneckStageId = ph.id
+  report.current_phase_id = ph.id
+  report.detectedPhase = `Phase ${ph.id}`
+  report.funnel_phase_90d = `Phase ${ph.id}`
+  if (report.funnel_stages && typeof report.funnel_stages === 'object' && !Array.isArray(report.funnel_stages)) {
+    report.funnel_stages.bottleneckStageId = ph.id
+    report.funnel_stages.phaseNumber = ph.id
+    report.funnel_stages.phaseId = ph.id
+    report.funnel_stages.phase90d = `Phase ${ph.id}`
+  }
+  if (report.career_journey && typeof report.career_journey === 'object') {
+    report.career_journey.current_phase_id = ph.id
+    report.career_journey.phase_name = ph.shortName
+  }
+  if (report.primary_bottleneck && typeof report.primary_bottleneck === 'object') {
+    report.primary_bottleneck.phase = `Phase ${ph.id}`
+    report.primary_bottleneck.phaseNumber = ph.id
+    report.primary_bottleneck.bottleneckStageId = ph.id
+  }
 }
 
 export function applyDynamicDiagnosisToReport(report, result) {

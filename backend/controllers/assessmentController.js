@@ -361,6 +361,16 @@ export const saveAnswers = async (req, res) => {
       }
     }
 
+    // Canonical URL questionnaire answers mein bhi rakho: frontend
+    // answers.linkedinUrl bhejta hai, downstream answers.linkedin
+    // padhta hai — pehle sanitized answers se URL gir jaata tha aur
+    // generateReport stored user.linkedinUrl ko bhi wipe kar deta tha
+    // (28 Dec Alekya: URL diya, phir bhi "could not access").
+    if (extractedLinkedinUrl && user.answers && typeof user.answers === 'object') {
+      user.answers.linkedin = extractedLinkedinUrl
+      user.answers.linkedinUrl = extractedLinkedinUrl
+    }
+
     const previousSlug =
       normalizeLinkedinSlug(user.linkedinUrl) ||
       normalizeLinkedinSlug(user.linkedinData?.url || user.linkedinData?.profileUrl || user.linkedinData?.linkedinUrl)
@@ -691,13 +701,18 @@ export const generateReport = async (req, res) => {
         .select('linkedinUrl linkedinData linkedinProfile answers reportUnlocked unlockedAt accessGrant')
         .lean()
         .catch(() => null)
-      const submittedLiUrl = String(
+      // Stored user.linkedinUrl bhi valid source hai (saveAnswers ne
+      // wahi canonical URL rakha tha). Pehle sirf answers dekhe jaate
+      // the; answers mein key na ho to stored URL wipe ho jaata tha.
+      const submittedLiUrl = normalizeLinkedInUrl(String(
         req.body?.linkedinUrl ??
+        req.body?.linkedin ??
         existingUser?.answers?.linkedin ??
         existingUser?.answers?.linkedinUrl ??
         existingUser?.answers?.['linkedin-url'] ??
+        existingUser?.linkedinUrl ??
         ''
-      ).trim()
+      ).trim())
       const userResetFields = { ...regenerationUnlockReset(existingUser, { countRegeneration: true }).fields }
       if (!submittedLiUrl) {
         const unavailable = makeUnavailableLinkedinAgent('not_provided', null)

@@ -6,10 +6,16 @@
 
 // Round64: array skill/company prep script mein asal fake na kare
 const s64=(v)=>typeof v==='string'&&v.trim()?v.trim():''
-export function getTalkingScript(skillRaw, targetRole = 'Professional', company = 'my organization') {
+export function getTalkingScript(skillRaw, targetRole = 'Professional', company = 'my organization', evidence = null) {
   const skill = s64(skillRaw) || 'this skill'
   const comp = s64(company) || 'my organization'
   const low = skill.toLowerCase()
+  // Bina bullet-proof ke script experience claim nahi karega
+  // (Docker/ETL invented-job class). Unsupported = wall-only +
+  // prep verify, concepts ki taiyaari claim nahi hai.
+  if (evidence?.provenInBullet !== true) {
+    return `My resume does not yet prove ${skill} in a work bullet, so I will not claim a job or project for it. It stays on my skills wall only until I can name a real task where I used it myself; meanwhile I am preparing the core concepts and will say plainly what I have not done.`
+  }
 
   if (/snowflake|bigquery|dbt|redshift|spark|databricks|hadoop|airflow|sql|postgres/i.test(low)) {
     return `At ${comp}, I implemented ${skill} to engineer scalable data transformation pipelines and maintain automated schema validation, reducing reporting turnaround.`
@@ -26,9 +32,10 @@ export function getTalkingScript(skillRaw, targetRole = 'Professional', company 
   return `At ${comp}, I integrated ${skill} into our operational workflows, evaluating technical trade-offs to deliver measurable efficiency gains.`
 }
 
-export function getResumeSentence(skillRaw, company = 'my organization') {
+export function getResumeSentence(skillRaw, company = 'my organization', evidence = null) {
   const skill = s64(skillRaw) || 'this skill'
   const low = skill.toLowerCase()
+  if (evidence?.provenInBullet !== true) return '' // wall-only; bullet invent nahi hoga
   if (/snowflake|bigquery|dbt|redshift|spark|databricks|hadoop|airflow|sql|postgres/i.test(low)) {
     return `Engineered data pipeline transformations and automated validation schemas using ${skill}, cutting data delivery latency.`
   }

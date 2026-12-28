@@ -39,22 +39,41 @@ export function isLinkedinProfileMatchingUrl(profile, submittedUrl) {
 }
 
 export function makeUnavailableLinkedinAgent(reason = 'not_provided', url = null) {
-  const safeReason = reason === 'scrape_failed' ? 'scrape_failed' : 'not_provided'
+  // Teen alag sach, ek mein merge nahi: URL diya hi nahi /
+  // URL ka format galat / URL diya par profile access nahi hua.
+  // Pehle invalid_format bhi not_provided ban jaata tha aur UI
+  // "blank / could not access" dikhaata tha jabki URL diya gaya tha.
+  const safeReason = ['scrape_failed', 'invalid_format', 'not_provided'].includes(reason)
+    ? reason : 'not_provided'
+  const scoreReason = safeReason === 'scrape_failed'
+    ? 'You gave a LinkedIn URL, but we could not access that profile in this run — no LinkedIn score was assessed. This does not mean your profile is blank.'
+    : safeReason === 'invalid_format'
+      ? 'The LinkedIn link given was not a valid profile URL (linkedin.com/in/…), so no LinkedIn score was assessed.'
+      : 'No LinkedIn URL was provided, so no LinkedIn score was assessed.'
+  const na = (label) => ({ status: 'not_assessed', label, hurtingReason: scoreReason })
   return {
     agent: 'linkedin',
     dataAvailable: false,
+    status: 'not_assessed',
     reason: safeReason,
     score: null,
     grade: null,
-    gradeLabel: safeReason === 'scrape_failed' ? 'Unable to Process' : 'Not Provided',
+    gradeLabel: 'Not Assessed',
+    scoreReason,
     url: url || null,
     inferredFromResume: false,
+    optimizedHeadlines: null,
+    sectionAudit: {
+      headline: na('Headline'), about: na('About Section'), featured: na('Featured Section'),
+      skills: na('Skills Bank'), activityAndNetworking: na('Activity & Networking'),
+    },
     checks: [],
     issues: [],
     discrepancies: [],
     missingSkills: [],
     missingSections: [],
     optimizations: null,
+    summary: { fix: 0, warn: 0, pass: 0 },
   }
 }
 

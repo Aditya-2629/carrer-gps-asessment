@@ -7,7 +7,7 @@
 import mongoose from 'mongoose'
 import { jsonrepair } from 'jsonrepair' // round5: string-aware repair (regex repair corrupted colon-in-string)
 import { extractCandidateComment, realisticApplicationTarget, sanitizePromptField } from './wireupGuards.js'
-import { classifyLinkedInInput } from '../utils/linkedinUrlUtils.js'
+import { classifyLinkedInInput, extractLinkedInUrl, normalizeLinkedInUrl } from '../utils/linkedinUrlUtils.js'
 import { classifySpecialization } from '../utils/specializationClassifier.js'
 import { recordError } from './errorTracking.js'
 import User from '../models/User.js'
@@ -117,15 +117,21 @@ export function resolveTargetRoleHierarchy(params = {}, user = null, answers = {
     user?.resumeAgent ||
     {}
 
+  // Candidate ka apna target role SABSE upar. Pehle resume se inferred
+  // role (resumeJson.candidate.targetRole) answers.targetRole se upar
+  // tha — Senior Full Stack target par bhi purana data-role bucket
+  // chal raha tha aur BigQuery/Looker/dbt chips aa rahe the
+  // (28 Dec Alekya; Sahil wrong-role bhi yahi class thi).
+  // Resume-inferred role sirf tab, jab candidate ne kuch na diya ho.
   const candidates = [
     params.targetRole,
+    answers?.targetRole,
+    user?.targetRole,
+    params.semanticProfile?.targetRole,
     precomputedResume?.candidateSnapshot?.targetRole,
     params.canonicalResume?.candidate?.targetRole,
     resumeJson?.candidate?.targetRole,
     resumeJson?.candidateSnapshot?.targetRole,
-    answers?.targetRole,
-    user?.targetRole,
-    params.semanticProfile?.targetRole,
     resumeJson?.targetRole,
     resumeJson?.target_role,
   ]
@@ -415,16 +421,32 @@ export function deriveFunnelFromAnswers(answers = {}, resumeJson = null) {
   )
   const experienceYears = isNaN(resolvedExpYears) ? 3 : resolvedExpYears
 
+  // Ek hi entered funnel har jagah: pehle sirf recruiterScreens
+  // sanitize hota tha, baaki counts derive90d funnel90d.* se padhta
+  // tha jabki report answers.* se — entered 5 assessments diagnosis
+  // mein 7 ban jaate the. Ab saare parsed counts dono jagah same.
   const sanitizedAnswersForFunnel = {
     ...answers,
+    applications90d: totalApps90d,
     recruiterScreens,
     screens: recruiterScreens,
     humanScreen: recruiterScreens,
     calls90d: recruiterScreens,
+    assessments,
+    aiInterviews,
+    technicalRounds,
+    finalRounds,
+    offers,
     funnel90d: {
       ...f90,
+      applications90d: totalApps90d,
       recruiterScreens,
       screens: recruiterScreens,
+      assessments,
+      aiInterviews,
+      technicalRounds,
+      finalRounds,
+      offers,
     },
   }
 
@@ -470,6 +492,20 @@ export function deriveFunnelFromAnswers(answers = {}, resumeJson = null) {
     // is never above 100%; inconsistency flag along with it.
     rates: Object.fromEntries(Object.entries(funnelDiagnosis.rates || {})
       .map(([k, v]) => [k, typeof v === 'number' ? Math.min(100, Math.max(0, v)) : v])),
+    // Har pass-rate ka numerator/denominator entered funnel se hi,
+    // label ke saath — UI ko alag denominator guess nahi karna padega
+    // (38% vs 53% wala mix yahi se aata tha).
+    stageRates: funnelDiagnosis.stageRates || [],
+    enteredFunnel: {
+      applications90d: totalApps90d,
+      recruiterScreens,
+      assessments,
+      aiInterviews,
+      screeningStageEntered: recruiterScreens + assessments + aiInterviews,
+      technicalRounds,
+      finalRounds,
+      offers,
+    },
     funnelInconsistent: recruiterScreens > totalApps90d && totalApps90d > 0,
     targets: {
       targetCallbackRate,
@@ -1187,15 +1223,32 @@ export async function generateReportBundle(params = {}, options = {}) {
       : null,
   })
 
-  // Resolve LinkedIn data & concurrent scraping strictly scoped to THIS run's submitted URL
-  const effectiveLinkedinUrl = String(
-    params.linkedinUrl ??
-    answers.linkedin ??
-    answers.linkedinUrl ??
-    answers['linkedin-url'] ??
-    user?.linkedinUrl ??
+  // Resolve LinkedIn data & concurrent scraping strictly scoped to THIS run's submitted URL.
+  // Questionnaire/stored URL na mile to resume ke apne contact/links
+  // se URL lo (candidate ke resume mein diya link usi ka hai) —
+  // pehle resume-found URL report lane tak pahunchta hi nahi tha.
+  const resumeLinkedinCandidates = [
+    resumeJson?.contact?.linkedin,
+    resumeJson?.candidate?.contact?.linkedin,
+    resumeJson?.candidate?.linkedin,
+    resumeJson?.linkedin,
+    ...(Array.isArray(resumeJson?.links)
+      ? resumeJson.links.map((l) => (typeof l === 'string' ? l : l?.url || l?.href || ''))
+      : []),
+  ]
+  const resumeLinkedinUrl = resumeLinkedinCandidates
+    .map((c) => (typeof c === 'string' ? (normalizeLinkedInUrl(c) || extractLinkedInUrl(c)) : ''))
+    .find(Boolean) || ''
+  const rawLinkedinInput = String(
+    params.linkedinUrl ||
+    answers.linkedin ||
+    answers.linkedinUrl ||
+    answers['linkedin-url'] ||
+    user?.linkedinUrl ||
+    resumeLinkedinUrl ||
     ''
   ).trim()
+  const effectiveLinkedinUrl = normalizeLinkedInUrl(rawLinkedinInput) || rawLinkedinInput
 
   let liveLinkedinData = null
   let liveLinkedinPosts = null
@@ -1281,7 +1334,10 @@ export async function generateReportBundle(params = {}, options = {}) {
     0
   if ((!marketData?.marketProfile || resolvedJdsCount < 8) && mongoose.connection.readyState === 1) {
     try {
-      const exactKey = `${bucketRes.roleKey}::${bucketRes.experienceBucket}`
+      // Exact bucket (specialization ke saath, e.g.
+      // software-engineer::full-stack::6-8) — base key se
+      // specialization gir jaati thi aur chips galat bucket ke aate the.
+      const exactKey = bucketRes.bucketKey || `${bucketRes.roleKey}::${bucketRes.experienceBucket}`
       const kwMarketProfile = await resolveMarketProfileForKeywords({
         exactKey,
         roleSlug: bucketRes.roleKey,
@@ -1538,7 +1594,15 @@ export async function generateReportBundle(params = {}, options = {}) {
           answers, targetRole,
           resumeAgent: synthReport.resume_agent || null,
           linkedinAgent: synthReport.linkedin_agent || null,
-          keywordAlignment: synthReport.keywordAlignment || null,
+          // Fresh deterministic alignment hi dossier ko jaaye. Pehle
+          // synthReport.keywordAlignment ( aksar undefined ) jaata tha,
+          // isliye Resume proof / Job keyword match "Not assessed yet"
+          // rehte the jabki data pipeline mein maujood tha.
+          keywordAlignment: freshKeywordAlignment
+            || synthReport.resume_agent?.dashboard?.keywordAlignment
+            || synthReport.resume_agent?.keywordAlignment
+            || synthReport.keywordAlignment
+            || null,
           funnelStages,
           phaseSignal: synthReport.phase || synthReport.funnel_diagnosis || null,
           resumeJson,
@@ -2030,7 +2094,12 @@ export async function generateReportBundle(params = {}, options = {}) {
     const candidateAgent = user?.linkedin_agent || user?.linkedinAgent || params.linkedinAgent || null
     if (candidateAgent && candidateAgent.dataAvailable === true && !candidateAgent.inferredFromResume
         && Array.isArray(candidateAgent.optimizedHeadlines) && candidateAgent.optimizedHeadlines.length > 0) {
-      report.linkedin_agent = { ...candidateAgent, url: effectiveLinkedinUrl }
+      report.linkedin_agent = {
+        ...candidateAgent,
+        url: effectiveLinkedinUrl,
+        // Precomputed headlines par bhi "Open to Work" code-enforced.
+        optimizedHeadlines: ensureOpenToWorkInHeadlines(candidateAgent.optimizedHeadlines),
+      }
       emitProgress(params, 'linkedin_lane_done', 'linkedin', 'LinkedIn check done…')
     } else {
       // Actually use the scraped profile: joined lane = deterministic
@@ -2151,6 +2220,38 @@ export async function generateReportBundle(params = {}, options = {}) {
     atsCompatibility: triage?.deterministicScores?.atsCompatibility ?? null,
   }
   report.heroScore = report.career_health_score
+  // 5 score parts, har part existing data se assessed ya honest
+  // not_assessed — Resume proof aur Job keyword match pehle wiring
+  // gap se "Not assessed yet" rehte the jabki data maujood tha.
+  const _quant = report.resume_agent?.dashboard?.quantification
+    || report.resume_agent?.quantification || null
+  const _helping = report.resume_agent?.dashboard?.helpingSummary
+    || report.resume_agent?.helpingSummary || null
+  const resumeProofPct = (_quant && _quant.totalBullets > 0)
+    ? Math.round((_quant.quantifiedBullets / _quant.totalBullets) * 100)
+    : (_helping && _helping.totalBullets > 0
+      ? Math.round((_helping.helpingCount / _helping.totalBullets) * 100) : null)
+  const scorePart = (id, label, pct, basis) => ({
+    id, label,
+    assessed: pct != null,
+    status: pct != null ? 'measured' : 'not_assessed',
+    percentage: pct,
+    basis: pct != null ? basis : 'Data for this part was not available in this run — no number was invented.',
+  })
+  report.score_parts = [
+    scorePart('resume_proof', 'Resume proof', resumeProofPct,
+      _quant ? `${_quant.quantifiedBullets} of ${_quant.totalBullets} bullets carry a number.` : 'Helping bullets share.'),
+    scorePart('job_keyword_match', 'Job keyword match', computedMarketMatchPct,
+      `${provenCount} proven vs ${missingTargetCount} missing market skills.`),
+    scorePart('linkedin', 'LinkedIn', liScore100,
+      'One final LinkedIn score from the assessed profile.'),
+    scorePart('outbound', 'Outbound', outboundScore100,
+      'From entered applications and screening response.'),
+    scorePart('interview', 'Interview conversion', interviewScore100,
+      'From entered screening-to-technical conversion.'),
+  ]
+  report.scorePartsMeasured = report.score_parts.filter((p) => p.assessed).length
+  report.scorePartsTotal = report.score_parts.length
   report.score = unifiedOverallScore
   report.careerScore = unifiedOverallScore
 
