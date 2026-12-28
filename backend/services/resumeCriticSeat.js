@@ -230,7 +230,7 @@ export function recruiterEyeRead(resumeIn, { boldSpans: boldIn = [] } = {}) {
     if (allToolOnly && resultBullet) {
       findings.push({ type: 'bolding', key: 'bolding-tool-only',
         quote: resultBullet, fixed: resultBullet,
-        why: 'fresh read: bold shows only tool names; accomplishment/result is not bold (Alekya WHY chain: tool + result + standard)',
+        why: 'fresh read: bold shows only tool names; accomplishment/result is not bold (recruiter-scan WHY chain: tool + result + standard)',
         fixable: true })
     }
   }
@@ -359,7 +359,7 @@ export function criticResume(resumeIn, { boldSpans = [] } = {}) {
       .find((b) => /\b(reducing|cutting|improving|increasing|lowering)\b[^.]*\d+%|\d+%\s+(improvement|accuracy)/i.test(b))
     if (allToolOnly && resultBullet && !freshKeys.has('bolding-tool-only')) {
       findings.push({ type: 'bolding', quote: resultBullet, fixed: resultBullet,
-        why: 'bolding is only on tool names; the accomplishment/result phrase is not bold (Alekya WHY chain: tool + result + standard)' })
+        why: 'bolding is only on tool names; the accomplishment/result phrase is not bold (recruiter-scan WHY chain: tool + result + standard)' })
     }
   }
   // Bolding scattered generic

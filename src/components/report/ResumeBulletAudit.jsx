@@ -91,10 +91,12 @@ export default function ResumeBulletAudit({
     }
   }, [setBulletFilter])
 
-  // Bullets triage data: prioritize resolved bulletAudit array first
+  // Bullets triage data: prefer canonical shipped bullets / full list before showcase subset
   const rawBullets =
     (Array.isArray(bulletAudit) && bulletAudit.length > 0 ? bulletAudit : null) ||
     (Array.isArray(bulletData) && bulletData.length > 0 ? bulletData : null) ||
+    (Array.isArray(bulletData?.shippedReport?.bullets) && bulletData.shippedReport.bullets.length > 0 ? bulletData.shippedReport.bullets : null) ||
+    (Array.isArray(bulletData?.allBulletRewrites) && bulletData.allBulletRewrites.length > 0 ? bulletData.allBulletRewrites : null) ||
     bulletData?.bulletRewrites ||
     bulletData?.bullet_rewrites ||
     null

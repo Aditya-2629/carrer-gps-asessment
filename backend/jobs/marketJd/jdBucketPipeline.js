@@ -33,8 +33,11 @@ export const JD_PIPELINE_CONFIG = {
   // Env JD_PAID_FALLBACK_MODEL Gemini/other paid model de to bhi paid
   // fallback sirf GPT-OSS chalega (28 Dec 2026). Kill switch neeche wala
   // JD_PAID_FALLBACK_ENABLED hi hai, woh untouched hai.
+  // Q6 kill switch: dynamic reader so runtime/env changes take effect
+  // immediately. Only explicit truthy ('1','true','yes','on') enables paid
+  // GPT-OSS fallback; 'false'/'0'/'no'/'off' or unset fails closed (no paid call).
   paidFallbackModel: 'openai/gpt-oss-120b',
-  paidFallbackEnabled: !['0','false','no','off'].includes(String(process.env.JD_PAID_FALLBACK_ENABLED ?? 'true').trim().toLowerCase()),
+  get paidFallbackEnabled() { return isJdPaidFallbackEnabled() },
   // Probe (Aditya 26 Dec 2026 23:03-23:08): only in background refresh,
   // first a 20 JD purity check, then the big call. In front of the user (bucket zero,
   // user waiting) NO probe at all — straight to the 100 call; the user's
@@ -67,6 +70,11 @@ export const JD_PIPELINE_CONFIG = {
   // Not 10 together — on big/many requests the provider blocks with 429.
   // All free batches concurrent; paid fallback also in the same slot.
   analysisConcurrency: 5,
+}
+
+export function isJdPaidFallbackEnabled() {
+  const raw = String(process.env.JD_PAID_FALLBACK_ENABLED ?? '').trim().toLowerCase()
+  return ['1', 'true', 'yes', 'on'].includes(raw)
 }
 
 export function assertFreeModel(model) {
@@ -186,19 +194,32 @@ export async function runBucketFill({
           batchResults[slot] = result?.analysedJobs || batch
         } catch (freeErr) {
           freeFailureCount++
-          if (!paidFallbackFn || config.paidFallbackEnabled !== true) {
+          const paidAllowed = Object.prototype.hasOwnProperty.call(config, 'paidFallbackEnabled')
+            && config !== JD_PIPELINE_CONFIG
+            ? config.paidFallbackEnabled === true
+            : isJdPaidFallbackEnabled()
+          if (!paidFallbackFn || !paidAllowed) {
             // Only reachable if the kill switch JD_PAID_FALLBACK_ENABLED=false
-            // is set deliberately. Default: paid fallback runs (see config).
+            // or unset (fail-closed).
             adminFlags.push({ kind: 'jd_free_analysis_failed', severity: 'review', bucketKey,
               reason: freeErr.message,
-              action: 'JD free chain failed and paid fallback is disabled by env kill switch. The bucket is on analysed-so-far.' })
+              action: 'JD free chain failed and paid fallback is disabled by env kill switch (false or unset). The bucket is on analysed-so-far.' })
             console.warn(`[JdBucketPipeline] FREE FAIL STOP (${bucketKey}): ${freeErr.message}. Paid fallback disabled by env — flag set, batch stopped.`)
             throw freeErr
           }
           // PAID FALLBACK: all of the free chain failed, only then paid. Visible log certain.
           paidFallbackCount++
-          batchLog.push({ lane: 'paid_fallback', size: batch.length, reason: freeErr.message })
-          console.warn(`[JdBucketPipeline] PAID FALLBACK (${bucketKey}): free chain failed (${freeErr.message}), paid GPT-OSS fallback batch ${batch.length} JDs. Never paid primary.`)
+          const fallbackEntry = {
+            lane: 'paid_fallback',
+            bucketKey,
+            size: batch.length,
+            reason: freeErr.message,
+            failedFreeModels: [...(config.backgroundFreeChain || JD_PIPELINE_CONFIG.backgroundFreeChain)],
+            selectedPaidModel: config.paidFallbackModel || 'openai/gpt-oss-120b',
+            provider: 'openrouter',
+          }
+          batchLog.push(fallbackEntry)
+          console.warn(`[JdBucketPipeline] PAID FALLBACK ${JSON.stringify(fallbackEntry)}`)
           const result = await paidFallbackFn(batch)
           batchResults[slot] = result?.analysedJobs || batch
         }

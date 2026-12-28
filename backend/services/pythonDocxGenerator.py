@@ -797,14 +797,14 @@ def add_runs_with_placeholders(p, text, font_size=10, bold=False, italic=False,
     for m in PLACEHOLDER_RE.finditer(text or ''):
         if m.start() > pos:
             r = p.add_run(text[pos:m.start()])
-            r.font.name = 'Times New Roman'
+            r.font.name = 'Calibri'
             r.font.size = Pt(font_size)
             if bold:
                 r.font.bold = True
             if italic:
                 r.font.italic = True
         r = p.add_run(m.group(0))
-        r.font.name = 'Times New Roman'
+        r.font.name = 'Calibri'
         r.font.size = Pt(font_size)
         if bold:
             r.font.bold = True
@@ -816,7 +816,7 @@ def add_runs_with_placeholders(p, text, font_size=10, bold=False, italic=False,
         pos = m.end()
     if pos < len(text or ''):
         r = p.add_run(text[pos:])
-        r.font.name = 'Times New Roman'
+        r.font.name = 'Calibri'
         r.font.size = Pt(font_size)
         if bold:
             r.font.bold = True
@@ -881,10 +881,10 @@ def build_docx_from_json(resume_data, output_path):
 
     # Page Margins: 0.5 inch margins for ATS 1-page fit
     for s in doc.sections:
-        s.top_margin = Inches(0.375)
-        s.bottom_margin = Inches(0.375)
-        s.left_margin = Inches(0.45)
-        s.right_margin = Inches(0.45)
+        s.top_margin = Inches(0.60)
+        s.bottom_margin = Inches(0.60)
+        s.left_margin = Inches(0.60)
+        s.right_margin = Inches(0.60)
         s.page_width = Inches(8.5)
         s.page_height = Inches(11.0)
 
@@ -892,7 +892,7 @@ def build_docx_from_json(resume_data, output_path):
     # content cut; caller may widen spacing when page 2 is half
     # empty. Defaults preserve the original dense layout.
     _pb = resume_data.get('page_balance') if isinstance(resume_data.get('page_balance'), dict) else {}
-    _line_spacing = min(1.25, max(1.0, float(_pb.get('line_spacing', 1.10))))
+    _line_spacing = min(1.18, max(1.12, float(_pb.get('line_spacing', 1.15))))
     _space_scale = min(2.2, max(1.0, float(_pb.get('space_scale', 1.0))))
     render_report['pageBalance'] = {'line_spacing': _line_spacing, 'space_scale': _space_scale,
                                     'profile': _pb.get('name', 'default')}
@@ -926,8 +926,8 @@ def build_docx_from_json(resume_data, output_path):
         run = OxmlElement('w:r')
         rPr = OxmlElement('w:rPr')
         rFonts = OxmlElement('w:rFonts')
-        rFonts.set(qn('w:ascii'), 'Times New Roman')
-        rFonts.set(qn('w:hAnsi'), 'Times New Roman')
+        rFonts.set(qn('w:ascii'), 'Calibri')
+        rFonts.set(qn('w:hAnsi'), 'Calibri')
         rPr.append(rFonts)
         sz = OxmlElement('w:sz'); sz.set(qn('w:val'), str(int(size * 2)))
         rPr.append(sz)
@@ -962,7 +962,7 @@ def build_docx_from_json(resume_data, output_path):
         pPr.append(pBdr)
 
         r = p.add_run(title.upper())
-        r.font.name = 'Times New Roman'
+        r.font.name = 'Calibri'
         r.font.size = Pt(10.5)
         r.font.bold = True
         r.font.color.rgb = RGBColor(0x00, 0x00, 0x00)
@@ -975,7 +975,7 @@ def build_docx_from_json(resume_data, output_path):
                                 or _cand0.get('name') or _header0 or 'Candidate Name')
     p_name = add_p(space_after=1.5, align=WD_ALIGN_PARAGRAPH.CENTER)
     r_name = p_name.add_run(name.upper())
-    r_name.font.name = 'Times New Roman'
+    r_name.font.name = 'Calibri'
     r_name.font.size = Pt(18)
     r_name.font.bold = True
 
@@ -1007,7 +1007,7 @@ def build_docx_from_json(resume_data, output_path):
     if subtitle:
         p_sub = add_p(space_after=2, align=WD_ALIGN_PARAGRAPH.CENTER)
         r_sub = p_sub.add_run(format_skill_title_case(subtitle).upper())
-        r_sub.font.name = 'Times New Roman'
+        r_sub.font.name = 'Calibri'
         r_sub.font.size = Pt(10)
         r_sub.font.bold = True
 
@@ -1211,7 +1211,7 @@ def build_docx_from_json(resume_data, output_path):
                 add_hyperlink(p_contact, part, href, size=_contact_size)
             else:
                 r_cp = p_contact.add_run(part)
-                r_cp.font.name = 'Times New Roman'
+                r_cp.font.name = 'Calibri'
                 r_cp.font.size = Pt(_contact_size)
                 r_cp.font.color.rgb = RGBColor(0x44, 0x44, 0x44)
 
@@ -1230,14 +1230,14 @@ def build_docx_from_json(resume_data, output_path):
         for _st, _en, _span in _accepted:
             if _st > _last:
                 _r = p_sum.add_run(_clean[_last:_st])
-                _r.font.name = 'Times New Roman'; _r.font.size = Pt(10)
+                _r.font.name = 'Calibri'; _r.font.size = Pt(10)
             _r = p_sum.add_run(_clean[_st:_en])
-            _r.font.name = 'Times New Roman'; _r.font.size = Pt(10)
+            _r.font.name = 'Calibri'; _r.font.size = Pt(10)
             _r.font.bold = True
             _last = _en
         if _last < len(_clean):
             _r = p_sum.add_run(_clean[_last:])
-            _r.font.name = 'Times New Roman'; _r.font.size = Pt(10)
+            _r.font.name = 'Calibri'; _r.font.size = Pt(10)
 
     def _render_experience():
         # 3. Work Experience (bulleted) — proof first
@@ -1301,7 +1301,7 @@ def build_docx_from_json(resume_data, output_path):
                     elif _bi == len(bullets_to_render) - 2 and len(bullets_to_render) >= 3:
                         pb.paragraph_format.keep_with_next = True
                     r_dot = pb.add_run("•  ")
-                    r_dot.font.name = 'Times New Roman'
+                    r_dot.font.name = 'Calibri'
                     r_dot.font.size = Pt(9)
                     add_bullet_with_emphasis(pb, b_item, font_size=10, emphasis_state=emphasis_state, highlighted=highlighted_placeholders)
 
@@ -1316,18 +1316,18 @@ def build_docx_from_json(resume_data, output_path):
                 p_proj = add_p(space_before=2.5, space_after=1)
                 p_proj.paragraph_format.keep_with_next = True  # no widow role/project/education heading at page bottom
                 r_pt = p_proj.add_run(title)
-                r_pt.font.name = 'Times New Roman'
+                r_pt.font.name = 'Calibri'
                 r_pt.font.size = Pt(10)
                 r_pt.font.bold = True
                 if stack:
                     r_ps = p_proj.add_run(f" | {stack}" if title else stack)
-                    r_ps.font.name = 'Times New Roman'
+                    r_ps.font.name = 'Calibri'
                     r_ps.font.size = Pt(10)
                     r_ps.font.color.rgb = RGBColor(0x44, 0x44, 0x44)
                 proj_meta = "  |  ".join([x for x in [normalize_date_range(decode_html_entities(proj.get('dates') or '')), ascii_normalize_uri(decode_html_entities(proj.get('link') or proj.get('url') or ''))] if x])
                 if proj_meta:
                     r_pm = p_proj.add_run(f" | {proj_meta}" if (title or stack) else proj_meta)
-                    r_pm.font.name = 'Times New Roman'
+                    r_pm.font.name = 'Calibri'
                     r_pm.font.size = Pt(10)
                     r_pm.font.color.rgb = RGBColor(0x44, 0x44, 0x44)
 
@@ -1353,7 +1353,7 @@ def build_docx_from_json(resume_data, output_path):
                     elif _pbi == len(pbullets_to_render) - 2 and len(pbullets_to_render) >= 3:
                         pb.paragraph_format.keep_with_next = True
                     r_dot = pb.add_run("•  ")
-                    r_dot.font.name = 'Times New Roman'
+                    r_dot.font.name = 'Calibri'
                     r_dot.font.size = Pt(9)
                     add_bullet_with_emphasis(pb, pb_item, font_size=10, emphasis_state=emphasis_state, highlighted=highlighted_placeholders)
 
@@ -1419,11 +1419,11 @@ def build_docx_from_json(resume_data, output_path):
                     p_sk.paragraph_format.widow_control = True
                     if cat:
                         r_cat = p_sk.add_run(f"{format_skill_title_case(str(cat).replace(chr(95), chr(32)))}: ")
-                        r_cat.font.name = 'Times New Roman'
+                        r_cat.font.name = 'Calibri'
                         r_cat.font.size = Pt(10)
                         r_cat.font.bold = True
                     r_val = p_sk.add_run(", ".join(deduped))
-                    r_val.font.name = 'Times New Roman'
+                    r_val.font.name = 'Calibri'
                     r_val.font.size = Pt(10)
 
     def _render_education():
@@ -1442,12 +1442,12 @@ def build_docx_from_json(resume_data, output_path):
                 p_edu = add_p(space_before=2, space_after=1)
                 p_edu.paragraph_format.keep_with_next = True  # no widow role/project/education heading at page bottom
                 r_sch = p_edu.add_run(school)
-                r_sch.font.name = 'Times New Roman'
+                r_sch.font.name = 'Calibri'
                 r_sch.font.size = Pt(10)
                 r_sch.font.bold = True
                 if dates:
                     r_ed = p_edu.add_run(f" | {dates}" if school else dates)
-                    r_ed.font.name = 'Times New Roman'
+                    r_ed.font.name = 'Calibri'
                     r_ed.font.size = Pt(10)
                     r_ed.font.bold = True
 
@@ -1463,18 +1463,18 @@ def build_docx_from_json(resume_data, output_path):
                 for _extra in _edu_extra:
                     p_ex = add_p(space_after=2)
                     r_ex = p_ex.add_run(_extra)
-                    r_ex.font.name = 'Times New Roman'
+                    r_ex.font.name = 'Calibri'
                     r_ex.font.size = Pt(9.5)
                 if degree or loc:
                     p_deg = add_p(space_after=2)
                     if degree:
                         r_dg = p_deg.add_run(degree)
-                        r_dg.font.name = 'Times New Roman'
+                        r_dg.font.name = 'Calibri'
                         r_dg.font.size = Pt(9.5)
                         r_dg.font.italic = True
                     if loc:
                         r_dl = p_deg.add_run(f" | {loc}" if degree else loc)
-                        r_dl.font.name = 'Times New Roman'
+                        r_dl.font.name = 'Calibri'
                         r_dl.font.size = Pt(9.5)
                         r_dl.font.italic = True
 
@@ -1505,10 +1505,10 @@ def build_docx_from_json(resume_data, output_path):
                 pb = add_p(space_after=3.5)
                 pb.paragraph_format.left_indent = Inches(0.2)
                 r_dot = pb.add_run("•  ")
-                r_dot.font.name = 'Times New Roman'
+                r_dot.font.name = 'Calibri'
                 r_dot.font.size = Pt(9)
                 r_cert = pb.add_run(cert_text)
-                r_cert.font.name = 'Times New Roman'
+                r_cert.font.name = 'Calibri'
                 r_cert.font.size = Pt(10)
 
     # Section order variant (27 Dec 2026): default proof-first
@@ -1564,7 +1564,7 @@ def build_docx_from_json(resume_data, output_path):
             pb.paragraph_format.left_indent = Inches(0.2)
             pb.add_run("\u2022  ").font.size = Pt(9)
             r = pb.add_run(text)
-            r.font.name = 'Times New Roman'
+            r.font.name = 'Calibri'
             r.font.size = Pt(10)
 
     language_items = _to_items(resume_data.get('languages'))
@@ -1572,7 +1572,7 @@ def build_docx_from_json(resume_data, output_path):
         add_header("Languages")
         p_lang = add_p(space_after=2)
         r = p_lang.add_run("  |  ".join(language_items))
-        r.font.name = 'Times New Roman'
+        r.font.name = 'Calibri'
         r.font.size = Pt(10)
 
     # No duplicate LINKS section: skip generic labels, anything already
@@ -1612,7 +1612,7 @@ def build_docx_from_json(resume_data, output_path):
                 add_hyperlink(pb, text, href, size=10)
             else:
                 r = pb.add_run(text)
-                r.font.name = 'Times New Roman'
+                r.font.name = 'Calibri'
                 r.font.size = Pt(10)
 
     # Round81 mirror: misc/additional information renders.
@@ -1624,7 +1624,7 @@ def build_docx_from_json(resume_data, output_path):
             pb.paragraph_format.left_indent = Inches(0.2)
             pb.add_run("\u2022  ").font.size = Pt(9)
             r = pb.add_run(text)
-            r.font.name = 'Times New Roman'
+            r.font.name = 'Calibri'
             r.font.size = Pt(10)
 
     _known_sections = ('Professional Summary', 'Work Experience',

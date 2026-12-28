@@ -955,12 +955,20 @@ ${formattedJobs}`
       let extractedJobsList = []
       let succeededModel = null
       let usedFreeModel = false
+      const failedFreeModels = []
+      let lastFreeFailureReason = null
 
       for (const candidateModel of modelCascade) {
         const isFreeModel = candidateModel.endsWith(':free')
         if (!isFreeModel) {
-          // PAID FALLBACK visible/logged certain — the free chain has failed.
-          console.warn(`[LlmJdAnalyzer] PAID FALLBACK micro-batch ${batchNum}/${totalBatches}: all of the free chain failed; paid model ${candidateModel} is running. Never paid primary.`)
+          // PAID FALLBACK visible/logged certain — all free candidates failed.
+          console.warn(`[LlmJdAnalyzer] PAID FALLBACK micro-batch ${batchNum}/${totalBatches}: ${JSON.stringify({
+            lane: 'paid_fallback',
+            reason: lastFreeFailureReason || 'all_free_candidates_failed',
+            failedFreeModels,
+            selectedPaidModel: candidateModel,
+            provider: 'openrouter',
+          })}`)
         }
         // Reasoning-on can sometimes stall: one retry, then the chain's next free model.
         for (let attempt = 0; attempt < (isFreeModel ? 2 : 1) && !succeededModel; attempt++) {
@@ -993,11 +1001,33 @@ ${formattedJobs}`
             extractedJobsList = parsedList
             succeededModel = response?.model || candidateModel
             usedFreeModel = isFreeModel
-            console.log(`[LlmJdAnalyzer] Micro-batch ${batchNum}/${totalBatches} succeeded via ${succeededModel}`)
+            if (!isFreeModel) {
+              console.warn(`[LlmJdAnalyzer] PAID FALLBACK COMPLETE ${JSON.stringify({
+                batchNum,
+                totalBatches,
+                reason: lastFreeFailureReason || 'all_free_candidates_failed',
+                failedFreeModels,
+                selectedPaidModel: succeededModel,
+                provider: response?.provider || 'openrouter',
+                inputTokens: response?.tokens?.prompt ?? response?.usage?.prompt_tokens ?? null,
+                outputTokens: response?.tokens?.completion ?? response?.usage?.completion_tokens ?? null,
+                costUsd: response?.tokens?.cost ?? response?.usage?.cost ?? null,
+              })}`)
+            } else {
+              console.log(`[LlmJdAnalyzer] Micro-batch ${batchNum}/${totalBatches} succeeded via ${succeededModel}`)
+            }
             break
+          }
+          if (isFreeModel) {
+            lastFreeFailureReason = 'empty_or_invalid_json'
+            if (!failedFreeModels.includes(candidateModel)) failedFreeModels.push(candidateModel)
           }
           console.warn(`[LlmJdAnalyzer] Micro-batch ${batchNum}/${totalBatches} model ${candidateModel} returned empty/invalid JSON; trying next model in cascade.`)
         } catch (modelErr) {
+          if (isFreeModel) {
+            lastFreeFailureReason = String(modelErr?.message || modelErr)
+            if (!failedFreeModels.includes(candidateModel)) failedFreeModels.push(candidateModel)
+          }
           console.warn(`[LlmJdAnalyzer] Micro-batch ${batchNum}/${totalBatches} model ${candidateModel} failed (${modelErr?.message || modelErr}); trying next model in cascade.`)
         }
         }

@@ -12,25 +12,25 @@
 
 export const SECTION_ORDER_VARIANTS = Object.freeze({
   'proof-first': Object.freeze({
-    label: 'Proof-first (Alekya/r7 default)',
+    label: 'Proof-first (default)',
     order: Object.freeze(['summary', 'experience', 'projects', 'skills',
       'education', 'certifications']),
     skillsHeading: 'Technical Skills',
-    evidence: 'Alekya benchmark + r7 order; this is the default, will not change without evidence',
+    evidence: 'Default proof-first layout order; changes only with judge A/B evidence',
   }),
   'competencies-first': Object.freeze({
-    label: 'Competencies-first (Darshan original hierarchy, judge pending)',
+    label: 'Competencies-first (skills-top variant, judge pending)',
     order: Object.freeze(['summary', 'skills', 'experience', 'projects',
       'education', 'certifications']),
     skillsHeading: 'Core Competencies',
-    evidence: 'Darshan unseen split: one judge found competencies-on-top scan-friendly; decision will come from judge A/B',
+    evidence: 'Alternate scan hierarchy with competencies on top; judge A/B pending',
   }),
 })
 
 export const DEFAULT_SECTION_ORDER_VARIANT = 'proof-first'
 
 const ALIASES = {
-  'proof-first': 'proof-first', alekya: 'proof-first', r7: 'proof-first',
+  'proof-first': 'proof-first', r7: 'proof-first',
   'skills-below': 'proof-first',
   'competencies-first': 'competencies-first',
   'core-competencies-first': 'competencies-first',

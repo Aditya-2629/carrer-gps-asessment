@@ -113,15 +113,25 @@ export function resumeToExportedText(r) {
   return lines.join('\n')
 }
 
-export function renderCandidateResumePdf(r) {
+export function renderCandidateResumePdf(r, { timeoutMs = 15000 } = {}) {
   return new Promise((resolve, reject) => {
+    const startedAt = Date.now()
+    const deadlineAt = startedAt + Math.max(2000, Math.min(60000, Number(timeoutMs) || 15000))
+    const checkDeadline = (where) => {
+      if (Date.now() > deadlineAt) {
+        const err = new Error(`Candidate resume PDF render exceeded ${timeoutMs}ms budget at ${where}`)
+        err.code = 'PDF_RENDER_TIMEOUT'
+        throw err
+      }
+    }
     const doc = new PDFDocument({ size: 'LETTER', margins: { top: 40, bottom: 40, left: 46, right: 46 } })
     const chunks = []
     doc.on('data', (ch) => chunks.push(ch))
-    const audit = { spans: [], bulletChars: 0, boldChars: 0, pages: 1, headingColor: HEADING_COLOR, links: 0, linkHrefs: [] }
+    const audit = { spans: [], bulletChars: 0, boldChars: 0, pages: 1, headingColor: HEADING_COLOR, links: 0, linkHrefs: [], font: 'Helvetica' }
     doc.on('pageAdded', () => { audit.pages += 1 })
     doc.on('end', () => resolve({ buffer: Buffer.concat(chunks), audit }))
     doc.on('error', reject)
+    try {
     const W = doc.page.width - 92
     const toolTerms = (r.skillsLines || []).flatMap((l) => l.names || [])
       .sort((a, b) => b.length - a.length)
@@ -132,14 +142,14 @@ export function renderCandidateResumePdf(r) {
     // A bullet is atomic (if it does not fit fully, the next page), so reserve the first
     // block's real height, not just an estimate of 2 lines.
     const blockH = (text, width = W - 20, size = 10) => {
-      doc.font('Times-Roman').fontSize(size)
+      doc.font('Helvetica').fontSize(size)
       const lines = Math.max(1, Math.ceil(doc.widthOfString(String(text || '')) / width))
-      return lines * size * 1.22 + 2.5
+      return lines * size * 1.16 + 2.5
     }
     const heading = (t, firstBlockH = 26) => {
       keepWithNext(30 + Math.max(26, firstBlockH))
       doc.x = 46 // the cursor must never stay stuck on the right (27 Dec layout bug)
-      doc.moveDown(0.55).font('Times-Bold').fontSize(11.5).fillColor(HEADING_COLOR).text(t.toUpperCase())
+      doc.moveDown(0.55).font('Helvetica-Bold').fontSize(11).fillColor(HEADING_COLOR).text(t.toUpperCase())
       doc.moveTo(46, doc.y + 1.5).lineTo(46 + W, doc.y + 1.5).strokeColor(HEADING_COLOR).lineWidth(0.7).stroke()
       doc.moveDown(0.32).fillColor(HEADING_COLOR)
     }
@@ -162,8 +172,8 @@ export function renderCandidateResumePdf(r) {
         if (/^\s+$/.test(part)) { if (words.length) words[words.length - 1].spaceAfter = true }
         else words.push({ t: part, bold: seg.bold, spaceAfter: false })
       }
-      const wOf = (w) => { doc.font(w.bold ? 'Times-Bold' : 'Times-Roman').fontSize(size); return doc.widthOfString(w.t) }
-      doc.font('Times-Roman').fontSize(size)
+      const wOf = (w) => { doc.font(w.bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(size); return doc.widthOfString(w.t) }
+      doc.font('Helvetica').fontSize(size)
       const spaceW = doc.widthOfString(' ')
       const lines = []; let line = [], lineW = 0
       for (const w of words) {
@@ -176,26 +186,27 @@ export function renderCandidateResumePdf(r) {
       for (const ln of lines) {
         let cx = x
         ln.forEach((w, k) => {
-          doc.font(w.bold ? 'Times-Bold' : 'Times-Roman').fontSize(size).fillColor(HEADING_COLOR)
+          doc.font(w.bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(size).fillColor(HEADING_COLOR)
           doc.text(w.t, cx, y, { lineBreak: false })
           cx += wOf(w) + (k < ln.length - 1 ? spaceW : 0)
         })
-        y += size * 1.22
+        y += size * 1.16
       }
-      doc.y = y + 2.5; doc.x = 46
+      doc.y = y + 3; doc.x = 46
     }
     const bullet = (t, noBold = false) => {
-      doc.font('Times-Roman').fontSize(10)
-      const h = doc.heightOfString(t, { width: W - 20, lineGap: 2.2 })
+      checkDeadline('bullet')
+      doc.font('Helvetica').fontSize(10)
+      const h = doc.heightOfString(t, { width: W - 20, lineGap: 1.8 })
       if (doc.y + h > doc.page.height - 40) doc.addPage()
       const y = doc.y
-      doc.font('Times-Roman').fontSize(10).fillColor(HEADING_COLOR).text('•', 52, y, { width: 10 })
+      doc.font('Helvetica').fontSize(10).fillColor(HEADING_COLOR).text('•', 52, y, { width: 10 })
       doc.y = y
       richText(t, 66, W - 20, 10, noBold)
     }
     const c = r.contact || {}
-    doc.font('Times-Bold').fontSize(17).fillColor(HEADING_COLOR).text(r.name || '', { align: 'center' })
-    doc.font('Times-Roman').fontSize(9.8).text(r.headline || '', { align: 'center' })
+    doc.font('Helvetica-Bold').fontSize(17).fillColor(HEADING_COLOR).text(r.name || '', { align: 'center' })
+    doc.font('Helvetica').fontSize(9.8).text(r.headline || '', { align: 'center' })
     // 27 Dec 2026 layout bug: contact line with lineBreak:false left
     // doc.x at the right end, so summary+skills rendered squeezed in
     // the right half with the left half blank (Claude layout 3/10 on
@@ -205,7 +216,7 @@ export function renderCandidateResumePdf(r) {
     const headerItems = buildContactHeaderItems(c)
     const headerText = headerItems.map((i) => i.display).join('  |  ')
     let headerSize = 9.5
-    doc.font('Times-Roman')
+    doc.font('Helvetica')
     while (headerSize > 6.5 && doc.fontSize(headerSize).widthOfString(headerText) > W) headerSize -= 0.25
     const headerY = doc.y
     doc.fontSize(headerSize).text(headerText, 46, headerY, { width: W, align: 'center', lineBreak: false })
@@ -215,7 +226,7 @@ export function renderCandidateResumePdf(r) {
     // Before, an overlapping link was put over the full width — the last
     // one won, and the others were pressed down. Now, in the centered line,
     // every item's real place is measured and that rect is made.
-    doc.font('Times-Roman').fontSize(headerSize)
+    doc.font('Helvetica').fontSize(headerSize)
     const sepW = doc.widthOfString('  |  ')
     let linkX = 46 + Math.max(0, (W - doc.widthOfString(headerText)) / 2)
     headerItems.forEach((item, i) => {
@@ -234,31 +245,31 @@ export function renderCandidateResumePdf(r) {
       // Title line bold (company/title/date) — it must not dissolve into the text
       // (Claude 27 Dec: Alekya/Sanjana job titles did not stand out).
       keepWithNext(34 + blockH((role.bullets || [])[0] || ''))
-      doc.font('Times-Bold').fontSize(10.5).fillColor(HEADING_COLOR).text(`${role.title} — ${role.company}`, { width: W })
-      doc.font('Times-BoldItalic').fontSize(9).text(role.dates || '')
-      doc.moveDown(0.12); (role.bullets || []).forEach(bullet); doc.moveDown(0.28)
+      doc.font('Helvetica-Bold').fontSize(10.5).fillColor(HEADING_COLOR).text(`${role.title} — ${role.company}`, { width: W })
+      doc.font('Helvetica-BoldOblique').fontSize(9).text(role.dates || '')
+      doc.moveDown(0.14); (role.bullets || []).forEach(bullet); doc.moveDown(0.32)
     }
     if ((r.projects || []).length) {
       const firstProj = r.projects[0]
       heading('Projects', 22 + blockH((firstProj.bullets || [])[0] || ''))
       for (const p of r.projects) {
         keepWithNext(24 + blockH((p.bullets || [])[0] || ''))
-        doc.font('Times-Bold').fontSize(10.5).fillColor(HEADING_COLOR).text(p.title || '')
-        ;(p.bullets || []).forEach(bullet); doc.moveDown(0.28)
+        doc.font('Helvetica-Bold').fontSize(10.5).fillColor(HEADING_COLOR).text(p.title || '')
+        ;(p.bullets || []).forEach(bullet); doc.moveDown(0.32)
       }
     }
     if ((r.skillsLines || []).length) heading('Technical Skills', 26)
     for (const line of r.skillsLines || []) {
-      doc.font('Times-Bold').fontSize(9.6).fillColor(HEADING_COLOR).text(`${line.category}: `, { continued: true })
-      doc.font('Times-Roman').fontSize(9.6).text((line.names || []).join(', '), { width: W, lineGap: 1 })
+      doc.font('Helvetica-Bold').fontSize(9.8).fillColor(HEADING_COLOR).text(`${line.category}: `, { continued: true })
+      doc.font('Helvetica').fontSize(9.8).text((line.names || []).join(', '), { width: W, lineGap: 1.5 })
     }
     if ((r.education || []).length) heading('Education', 30)
     for (const e of r.education || []) {
-      doc.font('Times-Bold').fontSize(10).fillColor(HEADING_COLOR)
+      doc.font('Helvetica-Bold').fontSize(10).fillColor(HEADING_COLOR)
         .text(e.school ? `${e.degree} — ${e.school}` : e.degree || '', { width: W })
-      if (e.dates) doc.font('Times-Italic').fontSize(9).text(e.dates)
-      if (e.gpa) doc.font('Times-Roman').fontSize(9.5).text(e.gpa)
-      for (const d of e.details || []) doc.font('Times-Roman').fontSize(9.5).text(d)
+      if (e.dates) doc.font('Helvetica-Oblique').fontSize(9).text(e.dates)
+      if (e.gpa) doc.font('Helvetica').fontSize(9.5).text(e.gpa)
+      for (const d of e.details || []) doc.font('Helvetica').fontSize(9.5).text(d)
     }
     if ((r.certifications || []).length) {
       heading('Certifications', blockH(typeof r.certifications[0] === 'string' ? r.certifications[0] : r.certifications[0]?.name || ''))
@@ -266,5 +277,9 @@ export function renderCandidateResumePdf(r) {
         : [cert.name, cert.issuer, cert.year].filter(Boolean).join(' | '), true))
     }
     doc.end()
+    } catch (err) {
+      try { doc.end() } catch {}
+      reject(err)
+    }
   })
 }

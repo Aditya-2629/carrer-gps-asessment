@@ -47,9 +47,12 @@ export default function CareerHealthBreakdown({
   const outreachScore = pillars.outbound25 == null ? null : pillars.outbound25 * 4
   const interviewScore = pillars.interview25 == null ? null : pillars.interview25 * 4
 
-  // 2. Computed Sub-dimensions from agent telemetry
+  // 2. Computed Sub-dimensions from canonical shipped stamp first
   const resumeAgent = reportData?.resume_agent || {}
-  const quantDensity = resumeAgent?.precomputedSignals?.quantification?.density
+  const shippedDensity = reportData?.shippedReport?.density?.density ?? cn?.bullets?.density
+  const quantDensity = typeof shippedDensity === 'number'
+    ? shippedDensity
+    : resumeAgent?.precomputedSignals?.quantification?.density
   const impactBulletScore = typeof quantDensity === 'number'
     ? Math.round(quantDensity * 100)
     : (resumeAgent?.dashboard?.grades?.impact?.score ?? (resumeScore == null ? null : Math.min(100, Math.round(resumeScore * 0.95))))

@@ -47,9 +47,13 @@ export class OpenRouterProvider {
       })
     }
 
-    // Preserve :free suffix by default so free models hit free tier first; only strip when allowPaidFallback is explicitly true
+    // Q6 HARD RULE: NEVER strip `:free` suffix inside the provider — free
+    // models must never be silently billed as paid. Paid GPT-OSS fallback is
+    // requested explicitly by the JD pipeline using `openai/gpt-oss-120b`
+    // only after all free candidates fail and JD_PAID_FALLBACK_ENABLED=true.
     const rawModel = String(model || 'openai/gpt-oss-120b').trim()
-    const targetModel = allowPaidFallback ? rawModel.replace(/:free$/, '') : rawModel
+    const targetModel = rawModel
+    void allowPaidFallback
 
     const payload = {
       model: targetModel,

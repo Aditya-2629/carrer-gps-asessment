@@ -18,6 +18,8 @@ import { repairBulletSafety } from '../validation/bulletSafetyRepair.js'
 import { runRewriteCritic, buildFixRetryMessages, runDeterministicResumeCritic, redistributeMetricStacking, sanitizeMetricDeclarations, isJunkMetricDeclaration, revalidateCriticIssuesAgainstShipped, actionableFixIssues, buildSummaryRepairBrief, resolveSummaryRepair, validateSummaryRepair } from '../validation/rewriteCritic.js'
 import { computeAdminTriage } from '../validation/adminTriage.js'
 import { buildBulletEnginePlan, evaluateRewrittenBullets } from '../bulletEngine/index.js'
+import { runBulletCriticLoop } from '../bulletEngine/criticLoop.js'
+import { buildShippedResume } from '../../../utils/canonicalShippedSchema.js'
 import { planDensityMetrics as planSuggestedMetrics } from '../bulletEngine/metricDensity.js'
 import { computeDensityFromTexts } from '../bulletEngine/metricNumber.js'
 import { applyJdWeaveFallback, stripNoSenseWeaves, stripDomainHijackWeaves, recomputeWeaveGate, applyWeaveTopUpAfterRollback } from '../bulletEngine/jdWeaveFallback.js'
@@ -894,7 +896,7 @@ RULES:
 6. Certifications, achievements, languages, links, education and project names/dates are preserved by code from the original resume — do not return them. categorizedSkills must contain ALL brief.skillManifest.count manifest skills, each name echoed verbatim exactly once under its manifest category (count your entries before answering; set categorizedSkillsCount and skillsChecksum from the manifest), with parenthetical details, even when no bullet proves it yet — claimed skills stay in the skills wall for recruiter/ATS search and their missing proof is a preparation-document verify item, never a reason to drop them; a missing (not candidate-claimed) skill enters categorizedSkills only if it genuinely appears in a bullet. Category names are named domain/tool groups (e.g. Healthcare Domain, Data Platforms & Pipelines, Software Development, HR Operations) — never a dump label like "Additional Skills"/"Other Skills"; proven skills first inside each group, wall count unchanged.
 7. Coverage: return one entry for EVERY bulletId given, using the exact bulletId, plus any isNewAdded suggestions under rule 2 (with section and exact company). Whenever addedMetrics/addedKeywords is non-empty, rewritten contains the full updated text.
 8. Bullet engine brief (brief.bulletEngine): follow each bullet's method — duty bullets stay scope-only with no invented outcome, weave an anchor skill only into its anchor bullet, secondary-note/prep-doc skills never enter main-role bullets, contributed/supported ownership never becomes led.
-9. Alekya WHY rules (proven market patterns, universal only, no quotas): headline = target title + proven high-demand tools (search words); summary = verified years + domain + bullet-proven stack + one strength cluster, with a learning/personal-project tail ONLY where true; bullets strongest-first inside a role, recent role heaviest proof and older lighter by relevance (never pad/trim to a bullet or skills count, never Senior/years inflation, never a named-client requirement); every percentage names the object it moved and scale numbers name their unit; contributed/partnered/helped stays honest, never upgraded to sole ownership; "(Personal Project)" only where true; skills wall categorized and dense, keeping every candidate-claimed skill (rule 6) — bullet proof gates only the headline and summary, which may name only bullet-proven tools/skills, never a claimed-but-unproven one; proof-first order summary/experience/projects/skills/education, no original section dropped.
+9. Universal recruiter WHY rules (proven market patterns, universal only, no quotas): headline = target title + proven high-demand tools (search words); summary = verified years + domain + bullet-proven stack + one strength cluster, with a learning/personal-project tail ONLY where true; bullets strongest-first inside a role, recent role heaviest proof and older lighter by relevance (never pad/trim to a bullet or skills count, never Senior/years inflation, never a named-client requirement); every percentage names the object it moved and scale numbers name their unit; contributed/partnered/helped stays honest, never upgraded to sole ownership; "(Personal Project)" only where true; skills wall categorized and dense, keeping every candidate-claimed skill (rule 6) — bullet proof gates only the headline and summary, which may name only bullet-proven tools/skills, never a claimed-but-unproven one; proof-first order summary/experience/projects/skills/education, no original section dropped.
 10. Declare-or-wall-only + ownership + bolding: every skill/tool in a rewritten bullet that was not in its original bullet must be declared in that bullet's addedKeywords (max 1 new skill per bullet, anchor bullet only) — an undeclared skill woven silently is removed by code and parked wall-only + prep-verify, so declare it or leave it in categorizedSkills only. Ownership verb never rises above the original bullet (contributed/supported/collaborated/partnered/helped never becomes solo decomposed/delivered/led/owned/sole owner — code restores the original level or reverts the bullet; proven keywords from the original bullet, including parenthetical expansions like MERN stack (MongoDB, Express.js, React, Node.js) and full names like Azure Kubernetes Service (AKS), must survive verbatim or code reinserts/reverts; data findings like "categories accounted for variance" are not ownership). Bolding perfect-or-off: ** spans only around a tool, scale number, % result or named system a recruiter scans for, max 2 spans per bullet — never verbs/filler/whole clauses; if in doubt, no bolding at all. No X placeholders in clean bullets (candidate-only facts belong in prep verify). Links stay verbatim and clickable.
 11. humanRecruiterDiagnosis: 4-6 findings specific to this candidate, citing exact numbers/dates/companies from recruiterSignals and the resume; never flag degree-overlapping gaps or intern/CPT/OPT roles as red flags, only the unexplained signals code computed. Also infer specialization/vertical only from paid-experience evidence phrases, else null.
 ${WRITER_RULES_26DEC}${CONFIDENCE_RULES_26DEC}${HUMAN_VOICE_RULE_26DEC}${CLAUDE_RULES_26DEC}
@@ -2959,11 +2961,23 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         originalSummary: origSummaryText,
         summaryVoice: brief.summaryVoice?.voice || null,
       })
+      const laneClaimableYears = typeof verifiedYoe === 'string'
+        ? (Number.parseFloat((verifiedYoe.match(/(\d+(?:\.\d+)?)/) || [])[1]) || null)
+        : (Number.isFinite(verifiedYoe) ? verifiedYoe : null)
       const lane = await runQualityLanes(structured, {
         llmGenerate, domainLabel: detectedDomain || '',
-        includePrepProse: false, maxWriterCalls: 0,
+        includePrepProse: false, maxWriterCalls: 3,
+        writerRetryFn: async ({ resume: retryResume, instructions }) => {
+          return runWriterRetryPass({
+            resume: retryResume,
+            instructions,
+            llmGenerate: generate,
+            model,
+          })
+        },
         keywords: allTargetKeywords || [],
         originalSummary: origSummaryText,
+        claimableYears: laneClaimableYears,
       })
       // Fallback (standing rule 03:23): if gate fails increase, the whole
       // lane rolls back — the old bullets/summary/wall will ship.
@@ -3027,6 +3041,8 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           coveragePct: lane.summary.versions?.find(
             (v) => v.key === lane.summary.chosen)?.coveragePct ?? null },
         callCounts: lane.callCounts, totalCalls: lane.totalCalls,
+        writerCalls: lane.writerCalls || 0,
+        repairHistory: lane.history || [],
         estLaneCostPaise: lane.estLaneCostPaise,
         estCostLabel: 'ESTIMATE Crusoe rate, not a live bill',
         bulletTextChanged: mapped.changed, rollback,
@@ -3043,6 +3059,75 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       qualityLanes = { degraded: true, error: String(err?.message || err),
         gatePass: null, totalCalls: 0 }
       console.error('[FullResumeRewrite] quality lanes degraded:', err?.message || err)
+    }
+    // Live targeted bullet critic loop (Phase 2): runs ONLY for bullets
+    // with error-level faults (0 LLM calls when clean), capped by the
+    // shared retry budget (maxWriterCalls: 3), using OpenRouter GPT-OSS
+    // 120B through the injected llmGenerate/gateway (cost-ledger logged).
+    let liveBulletCriticLoop = { status: 'skipped_clean', rewriteCalls: 0, attemptsByBulletId: {}, remainingIssues: [], adminFlags: [] }
+    try {
+      const remainingRetryBudget = Math.max(0, 3 - (qualityLanes?.writerCalls || 0))
+      const preCheck = evaluateRewrittenBullets({
+        rewrittenBullets: bullets,
+        plan: bulletEnginePlan,
+      })
+      const hasErrorBullets = (preCheck?.guards?.errors || []).some((e) => e?.bulletId != null)
+      if (hasErrorBullets && remainingRetryBudget > 0) {
+        let budgetLeft = remainingRetryBudget
+        liveBulletCriticLoop = await runBulletCriticLoop({
+          bullets,
+          maxRetries: Math.min(2, remainingRetryBudget),
+          guardArgs: {
+            classifiedById: bulletEnginePlan.classifiedById,
+            claimedOnlySkills: bulletEnginePlan.claimedOnlySkills,
+            knownSkills: bulletEnginePlan.knownSkills,
+            knownBulletIds: bullets.filter((b) => !b.isNewAdded).map((b) => b.bulletId).filter(Boolean),
+            weavePlan: bulletEnginePlan.weavePlan,
+          },
+          rewriteFn: async ({ bullet, feedback, attempt }) => {
+            if (budgetLeft <= 0) return null
+            budgetLeft -= 1
+            const res = await generate({
+              purpose: 'bullet_critic_retry',
+              model,
+              preferredProvider: 'openrouter',
+              allowFallback: true,
+              responseFormat: 'json_object',
+              temperature: 0.2,
+              maxTokens: 600,
+              signal,
+              messages: [
+                {
+                  role: 'system',
+                  content: 'You repair ONE flagged resume bullet ONLY. Fix every exact fault listed in the brief while preserving every verified fact, number, tool, and qualifier from the original. Use natural candidate-written wording — never tack clauses like "including X as part of this work". Return ONLY JSON: {"rewritten":"exact repaired bullet text"}.',
+                },
+                {
+                  role: 'user',
+                  content: `ATTEMPT: ${attempt}\nBULLET_ID: ${bullet.bulletId}\nORIGINAL: ${bullet.original || ''}\nCURRENT_REWRITTEN: ${bullet.rewritten || ''}\nFAULTS:\n${feedback}`,
+                },
+              ],
+            })
+            const raw = String(res?.text || res?.content || '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim()
+            let parsed = null
+            try { parsed = JSON.parse(raw) } catch { parsed = ResumeAgentValidator.cleanAndParse(raw) }
+            return typeof parsed?.rewritten === 'string' && parsed.rewritten.trim()
+              ? { rewritten: parsed.rewritten.trim() }
+              : null
+          },
+        })
+        if (liveBulletCriticLoop.rewriteCalls > 0 && Array.isArray(liveBulletCriticLoop.bullets)) {
+          bullets = liveBulletCriticLoop.bullets.map((b) => syncShippedRewriteAliases({ ...b }, b.rewritten || resolveShippedRewriteText(b)))
+          checks = runChecks()
+          Object.assign(finalDeterministicCritic, runDeterministicResumeCritic({
+            bullets, summary: cleanRewrittenSummary, originalSummary: origSummaryText,
+            categorizedSkills: normalizedCategorizedSkills,
+            claimedSkills: rawSkillsList || [],
+          }))
+        }
+      }
+    } catch (bclErr) {
+      liveBulletCriticLoop = { status: 'degraded', degraded: true, error: String(bclErr?.message || bclErr), rewriteCalls: 0, attemptsByBulletId: {}, remainingIssues: [], adminFlags: [] }
+      console.error('[FullResumeRewrite] bullet critic loop degraded:', bclErr?.message || bclErr)
     }
     // Ship-gate repair before flagging (28 Dec 2026, Alekya run):
     // quality-lane/fix-round text can reintroduce a past-tense opener
@@ -3521,6 +3606,9 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           skills: Object.values(normalizedCategorizedSkills || {}).flat(),
           targetRole, domainWords: [detectedDomain].filter(Boolean),
           originalSummary: origSummaryText })
+        const verifiedYoeNum = typeof verifiedYoe === 'string'
+          ? (Number.parseFloat((verifiedYoe.match(/(\d+(?:\.\d+)?)/) || [])[1]) || null)
+          : (Number.isFinite(verifiedYoe) ? verifiedYoe : null)
         freshCodeSummary = buildCodeSummary(
           structuredResumeFromFinalBullets({
             canonical: canonicalResume, bullets,
@@ -3532,6 +3620,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
             originalSummary: origSummaryText,
           }), { domainLabel: detectedDomain || '',
             originalSummary: origSummaryText,
+            claimableYears: verifiedYoeNum,
             mustCoverSkills: factMeasure.mustCoverSkills,
             topSkills: factMeasure.topSkills,
             factBullets: bulletItems })
@@ -4038,6 +4127,13 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           reviews: bulletEngine.guards.reviews,
         },
         proofReport: bulletEngine.proofReport,
+        criticLoop: {
+          status: liveBulletCriticLoop.status,
+          rewriteCalls: liveBulletCriticLoop.rewriteCalls || 0,
+          attemptsByBulletId: liveBulletCriticLoop.attemptsByBulletId || {},
+          remainingErrorCount: (liveBulletCriticLoop.remainingIssues || []).filter((i) => i.severity === 'error').length,
+          adminFlags: liveBulletCriticLoop.adminFlags || [],
+        },
         criticFixRollback,
         jdWeaveFallback: { woven: jdWeaveFallback.woven, skipped: jdWeaveFallback.skipped,
           weaveGate: jdWeaveFallback.weaveGate || null,
@@ -4099,6 +4195,18 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     }))
 
 
+    const finalSkillsWall = normalizedCategorizedSkills ? normalizeCategorizedSkills(normalizedCategorizedSkills) : normalizedCategorizedSkills
+    const shippedResume = buildShippedResume({
+      summary: cleanRewrittenSummary,
+      summarySource: shippedSummarySourceOf(
+        shipGateRepair.summarySource || 'rewrite', cleanRewrittenSummary, origSummaryText),
+      headline: finalHeadline,
+      bullets,
+      categorizedSkills: finalSkillsWall,
+      yearsOfExp: verifiedYoe || null,
+      weavePlan: bulletEnginePlan.weavePlan,
+    })
+
     return {
       provider: res?.provider || 'openrouter',
       model: res?.actualModel || model,
@@ -4108,6 +4216,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       degraded: res?.fallbackTriggered === true,
       tokens: res?.tokens || null,
       usage: res?.usage || res?.tokens || null,
+      shippedResume,
       rewrittenSummary: cleanRewrittenSummary,
       shippedSummary: cleanRewrittenSummary,
       shippedSummarySource: shippedSummarySourceOf(
@@ -4118,7 +4227,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       industryVertical,
       secondarySpecializations,
       specializationEvidence: groundedEvidence,
-      categorizedSkills: normalizedCategorizedSkills ? normalizeCategorizedSkills(normalizedCategorizedSkills) : normalizedCategorizedSkills,
+      categorizedSkills: finalSkillsWall,
       headline: finalHeadline,
       humanRecruiterDiagnosis: enrichDiagnosisWithWorkAuth(humanRecruiterDiagnosis, workAuthorization || canonicalResume?.workAuthorization || canonicalResume?.candidate?.workAuthorization || null),
       dynamicWhatToTrim: buildDynamicWhatToTrim(canonicalResume, bullets),

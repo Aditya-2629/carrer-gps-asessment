@@ -46,7 +46,15 @@ export function detailDepthGate({ originalBullets, newBullets, newText, keywords
   const len = bulletLengthRatio(originalBullets, newBullets)
   const kw = keywordCoverage(keywords, newText)
   const fails = []
-  if (ret.retentionPct !== null && ret.retentionPct < 85) fails.push({ code: 'pointer-retention', pct: ret.retentionPct, fix: 'critic specific: put the exact dropped pointer back in the exact bullet, touch nothing else', dropped: ret.dropped.slice(0, 5) })
+  // Real drop check: fail when any bullet genuinely drops pointers
+  // (ret.dropped.length > 0) OR global retention suffers severe loss (<70%).
+  // Clean synonym rewrites that keep >=60% of every bullet (dropped: [])
+  // must not trigger pointless paid retries.
+  const hasRealDrop = ret.dropped.length > 0
+  const severeGlobalLoss = ret.retentionPct !== null && ret.retentionPct < 70
+  if (ret.retentionPct !== null && (hasRealDrop || severeGlobalLoss)) {
+    fails.push({ code: 'pointer-retention', pct: ret.retentionPct, fix: 'critic specific: put the exact dropped pointer back in the exact bullet, touch nothing else', dropped: ret.dropped.slice(0, 5) })
+  }
   if (len.pass === false) fails.push({ code: 'bullet-thin', ratioPct: len.ratioPct, fix: 'critic specific: restore the original detail clause, length 90-115%' })
   return { pass: !fails.length, fails, retention: ret, length: len, keyword: kw }
 }

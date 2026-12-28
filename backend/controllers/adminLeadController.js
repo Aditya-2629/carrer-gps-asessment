@@ -1066,14 +1066,19 @@ export async function getCandidateDossier(req, res) {
     const originalResumeJson = user.resumeJson || resumeProfile
     // Preview = canonical par full rewrites applied (pehle canonical
     // original hi preview tha: 0/28 applied). Metrics/highlight/sections saath.
+    const shipped = aiReport.shippedReport || ra.shippedResume || null
     const updatedResumeJson = buildAdminUpdatedResume({
       canonical: ra.canonicalResume || ra.tailoredResume || {},
       original: originalResumeJson || {},
-      rewrites: rawRewrites.length ? rawRewrites : bullets,
-      summaryRewrite: ra.summaryRewrite || ra.rewrittenSummary
-        || ra.summaryOptimization?.shippedSummary || ra.summaryOptimization?.rewrittenSummary
-        || aiReport.summaryOptimization?.shippedSummary || aiReport.summaryOptimization?.rewrittenSummary || '',
-      categorizedSkills: ra.categorizedSkills || ra.skillsWall || aiReport.categorizedSkills || null,
+      rewrites: (Array.isArray(shipped?.bullets) && shipped.bullets.length)
+        ? shipped.bullets
+        : (rawRewrites.length ? rawRewrites : bullets),
+      summaryRewrite: shipped?.summary
+        || ra.summaryOptimization?.shippedSummary || aiReport.summaryOptimization?.shippedSummary
+        || ra.summaryOptimization?.rewrittenSummary || aiReport.summaryOptimization?.rewrittenSummary
+        || ra.summaryRewrite || ra.rewrittenSummary || '',
+      categorizedSkills: (shipped?.skillsWall && Object.keys(shipped.skillsWall).length ? shipped.skillsWall : null)
+        || ra.categorizedSkills || ra.skillsWall || aiReport.categorizedSkills || null,
       candidate: {
         name: leadInfo.candidateName, targetRole: leadInfo.targetRole,
         email: user.email, phone: leadInfo.phone,
@@ -1081,12 +1086,12 @@ export async function getCandidateDossier(req, res) {
       },
     })
 
-    // 4-Phase / Agent Scorecards
+    // 4-Phase / Agent Scorecards (honest null when unassessed — never coerce to 0)
     const phases = [
-      { name: 'Career Health', score: leadInfo.overallScore ?? 0, summary: displayTextOf(aiReport.primary_bottleneck?.headline || aiReport.primary_bottleneck) },
-      { name: 'Resume Lab', score: leadInfo.resumeScore ?? 0, summary: dash.gradeLabel || '' },
-      { name: 'LinkedIn Studio', score: leadInfo.linkedinScore ?? 0, summary: linkedinProfile.activitySignals?.recencyTier || '' },
-      { name: 'Intent Score', score: leadInfo.intentScore ?? 0, summary: leadInfo.leadTier || '' },
+      { name: 'Career Health', score: leadInfo.overallScore ?? null, summary: displayTextOf(aiReport.primary_bottleneck?.headline || aiReport.primary_bottleneck) },
+      { name: 'Resume Lab', score: leadInfo.resumeScore ?? null, summary: dash.gradeLabel || '' },
+      { name: 'LinkedIn Studio', score: leadInfo.linkedinScore ?? null, summary: linkedinProfile.activitySignals?.recencyTier || '' },
+      { name: 'Intent Score', score: leadInfo.intentScore ?? null, summary: leadInfo.leadTier || '' },
     ]
 
     const [costAgg, fx] = await Promise.all([
@@ -1144,10 +1149,10 @@ export async function getCandidateDossier(req, res) {
 
     const ans = user.answers || {}
     const rAns = aiReport.user_answers || {}
-    const fs = aiReport.funnel_stages || {}
+    const fs = aiReport.shippedReport?.funnel || aiReport.canonicalNumbers?.funnel || aiReport.funnel_stages || {}
     const f90 = (ans.funnel90d && typeof ans.funnel90d === 'object') ? ans.funnel90d : {}
     const mergedAns = { ...rAns, ...ans }
-    const mergedF90 = { ...fs, ...f90 }
+    const mergedF90 = { ...f90, ...fs }
 
     const questionnaireInputs = {
       name: mergedAns.name || leadInfo.candidateName || null,

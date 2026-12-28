@@ -28,6 +28,7 @@ import {
   CURATED_SKILL_VOCAB,
   vocabSkillInText,
 } from '../validation/rewriteGuards.js'
+import { normalizeExactFaults } from '../validation/exactFaultContract.js'
 import { classifyBullet, detectOwnership, provenSkillsInBullet, isNonUseForSkill, canonicalSkillKey, skillProvenByVerbForm, skillAliasInText, GENERIC_FUNCTION_SKILLS } from './bulletParser.js'
 import { classifyMetric } from './metricLadder.js'
 import { detectOwnershipInflation } from './keywordOwnershipGuard.js'
@@ -475,6 +476,14 @@ export function checkBulletEngine({
       }
     }
 
+    // Decision #2: ban tacked machine clauses like ", including X as part of this work".
+    const tackedMatch = rewritten.match(/,\s*(?:including|incorporating|encompassing|utilizing|leveraging)\s+[^.;,]{1,60}\s+(?:as part of this work|into this work|in this work)\b/i)
+    if (tackedMatch) {
+      push('tacked_machine_clause', 'error', id,
+        `Tacked machine clause "${tackedMatch[0].trim()}" reads robotic and non-candidate-written.`,
+        `Remove "${tackedMatch[0].trim()}" and either integrate the proven skill naturally into the work mechanism or remove it if the original bullet has no proof.`)
+    }
+
     // One bullet, one proof: two separate result claims or 2+ new skills
     // in one bullet reads as two achievements crammed together.
     const resultClaims = (rewritten.match(/\b(reduced|reducing|increased|increasing|improved|improving|cut|cutting|saved|saving|achieved|boosted|boosting|lowered|lowering|raised|raising|eliminated|eliminating|accelerated|accelerating|doubled|halved)\b/gi) || []).length
@@ -503,11 +512,18 @@ export function checkBulletEngine({
     }
   }
 
+  const normalizedIssues = normalizeExactFaults(issues, {
+    defaultLocation: 'bullet',
+    textByLocation: (loc) => {
+      const hit = (Array.isArray(bullets) ? bullets : []).find((b) => b && String(b.bulletId) === String(loc))
+      return hit ? (hit.rewritten || hit.rewrittenText || hit.original || '') : ''
+    },
+  })
   return {
-    issues,
-    errors: issues.filter((i) => i.severity === 'error'),
-    reviews: issues.filter((i) => i.severity === 'review'),
-    passed: issues.every((i) => i.severity !== 'error'),
+    issues: normalizedIssues,
+    errors: normalizedIssues.filter((i) => i.severity === 'error'),
+    reviews: normalizedIssues.filter((i) => i.severity === 'review'),
+    passed: normalizedIssues.every((i) => i.severity !== 'error'),
   }
 }
 

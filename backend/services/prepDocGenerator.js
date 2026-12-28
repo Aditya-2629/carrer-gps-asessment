@@ -19,6 +19,7 @@ import {
   applyPrepDefendGateToPrepDoc, checkPrepDefendGate,
 } from './prepDefendGate27Dec.js'
 import { cleanSectionText } from './sectionGarbleGuard28Dec.js'
+import { toExactFault } from '../agents/resume/validation/exactFaultContract.js'
 
 export const TECH_DOCS_MAP = [
   {
@@ -774,7 +775,13 @@ export function prepCriticFaults(parsed, {
     location: 'executiveBrief.summary',
     expected: 'One crisp 35-55 word paragraph: interview readiness, key strengths, primary defense risks — supplied facts only.',
   })
-  return faults
+  return faults.map((f) => toExactFault({
+    ...f,
+    location: f.location || 'prepDoc',
+    verbatimSpan: f.verbatimSpan || f.fault || '',
+    ruleBroken: f.ruleBroken || 'prep_critic_fault',
+    expectedFix: f.expected || '',
+  }))
 }
 
 export function buildPrepRepairMessages({ systemPrompt, compactContext, previous, faults, round, maxRounds }) {

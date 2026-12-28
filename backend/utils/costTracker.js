@@ -275,6 +275,9 @@ export class CostTracker {
     errorCode = null,
     generationId = null,
     latencyMs = null,
+    isFree = false,
+    fallbackReason = null,
+    retryAttempt = 0,
   }) {
     if (mongoose.connection?.readyState !== 1) return
     const resolvedUserId = this._resolveUserId(userId, runId)
@@ -302,6 +305,9 @@ export class CostTracker {
       errorCode,
       generationId,
       latencyMs: typeof latencyMs === 'number' && Number.isFinite(latencyMs) ? Math.round(latencyMs) : null,
+      isFree: Boolean(isFree) || String(model || '').endsWith(':free'),
+      fallbackReason: fallbackReason ? String(fallbackReason).slice(0, 300) : null,
+      retryAttempt: Number.isFinite(retryAttempt) ? retryAttempt : 0,
     }).catch((err) => {
       console.warn('[CostTracker] Failed to write LlmCallLog:', err.message)
     }))
@@ -466,6 +472,9 @@ export class CostTracker {
     errorCode = null,
     generationId = null,
     latencyMs = null,
+    isFree = null,
+    fallbackReason = null,
+    retryAttempt = 0,
   } = {}) {
     try {
       const store = this.als.getStore()
@@ -552,6 +561,9 @@ export class CostTracker {
         errorCode: errorCode || null,
         generationId,
         latencyMs,
+        isFree: typeof isFree === 'boolean' ? isFree : String(model || '').endsWith(':free'),
+        fallbackReason: fallbackReason ? String(fallbackReason).slice(0, 300) : null,
+        retryAttempt: Number.isFinite(retryAttempt) ? retryAttempt : 0,
       })
 
       return {

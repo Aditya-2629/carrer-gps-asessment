@@ -371,6 +371,33 @@ export function anchorScore(skill, bulletText) {
   if (rival) {
     return { score: 0, blocked: true, reasons: [`bullet uses ${rival}, a competing tool; weaving ${skill} would invent usage`] }
   }
+  // Decision #2 strict evidence gate: reject ambiguous substring /
+  // non-tech-context matches BEFORE raw word-boundary matching so
+  // "go-live" never proves Go/Golang, "rest of the team" never
+  // proves REST, "excel at" never proves Excel, and "supply chain"
+  // never proves AI/ML.
+  const skillNorm = String(skill).toLowerCase().trim()
+  if (/^(go|golang)$/.test(skillNorm)) {
+    const goEvidence = /\bGo\b(?![-\s]+(?:to|live|ahead|for|on|back)\b)|\bGolang\b/i.test(text)
+      && !/\bgo[-\s]+live\b/i.test(text.replace(/\bGolang\b/gi, ''))
+      ? /\bGolang\b|\bGo\b(?![-\s]+(?:to|live|ahead|for|on|back)\b)/i.test(text)
+      : false
+    return goEvidence
+      ? { score: 3, reasons: ['bullet explicitly names Go/Golang language usage'] }
+      : { score: 0, blocked: true, reasons: ['"go-live" / casual "go" is not proof of Go/Golang usage'] }
+  }
+  if (/^(ai\/ml|ai\s*&\s*ml|artificial intelligence|machine learning)$/i.test(skillNorm)) {
+    const mlMatch = text.match(/\b(machine learning|ml model|ml pipeline|predictive model\w*|scikit-learn|tensorflow|pytorch|model training|classification model|regression model|neural network|nlp|llm|rag)\b/i)
+    return mlMatch
+      ? { score: 2, reasons: [`bullet shows explicit AI/ML evidence "${mlMatch[0]}"`] }
+      : { score: 0, blocked: true, reasons: [`"${skill}" requires explicit ML/AI model or framework work; domain terms alone (e.g. supply chain, analytics, classification) are not proof`] }
+  }
+  if (/^rest$/i.test(skillNorm) && !/\bREST(?:ful)?\s*(?:API|APIs|endpoint|service)/i.test(text)) {
+    return { score: 0, blocked: true, reasons: ['casual "rest" wording is not proof of REST API work'] }
+  }
+  if (/^excel$/i.test(skillNorm) && !/\b(?:MS\s+)?Excel\b(?!\s+(?:at|in)\b)/i.test(text)) {
+    return { score: 0, blocked: true, reasons: ['"excel at/in" is not proof of Microsoft Excel usage'] }
+  }
   if (wordBoundaryIncludes(text, skill)) return { score: 3, reasons: ['skill already named in bullet'] }
   // CSS family alias: a CSS3 bullet already carries CSS (and vice
   // versa) — word-boundary alone scored it 0 and CSS went missing /

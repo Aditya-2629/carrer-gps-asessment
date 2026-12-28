@@ -1,0 +1,282 @@
+/**
+ * ONE Canonical Shipped Output Schema (Single Source of Truth).
+ *
+ * Produced strictly at the end of the final ship gate. Web, DOCX, PDF,
+ * Prep Doc, and Admin all read the exact same shippedResume / shippedReport
+ * values — never competing aliases or pre-rewrite counters.
+ *
+ * All metrics (density, declared vs in-text metrics, woven skill counts)
+ * are recomputed strictly from the final shipped text.
+ *
+ * Pure module: no LLM, no I/O.
+ */
+
+import { computeBulletDensity, computeOriginalBulletDensity }
+  from '../agents/resume/bulletEngine/metricNumber.js'
+import { resolveShippedRewriteText } from './emptyRewriteGuard.js'
+import { declaredMetricGate } from './pointerRetention.js'
+
+const str = (v) => (typeof v === 'string' ? v.trim() : '')
+const arr = (v) => (Array.isArray(v) ? v : [])
+
+function groupBulletsBySection(bullets = []) {
+  const experience = []
+  const projects = []
+  const expByKey = new Map()
+  const projByKey = new Map()
+
+  for (const b of arr(bullets)) {
+    if (!b || typeof b !== 'object') continue
+    const text = resolveShippedRewriteText(b)
+    const section = str(b.section || 'experience').toLowerCase()
+    const entry = {
+      bulletId: b.bulletId || null,
+      original: typeof b.original === 'string' ? b.original : (typeof b.originalText === 'string' ? b.originalText : ''),
+      rewritten: text,
+      isNewAdded: Boolean(b.isNewAdded),
+      addedMetrics: arr(b.addedMetrics).filter((x) => typeof x === 'string' && x.trim()),
+      addedKeywords: arr(b.addedKeywords).filter((x) => typeof x === 'string' && x.trim()),
+      metricStatus: b.metricStatus || 'none',
+      needsConfirmation: Boolean(b.needsConfirmation),
+      suggestedBaseline: str(b.suggestedBaseline) || null,
+    }
+    if (/^projects?$/.test(section)) {
+      const title = str(b.projectName || b.projectTitle || b.roleTitle || b.company || 'Project')
+      if (!projByKey.has(title)) {
+        const group = { title, dates: str(b.dates), bullets: [] }
+        projByKey.set(title, group)
+        projects.push(group)
+      }
+      projByKey.get(title).bullets.push(entry)
+    } else {
+      const key = `${str(b.company)}|${str(b.roleTitle)}|${str(b.dates)}`
+      if (!expByKey.has(key)) {
+        const group = {
+          company: str(b.company),
+          roleTitle: str(b.roleTitle),
+          dates: str(b.dates),
+          isCurrentRole: b.isCurrentRole === true,
+          bullets: [],
+        }
+        expByKey.set(key, group)
+        experience.push(group)
+      }
+      expByKey.get(key).bullets.push(entry)
+    }
+  }
+  return { experience, projects }
+}
+
+/**
+ * Compute weave counts strictly from the final shipped bullets + plan.
+ */
+export function computeShippedWeaveCounts(bullets = [], weavePlan = null) {
+  const anchoredWoven = []
+  const unverifiedCountByKey = new Set()
+  const allowedAssignments = new Map(
+    arr(weavePlan?.skillAssignments).map((a) => [
+      `${str(a?.skill).toLowerCase()}|${str(a?.bulletId)}`,
+      a,
+    ])
+  )
+  for (const b of arr(bullets)) {
+    if (!b || typeof b !== 'object') continue
+    const text = resolveShippedRewriteText(b).toLowerCase()
+    const keywords = arr(b.addedKeywords).filter((k) => typeof k === 'string' && k.trim())
+    for (const kw of keywords) {
+      const normKw = kw.trim().toLowerCase()
+      if (!text.includes(normKw)) continue
+      const key = `${normKw}|${str(b.bulletId)}`
+      const entry = {
+        skill: kw.trim(),
+        bulletId: b.bulletId || null,
+        anchored: allowedAssignments.size ? allowedAssignments.has(key) : true,
+      }
+      if (!unverifiedCountByKey.has(key)) {
+        unverifiedCountByKey.add(key)
+        anchoredWoven.push(entry)
+      }
+    }
+  }
+  const wallOnlyPrepVerify = arr(weavePlan?.wallOnlyPrepVerify).map((w) => ({
+    skill: w?.skill || '',
+    lane: w?.lane || 'prep_doc_only',
+    reason: w?.reason || '',
+  })).filter((w) => w.skill)
+  const target = Number.isFinite(weavePlan?.weaveGate?.target)
+    ? weavePlan.weaveGate.target
+    : 6
+  const wovenTotal = anchoredWoven.filter((w) => w.anchored).length
+  const shortfall = Math.max(0, target - wovenTotal)
+  return {
+    target,
+    wovenTotal,
+    totalInText: anchoredWoven.length,
+    anchoredWoven,
+    wallOnlyPrepVerify,
+    shortfall,
+    honestShortfall: shortfall > 0,
+    source: 'shipped_bullets',
+  }
+}
+
+/**
+ * Recompute density strictly from final shipped bullet text.
+ */
+export function computeShippedDensity(bullets = []) {
+  const normalized = arr(bullets).map((b) => ({
+    ...b,
+    rewritten: resolveShippedRewriteText(b),
+  }))
+  const shipped = computeBulletDensity(normalized)
+  const original = computeOriginalBulletDensity(normalized)
+  return {
+    total: shipped.total,
+    quantified: shipped.quantified,
+    unquantified: shipped.unquantified,
+    quantifiedPct: shipped.quantifiedPct,
+    densityPct: shipped.quantifiedPct,
+    density: shipped.density,
+    originalQuantified: original.quantified,
+    originalUnquantified: original.unquantified,
+    originalQuantifiedPct: original.quantifiedPct,
+    source: 'shipped_bullets',
+  }
+}
+
+/**
+ * Build canonical shippedResume strictly from the final post-gate state.
+ */
+export function buildShippedResume({
+  summary = '',
+  summarySource = 'rewrite',
+  headline = '',
+  bullets = [],
+  categorizedSkills = null,
+  yearsOfExp = null,
+  weavePlan = null,
+} = {}) {
+  const cleanBullets = arr(bullets).map((b) => {
+    const rw = resolveShippedRewriteText(b)
+    return {
+      ...b,
+      rewritten: rw,
+      rewrittenText: rw,
+      readyToUseRewrite: rw,
+    }
+  })
+  const { experience, projects } = groupBulletsBySection(cleanBullets)
+  const skillsWall = categorizedSkills && typeof categorizedSkills === 'object' && !Array.isArray(categorizedSkills)
+    ? Object.fromEntries(Object.entries(categorizedSkills).map(([k, v]) => [k, arr(v).slice()]))
+    : {}
+  const density = computeShippedDensity(cleanBullets)
+  const metricGate = declaredMetricGate(cleanBullets)
+  const weaves = computeShippedWeaveCounts(cleanBullets, weavePlan)
+  const skillsWallCount = Object.values(skillsWall).reduce((n, list) => n + list.length, 0)
+
+  return {
+    schemaVersion: 'shipped-v1',
+    summary: str(summary),
+    summarySource: str(summarySource) || 'rewrite',
+    headline: str(headline),
+    experience,
+    projects,
+    bullets: cleanBullets,
+    skillsWall,
+    skillsWallCount,
+    density,
+    yearsOfExp: str(yearsOfExp) || null,
+    metrics: {
+      declared: metricGate.declared + (metricGate.dropped || 0),
+      inText: metricGate.inText,
+      dropped: metricGate.dropped || 0,
+      source: 'shipped_bullets',
+    },
+    weaves,
+  }
+}
+
+/**
+ * Build canonical shippedReport wrapping shippedResume + score, funnel,
+ * plan, and unlocked state so Web/DOCX/PDF/Prep/Admin share one truth.
+ */
+export function buildShippedReport(report = {}, {
+  bullets = null,
+  yearsOfExp = null,
+  unlocked = null,
+} = {}) {
+  const ra = report?.resume_agent || {}
+  const cn = report?.canonicalNumbers || {}
+  const finalBullets = arr(bullets)
+    .length ? arr(bullets)
+    : (arr(report?.allBulletRewrites).length ? report.allBulletRewrites
+      : arr(ra?.allBulletRewrites).length ? ra.allBulletRewrites
+      : arr(ra?.bulletRewrites))
+  const weavePlan = report?.rewriteQualityGate?.bulletEngine?.weavePlan
+    || ra?.rewriteQualityGate?.bulletEngine?.weavePlan
+    || null
+  const summary = str(ra?.summaryOptimization?.shippedSummary)
+    || str(report?.summaryOptimization?.shippedSummary)
+    || str(ra?.shippedSummary)
+    || str(ra?.summaryOptimization?.rewrittenSummary)
+    || str(report?.executiveSummaryRewrite)
+  const summarySource = str(ra?.summaryOptimization?.shippedSummarySource)
+    || str(ra?.summarySource)
+    || 'rewrite'
+  const skillsWall = (ra?.categorizedSkills && typeof ra.categorizedSkills === 'object' && !Array.isArray(ra.categorizedSkills))
+    ? ra.categorizedSkills
+    : (report?.categorizedSkills && typeof report.categorizedSkills === 'object' && !Array.isArray(report.categorizedSkills))
+      ? report.categorizedSkills
+      : {}
+  const resolvedYoe = str(yearsOfExp)
+    || str(ra?.candidateSnapshot?.yearsOfExperience)
+    || str(report?.user_answers?.experienceLevel)
+    || str(report?.user_answers?.experience)
+    || null
+  const shippedResume = buildShippedResume({
+    summary,
+    summarySource,
+    headline: str(ra?.headline) || str(report?.headline),
+    bullets: finalBullets,
+    categorizedSkills: skillsWall,
+    yearsOfExp: resolvedYoe,
+    weavePlan,
+  })
+  const isUnlocked = typeof unlocked === 'boolean'
+    ? unlocked
+    : (report?.reportUnlocked === true || report?.unlocked === true)
+
+  return {
+    schemaVersion: 'shipped-v1',
+    summary: shippedResume.summary,
+    summarySource: shippedResume.summarySource,
+    experience: shippedResume.experience,
+    projects: shippedResume.projects,
+    bullets: shippedResume.bullets,
+    skillsWall: shippedResume.skillsWall,
+    skillsWallCount: shippedResume.skillsWallCount,
+    density: shippedResume.density,
+    yearsOfExp: shippedResume.yearsOfExp,
+    metrics: shippedResume.metrics,
+    weaves: shippedResume.weaves,
+    score: {
+      overallScore: typeof cn.overallScore === 'number' ? cn.overallScore : null,
+      partialScore: typeof cn.partialScore === 'number' ? cn.partialScore : null,
+      partialMax: typeof cn.partialMax === 'number' ? cn.partialMax : null,
+      measuredPillars: typeof cn.measuredPillars === 'number' ? cn.measuredPillars : 0,
+      pillars: cn.pillars || null,
+      resumeScore: typeof cn.resumeScore === 'number' ? cn.resumeScore : null,
+      linkedinScore: typeof cn.linkedinScore === 'number' ? cn.linkedinScore : null,
+    },
+    funnel: cn.funnel || report?.funnel_stages || null,
+    plan: report?.dynamic_action_plan || report?.action_plan || null,
+    unlocked: isUnlocked,
+  }
+}
+
+export default {
+  buildShippedResume,
+  buildShippedReport,
+  computeShippedDensity,
+  computeShippedWeaveCounts,
+}

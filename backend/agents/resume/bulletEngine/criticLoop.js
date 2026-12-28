@@ -14,6 +14,8 @@
 import { checkBulletEngine } from './bulletGuards.js'
 import { repairFinalTenseBullet, neighbourGrammarIssues }
   from '../validation/dictionaryRepair.js'
+import { formatExactFaultBrief, normalizeExactFaults }
+  from '../validation/exactFaultContract.js'
 import { ensureNonEmptyRewrites } from '../../../utils/emptyRewriteGuard.js'
 
 export const MAX_BULLET_RETRIES = 2
@@ -155,11 +157,11 @@ export async function runBulletCriticLoop({
             ? (briefByBulletId instanceof Map ? briefByBulletId.get(id) : briefByBulletId[id]) || null
             : null,
           attempt: round,
-          // Precise brief per fault: location, exact span (current
-          // bullet text), rule and expected fix.
-          feedback: issues.map((i) =>
-            `[${id}] rule=${i.type} span="${i.span || bullet.rewritten || ''}" original="${bullet.original || ''}" fault: ${i.detail} EXPECTED FIX: ${i.fix} Constraints: keep every verified number/tool/qualifier from the original, declared suggested metric/keyword stays (prep-disclosed, never delete), ${bullet.isCurrentRole && bullet.section !== 'projects' ? 'current role: present tense' : 'ended role/project: past tense'}, one bullet only. Touch nothing else in this bullet.`)
-            .join('\n'),
+          // Precise brief per fault: canonical { location, verbatimSpan, ruleBroken, expectedFix }.
+          feedback: formatExactFaultBrief(normalizeExactFaults(issues, {
+            defaultLocation: id,
+            currentText: bullet.rewritten || '',
+          })) + `\nConstraints: keep every verified number/tool/qualifier from the original, declared suggested metric/keyword stays (prep-disclosed, never delete), ${bullet.isCurrentRole && bullet.section !== 'projects' ? 'current role: present tense' : 'ended role/project: past tense'}, natural candidate-written wording (no tacked "including X as part of this work" clauses), one bullet only. Touch nothing else in this bullet.`,
         })
         const rewritten = typeof out === 'string' ? out : out?.rewritten || out?.rewrittenText
         if (!rewritten || !String(rewritten).trim()) {

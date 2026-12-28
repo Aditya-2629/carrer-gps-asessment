@@ -98,8 +98,8 @@ import {
  */
 const PAGE_CONFIG = {
   letter: { width: 12240, height: 15840 },
-  marginNormal: { top: 540, bottom: 540, left: 648, right: 648 }, // readable: 0.375in top/bottom, 0.45in sides (Alekya-like, density kept)
-  marginTight: { top: 432, bottom: 432, left: 600, right: 600 }, // fit pass only: 0.30in top/bottom
+  marginNormal: { top: 864, bottom: 864, left: 864, right: 864 }, // Q4 Option B: 0.60in all sides (0.55-0.65in band)
+  marginTight: { top: 792, bottom: 792, left: 792, right: 792 },   // Q4 Option B floor: 0.55in minimum, never cramped
 }
 
 /**
@@ -422,12 +422,12 @@ function knownSkillCategory(name, existingCategories) {
 }
 
 function createHyperlink(text, url, size = 19) {
-  if (!url) return new TextRun({ text, font: 'Times New Roman', size, color: '555555' })
+  if (!url) return new TextRun({ text, font: 'Calibri', size, color: '555555' })
   const cleanUrl = url.startsWith('http') || url.startsWith('mailto:') ? url : `https://${url}`
   return new ExternalHyperlink({
     link: cleanUrl,
     children: [
-      new TextRun({ text, font: 'Times New Roman', size, color: '555555', underline: {} }),
+      new TextRun({ text, font: 'Calibri', size, color: '555555', underline: {} }),
     ],
   })
 }
@@ -442,7 +442,7 @@ function createSectionHeading(title, spacingBefore = 120, spacingAfter = 45) {
       bottom: { color: '111111', space: 2, style: BorderStyle.SINGLE, size: 4 }, // old layout 26 Dec: plain black thin line, no brand colour on candidate resume
     },
     children: [
-      new TextRun({ text: title.toUpperCase(), bold: true, size: 22, font: 'Times New Roman', color: '111111' }), // 10.5pt Bold, black heading
+      new TextRun({ text: title.toUpperCase(), bold: true, size: 22, font: 'Calibri', color: '111111' }), // 10.5pt Bold, black heading
     ],
   })
 }
@@ -588,7 +588,7 @@ export function buildSelectiveBoldRuns(bullet, candidateSkills = [], bodySize = 
   rawText = rawText.replace(/\s{2,}/g, ' ').trim()
   if (!rawText) return []
   const run = (text, bold) => new TextRun({
-    text, bold, size: bodySize, font: 'Times New Roman', color: '222222',
+    text, bold, size: bodySize, font: 'Calibri', color: '222222',
   })
   if (!BULLET_EMPHASIS_ENABLED) return [run(rawText, false)]
   const ranges = autoEmphasisSpans(rawText, candidateSkills)
@@ -747,7 +747,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
         alignment: AlignmentType.CENTER,
         spacing: { before: 0, after: 25 }, // 1.25pt after
         children: [
-          new TextRun({ text: candidateName.toUpperCase(), bold: true, size: 40, font: 'Times New Roman', color: '000000' }), // 20pt Bold Pure Black
+          new TextRun({ text: candidateName.toUpperCase(), bold: true, size: 40, font: 'Calibri', color: '000000' }), // 20pt Bold Pure Black
         ],
       })
     )
@@ -759,7 +759,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
         alignment: AlignmentType.CENTER,
         spacing: { before: 0, after: 55 }, // 2.75pt after
         children: [
-          new TextRun({ text: subtitle, bold: false, size: 20, color: '222222', font: 'Times New Roman' }), // 10pt Charcoal
+          new TextRun({ text: subtitle, bold: false, size: 20, color: '222222', font: 'Calibri' }), // 10pt Charcoal
         ],
       })
     )
@@ -790,10 +790,10 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
   }
   const contactRuns = []
   contactItems.forEach((item, i) => {
-    if (i > 0) contactRuns.push(new TextRun({ text: '  |  ', size: contactFont.halfPoints, font: 'Times New Roman', color: '555555' }))
+    if (i > 0) contactRuns.push(new TextRun({ text: '  |  ', size: contactFont.halfPoints, font: 'Calibri', color: '555555' }))
     contactRuns.push(item.href
       ? createHyperlink(item.display, item.href, contactFont.halfPoints)
-      : new TextRun({ text: item.display, size: contactFont.halfPoints, font: 'Times New Roman', color: '555555' }))
+      : new TextRun({ text: item.display, size: contactFont.halfPoints, font: 'Calibri', color: '555555' }))
   })
 
   if (contactRuns.length > 0) {
@@ -869,11 +869,11 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
       const role = decodeHtmlEntities(exp.role || exp.title || '')
       const duration = decodeHtmlEntities(exp.duration || '')
       const line1Runs = [
-        new TextRun({ text: role, bold: true, size: 22, font: 'Times New Roman', color: '000000' }), // 11pt Bold #000000
+        new TextRun({ text: role, bold: true, size: 22, font: 'Calibri', color: '000000' }), // 11pt Bold #000000
       ]
       if (duration) {
         line1Runs.push(
-          new TextRun({ text: role ? ` | ${duration}` : duration, italics: true, size: 19, font: 'Times New Roman', color: '555555' }) // 9.5pt Italic #555555
+          new TextRun({ text: role ? ` | ${duration}` : duration, italics: true, size: 19, font: 'Calibri', color: '555555' }) // 9.5pt Italic #555555
         )
       }
 
@@ -897,7 +897,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
             keepNext: true,
             spacing: { before: 0, after: 70 },
             children: [
-              new TextRun({ text: companyMeta, bold: true, italics: true, size: 20, font: 'Times New Roman', color: '222222' }), // 10pt Bold+Italic #222222
+              new TextRun({ text: companyMeta, bold: true, italics: true, size: 20, font: 'Calibri', color: '222222' }), // 10pt Bold+Italic #222222
             ],
           })
         )
@@ -932,21 +932,21 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
         ? `${baseProjTitle}, ${subProj}`
         : baseProjTitle
       const headerRuns = [
-        new TextRun({ text: fullProjTitle, bold: true, size: 20, font: 'Times New Roman', color: '000000' }), // 10pt Bold #000000
+        new TextRun({ text: fullProjTitle, bold: true, size: 20, font: 'Calibri', color: '000000' }), // 10pt Bold #000000
       ]
       if (proj.techStack) {
         headerRuns.push(
-          new TextRun({ text: `  |  ${decodeHtmlEntities(proj.techStack)}`, bold: false, size: 20, font: 'Times New Roman', color: '555555' }) // 10pt Regular #555555
+          new TextRun({ text: `  |  ${decodeHtmlEntities(proj.techStack)}`, bold: false, size: 20, font: 'Calibri', color: '555555' }) // 10pt Regular #555555
         )
       }
       if (proj.link) {
-        headerRuns.push(new TextRun({ text: ' | ', font: 'Times New Roman', size: 19 }))
+        headerRuns.push(new TextRun({ text: ' | ', font: 'Calibri', size: 19 }))
         headerRuns.push(createHyperlink('Demo / Code', proj.link, 19))
       }
       const rightMeta = [decodeHtmlEntities(proj.label), decodeHtmlEntities(proj.dates)].filter(Boolean).join(' | ')
       if (rightMeta) {
         headerRuns.push(
-          new TextRun({ text: ` | ${rightMeta}`, italics: true, size: 19, font: 'Times New Roman', color: '555555' })
+          new TextRun({ text: ` | ${rightMeta}`, italics: true, size: 19, font: 'Calibri', color: '555555' })
         )
       }
 
@@ -1041,8 +1041,8 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
         new Paragraph({
           spacing: { before: 0, after: config.tightSpacing ? 15 : 25 },
           children: [
-            new TextRun({ text: `${acronymSafeTitleCase(decodeHtmlEntities(cat))}: `, bold: true, size: bodySize, font: 'Times New Roman', color: '222222' }),
-            new TextRun({ text: dedup, size: bodySize, font: 'Times New Roman', color: '222222' }),
+            new TextRun({ text: `${acronymSafeTitleCase(decodeHtmlEntities(cat))}: `, bold: true, size: bodySize, font: 'Calibri', color: '222222' }),
+            new TextRun({ text: dedup, size: bodySize, font: 'Calibri', color: '222222' }),
           ],
         })
       )
@@ -1076,11 +1076,11 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
 
       // Line 1: [College / University Name] (Bold) | [Start Month Year – End Month Year] (Bold)
       const line1Runs = [
-        new TextRun({ text: school, bold: true, size: 21, font: 'Times New Roman', color: '111111' }), // 10.5pt Bold, black heading #000000
+        new TextRun({ text: school, bold: true, size: 21, font: 'Calibri', color: '111111' }), // 10.5pt Bold, black heading #000000
       ]
       if (dates) {
         line1Runs.push(
-          new TextRun({ text: school ? ` | ${dates}` : dates, bold: true, size: 21, font: 'Times New Roman', color: '000000' }) // 10.5pt Bold #000000
+          new TextRun({ text: school ? ` | ${dates}` : dates, bold: true, size: 21, font: 'Calibri', color: '000000' }) // 10.5pt Bold #000000
         )
       }
 
@@ -1095,11 +1095,11 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
 
       // Line 2: [Degree, Major] (Italic) | [City, State/Country] (Italic)
       const line2Runs = [
-        new TextRun({ text: degree, italics: true, size: 21, font: 'Times New Roman', color: '444444' }), // 10.5pt Italic #444444
+        new TextRun({ text: degree, italics: true, size: 21, font: 'Calibri', color: '444444' }), // 10.5pt Italic #444444
       ]
       if (location) {
         line2Runs.push(
-          new TextRun({ text: degree ? ` | ${location}` : location, italics: true, size: 21, font: 'Times New Roman', color: '444444' }) // 10.5pt Italic #444444
+          new TextRun({ text: degree ? ` | ${location}` : location, italics: true, size: 21, font: 'Calibri', color: '444444' }) // 10.5pt Italic #444444
         )
       }
 
@@ -1119,7 +1119,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
       for (const extra of eduExtra) {
         children.push(new Paragraph({
           spacing: { before: 0, after: 35 },
-          children: [new TextRun({ text: decodeHtmlEntities(extra), size: bodySize, font: 'Times New Roman', color: '444444' })],
+          children: [new TextRun({ text: decodeHtmlEntities(extra), size: bodySize, font: 'Calibri', color: '444444' })],
         }))
       }
     })
@@ -1145,7 +1145,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
           spacing: { before: 0, after: 35 },
           indent: { left: 288, hanging: 216 },
           children: [
-            new TextRun({ text: certText, size: bodySize, font: 'Times New Roman', color: '222222' }), // 10pt Charcoal
+            new TextRun({ text: certText, size: bodySize, font: 'Calibri', color: '222222' }), // 10pt Charcoal
           ],
         })
       )
@@ -1166,7 +1166,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
         bullet: { level: 0 },
         spacing: { before: 0, after: 35 },
         indent: { left: 288, hanging: 216 },
-        children: [new TextRun({ text, size: bodySize, font: 'Times New Roman', color: '222222' })],
+        children: [new TextRun({ text, size: bodySize, font: 'Calibri', color: '222222' })],
       }))
     })
   }
@@ -1175,7 +1175,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
     children.push(createSectionHeading('Languages', config.tightSpacing ? 170 : 210, config.tightSpacing ? 70 : 80))
     children.push(new Paragraph({
       spacing: { before: 0, after: 35 },
-      children: [new TextRun({ text: languageItems.join('  |  '), size: bodySize, font: 'Times New Roman', color: '222222' })],
+      children: [new TextRun({ text: languageItems.join('  |  '), size: bodySize, font: 'Calibri', color: '222222' })],
     }))
   }
   // No duplicate LINKS section: drop generic labels, contact-line
@@ -1203,7 +1203,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
         spacing: { before: 0, after: 35 },
         indent: { left: 288, hanging: 216 },
         children: [
-          ...(l.label ? [new TextRun({ text: `${l.label}: `, size: bodySize, font: 'Times New Roman', color: '222222' })] : []),
+          ...(l.label ? [new TextRun({ text: `${l.label}: `, size: bodySize, font: 'Calibri', color: '222222' })] : []),
           createHyperlink(l.url.replace(/^https?:\/\/(?:www\.)?/i, ''), l.url, bodySize),
         ],
       }))
@@ -1220,7 +1220,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
         bullet: { level: 0 },
         spacing: { before: 0, after: 35 },
         indent: { left: 288, hanging: 216 },
-        children: [new TextRun({ text, size: bodySize, font: 'Times New Roman', color: '222222' })],
+        children: [new TextRun({ text, size: bodySize, font: 'Calibri', color: '222222' })],
       }))
     })
   }
@@ -1253,7 +1253,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
     styles: {
       default: {
         document: {
-          run: { font: 'Times New Roman', size: bodySize, color: '222222' },
+          run: { font: 'Calibri', size: bodySize, color: '222222' },
           paragraph: { spacing: { line: config.lineSpacing || 264 } }, // 264=1.10 normal; fit pass 252=1.05, body stays 10pt
         },
       },
@@ -1713,8 +1713,11 @@ export async function buildCandidateResumeDocx(user, version = 'updated', opts =
     }
   }
 
-  // Updated version: apply rewrittenSummary + bulletUpgrades + missing keywords
+  // Updated version: read canonical shippedReport / shippedResume FIRST,
+  // with backward-compatible fallback for older stored reports.
+  const shipped = user?.aiReport?.shippedReport || ra.shippedResume || null
   const rewrittenSummary =
+    shipped?.summary ||
     ra.summaryOptimization?.shippedSummary ||
     ra.summaryOptimization?.rewrittenSummary ||
     ra.executiveSummaryRewrite ||
@@ -1728,10 +1731,10 @@ export async function buildCandidateResumeDocx(user, version = 'updated', opts =
     canonical.summary = rewrittenSummary
   }
 
-  // One source with web/PDF: merged final list (audit verdicts +
-  // writer text wherever it lives). Audit-only read dropped rewrites
-  // that exist only in allBulletRewrites / with audit rewrite=null.
-  const mergedBullets = finalBulletList(user?.aiReport || { resume_agent: ra })
+  // One source with web/PDF: canonical shipped bullets / merged final list.
+  const mergedBullets = (Array.isArray(shipped?.bullets) && shipped.bullets.length)
+    ? shipped.bullets
+    : finalBulletList(user?.aiReport || { resume_agent: ra })
   const bulletAudit = mergedBullets.length ? mergedBullets
     : (ra.dashboard?.bulletAudit || ra.bulletAudit || ra.bulletRewrites || [])
   const missingList = ra.keywordAlignment?.missingKeywords || ra.keywordAlignment?.missingFromResume || []
@@ -1769,7 +1772,12 @@ export async function buildCandidateResumeDocx(user, version = 'updated', opts =
     .flatMap((b) => (Array.isArray(b?.addedKeywords) ? b.addedKeywords : [])
       .filter((kw) => defaultAllowedSkillKeys.has(normalizeSkillKey(kw))))
     .filter(Boolean)
-  if (ra.categorizedSkills && typeof ra.categorizedSkills === 'object' && !Array.isArray(ra.categorizedSkills)) {
+  const shippedWall = shipped?.skillsWall && typeof shipped.skillsWall === 'object' && !Array.isArray(shipped.skillsWall) && Object.keys(shipped.skillsWall).length > 0
+    ? shipped.skillsWall
+    : null
+  if (shippedWall) {
+    canonical.skills = shippedWall
+  } else if (ra.categorizedSkills && typeof ra.categorizedSkills === 'object' && !Array.isArray(ra.categorizedSkills)) {
     canonical.skills = ra.categorizedSkills
   } else if (wovenBulletKeywords.length > 0 && Array.isArray(canonical.skills)) {
     canonical.skills = Array.from(new Set([...canonical.skills, ...wovenBulletKeywords]))

@@ -692,7 +692,8 @@ export default function CareerReportPdf({ reportData = {} }) {
   const bulletAuditList = (Array.isArray(resumeDashboard?.bulletAudit) && resumeDashboard.bulletAudit.length > 0)
     ? resumeDashboard.bulletAudit
     : (Array.isArray(reportData?.bullet_rewrites) ? reportData.bullet_rewrites : [])
-  const totalExpCount = reportData?.canonicalNumbers?.bullets?.total ||
+  const totalExpCount = reportData?.shippedReport?.density?.total ||
+                        reportData?.canonicalNumbers?.bullets?.total ||
                         resumeDashboard?.quantification?.totalBullets ||
                         resumeDashboard?.bulletStats?.totalBullets ||
                         resumeAgent?.quantification?.totalBullets ||
@@ -700,7 +701,8 @@ export default function CareerReportPdf({ reportData = {} }) {
                         (Array.isArray(canonicalResume?.experiences)
                           ? canonicalResume.experiences.reduce((sum, e) => sum + (e.bullets?.length || 0), 0)
                           : 0)
-  const quantCount = reportData?.canonicalNumbers?.bullets?.quantified ??
+  const quantCount = reportData?.shippedReport?.density?.quantified ??
+                     reportData?.canonicalNumbers?.bullets?.quantified ??
                      resumeDashboard?.quantification?.quantifiedBullets ??
                      resumeDashboard?.bulletStats?.quantifiedBullets ??
                      resumeAgent?.quantification?.quantifiedBullets ??
@@ -727,7 +729,7 @@ export default function CareerReportPdf({ reportData = {} }) {
 
   // Professional Summary Rewrite (YOE Single Source of Truth: canonicalResume.totalExperienceYears first)
   const summaryOpt = resumeAgent?.summaryOptimization || reportData?.summary_optimization || {}
-  const rawRewrittenSummary = summaryOpt.shippedSummary || summaryOpt.rewrittenSummary || summaryOpt.executiveSummaryRewrite || reportData?.summary_rewrite || ''
+  const rawRewrittenSummary = reportData?.shippedReport?.summary || summaryOpt.shippedSummary || summaryOpt.rewrittenSummary || summaryOpt.executiveSummaryRewrite || reportData?.summary_rewrite || ''
   const normSummary = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim()
   const rawCanonSummary = typeof canonicalResume?.summary === 'string'
     ? canonicalResume.summary

@@ -54,6 +54,7 @@ import {
 } from '../utils/emptyRewriteGuard.js'
 import { recomputeWeaveGate } from '../agents/resume/bulletEngine/jdWeaveFallback.js'
 import { applyUnlockedQualityFixes } from '../utils/unlockedQualityFixes.js'
+import { buildShippedReport } from '../utils/canonicalShippedSchema.js'
 import { computeDensityFromTexts } from '../agents/resume/bulletEngine/metricNumber.js'
 import { shipGateDisposition } from '../agents/resume/validation/guardHardening.js'
 import { profileHashOf } from '../utils/profileHash.js'
@@ -2544,6 +2545,33 @@ export async function generateReportBundle(params = {}, options = {}) {
     }
   } catch (weaveErr) {
     console.warn('[ReportGen] weave shipped-text recompute warning:', weaveErr.message)
+  }
+
+  // Phase 1 single source of truth: stamp ONE canonical shippedReport
+  // strictly after all gates, assembly, and weave recompute — zero
+  // silent mutations after this line.
+  try {
+    const shippedReport = buildShippedReport(report, {
+      bullets: Array.isArray(report.allBulletRewrites) ? report.allBulletRewrites : null,
+      yearsOfExp: report.resume_agent?.candidateSnapshot?.yearsOfExperience || null,
+    })
+    report.shippedReport = shippedReport
+    if (report.resume_agent) report.resume_agent.shippedResume = {
+      schemaVersion: shippedReport.schemaVersion,
+      summary: shippedReport.summary,
+      summarySource: shippedReport.summarySource,
+      experience: shippedReport.experience,
+      projects: shippedReport.projects,
+      bullets: shippedReport.bullets,
+      skillsWall: shippedReport.skillsWall,
+      skillsWallCount: shippedReport.skillsWallCount,
+      density: shippedReport.density,
+      yearsOfExp: shippedReport.yearsOfExp,
+      metrics: shippedReport.metrics,
+      weaves: shippedReport.weaves,
+    }
+  } catch (srErr) {
+    console.warn('[ReportGen] canonical shippedReport stamp warning:', srErr.message)
   }
 
   // Save to user if available (trim redundant duplicate mirror keys on persisted aiReport)

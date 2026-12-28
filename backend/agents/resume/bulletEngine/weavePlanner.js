@@ -296,11 +296,14 @@ export function planWeaves({
     return { base, scored, missingCore, evidence }
   }
 
+  const tierRank = { Core: 0, Supporting: 1, Bonus: 2 }
   const missing = (missingSkillsEvidence || [])
     .map((e) => normalizeJdEvidence(e, { jdSampleSize, isSample: isSampleJdData }))
     .filter(Boolean)
-    // Strongest evidence first so anchor bullets go to core skills.
-    .sort((a, b) => (b.percentage ?? 0) - (a.percentage ?? 0))
+    // Decision #2: check Core missing JD skills first, then Supporting/Bonus
+    // secondary skills using the exact same strict anchorScore gate.
+    .sort((a, b) => (tierRank[a.tier] ?? 2) - (tierRank[b.tier] ?? 2)
+      || (b.percentage ?? 0) - (a.percentage ?? 0))
   // One plan per skill (CONTROLLABLE defect 3): a skill that is both
   // JD-missing and claimed-only was planned twice; the second plan
   // consumed another anchor / fell to prep_doc_only, and guards then
@@ -410,8 +413,14 @@ export function planWeaves({
   const wallOnlyPrepVerify = plans
     .filter((p) => p.wallOnlyPrepVerify)
     .map((p) => ({
-      skill: p.skill, lane: p.lane, disposition: 'wall_only_prep_verify',
-      jdEvidence: p.jdEvidence?.label || null, reason: p.reason,
+      skill: p.skill,
+      lane: p.lane,
+      priorityBand: p.missingCore ? 'core' : 'secondary',
+      disposition: 'wall_only_prep_verify',
+      jdEvidence: p.jdEvidence?.label || null,
+      reason: p.reason,
+      whyNotWoven: p.reason,
+      verifyAndLearn: `Keep "${p.skill}" in the Skills Wall only until you can cite a concrete project or role example. To verify or build proof, document the exact tool, action, and measurable outcome where you used "${p.skill}".`,
     }))
   const anchoredCandidates = skillAssignments.length
   const shortfall = Math.max(0, WEAVE_TARGET - anchoredCandidates)

@@ -334,7 +334,7 @@ export function trimResumeForDensity(resume, { targetDomain = '', jdDemand = nul
       }
       if (enriched !== cur.trim()) {
         summaryChanges.push({
-          change: 'summary keyword-dense stack + honest personal-project tail (Alekya pattern, bullet-proven only)',
+          change: 'summary keyword-dense stack + honest personal-project tail (universal pattern, bullet-proven only)',
           before: cur, after: enriched,
         })
         if (typeof out.summary === 'string') out.summary = enriched

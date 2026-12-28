@@ -30,6 +30,7 @@
  */
 // Round69: array/object String() coercion se asal fake/crash nahi
 import { garbleIn, cleanSectionText } from '../../services/sectionGarbleGuard28Dec.js'
+import { toExactFault } from '../resume/validation/exactFaultContract.js'
 const s69=(v)=>typeof v==='string'?v:(typeof v==='number'&&Number.isFinite(v)?String(v):'')
 const norm = (t) => s69(t).toLowerCase().replace(/[^a-z0-9+#% ]+/g, ' ').replace(/\s+/g, ' ').trim()
 
@@ -135,7 +136,13 @@ export function checkLinkedInCopy({ headlines = [], aboutText = '' } = {}, ctx =
   const genericScore = Math.min(100, flags.reduce((a, f) => a + (weights[f.type] || 10), 0))
   return {
     pass: flags.length === 0,
-    flags,
+    flags: flags.map((f) => toExactFault({
+      ...f,
+      location: f.location || f.field,
+      verbatimSpan: f.phrase || f.quote || '',
+      ruleBroken: f.type,
+      expectedFix: f.expected || f.fix,
+    })),
     genericScore,
     headlineChecks: headlineChecks.map(({ index, touches: t, phrases }) => ({ index, skillTouches: t.skills.length, companyTouches: t.companies.length, metric: t.metric, role: t.role, phrases })),
     aboutCheck: { skillTouches: at.skills.length, companyTouches: at.companies.length, metric: at.metric, phrases: aPhrases, chars: about.length },

@@ -40,6 +40,9 @@ const llmCallLogSchema = new mongoose.Schema(
     errorCode: { type: String, default: null },
     generationId: { type: String, default: null },
     latencyMs: { type: Number, default: null },
+    isFree: { type: Boolean, default: false },
+    fallbackReason: { type: String, default: null },
+    retryAttempt: { type: Number, default: 0 },
   },
   { timestamps: true }
 )

@@ -16,6 +16,7 @@ import { PRECISION } from '../../../ai/promptPrecision.js'
 import { measureSummaryCoverage, summaryCriticPacket } from '../synthesis/summaryCritic27Dec.js'
 import { measureSkillsWall, skillsWallCriticPacket, vetoWallCutIssues }
   from '../synthesis/skillsWallCritic27Dec.js'
+import { toExactFault } from './exactFaultContract.js'
 
 export const CRITIC_MODEL = 'openai/gpt-oss-120b'
 const s67=(v)=>typeof v==='string'?v:'' // Round67: array/object garbage asal text nahi
@@ -106,10 +107,11 @@ export function parseCriticVerdict(rawText) {
   for (const issue of parsed.issues) {
     if (!issue || typeof issue !== 'object') return null
     if (typeof issue.detail !== 'string' || !issue.detail.trim()) return null
-    issues.push({
+    issues.push(toExactFault({
       type: typeof issue.type === 'string' && issue.type ? issue.type : 'critic_issue',
       severity: 'error',
       bulletId: issue.bulletId ? String(issue.bulletId) : null,
+      location: issue.bulletId ? String(issue.bulletId) : (issue.location || (issue.type === 'skills_wall' ? 'skills_wall' : 'summary')),
       detail: issue.detail.trim(),
       // No generic default fix (lane D audit): a missing fix stays
       // empty here and buildFixRetryMessages synthesizes the exact
@@ -119,7 +121,7 @@ export function parseCriticVerdict(rawText) {
       fix: typeof issue.fix === 'string' && issue.fix.trim()
         ? issue.fix.trim() : '',
       source: 'critic',
-    })
+    }))
   }
   // A "pass" that still lists issues is an issues verdict.
   const verdict = issues.length > 0 ? 'issues' : parsed.verdict
@@ -1355,7 +1357,11 @@ export function buildFixRetryMessages({
   verifiedYoe = '',
 } = {}) {
   const precise = (issues || []).map((i) =>
-    preciseFixIssue(i, { bullets, summary }))
+    toExactFault(preciseFixIssue(i, { bullets, summary }), {
+      textByLocation: (loc) => loc === 'summary'
+        ? summary
+        : ((Array.isArray(bullets) ? bullets : []).find((b) => String(b.bulletId) === String(loc))?.rewritten || ''),
+    }))
   const flaggedIds = new Set(precise.filter((i) => i.actionable)
     .flatMap((i) => i.bulletIds || (i.bulletId ? [i.bulletId] : [])))
   const summaryFlagged = precise.some((i) => i.actionable && i.location === 'summary')

@@ -650,6 +650,9 @@ export class LLMGateway {
             costSource: result.costSource ?? null,
             costError: result.costError ?? null,
             latencyMs: typeof result.latencyMs === 'number' ? result.latencyMs : (Date.now() - requestStartTime),
+            isFree: String(result.actualModel || currentModelId).endsWith(':free'),
+            fallbackReason: i > 0 ? String(fallbackTrace[fallbackTrace.length - 1]?.error || 'retry_or_fallback').slice(0, 300) : null,
+            retryAttempt: i,
           })
         } catch (_costErr) {
           // Graceful handling: never break generation

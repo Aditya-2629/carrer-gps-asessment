@@ -365,16 +365,19 @@ export default function DetailedDiagnosis({ reportData, initialTab = 'resume' })
   const expList = reportData?.resume_agent?.canonicalResume?.experience || []
   const currentCompany = expList[0]?.company || 'Enterprise Systems'
   const pastCompany = expList[1]?.company || (expList[0]?.company ? 'prior engineering engagements' : 'High-Growth Tech')
-  const yearsOfExp =
+  const rawYearsOfExp =
+    reportData?.shippedReport?.yearsOfExp ||
     reportData?.resume_agent?.candidateSnapshot?.yearsOfExperience ||
     reportData?.user_answers?.experienceLevel ||
-    '5+'
+    ''
+  const cleanYearsText = rawYearsOfExp ? String(rawYearsOfExp).replace(/\s*years?\s*$/i, '').trim() : ''
   const bestWin = expList[0]?.bullets?.[0]?.text || 'scaling production microservices and cloud infrastructure'
   const almaMater = reportData?.resume_agent?.canonicalResume?.education?.[0]?.institution || 'my university'
 
-  // Dynamic 60-Second Elevator Pitch
+  // Dynamic 60-Second Elevator Pitch (honest — never invents "5+" years when unverified)
   const topSkillsSummary = skillsList.slice(0, 3).join(', ') || 'Full Stack Architecture'
-  const elevatorPitch = `I'm a ${targetRole} with over ${yearsOfExp} years of hands-on experience building scalable, production-grade applications. Most recently at ${currentCompany}, I specialized in ${topSkillsSummary}, where I led ${bestWin.slice(0, 110).replace(/[.]+$/, '')}. Prior to that at ${pastCompany}, I led technical delivery across distributed services, reducing technical debt and improving delivery cycles. What really excites me about your team and this ${targetRole} opening is the opportunity to bring this exact depth in ${skillsList[0] || 'modern system architecture'} and cross-functional engineering to tackle your current scaling priorities.`
+  const experienceLead = cleanYearsText ? ` with ${cleanYearsText} years of experience` : ''
+  const elevatorPitch = `I'm a ${targetRole}${experienceLead} building scalable, production-grade applications. Most recently at ${currentCompany}, I specialized in ${topSkillsSummary}, where I led ${bestWin.slice(0, 110).replace(/[.]+$/, '')}. Prior to that at ${pastCompany}, I led technical delivery across distributed services, reducing technical debt and improving delivery cycles. What really excites me about your team and this ${targetRole} opening is the opportunity to bring this exact depth in ${skillsList[0] || 'modern system architecture'} and cross-functional engineering to tackle your current scaling priorities.`
 
   const rawCritRisk = reportData?.risk_heatmap?.critical_risk
   const criticalRiskText =

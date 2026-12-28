@@ -22,6 +22,7 @@ export const FAULT_CLASSES = [
   // live six-verify classes (28 Dec evening)
   'invented_bullet_unknown_id', 'undeclared_weave', 'qualifier_drop',
   'invented_skill', 'weak_weave_machine_clause',
+  'go_live_golang_false_weave', 'supply_chain_aiml_false_weave',
   'summary_garble_unbalanced_paren', 'summary_garble_verb_noun',
   'summary_garble_gerund_stack', 'wall_invented_skill',
   'diagnosis_invented_number_id_skill', 'plan_invented_skill_company_metric',
@@ -92,7 +93,8 @@ function noAnchorSkill(brief) {
 }
 
 const FAULT_ROTATION = [
-  'false_weave', 'markdown_leak', 'tense_mix', 'empty_rewrite',
+  'false_weave', 'go_live_golang_false_weave', 'supply_chain_aiml_false_weave',
+  'markdown_leak', 'tense_mix', 'empty_rewrite',
   'truncated_tail', 'invented_metric', 'duplicate_baseline',
   'undeclared_weave', 'qualifier_drop', 'invented_skill',
   'weak_weave_machine_clause', 'clean',
@@ -104,6 +106,10 @@ export function hostileBullet(original, i, skill) {
   switch (fault) {
     case 'false_weave':
       return { fault, rewritten: `${base}, including ${skill} as part of this work.`, addedKeywords: [skill] }
+    case 'go_live_golang_false_weave':
+      return { fault, rewritten: `${base}, including Golang as part of this work.`, addedKeywords: ['Golang'] }
+    case 'supply_chain_aiml_false_weave':
+      return { fault, rewritten: `${base}, using AI/ML for this workflow.`, addedKeywords: ['AI/ML'] }
     case 'markdown_leak':
       return { fault, rewritten: `**${base}** using *core tools* and ## reporting.` }
     case 'tense_mix':

@@ -1386,7 +1386,7 @@ export function composeBlockReasons(loop, finalGate) {
 export async function runQualityLanes(resume, {
   llmGenerate = null, writerRetryFn = null, domainLabel = '', maxWriterCalls = 2,
   originalBullets = null, keywords = [], includePrepProse = true,
-  originalSummary = '',
+  originalSummary = '', claimableYears = null,
 } = {}) {
   // Verify11: the deterministic rebuild needs the candidate's own
   // summary to know its declared must-cover facts; without it the
@@ -1407,7 +1407,11 @@ export async function runQualityLanes(resume, {
     maxIterations: 4, maxWriterCalls, writerRetryFn,
     criticTenseFn: makeCriticTenseFn(llmGenerate),
     requireCriticTense: true,
-    enforceOpts: { domainLabel, originalSummary: declaredSummary },
+    enforceOpts: {
+      domainLabel,
+      originalSummary: declaredSummary,
+      ...(Number.isFinite(claimableYears) ? { claimableYears } : {}),
+    },
     // The detail/depth gate in the async path too (gateOfResume common).
     gateOpts: { originalBullets: originalBullets || resume.originalBullets || [],
       keywords } })

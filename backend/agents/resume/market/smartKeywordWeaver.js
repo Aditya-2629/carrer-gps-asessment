@@ -388,7 +388,7 @@ SPOKEN INTERVIEW CADENCE & 3-SENTENCE SPOKEN FORMULA:
   3. The Verified Result: "That brought our [latency/build time/query time] down to [calibrated metric] and kept the deployment stable."
 - Banned in Spoken Scripts: Purge phrases like "integrated into our operational workflows to deliver measurable efficiency gains", "spearheaded", "leveraged", "synergistic", "cutting-edge".
 
-ALEKYA WHY RULES (proven market patterns, universal only — no quotas, no copied seniority):
+UNIVERSAL RECRUITER WHY RULES (proven market patterns, universal only — no quotas, no copied seniority):
 - WHY each pattern exists: the headline/summary carry the search words a recruiter types (target title + proven high-demand tools + domain); bullets are ordered strongest-first because recruiters read top-down and stop early; the recent role carries the heaviest proof because it is the closest evidence for the target job, older roles lighter — shape follows relevance, never pad an older role or trim strong recent proof to hit a bullet count (no 9-per-role quota, no skills-wall entry quota, no named-client requirement, no Senior/years inflation).
 - METRIC ATTACHMENT: every percentage names the object it moved in the same clause ("accuracy improved by 22%", "cut discrepancies by 40%") and scale numbers name their unit (1,500+ SKUs, 40+ users); a bare "improved by 22%" is blocked in code. Prefer a true scale number over a weak percentage.
 - HONEST ATTRIBUTION: contributed/partnered/helped in the original stays honest in the rewrite; never upgrade shared work to sole ownership (led/owned/drove) — code blocks the upgrade. Density survives honesty.
@@ -396,7 +396,7 @@ ALEKYA WHY RULES (proven market patterns, universal only — no quotas, no copie
 - PROJECTS: "(Personal Project)" only where true; client/capstone/course/work projects keep their real label.
 - SECTION ORDER is proof-first (summary, experience, projects, skills, education) in the renderer; your job is proof density inside each section, categorized bullet-proven skills, no original section dropped.
 
-BOLDING: ON (Alekya-benchmark style). The renderer bolds connection words in every bullet (tools/skills, scale numbers, % results, key noun phrases) and summary key phrases; you may return emphasisSpans for the strongest result phrases, but never put ** markers inside rewrittenText. Keep bullets dense and specific - named tools, scale and results in every bullet.
+BOLDING: ON (recruiter-scan style). The renderer bolds connection words in every bullet (tools/skills, scale numbers, % results, key noun phrases) and summary key phrases; you may return emphasisSpans for the strongest result phrases, but never put ** markers inside rewrittenText. Keep bullets dense and specific - named tools, scale and results in every bullet.
 
 OUTPUT FORMAT (STRICT JSON ONLY):
 {

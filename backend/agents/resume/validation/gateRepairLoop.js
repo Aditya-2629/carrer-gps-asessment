@@ -480,6 +480,10 @@ export function runGateRepairLoopSync(resume, opts = {}) {
       instructions, iteration: iter + 1 })
     const next = out?.resume || out
     if (!next) break
+    if (JSON.stringify(next) === JSON.stringify(current)) {
+      history[iter].writerRetry = { ...history[iter].writerRetry, stopped: 'no-change-stop' }
+      break
+    }
     current = next
   }
   let { audit, gate, exportedText } = gateOfResume(current, opts.gateOpts)
@@ -591,6 +595,10 @@ export async function runGateRepairLoop(resume, {
       instructions, iteration: iter + 1 })
     const next = out?.resume || out
     if (!next) break
+    if (JSON.stringify(next) === JSON.stringify(current)) {
+      history[iter].writerRetry = { ...history[iter].writerRetry, stopped: 'no-change-stop' }
+      break
+    }
     current = next
   }
   let { audit, gate, exportedText } = gateOfResume(current, gateOpts)

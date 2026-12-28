@@ -39,7 +39,7 @@ export default function FunnelAndConversionSection({
   }
 
   const f90 = answers.funnel90d || {}
-  const roleBenchmark = reportData?.roleBenchmark || reportData?.funnel_stages?.roleBenchmark || {}
+  const roleBenchmark = reportData?.roleBenchmark || reportData?.shippedReport?.funnel?.roleBenchmark || reportData?.funnel_stages?.roleBenchmark || {}
   // ONE funnel source — PDF wahi numbers dikhayega.
   const funnel = resolveReportFunnel(reportData, formData)
   const totalApps90d = funnel.applications90d
