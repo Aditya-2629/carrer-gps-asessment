@@ -89,7 +89,7 @@ export function buildBulletBrief({
     rules: [
       'Rewrite only the work in each original bullet; preserve proven keywords and verified numbers exactly.',
       'Follow each bullet method: duty bullets stay scope-only, never invent an outcome.',
-      'Weave an anchor skill only into its anchor bullet (max 1 new skill per bullet); secondary-note and prep-doc skills never enter main-role bullets.',
+      'Integrate each assigned skill naturally inside its assigned bullet\'s existing action/outcome phrasing (max 1 new skill per bullet). Never append meta-labels (like "added as a skill") or trailing tacked phrases; secondary-note and prep-doc skills never enter main-role bullets.',
       `skillAssignments is the code-side mapping: weave every assigned skill into its assigned bullet and declare it in addedKeywords (target ${weaveGate.target} anchored weaves; ${weaveGate.anchoredCandidates} anchored candidate(s) assigned${weaveGate.honestShortfall ? `, honest shortfall ${weaveGate.shortfall} — do not force unanchored skills to hit the target` : ''}).`,
       'wallOnlyPrepVerify skills have no anchored bullet: skills-wall only + prep-doc verify, never weave them into any bullet.',
       'Never add a new outcome phrase (instituted/introduced/identified/ensured/eliminated ...) whose object is not in the original bullet or the metric plan; such a bullet is rolled back to the original.',

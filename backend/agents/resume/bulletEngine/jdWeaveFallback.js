@@ -944,16 +944,19 @@ export function recomputeWeaveGate(bullets = [], weavePlan = {}, priorGate = nul
         continue
       }
       // Sprint 4 honest counter invariant: a skill counts as WOVEN only if
-      // rewrittenText !== originalText AND the skill phrase is actually in
-      // rewrittenText. Verbatim-unchanged bullets NEVER inflate wovenTotal.
+      // rewrittenText !== originalText, skill phrase is literally in
+      // rewrittenText, AND bullet has zero tacked/meta weave clauses (Sprint 5).
       const origNorm = s73(b.original || b.originalText).trim().replace(/\s+/g, ' ').toLowerCase()
-      const rwNorm = s73(resolveShippedRewriteText(b)).trim().replace(/\s+/g, ' ').toLowerCase()
-      if (!rwNorm || rwNorm === origNorm || !presentIn(skill, rwNorm)) {
+      const rwRaw = s73(resolveShippedRewriteText(b)).trim()
+      const rwNorm = rwRaw.replace(/\s+/g, ' ').toLowerCase()
+      if (!rwNorm || rwNorm === origNorm || !presentIn(skill, rwNorm) || hasTackedWeaveClause(rwRaw)) {
         if (!alreadyPresentInOriginal.some((x) => x.skill.toLowerCase() === key)) {
           alreadyPresentInOriginal.push({
             skill,
             bulletId: b.bulletId || null,
-            reason: !rwNorm || rwNorm === origNorm ? 'unchanged_bullet_not_woven' : 'absent_in_rewritten_text',
+            reason: hasTackedWeaveClause(rwRaw)
+              ? 'rejected_tacked_or_meta_clause'
+              : (!rwNorm || rwNorm === origNorm ? 'unchanged_bullet_not_woven' : 'absent_in_rewritten_text'),
           })
         }
         continue
@@ -1143,7 +1146,21 @@ export function applyWeaveTopUpAfterRollback(bullets = [], weavePlan = {},
  *  - Returned bullet must differ from original, literally contain the skill,
  *    and stay non-empty.
  */
-const TACKED_CLAUSE_BAN_RE = /\bincluding\s+[^.;,]{1,80}\s+as\s+part\s+of\s+this\s+work\b/i
+const TACKED_CLAUSE_PATTERNS = [
+  /\bincluding\s+[^.;,]{1,80}\s+as\s+part\s+of\s+this\s+work\b/i,
+  /\badd(s|ed|ing)?\s+as\s+(an?\s+)?(anchor\s+|target\s+|core\s+|key\s+)?skill\b/i,
+  /\bshowcasing\s+[^.;]{1,50}\s+expertise\b/i,
+  /\bdemonstrating\s+[^.;]{1,50}\s+(skill|expertise|proficiency)\b/i,
+  /\bhighlighting\s+[^.;]{1,50}\s+(skill|expertise)\b/i,
+]
+export function hasTackedWeaveClause(text = '') {
+  const s = String(text || '')
+  return TACKED_CLAUSE_PATTERNS.some((re) => re.test(s))
+}
+export const TACKED_CLAUSE_BAN_RE = new RegExp(
+  TACKED_CLAUSE_PATTERNS.map((r) => r.source).join('|'),
+  'i'
+)
 export async function attemptTargetedNaturalReweave({
   bullets = [],
   weavePlan = {},
@@ -1221,4 +1238,4 @@ export async function attemptTargetedNaturalReweave({
   return { bullets: list, rewoven, skipped, attempts }
 }
 
-export default { applyJdWeaveFallback, stripNoSenseWeaves, stripDomainHijackWeaves, stripSkillMention, recomputeWeaveGate, skillInShippedText, applyWeaveTopUpAfterRollback, attemptTargetedNaturalReweave, WEAVE_APPEND_MAX_CHARS }
+export default { applyJdWeaveFallback, stripNoSenseWeaves, stripDomainHijackWeaves, stripSkillMention, recomputeWeaveGate, skillInShippedText, applyWeaveTopUpAfterRollback, attemptTargetedNaturalReweave, hasTackedWeaveClause, TACKED_CLAUSE_BAN_RE, WEAVE_APPEND_MAX_CHARS }

@@ -522,27 +522,48 @@ export function validateActionPlanOutput(res, ctx = {}) {
       'h1bgrader', 'linkedin', 'notion', 'loom', 'excel', 'powerpoint',
       'zoom', 'slack', 'calendly', 'chatgpt', 'postman', 'kaggle',
     ]
+    const STANDARD_DOMAIN_ACRONYMS = new Set([
+      'sql', 'kpi', 'kpis', 'ats', 'mape', 'rmse', 'mae', 'sla', 'slas',
+      'okr', 'okrs', 'roi', 'crm', 'erp', 'api', 'apis', 'sdk', 'etl', 'elt',
+      'aws', 'gcp', 'gdpr', 'hipaa', 'sox', 'fifo', 'lifo', 'bom', 'mrp',
+      'otif', 'nps', 'cac', 'ltv', 'arr', 'mrr', 'dax', 'vba', 'yaml', 'json',
+      'html', 'css', 'rest', 'grpc', 'http', 'https', 'tls', 'rbac', 'soc',
+      'sso', 'mfa', 'pdf', 'csv', 'xlsx', 'docx', 'star', 'prep', 'gaap',
+      'ifrs', 'ebitda', 'jit', 'uat', 'sit', 'pii', 'llm', 'llms', 'nlp',
+      'rag', 'mlops', 'devops', 'finops', 'sre', 'saas', 'b2b', 'b2c',
+      'html', 'xml', 'jwt', 'oidc', 'crud', 'acid', 'olap', 'oltp', 'kpi',
+      'stem', 'uscis', 'cpt', 'opt', 'ead', 'h1b', 'faq', 'cta', 'dm',
+    ])
+    const isGenericArtifactToken = (tok) => /\.(csv|xlsx|pdf|docx|md|txt)$/i.test(tok)
     const knownText = [...knownSkills, roleText,
       String(ctx.presentCompany || '').toLowerCase(),
       'linkedin easy apply star ats jd boolean recruiter hiring manager',
       ...EXTERNAL_CAREER_PLATFORMS].join(' ')
-    const toolTokens = [...new Set([...valuesText.matchAll(/\b[A-Za-z][A-Za-z0-9+#.]*\b/g)]
+    const toolTokens = [...new Set([...valuesText.matchAll(/\b[A-Za-z][A-Za-z0-9+#._-]*\b/g)]
       .map((m) => m[0])
       .filter((t) => (/[a-z][A-Z]/.test(t) || /^[A-Z]{4,}$/.test(t))
+        && !STANDARD_DOMAIN_ACRONYMS.has(t.toLowerCase())
+        && !isGenericArtifactToken(t)
         && !knownText.includes(t.toLowerCase())))]
     if (toolTokens.length) {
       groundingFaults.push({ fault: `plan names tool(s) in neither verified nor JD-missing skills: ${toolTokens.slice(0, 4).join(', ')}`,
         location: 'plan text',
         expected: `Remove every ${toolTokens[0]} reference; name only verified/JD-missing skills given. Touch nothing else.` })
     }
-    const COMPANIES = ['microsoft', 'amazon', 'apple', 'meta', 'netflix', 'uber', 'adobe', 'oracle', 'ibm', 'intel', 'nvidia', 'deloitte', 'accenture', 'infosys', 'wipro', 'cognizant', 'capgemini', 'salesforce', 'servicenow', 'workday', 'paypal', 'mckinsey']
-    const company = COMPANIES.find((c) => new RegExp(`\\b${c}\\b`, 'i').test(valuesText)
-      && !String(ctx.presentCompany || '').toLowerCase().includes(c)
-      && !roleText.includes(c))
+    // Sprint 5 fix: only flag major companies when framed as CANDIDATE
+    // EMPLOYMENT ("at Google", "your experience at Oracle", "former Meta"),
+    // NOT when cited as public job boards / target companies / learning sources.
+    const COMPANIES = ['google', 'microsoft', 'amazon', 'apple', 'meta', 'netflix', 'uber', 'adobe', 'oracle', 'ibm', 'intel', 'nvidia', 'deloitte', 'accenture', 'infosys', 'wipro', 'cognizant', 'capgemini', 'salesforce', 'servicenow', 'workday', 'paypal', 'mckinsey']
+    const company = COMPANIES.find((c) => {
+      const claimRe = new RegExp(`\\b(?:worked\\s+at|experience\\s+at|role\\s+at|time\\s+at|tenure\\s+at|employed\\s+at|former|previous|your)\\s+(?:\\w+\\s+){0,2}${c}\\b|\\byour\\s+${c}\\s+(?:role|experience|team|tenure|work)\\b`, 'i')
+      return claimRe.test(valuesText)
+        && !String(ctx.presentCompany || '').toLowerCase().includes(c)
+        && !roleText.includes(c)
+    })
     if (company) {
-      groundingFaults.push({ fault: `plan names employer "${company}" which is not the candidate's latest company`,
+      groundingFaults.push({ fault: `plan falsely claims candidate employment at "${company}"`,
         location: 'plan text',
-        expected: `Remove every "${company}" reference; the only company that may be named is ${ctx.presentCompany || 'none (do not name a company)'}.` })
+        expected: `Remove the employment claim referencing "${company}"; the only company that may be named as past work is ${ctx.presentCompany || 'none (do not invent past employers)'}.` })
     }
   }
   if (/\b(expect|get|receive|land|secure|earn)\s+\d+\s+(interviews?|offers?|callbacks?|screens?|calls?)\b|\b\d{3,}\s+(applications?|jobs)\b/i.test(valuesText)) {
@@ -949,8 +970,8 @@ OUTPUT JSON SCHEMA:
       ],
       responseFormat: { type: 'json_object' },
       temperature: attempt.role === 'primary' ? 0.5 : 0.2,
-      maxTokens: 3000,
-      // GPT-OSS writing a 3000-token plan: 60s per attempt (production
+      maxTokens: 3600,
+      // Keep output concise so JSON never truncates mid-response on attempt #1.
       // timed out at 6395ms x3 under the old 15s budget).
       timeoutMs: options.timeoutMs || 60000,
     }),

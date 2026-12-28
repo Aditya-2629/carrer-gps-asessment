@@ -2779,13 +2779,14 @@ const BROKEN_PARTICIPLE_MAP = [
   [/\bsupported\s+(guides?|manuals?|playbooks?|tickets?|queues?|tiers?|teams?|desks?)\b/gi, 'support $1'],
   [/\baudited\s+(guides?|manuals?|logs?|trails?|checklists?|frameworks?|templates?)\b/gi, 'audit $1'],
   [/\bmapped\s+(guides?|templates?|docs?|documentation|layers?|schemas?)\b/gi, 'mapping $1'],
+  [/\bbilled\s+of\s+materials\b/gi, 'Bill of Materials'],
 ]
 export function repairBrokenParticipleModifiers(text = '') {
   let out = String(text || '')
   const fixes = []
   for (const [re, replacement] of BROKEN_PARTICIPLE_MAP) {
     out = out.replace(re, (match, noun) => {
-      const fixed = replacement.replace('$1', noun)
+      const fixed = noun !== undefined ? replacement.replace('$1', noun) : replacement
       if (match !== fixed) fixes.push({ from: match, to: fixed })
       return fixed
     })
@@ -2793,4 +2794,23 @@ export function repairBrokenParticipleModifiers(text = '') {
   return { text: out, fixes }
 }
 
-export default { detectVerbTense, checkBulletTense, buildRewriteBrief, checkRewrite, buildAdminFlags, wordBoundaryIncludes, isNonUseSkillContext, extractNumberTokens, stripInventedSeniority, repairBrokenParticipleModifiers }
+/**
+ * Sprint 5 deterministic term-echo guard: removes unnatural duplicate/plural
+ * echo fragments in the same bullet (e.g. "stored procedures) and store procedures"
+ * -> "stored procedures)"). Universal dynamic rule — never candidate-specific.
+ */
+export function repairTermEchoes(text = '') {
+  let out = String(text || '')
+  const fixes = []
+  // Match "<verb+ed> <noun>) and <verb> <noun>" or "<verb+ed> <noun>, and <verb> <noun>"
+  out = out.replace(/\b(([a-z]{3,})ed\s+([a-z]{3,}))([),;:\s]+)\band\s+\2e?\s+\3\b/gi, (match, full, stem, noun, sep) => {
+    const kept = sep.includes(')') ? `${full})` : full
+    fixes.push({ from: match, to: kept })
+    return kept
+  })
+  // Clean any double spaces left behind
+  out = out.replace(/\s{2,}/g, ' ').replace(/\s+([.,;:])/g, '$1').trim()
+  return { text: out, fixes }
+}
+
+export default { detectVerbTense, checkBulletTense, buildRewriteBrief, checkRewrite, buildAdminFlags, wordBoundaryIncludes, isNonUseSkillContext, extractNumberTokens, stripInventedSeniority, repairBrokenParticipleModifiers, repairTermEchoes }
