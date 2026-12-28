@@ -15,7 +15,7 @@ import AccessCode from '../models/AccessCode.js'
 import User from '../models/User.js'
 import { createAccessCodeService } from '../services/accessCodeService.js'
 import { recordError } from '../services/errorTracking.js'
-import { syncRewritesForCandidateRead } from '../utils/unlockedQualityFixes.js'
+import { syncRewritesForCandidateRead, stampCanonicalNumbers } from '../utils/unlockedQualityFixes.js'
 
 export { normalizeAccessCode, generateAccessCode } from '../services/accessCodeService.js'
 
@@ -90,7 +90,7 @@ export async function redeemAccessCode(req, res) {
     // unlock ke turant baad resume pura khula dikhe.
     if (status === 200 && body?.report) {
       body.report = {
-        ...syncRewritesForCandidateRead(body.report),
+        ...stampCanonicalNumbers(syncRewritesForCandidateRead(body.report)),
         reportUnlocked: true,
         __teaserRedacted: false,
       }

@@ -36,13 +36,13 @@ import { costTracker } from '../utils/costTracker.js'
 import { analyzeTimeline } from '../agents/resume/signals/timelineAnalyzer.js'
 import { isR2Configured, uploadToR2, deleteFromR2 } from '../services/r2StorageService.js'
 import { redactReportAsync } from '../utils/redactReportAsync.js'
-import { syncRewritesForCandidateRead } from '../utils/unlockedQualityFixes.js' // Round81 purane report rewrites candidate read par sync
+import { syncRewritesForCandidateRead, stampCanonicalNumbers } from '../utils/unlockedQualityFixes.js' // Round81 purane report rewrites candidate read par sync
 import { regenerationUnlockReset } from '../utils/unlockGrant.js'
 import { validateAnswersInput, validateResumeFile } from '../services/wireupGuards.js'
 import { recordError } from '../services/errorTracking.js'
 import { acquirePaidLane, paidLane429 } from '../utils/paidLaneGuard.js'
 import { verifyUserToken } from '../utils/userAuth.js'
-import { verifyAdminToken } from '../utils/adminAuth.js'
+import { verifyAdminToken, verifyPreviewToken } from '../utils/adminAuth.js'
 import { PRECISION } from '../ai/promptPrecision.js'
 import { sanitizeMongoInputs } from '../utils/sanitizeMongoInputs.js' // Round18 multipart/JSON.parse sanitizer bypass band
 import { normalizeLinkedInUrl, extractLinkedInUrl } from '../utils/linkedinUrlUtils.js' // Round28 strict extraction (substring bypass band)
@@ -1167,8 +1167,8 @@ export const getReport = async (req, res) => {
     const reportUnlocked = Boolean(user.reportUnlocked)
     // Round81: unlocked purane report ke rewrites audit mein sync karo
     // (admin mein the, candidate mein gayab). Locked par kabhi nahi.
-    const readableReport = (!teaserModeEnabled || reportUnlocked)
-      ? syncRewritesForCandidateRead(user.aiReport) : user.aiReport
+    const readableReport = stampCanonicalNumbers((!teaserModeEnabled || reportUnlocked)
+      ? syncRewritesForCandidateRead(user.aiReport) : user.aiReport)
     const safeReport = await redactReportAsync(readableReport, { teaserModeEnabled, reportUnlocked })
     return res.status(200).json({
       ...safeReport,
@@ -1196,7 +1196,9 @@ export const getTeaserConfig = async (req, res) => {
     const vt = bearer ? verifyUserToken(bearer) : { valid: false }
     const isSelf = vt.valid && String(vt.userId) === String(userId)
     const isAdminReq = bearer ? verifyAdminToken(bearer).valid : false
-    if ((isSelf || isAdminReq) && userId && mongoose.Types.ObjectId.isValid(userId)) {
+    const pv = verifyPreviewToken(req.headers['x-preview-token'])
+    const isPreview = pv.valid && String(pv.userId) === String(userId)
+    if ((isSelf || isAdminReq || isPreview) && userId && mongoose.Types.ObjectId.isValid(userId)) {
       const user = await User.findById(userId).select('reportUnlocked').lean()
       reportUnlocked = Boolean(user?.reportUnlocked)
     }
@@ -1295,8 +1297,8 @@ export const getPublicReportById = async (req, res) => {
       ctaButtonLabel: settings.ctaButtonLabel || 'Book Free 1:1 Strategy Call',
     }
 
-    const readableAssessment = (!teaserSettings.teaserModeEnabled || reportUnlocked)
-      ? syncRewritesForCandidateRead(assessment) : assessment // Round81
+    const readableAssessment = stampCanonicalNumbers((!teaserSettings.teaserModeEnabled || reportUnlocked)
+      ? syncRewritesForCandidateRead(assessment) : assessment) // Round81
     const safeAssessment = await redactReportAsync(readableAssessment, {
       teaserModeEnabled: teaserSettings.teaserModeEnabled,
       reportUnlocked,

@@ -94,7 +94,8 @@ import {
   getAdminError,
   resolveAdminError,
 } from '../controllers/adminErrorController.js'
-import { adminGuard } from '../utils/adminAuth.js'
+import { adminGuard, generatePreviewToken } from '../utils/adminAuth.js'
+import mongoose from 'mongoose'
 import { wrapRouter } from '../utils/asyncHandler.js' // Round17 async-crash class: har handler surakshit
 
 const router = Router()
@@ -111,6 +112,14 @@ router.get('/leads/stats', getLeadStats)
 router.get('/leads/export.csv', exportLeadsCsv)
 router.get('/leads', listLeads)
 router.get('/leads/:id/dossier', getCandidateDossier)
+// 28 Dec: signed 15-min preview token — bare userId link candidate
+// domain par stale token/store se locked dikhta tha.
+router.post('/leads/:id/preview-link', (req, res) => {
+  const id = String(req.params.id || '')
+  if (!mongoose.Types.ObjectId.isValid(id)) return res.status(400).json({ success: false, message: 'Invalid candidate id.' })
+  const minted = generatePreviewToken(id)
+  return res.status(200).json({ success: true, userId: id, previewToken: minted.token, expiresAt: minted.expiresAt })
+})
 router.patch('/leads/:id', updateLeadStage)
 router.delete('/leads/:id', deleteLead)
 router.patch('/leads/:id/unlock', toggleLeadUnlock)

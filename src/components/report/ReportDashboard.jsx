@@ -836,14 +836,24 @@ function ReportDashboardContent({ sharedReportId = null }) {
       return /^[A-Za-z0-9_-]{8,64}$/.test(v) ? v : null
     } catch (_e) { return null }
   })()
+  const previewToken = (() => {
+    try {
+      const v = new URLSearchParams(window.location.search).get('previewToken') || ''
+      return /^[A-Za-z0-9_.-]{20,512}$/.test(v) ? v : null
+    } catch (_e) { return null }
+  })()
+  // Preview URL hi sach hai: stale cached report (purana candidate /
+  // unlock se pehle wala locked copy) preview ko kabhi nahi rokega.
+  const storeMatchesPreview = !previewUserId || String(storeReportData?.userId || storeReportData?._id || '') === String(previewUserId)
 
   // Recovery race fix: report store mein nahi hai aur userId/email hai
   // to pehle frame se recovering — warna Case 2 loader recovery ke
   // beech mein POST karke duplicate generation trigger kar deta tha.
   const [isRecovering, setIsRecovering] = useState(
-    Boolean(sharedReportId) || (!storeReportData && Boolean(previewUserId || userId || email))
+    Boolean(sharedReportId) || Boolean(previewUserId) || (!storeReportData && Boolean(userId || email))
   )
   const [sharedReportError, setSharedReportError] = useState(false)
+  const [previewFailed, setPreviewFailed] = useState(false)
   // Pehla render report data se deterministic: async teaser-config
   // fetch ke baad lock flip hota tha to 7-day block pehle dikh ke
   // phir gayab/clip ho jata tha (back/forward par alag-alag).
@@ -921,7 +931,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
 
   useEffect(() => {
     if (sharedReportId) return
-    const targetUserId = userId || storeReportData?.userId || storeReportData?._id
+    const targetUserId = previewUserId || userId || storeReportData?.userId || storeReportData?._id
     const apiBase = getApiBaseUrl()
 
     Promise.allSettled([
@@ -931,7 +941,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
         headers: (() => {
           try {
             const t = localStorage.getItem('crafture_session_token')
-            return t ? { Authorization: `Bearer ${t}` } : {}
+            return { ...(t ? { Authorization: `Bearer ${t}` } : {}), ...(previewToken ? { 'x-preview-token': previewToken } : {}) }
           } catch (_e) { return {} }
         })(),
       }).then((r) => (r.ok ? r.json() : null)),
@@ -965,7 +975,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
   }, [sharedReportId, userId, storeReportData?.userId, storeReportData?._id])
 
   useEffect(() => {
-    if (sharedReportId || storeReportData || isMockPreview) { setIsRecovering(false); return }
+    if (sharedReportId || isMockPreview || (storeReportData && !previewUserId)) { setIsRecovering(false); return }
     if (hasAttemptedRecovery.current) return
     if (!previewUserId && !userId && !email) { setIsRecovering(false); return }
 
@@ -973,14 +983,19 @@ function ReportDashboardContent({ sharedReportId = null }) {
     let isMounted = true
     setIsRecovering(true)
 
-    api.getReport(previewUserId ? { userId: previewUserId } : { userId, email })
+    api.getReport(previewUserId ? { userId: previewUserId, previewToken } : { userId, email })
       .then((report) => {
+        if (isMounted && !report && previewUserId) setPreviewFailed(true)
         if (isMounted && report) {
           setReportData(report)
+          // Server report hi unlock sach hai (admin fully-unlocked =
+          // reportUnlocked true) — stale teaserConfig lock nahi rakhega.
+          setTeaserConfig((prev) => ({ ...prev, teaserModeEnabled: report.teaserModeEnabled === true, reportUnlocked: report.reportUnlocked === true }))
         }
       })
       .catch((err) => {
         console.warn('[ReportDashboard] Failed to fetch persisted report:', err)
+        if (isMounted && previewUserId) setPreviewFailed(true)
       })
       .finally(() => {
         if (isMounted) setIsRecovering(false)
@@ -1120,7 +1135,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
   }
 
   // Case 3: No report, and no active user session (cold visit to /report or invalid/expired /report/:id)
-  if ((!storeReportData && !isMockPreview) || sharedReportError) {
+  if ((!storeReportData && !isMockPreview) || sharedReportError || previewFailed) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center px-4 bg-[var(--surface-base)] text-[var(--text-primary)]">
         <div className="max-w-md w-full p-8 rounded-2xl bg-[var(--surface-card)] border border-[var(--border-default)] shadow-xl text-center space-y-5">

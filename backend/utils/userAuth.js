@@ -3,7 +3,7 @@
  * Issues and validates 24h session tokens bound to user._id.
  */
 import crypto from 'crypto'
-import { verifyAdminToken } from './adminAuth.js'
+import { verifyAdminToken, verifyPreviewToken } from './adminAuth.js'
 
 const isDev = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test'
 const devEphemeralSecret = isDev ? crypto.randomBytes(32).toString('hex') : ''
@@ -81,6 +81,19 @@ export async function userSessionGuard(req, res, next) {
       req.isAdmin = true
       return next()
     }
+  }
+
+  // Admin preview token: SIRF GET report read. Generation/coupon/chat
+  // par kabhi nahi — preview dekhna paid kaam trigger nahi karega.
+  const preview = verifyPreviewToken(req.headers['x-preview-token'])
+  if (preview.valid && req.method === 'GET' && /^\/report(\/[A-Za-z0-9_-]+)?$/.test(req.path || '')) {
+    req.isPreview = true
+    req.userId = preview.userId
+    const target = req.params?.userId || req.query?.userId
+    if (target && String(target) !== String(preview.userId)) {
+      return res.status(403).json({ success: false, message: 'Forbidden: preview link is for a different report.' })
+    }
+    return next()
   }
 
   const authHeader = req.headers.authorization || ''

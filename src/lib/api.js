@@ -489,12 +489,12 @@ export const api = {
   },
 
   // GET /api/assessment/report?userId=... or email=...
-  getReport: async ({ userId, email }) => {
+  getReport: async ({ userId, email, previewToken }) => {
     try {
       const params = {}
       if (userId) params.userId = userId
       if (email) params.email = email
-      const res = await client.get('/assessment/report', { params, timeout: 20000 })
+      const res = await client.get('/assessment/report', { params, timeout: 20000, headers: previewToken ? { 'x-preview-token': previewToken } : {} })
       if (!res.data || res.data.reportReady === false) return null
       return normalizeReportData(res.data)
     } catch (err) {

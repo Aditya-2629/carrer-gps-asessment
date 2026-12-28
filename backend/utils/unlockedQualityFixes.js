@@ -416,6 +416,18 @@ export function applyUnlockedQualityFixes(report, { canonicalResume = {}, answer
  * (redactor se pehle rewrite text audit mein bharna leak class hai).
  * Stored doc mutate nahi hota — shallow-cloned paths return hote hain.
  */
+/**
+ * 28 Dec coupon score-drop: canonical stamp sirf generation par tha.
+ * Purane report mein locked teaser (redacted inputs) aur coupon-unlocked
+ * (full inputs) FE par alag pillars jodte the — unlock par score gir
+ * jaata tha. Har read par full stored report se ek hi stamp; teaser
+ * redactor use preserve karta hai, coupon bhi wahi bhejta hai.
+ */
+export function stampCanonicalNumbers(report) {
+  if (!report || typeof report !== 'object' || Array.isArray(report)) return report
+  return { ...report, canonicalNumbers: computeCanonicalNumbers(report) }
+}
+
 export function syncRewritesForCandidateRead(report) {
   if (!report || typeof report !== 'object' || Array.isArray(report)) return report
   const full = finalBulletList(report)

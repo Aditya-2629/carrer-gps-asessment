@@ -122,4 +122,32 @@ export function adminGuard(req, res, next) {
   return res.status(401).json({ success: false, message: 'Admin authentication required.' })
 }
 
-export default { adminLogin, verifyAdminToken, adminGuard }
+// 28 Dec: admin preview link candidate domain par khulta hai, admin
+// token wahan hota hi nahi — bare ?userId= par candidate ka stale
+// token/store jeet jaata tha, fully-unlocked report preview mein
+// locked dikhta tha. Short-lived signed preview token sirf usi
+// candidate ki read-only report ke liye.
+const PREVIEW_TTL_MS = 15 * 60 * 1000
+export function generatePreviewToken(userId) {
+  if (!userId) return null
+  const exp = Date.now() + PREVIEW_TTL_MS
+  const body = Buffer.from(JSON.stringify({ role: 'preview', userId: String(userId), exp })).toString('base64url')
+  return { token: `${body}.${sign(body)}`, expiresAt: new Date(exp).toISOString() }
+}
+export function verifyPreviewToken(token) {
+  if (!token || typeof token !== 'string') return { valid: false }
+  const parts = token.split('.')
+  if (parts.length !== 2) return { valid: false }
+  const [body, sig] = parts
+  let expected
+  try { expected = sign(body) } catch { return { valid: false } }
+  if (!timingSafeEqual(sig, expected)) return { valid: false }
+  try {
+    const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'))
+    if (payload.role !== 'preview' || !payload.userId) return { valid: false }
+    if (!Number.isFinite(payload.exp) || payload.exp < Date.now()) return { valid: false }
+    return { valid: true, userId: String(payload.userId) }
+  } catch { return { valid: false } }
+}
+
+export default { adminLogin, verifyAdminToken, adminGuard, generatePreviewToken, verifyPreviewToken }
