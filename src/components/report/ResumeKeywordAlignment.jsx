@@ -97,15 +97,7 @@ export default function ResumeKeywordAlignment({
               percentage: 40,
               priority: 'HIGH',
             }))
-          : (!targetRole && matchedInExperience.length === 0
-              ? [
-                  { keyword: 'Snowflake', percentage: 72, priority: 'HIGH' },
-                  { keyword: 'dbt', percentage: 65, priority: 'HIGH' },
-                  { keyword: 'AWS', percentage: 54, priority: 'HIGH' },
-                  { keyword: 'Airflow', percentage: 48, priority: 'HIGH' },
-                  { keyword: 'BigQuery', percentage: 42, priority: 'HIGH' },
-                ]
-              : []))
+          : [])
 
   const cleanMatched = (rawMatched || [])
     .map((s) => (typeof s === 'string' ? decodeHtmlEntities(s).trim() : (s?.keyword || s?.name || '')))

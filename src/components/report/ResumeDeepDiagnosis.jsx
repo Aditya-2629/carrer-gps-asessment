@@ -170,7 +170,9 @@ export default function ResumeDeepDiagnosis({ resumeAgent: propResumeAgent, repo
       .filter(Boolean)
 
     const unique = dedupeSkillChips(list) // 28 Dec case-insensitive dedupe
-    return unique.length > 0 ? unique : ['BigQuery', 'Looker', 'Databricks', 'Airflow', 'dbt', 'Snowflake', 'Docker']
+    // Invented fallback skills kabhi nahi (28 Dec: Full Stack report
+    // mein data/BI chips isi se aaye the). Data nahi = khaali.
+    return unique
   }, [dashboard?.keywordAlignment?.skillsOnlyUnverified, resumeAgent?.keywordAlignment?.skillsOnlyUnverified, interviewLedger])
 
   const canonicalSummary =

@@ -134,6 +134,12 @@ export function createAccessCodeService(store) {
       user.reportUnlocked = true
       user.unlockedAt = user.unlockedAt || now
       user.accessGrant = accessGrant
+      // 28 Dec: coupon unlock ke baad bhi pipeline stage 'new' rehta
+      // tha — admin ko unlock temporary/fake lagta tha. Permanent
+      // stage bhi wahi save mein (converted/placed peeche nahi).
+      if (!['converted', 'placed'].includes(user.pipelineStage)) {
+        user.pipelineStage = 'unlocked'
+      }
       user.markModified?.('accessGrant')
       await user.save()
     } catch (saveErr) {

@@ -942,7 +942,11 @@ function ReportDashboardContent({ sharedReportId = null }) {
         setTeaserConfig((prev) => ({
           teaserModeEnabled: (pub?.teaserModeEnabled ?? usr?.teaserModeEnabled ?? prev.teaserModeEnabled) === true, // Round78
           teaserVisiblePercent: Number(pub?.teaserVisiblePercent ?? prev.teaserVisiblePercent ?? 50),
-          reportUnlocked: (usr?.reportUnlocked ?? prev.reportUnlocked) === true, // Round78
+          // 28 Dec coupon temporary-lock fault: teaser-config ka
+          // false token-mismatch/oracle-guard bhi ho sakta hai, lock
+          // ka proof nahi. Unlock kabhi downgrade nahi hoga is fetch
+          // se — sirf upgrade. Asli lock server report se aayega.
+          reportUnlocked: prev.reportUnlocked === true || usr?.reportUnlocked === true,
           callBookingUrl: pub?.bookingUrl || usr?.callBookingUrl || prev.callBookingUrl,
           whatsappCtaNumber: pub?.whatsappNumber || usr?.whatsappCtaNumber || prev.whatsappCtaNumber,
           ctaHeadline: pub?.ctaHeadline || prev.ctaHeadline,

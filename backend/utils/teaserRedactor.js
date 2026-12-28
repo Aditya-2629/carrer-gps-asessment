@@ -4094,6 +4094,139 @@ const liProfileObject = (v) => {
   }
   return null
 }
+// Teaser resume proof (28 Dec live fault, LinkedIn identity jaisa):
+// locked resume mein sirf scores bache the — original bullets,
+// current role, apni summary, diagnosis aur visible skill naam sab
+// lock, section khaali lagta tha, trust nahi banta tha. Snapshot
+// BEFORE redaction: candidate ki apni cheezein + diagnosis proof
+// restore hoga; rewrites / required-fix / tail skills locked rahenge.
+function snapshotTeaserResumeProof(report) {
+  if (!report || typeof report !== 'object') return null
+  const ra = liProfileObject(report.resume_agent) || liProfileObject(report.resumeAgent)
+  if (!ra) return null
+  const text = (v, max = 1200) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : '')
+  const snap = {}
+  const cs = liProfileObject(ra.candidateSnapshot) || {}
+  const candidateSnapshot = {}
+  for (const k of ['name', 'currentRole', 'targetRole', 'location']) {
+    const v = text(cs[k], 200); if (v) candidateSnapshot[k] = v
+  }
+  if (typeof cs.yearsExperience === 'number' && Number.isFinite(cs.yearsExperience)) {
+    candidateSnapshot.yearsExperience = cs.yearsExperience
+  }
+  if (Object.keys(candidateSnapshot).length) snap.candidateSnapshot = candidateSnapshot
+  const summaryOf = (o) => {
+    const so = liProfileObject(o)
+    if (!so) return ''
+    return text(so.currentSummary) || text(so.originalSummary)
+  }
+  snap.currentSummary = summaryOf(ra.summaryOptimization) ||
+    summaryOf(ra.dashboard?.summaryOptimization) ||
+    text(ra.canonicalResume?.summary?.text || ra.canonicalResume?.summary)
+  // Section diagnosis (whatsHurting) proof hai; requiredImprovement
+  // guidance hai, locked hi rahega.
+  const auditOf = (o) => {
+    const audit = liProfileObject(o)
+    if (!audit) return null
+    const out = {}
+    for (const [k, v] of Object.entries(audit)) {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) continue
+      const entry = {}
+      if (typeof v.score10 === 'number' && Number.isFinite(v.score10)) entry.score10 = v.score10
+      if (text(v.label, 120)) entry.label = text(v.label, 120)
+      if (text(v.whatsHurting, 600)) entry.whatsHurting = text(v.whatsHurting, 600)
+      if (text(v.hurtingReason, 600)) entry.hurtingReason = text(v.hurtingReason, 600)
+      if (Object.keys(entry).length) out[k] = entry
+    }
+    return Object.keys(out).length ? out : null
+  }
+  snap.sectionAudit = auditOf(ra.dashboard?.sectionAudit) || auditOf(ra.sectionAudit)
+  // Keyword proof: match % + pehle aadhe missing skill naam (50%
+  // teaser contract), baaki locked count ke saath.
+  const kaOf = (o) => {
+    const ka = liProfileObject(o)
+    if (!ka) return null
+    const ranked = Array.isArray(ka.missingMarketSkillsRanked) ? ka.missingMarketSkillsRanked
+      : (Array.isArray(ka.missingFromResume) ? ka.missingFromResume : [])
+    const names = []
+    for (const item of ranked) {
+      const name = typeof item === 'string' ? text(item, 80)
+        : text(item?.keyword || item?.name || item?.skill, 80)
+      if (name && !names.some((n) => n.keyword.toLowerCase() === name.toLowerCase())) {
+        names.push({
+          keyword: name,
+          ...(typeof item?.percentage === 'number' && Number.isFinite(item.percentage)
+            ? { percentage: item.percentage } : {}),
+          ...(text(item?.priority, 20) ? { priority: text(item.priority, 20) } : {}),
+        })
+      }
+    }
+    if (!names.length && typeof ka.matchPercent !== 'number') return null
+    const visibleCount = Math.floor(names.length / 2)
+    return {
+      ...(typeof ka.matchPercent === 'number' && Number.isFinite(ka.matchPercent)
+        ? { matchPercent: ka.matchPercent } : {}),
+      visibleMissing: names.slice(0, visibleCount),
+      lockedMissingCount: names.length - visibleCount,
+      totalMissing: names.length,
+    }
+  }
+  snap.keywordAlignment = kaOf(ra.dashboard?.keywordAlignment) || kaOf(ra.keywordAlignment)
+  return (snap.candidateSnapshot || snap.currentSummary || snap.sectionAudit || snap.keywordAlignment)
+    ? snap : null
+}
+function restoreTeaserResumeProof(scrubbed, snap) {
+  if (!snap || !scrubbed || typeof scrubbed !== 'object') return
+  for (const key of ['resume_agent', 'resumeAgent']) {
+    const ra = scrubbed[key]
+    if (!ra || typeof ra !== 'object' || Array.isArray(ra)) continue
+    if (snap.candidateSnapshot) {
+      ra.candidateSnapshot = { ...(ra.candidateSnapshot || {}), ...snap.candidateSnapshot }
+      for (const k of Object.keys(snap.candidateSnapshot)) delete ra.candidateSnapshot[`${k}Locked`]
+    }
+    const applySummary = (holder) => {
+      if (!holder || typeof holder !== 'object' || !snap.currentSummary) return
+      if (!holder.summaryOptimization || typeof holder.summaryOptimization !== 'object') {
+        holder.summaryOptimization = {}
+      }
+      holder.summaryOptimization.currentSummary = snap.currentSummary
+      holder.summaryOptimization.originalSummary = snap.currentSummary
+      delete holder.summaryOptimization.currentSummaryLocked
+      delete holder.summaryOptimization.originalSummaryLocked
+    }
+    applySummary(ra)
+    if (ra.dashboard && typeof ra.dashboard === 'object') applySummary(ra.dashboard)
+    const applyAudit = (holder) => {
+      if (!holder || typeof holder !== 'object' || !snap.sectionAudit) return
+      if (!holder.sectionAudit || typeof holder.sectionAudit !== 'object') holder.sectionAudit = {}
+      for (const [k, entry] of Object.entries(snap.sectionAudit)) {
+        holder.sectionAudit[k] = { ...(holder.sectionAudit[k] || {}), ...entry }
+        for (const f of Object.keys(entry)) delete holder.sectionAudit[k][`${f}Locked`]
+      }
+    }
+    applyAudit(ra)
+    if (ra.dashboard && typeof ra.dashboard === 'object') applyAudit(ra.dashboard)
+    const applyKa = (holder) => {
+      if (!holder || typeof holder !== 'object' || !snap.keywordAlignment) return
+      if (!holder.keywordAlignment || typeof holder.keywordAlignment !== 'object') holder.keywordAlignment = {}
+      const ka = holder.keywordAlignment
+      if (snap.keywordAlignment.matchPercent !== undefined) {
+        ka.matchPercent = snap.keywordAlignment.matchPercent
+        delete ka.matchPercentLocked
+      }
+      ka.missingMarketSkillsRanked = [
+        ...snap.keywordAlignment.visibleMissing,
+        ...Array.from({ length: snap.keywordAlignment.lockedMissingCount },
+          () => ({ locked: true, lockedReason: LOCKED_REASON })),
+      ]
+      ka.lockedMissingCount = snap.keywordAlignment.lockedMissingCount
+      delete ka.lockedMissingCountLocked
+      delete ka.missingMarketSkillsRankedLocked
+    }
+    applyKa(ra)
+    if (ra.dashboard && typeof ra.dashboard === 'object') applyKa(ra.dashboard)
+  }
+}
 // Snapshot BEFORE redaction (visible-bullet/first-headline pattern):
 // identity subset + assessed score/dataAvailable, warna null.
 function snapshotTeaserLinkedinIdentity(report) {
@@ -4263,6 +4396,7 @@ export function redactReportForTeaser(reportData, { teaserModeEnabled = true, re
   // LinkedIn identity snapshot redaction se pehle (28 Dec live fault):
   // scrub ke baad sirf identity+score restore hoga, locked rewrites nahi.
   const linkedinIdentitySnap = snapshotTeaserLinkedinIdentity(cloned)
+  const resumeProofSnap = snapshotTeaserResumeProof(cloned)
   // Canonical numbers (28 Dec): counts/scores teaser mein bhi wahi jo
   // unlocked mein — sirf numeric fields snapshot, koi text leak nahi.
   const canonicalNumbersSnap = (() => {
@@ -4736,21 +4870,24 @@ export function redactReportForTeaser(reportData, { teaserModeEnabled = true, re
   // teaser bullet section used to end up empty (the 50% teaser was
   // not available). Take a visible-bullet snapshot; after the final
   // scrub, put back only the fields with no locked tail-skill name.
+  // 28 Dec: scrub visible item ka bulletId bhi lock kar deta tha,
+  // isiliye id-match restore kabhi chala hi nahi — original text
+  // teaser se gayab, resume section khaali. Snapshot ab path+index
+  // par hai, scrub ke baad wahi jagah wahi item restore hoga.
   const visibleBulletSnapshot = new Map()
-  const snapshotVisibleBullets = (node) => {
+  const snapshotVisibleBullets = (node, path = []) => {
     if (!node || typeof node !== 'object') return
-    if (Array.isArray(node)) { node.forEach(snapshotVisibleBullets); return }
+    if (Array.isArray(node)) { node.forEach((el, i) => snapshotVisibleBullets(el, [...path, i])); return }
     for (const [k, v] of Object.entries(node)) {
       if (isBulletListKey(k) && Array.isArray(v)) {
-        for (const item of v) {
+        v.forEach((item, idx) => {
           if (item && typeof item === 'object' && item.locked !== true) {
-            const id = String(item.bulletId || item.id || '')
-            if (id && !visibleBulletSnapshot.has(id)) {
-              visibleBulletSnapshot.set(id, JSON.parse(JSON.stringify(item)))
-            }
+            visibleBulletSnapshot.set(
+              [...path, k, idx].join('.'),
+              JSON.parse(JSON.stringify(item)))
           }
-        }
-      } else snapshotVisibleBullets(v)
+        })
+      } else snapshotVisibleBullets(v, [...path, k])
     }
   }
   snapshotVisibleBullets(cloned)
@@ -4838,14 +4975,14 @@ export function redactReportForTeaser(reportData, { teaserModeEnabled = true, re
   const scrubbed = structuralTeaserScrub(cloned, missingCtx)
   // Visible-bullet restore (snapshot rule above): never a locked
   // item, never a field with a tail-skill name.
-  const restoreVisibleBullets = (node) => {
+  const restoreVisibleBullets = (node, path = []) => {
     if (!node || typeof node !== 'object') return
-    if (Array.isArray(node)) { node.forEach(restoreVisibleBullets); return }
+    if (Array.isArray(node)) { node.forEach((el, i) => restoreVisibleBullets(el, [...path, i])); return }
     for (const [k, v] of Object.entries(node)) {
       if (isBulletListKey(k) && Array.isArray(v)) {
-        node[k] = v.map((item) => {
+        node[k] = v.map((item, idx) => {
           if (!item || typeof item !== 'object' || item.locked === true) return item
-          const snap = visibleBulletSnapshot.get(String(item.bulletId || item.id || ''))
+          const snap = visibleBulletSnapshot.get([...path, k, idx].join('.'))
           if (!snap) return item
           const restored = { ...item }
           for (const [fk, fv] of Object.entries(snap)) {
@@ -4855,7 +4992,7 @@ export function redactReportForTeaser(reportData, { teaserModeEnabled = true, re
           }
           return restored
         })
-      } else restoreVisibleBullets(v)
+      } else restoreVisibleBullets(v, [...path, k])
     }
   }
   restoreVisibleBullets(scrubbed)
@@ -4872,6 +5009,7 @@ export function redactReportForTeaser(reportData, { teaserModeEnabled = true, re
     delete parent[`${key}Locked`]
   }
   restoreTeaserLinkedinIdentity(scrubbed, linkedinIdentitySnap)
+  restoreTeaserResumeProof(scrubbed, resumeProofSnap)
   if (canonicalNumbersSnap) scrubbed.canonicalNumbers = canonicalNumbersSnap
   scrubbed.__teaserRedacted = true
   return scrubbed

@@ -15,6 +15,7 @@ import AccessCode from '../models/AccessCode.js'
 import User from '../models/User.js'
 import { createAccessCodeService } from '../services/accessCodeService.js'
 import { recordError } from '../services/errorTracking.js'
+import { syncRewritesForCandidateRead } from '../utils/unlockedQualityFixes.js'
 
 export { normalizeAccessCode, generateAccessCode } from '../services/accessCodeService.js'
 
@@ -83,6 +84,17 @@ export async function redeemAccessCode(req, res) {
       })
     }
     if (status === 429 && body?.retryAfterSeconds) res.setHeader('Retry-After', String(body.retryAfterSeconds))
+    // 28 Dec: coupon-unlocked resume phir locked lagta tha — redeem
+    // raw aiReport bhejta tha jisme audit rewrites null the, jabki
+    // getReport sync karke deta tha. Wahi sync yahan bhi, taaki
+    // unlock ke turant baad resume pura khula dikhe.
+    if (status === 200 && body?.report) {
+      body.report = {
+        ...syncRewritesForCandidateRead(body.report),
+        reportUnlocked: true,
+        __teaserRedacted: false,
+      }
+    }
     return res.status(status).json(body)
   } catch (err) {
     console.error(`[AccessCodeController] redeemAccessCode error: ${err?.message || err}`, err)
