@@ -3,7 +3,7 @@
  *
  * Fast discriminative triage engine evaluating resume bullets into PASS, WARN, or FIX
  * with calibrated recruiter impact ratings in ~25ms powered by typesafe/jev-1.14 via
- * OpenRouter Decisions API with automatic fallback to Gemini 2.5 Flash-Lite.
+ * OpenRouter Decisions API with automatic fallback to GPT-OSS 120B (Gemini blocked).
  * Heavy generative LLM rewrites run only on bullets genuinely flagged for improvement.
  */
 
@@ -119,7 +119,7 @@ export async function triageBulletWithJev(bulletText = '', targetRole = 'Profess
     }
   }
 
-  // Attempt 2: Standard LLM Gateway with Gemini Flash-Lite fallback
+  // Attempt 2: Standard LLM Gateway with GPT-OSS retry fallback
   const prompt = `You are Jev, a discriminative recruiter decision engine.
 Target Role Context: "${targetRole}"
 
@@ -147,7 +147,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
       purpose: 'bullet_triage_decision',
       preferredProvider: 'openrouter',
       model: options.model || 'typesafe/jev-1.14',
-      fallbackModels: ['openai/gpt-oss-120b', 'openai/gpt-oss-120b', 'google/gemini-3.5-flash-lite'],
+      fallbackModels: ['openai/gpt-oss-120b', 'openai/gpt-oss-120b', 'openai/gpt-oss-120b'],
       messages: [{ role: 'user', content: prompt }],
       responseFormat: { type: 'json_object' },
       temperature: 0.0,

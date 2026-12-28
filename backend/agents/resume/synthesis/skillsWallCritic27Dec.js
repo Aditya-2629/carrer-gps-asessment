@@ -31,9 +31,29 @@ export function measureSkillsWall({ categorizedSkills = {}, bullets = [] } = {})
   const bulletText = (bullets || []) // Round75: array bullet text proven-skill fake tha
     .map((b) => (typeof b === 'string' ? b : [b?.rewritten, b?.original, b?.text].find((v) => typeof v === 'string') || ''))
     .join('\n').toLowerCase()
+  // Round81: boundary-aware proven check — substring made "Java"
+  // proven by "JavaScript", "Go" by "going", "SQL" by "MySQL", and
+  // single-letter R/C could never be proven. Symbol skills (C++,
+  // C#) match literally with non-word edges.
+  const escRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const mentions = (phrase) => phrase.length >= 1 &&
+    new RegExp(`(?<![a-z0-9+#])${escRe(phrase)}(?![a-z0-9+#])`, 'i').test(bulletText)
   const isProven = (name) => {
-    const core = norm(name).replace(/\s*\([^)]*\)\s*/g, ' ').trim()
-    return core.length >= 2 && bulletText.includes(core)
+    const core = norm(name).replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim()
+    if (mentions(core)) return true
+    // Verify11 Lane B: a versioned wall label is proven by its
+    // unversioned name in a bullet — "Bootstrap 4.x/5.x (Migration
+    // Experience)" with "migration from Bootstrap 4.x to 5.x" in
+    // the bullet read unproven, so proven "Responsive Design"
+    // after it raised a false skills_wall_order review. Strip
+    // version tokens (4.x/5.x, 7.x, 19, ES6+) only; the remaining
+    // phrase must still match whole ("Microsoft Azure" and
+    // "React Router" stay unproven without that exact phrase).
+    const unversioned = core.split(' ')
+      .filter((w) => !/^(?:\d+(?:\.(?:\d+|x))*x?(?:\/\d+(?:\.(?:\d+|x))*x?)?|es\d+\+?|v\d+)$/i.test(w))
+      .join(' ').trim()
+    return unversioned.length >= 1 && unversioned !== core
+      && mentions(unversioned)
   }
   const issues = []
   const seen = new Map()

@@ -14,13 +14,17 @@ import { ResumeAgentValidator } from '../resumeAgent.validator.js'
 import { keywordMatchesText } from '../market/keywordAlignment.js'
 import { buildRewriteBrief, checkRewrite, buildAdminFlags, repairBulletTense } from '../validation/rewriteGuards.js'
 import { dedupeSkillsWall, repairGuardErrors, computeShipGate } from '../validation/guardHardening.js'
-import { runRewriteCritic, buildFixRetryMessages, runDeterministicResumeCritic, redistributeMetricStacking, sanitizeMetricDeclarations } from '../validation/rewriteCritic.js'
+import { repairBulletSafety } from '../validation/bulletSafetyRepair.js'
+import { runRewriteCritic, buildFixRetryMessages, runDeterministicResumeCritic, redistributeMetricStacking, sanitizeMetricDeclarations, isJunkMetricDeclaration, revalidateCriticIssuesAgainstShipped, actionableFixIssues, buildSummaryRepairBrief, resolveSummaryRepair, validateSummaryRepair } from '../validation/rewriteCritic.js'
 import { computeAdminTriage } from '../validation/adminTriage.js'
 import { buildBulletEnginePlan, evaluateRewrittenBullets } from '../bulletEngine/index.js'
 import { planDensityMetrics as planSuggestedMetrics } from '../bulletEngine/metricDensity.js'
-import { applyJdWeaveFallback } from '../bulletEngine/jdWeaveFallback.js'
+import { computeDensityFromTexts } from '../bulletEngine/metricNumber.js'
+import { applyJdWeaveFallback, stripNoSenseWeaves, stripDomainHijackWeaves, recomputeWeaveGate, applyWeaveTopUpAfterRollback } from '../bulletEngine/jdWeaveFallback.js'
+import { stripMarkdownLeak, stripMarkdownFromBullets } from '../../../utils/markdownGuard.js'
 import { calibrateBulletClaims } from '../bulletEngine/claimCalibration.js'
-import { buildSkillManifest, auditWriterSkills, inferSkillCategory } from './skillManifest.js'
+import { applyKeywordOwnershipGuard } from '../bulletEngine/keywordOwnershipGuard.js'
+import { buildSkillManifest, auditWriterSkills, inferSkillCategory, expandClaimedSkills, ensureClaimedSkillsInWall, skillPresentInWall } from './skillManifest.js'
 import { repairSummarySpecificity, relabelSkillsWall } from './presentationGuards.js'
 import { applyRefinementGuards, auditRefinement } from '../validation/refinementGuards.js'
 import { formatSkillTitleCase as acronymSafeTitleCase, normalizeCategorizedSkills } from '../../../services/skillCasing.js'
@@ -29,14 +33,22 @@ import { PRECISION } from '../../../ai/promptPrecision.js'
 import { summaryVoiceDecision, buildSummaryVoiceInstruction, measureMachineTell, buildMachineTellInstruction } from './summaryVoice27Dec.js'
 import { buildSummaryOverviewInstruction } from './summaryCritic27Dec.js'
 import { resolveSectionOrderVariant, buildSectionOrderInstruction } from './sectionOrder27Dec.js'
-import { BASELINE_WRITER_RULE, buildBaselinePrepEntry, extractBaselinePair } from '../validation/baselineMetric27Dec.js'
+import { BASELINE_WRITER_RULE, buildBaselinePrepEntry, extractBaselinePair, applyDeterministicBaselines, reconcileShippedMetrics } from '../validation/baselineMetric27Dec.js'
 import { QUALITY_RULES_WRITER_27DEC } from '../validation/qualityRules27Dec.js'
 import { runQualityLanes, structuredResumeFromFinalBullets,
-  applyStructuredTextToBullets, decideLaneRollback } from '../validation/qualityLanes.js'
-import { measureSummaryCoverage } from './summaryCritic27Dec.js'
+  applyStructuredTextToBullets, decideLaneRollback,
+  runSummaryCriticRewriteLoop, scoreSummaryVersion } from '../validation/qualityLanes.js'
+import { measureSummaryCoverage, repairSummaryCoverage, resolveSummaryShip, shippedSummarySourceOf, summaryNumberAudit, expandCompositeEmployerClaim, capSummaryAcross } from './summaryCritic27Dec.js'
+import { repairFinalTenseBullet, neighbourGrammarIssues, verbFormOf } from '../validation/dictionaryRepair.js'
+import { repairHostileGarbleBullets } from '../validation/hostileGarbleGuard28Dec.js'
+import { resolveShippedSummaryCheck53, buildCodeSummary, unbackedSummaryAcronyms, summaryRepeatPairs } from '../validation/codeEnforcement.js'
 import { applySkillsWallFix } from './skillsWallCritic27Dec.js'
 import { applyWritingQualityToBullets, ensureSummaryResultMetric, stripCertificationBold, WRITING_RULE_28DEC } from '../validation/writingQuality28Dec.js'
 import { formatCodeErrorReasons, formatShipGateReasons } from '../../../utils/qualityGateLog.js'
+import {
+  ensureNonEmptyRewrites, syncShippedRewriteAliases,
+  resolveShippedRewriteText,
+} from '../../../utils/emptyRewriteGuard.js'
 
 // Suggested metrics are verified by Aditya with the candidate on the call
 // (admin panel flow) — there is no candidate-facing confirmation screen.
@@ -111,7 +123,10 @@ export function metricPresentInText(metric = '', text = '') {
  * (bare "25+" inside "25+ stakeholders" keeps the longer form).
  */
 export function retainDeclaredMetrics(metrics = [], rewritten = '') {
-  const list = [...new Set((metrics || []).map((m) => String(m || '').trim()).filter(Boolean))]
+  // Junk tokens (verify6 bare "19" version tail) are never retained
+  // as declared metrics, however they were declared.
+  const list = [...new Set((metrics || []).map((m) => String(m || '').trim())
+    .filter(Boolean).filter((m) => !isJunkMetricDeclaration(m)))]
   return list.filter((m, i) => !list.some((other, j) =>
     j !== i && other.length > m.length &&
     other.toLowerCase().includes(m.toLowerCase())))
@@ -178,6 +193,228 @@ export function extractAddedKeywords(original = '', rewritten = '', candidateKey
     }
   }
   return added
+}
+
+/**
+ * Partial (per-bullet/per-field) rollback of a fix round
+ * (28 Dec 2026 verify3: code-checks fix gate errors 9->10 and critic
+ * fix metrics 4->2 / JD keywords 2->1 each rolled back the WHOLE
+ * fix, throwing away bullets that had improved and woven skills
+ * with them). When a fix round worsens an aggregate, only the
+ * faulty part reverts:
+ *  - a changed bullet reverts only if it introduced a NEW gate error
+ *    (type+bulletId not present before), lost a woven/declared JD
+ *    keyword, lost a suggested metric, or was gutted (<60% words);
+ *  - bullets that improved or held are kept, woven skills included
+ *    — a woven skill is never lost in rollback;
+ *  - summary reverts only on a new summary error; the skills wall
+ *    reverts only if a saved skill disappeared from it.
+ * Aggregate worsening with no attributable bullet (e.g. repeated
+ * opener) keeps the fix and is reported, never whole-rolled-back.
+ */
+/**
+ * Verify9 Lane A rollback accounting: not every addedMetrics entry is
+ * a USP metric worth reverting a fix for. Baseline halves ("about 40
+ * booking errors" + "about 50" of one suggestedBaseline) are one
+ * baseline claim; a bare number dangling as a truncated tail
+ * (", achieving 55+.") is a true fault the critic correctly removed —
+ * protecting it reverted the fix and shipped the garble to the final
+ * reconcile strip. Exempt drops are recorded for an honest admin
+ * flag, never silently lost; a real baseline/metric loss still
+ * reverts and restores.
+ */
+export function metricDropExemptReason(metric, savedBullet = {}) {
+  const m = String(metric || '').trim()
+  if (!m) return 'empty_declaration'
+  const baseline = typeof savedBullet.suggestedBaseline === 'string'
+    ? savedBullet.suggestedBaseline.trim().toLowerCase() : ''
+  if (baseline && baseline.includes(m.toLowerCase())) return 'baseline_fragment'
+  if (isJunkMetricDeclaration(m)) return 'junk_declaration'
+  const text = String(savedBullet.rewritten || '')
+  const esc = m.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  if (!/[a-z]{2,}/i.test(m)
+      && new RegExp(`[,;]\\s*(?:[a-z]+ing\\s+)?${esc}\\s*\\.?\\s*$`, 'i').test(text)) {
+    return 'truncated_tail_metric'
+  }
+  return null
+}
+export function countMetricClaims(bullets = []) {
+  return (Array.isArray(bullets) ? bullets : []).reduce((n, b) => {
+    const ms = Array.isArray(b?.addedMetrics) ? b.addedMetrics : []
+    const real = ms.filter((m) => !metricDropExemptReason(m, b)).length
+    const baseline = typeof b?.suggestedBaseline === 'string'
+      && b.suggestedBaseline.trim() ? 1 : 0
+    return n + real + baseline
+  }, 0)
+}
+
+export function mergePartialRollback({
+  savedBullets = [], currentBullets = [],
+  savedSummary = '', currentSummary = '',
+  savedWall = null, currentWall = null,
+  errorsBefore = [], errorsAfter = [],
+} = {}) {
+  const errKey = (e) => `${e?.type || ''}@${e?.bulletId || ''}`
+  const beforeCounts = new Map()
+  for (const e of errorsBefore || []) {
+    beforeCounts.set(errKey(e), (beforeCounts.get(errKey(e)) || 0) + 1)
+  }
+  const newErrorsByBullet = new Map()
+  const newSummaryErrors = []
+  const unattributedNewErrors = []
+  for (const e of errorsAfter || []) {
+    const k = errKey(e)
+    const left = beforeCounts.get(k) || 0
+    if (left > 0) { beforeCounts.set(k, left - 1); continue }
+    if (e?.bulletId) {
+      if (!newErrorsByBullet.has(String(e.bulletId))) {
+        newErrorsByBullet.set(String(e.bulletId), [])
+      }
+      newErrorsByBullet.get(String(e.bulletId)).push(e.type || 'error')
+    } else if (/summary/i.test(String(e?.type || ''))) {
+      newSummaryErrors.push(e.type)
+    } else unattributedNewErrors.push(e.type || 'error')
+  }
+  const wordCount = (t) => String(t || '').split(/\s+/).filter(Boolean).length
+  const declared = (b, field) => (Array.isArray(b?.[field]) ? b[field] : [])
+    .map((x) => String(x || '').trim()).filter(Boolean)
+  const savedById = new Map((savedBullets || [])
+    .filter((b) => b?.bulletId).map((b) => [String(b.bulletId), b]))
+  const kept = []
+  const reverted = []
+  const droppedExemptMetrics = []
+  const bullets = (currentBullets || []).map((cur) => {
+    const saved = savedById.get(String(cur?.bulletId || ''))
+    if (!saved) { kept.push(cur?.bulletId || null); return cur }
+    if (String(cur.rewritten || '') === String(saved.rewritten || '') &&
+        JSON.stringify(declared(cur, 'addedKeywords')) ===
+          JSON.stringify(declared(saved, 'addedKeywords')) &&
+        JSON.stringify(declared(cur, 'addedMetrics')) ===
+          JSON.stringify(declared(saved, 'addedMetrics'))) {
+      kept.push(cur.bulletId); return cur
+    }
+    const reasons = []
+    for (const t of newErrorsByBullet.get(String(cur.bulletId)) || []) {
+      reasons.push(`new_gate_error:${t}`)
+    }
+    // Woven/declared JD skills must never be lost in a fix round.
+    const savedKw = [...new Set([
+      ...declared(saved, 'addedKeywords'),
+      ...declared(saved, 'wovenMissingSkills'),
+    ])]
+    for (const kw of savedKw) {
+      const inText = matchesKeywordInText(
+        String(cur.rewritten || '').toLowerCase(), kw)
+      const stillDeclared = [...declared(cur, 'addedKeywords'),
+        ...declared(cur, 'wovenMissingSkills')]
+        .some((x) => x.toLowerCase() === kw.toLowerCase())
+      if (!inText || !stillDeclared) reasons.push(`lost_woven_skill:${kw}`)
+    }
+    const curMetrics = new Set(declared(cur, 'addedMetrics')
+      .map((m) => m.toLowerCase()))
+    for (const m of declared(saved, 'addedMetrics')) {
+      if (curMetrics.has(m.toLowerCase())) continue
+      const exempt = metricDropExemptReason(m, saved)
+      if (exempt) {
+        droppedExemptMetrics.push({ bulletId: cur.bulletId, metric: m, reason: exempt })
+      } else reasons.push(`lost_metric:${m}`)
+    }
+    // A declared baseline lost in the fix restores with the revert —
+    // baseline halves in addedMetrics no longer carry this alone.
+    const savedBaseline = typeof saved.suggestedBaseline === 'string'
+      ? saved.suggestedBaseline.trim() : ''
+    if (savedBaseline
+        && String(saved.rewritten || '').toLowerCase()
+          .includes(savedBaseline.toLowerCase())
+        && !String(cur.rewritten || '').toLowerCase()
+          .includes(savedBaseline.toLowerCase())) {
+      reasons.push(`lost_baseline:${savedBaseline}`)
+    }
+    const savedWords = wordCount(saved.rewritten)
+    if (savedWords >= 12 && wordCount(cur.rewritten) < savedWords * 0.6) {
+      reasons.push(`depth_loss:${savedWords}->${wordCount(cur.rewritten)}w`)
+    }
+    if (reasons.length) {
+      reverted.push({ bulletId: cur.bulletId, reasons })
+      return saved
+    }
+    kept.push(cur.bulletId)
+    return cur
+  })
+  // Bullets the fix round dropped entirely come back (section loss
+  // is never a fix).
+  const currentIds = new Set((currentBullets || [])
+    .map((b) => String(b?.bulletId || '')))
+  for (const saved of savedBullets || []) {
+    if (saved?.bulletId && !currentIds.has(String(saved.bulletId))) {
+      bullets.push(saved)
+      reverted.push({ bulletId: saved.bulletId, reasons: ['bullet_dropped_by_fix'] })
+    }
+  }
+  const summaryKept = !(newSummaryErrors.length &&
+    String(currentSummary || '') !== String(savedSummary || ''))
+  const wallSkills = (w) => new Set(Object.values(w || {}).flat()
+    .map((s) => String(s).toLowerCase().trim()).filter(Boolean))
+  const savedWallSet = wallSkills(savedWall)
+  const currentWallSet = wallSkills(currentWall)
+  const wallKept = ![...savedWallSet].some((s) => !currentWallSet.has(s))
+  // Verify5: a critic/code rollback must never ship an empty
+  // rewrite — original fills it, removal only if original empty too.
+  const emptyGuard = ensureNonEmptyRewrites(bullets,
+    { source: 'critic_rollback' })
+  return {
+    bullets: emptyGuard.bullets,
+    emptyRewritesFilled: emptyGuard.filledCount,
+    emptyRewritesRemoved: emptyGuard.removedCount,
+    emptyRewriteFlag: emptyGuard.flag,
+    summary: summaryKept ? currentSummary : savedSummary,
+    wall: wallKept ? currentWall : savedWall,
+    kept, reverted, droppedExemptMetrics, summaryKept, wallKept,
+    newSummaryErrors, unattributedNewErrors,
+    log: `kept=[${kept.join(',')}] reverted=[${reverted
+      .map((r) => `${r.bulletId}(${r.reasons.join('+')})`).join(',')}]` +
+      ` summary=${summaryKept ? 'kept' : 'reverted'}` +
+      ` wall=${wallKept ? 'kept' : 'reverted'}` +
+      (emptyGuard.filledCount || emptyGuard.removedCount
+        ? ` empty_rewrites_filled=${emptyGuard.filledCount} removed=${emptyGuard.removedCount}` : '') +
+      (unattributedNewErrors.length
+        ? ` unattributed_new_errors=[${unattributedNewErrors.join(',')}]` : ''),
+  }
+}
+
+/**
+ * Current-role imperative (base) style detection (28 Dec lane C):
+ * dictionaryRepair present3->base opener repair is opt-in
+ * {current:true, imperative:true}. A role whose sibling bullets
+ * mostly open in base form ("Design...", "Secure...") is imperative
+ * style, so a stray present3 bullet ("Cuts... uses...") normalizes
+ * to base. Majority present3 (or a tie / single bullet) keeps the
+ * default present3 consistency — no imperative flag.
+ * Returns a Set of role keys; bulletRoleKey(b) is the grouping key.
+ */
+export function bulletRoleKey(b) {
+  const prefix = String(b?.bulletId || '').replace(/_b\d+$/, '')
+  return [b?.section || '', b?.company || '', b?.roleTitle || '', prefix]
+    .join('|').toLowerCase()
+}
+export function currentRoleImperativeStyles(bullets = []) {
+  const byRole = new Map()
+  for (const b of bullets || []) {
+    if (!b || !b.isCurrentRole || b.section === 'projects') continue
+    const opener = String(b.rewritten || '')
+      .match(/^\s*(?:[-•·*–—>»]\s+)?([A-Za-z][A-Za-z'-]*)/)?.[1] || ''
+    const form = verbFormOf(opener)
+    if (form !== 'base' && form !== 'present3') continue
+    const key = bulletRoleKey(b)
+    const counts = byRole.get(key) || { base: 0, present3: 0 }
+    counts[form] += 1
+    byRole.set(key, counts)
+  }
+  const imperativeRoles = new Set()
+  for (const [key, counts] of byRole) {
+    if (counts.base > counts.present3) imperativeRoles.add(key)
+  }
+  return imperativeRoles
 }
 
 const MONTH_MAP = {
@@ -314,7 +551,10 @@ function computeRecruiterSignals({
   const verboseBullets = bulletItems
     .filter((b) => String(b.text || '').trim().split(/\s+/).length > 28)
     .map((b) => ({ bulletId: b.bulletId, wordCount: String(b.text || '').trim().split(/\s+/).length }))
-  const unquantifiedCount = bulletItems.filter((b) => !/\d+[%kKmMbB]?|\$\d+/.test(b.text || '')).length
+  // Verify11: one predicate/denominator; bulletItems are originals
+  // here, so this is labelled original density, not shipped.
+  const originalDensity = computeDensityFromTexts(bulletItems.map((b) => b.text || ''))
+  const unquantifiedCount = originalDensity.unquantified
   const openerCounts = new Map()
   for (const b of bulletItems) {
     const m = String(b.text || '').trim().match(/^([A-Za-z]+)\b/)
@@ -352,7 +592,10 @@ function computeRecruiterSignals({
     verboseBulletSamples: verboseBullets.slice(0, 4),
     repeatedOpeners,
     unquantifiedBulletsCount: unquantifiedCount,
-    totalBulletsCount: bulletItems.length,
+    totalBulletsCount: originalDensity.total,
+    quantifiedBulletsCount: originalDensity.quantified,
+    quantifiedPct: originalDensity.quantifiedPct,
+    densitySource: 'original_bullets_pre_rewrite',
     unprovenSkillsCount: effectiveSkillsToProve.length,
     unprovenSkillExamples: effectiveSkillsToProve.slice(0, 5),
     missingCoreMarketKeywords: effectiveMissing.slice(0, 4),
@@ -487,11 +730,24 @@ export function buildFullResumeRewritePrompt({
   const evidenceList = (Array.isArray(missingSkillsEvidence) && missingSkillsEvidence.length > 0)
     ? missingSkillsEvidence
     : effectiveMissing
+  // No evidence cap here (28 Dec follow-up): slice(0, 12) cut the
+  // 13th missing skill (Schema design, Alekya verify5) before both
+  // the writer brief and the weave planner, so it could never be
+  // assigned/woven and no shortfall was ever flagged. Brief and
+  // planner receive the full missing list; the planner itself
+  // dispositions every skill (weave_anchor / prep_doc_only /
+  // secondary_note / already_proven), so nothing is silently lost.
+  // Lane C (28 Dec): prove skills were slice(0, 15) here and in the
+  // planner — the 16th+ claimed-but-unproven skill silently vanished
+  // (no assignment, no prep-verify, no flag). Process ALL of them;
+  // the planner dispositions every one (weave_anchor / prep_doc_only
+  // / secondary_note / already_proven) and the counts ride the brief
+  // + qualityGate so nothing is dropped uncounted.
   const brief = buildRewriteBrief({
     canonicalResume,
     bulletItems,
-    skillsToProve: effectiveSkillsToProve.slice(0, 15),
-    missingSkillsEvidence: evidenceList.slice(0, 12),
+    skillsToProve: effectiveSkillsToProve,
+    missingSkillsEvidence: evidenceList,
     jdSampleSize,
     verifiedYoe,
   })
@@ -505,11 +761,25 @@ export function buildFullResumeRewritePrompt({
     canonicalResume,
     bulletItems,
     existingSkills: rawSkills,
-    skillsToProve: effectiveSkillsToProve.slice(0, 15),
-    missingSkillsEvidence: evidenceList.slice(0, 12),
+    skillsToProve: effectiveSkillsToProve,
+    missingSkillsEvidence: evidenceList,
     jdSampleSize,
   })
   brief.bulletEngine = bulletEnginePlan.brief
+  brief.proveSkills = (() => {
+    const nameOf = (e) => (typeof e === 'string' ? e
+      : (e?.skill || e?.keyword || e?.name || '')).trim()
+    const processedKeys = new Set(brief.skillsToProve
+      .map((e) => nameOf(e).toLowerCase()).filter(Boolean))
+    const overflow = effectiveSkillsToProve.map(nameOf)
+      .filter((n) => n && !processedKeys.has(n.toLowerCase()))
+    return {
+      total: effectiveSkillsToProve.length,
+      processed: brief.skillsToProve.length,
+      overflowCount: overflow.length,
+      overflow,
+    }
+  })()
   // Metric plan is code-selected, not optional writer inspiration:
   // strongest metric-weak bullets + the exact defensible size family.
   // If the writer still omits it, planSuggestedMetrics applies the
@@ -620,12 +890,12 @@ RULES:
 2. Skills where they make sense: prove skillsToProve first, then missing skills, only in a bullet whose actual work fits the skill (brief.suggestedBullets). Substitute a generic phrase with the specific skill; max 1 new skill per bullet; never append a tool list, never force a skill with no natural anchor — leaving it out is correct. A new bullet (isNewAdded) may only prove a skill already in the Skills section, in a real role/project, when it cannot fit an existing bullet.
 3. Metrics are mandatory where code selected them: brief.metricPlan.selected lists the strongest metric-weak bullets and a defensible suggested size for each. Add at most ONE added metric per bullet: that metric (or a same-size scope/frequency/time equivalent) inside each selected rewritten bullet only; do not add metrics to non-selected bullets merely because a number could fit, declare it in addedMetrics, and fill metricBasis, metricVerify, metricInterviewQuestion and metricDefend. Prefer scope/frequency/time over percentages; a suggested result percentage prefers the 8-35% band — never a tiny under-3% result and never round padding (exactly 50% or 100/1000-style sizes), and every percentage names the object it moved; never exceed brief.metricPlan.suggestedResultSlots new percentage results resume-wide and never stack a suggested metric on an already result-quantified bullet. On non-selected unquantified bullets add a suggested metric only where brief.metricFit says a number naturally fits, with the same declaration fields. Where no number fits, write a qualitative outcome. Project/IC bullets never gain enterprise $M, TB-scale, or million-user claims; never invent dollar impact; a before-after baseline on a candidate percent follows the BASELINE RULE below and is declared in suggestedBaseline with baselineBasis. ${BASELINE_WRITER_RULE}
 4. Tense per role (brief.roles): current role present tense, ended roles and projects past tense, every verb including secondary and irregular verbs. Never mix within a role.
-5. Strong, specific writing: bullet structure is result/scope in the first clause, then the tool or named system, then scope/audience — outcome-first, 18-30 words, varied openers, never a duty opener ("Responsible for", "Tasked with", "Worked on", "Helped with" — open with the action verb), no buzzwords ("leveraging", "utilizing", "spearheaded", "robust"), no bracket placeholders, and no repeated tail phrasing across bullets: each bullet carries new proof, never end two bullets with the same clause. Summary is ONE system only (rule 20 is final, 27 Dec 2026): role/domain, at least two bullet-proven tools and one real result metric from the bullets must all land in the first two sentences, 40-60 words, but sentence ORDER follows the candidate's voice (rule 16) — strongest result first or role/domain first, never the same template opener for every candidate. Name "${targetRole}" at most once, correct years grammar ("1 year", never "1 years")${verifiedYoe ? `, use "${verifiedYoe}" exactly if years are stated` : ''}; no generic filler ("proven stack", "results-driven", "passionate", "dated bullets below") and no suggested metric number in the summary; keep verified headline figures with qualifiers, never claim Expert/Mastery beyond the evidence.${brief.summaryVoice?.voice === 'first-person' ? ' EXCEPTION (27 Dec variant, rule 16 is final): the summary voice is first-person, so the summary does not need to open with the target role — the first sentence will open in the candidate voice with the strongest proven result, and role/domain will come by the second sentence; the "opens with target role" point above does not apply in this case.' : ''}
+5. Strong, specific writing: bullet structure is result/scope in the first clause, then the tool or named system, then scope/audience — outcome-first, 18-30 words, varied openers, never a duty opener ("Responsible for", "Tasked with", "Worked on", "Helped with" — open with the action verb), no buzzwords ("leveraging", "utilizing", "spearheaded", "robust"), no bracket placeholders, and no repeated tail phrasing across bullets: each bullet carries new proof, never end two bullets with the same clause. Summary is ONE system only (rule 20 is final, 27 Dec 2026): role/domain, at least two bullet-proven tools and one real result metric from the bullets must all land in the first two sentences, 40-75 words (aim 55-65, top/breadth facts covered, current work present tense with no past-tense mix in a sentence), but sentence ORDER follows the candidate's voice (rule 16) — strongest result first or role/domain first, never the same template opener for every candidate. Name "${targetRole}" at most once, correct years grammar ("1 year", never "1 years")${verifiedYoe ? `, use "${verifiedYoe}" exactly if years are stated` : ''}; no generic filler ("proven stack", "results-driven", "passionate", "dated bullets below") and no suggested metric number in the summary; keep verified headline figures with qualifiers, never claim Expert/Mastery beyond the evidence.${brief.summaryVoice?.voice === 'first-person' ? ' EXCEPTION (27 Dec variant, rule 16 is final): the summary voice is first-person, so the summary does not need to open with the target role — the first sentence will open in the candidate voice with the strongest proven result, and role/domain will come by the second sentence; the "opens with target role" point above does not apply in this case.' : ''}
 6. Certifications, achievements, languages, links, education and project names/dates are preserved by code from the original resume — do not return them. categorizedSkills must contain ALL brief.skillManifest.count manifest skills, each name echoed verbatim exactly once under its manifest category (count your entries before answering; set categorizedSkillsCount and skillsChecksum from the manifest), with parenthetical details, even when no bullet proves it yet — claimed skills stay in the skills wall for recruiter/ATS search and their missing proof is a preparation-document verify item, never a reason to drop them; a missing (not candidate-claimed) skill enters categorizedSkills only if it genuinely appears in a bullet. Category names are named domain/tool groups (e.g. Healthcare Domain, Data Platforms & Pipelines, Software Development, HR Operations) — never a dump label like "Additional Skills"/"Other Skills"; proven skills first inside each group, wall count unchanged.
 7. Coverage: return one entry for EVERY bulletId given, using the exact bulletId, plus any isNewAdded suggestions under rule 2 (with section and exact company). Whenever addedMetrics/addedKeywords is non-empty, rewritten contains the full updated text.
 8. Bullet engine brief (brief.bulletEngine): follow each bullet's method — duty bullets stay scope-only with no invented outcome, weave an anchor skill only into its anchor bullet, secondary-note/prep-doc skills never enter main-role bullets, contributed/supported ownership never becomes led.
 9. Alekya WHY rules (proven market patterns, universal only, no quotas): headline = target title + proven high-demand tools (search words); summary = verified years + domain + bullet-proven stack + one strength cluster, with a learning/personal-project tail ONLY where true; bullets strongest-first inside a role, recent role heaviest proof and older lighter by relevance (never pad/trim to a bullet or skills count, never Senior/years inflation, never a named-client requirement); every percentage names the object it moved and scale numbers name their unit; contributed/partnered/helped stays honest, never upgraded to sole ownership; "(Personal Project)" only where true; skills wall categorized and dense, keeping every candidate-claimed skill (rule 6) — bullet proof gates only the headline and summary, which may name only bullet-proven tools/skills, never a claimed-but-unproven one; proof-first order summary/experience/projects/skills/education, no original section dropped.
-10. Declare-or-wall-only + ownership + bolding: every skill/tool in a rewritten bullet that was not in its original bullet must be declared in that bullet's addedKeywords (max 1 new skill per bullet, anchor bullet only) — an undeclared skill woven silently is removed by code and parked wall-only + prep-verify, so declare it or leave it in categorizedSkills only. Delivery verbs are honest where the object is the candidate's own deliverable (supported Excel reporting -> delivered Excel reporting); ownership verb never rises above the original bullet (supported/contributed/unknown never becomes led/owned/sole owner; data findings like "categories accounted for variance" are not ownership). Bolding perfect-or-off: ** spans only around a tool, scale number, % result or named system a recruiter scans for, max 2 spans per bullet — never verbs/filler/whole clauses; if in doubt, no bolding at all. No X placeholders in clean bullets (candidate-only facts belong in prep verify). Links stay verbatim and clickable.
+10. Declare-or-wall-only + ownership + bolding: every skill/tool in a rewritten bullet that was not in its original bullet must be declared in that bullet's addedKeywords (max 1 new skill per bullet, anchor bullet only) — an undeclared skill woven silently is removed by code and parked wall-only + prep-verify, so declare it or leave it in categorizedSkills only. Ownership verb never rises above the original bullet (contributed/supported/collaborated/partnered/helped never becomes solo decomposed/delivered/led/owned/sole owner — code restores the original level or reverts the bullet; proven keywords from the original bullet, including parenthetical expansions like MERN stack (MongoDB, Express.js, React, Node.js) and full names like Azure Kubernetes Service (AKS), must survive verbatim or code reinserts/reverts; data findings like "categories accounted for variance" are not ownership). Bolding perfect-or-off: ** spans only around a tool, scale number, % result or named system a recruiter scans for, max 2 spans per bullet — never verbs/filler/whole clauses; if in doubt, no bolding at all. No X placeholders in clean bullets (candidate-only facts belong in prep verify). Links stay verbatim and clickable.
 11. humanRecruiterDiagnosis: 4-6 findings specific to this candidate, citing exact numbers/dates/companies from recruiterSignals and the resume; never flag degree-overlapping gaps or intern/CPT/OPT roles as red flags, only the unexplained signals code computed. Also infer specialization/vertical only from paid-experience evidence phrases, else null.
 ${WRITER_RULES_26DEC}${CONFIDENCE_RULES_26DEC}${HUMAN_VOICE_RULE_26DEC}${CLAUDE_RULES_26DEC}
 16. ${buildSummaryVoiceInstruction(brief.summaryVoice, { jdKeywords: (brief.skillsToProve || []).map((e) => e.skill || e).filter(Boolean) })}
@@ -747,16 +1017,100 @@ export async function runFullResumeRewritePass({
     ...(Array.isArray(priorityMissingSkills) ? priorityMissingSkills : []),
   ]
 
-  const degradedResult = (reason) => ({
-    degraded: true,
-    reason,
-    provider: 'openrouter',
-    model,
-    tokens: null,
-    rewrittenSummary: '',
-    categorizedSkills: null,
-    humanRecruiterDiagnosis: [],
-    bullets: bulletItems.map((item) => ({
+  const degradedResult = async (reason) => {
+    // Strict order even when the writer degraded: summary fault ->
+    // specific reprompt rewrite loop from original bullet facts ->
+    // code validation -> deterministic rebuild ONLY after loop
+    // failure (or when there are no bullet facts to rewrite from).
+    let ship = { summary: '', adminFlags: [], source: null, decision: null }
+    let summaryLoop = { attempted: false, accepted: false,
+      reason: 'no-bullet-facts-loop-impossible', rounds: [],
+      criticCalls: 0, estCostPaise: 0 }
+    let summaryDeterministicFallback = { attempted: false,
+      accepted: false, reason: 'not-run' }
+    try {
+      const canonSkills = canonicalResume?.skills
+      const skillsFlat = (Array.isArray(canonSkills)
+        ? canonSkills
+        : Object.values(canonSkills || {}).flat())
+        .map((s) => (typeof s === 'string' ? s : (s?.name || s?.skill || '')))
+        .filter(Boolean)
+      const originalSummary = typeof canonicalResume?.summary === 'string'
+        ? canonicalResume.summary
+        : (canonicalResume?.summary?.text || '')
+      if (bulletItems.length) {
+        const structured = structuredResumeFromFinalBullets({
+          canonical: canonicalResume,
+          bullets: bulletItems.map((item) => ({ ...item,
+            original: item.text, rewritten: item.text,
+            addedMetrics: [], addedKeywords: [] })),
+          categorizedSkills: Array.isArray(canonSkills)
+            ? { Skills: skillsFlat } : (canonSkills || {}),
+          summary: originalSummary,
+          headline: String(canonicalResume?.headline
+            || canonicalResume?.candidate?.headline || targetRole || ''),
+          domainKeywords: [detectedDomain].filter(Boolean),
+          originalSummary,
+          summaryVoice: brief.summaryVoice?.voice || null })
+        const scored = scoreSummaryVersion(originalSummary, structured,
+          { voice: brief.summaryVoice?.voice || null })
+        const loop = await runSummaryCriticRewriteLoop(structured,
+          { key: 'degraded-summary', ...scored },
+          { llmGenerate: generate,
+            voice: brief.summaryVoice?.voice || null,
+            domainLabel: detectedDomain || '',
+            extraFaults: [`FAULT writer_degraded:${reason}: the full writer failed and the original summary must not ship as-is. EXPECTED FIX: write a fresh whole-resume overview from the bullet facts only.`],
+            validateCandidate: (candidate) => {
+              const faults = []
+              const badNumbers = summaryNumberAudit({
+                summary: candidate, bullets: bulletItems,
+                factBullets: bulletItems, originalSummary }).bad
+              if (badNumbers.length) faults.push(
+                `FAULT invented-number-audit:${badNumbers.join(',')}: remove exactly those number(s).`)
+              const backing = bulletItems.map((b) => b.text || '').join(' ')
+              const unbacked = unbackedSummaryAcronyms(candidate, backing)
+              if (unbacked.length) faults.push(
+                `FAULT unbacked-acronym:${unbacked.join(',')}: remove exactly those acronym(s).`)
+              if ((summaryRepeatPairs(candidate).pairs || []).length)
+                faults.push('FAULT summary_sentence_repeat: keep each fact once.')
+              return faults
+            } })
+        summaryLoop = { attempted: true, accepted: loop.accepted,
+          reason: loop.reason, rounds: loop.rounds,
+          criticCalls: loop.criticCalls,
+          estCostPaise: loop.estCostPaise,
+          initialIssues: loop.initialIssues }
+        if (loop.accepted) {
+          ship = { summary: loop.version.summary, adminFlags: [],
+            source: 'summary_critic_rewrite_loop',
+            decision: 'writer-degraded-loop-rewrite-ships' }
+          summaryDeterministicFallback = { attempted: false,
+            accepted: false,
+            reason: 'loop-accepted-no-deterministic-fallback' }
+        }
+      }
+      if (!ship.summary) {
+        ship = resolveSummaryShip({
+          summary: '', rewriteFailed: true, originalSummary,
+          bullets: bulletItems, factBullets: bulletItems,
+          skills: skillsFlat, targetRole,
+          domainWords: [detectedDomain].filter(Boolean),
+          voice: brief.summaryVoice?.voice || null,
+        })
+        summaryDeterministicFallback = { attempted: true,
+          accepted: Boolean(ship.summary),
+          reason: summaryLoop.attempted
+            ? 'deterministic-rebuild-after-loop-failure'
+            : 'deterministic-rebuild-loop-impossible-no-facts' }
+      }
+    } catch (shipErr) {
+      console.error('[FullResumeRewrite] degraded summary loop/rebuild failed:',
+        shipErr?.message || shipErr)
+    }
+    const shipFlags = Array.isArray(ship.adminFlags) ? ship.adminFlags : []
+    // Verify5: degraded list never ships an empty rewrite (an
+    // original pointer with empty text is removed, count flagged).
+    const degradedGuard = ensureNonEmptyRewrites(bulletItems.map((item) => ({
       bulletId: item.bulletId, section: item.section, roleTitle: item.roleTitle,
       company: item.company, dates: item.dates, isCurrentRole: item.isCurrentRole,
       original: item.text, rewritten: item.text, isNewAdded: false,
@@ -764,33 +1118,110 @@ export async function runFullResumeRewritePass({
       needsMetricConfirmation: false, needsConfirmation: false,
       focusNote: 'Writer degraded: original bullet kept unchanged.',
       metricNote: null, whyItWorks: '',
+    })), { source: 'writer_degraded' })
+    const degradedFlags = degradedGuard.flag ? [degradedGuard.flag] : []
+    // Lane C: degraded writer bhi prove skills silently drop nahi
+    // karega — sab prep-verify, count qualityGate mein.
+    const degradedProveSkills = [...new Map(effectiveSkillsToProve
+      .map((e) => (typeof e === 'string' ? e
+        : (e?.skill || e?.keyword || e?.name || '')).trim())
+      .filter(Boolean)
+      .map((skill) => [skill.toLowerCase(), skill])).values()]
+    return {
+    degraded: true,
+    reason,
+    provider: 'openrouter',
+    model,
+    tokens: null,
+    rewrittenSummary: ship.summary || '',
+    shippedSummary: ship.summary || '',
+    shippedSummarySource: shippedSummarySourceOf(ship.source, ship.summary || '',
+      typeof canonicalResume?.summary === 'string' ? canonicalResume.summary : (canonicalResume?.summary?.text || '')),
+    summarySource: ship.source || null,
+    summaryDecision: ship.decision || null,
+    categorizedSkills: null,
+    humanRecruiterDiagnosis: [],
+    bullets: degradedGuard.bullets,
+    emptyRewritesFilled: degradedGuard.filledCount,
+    emptyRewritesRemoved: degradedGuard.removedCount,
+    prepDocEntries: degradedProveSkills.map((skill) => ({
+      bulletId: null, kind: 'skill_verify_wall_only',
+      status: 'wall_only_prep_verify', skill, metric: null, metrics: [],
+      metricBasis: `"${skill}" is claimed in the skills section but the rewrite degraded and no shipped bullet proves it; it stays wall-only + prep verify.`,
+      metricVerify: `Verify "${skill}": where did the candidate actually use this skill?`,
+      metricInterviewQuestion: `Where did you use ${skill}, and what did you build or change with it?`,
+      metricDefend: `Name the role/project, the task and the result for ${skill}; if there is no real example, keep it wall-only or drop the claim.`,
+      question: `Please confirm: where was "${skill}" actually used?`,
     })),
     qualityGate: {
       degraded: true, reason, needsAdminReview: true,
+      bulletEngine: { proveSkills: {
+        total: degradedProveSkills.length,
+        processed: degradedProveSkills.length,
+        overflowCount: 0, overflow: [], woven: [], alreadyProven: [],
+        prepVerify: degradedProveSkills,
+      } },
       codeChecks: { passed: false, errors: [], reviews: [] },
+      summaryLoop, summaryDeterministicFallback,
       critic: { status: 'degraded', degraded: true, reason: 'writer_failed', issues: [], model },
       retries: [], remainingIssues: [],
       adminFlags: [{
         bulletId: null, kind: 'writer_degraded',
         action: `Rewrite writer failed (${reason}); original bullets kept. Do not send stale rewrites from an earlier run.`,
-      }],
+      }, ...shipFlags, ...degradedFlags],
     },
     adminFlags: [{
       bulletId: null, kind: 'writer_degraded',
       action: `Rewrite writer failed (${reason}); original bullets kept. Do not send stale rewrites from an earlier run.`,
-    }],
-  })
+    }, ...shipFlags, ...degradedFlags],
+    }
+  }
   // RERATE2 final guards (idempotent): digit-less/duplicate metrics and
   // fragment keywords out, grammar repaired, known-verb tense fixed to
   // the role's tense. Runs after every planner pass so codeChecks judge
   // the exact text that ships (was 0/100 pass on tense alone).
   const refinementLog = []
   const applyFinalGuards = (list) => {
-    const mapped = sanitizeMetricDeclarations(list).bullets.map((b) => {
+    // Deterministic baselines (verify6): writer omission no longer
+    // leaves a vague original percent bare — code sizes the pair
+    // (cap 3, math-gated, prep-disclosed via suggestedBaseline).
+    // Verify8 guard isolation: a sanitize/baseline guard crash
+    // must never kill the writer (duplicate "1000+" regex crash
+    // did). Degrade to the unguarded writer bullets + log entry;
+    // the final sanitize pass below re-runs and admin-flags it.
+    let guardBullets = Array.isArray(list) ? list : []
+    try {
+      const sanitized = sanitizeMetricDeclarations(guardBullets)
+      for (const r of sanitized.removed || [])
+        if (r.reason === 'sanitize_guard_degraded') {
+          refinementLog.push({ kind: 'sanitize_guard_degraded',
+            bulletId: r.bulletId || null, error: r.error || null })
+          console.error('[FullResumeRewrite] sanitize guard degraded:',
+            r.bulletId || null, r.error || '')
+        }
+      guardBullets = sanitized.bullets
+      guardBullets = applyDeterministicBaselines(guardBullets).bullets
+    } catch (guardErr) {
+      refinementLog.push({ kind: 'metric_guard_degraded',
+        error: String(guardErr?.message || guardErr) })
+      console.error('[FullResumeRewrite] metric guard degraded, writer bullets kept:',
+        guardErr?.message || guardErr)
+    }
+    const mapped = guardBullets.map((b) => {
       const expected = b.isCurrentRole && b.section !== 'projects' ? 'present' : 'past'
       const fix = (t) => (typeof t === 'string' && t ? repairBulletTense(t, expected) : t)
-      const out = { ...b, rewritten: fix(b.rewritten), rewrittenText: fix(b.rewrittenText || b.rewritten),
-        text: fix(b.text || b.rewritten) }
+      // Verify6: tense fix + weave clause must land in EVERY shipped
+      // alias, not only rewritten/rewrittenText/text. Writer-lane
+      // canonical text is `rewritten` (later lanes strip/repair
+      // there); a stale proposedRewrite must never resurrect it.
+      // Markdown leak strip (28 Dec 2026 Lane A): writer emphasis
+      // ("* Power BI*") survived every lane because no final guard
+      // stripped it. Deterministic unwrap here, on every transform
+      // exit, so checks/gate/prep/DOCX judge clean shipped text.
+      const shipped = stripMarkdownLeak(
+        fix(b.rewritten || resolveShippedRewriteText(b)))
+      const out = syncShippedRewriteAliases({ ...b }, shipped)
+      if (shipped && !out.text) out.text = shipped
       // Prep basis match: every declared digit metric carries a quality
       // basis/verify/defend naming THAT metric (was metric_basis_missing
       // + verify text about a different number, RERATE2).
@@ -831,14 +1262,29 @@ export async function runFullResumeRewritePass({
     // Writing quality lane (28 Dec Team B): grammar/tense dictionary,
     // fabricated-clause strip, proven-tool restore, declared-metric
     // weave, fragment->original. Pointer count invariant, USP up.
+    let guardedBullets = refinedBullets
     try {
       const wq = applyWritingQualityToBullets(refinedBullets)
       refinementLog.push(...wq.changes.map((c) => ({ ...c, lane: 'writing_quality_28dec' })))
-      return wq.bullets
+      guardedBullets = wq.bullets
     } catch (wqErr) {
       console.warn('[FullResumeRewrite] Writing quality lane failed open:', wqErr?.message || wqErr)
-      return refinedBullets
     }
+    // Verify5 empty-rewrite guard on EVERY transform exit (planner,
+    // JD-weave fallback, claim calibration, guard hardening, critic
+    // rollback transforms all pass through here): original fills an
+    // empty rewrite, removal only when the original is empty too.
+    const emptyGuard = ensureNonEmptyRewrites(guardedBullets,
+      { source: 'final_guards' })
+    if (emptyGuard.flag) {
+      refinementLog.push({ kind: emptyGuard.flag.kind,
+        count: emptyGuard.flag.count,
+        filledCount: emptyGuard.filledCount,
+        removedCount: emptyGuard.removedCount,
+        bulletIds: emptyGuard.flag.bulletIds })
+      console.warn(`[FullResumeRewrite] empty rewrites filled=${emptyGuard.filledCount} removed=${emptyGuard.removedCount} (final_guards)`)
+    }
+    return emptyGuard.bullets
   }
   if (bulletItems.length === 0) return degradedResult('no_bullets_to_rewrite')
 
@@ -925,17 +1371,33 @@ export async function runFullResumeRewritePass({
     // failed). Guard merge-back later is last resort and flagged.
     let skillsWriterAudit = auditWriterSkills(parsed.categorizedSkills, skillManifest)
     skillsWriterAudit = { ...skillsWriterAudit, repairAttempted: false, repairSucceeded: false, guardRescued: false }
-    if (!skillsWriterAudit.completeBeforeGuard && skillManifest.count > 0) {
+    // Parallel lane (28 Dec): skills-wall repair and the targeted
+    // bullet retry below are disjoint (categorizedSkills vs bullets).
+    // Snapshot both inputs from the writer output, launch the two
+    // calls together, merge after both settle. Each lane catches its
+    // own failure, so one failing never cancels the other; call
+    // params/purpose are unchanged, so the cost ledger and the
+    // writer-lane checkpoint see exactly the same calls as before.
+    const skillsRepairSnapshot = (!skillsWriterAudit.completeBeforeGuard && skillManifest.count > 0)
+      ? {
+          requiredCount: skillManifest.count,
+          currentSkills: JSON.parse(JSON.stringify(parsed.categorizedSkills || {})),
+          missingSkills: JSON.parse(JSON.stringify(
+            skillManifest.entries.filter((e) => skillsWriterAudit.missing.includes(e.name)))),
+          missingBefore: [...skillsWriterAudit.missing],
+        }
+      : null
+    const runSkillsWallRepair = async () => {
+      if (!skillsRepairSnapshot) return null
       try {
-        skillsWriterAudit.repairAttempted = true
         const repairRes = await callModel({
           purpose: 'full_resume_rewrite',
           messages: [
             { role: 'system', content: 'You return ONLY valid JSON: { "categorizedSkills": { "Category Name": ["Skill"] }, "categorizedSkillsCount": 0 }. The categorizedSkills you return must contain every skill in currentSkills PLUS every missingSkill, each name verbatim exactly once, grouped under the category given for missing skills. Do not drop, rename, merge or add any skill. Count entries before answering.' },
             { role: 'user', content: JSON.stringify({
-              requiredCount: skillManifest.count,
-              currentSkills: parsed.categorizedSkills || {},
-              missingSkills: skillManifest.entries.filter((e) => skillsWriterAudit.missing.includes(e.name)),
+              requiredCount: skillsRepairSnapshot.requiredCount,
+              currentSkills: skillsRepairSnapshot.currentSkills,
+              missingSkills: skillsRepairSnapshot.missingSkills,
             }) },
           ],
           preferredProvider: 'openrouter',
@@ -947,11 +1409,8 @@ export async function runFullResumeRewritePass({
         })
         const repairParsed = JSON.parse(String(repairRes?.text || '').replace(/^```json\s*/i, '').replace(/\s*```$/i, '').trim())
         const repairAudit = auditWriterSkills(repairParsed?.categorizedSkills, skillManifest)
-        if (repairAudit.missing.length < skillsWriterAudit.missing.length) {
-          parsed.categorizedSkills = repairParsed.categorizedSkills
-          skillsWriterAudit = { ...repairAudit, repairAttempted: true, repairSucceeded: repairAudit.completeBeforeGuard, guardRescued: false, firstAttemptMissing: skillsWriterAudit.missing }
-        }
-      } catch { /* repair failed: guard below rescues, flagged in audit */ }
+        return { repairParsed, repairAudit }
+      } catch { return null /* repair failed: guard below rescues, flagged in audit */ }
     }
 
     const cleanBrackets = (s) => (typeof s === 'string'
@@ -1047,9 +1506,11 @@ export async function runFullResumeRewritePass({
         addedKeywords,
         // Suggested metrics / new bullets are unverified until Aditya
         // verifies them with the candidate on the call; DOCX gates on these.
-        metricStatus: addedMetrics.length > 0 ? 'suggested_unverified' : 'none',
-        needsMetricConfirmation: addedMetrics.length > 0,
-        needsConfirmation: Boolean(isNewAdded || addedMetrics.length > 0),
+        // Baseline-only bullet is suggested_unverified too (Verify7).
+        metricStatus: addedMetrics.length > 0 || suggestedBaseline
+          ? 'suggested_unverified' : 'none',
+        needsMetricConfirmation: addedMetrics.length > 0 || Boolean(suggestedBaseline),
+        needsConfirmation: Boolean(isNewAdded || addedMetrics.length > 0 || suggestedBaseline),
         focusNote,
         metricNote: addedMetrics.length > 0 ? METRIC_NOTE_DEFAULT : null,
         whyItWorks: focusNote,
@@ -1082,10 +1543,22 @@ export async function runFullResumeRewritePass({
     // plus any unchecked skill from requiredBulletWeavingChecklist not yet present in bullets
     const hurtingSet = new Set(Array.isArray(hurtingBulletIds) ? hurtingBulletIds : [])
     const returnedById = new Map(bullets.map((b) => [b.bulletId, b]))
+    // Lane D precise brief: each retry bullet carries its exact fault
+    // (rule + current returned span + expected fix). Before, missing,
+    // unchanged-hurting and unwoven-skill bullets were indistinguishable
+    // originals and the writer guessed why it was re-asked.
     const missingOrUnchanged = bulletItems.filter((item) => {
       const existing = returnedById.get(item.bulletId)
       if (!existing) return true
       return hurtingSet.has(item.bulletId) && existing._needsRetry
+    }).map((item) => {
+      const existing = returnedById.get(item.bulletId)
+      return { ...item, fault: !existing
+        ? { rule: 'bullet_omitted_by_writer', span: item.text,
+            expectedFix: `Return bulletId "${item.bulletId}" exactly once, rewritten from this original work; it was omitted from your last output.` }
+        : { rule: 'hurting_bullet_returned_unchanged',
+            span: existing.rewritten || item.text,
+            expectedFix: `Bullet "${item.bulletId}" is a hurting/unquantified bullet and came back unchanged ("${existing.rewritten || item.text}"). Actually rewrite this exact bullet: outcome-first, preserve verified numbers, add a suggested metric only if its metricPlan names one.` } }
     })
 
     const allBulletsLower = bullets.map((b) => String(b.rewritten || '').toLowerCase()).join('\n')
@@ -1122,12 +1595,31 @@ export async function runFullResumeRewritePass({
         const best = pickBestBulletForSkill(sk)
         if (best) {
           alreadyQueued.add(best.bulletId)
-          bulletsToRetry.push({ ...best, requiredSkillToWeave: sk })
+          const currentText = returnedById.get(best.bulletId)?.rewritten || best.text
+          bulletsToRetry.push({ ...best, requiredSkillToWeave: sk,
+            fault: { rule: 'claimed_skill_not_woven', span: currentText,
+              expectedFix: `Skill "${sk}" (already in the candidate's Skills section) appears in no bullet. Weave "${sk}" into bullet "${best.bulletId}" only by replacing a generic phrase naming the same work in "${currentText}"; if no such phrase exists, leave it out and declare nothing.` } })
         }
       }
     }
 
-    if (bulletsToRetry.length > 0) {
+    // Snapshot the retry inputs too, then launch both disjoint
+    // lanes together and merge only after both settle (28 Dec).
+    const anchoredWeaveSkills = bulletsToRetry
+      .map((b) => b.requiredSkillToWeave).filter(Boolean)
+    const bulletRetrySnapshot = bulletsToRetry.length > 0
+      ? {
+          // Only skills with an exact anchor bullet are weave work;
+          // unanchored skills are prep-only — listing them globally
+          // pressured the writer to force them into any bullet.
+          unwovenChecklistSkills: anchoredWeaveSkills,
+          prepOnlySkillsDoNotWeave: unwovenChecklistSkills
+            .filter((sk) => !anchoredWeaveSkills.includes(sk)),
+          bullets: JSON.parse(JSON.stringify(bulletsToRetry)),
+        }
+      : null
+    const runTargetedBulletRetry = async () => {
+      if (!bulletRetrySnapshot) return null
       try {
         const retryRes = await callModel({
           purpose: 'full_resume_rewrite',
@@ -1135,7 +1627,7 @@ export async function runFullResumeRewritePass({
             {
               role: 'system',
               content: `You are an elite executive resume writer (${targetRole}${verifiedYoe ? `, verified experience ${verifiedYoe}` : ''}, ${detectedDomain}).
-Rewrite each bullet below from its original work: outcome-first, 18-30 words, current-role bullets present tense and ended-role/project bullets past tense (see isCurrentRole per bullet).
+Each bullet carries fault {rule, span, expectedFix}: that is the exact reason it is back. Fix exactly that fault on that bulletId (omitted -> return it rewritten; unchanged hurting -> actually rewrite the quoted span; claimed_skill_not_woven -> weave only the named skill into the named bullet). Rewrite each bullet below from its original work: outcome-first, 18-30 words, current-role bullets present tense and ended-role/project bullets past tense (see isCurrentRole per bullet). Skills in prepOnlySkillsDoNotWeave have no honest anchor bullet: never weave them anywhere.
 Preserve verified numbers/qualifiers exactly. If a bullet carries metricPlan, add that suggested metric and declare it in addedMetrics with metricBasis, metricVerify, metricInterviewQuestion and metricDefend; otherwise add a suggested metric only on bullets named in metricPlan/metricFit (exact bulletIds given); on every other bullet add 0 metrics, with the same fields. Never invent experience, tools or dollar impact. On at most 3 bullets whose percent has no starting value, add a justified before-after baseline sized around the candidate percent (percent unchanged, strong but defendable), plain varied wording — at most one "from about X to about Y" shape, other bullets in simple forms like "about 10 days before, about 7 now" — declare it in suggestedBaseline with baselineBasis for the prep document (please check / swap / defend), state the causal link plainly on a large jump, and keep reader math exact (change divided by before). A percent-to-percent pair is written as percentage points or labelled relative, never a bare percent.
 Each bullet may carry requiredSkillToWeave (a skill already in the candidate's Skills section): weave it in by substituting a generic phrase only by replacing a generic phrase naming the same work; if no such phrase exists in that bullet, leave it out and declare nothing.
 Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "string", "isNewAdded": false, "addedMetrics": ["string"], "metricBasis": "string", "metricVerify": "string", "metricInterviewQuestion": "string", "metricDefend": "string", "addedKeywords": ["string"], "suggestedBaseline": "string", "baselineBasis": "string", "focusNote": "string" }] }` + PRECISION.writer,
@@ -1146,8 +1638,9 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
                 targetRole,
                 detectedDomain,
                 verifiedYoe,
-                unwovenChecklistSkills,
-                bullets: bulletsToRetry,
+                unwovenChecklistSkills: bulletRetrySnapshot.unwovenChecklistSkills,
+                prepOnlySkillsDoNotWeave: bulletRetrySnapshot.prepOnlySkillsDoNotWeave,
+                bullets: bulletRetrySnapshot.bullets,
               }),
             },
           ],
@@ -1161,18 +1654,36 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         const retryRaw = String(retryRes?.text || '').replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/i, '').trim()
         let retryParsed = null
         try { retryParsed = JSON.parse(retryRaw) } catch { retryParsed = ResumeAgentValidator.cleanAndParse(retryRaw) }
-        if (Array.isArray(retryParsed?.bullets)) {
-          for (const rb of retryParsed.bullets) {
-            const normalized = normalizeBulletEntry(rb)
-            if (normalized && !normalized._needsRetry) {
-              const idx = bullets.findIndex((x) => x.bulletId === normalized.bulletId)
-              if (idx >= 0) bullets[idx] = normalized
-              else bullets.push(normalized)
-            }
-          }
-        }
+        return retryParsed
       } catch (retryErr) {
         console.warn('[FullResumeRewrite] Targeted retry for missing hurting bullets failed:', retryErr?.message || retryErr)
+        return null
+      }
+    }
+    // Both lanes are failure-isolated (each returns null on its own
+    // error), so Promise.all here can never reject from either lane.
+    const [skillsRepairOutcome, retryParsed] = await Promise.all([
+      runSkillsWallRepair(),
+      runTargetedBulletRetry(),
+    ])
+    if (skillsRepairSnapshot) {
+      skillsWriterAudit = { ...skillsWriterAudit, repairAttempted: true }
+      if (skillsRepairOutcome &&
+          skillsRepairOutcome.repairAudit.missing.length < skillsRepairSnapshot.missingBefore.length) {
+        parsed.categorizedSkills = skillsRepairOutcome.repairParsed.categorizedSkills
+        skillsWriterAudit = { ...skillsRepairOutcome.repairAudit, repairAttempted: true,
+          repairSucceeded: skillsRepairOutcome.repairAudit.completeBeforeGuard,
+          guardRescued: false, firstAttemptMissing: skillsRepairSnapshot.missingBefore }
+      }
+    }
+    if (Array.isArray(retryParsed?.bullets)) {
+      for (const rb of retryParsed.bullets) {
+        const normalized = normalizeBulletEntry(rb)
+        if (normalized && !normalized._needsRetry) {
+          const idx = bullets.findIndex((x) => x.bulletId === normalized.bulletId)
+          if (idx >= 0) bullets[idx] = normalized
+          else bullets.push(normalized)
+        }
       }
     }
 
@@ -1190,8 +1701,11 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         clean.addedMetrics = retainDeclaredMetrics(clean.addedMetrics || [], rwText)
         if (clean.addedMetrics.length === 0) clean.metricNote = null
       }
-      clean.metricStatus = (clean.addedMetrics || []).length > 0 ? 'suggested_unverified' : 'none'
+      clean.metricStatus = (clean.addedMetrics || []).length > 0
+        || String(clean.suggestedBaseline || '').trim()
+        ? 'suggested_unverified' : 'none'
       clean.needsMetricConfirmation = (clean.addedMetrics || []).length > 0
+        || Boolean(String(clean.suggestedBaseline || '').trim())
       clean.needsConfirmation = Boolean(clean.isNewAdded || clean.needsMetricConfirmation)
       return clean
     })
@@ -1208,13 +1722,11 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     const metricPlannerResult = planSuggestedMetrics(bullets, buildPlannerOpts({ canonicalResume, jdLabels: effectiveMissing, summary: canonicalResume?.summary?.text || canonicalResume?.summary || '', skills: canonicalResume?.skills || [], education: canonicalResume?.education || [], originalBullets: bulletItems, verifiedYoe, targetRole }))
     bullets = applyFinalGuards(metricPlannerResult.bullets)
 
-    const rawSkillsList = (Array.isArray(canonicalResume?.skills) ? canonicalResume.skills : [])
-      .flatMap((s) => {
-        if (typeof s === 'string') return s.split(/[,;|]/).map((x) => x.trim()).filter(Boolean)
-        if (Array.isArray(s?.items)) return s.items.map((x) => String(x || '').trim()).filter(Boolean)
-        const name = String(s?.name || '').trim()
-        return name ? [name] : []
-      })
+    // Lane C: paren-aware expansion of every claimed shape — the old
+    // comma split broke "Excel (Power Query, Power Pivot)" into
+    // fragments and {category, skills[]} read as nameless.
+    const rawSkillsList = expandClaimedSkills(canonicalResume?.skills || [])
+      .map((s) => s.name)
     const existingSkillsText = rawSkillsList.join(' ')
 
     // Enforce max 2 isNewAdded bullets across resume, max 1 per role/project, and never push any experience role above 8 bullets total
@@ -1428,9 +1940,11 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
             }
           }
         }
-        const present = allCurrentSkills().some(
-          (s) => s.toLowerCase() === cleanOrig.toLowerCase() || (!hasParenDetail && hasSkillOrSynonym(s, cleanOrig)) || (hasParenDetail && s.toLowerCase().includes(baseName) && /\(/.test(s))
-        )
+        // Lane C: exact textual presence only. Synonym presence
+        // (wall "Power Query" keeping claimed "Excel", wall
+        // "BigQuery" keeping claimed "GCP") silently dropped
+        // claimed skills while this restore loop reported present.
+        const present = skillPresentInWall(cleanOrig, allCurrentSkills())
         if (!present) {
           const allCats = Object.keys(normalizedCategorizedSkills)
           const targetCat = originalCategoryBySkill.get(cleanOrig.toLowerCase()) ||
@@ -1551,6 +2065,19 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       }
     }
 
+    // Lane C final wall lock: claimed skills never drop, even when
+    // the writer returned no wall at all (null above).
+    {
+      const ensured = ensureClaimedSkillsInWall(
+        normalizedCategorizedSkills, canonicalResume?.skills || [])
+      if (ensured.added.length || !normalizedCategorizedSkills) {
+        normalizedCategorizedSkills = ensured.categorizedSkills
+        if (ensured.added.length) identityIssues.push({
+          type: 'claimed_skill_restored',
+          detail: `Claimed skill(s) missing from the writer wall were restored: ${ensured.added.join(', ')}.`,
+        })
+      }
+    }
     const uniqueWovenCount = new Set(
       bullets.flatMap((b) => (Array.isArray(b.addedKeywords) ? b.addedKeywords.map((k) => String(k).toLowerCase()) : []))
     ).size
@@ -1687,6 +2214,12 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     })
     const fixRound = async (issues, label) => {
       if (!Array.isArray(issues) || issues.length === 0) return { label, attempted: false }
+      // Lane D: only precisely-located, writer-actionable faults buy a
+      // paid fix round; section/wall-loss/machine faults are code/admin
+      // (the writer has no surface for them) and never a generic brief.
+      if (!actionableFixIssues(issues, { bullets, summary: cleanRewrittenSummary }).length)
+        return { label, attempted: false, reason: 'no_writer_actionable_issue_code_admin_only',
+          issueTypes: issues.map((i) => i.type) }
       try {
         const fixRes = await callModel({
           purpose: 'full_resume_rewrite',
@@ -1708,8 +2241,122 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           return { label, attempted: true, applied: 0, error: 'fix_output_unusable' }
         }
         let applied = 0
-        if (typeof fixParsed.fixedSummary === 'string' && fixParsed.fixedSummary.trim()) {
-          cleanRewrittenSummary = cleanBrackets(fixParsed.fixedSummary)
+        let summaryRepair = null
+        const summaryFlagged = actionableFixIssues(issues,
+          { bullets, summary: cleanRewrittenSummary })
+          .some((i) => i.location === 'summary')
+        if ((typeof fixParsed.fixedSummary === 'string'
+              && fixParsed.fixedSummary.trim()) || summaryFlagged) {
+          // Strict repair order: writer candidate validated against
+          // the exact brief + shipped-text rules; if it fails (or
+          // the fix round returned no summary at all), the exact
+          // faults go into the specific reprompt rewrite loop;
+          // deterministic coverage repair is fallback ONLY after
+          // that loop fails validation.
+          const wallSkills = Object.values(
+            normalizedCategorizedSkills || {}).flat()
+          const repairBrief = buildSummaryRepairBrief({
+            summary: cleanRewrittenSummary,
+            originalSummary: origSummaryText, bullets,
+            skills: wallSkills, targetRole, issues,
+            voice: brief.summaryVoice?.voice || null })
+          const candidate = typeof fixParsed.fixedSummary === 'string'
+            && fixParsed.fixedSummary.trim()
+            ? cleanBrackets(fixParsed.fixedSummary)
+            : cleanRewrittenSummary
+          const structured = structuredResumeFromFinalBullets({
+            canonical: canonicalResume, bullets,
+            categorizedSkills: normalizedCategorizedSkills || {},
+            summary: candidate,
+            headline: String(canonicalResume?.headline
+              || canonicalResume?.candidate?.headline || targetRole || ''),
+            domainKeywords: [detectedDomain].filter(Boolean),
+            originalSummary: origSummaryText,
+            summaryVoice: brief.summaryVoice?.voice || null })
+          const shippedFaultsOf = (text) => {
+            const faults = validateSummaryRepair(text, repairBrief)
+              .faults.map((f) => `FAULT summary_repair_brief:${f}: rewrite so the exact summary repair brief passes; keep every verified fact.`)
+            const backingCorpus = bullets.map((b) => b.rewritten || '').join(' ')
+              + ' ' + bullets.map((b) => b.original || '').join(' ')
+              + ' ' + bullets.map((b) =>
+                `${b.roleTitle || b.title || ''} ${b.company || ''}`).join(' ')
+            const unbacked = unbackedSummaryAcronyms(text, backingCorpus)
+            if (unbacked.length) faults.push(
+              `FAULT unbacked-acronym:${unbacked.join(',')}: remove exactly those acronym(s); keep the clause grammatical.`)
+            if ((summaryRepeatPairs(text).pairs || []).length) faults.push(
+              'FAULT summary_sentence_repeat: keep each fact once inside 40-75 words.')
+            const badNumbers = summaryNumberAudit({ summary: text,
+              bullets, factBullets: bulletItems,
+              originalSummary: origSummaryText }).bad
+            if (badNumbers.length) faults.push(
+              `FAULT invented-number-audit:${badNumbers.join(',')}: remove exactly those number(s); use only an actual bullet number.`)
+            const composite = expandCompositeEmployerClaim(text, bullets)
+            if (composite.changed) faults.push(
+              `FAULT composite_employer_narrowed: ${composite.fixes.join('; ')}. EXPECTED FIX: name the full composite company line exactly.`)
+            if (capSummaryAcross(text, bullets).changed) faults.push(
+              'FAULT across_cap: rotate the extra "across" to a plain preposition.')
+            return faults
+          }
+          const scoredCandidate = scoreSummaryVersion(candidate, structured,
+            { voice: brief.summaryVoice?.voice || null })
+          const candidateFaults = shippedFaultsOf(candidate)
+          let resolved
+          let loopEvidence = { attempted: false, accepted: false,
+            reason: 'writer-repair-valid-no-loop', rounds: [],
+            criticCalls: 0, estCostPaise: 0 }
+          if (scoredCandidate.valid && !candidateFaults.length
+              && candidate !== cleanRewrittenSummary) {
+            resolved = { summary: candidate, repairValid: true,
+              fallbackApplied: false, faults: [],
+              candidateFaults: [], source: 'writer_repair' }
+          } else {
+            const loop = await runSummaryCriticRewriteLoop(structured,
+              { key: 'fix-round-summary', ...scoredCandidate },
+              { llmGenerate: (params) => callModel({ ...params,
+                  preferredProvider: 'openrouter',
+                  reasoning: { effort: 'low' }, signal }),
+                voice: brief.summaryVoice?.voice || null,
+                domainLabel: detectedDomain || '',
+                extraFaults: candidateFaults,
+                validateCandidate: shippedFaultsOf })
+            loopEvidence = { attempted: true, accepted: loop.accepted,
+              reason: loop.reason, rounds: loop.rounds,
+              criticCalls: loop.criticCalls,
+              estCostPaise: loop.estCostPaise,
+              initialIssues: loop.initialIssues }
+            if (loop.accepted) {
+              resolved = { summary: loop.version.summary,
+                repairValid: true, fallbackApplied: false, faults: [],
+                candidateFaults: [],
+                source: 'summary_critic_rewrite_loop' }
+            } else {
+              resolved = resolveSummaryRepair({
+                before: cleanRewrittenSummary,
+                candidate: loop.version?.summary || candidate,
+                brief: repairBrief,
+                fallbackFn: (t) => repairSummaryCoverage({
+                  summary: t, bullets, factBullets: bulletItems,
+                  skills: wallSkills, targetRole,
+                  domainWords: [detectedDomain].filter(Boolean),
+                  voice: brief.summaryVoice?.voice || null,
+                  originalSummary: origSummaryText }).summary })
+            }
+          }
+          cleanRewrittenSummary = resolved.summary
+          summaryRepair = { repairValid: resolved.repairValid,
+            fallbackApplied: resolved.fallbackApplied,
+            source: resolved.source, faults: resolved.faults,
+            candidateFaults: resolved.candidateFaults || [],
+            loop: loopEvidence,
+            deterministicFallback: {
+              attempted: Boolean(resolved.fallbackApplied
+                || resolved.fallbackAttempted),
+              accepted: Boolean(resolved.fallbackApplied),
+              reason: loopEvidence.accepted
+                ? 'loop-accepted-no-deterministic-fallback'
+                : loopEvidence.attempted
+                  ? 'deterministic-after-loop-failure'
+                  : 'writer-repair-valid-no-fallback' } }
           applied += 1
         }
         // Point 8 (27 Dec 2026): a wall fix is only category/order — if the skill
@@ -1771,7 +2418,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           bullets[idx] = clean
           applied += 1
         }
-        return { label, attempted: true, applied }
+        return { label, attempted: true, applied, summaryRepair }
       } catch (fixErr) {
         console.warn(`[FullResumeRewrite] Fix round (${label}) failed:`, fixErr?.message || fixErr)
         return { label, attempted: true, applied: 0, error: String(fixErr?.message || fixErr) }
@@ -1788,12 +2435,13 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       // without rollback, a weak summary could get worse.
       const snap = () => ({
         errors: runChecks().errors.length,
-        metrics: bullets.reduce((n, b) => n + (b.addedMetrics || []).length, 0),
+        metrics: countMetricClaims(bullets),
         wall: Object.values(normalizedCategorizedSkills || {}).flat().length,
         words: bullets.reduce((n, b) => n
           + String(b.rewritten || '').split(/\s+/).filter(Boolean).length, 0),
       })
       const beforeFix = snap()
+      const errorsBeforeFix = checks.errors
       const savedFix = JSON.parse(JSON.stringify({ bullets,
         summary: cleanRewrittenSummary, wall: normalizedCategorizedSkills }))
       retries.push(await fixRound(checks.errors, 'code_checks'))
@@ -1809,13 +2457,31 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       if (afterFix.words < beforeFix.words * 0.8)
         worsenedFix.push(`bullet depth words ${beforeFix.words}->${afterFix.words}`)
       if (worsenedFix.length > 0) {
-        bullets = savedFix.bullets
-        cleanRewrittenSummary = savedFix.summary
-        normalizedCategorizedSkills = savedFix.wall
+        // Partial rollback only: bullets/fields that improved or
+        // held (woven skills included) stay; only the faulty part
+        // reverts. Never whole-fix rollback.
+        const merged = mergePartialRollback({
+          savedBullets: savedFix.bullets, currentBullets: bullets,
+          savedSummary: savedFix.summary, currentSummary: cleanRewrittenSummary,
+          savedWall: savedFix.wall, currentWall: normalizedCategorizedSkills,
+          errorsBefore: errorsBeforeFix, errorsAfter: checks.errors,
+        })
+        bullets = merged.bullets
+        cleanRewrittenSummary = merged.summary
+        normalizedCategorizedSkills = merged.wall
         if (outputSections) outputSections.categorizedSkills = normalizedCategorizedSkills
         checks = runChecks()
-        codeFixRollback = { rolledBack: true, worsened: worsenedFix }
-        console.warn('[FullResumeRewrite] code-checks fix rolled back:', worsenedFix.join('; '))
+        codeFixRollback = { rolledBack: merged.reverted.length > 0 ||
+            !merged.summaryKept || !merged.wallKept,
+          partial: true, worsened: worsenedFix,
+          kept: merged.kept, reverted: merged.reverted,
+          droppedExemptMetrics: merged.droppedExemptMetrics || [],
+          emptyRewritesFilled: merged.emptyRewritesFilled,
+          emptyRewritesRemoved: merged.emptyRewritesRemoved,
+          summaryKept: merged.summaryKept, wallKept: merged.wallKept }
+        console.warn('[FullResumeRewrite] code-checks fix partial rollback:',
+          worsenedFix.join('; '), merged.log,
+          `gate errors now ${checks.errors.length}`)
       } else codeFixRollback = { rolledBack: false, worsened: [] }
     }
     // Bullet critic shift (Aditya 27 Dec 2026 IST 03:22, audit Point 3):
@@ -1937,6 +2603,13 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           normalizedCategorizedSkills = wall.categorizedSkills
           if (outputSections) outputSections.categorizedSkills = normalizedCategorizedSkills
         }
+        // Lane C: dedupe must not be the last word on claimed skills.
+        const ensuredWall = ensureClaimedSkillsInWall(
+          normalizedCategorizedSkills, canonicalResume?.skills || [])
+        if (ensuredWall.added.length) {
+          normalizedCategorizedSkills = ensuredWall.categorizedSkills
+          if (outputSections) outputSections.categorizedSkills = normalizedCategorizedSkills
+        }
         const repaired = repairGuardErrors(bullets, bulletItems)
         bullets = applyFinalGuards(repaired.bullets)
         return { repairs: repaired.repairs, duplicateSkillsRemoved: wall.removed }
@@ -1958,6 +2631,16 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         woven: dedupe([...(prev.jdWeaveFallback.woven || []),
           ...(jdWeaveFallback.woven || [])],
           (w) => `${w.bulletId}|${w.skill || w.disclosure || ''}`),
+        stripped: dedupe([...(prev.jdWeaveFallback.stripped || []),
+          ...(jdWeaveFallback.stripped || [])],
+          (s) => `${s.bulletId}|${s.skill}`),
+        // Second transform run finds nothing left to strip; keep the
+        // first run's domain-hijack strip record in the gate.
+        weaveGate: { ...(jdWeaveFallback.weaveGate || {}),
+          strippedDomainHijackWeaves: dedupe([
+            ...(prev.jdWeaveFallback.weaveGate?.strippedDomainHijackWeaves || []),
+            ...(jdWeaveFallback.weaveGate?.strippedDomainHijackWeaves || [])],
+            (s) => `${s.bulletId}|${s.skill}`) },
         skipped: jdWeaveFallback.skipped || [] }
       claimCalibration = { ...claimCalibration,
         changes: [...(prev.claimCalibration.changes || []),
@@ -1976,7 +2659,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           redistribution.totalPreserved || 0) }
     }
     const uspSnapshot = () => ({
-      metrics: bullets.reduce((n, b) => n + (b.addedMetrics || []).length, 0),
+      metrics: countMetricClaims(bullets),
       wall: Object.values(normalizedCategorizedSkills || {}).flat().length,
       keywords: bullets.reduce((n, b) => n + (b.addedKeywords || []).length, 0),
       errors: runChecks().errors.length,
@@ -2002,8 +2685,21 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       signal,
     })
     let criticFixRollback = null
-    if (critic.status === 'issues_found' && critic.issues.length > 0) {
+    // Review-severity issues (skills-wall measure: dump label/order/
+    // imbalance/duplicate) piggyback a fix round that is already
+    // firing — Point 8's "no separate LLM call" — but never create
+    // one alone. Before this, a lone review wall label on an LLM
+    // critic pass bought a full paid fix round (28 Dec). Same
+    // semantics as code checks: errors trigger the fix, reviews
+    // only ride along / surface for admin. LLM issues carry no
+    // severity and deterministic issues are severity 'error', so
+    // both still trigger; all issues (wall included) go into the
+    // fix prompt when it fires.
+    const criticFixTrigger = (critic.issues || [])
+      .filter((i) => i.severity !== 'review')
+    if (critic.status === 'issues_found' && criticFixTrigger.length > 0) {
       const before = uspSnapshot()
+      const errorsBeforeCriticFix = checks.errors
       const saved = JSON.parse(JSON.stringify({ bullets,
         summary: cleanRewrittenSummary, wall: normalizedCategorizedSkills }))
       const prevAudits = { jdWeaveFallback, claimCalibration,
@@ -2034,14 +2730,124 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           worsened.push(`${sb.bulletId} depth ${wordCount(sb.rewritten)}->${wordCount(nb.rewritten)} words`)
       }
       if (worsened.length > 0) {
-        bullets = saved.bullets
-        cleanRewrittenSummary = saved.summary
-        normalizedCategorizedSkills = saved.wall
+        // Partial rollback only (see mergePartialRollback): improved/
+        // held bullets and their woven skills stay; only bullets that
+        // introduced errors or lost metrics/keywords/depth revert.
+        const merged = mergePartialRollback({
+          savedBullets: saved.bullets, currentBullets: bullets,
+          savedSummary: saved.summary, currentSummary: cleanRewrittenSummary,
+          savedWall: saved.wall, currentWall: normalizedCategorizedSkills,
+          errorsBefore: errorsBeforeCriticFix, errorsAfter: checks.errors,
+        })
+        bullets = merged.bullets
+        cleanRewrittenSummary = merged.summary
+        normalizedCategorizedSkills = merged.wall
         if (outputSections) outputSections.categorizedSkills = normalizedCategorizedSkills
         checks = runChecks()
-        criticFixRollback = { rolledBack: true, worsened,
+        criticFixRollback = { rolledBack: merged.reverted.length > 0 ||
+            !merged.summaryKept || !merged.wallKept,
+          partial: true, worsened,
+          kept: merged.kept, reverted: merged.reverted,
+          droppedExemptMetrics: merged.droppedExemptMetrics || [],
+          emptyRewritesFilled: merged.emptyRewritesFilled,
+          emptyRewritesRemoved: merged.emptyRewritesRemoved,
+          summaryKept: merged.summaryKept, wallKept: merged.wallKept,
           criticIssues: critic.issues.length }
-        console.warn('[FullResumeRewrite] critic fix rolled back:', worsened.join('; '))
+        console.warn('[FullResumeRewrite] critic fix partial rollback:',
+          worsened.join('; '), merged.log,
+          `gate errors now ${checks.errors.length}`)
+        // Lane B restore-lost (28 Dec): rollback reverts bullets to
+        // the pre-fix state but nothing topped the suggested-metric
+        // budget back up afterwards (verify9: 6->4 declared, 3 real
+        // shipped, density 33%). Replan once on the rolled-back
+        // bullets; planner budget is density-derived (0 at target),
+        // phantom declarations no longer block their bullet, and
+        // the top-up is kept only if gate errors do not rise.
+        if (merged.reverted.length > 0) {
+          const preTopUp = JSON.parse(JSON.stringify(bullets))
+          const errorsPreTopUp = checks.errors.length
+          const metricsPreTopUp = bullets.reduce(
+            (n, b) => n + (b.addedMetrics || []).length, 0)
+          // Verify12: density already in band gave budget=0 while a
+          // lost baseline + phantom sanitize dropped suggested
+          // 11->10 with no replacement. Force one replacement per
+          // lost metric/baseline claim, on another bullet only.
+          const lostMetricClaims = merged.reverted
+            .flatMap((r) => r.reasons || [])
+            .filter((r) => r.startsWith('lost_metric:')
+              || r.startsWith('lost_baseline:')).length
+          const replanned = planSuggestedMetrics(bullets, {
+            ...buildPlannerOpts({ canonicalResume, jdLabels: effectiveMissing, summary: canonicalResume?.summary?.text || canonicalResume?.summary || '', skills: canonicalResume?.skills || [], education: canonicalResume?.education || [], originalBullets: bulletItems, verifiedYoe, targetRole }),
+            forceTopUpCount: lostMetricClaims,
+            excludeBulletIds: merged.reverted.map((r) => r.bulletId),
+          })
+          bullets = applyFinalGuards(replanned.bullets)
+          checks = runChecks()
+          const metricsPostTopUp = bullets.reduce(
+            (n, b) => n + (b.addedMetrics || []).length, 0)
+          if (checks.errors.length > errorsPreTopUp) {
+            bullets = preTopUp
+            checks = runChecks()
+            console.warn('[FullResumeRewrite] metric top-up after rollback reverted: gate errors would rise')
+          } else {
+            criticFixRollback.metricTopUp = {
+              lostMetricClaims,
+              forceTopUpCount: replanned.density?.forceTopUpCount || 0,
+              excludeBulletIds: replanned.density?.excludeBulletIds || [],
+              addedBulletIds: (replanned.added || [])
+                .map((a) => a.bulletId),
+              suggestedBefore: metricsPreTopUp,
+              suggestedAfter: metricsPostTopUp,
+              densityAfterPct: replanned.density?.afterPct ?? null,
+              budget: replanned.density?.budget ?? null,
+            }
+            console.log(`[FullResumeRewrite] metric top-up after rollback: suggested ${metricsPreTopUp}->${metricsPostTopUp} density=${replanned.density?.afterPct}% budget=${replanned.density?.budget} forced=${lostMetricClaims} added=[${criticFixRollback.metricTopUp.addedBulletIds.join(',')}]`)
+          }
+          // Verify10 Lane B: the metric top-up above never restored
+          // the WOVEN count — rollback reverted exp_002_b02 for
+          // lost_woven_skill:AJAX, AJAX stayed declared-not-in-text,
+          // and shipped wovenTotal was 5/6 with an anchored AJAX
+          // assignment available. Recount woven from shipped text
+          // and top up anchored assignments (lost skills first)
+          // back to target; kept only if gate errors do not rise,
+          // same guard as the metric top-up. No anchored candidate
+          // = honest shortfall in the gate, never force-woven.
+          const lostWovenSkills = [...new Set(merged.reverted
+            .flatMap((r) => r.reasons || [])
+            .filter((r) => r.startsWith('lost_woven_skill:'))
+            .map((r) => r.slice('lost_woven_skill:'.length)))]
+          const preWeaveTopUp = JSON.parse(JSON.stringify(bullets))
+          const errorsPreWeaveTopUp = checks.errors.length
+          const weaveTopUp = applyWeaveTopUpAfterRollback(
+            bullets, bulletEnginePlan.weavePlan,
+            { lostSkills: lostWovenSkills })
+          if (weaveTopUp.toppedUp) {
+            bullets = applyFinalGuards(weaveTopUp.bullets)
+            checks = runChecks()
+            if (checks.errors.length > errorsPreWeaveTopUp) {
+              bullets = preWeaveTopUp
+              checks = runChecks()
+              console.warn('[FullResumeRewrite] weave top-up after rollback reverted: gate errors would rise')
+            } else {
+              const dedupeWoven = (arr) => [...new Map(arr.map((w) =>
+                [`${w.bulletId}|${w.skill || ''}`, w])).values()]
+              jdWeaveFallback = { ...jdWeaveFallback,
+                woven: dedupeWoven([...(jdWeaveFallback.woven || []),
+                  ...weaveTopUp.woven]),
+                stripped: dedupeWoven([...(jdWeaveFallback.stripped || []),
+                  ...(weaveTopUp.stripped || [])]),
+                skipped: weaveTopUp.skipped,
+                weaveGate: weaveTopUp.weaveGate }
+              criticFixRollback.weaveTopUp = {
+                lostSkills: lostWovenSkills,
+                wovenBefore: weaveTopUp.wovenBefore,
+                wovenAfter: weaveTopUp.wovenAfter,
+                target: weaveTopUp.target,
+                restoredSkills: weaveTopUp.restoredSkills }
+              console.log(`[FullResumeRewrite] weave top-up after rollback: woven ${weaveTopUp.wovenBefore}->${weaveTopUp.wovenAfter}/${weaveTopUp.target} restored=[${weaveTopUp.restoredSkills.join(', ')}]`)
+            }
+          }
+        }
       } else {
         criticFixRollback = { rolledBack: false, worsened: [],
           criticIssues: critic.issues.length }
@@ -2136,6 +2942,12 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     // summary-critic-fix/critic-tense only on fail). If the lane fails,
     // the rewrite does not stop; an admin flag is set — never silent.
     let qualityLanes = null
+    // Verify10 leftover: when the lane picks its code summary and a
+    // non-empty writer summary ships instead, the lane gate verdict
+    // described the code summary, never the shipped text. Retain the
+    // discarded code summary so the final shipped re-audit below can
+    // adopt it if the writer summary cannot be repaired cleanly.
+    let laneCodeSummary = ''
     try {
       const structured = structuredResumeFromFinalBullets({
         canonical: canonicalResume, bullets,
@@ -2144,11 +2956,14 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         headline: String(canonicalResume?.headline
           || canonicalResume?.candidate?.headline || targetRole || ''),
         domainKeywords: [detectedDomain].filter(Boolean),
+        originalSummary: origSummaryText,
+        summaryVoice: brief.summaryVoice?.voice || null,
       })
       const lane = await runQualityLanes(structured, {
         llmGenerate, domainLabel: detectedDomain || '',
         includePrepProse: false, maxWriterCalls: 0,
         keywords: allTargetKeywords || [],
+        originalSummary: origSummaryText,
       })
       // Fallback (standing rule 03:23): if gate fails increase, the whole
       // lane rolls back — the old bullets/summary/wall will ship.
@@ -2175,9 +2990,13 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         if (lost.length) { keywordReverts++; return bullets[i] }
         return b
       })
+      if (lane.summary.chosen === 'code-summary'
+          || lane.summary.gateFallback)
+        laneCodeSummary = lane.resume.summary || ''
       // Code-summary fallback only when the real summary is empty —
       // the writer summary has come through the guards, and replacing it with a code
-      // template on a lane parse fail would lower quality.
+      // template on a lane parse fail would lower quality. The kept
+      // writer summary is re-audited as shipped below (check 53).
       if (!rollback.rollbackAll && !rollback.keepOriginalSummary
           && lane.resume.summary && (lane.summary.chosen !== 'code-summary'
           || !cleanRewrittenSummary.trim()))
@@ -2203,6 +3022,8 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         readerFix: lane.readerFix, keywordReverts, wallIntact,
         summary: { chosen: lane.summary.chosen,
           gateFallback: lane.summary.gateFallback,
+          gateLoop: lane.summary.gateLoop || null,
+          criticFix: lane.summary.criticFix || null,
           coveragePct: lane.summary.versions?.find(
             (v) => v.key === lane.summary.chosen)?.coveragePct ?? null },
         callCounts: lane.callCounts, totalCalls: lane.totalCalls,
@@ -2223,17 +3044,711 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         gatePass: null, totalCalls: 0 }
       console.error('[FullResumeRewrite] quality lanes degraded:', err?.message || err)
     }
+    // Ship-gate repair before flagging (28 Dec 2026, Alekya run):
+    // quality-lane/fix-round text can reintroduce a past-tense opener
+    // in a current role ("Showcased...", "Collaborated...") and a
+    // first-person/thin summary AFTER the final guards ran; the gate
+    // then blocked but only flagged, shipping the faults unchanged.
+    // Deterministic repair on the FINAL text first (dictionary tense
+    // + neighbour grammar, no-I strip, top metric/skill coverage from
+    // ORIGINAL bullet facts only), gate re-check, and only what
+    // remains after repair is flagged below. USP is never cut to pass
+    // (wall/metrics/JD coverage untouched) and the candidate report
+    // is never blocked entirely for these repairable faults.
+    let shipGateRepair = { attempted: false, actions: [],
+      errorsBefore: [], errorsAfter: [], remainingSummaryIssues: [],
+      summarySource: null, summaryAdminFlags: [], grammarAdminFlags: [],
+      summaryLoop: null, summaryDeterministicFallback: null }
+    // Strict final order (28 Dec night): summary critic fault on
+    // the exact shipped text -> specific reprompt LLM rewrite loop
+    // -> code validation (coverage/garble/tense/top facts/words/
+    // voice/invented + unbacked/repeat/composite/across/number
+    // audit) -> deterministic repair ONLY after loop failure.
+    const shippedSummaryFaults = (text) => {
+      const faults = []
+      const backingCorpus = bullets.map((b) => b.rewritten || '').join(' ')
+        + ' ' + bullets.map((b) => b.original || '').join(' ')
+        + ' ' + bullets.map((b) =>
+          `${b.roleTitle || b.title || ''} ${b.company || ''}`).join(' ')
+      const unbacked = unbackedSummaryAcronyms(text, backingCorpus)
+      if (unbacked.length) faults.push(
+        `FAULT unbacked-acronym:${unbacked.join(',')}: acronym(s) ${unbacked.join(', ')} appear in no shipped/original bullet. EXPECTED FIX: remove exactly those acronym(s); keep the clause grammatical and every verified fact.`)
+      const repeats = summaryRepeatPairs(text).pairs || []
+      if (repeats.length) faults.push(
+        `FAULT summary_sentence_repeat: repeated sentence pair(s) ${JSON.stringify(repeats).slice(0, 220)}. EXPECTED FIX: keep each fact once; rewrite the repeated sentence with a different verified top fact or remove it inside 40-75 words.`)
+      const badNumbers = summaryNumberAudit({ summary: text, bullets,
+        factBullets: bulletItems, originalSummary: origSummaryText }).bad
+      if (badNumbers.length) faults.push(
+        `FAULT invented-number-audit:${badNumbers.join(',')}: number(s) ${badNumbers.join(', ')} trace to no original/declared shipped fact. EXPECTED FIX: remove exactly those number(s); use only an actual bullet number copied verbatim.`)
+      const composite = expandCompositeEmployerClaim(text, bullets)
+      if (composite.changed) faults.push(
+        `FAULT composite_employer_narrowed: ${composite.fixes.join('; ')}. EXPECTED FIX: name the candidate's full composite company line exactly; never narrow vendor/client to one part.`)
+      const across = capSummaryAcross(text, bullets)
+      if (across.changed) faults.push(
+        `FAULT across_cap: summary pushes resume-wide "across" past the cap. EXPECTED FIX: rotate the extra "across" to a plain preposition; keep the facts.`)
+      if (!String(text || '').trim()
+          || (origSummaryText.trim()
+            && String(text).trim().toLowerCase()
+              === origSummaryText.trim().toLowerCase()))
+        faults.push('FAULT unrewritten_summary: summary is empty or identical to the candidate original. EXPECTED FIX: write a fresh whole-resume overview from the bullet facts; do not copy the original.')
+      return faults
+    }
+    const attemptFinalSummaryLoop = async (stage, { previousLoop = null } = {}) => {
+      const structured = structuredResumeFromFinalBullets({
+        canonical: canonicalResume, bullets,
+        categorizedSkills: normalizedCategorizedSkills || {},
+        summary: cleanRewrittenSummary,
+        headline: String(canonicalResume?.headline
+          || canonicalResume?.candidate?.headline || targetRole || ''),
+        domainKeywords: [detectedDomain].filter(Boolean),
+        originalSummary: origSummaryText,
+        summaryVoice: brief.summaryVoice?.voice || null,
+      })
+      const scored = scoreSummaryVersion(cleanRewrittenSummary, structured,
+        { voice: brief.summaryVoice?.voice || null })
+      const extraFaults = shippedSummaryFaults(cleanRewrittenSummary)
+      if (scored.valid && !extraFaults.length)
+        return { attempted: false, accepted: true, stage,
+          reason: 'shipped-summary-already-clean', rounds: [],
+          criticCalls: 0, estCostPaise: 0, initialIssues: [],
+          extraFaults: [], summary: cleanRewrittenSummary }
+      const faultKey = [...(scored.issues || []), ...extraFaults]
+        .sort().join('|')
+      const previousKey = previousLoop?.attempted
+        && !previousLoop.accepted
+        ? [...(previousLoop.initialIssues || []),
+            ...(previousLoop.extraFaults || [])].sort().join('|') : ''
+      if (previousKey && previousKey === faultKey)
+        return { attempted: false, accepted: false, stage,
+          reason: 'same-faults-loop-already-failed-validation',
+          rounds: [], criticCalls: 0, estCostPaise: 0,
+          initialIssues: scored.issues || [], extraFaults,
+          summary: cleanRewrittenSummary,
+          deterministicFallbackAllowed: true }
+      const loop = await runSummaryCriticRewriteLoop(structured,
+        { key: 'shipped-summary', ...scored },
+        { llmGenerate: generate, voice: brief.summaryVoice?.voice || null,
+          domainLabel: detectedDomain || '', extraFaults,
+          validateCandidate: (candidate) => shippedSummaryFaults(candidate) })
+      return { attempted: true, accepted: loop.accepted, stage,
+        reason: loop.reason, rounds: loop.rounds,
+        criticCalls: loop.criticCalls, estCostPaise: loop.estCostPaise,
+        initialIssues: loop.initialIssues, extraFaults,
+        summary: loop.accepted ? loop.version.summary
+          : cleanRewrittenSummary,
+        deterministicFallbackAllowed: loop.deterministicFallbackAllowed }
+    }
+    try {
+      checks = runChecks()
+      const errorsBefore = checks.errors.map((e) => e.type)
+      const tenseBulletIds = new Set(checks.errors
+        .filter((e) => e.type === 'tense' && e.bulletId)
+        .map((e) => String(e.bulletId)))
+      const actions = []
+      const grammarAdminFlags = []
+      // Lane C: sibling current-role bullets in base/imperative
+      // style -> present3 openers normalize to base; otherwise
+      // default present3 consistency.
+      const imperativeRoles = currentRoleImperativeStyles(bullets)
+      bullets = bullets.map((b) => {
+        const current = Boolean(b.isCurrentRole) && b.section !== 'projects'
+        const imperative = current && imperativeRoles.has(bulletRoleKey(b))
+        const text = typeof b.rewritten === 'string' ? b.rewritten : ''
+        if (!text) return b
+        // Completeness guard (verify4): dangling -ing opener +
+        // ", replacing ..." tail repairs to the base verb; a
+        // truncated / unrepairable incomplete rewrite rolls back
+        // to this bullet's original + admin flag, never ships.
+        const r = repairFinalTenseBullet(text, { current, imperative,
+          original: typeof b.original === 'string' ? b.original : null })
+        for (const f of r.flags || [])
+          grammarAdminFlags.push({ bulletId: b.bulletId, kind: f.kind,
+            action: f.action })
+        // Opener/coordinated conversion only where the gate flagged
+        // tense or a neighbour-grammar fault exists; a clean bullet
+        // is never churned by the final pass.
+        // 28 Dec lane-2: a neighbour-grammar fault on the original
+        // text also applies the repair — coordinated fixes
+        // ("cut ... and improve" -> improved, "Reduces ... and
+        // boost" -> boosts) were discarded because their via name
+        // is dictionary-final-coordinated, not dictionary-neighbour.
+        const neighbourFix = r.fixes.some((f) =>
+          f.via.startsWith('dictionary-neighbour'))
+          || neighbourGrammarIssues(text, { current, imperative }).length > 0
+        if (r.text === text
+            || (!tenseBulletIds.has(String(b.bulletId)) && !neighbourFix
+              && !r.rolledBack))
+          return b
+        actions.push(...r.fixes.map((f) => f.via?.startsWith('grammar-rollback')
+          ? `${f.via}:${b.bulletId}`
+          : `final-tense:${b.bulletId}:${f.word}->${f.replacement}`))
+        return { ...b, rewritten: r.text,
+          rewrittenText: typeof b.rewrittenText === 'string' ? r.text : b.rewrittenText,
+          text: typeof b.text === 'string' ? r.text : b.text,
+          // Rolled-back rewrite's added metric/keyword/baseline
+          // claims are no longer in the bullet; clearing them keeps
+          // prep from defending a metric that is not there.
+          ...(r.rolledBack ? { addedMetrics: [], addedKeywords: [],
+            suggestedBaseline: '', baselineBasis: '' } : {}) }
+      })
+      // Final declared-metric sanitize + deterministic baselines on
+      // the exact shipped bullets (verify6): quality lanes / weave
+      // fallback run after applyFinalGuards and can reintroduce a
+      // junk declaration ("19"), version garble, ungrounded stacked
+      // scope, or leave a vague original percent bare. Removed
+      // declarations and unsafe baselines flag for admin; inserted
+      // baselines disclose via suggestedBaseline prep entries below.
+      const finalSanitize = sanitizeMetricDeclarations(bullets)
+      bullets = finalSanitize.bullets
+      for (const r of finalSanitize.removed) {
+        actions.push(`metric-sanitize:${r.reason}:${r.bulletId || ''}:${r.metric}`)
+        grammarAdminFlags.push({ bulletId: r.bulletId,
+          kind: r.reason === 'sanitize_guard_degraded'
+            ? 'sanitize_guard_degraded' : `declared_metric_${r.reason}`,
+          action: r.reason === 'sanitize_guard_degraded'
+            ? `Declared-metric sanitize guard failed on this bullet (${r.error || 'unknown error'}); writer bullet kept as-is — admin, check its declared metrics by hand before sending.`
+            : `Declared metric "${r.metric}" was removed before shipping (${r.reason.replace(/_/g, ' ')}); its clause was stripped from the bullet and prep will not defend it.` })
+      }
+      const finalBaselines = applyDeterministicBaselines(bullets)
+      bullets = finalBaselines.bullets
+      for (const ins of finalBaselines.inserted)
+        actions.push(`baseline-inserted:${ins.bulletId}:${ins.clause}`)
+      for (const f of finalBaselines.flags) grammarAdminFlags.push(f)
+      const summaryLoop = await attemptFinalSummaryLoop('ship_gate')
+      let summaryRepair
+      let summaryDeterministicFallback
+      if (summaryLoop.accepted && summaryLoop.attempted) {
+        cleanRewrittenSummary = summaryLoop.summary
+        actions.push(
+          `summary-critic-rewrite-loop:accepted:${summaryLoop.criticCalls}-call(s)`)
+        summaryRepair = { changed: true,
+          summary: cleanRewrittenSummary,
+          actions: [`summary-critic-rewrite-loop:accepted:${summaryLoop.criticCalls}-call(s)`],
+          remainingIssues: [],
+          missingTopFacts: { metrics: [], skills: [],
+            mustCoverSkills: [] },
+          source: 'summary_critic_rewrite_loop', adminFlags: [] }
+        summaryDeterministicFallback = { attempted: false,
+          accepted: false,
+          reason: 'loop-accepted-no-deterministic-fallback' }
+      } else if (!summaryLoop.attempted) {
+        summaryRepair = { changed: false,
+          summary: cleanRewrittenSummary, actions: [],
+          remainingIssues: [],
+          missingTopFacts: { metrics: [], skills: [],
+            mustCoverSkills: [] },
+          source: 'rewrite', adminFlags: [] }
+        summaryDeterministicFallback = { attempted: false,
+          accepted: false, reason: 'shipped-summary-already-clean' }
+      } else {
+        // Deterministic fallback ONLY after loop failure.
+        summaryRepair = repairSummaryCoverage({
+          summary: cleanRewrittenSummary,
+          bullets,
+          factBullets: bulletItems,
+          skills: Object.values(normalizedCategorizedSkills || {}).flat(),
+          targetRole,
+          domainWords: [detectedDomain].filter(Boolean),
+          voice: brief.summaryVoice?.voice || null,
+          originalSummary: origSummaryText,
+        })
+        summaryDeterministicFallback = { attempted: true,
+          accepted: !(summaryRepair.remainingIssues || [])
+            .some((i) => i.severity === 'error'),
+          reason: 'deterministic-repair-after-loop-failure',
+          actions: summaryRepair.actions || [] }
+        if (summaryRepair.changed) {
+          cleanRewrittenSummary = summaryRepair.summary
+          actions.push(...summaryRepair.actions)
+        }
+      }
+      if (actions.length) {
+        checks = runChecks()
+        Object.assign(finalDeterministicCritic, runDeterministicResumeCritic({
+          bullets, summary: cleanRewrittenSummary,
+          originalSummary: origSummaryText,
+          categorizedSkills: normalizedCategorizedSkills,
+          claimedSkills: rawSkillsList || [],
+        }))
+      }
+      shipGateRepair = { attempted: true, actions,
+        errorsBefore, errorsAfter: checks.errors.map((e) => e.type),
+        remainingSummaryIssues: summaryRepair.remainingIssues,
+        missingTopFacts: summaryRepair.missingTopFacts,
+        summarySource: summaryRepair.source || null,
+        summaryAdminFlags: summaryRepair.adminFlags || [],
+        summaryLoop, summaryDeterministicFallback,
+        grammarAdminFlags }
+      if (actions.length) console.log(
+        `[FullResumeRewrite] shipGateRepair actions=${actions.join('; ')} errors ${errorsBefore.length}->${checks.errors.length}`)
+    } catch (shipRepairErr) {
+      shipGateRepair = { attempted: true, actions: [],
+        errorsBefore: [], errorsAfter: checks.errors.map((e) => e.type),
+        summarySource: null, summaryAdminFlags: [], grammarAdminFlags: [],
+        error: String(shipRepairErr?.message || shipRepairErr) }
+      console.error('[FullResumeRewrite] ship-gate repair degraded:',
+        shipRepairErr?.message || shipRepairErr)
+    }
+    // Final skill_no_sense strip on the exact shipped text: fix
+    // rounds / quality lanes after the weave fallback can re-add a
+    // false weave (verify3 AWS shipped flagged-only). Strip it here
+    // too; anchored weaves untouched. Admin flag below records it.
+    let finalStrippedNoSense = []
+    let finalStrippedHijack = []
+    try {
+      const finalStrip = stripNoSenseWeaves(bullets)
+      if (finalStrip.stripped.length) {
+        bullets = finalStrip.bullets
+        finalStrippedNoSense = finalStrip.stripped
+        checks = runChecks()
+        console.warn('[FullResumeRewrite] skill_no_sense stripped before ship:',
+          finalStrippedNoSense.map((s) => `${s.skill}@${s.bulletId}`).join(', '))
+      }
+      // Final domain-hijack strip (28 Dec): a secondary_note skill
+      // re-woven by a fix round after the weave fallback is stripped
+      // here too — wall + prep-verify, never a safety hold. True
+      // anchored / candidate-own skills untouched (rule in
+      // jdWeaveFallback.stripDomainHijackWeaves).
+      const hijackStrip = stripDomainHijackWeaves(
+        bullets, bulletEnginePlan.weavePlan)
+      if (hijackStrip.stripped.length) {
+        bullets = hijackStrip.bullets
+        finalStrippedHijack = hijackStrip.stripped
+        checks = runChecks()
+        console.warn('[FullResumeRewrite] domain_hijack weave stripped before ship:',
+          finalStrippedHijack.map((s) => `${s.skill}@${s.bulletId}`).join(', '))
+      }
+    } catch (stripErr) {
+      console.error('[FullResumeRewrite] final no-sense strip degraded:',
+        stripErr?.message || stripErr)
+    }
+    // Verify5 final empty-rewrite guard on the exact shipped list
+    // (quality lanes / ship-gate repair / strip run after
+    // applyFinalGuards): original fills, removal only if original
+    // empty too, count flagged for admin below.
+    const finalEmptyGuard = ensureNonEmptyRewrites(bullets,
+      { source: 'final_shipped_bullets' })
+    bullets = finalEmptyGuard.bullets
+    if (finalEmptyGuard.flag) {
+      checks = runChecks()
+      console.warn(`[FullResumeRewrite] empty rewrites filled=${finalEmptyGuard.filledCount} removed=${finalEmptyGuard.removedCount} (final_shipped_bullets)`)
+    }
+    // Verify6 keyword/ownership guard on the exact shipped list:
+    // later lanes (critic fix, ship-gate, strip) can re-drop a
+    // proven keyword (React/Node.js/MongoDB/Express.js,
+    // Kubernetes/Azure) or re-inflate a weak opener
+    // (contributed -> decomposed, supported -> delivered) after
+    // claim calibration ran. Repair deterministically here —
+    // reinsert/restore, or revert to the original — never ship
+    // keyword-dropped or ownership-inflated silently.
+    let keywordOwnershipRepairs = []
+    try {
+      const kwGuard = applyKeywordOwnershipGuard(bullets, {
+        knownSkills: bulletEnginePlan.knownSkills,
+      })
+      if (kwGuard.repairs.length) {
+        bullets = kwGuard.bullets
+        keywordOwnershipRepairs = kwGuard.repairs
+        checks = runChecks()
+        console.warn('[FullResumeRewrite] keyword/ownership repaired before ship:',
+          keywordOwnershipRepairs.map((r) => `${r.bulletId}:${r.kind}`).join(', '))
+      }
+    } catch (kwErr) {
+      console.error('[FullResumeRewrite] keyword/ownership guard degraded:',
+        kwErr?.message || kwErr)
+    }
+    // Verify7 Lane A: shipped-metric reconciliation on the exact
+    // final bullets — truncated tail stripped, baseline pair
+    // declared for prep (math-gated), phantom declarations removed
+    // (declared == shipped text), duplicate metric claim deduped.
+    // Runs after every repair/strip lane, before gates/prep/DOCX
+    // read the list; flags reach admin below, never silent.
+    let metricReconcileFlags = []
+    try {
+      const reconciled = reconcileShippedMetrics(bullets)
+      bullets = reconciled.bullets
+      metricReconcileFlags = reconciled.flags
+      if (reconciled.actions.length) {
+        console.log(`[FullResumeRewrite] metricReconcile actions=${reconciled.actions.join('; ')} declared=${reconciled.declared} inText=${reconciled.inText}`)
+        checks = runChecks()
+        Object.assign(finalDeterministicCritic, runDeterministicResumeCritic({
+          bullets, summary: cleanRewrittenSummary,
+          originalSummary: origSummaryText,
+          categorizedSkills: normalizedCategorizedSkills,
+          claimedSkills: rawSkillsList || [],
+        }))
+      }
+    } catch (reconcileErr) {
+      metricReconcileFlags = [{ bulletId: null,
+        kind: 'metric_reconcile_degraded',
+        action: `Shipped-metric reconciliation failed (${reconcileErr?.message || reconcileErr}); declared metrics may not match shipped text — admin, check baseline/declared metrics by hand before sending.` }]
+      console.error('[FullResumeRewrite] metric reconcile degraded:', reconcileErr?.message || reconcileErr)
+    }
+    // Markdown leak final guard (28 Dec 2026 Lane A): critic-fix /
+    // ship-gate repair lanes after applyFinalGuards can reintroduce
+    // writer markdown; strip it on the exact shipped list and flag
+    // for admin below. Small fault: repaired, never a block.
+    let finalMarkdownStripped = []
+    try {
+      const mdGuard = stripMarkdownFromBullets(bullets)
+      if (mdGuard.stripped.length) {
+        bullets = mdGuard.bullets
+        finalMarkdownStripped = mdGuard.stripped
+        checks = runChecks()
+        console.warn('[FullResumeRewrite] markdown leak stripped before ship:',
+          finalMarkdownStripped.map((x) => x.bulletId).join(', '))
+      }
+    } catch (mdErr) {
+      console.error('[FullResumeRewrite] markdown guard degraded:',
+        mdErr?.message || mdErr)
+    }
+    // Hostile-writer garble final guard (28 Dec stub tod-phod):
+    // markdown tail / tense-mix clause / truncated fragment /
+    // dropped original number on the exact shipped list. Critic
+    // precise repair, admin flag, small fault never blocks.
+    let hostileGarbleFlags = []
+    try {
+      const garbleGuard = repairHostileGarbleBullets(bullets)
+      if (garbleGuard.flags.length) {
+        bullets = garbleGuard.bullets
+        hostileGarbleFlags = garbleGuard.flags
+        checks = runChecks()
+        console.warn('[FullResumeRewrite] hostile garble repaired before ship:',
+          hostileGarbleFlags.map((f) => `${f.kind}@${f.bulletId}`).join(', '))
+      }
+    } catch (garbleErr) {
+      console.error('[FullResumeRewrite] hostile garble guard degraded:',
+        garbleErr?.message || garbleErr)
+    }
+    // Verify6 shipped-text truth: one final alias sync from the
+    // writer-canonical `rewritten` after every repair/strip lane,
+    // so the gate below and every downstream consumer read the
+    // same text (clause included) in every alias.
+    bullets = bullets.map((b) => syncShippedRewriteAliases(
+      { ...b }, b.rewritten || resolveShippedRewriteText(b)))
+    // Lane C (28 Dec): wovenTotal truthful on the FINAL shipped list.
+    // The fallback gate was computed before the final strip / ship-
+    // gate rollback / empty guard above — floor exactly 6, strip one,
+    // report still said 6. Recompute from these exact bullets, prune
+    // the woven list to skills still present+declared (admin flags
+    // and prep must not claim a stripped weave), and keep the prior
+    // count only as wovenTotalBeforeFinalPass history.
+    jdWeaveFallback = (() => {
+      const priorGate = jdWeaveFallback.weaveGate || null
+      const gate = recomputeWeaveGate(
+        bullets, bulletEnginePlan.weavePlan, priorGate)
+      const finalWovenKeys = new Set(gate.anchoredWoven
+        .map((w) => `${String(w.skill).toLowerCase()}|${w.bulletId || ''}`))
+      const woven = (jdWeaveFallback.woven || []).filter((w) =>
+        finalWovenKeys.has(
+          `${String(w.skill).toLowerCase()}|${w.bulletId || ''}`))
+      const removedWoven = (jdWeaveFallback.woven || [])
+        .filter((w) => !woven.includes(w))
+        .map((w) => ({ skill: w.skill, bulletId: w.bulletId || null,
+          reason: 'not_in_final_shipped_bullets' }))
+      return {
+        ...jdWeaveFallback,
+        woven,
+        stripped: [...(jdWeaveFallback.stripped || []),
+          ...[...finalStrippedNoSense, ...finalStrippedHijack].filter((s) =>
+            !(jdWeaveFallback.stripped || []).some((x) =>
+              x.skill === s.skill && x.bulletId === s.bulletId
+              && (x.kind || '') === (s.kind || '')))],
+        weaveGate: {
+          ...gate,
+          strippedNoSenseWeaves: [
+            ...(gate.strippedNoSenseWeaves || []),
+            ...finalStrippedNoSense.filter((s) =>
+              !(gate.strippedNoSenseWeaves || []).some((x) =>
+                x.skill === s.skill && x.bulletId === s.bulletId)),
+          ],
+          strippedDomainHijackWeaves: [
+            ...(gate.strippedDomainHijackWeaves || []),
+            ...finalStrippedHijack.filter((s) =>
+              !(gate.strippedDomainHijackWeaves || []).some((x) =>
+                x.skill === s.skill && x.bulletId === s.bulletId)),
+          ],
+          removedWoven,
+        },
+      }
+    })()
+    // Verify10 leftover, final shipped-summary re-audit (check 53):
+    // every summary/bullet mutation above (lane adoption, ship-gate
+    // coverage repair, strip, keyword guard, metric reconcile) can
+    // leave the ADOPTED summary with an acronym no shipped bullet
+    // backs — the lane verdict audited a different summary. Repair
+    // clause-cleanly, else adopt the retained lane code summary if
+    // it is clean against these exact bullets, else block honestly
+    // with a 53 reason. The flag rides shipGateRepair.summaryAdminFlags
+    // into adminFlags below; gatePass/blockReasons are updated to
+    // describe the shipped summary, not the discarded one.
+    try {
+      // Check-53 backing = shipped bullets OR candidate's original
+      // bullets (28 Dec rule): rewrite detail-loss (JSON dropped
+      // from its proving bullet) is not a false summary claim and
+      // must not hold resume/prep. Original summary / wall excluded.
+      const backingCorpus = bullets.map((b) => b.rewritten || '').join(' ')
+        + ' ' + bullets.map((b) => b.original || '').join(' ')
+        + ' ' + bullets.map((b) =>
+          `${b.roleTitle || b.title || ''} ${b.company || ''}`).join(' ')
+      // Bullet mutations after ship-gate can re-break the summary:
+      // loop again on NEW faults before check-53 deterministic
+      // repair/code adoption. Same faults already loop-failed at
+      // ship-gate do not buy a second identical loop.
+      const finalSummaryLoop = await attemptFinalSummaryLoop(
+        'final_check53', { previousLoop: shipGateRepair.summaryLoop })
+      shipGateRepair.summaryLoopFinal = finalSummaryLoop
+      if (finalSummaryLoop.accepted && finalSummaryLoop.attempted) {
+        cleanRewrittenSummary = finalSummaryLoop.summary
+        shipGateRepair.actions.push(
+          `summary-critic-rewrite-loop:final-accepted:${finalSummaryLoop.criticCalls}-call(s)`)
+        shipGateRepair.summarySource = 'summary_critic_rewrite_loop'
+        shipGateRepair.remainingSummaryIssues = []
+        shipGateRepair.summaryDeterministicFallback = {
+          attempted: false, accepted: false,
+          reason: 'final-loop-accepted-no-deterministic-fallback' }
+      } else if (finalSummaryLoop.attempted
+          || finalSummaryLoop.reason
+            === 'same-faults-loop-already-failed-validation') {
+        shipGateRepair.summaryDeterministicFallback = {
+          attempted: true, accepted: false,
+          reason: 'check53-deterministic-after-loop-failure' }
+      }
+      let freshCodeSummary = ''
+      try {
+        const factMeasure = measureSummaryCoverage({
+          summary: '', bullets: bulletItems,
+          skills: Object.values(normalizedCategorizedSkills || {}).flat(),
+          targetRole, domainWords: [detectedDomain].filter(Boolean),
+          originalSummary: origSummaryText })
+        freshCodeSummary = buildCodeSummary(
+          structuredResumeFromFinalBullets({
+            canonical: canonicalResume, bullets,
+            categorizedSkills: normalizedCategorizedSkills || {},
+            summary: cleanRewrittenSummary,
+            headline: String(canonicalResume?.headline
+              || canonicalResume?.candidate?.headline || targetRole || ''),
+            domainKeywords: [detectedDomain].filter(Boolean),
+            originalSummary: origSummaryText,
+          }), { domainLabel: detectedDomain || '',
+            originalSummary: origSummaryText,
+            mustCoverSkills: factMeasure.mustCoverSkills,
+            topSkills: factMeasure.topSkills,
+            factBullets: bulletItems })
+      } catch { freshCodeSummary = '' }
+      const shipped53 = resolveShippedSummaryCheck53({
+        summary: cleanRewrittenSummary,
+        codeSummary: freshCodeSummary || laneCodeSummary, backingCorpus,
+        // Verify12: final summary competition on the gate's own
+        // coverage measure — a precise-brief repair that was rolled
+        // back / rebuilt from original sentences must not ship
+        // original-like while the deterministic rebuild is unused.
+        coverageContext: {
+          bullets,
+          factBullets: bulletItems,
+          skills: Object.values(normalizedCategorizedSkills || {}).flat(),
+          targetRole,
+          domainWords: [detectedDomain].filter(Boolean),
+          originalSummary: origSummaryText,
+          voice: brief.summaryVoice?.voice || null,
+        } })
+      if (shipped53.summary !== cleanRewrittenSummary) {
+        cleanRewrittenSummary = shipped53.summary
+        shipGateRepair.actions.push(...shipped53.applied)
+        if (shipped53.source === 'code_summary_adopted') {
+          shipGateRepair.summarySource = 'deterministic_rebuild'
+          // The coverage flag described the discarded summary; the
+          // resolver flag below describes the shipped rebuild.
+          shipGateRepair.summaryAdminFlags =
+            (shipGateRepair.summaryAdminFlags || []).filter((f) =>
+              f.kind !== 'summary_coverage_tense_gate_failed')
+          shipGateRepair.remainingSummaryIssues =
+            (shipped53.coverage?.codeErrors || []).map((slot) => ({
+              type: `summary_coverage_${slot}`, slot,
+              severity: 'error',
+              detail: `deterministic rebuild still fails summary slot: ${slot}`,
+            }))
+        }
+        checks = runChecks()
+        Object.assign(finalDeterministicCritic,
+          runDeterministicResumeCritic({
+            bullets, summary: cleanRewrittenSummary,
+            originalSummary: origSummaryText,
+            categorizedSkills: normalizedCategorizedSkills,
+            claimedSkills: rawSkillsList || [],
+          }))
+      }
+      if (shipped53.flag)
+        shipGateRepair.summaryAdminFlags.push(shipped53.flag)
+      const unresolved53 = shipped53.source === 'writer_unresolved'
+      const priorReasons = Array.isArray(qualityLanes?.blockReasons)
+        ? qualityLanes.blockReasons : []
+      const nextReasons = priorReasons.filter((r) =>
+        !/^53\s/.test(String(r?.check || r || '')))
+      if (unresolved53) nextReasons.push({
+        check: '53 summary sentence repeat/unbacked',
+        detail: `shipped summary unbacked acronym(s): ${shipped53.remaining.join(', ') || 'none'}${shipped53.repeatPairs.length ? '; repeated sentence' : ''}` })
+      qualityLanes = {
+        ...(qualityLanes || {}),
+        blockReasons: nextReasons,
+        gatePass: unresolved53 ? false
+          : qualityLanes?.degraded ? qualityLanes.gatePass ?? null
+          : nextReasons.length ? false
+          // Only a cleared 53 reason can flip the lane verdict; a
+          // reason-less lane fail stays failed, never fake-clean.
+          : qualityLanes?.gatePass === false && !priorReasons.length
+            ? false
+          : qualityLanes ? true : null,
+        summary: {
+          ...(qualityLanes?.summary || {}),
+          summaryLoop: shipGateRepair.summaryLoop || null,
+          summaryLoopFinal: shipGateRepair.summaryLoopFinal || null,
+          summaryDeterministicFallback:
+            shipGateRepair.summaryDeterministicFallback || null,
+          shippedCheck53: {
+            source: shipped53.source,
+            removed: shipped53.removed,
+            remaining: shipped53.remaining,
+            repeatPairs: shipped53.repeatPairs.length,
+            applied: shipped53.applied,
+            coverage: shipped53.coverage || null,
+          },
+        },
+      }
+      if (shipped53.applied.length || unresolved53) console.log(
+        `[FullResumeRewrite] shippedSummaryCheck53 source=${shipped53.source} removed=${shipped53.removed.join(',') || 'none'} remaining=${shipped53.remaining.join(',') || 'none'}`)
+    } catch (shipped53Err) {
+      // Never silent: a crashed re-audit blocks for admin review
+      // instead of shipping the adopted summary unchecked.
+      console.error('[FullResumeRewrite] shipped summary check53 degraded:',
+        shipped53Err?.message || shipped53Err)
+      shipGateRepair.summaryAdminFlags.push({ bulletId: null,
+        kind: 'summary_check53_reaudit_degraded',
+        action: `Shipped-summary check-53 re-audit failed (${shipped53Err?.message || shipped53Err}); admin, check the shipped summary for acronyms no bullet backs before sending.` })
+      qualityLanes = { ...(qualityLanes || {}), gatePass: false,
+        blockReasons: [...(Array.isArray(qualityLanes?.blockReasons)
+          ? qualityLanes.blockReasons : []),
+        { check: '53 summary sentence repeat/unbacked',
+          detail: 'shipped re-audit degraded' }] }
+    }
+    // Final bullet safety repair (28 Dec six-resume verify, held
+    // 5/6): every lane above can reintroduce a safety fault after
+    // the early repair lanes ran (unknown _split id, qualifier
+    // dropped by baseline insertion, invented/undeclared skill,
+    // undeclared metric). Precise strip/restore/declare on the
+    // exact shipped bullets BEFORE final checks / deterministic
+    // critic / bullet-engine guards / ship gate read them — a
+    // repairable safety fault is repaired and admin-flagged,
+    // never a resume/prep hold. Declared anchored weaves and
+    // suggested metrics (USP) are untouched.
+    let bulletSafetyFlags = []
+    try {
+      const safety = repairBulletSafety(bullets, {
+        knownBulletIds: bulletItems.map((b) => b.bulletId),
+        bulletItems,
+        knownSkills: bulletEnginePlan.knownSkills || [],
+        claimedSkills: rawSkillsList || [],
+        targetSkills: allTargetKeywords || [],
+        weavePlan: bulletEnginePlan.weavePlan || null,
+        verifiedYoe,
+      })
+      if (safety.repairs.length) {
+        bullets = safety.bullets
+        bulletSafetyFlags = safety.flags
+        shipGateRepair.actions.push(...safety.repairs)
+        console.warn('[FullResumeRewrite] bullet safety repaired before ship:',
+          safety.repairs.join('; '))
+      }
+    } catch (safetyErr) {
+      bulletSafetyFlags = [{ bulletId: null,
+        kind: 'bullet_safety_repair_degraded',
+        action: `Final bullet safety repair failed (${safetyErr?.message || safetyErr}); admin, check shipped bullets for invented skill/metric, dropped qualifier/number and unknown bulletIds by hand before sending.` }]
+      console.error('[FullResumeRewrite] bullet safety repair degraded:',
+        safetyErr?.message || safetyErr)
+    }
+    // Final shipped-text truth (28 Dec, Sanjana hold): the lanes
+    // above (strip/empty/keyword/metric-reconcile/markdown/hostile
+    // garble/alias sync/check-53) mutate bullets and summary AFTER
+    // the last deterministic-critic run — the hostile guard
+    // declared the unflagged "60" on exp_002_b03, yet the stale
+    // deterministic_invented_number still held resume/prep.
+    // Simple rule: code checks + deterministic critic are measured
+    // once more on the exact text that ships, before admin flags /
+    // triage / ship gate read them. The writer-echo verdict (a
+    // writer fact, not a shipped-text fact) is preserved.
+    {
+      const echoIssue = (finalDeterministicCritic.issues || [])
+        .find((i) => i.type === 'echo_rewrite')
+      checks = runChecks()
+      Object.assign(finalDeterministicCritic, runDeterministicResumeCritic({
+        bullets, summary: cleanRewrittenSummary,
+        originalSummary: origSummaryText,
+        categorizedSkills: normalizedCategorizedSkills,
+        claimedSkills: rawSkillsList || [],
+      }))
+      if (echoIssue && !finalDeterministicCritic.issues
+        .some((i) => i.type === 'echo_rewrite')) {
+        finalDeterministicCritic.issues.push(echoIssue)
+        finalDeterministicCritic.verdict = 'issues'
+      }
+      finalDeterministicCritic.writerEchoCount = writerEchoCount
+    }
     const adminFlags = buildAdminFlags(bullets, {
       missingSkills: effectiveMissing,
       existingSkills: rawSkillsList,
       skillsToProve: effectiveSkillsToProve,
     })
+    for (const f of metricReconcileFlags) {
+      if (!adminFlags.some((x) => x.kind === f.kind
+        && x.bulletId === f.bulletId && x.action === f.action))
+        adminFlags.push(f)
+    }
+    for (const f of bulletSafetyFlags) {
+      if (!adminFlags.some((x) => x.kind === f.kind
+        && x.bulletId === f.bulletId && x.action === f.action))
+        adminFlags.push(f)
+    }
+    if (finalEmptyGuard.flag) adminFlags.push(finalEmptyGuard.flag)
+    for (const r of keywordOwnershipRepairs) {
+      adminFlags.push({ bulletId: r.bulletId, kind: r.kind, action: r.action })
+    }
+    // Lane B: summary ship-gate flags (e.g. original summary shipped
+    // because rebuild was impossible) reach admin, deduped.
+    for (const f of shipGateRepair.summaryAdminFlags || []) {
+      if (!adminFlags.some((x) => x.kind === f.kind && x.action === f.action)) {
+        adminFlags.push(f)
+      }
+    }
+    // Completeness guard flags (truncated/incomplete rollback or
+    // unresolved) reach admin deduped, even when rollback repaired
+    // the shipped text clean.
+    for (const f of shipGateRepair.grammarAdminFlags || []) {
+      // Verify9 Lane A: a baseline-cap flag raised during ship-gate
+      // repair is stale when metric reconciliation later inserted
+      // that bullet's baseline (exp_001_b08/exp_002_b04 shipped with
+      // baselines beside "no baseline was added" flags). Judge the
+      // final shipped bullet, not the mid-lane state.
+      if (f.kind === 'vague_percent_baseline_cap') {
+        const fb = bullets.find((b) => b.bulletId === f.bulletId)
+        if (fb?.suggestedBaseline
+            && String(fb.rewritten || '').toLowerCase()
+              .includes(String(fb.suggestedBaseline).toLowerCase())) continue
+      }
+      if (!adminFlags.some((x) => x.kind === f.kind
+        && x.bulletId === f.bulletId && x.action === f.action)) {
+        adminFlags.push(f)
+      }
+    }
     if (qualityLanes?.degraded) adminFlags.push({ bulletId: null,
       kind: 'quality_lanes_degraded',
       action: `Quality lanes (gate/summary/reader) failed: ${qualityLanes.error}. The resume is going without that check; admin, please check by hand.` })
-    if (qualityLanes && qualityLanes.gatePass === false) adminFlags.push({
+    // Only what remains AFTER ship-gate repair is flagged: repaired
+    // tense/summary faults do not raise quality_gate_blocked.
+    if ((qualityLanes && qualityLanes.gatePass === false
+        && (checks.errors.length > 0 || (qualityLanes.blockReasons || []).length > 0))
+      || checks.errors.length > 0) adminFlags.push({
       bulletId: null, kind: 'quality_gate_blocked',
-      action: `Final gate fail: ${(qualityLanes.blockReasons || []).join('; ') || 'checklist fail'}. Fix it before sending; do not pass it by cutting the USP (wall/metrics/JD coverage).` })
+      action: `Final gate remainder after deterministic repair (${shipGateRepair.actions.length} repair action(s) applied): remaining code errors [${checks.errors.map((e) => e.type).join(', ') || 'none'}]${qualityLanes?.gatePass === false ? `; checklist: ${(qualityLanes.blockReasons || []).join('; ') || 'checklist fail'}` : ''}. Small faults ship flagged (report/resume/prep, admin flag only); only a safety remainder holds resume/prep while the report ships. Do not pass it by cutting the USP (wall/metrics/JD coverage).` })
     if (qualityLanes?.rollback?.rollbackAll) adminFlags.push({
       bulletId: null, kind: 'quality_lanes_rolled_back',
       action: `Quality looked like it was falling from the quality lane (${qualityLanes.rollback.reason}); rolled back to the old state; admin, please check.` })
@@ -2242,13 +3757,77 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         action: `Reader critic score ${qualityLanes.reader.score}/10 (${qualityLanes.reader.flag}). This is a flag, not a block — admin, read it and send.` })
     if (codeFixRollback?.rolledBack) adminFlags.push({ bulletId: null,
       kind: 'code_fix_rolled_back',
-      action: `Quality looked like it was falling from the code-checks fix (${codeFixRollback.worsened.join('; ')}); rolled back to the old good state. Check the gate error by hand; do not fix it by cutting the USP.` })
+      action: `Quality looked like it was falling from the code-checks fix (${codeFixRollback.worsened.join('; ')}); partial rollback only — kept bullets [${(codeFixRollback.kept || []).join(', ')}], reverted [${(codeFixRollback.reverted || []).map((r) => `${r.bulletId} (${r.reasons.join('+')})`).join(', ')}]. Check the gate error by hand; do not fix it by cutting the USP.` })
     if (criticFixRollback?.rolledBack) adminFlags.push({ bulletId: null,
       kind: 'critic_fix_rolled_back',
-      action: `Quality looked like it was falling from the critic fix (${criticFixRollback.worsened.join('; ')}); rolled back to the old good state. Check the critic's ${criticFixRollback.criticIssues} issues by hand; do not fix them by cutting the USP.` })
+      action: `Quality looked like it was falling from the critic fix (${criticFixRollback.worsened.join('; ')}); partial rollback only — kept bullets [${(criticFixRollback.kept || []).join(', ')}], reverted [${(criticFixRollback.reverted || []).map((r) => `${r.bulletId} (${r.reasons.join('+')})`).join(', ')}]. Check the critic's ${criticFixRollback.criticIssues} issues by hand; do not fix them by cutting the USP.` })
+    // Verify9 Lane A honest flag: junk/truncated-tail/baseline-fragment
+    // declarations dropped by a fix round are not restored by rollback
+    // (restoring them shipped garble), but the drop is never silent.
+    for (const d of [...(criticFixRollback?.droppedExemptMetrics || []),
+      ...(codeFixRollback?.droppedExemptMetrics || [])]) {
+      adminFlags.push({ bulletId: d.bulletId,
+        kind: 'exempt_metric_declaration_dropped',
+        action: `Declared metric "${d.metric}" was dropped by a fix round and not restored by rollback (${d.reason.replace(/_/g, ' ')}): it was not a defensible suggested metric in the shipped text. Admin: if the size is real, weave it into the bullet properly with a unit/noun and re-declare it.` })
+    }
     for (const w of jdWeaveFallback.woven) {
       adminFlags.push({ bulletId: w.bulletId, kind: 'jd_weave_code_fallback',
         action: w.disclosure })
+    }
+    for (const s of [...(jdWeaveFallback.stripped || []),
+      ...finalStrippedNoSense, ...finalStrippedHijack]) {
+      const kind = s.kind || 'skill_no_sense_stripped'
+      if (adminFlags.some((f) => f.kind === kind &&
+          f.bulletId === s.bulletId && f.action.includes(`"${s.skill}"`))) continue
+      adminFlags.push({ bulletId: s.bulletId, kind,
+        action: s.disclosure })
+    }
+    // Wall guarantee for domain-hijack strips (28 Dec): the stripped
+    // secondary-domain skill stays/enters the skills wall for
+    // ATS/recruiter search; proof is a prep-verify entry below.
+    // Runs after the summary/check-53 lane so wall growth cannot
+    // disturb the shipped summary verdict.
+    const hijackStrippedSkills = [...new Map(
+      [...(jdWeaveFallback.stripped || []), ...finalStrippedHijack]
+        .filter((s) => s.kind === 'domain_hijack_weave_stripped')
+        .map((s) => [String(s.skill).toLowerCase(), s])).values()]
+    if (hijackStrippedSkills.length > 0) {
+      if (!normalizedCategorizedSkills || typeof normalizedCategorizedSkills !== 'object') {
+        normalizedCategorizedSkills = {}
+      }
+      const wallKeys = new Set(Object.values(normalizedCategorizedSkills).flat()
+        .map((x) => String(x).toLowerCase().trim()))
+      for (const s of hijackStrippedSkills) {
+        if (wallKeys.has(String(s.skill).toLowerCase().trim())) continue
+        const cat = Object.keys(normalizedCategorizedSkills)
+          .find((c) => /core|skill/i.test(c)) ||
+          Object.keys(normalizedCategorizedSkills)[0] || 'Core Skills'
+        normalizedCategorizedSkills[cat] = [...(normalizedCategorizedSkills[cat] || []), s.skill]
+        wallKeys.add(String(s.skill).toLowerCase().trim())
+      }
+      if (outputSections) outputSections.categorizedSkills = normalizedCategorizedSkills
+    }
+    for (const md of finalMarkdownStripped) {
+      adminFlags.push({ bulletId: md.bulletId,
+        kind: 'markdown_leak_stripped',
+        action: `Writer markdown was stripped from this bullet before shipping ("${md.before.slice(0, 80)}" -> "${md.after.slice(0, 80)}"); no wording was changed beyond removing the markdown markers.` })
+    }
+    for (const f of hostileGarbleFlags) {
+      if (!adminFlags.some((x) => x.kind === f.kind
+        && x.bulletId === f.bulletId && x.action === f.action)) {
+        adminFlags.push(f)
+      }
+    }
+    for (const s of jdWeaveFallback.skipped || []) {
+      if (!s.disclosure) continue
+      adminFlags.push({ bulletId: s.bulletId || null,
+        kind: 'jd_weave_append_skipped_length', action: s.disclosure })
+    }
+    // Lane C: final woven shortfall is an honest admin-visible fact,
+    // especially when a final-pass strip dropped the floor 6 -> 5.
+    if (jdWeaveFallback.weaveGate?.shortfall > 0) {
+      adminFlags.push({ bulletId: null, kind: 'weave_shortfall_final',
+        action: jdWeaveFallback.weaveGate.note })
     }
     for (const v of claimCalibration.prepVerifySkills) {
       adminFlags.push({ bulletId: v.bulletId, kind: 'undeclared_skill_wall_only',
@@ -2313,18 +3892,36 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     // verdict must never surface as critic status "passed" (was
     // 200/200 stand-in users). LLM lane status kept as llmStatus.
     const deterministicIssues = finalDeterministicCritic.issues || []
+    // Verify10 Lane C: critic issues were judged on pre-fix text.
+    // Revalidate against what ships — a summary_coverage claim
+    // about the old 107-word summary (shipped: 75 words, top
+    // skills covered) and declared suggested-metric complaints
+    // are resolved/false and must not count as unresolved.
+    const shippedCritic = revalidateCriticIssuesAgainstShipped(
+      critic.issues || [], {
+        bullets, summary: cleanRewrittenSummary,
+        originalSummary: origSummaryText, targetRole,
+        skills: rawSkillsList || [],
+        categorizedSkills: normalizedCategorizedSkills || null,
+      })
     const criticUnresolved =
-      (critic.status === 'issues_found' && (critic.issues || []).length > 0) ||
+      (critic.status === 'issues_found' && shippedCritic.kept.length > 0) ||
       deterministicIssues.length > 0
     const finalCriticStatus = criticUnresolved ? 'issues_found'
       : critic.degraded ? 'degraded' : 'passed'
     const mergedCriticIssues = [...new Map(
-      [...deterministicIssues, ...(critic.issues || [])]
+      [...deterministicIssues, ...shippedCritic.kept]
         .map((i) => [`${i.bulletId || ''}|${i.type}|${i.detail || ''}`, i])).values()]
+    // Every identity issue above was already resolved by repair
+    // (dropped invented/unknown/PII entry, prior text kept, wall
+    // rollback) — flag for admin, never a resume hold.
+    const resolvedIdentityIssues = identityIssues.map((i) =>
+      ({ ...i, resolved: true }))
     const adminTriage = computeAdminTriage({
       adminFlags, codeErrors: checks.errors, codeReviews: checks.reviews,
       criticStatus: finalCriticStatus, criticDegraded: Boolean(critic.degraded),
-      criticUnresolved, deterministicIssues, identityIssues,
+      criticUnresolved, deterministicIssues,
+      identityIssues: resolvedIdentityIssues,
       guardErrors: bulletEngine.guards.errors,
       guardReviews: bulletEngine.guards.reviews,
       degraded: false, // model fallback = non-routine admin flag (review)
@@ -2344,6 +3941,66 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       adminFlags.push({ bulletId: null, kind: 'model_fallback_used',
         action: `The primary model failed; fallback model ${modelFallback.actualModel} (${modelFallback.provider}) did the rewrite. Check the output in admin review.` })
     }
+    // Lane C prove-skill accounting on the FINAL bullets: every
+    // claimed-but-unproven skill is either woven (declared+present),
+    // already proven in an original bullet, or a prep-verify entry
+    // below — including the 16th and beyond (no slice, no silent drop).
+    const proveSkillAccounting = (() => {
+      const nameOf = (e) => (typeof e === 'string' ? e
+        : (e?.skill || e?.keyword || e?.name || '')).trim()
+      const wovenKeys = new Set(
+        (jdWeaveFallback.weaveGate?.anchoredWoven || [])
+          .map((w) => String(w.skill).toLowerCase()))
+      const declaredKeys = new Set(bullets.flatMap((b) => [
+        ...(Array.isArray(b.addedKeywords) ? b.addedKeywords : []),
+        ...(Array.isArray(b.wovenMissingSkills) ? b.wovenMissingSkills : []),
+      ]).map((k) => String(k).trim().toLowerCase()).filter(Boolean))
+      const provenKeys = new Set((bulletEnginePlan.weavePlan?.plans || [])
+        .filter((pl) => pl.lane === 'already_proven')
+        .map((pl) => String(pl.skill).toLowerCase()))
+      const planByKey = new Map((bulletEnginePlan.weavePlan?.plans || [])
+        .map((pl) => [String(pl.skill).toLowerCase(), pl]))
+      const seen = new Set()
+      const entries = []
+      for (const raw of effectiveSkillsToProve) {
+        const skill = nameOf(raw)
+        const key = skill.toLowerCase()
+        if (!skill || seen.has(key)) continue
+        seen.add(key)
+        const disposition = wovenKeys.has(key) || declaredKeys.has(key)
+          ? 'woven'
+          : provenKeys.has(key) ? 'already_proven' : 'wall_only_prep_verify'
+        entries.push({ skill, disposition,
+          lane: planByKey.get(key)?.lane || null })
+      }
+      return {
+        total: entries.length,
+        processed: entries.length,
+        overflowCount: brief.proveSkills?.overflowCount || 0,
+        overflow: brief.proveSkills?.overflow || [],
+        woven: entries.filter((e) => e.disposition === 'woven').map((e) => e.skill),
+        alreadyProven: entries.filter((e) => e.disposition === 'already_proven').map((e) => e.skill),
+        prepVerify: entries.filter((e) => e.disposition === 'wall_only_prep_verify').map((e) => e.skill),
+        entries,
+      }
+    })()
+    // Ship gate sees every lane (verify7 audit) over POST-repair
+    // remainders: repair loop + ship-gate repair ran first,
+    // original/code-summary/rollback fallbacks second. Small
+    // remainder ships flagged; safety remainder holds resume/prep
+    // only; report always ships.
+    const shipGate = computeShipGate({
+      codeErrors: checks.errors, criticUnresolved,
+      deterministicIssues,
+      guardErrors: bulletEngine.guards.errors,
+      qualityLanes,
+      identityIssues: resolvedIdentityIssues,
+      repairAttempted: Boolean(shipGateRepair.attempted),
+      fallbackAttempted: Boolean(qualityLanes?.rollback?.rollbackAll
+        || qualityLanes?.summary?.gateFallback
+        || qualityLanes?.summary?.chosen === 'code-summary'
+        || shipGateRepair.summarySource === 'deterministic_rebuild'),
+    })
     const qualityGate = {
       codeChecks: { passed: checks.passed, errors: checks.errors, reviews: checks.reviews },
       critic: {
@@ -2353,6 +4010,8 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         reason: critic.reason || null,
         issues: mergedCriticIssues,
         llmIssues: critic.issues || [],
+        vetoedStaleIssues: shippedCritic.vetoed,
+        vetoedCriticIssues: critic.vetoedCriticIssues || [],
         model: critic.model || model,
         // After a critic fix round the critic is not re-run (bounded calls);
         // remaining code-check errors below are the post-fix truth.
@@ -2371,7 +4030,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       // routine; routine USP verification alone is not a review alarm.
       criticUnresolved,
       adminTriage,
-      adminSendChecklistRequired: adminTriage.adminSendChecklistRequired,
+      adminSendChecklistRequired: adminTriage.adminSendChecklistRequired || shipGate.flagged,
       bulletEngine: {
         guards: {
           passed: bulletEngine.guards.passed,
@@ -2380,7 +4039,10 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         },
         proofReport: bulletEngine.proofReport,
         criticFixRollback,
-        jdWeaveFallback: { woven: jdWeaveFallback.woven, skipped: jdWeaveFallback.skipped },
+        jdWeaveFallback: { woven: jdWeaveFallback.woven, skipped: jdWeaveFallback.skipped,
+          weaveGate: jdWeaveFallback.weaveGate || null,
+          rolledBack: jdWeaveFallback.rolledBack || [] },
+        proveSkills: proveSkillAccounting,
         claimCalibration: { changes: claimCalibration.changes,
           wallOnlySkills: claimCalibration.wallOnlySkills,
           prepVerifySkills: claimCalibration.prepVerifySkills,
@@ -2390,16 +4052,19 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         docxGate: bulletEngine.docxGate,
       },
       presentationGuards,
+      shipGateRepair,
       qualityLanes,
       guardHardening,
       refinementGuards,
-      shipGate: computeShipGate({
-        codeErrors: checks.errors, criticUnresolved,
-        deterministicIssues,
-      }),
+      shipGate,
       modelFallback,
       degraded: modelFallback.fallbackTriggered,
-      needsAdminReview: adminTriage.needsAdminReview || checks.errors.length > 0
+      // Mirror the ship gate: flagged => admin review, always
+      // (flag only; small faults hold nothing). A flagged gate
+      // beside needsAdminReview=false hid from the queue filter.
+      needsAdminReview: adminTriage.needsAdminReview || shipGate.flagged
+        || checks.errors.length > 0
+        || bulletEngine.guards.errors.length > 0
         || criticUnresolved || qualityLanes?.degraded
         || qualityLanes?.gatePass === false
         || (qualityLanes?.reader?.flag && qualityLanes.reader.flag !== 'none'),
@@ -2422,7 +4087,16 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     // Round50: headline object String() se [object Object] final headline.
     const rawHeadline50 = [canonicalResume?.headline, canonicalResume?.candidate?.headline]
       .find((v) => typeof v === 'string' && v.trim()) || ''
-    const finalHeadline = ensureOpenToWorkHeadline(rawHeadline50.trim() || builtHeadline)
+    // Lane B (28 Dec): canonical headline shipped uncriticised whenever
+    // present — generic/weak/wall-only-unproven copy beat the proven
+    // built headline. Repair lanes already ran; this is the
+    // deterministic tier: keep canonical only when it is specific
+    // (target role or a bullet-proven tool) with no wall-only claimed
+    // skill and no weak/generic opener, else the proven built headline.
+    const finalHeadline = ensureOpenToWorkHeadline(chooseFinalResumeHeadline({
+      canonicalHeadline: rawHeadline50, builtHeadline, targetRole,
+      provenTools, claimedSkills: rawSkillsList || [],
+    }))
 
 
     return {
@@ -2435,6 +4109,11 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       tokens: res?.tokens || null,
       usage: res?.usage || res?.tokens || null,
       rewrittenSummary: cleanRewrittenSummary,
+      shippedSummary: cleanRewrittenSummary,
+      shippedSummarySource: shippedSummarySourceOf(
+        shipGateRepair.summarySource || 'rewrite', cleanRewrittenSummary, origSummaryText),
+      summarySource: shipGateRepair.summarySource || 'rewrite',
+      summaryAdminFlags: shipGateRepair.summaryAdminFlags || [],
       inferredSpecialization,
       industryVertical,
       secondarySpecializations,
@@ -2448,6 +4127,8 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       languages: Array.isArray(canonicalResume?.languages) ? canonicalResume.languages : [],
       links: Array.isArray(canonicalResume?.links) ? canonicalResume.links : [],
       bullets,
+      emptyRewritesFilled: finalEmptyGuard.filledCount,
+      emptyRewritesRemoved: finalEmptyGuard.removedCount,
       skillsWriterAudit,
       skillManifest: { count: skillManifest.count, checksum: skillManifest.checksum, aliases: skillManifest.aliases },
       metricPlanner: { added: metricPlannerResult.added, prepVerify: metricPlannerResult.prepVerify, preservedResultPercentCount: metricPlannerResult.preservedResultPercentCount, resultPercentCap: metricPlannerResult.resultPercentCap },
@@ -2462,7 +4143,23 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         ...bullets.map((b) => buildBaselinePrepEntry({ bulletId: b.bulletId, originalBullet: b.original, rewrittenBullet: b.rewritten, baseline: b.suggestedBaseline, basis: b.baselineBasis })).filter(Boolean),
         ...bullets.flatMap((b) => (b.suggestedFindings || []).map((f) => ({ bulletId: b.bulletId, kind: 'suggested_finding', status: 'default_allowed_disclosed', metric: f.finding, finding: f.finding, metrics: [], metricBasis: f.metricBasis || '', basisMissing: !String(f.metricBasis || '').trim(), metricVerify: f.metricVerify || '', metricInterviewQuestion: f.metricInterviewQuestion || '', metricDefend: f.metricDefend || '', question: f.metricVerify || '' }))),
         ...redistributedMetrics.map((o) => ({ bulletId: o.fromBulletId, kind: 'suggested_metric_redistributed_scope_slot', status: 'default_allowed_disclosed', metric: o.metric, metrics: [o.metric], metricBasis: o.metricBasis || '', basisMissing: !String(o.metricBasis || '').trim(), metricVerify: o.metricVerify || '', metricInterviewQuestion: o.metricInterviewQuestion || '', metricDefend: o.metricDefend || '', question: o.metricVerify || '' })),
-        ...claimCalibration.prepVerifySkills.map((v) => ({ bulletId: v.bulletId, kind: 'skill_verify_wall_only', status: 'wall_only_prep_verify', skill: v.skill, metric: null, metrics: [], metricBasis: `"${v.skill}" was claimed without bullet proof; it was removed from the bullet and is in ${v.lane === 'invented_prep_verify_only' ? 'prep verify' : 'skills wall (wall-only) + prep verify'}.`, metricVerify: `Verify "${v.skill}": where did the candidate actually use this skill? It comes back into a bullet with proof only if one dated work example is found.`, metricInterviewQuestion: `Where did you use ${v.skill}, and what did you build or change with it?`, metricDefend: `Name the role/project, the task and the result for ${v.skill}; if there is no real example, keep it wall-only or drop the claim.`, question: `Please confirm: where was "${v.skill}" actually used?` }))],
+        ...claimCalibration.prepVerifySkills.map((v) => ({ bulletId: v.bulletId, kind: 'skill_verify_wall_only', status: 'wall_only_prep_verify', skill: v.skill, metric: null, metrics: [], metricBasis: `"${v.skill}" was claimed without bullet proof; it was removed from the bullet and is in ${v.lane === 'invented_prep_verify_only' ? 'prep verify' : 'skills wall (wall-only) + prep verify'}.`, metricVerify: `Verify "${v.skill}": where did the candidate actually use this skill? It comes back into a bullet with proof only if one dated work example is found.`, metricInterviewQuestion: `Where did you use ${v.skill}, and what did you build or change with it?`, metricDefend: `Name the role/project, the task and the result for ${v.skill}; if there is no real example, keep it wall-only or drop the claim.`, question: `Please confirm: where was "${v.skill}" actually used?` })),
+        // Lane C: every prove skill not woven/proven in the final
+        // bullets gets a prep-verify entry (16th+ included), deduped
+        // against claim-calibration entries above.
+        ...proveSkillAccounting.prepVerify
+          .filter((skill) => !claimCalibration.prepVerifySkills
+            .some((v) => String(v.skill).toLowerCase() === skill.toLowerCase()))
+          .map((skill) => ({ bulletId: null, kind: 'skill_verify_wall_only', status: 'wall_only_prep_verify', skill, metric: null, metrics: [], metricBasis: `"${skill}" is claimed in the skills section but no shipped bullet proves it; it stays in the skills wall (wall-only) + prep verify.`, metricVerify: `Verify "${skill}": where did the candidate actually use this skill? It comes back into a bullet with proof only if one dated work example is found.`, metricInterviewQuestion: `Where did you use ${skill}, and what did you build or change with it?`, metricDefend: `Name the role/project, the task and the result for ${skill}; if there is no real example, keep it wall-only or drop the claim.`, question: `Please confirm: where was "${skill}" actually used?` })),
+        // Domain-hijack strips (28 Dec): prep-verify entry for every
+        // secondary-domain skill stripped from a bullet, deduped
+        // against claim-calibration / prove-skill entries above.
+        ...hijackStrippedSkills
+          .filter((s) => !claimCalibration.prepVerifySkills
+            .some((v) => String(v.skill).toLowerCase() === String(s.skill).toLowerCase())
+            && !proveSkillAccounting.prepVerify
+              .some((skill) => skill.toLowerCase() === String(s.skill).toLowerCase()))
+          .map((s) => ({ bulletId: s.bulletId || null, kind: 'skill_verify_wall_only', status: 'wall_only_prep_verify', skill: s.skill, metric: null, metrics: [], metricBasis: `"${s.skill}" is a secondary-domain skill (${s.skillDomain || 'secondary'} vs primary ${s.primaryDomain || 'main role'}); it was stripped from the bullet and stays in the skills wall (wall-only) + prep verify.`, metricVerify: `Verify "${s.skill}": where did the candidate actually use this skill? It comes back into a bullet with proof only if one dated work example in that domain is found.`, metricInterviewQuestion: `Where did you use ${s.skill}, and what did you build or change with it?`, metricDefend: `Name the role/project, the task and the result for ${s.skill}; if there is no real example, keep it wall-only or drop the claim.`, question: `Please confirm: where was "${s.skill}" actually used?` }))],
       qualityGate,
       adminFlags,
     }
@@ -2546,6 +4243,44 @@ export function buildDynamicHeadlineBridge(targetRole = '', primaryTitle = '', t
   const comps = Array.isArray(topCompetencies) ? topCompetencies.filter((x) => typeof x === 'string' && x.trim()).slice(0, 3).join(' / ') : ''
   if (titlePart && comps) return `${titlePart} — ${comps}`
   return titlePart || comps || ''
+}
+
+
+/**
+ * Deterministic resume-headline selection (Lane B, 28 Dec 2026).
+ * Canonical headline wins only when specific and honest: names the
+ * target role or a bullet-proven tool, carries no claimed-but-
+ * unproven (wall-only) skill, and does not open weak/generic.
+ * Otherwise the proven built headline (target title + bullet-proven
+ * tools) ships. Pure + exported for stub verification.
+ */
+export function chooseFinalResumeHeadline({
+  canonicalHeadline = '', builtHeadline = '', targetRole = '',
+  provenTools = [], claimedSkills = [],
+} = {}) {
+  const canonical = typeof canonicalHeadline === 'string' ? canonicalHeadline.trim() : ''
+  const built = typeof builtHeadline === 'string' ? builtHeadline.trim() : ''
+  if (!canonical) return built
+  if (!built) return canonical
+  const contains = (text, term) => {
+    const t = String(term || '').trim()
+    if (t.length < 2) return false
+    const esc = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return new RegExp(`(?<![A-Za-z0-9+#])${esc}(?![A-Za-z0-9+#])`, 'i').test(text)
+  }
+  const proven = (provenTools || []).filter((t) => typeof t === 'string' && t.trim())
+  const normSkill = (t) => String(t).toLowerCase().replace(/[^a-z0-9+#]/g, '')
+  const wallOnly = (claimedSkills || [])
+    .filter((sk) => typeof sk === 'string' && sk.trim()
+      && !proven.some((t) => normSkill(t) === normSkill(sk)
+        || normSkill(t).includes(normSkill(sk)) || normSkill(sk).includes(normSkill(t))))
+    .filter((sk) => contains(canonical, sk))
+  const weakOrGeneric = /^\s*(aspiring|seeking|looking for|fresher|student|entry[-\s]level|results-driven|dynamic|passionate|detail-oriented|team player|hardworking|seasoned|experienced professional|skilled professional)\b/i
+    .test(canonical)
+  const specific = contains(canonical, targetRole)
+    || proven.some((t) => contains(canonical, t))
+  if (weakOrGeneric || wallOnly.length || !specific) return built
+  return canonical
 }
 
 function buildDynamicWhatToTrim(canonicalResume = {}, bullets = []) {
@@ -2633,11 +4368,28 @@ export default {
 // loop's maxWriterCalls; cost estimated before the call in
 // writerRetry.js. Live use needs Aditya's cap approval.
 export function buildWriterRetryPrompt({ resume, instructions }) {
-  const bullets = (resume.roles || []).flatMap((role, ri) =>
-    (role.bullets || []).map((b, bi) => `[${ri}_${bi}] (${role.company}, ${role.dates}) ${b}`))
+  // Lane D precise brief: send ONLY the bullets the instructions name
+  // by exact [role_bullet] / [p<proj>_bullet] key (project bullets
+  // were never sent/applied before), and the summary only when a
+  // summary fix is listed. Sending every bullet invited generic
+  // rewrites of bullets with no fault.
+  const namedKeys = new Set([...String(instructions || '')
+    .matchAll(/\[(p?\d+_\d+)\]/g)].map((m) => m[1]))
+  const all = [
+    ...(resume.roles || []).flatMap((role, ri) =>
+      (role.bullets || []).map((b, bi) => ({ key: `${ri}_${bi}`,
+        line: `[${ri}_${bi}] (${role.company}, ${role.dates}) ${b}` }))),
+    ...(resume.projects || []).flatMap((proj, pi) =>
+      (proj.bullets || []).map((b, bi) => ({ key: `p${pi}_${bi}`,
+        line: `[p${pi}_${bi}] (project: ${proj.title || ''}) ${b}` }))),
+  ]
+  const bullets = (namedKeys.size
+    ? all.filter((b) => namedKeys.has(b.key)) : all).map((b) => b.line)
+  const summaryListed = /\[summary\]|summary fix|FIX EXACTLY:[^\n]*summary/i
+    .test(String(instructions || ''))
   return [
-    { role: 'system', content: 'You fix only the listed resume defects. Return ONLY JSON: {"summary": "...", "bullets": {"0_1": "new bullet text"}}. Include summary only if a summary fix is listed; include only bullets you changed. If a density top-up list gives exact [role_bullet] keys, return EVERY listed bullet with exactly one size metric added. No markdown. Suggested metrics give size to work already claimed, never a new event/outcome. Skills wall is never trimmed.' },
-    { role: 'user', content: `${instructions}\n\nCURRENT SUMMARY:\n${resume.summary || ''}\n\nBULLETS:\n${bullets.join('\n')}` },
+    { role: 'system', content: 'You fix only the listed resume defects, each at its exact [role_bullet] key with its exact span/rule/expected fix. Return ONLY JSON: {"summary": "...", "headline": "...", "bullets": {"0_1": "new bullet text", "p0_1": "new project bullet text"}}. Include summary ONLY if a [summary] fix is listed; headline ONLY if a [headline] fix is listed; include only bullets named in the instructions. CRITIC TENSE items are the one exception: return that key as {"word": "<exact word>", "replacement": "<one word>"} (or notVerb/unsure as instructed), never a rewritten bullet — code applies the one word. If a density top-up list gives exact [role_bullet] keys, return EVERY listed bullet with exactly one size metric added. BLOCK/ADMIN items: return nothing for them. No markdown. Suggested metrics give size to work already claimed, never a new event/outcome. Skills wall is never trimmed.' },
+    { role: 'user', content: `${instructions}${summaryListed ? `\n\nCURRENT SUMMARY:\n${resume.summary || ''}` : ''}\n\nFLAGGED BULLETS ONLY:\n${bullets.join('\n')}` },
   ]
 }
 
@@ -2655,13 +4407,30 @@ export async function runWriterRetryPass({ resume, instructions, llmGenerate = n
   const next = JSON.parse(JSON.stringify(resume))
   if (typeof parsed.summary === 'string' && parsed.summary.trim())
     next.summary = parsed.summary.trim()
-  for (const [key, val] of Object.entries(parsed.bullets || {})) {
-    const m = key.match(/^(\d+)_(\d+)$/)
-    if (m && typeof val === 'string' && next.roles?.[+m[1]]?.bullets?.[+m[2]] !== undefined) {
-      const ri = +m[1]; const bi = +m[2]
-      const before = next.roles[ri].bullets[bi]
+  if (typeof parsed.headline === 'string' && parsed.headline.trim())
+    next.headline = parsed.headline.trim()
+  for (const [key, rawVal] of Object.entries(parsed.bullets || {})) {
+    const m = key.match(/^(p)?(\d+)_(\d+)$/)
+    const list = m ? (m[1] ? next.projects?.[+m[2]]?.bullets
+      : next.roles?.[+m[2]]?.bullets) : null
+    const bi = m ? +m[3] : -1
+    if (!list || list[bi] === undefined) continue
+    // Critic-tense exact-word answer: code applies the one word.
+    let val = rawVal
+    if (val && typeof val === 'object' && typeof val.word === 'string'
+        && typeof val.replacement === 'string'
+        && /^[A-Za-z][A-Za-z'-]*$/.test(val.replacement.trim())) {
+      const wordRe = new RegExp(`\\b${val.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`)
+      if (!wordRe.test(list[bi])) continue
+      val = list[bi].replace(wordRe, /^[A-Z]/.test(val.word)
+        ? val.replacement.trim().charAt(0).toUpperCase() + val.replacement.trim().slice(1)
+        : val.replacement.trim())
+    }
+    if (typeof val === 'string' && val.trim()) {
+      const ri = m[1] ? -1 : +m[2]
+      const before = list[bi]
       const after = val.trim()
-      next.roles[ri].bullets[bi] = after
+      list[bi] = after
       // Register newly added metrics (density top-up) in meta+prep,
       // else cap/traceability counts miss them entirely.
       const nums = (x) => new Set((String(x).match(/\$?[\d][\d,.]*\s*(?:%|\+|[KMB]\b)?/g) || [])
@@ -2669,7 +4438,7 @@ export async function runWriterRetryPass({ resume, instructions, llmGenerate = n
       const beforeNums = nums(before)
       const newNums = [...nums(after)].filter((n) => !beforeNums.has(n))
       next.addedMetricMeta = next.addedMetricMeta || []
-      if (newNums.length && !next.addedMetricMeta.some((x) =>
+      if (ri >= 0 && newNums.length && !next.addedMetricMeta.some((x) =>
           x.roleIndex === ri && x.bulletIndex === bi)) {
         const metric = newNums.join(' ')
         next.addedMetricMeta.push({ roleIndex: ri, bulletIndex: bi, metric, original: before })

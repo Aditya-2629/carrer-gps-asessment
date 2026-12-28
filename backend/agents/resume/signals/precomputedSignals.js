@@ -12,6 +12,7 @@
 
 import {
   QUANTIFIER_PATTERNS,
+  stripVersionNumbersForQuantifier,
   OUTCOME_VERBS_REGEX,
   CONTACT_PATTERNS,
   QUALITATIVE_OUTCOME_REGEX,
@@ -21,6 +22,7 @@ import {
   COMMON_PRESENT_VERBS,
   getVerbStem,
 } from './patterns.js'
+import { hasMetricNumber } from '../bulletEngine/metricNumber.js'
 const s67=(v)=>typeof v==='string'?v:'' // Round67: array/object garbage asal text nahi
 
 
@@ -104,18 +106,20 @@ export function computeBulletSignals(bulletId, text = '', skillDictionary = [], 
   const cleanText = s67(text).trim()
   const wordCount = cleanText ? cleanText.split(/\s+/).filter(Boolean).length : 0
 
-  // 1. Quantifiers
+  // 1. Quantifiers (version/year numbers stripped first — Lane B)
+  const quantifierText = stripVersionNumbersForQuantifier(cleanText)
   const quantifierMatches = []
   for (const pattern of QUANTIFIER_PATTERNS) {
     // Clone regex with sticky/global index reset
     const regex = new RegExp(pattern.source, pattern.flags)
     let match
-    while ((match = regex.exec(cleanText)) !== null) {
+    while ((match = regex.exec(quantifierText)) !== null) {
       quantifierMatches.push(match[0].trim())
     }
   }
   const uniqueQuantifierMatches = Array.from(new Set(quantifierMatches))
-  const hasQuantifier = uniqueQuantifierMatches.length > 0
+  // Verify11: one density predicate (patterns stay as match detail).
+  const hasQuantifier = hasMetricNumber(cleanText)
 
   // 2. Technology Mentions from Declared Skills Dictionary
   const technologyMentions = []
@@ -241,12 +245,17 @@ export function computeContactMergeSignal(summaryText = '') {
 export function computeQuantificationRollup(bulletSignals = []) {
   const totalBullets = bulletSignals.length
   const quantifiedBullets = bulletSignals.filter((b) => b.hasQuantifier).length
-  const density = totalBullets > 0 ? Number((quantifiedBullets / totalBullets).toFixed(2)) : 0.0
+  const density = totalBullets > 0 ? Number((quantifiedBullets / totalBullets).toFixed(3)) : 0.0
 
   return {
     totalBullets,
     quantifiedBullets,
+    unquantifiedBullets: totalBullets - quantifiedBullets,
+    quantifiedPct: totalBullets ? Math.round((100 * quantifiedBullets) / totalBullets) : null,
     density,
+    // Signals run on the original resume; shipped density is
+    // canonicalNumbers (restamped at assembly/read).
+    source: 'original_bullets_pre_rewrite',
   }
 }
 
@@ -612,6 +621,8 @@ export function computeWritingQualityAudit(resumeInput, bulletSignalsList = []) 
 
   for (const [buzzword, plainReplacement] of Object.entries(AI_BUZZWORD_REPLACEMENTS)) {
     const escaped = escapeRegex(buzzword)
+    // \b kept deliberately: AI_BUZZWORD_REPLACEMENTS keys are fixed [a-z-]
+    // words starting/ending in a letter; \b is the exact boundary wanted.
     const regex = new RegExp(`\\b${escaped}\\b`, 'gi')
 
     for (const text of allTexts) {
@@ -801,7 +812,7 @@ export function computeStarMethodAudit(bullets = []) {
     const hasAction = Boolean(firstWord) && !hasWeakOpener && !isGerund
 
     // Result (R): measurable metric/number OR clear outcome phrase
-    const hasMetric = QUANTIFIER_PATTERNS.some((pattern) => new RegExp(pattern.source, pattern.flags).test(clean))
+    const hasMetric = QUANTIFIER_PATTERNS.some((pattern) => new RegExp(pattern.source, pattern.flags).test(stripVersionNumbersForQuantifier(clean)))
     const hasOutcomePhrase = STAR_OUTCOME_PHRASE_REGEX.test(clean) || QUALITATIVE_OUTCOME_REGEX.test(clean)
     const hasResult = hasMetric || hasOutcomePhrase
 

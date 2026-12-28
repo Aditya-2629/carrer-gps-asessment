@@ -27,7 +27,14 @@ export const CONTACT_HEADER_FONT = Object.freeze({
   separator: '  |  ',
 })
 
-const clean = (v) => (typeof v === 'string' ? v.trim() : (typeof v === 'number' && Number.isFinite(v) ? String(v) : '')) // Round66: array location/phone/email/link asal contact fake nahi, link invent nahi
+const cleanRaw = (v) => (typeof v === 'string' ? v.trim() : (typeof v === 'number' && Number.isFinite(v) ? String(v) : '')) // Round66: array location/phone/email/link asal contact fake nahi, link invent nahi
+// Round81: placeholders (N/A, null, TBD...) are missing items, never
+// header text; unsafe schemes (javascript:/data:) are never links.
+const clean = (v) => {
+  const t = cleanRaw(v)
+  return /^(n\/?a|null|none|tbd|not provided|not available|-+)$/i.test(t) ? '' : t
+}
+const isUnsafeLink = (v) => /^(javascript|vbscript|data|file|blob):/i.test(clean(v).replace(/[\u0000-\u0020]/g, ''))
 const isGenericLink = (v) => {
   const s = clean(v).toLowerCase()
   return !s
@@ -49,17 +56,18 @@ export function buildContactHeaderItems(fields = {}) {
   push('location', clean(fields.location))
   push('phone', clean(fields.phone))
   const email = clean(fields.email)
-  push('email', email, email ? `mailto:${email}` : null)
-  if (!isGenericLink(fields.linkedin)) {
+  // Only a real address renders (and mailto-links); "N/A"/garbage skipped.
+  if (/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) push('email', email, `mailto:${email}`)
+  if (!isGenericLink(fields.linkedin) && !isUnsafeLink(fields.linkedin)) {
     push('linkedin', visibleUrl(fields.linkedin), hrefOf(fields.linkedin))
   }
   // Only the actual URL will display (Claude 27 Dec: the header had only
   // the word "GitHub", not the URL) — label only when the header
   // does not fit in one line even at the font floor (the shrink below).
-  if (!isGenericLink(fields.github)) {
+  if (!isGenericLink(fields.github) && !isUnsafeLink(fields.github)) {
     push('github', visibleUrl(fields.github), hrefOf(fields.github))
   }
-  if (!isGenericLink(fields.portfolio)) {
+  if (!isGenericLink(fields.portfolio) && !isUnsafeLink(fields.portfolio)) {
     push('portfolio', visibleUrl(fields.portfolio), hrefOf(fields.portfolio))
   }
   // If it does not fit in one line even at the font floor (7pt), shorten the long display label
@@ -134,6 +142,10 @@ export function checkContactHeader(items = [], sourceFields = {}) {
         && !item.href) {
       issues.push({ type: 'contact_link_not_clickable', detail: item.kind,
         fix: `Keep ${item.kind} as a clickable hyperlink; the href must be built only from the URL the candidate gave.` })
+    }
+    if (item.href && isUnsafeLink(item.href)) {
+      issues.push({ type: 'contact_link_unsafe', detail: `${item.kind} href ${item.href}`,
+        fix: 'Remove the unsafe-scheme link from the header; only http(s)/mailto links render.' })
     }
     if (item.href && item.kind !== 'email') {
       const hrefKey = visibleUrl(item.href).toLowerCase()

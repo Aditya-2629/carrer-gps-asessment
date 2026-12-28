@@ -405,3 +405,52 @@ export function analyzeTimeline(canonicalResume, options = {}) {
 }
 
 export default analyzeTimeline
+
+/**
+ * Years source of truth (Lane C, 28 Dec 2026): role DATES first.
+ * A parser/questionnaire number (often current-role-only or a
+ * bucket pick, e.g. 3 shown against 6-8 years of role dates) is an
+ * estimate only when no role date parses. Before this, resumeAgent
+ * recomputed from dates only when the parser number was missing,
+ * so a wrong parser number shipped everywhere downstream
+ * (verifiedYoe, benchmark tier, report years).
+ */
+export function resolveExperienceYears(canonicalResume, { answersYears = null } = {}) {
+  const timeline = canonicalResume?.timeline?.careerDuration?.totalMonths > 0
+    ? canonicalResume.timeline
+    : analyzeTimeline(canonicalResume || {})
+  const months = timeline?.careerDuration?.totalMonths || 0
+  if (months > 0) {
+    const years = Math.round((months / 12) * 10) / 10
+    const floor = Math.floor(years)
+    return { years, months, source: 'role-dates', timeline,
+      label: floor >= 1 ? `${floor}+ years` : `${months} months` }
+  }
+  const estimate = [canonicalResume?.totalExperienceYears,
+    canonicalResume?.candidate?.totalExperienceYears, answersYears]
+    .map((v) => (typeof v === 'number' && Number.isFinite(v) ? v
+      : (typeof v === 'string' && /^\d+(\.\d+)?$/.test(v.trim()) ? Number(v) : null)))
+    .find((v) => v !== null && v > 0)
+  if (estimate) {
+    const floor = Math.floor(estimate)
+    return { years: estimate, months: 0, source: 'parser-estimate', timeline,
+      label: floor >= 1 ? `${floor}+ years` : `${Math.round(estimate * 12)} months` }
+  }
+  return { years: null, months: 0, source: 'unknown', timeline, label: '' }
+}
+
+export function applyExperienceYears(canonicalResume) {
+  if (!canonicalResume || typeof canonicalResume !== 'object') return canonicalResume
+  const resolved = resolveExperienceYears(canonicalResume)
+  canonicalResume.timeline = resolved.timeline
+  canonicalResume.yearsSource = resolved.source
+  if (resolved.years !== null) {
+    canonicalResume.totalExperienceYears = resolved.years
+    canonicalResume.years_of_experience = resolved.label
+    if (canonicalResume.candidate) {
+      canonicalResume.candidate.totalExperienceYears = resolved.years
+      canonicalResume.candidate.years_of_experience = resolved.label
+    }
+  }
+  return canonicalResume
+}

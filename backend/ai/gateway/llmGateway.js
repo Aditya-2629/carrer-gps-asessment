@@ -4,7 +4,8 @@
  * Ensures the Resume Agent is decoupled from specific providers and models.
  * Production fallback MUST stay ON, but only inside OpenRouter
  * (Aditya, 22 Dec 2026): if GPT-OSS 120B fails, another OpenRouter model;
- * direct Groq/Gemini calls are NOT in production — those lanes were only for testing
+ * direct Groq calls are NOT in production and Gemini is blocked entirely
+ * (28 Dec 2026: paid lane sirf GPT-OSS) — those lanes were only for testing
  * time. Direct lanes only on LLM_DIRECT_PROVIDER_TESTING=1
  * (default OFF). In benchmark mode the fallback is strictly disabled.
  */
@@ -21,6 +22,8 @@ import { liteLlmRouter } from './liteLlmRouter.js'
 import { costTracker } from '../../utils/costTracker.js'
 import { injectTodayIntoMessages } from '../../utils/todayDate.js'
 import { recordError } from '../../services/errorTracking.js'
+import { isGeminiModelId, flagGeminiBlocked, GeminiLaneBlockedError } from './paidLanePolicy.js'
+export { isGeminiModelId }
 import { jsonrepair } from 'jsonrepair'
 
 // Production fallback chain: OpenRouter ONLY (Aditya, 22 Dec 2026).
@@ -51,6 +54,8 @@ export const TRAP_MODELS = new Set([
 ])
 
 export const GPT_OSS_MODEL = 'openai/gpt-oss-120b'
+// Legacy id kept ONLY so blocked Gemini requests can be recognised/flagged.
+// It is in NO attempt chain (28 Dec 2026: paid lane sirf GPT-OSS).
 export const FLASH_LITE_MODEL = 'google/gemini-3.5-flash-lite'
 // JD analysis is free-models-only (paid JD fallback stays OFF): the routing
 // default for JD purposes is the head of the free chain, never a paid model.
@@ -92,25 +97,25 @@ export const TASK_MODEL_ROUTING = {
 export const TASK_METADATA = {
   jd_extraction: { label: 'JD Skill Extraction', fallbackModel: 'nvidia/nemotron-3.5-super-vl:free', avgInputTokens: 1800, avgOutputTokens: 450 },
   fast_catch: { label: 'Fast-Catch Market Scrape', fallbackModel: 'nvidia/nemotron-3.5-super-vl:free', avgInputTokens: 2200, avgOutputTokens: 600 },
-  resume_synthesis: { label: 'Resume Synthesis & Audit', fallbackModel: 'google/gemini-3.5-flash-lite', avgInputTokens: 4200, avgOutputTokens: 1600 },
-  resume_audit: { label: 'Resume Audit (Parallel)', fallbackModel: 'google/gemini-3.5-flash-lite', avgInputTokens: 3800, avgOutputTokens: 1400 },
-  bullet_rewrites: { label: 'Bullet Rewrites', fallbackModel: 'google/gemini-3.5-flash-lite', avgInputTokens: 2600, avgOutputTokens: 900 },
-  bullet_batch_rewrite: { label: 'Bullet Batch Rewrite', fallbackModel: 'google/gemini-3.5-flash-lite', avgInputTokens: 2400, avgOutputTokens: 850 },
-  bullet_repetition_repair: { label: 'Bullet Repetition Repair', fallbackModel: 'google/gemini-3.5-flash-lite', avgInputTokens: 1500, avgOutputTokens: 500 },
-  bullet_batch_weave: { label: 'Keyword Batch Weave', fallbackModel: 'google/gemini-3.5-flash-lite', avgInputTokens: 2100, avgOutputTokens: 700 },
-  linkedin_synthesis: { label: 'LinkedIn Audit & Synthesis', fallbackModel: 'google/gemini-3.5-flash-lite', avgInputTokens: 3400, avgOutputTokens: 1300 },
-  thought_leadership: { label: 'LinkedIn Thought Leadership', fallbackModel: 'google/gemini-3.5-flash-lite', avgInputTokens: 1600, avgOutputTokens: 550 },
-  report_generation: { label: 'Report Generation', fallbackModel: 'google/gemini-3.5-flash-lite', avgInputTokens: 4500, avgOutputTokens: 1800 },
-  judge_gate: { label: 'Synthesis Quality Judge Gate', fallbackModel: 'google/gemini-3.5-flash-lite', avgInputTokens: 2800, avgOutputTokens: 400 },
-  unified_synthesis: { label: 'Unified Career Synthesis', fallbackModel: 'google/gemini-3.5-flash-lite', avgInputTokens: 5200, avgOutputTokens: 2000 },
-  final_synthesis: { label: 'Final Synthesis (Mode A)', fallbackModel: 'google/gemini-3.5-flash-lite', avgInputTokens: 4800, avgOutputTokens: 1900 },
-  action_plan_generation: { label: 'Action Plan Generation', fallbackModel: 'google/gemini-3.5-flash-lite', avgInputTokens: 2900, avgOutputTokens: 1200 },
-  dynamic_action_plan: { label: 'Dynamic Action Plan', fallbackModel: 'google/gemini-3.5-flash-lite', avgInputTokens: 2900, avgOutputTokens: 1200 },
-  career_chatbot: { label: 'Atlas Career Chatbot', fallbackModel: 'google/gemini-3.5-flash-lite', avgInputTokens: 2200, avgOutputTokens: 450 },
-  jev_decision: { label: 'Jev Intent Decision', fallbackModel: 'google/gemini-3.5-flash-lite', avgInputTokens: 600, avgOutputTokens: 120 },
-  skill_validation_decision: { label: 'Skill Validation Decision', fallbackModel: 'google/gemini-3.5-flash-lite', avgInputTokens: 650, avgOutputTokens: 140 },
-  bullet_triage_decision: { label: 'Bullet Triage Decision', fallbackModel: 'google/gemini-3.5-flash-lite', avgInputTokens: 700, avgOutputTokens: 150 },
-  title_drift_decision: { label: 'Title Drift Decision', fallbackModel: 'google/gemini-3.5-flash-lite', avgInputTokens: 550, avgOutputTokens: 100 },
+  resume_synthesis: { label: 'Resume Synthesis & Audit', fallbackModel: 'openai/gpt-oss-120b', avgInputTokens: 4200, avgOutputTokens: 1600 },
+  resume_audit: { label: 'Resume Audit (Parallel)', fallbackModel: 'openai/gpt-oss-120b', avgInputTokens: 3800, avgOutputTokens: 1400 },
+  bullet_rewrites: { label: 'Bullet Rewrites', fallbackModel: 'openai/gpt-oss-120b', avgInputTokens: 2600, avgOutputTokens: 900 },
+  bullet_batch_rewrite: { label: 'Bullet Batch Rewrite', fallbackModel: 'openai/gpt-oss-120b', avgInputTokens: 2400, avgOutputTokens: 850 },
+  bullet_repetition_repair: { label: 'Bullet Repetition Repair', fallbackModel: 'openai/gpt-oss-120b', avgInputTokens: 1500, avgOutputTokens: 500 },
+  bullet_batch_weave: { label: 'Keyword Batch Weave', fallbackModel: 'openai/gpt-oss-120b', avgInputTokens: 2100, avgOutputTokens: 700 },
+  linkedin_synthesis: { label: 'LinkedIn Audit & Synthesis', fallbackModel: 'openai/gpt-oss-120b', avgInputTokens: 3400, avgOutputTokens: 1300 },
+  thought_leadership: { label: 'LinkedIn Thought Leadership', fallbackModel: 'openai/gpt-oss-120b', avgInputTokens: 1600, avgOutputTokens: 550 },
+  report_generation: { label: 'Report Generation', fallbackModel: 'openai/gpt-oss-120b', avgInputTokens: 4500, avgOutputTokens: 1800 },
+  judge_gate: { label: 'Synthesis Quality Judge Gate', fallbackModel: 'openai/gpt-oss-120b', avgInputTokens: 2800, avgOutputTokens: 400 },
+  unified_synthesis: { label: 'Unified Career Synthesis', fallbackModel: 'openai/gpt-oss-120b', avgInputTokens: 5200, avgOutputTokens: 2000 },
+  final_synthesis: { label: 'Final Synthesis (Mode A)', fallbackModel: 'openai/gpt-oss-120b', avgInputTokens: 4800, avgOutputTokens: 1900 },
+  action_plan_generation: { label: 'Action Plan Generation', fallbackModel: 'openai/gpt-oss-120b', avgInputTokens: 2900, avgOutputTokens: 1200 },
+  dynamic_action_plan: { label: 'Dynamic Action Plan', fallbackModel: 'openai/gpt-oss-120b', avgInputTokens: 2900, avgOutputTokens: 1200 },
+  career_chatbot: { label: 'Atlas Career Chatbot', fallbackModel: 'openai/gpt-oss-120b', avgInputTokens: 2200, avgOutputTokens: 450 },
+  jev_decision: { label: 'Jev Intent Decision', fallbackModel: 'openai/gpt-oss-120b', avgInputTokens: 600, avgOutputTokens: 120 },
+  skill_validation_decision: { label: 'Skill Validation Decision', fallbackModel: 'openai/gpt-oss-120b', avgInputTokens: 650, avgOutputTokens: 140 },
+  bullet_triage_decision: { label: 'Bullet Triage Decision', fallbackModel: 'openai/gpt-oss-120b', avgInputTokens: 700, avgOutputTokens: 150 },
+  title_drift_decision: { label: 'Title Drift Decision', fallbackModel: 'openai/gpt-oss-120b', avgInputTokens: 550, avgOutputTokens: 100 },
 }
 
 let _runtimeModelOverrides = {}
@@ -129,7 +134,14 @@ export function setModelOverrides(overrides = {}) {
   if (overrides && typeof overrides === 'object') {
     for (const [k, v] of Object.entries(overrides)) {
       if (typeof v === 'string' && v.trim()) {
-        const val = v.trim()
+        let val = v.trim()
+        if (isGeminiModelId(val)) {
+          // Admin/env/DB override se Gemini wapas nahi aayega: paid override
+          // GPT-OSS ban jata hai, free Gemini override drop (free default rahe).
+          flagGeminiBlocked(`model_override:${k}`, val, val.endsWith(':free') ? 'override_dropped' : 'replaced_with_gpt_oss')
+          if (val.endsWith(':free')) continue
+          val = GPT_OSS_MODEL
+        }
         clean[k] = val
         if (ALIAS_MAP[k]) {
           for (const targetKey of ALIAS_MAP[k]) {
@@ -162,13 +174,13 @@ async function ensureModelOverridesLoaded() {
 }
 
 export const PROVIDER_MODEL_FALLBACKS = {
-  // Paid fallback chain for every lane (27 Dec 2026): GPT-OSS, one GPT-OSS
-  // retry (OpenRouter round-robin lands on another provider), then Gemini
-  // 3.5 Flash-Lite. No non-lite Flash, no llama/deepseek in the chain.
+  // Paid fallback chain for every lane (28 Dec 2026): GPT-OSS, GPT-OSS
+  // retry, GPT-OSS retry again (OpenRouter provider order Crusoe ->
+  // Vertex -> Prime Intellect, Baseten last). Gemini chain mein NAHI hai.
   openrouter: [
     'openai/gpt-oss-120b',
     'openai/gpt-oss-120b',
-    'google/gemini-3.5-flash-lite',
+    'openai/gpt-oss-120b',
   ],
   // Testing-only (LLM_DIRECT_PROVIDER_TESTING=1); not in the production chain.
   groq: [
@@ -176,30 +188,36 @@ export const PROVIDER_MODEL_FALLBACKS = {
   ],
 }
 
-// Normalize a requested model to the paid-lane policy. Free (:free) and Jev
-// decision models pass through untouched; every other paid model becomes
-// GPT-OSS primary, except an explicit Flash-Lite request (the fallback lane
-// itself, e.g. the parser's last attempt) which standardizes to 3.5 Flash-Lite.
-// Benchmark calls never reach here — the exact model under test must run.
+// Normalize a requested model to the paid-lane policy (28 Dec 2026):
+// paid lane sirf GPT-OSS 120B via OpenRouter. Free (:free, non-Gemini) and
+// Jev decision models pass through untouched (JD free-primary chain);
+// har Gemini/Flash-Lite id GPT-OSS ban jata hai (attempt block + flag,
+// execute nahi hota). Benchmark Gemini bhi gateway mein block hota hai.
 export function normalizePaidModelId(modelId) {
   if (typeof modelId !== 'string' || !modelId.trim()) return modelId
   const m = modelId.trim()
+  if (isGeminiModelId(m)) {
+    flagGeminiBlocked('normalize_paid_model', m, 'replaced_with_gpt_oss')
+    return GPT_OSS_MODEL
+  }
   if (m.endsWith(':free') || m.startsWith('typesafe/')) return m
-  if (/flash-lite/i.test(m)) return FLASH_LITE_MODEL
   return GPT_OSS_MODEL
 }
 
-// Build the attempt chain: primary, GPT-OSS retry, Flash-Lite last.
+// Build the attempt chain: primary, GPT-OSS retry, GPT-OSS retry again.
 // A free primary NEVER gains a paid fallback here (JD free-only rule);
-// a Flash-Lite primary falls back to GPT-OSS + GPT-OSS retry.
+// a Gemini primary is replaced by GPT-OSS attempts, never executed.
 export function buildModelChain(requestedModelId) {
   const primary = requestedModelId
-  if (!primary) return [GPT_OSS_MODEL, GPT_OSS_MODEL, FLASH_LITE_MODEL]
+  if (!primary) return [GPT_OSS_MODEL, GPT_OSS_MODEL, GPT_OSS_MODEL]
+  if (isGeminiModelId(primary)) {
+    flagGeminiBlocked('build_model_chain', primary, 'replaced_with_gpt_oss')
+    return [GPT_OSS_MODEL, GPT_OSS_MODEL, GPT_OSS_MODEL]
+  }
   if (String(primary).endsWith(':free')) return [primary]
-  if (primary === FLASH_LITE_MODEL) return [primary, GPT_OSS_MODEL, GPT_OSS_MODEL]
-  if (primary === GPT_OSS_MODEL) return [primary, GPT_OSS_MODEL, FLASH_LITE_MODEL]
-  // Jev / other decision primaries: GPT-OSS, GPT-OSS retry, Flash-Lite.
-  return [primary, GPT_OSS_MODEL, GPT_OSS_MODEL, FLASH_LITE_MODEL]
+  if (primary === GPT_OSS_MODEL) return [primary, GPT_OSS_MODEL, GPT_OSS_MODEL]
+  // Jev / other decision primaries: Jev, then GPT-OSS retries.
+  return [primary, GPT_OSS_MODEL, GPT_OSS_MODEL, GPT_OSS_MODEL]
 }
 
 // A light status of the last real LLM call for the health check (25 Dec).
@@ -351,21 +369,29 @@ export class LLMGateway {
     }
 
     const directTesting = isDirectProviderTestingEnabled()
-    if (!directTesting && typeof requestedModelId === 'string' && requestedModelId.startsWith('gemini-')) {
-      // Take a direct Gemini id to the OpenRouter google/ id —
-      // the call will go on OpenRouter, not on direct Gemini.
-      requestedModelId = `google/${requestedModelId}`
+    // Gemini block har mode mein hai — benchmark/direct-testing flag se bhi
+    // Gemini paid call nahi chalegi (28 Dec 2026). Free Gemini id ko paid
+    // GPT-OSS mein badalna JD free-only rule todta, isliye woh attempt
+    // block + flag hoke throw hota hai; paid Gemini GPT-OSS retry banta hai.
+    const geminiBlockedFlags = []
+    if (isGeminiModelId(requestedModelId) && String(requestedModelId).endsWith(':free')) {
+      throw new GeminiLaneBlockedError(`gateway:${purpose}`, requestedModelId)
     }
-    if (!isBenchmark && !directTesting) {
-      // Completely GPT-OSS paid (27 Dec 2026): non-lite Flash / llama /
-      // deepseek / gpt-oss-20b requests (incl. stale admin overrides and
-      // env defaults) run as GPT-OSS; explicit Flash-Lite standardizes to
-      // google/gemini-3.5-flash-lite; free and Jev models pass through.
+    if (isBenchmark && isGeminiModelId(requestedModelId)) {
+      throw new GeminiLaneBlockedError(`gateway_benchmark:${purpose}`, requestedModelId)
+    }
+    if (isGeminiModelId(requestedModelId)) {
+      geminiBlockedFlags.push(flagGeminiBlocked(`gateway:${purpose}`, requestedModelId, 'replaced_with_gpt_oss'))
+    }
+    if (!isBenchmark) {
       const normalized = normalizePaidModelId(requestedModelId)
       if (normalized !== requestedModelId) {
         console.warn(`[LLMGateway] purpose=${purpose} model ${requestedModelId} -> ${normalized} (GPT-OSS paid policy)`)
         requestedModelId = normalized
       }
+    }
+    if (preferredProvider === 'gemini' || excludeProvider === 'gemini') {
+      geminiBlockedFlags.push(flagGeminiBlocked(`gateway:${purpose}`, 'gemini', 'provider_preference_ignored'))
     }
 
     // 1. Request Fingerprinting & Cache Lookup
@@ -389,33 +415,40 @@ export class LLMGateway {
     // In benchmark mode OR when fallback is disabled in config/caller, test ONLY the requested model
     const allowFallback = callerAllowFallback !== false && !isBenchmark && this.config.fallbackEnabled
 
-    // Attempt chain (27 Dec 2026): primary -> GPT-OSS retry -> Gemini 3.5
-    // Flash-Lite, for every paid lane. Caller fallbackModels are honoured
-    // after the same normalization, but the chain is always re-ordered so a
-    // GPT-OSS retry runs before Flash-Lite. A free (:free) primary never
-    // gains a paid fallback (JD free-only rule, paid fallback stays OFF).
+    // Attempt chain (28 Dec 2026): primary -> GPT-OSS retry -> GPT-OSS
+    // retry again, for every paid lane. Caller fallbackModels Gemini
+    // bhejein to woh GPT-OSS retry ban jata hai (block + flag). A free
+    // (:free) primary never gains a paid fallback (JD free-only rule;
+    // JD paid GPT-OSS fallback apne kill switch se alag chalta hai).
     let modelsToTry = [requestedModelId]
     if (allowFallback) {
       if (Array.isArray(fallbackModels) && fallbackModels.length && !String(requestedModelId).endsWith(':free')) {
+        for (const m of fallbackModels) {
+          if (isGeminiModelId(m)) geminiBlockedFlags.push(flagGeminiBlocked(`gateway_fallback:${purpose}`, m, 'replaced_with_gpt_oss'))
+        }
         const callerChain = fallbackModels
-          .map((m) => (isBenchmark || directTesting ? m : normalizePaidModelId(m)))
+          .map((m) => normalizePaidModelId(m))
           .filter(Boolean)
         const gptRetries = callerChain.filter((m) => m === GPT_OSS_MODEL)
-        const lite = callerChain.filter((m) => m === FLASH_LITE_MODEL)
-        const others = callerChain.filter((m) => m !== GPT_OSS_MODEL && m !== FLASH_LITE_MODEL)
-        modelsToTry = [requestedModelId, ...others, ...gptRetries, ...lite]
-        // Guarantee the standard tail even if the caller list was partial:
-        // GPT-OSS primary still gets its retry before Flash-Lite.
-        if (requestedModelId === GPT_OSS_MODEL && gptRetries.length === 0) {
-          modelsToTry.splice(1, 0, GPT_OSS_MODEL)
-        }
-        if (!modelsToTry.includes(FLASH_LITE_MODEL) && requestedModelId !== FLASH_LITE_MODEL) {
-          modelsToTry.push(FLASH_LITE_MODEL)
+        const others = callerChain.filter((m) => m !== GPT_OSS_MODEL)
+        modelsToTry = [requestedModelId, ...others, ...gptRetries]
+        // Standard tail guarantee: paid primary ko kul 3 GPT-OSS attempts,
+        // Jev primary ko Jev ke baad 3 GPT-OSS attempts (purani chain jitne
+        // attempts, bas Gemini ki jagah GPT-OSS retry).
+        const targetGptAttempts = 3
+        while (modelsToTry.filter((m) => m === GPT_OSS_MODEL).length < targetGptAttempts) {
+          modelsToTry.push(GPT_OSS_MODEL)
         }
       } else {
         modelsToTry = buildModelChain(requestedModelId)
       }
     }
+    // Final safety net: chain mein Gemini bacha ho to execute kabhi nahi.
+    modelsToTry = modelsToTry.map((m) => {
+      if (!isGeminiModelId(m)) return m
+      geminiBlockedFlags.push(flagGeminiBlocked(`gateway_chain:${purpose}`, m, 'replaced_with_gpt_oss'))
+      return GPT_OSS_MODEL
+    })
 
     // Provider rule (Aditya, 22 Dec 2026): the fallback is a MUST, but
     // only inside OpenRouter. Direct Groq/Gemini lanes are outside the production path
@@ -425,7 +458,7 @@ export class LLMGateway {
       modelsToTry = modelsToTry.filter((m) => isOpenRouterModelId(m))
       if (modelsToTry.length === 0) modelsToTry = ['openai/gpt-oss-120b']
     }
-    // Chain order is the policy (GPT-OSS retry before Flash-Lite); provider
+    // Chain order is the policy (GPT-OSS retries only); provider
     // preference must not reorder it. In production every chain model is an
     // OpenRouter id, so the provider is openrouter regardless of preference.
     void preferredProvider
@@ -450,7 +483,8 @@ export class LLMGateway {
       }
 
       let currentModelId = modelsToTry[i]
-      if (!isBenchmark && !directTesting) currentModelId = normalizePaidModelId(currentModelId)
+      if (!isBenchmark) currentModelId = normalizePaidModelId(currentModelId)
+      if (isGeminiModelId(currentModelId)) throw new GeminiLaneBlockedError(`gateway_attempt:${purpose}`, currentModelId)
       const modelMetadata = getModel(currentModelId)
 
       if (!modelMetadata) {
@@ -480,7 +514,10 @@ export class LLMGateway {
         continue
       }
 
-      const providerKey = (!directTesting && isOpenRouterModelId(currentModelId))
+      // OpenRouter model id hamesha OpenRouter par hi chalega — direct
+      // testing flag bhi GPT-OSS ko direct Groq par nahi bhej sakta
+      // (paid lane sirf GPT-OSS via OpenRouter, 28 Dec 2026).
+      const providerKey = isOpenRouterModelId(currentModelId)
         ? 'openrouter'
         : (modelMetadata.provider || this.config.defaultProvider)
       const providerInstance = this.providers[providerKey]
@@ -686,6 +723,8 @@ export class LLMGateway {
           fallbackTrace,
           degraded: fallbackTriggered,
           degradedReason: fallbackTriggered ? 'model_fallback_used' : null,
+          adminFlags: geminiBlockedFlags,
+          geminiBlocked: geminiBlockedFlags.length > 0,
           usage: result.usage || result.tokens || null,
           tokens: result.tokens || result.usage || null,
           finishReason: result.finishReason || 'stop',

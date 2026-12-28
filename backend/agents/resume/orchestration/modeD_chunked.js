@@ -268,7 +268,7 @@ export async function executeModeD({
     model ||
     process.env.RESUME_PRIMARY_MODEL ||
     aiConfig.defaultResumeModel ||
-    'gemini-3.8-flash'
+    'openai/gpt-oss-120b'
 
   const policy = resolveTaskPolicy('final_synthesis', {
     ...taskPolicies,

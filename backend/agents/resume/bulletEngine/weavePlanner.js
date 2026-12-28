@@ -56,7 +56,9 @@ const DOMAIN_SKILLS = {
 }
 
 export function domainOfText(text = '') {
-  const clean = foldUnicode(s60(text))
+  // Same guard for bullet text: "data warehouse" mentions must not
+  // vote supply_chain in the domain weights.
+  const clean = foldUnicode(s60(text)).replace(/\bdata\s+warehous\w*/gi, 'data platform')
   let best = null
   let bestHits = 0
   for (const [domain, re] of Object.entries(DOMAIN_PATTERNS)) {
@@ -68,6 +70,11 @@ export function domainOfText(text = '') {
 
 export function domainOfSkill(skill = '') {
   const low = s60(skill).toLowerCase().trim()
+  // Lane B six-verify: "Data Warehouse" is a data-platform label,
+  // not supply-chain warehouse work — the bare 'warehouse' pattern
+  // made it secondary_note on healthcare/data main roles
+  // (Sanjana/Deepanjan) and it could never weave or count missing.
+  if (/^data\s+warehous/.test(low)) return null
   for (const [domain, skills] of Object.entries(DOMAIN_SKILLS)) {
     if (skills.includes(low)) return domain
   }
@@ -165,6 +172,20 @@ export function normalizeJdEvidence(entry, { jdSampleSize = 0, isSample = false 
   }
 }
 
+/** USP weave target: anchored weaves to aim for, never forced. */
+export const WEAVE_TARGET = 6
+
+function decoratePlan(plan) {
+  const wallOnly = plan.lane === 'prep_doc_only' || plan.lane === 'secondary_note'
+  return {
+    ...plan,
+    disposition: wallOnly ? 'wall_only_prep_verify' : plan.lane,
+    wallOnly,
+    prepVerify: wallOnly,
+    wallOnlyPrepVerify: wallOnly,
+  }
+}
+
 /**
  * Plan weaves for missing + claimed skills.
  * Returns per-skill plan entries; lane:
@@ -173,6 +194,19 @@ export function normalizeJdEvidence(entry, { jdSampleSize = 0, isSample = false 
  *                        never missing-core, never main-role weave
  *   prep_doc_only     -> no honest anchor
  *   already_proven    -> a bullet already proves it
+ * prep_doc_only / secondary_note are explicitly wall-only +
+ * prep-verify (disposition 'wall_only_prep_verify'): the skill stays
+ * in the skills wall for ATS/recruiter search and is verified in the
+ * prep document, never woven into a bullet.
+ *
+ * Assignment is a maximum bipartite matching (skill -> anchored
+ * bullet, max 1 new skill per bullet), not first-come greedy: a
+ * skill with several anchor bullets must not starve a skill whose
+ * only anchor is one of them (28 Dec 2026 — anchored candidates were
+ * left unassigned and wovenTotal stayed at 2). The gate reports the
+ * anchored-candidate count against WEAVE_TARGET and an honest
+ * shortfall when fewer anchored candidates exist; it never forces
+ * an unanchored weave to hit the target.
  */
 export function planWeaves({
   classified = [],
@@ -181,12 +215,26 @@ export function planWeaves({
   jdSampleSize = 0,
   isSampleJdData = false,
 } = {}) {
+  // Malformed classified entries (null / missing provenSkills from an
+  // upstream shape drift) must not crash the planner and kill the
+  // report (Lane A probe 28 Dec); non-objects drop, provenSkills
+  // coerces to string-only array, never fake text.
+  classified = (Array.isArray(classified) ? classified : [])
+    .filter((c) => c && typeof c === 'object' && !Array.isArray(c))
+    .map((c) => ({
+      ...c,
+      text: s60(c.text),
+      provenSkills: (Array.isArray(c.provenSkills) ? c.provenSkills : [])
+        .filter((s) => typeof s === 'string'),
+    }))
   const weights = computeDomainWeights(classified)
   const provenSet = new Set(classified.flatMap((c) => c.provenSkills.map((s) => canonicalSkillKey(s))))
-  const usedAnchorBullets = new Set()
-  const plans = []
+  const entries = []
 
-  const planOne = (evidence, lane0) => {
+  // Phase 1: per-skill classification. Returns a final plan for
+  // proven / domain-gated skills, or the scored anchor candidates
+  // for skills eligible to weave (assignment happens in phase 2).
+  const classifyOne = (evidence, lane0) => {
     const skill = evidence.skill
     const skillDomain = domainOfSkill(skill)
     const base = {
@@ -204,12 +252,12 @@ export function planWeaves({
         skillDomain && weights.primaryDomains.length > 0 && !weights.primaryDomains.includes(skillDomain)
       )
       if (domainMismatch0 && !provenInMain) {
-        return {
+        return { final: {
           ...base, lane: 'secondary_note', missingCore: false,
           reason: `"${skill}" (${skillDomain}) is proven only in side-project/secondary work; main role domain is ${weights.primaryDomain}. Secondary note only — not a missing-core skill and not main-role proof.`,
-        }
+        } }
       }
-      return { ...base, lane: 'already_proven', reason: 'A bullet already proves this skill; no weave needed.' }
+      return { final: { ...base, lane: 'already_proven', reason: 'A bullet already proves this skill; no weave needed.' } }
     }
 
     const scored = classified
@@ -228,39 +276,24 @@ export function planWeaves({
       skillDomain && weights.primaryDomains.length > 0 && !weights.primaryDomains.includes(skillDomain)
     )
     if (domainMismatch) {
-      return {
+      return { final: {
         ...base, lane: 'secondary_note', missingCore: false,
         reason: `"${skill}" is a ${skillDomain} skill but the main role domain is ${weights.primaryDomains.join('/')} (secondary domains: ${weights.secondaryDomains.join(', ') || 'none'}). Secondary note only — not a missing-core skill for the main role, do not weave into main-role bullets; mention only against the side-project work if at all.`,
-      }
+      } }
     }
     // Domain-compliance skill with NO domain evidence anywhere (HIPAA
     // anchored only by generic audit/compliance words) never weaves:
     // preparation document only until real domain work is confirmed.
     if (skillDomain && !classified.some((c) => domainOfText(`${s60(c?.roleTitle)} ${s60(c?.text)}`) === skillDomain)) {
       const missingCore0 = lane0 === 'missing' && evidence.tier === 'Core' && !evidence.preferredOnly
-      return {
+      return { final: {
         ...base, lane: 'prep_doc_only', missingCore: missingCore0,
         reason: `"${skill}" is a ${skillDomain} domain skill but no bullet shows ${skillDomain} work; a generic audit/compliance anchor is not domain evidence. Preparation document only — do not weave it into a bullet.`,
-      }
+      } }
     }
 
     const missingCore = lane0 === 'missing' && evidence.tier === 'Core' && !evidence.preferredOnly && !domainMismatch
-    const anchor = scored.find((s) => !usedAnchorBullets.has(s.c.bulletId))
-    if (!anchor) {
-      return {
-        ...base, lane: 'prep_doc_only', missingCore,
-        reason: scored.length > 0
-          ? 'Only anchor bullet(s) already carry another new skill (max 1 per bullet); leave for preparation document.'
-          : 'No natural anchor in existing bullets. Do not force it; preparation document only.',
-      }
-    }
-    usedAnchorBullets.add(anchor.c.bulletId)
-    return {
-      ...base, lane: 'weave_anchor', missingCore,
-      anchorBulletId: anchor.c.bulletId, anchorScore: anchor.score,
-      anchorReasons: anchor.reasons,
-      reason: `Weave only into anchor bullet ${anchor.c.bulletId} (${anchor.reasons.join('; ')}). JD evidence: ${evidence.label}.`,
-    }
+    return { base, scored, missingCore, evidence }
   }
 
   const missing = (missingSkillsEvidence || [])
@@ -274,11 +307,18 @@ export function planWeaves({
   // flagged the first plan's honest weave as weave_off_anchor
   // (100 reviews / 200 users). First (strongest-evidence) plan wins.
   const plannedKeys = new Set()
+  const entryByKey = new Map()
+  const addEntry = (ev, lane0) => {
+    const entry = { ...classifyOne(ev, lane0), lane0, claimedOnlyAlso: false }
+    entries.push(entry)
+    entryByKey.set(canonicalSkillKey(ev.skill), entry)
+    return entry
+  }
   for (const ev of missing) {
     const k = canonicalSkillKey(ev.skill)
     if (plannedKeys.has(k)) continue
     plannedKeys.add(k)
-    plans.push(planOne(ev, 'missing'))
+    addEntry(ev, 'missing')
   }
 
   for (const entry of skillsToProve || []) {
@@ -286,27 +326,113 @@ export function planWeaves({
       { skill: s60(entry) || 'skill', label: 'claimed in summary/Skills section, not proven in bullets', tier: 'Bonus', preferredOnly: false }
     const k = canonicalSkillKey(ev.skill)
     if (plannedKeys.has(k)) {
-      const existing = plans.find((p) => canonicalSkillKey(p.skill) === k)
-      if (existing) {
-        existing.claimedOnlyAlso = true
-        existing.reason = `${existing.reason} Also claimed-only in summary/Skills: weaving it makes it a claim to confirm, not proven, until the candidate confirms the work.`
-      }
+      const existing = entryByKey.get(k)
+      if (existing) existing.claimedOnlyAlso = true
       continue
     }
     plannedKeys.add(k)
-    const p = planOne(ev, 'claimed')
-    plans.push({
-      ...p,
-      reason: `${p.reason} Claimed-only skill: weaving it makes it a claim to confirm, not proven, until the candidate confirms the work.`,
-    })
+    addEntry(ev, 'claimed')
   }
 
+  // Phase 2: maximum bipartite matching skill -> anchor bullet
+  // (Kuhn augmenting paths, entries in evidence order, each entry's
+  // candidates in anchor-score order). Maximises the number of
+  // anchored assignments under max-1-new-skill-per-bullet.
+  const eligibleIdx = entries
+    .map((e, i) => (e.final ? -1 : i)).filter((i) => i >= 0)
+  const bulletOwner = new Map() // bulletId -> entry index
+  const tryAssign = (entryIdx, visited) => {
+    for (const cand of entries[entryIdx].scored) {
+      const bulletId = String(cand.c.bulletId)
+      if (visited.has(bulletId)) continue
+      visited.add(bulletId)
+      const owner = bulletOwner.get(bulletId)
+      if (owner === undefined || tryAssign(owner, visited)) {
+        bulletOwner.set(bulletId, entryIdx)
+        return true
+      }
+    }
+    return false
+  }
+  for (const i of eligibleIdx) tryAssign(i, new Set())
+  const assignedBulletByEntry = new Map()
+  for (const [bulletId, entryIdx] of bulletOwner) assignedBulletByEntry.set(entryIdx, bulletId)
+
+  // Phase 3: finalise plans in entry order.
+  const plans = entries.map((entry, i) => {
+    let plan
+    if (entry.final) {
+      plan = entry.final
+    } else {
+      const { base, scored, missingCore, evidence } = entry
+      const bulletId = assignedBulletByEntry.get(i)
+      const anchor = bulletId
+        ? scored.find((s) => String(s.c.bulletId) === bulletId)
+        : null
+      if (!anchor) {
+        plan = {
+          ...base, lane: 'prep_doc_only', missingCore,
+          reason: scored.length > 0
+            ? 'Only anchor bullet(s) already carry another new skill (max 1 per bullet); leave for preparation document.'
+            : 'No natural anchor in existing bullets. Do not force it; preparation document only.',
+        }
+      } else {
+        plan = {
+          ...base, lane: 'weave_anchor', missingCore,
+          anchorBulletId: anchor.c.bulletId, anchorScore: anchor.score,
+          anchorReasons: anchor.reasons,
+          reason: `Weave only into anchor bullet ${anchor.c.bulletId} (${anchor.reasons.join('; ')}). JD evidence: ${evidence.label}.`,
+        }
+      }
+    }
+    if (entry.lane0 === 'claimed') {
+      plan = {
+        ...plan,
+        reason: `${plan.reason} Claimed-only skill: weaving it makes it a claim to confirm, not proven, until the candidate confirms the work.`,
+      }
+    }
+    if (entry.claimedOnlyAlso) {
+      plan = {
+        ...plan, claimedOnlyAlso: true,
+        reason: `${plan.reason} Also claimed-only in summary/Skills: weaving it makes it a claim to confirm, not proven, until the candidate confirms the work.`,
+      }
+    }
+    return decoratePlan(plan)
+  })
+
+  const skillAssignments = plans
+    .filter((p) => p.lane === 'weave_anchor')
+    .map((p) => ({
+      skill: p.skill, bulletId: p.anchorBulletId,
+      anchorScore: p.anchorScore, anchorReasons: p.anchorReasons,
+      jdEvidence: p.jdEvidence?.label || null, missingCore: p.missingCore,
+    }))
+  const wallOnlyPrepVerify = plans
+    .filter((p) => p.wallOnlyPrepVerify)
+    .map((p) => ({
+      skill: p.skill, lane: p.lane, disposition: 'wall_only_prep_verify',
+      jdEvidence: p.jdEvidence?.label || null, reason: p.reason,
+    }))
+  const anchoredCandidates = skillAssignments.length
+  const shortfall = Math.max(0, WEAVE_TARGET - anchoredCandidates)
   return {
     plans,
     ...weights,
     missingCoreSkills: [...new Set(plans.filter((p) => p.missingCore).map((p) => p.skill))],
     secondaryNotes: [...new Set(plans.filter((p) => p.lane === 'secondary_note').map((p) => p.skill))],
+    skillAssignments,
+    wallOnlyPrepVerify,
+    weaveGate: {
+      target: WEAVE_TARGET,
+      anchoredCandidates,
+      shortfall,
+      honestShortfall: shortfall > 0,
+      status: shortfall > 0 ? 'honest_shortfall_no_anchor' : 'anchored_candidates_meet_target',
+      note: shortfall > 0
+        ? `Only ${anchoredCandidates} anchored weave candidate(s) exist against a target of ${WEAVE_TARGET}; the shortfall is honest — unanchored skills stay wall-only + prep-verify and are never force-woven to hit the target.`
+        : `${anchoredCandidates} anchored weave candidate(s) assigned against a target of ${WEAVE_TARGET}; each must land in its anchor bullet.`,
+    },
   }
 }
 
-export default { planWeaves, normalizeJdEvidence, anchorScore, computeDomainWeights, domainOfSkill, domainOfText }
+export default { planWeaves, normalizeJdEvidence, anchorScore, computeDomainWeights, domainOfSkill, domainOfText, WEAVE_TARGET }

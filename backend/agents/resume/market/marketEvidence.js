@@ -139,7 +139,8 @@ export function evaluateMarketEvidence(params = {}) {
   const hasResumeEvidence = (skillName) => {
     const lower = skillName.toLowerCase().trim()
     if (candidateSkills.has(lower)) return true
-    const wordRegex = new RegExp(`\\b${lower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')
+    // Lookarounds, not \b: skill names can start/end non-word (C++, .NET).
+    const wordRegex = new RegExp(`(?<![A-Za-z0-9+#_])${lower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9+#_])`, 'i')
     return wordRegex.test(fullBulletText)
   }
 

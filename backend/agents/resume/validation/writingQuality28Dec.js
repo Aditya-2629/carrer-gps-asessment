@@ -23,6 +23,9 @@ const s68=(v)=>typeof v==='string'?v:''
  * a clause carrying an original number is never stripped.
  */
 
+import { verbFormOf, verbBaseOf, verbForm, repairWordFormGarble, repairIdiomWordForms } from './dictionaryRepair.js'
+import { cleanStripGarble } from '../../../utils/stripGarble.js'
+
 const clean = (s) => s68(s).replace(/\s{2,}/g, ' ').trim()
 const numbersIn = (s) => new Set((s68(s).match(/\$?[\d][\d,.]*%?\+?/g) || [])
   .map((n) => n.replace(/[$,%+]/g, '')))
@@ -48,7 +51,9 @@ const PAST_SECONDARY = [
   [/\band improving\b/g, 'and improved'], [/\band delivering\b/g, 'and delivered'],
   [/\band building\b/g, 'and built'], [/\band creating\b/g, 'and created'],
   [/\band testing\b(?=\s+(?:the|a|an|unit|integration)\b)/g, 'and tested'],
-  [/\band test\b/g, 'and tested'], [/\band boost\b/g, 'and boosted'],
+  // "and test coverage" is a noun compound, never "and tested coverage".
+  [/\band test\b(?!\s+(?:coverage|execution|automation|cases?|plans?|reports?|results?|suites?|data|strategy|environments?|design|frameworks?)\b)/g, 'and tested'],
+  [/\band boost\b/g, 'and boosted'],
   [/;\s*deliver\b/g, '; delivered'], [/;\s*build\b/g, '; built'],
   [/;\s*create\b/g, '; created'], [/;\s*drive\b/g, '; drove'],
   [/;\s*improve\b/g, '; improved'], [/;\s*reduce\b/g, '; reduced'],
@@ -75,7 +80,14 @@ const PRESENT_OPENERS = {
 export function repairWritingGrammar(text = '', expected = 'past') {
   let out = clean(text)
   if (!out) return out
+  // Word-form garble first (verify5): "codes splitting" / "peer
+  // coded reviews" -> noun-compound form before tense passes.
+  out = repairWordFormGarble(out).text
+  // Verify7 idiom forms: "faithful to approve designs" -> approved,
+  // "on scheduled and ..." -> on schedule (explicit neighbours only).
+  out = repairIdiomWordForms(out).text
   for (const [re, rep] of GRAMMAR_FIXES) out = out.replace(re, rep)
+  out = cleanStripGarble(out)
   const opener = (out.match(/^([A-Za-z]+)\b/) || [])[1] || ''
   const key = opener.toLowerCase()
   if (expected === 'past') {
@@ -353,15 +365,35 @@ export function ensureSummaryResultMetric(summary = '', originalBullets = [], or
   if (!candidates.length) return { summary: input, changed: false, issue: 'no_original_metric' }
   // Clause carrying the metric, candidate's own words only, NEVER cut
   // mid-sentence (chief-critic fix 28 Dec: the old 14-word cap could
-  // end a summary "...during the 2025."). Prefer a complete segment
-  // that fits; if no segment fits, use the full clause uncut — a long
-  // complete sentence beats a short broken one.
+  // end a summary "...during the 2025."). 28 Dec lane-2: the clause
+  // is appended ONLY as a full grammatical sentence — dictionary
+  // verb opener, no label, no gerund fragment ("cutting query
+  // response times by 25%"), no dangling tail. If no candidate
+  // clause qualifies, nothing is appended and the issue is reported
+  // (no "Scope: 25%"-style garble, ever).
   const DANGLING_END = /\b(during|in|by|to|for|with|and|the|a|an|of|on|at|from)$/i
   const tidyClause = (s) => {
     let c = clean(s).replace(/[.\s]+$/, '')
+      .replace(/\b(?:Challenge|Action|Result|Problem|Solution|Impact)\s*:\s*/gi, '')
     c = c.replace(/\bduring the \d{4}$/i, '').trim()
     while (DANGLING_END.test(c)) c = c.replace(/\s+\S+$/, '').trim()
+    // Gerund subclause -> past-tense sentence via dictionary
+    // ("cutting query time by 40%" -> "Cut query time by 40%").
+    const first = c.split(/\s+/)[0]?.replace(/[^A-Za-z'-]/g, '') || ''
+    if (verbFormOf(first) === 'ing') {
+      const past = verbForm(verbBaseOf(first), 'past')
+      if (past) c = past + c.slice(first.length)
+    }
     return c.replace(/^[a-z]/, (ch) => ch.toUpperCase())
+  }
+  const grammatical = (seg) => {
+    const words = seg.split(/\s+/).filter(Boolean)
+    if (words.length < 4 || words.length > 16) return false
+    if (/^(?:scope|scale|impact|result|metric|outcome)\s*:/i.test(seg)) return false
+    if (/\bI\b|\bmy\b|\bme\b/i.test(seg)) return false
+    const opener = words[0].replace(/[^A-Za-z'-]/g, '')
+    return ['base', 'past', 'present3', 'either'].includes(verbFormOf(opener))
+      && !DANGLING_END.test(seg)
   }
   let clause = ''
   for (const cand of candidates) {
@@ -372,19 +404,31 @@ export function ensureSummaryResultMetric(summary = '', originalBullets = [], or
     }).filter((seg) => /\$[\d]|\d+(?:\.\d+)?%/.test(seg))
     const fitting = segments
       .map(tidyClause)
-      .filter((seg) => {
-        const n = seg.split(/\s+/).filter(Boolean).length
-        return n >= 3 && n <= 16 && !DANGLING_END.test(seg)
-      })
+      .filter(grammatical)
       .sort((a, b) => b.split(/\s+/).length - a.split(/\s+/).length)
     if (fitting.length) { clause = fitting[0]; break }
   }
-  if (!clause) clause = tidyClause(candidates[0].split(/[;]/)[0])
-  if (!clause || input.toLowerCase().includes(clause.toLowerCase().slice(0, 24))) {
+  if (!clause) {
+    const full = tidyClause(candidates[0].split(/[;]/)[0])
+    if (grammatical(full)) clause = full
+  }
+  if (!clause) return { summary: input, changed: false,
+    issue: 'no_grammatical_metric_clause' }
+  if (input.toLowerCase().includes(clause.toLowerCase().slice(0, 24))) {
     return { summary: input, changed: false }
   }
+  // Integrated clause only (28 Dec verify6): the metric folds into
+  // the last existing sentence as a gerund clause, never a
+  // standalone tacked-on sentence. Dictionary gerund only; no safe
+  // gerund = nothing inserted, issue reported.
+  const firstWord = clause.split(/\s+/)[0]?.replace(/[^A-Za-z'-]/g, '') || ''
+  const ing = verbFormOf(firstWord) === 'ing'
+    ? firstWord.toLowerCase() : verbForm(verbBaseOf(firstWord), 'ing')
+  if (!ing) return { summary: input, changed: false,
+    issue: 'no_grammatical_metric_clause' }
+  const gerundClause = ing + clause.slice(firstWord.length)
   const base = input.replace(/[.\s]+$/, '')
-  return { summary: `${base}. ${clause}.`, changed: true,
+  return { summary: `${base}, ${gerundClause}.`, changed: true,
     issue: identical ? 'summary_identical_metric_inserted' : 'summary_metric_inserted' }
 }
 

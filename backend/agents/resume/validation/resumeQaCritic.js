@@ -17,11 +17,12 @@ import { llmGateway } from '../../../ai/gateway/llmGateway.js'
 import { ResumeAgentValidator } from '../resumeAgent.validator.js'
 import { normalizeAtsPunctuation, hasSkillOrSynonym } from '../synthesis/fullResumeRewrite.js'
 import { checkRewrite, buildAdminFlags } from './rewriteGuards.js'
-import { runRewriteCritic, buildFixRetryMessages, runDeterministicResumeCritic } from './rewriteCritic.js'
+import { runRewriteCritic, buildFixRetryMessages, runDeterministicResumeCritic, revalidateCriticIssuesAgainstShipped, actionableFixIssues } from './rewriteCritic.js'
 const s67=(v)=>typeof v==='string'?v:'' // Round67: array/object garbage asal text nahi
 
 import { computeAdminTriage } from './adminTriage.js'
 import { formatCodeErrorReasons } from '../../../utils/qualityGateLog.js'
+import { ensureNonEmptyRewrites } from '../../../utils/emptyRewriteGuard.js'
 
 const STEMMED_TYPO_FIXES = [
   [/\bExamin\b/g, 'Examined'],
@@ -674,7 +675,9 @@ export async function runResumeQaCritic({
   const issues = [...checks.errors, ...(critic.issues || [])]
   const issuesFixed = []
   let fixError = null
-  if (issues.length > 0) {
+  // Lane D: no writer-actionable precisely-located fault = no paid
+  // generic fix round; code/admin faults stay flagged below.
+  if (actionableFixIssues(issues, { bullets: currentBullets, summary: currentSummary }).length > 0) {
     try {
       const res = await generate({
         purpose: 'full_resume_rewrite',
@@ -740,13 +743,28 @@ export async function runResumeQaCritic({
     }
   })
 
+  // Verify5: QA output never ships an empty rewrite.
+  const emptyGuard = ensureNonEmptyRewrites(currentBullets,
+    { source: 'resume_qa_critic' })
+  currentBullets = emptyGuard.bullets
   const adminFlags = buildAdminFlags(currentBullets, { missingSkills, existingSkills, skillsToProve })
+  if (emptyGuard.flag) adminFlags.push(emptyGuard.flag)
   const deterministicFinal = runDeterministicResumeCritic({
     bullets: currentBullets, summary: currentSummary,
     originalSummary: typeof originalSummary === 'string' ? originalSummary : (originalSummary?.text || ''),
   })
+  // Verify10 Lane C: revalidate pre-fix critic issues against the
+  // shipped summary/bullets (stale summary_coverage + declared
+  // suggested-metric complaints are not unresolved errors).
+  const shippedCritic = revalidateCriticIssuesAgainstShipped(
+    critic.issues || [], {
+      bullets: currentBullets, summary: currentSummary, targetRole,
+      originalSummary: typeof originalSummary === 'string' ? originalSummary : (originalSummary?.text || ''),
+      skills: existingSkills || [],
+      categorizedSkills: categorizedSkills || null,
+    })
   const criticUnresolved =
-    (critic.status === 'issues_found' && (critic.issues || []).length > 0) ||
+    (critic.status === 'issues_found' && shippedCritic.kept.length > 0) ||
     deterministicFinal.issues.length > 0
   const finalCriticStatus = criticUnresolved ? 'issues_found'
     : critic.degraded ? 'degraded' : 'passed'
@@ -762,9 +780,11 @@ export async function runResumeQaCritic({
       status: finalCriticStatus, llmStatus: critic.status,
       degraded: Boolean(critic.degraded),
       reason: critic.reason || null,
-      issues: [...new Map([...deterministicFinal.issues, ...(critic.issues || [])]
+      issues: [...new Map([...deterministicFinal.issues, ...shippedCritic.kept]
         .map((i) => [`${i.bulletId || ''}|${i.type}|${i.detail || ''}`, i])).values()],
       llmIssues: critic.issues || [], deterministicFinal,
+      vetoedStaleIssues: shippedCritic.vetoed,
+      vetoedCriticIssues: critic.vetoedCriticIssues || [],
       model: critic.model || model,
       provider: critic.provider || null, fallbackTriggered: critic.fallbackTriggered === true,
       fallbackTrace: critic.fallbackTrace || [],

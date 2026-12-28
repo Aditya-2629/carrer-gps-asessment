@@ -9,6 +9,7 @@ import { skillSense } from '../bulletEngine/anchorScore.js'
 import {
   RESULT_PERCENT_CAP, SUGGESTED_PERCENT_MAX, allocateResultPercentCap,
   declaredResultClaim, preservedResultClaimCount, resultClaimTokensIn,
+  metricBasisDisclosure,
 } from '../bulletEngine/metricLadder.js'
 import { paddingIssuesFor } from '../bulletEngine/paddingGuard.js'
 import { attributionUpgrade, metricAttachmentIssues } from '../../../services/alekyaPatterns.js'
@@ -145,10 +146,18 @@ export function normalizeSuggestedMetrics(rewrite) {
     rewrite.metricInterviewQuestion = ''
     rewrite.metricDefend = ''
   } else {
-    rewrite.metricBasis = String(rewrite.metricBasis || '').trim()
+    // Lane A audit (28 Dec): basis not stored/returned must not drop
+    // a clean rewrite — reconstruct it honestly and flag it.
+    const disclosure = metricBasisDisclosure(rewrite, kept)
+    rewrite.metricBasis = disclosure.metricBasis
+    rewrite.basisMissing = disclosure.basisMissing
+    rewrite.basisReconstructed = disclosure.basisReconstructed
     rewrite.metricVerify = String(rewrite.metricVerify || '').trim()
+      || `Verify, adjust or remove "${kept[0]}" before sending; confirm the real scope from the system, table or person you counted.`
     rewrite.metricInterviewQuestion = String(rewrite.metricInterviewQuestion || '').trim()
+      || `How did you measure "${kept[0]}", over what period, and what was your own contribution?`
     rewrite.metricDefend = String(rewrite.metricDefend || '').trim()
+      || `Explain the scope, period and source behind "${kept[0]}"; correct it to your real count if it differs.`
   }
   return rewrite
 }
@@ -187,9 +196,9 @@ function validateWovenBullet(item, rewrite) {
       addedMetrics: rewrite.addedMetrics || [],
       addedKeywords: wovenSkillsOf(rewrite),
       metricStatus: rewrite.metricStatus || 'none',
-      // Basis contract (v7): normalizeSuggestedMetrics always sets
-      // these (empty when the writer omitted them), so checkRewrite
-      // basis-blocks a declared metric with no justification.
+      // Basis: normalizeSuggestedMetrics reconstructs + flags a
+      // missing writer basis (Lane A audit) instead of letting
+      // checkRewrite drop the clean rewrite.
       metricBasis: rewrite.metricBasis || '',
       metricVerify: rewrite.metricVerify || '',
       metricInterviewQuestion: rewrite.metricInterviewQuestion || '',
@@ -1111,20 +1120,20 @@ export function classifyToolCategory(kw, targetRole = '') {
 }
 
 /**
- * Universal Natural 5-Part Playbook Weaver
- * Re-engineers the bullet using the 5-Part Resume Playbook Formula to weave
- * the target tool naturally without lazy suffix appends.
+ * Already-present check for a target tool in a bullet. Returns the text
+ * unchanged in every case: code does not write bullets in this lane
+ * (deterministicWeave is disabled for exactly that reason; weaving is
+ * batchWeaveBulletsWithLLM's job, with its quality gate). The previous
+ * body called buildFivePartPlaybookRewrite, which was never imported
+ * here (ReferenceError whenever kw was absent) and ignores its `skills`
+ * argument anyway, so importing it would have reported a weave that
+ * never placed the keyword. A clause-append ("... using X.") is the
+ * lazy suffix stuffing this lane exists to avoid. Callers compare
+ * `wovenText !== origText`, so unchanged text honestly means not woven.
  */
 export function weaveToolIntoSentence(text, kw, category) {
   if (typeof text !== 'string' || typeof kw !== 'string' || !kw.trim()) return typeof text === 'string' ? text : '' // Round73 array text/skill crash/coercion se asal weave nahi
-  const clean = text.replace(/[.!?]+$/, '').trim()
-  const kwRegex = new RegExp(`\\b${kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')
-  if (kwRegex.test(clean)) return text
-
-  return buildFivePartPlaybookRewrite(clean, {
-    skills: [kw],
-    targetRole: category || '',
-  })
+  return text
 }
 
 /**
@@ -1322,7 +1331,7 @@ export function deterministicWeave(experiences, targetKws, targetRole = '') {
         const origText = prof.bullets[bIdx]
 
         // Skip if keyword already in bullet
-        if (new RegExp(`\\b${kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(origText)) {
+        if (new RegExp(`(?<![A-Za-z0-9+#_])${kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9+#_])`, 'i').test(origText)) {
           usedKeywords.add(kwLower)
           woven = true
           break

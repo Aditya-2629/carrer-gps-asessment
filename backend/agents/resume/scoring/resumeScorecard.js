@@ -26,6 +26,7 @@ import { computeKeywordAlignment } from '../market/keywordAlignment.js'
 import { synthesizeWhyItWorks } from '../../../utils/humanizeReportCopy.js'
 import { normalizeMetricOpportunities, generateFallbackMetricOpportunities } from '../impact/impactContract.js'
 import { computeWritingQualityAudit } from '../signals/precomputedSignals.js'
+import { computeBulletDensity } from '../bulletEngine/metricNumber.js'
 
 // Round69: array/object String() coercion se asal fake/crash nahi
 const s69=(v)=>typeof v==='string'?v:(typeof v==='number'&&Number.isFinite(v)?String(v):'')
@@ -273,7 +274,10 @@ export function isWordForWordIdentical(rewrittenText, originalText, threshold = 
 export function isTrueQuantified(text) {
   if (!text || typeof text !== 'string') return false
   const clean = text
-    .replace(/\b(?:react|angular|vue|python|d3|node|es|oauth|jwt|html|css|java|ecma|c\+\+|c#|dot net|\.net)\.?\s*\d+(?:\.\d+)?\b/gi, '')
+    // Lane B: "React.js 19" — the .js infix defeated the version
+    // strip and a woven version counted as quantified.
+    .replace(/\b(?:react|angular|vue|python|d3|node|es|oauth|jwt|html|css|java|ecma|c\+\+|c#|dot net|\.net)(?:\.js)?\.?\s*\d+(?:\.\d+)?(?:\.x)?\b/gi, '')
+    .replace(/\b(?:bootstrap|typescript|spring(?:\s*boot)?|wcag|section)\s*\d+(?:\.\d+)?(?:\.x)?\b/gi, '')
     .replace(/\bv\d+(?:\.\d+)?\b/gi, '')
     .replace(/\b(?:19|20)\d{2}\b/g, '')
 
@@ -282,7 +286,7 @@ export function isTrueQuantified(text) {
   // 2. Multiplier (e.g. 3x, 10x, 2.5x)
   if (/\b\d+(?:\.\d+)?[xX]\b/.test(clean)) return true
   // 3. Currency (e.g. $2M, $500k, $10,000, Rs, INR, €, £)
-  if (/(?:(?:[\$€£₹]|(?:Rs\.?|INR|CAD|AUD)\s*)\s*[\d,]+(?:\.\d+)?(?:\s*[kmb]\b|\s*million|\s*billion|\s*lakhs?|\s*crores?)?|\b[\d,]+(?:\.\d+)?\s*(?:lakhs?|crores?)\s*(?:INR|Rs\.?)?\b)/i.test(clean)) return true
+  if (/(?:(?:[\$€£₹]|\b(?:Rs\.?|INR|CAD|AUD)\s*)\s*\d[\d,]*(?:\.\d+)?(?:\s*[kmb]\b|\s*million|\s*billion|\s*lakhs?|\s*crores?)?|\b[\d,]+(?:\.\d+)?\s*(?:lakhs?|crores?)\s*(?:INR|Rs\.?)?\b)/i.test(clean)) return true
   // 4. Latency, time savings or duration measurements (e.g. 40+ manual hours, 8 hours to 4 hours, 90 minutes, three days, 250ms, 2.5 seconds)
   if (/\b(?:\d+(?:\.\d+)?\+?|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty)\s*(?:(?:manual|working|analytical|engineering|operational|labor)\s+)?(?:ms|milliseconds?|seconds?|sec|mins?|minutes?|hours?|hrs?|days?|weeks?|months?)\b/i.test(clean)) return true
   if (/\b(?:from\s+)?\d+\s*(?:hours?|hrs?|days?|weeks?|mins?|minutes?|seconds?|ms)?\s*(?:to|–|-|down to)\s*(?:under\s+)?\d+\s*(?:hours?|hrs?|days?|weeks?|mins?|minutes?|seconds?|ms)\b/i.test(clean)) return true
@@ -297,6 +301,10 @@ export function isTrueQuantified(text) {
   // "3-person team" wale bullets 0/28 quantified dikh rahe the kyunki
   // noun list mein APIs/screens/modules jaise shabd hi nahi the).
   if (/\b\d+(?:,\d{3})*\+?\s*(?:[a-z]+-)?(?:rest\s+)?(?:apis?|endpoints?|screens?|pages?|modules?|components?|jobs?|workflows?|datasets?|models?|features?|services?|microservices?|integrations?|automations?|dashboards?|reports?|queries|tables?|pipelines?|deployments?|releases?|tickets?|users?|customers?|clients?|records?|transactions?|requests?|events?|tests?|test\s+cases?|environments?|clusters?|nodes?|servers?|containers?|members?|engineers?|developers?|people|stakeholders?|vendors?|partners?|regions?|countries|stores?|warehouses?|skus?|orders?|invoices?|claims?|patients?|students?|employees?)\b/i.test(clean)) return true
+  // Lane B: suggested scope nouns the planner actually ships
+  // ("70 validation checks", "20 dashboard views") were invisible
+  // to shipped-density counting.
+  if (/\b\d+(?:,\d{3})*\+?\s+(?:validation\s+|automated\s+|dashboard\s+|shared\s+|application\s+|deployed\s+)?(?:checks?|views?|charts?|visualizations?|interfaces?)\b/i.test(clean)) return true
   // 7c. "50+" / "100+" scale marker with a following noun phrase
   if (/\b\d+\+\s+[a-z][a-z-]+\b/i.test(clean)) return true
   // 7d. Spelled-out small counts with context (three-person team, five APIs)
@@ -931,9 +939,14 @@ export function computeScorecard({
   const canonSummaryRaw = typeof canonicalResume?.summary === 'string'
     ? canonicalResume.summary
     : (canonicalResume?.summary?.text || '')
+  // status now describes the SHIPPED summary (rewritten/rebuilt);
+  // the positioning penalty is about the candidate's ORIGINAL
+  // summary, whose audit verdict lives in originalSummaryStatus.
   const summaryNeedsFix = !canonSummaryRaw.trim() ||
-    analysis?.summaryOptimization?.status === 'needs_rewrite' ||
-    analysis?.summaryOptimization?.status === 'missing'
+    (analysis?.summaryOptimization?.originalSummaryStatus
+      ?? analysis?.summaryOptimization?.status) === 'needs_rewrite' ||
+    (analysis?.summaryOptimization?.originalSummaryStatus
+      ?? analysis?.summaryOptimization?.status) === 'missing'
 
   // Positioning: issues - responsibility-only bullets - near-miss - hurting/missingCore/summary penalties
   const respOnlyCount = bulletAudit.filter((b) => b.isResponsibilityOnly).length
@@ -1149,8 +1162,11 @@ export function computeScorecard({
 
   // 3. Experience Bullets & Quantified Impact (/10)
   const allExpBullets = bulletAudit.length > 0 ? bulletAudit : []
-  const realQuantifiedCount = allExpBullets.filter((b) => b.hasQuantifier === true || isTrueQuantified(b.text || b.originalText || '')).length
-  const expTotalBullets = allExpBullets.length > 0 ? allExpBullets.length : (quant.totalBullets || 1)
+  // Verify11 one-source: shipped text, one predicate, all bullets.
+  // (Impact grade above stays anchored to ORIGINAL density, labelled.)
+  const shippedDensity = computeBulletDensity(allExpBullets)
+  const realQuantifiedCount = shippedDensity.quantified
+  const expTotalBullets = shippedDensity.total > 0 ? shippedDensity.total : (quant.totalBullets || 1)
   const realDensity = expTotalBullets > 0 ? realQuantifiedCount / expTotalBullets : 0
   const effectiveQuant = {
     totalBullets: expTotalBullets,
@@ -1394,8 +1410,7 @@ function buildChecks({
   // (isTrueQuantified + signals). Pehle check purana quant rollup
   // padhta tha aur section audit naya count, dono alag bolte the.
   const auditQuantified = Array.isArray(bulletAudit) && bulletAudit.length > 0
-    ? bulletAudit.filter((b) => b.hasQuantifier === true || b.isQuantified === true
-        || isTrueQuantified(b.text || b.originalText || b.original || '')).length
+    ? computeBulletDensity(bulletAudit).quantified
     : null
   const effectiveTotalBullets = (Array.isArray(bulletAudit) && bulletAudit.length > 0)
     ? bulletAudit.length
@@ -1404,7 +1419,7 @@ function buildChecks({
     ? auditQuantified
     : (quant?.totalBullets > 0
       ? (quant.quantifiedBullets ?? 0)
-      : allBulletTexts.filter((t) => isTrueQuantified(t)).length)
+      : computeBulletDensity(allBulletTexts).quantified)
   const density = effectiveTotalBullets > 0 ? effectiveQuantifiedBullets / effectiveTotalBullets : (quant?.density || 0)
   checks.push({
     id: 'quantified_evidence',
@@ -1964,6 +1979,10 @@ export function buildBulletAudit({ analysis, canonicalResume, bulletSignalsList,
           metricSource,
           metricOpportunities,
           addedMetrics: Array.isArray(llmMatch?.addedMetrics) ? llmMatch.addedMetrics : (Array.isArray(upgrade?.addedMetrics) ? upgrade.addedMetrics : []),
+          // Verify7 Lane A: baseline declaration survives audit/showcase.
+          suggestedBaseline: llmMatch?.suggestedBaseline || upgrade?.suggestedBaseline || '',
+          baselineBasis: llmMatch?.baselineBasis || upgrade?.baselineBasis || '',
+          metricStatus: llmMatch?.metricStatus || upgrade?.metricStatus || null,
           addedKeywords: Array.isArray(llmMatch?.addedKeywords) ? llmMatch.addedKeywords : (Array.isArray(upgrade?.addedKeywords) ? upgrade.addedKeywords : []),
           isNewAdded: Boolean(llmMatch?.isNewAdded || upgrade?.isNewAdded),
           focusNote: llmMatch?.focusNote || upgrade?.focusNote || finalWhyItWorks,
@@ -2008,6 +2027,9 @@ export function buildBulletAudit({ analysis, canonicalResume, bulletSignalsList,
           improved: cleanRw,
           isNewAdded: true,
           addedMetrics: Array.isArray(rw.addedMetrics) ? rw.addedMetrics : [],
+          suggestedBaseline: rw.suggestedBaseline || '',
+          baselineBasis: rw.baselineBasis || '',
+          metricStatus: rw.metricStatus || null,
           addedKeywords: Array.isArray(rw.addedKeywords) ? rw.addedKeywords : [],
           focusNote: rw.focusNote || rw.whyItWorks || '',
           metricNote: rw.metricNote || null,

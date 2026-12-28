@@ -25,6 +25,8 @@ import { checkSummaryVoiceOutput, measureMachineTell } from '../synthesis/summar
 import { measureSummaryCoverage } from '../synthesis/summaryCritic27Dec.js'
 import { checkBaselineMath, detectVaguePercent, extractBaselinePair } from './baselineMetric27Dec.js'
 import { checkLabelRule, checkWeakSuggestedRule, checkFraudMetricRule } from './qualityRules27Dec.js'
+import { repairWordFormGarble, nounCompoundSubjectOpener, NOUN_COMPOUND_GARBLE } from './dictionaryRepair.js'
+import { placeholderHits } from '../../../utils/placeholderGuard.js'
 // Round69: array/object String() coercion se asal fake/crash nahi
 const s69=(v)=>typeof v==='string'?v:(typeof v==='number'&&Number.isFinite(v)?String(v):'')
 
@@ -245,7 +247,7 @@ export function checkBulletTense(text, expected, bulletId = null) {
     issues.push({
       type: 'tense', severity: 'error', bulletId,
       detail: `Opener "${opener}" is present tense (third-person -s form) but this role needs past tense.`,
-      fix: 'Rewrite this bullet in past tense throughout (ended role).',
+      fix: `Change only the opener "${opener}" to its past-tense form; touch no other word, number or tool.`,
     })
   }
   if (/^(?:responsible\s+for|worked\s+on|helped\s+with|involved\s+in|tasked\s+with)\b/i.test(clean)) {
@@ -255,12 +257,15 @@ export function checkBulletTense(text, expected, bulletId = null) {
       fix: 'Open with the concrete action verb matching the original work.',
     })
   }
-  const push = (detail) => issues.push({
+  // Lane D: the fix names the exact verb span, never a generic
+  // "rewrite throughout" brief (dictionary repair runs first in the
+  // pipeline; only verbs it could not fix reach the writer).
+  const push = (detail, verb) => issues.push({
     type: 'tense', severity: 'error', bulletId,
-    detail, fix: `Rewrite this bullet in ${expected} tense throughout (role is ${expected === 'present' ? 'current' : 'ended'}).`,
+    detail, fix: `Change only "${verb}" to its ${expected}-tense form (role is ${expected === 'present' ? 'current' : 'ended'}); touch no other word, number or tool.`,
   })
   if (openerInfo.tense !== 'unknown' && openerInfo.tense !== 'either' && openerInfo.tense !== expected) {
-    push(`Opener "${opener}" is ${openerInfo.tense} tense but this role needs ${expected} tense.`)
+    push(`Opener "${opener}" is ${openerInfo.tense} tense but this role needs ${expected} tense.`, opener)
   }
   // Coordinated secondary verbs.
   const secondaryRe = /(?:,\s*(?:and|then)\s+|\b(?:and|then)\s+|;\s*|,\s+)([a-z][a-z'-]*)\b/gi
@@ -318,12 +323,12 @@ export function checkBulletTense(text, expected, bulletId = null) {
         (/^(?:onboarding|hiring|training|recruiting|planning|scheduling|reporting)$/i.test(m[1]) &&
           /^[a-z]+$/.test(afterWord) && !/^(?:and|then|to|for|with)$/.test(afterWord))
       if (!viaCommaOnly && !participleClauseOpen && !gerundNounUse && expected === 'present' && openerInfo.tense === 'present') {
-        push(`Secondary verb "${m[1]}" is a gerund mixed with present-tense opener "${opener}".`)
+        push(`Secondary verb "${m[1]}" is a gerund mixed with present-tense opener "${opener}".`, m[1])
       }
       continue
     }
     if (info.tense !== expected) {
-      push(`Secondary verb "${m[1]}" is ${info.tense} tense but this role needs ${expected} tense.`)
+      push(`Secondary verb "${m[1]}" is ${info.tense} tense but this role needs ${expected} tense.`, m[1])
     }
   }
   return issues
@@ -355,6 +360,11 @@ export function checkBulletTense(text, expected, bulletId = null) {
 export function repairBulletTense(text = '', expected = 'present') {
   let t = String(text || '')
   if (!t || (expected !== 'present' && expected !== 'past')) return t
+  // Word-form garble first (verify5): inflected noun modifier ->
+  // noun compound ("codes splitting" -> "code splitting", "peer
+  // coded reviews" -> "peer code reviews") before tense conversion
+  // can re-inflect it ("and tests coverage" -> tested coverage).
+  t = repairWordFormGarble(t).text
   const AUX_TO_PAST = { has: 'had', have: 'had', is: 'was', are: 'were', does: 'did', goes: 'went' }
   const AUX_TO_PRESENT = { had: 'has', was: 'is', were: 'are', did: 'does', went: 'goes' }
   const convert = (word) => {
@@ -398,6 +408,7 @@ export function repairBulletTense(text = '', expected = 'present') {
     ? next.charAt(0).toUpperCase() + next.slice(1) : next
   // Opener (marker-aware, same first word the checker judges).
   t = t.replace(/^(\s*(?:[-\u2022\u00b7\u25aa\u25e6*\u2013\u2014>\u00bb]\s+)?)([A-Za-z][A-Za-z'-]*)/, (m, pre, word) => {
+    if (nounCompoundSubjectOpener(t)) return m // "Code splitting reduced ..."
     const info = detectVerbTense(word)
     if (info.tense === 'unknown' || info.tense === 'either' || info.tense === expected) return m
     const next = convert(word)
@@ -428,6 +439,9 @@ export function repairBulletTense(text = '', expected = 'present') {
     const info = detectVerbTense(word)
     if (info.tense === 'unknown' || info.tense === 'either') continue
     const afterWord = masked.slice(m.index + m[0].length).trim().match(/^([A-Za-z]+)/)?.[1]?.toLowerCase() || ''
+    // Clean noun compound ("and test coverage", "and code reviews")
+    // is not a coordinated verb, never re-inflected.
+    if (NOUN_COMPOUND_GARBLE[word.toLowerCase()]?.has(afterWord)) continue
     // Noun use after and/then: "analyses and reports in Tableau".
     // (Same condition the checker applies, written plainly.)
     if (/^(?:in|for|on|to|with|of|readiness|assurance|compliance|governance|quality|management|support|services?)$/.test(afterWord) &&
@@ -518,6 +532,25 @@ function normText(s) {
   return foldUnicode(s).toLowerCase().replace(/[^a-z0-9+#. ]+/g, ' ').replace(/\s+/g, ' ').trim()
 }
 
+/**
+ * Code-split bullet id (28 Dec six-resume verify, Alekya): the
+ * deterministic splitLongCompoundBullets lane derives
+ * `<canonicalId>_split` from a long compound bullet — same
+ * original, second clause. It is not a writer-invented bullet
+ * (writer output with an unknown id is dropped at identity lock,
+ * before any code split exists), so the unknown-id guards accept
+ * the shape when the base id is canonical. Every content check
+ * (traceability, invented skill/metric, qualifier) still runs on
+ * the split bullet; only the id itself is exempt.
+ */
+export function isCodeSplitBulletId(id, knownIds) {
+  const m = String(id || '').match(/^(.+)_split\d*$/)
+  if (!m) return false
+  const set = knownIds instanceof Set ? knownIds
+    : new Set((Array.isArray(knownIds) ? knownIds : []).map(String))
+  return set.has(m[1])
+}
+
 function itemText(item) {
   if (typeof item === 'string') return item
   if (!item || typeof item !== 'object') return ''
@@ -540,8 +573,16 @@ function itemText(item) {
 // review flag when absent — the critic/model make the final call.
 const ANCHOR_GROUPS = [
   ['dashboard', 'report', 'reporting', 'visualization', 'visualisation', 'business intelligence', 'bi', 'tableau', 'power bi', 'looker', 'kpi', 'chart', 'excel'],
-  ['sql', 'database', 'query', 'queries', 'postgres', 'mysql', 'oracle', 'snowflake', 'bigquery', 'data model', 'schema'],
-  ['etl', 'elt', 'etl/elt', 'data pipeline', 'data pipelines', 'data engineering', 'data warehousing', 'ingest', 'ingestion', 'airflow', 'dbt', 'spark', 'data warehouse', 'data integration', 'extract', 'transform', 'data extraction', 'data transformation'],
+  // 'schema' absent, mirror of anchorScore.js (28 Dec 2026): query
+  // work alone is not Schema design evidence.
+  ['sql', 'database', 'query', 'queries', 'postgres', 'mysql', 'oracle', 'snowflake', 'bigquery', 'data model'],
+  // NoSQL is its own paradigm (28 Dec 2026 Lane B audit): MongoDB /
+  // document-store work anchors the generic NoSQL label, and
+  // competingToolInBullet below stops that same bullet anchoring SQL
+  // (and a SQL/PostgreSQL bullet anchoring NoSQL). Mirror of
+  // bulletEngine/anchorScore.js.
+  ['nosql', 'mongodb', 'cassandra', 'dynamodb', 'couchdb', 'document database', 'document databases'],
+  ['etl', 'elt', 'etl/elt', 'data pipeline', 'data pipelines', 'data warehousing', 'ingest', 'ingestion', 'airflow', 'dbt', 'spark', 'data integration', 'extract', 'transform', 'data extraction', 'data transformation'],
   ['automation', 'automate', 'automated', 'workflow', 'power automate', 'script', 'scripting', 'manual'],
   ['test', 'testing', 'qa', 'uat', 'defect', 'regression', 'validation', 'quality assurance', 'selenium', 'cypress'],
   ['governance', 'data quality', 'audit', 'compliance', 'data lineage', 'hipaa', 'security controls'],
@@ -551,11 +592,15 @@ const ANCHOR_GROUPS = [
   ['stakeholder', 'requirement', 'requirements', 'brd', 'frd', 'srs', 'user story', 'acceptance criteria', 'business'],
   ['api', 'rest', 'json', 'integration', 'interface', 'microservice', 'backend', 'frontend', 'react', 'node'],
   ['agile', 'scrum', 'kanban', 'sprint', 'backlog', 'jira', 'servicenow', 'ticket', 'incident'],
-  ['forecast', 'forecasting', 'budget', 'finance', 'financial', 'revenue', 'cost', 'variance'],
+  ['forecast', 'forecasting', 'budget', 'finance', 'financial', 'revenue', 'cost', 'variance', 'demand planning', 'replenishment'],
   ['campaign', 'marketing', 'seo', 'content', 'conversion', 'audience', 'social'],
   ['sales', 'crm', 'salesforce', 'sales pipeline', 'quota', 'lead generation'],
   ['patient', 'clinical', 'healthcare', 'claims', 'payer', 'ehr', 'emr', 'medicaid', 'medicare'],
-  ['hibernate', 'jpa', 'spring boot', 'spring', 'postgres', 'postgresql', 'orm', 'persistence', 'java'],
+  // JPA group narrowed 28 Dec 2026 to match bulletEngine/anchorScore.js
+  // exactly (one sense definition): bare Java/PostgreSQL/Spring wording
+  // alone is not JPA evidence; Hibernate/Spring Data/ORM work or a
+  // Spring Boot service bullet is.
+  ['jpa', 'hibernate', 'spring data jpa', 'spring data', 'orm', 'persistence layer', 'entitymanager', 'jpql', 'spring boot'],
   ['webpack', 'bundling', 'bundle', 'code splitting', 'lazy loading', 'vite', 'build tool'],
   ['cypress', 'playwright', 'selenium', 'end-to-end', 'e2e', 'ui testing', 'testing', 'qa'],
   // Label families — mirror of bulletEngine/anchorScore.js (22 Dec
@@ -563,7 +608,7 @@ const ANCHOR_GROUPS = [
   // validation and the DOCX gate must keep the same sense definition, otherwise
   // the weaver will revert the label before it reaches the gate.
   ['statistics', 'statistical', 'statistical analysis', 'regression analysis', 'regression model', 'regression models', 'arima', 'a/b test', 'a/b testing', 't-test', 'hypothesis test', 'hypothesis testing', 'significance testing', 'correlation analysis', 'statsmodels', 'funnel', 'variance'],
-  ['data modeling', 'data modelling', 'data model', 'data models', 'star schema', 'dimensional model', 'dimensional modeling', 'schema design', 'entity relationship', 'erd', 'normalization'],
+  ['data modeling', 'data modelling', 'data model', 'data models', 'star schema', 'dimensional model', 'dimensional modeling', 'schema design', 'database schema', 'entity relationship', 'erd', 'normalization', 'mongoose', 'indexing', 'aggregation pipeline', 'aggregation pipelines'],
   ['generative ai', 'genai', 'gen ai', 'rag', 'llm', 'llm api', 'llm apis', 'langchain', 'langgraph', 'faiss', 'embeddings', 'prompt engineering', 'vector search', 'chromadb'],
   ['process improvement', 'process improvements', 'streamlined', 'streamlining', 'streamline', 'automated reporting', 'automate reporting', 'automating reporting', 'automated recurring', 'automate weekly', 'automated weekly', 'automated manual', 'workflow automation', 'improved workflow', 'redesigned workflow', 'manual effort', 'manual reporting', 'manual work', 'reduced manual', 'cutting manual', 'cut manual', 'process efficiency', 'cycle time', 'turnaround time', 'freeing up'],
   ['leadership', 'led', 'leading', 'supervised', 'supervising', 'team lead', 'managed a team', 'managing a team', 'direct reports'],
@@ -588,6 +633,82 @@ const ANCHOR_GROUPS = [
   ['financial modeling', 'financial modelling', 'variance', 'budget', 'forecast', 'scenario'],
   ['budgeting', 'budget', 'variance', 'month-end'],
   ['demand planning', 'inventory', 'replenishment', 'forecast', 'sku', 'stock'],
+  // Held/prove + missing-label families — mirror of
+  // bulletEngine/anchorScore.js (28 Dec 2026, Alekya verify5
+  // wovenTotal=0): the work is in the bullet, only the JD label word
+  // is missing. Named tools inside these families (JWT/OAuth,
+  // Datadog-class observability tools, React/Angular-class
+  // frameworks) stay strict-blocked above; these groups anchor the
+  // generic label only.
+  ['ajax', 'xmlhttprequest', 'fetch api', 'axios', 'api calls', 'asynchronous', 'data synchronization', 'real-time messaging', 'real-time data', 'websockets', 'websocket'],
+  ['monitoring', 'observability', 'logging', 'error tracking', 'alerting', 'log aggregation', 'distributed tracing', 'telemetry', 'health checks', 'application monitoring', 'production monitoring'],
+  ['secure development', 'secure coding', 'application security', 'appsec', 'jwt', 'oauth', 'rbac', 'spring security', 'access control', 'owasp', 'security hardening'],
+  // Generic activity-label families (28 Dec 2026 Lane A): the work
+  // artifact/mechanism is in the bullet, only the JD label is
+  // missing — specifications/guides ARE technical documentation,
+  // index tuning/caching IS performance optimization, acceptance
+  // criteria with stakeholders IS stakeholder management work.
+  // Without these, token evidence alone (+1) left honest labels
+  // wall-only while single-token false weaves used to pass at +2.
+  ['technical documentation', 'technical specifications', 'migration guides',
+    'user guides', 'api documentation', 'runbooks', 'technical writing',
+    'specification documents'],
+  ['performance optimization', 'performance tuning', 'index tuning',
+    'query tuning', 'caching', 'latency reduction', 'response time optimization'],
+  ['stakeholder management', 'stakeholder engagement',
+    'stakeholder communication', 'acceptance criteria'],
+  ['frameworks', 'framework', 'spring boot', 'spring framework', 'react', 'angular', 'vue', 'next.js', 'express.js', 'django', 'flask', 'fastapi', 'laravel', 'ruby on rails'],
+  // Activity labels — mirror of anchorScore.js (28 Dec 2026 Alekya
+  // run); without these the guard reverted honest troubleshooting /
+  // debugging / test-automation weaves the planner assigned.
+  ['troubleshooting', 'troubleshoot', 'troubleshot', 'production issues', 'production issue', 'production support', 'issue resolution', 'resolved issues', 'resolved production', 'incident', 'incidents', 'support tickets', 'root cause', 'root causes', 'defect', 'defects', 'bug', 'bugs', 'bug fixes', 'fixed defects', 'fixed bugs'],
+  ['debugging', 'debug', 'debugged', 'bug', 'bugs', 'bug fixes', 'defect', 'defects', 'fixed defects', 'fixed bugs', 'stack trace', 'error handling', 'exception handling', 'root cause', 'root causes'],
+  ['test automation', 'automated tests', 'automated testing', 'regression testing', 'regression tests', 'unit tests', 'unit testing', 'test cases', 'qa', 'uat', 'defect', 'defects'],
+  // Six-verify label families — mirror of bulletEngine/anchorScore.js
+  // (Lane B 28 Dec 2026): honest generic labels whose work artifact
+  // is in the bullet. Without the mirror the guard flags the
+  // planner's anchored weave skill_no_sense. Named tools stay strict.
+  ['data cleansing', 'data cleaning', 'cleaned data', 'cleaning data',
+    'duplicate records', 'missing records', 'inconsistent records',
+    'data profiling', 'data reconciliation', 'reconciled data'],
+  ['data integrity', 'data validation', 'validation checks',
+    'duplicate keys', 'required fields', 'data quality checks',
+    'reconciliation checks', 'audit-ready reporting'],
+  // Data Warehouse label: dimensional/star-schema/data-mart work
+  // anchors it; coordinating with data engineers does not.
+  ['data warehouse', 'data warehousing', 'dimensional data models',
+    'star schema', 'data mart', 'warehouse schema'],
+  ['kimball modeling', 'kimball', 'dimensional modeling',
+    'dimensional data models', 'star schema', 'data mart'],
+  ['requirements gathering', 'requirements workshops',
+    'requirements sessions', 'gathered requirements',
+    'capture requirements', 'clarify requirements',
+    'reporting requirements', 'business requirements', 'brd', 'frd'],
+  ['functional specifications', 'functional specification',
+    'functional requirements', 'system design decisions',
+    'translated business requirements', 'translating business requirements',
+    'business rules', 'acceptance criteria'],
+  ['srs', 'software requirements specification', 'brd', 'frd',
+    'functional specifications', 'user stories', 'use cases',
+    'traceability matrix'],
+  ['use cases', 'user stories', 'acceptance criteria',
+    'functional specifications', 'business rules'],
+  ['warehouse operations', 'warehouse bottlenecks', 'warehouse kpis',
+    'warehouse picking', 'distribution centers', 'inventory planning'],
+  ['erp implementation', 'configured sap', 'sap modules',
+    'oracle scm', 'go-live', 'system migration', 'module configuration',
+    'configuration validation'],
+  ['purchasing', 'procurement analytics', 'procurement workflows',
+    'purchase orders', 'purchase order processing', 'supplier performance'],
+  ['process analysis', 'process gaps', 'workflow changes',
+    'standardized workflows', 'standardised workflows',
+    'root-cause analysis', 'root cause analysis', 'bottlenecks'],
+  ['statistical models', 'statistical modeling', 'statistical modelling',
+    'regression models', 'time-series forecasting', 'hypothesis testing',
+    'statistical analysis'],
+  ['query optimization', 'query optimisation', 'optimized queries',
+    'optimised queries', 'index tuning', 'query tuning',
+    'window functions', 'cte'],
 ]
 
 const escapeRe = (t) => s69(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -689,9 +810,54 @@ const COMPETING_TOOL_FAMILIES = [
   ['AWS', 'Azure', 'GCP'],
 ]
 const toolKey = (s) => s69(s).toLowerCase().replace(/[\s-]+/g, '')
+// Competing PARADIGMS (28 Dec 2026 Lane B audit): SQL anchored on a
+// MongoDB bullet through the generic database/query group, and REST
+// anchored on a GraphQL bullet through the generic api group. The
+// paradigm word itself is not a named tool in TOOL_SPECIFIC_ANCHORS
+// (generic database/API family work still anchors the generic label,
+// suggested-unverified as before), but a bullet that explicitly did
+// the work in the rival paradigm — and names no evidence of the
+// skill's own paradigm — is different-technology evidence, not
+// family evidence. Own-paradigm evidence in the same bullet saves
+// it ("MongoDB collections and PostgreSQL queries" anchors SQL;
+// "REST and GraphQL APIs" anchors REST). A compound skill claiming
+// both paradigms ("SQL/NoSQL", "REST and GraphQL") is never blocked
+// by its own other half. Asymmetric on purpose: MongoDB is NoSQL
+// evidence, PostgreSQL is SQL evidence — a flat family list would
+// call them rivals of their own paradigm.
+const PARADIGM_RIVALS = [
+  {
+    skillTerms: ['nosql'],
+    own: ['nosql', 'mongodb', 'mongo db', 'cassandra', 'dynamodb', 'couchdb', 'redis', 'elasticsearch', 'firestore', 'document database', 'document databases'],
+    rivals: [['sql', 'SQL'], ['postgresql', 'PostgreSQL'], ['postgres', 'PostgreSQL'], ['mysql', 'MySQL'], ['sql server', 'SQL Server'], ['sqlite', 'SQLite'], ['mariadb', 'MariaDB'], ['oracle', 'Oracle']],
+  },
+  {
+    skillTerms: ['sql'],
+    own: ['sql', 'postgresql', 'postgres', 'mysql', 'sql server', 'oracle', 'sqlite', 'mariadb', 't-sql', 'pl/sql', 'relational database', 'relational databases'],
+    rivals: [['nosql', 'NoSQL'], ['mongodb', 'MongoDB'], ['mongo db', 'MongoDB'], ['cassandra', 'Cassandra'], ['dynamodb', 'DynamoDB'], ['couchdb', 'CouchDB'], ['redis', 'Redis'], ['elasticsearch', 'Elasticsearch'], ['firestore', 'Firestore']],
+  },
+  {
+    skillTerms: ['rest', 'restful'],
+    own: ['rest', 'restful'],
+    rivals: [['graphql', 'GraphQL'], ['grpc', 'gRPC'], ['soap', 'SOAP']],
+  },
+]
 export function competingToolInBullet(skill, bulletText) {
   const text = foldUnicode(bulletText)
   const skillLow = s69(skill).toLowerCase().trim()
+  const usableTerm = (term) =>
+    wordBoundaryIncludes(text, term) && !isNonUseForSkill(term, text)
+  for (const paradigm of PARADIGM_RIVALS) {
+    if (!paradigm.skillTerms.some((t) => wordBoundaryIncludes(skillLow, t))) continue
+    // "SQL Server" is a named database (strictToolAnchor owns it),
+    // not the generic SQL paradigm; compound both-paradigm skills
+    // claim the rival too, so the rival bullet is their evidence.
+    if (paradigm.skillTerms.includes('sql') && wordBoundaryIncludes(skillLow, 'sql server')) continue
+    if (paradigm.rivals.some(([term]) => wordBoundaryIncludes(skillLow, term))) return null
+    if (paradigm.own.some(usableTerm)) return null
+    const rival = paradigm.rivals.find(([term]) => usableTerm(term))
+    return rival ? rival[1] : null
+  }
   for (const family of COMPETING_TOOL_FAMILIES) {
     const own = family.find((t) => toolKey(t) === toolKey(skillLow) ||
       wordBoundaryIncludes(skillLow, t.toLowerCase()))
@@ -792,6 +958,9 @@ const TOOL_SPECIFIC_ANCHORS = [
   { tool: 'Jest', aliases: ['jest'], mechanisms: [] },
   { tool: 'Pytest', aliases: ['pytest'], mechanisms: [] },
   { tool: 'JUnit', aliases: ['junit'], mechanisms: [] },
+  // JUnit/Jest work is not Mockito evidence (Alekya verify5:
+  // Mockito missing, JUnit/Jest in bullets — wall-only is honest).
+  { tool: 'Mockito', aliases: ['mockito'], mechanisms: [] },
   // Cloud / DevOps tools: CI/CD, Docker, deployment or generic cloud
   // wording proves no named cloud and no Kubernetes. A cloud's own
   // named services are mechanism evidence for that cloud only.
@@ -803,6 +972,15 @@ const TOOL_SPECIFIC_ANCHORS = [
   { tool: 'Terraform', aliases: ['terraform'], mechanisms: [] },
   { tool: 'Jenkins', aliases: ['jenkins'], mechanisms: ['jenkinsfile'] },
   { tool: 'Ansible', aliases: ['ansible'], mechanisms: [] },
+  // A named cloud service is not proven by the cloud generally, and
+  // never by a competing cloud: AWS/Azure/Docker/Jenkins work is not
+  // EC2 evidence (Alekya verify5: EC2 held in the skills wall, every
+  // bullet Azure/Docker — wall-only + prep-verify is honest).
+  { tool: 'EC2', aliases: ['amazon ec2', 'ec2'], mechanisms: [] },
+  // Build tools are same-slot rivals: Maven work is not Gradle
+  // evidence and vice versa.
+  { tool: 'Gradle', aliases: ['gradle'], mechanisms: [] },
+  { tool: 'Maven', aliases: ['maven'], mechanisms: ['pom.xml'] },
   // Languages / frameworks / libraries: family work (frontend,
   // backend, scripting, ML) proves no named stack. A language's own
   // libraries/frameworks are mechanism evidence for the language.
@@ -836,6 +1014,26 @@ const TOOL_SPECIFIC_ANCHORS = [
   { tool: 'GitHub', aliases: ['github'], mechanisms: [] },
   { tool: 'GitLab', aliases: ['gitlab'], mechanisms: [] },
   { tool: 'Linux', aliases: ['linux'], mechanisms: [] },
+  // Auth mechanisms are named tech: generic authentication /
+  // authorization wording does not prove JWT or OAuth (the generic
+  // "Secure development" label anchors on them via ANCHOR_GROUPS;
+  // the reverse never holds).
+  { tool: 'JWT', aliases: ['json web tokens', 'json web token', 'jwt'], mechanisms: [] },
+  { tool: 'OAuth', aliases: ['oauth 2.0', 'oauth2', 'oauth'], mechanisms: [] },
+  // React work alone does not prove React Router; the bullet must
+  // name it (version remainder "7.x" is a qualifier, see below).
+  { tool: 'React Router', aliases: ['react router'], mechanisms: ['react-router'] },
+  // ES6+ is the modern-JavaScript label: JavaScript/TypeScript/
+  // framework work anchors it exactly as React work anchors
+  // JavaScript above. Claimed-only weave stays claim-to-confirm.
+  { tool: 'ES6', aliases: ['es6+', 'ecmascript', 'es6'], mechanisms: ['javascript', 'typescript', 'react', 'angular', 'vue', 'node.js'] },
+  // Named web frameworks: family work proves no named framework
+  // (the generic "Frameworks" label anchors on them via
+  // ANCHOR_GROUPS; the reverse never holds).
+  { tool: 'Django', aliases: ['django'], mechanisms: [] },
+  { tool: 'Flask', aliases: ['flask'], mechanisms: [] },
+  { tool: 'FastAPI', aliases: ['fastapi'], mechanisms: [] },
+  { tool: 'Laravel', aliases: ['laravel'], mechanisms: [] },
   // Business platforms: CRM/agile/ticket work proves no named platform.
   { tool: 'Salesforce', aliases: ['salesforce'], mechanisms: ['apex classes', 'apex code', 'soql'] },
   { tool: 'SAP', aliases: ['sap'], mechanisms: ['abap', 's/4hana'] },
@@ -885,23 +1083,218 @@ export function strictToolAnchor(skill, bulletText) {
   // Parenthetical alias spellings ("Google Cloud Platform (GCP)",
   // "Kubernetes (K8s)") are the same tool, not a sub-product.
   const anyAliasTokens = new Set(entry.aliases.flatMap((a) => normText(a).split(' ').filter(Boolean)))
+  // A version token is a qualifier, not a sub-product (28 Dec 2026,
+  // Alekya verify5): "React.js 19" was blocked on every React bullet
+  // because remainder "19" had to be named in the bullet, so a held/
+  // prove skill with real bullet evidence read prep_doc_only and the
+  // writer got zero assignments. "Java 17" / "Angular 10/12" /
+  // "React Router 7.x" are the same skill at a version; a real
+  // sub-product remainder ("Tableau Prep", "AWS Lambda") is not a
+  // version token and must still be named.
+  const isVersionToken = (tok) => /^v?\d+(?:\.\d+)*(?:\.x)?\+?$/.test(tok) || tok === 'x'
   const remainder = skillLow.split(' ').filter(Boolean).filter((tok) => {
     const i = aliasTokens.indexOf(tok)
     if (i >= 0) { aliasTokens.splice(i, 1); return false }
-    return !TOOL_SKILL_QUALIFIERS.has(tok) && !anyAliasTokens.has(tok)
+    return !TOOL_SKILL_QUALIFIERS.has(tok) && !anyAliasTokens.has(tok) && !isVersionToken(tok)
   })
   const remainderProven = remainder.every((tok) =>
     usable(tok) || usable(`${tok}s`) || (tok.endsWith('s') && usable(tok.slice(0, -1))))
-  const proven = Boolean(evidence) && remainderProven
+  // Explicit version mismatch (28 Dec 2026 Lane B audit): the
+  // version-token qualifier above let "Java 21" anchor on a bullet
+  // that explicitly did the work in Java 8. A version token is
+  // still a qualifier when the bullet names the tool generically
+  // ("React.js 19" on a React bullet, "Java 21" on a Java bullet —
+  // the claimed version is the candidate's to confirm, prep-verify
+  // as before), and a matching explicit version anchors. But when
+  // the bullet names the tool ONLY at a different explicit version,
+  // that bullet is evidence of the other version, never of this
+  // one. "Upgraded Java 8 services to Java 21" carries a matching
+  // mention and anchors; "Angular 10/12" carries both versions.
+  // Java 1.8 is Java 8 (canonicalised for Java only). A version on
+  // a mechanism ("Spring Boot 3.2" for a Java 21 skill) is not the
+  // tool's version and never counts here.
+  const skillVersions = skillLow.split(' ').filter((tok) =>
+    isVersionToken(tok) && tok !== 'x')
+  let versionMismatch = null
+  if (skillVersions.length > 0) {
+    const canon = (v) => {
+      const bare = v.replace(/^v/, '').replace(/\+$/, '')
+      return entry.tool === 'Java' ? bare.replace(/^1\.(\d+)$/, '$1') : bare
+    }
+    const compatible = (skillV, bulletV) => {
+      if (skillV.endsWith('+')) {
+        return Number(canon(bulletV).split('.')[0]) >= Number(canon(skillV).split('.')[0])
+      }
+      const a = canon(skillV).split('.').filter((p) => p !== 'x')
+      const b = canon(bulletV).split('.').filter((p) => p !== 'x')
+      const n = Math.min(a.length, b.length)
+      return a.slice(0, n).join('.') === b.slice(0, n).join('.')
+    }
+    // Version carriers: the tool's own aliases, plus JDK for Java
+    // ("Java services on JDK 8" is explicit Java 8 evidence).
+    const carriers = entry.tool === 'Java' ? [...entry.aliases, 'jdk'] : entry.aliases
+    const bulletVersions = []
+    for (const carrier of carriers) {
+      const carrierRe = new RegExp(
+        // Digit may touch the name ("Java8", "React19"); a letter
+        // may not ("Java" inside "JavaScript" is not a mention).
+        `(?<![A-Za-z0-9+#])${escapeRe(carrier)}(?![A-Za-z+#])` +
+        `[\\s\\-_/]*v?(\\d+(?:\\.\\d+)*(?:\\.x)?\\+?)(?:\\s*/\\s*v?(\\d+(?:\\.\\d+)*(?:\\.x)?\\+?))?`,
+        'gi')
+      for (const m of text.matchAll(carrierRe)) {
+        // A count/percent touching the name ("Java 8,000 requests",
+        // "React 18.5% faster") is a metric, not a version.
+        const afterVersion = text.slice(m.index + m[0].length, m.index + m[0].length + 4)
+        if (/^%/.test(afterVersion) || /^,\d/.test(afterVersion)) continue
+        // A negated/licence mention ("no Java 8 experience; built
+        // Java services") is not evidence of that version either.
+        const clauseStart = Math.max(text.lastIndexOf(';', m.index), text.lastIndexOf('.', m.index))
+        const before = text.slice(Math.max(clauseStart + 1, m.index - 45), m.index)
+        if (/\b(no|not|never|without|unfamiliar|lack\w*|zero)\b[^.;]{0,35}$/i.test(before) &&
+            !/\b(?:not\s+(?:only|just)|no\s+(?:fewer|more|less)\s+than)\b/i.test(before)) continue
+        bulletVersions.push(m[1], ...(m[2] ? [m[2]] : []))
+      }
+    }
+    if (bulletVersions.length > 0 &&
+        !bulletVersions.some((bv) => skillVersions.some((sv) => compatible(sv, bv)))) {
+      versionMismatch = bulletVersions[0]
+    }
+  }
+  const proven = Boolean(evidence) && remainderProven && !versionMismatch
   return {
     tool: entry.tool,
     proven,
     blocked: !proven,
     evidence: proven ? evidence : null,
+    versionMismatch,
     reasons: [proven
       ? `bullet names ${entry.tool} evidence "${evidence}"`
-      : `tool-specific skill "${skill}": bullet does not name ${entry.tool} or a ${entry.tool}-specific mechanism; family/adjacent-tool work does not prove ${entry.tool} usage`],
+      : versionMismatch
+        ? `version-specific skill "${skill}": bullet names ${entry.tool} ${versionMismatch}, a different explicit version; ${entry.tool} ${versionMismatch} work does not prove ${skill} usage`
+        : `tool-specific skill "${skill}": bullet does not name ${entry.tool} or a ${entry.tool}-specific mechanism; family/adjacent-tool work does not prove ${entry.tool} usage`],
   }
+}
+
+/**
+ * Shared anchor-evidence scoring (28 Dec 2026 five-resume verify,
+ * Lane A): ONE evidence model for the brief anchorScore below and
+ * bulletEngine/anchorScore.js — they had diverged (a shared token
+ * scored +2 in one, +1 in the other), so a single shared word
+ * ("power" in Power BI, "risk" in at-risk segments) or a single
+ * generic group word ("inventory" dashboards, "audit"-ready
+ * reporting, "classification" corrections) passed the sense
+ * threshold alone and a false weave shipped flagged-only.
+ *
+ * Evidence model (dynamic, no skill-name patches):
+ *  - a shared content token of a multi-word skill is +1, never
+ *    enough alone; two distinct tokens, or a token plus group
+ *    evidence, reach the threshold of 2;
+ *  - a group hit is STRONG (+2) only when it is specific evidence:
+ *    the skill is an exact group term and the hit term belongs to
+ *    that one group only, the hit shares a content token with the
+ *    skill (the bullet did that named work), or the hit is a named
+ *    tool/mechanism from the strict table;
+ *  - any other group hit is WEAK adjacency (+1): two distinct weak
+ *    hits in one group still anchor a generic label, one generic
+ *    word never does;
+ *  - a hit term made only of the skill's own tokens is the token
+ *    evidence already counted, never a second independent proof.
+ * Callers supply their anchor groups and their usable-hit check
+ * (negation/licence scoping differs by lane); the weighting — the
+ * part that must never diverge — lives here only.
+ */
+const ANCHOR_TOKEN_STOP = new Set([
+  'development', 'management', 'analysis', 'gathering', 'testing',
+  'reporting', 'data', 'machine', 'learning', 'compliance',
+  'business', 'quality', 'assurance', 'process', 'operations',
+  'support', 'service', 'services', 'modeling', 'modelling',
+  'design', 'system', 'systems', 'general', 'advanced',
+  'professional',
+])
+const STRICT_EVIDENCE_TERMS = new Set(
+  TOOL_SPECIFIC_ANCHORS.flatMap((e) => [...e.aliases, ...e.mechanisms])
+    .map((t) => normText(t)))
+export function scoreAnchorEvidence({ skill, groups = [], hit } = {}) {
+  const low = normText(skill)
+  if (!low || typeof hit !== 'function') return { score: 0, reasons: [] }
+  const rawTokens = low.split(/[^a-z0-9+#/]+/).filter(Boolean)
+  const contentToks = [...new Set(rawTokens.filter(
+    (t) => t.length >= 3 && !ANCHOR_TOKEN_STOP.has(t)))]
+  let score = 0
+  const reasons = []
+  let tokenScore = 0
+  for (const tok of contentToks) {
+    const variants = [tok, `${tok}s`, tok.replace(/s$/, ''),
+      tok.replace(/ing$/, ''), tok.replace(/ing$/, 'e'),
+      tok.replace(/ing$/, 'ed'),
+      tok.replace(/tion$/, 'te'), tok.replace(/tion$/, 'ted'),
+      tok.replace(/tion$/, 'ting'), tok.replace(/ment$/, ''),
+      tok.replace(/ation$/, ''), tok.replace(/ation$/, 'ed'),
+      tok.replace(/ation$/, 'ing')]
+      .filter((v, i, a) => v.length >= 3 && a.indexOf(v) === i)
+    if (variants.some((v) => hit(v))) {
+      tokenScore += 1
+      reasons.push(`bullet names "${tok}" from the skill`)
+    }
+  }
+  score += Math.min(2, tokenScore)
+  // Group terms are compared normalized ("ci/cd" skill vs "ci/cd"
+  // group term both fold to "ci cd"); hits run on the raw term
+  // with morphology variants ("indexing" evidence in "indexes").
+  const normGroups = groups.map((g) => g.map((term) => normText(term)))
+  const groupCountOf = (term) =>
+    normGroups.filter((g) => g.includes(normText(term))).length
+  const hitTerm = (term) => [term,
+    term.replace(/ing$/, 'es'), term.replace(/ing$/, 'ed'),
+    term.replace(/ing$/, 's'), term.replace(/tion$/, 'ted')]
+    .filter((v, i, a) => v.length >= 3 && a.indexOf(v) === i)
+    .some((v) => hit(v))
+  for (const group of groups) {
+    const exactTerm = group.some((g) => normText(g) === low)
+    const qualified = exactTerm || group.some((g) =>
+      wordBoundaryIncludes(low, g) || wordBoundaryIncludes(g, low))
+    if (!qualified) continue
+    let groupScore = 0
+    const weakHits = []
+    for (const g of group) {
+      if (normText(g) === low || !hitTerm(g)) continue
+      const hitTokens = normText(g).split(/[^a-z0-9+#/]+/).filter(Boolean)
+      // Same evidence as the token score, not independent proof
+      // (singular/plural tolerant: a "requirement" hit is the
+      // "requirements" token already counted).
+      const singular = (w) => w.replace(/s$/, '')
+      if (hitTokens.length && hitTokens.every((t) =>
+        rawTokens.some((r) => singular(r) === singular(t)))) continue
+      const sharesToken = hitTokens.some((t) => contentToks.includes(t))
+      // Exact label + a multiword work phrase is specific
+      // evidence even when the phrase sits in several groups
+      // ("acceptance criteria"); a single generic word is not.
+      const strong = sharesToken || STRICT_EVIDENCE_TERMS.has(normText(g)) ||
+        (exactTerm && (groupCountOf(g) <= 2 || hitTokens.length >= 2))
+      if (strong) {
+        groupScore = 2
+        reasons.push(`bullet work touches "${g}"`)
+        break
+      }
+      weakHits.push(g)
+    }
+    // Activity-label skills ("<domain> Management/Analysis/
+    // Reporting/..."): the domain token plus weak adjacency is
+    // still only domain proximity — dashboards FOR inventory KPIs
+    // are not inventory management. Weak hits do not count for
+    // these labels; strong group evidence still anchors them.
+    const activityLabel = rawTokens.some((tok) =>
+      ANCHOR_TOKEN_STOP.has(tok) &&
+      !['data', 'machine', 'learning', 'business', 'general',
+        'advanced', 'professional'].includes(tok))
+    if (groupScore === 0 && weakHits.length && !activityLabel) {
+      groupScore = Math.min(2, weakHits.length)
+      reasons.push(
+        `bullet work is adjacent to "${weakHits.slice(0, 2).join('", "')}" (weak evidence)`)
+    }
+    score += groupScore
+  }
+  return { score, reasons: [...new Set(reasons)].slice(0, 3) }
 }
 
 export function anchorScore(skill, bulletText) {
@@ -922,16 +1315,19 @@ export function anchorScore(skill, bulletText) {
       ? { score: 3, reasons: strict.reasons }
       : { score: 0, blocked: true, reasons: strict.reasons }
   }
+  // Competing specific tools / paradigms are not anchors for each
+  // other: an AWS Glue bullet is not evidence for Azure, a Tableau
+  // bullet is not evidence for Power BI, a MongoDB bullet is not
+  // SQL evidence and a GraphQL bullet is not REST evidence (28 Dec
+  // 2026 Lane B audit). Checked before the named-in-bullet return
+  // and the family groups below; competingToolInBullet itself
+  // returns null when the bullet also names the skill's own
+  // tool/paradigm, so both-present bullets still anchor.
+  const rival = competingToolInBullet(skill, bulletText)
+  if (rival) return { score: 0, blocked: true, reasons: [`bullet uses ${rival}, a competing tool; weaving ${skill} would invent usage`] }
   if (wordBoundaryIncludes(bulletText, skill)) {
     return { score: 3, reasons: ['skill already named in bullet'] }
   }
-  // Competing specific tools are not anchors for each other: an AWS
-  // Glue bullet is not evidence for Azure, a Tableau bullet is not
-  // evidence for Power BI (brief suggested exactly that).
-  const rival = competingToolInBullet(skill, bulletText)
-  if (rival) return { score: 0, blocked: true, reasons: [`bullet uses ${rival}, a competing tool; weaving ${skill} would invent usage`] }
-  const reasons = []
-  let score = 0
   // False leadership anchors mirror anchorScore.js (critic D):
   // "analysis led to ..." / "leading indicators" are not leadership.
   const anchorHit = (g) => {
@@ -947,18 +1343,12 @@ export function anchorScore(skill, bulletText) {
         : !/^\s+(?:indicators?|causes?|edge)\b/.test(after)
     })
   }
-  for (const group of ANCHOR_GROUPS) {
-    const skillInGroup = group.some((g) => skillLow === g || wordBoundaryIncludes(skillLow, g) || wordBoundaryIncludes(g, skillLow))
-    if (!skillInGroup) continue
-    const hit = group.find((g) => g !== skillLow && anchorHit(g))
-    if (hit) { score += 2; reasons.push(`bullet work touches "${hit}"`) }
-  }
-  const skillTokens = contentTokens(skill)
-  const bulletTokens = contentTokens(bulletText)
-  for (const t of skillTokens) {
-    if (bulletTokens.has(t)) { score += 1; reasons.push(`shared term "${t}"`) }
-  }
-  return { score, reasons: [...new Set(reasons)].slice(0, 3) }
+  // One shared evidence model with bulletEngine/anchorScore.js
+  // (scoreAnchorEvidence above): a single shared token or a single
+  // generic group word is weak evidence, never sense on its own.
+  return scoreAnchorEvidence({
+    skill, groups: ANCHOR_GROUPS, hit: anchorHit,
+  })
 }
 
 // ------------------------------------------------------------------ brief --
@@ -1106,7 +1496,7 @@ const NUMBER_WORDS = {
   twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70,
   eighty: 80, ninety: 90, hundred: 100,
 }
-const METRIC_UNIT_RE = '(?:%|per[-\\s]*cent|percent|pct|pc|teams?|reports?|dashboards?|users?|clients?|customers?|records?|rows?|queries|tickets?|defects?|bugs?|hours?|hrs?|days?|weeks?|months?|years?|yrs?|stakeholders?|systems?|pipelines?|workflows?|documents?|projects?|members?|engineers?|people|releases?|cycles?|claims?|providers?|clinics?|accounts?|leads?|regions?|locations?|countries|markets?|sites?|branches|stores?|warehouses?|departments?|vendors?|partners?|dollars?|x\\b|k\\b|m\\b|million|billion)'
+const METRIC_UNIT_RE = '(?:%|per[-\\s]*cent|percent|pct|pc|teams?|reports?|dashboards?|users?|clients?|customers?|records?|rows?|queries|tickets?|defects?|bugs?|hours?|hrs?|days?|weeks?|months?|years?|yrs?|stakeholders?|systems?|pipelines?|workflows?|documents?|projects?|members?|engineers?|people|releases?|cycles?|claims?|providers?|clinics?|accounts?|leads?|regions?|locations?|countries|markets?|sites?|branches|stores?|warehouses?|departments?|vendors?|partners?|dollars?|x\\b|k\\b|m\\b|thousand|million|billion)'
 
 export function extractNumberTokens(text = '') {
   const raw = foldUnicode(text)
@@ -1137,11 +1527,29 @@ export function extractNumberTokens(text = '') {
     if (/^(?:19|20)\d{2}$/.test(value) && !m[1] && !m[3] && !m[4]) continue
     // Scale suffix is arithmetic, not a unit: "$50k" == "$50,000" and
     // "10.0%" == "10%" — format-only changes are not invented metrics.
-    const scale = { k: 1e3, m: 1e6, b: 1e9 }[String(m[3] || '').toLowerCase()]
-    let unit = normUnit(m[3] && m[3] !== '+' && !scale ? m[3] : (m[4] || ''))
+    // Spelled scale after a digit is the same arithmetic: "$1.2
+    // million" == "$1.2M" (28 Dec audit lane: it tokenized as
+    // value 1.2 unit million, so a format-only rewrite read as a
+    // dropped + invented number).
+    const scaleWord = String(m[4] || '').toLowerCase()
+      .match(/^(thousand|million|billion)\b/)?.[1]
+    const scale = { k: 1e3, m: 1e6, b: 1e9,
+      thousand: 1e3, million: 1e6, billion: 1e9 }[
+      scaleWord || String(m[3] || '').toLowerCase()]
+    let unit = normUnit(m[3] && m[3] !== '+' && !scale ? m[3]
+      : (scaleWord ? '' : (m[4] || '')))
     if (scale) value = canonValue(String(parseFloat(value) * scale))
     else value = canonValue(value)
-    if (!unit && m[2].startsWith('$')) unit = 'usd'
+    if ((!unit || unit === 'million' || unit === 'billion')
+        && m[2].startsWith('$')) unit = 'usd'
+    // "1.2 million users" / "50 thousand dollars": the unit noun
+    // sits after the scale word the regex consumed as its unit.
+    if (scaleWord && !unit) {
+      const tail = raw.slice(re.lastIndex)
+        .match(new RegExp(`^\\s+(${METRIC_UNIT_RE})\\b`, 'i'))
+      if (tail && !/^(thousand|million|billion)$/i.test(tail[1]))
+        unit = normUnit(tail[1])
+    }
     tokens.push({
       raw: m[0].trim(),
       value,
@@ -1201,6 +1609,47 @@ export function extractNumberTokens(text = '') {
     tokens.push({ raw: m[0].trim(), value, unit, qualifier: '', plus: false, key: `${value}|${unit}`, spelled: true })
   }
   return tokens
+}
+
+/**
+ * Precise qualifier repair (28 Dec six-resume verify, Sahil):
+ * "approximately 40%" -> "40%", "more than 8 hours" -> "8 hours"
+ * strengthens the candidate's claim. The exact repair is putting
+ * the qualifier back in front of that number — not reverting the
+ * whole bullet (which loses the rewrite + woven USP) and not
+ * holding resume/prep. Also restores a dropped trailing "+"
+ * ("35K+" -> "35K"). A number whose token is absent entirely is
+ * dropped_number territory, not handled here.
+ * Returns { text, restored: [{raw, qualifier}] }.
+ */
+export function restoreDroppedQualifiers(original, rewritten) {
+  const orig = typeof original === 'string' ? original : ''
+  let text = typeof rewritten === 'string' ? rewritten : ''
+  const restored = []
+  if (!orig || !text) return { text, restored }
+  for (const tok of extractNumberTokens(orig)) {
+    if (!tok.qualifier && !tok.plus) continue
+    const match = extractNumberTokens(text).find((t) => t.key === tok.key)
+    if (!match) continue
+    if (tok.qualifier && !match.qualifier) {
+      // Insert the qualifier immediately before this number's raw
+      // form (first occurrence not already qualified).
+      const esc = match.raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const re = new RegExp(`(?<!\\b(?:up to|over|more than|nearly|almost|approximately|approx\\.?|about|around|estimated|at least)\\s)${esc}`, 'i')
+      if (re.test(text)) {
+        text = text.replace(re, `${tok.qualifier} ${match.raw}`)
+        restored.push({ raw: tok.raw, qualifier: tok.qualifier })
+      }
+    } else if (tok.plus && !match.plus && !match.qualifier) {
+      const esc = match.raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const re = new RegExp(`${esc}(?!\\+)`, 'i')
+      if (re.test(text)) {
+        text = text.replace(re, `${match.raw}+`)
+        restored.push({ raw: tok.raw, qualifier: '+' })
+      }
+    }
+  }
+  return { text, restored }
 }
 
 const DIRECTION_PAIRS = [
@@ -1285,7 +1734,7 @@ export const CURATED_SKILL_VOCAB = [
 // Ambiguous vocab words need tech context, else "go live" / "rest of the
 // team" / "excel at" read as invented skills.
 const VOCAB_CONTEXT_RE = {
-  Go: /\bGo\b(?!\s+(?:to|live|ahead|for|on|back)\b)|\bGolang\b/,
+  Go: /\bGo\b(?![-\s]+(?:to|live|ahead|for|on|back)\b)|\bGolang\b/,
   REST: /\bREST(?:ful)?\b/,
   Excel: /\bExcel\b(?!\s+(?:at|in)\b)/,
   Spark: /\b(?:Apache\s+)?Spark\b(?!\s+(?:interest|change|growth|innovation)\b)/,
@@ -1376,7 +1825,8 @@ export function checkRewrite({
           `bulletId "${id}" appears more than once in the rewrite output.`,
           'Return exactly one entry per bulletId.')
       } else seenBulletIds.set(String(id), true)
-      if (knownIdSet && !b.isNewAdded && !knownIdSet.has(String(id))) {
+      if (knownIdSet && !b.isNewAdded && !knownIdSet.has(String(id))
+          && !isCodeSplitBulletId(id, knownIdSet)) {
         push('unknown_bullet_id', 'error', id,
           `bulletId "${id}" is not a bullet on this resume.`,
           'Use only the exact bulletIds given; invented bullets are dropped.')
@@ -1395,8 +1845,14 @@ export function checkRewrite({
         `Contact detail "${piiInRewritten[0]}" appears in a rewritten bullet but not the original.`,
         'Remove contact details from bullets; they belong in the header only.')
     }
-    if (/\[(?:add|insert|metric|x%|todo)[^\]]*\]/i.test(rewritten)) {
-      push('placeholder', 'error', id, 'Bullet contains a bracket placeholder.', 'Remove the placeholder; write the finished bullet.')
+    // One placeholder definition (utils/placeholderGuard): bracket
+    // slots AND numeric-slot X shapes ("Served X+ users", "in
+    // X weeks", "__%", "N%") are writer errors; Gen X / 3X survive.
+    const placeholderSpan = placeholderHits(rewritten)[0]?.raw
+    if (placeholderSpan) {
+      push('placeholder', 'error', id,
+        `Bullet contains placeholder "${placeholderSpan}" in a numeric slot.`,
+        `Remove only "${placeholderSpan}" and finish that clause with the bullet's real work; invent no number or fact.`)
     }
 
     // Tense (current role present, ended role/project past).
@@ -1621,7 +2077,15 @@ export function checkRewrite({
     // the DOCX gate caught it, leaving a dangling stripped sentence.
     // Coverage mirrors metricLadder.tokenDeclared: same value, strong
     // unit (%/x/k/m/b) exact, weak unit either side empty or equal.
-    const declaredTokens = listedMetrics.flatMap((d) => extractNumberTokens(String(d)))
+    // Verify7: a declared suggestedBaseline IS a declaration — its
+    // pair numbers are prep-disclosed suggested sizes, not invented
+    // unflagged numbers. Counting only addedMetrics flagged every
+    // honest baseline "metric_unflagged" (exp_001_b08 about 7 days,
+    // exp_002_b02 about 1.5) and blocked the ship gate.
+    const baselineDeclaration = typeof b.suggestedBaseline === 'string'
+      && b.suggestedBaseline.trim() ? [b.suggestedBaseline] : []
+    const declaredTokens = [...listedMetrics, ...baselineDeclaration]
+      .flatMap((d) => extractNumberTokens(String(d)))
     const uncovered = newNumberTokens.filter((t) => !declaredTokens.some((d) =>
       d.value === t.value &&
       (['%', 'x', 'k', 'm', 'b'].includes(t.unit)
@@ -1629,38 +2093,34 @@ export function checkRewrite({
         : (!d.unit || !t.unit || d.unit === t.unit))))
     if (uncovered.length > 0) {
       push('metric_unflagged', 'error', id,
-        listedMetrics.length === 0
+        listedMetrics.length === 0 && baselineDeclaration.length === 0
           ? `New number(s) ${[...new Set(newNumbers)].join(', ')} appear but addedMetrics is empty.`
-          : `New number(s) ${[...new Set(uncovered.map((t) => t.raw))].join(', ')} are not covered by addedMetrics [${listedMetrics.join(', ')}].`,
-        'List every suggested metric in addedMetrics so it stays flagged suggested_unverified for admin.')
+          : `New number(s) ${[...new Set(uncovered.map((t) => t.raw))].join(', ')} are not covered by addedMetrics [${listedMetrics.join(', ')}]${baselineDeclaration.length ? ` or suggestedBaseline "${baselineDeclaration[0]}"` : ''}.`,
+        'List every suggested metric in addedMetrics (a baseline pair in suggestedBaseline) so it stays flagged suggested_unverified for admin.')
     }
     if (listedMetrics.length > 0 && b.metricStatus !== 'suggested_unverified') {
       push('metric_unflagged', 'error', id,
         `addedMetrics present but metricStatus is "${b.metricStatus || 'missing'}", not "suggested_unverified".`,
         'Set metricStatus to suggested_unverified; suggested metrics are never verified facts.')
     }
-    // Suggested-size + basis policy (v7 metric cap): a declared result
-    // claim over 50% (95% cut) is blocked even when declared; scope
-    // share ("80% of SKUs") is the only exception. A metric-lane
-    // declaration (metricBasis fields present) with an empty basis
-    // declared a number it cannot justify — blocked. Original
-    // candidate percentages are preserved claims, never size-blocked.
-    // Basis contract (critic v8/D): a metric-lane declaration
-    // (basis fields present / explicitly required) needs a QUALITY
-    // basis — junk filler ("a" x21) is not a basis. Legacy shapes
-    // from lanes whose schema never asked for a basis are not
-    // errored here; the DOCX gate requires a quality basis for
-    // every declared metric regardless of shape, so a basis-free
-    // legacy declaration is stripped there with disclosure, never
-    // shipped (gate API bypass closed in metricLadder policy).
+    // Suggested-size policy (v7 metric cap): a declared result claim
+    // over 50% (95% cut) is blocked even when declared; scope share
+    // ("80% of SKUs") is the only exception. Original candidate
+    // percentages are preserved claims, never size-blocked.
+    // Basis (Lane A audit, 28 Dec): an empty/junk metricBasis (junk
+    // filler "a" x21 is not a basis) no longer drops a clean rewrite
+    // as an error — callers revert on errors, and a basis that was
+    // simply not stored must not lose the bullet. It is a review
+    // flag: metricLadder reconstructs the basis honestly and flags
+    // basisMissing/basisReconstructed in prep/admin disclosure.
     if (listedMetrics.length > 0 &&
         (b.requireMetricBasis === true ||
           ['metricBasis', 'metricVerify', 'metricInterviewQuestion', 'metricDefend']
             .some((k) => k in b)) &&
         !isQualityMetricBasis(b.metricBasis)) {
-      push('metric_basis_missing', 'error', id,
-        `Declared suggested metric(s) ${listedMetrics.join(', ')} have an empty or junk metricBasis.`,
-        'Fill metricBasis with why this size makes sense for this work, or remove the suggested number.')
+      push('metric_basis_missing', 'review', id,
+        `Declared suggested metric(s) ${listedMetrics.join(', ')} have an empty or junk metricBasis; rewrite kept, basis reconstructed and flagged for verify.`,
+        'Fill metricBasis with why this size makes sense for this work, or verify the reconstructed basis with the candidate.')
     }
     // Fraction-word result claims (critic v8/D HIGH): "by one-third",
     // "by a quarter", "two-thirds fewer" carry no digit, so the
@@ -1782,9 +2242,12 @@ export function checkRewrite({
 
   for (const [opener, count] of openerCounts) {
     if (count >= 3) {
-      push('generic_bullet', 'review', null,
-        `Opener "${opener}" repeats ${count} times.`,
-        'Vary openers with verbs that match each bullet\'s actual work.')
+      const ids = (Array.isArray(bullets) ? bullets : [])
+        .filter((b) => firstWord(String(b?.rewritten || b?.rewrittenText || '')).toLowerCase() === opener)
+        .map((b) => b.bulletId).filter(Boolean)
+      push('generic_bullet', 'review', ids[2] || null,
+        `Opener "${opener}" repeats ${count} times on bullets ${ids.join(', ')}.`,
+        `Change only the opening verb "${opener}" on ${ids.slice(2).join(', ') || 'the later bullets'} to the verb of that bullet's actual work; keep the first two and touch nothing else.`)
     }
   }
 
@@ -1824,7 +2287,7 @@ export function checkRewrite({
 
   // Summary voice gate (Aditya 27 Dec 2026): the output voice must match the code
   // decision (brief.summaryVoice) — on a no-I decision, I/my/me 0;
-  // on a first-person decision, I 1-4 natural, empty phrase 0, 40-60
+  // on a first-person decision, I 1-4 natural, empty phrase 0, 40-75
   // words, a specific number/tool present. A small fault = an exact fix
   // instruction back to the writer (small-fault pattern), not a fallback.
   if (brief?.summaryVoice?.voice && summaryText) {
@@ -1837,12 +2300,15 @@ export function checkRewrite({
   }
   // Summary overview critic gate (Aditya 27 Dec 2026 03:09): the summary
   // must be an overview of the whole resume — strong point coverage, proven skill,
-  // a real metric, no tool-list opening, no empty phrase, 40-60
+  // a real metric, no tool-list opening, no empty phrase, 40-75, top-fact coverage and summary tense
   // words. Code measurement here, decision piggybacked in the same critic call
   // (summaryCoverage packet), no separate call. A gap = an exact small fix.
   if (summaryText) {
     const cov = measureSummaryCoverage({ summary: summaryText, bullets,
-      skills: existingSkills, targetRole: brief?.targetRole || targetRole || '' })
+      skills: existingSkills, targetRole: brief?.targetRole || targetRole || '',
+      // 28 Dec verify5: declared top facts come from the candidate's
+      // own summary — same must-cover set the ship repair enforces.
+      originalSummary: originalSummary || '' })
     for (const issue of cov.issues) {
       // the words/empty voice gate already gives an error — no duplicate.
       if ((issue.slot === 'words' || issue.slot === 'no_khaali')
@@ -1882,21 +2348,53 @@ export function checkRewrite({
   }
   // Summary invention: new metrics / missing skills appearing only in the
   // rewritten summary are unflagged claims (no addedMetrics mechanism there).
+  // Verify14: a summary number that traces to a bullet's declared
+  // suggestedBaseline / addedMetrics AND is present in that bullet's
+  // shipped rewritten text is prep-disclosed suggested — same status as
+  // in the bullet — not invented (the rebuild summary copies the shipped
+  // baseline clause, e.g. exp_002_b02 "down to about 1.5 seconds from
+  // about 2.5", and flagging it blocked the ship gate). Declaration
+  // alone without the number in the shipped text is a phantom and earns
+  // no credit; shipped text without a declaration earns none either.
+  // Exact token keys (value|unit, extractNumberTokens) on all three
+  // legs, same as the original-number credit below.
   if (summaryText) {
     const origSummaryKeys = new Set(extractNumberTokens(originalSummary || '').map((t) => t.key))
     const origBulletKeys = new Set(
       (Array.isArray(bullets) ? bullets : []).flatMap((b) => extractNumberTokens(b?.original || '').map((t) => t.key))
     )
+    const declaredShippedKeys = new Set()
+    for (const b of Array.isArray(bullets) ? bullets : []) {
+      if (!b || typeof b !== 'object') continue
+      const declarations = [
+        ...(typeof b.suggestedBaseline === 'string' && b.suggestedBaseline.trim()
+          ? [b.suggestedBaseline] : []),
+        ...(Array.isArray(b.addedMetrics) ? b.addedMetrics : []),
+      ]
+      if (declarations.length === 0) continue
+      const shippedKeys = new Set(
+        extractNumberTokens(b.rewritten || b.rewrittenText || '').map((t) => t.key))
+      for (const d of declarations) {
+        for (const t of extractNumberTokens(String(d))) {
+          if (shippedKeys.has(t.key)) declaredShippedKeys.add(t.key)
+        }
+      }
+    }
     for (const tok of extractNumberTokens(summaryText)) {
       if (/years?|yrs?/.test(tok.unit)) continue // YOE handled above
       // "3+ years" tokenizes with the unit separated by '+'; the verified
       // YOE figure is not an invented summary metric.
       if (Number.isFinite(verifiedNum) && verifiedNum > 0 &&
           parseFloat(tok.value) === verifiedNum &&
-          new RegExp(`${tok.value}\\+?\\s*(?:years?|yrs?)\\b`, 'i').test(summaryText)) continue
-      if (!origSummaryKeys.has(tok.key) && !origBulletKeys.has(tok.key)) {
+          // Regex-audit 28 Dec: tok.value is literal — unescaped
+          // dot let "2.5" match "2x5 years" and exempt an invented
+          // summary metric. Escape the dot; left lookaround stops
+          // "2.5" matching inside "12.5 years".
+          new RegExp(`(?<![\\d.])${String(tok.value).replace(/\./g, '\\.')}\\+?\\s*(?:years?|yrs?)\\b`, 'i').test(summaryText)) continue
+      if (!origSummaryKeys.has(tok.key) && !origBulletKeys.has(tok.key) &&
+          !declaredShippedKeys.has(tok.key)) {
         push('summary_invented_metric', 'error', null,
-          `Summary metric "${tok.raw}" appears in neither the original summary nor any original bullet.`,
+          `Summary metric "${tok.raw}" appears in neither the original summary, any original bullet, nor a declared suggested baseline/metric shipped in a bullet.`,
           'Remove it, or use only a verified headline figure with its qualifier.')
       }
     }
@@ -1926,15 +2424,17 @@ export function checkRewrite({
     if (seniorRe.test(foldUnicode(summaryText)) && !seniorRe.test(foldUnicode(originalSummary || '')) &&
         !seniorRe.test(foldUnicode(roleTitles)) &&
         (!Number.isFinite(verifiedNum) || verifiedNum < 5)) {
+      const levelSpan = summaryText.match(seniorRe)?.[0] || 'Senior'
       push('seniority_invented', 'error', null,
-        'Summary claims a Senior/Staff/Principal/Lead level that no original role title or verified experience supports.',
-        'Use the candidate\'s real level; never inflate seniority.')
+        `Summary claims level "${levelSpan}" that no original role title or verified experience supports.`,
+        `Remove only "${levelSpan}" from the summary title phrase; use the candidate's real level, touch nothing else.`)
     }
   }
   if (Number.isFinite(verifiedNum) && verifiedNum > 0 && verifiedNum < 5 && /\bexpert in\b|\bmastery of\b/i.test(summaryText)) {
+    const expertSpan = summaryText.match(/\bexpert in\b|\bmastery of\b/i)?.[0] || 'Expert in'
     push('generic_bullet', 'review', null,
-      `Summary says Expert/Mastery with ${verifiedYoe} verified experience.`,
-      'Calibrate to Skilled in / Hands-on with.')
+      `Summary says "${expertSpan}" with ${verifiedYoe} verified experience.`,
+      `Replace only "${expertSpan}" with "Skilled in" / "Hands-on with"; touch nothing else in the summary.`)
   }
 
   // Section preservation: nothing present in canonical may vanish in output.
@@ -2204,6 +2704,15 @@ export function buildAdminFlags(bullets = [], { missingSkills = [], existingSkil
         metricStatus: 'suggested_unverified', addedMetrics: b.addedMetrics,
         rewritten: b.rewritten || b.rewrittenText || '', original: b.original || '',
         action: 'Suggested metric added to DOCX by default and disclosed in the preparation document; verify or adjust with the candidate on the call.',
+      })
+    }
+    if (typeof b.suggestedBaseline === 'string' && b.suggestedBaseline.trim()) {
+      flags.push({
+        bulletId: b.bulletId || null, kind: 'suggested_baseline',
+        metricStatus: 'suggested_unverified',
+        suggestedBaseline: b.suggestedBaseline,
+        rewritten: b.rewritten || b.rewrittenText || '', original: b.original || '',
+        action: 'Suggested baseline added by us around the candidate percent (percent unchanged, reader math exact) and disclosed in the preparation document with please-check/swap/defend; verify the real before-after on the call.',
       })
     }
     if (b.isNewAdded) {

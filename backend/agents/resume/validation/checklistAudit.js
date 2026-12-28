@@ -8,8 +8,12 @@
 // absent the input-compare checks return exercised:false — never a
 // fake pass. Check 26 (no invented events) needs an LLM judge and is
 // NOT faked here; it stays manual/critic in the checklist file.
-import { checkBulletTense } from './rewriteGuards.js'
+import { checkBulletTense, extractNumberTokens } from './rewriteGuards.js'
+import { neighbourGrammarIssues } from './dictionaryRepair.js'
+import { placeholderHits } from '../../../utils/placeholderGuard.js'
+import { hasMarkdownLeak } from '../../../utils/markdownGuard.js'
 import { todayIST, computeDateFacts } from '../../../utils/todayDate.js'
+import { hasMetricNumber, computeDensityFromTexts } from '../bulletEngine/metricNumber.js'
 const s67=(v)=>typeof v==='string'?v:'' // Round67: array/object garbage asal text nahi
 
 
@@ -29,6 +33,10 @@ export function stripCodedNames(t) {
     // gatefix: version/standard/code numbers are NOT metrics — Claude
     // counted Alekya 7/24, digit-scan said 11/24 (WCAG 2.1, Section
     // 508, Bootstrap 4.x, OAuth 2.0, Angular 10/12, EDI 837...).
+    // Lane A audit (28 Dec): tech-name versions are not metrics —
+    // Angular 12 / Angular (7/10/12) / Bootstrap 4.x/5.x / React 18
+    // must not count as quantified (budget + audit density).
+    .replace(/\b(?:bootstrap|angular(?:js)?|react(?:\s*native)?|vue(?:\.?js)?|node(?:\.?js)?|java(?:script)?|typescript|python|spring(?:\s*boot)?|html|css|oauth|wcag|webpack|jest|kubernetes|docker|postgresql|postgres|mysql|mongodb|redis|kafka|elasticsearch|next(?:\.?js)?|express|django|flask|laravel|rails|php|\.?net|go|rust|swift|kotlin|android|ios|sql\s*server|section|iso|soc|pci(?:\s*dss)?)\s*(?:\.js)?\s*-?\s*v?\s*\(?\s*\d+(?:\.\d+)*(?:\.x)?(?:\s*\/\s*\d+(?:\.\d+)*(?:\.x)?)*\s*\)?/gi, 'VERSION')
     .replace(/\bSection\s+\d+\b/gi, 'SECTION')
     .replace(/\bWCAG\s*[\d.]*/gi, 'WCAG')
     .replace(/\bEDI(?:\s+X12)?\s*\d{3}(?:\s*\/\s*\d{3})?\b/gi, 'EDI')
@@ -39,13 +47,12 @@ export function stripCodedNames(t) {
     .replace(/\b\d+\s*\/\s*\d+\b/g, 'VERSION')
     .replace(/\b[A-Za-z]{1,5}\d+(?:\.\d+)?(?:\.js)?\b/g, 'CODE')
     .replace(/\b\d+-person\b/gi, 'TEAM')
+    .replace(/\b\d+(?:\.\d+)?\+?\s*(?:years?|yrs?|months?)\b/gi, 'DURATION')
 }
-const WORD_FRACTION_RE = /\b(?:about|roughly|nearly|almost|approximately)\s+(?:half|a\s+half|two[-\s]thirds|a\s+third|a\s+quarter|double)\b|\broughly\s+halve[sd]?\b/i
-// 61 gatefix2: spelled-out cardinal quantifying a noun is a metric
-// ("three Agile sprints" — Claude counted Sahil 11/23, digit-scan 10/23).
-// "one" excluded (article-like: "One policy change...").
-const WORD_NUMBER_RE = /\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\s+(?:[A-Za-z]+\s+)?(?:sprints?|teams?|reports?|dashboards?|systems?|services?|jobs?|releases?|groups?|categories|types?|sources?|stakeholders?|users?)\b/i
-const hasNumber = (t) => /\d/.test(stripCodedNames(t)) || WORD_FRACTION_RE.test(s67(t)) || WORD_NUMBER_RE.test(s67(t))
+// One density predicate (verify11): metricNumber.hasMetricNumber —
+// codes/versions stripped, spelled-out quantities counted, same as
+// planner + canonical. stripCodedNames above stays for numbersIn.
+const hasNumber = (t) => hasMetricNumber(s67(t))
 const numbersIn = (t) => [...stripCodedNames(t).matchAll(/\$?\d[\d,]*(?:\.\d+)?\s*(?:%|[kKmM]\b|\+)?/g)]
   .map((m) => m[0].replace(/[\s,]/g, '').toLowerCase()).filter((s) => /\d/.test(s))
 const normNum = (s) => String(s).replace(/[\s,$]/g, '').toLowerCase()
@@ -164,7 +171,11 @@ export function auditChecklist(bullets = [], opts = {}) {
     promptMessages = null, dateFacts = null, headline = '', skillsLines = null,
     certifications = null, domainKeywords = null,
     addedCount = null, addedCurrentCount = null } = opts
-  const list = (Array.isArray(bullets) ? bullets : []).filter((b) => text(b).trim())
+  const rawList = Array.isArray(bullets) ? bullets : []
+  // Empty shipped bullets were filtered out before every check, so
+  // an empty bullet in the final text audited clean (28 Dec lane).
+  const emptyBullets = rawList.filter((b) => !text(b).trim()).length
+  const list = rawList.filter((b) => text(b).trim())
   const texts = list.map(text)
   const expIdx = list.map((b, i) => (b?.section === 'projects' ? -1 : i)).filter((i) => i >= 0)
   const expTexts = expIdx.map((i) => texts[i])
@@ -176,21 +187,26 @@ export function auditChecklist(bullets = [], opts = {}) {
   // 1-2. Density. Fix: cap-limited density is a WARNING, not a fail —
   // 24 bullets, 0 original numbers, cap 6 added => 25% max, target
   // 40-50% is unreachable by construction.
-  const densityOf = (arr) => ({
-    withNumber: arr.filter(hasNumber).length, total: arr.length,
-    pct: arr.length ? Math.round((arr.filter(hasNumber).length / arr.length) * 1000) / 10 : null,
-  })
-  const density = densityOf(expTexts)
+  const densityOf = (arr) => {
+    const d = computeDensityFromTexts(arr)
+    return { withNumber: d.quantified, quantified: d.quantified,
+      unquantified: d.unquantified, total: d.total, pct: d.quantifiedPct,
+      quantifiedPct: d.quantifiedPct, source: d.source }
+  }
+  // Verify11: density denominator = ALL shipped bullets (exp +
+  // projects), same as canonicalNumbers — exp-only read 43% beside
+  // canonical 25%. Current-role density below stays a labelled subset.
+  const density = densityOf(texts)
   const currentDensity = densityOf(currentTexts)
-  const origNumberBullets = expIdx.filter((i) => list[i]?.original && hasNumber(list[i].original)).length
-  const maxAchievablePct = tagsAvailable && expTexts.length
-    ? Math.round(((origNumberBullets + Math.min(6, expTexts.length - origNumberBullets))
-      / expTexts.length) * 1000) / 10
-    : (addedCount !== null && expTexts.length
+  const origNumberBullets = list.filter((b) => b?.original && hasNumber(b.original)).length
+  const maxAchievablePct = tagsAvailable && texts.length
+    ? Math.round((100 * (origNumberBullets + Math.min(6, texts.length - origNumberBullets)))
+      / texts.length)
+    : (addedCount !== null && texts.length
       // PDF gate: originals = numbered minus tool-added (upper bound);
       // cap 6 added total. Labelled estimate, not a tag proof.
-      ? Math.round(((Math.max(0, density.withNumber - addedCount)
-        + Math.min(6, expTexts.length)) / expTexts.length) * 1000) / 10
+      ? Math.round((100 * (Math.max(0, density.withNumber - addedCount)
+        + Math.min(6, texts.length))) / texts.length)
       : null)
   density.maxAchievablePct = maxAchievablePct
   density.status = density.pct === null ? 'not-exercised'
@@ -364,10 +380,25 @@ export function auditChecklist(bullets = [], opts = {}) {
     let originalNumbersChecked = 0; let originalNumbersChanged = 0
     for (const b of list) {
       if (!b?.original) continue
-      const outNums = new Set(numbersIn(text(b)).map(normNum))
-      for (const n of numbersIn(b.original)) {
+      // One number definition (extractNumberTokens): spelled
+      // numbers ("thirty percent" -> "40%"), versions ("Python
+      // 3.11" -> "3.12") and scale forms ("1k" == "1,000",
+      // "$1.2M" == "$1.2 million") compare by value+unit. The old
+      // digit scan stripped versions/codes and never saw spelled
+      // numbers, so those original-number changes audited clean.
+      const outKeys = new Set(extractNumberTokens(text(b)).map((x) => x.key))
+      for (const tok of extractNumberTokens(String(b.original))) {
         originalNumbersChecked += 1
-        if (!outNums.has(normNum(n))) originalNumbersChanged += 1
+        if (!outKeys.has(tok.key)) originalNumbersChanged += 1
+      }
+      // Calendar year swapped ("In 2023..." -> "In 2024...") is a
+      // changed fact; a dropped year is detail loss, not a change.
+      const yearsOf = (x) => new Set(String(x).match(/\b(?:19|20)\d{2}\b/g) || [])
+      const origYears = yearsOf(b.original); const outYears = yearsOf(text(b))
+      if (origYears.size && outYears.size
+          && [...origYears].some((y) => !outYears.has(y))) {
+        originalNumbersChecked += origYears.size
+        originalNumbersChanged += [...origYears].filter((y) => !outYears.has(y)).length
       }
     }
     let roleFactChanges = null
@@ -398,14 +429,46 @@ export function auditChecklist(bullets = [], opts = {}) {
     const prepMetrics = prepEntries.map((p) => ({
       bulletId: p.bulletId, metric: String(p.metric || (p.metrics || [])[0] || ''),
     })).filter((p) => p.metric)
+    // Short metrics ("40%") have no >2-char tokens, so overlap()
+    // read 0 and a perfectly traced 40% counted added-without-prep
+    // AND prep-without-added. Exact/number-key equality first.
+    const normMetric = (x) => String(x).toLowerCase().replace(/\s+/g, ' ').trim()
+    const metricKeys = (x) => new Set(extractNumberTokens(String(x)).map((k) => k.key))
     const match = (a, b) => a.bulletId === b.bulletId
-      && (overlap(a.metric, b.metric) >= 0.5 || overlap(b.metric, a.metric) >= 0.5)
+      && (normMetric(a.metric) === normMetric(b.metric)
+        || [...metricKeys(a.metric)].some((k) => metricKeys(b.metric).has(k))
+        || overlap(a.metric, b.metric) >= 0.5 || overlap(b.metric, a.metric) >= 0.5)
     const addedWithoutPrep = added.filter((a) => !prepMetrics.some((p) => match(a, p))).length
     const prepWithoutAdded = prepMetrics.filter((p) => !added.some((a) => match(a, p))).length
+    // Undeclared invented numbers: a number in the shipped bullet
+    // that is in neither the original, the declared addedMetrics/
+    // baseline/keywords, nor the prep entry is an undisclosed
+    // claim — traceability previously only compared declarations
+    // against prep, so declaring nothing audited clean.
+    let undeclaredNumbers = 0
+    const undeclaredDetail = []
+    for (const b of list) {
+      if (!b?.original) continue
+      const declaredText = [
+        ...(b.addedMetrics || []), b.suggestedBaseline || '',
+        ...(b.addedKeywords || []), ...(b.wovenMissingSkills || []),
+        ...prepMetrics.filter((p) => p.bulletId === b.bulletId).map((p) => p.metric),
+      ].join(' ')
+      const allowed = new Set([
+        ...extractNumberTokens(String(b.original)).map((x) => x.key),
+        ...extractNumberTokens(declaredText).map((x) => x.key),
+      ])
+      const seen = new Set()
+      for (const tok of extractNumberTokens(text(b))) {
+        if (allowed.has(tok.key) || seen.has(tok.key)) continue
+        seen.add(tok.key); undeclaredNumbers += 1
+        undeclaredDetail.push({ bulletId: b.bulletId || null, number: tok.raw, key: tok.key })
+      }
+    }
     traceable = {
       exercised: true, addedCount: added.length, prepCount: prepMetrics.length,
-      addedWithoutPrep, prepWithoutAdded,
-      pass: addedWithoutPrep === 0 && prepWithoutAdded === 0,
+      addedWithoutPrep, prepWithoutAdded, undeclaredNumbers, undeclaredDetail,
+      pass: addedWithoutPrep === 0 && prepWithoutAdded === 0 && undeclaredNumbers === 0,
     }
   }
 
@@ -550,10 +613,11 @@ export function auditChecklist(bullets = [], opts = {}) {
     }
   }
 
-  // 32. Leftovers.
-  const leftovers = texts.reduce((n, t) =>
-    n + (t.match(/\bX\s*%|\bX\s+(?:stakeholders|users|records|reports|teams|clients|members|projects|dashboards)\b|\bTBD\b|\[verify\]|\{\{|\bXXX\b|\blorem\b|\bplaceholder\b/gi) || []).length, 0)
-    + (summaryText.match(/\bX\s*%|\bTBD\b|\[verify\]|\{\{/gi) || []).length
+  // 32. Leftovers — one placeholder definition (placeholderGuard):
+  // numeric-slot X shapes ("X+ users", "in X weeks", "__%", "N%",
+  // "[insert %]") count; Gen X / Model X / 3X names do not.
+  const leftovers = texts.reduce((n, t) => n + placeholderHits(t).length, 0)
+    + placeholderHits(summaryText).length
 
   // 33. Keyword stuffing: >4 tools in one bullet.
   const stuffingFlags = texts.filter((t) => toolHits(t).length > 4).length
@@ -642,6 +706,18 @@ export function auditChecklist(bullets = [], opts = {}) {
     if (b?.isCurrentRole && presentHits.length && pastHits.length
       && /;/.test(texts[i]))
       midTenseFlags.push({ bullet: i, role: b?.company || '', verbs: [...new Set(pastHits)], mixedCurrent: true })
+    // Neighbour grammar remainder ("Improved accuracy and reducing
+    // errors", current "Builds ... and delivered ..."): the same
+    // dictionary check the repair loop runs, so a remainder the
+    // repair could not fix fails the final audit instead of
+    // shipping clean (28 Dec bullet/metric audit lane).
+    if (!midTenseFlags.some((f) => f.bullet === i)) {
+      const neigh = neighbourGrammarIssues(texts[i],
+        { current: Boolean(b?.isCurrentRole) })
+      if (neigh.length) midTenseFlags.push({ bullet: i,
+        role: b?.company || '', verbs: [...new Set(neigh.map((x) => x.word))],
+        neighbourGrammar: true })
+    }
   })
   const midBulletTense = { exercised: expTexts.length > 0, flags: midTenseFlags.length,
     detail: midTenseFlags, status: midTenseFlags.length ? 'fail' : 'pass' }
@@ -828,7 +904,22 @@ export function auditChecklist(bullets = [], opts = {}) {
   const themeRepeat = THEMES.map((th) => ({ theme: th,
     roles: [...new Set(expList.filter((b) => text(b).toLowerCase().includes(th)).map((b) => b.company).filter(Boolean))] }))
     .filter((x) => x.roles.length >= 3)
-  const nearCopyBullets = { exercised: expList.length > 1, flags: nearCopyFlags.length,
+  // Exact duplicate shipped bullets (same role included — the
+  // cross-role near-copy scan above never saw them, and the final
+  // exported-text audit shipped "Built SQL reports..." twice).
+  {
+    const seenText = new Map()
+    texts.forEach((tx, i) => {
+      const k = tx.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()
+      if (!k) return
+      if (seenText.has(k)) nearCopyFlags.push({
+        roles: [list[seenText.get(k)]?.company || '', list[i]?.company || ''],
+        coeff: 1, exactDuplicate: true, bullet: i,
+        shared: [tx.slice(0, 80)], severity: 'fail' })
+      else seenText.set(k, i)
+    })
+  }
+  const nearCopyBullets = { exercised: list.length > 1, flags: nearCopyFlags.length,
     detail: nearCopyFlags, themeRepeat, themeStatus: themeRepeat.length ? 'warn-manual' : 'pass',
     status: nearCopyFlags.some((f) => f.severity === 'fail') ? 'fail'
       : nearCopyFlags.length ? 'warn' : 'pass' }
@@ -868,10 +959,19 @@ export function auditChecklist(bullets = [], opts = {}) {
     if (coeff >= 0.32 && shared.length >= 4)
       sentRepeatFlags.push({ sentences: [i, j], coeff: Math.round(coeff * 100) / 100, shared: shared.slice(0, 8) })
   }
+  // Trailing hyphen is compound punctuation, not part of the
+  // acronym ("AI-powered" -> AI, else backing lookup for "AI-"
+  // can never match a bullet that says AI).
   const summaryAcronyms = [...new Set((summaryText.match(/\b[A-Z][A-Z0-9-]{1,6}\b/g) || [])
-    .filter((x) => !['I','MS','BS','M.S','UIC','BA','MBA','PHD'].includes(x)))]
+    .map((x) => x.replace(/-+$/, ''))
+    .filter((x) => x.length >= 2
+      && !['I','MS','BS','M.S','UIC','BA','MBA','PHD'].includes(x)))]
+  // Backing = shipped bullets OR candidate's original bullets OR
+  // role title/company (28 Dec check-53 rule in codeEnforcement):
+  // rewrite detail-loss is not a false claim; original summary and
+  // skills wall alone never back an acronym.
   const unbackedSummaryTerms = summaryAcronyms.filter((acr) =>
-    !new RegExp(`\\b${acr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?\\b`).test(`${bulletCorpus} ${(roles||[]).map((r)=>`${r.title||''} ${r.company||''}`).join(' ')}`))
+    !new RegExp(`\\b${acr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?\\b`).test(`${bulletCorpus} ${originalTexts.join(' ')} ${(roles||[]).map((r)=>`${r.title||''} ${r.company||''}`).join(' ')}`))
   const summarySentenceRepeat = { exercised: sentences.length > 1,
     flags: sentRepeatFlags.length + unbackedSummaryTerms.length,
     detail: [...sentRepeatFlags, ...unbackedSummaryTerms.map((t) => ({ unbackedSummaryTerm: t }))],
@@ -1040,8 +1140,9 @@ export function auditChecklist(bullets = [], opts = {}) {
     if (!domains.length) continue
     for (const role of roleList) {
       const keys = companyKeys(role.company)
+      // Lookarounds, not \b: company keys can end non-word (Yahoo!, Acme Inc.).
       const mentioned = keys.some((k) =>
-        new RegExp(`\\b${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(sentence))
+        new RegExp(`(?<![A-Za-z0-9+#_])${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9+#_])`, 'i').test(sentence))
       if (!mentioned) continue
       const roleBullets = expList.filter((b) => b?.company === role.company).map(text).join(' ')
       for (const d of domains) {
@@ -1249,7 +1350,7 @@ export function auditChecklist(bullets = [], opts = {}) {
     numbersAgreeConflicts, agreeDetail,
     experienceYears,
     toolTimeline: { exercised: toolTimelineExercised, flags: toolTimelineFlags, detail: toolTimelineDetail },
-    parseRoundTrip, leftovers, stuffingFlags, acronymFlags,
+    parseRoundTrip, leftovers, stuffingFlags, acronymFlags, emptyBullets,
     longBullets, longBulletPct, maxBulletWords, longBulletPass: longBulletPct !== null && longBulletPct <= 10,
     casingFlags,
     todayCheck, dateFactsCheck,
@@ -1267,10 +1368,16 @@ export function auditChecklist(bullets = [], opts = {}) {
     roleOverlap, longGap, domainYearsCheck,
     // 76-77 live GPT-OSS defect classes (26 Dec evening):
     markdownLeak: (() => {
-      const hay = exportedText || `${summaryText} ${bulletCorpus}`
-      const hits = (String(hay).match(/\*\*[^*]+\*\*/g) || []).length
+      // One markdown definition (utils/markdownGuard strip): the
+      // old local regex saw **bold**/*italic*/code/links/headings
+      // but shipped _italic_, __bold__, ~~strike~~ and <b>html</b>
+      // clean (28 Dec bullet/metric audit lane). Per shipped text
+      // (summary + bullets), so legit multiplication, C#, snake_case
+      // and X-ray survive exactly as the strip lane preserves them.
+      const hits = [summaryText, ...texts]
+        .filter((x) => x && hasMarkdownLeak(x)).length
       return { exercised: true, flags: hits, status: hits ? 'fail' : 'pass',
-        label: 'writer markdown asterisks leaked into the final text' }
+        label: 'writer markdown leaked into the final text' }
     })(),
     addedMetricCap: {
       exercised: addedCount !== null && addedCount !== undefined,
@@ -1425,8 +1532,9 @@ export function gateChecklist(audit, opts = {}) {
   if (audit.summaryNumbersNotInBullets.length) W('11 summary number mismatch', audit.summaryNumbersNotInBullets.join(','))
   if (audit.joinedWords.length) F('12 joined words', audit.joinedWords.join(','))
   if (audit.leftovers > 0) F('32 leftovers/X', String(audit.leftovers))
-  if ((audit.longBulletPct !== null && audit.longBulletPct > 10) || (audit.maxBulletWords || 0) > 50)
-    F('35 long bullets', `${audit.longBullets} (${audit.longBulletPct}%) maxWords ${audit.maxBulletWords || 0}`)
+  if ((audit.longBulletPct !== null && audit.longBulletPct > 10) || (audit.maxBulletWords || 0) > 50
+      || (audit.emptyBullets || 0) > 0)
+    F('35 long/empty bullets', `${audit.longBullets} long (${audit.longBulletPct}%) maxWords ${audit.maxBulletWords || 0} empty ${audit.emptyBullets || 0}`)
   if (audit.casingFlags.length) W('36 casing', audit.casingFlags.join(','))
   if (audit.acronymFlags.length) W('34 acronym unpaired', audit.acronymFlags.join(','))
   if (audit.wallOnlyCount) W('13 wall-only (prep verify)', `${audit.wallOnlyCount}/${audit.wallTotal}`)

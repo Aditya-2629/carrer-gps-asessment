@@ -266,6 +266,41 @@ export const PARENT_CHILD_EQUIVALENCE = {
   'docker': ['Containerization', 'DevOps'],
   'kubernetes': ['Docker', 'Containerization'],
   'terraform': ['Infrastructure as Code', 'DevOps'],
+  // AWS primitives prove AWS; the reverse (AWS/S3 held => EC2 held) is
+  // false and deliberately absent.
+  'ec2': ['AWS'],
+  's3': ['AWS'],
+  'lambda': ['AWS'],
+  'aws lambda': ['AWS'],
+
+  // NoSQL databases: a concrete NoSQL store proves the generic NoSQL
+  // requirement. Redis/Firebase omitted (cache/BaaS-first positioning).
+  'mongodb': ['NoSQL', 'NoSQL databases'],
+  'cassandra': ['NoSQL', 'NoSQL databases'],
+  'apache cassandra': ['NoSQL', 'NoSQL databases'],
+  'dynamodb': ['NoSQL', 'NoSQL databases'],
+  'amazon dynamodb': ['NoSQL', 'NoSQL databases'],
+  'couchdb': ['NoSQL', 'NoSQL databases'],
+  'couchbase': ['NoSQL', 'NoSQL databases'],
+
+  // Spring modules prove Spring Framework; holding the generic
+  // framework does NOT prove Spring Boot/MVC/Security (no reverse).
+  'spring boot': ['Spring Framework'],
+  'spring mvc': ['Spring Framework'],
+  'spring security': ['Spring Framework'],
+  'spring data': ['Spring Framework'],
+  'spring data jpa': ['Spring Framework', 'JPA'],
+
+  // Hibernate is the JPA provider: holding it proves JPA usage.
+  // JPA alone does not prove Hibernate (no reverse entry).
+  'hibernate': ['JPA'],
+
+  'html5': ['HTML'],
+
+  // Copilot is an AI-assisted development tool; generic AI/prompt
+  // skills alone do not prove this bucket.
+  'microsoft copilot': ['AI-assisted development tools', 'AI-assisted tools'],
+  'github copilot': ['AI-assisted development tools', 'AI-assisted tools'],
 }
 
 export const SKILL_PARENT_CHILD_MAP = PARENT_CHILD_EQUIVALENCE
@@ -275,10 +310,27 @@ export const SKILL_PARENT_CHILD_MAP = PARENT_CHILD_EQUIVALENCE
  */
 export function isSatisfiedBySemanticEquivalence(targetKeyword, candidateVerifiedSkills = []) {
   if (!targetKeyword || !Array.isArray(candidateVerifiedSkills)) return false
-  const targetLower = targetKeyword.trim().toLowerCase()
-  const candidateLowerSet = new Set(
-    candidateVerifiedSkills.map((s) => (typeof s === 'string' ? s.toLowerCase() : String(s?.name || s?.skill || '').toLowerCase()))
-  )
+  // Canonicalize both sides so alias spellings meet (HTML5=>HTML,
+  // Agile methods=>Agile / Scrum, NoSQL databases=>NoSQL), and expand
+  // parenthetical sub-skills ("AWS (EC2, S3, Lambda)" also holds EC2).
+  const targetLower = canonicalizeSkillName(targetKeyword).toLowerCase()
+  const candidateLowerSet = new Set()
+  for (const s of candidateVerifiedSkills) {
+    const raw = typeof s === 'string' ? s : String(s?.name || s?.skill || '')
+    if (!raw.trim()) continue
+    candidateLowerSet.add(raw.trim().toLowerCase())
+    candidateLowerSet.add(canonicalizeSkillName(raw).toLowerCase())
+    const parenMatch = raw.match(/^(.*?)\((.*?)\)\s*$/)
+    if (parenMatch) {
+      for (const sub of [parenMatch[1], ...parenMatch[2].split(/[,/]/)]) {
+        const clean = sub.trim()
+        if (clean) {
+          candidateLowerSet.add(clean.toLowerCase())
+          candidateLowerSet.add(canonicalizeSkillName(clean).toLowerCase())
+        }
+      }
+    }
+  }
 
   // 1. Direct Match
   if (candidateLowerSet.has(targetLower)) return true
@@ -298,6 +350,41 @@ export const isSkillSatisfiedByEquivalence = isSatisfiedBySemanticEquivalence
 
 // Canonical synonym and concept mapping for accurate recruiter-grade verification
 export const KEYWORD_SYNONYMS = {
+  'css': ['css', 'css3'],
+  'css3': ['css3', 'css'],
+  'html': ['html', 'html5'],
+  'html5': ['html5', 'html'],
+  // One-directional child=>parent proofs only. No reverse entries:
+  // JPA does not prove Hibernate, Spring Framework does not prove
+  // Spring Boot, AWS/S3 do not prove EC2, GitHub does not prove GitLab.
+  'nosql': ['nosql', 'nosql databases', 'nosql database', 'mongodb', 'cassandra', 'dynamodb', 'couchdb', 'couchbase'],
+  'nosql databases': ['nosql databases', 'nosql database', 'nosql', 'mongodb', 'cassandra', 'dynamodb', 'couchdb', 'couchbase'],
+  'spring framework': ['spring framework', 'spring boot', 'spring mvc', 'spring security', 'spring data'],
+  'jpa': ['jpa', 'java persistence api', 'jakarta persistence', 'hibernate', 'spring data jpa'],
+  'ec2': ['ec2', 'amazon ec2', 'aws ec2'],
+  'agile methods': ['agile methods', 'agile methodology', 'agile methodologies', 'agile', 'scrum'],
+  'agile / scrum': ['agile / scrum', 'agile methods', 'agile methodology', 'agile methodologies', 'agile', 'scrum'],
+  'restful api design': ['restful api design', 'rest api design', 'restful apis', 'restful api', 'rest apis', 'rest api', 'api design'],
+  'ai-assisted development tools': [
+    'ai-assisted development tools',
+    'ai-assisted tools',
+    'ai assisted development tools',
+    'ai-assisted coding',
+    'microsoft copilot',
+    'github copilot',
+    'ai coding assistant',
+    'ai coding assistants',
+  ],
+  'ai-assisted tools': [
+    'ai-assisted tools',
+    'ai-assisted development tools',
+    'ai assisted development tools',
+    'ai-assisted coding',
+    'microsoft copilot',
+    'github copilot',
+    'ai coding assistant',
+    'ai coding assistants',
+  ],
   'forecasting': ['forecasting', 'forecast', 'forecasts', 'forecast accuracy'],
   'data modeling': [
     'data modeling',
@@ -416,6 +503,8 @@ export const KEYWORD_SYNONYMS = {
     'rest api',
     'restful',
     'restful apis',
+    'restful api design',
+    'rest api design',
     'fastapi',
     'express.js',
     'spring boot',
@@ -748,10 +837,17 @@ export function canonicalizeSkillName(rawSkill) {
   const lower = trimmed.toLowerCase()
 
   if (/^ci[\s\/-]?cd(\s*(pipelines?|principles?|workflows?|practices?))?$/i.test(lower)) return 'CI/CD'
-  if (/^(rest\s*apis?|restful\s*apis?|apis?|api\s*design|rest|api)$/i.test(lower)) return 'REST APIs'
+  if (/^(rest\s*apis?|restful\s*apis?|restful\s+api\s+design|rest\s+api\s+design|apis?|api\s*design|rest|restful|api)$/i.test(lower)) return 'REST APIs'
   if (/^(javascript|java\s*script)$/i.test(lower)) return 'JavaScript'
+  if (/^css3?$/i.test(lower)) return 'CSS' // CSS/CSS3 one skill: CSS3 held => CSS never missing
+  if (/^html5?$/i.test(lower)) return 'HTML' // HTML/HTML5 one skill, same rule as CSS
+  if (/^nosql(\s+databases?)?$/i.test(lower)) return 'NoSQL' // duplicate-variant merge, not two gaps
+  if (/^(jpa|java\s+persistence\s+api|jakarta\s+persistence(\s+api)?)$/i.test(lower)) return 'JPA'
+  if (/^(?:amazon\s+|aws\s+)?ec2$/i.test(lower)) return 'EC2'
+  if (/^ai[-\s]assisted\s+(?:development\s+)?tools?$/i.test(lower)) return 'AI-assisted development tools'
+  if (/^ai\s+coding\s+assistants?$/i.test(lower)) return 'AI-assisted development tools'
   if (/^(?:ms\s+|microsoft\s+)?sql\s*server$/i.test(lower)) return 'SQL Server'
-  if (/^(agile(?:\s+(?:development\s+methodologies|environment|delivery(?:\s+models?)?|methodolog(?:y|ies)))?|scrum|agile\s*[\/-]\s*scrum)$/i.test(lower)) return 'Agile / Scrum'
+  if (/^(agile(?:\s+(?:methods?|development\s+methodologies|environment|delivery(?:\s+models?)?|methodolog(?:y|ies)))?|scrum|agile\s*[\/-]\s*scrum)$/i.test(lower)) return 'Agile / Scrum'
   if (/^microservices?(\s*architecture)?$/i.test(lower)) return 'Microservices'
   if (/^docker(\s*containers?)?$/i.test(lower)) return 'Docker'
   if (/^(kubernetes|k8s)$/i.test(lower)) return 'Kubernetes'
@@ -889,8 +985,24 @@ export function computeKeywordAlignment({
     const decodedName = decodeHtmlEntities(rawName)
     // Handle category prefixes like "Backend & Cloud: ..."
     const content = decodedName.includes(':') ? decodedName.split(':').slice(1).join(':') : decodedName
-    // Split on commas, semicolons, or pipe, but handle parenthetical blocks safely
-    const tokens = content.split(/[,;|]/)
+    // Split on commas, semicolons, or pipe OUTSIDE parentheses only.
+    // A naive split turned "AWS (EC2, S3, Lambda)" into "AWS (EC2" /
+    // "S3" / "Lambda)", dropping AWS, EC2 and Lambda as unbalanced
+    // fragments — EC2 then read as missing while literally listed.
+    const tokens = []
+    let depth = 0
+    let current = ''
+    for (const ch of content) {
+      if (ch === '(') depth += 1
+      else if (ch === ')') depth = Math.max(0, depth - 1)
+      if (depth === 0 && (ch === ',' || ch === ';' || ch === '|')) {
+        tokens.push(current)
+        current = ''
+      } else {
+        current += ch
+      }
+    }
+    tokens.push(current)
     for (let token of tokens) {
       token = decodeHtmlEntities(token.trim().replace(/^[-•*▪]\s*/, '').replace(/[.]+$/, ''))
       if (!token || token.length < 2) continue
@@ -920,8 +1032,10 @@ export function computeKeywordAlignment({
   const fullResumeText = `${expAndProjText}\n${skillsText}\n${summaryText}`
 
   // 1. Gather all candidate text across experience, projects, skills, and summary
+  // Raw + canonical spellings, so a declared "HTML5"/"Agile" meets a
+  // canonical target "HTML"/"Agile / Scrum" on the direct check too.
   const candidateSkillsSet = new Set(
-    declaredSkills.map((s) => s.toLowerCase().trim())
+    declaredSkills.flatMap((s) => [s.toLowerCase().trim(), canonicalizeSkillName(s).toLowerCase()])
   )
 
   const roleLower = roleName.toLowerCase()
@@ -2000,7 +2114,8 @@ export function weaveKeywordsIntoBullets(experiences = [], missingKeywords = [],
   // Natural weaving function preserving existing metrics verbatim
   const naturalWeave = (text, kw, slot) => {
     if (!text || !kw) return text
-    const kwRegex = new RegExp(`\\b${kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')
+    // Lookarounds, not \b: JD keywords can be C++/C#/.NET (\b never matches those).
+    const kwRegex = new RegExp(`(?<![A-Za-z0-9+#_])${kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9+#_])`, 'i')
     if (kwRegex.test(text)) return text
 
     let cleaned = text.trim()
@@ -2092,7 +2207,7 @@ export function weaveKeywordsIntoBullets(experiences = [], missingKeywords = [],
   for (const cand of candidateKeywords) {
     const slot = getSlot(cand.keyword)
     const slotDef = SEMANTIC_SLOTS[slot] || SEMANTIC_SLOTS.cloud_slot
-    const kwRegex = new RegExp(`\\b${cand.keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')
+    const kwRegex = new RegExp(`(?<![A-Za-z0-9+#_])${cand.keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9+#_])`, 'i')
 
     // Find best matching unused bullet for this slot
     let targetCandidate = flattenedBullets.find((fb) => {

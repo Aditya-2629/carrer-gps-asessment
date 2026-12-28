@@ -8,13 +8,23 @@
 // keep no-I, never force I. No summary at all = build a
 // specific no-I summary from the bullets. Zero paid, pure code, local only.
 
+import { verbFormOf } from '../validation/dictionaryRepair.js'
+import { cleanStripGarble } from '../../../utils/stripGarble.js'
+
 const s67=(v)=>typeof v==='string'?v:'' // Round67: array/object garbage asal text nahi
 export const KHAALI_PHRASES = [
 
   'results-driven', 'results driven', 'proven track record', 'passionate',
   'dynamic professional', 'detail-oriented', 'detail oriented', 'team player',
   'fast-paced', 'fast paced', 'strong communication', 'excellent communication',
-  'leveraging', 'synergy', 'synergies', 'go-getter', 'self-starter',
+  // Verify7: base 'leverage' was missing (only 'leveraging'), so
+  // "Leverage React, Angular ..." passed khaaliHits and the
+  // leverage->use dictionary repair never ran (early return).
+  'leverage', 'leveraging', 'synergy', 'synergies', 'go-getter', 'self-starter',
+  // Verify9 lane: "utilizing Docker" / "robust platform" /
+  // "seamless delivery" escaped khaaliHits entirely (only
+  // "utilizing my skills" / "robust solutions" were listed).
+  'utilizing', 'utilize', 'utilised', 'utilized', 'robust', 'seamless',
   'aiming to', 'seeking to', 'seeking a', 'looking for an opportunity',
   'highly motivated', 'hardworking', 'hard-working', 'dedicated professional',
   'seasoned professional', 'thought leader', 'best-in-class', 'world-class',
@@ -127,7 +137,7 @@ export function measureSummaryVoice({ summary = '', bullets = [], role = '' } = 
     // Voice strength: specific up, empty/template down.
     voiceStrengthPct: Math.max(0, Math.min(100, Math.round(
       specificityPct * 0.65 + (100 - khaaliPct) * 0.2 + (100 - tpl.templatePct) * 0.15
-      - (words > 60 ? 10 : 0)))),
+      - (words > 75 ? 10 : 0)))),
     role: s67(role),
   }
 }
@@ -208,7 +218,7 @@ export function decideSummaryVoice(measure) {
   // No I at all.
   if (specific && m.khaaliPct > KHAALI_OK) {
     return { voice: 'no-i', mode: 'keep-no-i-strip-khaali',
-      reason: `I 0 times, content is specific (${m.specificityPct}%) but empty phrases are stuffed in (${m.khaaliPct}%: ${m.khaaliPhrases.join(', ')}) — keep numbers/tools, remove empty phrases, make length 40-60` }
+      reason: `I 0 times, content is specific (${m.specificityPct}%) but empty phrases are stuffed in (${m.khaaliPct}%: ${m.khaaliPhrases.join(', ')}) — keep numbers/tools, remove empty phrases, make length 40-75` }
   }
   if (specific && m.khaaliPct <= KHAALI_OK) {
     return { voice: 'no-i', mode: 'keep-no-i-preserve-words',
@@ -264,7 +274,7 @@ export function buildSummaryVoiceInstruction(decision, { jdKeywords = [] } = {})
     'thin-i-to-no-i': '"I" is stuffed in the original — remove it and write straight, specific content.',
     'rebuild-no-i-specific': 'The original is empty — rebuild the summary from the bullets\' actual numbers/work; not even one empty phrase.',
     'keep-first-person-strip-khaali': 'Keep the voice and the specific content; remove only the empty phrases.',
-    'keep-no-i-strip-khaali': 'Keep the specific number/tool content, remove empty phrases, make the length 40-60 words.',
+    'keep-no-i-strip-khaali': 'Keep the specific number/tool content, remove empty phrases, make the length 40-75 words.',
     'build-specific-no-i': 'There is no original summary — build the summary from the bullets\' strongest result, domain and bullet-proven tools.',
     'variant-first-person-strong-specific': 'This is VARIANT mode: the summary is strong+specific, so writer-made first-person is allowed — "I" exactly 1-3 times in natural places, first sentence from the strongest proven result, the candidate\'s actual numbers/tools/domain words kept. This voice should sound like the candidate\'s own; do not start every sentence with "I"; do not invent a new number/skill.',
   }[d.mode] || ''
@@ -276,7 +286,7 @@ export function buildSummaryVoiceInstruction(decision, { jdKeywords = [] } = {})
   return [
     `SUMMARY VOICE DECISION (from code measure, brief.summaryVoice): voice=${d.voice}, mode=${d.mode}.`,
     voiceLine, modeLine, variantLine,
-    'Length exactly 40-60 words, 2-3 sentences. First sentence the strongest proven result/scale, then domain.',
+    'Length 40-75 words (aim 55-65), 3-4 sentences. First sentence the strongest proven result/scale, then domain.',
     keep.length ? `Keep: ${keep.join('; ')}.` : 'Keep: only bullet-proven actual work; do not invent a new number/skill.',
     `Change/remove: ${drop}.`,
     jd + '.',
@@ -290,10 +300,10 @@ export function checkSummaryVoiceOutput(summary = '', decision = null) {
   const text = s67(summary).trim()
   const words = wordsOf(text).length
   const issues = []
-  if (!text) issues.push({ type: 'summary_missing', fix: 'Write a 40-60 word summary, in the voice from the decision.' })
-  if (text && (words < 40 || words > 60)) {
+  if (!text) issues.push({ type: 'summary_missing', fix: 'Write a 40-75 word summary, in the voice from the decision.' })
+  if (text && (words < 40 || words > 75)) { // cap 75 synced 28 Dec (was >60 vs 40-75 fix text)
     issues.push({ type: 'summary_words', detail: `${words} words`,
-      fix: `Make the summary exactly 40-60 words (currently ${words}), without cutting pointers/numbers.` })
+      fix: `Make the summary 40-75 words (currently ${words}), without cutting pointers/numbers.` })
   }
   const khaali = khaaliHits(text)
   if (khaali.length) {
@@ -323,7 +333,7 @@ export function checkSummaryVoiceOutput(summary = '', decision = null) {
     issues.push({ type: 'summary_not_specific',
       fix: 'Bring a bullet-proven actual number/scale or tool name into the summary — empty big claims will not do; do not invent a new number.' })
   }
-  return { ok: issues.length === 0, words, wordsOk: words >= 40 && words <= 60,
+  return { ok: issues.length === 0, words, wordsOk: words >= 40 && words <= 75,
     voice: decision?.voice || null, mode: decision?.mode || null,
     khaaliPhrases: khaali, specificityPct: specificityOf(spec),
     issues }
@@ -436,4 +446,169 @@ export function buildMachineTellInstruction(originalMeasure = null) {
     lines.push(`Original length CV is only ${originalMeasure.lengthCvPct}% — bring natural variance into the rewrite (small bullets small, long ones long), without cutting detail.`)
   }
   return lines.join('\n')
+}
+
+// ---- No-I enforcement repair (28 Dec 2026, Alekya run) --------------
+// The writer shipped "I design... I also lead..." against a no-I
+// decision and the gate only flagged it. Deterministic strip where the
+// transform is safe: sentence-start "I (+also) <base verb>" -> the
+// subjectless bullet-style opener summaries already use ("Design and
+// deliver..."), "I am a/an/the" -> drop the pronoun+copula, mid-sentence
+// ", and I <verb>" -> ", and <verb>", "my" -> "the". Anything not
+// certainly safe (object "me", "I was responsible for...") is left and
+// reported in remainingFirstPerson for the gate/admin — never guessed.
+const SUMMARY_BASE_VERBS = new Set(('design deliver lead build develop implement '
+  + 'manage create drive own run support work partner collaborate cut reduce '
+  + 'improve automate analyze analyse write maintain migrate modernize streamline '
+  + 'coordinate mentor coach ship launch deploy integrate optimize test validate '
+  + 'present report track monitor handle oversee direct guide help bring focus '
+  + 'specialize specialise combine translate convert rebuild remediate showcase '
+  + 'publish review audit forecast model negotiate onboard prioritize refactor '
+  + 'scale troubleshoot document train query reconcile extract clean configure '
+  + 'connect consolidate define draft employ examine explore gather highlight '
+  + 'identify increase investigate log map move perform prepare provide replace '
+  + 'resolve save script secure standardize surface use add capture decompose '
+  + 'include cover lower raise head shape follow segment champion spearhead '
+  + 'orchestrate strengthen harden adopt introduce establish architect debug '
+  + 'quantify visualize facilitate generate initiate operate participate transform '
+  + 'upgrade verify').split(' '))
+const capFirst = (t) => t ? t[0].toUpperCase() + t.slice(1) : t
+
+export function stripFirstPersonSummary(summary = '') {
+  let text = s67(summary).replace(/\s+/g, ' ').trim()
+  const fixes = []
+  if (!text) return { text, changed: false, fixes, remainingFirstPerson: 0 }
+  const sentences = text.split(/(?<=[.!?])\s+/)
+  // Safe verb after "I": base form from the summary list, or a
+  // dictionary past form ("I also implemented JWT security, migrated
+  // UI components, and authored updates" -> subjectless past chain,
+  // exactly the bullet style summaries already use). 28 Dec lane-2:
+  // the base-only rule left Alekya's "I also implemented..." shipped.
+  const safeStripVerb = (w) => {
+    const lw = s67(w).toLowerCase()
+    return SUMMARY_BASE_VERBS.has(lw)
+      || ['base', 'past', 'either'].includes(verbFormOf(lw))
+  }
+  text = sentences.map((sent) => {
+    let s = sent.trim()
+    // "I also lead X" / "I design and deliver X" / "I also
+    // implemented X" -> "Lead X" / "Design..." / "Implemented X"
+    let m = s.match(/^I\s+(also\s+)?([a-z][a-z'-]*)\b\s*/i)
+    if (m && safeStripVerb(m[2])) {
+      fixes.push(`I ${m[1] || ''}${m[2]} -> ${capFirst(m[2].toLowerCase())}`)
+      s = capFirst(m[2].toLowerCase()) + ' ' + s.slice(m[0].length)
+      return s
+    }
+    // "I have led/built/delivered X" -> "Led/Built/Delivered X"
+    // (dictionary past participle only; "I have experience" stays).
+    m = s.match(/^I\s+have\s+(also\s+)?([a-z][a-z'-]*)\b\s*/i)
+    if (m && verbFormOf(m[2].toLowerCase()) === 'past') {
+      fixes.push(`I have ${m[1] || ''}${m[2]} -> ${capFirst(m[2].toLowerCase())}`)
+      return capFirst(m[2].toLowerCase()) + ' ' + s.slice(m[0].length)
+    }
+    // "I am a Senior Full Stack Developer..." -> "Senior Full Stack..."
+    m = s.match(/^I\s+am\s+(a|an|the)\s+/i)
+    if (m) { fixes.push('I am -> (dropped)'); return capFirst(s.slice(m[0].length)) }
+    // "I have 6 years..." -> "6 years..." reads as a fragment; use
+    // the neutral summary shape "With 6 years..." only before a number.
+    m = s.match(/^I\s+have\s+(?=\d)/i)
+    if (m) { fixes.push('I have <number> -> With <number>')
+      return 'With ' + s.slice(m[0].length) }
+    return s
+  }).join(' ')
+  // Mid-sentence coordinated first person: ", and I lead/led" ->
+  // ", and lead/led" (base list or dictionary past, same rule).
+  text = text.replace(/,\s+and\s+I\s+(also\s+)?([a-z][a-z'-]*)\b/gi,
+    (all, also, verb) => {
+      if (!safeStripVerb(verb)) return all
+      fixes.push(`and I ${also || ''}${verb} -> and ${verb.toLowerCase()}`)
+      return `, and ${verb.toLowerCase()}`
+    })
+  text = text.replace(/\band\s+I\s+(also\s+)?([a-z][a-z'-]*)\b/gi,
+    (all, also, verb) => {
+      if (!safeStripVerb(verb)) return all
+      fixes.push(`and I ${also || ''}${verb} -> and ${verb.toLowerCase()}`)
+      return `and ${verb.toLowerCase()}`
+    })
+  // Possessive: "my team/work/role" -> "the team/work/role" is safe.
+  text = text.replace(/\bmy\s+(?=(?:team|work|role|experience|background|focus|expertise|skills?|projects?|clients?|stakeholders?|responsibilities|strengths?)\b)/gi, () => { fixes.push('my -> the'); return 'the ' })
+  text = text.replace(/\s{2,}/g, ' ').replace(/\s+([.,;])/g, '$1').trim()
+  const remainingFirstPerson = (text.match(/\bI\b|\bmy\b|\bme\b/gi) || []).length
+  return { text, changed: text !== s67(summary).replace(/\s+/g, ' ').trim(),
+    fixes, remainingFirstPerson }
+}
+
+// ---- Khaali-phrase deterministic repair (28 Dec verify6) ------------
+// The gate caught "leveraging Next.js" (summary_khaali_phrase error)
+// but the shipped summary still carried it — flag-only. Dictionary
+// repair, meaning preserved: leveraging/utilizing -> using (the tool
+// and work after it stay), empty adjectives drop, empty noun phrases
+// shrink to their plain noun. Anything still khaali after this is
+// returned in `remaining` for rebuild/admin — never silent.
+const KHAALI_REPAIRS = [
+  [/\bleveraging\b/gi, 'using'], [/\bleveraged\b/gi, 'used'],
+  [/\bleverages\b/gi, 'uses'], [/\bleverage\b/gi, 'use'],
+  [/\butilizing my skills\b/gi, 'using the skills'],
+  [/\bapply my skills\b/gi, 'use the skills'],
+  [/\butilizing\b/gi, 'using'], [/\butilized\b/gi, 'used'],
+  [/\butilising\b/gi, 'using'], [/\butilised\b/gi, 'used'],
+  [/\butilize\b/gi, 'use'], [/\butilise\b/gi, 'use'],
+  [/\b(?:robust|seamless)(?:\s*,\s*|\s+and\s+|\s+)/gi, ''],
+  [/\b(?:robust|seamless)\b/gi, ''],
+  [/\bresults[-\s]driven\s+/gi, ''],
+  [/\bproven track record\b/gi, 'record'],
+  [/\bpassionate about\b/gi, 'focused on'], [/\bpassionate\s+/gi, ''],
+  [/\bdynamic professional\b/gi, 'professional'],
+  [/\bdetail[-\s]oriented\s+/gi, ''],
+  [/\bteam player\b/gi, 'collaborator'],
+  [/\bfast[-\s]paced\s+/gi, ''],
+  [/\b(?:strong|excellent) communication\b/gi, 'communication'],
+  [/\bsynergies\b/gi, 'collaboration'], [/\bsynergy\b/gi, 'collaboration'],
+  [/\bgo-getter\b/gi, 'contributor'], [/\bself-starter\b/gi, 'contributor'],
+  [/\bhighly motivated\s+/gi, ''], [/\bhard[-\s]?working\s+/gi, ''],
+  [/\bdedicated professional\b/gi, 'professional'],
+  [/\bseasoned professional\b/gi, 'professional'],
+  [/\bthought leader\b/gi, 'specialist'],
+  [/\b(?:best-in-class|world-class|cutting-edge|state-of-the-art)\s+/gi, ''],
+  [/\brobust solutions\b/gi, 'solutions'],
+  [/\bdrive success\b/gi, 'deliver results'],
+  [/\bdeliver excellence\b/gi, 'deliver'],
+  [/\bproven ability\b/gi, 'ability'],
+  [/\bstrong background\b/gi, 'background'],
+  [/\bextensive experience\b/gi, 'experience'],
+  [/\bwealth of experience\b/gi, 'experience'],
+  [/\bkey player\b/gi, 'contributor'],
+  [/\bdata-driven insights\b/gi, 'insights'],
+  [/\benhance operational efficiency\b/gi, 'improve operations'],
+  [/\bsupport strategic decision\b/gi, 'support decisions'],
+  // Intent phrases carry no fact; drop the intent verb, keep the goal
+  // only when it is a plain infinitive ("aiming to cut X" -> "to cut X"
+  // reads wrong mid-clause, so the whole intent tail goes only when
+  // it ends the sentence; otherwise leave for rebuild/admin).
+  [/\s*\b(?:aiming|seeking) to\b[^.;]*$/gi, ''],
+  [/\s*\bseeking an?\b[^.;]*$/gi, ''],
+  [/\s*\blooking for an opportunity\b[^.;]*$/gi, ''],
+]
+export function stripKhaaliPhrases(summary = '') {
+  let text = s67(summary).replace(/\s+/g, ' ').trim()
+  const fixes = []
+  if (!text || !khaaliHits(text).length)
+    return { text, changed: false, fixes, remaining: khaaliHits(text) }
+  for (const [re, rep] of KHAALI_REPAIRS) {
+    text = text.replace(re, (m) => {
+      const out = /^[A-Z]/.test(m) && rep
+        ? rep[0].toUpperCase() + rep.slice(1) : rep
+      fixes.push(`khaali:${m.trim().toLowerCase()}->${rep || '(dropped)'}`)
+      return out
+    })
+  }
+  text = text.replace(/\s{2,}/g, ' ').replace(/\s+([.,;])/g, '$1')
+    .replace(/,\s*,/g, ',').replace(/,\s*\./g, '.')
+    .replace(/\b(a|an)\s+(?=[bcdfghjklmnpqrstvwxyz])/gi,
+      (m, art) => (art.toLowerCase() === 'an' ? 'a ' : m))
+    .trim()
+  text = cleanStripGarble(text)
+  if (text && !/[.!?]$/.test(text)) text += '.'
+  return { text, changed: text !== s67(summary).replace(/\s+/g, ' ').trim(),
+    fixes, remaining: khaaliHits(text) }
 }

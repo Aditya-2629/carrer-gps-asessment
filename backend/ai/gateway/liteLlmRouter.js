@@ -7,7 +7,7 @@
  *    without wasting 20 seconds waiting for dead endpoints.
  * 2. Canary Recovery: Transitions from OPEN to HALF_OPEN after a cooldown period to probe provider recovery.
  * 3. Exponential Backoff with Jitter: Eliminates retry storms during transient rate limits.
- * 4. Fast Fallback Routing: Seamlessly routes from Gemini -> Groq -> NVIDIA -> OpenRouter.
+ * 4. Fast Fallback Routing: Routes paid GPT-OSS via OpenRouter; free JD models untouched; Gemini blocked.
  */
 
 import { ProviderError, PROVIDER_ERROR_CODES } from './providerErrors.js'

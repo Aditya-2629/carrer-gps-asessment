@@ -60,13 +60,16 @@ export const getAllGroqKeys = () => {
  */
 export const aiConfig = {
   get defaultProvider() {
-    return process.env.RESUME_AGENT_PROVIDER || process.env.AI_RESUME_PROVIDER || 'openrouter'
+    const v = process.env.RESUME_AGENT_PROVIDER || process.env.AI_RESUME_PROVIDER || 'openrouter'
+    return String(v).toLowerCase().includes('gemini') ? 'openrouter' : v
   },
   get fallbackEnabled() {
     return process.env.AI_RESUME_FALLBACK_ENABLED !== 'false'
   },
   get defaultResumeModel() {
-    if (process.env.RESUME_PRIMARY_MODEL) return process.env.RESUME_PRIMARY_MODEL
+    const v = process.env.RESUME_PRIMARY_MODEL
+    // Env se Gemini paid lane wapas nahi aayegi (28 Dec 2026).
+    if (v && !/gemini|flash-lite/i.test(v)) return v
     return 'openai/gpt-oss-120b'
   },
   get defaultTimeoutMs() {
@@ -129,9 +132,11 @@ export const aiConfig = {
   get totalDeadlineMs() {
     return parseInt(process.env.AI_TOTAL_DEADLINE_MS || '240000', 10)
   },
+  // Legacy section: Gemini lane blocked hai, GEMINI_MODEL env ignore hota
+  // hai aur default GPT-OSS hi milta hai. Timeouts sirf compat ke liye.
   gemini: {
     get defaultModel() {
-      return process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite'
+      return 'openai/gpt-oss-120b'
     },
     get perAttemptTimeoutMs() {
       return parseInt(process.env.GEMINI_PER_ATTEMPT_TIMEOUT_MS || '12000', 10)

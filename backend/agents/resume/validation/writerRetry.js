@@ -11,6 +11,7 @@ import { resumeToExportedText } from '../../../utils/renderCandidateResumePdf.js
 import { enforceAll, judgeInventedEvents, hasMetricNumber, CAP_TOTAL, CAP_PER_ROLE } from './codeEnforcement.js'
 import { deterministicRepairs } from './gateRepairLoop.js'
 import { buildSpecificInstructions } from './dictionaryRepair.js'
+import { buildSummaryRepairBrief } from './rewriteCritic.js'
 
 // Crusoe GPT-OSS rates used in 25-26 Dec ledgers.
 export const CRUSOE = { inputPer1M: 0.05, outputPer1M: 0.25, inrPerUSD: 88 }
@@ -119,6 +120,33 @@ export function buildRetryInstructions(fails = [], resume = {}) {
       lines.push('- [density] Added-metric cap is already full; do not add more metrics.')
     }
   }
+  // Lane A: summary faults were class-(a) "code rebuild, no writer
+  // call" — the deterministic rebuild replaced the writer summary
+  // without a precise repair ever being attempted. Repair weightage
+  // highest: exact summary fault + full constraints go to the writer
+  // first; code rebuild is fallback only after repair fails.
+  // Code-certain summary faults stay code (41 stray sentence strip,
+  // 42 employer-repeat, 53 repeat/unbacked clause repair — lane D);
+  // wording/coverage faults (words, number, keyword dump, lead
+  // alignment, years) are the writer-repair-first set.
+  const summaryFails = fails.filter((f) => /summary/i.test(f.check || '')
+    && !/^(41|42|53)\b/.test(f.check || ''))
+  if (summaryFails.length) {
+    const brief = buildSummaryRepairBrief({
+      summary: resume.summary || '',
+      originalSummary: resume.originalSummary || '',
+      bullets: [...(resume.roles || []), ...(resume.projects || [])]
+        .flatMap((x) => x.bullets || []),
+      skills: (resume.skillsLines || []).flatMap((l) => l.names || []),
+      targetRole: resume.headline || '',
+      voice: resume.summaryVoice?.voice
+        || resume.summaryDecision?.voice || null,
+      claimableYears: resume.claimableYears ?? null,
+      issues: summaryFails.map((f) => ({ type: 'summary_coverage',
+        detail: f.detail || f.check, fix: '' })),
+    })
+    lines.push(`- [summary] "${String(resume.summary || '').slice(0, 400)}"\n  FAULT EXACTLY: ${summaryFails.map((f) => `${f.check}${f.detail ? ` — ${f.detail}` : ''}`).join('; ')}\n  FIX EXACTLY: ${brief.constraints.join(' ')} Must-cover skills: ${brief.mustCoverSkills.join(', ') || 'none declared'}; missing now: ${brief.missingMustCoverSkills.join(', ') || 'none'}; exact metric(s): ${brief.exactMetrics.join(', ') || 'none in bullets — invent none'}. Return only {"summary": "<fixed summary>"}.`)
+  }
   const events = judgeInventedEvents(resume.addedMetricMeta || [])
   for (const e of events)
     lines.push(`- [${e.roleIndex}_${e.bulletIndex}] invented-event: the added metric "${e.metric}" (${e.kind}) claims an event/outcome the original bullet never stated. FIX EXACTLY: remove that metric or replace it with SIZE of work already claimed in that bullet. Touch nothing else. Return only this bullet as {"${e.roleIndex}_${e.bulletIndex}": "<fixed bullet>"}.`)
@@ -126,12 +154,21 @@ export function buildRetryInstructions(fails = [], resume = {}) {
   const header = [
     'SPECIFIC FIX ONLY. Do not rewrite the whole resume.',
     'Each item names the exact bullet key, exact word/problem and exact replacement or constraint. Change only that; keep every other bullet, number, skill and fact exactly as-is.',
-    'Return only the named bullet(s) as JSON by [role_bullet] key — EXCEPT critic-tense items, which return only the exact replacement word JSON named there (code applies the word). BLOCK/ADMIN items: do not attempt them, return nothing for them.',
+    'Return only the named bullet(s) as JSON by exact key ([role_bullet] or [p<proj>_bullet] for project bullets) — EXCEPT critic-tense items, which return only the exact replacement word JSON named there (code applies the word). Include "summary"/"headline" ONLY when a [summary]/[headline] fix is listed. BLOCK/ADMIN items: do not attempt them, return nothing for them.',
     'Skills wall never trimmed. No one-page cut. No intern/part-time labels. No markdown asterisks.',
     resume.claimableYears !== undefined
       ? `Code-computed claimable years: ${resume.claimableYears}. Summary years must equal this.` : '',
   ].filter(Boolean).join('\n')
   return `${header}\n${lines.join('\n')}`
+}
+
+// Lane D: a brief whose every line is BLOCK/ADMIN (or the density
+// cap notice) must not buy a paid writer call — there is no exact
+// fault the writer can repair.
+export function hasActionableRetryInstruction(instructions = '') {
+  return String(instructions || '').split('\n').some((l) =>
+    /^- \[(p?\d+_\d+|headline|summary|density top-up)/.test(l.trim())
+    && !/BLOCK\/ADMIN/.test(l))
 }
 
 function gateOf(resume, gateOpts) {
@@ -155,8 +192,14 @@ export async function runWriterRetryLoop(resume, {
   const history = []
   let writerCalls = 0
   let estRetryCostPaise = 0
+  // Lane A: precise writer repair first — defer the deterministic
+  // summary rebuild while a writer lane exists; it becomes the
+  // fallback below only if repair fails validation (gate still
+  // failing after the bounded repair rounds).
+  const deferSummaryRebuild = Boolean(writerRetryFn) && maxWriterCalls > 0
   for (let iter = 0; iter <= maxIterations; iter++) {
-    const enforced = enforceAll(current, enforceOpts)
+    const enforced = enforceAll(current,
+      { ...enforceOpts, deferSummaryRebuild })
     current = deterministicRepairs(enforced.resume, []).resume
     const { gate, audit, exportedText } = gateOf(current, gateOpts)
     history.push({ iteration: iter, pass: gate.pass, fails: gate.fails,
@@ -175,6 +218,10 @@ export async function runWriterRetryLoop(resume, {
       break
     }
     const instructions = buildRetryInstructions(gate.fails, current)
+    if (!hasActionableRetryInstruction(instructions)) {
+      history[iter].writerRetry = 'no-actionable-instruction-code-admin-only'
+      break
+    }
     const est = estimateRetryCostPaise(instructions)
     writerCalls += 1
     estRetryCostPaise += est.estPaise
@@ -186,9 +233,33 @@ export async function runWriterRetryLoop(resume, {
     if (!next) break
     current = next
   }
-  const { gate, audit, exportedText } = gateOf(current, gateOpts)
+  let { gate, audit, exportedText } = gateOf(current, gateOpts)
+  // Deterministic fallback ONLY after precise repair failed to clear
+  // the gate: code summary rebuild, kept only if fails do not rise.
+  // A small summary fault then ships repaired/flagged, never wastes
+  // the whole report.
+  let summaryFallback = null
+  if (!gate.pass && deferSummaryRebuild) {
+    const fb = enforceAll(current, enforceOpts)
+    const fbResume = deterministicRepairs(fb.resume, []).resume
+    if (fbResume.summary !== current.summary) {
+      const fbGate = gateOf(fbResume, gateOpts)
+      summaryFallback = { attempted: true,
+        applied: fb.applied.filter((a) =>
+          a.startsWith('summary-code-rebuild')),
+        failsBefore: gate.fails.length,
+        failsAfter: fbGate.gate.fails.length,
+        kept: fbGate.gate.fails.length <= gate.fails.length }
+      if (summaryFallback.kept) {
+        current = fbResume
+        ;({ gate, audit, exportedText } = fbGate)
+      }
+      history.push({ iteration: history.length, summaryFallback,
+        pass: gate.pass, fails: gate.fails, writerCallsSoFar: writerCalls })
+    }
+  }
   return { pass: gate.pass, blocked: !gate.pass, resume: current, audit, gate,
-    exportedText, history, writerCalls,
+    exportedText, history, writerCalls, summaryFallback,
     estRetryCostPaise: +estRetryCostPaise.toFixed(2),
     iterationsUsed: history.length - 1,
     blockReasons: gate.pass ? [] : gate.fails }

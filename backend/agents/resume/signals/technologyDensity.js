@@ -97,7 +97,10 @@ const KNOWN_TECHNOLOGIES = [
   'SQL',
 ]
 
-// Precompile word-boundary regular expressions for each technology
+// Precompile word-boundary regular expressions for each technology.
+// \b kept deliberately: KNOWN_TECHNOLOGIES entries all start/end alphanumeric
+// (Node.js, SAP S/4HANA); \b also keeps 'AWS S3+' / 'SQL+' mentions matching,
+// which a +# lookaround class would drop. Revisit if C++/C#/.NET join the list.
 const TECH_REGEXES = KNOWN_TECHNOLOGIES.map((tech) => {
   const escaped = tech.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const pattern = new RegExp(`\\b${escaped}\\b`, 'i')

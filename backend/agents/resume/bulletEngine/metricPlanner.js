@@ -16,10 +16,12 @@
  * resume-wide result cap; scope/time/frequency is preferred.
  */
 import { resultClaimTokensIn, RESULT_PERCENT_CAP } from './metricLadder.js'
+import { hasMetricNumber } from './metricNumber.js'
 
 const s66 = (v) => (typeof v === 'string' ? v : (typeof v === 'number' && Number.isFinite(v) ? String(v) : '')) // Round66: array bullet text se suggested metric fake nahi
 const clean = (s) => s66(s).replace(/[\u00a0\u2000-\u200b\u202f]/g, ' ').replace(/[\u2010\u2011]/g, '-').replace(/\s+/g, ' ').trim()
-const hasNumber = (s) => /\d/.test(clean(s))
+// Verify11: one density predicate from metricNumber.js (leaf, no cycle).
+const hasNumber = (s) => hasMetricNumber(clean(s))
 const hasResult = (s) => resultClaimTokensIn(clean(s)).some((c) => !c.scope)
 const hasOutcome = (s) => /\b(?:reduc\w*|improv\w*|increas\w*|cut\w*|sav\w*|free\w*|faster|quicker|lower\w*|rais\w*|deliver\w*|enabl\w*|prevent\w*|flag\w*|trac\w*|identif\w*|recommend\w*|optimi[sz]\w*|tune|tuning)\b/i.test(clean(s))
 

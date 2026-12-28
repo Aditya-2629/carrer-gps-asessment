@@ -12,8 +12,59 @@
 // applies exactly those words, then gate + grammar re-check;
 // critic unsure / wrong form / grammar still broken -> block/admin,
 // never guess, never ship.
-import { repairTenseBullet, VERB_DICTIONARY, MALFORMED_VERBS }
+import { repairTenseBullet, VERB_DICTIONARY, MALFORMED_VERBS,
+  neighbourGrammarIssues, repairFinalTenseBullet }
   from './dictionaryRepair.js'
+
+// Deterministic non-verb filter (verify9): the dictionary scan
+// flagged clear non-verbs and burned paid critic calls on them —
+// "faithful to approved designs" (-ed adjective before a noun,
+// after a preposition), "Contributed to decomposing..." (gerund
+// after prepositional "to"; an infinitive is never -ing),
+// "analysis to defects" (plural noun after "to"), "testing and
+// deployments while..." (noun-suffix list item). These shapes are
+// certainly not tense faults, so code resolves them and the
+// critic is never called. Anything ambiguous stays a task.
+// Words after which "to" is a preposition taking a gerund, never an
+// infinitive ("contributed to decomposing", "dedicated to building").
+// Shared by isDeterministicNonVerb and the aux scan below: a broad
+// "-ed/-ing before to" rule also exempted real infinitive errors
+// ("started to decomposing"), which must stay critic tasks (verify9
+// Lane A vs Lane C conflict, audit 28 Dec).
+const PREP_TO_GERUND_PREV = new Set([
+  'contributed', 'contributing', 'contribution', 'committed',
+  'commitment', 'dedicated', 'dedication', 'devoted', 'accustomed',
+  'opposed', 'limited', 'related', 'attached', 'prone', 'subject',
+  'prior', 'subsequent', 'thanks', 'due', 'owing', 'according',
+  'forward', 'approach', 'key', 'path', 'resistance', 'alternative',
+])
+export function isDeterministicNonVerb(bullet, word) {
+  const toks = s69(bullet).split(/\s+/)
+  const clean = toks.map((t) => t.replace(/[^A-Za-z'-]/g, ''))
+  const idx = clean.findIndex((t) =>
+    t.toLowerCase() === s69(word).toLowerCase())
+  if (idx < 0) return false
+  const lw = clean[idx].toLowerCase()
+  const prev = (clean[idx - 1] || '').toLowerCase()
+  const prev2 = (clean[idx - 2] || '').toLowerCase()
+  const next = (clean[idx + 1] || '').toLowerCase()
+  // Noun-suffix word is never a verb form: deployments, readiness.
+  if (/(ments?|ness)$/.test(lw)) return true
+  // Gerund after prepositional "to" ("contributed to decomposing",
+  // "dedicated to building"): infinitive form would be base.
+  if (/ing$/.test(lw) && prev === 'to' && PREP_TO_GERUND_PREV.has(prev2))
+    return true
+  // "to" + plural noun ("analysis to defects"): a verb after
+  // infinitive "to" would be base form, never present3 plural.
+  if (prev === 'to' && /s$/.test(lw) && !/(ss|us|is)$/.test(lw)
+    && !VERB_DICTIONARY[lw]) return true
+  // -ed adjective before a noun after a preposition/determiner
+  // ("to approved designs", "the approved design").
+  if (/ed$/.test(lw) && next && !VERB_DICTIONARY[lw]
+    && ['to', 'the', 'a', 'an', 'for', 'with', 'in', 'on', 'of']
+      .includes(prev)) return true
+  return false
+}
 
 const clone = (x) => JSON.parse(JSON.stringify(x))
 // Round69: array/object String() coercion se asal fake/crash nahi
@@ -28,16 +79,31 @@ export function collectCriticTenseTasks(resume = {}) {
   const tasks = []
   const scan = (bullets, { section, ri, company, dates, current }) => {
     ;(Array.isArray(bullets)?bullets:[]).forEach((rawText, bi) => { const text=s69(rawText); if(!text) return
-      if (current && !/;/.test(text)) return
-      const { unknown } = repairTenseBullet(text, { current })
+      const { unknown: rawUnknown } = repairTenseBullet(text, { current })
+      // Current role, no semicolon: finished-achievement past stays
+      // warn-class EXCEPT the opener — the ship gate errors on a past
+      // opener in a current role (Alekya 28 Dec: Showcased/Collaborated
+      // shipped flagged), so an unknown past opener is a critic task.
+      const openerWord = text.match(/^\s*(?:[-•·*–—>»]\s+)?([A-Za-z][A-Za-z'-]*)/)?.[1] || ''
+      const unknown = ((current && !/;/.test(text))
+        ? rawUnknown.filter((w) => w === openerWord)
+        : rawUnknown)
+        .filter((w) => !isDeterministicNonVerb(text, w))
       // Auxiliary/infinitive + unknown inflected verb ("has
       // orchestrates", "is spearheads", "to galvanizes", "they
       // champions"): neighbouring word decides the form, critic
       // must check both — dictionary repair does not scan these.
       const rawToks = text.split(/\s+/)
       const toks = rawToks.map((t) => t.replace(/[^A-Za-z'-]/g, ''))
+      // Verify9 Lane A: prepositional "to" + gerund is correct
+      // grammar ("contributed to decomposing the monolith" — the
+      // candidate's own original wording); sending it to the critic
+      // bought an "unsure" that blocked the ship gate. Only
+      // infinitive/modal "to" demands the base form.
       toks.forEach((tok, i) => {
         const prev = (toks[i - 1] || '').toLowerCase()
+        if (prev === 'to' && /ing$/i.test(tok)
+            && PREP_TO_GERUND_PREV.has((toks[i - 2] || '').toLowerCase())) return
         if (!['has','have','had','is','are','was','were','to','can','will',
           'would','should','may','might','must','they','we','you'].includes(prev)) return
         const lw = tok.toLowerCase()
@@ -50,7 +116,7 @@ export function collectCriticTenseTasks(resume = {}) {
           : ['to','can','will','would','should','may','might','must'].includes(prev)
             ? ['past-or-participle','present3','ing'].includes(form)
             : form === 'present3' // they/we/you + present3
-        if (wrong) unknown.push(tok)
+        if (wrong && !isDeterministicNonVerb(text, tok)) unknown.push(tok)
       })
       for (const word of [...new Set(unknown)])
         tasks.push({ key: section === 'projects' ? `p${ri}_${bi}` : `${ri}_${bi}`,
@@ -197,8 +263,15 @@ export function bulletGrammarIssues(bullet, { current = false } = {}) {
       issues.push(`${lw} ${next} (plural subject + present3)`)
   })
   const { unknown } = repairTenseBullet(bullet, { current })
-  for (const w of unknown) issues.push(`unknown tense mismatch left: ${w}`)
-  return issues
+  for (const w of unknown)
+    if (!isDeterministicNonVerb(bullet, w))
+      issues.push(`unknown tense mismatch left: ${w}`)
+  // Neighbour-word grammar (28 Dec): infinitive+past ("to triggered"),
+  // modal+inflected, auxiliary+wrong form, conjunction tense mismatch
+  // ("Build ... and triggered"). Dictionary-known verbs only.
+  for (const i of neighbourGrammarIssues(bullet, { current }))
+    issues.push(`${i.detail} Fix: ${i.fix}`)
+  return [...new Set(issues)]
 }
 
 const replaceWordOnce = (text, word, replacement) => {
@@ -227,6 +300,14 @@ export function applyCriticTenseFix(resume, task, validated) {
     const n2 = replaceWordOnce(text, f.word, f.replacement)
     if (n2 === null) return { ok: false, reason: `neighbour-word-not-in-bullet:${f.word}` }
     text = n2; applied.push(`neighbour:${f.word}->${f.replacement}`)
+  }
+  // Dictionary-certain coordinated/neighbour forms the critic was not
+  // asked about ("and published" in a current role) repair here, so
+  // the grammar re-check judges the text that would actually ship.
+  const finalRepair = repairFinalTenseBullet(text, { current: task.current })
+  if (finalRepair.text !== text) {
+    text = finalRepair.text
+    applied.push(...finalRepair.fixes.map((f) => `final:${f.word}->${f.replacement}`))
   }
   const issues = bulletGrammarIssues(text, { current: task.current })
   if (issues.length) return { ok: false, reason: `grammar-recheck-failed:${issues.join('; ')}` }

@@ -3,7 +3,7 @@
  *
  * Ultrafast (<30ms) Discriminative Chat Intent Classifier powered by TypeSafe AI's
  * Jev model (typesafe/jev-1.14 via OpenRouter Decisions API) with O(1) in-memory caching
- * and zero-downtime Gemini / heuristic fallback.
+ * and zero-downtime GPT-OSS / heuristic fallback (Gemini blocked).
  *
  * Supported Intent Taxonomy:
  * - REWRITE_BULLET: Bullet rewriting, phrasing improvements, STAR Method quantification
@@ -149,7 +149,7 @@ async function getLlmGateway() {
 /**
  * Classifies a user query into one of the 7 official Career GPS Chat Intents using
  * Jev System One model (typesafe/jev-1.14 via OpenRouter Decisions API) with O(1) caching
- * and automatic Gemini/heuristic fallback.
+ * and automatic GPT-OSS/heuristic fallback.
  *
  * @param {string} question - Incoming user question
  * @param {object} [options={}] - Options (timeoutMs, model override, bypassCache)
@@ -251,7 +251,7 @@ export async function classifyChatIntentWithJev(question = '', options = {}) {
     }
   }
 
-  // 3. Fallback: LLM Gateway GPT-OSS (gateway chain: GPT-OSS retry, then Flash-Lite)
+  // 3. Fallback: LLM Gateway GPT-OSS (gateway chain: GPT-OSS retries only)
   if (!options.mockOffline) {
     try {
       const gw = await getLlmGateway()
@@ -260,7 +260,7 @@ export async function classifyChatIntentWithJev(question = '', options = {}) {
           purpose: 'chat_intent_classification',
           preferredProvider: 'openrouter',
           model: 'openai/gpt-oss-120b',
-          fallbackModels: ['openai/gpt-oss-120b', 'google/gemini-3.5-flash-lite'],
+          fallbackModels: ['openai/gpt-oss-120b', 'openai/gpt-oss-120b'],
           messages: [
             {
               role: 'system',

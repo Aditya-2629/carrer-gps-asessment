@@ -8,8 +8,8 @@ export const MODEL_REGISTRY = {
   // --- Groq Primary & Consolidated Model for Career GPS ---
   'openai/gpt-oss-120b': {
     id: 'openai/gpt-oss-120b',
-    displayName: 'Groq GPT-OSS 120B (Consolidated Groq Engine)',
-    provider: 'groq',
+    displayName: 'GPT-OSS 120B via OpenRouter (paid lane, 28 Dec 2026)',
+    provider: 'openrouter',
     purpose: ['resume_analysis', 'assessment_report', 'career_chatbot', 'resume-parsing', 'linkedin_analysis', 'market_jd_analysis', 'bullet_batch_weave'],
     supportsJsonObject: true,
     supportsJsonSchema: true,
@@ -154,7 +154,7 @@ export const MODEL_REGISTRY = {
     supportsReasoning: true,
     allowPersonalData: true,
     contextWindow: 1048576,
-    enabled: true,
+    enabled: false,
   },
 
   'meta-llama/llama-3.3-70b-instruct': {
@@ -180,7 +180,7 @@ export const MODEL_REGISTRY = {
     supportsReasoning: true,
     allowPersonalData: true,
     contextWindow: 1048576,
-    enabled: true,
+    enabled: false,
   },
 
   'deepseek/deepseek-chat': {
@@ -227,7 +227,7 @@ export const MODEL_REGISTRY = {
     supportsReasoning: true,
     allowPersonalData: true,
     contextWindow: 1048576,
-    enabled: true,
+    enabled: false,
   },
 
   'google/gemini-2.5-flash': {
@@ -240,7 +240,7 @@ export const MODEL_REGISTRY = {
     supportsReasoning: true,
     allowPersonalData: true,
     contextWindow: 1048576,
-    enabled: true,
+    enabled: false,
   },
 
   'google/gemini-3-flash-preview': {
@@ -253,7 +253,7 @@ export const MODEL_REGISTRY = {
     supportsReasoning: true,
     allowPersonalData: true,
     contextWindow: 1048576,
-    enabled: true,
+    enabled: false,
   },
 
   'google/gemini-3.1-pro-preview': {
@@ -266,7 +266,7 @@ export const MODEL_REGISTRY = {
     supportsReasoning: true,
     allowPersonalData: true,
     contextWindow: 2097152,
-    enabled: true,
+    enabled: false,
   },
 
   // --- OpenRouter Free Tier Candidates for Resume Agent V1 (Discontinued 404 models disabled) ---
@@ -323,7 +323,7 @@ export const MODEL_REGISTRY = {
     supportsReasoning: true,
     allowPersonalData: true,
     contextWindow: 1048576,
-    enabled: true,
+    enabled: false,
   },
 
   'gemini-3.6-flash': {
@@ -336,7 +336,7 @@ export const MODEL_REGISTRY = {
     supportsReasoning: true,
     allowPersonalData: true,
     contextWindow: 1048576,
-    enabled: true,
+    enabled: false,
   },
 
   'gemini-3.5-flash': {
@@ -349,7 +349,7 @@ export const MODEL_REGISTRY = {
     supportsReasoning: true,
     allowPersonalData: true,
     contextWindow: 1048576,
-    enabled: true,
+    enabled: false,
   },
 
   'gemini-3.5-flash-lite': {
@@ -362,7 +362,7 @@ export const MODEL_REGISTRY = {
     supportsReasoning: true,
     allowPersonalData: true,
     contextWindow: 1048576,
-    enabled: true,
+    enabled: false,
   },
 
   'gemini-3.1-pro-preview': {
@@ -375,7 +375,7 @@ export const MODEL_REGISTRY = {
     supportsReasoning: true,
     allowPersonalData: true,
     contextWindow: 2097152,
-    enabled: true,
+    enabled: false,
   },
 
   'gemini-3.1-pro': {
@@ -388,7 +388,7 @@ export const MODEL_REGISTRY = {
     supportsReasoning: true,
     allowPersonalData: true,
     contextWindow: 2097152,
-    enabled: true,
+    enabled: false,
   },
 
   'gemini-2.5-flash-lite': {
@@ -401,7 +401,7 @@ export const MODEL_REGISTRY = {
     supportsReasoning: true,
     allowPersonalData: true,
     contextWindow: 1048576,
-    enabled: true,
+    enabled: false,
   },
 
   'gemini-2.5-flash': {
@@ -466,7 +466,7 @@ export const getModel = (modelId) => {
   if (!modelId || typeof modelId !== 'string') return null // Round75: array model allowed fake tha
   if (modelId === 'openrouter') return MODEL_REGISTRY['openai/gpt-oss-120b']
   if (modelId === 'groq') return MODEL_REGISTRY['openai/gpt-oss-120b']
-  if (modelId === 'gemini') return MODEL_REGISTRY['gemini-2.5-flash-lite'] || MODEL_REGISTRY['gemini-3.5-flash-lite']
+  if (modelId === 'gemini') return null // Gemini lane blocked (28 Dec 2026)
   return MODEL_REGISTRY[modelId] || null
 }
 

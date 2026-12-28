@@ -14,11 +14,15 @@
 //     7.0 catches the weak tail without flagging every resume; below
 //     6.0 is a strong flag (admin reads before send, still no auto-cut).
 // (c) Summary best-of-2: writer returns exactly 2 versions in ONE call,
-//     code scores both against the hard rules (40-60 words unified
-//     27 Dec with live summary critic, code years,
+//     code scores both against the hard rules (40-75 words, cap
+//     raised 28 Dec verify5 / writer aim 55-65, code years,
 //     1 result lead, employer at most once, no dump/markdown/invented
 //     number), reader critic picks the more natural of the code-valid
-//     ones; if neither is code-valid the code summary ships instead.
+//     ones. Strict loop (28 Dec night): when the summary critic
+//     catches a fault, the exact faults go back to the LLM in a
+//     specific reprompt rewrite loop and every rewrite is
+//     code-validated; deterministic repair / code summary is the
+//     fallback ONLY after that loop fails validation.
 // (d) Prep prose lane: LLM fills basis/defence/swap/verify per suggested
 //     metric, traceable to the exact bullet + metric, no repetition
 //     across cards; any invalid/missing/repeated card falls back to
@@ -29,11 +33,12 @@
 import { llmGateway } from '../../../ai/gateway/llmGateway.js'
 import { PRECISION } from '../../../ai/promptPrecision.js'
 import { buildCriticTenseInstruction } from './criticTenseFallback.js'
-import { summaryNeedsRebuild, buildCodeSummary, stripMarkdown }
-  from './codeEnforcement.js'
+import { summaryNeedsRebuild, buildCodeSummary, stripMarkdown,
+  repairUnbackedSummaryAcronyms } from './codeEnforcement.js'
 import { computeDomainYears } from '../synthesis/writerRules26Dec.js'
 import { CRUSOE } from './writerRetry.js'
-import { measureSummaryCoverage } from '../synthesis/summaryCritic27Dec.js'
+import { measureSummaryCoverage, repairSummaryGarble }
+  from '../synthesis/summaryCritic27Dec.js'
 
 export const READER_FLAG_THRESHOLD = 7.0
 // Round63: ['8']/['10']/true Number()/String() se asal score/YOE/role fake
@@ -147,17 +152,28 @@ export function findSummaryLabelLeaks(summary) {
   return found.sort((a, b) => a.index - b.index)
 }
 
-export function scoreSummaryVersion(summary, resume, { claimableYears = null } = {}) {
+export function scoreSummaryVersion(summary, resume,
+  { claimableYears = null, voice = null } = {}) {
   const s = stripSummaryArtifacts(summary)
   const years = claimableYears
     ?? computeDomainYears(resume.roles || [], []).claimableDomainYears
-  const bulletCorpus = (resume.roles || []).flatMap((r) => r.bullets || []).join(' ')
-  const rebuild = summaryNeedsRebuild(s, { claimableYears: years, bulletCorpus })
+  // Backing corpus = roles AND projects (verify10 hunt: a
+  // project-backed acronym/number, e.g. RAG, read as unbacked
+  // here while check 53 and coverage counted the project bullet).
+  const bulletCorpus = [...(resume.roles || []), ...(resume.projects || [])]
+    .flatMap((r) => r.bullets || []).join(' ')
+  // Acronym backing also counts role titles/companies (check 53);
+  // invented-number backing stays bullet-only.
+  const acronymCorpus = bulletCorpus + ' '
+    + (resume.roles || []).map((r) => `${r.title || ''} ${r.company || ''}`).join(' ')
+  const rebuild = summaryNeedsRebuild(s,
+    { claimableYears: years, bulletCorpus: acronymCorpus })
   const words = wordCount(s)
   const employers = (resume.roles || []).map((r) => (r.company || '').replace(/\s*\([^)]*\)\s*$/, '').trim())
     .filter((c) => c.length >= 3)
+  // Lookarounds, not \b: employer can end non-word (Yahoo!, Acme Inc.).
   const employerRepeats = employers.filter((c) =>
-    (s.match(new RegExp(`\\b${c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g')) || []).length > 1)
+    (s.match(new RegExp(`(?<![A-Za-z0-9+#_])${c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9+#_])`, 'g')) || []).length > 1)
   // Invented number guard by value: every number in the summary must
   // already exist in a bullet (years claim excepted, code-checked).
   const bulletValues = new Set(extractNumberValues(bulletCorpus).map((n) => n.value))
@@ -170,13 +186,16 @@ export function scoreSummaryVersion(summary, resume, { claimableYears = null } =
     .map((n) => [n.value, n.raw])).values()]
   // Unified summary system (27 Dec): best-of-2 version must also pass
   // live overview coverage (role/domain + >=2 bullet-proven skills +
-  // >=1 real metric, no tool-list opener, no empty phrase, 40-60 words).
+  // >=1 real metric, no tool-list opener, no empty phrase, 40-75 words).
   const coverage = measureSummaryCoverage({ summary: s,
     bullets: [...(resume.roles || []), ...(resume.projects || [])]
       .flatMap((x) => x.bullets || []),
     skills: (resume.skillsLines || []).flatMap((l) => l.names || []),
     targetRole: resume.headline || resume.roles?.[0]?.title || '',
-    domainWords: resume.domainKeywords || [] })
+    domainWords: resume.domainKeywords || [],
+    // Declared top facts / years come from the candidate's own
+    // summary; without it the lane measure diverged from the gate.
+    originalSummary: resume.originalSummary || '' })
   const coverageIssues = coverage.issues
     .filter((i) => i.slot !== 'words') // words already via rebuild
     .map((i) => `summary-coverage-${i.slot}`)
@@ -194,6 +213,9 @@ export function scoreSummaryVersion(summary, resume, { claimableYears = null } =
     employerRepeats.length ? `employer-repeat:${employerRepeats.join(',')}` : null,
     labelLeaks.length ? `label-leak:${labelLeaks.map((l) => l.text).join(' | ')}` : null,
     inventedNums.length ? `invented-number:${inventedNums.join(',')}` : null,
+    (voice || resume.summaryVoice) !== 'first-person'
+      && /\bI\b|\bmy\b|\bme\b/i.test(s)
+      ? 'first-person-in-no-i-summary' : null,
     /\b(intern|internship)\b/i.test(s) && !/\b(intern|internship)\b/i.test(bulletCorpus)
       ? 'intern-label-not-in-input' : null].filter(Boolean)
   const sentences = splitSentences(s)
@@ -202,19 +224,44 @@ export function scoreSummaryVersion(summary, resume, { claimableYears = null } =
     ? Math.min(1, (Math.max(...lens) - Math.min(...lens)) / 20) : 0
   const templateHits = (s.match(/\b(results-driven|passionate|proven track record|dynamic|synergy|leveraging|utilizing)\b/gi) || []).length
   const naturalness = +(variance - templateHits * 0.25).toFixed(2)
-  return { summary: s, words, years, valid: issues.length === 0, issues, naturalness, coveragePct: coverage.coveragePct }
+  return { summary: s, words, years, valid: issues.length === 0, issues,
+    naturalness, coveragePct: coverage.coveragePct,
+    // Exact critic packet: the reprompt loop names these faults
+    // verbatim instead of a generic "fix the summary" brief.
+    coverage: {
+      coveragePct: coverage.coveragePct,
+      failedSlots: coverage.issues.map((i) => ({ slot: i.slot,
+        severity: i.severity, detail: i.detail, fix: i.fix })),
+      mustCoverSkills: coverage.mustCoverSkills || [],
+      missingMustCoverSkills: coverage.missingMustCoverSkills || [],
+      topSkills: coverage.topSkills || [],
+      missingTopSkills: coverage.missingTopSkills || [],
+      topMetrics: coverage.topMetrics || [],
+      missingTopMetrics: coverage.missingTopMetrics || [],
+      garbleIssues: (coverage.garble?.issues || []).map((i) => ({
+        type: i.type, sentence: i.sentence, detail: i.detail })),
+      tenseIssues: (coverage.tense?.issues || []).map((i) => ({
+        type: i.type, detail: i.detail })),
+      declaredYears: coverage.declaredYears || null,
+      yearsMissing: Boolean(coverage.yearsMissing),
+    } }
 }
 
 // Deterministic repair, certain cases only, re-scored after repair.
 export function repairSummaryVersion(summary, resume, opts = {}) {
   const repairs = []
   let s = stripSummaryArtifacts(summary)
+  const garbleFix = repairSummaryGarble(s)
+  if (garbleFix.actions.length && garbleFix.text) {
+    s = garbleFix.text
+    repairs.push(...garbleFix.actions)
+  }
   if (s !== stripMarkdown(summary || '')) repairs.push('citation-artifact-stripped')
-  const floor = (opts.claimableYears ?? 1) < 1 ? 30 : 40 // unified 40-60, fresher 30
+  const floor = (opts.claimableYears ?? 1) < 1 ? 30 : 40 // 40-75 (28 Dec cap sync), fresher floor 30
   // Over-long: drop trailing sentences (lead + years sentence is first
   // by prompt contract) while staying at/above the floor.
   let sentences = splitSentences(s)
-  while (wordCount(sentences.join(' ')) > 60 && sentences.length > 2
+  while (wordCount(sentences.join(' ')) > 75 && sentences.length > 2
       && wordCount(sentences.slice(0, -1).join(' ')) >= floor) {
     sentences = sentences.slice(0, -1); repairs.push('trailing-sentence-trimmed')
   }
@@ -223,7 +270,7 @@ export function repairSummaryVersion(summary, resume, opts = {}) {
   // the remainder still meets floor; lead-sentence invention = invalid.
   let scored = scoreSummaryVersion(s, resume, opts)
   if (scored.issues.some((i) => i.startsWith('invented-number'))) {
-    const bulletCorpus = (resume.roles || []).flatMap((r) => r.bullets || []).join(' ')
+    const bulletCorpus = [...(resume.roles || []), ...(resume.projects || [])].flatMap((r) => r.bullets || []).join(' ')
     const bulletValues = new Set(extractNumberValues(bulletCorpus).map((n) => n.value))
     const years = scored.years
     sentences = splitSentences(s)
@@ -377,24 +424,43 @@ export function codeSmallSummaryRepair(version, resume, opts = {}) {
       }
     }
     if (issue.startsWith('unbacked-acronym:')) {
-      for (const ac of issue.split(':')[1].split(',')) {
-        const esc = ac.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-        const before = s
-        s = s.replace(new RegExp(`\\s*\\(${esc}s?\\)`, 'g'), '')
-          .replace(new RegExp(`\\b${esc}s?\\b\\s*`, 'g'), '')
-          .replace(/\s{2,}/g, ' ').replace(/\s+([.,;])/g, '$1').trim()
-        if (s !== before) repairs.push('code-unbacked-acronym-strip')
+      // Clause-aware removal only (verify10 hunt: the naive token
+      // strip shipped "CI/CD on and Azure, and Generative (RAG...)"
+      // as valid). Unrepairable shape = no code repair, critic or
+      // code-summary fallback decides — never garble.
+      const corpus = [...(resume.roles || []), ...(resume.projects || [])]
+        .flatMap((r) => r.bullets || []).join(' ')
+        + ' ' + (resume.roles || [])
+          .map((r) => `${r.title || ''} ${r.company || ''}`).join(' ')
+      const acr = repairUnbackedSummaryAcronyms(s, corpus)
+      if (acr.changed) {
+        s = acr.summary
+        repairs.push(...acr.applied.map(
+          (a) => `code-${a}`))
       }
     }
   }
   if (!repairs.length) return null
+  // Acronym removal can leave the list clause it sat in spliced
+  // into a gerund tail ("Experience spans ..., sustaining 95%+");
+  // deterministic garble repair splits that clause before scoring,
+  // so a certain repair is not rejected for a fault code created.
+  const garbleFix = repairSummaryGarble(s)
+  if (garbleFix.actions.length && garbleFix.text) {
+    s = garbleFix.text
+    repairs.push(...garbleFix.actions)
+  }
   const scored = scoreSummaryVersion(s, resume, opts)
   if (scored.valid) return { ...scored, repairs }
   // Partial: one small fault went by code, the second is left for the critic
-  // (in a different sentence). Only when issues have decreased and no new
-  // issue has come — otherwise a full reject; the fallback is right.
-  if (opts.partial && scored.issues.length < (version.issues || []).length
-      && scored.issues.every(isSummarySmallIssue))
+  // (in a different sentence). Issue count may stay equal when the
+  // repair itself creates a small fault (acronym removal drops the
+  // summary under the word floor -> too-short for the critic to
+  // lengthen), as long as every remaining issue is small and at
+  // least one original issue is gone — otherwise a full reject.
+  if (opts.partial && scored.issues.length <= (version.issues || []).length
+      && scored.issues.every(isSummarySmallIssue)
+      && (version.issues || []).some((i) => !scored.issues.includes(i)))
     return { ...scored, repairs, partial: true }
   return null
 }
@@ -405,18 +471,51 @@ export function buildSummaryCriticFixMessages(resume, version, { years = null } 
   const rest = sentences.slice(1).join(' ')
   const result = pickSummaryResultBullet(resume)
   const title = (resume.headline || resume.roles?.[0]?.title || 'Professional').split('|')[0].trim()
-  const employersInRest = (resume.roles || []).map((r) => (r.company || '').trim())
-    .filter((c) => c.length >= 3 && rest.includes(c))
   const fixIndex = summaryFixSentenceIndex(version, resume)
   const targetSentence = sentences[fixIndex] || first
-  const issueText = (version.issues || []).join('; ')
-  const restWords = sentences.filter((_, i) => i !== fixIndex)
-    .join(' ').split(/\s+/).filter(Boolean).length
-  const maxFixWords = Math.max(10, 60 - restWords)
+  const unchanged = sentences.filter((_, i) => i !== fixIndex).join(' ')
+  const employersInUnchanged = (resume.roles || []).map((r) => (r.company || '').trim())
+    .filter((c) => c.length >= 3 && unchanged.includes(c))
+  const restWords = unchanged.split(/\s+/).filter(Boolean).length
+  const maxFixWords = Math.max(10, 75 - restWords) // total cap 75, synced 28 Dec
   const minFixWords = Math.max(8, 40 - restWords)
-  return { first, rest, result, fixIndex, targetSentence, messages: [
-    { role: 'system', content: `You are the summary critic. The summary below failed only small code check(s): ${issueText}. Make ONLY that small change in exactly one sentence. Return ONLY JSON {"fixedSentenceIndex":${fixIndex},"fixedSentence":"<one sentence>"} — exactly 1 sentence replacing sentence ${fixIndex + 1} only. Rules for the replacement: your sentence must be ${minFixWords}-${maxFixWords} words exactly (code counted: unchanged sentences are ${restWords} words, total must stay 40-60); first sentence must contain title, exactly "${years} years" and the exact result number named below copied verbatim; no other number anywhere in your sentence; no markdown, no bracket citation, no unbacked acronym${employersInRest.length ? `; do NOT name ${employersInRest.join(' or ')} more than the unchanged sentences already do` : ''}; if the issue is employer-repeat, remove the repeated employer name; if unbacked-acronym, remove or spell out that acronym using only bullet words; if label-leak, remove the exact label fragment named in the issue (for example "achieved Healthcare 3:") and join the sentence naturally, keeping every real number; if too-short, lengthen only this sentence with bullet facts. Touch nothing else: every other sentence stays exactly as it is, code replaces only sentence ${fixIndex + 1} and re-checks the whole summary. If you cannot do it without inventing a fact, return {"unsure":true}. ${PRECISION.critic}` },
-    { role: 'user', content: `Title: ${title}\nCode years: ${years}\nExact sentence ${fixIndex + 1} (replace only this): "${targetSentence}"\nExact result bullet (only source for the result): "${result?.bullet || ''}"\nExact result number to copy verbatim: ${result?.numbers?.[0] || '(none)'}\nAll other sentences (unchanged, do not repeat them): "${sentences.filter((_, i) => i !== fixIndex).join(' ')}"` },
+  // Lane D precise brief: one exact fault line per PRESENT issue
+  // (rule + exact span in the target sentence + expected fix), never
+  // the conditional menu of every possible small fault. The
+  // title/years/result-lead rule applies only when sentence 1 is the
+  // target or the fault is no-result-lead/years-missing — before, a
+  // sentence-2 employer-repeat fix was told its replacement must
+  // contain title+years+result number, which broke the word budget.
+  const faults = (version.issues || []).map((issue) => {
+    if (issue === 'no-result-lead')
+      return `FAULT no-result-lead at sentence ${fixIndex + 1} span "${targetSentence}": it carries no result number. EXPECTED FIX: rewrite only this sentence to open with title "${title}", exactly "${years} years", and the exact result number "${result?.numbers?.[0] || ''}" copied verbatim from the result bullet below; no other number.`
+    if (issue === 'years-missing')
+      return `FAULT years-missing at sentence ${fixIndex + 1} span "${targetSentence}": no code years claim. EXPECTED FIX: insert exactly "${years} years" into only this sentence; change nothing else, add no other number.`
+    if (issue.startsWith('employer-repeat:')) {
+      const emp = issue.split(':')[1].split(',')[0]
+      return `FAULT employer-repeat at sentence ${fixIndex + 1}: employer "${emp}" is already named in the unchanged sentences and repeats in span "${targetSentence}". EXPECTED FIX: remove only the repeated "${emp}" mention (and its at/for/with phrase) from this sentence; keep every number/tool.`
+    }
+    if (issue.startsWith('unbacked-acronym:')) {
+      const ac = issue.split(':')[1].split(',')[0]
+      return `FAULT unbacked-acronym at sentence ${fixIndex + 1}: acronym "${ac}" in span "${targetSentence}" appears in no bullet. EXPECTED FIX: remove only "${ac}" (or spell it out using only bullet words) in this sentence; keep the clause grammatical and every number.`
+    }
+    if (issue.startsWith('label-leak:')) {
+      const frag = issue.slice('label-leak:'.length)
+      return `FAULT label-leak at sentence ${fixIndex + 1}: exact label fragment "${frag}" inside span "${targetSentence}". EXPECTED FIX: delete only "${frag}" and join the sentence naturally; keep every real number/tool.`
+    }
+    if (/^too-short-/.test(issue)) {
+      const total = sentences.join(' ').split(/\s+/).filter(Boolean).length
+      return `FAULT ${issue} at sentence ${fixIndex + 1} span "${targetSentence}": whole summary is ${total} words (floor 40). EXPECTED FIX: lengthen ONLY this sentence to ${minFixWords}-${maxFixWords} words with facts from the result bullet below; invent no number/tool.`
+    }
+    return `FAULT ${issue} at sentence ${fixIndex + 1} span "${targetSentence}". EXPECTED FIX: change only this sentence so "${issue}" no longer holds; keep every number/tool.`
+  })
+  const leadRule = (fixIndex === 0
+    || (version.issues || []).some((i) => i === 'no-result-lead' || i === 'years-missing'))
+    ? ` The replacement first sentence must contain title "${title}", exactly "${years} years" and the exact result number "${result?.numbers?.[0] || '(none)'}" copied verbatim, and no other number.`
+    : ' Do NOT add title, years or a result number to this sentence — sentence 1 already carries them.'
+  return { first, rest, result, fixIndex, targetSentence, faults, messages: [
+    { role: 'system', content: `You are the summary critic. Fix ONLY the exact fault(s) listed below, in exactly one sentence (sentence ${fixIndex + 1}). Return ONLY JSON {"fixedSentenceIndex":${fixIndex},"fixedSentence":"<one sentence>"} — exactly 1 sentence replacing sentence ${fixIndex + 1} only. Your sentence must be ${minFixWords}-${maxFixWords} words (code counted: unchanged sentences are ${restWords} words, total must stay 40-75).${leadRule} No markdown, no bracket citation, no unbacked acronym${employersInUnchanged.length ? `; do NOT name ${employersInUnchanged.join(' or ')} — the unchanged sentences already do` : ''}. Touch nothing else: every other sentence stays exactly as it is, code replaces only sentence ${fixIndex + 1} and re-checks the whole summary. If you cannot do it without inventing a fact, return {"unsure":true}. ${PRECISION.critic}` },
+    { role: 'user', content: `${faults.join('\n')}\nTitle: ${title}\nCode years: ${years}\nExact sentence ${fixIndex + 1} (replace only this): "${targetSentence}"\nExact result bullet (only source for the result): "${result?.bullet || ''}"\nExact result number to copy verbatim: ${result?.numbers?.[0] || '(none)'}\nAll other sentences (unchanged, do not repeat them): "${unchanged}"` },
   ] }
 }
 
@@ -444,67 +543,279 @@ export function applySummaryCriticFix(version, parsed, resume, opts = {}) {
       repairs: [...(version.repairs || []), 'summary-critic-sentence'] } }
 }
 
-export async function runSummaryCriticFix(resume, versions, { llmGenerate = null, years = null } = {}) {
+// ---- summary critic rewrite loop (strict, 28 Dec night) -----------
+// Summary critic pakde to flag laga ke done nahi: the exact faults
+// go back to the LLM as a specific reprompt, the rewrite is
+// code-validated, and a still-invalid rewrite goes round again with
+// ITS exact faults (bounded). Deterministic repair / code summary
+// runs only after this loop fails validation — never before it.
+export const SUMMARY_CRITIC_LOOP_MAX_ROUNDS = 3
+
+export function summaryCriticFaults(resume, version,
+  { years = null, voice = null, extraFaults = [] } = {}) {
+  const scored = version?.issues ? version
+    : scoreSummaryVersion(version?.summary || version || '', resume,
+      { claimableYears: years, voice })
+  const cov = scored.coverage || {}
+  const faults = []
+  const push = (fault) => {
+    if (fault && !faults.includes(fault)) faults.push(fault)
+  }
+  for (const issue of scored.issues || []) {
+    if (issue.startsWith('summary-coverage-')) {
+      const slot = issue.slice('summary-coverage-'.length)
+      const failed = (cov.failedSlots || []).find((f) => f.slot === slot)
+      push(failed
+        ? `FAULT ${issue}: ${failed.detail} EXPECTED FIX: ${failed.fix}`
+        : `FAULT ${issue} in span "${scored.summary}". EXPECTED FIX: rewrite so the ${slot} slot passes; keep every verified fact.`)
+    } else if (issue.startsWith('invented-number:')) {
+      push(`FAULT ${issue}: number(s) ${issue.slice('invented-number:'.length)} appear in no bullet. EXPECTED FIX: remove exactly those number(s); use only an allowed bullet number copied verbatim, invent no replacement number.`)
+    } else if (issue.startsWith('suggested-metric-in-summary:')) {
+      push(`FAULT ${issue}: suggested metric(s) ${issue.slice('suggested-metric-in-summary:'.length)} must never enter the summary. EXPECTED FIX: remove exactly those metric(s); carry an actual original-bullet result instead.`)
+    } else if (issue.startsWith('unbacked-acronym:')) {
+      push(`FAULT ${issue}: acronym(s) ${issue.slice('unbacked-acronym:'.length)} appear in no shipped bullet. EXPECTED FIX: remove exactly those acronym(s) or spell the work out with bullet words only; keep the clause grammatical.`)
+    } else if (issue.startsWith('employer-repeat:')) {
+      push(`FAULT ${issue}: employer named more than once. EXPECTED FIX: keep one mention only; remove the repeated employer phrase and keep every number/tool.`)
+    } else if (issue.startsWith('label-leak:')) {
+      push(`FAULT ${issue}: exact label fragment "${issue.slice('label-leak:'.length)}" leaked into prose. EXPECTED FIX: delete only that fragment and join the sentence naturally.`)
+    } else if (issue === 'first-person-in-no-i-summary') {
+      push('FAULT first-person-in-no-i-summary: summary voice is no-I. EXPECTED FIX: zero "I", "my" or "me" in the rewrite; keep the same facts in third person.')
+    } else if (issue === 'no-result-lead') {
+      const result = pickSummaryResultBullet(resume)
+      push(`FAULT no-result-lead: sentence 1 carries no result number. EXPECTED FIX: sentence 1 must contain the exact result number "${result?.numbers?.[0] || ''}" copied verbatim from this bullet: "${result?.bullet || ''}"; no other new number.`)
+    } else if (issue === 'years-missing') {
+      push(`FAULT years-missing: no code years claim. EXPECTED FIX: state exactly "${years ?? scored.years} years" in sentence 1; change no other number.`)
+    } else if (/^too-(short|long)-\d+w$/.test(issue)) {
+      push(`FAULT ${issue}: whole summary is ${scored.words} words. EXPECTED FIX: rewrite to 55-65 words (hard range 40-75) without dropping a must-cover fact or inventing one.`)
+    } else if (issue === 'intern-label-not-in-input') {
+      push('FAULT intern-label-not-in-input: no bullet says intern/internship. EXPECTED FIX: remove that label; never add an intern claim.')
+    } else {
+      push(`FAULT ${issue} in span "${scored.summary}". EXPECTED FIX: rewrite only as needed so "${issue}" no longer holds; keep every verified number/tool/fact.`)
+    }
+  }
+  for (const extra of extraFaults || []) {
+    if (typeof extra === 'string') push(extra)
+    else if (extra && typeof extra === 'object')
+      push(`FAULT ${extra.rule || extra.type || 'summary_gate'}: ${extra.detail || ''} EXPECTED FIX: ${extra.fix || extra.expectedFix || 'rewrite the summary so this gate fault no longer holds; keep every verified fact.'}`)
+  }
+  return faults
+}
+
+function summaryLoopContext(resume, scored, { years = null, domainLabel = '' } = {}) {
+  const title = (resume.headline || resume.roles?.[0]?.title || 'Professional')
+    .split('|')[0].trim()
+  const allBullets = [...(resume.roles || []), ...(resume.projects || [])]
+    .flatMap((r) => (r.bullets || []).map((b) => ({
+      text: `- (${r.company || r.title || 'Role'}${r.dates ? `, ${r.dates}` : ''}) ${b}`,
+      result: hasResultLead(b) })))
+  const picked = [...allBullets.filter((b) => b.result),
+    ...allBullets.filter((b) => !b.result)].slice(0, 14)
+  const suggestedOnlyValues = new Set((resume.addedMetricMeta || [])
+    .flatMap((m) => extractNumberValues(String(m.metric || '')).map((n) => n.value))
+    .filter((v) => !extractNumberValues((resume.originalBullets || []).join(' '))
+      .some((n) => n.value === v)))
+  const allowedNumbers = [...new Set(extractNumberValues(
+    allBullets.map((b) => b.text).join(' '))
+    .filter((n) => !suggestedOnlyValues.has(n.value))
+    .map((n) => n.raw.replace(/[.,;]+$/, '')))]
+  return { title, years: years ?? scored?.years ?? null,
+    domain: domainLabel || (resume.domainKeywords || []).join(', ')
+      || 'as in bullets',
+    bullets: picked.map((b) => b.text), allowedNumbers,
+    mustCoverSkills: scored?.coverage?.mustCoverSkills || [],
+    missingMustCoverSkills: scored?.coverage?.missingMustCoverSkills || [],
+    topMetrics: scored?.coverage?.topMetrics || [] }
+}
+
+export function buildSummaryCriticRewriteMessages(resume, version,
+  { years = null, voice = null, domainLabel = '', round = 1,
+    maxRounds = SUMMARY_CRITIC_LOOP_MAX_ROUNDS, extraFaults = [],
+    previousFailure = '' } = {}) {
+  const scored = version?.issues ? version
+    : scoreSummaryVersion(version?.summary || version || '', resume,
+      { claimableYears: years, voice })
+  const faults = summaryCriticFaults(resume, scored,
+    { years, voice, extraFaults })
+  const ctx = summaryLoopContext(resume, scored, { years, domainLabel })
+  const firstPerson = (voice || resume.summaryVoice) === 'first-person'
+  const yearsRule = ctx.years >= 1
+    ? `exactly "${ctx.years} years" (code-computed, never change it)`
+    : 'no years-of-experience claim (code years <1; never invent tenure)'
+  return { faults, context: ctx, messages: [
+    { role: 'system', content: `You are the summary critic rewrite loop, round ${round} of ${maxRounds}. The summary below FAILED code validation. Rewrite the WHOLE summary fixing EVERY exact fault listed; a flag alone is not done. Return ONLY JSON {"summary":"<rewritten summary>"} or {"unsure":true} if a fault cannot be fixed without inventing a fact. Hard rules code will re-check: 55-65 words (hard range 40-75, count words); sentence 1 opens with title "${ctx.title}", ${yearsRule}, and one exact actual result number from the bullets; whole-resume overview (role/domain, bullet-proven skills woven into work, top facts by name); must-cover skills ${ctx.mustCoverSkills.join(', ') || 'none declared'} all named; at most one name-list sentence, no sentence enumerating 10+ names, no tool-list opener; 3-4 natural prose sentences, each with a finite main verb, current work present tense, completed achievements in their own past-tense sentence; no gerund chain, adjective+gerund, who-clause subject splice, "the role produces" meta subject, subjectless imperative opener, label fragment, markdown or unbalanced parentheses; ${firstPerson ? 'keep first-person candidate voice' : 'zero first-person "I/my/me"'}; current employer at most once; no invented/suggested number, no unbacked acronym, no intern label, no dollar figure absent from a bullet. Use ONLY these allowed numbers copied verbatim plus code years: ${ctx.allowedNumbers.join(', ') || '(none — write no number except code years)'}. Preserve every verified fact that is not itself a fault; do not cut the USP (top facts, proven skills, actual metric) to pass. ${PRECISION.critic}` },
+    { role: 'user', content: `Exact faults from code validation (fix every one):\n${faults.join('\n') || '- (no fault packet; rewrite to the hard rules)'}\n${previousFailure ? `Previous loop round failed because: ${previousFailure}\n` : ''}Current failed summary (${scored.words} words): "${scored.summary}"\nTitle: ${ctx.title}\nDomain: ${ctx.domain}\nCode years: ${ctx.years}\nMust-cover skills: ${ctx.mustCoverSkills.join(', ') || 'none declared'}\nMissing must-cover now: ${ctx.missingMustCoverSkills.join(', ') || 'none'}\nExact actual top metrics: ${ctx.topMetrics.join(', ') || 'none'}\nBullets (only source of facts/numbers):\n${ctx.bullets.join('\n')}` },
+  ] }
+}
+
+export async function runSummaryCriticRewriteLoop(resume, version,
+  { llmGenerate = null, years = null, voice = null, domainLabel = '',
+    maxRounds = SUMMARY_CRITIC_LOOP_MAX_ROUNDS, extraFaults = [],
+    validateCandidate = null } = {}) {
+  const rounds = []
+  let current = version?.issues ? version
+    : scoreSummaryVersion(version?.summary || version || '', resume,
+      { claimableYears: years, voice })
+  const initialIssues = [...(current.issues || [])]
+  if (current.valid && !(extraFaults || []).length)
+    return { accepted: true, version: current, rounds, criticCalls: 0,
+      estCostPaise: 0, initialIssues, reason: 'already-code-valid',
+      deterministicFallbackAllowed: false }
+  let estCostPaise = 0
+  let previousFailure = ''
+  const boundedRounds = Math.max(1,
+    Math.min(5, Number(maxRounds) || SUMMARY_CRITIC_LOOP_MAX_ROUNDS))
+  for (let round = 1; round <= boundedRounds; round++) {
+    const { messages, faults } = buildSummaryCriticRewriteMessages(
+      resume, current, { years, voice, domainLabel, round,
+        maxRounds: boundedRounds,
+        extraFaults,
+        previousFailure })
+    const est = estimateLaneCostPaise(messages, 1200)
+    estCostPaise = +(estCostPaise + est.estPaise).toFixed(2)
+    let parsed = null
+    let callError = ''
+    try {
+      const out = await gen(llmGenerate)({ model: QUALITY_MODEL,
+        purpose: 'summary_critic_rewrite', messages, temperature: 0.1,
+        maxTokens: 1200, responseFormat: 'json_object' })
+      parsed = parseJson(out?.text || out?.content || '')
+    } catch (err) {
+      callError = String(err?.message || err || 'llm_call_failed')
+    }
+    const candidateText = stripSummaryArtifacts(String(
+      parsed?.summary || parsed?.fixedSummary || parsed?.versionA
+      || parsed?.text || ''))
+    if (callError || !parsed || parsed.unsure || !candidateText) {
+      const reason = callError ? `llm-call-failed:${callError}`
+        : parsed?.unsure ? 'critic-unsure' : 'critic-unparseable-or-empty'
+      rounds.push({ round, faults, issuesBefore: [...(current.issues || [])],
+        candidateWords: 0, issuesAfter: [...(current.issues || [])],
+        accepted: false, reason })
+      previousFailure = reason
+      // A provider failure is not retried inside the loop; the
+      // deterministic fallback decision belongs to the caller.
+      if (callError) break
+      continue
+    }
+    const scored = scoreSummaryVersion(candidateText, resume,
+      { claimableYears: years, voice })
+    const unchanged = scored.summary === current.summary
+    // Caller-side shipped-text validation (unbacked acronym,
+    // repeat sentence, composite employer, across cap, number
+    // audit) is part of loop acceptance, not a later silent
+    // deterministic fix: its faults go into the next reprompt.
+    let candidateFaults = []
+    if (typeof validateCandidate === 'function') {
+      try {
+        candidateFaults = validateCandidate(scored.summary, scored) || []
+      } catch (err) {
+        candidateFaults = [`FAULT shipped_validation_error: ${err?.message || err} EXPECTED FIX: rewrite the summary cleanly from bullet facts.`]
+      }
+    }
+    const accepted = scored.valid && !unchanged && !candidateFaults.length
+    rounds.push({ round, faults, issuesBefore: [...(current.issues || [])],
+      candidateWords: scored.words, issuesAfter: [...scored.issues],
+      candidateFaults, accepted,
+      reason: accepted ? 'code-validation-passed'
+        : unchanged ? 'rewrite-unchanged'
+          : `code-validation-failed:${[...scored.issues, ...candidateFaults].join(';')}` })
+    if (accepted)
+      return { accepted: true,
+        version: { ...version, ...scored,
+          repairs: [...(version?.repairs || []),
+            `summary-critic-rewrite-loop:round-${round}`] },
+        rounds, criticCalls: rounds.length, estCostPaise,
+        initialIssues, reason: `loop-accepted-round-${round}`,
+        deterministicFallbackAllowed: false }
+    current = { ...version, ...scored }
+    previousFailure = unchanged
+      ? 'rewrite was unchanged; change the faulty wording'
+      : `rewrite still failed: ${[...scored.issues, ...candidateFaults].join('; ')}`
+    // Next round's exact faults include caller-side faults.
+    if (candidateFaults.length) extraFaults = candidateFaults
+  }
+  return { accepted: false, version: current, rounds,
+    criticCalls: rounds.length, estCostPaise, initialIssues,
+    reason: 'loop-failed-validation',
+    deterministicFallbackAllowed: true }
+}
+
+export async function runSummaryCriticFix(resume, versions,
+  { llmGenerate = null, years = null, voice = null, domainLabel = '',
+    maxRounds = SUMMARY_CRITIC_LOOP_MAX_ROUNDS } = {}) {
   const meta = { attempted: false, method: 'none', accepted: false,
-    reason: 'valid-version-exists', criticCalls: 0, estCostPaise: 0 }
-  if ((versions || []).some((v) => v.valid)) return { versions, criticFix: meta }
-  const candidates = (versions || []).filter((v) =>
-    v.issues?.length >= 1 && v.issues.length <= 2
-    && v.issues.every(isSummarySmallIssue))
-  if (!candidates.length)
-    return { versions, criticFix: { ...meta, reason: 'no-small-issue-fail-big-or-fact-fallback' } }
-  // (1) code certain first, zero calls. Repair all candidates
-  // (a label-leak can be in both versions) so the pick can choose the natural
-  // version, and the first repaired one does not become forced.
-  const codeRepaired = new Map()
-  for (const c of candidates) {
-    const repaired = codeResultLeadRepair(c.summary, resume, { claimableYears: years })
-      || codeSmallSummaryRepair(c, resume, { claimableYears: years })
-    if (repaired) codeRepaired.set(c.key, repaired)
-  }
-  if (codeRepaired.size) {
-    const out = versions.map((v) => codeRepaired.has(v.key)
-      ? { ...v, ...codeRepaired.get(v.key),
-          repairs: [...(v.repairs || []), ...codeRepaired.get(v.key).repairs] } : v)
-    return { versions: out, criticFix: { ...meta, attempted: true,
-      method: 'code-repair', accepted: true,
-      reason: `code-repair:${[...codeRepaired].map(([k, r]) => `${k}:${r.repairs.join(',')}`).join(';')}` } }
-  }
-  // (2) a critic specific small change, one call, on the best candidate.
-  // The candidate with the most headroom: the replacement sentence must stay
-  // inside the word budget (break-test: a 69w version + an 18w
-  // replacement = 82w gate fail; a 65w version fits easily).
-  // Partial code repair first: if one issue went code-certain, the critic
-  // only has to fix the one remaining sentence (label-leak +
-  // unbacked-acronym in different sentences can still pass).
-  const criticCandidates = candidates.map((c) => {
-    const partial = codeSmallSummaryRepair(c, resume,
-      { claimableYears: years, partial: true })
-    return partial ? { ...c, ...partial,
-      repairs: [...(c.repairs || []), ...partial.repairs] } : c
-  })
-  const target = [...criticCandidates].sort((a, b) =>
-    a.issues.length - b.issues.length || a.words - b.words)[0]
-  const { messages, result } = buildSummaryCriticFixMessages(resume, target, { years })
-  if (!result && target.issues.includes('no-result-lead'))
+    reason: 'valid-version-exists', criticCalls: 0, estCostPaise: 0,
+    loop: null, deterministicFallback: { attempted: false,
+      accepted: false, reason: 'valid-version-exists' } }
+  if ((versions || []).some((v) => v.valid))
+    return { versions, criticFix: meta }
+  const invalid = (versions || []).filter((v) => v && !v.valid)
+  if (!invalid.length)
     return { versions, criticFix: { ...meta, attempted: true,
-      reason: 'no-result-bullet-in-resume-code-fallback' } }
-  const est = estimateLaneCostPaise(messages, 900)
-  let parsed = null
-  try {
-    const out = await gen(llmGenerate)({ model: QUALITY_MODEL,
-      purpose: 'summary_critic_fix', messages, temperature: 0,
-      maxTokens: 900, responseFormat: 'json_object' })
-    parsed = parseJson(out?.text || out?.content || '')
-  } catch { parsed = null }
-  const applied = applySummaryCriticFix(target, parsed, resume, { claimableYears: years })
-  if (!applied.accepted) return { versions, criticFix: { ...meta, attempted: true,
-    method: 'critic', reason: applied.reason, criticCalls: 1,
-    estCostPaise: est.estPaise, resultBulletKey: result?.key || null } }
-  const out = versions.map((v) => v.key === target.key ? applied.version : v)
-  return { versions: out, criticFix: { ...meta, attempted: true, method: 'critic',
-    accepted: true, reason: applied.reason, criticCalls: 1,
-    estCostPaise: est.estPaise, resultBulletKey: result?.key || null } }
+      reason: 'no-summary-version-to-rewrite',
+      deterministicFallback: { attempted: false, accepted: false,
+        reason: 'pick-summary-code-fallback-after-empty-loop' } } }
+  // Best invalid candidate first: fewest faults, least garble,
+  // highest coverage, then naturalness / word fit.
+  const target = [...invalid].sort((a, b) =>
+    (a.issues?.length || 99) - (b.issues?.length || 99)
+    || (a.coverage?.garbleIssues?.length || 0)
+      - (b.coverage?.garbleIssues?.length || 0)
+    || (b.coveragePct || 0) - (a.coveragePct || 0)
+    || (b.naturalness || 0) - (a.naturalness || 0)
+    || Math.abs((a.words || 0) - 60) - Math.abs((b.words || 0) - 60))[0]
+  const loop = await runSummaryCriticRewriteLoop(resume, target,
+    { llmGenerate, years, voice, domainLabel, maxRounds })
+  const loopEvidence = { attempted: true, accepted: loop.accepted,
+    reason: loop.reason, targetKey: target.key || null,
+    initialIssues: loop.initialIssues, rounds: loop.rounds,
+    criticCalls: loop.criticCalls, estCostPaise: loop.estCostPaise }
+  if (loop.accepted) {
+    const out = versions.map((v) => v.key === target.key
+      ? loop.version : v)
+    return { versions: out, criticFix: { ...meta, attempted: true,
+      method: 'summary-critic-rewrite-loop', accepted: true,
+      reason: loop.reason, criticCalls: loop.criticCalls,
+      estCostPaise: loop.estCostPaise, loop: loopEvidence,
+      deterministicFallback: { attempted: false, accepted: false,
+        reason: 'loop-accepted-no-deterministic-fallback' } } }
+  }
+  // Deterministic fallback ONLY now, after the loop failed
+  // validation: certain repairs on every version, then the
+  // code-result / small-fault repairs, all re-scored. If none
+  // validates, pickSummary's code summary is the last fallback.
+  const deterministic = (versions || []).map((v) => {
+    const repaired = repairSummaryVersion(v.summary, resume,
+      { claimableYears: years, voice })
+    let best = { ...v, ...repaired,
+      repairs: [...(v.repairs || []), ...(repaired.repairs || [])] }
+    if (!best.valid) {
+      const code = codeResultLeadRepair(best.summary, resume,
+        { claimableYears: years, voice })
+        || codeSmallSummaryRepair(best, resume,
+          { claimableYears: years, voice })
+      if (code) best = { ...best, ...code,
+        repairs: [...(best.repairs || []), ...(code.repairs || [])] }
+    }
+    return best
+  })
+  const deterministicAccepted = deterministic.some((v) => v.valid)
+  return { versions: deterministic, criticFix: { ...meta,
+    attempted: true,
+    method: deterministicAccepted
+      ? 'deterministic-fallback-after-loop' : 'loop-failed-code-summary-next',
+    accepted: deterministicAccepted,
+    reason: deterministicAccepted
+      ? 'loop-failed-validation-deterministic-repair-accepted'
+      : 'loop-and-deterministic-repair-failed-validation',
+    criticCalls: loop.criticCalls, estCostPaise: loop.estCostPaise,
+    loop: loopEvidence,
+    deterministicFallback: { attempted: true,
+      accepted: deterministicAccepted,
+      reason: deterministicAccepted
+        ? 'deterministic-repair-valid-after-loop-failure'
+        : 'deterministic-repair-invalid-code-summary-fallback-next',
+      repairs: deterministic.flatMap((v) => v.repairs || []) } } }
 }
 
 // Summary naturalness rubric (%): 8 binary criteria, code-scored.
@@ -553,7 +864,7 @@ export function buildSummaryBestOf2Messages(resume, { domainLabel = '' } = {}) {
     .filter((n) => !suggestedOnlyValues.has(n.value))
     .map((n) => n.raw.replace(/[.,;]+$/, '')))]
   const fresher = years < 1
-  const wordRule = fresher ? '40-55 words (hard range 30-60)' : '45-58 words (hard range 40-60; count words, stay inside 45-58)' // unified 27 Dec
+  const wordRule = fresher ? '40-55 words (hard range 30-75)' : '55-65 words (hard range 40-75; count words, stay inside 55-65)' // cap/aim synced 28 Dec verify5
   const yearsRule = fresher
     ? 'no years-of-experience claim (code years <1; never invent tenure, never add an intern label that is not in a bullet)'
     : `exactly "${years} years" (code-computed, never change it)`
@@ -590,15 +901,17 @@ export async function runSummaryBestOf2(resume, { llmGenerate = null, domainLabe
   const parsed = parseSummaryVersions(rawText)
   const scoredVersions = ['versionA', 'versionB'].map((k) => {
     const rawVersion = typeof parsed[k] === 'string' ? parsed[k] : ''
-    const pre = scoreSummaryVersion(rawVersion, resume, { claimableYears: years })
-    const repaired = repairSummaryVersion(rawVersion, resume, { claimableYears: years })
-    return { key: k, rawVersion, preRepairIssues: pre.issues,
-      preRepairWords: pre.words, ...repaired }
+    const scored = scoreSummaryVersion(rawVersion, resume,
+      { claimableYears: years, voice: resume.summaryVoice || null })
+    return { key: k, rawVersion, preRepairIssues: scored.issues,
+      preRepairWords: scored.words, ...scored, repairs: [] }
   })
-  // Result-lead sole fail -> code merge, otherwise a critic small change,
-  // gate recheck, and on fail the code summary fallback (pickSummary).
+  // Strict order: critic fault -> specific reprompt rewrite loop
+  // with code validation each round -> deterministic repair only
+  // after loop failure -> code summary only after that (pickSummary).
   const { versions, criticFix } = await runSummaryCriticFix(resume,
-    scoredVersions, { llmGenerate, years })
+    scoredVersions, { llmGenerate, years,
+      voice: resume.summaryVoice || null, domainLabel })
   return { versions, years, rawText, salvaged: parsed.salvaged, criticFix,
     parseOk: Boolean(parsed.versionA || parsed.versionB),
     estCostPaise: +(est.estPaise + (criticFix.estCostPaise || 0)).toFixed(2),
@@ -608,12 +921,14 @@ export async function runSummaryBestOf2(resume, { llmGenerate = null, domainLabe
 // Code+critic pick: critic may only choose among code-valid versions;
 // code-valid + higher naturalness wins ties/no-critic; none valid ->
 // code summary (rules intact by construction).
-export function pickSummary(resume, versions, criticPick = null, { domainLabel = '' } = {}) {
+export function pickSummary(resume, versions, criticPick = null,
+  { domainLabel = '', originalSummary = '' } = {}) {
   const valid = (versions || []).filter((v) => v.valid)
   if (!valid.length) {
     const years = computeDomainYears(resume.roles || [], []).claimableDomainYears
-    return { summary: buildCodeSummary(resume, { claimableYears: years, domainLabel }),
-      chosen: 'code-summary', reason: 'neither writer version passed code rules' }
+    return { summary: buildCodeSummary(resume, { claimableYears: years, domainLabel,
+        originalSummary: originalSummary || resume.originalSummary || '' }),
+      chosen: 'code-summary', reason: 'writer versions and critic rewrite loop failed code validation; deterministic code-summary fallback' }
   }
   const criticChoice = valid.find((v) => v.key === criticPick)
   if (criticChoice) return { summary: criticChoice.summary, chosen: criticChoice.key,
@@ -881,6 +1196,7 @@ export function prepCardsToMarkdown(name, prep) {
 import { runGateRepairLoop, deterministicRepairs } from './gateRepairLoop.js'
 import { enforceAll } from './codeEnforcement.js'
 import { auditExportedPdfText } from './checklistAudit.js'
+import { shipGateDisposition } from './guardHardening.js'
 import { resumeToExportedText } from '../../../utils/renderCandidateResumePdf.js'
 
 export function structuredResumeFromWriter(canonical, writer, { name = '', domainKeywords = [] } = {}) {
@@ -924,6 +1240,8 @@ export function structuredResumeFromWriter(canonical, writer, { name = '', domai
     headline: writer.headline || canonical.headline || '',
     summary: writer.rewrittenSummary
       || (typeof canonical.summary === 'string' ? canonical.summary : canonical.summary?.text || ''),
+    originalSummary: typeof canonical.summary === 'string'
+      ? canonical.summary : canonical.summary?.text || '',
     roles, projects, skillsLines,
     contact: canonical.candidate?.contact || canonical.contact || {},
     education: (canonical.education || []).map((e) => ({
@@ -950,9 +1268,11 @@ export function structuredResumeFromWriter(canonical, writer, { name = '', domai
 // lands back on that same bullet.
 export function structuredResumeFromFinalBullets({
   canonical = {}, bullets = [], categorizedSkills = {}, summary = '',
-  headline = '', name = '', domainKeywords = [],
+  headline = '', name = '', domainKeywords = [], originalSummary = '',
+  summaryVoice = null,
 } = {}) {
   const roles = [], projects = [], bulletIdByKey = {}, meta = []
+  const originalByKey = {}
   const roleByKey = new Map(), projByKey = new Map()
   for (const b of bullets || []) {
     const text = String(b.rewritten || b.rewrittenText || '').trim()
@@ -965,6 +1285,8 @@ export function structuredResumeFromFinalBullets({
       }
       const pr = projByKey.get(title)
       bulletIdByKey[`p${projects.indexOf(pr)}_${pr.bullets.length}`] = b.bulletId
+      originalByKey[`p${projects.indexOf(pr)}_${pr.bullets.length}`] =
+        typeof b.original === 'string' ? b.original : ''
       pr.bullets.push(text)
     } else {
       const key = `${b.roleTitle || ''}|${b.company || ''}|${b.dates || ''}`
@@ -976,6 +1298,8 @@ export function structuredResumeFromFinalBullets({
       const r = roleByKey.get(key)
       const bi = r.bullets.length
       bulletIdByKey[`${roles.indexOf(r)}_${bi}`] = b.bulletId
+      originalByKey[`${roles.indexOf(r)}_${bi}`] =
+        typeof b.original === 'string' ? b.original : ''
       for (const metric of b.addedMetrics || [])
         meta.push({ roleIndex: roles.indexOf(r), bulletIndex: bi,
           metric, original: b.original || '' })
@@ -996,10 +1320,10 @@ export function structuredResumeFromFinalBullets({
       /present|current/i.test(roles[m.roleIndex]?.dates || '')).length,
     prepCards: meta.map((m) => ({ metric: m.metric,
       bulletId: bulletIdByKey[`${m.roleIndex}_${m.bulletIndex}`] })),
-    domainKeywords,
+    domainKeywords, originalSummary, summaryVoice,
     inputSkillsLines: skillsLines,
     originalBullets: (bullets || []).map((b) => b.original || '').filter(Boolean),
-    bulletIdByKey }
+    bulletIdByKey, originalByKey }
 }
 
 // After gate/reader, structured text goes back onto the final bullets[]:
@@ -1045,13 +1369,29 @@ const gateAuditOf = (resume) => auditExportedPdfText(resumeToExportedText(resume
   addedCurrentCount: resume.addedCurrentCount ?? null,
   domainKeywords: resume.domainKeywords || [] })
 
+// Ship-gate reasons describe the FINAL shipped text: checklist fails
+// come from the final gate (after the summary swap), while loop-only
+// blocks (critic-tense unsure, grammar completeness) carry over —
+// they are not checklist checks and the final gate cannot see them.
+export function composeBlockReasons(loop, finalGate) {
+  const loopOnly = (loop?.blockReasons || []).filter((r) =>
+    !/^\d+\s/.test(String(r?.check || '')))
+  if (finalGate?.pass && !loopOnly.length) return []
+  return [...(finalGate?.fails || []), ...loopOnly]
+}
+
 // Full quality path on a structured resume. writerRetryFn injected by
 // caller (production: runWriterRetryPass; harness: same, Crusoe-pinned).
 // Reader flag never blocks; critic-tense unresolved blocks via gate.
 export async function runQualityLanes(resume, {
   llmGenerate = null, writerRetryFn = null, domainLabel = '', maxWriterCalls = 2,
   originalBullets = null, keywords = [], includePrepProse = true,
+  originalSummary = '',
 } = {}) {
+  // Verify11: the deterministic rebuild needs the candidate's own
+  // summary to know its declared must-cover facts; without it the
+  // code summary shipped thin and blocked on its own coverage.
+  const declaredSummary = originalSummary || resume.originalSummary || ''
   // The call count is the real count (mock/live both); the estimate is labelled separately.
   const callCounts = {}
   const baseGenerate = gen(llmGenerate)
@@ -1066,7 +1406,8 @@ export async function runQualityLanes(resume, {
   const loop = await runGateRepairLoop(resume, {
     maxIterations: 4, maxWriterCalls, writerRetryFn,
     criticTenseFn: makeCriticTenseFn(llmGenerate),
-    requireCriticTense: true, enforceOpts: { domainLabel },
+    requireCriticTense: true,
+    enforceOpts: { domainLabel, originalSummary: declaredSummary },
     // The detail/depth gate in the async path too (gateOfResume common).
     gateOpts: { originalBullets: originalBullets || resume.originalBullets || [],
       keywords } })
@@ -1079,7 +1420,8 @@ export async function runQualityLanes(resume, {
   const reader = await runReaderCritic(current,
     { llmGenerate, summaryVersions: summaryLane.versions })
   const pick = pickSummary(current, summaryLane.versions,
-    reader.ok ? reader.summaryPick : null, { domainLabel })
+    reader.ok ? reader.summaryPick : null,
+    { domainLabel, originalSummary: declaredSummary })
   current = { ...current, summary: pick.summary }
   // Apply reader exact small fixes, gate recheck; revert if it worsens.
   let readerFix = { applied: [], rejected: [], reverted: false }
@@ -1094,16 +1436,70 @@ export async function runQualityLanes(resume, {
     readerFix = { ...readerFix, applied: readerFix.reverted ? [] : attempt.applied,
       rejected: attempt.rejected }
   }
-  // Summary swap re-checked by code enforcement + gate (0 paid): if the
-  // picked summary somehow breaks the gate, code summary replaces it.
+  // Summary swap re-checked by gate. Strict order: a summary gate
+  // fault goes to the specific reprompt rewrite loop first; the
+  // deterministic code summary replaces it ONLY after that loop
+  // fails validation / the gate still fails on the loop rewrite.
+  // A non-summary gate fault never buys a summary fallback.
   let finalAudit = gateAuditOf(current)
   let summaryGateFallback = false
+  let summaryGateLoop = { attempted: false, accepted: false,
+    reason: finalAudit.gate.pass ? 'gate-passed' : 'gate-failed-before-loop',
+    rounds: [], criticCalls: 0, estCostPaise: 0 }
   if (!finalAudit.gate.pass && loop.pass) {
+    const summaryGateFails = (finalAudit.gate.fails || [])
+      .filter((f) => /^\s*(10|41|42|43|53|64|66)\b/.test(String(f))
+        || /summary/i.test(String(f)))
     const years = computeDomainYears(current.roles || [], []).claimableDomainYears
-    current = { ...current,
-      summary: buildCodeSummary(current, { claimableYears: years, domainLabel }) }
-    finalAudit = gateAuditOf(current)
-    summaryGateFallback = true
+    const scoredPick = scoreSummaryVersion(current.summary, current,
+      { claimableYears: years, voice: current.summaryVoice || null })
+    if (pick.chosen === 'code-summary') {
+      // The summary lane loop already failed before this code
+      // summary was chosen; do not buy a second loop for it.
+      summaryGateLoop = { ...summaryGateLoop,
+        reason: 'code-summary-already-after-loop-failure',
+        summaryGateFails }
+      summaryGateFallback = true
+    } else if (summaryGateFails.length || !scoredPick.valid) {
+      const gateLoop = await runSummaryCriticRewriteLoop(current,
+        { key: pick.chosen, ...scoredPick },
+        { llmGenerate, years, voice: current.summaryVoice || null,
+          domainLabel,
+          extraFaults: summaryGateFails.map((f) => ({
+            rule: 'summary_gate', detail: String(f),
+            fix: 'rewrite the summary so this exact gate check passes; keep every verified fact and must-cover name' })) })
+      summaryGateLoop = { attempted: true, accepted: gateLoop.accepted,
+        reason: gateLoop.reason, summaryGateFails,
+        initialIssues: gateLoop.initialIssues, rounds: gateLoop.rounds,
+        criticCalls: gateLoop.criticCalls,
+        estCostPaise: gateLoop.estCostPaise }
+      if (gateLoop.accepted) {
+        const loopCurrent = { ...current, summary: gateLoop.version.summary }
+        const loopAudit = gateAuditOf(loopCurrent)
+        if (loopAudit.gate.pass
+            || (loopAudit.gate.fails || []).length
+              < (finalAudit.gate.fails || []).length) {
+          current = loopCurrent
+          finalAudit = loopAudit
+          summaryGateLoop.gatePassAfterLoop = loopAudit.gate.pass
+        } else {
+          summaryGateLoop.gatePassAfterLoop = false
+          summaryGateLoop.reason = 'loop-rewrite-still-gate-failed'
+        }
+      }
+      if (!finalAudit.gate.pass
+          && (summaryGateFails.length || !scoredPick.valid)) {
+        current = { ...current,
+          summary: buildCodeSummary(current, { claimableYears: years,
+            domainLabel, originalSummary: declaredSummary }) }
+        finalAudit = gateAuditOf(current)
+        summaryGateFallback = true
+      }
+    } else {
+      summaryGateLoop = { ...summaryGateLoop,
+        reason: 'non-summary-gate-fault-no-summary-fallback',
+        summaryGateFails }
+    }
   }
   stages.final = finalAudit.gate
   // Prep prose off on the live wire (the Point 1 prep gate is a separate lane,
@@ -1111,16 +1507,38 @@ export async function runQualityLanes(resume, {
   const prep = includePrepProse
     ? await runPrepProseLane(current, { llmGenerate })
     : { skipped: true, reason: 'prep-prose-off-live-wire-point1-owns-prep', estCostPaise: 0 }
-  return { resume: current, stages, gatePass: finalAudit.gate.pass,
-    audit: finalAudit.audit, blockReasons: loop.blockReasons,
+  const blockReasons = composeBlockReasons(loop, finalAudit.gate)
+  // Disposition of the post-repair remainder: small checks ship
+  // flagged, safety checks hold resume/prep, report always ships.
+  const shipGate = shipGateDisposition(blockReasons.map((r) => {
+    const label = typeof r === 'string' ? r : (r?.check || r?.type || '')
+    const num = String(label).match(/^\s*(\d+)\b/)?.[1]
+    return num ? `quality_lanes_check_${num}`
+      : `quality_lanes_${String(label).toLowerCase()
+          .replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')}`
+  }), { repairAttempted: true,
+    fallbackAttempted: Boolean(summaryGateFallback
+      || pick.chosen === 'code-summary' || loop.writerCalls > 0) })
+  return { resume: current, stages, shipGate,
+    flagged: shipGate.flagged, resumeHeld: shipGate.resumeHeld,
+    prepHeld: shipGate.prepHeld, reportShips: true,
+    // Loop-only blocks (critic-tense unsure / grammar completeness)
+    // block too: gatePass was checklist-only, so computeShipGate
+    // (which reads blockReasons only when gatePass is false) could
+    // clear a resume the loop had blocked.
+    gatePass: finalAudit.gate.pass && blockReasons.length === 0,
+    audit: finalAudit.audit, blockReasons,
     criticTense: loop.criticTense, writerCalls: loop.writerCalls, readerFix,
     history: loop.history, reader,
     summary: { versions: summaryLane.versions, chosen: pick.chosen,
       reason: pick.reason, gateFallback: summaryGateFallback,
+      gateLoop: summaryGateLoop,
       criticFix: summaryLane.criticFix,
-      estCostPaise: summaryLane.estCostPaise },
+      estCostPaise: +(summaryLane.estCostPaise
+        + (summaryGateLoop.estCostPaise || 0)).toFixed(2) },
     prep, callCounts,
     totalCalls: Object.values(callCounts).reduce((a, b) => a + b, 0),
     estLaneCostPaise: +(summaryLane.estCostPaise
+      + (summaryGateLoop.estCostPaise || 0)
       + (reader.estCostPaise || 0) + (prep.estCostPaise || 0)).toFixed(2) }
 }

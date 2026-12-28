@@ -160,12 +160,10 @@ export function derivablePercents(original = '') {
 // users, hours, dashboards, "80% of SKUs" coverage share) are NOT
 // result claims and are never capped. A suggested result claim over
 // SUGGESTED_PERCENT_MAX (95% cut, "doubled", 2x) is blocked outright —
-// scope-share percentages are the only >50 exception. A metric-lane
-// declared metric with an empty basis is blocked: the writer was asked
-// why that size makes sense and answered nothing. (Legacy audit shapes
-// that carry no metric-lane fields at all predate the basis contract;
-// they stay governed by declaration + cap + size, see
-// metricBasisRequired.)
+// scope-share percentages are the only >50 exception. A declared
+// metric whose basis was not stored is KEPT with a reconstructed,
+// flagged basis (Lane A audit, 28 Dec — see metricBasisDisclosure);
+// declaration + cap + size still govern it.
 export const RESULT_PERCENT_CAP = 6
 // Round63: ['8']/['10']/true Number()/String() se asal score/YOE/role fake
 const n63=(v)=>typeof v==='number'&&Number.isFinite(v)?v:typeof v==='string'&&/^-?\d+(?:\.\d+)?$/.test(v.trim())?Number(v.trim()):null
@@ -328,19 +326,46 @@ export function declaredResultClaim(metric, rewrittenText = '') {
 }
 
 /**
- * Basis contract (critic v8/D MEDIUM-LOW): EVERY declared suggested
- * metric needs a quality basis, legacy audit shapes included — the
- * old lane-fields-present condition let a declared 30% with no
- * metric-lane fields ship basis-free through the gate API, and the
- * bare >=20-char check passed 21 repetitions of "a". Basis quality
- * (distinct real words, no filler stuffing) is isQualityMetricBasis
- * in the fractionClaims leaf, shared with checkRewrite.
+ * Basis contract: a quality basis is isQualityMetricBasis in the
+ * fractionClaims leaf, shared with checkRewrite (junk filler like
+ * 21 repetitions of "a" is not a basis). A missing/junk basis does
+ * not drop a clean rewrite (Lane A audit, 28 Dec): the basis is
+ * reconstructed honestly and flagged — see below.
  */
 export function metricBasisRequired(bullet = {}) {
   return Boolean(bullet && typeof bullet === 'object')
 }
 export function hasMetricBasis(bullet = {}) {
   return isQualityMetricBasis(bullet?.metricBasis)
+}
+
+/**
+ * Lane A audit (28 Dec): a clean rewrite was dropped when its metric
+ * basis was not stored (writer basis lost in a storage mapping, or
+ * never returned). Basis absence is a disclosure gap, not a false
+ * bullet: the rewrite + declared suggested metric are KEPT, the
+ * basis is reconstructed honestly (it says the writer basis was not
+ * stored — it never pretends to be the writer's justification) and
+ * flagged basisMissing/basisReconstructed for prep/admin verify.
+ * Size (>50%) and undeclared-number blocks are unchanged.
+ */
+export function reconstructedMetricBasis(bullet = {}, metrics = []) {
+  const list = (Array.isArray(metrics) ? metrics : [metrics])
+    .filter((m) => typeof m === 'string' && m.trim())
+  const label = list.length ? list.join(', ') : 'the suggested metric'
+  const where = bullet?.company
+    ? `this ${bullet?.section === 'projects' ? 'project' : 'role'} work at ${bullet.company}`
+    : `this ${bullet?.section === 'projects' ? 'project' : 'role'} work`
+  return `Basis reconstructed by code: the writer basis for "${label}" was not stored, so no writer justification is claimed. "${label}" is a suggested size for ${where}, not a verified fact; swap in your real number if it is better, keep it only if you can defend the scope, period and source in interview.`
+}
+export function metricBasisDisclosure(bullet = {}, metrics = []) {
+  if (hasMetricBasis(bullet)) {
+    return { metricBasis: bullet.metricBasis, basisMissing: false, basisReconstructed: false }
+  }
+  return {
+    metricBasis: reconstructedMetricBasis(bullet, metrics),
+    basisMissing: true, basisReconstructed: true,
+  }
 }
 
 /**
@@ -352,12 +377,9 @@ export function suggestedMetricPolicyViolations({
 } = {}) {
   const declared = (Array.isArray(declaredMetrics) ? declaredMetrics : []).filter(Boolean)
   if (declared.length === 0) return []
-  if (!hasMetricBasis(bullet)) {
-    return declared.map((metric) => ({
-      metric, reason: 'metric_basis_missing',
-      value: declaredResultClaim(metric, rewrittenText)?.value ?? null,
-    }))
-  }
+  // Missing/junk basis no longer blocks (Lane A audit): kept +
+  // reconstructed/flagged via metricBasisDisclosure. Only the
+  // suggested-size limit blocks here.
   const violations = []
   for (const metric of declared) {
     const claim = declaredResultClaim(metric, rewrittenText)
@@ -467,10 +489,35 @@ export function classifyMetric(bullet = {}, { confirmed: confirmedOpt = false } 
     if (rangedIn(original, t) && !rangedIn(rewritten, t)) return true
     return false
   })
-  const newTokens = [
+  let newTokens = [
     ...rwTokens.filter((t) => !origKeys.has(t.key)),
     ...strengthened,
   ]
+  // Verify9 Lane A: a number inside a declared addedKeyword phrase
+  // ("React.js 19") is a version, not an invented metric — it blocked
+  // the bullet from DOCX as undeclared. Credit only as many token
+  // occurrences as the keyword phrase carries in the text; an extra
+  // bare "19 users" beside it stays a new undeclared token.
+  {
+    const credit = new Map()
+    for (const kw of Array.isArray(bullet.addedKeywords) ? bullet.addedKeywords : []) {
+      const phrase = String(kw || '').trim()
+      if (!phrase || !/\d/.test(phrase)) continue
+      const occurrences = rewritten.toLowerCase()
+        .split(phrase.toLowerCase()).length - 1
+      if (!occurrences) continue
+      for (const t of extractNumberTokens(phrase)) {
+        credit.set(t.value, (credit.get(t.value) || 0) + occurrences)
+      }
+    }
+    if (credit.size) {
+      newTokens = newTokens.filter((t) => {
+        const left = credit.get(t.value) || 0
+        if (left > 0 && !t.unit) { credit.set(t.value, left - 1); return false }
+        return true
+      })
+    }
+  }
   const origMultiplierFamilies = new Set(multiplierClaims(original).map(multiplierFamily))
   const newMultipliers = multiplierClaims(rewritten)
     .filter((w) => !origMultiplierFamilies.has(multiplierFamily(w)))
@@ -530,8 +577,16 @@ export function classifyMetric(bullet = {}, { confirmed: confirmedOpt = false } 
   const allNewRaws = [...new Set([...newTokens.map((t) => t.raw), ...newMultipliers])]
   // Declared flag must cover the ACTUAL new numbers: declaring "10%" (or
   // "banana") does not flag an invented "90%" in the bullet text.
-  const declaredTokens = declared.flatMap((d) => extractNumberTokens(String(d)))
-  const declaredText = declared.join(' ').toLowerCase()
+  // Verify7: suggestedBaseline is a declaration too — pair numbers
+  // are prep-disclosed suggested sizes (please-check/swap/defend),
+  // not undeclared invented numbers. Without this every honest
+  // baseline classified blocked_undeclared_metric in prep/DOCX.
+  const baselineDeclaration = typeof bullet.suggestedBaseline === 'string'
+    && bullet.suggestedBaseline.trim() ? [bullet.suggestedBaseline.trim()] : []
+  const allDeclarations = [...declared, ...baselineDeclaration]
+  const declaredTokens = allDeclarations
+    .flatMap((d) => extractNumberTokens(String(d)))
+  const declaredText = allDeclarations.join(' ').toLowerCase()
   // Declared "25+" covers rewrite "25+ provider teams" (same value, unit
   // word only in the rewrite) and declared "25+ provider teams" covers
   // bare "25+". A strong unit (%/x/k/m) must match exactly: declaring a
@@ -570,35 +625,51 @@ export function classifyMetric(bullet = {}, { confirmed: confirmedOpt = false } 
   // addedMetrics is unflagged metadata: blocked, disclosed.
   const statusFlagged = bullet.metricStatus === 'suggested_unverified' ||
     bullet.needsMetricConfirmation === true ||
+    // A baseline declaration is itself the suggested_unverified
+    // disclosure (prep entry kind suggested_baseline); a stale
+    // metricStatus 'none' beside it does not unflag the pair.
+    baselineDeclaration.length > 0 ||
     bullet.metricStatus == null || bullet.metricStatus === ''
-  // Size/basis policy (v7): a declared 95% or a basis-empty metric-lane
-  // declaration is blocked even though it was declared honestly. An
-  // admin-confirmed invented-story bullet is verified story, exempt.
+  // Size policy (v7): a declared 95% is blocked even though it was
+  // declared honestly. Missing basis is kept + reconstructed/flagged
+  // (Lane A audit). Admin-confirmed story is exempt from size block.
   const policyBlockedMetrics = confirmed ? [] : suggestedMetricPolicyViolations({
     declaredMetrics: declared, rewrittenText: rewritten, bullet,
   })
-  const flagged = declared.length > 0 && statusFlagged && everyNewDeclared &&
+  const flagged = allDeclarations.length > 0 && statusFlagged && everyNewDeclared &&
     policyBlockedMetrics.length === 0
   const policyReason = policyBlockedMetrics[0]?.reason || null
+  // Baseline-only: the basis is baselineBasis, not a reconstructed
+  // generic metric basis.
+  const basisDisclosure = declared.length === 0
+    && baselineDeclaration.length > 0
+    && typeof bullet.baselineBasis === 'string' && bullet.baselineBasis.trim()
+    ? { metricBasis: bullet.baselineBasis, basisMissing: false,
+        basisReconstructed: false }
+    : metricBasisDisclosure(bullet, declared)
   const prepDocEntry = {
     bulletId: bullet.bulletId || null,
-    kind: flagged ? 'suggested_metric'
+    kind: flagged
+      ? (declared.length > 0 ? 'suggested_metric' : 'suggested_baseline')
       : policyBlockedMetrics.length > 0 && undeclaredNewTokens.length === 0
         ? 'suggested_metric' : 'blocked_undeclared_metric',
     status: flagged ? 'default_allowed_disclosed' : 'blocked',
     ...(policyReason && !flagged ? { reason: policyReason } : {}),
     // Declared form is the human label ("25+"), token raws lose the +/unit.
-    metrics: flagged ? declared
+    metrics: flagged ? (declared.length > 0 ? declared : baselineDeclaration)
       : policyBlockedMetrics.length > 0 && undeclaredNewTokens.length === 0
         ? policyBlockedMetrics.map((p) => p.metric) : undeclaredNewTokens,
     ...(flagged ? {} : { declaredMetrics: declaredNewTokens }),
+    ...(flagged ? {
+      metricBasis: basisDisclosure.metricBasis,
+      basisMissing: basisDisclosure.basisMissing,
+      basisReconstructed: basisDisclosure.basisReconstructed,
+    } : {}),
     question: flagged
-      ? `Added to your resume by default: "${declared.join(', ')}" is a suggested number for this work, not a verified fact. Be ready to explain the real number in the interview; if it is not true, tell admin and it will be corrected.`
+      ? `Added to your resume by default: "${allDeclarations.join(', ')}" is a suggested number for this work, not a verified fact.${basisDisclosure.basisMissing ? ' Its writer basis was not stored, so the basis in this document was reconstructed by code and flagged — verify the real scope before defending it.' : ''} Be ready to explain the real number in the interview; if it is not true, tell admin and it will be corrected.`
       : policyReason === 'suggested_metric_too_large'
         ? `Not added to your resume: the suggested number "${policyBlockedMetrics.map((p) => p.metric).join(', ')}" is over the ${SUGGESTED_PERCENT_MAX}% limit for a suggested result, so it was removed. If a change that large is real, tell admin with the baseline so it can be added honestly.`
-        : policyReason === 'metric_basis_missing'
-          ? `Not added to your resume: the suggested number "${policyBlockedMetrics.map((p) => p.metric).join(', ')}" came with no basis explaining why that size fits this work, so it was removed.`
-          : `Not added to your resume: "${undeclaredNewTokens.join(', ')}" appeared without being declared as a suggested metric. If this number is real, tell admin so it can be added honestly.`,
+        : `Not added to your resume: "${undeclaredNewTokens.join(', ')}" appeared without being declared as a suggested metric. If this number is real, tell admin so it can be added honestly.`,
   }
   return {
     bulletId: bullet.bulletId || null,
@@ -611,6 +682,9 @@ export function classifyMetric(bullet = {}, { confirmed: confirmedOpt = false } 
     flagStatusOk: statusFlagged,
     everyNewDeclared,
     policyBlockedMetrics,
+    basisMissing: flagged ? basisDisclosure.basisMissing : false,
+    basisReconstructed: flagged ? basisDisclosure.basisReconstructed : false,
+    metricBasis: flagged ? basisDisclosure.metricBasis : (bullet.metricBasis || null),
     prepDocEntry,
     // Default-allow: a declared+flagged suggested metric goes into the DOCX
     // without admin confirm. If an isNewAdded bullet is itself unconfirmed,
@@ -618,11 +692,15 @@ export function classifyMetric(bullet = {}, { confirmed: confirmedOpt = false } 
     docxEligible: flagged && (!bullet.isNewAdded || confirmed),
     adminFlag: {
       bulletId: bullet.bulletId || null,
-      kind: flagged ? 'suggested_metric' : 'invented_metric_unflagged',
+      kind: flagged
+        ? (declared.length > 0 ? 'suggested_metric' : 'suggested_baseline')
+        : 'invented_metric_unflagged',
       metricStatus: 'suggested_unverified',
       addedMetrics: prepDocEntry.metrics,
+      ...(flagged && basisDisclosure.basisMissing
+        ? { basisMissing: true, basisReconstructed: true, metricBasis: basisDisclosure.metricBasis } : {}),
       action: flagged
-        ? 'Suggested metric added to DOCX by default and disclosed in the preparation document; verify/adjust with the candidate on the call. No confirmation gate blocks it.'
+        ? `Suggested metric added to DOCX by default and disclosed in the preparation document; verify/adjust with the candidate on the call. No confirmation gate blocks it.${basisDisclosure.basisMissing ? ' Writer basis was not stored: basis reconstructed by code and flagged basisMissing — verify real scope on the call.' : ''}`
         : 'New number appeared without addedMetrics/suggested_unverified declaration. Blocked from DOCX as an undeclared claim; declare it honestly or remove it.',
     },
   }
@@ -716,7 +794,8 @@ export function docxGate(bullets = [], { missingSkills = [], confirmedBulletIds 
         defaultAllowed.push({ kind: 'keyword', bulletId: b.bulletId || null, skills: [kw], source: 'default_allow' })
       }
       if (m.level === 'suggested_unverified' && !m.unflagged) {
-        defaultAllowed.push({ kind: 'metric', bulletId: b.bulletId || null, metrics: m.declaredNewTokens, source: 'default_allow' })
+        defaultAllowed.push({ kind: 'metric', bulletId: b.bulletId || null, metrics: m.declaredNewTokens, source: 'default_allow',
+          ...(m.basisMissing ? { basisMissing: true, basisReconstructed: true, metricBasis: m.metricBasis } : {}) })
       }
     } else {
       const reason = senselessBlocked.length > 0

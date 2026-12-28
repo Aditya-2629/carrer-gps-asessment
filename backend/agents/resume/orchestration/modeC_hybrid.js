@@ -22,17 +22,19 @@ import { ResumeAgentValidator } from '../resumeAgent.validator.js'
 import { llmGateway } from '../../../ai/gateway/llmGateway.js'
 import { resolveTaskPolicy } from './taskPolicy.js'
 import { extractSkillsFromJd } from '../market/jdNormalizer.js'
-import { analyzeTimeline } from '../signals/timelineAnalyzer.js'
+import { analyzeTimeline, resolveExperienceYears } from '../signals/timelineAnalyzer.js'
 import { ContextCompiler } from '../../../ai/context/contextCompiler.js'
 import { sanitizeSingleAddPlaceholder, cleanRewriteText, isLazySuffixAppend, buildFivePartPlaybookRewrite, isTrueQuantified, toPastTense, applyLightVerbFix, isWordForWordIdentical } from '../scoring/resumeScorecard.js'
 import { toPresentTense } from '../signals/patterns.js'
 import { runFullResumeRewritePass, hasSkillOrSynonym, normalizeAtsPunctuation } from '../synthesis/fullResumeRewrite.js'
 import { runResumeQaCritic } from '../validation/resumeQaCritic.js'
+import { stampShippedSummary } from '../synthesis/summaryCritic27Dec.js'
 import { synthesizeWhyItWorks } from '../../../utils/humanizeReportCopy.js'
 import { getDynamicFewShotExamples } from '../../../services/promptExampleService.js'
 import { IMPACT_POLICY_INSTRUCTIONS, normalizeMetricOpportunities, generateFallbackMetricOpportunities } from '../impact/impactContract.js'
 import { findUnverifiedNumericTokens, buildBulletSourceTokens, buildSourceFactTokens } from '../validation/claimValidator.js'
 import { checkRewrite, buildAdminFlags, buildRewriteBrief, wordBoundaryIncludes } from '../validation/rewriteGuards.js'
+import { ensureNonEmptyRewrites } from '../../../utils/emptyRewriteGuard.js'
 
 export { cleanRewriteText, isLazySuffixAppend, buildFivePartPlaybookRewrite, isWordForWordIdentical }
 export const MODE_C_NAME = 'hybrid_deterministic_reasoning'
@@ -103,11 +105,12 @@ export function buildDeterministicDossier({
       .join(' ')
       .toLowerCase()
 
+    // Lookarounds, not \b: JD skills can be C++/C#/.NET (\b never matches those).
     jdSkills.forEach((skill) => {
       const lower = skill.toLowerCase()
       const evidenced =
         resumeSkillSet.has(lower) ||
-        new RegExp(`\\b${lower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(allBulletText)
+        new RegExp(`(?<![A-Za-z0-9+#_])${lower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9+#_])`, 'i').test(allBulletText)
 
       if (evidenced) {
         dossier.targetJdOverlap.evidencedSkills.push(skill)
@@ -129,9 +132,11 @@ export function buildDeterministicDossier({
 
   // 4. Deterministic Timeline Facts
   const timeline = signals?.timeline || analyzeTimeline(canonicalResume)
-  const totalExpYrs = n63(canonicalResume?.totalExperienceYears) ?? n63(timeline?.careerDuration?.totalYears) ?? 0
-  const floorYrs = Math.floor(totalExpYrs)
-  const totalExpText = s63(canonicalResume?.years_of_experience) || (floorYrs >= 1 ? `${floorYrs}+ years` : `${n63(timeline?.careerDuration?.totalMonths) ?? 0} months`)
+  // Lane C: role dates first, parser number is estimate only.
+  const resolvedYears = resolveExperienceYears(
+    { ...canonicalResume, timeline })
+  const totalExpYrs = resolvedYears.years ?? 0
+  const totalExpText = resolvedYears.label || '0 months'
   dossier.timeline = {
     totalExperienceYears: totalExpYrs,
     yearsOfExperience: totalExpText,
@@ -271,7 +276,9 @@ export function sanitizeModeCOutput(analysis, state = {}) {
   if (Array.isArray(analysis.bulletRewrites)) {
     const effectiveRole = analysis.candidateSnapshot?.targetRole || state.targetRole || ''
     analysis.bulletRewrites = analysis.bulletRewrites
-      .filter((rw) => rw && typeof rw === 'object' && (rw.bulletId || rw.originalText || rw.original || rw.text) && (rw.rewrittenText || rw.readyToUseRewrite || rw.rewritten || rw.rewrite))
+      // Verify5: an empty rewrite with a real original is kept and
+      // filled from the original below, never silently dropped.
+      .filter((rw) => rw && typeof rw === 'object' && (rw.bulletId || rw.originalText || rw.original || rw.text))
       .map((rw) => {
         const origText = rw.original || rw.originalText || rw.text || ''
         const bulletId = rw.bulletId || rw.id
@@ -308,6 +315,16 @@ export function sanitizeModeCOutput(analysis, state = {}) {
           wovenKeywords: Array.isArray(rw.wovenKeywords) ? rw.wovenKeywords : (rw.wovenKeyword ? [rw.wovenKeyword] : []),
         }
       })
+    const emptyGuard = ensureNonEmptyRewrites(analysis.bulletRewrites,
+      { source: 'modec_sanitize_bulletRewrites' })
+    analysis.bulletRewrites = emptyGuard.bullets
+    if (emptyGuard.flag) {
+      analysis.emptyRewriteGuard = { filledCount: emptyGuard.filledCount,
+        removedCount: emptyGuard.removedCount }
+      analysis.rewriteAdminFlags = [
+        ...(Array.isArray(analysis.rewriteAdminFlags) ? analysis.rewriteAdminFlags : []),
+        emptyGuard.flag]
+    }
   } else {
     analysis.bulletRewrites = []
   }
@@ -394,6 +411,16 @@ export function sanitizeModeCOutput(analysis, state = {}) {
         }
       })
     : []
+  {
+    const emptyGuard = ensureNonEmptyRewrites(analysis.bulletUpgrades,
+      { source: 'modec_sanitize_bulletUpgrades' })
+    analysis.bulletUpgrades = emptyGuard.bullets
+    if (emptyGuard.flag) {
+      analysis.rewriteAdminFlags = [
+        ...(Array.isArray(analysis.rewriteAdminFlags) ? analysis.rewriteAdminFlags : []),
+        emptyGuard.flag]
+    }
+  }
 
   // 6. summaryOptimization normalization
   const targetRole = analysis.candidateSnapshot?.targetRole || state.targetRole || 'Experienced Professional'
@@ -455,6 +482,12 @@ export function sanitizeModeCOutput(analysis, state = {}) {
       }
     }
   }
+
+  // Shipped summary single source: status describes what ships
+  // (rewritten/rebuilt/needs_rewrite-only-on-original-fallback),
+  // original audit verdict preserved in originalSummaryStatus.
+  stampShippedSummary(analysis.summaryOptimization,
+    { originalSummary: canonicalSummaryText || undefined })
 
   // 7. priorityActions normalization
   if (!Array.isArray(analysis.priorityActions) || analysis.priorityActions.length === 0) {
@@ -1246,7 +1279,11 @@ export function detectBulletRepetitions(bullets = []) {
       ...t.forbiddenVerbs,
       ...allUsedVerbs.filter((v) => (verbUsage.get(v)?.length || 0) >= 2),
     ])),
-    forbiddenMetrics: Array.from(new Set([...t.forbiddenMetrics, ...allUsedMetrics])),
+    // Lane D: only the exact colliding metric(s) are forbidden.
+    // Before, EVERY metric in the resume was forbidden, including
+    // this bullet's own verified original number the prompt told
+    // the writer to preserve — a contradictory generic brief.
+    forbiddenMetrics: Array.from(t.forbiddenMetrics),
     forbiddenPhrases: Array.from(t.forbiddenPhrases),
   }))
 
@@ -1614,7 +1651,10 @@ export async function executeModeC({
 
       // Run Dedicated Dynamic Full-Resume LLM Rewrite Pass unconditionally as the SINGLE authoritative rewrite source
       let fullRwSucceeded = false
-      const rewriteAdminFlags = []
+      const rewriteAdminFlags = [
+        ...(Array.isArray(parsedForValidation.rewriteAdminFlags)
+          ? parsedForValidation.rewriteAdminFlags : []),
+      ]
       let rewriteDegraded = false
       let rewriteDegradedReason = ''
       const mergeRewriteGate = (gate, flags) => {
@@ -1679,9 +1719,7 @@ export async function executeModeC({
       }
 
       try {
-        const verifiedYoeStr = n63(canonicalResume?.totalExperienceYears) > 0
-          ? `${Math.floor(n63(canonicalResume.totalExperienceYears))}+ years`
-          : ''
+        const verifiedYoeStr = resolveExperienceYears(canonicalResume).label
         const skillsToProve = Array.isArray(state.keywordAlignment?.skillsOnlyUnverified)
           ? state.keywordAlignment.skillsOnlyUnverified
           : []
@@ -1732,7 +1770,11 @@ export async function executeModeC({
         if (fullRw && !fullRw.degraded) {
           if (fullRw.rewrittenSummary) {
             parsedForValidation.summaryOptimization = parsedForValidation.summaryOptimization || {}
-            parsedForValidation.summaryOptimization.rewrittenSummary = fullRw.rewrittenSummary
+            stampShippedSummary(parsedForValidation.summaryOptimization, {
+              shippedSummary: fullRw.shippedSummary || fullRw.rewrittenSummary,
+              shippedSummarySource: fullRw.shippedSummarySource || fullRw.summarySource || undefined,
+              adminFlags: fullRw.summaryAdminFlags || undefined,
+            })
           }
           if (fullRw.categorizedSkills) {
             parsedForValidation.categorizedSkills = fullRw.categorizedSkills
@@ -1753,7 +1795,9 @@ export async function executeModeC({
           if (Array.isArray(fullRw.bullets) && fullRw.bullets.length > 0) {
             const authoritativeRewrites = []
             for (const fb of fullRw.bullets) {
-              if (!fb.rewritten) continue
+              // Verify5: empty rewrite is filled from the original
+              // below, never dropped from the shipped list.
+              if (!fb || typeof fb !== 'object') continue
               const rwTextClean = normalizeAtsPunctuation(String(fb.rewritten || '')).trim()
               const origTextClean = normalizeAtsPunctuation(String(fb.original || '')).trim()
               const isUnchangedRw = !rwTextClean || (!fb.isNewAdded && origTextClean && rwTextClean === origTextClean)
@@ -1785,12 +1829,15 @@ export async function executeModeC({
                 needsMetricConfirmation: filteredMetrics.length > 0 || Boolean(fb.needsMetricConfirmation),
               }
               authoritativeRewrites.push(mappedRw)
-              validExistingRewrites.add(fb.bulletId)
-              if (fb.original) validExistingRewrites.add(fb.original.trim())
+              if (rwTextClean) validExistingRewrites.add(fb.bulletId)
+              if (typeof fb.original === 'string' && fb.original.trim()) validExistingRewrites.add(fb.original.trim())
             }
-            if (authoritativeRewrites.length > 0) {
-              parsedForValidation.bulletRewrites = authoritativeRewrites
-              syncAuditAndUpgradesFromRewrites(authoritativeRewrites)
+            const emptyGuard = ensureNonEmptyRewrites(authoritativeRewrites,
+              { source: 'modec_authoritative_rewrites' })
+            if (emptyGuard.flag) rewriteAdminFlags.push(emptyGuard.flag)
+            if (emptyGuard.bullets.length > 0) {
+              parsedForValidation.bulletRewrites = emptyGuard.bullets
+              syncAuditAndUpgradesFromRewrites(emptyGuard.bullets)
               fullRwSucceeded = true
             }
           }
@@ -1805,9 +1852,7 @@ export async function executeModeC({
 
       // Final Magic QA Critic Agent pass across complete assembled summary + bullets + categorizedSkills
       try {
-        const verifiedYoeQa = n63(canonicalResume?.totalExperienceYears) > 0
-          ? `${Math.floor(n63(canonicalResume.totalExperienceYears))}+ years`
-          : ''
+        const verifiedYoeQa = resolveExperienceYears(canonicalResume).label
         const qaBullets = (parsedForValidation.bulletRewrites || []).map((b) => {
           const ctx = bulletContextMap.get(b.bulletId) || bulletContextMap.get(String(b.original || b.originalText || '').trim()) || {}
           return {
@@ -1828,7 +1873,7 @@ export async function executeModeC({
           verifiedYoe: verifiedYoeQa,
         })
         const qaRes = await runResumeQaCritic({
-          summary: parsedForValidation.summaryOptimization?.rewrittenSummary || '',
+          summary: parsedForValidation.summaryOptimization?.shippedSummary || parsedForValidation.summaryOptimization?.rewrittenSummary || '',
           originalSummary: canonicalResume?.summary || '',
           bullets: qaBullets,
           categorizedSkills: parsedForValidation.categorizedSkills || null,
@@ -1857,11 +1902,17 @@ export async function executeModeC({
             remainingIssues: qaRes.qualityGate?.remainingIssues || qaRes.remainingIssues || [],
           })
           if (qaRes.summary && parsedForValidation.summaryOptimization) {
-            parsedForValidation.summaryOptimization.rewrittenSummary = qaRes.summary
+            stampShippedSummary(parsedForValidation.summaryOptimization,
+              { shippedSummary: qaRes.summary, shippedSummarySource: 'writer_rewrite' })
           }
           if (Array.isArray(qaRes.bullets) && qaRes.bullets.length > 0) {
-            parsedForValidation.bulletRewrites = qaRes.bullets
-            syncAuditAndUpgradesFromRewrites(qaRes.bullets)
+            // Verify5: QA critic output replaces the shipped list
+            // wholesale — empty rewrites fill from original first.
+            const emptyGuard = ensureNonEmptyRewrites(qaRes.bullets,
+              { source: 'modec_qa_critic' })
+            if (emptyGuard.flag) rewriteAdminFlags.push(emptyGuard.flag)
+            parsedForValidation.bulletRewrites = emptyGuard.bullets
+            syncAuditAndUpgradesFromRewrites(emptyGuard.bullets)
           }
         }
       } catch (_qaErr) {
@@ -2190,15 +2241,14 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
         if (repResult.hasRepetitions && repResult.repairTargets.length > 0) {
           console.log(`[ModeC] Bullet repetition detector flagged ${repResult.repairTargets.length} bullets for targeted repair.`)
           const repairPrompt = `You are a Principal Technical Recruiter and Executive Resume Architect.
-The following candidate bullets contain repetitive opening verbs, duplicate metrics, or repeated boilerplate clauses across the resume.
-Rewrite each bullet completely from scratch following the STAR Method formula (18–30 words) with maximum linguistic diversity.
+Each bullet below carries reasonsToRepair: the exact repeated span (opening verb / duplicated metric / boilerplate phrase) and its location. Make ONLY the smallest change that removes that exact repetition — change the opening verb, replace/remove the duplicated metric clause, or reword the repeated phrase. Do NOT rewrite the bullet from scratch, do not restructure it, and keep every verified number, tool and fact from originalText exactly (18–30 words).
 
 TARGET ROLE: ${effectiveRole}
 CANDIDATE STACK: ${(canonicalResume.skills || []).slice(0, 10).join(', ')}
 
 STRICT REPAIR CONSTRAINTS FOR EACH BULLET:
 1. NO REPEATED OPENING VERBS: You MUST NOT use any verb listed in its "forbiddenVerbs". Pick a distinct, high-impact verb matching its tense.
-2. ZERO INVENTED NUMBERS: STRICTLY PROHIBIT inventing synthetic percentages (e.g. 22%, 18%, 35%), hours, or uptime. Use only verified metrics from the original bullet or honest qualitative outcomes.
+2. ZERO INVENTED NUMBERS: STRICTLY PROHIBIT inventing synthetic percentages (e.g. 22%, 18%, 35%), hours, or uptime. Use only verified metrics from the original bullet or honest qualitative outcomes. "forbiddenMetrics" lists ONLY the exact duplicated metric to remove/replace on that bullet; every other number in originalText must be preserved verbatim.
 3. NO BOILERPLATE PHRASES: Do NOT include any phrase from "forbiddenPhrases".
 4. STRICT TENSE DISCIPLINE:
    - "tense": "PRESENT" -> Start with an active PRESENT-TENSE verb (e.g. Lead, Architect, Synthesize, Optimize, Develop, Automate, Streamline).
@@ -2345,6 +2395,17 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
         console.warn('[ModeC] Holistic repetition detector non-fatal error:', repErr.message)
       }
 
+      // Verify5 final shipped-list guard (writer, batch fallback,
+      // repetition repair and QA paths all land here): no empty
+      // rewrite ships; original fills it, count flagged.
+      for (const key of ['bulletRewrites', 'bulletUpgrades', 'bulletAudit']) {
+        if (!Array.isArray(parsedForValidation[key])) continue
+        const emptyGuard = ensureNonEmptyRewrites(parsedForValidation[key],
+          { source: `modec_final_${key}` })
+        parsedForValidation[key] = emptyGuard.bullets
+        if (emptyGuard.flag) rewriteAdminFlags.push(emptyGuard.flag)
+      }
+      storeRewriteGate({})
     }
 
     validation = ResumeAgentValidator.validate(parsedForValidation, canonicalResume)

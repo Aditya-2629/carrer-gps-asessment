@@ -1,14 +1,15 @@
 /**
  * OpenRouter Provider Implementation
  * Uses native fetch to interact with OpenRouter's OpenAI-compatible completions API.
- * Paid lanes run GPT-OSS 120B primary (gateway chain: GPT-OSS retry, then
- * Gemini 3.5 Flash-Lite); JD lanes run free models only.
+ * Paid lanes run GPT-OSS 120B only (gateway chain: GPT-OSS retries;
+ * Gemini blocked 28 Dec 2026); JD lanes run free models only.
  */
 
 import { aiConfig } from '../config/aiConfig.js'
 import { ProviderError, PROVIDER_ERROR_CODES } from './providerErrors.js'
 import { keyPools } from './roundRobinKeyManager.js'
 import { providerRoutingForModel } from './gptOssProviderOrder.js'
+import { isGeminiModelId, GeminiLaneBlockedError } from './paidLanePolicy.js'
 
 export class OpenRouterProvider {
   constructor(config = {}) {
@@ -34,6 +35,9 @@ export class OpenRouterProvider {
     requestId = null,
     allowPaidFallback = false,
   } = {}) {
+    // Defense-in-depth: gateway bypass karke direct provider call aaye to
+    // bhi Gemini execute nahi hoga (block + ADMIN_FLAG, key check se pehle).
+    if (isGeminiModelId(String(model || ''))) throw new GeminiLaneBlockedError('openrouter_provider', String(model))
     const activeApiKey = (process.env.OPENROUTER_API_KEY || this.apiKey || this.config.apiKey || '').trim()
     if (!activeApiKey) {
       throw new ProviderError('OPENROUTER_KEY_MISSING', 'OpenRouter API key is not configured in .env', {
@@ -57,7 +61,7 @@ export class OpenRouterProvider {
 
     // Paid GPT-OSS: quality+price provider order (Crusoe bf16 pehle),
     // allow_fallbacks true - provider down ho to agla, candidate nahi rukega.
-    // Free/JD/Gemini lanes par null, routing untouched.
+    // Free/JD/Jev lanes par null, routing untouched.
     const providerRouting = providerRoutingForModel(targetModel)
     if (providerRouting) {
       payload.provider = providerRouting

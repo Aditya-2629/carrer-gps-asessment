@@ -2,8 +2,9 @@
  * AI Resume Parser Agent — Career GPS
  * LLM structured extraction, used ONLY when the deterministic parser's
  * output is insufficient (see ResumeNormalizer.normalizeAsync).
- * Paid chain (27 Dec 2026): openai/gpt-oss-120b primary, one GPT-OSS retry,
- * then google/gemini-3.5-flash-lite as the only fallback. Each attempt runs
+ * Paid chain (28 Dec 2026): openai/gpt-oss-120b primary, GPT-OSS retry,
+ * GPT-OSS retry again (Gemini paid lane blocked). Deterministic parser
+ * pehle chalta hai; yeh LLM parser sirf uske insufficient hone par. Each attempt runs
  * with the gateway's inner fallback OFF so the chain is exactly this and
  * every attempt is visible in parserMeta.fallbackTrace.
  */
@@ -93,7 +94,7 @@ OUTPUT FORMAT (JSON ONLY):
 export const PARSER_ATTEMPTS = [
   { role: 'primary', model: 'openai/gpt-oss-120b', timeoutMs: 90000 },
   { role: 'gpt_oss_retry', model: 'openai/gpt-oss-120b', timeoutMs: 90000 },
-  { role: 'gemini_fallback', model: 'google/gemini-3.5-flash-lite', timeoutMs: 60000 },
+  { role: 'gpt_oss_retry_2', model: 'openai/gpt-oss-120b', timeoutMs: 90000 },
 ]
 
 export async function parseResumeWithAI(rawText = '', targetRoleContext = '', options = {}) {
@@ -131,6 +132,10 @@ ${rawText}
         temperature: 0.0,
         timeoutMs: attempt.timeoutMs,
       })
+      if (/gemini|flash-lite/i.test(String(rawResponse?.actualModel || ''))) {
+        console.warn(`[ADMIN_FLAG] gemini_lane_blocked context=resume_parser model=${rawResponse.actualModel} action=response_rejected`)
+        throw new Error('Gemini response rejected: paid lane is GPT-OSS 120B via OpenRouter only.')
+      }
       fallbackTrace.push({ role: attempt.role, model: rawResponse?.actualModel || attempt.model, status: 'success', attemptIndex: i })
       if (i > 0) {
         console.warn(`[aiResumeParserAgent] FALLBACK USED attempt=${attempt.role} model=${attempt.model} trace=${JSON.stringify(fallbackTrace)}`)

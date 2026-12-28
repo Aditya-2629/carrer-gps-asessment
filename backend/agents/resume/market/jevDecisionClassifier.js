@@ -2,7 +2,7 @@
  * Jev System One Discriminative Classifier — Career GPS Skill Intelligence
  *
  * Ultrafast, zero-hallucination decision gatekeeper powered by TypeSafe AI's Jev
- * (typesafe/jev-1.14 via OpenRouter Decisions API) with automatic fallback to Gemini 2.5 Flash-Lite.
+ * (typesafe/jev-1.14 via OpenRouter Decisions API) with automatic fallback to GPT-OSS 120B (Gemini blocked).
  * Validates domain and technical tokens against:
  * - VALID_SKILL: Approved domain tool / framework / language / methodology
  * - LOCATION: Country / state / city / work arrangement
@@ -244,7 +244,7 @@ export async function classifySkillsWithJev(tokens = [], role = 'Professional', 
     }
   }
 
-  // Gateway fallback (Gemini 2.5 Flash-Lite) — chunked into batches of max 35 terms
+  // Gateway fallback (GPT-OSS retries) — chunked into batches of max 35 terms
   if (!jevSucceeded) {
     const gw = await getLlmGateway()
     if (gw) {
@@ -273,12 +273,12 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
 }`
 
           // GPT-OSS primary; gateway chain adds the GPT-OSS retry and the
-          // Flash-Lite fallback (visible in fallbackTrace).
+          // GPT-OSS retry fallback (visible in fallbackTrace).
           const response = await gw.generate({
             purpose: 'skill_validation_decision',
             preferredProvider: 'openrouter',
             model: 'openai/gpt-oss-120b',
-            fallbackModels: ['openai/gpt-oss-120b', 'google/gemini-3.5-flash-lite'],
+            fallbackModels: ['openai/gpt-oss-120b', 'openai/gpt-oss-120b'],
             messages: [
               { role: 'system', content: 'You are a strict discriminative decision classifier.' + PRECISION.classifier },
               { role: 'user', content: decisionPrompt },

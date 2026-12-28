@@ -30,7 +30,12 @@ const BASELINE_PATTERNS = [
   /\b\d+(?:\.\d+)?\s*%\s*(?:of\s+\w+\s+)?(?:to|se)\s+(?:about\s+)?\d+(?:\.\d+)?\s*%/i,
   // Varied straight wording is also a baseline (02:52): X before,
   // Y now / X earlier, Y now / down to Y from X / Y now against X.
-  /[\d][\d,.]*\s*(?:%|hours?|hrs?|days?|weeks?|minutes?|mins?|seconds?|secs?)?(?:\s+(?:a|per)\s+\w+|\s+of\s+\w+)?\s+(?:before|earlier)\s*[,;—-]\s*(?:about\s+)?[\d][\d,.]*[^.;]{0,24}?\bnow\b/i,
+  // Verify7: count-noun pair "about 50 booking errors earlier,
+  // about 40 now" — the noun phrase between number and
+  // before/earlier must not blind detection (it made the sized
+  // pair fail its own gate as "still vague", so no baseline and
+  // the writer's fragment declarations shipped phantom).
+  /[\d][\d,.]*\s*(?:%|hours?|hrs?|days?|weeks?|minutes?|mins?|seconds?|secs?)?(?:\s+(?:a|per)\s+\w+|\s+of\s+\w+|\s+\w+(?:\s+\w+)?)?\s+(?:before|earlier)\s*[,;—-]\s*(?:about\s+)?[\d][\d,.]*[^.;]{0,24}?\bnow\b/i,
   /\b(?:down|up)\s+to\s+(?:about\s+)?[\d][\d,.]*[^.;]{0,40}?\bfrom\s+(?:about\s+)?[\d]/i,
   /[\d][\d,.]*\s*(?:%|hours?|days?|minutes?)?\s+now\b[^.;]{0,24}?\bagainst\s+(?:about\s+)?[\d]/i,
 ]
@@ -44,7 +49,13 @@ export function detectVaguePercent(bullet) {
   const text = s68(bullet).replace(/\*\*/g, '')
   const percents = [...text.matchAll(PERCENT_RE)].map((m) => Number(m[1]))
   if (!percents.length) return { vague: false, percents: [], reason: 'no_percent' }
-  if (BASELINE_PATTERNS.some((re) => re.test(text))) {
+  // One pair definition: extractBaselinePair owns every shape
+  // (from-to, before-now, down-to-from, bare per-cycle pair);
+  // BASELINE_PATTERNS stays for arrow/word-baseline shapes the
+  // extractor does not size. Two lists drifting made a real
+  // "(about 20 per cycle to about 13)" baseline read vague.
+  if (extractBaselinePair(text)
+      || BASELINE_PATTERNS.some((re) => re.test(text))) {
     return { vague: false, percents, reason: 'baseline_present' }
   }
   if (!IMPROVEMENT_RE.test(text)) {
@@ -147,18 +158,33 @@ export function extractBaselinePair(bullet) {
     // X before/earlier, Y now
     { re: new RegExp(`(?:about\\s+|roughly\\s+|~\\s*)?${NUM}\\s*${UNIT}(?:\\s+\\w+){0,6}?\\s+(?:before|earlier)\\s*[,;—-]\\s*(?:about\\s+|roughly\\s+|~\\s*)?${NUM}\\s*${UNIT}(?:\\s+\\w+)?\\s+now\\b`, 'i'), swap: false },
     // down/up to Y ... from X; "to about 13 days from about 20"
-    { re: new RegExp(`\\b(?:down|up)\\s+to\\s+(?:about\\s+|roughly\\s+|~\\s*)?${NUM}\\s*${UNIT}(?:\\s+in\\s+every\\s+\\d+\\s+\\w+|\\s+(?:a|per)\\s+\\w+)?\\s+from\\s+(?:about\\s+|roughly\\s+|~\\s*)?${NUM}\\s*${UNIT}`, 'i'), swap: true },
-    { re: new RegExp(`\\bto\\s+(?:about\\s+|roughly\\s+|~\\s*)?${NUM}\\s*${UNIT}\\s+from\\s+(?:about\\s+|roughly\\s+|~\\s*)?${NUM}\\s*${UNIT}`, 'i'), swap: true },
+    // Verify7 count-noun: "down to about 40 booking errors from
+    // about 50" — noun phrase between after-number and "from".
+    { re: new RegExp(`\\b(?:down|up)\\s+to\\s+(?:about\\s+|roughly\\s+|~\\s*)?${NUM}\\s*${UNIT}(?:\\s+in\\s+every\\s+\\d+\\s+\\w+|\\s+(?:a|per)\\s+\\w+|\\s+\\w+(?:\\s+\\w+)?)?\\s+from\\s+(?:about\\s+|roughly\\s+|~\\s*)?${NUM}\\s*${UNIT}`, 'i'), swap: true },
+    { re: new RegExp(`\\bto\\s+(?:about\\s+|roughly\\s+|~\\s*)?${NUM}\\s*${UNIT}(?:\\s+\\w+(?:\\s+\\w+)?)?\\s+from\\s+(?:about\\s+|roughly\\s+|~\\s*)?${NUM}\\s*${UNIT}`, 'i'), swap: true },
     // Y now, against X earlier/before
     { re: new RegExp(`(?:about\\s+|roughly\\s+|~\\s*)?${NUM}\\s*${UNIT}\\s+now\\b[^.;]{0,24}?\\bagainst\\s+(?:about\\s+|roughly\\s+|~\\s*)?${NUM}\\s*${UNIT}`, 'i'), swap: true },
+    // Bare pair, no from/down-to (28 Dec bullet/metric audit lane):
+    // the writer rule itself teaches "about 20 per cycle to about
+    // 13" and "down to about 8 in every 100 bookings from about
+    // 10", but "(about 20 per cycle to about 13)", "(10 days to
+    // 7 days)", "(about 60% to about 81%)" and "(about 8 in every
+    // 100 bookings from about 10)" extracted NO pair — math, cap
+    // count and prep detection all went blind on those shapes.
+    // A unit/%/per/in-every anchor is required, so date ranges
+    // ("2020 to 2023"), clock ranges ("9 to 5") and count ranges
+    // ("2 to 3 dashboards") never read as baselines.
+    { re: new RegExp(`(?:about\\s+|roughly\\s+|~\\s*)?${NUM}\\s*(%|seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?)(?:\\s+\\w+)?\\s+to\\s+(?:about\\s+|roughly\\s+|under\\s+|~\\s*)?${NUM}\\s*${UNIT}`, 'i'), swap: false },
+    { re: new RegExp(`(?:about\\s+|roughly\\s+|~\\s*)?${NUM}\\s+(?:per|a|an)\\s+\\w+(?:\\s+\\w+)?\\s+to\\s+(?:about\\s+|roughly\\s+|~\\s*)?${NUM}\\b`, 'i'), swap: false, noUnits: true },
+    { re: new RegExp(`(?:about\\s+|roughly\\s+|~\\s*)?${NUM}\\s+in\\s+every\\s+\\d+\\s+\\w+\\s+from\\s+(?:about\\s+|roughly\\s+|~\\s*)?${NUM}\\b`, 'i'), swap: true, noUnits: true },
   ]
-  for (const { re, swap } of varied) {
+  for (const { re, swap, noUnits } of varied) {
     const m = text.match(re)
     if (!m) continue
     let first = Number(m[1].replace(/,/g, ''))
-    let second = Number(m[3].replace(/,/g, ''))
-    const firstUnit = m[2] && m[2] !== '%' ? unitOf(m[2]) : null
-    const secondUnit = m[4] && m[4] !== '%' ? unitOf(m[4]) : firstUnit
+    let second = Number((noUnits ? m[2] : m[3]).replace(/,/g, ''))
+    const firstUnit = !noUnits && m[2] && m[2] !== '%' ? unitOf(m[2]) : null
+    const secondUnit = !noUnits && m[4] && m[4] !== '%' ? unitOf(m[4]) : firstUnit
     const beforeUnit = swap ? secondUnit : firstUnit
     const afterUnit = swap ? firstUnit : secondUnit
     let before = swap ? second : first
@@ -170,7 +196,7 @@ export function extractBaselinePair(bullet) {
       after *= UNIT_SECONDS[afterUnit]
     }
     if (!(before > 0) || !(after > 0)) continue
-    return { before, after, pairText: m[0], percentPair: m[2] === '%' && m[4] === '%', rawBefore, rawAfter, beforeUnit, afterUnit }
+    return { before, after, pairText: m[0], percentPair: !noUnits && m[2] === '%' && (m[4] === '%' || !m[4]), rawBefore, rawAfter, beforeUnit, afterUnit }
   }
   return null
 }
@@ -245,7 +271,31 @@ export function checkBaselineMath(bullet) {
       dist: Math.min(Math.abs(x.index - pairAt), Math.abs(x.index - (pairAt + pair.pairText.length))),
     }))
     .sort((a, b) => a.dist - b.dist)
-  if (!claimMatches.length) return { ok: true, issues: [], reason: 'no_claim_percent', pair }
+  if (!claimMatches.length) {
+    // Fraction/multiplier claim beside a pair ("cut errors by half
+    // (about 20 per cycle to about 13)" = 35%, not half) is the
+    // same reader-math fault with no % sign — gate it too.
+    const frac = text.match(/\bby\s+(?:about\s+|roughly\s+)?(half|a\s+half|a\s+third|one[-\s]third|two[-\s]thirds|a\s+quarter|one[-\s]quarter|three[-\s]quarters)\b/i)
+    const mult = text.match(/\b(halved|doubled|tripled|quadrupled)\b/i)
+    const fracValue = frac
+      ? { half: 50, 'a half': 50, 'a third': 100 / 3, 'one third': 100 / 3,
+          'one-third': 100 / 3, 'two thirds': 200 / 3, 'two-thirds': 200 / 3,
+          'a quarter': 25, 'one quarter': 25, 'one-quarter': 25,
+          'three quarters': 75, 'three-quarters': 75 }[frac[1].toLowerCase().replace(/\s+/g, ' ')]
+      : mult ? { halved: 50, doubled: 100, tripled: 200, quadrupled: 300 }[mult[1].toLowerCase()]
+      : null
+    if (fracValue && Math.abs(implied - fracValue) > Math.max(2.6, fracValue * 0.05)) {
+      issues.push({
+        kind: 'baseline_math_mismatch',
+        claimPercent: Math.round(fracValue * 10) / 10, before, after,
+        impliedPercent: Math.round(implied * 10) / 10,
+        correctPercent: Math.round(implied),
+        fix: `Baseline math mismatch: claim "${(frac || mult)[0]}" (about ${Math.round(fracValue)}%) but before-to-after math is about ${Math.round(implied)}%. Fix exactly one: state the percent the pair implies (about ${Math.round(implied)}%), or resize the pair to the fraction claim. Touch nothing else.`,
+      })
+      return { ok: false, issues, pair, impliedPercent: Math.round(implied * 10) / 10 }
+    }
+    return { ok: true, issues: [], reason: 'no_claim_percent', pair }
+  }
   const claim = claimMatches[0]
 
   // Percent-to-percent ambiguity (Haswanth type: 68% -> 83%):
@@ -295,4 +345,751 @@ export function checkBaselineMath(bullet) {
     })
   }
   return { ok: issues.length === 0, issues, pair, impliedPercent: Math.round(implied * 10) / 10 }
+}
+
+// ---- Deterministic baseline insertion (28 Dec verify6) -------------
+// Writer omission left vague_percent_baseline reviews on the shipped
+// bullets (30% release turnaround, 40% latency) with no baseline and
+// no prep disclosure. Code now inserts a defendable baseline for an
+// ORIGINAL percent claim lacking one, cap 3/resume (writer-added
+// baselines count against the cap; a candidate's own pair does not),
+// varied plain wording, reader math exact (checkBaselineMath gate on
+// the result — a pair that fails the gate is never inserted), and
+// suggestedBaseline/baselineBasis set so the existing prep entry
+// (buildBaselinePrepEntry) discloses please-check/swap/defend.
+// Unsafe to size (no time/count/rate noun to anchor the pair, or a
+// percent outside 3-90) = explicit baselineFlag, never silent, and
+// the percent itself never changes.
+const BASELINE_TIME_NOUNS = [
+  [/\b(latency|response time|load time|page load|query time|retrieval)\b/i, 'seconds', [2.5, 5, 10, 4, 2, 8, 20]],
+  [/\b(turnaround|cycle time|lead time)\b/i, 'days', [10, 20, 5, 8, 4, 15, 30]],
+  [/\b(time|duration|wait|delay|processing|reporting cycle|release)\b/i, 'days', [10, 20, 5, 8, 4, 15]],
+]
+// Verify7: phrase first — "appointment booking errors" sizes as
+// "booking errors", never the bare modifier "booking" (the writer's
+// "(down to about 40 booking from about 50)" garble).
+const BASELINE_COUNT_NOUNS = /\b(booking errors?|errors?|defects?|tickets?|incidents?|claims?|bookings?|orders?|reports?|queries|requests?|cases?|bugs?|failures?|complaints?|applications?)\b/i
+const BASELINE_RATE_NOUNS = /\b(rate|adoption|coverage|accuracy|fill|conversion|retention|compliance|uptime|utilization|utilisation)\b/i
+const BASELINE_DOWN_RE = /\b(reduc\w*|cut|down|drop\w*|lower\w*|shorten\w*|faster|fell|fall\w*|declin\w*|saved?|savings?|less)\b/i
+const BASELINE_UP_RE = /\b(increas\w*|improv\w*|lift\w*|rose|rise|risen|gain\w*|boost\w*|higher|growth|grew|accelerat\w*|sped)\b/i
+
+const fmtBaselineNum = (n) => String(Math.round(n * 10) / 10)
+// Pair sized around the percent with exact reader math: pick a
+// before value whose after lands on a clean number (<=1 decimal).
+function baselinePairFor(percent, direction, befores) {
+  for (const before of befores) {
+    const after = direction === 'down'
+      ? before * (1 - percent / 100) : before * (1 + percent / 100)
+    if (after <= 0) continue
+    if (Math.abs(after * 10 - Math.round(after * 10)) < 0.01
+      && Math.round(after * 10) / 10 !== before)
+      return { before, after: Math.round(after * 10) / 10 }
+  }
+  return null
+}
+// Varied plain shapes, rotated by insertion index so no two bullets
+// read alike; at most the rotation reaches the down-to form once.
+function baselineClause({ before, after, unit, noun }, shape) {
+  const b = fmtBaselineNum(before); const a = fmtBaselineNum(after)
+  const u = unit ? ` ${unit}` : ''
+  const n = noun ? ` ${noun}` : ''
+  switch (shape % 4) {
+    case 1: return `about ${b}${u}${n} earlier, about ${a} now`
+    case 2: return after < before
+      ? `down to about ${a}${u}${n} from about ${b}`
+      : `up to about ${a}${u}${n} from about ${b}`
+    case 3: return `about ${b}${u}${n} before, about ${a}${u} now`
+    default: return `about ${b}${u}${n} before, about ${a} now`
+  }
+}
+
+// ---- Verify14 duplicate truncated baseline (Lane A, 28 Dec) -------
+// Shipped exp_002_b04: "...errors by 20% (down to about 40 booking
+// errors from about 50) (down to about 40 booking errors from ),
+// including frameworks as part of this work." The writer left a
+// truncated baseline parenthetical (dangling "from", no before
+// value); it does not register as a baseline pair, so the percent
+// still read vague and code inserted a complete baseline right
+// beside the fragment — duplicate_phrase gate error. Contract:
+// a truncated baseline fragment (dangling from/to/about/against,
+// or "earlier, about" with no after value) is stripped/replaced,
+// never kept beside a complete or code-inserted baseline; an
+// already-merged full + truncated duplicate dedupes to exactly
+// one complete baseline, surrounding clauses (the weave tail)
+// and the candidate percent/numbers kept. Only baseline-shaped
+// dangling fragments are touched, a fragment carrying a complete pair is
+// never stripped, and two DIFFERENT complete baselines/metrics
+// are never eaten (identical adjacent complete parentheticals
+// dedupe to one, unless the candidate original itself carried
+// that clause twice). No strip = byte-identical text returned.
+const TRUNCATED_BASELINE_CONTENT_RE = /^(?:baseline\s*:\s*)?(?:(?:down|up)\s+to\s+(?:about\s+|roughly\s+|~\s*)?\d[\d,.]*[^()]{0,60}?\bfrom\s*(?:about|roughly|~)?|(?:down|up)\s+from\s+(?:about\s+|roughly\s+|~\s*)?\d[\d,.]*[^()]{0,60}?\bto\s*(?:about|roughly|~)?|from\s+(?:about\s+|roughly\s+|~\s*)?\d[\d,.]*[^()]{0,60}?\bto\s*(?:about|roughly|~)?|(?:about\s+|roughly\s+|~\s*)?\d[\d,.]*[^()]{0,60}?\b(?:before|earlier)\s*[,;]?\s*(?:about|roughly|~)?|(?:about\s+|roughly\s+|~\s*)?\d[\d,.]*[^()]{0,40}?\bnow\s*[,;]?\s*against\s*(?:about|roughly|~)?)$/i
+// Bare / unclosed form: same dangling shapes ending right before
+// punctuation or end of bullet ("...20% down to about 40 booking
+// errors from , including frameworks..."). A complete pair can
+// never match: after the connector a number follows, not
+// punctuation, and the segment cannot cross a comma/paren.
+const TRUNCATED_BASELINE_BARE_RE = /(?:\(\s*)?\b(?:baseline\s*:\s*)?(?:(?:down|up)\s+to\s+(?:about\s+|roughly\s+|~\s*)?\d[\d,.]*[^,.;()]{0,60}?\bfrom\s*(?:about|roughly|~)?|(?:down|up)\s+from\s+(?:about\s+|roughly\s+|~\s*)?\d[\d,.]*[^,.;()]{0,60}?\bto\s*(?:about|roughly|~)?|from\s+(?:about\s+|roughly\s+|~\s*)?\d[\d,.]*[^,.;()]{0,60}?\bto\s*(?:about|roughly|~)?|(?:about\s+|roughly\s+|~\s*)?\d[\d,.]*[^,.;()]{0,60}?\b(?:before|earlier)\s*,\s*(?:about|roughly|~)?|(?:about\s+|roughly\s+|~\s*)?\d[\d,.]*[^,.;()]{0,40}?\bnow\s*,?\s*against\s*(?:about|roughly|~)?)\s*\)?\s*(?=[,.;]|$)/gi
+const normalizeBaselineClause = (s) => s68(s).toLowerCase()
+  .replace(/\s+/g, ' ').trim().replace(/[.,;]+$/, '')
+
+export function stripTruncatedBaselineFragments(text, original = '') {
+  const src = s68(text)
+  if (!src) return { text: src, stripped: [] }
+  let out = src
+  const stripped = []
+  const origNorm = normalizeBaselineClause(original)
+  for (let pass = 0; pass < 8; pass += 1) {
+    let changed = false
+    // Closed truncated parenthetical: "(down to about 40 booking
+    // errors from )" — whole parenthetical goes, weave tail stays.
+    out = out.replace(/\(([^()]*)\)/g, (whole, content) => {
+      const c = content.trim().replace(/[.,;]+$/, '').trim()
+      if (c.length > 90 || !TRUNCATED_BASELINE_CONTENT_RE.test(c)
+        || extractBaselinePair(c)) return whole
+      stripped.push(whole.trim()); changed = true; return ''
+    })
+    // Bare / unclosed truncated clause before punctuation/end.
+    out = out.replace(TRUNCATED_BASELINE_BARE_RE, (whole) => {
+      if (whole.trim().length > 110) return whole
+      stripped.push(whole.trim()); changed = true; return ''
+    })
+    // Adjacent identical COMPLETE baseline parentheticals (writer
+    // + code both inserted the same clause): keep the first only.
+    const parens = [...out.matchAll(/\(([^()]*)\)/g)]
+    for (let i = 1; i < parens.length; i += 1) {
+      const prev = parens[i - 1]; const cur = parens[i]
+      const gap = out.slice(prev.index + prev[0].length, cur.index)
+      if (!/^\s*(?:,\s*)?$/.test(gap)) continue
+      const a = normalizeBaselineClause(prev[1])
+      if (!a || a !== normalizeBaselineClause(cur[1]) || a.length > 90
+        || !extractBaselinePair(prev[1])) continue
+      // Candidate-own: original itself carried the clause twice.
+      if (origNorm && origNorm.split(a).length - 1 >= 2) continue
+      out = out.slice(0, prev.index + prev[0].length)
+        + out.slice(cur.index + cur[0].length)
+      stripped.push(cur[0].trim()); changed = true; break
+    }
+    if (!changed) break
+    // Punctuation/spacing cleanup only on a bullet we stripped:
+    // "(full) (trunc), including" -> "(full), including", nested
+    // "((trunc))" leaves no empty "()" behind.
+    out = out.replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ')
+      .replace(/\s+([,.;:!?])/g, '$1').replace(/([,;])\s*[,;]+/g, '$1')
+      .replace(/\(\s*[,;]\s*/g, '(').replace(/\s*[,;]\s*\)/g, ')')
+      .replace(/^[\s,;]+/, '').trim()
+  }
+  return { text: stripped.length ? out : src, stripped }
+}
+const truncatedBaselineFlag = (bulletId, stripped) => ({
+  bulletId: bulletId || null,
+  kind: 'duplicate_truncated_baseline_stripped',
+  action: `Truncated/duplicate baseline fragment ${stripped.slice(0, 3).map((f) => `"${f}"`).join(', ')}${stripped.length > 3 ? ` (+${stripped.length - 3} more)` : ''} was stripped before shipping so it never sits beside a complete or code-inserted baseline; the percent and surrounding clauses were kept. Admin: check the bullet carries exactly one complete suggested baseline (or the explicit unsafe/cap flag) before sending.` })
+const truncatedBaselineAction = (bulletId, stripped) =>
+  `duplicate-truncated-baseline-stripped:${bulletId || null}:${String(stripped[0] || '').replace(/[;\n\r]+/g, ' ')}${stripped.length > 1 ? ` (+${stripped.length - 1} more)` : ''}`
+
+export function planDeterministicBaseline(bullet = {}, shape = 0) {
+  const rewrittenRaw = s68(bullet.rewritten || bullet.rewrittenText || bullet.text)
+  const original = s68(bullet.original || bullet.originalText)
+  if (!rewrittenRaw || bullet.isNewAdded) return null
+  // Verify14: plan on the fragment-stripped text, so the sized
+  // clause replaces the writer's truncated parenthetical instead
+  // of landing beside it. Strip failure = unsafe, never insert
+  // blind beside a fragment we could not remove.
+  let rewritten
+  try {
+    rewritten = stripTruncatedBaselineFragments(rewrittenRaw, original).text
+  } catch {
+    return { unsafe: true,
+      percent: [...rewrittenRaw.matchAll(PERCENT_RE)]
+        .map((m) => Number(m[1]))[0],
+      reason: 'truncated baseline fragment could not be stripped safely' }
+  }
+  const vague = detectVaguePercent(rewritten)
+  if (!vague.vague) return null
+  // Original percent claims only: a suggested percent the writer
+  // added gets no code-sized baseline stacked on it.
+  const origPercents = new Set([...original.matchAll(PERCENT_RE)]
+    .map((m) => Number(m[1])))
+  const percent = vague.percents.find((p) => origPercents.has(p))
+  if (percent === undefined)
+    return { unsafe: true, percent: vague.percents[0],
+      reason: 'percent is not an original candidate claim' }
+  if (percent < 3 || percent > 90)
+    return { unsafe: true, percent,
+      reason: `percent ${percent}% is outside the defendable 3-90 sizing band` }
+  const pctAt = rewritten.indexOf(`${percent}%`)
+  const window = rewritten.slice(Math.max(0, pctAt - 90), pctAt + 90)
+  let unit = ''; let noun = ''; let befores = null; let kind = ''
+  for (const [re, u, bs] of BASELINE_TIME_NOUNS) {
+    if (re.test(window)) { unit = u; befores = bs; kind = 'time'; break }
+  }
+  if (!kind && BASELINE_COUNT_NOUNS.test(window)) {
+    noun = window.match(BASELINE_COUNT_NOUNS)[1].toLowerCase()
+    befores = [50, 20, 100, 40, 25, 10]; kind = 'count'
+  }
+  if (!kind && BASELINE_RATE_NOUNS.test(window)) {
+    unit = '%'; befores = [50, 40, 60, 25, 20]; kind = 'rate'
+  }
+  if (!kind)
+    return { unsafe: true, percent,
+      reason: 'no time/count/rate noun near the percent to anchor a defendable pair' }
+  const direction = kind === 'time'
+    ? 'down'
+    : BASELINE_DOWN_RE.test(window) && !BASELINE_UP_RE.test(window)
+      ? 'down' : 'up'
+  const pair = baselinePairFor(percent, direction, befores)
+  if (!pair || (kind === 'rate' && pair.after > 100))
+    return { unsafe: true, percent,
+      reason: `no clean before-after pair sizes exactly around ${percent}%` }
+  const clause = baselineClause({ ...pair, unit, noun }, shape)
+  // Insert as a parenthetical right after the percent claim; a
+  // percent-pair (rate) claim is labelled relative so the reader
+  // cannot misread it as percentage points.
+  let text = rewritten
+  let insertAt = pctAt + `${percent}%`.length
+  // "30% reduction in monthly release turnaround" — the pair sits
+  // after the noun phrase, not between percent and noun.
+  const nounTail = text.slice(insertAt).match(
+    /^\s+(?:reduction|increase|improvement|decrease|drop|rise|lift|gain|cut)\s+(?:in|of|to)\s+[^,.;]+?(?=\s*(?:,|;|\.|$|\s+and\b))/i)
+  if (nounTail) insertAt += nounTail[0].length
+  const relative = kind === 'rate'
+    && !/^\s*relative\b/i.test(text.slice(insertAt, insertAt + 16))
+    ? ' relative' : ''
+  text = `${text.slice(0, insertAt)}${relative} (${clause})${text.slice(insertAt)}`
+  // Math gate on the exact result; never insert a failing pair.
+  const math = checkBaselineMath(text)
+  if (!math.ok || detectVaguePercent(text).vague)
+    return { unsafe: true, percent,
+      reason: `sized pair failed the baseline math gate (${math.issues[0]?.kind || 'still vague'})` }
+  return { text, clause, percent, direction, kind, pair }
+}
+
+/**
+ * Apply deterministic baselines to final bullets (idempotent).
+ * Returns { bullets, inserted: [{bulletId, clause, percent}],
+ * flags: [{bulletId, kind, action}], actions: [string] } — flags
+ * cover both inserted (prep disclosure pointer) is via
+ * suggestedBaseline, and unsafe cases explicitly. Input bullets
+ * are not mutated.
+ */
+export function applyDeterministicBaselines(bullets = [], { cap = 3 } = {}) {
+  const list = (Array.isArray(bullets) ? bullets : [])
+    .map((b) => (b && typeof b === 'object' ? { ...b } : b))
+  const inserted = []
+  const flags = []
+  const actions = []
+  // Verify14 pre-pass, before cap counting and before any insert:
+  // strip writer truncated baseline fragments / adjacent duplicate
+  // complete clauses, so a code-sized baseline replaces the
+  // fragment and an already-merged full + truncated duplicate
+  // dedupes to one — even on bullets that already carry a pair
+  // (the main loop below skips those). Per-bullet guard: a strip
+  // failure flags and skips insertion on that bullet only, never
+  // inserts blind beside the fragment, other bullets still run.
+  const stripFailed = new Set()
+  for (const b of list) {
+    if (!b || typeof b !== 'object' || b.isNewAdded) continue
+    try {
+      const prevText = s68(b.rewritten || b.rewrittenText || b.text)
+      if (!prevText) continue
+      const deduped = stripTruncatedBaselineFragments(prevText,
+        s68(b.original || b.originalText))
+      if (!deduped.stripped.length) continue
+      b.rewritten = deduped.text
+      if (typeof b.rewrittenText === 'string'
+        && (!b.rewrittenText || b.rewrittenText === prevText))
+        b.rewrittenText = deduped.text
+      if (typeof b.text === 'string' && b.text === prevText)
+        b.text = deduped.text
+      actions.push(truncatedBaselineAction(b.bulletId, deduped.stripped))
+      flags.push(truncatedBaselineFlag(b.bulletId, deduped.stripped))
+    } catch (err) {
+      stripFailed.add(b)
+      actions.push(`duplicate-truncated-baseline-guard-degraded:${b.bulletId || null}`)
+      flags.push({ bulletId: b.bulletId || null,
+        kind: 'duplicate_truncated_baseline_guard_degraded',
+        action: `Truncated-baseline strip failed on this bullet (${err?.message || err}); no code baseline was inserted beside a possible fragment — admin, check the bullet for a duplicate/truncated baseline by hand before sending.` })
+    }
+  }
+  // Writer/code baselines already declared count against the cap; a
+  // pair the candidate's original already carries does not.
+  let used = list.filter((b) => {
+    if (!b || typeof b !== 'object') return false
+    if (s68(b.suggestedBaseline).trim()) return true
+    const pair = extractBaselinePair(s68(b.rewritten))
+    if (!pair || extractBaselinePair(s68(b.original))) return false
+    // Percent-anchored only; migration/version from-to pairs and
+    // candidate-own numbers do not consume the baseline cap.
+    const origNums = new Set(metricNumbersOf(s68(b.original)))
+    return /\d+(?:\.\d+)?%/.test(s68(b.rewritten))
+      && !(origNums.has(String(pair.rawBefore))
+        && origNums.has(String(pair.rawAfter)))
+  }).length
+  let shape = used
+  for (const b of list) {
+    if (!b || typeof b !== 'object' || b.isNewAdded) continue
+    if (stripFailed.has(b)) continue
+    if (extractBaselinePair(s68(b.rewritten))) continue
+    // Stale declaration: a fix round rewrote the bullet and lost the
+    // pair, but suggestedBaseline stayed — prep would defend a
+    // baseline that is not in the text. Clear and re-plan.
+    if (s68(b.suggestedBaseline).trim()) {
+      b.suggestedBaseline = ''; b.baselineBasis = ''
+    }
+    const plan = planDeterministicBaseline(b, shape)
+    if (!plan) continue
+    if (plan.unsafe) {
+      b.baselineFlag = { kind: 'vague_percent_baseline_unsafe',
+        percent: plan.percent, reason: plan.reason }
+      flags.push({ bulletId: b.bulletId || null,
+        kind: 'vague_percent_baseline_unsafe',
+        action: `Percent claim ${plan.percent}% has no baseline and code could not size a defendable pair (${plan.reason}); no baseline was invented. Admin: ask the candidate for the real before-after or accept the bare percent.` })
+      continue
+    }
+    if (used >= cap) {
+      b.baselineFlag = { kind: 'vague_percent_baseline_cap',
+        percent: plan.percent, reason: `baseline cap ${cap}/resume reached` }
+      flags.push({ bulletId: b.bulletId || null,
+        kind: 'vague_percent_baseline_cap',
+        action: `Percent claim ${plan.percent}% has no baseline; the ${cap}-per-resume baseline cap is already used, so no further baseline was added. Admin: swap in the candidate's real before-after if this bullet matters more.` })
+      continue
+    }
+    const prevRewritten = s68(b.rewritten)
+    b.rewritten = plan.text
+    if (typeof b.rewrittenText === 'string'
+      && (!b.rewrittenText || b.rewrittenText === prevRewritten))
+      b.rewrittenText = plan.text
+    if (typeof b.text === 'string' && b.text === prevRewritten)
+      b.text = plan.text
+    b.suggestedBaseline = plan.clause
+    b.baselineBasis = `Baseline "${plan.clause}" was added by us, sized around the candidate's own ${plan.percent}% claim (percent unchanged, reader math exact: change divided by before). This is a suggested size, not a verified fact — please check, swap in the real before-after, and defend the starting point, period and source.`
+    delete b.baselineFlag
+    used += 1; shape += 1
+    inserted.push({ bulletId: b.bulletId || null, clause: plan.clause,
+      percent: plan.percent, kind: plan.kind })
+  }
+  return { bullets: list, inserted, flags, actions }
+}
+
+// ---- Verify7 shipped-metric reconciliation (Lane A, 28 Dec) --------
+// Verify7 shipped faults, all on the FINAL bullet list after every
+// lane had run: baseline pair numbers flagged invented/unflagged
+// (exp_001_b08 "about 7 days", exp_002_b02 "about 1.5" blocked in
+// prep), a truncated tail ", with about 10." on exp_001_b08,
+// declared metrics 8 vs in-text 5 (exp_002_b04 "40 booking" /
+// "about 50" and proj_001_b02 "70 validation checks" declared but
+// absent from the shipped text), and the same "35K+ users" claim
+// on exp_002_b06 + exp_002_b09 (declared "35K+ users served" vs
+// "35K", so exact-string dedup missed it). Root causes: writer /
+// critic declared baseline HALVES as addedMetrics fragments, later
+// lanes stripped the pair clause but kept the declaration (or wove
+// the fragment back as a dangling tail), and no final pass made
+// declaration == shipped text. This pass runs on the exact shipped
+// bullets, after every repair lane, before gates/prep/DOCX:
+//  1. truncated dangling tail (", with about 10.") stripped, never
+//     shipped; an unclosed baseline parenthetical stripped too.
+//  2. a baseline pair in the text (not in the original) becomes
+//     the suggestedBaseline declaration + basis (prep-disclosed,
+//     please-check/swap/defend via buildBaselinePrepEntry);
+//     baseline-half fragment declarations leave addedMetrics.
+//     A pair failing checkBaselineMath is stripped + flagged —
+//     the candidate percent never changes to rescue bad math.
+//  3. declared metric absent from shipped text: declaration
+//     removed + admin flag (prep never defends a phantom number;
+//     the number was not in the shipped resume, so no USP text
+//     is lost). Declared count == in-text count after this pass.
+//  4. duplicate metric claim across bullets (canonical number +
+//     unit, context nouns overlap or one side bare): first claim
+//     kept, later declaration + appended clause stripped + flag.
+//  5. remaining vague original percents get the deterministic
+//     baseline (cap 3, math-gated) or an explicit unsafe/cap flag.
+// Idempotent; input bullets are not mutated.
+const metricNumbersOf = (s) => [...s68(s).replace(/,/g, '')
+  .matchAll(/\d+(?:\.\d+)?/g)].map((m) => m[0])
+const metricPresentLocal = (metric, text) => {
+  const m = s68(metric).trim()
+  const t = s68(text)
+  if (!m || !t) return false
+  if (t.toLowerCase().includes(m.toLowerCase())) return true
+  const core = m.replace(/,/g, '').match(/(\d+(?:\.\d+)?)\s*([kKmMbB%]|\+)?/)
+  if (!core) return false
+  const flat = t.replace(/,/g, '').toLowerCase()
+  const escNum = core[1].replace(/\./g, '\\.')
+  const suffix = (core[2] || '').toLowerCase()
+  if (suffix === 'k' || suffix === 'm' || suffix === 'b')
+    return new RegExp(`\\b${escNum}\\s*${suffix}\\b`).test(flat)
+      || flat.includes(`${core[1]}${suffix}`)
+  if (suffix === '%') return new RegExp(`\\b${escNum}\\s*%`).test(flat)
+  if (suffix === '+') return new RegExp(`\\b${escNum}\\+`).test(flat)
+  return new RegExp(`\\b${escNum}\\b`).test(flat)
+}
+const METRIC_STOP = new Set(['about', 'roughly', 'with', 'per', 'the',
+  'and', 'served', 'saved', 'earlier', 'before', 'now', 'from', 'down',
+  'up', 'to', 'in', 'of', 'a', 'an', 'monthly', 'per-month'])
+const metricContextNouns = (metric) => new Set(s68(metric).toLowerCase()
+  .replace(/[^a-z\s-]/g, ' ').split(/[\s-]+/)
+  .filter((w) => w.length >= 3 && !METRIC_STOP.has(w))
+  .map((w) => w.replace(/(ing|ed|es|s)$/, '')))
+const metricCoreKey = (metric) => {
+  const core = s68(metric).replace(/,/g, '')
+    .match(/(\d+(?:\.\d+)?)\s*([kKmMbB%]|\+)?/)
+  return core ? `${core[1]}${(core[2] || '').toLowerCase()}` : null
+}
+// Verify8 crash: building the duplicate-clause number pattern by
+// string surgery on the core (core.replace(/([kmb%+])$/,
+// '\s*$1\+?')) turned core "1000+" into /\b1000\s*+\+?/ —
+// "Nothing to repeat" — and killed the writer. Build the pattern
+// from parsed parts instead: dot escaped, thousands commas
+// optional ("1,000+" == "1000+"), suffix escaped per kind:
+// "+" -> \s*\+, "%" -> \s*%, k/m/b -> \s*k\+? (etc).
+// Mirror of rewriteCritic.metricCorePattern — keep in sync.
+export function metricCorePattern(core) {
+  const m = String(core || '').match(/^(\d+(?:\.\d+)?)([kmb%+])?$/i)
+  if (!m) return null
+  const [intPart, decPart] = m[1].split('.')
+  const numRe = decPart
+    ? `${intPart.split('').join(',?')}\\.${decPart}`
+    : intPart.split('').join(',?')
+  const suffix = (m[2] || '').toLowerCase()
+  const suffixRe = suffix === '+' ? '\\s*\\+'
+    : suffix === '%' ? '\\s*%'
+    : suffix ? `\\s*${suffix}\\+?` : ''
+  return `\\b${numRe}${suffixRe}(?![\\d])`
+}
+const sameMetricClaim = (a, b) => {
+  const ka = metricCoreKey(a); const kb = metricCoreKey(b)
+  if (!ka || ka !== kb) return false
+  const na = metricContextNouns(a); const nb = metricContextNouns(b)
+  if (!na.size || !nb.size) return true
+  return [...na].some((w) => nb.has(w))
+}
+// Strip an appended tail clause carrying `numberRe` (", serving
+// 35K+ users." / "; 70 validation checks ..."). Only a trailing
+// clause after , or ; — original sentence structure is untouched.
+function stripAppendedClause(text, numberRe) {
+  const tail = new RegExp(
+    `[,;]\\s*[^,;.]*${numberRe}[^,;.]*\\.?\\s*$`, 'i')
+  if (!tail.test(text)) return { text, stripped: false }
+  let t = text.replace(tail, '').trim()
+  if (t && !/[.!?]$/.test(t)) t += '.'
+  return { text: t, stripped: true }
+}
+
+function reconcileShippedMetricsInner(bullets = [], { cap = 3 } = {}) {
+  const list = (Array.isArray(bullets) ? bullets : [])
+    .map((b) => (b && typeof b === 'object' && !Array.isArray(b)
+      ? { ...b, addedMetrics: Array.isArray(b.addedMetrics)
+          ? [...b.addedMetrics] : [] }
+      : b))
+  const flags = []
+  const actions = []
+  const flag = (bulletId, kind, action) =>
+    flags.push({ bulletId: bulletId || null, kind, action })
+
+  for (const b of list) {
+    if (!b || typeof b !== 'object' || Array.isArray(b)) continue
+    // Verify8 guard isolation: exception restores this bullet
+    // as shipped + admin flag; other bullets still reconcile.
+    const snapshot = { ...b, addedMetrics: [...b.addedMetrics] }
+    const flagsBefore = flags.length
+    const actionsBefore = actions.length
+    try {
+      const original = s68(b.original || b.originalText)
+      let text = s68(b.rewritten || b.rewrittenText || b.text)
+      if (!text) continue
+      const prevText = text
+
+      // 1a) Verify14 duplicate truncated baseline: writer fragment
+      // "(down to about 40 booking errors from )" beside a complete
+      // (code-inserted) baseline, or alone before the step-5 insert.
+      // Strip/dedupe to exactly one complete baseline first, weave
+      // tail and percent kept, admin flag + action recorded; the
+      // declaration step below then declares the surviving clause.
+      const deduped = stripTruncatedBaselineFragments(text, original)
+      if (deduped.stripped.length) {
+        text = deduped.text
+        actions.push(truncatedBaselineAction(b.bulletId, deduped.stripped))
+        const f = truncatedBaselineFlag(b.bulletId, deduped.stripped)
+        flag(f.bulletId, f.kind, f.action)
+      }
+
+      // 1) Truncated tails: ", with about 10." (bare number, no noun)
+      // and an unclosed digit parenthetical at the end. A tail with a
+      // real noun (", serving 35K+ users.") is a clause, not a tail.
+      for (let guard = 0; guard < 3; guard += 1) {
+        const bareTail = text.match(
+          /[,;]\s*(?:with|covering|reaching|achieving|delivering|surfacing|backed by|serving)?\s*(?:about\s+|roughly\s+)?(\d+(?:\.\d+)?)\s*(%|[kKmM]\+?|\+)?\s*\.?\s*$/)
+        const unitTail = !bareTail && text.match(
+          /[,;]\s*(?:with|covering|reaching|serving)?\s*(?:about\s+|roughly\s+)?(\d+(?:\.\d+)?)\s+(?:seconds?|minutes?|hours?|days?|weeks?)\s*\.?\s*$/i)
+        const unclosed = !bareTail && !unitTail
+          && /\([^)]*\d[^)]*$/.test(text)
+          && (text.match(/\(/g) || []).length
+            > (text.match(/\)/g) || []).length
+        if (bareTail) {
+          text = `${text.slice(0, bareTail.index).replace(/[\s,;]+$/, '')}.`
+          actions.push(`truncated-tail-stripped:${b.bulletId}:${bareTail[0].trim()}`)
+          flag(b.bulletId, 'truncated_metric_tail_stripped',
+            `Truncated metric tail "${bareTail[0].trim()}" was stripped before shipping; a bare number with no unit/noun never ships. Admin: check the bullet reads whole.`)
+        } else if (unitTail
+          && text.slice(0, unitTail.index).includes(unitTail[1])) {
+          // ", with about 10 days." repeating a number already claimed
+          // in the bullet (baseline half woven back as a tail).
+          text = `${text.slice(0, unitTail.index).replace(/[\s,;]+$/, '')}.`
+          actions.push(`truncated-tail-stripped:${b.bulletId}:${unitTail[0].trim()}`)
+          flag(b.bulletId, 'truncated_metric_tail_stripped',
+            `Repeated metric tail "${unitTail[0].trim()}" was stripped before shipping; the number is already claimed in the bullet.`)
+        } else if (unclosed) {
+          const at = text.lastIndexOf('(')
+          text = `${text.slice(0, at).replace(/[\s,;]+$/, '')}.`
+          actions.push(`truncated-tail-stripped:${b.bulletId}:unclosed-parenthetical`)
+          flag(b.bulletId, 'truncated_metric_tail_stripped',
+            'Unclosed parenthetical tail was stripped before shipping; a truncated baseline clause never ships.')
+        } else break
+      }
+
+      // 2) Baseline pair declaration / math gate.
+      const pair = extractBaselinePair(text)
+      const origPair = extractBaselinePair(original)
+      // A baseline sizes a candidate PERCENT claim. A from-to pair
+      // with no percent (Bootstrap 4.x to 5.x migration) or whose
+      // numbers are both the candidate's own is not a suggested
+      // baseline — declaring it ate the cap of 3 in the 28-bullet
+      // verify7 replay and blocked the real exp_002_b04 baseline.
+      const origNums = new Set(metricNumbersOf(original))
+      const pairIsBaseline = pair && /\d+(?:\.\d+)?%/.test(text)
+        && !(origNums.has(String(pair.rawBefore))
+          && origNums.has(String(pair.rawAfter)))
+      if (pair && pairIsBaseline && !origPair && !b.isNewAdded) {
+        const math = checkBaselineMath(text)
+        if (!math.ok) {
+          const paren = text.match(/\([^)]*\)/)
+          if (paren && paren[0].includes(pair.pairText.slice(0, 12))) {
+            text = text.replace(paren[0], '').replace(/\s{2,}/g, ' ')
+              .replace(/\s+([,.;])/g, '$1').trim()
+          } else {
+            text = text.replace(pair.pairText, '')
+              .replace(/\s{2,}/g, ' ').replace(/\s+([,.;])/g, '$1').trim()
+          }
+          if (text && !/[.!?]$/.test(text)) text += '.'
+          b.suggestedBaseline = ''; b.baselineBasis = ''
+          actions.push(`baseline-math-stripped:${b.bulletId}:${pair.pairText}`)
+          flag(b.bulletId, 'baseline_math_mismatch_stripped',
+            `Baseline pair "${pair.pairText}" failed the reader-math gate (${math.issues[0]?.kind || 'mismatch'}) and was stripped; the candidate percent is unchanged. Admin: ask for the real before-after.`)
+        } else {
+          const paren = text.match(/\(([^)]*)\)/)
+          const clause = paren && paren[1].includes(pair.pairText.slice(0, 12))
+            ? paren[1].trim() : pair.pairText.trim()
+          if (s68(b.suggestedBaseline).trim() !== clause) {
+            b.suggestedBaseline = clause
+            actions.push(`baseline-declared:${b.bulletId}:${clause}`)
+          }
+          if (!s68(b.baselineBasis).trim()) {
+            b.baselineBasis = `Baseline "${clause}" was added by us, sized around the candidate's own percent claim (percent unchanged, reader math exact: change divided by before). This is a suggested size, not a verified fact — please check, swap in the real before-after, and defend the starting point, period and source.`
+          }
+          delete b.baselineFlag
+          // Baseline halves are not separate suggested metrics.
+          const pairNums = new Set([String(pair.rawBefore),
+            String(pair.rawAfter)])
+          b.addedMetrics = b.addedMetrics.filter((m) => {
+            const nums = metricNumbersOf(m)
+            const fragment = nums.length > 0
+              && nums.every((n) => pairNums.has(n))
+              && s68(m).trim().split(/\s+/).length <= 4
+            if (fragment) {
+              actions.push(`baseline-fragment-declaration-removed:${b.bulletId}:${m}`)
+              flag(b.bulletId, 'baseline_fragment_declaration_removed',
+                `Declared metric "${m}" is one half of the suggested baseline "${clause}", not a separate metric; it now discloses once as the baseline in prep.`)
+            }
+            return !fragment
+          })
+        }
+      } else if (s68(b.suggestedBaseline).trim()) {
+        // No valid suggested pair in the shipped text (pair absent,
+        // candidate-own pair, or a non-baseline from-to pair): the
+        // declaration is stale/false and prep must not defend it.
+        // Stale declaration: pair was stripped by a later lane, prep
+        // would defend a baseline that is not in the text.
+        actions.push(`baseline-declaration-cleared:${b.bulletId}:${b.suggestedBaseline}`)
+        flag(b.bulletId, 'baseline_declaration_cleared',
+          `Suggested baseline "${b.suggestedBaseline}" is not in the shipped bullet text; the declaration was cleared so prep does not defend a phantom baseline.`)
+        b.suggestedBaseline = ''; b.baselineBasis = ''
+      }
+
+      if (text !== prevText) {
+        b.rewritten = text
+        if (typeof b.rewrittenText === 'string') b.rewrittenText = text
+        if (typeof b.text === 'string' && b.text === prevText) b.text = text
+      }
+      b._reconcileText = text
+    } catch (err) {
+      for (const k of Object.keys(b)) if (!(k in snapshot)) delete b[k]
+      Object.assign(b, snapshot)
+      flags.length = flagsBefore
+      actions.length = actionsBefore
+      const safeId = typeof b.bulletId === 'string' ? b.bulletId : null
+      actions.push(`metric-reconcile-guard-degraded:${safeId}`)
+      flag(safeId, 'metric_reconcile_guard_degraded',
+        `Shipped-metric reconciliation failed on this bullet (${err?.message || err}); writer bullet kept as-is — admin, check its declared metrics/baseline by hand before sending.`)
+      console.error('[reconcileShippedMetrics] guard degraded for bullet',
+        b.bulletId || null, err?.message || err)
+    }
+  }
+
+  // 3) Declared == shipped text, and 4) duplicate claim dedup.
+  // Duplicate check first across bullets in shipped order: a later
+  // duplicate loses declaration + appended clause even though its
+  // number is in its own text.
+  const seenClaims = []
+  for (const b of list) {
+    if (!b || typeof b !== 'object' || Array.isArray(b)) continue
+    // Verify8 guard isolation: exception restores this bullet
+    // as shipped + admin flag; other bullets still reconcile.
+    const snapshot = { ...b, addedMetrics: [...b.addedMetrics] }
+    const flagsBefore = flags.length
+    const actionsBefore = actions.length
+    try {
+      let text = s68(b._reconcileText || b.rewritten || b.rewrittenText)
+      const original = s68(b.original || b.originalText)
+      const kept = []
+      for (const m of b.addedMetrics.map((x) => s68(x).trim()).filter(Boolean)) {
+        const dupOf = seenClaims.find((s) => sameMetricClaim(s.metric, m))
+        if (dupOf && dupOf.bulletId === b.bulletId) {
+          // Same bullet declaring one claim twice: drop the second
+          // declaration only; the number stays once in text, flagged.
+          actions.push(`duplicate-metric-removed:${b.bulletId}:${m}`)
+          flag(b.bulletId, 'duplicate_metric_claim_removed',
+            `Suggested metric "${m}" duplicates "${dupOf.metric}" declared on the same bullet; the duplicate declaration was removed so declared count matches the one claim in the text.`)
+          continue
+        }
+        if (dupOf && dupOf.bulletId !== b.bulletId) {
+          const numRe = metricCorePattern(metricCoreKey(m))
+          let stripped = false
+          if (numRe && !metricPresentLocal(m, original)) {
+            const r = stripAppendedClause(text, numRe)
+            text = r.text; stripped = r.stripped
+          }
+          if (!stripped && metricPresentLocal(m, text)
+              && !metricPresentLocal(m, original)) {
+            // Audit hunt 28 Dec: variant phrasing ("serving 35K+ users
+            // daily") escapes the appended-clause strip. Removing the
+            // declaration then shipped the number UNFLAGGED while
+            // declared==inText masked it. Keep the declaration instead:
+            // duplicate claim stays prep-disclosed + admin-flagged,
+            // never an unflagged invented metric.
+            actions.push(`duplicate-metric-kept-flagged:${b.bulletId}:${m}`)
+            flag(b.bulletId, 'duplicate_metric_claim_kept_flagged',
+              `Suggested metric "${m}" duplicates "${dupOf.metric}" already claimed on ${dupOf.bulletId}, and its clause could not be stripped safely, so the declaration was KEPT flagged for prep/admin instead of shipping the number unflagged. Admin: remove or resize one of the two claims before sending.`)
+            kept.push(m)
+            continue
+          }
+          actions.push(`duplicate-metric-removed:${b.bulletId}:${m}`)
+          flag(b.bulletId, 'duplicate_metric_claim_removed',
+            `Suggested metric "${m}" duplicates "${dupOf.metric}" already claimed on ${dupOf.bulletId}; the duplicate declaration${stripped ? ' and its appended clause were' : ' was'} removed so the same size is never claimed twice.${stripped ? '' : ' Admin: the number is still in the bullet text — remove it by hand before sending.'}`)
+          continue
+        }
+        if (!metricPresentLocal(m, text)) {
+          actions.push(`declared-metric-not-in-text-removed:${b.bulletId}:${m}`)
+          flag(b.bulletId, 'declared_metric_not_in_text_removed',
+            `Declared suggested metric "${m}" is not in the shipped bullet text; the declaration was removed so declared count matches shipped text and prep does not defend a phantom number. Admin: if the size is real, weave it into the bullet properly and re-declare.`)
+          continue
+        }
+        kept.push(m)
+        seenClaims.push({ metric: m, bulletId: b.bulletId || null })
+      }
+      b.addedMetrics = kept
+      if (text && text !== s68(b.rewritten)) {
+        b.rewritten = text
+        if (typeof b.rewrittenText === 'string') b.rewrittenText = text
+        if (typeof b.text === 'string'
+          && s68(b.text) !== s68(b.original)) b.text = text
+      }
+      delete b._reconcileText
+    } catch (err) {
+      for (const k of Object.keys(b)) if (!(k in snapshot)) delete b[k]
+      Object.assign(b, snapshot)
+      flags.length = flagsBefore
+      actions.length = actionsBefore
+      const safeId = typeof b.bulletId === 'string' ? b.bulletId : null
+      actions.push(`metric-reconcile-guard-degraded:${safeId}`)
+      flag(safeId, 'metric_reconcile_guard_degraded',
+        `Shipped-metric reconciliation failed on this bullet (${err?.message || err}); writer bullet kept as-is — admin, check its declared metrics/baseline by hand before sending.`)
+      console.error('[reconcileShippedMetrics] guard degraded for bullet',
+        b.bulletId || null, err?.message || err)
+    }
+  }
+
+  // 5) Deterministic baseline for remaining vague original percents
+  // (cap + math gate inside; unsafe/cap flag explicit, never silent).
+  let out = list
+  try {
+    const withBaselines = applyDeterministicBaselines(list, { cap })
+    out = withBaselines.bullets
+    for (const ins of withBaselines.inserted)
+      actions.push(`baseline-inserted:${ins.bulletId}:${ins.clause}`)
+    // Verify14: apply-lane strip actions (normally already stripped
+    // in step 1a above) still reach the metricReconcile log.
+    for (const a of withBaselines.actions || []) actions.push(a)
+    for (const f of withBaselines.flags) flags.push(f)
+  } catch (err) {
+    // Verify8 guard isolation: baseline lane failure keeps the
+    // reconciled writer bullets, flagged — never kills writer.
+    actions.push('baseline-guard-degraded:all')
+    flag(null, 'baseline_guard_degraded',
+      `Deterministic baseline lane failed (${err?.message || err}); shipped bullets kept without code-inserted baselines — admin, check vague percents by hand before sending.`)
+    console.error('[reconcileShippedMetrics] baseline guard degraded:',
+      err?.message || err)
+  }
+
+  // Status sync: baseline-only bullets are suggested_unverified too.
+  let declared = 0
+  let inText = 0
+  try {
+    for (const b of out) {
+      if (!b || typeof b !== 'object' || Array.isArray(b)) continue
+      const metrics = Array.isArray(b.addedMetrics) ? b.addedMetrics : []
+      const text = s68(b.rewritten || b.rewrittenText || b.text)
+      declared += metrics.length
+      inText += metrics.filter((m) => metricPresentLocal(m, text)).length
+      if (metrics.length > 0 || s68(b.suggestedBaseline).trim()) {
+        b.metricStatus = 'suggested_unverified'
+        b.needsMetricConfirmation = true
+        b.needsConfirmation = true
+      } else if (b.metricStatus === 'suggested_unverified') {
+        b.metricStatus = 'none'
+        b.needsMetricConfirmation = false
+        if (!b.isNewAdded) b.needsConfirmation = false
+        b.metricNote = null
+      }
+    }
+  } catch (err) {
+    actions.push('metric-reconcile-guard-degraded:status-sync')
+    flag(null, 'metric_reconcile_guard_degraded',
+      `Metric status sync failed (${err?.message || err}); shipped bullets kept — admin, check declared metrics by hand before sending.`)
+    console.error('[reconcileShippedMetrics] status sync degraded:',
+      err?.message || err)
+  }
+  return { bullets: out, flags, actions, declared, inText }
+}
+
+// Verify8: top-level guard isolation — a failure outside the
+// per-bullet wraps returns writer bullets untouched + admin flag,
+// never throws into the writer path.
+export function reconcileShippedMetrics(bullets = [], opts = {}) {
+  try {
+    return reconcileShippedMetricsInner(bullets, opts)
+  } catch (err) {
+    console.error('[reconcileShippedMetrics] guard degraded:',
+      err?.message || err)
+    const list = Array.isArray(bullets) ? bullets : []
+    let declared = 0
+    for (const b of list) {
+      try {
+        declared += Array.isArray(b?.addedMetrics) ? b.addedMetrics.length : 0
+      } catch { /* throwing getter: count unknown, flag covers it */ }
+    }
+    return { bullets: list, declared, inText: 0,
+      actions: ['metric-reconcile-guard-degraded:all'],
+      flags: [{ bulletId: null, kind: 'metric_reconcile_degraded',
+        action: `Shipped-metric reconciliation failed (${err?.message || err}); writer bullets kept as-is — admin, check declared metrics/baselines by hand before sending.` }] }
+  }
 }

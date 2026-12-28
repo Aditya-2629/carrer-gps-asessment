@@ -12,12 +12,7 @@
 import { ProviderError, PROVIDER_ERROR_CODES } from './providerErrors.js'
 
 // Canonical verified allowlist defaults — flash models verified across production keys
-const DEFAULT_ALLOWLIST = [
-  'gemini-3.5-flash-lite',
-  'gemini-3.8-flash',
-  'gemini-3.1-pro',
-  'gemini-3.1-pro-preview',
-]
+const DEFAULT_ALLOWLIST = [] // Gemini lane blocked (28 Dec 2026)
 
 // Track models that have returned HTTP 404 / unsupported to permanently skip further attempts
 const permanentModelFailureSet = new Set()
@@ -30,14 +25,8 @@ const DEFAULT_CACHE_TTL_MS = 60 * 60 * 1000 // 1 hour
  * Returns the configured allowlist of verified Gemini models.
  */
 export function getVerifiedGeminiAllowlist() {
-  const envAllowlist = process.env.GEMINI_VERIFIED_MODELS
-  if (envAllowlist && envAllowlist.trim()) {
-    return envAllowlist
-      .split(',')
-      .map((m) => m.trim())
-      .filter((m) => Boolean(m) && !permanentModelFailureSet.has(m))
-  }
-  return DEFAULT_ALLOWLIST.filter((m) => !permanentModelFailureSet.has(m))
+  // Env GEMINI_VERIFIED_MODELS se bhi Gemini wapas nahi aayega.
+  return []
 }
 
 /**
@@ -89,6 +78,8 @@ export async function discoverVerifiedGeminiModels(
     timeoutMs = 6000,
   } = {}
 ) {
+  console.warn('[ADMIN_FLAG] gemini_lane_blocked context=gemini_model_discovery model=gemini action=blocked_not_executed')
+  return []
   const allowlist = getVerifiedGeminiAllowlist()
   if (!apiKey) return allowlist
 

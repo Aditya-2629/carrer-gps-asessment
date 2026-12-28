@@ -826,7 +826,7 @@ export const INTERN_OR_ENTRY_LEVEL_SKILLS = new Set([
 ])
 
 /**
- * Scalable micro-batch analysis of JDs using Gemini Flash with deterministic math aggregation.
+ * Scalable micro-batch JD analysis: free chain primary, paid GPT-OSS fallback only (Gemini blocked 28 Dec 2026; function name legacy hai).
  * Chunks JDs into small groups of 5 JDs to prevent token truncation, timeouts, and hallucinated frequencies.
  */
 export async function analyzeJdBatchWithGemini(role = 'Professional', jds = [], options = {}) {
@@ -850,9 +850,14 @@ export async function analyzeJdBatchWithGemini(role = 'Professional', jds = [], 
   // only when all free-chain models fail, visible/logged.
   // Never paid primary, whether the caller sends the old preferFreeModels or not.
   const { JD_PIPELINE_CONFIG, assertFreeModel, withPurityWeights } = await import('../../../jobs/marketJd/jdBucketPipeline.js')
-  const paidFallbackModel = options?.paidFallbackModel
+  const requestedPaidModel = options?.paidFallbackModel
     || (options?.model && !String(options.model).endsWith(':free') ? options.model : null)
     || JD_PIPELINE_CONFIG.paidFallbackModel
+  // Paid fallback sirf GPT-OSS: caller/env Gemini de to block + flag.
+  if (requestedPaidModel && requestedPaidModel !== 'openai/gpt-oss-120b') {
+    console.warn(`[ADMIN_FLAG] gemini_lane_blocked context=jd_paid_fallback model=${requestedPaidModel} action=replaced_with_gpt_oss`)
+  }
+  const paidFallbackModel = 'openai/gpt-oss-120b'
   // Free-only rule (Point 9, 27 Dec 2026 IST): paid fallback default
   // OFF. Only when explicit allowPaidFallback===true AND config/env opt-in
   // both hold will a paid model come into the cascade. paidFallbackOnly also
@@ -961,7 +966,7 @@ ${formattedJobs}`
         for (let attempt = 0; attempt < (isFreeModel ? 2 : 1) && !succeededModel; attempt++) {
         try {
           const response = await aiGateway.execute({
-            provider: 'gemini',
+            provider: 'openrouter',
             preferredProvider: 'openrouter',
             model: candidateModel,
             systemPrompt: 'You are an expert talent taxonomy engine. Extract skills, responsibilities, and seniority signals strictly adhering to the JSON schema. No fluff, no markdown fences.',
@@ -1197,7 +1202,7 @@ ${formattedJobs}`
     sampleSize: totalJds,
     totalAnalyzed: totalJds,
     analyzedAt: new Date().toISOString(),
-    method: 'scalable_micro_batch_gemini',
+    method: 'scalable_micro_batch_free_gptoss',
     grounding: {
       droppedCount: analyzedJobs.reduce((n, j) => n + (j.groundingDropped?.length || 0), 0),
       droppedSkills: [...new Set(analyzedJobs.flatMap((j) => j.groundingDropped || []))].slice(0, 30),

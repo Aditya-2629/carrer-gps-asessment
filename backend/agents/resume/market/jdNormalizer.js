@@ -141,8 +141,8 @@ export function extractSkillsFromJd(cleanText = '') {
 
   // 1. Check common base dictionary
   for (const skill of COMMON_MARKET_SKILLS) {
-    // Word boundary check
-    const regex = new RegExp(`\\b${skill.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')
+    // Lookarounds, not \b: dictionary itself holds c++/c#/.net, which \b misses.
+    const regex = new RegExp(`(?<![A-Za-z0-9+#_])${skill.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9+#_])`, 'i')
     if (regex.test(lower)) {
       // Capitalize canonically
       const canon = CANONICAL_SKILL_CASING[skill.toLowerCase()] || skill

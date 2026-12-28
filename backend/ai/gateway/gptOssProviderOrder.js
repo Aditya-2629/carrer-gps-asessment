@@ -22,7 +22,9 @@
  * order se bahar. Sirf do bf16 providers hain poori list mein: Crusoe aur
  * DeepInfra - isiliye wohi pehle do hain.
  *
- * Env override: GPT_OSS_PROVIDER_ORDER="crusoe/bf16,deepinfra/bf16,..."
+ * Order (28 Dec 2026): Crusoe -> Vertex -> Prime Intellect, Baseten last.
+ * DeepInfra order mein nahi (slow); allow_fallbacks se last-resort bacha hai.
+ * Env override: GPT_OSS_PROVIDER_ORDER="crusoe/bf16,google-vertex,..."
  * Kill switch:  GPT_OSS_PROVIDER_ORDER_ENABLED=false (round-robin wapas)
  */
 
@@ -30,7 +32,6 @@ export const GPT_OSS_MODEL = 'openai/gpt-oss-120b'
 
 export const DEFAULT_GPT_OSS_PROVIDER_ORDER = [
   'crusoe/bf16',
-  'deepinfra/bf16',
   'google-vertex',
   'primeintellect',
   'baseten',
@@ -45,7 +46,7 @@ function resolveOrder() {
 
 /**
  * Returns the OpenRouter `provider` routing object for a model, or null when
- * routing must stay untouched: free models (JD lanes), Gemini fallback, Jev,
+ * routing must stay untouched: free models (JD lanes), Jev,
  * ya kill switch off. Sirf paid GPT-OSS 120B par order lagta hai.
  */
 export function providerRoutingForModel(model) {

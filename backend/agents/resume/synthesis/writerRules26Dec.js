@@ -7,6 +7,7 @@ import { repairHeadlineText } from '../../../utils/candidateText.js'
 import { parseDateRange } from '../validation/checklistAudit.js'
 import { PRECISION } from '../../../ai/promptPrecision.js'
 import { checkSummaryVoiceOutput } from './summaryVoice27Dec.js'
+import { hasMetricNumber } from '../bulletEngine/metricNumber.js'
 
 export const WRITER_RULES_26DEC = `
 12. 26 Dec checklist rules (gate-enforced on the final exported PDF; a code FAIL blocks delivery and your output is sent back with the fail reasons):
@@ -171,7 +172,7 @@ export const CLAUDE_RULES_26DEC = `
 15. Claude rules (26 Dec night; less machine feel, USP complete):
 - Skills wall presentation: 4-5 categories, every category in ONE line, bullet-proven skills first, wall-only later. Exact duplicate only once. A top-10 JD skill the candidate has should also appear in some bullet (a bullet with proof, not invented). Never reduce skills from the wall just for size — in a tool-heavy role (DevOps/data) 25-30 genuine skills are fine; do not cut. Do NOT break a category into 7-7 continuation lines — in the 26 Dec r5-vs-r6 same-judge blind test the wall split took machine feel +7 points and r5 won 75% forced-choice; the split has been taken back.
 - Metric density: numbered bullets max 50% of the total, more in the latest role, less in older roles. No more than 2 metric bullets in a row — keep a no-number scope/story bullet in between. Never remove actual (source) numbers to look human; the density cap is only on adding suggested numbers. In sales/performance-marketing roles 60-70% density is normal; the cap there is 70%.
-- Summary voice is DYNAMIC (Aditya 27 Dec 2026): the brief.summaryVoice decision comes from code measurement — if "I" in the original is natural + the content is specific, keep first-person and only weave in JD words; if "I" is there but the content is empty, change to no-I and make it specific; if there is no "I" at all, keep no-I, never force "I". Length 40-60 words. The exact SUMMARY VOICE DECISION instruction below is final; do not decide the voice from seniority/role-type.
+- Summary voice is DYNAMIC (Aditya 27 Dec 2026): the brief.summaryVoice decision comes from code measurement — if "I" in the original is natural + the content is specific, keep first-person and only weave in JD words; if "I" is there but the content is empty, change to no-I and make it specific; if there is no "I" at all, keep no-I, never force "I". Length 40-75 words (aim 55-65; room is for top facts, never padding). The exact SUMMARY VOICE DECISION instruction below is final; do not decide the voice from seniority/role-type.
 - First-person VARIANT option (27 Dec unseen test): a writer-made first-person variant is allowed only on a strong+specific summary (specificity 50%+, strength 55%+, empty max one phrase) when the brief has variant mode — "I" exactly 1-3 times, the candidate's actual numbers/words kept. Never a variant on a weak/empty/no-summary case; no-I only. The default decision does not change because of the variant.
 - Section order variant (27 Dec): the default is proof-first (summary, experience, projects, skills, education, certifications) only; competencies-first (skills/Core Competencies right after the summary) is only on the brief.sectionOrder flag for judge A/B. In both, the wall is complete, no section missing; content will not change, only hierarchy.
 - Bullet order: JD-relevant and strongest bullets on top ONLY when the candidate's story flow does not break; do not do the same uniform reorder in every role (uniform rhythm is a machine tell, r6 test). Shrink a weak bullet (no result/scope) or cut its filler tail — pointer retention kept above 85%, original detail not missing. Current role bullets in present tense; passive fragment openers ("Manual reporting replaced with...", "Trends compared to...") banned — start with the exact verb (Replaces/Compares), dictionary-first repair.
@@ -207,7 +208,7 @@ export function checkMetricDensity(roles = [], opts = {}) {
   // Round51: null role/bullet crash, roles string crash, role array
   // par sales cap 70 fake — density gate asal shape par hi.
   const capPct = SALES_ROLE.test(str51(plain51(opts)?.role)) ? 70 : 50
-  const hasNum = (t) => /\d/.test(str51(t).replace(/\b(?:19|20)\d{2}\b/g, ''))
+  const hasNum = (t) => hasMetricNumber(str51(t)) // verify11 one predicate
   let tot = 0, num = 0, maxConsec = 0
   const perRole = (Array.isArray(roles) ? roles : []).map((raw, i) => {
     const r = plain51(raw) || {}
@@ -224,7 +225,7 @@ export function checkMetricDensity(roles = [], opts = {}) {
     note: 'cap only on suggested numbers; never remove source numbers' }
 }
 
-// Summary check: 40-60 words. If there is a decision (brief.summaryVoice), the gate
+// Summary check: 40-75 words (cap reworked 28 Dec verify5). If there is a decision (brief.summaryVoice), the gate
 // will match it (27 Dec dynamic); if there is no decision, the old default
 // without "I" (startup/design/content variant) is kept.
 export function checkSummaryStyle(summary = '', opts = {}) {
@@ -244,8 +245,8 @@ export function checkSummaryStyle(summary = '', opts = {}) {
       ok: gate.ok }
   }
   const firstPersonAllowed = FIRST_PERSON_OK.test(role)
-  return { words, wordsOk: words >= 40 && words <= 60, firstPerson, firstPersonAllowed,
-    ok: words >= 40 && words <= 60 && (!firstPerson || firstPersonAllowed) }
+  return { words, wordsOk: words >= 40 && words <= 75, firstPerson, firstPersonAllowed,
+    ok: words >= 40 && words <= 75 && (!firstPerson || firstPersonAllowed) }
 }
 
 // Bullet order: JD-relevant + numbered strong bullets on top; weak below

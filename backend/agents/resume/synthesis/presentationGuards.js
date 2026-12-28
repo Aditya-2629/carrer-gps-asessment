@@ -401,7 +401,12 @@ export function repairSummarySpecificity({
   return { summary: out, changed: out !== input, issues, rebuilt: true, strengthRepair: null }
 }
 
-const DUMP_CATEGORY_RE = /^(?:additional|other|miscellaneous|misc|general|uncategorized|uncategorised)(?:\s+skills?)?$|^skills?$/i
+// Must cover every label measureSkillsWall (skillsWallCritic27Dec)
+// flags as a dump category, or the surviving label merges into the
+// critic issues and creates a paid fix round for a rename code can
+// do free (28 Dec: bare "Tools" did exactly that on a critic pass).
+// "Core Skills"/"Core Competencies" stay exempt, matching the measure.
+const DUMP_CATEGORY_RE = /^(?:additional|other|miscellaneous|misc|general|various|uncategorized|uncategorised)(?:\s+(?:skills?|competencies|tools?|technologies))?$|^(?:skills?|competencies|tools?|technologies)$|^core\s+(?:tools?|technologies)$/i
 const DOMAIN_CATEGORY_RE = /domain|healthcare|hr operations|finance|supply chain|crm|business analysis/i
 
 /**

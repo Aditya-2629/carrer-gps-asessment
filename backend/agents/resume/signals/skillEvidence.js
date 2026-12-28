@@ -136,7 +136,9 @@ export function extractListedSkills(canonicalResume) {
         let clean = sub.replace(/^[-*•▪]\s*/, '').trim()
         clean = clean.replace(/^[A-Za-z\s&/]+:\s*/, '').trim()
 
-        if (!clean || clean.length < 2 || clean.length > 50) continue
+        // Single-char C/R are real listed skills; the length<2 drop made
+        // them vanish before evidence matching ever saw them.
+        if (!clean || (clean.length < 2 && !/^[cCrR]$/.test(clean)) || clean.length > 50) continue
         // Avoid standalone category headers treated as skills
         if (/^(languages|frameworks|tools|databases|cloud|devops|backend|frontend|technologies|systems|other)$/i.test(clean)) {
           continue
@@ -289,11 +291,11 @@ export function isSkillMentionedInText(text, originalSkill, normalizedSkill) {
 
   // Build list of terms to search for
   const termsToTest = new Set()
-  termsToTest.add(originalSkill.toLowerCase().trim())
-  termsToTest.add(normalizedSkill.toLowerCase().trim())
+  if (typeof originalSkill === 'string') termsToTest.add(originalSkill.toLowerCase().trim())
+  if (typeof normalizedSkill === 'string') termsToTest.add(normalizedSkill.toLowerCase().trim())
 
   // Add alias terms if available
-  const aliasKey = normalizedSkill.toLowerCase().replace(/[.\s\-_/]+/g, '')
+  const aliasKey = (typeof normalizedSkill === 'string' ? normalizedSkill : '').toLowerCase().replace(/[.\s\-_/]+/g, '')
   if (SKILL_ALIASES[aliasKey]) {
     for (const alias of SKILL_ALIASES[aliasKey]) {
       termsToTest.add(alias.toLowerCase().trim())
@@ -301,7 +303,21 @@ export function isSkillMentionedInText(text, originalSkill, normalizedSkill) {
   }
 
   for (const term of termsToTest) {
-    if (!term || term.length < 2) continue
+    if (!term) continue
+
+    // Handle "C" or "R" language BEFORE the length<2 skip below, which
+    // used to make this branch unreachable and standalone C/R never
+    // evidenced. Uppercase only; lookarounds (not \b, which matches the
+    // C in "C++"/"C#") plus '-' behind (not "Objective-C") and '&'
+    // ahead (not "R&D") keep it a standalone language mention.
+    if (term === 'c' || term === 'r') {
+      if (new RegExp(`(?<![A-Za-z0-9+#_-])${term.toUpperCase()}(?![A-Za-z0-9+#_&])`).test(cleanText)) {
+        return true
+      }
+      continue
+    }
+
+    if (term.length < 2) continue
 
     // Handle "Go" specifically: avoid matching common English word "go" ("to go", "go-to", "ongoing")
     if (term === 'go') {
@@ -316,14 +332,6 @@ export function isSkillMentionedInText(text, originalSkill, normalizedSkill) {
       continue
     }
 
-    // Handle "C" or "R" language: only match in tech context or uppercase boundary
-    if (term === 'c' || term === 'r') {
-      if (new RegExp(`\\b${term.toUpperCase()}\\b`).test(cleanText)) {
-        return true
-      }
-      continue
-    }
-
     // Escape regex special chars in term
     const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -333,8 +341,10 @@ export function isSkillMentionedInText(text, originalSkill, normalizedSkill) {
       return true
     }
 
-    // Also check hyphen/slash joined tokens (e.g. "Python-based", "FastMCP/Docker")
-    const joinedRegex = new RegExp(`\\b${escaped}\\b`, 'i')
+    // Also check hyphen/slash joined tokens (e.g. "Python-based", "FastMCP/Docker").
+    // Lookarounds, not \b: term can start/end non-word (C++, .NET); +#_ stops
+    // 'Java' matching 'java_script' (underscore is a word char, kept in class).
+    const joinedRegex = new RegExp(`(?<![A-Za-z0-9+#_])${escaped}(?![A-Za-z0-9+#_])`, 'i')
     if (joinedRegex.test(cleanText)) {
       return true
     }

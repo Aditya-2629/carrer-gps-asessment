@@ -6,13 +6,14 @@
  * call, jd_weave_code_fallback disclosure). A flag that catches
  * everything triages nothing.
  *
- * Semantics now:
- * - priority 'urgent'  : ship-blocking — writer degraded, code-check
- *   errors, deterministic corruption/invention issues, bullet-engine
- *   guard errors, identity issues. Fix before anything is sent.
- * - priority 'review'  : admin eyes needed — critic issues unresolved
- *   (incl. echo rewrite), code/guard review issues, non-routine flags
- *   (skills guard rescued, model fallback, woven missing skill).
+ * Semantics now (repair-weightage, 28 Dec Lane C):
+ * - priority 'urgent'  : true safety remainder only — invented/false
+ *   claims, cross-candidate/identity/PII still in shipped text.
+ *   Resume/prep may hold; the candidate report still ships flagged.
+ * - priority 'review'  : admin eyes needed, NOTHING held — small
+ *   faults (tense/density/shape/echo/generic), writer degraded with
+ *   original-pointer fallback, critic unresolved, code/guard review
+ *   issues, non-routine flags. Report/resume/prep ship flagged.
  * - priority 'routine' : only normal USP verification (suggested
  *   metrics / code-fallback weave disclosure, prep doc carries
  *   basis/swap). Admin send checklist still applies after booking
@@ -22,6 +23,8 @@
  * - score = deterministic queue-sort weight (higher = look first).
  * Admin panel UI is LAST/untouched; this is backend semantics only.
  */
+
+import { faultClassKey, classifyShipGateReason } from './guardHardening.js'
 
 // Round62: ['5']/'xxxxx'/null Number()/.length se fake urgent/review + crash
 const n62=(v)=>typeof v==='number'&&Number.isFinite(v)?v:(typeof v==='string'&&/^\d+(?:\.\d+)?$/.test(v.trim())?Number(v.trim()):0)
@@ -67,11 +70,43 @@ export function computeAdminTriage({
   const detReview = list62(deterministicIssues)
     .filter((i) => REVIEW_DETERMINISTIC_TYPES.has(i?.type))
 
-  add('writer_degraded', degraded===true ? 1 : 0, 'urgent', 100)
-  add('code_check_errors', list62(codeErrors).length, 'urgent', 40)
-  add('deterministic_corruption', detUrgent.length, 'urgent', 40)
-  add('bullet_engine_guard_errors', list62(guardErrors).length, 'urgent', 40)
-  add('identity_issues', list62(identityIssues).length, 'urgent', 30)
+  // Same fault, three lane names (verify7: metric_unflagged +
+  // invented_number + invented_metric on one bullet scored 40x3).
+  // Count each bullet+fault-class once across the urgent lanes, in
+  // code -> deterministic -> bullet-engine order; priority unchanged.
+  const seenFaults = new Set()
+  // Safety vs small split per lane (same dedupe order as before):
+  // only a safety/unclassified remainder is urgent + resume-held;
+  // a small remainder is review + ships flagged. Writer degraded
+  // ships on the original-pointer fallback, so it is review.
+  const splitSafety = (issues) => {
+    const uniq = list62(issues).filter((i) => {
+      const key = faultClassKey(i)
+      if (!key) return true
+      if (seenFaults.has(key)) return false
+      seenFaults.add(key)
+      return true
+    })
+    const safety = uniq.filter((i) =>
+      classifyShipGateReason(i?.type || i?.kind) !== 'small').length
+    return { safety, small: uniq.length - safety }
+  }
+  const codeSplit = splitSafety(codeErrors)
+  const detSplit = splitSafety(detUrgent)
+  const guardSplit = splitSafety(guardErrors)
+  const identityList = list62(identityIssues)
+  const identitySafety = identityList.filter((i) => i?.resolved !== true
+    && classifyShipGateReason(i?.type || i?.kind) !== 'small').length
+  add('safety_code_check_errors', codeSplit.safety, 'urgent', 40)
+  add('safety_deterministic_corruption', detSplit.safety, 'urgent', 40)
+  add('safety_bullet_engine_guard_errors', guardSplit.safety, 'urgent', 40)
+  add('safety_identity_issues', identitySafety, 'urgent', 30)
+  add('writer_degraded', degraded===true ? 1 : 0, 'review', 25)
+  add('small_code_check_errors', codeSplit.small, 'review', 12)
+  add('small_deterministic_errors', detSplit.small, 'review', 12)
+  add('small_bullet_engine_guard_errors', guardSplit.small, 'review', 12)
+  add('identity_issues_resolved_or_small',
+    identityList.length - identitySafety, 'review', 8)
   add('critic_degraded', criticDegraded===true ? 1 : 0, 'review', 25)
   add('critic_unresolved', criticUnresolved===true ? 1 : 0, 'review', 20)
   add('deterministic_quality', detReview.length, 'review', 10)
@@ -97,6 +132,14 @@ export function computeAdminTriage({
     nonRoutineFlagCount: nonRoutineFlags.length,
     needsAdminReview: priority !== 'routine',
     adminSendChecklistRequired: flags.length > 0,
+    // Disposition mirror: report never held; resume/prep held only
+    // on a safety remainder. needsAdminReview alone holds nothing.
+    reportShips: true,
+    resumeHeld: priority === 'urgent',
+    prepHeld: priority === 'urgent',
+    safetyFaultCount: codeSplit.safety + detSplit.safety
+      + guardSplit.safety + identitySafety,
+    smallFaultCount: codeSplit.small + detSplit.small + guardSplit.small,
     criticStatus,
   }
 }

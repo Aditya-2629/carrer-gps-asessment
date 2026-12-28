@@ -595,7 +595,19 @@ export function detectControlledSpecialization({
     return { slug: inferredSlug, source: 'llm_inferred_grounded', evidenceHits: evidence.length }
   }
 
-  const titleText = `${s69(targetRole)} ${titles}`.toLowerCase()
+  // 28 Dec fix 3: the explicit target title is checked FIRST and alone.
+  // Before this, target+experience titles were pooled and candidate order
+  // decided, so a past "Backend" job title could beat an explicit
+  // "Senior Full Stack" target. Experience titles are only the tiebreak
+  // when the target title names no specialization.
+  const targetTitleText = s69(targetRole).toLowerCase()
+  for (const c of candidates) {
+    const aliases = SPEC_TITLE_ALIASES[c.slug] || [c.slug.replace(/-/g, ' ')]
+    if (aliases.some((a) => hasWordToken(targetTitleText, a))) {
+      return { slug: c.slug, source: 'target_title_evidence', evidenceHits: 1 }
+    }
+  }
+  const titleText = titles.toLowerCase()
   for (const c of candidates) {
     const aliases = SPEC_TITLE_ALIASES[c.slug] || [c.slug.replace(/-/g, ' ')]
     if (aliases.some((a) => hasWordToken(titleText, a))) {
@@ -737,10 +749,18 @@ export function resolveMarketBucket({
   const domainSlug = detectCandidateDomainSlug(canonicalResume, primaryRoleSource, resumeText)
 
   // Specialization in the bucket key (27 Dec 2026 IST) — controlled list,
-  // null without proof. There is one middle segment: if there is a domain, the domain
-  // wins (healthcare/fintech buckets already exist), otherwise the
-  // specialization. The special backend key is backend-engineer::band
-  // (the bucket already has that name), and full-stack's is
+  // null without proof. There is one middle segment. Priority (28 Dec
+  // fix 3, Alekya): an EXPLICIT specialization in the target role itself
+  // ("Senior Full Stack Software Developer") or given by the user wins
+  // over the employer domain (her Abbott healthcare history pulled the
+  // bucket to software-engineer::healthcare and missing skills came out
+  // wrong-bucket flavoured); the domain is only the secondary/tiebreak
+  // fallback then. When the target role is generic/absent (no
+  // specialization named in it, e.g. plain "Data Analyst"), the domain
+  // bucket stays primary as before (data-analyst::healthcare must not
+  // regress) and an inferred/keyword specialization is the fallback.
+  // The special backend key is backend-engineer::band (the bucket already
+  // has that name), and full-stack's is
   // software-engineer::full-stack::band. The fallback is always the base bucket.
   const spec = detectControlledSpecialization({
     roleKey: roleSlug,
@@ -757,8 +777,25 @@ export function resolveMarketBucket({
       ? `backend-engineer::${experienceBucket}`
       : `${roleSlug}::${specializationSlug}::${experienceBucket}`
   const domainBucketKey = domainSlug !== 'general' ? `${roleSlug}::${domainSlug}::${experienceBucket}` : null
-  const bucketKey = domainBucketKey || specBucketKey || baseBucketKey
-  const fallbackBucketKeys = [...new Set([baseBucketKey, specBucketKey, domainBucketKey].filter((k) => k && k !== bucketKey))]
+  const explicitTargetSpec = Boolean(specBucketKey) &&
+    (spec?.source === 'target_title_evidence' || spec?.source === 'user_input')
+  const bucketKey = explicitTargetSpec
+    ? specBucketKey
+    : (domainBucketKey || specBucketKey || baseBucketKey)
+  const bucketPriority = explicitTargetSpec && domainBucketKey
+    ? 'explicit_target_specialization_over_domain'
+    : explicitTargetSpec ? 'explicit_target_specialization'
+    : domainBucketKey && specBucketKey ? 'domain_over_inferred_specialization'
+    : domainBucketKey ? 'domain'
+    : specBucketKey ? 'specialization' : 'base'
+  // Secondary first, base last: domain is the tiebreak behind an explicit
+  // target specialization; an inferred specialization is the tiebreak
+  // behind a domain bucket.
+  const fallbackBucketKeys = [...new Set(
+    (explicitTargetSpec
+      ? [domainBucketKey, baseBucketKey]
+      : [specBucketKey, domainBucketKey, baseBucketKey]
+    ).filter((k) => k && k !== bucketKey))]
 
   // Without proof, specialization is null — do not send it as 'general'.
   // The domain label is separate; it is not called a specialization when spec is null
@@ -773,7 +810,7 @@ export function resolveMarketBucket({
     specializationSource = 'resume_signals'
   }
 
-  console.log(`[YOE_BUCKET] Resolved "${bucketKey}" (domain=${domainSlug}, spec=${specializationSlug || 'null'}, years=${resolvedYears} source=${yearsSource}${yearsIsEstimate ? ' ESTIMATE' : ''}, userAnswerYoe="${rawUserAnswer}").`)
+  console.log(`[YOE_BUCKET] Resolved "${bucketKey}" (domain=${domainSlug}, spec=${specializationSlug || 'null'}, priority=${bucketPriority}, years=${resolvedYears} source=${yearsSource}${yearsIsEstimate ? ' ESTIMATE' : ''}, userAnswerYoe="${rawUserAnswer}").`)
 
   let confidence = roleMeta.confidence
   if (resolvedYears != null && jdReq.minYears != null) {
@@ -787,6 +824,9 @@ export function resolveMarketBucket({
     baseBucketKey,
     fallbackBucketKey: baseBucketKey,
     fallbackBucketKeys,
+    bucketPriority,
+    domainBucketKey,
+    specializationBucketKey: specBucketKey,
     domainSlug,
     specializationSlug,
     roleKey: roleSlug,

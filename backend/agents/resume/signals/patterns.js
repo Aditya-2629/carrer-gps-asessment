@@ -7,6 +7,22 @@
 // Round69: array/object String() coercion se asal fake/crash nahi
 const s69=(v)=>typeof v==='string'?v:(typeof v==='number'&&Number.isFinite(v)?String(v):'')
 
+// Version/year numbers are not quantified impact (Lane B, 28 Dec):
+// the standalone \d{2,} quantifier below counted "Angular 10/12" as
+// a metric. Mirror of metricDensity.stripNonMetricNumbers (importing
+// it here would cycle); keep the two in sync. Strip before matching.
+export function stripVersionNumbersForQuantifier(s) {
+  return s69(s)
+    .replace(/\b(?:exp|proj|edu|cert)_\d+_b\d+\b/gi, ' ')
+    .replace(/\b(?:bootstrap|angular(?:js)?|react(?:\s*native)?|vue(?:\.?js)?|node(?:\.?js)?|java(?:script)?|typescript|python|spring(?:\s*boot)?|html|css|oauth|wcag|webpack|jest|kubernetes|docker|postgresql|postgres|mysql|mongodb|redis|kafka|elasticsearch|next(?:\.?js)?|express|django|flask|laravel|rails|php|\.?net|go|rust|swift|kotlin|android|ios|sql\s*server|section|iso|soc|pci(?:\s*dss)?|edi|icd|cpt|hcpcs|hl7|fhir|hipaa)\s*(?:\.js)?\s*-?\s*v?\s*\(?\s*\d+(?:\.\d+)*(?:\.x)?(?:\s*\/\s*\d+(?:\.\d+)*(?:\.x)?)*\s*\)?/gi, ' ')
+    .replace(/\b(?![pP]9[59]\b)[A-Za-z]{1,4}\d+(?:\.\d+)?(?:\.js)?\b/g, ' ')
+    .replace(/\bv\d+(?:\.\d+)*\b/gi, ' ')
+    .replace(/\b\d+(?:\.\d+)?\.x\b/gi, ' ')
+    .replace(/\b24\s*\/\s*7\b/g, ' ')
+    .replace(/\b(?:19|20)\d{2}\b/g, ' ')
+    .replace(/\b\d+(?:\.\d+)?\+?\s*(?:years?|yrs?|months?)\b/gi, ' ')
+}
+
 // ── Quantifier Patterns ────────────────────────────────────────────────────────
 // Matches %, multipliers, currencies, time metrics, counts with units, and scale descriptors
 export const QUANTIFIER_PATTERNS = [
@@ -15,7 +31,7 @@ export const QUANTIFIER_PATTERNS = [
   // Multipliers (e.g., "3x", "10X", "3.5x")
   /\b\d+(?:\.\d+)?[xX]\b/g,
   // Currency values (e.g., "$100k", "$50", "$", ₹, INR, €, £)
-  /(?:(?:[\$€£₹]|(?:Rs\.?|INR|CAD|AUD)\s*)\s*[\d,]+(?:\.\d+)?\s*(?:k|m|b|million|billion|lakhs?|crores?|cr|l)?\b|\b[\d,]+(?:\.\d+)?\s*(?:lakhs?|crores?)\s*(?:INR|Rs\.?)?\b)/gi,
+  /(?:(?:[\$€£₹]|\b(?:Rs\.?|INR|CAD|AUD)\s*)\s*\d[\d,]*(?:\.\d+)?\s*(?:k|m|b|million|billion|lakhs?|crores?|cr|l)?\b|\b[\d,]+(?:\.\d+)?\s*(?:lakhs?|crores?)\s*(?:INR|Rs\.?)?\b)/gi,
   // Time savings, durations & turnarounds (e.g., "40+ manual hours", "8 hours to 4 hours", "90 minutes", "6+ hours", "ms", "seconds")
   /\b\d+(?:\.\d+)?\+?\s*(?:(?:manual|working|analytical|engineering|operational|labor)\s+)?(?:hours?|hrs?|minutes?|mins?|seconds?|sec|ms|milliseconds?|days?|weeks?|months?)\b/gi,
   /\b(?:from\s+)?\d+\s*(?:hours?|hrs?|days?|weeks?|mins?|minutes?|seconds?|ms)?\s*(?:to|–|-|down to)\s*(?:under\s+)?\d+\s*(?:hours?|hrs?|days?|weeks?|mins?|minutes?|seconds?|ms)\b/gi,
