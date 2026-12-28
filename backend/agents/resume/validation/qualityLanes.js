@@ -1417,16 +1417,26 @@ export async function runQualityLanes(resume, {
       keywords } })
   stages.afterGateLoop = loop.gate
   let current = loop.resume
-  // Summary AFTER gate loop (break-test 26 Dec): summary-first let a
-  // reverted invented-event metric (65% recall) re-enter via the
-  // summary lead. The final bullets are the source of the summary.
-  const summaryLane = await runSummaryBestOf2(current, { llmGenerate, domainLabel })
-  const reader = await runReaderCritic(current,
-    { llmGenerate, summaryVersions: summaryLane.versions })
-  const pick = pickSummary(current, summaryLane.versions,
-    reader.ok ? reader.summaryPick : null,
-    { domainLabel, originalSummary: declaredSummary })
-  current = { ...current, summary: pick.summary }
+  // Sprint 1 (Decision #1): gate summary best-of-2 + reader critic so they
+  // run ONLY when a real critic/gate fault exists (clean resume = 0 extra calls).
+  const preYears = Number.isFinite(claimableYears)
+    ? claimableYears
+    : computeDomainYears(current.roles || [], []).claimableDomainYears
+  const preSummaryScore = scoreSummaryVersion(current.summary, current,
+    { claimableYears: preYears, voice: current.summaryVoice || null })
+  const needsSummaryAndReaderLanes = !stages.afterGateLoop.pass || !preSummaryScore.valid
+  let summaryLane = { versions: [], estCostPaise: 0, criticFix: null, skipped: true }
+  let reader = { ok: false, skipped: true, estCostPaise: 0, flag: 'none', summaryPick: null, weakBullets: [] }
+  let pick = { chosen: 'existing-clean', summary: current.summary, reason: 'clean-after-gate-loop-0-extra-calls' }
+  if (needsSummaryAndReaderLanes) {
+    summaryLane = await runSummaryBestOf2(current, { llmGenerate, domainLabel })
+    reader = await runReaderCritic(current,
+      { llmGenerate, summaryVersions: summaryLane.versions })
+    pick = pickSummary(current, summaryLane.versions,
+      reader.ok ? reader.summaryPick : null,
+      { domainLabel, originalSummary: declaredSummary })
+    current = { ...current, summary: pick.summary }
+  }
   // Apply reader exact small fixes, gate recheck; revert if it worsens.
   let readerFix = { applied: [], rejected: [], reverted: false }
   if (reader.ok && reader.weakBullets?.length) {

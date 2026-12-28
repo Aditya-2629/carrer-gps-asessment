@@ -216,9 +216,10 @@ export const verifyOtp = async (req, res) => {
     // if settings fail, fail-closed (assume teaser ON).
     const settings = await getGlobalSettings().catch(() => null)
     const teaserModeEnabled = settings ? Boolean(settings.teaserModeEnabled) : true
+    const teaserVisiblePercent = Number(settings?.teaserVisiblePercent ?? 50)
     const reportUnlocked = Boolean(user.reportUnlocked)
     const safeReport = user.aiReport
-      ? await redactReportAsync(user.aiReport, { teaserModeEnabled, reportUnlocked })
+      ? await redactReportAsync(user.aiReport, { teaserModeEnabled, teaserVisiblePercent, reportUnlocked })
       : null
 
     return res.status(200).json({

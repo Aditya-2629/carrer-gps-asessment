@@ -63,10 +63,15 @@ export function stripMarkdownLeak(input) {
   unwrap(/\*\*([^*\n]+)\*\*/g)
   unwrap(/__([^_\n]+)__/g)
   unwrap(/~~([^~\n]+)~~/g)
-  // Single-asterisk italic: opening marker hugs a word or is the
-  // padded writer form "* Word*"; a digit on both sides is
-  // multiplication, never emphasis.
-  t = t.replace(/(?<![A-Za-z0-9*])\*\s*([A-Za-z][^*\n]*?)\s*\*(?![A-Za-z0-9*])/g,
+  // Single-asterisk italic: opening marker hugs a word/number/currency
+  // (catches live leaks like "*25 hours per month*" and "*40% relative*"
+  // as well as "* Power BI*"). Requires at least one letter inside and
+  // no adjacent word/digit/asterisk outside, so arithmetic ("5 * 3 = 15",
+  // "a*b") stays completely untouched.
+  t = t.replace(/(?<![A-Za-z0-9*])\*\s*([A-Za-z0-9$][^*\n]*?[A-Za-z][^*\n]*?)\s*\*(?![A-Za-z0-9*])/g,
+    (m, inner) => (hasWord(inner) ? inner.trim() : m))
+  // Single-asterisk emphasis wrapping a single token ("*SQL*", "*40%*")
+  t = t.replace(/(?<![A-Za-z0-9*])\*\s*([A-Za-z][A-Za-z0-9+#.%-]*|\d[\d,.]*%)\s*\*(?![A-Za-z0-9*])/g,
     (m, inner) => (hasWord(inner) ? inner.trim() : m))
   // Single-underscore italic only at word boundaries, so
   // snake_case identifiers (added_keywords) survive untouched.

@@ -24,6 +24,21 @@ import {
   DEFAULT_APIFY_JOB_ACTOR,
 } from '../../integrations/apify/apifyJdScraper.js'
 import { JD_PIPELINE_CONFIG } from './jdBucketPipeline.js'
+
+export const JD_TARGET_COUNT = 100
+
+/**
+ * Hard downgrade guard (Sprint 3): a healthy bucket already at >= minHealthyThreshold
+ * (or already at >= incoming) must NEVER be overwritten by a smaller partial/failed scrape.
+ */
+export function shouldRejectBucketDowngrade(existingCount, incomingCount, { minHealthyThreshold = 35 } = {}) {
+  const prev = Number(existingCount) || 0
+  const next = Number(incomingCount) || 0
+  if (prev >= minHealthyThreshold && next < prev) {
+    return { rejected: true, reason: `downgrade_blocked:${prev}_to_${next}` }
+  }
+  return { rejected: false, reason: null }
+}
 import { processAndSelectTopJds } from '../../agents/resume/market/jdNormalizer.js'
 import { buildMarketProfile } from '../../agents/resume/market/marketProfileBuilder.js'
 import { analyzeJdBatchWithGemini, analyzeAndAggregateJdCorpus, pruneJdText, deduplicateJds } from '../../agents/resume/market/llmJdSkillAnalyzer.js'
@@ -161,7 +176,26 @@ export async function executeBucketRefresh(bucketKey, options = {}) {
       generatedAt: new Date().toISOString(),
     }
 
-    // 4. Create new version document (staged)
+    // 4. Downgrade guard (Sprint 3): never overwrite a healthy/larger bucket with a smaller scrape
+    const downgradeCheck = shouldRejectBucketDowngrade(bucket.jobCount, rawCandidates.length)
+    if (downgradeCheck.rejected) {
+      console.warn(`[MarketJdJobs] DOWNGRADE REJECTED for "${bucketKey}": existing=${bucket.jobCount} JDs > incoming=${rawCandidates.length} JDs. Preserving existing active version.`)
+      bucket.status = bucket.activeVersion > 0 ? 'healthy' : 'failed'
+      bucket.refreshError = `Rejected downgrade from ${bucket.jobCount} to ${rawCandidates.length} JDs`
+      bucket.needsFullEnrichment = (bucket.jobCount || 0) < JD_TARGET_COUNT
+      await bucket.save()
+      return {
+        success: false,
+        rejectedDowngrade: true,
+        bucketKey,
+        version: bucket.activeVersion,
+        jobCount: bucket.jobCount,
+        incomingJobCount: rawCandidates.length,
+        error: downgradeCheck.reason,
+      }
+    }
+
+    // 4b. Create new version document (staged)
     await JobMarketVersion.create({
       bucketKey,
       version: nextVersion,
@@ -188,6 +222,7 @@ export async function executeBucketRefresh(bucketKey, options = {}) {
 
     bucket.activeVersion = nextVersion
     bucket.jobCount = rawCandidates.length
+    bucket.needsFullEnrichment = rawCandidates.length < JD_TARGET_COUNT
     bucket.status = 'healthy'
     bucket.lastSuccessfulRefreshAt = new Date()
     bucket.refreshError = null
@@ -589,6 +624,13 @@ export async function saveUpgradedMarketVersion(bucketKey, validJds, analysis, s
     generatedAt: new Date().toISOString(),
   }
 
+  // Hard downgrade guard (Sprint 3): never overwrite a healthy bucket with a smaller partial result
+  const downgradeCheck = shouldRejectBucketDowngrade(bucket.jobCount, dedupedJds.length)
+  if (downgradeCheck.rejected) {
+    console.warn(`[MarketJdJobs] DOWNGRADE REJECTED for "${sanitizedBucketKey}": existing=${bucket.jobCount} JDs > incoming=${dedupedJds.length} JDs. Preserving existing active version.`)
+    return bucket.activeVersion
+  }
+
   await JobMarketVersion.create({
     bucketKey: sanitizedBucketKey,
     version: nextVersion,
@@ -611,6 +653,7 @@ export async function saveUpgradedMarketVersion(bucketKey, validJds, analysis, s
 
   bucket.activeVersion = nextVersion
   bucket.jobCount = dedupedJds.length
+  bucket.needsFullEnrichment = dedupedJds.length < JD_TARGET_COUNT
   bucket.status = 'healthy'
   bucket.lastSuccessfulRefreshAt = new Date()
   bucket.refreshError = null
@@ -635,9 +678,14 @@ export async function saveUpgradedMarketVersion(bucketKey, validJds, analysis, s
  * Uses native Apify long-polling (.start() + .waitForFinish()) detached from HTTP request lifecycle.
  */
 export async function runDetachedBackgroundScrape(bucketKey) {
-  // DEPRECATED: never a second scrape (single-scrape architecture).
-  console.log(`[MarketJdJobs] runDetachedBackgroundScrape(${bucketKey}) skipped: the background will come from that same one 100-scrape.`)
-  return { success: false, reason: 'SINGLE_SCRAPE_ARCHITECTURE' }
+  const existingBucket = await JobMarketBucket.findOne({ bucketKey }).lean().catch(() => null)
+  const currentCount = Number(existingBucket?.jobCount) || 0
+  if (existingBucket && !existingBucket.needsFullEnrichment && currentCount >= JD_TARGET_COUNT) {
+    console.log(`[MarketJdJobs] runDetachedBackgroundScrape(${bucketKey}) skipped: already enriched (${currentCount} >= ${JD_TARGET_COUNT} JDs).`)
+    return { success: true, skipped: true, bucketKey, jobCount: currentCount }
+  }
+  console.log(`[MarketJdJobs] Running top-up enrichment for "${bucketKey}" (${currentCount} -> ${JD_TARGET_COUNT} JDs) via single canonical refresh path...`)
+  return await executeBucketRefresh(bucketKey, { source: 'top_up_enrichment', targetCount: JD_TARGET_COUNT })
   // eslint-disable-next-line no-unreachable
   console.log(`[MarketJdJobs] Starting detached background scrape for bucket: ${bucketKey}...`)
   const [roleKey, experienceBucket] = bucketKey.split('::')

@@ -933,7 +933,7 @@ function isCleanHelpingBullet(item) {
   return !hasRephrase && !hasIssues
 }
 
-function redactBulletList(list, redactedBulletIds) {
+function redactBulletList(list, redactedBulletIds, visibleRatio = 0.5) {
   if (!Array.isArray(list) || list.length === 0) return list
 
   const normalized = list.map((item) => {
@@ -949,9 +949,10 @@ function redactBulletList(list, redactedBulletIds) {
     if (!isCleanHelpingBullet(item)) hurtingIndices.push(idx)
   })
 
-  // Keep 100% of genuinely clean Helping bullets + first 40% (at least 1) of Hurting bullets
+  const clampedRatio = Math.min(0.95, Math.max(0.1, Number.isFinite(visibleRatio) ? visibleRatio : 0.5))
+  // Keep 100% of genuinely clean Helping bullets + visibleRatio% (at least 1) of Hurting bullets
   const visibleHurtingCount = hurtingIndices.length > 0
-    ? Math.max(1, Math.ceil(hurtingIndices.length * 0.4))
+    ? Math.max(1, Math.ceil(hurtingIndices.length * clampedRatio))
     : 0
   const visibleHurtingSet = new Set(hurtingIndices.slice(0, visibleHurtingCount))
 
@@ -4138,13 +4139,19 @@ const liProfileObject = (v) => {
   }
   return null
 }
+const liNormalizedSlug = (val) => {
+  const url = liIdentityUrl(val)
+  if (!url) return ''
+  const m = url.match(/linkedin\.com\/in\/([^/?#]+)/i)
+  return m ? decodeURIComponent(m[1]).trim().toLowerCase().replace(/\/+$/, '') : ''
+}
 // Teaser resume proof (28 Dec live fault, LinkedIn identity jaisa):
 // locked resume mein sirf scores bache the — original bullets,
 // current role, apni summary, diagnosis aur visible skill naam sab
 // lock, section khaali lagta tha, trust nahi banta tha. Snapshot
 // BEFORE redaction: candidate ki apni cheezein + diagnosis proof
 // restore hoga; rewrites / required-fix / tail skills locked rahenge.
-function snapshotTeaserResumeProof(report) {
+function snapshotTeaserResumeProof(report, visibleRatio = 0.5) {
   if (!report || typeof report !== 'object') return null
   const ra = liProfileObject(report.resume_agent) || liProfileObject(report.resumeAgent)
   if (!ra) return null
@@ -4206,7 +4213,8 @@ function snapshotTeaserResumeProof(report) {
       }
     }
     if (!names.length && typeof ka.matchPercent !== 'number') return null
-    const visibleCount = Math.floor(names.length / 2)
+    const clampedRatio = Math.min(0.95, Math.max(0.1, Number.isFinite(visibleRatio) ? visibleRatio : 0.5))
+    const visibleCount = Math.floor(names.length * clampedRatio)
     return {
       ...(typeof ka.matchPercent === 'number' && Number.isFinite(ka.matchPercent)
         ? { matchPercent: ka.matchPercent } : {}),
@@ -4287,23 +4295,32 @@ function snapshotTeaserLinkedinIdentity(report) {
   // scrape fail ho tab bhi url teaser mein rahega, warna FE
   // "Blank/Unlinked" bolta hai jabki URL diya gaya tha. Identity/
   // score sirf asal scraped+assessed case mein restore hoga.
-  const url = liIdentityUrl(
+  const submittedUrl = liIdentityUrl(answers.linkedin, answers.linkedinUrl, answers['linkedin-url'])
+  const profileUrl = liIdentityUrl(
     ...allSources.flatMap((s) => [s.url, s.linkedinUrl, s.profileUrl]),
-    agent?.url, answers.linkedin, answers.linkedinUrl, answers['linkedin-url'])
+    agent?.url)
+  const url = submittedUrl || profileUrl
   const answerKey = ['linkedin', 'linkedinUrl', 'linkedin-url']
     .find((k) => liIdentityUrl(answers[k])) || null
+  const expectedSlug = liNormalizedSlug(submittedUrl || agent?.url)
+  const profileSlug = liNormalizedSlug(profileUrl)
+  const slugMatches = Boolean(expectedSlug && profileSlug && expectedSlug === profileSlug)
   const assessed = !(agent && liIsInferred(agent)) && agent?.dataAvailable === true &&
     typeof agent?.score === 'number' && Number.isFinite(agent.score)
   const base = {
     identity: null,
     assessed,
-    score: assessed ? agent.score : undefined,
+    slugMatches,
+    expectedSlug,
+    profileSlug,
+    score: (assessed && slugMatches) ? agent.score : undefined,
     url,
     answerKey,
     hadCamelAgent: Boolean(liProfileObject(report.linkedinAgent)),
   }
-  // Resume-inferred profile ko "verified scraped" bolna jhooth hai.
-  if (agent && liIsInferred(agent)) return (url || answerKey) ? base : null
+  // Sprint 2 honesty rule: NEVER restore LinkedIn identity, dataAvailable,
+  // or score unless BOTH assessed === true AND normalized slug matches.
+  if (!assessed || !slugMatches) return (submittedUrl && answerKey) ? base : null
   const sources = allSources.filter((o) => !liIsInferred(o))
   // Na assessed, na koi scraped profile object = scrape ka saboot
   // nahi; honest could-not-access hi rahega (sirf url restore).
@@ -4377,18 +4394,15 @@ function snapshotTeaserLinkedinIdentity(report) {
 }
 function restoreTeaserLinkedinIdentity(scrubbed, snap) {
   if (!snap || !scrubbed || typeof scrubbed !== 'object') return
-  // FE snapshot profileData = linkedin_json || user_answers.linkedinData
-  // || linkedinAgent.scrapedProfile — teeno jagah wahi identity subset,
-  // taaki koi bhi path blank na bole. linkedin_json ka baaki scraped
-  // detail (about/experiences/skills) teaser mein nahi jayega.
-  // Identity null (scrape fail/inferred/placeholder) = linkedin_json
-  // haath nahi lagega; sirf submitted url + assessed score restore.
-  if (snap.identity) scrubbed.linkedin_json = { ...snap.identity }
+  // Sprint 2 honesty rule: refuse to restore ANY LinkedIn profile fields
+  // unless BOTH assessed === true AND normalized slug matches.
+  const canRestoreProfile = Boolean(snap.assessed && snap.slugMatches)
+  if (canRestoreProfile && snap.identity) scrubbed.linkedin_json = { ...snap.identity }
   for (const key of ['linkedin_agent', 'linkedinAgent']) {
     if (key === 'linkedinAgent' && !snap.hadCamelAgent) continue
     const agent = scrubbed[key]
     if (!agent || typeof agent !== 'object' || Array.isArray(agent)) continue
-    if (snap.identity) {
+    if (canRestoreProfile && snap.identity) {
       agent.scrapedProfile = { ...snap.identity }
       delete agent.scrapedProfileLocked
       if (snap.identity.fullName) agent.fullName = snap.identity.fullName
@@ -4405,11 +4419,7 @@ function restoreTeaserLinkedinIdentity(scrubbed, snap) {
       if (snap.identity.followersCount !== undefined) agent.followersCount = snap.identity.followersCount
     }
     if (snap.url) { agent.url = snap.url; delete agent.urlLocked }
-    // Assessed sach restore: scrub ne kahin dataAvailable/score
-    // kha liya ho to bhi teaser "could not access" nahi bolega.
-    // Assessed nahi tha to dataAvailable/score/reason haath nahi
-    // lagega — honest state waisa hi.
-    if (snap.assessed) {
+    if (canRestoreProfile) {
       agent.dataAvailable = true
       agent.score = snap.score
       delete agent.dataAvailableLocked
@@ -4432,15 +4442,16 @@ function restoreTeaserLinkedinIdentity(scrubbed, snap) {
  * @param {{ teaserModeEnabled?: boolean, reportUnlocked?: boolean }} options
  * @returns {object}
  */
-export function redactReportForTeaser(reportData, { teaserModeEnabled = true, reportUnlocked = false } = {}) { // round-9 default fail-closed
+export function redactReportForTeaser(reportData, { teaserModeEnabled = true, reportUnlocked = false, teaserVisiblePercent = 50 } = {}) { // round-9 default fail-closed
   if (!reportData || typeof reportData !== 'object') return reportData
   if (!teaserModeEnabled || reportUnlocked) return reportData
 
+  const visibleRatio = Math.min(0.95, Math.max(0.1, (Number(teaserVisiblePercent) || 50) / 100))
   const cloned = JSON.parse(JSON.stringify(reportData))
   // LinkedIn identity snapshot redaction se pehle (28 Dec live fault):
   // scrub ke baad sirf identity+score restore hoga, locked rewrites nahi.
   const linkedinIdentitySnap = snapshotTeaserLinkedinIdentity(cloned)
-  const resumeProofSnap = snapshotTeaserResumeProof(cloned)
+  const resumeProofSnap = snapshotTeaserResumeProof(cloned, visibleRatio)
   // Canonical numbers (28 Dec): counts/scores teaser mein bhi wahi jo
   // unlocked mein — sirf numeric fields snapshot, koi text leak nahi.
   const canonicalNumbersSnap = (() => {
@@ -4497,11 +4508,11 @@ export function redactReportForTeaser(reportData, { teaserModeEnabled = true, re
       'hurtingBullets',
     ]) {
       if (Array.isArray(obj[key])) {
-        obj[key] = redactBulletList(obj[key], redactedBulletIds)
+        obj[key] = redactBulletList(obj[key], redactedBulletIds, visibleRatio)
       }
     }
     if (obj.resumeAudit && Array.isArray(obj.resumeAudit.bullets)) {
-      obj.resumeAudit.bullets = redactBulletList(obj.resumeAudit.bullets, redactedBulletIds)
+      obj.resumeAudit.bullets = redactBulletList(obj.resumeAudit.bullets, redactedBulletIds, visibleRatio)
     }
   }
 
@@ -4816,7 +4827,7 @@ export function redactReportForTeaser(reportData, { teaserModeEnabled = true, re
         node[key] = lockPlaceholder(val, key); continue
       }
       if (isBulletListKey(key) && hasContent(val)) {
-        node[key] = Array.isArray(val) ? redactBulletList(val, redactedBulletIds)
+        node[key] = Array.isArray(val) ? redactBulletList(val, redactedBulletIds, visibleRatio)
           : [{ locked: true, lockedReason: LOCKED_REASON }]
         continue
       }

@@ -536,14 +536,14 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent: linkedinAgentProp
                  reportData?.user_answers?.experience ||
                  ''
 
-  let yoeNum = '3'
+  let yoeNum = ''
   if (typeof rawYoe === 'number' && rawYoe > 0) {
     yoeNum = String(Math.floor(rawYoe))
   } else {
     const yoeStr = String(rawYoe).trim()
     const rangeMatch = yoeStr.match(/(\d+)\s*[–—-]\s*(\d+)/)
     if (rangeMatch) {
-      yoeNum = rangeMatch[2] // Take upper number of the range (e.g. "1–3" -> 3)
+      yoeNum = rangeMatch[2]
     } else {
       const singleMatch = yoeStr.match(/(\d+)/)
       if (singleMatch) {
@@ -551,113 +551,41 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent: linkedinAgentProp
       }
     }
   }
-  const yoe = String(yoeNum).replace(/\++$/, '') || '3'
+  const yoe = String(yoeNum).replace(/\++$/, '')
 
   const cleanCandidateSkills = candidateSkillsPool.slice(0, 8).map(formatSkillName).filter(Boolean)
 
-  // Role-aware fallbacks if candidate skills are empty
-  const defaultSkills = isSoftwareRole
-    ? ['Python', 'JavaScript', 'React', 'Node.js', 'AWS', 'Docker']
-    : isDataRole
-      ? ['SQL', 'Python', 'Power BI', 'Tableau', 'Excel']
-      : ['Strategy', 'Project Management', 'Stakeholder Management', 'Process Optimization']
-
-  const effectiveSkills = cleanCandidateSkills.length >= 3 ? cleanCandidateSkills : defaultSkills
+  // Sprint 2 honesty rule: never invent skills, YOE, headline, or About text
+  // when LinkedIn data or candidate skills are missing.
+  const effectiveSkills = cleanCandidateSkills
   const coreSkillList = effectiveSkills.slice(0, 3)
-  const skillsStr = coreSkillList.join(', ')
 
-  const fallbackHeadline = isSoftwareRole
-    ? `${targetRole} | ${skillsStr} | Scalable Systems & Cloud Architecture`
-    : isDataRole
-      ? `${targetRole} | ${skillsStr} | Enterprise Analytics & Data Strategy`
-      : `${targetRole} | ${skillsStr} | Driving Operational Excellence`
+  const fallbackHeadline = ''
+  const richFallbackJourney = ''
+  const richFallbackSpecialization = ''
+  const richFallbackNetworking = ''
+  const richFallbackAbout = ''
+  const fallbackAbout = ''
 
-  // 3-Paragraph Storytelling Framework for LinkedIn About (~1,000 chars / ~900–1,150 chars)
-  const richFallbackJourney = isSoftwareRole
-    ? `Over the past ${yoe}+ years, I have focused my engineering career on architecting resilient cloud backends, modernizing distributed microservices, and solving intricate scalability bottlenecks. As a ${targetRole}, I translate complex architectural challenges into high-velocity production solutions while driving measurable delivery impact.`
-    : isDataRole
-    ? `Over the past ${yoe}+ years, I have dedicated my career to transforming fragmented datasets into trusted analytical architectures, automated pipelines, and actionable executive intelligence. As a ${targetRole}, I specialize in optimizing query performance and building scalable data models that eliminate reporting bottlenecks.`
-    : `Over the past ${yoe}+ years, I have orchestrated cross-functional initiatives, modernizing legacy operational workflows and driving measurable efficiency. As a ${targetRole}, I bridge technical execution with business strategy to accelerate organizational delivery.`
-
-  const richFallbackSpecialization = isSoftwareRole
-    ? `My technical specialization centers on ${skillsStr || 'React, TypeScript, Node.js, and AWS'}, engineering modular systems designed for low-latency performance and high reliability. By coupling domain-driven design with automated test coverage and containerized CI/CD delivery, I eliminate system bottlenecks and ensure platform stability under production demand.`
-    : isDataRole
-    ? `My methodology pairs dimensional data modeling with automated query optimization and rigorous validation using ${skillsStr || 'SQL, Power BI, Python, and Snowflake'}. I focus on building dependable ingestion workflows and self-service analytics that empower leadership to make high-confidence decisions with zero reporting delay.`
-    : `My leadership methodology centers on transparency, agile frameworks, and data-informed decision making. I use ${skillsStr || 'strategic roadmapping and cross-team alignment'} to build collaborative teams and steady delivery across key goals.`
-
-  const richFallbackNetworking = isSoftwareRole
-    ? `Grounding my work in modern cloud infrastructure and clean design principles, I remain focused on exploring emerging architectures and high-impact distributed systems. If you are scaling high-reliability platforms or looking for proven ${targetRole} expertise, let's connect and discuss how we can build together.`
-    : isDataRole
-    ? `I remain focused on advancing modern data stack practices and delivering clean data products that drive measurable business outcomes. If your organization is modernizing its analytics infrastructure or looking for dedicated ${targetRole} expertise, let's connect.`
-    : `I remain dedicated to elevating organizational operational standards and driving scalable business impact. If you are expanding your leadership team or tackling operational transformation, let's connect.`
-
-  const richFallbackAbout = `${richFallbackJourney}\n\n${richFallbackSpecialization}\n\n${richFallbackNetworking}`
-  const fallbackAbout = richFallbackAbout
-
-  const headline = ensureOpenToWork(linkedinAgent?.optimizations?.headlines?.[0]?.headline || fallbackHeadline)
-  const aboutText = linkedinAgent?.optimizations?.aboutRewrite?.fullText ||
-                    linkedinAgent?.optimizations?.aboutRewrite ||
-                    fallbackAbout
-  const pinnedSkills = linkedinAgent?.optimizations?.top3PinnedSkills?.length
+  const headline = hasLinkedInData
+    ? ensureOpenToWork(linkedinAgent?.optimizations?.headlines?.[0]?.headline || fallbackHeadline)
+    : ''
+  const aboutText = hasLinkedInData
+    ? (linkedinAgent?.optimizations?.aboutRewrite?.fullText ||
+       linkedinAgent?.optimizations?.aboutRewrite ||
+       fallbackAbout)
+    : ''
+  const pinnedSkills = hasLinkedInData && linkedinAgent?.optimizations?.top3PinnedSkills?.length
     ? linkedinAgent.optimizations.top3PinnedSkills
-    : coreSkillList
+    : []
 
   const recruiterSeo = useMemo(() => {
+    if (!hasLinkedInData) return null
     if (linkedinAgent?.recruiterSeo) return linkedinAgent.recruiterSeo
     if (reportData?.linkedin_agent?.recruiterSeo) return reportData.linkedin_agent.recruiterSeo
     if (reportData?.recruiterSeo) return reportData.recruiterSeo
-
-    // Client-side deterministic evaluation fallback
-    const liveHeadline = (profileData?.headline || headline || '').trim()
-    const liveAbout = (profileData?.about || profileData?.summary || '').trim()
-    const headlineLower = liveHeadline.toLowerCase()
-
-    let score = 100
-    const penalties = []
-
-    if (/\b(aspiring|seeking|looking for|fresher|entry[\s-]level|actively looking)\b/i.test(headlineLower)) {
-      score -= 21
-      penalties.push({
-        rule: 'WEAK_INTENT_KEYWORD',
-        impact: '-21 pts',
-        critique: 'Recruiter search algorithms prioritize active practitioners, not "aspiring" titles.',
-      })
-    }
-
-    if (targetRole && !headlineLower.includes(targetRole.toLowerCase())) {
-      score -= 22
-      penalties.push({
-        rule: 'MISSING_EXACT_ROLE_TITLE',
-        impact: '-22 pts',
-        critique: `Your headline does not contain exact keyword "${targetRole}", burying you in recruiter boolean queries.`,
-      })
-    }
-
-    if (!liveHeadline.includes('|') && !liveHeadline.includes('•') && !liveHeadline.includes('–')) {
-      score -= 15
-      penalties.push({
-        rule: 'UNSTRUCTURED_HEADLINE',
-        impact: '-15 pts',
-        critique: 'Headline lacks structured separator syntax (Role | Core Stack | Impact Metric).',
-      })
-    }
-
-    if (!liveAbout || liveAbout.length < 100) {
-      score -= 15
-      penalties.push({
-        rule: 'INSUFFICIENT_ABOUT_LENGTH',
-        impact: '-15 pts',
-        critique: 'About section is too brief (<150 characters) to pass recruiter semantic search filters.',
-      })
-    }
-
-    const finalScore = Math.max(25, Math.min(score, 100))
-    return {
-      seoScore: finalScore,
-      status: finalScore >= 80 ? 'RECRUITER_MAGNET' : finalScore >= 60 ? 'AVERAGE_VISIBILITY' : 'SEARCH_INVISIBLE',
-      penalties,
-    }
-  }, [linkedinAgent, reportData, profileData, headline, targetRole])
+    return null
+  }, [hasLinkedInData, linkedinAgent, reportData])
 
   const isVisualItem = (item) => {
     if (!item) return false
@@ -720,28 +648,16 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent: linkedinAgentProp
 
   const fallbackRecommendedSkills = cleanCandidateSkills.length > 0
     ? cleanCandidateSkills
-    : missingSkills.length > 0
-    ? missingSkills.map((m) => (typeof m === 'string' ? m : m.skill || m.name)).filter(Boolean)
-    : coreSkillList.length > 0
-    ? coreSkillList
-    : defaultSkills
+    : missingSkills.map((m) => (typeof m === 'string' ? m : m.skill || m.name)).filter(Boolean)
 
-  const optimizations = rawOptimizations || {
-    headlines: fallbackHeadlinesList,
-    aboutRewrite: {
-      professionalJourney: richFallbackJourney,
-      specializationAndProof: richFallbackSpecialization,
-      directionAndNetworking: richFallbackNetworking,
-      fullText: richFallbackAbout,
-      keywordsUsed: coreSkillList,
-      hook: richFallbackJourney,
-      approachAndSkills: richFallbackSpecialization,
-      closingCta: richFallbackNetworking,
-      callToAction: richFallbackNetworking,
-    },
-    top3PinnedSkills: pinnedSkills,
-    recommendedSkillsToAdd: fallbackRecommendedSkills,
-  }
+  const optimizations = hasLinkedInData
+    ? (rawOptimizations || {
+        headlines: [],
+        aboutRewrite: null,
+        top3PinnedSkills: pinnedSkills,
+        recommendedSkillsToAdd: fallbackRecommendedSkills,
+      })
+    : null
 
   const experienceUpgrades = (optimizations?.experienceUpgrades || []).filter(Boolean)
   const [showAllLinkedInRoles, setShowAllLinkedInRoles] = useState(false)
@@ -1196,7 +1112,7 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent: linkedinAgentProp
 
   const topSkillStr = (top3SkillsForTricks && top3SkillsForTricks.length > 0)
     ? top3SkillsForTricks.join(', ')
-    : (isDataAnalystRole ? 'SQL, Power BI, and Python' : 'React, TypeScript, and Node.js')
+    : ''
 
   // Only one final LinkedIn score. If there is no data, the scorecard is null and
   // the could-not-access state shows — never an invented score/grade/sub-grade.
@@ -1283,15 +1199,16 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent: linkedinAgentProp
           className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-2xl p-5 sm:p-6 space-y-2 shadow-xs"
         >
           <h3 className="text-sm font-bold text-[var(--text-primary)]">
-            We could not access your LinkedIn profile
+            {linkedInAccessReason === 'not_provided'
+              ? 'LinkedIn profile not provided'
+              : 'We could not access your LinkedIn profile'}
           </h3>
           <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-            {linkedInAccessReason === 'insufficient_profile_evidence'
-              ? 'Your LinkedIn profile could not be read well enough to assess it, so no LinkedIn score is shown. We will not guess a score from missing data.'
-              : 'No LinkedIn profile data was available to assess, so no LinkedIn score is shown. We will not guess a score from missing data. Add your LinkedIn URL and we will assess the real profile.'}
-          </p>
-          <p className="text-xs text-[var(--text-muted)]">
-            The headline and About suggestions below are built from your resume only.
+            {linkedInAccessReason === 'not_provided'
+              ? 'No LinkedIn URL was provided for this assessment, so no LinkedIn score or profile audit is shown.'
+              : linkedInAccessReason === 'insufficient_profile_evidence'
+                ? 'Your LinkedIn profile could not be read well enough to assess it, so no LinkedIn score or profile audit is shown. We will not guess a score from missing data.'
+                : 'We could not fetch or verify this LinkedIn profile, so no LinkedIn score or profile audit is shown. We will not guess a score or invent profile advice.'}
           </p>
         </div>
       ) : linkedInScore == null ? (

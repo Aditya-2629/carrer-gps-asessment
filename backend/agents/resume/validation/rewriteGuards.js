@@ -1287,10 +1287,14 @@ export function scoreAnchorEvidence({ skill, groups = [], hit } = {}) {
       ANCHOR_TOKEN_STOP.has(tok) &&
       !['data', 'machine', 'learning', 'business', 'general',
         'advanced', 'professional'].includes(tok))
+    // Decision #2 strict proof rule: weak adjacency alone (even 2+
+    // weak domain/generic words) is NOT proof of performing that work.
+    // Cap weak-only evidence at 1 (below anchor threshold 2) so only
+    // strong object/tool-family/outcome hits or explicit tokens anchor.
     if (groupScore === 0 && weakHits.length && !activityLabel) {
-      groupScore = Math.min(2, weakHits.length)
+      groupScore = 1
       reasons.push(
-        `bullet work is adjacent to "${weakHits.slice(0, 2).join('", "')}" (weak evidence)`)
+        `bullet work is only weakly adjacent to "${weakHits.slice(0, 2).join('", "')}" (insufficient proof)`)
     }
     score += groupScore
   }

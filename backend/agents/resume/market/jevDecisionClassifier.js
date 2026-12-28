@@ -16,6 +16,7 @@ import { isConcreteTechSkill } from './dynamicSkillExtractor.js'
 import { normalizeCanonicalSkill } from './llmJdSkillAnalyzer.js'
 import { isValidMarketSkillToken } from './marketSkillDemandRegistry.js'
 import { PRECISION } from '../../../ai/promptPrecision.js'
+import { reserveLiveCostCap, releaseLiveCostReservation, recordLiveCostCall, CostCapExceededError } from '../../../utils/phase5CostCapGuard.js'
 
 const JEV_GENERIC_SOFT_PHRASES = new Set([
   'best practices', 'team collaboration', 'concept communication',
@@ -198,6 +199,9 @@ export async function classifySkillsWithJev(tokens = [], role = 'Professional', 
         'https://openrouter.ai/api/alpha/decisions',
       ]
       let decJson = null
+      const jevModel = options.model || 'typesafe/jev-1.14'
+      const costReservation = reserveLiveCostCap({ lane: 'jev_decision', model: jevModel, maxTokens: 512 })
+      try {
       for (const endpoint of candidateEndpoints) {
         try {
           const res = await fetch(endpoint, {
@@ -209,7 +213,7 @@ export async function classifySkillsWithJev(tokens = [], role = 'Professional', 
               'X-Title': 'Career GPS Executive AI',
             },
             body: JSON.stringify({
-              model: options.model || 'typesafe/jev-1.14',
+              model: jevModel,
               state: `Evaluating candidate skill extraction for target role: ${role}`,
               questions: questionsObj,
             }),
@@ -220,6 +224,12 @@ export async function classifySkillsWithJev(tokens = [], role = 'Professional', 
             break
           }
         } catch (_epErr) {}
+      }
+      if (decJson) {
+        recordLiveCostCall({ lane: 'jev_decision', model: jevModel, provider: 'openrouter', maxTokens: 512, costUsd: decJson?.usage?.cost ?? null, reservationId: costReservation?.reservationId || null })
+      }
+      } finally {
+        if (costReservation?.reservationId) releaseLiveCostReservation(costReservation.reservationId)
       }
 
       if (decJson) {
@@ -240,6 +250,7 @@ export async function classifySkillsWithJev(tokens = [], role = 'Professional', 
         }
       }
     } catch (decErr) {
+      if (decErr instanceof CostCapExceededError) throw decErr
       console.warn(`[JevClassifier] Direct Decisions API call failed: ${decErr.message}. Falling back to LLM gateway...`)
     }
   }

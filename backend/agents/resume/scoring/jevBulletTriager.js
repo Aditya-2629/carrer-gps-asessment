@@ -7,6 +7,8 @@
  * Heavy generative LLM rewrites run only on bullets genuinely flagged for improvement.
  */
 
+import { reserveLiveCostCap, releaseLiveCostReservation, recordLiveCostCall, CostCapExceededError } from '../../../utils/phase5CostCapGuard.js'
+
 export const JEV_BULLET_CACHE = new Map()
 export const MAX_CACHE_SIZE = 500
 
@@ -63,6 +65,9 @@ export async function triageBulletWithJev(bulletText = '', targetRole = 'Profess
         'https://openrouter.ai/api/alpha/decisions',
       ]
       let decJson = null
+      const jevModel = options.model || 'typesafe/jev-1.14'
+      const costReservation = reserveLiveCostCap({ lane: 'jev_bullet_triage', model: jevModel, maxTokens: 256 })
+      try {
       for (const endpoint of candidateEndpoints) {
         try {
           const res = await fetch(endpoint, {
@@ -74,7 +79,7 @@ export async function triageBulletWithJev(bulletText = '', targetRole = 'Profess
               'X-Title': 'Career GPS Executive AI'
             },
             body: JSON.stringify({
-              model: options.model || 'typesafe/jev-1.14',
+              model: jevModel,
               state: `Triaging resume bullet quality for role: ${targetRole}`,
               questions: {
                 bullet_quality: {
@@ -98,6 +103,12 @@ export async function triageBulletWithJev(bulletText = '', targetRole = 'Profess
           // try next endpoint
         }
       }
+      if (decJson) {
+        recordLiveCostCall({ lane: 'jev_bullet_triage', model: jevModel, provider: 'openrouter', maxTokens: 256, costUsd: decJson?.usage?.cost ?? null, reservationId: costReservation?.reservationId || null })
+      }
+      } finally {
+        if (costReservation?.reservationId) releaseLiveCostReservation(costReservation.reservationId)
+      }
 
       if (decJson) {
         const ans = decJson?.answers?.bullet_quality
@@ -115,6 +126,7 @@ export async function triageBulletWithJev(bulletText = '', targetRole = 'Profess
         }
       }
     } catch (decErr) {
+      if (decErr instanceof CostCapExceededError) throw decErr
       console.warn(`[JevBulletTriager] Direct Decisions API call failed: ${decErr.message}. Falling back to standard LLM gateway...`)
     }
   }

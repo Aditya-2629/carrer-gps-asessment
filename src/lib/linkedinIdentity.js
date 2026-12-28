@@ -139,7 +139,7 @@ export function resolveLinkedInIdentity(reportData, linkedinAgentProp) {
     return experiences.length > 0 ? experiences.length : null
   })()
 
-  const score = (() => {
+  const rawScore = (() => {
     for (const a of agents) {
       const s = scoreOf(a.score) ?? scoreOf(a.linkedinScore) ?? scoreOf(a.profileScore)
         ?? scoreOf(asObject(a.dashboard)?.score)
@@ -152,9 +152,11 @@ export function resolveLinkedInIdentity(reportData, linkedinAgentProp) {
     || profileSources.some((src) => src.teaserIdentityOnly === true)
   const inferredFromResume = agents.some((a) => a.inferredFromResume === true)
   const hasIdentity = Boolean(name || headline || photoUrl || connections)
-  // Real scraped/assessed data exists if ANY of these hold. Identity
-  // alone proves the profile was read — never "could not access".
-  const hasLinkedInData = dataAvailable || score != null || hasIdentity
+  // Sprint 2 honesty rule: a numeric score alone is NOT proof of
+  // verified LinkedIn access or identity. Require dataAvailable or real
+  // scraped identity fields.
+  const hasLinkedInData = dataAvailable || hasIdentity
+  const score = hasLinkedInData ? rawScore : null
   const hasUrl = Boolean(url)
   const isBlankProfile = !hasLinkedInData && !hasUrl && !inferredFromResume
   const couldNotAccess = !hasLinkedInData

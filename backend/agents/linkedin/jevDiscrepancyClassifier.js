@@ -10,6 +10,7 @@
  */
 
 import { isTitleVariant, titleCoreAndLevel } from './linkedinSections.js'
+import { reserveLiveCostCap, releaseLiveCostReservation, recordLiveCostCall, CostCapExceededError } from '../../utils/phase5CostCapGuard.js'
 
 export const JEV_DISCREPANCY_CACHE = new Map()
 // Round12: cache unbounded tha (candidate/JD tokens se hamesha badhta).
@@ -148,6 +149,9 @@ export async function classifyTitleDriftWithJev(resumeTitle = '', linkedinTitle 
         'https://openrouter.ai/api/alpha/decisions',
       ]
       let decJson = null
+      const jevModel = options.model || 'typesafe/jev-1.14'
+      const costReservation = reserveLiveCostCap({ lane: 'jev_discrepancy', model: jevModel, maxTokens: 256 })
+      try {
       for (const endpoint of candidateEndpoints) {
         try {
           const res = await fetch(endpoint, {
@@ -159,7 +163,7 @@ export async function classifyTitleDriftWithJev(resumeTitle = '', linkedinTitle 
               'X-Title': 'Career GPS Executive AI'
             },
             body: JSON.stringify({
-              model: options.model || 'typesafe/jev-1.14', task: 'title_drift_decision',
+              model: jevModel, task: 'title_drift_decision',
               state: 'Comparing candidate resume job title with LinkedIn profile title for executive background check',
               questions: {
                 title_drift: {
@@ -183,6 +187,12 @@ export async function classifyTitleDriftWithJev(resumeTitle = '', linkedinTitle 
           // try next endpoint
         }
       }
+      if (decJson) {
+        recordLiveCostCall({ lane: 'jev_discrepancy', model: jevModel, provider: 'openrouter', maxTokens: 256, costUsd: decJson?.usage?.cost ?? null, reservationId: costReservation?.reservationId || null })
+      }
+      } finally {
+        if (costReservation?.reservationId) releaseLiveCostReservation(costReservation.reservationId)
+      }
 
       if (decJson) {
         const ans = decJson?.answers?.title_drift
@@ -200,6 +210,7 @@ export async function classifyTitleDriftWithJev(resumeTitle = '', linkedinTitle 
         }
       }
     } catch (decErr) {
+      if (decErr instanceof CostCapExceededError) throw decErr
       console.warn(`[JevDiscrepancy] Direct Decisions API call failed: ${decErr.message}. Falling back to standard LLM gateway...`)
     }
   }

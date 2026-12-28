@@ -2214,14 +2214,25 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       knownBulletIds: bulletItems.map((b) => b.bulletId),
       targetRole,
     })
+    // Sprint 1 (Decision #1): ONE global retry budget across ALL lanes
+    // (code_checks fixRound + critic fixRound + qualityLanes writerRetryFn +
+    // runBulletCriticLoop). Total writer retries can NEVER exceed 3.
+    const globalRetryBudget = { used: 0, max: 3 }
+    const lockedClaimableYears = typeof verifiedYoe === 'string'
+      ? (Number.parseFloat((verifiedYoe.match(/(\d+(?:\.\d+)?)/) || [])[1]) || null)
+      : (Number.isFinite(verifiedYoe) ? verifiedYoe : null)
     const fixRound = async (issues, label) => {
       if (!Array.isArray(issues) || issues.length === 0) return { label, attempted: false }
+      if (globalRetryBudget.used >= globalRetryBudget.max) {
+        return { label, attempted: false, reason: 'global_retry_budget_exhausted', used: globalRetryBudget.used, max: globalRetryBudget.max }
+      }
       // Lane D: only precisely-located, writer-actionable faults buy a
       // paid fix round; section/wall-loss/machine faults are code/admin
       // (the writer has no surface for them) and never a generic brief.
       if (!actionableFixIssues(issues, { bullets, summary: cleanRewrittenSummary }).length)
         return { label, attempted: false, reason: 'no_writer_actionable_issue_code_admin_only',
           issueTypes: issues.map((i) => i.type) }
+      globalRetryBudget.used += 1
       try {
         const fixRes = await callModel({
           purpose: 'full_resume_rewrite',
@@ -2961,12 +2972,11 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         originalSummary: origSummaryText,
         summaryVoice: brief.summaryVoice?.voice || null,
       })
-      const laneClaimableYears = typeof verifiedYoe === 'string'
-        ? (Number.parseFloat((verifiedYoe.match(/(\d+(?:\.\d+)?)/) || [])[1]) || null)
-        : (Number.isFinite(verifiedYoe) ? verifiedYoe : null)
+      const laneClaimableYears = lockedClaimableYears
+      const laneMaxWriterCalls = Math.max(0, globalRetryBudget.max - globalRetryBudget.used)
       const lane = await runQualityLanes(structured, {
         llmGenerate, domainLabel: detectedDomain || '',
-        includePrepProse: false, maxWriterCalls: 3,
+        includePrepProse: false, maxWriterCalls: laneMaxWriterCalls,
         writerRetryFn: async ({ resume: retryResume, instructions }) => {
           return runWriterRetryPass({
             resume: retryResume,
@@ -2979,6 +2989,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         originalSummary: origSummaryText,
         claimableYears: laneClaimableYears,
       })
+      globalRetryBudget.used += (lane.writerCalls || 0)
       // Fallback (standing rule 03:23): if gate fails increase, the whole
       // lane rolls back — the old bullets/summary/wall will ship.
       const coverageOf = (summary) => measureSummaryCoverage({
@@ -3066,7 +3077,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     // 120B through the injected llmGenerate/gateway (cost-ledger logged).
     let liveBulletCriticLoop = { status: 'skipped_clean', rewriteCalls: 0, attemptsByBulletId: {}, remainingIssues: [], adminFlags: [] }
     try {
-      const remainingRetryBudget = Math.max(0, 3 - (qualityLanes?.writerCalls || 0))
+      const remainingRetryBudget = Math.max(0, globalRetryBudget.max - globalRetryBudget.used)
       const preCheck = evaluateRewrittenBullets({
         rewrittenBullets: bullets,
         plan: bulletEnginePlan,
@@ -3116,6 +3127,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           },
         })
         if (liveBulletCriticLoop.rewriteCalls > 0 && Array.isArray(liveBulletCriticLoop.bullets)) {
+          globalRetryBudget.used += liveBulletCriticLoop.rewriteCalls
           bullets = liveBulletCriticLoop.bullets.map((b) => syncShippedRewriteAliases({ ...b }, b.rewritten || resolveShippedRewriteText(b)))
           checks = runChecks()
           Object.assign(finalDeterministicCritic, runDeterministicResumeCritic({
@@ -3641,7 +3653,34 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           originalSummary: origSummaryText,
           voice: brief.summaryVoice?.voice || null,
         } })
-      if (shipped53.summary !== cleanRewrittenSummary) {
+      // Sprint 1 Fix #6 (dynamic, candidate-agnostic): if retries exhausted
+      // and the ONLY remaining summary-level errors are yoe_invented /
+      // summary_coverage / summary_words, adopt the verified deterministic
+      // code summary built with locked claimableYears so a recoverable
+      // summary fault never holds the entire resume.
+      const preRecoveryChecks = runChecks()
+      const summaryOnlyHoldFaults = preRecoveryChecks.errors.filter((e) =>
+        /^(yoe_invented|summary_coverage|summary_words|summary_tense|first_person_summary)/i.test(String(e?.type || '')))
+      if (summaryOnlyHoldFaults.length > 0 && freshCodeSummary) {
+        const candidateChecks = checkRewrite({
+          canonicalResume,
+          bullets,
+          summary: freshCodeSummary,
+          originalSummary: origSummaryText,
+          verifiedYoe,
+          brief,
+          outputSections,
+          existingSkills: rawSkillsList,
+          targetSkills: [...(effectiveMissing || []), ...(effectiveSkillsToProve || [])],
+          knownBulletIds: bullets.filter((b) => !b.isNewAdded).map((b) => b.bulletId).filter(Boolean),
+        })
+        if (candidateChecks.errors.length < preRecoveryChecks.errors.length) {
+          cleanRewrittenSummary = freshCodeSummary
+          shipGateRepair.summarySource = 'deterministic_summary_recovery'
+          shipGateRepair.actions.push(`summary-recovery-adopted:errors ${preRecoveryChecks.errors.length}->${candidateChecks.errors.length}`)
+        }
+      }
+      if (shipped53.summary !== cleanRewrittenSummary && shipGateRepair.summarySource !== 'deterministic_summary_recovery') {
         cleanRewrittenSummary = shipped53.summary
         shipGateRepair.actions.push(...shipped53.applied)
         if (shipped53.source === 'code_summary_adopted') {
@@ -3871,31 +3910,14 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       adminFlags.push({ bulletId: s.bulletId, kind,
         action: s.disclosure })
     }
-    // Wall guarantee for domain-hijack strips (28 Dec): the stripped
-    // secondary-domain skill stays/enters the skills wall for
-    // ATS/recruiter search; proof is a prep-verify entry below.
-    // Runs after the summary/check-53 lane so wall growth cannot
-    // disturb the shipped summary verdict.
+    // Sprint 1 (Decision #3): Skills Wall is frozen BEFORE the ship gate.
+    // Record hijackStrippedSkills as prep-verify entries WITHOUT mutating
+    // normalizedCategorizedSkills after the summary/check-53 lane has run.
+    const postSummaryWallMutations = 0
     const hijackStrippedSkills = [...new Map(
       [...(jdWeaveFallback.stripped || []), ...finalStrippedHijack]
         .filter((s) => s.kind === 'domain_hijack_weave_stripped')
         .map((s) => [String(s.skill).toLowerCase(), s])).values()]
-    if (hijackStrippedSkills.length > 0) {
-      if (!normalizedCategorizedSkills || typeof normalizedCategorizedSkills !== 'object') {
-        normalizedCategorizedSkills = {}
-      }
-      const wallKeys = new Set(Object.values(normalizedCategorizedSkills).flat()
-        .map((x) => String(x).toLowerCase().trim()))
-      for (const s of hijackStrippedSkills) {
-        if (wallKeys.has(String(s.skill).toLowerCase().trim())) continue
-        const cat = Object.keys(normalizedCategorizedSkills)
-          .find((c) => /core|skill/i.test(c)) ||
-          Object.keys(normalizedCategorizedSkills)[0] || 'Core Skills'
-        normalizedCategorizedSkills[cat] = [...(normalizedCategorizedSkills[cat] || []), s.skill]
-        wallKeys.add(String(s.skill).toLowerCase().trim())
-      }
-      if (outputSections) outputSections.categorizedSkills = normalizedCategorizedSkills
-    }
     for (const md of finalMarkdownStripped) {
       adminFlags.push({ bulletId: md.bulletId,
         kind: 'markdown_leak_stripped',
@@ -4149,6 +4171,8 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       },
       presentationGuards,
       shipGateRepair,
+      globalRetryBudget: { ...globalRetryBudget },
+      postSummaryWallMutations,
       qualityLanes,
       guardHardening,
       refinementGuards,

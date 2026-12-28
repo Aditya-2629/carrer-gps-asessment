@@ -160,6 +160,7 @@ export function buildShippedResume({
     const rw = resolveShippedRewriteText(b)
     return {
       ...b,
+      schemaVersion: 'shipped-v1',
       rewritten: rw,
       rewrittenText: rw,
       readyToUseRewrite: rw,
@@ -174,7 +175,7 @@ export function buildShippedResume({
   const weaves = computeShippedWeaveCounts(cleanBullets, weavePlan)
   const skillsWallCount = Object.values(skillsWall).reduce((n, list) => n + list.length, 0)
 
-  return {
+  return Object.freeze({
     schemaVersion: 'shipped-v1',
     summary: str(summary),
     summarySource: str(summarySource) || 'rewrite',
@@ -193,7 +194,7 @@ export function buildShippedResume({
       source: 'shipped_bullets',
     },
     weaves,
-  }
+  })
 }
 
 /**

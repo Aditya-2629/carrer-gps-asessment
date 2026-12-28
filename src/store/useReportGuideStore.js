@@ -303,11 +303,12 @@ export const useReportGuideStore = create((set, get) => ({
     if (!reportData) return
 
     const overallScore =
+      reportData?.canonicalNumbers?.overallScore ??
       reportData?.heroScore?.overall ??
       reportData?.career_health_score?.overall ??
       (typeof reportData?.career_health_score === 'number' ? reportData.career_health_score : null) ??
-      reportData?.score ??
-      74
+      (typeof reportData?.score === 'number' ? reportData.score : null) ??
+      null
 
     const phaseId = reportData?.phase?.id || reportData?.career_journey?.current_phase_id || 1
     const phaseTitle = reportData?.phase?.shortName || reportData?.phase?.name || `Phase ${phaseId}`
@@ -315,28 +316,43 @@ export const useReportGuideStore = create((set, get) => ({
 
     const answers = reportData?.user_answers || reportData?.answers || {}
     const funnelStages = reportData?.funnel_stages || {}
-    const totalAppsMonthly = Number(answers.apps30d || answers.applications_count || funnelStages.applications30d || funnelStages.applications_count || 45)
-    const screens = Number(funnelStages.recruiterScreens ?? 4)
-    const screenRate = totalAppsMonthly > 0 ? ((screens / totalAppsMonthly) * 100).toFixed(1) : '8.8'
+    const totalAppsMonthly = Number(answers.apps30d || answers.applications_count || funnelStages.applications30d || funnelStages.applications_count || 0)
+    const screens = Number(funnelStages.recruiterScreens ?? 0)
+    const screenRate = totalAppsMonthly > 0 ? ((screens / totalAppsMonthly) * 100).toFixed(1) : null
 
-    const resumeScore = reportData?.resume_agent?.dashboard?.score || reportData?.score_breakdown?.resume?.score || 72
+    const resumeScore =
+      (typeof reportData?.resume_agent?.dashboard?.score === 'number' ? reportData.resume_agent.dashboard.score : null) ??
+      (typeof reportData?.score_breakdown?.resume?.score === 'number' ? reportData.score_breakdown.resume.score : null) ??
+      null
     const bullets = reportData?.resume_agent?.dashboard?.bulletAudit || reportData?.resume_agent?.bulletRewrites || []
-    const weakBulletsCount = bullets.filter((b) => b?.verdict === 'hurting' || b?.status === 'fail' || b?.status === 'warn' || (typeof b?.impactScore === 'number' && b.impactScore < 75)).length || 4
+    const weakBulletsCount = bullets.filter((b) => b?.verdict === 'hurting' || b?.status === 'fail' || b?.status === 'warn' || (typeof b?.impactScore === 'number' && b.impactScore < 75)).length
 
     const kw = reportData?.resume_agent?.dashboard?.keywordAlignment || reportData?.resume_agent?.keywordAlignment || {}
-    const missingSkillsCount = Array.isArray(kw.criticalMissing) ? kw.criticalMissing.length : 4
-    const matchRate = kw.matchPercent || 68
+    const missingSkillsCount = Array.isArray(kw.criticalMissing) ? kw.criticalMissing.length : 0
+    const matchRate = (typeof kw.matchPercent === 'number' && Number.isFinite(kw.matchPercent)) ? kw.matchPercent : null
 
-    const linkedinScore = reportData?.linkedin_agent?.score || reportData?.linkedin_agent?.dashboard?.score || reportData?.score_breakdown?.linkedin?.score || 68
+    const hasLinkedin = reportData?.linkedin_agent?.dataAvailable !== false
+    const linkedinScore = hasLinkedin
+      ? ((typeof reportData?.linkedin_agent?.score === 'number' ? reportData.linkedin_agent.score : null)
+        ?? (typeof reportData?.linkedin_agent?.dashboard?.score === 'number' ? reportData.linkedin_agent.dashboard.score : null)
+        ?? (typeof reportData?.score_breakdown?.linkedin?.derivedFromLinkedinScore === 'number' ? reportData.score_breakdown.linkedin.derivedFromLinkedinScore : null)
+        ?? null)
+      : null
     const targetRole = reportData?.resume_agent?.candidateSnapshot?.targetRole || reportData?.user_answers?.targetRole || reportData?.targetRole || 'Target Role'
 
     const updated = {
       ...SECTION_INSIGHTS,
       'overview-pulse': {
         ...SECTION_INSIGHTS['overview-pulse'],
-        problem: `Career Health Index at ${overallScore}/100: primary drop-off occurs at ${phaseTitle}.`,
-        solution: `Closing priority gaps unlocks a projected index lift to ${Math.min(96, overallScore + 18)}/100.`,
-        thought: `Overall Career Index calibrated at ${overallScore}/100 for ${targetRole}.`,
+        problem: overallScore != null
+          ? `Career Health Index at ${overallScore}/100: primary drop-off occurs at ${phaseTitle}.`
+          : `Primary drop-off occurs at ${phaseTitle}. Overall score pending full assessment.`,
+        solution: overallScore != null
+          ? `Closing priority gaps unlocks a projected index lift to ${Math.min(96, overallScore + 18)}/100.`
+          : 'Complete all inputs to calculate your overall Career Health Index.',
+        thought: overallScore != null
+          ? `Overall Career Index calibrated at ${overallScore}/100 for ${targetRole}.`
+          : `Overall Career Index pending for ${targetRole}.`,
       },
       'overview-bottleneck': {
         ...SECTION_INSIGHTS['overview-bottleneck'],
@@ -345,18 +361,30 @@ export const useReportGuideStore = create((set, get) => ({
       },
       'funnel-leak': {
         ...SECTION_INSIGHTS['funnel-leak'],
-        problem: `${totalAppsMonthly} monthly applications yielding only ${screenRate}% screen callback velocity.`,
-        thought: `Pipeline conversion is ${screenRate}% across ${totalAppsMonthly} applications. Target is >= 5.0%.`,
+        problem: screenRate != null
+          ? `${totalAppsMonthly} monthly applications yielding only ${screenRate}% screen callback velocity.`
+          : 'Application funnel data not provided yet.',
+        thought: screenRate != null
+          ? `Pipeline conversion is ${screenRate}% across ${totalAppsMonthly} applications. Target is >= 5.0%.`
+          : 'Add your application and call numbers to measure conversion.',
       },
       'resume-scorecard': {
         ...SECTION_INSIGHTS['resume-scorecard'],
-        problem: `Resume score calibrated at ${resumeScore}/100: impact metrics lag top 10% benchmark.`,
-        thought: `Resume scored at ${resumeScore}/100. Single-column ATS structure verified.`,
+        problem: resumeScore != null
+          ? `Resume score calibrated at ${resumeScore}/100: impact metrics lag top 10% benchmark.`
+          : 'Resume score is not assessed yet.',
+        thought: resumeScore != null
+          ? `Resume scored at ${resumeScore}/100. Single-column ATS structure verified.`
+          : 'Upload a resume to calculate your resume score.',
       },
       'resume-keywords': {
         ...SECTION_INSIGHTS['resume-keywords'],
-        problem: `Current keyword match is ${matchRate}%: ${missingSkillsCount} critical market tools missing.`,
-        thought: `Keyword match rate is ${matchRate}%. Adding ${missingSkillsCount} critical skills eliminates ATS drop-offs.`,
+        problem: matchRate != null
+          ? `Current keyword match is ${matchRate}%: ${missingSkillsCount} critical market tools missing.`
+          : 'Job keyword match is not available yet.',
+        thought: matchRate != null
+          ? `Keyword match rate is ${matchRate}%. Adding ${missingSkillsCount} critical skills eliminates ATS drop-offs.`
+          : 'Market keyword comparison is pending.',
       },
       'resume-bullets': {
         ...SECTION_INSIGHTS['resume-bullets'],
@@ -365,8 +393,12 @@ export const useReportGuideStore = create((set, get) => ({
       },
       'linkedin-scorecard': {
         ...SECTION_INSIGHTS['linkedin-scorecard'],
-        problem: `Profile score at ${linkedinScore}/100: recruiter search discoverability is severely limited.`,
-        thought: `LinkedIn profile scored at ${linkedinScore}/100. Let's optimize your inbound recruiter rank.`,
+        problem: linkedinScore != null
+          ? `Profile score at ${linkedinScore}/100: recruiter search discoverability can be improved.`
+          : 'LinkedIn profile not assessed — no score invented.',
+        thought: linkedinScore != null
+          ? `LinkedIn profile scored at ${linkedinScore}/100. Let's optimize your inbound recruiter rank.`
+          : 'Add a public LinkedIn URL to get an honest profile score.',
       },
       'linkedin-headlines': {
         ...SECTION_INSIGHTS['linkedin-headlines'],

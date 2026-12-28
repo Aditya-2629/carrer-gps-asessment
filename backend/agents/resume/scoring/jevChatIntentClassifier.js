@@ -15,6 +15,8 @@
  * - GENERAL_CAREER_ADVICE: High-level trajectory, 7-day roadmaps, unclassified career questions
  */
 
+import { reserveLiveCostCap, releaseLiveCostReservation, recordLiveCostCall, CostCapExceededError } from '../../../utils/phase5CostCapGuard.js'
+
 export const JEV_INTENT_CACHE = new Map()
 export const MAX_CACHE_SIZE = 500
 
@@ -191,6 +193,9 @@ export async function classifyChatIntentWithJev(question = '', options = {}) {
         'https://openrouter.ai/api/alpha/decisions',
       ]
       let decJson = null
+      const jevModel = options.model || 'typesafe/jev-1.14'
+      const costReservation = reserveLiveCostCap({ lane: 'jev_chat_intent', model: jevModel, maxTokens: 256 })
+      try {
       for (const endpoint of candidateEndpoints) {
         try {
           const res = await fetch(endpoint, {
@@ -202,7 +207,7 @@ export async function classifyChatIntentWithJev(question = '', options = {}) {
               'X-Title': 'Career GPS Executive AI',
             },
             body: JSON.stringify({
-              model: options.model || 'typesafe/jev-1.14',
+              model: jevModel,
               state: 'Classifying candidate chat intent for Career GPS executive copilot',
               questions: {
                 chat_intent: {
@@ -231,6 +236,12 @@ export async function classifyChatIntentWithJev(question = '', options = {}) {
           // try next endpoint
         }
       }
+      if (decJson) {
+        recordLiveCostCall({ lane: 'jev_chat_intent', model: jevModel, provider: 'openrouter', maxTokens: 256, costUsd: decJson?.usage?.cost ?? null, reservationId: costReservation?.reservationId || null })
+      }
+      } finally {
+        if (costReservation?.reservationId) releaseLiveCostReservation(costReservation.reservationId)
+      }
 
       if (decJson) {
         const ans = decJson?.answers?.chat_intent
@@ -246,7 +257,8 @@ export async function classifyChatIntentWithJev(question = '', options = {}) {
           return result
         }
       }
-    } catch (_decErr) {
+    } catch (decErr) {
+      if (decErr instanceof CostCapExceededError) throw decErr
       // Proceed to fallback
     }
   }

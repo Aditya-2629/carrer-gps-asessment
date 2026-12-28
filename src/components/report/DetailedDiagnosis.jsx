@@ -226,7 +226,7 @@ export default function DetailedDiagnosis({ reportData, initialTab = 'resume' })
         const kwPart = missingKeywordsList.length > 0
           ? `integrate missing target keywords (${missingKeywordsList.slice(0, 3).join(', ')}) and `
           : ''
-        aiReplyText = `Regarding "${q}": Based on your parsed resume, your ATS readability score is ${resume.ats_score || (missingKeywordsList.length === 0 ? 88 : 68)}/100. To boost your conversion, ${kwPart}rewrite your core achievement bullets using measurable revenue, speed, or throughput metrics.`
+        aiReplyText = `Regarding "${q}": ${typeof resume.ats_score === 'number' ? `Based on your parsed resume, your ATS readability score is ${resume.ats_score}/100. ` : ''}To boost your conversion, ${kwPart}rewrite your core achievement bullets using measurable revenue, speed, or throughput metrics.`
       }
 
       const aiMsg = { sender: 'ai', text: typeof aiReplyText === 'string' ? aiReplyText : JSON.stringify(aiReplyText) }
@@ -457,7 +457,7 @@ export default function DetailedDiagnosis({ reportData, initialTab = 'resume' })
                       ? 'bg-amber-500/15 border-amber-500/30 text-amber-600 dark:text-amber-400'
                       : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
                   }`}>
-                    {resume.ats_score || (missingKeywordsList.length === 0 ? 88 : 68)}
+                    {typeof resume.ats_score === 'number' ? resume.ats_score : '—'}
                   </div>
                 </div>
               </div>

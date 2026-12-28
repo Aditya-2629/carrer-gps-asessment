@@ -977,32 +977,50 @@ export const performDeterministicTriage = performLocalPreTriage
 export async function executeSinglePassSynthesis({ triage, user, resumeJson, liveLinkedinData, liveLinkedinPosts, options = {} }) {
   const startTime = Date.now()
 
-  // Evaluate LinkedIn in Node (~5ms)
-  const recruiterSeo = calculateRecruiterSeoScore({
-    headline: liveLinkedinData?.headline || '',
-    about: liveLinkedinData?.about || '',
-    experiences: liveLinkedinData?.experiences || [],
-    targetRole: triage.targetRole,
-  })
-
-  const deterministicOpts = buildDeterministicOptimizations(
-    liveLinkedinData || {},
-    {
-      targetRole: triage.targetRole,
-      verifiedSkills: triage.verifiedSkills,
-      canonicalResume: resumeJson,
-    }
+  // Evaluate LinkedIn in Node only when a real scraped profile exists.
+  // Sprint 2 honesty rule: never synthesize recruiterSeo, headlines, or
+  // thoughtLeadership when liveLinkedinData is null or unavailable.
+  const hasLiveLinkedinProfile = Boolean(
+    liveLinkedinData &&
+    typeof liveLinkedinData === 'object' &&
+    Object.keys(liveLinkedinData).length > 0 &&
+    liveLinkedinData.dataAvailable !== false &&
+    liveLinkedinData.status !== 'could-not-access' &&
+    liveLinkedinData.reason !== 'scrape_failed' &&
+    liveLinkedinData.reason !== 'not_provided' &&
+    (liveLinkedinData.headline || liveLinkedinData.about || (Array.isArray(liveLinkedinData.experiences) && liveLinkedinData.experiences.length > 0))
   )
-  const headlines = ensureOpenToWorkInHeadlines(deterministicOpts?.headlines || [])
+  const recruiterSeo = hasLiveLinkedinProfile
+    ? calculateRecruiterSeoScore({
+        headline: liveLinkedinData?.headline || '',
+        about: liveLinkedinData?.about || '',
+        experiences: liveLinkedinData?.experiences || [],
+        targetRole: triage.targetRole,
+      })
+    : null
 
-  const isGhostPosts = true
+  const deterministicOpts = hasLiveLinkedinProfile
+    ? buildDeterministicOptimizations(
+        liveLinkedinData,
+        {
+          targetRole: triage.targetRole,
+          verifiedSkills: triage.verifiedSkills,
+          canonicalResume: resumeJson,
+        }
+      )
+    : null
+  const headlines = hasLiveLinkedinProfile
+    ? ensureOpenToWorkInHeadlines(deterministicOpts?.headlines || [])
+    : []
 
-  const thoughtLeadership = buildDeterministicThoughtLeadership(
-    triage.targetRole,
-    triage.verifiedSkills,
-    resumeJson?.projects || resumeJson?.experience || [],
-    true
-  )
+  const thoughtLeadership = hasLiveLinkedinProfile
+    ? buildDeterministicThoughtLeadership(
+        triage.targetRole,
+        triage.verifiedSkills,
+        resumeJson?.projects || resumeJson?.experience || [],
+        true
+      )
+    : null
 
   const systemPrompt = `You are the Lead Executive Career Architect at Career GPS.
 Generate a comprehensive, recruiter-grade ATS and Career Diagnosis Report in STRICT JSON format.
@@ -1037,7 +1055,7 @@ Deterministic ATS Health Score: ${triage.deterministicScores.overall}/100 (Marke
 Quantified Bullets: ${triage.quantifiedCount}/${triage.totalBullets} (${triage.metricRatio}%)
 Verified Skills: ${JSON.stringify(triage.verifiedSkills.slice(0, 15))}
 Competency Clusters: ${JSON.stringify(triage.clusters.map((c) => ({ name: c.name, tools: c.tools, demand: c.demandPercentage })))}
-LinkedIn SEO Score: ${recruiterSeo.seoScore}/100 (${recruiterSeo.status})
+LinkedIn SEO Score: ${recruiterSeo ? `${recruiterSeo.seoScore}/100 (${recruiterSeo.status})` : 'Not assessed (LinkedIn profile unavailable — do not invent LinkedIn findings)'}
 
 90-DAY FUNNEL PHASE:
 - Current Phase: ${fd.phase || 'Phase 1'} (${fd.phaseName || 'Resume to Recruiter Calls'})
@@ -1704,38 +1722,49 @@ export async function generateReportBundle(params = {}, options = {}) {
     }
   })
   dynamicPromise.catch(() => {})
+  // Sprint 2 fix: wait for dynamic diagnosis BEFORE generating the action
+  // plan so the plan actually reads the diagnosed cause, bottleneck, and
+  // blockers instead of running blindly in parallel.
+  const actionPlanPromise = dynamicPromise
+    .then(({ result: diagRes }) => {
+      const diag = diagRes?.diagnosis || null
+      return laneDone(params, 'action_plan', 'overall', 'Your action plan is ready…', runCheckpointed('action_plan', () => generateDynamicActionPlan({
+        targetRole,
+        answers,
+        resumeJson,
+        verifiedSkills: triage?.verifiedSkills || [],
+        missingSkills: (freshKeywordAlignment?.missingCoreSkills?.length
+          ? freshKeywordAlignment.missingCoreSkills
+          : freshKeywordAlignment?.missingSupportingSkills) || params.missingSkills || [],
+        missingCoreSkills: freshKeywordAlignment?.missingCoreSkills || [],
+        missingSupportingSkills: freshKeywordAlignment?.missingSupportingSkills || [],
+        skillsOnlyUnverified:
+          params.resumeAgent?.dashboard?.keywordAlignment?.skillsOnlyUnverified ||
+          params.resumeAgent?.keywordAlignment?.skillsOnlyUnverified ||
+          triage?.skillsOnly ||
+          [],
+        bulletAudit: params.bulletAudit || params.resumeAgent?.dashboard?.bulletAudit || [],
+        resumeSectionAudit: params.resumeAgent?.sectionAudit || params.resumeAgent?.dashboard?.sectionAudit || {},
+        linkedinAudit: liveLinkedinData?.sectionAudit || user?.linkedinData?.sectionAudit || {},
+        linkedinSignals: user?.linkedinActivitySignals || {},
+        signals: params.signals || params.resumeAgent?.signals || {},
+        bottleneck: diag?.bottleneck || triage?.deterministicScores || {},
+        diagnosis: diag,
+        diagnosisResult: diagRes || null,
+        funnelStages,
+        funnelDiagnosis: triage?.funnelDiagnosis || funnelStages?.funnelDiagnosis,
+        roleBenchmark: triage?.roleBenchmark || funnelStages?.roleBenchmark,
+        options: { ...options,
+          diagnosis: diag,
+          generateFn: params.actionPlanGenerateFn || options.actionPlanGenerateFn || undefined },
+      }).catch((planErr) => {
+        console.warn('[ReportGen] Dynamic action plan generation error:', planErr.message)
+        return null
+      })))
+    })
   const [report, dynamicActionPlan, freshFullRewrite] = await Promise.all([
     synthesisPromise,
-    laneDone(params, 'action_plan', 'overall', 'Your action plan is ready…', runCheckpointed('action_plan', () => generateDynamicActionPlan({
-      targetRole,
-      answers,
-      resumeJson,
-      verifiedSkills: triage?.verifiedSkills || [],
-      missingSkills: (freshKeywordAlignment?.missingCoreSkills?.length
-        ? freshKeywordAlignment.missingCoreSkills
-        : freshKeywordAlignment?.missingSupportingSkills) || params.missingSkills || [],
-      missingCoreSkills: freshKeywordAlignment?.missingCoreSkills || [],
-      missingSupportingSkills: freshKeywordAlignment?.missingSupportingSkills || [],
-      skillsOnlyUnverified:
-        params.resumeAgent?.dashboard?.keywordAlignment?.skillsOnlyUnverified ||
-        params.resumeAgent?.keywordAlignment?.skillsOnlyUnverified ||
-        triage?.skillsOnly ||
-        [],
-      bulletAudit: params.bulletAudit || params.resumeAgent?.dashboard?.bulletAudit || [],
-      resumeSectionAudit: params.resumeAgent?.sectionAudit || params.resumeAgent?.dashboard?.sectionAudit || {},
-      linkedinAudit: liveLinkedinData?.sectionAudit || user?.linkedinData?.sectionAudit || {},
-      linkedinSignals: user?.linkedinActivitySignals || {},
-      signals: params.signals || params.resumeAgent?.signals || {},
-      bottleneck: triage?.deterministicScores || {},
-      funnelStages,
-      funnelDiagnosis: triage?.funnelDiagnosis || funnelStages?.funnelDiagnosis,
-      roleBenchmark: triage?.roleBenchmark || funnelStages?.roleBenchmark,
-      options: { ...options,
-        generateFn: params.actionPlanGenerateFn || options.actionPlanGenerateFn || undefined },
-    }).catch((planErr) => {
-      console.warn('[ReportGen] Dynamic action plan generation error:', planErr.message)
-      return null
-    }))),
+    actionPlanPromise,
     writerLanePromise,
   ])
 
@@ -2279,11 +2308,17 @@ export async function generateReportBundle(params = {}, options = {}) {
     const unavailable = makeUnavailableLinkedinAgent(linkedinUnavailableReason || 'not_provided', null)
     report.linkedin_json = null
     report.linkedin_agent = unavailable
+    report.recruiterSeo = null
+    report.optimizedHeadlines = []
+    report.thoughtLeadership = null
     emitProgress(params, 'linkedin_lane_done', 'linkedin', 'LinkedIn check done…')
   } else if (!liveLinkedinData || !isLinkedinProfileMatchingUrl(liveLinkedinData, effectiveLinkedinUrl)) {
     const unavailable = makeUnavailableLinkedinAgent('scrape_failed', effectiveLinkedinUrl)
     report.linkedin_json = null
     report.linkedin_agent = unavailable
+    report.recruiterSeo = null
+    report.optimizedHeadlines = []
+    report.thoughtLeadership = null
     emitProgress(params, 'linkedin_lane_done', 'linkedin', 'LinkedIn check done…')
   } else {
     report.linkedin_json = liveLinkedinData
@@ -2366,8 +2401,9 @@ export async function generateReportBundle(params = {}, options = {}) {
 
   const resumeScoreRaw = report.resume_agent?.dashboard?.score ?? triage?.deterministicScores?.overall ?? null
   let resumeScore100 = resumeScoreRaw == null ? null : Number(resumeScoreRaw)
+  if (!Number.isFinite(resumeScore100)) resumeScore100 = null
   const marketMatchLow = computedMarketMatchPct != null && computedMarketMatchPct < 65
-  if (missingTargetCount >= 10 || marketMatchLow) {
+  if (resumeScore100 != null && (missingTargetCount >= 10 || marketMatchLow)) {
     resumeScore100 = Math.min(resumeScore100, 74)
   }
   const resume25 = resumeScore100 == null ? null : ((missingTargetCount >= 10 || marketMatchLow)

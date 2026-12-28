@@ -64,7 +64,10 @@ export const __redactQueueForTest = () => ({ waiting: workerQueue.length, active
 function cacheKey(report, options) {
   try {
     const hash = crypto.createHash('sha256').update(JSON.stringify(report || {})).digest('hex')
-    return `${hash}|${options?.teaserModeEnabled ? 1 : 0}|${options?.reportUnlocked ? 1 : 0}`
+    const pct = Number.isFinite(Number(options?.teaserVisiblePercent))
+      ? Math.min(95, Math.max(10, Number(options.teaserVisiblePercent)))
+      : 50
+    return `${hash}|${options?.teaserModeEnabled ? 1 : 0}|${options?.reportUnlocked ? 1 : 0}|${pct}`
   } catch {
     return null
   }

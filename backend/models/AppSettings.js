@@ -100,7 +100,7 @@ export function normalizeSocialLinksConfig(raw) {
 const appSettingsSchema = new mongoose.Schema(
   {
     key: { type: String, default: 'global', unique: true },
-    teaserModeEnabled: { type: Boolean, default: false },
+    teaserModeEnabled: { type: Boolean, default: true },
     teaserVisiblePercent: { type: Number, default: 50 },
     callBookingUrl: {
       type: String,

@@ -708,56 +708,21 @@ export function applyJdWeaveFallback(bullets = [], weavePlan = {}, { maxWeaves =
   const usedBullets = new Set(anchoredWriterWeaves.map((w) => s73(w.bulletId)))
   const usedClauseTemplates = new Set()
 
-  // Deterministic clause-append enforcement for one anchored
-  // assignment the writer skipped (or only declared in
-  // addedKeywords without writing it — a false weave until the
-  // skill is literally in the bullet text).
-  // Returns { ok } or { ok:false, reason, bulletChars, cap } — the
-  // clause appends whole or not at all (truncation guard).
-  const appendAnchoredWeave = (bullet, skill, sense, source) => {
-    const rawBase = resolveShippedRewriteText(bullet).trim()
-    // Base already truncated ("...modernization, including spring
-    // Framewo...") — appending onto garble only garbles more.
-    if (/(?:\.\.\.|…)\s*$/.test(rawBase)) {
-      return { ok: false, reason: 'append_base_already_truncated',
-        bulletChars: rawBase.length, cap: WEAVE_APPEND_MAX_CHARS }
-    }
-    const base = rawBase.replace(/[.;\s]+$/, '')
-    const { clause, templateId } = weaveClauseForSkill(skill, {
-      bulletText: s73(bullet.original) || s73(bullet.originalText) || rawBase,
-      bulletId: s73(bullet.bulletId), avoidTemplates: usedClauseTemplates })
-    const candidate = `${base}${clause}.`
-    if (candidate.length > WEAVE_APPEND_MAX_CHARS) {
-      return { ok: false, reason: 'append_would_exceed_bullet_cap',
-        bulletChars: candidate.length, cap: WEAVE_APPEND_MAX_CHARS }
-    }
-    // Verify6: stamp the clause into EVERY shipped alias, not only
-    // rewritten/rewrittenText/text — a consumer reading
-    // proposedRewrite/rewrite/improved shipped the pre-weave text.
-    syncShippedRewriteAliases(bullet, candidate)
-    bullet.addedKeywords = [...new Set([...(Array.isArray(bullet.addedKeywords) ? bullet.addedKeywords.filter((k) => s73(k)) : []), skill])]
-    bullet.wovenMissingSkills = [...new Set([...(Array.isArray(bullet.wovenMissingSkills) ? bullet.wovenMissingSkills.filter((k) => s73(k)) : []), skill])]
-    bullet.keywordStatus = 'suggested_unverified'
-    bullet.needsConfirmation = true
-    bullet.weaveSource = source
-    usedBullets.add(s73(bullet.bulletId))
-    usedClauseTemplates.add(templateId)
-    wovenSkillKeys.add(skill.toLowerCase())
-    budget -= 1
-    woven.push({
-      skill, bulletId: bullet.bulletId, anchorScore: sense.score,
-      reasons: sense.reasons, source,
-      status: 'suggested_unverified',
-      disclosure: `"${skill}" was woven into the anchor bullet by code fallback (the writer had left it out); it is suggested-unverified, will be disclosed in the prep doc, and is proven only if the candidate confirms it.`,
-    })
-    return { ok: true }
-  }
+  // Decision #2 (Sprint 1): clause stapling is DISABLED. Unwoven JD skills
+  // go ONLY to Skills Wall + Prep Doc (honest gap note), never stapled into bullets.
+  const appendAnchoredWeave = (_bullet, skill) => ({
+    ok: false,
+    reason: 'clause_stapling_disabled_wall_only',
+    bulletChars: 0,
+    cap: WEAVE_APPEND_MAX_CHARS,
+    skill,
+  })
   const recordAppendSkip = (skill, bullet, res) => {
     skipped.push({
       skill, bulletId: bullet?.bulletId || null, reason: res.reason,
       disposition: 'wall_only_prep_verify',
       bulletChars: res.bulletChars, cap: res.cap,
-      disclosure: `"${skill}" has an anchored bullet but appending the weave clause would make it ${res.bulletChars} chars (cap ${res.cap}) or the base text is already truncated, so no clause was appended — a truncated clause must never ship. The skill stays wall-only + prep-verify.`,
+      disclosure: `"${skill}" was NOT stapled into a bullet (Decision #2: no clause stapling). It remains in the Skills Wall + Prep Doc as an honest gap note until confirmed in a real work example.`,
     })
   }
 

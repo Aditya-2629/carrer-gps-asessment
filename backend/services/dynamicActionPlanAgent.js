@@ -643,9 +643,24 @@ export async function generateDynamicActionPlan({
   linkedinSignals = {},
   signals = {},
   bottleneck = {},
+  diagnosis = null,
+  diagnosisResult = null,
   funnelStages = {},
   options = {},
 } = {}) {
+  const effectiveDiagnosis = diagnosis || diagnosisResult?.diagnosis || options.diagnosis || null
+  const diagnosisCause = typeof effectiveDiagnosis?.primaryCause?.statement === 'string'
+    ? effectiveDiagnosis.primaryCause.statement.trim() : ''
+  const diagnosisBottleneckStage = typeof effectiveDiagnosis?.bottleneck?.stage === 'string'
+    ? effectiveDiagnosis.bottleneck.stage.trim() : ''
+  const diagnosisBottleneckTitle = typeof effectiveDiagnosis?.bottleneck?.title === 'string'
+    ? effectiveDiagnosis.bottleneck.title.trim() : ''
+  const diagnosisBottleneckSummary = typeof effectiveDiagnosis?.bottleneck?.summary === 'string'
+    ? effectiveDiagnosis.bottleneck.summary.trim() : ''
+  const diagnosisFirstTest = typeof effectiveDiagnosis?.firstTest?.action === 'string'
+    ? effectiveDiagnosis.firstTest.action.trim() : ''
+  const diagnosisUnknowns = Array.isArray(effectiveDiagnosis?.unknowns)
+    ? effectiveDiagnosis.unknowns.filter((u) => typeof u === 'string' && u.trim()).slice(0, 5) : []
   const startTime = Date.now()
   const variationSeed = options.variationSeed || Date.now()
   const presentCompany = options.presentCompany || resumeJson?.experience?.[0]?.company || resumeJson?.experiences?.[0]?.company || ''
@@ -700,7 +715,8 @@ export async function generateDynamicActionPlan({
     presentCompany,
     options: {
       ...options,
-      variationSeed,
+      diagnosis: effectiveDiagnosis,
+      diagnosisCause,
       skillsOnlyUnverified: skillsOnlyList,
       funnelDiagnosis,
       roleBenchmark,
@@ -809,6 +825,14 @@ Missing Core Market Skills (${Array.isArray(missingCoreSkills) ? missingCoreSkil
 Missing Supporting Skills: ${(Array.isArray(missingSupportingSkills) ? missingSupportingSkills : []).slice(0, 5).join(', ') || 'None'}
 Listed in Skills Only (Unverified in Bullets): ${skillsOnlyList.slice(0, 10).join(', ') || 'None flagged'}
 LinkedIn Audit Gaps: ${linkedinGapParts.join('; ') || 'No LinkedIn audit gaps provided — LinkedIn may be unassessed; do not claim headline/featured/activity findings'}
+${diagnosisCause || diagnosisBottleneckTitle ? `VERIFIED ROOT-CAUSE DIAGNOSIS (MUST DRIVE THE PLAN):
+- Primary Cause: ${diagnosisCause || 'Not established'}
+- Diagnosed Bottleneck: ${diagnosisBottleneckTitle || 'Not established'}${diagnosisBottleneckStage ? ` (stage: ${diagnosisBottleneckStage})` : ''}
+- Bottleneck Summary: ${diagnosisBottleneckSummary || 'N/A'}
+- Recommended First Test: ${diagnosisFirstTest || 'N/A'}
+- Sponsorship / Visa Signal: ${answerText(answers.sponsor ?? answers.sponsorship ?? answers.needsSponsorship ?? answers.visa ?? answers.workAuthorization) || 'Not specified'}
+- Job Type Preference: ${answerText(answers.jobType ?? answers.jobTypes ?? answers.employmentType) || 'Not specified'}
+- Open Unknowns: ${diagnosisUnknowns.length ? diagnosisUnknowns.join(' | ') : 'None'}` : ''}
 
 OUTPUT JSON SCHEMA:
 {

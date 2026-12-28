@@ -1,25 +1,22 @@
-// Round7 (28 Dec): poses import the bundled webps that already live
-// in this folder. The previous '/mascot/posters/*.webp' public paths
-// 404 in any tree without public/mascot/posters (proven local
-// round6/7) and their presence on GitHub main was unverified.
-// Bundled imports are hashed by Vite and cannot 404 if the build
-// passes. Push manifest: these 14 webps must already be tracked on
-// main (they are in the local tree) or the push must carry them —
-// verify before push, see morning report round7 manifest.
-import mascotWave from './mascot_wave.webp'
-import mascotThinking from './mascot_thinking.webp'
-import mascotReading from './mascot_reading.webp'
-import mascotLaptop from './mascot_laptop.webp'
-import mascotChart from './mascot_chart.webp'
-import mascotClipboard from './mascot_clipboard.webp'
-import mascotRoadmap from './mascot_roadmap.webp'
-import mascotThumbsup from './mascot_thumbsup.webp'
-import mascotAngry from './mascot_angry.webp'
-import mascotHappy from './mascot_happy.webp'
-import mascotSad from './mascot_sad.webp'
-import mascotShocked from './mascot_shocked.webp'
-import mascotIdle from './mascot_idle.webp'
-import mascotWorking from './mascot_working.webp'
+// Canonical poster URLs backed by the real tracked assets in public/mascot/posters/.
+// Eliminates the 14 missing local ./mascot_*.webp Vite import errors without adding
+// any duplicate mascot system (animated webms live alongside in public/mascot/web/).
+const mascotWave = '/mascot/posters/wave-hello.webp'
+const mascotThinking = '/mascot/posters/thinking.webp'
+const mascotReading = '/mascot/posters/thinking.webp'
+const mascotLaptop = '/mascot/posters/laptop-working.webp'
+const mascotChart = '/mascot/posters/chart-point.webp'
+const mascotClipboard = '/mascot/posters/chart-point.webp'
+const mascotRoadmap = '/mascot/posters/roadmap-point.webp'
+const mascotThumbsup = '/mascot/posters/thumbsup.webp'
+const mascotAngry = '/mascot/posters/angry.webp'
+const mascotHappy = '/mascot/posters/happy-dance.webp'
+const mascotSad = '/mascot/posters/facepalm.webp'
+const mascotShocked = '/mascot/posters/shocked.webp'
+const mascotIdle = '/mascot/posters/wave-hello.webp'
+const mascotWorking = '/mascot/posters/laptop-working.webp'
+const mascotTrophy = '/mascot/posters/trophy-lift.webp'
+const mascotSiuuu = '/mascot/posters/ronaldo-suuu.webp'
 
 export {
   mascotWave,
@@ -36,6 +33,8 @@ export {
   mascotShocked,
   mascotIdle,
   mascotWorking,
+  mascotTrophy,
+  mascotSiuuu,
 }
 
 export const MASCOT_POSES = {
@@ -53,6 +52,8 @@ export const MASCOT_POSES = {
   shocked: mascotShocked,
   idle: mascotIdle,
   working: mascotWorking,
+  trophy: mascotTrophy,
+  siuuu: mascotSiuuu,
 }
 
 export const MASCOT_ASSETS = {
@@ -96,10 +97,10 @@ export const MASCOT_ASSETS = {
   plan: mascotRoadmap,
 
   success: mascotThumbsup,
-  celebrate: mascotThumbsup,
+  celebrate: mascotTrophy,
   victory: mascotHappy,
-  offer: mascotThumbsup,
-  siuuu: mascotThumbsup,
+  offer: mascotTrophy,
+  siuuu: mascotSiuuu,
 
   error: mascotShocked,
   alert: mascotAngry,
@@ -120,11 +121,6 @@ let hasPreloaded = false
 export function preloadMascotAssets() {
   if (typeof window === 'undefined' || hasPreloaded) return
   hasPreloaded = true
-  // Bundle (25 Dec, round 2): all 14 pose webps total ~3.4 MB (wave alone
-  // 1.15 MB). Preloading them on copilot mount made them compete with the
-  // first screen. They now warm the cache on the first idle slot (4s
-  // ceiling) and never on data-saver / 2G — poses still load on demand
-  // via getMascotPose when actually shown.
   const conn = navigator.connection
   if (conn && (conn.saveData || /(^|-)2g$/.test(conn.effectiveType || ''))) return
   const warm = () => {

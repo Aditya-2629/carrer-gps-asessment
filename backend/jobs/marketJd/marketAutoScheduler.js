@@ -14,8 +14,24 @@ import JobMarketBucket from '../../models/JobMarketBucket.js'
 import VisitorSession from '../../models/VisitorSession.js'
 import ReportJob from '../../models/ReportJob.js'
 import { inFlightFastCatch } from '../../agents/resume/market/marketJdRetriever.js'
-import { runDetachedBackgroundScrape, executeBucketRefresh } from './marketJdJobs.js'
+import { runDetachedBackgroundScrape, executeBucketRefresh, JD_TARGET_COUNT } from './marketJdJobs.js'
 import { runSelfLearningRollup } from '../../agents/resume/market/marketLearning.js'
+
+export { JD_TARGET_COUNT }
+
+/**
+ * Sprint 3: deterministic enrichment eligibility check.
+ * Partial buckets (including 35-99 JDs) and stale/flagged buckets MUST top up toward 100.
+ */
+export function bucketNeedsFullEnrichment(bucket, { nowMs = Date.now() } = {}) {
+  if (!bucket || typeof bucket !== 'object') return false
+  if (bucket.needsFullEnrichment === true) return true
+  const count = Number(bucket.jobCount) || 0
+  if (count < JD_TARGET_COUNT) return true
+  if (!bucket.lastSuccessfulRefreshAt) return true
+  const ageMs = nowMs - new Date(bucket.lastSuccessfulRefreshAt).getTime()
+  return !Number.isFinite(ageMs) || ageMs >= THIRTY_DAYS_MS
+}
 
 export const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000
 export const ENRICHMENT_COOLDOWN_MS = 10 * 60 * 1000 // 10 minutes minimum cooldown
@@ -174,11 +190,11 @@ async function checkAndScheduleStaleBucketsInner() {
   lastRunAt = new Date()
 
   try {
-    // ── Priority 1: Pick ONE bucket needing < 45 JD enrichment ──
+    // ── Priority 1: Pick ONE bucket needing < 100 JD top-up enrichment (incl. 35-99) ──
     let targetBucket = await JobMarketBucket.findOne({
       $or: [
         { needsFullEnrichment: true },
-        { jobCount: { $gte: 8, $lt: 45 } },
+        { jobCount: { $lt: JD_TARGET_COUNT } },
       ],
       status: { $ne: 'refreshing' },
     }).sort({ updatedAt: 1 })
@@ -223,10 +239,11 @@ async function checkAndScheduleStaleBucketsInner() {
 
     try {
       if (isEnrichmentTask) {
-        await runDetachedBackgroundScrape(targetBucket.bucketKey)
+        const res = await runDetachedBackgroundScrape(targetBucket.bucketKey)
+        const reachedTarget = Boolean(res?.success && (Number(res?.jobCount) || 0) >= JD_TARGET_COUNT)
         await JobMarketBucket.updateOne(
           { bucketKey: targetBucket.bucketKey },
-          { $set: { needsFullEnrichment: false } }
+          { $set: { needsFullEnrichment: !reachedTarget } }
         ).catch(() => {})
       } else {
         await executeBucketRefresh(targetBucket.bucketKey, { source: 'auto_scheduler' })
@@ -280,6 +297,8 @@ export default {
   initMarketAutoScheduler,
   isSystemIdle,
   getSchedulerTelemetry,
+  bucketNeedsFullEnrichment,
+  JD_TARGET_COUNT,
   THIRTY_DAYS_MS,
   ENRICHMENT_COOLDOWN_MS,
   TICK_FREQUENCY_MS,

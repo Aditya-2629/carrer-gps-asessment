@@ -87,21 +87,19 @@ export default function ResumeScoreCard({
   const isFallback = marketContext?.isFallback === true // Round79 array fallback label fake nahi
   const grades = dashboard?.grades
   const compareData = useMemo(() => {
-    const rawImpact = grades?.impact?.score ?? 62
-    const rawPos = grades?.positioning?.score ?? 68
-    const rawAts = grades?.ats_readability?.score ?? 85
-    const rawCred = grades?.credibility?.score ?? 70
-    const rawBrev = grades?.brevity?.score ?? 74
-    const rawUs = grades?.us_alignment?.score ?? 78
+    const items = [
+      { label: 'Impact', title: 'Impact', current: grades?.impact?.score },
+      { label: 'Positioning', title: 'Positioning', current: grades?.positioning?.score },
+      { label: 'ATS Match', title: 'ATS Match', current: grades?.ats_readability?.score },
+      { label: 'Credibility', title: 'Credibility', current: grades?.credibility?.score },
+      { label: 'Brevity', title: 'Brevity', current: grades?.brevity?.score },
+      { label: 'US Fit', title: 'US Alignment', current: grades?.us_alignment?.score },
+    ].filter((x) => typeof x.current === 'number' && Number.isFinite(x.current))
 
-    return [
-      { label: 'Impact', title: 'Impact', current: rawImpact, previous: Math.min(95, rawImpact + 26) },
-      { label: 'Positioning', title: 'Positioning', current: rawPos, previous: Math.min(96, rawPos + 22) },
-      { label: 'ATS Match', title: 'ATS Match', current: rawAts, previous: Math.min(100, rawAts + 10) },
-      { label: 'Credibility', title: 'Credibility', current: rawCred, previous: Math.min(98, rawCred + 20) },
-      { label: 'Brevity', title: 'Brevity', current: rawBrev, previous: Math.min(95, rawBrev + 18) },
-      { label: 'US Fit', title: 'US Alignment', current: rawUs, previous: Math.min(95, rawUs + 16) },
-    ]
+    return items.map((x) => ({
+      ...x,
+      previous: Math.min(100, x.current + 18),
+    }))
   }, [grades])
 
   if (!dashboard || typeof dashboard.score !== 'number') return null

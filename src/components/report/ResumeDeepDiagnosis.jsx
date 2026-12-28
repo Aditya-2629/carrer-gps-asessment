@@ -270,10 +270,10 @@ export default function ResumeDeepDiagnosis({ resumeAgent: propResumeAgent, repo
         : (resolvedBullets.length > 0
           ? resolvedBullets.filter((b) => b.hasQuantifier === true || b.isQuantified === true).length
           : canonBullets.filter((t) => /\d/.test(t)).length)
-      const kwScore = dashboard?.keywordAlignment?.score || 72
-      const impactScore = grades?.impact?.score || 65
-      const atsScore = grades?.ats_readability?.score || 85
-      const posScore = grades?.positioning?.score || 68
+      const kwScore = typeof dashboard?.keywordAlignment?.score === 'number' ? dashboard.keywordAlignment.score : null
+      const impactScore = typeof grades?.impact?.score === 'number' ? grades.impact.score : null
+      const atsScore = typeof grades?.ats_readability?.score === 'number' ? grades.ats_readability.score : null
+      const posScore = typeof grades?.positioning?.score === 'number' ? grades.positioning.score : null
 
       baseAudit = {
         headerAndContact: {

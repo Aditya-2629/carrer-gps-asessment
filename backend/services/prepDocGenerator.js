@@ -322,13 +322,19 @@ function extractSkillsCorpus(canonicalResume = {}, fullRewrite = null, bulletRew
       parts.push(typeof b === 'string' ? b : (b && typeof b === 'object' && typeof b.text === 'string' ? b.text : ''))
     }
   }
-  if (fullRewrite?.categorizedSkills && typeof fullRewrite.categorizedSkills === 'object') {
-    for (const list of Object.values(fullRewrite.categorizedSkills)) {
+  // Decision #3: read canonical shippedResume directly when available.
+  const shippedWall = fullRewrite?.skillsWall || fullRewrite?.categorizedSkills
+  if (shippedWall && typeof shippedWall === 'object') {
+    for (const list of Object.values(shippedWall)) {
       if (Array.isArray(list)) parts.push(...list.filter((x) => typeof x === 'string'))
     }
   }
-  if (typeof (fullRewrite?.shippedSummary || fullRewrite?.rewrittenSummary) === 'string') parts.push(fullRewrite.shippedSummary || fullRewrite.rewrittenSummary)
-  for (const b of Array.isArray(bulletRewrites) ? bulletRewrites : []) {
+  const shippedSummary = fullRewrite?.summary || fullRewrite?.shippedSummary || fullRewrite?.rewrittenSummary
+  if (typeof shippedSummary === 'string') parts.push(shippedSummary)
+  const sourceBullets = (Array.isArray(fullRewrite?.bullets) && fullRewrite.bullets.length)
+    ? fullRewrite.bullets
+    : (Array.isArray(bulletRewrites) ? bulletRewrites : [])
+  for (const b of sourceBullets) {
     if (!b || typeof b !== 'object' || Array.isArray(b)) continue
     if (typeof b.rewritten === 'string') parts.push(b.rewritten)
     if (typeof b.rewrittenText === 'string') parts.push(b.rewrittenText)
@@ -704,10 +710,14 @@ export function repairPrepDocGrounding(prepDoc = {}, { corpusText = '', seedBull
 // DEFEND gate expected list: writer bullets + prepDocEntries +
 // redistributed — one entry for every suggested metric/baseline.
 function expectedDefendItemsOf(userDoc) {
+  // Decision #3: prefer canonical shippedReport/shippedResume directly.
+  const shipped = userDoc?.aiReport?.shippedReport || userDoc?.aiReport?.resume_agent?.shippedResume || null
   const fullRewrite = userDoc?.aiReport?.fullResumeRewrite || null
-  const bullets = Array.isArray(fullRewrite?.bullets) && fullRewrite.bullets.length > 0
-    ? fullRewrite.bullets
-    : (Array.isArray(userDoc?.aiReport?.bulletRewrites) ? userDoc.aiReport.bulletRewrites : [])
+  const bullets = (Array.isArray(shipped?.bullets) && shipped.bullets.length > 0)
+    ? shipped.bullets
+    : (Array.isArray(fullRewrite?.bullets) && fullRewrite.bullets.length > 0
+      ? fullRewrite.bullets
+      : (Array.isArray(userDoc?.aiReport?.bulletRewrites) ? userDoc.aiReport.bulletRewrites : []))
   return collectExpectedDefendItems({
     bullets,
     prepDocEntries: fullRewrite?.prepDocEntries || userDoc?.aiReport?.prepDocEntries || [],

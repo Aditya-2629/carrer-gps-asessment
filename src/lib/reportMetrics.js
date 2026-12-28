@@ -378,6 +378,8 @@ const bulletRewriteOf = (b) => {
   return best
 }
 export function bulletRewriteSources(reportData) {
+  const shipped = reportData?.shippedReport?.bullets || reportData?.resume_agent?.shippedResume?.bullets
+  if (Array.isArray(shipped) && shipped.length > 0) return [shipped]
   const ra = reportData?.resume_agent || {}
   const dash = ra.dashboard || reportData?.dashboard || {}
   return [
@@ -388,6 +390,22 @@ export function bulletRewriteSources(reportData) {
   ].filter((a) => Array.isArray(a) && a.length)
 }
 export function resolveBulletRewrites(reportData) {
+  // Decision #3 single source of truth: when canonical shippedResume/shippedReport
+  // bullets exist, return them directly without merging legacy audit aliases.
+  const canonicalBullets = reportData?.shippedReport?.bullets || reportData?.resume_agent?.shippedResume?.bullets
+  if (Array.isArray(canonicalBullets) && canonicalBullets.length > 0) {
+    return canonicalBullets.map((b) => {
+      const rw = bulletRewriteOf(b)
+      return {
+        ...b,
+        original: bulletOriginalOf(b),
+        rewrite: rw,
+        rewritten: rw,
+        rewrittenText: rw,
+        proposedRewrite: rw,
+      }
+    })
+  }
   const ra = reportData?.resume_agent || {}
   const dash = ra.dashboard || reportData?.dashboard || {}
   const audit = (Array.isArray(dash.bulletAudit) && dash.bulletAudit.length) ? dash.bulletAudit

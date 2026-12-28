@@ -1254,7 +1254,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
       default: {
         document: {
           run: { font: 'Calibri', size: bodySize, color: '222222' },
-          paragraph: { spacing: { line: config.lineSpacing || 264 } }, // 264=1.10 normal; fit pass 252=1.05, body stays 10pt
+          paragraph: { spacing: { line: config.lineSpacing || 278 } }, // Q4 Option B: 278=1.16 (1.12-1.18 parity with PDF), body 10pt
         },
       },
     },
@@ -1584,15 +1584,14 @@ export async function buildAtsTailoredDocx(canonicalResume = {}, tailoredBullets
   const fitAttempts = [
     {},
     { tightSpacing: true, tightMargin: true },
-    { tightSpacing: true, tightMargin: true, lineSpacing: 252 },
-    { tightSpacing: true, tightMargin: true, lineSpacing: 240 }, // single spacing, last readable step
+    { tightSpacing: true, tightMargin: true, lineSpacing: 270 }, // Q4 Option B floor: 1.125 (never single-spaced)
   ]
   let bestBuffer = null
   let fitPages = null
   let fitMeasured = null
   let fitAttempt = 0
   for (let i = 0; i < fitAttempts.length; i++) {
-    Object.assign(config, { tightSpacing: false, tightMargin: false, lineSpacing: 264 }, fitAttempts[i])
+    Object.assign(config, { tightSpacing: false, tightMargin: false, lineSpacing: 278 }, fitAttempts[i])
     config.contactHeaderReport = {}
     const doc = buildDocxModel(sanitizedResume, config)
     bestBuffer = await Packer.toBuffer(doc)

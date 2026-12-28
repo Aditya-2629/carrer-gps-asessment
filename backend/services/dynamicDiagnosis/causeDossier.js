@@ -202,7 +202,9 @@ const ANSWER_KEYS = [
   'outreach', 'referralsMonth', 'recruiterScreens', 'assessments',
   'aiInterviews', 'technicalRounds', 'finalRounds', 'offers', 'joiningStatus',
   'interviews', 'humanScreen', 'DropOffStage', 'biggestChallenge',
-  'biggestProblem', 'alreadyTried', 'frustration', 'conflictFollowUp', 'helpNeed', 'visa',
+  'biggestProblem', 'alreadyTried', 'frustration', 'conflictFollowUp', 'helpNeed',
+  'visa', 'sponsor', 'sponsorship', 'needsSponsorship', 'workAuthorization',
+  'jobType', 'jobTypes', 'employmentType',
   'location', 'experience', 'profileStage', 'searchDuration', 'prepLevel',
   'SwitchReason',
 ]
@@ -442,7 +444,9 @@ export function buildCauseDossier(input = {}) {
   addEvidence('funnel', 'Screen-to-technical rate %', rates.screenToTechPct)
   addEvidence('funnel', 'Technical-to-final rate %', rates.techToFinalPct)
   addEvidence('funnel', 'Easy Apply share %', funnel.easyApplyPct)
-  addEvidence('answers', 'Work authorization', safeAnswers.visa || null)
+  addEvidence('answers', 'Work authorization', safeAnswers.visa || safeAnswers.workAuthorization || null)
+  addEvidence('answers', 'Sponsorship requirement', safeAnswers.sponsor ?? safeAnswers.sponsorship ?? safeAnswers.needsSponsorship ?? null)
+  addEvidence('answers', 'Job type preference', safeAnswers.jobType ?? safeAnswers.jobTypes ?? safeAnswers.employmentType ?? null)
   addEvidence('answers', 'Target role', redact(targetRole || safeAnswers.targetRole || '', 120) || null)
   addEvidence('answers', 'Experience (self-reported)', safeAnswers.experience || null)
   addEvidence('answers', 'Biggest challenge (self-reported)', safeAnswers.biggestChallenge || safeAnswers.frustration || null)

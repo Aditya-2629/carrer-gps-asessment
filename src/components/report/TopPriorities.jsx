@@ -149,10 +149,18 @@ export default function TopPriorities({ missionBoardData, resumeAgent, reportDat
     ? reportData.canonicalNumbers.overallScore
     : typeof reportData?.career_health_score === 'number'
       ? reportData.career_health_score
-      : reportData?.career_health_score?.overall) || 50
-  const xpCurrent = Number(missionBoardData?.xp_current) || Math.round(healthScore * 10)
+      : (typeof reportData?.career_health_score?.overall === 'number'
+          ? reportData.career_health_score.overall
+          : null))
+  const xpCurrent = Number.isFinite(Number(missionBoardData?.xp_current))
+    ? Number(missionBoardData.xp_current)
+    : (healthScore != null ? Math.round(healthScore * 10) : null)
   const rawXpLevel = missionBoardData?.xp_level
-  const xpLevel = typeof rawXpLevel === 'string' ? rawXpLevel : (healthScore >= 75 ? 'Level 5: Offer Master' : healthScore >= 60 ? 'Level 4: Market Strategist' : 'Level 3: Active Optimizer')
+  const xpLevel = typeof rawXpLevel === 'string'
+    ? rawXpLevel
+    : healthScore == null
+      ? 'Score pending'
+      : (healthScore >= 75 ? 'Level 5: Offer Master' : healthScore >= 60 ? 'Level 4: Market Strategist' : 'Level 3: Active Optimizer')
   const xpGoal = 1000
 
   const handleActionClick = (item) => {
@@ -274,7 +282,7 @@ export default function TopPriorities({ missionBoardData, resumeAgent, reportDat
                   </span>
                 </div>
                 <div className="text-xs font-mono font-semibold text-[var(--emerald)]">
-                  {xpCurrent} / {xpGoal} XP to next milestone
+                  {xpCurrent != null ? `${xpCurrent} / ${xpGoal} XP to next milestone` : 'Complete assessment for XP progress'}
                 </div>
               </div>
 

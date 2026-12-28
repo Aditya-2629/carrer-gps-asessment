@@ -10,7 +10,7 @@ import { ProviderError, PROVIDER_ERROR_CODES } from './providerErrors.js'
 import { keyPools } from './roundRobinKeyManager.js'
 import { providerRoutingForModel } from './gptOssProviderOrder.js'
 import { isGeminiModelId, GeminiLaneBlockedError } from './paidLanePolicy.js'
-import { enforceLiveCostCap, recordLiveCostCall, CostCapExceededError } from '../../utils/phase5CostCapGuard.js'
+import { reserveLiveCostCap, releaseLiveCostReservation, recordLiveCostCall, CostCapExceededError } from '../../utils/phase5CostCapGuard.js'
 
 export class OpenRouterProvider {
   constructor(config = {}) {
@@ -85,9 +85,9 @@ export class OpenRouterProvider {
       }
     }
 
-    // Phase 5 live cost cap guard: MUST run BEFORE issuing any HTTP fetch.
-    // Aborts immediately with CostCapExceededError (never swallowed/retried).
-    enforceLiveCostCap({
+    // Phase 5 live cost cap guard: MUST synchronously RESERVE projected cost
+    // BEFORE issuing any HTTP fetch so parallel calls cannot overshoot the cap.
+    const costReservation = reserveLiveCostCap({
       lane: requestId || 'openrouter',
       model: targetModel,
       maxTokens,
@@ -99,6 +99,7 @@ export class OpenRouterProvider {
     const keysToTry = orderedKeys.length > 0 ? orderedKeys : (activeApiKey ? [activeApiKey] : [])
     let lastError = null
 
+    try {
     for (const keyInUse of keysToTry) {
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), effectiveTimeoutMs)
@@ -207,8 +208,10 @@ export class OpenRouterProvider {
           isFree: String(data?.model || targetModel).endsWith(':free'),
           inputTokens: data.usage?.prompt_tokens ?? null,
           outputTokens: data.usage?.completion_tokens ?? null,
+          maxTokens,
           costUsd: exactCost,
           generationId: data?.id || requestId || null,
+          reservationId: costReservation?.reservationId || null,
         })
 
         return {
@@ -268,6 +271,9 @@ export class OpenRouterProvider {
       provider: 'openrouter',
       statusCode: 429,
     })
+    } finally {
+      if (costReservation?.reservationId) releaseLiveCostReservation(costReservation.reservationId)
+    }
   }
 }
 

@@ -30,7 +30,7 @@ import {
   skillSense,
 } from '../services/confirmationRecord.js'
 import { determineSkillBucket, cleanTargetRoleTitle, sanitizeAndValidateResume } from '../services/resumeValidator.js'
-import { weaveKeywordsAndBuildLedger, batchWeaveBulletsWithLLM } from '../agents/resume/market/smartKeywordWeaver.js'
+import { weaveKeywordsAndBuildLedger } from '../agents/resume/market/smartKeywordWeaver.js'
 import { llmGateway } from '../ai/gateway/llmGateway.js'
 import { costTracker } from '../utils/costTracker.js'
 import { analyzeTimeline } from '../agents/resume/signals/timelineAnalyzer.js'
@@ -769,6 +769,7 @@ export const generateReport = async (req, res) => {
       }
       const responsePayload = await redactReportAsync(rawPayload, {
         teaserModeEnabled: settings ? Boolean(settings.teaserModeEnabled) : true, // fail-closed
+        teaserVisiblePercent: Number(settings?.teaserVisiblePercent ?? 50),
         reportUnlocked: Boolean(user?.reportUnlocked),
       })
       if (settings?.teaserModeEnabled && !user?.reportUnlocked) {
@@ -861,6 +862,7 @@ export const generateReportStream = async (req, res) => {
       linkedinActivitySignals: user?.linkedinActivitySignals || aiReport?.linkedin_activity_signals || null,
     }, {
       teaserModeEnabled: settings ? Boolean(settings.teaserModeEnabled) : true, // fail-closed
+      teaserVisiblePercent: Number(settings?.teaserVisiblePercent ?? 50),
       reportUnlocked: streamReset.preserved, // coupon-preserved unlock only, warna locked
     })
     try { if (!res.writableEnded) res.write(`data: ${JSON.stringify({ complete: true, report: streamedReport })}\n\n`) } catch { /* client gone */ }
@@ -1179,8 +1181,9 @@ export const getReport = async (req, res) => {
       })
     }
 
-    const settings = await getGlobalSettings().catch(() => ({ teaserModeEnabled: true })) // fail-closed: settings fail = teaser ON
+    const settings = await getGlobalSettings().catch(() => ({ teaserModeEnabled: true, teaserVisiblePercent: 50 })) // fail-closed: settings fail = teaser ON
     const teaserModeEnabled = Boolean(settings.teaserModeEnabled)
+    const teaserVisiblePercent = Number(settings.teaserVisiblePercent ?? 50)
     const candidateReportUnlocked = Boolean(user.reportUnlocked)
     // Admin preview is a full admin read (signed 15-min token): a
     // locked candidate report must not render locked in preview.
@@ -1190,7 +1193,7 @@ export const getReport = async (req, res) => {
     // (admin mein the, candidate mein gayab). Locked par kabhi nahi.
     const readableReport = stampCanonicalNumbers((!teaserModeEnabled || reportUnlocked)
       ? syncRewritesForCandidateRead(user.aiReport) : user.aiReport)
-    const safeReport = await redactReportAsync(readableReport, { teaserModeEnabled, reportUnlocked })
+    const safeReport = await redactReportAsync(readableReport, { teaserModeEnabled, teaserVisiblePercent, reportUnlocked })
     return res.status(200).json({
       ...safeReport,
       teaserModeEnabled,
@@ -1333,6 +1336,7 @@ export const getPublicReportById = async (req, res) => {
       ? syncRewritesForCandidateRead(assessment) : assessment) // Round81
     const safeAssessment = await redactReportAsync(readableAssessment, {
       teaserModeEnabled: teaserSettings.teaserModeEnabled,
+      teaserVisiblePercent: teaserSettings.teaserVisiblePercent,
       reportUnlocked,
     })
 
@@ -1392,6 +1396,7 @@ export const getPublicReportPdfById = async (req, res) => {
     }
 
     const teaserModeEnabled = Boolean(settings.teaserModeEnabled)
+    const teaserVisiblePercent = Number(settings.teaserVisiblePercent ?? 50)
     const reportUnlocked = Boolean(user.reportUnlocked)
     const isLocked = Boolean(teaserModeEnabled && !reportUnlocked)
     console.log(
@@ -1400,6 +1405,7 @@ export const getPublicReportPdfById = async (req, res) => {
 
     const safeAssessment = await redactReportAsync(assessment, {
       teaserModeEnabled,
+      teaserVisiblePercent,
       reportUnlocked,
     })
 
@@ -1636,15 +1642,19 @@ export const downloadAtsResumeDocx = async (req, res) => {
       if (id && txt) editedOverrides.set(id, txt)
     }
 
-    // 2.5. Prioritize applying the LLM's dynamic bulletRewrites / tailoredBullets directly into canonical experiences FIRST
-    const rawDirectRewrites = [
-      ...(Array.isArray(ra.bulletRewrites) ? ra.bulletRewrites : []),
-      ...(Array.isArray(ra.tailoredBullets) ? ra.tailoredBullets : []),
-      ...(Array.isArray(directPayload?.bulletRewrites) ? directPayload.bulletRewrites : []),
-      ...(Array.isArray(directPayload?.tailoredBullets) ? directPayload.tailoredBullets : []),
-      ...(Array.isArray(ra.dashboard?.bulletAudit) ? ra.dashboard.bulletAudit : []),
-      ...(Array.isArray(ra.bulletAudit) ? ra.bulletAudit : []),
-    ].map((rw) => {
+    // 2.5. Decision #3: prefer canonical shippedResume / shippedReport directly.
+    const shippedCanonical = user?.aiReport?.shippedReport || ra.shippedResume || directPayload?.reportData?.shippedReport || null
+    const rawDirectRewrites = (Array.isArray(shippedCanonical?.bullets) && shippedCanonical.bullets.length > 0
+      ? shippedCanonical.bullets
+      : [
+          ...(Array.isArray(ra.bulletRewrites) ? ra.bulletRewrites : []),
+          ...(Array.isArray(ra.tailoredBullets) ? ra.tailoredBullets : []),
+          ...(Array.isArray(directPayload?.bulletRewrites) ? directPayload.bulletRewrites : []),
+          ...(Array.isArray(directPayload?.tailoredBullets) ? directPayload.tailoredBullets : []),
+          ...(Array.isArray(ra.dashboard?.bulletAudit) ? ra.dashboard.bulletAudit : []),
+          ...(Array.isArray(ra.bulletAudit) ? ra.bulletAudit : []),
+        ]
+    ).map((rw) => {
       if (rw?.bulletId && editedOverrides.has(rw.bulletId)) {
         const edited = editedOverrides.get(rw.bulletId)
         return syncShippedRewriteAliases({ ...rw }, edited)
@@ -1693,18 +1703,12 @@ export const downloadAtsResumeDocx = async (req, res) => {
       })
     }
 
-    // 3. Smart Single-Batch Natural Bullet Weaver & Interview Defense Integration
-    const { tailoredExperiences, tailoredProjects, interviewLedger, weaveQualityGate } = await batchWeaveBulletsWithLLM({
-      experiences: canonical.experiences || canonical.experience || [],
-      // Give projects to the weaver too (23 Dec 2026 blind-test bug): ML/GenAI
-      // evidence is often in a project bullet; with experience-only
-      // input that label was never woven at all.
-      projects: canonical.projects || [],
-      targetSkills: missingSkillsList,
-      targetRole: canonical.target_role || ra.targetRole || user?.answers?.targetRole || 'Software Engineer',
-      company: canonical.experiences?.[0]?.company || 'my organization',
-      timeoutMs: 60000, // GPT-OSS weave of a full bullet batch needs a realistic budget
-    })
+    // 3. Decision #3 (Sprint 1): KILL fresh paid LLM weave on admin DOCX download!
+    // Render DOCX strictly from canonical shippedResume / existing rewrites (0 LLM calls).
+    const tailoredExperiences = canonical.experiences || canonical.experience || []
+    const tailoredProjects = canonical.projects || []
+    const interviewLedger = user?.aiReport?.interviewLedger || user?.aiReport?.interview_ledger || ra.interviewLedger || []
+    const weaveQualityGate = user?.aiReport?.weave_quality_gate || null
 
     const weaveAdminFlags = Array.isArray(weaveQualityGate?.adminFlags) ? weaveQualityGate.adminFlags : []
     // Default-allow (Aditya, 22 Dec 2026): sense-based woven skills go

@@ -40,6 +40,7 @@ import { redactReportAsync } from '../utils/redactReportAsync.js'
 import { canonicalOverallScore } from '../utils/unlockedQualityFixes.js'
 import { getGlobalSettings } from '../models/AppSettings.js'
 import { acquirePaidLane, paidLane429 } from '../utils/paidLaneGuard.js'
+import { reserveLiveCostCap, releaseLiveCostReservation, recordLiveCostCall } from '../utils/phase5CostCapGuard.js'
 
 // Teaser lock (27 Dec fault-injection): a locked candidate's chat dossier
 // is built from the REDACTED report — locked missing keywords / rewrites
@@ -47,9 +48,10 @@ import { acquirePaidLane, paidLane429 } from '../utils/paidLaneGuard.js'
 async function teaserLockedDossier(user) {
   const settings = await getGlobalSettings().catch(() => null)
   const teaserModeEnabled = settings ? Boolean(settings.teaserModeEnabled) : true
+  const teaserVisiblePercent = Number(settings?.teaserVisiblePercent ?? 50)
   const reportUnlocked = Boolean(user?.reportUnlocked)
   if (!teaserModeEnabled || reportUnlocked) return extractCandidateDossier(user)
-  const safeUser = { ...user, aiReport: await redactReportAsync(user?.aiReport || {}, { teaserModeEnabled, reportUnlocked }) }
+  const safeUser = { ...user, aiReport: await redactReportAsync(user?.aiReport || {}, { teaserModeEnabled, teaserVisiblePercent, reportUnlocked }) }
   const dossier = extractCandidateDossier(safeUser)
   dossier.teaserLocked = true
   // Locked bullet items stay out of the dossier (recommendation = rewrite leak)
@@ -581,6 +583,14 @@ async function streamFromOpenRouter({ model = 'openai/gpt-oss-120b', messages, o
   const apiKey = (process.env.OPENROUTER_API_KEY || '').trim()
   if (!apiKey) throw new Error('Missing OPENROUTER_API_KEY')
 
+  const costReservation = reserveLiveCostCap({
+    lane: 'chat_stream',
+    model,
+    maxTokens: 800,
+    messages,
+  })
+  let streamCompleted = false
+  try {
   const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     headers: {
@@ -625,16 +635,31 @@ async function streamFromOpenRouter({ model = 'openai/gpt-oss-120b', messages, o
     for (const line of lines) {
       const trimmed = line.trim()
       if (!trimmed || trimmed.startsWith(':')) continue
-      if (trimmed === 'data: [DONE]') return
+      if (trimmed === 'data: [DONE]') { streamCompleted = true; return }
       if (trimmed.startsWith('data: ')) {
         const jsonStr = trimmed.slice(6).trim()
-        if (jsonStr === '[DONE]') return
+        if (jsonStr === '[DONE]') { streamCompleted = true; return }
         try {
           const parsed = JSON.parse(jsonStr)
           const token = parsed.choices?.[0]?.delta?.content || ''
           if (token) onToken(token)
         } catch (_) {}
       }
+    }
+  }
+  streamCompleted = true
+  } finally {
+    if (streamCompleted) {
+      recordLiveCostCall({
+        lane: 'chat_stream',
+        model,
+        provider: 'openrouter',
+        maxTokens: 800,
+        costUsd: null, // conservative fallback estimate — never silently 0
+        reservationId: costReservation?.reservationId || null,
+      })
+    } else if (costReservation?.reservationId) {
+      releaseLiveCostReservation(costReservation.reservationId)
     }
   }
 }

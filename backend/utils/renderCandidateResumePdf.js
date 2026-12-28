@@ -9,6 +9,12 @@ import PDFDocument from 'pdfkit'
 import { buildContactHeaderItems } from '../agents/resume/synthesis/contactHeader27Dec.js'
 
 export const HEADING_COLOR = '#111111'
+// Q4 Option B parity with DOCX (Calibri 10pt, 0.60in margins, 1.16 line spacing)
+export const PDF_MARGIN_PT = 43.2 // 0.60 in (within 0.55–0.65in band)
+export const PDF_MARGIN_IN = 0.60
+export const PDF_BODY_SIZE_PT = 10
+export const PDF_LINE_SPACING = 1.16
+export const PDF_FONT_FAMILY = 'Helvetica' // built-in modern sans-serif (zero Inter, zero external TTF dependency)
 const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 export function whyRuleBoldSpans(text, toolTerms = []) {
@@ -124,38 +130,55 @@ export function renderCandidateResumePdf(r, { timeoutMs = 15000 } = {}) {
         throw err
       }
     }
-    const doc = new PDFDocument({ size: 'LETTER', margins: { top: 40, bottom: 40, left: 46, right: 46 } })
+    const doc = new PDFDocument({ size: 'LETTER', margins: { top: PDF_MARGIN_PT, bottom: PDF_MARGIN_PT, left: PDF_MARGIN_PT, right: PDF_MARGIN_PT } })
     const chunks = []
     doc.on('data', (ch) => chunks.push(ch))
-    const audit = { spans: [], bulletChars: 0, boldChars: 0, pages: 1, headingColor: HEADING_COLOR, links: 0, linkHrefs: [], font: 'Helvetica' }
+    const audit = {
+      spans: [],
+      bulletChars: 0,
+      boldChars: 0,
+      pages: 1,
+      headingColor: HEADING_COLOR,
+      links: 0,
+      linkHrefs: [],
+      font: PDF_FONT_FAMILY,
+      fontPairing: 'Calibri (DOCX) / Helvetica (PDF built-in sans-serif)',
+      hasInter: false,
+      marginPt: PDF_MARGIN_PT,
+      marginIn: PDF_MARGIN_IN,
+      bodySizePt: PDF_BODY_SIZE_PT,
+      lineSpacing: PDF_LINE_SPACING,
+      certBoldRuns: 0,
+    }
     doc.on('pageAdded', () => { audit.pages += 1 })
     doc.on('end', () => resolve({ buffer: Buffer.concat(chunks), audit }))
     doc.on('error', reject)
     try {
-    const W = doc.page.width - 92
+    const W = doc.page.width - PDF_MARGIN_PT * 2
     const toolTerms = (r.skillsLines || []).flatMap((l) => l.names || [])
       .sort((a, b) => b.length - a.length)
-    const keepWithNext = (need = 90) => { if (doc.y > doc.page.height - 40 - need) doc.addPage() }
+    const keepWithNext = (need = 90) => { if (doc.y > doc.page.height - PDF_MARGIN_PT - need) doc.addPage() }
     // Heading orphan 0% (Claude 27 Dec: Darshan "Projects" heading
     // stuck at the bottom of page 1, content on page 2): a heading only on
     // this page when at least 2 lines of content also come after it.
     // A bullet is atomic (if it does not fit fully, the next page), so reserve the first
     // block's real height, not just an estimate of 2 lines.
-    const blockH = (text, width = W - 20, size = 10) => {
-      doc.font('Helvetica').fontSize(size)
+    const blockH = (text, width = W - 20, size = PDF_BODY_SIZE_PT) => {
+      doc.font(PDF_FONT_FAMILY).fontSize(size)
       const lines = Math.max(1, Math.ceil(doc.widthOfString(String(text || '')) / width))
-      return lines * size * 1.16 + 2.5
+      return lines * size * PDF_LINE_SPACING + 3.2
     }
     const heading = (t, firstBlockH = 26) => {
       keepWithNext(30 + Math.max(26, firstBlockH))
-      doc.x = 46 // the cursor must never stay stuck on the right (27 Dec layout bug)
+      doc.x = PDF_MARGIN_PT // the cursor must never stay stuck on the right (27 Dec layout bug)
       doc.moveDown(0.55).font('Helvetica-Bold').fontSize(11).fillColor(HEADING_COLOR).text(t.toUpperCase())
-      doc.moveTo(46, doc.y + 1.5).lineTo(46 + W, doc.y + 1.5).strokeColor(HEADING_COLOR).lineWidth(0.7).stroke()
+      doc.moveTo(PDF_MARGIN_PT, doc.y + 1.5).lineTo(PDF_MARGIN_PT + W, doc.y + 1.5).strokeColor(HEADING_COLOR).lineWidth(0.7).stroke()
       doc.moveDown(0.32).fillColor(HEADING_COLOR)
     }
-    const richText = (text, x, width, size = 10, noBold = false) => {
+    const richText = (text, x, width, size = PDF_BODY_SIZE_PT, noBold = false) => {
       // Aditya 26 Dec 19:24 IST: nothing bold in certifications.
       const spans = noBold ? [] : whyRuleBoldSpans(text, toolTerms)
+      if (noBold) audit.certBoldRuns += spans.length
       audit.spans.push(...spans.map((s) => ({ text: s.text, why: s.why })))
       audit.bulletChars += text.length
       audit.boldChars += spans.reduce((n, s) => n + (s.end - s.start), 0)
@@ -172,8 +195,8 @@ export function renderCandidateResumePdf(r, { timeoutMs = 15000 } = {}) {
         if (/^\s+$/.test(part)) { if (words.length) words[words.length - 1].spaceAfter = true }
         else words.push({ t: part, bold: seg.bold, spaceAfter: false })
       }
-      const wOf = (w) => { doc.font(w.bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(size); return doc.widthOfString(w.t) }
-      doc.font('Helvetica').fontSize(size)
+      const wOf = (w) => { doc.font(w.bold ? 'Helvetica-Bold' : PDF_FONT_FAMILY).fontSize(size); return doc.widthOfString(w.t) }
+      doc.font(PDF_FONT_FAMILY).fontSize(size)
       const spaceW = doc.widthOfString(' ')
       const lines = []; let line = [], lineW = 0
       for (const w of words) {
@@ -186,23 +209,23 @@ export function renderCandidateResumePdf(r, { timeoutMs = 15000 } = {}) {
       for (const ln of lines) {
         let cx = x
         ln.forEach((w, k) => {
-          doc.font(w.bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(size).fillColor(HEADING_COLOR)
+          doc.font(w.bold ? 'Helvetica-Bold' : PDF_FONT_FAMILY).fontSize(size).fillColor(HEADING_COLOR)
           doc.text(w.t, cx, y, { lineBreak: false })
           cx += wOf(w) + (k < ln.length - 1 ? spaceW : 0)
         })
-        y += size * 1.16
+        y += size * PDF_LINE_SPACING
       }
-      doc.y = y + 3; doc.x = 46
+      doc.y = y + 3.2; doc.x = PDF_MARGIN_PT
     }
     const bullet = (t, noBold = false) => {
       checkDeadline('bullet')
-      doc.font('Helvetica').fontSize(10)
-      const h = doc.heightOfString(t, { width: W - 20, lineGap: 1.8 })
-      if (doc.y + h > doc.page.height - 40) doc.addPage()
+      doc.font(PDF_FONT_FAMILY).fontSize(PDF_BODY_SIZE_PT)
+      const h = doc.heightOfString(t, { width: W - 20, lineGap: 1.6 })
+      if (doc.y + h > doc.page.height - PDF_MARGIN_PT) doc.addPage()
       const y = doc.y
-      doc.font('Helvetica').fontSize(10).fillColor(HEADING_COLOR).text('•', 52, y, { width: 10 })
+      doc.font(PDF_FONT_FAMILY).fontSize(PDF_BODY_SIZE_PT).fillColor(HEADING_COLOR).text('•', PDF_MARGIN_PT + 6, y, { width: 10 })
       doc.y = y
-      richText(t, 66, W - 20, 10, noBold)
+      richText(t, PDF_MARGIN_PT + 20, W - 20, PDF_BODY_SIZE_PT, noBold)
     }
     const c = r.contact || {}
     doc.font('Helvetica-Bold').fontSize(17).fillColor(HEADING_COLOR).text(r.name || '', { align: 'center' })
@@ -219,16 +242,16 @@ export function renderCandidateResumePdf(r, { timeoutMs = 15000 } = {}) {
     doc.font('Helvetica')
     while (headerSize > 6.5 && doc.fontSize(headerSize).widthOfString(headerText) > W) headerSize -= 0.25
     const headerY = doc.y
-    doc.fontSize(headerSize).text(headerText, 46, headerY, { width: W, align: 'center', lineBreak: false })
-    doc.x = 46; doc.y = headerY + headerSize + 2
+    doc.fontSize(headerSize).text(headerText, PDF_MARGIN_PT, headerY, { width: W, align: 'center', lineBreak: false })
+    doc.x = PDF_MARGIN_PT; doc.y = headerY + headerSize + 2
     // A clickable link annotation on every item's own rect (Claude
     // 27 Dec: in all six PDFs, clickable links were 0%).
     // Before, an overlapping link was put over the full width — the last
     // one won, and the others were pressed down. Now, in the centered line,
     // every item's real place is measured and that rect is made.
-    doc.font('Helvetica').fontSize(headerSize)
+    doc.font(PDF_FONT_FAMILY).fontSize(headerSize)
     const sepW = doc.widthOfString('  |  ')
-    let linkX = 46 + Math.max(0, (W - doc.widthOfString(headerText)) / 2)
+    let linkX = PDF_MARGIN_PT + Math.max(0, (W - doc.widthOfString(headerText)) / 2)
     headerItems.forEach((item, i) => {
       const itemW = doc.widthOfString(item.display)
       if (item.href) {
@@ -237,7 +260,7 @@ export function renderCandidateResumePdf(r, { timeoutMs = 15000 } = {}) {
       }
       linkX += itemW + (i < headerItems.length - 1 ? sepW : 0)
     })
-    if (r.summary) { heading('Professional Summary', blockH(r.summary, W)); richText(r.summary || '', 46, W) }
+    if (r.summary) { heading('Professional Summary', blockH(r.summary, W)); richText(r.summary || '', PDF_MARGIN_PT, W) }
     const firstRole = (r.roles || [])[0]
     if ((r.roles || []).length) heading('Work Experience', firstRole
       ? 30 + blockH((firstRole.bullets || [])[0] || '') : 26)
@@ -247,7 +270,7 @@ export function renderCandidateResumePdf(r, { timeoutMs = 15000 } = {}) {
       keepWithNext(34 + blockH((role.bullets || [])[0] || ''))
       doc.font('Helvetica-Bold').fontSize(10.5).fillColor(HEADING_COLOR).text(`${role.title} — ${role.company}`, { width: W })
       doc.font('Helvetica-BoldOblique').fontSize(9).text(role.dates || '')
-      doc.moveDown(0.14); (role.bullets || []).forEach(bullet); doc.moveDown(0.32)
+      doc.moveDown(0.16); (role.bullets || []).forEach((b) => bullet(b)); doc.moveDown(0.38)
     }
     if ((r.projects || []).length) {
       const firstProj = r.projects[0]
@@ -255,7 +278,7 @@ export function renderCandidateResumePdf(r, { timeoutMs = 15000 } = {}) {
       for (const p of r.projects) {
         keepWithNext(24 + blockH((p.bullets || [])[0] || ''))
         doc.font('Helvetica-Bold').fontSize(10.5).fillColor(HEADING_COLOR).text(p.title || '')
-        ;(p.bullets || []).forEach(bullet); doc.moveDown(0.32)
+        ;(p.bullets || []).forEach((b) => bullet(b)); doc.moveDown(0.38)
       }
     }
     if ((r.skillsLines || []).length) heading('Technical Skills', 26)

@@ -116,8 +116,26 @@ export function buildAdminUpdatedResume({ canonical = {}, original = {}, rewrite
       total += 1
       const id = typeof b === 'object' && b ? String([b.id, b.bulletId].find((v) => typeof v === 'string' || typeof v === 'number') || '') : ''
       const r = (id && byId.get(id)) || byText.get(norm(textOf(b)))
+      const isCanonicalShipped = Boolean(r && r.schemaVersion === 'shipped-v1') || Boolean(canonical?.schemaVersion === 'shipped-v1')
       const addedMetricsRaw = Array.isArray(r?.addedMetrics) ? r.addedMetrics.filter(Boolean) : []
       const rwClean = r ? cleanRewriteText(rewriteOf(r), textOf(b)) : ''
+      // Decision #3: when rendering canonical shippedResume bullets, keep
+      // the exact shipped text directly with ZERO preview re-write/re-weave.
+      if (isCanonicalShipped && rwClean) {
+        if (norm(rwClean) !== norm(textOf(b))) applied += 1
+        metrics += addedMetricsRaw.length
+        return {
+          bulletId: id || (typeof r?.bulletId === 'string' || typeof r?.bulletId === 'number' ? r.bulletId : null),
+          original: textOf(b),
+          rewritten: rwClean,
+          text: rwClean,
+          addedMetrics: addedMetricsRaw,
+          addedKeywords: Array.isArray(r?.addedKeywords) ? r.addedKeywords.filter((v) => typeof v === 'string' && v) : [],
+          isNewAdded: Boolean(r?.isNewAdded),
+          inventedMetricBlocked: false,
+          metricStatus: addedMetricsRaw.length ? 'suggested_unverified' : (r?.metricStatus || null),
+        }
+      }
       // Round81 invented-metric guard: preview/admin resume mein sirf
       // wahi naya number jaaye jo declared suggested + prep-disclosed
       // hai (classifyMetric flagged). Undeclared/policy-blocked naya
