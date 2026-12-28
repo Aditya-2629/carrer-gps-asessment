@@ -22,7 +22,7 @@
 
 import { classifyResumeBullets, classifyBullet } from './bulletParser.js'
 import { selectMethods } from './methodSelector.js'
-import { planWeaves, normalizeJdEvidence } from './weavePlanner.js'
+import { planWeaves, normalizeJdEvidence, anchorScore, WEAVE_TARGET } from './weavePlanner.js'
 import { checkBulletEngine } from './bulletGuards.js'
 import { buildBulletBrief } from './briefGenerator.js'
 import { buildProofReport } from './proofReport.js'
@@ -37,6 +37,8 @@ export * from './criticLoop.js'
 export * from './proofReport.js'
 export * from './briefGenerator.js'
 export * from './claimCalibration.js'
+export * from './jdWeaveFallback.js'
+export * from './keywordOwnershipGuard.js'
 
 function skillsFromCanonical(canonicalResume = {}) {
   const raw = canonicalResume?.skills
@@ -127,6 +129,9 @@ export function buildBulletEnginePlan({
     claimedOnlySkills,
     weavePlan,
     brief,
+    skillAssignments: weavePlan.skillAssignments || [],
+    wallOnlyPrepVerify: weavePlan.wallOnlyPrepVerify || [],
+    weaveGate: weavePlan.weaveGate || null,
     jdEvidence: evidence,
     knownSkills,
   }
@@ -182,16 +187,72 @@ export function evaluateRewrittenBullets({
     bulletId: i.bulletId, kind: `bullet_engine_${i.type}`,
     action: `${i.detail} ${i.fix}`,
   }))
+  // Anchored weave gate (28 Dec 2026): wovenTotal counts ONLY declared
+  // weaves whose anchor check passes on the original bullet. An
+  // unanchored weave (AWS, skill_no_sense) never counts, and a total
+  // below target is an honest shortfall, not a reason to force one.
+  const planSkillKeys = new Set((p.weavePlan.plans || [])
+    .map((x) => String(x.skill).toLowerCase()))
+  const anchoredWoven = []
+  const unanchoredWoven = []
+  for (const b of Array.isArray(rewrittenBullets) ? rewrittenBullets : []) {
+    if (!b || typeof b !== 'object') continue
+    const declared = [...new Set([
+      ...(Array.isArray(b.addedKeywords) ? b.addedKeywords : []),
+      ...(Array.isArray(b.wovenMissingSkills) ? b.wovenMissingSkills : []),
+    ].filter((k) => typeof k === 'string' && k.trim()))]
+    for (const kw of declared) {
+      if (!planSkillKeys.has(kw.trim().toLowerCase())) continue
+      // Declared but not literally woven counts for nothing.
+      const esc = kw.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '[\\s\\-_/]+')
+      const rewrittenText = typeof b.rewritten === 'string' ? b.rewritten
+        : typeof b.rewrittenText === 'string' ? b.rewrittenText : ''
+      if (!new RegExp(`(?<![A-Za-z0-9])${esc}(?![A-Za-z0-9])`, 'i').test(rewrittenText)) continue
+      const sense = anchorScore(kw, typeof b.original === 'string' ? b.original : '')
+      const entry = {
+        skill: kw, bulletId: b.bulletId || null,
+        anchorScore: sense.score, anchorReasons: sense.reasons,
+      }
+      if (!sense.blocked && sense.score >= 2) {
+        // One skill counts once toward wovenTotal (Lane C).
+        if (!anchoredWoven.some((w) => w.skill.trim().toLowerCase() === kw.trim().toLowerCase())) {
+          anchoredWoven.push(entry)
+        }
+      } else unanchoredWoven.push(entry)
+    }
+  }
+  const wovenTotal = anchoredWoven.length
+  const wovenShortfall = Math.max(0, WEAVE_TARGET - wovenTotal)
+  const wovenGate = {
+    target: WEAVE_TARGET,
+    wovenTotal,
+    anchoredWoven,
+    unanchoredWoven,
+    shortfall: wovenShortfall,
+    honestShortfall: wovenShortfall > 0,
+    status: wovenShortfall > 0 ? 'honest_shortfall_no_anchor' : 'anchored_weave_target_met',
+    anchoredCandidates: p.weavePlan.weaveGate?.anchoredCandidates ?? null,
+    note: wovenShortfall > 0
+      ? `wovenTotal ${wovenTotal} anchored weave(s) against a target of ${WEAVE_TARGET}; shortfall ${wovenShortfall} is honest — unanchored skills stay wall-only + prep-verify and are never force-woven.`
+      : `wovenTotal ${wovenTotal} anchored weave(s) meets the target of ${WEAVE_TARGET}; every counted weave passed its anchor check.`,
+  }
   return {
     guards: guardResult,
     proofReport,
+    weaveGate: wovenGate,
     weavePlanSummary: {
       primaryDomain: p.weavePlan.primaryDomain,
       secondaryDomains: p.weavePlan.secondaryDomains,
       missingCoreSkills: p.weavePlan.missingCoreSkills,
       secondaryNotes: p.weavePlan.secondaryNotes,
+      skillAssignments: p.weavePlan.skillAssignments || [],
+      wallOnlyPrepVerify: p.weavePlan.wallOnlyPrepVerify || [],
+      weaveGate: p.weavePlan.weaveGate || null,
+      wovenGate,
       plans: p.weavePlan.plans.map((x) => ({
         skill: x.skill, lane: x.lane, anchorBulletId: x.anchorBulletId,
+        anchorScore: x.anchorScore, disposition: x.disposition || x.lane,
+        wallOnlyPrepVerify: x.wallOnlyPrepVerify === true,
         missingCore: x.missingCore, jdEvidence: x.jdEvidence?.label || null, reason: x.reason,
       })),
     },

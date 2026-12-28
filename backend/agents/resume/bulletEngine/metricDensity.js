@@ -44,20 +44,16 @@ import { auditWeakMetrics, auditProjectEvidence, scoreMetricFakeRisk } from './m
 import { resultClaimTokensIn, RESULT_PERCENT_CAP } from './metricLadder.js'
 import { sanitizeMetricDeclarations, repairBulletGrammar } from '../validation/rewriteCritic.js'
 import { resolveSectionOrderVariant } from '../synthesis/sectionOrder27Dec.js'
+import { hasMetricNumber, stripNonMetricNumbers, computeBulletDensity, CODE_RE } from './metricNumber.js'
+// One density source (verify11): predicate + shipped-bullet counts
+// live in metricNumber.js; re-exported so existing imports keep working.
+export { hasMetricNumber, stripNonMetricNumbers, computeBulletDensity }
 
 // Round77: comment ne NBSP .replace chain nigal liya tha — chain wapas.
 const clean = (s) => (typeof s === 'string' ? s : '').replace(/[\u00a0\u2000-\u200b\u202f]/g, ' ')
   .replace(/[\u2010\u2011]/g, '-').replace(/(\*\s*)+/g, '* ').replace(/\s+/g, ' ').trim()
 const textOf = (b) => clean(b?.rewritten || b?.rewrittenText || b?.text || b?.original || '')
 const hasNumber = (s) => /\d/.test(clean(s))
-// Metric detector ignores codes/versions/years (Claude checklist).
-const CODE_RE = /\b(?:ICD-?\d+|CPT(?:\/HCPCS)?|HCPCS|HL7|FHIR(?:\s*R\d+)?|837|835|834|270|271|276|277|278|DRG|HEDIS|PMPM|PHI|HIPAA|WCAG\s*[\d.]+|Section\s*508|OAuth\s*[\d.]+|T-SQL|SQL\s*Server\s*\d+|Python\s*[\d.]+|Java\s*\d+)\b/gi
-export function hasMetricNumber(s) {
-  const t = clean(s).replace(CODE_RE, ' ')
-    .replace(/\b(?:19|20)\d{2}\b/g, ' ')
-    .replace(/\b\d+(?:\.\d+)?\s*(?:years?|yrs?|months?)\b/gi, ' ')
-  return /\d/.test(t)
-}
 const hasResult = (s) => resultClaimTokensIn(clean(s)).some((c) => !c.scope)
 
 // ---- Size bands (Claude; suggest range / inflated above) ----
@@ -261,6 +257,19 @@ function shapeCandidates(bullet, ctx) {
   const mechanism = /\b(?:dashboards?|reports?|reporting|analy\w*|monitor\w*|track\w*|build\w*|automat\w*|prepar\w*|maintain\w*|support\w*|coordinat\w*|manag\w*|investigat\w*|reconcil\w*|validat\w*|extract\w*|process\w*|deliver\w*)\b/.test(low)
   const roleFamily = ctx.profile?.roleFamily || inferProfile(ctx).roleFamily
   const floor = (unit) => { const z = size(unit); return z ? { ...z, floor: fmtFloor(z.value) } : null }
+  // Lane B: audience scope on an older role sizes one band lower —
+  // defendable (smaller/older audience) and not an exact duplicate
+  // of the current role's floor, which dedupe rightly blocked.
+  const audienceFloor = (unit) => {
+    const level = bullet.isCurrentRole ? ctx.level
+      : ctx.level === 'senior' ? 'mid' : 'entry'
+    const z = sizeFor(unit, { level, text: `${t} ${bullet.company || ''} ${bullet.dates || ''}`,
+      employerScale: ctx.employerScale, stack: ctx.stack,
+      yearsExperience: ctx.yearsExperience ?? null,
+      existingVolumeK: ctx.existingVolumeK ?? null,
+      existingMaxSameAttachment: ctx.existingMaxByAttachment?.[shapeUnitAttachment(unit)] || null })
+    return z ? { ...z, floor: fmtFloor(z.value), level } : null
+  }
   const swap = 'Prep doc: swap in your real number if it is better; keep the floor only if you can defend the scope.'
   if (healthcare && /\b(?:dashboards?|reports?|reporting|kpis?)\b/.test(low) && !/\bvalidation\b/.test(low)) {
     const z = floor('member_scope')
@@ -300,17 +309,98 @@ function shapeCandidates(bullet, ctx) {
       verifyHint: 'Rows in a typical monthly eligibility/EHR load you validate, from the table/job log; count only that subset and only loads you own. If your validated subset is a different feed, swap the feed name and number together.',
       defendHint: 'Which checks run, what fails most, and what happens to failed records before reporting?' }))
   }
-  if (roleFamily === 'software_engineer' && /\b(?:dashboard|app|application|platform|portal|web|api|service)\b/.test(low) &&
+  if (roleFamily === 'software_engineer' && /\b(?:dashboards?|apps?|applications?|platforms?|portals?|web|apis?|services?|systems?|modules?)\b/.test(low) &&
       bullet.section !== 'projects') {
-    const z = floor('app_users')
+    const z = audienceFloor('app_users')
     if (z) push(mk({ bulletType: 'software', type: 'user_scope',
       attachment: 'users', unit: 'app_users', scale: true,
       metric: `${z.floor} users served`,
       clause: `serving ${z.floor} users`, outcome: true, confidence: 'medium',
       anchor: `enterprise application audience, ${ctx.level} engineer, stack-inferred`,
-      basis: `Built software is judged by who it serves; size from app_users/${ctx.level} band (${z.band[0]}-${z.band[1]}), lower-middle, floor form. ${swap}`,
+      basis: `Built software is judged by who it serves; size from app_users/${z.level} band (${z.band[0]}-${z.band[1]}${bullet.isCurrentRole ? '' : ', older role one band lower'}), lower-middle, floor form. ${swap}`,
       verifyHint: 'Active users from analytics/admin console for the app or module you built; your module only.',
       defendHint: 'Who the users are, peak usage, and what breaks first under load.' }))
+  }
+  // Software mechanism shapes (Lane B, 28 Dec 2026): verify9 density
+  // stayed 33% because only user_scope existed for software and the
+  // profile guard stripped every other type — CMS/security/migration/
+  // performance/dashboard/test bullets had no defensible shape, so
+  // budget 6 shipped 3. Each shape below sizes only the scope the
+  // bullet already claims (components migrated, tests written,
+  // screens optimised, access secured); no new event/outcome, floor
+  // form, prep basis/verify/defend + swap like every suggested metric.
+  if (roleFamily === 'software_engineer' && bullet.section !== 'projects') {
+    const sw = (type, attachment, unit, metric, clause, basis, verifyHint, defendHint, scale = false) =>
+      push(mk({ bulletType: 'software', type, attachment, unit, metric, clause,
+        confidence: 'medium', scale, basis: `${basis} ${swap}`, verifyHint, defendHint }))
+    if (/\b(?:authentication|authorization|rbac|jwt|oauth|access control)\b/.test(low) &&
+        /\b(?:secur|implement|enforc|protect)\w*\b/.test(low)) {
+      const z = audienceFloor('app_users')
+      if (z) sw('access_scope', 'users', 'app_users',
+        `${z.floor} users with secured access`,
+        `covering secured access for ${z.floor} users`,
+        `Bullet already claims securing authentication/authorization; the audience under that access control sizes the work, from app_users/${z.level} band (${z.band[0]}-${z.band[1]}${bullet.isCurrentRole ? '' : ', older role one band lower'}), lower-middle, floor form.`,
+        'Active users behind the auth/RBAC you implemented, from the identity/admin console; your module only.',
+        'Which roles/permissions exist, and what happens on token expiry or a denied request?', true)
+    }
+    if (/\b(?:microservices?|rest apis?|apis?|endpoints?)\b/.test(low) &&
+        /\b(?:design|build|develop|creat|secur|implement|connect|integrat|orchestrat)\w*\b/.test(low)) {
+      const noun = /microservices?/.test(low) ? 'microservices'
+        : /endpoints?/.test(low) ? 'API endpoints' : 'APIs'
+      const s = size('items_built')
+      if (s) sw('service_scope', 'services', 'items_built',
+        `${s.display}+ ${noun}`, `across ${s.display}+ ${noun}`,
+        `Bullet already claims building/designing ${noun}; their count sizes that claimed scope, from items_built/${ctx.level} band (${s.band[0]}-${s.band[1]}), lower-middle, floor form.`,
+        `Count the ${noun} you personally built/designed in this role from the repo/service registry; name most of them.`,
+        `Name the main ${noun}, their contracts, and how failures between them are handled.`)
+    }
+    if (/\b(?:components?|interfaces?|prototypes?|wireframes?)\b/.test(low) &&
+        /\b(?:migrat|build|develop|creat|implement|redesign|deliver|translat)\w*\b/.test(low)) {
+      const noun = /components?/.test(low) ? 'shared components' : 'responsive interfaces'
+      const s = size('items_built')
+      if (s) sw('component_scope', 'components', 'items_built',
+        `${s.display}+ ${noun}`, `across ${s.display}+ ${noun}`,
+        `Bullet already claims delivering ${noun}; their count sizes that claimed scope, from items_built/${ctx.level} band (${s.band[0]}-${s.band[1]}), lower-middle, floor form.`,
+        `Count the ${noun} shipped in this role from the component library/repo; count only yours.`,
+        'Which components are reused most, and how are breaking changes versioned?')
+    }
+    if (/\b(?:unit tests?|automated testing|integration testing|test cases?|tdd|jest|jasmine|karma|protractor|react testing library)\b/.test(low)) {
+      const s = size('validation_rules')
+      if (s) sw('test_scope', 'test_cases', 'validation_rules',
+        `${s.display}+ automated test cases`,
+        `across ${s.display}+ automated test cases`,
+        `Bullet already claims automated/unit testing; test-case count sizes that claimed coverage work, from validation_rules/${ctx.level} band (${s.band[0]}-${s.band[1]}), lower-middle, floor form. No coverage percentage is suggested.`,
+        'Count automated test cases you wrote/maintain from the test report or repo; your suites only.',
+        'What do the tests cover, what is mocked, and which failure class do they catch most?')
+    }
+    if (/\b(?:page[- ]load|lazy loading|code splitting|responsive design|performance optimi[sz]\w*|optimi[sz]\w* (?:react|angular|frontend|front-end|web|application))\b/.test(low)) {
+      const s = size('items_built')
+      if (s) sw('screen_scope', 'screens', 'items_built',
+        `${s.display}+ application screens`,
+        `across ${s.display}+ application screens`,
+        `Bullet already claims performance/responsive optimisation; the screens it touches size that claimed scope, from items_built/${ctx.level} band (${s.band[0]}-${s.band[1]}), lower-middle, floor form. No load-time result is invented.`,
+        'Count application screens/routes carrying your optimisation from the route table or analytics; name the heaviest ones.',
+        'What was slow, how did you measure it, and which change mattered most?')
+    }
+    if (/\b(?:visualizations?|charts?|highcharts|d3(?:\.js)?)\b/.test(low) &&
+        /\b(?:build|develop|creat|test|deliver)\w*\b/.test(low)) {
+      const s = size('items_built')
+      if (s) sw('chart_scope', 'dashboard_views', 'items_built',
+        `${s.display}+ dashboard views`,
+        `across ${s.display}+ dashboard views`,
+        `Bullet already claims building dashboard visualisations; view count sizes that claimed output, from items_built/${ctx.level} band (${s.band[0]}-${s.band[1]}), lower-middle, floor form.`,
+        'Count dashboard views/charts you built from the app/BI workspace; name most of them.',
+        'Who reads these views, and what decision does each one support?')
+    }
+    if (/\b(?:ci\/cd|jenkins|deployment pipelines?|release pipelines?)\b/.test(low)) {
+      const s = size('items_built')
+      if (s) sw('deployment_scope', 'deployed_services', 'items_built',
+        `${s.display}+ deployed services`,
+        `across ${s.display}+ deployed services`,
+        `Bullet already claims shipping through CI/CD pipelines; deployed-service count sizes that claimed scope, from items_built/${ctx.level} band (${s.band[0]}-${s.band[1]}), lower-middle, floor form.`,
+        'Count services your pipelines deploy from the CI project list; your pipelines only.',
+        'What gates a deploy, and how is a bad release rolled back?')
+    }
   }
   if (supplyChain && /\b(?:forecast|demand|planning|inventory)\b/.test(low)) {
     const z = floor('sku_scope')
@@ -560,7 +650,7 @@ function shapeCandidates(bullet, ctx) {
       verifyHint: 'State real before/after turnaround (days) and who waited on it.',
       defendHint: 'What step got faster, and how was turnaround measured?',
       skeleton: 'turnaround' }))
-  } else if (/\b(?:manual|streamlin\w*|reduc\w* manual|automat\w* (?:recurring|manual|reporting|excel|data validation))\b/.test(low) && claimsFaster && !hasMetricNumber(t)) {
+  } else if (/\b(?:manual (?:effort|processing|work)|streamlin\w*|reduc\w* manual|automat\w* (?:recurring|manual|reporting|excel|data validation)|automat\w*[^.;]{0,48}\b(?:jobs?|scripts?|validation|migration|reporting)\b)/.test(low) && claimsFaster && !hasMetricNumber(t)) {
     const s = size('hours_saved_per_month')
     if (s) push(mk({ bulletType: 'automation', type: 'hours_saved',
       attachment: 'hours', unit: 'hours_saved_per_month',
@@ -699,7 +789,9 @@ function shapeCandidates(bullet, ctx) {
       verifyHint: 'Count the recurring trackers/scripts you maintain for this role; name most of them.',
       defendHint: 'Which tracker breaks most often, and who notices first?' }))
   }
-  const prio = { member_scope: 0, claim_volume: 0, validated_volume: 0, user_scope: 0,
+  const prio = { member_scope: 0, claim_volume: 0, validated_volume: 0, user_scope: 1,
+    access_scope: 0, service_scope: 0, component_scope: 0, test_scope: 0,
+    screen_scope: 0, chart_scope: 0, deployment_scope: 0,
     sku_scope: 0, audience_scope: 0, dataset_scope: 0, employee_scope: 0, hiring_scope: 0,
     production_scope: 0, pipeline_scope: 0, lead_scope: 0, ledger_scope: 0,
     transaction_scope: 0, preparation_volume: 1, rework_reduction: 1, turnaround_days: 1, hours_saved: 2, tracker_count: 5,
@@ -3030,11 +3122,37 @@ export function mergeProjectAnalysisBullets(bullets = [], { jdLabels = [] } = {}
 }
 
 export function planDensityMetrics(bullets = [], opts = {}) {
+  // Cumulative suggested cap for rollback top-up: count real in-text
+  // declarations on the INPUT (sanitize below may drop some, but a
+  // forced replacement must never breach the cap on that account).
+  const existingRealSuggested = (Array.isArray(bullets) ? bullets : [])
+    .reduce((n, b) => n + (b?.addedMetrics || []).filter((m) => {
+      const core = String(m).match(/\d[\d,.]*/)?.[0]
+      return core && textOf(b).replace(/,/g, '')
+        .includes(core.replace(/,/g, ''))
+    }).length, 0)
   // RERATE2 idempotence: planner runs preview + post-writer + replan.
   // Sanitize declarations first so a fragment/duplicate from an earlier
   // pass can never be re-planned, re-appended or counted as a metric.
   const rawList = sanitizeMetricDeclarations(
-    Array.isArray(bullets) ? bullets : []).bullets
+    Array.isArray(bullets) ? bullets : []).bullets.map((b) => {
+    // Lane B: a declared metric whose number is not in the shipped
+    // text (critic rollback / truncated tail, verify9 "55+") is a
+    // phantom — it blocked its bullet from replanning forever while
+    // reconcile later dropped the declaration. Drop the phantom
+    // declaration here so the bullet can earn a real suggested
+    // metric inside budget; text itself is never touched.
+    const declared = Array.isArray(b?.addedMetrics) ? b.addedMetrics : []
+    if (!declared.length) return b
+    const textNums = new Set((textOf(b).match(/\d[\d,.]*/g) || [])
+      .map((n) => n.replace(/[,.]/g, '')))
+    const kept = declared.filter((m) => {
+      const nums = (String(m).match(/\d[\d,.]*/g) || [])
+        .map((n) => n.replace(/[,.]/g, ''))
+      return nums.length && nums.some((n) => textNums.has(n))
+    })
+    return kept.length === declared.length ? b : { ...b, addedMetrics: kept }
+  })
   // Claude round: weak percents out of clean (prep-verify to
   // restore), repeated exact phrase differentiated, overlapping
   // pairs merged only within budget/no-loss. Coverage guarded by
@@ -3070,9 +3188,25 @@ export function planDensityMetrics(bullets = [], opts = {}) {
   // The thin side budget already fills up to targetDensity; if no shape
   // is found, density.guard gives a thin flag, not invention.
   const maxFinalQuantified = total <= 3 ? total : Math.floor(0.85 * total)
-  const budget = atTarget && needCurrent === 0 ? 0
-    : Math.min(maxSuggested, Math.max(needOverall, needCurrent),
-        Math.max(0, maxFinalQuantified - quantifiedBefore))
+  // Verify12 rollback top-up: density can already sit in the healthy
+  // band (46%) while a critic rollback lost a metric/baseline claim
+  // and planner sanitize dropped a phantom declaration (suggested
+  // 11->10, budget=0, nothing replaced). A caller-forced replacement
+  // count therefore floors the budget — still inside maxSuggested
+  // and the 85% wall guard — and reverted bullets are excluded so
+  // the replacement lands on another eligible bullet, never back on
+  // the bullet whose fix round just failed.
+  const forceTopUpCount = Math.max(0, Math.min(
+    Math.max(0, maxSuggested - existingRealSuggested),
+    Math.floor(opts.forceTopUpCount || 0)))
+  const excludeBulletIds = new Set(
+    (Array.isArray(opts.excludeBulletIds) ? opts.excludeBulletIds : [])
+      .map((x) => String(x)))
+  const budget = Math.min(
+    Math.max(0, maxFinalQuantified - quantifiedBefore),
+    Math.max(atTarget && needCurrent === 0 ? 0
+      : Math.min(maxSuggested, Math.max(needOverall, needCurrent)),
+      forceTopUpCount))
   // Existing same-attachment maxima (1.5x cap) + contradiction anchors.
   const existingMaxByAttachment = {}
   for (const b of list) {
@@ -3108,6 +3242,9 @@ export function planDensityMetrics(bullets = [], opts = {}) {
 
   const candidates = list.map((bullet, order) => {
     const t = textOf(bullet)
+    if (excludeBulletIds.has(String(bullet.bulletId || '')))
+      return { bullet, order, shapes: [],
+        reject: 'rollback_reverted_bullet_excluded' }
     if (!t || bullet.isNewAdded || hasMetricNumber(t) || hasResult(t)) return null
     if ((bullet.addedMetrics || []).length) return null
     const ended = roleEndedYearsAgo(bullet, opts.nowYear || 2026)
@@ -3127,12 +3264,22 @@ export function planDensityMetrics(bullets = [], opts = {}) {
   }).filter(Boolean).sort((a, b) => (b.score || 0) - (a.score || 0))
 
   let added = []; const rejected = []; const byBullet = new Map()
-  const shapeCounts = new Map(), typeCounts = new Map(), skeletonCounts = new Map()
+  const shapeCounts = new Map(), typeCounts = new Map(), skeletonCounts = new Map(), attachmentCounts = new Map()
   const roleCounts = new Map(), roleShape = new Map(), roleType = new Map(), roleSkeleton = new Map(), rolePlus = new Map()
   let plusCount = 0
   const selectedTypeByOrder = new Map()
   const key = (m, k) => m.get(k) || 0
+  // Lane B diversity phases: phase 1 defers a candidate whose only
+  // shapes repeat an attachment already used twice (four audience
+  // metrics read templated); phase 2 fills any budget still open
+  // with the deferred candidates — count never falls for variety.
+  const processedCandidates = new Set()
+  for (const phase of [1, 2]) {
   for (const c of candidates) {
+    if (processedCandidates.has(c)) continue
+    if (phase === 1 && !c.reject && c.shapes.length &&
+        c.shapes.every((sh) => key(attachmentCounts, sh.attachment) >= 2)) continue
+    processedCandidates.add(c)
     const roleKey = `${c.bullet.section || 'experience'}:${c.bullet.company || ''}`
     if (c.reject) { rejected.push({ bulletId: c.bullet.bulletId, reason: c.reject }); continue }
     if (added.length >= budget) { rejected.push({ bulletId: c.bullet.bulletId, reason: 'density_budget_reached' }); continue }
@@ -3151,6 +3298,10 @@ export function planDensityMetrics(bullets = [], opts = {}) {
      if (chosen) break
      for (const sh of c.shapes) {
       if (softRotate && key(typeCounts, sh.type) >= 1) { why = 'shape_rotation_type_repeat'; continue }
+      // Lane B diversity: user_scope + access_scope are different
+      // types on the same attachment (users) — rotate away in the
+      // soft pass so one resume does not ship four audience metrics.
+      if (softRotate && key(attachmentCounts, sh.attachment) >= 1) { why = 'shape_rotation_attachment_repeat'; continue }
       if (softRotate && sh.presentation === 'plus' && plusCount >= 2) { why = 'plus_form_rotation'; continue }
       // Views twice reads repetitive (Claude retest4): if report_count
       // already used and this bullet has another shape, take that.
@@ -3162,7 +3313,14 @@ export function planDensityMetrics(bullets = [], opts = {}) {
       if (PADDING_METRIC_TYPES.has(sh.type)) { why = 'padding_abstract_count_A3'; continue }
       // Hire-worthy: same scale shape once per resume; inventory
       // counts never refill once scale metrics carry the resume.
-      if (sh.scale && added.some((a) => a.type === sh.type)) { why = 'scale_type_repeat'; continue }
+      // Lane B: that ban was hard in both passes, so budget stayed
+      // unfilled (3/6) while density sat at 33%. Second pass may
+      // repeat a scale type once, on a different role only, with a
+      // different exact metric (dedupe below) — thin USP is worse
+      // than one repeated scope family across roles.
+      if (sh.scale && added.some((a) => a.type === sh.type) &&
+          (softRotate || key(typeCounts, sh.type) >= 2 ||
+           key(roleType, `${roleKey}|${sh.type}`) >= 1)) { why = 'scale_type_repeat'; continue }
       if (['report_count','source_count','rule_count','items_built','feed_count','tables_covered'].includes(sh.type) &&
           (added.filter((a) => a.scale).length >= 2 || c.shapes.some((x) => x.scale))) { why = 'inventory_after_scale_ban'; continue }
       if (added.some((a) => a.metric === sh.metric)) { why = 'exact_metric_repeat'; continue }
@@ -3257,6 +3415,7 @@ export function planDensityMetrics(bullets = [], opts = {}) {
     added.push(entry); byBullet.set(c.bullet, entry)
     selectedTypeByOrder.set(c.order, chosen.type)
     shapeCounts.set(chosen.shape, key(shapeCounts, chosen.shape) + 1)
+    attachmentCounts.set(chosen.attachment, key(attachmentCounts, chosen.attachment) + 1)
     typeCounts.set(chosen.type, key(typeCounts, chosen.type) + 1)
     skeletonCounts.set(chosen.skeleton, key(skeletonCounts, chosen.skeleton) + 1)
     roleCounts.set(roleKey, key(roleCounts, roleKey) + 1)
@@ -3265,6 +3424,7 @@ export function planDensityMetrics(bullets = [], opts = {}) {
     roleSkeleton.set(`${roleKey}|${chosen.skeleton}`, 1)
     if (chosen.presentation === 'plus') { plusCount++; rolePlus.set(roleKey, 1) }
     if (/%/.test(chosen.metric)) resultSlots--
+  }
   }
   let outBullets = list.map((b) => {
     const e = byBullet.get(b)
@@ -3450,7 +3610,8 @@ export function planDensityMetrics(bullets = [], opts = {}) {
         ? Math.round(100 * currentAfter / outBullets.filter((b) => b.isCurrentRole).length) : 0,
       outcomeQuantifiedAfter: outcomeAfter,
       outcomeSharePct: quantifiedAfter ? Math.round(100 * outcomeAfter / quantifiedAfter) : 0,
-      budget, needOverall, needCurrent,
+      budget, needOverall, needCurrent, forceTopUpCount,
+      excludeBulletIds: [...excludeBulletIds],
       guard: auditMetricDensity(outBullets, added),
     },
     caps: { maxSuggested, maxPerRole, gapMetrics: 'max 3 current + 3 older (Claude 7.5/7.5b gaps; effective suggested cap up to 12 where every mechanism bullet exists, dense-guarded)', shape: '2/resume 1/role', type: '3/2',
@@ -3637,7 +3798,9 @@ export function densityBandFor(profile = {}) {
   return { low: 0.40, high: 0.50, currentLow: 0.50, currentHigh: 0.60,
     scope: 'all bullets', note: '2-6y band; current role 50-60%' }
 }
-const REPO_CHECKABLE = new Set(['items_built','tables_covered','rule_count','feed_count','source_count','evaluation_scope','scenario_scope','user_scope','dataset_scope'])
+const REPO_CHECKABLE = new Set(['items_built','tables_covered','rule_count','feed_count','source_count','evaluation_scope','scenario_scope','user_scope','dataset_scope',
+  // Lane B software mechanism scopes (repo/console-checkable counts)
+  'access_scope','service_scope','component_scope','test_scope','screen_scope','chart_scope','deployment_scope','hours_saved'])
 const BA_ALLOWED = new Set(['rework_reduction','preparation_volume','department_count','source_count','coverage_sites','kpi_area_count','feed_count','audience_scope','member_scope','claim_volume','validated_volume','employee_scope','hiring_scope','production_scope','pipeline_scope','lead_scope','ledger_scope','transaction_scope','sku_scope'])
 const PERFORMANCE_TYPES = new Set(['hours_saved','turnaround_days','requests_per_month','patterns_reviewed','rework_reduction'])
 export function applyProfileGuards(shapes, bullet, ctx = {}) {
@@ -3681,9 +3844,10 @@ export function profilePrepAsks(profile = {}, added = []) {
 // quantifiedBullets of totalBullets, suggestedMetrics separate.
 export function auditMetricDensity(bullets = [], added = []) {
   const list = Array.isArray(bullets) ? bullets : []
-  const totalBullets = list.length
-  const quantifiedBullets = list.filter((b) => hasMetricNumber(textOf(b))).length
-  const densityPct = totalBullets ? Math.round(100 * quantifiedBullets / totalBullets) : 0
+  const density = computeBulletDensity(list)
+  const totalBullets = density.total
+  const quantifiedBullets = density.quantified
+  const densityPct = density.quantifiedPct ?? 0
   const suggested = (Array.isArray(added) ? added : [])
     .filter((a) => a && a.type !== 'project_finding' && /\d/.test(String(a.metric || '')))
   const issues = []
@@ -3711,7 +3875,7 @@ export function auditMetricDensity(bullets = [], added = []) {
     detail: `${quantifiedBullets} of ${totalBullets} bullets quantified (${densityPct}%) — increase it with anchored shapes, not with invention` })
   if (status === 'wall') issues.push({ kind: 'density_wall',
     detail: `${quantifiedBullets} of ${totalBullets} bullets quantified (${densityPct}%) — stuffed/fabricated risk, remove the weakest suggested ones` })
-  return { totalBullets, quantifiedBullets, densityPct,
+  return { totalBullets, quantifiedBullets, densityPct, unquantifiedBullets: density.unquantified, source: density.source,
     suggestedMetrics: suggested.length, percentSuggested,
     status, ok: issues.length === 0, issues }
 }
@@ -4746,7 +4910,12 @@ export function orderSkillsWithinCategory(skills = [], bullets = [], { proofText
     const base = String(name).replace(/\s*\(.*\)\s*$/, '').trim().toLowerCase()
       .replace(/^(?:microsoft|google|amazon|adobe|oracle|sap)\s+/, '')
     if (base.length > 1 && corpus.includes(base)) return 2
-    if (base.length === 1 && new RegExp(`\\b${base}\\b`).test(corpus)) return 2
+    // Regex-audit 28 Dec: a lone '+'/'*'/'?' skill crashed here
+    // (/\b+\b/ "Nothing to repeat"). Escape it, and use lookarounds
+    // not \b (never fires around a non-word char); the +/# in the
+    // lookarounds stops a lone '+' being "proved" by C++.
+    if (base.length === 1 && new RegExp(
+      `(?<![a-z0-9+#])${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9+#])`).test(corpus)) return 2
     const alts = base.split(/\/|&/).map((x) => x.trim()).filter(Boolean)
     for (const alt of alts) {
       const toks = alt.split(/[^a-z0-9+#.-]+/).filter((w) => w.length > 2 && !GENERIC.has(w))

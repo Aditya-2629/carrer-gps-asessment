@@ -17,7 +17,8 @@
  *   the name itself is *Score, so candidateStripSubScores removes it).
  *
  * Flow (audit pros): zero-paid code check first. If the copy is strong,
- * critic calls 0%. Only on a weak case (generic flag), 1 separate call;
+ * critic calls 0%. Only on a weak case (generic flag), a bounded
+ * critic->specific-reprompt loop (max 2 rounds, round 2 = exact remaining faults);
  * ask for the exact fix — touch only the flagged field, the rest as it is.
  *
  * Standing rule 03:23 (fallback if quality falls): a critic fix applies only
@@ -28,6 +29,7 @@
  * old copy + degraded flag — not silent 0%.
  */
 // Round69: array/object String() coercion se asal fake/crash nahi
+import { garbleIn, cleanSectionText } from '../../services/sectionGarbleGuard28Dec.js'
 const s69=(v)=>typeof v==='string'?v:(typeof v==='number'&&Number.isFinite(v)?String(v):'')
 const norm = (t) => s69(t).toLowerCase().replace(/[^a-z0-9+#% ]+/g, ' ').replace(/\s+/g, ' ').trim()
 
@@ -76,18 +78,34 @@ function genericPhrasesIn(text) {
  * 1 skill + metric/company. About: at least 3 touches.
  */
 export function checkLinkedInCopy({ headlines = [], aboutText = '' } = {}, ctx = {}) {
+  // Lane E (28 Dec 2026): every flag carries exact fault + location
+  // (headline[index]/about) + quote + touches present + proven items
+  // still missing + expected fix, so the critic repair brief is
+  // precise. A generic "add proven skills" brief named neither the
+  // skills already present nor the ones to add, and about_no_metric
+  // asked for a metric the brief never supplied (invent risk).
   const flags = []
+  const proven = (ctx.provenSkills || []).filter(Boolean)
+  const companies = (ctx.companies || []).filter(Boolean)
+  const metrics = (ctx.metrics || []).filter(Boolean)
+  const missingFrom = (t) => proven.filter((sk) => !t.skills.includes(sk)).slice(0, 8)
   const headlineChecks = (headlines || []).map((h, i) => {
     const text = s69(h?.headline || h?.text || h).trim()
     const t = touches(text, ctx)
     const phrases = genericPhrasesIn(text)
     const local = []
-    if (!/\bOpen to Work\b/.test(text)) local.push({ type: 'headline_no_open_to_work', field: 'headline', index: i, fix: `Add the exact "Open to Work" at the end of headline ${i + 1}, within 220 chars.` })
-    if (text.length > 220) local.push({ type: 'headline_too_long', field: 'headline', index: i, fix: `Headline ${i + 1} is longer than 220 chars (${text.length}); cut a middle segment, save the role + Open to Work.` })
-    if (!t.role) local.push({ type: 'headline_no_target_role', field: 'headline', index: i, fix: `Start headline ${i + 1} with "${ctx.targetRole || 'target role'}" so it comes up in the recruiter filter.` })
-    if (WEAK_OPENER.test(text)) local.push({ type: 'headline_weak_opener', field: 'headline', index: i, fix: `Remove the weak opener of headline ${i + 1}; start with role + proven skill.` })
-    for (const p of phrases) local.push({ type: 'generic_phrase', field: 'headline', index: i, phrase: p, fix: `Remove "${p}" from headline ${i + 1}; put a proven skill or an actual metric in that place.` })
-    if (t.count < 2) local.push({ type: 'headline_generic_swap', field: 'headline', index: i, touches: t.count, fix: `Headline ${i + 1} could apply to any candidate; add at least 2 proven skills or 1 skill + an actual metric/company (only from the proven list).` })
+    const base = { field: 'headline', index: i, location: `headline[${i}]`, quote: text,
+      touchesPresent: { skills: t.skills, companies: t.companies, metric: t.metric, role: t.role },
+      provenSkillsMissing: missingFrom(t) }
+    const push = (f) => local.push({ ...base, ...f, expected: f.fix })
+    for (const g of garbleIn(text)) push({ type: `headline_garble_${g.kind}`, phrase: g.match, fix: `Rewrite headline ${i + 1} without the garbled wording "${g.match}": plain segments, balanced parentheses, no markdown, keep role, proven skills and "Open to Work".` })
+    if (!/\bOpen to Work\b/.test(text)) push({ type: 'headline_no_open_to_work', fix: `Add the exact "Open to Work" at the end of headline ${i + 1}, within 220 chars; keep role and every proven skill already in it.` })
+    if (text.length > 220) push({ type: 'headline_too_long', chars: text.length, overBy: text.length - 220, fix: `Headline ${i + 1} is ${text.length} chars, ${text.length - 220} over the 220 cap; cut a middle segment (not the role, not a proven skill, not "Open to Work") to land at or under 220.` })
+    if (!t.role) push({ type: 'headline_no_target_role', fix: `Start headline ${i + 1} with the exact target role "${ctx.targetRole || 'target role'}" so it comes up in the recruiter filter; keep the proven skills after it.` })
+    const weak = WEAK_OPENER.exec(text)
+    if (weak) push({ type: 'headline_weak_opener', phrase: weak[0].trim(), fix: `Remove the exact weak opener "${weak[0].trim()}" from headline ${i + 1}; start with "${ctx.targetRole || 'target role'}" + a proven skill (${missingFrom(t).join(', ') || proven.join(', ') || 'none supplied — use only skills already in the headline'}).` })
+    for (const p of phrases) push({ type: 'generic_phrase', phrase: p, fix: `Remove the exact phrase "${p}" from headline ${i + 1}; put ${missingFrom(t).length ? `a missing proven skill (${missingFrom(t).slice(0, 3).join(', ')})` : metrics.length ? `a supplied metric (${metrics[0]})` : 'a proven skill already named in the brief'} in that place. Invent nothing.` })
+    if (t.count < 2) push({ type: 'headline_generic_swap', touches: t.count, fix: `Headline ${i + 1} could apply to any candidate: it touches ${t.count} specific item(s) (skills present: ${t.skills.join(', ') || 'none'}; companies: ${t.companies.join(', ') || 'none'}; metric: ${t.metric ? 'yes' : 'no'}), at least 2 required. Add from the proven skills not yet in it: ${missingFrom(t).join(', ') || '(none supplied)'}${companies.length && !t.companies.length ? `, or the company ${companies[0]}` : ''}${metrics.length && !t.metric ? `, or the supplied metric "${metrics[0]}"` : ''}. Only supplied items; invent nothing.` })
     flags.push(...local)
     return { index: i, text, touches: t, phrases, flags: local }
   })
@@ -96,12 +114,19 @@ export function checkLinkedInCopy({ headlines = [], aboutText = '' } = {}, ctx =
   const at = touches(about, ctx)
   const aPhrases = genericPhrasesIn(about)
   const aboutFlags = []
-  if (!about) aboutFlags.push({ type: 'about_empty', field: 'about', fix: 'About is empty; build 3 parts from proven skills + actual metrics.' })
+  const aBase = { field: 'about', location: 'about', quote: about.slice(0, 240), chars: about.length,
+    touchesPresent: { skills: at.skills, companies: at.companies, metric: at.metric, role: at.role },
+    provenSkillsMissing: missingFrom(at) }
+  const aPush = (f) => aboutFlags.push({ ...aBase, ...f, expected: f.fix })
+  for (const g of garbleIn(about)) aPush({ type: `about_garble_${g.kind}`, phrase: g.match, fix: `Rewrite the About sentence carrying "${g.match}" in plain complete sentences: no markdown, balanced parentheses, same proven facts only.` })
+  if (!about) aPush({ type: 'about_empty', fix: `About is empty (0 chars); build 1400-1800 chars in 3 parts from proven skills (${proven.slice(0, 8).join(', ') || 'none supplied'})${companies.length ? ` at ${companies.join(', ')}` : ''}${metrics.length ? ` and supplied metric(s): ${metrics.slice(0, 3).join('; ')}` : ''}. Invent nothing.` })
   else {
-    if (about.length < 400) aboutFlags.push({ type: 'about_too_short', field: 'about', fix: `About is only ${about.length} chars; grow it to 1400-1800 chars from proven work, do not invent anything.` })
-    for (const p of aPhrases) aboutFlags.push({ type: 'generic_phrase', field: 'about', phrase: p, fix: `Remove "${p}" from the About; say the same thing with an actual skill/company/metric.` })
-    if (at.count < 3) aboutFlags.push({ type: 'about_generic_swap', field: 'about', touches: at.count, fix: 'About could apply to any candidate; add at least 3 actual details (proven skill/company/metric).' })
-    if (!at.metric) aboutFlags.push({ type: 'about_no_metric', field: 'about', fix: 'Add one actual numbered result to the About (from the resume only, not invented).' })
+    if (about.length < 400) aPush({ type: 'about_too_short', fix: `About is only ${about.length} chars; grow it to 1400-1800 chars from proven work — add the missing proven skills (${missingFrom(at).join(', ') || 'none'})${companies.length ? `, company context (${companies.join(', ')})` : ''}${metrics.length ? `, supplied metric(s): ${metrics.slice(0, 3).join('; ')}` : ''}. Do not invent anything.` })
+    for (const p of aPhrases) aPush({ type: 'generic_phrase', phrase: p, fix: `Remove the exact phrase "${p}" from the About; say the same thing with ${missingFrom(at).length ? `a missing proven skill (${missingFrom(at).slice(0, 3).join(', ')})` : companies.length ? `the company ${companies[0]}` : 'a supplied proven skill/company/metric'}. Invent nothing.` })
+    if (at.count < 3) aPush({ type: 'about_generic_swap', touches: at.count, fix: `About could apply to any candidate: it touches ${at.count} specific item(s) (skills present: ${at.skills.join(', ') || 'none'}; companies: ${at.companies.join(', ') || 'none'}; metric: ${at.metric ? 'yes' : 'no'}), at least 3 required. Add from proven skills not yet in it: ${missingFrom(at).join(', ') || '(none supplied)'}${companies.length && !at.companies.length ? `, the company ${companies[0]}` : ''}${metrics.length && !at.metric ? `, supplied metric "${metrics[0]}"` : ''}. Only supplied items; invent nothing.` })
+    if (!at.metric) aPush({ type: 'about_no_metric', fix: metrics.length
+      ? `About has no numbered result; add exactly one supplied metric verbatim in context: ${metrics.slice(0, 3).join('; ')}. Do not change its number or invent another.`
+      : 'About has no numbered result and NO metric was supplied in this brief: do NOT invent a number. Strengthen it only with the missing proven skills/company named in this brief and leave the metric out.' })
   }
   flags.push(...aboutFlags)
 
@@ -131,16 +156,104 @@ export function buildLinkedInCriticMessages({ headlines = [], aboutText = '', ch
     `Target role: ${ctx.targetRole || ''}`,
     `Proven skills (only these may be named): ${(ctx.provenSkills || []).join(', ')}`,
     `Companies (only these may be named): ${(ctx.companies || []).join(', ')}`,
+    `Supplied metrics (only these numbers may be added, verbatim, never invented or altered): ${(ctx.metrics || []).join('; ') || '(none supplied — add no number)'}`,
     `Headlines: ${JSON.stringify((headlines || []).map((h) => String(h?.headline || h?.text || h || '')))}`,
-    `About: ${s69(aboutText).slice(0, 2600)}`,
-    `Flagged issues (fix exactly these, nothing else): ${JSON.stringify((check?.flags || []).map((f) => ({ type: f.type, field: f.field, index: f.index, phrase: f.phrase, fix: f.fix })))}`,
+    `About (${s69(aboutText).length} chars): ${s69(aboutText).slice(0, 2600)}`,
+    // Lane E repair brief: exact fault/location/quote/touches/
+    // missing/expected per flag — nothing the checker measured is
+    // dropped on the way to the repair model.
+    'REPAIR BRIEF — fix ONLY these flagged faults, at the exact location each names, exactly as its expected fix says; touch nothing else:',
+    ...(check?.flags || []).map((f, i) => `${i + 1}. FAULT: ${f.type}${f.phrase ? ` ("${f.phrase}")` : ''} | LOCATION: ${f.location || f.field} | CURRENT TEXT: ${JSON.stringify(f.quote || '')} | TOUCHES PRESENT: ${JSON.stringify(f.touchesPresent || {})} | PROVEN SKILLS MISSING THERE: ${(f.provenSkillsMissing || []).join(', ') || '(none)'} | EXPECTED FIX: ${f.expected || f.fix}`),
   ].join('\n')
   return [{ role: 'system', content: system }, { role: 'user', content: user }]
 }
 
 function parseJson(text) {
   if (!text || typeof text !== 'string') return null
-  try { return JSON.parse(text) } catch { return null }
+  try { return JSON.parse(text) } catch { /* fall through */ }
+  // Lane B: a fenced/prose-wrapped JSON fix is a small fault — extract
+  // the object deterministically instead of rolling the repair back.
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  if (fenced) { try { return JSON.parse(fenced[1]) } catch { /* fall through */ } }
+  const start = text.indexOf('{'); const end = text.lastIndexOf('}')
+  if (start >= 0 && end > start) {
+    try { return JSON.parse(text.slice(start, end + 1)) } catch { return null }
+  }
+  return null
+}
+
+/**
+ * Deterministic small-fault repair (Lane B, 28 Dec 2026). Order:
+ * precise-brief LLM repair FIRST; this runs only when that repair
+ * is unavailable, unparseable, or fails validation. Code fixes
+ * what code can fix with certainty from supplied facts only:
+ * exact "Open to Work" + 220 cap, weak opener / generic phrase
+ * removal, missing proven skills appended to a generic headline,
+ * supplied metric/proven skills appended to a thin About.
+ * Invents nothing; caller re-checks + false-claim guard before ship.
+ */
+export function deterministicLinkedInRepair({ headlines = [], aboutText = '' } = {}, ctx = {}, deps = {}) {
+  const applied = []
+  const ensureOtw = typeof deps.ensureOtw === 'function' ? deps.ensureOtw : (h) => {
+    let t = s69(h).trim()
+    if (!/\bOpen to Work\b/.test(t)) t = t ? `${t} | Open to Work` : 'Open to Work'
+    if (t.length > 220) {
+      const room = 220 - ' | Open to Work'.length
+      t = `${t.replace(/\s*\|?\s*Open to Work\b.*$/i, '').slice(0, room).replace(/\s+\S*$/, '').trim()} | Open to Work`
+    }
+    return t
+  }
+  const stripGeneric = (text, where) => {
+    let out = s69(text)
+    for (const phrase of LINKEDIN_GENERIC_PHRASES) {
+      const re = new RegExp(phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')
+      if (re.test(out)) { out = out.replace(re, ''); applied.push(`removed generic phrase "${phrase}" from ${where}`) }
+    }
+    return out.replace(/\s{2,}/g, ' ').replace(/\s+([.,;:!?|])/g, '$1')
+      .replace(/\|\s*\|/g, '|').replace(/^\s*[|,.-]+\s*/, '').trim()
+  }
+  const proven = (ctx.provenSkills || []).filter(Boolean)
+  const newHeadlines = (headlines || []).map((h, i) => {
+    let text = s69(h?.headline || h?.text || h).trim()
+    const weak = WEAK_OPENER.exec(text)
+    if (weak) {
+      text = text.slice(weak[0].length).replace(/^\s*[|,.-]+\s*/, '').trim()
+      applied.push(`removed weak opener "${weak[0].trim()}" from headline[${i}]`)
+      if (ctx.targetRole && !norm(text).startsWith(norm(ctx.targetRole))) {
+        text = text ? `${ctx.targetRole} | ${text}` : ctx.targetRole
+      }
+    }
+    text = stripGeneric(text, `headline[${i}]`)
+    { const c = cleanSectionText(text); if (c.applied.length) { text = c.text; applied.push(`cleaned garble/markdown in headline[${i}] (${c.applied.join('; ')})`) } }
+    const t = touches(text, ctx)
+    if (t.count < 2) {
+      const missing = proven.filter((sk) => !t.skills.includes(sk)).slice(0, 2 - t.count)
+      if (missing.length) {
+        const core = text.replace(/\s*\|?\s*Open to Work\b.*$/i, '').trim()
+        text = core ? `${core} | ${missing.join(', ')}` : missing.join(', ')
+        applied.push(`appended proven skill(s) ${missing.join(', ')} to headline[${i}]`)
+      }
+    }
+    const fixed = ensureOtw(text)
+    if (fixed !== s69(h?.headline || h?.text || h).trim()) applied.push(`ensured Open to Work / 220 cap on headline[${i}]`)
+    return typeof h === 'string' ? fixed : { ...h, headline: fixed }
+  })
+  let newAbout = stripGeneric(aboutText, 'about')
+  { const c = cleanSectionText(newAbout); if (c.applied.length) { newAbout = c.text; applied.push(`cleaned garble/markdown in about (${c.applied.join('; ')})`) } }
+  const at = touches(newAbout, ctx)
+  const additions = []
+  const missingSkills = proven.filter((sk) => !at.skills.includes(sk)).slice(0, 3)
+  if ((newAbout.length < 400 || at.count < 3) && missingSkills.length) {
+    additions.push(`My proven work includes ${missingSkills.join(', ')}${(ctx.companies || [])[0] && !at.companies.length ? ` at ${ctx.companies[0]}` : ''}.`)
+  }
+  if (!at.metric && (ctx.metrics || []).length) {
+    additions.push(`One result from that work: ${String(ctx.metrics[0]).replace(/\.*$/, '')}.`)
+  }
+  if (additions.length) {
+    newAbout = [newAbout, ...additions].filter(Boolean).join(' ')
+    applied.push('appended supplied proven skill/company/metric sentence(s) to about')
+  }
+  return { headlines: newHeadlines, aboutText: newAbout, applied }
 }
 
 /**
@@ -157,92 +270,184 @@ export async function applyLinkedInCritic({ headlines = [], aboutRewrite = {} } 
     adminFlags: [],
   }
   if (before.pass) return base
-  if (typeof deps.generateFn !== 'function') {
-    return { ...base, critic: { ...base.critic, degraded: true },
-      adminFlags: [{ kind: 'linkedin_critic_review', severity: 'review', reason: 'critic_unavailable', action: 'Headline/about has a generic flag but no critic call is available; old copy kept, admin to look.' }] }
-  }
-
-  let parsed = null
-  try {
-    const response = await deps.generateFn({
-      purpose: 'linkedin_analysis', task: 'linkedin_headline_about_critic',
-      ...(deps.routing || {}), model: deps.model,
-      messages: buildLinkedInCriticMessages({ headlines, aboutText, check: before, ctx }),
-      temperature: 0.2, maxTokens: 2048,
-      responseFormat: { type: 'json_object' }, timeoutMs: 60000,
-    })
-    parsed = parseJson(response?.text)
-    base.critic.usage = response?.usage || response?.tokens || null
-  } catch (err) {
-    base.critic.error = err.message
-  }
-  base.critic.ran = true
-  base.critic.callCount = 1
-  if (!parsed) {
-    return { ...base, critic: { ...base.critic, degraded: true, rolledBack: true },
-      adminFlags: [{ kind: 'linkedin_critic_review', severity: 'review', reason: 'critic_failed', action: 'LinkedIn critic fail/parse-fail; old headline/about kept, admin to look.' }] }
-  }
-
-  // Apply the fix only on the flagged field.
   const ensureOtw = typeof deps.ensureOtw === 'function' ? deps.ensureOtw : (h) => h
-  let newHeadlines = headlines
-  const flaggedIdx = new Set(before.flags.filter((f) => f.field === 'headline').map((f) => f.index))
-  if (Array.isArray(parsed.headlineFixes) && flaggedIdx.size) {
-    newHeadlines = headlines.map((h, i) => {
-      const fix = parsed.headlineFixes.find((x) => x && x.index === i && typeof x.headline === 'string' && x.headline.trim())
-      if (!fix || !flaggedIdx.has(i)) return h
-      const text = ensureOtw(fix.headline.trim())
-      return typeof h === 'string' ? text : { ...h, headline: text }
-    })
-  }
-  let newAboutText = aboutText
   const aboutFlagged = before.flags.some((f) => f.field === 'about')
-  if (aboutFlagged && typeof parsed.aboutFix === 'string' && parsed.aboutFix.trim().length > 80) {
-    newAboutText = parsed.aboutFix.trim().slice(0, 2600)
-  }
+  const skillTouchOf = (check) => check.headlineChecks.reduce((a, c) => a + c.skillTouches, 0) + check.aboutCheck.skillTouches
+  const headlineTouchOf = (check) => check.headlineChecks.reduce((a, c) => a + c.skillTouches, 0)
 
-  // False-claim guard again — if the critic brings a false claim, reject the fix.
-  let guardOk = true
-  if (typeof deps.validateFn === 'function') {
-    const v = deps.validateFn({ headlines: newHeadlines, aboutText: newAboutText, about: { ...aboutRewrite, fullText: newAboutText } }, deps.profile || {}, deps.resumeContext || {})
-    guardOk = (v.headlines || []).length >= (headlines || []).length && Boolean(v.aboutText)
-    if (guardOk) {
-      newHeadlines = (v.headlines || []).map((h, i) => (typeof headlines[i] === 'string' ? String(h.headline || h) : { ...headlines[i], ...(typeof h === 'object' ? h : {}), headline: ensureOtw(String(h.headline || h.text || h)) }))
-      newAboutText = v.aboutText
+  // Validate one candidate copy (both fields, headline-only, or
+  // about-only). Lane B: acceptance is PER FIELD — a good headline
+  // fix must not roll back because the About fix shrank, and vice
+  // versa (all-or-nothing rollback wasted the repair).
+  const evaluate = (candHeadlines, candAboutText) => {
+    let hs = candHeadlines; let at = candAboutText; let guardOk = true
+    if (typeof deps.validateFn === 'function') {
+      const v = deps.validateFn({ headlines: hs, aboutText: at, about: { ...aboutRewrite, fullText: at } }, deps.profile || {}, deps.resumeContext || {})
+      guardOk = (v.headlines || []).length >= (headlines || []).length && Boolean(v.aboutText)
+      if (guardOk) {
+        hs = (v.headlines || []).map((h, i) => (typeof headlines[i] === 'string' ? String(h.headline || h) : { ...headlines[i], ...(typeof h === 'object' ? h : {}), headline: ensureOtw(String(h.headline || h.text || h)) }))
+        at = v.aboutText
+      }
+    }
+    const after = checkLinkedInCopy({ headlines: hs, aboutText: at }, ctx)
+    const otwOk = hs.every((h) => /\bOpen to Work\b/.test(String(h?.headline || h?.text || h || '')))
+    const aboutNotShrunk = !aboutFlagged || at.length >= Math.min(aboutText.length, 400) * 0.6
+    const headlineChanged = JSON.stringify(hs) !== JSON.stringify(headlines)
+    const aboutChanged = at !== aboutText
+    const touchesOk = skillTouchOf(after) >= skillTouchOf(before)
+      || (headlineChanged && !aboutChanged && headlineTouchOf(after) >= headlineTouchOf(before))
+      || (aboutChanged && !headlineChanged && after.aboutCheck.skillTouches >= before.aboutCheck.skillTouches)
+    return {
+      headlines: hs, aboutText: at, after, guardOk,
+      better: guardOk && otwOk && aboutNotShrunk && touchesOk
+        && after.genericScore < before.genericScore,
     }
   }
-
-  const after = checkLinkedInCopy({ headlines: newHeadlines, aboutText: newAboutText }, ctx)
-  const skillTouchBefore = before.headlineChecks.reduce((a, c) => a + c.skillTouches, 0) + before.aboutCheck.skillTouches
-  const skillTouchAfter = after.headlineChecks.reduce((a, c) => a + c.skillTouches, 0) + after.aboutCheck.skillTouches
-  const otwOk = newHeadlines.every((h) => /\bOpen to Work\b/.test(String(h?.headline || h?.text || h || '')))
-  const aboutNotShrunk = !aboutFlagged || newAboutText.length >= Math.min(aboutText.length, 400) * 0.6
-  const better = guardOk && otwOk && aboutNotShrunk
-    && after.genericScore < before.genericScore
-    && skillTouchAfter >= skillTouchBefore
-
-  if (!better) {
-    return { ...base, critic: { ...base.critic, rolledBack: true, genericScore: { before: before.genericScore, after: before.genericScore, attempted: after.genericScore } },
-      adminFlags: [{ kind: 'linkedin_critic_review', severity: 'review', reason: 'critic_fix_rolled_back', action: `Critic fix was not better in quality (generic ${before.genericScore}% -> ${after.genericScore}%, guard ${guardOk ? 'pass' : 'fail'}); old headline/about kept.` }] }
+  const ship = (cand, criticExtra, adminFlags) => {
+    const parts = cand.aboutText.split(/\n\n+/)
+    const newAboutRewrite = cand.aboutText !== aboutText
+      ? { ...aboutRewrite, fullText: cand.aboutText, charCount: cand.aboutText.length,
+          professionalJourney: parts[0] || cand.aboutText,
+          specializationAndProof: parts[1] || '',
+          directionAndNetworking: parts.slice(2).join('\n\n'),
+          hook: parts[0] || cand.aboutText,
+          approachAndSkills: parts[1] || '',
+          closingCta: parts.slice(2).join('\n\n'),
+          callToAction: parts.slice(2).join('\n\n') }
+      : aboutRewrite
+    return {
+      headlines: cand.headlines,
+      aboutRewrite: newAboutRewrite,
+      critic: { ...base.critic, ...criticExtra,
+        genericScore: { before: before.genericScore, after: cand.after.genericScore },
+        flagsAfter: cand.after.flags },
+      adminFlags,
+    }
+  }
+  // Deterministic tier: only after the precise-brief LLM repair is
+  // unavailable / unparseable / not better. Ship it only if it
+  // re-checks better behind the false-claim guard; else old copy.
+  const deterministicTier = (reason, action) => {
+    const det = deterministicLinkedInRepair({ headlines, aboutText }, ctx, deps)
+    if (det.applied.length) {
+      const cand = evaluate(det.headlines, det.aboutText)
+      if (cand.better) {
+        return ship(cand,
+          { deterministicRepair: { applied: det.applied, reason } },
+          [{ kind: 'linkedin_critic_review', severity: 'review', reason: 'deterministic_repair_applied',
+             action: `LLM critic repair unavailable/not better (${reason}); deterministic small-fault repair applied: ${det.applied.join('; ')}. Generic ${before.genericScore}% -> ${cand.after.genericScore}%.` }])
+      }
+    }
+    return { ...base, critic: { ...base.critic, degraded: true, rolledBack: true },
+      adminFlags: [{ kind: 'linkedin_critic_review', severity: 'review', reason, action }] }
   }
 
-  const parts = newAboutText.split(/\n\n+/)
-  const newAboutRewrite = newAboutText !== aboutText
-    ? { ...aboutRewrite, fullText: newAboutText, charCount: newAboutText.length,
-        professionalJourney: parts[0] || newAboutText,
-        specializationAndProof: parts[1] || '',
-        directionAndNetworking: parts.slice(2).join('\n\n'),
-        hook: parts[0] || newAboutText,
-        approachAndSkills: parts[1] || '',
-        closingCta: parts.slice(2).join('\n\n'),
-        callToAction: parts.slice(2).join('\n\n') }
-    : aboutRewrite
-  return {
-    headlines: newHeadlines,
-    aboutRewrite: newAboutRewrite,
-    critic: { ...base.critic, genericScore: { before: before.genericScore, after: after.genericScore }, flagsAfter: after.flags },
-    adminFlags: after.flags.length
-      ? [{ kind: 'linkedin_critic_review', severity: 'review', reason: 'generic_remaining', action: `Generic flags remain even after the critic (${after.genericScore}%); admin to look.` }]
-      : [],
+  if (typeof deps.generateFn !== 'function') {
+    return deterministicTier('critic_unavailable',
+      'Headline/about has a generic flag but no critic call is available and deterministic repair did not improve it; old copy kept, admin to look.')
   }
+
+  // Bounded critic->specific-reprompt->rewrite loop (Lane E, 28 Dec
+  // night): one critic call that only partly repairs used to ship
+  // the remainder flag-only. Now round 2 gets the EXACT remaining
+  // faults (location/quote/expected, from checkLinkedInCopy on the
+  // round-1 shipped candidate) and must fix only those; every
+  // candidate is revalidated (false-claim guard + generic score +
+  // touches + Open to Work + about-not-shrunk) before it can ship.
+  // Deterministic repair runs ONLY after the loop fails to produce
+  // a better copy; a remainder after round 2 ships flagged.
+  const maxRounds = Math.max(1, Math.min(2, Number(deps.maxCriticRounds) || 2))
+  let current = { headlines, aboutText, after: before }
+  let best = null
+  let attemptedScore = null
+  const rounds = []
+  base.critic.ran = true
+  for (let round = 1; round <= maxRounds; round++) {
+    const check = checkLinkedInCopy(
+      { headlines: current.headlines, aboutText: current.aboutText }, ctx)
+    if (!check.flags.length) break
+    let parsed = null
+    try {
+      const response = await deps.generateFn({
+        purpose: 'linkedin_analysis', task: 'linkedin_headline_about_critic',
+        ...(deps.routing || {}), model: deps.model,
+        messages: buildLinkedInCriticMessages({
+          headlines: current.headlines, aboutText: current.aboutText,
+          check, ctx }),
+        temperature: 0.2, maxTokens: 2048,
+        responseFormat: { type: 'json_object' }, timeoutMs: 60000,
+      })
+      parsed = parseJson(response?.text)
+      base.critic.usage = response?.usage || response?.tokens || null
+    } catch (err) {
+      base.critic.error = err.message
+    }
+    base.critic.callCount = round
+    if (!parsed) {
+      rounds.push({ round, faults: check.flags.map((f) => f.type),
+        accepted: false, reason: 'critic_failed_or_unparseable' })
+      break
+    }
+    const flaggedIdx = new Set(check.flags
+      .filter((f) => f.field === 'headline').map((f) => f.index))
+    const roundAboutFlagged = check.flags.some((f) => f.field === 'about')
+    let newHeadlines = current.headlines
+    if (Array.isArray(parsed.headlineFixes) && flaggedIdx.size) {
+      newHeadlines = current.headlines.map((h, i) => {
+        const fix = parsed.headlineFixes.find((x) => x && x.index === i
+          && typeof x.headline === 'string' && x.headline.trim())
+        if (!fix || !flaggedIdx.has(i)) return h
+        const text = ensureOtw(fix.headline.trim())
+        return typeof h === 'string' ? text : { ...h, headline: text }
+      })
+    }
+    let newAboutText = current.aboutText
+    if (roundAboutFlagged && typeof parsed.aboutFix === 'string'
+        && parsed.aboutFix.trim().length > 80) {
+      newAboutText = parsed.aboutFix.trim().slice(0, 2600)
+    }
+    // Per-field candidates, revalidated against the ORIGINAL copy
+    // (evaluate) and required to also beat the current round input,
+    // so round 2 can never ship worse than round 1.
+    const candidates = [
+      evaluate(newHeadlines, newAboutText),
+      evaluate(newHeadlines, current.aboutText),
+      evaluate(current.headlines, newAboutText),
+    ].filter((c) => c.better
+        && c.after.genericScore < check.genericScore)
+      .sort((a, b) => a.after.genericScore - b.after.genericScore)
+    attemptedScore = checkLinkedInCopy(
+      { headlines: newHeadlines, aboutText: newAboutText }, ctx).genericScore
+    if (!candidates.length) {
+      rounds.push({ round, faults: check.flags.map((f) => f.type),
+        genericBefore: check.genericScore, attempted: attemptedScore,
+        accepted: false, reason: 'fix_not_better_revalidated' })
+      break
+    }
+    best = candidates[0]
+    rounds.push({ round, faults: check.flags.map((f) => f.type),
+      genericBefore: check.genericScore,
+      genericAfter: best.after.genericScore,
+      flagsAfter: best.after.flags.map((f) => f.type), accepted: true })
+    current = best
+    if (!best.after.flags.length) break
+  }
+  base.critic.rounds = rounds
+  if (!best) {
+    const det = deterministicTier(
+      rounds.some((r) => r.reason === 'critic_failed_or_unparseable')
+        ? 'critic_failed' : 'critic_fix_rolled_back',
+      `Critic repair loop (${rounds.length} round(s)) produced no revalidated-better copy (generic ${before.genericScore}%${attemptedScore !== null ? ` -> attempted ${attemptedScore}%` : ''}) and deterministic repair did not improve it; old headline/about kept.`)
+    if (attemptedScore !== null) det.critic.genericScore.attempted = attemptedScore
+    det.critic.rounds = rounds
+    det.critic.callCount = base.critic.callCount
+    det.critic.ran = true
+    return det
+  }
+  // Shipped copy revalidated clean-or-flagged: flagsAfter is measured
+  // on the exact headlines/about that ship (evaluate -> checkLinkedInCopy).
+  return ship(best, { rounds }, best.after.flags.length
+    ? [{ kind: 'linkedin_critic_review', severity: 'review', reason: 'generic_remaining',
+        action: `Generic flags remain after ${rounds.length} critic repair round(s) (${best.after.genericScore}%): ${best.after.flags.map((f) => `${f.type} at ${f.location || f.field}`).join('; ')}. Admin to look — remainder only, repaired fields already shipped.` }]
+    : [])
 }

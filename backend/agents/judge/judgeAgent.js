@@ -13,7 +13,6 @@
  */
 
 import { defineAgent, runAgentLifecycle, generateStructured, registerPrompt } from '../core/index.js'
-import { generateContentWithFallback } from '../../utils/geminiClient.js'
 import { PRECISION } from '../../ai/promptPrecision.js'
 
 export const JUDGE_AGENT = defineAgent({

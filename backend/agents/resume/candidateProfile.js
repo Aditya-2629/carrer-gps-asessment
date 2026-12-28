@@ -19,10 +19,11 @@
 // one round, with findings validated). The five-seat panel is never
 // in production — it is a dev-only harness, and the guard stays.
 import { normalizeResumeForFaults, parseDateRange } from './faultDetector.js'
+import { hasMetricNumber } from './bulletEngine/metricNumber.js'
 
 const s66 = (v) => (typeof v === 'string' ? v : '') // Round66: array title/company/years fake nahi
 const txt = (b) => (typeof b === 'string' ? b : s66(b?.text))
-const hasNumber = (s) => /\d/.test(s)
+const hasNumber = (s) => hasMetricNumber(s) // verify11 one predicate
 const OUTCOME_RE = /\d+(?:\.\d+)?\s*%|\$[\d,.]+[kmb]?|\b(?:saving|saved|freeing|cut|reduced|improved|increased|lowered|raised)\b[^.]{0,40}\b(?:hours?|days?|weeks?|%)/i
 
 // Domain evidence words — these do not force a label, they are only

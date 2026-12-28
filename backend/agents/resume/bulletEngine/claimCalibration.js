@@ -24,9 +24,14 @@
  *     proof is weaker (supported/contributed/unknown). An original
  *     that itself says led/owned keeps its verb. No bullet is cut.
  *     Data-subject "categories drove variance" is not ownership.
- *  2b. Verb delivery ladder: supported/helped/worked-on with an
- *     owned deliverable object -> delivered/built/developed,
- *     never led/owned; downgrade output is never re-upgraded.
+ *  2b. Keyword retention + ownership-verb repair (verify6,
+ *     28 Dec 2026): dropped proven keywords are reinserted
+ *     (expansion/clause) or the bullet reverts; a weak original
+ *     opener (contributed/supported/collaborated/partnered/
+ *     helped) rewritten solo (decomposed/delivered/led/...)
+ *     is restored to the original ownership level. The old
+ *     delivery-verb ladder (supported -> delivered) is retired:
+ *     verify6 named that exact move ownership inflation.
  *  3. Bolding perfect-or-off: unbalanced ** or spans bolding
  *     verbs/filler/whole clauses lose their markers (text kept);
  *     tool/metric/result spans stay, capped at 2 spans/bullet and
@@ -41,6 +46,9 @@ import {
   classifyBullet, detectOwnership, provenSkillsInBullet,
   canonicalSkillKey, SKILL_ALIASES, GENERIC_FUNCTION_SKILLS,
 } from './bulletParser.js'
+import { applyKeywordOwnershipGuard } from './keywordOwnershipGuard.js'
+import { cleanStripGarble } from '../../../utils/stripGarble.js'
+import { stripPlaceholders } from '../../../utils/placeholderGuard.js'
 
 const OWNERSHIP_RANK = { unknown: 0, supported: 1, contributed: 2, led: 3 }
 
@@ -81,7 +89,9 @@ export function removeSkillMention(text, skill) {
     t = t.replace(new RegExp(`;\\s*(?:including|using|with|via|through)\\s+${sk}\\b[^.;]*`, 'gi'),
       (clause) => (/\d/.test(clause) ? clause : ''))
     // "<Skill>-based/-driven/-led" adjective.
-    t = t.replace(new RegExp(`\\b${sk}[-\\s](?:based|driven|led|powered)\\b`, 'gi'), '')
+    t = t.replace(new RegExp(`\\b${sk}[-–—][a-z]{3,}\\b`, 'gi'), '')
+    t = t.replace(new RegExp(`\\b${sk}[-\\s](?:based|driven|led|powered|hosted|native|enabled|managed|backed|ready)\\b`, 'gi'), '')
+    t = t.replace(new RegExp(`(?<![A-Za-z0-9+#])${sk}['’]s\\s+`, 'gi'), '')
     // Preposition + skill + generic noun: "with DAX measures" (when a
     // digit kept the clause alive) -> drop the whole phrase.
     t = t.replace(new RegExp(`\\b(?:using|with|via|through)\\s+${sk}\\s+(?:measures?|models?|pipelines?|dashboards?|reports?|workflows?|queries|scripts?|jobs?|features?)\\b`, 'gi'), '')
@@ -93,7 +103,7 @@ export function removeSkillMention(text, skill) {
     // Standalone mention.
     t = t.replace(new RegExp(`(?<![A-Za-z0-9+#])${sk}(?![A-Za-z0-9+#])`, 'gi'), '')
   }
-  return articleFix(repairSpacing(t))
+  return cleanStripGarble(articleFix(repairSpacing(t)))
 }
 
 function calibrationKeepsCore(before, after, bullet, classified) {
@@ -303,14 +313,14 @@ export function calibrateBolding(text) {
 }
 
 export function stripCleanPlaceholders(text) {
-  let t = typeof text === 'string' ? text : '' // Round64
-  const before = t
-  t = t.replace(/\s*\[[^\]]*\bX\b[^\]]*\]/g, '')
-    .replace(/\b(?:by|about|around|covering|of)\s+\$?X%?(?=[\s,.;]|$)/gi, '')
-    .replace(/\s*\$X\b/g, '')
-    .replace(/\bX%\s*/g, '')
-  t = repairSpacing(t)
-  return { text: t, changed: t !== before }
+  // One placeholder definition (utils/placeholderGuard): numeric-slot
+  // X / __% / N% / [insert %] shapes strip grammar-safely; Gen X /
+  // Model X / 3X / X-ray names survive. The old local list shipped
+  // "Served X+ users" and garbled "team of X engineers" -> "team
+  // engineers" (28 Dec bullet/metric audit lane).
+  const t = typeof text === 'string' ? text : '' // Round64
+  const out = stripPlaceholders(t)
+  return { text: repairSpacing(out.text), changed: out.changed }
 }
 
 /**
@@ -394,19 +404,24 @@ export function calibrateBulletClaims(bullets = [], {
       }
     }
 
-    // 2b) Verb delivery ladder: supported/helped/worked-on with an
-    // owned deliverable object -> delivered/built/developed, never
-    // led/owned. Skipped when ownership was just downgraded above
-    // (that Supported is a calibration, not a weak claim to lift).
-    if (original && !b.ownershipCalibration &&
-        !bulletChanges.some((c) => c.type === 'ownership_calibrated')) {
-      const up = upgradeDeliveryVerb(text, {
-        original,
-        isCurrentRole: b.isCurrentRole === true && b.section !== 'projects', // Round79
-      })
-      if (up.changed && calibrationKeepsCore(text, up.text, b, classified)) {
-        bulletChanges.push({ type: 'delivery_verb_upgraded', from: up.from, to: up.to })
-        text = up.text
+    // 2b) Keyword retention + ownership-verb repair (verify6):
+    // dropped proven keywords reinserted or bullet reverts;
+    // contributed/supported/collaborated/partnered/helped never
+    // ships as solo decomposed/delivered/led/owned. This replaces
+    // the retired delivery-verb ladder (supported -> delivered
+    // was itself the verify6 inflation).
+    let keywordOwnershipRepair = null
+    if (original && !b.isNewAdded) {
+      const guarded = applyKeywordOwnershipGuard(
+        [{ ...b, rewritten: text }], { knownSkills })
+      if (guarded.repairs.length) {
+        keywordOwnershipRepair = guarded.repairs[0]
+        text = guarded.bullets[0].rewritten
+        bulletChanges.push({ type: keywordOwnershipRepair.kind,
+          droppedKeywords: keywordOwnershipRepair.droppedKeywords,
+          restoredKeywords: keywordOwnershipRepair.restoredKeywords,
+          ownership: keywordOwnershipRepair.ownership,
+          method: keywordOwnershipRepair.method })
       }
     }
 
@@ -430,9 +445,12 @@ export function calibrateBulletClaims(bullets = [], {
         prepVerifySkills: [...new Set([...(b.prepVerifySkills || []), ...removedSkills])],
         needsConfirmation: true,
       } : {}),
-      ...(bulletChanges.some((c) => c.type === 'delivery_verb_upgraded') ? {
-        deliveryVerbUpgrade: bulletChanges.find((c) => c.type === 'delivery_verb_upgraded'),
+      ...(keywordOwnershipRepair ? {
+        keywordOwnershipRepair,
         needsConfirmation: true,
+        ...(keywordOwnershipRepair.kind === 'keyword_ownership_reverted_to_original' ? {
+          addedKeywords: [], wovenMissingSkills: [], addedMetrics: [],
+        } : {}),
       } : {}),
       ...(bulletChanges.some((c) => c.type === 'ownership_calibrated') ? {
         ownershipCalibration: bulletChanges.find((c) => c.type === 'ownership_calibrated'),

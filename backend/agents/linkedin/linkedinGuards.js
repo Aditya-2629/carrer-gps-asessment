@@ -18,12 +18,12 @@ export const ABOUT_TARGET_MAX = 1800
 export const ABOUT_HARD_CAP = 2600
 export const SKILLS_BANK_MAX = 25
 export const SKILLS_GOOD_MIN = 20
-// Paid chain (27 Dec 2026): GPT-OSS primary, GPT-OSS retry (the duplicate
-// is intentional), then Gemini 3.5 Flash-Lite. No non-lite Flash/deepseek.
+// Paid chain (28 Dec 2026): GPT-OSS primary, GPT-OSS retry, GPT-OSS retry
+// again (duplicates intentional). Gemini paid lane blocked hai.
 export const LINKEDIN_OPENROUTER_MODELS = [
   'openai/gpt-oss-120b',
   'openai/gpt-oss-120b',
-  'google/gemini-3.5-flash-lite',
+  'openai/gpt-oss-120b',
 ]
 export const LINKEDIN_LLM_ROUTING = {
   preferredProvider: 'openrouter',
@@ -1891,6 +1891,14 @@ export function validateGeneratedCopy(input = {}, profile = {}, resumeContext = 
       for (const m of src.matchAll(new RegExp(`,\\s*${COMPANY_RE}(?:\\s+(?:Inc\\.?|LLC|Ltd\\.?|Corp\\.?|HQ|Headquarters))?\\s*(?=$|\\|)`, 'g'))) {
         const comp = m[0].replace(/^,\s*/, '').split(/\s+/)[0]
         addClaim(m[0].trim(), comp)
+      }
+      // Lane D 28 Dec: plain "cut errors at Google using…" shipped —
+      // employer claim without worked/former/@. Target-company
+      // wording ("targeting roles at Google") is not a claim.
+      for (const m of src.matchAll(new RegExp(`\\bat\\s+(${COMPANY_RE})\\b`, 'g'))) {
+        const before = src.slice(Math.max(0, m.index - 48), m.index)
+        if (/\b(targeting|target|applying|apply|interested|looking|seeking|dream|roles?|jobs?|opportunit\w*)\b[^.]*$/i.test(before)) continue
+        addClaim(m[0], m[1])
       }
       for (const m of src.matchAll(new RegExp(`\\b${COMPANY_RE}\\s+(?:HQ|Headquarters)\\b`, 'g'))) {
         addClaim(m[0], m[0].split(/\s+/)[0])

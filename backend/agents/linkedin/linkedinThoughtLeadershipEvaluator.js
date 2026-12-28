@@ -409,7 +409,7 @@ export async function evaluateThoughtLeadershipAndSocialSeo({
       purpose: 'resume_analysis',
       task: 'thought_leadership',
       preferredProvider: 'openrouter', providerScope: 'openrouter_only', allowFallback: true,
-      fallbackModels: ['openai/gpt-oss-120b', 'google/gemini-3.5-flash-lite'],
+      fallbackModels: ['openai/gpt-oss-120b', 'openai/gpt-oss-120b'],
       model: options?.model || 'openai/gpt-oss-120b',
       messages,
       temperature: 0.25,

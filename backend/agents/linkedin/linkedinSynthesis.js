@@ -65,19 +65,180 @@ export function ensureOpenToWorkInHeadlines(headlines) {
 }
 
 const FALLBACK_NOTE = 'Basic suggestions (deterministic fallback) — LLM synthesis was not available, so this copy is a proof-only basic version.'
-/** If the headline falls after validation, re-pad from the proven fallback and make it 2. */
-function padHeadlines(validatedHeadlines, candidates, profile, resumeContext) {
-  const out = [...(validatedHeadlines || [])]
-  const seen = new Set(out.map((h) => String(h.headline || h).toLowerCase()))
-  for (const cand of candidates || []) {
-    if (out.length >= 2) break
-    const v = validateGeneratedCopy({ headlines: [cand] }, profile, resumeContext)
-    const h = v.headlines[0]
-    if (h && !seen.has(String(h.headline || h).toLowerCase())) { out.push(h); seen.add(String(h.headline || h).toLowerCase()) }
+
+/**
+ * Headline metric↔employer fact-check (28 Dec fix 5, Alekya): a headline
+ * shipped "40% latency reduction at Bank of America" while the 40%
+ * bullet belongs to the Abbott Laboratories role. Code rule, no prompt
+ * reliance: if a headline carries a % metric AND names an employer
+ * (anywhere in the headline — juxtaposition reads as attribution), that
+ * metric must appear in the original bullets of that employer
+ * (composite "Collabera / Bank of America" and short "Abbott" for
+ * "Abbott Laboratories" both match). Mismatch/unproven pairing rejects
+ * the variant; a proven fallback or a metric-free stripped variant
+ * replaces it, the rejection is admin-flagged, and "Open to Work" is
+ * enforced on every headline that ships. A metric with no employer
+ * named is not an attribution and passes this check.
+ */
+const COMPANY_SUFFIX_RE = /\b(laboratories|laboratory|labs?|inc\.?|llc|ltd\.?|corp\.?|corporation|company|technologies|technology|systems|solutions|group|holdings|international|global)\b/gi
+function employerAliases(company) {
+  const raw = typeof company === 'string' ? company : (company?.name || company?.text || '')
+  const aliases = new Set()
+  for (const part of String(raw).split(/\s*[/|\\]\s*|\s+[–—]\s+/)) {
+    const clean = part.replace(/[.,;]+$/g, '').trim()
+    if (clean.length < 3) continue
+    aliases.add(clean)
+    const short = clean.replace(COMPANY_SUFFIX_RE, ' ').replace(/\s+/g, ' ').trim()
+    if (short.length >= 3) aliases.add(short)
   }
-  // Enforce Open to Work AFTER validation, so that even if a guard cuts the phrase,
-  // the phrase stays in the headline that goes to the candidate.
-  return ensureOpenToWorkInHeadlines(out.slice(0, 2))
+  return [...aliases].sort((a, b) => b.length - a.length)
+}
+const normalizePercent = (num) => `${parseFloat(num)}%`
+function percentsIn(text) {
+  return [...String(text || '').matchAll(/(\d+(?:\.\d+)?)\s*(?:%|percent\b)/gi)]
+    .map((m) => normalizePercent(m[1]))
+}
+function headlineFactCheckExperiences(resumeContext = {}, profile = {}) {
+  const canonical = resumeContext?.canonicalResume || resumeContext?.resumeJson || {}
+  const lists = [canonical.experience, canonical.experiences,
+    resumeContext?.experience, resumeContext?.experiences,
+    profile?.experiences, profile?.experience]
+  const list = lists.find((l) => Array.isArray(l) && l.length) || []
+  return list.map((e) => {
+    const company = typeof e?.company === 'string' ? e.company
+      : (e?.company?.name || e?.companyName || e?.organization || '')
+    const bulletText = [
+      ...(Array.isArray(e?.bullets) ? e.bullets.map((b) => (typeof b === 'string' ? b : b?.text || '')) : []),
+      ...(Array.isArray(e?.highlights) ? e.highlights.map((b) => (typeof b === 'string' ? b : b?.text || '')) : []),
+      typeof e?.description === 'string' ? e.description : '',
+      typeof e?.summary === 'string' ? e.summary : '',
+    ].join('\n')
+    return { company: String(company || '').trim(), aliases: employerAliases(company),
+      metrics: new Set(percentsIn(bulletText)) }
+  }).filter((e) => e.company)
+}
+const escapeRegExp = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const AT_EMPLOYER_STOP = new Set(['scale', 'present', 'once', 'least', 'risk', 'work', 'home', 'large'])
+
+/** Returns null when the headline passes, else the mismatch detail. */
+export function headlineMetricEmployerMismatch(headline, resumeContext = {}, profile = {}) {
+  const text = typeof headline === 'string' ? headline : (headline?.headline || headline?.text || '')
+  const metrics = [...new Set(percentsIn(text))]
+  if (!metrics.length) return null
+  const experiences = headlineFactCheckExperiences(resumeContext, profile)
+  const claimedIdx = new Set()
+  experiences.forEach((exp, i) => {
+    if (exp.aliases.some((a) => new RegExp(`(?:^|[^A-Za-z0-9])${escapeRegExp(a)}(?:[^A-Za-z0-9]|$)`, 'i').test(text))) {
+      claimedIdx.add(i)
+    }
+  })
+  // "at <Capitalized Name>" with no matching original employer is still
+  // an employer claim paired with the metric — unproven, reject.
+  const unknownClaimed = []
+  for (const m of String(text).matchAll(/\bat\s+([A-Z][A-Za-z0-9&.'-]*(?:\s+(?:of|the|and|&|[A-Z][A-Za-z0-9&.'-]*))*)/g)) {
+    const name = m[1].replace(/[.,;|]+$/g, '').trim()
+    if (!name || AT_EMPLOYER_STOP.has(name.toLowerCase())) continue
+    const known = experiences.some((exp) => exp.aliases.some((a) =>
+      a.toLowerCase() === name.toLowerCase() ||
+      a.toLowerCase().startsWith(`${name.toLowerCase()} `) ||
+      name.toLowerCase().startsWith(`${a.toLowerCase()} `)))
+    if (!known) unknownClaimed.push(name)
+  }
+  if (!claimedIdx.size && !unknownClaimed.length) return null
+  for (const metric of metrics) {
+    const ownerIdx = experiences.map((exp, i) => (exp.metrics.has(metric) ? i : -1)).filter((i) => i >= 0)
+    if (!unknownClaimed.length && ownerIdx.some((i) => claimedIdx.has(i))) continue
+    return {
+      type: 'headline_metric_employer_mismatch',
+      field: 'headline',
+      metric,
+      claimedEmployer: unknownClaimed[0] ||
+        [...claimedIdx].map((i) => experiences[i].company).join(', '),
+      actualEmployers: ownerIdx.map((i) => experiences[i].company),
+      headline: text,
+      adminFlag: true,
+      action: 'headline_variant_rejected_metric_employer_mismatch',
+      fix: ownerIdx.length
+        ? `The ${metric} metric is in the ${ownerIdx.map((i) => experiences[i].company).join(', ')} bullets, not the claimed employer — variant rejected, metric-free/correct fallback shipped.`
+        : `The ${metric} metric paired with an employer is not in that employer's original bullets — variant rejected, metric-free/correct fallback shipped.`,
+    }
+  }
+  return null
+}
+
+function metricFreeVariant(h) {
+  const text = typeof h === 'string' ? h : (h?.headline || h?.text || '')
+  const segments = String(text).split(/\s*[|•·]\s*/).filter(Boolean)
+  // Drop only the metric clause inside a segment ("React, Spring Boot,
+  // 40% latency reduction at Bank of America" keeps the skills).
+  let kept = segments.map((s) => {
+    if (!percentsIn(s).length) return s
+    return s.split(/\s*,\s*/).filter((part) => part && !percentsIn(part).length).join(', ')
+  }).filter(Boolean)
+  if (!kept.length || percentsIn(kept.join(' | ')).length) {
+    const stripped = String(text)
+      .replace(/,?[^,|•·]*\d+(?:\.\d+)?\s*(?:%|percent\b)[^,|•·]*/gi, '')
+      .replace(/\s{2,}/g, ' ').replace(/^[\s,|•·-]+|[\s,|•·-]+$/g, '').trim()
+    kept = stripped ? [stripped] : []
+  }
+  if (!kept.length) return null
+  const headline = ensureOpenToWork(kept.join(' | '))
+  if (!headline || percentsIn(headline).length) return null
+  return typeof h === 'string' ? headline
+    : { ...h, headline,
+        whyItWorks: 'Metric-free variant: the original metric was paired with the wrong employer, so the metric segment was removed. Target title and proven skills stay, ending with "Open to Work".' }
+}
+
+/**
+ * Fact-checks headline variants, replaces rejected ones from
+ * fallbackHeadlines (proven first), then a metric-free stripped variant.
+ * Every shipped headline carries the exact "Open to Work".
+ */
+export function applyHeadlineFactCheck(headlines, fallbackHeadlines = [], resumeContext = {}, profile = {}, { targetCount = null } = {}) {
+  const input = (Array.isArray(headlines) ? headlines : []).slice(0, 2)
+  const target = Math.min(2, targetCount ?? input.length)
+  const accepted = []
+  const rejected = []
+  const adminFlags = []
+  const seen = new Set()
+  const push = (h) => {
+    const text = typeof h === 'string' ? h : (h?.headline || h?.text || '')
+    if (!String(text).trim()) return false
+    const shipped = typeof h === 'string' ? ensureOpenToWork(text)
+      : { ...h, headline: ensureOpenToWork(text) }
+    const key = String(typeof shipped === 'string' ? shipped : shipped.headline).toLowerCase()
+    if (seen.has(key)) return false
+    seen.add(key)
+    accepted.push(shipped)
+    return true
+  }
+  for (const h of input) {
+    const mismatch = headlineMetricEmployerMismatch(h, resumeContext, profile)
+    if (mismatch) { rejected.push(h); adminFlags.push(mismatch) } else push(h)
+  }
+  for (const cand of (Array.isArray(fallbackHeadlines) ? fallbackHeadlines : [])) {
+    if (accepted.length >= target) break
+    if (!headlineMetricEmployerMismatch(cand, resumeContext, profile)) push(cand)
+  }
+  for (const h of rejected) {
+    if (accepted.length >= target) break
+    const variant = metricFreeVariant(h)
+    if (variant && !headlineMetricEmployerMismatch(variant, resumeContext, profile)) push(variant)
+  }
+  return { headlines: accepted.slice(0, 2), rejected, adminFlags, flags: adminFlags }
+}
+
+/** If the headline falls after validation, re-pad from the proven fallback and make it 2. */
+function padHeadlinesWithFlags(validatedHeadlines, candidates, profile, resumeContext) {
+  const validatedCandidates = []
+  for (const cand of candidates || []) {
+    const v = validateGeneratedCopy({ headlines: [cand] }, profile, resumeContext)
+    if (v.headlines[0]) validatedCandidates.push(v.headlines[0])
+  }
+  // Fact-check is the last gate here; Open to Work is enforced inside it,
+  // after validation, so a guard cutting the phrase cannot ship it missing.
+  return applyHeadlineFactCheck(validatedHeadlines || [], validatedCandidates,
+    resumeContext, profile, { targetCount: 2 })
 }
 
 /**
@@ -637,9 +798,10 @@ export function buildDeterministicOptimizations(
       visibilityTricks, bannerStrategy, visualPrompts, profileRedFlags, visualPresenceTips,
       recommendedSkills: finalSkillsToAdd.map((skill) => ({ skill, reason: 'Verified on your resume; adding to LinkedIn broadens recruiter search visibility.' })) },
     effectiveProfile, effectiveResumeContext)
-  const headlines = padHeadlines(validated.headlines,
+  const paddedHeadlines = padHeadlinesWithFlags(validated.headlines,
     [...fallbackHeadlines, { formula: 'Alternative', headline: `${targetRole} | ${effectiveSkills.slice(0, 4).join(', ')}` }],
     effectiveProfile, effectiveResumeContext)
+  const headlines = paddedHeadlines.headlines
   const vAbout = validated.about || {}
   return {
     headlines,
@@ -648,7 +810,8 @@ export function buildDeterministicOptimizations(
     pasteGuide: pasteGuide(),
     alreadyGoodGate: gate,
     deltaFixes: gate.deltaFixes,
-    validationFlags: validated.flags,
+    validationFlags: [...(validated.flags || []), ...paddedHeadlines.adminFlags],
+    adminFlags: paddedHeadlines.adminFlags,
     openToWorkTitles, openToWorkTitlesSource: otw.source, openToWorkNote: otw.note,
     jdTitles: otw.jdTitles, targetHeldTitles: otw.targetHeldTitles,
     jdTitleCounts: otw.jdTitleCounts, jdTitlesSample: otw.jdTitlesSample,
@@ -1161,7 +1324,8 @@ export async function runLinkedInSynthesis(
         experienceUpgrades, featuredSectionRecommendations, sectionsToAddFromResume,
         visibilityTricks, bannerStrategy, visualPrompts, profileRedFlags, visualPresenceTips },
       profile, resumeContext)
-    headlines = padHeadlines(validatedFinal.headlines, fallback.headlines, profile, resumeContext)
+    const paddedFinalHeadlines = padHeadlinesWithFlags(validatedFinal.headlines, fallback.headlines, profile, resumeContext)
+    headlines = paddedFinalHeadlines.headlines
     aboutRewrite = { ...aboutRewrite, ...(validatedFinal.about || {}),
       fullText: validatedFinal.aboutText, charCount: validatedFinal.aboutText.length,
       targetChars: '1400-1800', hardCap: ABOUT_HARD_CAP,
@@ -1192,16 +1356,30 @@ export async function runLinkedInSynthesis(
       ...((canonical.experience || canonical.experiences || []).map((e) => e?.company).filter(Boolean)),
       ...((profile?.experiences || []).map((e) => e?.company).filter(Boolean)),
     ])]
+    // Lane E: supplied metrics for the critic brief — numbered
+    // results verbatim from resume bullets, so about_no_metric /
+    // generic-swap repairs use a real number instead of inventing.
+    const criticMetrics = [...new Set(
+      [...(canonical.experience || canonical.experiences || []), ...(canonical.projects || [])]
+        .flatMap((e) => (e?.bullets || e?.bulletPoints || e?.highlights || []))
+        .map((b) => (typeof b === 'string' ? b : b?.text || ''))
+        .filter((b) => /\d+\s*(%|x\b|k\b|m\b|hours?|days?|regions?|users?|teams?|departments?|rows?|reports?)/i.test(b))
+        .map((b) => b.trim().slice(0, 160)),
+    )].slice(0, 5)
     const criticResult = await applyLinkedInCritic(
       { headlines, aboutRewrite },
-      { targetRole: typeof targetRole === 'string' ? targetRole : '', provenSkills: provenSkills(profile, resumeContext), companies: criticCompanies },
+      { targetRole: typeof targetRole === 'string' ? targetRole : '', provenSkills: provenSkills(profile, resumeContext), companies: criticCompanies, metrics: criticMetrics },
       {
         generateFn: typeof options?.generateFn === 'function' ? options.generateFn : (req) => llmGateway.generate(req),
         routing: LINKEDIN_LLM_ROUTING, model: effectiveModel,
         validateFn: validateGeneratedCopy, ensureOtw: ensureOpenToWork,
         profile, resumeContext,
       })
-    headlines = criticResult.headlines
+    // 28 Dec fix 5: the critic rewrite is not exempt — metric↔employer
+    // fact-check runs again as the final headline gate before shipping.
+    const factCheckedHeadlines = applyHeadlineFactCheck(
+      criticResult.headlines, fallback.headlines, resumeContext, profile)
+    headlines = factCheckedHeadlines.headlines
     aboutRewrite = criticResult.aboutRewrite
     if (criticResult.critic.callCount) {
       llmMeta.push({ task: 'LinkedIn headline/about critic', provider: 'openrouter', requestedModel: effectiveModel, usage: criticResult.critic.usage || null })
@@ -1212,9 +1390,11 @@ export async function runLinkedInSynthesis(
       recruiterFilterChecklist: recruiterFilterChecklist(profile, resumeContext),
       pasteGuide: pasteGuide(),
       alreadyGoodGate: alreadyGoodGate(profile, resumeContext, targetRole, [...discrepancies, ...(options?.truthIssues || [])]),
-      validationFlags: validatedFinal.flags,
+      validationFlags: [...(validatedFinal.flags || []),
+        ...paddedFinalHeadlines.adminFlags, ...factCheckedHeadlines.adminFlags],
       linkedinCritic: criticResult.critic,
-      adminFlags: criticResult.adminFlags,
+      adminFlags: [...(criticResult.adminFlags || []),
+        ...paddedFinalHeadlines.adminFlags, ...factCheckedHeadlines.adminFlags],
       llmMeta, fallbackTriggered: llmMeta.some((m) => m.fallbackTriggered),
       degraded: llmMeta.some((m) => m.fallbackTriggered),
       aboutRewrite,
@@ -1325,6 +1505,8 @@ export async function synthesizeAboutAndFeatured(params = {}) {
 export default {
   ensureOpenToWork,
   ensureOpenToWorkInHeadlines,
+  headlineMetricEmployerMismatch,
+  applyHeadlineFactCheck,
   runLinkedInSynthesis,
   synthesizeLinkedInOptimizations,
   synthesizeHeadlinesAndBanner,

@@ -6,7 +6,7 @@
 
 import { detectCertifications } from './signals/certificationDetector.js'
 import { formatSkillTitleCase } from '../../services/skillCasing.js'
-import { analyzeTimeline } from './signals/timelineAnalyzer.js'
+import { analyzeTimeline, applyExperienceYears } from './signals/timelineAnalyzer.js'
 import { extractLinkedInUrl } from '../../utils/linkedinUrlUtils.js'
 import { parseResumeWithAI } from './parser/aiResumeParserAgent.js'
 import { detectVerbTense } from './validation/rewriteGuards.js'
@@ -229,6 +229,8 @@ export function inferRoleFromKeywordFrequency(resumeText = '') {
   for (const domain of domains) {
     const score = domain.keywords.filter((kw) => {
       if (kw.length <= 4) {
+        // \b kept deliberately: short keywords here are a fixed word-char set
+        // (sql, dbt, kpi, sre, cpa, ehr); no non-word start/end is possible.
         return new RegExp(`\\b${kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(text)
       }
       return text.includes(kw)
@@ -396,7 +398,12 @@ export function assessDeterministicParse(canonical = {}, rawText = '') {
   const hasSkillsHeading = /^\s*(?:technical\s+|core\s+)?skills\b/im.test(raw)
     || /\btechnical proficien/i.test(raw)
 
-  if (experiences.length === 0 && projects.length === 0) reasons.push('no_experience_or_projects')
+  // Round81: a fresher resume (education + skills, no job/projects
+  // yet) is a legitimate complete parse — paying for an AI parse
+  // cannot invent experience that is not there.
+  const educationCount = Array.isArray(canonical.education) ? canonical.education.length : 0
+  const fresherComplete = educationCount > 0 && skillCount >= 3
+  if (experiences.length === 0 && projects.length === 0 && !fresherComplete) reasons.push('no_experience_or_projects')
   if (hasExperienceHeading && experiences.length === 0) reasons.push('experience_heading_but_no_experiences')
   if (experiences.length > 0 && expBullets === 0 && raw.length > 1200) reasons.push('experiences_without_bullets')
   if (hasSkillsHeading && skillCount < 3) reasons.push('skills_heading_but_few_skills')
@@ -418,6 +425,7 @@ export function assessDeterministicParse(canonical = {}, rawText = '') {
       experienceBullets: expBullets,
       projectBullets: projBullets,
       skills: skillCount,
+      education: educationCount,
     },
   }
 }
@@ -701,6 +709,8 @@ export class ResumeNormalizer {
           location: cleanFieldText(e.location || ''),
           dates,
           year: graduationYearOf(dates) || graduationYearOf(e.year) || '',
+          ...(cleanFieldText(e.gpa || e.cgpa || '') ? { gpa: cleanFieldText(e.gpa || e.cgpa) } : {}),
+          ...(Array.isArray(e.details) && e.details.length ? { details: e.details.map((d) => cleanFieldText(d)).filter(Boolean) } : {}),
         }]
       }).filter((e) => e.school || e.degree)
         .map((e, idx) => ({ ...e, id: `edu_${String(idx + 1).padStart(3, '0')}` }))
@@ -739,13 +749,41 @@ export class ResumeNormalizer {
       education.push(...rescuedEdu)
     }
 
-    // Fallback: If education is still empty, scan rawText / lines for degree & university lines
-    if (education.length === 0) {
-      const candidateEduLines = lines.filter((l) => degreeKeywordsRegex.test(l) && l.length < 120 && !/\b(?:certificates?|certifications?|certified)\b/i.test(l))
+    // Fallback: If education is still empty, scan rawText / lines for degree & university lines.
+    // Round81: an explicitly present but EMPTY education heading is
+    // respected (same rule as certifications) — scanning then invented
+    // a degree from summary prose ("B.S. graduate from ... teams.").
+    const eduHeadingPresentEmpty = ((sections._present || []).includes('education') ||
+        (sections._present || []).includes('education_and_certifications') ||
+        (sections._present || []).includes('education_and_skills') ||
+        (sections._present || []).includes('experience_and_education')) &&
+      (sections.education || []).length === 0
+    if (education.length === 0 && !eduHeadingPresentEmpty) {
+      const candidateEduLines = lines.filter((l) => degreeKeywordsRegex.test(l) && l.length < 120 && !/\b(?:certificates?|certifications?|certified)\b/i.test(l) && !this.matchSectionHeading(l) && !/[.!?]$/.test(l.trim()))
       if (candidateEduLines.length > 0) {
         const fallbackEdu = this.parseEducation(candidateEduLines)
         education.push(...fallbackEdu)
       }
+    }
+
+    // Round81: exact duplicate education/project entries (same
+    // degree+institution+dates / title+bullets, e.g. duplicated
+    // section in the source) render once. Distinct entries untouched.
+    {
+      const seenEdu = new Set()
+      education = education.filter((e) => {
+        const key = `${e.degree || ''}|${e.institution || e.school || ''}|${e.dates || e.year || ''}`.toLowerCase().replace(/[^a-z0-9|]+/g, ' ').trim()
+        if (!key || seenEdu.has(key)) return false
+        seenEdu.add(key)
+        return true
+      }).map((e, idx) => ({ ...e, id: `edu_${String(idx + 1).padStart(3, '0')}` }))
+      const seenProj = new Set()
+      projects = projects.filter((pr) => {
+        const key = `${pr.title || ''}|${(pr.bullets || []).map((b) => b.text || '').join(' ')}`.toLowerCase().replace(/[^a-z0-9|]+/g, ' ').trim()
+        if (!key || seenProj.has(key)) return false
+        seenProj.add(key)
+        return true
+      }).map((pr, idx) => ({ ...pr, id: `proj_${String(idx + 1).padStart(3, '0')}` }))
     }
 
     let skills = []
@@ -804,7 +842,7 @@ export class ResumeNormalizer {
     let initialCertifications = []
     const seenCertNames = new Set()
     for (const c of [...structuredCertObjs, ...parsedSectionCerts]) {
-      const key = c.name.toLowerCase().trim()
+      const key = c.name.toLowerCase().replace(/[^a-z0-9+#]+/g, ' ').trim() // Round81 dash-variant dedupe
       if (!key || seenCertNames.has(key)) continue
       seenCertNames.add(key)
       initialCertifications.push({ ...c, id: `cert_${String(initialCertifications.length + 1).padStart(3, '0')}` })
@@ -813,11 +851,14 @@ export class ResumeNormalizer {
     // Fallback: If certifications is empty, scan rawText / lines for certification lines.
     // An explicitly present but EMPTY certifications heading is respected:
     // scanning then would invent a cert from the heading/other sections.
-    const certHeadingPresentEmpty = (sections._present || []).includes('certifications') &&
+    const certHeadingPresentEmpty = ((sections._present || []).includes('certifications') ||
+        (sections._present || []).includes('education_and_certifications') ||
+        (sections._present || []).includes('skills_and_certifications')) &&
       (sections.certifications || []).length === 0
     if (initialCertifications.length === 0 && !certHeadingPresentEmpty) {
       const certKeywordsRegex = /\b(?:Certified|Certifications?|Certificates?|Badges?|PMP|CSM|CompTIA|License[ds]?)\b/i
-      const candidateCertLines = lines.filter((l) => certKeywordsRegex.test(l) && !degreeKeywordsRegex.test(l) && l.length < 120)
+      // Round81: a heading line itself is never a cert/degree entry.
+      const candidateCertLines = lines.filter((l) => certKeywordsRegex.test(l) && !degreeKeywordsRegex.test(l) && l.length < 120 && !this.matchSectionHeading(l))
       if (candidateCertLines.length > 0) {
         initialCertifications = this.parseCertifications(candidateCertLines)
       }
@@ -940,6 +981,11 @@ export class ResumeNormalizer {
     const structuredLanguages = doc.languages || doc.aiParsed?.languages || doc.structuredResume?.languages || doc.resumeJson?.languages
     const structuredLinks = doc.links || doc.aiParsed?.links || doc.structuredResume?.links || doc.resumeJson?.links
     const achievements = mergeSimpleList(structuredAchievements, sections.achievements, 'ach')
+    // Round81: misc (interests/hobbies/references/personal details/
+    // visa status/notice period) was segmented then DROPPED from
+    // canonical — "no original section may miss" violated silently.
+    const structuredMisc = doc.misc || doc.additionalInformation || doc.aiParsed?.misc || doc.structuredResume?.misc || doc.resumeJson?.misc
+    const misc = mergeSimpleList(structuredMisc, sections.misc, 'misc')
     // Languages often arrive as one comma line; keep the line intact (proficiency in parens)
     const languages = mergeSimpleList(structuredLanguages, sections.languages, 'lang')
     const links = []
@@ -1014,16 +1060,20 @@ export class ResumeNormalizer {
       achievements,
       languages,
       links,
+      misc,
     }
 
-    // Deterministically detect certifications across skills, summary, and experience and merge without dropping existing ones
-    const detectedCerts = detectCertifications(canonical)
+    // Deterministically detect certifications across skills, summary, and experience and merge without dropping existing ones.
+    // Round81: explicit empty certifications heading is respected by
+    // detection too — PMP as a skill word must not invent a cert the
+    // candidate's own empty section says they do not claim.
+    const detectedCerts = certHeadingPresentEmpty ? [] : detectCertifications(canonical)
     if (detectedCerts && detectedCerts.length > 0) {
       const mergedCerts = [...(canonical.certifications || [])]
-      const seenMerged = new Set(mergedCerts.map((c) => String(c.name || '').toLowerCase().trim()).filter(Boolean))
+      const seenMerged = new Set(mergedCerts.map((c) => String(c.name || '').toLowerCase().replace(/[^a-z0-9+#]+/g, ' ').trim()).filter(Boolean))
       for (const dc of detectedCerts) {
         const dcName = typeof dc === 'string' ? dc.trim() : String(dc?.name || dc?.title || '').trim()
-        const key = dcName.toLowerCase()
+        const key = dcName.toLowerCase().replace(/[^a-z0-9+#]+/g, ' ').trim()
         if (!key || seenMerged.has(key)) continue
         seenMerged.add(key)
         mergedCerts.push(
@@ -1037,7 +1087,10 @@ export class ResumeNormalizer {
 
     // Inline Fallback Scan: If certifications array is still empty, scan EDUCATION, SKILLS, and rawText
     if ((!canonical.certifications || canonical.certifications.length === 0) &&
-        !((sections._present || []).includes('certifications') && (sections.certifications || []).length === 0)) {
+        !(((sections._present || []).includes('certifications') ||
+          (sections._present || []).includes('education_and_certifications') ||
+          (sections._present || []).includes('skills_and_certifications')) &&
+          (sections.certifications || []).length === 0)) {
       const inlineCertRegex = /\b(?:AWS\s+Certified[A-Za-z0-9\s/-]*|Azure\s+Certified[A-Za-z0-9\s/-]*|Google\s+[A-Za-z\s]+Certificate|Meta\s+[A-Za-z\s]+(?:Certificate|Certification)|IBM\s+[A-Za-z\s]+(?:Certificate|Certification)|PMP|Certified\s+Scrum\s*Master|CSM|CompTIA\s+[A-Za-z+]+|Certified\s+[A-Za-z0-9\s/-]+|Certificate\s+in\s+[A-Za-z0-9\s/-]+)\b/gi
       const textToScan = [
         ...(canonical.education || []).map((e) => `${e.degree || ''} ${e.institution || ''}`),
@@ -1151,12 +1204,9 @@ export class ResumeNormalizer {
         }
       }
     }
-    canonical.totalExperienceYears = totalExperienceYears
-    canonical.years_of_experience = yearsOfExp
-    if (canonical.candidate) {
-      canonical.candidate.totalExperienceYears = totalExperienceYears
-      canonical.candidate.years_of_experience = yearsOfExp
-    }
+    // Lane C: dates first; parser estimate only if no date parses
+    // (never overwrite a real estimate with date-maths zero).
+    applyExperienceYears(canonical)
 
     return canonical
   }
@@ -1171,15 +1221,18 @@ export class ResumeNormalizer {
     let location = null
     let linkedin = null
     let github = null
+    let portfolio = null
     let headline = ''
     let name = ''
 
     const emailRegex = /([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/
     const linkedinRegex = /(?:https?:\/\/)?(?:www\.)?linkedin\.com\/(?:in\/[a-zA-Z0-9_%-]+|[a-zA-Z0-9_%-]+)/i
-    const githubRegex = /(?:https?:\/\/)?(?:www\.)?github\.com\/([a-zA-Z0-9_-]+)/i
+    // Round81: host boundary — evilgithub.com/priya used to harvest as
+    // the candidate's GitHub. orgs/enterprises are not a person profile.
+    const githubRegex = /(?:^|[\s|(<"':;])((?:https?:\/\/)?(?:www\.)?github\.com\/(?!orgs\/|enterprises\/|topics\/|features\/)([a-zA-Z0-9_-]+))/i
 
     // 1. Scan header lines for contact details
-    for (const line of headerLines) {
+    for (const [lineIdx, line] of headerLines.entries()) {
       if (!email && emailRegex.test(line)) {
         const m = line.match(emailRegex)
         if (m) email = m[1]
@@ -1197,7 +1250,7 @@ export class ResumeNormalizer {
       if (!github && githubRegex.test(line)) {
         const m = line.match(githubRegex)
         if (m) {
-          let u = m[0].trim()
+          let u = m[1].trim()
           if (!u.startsWith('http://') && !u.startsWith('https://')) {
             u = 'https://' + u
           }
@@ -1208,6 +1261,29 @@ export class ResumeNormalizer {
       if (!location && /[A-Z][a-zA-Z\s]+,\s*[A-Z]{2}/.test(line)) {
         const match = line.match(/([A-Z][a-zA-Z\s]+,\s*[A-Z]{2}(?:\s+\d{5})?)/)
         if (match) location = match[1].trim()
+      }
+      // Round81: Indian + full-state + remote locations were invisible
+      // (Pune, Maharashtra / Bengaluru, India / Dallas, Texas) — header
+      // lost its first item and +91 phone inference never fired.
+      if (!location) {
+        const mLoc = line.match(/\b([A-Z][a-zA-Z.'-]+(?:\s+[A-Z][a-zA-Z.'-]+){0,2},\s*(?:Maharashtra|Karnataka|Telangana|Tamil\s+Nadu|Gujarat|Rajasthan|Uttar\s+Pradesh|Madhya\s+Pradesh|West\s+Bengal|Kerala|Punjab|Haryana|Bihar|Odisha|Assam|Andhra\s+Pradesh|Chhattisgarh|Jharkhand|Uttarakhand|Himachal\s+Pradesh|Goa|Delhi|India|Texas|California|New\s+York|Washington|Illinois|Georgia|Florida|Ohio|Pennsylvania|Arizona|Colorado|Virginia|North\s+Carolina|Massachusetts|Michigan|USA|United\s+States|Canada|United\s+Kingdom|Germany|Australia|Singapore|UAE))\b/)
+        if (mLoc && !ROLE_KEYWORDS_REGEX.test(mLoc[1])) location = mLoc[1].trim()
+        else if (/^\s*(?:location\s*:\s*)?(remote(?:\s*\([^)]*\))?)\s*(?:\||$)/i.test(line)) {
+          location = line.match(/remote(?:\s*\([^)]*\))?/i)[0].trim()
+        }
+      }
+      // Round81: portfolio/website in the header was never harvested
+      // (johndoe.dev, https://priya.dev) although the fixed header
+      // order has a portfolio slot. Bare domain or https URL that is
+      // not LinkedIn/GitHub/email-host; label form wins first.
+      if (!portfolio && lineIdx < 6) { // header zone only: a company site in experience is not the portfolio
+        const labelled = line.match(/(?:portfolio|website|personal\s+site|blog)\s*:\s*((?:https?:\/\/)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[^\s|]*)?)/i)
+        const bare = labelled || line.match(/(?:^|[\s|(<"':;])((?:https?:\/\/)?(?:www\.)?[a-z0-9-]+\.(?:dev|io|me|com|net|org|in|co|ai|app|site|xyz|tech|blog)(?:\/[^\s|]*)?)(?=[\s|)>\"']|$)/i)
+        const cand = bare ? bare[1].replace(/[.,;]+$/, '') : ''
+        if (cand && !/linkedin\.com|github\.com|gitlab\.com|gmail\.com|yahoo\.com|outlook\.com|hotmail\.com/i.test(cand)
+            && !cand.includes('@')) {
+          portfolio = /^https?:\/\//i.test(cand) ? cand : `https://${cand}`
+        }
       }
     }
 
@@ -1231,7 +1307,15 @@ export class ResumeNormalizer {
     const ignoreNames = /^(resume|curriculum\s+vitae|cv|summary|profile|contact|education|experience)$/i
     for (const line of headerLines) {
       // "Priya Sharma, MBA" — credential suffix is not part of the name
-      const clean = line.replace(/^[•\-*▪–—#]+\s*/, '').replace(/,\s*(?:MBA|Ph\.?D|M\.?S\.?|B\.?S\.?|CPA|PMP|RN|MD)\.?$/i, '').trim()
+      let clean = line.replace(/^[•\-*▪–—#]+\s*/, '').replace(/,\s*(?:MBA|Ph\.?D|M\.?S\.?|B\.?S\.?|CPA|PMP|RN|MD)\.?$/i, '').trim()
+      // Round81: "John Smith | Data Analyst" / "John Smith - Data
+      // Analyst" / "John Smith, Data Analyst" lost the name entirely
+      // (pipe/dash/comma failed the name charset). When the tail is a
+      // role headline, the head is the name.
+      const splitHead = clean.split(/\s*(?:\||–|—|\s-\s|,)\s*/)[0].trim()
+      if (splitHead !== clean && splitHead.length >= 2 && ROLE_KEYWORDS_REGEX.test(clean.slice(splitHead.length))) {
+        clean = splitHead
+      }
       if (
         !clean.includes('@') &&
         !extractCleanPhoneNumber(clean) &&
@@ -1239,7 +1323,10 @@ export class ResumeNormalizer {
         !clean.toLowerCase().includes('linkedin') &&
         !clean.toLowerCase().includes('github') &&
         clean.length >= 2 &&
-        clean.length < 50 &&
+        // Long multi-part names (South Indian 4-6 parts) exceed 50
+        // chars legitimately; word-count + charset still guard prose.
+        clean.length <= 80 &&
+        clean.split(/\s+/).length <= 7 &&
         !ignoreNames.test(clean) &&
         !ROLE_KEYWORDS_REGEX.test(clean) &&
         !this.matchSectionHeading(clean) &&
@@ -1263,7 +1350,11 @@ export class ResumeNormalizer {
         line.length < 180 &&
         ROLE_KEYWORDS_REGEX.test(line)
       ) {
-        headline = preserveHeadline(line)
+        // "Name | Role | SQL" — headline is the role tail, name excluded.
+        const tail = name && line.startsWith(name)
+          ? line.slice(name.length).replace(/^\s*(?:\||–|—|-|,)\s*/, '').trim()
+          : line
+        headline = preserveHeadline(tail || line)
         break
       }
     }
@@ -1280,6 +1371,8 @@ export class ResumeNormalizer {
         location: location || 'N/A',
         linkedin: linkedin || '',
         github: github || '',
+        portfolio: portfolio || '',
+        website: portfolio || '',
       },
     }
   }
@@ -1409,6 +1502,7 @@ export class ResumeNormalizer {
       { section: 'achievements', input: (sections.achievements || []).length, output: (canonical.achievements || []).length },
       { section: 'languages', input: (sections.languages || []).length, output: (canonical.languages || []).length },
       { section: 'links', input: (sections.links || []).length, output: (canonical.links || []).length },
+      { section: 'misc', input: (sections.misc || []).length, output: (canonical.misc || []).length },
       { section: 'skills', input: (sections.skills || []).length, output: (canonical.skills || []).length, loose: true },
     ]
     for (const c of checks) {
@@ -1483,17 +1577,20 @@ export class ResumeNormalizer {
     if (!cleanLine || cleanLine.length > 60) return null
     const patterns = [
       { key: 'experience_and_projects', regex: /^(?:experience|work\s+experience|professional\s+experience)\s*(?:&|and|\/)\s*projects?$|^projects?\s*(?:&|and|\/)\s*(?:experience|work\s+experience)$/i },
-      { key: 'experience', regex: /^(?:work\s+experience|professional\s+experience|experience|employment\s+history|relevant\s+experience|career\s+history|work\s+history|professional\s+journey|career\s+journey|work\s+journey|my\s+journey|where\s+i\s+have\s+worked|where\s+i'?ve\s+worked|what\s+i\s+have\s+done|what\s+i'?ve\s+done|my\s+experience|professional\s+background|career\s+highlights|employment|work\s+background|professional\s+history|internships?|internship\s+experience|experience\s*(?:&|and|\/)\s*internships?|internships?\s*(?:&|and|\/)\s*(?:experience|training)|training\s*(?:&|and|\/)\s*internships?|industrial\s+training|freelance\s+experience|contract\s+experience|part[-\s]time\s+experience|full[-\s]time\s+experience|volunteer\s+experience|volunteering|industry\s+experience|corporate\s+experience)$/i },
+      { key: 'experience', regex: /^(?:work\s+experience|professional\s+experience|experience|employment\s+history|relevant\s+experience|career\s+history|work\s+history|professional\s+journey|career\s+journey|work\s+journey|my\s+journey|where\s+i\s+have\s+worked|where\s+i'?ve\s+worked|what\s+i\s+have\s+done|what\s+i'?ve\s+done|my\s+experience|professional\s+background|career\s+highlights|employment|work\s+background|professional\s+history|internships?|internship\s+experience|experience\s*(?:&|and|\/)\s*internships?|internships?\s*(?:&|and|\/)\s*(?:experience|training)|training\s*(?:&|and|\/)\s*internships?|industrial\s+training|freelance\s+experience|contract\s+experience|part[-\s]time\s+experience|full[-\s]time\s+experience|volunteer\s+experience|volunteering|volunteer\s+work|industry\s+experience|corporate\s+experience|research\s+experience|additional\s+experience|prior\s+experience|previous\s+experience|other\s+experience|leadership\s+experience|clinical\s+experience|teaching\s+experience|military\s+experience|relevant\s+work\s+experience|work\s+experience\s+summary)$/i },
       { key: 'projects', regex: /^(?:projects?|technical\s+projects?|personal\s+projects?|academic\s+projects?|key\s+projects?|selected\s+work|selected\s+projects?|project\s+experience|notable\s+projects?|side\s+projects?|consulting\s+projects?|consulting\s+engagements?|client\s+projects?|client\s+engagements?|professional\s+projects?|work\s+projects?|engagement\s+projects?|project\s+portfolio|project\s+highlights?|major\s+projects?|featured\s+projects?|capstone\s+projects?|research\s+projects?|independent\s+projects?|freelance\s+projects?|open[-\s]source\s+projects?|project\s+work)$/i },
       { key: 'education_and_certifications', regex: /^(?:education\s*(?:&|and|\/)\s*(?:certifications?|certificates?)|(?:certifications?|certificates?)\s*(?:&|and|\/)\s*education)$/i },
       { key: 'education', regex: /^(?:education(?:\s*(?:&|and|\/)\s*(?:certifications?|certificates?))?|academic\s+background|academics|education\s+and\s+training|educational\s+background|academic\s+qualifications?)$/i },
-      { key: 'skills', regex: /^(?:skills?|technical\s+skills?|core\s+competencies|competencies|technologies|tools\s+(?:and|&)\s+technologies|core\s+skills?|skills?\s*(?:&|and|\/)\s*(?:tools?|expertise|competencies|proficiencies)|tools?\s*(?:&|and|\/)\s*skills?|technical\s+proficiencies|proficiencies|areas?\s+of\s+expertise|expertise|(?:my\s+)?toolbox|skill\s*set|technical\s+expertise|key\s+skills?|professional\s+skills?|tech\s+stack|technical\s+stack|tools\s+(?:and|&)\s+platforms?|platforms?\s+(?:and|&)\s+tools?|languages?\s+(?:and|&)\s+tools?|technical\s+competencies|programming\s+languages?|programming\s+languages?\s*(?:&|and|\/)\s*(?:tools?|frameworks?)|software\s+skills?|it\s+skills?|computer\s+skills?|technical\s+skills?\s*(?:&|and|\/)\s*(?:tools?|technologies))$/i },
+      { key: 'skills_and_certifications', regex: /^(?:(?:technical\s+)?skills?\s*(?:&|and|\/)\s*(?:certifications?|certificates?)|(?:certifications?|certificates?)\s*(?:&|and|\/)\s*(?:technical\s+)?skills?)$/i },
+      { key: 'education_and_skills', regex: /^(?:education\s*(?:&|and|\/)\s*(?:technical\s+)?skills?|(?:technical\s+)?skills?\s*(?:&|and|\/)\s*education)$/i },
+      { key: 'experience_and_education', regex: /^(?:(?:work\s+|professional\s+)?experience\s*(?:&|and|\/)\s*education|education\s*(?:&|and|\/)\s*(?:work\s+|professional\s+)?experience)$/i },
+      { key: 'skills', regex: /^(?:skills?|technical\s+skills?|core\s+competencies|competencies|technologies|tools\s+(?:and|&)\s+technologies|core\s+skills?|skills?\s*(?:&|and|\/)\s*(?:tools?|expertise|competencies|proficiencies)|tools?\s*(?:&|and|\/)\s*skills?|technical\s+proficiencies|proficiencies|areas?\s+of\s+expertise|expertise|(?:my\s+)?toolbox|skill\s*set|technical\s+expertise|key\s+skills?|key\s+skills?\s*(?:&|and|\/)\s*competencies|competencies\s*(?:&|and|\/)\s*skills?|core\s+competencies\s*(?:&|and|\/)\s*skills?|professional\s+skills?|tech\s+stack|technical\s+stack|tools\s+(?:and|&)\s+platforms?|platforms?\s+(?:and|&)\s+tools?|languages?\s+(?:and|&)\s+tools?|technical\s+competencies|programming\s+languages?|programming\s+languages?\s*(?:&|and|\/)\s*(?:tools?|frameworks?)|software\s+skills?|it\s+skills?|computer\s+skills?|technical\s+skills?\s*(?:&|and|\/)\s*(?:tools?|technologies))$/i },
       { key: 'certifications_and_achievements', regex: /^(?:certifications?|certificates?)\s*(?:&|and|\/)\s*(?:achievements?|awards?)$|^(?:achievements?|awards?)\s*(?:&|and|\/)\s*(?:certifications?|certificates?)$/i },
       { key: 'certifications', regex: /^(?:(?:professional\s+)?(?:certifications?|certificates?)(?:\s*(?:&|and|\/)\s*(?:licenses?|training|courses|credentials|awards|achievements))?|(?:licenses?|training|courses|credentials)\s*(?:&|and|\/)\s*(?:certifications?|certificates?)|credentials(?:\s*(?:&|and|\/)\s*(?:badges?|certifications?|licenses?|courses?|training))?|courses?\s*(?:&|and|\/)\s*credentials|badges?|certificates?|courses|licenses?\s*(?:&|and)\s*certifications?|relevant\s+coursework|coursework|courses?\s*(?:&|and|\/)\s*certifications?|professional\s+development)$/i },
-      { key: 'achievements', regex: /^(?:achievements?|accomplishments?|awards?|honou?rs(?:\s*(?:&|and|\/)\s*awards?)?|awards?\s*(?:&|and|\/)\s*(?:honou?rs|achievements?|recognition)|key\s+achievements?|notable\s+achievements?|key\s+accomplishments?|recognition|awards?\s+and\s+recognition|achievements?\s*(?:&|and|\/)\s*awards?|publications?|research\s+publications?)$/i },
+      { key: 'achievements', regex: /^(?:achievements?|accomplishments?|awards?|honou?rs(?:\s*(?:&|and|\/)\s*awards?)?|awards?\s*(?:&|and|\/)\s*(?:honou?rs|achievements?|recognition)|key\s+achievements?|notable\s+achievements?|key\s+accomplishments?|recognition|awards?\s+and\s+recognition|achievements?\s*(?:&|and|\/)\s*awards?|publications?|research\s+publications?|publications?\s*(?:&|and|\/)\s*presentations?|presentations?)$/i },
       { key: 'languages', regex: /^(?:languages?|language\s+skills|spoken\s+languages|languages?\s+known|language\s+proficiency|languages?\s*(?:&|and|\/)\s*proficiency|mother\s+tongue)$/i },
       { key: 'links', regex: /^(?:links?|online\s+profiles?|profiles?|portfolio|websites?|social\s+links?|contact\s+links?|online\s+presence|social\s+profiles?|web\s+presence|digital\s+profiles?)$/i },
-      { key: 'misc', regex: /^(?:personal\s+details|personal\s+information|additional\s+information|declaration|references?|interests?|hobbies|interests?\s*(?:&|and|\/)\s*hobbies|strengths|personal\s+strengths)$/i },
+      { key: 'misc', regex: /^(?:personal\s+details|personal\s+information|additional\s+information|declaration|references?|interests?|hobbies|interests?\s*(?:&|and|\/)\s*hobbies|strengths|personal\s+strengths|additional\s+details|other\s+information|extracurricular\s+activities|co[-\s]curricular\s+activities|community\s+involvement|professional\s+affiliations|memberships?)$/i },
       { key: 'summary', regex: /^(?:summary|professional\s+summary|summary\s+of\s+qualifications|profile|career\s+profile|executive\s+profile|professional\s+profile|about\s+me|about|objective|career\s+summary|executive\s+summary|professional\s+overview|overview)$/i },
     ]
     for (const pattern of patterns) {
@@ -1527,7 +1624,9 @@ export class ResumeNormalizer {
     const isCertLine = (line) =>
       /\b(?:Certified|Certifications?|Certificates?|Google|AWS|Meta|IBM|Microsoft|Scrum|PMP|Coursera|DeepLearning|Oracle|Cisco|CompTIA|Udacity|Licenses?|Credentials?)\b/i.test(line)
     const isDegreeLine = (line) =>
-      /\b(?:M\.?S\.?|B\.?S\.?|B\.?Tech|Bachelor|Master|Ph\.?D\.?|University|College|Institute|Associate|Diploma|Degree|Graduated|GPA)\b/i.test(line)
+      // Round81: BCA/MCA/MBA/BBA/HSC/SSC (Indian degrees) missing here
+      // routed "BCA, GTU, 2022" to certifications in combined sections.
+      /\b(?:M\.?S\.?|B\.?S\.?|B\.?Tech|M\.?Tech|Bachelor|Master|Ph\.?D\.?|MBA|BCA|MCA|BBA|B\.?Com|M\.?Com|B\.?Sc|M\.?Sc|HSC|SSC|University|College|Institute|Associate|Diploma|Degree|Graduated|GPA|CGPA)\b/i.test(line)
 
     sections._present = []
     sections._unrecognizedHeadings = []
@@ -1571,6 +1670,12 @@ export class ResumeNormalizer {
           const content = inline[2].trim()
           if (inlineKey === 'education_and_certifications') {
             sections[isCertLine(content) ? 'certifications' : 'education'].push(content)
+          } else if (inlineKey === 'skills_and_certifications') {
+            sections[isCertLine(content) && /certif/i.test(content) ? 'certifications' : 'skills'].push(content)
+          } else if (inlineKey === 'education_and_skills') {
+            sections[isDegreeLine(content) ? 'education' : 'skills'].push(content)
+          } else if (inlineKey === 'experience_and_education') {
+            sections[isDegreeLine(content) ? 'education' : 'experience'].push(content)
           } else if (inlineKey === 'certifications_and_achievements') {
             sections[isCertLine(content) ? 'certifications' : 'achievements'].push(content)
           } else {
@@ -1652,7 +1757,35 @@ export class ResumeNormalizer {
           sections.certifications.push(cleanLine)
         }
       } else if (currentSection === 'experience_and_projects') {
-        sections.experience.push(cleanLine)
+        // Round81: combined heading used to make every project a fake
+        // job (role=tech stack). Header lines classify: date range or
+        // role/company shape -> experience; tech/link/title shape ->
+        // projects. Bullets follow the last header decision.
+        if (!isBulletLine) {
+          const looksJob = DATE_RANGE_REGEX.test(cleanLine) ||
+            (ROLE_KEYWORDS_REGEX.test(cleanLine) && /\b(?:at|@)\b|\|/.test(cleanLine) && !/\b(?:github|gitlab)\.com|https?:\/\//i.test(cleanLine))
+          sections._expProjTarget = looksJob ? 'experience' : 'projects'
+        }
+        sections[sections._expProjTarget || 'projects'].push(cleanLine)
+      } else if (currentSection === 'skills_and_certifications') {
+        if (isCertLine(cleanLine) && /\b(?:certified|certifications?|certificates?)\b/i.test(cleanLine)) {
+          sections.certifications.push(cleanLine)
+        } else {
+          sections.skills.push(cleanLine)
+        }
+      } else if (currentSection === 'education_and_skills') {
+        if (isDegreeLine(cleanLine) || /\b(?:19|20)\d{2}\b/.test(cleanLine) && sections.education.length === 0) {
+          sections.education.push(cleanLine)
+        } else {
+          sections.skills.push(cleanLine)
+        }
+      } else if (currentSection === 'experience_and_education') {
+        if (!isBulletLine && isDegreeLine(cleanLine) && !DATE_RANGE_REGEX.test(cleanLine.replace(/\b(?:19|20)\d{2}\b/g, ''))) {
+          sections._expEduTarget = 'education'
+        } else if (!isBulletLine && (DATE_RANGE_REGEX.test(cleanLine) || ROLE_KEYWORDS_REGEX.test(cleanLine))) {
+          sections._expEduTarget = 'experience'
+        }
+        sections[sections._expEduTarget || 'experience'].push(cleanLine)
       } else if (currentSection === 'certifications_and_achievements') {
         if (isCertLine(cleanLine)) {
           sections.certifications.push(cleanLine)
@@ -2245,9 +2378,51 @@ export class ResumeNormalizer {
     let bulletCounter = 1
 
     const bulletRegex = /^(?:[•\-*▪◦–—·→»>]|✅|✔️?|➤|➢|➜|➔|⮕|🔹|🔸|📌|👉|▶️?|►|✓)\s+|^\d{1,2}[.)]\s+/
+    // Round81: "Chat App | React, Node.js | github.com/x | Jan 2024"
+    // kept everything in the title, techStack empty, link duplicated
+    // in title text. Pipe segments classify into their own fields;
+    // a degree subtitle segment stays with the title (candidate label).
+    const splitProjectTitle = (rawLine) => {
+      const segments = rawLine.split('|').map((x) => x.trim()).filter(Boolean)
+      let title = segments[0] || rawLine
+      let techStack = ''
+      let link = ''
+      let dates = ''
+      for (const seg of segments.slice(1)) {
+        const linkMatch = seg.match(/(?:https?:\/\/)?(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org)\/[^\s]+|https?:\/\/[^\s]+/i)
+        const dateMatch = seg.match(/^\b(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+)?(?:19|20)\d{2}(?:\s*(?:-|–|—|to)\s*(?:(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+)?(?:19|20)\d{2}|present|current))?\b$/i)
+        if (linkMatch && seg.replace(linkMatch[0], '').replace(/[\s:()-]/g, '').length <= 12) {
+          link = link || linkMatch[0].replace(/[.,;]+$/, '')
+        } else if (dateMatch) {
+          dates = dates || seg
+        } else if (/\b(?:m\.?s\.?|b\.?s\.?|bachelor|master|ph\.?d|academic|capstone|personal|professional|internship)\b/i.test(seg) && !techStack) {
+          title = `${title} | ${seg}`
+        } else {
+          techStack = techStack ? `${techStack}, ${seg}` : seg
+        }
+      }
+      // Link/date embedded in the title segment itself
+      const embeddedLink = title.match(/(?:https?:\/\/)?(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org)\/[^\s|]+|https?:\/\/[^\s|]+/i)
+      if (embeddedLink) {
+        link = link || embeddedLink[0].replace(/[.,;]+$/, '')
+        title = title.replace(embeddedLink[0], '').replace(/[\s|–—-]+$/, '').trim() || title
+      }
+      return { title, techStack, link, dates }
+    }
 
-    for (const line of lines) {
+    for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+      const line = lines[lineIdx]
       const isBullet = bulletRegex.test(line)
+      // "Tech Stack: Power BI, SQL" line under a title is the stack,
+      // never title continuation text.
+      const techLine = !isBullet && currentProj && currentProj.bullets.length === 0
+        ? line.match(/^(?:tech(?:nologies)?(?:\s*stack)?|tools(?:\s*used)?|stack|built\s+with)\s*:\s*(.+)$/i)
+        : null
+      if (techLine) {
+        currentProj.techStack = currentProj.techStack
+          ? `${currentProj.techStack}, ${techLine[1].trim()}` : techLine[1].trim()
+        continue
+      }
 
       // Project title indicator: contains | or tech stack or link or is short header before bullets
       const isNewProjTitle =
@@ -2259,21 +2434,34 @@ export class ResumeNormalizer {
           (currentProj && currentProj.bullets.length > 0 && line.length < 70 && !line.endsWith('.'))
         )
 
-      if (isNewProjTitle && (!currentProj || currentProj.bullets.length > 0)) {
+      // Round81: bullet-less project lists (title|tech lines only,
+      // fresher shape) merged into one mega-title because a new title
+      // required previous bullets. A pipe-bearing title line after a
+      // complete pipe-bearing title is the next project.
+      const nextLine = lines[lineIdx + 1] || ''
+      const bulletlessNextTitle = currentProj && currentProj.bullets.length === 0 &&
+        ((line.includes('|') && (currentProj.techStack || currentProj.title.includes('|'))) ||
+          // Title-like line after a complete bullet-less project whose
+          // next line is its tech stack / first bullet = next project.
+          (currentProj.techStack && line.length < 70 && !line.endsWith('.') &&
+            (/^(?:tech(?:nologies)?(?:\s*stack)?|tools(?:\s*used)?|stack|built\s+with)\s*:/i.test(nextLine) ||
+              bulletRegex.test(nextLine))))
+      if ((isNewProjTitle || bulletlessNextTitle) && (!currentProj || currentProj.bullets.length > 0 || bulletlessNextTitle)) {
         bulletCounter = 1
         const projId = `proj_${String(projCounter).padStart(3, '0')}`
         projCounter++
 
         const projTitleLine = line.replace(/^[•\-*▪–—#]+\s*/, '').trim()
-        const projLinkMatch = projTitleLine.match(/(?:https?:\/\/)?(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org)\/[^\s|]+|https?:\/\/[^\s|]+/i)
+        const split = splitProjectTitle(projTitleLine)
         const projDateMatch = projTitleLine.match(/\b(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+)?(?:19|20)\d{2}\s*(?:-|–|—|to)\s*(?:(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+)?(?:19|20)\d{2}|present|current)\b/i)
         currentProj = {
           id: projId,
-          title: projTitleLine,
-          dates: projDateMatch ? projDateMatch[0] : '',
+          title: split.title,
+          techStack: split.techStack,
+          dates: split.dates || (projDateMatch ? projDateMatch[0] : ''),
           description: '',
-          link: projLinkMatch ? projLinkMatch[0] : '',
-          url: projLinkMatch ? projLinkMatch[0] : '',
+          link: split.link,
+          url: split.link,
           bullets: [],
         }
         projects.push(currentProj)
@@ -2327,13 +2515,15 @@ export class ResumeNormalizer {
       } else {
         const projId = `proj_${String(projCounter).padStart(3, '0')}`
         projCounter++
+        const splitElse = splitProjectTitle(line)
         currentProj = {
           id: projId,
-          title: line,
-          dates: '',
+          title: splitElse.title,
+          techStack: splitElse.techStack,
+          dates: splitElse.dates,
           description: '',
-          link: '',
-          url: '',
+          link: splitElse.link,
+          url: splitElse.link,
           bullets: [],
         }
         projects.push(currentProj)
@@ -2365,7 +2555,9 @@ export class ResumeNormalizer {
     }
 
     const extractDate = (text) => {
-      const match = text.match(/\b(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+)?(?:\d{4})\s*(?:-|–|—|to)\s*(?:(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+)?(?:\d{4})|present|current|expected)\b|\b(?:19|20)\d{2}\b/i)
+      // Round81: "Expected May 2027" keeps Expected — a future
+      // graduation must never render as already graduated.
+      const match = text.match(/\b(?:expected\s+)?(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+)?(?:\d{4})\s*(?:-|–|—|to)\s*(?:(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+)?(?:\d{4})|present|current|expected)\b|\b(?:expected\s+)?(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+)?(?:19|20)\d{2}\b/i)
       return match ? match[0] : ''
     }
 
@@ -2407,7 +2599,32 @@ export class ResumeNormalizer {
         }
       }
       if (line.length < 3) continue // keep short degrees: BCA, MBA, HSC
-      if (/^(?:gpa|cgpa|percentage|grade)\s*:/i.test(line)) continue // metadata, not a degree
+      // Round81: GPA/CGPA/percentage is the candidate's original
+      // number — preserved on the entry, never dropped, never a
+      // fake degree. Coursework/honors/thesis lines are details.
+      const gpaLine = line.match(/^(gpa|cgpa|percentage|grade)\s*:\s*(.+)$/i)
+      if (gpaLine) {
+        if (!currentEntry) currentEntry = { institution: '', degree: '', year: '' }
+        currentEntry.gpa = `${gpaLine[1].toUpperCase()}: ${gpaLine[2].trim()}`
+        continue
+      }
+      if (/^(?:relevant\s+coursework|coursework|honou?rs|thesis|dissertation|concentration|minor|major)\s*:/i.test(line)) {
+        if (!currentEntry) currentEntry = { institution: '', degree: '', year: '' }
+        currentEntry.details = [...(currentEntry.details || []), line]
+        continue
+      }
+      // Inline GPA segment inside a degree line: extract, keep rest.
+      let inlineGpa = ''
+      const gpaInline = line.match(/\b(cgpa|gpa|percentage)\s*[:\-]?\s*([0-9]+(?:\.[0-9]+)?\s*(?:\/\s*[0-9]+(?:\.[0-9]+)?|%)?)/i)
+      if (gpaInline) {
+        inlineGpa = `${gpaInline[1].toUpperCase()}: ${gpaInline[2].trim()}`
+        line = line.replace(gpaInline[0], '').replace(/\s{2,}/g, ' ').replace(/[,|\s]+$/, '').trim()
+        if (line.length < 3) {
+          if (!currentEntry) currentEntry = { institution: '', degree: '', year: '' }
+          currentEntry.gpa = inlineGpa
+          continue
+        }
+      }
 
       // Comma format ("B.S. Statistics, Sample University, 2022") must split
       // too, otherwise the whole line becomes the institution and the
@@ -2480,23 +2697,28 @@ export class ResumeNormalizer {
             location: '',
             dates: currentEntry.year || '',
             year: graduationYearOf(currentEntry.year) || '',
+            ...(currentEntry.gpa ? { gpa: currentEntry.gpa } : {}),
+            ...(currentEntry.details?.length ? { details: currentEntry.details } : {}),
           })
           currentEntry = {
             institution: lineInst,
             degree: lineDegree,
             year: lineYear,
+            ...(inlineGpa ? { gpa: inlineGpa } : {}),
           }
         } else {
           // Augment current entry
           if (lineInst && !currentEntry.institution) currentEntry.institution = lineInst
           if (lineDegree && !currentEntry.degree) currentEntry.degree = lineDegree
           if (lineYear && !currentEntry.year) currentEntry.year = lineYear
+          if (inlineGpa && !currentEntry.gpa) currentEntry.gpa = inlineGpa
         }
       } else {
         currentEntry = {
           institution: lineInst,
           degree: lineDegree,
           year: lineYear,
+          ...(inlineGpa ? { gpa: inlineGpa } : {}),
         }
       }
     }
@@ -2510,6 +2732,8 @@ export class ResumeNormalizer {
         location: '',
         dates: currentEntry.year || '',
         year: graduationYearOf(currentEntry.year) || '',
+        ...(currentEntry.gpa ? { gpa: currentEntry.gpa } : {}),
+        ...(currentEntry.details?.length ? { details: currentEntry.details } : {}),
       })
     }
 
@@ -2556,6 +2780,10 @@ export class ResumeNormalizer {
         skillContent = colonMatch[2].trim()
       }
 
+      // Round81: spaced known compounds ("CI / CD", "HTML / CSS",
+      // "UI / UX", "A / B Testing") are ONE skill, not two fragments.
+      skillContent = skillContent.replace(/\b(CI|HTML|UI|UX|A|TCP|IP|I\/O)\s*\/\s*(CD|CSS|UX|UI|B|IP|TCP)\b/gi,
+        (m, a, b) => `${a.toUpperCase()}/${b.toUpperCase()}`)
       // Split on separators at paren depth 0 so "Python (Pandas, NumPy)"
       // stays one skill; slash only when spaced so CI/CD, HTML/CSS survive.
       const rawParts = []
@@ -2582,6 +2810,11 @@ export class ResumeNormalizer {
           .replace(/[█▓▒░★☆●○◆■□]{2,}.*$/, '')
           .replace(/\s*\(\d{1,3}%\)$/, '')
           .replace(/\s+\d{1,3}%$/, '')
+          // Round81 table/duration forms: "SQL - 4 years experience"
+          // and "Python (5 years)" keep the skill, drop the duration;
+          // a bare "5 years" cell is filtered below, never a skill.
+          .replace(/\s*[-–—]\s*\d+(?:\.\d+)?\+?\s*(?:years?|yrs?)(?:\s+experience)?$/i, '')
+          .replace(/\s*\(\d+(?:\.\d+)?\+?\s*(?:years?|yrs?)\)$/i, '')
           .trim())
         // A long parenthetical skill ("Python (Pandas, NumPy, SciPy,
         // Statsmodels, Scikit-learn)", 56 chars) must not vanish on the
@@ -2589,11 +2822,16 @@ export class ResumeNormalizer {
         .flatMap((s) => {
           if (s.length < 50) return [s]
           const m = s.match(/^(.{2,40}?)\s*\(([^)]+)\)\s*$/)
-          if (!m) return []
+          // Round81: a long claimed skill without trailing parens was
+          // silently dropped from the wall; keep it (cap 90) instead.
+          if (!m) return s.length <= 90 ? [s] : []
           return [m[1].trim(), ...m[2].split(',').map((x) => x.trim()).filter(Boolean)]
         })
-        .filter((s) => (s.length > 1 || /^[A-Z]$/.test(s)) && s.length < 50)
+        // Single-letter languages count in any case (r, c) — casing
+        // layer renders R/C. Duration/rating cells are not skills.
+        .filter((s) => (s.length > 1 || /^[A-Za-z]$/.test(s)) && s.length <= 90)
         .filter((s) => !/^(?:skills?|level|proficiency|rating|expert|advanced|intermediate|beginner)$/i.test(s))
+        .filter((s) => !/^\d+(?:\.\d+)?\+?\s*(?:years?|yrs?)(?:\s+experience)?$/i.test(s))
         // Phone/email/URL are contact details, never skills.
         .filter((s) => !/[^\s]+@[^\s]+\.[a-z]{2,}/i.test(s) &&
           !/(?:\+?\d[\d\s().-]{7,}\d)/.test(s) &&
@@ -2608,7 +2846,7 @@ export class ResumeNormalizer {
           part = prefixMatch[2].trim()
         }
         if (!part || /^\d+$/.test(part)) continue
-        const dedupeKey = part.toLowerCase().trim()
+        const dedupeKey = part.toLowerCase().replace(/[^a-z0-9+#.]+/g, '') // Round81: Power BI = power-bi, C != C++
         if (seenSkillNames.has(dedupeKey)) continue
         seenSkillNames.add(dedupeKey)
         skills.push({
@@ -2629,28 +2867,86 @@ export class ResumeNormalizer {
   static parseCertifications(lines) {
     const certifications = []
     let certCounter = 1
+    const seen = new Set()
+    const pushCert = (name, issuer = '', year = '') => {
+      const cleanName = String(name || '').replace(/[.]+$/, '').trim()
+      if (cleanName.length <= 3) return
+      if (/^(?:certifications?|certificates?|credentials|licenses?|courses|training)$/i.test(cleanName)) return
+      if (/^\[Extracted\s+Document\s+Links:/i.test(cleanName)) return
+      // Dedupe punctuation/case variants ("... - Associate" vs
+      // "... – Associate") — duplicate certs rendered twice.
+      const key = cleanName.toLowerCase().replace(/[^a-z0-9+#]+/g, ' ').trim()
+      if (!key || seen.has(key)) return
+      seen.add(key)
+      certifications.push({
+        id: `cert_${String(certCounter).padStart(3, '0')}`,
+        name: cleanName,
+        issuer: String(issuer || '').trim(),
+        year: String(year || '').trim(),
+      })
+      certCounter++
+    }
 
     for (const rawLine of lines) {
       if (!rawLine || typeof rawLine !== 'string') continue
-      // Split on bullets, pipes, semicolons, or newlines (preserve spaced dashes inside course/issuer titles)
-      const items = cleanFieldText(rawLine)
-        .split(/(?:[•|;]|\n)/)
-        .map((s) => cleanFieldText(s).replace(/\s{2,}/g, ' ').replace(/^[•\-*▪–—·#]+\s*/, '').trim())
-        .filter((s) => s.length > 3)
-
-      for (const item of items) {
-        const cleanName = item.replace(/[.]+$/, '').trim()
-        if (/^(?:certifications?|certificates?|credentials|licenses?|courses|training)$/i.test(cleanName)) continue
-        if (cleanName.length > 3 && !/^\[Extracted\s+Document\s+Links:/i.test(cleanName)) {
-          certifications.push({
-            id: `cert_${String(certCounter).padStart(3, '0')}`,
-            name: cleanName,
-            issuer: '',
-            year: '',
-          })
-          certCounter++
+      const line = cleanFieldText(rawLine).replace(/^[•\-*▪–—·#]+\s*/, '').trim()
+      if (!line) continue
+      // Credential-id / expiry metadata attaches to the previous cert,
+      // never becomes a fake cert of its own.
+      if (/^(?:credential\s*id|certification\s*id|license\s*(?:no\.?|number)|expires?|expiry|valid\s+(?:until|through))\s*:/i.test(line)) {
+        const prev = certifications[certifications.length - 1]
+        if (prev && !prev.credential) prev.credential = line
+        continue
+      }
+      // Round81: "AWS Certified Solutions Architect | Amazon | 2023"
+      // split into THREE certs (name, issuer, year). Pipe segments
+      // classify: year segment -> year, short non-cert segment after
+      // the name -> issuer, remaining cert-like segments are certs.
+      const segments = line.split(/(?:[•|;]|\n)/)
+        .map((x) => cleanFieldText(x).replace(/\s{2,}/g, ' ').replace(/^[•\-*▪–—·#]+\s*/, '').trim())
+        .filter((x) => x.length > 3)
+      if (segments.length > 1) {
+        let name = ''
+        let issuer = ''
+        let year = ''
+        const extraCerts = []
+        for (const seg of segments) {
+          const yearMatch = seg.match(/^(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+)?((?:19|20)\d{2})$/i)
+          if (yearMatch) { year = yearMatch[1]; continue }
+          if (!name) { name = seg; continue }
+          if (/\b(?:certified|certifications?|certificates?|pmp|csm|comptia|cka|ckad|cissp|ccna|ccnp)\b/i.test(seg)) {
+            extraCerts.push(seg)
+          } else if (!issuer) {
+            issuer = seg
+          } else {
+            extraCerts.push(seg)
+          }
+        }
+        pushCert(name, issuer, year)
+        for (const extra of extraCerts) pushCert(extra)
+        continue
+      }
+      // Comma form: "Google Data Analytics Certificate, Coursera, 2023"
+      // — issuer/year out of the name so renderers can show them once.
+      const commaParts = line.split(/,\s*/).map((x) => x.trim()).filter(Boolean)
+      if (commaParts.length >= 2) {
+        let year = ''
+        const rest = []
+        for (const part of commaParts) {
+          const ym = part.match(/^(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+)?((?:19|20)\d{2})$/i)
+          if (ym && !year) year = ym[1]
+          else rest.push(part)
+        }
+        if (year && rest.length >= 2) {
+          pushCert(rest[0], rest.slice(1).join(', '), year)
+          continue
+        }
+        if (year && rest.length === 1) {
+          pushCert(rest[0], '', year)
+          continue
         }
       }
+      pushCert(line)
     }
 
     return certifications

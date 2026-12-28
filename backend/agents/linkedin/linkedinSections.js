@@ -258,8 +258,10 @@ export function isGenericAboutText(text, toolNames = []) {
   const filler = fillerPhraseCount(t)
   const metrics = outcomeMetricCount(t)
   const lower = t.toLowerCase()
+  // Lookarounds, not \b: tool names can start/end non-word (C++, C#, .NET),
+  // where \b never matches; +# in the class stops 'C' matching inside 'C++'.
   const toolMentions = arr(toolNames).filter((x) => x &&
-    new RegExp(`\\b${String(x).toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(lower)).length
+    new RegExp(`(?<![A-Za-z0-9+#_])${String(x).toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9+#_])`).test(lower)).length
   // A repeated paragraph or template-% claim: applying a %-template does not make a generic
   // About real, even if tool names have also been stuffed in.
   if (hasRepeatedParagraph(t)) return true
@@ -294,7 +296,7 @@ export function projectIsDetailed(pr, toolNames = []) {
   const lower = desc.toLowerCase()
   const tools = [...arr(toolNames), 'sql', 'python', 'power bi', 'tableau', 'excel', 'java',
     'javascript', 'react', 'node', 'aws', 'azure', 'spark', 'pandas', 'tensorflow', 'api']
-  if (tools.some((x) => x && new RegExp(`\\b${String(x).toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(lower))) return true
+  if (tools.some((x) => x && new RegExp(`(?<![A-Za-z0-9+#_])${String(x).toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9+#_])`).test(lower))) return true
   // A generic description without a tool/metric is not detail
   if (PROJECT_GENERIC_RE.test(desc)) return false
   return desc.length > 120

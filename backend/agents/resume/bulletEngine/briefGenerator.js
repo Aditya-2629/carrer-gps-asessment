@@ -23,15 +23,47 @@ export function buildBulletBrief({
       skill: s65(p.skill),
       jdEvidence: s65(p.jdEvidence?.label) || 'JD frequency not available',
       tier: p.jdEvidence?.tier || null,
+      anchorScore: typeof p.anchorScore === 'number' ? p.anchorScore : null,
       anchorReasons: p.anchorReasons,
+      disposition: 'weave_anchor',
+      instruction: `Weave "${s65(p.skill)}" into this bullet only and declare it in addedKeywords; the original work in this bullet is its anchor.`,
     })
   }
+  // Code-side skill -> anchored bullet mapping (28 Dec 2026): every
+  // missing/prove skill is either assigned an anchored bullet here or
+  // explicitly wall-only + prep-verify below. Nothing is left for the
+  // writer to guess, and an unanchored skill is never woven.
+  const skillAssignments = plans
+    .filter((p) => p.lane === 'weave_anchor' && p.anchorBulletId)
+    .map((p) => ({
+      skill: s65(p.skill), bulletId: String(p.anchorBulletId),
+      anchorScore: typeof p.anchorScore === 'number' ? p.anchorScore : null,
+      anchorReasons: p.anchorReasons,
+      jdEvidence: s65(p.jdEvidence?.label) || null,
+    }))
+  const wallOnlyMarking = (p) => ({
+    disposition: 'wall_only_prep_verify',
+    wallOnly: true,
+    prepVerify: true,
+    instruction: `"${s65(p.skill)}" has no anchored bullet: skills-wall only + prep-doc verify. Never weave it into any bullet.`,
+  })
   const secondaryNotes = plans
     .filter((p) => p.lane === 'secondary_note')
-    .map((p) => ({ skill: s65(p.skill), note: s65(p.reason) }))
+    .map((p) => ({ skill: s65(p.skill), note: s65(p.reason), ...wallOnlyMarking(p) }))
   const prepDocOnly = plans
     .filter((p) => p.lane === 'prep_doc_only')
-    .map((p) => ({ skill: s65(p.skill), jdEvidence: s65(p.jdEvidence?.label) || null }))
+    .map((p) => ({ skill: s65(p.skill), jdEvidence: s65(p.jdEvidence?.label) || null, ...wallOnlyMarking(p) }))
+  const wallOnlyPrepVerify = [...prepDocOnly, ...secondaryNotes]
+    .map((p) => ({ skill: p.skill, disposition: p.disposition, instruction: p.instruction }))
+  const weaveGate = weavePlan?.weaveGate && typeof weavePlan.weaveGate === 'object'
+    ? weavePlan.weaveGate
+    : {
+      target: 6,
+      anchoredCandidates: skillAssignments.length,
+      shortfall: Math.max(0, 6 - skillAssignments.length),
+      honestShortfall: skillAssignments.length < 6,
+      status: skillAssignments.length < 6 ? 'honest_shortfall_no_anchor' : 'anchored_candidates_meet_target',
+    }
 
   const bullets = (Array.isArray(classified) ? classified : []).map((c) => {
     const m = selectMethod(c)
@@ -58,6 +90,9 @@ export function buildBulletBrief({
       'Rewrite only the work in each original bullet; preserve proven keywords and verified numbers exactly.',
       'Follow each bullet method: duty bullets stay scope-only, never invent an outcome.',
       'Weave an anchor skill only into its anchor bullet (max 1 new skill per bullet); secondary-note and prep-doc skills never enter main-role bullets.',
+      `skillAssignments is the code-side mapping: weave every assigned skill into its assigned bullet and declare it in addedKeywords (target ${weaveGate.target} anchored weaves; ${weaveGate.anchoredCandidates} anchored candidate(s) assigned${weaveGate.honestShortfall ? `, honest shortfall ${weaveGate.shortfall} — do not force unanchored skills to hit the target` : ''}).`,
+      'wallOnlyPrepVerify skills have no anchored bullet: skills-wall only + prep-doc verify, never weave them into any bullet.',
+      'Never add a new outcome phrase (instituted/introduced/identified/ensured/eliminated ...) whose object is not in the original bullet or the metric plan; such a bullet is rolled back to the original.',
       'Tense per bullet: current role present, ended role/project past, irregular verbs included.',
       'Ownership calibration: contributed/supported never becomes led.',
       'Suggested metrics must be listed in addedMetrics (suggested_unverified) for admin verification.',
@@ -65,6 +100,9 @@ export function buildBulletBrief({
     primaryDomain: s65(weavePlan?.primaryDomain) || null,
     secondaryDomains: (Array.isArray(weavePlan?.secondaryDomains) ? weavePlan.secondaryDomains : []).filter((x) => typeof x === 'string'),
     missingCoreSkills: (Array.isArray(weavePlan?.missingCoreSkills) ? weavePlan.missingCoreSkills : []).filter((x) => typeof x === 'string'),
+    skillAssignments,
+    wallOnlyPrepVerify,
+    weaveGate,
     secondaryNotes,
     prepDocOnly,
     bullets,

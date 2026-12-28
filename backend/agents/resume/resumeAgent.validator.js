@@ -16,6 +16,7 @@ import { jsonrepair } from 'jsonrepair'
 import { stripFillInSlots, findMalformedFillInSlots } from './validation/fillInSlots.js'
 import { QUALITATIVE_OUTCOME_REGEX } from './signals/patterns.js'
 import { buildFivePartPlaybookRewrite, applyLightVerbFix } from './scoring/resumeScorecard.js'
+import { stampShippedSummary } from './synthesis/summaryCritic27Dec.js'
 
 export class ResumeAgentValidator {
   /**
@@ -467,7 +468,10 @@ export class ResumeAgentValidator {
           'consul',
         ]
         for (const tech of KNOWN_TECH) {
-          const techRegex = new RegExp(`\\b${tech}\\b`, 'i')
+          // Regex-audit 28 Dec: 'next.js' is literal — unescaped
+          // dot matched 'nextXjs' as an invented technology.
+          const techRegex = new RegExp(
+            `\\b${tech.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')
           if (techRegex.test(text) && !factCorpus.presentTech.has(tech)) {
             unsupportedClaims.push({
               code: 'UNSUPPORTED_CLAIM',
@@ -1101,6 +1105,11 @@ export class ResumeAgentValidator {
         diagnosis: `Your resume currently lacks an executive summary for ${targetRole}, forcing recruiters to scan fragmented bullets to deduce your seniority and core scope.`,
         rewrittenSummary: `${targetRole} with demonstrated experience ${summaryLead} Specializes in ${specialization}.`,
       }
+      stampShippedSummary(analysis.summaryOptimization)
+    }
+
+    if (analysis.summaryOptimization && typeof analysis.summaryOptimization === 'object') {
+      stampShippedSummary(analysis.summaryOptimization)
     }
 
     // Phase 1/2 semantic audit arrays preservation & fallback defaulting

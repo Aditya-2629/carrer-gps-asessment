@@ -210,8 +210,10 @@ const fmtMonths = (mo) => {
 // ------------------------------------------------------------------
 
 const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+// Lookarounds, not \b: caller-supplied domain/vocab terms can start/end
+// non-word (C++, .NET, 40%); +#_ keeps 'C' out of 'C++', 'Java' out of 'java_script'.
 const termRe = (term) => new RegExp(
-  `\\b${escapeRe(String(term).trim()).replace(/\s+/g, '[\\s-]')}\\b`, 'i')
+  `(?<![A-Za-z0-9+#_])${escapeRe(String(term).trim()).replace(/\s+/g, '[\\s-]')}(?![A-Za-z0-9+#_])`, 'i')
 const hasTerm = (text, term) => termRe(term).test(text)
 // Abbreviation periods are not sentence ends: "Cut errors by 35%
 // vs. 120 cases" is ONE sentence and the vs-count anchors the %

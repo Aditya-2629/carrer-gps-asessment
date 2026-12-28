@@ -24,9 +24,13 @@ import {
   checkRewrite,
   wordBoundaryIncludes,
   foldUnicode,
+  isCodeSplitBulletId,
+  CURATED_SKILL_VOCAB,
+  vocabSkillInText,
 } from '../validation/rewriteGuards.js'
-import { classifyBullet, detectOwnership, SKILL_ALIASES, provenSkillsInBullet, isNonUseForSkill, canonicalSkillKey, skillProvenByVerbForm, GENERIC_FUNCTION_SKILLS } from './bulletParser.js'
+import { classifyBullet, detectOwnership, provenSkillsInBullet, isNonUseForSkill, canonicalSkillKey, skillProvenByVerbForm, skillAliasInText, GENERIC_FUNCTION_SKILLS } from './bulletParser.js'
 import { classifyMetric } from './metricLadder.js'
+import { detectOwnershipInflation } from './keywordOwnershipGuard.js'
 
 export const LENGTH_WARN_CHARS = 240
 
@@ -41,8 +45,40 @@ function skillPresent(text, skill) {
     const base = String(skill).replace(/\s*\(.*\)\s*$/, '').trim()
     if (base && wordBoundaryIncludes(text, base) && !isNonUseForSkill(base, text)) return true
   }
-  const alias = SKILL_ALIASES[String(skill).toLowerCase()]
-  return alias ? (wordBoundaryIncludes(text, alias) && !isNonUseForSkill(alias, text)) : false
+  // Alias as its own token only: "React.js" does not retain JavaScript.
+  return skillAliasInText(skill, text)
+}
+
+/**
+ * Does the ORIGINAL bullet prove this skill, under the same loose
+ * matching that detects the skill in the rewrite? (28 Dec
+ * six-resume verify: Sanjana "data profiling, validation, and
+ * reconciliation" -> rewrite verb-form "validate" read as
+ * undeclared Data Validation; Deepanjan "ETL/ELT cloud pipelines"
+ * -> "ETL/ELT pipelines" read as undeclared ETL/ELT Pipelines.
+ * Detection was looser than original-credit, so honest rewrites
+ * held resume/prep.) Credit routes, all dynamic:
+ * exact/alias/verb-form presence (skillPresent), or every content
+ * word of the skill present in the original as a token/stem
+ * (intervening modifier "cloud" does not un-prove the work).
+ * Single-word skills get no word-subset credit beyond presence.
+ */
+export function skillProvedByOriginal(skill, original) {
+  const orig = typeof original === 'string' ? original : ''
+  if (!orig || !skill) return false
+  // Curated vocab skills use the context-aware matcher: "go-live"
+  // in the original does not prove Go/Golang (Darshan), "excel at"
+  // does not prove Excel.
+  if (CURATED_SKILL_VOCAB.includes(skill)) return vocabSkillInText(orig, skill)
+  if (skillPresent(orig, skill)) return true
+  const words = String(skill).toLowerCase()
+    .split(/[^a-z0-9+#]+/).filter((w) => w.length >= 2
+      && !['and', 'of', 'the', 'for', 'with'].includes(w))
+  if (words.length < 2) return false
+  const origStems = contentStems(orig)
+  const origTokens = new Set(orig.toLowerCase().split(/[^a-z0-9+#]+/).filter(Boolean))
+  return words.every((w) => origTokens.has(w) || origStems.has(stemWord(w))
+    || [...origTokens].some((t) => stemWord(t) === stemWord(w)))
 }
 
 // drove counts only at candidate-subject position (opener / and /
@@ -50,6 +86,164 @@ function skillPresent(text, skill) {
 // finding, not an ownership claim (overnight Unit A).
 const LED_CLAIM_RE = /(?:\b(?:led|lead|leads|spearheaded|owned|sole\s+owner|owner\s+of|directed|headed|single-handedly|solely)\b|(?:^|[.;]\s*|,\s*(?:and\s+)?|\band\s+|\bthen\s+)drove\b)/i
 const OWNERSHIP_RANK = { unknown: 0, supported: 1, contributed: 2, led: 3 }
+
+/**
+ * Invented-outcome guard (28 Dec 2026, Alekya GPT-OSS run).
+ *
+ * A rewrite may rephrase the original work and may add a suggested
+ * metric from the metric plan, but it may not claim a NEW outcome /
+ * activity whose object is in neither the original bullet nor the
+ * metric plan — "identified drop-off steps" (no funnel work in the
+ * original), "instituted test automation" (no test work in that
+ * bullet). Direction verbs (reduced/improved/increased) are the
+ * metric ladder's territory: a declared suggested metric is allowed,
+ * an undeclared number already errors as invented_metric. This guard
+ * covers institution / discovery / assurance / elimination verbs,
+ * where the invented part is the object, not a number.
+ *
+ * Allowed object sources: original bullet, declared addedMetrics +
+ * metric-plan fields (metricBasis/metricVerify/metricDefend/
+ * suggestedBaseline/baselineBasis), and an anchored assigned skill
+ * declared in addedKeywords (its weave is suggested-unverified +
+ * prep-disclosed, not an invented outcome). An unanchored declared
+ * keyword (AWS with no anchor) does NOT allow the phrase.
+ */
+const OUTCOME_VERBS = [
+  'instituted', 'instituting', 'introduced', 'introducing', 'established',
+  'establishing', 'launched', 'launching', 'pioneered', 'implemented',
+  'implementing', 'identified', 'identifying', 'uncovered', 'pinpointed',
+  'diagnosed', 'ensured', 'ensuring', 'guaranteed', 'prevented',
+  'eliminated', 'eliminating', 'achieved', 'achieving', 'eradicated',
+  'rolled out', 'set up', 'setting up',
+]
+const OUTCOME_VERB_RE = new RegExp(
+  `\\b(${OUTCOME_VERBS.map((v) => v.replace(/ /g, '\\s+')).join('|')})\\b`, 'gi')
+const OUTCOME_STOPWORDS = new Set([
+  'the', 'a', 'an', 'and', 'or', 'of', 'to', 'for', 'in', 'on', 'with',
+  'by', 'across', 'into', 'that', 'this', 'these', 'those', 'all',
+  'new', 'full', 'complete', 'end', 'each', 'every', 'per', 'via',
+  'using', 'used', 'use', 'while', 'within', 'over', 'under', 'from',
+  'at', 'as', 'is', 'are', 'was', 'were', 'be', 'been', 'being',
+  'before', 'after', 'during', 'between', 'among', 'through', 'throughout',
+])
+const stemWord = (w) => String(w).toLowerCase()
+  .replace(/[^a-z0-9+#/]/g, '')
+  .replace(/(ing|edly|ed|es|s)$/, '')
+function contentStems(text) {
+  return new Set(String(text || '').toLowerCase()
+    .split(/[^a-z0-9+#/-]+/)
+    .flatMap((t) => [t, ...t.split('-')])
+    .map(stemWord)
+    .filter((t) => t.length >= 3 && !OUTCOME_STOPWORDS.has(t)))
+}
+
+/**
+ * bullet: { original, rewritten, addedMetrics, addedKeywords,
+ *   metricBasis, metricVerify, metricDefend, suggestedBaseline,
+ *   baselineBasis }
+ * anchoredSkills: skills code assigned to THIS bullet (weave_anchor).
+ * Returns [{ phrase, verb, objectWords, absentWords }].
+ */
+export function detectInventedOutcomes(bullet = {}, { anchoredSkills = [] } = {}) {
+  const s = (v) => (typeof v === 'string' ? v : '')
+  const original = s(bullet.original)
+  const rewritten = foldUnicode(s(bullet.rewritten) || s(bullet.rewrittenText)).trim()
+  if (!original || !rewritten || bullet.isNewAdded) return []
+  const anchoredKeys = new Set((anchoredSkills || []).map((k) => canonicalSkillKey(k)))
+  const allowedText = [
+    original,
+    ...(Array.isArray(bullet.addedMetrics) ? bullet.addedMetrics.filter((m) => typeof m === 'string') : []),
+    s(bullet.metricBasis), s(bullet.metricVerify), s(bullet.metricDefend),
+    s(bullet.suggestedBaseline), s(bullet.baselineBasis),
+    ...(Array.isArray(bullet.addedKeywords) ? bullet.addedKeywords : [])
+      .filter((k) => typeof k === 'string' && anchoredKeys.has(canonicalSkillKey(k))),
+  ].join(' ')
+  const allowed = contentStems(allowedText)
+  const findings = []
+  for (const m of rewritten.matchAll(OUTCOME_VERB_RE)) {
+    const verb = m[1].toLowerCase()
+    const rest = rewritten.slice(m.index + m[0].length)
+    // Object = content words right after the verb, stopping at a
+    // clause boundary / purpose clause ("... to ensure ...", ", ...").
+    // Verify9 Lane A: the "to" inside "end-to-end" is not a clause
+    // boundary — splitting there left object "end-" and flagged the
+    // verbatim original "Implemented an end-to-end RAG chatbot" as an
+    // invented outcome. Boundary words must not touch a hyphen.
+    const objectText = rest.split(/[,;.()]|(?<![-\w])(?:to|for|by|while|before|after|during|resulting)(?![-\w])/i)[0]
+    const objectWords = objectText.toLowerCase()
+      .split(/[^a-z0-9+#/-]+/)
+      .map((t) => t.replace(/^-+|-+$/g, ''))
+      .filter((t) => t.length >= 3 && !OUTCOME_STOPWORDS.has(t))
+      .slice(0, 4)
+    if (objectWords.length === 0) continue
+    const absentWords = objectWords.filter((w) =>
+      ![w, ...w.split('-')].some((part) => allowed.has(stemWord(part))))
+    // Majority-absent object = new outcome. A single absent modifier
+    // on otherwise-original work ("created automation scripts" where
+    // scripts are original) is a paraphrase, not an invention.
+    const invented = objectWords.length === 1
+      ? absentWords.length === 1
+      : absentWords.length > objectWords.length / 2
+    if (invented) {
+      findings.push({
+        phrase: `${verb} ${objectWords.join(' ')}`,
+        verb, objectWords, absentWords,
+      })
+    }
+  }
+  return findings
+}
+
+/**
+ * Roll invented-outcome bullets back to their original text (the
+ * safe rewrite: proven keywords + verified numbers intact by
+ * construction) and flag each one. Suggested metrics / woven skills
+ * on a rolled-back bullet are removed with the rewrite and recorded
+ * on the flag; the JD weave fallback may then re-weave an anchored
+ * skill clause onto the original. Input is not mutated.
+ */
+export function applyInventedOutcomeGuard(bullets = [], { weavePlan = null } = {}) {
+  const anchoredByBullet = new Map()
+  for (const p of weavePlan?.plans || []) {
+    if (p.lane !== 'weave_anchor' || !p.anchorBulletId) continue
+    const k = String(p.anchorBulletId)
+    if (!anchoredByBullet.has(k)) anchoredByBullet.set(k, [])
+    anchoredByBullet.get(k).push(p.skill)
+  }
+  const rolledBack = []
+  const out = (Array.isArray(bullets) ? bullets : []).map((b) => {
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return b
+    const findings = detectInventedOutcomes(b, {
+      anchoredSkills: anchoredByBullet.get(String(b.bulletId)) || [],
+    })
+    if (findings.length === 0) return { ...b }
+    const original = String(b.original).trim()
+    const flag = {
+      bulletId: b.bulletId || null,
+      kind: 'invented_outcome_rollback',
+      phrases: findings.map((f) => f.phrase),
+      action: `Rewrite claimed new outcome(s) ${findings.map((f) => `"${f.phrase}"`).join(', ')} absent from the original bullet and metric plan; rolled back to the original bullet. Verify with the candidate before claiming it.`,
+      removedAddedKeywords: Array.isArray(b.addedKeywords) ? [...b.addedKeywords] : [],
+      removedAddedMetrics: Array.isArray(b.addedMetrics) ? [...b.addedMetrics] : [],
+    }
+    rolledBack.push(flag)
+    const next = {
+      ...b,
+      rewritten: original,
+      addedKeywords: [],
+      wovenMissingSkills: [],
+      addedMetrics: [],
+      inventedOutcomeRollback: flag,
+      needsConfirmation: true,
+    }
+    if (b.rewrittenText) next.rewrittenText = original
+    if (b.text) next.text = original
+    if (b.metricStatus) next.metricStatus = 'none'
+    if (b.metricNote) next.metricNote = null
+    return next
+  })
+  return { bullets: out, rolledBack, flags: rolledBack }
+}
 
 /**
  * bullets: rewritten entries [{ bulletId, section, company, isCurrentRole,
@@ -112,7 +306,8 @@ export function checkBulletEngine({
 
     // Invented bullet: unknown id, or new bullet without confirmation flag
     // / proving only a missing (unclaimed) skill.
-    if (knownIdSet && !b.isNewAdded && id && !knownIdSet.has(String(id))) {
+    if (knownIdSet && !b.isNewAdded && id && !knownIdSet.has(String(id))
+        && !isCodeSplitBulletId(id, knownIdSet)) {
       push('invented_bullet', 'error', id,
         `bulletId "${id}" is not a bullet on this resume.`,
         'Use only the exact bulletIds given; invented bullets are dropped.')
@@ -160,6 +355,14 @@ export function checkBulletEngine({
         push('ownership_inflation', 'error', id,
           `Ownership inflated: original was "${origOwnership}" ("${classified.ownershipEvidence || ''}") but rewrite claims "${rwOwnership}".`,
           `Calibrate back to ${origOwnership}: the candidate ${origOwnership === 'supported' ? 'supported' : 'contributed to'} this work, they did not ${rwOwnership === 'led' ? 'lead' : 'co-lead/contribute to'} it.`)
+      } else if (detectOwnershipInflation(original, rewritten)) {
+        // Verify6: contributed -> decomposed / supported -> delivered
+        // is ownership inflation even though neither verb is
+        // led-class; detectOwnership alone called it unknown.
+        const f = detectOwnershipInflation(original, rewritten)
+        push('ownership_inflation', 'error', id,
+          `Ownership inflated: original opener was "${f.weakBase}" but rewrite claims solo "${f.strongForm}".`,
+          `Restore the original ownership level (${f.weakBase}); a solo ${f.strongBase} claim needs candidate proof.`)
       } else if (origOwnership === 'unknown' && LED_CLAIM_RE.test(rewritten) && !LED_CLAIM_RE.test(original)) {
         push('ownership_inflation', 'review', id,
           'Rewrite adds a "led/owned" claim the original bullet does not support (ownership unknown).',
@@ -211,13 +414,17 @@ export function checkBulletEngine({
         ...(classified?.provenSkills || []),
         ...provenSkillsInBullet(original, knownSkills),
       ].map((sk) => canonicalSkillKey(sk)))
+      // Numeric/version wall junk ("7", "10", "19") is not a skill
+      // weave (28 Dec Alekya replay: baseline numbers read as
+      // undeclared skills 7 and 10 and held resume/prep).
       const presentSkills = provenSkillsInBullet(rewritten, [
         ...(knownSkills || []),
         ...(claimedOnlySkills || []),
         ...(weavePlan?.plans || []).map((pl) => pl.skill),
-      ])
+      ]).filter((sk) => /[a-z]/i.test(sk) && sk.trim().length >= 2)
       const undeclared = presentSkills.filter((sk) =>
-        !origSkillKeys.has(canonicalSkillKey(sk)) && !declaredKeys.has(canonicalSkillKey(sk)))
+        !origSkillKeys.has(canonicalSkillKey(sk)) && !declaredKeys.has(canonicalSkillKey(sk))
+        && !skillProvedByOriginal(sk, original))
       // Hard-claim skills (tools/compliance/claimed/target) = error.
       // Generic function words a rewrite may use descriptively
       // (logistics, forecasting, KPI) = review, unless the candidate
@@ -249,6 +456,23 @@ export function checkBulletEngine({
       push('invented_metric', 'error', id,
         `New number(s) ${metric.newTokens.join(', ')} appear with no addedMetrics/suggested_unverified flag — invented metric.`,
         'Remove the number, derive it from the original, or list it in addedMetrics as suggested_unverified for admin verification.')
+    }
+
+    // Invented outcome: new institution/discovery/assurance phrase
+    // whose object is in neither the original nor the metric plan
+    // (anchored assigned skill allowed). Error here; the rollback
+    // itself runs in applyInventedOutcomeGuard before shipping.
+    {
+      const anchoredSkills = [...anchorBySkill.values()]
+        .filter((p) => p.lane === 'weave_anchor' && String(p.anchorBulletId) === String(id))
+        .map((p) => p.skill)
+      const invented = detectInventedOutcomes(
+        { ...b, original, rewritten }, { anchoredSkills })
+      for (const f of invented) {
+        push('invented_outcome_claim', 'error', id,
+          `Rewrite claims new outcome "${f.phrase}" — "${f.absentWords.join(', ')}" appear in neither the original bullet nor the metric plan.`,
+          'Roll back to the original/safe rewrite, or verify the outcome with the candidate and record it in the prep document before claiming it.')
+      }
     }
 
     // One bullet, one proof: two separate result claims or 2+ new skills
@@ -300,4 +524,4 @@ export function runSectionGuards(args = {}) {
   return { issues, errors: issues.filter((i) => i.severity === 'error') }
 }
 
-export default { checkBulletEngine, runSectionGuards, LENGTH_WARN_CHARS }
+export default { checkBulletEngine, runSectionGuards, LENGTH_WARN_CHARS, detectInventedOutcomes, applyInventedOutcomeGuard, skillProvedByOriginal }

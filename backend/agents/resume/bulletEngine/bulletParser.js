@@ -72,6 +72,7 @@ export const SKILL_ALIASES = {
   postgres: 'postgresql', postgresql: 'postgres',
   powerbi: 'power bi', 'power-bi': 'power bi', 'power bi': 'powerbi',
   js: 'javascript', javascript: 'js',
+  css: 'css3', css3: 'css', // CSS3 present => CSS is not missing (Alekya 28 Dec)
   ts: 'typescript', typescript: 'ts',
   k8s: 'kubernetes', kubernetes: 'k8s',
   golang: 'go', go: 'golang',
@@ -87,7 +88,7 @@ export const SKILL_ALIASES = {
 /** Alias-aware canonical key: Postgres == PostgreSQL, PowerBI == Power BI. */
 const SKILL_CANONICAL = {
   postgres: 'postgresql', powerbi: 'powerbi', 'power-bi': 'powerbi',
-  js: 'javascript', ts: 'typescript', k8s: 'kubernetes', go: 'golang',
+  js: 'javascript', ts: 'typescript', k8s: 'kubernetes', go: 'golang', css3: 'css',
   node: 'nodejs', 'node.js': 'nodejs', react: 'reactjs', 'react.js': 'reactjs',
   mongo: 'mongodb', excel: 'msexcel', 'ms excel': 'msexcel',
   'microsoft excel': 'msexcel', 'etl/elt': 'etl',
@@ -102,6 +103,25 @@ export function canonicalSkillKey(skill = '') {
 export function sameSkill(a, b) {
   const ka = canonicalSkillKey(a)
   return ka !== '' && ka === canonicalSkillKey(b)
+}
+
+/**
+ * Alias present as its own token. Verify9 Lane A: alias "js" matched
+ * the ".js" suffix of "React.js 19", so a declared React.js weave
+ * read as an undeclared JavaScript weave. An alias occurrence glued
+ * to a dotted name (preceded by '.' or alphanumerics) is part of
+ * that name, not the alias skill.
+ */
+export function skillAliasInText(skill, text) {
+  const alias = SKILL_ALIASES[s65(skill).toLowerCase().trim()]
+  if (!alias) return false
+  const clean = foldUnicode(s65(text))
+  const esc = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  // Hyphen-compound is not the alias: "go-live" is not Go/Golang,
+  // "data-driven" is not a Data skill alias (28 Dec Darshan replay:
+  // every go-live bullet read as an undeclared Golang weave).
+  return new RegExp(`(?<![A-Za-z0-9.-])${esc}(?![A-Za-z0-9+#-])`, 'i').test(clean)
+    && !isNonUseForSkill(alias, clean)
 }
 
 const WEAK_OPENERS = [
@@ -186,10 +206,7 @@ export function provenSkillsInBullet(text, knownSkills = []) {
     let inText = ALL_SKILL_VOCAB.includes(name)
       ? vocabSkillInText(clean, name)
       : wordBoundaryIncludes(clean, name)
-    if (!inText) {
-      const alias = SKILL_ALIASES[name.toLowerCase()]
-      if (alias && wordBoundaryIncludes(clean, alias)) inText = true
-    }
+    if (!inText && skillAliasInText(name, clean)) inText = true
     // Verb-form proof only for skills the caller actually tracks
     // (Skills section / target list): expanding the whole vocab by verb
     // form would create retention obligations for phrases never written.

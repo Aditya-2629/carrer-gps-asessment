@@ -12,11 +12,12 @@
  * Sense = anchorScore(skill, ORIGINAL bullet text).score >= 2 and not
  * blocked:
  *   3  skill already named in the bullet (non-use/negated excluded)
- *   +2 bullet names a content token of the skill ("test" in
- *      "Wrote unit tests" anchors Test Automation)
- *   +2 bullet work touches the skill's anchor group (Excel/reporting
- *      work anchors Data Visualization; shipment cleaning does NOT
- *      anchor HIPAA)
+ *   +1 per distinct content token of the skill named in the bullet
+ *      (one shared word alone never anchors: "power" in Power BI
+ *      is not Power Apps evidence — 28 Dec 2026 Lane A)
+ *   +2 strong anchor-group evidence, +1 weak group adjacency
+ *      (scoreAnchorEvidence in rewriteGuards.js, shared with the
+ *      brief anchorScore so the two can never diverge again)
  *   0/blocked  licence/invoice/migration-away/negated mention, or a
  *      competing cloud (AWS bullet is not Azure evidence)
  * Below 2 = senseless weave: blocked from DOCX, disclosed, prep-doc.
@@ -33,7 +34,7 @@
  * brief's internal anchorScore can never disagree.
  */
 
-import { wordBoundaryIncludes, foldUnicode, isNonUseForSkill, competingToolInBullet, strictToolAnchor } from '../validation/rewriteGuards.js'
+import { wordBoundaryIncludes, foldUnicode, isNonUseForSkill, competingToolInBullet, strictToolAnchor, scoreAnchorEvidence } from '../validation/rewriteGuards.js'
 
 export const ANCHOR_SENSE_THRESHOLD = 2
 
@@ -43,15 +44,35 @@ export const ANCHOR_SENSE_THRESHOLD = 2
 // so a generic audit/compliance bullet does not anchor HIPAA.
 const ANCHOR_GROUPS = [
   ['dashboard', 'report', 'reporting', 'visualization', 'visualisation', 'business intelligence', 'bi', 'tableau', 'power bi', 'looker', 'kpi', 'chart', 'excel', 'dax'],
-  ['sql', 'database', 'query', 'queries', 'postgres', 'mysql', 'oracle', 'snowflake', 'bigquery', 'data model', 'schema'],
-  ['etl', 'elt', 'data pipeline', 'data pipelines', 'data engineering', 'data warehousing', 'ingest', 'airflow', 'dbt', 'spark', 'data warehouse', 'ssis'],
+  // 'schema' deliberately absent (28 Dec 2026): it made "Schema
+  // design" anchor on any query bullet; schema labels anchor via
+  // the data-modeling group (mongoose/indexing/ERD/...), not queries.
+  ['sql', 'database', 'query', 'queries', 'postgres', 'mysql', 'oracle', 'snowflake', 'bigquery', 'data model'],
+  // NoSQL is its own paradigm (28 Dec 2026 Lane B audit): MongoDB /
+  // document-store work anchors the generic NoSQL label, and
+  // competingToolInBullet (rewriteGuards) stops that same bullet
+  // anchoring SQL (and a SQL/PostgreSQL bullet anchoring NoSQL).
+  // Mirror of rewriteGuards ANCHOR_GROUPS.
+  ['nosql', 'mongodb', 'cassandra', 'dynamodb', 'couchdb', 'document database', 'document databases'],
+  // Synced with rewriteGuards (Lane B six-verify 28 Dec): the guard
+  // group already carried etl/elt + extract/transform/data
+  // integration, this planner copy did not — ETL/ELT and Data
+  // Transformation read prep_doc_only on extract-transform-validate
+  // bullets while the guard would have allowed the weave.
+  ['etl', 'elt', 'etl/elt', 'data pipeline', 'data pipelines', 'data warehousing', 'ingest', 'ingestion', 'airflow', 'dbt', 'spark', 'ssis', 'aws glue', 'data integration', 'extract', 'transform', 'data extraction', 'data transformation'],
   ['automation', 'automate', 'workflow', 'script', 'scripting', 'manual', 'power automate'],
   ['test', 'testing', 'qa', 'uat', 'defect', 'regression', 'validation', 'selenium', 'cypress'],
-  ['governance', 'data quality', 'audit', 'compliance', 'data lineage', 'security'],
+  // Bare 'security' removed (28 Dec 2026 Lane A): 'audit-ready
+  // reporting' anchored a data-security weave. Mirror of
+  // rewriteGuards ('security controls').
+  ['governance', 'data quality', 'audit', 'compliance', 'data lineage', 'security controls'],
   ['aws', 'azure', 'gcp', 'cloud', 'docker', 'kubernetes', 'devops', 'ci/cd', 'deployment'],
   ['python', 'pandas', 'numpy', 'notebook'],
-  ['machine learning', 'predictive', 'scikit-learn', 'model training', 'classification'],
-  ['stakeholder', 'requirement', 'brd', 'frd', 'user story', 'acceptance criteria', 'business'],
+  // Bare 'classification'/'predictive' removed (28 Dec 2026 Lane A):
+  // correcting incorrect risk classifications is not ML work. Mirror
+  // of rewriteGuards: only model-shaped evidence anchors the label.
+  ['machine learning', 'ml model', 'predictive modeling', 'scikit-learn', 'model training', 'classification model', 'regression model'],
+  ['stakeholder', 'requirement', 'requirements', 'brd', 'frd', 'srs', 'user story', 'user stories', 'acceptance criteria', 'business'],
   ['api', 'rest', 'json', 'integration', 'microservice', 'backend', 'frontend', 'react', 'node'],
   ['agile', 'scrum', 'kanban', 'sprint', 'backlog', 'jira', 'servicenow', 'ticket'],
   ['forecast', 'forecasting', 'budget', 'budgeting', 'finance', 'revenue', 'cost', 'variance', 'demand planning', 'inventory', 'replenishment', 'pipeline', 'territory'],
@@ -69,7 +90,7 @@ const ANCHOR_GROUPS = [
   // statistics (only regression analysis/model counts); a generic
   // "model" is not data modeling (schema/dimensional wording counts).
   ['statistics', 'statistical', 'statistical analysis', 'regression analysis', 'regression model', 'regression models', 'arima', 'a/b test', 'a/b testing', 't-test', 'hypothesis test', 'hypothesis testing', 'significance testing', 'correlation analysis', 'statsmodels', 'funnel', 'variance'],
-  ['data modeling', 'data modelling', 'data model', 'data models', 'star schema', 'dimensional model', 'dimensional modeling', 'schema design', 'entity relationship', 'erd', 'normalization'],
+  ['data modeling', 'data modelling', 'data model', 'data models', 'star schema', 'dimensional model', 'dimensional modeling', 'schema design', 'database schema', 'entity relationship', 'erd', 'normalization', 'mongoose', 'indexing', 'aggregation pipeline', 'aggregation pipelines'],
   ['generative ai', 'genai', 'gen ai', 'rag', 'llm', 'llm api', 'llm apis', 'langchain', 'langgraph', 'faiss', 'embeddings', 'prompt engineering', 'vector search', 'chromadb'],
   ['process improvement', 'process improvements', 'streamlined', 'streamlining', 'streamline', 'automated reporting', 'automate reporting', 'automating reporting', 'automated recurring', 'automate weekly', 'automated weekly', 'automated manual', 'workflow automation', 'improved workflow', 'redesigned workflow', 'manual effort', 'manual reporting', 'manual work', 'reduced manual', 'cutting manual', 'cut manual', 'process efficiency', 'cycle time', 'turnaround time', 'freeing up'],
   ['leadership', 'led', 'leading', 'supervised', 'supervising', 'team lead', 'managed a team', 'managing a team', 'direct reports'],
@@ -94,6 +115,143 @@ const ANCHOR_GROUPS = [
   ['financial modeling', 'financial modelling', 'variance', 'budget', 'forecast', 'scenario'],
   ['budgeting', 'budget', 'variance', 'month-end'],
   ['demand planning', 'inventory', 'replenishment', 'forecast', 'sku', 'stock'],
+  // Activity labels (28 Dec 2026, Alekya run): troubleshooting /
+  // debugging are generic activity words, not named tools — the work
+  // is in the bullet (fixed defects, resolved production issues,
+  // traced root causes), only the JD label is missing. Without these
+  // groups they scored 0 on every bullet and were never assigned,
+  // while named tools (C++/Windows/Bash/Redis/AWS) correctly stayed
+  // wall-only. Debugging stays narrower than troubleshooting:
+  // incident/production-support work is troubleshooting, not proof
+  // of debugging code.
+  ['troubleshooting', 'troubleshoot', 'troubleshot', 'production issues', 'production issue',
+    'production support', 'issue resolution', 'resolved issues', 'resolved production',
+    'incident', 'incidents', 'support tickets', 'root cause', 'root causes',
+    'defect', 'defects', 'bug', 'bugs', 'bug fixes', 'fixed defects', 'fixed bugs'],
+  ['debugging', 'debug', 'debugged', 'bug', 'bugs', 'bug fixes', 'defect', 'defects',
+    'fixed defects', 'fixed bugs', 'stack trace', 'error handling', 'exception handling',
+    'root cause', 'root causes'],
+  ['test automation', 'automated tests', 'automated testing', 'regression testing',
+    'regression tests', 'unit tests', 'unit testing', 'test cases', 'qa', 'uat', 'defect', 'defects'],
+  // Held/prove + missing-label families (28 Dec 2026, Alekya verify5:
+  // wovenTotal=0, anchoredCandidates=0 — JPA, AJAX, Monitoring,
+  // Observability, Secure development and Frameworks all read
+  // prep_doc_only although the bullets carry the work; only the JD
+  // label word was missing). Mirror of rewriteGuards ANCHOR_GROUPS —
+  // keep both identical or brief/planner/guard disagree again.
+  // JPA: Hibernate/Spring Data is the mechanism; a Spring Boot
+  // service bullet is where JPA sits (claimed-only weave is
+  // claim-to-confirm + prep-verify, never proven). Bare Java /
+  // PostgreSQL wording alone does NOT anchor JPA.
+  ['jpa', 'hibernate', 'spring data jpa', 'spring data', 'orm',
+    'persistence layer', 'entitymanager', 'jpql', 'spring boot'],
+  // AJAX: asynchronous client-side API consumption. A backend-only
+  // "built REST APIs" bullet does not anchor it; real-time /
+  // WebSocket / data-sync frontend work does.
+  ['ajax', 'xmlhttprequest', 'fetch api', 'axios', 'api calls',
+    'asynchronous', 'data synchronization', 'real-time messaging',
+    'real-time data', 'websockets', 'websocket'],
+  // Monitoring / Observability: logging + error-tracking work is the
+  // mechanism (Winston/logging bullet). Named observability tools
+  // (Datadog/Sentry/...) are deliberately absent — a logging bullet
+  // does not prove a named tool.
+  ['monitoring', 'observability', 'logging', 'error tracking',
+    'alerting', 'log aggregation', 'distributed tracing', 'telemetry',
+    'health checks', 'application monitoring', 'production monitoring'],
+  // Secure development: JWT/OAuth/RBAC/Spring Security work in the
+  // bullet IS secure-development work; only the generic JD label is
+  // missing. JWT/OAuth themselves stay strict named tools (see
+  // rewriteGuards TOOL_SPECIFIC_ANCHORS) — generic authentication
+  // wording does not prove JWT.
+  ['secure development', 'secure coding', 'application security',
+    'appsec', 'jwt', 'oauth', 'rbac', 'spring security',
+    'access control', 'owasp', 'security hardening'],
+  // Frameworks: generic JD label; named-framework work (Spring
+  // Boot/React/Angular/...) in the bullet is the evidence. The named
+  // frameworks themselves stay strict (React/Angular/Next.js/
+  // Express.js/Flask/Django/FastAPI/Laravel in the strict table), so
+  // a React bullet never anchors Angular through this group.
+  // Generic activity-label families (28 Dec 2026 Lane A): the work
+  // artifact/mechanism is in the bullet, only the JD label is
+  // missing — specifications/guides ARE technical documentation,
+  // index tuning/caching IS performance optimization, acceptance
+  // criteria with stakeholders IS stakeholder management work.
+  // Without these, token evidence alone (+1) left honest labels
+  // wall-only while single-token false weaves used to pass at +2.
+  ['technical documentation', 'technical specifications', 'migration guides',
+    'user guides', 'api documentation', 'runbooks', 'technical writing',
+    'specification documents'],
+  ['performance optimization', 'performance tuning', 'index tuning',
+    'query tuning', 'caching', 'latency reduction', 'response time optimization'],
+  ['stakeholder management', 'stakeholder engagement',
+    'stakeholder communication', 'acceptance criteria'],
+  ['frameworks', 'framework', 'spring boot', 'spring framework',
+    'react', 'angular', 'vue', 'next.js', 'express.js', 'django',
+    'flask', 'fastapi', 'laravel', 'ruby on rails'],
+  // Six-verify label families (Lane B 28 Dec 2026): woven stayed
+  // 1,1,3,1 outside Alekya/Sahil because honest generic labels had
+  // no family — the work artifact is in the bullet, only the JD
+  // label word is missing. Terms are work artifacts/mechanisms,
+  // never a bare generic word; named tools stay strict-blocked.
+  // Mirror of rewriteGuards ANCHOR_GROUPS — keep identical.
+  // Data cleansing/integrity: duplicate/missing/inconsistent-record
+  // and reconciliation/validation work IS the mechanism.
+  ['data cleansing', 'data cleaning', 'cleaned data', 'cleaning data',
+    'duplicate records', 'missing records', 'inconsistent records',
+    'data profiling', 'data reconciliation', 'reconciled data'],
+  ['data integrity', 'data validation', 'validation checks',
+    'duplicate keys', 'required fields', 'data quality checks',
+    'reconciliation checks', 'audit-ready reporting'],
+  // Dimensional/Kimball modeling: star-schema/dimensional-model
+  // work anchors the methodology label; a dashboard bullet does not.
+  // Data Warehouse label: dimensional/star-schema/data-mart work
+  // anchors it; coordinating with data engineers does not.
+  ['data warehouse', 'data warehousing', 'dimensional data models',
+    'star schema', 'data mart', 'warehouse schema'],
+  ['kimball modeling', 'kimball', 'dimensional modeling',
+    'dimensional data models', 'star schema', 'data mart'],
+  // BA artifact labels: requirements workshops/sessions, BRD/FRD,
+  // user stories and acceptance criteria ARE requirements work;
+  // translating requirements into system/functional design IS
+  // functional-specification work. A generic stakeholder mention
+  // alone anchors neither (no bare 'stakeholder' term here).
+  ['requirements gathering', 'requirements workshops',
+    'requirements sessions', 'gathered requirements',
+    'capture requirements', 'clarify requirements',
+    'reporting requirements', 'business requirements', 'brd', 'frd'],
+  ['functional specifications', 'functional specification',
+    'functional requirements', 'system design decisions',
+    'translated business requirements', 'translating business requirements',
+    'business rules', 'acceptance criteria'],
+  ['srs', 'software requirements specification', 'brd', 'frd',
+    'functional specifications', 'user stories', 'use cases',
+    'traceability matrix'],
+  ['use cases', 'user stories', 'acceptance criteria',
+    'functional specifications', 'business rules'],
+  // Supply-chain operations labels: warehouse bottleneck/KPI/
+  // picking work, ERP module configuration + go-live/migration,
+  // procurement/purchase-order work. Bare 'operations'/'process'
+  // deliberately absent — too generic to anchor anything.
+  ['warehouse operations', 'warehouse bottlenecks', 'warehouse kpis',
+    'warehouse picking', 'distribution centers', 'inventory planning'],
+  ['erp implementation', 'configured sap', 'sap modules',
+    'oracle scm', 'go-live', 'system migration', 'module configuration',
+    'configuration validation'],
+  ['purchasing', 'procurement analytics', 'procurement workflows',
+    'purchase orders', 'purchase order processing', 'supplier performance'],
+  ['process analysis', 'process gaps', 'workflow changes',
+    'standardized workflows', 'standardised workflows',
+    'root-cause analysis', 'root cause analysis', 'bottlenecks'],
+  // Statistical-model label: regression/time-series/hypothesis
+  // work anchors it; a plain reporting bullet does not. (Sahil-type
+  // BA bullets carry none of these and stay prep_doc_only.)
+  ['statistical models', 'statistical modeling', 'statistical modelling',
+    'regression models', 'time-series forecasting', 'hypothesis testing',
+    'statistical analysis'],
+  // Query optimization: query tuning/indexing/window-function work.
+  ['query optimization', 'query optimisation', 'optimized queries',
+    'optimised queries', 'index tuning', 'query tuning',
+    'window functions', 'cte'],
 ]
 
 // An anchor term only counts when the bullet actually did that work:
@@ -156,6 +314,16 @@ const CLOUD_ALIASES = [
 // Regulated-framework skills need domain work, not generic audit /
 // compliance wording: "HIPAA Compliance" on a warehouse audit bullet
 // is senseless even though "compliance" matches (critic, 22 Dec 2026).
+// Skill -> mechanism terms unique enough to count as naming it.
+const NAMED_ONLY_SKILLS = {
+  'c++': ['stl'],
+  'c#': ['.net', 'asp.net'],
+  'windows': ['win32'],
+  'bash': [],
+  'powershell': [],
+  'macos': ['mac os'],
+  'mac os': ['macos'],
+}
 const REGULATED_SKILL_RE = /\b(hipaa|gdpr|sox|pci[-\s]?dss|ferpa)\b/i
 const REGULATED_ANCHORS = ['patient', 'clinical', 'healthcare', 'health care', 'claims', 'payer', 'ehr', 'emr', 'medicaid', 'medicare', 'privacy', 'data protection', 'personal data', 'phi', 'financial reporting', 'internal controls']
 
@@ -177,13 +345,38 @@ export function anchorScore(skill, bulletText) {
       ? { score: 3, reasons: strict.reasons }
       : { score: 0, blocked: true, reasons: strict.reasons }
   }
-  if (wordBoundaryIncludes(text, skill)) return { score: 3, reasons: ['skill already named in bullet'] }
-  // Competing specific tool named in the bullet (Tableau vs Power BI,
-  // MySQL vs PostgreSQL, React vs Angular): generic family wording
-  // (dashboards/queries/frontend) must not anchor the rival tool.
+  // Named language/OS/shell skills strictToolAnchor does not cover
+  // (28 Dec 2026): Java work is not C++, shell scripts are not Bash,
+  // generic deployment/OS work is not Windows. These anchor only when
+  // the bullet names the skill itself (or a mechanism unique to it);
+  // otherwise wall-only + prep-verify, never a woven claim.
+  const namedOnly = NAMED_ONLY_SKILLS[String(skill).toLowerCase().trim()]
+  if (namedOnly) {
+    const named = [skill, ...namedOnly].find((t) => usableAnchorHit(text, t))
+    return named
+      ? { score: 3, reasons: [`bullet names "${named}"`] }
+      : { score: 0, blocked: true, reasons: [`named skill "${skill}": bullet does not name it or a mechanism specific to it; adjacent work does not prove ${skill} usage`] }
+  }
+  // Competing specific tool / paradigm named in the bullet (Tableau
+  // vs Power BI, MySQL vs PostgreSQL, React vs Angular, MongoDB vs
+  // SQL, GraphQL vs REST — 28 Dec 2026 Lane B audit): generic
+  // family wording (dashboards/queries/apis/frontend) must not
+  // anchor the rival. Checked before the named-in-bullet return
+  // and the family groups below, mirror of rewriteGuards
+  // anchorScore; competingToolInBullet itself returns null when
+  // the bullet also names the skill's own tool/paradigm, so
+  // both-present bullets still anchor. Version mismatch (Java 21
+  // on a Java 8 bullet) is blocked inside strictToolAnchor above.
   const rival = competingToolInBullet(skill, text)
   if (rival) {
     return { score: 0, blocked: true, reasons: [`bullet uses ${rival}, a competing tool; weaving ${skill} would invent usage`] }
+  }
+  if (wordBoundaryIncludes(text, skill)) return { score: 3, reasons: ['skill already named in bullet'] }
+  // CSS family alias: a CSS3 bullet already carries CSS (and vice
+  // versa) — word-boundary alone scored it 0 and CSS went missing /
+  // wall-only while CSS3 sat in the resume (Alekya, 28 Dec 2026).
+  if (/^css3?$/i.test(skill.trim()) && /(?<![A-Za-z0-9])css3?(?![A-Za-z0-9])/i.test(text)) {
+    return { score: 3, reasons: ['bullet names CSS/CSS3 (same skill family)'] }
   }
   const low = String(skill).toLowerCase()
   // Competing cloud, compound names included: an AWS bullet is not
@@ -203,42 +396,20 @@ export function anchorScore(skill, bulletText) {
       ? { score: 2, reasons: [`bullet work touches "${hit}"`] }
       : { score: 0, blocked: true, reasons: ['regulated skill with no domain (healthcare/privacy/financial-controls) work in bullet'] }
   }
-  let score = 0
-  const reasons = []
-  // Partial-token evidence: "KPI Development" anchors best where KPIs are
-  // actually named, not in any generic reporting bullet (critic: KPI
-  // weave landed on a reporting bullet while KPI bullets existed).
-  // Generic tokens prove nothing alone: "data" in shipment records is
-  // not Data Governance, "machine" logs are not Machine Learning.
-  const skillTokens = low.split(/[^a-z0-9+#/]+/).filter((t) => t.length >= 3 &&
-    !['development', 'management', 'analysis', 'gathering', 'testing', 'reporting',
-      'data', 'machine', 'learning', 'compliance', 'business', 'quality',
-      'assurance', 'process', 'operations', 'support', 'service', 'services',
-      // "models" (ML) is not "modeling" (data modeling): morphology
-      // variant model/models anchored Data Modeling onto ML project
-      // bullets, then rewriteGuards reverted it as skill_no_sense and
-      // burned a coverage-retry call. Data Modeling anchors via its
-      // schema/dimensional group below, never the bare token.
-      'modeling', 'modelling',
-      'system', 'systems', 'general', 'advanced', 'professional'].includes(t))
-  for (const tok of skillTokens) {
-    // Morphology variants: "budgeting" skill, bullet says "budget
-    // tracking" — same work, word-boundary alone scored 0.
-    const variants = [tok, `${tok}s`,
-      tok.replace(/ing$/, ''), tok.replace(/ing$/, 'e'),
-      tok.replace(/tion$/, 'te'), tok.replace(/ment$/, '')]
-      .filter((v, i, a) => v.length >= 3 && a.indexOf(v) === i)
-    if (variants.some((v) => usableAnchorHit(text, v))) {
-      score += 2
-      reasons.push(`bullet names "${tok}" from the skill`)
-    }
-  }
-  for (const group of ANCHOR_GROUPS) {
-    if (!group.some((g) => low === g || wordBoundaryIncludes(low, g) || wordBoundaryIncludes(g, low))) continue
-    const hit = group.find((g) => g !== low && usableAnchorHit(text, g))
-    if (hit) { score += 2; reasons.push(`bullet work touches "${hit}"`) }
-  }
-  return { score, reasons: [...new Set(reasons)].slice(0, 3) }
+  // One shared evidence model with rewriteGuards.anchorScore
+  // (scoreAnchorEvidence, 28 Dec 2026 Lane A): a single shared
+  // token ("power" in Power BI, "risk" in at-risk segments) or a
+  // single generic group word ("inventory" dashboards) is weak
+  // evidence (+1), never sense on its own — that divergence is how
+  // false weaves passed this gate and shipped flagged-only.
+  // Generic tokens prove nothing alone ("data" in shipment records
+  // is not Data Governance, "machine" logs are not Machine
+  // Learning); design/modeling labels anchor via their groups,
+  // never the bare token (responsive design is not Schema design).
+  return scoreAnchorEvidence({
+    skill, groups: ANCHOR_GROUPS,
+    hit: (term) => usableAnchorHit(text, term),
+  })
 }
 
 /** Sense verdict for one woven skill against its original bullet. */

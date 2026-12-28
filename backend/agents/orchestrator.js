@@ -360,7 +360,7 @@ export async function runCareerAgents(bundle) {
         if (result.success) {
           if (onProgress) onProgress({ stage: 'agent_done', agent: 'resume', message: 'Resume Agent: complete' })
           const modelMeta = result.metadata?.model ? getModel(result.metadata.model) : null
-          const provider = modelMeta?.provider || (result.metadata?.model?.includes('gemini') ? 'gemini' : (result.metadata?.model?.includes('gpt-oss') ? 'groq' : null))
+          const provider = (result.metadata?.model?.includes('gpt-oss') || result.metadata?.model?.includes('gemini')) ? 'openrouter' : (modelMeta?.provider || null)
           return { key: 'resumeAgent', analysis: result.analysis, provider, status: 'SUCCESS' }
         }
         console.warn('[Orchestrator] Resume Agent failed:', result.status, result.error)
@@ -394,7 +394,7 @@ export async function runCareerAgents(bundle) {
         // It immediately uses the deterministic Stage 1 verified canonical resume and facts (<150ms).
         const verifiedCanonicalResume = resumeContext?.canonicalResume || canonicalResume || null
         const verifiedFacts = resumeContext?.extractedFacts || null
-        const resumeProvider = 'gemini'
+        const resumeProvider = 'openrouter'
 
         // Await background Apify scrape if one was started
         let activeProfile = linkedinData

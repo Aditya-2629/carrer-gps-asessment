@@ -2,7 +2,7 @@
  * Jev System One Discrepancy & Title Drift Classifier — Career GPS
  *
  * Ultrafast discriminative career alignment model (typesafe/jev-1.14 via OpenRouter Decisions API)
- * Failover chain (OpenRouter ONLY, NO direct Gemini/Groq): typesafe/jev-1.14 -> openai/gpt-oss-120b -> GPT-OSS retry -> google/gemini-3.5-flash-lite -> deterministic token overlap.
+ * Failover chain (OpenRouter ONLY, NO direct Gemini/Groq): typesafe/jev-1.14 -> openai/gpt-oss-120b -> GPT-OSS retry -> GPT-OSS retry -> deterministic (Gemini blocked) token overlap.
  * Replaces brittle substring matching with calibrated career progression choices:
  * - IDENTICAL_OR_EQUIVALENT: Same core role / industry synonyms (0% false alarms)
  * - NATURAL_PROMOTION_OR_SENIORITY: Same track with natural seniority progression
@@ -204,7 +204,7 @@ export async function classifyTitleDriftWithJev(resumeTitle = '', linkedinTitle 
     }
   }
 
-  // Attempt 2: LLM Gateway, OpenRouter-only chain (jev -> GPT-OSS -> GPT-OSS retry -> gemini-3.5-flash-lite)
+  // Attempt 2: LLM Gateway, OpenRouter-only chain (jev -> GPT-OSS -> GPT-OSS retry -> GPT-OSS retry; Gemini blocked)
   const prompt = `You are Jev, a discriminative decision engine specializing in executive background checks.
 TASK:
 Compare Candidate's Resume Title with their LinkedIn Profile Title and select exactly one Choice:
@@ -227,13 +227,13 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
     const gw = await getLlmGateway()
     if (!gw) throw new Error('Gateway offline in test sandbox')
 
-    // Gateway chain: Jev -> GPT-OSS -> GPT-OSS retry -> Flash-Lite (visible
+    // Gateway chain: Jev -> GPT-OSS -> GPT-OSS retry -> GPT-OSS retry (visible
     // in fallbackTrace). No second manual attempt — that would re-bill the
     // same fallback the gateway already tried.
     const response = await gw.generate({
       purpose: 'title_drift_decision',
       preferredProvider: 'openrouter', providerScope: 'openrouter_only', allowFallback: true,
-      fallbackModels: ['openai/gpt-oss-120b', 'openai/gpt-oss-120b', 'google/gemini-3.5-flash-lite'],
+      fallbackModels: ['openai/gpt-oss-120b', 'openai/gpt-oss-120b', 'openai/gpt-oss-120b'],
       model: options.model || 'typesafe/jev-1.14', task: 'title_drift_decision',
       messages: [{ role: 'user', content: prompt }],
       responseFormat: { type: 'json_object' },
