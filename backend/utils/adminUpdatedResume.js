@@ -3,6 +3,8 @@
 // 0/28 rewrites applied, metrics gayab, sections adhoore.
 // Round58: array text/metric/company/summary String() se asal preview
 // fake + '[object Object]' metric — string-only har lane mein.
+import { classifyMetric, suggestedMetricPolicyViolations } from '../agents/resume/bulletEngine/metricLadder.js'
+
 const str58 = (v) => (typeof v === 'string' ? v : '')
 const norm = (t) => str58(t).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 const textOf = (b) => (typeof b === 'string' ? b : str58(b?.text) || str58(b?.original) || str58(b?.originalText))
@@ -103,6 +105,7 @@ export function buildAdminUpdatedResume({ canonical = {}, original = {}, rewrite
     if (t) byText.set(t, r)
   }
   let total = 0, applied = 0, metrics = 0
+  const blockedInvented = [] // Round81
   const applyGroup = (group) => (Array.isArray(group) ? group : []).map((g) => ({
     ...(g && typeof g === 'object' && !Array.isArray(g) ? g : {}),
     company: str58(g?.company) || str58(g?.employer) || str58(g?.name),
@@ -112,9 +115,38 @@ export function buildAdminUpdatedResume({ canonical = {}, original = {}, rewrite
       const r = (id && byId.get(id)) || byText.get(norm(textOf(b)))
       const addedMetricsRaw = Array.isArray(r?.addedMetrics) ? r.addedMetrics.filter(Boolean) : []
       const rwClean = r ? cleanRewriteText(rewriteOf(r), textOf(b)) : ''
-      const rw = rwClean ? weaveMetrics(rwClean, addedMetricsRaw) : ''
+      // Round81 invented-metric guard: preview/admin resume mein sirf
+      // wahi naya number jaaye jo declared suggested + prep-disclosed
+      // hai (classifyMetric flagged). Undeclared/policy-blocked naya
+      // number = invented — woh bullet preview mein original par
+      // wapas, metric weave bhi nahi. Quality team bullet text dekhti
+      // hai; yeh guard sirf preview assembly par hai.
+      const verdict = rwClean ? classifyMetric({
+        bulletId: r?.bulletId || id || null,
+        original: textOf(b),
+        rewritten: rwClean,
+        addedMetrics: addedMetricsRaw,
+        metricStatus: r?.metricStatus,
+        needsMetricConfirmation: r?.needsMetricConfirmation,
+        metricBasis: r?.metricBasis,
+        isNewAdded: Boolean(r?.isNewAdded),
+      }) : null
+      const inventedBlocked = Boolean(verdict?.unflagged)
+      if (inventedBlocked) blockedInvented.push({
+        bulletId: r?.bulletId || id || null,
+        metrics: verdict.undeclaredNewTokens?.length ? verdict.undeclaredNewTokens : verdict.newTokens,
+        reason: verdict.policyBlockedMetrics?.[0]?.reason || 'undeclared_metric',
+      })
+      // Weave lane: declared metric text mein na ho tab bhi policy
+      // (basis/size) pass kare tabhi weave ho — 95%/basis-less declared
+      // number weave se preview mein nahi ghusega.
+      const policyBad = new Set(suggestedMetricPolicyViolations({
+        declaredMetrics: addedMetricsRaw, rewrittenText: rwClean, bullet: r || {},
+      }).map((v) => String(v.metric)))
+      const weaveable = addedMetricsRaw.filter((m) => !policyBad.has(String(m)))
+      const rw = inventedBlocked ? '' : (rwClean ? weaveMetrics(rwClean, weaveable) : '')
       if (rw && norm(rw) !== norm(textOf(b))) applied += 1
-      const addedMetrics = addedMetricsRaw
+      const addedMetrics = inventedBlocked ? [] : weaveable
       metrics += addedMetrics.length
       return {
         bulletId: id || (typeof r?.bulletId === 'string' || typeof r?.bulletId === 'number' ? r.bulletId : null),
@@ -124,6 +156,8 @@ export function buildAdminUpdatedResume({ canonical = {}, original = {}, rewrite
         addedMetrics,
         addedKeywords: Array.isArray(r?.addedKeywords) ? r.addedKeywords.filter((v) => typeof v === 'string' && v) : [],
         isNewAdded: Boolean(r?.isNewAdded),
+        inventedMetricBlocked: inventedBlocked, // Round81 preview guard
+        metricStatus: inventedBlocked ? 'blocked_invented' : (addedMetrics.length ? 'suggested_unverified' : (r?.metricStatus || null)),
       }
     }),
   }))
@@ -174,6 +208,7 @@ export function buildAdminUpdatedResume({ canonical = {}, original = {}, rewrite
       rewritesApplied: applied, rewritesTotal: total,
       rewritesPct: total ? Math.round((applied / total) * 100) : 0,
       suggestedMetrics: metrics,
+      inventedMetricsBlocked: blockedInvented, // Round81: preview se roke gaye invented numbers
       sections: { summary: Boolean(summary), experience: experience.length > 0, projects: projects.length > 0, skills: Object.keys(cleanSkills).length > 0, education: cleanEdu.length > 0, certifications: certifications.length > 0 },
     },
   }

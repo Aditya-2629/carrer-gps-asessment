@@ -64,3 +64,87 @@ export function honestFocusNote(input) {
 }
 
 export default { repairJoinedWords, honestFocusNote }
+
+/**
+ * Headline completeness guard (28 Dec live, Alekya): generated headline
+ * tooti/truncated aayi thi — mid-word cut, dangling "and/with/for",
+ * aadha segment. Repair dictionary-first: har segment complete rakho,
+ * dangling tail word/comma/colon hatao, unbalanced bracket wala segment
+ * girao, length cap par sirf word-boundary cut. "Open to Work" exact
+ * phrase hamesha, cap ke andar.
+ */
+const DANGLING_TAIL = /\s+(?:and|or|with|for|to|the|a|an|in|on|of|by|using|via|through|across|including|&|\+)$/i
+export function repairHeadlineSegment(segment) {
+  let s = (typeof segment === 'string' ? segment : '').replace(/\s+/g, ' ').trim()
+    .replace(/^[\s|•·,;:–—-]+/, '').replace(/[\s,;:–—-]+$/, '').trim()
+  // Unbalanced bracket: "(SQL, Python" -> bracket se pehle wala hissa
+  const open = (s.match(/\(/g) || []).length
+  const close = (s.match(/\)/g) || []).length
+  if (open > close) s = s.slice(0, s.lastIndexOf('(')).replace(/[\s,;:–—-]+$/, '').trim()
+  else if (close > open) s = s.replace(/\)+$/, '').trim()
+  let prev = ''
+  while (s && s !== prev) {
+    prev = s
+    s = s.replace(DANGLING_TAIL, '').replace(/[\s,;:–—-]+$/, '').trim()
+  }
+  // Aadha skill list tail: "SQL, Python," upar saaf; "SQL, Pyth" jaisa
+  // single lowercase fragment segment pura girao (caller decide karega)
+  return s
+}
+export function isCompleteHeadlineSegment(segment) {
+  const s = repairHeadlineSegment(segment)
+  if (!s) return false
+  if (DANGLING_TAIL.test(s)) return false
+  // Ek akela lowercase shabd segment nahi hota (truncation ka nishan),
+  // par "dbt"/"SQL" jaise asal tool naam chalenge.
+  if (/^[a-z]{2,}$/.test(s) && !/^(dbt|sql|aws|gcp|api|etl|elt|sap|crm|erp|bi|ai|ml|ux|ui|qa|hr)$/.test(s)) return false
+  return true
+}
+export function repairHeadlineText(headline, maxChars = 220) {
+  const OTW = 'Open to Work'
+  let text = repairJoinedWords(typeof headline === 'string' ? headline : '')
+    .replace(/\b(?:not|never|no longer)\s+#?open[\s-]*to[\s-]*work\b/gi, '')
+    .replace(/\b(?:not|never|no longer)\s+open for work\b/gi, '')
+    .replace(/#?\bopen[\s-]*to[\s-]*work\b/gi, OTW)
+    .replace(/\bopen for work\b/gi, OTW)
+    .replace(/\s+/g, ' ').trim()
+  let segments = text.split(/\s*[|•·]\s*/)
+    .map(repairHeadlineSegment)
+    .filter((s, i) => s && (i === 0 || isCompleteHeadlineSegment(s) || /\bOpen to Work\b/.test(s)))
+  // OTW ko apna segment banao taaki cap-cut use kabhi aadha na kare
+  segments = segments.flatMap((s) => {
+    if (!/\bOpen to Work\b/.test(s) || s === OTW) return [s]
+    const rest = repairHeadlineSegment(s.replace(/\bOpen to Work\b/g, ''))
+    return rest ? [rest, OTW] : [OTW]
+  }).filter(Boolean)
+  if (!segments.some((s) => s === OTW)) segments.push(OTW)
+  // Cap: pehle middle segments peeche se girao, phir longest middle ko
+  // comma/word boundary par trim, aakhir mein title word-boundary cut.
+  while (segments.join(' | ').length > maxChars && segments.length > 2) {
+    const excess = segments.join(' | ').length - maxChars
+    let trimIdx = -1
+    segments.forEach((s, i) => {
+      if (i > 0 && s !== OTW && (trimIdx < 0 || s.length > segments[trimIdx].length)) trimIdx = i
+    })
+    if (trimIdx > 0 && segments[trimIdx].length > excess + 8) {
+      const room = segments[trimIdx].length - excess
+      const trimmed = repairHeadlineSegment(
+        segments[trimIdx].slice(0, room).replace(/,\s*[^,]*$/, '').replace(/\s+\S*$/, ''))
+      if (trimmed && isCompleteHeadlineSegment(trimmed)) { segments[trimIdx] = trimmed; continue }
+    }
+    let dropIdx = segments.length - 1
+    if (segments[dropIdx] === OTW) dropIdx -= 1
+    if (dropIdx <= 0) break
+    segments.splice(dropIdx, 1)
+  }
+  let out = segments.join(' | ')
+  if (out.length > maxChars) {
+    const suffix = ` | ${OTW}`
+    const head = segments.filter((s) => s !== OTW).join(' | ')
+    const room = Math.max(0, maxChars - suffix.length)
+    let cut = repairHeadlineSegment(head.slice(0, room).replace(/\s+\S*$/, ''))
+    if (!cut) cut = repairHeadlineSegment(head.slice(0, room))
+    out = cut ? `${cut}${suffix}` : OTW
+  }
+  return out
+}

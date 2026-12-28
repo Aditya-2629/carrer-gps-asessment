@@ -7,6 +7,7 @@
  */
 
 import { foldScript41, hasDevImperative41, ordinalNumber41 } from './scriptFold.js'
+import { isPublicHttpsImageUrl } from './publicHttpsImageUrl.js'
 
 const LOCKED_REASON = 'Locked — Book Free 1:1 Call to Unlock'
 
@@ -4033,6 +4034,221 @@ function structuralTeaserScrub(root, missingCtx) {
   return walk(root, rootMarks, '')
 }
 
+// ── Teaser LinkedIn identity (28 Dec live fault) ─────────────────────
+// Scraped+assessed profile teaser mein "Blank/Unlinked, could not
+// access" bol raha tha: structural scrub linkedin_json.fullName/
+// pictureUrl/url/connectionsCount aur linkedin_agent.scrapedProfile
+// ko default-lock kar deta tha, FE snapshot ko naam/photo/url milta
+// hi nahi tha. Candidate ka apna current profile identity (naam,
+// photo, current headline, connections/followers, location, url)
+// paid content nahi hai — teaser mein dikhega taaki trust ho ki
+// scrape asal mein hua. Sirf identity+score: current About,
+// experiences/skills detail, headline options 2-3, About/summary
+// rewrite sab locked rahenge. Scrape nahi hua (dataAvailable false,
+// inferred-from-resume, ya profile hi nahi) to kuch restore nahi
+// hoga — honest reason/status/score-null jaisa hai waisa rahega,
+// identity kabhi invent nahi hogi.
+const LI_INFERRED_MARKERS = ['inferredFromResume', 'inferred', 'isInferred',
+  'resumeInferred', 'generatedFromResume', 'apifyQuotaFallback',
+  'isFallbackScrape', 'isFallbackProfile', 'syntheticProfile', 'isSynthetic']
+const liIsInferred = (o) => {
+  if (!o || typeof o !== 'object') return false
+  if (LI_INFERRED_MARKERS.some((k) => o[k] === true)) return true
+  const src = String(o.profileSource || o.source || o.dataSource || o.origin || o.profileOrigin || '').toLowerCase()
+  return /inferred|resume[_ -]?fallback|fallback[_ -]?resume|synthetic|fabricated/.test(src)
+}
+const liIdentityText = (v, max = 300) => {
+  if (typeof v !== 'string') return ''
+  const t = v.trim()
+  if (!t || /^(not specified|n\/a|unknown|null|undefined|linkedin member)$/i.test(t)) return ''
+  return t.slice(0, max)
+}
+const liIdentityCount = (v) => {
+  if (typeof v === 'number' && Number.isFinite(v) && v >= 0) return v
+  if (typeof v === 'string' && /^\d[\d,]*\+?$/.test(v.trim())) return v.trim()
+  return undefined
+}
+const liIdentityPhoto = (o) => {
+  for (const k of ['pictureUrl', 'profilePic', 'profilePicHighQuality', 'profilePicture',
+    'avatar', 'avatarUrl', 'photoUrl', 'displayPictureUrl', 'img']) {
+    const raw = o?.[k]
+    const url = typeof raw === 'string' ? raw.trim()
+      : (raw && typeof raw === 'object' && typeof raw.url === 'string' ? raw.url.trim() : '')
+    // Sirf public https photo — http/private-host candidate browser
+    // se fetch nahi hoga (FE guard ka backend mirror).
+    if (url && isPublicHttpsImageUrl(url)) return url
+  }
+  return ''
+}
+const liIdentityUrl = (...vals) => {
+  for (const v of vals) {
+    const t = liIdentityText(v, 500)
+    if (/^https:\/\/(www\.|[a-z]{2}\.)?linkedin\.com\/in\/[^\s/?#]+/i.test(t)) return t
+  }
+  return ''
+}
+const liProfileObject = (v) => {
+  if (v && typeof v === 'object' && !Array.isArray(v)) return v
+  if (typeof v === 'string' && v.trim().startsWith('{')) {
+    try { const p = JSON.parse(v); return (p && typeof p === 'object' && !Array.isArray(p)) ? p : null } catch { return null }
+  }
+  return null
+}
+// Snapshot BEFORE redaction (visible-bullet/first-headline pattern):
+// identity subset + assessed score/dataAvailable, warna null.
+function snapshotTeaserLinkedinIdentity(report) {
+  if (!report || typeof report !== 'object') return null
+  const agent = liProfileObject(report.linkedin_agent) || liProfileObject(report.linkedinAgent)
+  const answers = liProfileObject(report.user_answers) || {}
+  const allSources = [
+    liProfileObject(report.linkedin_json),
+    liProfileObject(agent?.scrapedProfile),
+    liProfileObject(report.linkedinAgent?.scrapedProfile),
+    liProfileObject(answers.linkedinData),
+  ].filter(Boolean)
+  // Candidate ka apna submitted profile URL paid content nahi hai:
+  // scrape fail ho tab bhi url teaser mein rahega, warna FE
+  // "Blank/Unlinked" bolta hai jabki URL diya gaya tha. Identity/
+  // score sirf asal scraped+assessed case mein restore hoga.
+  const url = liIdentityUrl(
+    ...allSources.flatMap((s) => [s.url, s.linkedinUrl, s.profileUrl]),
+    agent?.url, answers.linkedin, answers.linkedinUrl, answers['linkedin-url'])
+  const answerKey = ['linkedin', 'linkedinUrl', 'linkedin-url']
+    .find((k) => liIdentityUrl(answers[k])) || null
+  const assessed = !(agent && liIsInferred(agent)) && agent?.dataAvailable === true &&
+    typeof agent?.score === 'number' && Number.isFinite(agent.score)
+  const base = {
+    identity: null,
+    assessed,
+    score: assessed ? agent.score : undefined,
+    url,
+    answerKey,
+    hadCamelAgent: Boolean(liProfileObject(report.linkedinAgent)),
+  }
+  // Resume-inferred profile ko "verified scraped" bolna jhooth hai.
+  if (agent && liIsInferred(agent)) return (url || answerKey) ? base : null
+  const sources = allSources.filter((o) => !liIsInferred(o))
+  // Na assessed, na koi scraped profile object = scrape ka saboot
+  // nahi; honest could-not-access hi rahega (sirf url restore).
+  if (!assessed && sources.length === 0) return (url || answerKey) ? base : null
+  const pick = (fn) => {
+    for (const s of sources) { const v = fn(s); if (v) return v }
+    return fn(agent || {}) || ''
+  }
+  const fullName = pick((o) => liIdentityText(o.fullName) || liIdentityText(o.name) ||
+    [liIdentityText(o.firstName, 80), liIdentityText(o.lastName, 80)].filter(Boolean).join(' '))
+  // Current headline sirf scraped profile se — optimizations.headline
+  // generated hai, woh locked hi rahega (agent.currentHeadline ok hai).
+  const headline = (() => {
+    for (const s of sources) { const h = liIdentityText(s.headline); if (h) return h }
+    return liIdentityText(agent?.currentHeadline)
+  })()
+  const pictureUrl = pick(liIdentityPhoto)
+  // Identity ka koi asal field nahi = subset invent nahi; assessed
+  // score/url phir bhi restore hoga (base), identity null rahega.
+  if (!fullName && !headline && !pictureUrl) {
+    return (url || answerKey || assessed) ? base : null
+  }
+  const location = pick((o) => liIdentityText(o.location) ||
+    liIdentityText(o.location?.name) || liIdentityText(o.location?.text) ||
+    liIdentityText(o.location?.linkedinText) || liIdentityText(o.location?.parsed?.text))
+  const connectionsCount = (() => {
+    for (const o of [...sources, agent || {}]) {
+      const c = liIdentityCount(o.connectionsCount ?? o.connections ?? o.connectionCount)
+      if (c !== undefined) return c
+    }
+    return undefined
+  })()
+  const followersCount = (() => {
+    for (const o of [...sources, agent || {}]) {
+      const c = liIdentityCount(o.followersCount ?? o.followers ?? o.followerCount)
+      if (c !== undefined) return c
+    }
+    return undefined
+  })()
+  const experiencesCount = (() => {
+    for (const s of sources) {
+      const arr = Array.isArray(s.experiences) ? s.experiences
+        : (Array.isArray(s.positions) ? s.positions : null)
+      if (arr) return arr.length
+      if (typeof s.experiencesCount === 'number' && Number.isFinite(s.experiencesCount)) return s.experiencesCount
+    }
+    return undefined
+  })()
+  const identity = { teaserIdentityOnly: true }
+  if (fullName) { identity.fullName = fullName; identity.name = fullName }
+  if (headline) identity.headline = headline
+  if (pictureUrl) {
+    identity.pictureUrl = pictureUrl
+    identity.profilePic = pictureUrl
+    identity.photoUrl = pictureUrl
+    identity.avatarUrl = pictureUrl
+    identity.hasPicture = true
+  }
+  if (url) { identity.url = url; identity.linkedinUrl = url }
+  if (location) identity.location = location
+  if (connectionsCount !== undefined) {
+    identity.connectionsCount = connectionsCount
+    identity.connections = connectionsCount
+  }
+  if (followersCount !== undefined) {
+    identity.followersCount = followersCount
+    identity.followers = followersCount
+  }
+  if (experiencesCount !== undefined) identity.experiencesCount = experiencesCount
+  return { ...base, identity }
+}
+function restoreTeaserLinkedinIdentity(scrubbed, snap) {
+  if (!snap || !scrubbed || typeof scrubbed !== 'object') return
+  // FE snapshot profileData = linkedin_json || user_answers.linkedinData
+  // || linkedinAgent.scrapedProfile — teeno jagah wahi identity subset,
+  // taaki koi bhi path blank na bole. linkedin_json ka baaki scraped
+  // detail (about/experiences/skills) teaser mein nahi jayega.
+  // Identity null (scrape fail/inferred/placeholder) = linkedin_json
+  // haath nahi lagega; sirf submitted url + assessed score restore.
+  if (snap.identity) scrubbed.linkedin_json = { ...snap.identity }
+  for (const key of ['linkedin_agent', 'linkedinAgent']) {
+    if (key === 'linkedinAgent' && !snap.hadCamelAgent) continue
+    const agent = scrubbed[key]
+    if (!agent || typeof agent !== 'object' || Array.isArray(agent)) continue
+    if (snap.identity) {
+      agent.scrapedProfile = { ...snap.identity }
+      delete agent.scrapedProfileLocked
+      if (snap.identity.fullName) agent.fullName = snap.identity.fullName
+      if (snap.identity.headline) agent.currentHeadline = snap.identity.headline
+      if (snap.identity.pictureUrl) {
+        agent.pictureUrl = snap.identity.pictureUrl
+        agent.profilePic = snap.identity.pictureUrl
+        agent.avatarUrl = snap.identity.pictureUrl
+        delete agent.pictureUrlLocked
+        delete agent.profilePicLocked
+        delete agent.avatarUrlLocked
+      }
+      if (snap.identity.connectionsCount !== undefined) agent.connectionsCount = snap.identity.connectionsCount
+      if (snap.identity.followersCount !== undefined) agent.followersCount = snap.identity.followersCount
+    }
+    if (snap.url) { agent.url = snap.url; delete agent.urlLocked }
+    // Assessed sach restore: scrub ne kahin dataAvailable/score
+    // kha liya ho to bhi teaser "could not access" nahi bolega.
+    // Assessed nahi tha to dataAvailable/score/reason haath nahi
+    // lagega — honest state waisa hi.
+    if (snap.assessed) {
+      agent.dataAvailable = true
+      agent.score = snap.score
+      delete agent.dataAvailableLocked
+      delete agent.scoreLocked
+    }
+  }
+  if (snap.url && snap.answerKey) {
+    if (!scrubbed.user_answers || typeof scrubbed.user_answers !== 'object' ||
+        Array.isArray(scrubbed.user_answers)) {
+      scrubbed.user_answers = {}
+    }
+    scrubbed.user_answers[snap.answerKey] = snap.url
+    delete scrubbed.user_answers[`${snap.answerKey}Locked`]
+  }
+}
+
 /**
  * Redact locked teaser data from a report payload.
  * @param {object} reportData
@@ -4044,6 +4260,25 @@ export function redactReportForTeaser(reportData, { teaserModeEnabled = true, re
   if (!teaserModeEnabled || reportUnlocked) return reportData
 
   const cloned = JSON.parse(JSON.stringify(reportData))
+  // LinkedIn identity snapshot redaction se pehle (28 Dec live fault):
+  // scrub ke baad sirf identity+score restore hoga, locked rewrites nahi.
+  const linkedinIdentitySnap = snapshotTeaserLinkedinIdentity(cloned)
+  // Canonical numbers (28 Dec): counts/scores teaser mein bhi wahi jo
+  // unlocked mein — sirf numeric fields snapshot, koi text leak nahi.
+  const canonicalNumbersSnap = (() => {
+    const cn = cloned.canonicalNumbers
+    if (!cn || typeof cn !== 'object' || Array.isArray(cn)) return null
+    const clean = (v) => {
+      if (typeof v === 'number' && Number.isFinite(v)) return v
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        const o = {}
+        for (const [k, x] of Object.entries(v)) { const c = clean(x); if (c !== undefined) o[k] = c }
+        return Object.keys(o).length ? o : undefined
+      }
+      return undefined
+    }
+    return clean(cn) || null
+  })()
   // R37-fix29 title-field shape: with a guidance marker sibling
   // ({title:SECRET,quickReference:true}) the title also locks;
   // the marker used to be deleted in the first pass, so close
@@ -4636,6 +4871,8 @@ export function redactReportForTeaser(reportData, { teaserModeEnabled = true, re
     parent[key] = [first, ...rest]
     delete parent[`${key}Locked`]
   }
+  restoreTeaserLinkedinIdentity(scrubbed, linkedinIdentitySnap)
+  if (canonicalNumbersSnap) scrubbed.canonicalNumbers = canonicalNumbersSnap
   scrubbed.__teaserRedacted = true
   return scrubbed
 }

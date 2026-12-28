@@ -280,3 +280,112 @@ export function normalizeCategorizedSkills(categorized) {
 }
 
 export default { SKILL_ACRONYM_MAP, formatSkillTitleCase, normalizeCategorizedSkills }
+
+/**
+ * Hard/soft skill classification (28 Dec live, Alekya): soft skills
+ * hard bank mein ja rahe the ("Communication" = tool) aur 3-shabd wale
+ * asal tools hard nahi maane ja rahe the ("Microsoft Power BI",
+ * "Google Cloud Platform"). Ek hi lexicon dono classifiers ke liye.
+ * Functional/JD keywords (Data Analysis, Project Management, Agile)
+ * soft NAHI hain — JD coverage USP hai, woh hard/functional rahenge.
+ */
+const SOFT_SKILL_PHRASES = new Set([
+  'communication', 'communications', 'communication skills', 'verbal communication',
+  'written communication', 'interpersonal skills', 'interpersonal communication',
+  'leadership', 'team leadership', 'people leadership', 'teamwork', 'team work',
+  'collaboration', 'team collaboration', 'cross functional collaboration',
+  'cross-functional collaboration', 'problem solving', 'critical thinking',
+  'time management', 'stakeholder management', 'stakeholder engagement',
+  'people management', 'conflict resolution', 'negotiation', 'negotiation skills',
+  'presentation skills', 'presentations', 'public speaking', 'active listening',
+  'adaptability', 'creativity', 'attention to detail', 'detail oriented',
+  'decision making', 'emotional intelligence', 'mentoring', 'coaching',
+  'empathy', 'patience', 'work ethic', 'self motivation', 'self motivated',
+  'organizational skills', 'organisation skills', 'multitasking', 'flexibility',
+  'interpersonal', 'soft skills', 'people skills', 'relationship building',
+  'team player', 'fast learner', 'quick learner', 'positive attitude',
+  'customer service', 'client relations', 'stakeholder communication',
+])
+const SOFT_SKILL_TOKENS = new Set([
+  'communication', 'communications', 'leadership', 'teamwork', 'collaboration',
+  'interpersonal', 'empathy', 'patience', 'adaptability', 'creativity',
+  'mentoring', 'coaching', 'negotiation', 'multitasking', 'flexibility',
+])
+const HARD_TOOL_TOKENS = new Set([
+  'sql', 'python', 'tableau', 'excel', 'salesforce', 'sap', 'oracle', 'microsoft',
+  'aws', 'azure', 'gcp', 'kafka', 'spark', 'pyspark', 'airflow', 'snowflake',
+  'databricks', 'looker', 'dbt', 'jira', 'confluence', 'git', 'github', 'docker',
+  'kubernetes', 'react', 'angular', 'vue', 'node', 'nodejs', 'java', 'javascript',
+  'typescript', 'html', 'css', 'graphql', 'mongodb', 'postgresql', 'postgres',
+  'mysql', 'redis', 'elasticsearch', 'terraform', 'jenkins', 'linux', 'hadoop',
+  'hive', 'presto', 'trino', 'bigquery', 'redshift', 'teradata', 'alteryx',
+  'ssis', 'ssrs', 'ssas', 'vba', 'dax', 'power', 'bi', 'etl', 'elt', 'api',
+  'apis', 'rest', 'pandas', 'numpy', 'tensorflow', 'pytorch', 'scikit',
+  'sharepoint', 'servicenow', 'workday', 'netsuite', 'hubspot', 'marketo',
+  'epic', 'cerner', 'hl7', 'fhir', 'hipaa', 'gaap', 'ifrs', 'quickbooks',
+  'kinaxis', 'anaplan', 'coupa', 'ariba', 'selenium', 'cypress', 'jest',
+  'pytest', 'ansible', 'helm', 'prometheus', 'grafana', 'splunk', 'tableau',
+  'qlik', 'microstrategy', 'cognos', 'informatica', 'talend', 'fivetran',
+  'stitch', 'segment', 'amplitude', 'mixpanel', 'google', 'amazon', 'apache',
+  'cloud', 'platform', 'warehouse', 'database', 'crm', 'erp', 'ats', 'hris',
+])
+const skillNorm = (s) => (typeof s === 'string' ? s : '').trim().toLowerCase()
+  .replace(/[-_/]+/g, ' ').replace(/\s+/g, ' ').trim()
+export function isSoftSkillName(skill) {
+  const norm = skillNorm(skill)
+  if (!norm) return false
+  if (SOFT_SKILL_PHRASES.has(norm)) return true
+  const tokens = norm.split(' ')
+  if (tokens.some((t) => HARD_TOOL_TOKENS.has(t))) return false
+  // "Strong Communication", "Team Leadership Skills" — soft token + filler
+  const filler = new Set(['strong', 'excellent', 'good', 'skills', 'skill', 'abilities', 'ability'])
+  return tokens.length <= 3 && tokens.some((t) => SOFT_SKILL_TOKENS.has(t)) &&
+    tokens.every((t) => SOFT_SKILL_TOKENS.has(t) || filler.has(t) || t === 'team' || t === 'people')
+}
+export function hasHardToolToken(skill) {
+  const raw = typeof skill === 'string' ? skill.trim() : ''
+  if (!raw) return false
+  if (/[#+]|\.js$/i.test(raw) || /\d/.test(raw) || /[a-z][A-Z]/.test(raw)) return true
+  return skillNorm(raw).split(' ').some((t) => HARD_TOOL_TOKENS.has(t))
+}
+
+/**
+ * Skill dedupe (28 Dec live): wall/chips mein "SQL", "sql", "Power BI",
+ * "power-bi" duplicates dikh rahe the. Case/punctuation-insensitive key,
+ * pehli display form bachi, unique skill kabhi drop nahi (USP wall).
+ */
+export function skillDedupeKey(skill) {
+  const raw = typeof skill === 'string' ? skill
+    : (skill && typeof skill === 'object' ? (skill.name || skill.skill || skill.keyword || '') : '')
+  return String(raw).toLowerCase().replace(/[^a-z0-9+#]/g, '')
+}
+export function dedupeSkillList(list) {
+  const seen = new Set()
+  const out = []
+  for (const item of Array.isArray(list) ? list : []) {
+    const key = skillDedupeKey(item)
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    out.push(typeof item === 'string' ? item.trim() : item)
+  }
+  return out
+}
+export function dedupeCategorizedSkills(categorized) {
+  if (!categorized || typeof categorized !== 'object' || Array.isArray(categorized)) return categorized
+  const seen = new Set()
+  const out = { ...categorized }
+  for (const [cat, list] of Object.entries(categorized)) {
+    if (!Array.isArray(list)) continue
+    out[cat] = list.filter((item) => {
+      const key = skillDedupeKey(item)
+      if (!key || seen.has(key)) return false
+      seen.add(key)
+      return true
+    }).map((item) => (typeof item === 'string' ? item.trim() : item))
+  }
+  if (typeof out.totalCount === 'number') {
+    out.totalCount = Object.entries(out)
+      .filter(([, v]) => Array.isArray(v)).reduce((a, [, v]) => a + v.length, 0)
+  }
+  return out
+}

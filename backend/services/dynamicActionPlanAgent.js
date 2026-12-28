@@ -10,6 +10,7 @@ import { PRECISION } from '../ai/promptPrecision.js'
 import { finalizeOverviewPlan } from './overviewRepeatGate27Dec.js'
 import { runFallbackChain } from './fallbackChain27Dec.js'
 import { answerText } from '../utils/assessmentFormatting.js'
+import { sanitizeActionText } from '../utils/unlockedQualityFixes.js'
 
 function safeParseJson(rawContent) {
   if (!rawContent || typeof rawContent !== 'string') return null
@@ -69,7 +70,7 @@ function normalizeThreeStepPriorityActions(actions = [], fallbackActions = [], s
     const act = actions[i] || fallbackActions[i] || {}
     const fb = fallbackActions[i] || {}
 
-    let rawSteps = Array.isArray(act.steps) ? act.steps.filter((s) => typeof s === 'string' && s.trim().length > 0) : []
+    let rawSteps = Array.isArray(act.steps) ? act.steps.map((s) => sanitizeActionText(s, null)).filter(Boolean) : [] // 28 Dec fragment guard
     if (rawSteps.length < stepsPerCard && typeof act.whatToDo === 'string' && act.whatToDo.length > 30) {
       const splitSentences = act.whatToDo.split(/(?<=[.!?])\s+/).filter(Boolean)
       rawSteps = [...rawSteps, ...splitSentences]
@@ -108,7 +109,7 @@ function normalizeThreeActionMilestones(milestones = [], fallbackMilestones = []
     const m = milestones[i] || fallbackMilestones[i] || {}
     const fb = fallbackMilestones[i] || {}
 
-    let rawActions = Array.isArray(m.actions) ? m.actions.filter((a) => typeof a === 'string' && a.trim().length > 0) : []
+    let rawActions = Array.isArray(m.actions) ? m.actions.map((a) => sanitizeActionText(a, null)).filter(Boolean) : [] // 28 Dec fragment guard (90-day pathway)
     if (rawActions.length < stepsPerCard && typeof m.plan === 'string' && m.plan.length > 20) {
       const splitSentences = m.plan.split(/(?<=[.!?])\s+/).filter(Boolean)
       rawActions = [...rawActions, ...splitSentences]
@@ -146,7 +147,7 @@ function normalizeSevenDayQuickPlan(days = [], fallbackDays = [], stepsPerCard =
     const d = days[i] || fallbackDays[i] || {}
     const fb = fallbackDays[i] || {}
 
-    let rawSteps = Array.isArray(d.steps) ? d.steps.filter((s) => typeof s === 'string' && s.trim().length > 0) : []
+    let rawSteps = Array.isArray(d.steps) ? d.steps.map((s) => sanitizeActionText(s, null)).filter(Boolean) : [] // 28 Dec fragment guard
     if (rawSteps.length < stepsPerCard && typeof d.action === 'string' && d.action.length > 20) {
       const splitSentences = d.action.split(/(?<=[.!?])\s+/).filter(Boolean)
       rawSteps = [...rawSteps, ...splitSentences]

@@ -11,6 +11,7 @@
 
 // Round58: array/true/object bullet/company/summary String() se asal
 // pointer/summary fake + text-array par crash tha — string-only.
+import { dedupeCategorizedSkills, dedupeSkillList } from '../services/skillCasing.js'
 const str58 = (v) => (typeof v === 'string' ? v : '')
 const norm = (s) => str58(s).trim().toLowerCase().replace(/\s+/g, ' ')
 const textOf = (b) => (typeof b === 'string' ? b : (str58(b?.text) || str58(b?.bullet) || str58(b?.original)))
@@ -51,18 +52,19 @@ function skillsWallOf(report, canonicalResume) {
     for (const [cat, list] of Object.entries(w)) {
       if (!Array.isArray(list)) continue
       const names = list.map((s) => (typeof s === 'string' ? s : str58(s?.name))).filter(Boolean)
-      if (names.length) out[cat] = names
+      if (names.length) out[cat] = names // dedupe neeche ek saath
     }
     return Object.keys(out).length ? out : null
   }
   const cleanCategorized = cleanWall(categorized)
-  if (cleanCategorized) return cleanCategorized
+  if (cleanCategorized) return dedupeCategorizedSkills(cleanCategorized) // 28 Dec duplicate wall
   const raw = canonicalResume?.skills
   if (Array.isArray(raw) && raw.length) {
     const names = raw.map((s) => (typeof s === 'string' ? s : str58(s?.name))).filter(Boolean)
-    if (names.length) return { Skills: names }
+    if (names.length) return { Skills: dedupeSkillList(names) }
   }
-  return cleanWall(raw) || {}
+  const cleanedRaw = cleanWall(raw)
+  return cleanedRaw ? dedupeCategorizedSkills(cleanedRaw) : {}
 }
 
 /**

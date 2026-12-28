@@ -49,6 +49,7 @@ import { runJoinedLinkedInLane, stripCandidateLinkedInPayload } from './joinedBa
 import { makeCheckpointRunner } from '../utils/reportJobResume.js'
 import { buildFullBulletList, declaredMetricGate, showcaseFilterFlag } from '../utils/pointerRetention.js'
 import { ensureCompleteReport, extractOriginalPointers } from '../utils/completeReport.js'
+import { applyUnlockedQualityFixes } from '../utils/unlockedQualityFixes.js'
 
 // Stage instrumentation (22:40 fix): har stage start/end log, taaki
 // agli baar 19.8s/29.9s wali khamoshi ka proof mile, andaza nahi.
@@ -2279,6 +2280,14 @@ export async function generateReportBundle(params = {}, options = {}) {
   // Core guarantee: report poori bane — missing pointer/summary/skills
   // original se, completeness proof stamp, gate sirf admin flag.
   ensureCompleteReport(report, resumeJson)
+  // 28 Dec unlocked quality: rewrite sync (audit mein writer text),
+  // canonical numbers ek source se, skills dedupe, contractor/fragment
+  // guards. Teaser iske baad lagega, numbers locked/unlocked ek rahenge.
+  try {
+    applyUnlockedQualityFixes(report, { canonicalResume: resumeJson, answers })
+  } catch (uqErr) {
+    console.warn('[ReportGen] unlocked quality fixes warning:', uqErr.message)
+  }
 
   // Save to user if available (trim redundant duplicate mirror keys on persisted aiReport)
   if (user) {
