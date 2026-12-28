@@ -13,7 +13,7 @@ import UnlockModal, { CouponModal } from '../UnlockModal'
 import useAppStore, { PHASES, showToast } from '../../store/useAppStore'
 import { api, getApiBaseUrl, normalizeReportData } from '../../lib/api'
 import { trackAnalytics, trackFunnelEvent } from '../../lib/analytics'
-import { navigateTo } from '../../lib/navigation'
+import { navigateTo, isLoadingPath } from '../../lib/navigation'
 import { getFriendlyErrorMessage } from '../../lib/errorMessages'
 import AnalysisLoader from '../loading/AnalysisLoader'
 
@@ -41,7 +41,7 @@ export const COCKPIT_TABS = [
 ]
 
 import brandLogo from '../../assets/images/crafture-logo.jpg'
-import { resolveTopPriorities } from '../../lib/reportMetrics'
+import { resolveTopPriorities, resolveOverallDisplay } from '../../lib/reportMetrics'
 
 // SAMPLE REPORT (Alex Rivera) — mock preview only, never a real candidate
 const MOCK_REPORT = {
@@ -1055,7 +1055,10 @@ function ReportDashboardContent({ sharedReportId = null }) {
   const handleTabChange = (tabId) => {
     setActiveTab(tabId)
     if (typeof window !== 'undefined') {
-      window.history.replaceState(null, '', `#${tabId}`)
+      // Never preserve a /loading pathname in the report URL (28 Dec:
+      // tab replace kept /loading#linkedin, Back showed report there).
+      const base = isLoadingPath(window.location.pathname) ? '/report' : window.location.pathname
+      window.history.replaceState(null, '', `${base}${window.location.search}#${tabId}`)
       window.scrollTo({ top: 0, behavior: 'smooth' })
     }
   }
@@ -1254,21 +1257,14 @@ function ReportDashboardContent({ sharedReportId = null }) {
     }, 100)
   }
 
-  // Health Score computation across all available signal sources
-  const computedSum = reportData?.gps_scores?.four_pillars
-    ? Object.values(reportData.gps_scores.four_pillars).reduce((sum, p) => sum + (Number(p.points) || 0), 0)
-    : null
-
-  const rawHealthScore =
-    computedSum ??
-    reportData?.gps_score ??
-    (typeof reportData?.career_health_score === 'object' && reportData?.career_health_score !== null
-      ? reportData.career_health_score.overall
-      : reportData?.career_health_score) ??
-    reportData?.resume_agent?.dashboard?.score ??
-    72
-
-  const healthScore = Math.min(100, Math.max(0, Number(rawHealthScore) || 72))
+  // ONE overall score source (28 Dec mismatch: header raw pillar sum
+  // 75 vs hero 69). Header pill, hero dial and PDF all read
+  // resolveOverallDisplay -> resolveFourPillars. No gps_score /
+  // career_health_score / invented 72 fallback. Resume score (68) is a
+  // separate labelled metric in the Resume tab, not the overall.
+  const overallDisplay = resolveOverallDisplay(reportData)
+  const healthScore = overallDisplay?.score ?? null
+  const healthScoreMax = overallDisplay?.max ?? 100
 
   const forceTeaserPreview = typeof window !== 'undefined' && window.location.search.includes('teaser=true')
   const forceUnlockPreview = typeof window !== 'undefined' && window.location.search.includes('teaser=false')
@@ -1367,8 +1363,10 @@ function ReportDashboardContent({ sharedReportId = null }) {
         candidateName={candidateName}
         targetRole={targetRole}
         healthScore={healthScore}
+        healthScoreMax={healthScoreMax}
         reportData={reportData}
         isTeaserLocked={isTeaserLocked}
+        shareReportId={sharedReportId || userId || storeReportData?.userId || storeReportData?._id || ''}
         pdfExtras={{
           whatsappCtaNumber: teaserConfig.whatsappCtaNumber || reportData?.whatsappCtaNumber || '',
           callBookingUrl: bookingUrl || reportData?.callBookingUrl || '',
@@ -1514,6 +1512,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
             whatsappNumber={teaserConfig.whatsappCtaNumber}
             socialLinksConfig={teaserConfig.socialLinksConfig || reportData?.socialLinksConfig}
             healthScore={healthScore}
+            healthScoreMax={healthScoreMax}
           />
 
           {/* Interactive Bottom Section Navigation Controls */}
@@ -1556,7 +1555,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
             setCouponModalOpen(true)
           }}
           aria-haspopup="dialog"
-          className="print:hidden fixed left-3 bottom-[calc(4rem+env(safe-area-inset-bottom))] sm:left-6 sm:bottom-6 z-40 inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-emerald-600/40 bg-[var(--surface-raised)] px-3 py-2 sm:px-3.5 text-xs sm:text-sm font-semibold text-emerald-700 dark:text-emerald-400 shadow-lg hover:bg-emerald-50 dark:hover:bg-emerald-950 transition-colors cursor-pointer"
+          className="print:hidden fixed left-3 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] sm:left-6 sm:bottom-6 z-40 inline-flex min-h-[36px] sm:min-h-[44px] items-center gap-1.5 rounded-full border border-emerald-600/40 bg-[var(--surface-raised)] px-3 py-2 sm:px-3.5 text-xs sm:text-sm font-semibold text-emerald-700 dark:text-emerald-400 shadow-lg hover:bg-emerald-50 dark:hover:bg-emerald-950 transition-colors cursor-pointer"
         >
           <Ticket size={16} weight="bold" />
           {/* Round 4 phone: pill chhota — report text kam dhake */}
@@ -1579,6 +1578,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
         candidateName={candidateName}
         targetRole={targetRole}
         healthScore={healthScore}
+        healthScoreMax={healthScoreMax}
         onBookCall={handleBookCall}
         onCouponUnlocked={handleCouponUnlocked}
       />

@@ -1,4 +1,5 @@
 import { dedupeActions } from './actionDedupe.js'
+import { resolveLinkedInIdentity } from './linkedinIdentity.js'
 
 /**
  * Single source of truth for report scores, phase and radar (web + PDF).
@@ -25,12 +26,27 @@ function pillarFrom(sbEntry, fallback100) {
 }
 
 export function resolveFourPillars(reportData) {
+  const cnPillars = reportData?.canonicalNumbers?.pillars
+  if (cnPillars && typeof cnPillars === 'object') {
+    const parts = [cnPillars.resume25, cnPillars.linkedin25, cnPillars.outbound25, cnPillars.interview25]
+      .map((v) => (typeof v === 'number' && Number.isFinite(v) ? v : null))
+    const measured = parts.filter((v) => v != null)
+    const partialScore = measured.reduce((a, b) => a + b, 0)
+    return {
+      resume25: parts[0], linkedin25: parts[1], outbound25: parts[2], interview25: parts[3],
+      overallScore: measured.length === 4 ? partialScore : null,
+      partialScore, partialMax: measured.length * 25, measuredCount: measured.length,
+    }
+  }
   const sb = reportData?.score_breakdown || reportData?.gps_scores?.four_pillars || reportData?.four_pillars || {}
-  const liAssessed = reportData?.linkedin_agent?.dataAvailable === true && num(reportData?.linkedin_agent?.score) != null
+  // One LinkedIn score, any preserved shape (teaser may keep the score
+  // while dataAvailable is stripped — section shows it, pillar must too).
+  const liScore = resolveLinkedInIdentity(reportData, null).score
+  const liAssessed = liScore != null
   const resume25 = pillarFrom(sb.resume, reportData?.resume_agent?.dashboard?.score)
   // LinkedIn pillar derives from the ONE LinkedIn score; not assessed = null, never 0 or a default.
-  let linkedin25 = pillarFrom(sb.linkedin, liAssessed ? reportData.linkedin_agent.score : null)
-  if (liAssessed) linkedin25 = to25(reportData.linkedin_agent.score)
+  let linkedin25 = pillarFrom(sb.linkedin, liAssessed ? liScore : null)
+  if (liAssessed) linkedin25 = to25(liScore)
   else if (reportData?.linkedin_agent && reportData.linkedin_agent.dataAvailable === false) linkedin25 = null
   const outbound25 = pillarFrom(sb.outbound || sb.outreach, reportData?.scores?.outreach?.score)
   const interview25 = pillarFrom(sb.interview || sb.interviews, reportData?.scores?.interview?.score)
@@ -44,6 +60,38 @@ export function resolveFourPillars(reportData) {
 
 export function resolveOverallScore(reportData) {
   return resolveFourPillars(reportData).overallScore
+}
+
+/**
+ * THE overall score shown anywhere (header pill, hero dial, chatbot,
+ * WhatsApp text, PDF). 28 Dec live mismatch: header summed raw
+ * gps_scores.four_pillars points (75) while the hero used
+ * resolveFourPillars (69, LinkedIn pillar from the one LinkedIn score).
+ * Every surface must read this — never gps_score / career_health_score /
+ * a raw pillar sum / an invented default (72) again.
+ * Returns { score, max, isPartial, measuredCount } or null when nothing
+ * was measured (show "not assessed", never a guessed number).
+ */
+export function resolveOverallDisplay(reportData) {
+  // 28 Dec canonical stamp pehle — header/body/resume ek hi number,
+  // locked (teaser) aur unlocked dono mein wahi.
+  const cn = reportData?.canonicalNumbers
+  if (cn && typeof cn === 'object') {
+    if (typeof cn.overallScore === 'number') {
+      return { score: cn.overallScore, max: 100, isPartial: false, measuredCount: cn.measuredPillars ?? 4 }
+    }
+    if (typeof cn.partialScore === 'number' && typeof cn.partialMax === 'number' && cn.partialMax > 0) {
+      return { score: cn.partialScore, max: cn.partialMax, isPartial: true, measuredCount: cn.measuredPillars ?? 0 }
+    }
+  }
+  const pillars = resolveFourPillars(reportData)
+  if (pillars.overallScore != null) {
+    return { score: pillars.overallScore, max: 100, isPartial: false, measuredCount: pillars.measuredCount }
+  }
+  if (pillars.measuredCount > 0 && pillars.partialMax > 0) {
+    return { score: pillars.partialScore, max: pillars.partialMax, isPartial: true, measuredCount: pillars.measuredCount }
+  }
+  return null
 }
 
 export const PHASES = [
@@ -131,20 +179,49 @@ export function repairJoinedWords(text) {
 }
 
 export function ensureOpenToWork(headline) {
-  // Round46: "Not Open to Work" locked phrase jaisa pass ho jaata tha aur
-  // "Open to Workshops" mein bhi phrase mil jaata tha (word boundary nahi thi).
-  // Negation hatao, phir asal phrase word-boundary se check karo.
-  let h = repairJoinedWords(typeof headline === 'string' ? headline : '').replace(/\s+/g, ' ').trim()
+  // 28 Dec tooti headline guard (backend repairHeadlineText mirror):
+  // complete segments, dangling "and/with/for" hatao, cap par
+  // word-boundary cut, "Open to Work" exact hamesha.
+  const OTW = 'Open to Work'
+  const DANGLING = /\s+(?:and|or|with|for|to|the|a|an|in|on|of|by|using|via|through|across|including|&|\+)$/i
+  const repairSeg = (seg) => {
+    let x = String(seg || '').replace(/\s+/g, ' ').trim()
+      .replace(/^[\s|•·,;:–—-]+/, '').replace(/[\s,;:–—-]+$/, '').trim()
+    const open = (x.match(/\(/g) || []).length
+    const close = (x.match(/\)/g) || []).length
+    if (open > close) x = x.slice(0, x.lastIndexOf('(')).replace(/[\s,;:–—-]+$/, '').trim()
+    let prev = ''
+    while (x && x !== prev) { prev = x; x = x.replace(DANGLING, '').replace(/[\s,;:–—-]+$/, '').trim() }
+    return x
+  }
+  let text = repairJoinedWords(typeof headline === 'string' ? headline : '')
     .replace(/\b(?:not|never|no longer)\s+#?open[\s-]*to[\s-]*work\b/gi, '')
     .replace(/\b(?:not|never|no longer)\s+open for work\b/gi, '')
-    .replace(/\s*\|\s*(?=\|)/g, '').replace(/^[\s|]+|[\s|]+$/g, '').trim()
-  if (!h) return 'Open to Work'
-  if (!/\bopen to work\b/i.test(h)) h = `${h} | Open to Work`
-  if (h.length > 220) {
-    h = h.slice(0, 220).replace(/\s+\S*$/, '').trim()
-    if (!/\bopen to work\b/i.test(h)) h = `${h.slice(0, 204).replace(/\s+\S*$/, '')} | Open to Work`
+    .replace(/#?\bopen[\s-]*to[\s-]*work\b/gi, OTW)
+    .replace(/\bopen for work\b/gi, OTW)
+    .replace(/\s+/g, ' ').trim()
+  let segments = text.split(/\s*[|•·]\s*/).map(repairSeg).filter(Boolean)
+  segments = segments.flatMap((seg) => {
+    if (!/\bOpen to Work\b/.test(seg) || seg === OTW) return [seg]
+    const rest = repairSeg(seg.replace(/\bOpen to Work\b/g, ''))
+    return rest ? [rest, OTW] : [OTW]
+  }).filter(Boolean)
+  if (!segments.includes(OTW)) segments.push(OTW)
+  while (segments.join(' | ').length > 220 && segments.length > 2) {
+    let dropIdx = segments.length - 1
+    if (segments[dropIdx] === OTW) dropIdx -= 1
+    if (dropIdx <= 0) break
+    segments.splice(dropIdx, 1)
   }
-  return h
+  let out = segments.join(' | ')
+  if (out.length > 220) {
+    const suffix = ` | ${OTW}`
+    const head = segments.filter((seg) => seg !== OTW).join(' | ')
+    const room = Math.max(0, 220 - suffix.length)
+    const cut = repairSeg(head.slice(0, room).replace(/\s+\S*$/, '')) || repairSeg(head.slice(0, room))
+    out = cut ? `${cut}${suffix}` : OTW
+  }
+  return out
 }
 
 export function resolveTopPriorities(reportData) {
@@ -210,7 +287,7 @@ export function getCareerHealthAxes(reportData) {
     { key: 'impact', subject: 'Resume proof', label: 'Resume proof (numbers in bullets)', current: num(grades.impact?.score) ?? num(raw.impactAndMetrics) ?? (reportData?.resume_agent?.dashboard?.quantification?.totalBullets>0 ? Math.round(reportData.resume_agent.dashboard.quantification.quantifiedBullets/reportData.resume_agent.dashboard.quantification.totalBullets*100) : null), desc: 'How many bullets show a measurable result' },
     { key: 'ats', subject: 'Readability', label: 'Resume readability for software', current: num(grades.ats_readability?.score) ?? num(raw.atsCompatibility) ?? pct(pillars.resume25), desc: 'Layout and headings a parser can read' },
     { key: 'market', subject: 'Keyword match', label: 'Job keyword match', current: num(ka.marketMatchPct) ?? num(ka.matchPercent) ?? num(raw.marketAlignment) ?? ((ka.matchedInExperience?.length||0)+(ka.missingFromResume?.length||0)>0 ? Math.round(ka.matchedInExperience.length/((ka.matchedInExperience.length)+(ka.missingFromResume.length))*100) : null), desc: 'Skills real job posts ask for, proven in your bullets' },
-    { key: 'positioning', subject: 'LinkedIn', label: 'LinkedIn visibility', current: reportData?.linkedin_agent?.dataAvailable && num(reportData?.linkedin_agent?.score) != null ? Math.round(reportData.linkedin_agent.score) : null, desc: 'The one LinkedIn score, same as the LinkedIn section' },
+    { key: 'positioning', subject: 'LinkedIn', label: 'LinkedIn visibility', current: resolveLinkedInIdentity(reportData, null).score, desc: 'The one LinkedIn score, same as the LinkedIn section' },
     { key: 'outbound', subject: 'Applications', label: 'Applications & referrals', current: pct(pillars.outbound25), desc: 'Same value as the Applications part of your overall score' },
     { key: 'interview', subject: 'Interviews', label: 'Interview conversion', current: pct(pillars.interview25), desc: 'Same value as the Interviews part of your overall score' },
   ]
@@ -219,3 +296,17 @@ export function getCareerHealthAxes(reportData) {
 }
 
 export default getCareerHealthAxes
+
+/** Skill chips dedupe — case/punctuation-insensitive, pehli form bachi. */
+export function dedupeSkillChips(list) {
+  const seen = new Set()
+  const out = []
+  for (const item of Array.isArray(list) ? list : []) {
+    const raw = typeof item === 'string' ? item : (item?.name || item?.skill || item?.keyword || '')
+    const key = String(raw).toLowerCase().replace(/[^a-z0-9+#]/g, '')
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    out.push(typeof item === 'string' ? item.trim() : item)
+  }
+  return out
+}

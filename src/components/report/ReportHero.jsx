@@ -11,7 +11,7 @@ import {
 import { ArrowUpRight } from '@phosphor-icons/react'
 import { NumberRoll } from '../number-roll'
 import { useReportGuideStore, GUIDE_EMOTIONS } from '../../store/useReportGuideStore'
-import { getCareerHealthAxes } from '../../lib/reportMetrics'
+import { getCareerHealthAxes, resolveOverallDisplay } from '../../lib/reportMetrics'
 import CrafturePoseMascot from '../common/CrafturePoseMascot'
 import { moodForScore } from '../common/MascotReaction'
 import { BlurText, CountUp } from '../motion'
@@ -22,9 +22,11 @@ export default function ReportHero({ reportData, user }) {
 
   const health = useMemo(() => getCareerHealthAxes(reportData), [reportData])
   const radarData = health.measuredAxes
-  const overall = health.overallScore
-  const overallShown = overall ?? health.partialScore
-  const overallMax = overall != null ? 100 : health.partialMax
+  // Same helper as the header pill — header/body can never diverge.
+  const overallDisplay = useMemo(() => resolveOverallDisplay(reportData), [reportData])
+  const overall = overallDisplay && !overallDisplay.isPartial ? overallDisplay.score : null
+  const overallShown = overallDisplay?.score ?? 0
+  const overallMax = overallDisplay?.max ?? 0
   const axisVal = (k) => health.axes.find((a) => a.key === k)?.current ?? null
   const impactScore = axisVal('impact')
   const atsScore = axisVal('ats')

@@ -317,10 +317,21 @@ export default function ResumeWritingQuality({ reportData, resumeAgent }) {
       reportData?.dashboard?.writingQualityAudit
 
     if (backendAudit && typeof backendAudit === 'object') {
-      const resolvedStar =
-        backendAudit.starMethodAudit ||
-        reportData?.resumeAnalysis?.wordsAndStyleCheck?.starMethodAudit ||
-        computeClientStarMethodAudit(fallbackBullets)
+      // Canonical STAR counts pehle (28 Dec: locked 23/28 vs unlocked
+      // 21/28 — client recompute alag regex se badal jaata tha).
+      const cn = reportData?.canonicalNumbers?.bullets
+      const resolvedStar = (cn && typeof cn.starNeedsWork === 'number')
+        ? {
+            ...(backendAudit.starMethodAudit || {}),
+            totalBullets: cn.starTotal ?? cn.total ?? 0,
+            compliantCount: cn.starCompliant ?? 0,
+            nonStarCount: cn.starNeedsWork,
+            complianceRate: cn.starTotal ? Math.round(((cn.starCompliant || 0) / cn.starTotal) * 100) : 100,
+            flaggedBullets: backendAudit.starMethodAudit?.flaggedBullets || [],
+          }
+        : backendAudit.starMethodAudit ||
+          reportData?.resumeAnalysis?.wordsAndStyleCheck?.starMethodAudit ||
+          computeClientStarMethodAudit(fallbackBullets)
       return {
         ...backendAudit,
         starMethodAudit: resolvedStar,

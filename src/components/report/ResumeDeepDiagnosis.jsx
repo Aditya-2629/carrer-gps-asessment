@@ -36,6 +36,7 @@ import { getFriendlyErrorMessage } from '../../lib/errorMessages'
 import { decodeHtmlEntities } from '../../../backend/agents/assessment/assessmentAgent'
 import { getCompanySponsorStatus } from '../../lib/sponsorIntelligence.js'
 import CrafturePoseMascot from '../common/CrafturePoseMascot.jsx'
+import { dedupeSkillChips } from '../../lib/reportMetrics.js'
 
 /**
  * ResumeDeepDiagnosis — the Resume Specialist Agent's section inside the MAIN
@@ -168,7 +169,7 @@ export default function ResumeDeepDiagnosis({ resumeAgent: propResumeAgent, repo
       .map((s) => (typeof s === 'string' ? decodeHtmlEntities(s).trim() : (s?.keyword || s?.name || '')))
       .filter(Boolean)
 
-    const unique = Array.from(new Set(list))
+    const unique = dedupeSkillChips(list) // 28 Dec case-insensitive dedupe
     return unique.length > 0 ? unique : ['BigQuery', 'Looker', 'Databricks', 'Airflow', 'dbt', 'Snowflake', 'Docker']
   }, [dashboard?.keywordAlignment?.skillsOnlyUnverified, resumeAgent?.keywordAlignment?.skillsOnlyUnverified, interviewLedger])
 
@@ -196,9 +197,30 @@ export default function ResumeDeepDiagnosis({ resumeAgent: propResumeAgent, repo
 
   // Unified resolvedBullets: reads from dashboard, bulletRewrites, or raw canonical parsed bullets
   const resolvedBullets = useMemo(() => {
-    // 1. Check dashboard?.bulletAudit
+    // 1. dashboard.bulletAudit + full rewrite list MERGE (28 Dec live:
+    // audit mein rewrite null tha, writer text allBulletRewrites mein
+    // tha — unlocked section mein rewrites gayab ho gaye the).
     if (Array.isArray(dashboard?.bulletAudit) && dashboard.bulletAudit.length > 0) {
-      return dashboard.bulletAudit
+      const fullList = resumeAgent?.allBulletRewrites || resumeAgent?.fullBulletRewrites ||
+        reportData?.allBulletRewrites || reportData?.fullBulletRewrites || []
+      if (!Array.isArray(fullList) || fullList.length === 0) return dashboard.bulletAudit
+      const textOf = (b) => String(b?.proposedRewrite || b?.rewrittenText || b?.readyToUseRewrite || b?.rewritten || b?.rewrite || '').trim()
+      const origOf = (b) => String(b?.original || b?.originalText || b?.text || '').trim().toLowerCase().replace(/\s+/g, ' ')
+      const byId = new Map(fullList.filter((b) => b?.bulletId).map((b) => [String(b.bulletId), b]))
+      const byOrig = new Map(fullList.filter((b) => origOf(b)).map((b) => [origOf(b), b]))
+      return dashboard.bulletAudit.map((item) => {
+        if (!item || item.locked) return item
+        const match = byId.get(String(item.bulletId || '')) || byOrig.get(origOf(item))
+        const writerText = textOf(match)
+        if (!writerText) return item
+        return {
+          ...item,
+          rewrite: writerText, rewritten: writerText, improved: writerText,
+          rewrittenText: writerText, readyToUseRewrite: writerText, proposedRewrite: writerText,
+          addedMetrics: Array.isArray(match?.addedMetrics) && match.addedMetrics.length ? match.addedMetrics : item.addedMetrics,
+          addedKeywords: Array.isArray(match?.addedKeywords) && match.addedKeywords.length ? match.addedKeywords : item.addedKeywords,
+        }
+      })
     }
     // 2. Full pointer list pehle (retention 100%), phir bulletRewrites
     const raBullets = resumeAgent?.allBulletRewrites || resumeAgent?.fullBulletRewrites || resumeAgent?.bulletRewrites || resumeAgent?.bullet_rewrites
@@ -242,6 +264,12 @@ export default function ResumeDeepDiagnosis({ resumeAgent: propResumeAgent, repo
     return fallbackList
   }, [
     dashboard?.bulletAudit,
+    // Round81: full list deps mein nahi thi — data baad mein aaye to
+    // memo purana (rewrite-null) audit hi pakde rehta tha.
+    resumeAgent?.allBulletRewrites,
+    resumeAgent?.fullBulletRewrites,
+    reportData?.allBulletRewrites,
+    reportData?.fullBulletRewrites,
     resumeAgent?.bulletRewrites,
     resumeAgent?.bullet_rewrites,
     reportData?.bullet_rewrites,
@@ -267,10 +295,16 @@ export default function ResumeDeepDiagnosis({ resumeAgent: propResumeAgent, repo
       ]
         .map((b) => (typeof b === 'string' ? b : b?.text || b?.original || ''))
         .filter(Boolean)
-      const totalBullets = resolvedBullets.length > 0 ? resolvedBullets.length : canonBullets.length
-      const quantBullets = resolvedBullets.length > 0
-        ? resolvedBullets.filter((b) => b.hasQuantifier || b.status === 'pass' || (typeof b.impactScore === 'number' && b.impactScore >= 75)).length
-        : canonBullets.filter((t) => /\d/.test(t)).length
+      // Canonical counts pehle (28 Dec) — quantified har jagah ek hi.
+      const cnBullets = reportData?.canonicalNumbers?.bullets
+      const totalBullets = typeof cnBullets?.total === 'number' && cnBullets.total > 0
+        ? cnBullets.total
+        : (resolvedBullets.length > 0 ? resolvedBullets.length : canonBullets.length)
+      const quantBullets = typeof cnBullets?.quantified === 'number'
+        ? cnBullets.quantified
+        : (resolvedBullets.length > 0
+          ? resolvedBullets.filter((b) => b.hasQuantifier === true || b.isQuantified === true).length
+          : canonBullets.filter((t) => /\d/.test(t)).length)
       const kwScore = dashboard?.keywordAlignment?.score || 72
       const impactScore = grades?.impact?.score || 65
       const atsScore = grades?.ats_readability?.score || 85
@@ -365,7 +399,7 @@ export default function ResumeDeepDiagnosis({ resumeAgent: propResumeAgent, repo
 
   const verifiedKeywords = (resumeAgent?.keywordAlignment?.verifiedKeywords || []).map((k) => (typeof k === 'string' ? k : k.keyword || k.name)).filter(Boolean)
   const coreSkills = (snapshot.coreSkills || snapshot.topSkills || []).map((s) => (typeof s === 'string' ? s : s.name)).filter(Boolean)
-  const topHardSkills = Array.from(new Set([...verifiedKeywords, ...coreSkills])).map(decodeHtmlEntities).slice(0, 4)
+  const topHardSkills = dedupeSkillChips([...verifiedKeywords, ...coreSkills]).map(decodeHtmlEntities).slice(0, 4)
   const displayHardSkills = topHardSkills.length > 0 ? topHardSkills : ['SQL', 'Python']
   const searchSkillsLabel = displayHardSkills.slice(0, 2).join(' & ')
   const linkedinSearchUrl = `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(`("${targetRole}") AND ("${displayHardSkills.slice(0, 2).join('" OR "')}") AND ("Hiring" OR "Lead" OR "Manager")`)}`
@@ -380,11 +414,11 @@ export default function ResumeDeepDiagnosis({ resumeAgent: propResumeAgent, repo
     return null
   }, [snapshot.presentCompany, snapshot.pastRoles])
 
-  const missingKeywords = [
+  const missingKeywords = dedupeSkillChips([
     ...(resumeAgent?.keywordAlignment?.missingKeywords || []),
     ...(resumeAgent?.keywordAlignment?.missingFromResume || []),
     ...(resumeAgent?.keywordAlignment?.skillsOnlyUnverified || []),
-  ].map((s) => (typeof s === 'string' ? s : s.keyword || s.name || '')).filter(Boolean)
+  ].map((s) => (typeof s === 'string' ? s : s.keyword || s.name || '')).filter(Boolean))
 
   const cutList = useMemo(() => {
     return dashboard?.cutList || resumeAgent?.cutList || reportData?.resume_agent?.cutList || []

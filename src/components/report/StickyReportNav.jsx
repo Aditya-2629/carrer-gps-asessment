@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { motion, useScroll, useSpring } from 'framer-motion'
-import { DownloadSimple } from '@phosphor-icons/react'
+import { DownloadSimple, ShareNetwork, Check } from '@phosphor-icons/react'
 import { downloadFullVisualReport } from '../../lib/downloadFullReport'
 import { COCKPIT_TABS } from './ReportDashboard'
 import { CountUp, MagnetButton } from '../motion'
@@ -10,12 +10,38 @@ export default function StickyReportNav({
   onTabChange,
   candidateName = '',
   targetRole = '',
-  healthScore = 72,
+  healthScore = null,
+  healthScoreMax = 100,
   reportData,
   isTeaserLocked = false,
   pdfExtras = {},
+  shareReportId = '',
 }) {
   const [isDownloading, setIsDownloading] = useState(false)
+  const [shareCopied, setShareCopied] = useState(false)
+
+  // Round81: share button wapas — public /report/:id route pehle se
+  // tha, button gayab tha. Native share sheet, warna link copy.
+  const handleShare = async () => {
+    const id = typeof shareReportId === 'string' ? shareReportId.trim() : ''
+    const url = id
+      ? `${window.location.origin}/report/${encodeURIComponent(id)}`
+      : window.location.href.split('#')[0]
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: 'My Career GPS Report', text: 'See my Career GPS report', url })
+        return
+      }
+      throw new Error('no native share')
+    } catch (err) {
+      if (err?.name === 'AbortError') return
+      try {
+        await navigator.clipboard.writeText(url)
+        setShareCopied(true)
+        setTimeout(() => setShareCopied(false), 2000)
+      } catch (_e) { /* clipboard blocked: kuch fake success nahi */ }
+    }
+  }
   const safeName = typeof candidateName === 'string' ? candidateName.trim() : (candidateName?.name || '')
   const safeRole = typeof targetRole === 'string' ? targetRole.trim() : ''
 
@@ -44,16 +70,22 @@ export default function StickyReportNav({
 
   return (
     <div className="sticky top-0 z-40 bg-[var(--surface-base)]/95 backdrop-blur-md border-b border-[var(--border-default)] transition-all duration-200 shadow-xs print:hidden">
-      <div className="max-w-7xl mx-auto px-3 sm:px-4 py-1.5 sm:py-2 flex flex-col lg:flex-row items-center justify-between gap-1.5 lg:gap-3">
+      <div className="max-w-7xl mx-auto px-3 sm:px-4 py-1.5 sm:py-2 flex flex-row flex-wrap lg:flex-nowrap items-center justify-between gap-1.5 lg:gap-3">
         {/* Row 1 for < lg: Candidate Score on Left, Actions on Right */}
-        <div className="w-full lg:w-auto flex items-center justify-between lg:justify-start gap-2 shrink-0">
+        <div className="order-1 flex items-center justify-start gap-2 shrink-0">
           <div className="flex items-center gap-2 shrink-0">
             {/* Health Score Pill */}
             <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono text-[var(--text-muted)] bg-[var(--surface-sunken)] border border-[var(--border-default)] shrink-0">
               <span className="w-1.5 h-1.5 rounded-full bg-[#15803D] dark:bg-emerald-400" />
               <span className="font-mono tabular-nums inline-flex items-center">
-                <CountUp to={healthScore} duration={0.9} />
-                <span>/100</span>
+                {typeof healthScore === 'number' ? (
+                  <>
+                    <CountUp to={healthScore} duration={0.9} />
+                    <span>/{healthScoreMax}</span>
+                  </>
+                ) : (
+                  <span>Score not assessed</span>
+                )}
               </span>
             </div>
 
@@ -69,23 +101,10 @@ export default function StickyReportNav({
             )}
           </div>
 
-          {/* Action button on mobile/tablet */}
-          <div className="flex lg:hidden items-center shrink-0">
-            <button
-              type="button"
-              disabled={isDownloading}
-              onClick={handleDownloadPdf}
-              className="min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] hover:opacity-90 disabled:opacity-60 text-white shadow-2xs transition-opacity flex items-center gap-1 cursor-pointer shrink-0"
-              title={isTeaserLocked ? 'Download Preview Report (PDF)' : 'Download Full Visual Report (PDF)'}
-            >
-              <DownloadSimple size={12} weight="bold" />
-              <span>{isDownloading ? '...' : 'PDF'}</span>
-            </button>
-          </div>
         </div>
 
         {/* Center: Sleek 5-Tab Segmented Pill Bar with Overflow Protection */}
-        <div className="w-full lg:w-auto lg:flex-1 min-w-0 flex justify-start sm:justify-center overflow-x-auto no-scrollbar py-0.5">
+        <div className="order-3 lg:order-2 w-full lg:w-auto lg:flex-1 min-w-0 flex justify-start sm:justify-center overflow-x-auto no-scrollbar py-0.5">
           <nav
             aria-label="Executive Cockpit Navigation"
             className="inline-flex items-center gap-0.5 sm:gap-1 bg-[var(--surface-sunken)] p-1 rounded-xl border border-[var(--border-default)] shrink-0 w-full sm:w-auto justify-between sm:justify-center"
@@ -119,17 +138,29 @@ export default function StickyReportNav({
           </nav>
         </div>
 
-        {/* Right: Desktop Action (Download Report PDF) */}
-        <div className="hidden lg:flex items-center shrink-0">
+        {/* ONE Download PDF button for all viewports (28 Dec: duplicate
+            mobile+desktop buttons in header). Label shortens on phone. */}
+        <div className="order-2 lg:order-3 flex items-center gap-1.5 shrink-0 ml-auto lg:ml-0">
+          <button
+            type="button"
+            onClick={handleShare}
+            aria-label="Share report"
+            title="Share report link"
+            className="min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--border-default)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:border-[var(--primary)] transition-colors flex items-center gap-1.5 cursor-pointer shrink-0"
+          >
+            {shareCopied ? <Check size={13} weight="bold" /> : <ShareNetwork size={13} weight="bold" />}
+            <span>{shareCopied ? 'Copied' : 'Share'}</span>
+          </button>
           <MagnetButton
             type="button"
             disabled={isDownloading}
             onClick={handleDownloadPdf}
-            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] hover:opacity-90 disabled:opacity-60 text-white shadow-2xs transition-opacity flex items-center gap-1.5 cursor-pointer shrink-0"
+            className="min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] hover:opacity-90 disabled:opacity-60 text-white shadow-2xs transition-opacity flex items-center gap-1.5 cursor-pointer shrink-0"
             title={isTeaserLocked ? 'Download Preview Report (PDF)' : 'Download Full Visual Report (PDF)'}
           >
             <DownloadSimple size={13} weight="bold" />
-            <span>{isDownloading ? 'Generating...' : isTeaserLocked ? 'Preview PDF' : 'Full Report'}</span>
+            <span className="lg:hidden">{isDownloading ? '...' : 'PDF'}</span>
+            <span className="hidden lg:inline">{isDownloading ? 'Generating...' : isTeaserLocked ? 'Preview PDF' : 'Full Report'}</span>
           </MagnetButton>
         </div>
       </div>

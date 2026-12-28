@@ -247,6 +247,7 @@ export default function ResumeBulletAudit({
         item.improved ||
         item.upgrade ||
         item.readyToUseRewrite ||
+        item.proposedRewrite ||
         origText
       let cleanedRewritten = cleanRewriteText(rawRewritten)
 
@@ -279,7 +280,7 @@ export default function ResumeBulletAudit({
           ? item.fivePartFlags
           : {
               actionVerb: item.hasActionVerb ?? (verdict === 'helping'),
-              hardSkill: (item.technologyCount ?? 0) > 0 || true,
+              hardSkill: (item.technologyCount ?? 0) > 0 || (Array.isArray(item.technologies) && item.technologies.length > 0), // 28 Dec: hardSkill hamesha true galat tha
               collaboration: false,
               metric: item.hasQuantifier ?? (verdict === 'helping'),
               outcome: item.hasOutcomeVerb ?? (verdict === 'helping'),

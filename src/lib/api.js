@@ -636,7 +636,7 @@ export function normalizeReportData(data) {
       canonicalResume: data.resume_json ?? null,
       categorizedSkills: data.categorizedSkills ?? null,
     },
-    linkedin_agent: data.linkedin_agent ?? null,
+    linkedin_agent: data.linkedin_agent ?? data.linkedinAgent ?? null,
     judge: data.judge ?? null,
     dashboard: data.dashboard ?? null,
     user_answers: data.user_answers ?? null,
