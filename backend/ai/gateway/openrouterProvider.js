@@ -10,6 +10,7 @@ import { ProviderError, PROVIDER_ERROR_CODES } from './providerErrors.js'
 import { keyPools } from './roundRobinKeyManager.js'
 import { providerRoutingForModel } from './gptOssProviderOrder.js'
 import { isGeminiModelId, GeminiLaneBlockedError } from './paidLanePolicy.js'
+import { enforceLiveCostCap, recordLiveCostCall, CostCapExceededError } from '../../utils/phase5CostCapGuard.js'
 
 export class OpenRouterProvider {
   constructor(config = {}) {
@@ -83,6 +84,15 @@ export class OpenRouterProvider {
         payload.reasoning = { effort: 'minimal' }
       }
     }
+
+    // Phase 5 live cost cap guard: MUST run BEFORE issuing any HTTP fetch.
+    // Aborts immediately with CostCapExceededError (never swallowed/retried).
+    enforceLiveCostCap({
+      lane: requestId || 'openrouter',
+      model: targetModel,
+      maxTokens,
+      messages,
+    })
 
     const effectiveTimeoutMs = timeoutMs || this.config.timeoutMs || 60000
     const orderedKeys = keyPools.openrouter.acquireOrderedKeys()
@@ -190,6 +200,17 @@ export class OpenRouterProvider {
           console.warn(`[OpenRouterProvider] ${costError} (model=${data?.model || targetModel}, id=${data?.id || 'none'})`)
         }
 
+        recordLiveCostCall({
+          lane: requestId || 'openrouter',
+          model: data?.model || targetModel,
+          provider: 'openrouter',
+          isFree: String(data?.model || targetModel).endsWith(':free'),
+          inputTokens: data.usage?.prompt_tokens ?? null,
+          outputTokens: data.usage?.completion_tokens ?? null,
+          costUsd: exactCost,
+          generationId: data?.id || requestId || null,
+        })
+
         return {
           text: text.trim(),
           actualModel: data?.model || targetModel,
@@ -210,6 +231,7 @@ export class OpenRouterProvider {
         }
       } catch (err) {
         clearTimeout(timer)
+        if (err instanceof CostCapExceededError) throw err
         if (err instanceof ProviderError) {
           lastError = err
           if (err.statusCode === 429 || err.statusCode === 401 || err.statusCode === 402 || err.statusCode === 403) {

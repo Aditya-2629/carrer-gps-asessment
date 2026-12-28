@@ -403,12 +403,12 @@ const dispositionOfBlockReasons = (blockReasons, writerCalls) =>
 export function runGateRepairLoopSync(resume, opts = {}) {
   // Delivery path: code enforcement (model cannot break cap/summary/
   // markdown/reverse-wall) -> deterministic repair -> gate ->
-  // targeted writer retry, bounded by maxWriterCalls (default 2),
+  // targeted writer retry, bounded by maxWriterCalls (default 3),
   // every call counted with estimated Crusoe cost. No silent pass.
   let current = resume
   const history = []
   const maxIterations = opts.maxIterations ?? 4
-  const maxWriterCalls = opts.maxWriterCalls ?? 2
+  const maxWriterCalls = opts.maxWriterCalls ?? 3
   let writerCalls = 0
   let estRetryCostPaise = 0
   let criticTense = null
@@ -524,7 +524,7 @@ export function runGateRepairLoopSync(resume, opts = {}) {
 }
 
 export async function runGateRepairLoop(resume, {
-  maxIterations = 4, maxWriterCalls = 2, writerRetryFn = null,
+  maxIterations = 4, maxWriterCalls = 3, writerRetryFn = null,
   criticTenseFn = null, requireCriticTense = false,
   gateOpts = {}, enforceOpts = {}, shipGateRepairOpts = {},
 } = {}) {

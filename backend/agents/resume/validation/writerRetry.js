@@ -185,7 +185,7 @@ function gateOf(resume, gateOpts) {
 // writerRetryFn({resume, fails, instructions, iteration}) may be
 // sync or async and returns a new resume object (or {resume}).
 export async function runWriterRetryLoop(resume, {
-  writerRetryFn = null, maxWriterCalls = 2, maxIterations = 4, gateOpts = {},
+  writerRetryFn = null, maxWriterCalls = 3, maxIterations = 4, gateOpts = {},
   enforceOpts = {},
 } = {}) {
   let current = resume

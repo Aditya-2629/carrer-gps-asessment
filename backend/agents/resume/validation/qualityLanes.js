@@ -1384,7 +1384,7 @@ export function composeBlockReasons(loop, finalGate) {
 // caller (production: runWriterRetryPass; harness: same, Crusoe-pinned).
 // Reader flag never blocks; critic-tense unresolved blocks via gate.
 export async function runQualityLanes(resume, {
-  llmGenerate = null, writerRetryFn = null, domainLabel = '', maxWriterCalls = 2,
+  llmGenerate = null, writerRetryFn = null, domainLabel = '', maxWriterCalls = 3,
   originalBullets = null, keywords = [], includePrepProse = true,
   originalSummary = '', claimableYears = null,
 } = {}) {

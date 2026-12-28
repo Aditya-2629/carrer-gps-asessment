@@ -99,30 +99,24 @@ await oka('Q6: OpenRouterProvider preserves :free even when allowPaidFallback=tr
   }
 })
 
-// ---- (c) Q6: JD_PAID_FALLBACK_ENABLED kill switch (false/unset vs true) ----
-await oka('Q6: JD_PAID_FALLBACK_ENABLED unset or false blocks paid fallback', async () => {
+// ---- (c) Q6: JD_PAID_FALLBACK_ENABLED kill switch (default ON when unset; false/0/no/off blocks) ----
+await oka('Q6: JD_PAID_FALLBACK_ENABLED unset defaults ON; false/0/no/off blocks paid fallback', async () => {
   const orig = process.env.JD_PAID_FALLBACK_ENABLED
   try {
     delete process.env.JD_PAID_FALLBACK_ENABLED
-    assert.equal(isJdPaidFallbackEnabled(), false, 'unset must fail closed')
+    assert.equal(isJdPaidFallbackEnabled(), true, 'unset must default ON (Q6 Option A)')
     let paidCalled = 0
-    const resUnset = await runBucketFill({
-      bucketKey: 'test-unset',
-      scrapeStream: async () => [{ url: 'https://example.com/1', title: 'Analyst', company: 'Co' }],
-      analyzeFreeBatch: async () => { throw new Error('all free failed') },
-      analyzePaidFallbackBatch: async () => { paidCalled++; return { analysedJobs: [] } },
-    })
-    assert.equal(paidCalled, 0)
-    assert.ok(resUnset.adminFlags.some((f) => f.kind === 'jd_free_analysis_failed'))
-
-    process.env.JD_PAID_FALLBACK_ENABLED = 'false'
-    assert.equal(isJdPaidFallbackEnabled(), false)
-    await runBucketFill({
-      bucketKey: 'test-false',
-      scrapeStream: async () => [{ url: 'https://example.com/2', title: 'Analyst', company: 'Co' }],
-      analyzeFreeBatch: async () => { throw new Error('free 429') },
-      analyzePaidFallbackBatch: async () => { paidCalled++; return { analysedJobs: [] } },
-    })
+    for (const offVal of ['false', '0', 'no', 'off']) {
+      process.env.JD_PAID_FALLBACK_ENABLED = offVal
+      assert.equal(isJdPaidFallbackEnabled(), false, `${offVal} must disable`)
+      const resOff = await runBucketFill({
+        bucketKey: `test-${offVal}`,
+        scrapeStream: async () => [{ url: `https://example.com/${offVal}`, title: 'Analyst', company: 'Co' }],
+        analyzeFreeBatch: async () => { throw new Error('free failed') },
+        analyzePaidFallbackBatch: async () => { paidCalled++; return { analysedJobs: [] } },
+      })
+      assert.ok(resOff.adminFlags.some((f) => f.kind === 'jd_free_analysis_failed'))
+    }
     assert.equal(paidCalled, 0)
   } finally {
     if (orig === undefined) delete process.env.JD_PAID_FALLBACK_ENABLED

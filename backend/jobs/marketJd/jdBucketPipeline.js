@@ -33,9 +33,9 @@ export const JD_PIPELINE_CONFIG = {
   // Env JD_PAID_FALLBACK_MODEL Gemini/other paid model de to bhi paid
   // fallback sirf GPT-OSS chalega (28 Dec 2026). Kill switch neeche wala
   // JD_PAID_FALLBACK_ENABLED hi hai, woh untouched hai.
-  // Q6 kill switch: dynamic reader so runtime/env changes take effect
-  // immediately. Only explicit truthy ('1','true','yes','on') enables paid
-  // GPT-OSS fallback; 'false'/'0'/'no'/'off' or unset fails closed (no paid call).
+  // Q6 Option A kill switch: DEFAULT ON when unset/empty; only explicit
+  // kill values ('0','false','no','off') disable paid GPT-OSS fallback.
+  // Paid GPT-OSS still fires ONLY after all free Nemotron models fail.
   paidFallbackModel: 'openai/gpt-oss-120b',
   get paidFallbackEnabled() { return isJdPaidFallbackEnabled() },
   // Probe (Aditya 26 Dec 2026 23:03-23:08): only in background refresh,
@@ -74,7 +74,8 @@ export const JD_PIPELINE_CONFIG = {
 
 export function isJdPaidFallbackEnabled() {
   const raw = String(process.env.JD_PAID_FALLBACK_ENABLED ?? '').trim().toLowerCase()
-  return ['1', 'true', 'yes', 'on'].includes(raw)
+  if (!raw) return true
+  return !['0', 'false', 'no', 'off'].includes(raw)
 }
 
 export function assertFreeModel(model) {

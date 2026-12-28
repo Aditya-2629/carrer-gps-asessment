@@ -250,7 +250,7 @@ export function runWiredPipeline(rawResume, {
       return [...byCat].map(([category, names]) => ({ category, names })) })(),
   }
   const gateResult = runGateRepairLoopSync(structuredForGate, {
-    maxIterations: 4, maxWriterCalls: 2, writerRetryFn, criticTenseFn,
+    maxIterations: 4, maxWriterCalls: 3, writerRetryFn, criticTenseFn,
     // Detail/depth gate (26 Dec): original pointers + bullet length in the
     // gate; weaving plan in the proof-only audit.
     gateOpts: { originalBullets, keywords: jdLabels },
