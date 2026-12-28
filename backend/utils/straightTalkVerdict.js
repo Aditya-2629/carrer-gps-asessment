@@ -17,10 +17,13 @@ function toNum(v, fallback = 0) {
   return fallback
 }
 
+// Round48: object/array/bool String() se "[object Object]"/"10"/"true"
+// ban ke candidate report mein fake role/visa/years banta tha — sirf asal string.
+const str48 = (v) => (typeof v === 'string' ? v.trim() : '')
 function parseExperienceYears(exp) {
   if (typeof exp === 'number' && Number.isFinite(exp)) return exp
-  if (!exp) return null
-  const s = String(exp).trim().toLowerCase()
+  if (typeof exp !== 'string' || !exp.trim()) return null
+  const s = exp.trim().toLowerCase()
   if (/fresher|new grad|0\s*-\s*1|less than 1|<1/i.test(s)) return 0.5
   const range = s.match(/(\d+(?:\.\d+)?)\s*[-–to]+\s*(\d+(?:\.\d+)?)/)
   if (range) return (Number(range[1]) + Number(range[2])) / 2
@@ -59,7 +62,7 @@ export function buildStraightTalkVerdict({
   const li = linkedinAudit && typeof linkedinAudit === 'object' ? linkedinAudit : {}
   const sc = scorecards && typeof scorecards === 'object' ? scorecards : {}
 
-  const targetRole = String(ans.targetRole || fd.targetRole || 'your target role').trim()
+  const targetRole = str48(ans.targetRole) || str48(fd.targetRole) || 'your target role'
   const applications90d = toNum(f90.applications90d ?? ans.applications90d ?? fd.applications90d ?? fd.applications ?? fd.totalApplications, 0)
   const screens = toNum(
     f90.recruiterScreens ?? f90.recruiterScreens90d ?? f90.screens ?? f90.screens90d ?? f90.screeningCalls ??
@@ -80,7 +83,7 @@ export function buildStraightTalkVerdict({
     ? Number(((totalResponses / applications90d) * 100).toFixed(1))
     : 0
 
-  const phase = String(fd.phase || fd.phaseName || (fd.phaseId ? `Phase ${fd.phaseId}` : '') || '').trim()
+  const phase = str48(fd.phase) || str48(fd.phaseName) || (typeof fd.phaseId === 'number' ? `Phase ${fd.phaseId}` : '')
   const isPhase2 = /phase\s*2/i.test(phase) || fd.phaseId === 2
   const isPhase3 = /phase\s*3/i.test(phase) || fd.phaseId === 3
   const isPhase4 = /phase\s*4/i.test(phase) || fd.phaseId === 4
@@ -89,10 +92,14 @@ export function buildStraightTalkVerdict({
   const missingList = Array.isArray(ka.missingMarketSkillsRanked)
     ? ka.missingMarketSkillsRanked
     : (Array.isArray(ka.missingFromResume) ? ka.missingFromResume : [])
-  const missingTargetCount = toNum(ka.missingTargetCount, missingList.length)
+  const missingTargetCount = Math.max(0, toNum(ka.missingTargetCount, missingList.length))
   const skillsOnlyUnverified = Array.isArray(ka.skillsOnlyUnverified) ? ka.skillsOnlyUnverified : []
 
-  let marketMatchPct = ka.marketMatchPct ?? ka.matchRate ?? sc.marketAlignment ?? null
+  // Round48: [40]/true marketMatch <55 ban ke fake domain-mismatch signal
+  // deta tha — sirf asal number ya saaf numeric string, baaki missing.
+  const scalar48 = (v) => (typeof v === 'number' && Number.isFinite(v) ? v
+    : typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim()) ? Number(v.trim()) : null)
+  let marketMatchPct = scalar48(ka.marketMatchPct) ?? scalar48(ka.matchRate) ?? scalar48(sc.marketAlignment)
   if (marketMatchPct === null && (provenCount + missingTargetCount > 0)) {
     marketMatchPct = Math.round((provenCount / Math.max(1, provenCount + missingTargetCount)) * 100)
   }
@@ -101,24 +108,26 @@ export function buildStraightTalkVerdict({
   const exps = Array.isArray(resumeJson?.experiences)
     ? resumeJson.experiences
     : (Array.isArray(resumeJson?.experience) ? resumeJson.experience : [])
-  const resumeTitles = exps.map((e) => e?.role || e?.title || '').filter(Boolean)
+  const resumeTitles = exps.map((e) => str48(e?.role) || str48(e?.title)).filter(Boolean)
   const recentTitle = resumeTitles[0] || ''
 
   const totalExperienceYears = parseExperienceYears(
     resumeJson?.totalExperienceYears ?? ans.experience ?? ans.yearsOfExperience
   )
 
-  const targetedRaw = String(ans.targetedMatchPct ?? '').toLowerCase()
+  const targetedRaw = (typeof ans.targetedMatchPct === 'string' || typeof ans.targetedMatchPct === 'number'
+    ? String(ans.targetedMatchPct) : '').toLowerCase()
   const isLowTailoring =
     /low|none|rarely|never|0\s*-\s*25|under\s*25|<25|under\s*50|<50/.test(targetedRaw) ||
     (targetedRaw !== '' && !Number.isNaN(Number(targetedRaw)) && Number(targetedRaw) < 50)
 
-  const visa = String(ans.visa || ans.visaStatus || '').trim()
-  const linkedinScore = toNum(li.score ?? sc.linkedinScore ?? sc.linkedin, 100)
+  const visa = str48(ans.visa) || str48(ans.visaStatus)
+  const linkedinScore = Math.max(0, Math.min(100, toNum(li.score ?? sc.linkedinScore ?? sc.linkedin, 100)))
   const isFeaturedEmpty = Boolean(li.featuredEmpty || li.missingFeatured || (Array.isArray(li.featured) && li.featured.length === 0))
-  const connectionsCount = li.connectionsCount !== undefined && li.connectionsCount !== null
+  const connectionsRaw = li.connectionsCount !== undefined && li.connectionsCount !== null
     ? toNum(li.connectionsCount, null)
     : null
+  const connectionsCount = connectionsRaw !== null && connectionsRaw >= 0 ? connectionsRaw : null
   const discrepancyList = Array.isArray(discrepancies) ? discrepancies : []
 
   const signals = []
@@ -151,7 +160,7 @@ export function buildStraightTalkVerdict({
 
   // 3. skills_only_mirage (High)
   if (skillsOnlyUnverified.length >= 6) {
-    const sampleSkills = skillsOnlyUnverified.slice(0, 3).map((s) => (typeof s === 'string' ? s : s?.name || s?.skill)).filter(Boolean)
+    const sampleSkills = skillsOnlyUnverified.slice(0, 3).map((s) => (typeof s === 'string' ? s : str48(s?.name) || str48(s?.skill))).filter(Boolean)
     const sampleText = sampleSkills.length > 0 ? ` (like ${sampleSkills.join(', ')})` : ''
     signals.push({
       id: 'skills_only_mirage',
@@ -211,8 +220,8 @@ export function buildStraightTalkVerdict({
       const firstDisc = discrepancyList[0]
       const discDetail = typeof firstDisc === 'string'
         ? firstDisc
-        : (firstDisc?.title || firstDisc?.issue || firstDisc?.description || firstDisc?.detail || '')
-      gapParts.push(discDetail ? `Resume vs LinkedIn mismatch (${String(discDetail).slice(0, 90)})` : 'title or positioning contradictions between your Resume and LinkedIn')
+        : (str48(firstDisc?.title) || str48(firstDisc?.issue) || str48(firstDisc?.description) || str48(firstDisc?.detail))
+      gapParts.push(discDetail ? `Resume vs LinkedIn mismatch (${discDetail.slice(0, 90)})` : 'title or positioning contradictions between your Resume and LinkedIn')
     }
     if (isFeaturedEmpty) gapParts.push('an empty Featured section')
     if (connectionsCount !== null && connectionsCount < 300) gapParts.push(`only ${connectionsCount} connections`)

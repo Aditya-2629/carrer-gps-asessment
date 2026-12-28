@@ -29,11 +29,6 @@ const AI_BUZZWORD_REPLACEMENTS = [
   { regex: /\bquantified impact\b/gi, replace: 'numbers and results' },
   { regex: /\bquantified\b/gi, replace: 'backed by numbers' },
   { regex: /\bquantify\b/gi, replace: 'add numbers to' },
-  { regex: /\bstakeholders\b/gi, replace: 'managers and teams' },
-  { regex: /\bstakeholder\b/gi, replace: 'manager' },
-  { regex: /\barchitectures\b/gi, replace: 'system setups' },
-  { regex: /\barchitecture\b/gi, replace: 'system setup' },
-  { regex: /\barchitectural\b/gi, replace: 'system design' },
   { regex: /\balignment\b/gi, replace: 'match' },
   { regex: /\baligning\b/gi, replace: 'matching' },
   { regex: /\balign\b/gi, replace: 'match' },
@@ -63,8 +58,6 @@ const AI_BUZZWORD_REPLACEMENTS = [
   { regex: /\bseamless\b/gi, replace: 'smooth' },
   { regex: /\bmagic of\b/gi, replace: 'efficiency of' },
   { regex: /\bmagic\b/gi, replace: 'efficiency' },
-  { regex: /\bunlocking\b/gi, replace: 'achieving' },
-  { regex: /\bunlock\b/gi, replace: 'achieve' },
   { regex: /\bleveraging\b/gi, replace: 'using' },
   { regex: /\bleveraged\b/gi, replace: 'used' },
   { regex: /\bleverage\b/gi, replace: 'use' },
@@ -97,8 +90,12 @@ const AI_BUZZWORD_REPLACEMENTS = [
   { regex: /\bpivotal\b/gi, replace: 'key' },
 ]
 
+// Round70: array copy passthrough se asal report copy fake + array company/
+// title se asal id-lookup + array rewritten se asal whyItWorks banta tha.
+// Sirf asal string; non-string khaali honest, asal copy salamat.
+const s70 = (v) => (typeof v === 'string' ? v : '')
 export function cleanAiBuzzwords(text) {
-  if (!text || typeof text !== 'string') return text
+  if (!text || typeof text !== 'string') return ''
   let result = text
   for (const { regex, replace } of AI_BUZZWORD_REPLACEMENTS) {
     result = result.replace(regex, (match) => {
@@ -120,16 +117,16 @@ export function buildIdLookupMap(canonicalResume = {}) {
     []
   if (Array.isArray(experiences)) {
     experiences.forEach((exp, idx) => {
-      const company = exp.company || exp.employer || exp.companyName || exp.role || exp.title || 'experience'
-      const cleanCompany = String(company).split('|')[0].trim()
-      const expKeys = [`exp_${idx}`, `exp_${String(idx + 1).padStart(3, '0')}`, `exp_${idx + 1}`]
+      const company = s70(exp.company) || s70(exp.employer) || s70(exp.companyName) || s70(exp.role) || s70(exp.title) || 'experience'
+      const cleanCompany = company.split('|')[0].trim() || 'experience'
+      const expKeys = [...(idx === 0 ? ['exp_0'] : []), `exp_${String(idx + 1).padStart(3, '0')}`, `exp_${idx + 1}`] // Round38: plain form is 1-based (exp_1 = first, like exp_1_b1); exp_${idx} collided and exp_1 resolved to the SECOND company
       expKeys.forEach((k) => map.set(k.toLowerCase(), cleanCompany))
 
       const bullets = exp.bullets || exp.bulletPoints || []
       if (Array.isArray(bullets)) {
         bullets.forEach((_, bIdx) => {
           const bulletKeys = [
-            `exp_${idx}_b${bIdx}`,
+            ...(idx === 0 && bIdx === 0 ? ['exp_0_b0'] : []),
             `exp_${String(idx + 1).padStart(3, '0')}_b${String(bIdx + 1).padStart(2, '0')}`,
             `exp_${idx + 1}_b${bIdx + 1}`,
           ]
@@ -142,16 +139,16 @@ export function buildIdLookupMap(canonicalResume = {}) {
   const projects = canonicalResume?.projects || []
   if (Array.isArray(projects)) {
     projects.forEach((proj, idx) => {
-      const title = proj.title || proj.name || 'project'
-      const cleanTitle = String(title).split('|')[0].trim()
-      const projKeys = [`proj_${idx}`, `proj_${String(idx + 1).padStart(3, '0')}`, `proj_${idx + 1}`]
+      const title = s70(proj.title) || s70(proj.name) || 'project'
+      const cleanTitle = title.split('|')[0].trim() || 'project'
+      const projKeys = [...(idx === 0 ? ['proj_0'] : []), `proj_${String(idx + 1).padStart(3, '0')}`, `proj_${idx + 1}`]
       projKeys.forEach((k) => map.set(k.toLowerCase(), cleanTitle))
 
       const bullets = proj.bullets || []
       if (Array.isArray(bullets)) {
         bullets.forEach((_, bIdx) => {
           const bulletKeys = [
-            `proj_${idx}_b${bIdx}`,
+            ...(idx === 0 && bIdx === 0 ? ['proj_0_b0'] : []),
             `proj_${String(idx + 1).padStart(3, '0')}_b${String(bIdx + 1).padStart(2, '0')}`,
             `proj_${idx + 1}_b${bIdx + 1}`,
           ]
@@ -165,7 +162,7 @@ export function buildIdLookupMap(canonicalResume = {}) {
 }
 
 export function humanizeInternalIds(text, canonicalResume = {}) {
-  if (!text || typeof text !== 'string') return text
+  if (!text || typeof text !== 'string') return ''
   const lookup = buildIdLookupMap(canonicalResume)
 
   return text.replace(/\b(?:exp|proj|iss|edu|summary|skills)_\d+(?:_b\d+)?\b/gi, (matched) => {
@@ -183,8 +180,16 @@ export function humanizeInternalIds(text, canonicalResume = {}) {
 }
 
 export function humanizeCopy(text, canonicalResume = {}) {
-  if (!text || typeof text !== 'string') return text
-  let out = humanizeInternalIds(text, canonicalResume)
+  if (!text || typeof text !== 'string') return ''
+  // Round38: buzzword rewriting mangled links/emails in report copy
+  // (.../architecture-leveraging-guide -> .../system setup-using-guide,
+  // leverage@x.com -> use@x.com). Park them, restore after.
+  const parked = []
+  const park = (m) => { parked.push(m); return `\uE000${parked.length - 1}\uE001` }
+  let out = text
+    .replace(/https?:\/\/[^\s<>"')\]]+/gi, park)
+    .replace(/\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/g, park)
+  out = humanizeInternalIds(out, canonicalResume)
   out = cleanAiBuzzwords(out)
     .replace(/(\$\d+(?:\.\d+)?|\d+(?:\.\d+)?)\s*\/\s*(%|hours?|[KMB]\b|yrs?)/gi, (_m, num, unit) =>
       /^hours?$/i.test(unit) ? `${num} ${unit}` : `${num}${unit}`
@@ -192,25 +197,34 @@ export function humanizeCopy(text, canonicalResume = {}) {
     .replace(/\$(\d+(?:\.\d+)?)\s*\/\s*([KMB])\b/gi, '$$$1$2')
     .replace(/(\d+(?:\.\d+)?)\s*\/\s*%/g, '$1%')
     .replace(/\bPower\s*\/\s*BI\b/gi, 'Power BI')
-  return out
+  return out.replace(/\uE000(\d+)\uE001/g, (_m, i) => parked[Number(i)] ?? _m)
 }
 
-export function sanitizeReportObject(obj, canonicalResume = {}, depth = 0) {
-  if (!obj || depth > 8) return obj
+export function sanitizeReportObject(obj, canonicalResume = {}, depth = 0, seen = new WeakMap()) {
+  if (!obj) return obj
   if (typeof obj === 'string') return humanizeCopy(obj, canonicalResume)
-  if (Array.isArray(obj)) return obj.map((item) => sanitizeReportObject(item, canonicalResume, depth + 1))
-  if (typeof obj === 'object') {
-    const res = {}
-    for (const [key, val] of Object.entries(obj)) {
-      if (key === 'id' || key === 'bulletId' || key === 'itemId') {
-        res[key] = val
-      } else {
-        res[key] = sanitizeReportObject(val, canonicalResume, depth + 1)
-      }
-    }
-    return res
+  if (typeof obj !== 'object') return obj
+  // Round38: Date/non-plain objects became {} and depth>8 leaked internal
+  // IDs raw. Preserve non-plain, walk deep, cycle-safe via WeakMap.
+  if (seen.has(obj)) return seen.get(obj)
+  if (Array.isArray(obj)) {
+    const arr = []
+    seen.set(obj, arr)
+    for (const item of obj) arr.push(sanitizeReportObject(item, canonicalResume, depth + 1, seen))
+    return arr
   }
-  return obj
+  const proto = Object.getPrototypeOf(obj)
+  if (proto !== Object.prototype && proto !== null) return obj
+  const res = {}
+  seen.set(obj, res)
+  for (const [key, val] of Object.entries(obj)) {
+    if (key === 'id' || key === 'bulletId' || key === 'itemId') {
+      res[key] = val
+    } else {
+      res[key] = sanitizeReportObject(val, canonicalResume, depth + 1, seen)
+    }
+  }
+  return res
 }
 
 export function synthesizeWhyItWorks(original = '', rewritten = '', existingWhyItWorks = '') {
@@ -218,12 +232,12 @@ export function synthesizeWhyItWorks(original = '', rewritten = '', existingWhyI
     return existingWhyItWorks.trim()
   }
 
-  if (!rewritten || rewritten === original) {
+  if (!s70(rewritten) || rewritten === original) {
     return 'Shows your core technical tools and main job results.'
   }
 
-  const cleanOrig = String(original || '').trim().replace(/^[•\-*▪–—·\s]+/, '')
-  const cleanRw = String(rewritten || '').trim().replace(/^[•\-*▪–—·\s]+/, '')
+  const cleanOrig = s70(original).trim().replace(/^[•\-*▪–—·\s]+/, '')
+  const cleanRw = s70(rewritten).trim().replace(/^[•\-*▪–—·\s]+/, '')
 
   const origFirstWord = cleanOrig.split(/\s+/)[0] || ''
   const rwFirstWord = cleanRw.split(/\s+/)[0] || ''

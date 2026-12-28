@@ -23,12 +23,20 @@ const SPECIALIZATION_EXCLUSIONS = {
   supply_chain: new Set(['hipaa', 'medicaid', 'medicare', 'icd-10', 'hris', 'workday']),
 }
 
-export function filterSkillsBySpecialization(skills = [], { domain = '' } = {}) {
+export function filterSkillsBySpecialization(skills = [], opts = {}) {
+  // Round51: skills string passthrough (char-split lane), garbage
+  // skill passthrough, keyword ['HIPAA'] exclusion bypass, opts null crash.
+  const domain = opts && typeof opts === 'object' && typeof opts.domain === 'string' ? opts.domain : ''
   const excluded = SPECIALIZATION_EXCLUSIONS[domain]
-  if (!excluded || !Array.isArray(skills)) return skills
+  if (!Array.isArray(skills)) return []
   return skills.filter((item) => {
-    const name = typeof item === 'string' ? item : (item?.keyword || item?.name || '')
-    return !excluded.has(String(name).toLowerCase().trim())
+    const name = typeof item === 'string' ? item
+      : item && typeof item === 'object' && !Array.isArray(item)
+        ? (typeof item.keyword === 'string' ? item.keyword
+          : typeof item.name === 'string' ? item.name : '')
+        : null
+    if (!name || !name.trim()) return false
+    return !excluded || !excluded.has(name.toLowerCase().trim())
   })
 }
 
@@ -37,7 +45,12 @@ export async function filterTechnicalPostsWithJev(posts = [], targetRole = 'Prof
 
   const verifiedTechnicalPosts = []
   for (const post of posts) {
-    const text = String(post.text || post.content || post.body || '').trim()
+    // Round51: null post crash, text array asal post ban jaata tha.
+    if (!post || typeof post !== 'object' || Array.isArray(post)) continue
+    const rawText = typeof post.text === 'string' ? post.text
+      : typeof post.content === 'string' ? post.content
+      : typeof post.body === 'string' ? post.body : ''
+    const text = rawText.trim()
     if (text.length < 40) continue
 
     // Fast reject personal greetings and seasonal platitudes

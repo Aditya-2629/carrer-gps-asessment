@@ -1,4 +1,5 @@
 import React from 'react'
+import { safeHref } from '../../lib/safeHref' // Round26 PDF link scheme guard
 import {
   Document,
   Page,
@@ -622,7 +623,7 @@ export default function InterviewPrepDocPdf({ prepDoc = {} }) {
                   {sanitizeAscii(resItem.tool)} - {sanitizeAscii(resItem.title)}
                 </Text>
                 <Text style={styles.mutedText}>{sanitizeAscii(resItem.description)}</Text>
-                <Link src={resItem.url} style={styles.linkText}>
+                <Link src={safeHref(resItem.url)} style={styles.linkText}>
                   {resItem.url}
                 </Link>
               </View>

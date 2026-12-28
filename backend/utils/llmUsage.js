@@ -18,23 +18,33 @@
  * They are reported separately, never added on top.
  */
 
+// Round58: ['100']/true Number() se asal token/cost fake ban jaata tha
+// (exact-cost rule tootta) — asal number ya saaf numeric string hi.
+function num58(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null
+  if (typeof value === 'string' && /^-?\d+(?:\.\d+)?$/.test(value.trim())) return Number(value.trim())
+  return null
+}
 function toTokenCount(value) {
   if (value === null || value === undefined || value === '') return null
-  const n = Number(value)
+  const n = num58(value)
+  if (n === null) return null
   if (!Number.isFinite(n) || n < 0) return null
   return Math.round(n)
 }
 
 function toCost(value) {
   if (value === null || value === undefined || value === '') return null
-  const n = Number(value)
+  const n = num58(value)
+  if (n === null) return null
   if (!Number.isFinite(n) || n < 0) return null
   return n
 }
 
 export function roundUsd(value, digits = 6) {
-  const n = Number(value)
-  if (!Number.isFinite(n)) return null
+  const n = num58(value)
+  if (n === null) return null
+  if (typeof digits !== 'number' || !Number.isInteger(digits) || digits < 0 || digits > 12) digits = 6
   const f = 10 ** digits
   return Math.round(n * f) / f
 }
@@ -133,6 +143,7 @@ export function parseGeminiUsage(usageMetadata) {
  * Explicit token arguments win over the usage object.
  */
 export function normalizeUsage({ usage = null, usageMetadata = null, tokens = null, explicit = {} } = {}) {
+  if (!explicit || typeof explicit !== 'object' || Array.isArray(explicit)) explicit = {}
   let parsed
   if (usage && typeof usage === 'object' && Object.keys(usage).length > 0) {
     parsed = parseOpenAiUsage(usage)
@@ -212,7 +223,7 @@ const STAGE_CATEGORY_RULES = [
 ]
 
 export function stageCategoryFor(stage) {
-  const key = String(stage || '').trim().toUpperCase().replace(/-/g, '_')
+  const key = (typeof stage === 'string' ? stage : '').trim().toUpperCase().replace(/-/g, '_')
   if (!key) return 'other'
   for (const [category, pattern] of STAGE_CATEGORY_RULES) {
     if (pattern.test(key)) return category
@@ -283,7 +294,9 @@ function finalizeBucket(bucket, inrPerUsd) {
  * the total.
  */
 export function summarizeCostEntries(logs = [], { inrPerUsd = 94 } = {}) {
-  const rate = Number(inrPerUsd) > 0 ? Number(inrPerUsd) : 94
+  if (!Array.isArray(logs)) logs = []
+  const rateNum = num58(inrPerUsd)
+  const rate = rateNum !== null && rateNum > 0 ? rateNum : 94
   const byStage = new Map()
   const byCategory = new Map()
   const byProvider = new Map()
@@ -291,9 +304,9 @@ export function summarizeCostEntries(logs = [], { inrPerUsd = 94 } = {}) {
 
   for (const log of logs || []) {
     if (!log) continue
-    const stage = String(log.stage || 'LLM_GENERATION').trim().toUpperCase().replace(/-/g, '_') || 'LLM_GENERATION'
+    const stage = (typeof log.stage === 'string' && log.stage.trim() ? log.stage : 'LLM_GENERATION').trim().toUpperCase().replace(/-/g, '_')
     const category = stageCategoryFor(stage)
-    const provider = String(log.provider || 'unknown').toLowerCase()
+    const provider = (typeof log.provider === 'string' && log.provider ? log.provider : 'unknown').toLowerCase()
     if (!byStage.has(stage)) byStage.set(stage, { stage, category, bucket: emptyBucket() })
     if (!byCategory.has(category)) byCategory.set(category, emptyBucket())
     if (!byProvider.has(provider)) byProvider.set(provider, emptyBucket())
@@ -348,7 +361,7 @@ export function summarizeCostEntries(logs = [], { inrPerUsd = 94 } = {}) {
   const apifyUnknownCostCalls = (logs || []).filter(
     (log) =>
       log &&
-      String(log.provider || '').toLowerCase() === 'apify' &&
+      (typeof log.provider === 'string' ? log.provider.toLowerCase() : '') === 'apify' &&
       log.status !== 'failed' &&
       !(typeof log.costUsd === 'number' && log.costUsd > 0)
   ).length

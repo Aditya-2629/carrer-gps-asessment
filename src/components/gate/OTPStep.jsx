@@ -59,7 +59,7 @@ export default function OTPStep() {
     mutationFn: api.verifyOtp,
     onSuccess: (data) => {
       identifyCandidate(email)
-      trackEvent('assessment_submitted', { userId: data.userId, email })
+      trackEvent('assessment_submitted') // Round19 email/userId PostHog nahi
       setIsError(false)
       setIsVerifiedSuccess(true)
       setUserId(data.userId)

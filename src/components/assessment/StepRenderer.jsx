@@ -98,7 +98,7 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast, st
         setFormData('joiningStatus', value.joiningStatus || null)
         setFormData('applications90d', value.applications90d ?? null)
         setFormData('applications90dBand', value.applications90dBand ?? null)
-        setFormData('applications90dIsEstimate', Boolean(value.applications90dIsEstimate))
+        setFormData('applications90dIsEstimate', value.applications90dIsEstimate === true) // Round80
       } else if (step.name === 'apps30d') {
         const rawNum = parseRangeOrNumber(value, 0)
         const weekly = Math.round(rawNum / 4.33)

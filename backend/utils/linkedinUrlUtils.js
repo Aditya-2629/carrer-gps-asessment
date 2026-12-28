@@ -33,7 +33,8 @@ export default { normalizeLinkedInUrl, extractLinkedInUrl, classifyLinkedInInput
 /** Team5/patch07: the supplied field state — empty=not_provided,
  * filled but wrong format=invalid_format (not a silent not_provided). */
 export function classifyLinkedInInput(raw) {
-  if (!raw || !String(raw).trim()) return { state: 'not_provided', url: '' }
-  const url = normalizeLinkedInUrl(String(raw))
+  // Round58: ['linkedin.com/in/jane'] String() se ok-state fake tha.
+  if (typeof raw !== 'string' || !raw.trim()) return { state: raw == null || raw === '' ? 'not_provided' : 'invalid_format', url: '' }
+  const url = normalizeLinkedInUrl(raw)
   return url ? { state: 'ok', url } : { state: 'invalid_format', url: '' }
 }

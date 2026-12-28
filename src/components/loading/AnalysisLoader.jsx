@@ -21,7 +21,7 @@ import { api, normalizeReportData } from '../../lib/api'
 import { navigateTo } from '../../lib/navigation'
 import {
   readPersistedReportJobId, clearPersistedReportJobId, answersAlreadySaved,
-  progressForStage,
+  progressForStage, queueWaitText,
 } from '../../lib/reportJobRecovery.js'
 import brandLogo from '../../assets/images/crafture-logo.jpg'
 import CraftureAnimatedMascot from '../common/CraftureAnimatedMascot'
@@ -292,7 +292,12 @@ export default function AnalysisLoader() {
 
     setStageProgress((prev) => {
       const next = progressForStage(stage, prev.percent)
-      return { percent: next.percent, text: next.text || prev.text }
+      // Round8 honest waiting: queue position/ETA server se aaye to wahi
+      // sach screen par, generic "soon" nahi.
+      const text = stage === 'queued' && event.queuePosition != null
+        ? queueWaitText(event.queuePosition, event.estimatedWaitSeconds)
+        : (next.text || prev.text)
+      return { percent: next.percent, text }
     })
     if (stage === 'report_ready' && event.report) {
       handleReport(event.report)
@@ -336,6 +341,9 @@ export default function AnalysisLoader() {
         fallbackGetReport()
         return false
       }
+      if (job.queuePosition > 0) {
+        setStageProgress((prev) => ({ percent: Math.max(prev.percent, 5), text: queueWaitText(job.queuePosition, job.estimatedWaitSeconds) }))
+      }
       if (job.status === 'failed') {
         failed = true
         stopSelfHeal()
@@ -377,7 +385,7 @@ export default function AnalysisLoader() {
     const startPolling = (jobId) => {
       if (jobId) currentJobId = jobId
       if (pollTimer) { pollOnce(); return }
-      pollTimer = setInterval(pollOnce, 2500)
+      pollTimer = setInterval(pollOnce, 4000) // Round8: SSE primary hai; 2.5s poll 100 user par Render saturate karta tha
       pollOnce()
     }
 
@@ -486,6 +494,19 @@ export default function AnalysisLoader() {
         if (!active || redirectedRef.current) return
         await fallbackGetReport()
         if (redirectedRef.current) return
+        // Round8 queue/honest waiting: queue full ya rate limit par user
+        // drop nahi hoga — sach batao, page khula rahe to khud retry.
+        if ((err?.code === 'QUEUE_FULL' || err?.code === 'RATE_LIMITED' || err?.status === 429) && attempt < 30) {
+          const waitSecs = Math.min(Math.max(Number(err.retryAfterSeconds) || 60, 15), 60)
+          setStageProgress((prev) => ({
+            percent: Math.max(prev.percent, 5),
+            text: err?.code === 'QUEUE_FULL'
+              ? 'Many reports are in line right now. Your answers are saved — keep this page open and we will start yours automatically as space opens.'
+              : (err.message || 'Many people are using Career GPS right now. Please keep this page open — we will try again automatically.'),
+          }))
+          setTimeout(() => { if (active) beginWithRetry(attempt + 1) }, waitSecs * 1000)
+          return
+        }
         if (attempt < 3) {
           setStageProgress((prev) => ({ ...prev, text: 'Connection is slow. Trying again…' }))
           setTimeout(() => { if (active) beginWithRetry(attempt + 1) }, [3000, 8000, 15000][attempt])

@@ -20,12 +20,21 @@
  * hote — sirf preserve + flag hote hain.
  */
 
-const normText = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ')
+// Round49: object/true/array metric fake-present, string addedMetrics
+// char-char declared, string bullet list char-char pointer banta tha.
+const str49 = (v) => (typeof v === 'string' ? v : '')
+const metricStr49 = (v) => (typeof v === 'string' ? v : (typeof v === 'number' && Number.isFinite(v) ? String(v) : ''))
+const count49 = (v) => {
+  if (typeof v === 'number' && Number.isFinite(v)) return v
+  if (typeof v === 'string' && /^\d+(\.\d+)?$/.test(v.trim())) return Number(v.trim())
+  return null
+}
+const normText = (s) => str49(s).trim().toLowerCase().replace(/\s+/g, ' ')
 
 /** Metric declaration text mein hai ya nahi — number-core match. */
 export function metricPresentInText(metric, text) {
-  const m = String(metric || '').trim()
-  const t = String(text || '')
+  const m = metricStr49(metric).trim()
+  const t = str49(text)
   if (!m || !t) return false
   if (t.toLowerCase().includes(m.toLowerCase())) return true
   // Number core: "1,000+ document chunks" -> 1000 ; "35K+ users" -> 35k
@@ -34,53 +43,79 @@ export function metricPresentInText(metric, text) {
   const num = core[1]
   const suffix = (core[2] || '').toLowerCase()
   const flat = t.replace(/,/g, '').toLowerCase()
+  const escNum = num.replace('.', '\\.')
+  if (m.trimStart().startsWith('$')) {
+    return new RegExp(`\\$\\s*${escNum}\\s*${suffix}`).test(flat)
+  }
   if (suffix === 'k' || suffix === 'm') {
-    return new RegExp(`\\b${num.replace('.', '\\.')}\\s*${suffix}\\b`).test(flat)
+    return new RegExp(`\\b${escNum}\\s*${suffix}\\b`).test(flat)
       || flat.includes(`${num}${suffix}`)
   }
-  return new RegExp(`\\b${num.replace('.', '\\.')}\\b`).test(flat)
+  // Round37: suffix sach mein chahiye — "35%" declared, text mein sirf
+  // "35 users" ho to pehle gate pass ho jaata tha (declared metric text
+  // mein hai hi nahi, flag banna chahiye tha). %/+/x/$ exact.
+  if (suffix === '%') return new RegExp(`\\b${escNum}\\s*%`).test(flat)
+  if (suffix === '+') return new RegExp(`\\b${escNum}\\+`).test(flat)
+  const mult = m.match(new RegExp(`\\b${escNum}\\s*x\\b`, 'i'))
+  if (mult) return new RegExp(`\\b${escNum}\\s*x\\b`).test(flat)
+  return new RegExp(`\\b${escNum}\\b`).test(flat)
 }
 
 function writerTextOf(b) {
-  return b?.proposedRewrite || b?.rewrittenText || b?.readyToUseRewrite
+  const v = b?.proposedRewrite || b?.rewrittenText || b?.readyToUseRewrite
     || b?.rewritten || b?.rewrite || b?.suggestedRewrite || null
+  return typeof v === 'string' && v ? v : null
 }
+const strList49 = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' || (typeof x === 'number' && Number.isFinite(x))) : [])
 
 /**
  * Full pointer list: audit (dashboard) + writer bullets merge.
  * Har entry mein original + proposedRewrite (writer text) dono rehte
  * hain, chahe scorecard ne rewrite null kiya ho.
  */
-export function buildFullBulletList({ auditBullets = [], writerBullets = [] } = {}) {
+export function buildFullBulletList(input = {}) {
+  const { auditBullets: auditIn = [], writerBullets: writerIn = [] } =
+    input && typeof input === 'object' ? input : {}
+  const auditBullets = Array.isArray(auditIn) ? auditIn : []
+  const writerBullets = Array.isArray(writerIn) ? writerIn : []
+  // Round37: duplicate original/id par Map overwrite — do role mein ek
+  // jaisa bullet ho to dono pointer ko dusra rewrite milta tha, pehla
+  // gayab. Queue FIFO: har audit apna writer consume karta hai.
   const writerById = new Map()
   const writerByOriginal = new Map()
-  for (const w of writerBullets || []) {
-    if (w?.bulletId) writerById.set(String(w.bulletId), w)
+  const pushQ = (map, k, w) => { if (!map.has(k)) map.set(k, []); map.get(k).push(w) }
+  for (const w of writerBullets) {
+    if (w?.bulletId) pushQ(writerById, String(w.bulletId), w)
     const orig = normText(w?.original || w?.text || w?.originalText)
-    if (orig) writerByOriginal.set(orig, w)
+    if (orig) pushQ(writerByOriginal, orig, w)
   }
-  const seen = new Set()
+  const seen = new Set() // consumed writer objects
   const full = []
-  for (const b of auditBullets || []) {
-    const writer = (b?.bulletId && writerById.get(String(b.bulletId)))
-      || writerByOriginal.get(normText(b?.original || b?.text || b?.originalText))
+  for (const b of auditBullets) {
+    const takeQ = (map, k) => {
+      const q = k ? map.get(k) : null
+      while (q && q.length && seen.has(q[0])) q.shift()
+      return q && q.length ? q.shift() : null
+    }
+    const writer = takeQ(writerById, b?.bulletId ? String(b.bulletId) : null)
+      || takeQ(writerByOriginal, normText(b?.original || b?.text || b?.originalText))
       || null
     const proposedRewrite = writerTextOf(writer) || writerTextOf(b) || null
-    if (writer?.bulletId) seen.add(String(writer.bulletId))
+    if (writer) seen.add(writer)
     full.push({
       ...b,
-      bulletId: b?.bulletId || writer?.bulletId || null,
-      original: b?.original || b?.text || b?.originalText || writer?.original || '',
-      originalText: b?.originalText || b?.text || b?.original || writer?.original || '',
+      bulletId: (typeof b?.bulletId === 'string' && b.bulletId) || (typeof writer?.bulletId === 'string' && writer.bulletId) || null,
+      original: str49(b?.original) || str49(b?.text) || str49(b?.originalText) || str49(writer?.original),
+      originalText: str49(b?.originalText) || str49(b?.text) || str49(b?.original) || str49(writer?.original),
       // Scorecard ka rewrite (candidate-facing, null ho sakta hai) aur
       // writer ka asal text (proposedRewrite) — dono alag, koi gayab nahi.
       rewrite: b?.rewrite ?? null,
       proposedRewrite,
       rewrittenText: proposedRewrite,
-      addedMetrics: (Array.isArray(writer?.addedMetrics) && writer.addedMetrics.length)
-        ? writer.addedMetrics : (b?.addedMetrics || []),
-      addedKeywords: (Array.isArray(writer?.addedKeywords) && writer.addedKeywords.length)
-        ? writer.addedKeywords : (b?.addedKeywords || []),
+      addedMetrics: strList49(writer?.addedMetrics).length
+        ? strList49(writer?.addedMetrics) : strList49(b?.addedMetrics),
+      addedKeywords: strList49(writer?.addedKeywords).length
+        ? strList49(writer?.addedKeywords) : strList49(b?.addedKeywords),
       isNewAdded: Boolean(b?.isNewAdded || writer?.isNewAdded),
       metricStatus: writer?.metricStatus || b?.metricStatus || null,
       focusNote: b?.focusNote || writer?.focusNote || null,
@@ -88,20 +123,20 @@ export function buildFullBulletList({ auditBullets = [], writerBullets = [] } = 
   }
   // Writer bullets jo audit mein nahi aaye (naye added / id mismatch) —
   // woh bhi full list mein, pointer kabhi chup-chaap drop nahi.
-  for (const w of writerBullets || []) {
-    if (w?.bulletId && seen.has(String(w.bulletId))) continue
-    if (full.some((f) => normText(f.original) && normText(f.original) === normText(w?.original || w?.text))) continue
+  for (const w of writerBullets) {
+    if (seen.has(w)) continue
+    // Round37: same-original extra writer bhi pointer hai — drop nahi.
     const proposedRewrite = writerTextOf(w)
     full.push({
-      bulletId: w?.bulletId || null,
+      bulletId: (typeof w?.bulletId === 'string' && w.bulletId) || null,
       section: w?.section || 'experience',
-      original: w?.original || w?.text || '',
-      originalText: w?.original || w?.text || '',
+      original: str49(w?.original) || str49(w?.text),
+      originalText: str49(w?.original) || str49(w?.text),
       rewrite: proposedRewrite,
       proposedRewrite,
       rewrittenText: proposedRewrite,
-      addedMetrics: w?.addedMetrics || [],
-      addedKeywords: w?.addedKeywords || [],
+      addedMetrics: strList49(w?.addedMetrics),
+      addedKeywords: strList49(w?.addedKeywords),
       isNewAdded: Boolean(w?.isNewAdded),
       metricStatus: w?.metricStatus || null,
       focusNote: w?.focusNote || null,
@@ -115,9 +150,9 @@ export function declaredMetricGate(fullList = []) {
   const flags = []
   let declared = 0
   let inText = 0
-  for (const b of fullList) {
-    const text = b?.proposedRewrite || b?.rewrittenText || b?.rewrite || ''
-    for (const metric of b?.addedMetrics || []) {
+  for (const b of Array.isArray(fullList) ? fullList : []) {
+    const text = str49(b?.proposedRewrite) || str49(b?.rewrittenText) || str49(b?.rewrite)
+    for (const metric of strList49(b?.addedMetrics)) {
       declared += 1
       if (metricPresentInText(metric, text)) {
         inText += 1
@@ -125,7 +160,7 @@ export function declaredMetricGate(fullList = []) {
         flags.push({
           kind: 'declared_metric_text_mismatch',
           bulletId: b?.bulletId || null,
-          metric: String(metric),
+          metric: metricStr49(metric),
           action: 'Declared suggested metric rewritten text mein nahi hai — admin/prep mein candidate se verify karo, resume text mein claim mat karo jab tak text mein na aaye.',
         })
         b.metricStatus = 'declared_not_in_text'
@@ -139,8 +174,10 @@ export function declaredMetricGate(fullList = []) {
  * Showcase flag: filter ne kitne pointers teaser se bahar kiye.
  * Full list preserve hai, ye sirf visibility ke liye hai.
  */
-export function showcaseFilterFlag(fullCount, showcaseCount) {
-  if (!fullCount || showcaseCount >= fullCount) return null
+export function showcaseFilterFlag(fullIn, showcaseIn) {
+  const fullCount = count49(fullIn)
+  const showcaseCount = count49(showcaseIn)
+  if (!fullCount || showcaseCount === null || showcaseCount >= fullCount) return null
   return {
     kind: 'showcase_filter_applied',
     fullPointers: fullCount,

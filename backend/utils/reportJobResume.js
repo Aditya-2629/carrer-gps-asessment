@@ -34,7 +34,7 @@ export const JOB_MAX_ATTEMPTS = envInt('REPORT_JOB_MAX_ATTEMPTS', 6)
 export const JOB_MAX_AGE_MS = envInt('REPORT_JOB_MAX_AGE_MS', 24 * 3600e3, 3600e3)
 
 export function isLeaseLive(job, now = Date.now()) {
-  const exp = job?.leaseExpiresAt ? new Date(job.leaseExpiresAt).getTime() : 0
+  const exp = (typeof job?.leaseExpiresAt === 'string' || job?.leaseExpiresAt instanceof Date) ? new Date(job.leaseExpiresAt).getTime() : 0 // Round73 array lease date coercion nahi
   return Number.isFinite(exp) && exp > now
 }
 
@@ -43,15 +43,16 @@ export function isLeaseLive(job, now = Date.now()) {
  * expire ho chuka hai, ya lease isi worker ka hai). findOneAndUpdate ke
  * saath yehi filter do workers ko ek job par paid run karne se rokta hai.
  */
+const s73 = (v) => (typeof v === 'string' ? v : '') // Round73 array job/worker id Mongo claim mein passthrough nahi (queue lane)
 export function claimFilter(jobId, workerId = WORKER_ID, now = new Date()) {
   return {
-    _id: jobId,
+    _id: s73(jobId),
     status: { $in: ['queued', 'running'] },
     $or: [
       { leaseExpiresAt: { $exists: false } },
       { leaseExpiresAt: null },
       { leaseExpiresAt: { $lte: now } },
-      { workerId },
+      { workerId: s73(workerId) },
     ],
   }
 }
@@ -60,7 +61,7 @@ export function claimUpdate(workerId = WORKER_ID, now = new Date(), leaseMs = JO
   return {
     $set: {
       status: 'running',
-      workerId,
+      workerId: s73(workerId),
       heartbeatAt: now,
       leaseExpiresAt: new Date(now.getTime() + leaseMs),
       lastResumedAt: now,

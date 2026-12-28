@@ -9,11 +9,15 @@
  * khaali list kabhi nahi.
  */
 
-const norm = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ')
-const textOf = (b) => (typeof b === 'string' ? b : (b?.text || b?.bullet || b?.original || ''))
+// Round58: array/true/object bullet/company/summary String() se asal
+// pointer/summary fake + text-array par crash tha — string-only.
+const str58 = (v) => (typeof v === 'string' ? v : '')
+const norm = (s) => str58(s).trim().toLowerCase().replace(/\s+/g, ' ')
+const textOf = (b) => (typeof b === 'string' ? b : (str58(b?.text) || str58(b?.bullet) || str58(b?.original)))
 
 /** Canonical resume ke saare original pointers, section ke saath. */
 export function extractOriginalPointers(canonicalResume = {}) {
+  if (!canonicalResume || typeof canonicalResume !== 'object' || Array.isArray(canonicalResume)) canonicalResume = {}
   const pointers = []
   const pushSection = (items, section) => {
     ;(Array.isArray(items) ? items : []).forEach((item, itemIdx) => {
@@ -23,10 +27,10 @@ export function extractOriginalPointers(canonicalResume = {}) {
         const text = textOf(b)
         if (!text.trim()) return
         pointers.push({
-          bulletId: (typeof b === 'object' && b?.id) || `${section}_${itemIdx}_b${bulletIdx + 1}`,
+          bulletId: (typeof b === 'object' && (typeof b?.id === 'string' || typeof b?.id === 'number') && b.id) || `${section}_${itemIdx}_b${bulletIdx + 1}`,
           section,
-          company: item?.company || item?.employer || item?.name || item?.title || '',
-          roleTitle: item?.role || item?.title || '',
+          company: str58(item?.company) || str58(item?.employer) || str58(item?.name) || str58(item?.title),
+          roleTitle: str58(item?.role) || str58(item?.title),
           original: text,
           originalText: text,
         })
@@ -41,14 +45,24 @@ export function extractOriginalPointers(canonicalResume = {}) {
 function skillsWallOf(report, canonicalResume) {
   const categorized = report?.resume_agent?.categorizedSkills
     || report?.categorizedSkills || null
-  if (categorized && typeof categorized === 'object'
-    && Object.values(categorized).flat().filter(Boolean).length) return categorized
+  const cleanWall = (w) => {
+    if (!w || typeof w !== 'object' || Array.isArray(w)) return null
+    const out = {}
+    for (const [cat, list] of Object.entries(w)) {
+      if (!Array.isArray(list)) continue
+      const names = list.map((s) => (typeof s === 'string' ? s : str58(s?.name))).filter(Boolean)
+      if (names.length) out[cat] = names
+    }
+    return Object.keys(out).length ? out : null
+  }
+  const cleanCategorized = cleanWall(categorized)
+  if (cleanCategorized) return cleanCategorized
   const raw = canonicalResume?.skills
   if (Array.isArray(raw) && raw.length) {
-    return { Skills: raw.map((s) => (typeof s === 'string' ? s : s?.name)).filter(Boolean) }
+    const names = raw.map((s) => (typeof s === 'string' ? s : str58(s?.name))).filter(Boolean)
+    if (names.length) return { Skills: names }
   }
-  if (raw && typeof raw === 'object' && Object.values(raw).flat().filter(Boolean).length) return raw
-  return categorized || {}
+  return cleanWall(raw) || {}
 }
 
 /**
@@ -58,7 +72,8 @@ function skillsWallOf(report, canonicalResume) {
  * Gate/flag yahan sirf admin flag banta hai, report rukti nahi.
  */
 export function ensureCompleteReport(report, canonicalResume = {}) {
-  if (!report || typeof report !== 'object') return report
+  if (!report || typeof report !== 'object' || Array.isArray(report)) return report
+  if (!canonicalResume || typeof canonicalResume !== 'object' || Array.isArray(canonicalResume)) canonicalResume = {}
   const flags = []
   const originals = extractOriginalPointers(canonicalResume)
   const full = Array.isArray(report.allBulletRewrites) ? [...report.allBulletRewrites] : []
@@ -95,7 +110,7 @@ export function ensureCompleteReport(report, canonicalResume = {}) {
 
   // Summary: rewritten khaali ho to original summary, report aadhi nahi.
   const originalSummary = typeof canonicalResume?.summary === 'string'
-    ? canonicalResume.summary : (canonicalResume?.summary?.text || '')
+    ? canonicalResume.summary : str58(canonicalResume?.summary?.text)
   const ra = (report.resume_agent && typeof report.resume_agent === 'object')
     ? report.resume_agent : (report.resume_agent = {})
   // summaryOptimization kabhi null/non-object nahi (27 Dec live crash:
@@ -105,12 +120,12 @@ export function ensureCompleteReport(report, canonicalResume = {}) {
     ra.summaryOptimization = (report.summaryOptimization && typeof report.summaryOptimization === 'object')
       ? { ...report.summaryOptimization } : {}
   }
-  if (!String(ra.summaryOptimization.rewrittenSummary || '').trim() && originalSummary) {
+  if (!str58(ra.summaryOptimization.rewrittenSummary).trim() && originalSummary) {
     ra.summaryOptimization.rewrittenSummary = originalSummary
     ra.summaryOptimization.summarySource = 'original_fallback'
     flags.push({ kind: 'summary_filled_from_original', action: 'Rewritten summary khaali thi, original summary rakhi gayi taaki report poori rahe.' })
   }
-  if (!String(ra.summaryOptimization.originalSummary || '').trim() && originalSummary) {
+  if (!str58(ra.summaryOptimization.originalSummary).trim() && originalSummary) {
     ra.summaryOptimization.originalSummary = originalSummary
   }
 
@@ -124,13 +139,13 @@ export function ensureCompleteReport(report, canonicalResume = {}) {
 
   // Sections maujoodgi proof.
   const sections = {
-    summary: Boolean(String(ra.summaryOptimization.rewrittenSummary || originalSummary || '').trim()),
+    summary: Boolean((str58(ra.summaryOptimization.rewrittenSummary) || originalSummary).trim()),
     experience: originals.some((p) => p.section === 'experience')
-      || Boolean((canonicalResume.experiences || canonicalResume.experience || []).length),
+      || Boolean((Array.isArray(canonicalResume.experiences) ? canonicalResume.experiences : Array.isArray(canonicalResume.experience) ? canonicalResume.experience : []).length),
     projects: originals.some((p) => p.section === 'projects')
-      || Boolean((canonicalResume.projects || []).length),
+      || Boolean((Array.isArray(canonicalResume.projects) ? canonicalResume.projects : []).length),
     skills: wallCount > 0,
-    education: Boolean((canonicalResume.education || []).length),
+    education: Boolean((Array.isArray(canonicalResume.education) ? canonicalResume.education : []).length),
   }
   const present = originals.filter((o) => full.some((b) =>
     String(b.bulletId) === String(o.bulletId) || norm(b.original || b.originalText) === norm(o.original)

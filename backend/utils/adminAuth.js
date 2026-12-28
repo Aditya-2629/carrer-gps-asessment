@@ -7,25 +7,28 @@
 
 import crypto from 'crypto'
 
-const isProd = process.env.NODE_ENV === 'production'
+// Round8 fail-closed: default credentials/secret sirf explicit
+// development/test mein. NODE_ENV unset/staging par pehle known default
+// password chal jaata tha — ab env na ho to login band, khula nahi.
+const isDev = () => ['development', 'test'].includes(process.env.NODE_ENV)
 
 const getSessionSecret = () => {
-  if (isProd && !process.env.ADMIN_SESSION_SECRET) {
-    throw new Error('ADMIN_SESSION_SECRET environment variable must be set in production.')
+  if (!process.env.ADMIN_SESSION_SECRET && !isDev()) {
+    throw new Error('ADMIN_SESSION_SECRET environment variable must be set outside development.')
   }
   return process.env.ADMIN_SESSION_SECRET || 'crafture-admin-dev-secret-change-me'
 }
 
 const getAdminEmail = () => {
-  if (isProd && !process.env.ADMIN_EMAIL) {
-    throw new Error('ADMIN_EMAIL environment variable must be set in production.')
+  if (!process.env.ADMIN_EMAIL && !isDev()) {
+    throw new Error('ADMIN_EMAIL environment variable must be set outside development.')
   }
   return (process.env.ADMIN_EMAIL || 'inspiracustomer@gmail.com').toLowerCase()
 }
 
 const getAdminPassword = () => {
-  if (isProd && !process.env.ADMIN_PASSWORD) {
-    throw new Error('ADMIN_PASSWORD environment variable must be set in production.')
+  if (!process.env.ADMIN_PASSWORD && !isDev()) {
+    throw new Error('ADMIN_PASSWORD environment variable must be set outside development.')
   }
   return process.env.ADMIN_PASSWORD || 'crafture-admin-2026'
 }
@@ -46,8 +49,10 @@ const timingSafeEqual = (a, b) => {
  * Verifies admin credentials; returns a session token or null.
  */
 export function adminLogin(email, password) {
-  const emailOk = timingSafeEqual((email || '').trim().toLowerCase(), getAdminEmail())
-  const passOk = timingSafeEqual(password || '', getAdminPassword())
+  try { getAdminEmail(); getAdminPassword(); getSessionSecret() } catch { return null }
+  // Round18: object/array email-password par .trim crash = 500 (401 hona chahiye tha)
+  const emailOk = timingSafeEqual(typeof email === 'string' ? email.trim().toLowerCase().slice(0, 254) : '', getAdminEmail())
+  const passOk = timingSafeEqual(typeof password === 'string' ? password.slice(0, 512) : '', getAdminPassword())
   if (!emailOk || !passOk) return null
 
   const payload = { role: 'admin', email: getAdminEmail(), exp: Date.now() + TOKEN_TTL_MS }
@@ -60,15 +65,18 @@ export function adminLogin(email, password) {
  */
 export function verifyAdminToken(token) {
   if (!token || typeof token !== 'string' || !token.includes('.')) return { valid: false }
-  const [body, sig] = token.split('.')
+  const parts = token.split('.')
+  if (parts.length !== 2) return { valid: false } // Round30: body.sig.extra canonical nahi
+  const [body, sig] = parts
   if (!body || !sig) return { valid: false }
 
-  const expected = sign(body)
+  let expected
+  try { expected = sign(body) } catch { return { valid: false } }
   if (!timingSafeEqual(sig, expected)) return { valid: false }
 
   try {
     const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'))
-    if (!payload.exp || payload.exp < Date.now()) return { valid: false }
+    if (!Number.isFinite(payload.exp) || payload.exp < Date.now()) return { valid: false } // Round30 exp sirf number
     // Role check is mandatory: user session tokens share this exact
     // base64url(payload).hmac format, and when USER_SESSION_SECRET is not
     // set they are signed with ADMIN_SESSION_SECRET (userAuth fallback).

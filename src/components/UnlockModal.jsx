@@ -12,6 +12,7 @@ import {
 import { trackEvent } from '../lib/posthog'
 import { api } from '../lib/api'
 import useAppStore from '../store/useAppStore'
+import { safeHref } from '../lib/safeHref'
 import { SpotlightCard, MagnetButton, ShimmerButton, ShinyText } from './motion'
 
 const DEFAULT_HEADLINE = 'See your full report'
@@ -520,7 +521,7 @@ export default function UnlockModal({
             <MagnetButton as="div" className="w-full">
               <ShimmerButton
                 as="a"
-                href={bookingUrl}
+                href={safeHref(bookingUrl)}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => {

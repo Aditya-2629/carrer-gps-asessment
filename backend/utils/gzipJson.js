@@ -26,7 +26,23 @@ export function gzipJsonEnabled() {
 export function gzipJson(req, res, next) {
   if (!gzipJsonEnabled()) return next()
   const accept = String(req.headers?.['accept-encoding'] || '')
-  if (!/\bgzip\b/i.test(accept)) return next()
+  // Round37: "gzip;q=0" matlab client gzip NAHI chahta — pehle regex
+  // sirf shabd dekh ke gzip bhej deta tha, candidate ko garbled/failed
+  // JSON mil sakta tha. q-value parse: explicit gzip jeet-ta hai, warna *.
+  const qOf = (name) => {
+    for (const part of accept.split(',')) {
+      const [tok, ...params] = part.trim().split(';').map((x) => x.trim())
+      if (tok.toLowerCase() !== name) continue
+      // Round45: "gzip ; q = 0" (spaces) q parse miss karke gzip bhej
+      // deta tha jab client ne saaf mana kiya tha — garbled JSON risk.
+      const q = params.find((x) => /^q\s*=/i.test(x))
+      const v = q ? Number.parseFloat(q.replace(/^q\s*=\s*/i, '')) : 1
+      return Number.isFinite(v) ? v : 0
+    }
+    return null
+  }
+  const gzipQ = qOf('gzip') ?? qOf('*') ?? 0
+  if (!(gzipQ > 0)) return next()
 
   const originalJson = res.json.bind(res)
   res.json = (body) => {
@@ -38,13 +54,22 @@ export function gzipJson(req, res, next) {
       if (!text || Buffer.byteLength(text) < MIN_BYTES) {
         return originalJson(body)
       }
-      const gz = zlib.gzipSync(text, { level: 6 })
-      res.setHeader('Content-Type', 'application/json; charset=utf-8')
-      res.setHeader('Content-Encoding', 'gzip')
-      const vary = res.getHeader('Vary')
-      res.setHeader('Vary', vary ? `${vary}, Accept-Encoding` : 'Accept-Encoding')
-      res.removeHeader('Content-Length')
-      return res.end(gz)
+      // Round8 load pinpoint: gzipSync level-6 main thread par har bade
+      // JSON (report/poll/admin) ko block karta tha — 1-CPU Render par
+      // yahi easy-saturation ka ek root tha. Async zlib threadpool par.
+      zlib.gzip(text, { level: 6 }, (err, gz) => {
+        if (err || res.headersSent || res.writableEnded) {
+          if (!res.headersSent && !res.writableEnded) originalJson(body)
+          return
+        }
+        res.setHeader('Content-Type', 'application/json; charset=utf-8')
+        res.setHeader('Content-Encoding', 'gzip')
+        const vary = res.getHeader('Vary')
+        res.setHeader('Vary', vary ? `${vary}, Accept-Encoding` : 'Accept-Encoding')
+        res.removeHeader('Content-Length')
+        res.end(gz)
+      })
+      return res
     } catch {
       return originalJson(body)
     }

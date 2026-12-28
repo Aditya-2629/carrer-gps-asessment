@@ -5,7 +5,7 @@ import OTPStep from './OTPStep'
 import brandLogo from '../../assets/images/crafture-logo.jpg'
 import SpotlightCard from '../motion/SpotlightCard'
 import MascotReaction from '../common/MascotReaction'
-const mascotPoster = '/mascot/posters/wave-hello.webp' // nearest poster for idle (27 Dec)
+import { mascotWave as mascotPoster } from '../../assets/mascot' // Round7: bundled, no public-path 404
 
 export default function GatePhase() {
   const gateStep = useAppStore((s) => s.gateStep)

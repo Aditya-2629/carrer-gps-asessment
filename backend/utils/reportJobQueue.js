@@ -28,15 +28,19 @@ export class ReportJobQueue {
     estJobSeconds = envInt('REPORT_JOB_EST_SECONDS', 90),
     onPosition = null,
   } = {}) {
-    this.concurrency = Math.max(1, concurrency)
-    this.maxWaiting = Math.max(0, maxWaiting)
-    this.estJobSeconds = estJobSeconds
+    // Round45: NaN concurrency par pump kabhi chalta hi nahi tha
+    // (running.size < NaN = false) — candidate hamesha waiting mein.
+    const sane = (v, fb, min) => (Number.isFinite(v) && v >= min ? Math.floor(v) : fb)
+    this.concurrency = sane(concurrency, 4, 1)
+    this.maxWaiting = sane(maxWaiting, 100, 0)
+    this.estJobSeconds = sane(estJobSeconds, 90, 1)
     this.onPosition = onPosition
     this.running = new Set()
     this.runningSince = new Map() // jobId -> start ts (stuck detection)
     this.waiting = [] // FIFO [{ jobId, run, resolve, reject }]
     this.stopped = false // graceful shutdown: no new pumps, DB keeps jobs queued
-    this.metrics = { enqueued: 0, completed: 0, failed: 0, rejectedFull: 0 }
+    this.metrics = { enqueued: 0, completed: 0, failed: 0, rejectedFull: 0, droppedOnStop: 0, duplicateCompleted: 0 }
+    this.completedIds = new Map() // round5: tombstone, completed job re-enqueue = double-bill risk
   }
 
   /** 0 = running now, 1..n = waiting position, -1 = not in queue. */
@@ -72,6 +76,15 @@ export class ReportJobQueue {
     return Math.max(30, waves * this.estJobSeconds)
   }
 
+  // Round8 honest waiting: position ke saath sach wala andaaz wait bhi.
+  // "starts soon" position 100 par jhooth tha (~37 min). Estimate hai,
+  // labelled — frontend "about X min" dikhata hai, guarantee nahi.
+  estimatedWaitSeconds(position) {
+    if (!position || position <= 0) return 0
+    const waves = Math.ceil(position / this.concurrency)
+    return waves * this.estJobSeconds
+  }
+
   /**
    * Enqueue a job. Resolves { accepted:true, position } immediately when
    * admitted (position 0 = starts now); { accepted:false, retryAfterSeconds }
@@ -79,7 +92,13 @@ export class ReportJobQueue {
    */
   /** Graceful shutdown: running jobs finish/release, waiting jobs stay
    *  queued in Mongo and the next boot's orphan sweep re-queues them. */
-  stop() { this.stopped = true }
+  stop() {
+    this.stopped = true
+    // Round5: waiting entries stranded in-memory reported position forever
+    // in the dying process; DB orphan sweep owns them now, drop local copies.
+    this.metrics.droppedOnStop += this.waiting.length
+    this.waiting = []
+  }
 
   enqueue(jobId, run) {
     if (this.stopped) {
@@ -87,6 +106,11 @@ export class ReportJobQueue {
     }
     if (this.positionOf(jobId) !== -1) {
       return { accepted: true, position: this.positionOf(jobId), duplicate: true }
+    }
+    const doneAt = this.completedIds.get(jobId)
+    if (doneAt && Date.now() - doneAt < 10 * 60 * 1000) {
+      this.metrics.duplicateCompleted++
+      return { accepted: true, position: -1, duplicate: true, alreadyCompleted: true }
     }
     if (this.running.size >= this.concurrency && this.waiting.length >= this.maxWaiting) {
       this.metrics.rejectedFull++
@@ -99,7 +123,8 @@ export class ReportJobQueue {
     this.pump()
     this.notifyPositions()
     const nowPosition = this.positionOf(jobId)
-    return { accepted: true, position: nowPosition === -1 ? position : nowPosition }
+    const finalPosition = nowPosition === -1 ? position : nowPosition
+    return { accepted: true, position: finalPosition, estimatedWaitSeconds: this.estimatedWaitSeconds(finalPosition) }
   }
 
   notifyPositions() {
@@ -119,7 +144,7 @@ export class ReportJobQueue {
       this.notifyPositions()
       Promise.resolve()
         .then(() => entry.run())
-        .then(() => { this.metrics.completed++ })
+        .then(() => { this.metrics.completed++; this.completedIds.set(entry.jobId, Date.now()); if (this.completedIds.size > 500) this.completedIds.delete(this.completedIds.keys().next().value) })
         .catch(() => { this.metrics.failed++ })
         .finally(() => {
           this.running.delete(entry.jobId)

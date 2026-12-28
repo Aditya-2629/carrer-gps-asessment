@@ -34,16 +34,29 @@ export function todayPromptLine(now = new Date()) {
 
 // Role dates parse: "Jan 2022 - Present", "2022-01 - 2024-06", "2020 - 2023",
 // or separate startDate/endDate fields. Present/current = today (IST).
+// Round70: array startDate/endDate/dates String() coercion se asal tenure/
+// years fake bante the (summary years claim lane). Sirf asal string dates.
+const s70 = (v) => (typeof v === 'string' ? v : '')
 export function parseRoleSpan(role = {}, today = todayIST()) {
   const parseOne = (p, isEnd) => {
-    const s = String(p || '').trim()
+    const s = s70(p).trim()
     if (!s) return null
-    if (/present|current|now|ongoing|till\s*date/i.test(s)) return today.monthIndex
-    let m = s.match(/([A-Za-z]{3,9})\.?\s+(\d{4})/)
-    if (m && MONTHS[m[1].slice(0, 3).toLowerCase()] !== undefined)
-      return Number(m[2]) * 12 + MONTHS[m[1].slice(0, 3).toLowerCase()]
-    m = s.match(/(\d{4})[-/](\d{1,2})/)
-    if (m) return Number(m[1]) * 12 + (Number(m[2]) - 1)
+    if (/\b(present|current|now|ongoing)\b|till\s*date/i.test(s)) return today.monthIndex
+    // Round39: sirf asal month naam (Marketing 2022 -> March nahi),
+    // month 1-12 validate (2022-13 Jan 2023 / 2022-00 Dec 2021 nahi),
+    // MM/YYYY bhi (06/2022 pehle Jan 2022 ban jaata tha).
+    let m = s.match(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{4})\b/i)
+    if (m) return Number(m[2]) * 12 + MONTHS[m[1].slice(0, 3).toLowerCase()]
+    m = s.match(/\b(\d{4})[-/](\d{1,2})\b/)
+    if (m) {
+      const mo = Number(m[2])
+      return mo >= 1 && mo <= 12 ? Number(m[1]) * 12 + (mo - 1) : null
+    }
+    m = s.match(/\b(\d{1,2})[-/](\d{4})\b/)
+    if (m) {
+      const mo = Number(m[1])
+      return mo >= 1 && mo <= 12 ? Number(m[2]) * 12 + (mo - 1) : null
+    }
     m = s.match(/\b(\d{4})\b/)
     if (m) return Number(m[1]) * 12 + (isEnd ? 11 : 0)
     return null
@@ -51,22 +64,31 @@ export function parseRoleSpan(role = {}, today = todayIST()) {
   let start = null; let end = null; let isCurrent = false
   if (role.startDate || role.endDate) {
     start = parseOne(role.startDate, false)
-    isCurrent = /present|current|now|ongoing/i.test(String(role.endDate || ''))
+    isCurrent = /present|current|now|ongoing/i.test(s70(role.endDate))
       || role.isCurrent === true
     end = isCurrent ? today.monthIndex : parseOne(role.endDate, true)
   } else {
-    const parts = String(role.dates || '').split(/\s*[-–—]\s*/)
-    isCurrent = /present|current|now|ongoing/i.test(String(role.dates || ''))
+    // Round39: dash-split YYYY-MM ke andar bhi kaat deta tha
+    // ("2022-06 - 2024-01" start Jan 2022, 5 mahine inflate).
+    // Date atoms nikalo: pehla start, dusra end.
+    const atoms = s70(role.dates).match(
+      /\b(?:present|current|now|ongoing)\b|till\s*date|\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+\d{4}\b|\b\d{4}[-/]\d{1,2}\b|\b\d{1,2}[-/]\d{4}\b|\b\d{4}\b/gi,
+    ) || []
+    isCurrent = /\b(present|current|now|ongoing)\b/i.test(s70(role.dates))
       || role.isCurrent === true || role.isCurrentRole === true
-    if (parts.length >= 2) {
-      start = parseOne(parts[0], false)
-      end = parseOne(parts.slice(1).join('-'), true)
-    } else {
-      start = parseOne(role.dates, false)
-      end = isCurrent ? today.monthIndex : parseOne(role.dates, true)
+    if (atoms.length >= 2) {
+      start = parseOne(atoms[0], false)
+      end = parseOne(atoms[1], true)
+    } else if (atoms.length === 1) {
+      start = parseOne(atoms[0], false)
+      end = isCurrent ? today.monthIndex : parseOne(atoms[0], true)
     }
   }
-  if (start === null || end === null || end < start) return null
+  if (start === null || end === null) return null
+  // Round39: future end (typo/hallucination Dec 2062) 43 saal claimable
+  // bana deta tha — end aaj par cap, future start wala role drop.
+  end = Math.min(end, today.monthIndex)
+  if (end < start) return null
   return { start, end, isCurrent }
 }
 
@@ -81,9 +103,9 @@ export function computeDateFacts(roles = [], now = new Date()) {
     const span = parseRoleSpan(role, today)
     if (!span) continue
     spans.push({
-      title: role.title || role.role || role.roleTitle || '',
-      company: role.company || role.employer || '',
-      dates: role.dates || `${role.startDate || ''} - ${role.endDate || ''}`.trim(),
+      title: s70(role.title) || s70(role.role) || s70(role.roleTitle) || '',
+      company: s70(role.company) || s70(role.employer) || '',
+      dates: s70(role.dates) || `${s70(role.startDate)} - ${s70(role.endDate)}`.trim(),
       ...span,
       months: span.end - span.start + 1,
     })
@@ -159,12 +181,12 @@ export function formatDateFactsBlock(facts) {
 // If already injected, not again (idempotent).
 export function injectTodayIntoMessages(messages, { roles = null, dateFacts = null, now = new Date() } = {}) {
   const list = Array.isArray(messages) ? messages.map((m) => ({ ...m })) : []
-  const already = list.some((m) => String(m?.content || '').includes("Today's date is"))
+  const already = list.some((m) => s70(m?.content).includes("Today's date is"))
   if (already) return { messages: list, injected: false, dateFacts: dateFacts || null }
   const facts = dateFacts || (roles?.length ? computeDateFacts(roles, now) : null)
   const block = facts?.exercised ? formatDateFactsBlock(facts) : todayPromptLine(now)
   const sysIdx = list.findIndex((m) => m.role === 'system')
-  if (sysIdx >= 0) list[sysIdx] = { ...list[sysIdx], content: `${block}\n\n${list[sysIdx].content || ''}` }
+  if (sysIdx >= 0) list[sysIdx] = { ...list[sysIdx], content: `${block}\n\n${s70(list[sysIdx].content)}` }
   else list.unshift({ role: 'system', content: block })
   return { messages: list, injected: true, dateFacts: facts }
 }

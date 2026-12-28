@@ -44,7 +44,9 @@ export function generateUserToken(userId) {
 
 export function verifyUserToken(token) {
   if (!token || typeof token !== 'string' || !token.includes('.')) return { valid: false }
-  const [body, sig] = token.split('.')
+  const parts = token.split('.')
+  if (parts.length !== 2) return { valid: false } // Round30: body.sig.extra canonical nahi
+  const [body, sig] = parts
   if (!body || !sig) return { valid: false }
 
   let expected
@@ -53,7 +55,7 @@ export function verifyUserToken(token) {
 
   try {
     const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'))
-    if (!payload.exp || payload.exp < Date.now()) return { valid: false }
+    if (!Number.isFinite(payload.exp) || payload.exp < Date.now()) return { valid: false } // Round30 exp sirf number
     // An admin token must never act as a user token (same format, and the
     // secret falls back to ADMIN_SESSION_SECRET when USER_SESSION_SECRET
     // is unset): require a userId and reject the admin role outright.

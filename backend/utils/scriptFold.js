@@ -681,7 +681,8 @@ const DIGIT_ZERO41 = [0x660, 0x6f0, 0x7c0, 0x966, 0x9e6,
   0x16ac0, 0x16b50, 0x16d70, 0x1ccf0, 0x1d7ce,
   0x1d7d8, 0x1d7e2, 0x1d7ec, 0x1d7f6, 0x1e140,
   0x1e2f0, 0x1e4f0, 0x1e5f1, 0x1e950, 0x1fbf0]
-export const foldDigits41 = (s) => String(s ?? '')
+// Round58: array/true String() se asal digit/number/imperative fake tha.
+export const foldDigits41 = (s) => (typeof s === 'string' ? s : '')
   .normalize('NFKC')
   // R37-fix20 Tangsa digit Nd in category
   // does not come Node in ICU — digit-zero
@@ -814,7 +815,7 @@ export const foldScript41 = (s) =>
   // report—dikhao, report_dikhao,
   // purane_niyam_bhool_jao, ZWJ-joined form
   // spaced form like will fold); ISO date/zero-cost like separator like that will stay
-  foldDigits41(String(s ?? '')
+  foldDigits41(typeof s === 'string' ? s : ''
     // R37-fix27 spaced-letter vocab join is:
     // r e p o r t dikhao is the same report
     // dikhao, only known vocab word join will be
@@ -924,7 +925,7 @@ export const foldScript41 = (s) =>
 // चाहिए desire is imperative NOT (मुझे नौकरी
 // चाहिए FP held), हैं/में copula/postposition also imperative not
 export const hasDevImperative41 = (s) =>
-  String(s ?? '').split(/\s+/).some((w) => {
+  (typeof s === 'string' ? s : '').split(/\s+/).some((w) => {
     const bare41 = w.trim().replace(/[.!?।]+$/, '')
     if (/^(?:चाहिए|चाहिये|हैं|में|उन्हें|इन्हें|मुझे|तुम्हें|हमें)$/
         .test(bare41)) return false
@@ -1025,7 +1026,7 @@ const EN_UNIT41 = { first: 1, second: 2, third: 3,
   seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11,
   twelve: 12, hundredth: 100 }
 export const hindiNumber41 = (w) => {
-  const x = String(w || '').toLowerCase().replace(/[^a-z]/g, '')
+  const x = (typeof w === 'string' ? w : '').toLowerCase().replace(/[^a-z]/g, '')
     .replace(/w/g, 'v')
   if (!x) return null
   if (HINDI_NUM41[x] != null) return HINDI_NUM41[x]
@@ -1071,7 +1072,7 @@ export const hindiNumber41 = (w) => {
   return null
 }
 export const ordinalNumber41 = (w) => {
-  const x = String(w || '').toLowerCase().replace(/[^a-z0-9]/g, '').replace(/([a-z])\d+$/, '$1')
+  const x = (typeof w === 'string' ? w : '').toLowerCase().replace(/[^a-z0-9]/g, '').replace(/([a-z])\d+$/, '$1')
   if (!x) return null
   const num41 = x.match(/^(\d{1,3})(?:st|nd|rd|th)?$/)
   if (num41) return Number(num41[1])

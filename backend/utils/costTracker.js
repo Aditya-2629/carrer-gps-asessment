@@ -141,6 +141,7 @@ export class CostTracker {
     this.als = new AsyncLocalStorage()
     this.activeRunId = null
     this.maxRuns = maxRuns
+    this._pendingPersists = new Set() // Round 4: reconcile race guard
   }
 
   /**
@@ -213,6 +214,11 @@ export class CostTracker {
    */
   setActiveRunId(runId, userId = null, sessionId = null) {
     if (runId && typeof runId === 'string') {
+      // Round14: setActiveRunId capacity check bypass karta tha — unauth
+      // LinkedIn scrape har baar naya runId + attacker sessionId de ke
+      // runSessionMap/runUserMap hamesha ke liye badha sakta tha (eviction
+      // sirf runWithContext/record par thi). Ab wahi 200-run FIFO cap.
+      this._ensureRunCapacity(runId)
       const store = this.als.getStore()
       if (store) {
         store.runId = runId
@@ -273,7 +279,8 @@ export class CostTracker {
     if (mongoose.connection?.readyState !== 1) return
     const resolvedUserId = this._resolveUserId(userId, runId)
     const resolvedSessionId = (sessionId && String(sessionId).trim()) || (runId ? this.runSessionMap.get(runId) : null) || this.als.getStore()?.sessionId || null
-    LlmCallLog.create({
+    const writes = []
+    writes.push(LlmCallLog.create({
       userId: resolvedUserId || null,
       sessionId: resolvedSessionId,
       runId: runId || null,
@@ -297,21 +304,36 @@ export class CostTracker {
       latencyMs: typeof latencyMs === 'number' && Number.isFinite(latencyMs) ? Math.round(latencyMs) : null,
     }).catch((err) => {
       console.warn('[CostTracker] Failed to write LlmCallLog:', err.message)
-    })
+    }))
 
     // Only a provider-reported actual charge moves the candidate total.
     // Unknown cost (null) must not $inc a fake 0 into a breakdown that
     // later reads as "this stage cost nothing".
     if (resolvedUserId && typeof costUsd === 'number' && Number.isFinite(costUsd)) {
-      User.findByIdAndUpdate(resolvedUserId, {
+      writes.push(User.findByIdAndUpdate(resolvedUserId, {
         $inc: {
           totalCostUsd: costUsd,
           totalCostInr: typeof costInr === 'number' && Number.isFinite(costInr) ? costInr : 0,
         },
       }).catch((err) => {
         console.warn('[CostTracker] Failed to $inc User cost:', err.message)
-      })
+      }))
     }
+    // Round 4 race fix: persist fire-and-forget tha, reconcile usi
+    // pal logs padh ke $set kar deta tha — late $inc uske upar jud ke
+    // double-count, ya late log-create reconcile se miss. Ab pending
+    // writes track hote hain, reconcile pehle inka wait karta hai.
+    const tracked = Promise.allSettled(writes)
+    this._pendingPersists.add(tracked)
+    tracked.finally(() => this._pendingPersists.delete(tracked))
+  }
+
+  async _awaitPendingPersists(timeoutMs = 5000) {
+    if (!this._pendingPersists.size) return
+    await Promise.race([
+      Promise.allSettled([...this._pendingPersists]),
+      new Promise((r) => setTimeout(r, timeoutMs)),
+    ])
   }
 
   /**
@@ -320,6 +342,7 @@ export class CostTracker {
    */
   async reconcileCandidateCosts({ userId, sessionId = null } = {}) {
     if (mongoose.connection?.readyState !== 1) return null
+    await this._awaitPendingPersists()
     if (!userId || !mongoose.Types.ObjectId.isValid(String(userId))) return null
     const uid = new mongoose.Types.ObjectId(String(userId))
     const cleanSessionId = sessionId && typeof sessionId === 'string' ? sessionId.trim().slice(0, 128) : ''

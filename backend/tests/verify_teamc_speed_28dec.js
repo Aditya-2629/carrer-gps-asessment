@@ -66,7 +66,7 @@ ok(scraper.includes('completedScrapeCache') && scraper.includes('30 * 60 * 1000'
 ok(scraper.includes('activeScrapes.has(cleanUrl)'), 'concurrent duplicate scrape dedupe')
 
 // 7) OTP bypass local only
-ok(otp.includes("LOCAL_OTP_BYPASS === '1' && process.env.NODE_ENV !== 'production'"), 'OTP bypass production mein kabhi nahi')
+ok(otp.includes("LOCAL_OTP_BYPASS === '1' && ['development', 'test'].includes(process.env.NODE_ENV)"), 'OTP bypass production mein kabhi nahi')
 
 // 8) Refresh/tab-close wiring present
 ok(fe.includes('localStorage') || read('src/lib/api.js').includes('persistReportJobId'), 'jobId persist (refresh/tab-close)')

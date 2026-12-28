@@ -8,7 +8,10 @@ const arr = (v) => (Array.isArray(v) ? v : [])
 const CYRILLIC_LOOKALIKE = { 'а':'a','е':'e','о':'o','р':'p','с':'c','х':'x','у':'y','і':'i','ј':'j','ѕ':'s','һ':'h','к':'k','м':'m','н':'h','т':'t','в':'b','А':'A','В':'B','Е':'E','К':'K','М':'M','Н':'H','О':'O','Р':'P','С':'C','Т':'T','Х':'X','І':'I','Ј':'J','Ѕ':'S',
   // Round-9 Greek lookalikes too (α/ο/ρ/τ...) — a variant title will merge
   'α':'a','β':'b','ε':'e','ι':'i','κ':'k','ν':'v','ο':'o','ρ':'p','τ':'t','υ':'u','χ':'x','Α':'A','Β':'B','Ε':'E','Η':'H','Ι':'I','Κ':'K','Μ':'M','Ν':'N','Ο':'O','Ρ':'P','Τ':'T','Χ':'X','Ζ':'Z' }
-export const normalizeTitleText = (s) => String(s || '').normalize('NFKC')
+// Round70: array title String() coercion se asal JD title/key/seniority fake
+// banta tha (USP JD lane). Sirf asal string, baaki khaali/plain honest.
+const s70 = (v) => (typeof v === 'string' ? v : '')
+export const normalizeTitleText = (s) => s70(s).normalize('NFKC')
   .replace(/[аеорсхуіјѕһкмнтвАВЕКМНОРСТХІЈЅαβεικνορτυχΑΒΕΗΙΚΜΝΟΡΤΧΖ]/g, (ch) => CYRILLIC_LOOKALIKE[ch] || ch)
 export const MAX_JD_SAMPLE = 100000
 /** Sample strict: only a real integer number 1..MAX. true/[10]/'10'/1e9 is not an honest claim. */
@@ -337,7 +340,7 @@ export function isGenericJdTitle(title) {
  */
 export function titleSeniorityLevel(title) {
   // Round-17 V.P. dotted acronym normalize (Assistant V.P. = AVP)
-  const t = ` ${String(title || '').toLowerCase().replace(/\bv\.p\./g, 'vp').replace(/\bs\.v\.p\./g, 'svp')} `
+  const t = ` ${s70(title).toLowerCase().replace(/\bv\.p\./g, 'vp').replace(/\bs\.v\.p\./g, 'svp')} `
   // Round-9 FP: Account Executive (sales plain) / Executive Assistant (junior)
   // They do not become senior from the word 'Executive' — before the executive check.
   // Round-10: a Senior/Lead prefix makes Account Executive / Executive Assistant
@@ -476,7 +479,10 @@ export function titleSeniorityLevel(title) {
 }
 /** YOE -> allowed max seniority. Unknown YOE = up to plain (no VP/Director/Head/Lead/Senior). */
 export function allowedSeniorityForYoe(years) {
-  const y = Number(years)
+  // Round48: Number([10])=10 se garbage YOE par VP/Director titles allow
+  // ho jaate the — sirf asal number ya saaf numeric string.
+  const y = typeof years === 'number' ? years
+    : typeof years === 'string' && /^-?\d+(\.\d+)?$/.test(years.trim()) ? Number(years.trim()) : NaN
   if (!Number.isFinite(y) || y <= 0) return 1
   if (y < 3) return 1
   if (y < 6) return 2

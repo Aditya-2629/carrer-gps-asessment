@@ -8,8 +8,11 @@ import { embedContentWithFallback } from './geminiClient.js'
 // ─────────────────────────────────────────────────
 
 // Generate real embedding via Gemini text-embedding-004 with multi-key fallback
+// Round71: array text chunkText crash + array-number cosine asal
+// similarity fake — sirf asal string / finite-number vector.
+const s71 = (v) => (typeof v === 'string' ? v : '')
 export const generateEmbedding = async (text) => {
-  if (!text || !text.trim()) return null
+  if (!s71(text).trim()) return null
   return await embedContentWithFallback(text)
 }
 
@@ -32,7 +35,8 @@ export const batchGenerateEmbeddings = async (texts) => {
 // ─────────────────────────────────────────────────
 
 export const cosineSimilarity = (vecA, vecB) => {
-  if (!vecA || !vecB || vecA.length === 0 || vecB.length === 0) return 0
+  if (!Array.isArray(vecA) || !Array.isArray(vecB) || vecA.length === 0 || vecB.length === 0) return 0
+  if (!vecA.every((x) => typeof x === 'number' && Number.isFinite(x)) || !vecB.every((x) => typeof x === 'number' && Number.isFinite(x))) return 0
   if (vecA.length !== vecB.length) return 0 // dimension mismatch = incomparable
 
   let dot = 0, normA = 0, normB = 0
@@ -50,7 +54,7 @@ export const cosineSimilarity = (vecA, vecB) => {
 // ─────────────────────────────────────────────────
 
 export const chunkText = (text, maxChunkSize = 500, overlapChars = 80) => {
-  if (!text) return []
+  if (!s71(text)) return []
   const cleanText = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim()
 
   // Split into paragraphs first

@@ -5,6 +5,7 @@ import { settleApifyRunCost } from './apifyRunCost.js'
 import { normalizeLinkedInUrl } from './linkedinUrlUtils.js'
 
 export const activeScrapes = new Map() // url -> Promise<profile>
+const scrapeStartTimes = [] // Round13 global hourly fresh-scrape cap (bounded by cap)
 // Completed-scrape cache (22:40 latency fix): background scrape 22:35
 // par hua, save-answers ne 22:37 par phir fresh scrape chalaya.
 // Same slug ka successful scrape 30 min reuse — duplicate Apify run
@@ -12,6 +13,8 @@ export const activeScrapes = new Map() // url -> Promise<profile>
 export const completedScrapeCache = new Map() // slug -> { at, profile }
 export const SCRAPE_CACHE_TTL_MS = 30 * 60 * 1000
 
+// Round59: array publicIdentifier/school/name String() se asal identity/profile fake tha — string-only.
+const s59=(v)=>typeof v==='string'?v:''
 export function normalizeLinkedinSlug(url) {
   if (!url || typeof url !== 'string') return ''
   const match = url.trim().match(/linkedin\.com\/in\/([^/?#]+)/i)
@@ -30,7 +33,7 @@ export function isLinkedinProfileMatchingUrl(profile, submittedUrl) {
   const profileUrl = profile.url || profile.profileUrl || profile.linkedinUrl || ''
   const profileSlug =
     normalizeLinkedinSlug(profileUrl) ||
-    String(profile.publicIdentifier || '').toLowerCase().trim()
+    s59(profile.publicIdentifier).toLowerCase().trim()
   if (!profileSlug) return false
   return profileSlug === expectedSlug
 }
@@ -86,9 +89,9 @@ export const extractImageUrl = (val) => {
  */
 export function mapApifyProfileToCanonical(profile = {}, formattedUrl = '', actorId = 'harvestapi/linkedin-profile-scraper') {
   const fullName =
-    profile.fullName ||
-    profile.name ||
-    [profile.firstName, profile.lastName].filter(Boolean).join(' ').trim() ||
+    s59(profile.fullName) ||
+    s59(profile.name) ||
+    [s59(profile.firstName), s59(profile.lastName)].filter(Boolean).join(' ').trim() ||
     'Not Specified'
 
   const rawPicture =
@@ -137,15 +140,15 @@ export function mapApifyProfileToCanonical(profile = {}, formattedUrl = '', acto
       .join(' – ')
 
     return {
-      title: exp.position || exp.title || exp.role || 'N/A',
-      company: exp.companyName || exp.company || 'N/A',
+      title: s59(exp?.position) || s59(exp?.title) || s59(exp?.role) || 'N/A',
+      company: s59(exp?.companyName) || s59(exp?.company) || 'N/A',
       companyLogo: exp.companyLogo === null ? null : (extractImageUrl(exp.companyLogo) || null),
       companyId: exp.companyId || exp.companyLinkedinUrl || null,
       duration: exp.duration || exp.dateRange || formattedDateRange || 'N/A',
       startDate: exp.startDate?.text || (exp.startDate?.year ? `${exp.startDate.month ? exp.startDate.month + '/' : ''}${exp.startDate.year}` : (typeof exp.startDate === 'string' ? exp.startDate : null)),
       endDate: exp.endDate?.text || (exp.endDate?.year ? `${exp.endDate.month ? exp.endDate.month + '/' : ''}${exp.endDate.year}` : (typeof exp.endDate === 'string' ? exp.endDate : null)),
       location: typeof exp.location === 'string' ? exp.location : (exp.location?.parsed?.text || exp.location?.linkedinText || ''),
-      description: exp.description || '',
+      description: s59(exp?.description),
     }
   })
 
@@ -185,12 +188,8 @@ export function mapApifyProfileToCanonical(profile = {}, formattedUrl = '', acto
           .filter(Boolean)
           .join(' – ')
 
-      const school = String(
-        edu.schoolName || edu.school || edu.institution || edu.university || edu.college || edu.organization || edu.name || edu.title || ''
-      ).trim()
-      const degree = String(
-        edu.degree || edu.degreeName || edu.qualification || edu.title || edu.program || ''
-      ).trim()
+      const school = (s59(edu.schoolName) || s59(edu.school) || s59(edu.institution) || s59(edu.university) || s59(edu.college) || s59(edu.organization) || s59(edu.name) || s59(edu.title)).trim()
+      const degree = (s59(edu.degree) || s59(edu.degreeName) || s59(edu.qualification) || s59(edu.title) || s59(edu.program)).trim()
 
       if (!school && !degree) return null
 
@@ -212,8 +211,8 @@ export function mapApifyProfileToCanonical(profile = {}, formattedUrl = '', acto
     : []
 
   const certifications = rawCerts.map((c) => ({
-    name: c.title || c.name || 'Certification',
-    issuer: c.issuedBy || c.issuer || c.organization || c.authority || 'N/A',
+    name: s59(c?.title) || s59(c?.name) || 'Certification',
+    issuer: s59(c?.issuedBy) || s59(c?.issuer) || s59(c?.organization) || s59(c?.authority) || 'N/A',
     issueDate: c.issuedAt || c.issueDate || c.date || c.year || '',
     url: c.url || c.licenseUrl || '',
   }))
@@ -233,15 +232,15 @@ export function mapApifyProfileToCanonical(profile = {}, formattedUrl = '', acto
       [p.startDate?.text || p.startDate, p.endDate?.text || p.endDate].filter(Boolean).join(' – ')
 
     return {
-      title: p.title || p.name || 'Project',
-      description: p.description || p.summary || '',
+      title: s59(p?.title) || s59(p?.name) || 'Project',
+      description: s59(p?.description) || s59(p?.summary),
       url: p.url || p.link || '',
       dates,
     }
   })
 
   const topSkills = Array.isArray(profile.topSkills)
-    ? profile.topSkills.map((s) => (typeof s === 'string' ? s : s?.name)).filter(Boolean)
+    ? profile.topSkills.map((s) => (typeof s === 'string' ? s : s59(s?.name))).filter(Boolean)
     : typeof profile.topSkills === 'string'
     ? profile.topSkills.split(/\s*[•·|,]\s*/).filter(Boolean)
     : []
@@ -265,10 +264,10 @@ export function mapApifyProfileToCanonical(profile = {}, formattedUrl = '', acto
 
   return {
     scraped_via: actorId,
-    url: formattedUrl || profile.url || '',
+    url: s59(formattedUrl) || s59(profile.url),
     fullName,
-    headline: profile.headline || 'Not Specified',
-    about: profile.about || profile.summary || 'Not Specified',
+    headline: s59(profile.headline) || 'Not Specified',
+    about: s59(profile.about) || s59(profile.summary) || 'Not Specified',
     location,
     pictureUrl,
     bannerUrl,
@@ -322,13 +321,33 @@ export const scrapeLinkedInProfile = (linkedinUrl, options = {}) => {
   const cached = completedScrapeCache.get(cleanUrl)
   if (cached && Date.now() - cached.at >= SCRAPE_CACHE_TTL_MS) completedScrapeCache.delete(cleanUrl)
   if (cached && Date.now() - cached.at < SCRAPE_CACHE_TTL_MS) {
-    console.log(`[ApifyScraper] Reusing cached LinkedIn scrape for: ${cleanUrl} (age ${Math.round((Date.now() - cached.at) / 1000)}s, 0 new Apify runs)`)
+    console.log(`[ApifyScraper] Reusing cached LinkedIn scrape (age ${Math.round((Date.now() - cached.at) / 1000)}s, 0 new Apify runs)`)
     return Promise.resolve(structuredClone(cached.profile))
   }
   if (activeScrapes.has(cleanUrl)) {
-    console.log(`[ApifyScraper] Deduplicating concurrent scrape for: ${cleanUrl}`)
+    console.log('[ApifyScraper] Deduplicating concurrent scrape') // Round22 URL log mein nahi
     return activeScrapes.get(cleanUrl)
   }
+  // Round9 spend guard: /scrape pre-OTP unauth hai (questionnaire flow),
+  // per-IP limiter distributed IPs ko nahi rokta. Global concurrent cap:
+  // cap full ho to naya scrape shuru hi nahi hota (Apify burn zero),
+  // profile null = honest could-not-access, candidate flow rukta nahi.
+  // Round13: concurrent cap tha, hourly nahi — rotating slugs se unauth
+  // sustained Apify burn hota rehta tha. Global hourly cap (env override),
+  // cap par honest could-not-access, candidate flow rukta nahi.
+  const maxPerHour = Math.max(1, Number(process.env.LINKEDIN_SCRAPE_MAX_PER_HOUR) || 180)
+  const hourAgo = Date.now() - 3600_000
+  while (scrapeStartTimes.length && scrapeStartTimes[0] < hourAgo) scrapeStartTimes.shift()
+  if (scrapeStartTimes.length >= maxPerHour) {
+    console.warn(`[ApifyScraper] ADMIN_FLAG linkedin_scrape_hourly_cap: ${scrapeStartTimes.length} fresh scrapes is ghante mein, deferring scrape`)
+    return Promise.resolve(null)
+  }
+  const maxConcurrent = Math.max(1, Number(process.env.LINKEDIN_SCRAPE_MAX_CONCURRENT) || 4)
+  if (activeScrapes.size >= maxConcurrent) {
+    console.warn(`[ApifyScraper] ADMIN_FLAG linkedin_scrape_cap: ${activeScrapes.size} scrapes already running, deferring scrape`)
+    return Promise.resolve(null)
+  }
+  scrapeStartTimes.push(Date.now()) // sirf asal start ginna hai
 
   const scrapePromise = (async () => {
     try {
@@ -420,7 +439,7 @@ export const scrapeLinkedInProfile = (linkedinUrl, options = {}) => {
             // Valid profile extracted successfully — verify slug matches requested URL
             const mapped = mapApifyProfileToCanonical(firstItem, formattedUrl, actorId)
             if (!isLinkedinProfileMatchingUrl(mapped, formattedUrl)) {
-              console.warn(`[ApifyScraper] Discarding mismatched profile returned for ${formattedUrl}`)
+              console.warn('[ApifyScraper] Discarding mismatched profile returned (URL mismatch)')
               return null
             }
             return mapped
@@ -440,7 +459,19 @@ export const scrapeLinkedInProfile = (linkedinUrl, options = {}) => {
 
   activeScrapes.set(cleanUrl, scrapePromise)
   scrapePromise.then((profile) => {
-    if (profile) completedScrapeCache.set(cleanUrl, { at: Date.now(), profile: structuredClone(profile) })
+    if (!profile) return
+    // Round12: completedScrapeCache unbounded tha — har distinct slug ka
+    // poora profile hamesha memory mein (TTL sirf same-slug re-hit par
+    // check hota tha), unauth scrape se Render free memory bhar sakti
+    // thi. Cap 200, expired pehle, phir oldest.
+    const now = Date.now()
+    for (const [k, v] of completedScrapeCache) {
+      if (now - v.at >= SCRAPE_CACHE_TTL_MS) completedScrapeCache.delete(k)
+    }
+    while (completedScrapeCache.size >= 200 && !completedScrapeCache.has(cleanUrl)) {
+      completedScrapeCache.delete(completedScrapeCache.keys().next().value)
+    }
+    completedScrapeCache.set(cleanUrl, { at: now, profile: structuredClone(profile) })
   }).catch(() => {})
   return scrapePromise
 }

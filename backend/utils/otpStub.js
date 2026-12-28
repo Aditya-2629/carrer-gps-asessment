@@ -11,7 +11,9 @@
 //    show up as zero-score attempts (adminLeadController).
 
 export function normalizeEmail(email) {
-  return String(email || '').toLowerCase().trim()
+  // Round74: ['a@b.com'] array coercion se asal email ban ke OTP stub
+  // rename/lookup mein jaata tha — email sirf asal string hi.
+  return typeof email === 'string' ? email.toLowerCase().trim() : ''
 }
 
 function isEmptyObject(value) {
@@ -23,7 +25,8 @@ function isEmptyObject(value) {
 // a resume, answers or any spend means this is a real candidate record —
 // never rename it on an unauthenticated OTP request.
 export function isRenamableOtpStub(user) {
-  if (!user) return false
+  // Round74: array user saare check pass karke renamable ban jaata tha.
+  if (!user || typeof user !== 'object' || Array.isArray(user)) return false
   if (user.isVerified) return false
   if (user.reportUnlocked || user.callBooked) return false
   if (!isEmptyObject(user.aiReport)) return false

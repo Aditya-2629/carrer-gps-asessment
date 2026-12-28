@@ -875,9 +875,9 @@ function ReportDashboardContent({ sharedReportId = null }) {
           setReportData(data.assessment)
           const ts = data.teaserSettings || {}
           setTeaserConfig((prev) => ({
-            teaserModeEnabled: Boolean(ts.teaserModeEnabled ?? prev.teaserModeEnabled),
+            teaserModeEnabled: (ts.teaserModeEnabled ?? prev.teaserModeEnabled) === true, // Round78: array unlock/teaser fake nahi
             teaserVisiblePercent: Number(ts.teaserVisiblePercent ?? prev.teaserVisiblePercent ?? 50),
-            reportUnlocked: Boolean(data.reportUnlocked),
+            reportUnlocked: data.reportUnlocked === true, // Round78
             callBookingUrl: ts.bookingUrl || prev.callBookingUrl,
             whatsappCtaNumber: ts.whatsappNumber || prev.whatsappCtaNumber,
             ctaHeadline: ts.ctaHeadline || prev.ctaHeadline,
@@ -915,17 +915,23 @@ function ReportDashboardContent({ sharedReportId = null }) {
 
     Promise.allSettled([
       fetch(`${apiBase}/settings/public`).then((r) => (r.ok ? r.json() : null)),
-      fetch(`${apiBase}/assessment/teaser-config${targetUserId ? `?userId=${encodeURIComponent(targetUserId)}` : ''}`).then((r) =>
-        r.ok ? r.json() : null
-      ),
+      // Round12: reportUnlocked ab sirf token-match par milta hai.
+      fetch(`${apiBase}/assessment/teaser-config${targetUserId ? `?userId=${encodeURIComponent(targetUserId)}` : ''}`, {
+        headers: (() => {
+          try {
+            const t = localStorage.getItem('crafture_session_token')
+            return t ? { Authorization: `Bearer ${t}` } : {}
+          } catch (_e) { return {} }
+        })(),
+      }).then((r) => (r.ok ? r.json() : null)),
     ]).then(([pubRes, userRes]) => {
       const pub = pubRes.status === 'fulfilled' ? pubRes.value : null
       const usr = userRes.status === 'fulfilled' ? userRes.value : null
       if (pub || usr) {
         setTeaserConfig((prev) => ({
-          teaserModeEnabled: Boolean(pub?.teaserModeEnabled ?? usr?.teaserModeEnabled ?? prev.teaserModeEnabled),
+          teaserModeEnabled: (pub?.teaserModeEnabled ?? usr?.teaserModeEnabled ?? prev.teaserModeEnabled) === true, // Round78
           teaserVisiblePercent: Number(pub?.teaserVisiblePercent ?? prev.teaserVisiblePercent ?? 50),
-          reportUnlocked: Boolean(usr?.reportUnlocked ?? prev.reportUnlocked),
+          reportUnlocked: (usr?.reportUnlocked ?? prev.reportUnlocked) === true, // Round78
           callBookingUrl: pub?.bookingUrl || usr?.callBookingUrl || prev.callBookingUrl,
           whatsappCtaNumber: pub?.whatsappNumber || usr?.whatsappCtaNumber || prev.whatsappCtaNumber,
           ctaHeadline: pub?.ctaHeadline || prev.ctaHeadline,
@@ -971,7 +977,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
   // Auto-refetch full unredacted report when unlocked but cached storeReportData still contains teaser redactions
   const hasRefetchedUnlockedRef = useRef(false)
   useEffect(() => {
-    const isUnlocked = Boolean(teaserConfig.reportUnlocked || storeReportData?.reportUnlocked)
+    const isUnlocked = teaserConfig.reportUnlocked === true || storeReportData?.reportUnlocked === true // Round78
     if (!isUnlocked || isMockPreview || sharedReportId || !storeReportData) return
     if (hasRefetchedUnlockedRef.current) return
 
@@ -1204,7 +1210,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
 
 
   const handleBookCall = async () => {
-    trackFunnelEvent('call_booking_clicked', { email, userId })
+    trackFunnelEvent('call_booking_clicked') // Round19 PII hata
     if (email) {
       try {
         await api.bookCall({ email })
@@ -1266,14 +1272,15 @@ function ReportDashboardContent({ sharedReportId = null }) {
 
   const forceTeaserPreview = typeof window !== 'undefined' && window.location.search.includes('teaser=true')
   const forceUnlockPreview = typeof window !== 'undefined' && window.location.search.includes('teaser=false')
-  const effectiveTeaserEnabled = teaserConfig.teaserModeEnabled || Boolean(reportData?.teaserModeEnabled)
-  const effectiveReportUnlocked = teaserConfig.reportUnlocked || Boolean(reportData?.reportUnlocked)
+  const effectiveTeaserEnabled = teaserConfig.teaserModeEnabled === true || reportData?.teaserModeEnabled === true // Round78
+  const effectiveReportUnlocked = teaserConfig.reportUnlocked === true || reportData?.reportUnlocked === true // Round78
   const isTeaserLocked = Boolean(
     ((effectiveTeaserEnabled && !effectiveReportUnlocked) || forceTeaserPreview) && !forceUnlockPreview
   )
 
   const bookingUrl = teaserConfig.callBookingUrl || reportData?.callBookingUrl || 'https://superprofile.bio/bookings/crafture?sessionId=678f9349e36a40199ee74cbe'
-  const cleanWhatsappNum = String(teaserConfig.whatsappCtaNumber || reportData?.whatsappCtaNumber || '').replace(/\D/g, '')
+  const rawWhatsappNum = typeof teaserConfig.whatsappCtaNumber === 'string' ? teaserConfig.whatsappCtaNumber : (typeof reportData?.whatsappCtaNumber === 'string' ? reportData.whatsappCtaNumber : '') // Round78: array number fake nahi
+  const cleanWhatsappNum = rawWhatsappNum.replace(/\D/g, '')
   const waText = `Hi Crafture team, I'm ${candidateName || 'a candidate'} targeting ${targetRole || 'my next role'} and would like to unlock my complete Career GPS Report & Updated ATS Resume.`
   const whatsappUnlockUrl = cleanWhatsappNum
     ? `https://wa.me/${cleanWhatsappNum}?text=${encodeURIComponent(waText)}`
@@ -1317,7 +1324,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
   }
 
   const handleDownloadPdf = async () => {
-    trackFunnelEvent('pdf_downloaded', { source: 'sticky_nav', isTeaserLocked, candidateName })
+    trackFunnelEvent('pdf_downloaded', { source: 'sticky_nav', isTeaserLocked }) // Round19 naam hata
     setIsDownloadingPdf(true)
     try {
       const resolvedSocialConfig = teaserConfig.socialLinksConfig || reportData?.socialLinksConfig || null
@@ -1594,7 +1601,9 @@ function ReportDashboardContent({ sharedReportId = null }) {
           className="print:hidden fixed left-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] sm:left-6 sm:bottom-6 z-40 inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-emerald-600/40 bg-[var(--surface-raised)] px-3.5 py-2 text-xs sm:text-sm font-semibold text-emerald-700 dark:text-emerald-400 shadow-lg hover:bg-emerald-50 dark:hover:bg-emerald-950 transition-colors cursor-pointer"
         >
           <Ticket size={16} weight="bold" />
-          Have a coupon?
+          {/* Round 4 phone: pill chhota — report text kam dhake */}
+          <span className="sm:hidden">Coupon</span>
+          <span className="hidden sm:inline">Have a coupon?</span>
         </button>
       )}
       <CouponModal

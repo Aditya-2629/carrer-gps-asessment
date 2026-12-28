@@ -40,6 +40,10 @@ const TYPES = [
 ]
 
 function compressImageToDataUrl(file, maxDim = 1280, quality = 0.78) {
+  // Round34: pehle file size/dimension dono unbounded the — badi photo
+  // ya decompression-bomb image candidate phone par FileReader+decode
+  // mein freeze kar sakti thi. Asal screenshot kuch MB ke andar hota hai.
+  if (!file || file.size > 12 * 1024 * 1024) return Promise.reject(new Error('Image too large'))
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onerror = () => reject(new Error('Failed to read image'))
@@ -47,6 +51,10 @@ function compressImageToDataUrl(file, maxDim = 1280, quality = 0.78) {
       const img = new Image()
       img.onerror = () => reject(new Error('Invalid image file'))
       img.onload = () => {
+        if (!img.width || !img.height || img.width > 8192 || img.height > 8192 || img.width * img.height > 40 * 1000 * 1000) {
+          reject(new Error('Image dimensions too large'))
+          return
+        }
         let { width, height } = img
         if (width > maxDim || height > maxDim) {
           const ratio = Math.min(maxDim / width, maxDim / height)
@@ -151,7 +159,7 @@ export default function FeedbackWidget({ appName = 'Career GPS', version = '1.0.
         app: appName,
         type,
         message: message.trim(),
-        pageUrl: window.location.href,
+        pageUrl: (window.location.origin + window.location.pathname).replace(/\/report\/[^/]+/g, '/report/:id'), // Round25: pathname report-id bhi vault nahi
         ...(version ? { version } : {}),
         ...(contactEmail.trim() ? { contactEmail: contactEmail.trim() } : {}),
         ...(images.length ? { images } : {}),

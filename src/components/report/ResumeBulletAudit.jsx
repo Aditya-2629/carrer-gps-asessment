@@ -14,6 +14,7 @@ import { useReportGuideStore, GUIDE_EMOTIONS } from '../../store/useReportGuideS
 import { DiffReview } from '../diff-review'
 import { CopyButton } from '../copy-button'
 import TeaserLockBlock from '../TeaserLockBlock'
+import { safeHref } from '../../lib/safeHref'
 
 export function cleanRewriteText(text) {
   if (!text || typeof text !== 'string') return text
@@ -283,7 +284,7 @@ export default function ResumeBulletAudit({
               metric: item.hasQuantifier ?? (verdict === 'helping'),
               outcome: item.hasOutcomeVerb ?? (verdict === 'helping'),
             }
-      const isResponsibilityOnly = Boolean(item.isResponsibilityOnly)
+      const isResponsibilityOnly = item.isResponsibilityOnly === true // Round78: array fake nahi
 
       let rawCritique =
         linkedIssue?.diagnosis ||
@@ -314,7 +315,7 @@ export default function ResumeBulletAudit({
           whyItWorks: override?.whyItWorks || item.whyItWorks || '',
           addedMetrics: Array.isArray(item.addedMetrics) ? item.addedMetrics : [],
           addedKeywords: Array.isArray(item.addedKeywords) ? item.addedKeywords : [],
-          isNewAdded: Boolean(item.isNewAdded),
+          isNewAdded: item.isNewAdded === true, // Round78
           focusNote: item.focusNote || override?.whyItWorks || item.whyItWorks || '',
           severity,
           verdict,
@@ -337,7 +338,7 @@ export default function ResumeBulletAudit({
         whyItWorks: override?.whyItWorks || item.whyItWorks || item.why || linkedIssue?.whyItMatters || '',
         addedMetrics: Array.isArray(item.addedMetrics) ? item.addedMetrics : [],
         addedKeywords: Array.isArray(item.addedKeywords) ? item.addedKeywords : [],
-        isNewAdded: Boolean(item.isNewAdded),
+        isNewAdded: item.isNewAdded === true, // Round78
         focusNote: item.focusNote || override?.whyItWorks || item.whyItWorks || item.why || '',
         evidenceStatus: override?.evidenceStatus || item.evidenceStatus || linkedIssue?.evidenceStatus || null,
         confirmedMetric: override?.confirmedMetric || item.confirmedMetric || linkedIssue?.confirmedMetric || null,
@@ -604,7 +605,7 @@ export default function ResumeBulletAudit({
                 {/* 5-Part Compact Anatomy Indicators */}
                 <div className="flex flex-wrap items-center gap-1 overflow-visible">
                   {FIVE_PARTS.map(({ key, label, whatItMeans, whyItMatters }) => {
-                    const active = Boolean(item.fivePartFlags?.[key])
+                    const active = item.fivePartFlags?.[key] === true // Round78
                     return (
                       <div key={key} className="relative group/pill inline-flex">
                         <span
@@ -913,7 +914,7 @@ export default function ResumeBulletAudit({
                     }
                     const el = document.getElementById('next-action')
                     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-                    else if (bookingUrl) window.open(bookingUrl, '_blank', 'noopener,noreferrer')
+                    else if (bookingUrl && safeHref(bookingUrl) !== '#') window.open(safeHref(bookingUrl), '_blank', 'noopener,noreferrer')
                   }}
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[var(--surface-card)] border border-[var(--border-default)] hover:border-[var(--primary)] text-[var(--text-primary)] text-xs font-semibold shadow-sm transition-colors duration-150 cursor-pointer"
                 >

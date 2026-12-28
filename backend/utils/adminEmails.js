@@ -9,6 +9,15 @@ const ASSETS_DIR = path.resolve(__dirname, '../assets')
 const DEFAULT_RESEND_FROM = 'Crafture Career GPS <reports@mail.crafture.space>'
 const DEFAULT_RESEND_OTP_FROM = 'Crafture <otp@mail.crafture.space>'
 const DEFAULT_RESEND_REPLY_TO = 'adityacrafture@gmail.com'
+// Round9: candidate-controlled text (answers, name, role, AI text jo
+// candidate input se banta hai) email HTML mein raw jaata tha — admin
+// inbox HTML injection. Har aisi interpolation escHtml se jaayegi.
+// Round59: array naam/score/booking/whatsapp String()/Number() se asal email fake tha.
+const s59=(v)=>typeof v==='string'?v:''
+const n59=(v)=>typeof v==='number'&&Number.isFinite(v)?v:(typeof v==='string'&&/^-?\d+(\.\d+)?$/.test(v.trim())?Number(v.trim()):NaN)
+export const escHtml = (v) => (typeof v==='string'?v:(typeof v==='number'&&Number.isFinite(v)?String(v):''))
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;').replace(/'/g, '&#39;')
 const _mascotCache = new Map()
 let _logoAttachmentCache = undefined
 
@@ -84,9 +93,9 @@ export async function sendResendEmail({
     from: (from || process.env.RESEND_FROM_EMAIL || DEFAULT_RESEND_FROM).trim(),
     reply_to: (replyTo || process.env.RESEND_REPLY_TO || DEFAULT_RESEND_REPLY_TO).trim(),
     to: recipients,
-    subject: String(subject || 'Crafture Career GPS'),
-    html: String(html || ''),
-    text: String(text || ''),
+    subject: String(s59(subject) || 'Crafture Career GPS').replace(/[\r\n]+/g, ' ').slice(0, 300), // Round25 header injection defense
+    html: s59(html),
+    text: s59(text),
   }
   if (normalizedAttachments.length > 0) {
     payload.attachments = normalizedAttachments
@@ -124,34 +133,40 @@ export function resolvePublicFrontendUrl() {
 function extractReportMeta(user, aiReport, settings = {}) {
   const frontendBase = resolvePublicFrontendUrl()
   const reportUrl = `${frontendBase}/report/${user._id}`
-  const candidateName =
+  // Round25: naam/role candidate-controlled hain — CRLF subject header
+  // injection + 100k-char header crash class; ek line + cap yahin.
+  const oneLine = (v, n) => s59(v).replace(/[\r\n]+/g, ' ').trim().slice(0, n)
+  const candidateName = oneLine(
     user.resumeJson?.candidate?.name ||
     user.resumeJson?.candidate_name ||
     aiReport?.resume_agent?.candidateSnapshot?.name ||
     user.answers?.name ||
-    user.email?.split('@')[0] ||
-    'Candidate'
-  const safeName = String(candidateName).replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_') || 'Candidate'
-  const targetRole =
+    (typeof user.email==='string'?user.email.split('@')[0]:'') ||
+    'Candidate', 120) || 'Candidate'
+  const safeName = String(candidateName).replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_').slice(0, 60) || 'Candidate' // Round14: 100k-char naam = header-too-large crash class
+  const targetRole = oneLine(
     user.resumeJson?.target_role ||
     aiReport?.resume_agent?.candidateSnapshot?.targetRole ||
     user.answers?.targetRole ||
-    'your target role'
+    'your target role', 120) || 'your target role'
   const rawHealth = aiReport?.career_health_score
   const scoreVal =
     typeof rawHealth === 'object' && rawHealth !== null
-      ? Math.round(Number(rawHealth.overall ?? 72))
-      : Number.isFinite(Number(rawHealth))
-        ? Math.round(Number(rawHealth))
+      ? (Number.isFinite(n59(rawHealth.overall)) ? Math.round(n59(rawHealth.overall)) : 72)
+      : Number.isFinite(n59(rawHealth))
+        ? Math.round(n59(rawHealth))
         : 72
-  const bottleneckHeadline =
+  const bottleneckHeadline = oneLine(
     aiReport?.primary_bottleneck?.headline ||
     aiReport?.primary_bottleneck?.title ||
-    'Phase 2 Screening Conversion'
-  const bookingUrl =
-    settings?.callBookingUrl ||
-    'https://superprofile.bio/bookings/crafture?sessionId=678f9349e36a40199ee74cbe'
-  const cleanWa = String(settings?.whatsappCtaNumber || '').replace(/\D/g, '')
+    'Phase 2 Screening Conversion', 200)
+  // Round25: bookingUrl href mein raw jaata tha — javascript:/quote-break
+  // setting se inbox HTML injection. Sirf http(s), warna default.
+  const rawBooking = s59(settings?.callBookingUrl).trim()
+  const bookingUrl = /^https?:\/\/[^\s"'<>]+$/i.test(rawBooking)
+    ? rawBooking
+    : 'https://superprofile.bio/bookings/crafture?sessionId=678f9349e36a40199ee74cbe'
+  const cleanWa = s59(settings?.whatsappCtaNumber).replace(/\D/g, '')
   const waMsg = `Hi Crafture team, I'm ${candidateName} targeting ${targetRole} (Career Health Score: ${scoreVal}/100) and would like to unlock my complete Career GPS Report.`
   const whatsappUrl = cleanWa
     ? `https://wa.me/${cleanWa}?text=${encodeURIComponent(waMsg)}`
@@ -212,7 +227,7 @@ function buildForestGreenShell({ badge, title, hasMascot, hasLogo = false, bodyH
  * Send 6-digit OTP email via Resend (`otp@mail.crafture.space`) with Forest Green branding + inline mascot.
  */
 export async function sendOtpEmail(email, otp) {
-  const cleanEmail = String(email || '').toLowerCase().trim()
+  const cleanEmail = s59(email).toLowerCase().trim()
   const mascotAtt = getMascotCidAttachment('wave')
   const logoAtt = getCraftureLogoCidAttachment()
   const html = buildForestGreenShell({
@@ -296,19 +311,19 @@ export async function sendCandidatePreviewEmail({ user, aiReport, settings = {} 
 
   const html = buildForestGreenShell({
     badge: 'CAREER GPS • EXECUTIVE PREVIEW READY',
-    title: `Your Career GPS Preview Is Ready, ${meta.candidateName}`,
+    title: `Your Career GPS Preview Is Ready, ${escHtml(meta.candidateName)}`,
     hasMascot: Boolean(mascotAtt),
     hasLogo: Boolean(logoAtt),
     bodyHtml: `
       <p style="margin:0 0 12px;font-size:15px;line-height:1.55;color:#0F172A;">
-        We have completed your multi-agent diagnostic for <strong>${meta.targetRole}</strong>.
+        We have completed your multi-agent diagnostic for <strong>${escHtml(meta.targetRole)}</strong>.
       </p>
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:14px 0 18px;background-color:#F0FDF4;border:1px solid #BBF7D0;border-radius:10px;">
         <tr>
           <td style="padding:14px 16px;">
             <div style="font-size:12px;font-weight:700;color:#15803D;text-transform:uppercase;">Career Health Score</div>
             <div style="font-size:22px;font-weight:800;color:#0F172A;margin-top:2px;">${meta.scoreVal}/100</div>
-            <div style="font-size:13px;color:#334155;margin-top:6px;"><strong>Primary Bottleneck:</strong> ${meta.bottleneckHeadline}</div>
+            <div style="font-size:13px;color:#334155;margin-top:6px;"><strong>Primary Bottleneck:</strong> ${escHtml(meta.bottleneckHeadline)}</div>
           </td>
         </tr>
       </table>
@@ -318,15 +333,15 @@ export async function sendCandidatePreviewEmail({ user, aiReport, settings = {} 
       <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:8px 0 16px;">
         <tr>
           <td style="padding-right:10px;padding-bottom:8px;">
-            <a href="${meta.bookingUrl}" style="display:inline-block;background-color:#15803D;color:#FFFFFF;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px;">Book Free 1-on-1 Strategy Call -&gt;</a>
+            <a href="${escHtml(meta.bookingUrl)}" style="display:inline-block;background-color:#15803D;color:#FFFFFF;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px;">Book Free 1-on-1 Strategy Call -&gt;</a>
           </td>
           <td style="padding-bottom:8px;">
-            <a href="${meta.whatsappUrl}" style="display:inline-block;background-color:#0F172A;color:#FFFFFF;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px;">Connect on WhatsApp</a>
+            <a href="${escHtml(meta.whatsappUrl)}" style="display:inline-block;background-color:#0F172A;color:#FFFFFF;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px;">Connect on WhatsApp</a>
           </td>
         </tr>
       </table>
       <p style="margin:0;font-size:13px;color:#475569;">
-        Preview online anytime: <a href="${meta.reportUrl}" style="color:#15803D;font-weight:600;">${meta.reportUrl}</a>
+        Preview online anytime: <a href="${escHtml(meta.reportUrl)}" style="color:#15803D;font-weight:600;">${meta.reportUrl}</a>
       </p>
     `,
     footerNote: 'Reply directly to this email if you need help scheduling your session — Crafture Career GPS Team.',
@@ -405,17 +420,17 @@ export async function sendCandidateUnlockedEmail({
   }
 
   const emailTitle = prepDocOnly
-    ? `Your Interview Defense & Prep Brief Is Ready, ${meta.candidateName}!`
+    ? `Your Interview Defense & Prep Brief Is Ready, ${escHtml(meta.candidateName)}!`
     : includeReport
     ? (docxBuffer
         ? `Your Full Career GPS Report & Tailored ATS Resume Are Ready (${meta.scoreVal}/100)`
-        : `Your Full Career GPS Report Is Unlocked, ${meta.candidateName}!`)
-    : `Your Tailored ATS Resume Is Ready, ${meta.candidateName}!`
+        : `Your Full Career GPS Report Is Unlocked, ${escHtml(meta.candidateName)}!`)
+    : `Your Tailored ATS Resume Is Ready, ${escHtml(meta.candidateName)}!`
 
   const reportSectionHtml = prepDocOnly
     ? `
       <p style="margin:14px 0 18px;font-size:14px;color:#334155;">
-        Your personalized <strong>Interview Defense &amp; Prep Brief</strong> for <strong>${meta.targetRole}</strong> is attached below as a PDF, covering your highest-risk resume claims, newly calibrated metrics, probing interview questions, and official stack documentation.
+        Your personalized <strong>Interview Defense &amp; Prep Brief</strong> for <strong>${escHtml(meta.targetRole)}</strong> is attached below as a PDF, covering your highest-risk resume claims, newly calibrated metrics, probing interview questions, and official stack documentation.
       </p>
     `
     : includeReport
@@ -434,21 +449,21 @@ export async function sendCandidateUnlockedEmail({
       <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:8px 0 18px;">
         <tr>
           <td>
-            <a href="${meta.reportUrl}" style="display:inline-block;background-color:#15803D;color:#FFFFFF;padding:13px 24px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px;">View Full Interactive Report -&gt;</a>
+            <a href="${escHtml(meta.reportUrl)}" style="display:inline-block;background-color:#15803D;color:#FFFFFF;padding:13px 24px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px;">View Full Interactive Report -&gt;</a>
           </td>
         </tr>
       </table>
     `
     : `
       <p style="margin:14px 0 18px;font-size:14px;color:#334155;">
-        Your recruiter-ready, ATS-tailored resume is attached below in Microsoft Word (.docx) format for <strong>${meta.targetRole}</strong>.
+        Your recruiter-ready, ATS-tailored resume is attached below in Microsoft Word (.docx) format for <strong>${escHtml(meta.targetRole)}</strong>.
       </p>
     `
 
   const attachmentsText = [
     fullPdfBuffer ? `<strong>Career_GPS_Report_${meta.safeName}.pdf</strong>` : '',
-    docxBuffer ? `<strong>${docxFilename || `${meta.safeName}_Updated_ATS_Resume.docx`}</strong>` : '',
-    prepDocBuffer ? `<strong>${prepDocFilename || `Interview_Prep_Doc_${meta.safeName}.pdf`}</strong>` : '',
+    docxBuffer ? `<strong>${escHtml(docxFilename || `${meta.safeName}_Updated_ATS_Resume.docx`)}</strong>` : '',
+    prepDocBuffer ? `<strong>${escHtml(prepDocFilename || `Interview_Prep_Doc_${meta.safeName}.pdf`)}</strong>` : '',
   ].filter(Boolean).join(' &amp; ')
 
   const html = buildForestGreenShell({
@@ -463,16 +478,16 @@ export async function sendCandidateUnlockedEmail({
     bodyHtml: `
       <p style="margin:0 0 12px;font-size:15px;line-height:1.55;color:#0F172A;">
         ${prepDocOnly
-          ? `Great news — your custom Interview Defense &amp; Prep Brief for <strong>${meta.targetRole}</strong> is ready.`
+          ? `Great news — your custom Interview Defense &amp; Prep Brief for <strong>${escHtml(meta.targetRole)}</strong> is ready.`
           : includeReport
-          ? `Great news — your complete Career GPS diagnostic for <strong>${meta.targetRole}</strong> is now 100% unlocked.`
-          : `Great news — your tailored ATS resume for <strong>${meta.targetRole}</strong> has been generated and is ready.`}
+          ? `Great news — your complete Career GPS diagnostic for <strong>${escHtml(meta.targetRole)}</strong> is now 100% unlocked.`
+          : `Great news — your tailored ATS resume for <strong>${escHtml(meta.targetRole)}</strong> has been generated and is ready.`}
       </p>
       ${reportSectionHtml}
       ${attachmentsText ? `<p style="margin:0;font-size:13px;color:#334155;">Attached: ${attachmentsText}.</p>` : ''}
     `,
     footerNote: includeReport
-      ? `Direct link: <a href="${meta.reportUrl}" style="color:#15803D;">${meta.reportUrl}</a><br/>Reply to this email anytime if you have questions — Crafture Career GPS Team.`
+      ? `Direct link: <a href="${escHtml(meta.reportUrl)}" style="color:#15803D;">${meta.reportUrl}</a><br/>Reply to this email anytime if you have questions — Crafture Career GPS Team.`
       : `Reply to this email anytime if you have questions — Crafture Career GPS Team.`,
   })
 
@@ -587,7 +602,7 @@ export const sendAdminReportEmail = async (userEmail, answers = {}, aiReport = {
       const displayValue = formatAssessmentAnswer(key, value, aiReport?.semantic_profile)
       if (!displayValue || displayValue === 'per') continue
       const formattedKey = key.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
-      answersHtml += `<tr><td style='padding:8px; border:1px solid #ddd; font-weight: bold; color: #374151;'>${formattedKey}</td><td style='padding:8px; border:1px solid #ddd; color: #1f2937;'>${displayValue}</td></tr>`
+      answersHtml += `<tr><td style='padding:8px; border:1px solid #ddd; font-weight: bold; color: #374151;'>${escHtml(formattedKey)}</td><td style='padding:8px; border:1px solid #ddd; color: #1f2937;'>${escHtml(displayValue)}</td></tr>`
     }
     answersHtml += '</table>'
 
@@ -596,32 +611,32 @@ export const sendAdminReportEmail = async (userEmail, answers = {}, aiReport = {
     let reportHtml = `
       <div style="background:#f9fafb; padding:20px; border:1px solid #e5e7eb; border-radius:12px; margin-top:20px; font-family: sans-serif;">
         <h3 style="color:#10b981; margin-top:0; border-bottom: 2px solid #10b981; padding-bottom: 8px;">AI Career GPS Report</h3>
-        <p style="font-size: 15px;"><strong>Overall Score:</strong> <span style="color:#10b981; font-weight:bold; font-size:18px;">${aiReport.career_health_score}/100</span> (${aiReport.score_label})</p>
+        <p style="font-size: 15px;"><strong>Overall Score:</strong> <span style="color:#10b981; font-weight:bold; font-size:18px;">${escHtml(aiReport.career_health_score)}/100</span> (${escHtml(aiReport.score_label)})</p>
         <table style="width:100%; border-collapse:collapse; margin: 15px 0;">
           <tr>
             <td style="padding: 6px 0; color: #4b5563;"><strong>Resume Score:</strong></td>
-            <td style="padding: 6px 0;">${resumeScoreVal}</td>
+            <td style="padding: 6px 0;">${escHtml(resumeScoreVal)}</td>
           </tr>
           <tr>
             <td style="padding: 6px 0; color: #4b5563;"><strong>LinkedIn Score:</strong></td>
-            <td style="padding: 6px 0;">${aiReport.linkedin_agent?.score ?? aiReport.score_breakdown?.linkedin?.score ?? 'N/A'}</td>
+            <td style="padding: 6px 0;">${escHtml(aiReport.linkedin_agent?.score ?? aiReport.score_breakdown?.linkedin?.score ?? 'N/A')}</td>
           </tr>
           <tr>
             <td style="padding: 6px 0; color: #4b5563;"><strong>Outreach Score:</strong></td>
-            <td style="padding: 6px 0;">${aiReport.score_breakdown?.outreach?.score ?? 'N/A'}</td>
+            <td style="padding: 6px 0;">${escHtml(aiReport.score_breakdown?.outreach?.score ?? 'N/A')}</td>
           </tr>
           <tr>
             <td style="padding: 6px 0; color: #4b5563;"><strong>Interview Score:</strong></td>
-            <td style="padding: 6px 0;">${aiReport.score_breakdown?.interviews?.score ?? 'N/A'}</td>
+            <td style="padding: 6px 0;">${escHtml(aiReport.score_breakdown?.interviews?.score ?? 'N/A')}</td>
           </tr>
         </table>
         <h4 style="color:#111827; margin-bottom: 8px;">Critical Issues:</h4>
         <ul style="padding-left: 20px; margin-top: 4px; color: #374151;">
-          ${(aiReport.critical_issues || []).map(issue => `<li style="margin-bottom: 6px;"><strong>${issue.title}:</strong> ${issue.diagnosis}</li>`).join('') || '<li>No data</li>'}
+          ${(aiReport.critical_issues || []).map(issue => `<li style="margin-bottom: 6px;"><strong>${escHtml(issue.title)}:</strong> ${escHtml(issue.diagnosis)}</li>`).join('') || '<li>No data</li>'}
         </ul>
         <h4 style="color:#111827; margin-bottom: 8px;">Coach Intervention:</h4>
-        <p style="color:#b91c1c; font-weight: 500; font-size: 14px; margin-top: 4px;">${aiReport.coach_intervention?.urgency_statement || 'N/A'}</p>
-        <p style="color:#374151; font-size: 13px;">${aiReport.coach_intervention?.value_prop || 'N/A'}</p>
+        <p style="color:#b91c1c; font-weight: 500; font-size: 14px; margin-top: 4px;">${escHtml(aiReport.coach_intervention?.urgency_statement || 'N/A')}</p>
+        <p style="color:#374151; font-size: 13px;">${escHtml(aiReport.coach_intervention?.value_prop || 'N/A')}</p>
       </div>
     `
 
@@ -656,7 +671,7 @@ export const sendAdminReportEmail = async (userEmail, answers = {}, aiReport = {
       html: `
         <div style="font-family: Arial, sans-serif; padding: 20px; background: #ffffff; color: #333; max-width: 600px; margin: 0 auto; border: 1px solid #f3f4f6; border-radius: 8px;">
           <h2 style="color: #111827; margin-top: 0;">New Assessment Completed</h2>
-          <p style="font-size: 14px;"><strong>User Email:</strong> <a href="mailto:${userEmail}" style="color: #10b981; font-weight: bold; text-decoration: none;">${userEmail}</a></p>
+          <p style="font-size: 14px;"><strong>User Email:</strong> <a href="mailto:${escHtml(userEmail)}" style="color: #10b981; font-weight: bold; text-decoration: none;">${escHtml(userEmail)}</a></p>
           <hr style="border: 0; border-top: 1px solid #e5e7eb; margin: 20px 0;">
           <h3 style="color:#111827;">Assessment Answers:</h3>
           ${answersHtml}
@@ -669,7 +684,7 @@ export const sendAdminReportEmail = async (userEmail, answers = {}, aiReport = {
     }
 
     await transporter.sendMail(mailOptions)
-    console.log(`[Email] Admin notification sent successfully to ${ADMIN_EMAIL} for user ${userEmail}`)
+    console.log('[Email] Admin notification sent successfully') // Round19 email log mein nahi
   } catch (error) {
     if (error.responseCode === 535 || error.code === 'EAUTH') {
       console.warn(`[Email] Admin notification skipped: Gmail SMTP authentication failed (535 BadCredentials). Please refresh SMTP_PASS in .env.`)
@@ -680,8 +695,12 @@ export const sendAdminReportEmail = async (userEmail, answers = {}, aiReport = {
 }
 
 // 2. Send Book Call Request Notification
-export const sendBookCallNotification = async (userEmail) => {
+export const sendBookCallNotification = async (userEmailRaw) => {
   try {
+    // Round9 defense-in-depth: caller validate kare ya na kare, admin inbox
+    // mein candidate-controlled HTML kabhi raw nahi jaayega.
+    const userEmail = String(userEmailRaw || '').replace(/[\r\n]/g, ' ').slice(0, 254)
+    const escEmail = escHtml(userEmail)
     const transporter = getTransporter()
     if (!transporter) {
       console.warn('[Email] Skipping book call notification: SMTP credentials not configured.')
@@ -695,14 +714,14 @@ export const sendBookCallNotification = async (userEmail) => {
         <div style="font-family: Arial, sans-serif; padding: 20px; background: #fffbeb; color: #92400e; border: 1px solid #fef3c7; border-radius: 8px; max-width: 600px; margin: 0 auto;">
           <h2 style="margin-top:0; color:#b45309;">🔥 Hot Lead: Book Call Request</h2>
           <p style="font-size:15px; color:#4b5563;">A user clicked <strong>"Book Strategy Call"</strong> on their AI Career GPS Report page.</p>
-          <p style="font-size:16px;"><strong>User Email:</strong> <a href="mailto:${userEmail}" style="color:#b45309; font-weight:bold; text-decoration: underline;">${userEmail}</a></p>
+          <p style="font-size:16px;"><strong>User Email:</strong> <a href="mailto:${escEmail}" style="color:#b45309; font-weight:bold; text-decoration: underline;">${escEmail}</a></p>
           <p style="font-size:13px; font-weight: bold; margin-top: 15px; color:#b45309;">Contact them immediately to convert this lead!</p>
         </div>
       `,
     }
 
     await transporter.sendMail(mailOptions)
-    console.log(`[Email] Book Call notification sent successfully to ${ADMIN_EMAIL} for ${userEmail}`)
+    console.log('[Email] Book Call notification sent successfully') // Round19 email log mein nahi
   } catch (error) {
     if (error.responseCode === 535 || error.code === 'EAUTH') {
       console.warn(`[Email] Book call notification skipped: Gmail SMTP authentication failed (535 BadCredentials). Please refresh SMTP_PASS in .env.`)

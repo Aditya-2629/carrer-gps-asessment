@@ -39,31 +39,38 @@ export function whyRuleBoldSpans(text, toolTerms = []) {
 
 // Plain exported text in the exact layout the gate parses.
 export function resumeToExportedText(r) {
-  const c = r.contact || {}
-  const lines = [r.name || '', r.headline || '',
-    [c.location, c.phone, c.email, c.linkedin].filter(Boolean).join('  |  '), '',
-    'PROFESSIONAL SUMMARY', r.summary || '', '', 'WORK EXPERIENCE']
-  for (const role of r.roles || []) {
-    lines.push(`${role.title} — ${role.company}`, role.dates || '')
-    for (const b of role.bullets || []) lines.push(`• ${b}`)
+  // Round77: array naam/summary/company/bullet template coercion se asal PDF text fake + undefined role tha.
+  const s77 = (v) => (typeof v === 'string' ? v : '')
+  const a77 = (v) => (Array.isArray(v) ? v : [])
+  const src = r && typeof r === 'object' ? r : {}
+  const c = src.contact && typeof src.contact === 'object' ? src.contact : {}
+  const lines = [s77(src.name), s77(src.headline),
+    [c.location, c.phone, c.email, c.linkedin].map(s77).filter(Boolean).join('  |  '), '',
+    'PROFESSIONAL SUMMARY', s77(src.summary), '', 'WORK EXPERIENCE']
+  for (const role of a77(src.roles)) {
+    if (!role || typeof role !== 'object') continue
+    lines.push(`${s77(role.title)} — ${s77(role.company)}`, s77(role.dates))
+    for (const b of a77(role.bullets)) if (typeof b === 'string') lines.push(`• ${b}`)
   }
-  if ((r.projects || []).length) {
+  if (a77(src.projects).length) {
     lines.push('', 'PROJECTS')
-    for (const p of r.projects) {
-      lines.push(p.title || '')
-      for (const b of p.bullets || []) lines.push(`• ${b}`)
+    for (const p of a77(src.projects)) {
+      if (!p || typeof p !== 'object') continue
+      lines.push(s77(p.title))
+      for (const b of a77(p.bullets)) if (typeof b === 'string') lines.push(`• ${b}`)
     }
   }
   lines.push('', 'TECHNICAL SKILLS')
-  for (const l of r.skillsLines || []) lines.push(`${l.category}: ${(l.names || []).join(', ')}`)
+  for (const l of a77(src.skillsLines)) if (l && typeof l === 'object') lines.push(`${s77(l.category)}: ${a77(l.names).filter((x) => typeof x === 'string').join(', ')}`)
   lines.push('', 'EDUCATION')
-  for (const e of r.education || []) {
-    lines.push(e.school ? `${e.degree} — ${e.school}` : e.degree || '')
-    if (e.dates) lines.push(e.dates)
+  for (const e of a77(src.education)) {
+    if (!e || typeof e !== 'object') continue
+    lines.push(s77(e.school) ? `${s77(e.degree)} — ${s77(e.school)}` : s77(e.degree))
+    if (s77(e.dates)) lines.push(s77(e.dates))
   }
-  if ((r.certifications || []).length) {
+  if (a77(src.certifications).length) {
     lines.push('', 'CERTIFICATIONS')
-    for (const cert of r.certifications) lines.push(`• ${typeof cert === 'string' ? cert : cert.name || ''}`)
+    for (const cert of a77(src.certifications)) lines.push(`• ${typeof cert === 'string' ? cert : s77(cert?.name)}`)
   }
   return lines.join('\n')
 }

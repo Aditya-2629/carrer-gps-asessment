@@ -15,7 +15,11 @@ const lastSendByEmail = new Map() // email -> timestamp ms (reserved or sent)
 const sendsByIp = new Map() // ip -> timestamp ms[]
 
 function pruneIp(ip, now) {
-  const list = (sendsByIp.get(ip) || []).filter((t) => now - t < OTP_IP_WINDOW_MS)
+  // Round44: future timestamp (clock skew/corrupt) retryAfter saalon ka
+  // bana deta tha — age kabhi negative nahi, clamp now par.
+  const list = (sendsByIp.get(ip) || [])
+    .map((t) => Math.min(t, now))
+    .filter((t) => now - t < OTP_IP_WINDOW_MS)
   if (list.length) sendsByIp.set(ip, list)
   else sendsByIp.delete(ip)
   return list
@@ -27,13 +31,19 @@ function pruneIp(ip, now) {
  * itself fails, so the user can retry right away.
  * @returns {{allowed:true} | {allowed:false, retryAfterSeconds:number, reason:string}}
  */
+// Round71: array email/ip String() se asal candidate ka cooldown/IP
+// bucket kabza kar leta tha — sirf asal string identity, warna khaali.
+const s71 = (v) => (typeof v === 'string' ? v : '')
 export function reserveOtpSend({ email = '', ip = '', now = Date.now(), lastSentAt = null } = {}) {
-  const cleanEmail = String(email || '').toLowerCase().trim()
-  const cleanIp = String(ip || '').trim() || 'unknown'
+  const cleanEmail = s71(email).toLowerCase().trim()
+  const cleanIp = s71(ip).trim() || 'unknown'
 
   const dbLast = lastSentAt ? new Date(lastSentAt).getTime() : 0
   const memLast = lastSendByEmail.get(cleanEmail) || 0
-  const last = Math.max(dbLast || 0, memLast || 0)
+  // Round44: otpLastSentAt future ho (DB clock skew/corrupt) to candidate
+  // 365-din cooldown mein phans jaata tha (retryAfter 31,536,060s proven).
+  // Future ko now maano — zyada se zyada asal 60s wait, spam guard salamat.
+  const last = Math.min(Math.max(dbLast || 0, memLast || 0), now)
   if (last && now - last < OTP_COOLDOWN_MS) {
     return {
       allowed: false,
@@ -59,12 +69,20 @@ export function reserveOtpSend({ email = '', ip = '', now = Date.now(), lastSent
       if (now - t >= OTP_COOLDOWN_MS) lastSendByEmail.delete(key)
     }
   }
+  // Round14: sendsByIp kabhi globally prune nahi hota tha — rotating IPs
+  // ki entries hamesha ke liye reh jaati theen (sirf wahi IP dobara aaye
+  // to prune). Email map jaisa hi expired sweep.
+  if (sendsByIp.size > 5000) {
+    for (const [key, list] of sendsByIp) {
+      if (!list.some((t) => now - t < OTP_IP_WINDOW_MS)) sendsByIp.delete(key)
+    }
+  }
   return { allowed: true }
 }
 
 export function releaseOtpSend({ email = '', ip = '' } = {}) {
-  const cleanEmail = String(email || '').toLowerCase().trim()
-  const cleanIp = String(ip || '').trim() || 'unknown'
+  const cleanEmail = s71(email).toLowerCase().trim()
+  const cleanIp = s71(ip).trim() || 'unknown'
   lastSendByEmail.delete(cleanEmail)
   const list = sendsByIp.get(cleanIp) || []
   if (list.length) {
@@ -72,6 +90,10 @@ export function releaseOtpSend({ email = '', ip = '' } = {}) {
     if (list.length) sendsByIp.set(cleanIp, list)
     else sendsByIp.delete(cleanIp)
   }
+}
+
+export function _otpRateLimitSizesForTest() {
+  return { emails: lastSendByEmail.size, ips: sendsByIp.size }
 }
 
 export function _resetOtpRateLimitForTest() {

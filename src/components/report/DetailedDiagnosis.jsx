@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
+import { safeHref } from '../../lib/safeHref.js'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   FileText,
@@ -790,7 +791,7 @@ export default function DetailedDiagnosis({ reportData, initialTab = 'resume' })
                     return (
                       <a
                         key={i}
-                        href={tool.url}
+                        href={safeHref(tool.url)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="p-3.5 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] hover:border-[var(--primary)] transition-colors flex items-center justify-between group no-underline"

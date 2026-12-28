@@ -1,4 +1,7 @@
 import defaultKnowledgeBase from './knowledgeBase.js'
+// Round59: array/true text String()/passthrough se asal summary/headline/company prompt mein fake tha.
+const s59=(v)=>typeof v==='string'?v:''
+const n59=(v)=>typeof v==='number'&&Number.isFinite(v)?v:0
 
 /**
  * Strips null, undefined, empty strings, and empty arrays/objects recursively.
@@ -70,30 +73,30 @@ export const cleanTrackingUrl = (url) => {
 export const compactLinkedInForAtlas = (li) => {
   if (!li || typeof li !== 'object') return null
 
-  const name = li.firstName ? `${li.firstName} ${li.lastName || ''}`.trim() : li.fullName || li.name || ''
-  const headline = li.headline || ''
-  const about = String(li.about || li.summary || '').split('?')[0].slice(0, 1200).trim()
-  const location = li.location?.parsed?.text || li.location?.linkedinText || (typeof li.location === 'string' ? li.location : '')
+  const name = s59(li.firstName) ? `${s59(li.firstName)} ${s59(li.lastName)}`.trim() : s59(li.fullName) || s59(li.name)
+  const headline = s59(li.headline)
+  const about = (s59(li.about) || s59(li.summary)).split('?')[0].slice(0, 1200).trim()
+  const location = s59(li.location?.parsed?.text) || s59(li.location?.linkedinText) || s59(li.location)
   const openToWork = Boolean(li.openToWork)
-  const connectionsCount = li.connectionsCount || li.connections || 0
-  const followerCount = li.followerCount || li.followers || 0
+  const connectionsCount = n59(li.connectionsCount) || n59(li.connections)
+  const followerCount = n59(li.followerCount) || n59(li.followers)
 
   const topSkills = (li.topSkills || (Array.isArray(li.skills) ? li.skills.map((s) => (typeof s === 'string' ? s : s?.name)) : []))
-    .filter(Boolean)
+    .filter((s)=>typeof s==='string'&&s)
 
   const rawExp = Array.isArray(li.experience) ? li.experience : Array.isArray(li.positions) ? li.positions : []
   const experience = rawExp.map((e) => ({
-    title: e.title || e.position || '',
-    company: e.companyName || e.company || '',
-    duration: e.duration || e.dateRange || e.dates || '',
-    description: String(e.description || e.text || '').split('?')[0].slice(0, 250).trim(),
+    title: s59(e?.title) || s59(e?.position),
+    company: s59(e?.companyName) || s59(e?.company),
+    duration: s59(e?.duration) || s59(e?.dateRange) || s59(e?.dates),
+    description: (s59(e?.description) || s59(e?.text)).split('?')[0].slice(0, 250).trim(),
   }))
 
   const rawEdu = Array.isArray(li.education) ? li.education : []
   const education = rawEdu.map((ed) => ({
-    school: ed.schoolName || ed.school || '',
-    degree: ed.degreeName || ed.degree || '',
-    dates: ed.dates || ed.year || '',
+    school: s59(ed?.schoolName) || s59(ed?.school),
+    degree: s59(ed?.degreeName) || s59(ed?.degree),
+    dates: s59(ed?.dates) || (typeof ed?.year==='number'?String(ed.year):s59(ed?.year)),
   }))
 
   const result = {
@@ -112,15 +115,15 @@ export const compactLinkedInForAtlas = (li) => {
   // Preserve optional genuine sections only if non-empty
   const rawCerts = Array.isArray(li.certifications) ? li.certifications : []
   if (rawCerts.length > 0) {
-    result.certifications = rawCerts.map((c) => (typeof c === 'string' ? c : c.name || c.title)).filter(Boolean)
+    result.certifications = rawCerts.map((c) => (typeof c === 'string' ? c : s59(c?.name) || s59(c?.title))).filter(Boolean)
   }
   const rawVol = Array.isArray(li.volunteer) ? li.volunteer : []
   if (rawVol.length > 0) {
-    result.volunteer = rawVol.map((v) => (typeof v === 'string' ? v : v.role || v.organization)).filter(Boolean)
+    result.volunteer = rawVol.map((v) => (typeof v === 'string' ? v : s59(v?.role) || s59(v?.organization))).filter(Boolean)
   }
   const rawProj = Array.isArray(li.projects) ? li.projects : []
   if (rawProj.length > 0) {
-    result.projects = rawProj.map((p) => (typeof p === 'string' ? p : p.title || p.name)).filter(Boolean)
+    result.projects = rawProj.map((p) => (typeof p === 'string' ? p : s59(p?.title) || s59(p?.name))).filter(Boolean)
   }
 
   return stripEmptyKeys(result)
@@ -148,14 +151,14 @@ export const compactResumeForAtlas = (res) => {
     ...cleanRes
   } = res
 
-  const candidateName = cleanRes.candidate?.name || cleanRes.name || ''
-  const targetRole = cleanRes.candidate?.targetRole || cleanRes.targetRole || ''
-  const summary = String(cleanRes.summary || cleanRes.profile || cleanRes.objective || '').trim()
+  const candidateName = s59(cleanRes.candidate?.name) || s59(cleanRes.name)
+  const targetRole = s59(cleanRes.candidate?.targetRole) || s59(cleanRes.targetRole)
+  const summary = (s59(cleanRes.summary) || s59(cleanRes.profile) || s59(cleanRes.objective)).trim()
 
   // Preserve 100% of skills categories or array
   let skills = cleanRes.skills
   if (Array.isArray(skills)) {
-    skills = skills.filter(Boolean)
+    skills = skills.filter((s)=>typeof s==='string'&&s)
   } else if (skills && typeof skills === 'object') {
     skills = stripEmptyKeys(skills)
   }
@@ -168,16 +171,16 @@ export const compactResumeForAtlas = (res) => {
 
   const experience = rawExp.map((role) => {
     const rawBullets = Array.isArray(role.bullets)
-      ? role.bullets.map((b) => (typeof b === 'string' ? b : b?.text || ''))
+      ? role.bullets.map((b) => (typeof b === 'string' ? b : s59(b?.text)))
       : Array.isArray(role.highlights)
-      ? role.highlights.map((h) => (typeof h === 'string' ? h : h?.text || ''))
+      ? role.highlights.map((h) => (typeof h === 'string' ? h : s59(h?.text)))
       : []
 
     return {
-      role: role.role || role.title || '',
-      company: role.company || role.employer || '',
-      dates: role.dates || role.duration || '',
-      location: role.location || '',
+      role: s59(role?.role) || s59(role?.title),
+      company: s59(role?.company) || s59(role?.employer),
+      dates: s59(role?.dates) || s59(role?.duration),
+      location: s59(role?.location),
       bullets: rawBullets.filter(Boolean),
     }
   })
@@ -185,21 +188,21 @@ export const compactResumeForAtlas = (res) => {
   const rawProjects = Array.isArray(cleanRes.projects) ? cleanRes.projects : []
   const projects = rawProjects.map((p) => {
     const projBullets = Array.isArray(p.bullets)
-      ? p.bullets.map((b) => (typeof b === 'string' ? b : b?.text || ''))
+      ? p.bullets.map((b) => (typeof b === 'string' ? b : s59(b?.text)))
       : []
     return {
-      name: p.name || p.title || '',
+      name: s59(p?.name) || s59(p?.title),
       technologies: p.technologies || p.tech || [],
-      description: String(p.description || '').trim(),
+      description: s59(p?.description).trim(),
       bullets: projBullets.filter(Boolean),
     }
   })
 
   const rawEdu = Array.isArray(cleanRes.education) ? cleanRes.education : []
   const education = rawEdu.map((ed) => ({
-    institution: ed.institution || ed.school || '',
-    degree: ed.degree || '',
-    year: ed.year || ed.dates || '',
+    institution: s59(ed?.institution) || s59(ed?.school),
+    degree: s59(ed?.degree),
+    year: (typeof ed?.year==='number'?String(ed.year):s59(ed?.year)) || s59(ed?.dates),
   }))
 
   const result = {

@@ -37,12 +37,25 @@ export default function AssessmentProgressModal({ userId, onComplete, onError })
     eventSource.onerror = () => {
       eventSource.close()
       // Graceful fallback to regular POST if SSE fails
+      // Round11: EventSource header nahi bhej sakta (stream 401), fallback
+      // bhi bina token ke tha — dono dead. Fallback ab session token ke saath.
       fetch(`${apiBase}/assessment/generate-report`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${localStorage.getItem('crafture_session_token') || sessionStorage.getItem('crafture_session_token') || ''}`,
+        },
         body: JSON.stringify({ userId }),
       })
-        .then((res) => res.json())
+        .then(async (res) => {
+          // Round16: 401/429/500 ka error JSON report samajh kar
+          // onComplete jaata tha (toota dashboard). Sirf asal report.
+          const report = await res.json().catch(() => null)
+          if (!res.ok || !report || report.success === false || report.message && !report.career_health_score && !report.resume_agent) {
+            throw new Error(report?.message || 'Failed to generate report')
+          }
+          return report
+        })
         .then((report) => onComplete(report))
         .catch((err) => {
           showToast(getFriendlyErrorMessage(err, 'Failed to generate report'), 'error')

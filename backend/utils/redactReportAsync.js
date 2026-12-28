@@ -23,6 +23,42 @@ const WORKER_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 const TIMEOUT_MS = Math.min(60_000, Math.max(5_000, Number(process.env.REDACT_TIMEOUT_MS) || 20_000))
 const CACHE_MAX = 24
 const cache = new Map() // key -> redacted report (insertion-ordered LRU)
+// Round3 root fix (28 Dec): 21 timeouts pre-deploy. Single big redact
+// ~284ms local, 21 concurrent workers on 1 CPU = ~12.5s EACH (44x
+// thrash) -> Render slower CPU + generation load crossed 20s timeout,
+// cache never filled, every poll re-spawned. Fix: identical reports
+// join ONE in-flight promise; at most 2 workers run at once, rest
+// queue (timeout clock starts at worker start, not queue wait).
+const MAX_CONCURRENT_REDACT = Math.max(1, Math.min(4, Number(process.env.REDACT_MAX_CONCURRENT) || 2))
+const inFlight = new Map() // key -> Promise<redacted report>
+let activeWorkers = 0
+const workerQueue = []
+// Round15: queue unbounded + wait-timeout nahi tha — 100 distinct report
+// poll ek saath aayein to har waiter poora report object memory mein
+// pakde khada rehta tha (PDF limiter Round8 se bounded hai, ye nahi tha).
+// Cap/timeout par fail-closed minimal locked (refresh par phir try hoga,
+// leak kabhi nahi, hang kabhi nahi).
+const MAX_WAITING_REDACT = Math.max(0, Math.min(200, Number(process.env.REDACT_MAX_WAITING) || 40))
+const QUEUE_WAIT_MS = Math.min(120_000, Math.max(5_000, Number(process.env.REDACT_QUEUE_WAIT_MS) || 45_000))
+function acquireWorkerSlot() {
+  if (activeWorkers < MAX_CONCURRENT_REDACT && workerQueue.length === 0) { activeWorkers += 1; return Promise.resolve(true) }
+  if (workerQueue.length >= MAX_WAITING_REDACT) return Promise.resolve(false)
+  return new Promise((resolve) => {
+    const entry = { resolve, timer: null }
+    entry.timer = setTimeout(() => {
+      const i = workerQueue.indexOf(entry)
+      if (i !== -1) { workerQueue.splice(i, 1); resolve(false) }
+    }, QUEUE_WAIT_MS)
+    entry.timer.unref?.()
+    workerQueue.push(entry)
+  })
+}
+function releaseWorkerSlot() {
+  const next = workerQueue.shift()
+  if (next) { clearTimeout(next.timer); next.resolve(true) } // slot transfers, activeWorkers unchanged
+  else activeWorkers = Math.max(0, activeWorkers - 1)
+}
+export const __redactQueueForTest = () => ({ waiting: workerQueue.length, active: activeWorkers, maxWaiting: MAX_WAITING_REDACT })
 
 function cacheKey(report, options) {
   try {
@@ -48,6 +84,19 @@ function minimalLockedReport(report) {
 
 export async function redactReportAsync(report, options = {}) {
   if (!report || typeof report !== 'object') return report
+  if (!options.teaserModeEnabled || options.reportUnlocked) return report
+  const joinKey = cacheKey(report, options)
+  if (joinKey && inFlight.has(joinKey)) return inFlight.get(joinKey)
+  const promise = redactReportOnce(report, options)
+  if (joinKey) {
+    inFlight.set(joinKey, promise)
+    promise.finally(() => { if (inFlight.get(joinKey) === promise) inFlight.delete(joinKey) }).catch(() => {})
+  }
+  return promise
+}
+
+async function redactReportOnce(report, options = {}) {
+  if (!report || typeof report !== 'object') return report
   // Unlocked / teaser off: redactor is a pass-through, no worker needed.
   if (!options.teaserModeEnabled || options.reportUnlocked) return report
 
@@ -59,8 +108,15 @@ export async function redactReportAsync(report, options = {}) {
     return hit
   }
 
+  const slotOk = await acquireWorkerSlot()
+  if (!slotOk) {
+    console.error('[Redact] queue full/wait timeout — fail-closed minimal locked report')
+    return minimalLockedReport(report)
+  }
   const startedAt = Date.now()
-  const result = await new Promise((resolve) => {
+  let result
+  try {
+  result = await new Promise((resolve) => {
     let settled = false
     let worker
     try {
@@ -99,6 +155,7 @@ export async function redactReportAsync(report, options = {}) {
       resolve({ ok: false, error: `redaction worker exited code=${code}` })
     })
   })
+  } finally { releaseWorkerSlot() }
 
   const tookMs = Date.now() - startedAt
   if (!result.ok) {
@@ -114,3 +171,4 @@ export async function redactReportAsync(report, options = {}) {
 }
 
 export const __redactCacheForTest = cache
+export const __redactInFlightForTest = inFlight

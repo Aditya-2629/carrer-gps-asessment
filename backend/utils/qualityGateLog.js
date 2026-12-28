@@ -19,10 +19,12 @@ export function formatCodeErrorReasons(errors) {
   if (!list.length) return 'none'
   return list
     .map((e) => {
-      if (!e || typeof e !== 'object') return String(e).slice(0, DETAIL_MAX)
-      const type = e.type || e.kind || e.code || 'error'
-      const where = e.bulletId ? `@${e.bulletId}` : ''
-      const detail = String(e.detail || e.message || e.action || '')
+      // Round58: array/true/object reason 'a,b'/'true' log mein fake tha.
+      if (typeof e === 'string') return e.slice(0, DETAIL_MAX)
+      if (!e || typeof e !== 'object' || Array.isArray(e)) return 'error'
+      const type = [e.type, e.kind, e.code].find((v) => typeof v === 'string' && v) || 'error'
+      const where = (typeof e.bulletId === 'string' || typeof e.bulletId === 'number') && e.bulletId ? `@${e.bulletId}` : ''
+      const detail = ([e.detail, e.message, e.action].find((v) => typeof v === 'string') || '')
         .replace(/\s+/g, ' ')
         .trim()
         .slice(0, DETAIL_MAX)
@@ -33,6 +35,6 @@ export function formatCodeErrorReasons(errors) {
 
 /** Ship-gate reasons already exact strings hain; bas safe join. */
 export function formatShipGateReasons(shipGate) {
-  const reasons = Array.isArray(shipGate?.reasons) ? shipGate.reasons : []
+  const reasons = Array.isArray(shipGate?.reasons) ? shipGate.reasons.filter((r) => typeof r === 'string' && r) : []
   return reasons.length ? reasons.join(',') : 'none'
 }

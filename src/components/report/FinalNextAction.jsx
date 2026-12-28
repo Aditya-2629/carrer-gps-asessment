@@ -15,6 +15,8 @@ import {
   YoutubeLogo,
 } from '@phosphor-icons/react'
 import { trackEvent } from '../../lib/posthog'
+import { safeHref } from '../../lib/safeHref.js'
+import { isPublicHttpsImageUrl } from '../../lib/publicHttpsImageUrl.js' // Round29 logo img intranet guard
 import strategySessionImg from '../../assets/images/career-gps-strategy-session.webp'
 import { decodeHtmlEntities } from '../../../backend/agents/assessment/assessmentAgent'
 import CrafturePoseMascot from '../common/CrafturePoseMascot'
@@ -166,7 +168,7 @@ export default function FinalNextAction({
               >
                 <ShimmerButton
                   as="a"
-                  href={bookingUrl || 'https://superprofile.bio/bookings/crafture?sessionId=678f9349e36a40199ee74cbe'}
+                  href={safeHref(bookingUrl || 'https://superprofile.bio/bookings/crafture?sessionId=678f9349e36a40199ee74cbe')}
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={onBookCall}
@@ -209,14 +211,14 @@ export default function FinalNextAction({
 
             {(() => {
               const cfg = socialLinksConfig || reportData?.socialLinksConfig
-              if (!cfg?.enabled) return null
-              const showCommunity = Boolean(cfg.communityEnabled && String(cfg.communityUrl || '').trim())
+              if (cfg?.enabled !== true) return null // Round79 array enabled community fake nahi
+              const showCommunity = cfg.communityEnabled === true && typeof cfg.communityUrl === 'string' && cfg.communityUrl.trim() !== ''
               const rawItems = Array.isArray(cfg.items)
                 ? cfg.items
                 : cfg.items && typeof cfg.items === 'object'
                   ? Object.values(cfg.items)
                   : []
-              const activeItems = rawItems.filter((i) => i?.enabled && String(i?.url || '').trim())
+              const activeItems = rawItems.filter((i) => i?.enabled === true && typeof i?.url === 'string' && i.url.trim() !== '') // Round79
               if (!showCommunity && activeItems.length === 0) return null
               return (
                 <div className="pt-4 mt-2 border-t border-[var(--border-default)]/70 space-y-2.5">
@@ -226,7 +228,7 @@ export default function FinalNextAction({
                   <div className="flex flex-wrap items-center gap-2.5">
                     {showCommunity && (
                       <motion.a
-                        href={cfg.communityUrl}
+                        href={safeHref(cfg.communityUrl)}
                         target="_blank"
                         rel="noopener noreferrer"
                         whileHover={{ y: -2 }}
@@ -251,15 +253,15 @@ export default function FinalNextAction({
                       return (
                         <motion.a
                           key={item.key || item.label}
-                          href={item.url}
+                          href={safeHref(item.url)}
                           target="_blank"
                           rel="noopener noreferrer"
                           whileHover={{ y: -2 }}
                           transition={{ type: 'spring', stiffness: 420, damping: 24 }}
                           className="group min-h-[40px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[var(--surface-card)] border border-[var(--border-default)] hover:border-emerald-400/60 text-xs font-semibold text-[var(--text-primary)] shadow-2xs transition-colors no-underline cursor-pointer"
                         >
-                          {item.customLogoUrl ? (
-                            <img src={item.customLogoUrl} alt="" className="w-4 h-4 rounded-xs object-contain" />
+                          {isPublicHttpsImageUrl(item.customLogoUrl) || /^data:image\/(png|jpeg|jpg);base64,/i.test(String(item.customLogoUrl || '')) ? (
+                            <img src={item.customLogoUrl} alt="" referrerPolicy="no-referrer" className="w-4 h-4 rounded-xs object-contain" />
                           ) : resolvedType === 'linkedin' ? (
                             <LinkedinLogo size={15} weight="fill" className="text-[#0A66C2]" />
                           ) : resolvedType === 'instagram' ? (

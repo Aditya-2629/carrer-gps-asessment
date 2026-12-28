@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react'
 import TeaserLockBlock from '../TeaserLockBlock'
 import { getApiBaseUrl } from '../../lib/api'
+import { safeHref } from '../../lib/safeHref.js'
 import {
   ListChecks,
   WarningCircle,
@@ -183,54 +184,74 @@ export default function ResumeDeepDiagnosis({ resumeAgent: propResumeAgent, repo
     reportData?.summaryOptimization ||
     reportData?.dashboard?.summaryOptimization ||
     (canonicalSummary
-      ? { status: 'needs_rewrite', currentSummary: canonicalSummary, originalSummary: canonicalSummary, rewrittenSummary: '', summarySource: 'original_fallback' }
+      ? { status: 'needs_rewrite', currentSummary: canonicalSummary, originalSummary: canonicalSummary, rewrittenSummary: canonicalSummary, summarySource: 'original_fallback' }
       : null)
   const summaryOptimization = rawSummaryOpt && typeof rawSummaryOpt === 'object'
     ? {
         ...rawSummaryOpt,
         currentSummary: rawSummaryOpt.currentSummary || rawSummaryOpt.originalSummary || canonicalSummary || '',
-        rewrittenSummary: (() => { const rw = cleanRewriteText(rawSummaryOpt.rewrittenSummary || ''); const norm = (t) => String(t||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); const cur = rawSummaryOpt.currentSummary || rawSummaryOpt.originalSummary || canonicalSummary || ''; return rw && norm(rw) !== norm(cur) ? rw : ''; })(),
+        rewrittenSummary: cleanRewriteText(rawSummaryOpt.rewrittenSummary || canonicalSummary),
       }
     : null
 
   // Unified resolvedBullets: reads from dashboard, bulletRewrites, or raw canonical parsed bullets
   const resolvedBullets = useMemo(() => {
-    // Retention 100%: sabse lambi list jeetegi (dashboard audit chhoti ho
-    // sakti hai), phir canonical ke missing pointers merge honge.
-    const candidates = [
-      dashboard?.bulletAudit,
-      resumeAgent?.allBulletRewrites, resumeAgent?.fullBulletRewrites,
-      resumeAgent?.bulletRewrites, resumeAgent?.bullet_rewrites,
-      reportData?.allBulletRewrites, reportData?.fullBulletRewrites,
-      reportData?.bullet_rewrites, reportData?.resume_rewrites,
-      reportData?.bulletRewrites,
-      reportData?.resume_agent?.allBulletRewrites,
-      reportData?.resume_agent?.fullBulletRewrites,
-      reportData?.resume_agent?.bulletRewrites,
-      reportData?.resume_agent?.bullet_rewrites,
-    ].filter((a) => Array.isArray(a) && a.length > 0)
-    const base = candidates.sort((a, b) => b.length - a.length)[0] || []
-    const norm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
-    const seen = new Set(base.map((b) => norm(b?.original || b?.originalText || b?.text || b?.bullet)).filter(Boolean))
-    const seenIds = new Set(base.map((b) => String(b?.bulletId || b?.id || '')).filter(Boolean))
-    const canon = resumeAgent?.canonicalResume || reportData?.resume_agent?.canonicalResume || reportData?.resume_json || {}
-    const groups = [
-      ...(canon.experiences || canon.experience || []),
-      ...(canon.projects || []),
-    ]
-    const merged = [...base]
-    for (const g of groups) {
-      for (const b of g?.bullets || g?.bulletPoints || []) {
+    // 1. Check dashboard?.bulletAudit
+    if (Array.isArray(dashboard?.bulletAudit) && dashboard.bulletAudit.length > 0) {
+      return dashboard.bulletAudit
+    }
+    // 2. Full pointer list pehle (retention 100%), phir bulletRewrites
+    const raBullets = resumeAgent?.allBulletRewrites || resumeAgent?.fullBulletRewrites || resumeAgent?.bulletRewrites || resumeAgent?.bullet_rewrites
+    if (Array.isArray(raBullets) && raBullets.length > 0) {
+      return raBullets
+    }
+    // 3. Check reportData?.bullet_rewrites / resume_rewrites / resume_agent?.bulletRewrites
+    const repBullets =
+      reportData?.allBulletRewrites ||
+      reportData?.fullBulletRewrites ||
+      reportData?.bullet_rewrites ||
+      reportData?.resume_rewrites ||
+      reportData?.bulletRewrites ||
+      reportData?.resume_agent?.bulletRewrites ||
+      reportData?.resume_agent?.bullet_rewrites
+    if (Array.isArray(repBullets) && repBullets.length > 0) {
+      return repBullets
+    }
+    // 4. Parsed experience bullets fallback from canonical resume
+    const expList =
+      resumeAgent?.canonicalResume?.experiences ||
+      resumeAgent?.canonicalResume?.experience ||
+      reportData?.resume_json?.experience ||
+      reportData?.resume_json?.experiences ||
+      []
+    const fallbackList = []
+    for (const exp of expList) {
+      for (const b of exp?.bullets || exp?.bulletPoints || []) {
         const text = typeof b === 'string' ? b : b?.text || b?.original
-        if (!text || seen.has(norm(text))) continue
-        const id = (typeof b === 'object' && (b.id || b.bulletId)) || `canon_b_${merged.length}`
-        if (seenIds.has(String(id))) continue
-        seen.add(norm(text)); seenIds.add(String(id))
-        merged.push({ bulletId: id, original: text, text, status: 'warn', verdict: 'hurting', company: g?.company || g?.name || g?.title || '' })
+        if (text) {
+          fallbackList.push({
+            bulletId: b?.id || `exp_b_${fallbackList.length}`,
+            original: text,
+            text,
+            status: 'warn',
+            verdict: 'hurting',
+          })
+        }
       }
     }
-    return merged
-  }, [dashboard?.bulletAudit, resumeAgent, reportData])
+    return fallbackList
+  }, [
+    dashboard?.bulletAudit,
+    resumeAgent?.bulletRewrites,
+    resumeAgent?.bullet_rewrites,
+    reportData?.bullet_rewrites,
+    reportData?.resume_rewrites,
+    reportData?.bulletRewrites,
+    reportData?.resume_agent?.bulletRewrites,
+    reportData?.resume_agent?.bullet_rewrites,
+    resumeAgent?.canonicalResume,
+    reportData?.resume_json,
+  ])
 
   const rawSectionAudit = resumeAgent?.sectionAudit || dashboard?.sectionAudit || reportData?.resume_agent?.sectionAudit || null
   const effectiveSectionAudit = useMemo(() => {
@@ -632,7 +653,7 @@ export default function ResumeDeepDiagnosis({ resumeAgent: propResumeAgent, repo
           <div className="flex items-center gap-2 flex-wrap">
             {snapshot.linkedinUrl && (
               <a
-                href={snapshot.linkedinUrl}
+                href={safeHref(snapshot.linkedinUrl)}
                 target="_blank"
                 rel="noreferrer"
                 className="px-2.5 py-1 rounded-full bg-[#0a66c2]/10 text-[#0a66c2] border border-[#0a66c2]/30 text-[10px] font-bold flex items-center gap-1 hover:underline"
@@ -1113,9 +1134,6 @@ export default function ResumeDeepDiagnosis({ resumeAgent: propResumeAgent, repo
           })()}
 
           {/* Ready-to-Paste Executive Summary Rewrite */}
-          {!summaryOptimization.rewrittenSummary && summaryOptimization.currentSummary && (
-            <p className="text-xs text-[var(--text-muted)]">Your current summary is kept as-is here. A stronger rewrite is prepared with your full resume after unlock.</p>
-          )}
           {summaryOptimization.rewrittenSummary && (
             <div className="bg-[var(--surface-sunken)] border border-[var(--border-default)] rounded-xl p-4 sm:p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">

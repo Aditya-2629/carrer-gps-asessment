@@ -1,4 +1,5 @@
 import { LockKey } from '@phosphor-icons/react'
+import { safeHref } from '../lib/safeHref'
 
 function scrollToStrategyCall(bookingUrl) {
   const target = typeof document !== 'undefined' ? document.getElementById('next-action') : null
@@ -7,7 +8,8 @@ function scrollToStrategyCall(bookingUrl) {
     return
   }
   if (bookingUrl && typeof window !== 'undefined') {
-    window.open(bookingUrl, '_blank', 'noopener,noreferrer')
+    const safe = safeHref(bookingUrl) // Round15: legacy settings URL javascript: ho to click-XSS band
+    if (safe !== '#') window.open(safe, '_blank', 'noopener,noreferrer')
   }
 }
 

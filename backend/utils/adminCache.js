@@ -21,6 +21,7 @@ export function adminCacheEnabled() {
 }
 
 export function adminCacheGet(key, ttlMs = ADMIN_CACHE_TTL_MS) {
+  if (typeof key !== 'string' || !key) return null // Round78: array key cache poison tha
   if (!adminCacheEnabled()) return null
   const hit = store.get(key)
   if (!hit) return null
@@ -32,11 +33,13 @@ export function adminCacheGet(key, ttlMs = ADMIN_CACHE_TTL_MS) {
 /** Last payload even if expired — serve stale instead of a 500/502 when
  *  Mongo hiccups (27 Dec 2026 admin Overview zeros). Null if never set. */
 export function adminCacheGetStale(key) {
+  if (typeof key !== 'string' || !key) return null // Round78
   if (!adminCacheEnabled()) return null
   return store.get(key)?.payload ?? null
 }
 
 export function adminCacheSet(key, payload) {
+  if (typeof key !== 'string' || !key) return payload // Round78
   if (!adminCacheEnabled()) return payload
   // Bound the store: keyed entries (leads pages/filters) must not grow
   // forever on a long-lived process. Oldest-first eviction is enough.
@@ -50,8 +53,9 @@ export function adminCacheSet(key, payload) {
 /** Drop every entry whose key starts with prefix (mutation invalidation,
  *  e.g. a lead unlock must not serve the cached locked list). */
 export function adminCacheInvalidate(prefix) {
+  if (typeof prefix !== 'string') return // Round78: array prefix/key crash nahi
   for (const key of store.keys()) {
-    if (key.startsWith(prefix)) store.delete(key)
+    if (typeof key === 'string' && key.startsWith(prefix)) store.delete(key)
   }
 }
 

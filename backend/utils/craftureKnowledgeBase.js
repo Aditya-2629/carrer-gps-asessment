@@ -160,7 +160,11 @@ export const EXPERIENCE_DIAGNOSTIC_LENS = {
 }
 
 export function getDiagnosticLensForProfile(phaseNumber = 1, yoe = 3) {
-  const numYoe = Number(yoe) || 0
+  // Round48: Number([10])=10 se garbage YOE senior lens deta tha — sirf
+  // asal number/numeric string, garbage par conservative entry lens.
+  const scalar48 = (v) => (typeof v === 'number' && Number.isFinite(v) ? v
+    : typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim()) ? Number(v.trim()) : null)
+  const numYoe = Math.max(0, scalar48(yoe) ?? 0)
   const expLens =
     numYoe <= 1
       ? EXPERIENCE_DIAGNOSTIC_LENS['0-1']
@@ -169,7 +173,7 @@ export function getDiagnosticLensForProfile(phaseNumber = 1, yoe = 3) {
       : numYoe <= 5
       ? EXPERIENCE_DIAGNOSTIC_LENS['3-5']
       : EXPERIENCE_DIAGNOSTIC_LENS['5+']
-  const matrix = PHASE_ROOT_CAUSE_MATRIX[Number(phaseNumber)] || PHASE_ROOT_CAUSE_MATRIX[1]
+  const matrix = PHASE_ROOT_CAUSE_MATRIX[scalar48(phaseNumber)] || PHASE_ROOT_CAUSE_MATRIX[1]
   return {
     priorityTiers: ROOT_CAUSE_PRIORITY_TIERS,
     phaseMatrix: matrix,

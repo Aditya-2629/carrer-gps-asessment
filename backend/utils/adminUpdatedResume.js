@@ -1,9 +1,12 @@
 // Admin Updated Resume Preview builder (27 Dec): canonical original par
 // full rewrites apply karo. Pehle preview canonicalResume hi tha —
 // 0/28 rewrites applied, metrics gayab, sections adhoore.
-const norm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
-const textOf = (b) => (typeof b === 'string' ? b : b?.text || b?.original || b?.originalText || '')
-const rewriteOf = (r) => r?.proposedRewrite || r?.rewrittenText || r?.rewritten || r?.rewrite || r?.suggestedRewrite || r?.correctedText || ''
+// Round58: array text/metric/company/summary String() se asal preview
+// fake + '[object Object]' metric — string-only har lane mein.
+const str58 = (v) => (typeof v === 'string' ? v : '')
+const norm = (t) => str58(t).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+const textOf = (b) => (typeof b === 'string' ? b : str58(b?.text) || str58(b?.original) || str58(b?.originalText))
+const rewriteOf = (r) => [r?.proposedRewrite, r?.rewrittenText, r?.rewritten, r?.rewrite, r?.suggestedRewrite, r?.correctedText].find((v) => typeof v === 'string' && v) || ''
 
 
 // --- Remaining preview fixes (27 Dec night) ---
@@ -13,8 +16,8 @@ const FABRICATED = [
   /\s*\|\s*personal finance[^.]*/gi,
 ]
 export function cleanRewriteText(text='', original=''){
-  let t=String(text||'').trim()
-  for(const re of FABRICATED){ if(!re.test(String(original||''))) t=t.replace(re,''); re.lastIndex=0 }
+  let t=str58(text).trim()
+  for(const re of FABRICATED){ if(!re.test(str58(original))) t=t.replace(re,''); re.lastIndex=0 }
   const fixes=[
     [/^Cuts\b/,'Cut'],[/\band boost\b/g,'and boosted'],[/\band test\b/g,'and tested'],
     [/\band develop\b/g,'and developed'],[/\band build\b/g,'and built'],[/\band design\b/g,'and designed'],
@@ -42,10 +45,10 @@ function metricPhrase(metric){
   return `with ${metric}`
 }
 export function weaveMetrics(text='', metrics=[]){
-  let t=String(text||'').trim()
+  let t=str58(text).trim()
   const missing=[]
-  for(const m of metrics||[]){
-    const metric=String(m?.text||m||'').trim(); if(!metric) continue
+  for(const m of (Array.isArray(metrics)?metrics:[])){
+    const metric=(typeof m==='string'?m:str58(m?.text)).trim(); if(!metric) continue
     if(t.toLowerCase().includes(metric.toLowerCase())) continue
     missing.push(metric)
   }
@@ -60,15 +63,15 @@ const SKILL_CATEGORY={
   jwt:'Security & Accessibility',oauth:'Security & Accessibility','oauth 2 0':'Security & Accessibility',rbac:'Security & Accessibility',wcag:'Security & Accessibility','wcag 2 1 aa':'Security & Accessibility','section 508':'Security & Accessibility',aria:'Security & Accessibility',jaws:'Security & Accessibility',nvda:'Security & Accessibility',voiceover:'Security & Accessibility',lighthouse:'Security & Accessibility','spring security':'Security & Accessibility',
   langgraph:'AI / LLM',langchain:'AI / LLM',rag:'AI / LLM','retrieval augmented generation':'AI / LLM',embeddings:'AI / LLM','prompt engineering':'AI / LLM','chunking strategies':'AI / LLM','microsoft copilot':'AI / LLM',
 }
-const eduText=(e)=>typeof e==='string'?e:[e?.degree,e?.program,e?.title,e?.name,e?.field,e?.major,e?.institution,e?.school,e?.university,e?.college,e?.text,e?.description].filter(Boolean).join(' ')
+const eduText=(e)=>typeof e==='string'?e:[e?.degree,e?.program,e?.title,e?.name,e?.field,e?.major,e?.institution,e?.school,e?.university,e?.college,e?.text,e?.description].filter((v)=>typeof v==='string'&&v).join(' ')
 function normalizeEducation(...sources){
   const out=[],seen=new Set()
   for(const src of sources) for(const e of [].concat(src||[])){
     if(!e) continue
     const raw=eduText(e).trim(); const n=norm(raw)
     if(!n||n==='degree'||n==='degree degree') continue
-    const degree=typeof e==='string'?e:(e.degree||e.program||e.title||e.name||e.text||'')
-    const institution=typeof e==='object'?(e.institution||e.school||e.university||e.college||''):''
+    const degree=typeof e==='string'?e:([e.degree,e.program,e.title,e.name,e.text].find((v)=>typeof v==='string'&&v)||'')
+    const institution=typeof e==='object'?([e.institution,e.school,e.university,e.college].find((v)=>typeof v==='string'&&v)||''):''
     if(norm(degree)==='degree'&&!institution) continue
     const key=norm(`${degree} ${institution} ${e?.field||e?.major||''}`)
     if(seen.has(key)) continue; seen.add(key)
@@ -80,7 +83,7 @@ function normalizeCertifications(...sources){
   const out=[],seen=new Set()
   for(const src of sources) for(const c of [].concat(src||[])){
     if(!c) continue
-    const name=typeof c==='string'?c:(c.name||c.title||c.certification||c.text||'')
+    const name=typeof c==='string'?c:([c.name,c.title,c.certification,c.text].find((v)=>typeof v==='string'&&v)||'')
     if(!name||seen.has(norm(name))) continue; seen.add(norm(name))
     out.push(typeof c==='string'?c:{...c,name})
   }
@@ -88,6 +91,10 @@ function normalizeCertifications(...sources){
 }
 
 export function buildAdminUpdatedResume({ canonical = {}, original = {}, rewrites = [], summaryRewrite = '', categorizedSkills = null, candidate = {} } = {}) {
+  if (!canonical || typeof canonical !== 'object' || Array.isArray(canonical)) canonical = {}
+  if (!original || typeof original !== 'object' || Array.isArray(original)) original = {}
+  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) candidate = {}
+  if (!Array.isArray(rewrites)) rewrites = []
   const base = canonical && Object.keys(canonical).length ? canonical : original
   const byId = new Map(), byText = new Map()
   for (const r of rewrites || []) {
@@ -96,11 +103,12 @@ export function buildAdminUpdatedResume({ canonical = {}, original = {}, rewrite
     if (t) byText.set(t, r)
   }
   let total = 0, applied = 0, metrics = 0
-  const applyGroup = (group) => (group || []).map((g) => ({
-    ...g,
-    bullets: (g?.bullets || g?.bulletPoints || []).map((b) => {
+  const applyGroup = (group) => (Array.isArray(group) ? group : []).map((g) => ({
+    ...(g && typeof g === 'object' && !Array.isArray(g) ? g : {}),
+    company: str58(g?.company) || str58(g?.employer) || str58(g?.name),
+    bullets: (Array.isArray(g?.bullets) ? g.bullets : Array.isArray(g?.bulletPoints) ? g.bulletPoints : []).map((b) => {
       total += 1
-      const id = typeof b === 'object' ? String(b.id || b.bulletId || '') : ''
+      const id = typeof b === 'object' && b ? String([b.id, b.bulletId].find((v) => typeof v === 'string' || typeof v === 'number') || '') : ''
       const r = (id && byId.get(id)) || byText.get(norm(textOf(b)))
       const addedMetricsRaw = Array.isArray(r?.addedMetrics) ? r.addedMetrics.filter(Boolean) : []
       const rwClean = r ? cleanRewriteText(rewriteOf(r), textOf(b)) : ''
@@ -109,12 +117,12 @@ export function buildAdminUpdatedResume({ canonical = {}, original = {}, rewrite
       const addedMetrics = addedMetricsRaw
       metrics += addedMetrics.length
       return {
-        bulletId: id || r?.bulletId || null,
+        bulletId: id || (typeof r?.bulletId === 'string' || typeof r?.bulletId === 'number' ? r.bulletId : null),
         original: textOf(b),
         rewritten: rw || textOf(b),
         text: rw || textOf(b),
         addedMetrics,
-        addedKeywords: Array.isArray(r?.addedKeywords) ? r.addedKeywords.filter(Boolean) : [],
+        addedKeywords: Array.isArray(r?.addedKeywords) ? r.addedKeywords.filter((v) => typeof v === 'string' && v) : [],
         isNewAdded: Boolean(r?.isNewAdded),
       }
     }),
@@ -124,14 +132,14 @@ export function buildAdminUpdatedResume({ canonical = {}, original = {}, rewrite
   // Skills categorized + dedup (flat 106 pills band)
   let skills = categorizedSkills || base.categorizedSkills || null
   if (!skills || Array.isArray(skills)) {
-    const flat = Array.isArray(skills) ? skills : (base.skills || base.flatSkills || [])
+    const flat = Array.isArray(skills) ? skills : (Array.isArray(base.skills) ? base.skills : Array.isArray(base.flatSkills) ? base.flatSkills : [])
     skills = { Skills: flat }
   }
   const seenSkill = new Set(); const cleanSkills = {}
   for (const [cat, list] of Object.entries(skills || {})) {
     const out = []
     for (const s of [].concat(list || [])) {
-      const name = typeof s === 'string' ? s : s?.name
+      const name = typeof s === 'string' ? s : str58(s?.name)
       if (!name || seenSkill.has(norm(name))) continue
       seenSkill.add(norm(name)); const forced=SKILL_CATEGORY[norm(name)]; if(forced&&forced!==cat){(cleanSkills[forced]=cleanSkills[forced]||[]).push(name)}else out.push(name)
     }
@@ -139,20 +147,22 @@ export function buildAdminUpdatedResume({ canonical = {}, original = {}, rewrite
   }
   const cleanEdu = normalizeEducation(base.education, original.education, base.educations, original.educations)
   const certifications = normalizeCertifications(base.certifications, original.certifications, base.certificates, original.certificates)
-  const links = base.links || original.links || []
-  const contact = base.contact || base.candidate?.contact || {}
+  const links = Array.isArray(base.links) ? base.links : Array.isArray(original.links) ? original.links : []
+  const contact = (base.contact && typeof base.contact === 'object' && !Array.isArray(base.contact)) ? base.contact : (base.candidate?.contact && typeof base.candidate.contact === 'object' ? base.candidate.contact : {})
+  const pick58 = (...vs) => vs.find((v) => typeof v === 'string' && v) || ''
   const header = {
-    name: candidate.name || base.name || base.candidate?.name || '',
-    targetRole: candidate.targetRole || base.targetRole || base.target_role || '',
-    email: candidate.email || contact.email || '',
-    phone: candidate.phone || contact.phone || '',
-    location: candidate.location || contact.location || base.location || '',
-    linkedin: candidate.linkedin || contact.linkedin || links.find?.((l) => /linkedin/i.test(l?.label || l?.url || ''))?.url || '',
-    github: candidate.github || contact.github || links.find?.((l) => /github/i.test(l?.label || l?.url || ''))?.url || '',
+    name: pick58(candidate.name, base.name, base.candidate?.name),
+    targetRole: pick58(candidate.targetRole, base.targetRole, base.target_role),
+    email: pick58(candidate.email, contact.email),
+    phone: pick58(candidate.phone, contact.phone),
+    location: pick58(candidate.location, contact.location, base.location),
+    linkedin: pick58(candidate.linkedin, contact.linkedin, links.find((l) => /linkedin/i.test(str58(l?.label) || str58(l?.url)))?.url),
+    github: pick58(candidate.github, contact.github, links.find((l) => /github/i.test(str58(l?.label) || str58(l?.url)))?.url),
     links,
   }
-  const summary = (summaryRewrite && norm(summaryRewrite) !== norm(base.summary?.text || base.summary))
-    ? summaryRewrite : (base.summary?.text || base.summary || '')
+  const baseSummary = typeof base.summary === 'string' ? base.summary : str58(base.summary?.text)
+  const summary = (typeof summaryRewrite === 'string' && summaryRewrite && norm(summaryRewrite) !== norm(baseSummary))
+    ? summaryRewrite : baseSummary
   const sendReady = total > 0 && applied === total
   return {
     candidate: header, header, summary, experience, experiences: experience, projects,

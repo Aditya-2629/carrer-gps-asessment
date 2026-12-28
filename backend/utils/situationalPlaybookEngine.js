@@ -8,6 +8,9 @@
  * with 3 distinct, tailored bullet points per card across Top 3 Actions, 7-Day Sprint, and Roadmap.
  */
 
+// Round59: Number(['10'])/String(['Acme']) se senior situation/company/role fake tha.
+const s59=(v)=>typeof v==='string'?v:''
+const n59=(v)=>typeof v==='number'&&Number.isFinite(v)?v:(typeof v==='string'&&/^-?\d+(\.\d+)?$/.test(v.trim())?Number(v.trim()):0)
 const PLAYBOOK_SITUATIONS = [
   {
     "id": "SIT-01",
@@ -674,8 +677,8 @@ const PLAYBOOK_ROADMAP = [
  * Domain archetypes for tailoring actions, skills, metrics, and scripts.
  */
 function resolveDomainStack(targetRole = '', verifiedSkills = [], missingSkills = []) {
-  const roleLower = String(targetRole || '').toLowerCase();
-  const allSkillsStr = [...(verifiedSkills || []), ...(missingSkills || [])].join(' ').toLowerCase();
+  const roleLower = s59(targetRole).toLowerCase();
+  const allSkillsStr = [...(Array.isArray(verifiedSkills)?verifiedSkills:[]), ...(Array.isArray(missingSkills)?missingSkills:[])].filter((s)=>typeof s==='string').join(' ').toLowerCase();
 
   if (/data|analyst|analytics|bi\b|business intelligence|tableau|power bi|sql/i.test(roleLower)) {
     return {
@@ -761,17 +764,17 @@ function resolveCandidateAnchors(ctx = {}) {
   const exps = Array.isArray(rj.experience) ? rj.experience : (Array.isArray(rj.experiences) ? rj.experiences : []);
   const projs = Array.isArray(rj.projects) ? rj.projects : [];
   const latestCompany =
-    String(ctx.presentCompany || exps[0]?.company || exps[0]?.employer || exps[0]?.companyName || '').split('|')[0].trim() ||
+    (s59(ctx.presentCompany) || s59(exps[0]?.company) || s59(exps[0]?.employer) || s59(exps[0]?.companyName)).split('|')[0].trim() ||
     'your latest company';
   const topProject =
-    String(projs[0]?.name || projs[0]?.title || '').split('|')[0].trim() ||
+    (s59(projs[0]?.name) || s59(projs[0]?.title)).split('|')[0].trim() ||
     'your top project';
   const ans = ctx.answers || {};
   const fun = ctx.funnelDiagnosis || {};
   return {
     latestCompany,
     topProject,
-    easyApplyPct: Number(fun.easyApplyPct ?? ans.easyApplyPct ?? 0),
+    easyApplyPct: n59(fun.easyApplyPct ?? ans.easyApplyPct ?? 0),
     outreach: ans.outreach ?? ans.outreachWeekly ?? '0',
     referralsMonth: ans.referralsMonth ?? '0',
     targetedMatch: Array.isArray(ans.targetedMatchPct) ? ans.targetedMatchPct[0] : (ans.targetedMatchPct || ''),
@@ -785,8 +788,8 @@ function resolveCandidateAnchors(ctx = {}) {
  */
 function interpolateCandidateTokens(text, ctx = {}) {
   if (!text || typeof text !== 'string') return '';
-  const role = ctx.targetRole || 'Software Engineer';
-  const yoe = ctx.experienceYears != null ? `${ctx.experienceYears} YOE` : '3-5 YOE';
+  const role = s59(ctx.targetRole) || 'Software Engineer';
+  const yoe = (typeof ctx.experienceYears==='number'||typeof ctx.experienceYears==='string') && ctx.experienceYears!=='' ? `${ctx.experienceYears} YOE` : '3-5 YOE';
   const missing = (ctx.missingSkills && ctx.missingSkills.length > 0)
     ? ctx.missingSkills.slice(0, 5).join(', ')
     : 'Docker, AWS, CI/CD, Kubernetes, TypeScript';
@@ -796,8 +799,8 @@ function interpolateCandidateTokens(text, ctx = {}) {
   const verified = (ctx.verifiedSkills && ctx.verifiedSkills.length > 0)
     ? ctx.verifiedSkills.slice(0, 5).join(', ')
     : 'Python, React, Node.js';
-  const calls = ctx.funnelDiagnosis?.calls90d ?? 12;
-  const totalApps = ctx.funnelDiagnosis?.totalApps90d ?? 1800;
+  const calls = n59(ctx.funnelDiagnosis?.calls90d) || 12;
+  const totalApps = n59(ctx.funnelDiagnosis?.totalApps90d) || 1800;
   const anchors = resolveCandidateAnchors(ctx);
 
   return text
@@ -836,20 +839,20 @@ function matchCandidateSituations({
   const fun = funnelDiagnosis || {};
   
   // Extract canonical normalized fields
-  const workAuth = String(ans.workAuth || ans.visaStatus || ans.work_authorization || ans.visa || '').toLowerCase();
-  const rawRole = String(targetRole || ans.targetRole || '').trim();
-  const yoe = Number(experienceYears ?? ans.experienceYears ?? 0);
+  const workAuth = (s59(ans.workAuth) || s59(ans.visaStatus) || s59(ans.work_authorization) || s59(ans.visa)).toLowerCase();
+  const rawRole = (s59(targetRole) || s59(ans.targetRole)).trim();
+  const yoe = n59(experienceYears ?? ans.experienceYears ?? 0);
   
-  const totalApps = Number(fun.totalApps90d ?? ans.totalApps90d ?? ans.applicationsSubmitted ?? ans.volume ?? 0);
-  const calls = Number(fun.calls90d ?? ans.calls90d ?? ans.screeningCalls ?? ans.calls ?? 0);
-  const tech = Number(fun.techRounds90d ?? ans.techRounds90d ?? ans.technicalInterviews ?? ans.tech ?? 0);
-  const finalRounds = Number(fun.finalRounds90d ?? ans.finalRounds90d ?? ans.finalRounds ?? 0);
-  const offers = Number(fun.offers90d ?? ans.offers90d ?? ans.offersReceived ?? ans.offers ?? 0);
-  const easyApplyPct = Number(fun.easyApplyPct ?? ans.easyApplyPct ?? 0);
+  const totalApps = n59(fun.totalApps90d ?? ans.totalApps90d ?? ans.applicationsSubmitted ?? ans.volume ?? 0);
+  const calls = n59(fun.calls90d ?? ans.calls90d ?? ans.screeningCalls ?? ans.calls ?? 0);
+  const tech = n59(fun.techRounds90d ?? ans.techRounds90d ?? ans.technicalInterviews ?? ans.tech ?? 0);
+  const finalRounds = n59(fun.finalRounds90d ?? ans.finalRounds90d ?? ans.finalRounds ?? 0);
+  const offers = n59(fun.offers90d ?? ans.offers90d ?? ans.offersReceived ?? ans.offers ?? 0);
+  const easyApplyPct = n59(fun.easyApplyPct ?? ans.easyApplyPct ?? 0);
   
   const parseCountOrRange = (val) => {
     if (typeof val === 'number' && !isNaN(val)) return val;
-    const str = String(val || '').trim();
+    const str = (typeof val==='number'&&Number.isFinite(val)?String(val):s59(val)).trim();
     if (!str) return 0;
     const rangeMatch = str.match(/(\d+)\s*[–—-]\s*(\d+)/);
     if (rangeMatch) return Math.round((Number(rangeMatch[1]) + Number(rangeMatch[2])) / 2);
@@ -989,8 +992,8 @@ function matchCandidateSituations({
   // Q8-Q9: 90-Day Funnel Phase Diagnosis (SIT-18 to SIT-21 + Phase 4/5)
   // -------------------------------------------------------------
   const phase = fun.phase || '';
-  const joiningStatus = String(ans.funnel90d?.joiningStatus || ans.joiningStatus || '').toLowerCase();
-  const screensAndAssessments = calls + Number(fun.assessments90d ?? ans.assessments ?? ans.funnel90d?.assessments ?? 0) + Number(fun.aiInterviews90d ?? ans.aiInterviews ?? ans.funnel90d?.aiInterviews ?? 0);
+  const joiningStatus = (s59(ans.funnel90d?.joiningStatus) || s59(ans.joiningStatus)).toLowerCase();
+  const screensAndAssessments = calls + n59(fun.assessments90d ?? ans.assessments ?? ans.funnel90d?.assessments ?? 0) + n59(fun.aiInterviews90d ?? ans.aiInterviews ?? ans.funnel90d?.aiInterviews ?? 0);
   if (phase === 'Phase 4' || finalRounds >= 5) {
     addMatch('SIT-21', `Phase 4 Focus: ${finalRounds} final loops reached with ${offers} offers. Executive presence, behavioral depth, or salary negotiation friction.`);
     addMatch('SIT-31', 'Phase 4 Behavioral & Human Connection: Prepare structured stories, 5 Closing Questions, and 24-hour thank-you follow-ups.');
@@ -1068,7 +1071,7 @@ function matchCandidateSituations({
  * Builds 3 concrete, non-generic steps (20-35 words each) for each day of the 7-day sprint.
  */
 function buildThreeStepsForDay(phaseKey, dayIdx, domain, yoeTier, isVisa, highEasyApply, ctx = {}) {
-  const role = ctx.targetRole || 'Software Engineer';
+  const role = s59(ctx.targetRole) || 'Software Engineer';
   const cleanRole = role.replace(/[^a-zA-Z0-9 ]/g, ' ').trim();
   const topTool = domain.primaryTools[0] || 'Core Stack';
   const secondTool = domain.primaryTools[1] || 'Cloud Architecture';
@@ -1467,9 +1470,9 @@ function buildDynamicPriorityActions({
     ];
   } else {
     // Phase 4 (and Offer-to-Joining dynamic override when offer/delay is present)
-    const cleanRole = String(targetRole || 'Software Engineer').replace(/[^a-zA-Z0-9 ]/g, ' ').trim();
-    const joinStatus = String(ctx.answers?.funnel90d?.joiningStatus || ctx.answers?.joiningStatus || '').toLowerCase();
-    const offerCount = Number(ctx.funnelDiagnosis?.offers90d ?? ctx.answers?.funnel90d?.offers ?? ctx.answers?.offers ?? 0);
+    const cleanRole = (s59(targetRole) || 'Software Engineer').replace(/[^a-zA-Z0-9 ]/g, ' ').trim();
+    const joinStatus = (s59(ctx.answers?.funnel90d?.joiningStatus) || s59(ctx.answers?.joiningStatus)).toLowerCase();
+    const offerCount = n59(ctx.funnelDiagnosis?.offers90d ?? ctx.answers?.funnel90d?.offers ?? ctx.answers?.offers ?? 0);
 
     if (joinStatus.includes('delayed') || joinStatus.includes('blocked')) {
       return [
@@ -1625,7 +1628,7 @@ function buildDynamicPriorityActions({
  * Builds 3 concrete, non-generic actions (20-35 words each) for each 30-60-90 milestone.
  */
 function buildThreeMilestoneActions(period, phaseKey, domain, yoeTier, isVisa, ctx = {}) {
-  const role = ctx.targetRole || 'Software Engineer';
+  const role = s59(ctx.targetRole) || 'Software Engineer';
   const cleanRole = role.replace(/[^a-zA-Z0-9 ]/g, ' ').trim();
   const topTool = domain.primaryTools[0] || 'Core Stack';
   const secondTool = domain.primaryTools[1] || 'Cloud Architecture';
@@ -1744,7 +1747,7 @@ function buildDynamicPlaybookPlan({
 } = {}) {
   // 1. Resolve Domain Archetype Stack
   const domain = resolveDomainStack(targetRole, verifiedSkills, missingSkills);
-  const yoe = Number(experienceYears ?? answers.experienceYears ?? 0);
+  const yoe = n59(experienceYears ?? answers.experienceYears ?? 0);
   const yoeTier = yoe >= 8 ? '8+' : (yoe >= 6 ? '6-8' : (yoe >= 3 ? '3-5' : '0-2'));
 
   // 2. Match situations
@@ -1926,120 +1929,58 @@ function buildDynamicPlaybookPlan({
   };
 }
 
+// Round40: word-boundary role matching. Substring checks sent HTML
+// Developer -> Head of AI (ht**ml**), Latest -> QA (la**test**),
+// Mobile -> BI (mo**bi**le), Retail/Email/Domain -> AI, Squad -> QA.
+const hasWord = (lower, phrase) =>
+  new RegExp(`(?<![a-z0-9])${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`).test(lower)
+const hasAny = (lower, phrases) => phrases.some((p) => hasWord(lower, p))
+
 function getHiringManagerSearches(targetRole = '') {
-  const role = String(targetRole || '').trim();
-  const lower = role.toLowerCase();
+  const role = typeof targetRole === 'string' ? targetRole.trim() : ''; // Round47 mirror: object/true role fake titles
+  const lower = role.toLowerCase()
 
-  // 1. AI Analyst / Data Analyst / BI
+  if (hasAny(lower, ['supply chain', 'logistics', 'procurement', 'inventory'])) {
+    return ['Supply Chain Manager', 'Head of Supply Chain', 'Director of Operations']
+  }
+  if (hasAny(lower, ['security', 'cyber', 'cybersecurity', 'infosec'])) {
+    return ['Director of Security', 'Security Manager', 'Head of Information Security']
+  }
   if (
-    lower.includes('ai analyst') ||
-    lower.includes('data analyst') ||
-    lower.includes('bi analyst') ||
-    lower.includes('bi developer') ||
-    lower.includes('business intelligence') ||
-    (lower.includes('analytics') && !lower.includes('business systems')) ||
-    (lower.includes('analyst') && !lower.includes('business') && !lower.includes('qa') && !lower.includes('test') && !lower.includes('security'))
+    hasAny(lower, ['ai analyst', 'data analyst', 'bi analyst', 'bi developer', 'business intelligence']) ||
+    (hasWord(lower, 'analytics') && !hasWord(lower, 'business systems')) ||
+    (hasWord(lower, 'analyst') && !hasAny(lower, ['business', 'qa', 'test', 'testing', 'security']))
   ) {
-    return ['Analytics Manager', 'Head of Data', 'Director of Analytics'];
+    return ['Analytics Manager', 'Head of Data', 'Director of Analytics']
   }
-
-  // 2. AI / ML / GenAI Engineer (check before general software/engineer)
-  if (
-    lower.includes('genai') ||
-    lower.includes('generative ai') ||
-    lower.includes('machine learning') ||
-    lower.includes('ml ') ||
-    lower.endsWith('ml') ||
-    lower.includes('ai ') ||
-    lower.includes('ai engineer') ||
-    lower.includes('deep learning') ||
-    lower.includes('llm') ||
-    lower.includes('nlp') ||
-    lower.includes('computer vision')
-  ) {
-    return ['Head of AI', 'Machine Learning Manager', 'Director of AI'];
+  if (hasAny(lower, ['genai', 'generative ai', 'machine learning', 'ml', 'ai', 'deep learning', 'llm', 'nlp', 'computer vision'])) {
+    return ['Head of AI', 'Machine Learning Manager', 'Director of AI']
   }
-
-  // 3. Data Engineer
-  if (lower.includes('data engineer') || lower.includes('data platform') || lower.includes('big data') || lower.includes('etl developer')) {
-    return ['Data Engineering Manager', 'Head of Data Platform', 'Director of Data Engineering'];
+  if (hasAny(lower, ['data engineer', 'data platform', 'big data', 'etl developer'])) {
+    return ['Data Engineering Manager', 'Head of Data Platform', 'Director of Data Engineering']
   }
-
-  // 4. DevOps / Cloud / Security
-  if (
-    lower.includes('devops') ||
-    lower.includes('cloud') ||
-    lower.includes('sre') ||
-    lower.includes('site reliability') ||
-    lower.includes('infrastructure') ||
-    lower.includes('platform engineer') ||
-    lower.includes('security') ||
-    lower.includes('cyber') ||
-    lower.includes('infosec')
-  ) {
-    return ['DevOps Manager', 'Head of Cloud Infrastructure', 'Director of Security'];
+  if (hasAny(lower, ['devops', 'cloud', 'sre', 'site reliability', 'infrastructure', 'platform engineer'])) {
+    return ['DevOps Manager', 'Head of Cloud Infrastructure', 'Director of Engineering']
   }
-
-  // 5. QA / SDET
-  if (
-    lower.includes('qa') ||
-    lower.includes('sdet') ||
-    lower.includes('quality') ||
-    lower.includes('test') ||
-    lower.includes('testing') ||
-    lower.includes('automation engineer')
-  ) {
-    return ['QA Manager', 'Director of Quality Engineering', 'Engineering Manager'];
+  if (hasAny(lower, ['qa', 'sdet', 'quality assurance', 'test', 'testing', 'automation engineer'])) {
+    return ['QA Manager', 'Director of Quality Engineering', 'Engineering Manager']
   }
-
-  // 6. Product / Project Manager
-  if (
-    lower.includes('product manager') ||
-    lower.includes('project manager') ||
-    lower.includes('program manager') ||
-    lower.includes('scrum') ||
-    lower.includes('product owner') ||
-    lower.includes('pmo')
-  ) {
-    return ['Director of Product', 'VP of Product', 'Head of Product'];
+  if (hasAny(lower, ['product manager', 'project manager', 'program manager', 'scrum', 'product owner', 'pmo'])) {
+    return ['Director of Product', 'VP of Product', 'Head of Product']
   }
-
-  // 7. Business Analyst / ERP
-  if (
-    lower.includes('business analyst') ||
-    lower.includes('erp') ||
-    lower.includes('business systems') ||
-    lower.includes('sap') ||
-    lower.includes('salesforce')
-  ) {
-    return ['Business Systems Manager', 'ERP Manager', 'IT Director'];
+  if (hasAny(lower, ['business analyst', 'erp', 'business systems', 'sap', 'salesforce'])) {
+    return ['Business Systems Manager', 'ERP Manager', 'IT Director']
   }
-
-  // 8. Software / Full Stack / Backend / Frontend Engineer
-  if (
-    lower.includes('software') ||
-    lower.includes('full stack') ||
-    lower.includes('fullstack') ||
-    lower.includes('backend') ||
-    lower.includes('back-end') ||
-    lower.includes('frontend') ||
-    lower.includes('front-end') ||
-    lower.includes('web') ||
-    lower.includes('developer') ||
-    lower.includes('engineer') ||
-    lower.includes('architect') ||
-    lower.includes('mobile') ||
-    lower.includes('ios') ||
-    lower.includes('android') ||
-    lower.includes('programmer') ||
-    lower.includes('coder')
-  ) {
-    return ['Engineering Manager', 'Director of Engineering', 'VP of Engineering'];
+  if (hasAny(lower, ['software', 'full stack', 'fullstack', 'backend', 'back-end', 'frontend', 'front-end', 'web', 'developer', 'engineer', 'architect', 'mobile', 'ios', 'android', 'programmer', 'coder'])) {
+    return ['Engineering Manager', 'Director of Engineering', 'VP of Engineering']
   }
-
-  // 9. Dynamic fallback for any other role
-  const cleanRoleName = role.replace(/[^a-zA-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim() || 'Role';
-  return [`${cleanRoleName} Manager`, `Head of ${cleanRoleName}`, `Director of ${cleanRoleName}`];
+  const cleanRoleName = role.replace(/[^a-zA-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim() || 'Role'
+  // Round40: "Retail Manager Manager" nahi — manager ke upar head/director.
+  if (/\bmanager$/i.test(cleanRoleName)) {
+    const base = cleanRoleName.replace(/\s+manager$/i, '')
+    return [`Senior ${cleanRoleName}`, `Head of ${base}`, `Director of ${base}`]
+  }
+  return [`${cleanRoleName} Manager`, `Head of ${cleanRoleName}`, `Director of ${cleanRoleName}`]
 }
 
 function getHiringManagerSearchQuery(targetRole = '') {

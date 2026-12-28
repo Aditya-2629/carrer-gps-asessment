@@ -94,7 +94,14 @@ export class ConcurrencyLimiter {
   }
 
   async run(fn) {
-    if (this.running >= this.limit) {
+    // Round14 slot-transfer race: pehle finally mein running-- karke
+    // waiter resolve hota tha; waiter ke resume hone se pehle naya caller
+    // khaali slot dekh ke running++ kar deta, phir waiter bhi ++ — limit
+    // 1 par 2 PDF worker (Render 512MB par OOM class). Ab slot seedha
+    // waiter ko transfer hota hai: running ghata hi nahi, waiter dobara
+    // ginna nahi. Naya caller queue ke peeche hi lagega jab waiter hai.
+    let slotTransferred = false
+    if (this.running >= this.limit || this.queue.length > 0) {
       if (this.queue.length >= this.maxWaiting) {
         this.metrics.rejectedFull++
         throw new Error(
@@ -118,20 +125,21 @@ export class ConcurrencyLimiter {
         if (typeof entry.timer.unref === 'function') entry.timer.unref()
         this.queue.push(entry)
       })
+      slotTransferred = true
     }
-    this.running++
+    if (!slotTransferred) this.running++
     try {
       const result = await fn()
       this.metrics.completed++
       return result
     } finally {
-      this.running--
-      // Hand the freed slot to the oldest waiter only. Its wait timer is
-      // cleared here so a woken waiter can never also time out.
       const next = this.queue.shift()
       if (next) {
+        // Slot transfer: running waisa hi, waiter apna slot ginna nahi.
         clearTimeout(next.timer)
         next.resolve()
+      } else {
+        this.running--
       }
     }
   }

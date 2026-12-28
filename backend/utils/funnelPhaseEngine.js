@@ -47,8 +47,25 @@ export const ROLE_KEYS = Object.freeze([
   'ERP / Supply Chain Consultant',
 ])
 
+// Round48: Number([500])=500 / Number(true)=1 se garbage funnel counts
+// asal phase (Phase 4 tak) aur ATS 0/null par fake 70 banta tha — sirf
+// asal number ya saaf numeric string ("500"/"1,200"), baaki missing.
+const scalar48 = (v) => {
+  if (typeof v === 'number' && Number.isFinite(v)) return v
+  if (typeof v === 'string') {
+    const s = v.trim().replace(/,/g, '')
+    if (/^-?\d+(\.\d+)?$/.test(s)) return Number(s)
+  }
+  return null
+}
+const count48 = (v) => Math.max(0, scalar48(v) ?? 0)
+const firstCount48 = (...vals) => {
+  for (const v of vals) { const n = scalar48(v); if (n !== null) return Math.max(0, n) }
+  return 0
+}
+
 export function mapExperienceYearsToTier(years) {
-  const num = Number(years) || 0
+  const num = count48(years)
   if (num <= 2.5) return '0-2'
   if (num <= 5.5) return '3-5'
   if (num <= 8.5) return '6-8'
@@ -56,7 +73,7 @@ export function mapExperienceYearsToTier(years) {
 }
 
 export function normalizeRoleToBenchmark(targetRole = '') {
-  if (!targetRole || typeof targetRole !== 'string') return 'Software Engineer'
+  if (!targetRole || typeof targetRole !== 'string') return '' // Round75: array role par default benchmark fake tha
   const r = targetRole.toLowerCase().trim()
 
   if (/gen(?:erative)?\s*ai|llm|foundation model|prompt/i.test(r)) return 'Generative AI / LLM Engineer'
@@ -238,21 +255,24 @@ export function diagnoseFunnelPhase90d({
   offers90d = 0,
   atsScore = 70,
 } = {}) {
-  const totalApps = Math.max(0, Number(totalApps90d) || 0)
-  const easyApps = Math.min(totalApps, Math.max(0, Number(easyApplyCount90d) || 0))
+  const totalApps = count48(totalApps90d)
+  const easyApps = Math.min(totalApps, count48(easyApplyCount90d))
   const longDirectApps90d = Math.max(0, totalApps - easyApps)
 
   const easyApplyPct = totalApps > 0 ? Math.round((easyApps / totalApps) * 100) : 0
   const longApplyPct = totalApps > 0 ? Math.round((longDirectApps90d / totalApps) * 100) : 0
 
-  const calls = Math.max(0, Number(calls90d) || 0)
-  const assessments = Math.max(0, Number(assessments90d) || 0)
-  const aiInterviews = Math.max(0, Number(aiInterviews90d) || 0)
+  const calls = count48(calls90d)
+  const assessments = count48(assessments90d)
+  const aiInterviews = count48(aiInterviews90d)
   const screensAndAssessments = calls + assessments + aiInterviews
-  const tech = Math.max(0, Number(techRounds90d) || 0)
-  const finals = Math.max(0, Number(finalRounds90d) || 0)
-  const offers = Math.max(0, Number(offers90d) || 0)
-  const ats = Math.max(0, Math.min(100, Number(atsScore) || 70))
+  const tech = count48(techRounds90d)
+  const finals = count48(finalRounds90d)
+  const offers = count48(offers90d)
+  // Explicit null/garbage ATS = honest null (invented 70 nahi); asal 0 = 0.
+  // Param omitted ho to default 70 caller-contract jaisa hi rehta hai.
+  const atsRaw = scalar48(atsScore)
+  const ats = atsRaw === null ? null : Math.max(0, Math.min(100, atsRaw))
 
   const callRatePct = totalApps > 0 ? Number(((calls / totalApps) * 100).toFixed(1)) : 0
   const screenToTechPct = calls > 0 ? Number(((tech / calls) * 100).toFixed(1)) : 0
@@ -368,19 +388,22 @@ export function diagnoseFunnelPhase90d({
  * Derives 90-day inputs from user assessment answers and runs diagnoseFunnelPhase90d.
  */
 export function derive90dFunnelFromAnswers(answers = {}, atsScore = 70) {
-  const f90 = (answers.funnel90d && typeof answers.funnel90d === 'object') ? answers.funnel90d : {}
+  const ans = answers && typeof answers === 'object' ? answers : {}
+  const f90 = (ans.funnel90d && typeof ans.funnel90d === 'object' && !Array.isArray(ans.funnel90d)) ? ans.funnel90d : {}
 
-  const explicitApps90d = Number(f90.applications90d || answers.applications90d || answers.totalApps90d || 0)
-  const legacyApps30d = Number(answers.apps30d || 0)
-  const totalApps90d = explicitApps90d > 0 ? explicitApps90d : (legacyApps30d > 0 ? legacyApps30d * 3 : Number(answers.applications_count || 0))
+  const explicitApps90d = firstCount48(f90.applications90d, ans.applications90d, ans.totalApps90d)
+  const legacyApps30d = count48(ans.apps30d)
+  const totalApps90d = explicitApps90d > 0 ? explicitApps90d : (legacyApps30d > 0 ? legacyApps30d * 3 : count48(ans.applications_count))
 
   // Derive Easy Apply count
-  let easyApplyCount90d = Number(answers.easyApplyCount90d || f90.easyApplyCount90d || 0)
+  let easyApplyCount90d = firstCount48(ans.easyApplyCount90d, f90.easyApplyCount90d)
   if (!easyApplyCount90d && totalApps90d > 0) {
-    if (answers.easyApplyPct != null) {
-      easyApplyCount90d = Math.round((totalApps90d * Number(answers.easyApplyPct)) / 100)
+    const easyPct48 = scalar48(ans.easyApplyPct)
+    if (easyPct48 !== null) {
+      easyApplyCount90d = Math.round((totalApps90d * Math.max(0, Math.min(100, easyPct48))) / 100)
     } else {
-      const methods = Array.isArray(answers.searchMethods) ? answers.searchMethods : [String(answers.searchMethods || '')]
+      const methods = (Array.isArray(ans.searchMethods) ? ans.searchMethods : [ans.searchMethods])
+        .filter((m) => typeof m === 'string')
       const hasEasy = methods.some((m) => /easy\s*apply|one-click|quick\s*apply/i.test(m))
       const hasDirect = methods.some((m) => /company\s*career|direct|portal|referral/i.test(m))
 
@@ -394,32 +417,23 @@ export function derive90dFunnelFromAnswers(answers = {}, atsScore = 70) {
     }
   }
 
-  const calls90d = Number(
-    answers.recruiterScreens ??
-    f90.recruiterScreens ??
-    answers.humanScreen ??
-    answers.recruiterCalls ??
-    answers.screeningCalls ??
-    answers.calls90d ??
-    f90.screens ??
-    answers.screens ??
-    0
+  const calls90d = firstCount48(
+    ans.recruiterScreens, f90.recruiterScreens, ans.humanScreen,
+    ans.recruiterCalls, ans.screeningCalls, ans.calls90d,
+    f90.screens, ans.screens
   )
-  const assessments90d = Number(
-    f90.assessments ?? answers.assessments ?? answers.oas ?? f90.oas ?? 0
+  const assessments90d = firstCount48(f90.assessments, ans.assessments, ans.oas, f90.oas)
+  const aiInterviews90d = firstCount48(f90.aiInterviews, ans.aiInterviews)
+  const techRounds90d = firstCount48(
+    f90.technicalRounds, f90.technicals, ans.technicalRounds,
+    ans.interviewsHeld, ans.interviews, ans.techInterviews,
+    ans.techRounds90d, ans.technical
   )
-  const aiInterviews90d = Number(
-    f90.aiInterviews ?? answers.aiInterviews ?? 0
+  const finalRounds90d = firstCount48(
+    f90.finalRounds, f90.finals, ans.finalRounds,
+    ans.finalRoundInterviews, ans.finalRounds90d, ans.finals
   )
-  const techRounds90d = Number(
-    f90.technicalRounds ?? f90.technicals ?? answers.technicalRounds ?? answers.interviewsHeld ?? answers.interviews ?? answers.techInterviews ?? answers.techRounds90d ?? answers.technical ?? 0
-  )
-  const finalRounds90d = Number(
-    f90.finalRounds ?? f90.finals ?? answers.finalRounds ?? answers.finalRoundInterviews ?? answers.finalRounds90d ?? answers.finals ?? 0
-  )
-  const offers90d = Number(
-    f90.offers ?? answers.offers ?? answers.offersCount ?? answers.offers90d ?? 0
-  )
+  const offers90d = firstCount48(f90.offers, ans.offers, ans.offersCount, ans.offers90d)
 
   return diagnoseFunnelPhase90d({
     totalApps90d,

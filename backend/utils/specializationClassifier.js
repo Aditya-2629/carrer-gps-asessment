@@ -58,9 +58,12 @@ function scoreDomain(corpus, domain) {
  * @returns {{specialization: string|null, claimedSpecAccepted: boolean,
  *   scores: Array, reason: string}}
  */
-export function classifySpecialization({ paidCorpus = '', targetRole = '', claimedSpec = '' } = {}) {
-  const corpus = String(paidCorpus || '').toLowerCase()
-  const role = String(targetRole || '').toLowerCase()
+export function classifySpecialization(input = {}) {
+  // Round51: corpus array ['medicaid','hipaa'] String() join se fake
+  // niche specialization, role array bonus, null input crash.
+  const o = input && typeof input === 'object' && !Array.isArray(input) ? input : {}
+  const corpus = (typeof o.paidCorpus === 'string' ? o.paidCorpus : '').toLowerCase()
+  const role = (typeof o.targetRole === 'string' ? o.targetRole : '').toLowerCase()
   const scores = DOMAINS.map((d) => {
     const s = scoreDomain(corpus, d)
     // Target role khud us domain ka hai to halka bonus — tie par role jeete,
@@ -75,18 +78,27 @@ export function classifySpecialization({ paidCorpus = '', targetRole = '', claim
   const qualifies = top && top.strongHits >= 2 && top.score > (runnerUp?.score || 0)
   const specialization = qualifies ? top.label : null
 
-  const claimed = String(claimedSpec || '').trim().toLowerCase()
-  let claimedSpecAccepted = true
+  const claimed = (typeof o.claimedSpec === 'string' ? o.claimedSpec : '').trim().toLowerCase()
+  // Round51: claimed true/array/object accepted=true jhooth tha.
+  let claimedSpecAccepted = o.claimedSpec === undefined || o.claimedSpec === null
+    || typeof o.claimedSpec === 'string'
   if (claimed) {
-    const claimedDomain = DOMAINS.find((d) =>
+    // Round44: bare 'health' payer claim nahi hai — 'Health and Wellness
+    // Analytics' / 'Healthcare Analytics' (hospital/clinical) niche payer
+    // gate mein phans ke reject ho jaata tha, spec generic gir jaata tha.
+    // Payer claim sirf payer/medicaid/medicare/claims/hipaa/health-plan par.
+    // Multi-domain claimed ('Not healthcare - Supply Chain') mein pehla
+    // DOMAINS-order match jeet-ta tha; ab qualifying top domain claimed
+    // set mein ho to accept.
+    const claimedDomains = DOMAINS.filter((d) =>
       claimed.includes(d.key.replace(/_/g, ' ')) ||
       d.label.toLowerCase().split('/').some((part) => part.trim() && claimed.includes(part.trim())) ||
-      (d.key === 'healthcare_payer' && /health|payer|medicaid|claims/.test(claimed)) ||
-      (d.key === 'supply_chain' && /supply|procurement|logistics/.test(claimed)) ||
+      (d.key === 'healthcare_payer' && /\bpayer\b|medicaid|medicare|\bclaims?\b|hipaa|health plan/.test(claimed)) ||
+      (d.key === 'supply_chain' && /supply chain|procurement|logistics/.test(claimed)) ||
       (d.key === 'fintech' && /fintech|payment|banking/.test(claimed)))
-    if (claimedDomain) {
+    if (claimedDomains.length) {
       // Claimed niche domain tabhi accept jab wahi domain gate pass kare.
-      claimedSpecAccepted = Boolean(qualifies && top.key === claimedDomain.key)
+      claimedSpecAccepted = Boolean(qualifies && claimedDomains.some((d) => d.key === top.key))
     }
     // Non-niche claimed spec (e.g. "Full-Stack", "Data Analytics") is
     // classifier ke scope ke bahar — caller ki evidence grounding chalegi.

@@ -1,5 +1,7 @@
 import React, { useState, useMemo } from 'react'
 import { getApiBaseUrl } from '../../lib/apiBase.js'
+import { safeHref } from '../../lib/safeHref.js'
+import { isPublicHttpsImageUrl } from '../../lib/publicHttpsImageUrl.js' // Round29 avatar img intranet guard
 import TeaserLockBlock from '../TeaserLockBlock'
 import { buildFallbackHeadlines } from '../../lib/roleAwareHeadlines'
 import { SpotlightCard, ShinyText, MagnetButton } from '../motion'
@@ -94,7 +96,10 @@ const safeText = (val) => {
 // (#OpenToWork, open-to-work, Open for Work) with the exact phrase.
 export function ensureOpenToWork(headline, maxChars = 220) {
   const OTW = 'Open to Work'
-  let text = String(headline || '').replace(/\s+/g, ' ').trim()
+  let text = (typeof headline === 'string' ? headline : '').replace(/\s+/g, ' ').trim() // Round50 object/true/array fake nahi
+    // Round46: "Not Open to Work" locked phrase jaisa pass ho jaata tha.
+    .replace(/\b(?:not|never|no longer)\s+#?open[\s-]*to[\s-]*work\b/gi, '')
+    .replace(/\b(?:not|never|no longer)\s+open for work\b/gi, '')
     .replace(/#?\bopen[\s-]*to[\s-]*work\b/gi, OTW)
     .replace(/\bopen for work\b/gi, OTW)
     .replace(/[\s|•·\-–—]+$/, '').trim()
@@ -281,6 +286,12 @@ function LiveScrapedProfileSnapshot({ profileData, activitySignals }) {
     profileData.displayPictureUrl ||
     profileData.img ||
     ''
+  // Round29: scraped/candidate-controlled pictureUrl seedha img src tha —
+  // http/private-host candidate browser se fetch hota tha. Public https
+  // (licdn) ya data raster hi; baaki initials fallback (flow nahi rukta).
+  const safePictureUrl = isPublicHttpsImageUrl(pictureUrl)
+    || /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(String(pictureUrl || ''))
+    ? pictureUrl : ''
   const url = profileData.url || profileData.linkedinUrl || ''
   const connections = profileData.connectionsCount || profileData.connections || '500+'
   const location = typeof profileData.location === 'string'
@@ -302,9 +313,9 @@ function LiveScrapedProfileSnapshot({ profileData, activitySignals }) {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
           <div className="w-14 h-14 rounded-full border-2 border-[#0a66c2]/30 overflow-hidden bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
-            {pictureUrl ? (
+            {safePictureUrl ? (
               <img
-                src={pictureUrl}
+                src={safePictureUrl}
                 alt={fullName}
                 referrerPolicy="no-referrer"
                 crossOrigin="anonymous"
@@ -312,7 +323,7 @@ function LiveScrapedProfileSnapshot({ profileData, activitySignals }) {
                 onError={(e) => {
                   const currentSrc = e.currentTarget.getAttribute('src') || ''
                   const apiBase = getApiBaseUrl()
-                  const targetProxy = `${apiBase}/linkedin-agent/avatar-proxy?url=${encodeURIComponent(pictureUrl)}`
+                  const targetProxy = `${apiBase}/linkedin-agent/avatar-proxy?url=${encodeURIComponent(safePictureUrl)}`
                   if (!currentSrc.includes('/api/linkedin-agent/avatar-proxy') && !currentSrc.includes('avatar-proxy?url=')) {
                     e.currentTarget.src = targetProxy
                   } else {
@@ -336,7 +347,7 @@ function LiveScrapedProfileSnapshot({ profileData, activitySignals }) {
             </div>
             {url && (
               <a
-                href={url.startsWith('http') ? url : `https://${url}`}
+                href={safeHref(url)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-xs text-[#0a66c2] hover:underline inline-flex items-center gap-1 mt-0.5 break-all"
@@ -511,7 +522,12 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
 
   const isConcreteRole = (r) => {
     if (!r) return false
-    const s = (typeof r === 'string' ? r : (r?.title || r?.name || r?.targetRole || r?.rawAnswer || r?.value || '')).trim()
+    // Round51: title object/array par .trim crash; sirf asal string role.
+    const raw = typeof r === 'string' ? r
+      : (typeof r === 'object' && !Array.isArray(r)
+        ? [r.title, r.name, r.targetRole, r.rawAnswer, r.value].find((v) => typeof v === 'string') || ''
+        : '')
+    const s = raw.trim()
     return s.length >= 3 && !GENERIC_ROLE_TITLES.has(s.toLowerCase())
   }
 
@@ -526,11 +542,16 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent, reportData: propR
     reportData?.resume_json?.target_role,
   ]
 
-  let resolvedTarget = roleCandidates.find(isConcreteRole) || reportData?.target_role || 'Software Engineer'
-  if (typeof resolvedTarget === 'object') {
-    resolvedTarget = resolvedTarget?.rawAnswer || resolvedTarget?.value || resolvedTarget?.title || 'Software Engineer'
-  }
-  let targetRole = String(resolvedTarget || 'Software Engineer').trim()
+  // Round51: target_role true/array String() se 'true'/'Data Analyst'
+  // fake role, rawAnswer object crash lane — sirf asal string, warna
+  // honest Professional (invented Software Engineer nahi).
+  const concreteTarget = roleCandidates.find(isConcreteRole)
+  const resolvedRaw = typeof concreteTarget === 'string' ? concreteTarget
+    : concreteTarget && typeof concreteTarget === 'object'
+      ? [concreteTarget.rawAnswer, concreteTarget.value, concreteTarget.title]
+        .find((v) => typeof v === 'string') || ''
+      : typeof reportData?.target_role === 'string' ? reportData.target_role : ''
+  let targetRole = resolvedRaw.trim() || 'Professional'
 
   let isSoftwareRole = /software|developer|engineer|backend|frontend|fullstack|sde|web|cloud|devops/i.test(targetRole)
   let isDataRole = /data|analytics|bi|machine learning|ml|ai|scientist/i.test(targetRole)

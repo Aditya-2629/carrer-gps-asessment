@@ -25,6 +25,8 @@ import craftureLogo from '../../assets/images/crafture-logo.jpg'
 import pdfHeroBanner from '../../assets/images/pdf-hero-banner.png'
 import pdfCtaBanner from '../../assets/images/pdf-cta-banner.jpg'
 import { buildHiringManagerBooleanQuery } from '../../lib/hiringManagerQuery'
+import { safeHref } from '../../lib/safeHref' // Round26: PDF Link src scheme guard (web Round12, PDF bacha tha)
+import { isPublicHttpsImageUrl } from '../../lib/publicHttpsImageUrl.js' // Round29 PDF image http/private-host guard
 import { getCareerHealthAxes, resolveFourPillars, resolveTopPriorities, resolveReportPhase, resolveReportUnlocked, repairJoinedWords, ensureOpenToWork } from '../../lib/reportMetrics'
 
 // Disable automatic hyphenation across the entire document to avoid awkward "En-gineer" splits
@@ -583,12 +585,17 @@ export default function CareerReportPdf({ reportData = {} }) {
       : 'Your own funnel numbers above show where applications stop converting.',
   }
 
-  const bookingUrl =
+  // Round26: booking/community/social/LinkedIn URL PDF annotation mein raw
+  // jaate the — javascript:/file: scheme delivered PDF mein ban sakta tha.
+  const bookingUrlRaw =
     reportData?.callBookingUrl ||
     reportData?.teaserSettings?.bookingUrl ||
     reportData?.strategy_call_url ||
     reportData?.booking_url ||
     'https://superprofile.bio/bookings/crafture?sessionId=678f9349e36a40199ee74cbe'
+  const bookingUrl = safeHref(bookingUrlRaw) === '#'
+    ? 'https://superprofile.bio/bookings/crafture?sessionId=678f9349e36a40199ee74cbe'
+    : safeHref(bookingUrlRaw)
   const rawWaStr = String(
     reportData?.whatsappCtaNumber || reportData?.teaserSettings?.whatsappNumber || ''
   ).trim()
@@ -605,20 +612,21 @@ export default function CareerReportPdf({ reportData = {} }) {
 
   const isReportUnlocked = resolveReportUnlocked(reportData)
   const socialLinksConfig = reportData?.socialLinksConfig || reportData?.teaserSettings?.socialLinksConfig || null
-  const socialMasterEnabled = Boolean(socialLinksConfig?.enabled)
+  const socialMasterEnabled = socialLinksConfig?.enabled === true // Round78: array enabled fake nahi
   const showCommunityCta =
     socialMasterEnabled &&
-    Boolean(socialLinksConfig?.communityEnabled) &&
-    Boolean(String(socialLinksConfig?.communityUrl || '').trim())
-  const communityLabel = String(socialLinksConfig?.communityLabel || 'Join Our Community').trim() || 'Join Our Community'
-  const communityUrl = String(socialLinksConfig?.communityUrl || '').trim()
+    socialLinksConfig?.communityEnabled === true && // Round78
+    Boolean(typeof socialLinksConfig?.communityUrl === 'string' && socialLinksConfig.communityUrl.trim())
+  const communityLabel = (typeof socialLinksConfig?.communityLabel === 'string' ? socialLinksConfig.communityLabel : '').trim() || 'Join Our Community' // Round78
+  const communityUrl = safeHref(typeof socialLinksConfig?.communityUrl === 'string' ? socialLinksConfig.communityUrl.trim() : '') // Round26+78
+  const showCommunityCtaSafe = showCommunityCta && communityUrl !== '#'
   const rawSocialItems = Array.isArray(socialLinksConfig?.items)
     ? socialLinksConfig.items
     : socialLinksConfig?.items && typeof socialLinksConfig.items === 'object'
       ? Object.values(socialLinksConfig.items)
       : []
   const activeSocialItems = socialMasterEnabled
-    ? rawSocialItems.filter((i) => i?.enabled && String(i?.url || '').trim())
+    ? rawSocialItems.filter((i) => i?.enabled && safeHref(String(i?.url || '').trim()) !== '#') // Round26
     : []
   const rawPhotoCandidate =
     reportData?.resolvedLinkedinPhotoDataUri ||
@@ -630,14 +638,15 @@ export default function CareerReportPdf({ reportData = {} }) {
   const safeLinkedinPhoto =
     typeof rawPhotoCandidate === 'string' &&
     (/^data:image\/(png|jpeg|jpg);base64,/i.test(rawPhotoCandidate) ||
-      /^https?:\/\/.+\.(png|jpe?g)(\?.*)?$/i.test(rawPhotoCandidate))
+      (isPublicHttpsImageUrl(rawPhotoCandidate) && /\.(png|jpe?g)(\?.*)?$/i.test(rawPhotoCandidate)))
       ? rawPhotoCandidate
       : null
-  const linkedinProfileUrl =
+  const linkedinProfileUrlRaw =
     reportData?.linkedin_agent?.profileUrl ||
     reportData?.user_answers?.linkedin ||
     reportData?.linkedinUrl ||
     ''
+  const linkedinProfileUrl = safeHref(linkedinProfileUrlRaw) === '#' ? '' : safeHref(linkedinProfileUrlRaw) // Round26 candidate-controlled scheme PDF mein nahi
   const linkedinScoreVal =
     reportData?.linkedin_agent?.score ??
     reportData?.linkedin_score ??
@@ -662,7 +671,7 @@ export default function CareerReportPdf({ reportData = {} }) {
   const topCandidateStack = rawCandidateSkills.slice(0, 6).join(', ')
 
   // Dynamic Action Plan (7-Day & 30/60/90)
-  const isRedacted = Boolean(reportData?.__teaserRedacted)
+  const isRedacted = reportData?.__teaserRedacted === true // Round78: array redacted fake nahi
   const actionPlan = reportData?.dynamic_action_plan || reportData?.action_plan || {}
   const sevenDayTasksAll = (Array.isArray(actionPlan.sevenDayQuickPlan) && actionPlan.sevenDayQuickPlan.length > 0)
     ? actionPlan.sevenDayQuickPlan.slice(0, 7)
@@ -750,9 +759,11 @@ export default function CareerReportPdf({ reportData = {} }) {
     (Array.isArray(resumeAgent?.verifiedSkills) && resumeAgent.verifiedSkills.length > 0 && resumeAgent.verifiedSkills) ||
     []
   )
-  const verifiedKeywords = [...new Map(rawVerified.map((k) => (typeof k === 'string' ? k : k?.keyword || k?.name || k?.skill)).filter(Boolean)
-    .filter((k) => !/^(root-cause|ad-hoc|data-driven|data visualization)$/i.test(String(k).trim()))
-    .map((k) => [String(k).toLowerCase().replace(/[^a-z0-9]/g, ''), repairJoinedWords(String(k))])).values()].slice(0, 24)
+  // Round50: keyword object/true/array PDF mein [object Object]/true.
+  const verifiedKeywords = [...new Map(rawVerified
+    .map((k) => (typeof k === 'string' ? k : [k?.keyword, k?.name, k?.skill].find((v) => typeof v === 'string') || ''))
+    .filter((k) => k.trim() && !/^(root-cause|ad-hoc|data-driven|data visualization)$/i.test(k.trim()))
+    .map((k) => [k.toLowerCase().replace(/[^a-z0-9]/g, ''), repairJoinedWords(k)])).values()].slice(0, 24)
 
   const rawSkillsOnly = (
     (Array.isArray(kwData.skillsOnlyUnverified) && kwData.skillsOnlyUnverified.length > 0 && kwData.skillsOnlyUnverified) ||
@@ -856,7 +867,7 @@ export default function CareerReportPdf({ reportData = {} }) {
         metricBasis: b.metricBasis || '', metricVerify: b.metricVerify || '', metricDefend: b.metricDefend || '',
         addedMetrics: Array.isArray(b.addedMetrics) ? b.addedMetrics : [],
         addedKeywords: Array.isArray(b.addedKeywords) ? b.addedKeywords : [],
-        isNewAdded: Boolean(b.isNewAdded),
+        isNewAdded: b.isNewAdded === true, // Round78
         focusNote: b.focusNote || b.whyItWorks || b.why || null,
         evidenceStatus: b.evidenceStatus || null,
         confirmedMetric: b.confirmedMetric || null,
@@ -2402,7 +2413,7 @@ export default function CareerReportPdf({ reportData = {} }) {
                 </Text>
               </Link>
 
-              {showCommunityCta && (
+              {showCommunityCtaSafe && (
                 <Link
                   src={communityUrl}
                   style={{
@@ -2459,7 +2470,7 @@ export default function CareerReportPdf({ reportData = {} }) {
                   const hasValidCustomLogo =
                     typeof item.customLogoUrl === 'string' &&
                     (/^data:image\/(png|jpeg|jpg);base64,/i.test(item.customLogoUrl) ||
-                      /^https?:\/\/.+\.(png|jpe?g)(\?.*)?$/i.test(item.customLogoUrl))
+                      (isPublicHttpsImageUrl(item.customLogoUrl) && /\.(png|jpe?g)(\?.*)?$/i.test(item.customLogoUrl)))
                   const lowerHint = `${item.iconType || ''} ${item.label || ''} ${item.url || ''}`.toLowerCase()
                   const resolvedIconType =
                     item.iconType && item.iconType !== 'website'
@@ -2482,7 +2493,7 @@ export default function CareerReportPdf({ reportData = {} }) {
                             ? '#0F172A'
                             : '#15803D'
                   return (
-                    <Link key={item.key || item.label} src={item.url} style={{ textDecoration: 'none', flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    <Link key={item.key || item.label} src={safeHref(item.url)} style={{ textDecoration: 'none', flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                       {hasValidCustomLogo ? (
                         <Image src={item.customLogoUrl} style={{ width: 11, height: 11, borderRadius: 2, objectFit: 'contain' }} />
                       ) : (
