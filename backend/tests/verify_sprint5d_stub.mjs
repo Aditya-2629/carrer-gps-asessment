@@ -265,5 +265,64 @@ await test('(g) Sprint 5G strips newly appended tails reusing words inside origi
   console.log('  3-SURFACE AUDIT (5G): bullets[]=0 | experience[].bullets[]=0 | projects[].bullets[]=0 | preserved_original_ending=1')
 })
 
+// (h) Sprint 5H Option A: comma-list dangling tails stripped + verbatim original comma-list preserved
+await test('(h) Sprint 5H strips comma-list dangling tails & preserves verbatim original comma-list ending', async () => {
+  const { buildShippedReport } = await import('../utils/canonicalShippedSchema.js')
+  const { hasTackedWeaveClause } = await import('../agents/resume/bulletEngine/jdWeaveFallback.js')
+
+  const rawBullets = [
+    {
+      bulletId: 'exp_001_b01', section: 'experience', company: 'Acme Health',
+      original: 'Processed 835 remittance transactions daily using HL7 and FHIR pipelines.',
+      rewritten: 'Processed 835 remittance transactions, using HL7, FHIR and REST API.',
+      addedKeywords: ['REST API'],
+    },
+    {
+      bulletId: 'exp_001_b02', section: 'experience', company: 'Acme Health',
+      original: 'Validated 500K+ claim records per month in SQL and Microsoft Excel.',
+      rewritten: 'Validated 500K+ claim records per month, using SQL, Medical Claims Analysis and Microsoft Excel.',
+      addedKeywords: ['Medical Claims Analysis'],
+    },
+    {
+      bulletId: 'proj_001_b01', section: 'projects', projectName: 'Claims Hub',
+      original: 'Built automated claim validation pipeline, using SQL, Python and Airflow.',
+      rewritten: 'Engineered automated claim validation pipeline, using SQL, Python and Airflow.',
+      addedKeywords: [],
+    },
+    {
+      bulletId: 'proj_001_b02', section: 'projects', projectName: 'Claims Hub',
+      original: 'Built operational reporting dashboards for leadership teams.',
+      rewritten: 'Built operational reporting dashboards, using SQL, reducing manual effort by 30%.',
+      addedKeywords: [],
+    },
+  ]
+  const report = buildShippedReport({
+    reportUnlocked: true,
+    rewriteQualityGate: { bulletEngine: { weavePlan: { weaveGate: { target: 6 }, skillAssignments: [] } } },
+    resume_agent: { allBulletRewrites: rawBullets },
+  }, { bullets: rawBullets })
+
+  // Newly appended comma-list tails MUST be stripped
+  assert.equal(report.bullets[0].text, 'Processed 835 remittance transactions.')
+  assert.equal(report.bullets[1].text, 'Validated 500K+ claim records per month.')
+  // Verbatim original comma-list ending MUST be preserved
+  assert.equal(report.bullets[2].text, 'Engineered automated claim validation pipeline, using SQL, Python and Airflow.')
+  // Mid-sentence ", using SQL, reducing ..." outcome clause MUST NOT be chopped
+  assert.equal(report.bullets[3].text, 'Built operational reporting dashboards, using SQL, reducing manual effort by 30%.')
+
+  const surfaces = [
+    ['shippedReport.bullets[]', report.bullets],
+    ['shippedReport.experience[].bullets[]', report.experience.flatMap((e) => e.bullets)],
+    ['shippedReport.projects[].bullets[]', report.projects.flatMap((p) => p.bullets)],
+  ]
+  for (const [label, list] of surfaces) {
+    for (const b of list) {
+      assert.equal(hasTackedWeaveClause(b.text, b.originalText), false, `${label} leaked tail: "${b.text}"`)
+    }
+  }
+  assert.equal(report.weaves.wovenTotal, 0, 'stripped comma-list tails must count 0 woven')
+  console.log('  3-SURFACE AUDIT (5H): bullets[]=0 | experience[].bullets[]=0 | projects[].bullets[]=0 | preserved_original_comma_ending=1')
+})
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed (STUB / LOCAL ONLY — 0 paid API calls)`)
 process.exit(failed > 0 ? 1 : 0)

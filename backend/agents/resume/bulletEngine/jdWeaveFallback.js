@@ -1156,7 +1156,15 @@ const TACKED_CLAUSE_PATTERNS = [
   /\bdemonstrating\s+[^.;]{1,50}\s+(skill|expertise|proficiency)\b/i,
   /\bhighlighting\s+[^.;]{1,50}\s+(skill|expertise)\b/i,
 ]
-const DANGLING_TAIL_RE = /,\s*(using|leveraging|via|with)\s+([A-Z][^.;,]{1,80})(?:\.{1,3})?\s*$/
+const DANGLING_TAIL_RE = /,\s*(using|leveraging|via|with)\s+([A-Z](?:(?!,\s*(?:using|leveraging|via|with)\s+[A-Z])[^.;]){1,120})(?:\.{1,3})?\s*$/
+const TAIL_OUTCOME_CLAUSE_RE = /,\s*(?:improving|reducing|increasing|enabling|ensuring|driving|delivering|achieving|cutting|saving|boosting|supporting|resulting|leading|accelerating|streamlining|eliminating|lowering|raising|expanding|scaling|generating)\b/i
+function matchLastDanglingTail(s = '') {
+  const m = String(s || '').match(DANGLING_TAIL_RE)
+  if (!m) return null
+  // Guard against chopping normal mid-sentence clauses followed by a participial outcome clause.
+  if (TAIL_OUTCOME_CLAUSE_RE.test(m[2])) return null
+  return m
+}
 function normalizeTailCompare(s = '') {
   return String(s || '')
     .toLowerCase()
@@ -1174,15 +1182,16 @@ function originalEndsWithTail(original = '', tailMatch = null) {
 export function hasTackedWeaveClause(text = '', original = '') {
   const s = String(text || '')
   if (TACKED_CLAUSE_PATTERNS.some((re) => re.test(s))) return true
-  const tailMatch = s.match(DANGLING_TAIL_RE)
+  const tailMatch = matchLastDanglingTail(s)
   if (tailMatch && !originalEndsWithTail(original, tailMatch)) return true
   return false
 }
 /**
- * Sprint 5D/5G (Option A): deterministically strip structural semicolon-append
+ * Sprint 5D/5G/5H (Option A): deterministically strip structural semicolon-append
  * (including past-tense "added as a skill anchor") and ANY newly appended
- * dangling tail (strip unless originalText already ended with that exact tail,
- * normalized case/whitespace/punctuation). Loops up to 3 passes.
+ * dangling tail including comma-separated lists (strip unless originalText
+ * already ended with that exact tail, normalized case/whitespace/punctuation).
+ * Loops up to 3 passes.
  */
 export function stripTackedWeaveClause(text = '', original = '') {
   let out = String(text || '')
@@ -1196,7 +1205,7 @@ export function stripTackedWeaveClause(text = '', original = '') {
       stripped = true
       changed = true
     }
-    const tailMatch = out.match(DANGLING_TAIL_RE)
+    const tailMatch = matchLastDanglingTail(out)
     if (tailMatch && !originalEndsWithTail(original, tailMatch)) {
       out = out.slice(0, tailMatch.index)
       stripped = true
