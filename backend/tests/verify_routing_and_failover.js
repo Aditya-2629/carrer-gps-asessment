@@ -35,11 +35,11 @@ console.log('\n--- TEST 2: PROVIDER_MODEL_FALLBACKS Hierarchy ---')
 const expectedOpenRouter = [
   'openai/gpt-oss-120b',
   'openai/gpt-oss-120b',
-  'google/gemini-3.5-flash-lite',
+  'openai/gpt-oss-120b',
 ]
 assert.deepStrictEqual(PROVIDER_MODEL_FALLBACKS.openrouter, expectedOpenRouter)
 assert.deepStrictEqual(PROVIDER_MODEL_FALLBACKS.groq, ['openai/gpt-oss-120b'])
-console.log('PASS: OpenRouter fallback chain: GPT-OSS -> GPT-OSS retry -> Gemini 3.5 Flash-Lite.')
+console.log('PASS: OpenRouter fallback chain: GPT-OSS -> GPT-OSS retry -> GPT-OSS retry (Gemini blocked).')
 
 // 3. Verify Default Policies & aiConfig
 console.log('\n--- TEST 3: Default Policies & aiConfig Resolution ---')

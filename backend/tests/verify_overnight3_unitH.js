@@ -111,16 +111,21 @@ check('wall relabel no-op shape safe: null/array/empty pass through', () => {
 })
 
 // ---- Route 4: verb ladder ----
-check('supported -> delivered, object/metric/keyword intact, never led/owned', () => {
+check('supported stays supported (verify6: supported -> delivered is ownership inflation, ladder retired)', () => {
   const bullets = [{ bulletId: 'e1', section: 'experience', isCurrentRole: false,
     original: 'Supported Excel reporting for managers on ad hoc requests',
     rewritten: 'Supported Excel reporting for managers on ad hoc requests, covering 6 hours saved per month.',
     addedKeywords: [], addedMetrics: ['6 hours saved per month'] }]
   const r = calibrateBulletClaims(bullets, { knownSkills: ['Excel'], claimedSkills: ['Excel'] })
-  assert.ok(/^Delivered Excel reporting for managers/.test(r.bullets[0].rewritten), r.bullets[0].rewritten)
+  assert.ok(/^Supported Excel reporting for managers/.test(r.bullets[0].rewritten), r.bullets[0].rewritten)
   assert.ok(r.bullets[0].rewritten.includes('6 hours saved per month'))
-  assert.ok(!/\b(led|owned|spearheaded)\b/i.test(r.bullets[0].rewritten))
-  assert.ok(r.changes[0].changes.some((c) => c.type === 'delivery_verb_upgraded'))
+  assert.ok(!/\b(led|owned|spearheaded|delivered)\b/i.test(r.bullets[0].rewritten))
+  // Writer-side inflation is repaired back, not shipped.
+  const inflated = calibrateBulletClaims([{ ...bullets[0],
+    rewritten: 'Delivered Excel reporting for managers on ad hoc requests, covering 6 hours saved per month.' }],
+    { knownSkills: ['Excel'], claimedSkills: ['Excel'] })
+  assert.ok(/^Supported Excel reporting for managers/.test(inflated.bullets[0].rewritten),
+    inflated.bullets[0].rewritten)
 })
 check('ladder safety: people object, helped-build, writer-changed, downgrade output all untouched', () => {
   assert.equal(upgradeDeliveryVerb('Supported the team with weekly reporting.', { original: 'Supported the team with weekly reporting' }).changed, false)

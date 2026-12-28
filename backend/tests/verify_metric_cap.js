@@ -9,7 +9,8 @@
  * remaining slots, strongest first; excess is reverted/stripped with
  * reason metric_cap_exceeded visible in blocked list + prep entries.
  * Declared suggested result >50% blocked (scope share excepted),
- * basis-empty metric-lane declaration blocked, undeclared still
+ * basis-empty declared metric kept with reconstructed flagged basis
+ * (Lane A audit 28 Dec), undeclared still
  * blocked, scope/time/count numbers uncapped.
  */
 import assert from 'node:assert/strict'
@@ -82,16 +83,18 @@ check('gate: declared 95% blocked/stripped with reason, not default-allowed', ()
   assert.ok(!gate.defaultAllowed.some((d) => d.kind === 'metric'))
 })
 
-check('gate: basis-empty declared metric blocked', () => {
+check('gate: basis-empty declared metric kept, basis reconstructed+flagged', () => {
   const b = { ...gateBullet(1, 25), metricBasis: '', metricVerify: '', metricDefend: '' }
   const gate = gateBulletsForDocx([b], { jdKeywords: [] })
-  assert.ok(!gate.gatedBullets.some((x) => /25%/.test(x.rewrittenText)))
-  assert.ok(gate.blockedSenseless.some((d) => d.reason === 'metric_basis_missing'))
-  assert.ok(gate.prepDocEntries.some((e) => e.reason === 'metric_basis_missing' && e.status === 'blocked'))
-  assert.ok(!gate.defaultAllowed.some((d) => d.kind === 'metric'))
+  assert.ok(gate.gatedBullets.some((x) => /25%/.test(x.rewrittenText)), 'clean rewrite kept')
+  assert.ok(!gate.blockedSenseless.some((d) => d.reason === 'metric_basis_missing'))
+  assert.ok(gate.prepDocEntries.some((e) => e.kind === 'suggested_metric'
+    && e.status === 'default_allowed_disclosed' && e.basisMissing === true
+    && /not stored/.test(e.metricBasis || '')))
+  assert.ok(gate.defaultAllowed.some((d) => d.kind === 'metric' && d.basisMissing === true))
 })
 
-check('checkRewrite: huge declared % and basis-empty are errors', () => {
+check('checkRewrite: huge declared % is error, basis-empty is review only', () => {
   const huge = checkRewrite({ bullets: [{
     bulletId: 'b1', section: 'experience', company: 'SampleCorp', isCurrentRole: false,
     original: 'Maintained reporting workflow for operations teams and tracked exceptions',
@@ -108,7 +111,8 @@ check('checkRewrite: huge declared % and basis-empty are errors', () => {
     addedMetrics: ['25%'], addedKeywords: [], metricStatus: 'suggested_unverified',
     metricBasis: '',
   }] })
-  assert.ok(noBasis.issues.some((i) => i.type === 'metric_basis_missing' && i.severity === 'error'))
+  assert.ok(noBasis.issues.some((i) => i.type === 'metric_basis_missing' && i.severity === 'review'))
+  assert.ok(!noBasis.issues.some((i) => i.type === 'metric_basis_missing' && i.severity === 'error'))
 })
 
 check('gate cap: originals preserved first, strongest suggested fill, excess dropped-by-cap disclosed', () => {
@@ -249,7 +253,7 @@ await checkAsync('weaver cap: original % preserved preferentially, suggested fil
   assert.equal(out.weaveQualityGate.metricLane.droppedByCap.length, 3)
 })
 
-await checkAsync('weaver: declared 95% reverts, basis-empty declared reverts', async () => {
+await checkAsync('weaver: declared 95% reverts, basis-empty declared kept+flagged', async () => {
   const huge = await weaverRun([95])
   assert.ok(!tailoredText(huge.out).includes('95%'))
   assert.ok(huge.out.weaveQualityGate.revertedBullets.some((r) =>
@@ -271,8 +275,8 @@ await checkAsync('weaver: declared 95% reverts, basis-empty declared reverts', a
       interviewDefense: {},
     }]),
   })
-  assert.ok(!tailoredText(out).includes('25%'), 'basis-empty metric never lands')
-  assert.ok(out.weaveQualityGate.revertedBullets.some((r) =>
+  assert.ok(tailoredText(out).includes('25%'), 'basis-empty clean rewrite kept')
+  assert.ok(!out.weaveQualityGate.revertedBullets.some((r) =>
     r.issues.some((i) => i.type === 'metric_basis_missing')),
     JSON.stringify(out.weaveQualityGate.revertedBullets))
 })
@@ -369,7 +373,7 @@ check('gate cap: declared fraction consumes a slot (excess dropped-by-cap)', () 
   assert.ok(!/by about\.|for of/.test(gated), gated)
 })
 
-check('basis: legacy shape and junk basis blocked at gate + checkRewrite', () => {
+check('basis: legacy shape and junk basis kept+flagged at gate + checkRewrite', () => {
   const legacy = {
     bulletId: 'exp_001_b01',
     original: 'Maintained reporting workflow for operations teams and tracked exceptions',
@@ -379,10 +383,11 @@ check('basis: legacy shape and junk basis blocked at gate + checkRewrite', () =>
   for (const bullet of [legacy, { ...legacy, metricBasis: 'a'.repeat(21) },
       { ...legacy, metricBasis: 'basis basis basis basis basis' }]) {
     const gate = gateBulletsForDocx([bullet], { jdKeywords: [] })
-    assert.ok(gate.blockedSenseless.some((d) => d.reason === 'metric_basis_missing'),
+    assert.ok(!gate.blockedSenseless.some((d) => d.reason === 'metric_basis_missing'),
       JSON.stringify(bullet.metricBasis))
-    assert.ok(!gate.gatedBullets.some((b) => /30%/.test(b.rewrittenText)))
-    assert.ok(!gate.defaultAllowed.some((d) => d.kind === 'metric'))
+    assert.ok(gate.gatedBullets.some((b) => /30%/.test(b.rewrittenText)), 'clean rewrite kept')
+    assert.ok(gate.defaultAllowed.some((d) => d.kind === 'metric' && d.basisMissing === true))
+    assert.ok(gate.prepDocEntries.some((e) => e.basisMissing === true && /not stored/.test(e.metricBasis || '')))
   }
   const checked = checkRewrite({ bullets: [{
     bulletId: 'b1', section: 'experience', company: 'SampleCorp', isCurrentRole: false,
@@ -391,10 +396,10 @@ check('basis: legacy shape and junk basis blocked at gate + checkRewrite', () =>
     metricBasis: 'a'.repeat(21),
   }] })
   assert.ok(checked.issues.some((i) =>
-    i.type === 'metric_basis_missing' && i.severity === 'error'))
-  assert.equal(suggestedMetricPolicyViolations({
+    i.type === 'metric_basis_missing' && i.severity === 'review'))
+  assert.deepEqual(suggestedMetricPolicyViolations({
     declaredMetrics: ['30%'], rewrittenText: legacy.rewrittenText, bullet: {},
-  })[0]?.reason, 'metric_basis_missing')
+  }), [])
 })
 
 check('strip grammar: torn lines fail closed, clean strips stay clean', () => {

@@ -316,12 +316,12 @@ check('production chain OpenRouter only, testing flag default OFF, no groq insta
   assert.ok(!g.providers.groq, 'direct Groq instance must not exist in production')
   for (const [task, model] of Object.entries(gw.TASK_MODEL_ROUTING)) assert.ok(model.includes('/'), `${task}=${model}`)
 })
-await checkAsync('primary GPT-OSS fails -> dusra OpenRouter model, trace+flag visible', async () => {
+await checkAsync('primary GPT-OSS fails -> GPT-OSS retry (OpenRouter), trace+flag visible', async () => {
   const g = new gw.LLMGateway(stubConfig)
   const seen = []
   g.providers.openrouter = { generate: async ({ model }) => {
     seen.push(model)
-    if (model === 'openai/gpt-oss-120b') throw new Error('primary down (STUB)')
+    if (seen.length === 1) { const e = new Error('primary down (STUB)'); e.statusCode = 503; e.isRetryable = true; throw e }
     return { text: '{"ok":true}', actualModel: model, tokens: { prompt: 11, completion: 7, total: 18 }, usage: { prompt_tokens: 11, completion_tokens: 7 } }
   } }
   const r = await g.generate({ purpose: 'full_resume_rewrite', model: 'openai/gpt-oss-120b', messages: [{ role: 'user', content: 'hi' }], allowFallback: true, preferredProvider: 'openrouter' })
@@ -330,14 +330,15 @@ await checkAsync('primary GPT-OSS fails -> dusra OpenRouter model, trace+flag vi
   assert.ok(seen.length >= 2 && seen.every((m) => m.includes('/')), J(seen))
   assert.ok(J(r.fallbackTrace).includes('gpt-oss'), J(r.fallbackTrace))
 })
-await checkAsync('preferredProvider groq coerced; bare gemini id mapped to google/*', async () => {
+await checkAsync('preferredProvider groq coerced; bare gemini id blocked -> GPT-OSS', async () => {
   const g = new gw.LLMGateway(stubConfig)
   const seen = []
   g.providers.openrouter = { generate: async ({ model }) => { seen.push(model); return { text: '{"ok":true}', actualModel: model, tokens: { prompt: 1, completion: 1, total: 2 } } } }
   const r1 = await g.generate({ purpose: 'full_resume_rewrite', model: 'openai/gpt-oss-120b', messages: [{ role: 'user', content: 'hi' }], allowFallback: true, preferredProvider: 'groq' })
   assert.equal(r1.provider, 'openrouter')
   const r2 = await g.generate({ purpose: 'resume_analysis', model: 'gemini-2.5-flash', messages: [{ role: 'user', content: 'hi' }], allowFallback: true })
-  assert.equal(seen[1], 'google/gemini-2.5-flash')
+  assert.equal(seen[1], 'openai/gpt-oss-120b')
+  assert.equal(r2.geminiBlocked, true)
   assert.equal(r2.provider, 'openrouter')
 })
 

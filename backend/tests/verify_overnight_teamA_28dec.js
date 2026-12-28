@@ -12,7 +12,7 @@ ok('lead projection ats pct fields', lead.includes('keywordAlignment.marketMatch
 ok('lead warning delivery allowed', lead.includes('Needs review — delivery allowed. Quality flag only'))
 ok('no ship gate blocked warning', !lead.includes('Ship gate blocked: admin preview only'))
 const dash=read('src/components/report/ReportDashboard.jsx')
-ok('mobile coupon stacked above feedback', dash.includes('bottom-[calc(4.75rem+env(safe-area-inset-bottom))]'))
+ok('mobile coupon stacked above feedback', dash.includes('bottom-[calc(3.75rem+env(safe-area-inset-bottom))]'))
 const renderer=read('src/components/assessment/StepRenderer.jsx')
 ok('step label clamped', renderer.includes('Math.min((stepIndex ?? step.id - 1) + 1, totalSteps'))
 const { buildAdminUpdatedResume } = await import('../utils/adminUpdatedResume.js')

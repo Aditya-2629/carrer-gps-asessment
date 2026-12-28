@@ -49,9 +49,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   ok(`pointer full list 28/28 = 100% (referent original 28)`, full.length === 28)
   ok(`pointer proposedRewrite 28/28 = 100% admin/report retention`, withRewrite === 28)
   const gate = declaredMetricGate(full)
-  ok('declared metric gate: declared 4, text mein 2 = 50% pakda', gate.declared === 4 && gate.inText === 2 && gate.flags.length === 2)
-  ok('metric mismatch flag kind sahi', gate.flags.every((f) => f.kind === 'declared_metric_text_mismatch'))
-  ok('metric drop nahi hua (USP), sirf flag + status', full[21].addedMetrics.length === 1 && full[21].metricStatus === 'declared_not_in_text')
+  // Verify7 contract supersedes flag-only: declared == shipped text.
+  // Phantom declarations (text mein nahi) removed + flagged; the
+  // number was never in the shipped resume, so no USP text is lost.
+  ok('declared metric gate: declared 2 == inText 2, dropped 2 phantom', gate.declared === 2 && gate.inText === 2 && gate.dropped === 2 && gate.flags.length === 2)
+  ok('metric mismatch flag kind sahi', gate.flags.every((f) => f.kind === 'declared_metric_text_mismatch' && f.removed === true))
+  ok('phantom declaration removed, in-text metric kept', full[21].addedMetrics.length === 0 && full[20].addedMetrics.length === 1)
   const flag = showcaseFilterFlag(28, 9)
   ok('showcase filter admin flag banta hai (28 full, 9 showcase)', flag?.kind === 'showcase_filter_applied' && flag.fullPointers === 28)
   ok('metricPresentInText 35K match', metricPresentInText('35K+ users', 'serving 35K+ users daily'))

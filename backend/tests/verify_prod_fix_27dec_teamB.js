@@ -6,6 +6,7 @@
 import assert from 'node:assert'
 
 process.env.OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY || 'test-key-not-used'
+process.env.JD_PAID_FALLBACK_ENABLED='false' // kill-switch check ke liye
 
 const {
   TASK_MODEL_ROUTING, PROVIDER_MODEL_FALLBACKS, normalizePaidModelId, buildModelChain,
@@ -47,15 +48,15 @@ check('gateway routing: paid purposes GPT-OSS, JD purposes free only', () => {
   assert.strictEqual(TASK_MODEL_ROUTING.jd_extraction, JD_FREE_MODEL)
 })
 
-check('gateway chain: GPT-OSS retry before Flash-Lite, free never gains paid', () => {
+check('gateway chain: GPT-OSS retries only (Gemini blocked), free never gains paid', () => {
   assert.deepStrictEqual(PROVIDER_MODEL_FALLBACKS.openrouter,
-    [GPT_OSS_MODEL, GPT_OSS_MODEL, FLASH_LITE_MODEL])
+    [GPT_OSS_MODEL, GPT_OSS_MODEL, GPT_OSS_MODEL])
   assert.deepStrictEqual(buildModelChain(GPT_OSS_MODEL),
-    [GPT_OSS_MODEL, GPT_OSS_MODEL, FLASH_LITE_MODEL])
+    [GPT_OSS_MODEL, GPT_OSS_MODEL, GPT_OSS_MODEL])
   assert.deepStrictEqual(buildModelChain(FLASH_LITE_MODEL),
-    [FLASH_LITE_MODEL, GPT_OSS_MODEL, GPT_OSS_MODEL])
+    [GPT_OSS_MODEL, GPT_OSS_MODEL, GPT_OSS_MODEL])
   assert.deepStrictEqual(buildModelChain('typesafe/jev-1.14'),
-    ['typesafe/jev-1.14', GPT_OSS_MODEL, GPT_OSS_MODEL, FLASH_LITE_MODEL])
+    ['typesafe/jev-1.14', GPT_OSS_MODEL, GPT_OSS_MODEL, GPT_OSS_MODEL])
   assert.deepStrictEqual(buildModelChain(JD_FREE_MODEL), [JD_FREE_MODEL])
 })
 
@@ -64,21 +65,21 @@ check('normalizePaidModelId kills non-lite flash / llama / deepseek / 20b', () =
     'meta-llama/llama-3.3-70b-instruct', 'deepseek/deepseek-v3.2', 'openai/gpt-oss-20b']) {
     assert.strictEqual(normalizePaidModelId(m), GPT_OSS_MODEL, m)
   }
-  assert.strictEqual(normalizePaidModelId('google/gemini-2.5-flash-lite'), FLASH_LITE_MODEL)
+  assert.strictEqual(normalizePaidModelId('google/gemini-2.5-flash-lite'), GPT_OSS_MODEL)
   assert.strictEqual(normalizePaidModelId(JD_FREE_MODEL), JD_FREE_MODEL)
   assert.strictEqual(normalizePaidModelId('typesafe/jev-1.14'), 'typesafe/jev-1.14')
 })
 
-check('taskPolicy + linkedin lanes + fallback chain are GPT-OSS/lite only', () => {
+check('taskPolicy + linkedin lanes + fallback chain are GPT-OSS only', () => {
   for (const policy of Object.values(DEFAULT_TASK_POLICIES)) {
     assert.strictEqual(policy.model, GPT_OSS_MODEL)
   }
-  assert.deepStrictEqual(LINKEDIN_OPENROUTER_MODELS, [GPT_OSS_MODEL, GPT_OSS_MODEL, FLASH_LITE_MODEL])
+  assert.deepStrictEqual(LINKEDIN_OPENROUTER_MODELS, [GPT_OSS_MODEL, GPT_OSS_MODEL, GPT_OSS_MODEL])
   assert.deepStrictEqual(FALLBACK_CHAIN.map((a) => a.model),
-    [GPT_OSS_MODEL, GPT_OSS_MODEL, FLASH_LITE_MODEL])
+    [GPT_OSS_MODEL, GPT_OSS_MODEL, GPT_OSS_MODEL])
 })
 
-check('JD paid fallback stays OFF and every free chain model is registered', () => {
+check('JD paid fallback kill switch OFF rakhe to OFF, free chain registered', () => {
   assert.strictEqual(JD_PIPELINE_CONFIG.paidFallbackEnabled, false)
   for (const m of JD_PIPELINE_CONFIG.backgroundFreeChain) {
     assert.ok(m.endsWith(':free'), m)
@@ -89,9 +90,9 @@ check('JD paid fallback stays OFF and every free chain model is registered', () 
 })
 
 // ── Parser chain (mock generateFn, 0 paid) ──────────────────────────────────
-await checkAsync('AI parser: GPT-OSS, GPT-OSS retry, Flash-Lite only, stage resume_parsing', async () => {
+await checkAsync('AI parser: GPT-OSS x3 only (Gemini blocked), stage resume_parsing', async () => {
   assert.deepStrictEqual(PARSER_ATTEMPTS.map((a) => a.model),
-    [GPT_OSS_MODEL, GPT_OSS_MODEL, FLASH_LITE_MODEL])
+    [GPT_OSS_MODEL, GPT_OSS_MODEL, GPT_OSS_MODEL])
   const calls = []
   const generateFn = async (req) => {
     calls.push(req)
@@ -108,7 +109,7 @@ await checkAsync('AI parser: GPT-OSS, GPT-OSS retry, Flash-Lite only, stage resu
   }
   const parsed = await parseResumeWithAI('x'.repeat(200), 'Data Analyst', { generateFn })
   assert.strictEqual(calls.length, 3)
-  assert.deepStrictEqual(calls.map((c) => c.model), [GPT_OSS_MODEL, GPT_OSS_MODEL, FLASH_LITE_MODEL])
+  assert.deepStrictEqual(calls.map((c) => c.model), [GPT_OSS_MODEL, GPT_OSS_MODEL, GPT_OSS_MODEL])
   for (const c of calls) {
     assert.strictEqual(c.stage, 'resume_parsing')
     assert.strictEqual(c.purpose, 'resume_parsing')

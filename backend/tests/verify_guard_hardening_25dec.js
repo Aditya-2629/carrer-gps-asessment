@@ -101,8 +101,13 @@ t('prep thin enriched from own claims, metric count unchanged', () => {
   assert.equal(brief.metricCount, 0)
   assert.ok(brief.markdown.includes('YOUR OWN CLAIM'))
 })
-t('ship gate blocks judge reject + code errors, clear when clean', () => {
-  assert.equal(computeShipGate({ diagnosisStatus: 'JUDGE_REJECTED' }).blocked, true)
+t('ship gate: diagnosis reject flags only, safety holds resume, clean clear', () => {
+  // Repair-weightage (28 Dec Lane C): diagnosis fallback is a small
+  // fault — report/resume/prep ship flagged, never blocked.
+  const diag = computeShipGate({ diagnosisStatus: 'JUDGE_REJECTED' })
+  assert.equal(diag.flagged, true)
+  assert.equal(diag.blocked, false)
+  assert.equal(diag.reportShips, true)
   assert.equal(computeShipGate({ codeErrors: [{ type: 'dropped_number' }] }).blocked, true)
   assert.equal(computeShipGate({ diagnosisStatus: 'SUCCESS', codeErrors: [] }).blocked, false)
 })

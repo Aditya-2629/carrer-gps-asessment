@@ -48,12 +48,15 @@ check('map-back exact bullet only', mapped.changed === 1
   && mapped.bullets[0].rewritten.startsWith('Reduced')
   && mapped.bullets[1].rewritten === bullets[1].rewritten)
 
-// Unified summary 40-60: 65w invalid, code summary inside range.
-check('summary 65w too-long', summaryNeedsRebuild(
-  Array(65).fill('word').join(' '), { claimableYears: 4 }) === 'too-long-65w')
+// Summary cap 40-75 (28 Dec verify5, aim 55-65): 65w inside cap
+// (not too-long), 76w too-long, code summary inside range.
+check('summary 65w inside 75 cap (not too-long)', summaryNeedsRebuild(
+  Array(65).fill('word').join(' '), { claimableYears: 4 }) !== 'too-long-65w')
+check('summary 76w too-long', summaryNeedsRebuild(
+  Array(76).fill('word').join(' '), { claimableYears: 4 }) === 'too-long-76w')
 const codeSummary = buildCodeSummary(structured, { claimableYears: 4, domainLabel: 'healthcare' })
 const codeWords = codeSummary.split(/\s+/).filter(Boolean).length
-check(`code summary 40-60w (${codeWords})`, codeWords >= 40 && codeWords <= 60)
+check(`code summary 40-75w (${codeWords})`, codeWords >= 40 && codeWords <= 75)
 
 const goodSummary = 'Data Analyst with 4 years in healthcare analytics who cut duplicate records 24% in monthly claims extracts using SQL. Builds Tableau dashboards for weekly operations reviews and documents metric definitions so finance teams trust the numbers. Currently focused on claims quality, validation checks, and clear reporting for managers.'
 const gw = goodSummary.split(/\s+/).length
