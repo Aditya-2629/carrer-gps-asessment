@@ -2,6 +2,8 @@
  * Unified Impact Contract (Layer A + Layer B) & Safe Metric Discovery
  * Single source of truth for resume bullet rewrites and impact quantification across Career GPS.
  */
+// Round69: array/object String() coercion se asal fake/crash nahi
+const s69=(v)=>typeof v==='string'?v:(typeof v==='number'&&Number.isFinite(v)?String(v):'')
 
 export const IMPACT_POLICY_INSTRUCTIONS = `==================================================
 UNIFIED IMPACT CONTRACT (LAYER A + LAYER B):
@@ -59,9 +61,9 @@ export function normalizeMetricOpportunities(arr) {
   return arr
     .map((item) => {
       if (!item || typeof item !== 'object') return null
-      const label = String(item.label || item.title || item.metric || '').trim()
-      const question = String(item.question || item.discoveryQuestion || item.prompt || '').trim()
-      const unitHint = String(item.unitHint || item.unit || item.hint || '').trim()
+      const label = s69(item.label || item.title || item.metric).trim()
+      const question = s69(item.question || item.discoveryQuestion || item.prompt).trim()
+      const unitHint = s69(item.unitHint || item.unit || item.hint).trim()
       if (!label && !question) return null
       return {
         label: label || 'Quantify Impact',
@@ -78,7 +80,7 @@ export function normalizeMetricOpportunities(arr) {
  * when the LLM returns none or for fallback rewrites.
  */
 export function generateFallbackMetricOpportunities(bulletText = '', targetRole = '') {
-  const lower = String(bulletText || '').toLowerCase()
+  const lower = s69(bulletText).toLowerCase(); void s69(targetRole)
 
   // QA & Testing
   if (/test|qa\b|quality|automation|cypress|selenium|playwright|jest|junit/i.test(lower)) {

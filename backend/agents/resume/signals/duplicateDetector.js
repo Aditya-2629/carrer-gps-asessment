@@ -5,6 +5,7 @@
  */
 
 // Common English stopwords to ignore in similarity calculation
+const s72=(v)=>typeof v==='string'?v:'' // Round72 array text asal fake/crash nahi
 const STOPWORDS = new Set([
   'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'for', 'from', 'has', 'he',
   'in', 'is', 'it', 'its', 'of', 'on', 'that', 'the', 'to', 'was', 'were',
@@ -56,7 +57,7 @@ export function computeTextSimilarity(textA, textB) {
  * @returns {{ duplicates: Array, count: number }}
  */
 export function detectDuplicateContent(canonicalResume, options = {}) {
-  const threshold = options.threshold || 0.75
+  const threshold = (typeof options?.threshold==='number'&&Number.isFinite(options.threshold)) ? options.threshold : 0.75 // Round72 array threshold fake nahi
   if (!canonicalResume || typeof canonicalResume !== 'object') {
     return { duplicates: [], count: 0 }
   }
@@ -68,11 +69,11 @@ export function detectDuplicateContent(canonicalResume, options = {}) {
     for (const exp of canonicalResume.experience) {
       if (!exp || !Array.isArray(exp.bullets)) continue
       for (const b of exp.bullets) {
-        if (b && b.text && b.text.trim().length > 20) {
+        if (b && s72(b.text).trim().length > 20) {
           items.push({
-            id: b.id || `${exp.id}_b`,
+            id: s72(b.id) || `${s72(exp.id)}_b`,
             section: 'experience',
-            text: b.text.trim(),
+            text: s72(b.text).trim(),
           })
         }
       }
@@ -84,11 +85,11 @@ export function detectDuplicateContent(canonicalResume, options = {}) {
     for (const proj of canonicalResume.projects) {
       if (!proj || !Array.isArray(proj.bullets)) continue
       for (const b of proj.bullets) {
-        if (b && b.text && b.text.trim().length > 20) {
+        if (b && s72(b.text).trim().length > 20) {
           items.push({
-            id: b.id || `${proj.id}_b`,
+            id: s72(b.id) || `${s72(proj.id)}_b`,
             section: 'projects',
-            text: b.text.trim(),
+            text: s72(b.text).trim(),
           })
         }
       }

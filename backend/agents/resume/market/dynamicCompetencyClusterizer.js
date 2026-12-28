@@ -236,14 +236,17 @@ export class DynamicCompetencyClusterizer {
       }
     }
 
-    const normalizedMarketSkills = (marketSkills || []).map((ms) => {
+    // Round61: ['80'] percentage/count se asal Core demand fake, ['SQL'] name crash
+    const n61=(v)=>typeof v==='number'&&Number.isFinite(v)?v:typeof v==='string'&&/^-?\d+(?:\.\d+)?$/.test(v.trim())?Number(v.trim()):null
+    const normalizedMarketSkills = (Array.isArray(marketSkills) ? marketSkills : []).map((ms) => {
       if (typeof ms === 'string') return { name: ms, percentage: 20, count: 1 }
+      if (!ms || typeof ms !== 'object' || Array.isArray(ms)) return { name: '', percentage: 0, count: 0 }
       return {
-        name: ms.name || ms.skill || '',
-        percentage: Number(ms.percentage || ms.frequency || 0),
-        count: Number(ms.count || 1)
+        name: typeof ms.name === 'string' ? ms.name : typeof ms.skill === 'string' ? ms.skill : '',
+        percentage: n61(ms.percentage) ?? n61(ms.frequency) ?? 0,
+        count: n61(ms.count) ?? 0
       }
-    })
+    }).filter((ms) => ms.name)
 
     return clusters.map((tools) => {
       const primaryTool = tools[0] || 'Technical Tool'

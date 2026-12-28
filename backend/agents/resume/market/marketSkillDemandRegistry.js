@@ -125,8 +125,10 @@ const KNOWN_DOTTED_TECH = /^(?:node\.js|next\.js|react\.js|vue\.js|nuxt\.js|nest
 /**
  * Validates that a skill token is a real skill and not JD boilerplate, URL, or sentence fragment.
  */
+// Round62: ['SQL']/['100'] String()/Number() se asal skill/JD sample fake
+const n62=(v)=>typeof v==='number'&&Number.isFinite(v)?v:(typeof v==='string'&&/^\d+(?:\.\d+)?$/.test(v.trim())?Number(v.trim()):0)
 export function isValidMarketSkillToken(raw = '') {
-  const s = String(raw || '').trim()
+  const s = typeof raw==='string' ? raw.trim() : ''
   if (!s || s.length < 2 || s.length > 45) return false
   const low = s.toLowerCase()
   if (BOILERPLATE_SKILL_TOKENS.has(low)) return false
@@ -147,7 +149,8 @@ export function filterValidMarketSkills(skills = []) {
 }
 
 export function getMarketDemandedSkills(role = 'software-engineer', marketProfile = null) {
-  const sampleSize = Number(marketProfile?.sampleSize || marketProfile?.totalAnalyzed || 0)
+  if (Array.isArray(role)) return [] // Round72 array role par default software skills fake nahi
+  const sampleSize = n62(marketProfile?.sampleSize) || n62(marketProfile?.totalAnalyzed)
   if (sampleSize < 8 && sampleSize > 0) {
     console.warn(`[DATA-INTEGRITY] Market profile for "${typeof role === 'string' ? role : role?.name || 'role'}" has sampleSize=${sampleSize} (< 8 threshold). Suppressing market demand ranking.`)
   }
@@ -165,7 +168,7 @@ export function getMarketDemandedSkills(role = 'software-engineer', marketProfil
   // Fallback to vetted baseline demand for this exact role if dynamic sample is not available
   const cleanRoleKey = typeof role === 'string'
     ? role.toLowerCase().trim().replace(/::.*$/, '').replace(/\s+/g, '-')
-    : (role?.roleKey || role?.key || 'software-engineer')
+    : ((typeof role?.roleKey==='string'&&role.roleKey)||(typeof role?.key==='string'&&role.key)||'software-engineer')
 
   if (MARKET_SKILL_DEMAND[cleanRoleKey] && Array.isArray(MARKET_SKILL_DEMAND[cleanRoleKey]) && MARKET_SKILL_DEMAND[cleanRoleKey].length > 0) {
     return MARKET_SKILL_DEMAND[cleanRoleKey]

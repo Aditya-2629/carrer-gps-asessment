@@ -27,7 +27,7 @@ export const CONTACT_HEADER_FONT = Object.freeze({
   separator: '  |  ',
 })
 
-const clean = (v) => String(v ?? '').trim()
+const clean = (v) => (typeof v === 'string' ? v.trim() : (typeof v === 'number' && Number.isFinite(v) ? String(v) : '')) // Round66: array location/phone/email/link asal contact fake nahi, link invent nahi
 const isGenericLink = (v) => {
   const s = clean(v).toLowerCase()
   return !s
@@ -78,7 +78,8 @@ export function buildContactHeaderItems(fields = {}) {
 }
 
 export function contactHeaderText(items = []) {
-  return items.map((i) => i.display).join(CONTACT_HEADER_FONT.separator)
+  // Round77: garbage items par .map crash tha — string display hi, asal header salamat.
+  return (Array.isArray(items) ? items : []).map((i) => (typeof i?.display === 'string' ? i.display : '')).filter(Boolean).join(CONTACT_HEADER_FONT.separator)
 }
 
 export function contactHeaderFontSize(items = []) {

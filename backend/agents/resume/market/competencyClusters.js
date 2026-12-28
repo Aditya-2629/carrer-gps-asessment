@@ -87,8 +87,11 @@ export const DOMAIN_COMPETENCY_CLUSTERS = {
 /**
  * Normalizes role keys to match DOMAIN_COMPETENCY_CLUSTERS keys.
  */
+// Round64: array/object garbage asal role/skill/demand fake na kare, crash bhi nahi
+const s64=(v)=>typeof v==='string'?v:''
+const n64=(v)=>typeof v==='number'&&Number.isFinite(v)?v:(typeof v==='string'&&/^\s*-?\d+(\.\d+)?\s*$/.test(v)?Number(v):0)
 function normalizeClusterRoleKey(roleKey = '') {
-  const clean = String(roleKey || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')
+  const clean = s64(roleKey).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')
   if (clean.includes('data-analyst') || clean.includes('data-analysis') || clean.includes('bi-analyst') || clean.includes('analytics')) {
     return 'data-analyst'
   }
@@ -103,11 +106,12 @@ function normalizeClusterRoleKey(roleKey = '') {
  * If candidate possesses any primary anchor in a cluster, credits the competency as satisfied.
  */
 export function evaluateCandidateClusters(roleKey = 'data-analyst', candidateVerifiedSkills = [], marketSkillsList = []) {
+  if (typeof roleKey !== 'string') return [] // Round73 array role par default data-analyst clusters fake nahi
   const normKey = normalizeClusterRoleKey(roleKey)
   const clusters = DOMAIN_COMPETENCY_CLUSTERS[normKey] || DOMAIN_COMPETENCY_CLUSTERS['data-analyst'] || []
   const userSkillsLower = new Set(
     (Array.isArray(candidateVerifiedSkills) ? candidateVerifiedSkills : []).map((s) =>
-      typeof s === 'string' ? s.toLowerCase() : String(s?.name || s?.skill || '').toLowerCase()
+      typeof s === 'string' ? s.toLowerCase() : s64(s?.name || s?.skill).toLowerCase()
     )
   )
 
@@ -116,15 +120,15 @@ export function evaluateCandidateClusters(roleKey = 'data-analyst', candidateVer
   return clusters.map((cluster) => {
     // Find all member skills present in the market JDs
     const clusterMarketMembers = marketList.filter((ms) => {
-      const msName = typeof ms === 'string' ? ms : (ms?.name || ms?.skill || '')
+      const msName = typeof ms === 'string' ? ms : s64(ms?.name || ms?.skill)
       return cluster.memberSkills.some((cs) => cs.toLowerCase() === msName.toLowerCase())
     })
 
     // Calculate aggregated cluster market demand
     // Formula: Max member frequency + 35% of secondary member frequencies (diminishing sum)
     const sortedMembers = [...clusterMarketMembers].sort((a, b) => {
-      const bPct = typeof b === 'object' && b.percentage != null ? b.percentage : 0
-      const aPct = typeof a === 'object' && a.percentage != null ? a.percentage : 0
+      const bPct = b && typeof b === 'object' ? n64(b.percentage) : 0
+      const aPct = a && typeof a === 'object' ? n64(a.percentage) : 0
       return bPct - aPct
     })
 
@@ -132,11 +136,11 @@ export function evaluateCandidateClusters(roleKey = 'data-analyst', candidateVer
     let clusterCount = 0
 
     if (sortedMembers.length > 0) {
-      clusterPercentage = sortedMembers[0].percentage || 0
-      clusterCount = sortedMembers[0].count || sortedMembers[0].frequency || 0
+      clusterPercentage = n64(sortedMembers[0]?.percentage)
+      clusterCount = n64(sortedMembers[0]?.count) || n64(sortedMembers[0]?.frequency)
       for (let i = 1; i < sortedMembers.length; i++) {
-        const nextPct = sortedMembers[i].percentage || 0
-        const nextCount = sortedMembers[i].count || sortedMembers[i].frequency || 0
+        const nextPct = n64(sortedMembers[i]?.percentage)
+        const nextCount = n64(sortedMembers[i]?.count) || n64(sortedMembers[i]?.frequency)
         clusterPercentage = Math.min(100, Math.round(clusterPercentage + nextPct * 0.35))
         clusterCount = Math.round(clusterCount + nextCount * 0.35)
       }

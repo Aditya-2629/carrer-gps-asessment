@@ -1,3 +1,5 @@
+// Round68: array/object garbage asal text nahi — string-only guard.
+const s68=(v)=>typeof v==='string'?v:''
 /**
  * Resume Fact Normalizer — V3
  *
@@ -23,14 +25,18 @@ export function normalizeFacts(facts) {
   const normalized = []
   let counter = 1
 
-  for (const fact of facts) {
+  for (const rawFact of facts) {
+    if (!rawFact || typeof rawFact!=='object' || Array.isArray(rawFact)) continue
+    const fact = { ...rawFact }
+    // Round74: metric/unit/context array passthrough reh gaya tha.
+    for (const k of ['id','bulletId','itemId','text','value','section','type','name','metric','unit','context','company','role','skill']) if (k in fact && typeof fact[k]!=='string') fact[k]=typeof fact[k]==='number'&&Number.isFinite(fact[k])?String(fact[k]):''
     // Build a dedup key for metric facts to avoid duplicate metric/achievement pairs from same bullet
     let key
     if (fact.type === FACT_TYPES.METRIC) {
       key = `metric::${fact.value}::${fact.bulletId || fact.itemId}`
     } else if (fact.type === FACT_TYPES.ACHIEVEMENT || fact.type === FACT_TYPES.RESPONSIBILITY) {
       // De-duplicate bullets that appear more than once (should not happen, but guard)
-      key = `${fact.type}::${fact.bulletId || fact.itemId}::${fact.value.slice(0, 60)}`
+      key = `${fact.type}::${fact.bulletId || fact.itemId}::${s68(fact.value).slice(0, 60)}`
     } else {
       key = `${fact.type}::${fact.value}::${fact.itemId}`
     }
@@ -58,7 +64,8 @@ export function normalizeFacts(facts) {
  */
 export function buildFactIndex(facts) {
   const index = new Map()
-  for (const fact of facts) {
+  for (const fact of (Array.isArray(facts)?facts:[])) {
+    if (!fact || typeof fact.itemId!=='string' || !fact.itemId) continue
     if (!index.has(fact.itemId)) {
       index.set(fact.itemId, [])
     }
@@ -75,8 +82,8 @@ export function buildFactIndex(facts) {
  * @returns {Array}
  */
 export function getFactsForBullet(facts, bulletId) {
-  if (!bulletId) return []
-  return facts.filter((f) => f.bulletId === bulletId)
+  if (typeof bulletId!=='string' || !bulletId) return []
+  return (Array.isArray(facts)?facts:[]).filter((f) => f && f.bulletId === bulletId)
 }
 
 /**
@@ -87,7 +94,7 @@ export function getFactsForBullet(facts, bulletId) {
  * @returns {Array}
  */
 export function getMetricsForSection(facts, section) {
-  return facts.filter((f) => f.type === FACT_TYPES.METRIC && f.section === section)
+  return (Array.isArray(facts)?facts:[]).filter((f) => f && f.type === FACT_TYPES.METRIC && typeof section==='string' && f.section === section)
 }
 
 export default {

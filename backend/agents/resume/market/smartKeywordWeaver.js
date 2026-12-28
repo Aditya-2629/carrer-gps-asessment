@@ -38,11 +38,13 @@ function wovenSkillsOf(rewrite) {
 // phrases; model emphasisSpans union in. Env false = off switch.
 export const BULLET_EMPHASIS_ENABLED = !['0', 'false', 'no', 'off'].includes(String(process.env.RESUME_BULLET_EMPHASIS_ENABLED || 'true').trim().toLowerCase())
 export const EMPHASIS_MAX_SPANS_PER_BULLET = 8
+const s67=(v)=>typeof v==='string'?v:'' // Round67: array/object garbage asal text nahi
+
 export const EMPHASIS_MAX_SPAN_CHARS = 60
 export const EMPHASIS_MAX_BULLET_CHAR_RATIO = 0.5
 
 export function validateEmphasisSpans(text, spans) {
-  const bullet = String(text || '')
+  const bullet = s67(text)
   if (!bullet || !Array.isArray(spans)) return []
   const budget = Math.floor(bullet.length * EMPHASIS_MAX_BULLET_CHAR_RATIO)
   const accepted = []
@@ -50,7 +52,7 @@ export function validateEmphasisSpans(text, spans) {
   let usedChars = 0
   for (const raw of spans) {
     if (accepted.length >= EMPHASIS_MAX_SPANS_PER_BULLET) break
-    const span = String(typeof raw === 'string' ? raw : (raw?.text || raw?.span || '')).trim()
+    const span = (typeof raw === 'string' ? raw : (s67(raw?.text) || s67(raw?.span))).trim()
     if (!span || span.length > EMPHASIS_MAX_SPAN_CHARS) continue
     if (accepted.some((s) => s.toLowerCase() === span.toLowerCase())) continue
     const start = bullet.indexOf(span)
@@ -70,8 +72,8 @@ export function validateEmphasisSpans(text, spans) {
 // span markers only when no explicit spans were given, and the markers
 // never survive into the stored bullet text either way.
 export function normalizeRewriteEmphasis(rewrite) {
-  if (!rewrite || typeof rewrite !== 'object') return rewrite
-  let text = String(rewrite.rewrittenText || '')
+  if (!rewrite || typeof rewrite !== 'object' || Array.isArray(rewrite)) return rewrite
+  let text = typeof rewrite.rewrittenText === 'string' ? rewrite.rewrittenText : '' // Round73 array rewrittenText coercion se asal bolding nahi
   let candidates = Array.isArray(rewrite.emphasisSpans) ? rewrite.emphasisSpans : []
   if (text.includes('**')) {
     const marked = [...text.matchAll(/\*\*(.+?)\*\*/g)].map((m) => m[1])
@@ -79,6 +81,7 @@ export function normalizeRewriteEmphasis(rewrite) {
     if (candidates.length === 0) candidates = marked
   }
   rewrite.rewrittenText = text
+  if ('text' in rewrite && typeof rewrite.text !== 'string') rewrite.text = text // Round76: array text candidate bullet passthrough nahi
   rewrite.emphasisSpans = BULLET_EMPHASIS_ENABLED ? validateEmphasisSpans(text, candidates) : []
   return rewrite
 }
@@ -95,10 +98,10 @@ export function normalizeRewriteEmphasis(rewrite) {
 // metricStatus: 'none' — so no suggested metric could ever survive,
 // which is why the Haswanth v5 run added keywords but zero metrics.
 export function normalizeSuggestedMetrics(rewrite) {
-  if (!rewrite || typeof rewrite !== 'object') return rewrite
-  const text = String(rewrite.rewrittenText || '')
+  if (!rewrite || typeof rewrite !== 'object' || Array.isArray(rewrite)) return rewrite
+  const text = typeof rewrite.rewrittenText === 'string' ? rewrite.rewrittenText : '' // Round73 array text/metric coercion se asal suggested metric nahi
   const declared = (Array.isArray(rewrite.addedMetrics) ? rewrite.addedMetrics : [])
-    .map((m) => String(m || '').trim()).filter(Boolean)
+    .map((m) => (typeof m === 'string' ? m.trim() : '')).filter(Boolean)
   // A declaration for a number that is not literally in the bullet is
   // not disclosure, it is noise: drop it. Cap 2 per bullet (guard
   // overstacking line); the brief asks for at most one.
@@ -133,6 +136,7 @@ export function normalizeSuggestedMetrics(rewrite) {
     kept.push(m)
     if (kept.length >= 2) break
   }
+  rewrite.rewrittenText = text // Round73 array rewrittenText object mein bhi passthrough nahi
   rewrite.addedMetrics = kept
   rewrite.metricStatus = kept.length > 0 ? 'suggested_unverified' : 'none'
   if (kept.length === 0) {
@@ -158,7 +162,7 @@ export function normalizeSuggestedMetrics(rewrite) {
 const VAGUE_OUTCOME_RE = /\b(?:dropped|dropping|quicker|faster|speeding up|sped up|improved|improving|reduced|reducing|cut|cutting|lowered|increased|grew|saved|saving|streamlined|much quicker|stopped reaching|have dropped|has dropped)\b/i
 const RESULT_METRIC_RE = /\d[\d,.]*\s*(?:%|percent)|\b(?:about|around|roughly)\s+(?:half|a third|two[- ]thirds|a quarter)\b|\bhalv(?:e|ed|ing)\b|\bdoubl(?:e|ed|ing)\b/i
 export function metricOpportunityOf(text) {
-  const t = String(text || '')
+  const t = s67(text)
   const hasNumber = /\d/.test(t)
   const hasResult = RESULT_METRIC_RE.test(t)
   if (hasResult) return { opportunity: false, kind: 'already_quantified', reason: 'bullet already carries a result metric' }
@@ -176,7 +180,7 @@ function validateWovenBullet(item, rewrite) {
       bulletId: item.bulletId,
       section: item.section || 'experience',
       company: item.company,
-      isCurrentRole: Boolean(item.isCurrentRole),
+      isCurrentRole: item.isCurrentRole === true, // Round80
       original: item.originalText,
       rewritten: rewrite.rewrittenText,
       isNewAdded: false,
@@ -241,13 +245,13 @@ export const BULLET_REWRITE_CACHE = new Map()
 export const MAX_CACHE_SIZE = 500
 
 export function getRewriteHash(bulletId, originalText, skills = [], context = {}) {
-  const normSkills = [...skills].map((s) => (typeof s === 'string' ? s : s?.skill || s?.keyword || s?.name || '').toLowerCase().trim()).filter(Boolean).sort().join('|')
+  const normSkills = (Array.isArray(skills)?skills:[]).map((s) => (typeof s === 'string' ? s : s67(s?.skill) || s67(s?.keyword) || s67(s?.name)).toLowerCase().trim()).filter(Boolean).sort().join('|')
   // Company/role/tense/targetRole are part of the key: the same bullet
   // text at a different company or in a different tense must never reuse
   // another candidate's woven rewrite (which names their company/context).
   const ctx = [
-    context.company || '', context.role || '', context.targetRole || '',
-    context.isCurrentRole ? 'present' : 'past',
+    s67(context?.company), s67(context?.role), s67(context?.targetRole),
+    context?.isCurrentRole ? 'present' : 'past',
     // Metric lane changed what a rewrite may carry; pre-lane cached
     // rewrites (no declared suggested metrics) must not be reused.
     // v2: metric cap + basis/size policy (23 Dec 2026).
@@ -263,7 +267,7 @@ export function getRewriteHash(bulletId, originalText, skills = [], context = {}
   ].join('|').toLowerCase()
   return crypto
     .createHash('sha256')
-    .update(`${bulletId}:${(originalText || '').trim()}:${normSkills}:${ctx}`)
+    .update(`${s67(bulletId)}:${s67(originalText).trim()}:${normSkills}:${ctx}`)
     .digest('hex')
     .slice(0, 24)
 }
@@ -272,12 +276,12 @@ export function getRewriteHash(bulletId, originalText, skills = [], context = {}
 // must appear as those words, hyphen/space variants tolerated, a synonym
 // or a wovenSkills claim without the words in the bullet does NOT count.
 function labelLiterallyPresent(label, text) {
-  const parts = String(label || '').split(/[^A-Za-z0-9+#]+/).filter(Boolean)
+  const parts = s67(label).split(/[^A-Za-z0-9+#]+/).filter(Boolean)
   if (parts.length === 0) return false
   const re = new RegExp(
     `(?<![A-Za-z0-9])${parts.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s\\-_/]+')}(?![A-Za-z0-9])`,
     'i')
-  return re.test(String(text || ''))
+  return re.test(s67(text))
 }
 
 // Flatten experience + project bullets into one indexable batch. Project
@@ -996,7 +1000,7 @@ export async function batchWeaveBulletsWithLLM({
       action: `Suggested percentage(s) ${d.metrics.join(', ')} dropped by the resume-wide metric cap (strongest ${RESULT_PERCENT_CAP} kept, originals first); bullet reverted to original.`,
     })),
   ]
-  const degraded = Boolean(response?.fallbackTriggered) || missingAnchoredLabels.length > 0
+  const degraded = response?.fallbackTriggered === true || missingAnchoredLabels.length > 0
   const metricLaneBullets = [...new Map(
     assembly.interviewLedger
       .filter((l) => (l.addedMetrics || []).length > 0)
@@ -1032,7 +1036,7 @@ export async function batchWeaveBulletsWithLLM({
     source: bulletsToRewrite.length === 0 && !coverageRetryAttempted ? 'lru_cache' : 'single_batch_llm',
     model: response?.actualModel || 'openai/gpt-oss-120b',
     provider: response?.provider || 'openrouter',
-    fallbackTriggered: Boolean(response?.fallbackTriggered),
+    fallbackTriggered: response?.fallbackTriggered === true,
     fallbackTrace: response?.fallbackTrace || [],
     usage: response?.usage || response?.tokens || null,
     weaveQualityGate: {
@@ -1044,7 +1048,7 @@ export async function batchWeaveBulletsWithLLM({
       coverageRetryAttempted,
       metricLane,
       ingestDropped,
-      modelFallback: { fallbackTriggered: Boolean(response?.fallbackTriggered), actualModel: response?.actualModel || 'openai/gpt-oss-120b', provider: response?.provider || 'openrouter' },
+      modelFallback: { fallbackTriggered: response?.fallbackTriggered === true, actualModel: response?.actualModel || 'openai/gpt-oss-120b', provider: response?.provider || 'openrouter' },
       adminFlags: weaveAdminFlags,
       needsAdminReview: weaveAdminFlags.length > 0 || assembly.revertedBullets.length > 0 || missingAnchoredLabels.length > 0 || ingestDropped.length > 0,
     },
@@ -1054,9 +1058,9 @@ export async function batchWeaveBulletsWithLLM({
 export function isRoleCurrent(exp = {}) {
   return Boolean(
     exp?.isCurrent === true ||
-    /present|current|now/i.test(exp?.duration || '') ||
-    /present|current|now/i.test(exp?.endDate || '') ||
-    /present|current|now/i.test(exp?.dates || '')
+    /present|current|now/i.test(s67(exp?.duration)) ||
+    /present|current|now/i.test(s67(exp?.endDate)) ||
+    /present|current|now/i.test(s67(exp?.dates))
   )
 }
 
@@ -1065,15 +1069,15 @@ export function cleanBoilerplateAndTense(bullets = [], isCurrent = false) {
   // deletion. Tense/boilerplate problems are caught by checkRewrite and
   // fixed by the model, or flagged for admin.
   return (Array.isArray(bullets) ? bullets : []).map((b) =>
-    (typeof b === 'string' ? b : (b?.text || '')))
+    (typeof b === 'string' ? b : (typeof b?.text === 'string' ? b.text : ''))) // Round73 array bullet text passthrough nahi
 }
 
 /**
  * Universal Category Detector for ANY technology across ALL domains
  */
 export function classifyToolCategory(kw, targetRole = '') {
-  const low = String(kw || '').toLowerCase().trim()
-  const isDataRole = /data|analyst|analytics|bi\b|sql|tableau/i.test(targetRole)
+  const low = s67(kw).toLowerCase().trim()
+  const isDataRole = /data|analyst|analytics|bi\b|sql|tableau/i.test(s67(targetRole))
 
   // 1. Data, Analytics & Warehouses
   if (
@@ -1112,6 +1116,7 @@ export function classifyToolCategory(kw, targetRole = '') {
  * the target tool naturally without lazy suffix appends.
  */
 export function weaveToolIntoSentence(text, kw, category) {
+  if (typeof text !== 'string' || typeof kw !== 'string' || !kw.trim()) return typeof text === 'string' ? text : '' // Round73 array text/skill crash/coercion se asal weave nahi
   const clean = text.replace(/[.!?]+$/, '').trim()
   const kwRegex = new RegExp(`\\b${kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')
   if (kwRegex.test(clean)) return text
@@ -1127,8 +1132,9 @@ export function weaveToolIntoSentence(text, kw, category) {
  * Follows the 3-Sentence Spoken Interview Formula (Problem -> Trade-off -> Result).
  */
 export function buildHumanizedTalkingPoint(skill, company, role) {
-  const comp = company || 'my organization'
-  const targetRole = role || 'Full Stack Developer'
+  const comp = s67(company) || 'my organization'
+  const targetRole = s67(role) || 'Full Stack Developer'
+  skill = s67(skill) || 'this skill'
   return {
     targetInterviewQuestion: `How did you apply ${skill} in production at ${comp}, and what architectural challenges did you solve?`,
     wordForWordTalkingScript: `When scaling our ${targetRole} deliverables at ${comp}, we needed ${skill} to handle reliable data exchange between distributed services. The main trade-off was avoiding unindexed query bottlenecks under peak loads, so I implemented strict schema boundaries and connection pooling to keep p99 latency predictable. That kept our deployment stable and gave us measurable throughput gains without service regressions.`,
@@ -1142,8 +1148,9 @@ export function buildHumanizedTalkingPoint(skill, company, role) {
  * following the 3-Sentence Spoken Interview Formula (Problem -> Trade-off -> Result).
  */
 export function generateInterviewScript(kw, category = '', targetRole = '', company = '') {
-  const comp = company || 'my organization'
-  const cat = category || classifyToolCategory(kw, targetRole)
+  const comp = s67(company) || 'my organization'
+  kw = s67(kw) || 'this tool'
+  const cat = s67(category) || classifyToolCategory(kw, targetRole)
 
   switch (cat) {
     case 'data_warehouse':

@@ -14,11 +14,13 @@ export function detectParserQuality(canonicalResume) {
   const warnings = []
 
   // 1. Check if contact details are merged into summary
+  // Round70: array summary.text/candidate.summary regex coercion se asal
+  // header-merge warning fake banta tha. Sirf asal string summary.
+  const s70 = (v) => (typeof v === 'string' ? v : '')
   const summaryText =
-    (typeof canonicalResume.summary === 'string'
-      ? canonicalResume.summary
-      : canonicalResume.summary?.text) ||
-    canonicalResume.candidate?.summary ||
+    s70(canonicalResume.summary) ||
+    s70(canonicalResume.summary?.text) ||
+    s70(canonicalResume.candidate?.summary) ||
     ''
 
   const emailRegex = /([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/

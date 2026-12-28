@@ -656,8 +656,18 @@ const SKILL_STOP_TOKENS = new Set(['and', 'or', 'of', 'the', 'for', 'in', 'on', 
 /**
  * Checks if a keyword or any of its canonical synonyms is mentioned in a text block.
  */
+// Round49: garbage-type guard — object/true/array keyword crash ya
+// "[object Object]" match, [90]/[100] Core tier, khaali keyword par
+// Kafka prep cheatsheet fake banta tha.
+const str49 = (v) => (typeof v === 'string' ? v : '')
+const count49 = (v) => {
+  if (typeof v === 'number' && Number.isFinite(v)) return v
+  if (typeof v === 'string' && /^\d+(\.\d+)?$/.test(v.trim())) return Number(v.trim())
+  return null
+}
+
 export function keywordMatchesText(keyword, text) {
-  if (!keyword || !text) return false
+  if (typeof keyword !== 'string' || typeof text !== 'string' || !keyword.trim() || !text) return false
   const lowerKw = keyword.toLowerCase().trim()
 
   // 0. BA / Domain equivalence rules (BRDs/FRDs, As-Is/To-Be maps, root-cause reviews, traceability matrix, captured requirements)
@@ -717,7 +727,8 @@ export function keywordMatchesText(keyword, text) {
 }
 
 export function decodeHtmlEntities(str) {
-  if (!str || typeof str !== 'string') return str
+  // Round74: array passthrough — caller .trim() par crash/fake skill.
+  if (!str || typeof str !== 'string') return ''
   return str
     .replace(/&(?:amp|Amp);?/gi, '&')
     .replace(/&lt;/gi, '<')
@@ -782,7 +793,9 @@ export function canonicalizeSkillName(rawSkill) {
   return trimmed
 }
 
-export function computeMarketSkillTier(jdCount = 0, totalJds = 0, existingCategory = null, forceRebalance = false) {
+export function computeMarketSkillTier(jdIn = 0, totalIn = 0, existingCategory = null, forceRebalance = false) {
+  const jdCount = count49(jdIn) ?? 0
+  const totalJds = count49(totalIn) ?? 0
   const pct = totalJds > 0 ? Math.round((jdCount / totalJds) * 100) : 0
   // A 1-2 JD skill is never Core/Supporting, whatever tag the bucket
   // shipped with (live-bucket critic: 1/49 and 4/49-domain-lifted skills
@@ -942,7 +955,8 @@ export function computeKeywordAlignment({
   // jobs[] is the ground truth denominator. Declared sampleSize drifted
   // from it (49 declared vs 48 jobs; 50 vs 49) and every percentage was
   // computed against the wrong N (live-bucket critic).
-  const declaredSampleSize = Number(marketProfile?.sampleSize || marketProfile?.totalAnalyzed || 0)
+  // Round61: sampleSize ['100'] Number() se asal JD denominator/market_profile fake
+  const declaredSampleSize = count49(marketProfile?.sampleSize) ?? count49(marketProfile?.totalAnalyzed) ?? 0
   const actualJobsCount = Array.isArray(marketProfile?.jobs) ? marketProfile.jobs.length : null
   const sampleSizeMismatch = (actualJobsCount != null && actualJobsCount > 0 &&
     declaredSampleSize > 0 && declaredSampleSize !== actualJobsCount)
@@ -978,16 +992,16 @@ export function computeKeywordAlignment({
     const forceRebalance = marketProfile.skills.length > 0 && (coreTaggedCount / marketProfile.skills.length) > 0.7
 
     for (const item of marketProfile.skills) {
-      const rawName = typeof item === 'string' ? item : (item?.name || item?.skill || '')
+      const rawName = typeof item === 'string' ? item : (typeof item?.name === 'string' ? item.name : typeof item?.skill === 'string' ? item.skill : '')
       const name = canonicalizeSkillName(rawName)
       if (!name || !isGenuineTechnicalSkill(name) || MARKET_NOISE_SKILLS_RE.test(name.trim())) continue
 
       const key = name.toLowerCase()
-      const realCount = typeof item === 'object' ? (item.count || item.frequency || 1) : 1
+      const realCount = typeof item === 'object' && item ? (count49(item.count) ?? count49(item.frequency) ?? 0) : 1
       // Stored percentage was computed against the declared N; on mismatch
       // recalculate from count / jobs.length instead of trusting it.
-      const realPercentage = (!sampleSizeMismatch && typeof item === 'object' && item.percentage != null)
-        ? item.percentage
+      const realPercentage = (!sampleSizeMismatch && typeof item === 'object' && item && count49(item.percentage) != null)
+        ? count49(item.percentage)
         : (totalRealJds > 0 ? Math.min(100, Math.round((realCount / totalRealJds) * 100)) : null)
       const tier = computeMarketSkillTier(
         realCount,
@@ -1026,13 +1040,13 @@ export function computeKeywordAlignment({
         if (!matchesVertical) continue
 
         for (const entry of list) {
-          const skName = canonicalizeSkillName(entry?.name || '')
+          const skName = canonicalizeSkillName(typeof entry?.name === 'string' ? entry.name : '')
           const skLow = skName.toLowerCase()
           if (!skName || !isGenuineTechnicalSkill(skName) || MARKET_NOISE_SKILLS_RE.test(skName)) continue
-          const cnt = Number(entry?.jdCount ?? entry?.count ?? 1)
+          const cnt = count49(entry?.jdCount) ?? count49(entry?.count) ?? 0
           const pct = sampleSizeMismatch && totalRealJds > 0
             ? Math.min(100, Math.round((cnt / totalRealJds) * 100))
-            : Number(entry?.pct ?? entry?.percentage ?? 0)
+            : (count49(entry?.pct) ?? count49(entry?.percentage) ?? 0)
           // 1-2 JD domain skill is never Core, whatever the tag says.
           const cat = cnt < 3 ? 'Bonus' : (pct >= 12 ? 'Core' : (pct >= 5 ? 'Supporting' : 'Bonus'))
           const existing = marketSkillsMap.get(skLow)
@@ -1339,15 +1353,15 @@ export function computeKeywordAlignment({
     } else if (inSkills || inSummary) {
       if (inSummary && !inSkills) summaryOnlyClaimed.push(skillName)
       if (shouldFlagUnverifiedHardTool(skillName)) {
-        const freqScore = typeof item === 'object' ? Number(item.percentage ?? item.frequency ?? item.count ?? 0) : 0
+        const freqScore = typeof item === 'object' && item ? (count49(item.percentage) ?? count49(item.frequency) ?? count49(item.count) ?? 0) : 0
         const impactScore = freqScore + (CORE_HARD_TOOL_RE.test(skillName.trim()) ? 10 : 0)
         skillsOnlyUnverified.push({ name: skillName, impactScore })
       }
     } else {
       // Genuinely missing from candidate's entire resume!
-      const count = typeof item === 'object' ? (item.frequency || item.count || 0) : 0
-      const percentage = typeof item === 'object' && item.percentage != null
-        ? item.percentage
+      const count = typeof item === 'object' && item ? (count49(item.frequency) ?? count49(item.count) ?? 0) : 0
+      const percentage = typeof item === 'object' && item && count49(item.percentage) != null
+        ? count49(item.percentage)
         : (totalRealJds > 0 ? Math.min(100, Math.round((count / totalRealJds) * 100)) : null)
 
       // Assign priority/tier cleanly using real JD percentage (>=12% HIGH/Core, 5-11% MEDIUM/Supporting)
@@ -1401,7 +1415,7 @@ export function computeKeywordAlignment({
         matchedInExperience.push(skill)
       } else if (shouldFlagUnverifiedHardTool(skill)) {
         const marketItem = marketSkillsMap.get(norm)
-        const freqScore = marketItem ? Number(marketItem.percentage ?? marketItem.frequency ?? marketItem.count ?? 0) : 0
+        const freqScore = marketItem ? (count49(marketItem.percentage) ?? count49(marketItem.frequency) ?? count49(marketItem.count) ?? 0) : 0
         const impactScore = freqScore + (CORE_HARD_TOOL_RE.test(skill.trim()) ? 10 : 0)
         skillsOnlyUnverified.push({ name: skill, impactScore })
       }
@@ -1412,7 +1426,7 @@ export function computeKeywordAlignment({
   missingMarketSkillsRanked.sort((a, b) => (b.percentage ?? 0) - (a.percentage ?? 0) || (b.count ?? 0) - (a.count ?? 0))
 
   // Sort unproven hard tools by market impact descending and cap at top 10
-  skillsOnlyUnverified.sort((a, b) => (Number(b?.impactScore || 0)) - (Number(a?.impactScore || 0)))
+  skillsOnlyUnverified.sort((a, b) => ((count49(b?.impactScore) ?? 0)) - ((count49(a?.impactScore) ?? 0)))
 
   const dedupByLower = (arr) => {
     const seen = new Set()
@@ -1660,11 +1674,10 @@ export function computeBeforeAfterKeywordAlignment({
     ? Math.min(benchmarkCoverageRaw, after.matchPercent)
     : benchmarkCoverageRaw
 
-  const jdSampleSize = Number(
-    (Array.isArray(marketProfile?.jobs) && marketProfile.jobs.length > 0
+  const jdSampleSize = (Array.isArray(marketProfile?.jobs) && marketProfile.jobs.length > 0
       ? marketProfile.jobs.length
-      : (marketProfile?.sampleSize || marketProfile?.totalAnalyzed || before.totalJds || after.totalJds || 0))
-  ) || (targetJobDescription && String(targetJobDescription).trim().length > 40 ? 1 : 0)
+      : (count49(marketProfile?.sampleSize) ?? count49(marketProfile?.totalAnalyzed) ?? count49(before.totalJds) ?? count49(after.totalJds) ?? 0))
+    || (typeof targetJobDescription === 'string' && targetJobDescription.trim().length > 40 ? 1 : 0)
 
   const pick = (a) => ({
     matchedCount: a.matchedCount,
@@ -1725,17 +1738,17 @@ export function determineSemanticSlot(kw, dynamicCategory = null) {
     if (dynamicCategory === 'testing_quality') return 'testing_slot'
     if (dynamicCategory === 'ai_ml') return 'api_slot'
     if (dynamicCategory === 'database_data') {
-      if (/redis|cache|caching/i.test(kw)) return 'messaging_slot'
+      if (/redis|cache|caching/i.test(str49(kw))) return 'messaging_slot'
       return 'api_slot'
     }
     if (dynamicCategory === 'languages_frameworks') {
-      if (/react|ui|vue|front|tailwind|css/i.test(kw)) return 'frontend_slot'
+      if (/react|ui|vue|front|tailwind|css/i.test(str49(kw))) return 'frontend_slot'
       return 'api_slot'
     }
   }
 
   // Fallback to pattern matcher
-  const low = String(kw || '').toLowerCase()
+  const low = str49(kw).toLowerCase()
   if (/\b(unit\s+testing|testing|test\s+automation|jest|cypress|mocha|pytest|tdd|integration\s+testing|qa)\b/i.test(low)) {
     return 'testing_slot'
   }
@@ -1749,21 +1762,23 @@ export function determineSemanticSlot(kw, dynamicCategory = null) {
     return 'api_slot'
   }
   for (const [slotName, slotDef] of Object.entries(SEMANTIC_SLOTS)) {
-    if (slotDef.matchKw.test(kw)) return slotName
+    if (slotDef.matchKw.test(str49(kw))) return slotName
   }
   return 'cloud_slot'
 }
 
-export function cleanTargetRoleTitle(prefix, baseRole) {
-  if (!baseRole && !prefix) return 'Professional'
-  if (!baseRole) return String(prefix).trim()
-  if (!prefix) {
-    return String(baseRole)
+export function cleanTargetRoleTitle(prefixIn, baseIn) {
+  const prefix = str49(prefixIn)
+  const baseRole = str49(baseIn)
+  if (!baseRole.trim() && !prefix.trim()) return 'Professional'
+  if (!baseRole.trim()) return prefix.trim()
+  if (!prefix.trim()) {
+    return baseRole
       .replace(/^((?:senior|lead|principal|staff|junior|mid-level)\s+)(?:\1)+/i, '$1')
       .trim()
   }
-  const clean = String(baseRole).replace(/^((?:senior|lead|principal|staff|junior|mid-level)\s+)+/i, '').trim()
-  return `${String(prefix).trim()} ${clean}`.trim()
+  const clean = baseRole.replace(/^((?:senior|lead|principal|staff|junior|mid-level)\s+)+/i, '').trim()
+  return `${prefix.trim()} ${clean}`.trim()
 }
 
 /**
@@ -1838,13 +1853,14 @@ export const KEYWORD_INTERVIEW_CHEATSHEET = {
   },
 }
 
-export function getTalkingPointsForKeyword(keyword, slot = 'cloud_slot') {
-  const low = String(keyword || '').toLowerCase().trim()
+export function getTalkingPointsForKeyword(keywordIn, slot = 'cloud_slot') {
+  const keyword = str49(keywordIn).trim() || 'this skill'
+  const low = keyword.toLowerCase()
   if (KEYWORD_INTERVIEW_CHEATSHEET[low]) {
     return { ...KEYWORD_INTERVIEW_CHEATSHEET[low] }
   }
   for (const [key, data] of Object.entries(KEYWORD_INTERVIEW_CHEATSHEET)) {
-    if (low.includes(key) || key.includes(low)) {
+    if (low !== 'this skill' && (low.includes(key) || key.includes(low))) {
       return { ...data }
     }
   }
@@ -1858,18 +1874,19 @@ export function getTalkingPointsForKeyword(keyword, slot = 'cloud_slot') {
 
 export function buildInterviewTalkingPointsLedger(wovenResults = []) {
   if (!Array.isArray(wovenResults)) return []
-  return wovenResults.map((item) => {
-    const kw = item.wovenKeyword || (Array.isArray(item.wovenKeywords) ? item.wovenKeywords[0] : '') || ''
-    const points = item.interviewTalkingPoints || getTalkingPointsForKeyword(kw, item.slot)
+  return wovenResults.filter((i) => i && typeof i === 'object').map((item) => {
+    const kw = str49(item.wovenKeyword) || (Array.isArray(item.wovenKeywords) ? str49(item.wovenKeywords[0]) : '')
+    const points = (item.interviewTalkingPoints && typeof item.interviewTalkingPoints === 'object')
+      ? item.interviewTalkingPoints : getTalkingPointsForKeyword(kw, item.slot)
     return {
       keyword: kw,
-      slot: item.slot || 'cloud_slot',
-      bulletId: item.bulletId,
-      company: item.company || '',
-      role: item.role || '',
-      originalBullet: item.originalText || '',
-      wovenBullet: item.readyToUseRewrite || item.rewrittenText || '',
-      recruiterCritique: item.recruiterCritique || '',
+      slot: str49(item.slot) || 'cloud_slot',
+      bulletId: typeof item.bulletId === 'string' ? item.bulletId : null,
+      company: str49(item.company),
+      role: str49(item.role),
+      originalBullet: str49(item.originalText),
+      wovenBullet: str49(item.readyToUseRewrite) || str49(item.rewrittenText),
+      recruiterCritique: str49(item.recruiterCritique),
       interviewTalkingPoints: points,
       whyRecruiterLookedForThis: points.whyRecruiterLookedForThis,
       howToSpeakToIt: points.howToSpeakToIt,
@@ -2213,7 +2230,7 @@ export async function resolveMarketProfileForKeywords({
   let resolvedKey = exactKey
   if (!resolvedKey && (roleSlug || targetRole)) {
     const role = roleSlug || normalizeRoleTaxonomy(targetRole).roleKey
-    const totalExp = Number(canonicalResume?.totalExperienceYears ?? canonicalResume?.candidate?.totalExperienceYears ?? 0)
+    const totalExp = count49(canonicalResume?.totalExperienceYears) ?? count49(canonicalResume?.candidate?.totalExperienceYears) ?? 0
     let yoe = yoeBucket
     if (!yoe) {
       if (totalExp > 0) {

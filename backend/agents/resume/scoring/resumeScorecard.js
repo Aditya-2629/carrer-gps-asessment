@@ -27,12 +27,14 @@ import { synthesizeWhyItWorks } from '../../../utils/humanizeReportCopy.js'
 import { normalizeMetricOpportunities, generateFallbackMetricOpportunities } from '../impact/impactContract.js'
 import { computeWritingQualityAudit } from '../signals/precomputedSignals.js'
 
+// Round69: array/object String() coercion se asal fake/crash nahi
+const s69=(v)=>typeof v==='string'?v:(typeof v==='number'&&Number.isFinite(v)?String(v):'')
 export const SCORECARD_VERSION = 'resume-scorecard-v3'
 
 const SEVERITY_PENALTY = { high: 14, medium: 8, low: 4 }
 
 export function balanceParentheses(str) {
-  if (!str || typeof str !== 'string') return str
+  if (!str || typeof str !== 'string') return s69(str)
   const openCount = (str.match(/\(/g) || []).length
   const closeCount = (str.match(/\)/g) || []).length
   if (openCount > closeCount) {
@@ -46,7 +48,7 @@ export function balanceParentheses(str) {
 }
 
 export function cleanRewriteText(text) {
-  if (!text || typeof text !== 'string') return text
+  if (!text || typeof text !== 'string') return s69(text)
   // 1. Strip ALL [ADD: ...] bracketed placeholders along with any immediately preceding preposition (by, to, of, across, for, with, at, in, from)
   let cleaned = text.replace(/(\s+(?:by|to|of|across|for|with|at|in|from))?\s*\[ADD:[^\]]*\]/gi, '')
   // 2. Collapse duplicated prepositions
@@ -66,8 +68,8 @@ export function sanitizeSingleAddPlaceholder(text) {
 }
 
 export function toPastTense(verb) {
-  if (!verb) return verb
-  const v = verb.toLowerCase().trim()
+  if (!s69(verb)) return s69(verb)
+  const v = s69(verb).toLowerCase().trim()
   const irregulars = {
     build: 'Built',
     built: 'Built',

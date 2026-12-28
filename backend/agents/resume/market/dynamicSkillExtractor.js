@@ -249,7 +249,7 @@ OUTPUT FORMAT (JSON ONLY):
  * Assigns a semantic category based on known heuristics when LLM is bypassed
  */
 export function assignHeuristicCategory(skill = '') {
-  const low = String(skill || '').toLowerCase()
+  const low = (typeof skill === 'string' ? skill : '').toLowerCase() // Round76: ['SQL'] category fake nahi
   if (/kafka|redis|rabbitmq|sqs|sns|pub\/sub|celery|event/i.test(low)) return 'messaging_streaming'
   if (/aws|azure|gcp|docker|kubernetes|k8s|ci\/cd|terraform|helm|ansible|devops/i.test(low)) return 'cloud_devops'
   if (/sql|snowflake|bigquery|dbt|spark|postgres|mongo|database|etl|warehouse/i.test(low)) return 'database_data'

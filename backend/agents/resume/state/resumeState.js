@@ -177,8 +177,11 @@ export function setMarketContext(state, marketContext) {
  * @param {Object} observations
  * @returns {ResumeState}
  */
+// Round71: array analyzerName coercion se asal slot (content) kabza,
+// array metadata targetRole/model passthrough — sirf asal string.
+const s71 = (v) => (typeof v === 'string' ? v : '')
 export function setAnalyzerObservations(state, analyzerName, observations) {
-  if (!Object.prototype.hasOwnProperty.call(state.analyzerObservations, analyzerName)) {
+  if (!s71(analyzerName) || !Object.prototype.hasOwnProperty.call(state.analyzerObservations, analyzerName)) {
     console.warn(`[ResumeState] Unknown analyzer: ${analyzerName}`)
     return state
   }
@@ -226,9 +229,16 @@ export function setValidation(state, validationResult) {
  * @returns {ResumeState}
  */
 export function setMetadata(state, meta) {
+  const clean = {}
+  if (meta && typeof meta === 'object' && !Array.isArray(meta)) {
+    for (const [k, v] of Object.entries(meta)) {
+      if (['targetRole','model','provider','promptVersion','inputMode','canonicalInputHash','llmInputHash','finishReason','requestId'].includes(k)) clean[k] = s71(v) || null
+      else if (!Array.isArray(v)) clean[k] = v
+    }
+  }
   state.metadata = {
     ...state.metadata,
-    ...meta,
+    ...clean,
   }
   return state
 }

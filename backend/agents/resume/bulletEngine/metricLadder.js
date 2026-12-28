@@ -167,6 +167,9 @@ export function derivablePercents(original = '') {
 // they stay governed by declaration + cap + size, see
 // metricBasisRequired.)
 export const RESULT_PERCENT_CAP = 6
+// Round63: ['8']/['10']/true Number()/String() se asal score/YOE/role fake
+const n63=(v)=>typeof v==='number'&&Number.isFinite(v)?v:typeof v==='string'&&/^-?\d+(?:\.\d+)?$/.test(v.trim())?Number(v.trim()):null
+const s63=(v)=>typeof v==='string'?v:''
 export const SUGGESTED_PERCENT_MAX = 50
 
 const MULTIPLIER_RESULT_VALUE = {
@@ -202,7 +205,7 @@ function isScopePercentContext(before, after) {
  * money and other scope numbers are not result claims.
  */
 export function resultClaimTokensIn(text = '') {
-  const clean = foldUnicode(String(text || ''))
+  const clean = foldUnicode(typeof text === 'string' ? text : '') // Round72 array metric token fake nahi
   const claims = []
   let cursor = 0
   for (const t of extractNumberTokens(clean)) {
@@ -283,7 +286,7 @@ export function resultClaimTokensIn(text = '') {
  * scope/time/count declarations ("1,500+ SKUs", "6 hours", "12+").
  */
 export function declaredResultClaim(metric, rewrittenText = '') {
-  let declaredClaims = resultClaimTokensIn(String(metric || ''))
+  let declaredClaims = resultClaimTokensIn(typeof metric === 'string' ? metric : '')
   if (declaredClaims.length === 0) {
     // Bare fraction declaration ("about a third", "two-thirds",
     // "a quarter") carries no result context of its own; judge it
@@ -303,7 +306,7 @@ export function declaredResultClaim(metric, rewrittenText = '') {
     }
     // Bare ratio declaration ("1 in 4") likewise: value comes from
     // the bullet's down-to / fewer phrasing.
-    const bare = String(metric || '').trim().toLowerCase()
+    const bare = (typeof metric === 'string' ? metric : '').trim().toLowerCase()
     const bareRatio = bare.match(/^(?:roughly\s+|about\s+)?(\d+\s+in\s+\d+)$/)
     if (bareRatio) {
       const inBullet = resultClaimTokensIn(rewrittenText)
@@ -399,15 +402,15 @@ export function preservedResultClaimCount(original = '', finalText = '') {
 // basis/verify/defend outranks a heroic 45% with a thin basis; resume
 // order (earlier = more recent role) breaks ties deterministically.
 function suggestedClaimScore(c) {
-  const v = Number(c.value) || 0
+  const v = n63(c?.value) ?? 0
   let score = v >= 8 && v <= 35 ? 100 - Math.abs(v - 20) * 0.5
     : v < 8 ? 70 + v
       : 60 - (v - 35)
-  const basisLen = String(c.metricBasis || '').trim().length
+  const basisLen = s63(c?.metricBasis).trim().length
   score += basisLen >= 40 ? 15 : basisLen >= 15 ? 8 : basisLen > 0 ? 4 : 0
-  if (String(c.metricVerify || '').trim()) score += 3
-  if (String(c.metricDefend || '').trim()) score += 3
-  if (String(c.metricInterviewQuestion || '').trim()) score += 3
+  if (s63(c?.metricVerify).trim()) score += 3
+  if (s63(c?.metricDefend).trim()) score += 3
+  if (s63(c?.metricInterviewQuestion).trim()) score += 3
   return score
 }
 
@@ -419,16 +422,18 @@ function suggestedClaimScore(c) {
  * claims that already passed size/basis policy. Returns kept/dropped
  * candidate keys plus the slot arithmetic for disclosure.
  */
-export function allocateResultPercentCap({ preservedCount = 0, candidates = [] } = {}) {
-  const slots = Math.max(0, RESULT_PERCENT_CAP - Math.max(0, preservedCount))
+export function allocateResultPercentCap(opts = {}) {
+  const preservedCount = Math.max(0, n63(opts?.preservedCount) ?? 0)
+  const candidates = Array.isArray(opts?.candidates) ? opts.candidates.filter((c) => c && typeof c === 'object' && !Array.isArray(c)) : []
+  const slots = Math.max(0, RESULT_PERCENT_CAP - preservedCount)
   const ranked = [...candidates]
-    .map((c, i) => ({ ...c, order: c.order ?? i, score: suggestedClaimScore(c) }))
+    .map((c, i) => ({ ...c, order: n63(c.order) ?? i, score: suggestedClaimScore(c) }))
     .sort((a, b) => b.score - a.score || a.order - b.order)
   const kept = ranked.slice(0, slots)
   const dropped = ranked.slice(slots)
   return {
     limit: RESULT_PERCENT_CAP,
-    preservedCount: Math.max(0, preservedCount),
+    preservedCount,
     suggestedSlots: slots,
     keptKeys: new Set(kept.map((c) => c.key)),
     kept,

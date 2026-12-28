@@ -19,6 +19,8 @@ import { extractMetricsFromText } from '../signals/metricExtractor.js'
 import { extractListedSkills } from '../signals/skillEvidence.js'
 
 export const FACT_EXTRACTOR_VERSION = '1.0'
+// Round69: array/object String() coercion se asal fake/crash nahi
+const s69=(v)=>typeof v==='string'?v:(typeof v==='number'&&Number.isFinite(v)?String(v):'')
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -37,13 +39,14 @@ function resetFactCounter() {
  * Creates a fact record.
  */
 function makeFact(type, value, itemId, bulletId, sourceText, section, extra = {}) {
+  if (!s69(value).trim()) return null
   return {
     factId: nextFactId(),
     type,
-    value,
-    itemId,
-    bulletId: bulletId || null,
-    sourceText: sourceText || '',
+    value: s69(value),
+    itemId: s69(itemId),
+    bulletId: s69(bulletId) || null,
+    sourceText: s69(sourceText),
     section,
     ...extra,
   }
@@ -90,7 +93,7 @@ function extractSummaryFacts(canonicalResume) {
   const summaryText =
     (typeof canonicalResume.summary === 'string'
       ? canonicalResume.summary
-      : canonicalResume.summary?.text) || ''
+      : s69(canonicalResume.summary?.text)) || ''
 
   if (!summaryText.trim()) return facts
 
@@ -115,11 +118,11 @@ function extractSummaryFacts(canonicalResume) {
  */
 function extractExperienceFacts(exp) {
   const facts = []
-  const itemId = exp.id || 'exp_unknown'
+  const itemId = s69(exp.id) || 'exp_unknown'
 
   // Company fact
   if (exp.company || exp.title) {
-    const company = exp.company || exp.title || ''
+    const company = s69(exp.company) || s69(exp.title)
     if (company) {
       facts.push(makeFact(FACT_TYPES.COMPANY, company, itemId, null, company, 'experience'))
     }
@@ -146,8 +149,9 @@ function extractExperienceFacts(exp) {
   if (Array.isArray(exp.bullets)) {
     for (const bullet of exp.bullets) {
       if (!bullet || !bullet.text) continue
-      const bulletId = bullet.id || `${itemId}_b`
-      const text = bullet.text.trim()
+      const bulletId = s69(bullet.id) || `${itemId}_b`
+      const text = s69(bullet.text).trim()
+      if (!text) continue
 
       // Extract metrics from bullet
       const bulletMetrics = extractMetricsFromText(text, {
@@ -194,7 +198,7 @@ function extractProjectFacts(canonicalResume) {
 
   for (const proj of canonicalResume.projects) {
     if (!proj) continue
-    const itemId = proj.id || 'proj_unknown'
+    const itemId = s69(proj.id) || 'proj_unknown'
 
     if (proj.title) {
       facts.push(makeFact('project_title', proj.title, itemId, null, proj.title, 'projects'))
@@ -203,8 +207,9 @@ function extractProjectFacts(canonicalResume) {
     if (Array.isArray(proj.bullets)) {
       for (const bullet of proj.bullets) {
         if (!bullet || !bullet.text) continue
-        const bulletId = bullet.id || `${itemId}_b`
-        const text = bullet.text.trim()
+        const bulletId = s69(bullet.id) || `${itemId}_b`
+        const text = s69(bullet.text).trim()
+        if (!text) continue
 
         const bulletMetrics = extractMetricsFromText(text, { itemId, bulletId, originalText: text })
         for (const m of bulletMetrics) {
@@ -230,8 +235,8 @@ function extractEducationFacts(canonicalResume) {
 
   for (const edu of canonicalResume.education) {
     if (!edu) continue
-    const itemId = edu.id || 'edu_unknown'
-    const degreeText = [edu.degree, edu.institution, edu.year].filter(Boolean).join(' ')
+    const itemId = s69(edu.id) || 'edu_unknown'
+    const degreeText = [edu.degree, edu.institution, edu.year].map(s69).filter(Boolean).join(' ')
     if (degreeText) {
       facts.push(makeFact(FACT_TYPES.EDUCATION, degreeText, itemId, null, degreeText, 'education'))
     }
@@ -271,8 +276,8 @@ function extractCertificationFacts(canonicalResume) {
 
   for (const cert of canonicalResume.certifications) {
     if (!cert) continue
-    const itemId = cert.id || 'cert_unknown'
-    const certText = [cert.name, cert.issuer, cert.year].filter(Boolean).join(', ')
+    const itemId = s69(cert.id) || 'cert_unknown'
+    const certText = [cert.name, cert.issuer, cert.year].map(s69).filter(Boolean).join(', ')
     if (certText) {
       facts.push(makeFact(FACT_TYPES.CERTIFICATION, certText, itemId, null, certText, 'certifications'))
     }
@@ -348,7 +353,7 @@ export function extractResumeFacts(canonicalResume) {
     ...extractEducationFacts(canonicalResume),
     ...extractTechnologyFacts(canonicalResume),
     ...extractCertificationFacts(canonicalResume),
-  ]
+  ].filter(Boolean)
 
   return {
     version: FACT_EXTRACTOR_VERSION,

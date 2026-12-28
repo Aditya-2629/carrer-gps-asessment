@@ -19,21 +19,28 @@ import { computeMarketSkillTier } from './keywordAlignment.js'
 
 export const MARKET_PROFILE_VERSION = 'market-profile-v1'
 
+// Round60: ['80']/true Number()/String() se asal market JD count/skill fake
+// ban jaata tha — sirf asal number, saaf numeric string, asal string gine.
+const n60 = (v) => (typeof v === 'number' && Number.isFinite(v) ? v
+  : typeof v === 'string' && /^-?\d+(?:\.\d+)?$/.test(v.trim()) ? Number(v.trim()) : null)
+const s60 = (v) => (typeof v === 'string' ? v : '')
+
+
 export function rebalanceMarketProfileSkills(rawSkills = [], totalJds = 0) {
   const merged = new Map()
   for (const s of (Array.isArray(rawSkills) ? rawSkills : [])) {
-    const rawName = typeof s === 'string' ? s : (s?.name || s?.skill || s?.tool || '')
+    const rawName = typeof s === 'string' ? s : (s && !Array.isArray(s) ? (s60(s.name) || s60(s.skill) || s60(s.tool)) : '')
     const canon = canonicalizeExtractedSkill(normalizeCanonicalSkill(rawName) || rawName)
     if (!canon || !isConcreteTechSkill(canon)) continue
     const key = canon.toLowerCase()
-    const count = typeof s === 'object' ? Number(s?.count ?? s?.frequency ?? s?.jdMatchCount ?? 1) : 1
+    const count = s && typeof s === 'object' && !Array.isArray(s) ? (n60(s.count ?? s.frequency ?? s.jdMatchCount) ?? 0) : 1
     const existing = merged.get(key)
     if (existing) {
       existing.count = Math.max(existing.count, count)
       existing.frequency = existing.count
     } else {
       merged.set(key, {
-        ...(typeof s === 'object' ? s : {}),
+        ...(s && typeof s === 'object' && !Array.isArray(s) ? s : {}),
         name: canon,
         skill: canon,
         count,
@@ -41,15 +48,16 @@ export function rebalanceMarketProfileSkills(rawSkills = [], totalJds = 0) {
       })
     }
   }
-  const effectiveTotal = Math.max(1, Number(totalJds || 0))
+  const totalParsed = n60(totalJds) ?? 0
+  const effectiveTotal = Math.max(1, totalParsed)
   return Array.from(merged.values())
     .map((item) => {
-      const pct = totalJds > 0 ? Math.min(100, Math.round((item.count / effectiveTotal) * 100)) : Number(item.percentage ?? 0)
-      const category = computeMarketSkillTier(item.count, totalJds > 0 ? totalJds : 100, null, true)
+      const pct = totalParsed > 0 ? Math.min(100, Math.round((item.count / effectiveTotal) * 100)) : (n60(item.percentage) ?? 0)
+      const category = computeMarketSkillTier(item.count, totalParsed > 0 ? totalParsed : 100, null, true)
       return {
         ...item,
         percentage: pct,
-        frequencyRatio: totalJds > 0 ? Number((item.count / effectiveTotal).toFixed(2)) : (item.frequencyRatio ?? 0),
+        frequencyRatio: totalParsed > 0 ? Number((item.count / effectiveTotal).toFixed(2)) : (n60(item.frequencyRatio) ?? 0),
         category,
         tier: category,
         priority: category === 'Core' ? 'HIGH' : (category === 'Supporting' ? 'MEDIUM' : 'LOW'),

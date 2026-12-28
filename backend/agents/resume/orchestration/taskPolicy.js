@@ -77,15 +77,20 @@ export const DEFAULT_TASK_POLICIES = {
  * @returns {AITaskPolicy}
  */
 export function resolveTaskPolicy(task, overrides = {}) {
-  const base = DEFAULT_TASK_POLICIES[task] || DEFAULT_TASK_POLICIES.final_synthesis
-  const custom = overrides[task] || overrides
+  // Round75: array task/model/provider coercion se paid policy fake tha.
+  const taskKey = typeof task === 'string' ? task : ''
+  const base = DEFAULT_TASK_POLICIES[taskKey] || DEFAULT_TASK_POLICIES.final_synthesis
+  const rawCustom = (overrides && typeof overrides === 'object' && !Array.isArray(overrides))
+    ? (overrides[taskKey] || overrides) : {}
+  const custom = (rawCustom && typeof rawCustom === 'object' && !Array.isArray(rawCustom)) ? rawCustom : {}
 
   const policy = {
     ...base,
-    ...(custom.model ? { model: custom.model } : {}),
-    ...(custom.provider ? { provider: custom.provider } : {}),
-    ...(custom.temperature !== undefined ? { temperature: custom.temperature } : {}),
-    ...(custom.maxTokens !== undefined ? { maxTokens: custom.maxTokens } : {}),
+    ...(typeof custom.model === 'string' && custom.model ? { model: custom.model } : {}),
+    ...(typeof custom.provider === 'string' && custom.provider ? { provider: custom.provider } : {}),
+    // Round78: array temperature/maxTokens paid policy mein passthrough tha — finite number hi.
+    ...(typeof custom.temperature === 'number' && Number.isFinite(custom.temperature) ? { temperature: custom.temperature } : {}),
+    ...(typeof custom.maxTokens === 'number' && Number.isFinite(custom.maxTokens) && custom.maxTokens > 0 ? { maxTokens: custom.maxTokens } : {}),
   }
 
   // Infer provider from model registry if not explicitly matching

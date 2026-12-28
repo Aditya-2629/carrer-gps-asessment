@@ -212,30 +212,32 @@ const DOMAIN_ORDER = Object.keys(DOMAIN_PLAYBOOKS)
  * @param {Object} canonicalResume
  * @returns {string}
  */
+// Round64: array summary/role/skill JSON/String se asal domain fake na kare
+const s64=(v)=>typeof v==='string'?v:''
 function buildCorpus(canonicalResume) {
   const parts = []
-  const c = canonicalResume || {}
-  if (c.candidate?.targetRole) parts.push(c.candidate.targetRole, c.candidate.targetRole)
-  if (c.candidate?.primaryProfile) parts.push(c.candidate.primaryProfile, c.candidate.primaryProfile)
-  if (c.summary) parts.push(typeof c.summary === 'string' ? c.summary : JSON.stringify(c.summary))
-  for (const exp of c.experience || []) {
-    if (exp.jobTitle || exp.title) parts.push(exp.jobTitle || exp.title, exp.jobTitle || exp.title)
-    if (exp.company) parts.push(exp.company)
-    for (const b of exp.bullets || []) parts.push(b.text || '')
+  const c = canonicalResume && typeof canonicalResume==='object' && !Array.isArray(canonicalResume) ? canonicalResume : {}
+  if (s64(c.candidate?.targetRole)) parts.push(c.candidate.targetRole, c.candidate.targetRole)
+  if (s64(c.candidate?.primaryProfile)) parts.push(c.candidate.primaryProfile, c.candidate.primaryProfile)
+  if (s64(c.summary)) parts.push(c.summary)
+  for (const exp of Array.isArray(c.experience) ? c.experience : []) {
+    const t=s64(exp?.jobTitle)||s64(exp?.title); if (t) parts.push(t, t)
+    if (s64(exp?.company)) parts.push(exp.company)
+    for (const b of Array.isArray(exp?.bullets) ? exp.bullets : []) parts.push(s64(b?.text))
   }
-  for (const proj of c.projects || []) {
-    if (proj.name) parts.push(proj.name)
-    for (const b of proj.bullets || []) parts.push(b.text || '')
+  for (const proj of Array.isArray(c.projects) ? c.projects : []) {
+    if (s64(proj?.name)) parts.push(proj.name)
+    for (const b of Array.isArray(proj?.bullets) ? proj.bullets : []) parts.push(s64(b?.text))
   }
   if (c.skills) {
     if (typeof c.skills === 'string') parts.push(c.skills)
-    else for (const s of c.skills.items || c.skills || []) {
-      parts.push(typeof s === 'string' ? s : (s.text || s.name || ''))
+    else for (const s of (Array.isArray(c.skills.items) ? c.skills.items : Array.isArray(c.skills) ? c.skills : [])) {
+      parts.push(typeof s === 'string' ? s : s64(s?.text || s?.name))
     }
   }
   if (c.education) {
-    for (const e of c.education) {
-      parts.push([e.degree, e.field, e.institution].filter(Boolean).join(' '))
+    for (const e of Array.isArray(c.education) ? c.education : []) {
+      parts.push([s64(e?.degree), s64(e?.field), s64(e?.institution)].filter(Boolean).join(' '))
     }
   }
   return parts.join(' ').toLowerCase()

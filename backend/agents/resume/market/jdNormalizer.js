@@ -39,10 +39,11 @@ export const SENIORITY_INDICATORS = [
  * hash(normalizedTitle + normalizedCompany + normalizedDescription + normalizedUrl)
  */
 export function computeJdFingerprint({ title = '', company = '', description = '', sourceUrl = '' }) {
-  const normTitle = String(title).toLowerCase().replace(/[^a-z0-9]/g, '')
-  const normCompany = String(company).toLowerCase().replace(/[^a-z0-9]/g, '')
-  const normDesc = String(description).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 1000)
-  const normUrl = String(sourceUrl || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+  // Round77: comment ne fingerprint .replace chain nigal liya tha — duplicate JD fingerprint alag banta tha, chain wapas.
+  const normTitle = (typeof title==='string'?title:'').toLowerCase().replace(/[^a-z0-9]/g, '')
+  const normCompany = (typeof company==='string'?company:'').toLowerCase().replace(/[^a-z0-9]/g, '')
+  const normDesc = (typeof description==='string'?description:'').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 1000)
+  const normUrl = (typeof sourceUrl==='string'?sourceUrl:'').toLowerCase().replace(/[^a-z0-9]/g, '')
 
   return crypto
     .createHash('sha256')
@@ -237,7 +238,7 @@ export function extractResponsibilitiesFromJd(cleanText = '') {
  * Extracts seniority signals from JD text.
  */
 export function extractSenioritySignalsFromJd(cleanText = '') {
-  const lower = cleanText.toLowerCase()
+  const lower = (typeof cleanText === 'string' ? cleanText : '').toLowerCase() // Round64 array JD crash/fake nahi
   const found = []
 
   for (const sig of SENIORITY_INDICATORS) {
@@ -269,8 +270,10 @@ export function validateJdQuality(candidate, targetRoleKey = '') {
   const safeStr = (val, fallback = '') => {
     if (!val) return fallback
     if (typeof val === 'string') return val.trim()
+    if (Array.isArray(val)) return fallback // Round76: ['Data Analyst'] title/company fake nahi
     if (typeof val === 'object') {
-      return (val.name || val.text || val.city || val.label || Object.values(val).filter(v => typeof v === 'string').join(', ') || fallback).trim()
+      const named = [val.name, val.text, val.city, val.label].find((v) => typeof v === 'string' && v.trim())
+      return (named || Object.values(val).filter(v => typeof v === 'string').join(', ') || fallback).trim()
     }
     return String(val).trim()
   }
@@ -307,8 +310,10 @@ export function normalizeSingleJd(rawJob, targetRoleKey = '') {
   const safeStr = (val, fallback = '') => {
     if (!val) return fallback
     if (typeof val === 'string') return val.trim()
+    if (Array.isArray(val)) return fallback // Round76: ['Data Analyst'] title/company fake nahi
     if (typeof val === 'object') {
-      return (val.name || val.text || val.city || val.label || Object.values(val).filter(v => typeof v === 'string').join(', ') || fallback).trim()
+      const named = [val.name, val.text, val.city, val.label].find((v) => typeof v === 'string' && v.trim())
+      return (named || Object.values(val).filter(v => typeof v === 'string').join(', ') || fallback).trim()
     }
     return String(val).trim()
   }

@@ -45,7 +45,8 @@ import { resultClaimTokensIn, RESULT_PERCENT_CAP } from './metricLadder.js'
 import { sanitizeMetricDeclarations, repairBulletGrammar } from '../validation/rewriteCritic.js'
 import { resolveSectionOrderVariant } from '../synthesis/sectionOrder27Dec.js'
 
-const clean = (s) => String(s || '').replace(/[\u00a0\u2000-\u200b\u202f]/g, ' ')
+// Round77: comment ne NBSP .replace chain nigal liya tha — chain wapas.
+const clean = (s) => (typeof s === 'string' ? s : '').replace(/[\u00a0\u2000-\u200b\u202f]/g, ' ')
   .replace(/[\u2010\u2011]/g, '-').replace(/(\*\s*)+/g, '* ').replace(/\s+/g, ' ').trim()
 const textOf = (b) => clean(b?.rewritten || b?.rewrittenText || b?.text || b?.original || '')
 const hasNumber = (s) => /\d/.test(clean(s))
@@ -138,10 +139,17 @@ const fmt = (v) => v >= 1000 ? `${roundSize(v / 1000)}K` : String(roundSize(v))
  * than Claude's 2x anchor). No jitter: identical evidence, identical
  * estimate. Returns null when confidence would be low.
  */
+// Round62: ['10']/['excel'] Number()/String() se asal senior metric-size fake + stack crash
+const n62=(v)=>typeof v==='number'&&Number.isFinite(v)?v:(typeof v==='string'&&/^\d+(?:\.\d+)?$/.test(v.trim())?Number(v.trim()):null)
 export function sizeFor(unit, { level = 'mid', text = '', employerScale = null,
   stack = '', existingMaxSameAttachment = null, anchorCap = null,
   yearsExperience = null, existingVolumeK = null } = {}) {
-  const band = SIZE_BANDS[unit]?.[level] || SIZE_BANDS[unit]?.mid
+  if (typeof level!=='string') level='mid'
+  if (typeof text!=='string') text=''
+  if (typeof stack!=='string') stack=''
+  if (typeof employerScale!=='string') employerScale=null
+  anchorCap=n62(anchorCap); existingMaxSameAttachment=n62(existingMaxSameAttachment); existingVolumeK=n62(existingVolumeK)
+  const band = (typeof unit==='string'?SIZE_BANDS[unit]:null)?.[level] || (typeof unit==='string'?SIZE_BANDS[unit]?.mid:null)
   if (!band) return null
   let [low, high, hardMax] = band
   const lowText = clean(text).toLowerCase()
@@ -163,8 +171,8 @@ export function sizeFor(unit, { level = 'mid', text = '', employerScale = null,
   // move the position so a 2-year and an 8-year candidate do not
   // print the identical floor (magnitude from candidate scale,
   // floor form keeps it free of fake precision).
-  if (yearsExperience !== null && yearsExperience !== undefined) {
-    const y = Number(yearsExperience)
+  if (n62(yearsExperience) !== null) {
+    const y = n62(yearsExperience)
     const dy = y <= 1 ? -0.10 : y <= 2 ? -0.08 : y <= 4 ? -0.03
       : y <= 6 ? 0.03 : y <= 9 ? 0.08 : y <= 13 ? 0.05 : 0.10
     s += dy; inputs.push(`yearsExperience ${y} ${dy >= 0 ? '+' : ''}${dy}`)
@@ -807,7 +815,7 @@ export function applyOptionC(resume, { jdLabels = [], targetBullets = 28 } = {})
   }
   // Cut pass: strict all-true rule.
   for (const h of holders) {
-    const isCurrent = Boolean(h.isCurrent || /present/i.test(h.dates || ''))
+    const isCurrent = h.isCurrent === true || /present/i.test(typeof h.dates==='string'?h.dates:'') // Round80
     let cutsHere = 0
     let i = (h.bullets || []).length - 1
     while (i >= 0 && total() > targetBullets && cutsHere < 2) {
@@ -1124,7 +1132,7 @@ export function auditSummaryResultSource(summary = '', bullets = []) {
   const sources = percents.map((p) => {
     const hit = bullets.find((b) => textOf(b).includes(p))
     return { percent: p, bulletId: hit?.bulletId || null, company: hit?.company || null,
-      isCurrentRole: Boolean(hit?.isCurrentRole) }
+      isCurrentRole: hit?.isCurrentRole === true }
   })
   const currentOutcome = bullets.find((b) => b.isCurrentRole && (hasResult(textOf(b)) ||
     (hasMetricNumber(textOf(b)) && /\b(?:cut\w*|reduc\w*|lower\w*|improv\w*|sav\w*|faster|turnaround|errors?|hours? saved)\b/i.test(textOf(b))))) || null
@@ -1263,7 +1271,7 @@ export function applySuggestedOutcomes(bullets = [], added = [], opts = {}) {
   // — everyone was getting only 10/15/20/30 (canned fix).
   // Round 3: outcome hours also level-banded — volume alone must
   // not hand a 2-year candidate a 35h/month claim.
-  const yearsForCap = Number(opts.yearsExperience ?? profile.yearsExperience ?? NaN)
+  const yearsForCap = n62(opts.yearsExperience ?? profile.yearsExperience) ?? NaN
   const hoursCap = Number.isFinite(yearsForCap) ? (yearsForCap <= 3 ? 15 : yearsForCap <= 6 ? 25 : 35) : 35
   const hoursSaved = Math.min(hoursCap, Math.max(10, Math.round((10 + maxVolumeK / 40) / 5) * 5))
   const errorPct = maxVolumeK >= 600 ? 20 : maxVolumeK >= 200 ? 15 : 10
@@ -1687,7 +1695,7 @@ export function applyClaude75GapMetrics(bullets = [], added = [], opts = {}) {
       .filter((l) => !labelsInText(next, opts.jdLabels || []).includes(l))
     if (lost.length) { skipped.push(`coverage_guard:${spec.kind}:${lost.join(',')}`); continue }
     const entry = { bulletId: b.bulletId || null, section: b.section || 'experience',
-      company: b.company || '', isCurrentRole: Boolean(b.isCurrentRole),
+      company: b.company || '', isCurrentRole: b.isCurrentRole === true,
       metric: spec.metric, type: spec.type, shape: `${spec.type}|${spec.attachment}|gap`,
       attachment: spec.attachment, valueTail: spec.metric, bulletType: spec.bulletType,
       confidenceTier: 'medium', outcome: spec.kind === 'root_cause_issues_resolved',
@@ -2069,7 +2077,7 @@ export function applySkillsBacking(bullets = [], added = [], opts = {}) {
       verifyHint: 'Name the model you trained (e.g. logistic regression/random forest), the train/test split table/file and the accuracy you saw; swap in the real one.',
       defendHint: 'Which model, which features, how did you validate it, and what accuracy did you get?' },
     { kind: 'risk_adjustment_drg_uhg', skills: ['Risk Adjustment', 'DRG'],
-      match: (t, b) => Boolean(b.isCurrentRole) &&
+      match: (t, b) => b.isCurrentRole === true &&
         /define metrics, reporting requirements/i.test(t) && /calculation logic/i.test(t),
       transform: (t) => t.replace(/calculation logic\.?$/i,
         'calculation logic, including risk adjustment and DRG (Diagnosis-Related Groups) definitions.'),
@@ -2093,7 +2101,7 @@ export function applySkillsBacking(bullets = [], added = [], opts = {}) {
     if (lost.length) { skipped.push(`coverage_guard:${spec.kind}`); continue }
     const metric = spec.skills.join(' + ')
     const entry = { bulletId: b.bulletId || null, section: b.section || 'experience',
-      company: b.company || '', isCurrentRole: Boolean(b.isCurrentRole),
+      company: b.company || '', isCurrentRole: b.isCurrentRole === true,
       metric, type: 'skills_backing', shape: `skills_backing|${spec.kind}`,
       attachment: spec.kind, valueTail: metric, bulletType: 'skills_backing',
       confidenceTier: 'medium', outcome: false, suggestedOutcome: false,
@@ -3228,14 +3236,14 @@ export function planDensityMetrics(bullets = [], opts = {}) {
       existingMaxSameAttachment: existingMaxByAttachment[shapeUnitAttachment(chosen.unit)] || null }) : null
     const entry = {
       bulletId: c.bullet.bulletId || null, section: c.bullet.section || 'experience',
-      company: c.bullet.company || '', isCurrentRole: Boolean(c.bullet.isCurrentRole),
+      company: c.bullet.company || '', isCurrentRole: c.bullet.isCurrentRole === true,
       metric: chosen.metric, type: chosen.type, shape: chosen.shape,
       attachment: chosen.attachment, valueTail: chosen.valueTail,
       bulletType: chosen.bulletType, confidenceTier: chosen.confidenceTier,
       outcome: chosen.outcome, presentation: chosen.presentation,
       originalText, suggestedText, fallbackText: originalText,
       meaning: `${chosen.metric} = substantial scale of the ${chosen.attachment.replace(/_/g, ' ')} the bullet's work touches, anchored to employer/domain/level; candidate swaps real number from prep doc if better.`,
-      anchor: chosen.anchor || null, scale: Boolean(chosen.scale),
+      anchor: chosen.anchor || null, scale: chosen.scale === true,
       swapInstruction: 'Swap in your real number if it is better; keep the suggested floor only if you can defend the scope in interview.',
       metricStatus: 'suggested_unverified', metricBasis: chosen.basis,
       derivationInputs: sizeInfo?.derivationInputs || ['mechanism-sized, lower-middle of band'],
@@ -5340,7 +5348,7 @@ export function numberProvenanceLedger(bullets = [], added = []) {
       if (b.metricStatus === 'confirmed' || b.confirmedMetrics?.includes(bare)) provenance = 'confirmed'
       else if (sug && sug.nums.includes(bare) && !sug.originalText.includes(bare)) provenance = 'suggested_pending'
       ledger.push({ bulletId: b.bulletId || null, number: n, provenance,
-        company: b.company || null, isCurrentRole: Boolean(b.isCurrentRole) })
+        company: b.company || null, isCurrentRole: b.isCurrentRole === true })
     }
   }
   const counts = { source: 0, confirmed: 0, suggested_pending: 0 }

@@ -27,6 +27,7 @@ export const FORBIDDEN_MARKET_PHRASES = [
  * @returns {boolean}
  */
 export function isMarketLanguageSafe(text) {
+  if (typeof text !== 'string') return true // Round65: array text asal market claim nahi
   if (!text || typeof text !== 'string') return true
   return !FORBIDDEN_MARKET_PHRASES.some((regex) => regex.test(text))
 }
@@ -54,21 +55,27 @@ export function validateMarketLanguage(text) {
 /**
  * Helper to build market context report structure.
  */
+// Round65: array bucket/version/sample/skill asal market evidence fake ya crash.
+const s65 = (v) => (typeof v === 'string' ? v : '')
+const n65 = (v, fb) => (typeof v === 'number' && Number.isFinite(v) ? v
+  : (typeof v === 'string' && /^\d+(\.\d+)?$/.test(v.trim()) ? Number(v.trim()) : fb))
 export function buildMarketContextReport({
   bucketKey = '',
   marketVersion = 1,
   evidenceAnalysis = {},
-}) {
+} = {}) {
+  const ea = evidenceAnalysis && typeof evidenceAnalysis === 'object' && !Array.isArray(evidenceAnalysis) ? evidenceAnalysis : {}
   return {
-    bucketKey,
-    marketVersion,
-    targetAlignment: evidenceAnalysis.targetAlignment || [],
-    marketEvidenceGaps: (evidenceAnalysis.marketEvidenceGaps || []).map((gap) => ({
+    bucketKey: s65(bucketKey),
+    marketVersion: n65(marketVersion, 1),
+    targetAlignment: Array.isArray(ea.targetAlignment) ? ea.targetAlignment : [],
+    marketEvidenceGaps: (Array.isArray(ea.marketEvidenceGaps) ? ea.marketEvidenceGaps : []).filter((g) => g && typeof g === 'object').map((gap) => ({
       ...gap,
-      observation: gap.message || `${gap.skill} appears in sampled roles but resume lacks clear evidence.`,
+      skill: s65(gap.skill),
+      observation: s65(gap.message) || `${s65(gap.skill)} appears in sampled roles but resume lacks clear evidence.`,
     })),
-    marketStrengths: evidenceAnalysis.marketStrengths || [],
-    marketSampleSize: evidenceAnalysis.marketSampleSize || 5,
+    marketStrengths: Array.isArray(ea.marketStrengths) ? ea.marketStrengths : [],
+    marketSampleSize: n65(ea.marketSampleSize, 5),
   }
 }
 
@@ -87,7 +94,7 @@ export function evaluateMarketEvidence(params = {}) {
   const {
     canonicalResume,
     resumeFacts,
-    targetJobDescription = params.targetJdText || '',
+    targetJobDescription = s65(params.targetJdText),
     marketProfile = null,
   } = params
 
@@ -96,8 +103,8 @@ export function evaluateMarketEvidence(params = {}) {
   const candidateSkillTexts = []
 
   // From skills section
-  for (const s of canonicalResume?.skills || []) {
-    if (s.name) {
+  for (const s of Array.isArray(canonicalResume?.skills) ? canonicalResume.skills : []) {
+    if (typeof s?.name === 'string' && s.name) {
       candidateSkills.add(s.name.toLowerCase().trim())
       candidateSkillTexts.push(s.name)
     }
@@ -122,12 +129,12 @@ export function evaluateMarketEvidence(params = {}) {
 
   // From experience & project bullets
   const allBullets = [
-    ...(canonicalResume?.experience || []).flatMap((e) => e.bullets || []),
-    ...(canonicalResume?.projects || []).flatMap((p) => p.bullets || []),
-    ...(resumeFacts?.bullets || []),
+    ...(Array.isArray(canonicalResume?.experience) ? canonicalResume.experience : []).flatMap((e) => Array.isArray(e?.bullets) ? e.bullets : []),
+    ...(Array.isArray(canonicalResume?.projects) ? canonicalResume.projects : []).flatMap((p) => Array.isArray(p?.bullets) ? p.bullets : []),
+    ...(Array.isArray(resumeFacts?.bullets) ? resumeFacts.bullets : []),
   ]
 
-  const fullBulletText = allBullets.map((b) => b.text || '').join(' ').toLowerCase()
+  const fullBulletText = allBullets.map((b) => s65(b?.text) || s65(b)).join(' ').toLowerCase()
 
   const hasResumeEvidence = (skillName) => {
     const lower = skillName.toLowerCase().trim()
@@ -137,8 +144,8 @@ export function evaluateMarketEvidence(params = {}) {
   }
 
   // 2. Extract Target JD Requirements (Priority 1)
-  const targetJdSkills = targetJobDescription
-    ? extractSkillsFromJd(targetJobDescription)
+  const targetJdSkills = s65(targetJobDescription)
+    ? extractSkillsFromJd(s65(targetJobDescription))
     : []
 
   const targetAlignment = []
@@ -157,13 +164,14 @@ export function evaluateMarketEvidence(params = {}) {
   // 3. Market Context & Evidence Gaps (Priority 2 / Contextual)
   const marketEvidenceGaps = []
   const marketStrengths = []
-  const sampleSize = marketProfile?.sampleSize || 15
+  const sampleSize = n65(marketProfile?.sampleSize, 15)
 
   if (marketProfile && Array.isArray(marketProfile.skills)) {
     for (const item of marketProfile.skills) {
-      const skillName = item.name
-      const frequency = item.frequency
-      const frequencyRatio = item.frequencyRatio
+      const skillName = s65(item?.name)
+      if (!skillName) continue
+      const frequency = n65(item.frequency, 0)
+      const frequencyRatio = n65(item.frequencyRatio, null)
       const evidenced = hasResumeEvidence(skillName)
 
       // High market frequency skill: appears in >= 35% of sampled JDs (or >= 3 if small sample)

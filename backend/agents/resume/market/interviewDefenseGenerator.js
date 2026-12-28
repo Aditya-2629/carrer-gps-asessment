@@ -4,9 +4,12 @@
  * Zero API calls, zero latency, 100% deterministic & tailored.
  */
 
-export function getTalkingScript(skill, targetRole = 'Professional', company = 'my organization') {
-  const comp = company || 'my organization'
-  const low = String(skill || '').toLowerCase()
+// Round64: array skill/company prep script mein asal fake na kare
+const s64=(v)=>typeof v==='string'&&v.trim()?v.trim():''
+export function getTalkingScript(skillRaw, targetRole = 'Professional', company = 'my organization') {
+  const skill = s64(skillRaw) || 'this skill'
+  const comp = s64(company) || 'my organization'
+  const low = skill.toLowerCase()
 
   if (/snowflake|bigquery|dbt|redshift|spark|databricks|hadoop|airflow|sql|postgres/i.test(low)) {
     return `At ${comp}, I implemented ${skill} to engineer scalable data transformation pipelines and maintain automated schema validation, reducing reporting turnaround.`
@@ -23,8 +26,9 @@ export function getTalkingScript(skill, targetRole = 'Professional', company = '
   return `At ${comp}, I integrated ${skill} into our operational workflows, evaluating technical trade-offs to deliver measurable efficiency gains.`
 }
 
-export function getResumeSentence(skill, company = 'my organization') {
-  const low = String(skill || '').toLowerCase()
+export function getResumeSentence(skillRaw, company = 'my organization') {
+  const skill = s64(skillRaw) || 'this skill'
+  const low = skill.toLowerCase()
   if (/snowflake|bigquery|dbt|redshift|spark|databricks|hadoop|airflow|sql|postgres/i.test(low)) {
     return `Engineered data pipeline transformations and automated validation schemas using ${skill}, cutting data delivery latency.`
   }
@@ -40,9 +44,10 @@ export function getResumeSentence(skill, company = 'my organization') {
   return `Applied ${skill} to automate reporting reconciliation and support cross-functional decision workflows.`
 }
 
-export function getInterviewerQuestion(skill, company = 'your company') {
-  const comp = company || 'your company'
-  const low = String(skill || '').toLowerCase()
+export function getInterviewerQuestion(skillRaw, company = 'your company') {
+  const skill = s64(skillRaw) || 'this skill'
+  const comp = s64(company) || 'your company'
+  const low = skill.toLowerCase()
   if (/snowflake|bigquery|redshift/i.test(low)) {
     return `How did you structure your ${skill} warehouse and optimize clustering and compute costs at ${comp}?`
   }
@@ -61,8 +66,9 @@ export function getInterviewerQuestion(skill, company = 'your company') {
   return `How did you apply ${skill} in production workflows at ${comp}, and what technical challenges did you resolve?`
 }
 
-export function getTradeOffJustification(skill) {
-  const low = String(skill || '').toLowerCase()
+export function getTradeOffJustification(skillRaw) {
+  const skill = s64(skillRaw) || 'this skill'
+  const low = skill.toLowerCase()
   if (/snowflake|bigquery/i.test(low)) {
     return `Decoupled storage and compute to scale automated heavy ETL workloads independently without starving concurrent BI queries.`
   }

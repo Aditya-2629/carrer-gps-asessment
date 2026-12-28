@@ -192,7 +192,7 @@ export function collectSearchableEvidence(canonicalResume) {
       const itemId = exp.id || 'exp_unknown'
 
       // Include role and company line as searchable context
-      const headerText = [exp.role, exp.company, exp.title].filter(Boolean).join(' ')
+      const headerText = [exp.role, exp.company, exp.title].filter((x) => typeof x === 'string').join(' ') // Round71 array header asal evidence fake nahi
       if (headerText) {
         blocks.push({
           itemId,
@@ -206,7 +206,7 @@ export function collectSearchableEvidence(canonicalResume) {
         for (const b of exp.bullets) {
           if (!b) continue
           const bId = (typeof b === 'object' && b.id) ? b.id : `${itemId}_b`
-          const bText = (typeof b === 'string' ? b : (b.text || '')).trim()
+          const bText = (typeof b === 'string' ? b : (typeof b.text === 'string' ? b.text : '')).trim() // Round71 array bullet crash/fake nahi
           if (bText) {
             blocks.push({
               itemId,
@@ -225,7 +225,7 @@ export function collectSearchableEvidence(canonicalResume) {
       if (!proj) continue
       const itemId = proj.id || 'proj_unknown'
 
-      const headerText = [proj.title, proj.name, proj.description].filter(Boolean).join(' ')
+      const headerText = [proj.title, proj.name, proj.description].filter((x) => typeof x === 'string').join(' ')
       if (headerText) {
         blocks.push({
           itemId,
@@ -239,7 +239,7 @@ export function collectSearchableEvidence(canonicalResume) {
         for (const b of proj.bullets) {
           if (!b) continue
           const bId = (typeof b === 'object' && b.id) ? b.id : `${itemId}_b`
-          const bText = (typeof b === 'string' ? b : (b.text || '')).trim()
+          const bText = (typeof b === 'string' ? b : (typeof b.text === 'string' ? b.text : '')).trim() // Round71 array bullet crash/fake nahi
           if (bText) {
             blocks.push({
               itemId,
@@ -258,7 +258,7 @@ export function collectSearchableEvidence(canonicalResume) {
     for (const cert of canonicalResume.certifications) {
       if (!cert) continue
       const itemId = cert.id || 'cert_unknown'
-      const certText = [cert.name, cert.issuer].filter(Boolean).join(' ')
+      const certText = [cert.name, cert.issuer].filter((x) => typeof x === 'string').join(' ')
       if (certText) {
         blocks.push({
           itemId,

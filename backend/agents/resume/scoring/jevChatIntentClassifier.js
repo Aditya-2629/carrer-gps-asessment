@@ -110,7 +110,7 @@ for (const item of SEED_INTENT_LOOKUPS) {
  * Deterministic fallback regex classifier when offline or timeout occurs.
  */
 export function classifyChatIntentHeuristically(question = '') {
-  const q = String(question || '').toLowerCase().trim()
+  const q = (typeof question === 'string' ? question : '').toLowerCase().trim() // Round76: array question intent fake nahi
 
   if (/\b(bullet|bullets|rewrite|quantif|star format|star method|action verb|impact metric|phrasing)\b/i.test(q)) {
     return 'REWRITE_BULLET'
@@ -157,7 +157,7 @@ async function getLlmGateway() {
  */
 export async function classifyChatIntentWithJev(question = '', options = {}) {
   const startTime = Date.now()
-  const clean = String(question || '').trim()
+  const clean = (typeof question === 'string' ? question : '').trim() // Round76
   const norm = clean.toLowerCase()
 
   if (!clean) {

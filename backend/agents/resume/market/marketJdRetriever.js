@@ -22,10 +22,30 @@ import { rebalanceMarketProfileSkills } from './marketProfileBuilder.js'
 import { filterJdsByDomainRelevance } from '../../../integrations/apify/apifyJdScraper.js'
 
 export const MIN_SAMPLE_THRESHOLD = 8
+// Round63: ['8']/['10']/true Number()/String() se asal score/YOE/role fake
+const n63=(v)=>typeof v==='number'&&Number.isFinite(v)?v:typeof v==='string'&&/^-?\d+(?:\.\d+)?$/.test(v.trim())?Number(v.trim()):null
+const s63=(v)=>typeof v==='string'?v:''
 export const MIN_SKILLS_THRESHOLD = 4
 
 // In-flight deduplication locking to prevent duplicate fast-catch calls for cold buckets
 export const inFlightFastCatch = (globalThis.__inFlightFastCatch ||= new Map())
+
+// Round15: prefetch (unauth, pre-OTP) par sirf concurrent cap 3 tha —
+// sequential distinct roles se sustained 100-JD Apify scrape burn chalta
+// rehta tha (LinkedIn scrape hourly cap Round13 jaisa yahan gayab tha).
+// Prefetch-source naye fills par global hourly cap; generation-source
+// (candidate wait kar raha hai) kabhi cap nahi. Cap par deferred honest
+// — bucket generation time par wahi se trigger ho jaayega.
+const prefetchFillHits = []
+export function tryReservePrefetchFill(now = Date.now()) {
+  const max = Math.max(1, Number(process.env.PREFETCH_FASTCATCH_MAX_PER_HOUR) || 30)
+  while (prefetchFillHits.length && now - prefetchFillHits[0] >= 3600_000) prefetchFillHits.shift()
+  if (prefetchFillHits.length >= max) return false
+  prefetchFillHits.push(now)
+  return true
+}
+export function _prefetchFillHitsForTest() { return prefetchFillHits.length }
+export function _resetPrefetchFillsForTest() { prefetchFillHits.length = 0 }
 
 /**
  * Helper to ensure a Fast-Catch run starts or returns existing in-flight Promise for a bucketKey.
@@ -167,25 +187,19 @@ export async function ensurePriorityMarketBucket({
   experienceLevel = '',
   canonicalResume = null,
   userAnswerYoe = null,
+  source = 'generation',
 } = {}) {
-  const cleanRole = String(
-    roleTitle ||
-    canonicalResume?.candidate?.targetRole ||
-    canonicalResume?.targetRole ||
-    ''
-  ).trim()
+  const cleanRole = (s63(roleTitle) || s63(canonicalResume?.candidate?.targetRole) || s63(canonicalResume?.targetRole)).trim()
 
   if (!cleanRole || cleanRole.length < 2) {
     return { ready: false, started: false, bucketKey: null, totalJds: 0, inFlight: false }
   }
 
   // 1. Resolve canonical market bucket with totalExperienceYears prioritized over experienceLevel
-  const resumeYears = Number(
-    canonicalResume?.totalExperienceYears ??
-    canonicalResume?.candidate?.totalExperienceYears ??
-    0
-  )
-  const rawUserAnswer = userAnswerYoe ?? experienceYears ?? experienceLevel ?? ''
+  const resumeYears = n63(canonicalResume?.totalExperienceYears) ?? n63(canonicalResume?.candidate?.totalExperienceYears) ?? 0
+  const rawUserAnswer = [userAnswerYoe, experienceYears, experienceLevel].find((v) => typeof v === 'number' || typeof v === 'string') ?? ''
+  experienceYears = n63(experienceYears) ?? (typeof experienceYears === 'string' ? experienceYears : null)
+  experienceLevel = s63(experienceLevel)
   const bucketRes = resolveMarketBucket({
     targetRole: cleanRole,
     canonicalResume,
@@ -195,6 +209,16 @@ export async function ensurePriorityMarketBucket({
     experienceLevel: resumeYears > 0 ? null : experienceLevel,
   })
   const bucketKey = bucketRes?.bucketKey || `${normalizeRoleTaxonomy(cleanRole).roleKey}::${mapYearsToBucket(rawUserAnswer || 4)}`
+  // Round9 spend guard: prefetch pre-OTP unauth hai — arbitrary role strings
+  // se distinct buckets bana ke 100-JD Apify scrape trigger ho sakta tha,
+  // sirf per-IP limiter tha. Prefetch-source par global concurrent cap;
+  // generation-source (candidate wait kar raha hai) kabhi cap nahi hota —
+  // deferred bucket generation time par wahi se trigger ho jaayega.
+  if (source === 'prefetch' && !inFlightFastCatch.has(bucketKey) &&
+      inFlightFastCatch.size >= Math.max(1, Number(process.env.PREFETCH_FASTCATCH_MAX_CONCURRENT) || 3)) {
+    console.warn(`[FastCatch] ADMIN_FLAG prefetch_cap: ${inFlightFastCatch.size} fills running, deferring prefetch ${bucketKey}`)
+    return { ready: false, started: false, deferred: true, bucketKey, totalJds: 0, inFlight: false }
+  }
   const baseBucketKey = bucketRes?.baseBucketKey || bucketKey
   const domainSlug = bucketRes?.domainSlug || 'general'
   const resolvedSpecialization = bucketRes?.specialization || 'general'
@@ -225,13 +249,17 @@ export async function ensurePriorityMarketBucket({
 
   // 4a. If domain-scoped bucket (< 8 JDs), warm it in background and fall back to baseBucketKey (role::yoe) if populated
   if (baseBucketKey && baseBucketKey !== bucketKey) { // domain or specialization bucket: warm it, give the base fallback
-    triggerFastCatchForBucket(bucketKey, {
+    // Round15 hourly cap: domain warm bhi asal scrape hai, ginna padega.
+    // Cap par warm skip, base fallback phir bhi milega (candidate drop nahi).
+    const warmAllowed = source !== 'prefetch' || inFlightFastCatch.has(bucketKey) || tryReservePrefetchFill()
+    if (warmAllowed) triggerFastCatchForBucket(bucketKey, {
       targetCount: 35,
       timeoutMs: JD_PIPELINE_CONFIG.scrapeTimeoutMs,
       autoRefresh: true,
       roleName: cleanRole,
       specialization: resolvedSpecialization,
     }).catch((err) => console.warn(`[FastCatch] Domain warm notice for ${bucketKey}:`, err.message))
+    else console.warn(`[FastCatch] ADMIN_FLAG prefetch_hourly_cap: domain warm deferred ${bucketKey}`)
 
     try {
       const baseDoc = await JobMarketBucket.findOne({ bucketKey: baseBucketKey }).lean()
@@ -273,6 +301,11 @@ export async function ensurePriorityMarketBucket({
   }
 
   // 5. If under-sampled (<8 JDs), immediately start or join Priority Fast-Sprint (25-35 JDs)
+  // Round15: sprint asal 100-JD scrape hai — prefetch hourly cap yahan.
+  if (source === 'prefetch' && !inFlightFastCatch.has(bucketKey) && !tryReservePrefetchFill()) {
+    console.warn(`[FastCatch] ADMIN_FLAG prefetch_hourly_cap: deferring prefetch sprint ${bucketKey}`)
+    return { ready: false, started: false, deferred: true, bucketKey, totalJds: sampleSize, inFlight: false }
+  }
   console.log(`[FastCatch] priority sprint started: Bucket "${bucketKey}" for role "${cleanRole}" has ${sampleSize} analysed JDs (< ${JD_PIPELINE_CONFIG.thinThreshold}). Starting bucket fill (one scrape of 100, batch 10 queue)...`)
 
   const sprintPromise = triggerFastCatchForBucket(bucketKey, {

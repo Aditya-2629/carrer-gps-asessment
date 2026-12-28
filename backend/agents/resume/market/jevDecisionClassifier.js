@@ -31,6 +31,13 @@ function passesLocalSkillSanity(term = '') {
 }
 
 export const JEV_DECISION_CACHE = new Map()
+// Round12: cache unbounded tha (candidate/JD tokens se hamesha badhta).
+// Cap 2000 oldest-first; seed entries shuru mein hain, woh sabse pehle
+// evict honge par woh deterministic rules se dobara ban jaate hain.
+const _setCapped = (k, v) => {
+  if (!JEV_DECISION_CACHE.has(k) && JEV_DECISION_CACHE.size >= 2000) JEV_DECISION_CACHE.delete(JEV_DECISION_CACHE.keys().next().value)
+  JEV_DECISION_CACHE.set(k, v)
+}
 
 // Pre-seed known technical entities and confirmed noise into O(1) cache
 const SEED_APPROVED_SKILLS = [
@@ -51,9 +58,9 @@ const SEED_REJECTED_TOKENS = [
   'leadership', 'insights', 'solutions', 'environment', 'server', 'servers', 'data'
 ]
 
-SEED_APPROVED_SKILLS.forEach((s) => JEV_DECISION_CACHE.set(s, { decision: 'VALID_SKILL', isSkill: true, confidence: 1.0 }))
-SEED_LOCATION_TOKENS.forEach((l) => JEV_DECISION_CACHE.set(l, { decision: 'LOCATION', isSkill: false, confidence: 1.0 }))
-SEED_REJECTED_TOKENS.forEach((n) => JEV_DECISION_CACHE.set(n, { decision: 'BOILERPLATE', isSkill: false, confidence: 1.0 }))
+SEED_APPROVED_SKILLS.forEach((s) => _setCapped(s, { decision: 'VALID_SKILL', isSkill: true, confidence: 1.0 }))
+SEED_LOCATION_TOKENS.forEach((l) => _setCapped(l, { decision: 'LOCATION', isSkill: false, confidence: 1.0 }))
+SEED_REJECTED_TOKENS.forEach((n) => _setCapped(n, { decision: 'BOILERPLATE', isSkill: false, confidence: 1.0 }))
 
 let _gatewayInstance = null
 async function getLlmGateway() {
@@ -97,7 +104,7 @@ export async function classifySkillsWithJev(tokens = [], role = 'Professional', 
         validSkills.push(cached.canonical || clean)
       } else {
         if (cached.isSkill) {
-          JEV_DECISION_CACHE.set(lower, { decision: 'BOILERPLATE', isSkill: false, confidence: 1.0 })
+          _setCapped(lower, { decision: 'BOILERPLATE', isSkill: false, confidence: 1.0 })
         }
         rejectedTerms.push({ term: clean, decision: cached.isSkill ? 'BOILERPLATE' : cached.decision, reason: 'Cached in-memory decision' })
       }
@@ -107,7 +114,7 @@ export async function classifySkillsWithJev(tokens = [], role = 'Professional', 
     if (!isConcreteTechSkill(clean) || !passesLocalSkillSanity(clean)) {
       const isLoc = /^(?:uk|ca|us|usa|remote|hybrid|onsite)$/i.test(clean)
       const decision = isLoc ? 'LOCATION' : 'BOILERPLATE'
-      JEV_DECISION_CACHE.set(lower, { decision, isSkill: false, confidence: 1.0 })
+      _setCapped(lower, { decision, isSkill: false, confidence: 1.0 })
       rejectedTerms.push({ term: clean, decision, reason: 'Failed structural entity guard' })
       continue
     }
@@ -138,7 +145,7 @@ export async function classifySkillsWithJev(tokens = [], role = 'Professional', 
           const doc = dbMap.get(lower)
           const safeIsSkill = Boolean(doc.isSkill) && isConcreteTechSkill(term) && passesLocalSkillSanity(term)
           const safeDecision = safeIsSkill ? doc.decision : (doc.isSkill ? 'BOILERPLATE' : doc.decision)
-          JEV_DECISION_CACHE.set(lower, {
+          _setCapped(lower, {
             decision: safeDecision,
             isSkill: safeIsSkill,
             canonical: doc.canonical,
@@ -316,7 +323,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
     const finalChoice = (choice === 'VALID_SKILL' && !isSkill) ? 'BOILERPLATE' : choice
     const canonical = isSkill ? (normalizeCanonicalSkill(term) || term) : ''
 
-    JEV_DECISION_CACHE.set(lower, { decision: finalChoice, isSkill, canonical, confidence })
+    _setCapped(lower, { decision: finalChoice, isSkill, canonical, confidence })
 
     if (isSkill) validSkills.push(canonical || term)
     else rejectedTerms.push({ term, decision: finalChoice, reason: hasVerifiedVerdict ? `Jev classified as ${finalChoice}` : 'Local fallback (not persisted to DB)' })

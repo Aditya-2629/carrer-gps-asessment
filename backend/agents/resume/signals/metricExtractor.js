@@ -13,6 +13,7 @@ import { METRIC_CATEGORIES } from './signalTypes.js'
  * @param {Object} source - { itemId, bulletId, originalText }
  * @returns {Array<{ value: string, type: string, source: Object }>}
  */
+const s72=(v)=>typeof v==='string'?v:'' // Round72 array text asal fake/crash nahi
 export function extractMetricsFromText(text, source) {
   if (!text || typeof text !== 'string') return []
   const clean = text.trim()
@@ -146,12 +147,7 @@ export function extractResumeMetrics(canonicalResume) {
   const allMetrics = []
 
   // 1. Summary
-  const summaryText =
-    (typeof canonicalResume.summary === 'string'
-      ? canonicalResume.summary
-      : canonicalResume.summary?.text) ||
-    canonicalResume.candidate?.summary ||
-    ''
+  const summaryText = s72(canonicalResume.summary) || s72(canonicalResume.summary?.text) || s72(canonicalResume.candidate?.summary) // Round72 array summary crash nahi
   if (summaryText.trim()) {
     const metrics = extractMetricsFromText(summaryText, {
       itemId: 'summary_001',
@@ -165,13 +161,13 @@ export function extractResumeMetrics(canonicalResume) {
   if (Array.isArray(canonicalResume.experience)) {
     for (const exp of canonicalResume.experience) {
       if (!exp || !Array.isArray(exp.bullets)) continue
-      const itemId = exp.id || 'exp_unknown'
+      const itemId = s72(exp.id) || 'exp_unknown'
       for (const b of exp.bullets) {
-        if (!b || !b.text) continue
+        if (!b || !s72(b.text)) continue
         const metrics = extractMetricsFromText(b.text, {
           itemId,
-          bulletId: b.id || `${itemId}_b`,
-          originalText: b.text.trim(),
+          bulletId: s72(b.id) || `${itemId}_b`,
+          originalText: s72(b.text).trim(),
         })
         allMetrics.push(...metrics)
       }
@@ -182,13 +178,13 @@ export function extractResumeMetrics(canonicalResume) {
   if (Array.isArray(canonicalResume.projects)) {
     for (const proj of canonicalResume.projects) {
       if (!proj || !Array.isArray(proj.bullets)) continue
-      const itemId = proj.id || 'proj_unknown'
+      const itemId = s72(proj.id) || 'proj_unknown'
       for (const b of proj.bullets) {
-        if (!b || !b.text) continue
+        if (!b || !s72(b.text)) continue
         const metrics = extractMetricsFromText(b.text, {
           itemId,
-          bulletId: b.id || `${itemId}_b`,
-          originalText: b.text.trim(),
+          bulletId: s72(b.id) || `${itemId}_b`,
+          originalText: s72(b.text).trim(),
         })
         allMetrics.push(...metrics)
       }

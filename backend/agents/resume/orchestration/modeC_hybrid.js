@@ -36,6 +36,9 @@ import { checkRewrite, buildAdminFlags, buildRewriteBrief, wordBoundaryIncludes 
 
 export { cleanRewriteText, isLazySuffixAppend, buildFivePartPlaybookRewrite, isWordForWordIdentical }
 export const MODE_C_NAME = 'hybrid_deterministic_reasoning'
+// Round63: ['8']/['10']/true Number()/String() se asal score/YOE/role fake
+const n63=(v)=>typeof v==='number'&&Number.isFinite(v)?v:typeof v==='string'&&/^-?\d+(?:\.\d+)?$/.test(v.trim())?Number(v.trim()):null
+const s63=(v)=>typeof v==='string'?v:''
 
 export function generateDomainCalibratedSummary(targetRoleOrOptions, experiences = [], skills = [], missingSkills = [], currentSummary = '') {
   // Code never writes the summary (the old template claimed missing
@@ -116,24 +119,24 @@ export function buildDeterministicDossier({
 
   // 3. Deterministic Market Evidence Gaps from active market context
   if (marketContext && Array.isArray(marketContext.marketEvidenceGaps)) {
-    const sampleSize = marketContext.marketSampleSize || 15
+    const sampleSize = n63(marketContext.marketSampleSize) ?? 15
     dossier.marketEvidenceGaps = marketContext.marketEvidenceGaps.map((g) => ({
-      skill: g.skill,
-      frequency: `${g.frequencyCount || Math.round((g.marketFrequency || 0) * sampleSize)}/${sampleSize} JDs`,
+      skill: s63(g?.skill),
+      frequency: `${n63(g?.frequencyCount) ?? Math.round((n63(g?.marketFrequency) ?? 0) * sampleSize)}/${sampleSize} JDs`,
       status: 'NOT_EVIDENCED_IN_RESUME',
     }))
   }
 
   // 4. Deterministic Timeline Facts
   const timeline = signals?.timeline || analyzeTimeline(canonicalResume)
-  const totalExpYrs = canonicalResume?.totalExperienceYears || timeline?.careerDuration?.totalYears || 0
+  const totalExpYrs = n63(canonicalResume?.totalExperienceYears) ?? n63(timeline?.careerDuration?.totalYears) ?? 0
   const floorYrs = Math.floor(totalExpYrs)
-  const totalExpText = canonicalResume?.years_of_experience || (floorYrs >= 1 ? `${floorYrs}+ years` : `${timeline?.careerDuration?.totalMonths || 0} months`)
+  const totalExpText = s63(canonicalResume?.years_of_experience) || (floorYrs >= 1 ? `${floorYrs}+ years` : `${n63(timeline?.careerDuration?.totalMonths) ?? 0} months`)
   dossier.timeline = {
     totalExperienceYears: totalExpYrs,
     yearsOfExperience: totalExpText,
-    totalExperienceMonths: timeline?.careerDuration?.totalMonths || 0,
-    formattedDuration: totalExpText || timeline?.careerDuration?.formatted || '0 months',
+    totalExperienceMonths: n63(timeline?.careerDuration?.totalMonths) ?? 0,
+    formattedDuration: totalExpText || s63(timeline?.careerDuration?.formatted) || '0 months',
     isCurrentlyEmployed: timeline?.currentRole?.isCurrentlyEmployed || false,
     currentRole: timeline?.currentRole || null,
     careerGaps: timeline?.careerGaps || [],
@@ -146,7 +149,7 @@ export function buildDeterministicDossier({
 
   // 6. Professional Summary
   dossier.summary = canonicalResume?.summary
-    ? (typeof canonicalResume.summary === 'string' ? canonicalResume.summary : canonicalResume.summary.text || null)
+    ? (typeof canonicalResume.summary === 'string' ? canonicalResume.summary : s63(canonicalResume.summary?.text) || null)
     : null
 
   return dossier
@@ -172,11 +175,11 @@ export function sanitizeModeCOutput(analysis, state = {}) {
     }
   }
 
-  const parsedYoeVal = Number(state.canonicalResume?.totalExperienceYears)
+  const parsedYoeVal = n63(state.canonicalResume?.totalExperienceYears)
   const verifiedYoE =
     (Number.isFinite(parsedYoeVal) && parsedYoeVal > 0 ? `${Math.floor(parsedYoeVal)}+ years` : null) ||
-    state.canonicalResume?.years_of_experience ||
-    state.dossier?.timeline?.yearsOfExperience ||
+    s63(state.canonicalResume?.years_of_experience) ||
+    s63(state.dossier?.timeline?.yearsOfExperience) ||
     null
   if (verifiedYoE) {
     if (!analysis.candidateSnapshot.yearsOfExperience) {
@@ -1086,15 +1089,18 @@ export function extract5Grams(text) {
 }
 
 export function detectBulletRepetitions(bullets = []) {
+  // Round78: object/array-text par crash tha — array + string text hi.
+  if (!Array.isArray(bullets)) bullets = []
   const verbUsage = new Map()
   const metricUsage = new Map()
   const ngramUsage = new Map()
   const bulletLookup = new Map()
 
   for (const b of bullets) {
+    if (!b || typeof b !== 'object' || Array.isArray(b)) continue // Round78
     bulletLookup.set(b.bulletId, b)
-    const rwText = (b.rewrittenText || '').trim()
-    const origText = (b.originalText || '').trim()
+    const rwText = (typeof b.rewrittenText === 'string' ? b.rewrittenText : '').trim()
+    const origText = (typeof b.originalText === 'string' ? b.originalText : '').trim()
     if (!rwText) continue
 
     const opening = getOpeningVerb(rwText)
@@ -1434,9 +1440,14 @@ export async function executeModeC({
     fewShotBlock,
   })
 
+  // Round21: hash pehle sirf resume+role+JD+dossier tha — questionnaire
+  // answers, assessmentDirectives, marketContext aur few-shot prompt mein
+  // hote hue bhi hash se bahar the. Same resume wale do candidate (alag
+  // answers/visa/timeline) ek doosre ka cached synthesis pa sakte the.
+  // Ab hash asal messages ka hai: prompt ka har hissa badle to cache miss.
   const contentHash = crypto
     .createHash('sha256')
-    .update(`${compactResume}:${effectiveRole}:${effectiveJd}:${JSON.stringify(dossier)}`)
+    .update(JSON.stringify(messages))
     .digest('hex')
 
   // 4. Execute single focused reasoning call with validation retry
@@ -1594,7 +1605,7 @@ export async function executeModeC({
             roleTitle: ctx.roleTitle || '',
             section: ctx.section || 'experience',
             dates: ctx.dates || '',
-            isCurrentRole: Boolean(ctx.isCurrentRole),
+            isCurrentRole: ctx.isCurrentRole === true,
             tense: ctx.tense,
             originalText: text,
           })
@@ -1668,8 +1679,8 @@ export async function executeModeC({
       }
 
       try {
-        const verifiedYoeStr = canonicalResume?.totalExperienceYears
-          ? `${Math.floor(Number(canonicalResume.totalExperienceYears))}+ years`
+        const verifiedYoeStr = n63(canonicalResume?.totalExperienceYears) > 0
+          ? `${Math.floor(n63(canonicalResume.totalExperienceYears))}+ years`
           : ''
         const skillsToProve = Array.isArray(state.keywordAlignment?.skillsOnlyUnverified)
           ? state.keywordAlignment.skillsOnlyUnverified
@@ -1681,8 +1692,8 @@ export async function executeModeC({
           ? state.keywordAlignment.missingMarketSkillsRanked
           : []
         const highFreqMissing = rankedMissing
-          .filter((m) => Number(m?.percentage ?? m?.jdFrequencyPct ?? 0) >= 5)
-          .map((m) => m.keyword)
+          .filter((m) => (n63(m?.percentage) ?? n63(m?.jdFrequencyPct) ?? 0) >= 5)
+          .map((m) => s63(m?.keyword))
           .filter(Boolean)
         const priorityMissingSkills = highFreqMissing.length > 0 ? highFreqMissing : missingMarketSkills
         // TeamF 28 Dec: Darshan bug — akela 'healthcare' shabd domain nahi
@@ -1768,7 +1779,7 @@ export async function executeModeC({
                 metricNote: filteredMetrics.length > 0 ? (fb.metricNote || null) : null,
                 whyItWorks: fb.focusNote || fb.whyItWorks,
                 dates: fb.dates || '',
-                isCurrentRole: Boolean(fb.isCurrentRole),
+                isCurrentRole: fb.isCurrentRole === true,
                 metricStatus: filteredMetrics.length > 0 ? 'suggested_unverified' : (fb.metricStatus || 'none'),
                 needsConfirmation: filteredMetrics.length > 0 || Boolean(fb.needsConfirmation),
                 needsMetricConfirmation: filteredMetrics.length > 0 || Boolean(fb.needsMetricConfirmation),
@@ -1794,8 +1805,8 @@ export async function executeModeC({
 
       // Final Magic QA Critic Agent pass across complete assembled summary + bullets + categorizedSkills
       try {
-        const verifiedYoeQa = canonicalResume?.totalExperienceYears
-          ? `${Math.floor(Number(canonicalResume.totalExperienceYears))}+ years`
+        const verifiedYoeQa = n63(canonicalResume?.totalExperienceYears) > 0
+          ? `${Math.floor(n63(canonicalResume.totalExperienceYears))}+ years`
           : ''
         const qaBullets = (parsedForValidation.bulletRewrites || []).map((b) => {
           const ctx = bulletContextMap.get(b.bulletId) || bulletContextMap.get(String(b.original || b.originalText || '').trim()) || {}
@@ -1807,7 +1818,7 @@ export async function executeModeC({
             company: ctx.company || b.company || '',
             roleTitle: ctx.roleTitle || b.roleTitle || '',
             dates: ctx.dates || b.dates || '',
-            isCurrentRole: Boolean(ctx.isCurrentRole),
+            isCurrentRole: ctx.isCurrentRole === true,
           }
         })
         const qaBrief = buildRewriteBrief({
@@ -1991,7 +2002,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
               })
               const parsed = ResumeAgentValidator.cleanAndParse(res?.text)
               if (parsed && Array.isArray(parsed?.rewrites) && parsed.rewrites.length > 0) {
-                return { success: true, rewrites: parsed.rewrites, call: { stage: `bullet_batch_rewrite_${chunkIdx}`, durationMs: res?.latencyMs || 0, model: res?.actualModel || 'openai/gpt-oss-120b', requestedModel: res?.requestedModel || 'openai/gpt-oss-120b', provider: res?.provider || null, fallbackTriggered: Boolean(res?.fallbackTriggered), fallbackTrace: res?.fallbackTrace || [], usage: res?.usage || res?.tokens || null, inputTokens: res?.usage?.prompt_tokens || res?.tokens?.prompt || 0, outputTokens: res?.usage?.completion_tokens || res?.tokens?.completion || 0 } }
+                return { success: true, rewrites: parsed.rewrites, call: { stage: `bullet_batch_rewrite_${chunkIdx}`, durationMs: res?.latencyMs || 0, model: res?.actualModel || 'openai/gpt-oss-120b', requestedModel: res?.requestedModel || 'openai/gpt-oss-120b', provider: res?.provider || null, fallbackTriggered: res?.fallbackTriggered === true, fallbackTrace: res?.fallbackTrace || [], usage: res?.usage || res?.tokens || null, inputTokens: res?.usage?.prompt_tokens || res?.tokens?.prompt || 0, outputTokens: res?.usage?.completion_tokens || res?.tokens?.completion || 0 } }
               }
             } catch (err) {
               console.warn(`[ModeC] Batch rewrite chunk ${chunkIdx} failed (degraded, originals kept):`, err.message)
@@ -2033,7 +2044,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
                     bulletId: item.bulletId, original: orig, rewritten: cleanedRw,
                     section: ctx.section || 'experience', company: ctx.company || '',
                     roleTitle: ctx.roleTitle || '', dates: ctx.dates || '',
-                    isCurrentRole: Boolean(ctx.isCurrentRole),
+                    isCurrentRole: ctx.isCurrentRole === true,
                     addedMetrics: Array.isArray(item.addedMetrics) ? item.addedMetrics : [],
                     addedKeywords: Array.isArray(item.addedKeywords) ? item.addedKeywords : [],
                   }],
@@ -2071,7 +2082,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
                   company: ctx.company || '',
                   roleTitle: ctx.roleTitle || '',
                   dates: ctx.dates || '',
-                  isCurrentRole: Boolean(ctx.isCurrentRole),
+                  isCurrentRole: ctx.isCurrentRole === true,
                   addedMetrics: Array.isArray(item.addedMetrics) ? item.addedMetrics : [],
                   addedKeywords: Array.isArray(item.addedKeywords) ? item.addedKeywords : [],
                   metricStatus: (item.addedMetrics || []).length > 0 ? 'suggested_unverified' : 'none',
@@ -2102,7 +2113,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
                   company: ctx.company || '',
                   roleTitle: ctx.roleTitle || '',
                   dates: ctx.dates || '',
-                  isCurrentRole: Boolean(ctx.isCurrentRole),
+                  isCurrentRole: ctx.isCurrentRole === true,
                   addedMetrics: Array.isArray(item.addedMetrics) ? item.addedMetrics : [],
                   addedKeywords: Array.isArray(item.addedKeywords) ? item.addedKeywords : [],
                   metricStatus: (item.addedMetrics || []).length > 0 ? 'suggested_unverified' : 'none',
@@ -2258,7 +2269,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
               model: repairRes?.actualModel || policy.model,
               requestedModel: repairRes?.requestedModel || policy.model,
               provider: repairRes?.provider || null,
-              fallbackTriggered: Boolean(repairRes?.fallbackTriggered),
+              fallbackTriggered: repairRes?.fallbackTriggered === true,
               fallbackTrace: repairRes?.fallbackTrace || [],
               usage: repairRes?.usage || repairRes?.tokens || null,
               inputTokens: repairRes?.usage?.prompt_tokens || repairRes?.tokens?.prompt || 0,
@@ -2284,7 +2295,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
                   bulletId: item.bulletId, original: orig, rewritten: item.rewrittenText,
                   section: ctx.section || 'experience', company: ctx.company || '',
                   roleTitle: ctx.roleTitle || '', dates: ctx.dates || '',
-                  isCurrentRole: Boolean(ctx.isCurrentRole),
+                  isCurrentRole: ctx.isCurrentRole === true,
                   addedMetrics: Array.isArray(item.addedMetrics) ? item.addedMetrics : [],
                   addedKeywords: Array.isArray(item.addedKeywords) ? item.addedKeywords : [],
                 }],
@@ -2318,7 +2329,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
                 rwEntry.addedKeywords = Array.isArray(item.addedKeywords) ? item.addedKeywords : (rwEntry.addedKeywords || [])
                 rwEntry.metricStatus = rwEntry.addedMetrics.length > 0 ? 'suggested_unverified' : 'none'
                 rwEntry.needsConfirmation = rwEntry.addedMetrics.length > 0
-                rwEntry.isCurrentRole = Boolean(ctx.isCurrentRole)
+                rwEntry.isCurrentRole = ctx.isCurrentRole === true // Round80
                 rwEntry.company = ctx.company || rwEntry.company || ''
                 rwEntry.section = ctx.section || rwEntry.section || 'experience'
                 rwEntry.dates = ctx.dates || rwEntry.dates || ''

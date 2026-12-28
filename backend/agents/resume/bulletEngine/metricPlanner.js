@@ -17,7 +17,8 @@
  */
 import { resultClaimTokensIn, RESULT_PERCENT_CAP } from './metricLadder.js'
 
-const clean = (s) => String(s || '').replace(/[\u00a0\u2000-\u200b\u202f]/g, ' ').replace(/[\u2010\u2011]/g, '-').replace(/\s+/g, ' ').trim()
+const s66 = (v) => (typeof v === 'string' ? v : (typeof v === 'number' && Number.isFinite(v) ? String(v) : '')) // Round66: array bullet text se suggested metric fake nahi
+const clean = (s) => s66(s).replace(/[\u00a0\u2000-\u200b\u202f]/g, ' ').replace(/[\u2010\u2011]/g, '-').replace(/\s+/g, ' ').trim()
 const hasNumber = (s) => /\d/.test(clean(s))
 const hasResult = (s) => resultClaimTokensIn(clean(s)).some((c) => !c.scope)
 const hasOutcome = (s) => /\b(?:reduc\w*|improv\w*|increas\w*|cut\w*|sav\w*|free\w*|faster|quicker|lower\w*|rais\w*|deliver\w*|enabl\w*|prevent\w*|flag\w*|trac\w*|identif\w*|recommend\w*|optimi[sz]\w*|tune|tuning)\b/i.test(clean(s))
@@ -29,7 +30,7 @@ const hasOutcome = (s) => /\b(?:reduc\w*|improv\w*|increas\w*|cut\w*|sav\w*|free
 // a range with 'roughly' reads like a guess; a floor is a claim the
 // candidate can correct upward to the real count in prep verify.
 function pickVariant(bullet, variants) {
-  const seed = `${bullet.company || ''}|${clean(bullet.rewritten || bullet.rewrittenText || bullet.text || bullet.original || '')}`
+  const seed = `${clean(bullet.company)}|${clean(bullet.rewritten || bullet.rewrittenText || bullet.text || bullet.original || '')}`
   let h = 0
   for (let i = 0; i < seed.length; i++) h = ((h * 31) + seed.charCodeAt(i)) >>> 0
   return variants[h % variants.length]
@@ -298,7 +299,7 @@ export function planSuggestedMetrics(bullets = [], { maxNew = 4 } = {}) {
   const signalsFor = (bullet) => {
     const text = clean(bullet.rewritten || bullet.rewrittenText || bullet.text || '')
     return {
-      currentRole: Boolean(bullet.isCurrentRole),
+      currentRole: bullet.isCurrentRole === true, // Round80
       section: bullet.section || 'experience',
       hasExistingNumber: hasNumber(text),
       hasResultClaim: hasResult(text),

@@ -14,6 +14,7 @@ import { detectParserQuality } from './parserQuality.js'
 import { analyzeClaimEvidence } from './claimEvidence.js'
 import { analyzeTechnologyDensity } from './technologyDensity.js'
 
+const s72=(v)=>typeof v==='string'?v:'' // Round72 array text asal fake/crash nahi
 export const SIGNAL_ENGINE_VERSION = '1.0'
 
 /**
@@ -63,7 +64,7 @@ export function formatCompactSignalSummary(signals) {
   // 1. Skill Evidence Gaps
   const gaps = (signals.skills?.skills || [])
     .filter((s) => s.status === 'skillEvidenceGap')
-    .map((s) => s.skill)
+    .map((s) => s72(s?.skill)).filter(Boolean)
 
   lines.push('\nSkill evidence gaps:')
   if (gaps.length > 0) {
@@ -82,8 +83,8 @@ export function formatCompactSignalSummary(signals) {
   const metrics = signals.metrics?.metrics || []
   if (metrics.length > 0) {
     for (const m of metrics.slice(0, 8)) {
-      const loc = m.source?.bulletId || m.source?.itemId || 'resume'
-      lines.push(`- ${m.value} (${m.type}) → ${loc}`)
+      const loc = s72(m?.source?.bulletId) || s72(m?.source?.itemId) || 'resume'
+      if (s72(m?.value)) lines.push(`- ${s72(m.value)} (${s72(m.type)}) → ${loc}`)
     }
     if (metrics.length > 8) {
       lines.push(`- ...and ${metrics.length - 8} more quantified metrics`)
@@ -97,7 +98,7 @@ export function formatCompactSignalSummary(signals) {
   const warnings = signals.parserQuality?.warnings || []
   if (warnings.length > 0) {
     for (const w of warnings) {
-      lines.push(`- ${w.itemId}: ${w.message}`)
+      if (s72(w?.message)) lines.push(`- ${s72(w.itemId)}: ${s72(w.message)}`)
     }
   } else {
     lines.push('- none')

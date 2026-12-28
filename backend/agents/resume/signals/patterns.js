@@ -4,6 +4,8 @@
  * Centralized configuration for regex patterns and keyword matchers
  * used in deterministic pre-processing signals (BulletSignals, ContactMergeSignal, QuantificationRollup).
  */
+// Round69: array/object String() coercion se asal fake/crash nahi
+const s69=(v)=>typeof v==='string'?v:(typeof v==='number'&&Number.isFinite(v)?String(v):'')
 
 // ── Quantifier Patterns ────────────────────────────────────────────────────────
 // Matches %, multipliers, currencies, time metrics, counts with units, and scale descriptors
@@ -81,8 +83,8 @@ export const COMMON_PRESENT_VERBS = new Set([
  * Normalizes an opening verb into a base stem for repetition tracking.
  */
 export function getVerbStem(word = '') {
-  if (!word) return ''
-  const lower = word.toLowerCase().trim()
+  if (!s69(word)) return ''
+  const lower = s69(word).toLowerCase().trim()
   const irregularMap = {
     built: 'build', building: 'build', builds: 'build', build: 'build',
     led: 'lead', leading: 'lead', leads: 'lead', lead: 'lead',
@@ -122,8 +124,8 @@ export function getVerbStem(word = '') {
  * Converts a gerund (-ing) verb into either present tense or past tense.
  */
 export function normalizeGerundVerb(word = '', isPresent = true) {
-  if (!word) return ''
-  const lower = word.toLowerCase().trim()
+  if (!s69(word)) return ''
+  const lower = s69(word).toLowerCase().trim()
   const gerundToPresent = {
     remediating: 'Remediate',
     designing: 'Design',

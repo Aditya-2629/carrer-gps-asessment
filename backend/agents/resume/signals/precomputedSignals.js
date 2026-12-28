@@ -21,12 +21,14 @@ import {
   COMMON_PRESENT_VERBS,
   getVerbStem,
 } from './patterns.js'
+const s67=(v)=>typeof v==='string'?v:'' // Round67: array/object garbage asal text nahi
+
 
 /**
  * Escapes regex special characters in a string
  */
 function escapeRegex(str) {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return s67(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 /**
@@ -99,7 +101,7 @@ export function extractDeclaredSkillDictionary(skillsInput) {
  * @returns {Object} BulletSignals
  */
 export function computeBulletSignals(bulletId, text = '', skillDictionary = [], options = {}) {
-  const cleanText = (text || '').trim()
+  const cleanText = s67(text).trim()
   const wordCount = cleanText ? cleanText.split(/\s+/).filter(Boolean).length : 0
 
   // 1. Quantifiers
@@ -117,8 +119,8 @@ export function computeBulletSignals(bulletId, text = '', skillDictionary = [], 
 
   // 2. Technology Mentions from Declared Skills Dictionary
   const technologyMentions = []
-  for (const skill of skillDictionary) {
-    if (!skill) continue
+  for (const skill of (Array.isArray(skillDictionary)?skillDictionary:[])) {
+    if (!s67(skill)) continue
     // Match skill as complete word or phrase
     const escaped = escapeRegex(skill)
     const regex = new RegExp(`(?:^|[^a-zA-Z0-9_#+.-])${escaped}(?:$|[^a-zA-Z0-9_#+.-])`, 'i')
@@ -151,7 +153,7 @@ export function computeBulletSignals(bulletId, text = '', skillDictionary = [], 
   const weakVerbMatch = weakMatch ? weakMatch[0].trim() : ''
 
   // 7. Gerund & Tense Issues
-  const isCurrentRole = Boolean(options.isCurrentRole)
+  const isCurrentRole = options.isCurrentRole === true // Round80
   let tenseIssue = null
   const isGerund = /^[A-Za-z]+ing$/i.test(openingWord)
   if (isGerund) {
@@ -204,7 +206,7 @@ export function computeBulletSignals(bulletId, text = '', skillDictionary = [], 
  * @returns {Object} ContactMergeSignal
  */
 export function computeContactMergeSignal(summaryText = '') {
-  const text = summaryText || ''
+  const text = s67(summaryText)
   const emailDetected = CONTACT_PATTERNS.email.test(text)
   const phoneDetected = CONTACT_PATTERNS.phone.test(text)
 
@@ -333,7 +335,7 @@ export function computePrecomputedSignals(resumeInput) {
   const entryStemSeen = new Map()
 
   for (const entry of bulletEntries) {
-    const cleanText = (entry.text || '').trim()
+    const cleanText = (typeof entry.text === 'string' ? entry.text : '').trim() // Round71 array text crash nahi
     const strippedText = cleanText
       .replace(/^[•\-*▪–—\s]+/, '')
       .replace(/^(?:Action|Challenge|Result|Context|Task|Situation|Impact)\s*[:\-–—]\s*/i, '')
@@ -519,8 +521,8 @@ export function computeWritingQualityAudit(resumeInput, bulletSignalsList = []) 
   const sigByText = new Map()
   if (Array.isArray(bulletSignalsList)) {
     for (const s of bulletSignalsList) {
-      if (s?.bulletId) sigById.set(String(s.bulletId), s)
-      if (s?.text) sigByText.set(String(s.text).trim(), s)
+      if (typeof s?.bulletId === 'string' && s.bulletId) sigById.set(s.bulletId, s) // Round71
+      if (typeof s?.text === 'string' && s.text) sigByText.set(s.text.trim(), s)
     }
   }
 
@@ -531,11 +533,11 @@ export function computeWritingQualityAudit(resumeInput, bulletSignalsList = []) 
     for (let eIdx = 0; eIdx < rawExp.length; eIdx++) {
       const exp = rawExp[eIdx]
       if (!exp) continue
-      const isCurrent = exp.isCurrent === true || /present|current|now/i.test(exp.endDate || exp.dates || '')
+      const isCurrent = exp.isCurrent === true || /present|current|now/i.test(typeof exp.endDate === 'string' ? exp.endDate : (typeof exp.dates === 'string' ? exp.dates : ''))
       const expBullets = Array.isArray(exp.bullets) ? exp.bullets : []
       for (let bIdx = 0; bIdx < expBullets.length; bIdx++) {
         const b = expBullets[bIdx]
-        const text = typeof b === 'string' ? b.trim() : (b?.text || '').trim()
+        const text = typeof b === 'string' ? b.trim() : (typeof b?.text === 'string' ? b.text : '').trim() // Round71
         if (!text) continue
         const bId = (typeof b === 'object' && b?.id) ? String(b.id) : `${exp.id || `exp_${eIdx}`}_b${bIdx}`
         const sig = sigById.get(bId) || sigByText.get(text) || {}
@@ -544,7 +546,7 @@ export function computeWritingQualityAudit(resumeInput, bulletSignalsList = []) 
           id: bId,
           section: 'Experience',
           text,
-          isCurrentRole: sig.isCurrentRole !== undefined ? Boolean(sig.isCurrentRole) : isCurrent,
+          isCurrentRole: sig.isCurrentRole !== undefined ? sig.isCurrentRole === true : isCurrent,
           openingWord: sig.openingWord || text.replace(/^[•\-*▪–—\s]+/, '').split(/\s+/)[0] || '',
           weakVerbIssue: sig.weakVerbIssue,
           weakVerbMatch: sig.weakVerbMatch,
@@ -561,7 +563,7 @@ export function computeWritingQualityAudit(resumeInput, bulletSignalsList = []) 
       const pBullets = Array.isArray(proj.bullets) ? proj.bullets : []
       for (let bIdx = 0; bIdx < pBullets.length; bIdx++) {
         const b = pBullets[bIdx]
-        const text = typeof b === 'string' ? b.trim() : (b?.text || '').trim()
+        const text = typeof b === 'string' ? b.trim() : (typeof b?.text === 'string' ? b.text : '').trim() // Round71
         if (!text) continue
         const bId = (typeof b === 'object' && b?.id) ? String(b.id) : `${proj.id || `proj_${pIdx}`}_b${bIdx}`
         const sig = sigById.get(bId) || sigByText.get(text) || {}
@@ -588,7 +590,7 @@ export function computeWritingQualityAudit(resumeInput, bulletSignalsList = []) 
           id: b.bulletId,
           section: /^proj/i.test(String(b.bulletId || '')) ? 'Projects' : 'Experience',
           text: b.text || '',
-          isCurrentRole: Boolean(b.isCurrentRole),
+          isCurrentRole: b.isCurrentRole === true,
           openingWord: b.openingWord || '',
           weakVerbIssue: b.weakVerbIssue,
           weakVerbMatch: b.weakVerbMatch,
@@ -782,7 +784,7 @@ const STAR_CONTEXT_REGEX = /\b(?:for|across|during|within|to\s+(?:solve|support|
  * - Situation / Task (S/T): context, scope, system, or purpose
  */
 export function computeStarMethodAudit(bullets = []) {
-  const validBullets = bullets.filter((b) => (b?.text || '').trim().length >= 8)
+  const validBullets = bullets.filter((b) => (typeof b?.text === 'string' ? b.text : '').trim().length >= 8) // Round71
   const flaggedBullets = []
 
   for (const b of validBullets) {

@@ -26,6 +26,7 @@ export const QUALITY_FORMULA =
   'action(20: strong verb=20, weak opener=5, none=0) + tool(20: proven tool in bullet) + scope(20: 2+ scope signals=20, 1=10) + result(25: verified/derived metric=25, qualitative outcome=15, suggested-unverified=0 until confirmed) + ownership(15: clear led/contributed/supported=15, unknown=5) = 100'
 
 export function scoreBullet(classified, { metricLevel = null } = {}) {
+  classified = classified && typeof classified === 'object' && !Array.isArray(classified) ? classified : {} // Round73 array classified crash/passthrough nahi
   const action = !classified.actionVerb?.word ? 0 : classified.actionVerb.weak ? 5 : 20
   const tool = classified.provenSkills?.length > 0 ? 20 : 0
   const scopeSignals = classified.scope?.signals?.length || 0
@@ -45,17 +46,22 @@ export function scoreBullet(classified, { metricLevel = null } = {}) {
   const ownership = classified.ownership && classified.ownership !== 'unknown' ? 15 : 5
   const total = action + tool + scope + result + ownership
   return {
-    bulletId: classified.bulletId || null,
+    bulletId: typeof classified.bulletId === 'string' ? classified.bulletId : null, // Round73 array bulletId pointer passthrough nahi
     total,
     breakdown: { action, tool, scope, result, ownership },
     resultNote,
-    type: classified.type,
+    type: typeof classified.type === 'string' ? classified.type : null, // Round73 array type passthrough nahi
   }
 }
 
+// Round65: array skill/text/sampleSize crash ya fake JD coverage — string/number hi asal.
+const s65 = (v) => (typeof v === 'string' ? v : '')
+const n65 = (v) => (typeof v === 'number' && Number.isFinite(v) ? v
+  : (typeof v === 'string' && /^\d+(\.\d+)?$/.test(v.trim()) ? Number(v.trim()) : null))
 function skillInAnyBullet(skill, texts) {
+  if (!s65(skill)) return false
   // Negated / licence-only mention is not coverage, before or after.
-  const alias = SKILL_ALIASES[String(skill).toLowerCase()]
+  const alias = SKILL_ALIASES[skill.toLowerCase()]
   return texts.some((t) =>
     (wordBoundaryIncludes(t, skill) && !isNonUseForSkill(skill, t)) ||
     (alias && wordBoundaryIncludes(t, alias) && !isNonUseForSkill(alias, t)))
@@ -89,11 +95,11 @@ export function buildProofReport({
   // count for nothing here (critic, 22 Dec 2026).
   confirmedBulletIds = [],
 } = {}) {
-  const confirmedIds = new Set((confirmedBulletIds || []).map(String))
+  const confirmedIds = new Set((Array.isArray(confirmedBulletIds) ? confirmedBulletIds : []).filter((x) => typeof x === 'string' || typeof x === 'number').map(String))
   const isConfirmed = (b) => confirmedIds.has(String(b?.bulletId || ''))
-  const origTexts = classifiedOriginals.map((c) => c.text)
-  const rwTexts = (rewrittenBullets || [])
-    .map((b) => String(b.rewritten || b.rewrittenText || ''))
+  const origTexts = (Array.isArray(classifiedOriginals) ? classifiedOriginals : []).map((c) => s65(c?.text))
+  const rwTexts = (Array.isArray(rewrittenBullets) ? rewrittenBullets : [])
+    .map((b) => s65(b?.rewritten) || s65(b?.rewrittenText))
     .filter(Boolean)
 
   // JD coverage: before = proven in original bullets; after = retained
@@ -102,7 +108,7 @@ export function buildProofReport({
   // NOT coverage proof (critic round: plain declared Tableau weave
   // raised coverage 0 -> 100%); senseless weave is blocked.
   const confirmedWeaveKeys = new Set()
-  for (const b of rewrittenBullets || []) {
+  for (const b of Array.isArray(rewrittenBullets) ? rewrittenBullets : []) {
     if (isConfirmed(b)) {
       for (const kw of Array.isArray(b.addedKeywords) ? b.addedKeywords : []) {
         confirmedWeaveKeys.add(canonicalSkillKey(kw))
@@ -111,7 +117,7 @@ export function buildProofReport({
   }
   const pendingSkills = new Set()
   const evidenceSkills = [...new Map(
-    (jdEvidence || []).filter((e) => e?.skill).map((e) => [e.skill.toLowerCase(), e])
+    (Array.isArray(jdEvidence) ? jdEvidence : []).filter((e) => s65(e?.skill)).map((e) => [e.skill.toLowerCase(), e])
   ).values()]
   const beforeMatched = evidenceSkills.filter((e) => skillInAnyBullet(e.skill, origTexts))
   const afterMatched = evidenceSkills.filter((e) =>
@@ -125,9 +131,9 @@ export function buildProofReport({
   // suggested-unverified weave, disclosed in prep); inResume = bullet
   // OR skills wall OR summary presence. None of these inflate proven.
   const wallTexts = (Array.isArray(skillsWall) ? skillsWall : [])
-    .flatMap((s) => (typeof s === 'string' ? [s] : Object.values(s || {}).flat()))
-    .map((s) => String(typeof s === 'string' ? s : s?.name || '')).filter(Boolean)
-  const inResumeTexts = [...rwTexts, wallTexts.join(' | '), String(summaryText || '')]
+    .flatMap((s) => (typeof s === 'string' ? [s] : (s && typeof s === 'object' && !Array.isArray(s) ? Object.values(s).flat() : [])))
+    .map((s) => (typeof s === 'string' ? s : s65(s?.name))).filter(Boolean)
+  const inResumeTexts = [...rwTexts, wallTexts.join(' | '), s65(summaryText)]
   const wovenMatched = evidenceSkills.filter((e) => skillInAnyBullet(e.skill, rwTexts))
   const wallMatched = evidenceSkills.filter((e) => skillInAnyBullet(e.skill, [wallTexts.join(' | ')]))
   const inResumeMatched = evidenceSkills.filter((e) => skillInAnyBullet(e.skill, inResumeTexts))
@@ -135,8 +141,8 @@ export function buildProofReport({
     coveragePct: evidenceSkills.length ? Math.floor((list.length / evidenceSkills.length) * 100) : null })
   // Overall JD presence over the FULL JD skill set (proven + missing),
   // when the caller wires it — the number a candidate actually reads.
-  const fullSet = [...new Map((jdSkillSet || [])
-    .map((s) => String(typeof s === 'string' ? s : s?.skill || s?.name || '').trim())
+  const fullSet = [...new Map((Array.isArray(jdSkillSet) ? jdSkillSet : [])
+    .map((s) => (typeof s === 'string' ? s : s65(s?.skill) || s65(s?.name)).trim())
     .filter(Boolean).map((s) => [s.toLowerCase(), s])).values()]
   const overallLane = (texts) => {
     const matched = fullSet.filter((s) => skillInAnyBullet(s, texts))
@@ -145,8 +151,8 @@ export function buildProofReport({
   }
   // Floor, never round up: 199/200 retained is not "100%".
   const pct = (n) => evidenceSkills.length ? Math.floor((n / evidenceSkills.length) * 100) : null
-  const sampleSize = jdSampleSize ?? evidenceSkills.find((e) => e.totalJds)?.totalJds ?? null
-  const sampleLabel = isSampleJdData || evidenceSkills.some((e) => e.isSample)
+  const sampleSize = n65(jdSampleSize) ?? n65(evidenceSkills.find((e) => n65(e.totalJds))?.totalJds)
+  const sampleLabel = isSampleJdData === true || evidenceSkills.some((e) => e.isSample === true) // Round79 array SAMPLE label fake nahi
     ? `SAMPLE JD data${sampleSize ? ` (n=${sampleSize} JDs)` : ''} — illustrative coverage, not live market proof`
     : sampleSize
       ? `Based on ${sampleSize} JDs`
@@ -156,11 +162,11 @@ export function buildProofReport({
   let provenTotal = 0
   let retained = 0
   const droppedKeywords = []
-  const rwById = new Map((rewrittenBullets || []).map((b) => [String(b.bulletId), b]))
-  for (const c of classifiedOriginals) {
+  const rwById = new Map((Array.isArray(rewrittenBullets) ? rewrittenBullets : []).map((b) => [String(b?.bulletId), b]))
+  for (const c of Array.isArray(classifiedOriginals) ? classifiedOriginals : []) {
     const rw = rwById.get(String(c.bulletId))
-    const rwText = rw ? String(rw.rewritten || rw.rewrittenText || '') : ''
-    for (const sk of c.provenSkills) {
+    const rwText = rw ? (s65(rw.rewritten) || s65(rw.rewrittenText)) : ''
+    for (const sk of (Array.isArray(c?.provenSkills) ? c.provenSkills : []).filter((x) => typeof x === 'string')) {
       provenTotal += 1
       const alias = SKILL_ALIASES[sk.toLowerCase()]
       if (rwText && ((wordBoundaryIncludes(rwText, sk) && !isNonUseForSkill(sk, rwText)) ||
@@ -172,13 +178,13 @@ export function buildProofReport({
   }
 
   // Bullet quality before/after (same formula both sides).
-  const beforeScores = classifiedOriginals.map((c) => scoreBullet(c))
-  const afterScores = (rewrittenBullets || [])
-    .filter((b) => String(b.rewritten || b.rewrittenText || '').trim())
+  const beforeScores = (Array.isArray(classifiedOriginals) ? classifiedOriginals : []).map((c) => scoreBullet(c || {}))
+  const afterScores = (Array.isArray(rewrittenBullets) ? rewrittenBullets : [])
+    .filter((b) => (s65(b?.rewritten) || s65(b?.rewrittenText)).trim())
     // An unconfirmed invented bullet must not raise the quality average.
     .filter((b) => !b.isNewAdded || isConfirmed(b))
     .map((b) => scoreBullet(
-      classifyBullet(b.rewritten || b.rewrittenText, { bulletId: b.bulletId, knownSkills }),
+      classifyBullet(s65(b.rewritten) || s65(b.rewrittenText), { bulletId: b.bulletId, knownSkills }),
       { metricLevel: classifyMetric(b).level }
     ))
   const avg = (list) => list.length
@@ -187,7 +193,7 @@ export function buildProofReport({
 
   const metricLevels = { verified: 0, derived: 0, suggested_unverified: 0, none: 0 }
   const prepDocEntries = []
-  for (const b of rewrittenBullets || []) {
+  for (const b of Array.isArray(rewrittenBullets) ? rewrittenBullets : []) {
     const m = classifyMetric(b)
     metricLevels[m.level] = (metricLevels[m.level] || 0) + 1
     if (m.prepDocEntry) prepDocEntries.push(m.prepDocEntry)
@@ -198,9 +204,9 @@ export function buildProofReport({
   const defaultAllowedWoven = []
   const blockedSenselessWoven = []
   const prepSkillSeen = new Set()
-  for (const b of rewrittenBullets || []) {
-    const original = String(b.original || b.originalBullet || '')
-    const rewritten = String(b.rewritten || b.rewrittenText || '')
+  for (const b of Array.isArray(rewrittenBullets) ? rewrittenBullets : []) {
+    const original = s65(b?.original) || s65(b?.originalBullet)
+    const rewritten = s65(b?.rewritten) || s65(b?.rewrittenText)
     const candidates = new Set([
       ...(Array.isArray(b.addedKeywords) ? b.addedKeywords : []),
       ...(Array.isArray(b.wovenMissingSkills) ? b.wovenMissingSkills : []),
@@ -208,12 +214,12 @@ export function buildProofReport({
         .filter((sk) => skillInAnyBullet(sk, [rewritten]) && !skillInAnyBullet(sk, [original])),
     ])
     for (const skill of candidates) {
-      if (!skill || skillInAnyBullet(skill, origTexts)) continue
+      if (!s65(skill) || skillInAnyBullet(skill, origTexts)) continue
       const key = `${b.bulletId || ''}::${String(skill).toLowerCase()}`
       if (prepSkillSeen.has(key)) continue
       prepSkillSeen.add(key)
       const sense = skillSense(skill, original)
-      const newAddedBlocked = Boolean(b.isNewAdded) && !isConfirmed(b)
+      const newAddedBlocked = b.isNewAdded === true && !isConfirmed(b) // Round79 array newAdded block fake nahi
       const allowed = sense.sense && !newAddedBlocked
       if (allowed) defaultAllowedWoven.push(skill)
       else blockedSenselessWoven.push(skill)
@@ -246,7 +252,7 @@ export function buildProofReport({
         ? 'Overall JD match % comes from keywordAlignment (benchmark denominator); jdCoverage here tracks only the targeted missing skills.'
         : 'Overall JD match % is computed separately by keywordAlignment (benchmark denominator) and is not this number.',
       sampleLabel,
-      isSample: Boolean(isSampleJdData || evidenceSkills.some((e) => e.isSample)),
+      isSample: isSampleJdData === true || evidenceSkills.some((e) => e.isSample === true), // Round79 array sample fake nahi
       sampleSize,
       evidenceSkillCount: evidenceSkills.length,
       before: { matched: beforeMatched.map((e) => e.skill), matchedCount: beforeMatched.length, coveragePct: pct(beforeMatched.length) },
@@ -295,7 +301,7 @@ export function buildProofReport({
     },
     metricLadder: metricLevels,
     prepDocEntries,
-    docxGate: docxGate(rewrittenBullets || [], { missingSkills: evidenceSkills.map((e) => e.skill), confirmedBulletIds }),
+    docxGate: docxGate(Array.isArray(rewrittenBullets) ? rewrittenBullets : [], { missingSkills: evidenceSkills.map((e) => e.skill), confirmedBulletIds }),
     note: 'Scores are deterministic counts from the formula above, not a hiring prediction. Sense-based woven skills and declared suggested metrics are in the DOCX by default and disclosed in prepDocEntries; they count as coverage/quality proof only once verified.',
   }
 }

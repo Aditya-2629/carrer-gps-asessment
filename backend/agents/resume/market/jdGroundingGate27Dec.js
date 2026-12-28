@@ -1,3 +1,5 @@
+// Round68: array/object garbage asal text nahi — string-only guard.
+const s68=(v)=>typeof v==='string'?v:''
 /**
  * JD grounding gate (Point 9, 27 Dec 2026 IST) — zero-paid code check.
  * An extracted skill must be in the real JD text; an invented skill will not
@@ -78,14 +80,14 @@ const ALIASES = {
 
 // '.' is a separator (so Python. / Node.js are both caught correctly); both sides
 // get the same norm, so node.js -> 'node js' matches.
-const norm = (s) => ` ${String(s || '').toLowerCase().replace(/[^a-z0-9+#/]+/g, ' ').replace(/\s+/g, ' ')} `
+const norm = (s) => ` ${s68(s).toLowerCase().replace(/[^a-z0-9+#/]+/g, ' ').replace(/\s+/g, ' ')} `
 const stem = (w) => w.length > 5 ? w.replace(/(ing|edly|ed|es|s)$/, '') : w
 const STOP = new Set(['and', 'the', 'for', 'with', 'management', 'development', 'skills', 'skill', 'tools', 'tool', 'experience', 'knowledge', 'proficiency', 'expertise', 'using', 'based', 'driven'])
 
 /** Whether one skill is grounded in the JD text. */
 export function isSkillGroundedInJd(skill, jdText) {
-  const raw = String(skill || '').trim()
-  const text = String(jdText || '')
+  const raw = s68(skill).trim()
+  const text = s68(jdText)
   if (!raw) return { grounded: false, via: 'empty_skill' }
   if (text.trim().length < 50) return { grounded: true, via: 'unverifiable_short_jd' }
   const hay = norm(text)
@@ -118,7 +120,7 @@ export function isSkillGroundedInJd(skill, jdText) {
  * On rollback (gate off), everything is kept and dropped is empty.
  */
 export function groundSkillsForJd(skills = [], jdText = '', options = {}) {
-  const list = [...new Set((Array.isArray(skills) ? skills : []).filter(Boolean))]
+  const list = [...new Set((Array.isArray(skills) ? skills : []).filter((x)=>typeof x==='string'&&x.trim()))]
   if (!jdGroundingEnabled(options)) {
     return { kept: list, dropped: [], unverifiable: 0, gateEnabled: false }
   }

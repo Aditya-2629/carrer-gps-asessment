@@ -86,10 +86,13 @@ export function createVersionRecord({
   marketProfile = null,
   sourceMetadata = {},
 }) {
-  const isValid = Array.isArray(jobs) && jobs.length >= 5 && marketProfile != null
+  // Round71: array bucketKey/version record mein passthrough hoke
+  // asal JD bucket pointer fake banta tha — sirf asal string/number.
+  const s71 = (v) => (typeof v === 'string' ? v : '')
+  const isValid = Array.isArray(jobs) && jobs.length >= 5 && marketProfile != null && Boolean(s71(bucketKey))
   return {
-    bucketKey,
-    version: versionNumber,
+    bucketKey: s71(bucketKey),
+    version: (typeof versionNumber === 'number' && Number.isFinite(versionNumber)) ? versionNumber : 1,
     jobs,
     marketProfile,
     sourceMetadata,

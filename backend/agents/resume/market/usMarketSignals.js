@@ -75,7 +75,8 @@ const US_STATE_ABBREV = /\b(AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|L
  * }}
  */
 export function detectUsMarketSignals({ resumeText = '', pageCount = null, location = null } = {}) {
-  const text = (resumeText || '').toString()
+  // Round65: array resumeText/location asal signal ya crash — string-only.
+  const text = typeof resumeText === 'string' ? resumeText : ''
   const flags = {}
   const observations = []
 
@@ -96,7 +97,7 @@ export function detectUsMarketSignals({ resumeText = '', pageCount = null, locat
   flags.objectiveSectionDetected = OBJECTIVE_SECTION_PATTERNS.some((p) => p.test(text))
 
   // 4. Non-US location signals
-  const locationLower = (location || '').toLowerCase()
+  const locationLower = (typeof location === 'string' ? location : '').toLowerCase()
   flags.nonUsLocationDetected =
     NON_US_LOCATION_PATTERNS.some((p) => p.test(text)) ||
     (locationLower.length > 0 && NON_US_LOCATION_PATTERNS.some((p) => p.test(locationLower)))

@@ -23,20 +23,23 @@ export const MODE_D_NAME = 'chunked_section_synthesis'
  * Partitions canonical resume into 2 to 3 compact chunks
  */
 export function partitionResumeIntoChunks(canonicalResume, targetRole = '') {
-  const effectiveRole = targetRole || canonicalResume.candidate?.targetRole || 'Technical Professional'
+  // Round78: array role/summary/name coercion se prompt mein asal fake + .trim crash tha.
+  const s78 = (v) => (typeof v === 'string' ? v : '')
+  if (!canonicalResume || typeof canonicalResume !== 'object' || Array.isArray(canonicalResume)) canonicalResume = {}
+  const effectiveRole = s78(targetRole) || s78(canonicalResume.candidate?.targetRole) || 'Technical Professional'
   const chunks = []
 
   // ── Chunk 1: Summary, Skills & Contact Details ─────────────────────────────
-  const summaryText = (canonicalResume.summary?.text || '').trim()
-  const skillsList = (canonicalResume.skills || []).map((s) => s.name).filter(Boolean)
+  const summaryText = s78(canonicalResume.summary?.text).trim()
+  const skillsList = (Array.isArray(canonicalResume.skills) ? canonicalResume.skills : []).map((s) => s78(s?.name)).filter(Boolean)
   const contact = canonicalResume.candidate?.contact || {}
-  const contactMergeAnomaly = Boolean(contact.email && contact.phone && summaryText.includes(contact.email))
+  const contactMergeAnomaly = Boolean(s78(contact.email) && s78(contact.phone) && summaryText.includes(contact.email)) // Round78
 
   const chunk1Lines = [
     `TARGET ROLE: ${effectiveRole}`,
-    `CANDIDATE: ${canonicalResume.candidate?.name || 'Candidate'}`,
-    `LOCATION: ${contact.location || 'Not specified'}`,
-    `LINKEDIN: ${contact.linkedin || 'Not provided'}`,
+    `CANDIDATE: ${s78(canonicalResume.candidate?.name) || 'Candidate'}`,
+    `LOCATION: ${s78(contact.location) || 'Not specified'}`,
+    `LINKEDIN: ${s78(contact.linkedin) || 'Not provided'}`,
   ]
   if (summaryText) {
     chunk1Lines.push(`\nSUMMARY:\n[summary_001]\n${summaryText}`)

@@ -13,6 +13,7 @@
  */
 
 import { CLASSIFICATION_VALUES } from './evidenceClassification.schema.js'
+const s72=(v)=>typeof v==='string'?v:'' // Round72 array text asal fake/crash nahi
 
 /**
  * Extracts bullet IDs from an evidence structure (array, object, or string).
@@ -23,10 +24,10 @@ import { CLASSIFICATION_VALUES } from './evidenceClassification.schema.js'
 export function extractBulletIds(evidence) {
   if (!evidence) return []
   if (Array.isArray(evidence)) {
-    return evidence.map((e) => (typeof e === 'object' ? e?.bulletId : e)).filter(Boolean)
+    return evidence.map((e) => (e && typeof e === 'object' && !Array.isArray(e) ? s72(e.bulletId) : s72(e))).filter(Boolean) // Round72 array bulletId contradiction miss nahi
   }
   if (typeof evidence === 'object') {
-    return evidence.bulletId ? [evidence.bulletId] : []
+    return s72(evidence.bulletId) ? [s72(evidence.bulletId)] : []
   }
   if (typeof evidence === 'string') {
     return [evidence]
@@ -53,7 +54,7 @@ export function resolveEvidenceConsistency(analysis, evidenceClassifications = {
   // Map bullet IDs in strengths
   const strengthBulletMap = new Map() // bulletId -> [strengthIndex]
   strengths.forEach((s, idx) => {
-    const bulletIds = extractBulletIds(s.evidence)
+    const bulletIds = extractBulletIds(s?.evidence)
     for (const bId of bulletIds) {
       if (!strengthBulletMap.has(bId)) strengthBulletMap.set(bId, [])
       strengthBulletMap.get(bId).push(idx)
@@ -63,7 +64,7 @@ export function resolveEvidenceConsistency(analysis, evidenceClassifications = {
   // Map bullet IDs in issues
   const issueBulletMap = new Map() // bulletId -> [issueIndex]
   issues.forEach((iss, idx) => {
-    const bulletIds = extractBulletIds(iss.evidence)
+    const bulletIds = extractBulletIds(iss?.evidence)
     for (const bId of bulletIds) {
       if (!issueBulletMap.has(bId)) issueBulletMap.set(bId, [])
       issueBulletMap.get(bId).push(idx)

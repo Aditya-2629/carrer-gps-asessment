@@ -234,6 +234,7 @@ export const KNOWN_CERTIFICATIONS = [
  * @param {Object} canonicalResume
  * @returns {Array<Object>} Deduplicated certifications
  */
+const s66 = (v) => (typeof v === 'string' ? v.trim() : (typeof v === 'number' && Number.isFinite(v) ? String(v) : '')) // Round66: array cert naam crash/fake nahi, cert bold lane se alag detection honesty
 export function detectCertifications(canonicalResume) {
   if (!canonicalResume || typeof canonicalResume !== 'object') {
     return []
@@ -245,17 +246,18 @@ export function detectCertifications(canonicalResume) {
   // 1. Existing parsed certifications from dedicated section
   if (Array.isArray(canonicalResume.certifications)) {
     for (const cert of canonicalResume.certifications) {
-      if (!cert || !cert.name) continue
-      const cleanName = cert.name.trim()
+      if (!cert || typeof cert !== 'object') continue
+      const cleanName = s66(cert.name)
+      if (!cleanName) continue
       const normKey = cleanName.toLowerCase()
       if (!seenNames.has(normKey)) {
         seenNames.add(normKey)
         detected.push({
-          id: cert.id || `cert_${String(detected.length + 1).padStart(3, '0')}`,
+          id: s66(cert.id) || `cert_${String(detected.length + 1).padStart(3, '0')}`,
           name: cleanName,
-          issuer: cert.issuer || '',
-          year: cert.year || '',
-          category: cert.category || 'General',
+          issuer: s66(cert.issuer),
+          year: s66(cert.year),
+          category: s66(cert.category) || 'General',
           source: 'section',
         })
       }
@@ -263,7 +265,7 @@ export function detectCertifications(canonicalResume) {
   }
 
   // 2. Scan skill names
-  const skillNames = (canonicalResume.skills || []).map((s) => s.name || s).filter(Boolean)
+  const skillNames = (Array.isArray(canonicalResume.skills) ? canonicalResume.skills : []).map((s) => s66(s && typeof s === 'object' ? s.name : s)).filter(Boolean)
   for (const skill of skillNames) {
     for (const certDef of KNOWN_CERTIFICATIONS) {
       if (certDef.pattern.test(skill)) {
@@ -284,7 +286,7 @@ export function detectCertifications(canonicalResume) {
   }
 
   // 3. Scan summary text
-  const summaryText = canonicalResume.summary?.text || ''
+  const summaryText = s66(canonicalResume.summary?.text)
   if (summaryText) {
     for (const certDef of KNOWN_CERTIFICATIONS) {
       if (certDef.pattern.test(summaryText)) {
@@ -306,9 +308,9 @@ export function detectCertifications(canonicalResume) {
 
   // 4. Scan experience and project bullets
   const allBullets = [
-    ...(canonicalResume.experience || []).flatMap((e) => e.bullets || []),
-    ...(canonicalResume.projects || []).flatMap((p) => p.bullets || []),
-  ].map((b) => b.text || '').filter(Boolean)
+    ...(Array.isArray(canonicalResume.experience) ? canonicalResume.experience : []).flatMap((e) => (Array.isArray(e?.bullets) ? e.bullets : [])),
+    ...(Array.isArray(canonicalResume.projects) ? canonicalResume.projects : []).flatMap((p) => (Array.isArray(p?.bullets) ? p.bullets : [])),
+  ].map((b) => s66(b && typeof b === 'object' ? b.text : b)).filter(Boolean)
 
   for (const bulletText of allBullets) {
     for (const certDef of KNOWN_CERTIFICATIONS) {

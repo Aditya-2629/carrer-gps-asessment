@@ -5,6 +5,7 @@
  * Does NOT classify or score section quality.
  */
 
+const s72=(v)=>typeof v==='string'?v:'' // Round72 array text asal fake/crash nahi
 export function analyzeSections(canonicalResume) {
   if (!canonicalResume || typeof canonicalResume !== 'object') {
     return {
@@ -22,12 +23,7 @@ export function analyzeSections(canonicalResume) {
   }
 
   // 1. Summary
-  const summaryText =
-    (typeof canonicalResume.summary === 'string'
-      ? canonicalResume.summary
-      : canonicalResume.summary?.text) ||
-    canonicalResume.candidate?.summary ||
-    ''
+  const summaryText = s72(canonicalResume.summary) || s72(canonicalResume.summary?.text) || s72(canonicalResume.candidate?.summary) // Round72 array summary crash nahi
   const summaryClean = summaryText.trim()
   const summaryExists = summaryClean.length > 0
   const summaryWords = summaryExists ? summaryClean.split(/\s+/).filter(Boolean).length : 0
@@ -63,9 +59,9 @@ export function analyzeSections(canonicalResume) {
   // 5. Skills
   let skillItems = 0
   if (Array.isArray(canonicalResume.skills)) {
-    skillItems = canonicalResume.skills.length
+    skillItems = canonicalResume.skills.filter((x)=>s72(x)||s72(x?.name)).length // Round72 nested array skill count fake nahi
   } else if (canonicalResume.skills?.items && Array.isArray(canonicalResume.skills.items)) {
-    skillItems = canonicalResume.skills.items.length
+    skillItems = canonicalResume.skills.items.filter((x)=>s72(x)||s72(x?.name)).length
   } else if (typeof canonicalResume.skills?.text === 'string') {
     skillItems = canonicalResume.skills.text.split(/[,|•▪]/).filter(Boolean).length
   }
@@ -79,9 +75,9 @@ export function analyzeSections(canonicalResume) {
 
   // 7. Contact info
   const contact = canonicalResume.candidate?.contact || {}
-  const hasEmail = Boolean(contact.email && contact.email !== 'N/A' && contact.email.includes('@'))
-  const hasPhone = Boolean(contact.phone && contact.phone !== 'N/A' && /\d{3}/.test(contact.phone))
-  const hasLocation = Boolean(contact.location && contact.location !== 'N/A' && contact.location.length > 2)
+  const hasEmail = Boolean(s72(contact.email) && s72(contact.email) !== 'N/A' && s72(contact.email).includes('@')) // Round72 array contact fake nahi
+  const hasPhone = Boolean(s72(contact.phone) && s72(contact.phone) !== 'N/A' && /\d{3}/.test(s72(contact.phone)))
+  const hasLocation = Boolean(s72(contact.location) && s72(contact.location) !== 'N/A' && s72(contact.location).length > 2)
 
   return {
     summary: {

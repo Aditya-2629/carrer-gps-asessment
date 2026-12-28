@@ -12,6 +12,10 @@
  */
 
 import crypto from 'crypto'
+// Round62: ['10']/true Number()/isNaN se asal senior YOE/bucket fake
+const n62=(v)=>typeof v==='number'&&Number.isFinite(v)?v:(typeof v==='string'&&/^\d+(?:\.\d+)?$/.test(v.trim())?Number(v.trim()):null)
+// Round69: array/object String() coercion se asal fake/crash nahi
+const s69=(v)=>typeof v==='string'?v:(typeof v==='number'&&Number.isFinite(v)?String(v):'')
 
 export const CONTROLLED_ROLES = [
   {
@@ -224,7 +228,7 @@ const MONTH_INDEX = { jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,sept
 
 /** "July 2024" | "Jul 2024" | "07/2024" | "2024-07" | "2024" | "Present" -> month index (year*12+month) */
 export function parseResumeMonth(value, { isEnd = false, now = new Date() } = {}) {
-  const raw = String(value || '').trim()
+  const raw = s69(value).trim()
   if (!raw) return null
   if (/^(present|current|now|till date|to date|ongoing)$/i.test(raw)) {
     return now.getFullYear() * 12 + now.getMonth()
@@ -246,12 +250,12 @@ function experienceIntervals(canonicalResume, now) {
   const nowMonth = now.getFullYear() * 12 + now.getMonth()
   const intervals = []
   for (const e of list) {
-    const title = String(e?.role || e?.title || '')
+    const title = s69(e?.role || e?.title)
     if (/\b(intern|internship|trainee|apprentice)\b/i.test(title)) continue
     let startRaw = e?.startDate || e?.start_date || e?.from || ''
     let endRaw = e?.endDate || e?.end_date || e?.to || (e?.isCurrent ? 'Present' : '')
     if (!startRaw && (e?.dates || e?.duration)) {
-      const parts = String(e.dates || e.duration).split(/\s+(?:to|–|—|-)\s+/i).map((x) => x.trim()).filter(Boolean)
+      const parts = s69(e.dates || e.duration).split(/\s+(?:to|–|—|-)\s+/i).map((x) => x.trim()).filter(Boolean)
       if (parts.length >= 2) { startRaw = parts[0]; endRaw = parts[parts.length - 1] }
     }
     const start = parseResumeMonth(startRaw, { now })
@@ -293,12 +297,12 @@ export function extractResumeYearsDetailed(canonicalResume = null, resumeText = 
     canonicalResume?.years_of_experience ??
     canonicalResume?.candidate?.experienceYears ??
     canonicalResume?.candidate?.experienceSummary?.totalYears
-  if (directYears != null && !isNaN(directYears) && Number(directYears) > 0) {
-    return { years: Number(directYears), source: 'parser_total', isEstimate: true,
+  if (n62(directYears) != null && n62(directYears) > 0) {
+    return { years: n62(directYears), source: 'parser_total', isEstimate: true,
       label: 'estimate: parser totalExperienceYears (dates not found)' }
   }
 
-  const text = ((typeof canonicalResume?.summary === 'string' ? canonicalResume.summary : canonicalResume?.summary?.text || '') + ' ' + (resumeText || '')).toLowerCase()
+  const text = ((typeof canonicalResume?.summary === 'string' ? canonicalResume.summary : (typeof canonicalResume?.summary?.text==='string'?canonicalResume.summary.text:'')) + ' ' + (typeof resumeText==='string'?resumeText:'')).toLowerCase()
   const expMatches = [
     /(\d+)\+?\s*(?:years|yrs)(?:\s*of)?\s*(?:experience|exp)/i,
     /experience\s*(?:of)?\s*(\d+)\+?\s*(?:years|yrs)/i,
@@ -389,7 +393,7 @@ export function mapYearsToBucket(years) {
     if (m) years = parseInt(m[0], 10)
     else return '3-5'
   }
-  if (isNaN(years)) return '3-5'
+  if (typeof years !== 'number' || !Number.isFinite(years)) return '3-5'
   if (years <= 2) return '0-2'
   if (years <= 5) return '3-5'
   if (years <= 8) return '6-8'
@@ -401,8 +405,8 @@ export function mapYearsToBucket(years) {
  * without false-matching substrings (e.g. 'ui' inside 'build'/'suite', 'api' inside 'capital').
  */
 export function hasWordToken(query = '', term = '') {
-  const q = String(query || '').toLowerCase()
-  const t = String(term || '').toLowerCase().trim()
+  const q = s69(query).toLowerCase()
+  const t = s69(term).toLowerCase().trim()
   if (!q || !t) return false
   const escaped = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:[^a-z0-9]|$)`, 'i').test(q)
@@ -436,14 +440,14 @@ function detectIndustryFallback(query = '') {
  */
 export function normalizeRoleTaxonomy(rawRole = '', contextText = '') {
   // Strip parenthetical/bracket noise and seniority terms from role title
-  const cleanRole = (rawRole || '')
+  const cleanRole = s69(rawRole)
     .replace(/\s*\([^)]*\)/g, ' ')
     .replace(/\s*\[[^\]]*\]/g, ' ')
     .replace(/\b(senior|sr\.?|junior|jr\.?|lead|principal|staff|associate|intern|director|head\s+of)\b/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim()
 
-  const query = `${cleanRole} ${contextText}`.toLowerCase().trim()
+  const query = `${cleanRole} ${s69(contextText)}`.toLowerCase().trim()
 
   for (const roleDef of CONTROLLED_ROLES) {
     // Check synonyms using word-boundary token matching
@@ -476,7 +480,7 @@ export function normalizeRoleTaxonomy(rawRole = '', contextText = '') {
 
   // Fallback: slugify clean title without forcing an unrelated role
   const clean = cleanRole.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'general-professional'
-  const formattedName = cleanRole.trim() || rawRole.trim() || 'General Professional'
+  const formattedName = cleanRole.trim() || s69(rawRole).trim() || 'General Professional'
   const fallbackSpec = detectIndustryFallback(query)
 
   return {
@@ -497,7 +501,7 @@ export const DOMAIN_SLUG_LABELS = {
 }
 
 export function formatSpecializationLabel(slug = 'general') {
-  const key = String(slug || 'general').toLowerCase().trim()
+  const key = s69(slug || 'general').toLowerCase().trim()
   return DOMAIN_SLUG_LABELS[key] || (key && key !== 'general' ? key.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'general')
 }
 
@@ -511,7 +515,7 @@ export const DOMAIN_SLUGS = ['healthcare', 'fintech', 'supply-chain', 'ai-genai'
  * domainOnlySlug, and the specialization in specializationSlug.
  */
 export function parseBucketKey(bucketKey = '') {
-  const parts = String(bucketKey || '').split('::').filter(Boolean)
+  const parts = s69(bucketKey).split('::').filter(Boolean)
   if (parts.length >= 3) {
     const middleSlug = parts[1]
     const isDomain = DOMAIN_SLUGS.includes(middleSlug)
@@ -530,7 +534,7 @@ export function parseBucketKey(bucketKey = '') {
 
 /** Controlled specialization list — only these can go into a bucket key. */
 export function slugifySpecialization(value = '') {
-  const slug = String(value || '').toLowerCase().trim()
+  const slug = s69(value).toLowerCase().trim()
     .replace(/full[\s_-]?stack/g, 'full-stack')
     .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
   return slug
@@ -554,8 +558,8 @@ const SPEC_TITLE_ALIASES = {
 function paidExperienceCorpus(canonicalResume) {
   const list = canonicalResume?.experiences || canonicalResume?.experience || []
   if (!Array.isArray(list)) return { titles: '', corpus: '' }
-  const titles = list.map((e) => e?.role || e?.title || '').join(' ')
-  const corpus = list.map((e) => [e?.role || e?.title,
+  const titles = list.map((e) => s69(e?.role || e?.title)).join(' ')
+  const corpus = list.map((e) => [s69(e?.role || e?.title),
     ...(Array.isArray(e?.bullets) ? e.bullets.map((b) => (typeof b === 'string' ? b : b?.text || '')) : [])].join(' ')).join(' ')
   return { titles, corpus }
 }
@@ -591,7 +595,7 @@ export function detectControlledSpecialization({
     return { slug: inferredSlug, source: 'llm_inferred_grounded', evidenceHits: evidence.length }
   }
 
-  const titleText = `${targetRole} ${titles}`.toLowerCase()
+  const titleText = `${s69(targetRole)} ${titles}`.toLowerCase()
   for (const c of candidates) {
     const aliases = SPEC_TITLE_ALIASES[c.slug] || [c.slug.replace(/-/g, ' ')]
     if (aliases.some((a) => hasWordToken(titleText, a))) {
@@ -615,21 +619,21 @@ export function detectControlledSpecialization({
  */
 export function detectCandidateDomainSlug(canonicalResume = null, targetRole = '', resumeText = '') {
   const expText = (canonicalResume?.experiences || canonicalResume?.experience || [])
-    .map((e) => [e?.company, e?.role || e?.title, ...(Array.isArray(e?.bullets) ? e.bullets.map((b) => (typeof b === 'string' ? b : b?.text || '')) : [])].join(' '))
+    .map((e) => [s69(e?.company), s69(e?.role || e?.title), ...(Array.isArray(e?.bullets) ? e.bullets.map((b) => (typeof b === 'string' ? b : b?.text || '')) : [])].join(' '))
     .join(' ')
   const projText = (canonicalResume?.projects || [])
-    .map((p) => [p?.title || p?.name, p?.techStack, ...(Array.isArray(p?.bullets) ? p.bullets.map((b) => (typeof b === 'string' ? b : b?.text || '')) : [])].join(' '))
+    .map((p) => [s69(p?.title || p?.name), s69(p?.techStack), ...(Array.isArray(p?.bullets) ? p.bullets.map((b) => (typeof b === 'string' ? b : b?.text || '')) : [])].join(' '))
     .join(' ')
   const skillsText = Array.isArray(canonicalResume?.skills)
     ? canonicalResume.skills.map((s) => (typeof s === 'string' ? s : s?.name || '')).join(' ')
-    : (canonicalResume?.skills && typeof canonicalResume.skills === 'object' ? Object.values(canonicalResume.skills).flat().join(' ') : '')
+    : (canonicalResume?.skills && typeof canonicalResume.skills === 'object' ? Object.values(canonicalResume.skills).flat().map(s69).join(' ') : '')
   const corpus = [
-    targetRole,
+    s69(targetRole),
     canonicalResume?.summary?.text || (typeof canonicalResume?.summary === 'string' ? canonicalResume.summary : ''),
     expText,
     projText,
     skillsText,
-    resumeText,
+    s69(resumeText),
   ].filter(Boolean).join(' ')
 
   if (!corpus.trim()) return 'general'
@@ -688,8 +692,8 @@ export function resolveMarketBucket({
   if (yearsDetail?.source === 'resume_dates') {
     explicitResumeYears = yearsDetail.years
     yearsSource = yearsDetail.source; yearsIsEstimate = false; yearsLabel = yearsDetail.label
-  } else if (totalExperienceYears != null && !isNaN(totalExperienceYears) && Number(totalExperienceYears) > 0) {
-    explicitResumeYears = Number(totalExperienceYears)
+  } else if (n62(totalExperienceYears) != null && n62(totalExperienceYears) > 0) {
+    explicitResumeYears = n62(totalExperienceYears)
     yearsSource = 'parser_total'; yearsIsEstimate = true
     yearsLabel = 'estimate: caller totalExperienceYears (dates not found)'
   } else if (yearsDetail) {

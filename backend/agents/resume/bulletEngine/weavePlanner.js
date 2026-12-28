@@ -28,7 +28,14 @@ import { anchorScore } from './anchorScore.js'
 // gate); re-exported here for existing callers.
 export { anchorScore }
 
-export const isProjectSection = (section) => /^projects?$/i.test(String(section || '').trim())
+// Round60: ['80']/true Number()/String() se asal JD count/skill fake
+// ban jaata tha — sirf asal number, saaf numeric string, asal string gine.
+const n60 = (v) => (typeof v === 'number' && Number.isFinite(v) ? v
+  : typeof v === 'string' && /^-?\d+(?:\.\d+)?$/.test(v.trim()) ? Number(v.trim()) : null)
+const s60 = (v) => (typeof v === 'string' ? v : '')
+
+
+export const isProjectSection = (section) => /^projects?$/i.test(s60(section).trim())
 
 export const DOMAIN_PATTERNS = {
   healthcare: /\b(hipaa|clinical|patient|healthcare|claims|payer|medicaid|medicare|ehr|emr|hl7|fhir|icd-?10|provider\s+billing|hospital|pharma)\b/i,
@@ -49,7 +56,7 @@ const DOMAIN_SKILLS = {
 }
 
 export function domainOfText(text = '') {
-  const clean = foldUnicode(text)
+  const clean = foldUnicode(s60(text))
   let best = null
   let bestHits = 0
   for (const [domain, re] of Object.entries(DOMAIN_PATTERNS)) {
@@ -60,7 +67,7 @@ export function domainOfText(text = '') {
 }
 
 export function domainOfSkill(skill = '') {
-  const low = String(skill || '').toLowerCase().trim()
+  const low = s60(skill).toLowerCase().trim()
   for (const [domain, skills] of Object.entries(DOMAIN_SKILLS)) {
     if (skills.includes(low)) return domain
   }
@@ -75,7 +82,7 @@ export function computeDomainWeights(classified = []) {
   const expCounts = {}
   const projCounts = {}
   for (const c of classified || []) {
-    const d = domainOfText(`${c.roleTitle || ''} ${c.text || ''}`)
+    const d = domainOfText(`${s60(c?.roleTitle)} ${s60(c?.text)}`)
     if (!d) continue
     if (isProjectSection(c.section)) projCounts[d] = (projCounts[d] || 0) + 1
     else expCounts[d] = (expCounts[d] || 0) + 1
@@ -94,8 +101,10 @@ export function computeDomainWeights(classified = []) {
 }
 
 /** Tier rule mirrors keywordAlignment.computeMarketSkillTier + preferred-only correction. */
-export function tierForEvidence({ jdCount, totalJds, requiredCount, preferredCount, tier }) {
-  let t = tier || null
+export function tierForEvidence({ jdCount: jdIn, totalJds: totalIn, requiredCount: reqIn, preferredCount: prefIn, tier } = {}) {
+  const jdCount = n60(jdIn); const totalJds = n60(totalIn)
+  const requiredCount = n60(reqIn); const preferredCount = n60(prefIn)
+  let t = ['Core','Supporting','Bonus'].includes(tier) ? tier : null
   if (!t && jdCount != null && totalJds > 0) {
     const pct = Math.round((jdCount / totalJds) * 100)
     t = pct >= 12 && jdCount >= 3 ? 'Core' : pct >= 5 && jdCount >= 3 ? 'Supporting' : 'Bonus'
@@ -117,21 +126,22 @@ export function tierForEvidence({ jdCount, totalJds, requiredCount, preferredCou
 export function normalizeJdEvidence(entry, { jdSampleSize = 0, isSample = false } = {}) {
   if (!entry) return null
   const skill = typeof entry === 'string'
-    ? entry
-    : String(entry.skill || entry.keyword || entry.name || '').trim()
+    ? entry.trim()
+    : (s60(entry.skill) || s60(entry.keyword) || s60(entry.name)).trim()
   if (!skill) return null
-  const obj = typeof entry === 'object' ? entry : {}
+  const obj = entry && typeof entry === 'object' && !Array.isArray(entry) ? entry : {}
   const jdCountRaw = obj.count ?? obj.jdCount ?? obj.frequency ?? null
   const totalRaw = obj.totalJds ?? obj.jdSampleSize ?? obj.sampleSize ?? jdSampleSize ?? null
-  const jdCount = jdCountRaw == null ? null : Number(jdCountRaw)
-  const totalJds = totalRaw == null || Number(totalRaw) === 0 ? null : Number(totalRaw)
-  const requiredCount = obj.requiredCount == null ? null : Number(obj.requiredCount)
-  const preferredCount = obj.preferredCount == null ? null : Number(obj.preferredCount)
+  const jdCount = n60(jdCountRaw)
+  const totalParsed = n60(totalRaw)
+  const totalJds = totalParsed == null || totalParsed === 0 ? null : totalParsed
+  const requiredCount = n60(obj.requiredCount)
+  const preferredCount = n60(obj.preferredCount)
   const tier = tierForEvidence({
     jdCount, totalJds, requiredCount, preferredCount,
-    tier: obj.tier || obj.category || obj.band || null,
+    tier: s60(obj.tier) || s60(obj.category) || s60(obj.band) || null,
   })
-  const sample = Boolean(obj.isSample ?? isSample)
+  const sample = (obj.isSample ?? isSample) === true // Round79 array isSample SAMPLE label fake nahi
   const labelParts = []
   if (jdCount != null && totalJds) labelParts.push(`in ${jdCount} of ${totalJds} JDs`)
   else labelParts.push('JD frequency not available for this skill')
@@ -147,7 +157,7 @@ export function normalizeJdEvidence(entry, { jdSampleSize = 0, isSample = false 
     requiredCount,
     preferredCount,
     tier,
-    percentage: obj.weightedPercentage ?? obj.percentage ??
+    percentage: n60(obj.weightedPercentage) ?? n60(obj.percentage) ??
       (jdCount != null && totalJds ? Math.round((jdCount / totalJds) * 100) : null),
     isSample: sample,
     preferredOnly: requiredCount === 0 && preferredCount != null && preferredCount > 0,
@@ -226,7 +236,7 @@ export function planWeaves({
     // Domain-compliance skill with NO domain evidence anywhere (HIPAA
     // anchored only by generic audit/compliance words) never weaves:
     // preparation document only until real domain work is confirmed.
-    if (skillDomain && !classified.some((c) => domainOfText(`${c.roleTitle || ''} ${c.text || ''}`) === skillDomain)) {
+    if (skillDomain && !classified.some((c) => domainOfText(`${s60(c?.roleTitle)} ${s60(c?.text)}`) === skillDomain)) {
       const missingCore0 = lane0 === 'missing' && evidence.tier === 'Core' && !evidence.preferredOnly
       return {
         ...base, lane: 'prep_doc_only', missingCore: missingCore0,
@@ -273,7 +283,7 @@ export function planWeaves({
 
   for (const entry of skillsToProve || []) {
     const ev = normalizeJdEvidence(entry, { jdSampleSize, isSample: isSampleJdData }) ||
-      { skill: String(entry), label: 'claimed in summary/Skills section, not proven in bullets', tier: 'Bonus', preferredOnly: false }
+      { skill: s60(entry) || 'skill', label: 'claimed in summary/Skills section, not proven in bullets', tier: 'Bonus', preferredOnly: false }
     const k = canonicalSkillKey(ev.skill)
     if (plannedKeys.has(k)) {
       const existing = plans.find((p) => canonicalSkillKey(p.skill) === k)
