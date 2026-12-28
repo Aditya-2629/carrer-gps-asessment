@@ -32,7 +32,8 @@ const percentValueOf = (expr) => {
   if (!m) return null
   if (/^[\d,.]+$/.test(m[1])) return Number(m[1].replace(/,/g, ''))
   const parts = m[1].split(/[-\s]+/).filter(Boolean)
-  if (parts.some((p) => !(p in WORD_VALUES))) return null
+  // Round53: 'constructor' in WORD_VALUES inherited true tha.
+  if (parts.some((p) => !Object.prototype.hasOwnProperty.call(WORD_VALUES, p))) return null
   let total = 0
   for (const p of parts) total = p === 'hundred' ? (total || 1) * 100 : total + WORD_VALUES[p]
   return total
@@ -81,9 +82,20 @@ function stripGrammarBroken(out, addedMetrics) {
 }
 
 export function stripSuggestedMetrics(text, addedMetrics = []) {
-  let out = String(text || '')
-  for (const metric of addedMetrics || []) {
-    const raw = String(metric || '')
+  // Round53: text array String() se asal bullet, metrics string
+  // char-char / object crash, metric true 'true' shabd strip karta
+  // tha. Sirf asal string text + array of string/number metrics;
+  // garbage metric par fail-closed (null), bullet exclude hoga.
+  if (typeof text !== 'string' || !Array.isArray(addedMetrics)) return null
+  const metrics = []
+  for (const metric of addedMetrics) {
+    if (typeof metric === 'string' && metric.trim()) metrics.push(metric)
+    else if (typeof metric === 'number' && Number.isFinite(metric)) metrics.push(String(metric))
+    else return null
+  }
+  let out = text
+  for (const metric of metrics) {
+    const raw = metric
     if (/%|percent/i.test(raw)) {
       out = stripPercentValue(out, raw)
       continue
@@ -130,11 +142,14 @@ export function stripSuggestedMetrics(text, addedMetrics = []) {
   // Dangling-qualifier cleanup for every metric kind, not just
   // percents: "cutting requests by about." -> "cutting requests".
   out = out
+    // Round53: "cutting effort by 25% weekly" strip ke baad
+    // "effort by weekly" torn line bachta tha — dangling by hatao.
+    .replace(/\s+\bby\s+(?=(?:weekly|daily|monthly|annually|yearly|across)\b)/gi, ' ')
     .replace(/\s+\bby\s+(?:about|around|roughly|approximately|approx\.?|nearly|almost)?\s*(?=[,.;:]|$)/gi, '')
     .replace(/\s+\b(?:about|around|roughly|approximately|approx\.?|nearly|almost)\s*(?=[,.;:]|$)/gi, '')
   out = out.replace(/\s{2,}/g, ' ').replace(/\s+([,.;:])/g, '$1').trim()
-  for (const metric of addedMetrics || []) {
-    const raw = String(metric || '')
+  for (const metric of metrics) {
+    const raw = metric
     if (/%|percent/i.test(raw)) {
       const target = percentValueOf(raw)
       const surviving = [...out.matchAll(PERCENT_EXPR_RE)]
@@ -152,11 +167,11 @@ export function stripSuggestedMetrics(text, addedMetrics = []) {
     }
   }
   // A surviving fraction claim of a stripped family fails closed.
-  for (const metric of addedMetrics || []) {
+  for (const metric of metrics) {
     const family = parseFractionDeclaration(metric)?.family
     if (family && fractionClaimsIn(out).some((f) => f.family === family)) return null
   }
-  if (stripGrammarBroken(out, addedMetrics)) return null
+  if (stripGrammarBroken(out, metrics)) return null
   return out || null
 }
 

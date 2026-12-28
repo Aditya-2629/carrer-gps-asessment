@@ -10,22 +10,33 @@
 // signals come from resume bullets, risks from suggested/unverified
 // claims, gaps from JD-missing/prep-verify lists.
 
-const arr = (v) => (Array.isArray(v) ? v : v == null || v === '' ? [] : [v])
-const clean = (v) => String(v || '').replace(/\s+/g, ' ').trim()
-const hasNumber = (t) => /\d/.test(String(t || ''))
+// Round53: arr() string ko [string] aur clean() array/object ko
+// 'SQL,Python'/'[object Object]' bana deta tha — prep doc mein fake
+// claim/skill. Sirf asal array/plain/string (number sirf text lane).
+const arr = (v) => (Array.isArray(v) ? v : [])
+const plain = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null)
+const clean = (v) => (typeof v === 'string' ? v
+  : typeof v === 'number' && Number.isFinite(v) ? String(v) : '')
+  .replace(/\s+/g, ' ').trim()
+const str = (v) => (typeof v === 'string' ? clean(v) : '')
+const hasNumber = (t) => /\d/.test(str(t))
 
 const DIFFICULTY_ORDER = { easy: 0, medium: 1, hard: 2 }
 
 function bulletText(b) {
-  return clean(b?.rewritten || b?.rewrittenText || b?.text || b?.original || '')
+  if (!plain(b)) return ''
+  return str(b.rewritten) || str(b.rewrittenText) || str(b.text) || str(b.original)
 }
 function originalText(b) {
-  return clean(b?.original || b?.originalText || '')
+  if (!plain(b)) return ''
+  return str(b.original) || str(b.originalText)
 }
 
 /** Strongest signals: original-number bullets first, then tool-dense. */
-export function strongestSignals({ resume = null, linkedin = null, max = 5 } = {}) {
-  const bullets = arr(resume?.bullets)
+export function strongestSignals(opts = {}) {
+  const { resume = null, linkedin = null } = plain(opts) || {}
+  const max = Number.isInteger(opts?.max) && opts.max >= 0 && opts.max <= 20 ? opts.max : 5
+  const bullets = arr(plain(resume)?.bullets).filter(plain)
   const scored = bullets.map((b, i) => {
     const orig = originalText(b)
     const text = bulletText(b)
@@ -33,9 +44,10 @@ export function strongestSignals({ resume = null, linkedin = null, max = 5 } = {
     if (hasNumber(orig)) score += 4 // candidate's own number, not suggested
     if (arr(b.addedKeywords).length) score += 1
     if (/\b(?:SQL|Python|Excel|Tableau|Power BI|AWS|Azure|React|Node|Epic|EHR|Salesforce|HubSpot|Workday|SAP)\b/i.test(text)) score += 2
-    if (b.isCurrentRole) score += 1
+    if (b.isCurrentRole === true) score += 1
     if (b.section === 'projects') score -= 1
-    return { bulletId: b.bulletId || null, company: b.company || '', text, score, i,
+    return { bulletId: typeof b.bulletId === 'string' || typeof b.bulletId === 'number' ? b.bulletId : null,
+      company: str(b.company), text, score, i,
       evidence: hasNumber(orig) ? 'your own number in the original bullet'
         : 'named tools/work in the bullet' }
   }).filter((s) => s.text.length >= 30)
@@ -43,9 +55,11 @@ export function strongestSignals({ resume = null, linkedin = null, max = 5 } = {
   const signals = scored.slice(0, max).map((s) => ({
     bulletId: s.bulletId, company: s.company, signal: s.text, evidence: s.evidence,
   }))
-  if (linkedin?.dataAvailable && typeof linkedin.score === 'number' && linkedin.score >= 75) {
+  const li = plain(linkedin)
+  if (li?.dataAvailable === true && typeof li.score === 'number'
+    && Number.isFinite(li.score) && li.score >= 75 && li.score <= 100) {
     signals.push({ bulletId: null, company: '',
-      signal: `LinkedIn profile scores ${linkedin.score} with ${linkedin.truthIssues?.length || 0} truth issue(s) — recruiter search should find you.`,
+      signal: `LinkedIn profile scores ${li.score} with ${arr(li.truthIssues).length} truth issue(s) — recruiter search should find you.`,
       evidence: 'one-score LinkedIn audit' })
   }
   return signals.slice(0, max)
@@ -56,26 +70,33 @@ export function strongestSignals({ resume = null, linkedin = null, max = 5 } = {
  * Suggested metrics/findings and woven missing skills are the risky
  * claims; each keeps basis/defence/swap/verify (Crafture USP).
  */
-export function claimCards({ cards = [], resume = null } = {}) {
+export function claimCards(opts = {}) {
+  const { resume = null } = plain(opts) || {}
+  const cards = arr(plain(opts)?.cards).filter(plain)
   const out = []
   for (const c of cards) {
+    const claim = str(c.metric) || (typeof c.metric === 'number' && Number.isFinite(c.metric) ? c.metric : '')
+    if (claim === '') continue
     out.push({
-      id: c.id, kind: c.kind, claim: c.metric,
-      risk: c.basisMissing ? 'high' : 'medium',
-      evidence: clean(c.suggested) || clean(c.original),
+      id: str(c.id) || `C-${String(out.length + 1).padStart(2, '0')}`,
+      kind: str(c.kind), claim,
+      risk: c.basisMissing === true ? 'high' : 'medium',
+      evidence: str(c.suggested) || str(c.original),
       implied: c.kind === 'suggested_finding'
         ? 'You can explain how you found this and how you checked it.'
         : 'You know the scope, period and source behind this number.',
-      probe: c.interviewQuestion || `How did you get "${c.metric}"?`,
-      basis: c.basis, defence: c.defence,
-      swap: c.swapInstruction, verify: c.verifyInstruction,
-      yourNumber: c.yourNumber,
+      probe: str(c.interviewQuestion) || `How did you get "${claim}"?`,
+      basis: str(c.basis), defence: str(c.defence),
+      swap: str(c.swapInstruction), verify: str(c.verifyInstruction),
+      yourNumber: typeof c.yourNumber === 'string' || typeof c.yourNumber === 'number' ? c.yourNumber : null,
     })
   }
   const seen = new Set(out.map((c) => String(c.claim).toLowerCase()))
-  for (const b of arr(resume?.bullets)) {
-    for (const skill of arr(b.wovenMissingSkills)) {
-      const key = String(skill).toLowerCase()
+  for (const b of arr(plain(resume)?.bullets).filter(plain)) {
+    for (const rawSkill of arr(b.wovenMissingSkills)) {
+      const skill = str(rawSkill)
+      if (!skill) continue
+      const key = skill.toLowerCase()
       if (seen.has(key)) continue
       seen.add(key)
       out.push({
@@ -98,7 +119,7 @@ export function claimCards({ cards = [], resume = null } = {}) {
   // are labelled original_claim, never counted as suggested metrics.
   if (out.length < 5) {
     const usedBullets = new Set(out.map((c) => clean(c.evidence).toLowerCase()))
-    const candidates = arr(resume?.bullets)
+    const candidates = arr(plain(resume)?.bullets).filter(plain)
       .map((b, i) => ({ b, i, orig: originalText(b), text: bulletText(b) }))
       .filter(({ text }) => text.length >= 40 && !usedBullets.has(text.toLowerCase()))
       .sort((a, b2) => (hasNumber(b2.orig) - hasNumber(a.orig)) || a.i - b2.i)
@@ -122,7 +143,7 @@ export function claimCards({ cards = [], resume = null } = {}) {
         swap: 'No swap needed. Correct it only if your real number differs.',
         verify: 'Confirm this still matches your real work before sending.',
         yourNumber: ownNumber || null,
-        bulletId: b.bulletId || null,
+        bulletId: typeof b.bulletId === 'string' || typeof b.bulletId === 'number' ? b.bulletId : null,
       })
     }
   }
@@ -131,7 +152,8 @@ export function claimCards({ cards = [], resume = null } = {}) {
 }
 
 /** Aggregate gaps into themes instead of a flat repeated list. */
-export function aggregateGaps({ prepVerify = [], missingSkills = [], unknowns = [] } = {}) {
+export function aggregateGaps(opts = {}) {
+  const { prepVerify = [], missingSkills = [], unknowns = [] } = plain(opts) || {}
   const themes = new Map()
   const add = (theme, item) => {
     if (!themes.has(theme)) themes.set(theme, [])
@@ -149,11 +171,11 @@ export function aggregateGaps({ prepVerify = [], missingSkills = [], unknowns = 
     return 'JD labels to confirm'
   }
   for (const v of arr(prepVerify)) {
-    const skill = clean(v?.skill || v)
+    const skill = str(plain(v)?.skill) || str(v)
     if (skill) add(themeOf(skill), skill)
   }
   for (const s of arr(missingSkills)) {
-    const skill = clean(s?.skill || s?.name || s)
+    const skill = str(plain(s)?.skill) || str(plain(s)?.name) || str(s)
     if (skill) add(themeOf(skill), skill)
   }
   const gaps = [...themes.entries()].map(([theme, items]) => ({
@@ -164,7 +186,7 @@ export function aggregateGaps({ prepVerify = [], missingSkills = [], unknowns = 
         ? 'Prepare a 60-second workflow walk-through per label you keep.'
         : 'Prepare one short example with a date, your part, and the result.',
   }))
-  const unknownList = arr(unknowns).map(clean).filter(Boolean).slice(0, 5)
+  const unknownList = arr(unknowns).map(str).filter(Boolean).slice(0, 5)
   if (unknownList.length) gaps.push({
     theme: 'Diagnosis unknowns — answer these for yourself first',
     items: unknownList, count: unknownList.length,
@@ -176,13 +198,18 @@ export function aggregateGaps({ prepVerify = [], missingSkills = [], unknowns = 
 const SKELETON = 'Good-answer skeleton: context (1 line) -> your part (not the team\'s) -> method/tool -> number and where it came from -> result -> one limit or what you would do next. Fill it with your real facts only.'
 
 /** Easiest-first questions, each with difficulty + why it gets asked. */
-export function prepQuestions({ signals = [], claims = [], gaps = [], targetRole = '' } = {}) {
+export function prepQuestions(opts = {}) {
+  const o = plain(opts) || {}
+  const signals = arr(o.signals).filter(plain)
+  const claims = arr(o.claims).filter(plain)
+  const gaps = arr(o.gaps).filter(plain)
+  const targetRole = str(o.targetRole)
   const qs = []
-  if (signals[0]) qs.push({
+  if (signals[0] && str(signals[0].signal)) qs.push({
     difficulty: 'easy',
     question: 'Tell me about the work you are most proud of in your current or last role.',
     whyAsked: 'Opens almost every screen; your strongest signal should be the answer.',
-    skeleton: SKELETON, anchor: signals[0].signal,
+    skeleton: SKELETON, anchor: str(signals[0].signal),
   })
   qs.push({
     difficulty: 'easy',
@@ -191,22 +218,24 @@ export function prepQuestions({ signals = [], claims = [], gaps = [], targetRole
     skeleton: 'Good-answer skeleton: where you are -> what this role adds -> one proof you can do the core work -> why now. No salary or visa detail unless asked.',
     anchor: null,
   })
-  for (const c of claims.slice(0, 6)) qs.push({
+  for (const c of claims.slice(0, 6)) { if (!str(c.probe)) continue; qs.push({
     difficulty: c.risk === 'high' ? 'hard' : 'medium',
-    question: c.probe,
+    question: str(c.probe),
     whyAsked: c.kind === 'woven_missing_skill'
       ? 'A JD label on the resume invites a hands-on check; adjacent work is not enough.'
       : 'Every suggested number must survive one follow-up about scope and source.',
-    skeleton: SKELETON, anchor: c.evidence, claimId: c.id,
-  })
+    skeleton: SKELETON, anchor: str(c.evidence) || null,
+    claimId: str(c.id) || null,
+  }) }
   for (const g of gaps.slice(0, 3)) {
-    if (!g.items.length) continue
+    const items = arr(g.items).map(str).filter(Boolean)
+    if (!items.length) continue
     qs.push({
       difficulty: 'medium',
-      question: `How would you handle ${g.items[0]} work in the first month?`,
+      question: `How would you handle ${items[0]} work in the first month?`,
       whyAsked: 'Tests the gap honestly: a concrete first-month plan beats pretending depth.',
       skeleton: 'Good-answer skeleton: what you already know -> what you would check first -> who/what you would learn from -> first small deliverable. Say plainly what you have not done.',
-      anchor: g.theme,
+      anchor: str(g.theme) || null,
     })
   }
   qs.push({
@@ -221,7 +250,8 @@ export function prepQuestions({ signals = [], claims = [], gaps = [], targetRole
 }
 
 /** Short time-boxed plan. Cap 120 minutes — calm, finishable. */
-export function timeBoxedPlan({ claims = [], questions = [] } = {}) {
+export function timeBoxedPlan(opts = {}) {
+  const claims = arr(plain(opts)?.claims).filter(plain)
   const high = claims.filter((c) => c.risk === 'high').length
   const blocks = [
     { minutes: 20, task: 'Swap/verify every suggested number: write your real number or remove the claim.' },
@@ -235,9 +265,14 @@ export function timeBoxedPlan({ claims = [], questions = [] } = {}) {
     note: 'One sitting. If time is short, do block 1 and the easy questions first.' }
 }
 
-export function buildPrepBrief({ name = 'Candidate', targetRole = '', cards = [],
-  prepVerify = [], unknowns = [], commentResponse = '', resume = null,
-  linkedin = null, missingSkills = [] } = {}) {
+export function buildPrepBrief(opts = {}) {
+  const o = plain(opts) || {}
+  const name = str(o.name) || 'Candidate'
+  const targetRole = str(o.targetRole)
+  const cards = arr(o.cards).filter(plain)
+  const { prepVerify = [], unknowns = [], resume = null,
+    linkedin = null, missingSkills = [] } = o
+  const commentResponse = str(o.commentResponse)
   const signals = strongestSignals({ resume, linkedin })
   const claims = claimCards({ cards, resume })
   const gaps = aggregateGaps({ prepVerify, missingSkills, unknowns })
@@ -261,10 +296,21 @@ export function buildPrepBrief({ name = 'Candidate', targetRole = '', cards = []
 const clip = (v, n) => { const t = clean(v); return t.length > n ? `${t.slice(0, n - 1)}…` : t }
 const SHORT_SKELETON = 'Good-answer skeleton: context -> your part -> method -> number + source -> result -> one limit.'
 
-export function renderPrepBriefMarkdown({ name = 'Candidate', targetRole = '',
-  signals = [], claims = [], gaps = [], questions = [], plan = null,
-  startHere = [], metricCount = 0, cardCount = 0, findingCount = 0,
-  commentResponse = '' } = {}) {
+export function renderPrepBriefMarkdown(opts = {}) {
+  const o = plain(opts) || {}
+  const name = str(o.name) || 'Candidate'
+  const targetRole = str(o.targetRole)
+  const signals = arr(o.signals).filter(plain)
+  const claims = arr(o.claims).filter(plain)
+  const gaps = arr(o.gaps).filter(plain)
+  const questions = arr(o.questions).filter(plain)
+  const plan = plain(o.plan)
+  const startHere = arr(o.startHere).map(str).filter(Boolean)
+  const count = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0)
+  const metricCount = count(o.metricCount)
+  const cardCount = count(o.cardCount)
+  const findingCount = count(o.findingCount)
+  const commentResponse = str(o.commentResponse)
   const lines = []
   lines.push(`# ${name} — interview preparation${targetRole ? ` (${targetRole})` : ''}`, '')
   lines.push(`Suggested metrics: ${metricCount} (prep cards: ${cardCount}; suggested findings: ${findingCount}, labelled separately — a finding is not a metric).`)
@@ -276,21 +322,21 @@ export function renderPrepBriefMarkdown({ name = 'Candidate', targetRole = '',
   }
   if (signals.length) {
     lines.push('## Your strongest signals — lead with these', '')
-    for (const s of signals) lines.push(`- ${s.signal} _(evidence: ${s.evidence}${s.company ? `, ${s.company}` : ''})_`)
+    for (const s of signals) { if (!str(s.signal)) continue; lines.push(`- ${str(s.signal)} _(evidence: ${str(s.evidence)}${str(s.company) ? `, ${str(s.company)}` : ''})_`) }
     lines.push('')
   }
   if (claims.length) {
     lines.push('## Claim cards — evidence, what it implies, likely probe', '')
     for (const c of claims) {
-      lines.push(`### ${c.id} — ${c.kind === 'suggested_finding' ? 'SUGGESTED FINDING (not a metric)' : c.kind === 'woven_missing_skill' ? 'SUGGESTED SKILL (unverified)' : c.kind === 'original_claim' ? 'YOUR OWN CLAIM (already in your resume)' : 'SUGGESTED'}: ${c.claim} [risk: ${c.risk}]`)
-      lines.push(`- Evidence: ${c.evidence}`)
-      lines.push(`- It implies: ${c.implied}`)
-      lines.push(`- Likely probe: ${c.probe}`)
+      lines.push(`### ${str(c.id)} — ${c.kind === 'suggested_finding' ? 'SUGGESTED FINDING (not a metric)' : c.kind === 'woven_missing_skill' ? 'SUGGESTED SKILL (unverified)' : c.kind === 'original_claim' ? 'YOUR OWN CLAIM (already in your resume)' : 'SUGGESTED'}: ${clean(c.claim)} [risk: ${['high','medium','low'].includes(c.risk) ? c.risk : 'medium'}]`)
+      lines.push(`- Evidence: ${str(c.evidence)}`)
+      lines.push(`- It implies: ${str(c.implied)}`)
+      lines.push(`- Likely probe: ${str(c.probe)}`)
       lines.push(`- Basis: ${clip(c.basis, 240)}`)
       lines.push(`- Defence: ${clip(c.defence, 240)}`)
-      lines.push(`- Swap: ${c.swap}`)
+      lines.push(`- Swap: ${str(c.swap)}`)
       lines.push(`- Verify: ${clip(c.verify, 200)}`)
-      if (c.yourNumber) lines.push(`- Your number: ${c.yourNumber}`)
+      if (clean(c.yourNumber)) lines.push(`- Your number: ${clean(c.yourNumber)}`)
       lines.push('')
     }
   } else {
@@ -299,27 +345,32 @@ export function renderPrepBriefMarkdown({ name = 'Candidate', targetRole = '',
   if (gaps.length) {
     lines.push('## Gaps, grouped — close themes, not a long list', '')
     for (const g of gaps) {
-      lines.push(`- **${g.theme}** (${g.count}): ${g.items.join('; ')}`)
-      lines.push(`  Action: ${g.action}`)
+      const items = arr(g.items).map(str).filter(Boolean)
+      if (!str(g.theme) || !items.length) continue
+      lines.push(`- **${str(g.theme)}** (${count(g.count) || items.length}): ${items.join('; ')}`)
+      lines.push(`  Action: ${str(g.action)}`)
     }
     lines.push('')
   }
   if (questions.length) {
     lines.push('## Questions, easiest first — with why each is asked', '')
     questions.forEach((q, i) => {
-      lines.push(`${i + 1}. [${q.difficulty}] ${q.question}`)
-      lines.push(`   Why asked: ${q.whyAsked}`)
+      if (!str(q.question)) return
+      lines.push(`${i + 1}. [${['easy','medium','hard'].includes(q.difficulty) ? q.difficulty : 'medium'}] ${str(q.question)}`)
+      lines.push(`   Why asked: ${str(q.whyAsked)}`)
       // Full skeleton lives in structured data; markdown repeats a
       // short form so 10 questions do not become a repetition wall.
-      lines.push(`   ${q.skeleton.startsWith('Good-answer skeleton: context') ? SHORT_SKELETON : clip(q.skeleton, 180)}`)
-      if (q.anchor) lines.push(`   Anchor: ${clip(q.anchor, 140)}`)
+      lines.push(`   ${str(q.skeleton).startsWith('Good-answer skeleton: context') ? SHORT_SKELETON : clip(q.skeleton, 180) || SHORT_SKELETON}`)
+      if (str(q.anchor)) lines.push(`   Anchor: ${clip(q.anchor, 140)}`)
     })
     lines.push('')
   }
   if (plan) {
-    lines.push(`## Time-boxed plan — ${plan.totalMinutes} minutes total`, '')
-    for (const b of plan.blocks) lines.push(`- ${b.minutes} min: ${b.task}`)
-    lines.push(`- ${plan.note}`, '')
+    lines.push(`## Time-boxed plan — ${count(plan.totalMinutes)} minutes total`, '')
+    for (const b of arr(plan.blocks).filter(plain)) {
+      if (str(b.task)) lines.push(`- ${count(b.minutes)} min: ${str(b.task)}`)
+    }
+    if (str(plan.note)) lines.push(`- ${str(plan.note)}`, '')
   }
   if (commentResponse) lines.push('## Your comment, answered', '', commentResponse, '')
   return lines.join('\n')

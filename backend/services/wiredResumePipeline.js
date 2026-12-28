@@ -13,15 +13,18 @@ import { runGateRepairLoopSync } from '../agents/resume/validation/gateRepairLoo
 import { clone, txt, sanitizeResume, assessParse, deriveProfile,
   capForPlanner, honestReportDefaults } from './wireupGuards.js'
 
-export function bulletsOf(resume) {
+export function bulletsOf(resumeIn) {
+  // Round56: experiences 'abc'/null item/bullets string par crash tha.
+  const resume = resumeIn && typeof resumeIn === 'object' && !Array.isArray(resumeIn) ? resumeIn : {}
+  const rows56 = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object' && !Array.isArray(x)) : [])
   const bullets = []
-  ;(resume.experiences || resume.experience || []).forEach((e, i) =>
-    (e.bullets || []).forEach((b, k) => bullets.push({
+  rows56(resume.experiences || resume.experience).forEach((e, i) =>
+    (Array.isArray(e.bullets) ? e.bullets : []).forEach((b, k) => bullets.push({
       bulletId: `experience_${i}_b${k}`, section: 'experience', company: e.company,
-      dates: e.dates, isCurrentRole: Boolean(e.isCurrent || /present/i.test(e.dates || '')),
+      dates: e.dates, isCurrentRole: e.isCurrent === true || /present/i.test(typeof e.dates === 'string' ? e.dates : ''), // Round80
       rewritten: txt(b), addedMetrics: [] })))
-  ;(resume.projects || []).forEach((p, i) =>
-    (p.bullets || []).forEach((b, k) => bullets.push({
+  rows56(resume.projects).forEach((p, i) =>
+    (Array.isArray(p.bullets) ? p.bullets : []).forEach((b, k) => bullets.push({
       bulletId: `projects_${i}_b${k}`, section: 'projects', company: p.title,
       rewritten: txt(b), addedMetrics: [] })))
   return bullets
@@ -50,8 +53,11 @@ export function applyBullets(resume, plannedBullets, removedBulletIds = []) {
   return resume
 }
 export const coverageOf = (resume, labels) => {
-  const text = JSON.stringify(resume).toLowerCase()
-  return labels.filter((l) => text.includes(l.toLowerCase())).length
+  // Round56: label ['SQL']/true par crash, resume array JSON se fake coverage.
+  const text = (resume && typeof resume === 'object' && !Array.isArray(resume)
+    ? JSON.stringify(resume) : '').toLowerCase()
+  return (Array.isArray(labels) ? labels : [])
+    .filter((l) => typeof l === 'string' && l && text.includes(l.toLowerCase())).length
 }
 
 export function runWiredPipeline(rawResume, {

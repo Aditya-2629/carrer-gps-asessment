@@ -98,7 +98,8 @@ function companyDomain(exp) {
 // 2-4 words, last segment starts lowercase (a location/date
 // list "Chicago, IL, USA" will not be touched), no digit/verb.
 export function fixMissingAndList(s, changes = []) {
-  const out = String(s).replace(/,\s*([a-z][^,.;]{2,40}?),\s*([a-z][^,.;]{2,40}?)([.;])/g,
+  const out = (typeof s === 'string' ? s : '').replace( // Round56: array text asal summary fake
+    /,\s*([a-z][^,.;]{2,40}?),\s*([a-z][^,.;]{2,40}?)([.;])/g,
     (m, a, b, end) => {
       const aw = a.trim().split(/\s+/), bw = b.trim().split(/\s+/)
       if (aw.length < 2 || aw.length > 4 || bw.length < 2 || bw.length > 4) return m
@@ -124,7 +125,7 @@ export function fixMissingAndList(s, changes = []) {
 export function splitOverpackedSummary(s, changes = []) {
   // A decimal ($1.5M) is not a sentence boundary — split only when a
   // capital comes after ". ".
-  const sentences = String(s).match(/.*?(?:\.\s+(?=[A-Z])|\.$|$)/g)
+  const sentences = (typeof s === 'string' ? s : '').match(/.*?(?:\.\s+(?=[A-Z])|\.$|$)/g)
     .filter((x) => x.trim())
   return sentences.map((sent) => {
     const body = sent.trim().replace(/\.$/, '')
@@ -139,10 +140,14 @@ export function splitOverpackedSummary(s, changes = []) {
   }).join('').replace(/\s{2,}/g, ' ').trim()
 }
 
-export function summaryBulletProof(resume) {
+export function summaryBulletProof(resumeIn) {
+  // Round56: experiences 'abc'/null item par crash — summary proof gate band.
+  const resume = resumeIn && typeof resumeIn === 'object' && !Array.isArray(resumeIn) ? resumeIn : {}
+  const rows56 = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object' && !Array.isArray(x)) : [])
+  const bl = (e) => (Array.isArray(e.bullets) ? e.bullets : []).map(txt)
   return [
-    ...(resume.experiences || []).flatMap((e) => (e.bullets || []).map(txt)),
-    ...(resume.projects || []).flatMap((pr) => (pr.bullets || []).map(txt)),
+    ...rows56(resume.experiences).flatMap(bl),
+    ...rows56(resume.projects).flatMap(bl),
   ].join(' ')
 }
 export function fixSummaryClaims(summary, resume, changes = []) {
@@ -561,7 +566,7 @@ function functionLabel(title) {
 // 'to' became small even after the slash). The pair is always
 // As-Is/To-Be; a lone as-is adjective mid-sentence is not touched.
 export function fixAsIsToBe(text) {
-  return String(text).replace(/\bas-is\s*\/\s*to-be\b/gi, 'As-Is/To-Be')
+  return (typeof text === 'string' ? text : '').replace(/\bas-is\s*\/\s*to-be\b/gi, 'As-Is/To-Be')
 }
 
 function polishSummary(resume, changes) {
@@ -1053,13 +1058,17 @@ function polishBullet(text, changes, ctx = {}) {
 // into the skills wall; in the summary, their own claimed skills +
 // project titles. No new fact/metric is invented.
 const TOOL_LEXICON = ['SQL','Python','Pandas','NumPy','Scikit-learn','Power BI','DAX','Tableau','Excel','dbt','Snowflake','BigQuery','Airflow','Spark','PySpark','AWS','Azure','GCP','Git','Docker','Kubernetes','Looker','R','SAS','Alteryx','Salesforce','JIRA','Confluence','A/B Testing','Statistics','Machine Learning','Data Modeling','Data Visualization','Forecasting','ETL','REST APIs','React','Node.js','Java','Spring Boot','TypeScript','JavaScript','Angular','Vue','MongoDB','PostgreSQL','MySQL','Redis','Kafka','GraphQL','Flask','FastAPI','Django','SAP','Oracle','Workday','Epic','Cerner','HL7','FHIR','HEDIS','HIPAA','Medicaid','Medicare']
-export function resumeWordCount(resume) {
-  const parts = [resume.summary || '',
-    ...(resume.experiences || []).flatMap((e) => [e.role || '', e.company || '', ...(e.bullets || []).map(txt)]),
-    ...(resume.projects || []).flatMap((p) => [p.title || '', p.techStack || '', ...(p.bullets || []).map(txt)]),
-    ...(resume.skills || []).map((s) => (typeof s === 'string' ? s : s.name || '')),
-    ...(resume.education || []).map((e) => `${e.degree || ''} ${e.school || ''}`),
-    ...(resume.certifications || [])]
+export function resumeWordCount(resumeIn) {
+  // Round56: section string/null item par crash, array summary word-count fake.
+  const resume = resumeIn && typeof resumeIn === 'object' && !Array.isArray(resumeIn) ? resumeIn : {}
+  const rows56 = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object' && !Array.isArray(x)) : [])
+  const s56 = (v) => (typeof v === 'string' ? v : '')
+  const parts = [s56(resume.summary),
+    ...rows56(resume.experiences).flatMap((e) => [s56(e.role), s56(e.company), ...(Array.isArray(e.bullets) ? e.bullets : []).map(txt)]),
+    ...rows56(resume.projects).flatMap((p) => [s56(p.title), s56(p.techStack), ...(Array.isArray(p.bullets) ? p.bullets : []).map(txt)]),
+    ...(Array.isArray(resume.skills) ? resume.skills : []).map((s) => (typeof s === 'string' ? s : s56(s?.name))),
+    ...rows56(resume.education).map((e) => `${s56(e.degree)} ${s56(e.school)}`),
+    ...(Array.isArray(resume.certifications) ? resume.certifications.filter((x) => typeof x === 'string') : [])]
   return parts.join(' ').split(/\s+/).filter(Boolean).length
 }
 function enrichThinResume(resume, changes) {
@@ -1428,7 +1437,7 @@ const SCALE_NOUN = /\b\d[\d,]*(?:\.\d+)?\s*(?:\+|[km]\+?)?\s*(?:(?!\band\b)[\w-]
 const AI_ASSISTANT = /\b(microsoft copilot|copilot|chatgpt|ai assistant)\b/i
 const CONCRETE_DELIVERABLE = /\b(dashboard|model|pipeline|agent|specification|prototype|application|platform|tool)\b/i
 export function bulletStrength(text) {
-  const t = String(text || '')
+  const t = typeof text === 'string' ? text : '' // Round56: array bullet strong fake
   const dollars = [...t.matchAll(/\$\s*([\d,]+(?:\.\d+)?)\s*([mk])?\b/gi)]
     .map((m) => Number(m[1].replace(/,/g, '')) *
       (m[2]?.toLowerCase() === 'm' ? 1e6 : m[2]?.toLowerCase() === 'k' ? 1e3 : 1))
@@ -1517,7 +1526,7 @@ function orderBulletsByStrength(resume, changes) {
 // that is not repetition, it is structure.
 const DEDUPE_MODIFIERS = new Set(['recurring', 'monthly', 'weekly', 'daily', 'regular', 'ongoing', 'periodic', 'routine', 'repeated', 'various', 'multiple', 'several', 'different', 'key', 'core', 'critical', 'complex', 'detailed', 'comprehensive'])
 export function dedupeRepeatedWords(text, changes = []) {
-  let out = String(text || '')
+  let out = typeof text === 'string' ? text : ''
   // Adjacent duplicate ('the the', 'recurring recurring').
   out = out.replace(/\b([A-Za-z]{3,})\s+\1\b/gi, '$1')
   const seen = new Map()
@@ -1637,8 +1646,9 @@ const GERUND_VERBS = new Set(('automating building developing creating designing
 const GENERIC_GERUNDS = new Set(('automating streamlining optimizing improving enhancing leveraging utilizing driving delivering supporting helping working').split(' '))
 const GERUND_KEEP_FIRST = new Set(['including', 'following', 'regarding', 'concerning'])
 export function fixSummaryGrammar(s, changes = [], jdDemandedSkills = []) {
-  let out = String(s || '')
-  const demanded = jdDemandedSkills.map((x) => String(x).toLowerCase())
+  // Round77: array summary String() coercion se asal summary fake tha.
+  let out = typeof s === 'string' ? s : ''
+  const demanded = (Array.isArray(jdDemandedSkills) ? jdDemandedSkills : []).filter((x) => typeof x === 'string').map((x) => x.toLowerCase())
   // Dangling conjunction (pre-final break-test B): the writer gave
   // 'Skilled in SQL, and, Python.' in the summary; bullet cleanup did not run on the summary
   // at all — it printed as it was on all four.
@@ -1879,7 +1889,7 @@ const MONTH_ABBR = { january: 'Jan', february: 'Feb', march: 'Mar',
   jun: 'Jun', jul: 'Jul', aug: 'Aug', sep: 'Sep', oct: 'Oct',
   nov: 'Nov', dec: 'Dec' }
 export function normalizeDateRange(value) {
-  let s = String(value || '').trim()
+  let s = (typeof value === 'string' ? value : '').trim() // Round56: array date asal fake
   if (!s) return s
   // MM/YYYY -> Mon YYYY
   s = s.replace(/\b(0?[1-9]|1[0-2])\/(\d{4})\b/g, (m, mm, yyyy) =>
@@ -1897,7 +1907,7 @@ export function normalizeDateRange(value) {
   return s.replace(/\s{2,}/g, ' ').trim()
 }
 export function formatPhone(raw, location = '') {
-  const s = String(raw || '').trim()
+  const s = (typeof raw === 'string' ? raw : '').trim() // Round56: array phone asal fake
   if (!s) return s
   const ext = s.match(/(?:ext\.?|x)\s*(\d{1,6})\s*$/i)
   const extSuffix = ext ? ` x${ext[1]}` : ''
@@ -1916,7 +1926,7 @@ export function formatPhone(raw, location = '') {
   return s // if not understood, as it is; do not invent
 }
 export function asciiNormalizeUri(value) {
-  return String(value || '')
+  return (typeof value === 'string' ? value : '') // Round56: array URI asal link fake
     .replace(/[\u2010-\u2015\u2212]/g, '-')
     .replace(/\s+/g, '')
     .trim()
@@ -2026,11 +2036,16 @@ export function normalizeContactAndDates(resume, changes = []) {
 // should be clickable, URI ASCII-normalized, URI slug ==
 // display slug. A bare "LinkedIn" label without a URL is flagged
 // — a URL is not invented.
-export function validateContactLinks(resume) {
+export function validateContactLinks(resumeIn) {
   const issues = []
-  const c = resume.candidate?.contact || resume.contact || {}
-  const email = c.email || resume.candidate?.email || resume.email || ''
-  const linkedin = c.linkedin || resume.candidate?.linkedin || resume.linkedin || ''
+  // Round56: email/linkedin array par toLowerCase crash, array link asal fake.
+  const resume = resumeIn && typeof resumeIn === 'object' && !Array.isArray(resumeIn) ? resumeIn : {}
+  const plain56 = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {})
+  const c = plain56(resume.candidate?.contact || resume.contact)
+  const cand = plain56(resume.candidate)
+  const s56 = (v) => (typeof v === 'string' ? v : '')
+  const email = s56(c.email) || s56(cand.email) || s56(resume.email)
+  const linkedin = s56(c.linkedin) || s56(cand.linkedin) || s56(resume.linkedin)
   if (email) {
     if (email !== email.toLowerCase()) issues.push(`email not lowercase: ${email}`)
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) issues.push(`email shape wrong: ${email}`)

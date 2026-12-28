@@ -72,15 +72,17 @@ const STEP_SUMMARIES = {
   other: 'Something went wrong in the backend',
 }
 
-export function plainSummary(step, code) {
-  if (CODE_SUMMARIES[code]) return CODE_SUMMARIES[code]
-  if (step === 'llm' && /RATE_LIMIT|429/.test(code || '')) {
+export function plainSummary(step, codeIn) {
+  const code = typeof codeIn === 'string' ? codeIn : ''
+  if (Object.hasOwn(CODE_SUMMARIES, code)) return CODE_SUMMARIES[code]
+  if (step === 'llm' && /RATE_LIMIT|429/.test(code)) {
     return 'The AI model limit is over (rate limit) — it will fix itself after a while'
   }
-  if (step === 'llm' && /TIMEOUT/.test(code || '')) {
+  if (step === 'llm' && /TIMEOUT/.test(code)) {
     return 'The AI model did not answer in time (timeout)'
   }
-  return STEP_SUMMARIES[step] || STEP_SUMMARIES.other
+  return (typeof step === 'string' && Object.hasOwn(STEP_SUMMARIES, step)
+    ? STEP_SUMMARIES[step] : STEP_SUMMARIES.other)
 }
 
 // ── Sanitizers (privacy hard rule) ──────────────────────────────────────────
@@ -92,6 +94,12 @@ const URL_RE = /https?:\/\/\S+/gi
 const MONGO_URI_RE = /mongodb(?:\+srv)?:\/\/\S+/gi
 const CREDENTIAL_URI_RE = /\b[a-z][a-z0-9+.-]*:\/\/[^\s/@:]+(?::[^\s/@]*)?@[^\s]+/gi
 const BEARER_RE = /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi
+// Round26: scheme-less URL (linkedin.com/in/<slug>, www.…/path) URL_RE se
+// bachta tha aur ErrorEvent DB/admin view mein pehchaan jaati thi; bare
+// JWT/provider key bhi (err.message mein provider echo kar sakta hai).
+const BARE_URL_RE = /\b(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|in|io|me|dev|app|space|net|org|co)(?:\/[^\s]*)?/gi
+const JWT_RE = /\beyJ[A-Za-z0-9_-]{10,}(?:\.[A-Za-z0-9_-]+){1,2}\b/g
+const PROVIDER_KEY_RE = /\b(?:sk-[A-Za-z0-9_-]{8,}|phc_[A-Za-z0-9]{8,}|apify_api_[A-Za-z0-9]+|re_[A-Za-z0-9_]{8,})\b/g
 const SECRET_ASSIGN_RE = /\b(api[-_]?key|access[-_]?token|token|secret|password|passwd|otp)\s*[:=]\s*\S+/gi
 // Phone: an Indian mobile with a +91/91/0 prefix, 5-5 / 3-3-4 grouped, and a
 // bare 10-digit mobile (starting 6-9). Common counts like year/status/JD range
@@ -101,15 +109,20 @@ const SECRET_ASSIGN_RE = /\b(api[-_]?key|access[-_]?token|token|secret|password|
 const PHONE_RE = /(?:\+\d{1,3}[\s.-]?)?(?:\(\d{3}\)\s?|\d{3}[- ])\d{3}[- ]\d{4}\b|\b(?:\+91[\s-]?|91[\s-]?|0)?[6-9]\d{4}[\s-]?\d{5}\b|\+\d{1,3}[\s.-]\d{4,5}[\s.-]\d{4,6}\b/g
 
 export function sanitizeText(value, maxLen = 500) {
-  return String(value ?? '')
+  // Round54: ['boom']/{x:1} String() se '[object Object]' DB mein jaata tha.
+  const cap = Number.isFinite(maxLen) && maxLen > 0 ? Math.trunc(maxLen) : 500
+  return (typeof value === 'string' ? value : '')
     .replace(MONGO_URI_RE, '[mongodb-uri]')
     .replace(CREDENTIAL_URI_RE, '[uri]')
     .replace(BEARER_RE, 'Bearer [token]')
+    .replace(JWT_RE, '[token]') // Round26
+    .replace(PROVIDER_KEY_RE, '[key]') // Round26
     .replace(SECRET_ASSIGN_RE, '$1=[redacted]')
     .replace(EMAIL_RE, '[email]')
     .replace(URL_RE, '[url]')
+    .replace(BARE_URL_RE, '[url]') // Round26 scheme-less bhi
     .replace(PHONE_RE, '[phone]')
-    .slice(0, maxLen)
+    .slice(0, cap)
 }
 
 export function sanitizeMeta(meta, depth = 0) {
@@ -133,24 +146,25 @@ export function sanitizeMeta(meta, depth = 0) {
 }
 
 const validObjectId = (v) =>
-  v && mongoose.Types.ObjectId.isValid(String(v)) ? String(v) : null
+  (typeof v === 'string' && mongoose.Types.ObjectId.isValid(v)) ? v : null
 
 // reportRef must stay an id-like string — an email/URL cannot enter at all.
 const cleanReportRef = (v) => {
-  if (!v) return null
+  if (typeof v !== 'string' && typeof v !== 'number') return null
   const s = String(v).trim()
   return /^[A-Za-z0-9_-]{1,64}$/.test(s) ? s : null
 }
 
-export function normalizeErrorInput(input = {}) {
+export function normalizeErrorInput(inputIn = {}) {
+  const input = inputIn && typeof inputIn === 'object' && !Array.isArray(inputIn) ? inputIn : {}
   const step = ERROR_STEPS.includes(input.step) ? input.step : 'other'
-  const code = String(input.code || 'UNSPECIFIED')
+  const code = (typeof input.code === 'string' && input.code.trim() ? input.code : 'UNSPECIFIED')
     .trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_').slice(0, 80) || 'UNSPECIFIED'
   return {
     step,
     code,
     summary: plainSummary(step, code),
-    message: sanitizeText(input.message || '', 500),
+    message: sanitizeText(input.message, 500),
     userId: validObjectId(input.userId),
     reportRef: cleanReportRef(input.reportRef),
     meta: sanitizeMeta(input.meta),
@@ -176,10 +190,18 @@ function maybeAlertWhatsApp(_event) { /* TODO: see the design above */ }
 export const AFFECTED_USER_IDS_CAP = 100
 
 export function nextAffectedState(existingIds, existingCount, userId) {
-  const ids = (Array.isArray(existingIds) ? existingIds : []).map(String)
-  // Legacy doc: if there is no count field, the array length is the base.
-  let count = Math.max(Number(existingCount) || 0, ids.length)
-  if (!userId) return { affectedUserIds: ids.slice(-AFFECTED_USER_IDS_CAP), affectedCandidateCount: count }
+  const ids = (Array.isArray(existingIds) ? existingIds : [])
+    .filter((x) => typeof x === 'string' || typeof x === 'number').map(String)
+  // Round54: count ['5'] par 5, userId {x:1} par '[object Object]' id +
+  // fake affected count banta tha.
+  const countNum = typeof existingCount === 'number' && Number.isFinite(existingCount)
+    ? Math.max(0, Math.trunc(existingCount))
+    : (typeof existingCount === 'string' && /^\d+$/.test(existingCount.trim())
+      ? parseInt(existingCount, 10) : 0)
+  let count = Math.max(countNum, ids.length)
+  if (typeof userId !== 'string' && typeof userId !== 'number') {
+    return { affectedUserIds: ids.slice(-AFFECTED_USER_IDS_CAP), affectedCandidateCount: count }
+  }
   const id = String(userId)
   if (!ids.includes(id)) {
     ids.push(id)
@@ -255,39 +277,59 @@ const istFmt = new Intl.DateTimeFormat('en-IN', {
   timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric',
   hour: 'numeric', minute: '2-digit', hour12: true,
 })
-export const toIst = (d) => (d ? `${istFmt.format(new Date(d))} IST` : null)
+// Round74: array date coercion se asal IST time fake, invalid string par
+// RangeError crash. Sirf asal string/number/Date, baaki null honest.
+export const toIst = (d) => {
+  if (typeof d !== 'string' && typeof d !== 'number' && !(d instanceof Date)) return null
+  const dt = new Date(d)
+  return Number.isNaN(dt.getTime()) ? null : `${istFmt.format(dt)} IST`
+}
 
-export function shapeError(doc, { detail = false } = {}) {
-  const affected = Array.isArray(doc.affectedUserIds) ? doc.affectedUserIds : []
+const safeDateIso = (v) => {
+  if (typeof v !== 'string' && typeof v !== 'number' && !(v instanceof Date)) return null
+  const d = new Date(v)
+  return Number.isNaN(d.getTime()) ? null : d.toISOString()
+}
+const safeCount = (v) => (typeof v === 'number' && Number.isFinite(v)
+  ? Math.max(0, Math.trunc(v))
+  : (typeof v === 'string' && /^\d+$/.test(v.trim()) ? parseInt(v, 10) : 0))
+export function shapeError(docIn, { detail = false } = {}) {
+  const doc = docIn && typeof docIn === 'object' && !Array.isArray(docIn) ? docIn : {}
+  const affected = (Array.isArray(doc.affectedUserIds) ? doc.affectedUserIds : [])
+    .filter((x) => typeof x === 'string' || typeof x === 'number')
   const base = {
-    id: String(doc._id),
-    step: doc.step,
-    code: doc.code,
-    summary: doc.summary,
-    count: doc.count,
-    status: doc.status,
-    reopenedCount: doc.reopenedCount || 0,
+    // Round54: id 'undefined', step array, count '0x10' admin tak jaata tha.
+    id: (typeof doc._id === 'string' || typeof doc._id === 'number') ? String(doc._id)
+      : (doc._id && typeof doc._id.toHexString === 'function' ? doc._id.toHexString() : null),
+    step: typeof doc.step === 'string' ? doc.step : 'other',
+    code: typeof doc.code === 'string' ? doc.code : 'UNSPECIFIED',
+    summary: typeof doc.summary === 'string' ? doc.summary : plainSummary(doc.step, doc.code),
+    count: safeCount(doc.count),
+    status: typeof doc.status === 'string' ? doc.status : 'open',
+    reopenedCount: safeCount(doc.reopenedCount),
     // The total distinct count is in a separate field (ids cap is 100); on a legacy
     // doc, if the field is absent, the array length is the truth.
-    affectedCandidateCount: Math.max(Number(doc.affectedCandidateCount) || 0, affected.length),
-    firstSeenAt: doc.firstSeenAt ? new Date(doc.firstSeenAt).toISOString() : null,
-    lastSeenAt: doc.lastSeenAt ? new Date(doc.lastSeenAt).toISOString() : null,
-    firstSeenIst: toIst(doc.firstSeenAt),
-    lastSeenIst: toIst(doc.lastSeenAt),
-    resolvedAt: doc.resolvedAt ? new Date(doc.resolvedAt).toISOString() : null,
+    affectedCandidateCount: Math.max(safeCount(doc.affectedCandidateCount), affected.length),
+    firstSeenAt: safeDateIso(doc.firstSeenAt),
+    lastSeenAt: safeDateIso(doc.lastSeenAt),
+    firstSeenIst: safeDateIso(doc.firstSeenAt) ? toIst(doc.firstSeenAt) : null,
+    lastSeenIst: safeDateIso(doc.lastSeenAt) ? toIst(doc.lastSeenAt) : null,
+    resolvedAt: safeDateIso(doc.resolvedAt),
   }
   if (!detail) return base
   return {
     ...base,
     // In detail, the real (sanitized) message + meta; ids only, no private data.
-    message: doc.message || '',
+    message: typeof doc.message === 'string' ? doc.message : '',
     meta: sanitizeMeta(doc.meta || {}),
-    lastUserId: doc.lastUserId ? String(doc.lastUserId) : null,
-    lastReportRef: doc.lastReportRef || null,
+    lastUserId: (typeof doc.lastUserId === 'string' || typeof doc.lastUserId === 'number')
+      ? String(doc.lastUserId) : null,
+    lastReportRef: typeof doc.lastReportRef === 'string' ? doc.lastReportRef : null,
     // ONE contract (25 Dec fix round): the UI reads this shape —
     // reportRefs = affected report/job ids (for now the last one is stored),
     // affectedUserIds = the last 100 candidate ids.
-    reportRefs: doc.lastReportRef ? [String(doc.lastReportRef)] : [],
+    reportRefs: typeof doc.lastReportRef === 'string' && doc.lastReportRef
+      ? [doc.lastReportRef] : [],
     affectedUserIds: affected.map(String),
   }
 }

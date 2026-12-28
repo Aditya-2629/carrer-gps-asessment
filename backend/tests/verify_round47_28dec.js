@@ -1,0 +1,26 @@
+// Round47 verify: queue/progress garbage coercion + hiring [object Object]
+// (FE+backend mirror) + location limit fake + CSV [object Object]
+import assert from 'node:assert'
+let n = 0; const ok = (c, m) => { assert(c, m); n++; console.log('ok', n, m) }
+const r = await import('../../src/lib/reportJobRecovery.js')
+ok(r.queueWaitText(true, 600) === 'Your report is starting…' && r.queueWaitText([3], [600]) === 'Your report is starting…', 'queue true/[3] fake number-in-line nahi')
+ok(r.queueWaitText(3, 600).includes('number 3') && r.queueWaitText('3', '600').includes('10 minutes'), 'asal queue 3/600 salamat')
+ok(r.progressForStage('unknown', [50]).percent === 0 && r.progressForStage(['composing'], 0).percent === 0, 'progress [50]/[stage] fake percent nahi')
+ok(r.progressForStage('composing', 10).percent === 90 && r.progressForStage('report_ready', 0).percent === 100, 'asal stage percent salamat')
+ok(r.isTransientStatus([500]) === false && r.isTransientStatus(500) === true && r.isTransientStatus(404) === false, 'transient [500] fake nahi, asal 500/404 salamat')
+const h = await import('../../src/lib/hiringManagerQuery.js')
+ok(!JSON.stringify(h.getHiringManagerSearches({ x: 1 })).includes('object') && h.getHiringManagerSearchQuery(true) === 'Role Manager', 'FE hiring object/true role fake titles nahi')
+ok(h.getHiringManagerSearchQuery('Data Analyst') === 'Analytics Manager', 'asal Data Analyst hiring salamat')
+ok(h.buildHiringManagerBooleanQuery('Data Analyst', [{ x: 1 }, true, 'Analytics Manager']).startsWith('("Analytics Manager"'), 'Boolean variant object/true hata, asal salamat')
+ok(!JSON.stringify(h.deriveOpenToWorkTitlesByYoe({ x: 1 }, true)).includes('object') && !h.deriveOpenToWorkTitlesByYoe('Data Analyst', [10])[0].includes('Lead'), 'OTW titles object/[10]yoe fake nahi')
+ok(h.deriveOpenToWorkTitlesByYoe('Data Analyst', 10)[0].includes('Lead') && h.deriveOpenToWorkTitlesByYoe('Data Analyst', '3-5').length === 5, 'asal yoe 10 / "3-5" salamat')
+ok(!h.linkedInPeopleSearchUrl({ x: 1 }).includes('object') && h.linkedInPeopleSearchUrl('Analytics Manager').includes('Analytics'), 'LinkedIn search URL object fake nahi, asal salamat')
+const be = await import('../utils/situationalPlaybookEngine.js')
+ok(be.getHiringManagerSearchQuery({ x: 1 }) === 'Role Manager' && be.getHiringManagerSearchQuery('Data Analyst') === 'Analytics Manager', 'backend hiring mirror object fake nahi, asal salamat')
+const loc = await import('../../src/lib/usLocations.js')
+ok(loc.searchLocations('New', true).length > 2 && loc.searchLocations('New', [2]).length > 2, 'location limit true/[2] fake cap nahi, default')
+ok(loc.searchLocations('New', 2).length === 2 && loc.searchLocations('New', '2').length === 2, 'asal location limit 2/"2" salamat')
+const csv = await import('../utils/csvEscape.js')
+ok(csv.csvCell({ x: 1 }) === '' && csv.csvCell(['=cmd']) === '', 'CSV object/array [object Object] nahi')
+ok(csv.csvCell('=cmd').startsWith("'=") && csv.csvCell('Asha') === 'Asha' && csv.csvCell(85) === '85', 'asal CSV formula-guard/naam/number salamat')
+console.log(`ROUND47 ${n}/${n} PASS`)

@@ -18,16 +18,21 @@ import User from '../models/User.js'
 import PromptExample from '../models/PromptExample.js'
 import { resolveDomainFromRole, normalizeRoleKey } from '../services/promptExampleService.js'
 import { llmGateway } from '../ai/gateway/llmGateway.js'
+import { acquirePaidLane, paidLane429 } from '../utils/paidLaneGuard.js'
+import { getGlobalSettings } from '../models/AppSettings.js'
 import { replaceUnverifiedNumericTokens } from '../agents/resume/validation/claimValidator.js'
 import { PRECISION } from '../ai/promptPrecision.js'
+import { sanitizeMultipartBody } from '../utils/sanitizeMongoInputs.js' // Round18 multipart sanitizer bypass band
+import { wrapRouter } from '../utils/asyncHandler.js' // Round17 async-crash class: har handler surakshit
 
 const router = express.Router()
+wrapRouter(router) // Round17: async throw = honest 500, poora process crash nahi
 
 // Multer memory storage (5MB max)
 const storage = multer.memoryStorage()
 const upload = multer({
   storage,
-  limits: { fileSize: 5 * 1024 * 1024 },
+  limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 30, parts: 35, fieldSize: 1024 * 1024 },
   fileFilter: (req, file, cb) => {
     const ext = (file.originalname || '').toLowerCase()
     if (ext.endsWith('.pdf') || ext.endsWith('.docx') || ext.endsWith('.doc')) {
@@ -64,10 +69,17 @@ import { getMarketDataForBucket } from '../agents/resume/market/marketJdRetrieve
  * GET /api/resume-agent/market-context
  * Returns active market status and bucket info for a given role and experience level.
  */
-router.get('/market-context', async (req, res) => {
+// Round15: aiLimiter GET skip karta hai — ye unauth GET (DB query +
+// 30k JD resolver CPU) bilkul unlimited tha, ek IP flood se saturation.
+import rateLimit from 'express-rate-limit'
+const marketContextLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false,
+  handler: (req, res) => res.status(429).json({ success: false, message: 'Too many requests. Please wait and try again.' }),
+})
+router.get('/market-context', marketContextLimiter, async (req, res) => {
   try {
-    const targetRole = req.query.role || req.query.targetRole || ''
-    const targetJobDescription = req.query.jd || req.query.targetJobDescription || ''
+    const targetRole = String(req.query.role || req.query.targetRole || '').slice(0, 80) // Round11 caps
+    const targetJobDescription = String(req.query.jd || req.query.targetJobDescription || '').slice(0, 30000)
     const bucketResolution = resolveMarketBucket({
       targetRole,
       targetJobDescription,
@@ -87,7 +99,7 @@ router.get('/market-context', async (req, res) => {
       },
     })
   } catch (err) {
-    return res.status(500).json({ success: false, message: err.message })
+    return res.status(500).json({ success: false, message: 'Could not load market context.' }) // Round9: internal err leak band
   }
 })
 
@@ -96,14 +108,14 @@ router.get('/market-context', async (req, res) => {
  * Extracts canonical resume JSON deterministically without triggering LLM synthesis.
  * Safe for pre-OTP file dropzone preview (0 LLM calls).
  */
-router.post('/parse-deterministic', upload.single('resume'), parseResumeDeterministic)
+router.post('/parse-deterministic', upload.single('resume'), sanitizeMultipartBody, parseResumeDeterministic)
 
 /**
  * POST /api/resume-agent/evaluate
  * Evaluates candidate resume via either multipart file upload or direct JSON text.
  * Gated behind user session authentication or admin key.
  */
-router.post('/evaluate', userSessionGuard, upload.single('resume'), evaluateResume)
+router.post('/evaluate', userSessionGuard, upload.single('resume'), sanitizeMultipartBody, evaluateResume)
 
 /**
  * Deterministic metric calculation helper (Node.js math only — zero LLM hallucination).
@@ -198,7 +210,18 @@ export function computeDeterministicMetric({
  * and persists the updated bullet into MongoDB User (aiReport and resume_agent).
  */
 router.post('/confirm-metric', userSessionGuard, async (req, res) => {
+  // Round13: ye paid LLM lane Round12 guard/aiPaused se bachi hui thi —
+  // authed user loop mein GPT-OSS burn + pause bypass kar sakta tha.
+  let metricGuard = null
   try {
+    if (!req.isAdmin) {
+      const settings = await getGlobalSettings().catch(() => null)
+      if (settings?.aiPaused) {
+        return res.status(503).json({ success: false, code: 'AI_PAUSED', message: settings.maintenanceMessage || 'AI Career GPS analysis is temporarily paused for maintenance.' })
+      }
+      metricGuard = acquirePaidLane('confirm-metric', req.userId, { maxPerHour: 30, maxConcurrent: 2 })
+      if (!metricGuard.allowed) return paidLane429(res, metricGuard, 'Many metric confirmations right now. Your place is safe — please wait for the countdown and try again.')
+    }
     const {
       userId,
       bulletId,
@@ -213,7 +236,10 @@ router.post('/confirm-metric', userSessionGuard, async (req, res) => {
       unit = '',
     } = req.body || {}
 
-    if (!originalText && !currentRewrite) {
+    // Round10 caps: unbounded bullet/metric seedha LLM prompt mein.
+    const capS = (v, n) => String(v ?? '').slice(0, n)
+    const originalTextC = capS(originalText, 2000), currentRewriteC = capS(currentRewrite, 2000)
+    if (!originalTextC && !currentRewriteC) {
       return res.status(400).json({
         success: false,
         error: 'originalText or currentRewrite is required.',
@@ -254,10 +280,10 @@ STRICT CONSTRAINTS:
   "whyItWorks": "string"
 }`
 
-    const userPrompt = `TARGET ROLE: ${targetRole || 'Software Engineer'}
-ORIGINAL BULLET: "${originalText || currentRewrite}"
-CURRENT DRAFT: "${currentRewrite || originalText}"
-METRIC FOCUS: "${metricLabel || 'Operational Scale'}"
+    const userPrompt = `TARGET ROLE: ${capS(targetRole, 80) || 'Software Engineer'}
+ORIGINAL BULLET: "${originalTextC || currentRewriteC}"
+CURRENT DRAFT: "${currentRewriteC || originalTextC}"
+METRIC FOCUS: "${capS(metricLabel, 120) || 'Operational Scale'}"
 CONFIRMED METRIC TO WEAVE: "${metricCalc.confirmedMetric}" (${metricCalc.confirmedDetails})
 
 Write the single 18-32 word publication-ready bullet now.`
@@ -300,7 +326,7 @@ Write the single 18-32 word publication-ready bullet now.`
 
     // 3. Deterministic Fallback if LLM failed or was empty
     if (!rewrittenText) {
-      const baseClean = (currentRewrite || originalText)
+      const baseClean = (currentRewriteC || originalTextC)
         .replace(/\[ADD:[^\]]*\]/gi, '')
         .replace(/\s{2,}/g, ' ')
         .trim()
@@ -324,7 +350,7 @@ Write the single 18-32 word publication-ready bullet now.`
       null,
       {
         evidenceStatus: metricCalc.evidenceStatus,
-        sourceText: originalText,
+        sourceText: originalTextC,
         bulletId,
       }
     )
@@ -431,12 +457,12 @@ Write the single 18-32 word publication-ready bullet now.`
     try {
       const cleanRole = normalizeRoleKey(targetRole || 'general')
       const domain = resolveDomainFromRole(targetRole || '')
-      const cleanBefore = (originalText || '')
+      const cleanBefore = capS(originalText, 2000) // Round11: uncapped DB + non-string crash band
         .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[email]')
         .replace(/(\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}/g, '[phone]')
         .replace(/https?:\/\/[^\s]+/g, '[link]')
         .trim()
-      const cleanAfter = (rewrittenText || '')
+      const cleanAfter = capS(rewrittenText, 2000)
         .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[email]')
         .replace(/(\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}/g, '[phone]')
         .replace(/https?:\/\/[^\s]+/g, '[link]')
@@ -452,8 +478,8 @@ Write the single 18-32 word publication-ready bullet now.`
               sectionType: 'bullet_rewrite',
               anonymizedBefore: cleanBefore,
               anonymizedAfter: cleanAfter,
+              upVotes: 0, downVotes: 0, score: 0, upVoters: [], downVoters: [], // Round13: 2 tha = few-shot gate (>=2) turant pass, ek user fabricated bullet sabke prompt mein poison kar sakta tha. Ab asal feedback votes chahiye. Round14 score/voters bhi 0 se.
             },
-            $inc: { upVotes: 2 },
             $set: { lastVotedAt: new Date() },
           },
           { upsert: true, new: true }
@@ -465,8 +491,8 @@ Write the single 18-32 word publication-ready bullet now.`
 
     return res.status(200).json({
       success: true,
-      bulletId,
-      originalText,
+      bulletId: capS(bulletId, 120),
+      originalText: originalTextC,
       rewrittenText,
       evidenceStatus: metricCalc.evidenceStatus,
       confirmedMetric: metricCalc.confirmedMetric,
@@ -477,8 +503,10 @@ Write the single 18-32 word publication-ready bullet now.`
     console.error('[ResumeAgentRoutes] confirm-metric error:', err)
     return res.status(500).json({
       success: false,
-      error: err.message || 'Internal server error confirming metric.',
+      error: 'Could not confirm this metric. Please try again.', // Round11 err leak band
     })
+  } finally {
+    metricGuard?.release()
   }
 })
 

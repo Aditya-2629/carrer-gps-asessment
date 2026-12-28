@@ -16,7 +16,12 @@
  * summary stays (rollback) and a flag is raised. The gate never changes
  * an LLM summary — flag only.
  */
-const norm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9% ]+/g, ' ').replace(/\s+/g, ' ').trim()
+// Round57: array summary String() se asal summary ban ke gate pass
+// kar jaata tha, skills/companies string par crash — sirf asal string/list/number.
+const strOnly = (v) => (typeof v === 'string' ? v : '')
+const arrOnly = (v) => (Array.isArray(v) ? v : [])
+const numOnly = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+const norm = (t) => strOnly(t).toLowerCase().replace(/[^a-z0-9% ]+/g, ' ').replace(/\s+/g, ' ').trim()
 
 // Template/default and hollow-praise phrases — banned in the prompt,
 // now caught by the gate.
@@ -54,13 +59,13 @@ const INTERNAL_ID = /\b(exp|proj|iss|summary|skills)_\d{3}(_b\d{2})?\b/i
 function specificTokens(ctx = {}) {
   const toks = []
   const push = (v, kind) => { const s = norm(v); if (s.length >= 3) toks.push({ s, kind }) }
-  ;(ctx.verifiedSkills || []).slice(0, 15).forEach((s) => push(s, 'skill'))
-  ;(ctx.companies || []).forEach((s) => push(s, 'company'))
-  ;(ctx.missingSkills || []).forEach((s) => push(s, 'missing_skill'))
+  arrOnly(ctx.verifiedSkills).slice(0, 15).forEach((s) => push(s, 'skill'))
+  arrOnly(ctx.companies).forEach((s) => push(s, 'company'))
+  arrOnly(ctx.missingSkills).forEach((s) => push(s, 'missing_skill'))
   if (ctx.phaseName) push(ctx.phaseName, 'phase')
   // A real funnel/metric number is candidate-specific; a lone % is not.
   for (const n of [ctx.calls90d, ctx.totalApps90d, ctx.assessments90d, ctx.metricRatio, ctx.coveragePercentage]) {
-    if (Number.isFinite(Number(n)) && Number(n) > 0) toks.push({ s: String(Math.round(Number(n))), kind: 'number', num: true })
+    if (numOnly(n) !== null && n > 0) toks.push({ s: String(Math.round(n)), kind: 'number', num: true })
   }
   return toks
 }
@@ -75,14 +80,17 @@ function touches(text, toks) {
   return [...hit]
 }
 
-export function checkSynthesisSummary({ executiveSummary = '', bottleneck = {} } = {}, ctx = {}) {
+export function checkSynthesisSummary(input = {}, ctxIn = {}) {
+  const { executiveSummary = '', bottleneck = {} } = (input && typeof input === 'object' && !Array.isArray(input) ? input : {})
+  const ctx = (ctxIn && typeof ctxIn === 'object' && !Array.isArray(ctxIn) ? ctxIn : {})
   const flags = []
-  const summary = String(executiveSummary || '').trim()
-  const diagnosis = String(bottleneck?.diagnosis || '').trim()
-  const pivot = String(bottleneck?.recommendedPivot || bottleneck?.recommended_pivot || '').trim()
+  const summary = strOnly(executiveSummary).trim()
+  const bn = (bottleneck && typeof bottleneck === 'object' && !Array.isArray(bottleneck) ? bottleneck : {})
+  const diagnosis = strOnly(bn.diagnosis).trim()
+  const pivot = strOnly(bn.recommendedPivot || bn.recommended_pivot).trim()
   const toks = specificTokens(ctx)
   const summaryTouches = touches(summary, toks)
-  const bottleneckTouches = touches(`${bottleneck?.title || ''} ${diagnosis} ${pivot}`, toks)
+  const bottleneckTouches = touches(`${strOnly(bn.title)} ${diagnosis} ${pivot}`, toks)
 
   if (!summary) flags.push({ type: 'summary_empty', severity: 'review', fix: 'The executive summary is empty; use the deterministic candidate-specific fallback.' })
   else if (summary.split(/\s+/).length < 12) flags.push({ type: 'summary_too_short', severity: 'review', fix: 'The summary is shorter than 12 words; write 2-3 lines from the real cause/skill of the candidate.' })
@@ -120,17 +128,18 @@ export function checkSynthesisSummary({ executiveSummary = '', bottleneck = {} }
   }
 }
 
-export function buildCandidateSpecificSummary(ctx = {}) {
-  const role = ctx.targetRole || 'your target role'
-  const skills = (ctx.verifiedSkills || []).slice(0, 3)
-  const company = (ctx.companies || [])[0]
+export function buildCandidateSpecificSummary(ctxIn = {}) {
+  const ctx = (ctxIn && typeof ctxIn === 'object' && !Array.isArray(ctxIn) ? ctxIn : {})
+  const role = strOnly(ctx.targetRole).trim() || 'your target role'
+  const skills = arrOnly(ctx.verifiedSkills).filter((s) => typeof s === 'string' && s.trim()).slice(0, 3)
+  const company = arrOnly(ctx.companies).find((s) => typeof s === 'string' && s.trim())
   const parts = []
   parts.push(skills.length
     ? `For ${role}, your strongest proven skills are ${skills.join(', ')}${company ? `, shown in your work at ${company}` : ''}.`
     : `For ${role}, your resume needs clearer proof of the skills recruiters search for.`)
-  if (Number(ctx.totalApps90d) > 0) {
-    parts.push(`In the last 90 days you sent ${Math.round(ctx.totalApps90d)} applications and got ${Math.round(ctx.calls90d || 0)} recruiter calls, so the first fix is getting more screens, not more applications.`)
-  } else if (Number.isFinite(Number(ctx.metricRatio))) {
+  if (numOnly(ctx.totalApps90d) !== null && ctx.totalApps90d > 0) {
+    parts.push(`In the last 90 days you sent ${Math.round(ctx.totalApps90d)} applications and got ${Math.round(numOnly(ctx.calls90d) || 0)} recruiter calls, so the first fix is getting more screens, not more applications.`)
+  } else if (numOnly(ctx.metricRatio) !== null) {
     parts.push(`Only ${Math.round(ctx.metricRatio)}% of your bullets carry a number, so adding results to the strongest bullets is the fastest lift.`)
   }
   return parts.join(' ')
@@ -142,12 +151,14 @@ export function buildCandidateSpecificSummary(ctx = {}) {
  * - Empty/exact-template summary: deterministic fallback only if the
  *   generic score is better; otherwise the old summary (rollback) + flag.
  */
-export function applySynthesisSummaryGate({ executiveSummary = '', bottleneck = {}, isTemplateDefault = false } = {}, ctx = {}) {
+export function applySynthesisSummaryGate(input = {}, ctx = {}) {
+  const { executiveSummary = '', bottleneck = {}, isTemplateDefault = false } =
+    (input && typeof input === 'object' && !Array.isArray(input) ? input : {})
   const before = checkSynthesisSummary({ executiveSummary, bottleneck }, ctx)
-  let summary = executiveSummary
+  let summary = strOnly(executiveSummary)
   let fallbackUsed = false
   let rolledBack = false
-  const needsFallback = !String(executiveSummary || '').trim() || isTemplateDefault
+  const needsFallback = !strOnly(executiveSummary).trim() || isTemplateDefault === true
   if (needsFallback) {
     const candidate = buildCandidateSpecificSummary(ctx)
     const after = checkSynthesisSummary({ executiveSummary: candidate, bottleneck }, ctx)

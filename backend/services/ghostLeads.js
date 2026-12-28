@@ -35,9 +35,11 @@ const NAMED_STEPS = {
 }
 
 /** Monotonic funnel order: landing 0, steps 1-12, email 12, otp 13, loading 14, report 15. */
+const stepStr = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '')
 export function stepOrder(currentStep, currentPhase) {
-  const step = String(currentStep ?? '').trim().toLowerCase()
-  const phase = String(currentPhase ?? '').trim().toLowerCase()
+  // Round54: ['report'] array String() se asal report order 15 ban jaata tha.
+  const step = stepStr(currentStep).trim().toLowerCase()
+  const phase = stepStr(currentPhase).trim().toLowerCase()
   if (phase === 'report' || step === 'report') return 15
   if (phase === 'loading' || step === 'loading') return 14
   if (NAMED_STEPS[step]) return NAMED_STEPS[step].order
@@ -49,20 +51,21 @@ export function stepOrder(currentStep, currentPhase) {
 }
 
 /** Exact point where the person stopped — this is what shows in admin, not raw "1". */
-export function dropOffStepLabel(session = {}) {
-  if (session.currentStepLabel) {
-    const step = String(session.currentStep ?? '').trim()
-    const num = parseInt(step, 10)
+export function dropOffStepLabel(sessionIn = {}) {
+  const session = sessionIn && typeof sessionIn === 'object' && !Array.isArray(sessionIn) ? sessionIn : {}
+  if (typeof session.currentStepLabel === 'string' && session.currentStepLabel.trim()) {
+    const step = stepStr(session.currentStep).trim()
+    const num = /^\d+$/.test(step) ? parseInt(step, 10) : NaN
     if (!Number.isNaN(num) && num >= 1 && num <= 11) return `Step ${num}/11 — ${session.currentStepLabel}`
-    return String(session.currentStepLabel)
+    return session.currentStepLabel
   }
-  const step = String(session.currentStep ?? '').trim().toLowerCase()
+  const step = stepStr(session.currentStep).trim().toLowerCase()
   if (NAMED_STEPS[step]) return NAMED_STEPS[step].label
   const num = parseInt(step, 10)
   if (!Number.isNaN(num) && STEP_TITLES[num]) {
     return num <= 11 ? `Step ${num}/11 — ${STEP_TITLES[num]}` : `Step ${num} — ${STEP_TITLES[num]}`
   }
-  const phase = String(session.currentPhase ?? '').trim().toLowerCase()
+  const phase = stepStr(session.currentPhase).trim().toLowerCase()
   if (phase === 'gate') return 'Email / OTP gate (after Step 11/11)'
   if (phase === 'loading') return 'Report generating (after OTP)'
   if (phase === 'report') return 'Report viewed'
@@ -85,11 +88,13 @@ export const GHOST_LEAD_FILTER = {
   ],
 }
 
-const normEmail = (v) => String(v || '').trim().toLowerCase()
+// Round54: email/linkedin/phone array String() se asal identity ban
+// jaati thi — converted-ghost galat candidate ko hata sakta tha.
+const normEmail = (v) => (typeof v === 'string' ? v : '').trim().toLowerCase()
 const normLinkedin = (v) =>
-  String(v || '').trim().toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/\/+$/, '')
+  (typeof v === 'string' ? v : '').trim().toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/\/+$/, '')
 const normPhone = (v) => {
-  const digits = String(v || '').replace(/\D/g, '')
+  const digits = (typeof v === 'string' || typeof v === 'number' ? String(v) : '').replace(/\D/g, '')
   return digits.length >= 10 ? digits.slice(-10) : ''
 }
 
@@ -115,14 +120,17 @@ export function buildConvertedIndex(completedSessions = [], reportUsers = []) {
     linkedins: new Set(),
     phones: new Set(),
   }
-  for (const s of completedSessions) {
-    if (s?.visitorId) index.visitorIds.add(String(s.visitorId))
-    const d = s?.abandonedDraft || {}
+  // Round54: sessions string par crash / char-char identity banti thi.
+  for (const s of (Array.isArray(completedSessions) ? completedSessions : [])) {
+    const vid = (typeof s?.visitorId === 'string' || typeof s?.visitorId === 'number')
+      ? String(s.visitorId) : ''
+    if (vid) index.visitorIds.add(vid)
+    const d = s?.abandonedDraft && typeof s.abandonedDraft === 'object' ? s.abandonedDraft : {}
     addIdentity(index, d)
     const e = normEmail(d.email)
-    if (s?.visitorId && e) index.completedVisitorEmails.add(`${s.visitorId}|${e}`)
+    if (vid && e) index.completedVisitorEmails.add(`${vid}|${e}`)
   }
-  for (const u of reportUsers) {
+  for (const u of (Array.isArray(reportUsers) ? reportUsers : [])) {
     addIdentity(index, {
       email: u?.email,
       linkedin: u?.linkedinUrl || u?.linkedin,
@@ -133,10 +141,11 @@ export function buildConvertedIndex(completedSessions = [], reportUsers = []) {
 }
 
 /** True means this person has already completed — not a ghost. */
-export function isConvertedGhost(session = {}, index) {
+export function isConvertedGhost(sessionIn = {}, index) {
   if (!index) return false
+  const session = sessionIn && typeof sessionIn === 'object' && !Array.isArray(sessionIn) ? sessionIn : {}
   if (session.completed === true || session.convertedElsewhere === true) return true
-  const d = session.abandonedDraft || {}
+  const d = session.abandonedDraft && typeof session.abandonedDraft === 'object' ? session.abandonedDraft : {}
   const email = normEmail(d.email)
   const linkedin = normLinkedin(d.linkedin)
   const phone = normPhone(d.phone)
@@ -144,12 +153,14 @@ export function isConvertedGhost(session = {}, index) {
   if (linkedin && index.linkedins.has(linkedin)) return true
   if (phone && index.phones.has(phone)) return true
   // Same browser (visitorId) + same email in a completed session = the same person came again.
-  if (session.visitorId && email && index.completedVisitorEmails.has(`${session.visitorId}|${email}`)) return true
+  const vid = (typeof session.visitorId === 'string' || typeof session.visitorId === 'number')
+    ? String(session.visitorId) : ''
+  if (vid && email && index.completedVisitorEmails.has(`${vid}|${email}`)) return true
   return false
 }
 
 export function filterTrueGhosts(sessions = [], index) {
-  return sessions.filter((s) => !isConvertedGhost(s, index))
+  return (Array.isArray(sessions) ? sessions : []).filter((s) => !isConvertedGhost(s, index))
 }
 
 /**
@@ -157,19 +168,34 @@ export function filterTrueGhosts(sessions = [], index) {
  * Overview/export/bulk-delete all use this same logic so it stays in one place.
  */
 export async function fetchTrueGhosts({ VisitorSession, User, limit = 50 } = {}) {
-  const candidateLimit = Math.max(limit * 4, 200)
-  const [candidates, completedSessions, reportUsers] = await Promise.all([
-    VisitorSession.find(GHOST_LEAD_FILTER)
-      .sort({ lastHeartbeatAt: -1 })
-      .limit(candidateLimit)
-      .lean(),
-    VisitorSession.find({ completed: true })
-      .select('visitorId abandonedDraft.email abandonedDraft.linkedin abandonedDraft.phone')
-      .lean(),
-    User.find({ aiReport: { $ne: null } })
-      .select('email linkedinUrl answers.phone user_answers.phone')
-      .lean(),
-  ])
-  const index = buildConvertedIndex(completedSessions, reportUsers)
-  return filterTrueGhosts(candidates, index).slice(0, limit)
+  const safeLimit = Math.min(1000, Math.max(1, Number(limit) || 50)) // Round29 limit cap
+  const candidateLimit = Math.max(safeLimit * 4, 200)
+  const candidates = await VisitorSession.find(GHOST_LEAD_FILTER)
+    .sort({ lastHeartbeatAt: -1 })
+    .limit(candidateLimit)
+    .lean()
+  // Round29 load: completed sessions + report users poori collection ek
+  // array mein aati thi (admin overview poll par; candidates badhne par
+  // 512MB instance OOM class). Ab cursor stream — ek doc ek baar, sirf
+  // chhota identity index banta hai, sahi-ghost logic bilkul wahi.
+  const index = buildConvertedIndex([], [])
+  for await (const s of VisitorSession.find({ completed: true })
+    .select('visitorId abandonedDraft.email abandonedDraft.linkedin abandonedDraft.phone')
+    .lean().cursor()) {
+    if (s?.visitorId) index.visitorIds.add(String(s.visitorId))
+    const d = s?.abandonedDraft || {}
+    addIdentity(index, d)
+    const e = normEmail(d.email)
+    if (s?.visitorId && e) index.completedVisitorEmails.add(`${s.visitorId}|${e}`)
+  }
+  for await (const u of User.find({ aiReport: { $ne: null } })
+    .select('email linkedinUrl answers.phone user_answers.phone')
+    .lean().cursor()) {
+    addIdentity(index, {
+      email: u?.email,
+      linkedin: u?.linkedinUrl || u?.linkedin,
+      phone: u?.phone || u?.whatsapp || u?.answers?.phone || u?.user_answers?.phone,
+    })
+  }
+  return filterTrueGhosts(candidates, index).slice(0, safeLimit)
 }

@@ -12,7 +12,9 @@ export function normalizeRoleKey(roleKey = '') {
  * are never injected into healthcare, finance, or sales prompts.
  */
 export function resolveDomainFromRole(roleOrTitle = '') {
-  const low = String(roleOrTitle || '').toLowerCase().trim()
+  // Round53: ['Data Analyst'] array String() se asal domain ban
+  // jaata tha — domain isolation sirf asal string role par.
+  const low = (typeof roleOrTitle === 'string' ? roleOrTitle : '').toLowerCase().trim()
   if (!low) return 'general'
 
   if (/nurse|nursing|clinical|patient|hospital|physician|doctor|medical|healthcare|hipaa|ehr|epic\b|triage/i.test(low)) {
@@ -40,6 +42,9 @@ export function resolveDomainFromRole(roleOrTitle = '') {
  * NEVER leaks cross-domain examples (e.g. software examples into healthcare).
  */
 export async function getDynamicFewShotExamples(roleKey = '', sectionType = 'bullet_rewrite', limit = 2) {
+  // Round53: sectionType object query mein, limit garbage Mongo tak.
+  if (typeof sectionType !== 'string' || !/^[a-z0-9_]+$/i.test(sectionType)) sectionType = 'bullet_rewrite'
+  limit = Number.isInteger(limit) && limit >= 1 && limit <= 10 ? limit : 2
   if (!mongoose.connection || mongoose.connection.readyState !== 1) return ''
 
   try {

@@ -741,12 +741,26 @@ def select_emphasis_spans(text, spans, state):
     ph_ranges = [(m.start(), m.end()) for m in PLACEHOLDER_RE.finditer(clean)]
     # Longest first so "15 analyst hours" beats "15+", "Power BI
     # (DAX, Power Query)" parts do not fragment a longer phrase.
-    ranges = sorted(set(ranges), key=lambda r: (r[2], -(r[1] - r[0]), r[0]))
+    # Round7 why-rule mirror of JS: bare %/number sorts last, bolds
+    # only when alone in the bullet; same exact span max 2/doc.
+    def _is_bare(s, e):
+        return bool(re.fullmatch(r'[\d,.]+\s*[%+]?', clean[s:e].strip()))
+    ranges = sorted(set(ranges), key=lambda r: (r[2], _is_bare(r[0], r[1]), -(r[1] - r[0]), r[0]))
     budget = int(len(clean) * EMPHASIS_MAX_BULLET_CHAR_RATIO)
     accepted = []
     used = 0
     for start, end, _tier in ranges:
         _is_result = _tier == 0 and '%' in clean[start:end] and end - start > 10
+        if _is_bare(start, end) and len(accepted) >= 1:
+            continue
+        if len(state['rendered']) + len(accepted) >= 24 \
+                and not re.search(r'\s', clean[start:end].strip()):
+            continue
+        _low = clean[start:end].strip().lower()
+        _same = sum(1 for s in state['rendered'] if s.strip().lower() == _low) \
+            + sum(1 for _a, _b, _s in accepted if _s.strip().lower() == _low)
+        if _same >= 2:
+            continue
         if len(accepted) >= EMPHASIS_MAX_SPANS_PER_BULLET:
             break
         if len(state['rendered']) + len(accepted) >= EMPHASIS_MAX_SPANS_PER_DOC:
@@ -867,10 +881,10 @@ def build_docx_from_json(resume_data, output_path):
 
     # Page Margins: 0.5 inch margins for ATS 1-page fit
     for s in doc.sections:
-        s.top_margin = Inches(0.5)
-        s.bottom_margin = Inches(0.5)
-        s.left_margin = Inches(0.5)
-        s.right_margin = Inches(0.5)
+        s.top_margin = Inches(0.375)
+        s.bottom_margin = Inches(0.375)
+        s.left_margin = Inches(0.45)
+        s.right_margin = Inches(0.45)
         s.page_width = Inches(8.5)
         s.page_height = Inches(11.0)
 
@@ -878,7 +892,7 @@ def build_docx_from_json(resume_data, output_path):
     # content cut; caller may widen spacing when page 2 is half
     # empty. Defaults preserve the original dense layout.
     _pb = resume_data.get('page_balance') if isinstance(resume_data.get('page_balance'), dict) else {}
-    _line_spacing = min(1.25, max(1.0, float(_pb.get('line_spacing', 1.05))))
+    _line_spacing = min(1.25, max(1.0, float(_pb.get('line_spacing', 1.10))))
     _space_scale = min(2.2, max(1.0, float(_pb.get('space_scale', 1.0))))
     render_report['pageBalance'] = {'line_spacing': _line_spacing, 'space_scale': _space_scale,
                                     'profile': _pb.get('name', 'default')}
@@ -930,7 +944,7 @@ def build_docx_from_json(resume_data, output_path):
         return link
 
     def add_header(title):
-        p = add_p(space_before=6, space_after=2.5)
+        p = add_p(space_before=10, space_after=4)
         # Section heading kabhi page ke foot par akeli na bache
         # (K new-chat review: TECHNICAL SKILLS page1 foot par stranded,
         # content page2) — heading agle paragraph ke saath bandhi rahe.
@@ -1269,7 +1283,7 @@ def build_docx_from_json(resume_data, output_path):
                 # naturally; chaining them would leave a half-empty page.
                 _keep_block = len(bullets_to_render) <= 4
                 for _bi, b_item in enumerate(bullets_to_render):
-                    pb = add_p(space_after=2)
+                    pb = add_p(space_after=3.5)
                     pb.paragraph_format.left_indent = Inches(0.2)
                     pb.paragraph_format.keep_together = True
                     pb.paragraph_format.widow_control = True
@@ -1328,7 +1342,7 @@ def build_docx_from_json(resume_data, output_path):
                 render_report['projectBulletsRendered'] += len(pbullets_to_render)
                 render_report['projectBulletsCut'] += len(filtered_pbullets) - len(pbullets_to_render)
                 for _pbi, pb_item in enumerate(pbullets_to_render):
-                    pb = add_p(space_after=2)
+                    pb = add_p(space_after=3.5)
                     pb.paragraph_format.left_indent = Inches(0.2)
                     pb.paragraph_format.keep_together = True
                     pb.paragraph_format.widow_control = True
@@ -1466,7 +1480,7 @@ def build_docx_from_json(resume_data, output_path):
             render_report['certificationsHeading'] = _cert_heading
             add_header(_cert_heading)
             for cert_text in valid_certs:
-                pb = add_p(space_after=2)
+                pb = add_p(space_after=3.5)
                 pb.paragraph_format.left_indent = Inches(0.2)
                 r_dot = pb.add_run("•  ")
                 r_dot.font.name = 'Times New Roman'
@@ -1524,7 +1538,7 @@ def build_docx_from_json(resume_data, output_path):
     if achievement_items:
         add_header("Achievements")
         for text in achievement_items:
-            pb = add_p(space_after=2)
+            pb = add_p(space_after=3.5)
             pb.paragraph_format.left_indent = Inches(0.2)
             pb.add_run("\u2022  ").font.size = Pt(9)
             r = pb.add_run(text)
@@ -1569,7 +1583,7 @@ def build_docx_from_json(resume_data, output_path):
     if link_items:
         add_header("Links")
         for text, href in link_items:
-            pb = add_p(space_after=2)
+            pb = add_p(space_after=3.5)
             pb.paragraph_format.left_indent = Inches(0.2)
             pb.add_run("\u2022  ").font.size = Pt(9)
             if href:

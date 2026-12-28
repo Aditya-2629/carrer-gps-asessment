@@ -43,12 +43,21 @@ function normalizeSkillsString(skills, fallback = 'TypeScript, Node.js, Cloud AP
  * @param {number|object} phase
  * @returns {number}
  */
+// Round57: {id:['2']}/['2']/true Number() se asal phase-2 sprint ban
+// jaata tha — sirf asal integer ya saaf integer string, band 1-10.
+function phaseNum(v) {
+  const n = typeof v === 'number' ? v
+    : (typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v.trim()) : NaN)
+  return Number.isInteger(n) && n >= 1 && n <= 10 ? n : 1
+}
 function extractPhaseId(phase) {
-  if (typeof phase === 'object' && phase !== null) {
-    return Number(phase.id || 1)
-  }
-  const num = Number(phase)
-  return isNaN(num) || num < 1 ? 1 : num
+  if (phase && typeof phase === 'object' && !Array.isArray(phase)) return phaseNum(phase.id)
+  return phaseNum(phase)
+}
+function scoreNum(v) {
+  const n = typeof v === 'number' ? v
+    : (typeof v === 'string' && /^-?\d+(?:\.\d+)?$/.test(v.trim()) ? Number(v.trim()) : NaN)
+  return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 70
 }
 
 /**
@@ -332,8 +341,8 @@ export function buildGamifiedMissionBoard(priorityActions = [], phaseId = 1, can
     console.warn('[MissionBoard] Guard: generic mission board is off (Point 12) — returned null, do not wire it.')
     return null
   }
-  const score = Math.max(0, Math.min(100, Number(candidateScore) || 70))
-  const phase = Number(phaseId) || 1
+  const score = scoreNum(candidateScore)
+  const phase = phaseNum(phaseId)
 
   let xpLevel = 'Level 2: Strategic Positioner'
   if (score >= 85) xpLevel = 'Level 5: Executive Architect'
@@ -389,7 +398,8 @@ export function buildGamifiedMissionBoard(priorityActions = [], phaseId = 1, can
   if (Array.isArray(priorityActions) && priorityActions.length > 0) {
     for (let i = 0; i < Math.min(priorityActions.length, 2); i++) {
       const act = priorityActions[i]
-      const title = typeof act === 'string' ? act : (act?.title || act?.action || act?.task || '')
+      const rawTitle = typeof act === 'string' ? act : (act?.title || act?.action || act?.task || '')
+      const title = typeof rawTitle === 'string' ? rawTitle : ''
       if (title && title.length >= 10) {
         missions[i] = {
           ...missions[i],
@@ -420,7 +430,7 @@ export function build30_60_90MilestonePathway(
   targetRole = 'Senior Software Engineer',
   coreSkills = 'TypeScript, Node.js, Cloud APIs'
 ) {
-  const pId = Number(phaseId) || 1
+  const pId = phaseNum(phaseId)
   const role = typeof targetRole === 'string' && targetRole.trim() ? targetRole.trim() : 'Software Engineer'
   const skillsStr = normalizeSkillsString(coreSkills)
   const archetype = classifyRoleArchetype(role, coreSkills)

@@ -305,27 +305,32 @@ export const TECH_DOCS_MAP = [
 function extractSkillsCorpus(canonicalResume = {}, fullRewrite = null, bulletRewrites = []) {
   const parts = []
   const rawSkills = Array.isArray(canonicalResume?.skills) ? canonicalResume.skills : []
+  // Round55: {name:['Python']}/items garbage join se fake tech-doc
+  // match — corpus mein sirf asal string jaayegi.
   for (const s of rawSkills) {
     if (typeof s === 'string') parts.push(s)
-    else if (Array.isArray(s?.items)) parts.push(...s.items)
-    else if (s?.name) parts.push(s.name)
+    else if (s && typeof s === 'object' && !Array.isArray(s)) {
+      if (Array.isArray(s.items)) parts.push(...s.items.filter((x) => typeof x === 'string'))
+      else if (typeof s.name === 'string') parts.push(s.name)
+    }
   }
   const exps = canonicalResume?.experiences || canonicalResume?.experience || []
   for (const e of Array.isArray(exps) ? exps : []) {
     for (const b of Array.isArray(e?.bullets) ? e.bullets : []) {
-      parts.push(typeof b === 'string' ? b : b?.text || '')
+      parts.push(typeof b === 'string' ? b : (b && typeof b === 'object' && typeof b.text === 'string' ? b.text : ''))
     }
   }
   if (fullRewrite?.categorizedSkills && typeof fullRewrite.categorizedSkills === 'object') {
     for (const list of Object.values(fullRewrite.categorizedSkills)) {
-      if (Array.isArray(list)) parts.push(...list)
+      if (Array.isArray(list)) parts.push(...list.filter((x) => typeof x === 'string'))
     }
   }
-  if (fullRewrite?.rewrittenSummary) parts.push(fullRewrite.rewrittenSummary)
+  if (typeof fullRewrite?.rewrittenSummary === 'string') parts.push(fullRewrite.rewrittenSummary)
   for (const b of Array.isArray(bulletRewrites) ? bulletRewrites : []) {
-    if (b?.rewritten) parts.push(b.rewritten)
-    if (b?.rewrittenText) parts.push(b.rewrittenText)
-    if (Array.isArray(b?.addedKeywords)) parts.push(...b.addedKeywords)
+    if (!b || typeof b !== 'object' || Array.isArray(b)) continue
+    if (typeof b.rewritten === 'string') parts.push(b.rewritten)
+    if (typeof b.rewrittenText === 'string') parts.push(b.rewrittenText)
+    if (Array.isArray(b.addedKeywords)) parts.push(...b.addedKeywords.filter((x) => typeof x === 'string'))
   }
   return parts.join(' \n ')
 }

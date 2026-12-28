@@ -66,22 +66,30 @@ function pillar(id, title, checks) {
   }
 }
 
-export function computeEvidenceScore(dossier = {}) {
-  const funnel = dossier.funnel || {}
-  const resume = dossier.resume || {}
-  const linkedinRaw = dossier.linkedin || {}
+// Round57: string proven 'SQLPython' length se fake proven, array
+// targeted/referral/bullet-count fake points, methods string crash,
+// discrepancies null crash — sirf asal array/string/number gine.
+const plain = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {})
+const arrLen = (v) => (Array.isArray(v) ? v.length : null)
+export function computeEvidenceScore(dossierIn = {}) {
+  const dossier = plain(dossierIn)
+  const funnel = plain(dossier.funnel)
+  const resume = plain(dossier.resume)
+  const linkedinRaw = plain(dossier.linkedin)
   // Inferred-from-resume LinkedIn is not LinkedIn evidence.
   const linkedin = linkedinRaw.inferredFromResume === true
     ? { ...linkedinRaw, dataAvailable: false, reason: 'inferred_from_resume' }
     : linkedinRaw
-  const ka = resume.keywordAlignment || null
+  const ka = plain(resume.keywordAlignment)
 
   // ── Pillar 1: Resume evidence (max 25) ────────────────────────────────
-  const proven = ka?.provenInExperience?.length ?? null
-  const missing = ka?.missingFromResume?.length ?? null
-  const skillsOnly = ka?.skillsOnlyUnverified?.length ?? null
+  const proven = arrLen(ka.provenInExperience)
+  const missing = arrLen(ka.missingFromResume)
+  const skillsOnly = arrLen(ka.skillsOnlyUnverified)
   const keywordMeasured = proven != null && missing != null && proven + missing > 0
-  const bullets = resume.bullets || null
+  const bulletsRaw = plain(resume.bullets)
+  const bullets = (finiteOrNull(bulletsRaw.total) != null && finiteOrNull(bulletsRaw.quantified) != null)
+    ? bulletsRaw : null
 
   const resumeChecks = [
     check(
@@ -149,7 +157,7 @@ export function computeEvidenceScore(dossier = {}) {
                 0,
                 10 -
                   linkedin.discrepancies.reduce(
-                    (a, d) => a + (d.severity === 'high' ? 4 : d.severity === 'medium' ? 2 : 1),
+                    (a, d) => a + (d?.severity === 'high' ? 4 : d?.severity === 'medium' ? 2 : 1),
                     0
                   )
               )
@@ -167,7 +175,7 @@ export function computeEvidenceScore(dossier = {}) {
       ]
 
   // ── Pillar 3: Pipeline / outreach behaviour (max 25) ──────────────────
-  const targetedText = String(funnel.targetedMatchPct || '')
+  const targetedText = typeof funnel.targetedMatchPct === 'string' ? funnel.targetedMatchPct : ''
   const targetedRecognized = /80|highly|50|moderately|20|broad|under/i.test(targetedText)
   const targetedMeasured = targetedText.length > 0 && targetedRecognized
   // Order matters: "Under 20% Broad" contains both "20" and "broad" but
@@ -181,7 +189,8 @@ export function computeEvidenceScore(dossier = {}) {
         : /20|broad/i.test(targetedText)
           ? 2.5
           : 0 // unrecognized answer => check unavailable, no mid default
-  const methods = funnel.searchMethods || []
+  const methods = (Array.isArray(funnel.searchMethods) ? funnel.searchMethods : [])
+    .filter((m) => typeof m === 'string')
   const methodsMeasured = methods.length > 0
   const hasDirect = methods.some((m) => /career pages|direct|portal/i.test(m))
   const hasReferral = methods.some((m) => /referral/i.test(m))
@@ -197,7 +206,7 @@ export function computeEvidenceScore(dossier = {}) {
         ? 2
         : 0 // unrecognized channel mix => unavailable, no mid default
   const outreach = finiteOrNull(funnel.outreachPerWeek)
-  const referralsText = String(funnel.referralsPerMonth || '')
+  const referralsText = typeof funnel.referralsPerMonth === 'string' ? funnel.referralsPerMonth : ''
   const referralsRecognized = /10\+|4\s*[–-]\s*10|1\s*[–-]\s*3|^\s*0\s*$|none|never/i.test(referralsText)
   const referralsMeasured = referralsText.length > 0 && referralsRecognized
   const referralPoints = /10\+/.test(referralsText)
@@ -221,7 +230,8 @@ export function computeEvidenceScore(dossier = {}) {
   ]
 
   // ── Pillar 4: Funnel conversion (max 25, minimum samples enforced) ────
-  const rates = funnel.rates || {}
+  const ratesRaw = plain(funnel.rates)
+  const rates = { appToScreenPct: finiteOrNull(ratesRaw.appToScreenPct), screenToTechPct: finiteOrNull(ratesRaw.screenToTechPct), techToFinalPct: finiteOrNull(ratesRaw.techToFinalPct) }
   const apps = finiteOrNull(funnel.applications90d)
   const screens = finiteOrNull(funnel.recruiterScreens90d)
   const techs = finiteOrNull(funnel.technicalRounds90d)

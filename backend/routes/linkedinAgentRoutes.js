@@ -4,6 +4,7 @@
  */
 
 import express from 'express'
+import rateLimit from 'express-rate-limit'
 import multer from 'multer'
 import {
   evaluateLinkedIn,
@@ -18,8 +19,13 @@ import { listModelsForPurpose } from '../ai/config/modelRegistry.js'
 import User from '../models/User.js'
 import { userSessionGuard } from '../utils/userAuth.js'
 import { costTracker } from '../utils/costTracker.js'
+import { acquirePaidLane, paidLane429 } from '../utils/paidLaneGuard.js'
+import { getGlobalSettings } from '../models/AppSettings.js'
+import { wrapRouter } from '../utils/asyncHandler.js' // Round17 async-crash class: har handler surakshit
+import { sanitizeMultipartBody, sanitizeMongoInputs } from '../utils/sanitizeMongoInputs.js' // Round18 multipart sanitizer bypass band
 
 const router = express.Router()
+wrapRouter(router) // Round17: async throw = honest 500, poora process crash nahi
 
 const LINKEDIN_PROFILE_REGEX = /^https:\/\/([a-z]{2,3}\.)?linkedin\.com\/in\/[a-zA-Z0-9\-_%]+\/?$/i
 
@@ -27,7 +33,7 @@ const LINKEDIN_PROFILE_REGEX = /^https:\/\/([a-z]{2,3}\.)?linkedin\.com\/in\/[a-
 const storage = multer.memoryStorage()
 const upload = multer({
   storage,
-  limits: { fileSize: 5 * 1024 * 1024 },
+  limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 30, parts: 35, fieldSize: 1024 * 1024 },
   fileFilter: (req, file, cb) => {
     const ext = (file.originalname || '').toLowerCase()
     if (ext.endsWith('.pdf') || ext.endsWith('.docx') || ext.endsWith('.doc')) {
@@ -44,7 +50,7 @@ const upload = multer({
  * and returns { success: true, profile } (or { success: false, profile: null } on non-fatal error).
  */
 router.post('/scrape', async (req, res) => {
-  const url = (req.body?.url || req.body?.linkedinUrl || '').trim()
+  const url = typeof (req.body?.url || req.body?.linkedinUrl) === 'string' ? (req.body?.url || req.body?.linkedinUrl).trim() : ''
   if (!url) {
     return res.status(200).json({
       success: false,
@@ -63,11 +69,14 @@ router.post('/scrape', async (req, res) => {
 
   try {
     const cleanUrl = url.trim()
-    const sessionId = req.body?.sessionId || req.headers['x-session-id'] || null
-    const userId = req.body?.userId || null
+    const sessionId = String(req.body?.sessionId || req.headers['x-session-id'] || '').slice(0, 128) || null
+    // Round12: unauth scrape body.userId se doosre candidate par Apify
+    // cost attribution poison ho sakta tha (Round10 evaluate fix ka bacha
+    // hua hissa). Unauth lane par userId kabhi trust nahi.
+    const userId = null
     const scrapeRunId = `li_scrape_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
     costTracker.setActiveRunId(scrapeRunId, userId, sessionId)
-    console.log(`[LinkedInAgentRoute] Launching Profile scrape for: ${cleanUrl}`)
+    console.log('[LinkedInAgentRoute] Launching profile scrape') // Round20 profile URL log mein nahi (identity)
     const profile = await scrapeLinkedInProfile(cleanUrl).catch((err) => {
       console.warn('[LinkedInAgentRoute] Profile scrape non-fatal error:', err.message)
       return null
@@ -88,7 +97,7 @@ router.post('/scrape', async (req, res) => {
     })
   } catch (err) {
     console.warn('[LinkedInAgentRoute] Scrape error:', err.message)
-    return res.status(200).json({ success: false, profile: null, posts: null, error: err.message })
+    return res.status(200).json({ success: false, profile: null, posts: null, error: 'LinkedIn profile could not be accessed.' }) // Round9 leak band, honest could-not-access
   }
 })
 
@@ -117,12 +126,14 @@ router.post('/scrape-posts', async (req, res) => {
  */
 router.post(['/headline-rewrites', '/optimize-headlines'], (req, res) => {
   try {
-    const role = req.body?.role || req.body?.targetRole || 'Professional'
-    const headline = req.body?.headline || ''
-    const about = req.body?.about || ''
-    const topSkills = Array.isArray(req.body?.topSkills) ? req.body.topSkills : []
-    const yearsExp = Number(req.body?.yearsExp || req.body?.experienceYears || 3)
-    const company = req.body?.company || ''
+    // Round10: unauth deterministic lane par unbounded string/array CPU.
+    const role = String(req.body?.role || req.body?.targetRole || 'Professional').slice(0, 80)
+    const headline = String(req.body?.headline || '').slice(0, 500)
+    const about = String(req.body?.about || '').slice(0, 5000)
+    const topSkills = (Array.isArray(req.body?.topSkills) ? req.body.topSkills : [])
+      .slice(0, 50).map((s) => String(s ?? '').slice(0, 80))
+    const yearsExp = Math.min(60, Math.max(0, Number(req.body?.yearsExp || req.body?.experienceYears || 3) || 0))
+    const company = String(req.body?.company || '').slice(0, 120)
 
     const seo = calculateRecruiterSeoScore({
       headline,
@@ -143,7 +154,7 @@ router.post(['/headline-rewrites', '/optimize-headlines'], (req, res) => {
     })
   } catch (err) {
     console.warn('[LinkedInAgentRoute] headline-rewrites error:', err.message)
-    return res.status(500).json({ success: false, error: err.message })
+    return res.status(500).json({ success: false, error: 'Could not generate headlines.' }) // Round9 leak band
   }
 })
 
@@ -194,7 +205,14 @@ router.get('/models', (req, res) => {
  * Image proxy strictly for LinkedIn profile pictures from media.licdn.com to bypass CDN hotlinking / 403 blocks.
  * Security: Strictly validates that the URL belongs to *.licdn.com or media.licdn.com (SSRF prevention).
  */
-router.get('/avatar-proxy', async (req, res) => {
+// Round9: aiLimiter GET skip karta hai, isliye avatar-proxy unlimited tha
+// (2MB/response bandwidth proxy). Candidate report mein kuch hi avatar
+// hote hain; 60/15min/IP aaram se kaafi hai.
+const avatarProxyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false,
+  handler: (req, res) => res.status(429).json({ success: false, message: 'Too many image requests. Please wait and try again.' }),
+})
+router.get('/avatar-proxy', avatarProxyLimiter, async (req, res) => {
   try {
     const targetUrl = (req.query.url || '').trim()
     if (!targetUrl) {
@@ -213,6 +231,12 @@ router.get('/avatar-proxy', async (req, res) => {
       return res.status(403).send('Only HTTPS protocol allowed')
     }
 
+    // Round32: userinfo (user:pass@media.licdn.com) aur non-443 port
+    // (media.licdn.com:8443) host-check pass karke server se fetch
+    // hote the — credential/port-probe SSRF class. Sirf saaf 443.
+    if (parsed.username || parsed.password || (parsed.port && parsed.port !== '443') || targetUrl.length > 2048) {
+      return res.status(403).send('URL not allowed')
+    }
     const host = parsed.hostname.toLowerCase()
     const isAllowedHost = host === 'media.licdn.com' || host === 'licdn.com' || host.endsWith('.licdn.com')
     if (!isAllowedHost) {
@@ -228,18 +252,32 @@ router.get('/avatar-proxy', async (req, res) => {
         'Referer': 'https://www.linkedin.com/',
       },
       signal: AbortSignal.timeout(8000),
+      redirect: 'error', // Round8: licdn redirect se SSRF band
     })
 
     if (!imageRes.ok) {
       return res.status(imageRes.status).send(`Upstream image fetch failed with status ${imageRes.status}`)
     }
 
-    const contentType = imageRes.headers.get('content-type') || 'image/jpeg'
+    const contentType = (imageRes.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
+    // Round8: sirf raster image; svg/html passthrough (script) band, size cap.
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'].includes(contentType)) {
+      return res.status(502).send('Upstream did not return an image')
+    }
+    const declared = Number(imageRes.headers.get('content-length') || 0)
+    if (declared > 2 * 1024 * 1024) return res.status(502).send('Image too large')
+    // Round11: chunked body (content-length nahi) arrayBuffer() se poora
+    // memory mein aata tha size-check se pehle. Stream cap 2MB par abort.
+    const chunks = []
+    let total = 0
+    for await (const chunk of imageRes.body) {
+      total += chunk.byteLength
+      if (total > 2 * 1024 * 1024) return res.status(502).send('Image too large')
+      chunks.push(Buffer.from(chunk))
+    }
     res.setHeader('Content-Type', contentType)
     res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400')
-
-    const arrayBuffer = await imageRes.arrayBuffer()
-    return res.send(Buffer.from(arrayBuffer))
+    return res.send(Buffer.concat(chunks))
   } catch (err) {
     console.warn('[LinkedInAvatarProxy] Failed to proxy avatar:', err.message)
     return res.status(502).send('Error proxying image')
@@ -251,13 +289,32 @@ router.get('/avatar-proxy', async (req, res) => {
  * Evaluates candidate LinkedIn profile with Resume Agent context orchestration.
  * Gated behind user session authentication or admin key.
  */
-router.post('/evaluate', userSessionGuard, upload.single('resume'), async (req, res) => {
+router.post('/evaluate', userSessionGuard, upload.single('resume'), sanitizeMultipartBody, async (req, res) => {
   const startedAt = Date.now()
   try {
-    const targetRole = req.body?.targetRole || req.body?.role || ''
-    const targetJobDescription = req.body?.targetJobDescription || req.body?.targetJd || req.body?.jd || ''
-    const linkedinUrl = (req.body?.linkedinUrl || '').trim()
-    const resumeText = req.body?.resumeText || ''
+    // Round10 IDOR: guard multer se pehle, multipart body.userId check
+    // bypass — doosre candidate ka stored resumeJson padh ke analysis
+    // mil jaata tha. Ownership parse ke baad yahan enforce.
+    if (!req.isAdmin && req.body?.userId && String(req.userId || '') !== String(req.body.userId)) {
+      return res.status(403).json({ success: false, message: 'Forbidden: You do not have permission to access this resource.' })
+    }
+    // Round12: aiPaused + per-user paid cap (admin bypass).
+    if (!req.isAdmin) {
+      const settings = await getGlobalSettings().catch(() => null)
+      if (settings?.aiPaused) {
+        return res.status(503).json({ success: false, code: 'AI_PAUSED', message: settings.maintenanceMessage || 'AI Career GPS analysis is temporarily paused for maintenance.' })
+      }
+      const evalGuard = acquirePaidLane('evaluate', req.userId, { maxPerHour: 10, maxConcurrent: 2 })
+      if (!evalGuard.allowed) {
+        return paidLane429(res, evalGuard, 'Many evaluations in a short time — please wait for the countdown and try again.')
+      }
+      res.on('close', () => evalGuard.release())
+    }
+    // Round10 paid-burn caps: unbounded text seedha LLM prompt mein jaata tha.
+    const targetRole = String(req.body?.targetRole || req.body?.role || '').slice(0, 80)
+    const targetJobDescription = String(req.body?.targetJobDescription || req.body?.targetJd || req.body?.jd || '').slice(0, 30000)
+    const linkedinUrl = String(req.body?.linkedinUrl || '').trim().slice(0, 300)
+    const resumeText = String(req.body?.resumeText || '').slice(0, 150000)
     const runLlm = req.body?.runLlm !== false && req.body?.runLlm !== 'false'
 
     if (linkedinUrl && !LINKEDIN_PROFILE_REGEX.test(linkedinUrl)) {
@@ -309,7 +366,21 @@ router.post('/evaluate', userSessionGuard, upload.single('resume'), async (req, 
       }
     }
 
+    // Round12: client linkedinData/activityData/resumeJson object uncapped
+    // analysis CPU/memory mein jaata tha (2MB JSON). Bada = ignore, asal
+    // profile isse bahut chhota hota hai; sirf wahi input ho to neeche
+    // honest 400 milega, candidate chup-chaap drop nahi hoga.
+    const capObj = (o) => (o && typeof o === 'object' && !Array.isArray(o)
+      && JSON.stringify(o).length <= 500000 ? o : null)
+    linkedinData = capObj(linkedinData)
+    activityData = capObj(activityData)
+    directResumeJson = capObj(directResumeJson)
+
     // If userId is provided, look up persisted user resumeJson
+    // Round18: JSON.parse hue objects sanitizer bypass karte the.
+    if (linkedinData && typeof linkedinData === 'object') linkedinData = sanitizeMongoInputs(linkedinData)
+    if (activityData && typeof activityData === 'object') activityData = sanitizeMongoInputs(activityData)
+    if (directResumeJson && typeof directResumeJson === 'object') directResumeJson = sanitizeMongoInputs(directResumeJson)
     if (!directResumeJson && req.body?.userId) {
       try {
         const foundUser = await User.findById(req.body.userId).lean()
@@ -339,8 +410,10 @@ router.post('/evaluate', userSessionGuard, upload.single('resume'), async (req, 
               if (scraped) linkedinData = scraped
             })
             .catch((scrapeErr) => {
-              scrapeWarning = `Apify LinkedIn profile scraping failed: ${scrapeErr.message}. Falling back to resume-inferred LinkedIn optimization.`
-              console.warn(`[LinkedInAgentRoute] ${scrapeWarning}`)
+              // Round12: scrapeWarning candidate ko jaata hai — internal
+              // err.message (token mask/quota detail) leak band.
+              scrapeWarning = 'LinkedIn profile could not be accessed. Falling back to resume-inferred LinkedIn optimization.'
+              console.warn('[LinkedInAgentRoute] scrape failed:', scrapeErr.message)
             })
         )
       }
@@ -426,7 +499,7 @@ router.post('/evaluate', userSessionGuard, upload.single('resume'), async (req, 
     console.error('[LinkedInAgentRoute] Evaluation error:', err)
     return res.status(500).json({
       success: false,
-      error: err.message || 'Internal server error evaluating LinkedIn profile.',
+      error: 'Could not evaluate this LinkedIn profile. Please try again.', // Round11 err leak band
     })
   }
 })

@@ -11,8 +11,10 @@ const VAGUE_ENDING = /(much quicker|dropped|improved|better|faster|down|up)\.?$/
 const TOOL_OR_METHOD = /\b(python|sql|power bi|tableau|excel|snowflake|dbt|airflow|pyspark|aws|git|jira|scikit|pandas|numpy|regression|arima|forecast|dashboard|pipeline|model|analysis|tests?|uat|validation|reconciliation|embedding|faiss|rag|streamlit|matplotlib|seaborn|postgresql|mysql|dax|power query|pivot|xlookup|statistics|machine learning|generative ai|data modeling|data visualization|process improvement|root cause)\b/i
 const SCOPE_OR_RESULT = /(\d|%|hours?|users?|skus?|kpis?|systems?|scenarios?|anomalies|rows?|groups?|people|stakeholders?|workflows?|extracts?|scenarios?|downstream|manufacturing|inventory|exceptions?|definitions?|source|clinical notes|operational)/i
 
+// Round52: array/true/object bullet String() se asal strong bullet
+// ban jaata tha (audit jhootha 'help'); sirf asal string text.
 export function auditBullet(text) {
-  const t = String(text || '').trim()
+  const t = (typeof text === 'string' ? text : '').trim()
   const first = (t.match(/^[A-Za-z]+/) || [''])[0].toLowerCase()
   const issues = []
   if (!STRONG_VERBS.has(first)) issues.push(`weak opener "${first}"`)
@@ -48,12 +50,19 @@ export function auditBullet(text) {
     verdict: issues.length === 0 ? 'help' : 'harmful' }
 }
 export function auditResumeBullets(resume) {
+  // Round52: null resume/item crash, bullets string char-char rows,
+  // owner object passthrough — sirf asal shape gina jaayega.
+  const src = resume && typeof resume === 'object' && !Array.isArray(resume) ? resume : {}
   const rows = []
   for (const sec of ['experiences', 'projects']) {
-    for (const item of resume[sec] || []) {
-      for (const b of item.bullets || []) {
-        const text = typeof b === 'string' ? b : (b?.text || '')
-        rows.push({ section: sec, owner: item.company || item.title || '', ...auditBullet(text) })
+    for (const item of Array.isArray(src[sec]) ? src[sec] : []) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+      for (const b of Array.isArray(item.bullets) ? item.bullets : []) {
+        const text = typeof b === 'string' ? b
+          : (b && typeof b === 'object' && typeof b.text === 'string' ? b.text : '')
+        const owner = typeof item.company === 'string' ? item.company
+          : (typeof item.title === 'string' ? item.title : '')
+        rows.push({ section: sec, owner, ...auditBullet(text) })
       }
     }
   }

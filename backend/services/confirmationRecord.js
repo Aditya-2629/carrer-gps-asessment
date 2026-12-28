@@ -57,7 +57,10 @@ export { ANCHOR_SENSE_THRESHOLD, skillSense }
 
 // ---------- normalization helpers ----------
 
-export const normalizeSkillKey = (s) => foldUnicode(String(s || ''))
+// Round54: array/object/true String() se 'sql,python'/'[object object]'/
+ // 'true' asal skill key ban jaata tha (proof lane) — sirf asal string.
+const strOnly = (v) => (typeof v === 'string' ? v : '')
+export const normalizeSkillKey = (s) => foldUnicode(strOnly(s))
   .trim().toLowerCase()
   .replace(/[-_/]+/g, ' ')
   .replace(/\s+/g, ' ')
@@ -68,30 +71,35 @@ export const normalizeSkillKey = (s) => foldUnicode(String(s || ''))
 // visible to callers — a marked in-progress skill is an honest label,
 // not a claim of experience.
 const skillEntryKey = (s) => normalizeSkillKey(
-  String(s || '').replace(/\s*\((?!(?:in[- ]?progress|planned|learning)\))[^)]*\)\s*$/i, '')
+  strOnly(s).replace(/\s*\((?!(?:in[- ]?progress|planned|learning)\))[^)]*\)\s*$/i, '')
 )
 export const isMarkedInProgress = (s) =>
-  /\((?:in[- ]?progress|planned|learning)\)\s*$/i.test(String(s || '').trim())
+  /\((?:in[- ]?progress|planned|learning)\)\s*$/i.test(strOnly(s).trim())
 
 const cleanId = (id) => {
-  const s = String(id ?? '').trim()
+  // Round54: ['b1']/{x:1} id String() se asal bulletId ban jaata tha.
+  const raw = (typeof id === 'string' || typeof id === 'number') ? id
+    : (id && typeof id.toHexString === 'function' ? id.toHexString() : '')
+  const s = String(raw).trim()
   return (!s || /^(?:null|undefined)$/i.test(s)) ? '' : s
 }
 const asIdSet = (ids) => new Set(
   (Array.isArray(ids) ? ids : []).map(cleanId).filter(Boolean)
 )
 const bulletIdOf = (b) => cleanId(b?.bulletId)
-const rewriteTextOf = (b) => String(
+const rewriteTextOf = (b) => strOnly(
   b?.rewrittenText || b?.readyToUseRewrite || b?.rewritten || b?.rewrittenBullet || b?.rewrite || ''
 )
-const originalTextOf = (b) => String(
+const originalTextOf = (b) => strOnly(
   b?.original || b?.originalBullet || b?.originalText || b?.sourceText || ''
 )
 
 export function missingKeywordSetOf(jdKeywords = []) {
   return new Set(
     (Array.isArray(jdKeywords) ? jdKeywords : [])
-      .map((k) => normalizeSkillKey(typeof k === 'string' ? k : (k?.keyword || k?.name || k?.skill || '')))
+      .map((k) => normalizeSkillKey(typeof k === 'string' ? k
+        : (k && typeof k === 'object' && !Array.isArray(k)
+          ? strOnly(k.keyword || k.name || k.skill || '') : '')))
       .filter(Boolean)
   )
 }
@@ -102,11 +110,11 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 // ("data-visualization" is the same claim as "Data Visualization").
 export function keywordInText(kw, text) {
   const k = normalizeSkillKey(kw)
-  if (!k || !text) return false
+  if (!k || typeof text !== 'string' || !text) return false
   const pat = k.split(' ').map(escapeRe).join('[\\s\\-_/]+')
   // Fold fullwidth/zero-width lookalikes: "ＨＩＰＡＡ" in a summary is
   // the same claim as HIPAA and must not be invisible (critic).
-  return new RegExp(`(^|[^a-z0-9+#])${pat}(?=$|[^a-z0-9+#])`, 'i').test(foldUnicode(String(text)))
+  return new RegExp(`(^|[^a-z0-9+#])${pat}(?=$|[^a-z0-9+#])`, 'i').test(foldUnicode(text))
 }
 
 /**
@@ -118,9 +126,9 @@ export function keywordInText(kw, text) {
  */
 export function cleanSkillMention(kw, text) {
   const k = normalizeSkillKey(kw)
-  if (!k || !text) return false
+  if (!k || typeof text !== 'string' || !text) return false
   const pat = k.split(' ').map(escapeRe).join('[\\s\\-_/]+')
-  const clean = foldUnicode(String(text))
+  const clean = foldUnicode(text)
   const occurrences = [...clean.matchAll(
     new RegExp(`(^|[^a-z0-9+#])(${pat})(?=$|[^a-z0-9+#])`, 'gi'))]
   return occurrences.some((m) => {
@@ -139,6 +147,7 @@ export function cleanSkillMention(kw, text) {
 /** Remove every occurrence of a skill phrase from free text. */
 export function stripSkillPhrase(text, skill) {
   const k = normalizeSkillKey(skill)
+  if (typeof text !== 'string') return ''
   if (!k || !text) return text
   // Each letter may appear fullwidth, with zero-width joiners between
   // letters; strip those variants too, not just the ASCII spelling.
@@ -151,7 +160,7 @@ export function stripSkillPhrase(text, skill) {
   const pat = k.split(' ')
     .map((word) => [...word].map(charPat).join('[\\u200b-\\u200f\\ufeff]*'))
     .join('[\\s\\-_/]+')
-  return String(text)
+  return text
     .replace(new RegExp(`(^|[^a-z0-9+#])${pat}(?=$|[^a-z0-9+#])`, 'gi'), '$1')
     .replace(/\s+([,.;:!?|/])/g, '$1')
     .replace(/([|/])\s*([|/])/g, '$1')
@@ -185,12 +194,13 @@ const METRIC_TOKEN_RE = /(\$?\d[\d,.]*\s*(?:%|\+|percent\b|x\b|k\b|m\b))|(\b(?:o
 
 /** Metric-like tokens (%, +, x, k, m, percent, word-percent) in text. */
 export function metricTokensIn(text) {
-  return [...String(text || '').matchAll(METRIC_TOKEN_RE)].map((m) => m[0].trim())
+  return [...strOnly(text).matchAll(METRIC_TOKEN_RE)].map((m) => m[0].trim())
 }
 
 /** Canonical metric key: "25 percent" / "twenty-five percent" -> "25%". */
 export function normalizeMetricKey(metric) {
-  const raw = String(metric || '').trim().toLowerCase()
+  const raw = (typeof metric === 'string' || typeof metric === 'number'
+    ? String(metric) : '').trim().toLowerCase()
   const wordPct = raw.match(/^([a-z][a-z\s-]*?)\s*(?:%|percent)$/)
   if (wordPct) {
     const v = wordNumberValue(wordPct[1])
@@ -206,7 +216,8 @@ export function normalizeMetricKey(metric) {
  * metricLadder.classifyMetric; this stays for shape compat.)
  */
 export function suggestedMetricsOf(bullet) {
-  const declared = Array.isArray(bullet?.addedMetrics) ? bullet.addedMetrics.filter(Boolean) : []
+  const declared = Array.isArray(bullet?.addedMetrics)
+    ? bullet.addedMetrics.filter((m) => typeof m === 'string' || typeof m === 'number') : []
   const declaredKeys = new Set(declared.map(normalizeMetricKey))
   const originalKeys = new Set(metricTokensIn(originalTextOf(bullet)).map(normalizeMetricKey))
   const detected = metricTokensIn(rewriteTextOf(bullet))
@@ -221,7 +232,7 @@ const bulletTextsOf = (canonicalResume = {}) => [
   ...(Array.isArray(canonicalResume?.experience) ? canonicalResume.experience : []),
   ...(Array.isArray(canonicalResume?.projects) ? canonicalResume.projects : []),
 ].flatMap((item) => (Array.isArray(item?.bullets) ? item.bullets : [])
-  .map((b) => (typeof b === 'string' ? b : (b?.text || ''))))
+  .map((b) => (typeof b === 'string' ? b : strOnly(b?.text))))
 
 /**
  * Corpus for "did the candidate ever prove this" checks: experience /
@@ -250,11 +261,13 @@ function keywordInCorpus(kw, corpusLower) {
  * still a weave.
  */
 export function wovenMissingSkillsOf(bullet, missingSet, corpusLower = '') {
-  const declared = Array.isArray(bullet?.wovenMissingSkills) ? bullet.wovenMissingSkills : []
-  const added = Array.isArray(bullet?.addedKeywords) ? bullet.addedKeywords : []
+  const declared = Array.isArray(bullet?.wovenMissingSkills)
+    ? bullet.wovenMissingSkills.filter((s) => typeof s === 'string') : []
+  const added = Array.isArray(bullet?.addedKeywords)
+    ? bullet.addedKeywords.filter((s) => typeof s === 'string') : []
   const rewrite = rewriteTextOf(bullet)
   const original = originalTextOf(bullet)
-  const detected = [...(missingSet || [])]
+  const detected = [...(missingSet instanceof Set || Array.isArray(missingSet) ? missingSet : [])]
     .filter((kw) => keywordInText(kw, rewrite) && !keywordInText(kw, original))
   const seen = new Set()
   return [...declared, ...added.filter((kw) =>

@@ -34,7 +34,7 @@ const STRONG_OPENER_VERBS = new Set((
   'develop automate consolidate query gather build design run script combine analyze analyse create segment maintain streamline write explore move add set tune train clean present lead led drive deliver implement architect migrate optimize optimise engineer coordinate facilitate deploy resolve scale formulate direct establish execute manage own spearhead orchestrate reduce increase improve cut save achieve enable boost lower raise accelerate eliminate prevent grow shrink halve double triple launch introduce transform modernize modernise digitize digitise refactor debug test validate reconcile forecast model dashboard report track monitor audit review document define partner collaborate support champion own handle oversee supervise mentor coach negotiate present publish research investigate identify recommend evaluate assess measure quantify prioritize prioritise plan execute ship release integrate configure administer troubleshoot diagnose repair upgrade replace retire decommission procure source negotiate forecast budget allocate approve verify ensure enforce comply inspect certify train onboard recruit hire interview'
 ).split(/\s+/))
 export function isWeakOpener(text) {
-  const clean = String(text || '').replace(/^[\s\u2022\-*\u25aa\u2013\u2014]+/, '').trim()
+  const clean = (typeof text === 'string' ? text : '').replace(/^[\s\u2022\-*\u25aa\u2013\u2014]+/, '').trim() // Round76: array bullet weak-opener fake nahi
   if (!clean) return false
   if (WEAK_OPENER_RE.test(clean)) return true
   const opener = clean.match(/^([A-Za-z][A-Za-z'-]*)/)?.[1]?.toLowerCase() || ''
@@ -97,8 +97,8 @@ export function extractLocation(loc) {
  * Never outputs 'undefined' or orphan dashes (e.g. 'Jan 2019 – ').
  */
 export const formatDateRange = (s, e, cur) => {
-  const cleanStart = String(s || '').replace(/\s*[–-]\s*$/, '').trim()
-  const rawEnd = cur ? 'Present' : String(e || '').replace(/^\s*[–-]\s*/, '').trim()
+  const cleanStart = (typeof s === 'string' ? s : '').replace(/\s*[–-]\s*$/, '').trim() // Round76: array date range fake nahi
+  const rawEnd = cur ? 'Present' : (typeof e === 'string' ? e : '').replace(/^\s*[–-]\s*/, '').trim()
   const end = rawEnd === 'undefined' || rawEnd === 'null' ? '' : rawEnd
   const start = cleanStart === 'undefined' || cleanStart === 'null' ? '' : cleanStart
 
@@ -192,7 +192,7 @@ export function tokenizeSkillsSafe(rawSkillStr) {
  * Identifies if a bullet is purely a leaked employer/location header
  */
 export function isLeakedHeader(text) {
-  const t = String(text || '').trim()
+  const t = (typeof text === 'string' ? text : '').trim() // Round76: array header leaked fake nahi
   if (t.length < 15) return true
   const isCompanyLike = COMPANY_HEADER_REGEX.test(t)
   // "Worked / Partnered / Supported ..." openers are bullets, never headers.
@@ -366,7 +366,7 @@ export function normalizeEducationItem(edu) {
  * Decodes HTML entities (handles &amp;, &Amp;, &lt;, &gt;, &quot;, &#39;, &apos;, &#x2F;)
  */
 export function decodeHtmlEntities(str) {
-  if (!str || typeof str !== 'string') return str
+  if (!str || typeof str !== 'string') return '' // Round56: array passthrough, caller .trim() crash
   return str
     .replace(/&(?:amp|Amp);?/gi, '&')
     .replace(/&lt;/gi, '<')
@@ -383,16 +383,19 @@ export function decodeHtmlEntities(str) {
 /**
  * Normalizes target role title to prevent duplicate prefixes (e.g. "Senior Senior Full Stack...")
  */
-export function cleanTargetRoleTitle(prefix, baseRole) {
-  if (!baseRole && !prefix) return 'Professional'
-  if (!baseRole) return String(prefix).trim()
-  if (!prefix) {
-    return String(baseRole)
+export function cleanTargetRoleTitle(prefixIn, baseIn) {
+  // Round49: object/true role "[object Object]"/"true" title banta tha.
+  const prefix = typeof prefixIn === 'string' ? prefixIn : ''
+  const baseRole = typeof baseIn === 'string' ? baseIn : ''
+  if (!baseRole.trim() && !prefix.trim()) return 'Professional'
+  if (!baseRole.trim()) return prefix.trim()
+  if (!prefix.trim()) {
+    return baseRole
       .replace(/^((?:senior|lead|principal|staff|junior|mid-level)\s+)(?:\1)+/i, '$1')
       .trim()
   }
-  const clean = String(baseRole).replace(/^((?:senior|lead|principal|staff|junior|mid-level)\s+)+/i, '').trim()
-  return `${String(prefix).trim()} ${clean}`.trim()
+  const clean = baseRole.replace(/^((?:senior|lead|principal|staff|junior|mid-level)\s+)+/i, '').trim()
+  return `${prefix.trim()} ${clean}`.trim()
 }
 
 /**
@@ -587,7 +590,9 @@ export function buildRewriteLookup(tailoredBullets = []) {
  * Categorizes a skill into an exact ATS bucket based on universal multi-domain taxonomy
  */
 export function determineSkillBucket(skill, targetRole = '') {
-  const low = String(skill || '')
+  if (typeof skill !== 'string' || !skill.trim()) return '' // Round73 array/empty skill par default Backend bucket fake nahi
+  targetRole = typeof targetRole === 'string' ? targetRole : '' // Round73 array role coercion nahi
+  const low = skill // Round56: ['SQL'] asal bucket fake
     .replace(/\s*\([^)]*\)$/, '')
     .toLowerCase()
     .trim()
@@ -651,7 +656,7 @@ export function determineSkillBucket(skill, targetRole = '') {
 
 /** Normalized URL key for link dedupe (scheme/www/trailing slash off). */
 export function normalizeLinkKey(url = '') {
-  return String(url || '').trim().toLowerCase()
+  return (typeof url === 'string' ? url : '').trim().toLowerCase() // Round56: array link asal key fake
     .replace(/^\[.*?\]\((.*?)\)$/, '$1')
     .replace(/^https?:\/\/(?:www\.)?/, '')
     .replace(/\/+$/, '')
@@ -709,8 +714,12 @@ export function normalizeCanonical(rawInput = {}) {
   // Team1: injection sanitize on entry (script/onerror/svg/iframe/js link).
   const raw = sanitizeResume(rawObj).resume
   const c = raw.candidate || {}
-  const exps = raw.experiences || raw.experience || []
-  const projs = raw.projects || raw.featuredProjects || []
+  // Round6 failure injection: mistyped (string/object) sections from
+  // a malformed LLM canonical crashed .map; coerce to empty list.
+  const exps = Array.isArray(raw.experiences) ? raw.experiences
+    : Array.isArray(raw.experience) ? raw.experience : []
+  const projs = Array.isArray(raw.projects) ? raw.projects
+    : Array.isArray(raw.featuredProjects) ? raw.featuredProjects : []
   const edu = raw.education || raw.educations || []
   const certs = raw.certifications || raw.licensesAndCertifications || raw.canonicalResume?.certifications || []
   const toTextList = (arr) => (Array.isArray(arr) ? arr : [])
@@ -1287,7 +1296,13 @@ export function sanitizeAndValidateResume(canonicalResume = {}, tailoredBullets 
 
     if (!label && /(?:Academic|Personal|Team|Capstone)\s+Project/i.test(title)) {
       label = title.match(/(?:Academic|Personal|Team|Capstone)\s+Project/i)[0]
-      title = title.replace(new RegExp(`\\s*${label}$`, 'i'), '').trim()
+      // Round6 visual: "(Personal Project)" in title + appended label
+      // rendered the label twice (orphan italic wrap). Strip both
+      // parenthesized and bare trailing forms.
+      title = title
+        .replace(new RegExp(`\\s*\\(\\s*${label}\\s*\\)\\s*$`, 'i'), '')
+        .replace(new RegExp(`\\s*${label}$`, 'i'), '')
+        .trim()
     }
 
     let link = p.link || ''

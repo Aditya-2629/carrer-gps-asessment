@@ -27,47 +27,46 @@ export class PDFParser {
     try {
       const { PDFParse } = await import('pdf-parse')
       const parser = new PDFParse({ data: buffer })
-      const docInfo = await parser.getInfo().catch(() => null)
-      const pageCount = docInfo?.pages || 1
-      // Team E 28 Dec: a 100-page PDF looped page-by-page with no cap —
-      // upload freeze. A resume lives in the first pages; cap the read.
-      const pagesToRead = Math.min(pageCount, 15)
-
+      let pageCount = 1
+      let pagesToRead = 1
       const pages = []
       let aggregatedText = ''
+      try {
+        const docInfo = await parser.getInfo().catch(() => null)
+        // Round35: pdf-parse v2 mein page count `total` hai; `pages`
+        // hamesha array hai. Purana `docInfo?.pages || 1` [] deta tha,
+        // pagesToRead 0 ho jaata tha, per-page loop kabhi chalta hi
+        // nahi tha aur fallback getText() BINA cap saari pages
+        // (1000-page PDF bhi) extract karta tha — 15-page cap kagaz
+        // par tha, asal mein nahi. Node-proven: 30-page PDF ka
+        // page-30 text bhi aa raha tha, pageCount [] return hota tha.
+        const total = Number(docInfo?.total)
+        pageCount = Number.isFinite(total) && total > 0 ? Math.floor(total) : 1
+        // Team E 28 Dec: a 100-page PDF looped page-by-page with no cap —
+        // upload freeze. A resume lives in the first pages; cap the read.
+        pagesToRead = Math.min(pageCount, 15)
 
-      // Attempt per-page extraction
-      let perPageFailed = false
-      for (let p = 1; p <= pagesToRead; p++) {
-        try {
-          const pageRes = await parser.getPageText(p)
-          const rawPageText = typeof pageRes === 'string' ? pageRes : pageRes?.text || ''
-          const cleanedPageText = TextNormalizer.cleanText(rawPageText)
-
-          pages.push({
-            pageNumber: p,
-            text: cleanedPageText,
-          })
-
-          aggregatedText += `\n--- Page ${p} ---\n${cleanedPageText}\n`
-        } catch (_pageErr) {
-          // If per-page text extraction fails, break immediately to full getText()
-          perPageFailed = true
-          break
+        // Ek hi capped call: getText({first}) sirf pehli pages padhta
+        // hai (purana parser.getPageText(p) private API tha, page
+        // object maangta hai — number dene par woh lane waise bhi
+        // kabhi sahi chalti nahi thi).
+        const textRes = await parser.getText({ first: pagesToRead })
+        const rawPages = Array.isArray(textRes?.pages) && textRes.pages.length
+          ? textRes.pages
+          : [{ num: 1, text: typeof textRes === 'string' ? textRes : textRes?.text || '' }]
+        for (const rawPage of rawPages.slice(0, pagesToRead)) {
+          // Per-page slice cleanText regex chain se PEHLE: ek page
+          // decompress hoke MBs text ban sakta hai.
+          const cleanedPageText = TextNormalizer.cleanText(String(rawPage?.text || '').slice(0, 100_000))
+          const pageNumber = Number(rawPage?.num) || pages.length + 1
+          pages.push({ pageNumber, text: cleanedPageText })
+          aggregatedText += `\n--- Page ${pageNumber} ---\n${cleanedPageText}\n`
+          if (aggregatedText.length >= 300_000) { aggregatedText = aggregatedText.slice(0, 300_000); break }
         }
-      }
-
-      // If per-page loop failed or didn't yield text, call full getText()
-      if (perPageFailed || !aggregatedText.trim()) {
-        pages.length = 0
-        aggregatedText = ''
-        const fullTextRes = await parser.getText()
-        const rawFullText = typeof fullTextRes === 'string' ? fullTextRes : fullTextRes?.text || ''
-        aggregatedText = TextNormalizer.cleanText(rawFullText)
-        pages.push({
-          pageNumber: 1,
-          text: aggregatedText,
-        })
+      } finally {
+        // Round35: parser kabhi destroy nahi hota tha — har upload par
+        // pdf.js worker/document leak class (Render 384MB).
+        await parser.destroy?.().catch(() => {})
       }
 
       // Scan buffer for embedded PDF /URI hyperlink annotations (e.g. clickable "LinkedIn" or "GitHub" links)
@@ -79,7 +78,7 @@ export class PDFParser {
         const uriLiteralMatches = rawPdfString.matchAll(/\/URI\s*\(([^)]+)\)/gi)
         for (const match of uriLiteralMatches) {
           const rawUrl = match[1]?.trim()
-          if (rawUrl && (/linkedin\.com\/in\//i.test(rawUrl) || /github\.com\//i.test(rawUrl))) {
+          if (rawUrl && rawUrl.length <= 2048 && discoveredLinks.size < 20 && (/linkedin\.com\/in\//i.test(rawUrl) || /github\.com\//i.test(rawUrl))) {
             discoveredLinks.add(rawUrl)
           }
         }
@@ -91,7 +90,7 @@ export class PDFParser {
             const cleanHex = match[1].replace(/\s+/g, '')
             if (cleanHex.length % 2 === 0) {
               const decodedUrl = Buffer.from(cleanHex, 'hex').toString('utf8').trim()
-              if (decodedUrl && (/linkedin\.com\/in\//i.test(decodedUrl) || /github\.com\//i.test(decodedUrl))) {
+              if (decodedUrl && decodedUrl.length <= 2048 && discoveredLinks.size < 20 && (/linkedin\.com\/in\//i.test(decodedUrl) || /github\.com\//i.test(decodedUrl))) {
                 discoveredLinks.add(decodedUrl)
               }
             }
@@ -115,12 +114,15 @@ export class PDFParser {
         try {
           // OCR has no internal timeout and shares one worker: a stuck
           // scan must fail with the scanned-file message, not hang upload.
+          // Round35: race timer clear nahi hota tha — OCR jeetne ke
+          // baad bhi 45s timer event loop ko zinda rakhta tha.
+          let raceTimer = null
           const ocrText = await Promise.race([
             ocrPdfBuffer(buffer),
-            new Promise((resolve) => setTimeout(() => resolve(''), 45000)),
-          ])
+            new Promise((resolve) => { raceTimer = setTimeout(() => resolve(''), 45000) }),
+          ]).finally(() => clearTimeout(raceTimer))
           if (ocrText && ocrText.trim().length > textOnly.length) {
-            aggregatedText = TextNormalizer.cleanText(ocrText)
+            aggregatedText = TextNormalizer.cleanText(String(ocrText).slice(0, 300_000)) // Round35 cap regex se pehle
             pages.length = 0
             pages.push({ pageNumber: 1, text: aggregatedText })
             console.log(`[PDFParser] OCR recovered ${aggregatedText.length} chars from scanned/image PDF`)

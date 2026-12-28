@@ -44,6 +44,11 @@ export const SKILL_ACRONYM_MAP = {
   llm: 'LLM',
   faiss: 'FAISS',
   jira: 'JIRA',
+  hp: 'HP', // Round6: "HP ALM" rendered "Hp Alm"
+  alm: 'ALM',
+  sop: 'SOP',
+  sops: 'SOPs',
+  rtm: 'RTM',
   vba: 'VBA',
   seo: 'SEO',
   sem: 'SEM',
@@ -124,6 +129,19 @@ export const SKILL_ACRONYM_MAP = {
   's/4hana': 'S/4HANA', hana: 'HANA', scm: 'SCM',
   websockets: 'WebSockets',
   socket: 'Socket',
+  // Round37: common brand/acronym casing mangled from lowercase LLM/JD
+  // input (Javascript/Php/Mongodb/Ios/Graphql/Devops...) — skills wall
+  // natural-writing fault, recruiter search exact brand matters.
+  javascript: 'JavaScript', typescript: 'TypeScript', php: 'PHP',
+  mongodb: 'MongoDB', ios: 'iOS', graphql: 'GraphQL',
+  devops: 'DevOps', mlops: 'MLOps', nlp: 'NLP', genai: 'GenAI',
+  openai: 'OpenAI', chatgpt: 'ChatGPT', vlookup: 'VLOOKUP',
+  salesforce: 'Salesforce', hubspot: 'HubSpot', wordpress: 'WordPress',
+  autocad: 'AutoCAD', solidworks: 'SolidWorks', matlab: 'MATLAB',
+  spss: 'SPSS', servicenow: 'ServiceNow', quickbooks: 'QuickBooks',
+  freshdesk: 'Freshdesk', zendesk: 'Zendesk', sharepoint: 'SharePoint',
+  onedrive: 'OneDrive', powerpoint: 'PowerPoint', nextjs: 'Next.js',
+  ms: 'MS', fico: 'FICO', golang: 'Golang',
 }
 
 // Dotted brands titlecase splits at the dot ("React.JS", "Node.JS",
@@ -140,6 +158,7 @@ const DOTTED_BRANDS = [
   [/\bnest\.js\b/gi, 'Nest.js'],
   [/\bnuxt\.js\b/gi, 'Nuxt.js'],
   [/\bsocket\.io\b/gi, 'Socket.IO'],
+  [/\basp\.net\b/gi, 'ASP.NET'],
   // Version suffixes stay lowercase: "React Router 7.x", "Bootstrap 4.x/5.x".
   [/(\d)\.X\b/g, '$1.x'],
 ]
@@ -147,6 +166,11 @@ const DOTTED_BRANDS = [
 const MINOR_WORDS = new Set(['and', 'or', 'of', 'the', 'for', 'in', 'on', 'to', 'with', 'via', 'by'])
 
 /** Acronym-safe titlecase for a skill or category label. */
+// Round52: 'constructor'/'toString' jaise naam SKILL_ACRONYM_MAP se
+// inherited function utha laate the — wall category/skill function
+// ban jaata tha. Sirf own-property acronym chalega.
+const acronymOf = (k) => (Object.hasOwn(SKILL_ACRONYM_MAP, k)
+  ? SKILL_ACRONYM_MAP[k] : undefined)
 export function formatSkillTitleCase(skillStr = '') {
   if (!skillStr || typeof skillStr !== 'string') return ''
   // Whole-string ALL CAPS (headline / category shouted by a parser) is
@@ -155,7 +179,7 @@ export function formatSkillTitleCase(skillStr = '') {
   // claimed (ATS, HRIS) — never decap it into Ats/Hris. Only multi-word
   // shouted strings (categories) are decapped.
   const trimmed = skillStr.trim()
-  if (/^[A-Z][A-Z0-9+#.-]{1,7}$/.test(trimmed) && !SKILL_ACRONYM_MAP[trimmed.toLowerCase()]) {
+  if (/^[A-Z][A-Z0-9+#.-]{1,7}$/.test(trimmed) && !acronymOf(trimmed.toLowerCase())) {
     return trimmed
   }
   const input = skillStr === skillStr.toUpperCase() && /[A-Z]{3,}/.test(skillStr) &&
@@ -164,13 +188,13 @@ export function formatSkillTitleCase(skillStr = '') {
     : skillStr
   const cased = input.replace(/[A-Za-z][A-Za-z0-9-]*/g, (word, offset) => {
     const low = word.toLowerCase()
-    if (SKILL_ACRONYM_MAP[low]) return SKILL_ACRONYM_MAP[low]
+    if (acronymOf(low)) return acronymOf(low)
     // Hyphenated compounds: case each part ("root-cause" -> "Root-Cause",
     // "scikit-learn" handled by map above).
     if (word.includes('-')) {
       return word.split('-').map((part) => {
         const pLow = part.toLowerCase()
-        if (SKILL_ACRONYM_MAP[pLow]) return SKILL_ACRONYM_MAP[pLow]
+        if (acronymOf(pLow)) return acronymOf(pLow)
         if (part.length >= 2 && part === part.toUpperCase()) return part
         if (/[A-Z]/.test(part.slice(1))) return part
         return pLow.charAt(0).toUpperCase() + pLow.slice(1)
@@ -205,15 +229,22 @@ const BI_CAT_RE = /\bbi\b|reporting|visual/i
  * one). Skill set is never changed — only casing and bucket.
  */
 export function normalizeCategorizedSkills(categorized) {
-  if (!categorized || typeof categorized !== 'object' || Array.isArray(categorized)) return categorized
+  // Round74: array categorized as-is passthrough hota tha — skills wall
+  // mein array category/skill fake. Garbage par khaali object honest.
+  if (!categorized || typeof categorized !== 'object' || Array.isArray(categorized)) return {}
   const out = {}
   for (const [cat, items] of Object.entries(categorized)) {
     const cleanCat = formatSkillTitleCase(String(cat || '').replace(/_/g, ' ').trim())
     if (!cleanCat) continue
+    // Round52: skill {name:['SQL','Python']} 'SQL,Python' fake skill,
+    // true 'True' skill ban jaata tha; sirf asal string naam.
     const list = (Array.isArray(items) ? items : [items])
-      .map((s) => formatSkillTitleCase(String(typeof s === 'string' ? s : (s?.name || s?.keyword || '')).trim()))
+      .map((s) => formatSkillTitleCase((typeof s === 'string' ? s
+        : (s && typeof s === 'object' && !Array.isArray(s)
+          ? (typeof s.name === 'string' ? s.name
+            : (typeof s.keyword === 'string' ? s.keyword : '')) : '')).trim()))
       .filter(Boolean)
-    out[cleanCat] = [...(out[cleanCat] || []), ...list]
+    out[cleanCat] = [...(Object.hasOwn(out, cleanCat) ? out[cleanCat] : []), ...list]
   }
   const findCat = (re) => Object.keys(out).find((c) => re.test(c))
   const move = (skillRe, targetRe, fallbackCat) => {
@@ -224,7 +255,7 @@ export function normalizeCategorizedSkills(categorized) {
         const base = skill.replace(/\s*\(.*\)\s*$/, '').trim()
         if (skillRe.test(base) && ENGINEERING_CAT_RE.test(cat)) {
           const target = findCat(targetRe) || fallbackCat
-          out[target] = out[target] || []
+          if (!Object.hasOwn(out, target)) out[target] = []
           if (!out[target].some((s) => s.toLowerCase() === skill.toLowerCase())) out[target].push(skill)
         } else {
           staying.push(skill)

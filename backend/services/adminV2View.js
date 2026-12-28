@@ -36,7 +36,12 @@ const numOrNull = (v) => {
     }
     return null
   }
-  const n = Number(String(v).replace(/%$/, '').trim())
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null
+  if (typeof v !== 'string') return null
+  // Round54: '0x10'/'1e3' Number() se 16/1000 asal score ban jaata tha.
+  const t = v.replace(/%$/, '').trim()
+  if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(t)) return null
+  const n = Number(t)
   return Number.isFinite(n) ? n : null
 }
 /* Any shape -> display string. Phase/bottleneck objects
@@ -47,7 +52,9 @@ export function displayTextOf(v) {
   if (v === null || v === undefined) return ''
   if (typeof v === 'string') return v.trim()
   if (typeof v === 'number' || typeof v === 'boolean') return String(v)
-  if (Array.isArray(v)) return v.map(displayTextOf).filter(Boolean).join(', ')
+  // Round54: ['98765...'] phone / ['SQL','Python'] title array-join se
+  // asal display ban jaata tha — array display value nahi hai.
+  if (Array.isArray(v)) return ''
   if (typeof v === 'object') {
     for (const k of ['name','shortName','label','title','phase','bottleneckPhase','bottleneck','primaryBottleneck','headline','stage','text','message','summary','description','detail','value']) {
       const t = displayTextOf(v[k]); if (t) return t
@@ -73,13 +80,28 @@ const normalizePctOf = (n, ratioField = false) => {
   const pct = (n > 0 && n < 1) || (ratioField && n === 1) ? n * 100 : n
   return Math.round(Math.min(100, Math.max(0, pct)))
 }
-export function atsMatchPctOf(ka = {}) {
+export function atsMatchPctOf(kaIn = {}) {
+  const ka = kaIn && typeof kaIn === 'object' && !Array.isArray(kaIn) ? kaIn : {}
   const direct = numOrNull(ka.marketMatchPct ?? ka.matchPercent ?? ka.atsMatchPct ?? ka.coveragePct ?? ka.pct ?? null)
   if (direct !== null) return normalizePctOf(direct)
-  const rate = numOrNull(ka.matchRate ?? null)
+  const rate = numOrNull(ka.matchRate ?? ka.matchRatio ?? null)
   if (rate !== null) return normalizePctOf(rate, true)
-  const proven = arr(ka.matchedInExperience || ka.provenInExperience || ka.evidencedInWork || ka.proven || ka.matchedKeywords || ka.matchedSkills || ka.matched)
-  const missing = arr(ka.missingFromResume || ka.missingKeywords || ka.missingHardSkills || ka.missing)
+  // Round54: matched ['5'] + missing true par 100% fake ATS banta tha —
+  // sirf asal string skill (ya {keyword/name/skill:string}) gino.
+  const skillRows = (v) => arr(v).filter((x) => (typeof x === 'string' && x.trim())
+    || (x && typeof x === 'object' && !Array.isArray(x)
+      && [x.keyword, x.name, x.skill].some((s) => typeof s === 'string' && s.trim())))
+  const pick = (...keys) => {
+    for (const k of keys) if (ka[k] !== undefined && ka[k] !== null) return ka[k]
+    return undefined
+  }
+  const provenRaw = pick('matchedInExperience','provenInExperience','evidencedInWork','proven','matchedKeywords','matchedSkills','matched')
+  const missingRaw = pick('missingFromResume','missingKeywords','missingHardSkills','missing')
+  // Garbage-type field = denominator unknown, 100% fake nahi — honest null.
+  if ((provenRaw !== undefined && !Array.isArray(provenRaw))
+    || (missingRaw !== undefined && !Array.isArray(missingRaw))) return null
+  const proven = skillRows(provenRaw)
+  const missing = skillRows(missingRaw)
   return proven.length + missing.length > 0 ? Math.round((proven.length / (proven.length + missing.length)) * 100) : null
 }
 
@@ -152,7 +174,8 @@ export function evaluateShipGateForDeliver(user, body = {}) {
 
 export function stampShipGateOverride(user, gate, now = new Date()) {
   user.adminShipGateOverrideAt = now
-  user.adminShipGateOverride = { at: now, reasons: arr(gate?.reasons).map(String) }
+  // Round57: reasons [['a','b']]/true/object map(String) se 'a,b'/'true'/'[object Object]' admin record mein jaata tha.
+  user.adminShipGateOverride = { at: now, reasons: arr(gate?.reasons).filter((r) => typeof r === 'string') }
   user.markModified?.('adminShipGateOverride')
   return user
 }
@@ -260,7 +283,7 @@ export function extractReportVisibility(aiReport = {}) {
     atlas: r._telemetry || null,
   }
   const flagKinds = new Set()
-  const collect = (flags) => arr(flags).forEach((f) => { if (f?.kind) flagKinds.add(String(f.kind)) })
+  const collect = (flags) => arr(flags).forEach((f) => { if (typeof f?.kind === 'string' && f.kind) flagKinds.add(f.kind) })
   collect(r.adminFlags); collect(r.rewriteAdminFlags)
   collect(lanes.actionPlan?.adminFlags); collect(lanes.atlas?.adminFlags)
   const templateSignals = [
@@ -464,8 +487,8 @@ export function buildAttempts({ user, reportJobs = [], agentRuns = [] } = {}) {
       attempts = picked.map((r) => ({
         attemptedAt: iso(r.createdAt),
         reportGeneratedAt:
-          r.status === 'SUCCESS' && Number(r.latencyMs) > 0
-            ? iso(new Date(r.createdAt).getTime() + Number(r.latencyMs))
+          r.status === 'SUCCESS' && typeof r.latencyMs === 'number' && Number.isFinite(r.latencyMs) && r.latencyMs > 0
+            ? iso(new Date(r.createdAt).getTime() + r.latencyMs)
             : null,
         finishedAt: iso(r.updatedAt),
         status: r.status || null,

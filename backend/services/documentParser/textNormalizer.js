@@ -33,7 +33,8 @@ export class TextNormalizer {
    * or abrupt short alternating line fragments.
    */
   static detectMultiColumn(rawText) {
-    if (!rawText) return false
+    // Round70: array rawText par .split crash (parser lane). Sirf asal string.
+    if (!rawText || typeof rawText !== 'string') return false
     const lines = rawText.split('\n')
     let multiColumnGaps = 0
 
@@ -100,10 +101,12 @@ export class TextNormalizer {
     if (!summary) return ''
     if (typeof summary === 'string') return this.cleanText(summary)
     if (typeof summary === 'object') {
-      const text = summary.text || summary.content || summary.summary || summary.value || ''
-      return this.cleanText(String(text))
+      // Round70: array summary.text String() coercion se asal summary fake.
+      const text = [summary.text, summary.content, summary.summary, summary.value]
+        .find((v) => typeof v === 'string') || ''
+      return this.cleanText(text)
     }
-    return this.cleanText(String(summary))
+    return ''
   }
 }
 

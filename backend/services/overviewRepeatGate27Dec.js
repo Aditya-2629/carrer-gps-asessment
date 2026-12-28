@@ -7,7 +7,9 @@
  * report in production, so personalizing a template title with
  * candidate context is the deterministic builder's job.
  */
-const norm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim()
+// Round54: ['hello world'] array String() se similarity 1.0 fake banta
+// tha, {x:1} already-tried '[object Object]' free-text ban jaata tha.
+const norm = (t) => (typeof t === 'string' ? t : '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim()
 export function fiveGrams(t) {
   const w = norm(t).split(' ').filter(Boolean)
   const s = new Set()
@@ -29,14 +31,17 @@ const TEMPLATE_PHRASES = [
   'track stage conversion gates to confirm advancement',
   'essential for advancing through your current hiring stage',
 ]
-export function checkOverviewRepetition(plan = {}) {
+export function checkOverviewRepetition(planIn = {}) {
+  const plan = planIn && typeof planIn === 'object' && !Array.isArray(planIn) ? planIn : {}
+  const arrOf = (v) => (Array.isArray(v) ? v : [])
   const cards = [
-    ...(plan.priorityActions || []),
-    ...(plan.sevenDayQuickPlan || []),
-    ...(plan.milestonePathway || []),
-  ]
+    ...arrOf(plan.priorityActions),
+    ...arrOf(plan.sevenDayQuickPlan),
+    ...arrOf(plan.milestonePathway),
+  ].filter((c) => c && typeof c === 'object' && !Array.isArray(c))
   const texts = cards.map((c) => [c.title, c.whyItMatters, c.whatToDo, c.action, c.goal,
-    ...(c.steps || []), ...(c.actions || [])].filter(Boolean).join(' '))
+    ...arrOf(c.steps), ...arrOf(c.actions)]
+    .filter((x) => typeof x === 'string' && x).join(' '))
   const flags = []
   for (let i = 0; i < texts.length; i++) {
     for (let j = i + 1; j < texts.length; j++) {
@@ -47,7 +52,9 @@ export function checkOverviewRepetition(plan = {}) {
       if (norm(texts[i]).includes(p)) flags.push({ type: 'template_phrase', i, phrase: p })
     }
   }
-  const steps = cards.flatMap((c) => [...(c.steps || []), ...(c.actions || [])])
+  const steps = cards.flatMap((c) => [...(Array.isArray(c.steps) ? c.steps : []),
+    ...(Array.isArray(c.actions) ? c.actions : [])])
+    .filter((s) => typeof s === 'string' && s.trim())
   const seen = new Map()
   steps.forEach((s, idx) => {
     const k = norm(s)
@@ -129,8 +136,9 @@ export const ALREADY_TRIED_CONCEPTS = [
 const NEXT_LEVEL_RE = /\b(already (tried|did|done)|you (already|tried)|why it (did not|didn't|has not)|measure|compare (the )?results?|what changed|which (one|version) (worked|got)|stop (doing|repeating)|instead of (repeating|doing)|do not repeat|don't repeat|next level|one variable|change only one)\b/i
 
 export function triedConceptsOf(alreadyTried = []) {
-  const list = (Array.isArray(alreadyTried) ? alreadyTried : [alreadyTried])
-    .map((t) => String(t || '').trim()).filter(Boolean)
+  const list = (Array.isArray(alreadyTried) ? alreadyTried
+    : (typeof alreadyTried === 'string' ? [alreadyTried] : []))
+    .map((t) => (typeof t === 'string' ? t : '').trim()).filter(Boolean)
   const concepts = []
   const freeText = []
   for (const item of list) {
@@ -150,8 +158,9 @@ const contentTokens = (t) => new Set(norm(t).split(' ')
   .filter((w) => w.length >= 5 && !['already', 'tried', 'twice', 'again', 'with', 'from', 'that', 'this'].includes(w)))
 
 // Whether one text is an alreadyTried repeat. Returns concept id / 'other' / null.
-export function alreadyTriedHit(text, tried = {}) {
-  const t = String(text || '')
+export function alreadyTriedHit(text, triedIn = {}) {
+  const tried = triedIn && typeof triedIn === 'object' && !Array.isArray(triedIn) ? triedIn : {}
+  const t = typeof text === 'string' ? text : ''
   if (!t.trim() || NEXT_LEVEL_RE.test(t)) return null
   for (const id of tried.concepts || []) {
     const c = ALREADY_TRIED_CONCEPTS.find((x) => x.id === id)

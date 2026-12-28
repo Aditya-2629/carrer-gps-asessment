@@ -139,7 +139,7 @@ function mergeDenseRoleBullets(exp, merged) {
 
 const MONTH_IDX_T = { jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,sept:8,oct:9,nov:10,dec:11 }
 function parseRangeT(dates) {
-  const parts = String(dates || '').split(/\s*(?:-|–|—|\bto\b)\s*/i).filter(Boolean)
+  const parts = (typeof dates === 'string' ? dates : '').split(/\s*(?:-|–|—|\bto\b)\s*/i).filter(Boolean) // Round76: array dates range fake nahi
   const one = (t) => {
     const m = String(t).trim().toLowerCase().match(/([a-z]+)\.?\s+(\d{4})/)
     if (m && MONTH_IDX_T[m[1]] !== undefined) return Number(m[2]) * 12 + MONTH_IDX_T[m[1]]
@@ -153,7 +153,30 @@ function parseRangeT(dates) {
 }
 
 export function trimResumeForDensity(resume, { targetDomain = '', jdDemand = null } = {}) {
-  const out = JSON.parse(JSON.stringify(resume))
+  // Round55: experiences 'abc'/null item par crash ('bullets' string
+  // par) — section sirf array-of-objects, bullets sirf array.
+  const src = resume && typeof resume === 'object' && !Array.isArray(resume) ? resume : {}
+  const out = JSON.parse(JSON.stringify(src))
+  for (const sec of ['experiences', 'projects', 'education', 'roles']) { // Round76: roles array bullet passthrough nahi
+    out[sec] = (Array.isArray(out[sec]) ? out[sec] : [])
+      .filter((e) => e && typeof e === 'object' && !Array.isArray(e))
+    for (const e of out[sec]) if (!Array.isArray(e.bullets)) e.bullets = []
+  }
+  if (!Array.isArray(out.skills)) out.skills = []
+  // Round71: array summary/headline/company/bullet-text trim se guzar
+  // kar candidate resume mein passthrough ho jaata tha — text field
+  // sirf asal string, warna khaali (spacing/density natural salamat).
+  const s71 = (v) => (typeof v === 'string' ? v : '')
+  if (typeof out.summary !== 'string' && !(out.summary && typeof out.summary === 'object' && !Array.isArray(out.summary))) out.summary = ''
+  if (out.summary && typeof out.summary === 'object') out.summary.text = s71(out.summary.text)
+  if ('headline' in out) out.headline = s71(out.headline)
+  for (const sec of ['experiences', 'projects', 'education', 'roles']) {
+    for (const e of out[sec]) {
+      for (const k of ['company','title','role','dates','duration','techStack','name','degree','school']) if (k in e) e[k] = s71(e[k])
+      e.bullets = e.bullets.map((b) => (typeof b === 'string' ? b : (b && typeof b === 'object' && !Array.isArray(b) ? { ...b, text: s71(b.text) } : ''))).filter((b) => (typeof b === 'string' ? b : b.text))
+    }
+  }
+  if (typeof targetDomain !== 'string') targetDomain = ''
   const dropped = []
   const softened = []
   const merged = []

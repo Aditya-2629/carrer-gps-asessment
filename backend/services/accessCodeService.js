@@ -26,12 +26,16 @@ const FAILED_WINDOW_MS = 15 * 60 * 1000
 const MAX_FAILED_ATTEMPTS = 5
 
 export function normalizeAccessCode(raw) {
-  return String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
+  // Round50: ['ABC123'] array String() se asal coupon ban ke redeem ho
+  // jaata tha — sirf asal string code (candidate type karta hai).
+  return (typeof raw === 'string' ? raw : '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
 }
 
 export function generateAccessCode(length = 6) {
+  // Round50: [10]/'abc' length garbage code banata tha — band 4-12, garbage par 6.
+  const len = Number.isInteger(length) && length >= 4 && length <= 12 ? length : 6
   let code = ''
-  for (let i = 0; i < length; i++) {
+  for (let i = 0; i < len; i++) {
     code += CROCKFORD_ALPHABET[crypto.randomInt(0, CROCKFORD_ALPHABET.length)]
   }
   return code
@@ -76,7 +80,9 @@ export function createAccessCodeService(store) {
     const ipKey = `ip:${String(ip || 'unknown').split(',')[0].trim()}`
     const userKey = `user:${String(userId)}`
     if (isRateLimited(ipKey, userKey)) {
-      return { status: 429, body: { success: false, message: 'Too many invalid access code attempts. Please wait 15 minutes and try again.' } }
+      const oldest = Math.min(...[...prune(ipKey), ...prune(userKey)].filter(Boolean), Date.now())
+      const retryAfterSeconds = Math.max(1, Math.ceil((FAILED_WINDOW_MS - (Date.now() - oldest)) / 1000))
+      return { status: 429, body: { success: false, code: 'COUPON_RATE_LIMITED', retryAfterSeconds, message: `Too many invalid access code attempts. Please wait ${Math.ceil(retryAfterSeconds / 60)} minutes and try again — your coupon is not used up by waiting.` } }
     }
     const normalized = normalizeAccessCode(code)
     if (!normalized || normalized.length !== 6) {
@@ -92,6 +98,12 @@ export function createAccessCodeService(store) {
     }
     if (user.reportUnlocked === true) {
       return { status: 400, body: { success: false, message: 'Your report is already unlocked.' } }
+    }
+    if (user.accessGrant?.exhausted && normalizeAccessCode(code) === user.accessGrant.code) {
+      // Round 4: coupon apni preserved regenerations poori kar chuka —
+      // "already used" se candidate confuse hota hai, saaf raasta batao.
+      // Yeh guess nahi hai, rate-limit attempt bhi burn nahi hoga.
+      return { status: 409, body: { success: false, code: 'COUPON_EXHAUSTED', message: 'This coupon already unlocked your earlier report and its free regenerations are over. Book the free 1:1 call or message us on WhatsApp to unlock this report.' } }
     }
     if (!user.aiReport) {
       // Team E 28 Dec: redeeming before a report exists burned the
@@ -148,14 +160,22 @@ export function createAccessCodeService(store) {
     }
   }
 
-  async function bulkCreate({ count, batchLabel: rawLabel, expiresAt: rawExpires }) {
-    const rawCount = Number(count)
+  async function bulkCreate(input = {}) {
+    const { count, batchLabel: rawLabel, expiresAt: rawExpires } =
+      input && typeof input === 'object' && !Array.isArray(input) ? input : {}
+    // Round53: count ['2']/true Number() se asal coupon batch,
+    // batchLabel object '[object Object]', expiresAt array asal date.
+    const rawCount = typeof count === 'number' || (typeof count === 'string' && /^\d+$/.test(count.trim()))
+      ? Number(count) : NaN
     if (!Number.isInteger(rawCount) || rawCount < 1 || rawCount > 200) {
       return { status: 400, body: { success: false, message: 'count must be an integer between 1 and 200.' } }
     }
-    const batchLabel = String(rawLabel || 'General Trial').trim().slice(0, 120) || 'General Trial'
+    const batchLabel = (typeof rawLabel === 'string' ? rawLabel : '').trim().slice(0, 120) || 'General Trial'
     let expiresAt = null
     if (rawExpires) {
+      if (typeof rawExpires !== 'string' && typeof rawExpires !== 'number' && !(rawExpires instanceof Date)) {
+        return { status: 400, body: { success: false, message: 'expiresAt must be a valid date string.' } }
+      }
       const parsed = new Date(rawExpires)
       if (Number.isNaN(parsed.getTime())) {
         return { status: 400, body: { success: false, message: 'expiresAt must be a valid date string.' } }
@@ -199,11 +219,17 @@ export function createAccessCodeService(store) {
     }
   }
 
-  async function list({ page: rawPage, limit: rawLimit, status: rawStatus, q: rawQ }) {
-    const page = Math.max(1, parseInt(rawPage, 10) || 1)
-    const limit = Math.min(200, Math.max(5, parseInt(rawLimit, 10) || 50))
-    const status = String(rawStatus || '').trim().toLowerCase()
-    const q = String(rawQ || '').trim()
+  async function list(input = {}) {
+    const { page: rawPage, limit: rawLimit, status: rawStatus, q: rawQ } =
+      input && typeof input === 'object' && !Array.isArray(input) ? input : {}
+    // Round53: page ['2']/status ['active']/q object String() se
+    // asal filter/search ban jaate the.
+    const intOf = (v) => (typeof v === 'number' && Number.isInteger(v) ? v
+      : typeof v === 'string' && /^\d+$/.test(v.trim()) ? parseInt(v, 10) : NaN)
+    const page = Math.min(1000, Math.max(1, intOf(rawPage) || 1)) // Round29 huge skip cap (baaki admin lists jaisa)
+    const limit = Math.min(200, Math.max(5, intOf(rawLimit) || 50))
+    const status = (typeof rawStatus === 'string' ? rawStatus : '').trim().toLowerCase()
+    const q = (typeof rawQ === 'string' ? rawQ : '').trim().slice(0, 100) // Round29 uncapped regex length band
     const now = new Date()
     const query = {}
     if (status && ['active', 'redeemed', 'revoked', 'expired'].includes(status)) {

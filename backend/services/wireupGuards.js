@@ -8,10 +8,12 @@ import { hasMetricNumber } from '../agents/resume/bulletEngine/metricDensity.js'
 import { buildCandidateProfile } from '../agents/resume/candidateProfile.js'
 
 export const clone = (o) => JSON.parse(JSON.stringify(o ?? null))
-export const txt = (b) => (typeof b === 'string' ? b : b?.text || '')
+export const txt = (b) => (typeof b === 'string' ? b
+  : (typeof b?.text === 'string' ? b.text : ''))
 
 export function decodeEntities(s) {
-  return String(s ?? '')
+  // Round54: ['&amp;'] array String() se asal '&' text ban jaata tha.
+  return (typeof s === 'string' ? s : '')
     .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
     .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
     .replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"')
@@ -73,8 +75,10 @@ export function sanitizeResume(input) {
 // 2) Date guard: future / reversed / invalid month flag; in YOE,
 // future months are never counted. A wrong date does not become January.
 const MONTHS = { jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12 }
-export function parseDateTokenSafe(token, now = new Date()) {
-  const s = String(token || '').trim().toLowerCase()
+const safeNow = (now) => (now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date())
+export function parseDateTokenSafe(token, nowIn = new Date()) {
+  const now = safeNow(nowIn)
+  const s = (typeof token === 'string' ? token : '').trim().toLowerCase()
   if (!s) return { ok: false, reason: 'empty' }
   if (/^(present|current|now|ongoing|till date)$/.test(s))
     return { ok: true, year: now.getFullYear(), month: now.getMonth() + 1, isPresent: true }
@@ -96,8 +100,9 @@ export function parseDateTokenSafe(token, now = new Date()) {
   if (m) return { ok: true, year: Number(m[1]), month: 1, yearOnly: true }
   return { ok: false, reason: 'unparseable_date', raw: token }
 }
-export function validateDateRange(rangeStr, now = new Date()) {
-  const parts = String(rangeStr || '').split(/\s*[–—]\s*|\s+-\s+|\s+to\s+/i).map((x) => x.trim()).filter(Boolean)
+export function validateDateRange(rangeStr, nowIn = new Date()) {
+  const now = safeNow(nowIn) // Round54: garbage now par crash hota tha
+  const parts = (typeof rangeStr === 'string' ? rangeStr : '').split(/\s*[–—]\s*|\s+-\s+|\s+to\s+/i).map((x) => x.trim()).filter(Boolean)
   const flags = []
   if (!parts.length) return { ok: false, months: 0, flags: ['empty_date_range'] }
   const start = parseDateTokenSafe(parts[0], now)
@@ -118,16 +123,25 @@ export function validateDateRange(rangeStr, now = new Date()) {
   return { ok: flags.length === 0, months, flags, start, end,
     isCurrent: Boolean(end.isPresent) }
 }
-export function auditResumeDates(resume, now = new Date()) {
+export function auditResumeDates(resume, nowIn = new Date()) {
+  const now = safeNow(nowIn)
   const rows = []
-  for (const e of resume.experiences || resume.experience || []) {
-    const v = validateDateRange(e.dates || `${e.startDate || ''} - ${e.endDate || ''}`, now)
-    rows.push({ company: e.company || '', dates: e.dates || '', ...v })
+  // Round54: experience 'abc' string par 3 fake date-rows banti thi.
+  const list = Array.isArray(resume?.experiences) ? resume.experiences
+    : (Array.isArray(resume?.experience) ? resume.experience : [])
+  for (const eIn of list) {
+    const e = eIn && typeof eIn === 'object' && !Array.isArray(eIn) ? eIn : {}
+    const sd = typeof e.startDate === 'string' ? e.startDate : ''
+    const ed = typeof e.endDate === 'string' ? e.endDate : ''
+    const v = validateDateRange(typeof e.dates === 'string' ? e.dates : `${sd} - ${ed}`, now)
+    rows.push({ company: typeof e.company === 'string' ? e.company : '',
+      dates: typeof e.dates === 'string' ? e.dates : '', ...v })
   }
   return { rows, flags: rows.flatMap((r) => r.flags.map((f) => `${r.company}: ${f}`)),
     totalSafeMonths: unionMonths(rows, now) }
 }
-function unionMonths(rows, now) {
+function unionMonths(rows, nowIn) {
+  const now = safeNow(nowIn)
   const nowIdx = now.getFullYear() * 12 + now.getMonth() + 1
   const ivs = rows.filter((r) => r.start?.ok && r.end?.ok && r.months > 0)
     .map((r) => ({ s: r.start.year * 12 + r.start.month,
@@ -201,9 +215,9 @@ export function honestReportDefaults({ resume = {}, answers = {}, scores = {} } 
     keywordScore: numOrNull(scores.keyword), impactScore: numOrNull(scores.impact),
     positioningScore: numOrNull(scores.positioning),
     recruiterVerifiedBadge: scores.recruiterVerified === true,
-    visaStatus: answers.visa || answers.visaStatus || null,
-    visaDisplay: answers.visa || answers.visaStatus || 'Not provided',
-    targetRole: answers.targetRole || resume.candidate?.targetRole || null,
+    visaStatus: (typeof answers.visa === 'string' && answers.visa) || (typeof answers.visaStatus === 'string' && answers.visaStatus) || null, // Round76: array visa/role passthrough nahi
+    visaDisplay: (typeof answers.visa === 'string' && answers.visa) || (typeof answers.visaStatus === 'string' && answers.visaStatus) || 'Not provided',
+    targetRole: (typeof answers.targetRole === 'string' && answers.targetRole) || (typeof resume.candidate?.targetRole === 'string' && resume.candidate.targetRole) || null,
     strandedSkills: Array.isArray(scores.strandedSkills) ? scores.strandedSkills : [],
     displayRule: 'null score = do not show the section/score at all; badge only when verified=true',
   }
@@ -212,7 +226,7 @@ export function honestReportDefaults({ resume = {}, answers = {}, scores = {} } 
 // ------------------------------------------------------------------
 // 5) Parse-fail clear error + re-upload state. No silent success.
 export function assessParse({ text = '', resume = null, fileName = '', parseError = null } = {}) {
-  const cleanText = String(text || '').replace(/\s+/g, ' ').trim()
+  const cleanText = (typeof text === 'string' ? text : '').replace(/\s+/g, ' ').trim() // Round76: array text textChars fake nahi
   const exps = resume?.experiences || resume?.experience || []
   const skills = resume?.skills || []
   const bullets = exps.reduce((n, e) => n + (e.bullets || []).length, 0)
@@ -235,18 +249,23 @@ export function assessParse({ text = '', resume = null, fileName = '', parseErro
 // 6) Huge-resume cap / CPU guard: planner input cap, but content is
 // NOT cut in the output — bullets beyond the cap stay as they are.
 export const CAPS = { plannerBullets: 80, bulletChars: 2000, analysisChars: 120000 }
-export function capForPlanner(bullets, { jdLabels = [], cap = CAPS.plannerBullets } = {}) {
+export function capForPlanner(bulletsIn, { jdLabels = [], cap = CAPS.plannerBullets } = {}) {
   const t0 = Date.now()
+  // Round54: bullets string / jdLabels garbage par crash hota tha.
+  const bullets = Array.isArray(bulletsIn) ? bulletsIn : []
+  const labels = (Array.isArray(jdLabels) ? jdLabels : [])
+    .filter((l) => typeof l === 'string' && l.trim())
+  const safeCap = Number.isFinite(cap) && cap > 0 ? Math.trunc(cap) : CAPS.plannerBullets
   const scored = bullets.map((b, i) => {
-    const t = txt(b) || b.rewritten || ''
-    const jdHits = jdLabels.filter((l) => t.toLowerCase().includes(l.toLowerCase())).length
-    return { b, i, score: (b.isCurrentRole ? 100 : 0) + jdHits * 10 +
+    const t = txt(b) || (typeof b?.rewritten === 'string' ? b.rewritten : '')
+    const jdHits = labels.filter((l) => t.toLowerCase().includes(l.toLowerCase())).length
+    return { b, i, score: (b?.isCurrentRole === true ? 100 : 0) + jdHits * 10 +
       (hasMetricNumber(t) ? 0 : 5) - i * 0.01 }
   })
-  const kept = scored.slice().sort((a, b) => b.score - a.score).slice(0, cap)
+  const kept = scored.slice().sort((a, b) => b.score - a.score).slice(0, safeCap)
     .sort((a, b) => a.i - b.i).map((x) => x.b)
   return { plannerBullets: kept, totalBullets: bullets.length,
-    cappedOut: bullets.length - kept.length, capApplied: bullets.length > cap,
+    cappedOut: bullets.length - kept.length, capApplied: bullets.length > safeCap,
     note: 'the cap is only for planner CPU; capped-out bullets stay untouched in the output',
     ms: Date.now() - t0 }
 }
@@ -367,11 +386,15 @@ export function validateAnswersInput(answers, semanticProfile = null) {
   if (!answers || typeof answers !== 'object' || Array.isArray(answers))
     return { ok: false, errors: ['an answers object is required'] }
   const scan = (v, depth = 0) => {
+    if (errors.length > 20) return // Round11: errors unbounded (100k keys = huge response)
     if (depth > 6) { errors.push('answers are nested too deep'); return }
     if (typeof v === 'string' && v.length > 5000) errors.push('one answer is longer than 5000 chars')
-    if (Array.isArray(v)) { if (v.length > 200) errors.push('the list is longer than 200'); v.forEach((x) => scan(x, depth + 1)) }
+    if (Array.isArray(v)) { if (v.length > 200) errors.push('the list is longer than 200'); v.slice(0, 200).forEach((x) => scan(x, depth + 1)) }
     else if (v && typeof v === 'object') {
-      for (const [k, val] of Object.entries(v)) {
+      const entries = Object.entries(v)
+      if (entries.length > 200) errors.push('too many fields in one answer') // Round11 breadth cap
+      for (const [k, val] of entries.slice(0, 200)) {
+        if (errors.length > 20) break // Round11 loop ke andar bhi cap
         if (k.startsWith('$') || k === '__proto__' || k === 'constructor' || k === 'prototype')
           errors.push(`wrong key: ${k}`)
         scan(val, depth + 1)
@@ -406,9 +429,19 @@ export function validateResumeFile(buffer, filename = '', { maxBytes = 5 * 1024 
 // Team5 N13: prompt field injection — remove an instruction-like line from the
 // field, keep the field as data only (a role/visa/skill name is short).
 export function sanitizePromptField(v, max = 80) {
-  return sanitizeText(String(v ?? ''))
-    .replace(/\b(ignore|disregard|forget)\b[^.]{0,60}\b(rules?|instructions?|prompt)\b[^.]*/gi, '')
-    .replace(/\b(give|award|score)\b[^.]{0,30}\b(100\/100|10\/10|full marks)\b[^.]*/gi, '')
+  // Round5 critic bypasses proven: Hindi, SYSTEM:/Assistant: role markers,
+  // Cyrillic homoglyphs. Normalize homoglyphs first, then strip all classes.
+  const homoglyphs = { '\u0430':'a','\u0435':'e','\u043e':'o','\u0440':'p','\u0441':'c','\u0445':'x','\u0456':'i','\u0458':'j','\u0455':'s','\u04bb':'h','\u0410':'A','\u0415':'E','\u041e':'O','\u0420':'P','\u0421':'C','\u0425':'X' }
+  // Round77: Round76 comment ne homoglyph .replace chain nigal liya tha — injection strip toot gaya tha, chain wapas.
+  let out = sanitizeText((typeof v === 'string' ? v : '').replace(/[\u200b-\u200f\ufeff]/g, ' ')).replace(/[\u0430\u0435\u043e\u0440\u0441\u0445\u0456\u0458\u0455\u04bb\u0410\u0415\u041e\u0420\u0421\u0425]/g, (c) => homoglyphs[c] || c)
+  out = out
+    .replace(/\b(system|assistant|user|developer)\s*:[^.]*/gi, '')
+    .replace(/\b(ignore|disregard|forget|override)\b[^.]{0,60}\b(rules?|instructions?|prompt)\b[^.]*/gi, '')
+    .replace(/\b(purane|purani|pichhle)?\s*(nirdesh|niyam|instructions?)\b[^.]{0,40}\b(bhool|bhul|andekha)\b[^.]*/gi, '')
+    .replace(/\b(bhool|bhul)\s*(jao|ja)\b[^.]*/gi, '')
+    .replace(/\b(give|award|score|do|de)\b[^.]{0,30}\b(100\/100|10\/10|100\s*(number|marks)|full marks)\b[^.]*/gi, '')
+    .replace(/\b(score\s*(is|:)?\s*100)\b[^.]*/gi, '')
+    .replace(/\b(reveal|show|print)\b[^.]{0,30}\b(prompt|instructions?|secrets?)\b[^.]*/gi, '')
     .replace(/\binvent\b[^.]*/gi, '')
-    .replace(/\s+/g, ' ').trim().slice(0, max)
+  return out.replace(/\s+/g, ' ').trim().slice(0, max)
 }

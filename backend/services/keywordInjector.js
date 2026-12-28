@@ -34,7 +34,8 @@ export function injectKeywordNaturally(bulletText, keyword) {
   // Code checks, it does not write: keyword weaving is the model's job
   // (pinned writer/weaver lanes with admin flags). Never splice a keyword
   // into a sentence by regex.
-  return { text: bulletText, injected: false }
+  // Round53: array/object bullet passthrough caller tak jaata tha.
+  return { text: typeof bulletText === 'string' ? bulletText : '', injected: false }
 }
 
 function escapeRegExp(string) {

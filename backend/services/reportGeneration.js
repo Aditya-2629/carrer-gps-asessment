@@ -5,6 +5,7 @@
  */
 
 import mongoose from 'mongoose'
+import { jsonrepair } from 'jsonrepair' // round5: string-aware repair (regex repair corrupted colon-in-string)
 import { extractCandidateComment, realisticApplicationTarget, sanitizePromptField } from './wireupGuards.js'
 import { classifyLinkedInInput } from '../utils/linkedinUrlUtils.js'
 import { classifySpecialization } from '../utils/specializationClassifier.js'
@@ -86,14 +87,10 @@ export function safeParseJson(rawContent) {
   try {
     return JSON.parse(jsonStr)
   } catch (_e) {
-    try {
-      const fixed = jsonStr
-        .replace(/,\s*([}\]])/g, '$1')
-        .replace(/(['"])?([a-zA-Z0-9_]+)(['"])?\s*:/g, '"$2":')
-      return JSON.parse(fixed)
-    } catch (_fErr) {
-      return null
-    }
+    // Round5 critic: regex key-repair rewrote colons INSIDE string values
+    // ("saving: 5 hours") and dropped the whole LLM section to null.
+    // jsonrepair (already a dep, gateway uses it) is string-aware.
+    try { const r = JSON.parse(jsonrepair(jsonStr)); return (r && typeof r === 'object') ? r : null } catch (_rErr) { return null }
   }
 }
 
@@ -108,7 +105,7 @@ export const GENERIC_ROLE_TITLES = new Set([
 
 export function isConcreteRole(role) {
   if (!role) return false
-  const str = (typeof role === 'string' ? role : (role?.title || role?.name || role?.targetRole || String(role || ''))).trim()
+  const str = (typeof role === 'string' ? role : (typeof role?.title === 'string' ? role.title : typeof role?.name === 'string' ? role.name : typeof role?.targetRole === 'string' ? role.targetRole : '')).trim() // Round56: ['Data Analyst'] asal role fake
   if (!str || str.length < 3) return false
   return !GENERIC_ROLE_TITLES.has(str.toLowerCase())
 }
@@ -169,7 +166,7 @@ export const flatteryPatterns = [
 ]
 
 export function scrubFlattery(text = '') {
-  if (!text || typeof text !== 'string') return text
+  if (!text || typeof text !== 'string') return '' // Round56: array passthrough caller crash
   let cleaned = text
   for (const pattern of flatteryPatterns) {
     cleaned = cleaned.replace(pattern, '').replace(/\s{2,}/g, ' ')
@@ -1176,6 +1173,88 @@ export async function generateReportBundle(params = {}, options = {}) {
     experienceYears,
   })
 
+  // Round3 parallel: LinkedIn scrape starts BEFORE market/JD fetch —
+  // independent lanes, scrape overlaps bucket fill + keyword + triage.
+  // Stage checkpoints (27 Dec 2026): har finished paid lane Mongo mein
+  // persist hoti hai (params.onCheckpoint, await ke saath). Watchdog kill /
+  // deploy restart ke baad resume par finished lane reuse — 0 LLM call,
+  // dobara paisa nahi. Degraded result checkpoint nahi hota (predicate),
+  // warna transient failure resume par hamesha chipka rahega.
+  const runCheckpointed = makeCheckpointRunner({
+    checkpoints: (params.checkpoints && typeof params.checkpoints === 'object') ? params.checkpoints : {},
+    onCheckpoint: typeof params.onCheckpoint === 'function'
+      ? (stage, result) => params.onCheckpoint(stage, deCycle(result))
+      : null,
+  })
+
+  // Resolve LinkedIn data & concurrent scraping strictly scoped to THIS run's submitted URL
+  const effectiveLinkedinUrl = String(
+    params.linkedinUrl ??
+    answers.linkedin ??
+    answers.linkedinUrl ??
+    answers['linkedin-url'] ??
+    user?.linkedinUrl ??
+    ''
+  ).trim()
+
+  let liveLinkedinData = null
+  let liveLinkedinPosts = null
+  const linkedinInputState = classifyLinkedInInput(effectiveLinkedinUrl).state
+  let linkedinUnavailableReason = !effectiveLinkedinUrl ? 'not_provided'
+    : linkedinInputState === 'invalid_format' ? 'invalid_format' : null
+
+  // TeamC speed (28 Dec): LinkedIn scrape promise mein — writer lane
+  // (sabse lambi, ~67s) scrape ka wait nahi karegi; synthesis/action/
+  // linkedin-lane scrape resolve hote hi shuru honge. Slug check same.
+  const linkedinResolvePromise = (async () => {
+  if (effectiveLinkedinUrl) {
+    const precomputedCandidate = params.liveLinkedinData || params.linkedinData || params.precomputedLinkedinData || null
+    const storedCandidate = user?.linkedinData || null
+
+    if (precomputedCandidate && isLinkedinProfileMatchingUrl(precomputedCandidate, effectiveLinkedinUrl)) {
+      liveLinkedinData = precomputedCandidate
+    } else if (storedCandidate && isLinkedinProfileMatchingUrl(storedCandidate, effectiveLinkedinUrl)) {
+      liveLinkedinData = storedCandidate
+    } else {
+      if (precomputedCandidate) {
+        console.warn('[ReportGen] Discarded mismatched precomputed linkedinData (URL mismatch)') // Round22 URL log mein nahi
+      }
+      if (storedCandidate) {
+        console.warn('[ReportGen] Discarded mismatched stored user.linkedinData (URL mismatch)')
+      }
+      try {
+        emitProgress(params, 'linkedin_auditing', 'linkedin', 'Checking your LinkedIn profile…')
+        const _liScrapeAt = stageLog('linkedin_scrape', 'start')
+        const scrapedProfile = await runCheckpointed('linkedin_scrape', () => scrapeLinkedInProfile(effectiveLinkedinUrl), (r) => Boolean(r)).catch((err) => {
+          console.warn('[ReportGen] LinkedIn profile scrape non-fatal fallback:', err.message)
+          return null
+        })
+        if (scrapedProfile && isLinkedinProfileMatchingUrl(scrapedProfile, effectiveLinkedinUrl)) {
+          liveLinkedinData = scrapedProfile
+        } else {
+          if (scrapedProfile) {
+            console.warn('[ReportGen] Discarded scraped LinkedIn profile due to URL mismatch')
+          }
+          linkedinUnavailableReason = 'scrape_failed'
+          // Capture: URL never stored, only userId + reason type.
+          void recordError({
+            step: 'linkedin', code: 'LINKEDIN_SCRAPE_FAILED', userId: user?._id || userId,
+            message: scrapedProfile ? 'Scraped profile URL mismatch, discarded' : 'LinkedIn scrape returned no profile',
+            meta: { reason: scrapedProfile ? 'url_mismatch' : 'empty_or_quota' },
+          })
+        }
+        stageLog('linkedin_scrape', 'end', _liScrapeAt)
+      } catch (_sErr) {
+        linkedinUnavailableReason = 'scrape_failed'
+        void recordError({
+          step: 'linkedin', code: 'LINKEDIN_SCRAPE_FAILED', userId: user?._id || userId,
+          message: _sErr?.message || String(_sErr), meta: { reason: 'exception' },
+        })
+      }
+    }
+  }
+  })()
+
   let marketData = params.marketData?.marketProfile ? params.marketData : null
   if (!marketData?.marketProfile && mongoose.connection.readyState === 1) {
     try {
@@ -1278,86 +1357,6 @@ export async function generateReportBundle(params = {}, options = {}) {
   })
 
   stageLog('keyword_alignment', 'end', _kwStartedAt)
-  // Stage checkpoints (27 Dec 2026): har finished paid lane Mongo mein
-  // persist hoti hai (params.onCheckpoint, await ke saath). Watchdog kill /
-  // deploy restart ke baad resume par finished lane reuse — 0 LLM call,
-  // dobara paisa nahi. Degraded result checkpoint nahi hota (predicate),
-  // warna transient failure resume par hamesha chipka rahega.
-  const runCheckpointed = makeCheckpointRunner({
-    checkpoints: (params.checkpoints && typeof params.checkpoints === 'object') ? params.checkpoints : {},
-    onCheckpoint: typeof params.onCheckpoint === 'function'
-      ? (stage, result) => params.onCheckpoint(stage, deCycle(result))
-      : null,
-  })
-
-  // Resolve LinkedIn data & concurrent scraping strictly scoped to THIS run's submitted URL
-  const effectiveLinkedinUrl = String(
-    params.linkedinUrl ??
-    answers.linkedin ??
-    answers.linkedinUrl ??
-    answers['linkedin-url'] ??
-    user?.linkedinUrl ??
-    ''
-  ).trim()
-
-  let liveLinkedinData = null
-  let liveLinkedinPosts = null
-  const linkedinInputState = classifyLinkedInInput(effectiveLinkedinUrl).state
-  let linkedinUnavailableReason = !effectiveLinkedinUrl ? 'not_provided'
-    : linkedinInputState === 'invalid_format' ? 'invalid_format' : null
-
-  // TeamC speed (28 Dec): LinkedIn scrape promise mein — writer lane
-  // (sabse lambi, ~67s) scrape ka wait nahi karegi; synthesis/action/
-  // linkedin-lane scrape resolve hote hi shuru honge. Slug check same.
-  const linkedinResolvePromise = (async () => {
-  if (effectiveLinkedinUrl) {
-    const precomputedCandidate = params.liveLinkedinData || params.linkedinData || params.precomputedLinkedinData || null
-    const storedCandidate = user?.linkedinData || null
-
-    if (precomputedCandidate && isLinkedinProfileMatchingUrl(precomputedCandidate, effectiveLinkedinUrl)) {
-      liveLinkedinData = precomputedCandidate
-    } else if (storedCandidate && isLinkedinProfileMatchingUrl(storedCandidate, effectiveLinkedinUrl)) {
-      liveLinkedinData = storedCandidate
-    } else {
-      if (precomputedCandidate) {
-        console.warn(`[ReportGen] Discarded mismatched precomputed linkedinData for "${effectiveLinkedinUrl}"`)
-      }
-      if (storedCandidate) {
-        console.warn(`[ReportGen] Discarded mismatched stored user.linkedinData for "${effectiveLinkedinUrl}"`)
-      }
-      try {
-        emitProgress(params, 'linkedin_auditing', 'linkedin', 'Checking your LinkedIn profile…')
-        const _liScrapeAt = stageLog('linkedin_scrape', 'start')
-        const scrapedProfile = await runCheckpointed('linkedin_scrape', () => scrapeLinkedInProfile(effectiveLinkedinUrl), (r) => Boolean(r)).catch((err) => {
-          console.warn('[ReportGen] LinkedIn profile scrape non-fatal fallback:', err.message)
-          return null
-        })
-        if (scrapedProfile && isLinkedinProfileMatchingUrl(scrapedProfile, effectiveLinkedinUrl)) {
-          liveLinkedinData = scrapedProfile
-        } else {
-          if (scrapedProfile) {
-            console.warn(`[ReportGen] Discarded scraped LinkedIn profile due to URL mismatch for "${effectiveLinkedinUrl}"`)
-          }
-          linkedinUnavailableReason = 'scrape_failed'
-          // Capture: URL never stored, only userId + reason type.
-          void recordError({
-            step: 'linkedin', code: 'LINKEDIN_SCRAPE_FAILED', userId: user?._id || userId,
-            message: scrapedProfile ? 'Scraped profile URL mismatch, discarded' : 'LinkedIn scrape returned no profile',
-            meta: { reason: scrapedProfile ? 'url_mismatch' : 'empty_or_quota' },
-          })
-        }
-        stageLog('linkedin_scrape', 'end', _liScrapeAt)
-      } catch (_sErr) {
-        linkedinUnavailableReason = 'scrape_failed'
-        void recordError({
-          step: 'linkedin', code: 'LINKEDIN_SCRAPE_FAILED', userId: user?._id || userId,
-          message: _sErr?.message || String(_sErr), meta: { reason: 'exception' },
-        })
-      }
-    }
-  }
-  })()
-
   if (typeof params.onProgress === 'function') {
     try {
       params.onProgress({ stage: 'preparing', agent: 'all', message: 'Executing Stage 0 Deterministic Triage…' })
@@ -1496,8 +1495,7 @@ export async function generateReportBundle(params = {}, options = {}) {
     : null
   if (linkedinLanePromise) linkedinLanePromise.catch(() => {})
 
-  const [report, dynamicActionPlan, freshFullRewrite] = await Promise.all([
-    laneDone(params, 'synthesis', 'resume', 'Resume reading done. Now checking job posts…', runCheckpointed('synthesis', () => executeSinglePassSynthesis({
+  const synthesisPromise = laneDone(params, 'synthesis', 'resume', 'Resume reading done. Now checking job posts…', runCheckpointed('synthesis', () => executeSinglePassSynthesis({
       triage,
       user,
       resumeJson,
@@ -1507,7 +1505,59 @@ export async function generateReportBundle(params = {}, options = {}) {
       // Production undefined = llmGateway lanes unchanged.
       options: { ...options,
         generateFn: params.synthesisGenerateFn || options.synthesisGenerateFn || options.generateFn || undefined },
-    }))),
+    })))
+  // Round3 parallel: dynamic diagnosis depends on synthesis output
+  // (resume_agent/keywordAlignment) + answers/triage only — NOT on
+  // writer/action-plan. Chain it off synthesis so it overlaps the
+  // writer tail instead of starting after the slowest lane.
+  const dynamicPromise = synthesisPromise.then(async (synthReport) => {
+    if (!synthReport.matched_situations) {
+      synthReport.matched_situations = matchCandidateSituations({
+        targetRole,
+        experienceYears: resumeJson?.totalExperienceYears ?? resumeJson?.candidate?.totalExperienceYears ?? answers.experienceYears ?? 3,
+        answers,
+        funnelDiagnosis: synthReport.funnel_diagnosis || triage?.funnelDiagnosis || {},
+        roleBenchmark: triage?.roleBenchmark || {},
+        keywordAlignment: synthReport.resume_agent?.keywordAlignment || {},
+        missingSkills: params.missingSkills || triage?.clustering?.missingSkills || [],
+        skillsOnlyUnverified: synthReport.resume_agent?.keywordAlignment?.skillsOnlyUnverified || [],
+        verifiedSkills: triage?.verifiedSkills || [],
+        linkedinSignals: user?.linkedinActivitySignals || {},
+        signals: params.signals || {},
+        resumeJson,
+      })
+      synthReport.matchedSituations = synthReport.matched_situations
+    }
+    emitProgress(params, 'dynamic_diagnosis', 'overall', 'Finding the main reason behind your result…')
+    const dynAt = stageLog('dynamic_diagnosis', 'start')
+    try {
+      const result = await runCheckpointed('dynamic_diagnosis', () => runDirectDiagnosisForReport(
+        {
+          userId: user?._id ? String(user._id) : (userId ? String(userId) : null),
+          candidateName: user?.name || answers?.name || resumeJson?.candidate?.name || '',
+          answers, targetRole,
+          resumeAgent: synthReport.resume_agent || null,
+          linkedinAgent: synthReport.linkedin_agent || null,
+          keywordAlignment: synthReport.keywordAlignment || null,
+          funnelStages,
+          phaseSignal: synthReport.phase || synthReport.funnel_diagnosis || null,
+          resumeJson,
+          matchedSituations: synthReport.matched_situations || [],
+        },
+        { generateFn: params.dynamicDiagnosisGenerateFn || undefined }
+      ), (r) => r && r.status !== 'ERROR')
+      stageLog('dynamic_diagnosis', 'end', dynAt)
+      return { result }
+    } catch (dynErr) {
+      console.error(`[ReportGen] stage=dynamic_diagnosis fail ms=${Date.now() - dynAt} error=${dynErr?.name || 'Error'}: ${String(dynErr?.message || dynErr).slice(0, 300)}`)
+      void recordError({ step: 'diagnosis', code: 'DIAGNOSIS_FAILED', userId: user?._id || userId,
+        message: dynErr?.message || String(dynErr), meta: { via: 'report_generation' } })
+      return { result: { status: 'ERROR', error: { message: dynErr?.message || String(dynErr) } } }
+    }
+  })
+  dynamicPromise.catch(() => {})
+  const [report, dynamicActionPlan, freshFullRewrite] = await Promise.all([
+    synthesisPromise,
     laneDone(params, 'action_plan', 'overall', 'Your action plan is ready…', runCheckpointed('action_plan', () => generateDynamicActionPlan({
       targetRole,
       answers,
@@ -1601,44 +1651,11 @@ export async function generateReportBundle(params = {}, options = {}) {
   // its static phase title is NOT the candidate-facing bottleneck.
   normalizeAtlasShapes(report, answers)
 
-  // ── Dynamic diagnosis DIRECT main flow (Team7) ──────────────────────
-  // answers (+ frustration.note comment) -> Cause Dossier -> GPT-OSS
-  // 120B OpenRouter -> judge -> primary_bottleneck + section guidance.
-  // params.dynamicDiagnosisGenerateFn is only a test seam (Muse stand-in
-  // labelled; in production undefined = the actual gateway). On failure
-  // the report still builds, with the phase_signal_fallback label on the bottleneck
-  // — static is not sold by calling it dynamic.
-  emitProgress(params, 'dynamic_diagnosis', 'overall', 'Finding the main reason behind your result…')
-  const _dynStartedAt = stageLog('dynamic_diagnosis', 'start')
-  try {
-    const dynamicResult = await runCheckpointed('dynamic_diagnosis', () => runDirectDiagnosisForReport(
-      {
-        userId: user?._id ? String(user._id) : (userId ? String(userId) : null),
-        candidateName: user?.name || answers?.name || resumeJson?.candidate?.name || '',
-        answers,
-        targetRole,
-        resumeAgent: report.resume_agent || null,
-        linkedinAgent: report.linkedin_agent || null,
-        keywordAlignment: report.keywordAlignment || null,
-        funnelStages,
-        phaseSignal: report.phase || report.funnel_diagnosis || null,
-        resumeJson,
-        matchedSituations: report.matched_situations || [],
-      },
-      { generateFn: params.dynamicDiagnosisGenerateFn || undefined }
-    ), (r) => r && r.status !== 'ERROR')
-    applyDynamicDiagnosisToReport(report, dynamicResult)
-    stageLog('dynamic_diagnosis', 'end', _dynStartedAt)
-    emitProgress(params, 'dynamic_diagnosis_done', 'overall', 'Main reason found. Putting your report together…')
-  } catch (dynErr) {
-    console.error(`[ReportGen] stage=dynamic_diagnosis fail ms=${Date.now() - _dynStartedAt} error=${dynErr?.name || 'Error'}: ${String(dynErr?.message || dynErr).slice(0, 300)}`)
-    // The runner itself does not throw; this is the last safety net.
-    void recordError({
-      step: 'diagnosis', code: 'DIAGNOSIS_FAILED', userId: user?._id || userId,
-      message: dynErr?.message || String(dynErr), meta: { via: 'report_generation' },
-    })
-    applyDynamicDiagnosisToReport(report, { status: 'ERROR', error: { message: dynErr?.message || String(dynErr) } })
-  }
+  // Dynamic diagnosis already ran parallel to writer/action (above);
+  // apply here so report mutation order stays deterministic.
+  const { result: dynamicResult } = await dynamicPromise
+  applyDynamicDiagnosisToReport(report, dynamicResult)
+  emitProgress(params, 'dynamic_diagnosis_done', 'overall', 'Main reason found. Putting your report together…')
 
   // Writer failure/degraded: report phir bhi POORI banegi (Aditya
   // 27 Dec raat). List clear karna band — jo pointer rewrite mein
@@ -1695,7 +1712,7 @@ export async function generateReportBundle(params = {}, options = {}) {
       roleTitle: fb.roleTitle,
       company: fb.company,
       dates: fb.dates || '',
-      isCurrentRole: Boolean(fb.isCurrentRole),
+      isCurrentRole: fb.isCurrentRole === true, // Round80
       original: fb.original,
       rewrittenText: fb.rewritten,
       readyToUseRewrite: fb.rewritten,

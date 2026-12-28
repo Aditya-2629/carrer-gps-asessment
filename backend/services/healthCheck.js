@@ -57,6 +57,17 @@ export function buildHealthReport({
   uptimeSeconds = Math.round(process.uptime()),
   stuckMs = STUCK_JOB_MS,
 } = {}) {
+  // Round55: garbage now crash, ['1'] state 'connected' fake,
+  // queue ['5']/true/'0x4' admin tak, llmKeys [null] crash,
+  // uptime '0x10' passthrough — sirf asal type/number chalega.
+  const safeNow = now instanceof Date && Number.isFinite(now.getTime()) ? now : new Date()
+  const numOr = (v, d) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : d)
+  dbReadyState = [0, 1, 2, 3].includes(dbReadyState) ? dbReadyState : 0
+  queueStats = queueStats && typeof queueStats === 'object' && !Array.isArray(queueStats) ? queueStats : {}
+  stuckJobCount = numOr(stuckJobCount, 0)
+  uptimeSeconds = numOr(uptimeSeconds, 0)
+  stuckMs = numOr(stuckMs, STUCK_JOB_MS) || STUCK_JOB_MS
+  now = safeNow
   const dbOk = dbReadyState === 1 && dbPingOk !== false
   const database = {
     status: dbOk ? 'ok' : 'dikkat',
@@ -68,15 +79,15 @@ export function buildHealthReport({
         : 'Database is not connected — reconnect is being tried automatically',
   }
 
-  const running = queueStats.running ?? 0
-  const waiting = queueStats.waiting ?? 0
+  const running = numOr(queueStats.running, 0)
+  const waiting = numOr(queueStats.waiting, 0)
   const queueDikkat = stuckJobCount > 0
   const queue = {
     status: queueDikkat ? 'dikkat' : 'ok',
     running,
     waiting,
-    concurrency: queueStats.concurrency ?? null,
-    oldestRunningAgeSeconds: Math.round((queueStats.oldestRunningAgeMs || 0) / 1000),
+    concurrency: numOr(queueStats.concurrency, null),
+    oldestRunningAgeSeconds: Math.round(numOr(queueStats.oldestRunningAgeMs, 0) / 1000),
     stuckJobs: stuckJobCount,
     detail: queueDikkat
       ? `${stuckJobCount} report job(s) stuck for more than ${Math.round(stuckMs / 60000)} minutes`
@@ -87,9 +98,12 @@ export function buildHealthReport({
 
   const keysTotal = Array.isArray(llmKeys) ? llmKeys.length : 0
   const keysActive = (Array.isArray(llmKeys) ? llmKeys : [])
-    .filter((k) => k.status === 'active').length
-  const lastCallAgeMs = lastLlmCall?.at
-    ? now.getTime() - new Date(lastLlmCall.at).getTime()
+    .filter((k) => k && typeof k === 'object' && k.status === 'active').length
+  const lastCallAtMs = lastLlmCall && typeof lastLlmCall === 'object'
+    && (typeof lastLlmCall.at === 'string' || typeof lastLlmCall.at === 'number')
+    ? new Date(lastLlmCall.at).getTime() : NaN
+  const lastCallAgeMs = Number.isFinite(lastCallAtMs)
+    ? now.getTime() - lastCallAtMs
     : null
   // The last call failed and it is also recent (15 min) = a problem.
   // If no call happened after an old failure, we cannot say for sure.
@@ -102,18 +116,18 @@ export function buildHealthReport({
     configured: keysTotal > 0,
     keysActive,
     keysTotal,
-    lastCall: lastLlmCall
+    lastCall: lastLlmCall && typeof lastLlmCall === 'object' && !Array.isArray(lastLlmCall)
       ? {
-        ok: Boolean(lastLlmCall.ok),
-        at: lastLlmCall.at,
-        ...(lastLlmCall.ok ? {} : { code: lastLlmCall.code || 'LLM_CALL_FAILED' }),
+        ok: lastLlmCall.ok === true,
+        at: typeof lastLlmCall.at === 'string' ? lastLlmCall.at : null,
+        ...(lastLlmCall.ok === true ? {} : { code: typeof lastLlmCall.code === 'string' && lastLlmCall.code ? lastLlmCall.code : 'LLM_CALL_FAILED' }),
       }
       : null,
     detail: keysTotal === 0
       ? 'The OpenRouter key is not configured — reports will not be made'
       : llmFailing
         ? 'The last AI model call had failed'
-        : lastLlmCall?.ok
+        : lastLlmCall?.ok === true
           ? 'The AI model is configured, the last call went fine'
           : 'The AI model is configured (no call has happened yet in this process)',
   }

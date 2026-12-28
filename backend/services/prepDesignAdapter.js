@@ -22,13 +22,16 @@
 import { createRequire } from 'module'
 const require = createRequire(import.meta.url)
 
+// Round58: array name/role/claim String() se asal prep headline/evidence
+// fake tha — clean/arr string/object-only.
 const arr = (v) => (Array.isArray(v) ? v : v == null || v === '' ? [] : [v])
-const clean = (v) => String(v || '').replace(/\s+/g, ' ').trim()
+const clean = (v) => (typeof v === 'string' ? v : '').replace(/\s+/g, ' ').trim()
+const str58 = (v) => (typeof v === 'string' ? v : '')
 const clip = (v, n) => { const t = clean(v); return t.length > n ? `${t.slice(0, n - 1)}…` : t }
 const pick = (variants, i) => variants[((i % variants.length) + variants.length) % variants.length]
 
 const TOOL_RE = /\b(SQL|Python|Excel|Tableau|Power BI|AWS|Azure|React|Node\.js|Epic|Salesforce|DAX|Jira|Java|Spring Boot|PostgreSQL|MongoDB|TypeScript|Kubernetes|Docker|Snowflake|dbt|Spark|Airflow|T-SQL)\b/i
-const toolOf = (b, text) => arr(b?.addedKeywords)[0] || clean(text).match(TOOL_RE)?.[0] || 'this work'
+const toolOf = (b, text) => arr(b?.addedKeywords).find((k) => typeof k === 'string' && k) || clean(text).match(TOOL_RE)?.[0] || 'this work'
 const numberOf = (text) => clean(text).match(/\$?\d[\d,.]*\s*(?:%|\+|x|K|M|B)?/i)?.[0]?.trim() || ''
 
 /** Short fragment of a bullet (never the full bullet): drop the
@@ -243,21 +246,23 @@ function dedupeSentences(data) {
 export function buildPrepDesignData({ name = 'Candidate', targetRole = '',
   prepBrief = null, resume = null, prepCards = [], prepVerify = [],
   missingSkills = [], unknowns = [], prepProseCards = [] } = {}) {
-  const bullets = arr(resume?.bullets).filter((b) => clean(b.rewritten || b.original).length >= 40)
+  if (typeof name !== 'string' || !name.trim()) name = 'Candidate'
+  if (typeof targetRole !== 'string') targetRole = ''
+  const bullets = arr(resume?.bullets).filter((b) => b && typeof b === 'object' && clean(str58(b.rewritten) || str58(b.original)).length >= 40)
   const bulletById = new Map(bullets.filter((b) => b.bulletId).map((b) => [b.bulletId, b]))
   const claimsBrief = arr(prepBrief?.claims)
   // Claims: strongest bullets first (own number, then suggested), 6-10.
   const scored = bullets.map((b, i) => ({
     b, i,
-    score: (/\d/.test(b.original || '') ? 4 : 0) + arr(b.addedMetrics).length * 3 +
+    score: (/\d/.test(str58(b.original)) ? 4 : 0) + arr(b.addedMetrics).length * 3 +
       arr(b.addedKeywords).length + (b.isCurrentRole ? 1 : 0),
   })).sort((a, b2) => b2.score - a.score || a.i - b2.i)
   const claimBullets = scored.slice(0, 8)
   const usedBulletIds = new Set()
   const usedEvidence = new Set()
   const claims = claimBullets.map(({ b }, ci) => {
-    const text = clean(b.rewritten || b.original)
-    const company = b.company || 'your team'
+    const text = clean(str58(b.rewritten) || str58(b.original))
+    const company = str58(b.company) || 'your team'
     const tool = toolOf(b, text)
     const frag = fragmentOf(text)
     if (b.bulletId) usedBulletIds.add(b.bulletId)
@@ -280,7 +285,7 @@ export function buildPrepDesignData({ name = 'Candidate', targetRole = '',
     if (c.bulletId && usedBulletIds.has(c.bulletId)) continue
     const ci = claims.length
     const b = bulletById.get(c.bulletId)
-    const company = b?.company || c.company || 'your team'
+    const company = str58(b?.company) || str58(c.company) || 'your team'
     const tool = toolOf(b, evidence)
     const frag = fragmentOf(c.claim && !/^\$?\d/.test(clean(c.claim)) ? c.claim : evidence)
     if (c.bulletId) usedBulletIds.add(c.bulletId)
@@ -301,7 +306,7 @@ export function buildPrepDesignData({ name = 'Candidate', targetRole = '',
     return claims.length ? [0] : []
   }
   const companyFor = (c, related) =>
-    bulletById.get(c?.bulletId)?.company || c?.company ||
+    str58(bulletById.get(c?.bulletId)?.company) || str58(c?.company) ||
     claims[related?.[0]]?._company || 'your team'
   const toolFor = (c, related, text) =>
     toolOf(bulletById.get(c?.bulletId), text) !== 'this work'
@@ -321,7 +326,7 @@ export function buildPrepDesignData({ name = 'Candidate', targetRole = '',
   }
   for (const c of claimsBrief) {
     if (c.kind === 'original_claim' || c.kind === 'woven_missing_skill') continue
-    if (!/\d/.test(String(c.claim))) continue
+    if (!/\d/.test(str58(c.claim))) continue
     const i = metrics.length
     const value = metricAlone(c.claim)
     const relatedClaims = relatedFor(c.bulletId)
@@ -376,7 +381,7 @@ export function buildPrepDesignData({ name = 'Candidate', targetRole = '',
     if (!own) continue
     const i = metrics.length
     const relatedClaims = relatedFor(b.bulletId)
-    const company = b.company || 'your team'
+    const company = str58(b.company) || 'your team'
     const scope = scopeWordOf(own, b.original)
     addMetric({
       value: own,

@@ -16,28 +16,50 @@ async function generateDocxViaPython(resumeData) {
   const tmpDir = os.tmpdir()
   const inPath = path.join(tmpDir, `resume_${crypto.randomUUID()}.json`)
   const outPath = path.join(tmpDir, `resume_${crypto.randomUUID()}.docx`)
+  const cleanup = async () => {
+    await fs.unlink(inPath).catch(() => {})
+    await fs.unlink(outPath).catch(() => {})
+  }
 
   await fs.writeFile(inPath, JSON.stringify(resumeData), 'utf-8')
 
   return new Promise((resolve, reject) => {
-    const scriptPath = path.resolve(process.cwd(), 'backend/services/pythonDocxGenerator.py')
+    // Round14: pehle (1) timeout nahi tha — python atak jaye to download
+    // request hamesha latki, (2) stderr drain nahi hota tha — 64KB se
+    // zyada log par pipe bhar ke deadlock, (3) error path par temp files
+    // leak, (4) script path cwd par nirbhar tha (backend/ se boot ho to
+    // galat path). Ab module-relative path + 20s kill + drain + cleanup.
+    const scriptPath = path.resolve(path.dirname(decodeURIComponent(new URL(import.meta.url).pathname)), 'pythonDocxGenerator.py')
     const py = spawn('python3', [scriptPath, inPath, outPath])
-
+    let settled = false
+    const finish = async (fn, value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      await cleanup()
+      fn(value)
+    }
+    const timer = setTimeout(() => {
+      try { py.kill('SIGKILL') } catch {}
+      void finish(reject, new Error('pythonDocxGenerator timed out after 20000ms'))
+    }, 20000)
+    if (timer.unref) timer.unref()
+    py.stdout?.resume()
+    py.stderr?.resume()
     py.on('close', async (code) => {
+      if (settled) return
       try {
         if (code === 0) {
           const docxBuf = await fs.readFile(outPath)
-          await fs.unlink(inPath).catch(() => {})
-          await fs.unlink(outPath).catch(() => {})
-          resolve(docxBuf)
+          await finish(resolve, docxBuf)
         } else {
-          reject(new Error(`pythonDocxGenerator exited with code ${code}`))
+          await finish(reject, new Error(`pythonDocxGenerator exited with code ${code}`))
         }
       } catch (err) {
-        reject(err)
+        await finish(reject, err)
       }
     })
-    py.on('error', reject)
+    py.on('error', (err) => { void finish(reject, err) })
   })
 }
 
@@ -75,8 +97,8 @@ import {
  */
 const PAGE_CONFIG = {
   letter: { width: 12240, height: 15840 },
-  marginNormal: { top: 648, bottom: 648, left: 648, right: 648 }, // 0.45in executive margins
-  marginTight: { top: 540, bottom: 540, left: 600, right: 600 },
+  marginNormal: { top: 540, bottom: 540, left: 648, right: 648 }, // readable: 0.375in top/bottom, 0.45in sides (Alekya-like, density kept)
+  marginTight: { top: 432, bottom: 432, left: 600, right: 600 }, // fit pass only: 0.30in top/bottom
 }
 
 /**
@@ -222,8 +244,12 @@ export function groupByCategory(skills = [], targetRole = '') {
         .filter(([k]) => !/general|other/i.test(k))
         .map(([k, v]) => {
           let mappedKey = k
-          if (/backend/i.test(k)) mappedKey = 'Backend & APIs'
-          else if (/database|caching/i.test(k)) mappedKey = 'Databases & Messaging'
+          // Round6 six-resume visual: compound categories keep the
+          // candidate's own name ("Programming & Databases" was
+          // renamed "Databases & Messaging", programming vanished).
+          const singleConcept = !/[&,/]|\band\b/i.test(k)
+          if (singleConcept && /backend/i.test(k)) mappedKey = 'Backend & APIs'
+          else if (singleConcept && /database|caching/i.test(k)) mappedKey = 'Databases & Messaging'
           return [mappedKey, [].concat(v).filter(Boolean)]
         })
     )
@@ -414,7 +440,7 @@ function createSectionHeading(title, spacingBefore = 120, spacingAfter = 45) {
       bottom: { color: '111111', space: 2, style: BorderStyle.SINGLE, size: 4 }, // old layout 26 Dec: plain black thin line, no brand colour on candidate resume
     },
     children: [
-      new TextRun({ text: title.toUpperCase(), bold: true, size: 21, font: 'Times New Roman', color: '111111' }), // 10.5pt Bold, black heading
+      new TextRun({ text: title.toUpperCase(), bold: true, size: 22, font: 'Times New Roman', color: '111111' }), // 10.5pt Bold, black heading
     ],
   })
 }
@@ -450,7 +476,8 @@ export function getRenderedEmphasisSpans() {
 }
 
 export function validateEmphasisSpans(text, spans, { exclude = null, maxSpans = 8 } = {}) {
-  const bullet = String(text || '')
+  // Round55: array text/span String() se asal bold span fake.
+  const bullet = typeof text === 'string' ? text : ''
   if (!bullet || !Array.isArray(spans)) return []
   const budget = Math.floor(bullet.length * 0.5)
   const accepted = []
@@ -458,7 +485,9 @@ export function validateEmphasisSpans(text, spans, { exclude = null, maxSpans = 
   let usedChars = 0
   for (const raw of spans) {
     if (accepted.length >= maxSpans) break
-    const span = String(typeof raw === 'string' ? raw : (raw?.text || raw?.span || '')).trim()
+    const span = (typeof raw === 'string' ? raw
+      : (raw && typeof raw === 'object' && !Array.isArray(raw)
+        ? (typeof raw.text === 'string' ? raw.text : (typeof raw.span === 'string' ? raw.span : '')) : '')).trim()
     if (!span || span.length > 60) continue
     if (accepted.some((x) => x.toLowerCase() === span.toLowerCase())) continue
     if (exclude && exclude.has(span.toLowerCase())) continue
@@ -507,14 +536,16 @@ const EMPHASIS_RESULT_PATTERNS = [
 ]
 const escapeRe = (t) => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 export function autoEmphasisSpans(text, candidateSkills = []) {
-  const clean = String(text || '')
+  // Round55: array bullet/skill-name se fake bold ranges.
+  const clean = typeof text === 'string' ? text : ''
   const ranges = []
   for (const pat of [...EMPHASIS_RESULT_PATTERNS, ...EMPHASIS_SCALE_PATTERNS]) {
     for (const m of clean.matchAll(pat)) ranges.push([m.index, m.index + m[0].length, 0])
   }
   const terms = new Set()
-  for (const raw of candidateSkills || []) {
-    const name = String(typeof raw === 'string' ? raw : (raw?.name || '')).trim()
+  for (const raw of Array.isArray(candidateSkills) ? candidateSkills : []) {
+    const name = (typeof raw === 'string' ? raw
+      : (raw && typeof raw === 'object' && !Array.isArray(raw) && typeof raw.name === 'string' ? raw.name : '')).trim()
     if (!name) continue
     const base = name.replace(/\s*\([^)]*\)\s*$/, '').trim()
     if (base.length >= 2) terms.add(base)
@@ -539,7 +570,11 @@ export function autoEmphasisSpans(text, candidateSkills = []) {
 }
 
 export function buildSelectiveBoldRuns(bullet, candidateSkills = [], bodySize = 20) {
-  let rawText = typeof bullet === 'string' ? bullet : bullet?.text || bullet?.rewrite || String(bullet || '')
+  // Round55: {text:[...]} crash, true 'true' bullet fake.
+  let rawText = typeof bullet === 'string' ? bullet
+    : (bullet && typeof bullet === 'object' && !Array.isArray(bullet)
+      ? (typeof bullet.text === 'string' ? bullet.text
+        : (typeof bullet.rewrite === 'string' ? bullet.rewrite : '')) : '')
   if (!rawText) return []
   let candidates = Array.isArray(bullet?.emphasisSpans) ? bullet.emphasisSpans : []
   rawText = decodeHtmlEntities(rawText).replace(/\{\{[A-Za-z0-9_]+\}\}/g, '')
@@ -560,20 +595,46 @@ export function buildSelectiveBoldRuns(bullet, candidateSkills = [], bodySize = 
     if (start < 0) continue
     const low = span.toLowerCase()
     const typed = /\d|%/.test(span) ||
-      (candidateSkills || []).some((t) => low.includes(String(typeof t === 'string' ? t : (t?.name || '')).toLowerCase())) ||
+      (Array.isArray(candidateSkills) ? candidateSkills : []).some((t) => { const nm = typeof t === 'string' ? t : (t && typeof t === 'object' && typeof t.name === 'string' ? t.name : ''); return nm !== '' && low.includes(nm.toLowerCase()) }) ||
       EMPHASIS_KEY_PHRASES.some((k) => low.includes(k.toLowerCase()))
     if (typed) ranges.push([start, start + span.length, 0])
   }
   const phRanges = [...rawText.matchAll(/\[[^\]]*(?:\bX\b|ERP name|Intern\/Part-time|disclosable|dataset size|adopted:|runtime:|excess inventory:)[^\]]*\]/g)]
     .map((m) => [m.index, m.index + m[0].length])
-  ranges.sort((a, b) => (a[2] - b[2]) || (b[1] - b[0]) - (a[1] - a[0]) || a[0] - b[0])
+  // Round7 why-rule (Darshan 32 spans heavy): a bare %/number alone
+  // ("60%") answers no why by itself — the result phrase chain does.
+  // Bare numbers sort last and bold only when the bullet has no
+  // other span; same exact span max 2/doc (connection repeat kept,
+  // 3rd+ is machine noise). Mirror: pythonDocxGenerator.
+  const isBareNumber = (s, e) => /^[\d,.]+\s*[%+]?$/.test(rawText.slice(s, e).trim())
+  ranges.sort((a, b) => (a[2] - b[2]) || (isBareNumber(a[0], a[1]) - isBareNumber(b[0], b[1])) || (b[1] - b[0]) - (a[1] - a[0]) || a[0] - b[0])
   const budget = Math.floor(rawText.length * EMPHASIS_MAX_BULLET_CHAR_RATIO)
   const accepted = []
   let used = 0
   for (const [start, end, tier] of ranges) {
+    // Why-rule perfect-or-off (Aditya 28 Dec: bolding achhi nahi):
+    // a lone single-word tool name (React/Docker/Git) answers no
+    // why — scattered single-word bold reads machine-generated.
+    // Tier-1 spans bold only as a chain: multi-word standard/tool
+    // phrase, or a tool next to a number/result within 30 chars.
+    if (tier === 1) {
+      const spanText = rawText.slice(start, end)
+      const nearNumber = /\d|%/.test(rawText.slice(Math.max(0, start - 30), Math.min(rawText.length, end + 30)))
+      if (!/\s/.test(spanText.trim()) && !nearNumber) continue
+    }
     // Python mirror: % result phrase alone may exceed the 18%
     // ratio (55% ceiling); used>budget then blocks every later span.
     const isResult = tier === 0 && rawText.slice(start, end).includes('%') && end - start > 10
+    if (isBareNumber(start, end) && accepted.length >= 1) continue
+    // Soft doc cap: past 24 spans only result phrases / multi-word
+    // chains earn bold — heavy docs (Darshan) lighten, benchmark
+    // docs under the cap are untouched.
+    if (emphasisState.rendered.length + accepted.length >= 24
+      && !/\s/.test(rawText.slice(start, end).trim())) continue
+    const spanLow = rawText.slice(start, end).trim().toLowerCase()
+    const sameCount = emphasisState.rendered.filter((s) => s.trim().toLowerCase() === spanLow).length
+      + accepted.filter(([a, b]) => rawText.slice(a, b).trim().toLowerCase() === spanLow).length
+    if (sameCount >= 2) continue
     if (accepted.length >= EMPHASIS_MAX_SPANS_PER_BULLET) break
     if (emphasisState.rendered.length + accepted.length >= EMPHASIS_MAX_SPANS_PER_DOC) break
     if (end - start > 60 || end <= start) continue
@@ -604,7 +665,7 @@ export function buildSelectiveBoldRuns(bullet, candidateSkills = [], bodySize = 
 function buildDocxModel(sanitizedResume = {}, config = {}) {
   resetEmphasisState() // deterministic bold caps per document
   const margin = config.tightMargin ? PAGE_CONFIG.marginTight : PAGE_CONFIG.marginNormal
-  const bodySize = config.tightFont ? 19 : 19 // 9.5pt crisp executive body text
+  const bodySize = config.tightFont ? 19 : 20 // 10pt body (ATS readable minimum; 9.5 read as machine-cramped)
 
   const candidateName = decodeHtmlEntities(
     sanitizedResume.candidate_name ||
@@ -747,10 +808,10 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
   if (summary && summary.trim() && !isReferenceNoise(summary)) {
     const cleanSummary = summary.trim().replace(/references?\s+(?:are\s+)?available\s+(?:upon|on)\s+request[.!]?/gi, '').trim()
     if (cleanSummary) {
-      children.push(createSectionHeading('Professional Summary', config.tightSpacing ? 120 : 160, 60))
+      children.push(createSectionHeading('Professional Summary', config.tightSpacing ? 170 : 210, config.tightSpacing ? 70 : 80))
       children.push(
         new Paragraph({
-          spacing: { before: 0, after: config.tightSpacing ? 50 : 70 },
+          spacing: { before: 0, after: config.tightSpacing ? 70 : 90 },
           // Summary key phrases bold, same connection-word rule.
           children: buildSelectiveBoldRuns(cleanSummary, allAtomicSkills, bodySize),
         })
@@ -766,7 +827,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
   const checkTense = (items, section) => {
     for (const item of items) {
       const dur = decodeHtmlEntities(item.duration || item.dates || '')
-      const isCur = Boolean(item.isCurrent || /\b(?:present|current|now)\b/i.test(dur))
+      const isCur = item.isCurrent === true || /\b(?:present|current|now)\b/i.test(dur) // Round80
       for (const b of item.bullets || []) {
         const txt = typeof b === 'string' ? b : (b?.text || '')
         if (!txt) continue
@@ -800,7 +861,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
   // 3. WORK EXPERIENCE (bulleted, 2-line header per role)
   collectSection('experience', () => {
   if (experiences.length > 0) {
-    children.push(createSectionHeading('Work Experience', config.tightSpacing ? 120 : 160, 60))
+    children.push(createSectionHeading('Work Experience', config.tightSpacing ? 170 : 210, config.tightSpacing ? 70 : 80))
 
     experiences.forEach((exp, expIdx) => {
       const role = decodeHtmlEntities(exp.role || exp.title || '')
@@ -820,7 +881,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
         new Paragraph({
           keepLines: true,
           keepNext: true,
-          spacing: { before: config.tightSpacing ? 80 : 120, after: 15 },
+          spacing: { before: config.tightSpacing ? 110 : 150, after: 25 },
           children: line1Runs,
         })
       )
@@ -832,7 +893,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
           new Paragraph({
             keepLines: true,
             keepNext: true,
-            spacing: { before: 0, after: 45 },
+            spacing: { before: 0, after: 70 },
             children: [
               new TextRun({ text: companyMeta, bold: true, italics: true, size: 20, font: 'Times New Roman', color: '222222' }), // 10pt Bold+Italic #222222
             ],
@@ -847,7 +908,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
         children.push(
           new Paragraph({
             bullet: { level: 0 },
-            spacing: { before: 0, after: 35 },
+            spacing: { before: 0, after: config.tightSpacing ? 45 : 70 },
             indent: { left: 288, hanging: 216 },
             children: buildSelectiveBoldRuns(b, allAtomicSkills, bodySize),
           })
@@ -860,7 +921,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
   // 4. PROJECTS
   collectSection('projects', () => {
   if (projects.length > 0) {
-    children.push(createSectionHeading('Projects', config.tightSpacing ? 120 : 160, 60))
+    children.push(createSectionHeading('Projects', config.tightSpacing ? 170 : 210, config.tightSpacing ? 70 : 80))
 
     projects.forEach((proj) => {
       const baseProjTitle = decodeHtmlEntities(proj.title || proj.name || 'Project')
@@ -905,7 +966,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
         children.push(
           new Paragraph({
             bullet: { level: 0 },
-            spacing: { before: 0, after: config.tightSpacing ? 30 : 45 },
+            spacing: { before: 0, after: config.tightSpacing ? 40 : 70 },
             indent: { left: 288, hanging: 216 },
             children: buildSelectiveBoldRuns(pb, allAtomicSkills, bodySize),
           })
@@ -921,7 +982,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
   // after the summary. The heading comes from the variant. No section dropped.
   collectSection('skills', () => {
   if (skillGroups.length > 0) {
-    children.push(createSectionHeading(sectionOrder.skillsHeading, config.tightSpacing ? 120 : 160, 60))
+    children.push(createSectionHeading(sectionOrder.skillsHeading, config.tightSpacing ? 170 : 210, config.tightSpacing ? 70 : 80))
     skillGroups.forEach(([cat, list]) => {
       const cleanList = list.map((item) => {
         let s = typeof item === 'string' ? item.trim() : (item?.name || item?.keyword || '').trim()
@@ -976,7 +1037,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
 
       children.push(
         new Paragraph({
-          spacing: { before: 0, after: 25 },
+          spacing: { before: 0, after: config.tightSpacing ? 15 : 25 },
           children: [
             new TextRun({ text: `${acronymSafeTitleCase(decodeHtmlEntities(cat))}: `, bold: true, size: bodySize, font: 'Times New Roman', color: '222222' }),
             new TextRun({ text: dedup, size: bodySize, font: 'Times New Roman', color: '222222' }),
@@ -990,7 +1051,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
   // 6. EDUCATION (Strict 2-Line Format)
   collectSection('education', () => {
   if (education.length > 0) {
-    children.push(createSectionHeading('Education', config.tightSpacing ? 120 : 160, 60))
+    children.push(createSectionHeading('Education', config.tightSpacing ? 170 : 210, config.tightSpacing ? 70 : 80))
 
     education.forEach((rawEdu) => {
       const edu = normalizeEducationItem(rawEdu)
@@ -1040,12 +1101,16 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
         )
       }
 
-      children.push(
-        new Paragraph({
-          spacing: { before: 0, after: config.tightSpacing ? 45 : 65 },
-          children: line2Runs,
-        })
-      )
+      // Round6: no degree+no location = no empty paragraph gap
+      // (blank line under every such education entry).
+      if (degree || location) {
+        children.push(
+          new Paragraph({
+            spacing: { before: 0, after: config.tightSpacing ? 45 : 65 },
+            children: line2Runs,
+          })
+        )
+      }
     })
   }
 
@@ -1053,7 +1118,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
   // 7. CERTIFICATIONS (MANDATORY Separate Section — Never merged into Education, bold 0%)
   collectSection('certifications', () => {
   if (certifications.length > 0) {
-    children.push(createSectionHeading('Certifications', config.tightSpacing ? 120 : 160, 60))
+    children.push(createSectionHeading('Certifications', config.tightSpacing ? 170 : 210, config.tightSpacing ? 70 : 80))
     certifications.forEach((cert) => {
       const rawCert = typeof cert === 'string' ? cert : cert?.name || cert?.title || ''
       const certText = decodeHtmlEntities(rawCert)
@@ -1079,7 +1144,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
     .filter((t) => t && !isReferenceNoise(t))
   const achievementItems = toTextItems(sanitizedResume.achievements)
   if (achievementItems.length > 0) {
-    children.push(createSectionHeading('Achievements', config.tightSpacing ? 120 : 160, 60))
+    children.push(createSectionHeading('Achievements', config.tightSpacing ? 170 : 210, config.tightSpacing ? 70 : 80))
     achievementItems.forEach((text) => {
       children.push(new Paragraph({
         bullet: { level: 0 },
@@ -1091,7 +1156,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
   }
   const languageItems = toTextItems(sanitizedResume.languages)
   if (languageItems.length > 0) {
-    children.push(createSectionHeading('Languages', config.tightSpacing ? 120 : 160, 60))
+    children.push(createSectionHeading('Languages', config.tightSpacing ? 170 : 210, config.tightSpacing ? 70 : 80))
     children.push(new Paragraph({
       spacing: { before: 0, after: 35 },
       children: [new TextRun({ text: languageItems.join('  |  '), size: bodySize, font: 'Times New Roman', color: '222222' })],
@@ -1115,7 +1180,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
       return true
     })
   if (linkItems.length > 0) {
-    children.push(createSectionHeading('Links', config.tightSpacing ? 120 : 160, 60))
+    children.push(createSectionHeading('Links', config.tightSpacing ? 170 : 210, config.tightSpacing ? 70 : 80))
     linkItems.forEach((l) => {
       children.push(new Paragraph({
         bullet: { level: 0 },
@@ -1159,7 +1224,7 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
       default: {
         document: {
           run: { font: 'Times New Roman', size: bodySize, color: '222222' },
-          paragraph: { spacing: { line: 245 } },
+          paragraph: { spacing: { line: config.lineSpacing || 264 } }, // 264=1.10 normal; fit pass 252=1.05, body stays 10pt
         },
       },
     },
@@ -1182,6 +1247,11 @@ function buildDocxModel(sanitizedResume = {}, config = {}) {
  * Contract: returns { buffer, pages, mode, warnings, appliedKeywords, pendingKeywords }
  */
 export async function buildAtsTailoredDocx(canonicalResume = {}, tailoredBullets = [], jdKeywords = [], options = {}) {
+  // Round6 failure injection: explicit null canonical crashed on
+  // .headline (default param only covers undefined).
+  if (!canonicalResume || typeof canonicalResume !== 'object') canonicalResume = {}
+  if (!Array.isArray(tailoredBullets)) tailoredBullets = []
+  if (!options || typeof options !== 'object') options = {}
   // Default-allow sense gate (Aditya, 22 Dec 2026): sense-based woven
   // skills + declared+flagged suggested metrics enter the DOCX by
   // default, disclosed in confirmationGate.defaultAllowed/prepDocEntries.
@@ -1464,7 +1534,7 @@ export async function buildAtsTailoredDocx(canonicalResume = {}, tailoredBullets
 
   // 2. Render 100% of roles, bullets (including NEW ADDED), projects, categorized skills, education, and certifications (tight executive spacing)
   const tenseWarnings = []
-  const config = { tightMargin: false, tightFont: false, tightSpacing: true, shortenSummary: false, prioritizeBullets: false, tenseWarnings,
+  const config = { tightMargin: false, tightFont: false, tightSpacing: false, shortenSummary: false, prioritizeBullets: false, tenseWarnings,
     // Section order variant flag (27 Dec): explicit option > resume
     // field > env > default proof-first (resolver in buildDocxModel).
     sectionOrderVariant: options.sectionOrderVariant ?? canonicalResume?.sectionOrderVariant ?? null }
@@ -1474,9 +1544,36 @@ export async function buildAtsTailoredDocx(canonicalResume = {}, tailoredBullets
   // give one order), and the contact header gate goes into the report result.
   sanitizedResume.sectionOrderVariant = resolvedSectionOrder.variant
   sanitizedResume.sectionOrder = resolvedSectionOrder.order.filter((x) => x !== 'summary')
-  config.contactHeaderReport = {}
-  const doc = buildDocxModel(sanitizedResume, config)
-  const bestBuffer = await Packer.toBuffer(doc)
+  // Round6 six-resume visual (full content, current renderer):
+  // 3/6 spilled to a near-empty page 3 (Alekya 36 words, Sahil 141,
+  // Sanjana 50 on page 3) and nothing tightened — pages were only
+  // measured/reported. Fit loop: normal -> tight spacing/margin ->
+  // +1.05 line spacing. Body stays 10pt, no content/bullet/skill is
+  // ever dropped to fit (USP up); still >2 after tightest renders
+  // tightest + a disclosed warning instead of silent spill.
+  const fitAttempts = [
+    {},
+    { tightSpacing: true, tightMargin: true },
+    { tightSpacing: true, tightMargin: true, lineSpacing: 252 },
+    { tightSpacing: true, tightMargin: true, lineSpacing: 240 }, // single spacing, last readable step
+  ]
+  let bestBuffer = null
+  let fitPages = null
+  let fitMeasured = null
+  let fitAttempt = 0
+  for (let i = 0; i < fitAttempts.length; i++) {
+    Object.assign(config, { tightSpacing: false, tightMargin: false, lineSpacing: 264 }, fitAttempts[i])
+    config.contactHeaderReport = {}
+    const doc = buildDocxModel(sanitizedResume, config)
+    bestBuffer = await Packer.toBuffer(doc)
+    fitAttempt = i
+    fitMeasured = await measurePageCountAsync(bestBuffer)
+    fitPages = fitMeasured !== null ? fitMeasured : estimateHeightBudget(sanitizedResume, config)
+    if (fitPages <= 2) break
+  }
+  if (fitPages > 2) {
+    warnings.push({ type: 'pages_over_2', pages: fitPages, detail: 'Resume renders over 2 pages even at tightest readable spacing; no content was dropped. Writer/admin should trim bullets.' })
+  }
 
   const totalInputBullets =
     (sanitizedResume.experiences || []).reduce((acc, e) => acc + (Array.isArray(e?.bullets) ? e.bullets.length : 0), 0) +
@@ -1497,9 +1594,8 @@ export async function buildAtsTailoredDocx(canonicalResume = {}, tailoredBullets
   console.log(`[DocxResumeService] inputBullets=${totalInputBullets} renderedBullets=${totalRenderedBullets} boldSpansRendered=${boldSpans.length} sections=[${renderedSections.join(',')}]`)
 
   if (tenseWarnings.length > 0) warnings.push(...tenseWarnings)
-  const measured = await measurePageCountAsync(bestBuffer)
-  const finalPages = measured !== null ? measured : estimateHeightBudget(sanitizedResume, config)
-  const fitMode = measured !== null ? 'measured' : 'estimated'
+  const finalPages = fitPages
+  const fitMode = fitMeasured !== null ? 'measured' : 'estimated'
 
   if (!bestBuffer || bestBuffer.length === 0 || bestBuffer[0] !== 0x50 || bestBuffer[1] !== 0x4b) {
     try {
@@ -1519,6 +1615,7 @@ export async function buildAtsTailoredDocx(canonicalResume = {}, tailoredBullets
         contactHeader: config.contactHeaderReport,
         boldSpansRendered: boldSpans.length,
         boldSpans,
+        fitAttempt,
         confirmationGate,
       }
     } catch (pyErr) {
@@ -1541,6 +1638,7 @@ export async function buildAtsTailoredDocx(canonicalResume = {}, tailoredBullets
     contactHeader: config.contactHeaderReport,
     boldSpansRendered: boldSpans.length,
     boldSpans,
+    fitAttempt,
     confirmationGate,
   }
 }
@@ -1567,17 +1665,17 @@ export async function buildCandidateResumeDocx(user, version = 'updated', opts =
   // Pristine original for the confirmation gate: summary/skills below
   // absorb writer claims, so proof must be judged against this copy.
   const originalCanonical = JSON.parse(JSON.stringify(rawCanonical))
-  const candidateName = (
+  const candidateName = String(
     canonical.candidate_name ||
     canonical.candidate?.name ||
     canonical.name ||
     user?.answers?.name ||
     user?.email?.split('@')[0] ||
     'Candidate'
-  ).replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_') || 'Candidate'
+  ).replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_').slice(0, 60) || 'Candidate' // Round14: 100k-char naam = header-too-large crash class
 
   if (safeVersion === 'original') {
-    const built = await buildAtsTailoredDocx(canonical, [], [], { sectionOrderVariant: opts.sectionOrderVariant ?? null })
+    const built = await buildAtsTailoredDocx(canonical, [], [], { sectionOrderVariant: opts.sectionOrderVariant ?? null, originalCanonicalResume: originalCanonical }) // Round6: original download was stripping its own metrics/summary (gate had no pristine original)
     return {
       buffer: built.buffer,
       filename: `${candidateName}_Original_Resume.docx`,

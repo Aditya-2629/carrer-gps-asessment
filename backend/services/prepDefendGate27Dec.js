@@ -17,7 +17,7 @@
 import { buildBaselinePrepEntry } from '../agents/resume/validation/baselineMetric27Dec.js'
 
 const arr = (v) => (Array.isArray(v) ? v : v == null || v === '' ? [] : [v])
-const clean = (v) => String(v || '').replace(/\s+/g, ' ').trim()
+const clean = (v) => (typeof v === 'string' ? v : '').replace(/\s+/g, ' ').trim() // Round56: ['25%'] metric/basis asal fake
 const norm = (v) => clean(v).toLowerCase()
 export const DEFEND_SLOTS = ['basis', 'defence', 'swap', 'verify']
 

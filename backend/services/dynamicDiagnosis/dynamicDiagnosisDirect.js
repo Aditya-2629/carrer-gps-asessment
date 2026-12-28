@@ -151,9 +151,9 @@ export function buildFallbackDiagnosis(dossier = {}) {
   const finals = f.finalRounds90d ?? null
   const offers = f.offers90d ?? null
   const rate = f.rates?.appToScreenPct ?? null
-  const role = dossier.targetRole || 'target role'
-  const missing = (dossier.resume?.keywordAlignment?.missingFromResume || []).slice(0, 3)
-  const visa = String(dossier.answers?.visa || '')
+  const role = (typeof dossier.targetRole === 'string' && dossier.targetRole.trim()) ? dossier.targetRole : 'target role' // Round76: array role candidate copy fake nahi
+  const missing = (Array.isArray(dossier.resume?.keywordAlignment?.missingFromResume) ? dossier.resume.keywordAlignment.missingFromResume.filter((m) => typeof m === 'string') : []).slice(0, 3) // Round76
+  const visa = typeof dossier.answers?.visa === 'string' ? dossier.answers.visa : '' // Round76: array visa sponsor fake nahi
   const sponsor = /opt|cpt|h-?1b|f-?1|sponsor/i.test(visa)
   let stage = 'screening'
   if ((offers ?? 0) >= 1) stage = 'offer'

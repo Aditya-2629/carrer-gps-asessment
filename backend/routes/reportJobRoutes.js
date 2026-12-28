@@ -34,6 +34,9 @@ import {
   claimFilter, claimUpdate, filterCheckpoints, isLeaseLive,
 } from '../utils/reportJobResume.js'
 import { recordError } from '../services/errorTracking.js'
+import { regenerationUnlockReset } from '../utils/unlockGrant.js'
+import { wrapRouter } from '../utils/asyncHandler.js' // Round17 async-crash class: har handler surakshit
+import { sanitizeMongoInputs } from '../utils/sanitizeMongoInputs.js' // Round18 JSON-string profile sanitizer
 
 async function redactForRequest(report, userId, isAdmin) {
   if (!report || isAdmin) return report
@@ -49,6 +52,7 @@ async function redactForRequest(report, userId, isAdmin) {
 }
 
 const router = Router()
+wrapRouter(router) // Round17: async throw = honest 500, poora process crash nahi
 
 // Protect all report job endpoints behind authenticated user session (prevents IDOR)
 router.use(userSessionGuard)
@@ -59,21 +63,33 @@ router.use(userSessionGuard)
 // 180/hour: the loading screen's 45s self-heal re-POSTs the same answers
 // (duplicate resume, no new spend — the 5/hour new-job guard below is the
 // real spend limit). At 30/hour a long run's self-heal died after ~22 min.
-const createJobLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 180,
-  message: { success: false, message: 'Too many requests — please try again after one hour.' } })
-const pollJobLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 900,
-  message: { success: false, message: 'Too many requests — please try again after some time.' } })
+const honest429 = (message) => (req, res) => {
+  const reset = req.rateLimit?.resetTime ? new Date(req.rateLimit.resetTime).getTime() : Date.now() + 60_000
+  const retryAfterSeconds = Math.max(1, Math.ceil((reset - Date.now()) / 1000))
+  return res.status(429).set('Retry-After', String(retryAfterSeconds)).json({
+    success: false, code: 'RATE_LIMITED', retryAfterSeconds, message,
+  })
+}
+const createJobLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 180, standardHeaders: true, legacyHeaders: false,
+  handler: honest429('Many reports are being created right now. Please wait for the countdown — your answers are saved.') })
+const pollJobLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 900, standardHeaders: true, legacyHeaders: false,
+  handler: honest429('Too many status checks. Please wait a moment — your report keeps running.') })
 
 // Per-job event bus (in-memory; single-instance safe)
 const bus = (globalThis.__reportJobBus ||= new EventEmitter())
-bus.setMaxListeners(50)
+bus.setMaxListeners(500) // Round31: 100 candidate ek saath stream kholein to 50 par MaxListeners warning + listener ginati ka jhootha alarm; asal cap 10/IP + 10min lifetime hai
 
 // Candidate-visible queue position updates over the same SSE bus.
 reportJobQueue.onPosition = (jobId, position) => {
+  const eta = reportJobQueue.estimatedWaitSeconds(position)
   bus.emit(jobId, {
     at: new Date().toISOString(), stage: 'queued', agent: 'all',
-    message: `You are number ${position} in line — your report starts soon.`,
+    // Round8: sach wala wait — position bada ho to "soon" nahi bolenge.
+    message: eta > 180
+      ? `You are number ${position} in line. Many reports are ahead of yours — yours starts in about ${Math.ceil(eta / 60)} minutes. You can keep this page open; it will start on its own.`
+      : `You are number ${position} in line — your report starts soon.`,
     queuePosition: position,
+    estimatedWaitSeconds: eta,
   })
 }
 
@@ -138,6 +154,12 @@ router.post('/', createJobLimiter, async (req, res) => {
         parsedProfile = null
       }
     }
+    // Round10: semanticProfile 2MB tak stored + hash hota tha; save-answers
+    // par 200KB cap hai, yahan bhi wahi. Bada profile = null (bundle user
+    // record se load karta hai, candidate drop nahi hota).
+    if (parsedProfile && typeof parsedProfile === 'object') parsedProfile = sanitizeMongoInputs(parsedProfile) // Round18 JSON-string profile sanitizer bypass band
+    if (parsedProfile != null && (typeof parsedProfile !== 'object' || Array.isArray(parsedProfile)
+        || JSON.stringify(parsedProfile).length > 200000)) parsedProfile = null
 
     // Idempotency (25 Dec 2026 race fix): reserve SYNCHRONOUSLY before any
     // await, so concurrent duplicate POSTs cannot both pass the check.
@@ -206,13 +228,21 @@ router.post('/', createJobLimiter, async (req, res) => {
         return res.status(202).json({ success: true, jobId: doneJob._id.toString(), duplicate: true, done: true, reused: true, queuePosition: -1 })
       }
     }
-    if (hits.length >= 5) { releaseReservation(); return res.status(429).json({ success: false, code: 'RATE_LIMITED', message: 'Too many report requests — please try again after some time.' }) }
+    if (hits.length >= 5) {
+      releaseReservation()
+      const retryAfterSeconds = Math.max(1, Math.ceil((hits[0] + 3600e3 - nowMs) / 1000))
+      return res.status(429).set('Retry-After', String(retryAfterSeconds)).json({ success: false, code: 'RATE_LIMITED', retryAfterSeconds, message: `You have created several reports in the last hour. Please wait about ${Math.ceil(retryAfterSeconds / 60)} minutes — your saved answers stay safe.` })
+    }
     hits.push(nowMs); guard.hits.set(userId, hits)
 
-    // Reset unlock/delivery flags for every new report run so re-submitted emails start locked in Teaser Mode
+    // Reset unlock/delivery flags for every new report run so re-submitted emails start locked in Teaser Mode.
+    // Round 4 safe default: coupon grant 2 regeneration tak preserve
+    // (utils/unlockGrant.js), call/admin unlock reset hi rehta hai.
+    const unlockUser = await User.findById(userId).select('reportUnlocked unlockedAt accessGrant').lean().catch(() => null)
+    const unlockReset = regenerationUnlockReset(unlockUser, { countRegeneration: true })
     await User.updateOne(
       { _id: userId },
-      { $set: { reportUnlocked: false, unlockedAt: null, deliveredAt: null } }
+      { $set: unlockReset.fields }
     ).catch(() => {})
 
     let job
@@ -258,6 +288,14 @@ router.post('/', createJobLimiter, async (req, res) => {
     const admitted = reportJobQueue.enqueue(jobId, () =>
       processJob(jobId, userId, parsedProfile, { sessionId: sessionId || null }))
     if (!admitted.accepted) {
+      // Queue-full par report bana hi nahi — coupon ki preserved
+      // regeneration count burn nahi hogi, purani state wapas.
+      if (unlockUser) {
+        await User.updateOne(
+          { _id: userId },
+          { $set: { reportUnlocked: Boolean(unlockUser.reportUnlocked), unlockedAt: unlockUser.unlockedAt || null, accessGrant: unlockUser.accessGrant || null } }
+        ).catch(() => {})
+      }
       guard.runningByUser.delete(userId)
       await ReportJob.deleteOne({ _id: jobId }).catch(() => {})
       return res.status(429).set('Retry-After', String(admitted.retryAfterSeconds)).json({
@@ -271,7 +309,7 @@ router.post('/', createJobLimiter, async (req, res) => {
       bus.emit(jobId, { at: new Date().toISOString(), stage: 'queued', message: `You are number ${admitted.position} in line.`, agent: 'all', queuePosition: admitted.position })
     }
 
-    return res.status(202).json({ success: true, jobId, queuePosition: admitted.position })
+    return res.status(202).json({ success: true, jobId, queuePosition: admitted.position, estimatedWaitSeconds: admitted.estimatedWaitSeconds ?? reportJobQueue.estimatedWaitSeconds(admitted.position) })
   } catch (err) {
     console.error('[ReportJob] create failed:', err)
     const g = globalThis.__reportJobGuard
@@ -609,7 +647,10 @@ router.get('/:id', pollJobLimiter, async (req, res) => {
     return res.status(400).json({ success: false, message: 'Invalid job id.' })
   }
   try {
-    const job = await ReportJob.findById(req.params.id).select('status events aiReport error userId semanticProfile sessionId leaseExpiresAt').lean()
+    // Round8 load: pehle har 2.5s poll semanticProfile (bada doc) Mongo se
+    // load karta tha, chahe lease live ho. Ab light select pehle; profile
+    // sirf tab jab orphan-resume sach mein chahiye.
+    const job = await ReportJob.findById(req.params.id).select('status events aiReport error userId leaseExpiresAt').lean()
     if (!job) return res.status(404).json({ success: false, message: 'Job not found.' })
 
     // IDOR protection: only job owner or admin can inspect this job
@@ -620,23 +661,52 @@ router.get('/:id', pollJobLimiter, async (req, res) => {
     // Team1 wire-up: stale fallback REMOVED — if the job is not done, never mark
     // an old aiReport as "done" (a wrong-resume report breaks trust).
 
-    maybeResumeOrphan(job)
-    delete job.semanticProfile // never echo the stored profile to the client
-    delete job.sessionId
+    if ((job.status === 'queued' || job.status === 'running') && !isLeaseLive(job)
+        && reportJobQueue.positionOf(String(job._id)) === -1 && !running.has(String(job._id))) {
+      const full = await ReportJob.findById(req.params.id).select('status userId semanticProfile sessionId leaseExpiresAt').lean().catch(() => null)
+      if (full) maybeResumeOrphan(full)
+    }
     delete job.leaseExpiresAt
+    // Round12: job.error + job_failed event message internal err.message
+    // candidate ko jaata tha (Round11 stream fix ka bacha hissa). DB mein
+    // asal error admin ke liye rehta hai, candidate egress generic.
+    if (!req.isAdmin) {
+      if (job.error) job.error = 'Generation failed. Please try again.'
+      if (Array.isArray(job.events)) {
+        job.events = job.events.map((e) => (e.stage === 'job_failed'
+          ? { ...e, message: 'Generation failed. Please try again.' } : e))
+      }
+    }
+    // Events har poll poore jaate the (badhta array, 100 user x 2.5s).
+    // Frontend ko progress ke liye recent history kaafi hai.
+    if (Array.isArray(job.events) && job.events.length > 60) job.events = job.events.slice(-60)
 
     if (job.aiReport) {
       job.aiReport = await redactForRequest(job.aiReport, job.userId, req.isAdmin)
     }
 
-    return res.status(200).json({ success: true, ...job, queuePosition: reportJobQueue.positionOf(String(job._id)) })
+    const queuePosition = reportJobQueue.positionOf(String(job._id))
+    return res.status(200).json({ success: true, ...job, queuePosition, estimatedWaitSeconds: reportJobQueue.estimatedWaitSeconds(queuePosition) })
   } catch (err) {
     return res.status(500).json({ success: false, message: 'Failed to load job.' })
   }
 })
 
 // ─── SSE stream ──────────────────────────────────────────────────────────────
+// Round9: SSE stream par lifetime/concurrent cap nahi tha — stuck job par
+// heartbeat hamesha chalta, ek IP hazaaron stream khol sakta tha (poll
+// limiter sirf open ginata hai). Candidate ka 1 stream normal hai;
+// 10/IP + 10min lifetime (EventSource khud reconnect karta hai, poll
+// fallback bhi hai) user ko drop nahi karta.
+const sseByIp = new Map()
+const SSE_MAX_PER_IP = 10
+const SSE_MAX_LIFETIME_MS = 10 * 60 * 1000
+
 router.get('/:id/stream', pollJobLimiter, async (req, res) => {
+  // Round16 gambheer: Express4 async handler throw = unhandledRejection
+  // = crashExit poora process. DB hiccup stream-open par server restart
+  // kar deta tha. Poora handler try/catch mein, honest 500/close.
+  try {
   const { id } = req.params
   if (!mongoose.Types.ObjectId.isValid(id)) {
     return res.status(400).json({ success: false, message: 'Invalid job id.' })
@@ -651,6 +721,20 @@ router.get('/:id/stream', pollJobLimiter, async (req, res) => {
   }
 
   // Team1 wire-up: stale fallback REMOVED (on stream too) — same rule as poll above.
+
+  const sseIp = String(req.ip || req.socket?.remoteAddress || 'unknown')
+  if ((sseByIp.get(sseIp) || 0) >= SSE_MAX_PER_IP) {
+    return res.status(429).json({ success: false, code: 'RATE_LIMITED', retryAfterSeconds: 60, message: 'Too many live connections. Your report is safe — please wait a minute and try again.' })
+  }
+  sseByIp.set(sseIp, (sseByIp.get(sseIp) || 0) + 1)
+  let sseReleased = false
+  const releaseSse = () => {
+    if (sseReleased) return
+    sseReleased = true
+    const n = (sseByIp.get(sseIp) || 1) - 1
+    if (n <= 0) sseByIp.delete(sseIp); else sseByIp.set(sseIp, n)
+  }
+  res.on('close', releaseSse)
 
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
@@ -670,9 +754,11 @@ router.get('/:id/stream', pollJobLimiter, async (req, res) => {
 
   // Replay history — purane payload-less report_ready events replay
   // nahi honge (woh stream band karne wale jhoothe terminal the).
-  for (const event of job.events || []) {
+  for (const event of (job.events || []).slice(-60)) { // Round16: poll jaisa hi replay cap
     if (event.stage === 'report_ready' && !event.report) continue
-    send(event)
+    // Round12: replay mein bhi internal job_failed message generic.
+    send(!req.isAdmin && event.stage === 'job_failed'
+      ? { ...event, message: 'Generation failed. Please try again.' } : event)
   }
 
   if (job.status === 'done' && job.aiReport) {
@@ -681,22 +767,37 @@ router.get('/:id/stream', pollJobLimiter, async (req, res) => {
     return res.end()
   }
   if (job.status === 'failed') {
-    send({ at: new Date().toISOString(), stage: 'job_failed', message: job.error || 'Generation failed.' })
+    send({ at: new Date().toISOString(), stage: 'job_failed', message: req.isAdmin ? (job.error || 'Generation failed.') : 'Generation failed. Please try again.' })
     return res.end()
   }
 
+  // Round17: onEvent async hai aur EventEmitter uska promise ignore
+  // karta hai — redact throw = unhandledRejection = poora process
+  // crash (handler ke try/catch se bahar, kyunki ye baad mein chalta
+  // hai). Poora callback try/catch mein; redact fail par unredacted
+  // report kabhi nahi, honest generic error + stream band (candidate
+  // poll fallback se report le lega).
   const onEvent = async (event) => {
-    if (event.stage === 'report_ready' && event.report && !req.isAdmin) {
-      const safeReport = await redactForRequest(event.report, job.userId, req.isAdmin)
-      send({ ...event, report: safeReport })
-    } else {
-      send(event)
-    }
-    // Stream sirf asli terminal par band: report_ready payload ke saath,
-    // ya job_failed. Payload-less report_ready kabhi band nahi karega.
-    if ((event.stage === 'report_ready' && event.report) || event.stage === 'job_failed') {
+    try {
+      if (event.stage === 'job_failed' && !req.isAdmin) {
+        send({ ...event, message: 'Generation failed. Please try again.' })
+      } else if (event.stage === 'report_ready' && event.report && !req.isAdmin) {
+        const safeReport = await redactForRequest(event.report, job.userId, req.isAdmin)
+        send({ ...event, report: safeReport })
+      } else {
+        send(event)
+      }
+      // Stream sirf asli terminal par band: report_ready payload ke saath,
+      // ya job_failed. Payload-less report_ready kabhi band nahi karega.
+      if ((event.stage === 'report_ready' && event.report) || event.stage === 'job_failed') {
+        cleanup()
+        try { res.end() } catch { /* client gone */ }
+      }
+    } catch (err) {
+      console.error('[ReportJob] stream event fail (process surakshit):', err?.message || err)
+      send({ at: new Date().toISOString(), stage: 'job_failed', message: 'Generation failed. Please try again.' })
       cleanup()
-      res.end()
+      try { res.end() } catch { /* client gone */ }
     }
   }
   const heartbeat = setInterval(() => {
@@ -707,12 +808,21 @@ router.get('/:id/stream', pollJobLimiter, async (req, res) => {
     }
   }, 15_000)
 
+  const lifetime = setTimeout(() => { cleanup(); try { res.end() } catch {} }, SSE_MAX_LIFETIME_MS)
+  lifetime.unref?.()
   const cleanup = () => {
     clearInterval(heartbeat)
+    clearTimeout(lifetime)
     bus.removeListener(id, onEvent)
+    releaseSse()
   }
   bus.on(id, onEvent)
   req.on('close', cleanup)
+  } catch (err) {
+    console.error('[ReportJob] stream open failed:', err?.message || err)
+    if (!res.headersSent) return res.status(500).json({ success: false, message: 'Failed to open report stream. Please try again.' })
+    try { res.end() } catch {}
+  }
 })
 
 export default router

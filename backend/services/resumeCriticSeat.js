@@ -37,7 +37,20 @@
 // (estimate); in one call the lens prompt is just longer.
 import { polishResume, fixSummaryClaims, fixSummaryGrammar } from './resumeClaudePolish.js'
 
-const txt = (b) => (typeof b === 'string' ? b : (b?.text || ''))
+// Round56: array/true bullet text String() se asal bullet fake, section
+// string/null item par critic crash — sirf asal string/object chale.
+const txt = (b) => (typeof b === 'string' ? b : (typeof b?.text === 'string' ? b.text : ''))
+const plain = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {})
+const rows = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object' && !Array.isArray(x)) : [])
+const str = (v) => (typeof v === 'string' ? v : '')
+const shape = (resumeIn) => {
+  const r = plain(resumeIn)
+  const sec = (v) => rows(v).map((e) => ({ ...e, bullets: Array.isArray(e.bullets) ? e.bullets : [] }))
+  return { ...r, headline: str(r.headline), summary: str(r.summary),
+    experiences: sec(r.experiences), projects: sec(r.projects),
+    education: rows(r.education),
+    skills: Array.isArray(r.skills) ? r.skills : [] }
+}
 const isCurrent = (exp) => /present|current/i.test(`${exp?.dates || exp?.duration || ''}`)
 
 export const CRITIC_MAX_ROUNDS = 2
@@ -54,19 +67,21 @@ export const CRITIC_COST_ESTIMATE = {
 // summary, every role's bullets with role+dates, projects.
 // Do NOT send skills wall / education / contact — tokens will be saved,
 // and the critic does not need them either.
-export function buildCriticPayload(resume, { boldSpans = [] } = {}) {
+export function buildCriticPayload(resumeIn, { boldSpans = [] } = {}) {
+  const resume = plain(resumeIn)
+  const spans = Array.isArray(boldSpans) ? boldSpans.filter((x) => typeof x === 'string') : []
   return {
-    ...(boldSpans.length ? { boldSpans } : {}),
-    headline: resume.headline || '',
-    summary: resume.summary || '',
-    roles: (resume.experiences || []).map((exp) => ({
-      role: exp.role || '', company: exp.company || '',
-      dates: exp.dates || exp.duration || '',
-      bullets: (exp.bullets || []).map(txt),
+    ...(spans.length ? { boldSpans: spans } : {}),
+    headline: str(resume.headline),
+    summary: str(resume.summary),
+    roles: rows(resume.experiences).map((exp) => ({
+      role: str(exp.role), company: str(exp.company),
+      dates: str(exp.dates) || str(exp.duration),
+      bullets: (Array.isArray(exp.bullets) ? exp.bullets : []).map(txt),
     })),
-    projects: (resume.projects || []).map((proj) => ({
-      title: proj.title || '',
-      bullets: (proj.bullets || []).map(txt),
+    projects: rows(resume.projects).map((proj) => ({
+      title: str(proj.title),
+      bullets: (Array.isArray(proj.bullets) ? proj.bullets : []).map(txt),
     })),
   }
 }
@@ -130,7 +145,9 @@ const ACHIEVEMENT_RE = /\d+(?:\.\d+)?\s*%|\$\d|\d[\d,.]*\+?\s+(?:users|members|c
 
 // PASS 1 stand-in: recruiter-eye fresh read. Not checklist names;
 // whatever snags at first sight.
-export function recruiterEyeRead(resume, { boldSpans = [] } = {}) {
+export function recruiterEyeRead(resumeIn, { boldSpans: boldIn = [] } = {}) {
+  const resume = shape(resumeIn)
+  const boldSpans = Array.isArray(boldIn) ? boldIn.filter((x) => typeof x === 'string') : []
   const findings = []
   const exps = resume.experiences || []
   const recent = exps.find(isCurrent) || exps[0]
@@ -148,9 +165,9 @@ export function recruiterEyeRead(resume, { boldSpans = [] } = {}) {
     const recentText = (recent.bullets || []).map(txt).join(' ')
     if (!ACHIEVEMENT_RE.test(recentText)) {
       findings.push({ type: 'recruiter-eye', key: 'current-achievement',
-        quote: txt((recent.bullets || [])[0]) || `${recent.company || recent.role}`,
+        quote: txt((recent.bullets || [])[0]) || str(recent.company) || str(recent.role) || '(current role)',
         fixed: txt((recent.bullets || [])[0]) || '',
-        why: `six-second scan: in the current role (${recent.company || recent.role}) duty shows, not achievement/result — this is a candidate fact, will not be invented`,
+        why: `six-second scan: in the current role (${str(recent.company) || str(recent.role) || 'current role'}) duty shows, not achievement/result — this is a candidate fact, will not be invented`,
         fixable: false, route: 'prep-verify' })
     }
     // Is an older role bigger than the current one?
@@ -208,7 +225,8 @@ export function recruiterEyeRead(resume, { boldSpans = [] } = {}) {
 
 // Deterministic stand-in critic: PASS 1 fresh read + PASS 2 checklist, the same checks the live critic will do,
 // with exact quote + fixed line.
-export function criticResume(resume, { boldSpans = [] } = {}) {
+export function criticResume(resumeIn, { boldSpans = [] } = {}) {
+  const resume = shape(resumeIn)
   const fresh = recruiterEyeRead(resume, { boldSpans })
   const freshKeys = new Set(fresh.map((f) => f.key))
   const findings = [...fresh]
@@ -352,8 +370,10 @@ function parseRange(dates) {
   return { start, end }
 }
 
-export function recruiterPanel(resume, { boldSpans = [], jdLabels = [],
+export function recruiterPanel(resumeIn, { boldSpans = [], jdLabels: jdIn = [],
   links = null, sections = null, strandedHeadings = [], pages = null } = {}) {
+  const resume = shape(resumeIn)
+  const jdLabels = Array.isArray(jdIn) ? jdIn.filter((x) => typeof x === 'string') : []
   const all = criticResume(resume, { boldSpans })
   const seatOf = (f) => {
     if (f.key === 'summary-claim' || f.key === 'current-achievement' ||
@@ -461,7 +481,8 @@ export function recruiterPanel(resume, { boldSpans = [], jdLabels = [],
     costEstimate: CRITIC_COST_ESTIMATE }
 }
 
-function coverageText(resume) {
+function coverageText(resumeIn) {
+  const resume = shape(resumeIn)
   return [
     resume.summary || '',
     ...(resume.experiences || []).flatMap((e) => (e.bullets || []).map(txt)),
@@ -472,9 +493,11 @@ function coverageText(resume) {
 
 // Apply one fix with the USP guard: if a coverage label/skill falls,
 // reject the fix; the resume stays as it was.
-export function applyCriticFix(resume, finding, { jdLabels = [] } = {}) {
+export function applyCriticFix(resume, findingIn, { jdLabels: jdIn = [] } = {}) {
+  const finding = plain(findingIn)
+  const jdLabels = Array.isArray(jdIn) ? jdIn.filter((x) => typeof x === 'string') : []
   const before = coverageText(resume)
-  const next = JSON.parse(JSON.stringify(resume))
+  const next = shape(JSON.parse(JSON.stringify(plain(resume))))
   const replaceIn = (obj, key) => {
     if (typeof obj?.[key] === 'string' && obj[key] === finding.quote) {
       obj[key] = finding.fixed; return true
@@ -513,7 +536,7 @@ export function applyCriticFix(resume, finding, { jdLabels = [] } = {}) {
   if (!applied) return { resume, applied: false, rejected: 'exact line not found' }
   const after = coverageText(next)
   const labels = [...jdLabels,
-    ...(resume.skills || []).map((s) => typeof s === 'string' ? s : s.name).filter(Boolean)]
+    ...(Array.isArray(resume?.skills) ? resume.skills : []).map((s) => typeof s === 'string' ? s : s?.name).filter((x) => typeof x === 'string' && x)]
   const dropped = labels.filter((l) =>
     before.includes(l.toLowerCase()) && !after.includes(l.toLowerCase()))
   if (dropped.length) {

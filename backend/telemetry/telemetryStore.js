@@ -16,21 +16,24 @@ class TelemetryRingBuffer {
     this.cursor = 0
   }
 
-  recordCall(call) {
+  recordCall(rawCall) {
+    const call = rawCall && typeof rawCall === 'object' && !Array.isArray(rawCall) ? rawCall : {}
+    const s75 = (v, d) => (typeof v === 'string' && v ? v : d) // Round75: array model/cost telemetry fake tha
+    const n75 = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
     const entry = {
-      id: call.id || `req_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-      agent: call.agent || 'resume',
-      stage: call.stage || 'General Synthesis',
-      model: call.model || 'google/gemini-3.5-flash-lite',
-      inputTokens: call.inputTokens || 0,
-      outputTokens: call.outputTokens || 0,
-      totalTokens: (call.inputTokens || 0) + (call.outputTokens || 0),
-      latencyMs: call.latencyMs || 0,
-      latencySec: Number(((call.latencyMs || 0) / 1000).toFixed(2)),
-      costUsd: call.costUsd || 0,
-      costInr: Number(((call.costUsd || 0) * 86.5).toFixed(3)),
-      status: call.status || 'SUCCESS',
-      timestamp: call.timestamp || new Date().toISOString(),
+      id: s75(call.id, '') || `req_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      agent: s75(call.agent, 'resume'),
+      stage: s75(call.stage, 'General Synthesis'),
+      model: s75(call.model, 'google/gemini-3.5-flash-lite'),
+      inputTokens: n75(call.inputTokens),
+      outputTokens: n75(call.outputTokens),
+      totalTokens: n75(call.inputTokens) + n75(call.outputTokens),
+      latencyMs: n75(call.latencyMs),
+      latencySec: Number((n75(call.latencyMs) / 1000).toFixed(2)),
+      costUsd: n75(call.costUsd),
+      costInr: Number((n75(call.costUsd) * 86.5).toFixed(3)),
+      status: s75(call.status, 'SUCCESS'),
+      timestamp: s75(call.timestamp, '') || new Date().toISOString(),
     }
 
     if (this.calls.length < this.maxSize) {

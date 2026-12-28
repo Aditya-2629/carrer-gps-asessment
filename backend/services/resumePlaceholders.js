@@ -171,7 +171,21 @@ function deriveMetrics(text, location, derived) {
 }
 
 export function injectCandidatePlaceholders(resume) {
-  const out = JSON.parse(JSON.stringify(resume))
+  // Round55: experiences 'abc' par crash — trim jaisa hi band.
+  const src = resume && typeof resume === 'object' && !Array.isArray(resume) ? resume : {}
+  const out = JSON.parse(JSON.stringify(src))
+  // Round73: array summary/headline/bullet-text crash ya candidate resume mein passthrough nahi — string-only, asal text salamat
+  if (typeof out.summary !== 'string') out.summary = ''
+  if (typeof out.headline !== 'string') out.headline = ''
+  for (const sec of ['experiences', 'projects', 'education']) {
+    out[sec] = (Array.isArray(out[sec]) ? out[sec] : [])
+      .filter((e) => e && typeof e === 'object' && !Array.isArray(e))
+    for (const e of out[sec]) {
+      if (!Array.isArray(e.bullets)) e.bullets = []
+      e.bullets = e.bullets.map((b) => typeof b === 'string' ? b : (b && typeof b === 'object' && !Array.isArray(b) ? { ...b, text: typeof b.text === 'string' ? b.text : '' } : ''))
+      for (const k of ['company','role','title','dates','duration','school','degree']) if (k in e && typeof e[k] !== 'string') e[k] = ''
+    }
+  }
   // Wherever an old role placeholder is (role/bullet/summary) — remove it.
   const stripRole = (v) => {
     if (typeof v === 'string') return v.replace(ROLE_PLACEHOLDER_RE, '').replace(/\s{2,}/g, ' ').trim()
@@ -721,7 +735,18 @@ export default injectCandidatePlaceholders
 //      ERP context in the prep doc), every sentence complete.
 // Clean is the default PDF for sending/testing.
 export function renderCleanResume(resume) {
-  const out = JSON.parse(JSON.stringify(resume))
+  const out = JSON.parse(JSON.stringify(
+    resume && typeof resume === 'object' && !Array.isArray(resume) ? resume : {}))
+  // Round73: clean send version mein array summary/bullet-text passthrough nahi (zero-X lane)
+  if (typeof out.summary !== 'string') out.summary = ''
+  if (typeof out.headline !== 'string') out.headline = ''
+  for (const sec of ['experiences','projects','education','roles']) { // Round76: roles section array bullet passthrough nahi
+    out[sec] = (Array.isArray(out[sec]) ? out[sec] : []).filter((e) => e && typeof e === 'object' && !Array.isArray(e))
+    for (const e of out[sec]) {
+      e.bullets = (Array.isArray(e.bullets) ? e.bullets : []).map((b) => typeof b === 'string' ? b : (b && typeof b === 'object' && !Array.isArray(b) ? { ...b, text: typeof b.text === 'string' ? b.text : '' } : ''))
+      for (const k of ['company','role','title','dates','duration','school','degree']) if (k in e && typeof e[k] !== 'string') e[k] = ''
+    }
+  }
   const clean = (v) => {
     if (typeof v === 'string') {
       return v

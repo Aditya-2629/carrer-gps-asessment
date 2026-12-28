@@ -97,6 +97,7 @@ export class DocumentParser {
         pageCount: parsed.pageCount,
         confidence: parsed.confidence,
         warnings: parsed.warnings,
+        ...(parsed.userMessage ? { userMessage: parsed.userMessage, userCode: parsed.userCode } : {}), // Round13: saaf wajah candidate tak
       }
     }
 
@@ -116,6 +117,7 @@ export class DocumentParser {
         pageCount: parsed.pageCount,
         confidence: parsed.confidence,
         warnings: parsed.warnings,
+        ...(parsed.userMessage ? { userMessage: parsed.userMessage, userCode: parsed.userCode } : {}),
       }
     }
 

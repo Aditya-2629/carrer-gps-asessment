@@ -34,14 +34,20 @@ export const FALLBACK_CHAIN = [
  *   response null = teeno attempt fail, caller template lagaye.
  */
 export async function runFallbackChain({ lane, generate, request, validate, primaryModel } = {}) {
+  // Round55: primaryModel ['evil/model'] paid lane tak, text ['ok']
+  // usable fake, actualModel array trace/admin tak — sirf asal string.
+  if (typeof lane !== 'string' || !lane) lane = 'unknown'
+  const safePrimary = typeof primaryModel === 'string' && primaryModel.trim()
+    ? primaryModel.trim() : null
   const chain = FALLBACK_CHAIN.map((a) =>
-    a.role === 'gemini_fallback' ? a : { ...a, model: primaryModel || a.model })
+    a.role === 'gemini_fallback' ? a : { ...a, model: safePrimary || a.model })
   const trace = []
   let lastError = null
 
   for (let i = 0; i < chain.length; i++) {
     const attempt = chain[i]
-    const req = typeof request === 'function' ? request(attempt, i) : { ...request }
+    const reqRaw = typeof request === 'function' ? request(attempt, i) : request
+    const req = reqRaw && typeof reqRaw === 'object' && !Array.isArray(reqRaw) ? { ...reqRaw } : {}
     try {
       const response = await generate({
         ...req,
@@ -53,13 +59,15 @@ export async function runFallbackChain({ lane, generate, request, validate, prim
       })
       const usable = typeof validate === 'function'
         ? Boolean(validate(response))
-        : Boolean(response?.text || response?.content)
+        : Boolean((typeof response?.text === 'string' && response.text)
+          || (typeof response?.content === 'string' && response.content))
       if (!usable) {
         const err = new Error(`[${attempt.model}] output was not usable (empty or wrong shape)`)
         err.code = 'UNUSABLE_OUTPUT'
         throw err
       }
-      trace.push({ role: attempt.role, model: response?.actualModel || attempt.model, status: 'success', attemptIndex: i })
+      const actualModel = typeof response?.actualModel === 'string' && response.actualModel ? response.actualModel : attempt.model
+      trace.push({ role: attempt.role, model: actualModel, status: 'success', attemptIndex: i })
       const degraded = i > 0
       if (degraded) {
         console.warn(`[FallbackChain] lane=${lane} succeeded on ${attempt.role} model=${attempt.model} trace=${JSON.stringify(trace)}`)
@@ -73,7 +81,7 @@ export async function runFallbackChain({ lane, generate, request, validate, prim
           ? [{ kind: 'llm_fallback_used', lane, reason: `fallback_${attempt.role}`, action: `In the ${lane} lane, ${attempt.role} (${attempt.model}) ran; the primary had failed, please check the output.` }]
           : [],
         usedTemplate: false,
-        actualModel: response?.actualModel || attempt.model,
+        actualModel,
         attemptRole: attempt.role,
       }
     } catch (err) {

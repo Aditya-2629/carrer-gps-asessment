@@ -67,8 +67,10 @@ function redactKnownTerm(out, term, replacement) {
 import { computeDateFacts } from '../../utils/todayDate.js'
 
 export function redactPiiText(text, known = '') {
-  if (text == null) return ''
-  let out = String(text)
+  // Round57: array text/names String() se asal PII-text ban jaata tha,
+  // names string char-char ghumta tha — sirf asal string/list.
+  if (typeof text !== 'string') return ''
+  let out = text
   out = out.replace(EMAIL_RE, '[email redacted]')
   out = out.replace(OBFUSCATED_EMAIL_RE, '[email redacted]')
   out = out.replace(LINKEDIN_RE, '[profile url redacted]')
@@ -80,8 +82,10 @@ export function redactPiiText(text, known = '') {
   )
   out = out.replace(PHONE_RE, (m) => (m.replace(/\D/g, '').length >= 7 ? '[phone redacted]' : m))
 
-  const names = typeof known === 'string' ? [known] : (known?.names || [])
-  const companies = typeof known === 'string' ? [] : (known?.companies || [])
+  const names = typeof known === 'string' ? [known]
+    : (Array.isArray(known?.names) ? known.names.filter((x) => typeof x === 'string') : [])
+  const companies = typeof known === 'string' ? []
+    : (Array.isArray(known?.companies) ? known.companies.filter((x) => typeof x === 'string') : [])
   const GENERIC_COMPANY_WORDS = new Set([
     'corp', 'corporation', 'inc', 'ltd', 'llc', 'technologies', 'technology',
     'solutions', 'systems', 'labs', 'group', 'company', 'software', 'services',
@@ -150,16 +154,17 @@ function toNumberOrNull(v) {
  *  form the candidate picked so prose must quote the band, not a number. */
 export function parseBand(v) {
   if (v == null || typeof v === 'number') return null
-  const raw = typeof v === 'object' ? (v.raw ?? v.value ?? v.rawAnswer ?? v.selected) : v
-  if (raw == null || typeof raw === 'number') return null
-  const range = String(raw).match(/(\d+)\s*[–—-]\s*(\d+)/)
+  const raw = typeof v === 'object' && !Array.isArray(v) ? (v.raw ?? v.value ?? v.rawAnswer ?? v.selected) : v
+  // Round57: {raw:['151-300']} String() se asal band fake ban jaata tha.
+  if (typeof raw !== 'string') return null
+  const range = raw.match(/(\d+)\s*[–—-]\s*(\d+)/)
   if (range) {
     const min = Number(range[1]), max = Number(range[2])
     if (!(max > min)) return null
     return { min, max, label: `${min}–${max}` }
   }
   // Open-ended band id, e.g. "6000+" (more than 6000 applications).
-  const open = String(raw).trim().match(/^(\d+)\s*\+$/)
+  const open = raw.trim().match(/^(\d+)\s*\+$/)
   if (open) {
     const min = Number(open[1])
     return { min, max: null, label: `more than ${min}` }
@@ -170,8 +175,11 @@ export function parseBand(v) {
 function stringList(v, max = 20, redactFn = null) {
   if (!Array.isArray(v)) return []
   return v
-    .map((x) => (typeof x === 'string' ? x : x?.name || x?.skill || x?.keyword || ''))
-    .map((x) => String(x).trim())
+    .map((x) => (typeof x === 'string' ? x
+      : (typeof x?.name === 'string' ? x.name
+        : (typeof x?.skill === 'string' ? x.skill
+          : (typeof x?.keyword === 'string' ? x.keyword : '')))))
+    .map((x) => x.trim())
     .filter(Boolean)
     .map((x) => (redactFn ? redactFn(x, 80) : x.slice(0, 80)))
     .filter(Boolean)

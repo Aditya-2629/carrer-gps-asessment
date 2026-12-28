@@ -13,7 +13,7 @@ const read = (p) => existsSync(p) ? readFileSync(p, 'utf8') : ''
 
 stage('otp_bypass_gate')
 const otp = read(new URL('../controllers/otpController.js', import.meta.url).pathname)
-ok(otp.includes("LOCAL_OTP_BYPASS === '1' && process.env.NODE_ENV !== 'production'"), 'bypass hard-gated local only, production never')
+ok(otp.includes("LOCAL_OTP_BYPASS === '1' && ['development', 'test'].includes(process.env.NODE_ENV)"), 'bypass hard-gated local only, production never')
 ok(otp.includes('localBypass: true'), 'email send skipped only under bypass')
 
 stage('saved_shape_suites')

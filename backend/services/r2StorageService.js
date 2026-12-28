@@ -68,7 +68,9 @@ export async function uploadToR2(key, buffer, contentType = 'application/octet-s
     const bucket = process.env.R2_BUCKET.trim()
     const cleanKey = String(key).replace(/^\/+/, '')
     const host = `${accountId}.r2.cloudflarestorage.com`
-    const path = `/${bucket}/${cleanKey}`
+    // Round24: upload key encode nahi hota tha, delete encode karta tha —
+    // space/#/?/% wali key par object alag naam se banta, delete miss = orphan PII.
+    const path = `/${bucket}/${cleanKey.split('/').map(encodeURIComponent).join('/')}`
     const payloadHash = sha256Hex(buffer)
 
     const headers = buildSigV4Headers({
@@ -87,12 +89,41 @@ export async function uploadToR2(key, buffer, contentType = 'application/octet-s
     })
 
     if (!res.ok) {
-      console.warn(`[R2Storage] Upload failed (${res.status}) for ${cleanKey}`)
+      console.warn(`[R2Storage] Upload failed (${res.status})`) // Round23: key mein userId+filename (PII) log nahi
       return { configured: true, uploaded: false, key: null }
     }
     return { configured: true, uploaded: true, key: cleanKey }
   } catch (err) {
     console.warn('[R2Storage] Upload error (non-fatal):', err.message)
     return { configured: true, uploaded: false, key: null }
+  }
+}
+
+// Round20: candidate delete par R2 raw resume bhi hate (pehle delete
+// function hi nahi tha — file storage mein hamesha reh jaati thi).
+export async function deleteFromR2(key) {
+  if (!isR2Configured() || !key || typeof key !== 'string') {
+    return { configured: isR2Configured(), deleted: false }
+  }
+  try {
+    const accountId = process.env.R2_ACCOUNT_ID.trim()
+    const bucket = process.env.R2_BUCKET.trim()
+    const cleanKey = key.replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/')
+    const host = `${accountId}.r2.cloudflarestorage.com`
+    const path = `/${bucket}/${cleanKey}`
+    const payloadHash = sha256Hex('')
+    const headers = buildSigV4Headers({ method: 'DELETE', host, path, payloadHash })
+    const res = await fetch(`https://${host}${path}`, {
+      method: 'DELETE',
+      headers,
+      signal: AbortSignal.timeout(10000),
+    })
+    // S3 DELETE idempotent hai: 204/200/404 teeno matlab object gaya.
+    const deleted = res.ok || res.status === 404
+    if (!deleted) console.warn(`[R2Storage] Delete failed (${res.status})`)
+    return { configured: true, deleted }
+  } catch (err) {
+    console.warn('[R2Storage] Delete error (non-fatal):', err.message)
+    return { configured: true, deleted: false }
   }
 }

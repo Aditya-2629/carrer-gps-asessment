@@ -44,7 +44,7 @@ export function collectSuggestedMetrics(resume) {
   const out = []
   const seen = new Set()
   const push = (entry) => {
-    const metric = String(entry.metric || '').trim()
+    const metric = (typeof entry.metric === 'string' ? entry.metric : '').trim() // Round56: ['25%'] asal metric fake
     // RERATE2: digit-less fragment is never a suggested metric, and the
     // same metric on two bullets is ONE prep card (was duplicated).
     if (!metric || !/\d/.test(metric)) return
@@ -92,7 +92,7 @@ export function collectSuggestedFindings(resume) {
   const out = []; const seen = new Set()
   for (const b of resume?.bullets || []) {
     for (const f of arr(b.suggestedFindings)) {
-      const finding = String(f?.finding || f?.metric || '').trim()
+      const finding = (typeof f?.finding === 'string' ? f.finding : typeof f?.metric === 'string' ? f.metric : '').trim()
       if (!finding || seen.has(finding.toLowerCase())) continue
       seen.add(finding.toLowerCase())
       out.push({ bulletId: b.bulletId || null, kind: 'suggested_finding',

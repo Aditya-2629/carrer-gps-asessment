@@ -15,17 +15,34 @@ class Semaphore {
     this.current = 0
     this.queue = []
   }
-  acquire() {
+  acquire(timeoutMs = 25000) {
     if (this.current < this.max) {
       this.current++
-      return Promise.resolve()
+      return Promise.resolve(true)
     }
-    return new Promise((resolve) => this.queue.push(resolve))
+    // Round6 failure injection: unbounded queue wait meant 100
+    // concurrent renders stacked behind 2 LibreOffice slots with no
+    // bound (Render 1 CPU). Timeout -> caller falls back to the
+    // calibrated estimate instead of hanging the request.
+    // Round15: queue entries unbounded the (timeout tak har caller docx
+    // buffer pakde khada tha). Cap par turant estimate fallback.
+    if (this.queue.length >= 20) return Promise.resolve(false)
+    return new Promise((resolve) => {
+      const entry = { resolve, timer: null }
+      entry.timer = setTimeout(() => {
+        const i = this.queue.indexOf(entry)
+        if (i >= 0) this.queue.splice(i, 1)
+        resolve(false)
+      }, timeoutMs)
+      if (entry.timer.unref) entry.timer.unref()
+      this.queue.push(entry)
+    })
   }
   release() {
     const next = this.queue.shift()
     if (next) {
-      next()
+      clearTimeout(next.timer)
+      next.resolve(true)
     } else {
       this.current--
     }
@@ -39,7 +56,8 @@ const libreOfficeSemaphore = new Semaphore(2)
  * Uses pathToFileURL for cross-platform Windows & Linux compatibility.
  */
 export async function measurePageCountAsync(docxBuffer) {
-  await libreOfficeSemaphore.acquire()
+  const acquired = await libreOfficeSemaphore.acquire()
+  if (!acquired) return null // estimate fallback, never hang
   let dir = null
 
   try {
@@ -78,59 +96,72 @@ export async function measurePageCountAsync(docxBuffer) {
 }
 
 /**
- * Calibrated Line & Height Budget Estimator (105–118 chars/line for 10pt/9.5pt Calibri)
+ * Calibrated height estimator — Round6 rewrite.
+ * Old version capped skills at 5 lines and NEVER returned >2 pages,
+ * so on Render (no soffice/pdfinfo) a 3-page spill was invisible and
+ * the fit loop could never tighten. Calibrated on the six real
+ * resumes rendered through the current renderer (LibreOffice
+ * measured): Alekya/Sahil/Sanjana = 3 pages, Haswanth/Darshan/
+ * Deepanjan = 2. This estimator classifies all six correctly.
+ * Returns uncapped page count.
  */
-export function estimateHeightBudget(sanitizedResume = {}, config = {}) {
-  const exps = sanitizedResume.experiences || []
-  const projs = sanitizedResume.projects || []
-  const CHARS_PER_LINE = config.tightFont ? 118 : 110
-
-  let totalLines = 0
-
-  // Header & Subtitle: ~4 lines
-  totalLines += 4
-
-  // Summary lines
+export function estimateHeightBudget(resumeArg = {}, configArg = {}) {
+  // Round52: null resume/config crash; summary/bullet text array aur
+  // lineSpacing ['240']/'false' tight flag fake page-fit dete the —
+  // spill chhup sakta tha. Sirf asal shape/number/boolean.
+  const sanitizedResume = resumeArg && typeof resumeArg === 'object'
+    && !Array.isArray(resumeArg) ? resumeArg : {}
+  const config = configArg && typeof configArg === 'object'
+    && !Array.isArray(configArg) ? configArg : {}
+  const exps = Array.isArray(sanitizedResume.experiences) ? sanitizedResume.experiences : []
+  const projs = Array.isArray(sanitizedResume.projects) ? sanitizedResume.projects : []
+  const bulletLines = (b) => {
+    const t = typeof b === 'string' ? b
+      : (b && typeof b === 'object' && typeof b.text === 'string' ? b.text : '')
+    return Math.max(1, Math.ceil(t.length / 102)) + 0.55 // wrap + 3.5pt gap
+  }
+  let total = 4 // name/headline/contact
   const rawSummary = typeof sanitizedResume.summary === 'string'
     ? sanitizedResume.summary
-    : (sanitizedResume.summary?.text || '')
-  if (rawSummary) {
-    const sumText = config.shortenSummary
-      ? splitIntoSentencesSafely(rawSummary).slice(0, 3).join(' ')
-      : rawSummary
-    totalLines += Math.max(2, Math.ceil(sumText.length / CHARS_PER_LINE)) + 2
-  }
-
-  // Skills lines
+    : (sanitizedResume.summary && typeof sanitizedResume.summary === 'object'
+      && typeof sanitizedResume.summary.text === 'string'
+      ? sanitizedResume.summary.text : '')
+  if (rawSummary) total += 1.4 + Math.ceil(rawSummary.length / 105) + 0.5
+  // Skills wall: per-category wrapped lines (old cap of 5 hid ~10 lines)
   const rawSkills = sanitizedResume.skills || []
-  const skillsCount = Array.isArray(rawSkills) ? rawSkills.length : Object.values(rawSkills).flat().length
-  totalLines += Math.min(5, Math.ceil(skillsCount / 6)) + 2
-
-  // Experience lines: role/company headers + bullets
-  exps.forEach((e) => {
-    totalLines += 2
-    ;(e.bullets || []).forEach((b) => {
-      const bText = typeof b === 'string' ? b : b?.text || ''
-      totalLines += Math.max(1, Math.ceil(bText.length / CHARS_PER_LINE))
-    })
-  })
-
-  // Projects lines
-  projs.forEach((p) => {
-    totalLines += 1.5
-    ;(p.bullets || []).forEach((b) => {
-      const bText = typeof b === 'string' ? b : b?.text || ''
-      totalLines += Math.max(1, Math.ceil(bText.length / CHARS_PER_LINE))
-    })
-  })
-
-  // Education lines
-  totalLines += 3
-
-  // 1 standard US Letter page capacity:
-  // Standard pass: 44 lines.
-  // Tightening pass (0.45" margins, 9.5pt font, reduced spacing): 52 lines.
-  const capacity = config.tightMargin ? 52 : (config.tightSpacing ? 48 : 44)
-  return totalLines <= capacity ? 1 : 2
+  const skillName = (x) => (typeof x === 'string' ? x
+    : (x && typeof x === 'object' && typeof x.name === 'string' ? x.name : ''))
+  const skillLines = Array.isArray(rawSkills)
+    ? Math.ceil(rawSkills.map(skillName).join(', ').length / 105) + 0.3
+    : (rawSkills && typeof rawSkills === 'object'
+      ? Object.entries(rawSkills).reduce((n, [cat, list]) =>
+          n + Math.ceil((cat.length + 2
+            + (Array.isArray(list) ? list : [list]).map(skillName).join(', ').length) / 105) + 0.3, 0)
+      : 0)
+  if (skillLines > 0.3) total += 1.4 + skillLines
+  if (exps.length) {
+    total += 1.4
+    for (const e of exps) {
+      total += 2.6 // role/date + company lines + gaps
+      for (const b of Array.isArray(e?.bullets) ? e.bullets : []) total += bulletLines(b)
+    }
+  }
+  if (projs.length) {
+    total += 1.4
+    for (const p of projs) {
+      total += 1.6
+      for (const b of Array.isArray(p?.bullets) ? p.bullets : []) total += bulletLines(b)
+    }
+  }
+  const edu = Array.isArray(sanitizedResume.education) ? sanitizedResume.education : []
+  if (edu.length) total += 1.4 + edu.length * 2.2
+  const certs = Array.isArray(sanitizedResume.certifications) ? sanitizedResume.certifications : []
+  if (certs.length) total += 1.4 + certs.length * 1.2
+  // Capacity in estimated-line units (calibrated, see header):
+  // normal 62, tight spacing/margin 67, +1.05 line spacing 71.
+  const capacity = typeof config.lineSpacing === 'number'
+    && Number.isFinite(config.lineSpacing) && config.lineSpacing > 0
+    && config.lineSpacing <= 252 ? 71
+    : (config.tightSpacing === true || config.tightMargin === true) ? 67 : 62
+  return Math.max(1, Math.ceil(total / capacity))
 }
-

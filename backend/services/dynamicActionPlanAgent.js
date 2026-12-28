@@ -193,11 +193,20 @@ export function buildDeterministicActionPlan({
   presentCompany = '',
   options = {},
 } = {}) {
+  // Round58: array role/company crash/fake, null answers/options crash,
+  // nested-array skill name .trim crash tha — entry par string/object-only.
+  if (typeof targetRole !== 'string' || !targetRole.trim()) targetRole = 'Software Engineer'
+  if (!answers || typeof answers !== 'object' || Array.isArray(answers)) answers = {}
+  if (!options || typeof options !== 'object' || Array.isArray(options)) options = {}
+  if (!resumeJson || typeof resumeJson !== 'object' || Array.isArray(resumeJson)) resumeJson = {}
+  if (!signals || typeof signals !== 'object' || Array.isArray(signals)) signals = {}
+  if (!bottleneck || typeof bottleneck !== 'object' || Array.isArray(bottleneck)) bottleneck = {}
+  if (!funnelStages || typeof funnelStages !== 'object' || Array.isArray(funnelStages)) funnelStages = {}
   const archetype = classifyRoleArchetype(targetRole, verifiedSkills)
 
   // Candidate-Specific Verified Skills
   const verifiedSkillsList = (Array.isArray(verifiedSkills) ? verifiedSkills : [])
-    .map((s) => (typeof s === 'string' ? s : s?.name || s?.skill || s?.keyword || ''))
+    .map((s) => (typeof s === 'string' ? s : [s?.name, s?.skill, s?.keyword].find((v) => typeof v === 'string') || ''))
     .map((s) => s.trim())
     .filter(Boolean)
 
@@ -211,12 +220,12 @@ export function buildDeterministicActionPlan({
     ...(Array.isArray(resumeJson?.missingKeywords) ? resumeJson.missingKeywords : []),
   ]
   const missingSkillsList = missingCandidates
-    .map((s) => (typeof s === 'string' ? s : s?.skill || s?.name || s?.keyword || ''))
+    .map((s) => (typeof s === 'string' ? s : [s?.skill, s?.name, s?.keyword].find((v) => typeof v === 'string') || ''))
     .map((s) => s.trim())
     .filter(Boolean)
   const hasExplicitZeroCore = Array.isArray(missingCoreSkills) && missingCoreSkills.length === 0
   const supportingList = Array.isArray(missingSupportingSkills)
-    ? missingSupportingSkills.map((s) => (typeof s === 'string' ? s : s?.skill || s?.name || '')).map((s) => s.trim()).filter(Boolean)
+    ? missingSupportingSkills.map((s) => (typeof s === 'string' ? s : [s?.skill, s?.name].find((v) => typeof v === 'string') || '')).map((s) => s.trim()).filter(Boolean)
     : []
   const fallbackMissing = hasExplicitZeroCore
     ? supportingList.slice(0, 3)
@@ -228,8 +237,8 @@ export function buildDeterministicActionPlan({
     ? resumeJson.experience
     : (Array.isArray(resumeJson?.experiences) ? resumeJson.experiences : [])
   const latestRole = expList[0] || {}
-  const rawCompany = presentCompany || latestRole.company || latestRole.employer || latestRole.companyName || 'your most recent role'
-  const cleanCompany = String(rawCompany).split('|')[0].trim() || 'your latest company'
+  const rawCompany = [presentCompany, latestRole?.company, latestRole?.employer, latestRole?.companyName].find((v) => typeof v === 'string' && v.trim()) || 'your most recent role'
+  const cleanCompany = rawCompany.split('|')[0].trim() || 'your latest company'
 
   const funnelDiagnosis = options.funnelDiagnosis || funnelStages?.funnelDiagnosis || derive90dFunnelFromAnswers(answers, options.atsScore || 70)
   const roleBenchmark = options.roleBenchmark || funnelStages?.roleBenchmark || getRoleTechBenchmark90d(targetRole, answers.experienceYears || resumeJson?.totalExperienceYears || 3)
