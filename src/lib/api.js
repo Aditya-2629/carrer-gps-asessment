@@ -116,7 +116,8 @@ export const api = {
   // Failure throws with server message; caller keeps call/WhatsApp fallback visible.
   redeemAccessCode: async (code) => {
     try {
-      const res = await client.post('/report/redeem-code', { code: String(code || '').trim() })
+      // Round51: coupon ['ABC123'] String() se asal code ban ke jaata tha (backend mirror).
+      const res = await client.post('/report/redeem-code', { code: typeof code === 'string' ? code.trim() : '' })
       return res.data
     } catch (err) {
       const status = err.response?.status || 500
@@ -383,9 +384,15 @@ export const api = {
       })
       if (!res.data?.jobId) throw new Error('Failed to start report job.')
       persistReportJobId(userId, res.data.jobId)
-      return { jobId: res.data.jobId, done: Boolean(res.data.done), duplicate: Boolean(res.data.duplicate), semanticProfile }
+      return { jobId: res.data.jobId, done: res.data.done === true, duplicate: res.data.duplicate === true, semanticProfile, queuePosition: res.data.queuePosition, estimatedWaitSeconds: res.data.estimatedWaitSeconds } // Round79 array done/duplicate queue fake nahi
     } catch (err) {
-      throw new Error(err.response?.data?.message || err.message || 'Failed to start report job.')
+      // Round8: QUEUE_FULL/RATE_LIMITED ki pehchan loader tak pahunche,
+      // taaki woh error-drop ki jagah honest wait + auto-retry kare.
+      const e = new Error(err.response?.data?.message || err.message || 'Failed to start report job.')
+      e.status = err.response?.status || err.status || 500
+      e.code = err.response?.data?.code || err.code || null
+      e.retryAfterSeconds = err.response?.data?.retryAfterSeconds ?? null
+      throw e
     }
   },
 
@@ -402,9 +409,9 @@ export const api = {
     persistReportJobId(userId, res.data.jobId)
     return {
       jobId: res.data.jobId,
-      done: Boolean(res.data.done),
-      duplicate: Boolean(res.data.duplicate),
-      resumed: Boolean(res.data.resumed),
+      done: res.data.done === true, // Round79 array done queue-complete fake nahi
+      duplicate: res.data.duplicate === true,
+      resumed: res.data.resumed === true,
     }
   },
 

@@ -84,7 +84,7 @@ export default function ResumeScoreCard({
 }) {
   const sampleSize = marketContext?.sampleSize || marketContext?.totalAnalyzed || 35
   const benchmarkRole = marketContext?.roleName || marketContext?.benchmarkRole || marketContext?.targetRole || 'Target Role'
-  const isFallback = Boolean(marketContext?.isFallback)
+  const isFallback = marketContext?.isFallback === true // Round79 array fallback label fake nahi
   const grades = dashboard?.grades
   const compareData = useMemo(() => {
     const rawImpact = grades?.impact?.score ?? 62

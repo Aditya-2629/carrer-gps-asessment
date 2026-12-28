@@ -113,7 +113,7 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
           })
           showToast('✓ Resume uploaded.\nWe check your numbers and compare your resume with 100 real job posts.', 'success')
 
-          const isCustomLocked = Boolean(useAppStore.getState().customTargetRoleLocked)
+          const isCustomLocked = useAppStore.getState().customTargetRoleLocked === true // Round80
           const detectedLinkedin = normalizeLinkedInUrl(
             result.canonicalResume?.candidate?.linkedin ||
             result.canonicalResume?.linkedin ||

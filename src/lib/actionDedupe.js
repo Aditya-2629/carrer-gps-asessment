@@ -7,7 +7,9 @@
 const STOP = new Set(['the','a','an','to','of','for','and','or','your','you','in','on','with','top','5','3'])
 
 export function normActionTitle(s) {
-  return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+  // Round50: object/true/array title String() se "object object"/"true"
+  // ban ke distinct actions ek dusre ko duplicate kha jaate the.
+  return (typeof s === 'string' ? s : '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 }
 
 function tokens(s) {
@@ -17,22 +19,29 @@ function tokens(s) {
 export function isDuplicateAction(title, excludeTitles = []) {
   const t = tokens(title)
   if (!t.size) return false
-  return (excludeTitles || []).some((ex) => {
+  return (Array.isArray(excludeTitles) ? excludeTitles : []).some((ex) => {
     const e = tokens(ex)
     if (!e.size) return false
     if (normActionTitle(title) === normActionTitle(ex)) return true
     const inter = [...t].filter((w) => e.has(w)).length
     const union = new Set([...t, ...e]).size
-    return inter / union >= 0.5 || inter / Math.min(t.size, e.size) >= 0.75
+    // Round37: 0.5 jaccard distinct actions kha jaata tha — "Add SQL to
+    // your resume" vs "Add Python to your resume" (0.5) duplicate ban
+    // ke dusra action gayab. Asli reworded duplicate containment ya
+    // >=2/3 jaccard se pakda jaata hai; containment ko >=2 shared
+    // token chahiye ("SQL" akela title sab mein duplicate nahi).
+    return inter / union >= 2 / 3
+      || (inter >= 2 && inter / Math.min(t.size, e.size) >= 0.8)
   })
 }
 
 export function dedupeActions(items, excludeTitles = [], titleOf = (i) => i?.title) {
-  const seen = [...(excludeTitles || [])]
-  return (items || []).filter((item) => {
+  // Round50: items/exclude string ho to char-char seen/crash tha.
+  const seen = [...(Array.isArray(excludeTitles) ? excludeTitles : [])]
+  return (Array.isArray(items) ? items : []).filter((item) => {
     const title = titleOf(item)
     if (isDuplicateAction(title, seen)) return false
-    if (title) seen.push(title)
+    if (typeof title === 'string' && title) seen.push(title)
     return true
   })
 }

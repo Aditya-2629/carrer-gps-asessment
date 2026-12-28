@@ -1,4 +1,5 @@
 import { Target, ChartBar, Briefcase, Envelope, Microphone, Coins, ArrowUpRight, Wrench } from '@phosphor-icons/react'
+import { safeHref } from '../../lib/safeHref.js'
 
 const TOOL_ICON_MAP = {
   '🎯': Target,
@@ -17,7 +18,7 @@ export default function ToolStack({ tools }) {
         return (
           <a
             key={tool.name}
-            href={tool.url}
+            href={safeHref(tool.url)}
             target="_blank"
             rel="noopener noreferrer"
             id={`tool-${tool.name.toLowerCase().replace(/\s+/g, '-')}`}

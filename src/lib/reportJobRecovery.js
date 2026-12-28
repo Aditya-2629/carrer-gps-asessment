@@ -14,6 +14,11 @@
 const JOB_KEY = (userId) => `craftureReportJob:${userId}`
 const ANSWERS_KEY = (userId) => `craftureAnswersSaved:${userId}`
 const MAX_AGE_MS = 24 * 60 * 60 * 1000
+// Round47: Number(true)=1, Number([3])=3, Number([now])=now — garbage
+// queue position/percent/timestamp asal number ban jaata tha ("You are
+// number 1 in line" jhooth). Sirf asal number ya saaf numeric string.
+const scalarNum = (v) => (typeof v === 'number' && Number.isFinite(v) ? v
+  : typeof v === 'string' && /^\d+(\.\d+)?$/.test(v.trim()) ? Number(v.trim()) : NaN)
 
 function storage() {
   try {
@@ -40,7 +45,13 @@ export function readPersistedReportJobId(userId) {
       || (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(JOB_KEY(userId)) : null)
     if (!raw) return null
     const parsed = JSON.parse(raw)
-    if (!parsed?.jobId || Date.now() - (parsed.at || 0) > MAX_AGE_MS) return null
+    // Round42: future/garbage at par age negative/NaN hoke expiry kabhi
+    // lagti hi nahi thi — purana job hamesha resume hota tha. at sirf
+    // finite number, 5min se zyada future = expired, jobId sirf string.
+    const at = scalarNum(parsed?.at)
+    if (!parsed?.jobId || typeof parsed.jobId !== 'string') return null
+    if (!Number.isFinite(at) || at > Date.now() + 5 * 60 * 1000) return null
+    if (Date.now() - at > MAX_AGE_MS) return null
     return parsed.jobId
   } catch {
     return null
@@ -61,7 +72,18 @@ export function answersFingerprint(formData) {
     const clean = { ...(formData || {}) }
     delete clean.resume
     delete clean.linkedinData
-    const str = JSON.stringify(clean, Object.keys(clean).sort())
+    // Round42: JSON.stringify(clean, sortedKeys) replacer-array nested
+    // object ke keys drop kar deta tha — funnel-grid/visa-location jaise
+    // nested answers badlo to bhi fingerprint wahi, answersAlreadySaved
+    // true, report purane answers par. Ab recursive sorted stringify.
+    const stable = (v) => {
+      if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`
+      if (v && typeof v === 'object') {
+        return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(',')}}`
+      }
+      return JSON.stringify(v) ?? 'null'
+    }
+    const str = stable(clean)
     let hash = 0
     for (let i = 0; i < str.length; i += 1) hash = ((hash << 5) - hash + str.charCodeAt(i)) | 0
     return String(hash)
@@ -85,7 +107,9 @@ export function answersAlreadySaved(userId, formData) {
     const raw = storage()?.getItem(ANSWERS_KEY(userId))
     if (!raw) return false
     const parsed = JSON.parse(raw)
-    if (Date.now() - (parsed.at || 0) > MAX_AGE_MS) return false
+    const at = scalarNum(parsed?.at)
+    if (!Number.isFinite(at) || at > Date.now() + 5 * 60 * 1000) return false
+    if (Date.now() - at > MAX_AGE_MS) return false
     return parsed.fingerprint === answersFingerprint(formData)
   } catch {
     return false
@@ -97,7 +121,7 @@ export function answersAlreadySaved(userId, formData) {
  * percent tabhi badhega jab server sach mein agle stage par jayega.
  */
 export const STAGE_PROGRESS = {
-  queued: { percent: 5, text: 'Your report is in line. It will start soon.' },
+  queued: { percent: 5, text: 'Your report is in line.' },
   job_started: { percent: 10, text: 'Starting your report…' },
   resumed: { percent: 10, text: 'Your report is continuing from where it stopped.' },
   preparing: { percent: 15, text: 'Getting your report ready…' },
@@ -117,10 +141,13 @@ export const STAGE_PROGRESS = {
 }
 
 export function progressForStage(stage, currentPercent = 0) {
-  const entry = STAGE_PROGRESS[String(stage || '').toLowerCase()]
+  // Round42: NaN currentPercent percent ko NaN, 150 ko 150 dikha sakta tha.
+  const cp = scalarNum(currentPercent)
+  currentPercent = Number.isFinite(cp) ? Math.min(100, Math.max(0, cp)) : 0
+  const entry = typeof stage === 'string' ? STAGE_PROGRESS[stage.toLowerCase()] : undefined
   if (!entry) return { percent: currentPercent, text: null }
   // Percent kabhi peeche nahi jayega, aur 100 sirf report_ready par.
-  const percent = entry.percent >= 100 && String(stage).toLowerCase() !== 'report_ready'
+  const percent = entry.percent >= 100 && stage.toLowerCase() !== 'report_ready'
     ? Math.max(currentPercent, 90)
     : Math.max(currentPercent, entry.percent)
   return { percent: Math.min(100, percent), text: entry.text }
@@ -128,5 +155,19 @@ export function progressForStage(stage, currentPercent = 0) {
 
 /** Transient gateway failure? Retry layak hai, error screen nahi. */
 export function isTransientStatus(status) {
-  return !status || [408, 429, 500, 502, 503, 504].includes(Number(status))
+  return !status || [408, 429, 500, 502, 503, 504].includes(scalarNum(status))
+}
+
+/** Round8 honest waiting text: position + andaaz wait, jhootha "soon" nahi. */
+export function queueWaitText(queuePosition, estimatedWaitSeconds) {
+  const rawPos = scalarNum(queuePosition)
+  // Round42: 2.5 / 1e21 position candidate ko "number 2.5 / 1e+21 in
+  // line" dikha sakta tha — position sirf sane poora number.
+  if (!Number.isFinite(rawPos) || rawPos <= 0 || rawPos > 100000) return 'Your report is starting…'
+  const pos = Math.ceil(rawPos)
+  const eta = scalarNum(estimatedWaitSeconds)
+  if (Number.isFinite(eta) && eta > 180 && eta <= 86400) {
+    return `You are number ${pos} in line. Yours starts in about ${Math.ceil(eta / 60)} minutes — keep this page open, it will start on its own.`
+  }
+  return `You are number ${pos} in line — your report starts soon.`
 }

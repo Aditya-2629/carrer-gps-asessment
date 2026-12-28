@@ -1,32 +1,30 @@
 /**
- * Shared LinkedIn URL Normalizer
- * Normalizes full URLs, bare URLs without protocol, PDF /URI annotations,
- * and handles trailing punctuation or quotes.
+ * Shared LinkedIn URL Normalizer — Round42: frontend mirror ab backend
+ * jaisa strict hai. Pehle regex unanchored tha: evil.example/linkedin.com/in/boss,
+ * notlinkedin.com/in/boss, sentence ke beech ka boss profile, placeholder slug
+ * aur bare in/marketing — sab saaf linkedin.com/in/<slug> ban jaata tha, phir
+ * backend usi laundered URL ko candidate ka profile maan leta tha (dusre
+ * insaan ka LinkedIn audit / USP honesty hit). Ab sirf poora URL:
+ * (https://)?(subdomain.)?linkedin.com/in/<slug> + query/fragment/trailing
+ * punctuation. Document text se nikaalna hai to extractLinkedInUrl (token
+ * boundary), form field ke liye sirf normalizeLinkedInUrl.
  */
 export function normalizeLinkedInUrl(raw) {
   if (!raw || typeof raw !== 'string') return ''
-  const trimmed = raw.trim()
-
-  // 1. Direct match for linkedin.com/in/<username>
-  const match = trimmed.match(/(?:https?:\/\/)?(?:www\.)?linkedin\.com\/in\/([a-zA-Z0-9_%-]+)\/?/i)
-  if (match && match[1]) {
-    const username = match[1].replace(/[.,;)>\]"']+$/, '').trim()
-    if (username) {
-      return `https://www.linkedin.com/in/${username}`
-    }
-  }
-
-  // 2. Bare in/<username> only when the whole string is just that
-  //    (otherwise 'working in/marketing' would also become a profile)
-  const bareInMatch = trimmed.match(/^\/?in\/([a-zA-Z0-9_%-]+)\/?$/i)
-  if (bareInMatch && bareInMatch[1]) {
-    const username = bareInMatch[1].replace(/[.,;)>\]"']+$/, '').trim()
-    if (username) {
-      return `https://www.linkedin.com/in/${username}`
-    }
-  }
-
-  return ''
+  const s = raw.trim().replace(/[\u0000-\u0020]/g, '')
+  if (/^(?:javascript|vbscript|data|file|blob):/i.test(s)) return ''
+  const m = s.match(/^(?:https?:\/\/)?(?:[a-z0-9-]+\.)?linkedin\.com\/in\/([A-Za-z0-9\-_%]+)\/?(?:[?#].*)?$/i)
+    || s.match(/^(?:https?:\/\/)?(?:[a-z0-9-]+\.)?linkedin\.com\/in\/([A-Za-z0-9\-_%]+)[.,;)>\]"']+$/i)
+  if (!m) return ''
+  const slug = m[1].replace(/[.,;)>\]"']+$/, '')
+  if (!slug || /^(?:linkedin|profile|user|username|name)$/i.test(slug)) return ''
+  return `https://www.linkedin.com/in/${slug}`
 }
 
-export default { normalizeLinkedInUrl }
+export function extractLinkedInUrl(text) {
+  if (!text || typeof text !== 'string') return ''
+  const m = text.match(/(?:^|[\s|(<"'])((?:https?:\/\/)?(?:[a-z0-9-]+\.)?linkedin\.com\/in\/[A-Za-z0-9\-_%]+\/?)/i)
+  return m ? normalizeLinkedInUrl(m[1]) : ''
+}
+
+export default { normalizeLinkedInUrl, extractLinkedInUrl }

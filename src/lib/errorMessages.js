@@ -40,7 +40,7 @@ export function getFriendlyErrorMessage(err, fallback = 'Something went wrong on
     if (isActualApiNetworkError) {
       return 'We cannot reach the internet. Please check your connection. Then tap Try again.'
     }
-    if (msg.includes('timeout') || msg.includes('timed out')) {
+    if (/timeout|timed out/i.test(msg) || err.code === 'ECONNABORTED') { // Round38: axios says "Timeout of 30000ms exceeded" (capital T) - case-sensitive check missed it
       return 'This is taking too long. Your answers are saved. Please tap Try again.'
     }
     // Clean common prefixes

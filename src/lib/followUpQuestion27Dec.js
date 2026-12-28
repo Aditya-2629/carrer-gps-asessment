@@ -5,9 +5,14 @@
 // Rollback flag: VITE_FOLLOWUP_QUESTION=off (build-time) or
 // options.enabled===false.
 
+// Round43: Number('')===0, Number(true)===1, Number([5])===5 — garbage
+// funnel value fake number ban ke candidate ko jhootha conflict dikhata
+// tha ("you wrote 3 calls but 1 applications" jab applications=true tha).
+// Sirf asal number ya numeric string; baaki null = not answered.
 const num = (v) => {
-  const n = Number(v)
-  return Number.isFinite(n) && n >= 0 ? n : null
+  if (typeof v === 'number') return Number.isFinite(v) && v >= 0 ? v : null
+  if (typeof v === 'string' && /^\d+(\.\d+)?$/.test(v.trim())) return Number(v.trim())
+  return null
 }
 const funnelOf = (fd = {}) => {
   const f = (fd.funnel90d && typeof fd.funnel90d === 'object') ? fd.funnel90d : {}
@@ -24,7 +29,10 @@ const frustrationOf = (fd = {}) => {
   const fr = fd.frustration
   const selected = typeof fr === 'object' && fr !== null ? (fr.selected || '') : (fr || fd.biggestProblem || '')
   const note = typeof fr === 'object' && fr !== null ? (fr.note || '') : ''
-  return { selected: String(selected || ''), note: String(note || '') }
+  return {
+    selected: typeof selected === 'string' ? selected : '',
+    note: typeof note === 'string' ? note : '',
+  }
 }
 
 const step = (kind, label, sublabel, options) => ({
@@ -76,7 +84,9 @@ export function detectConflictFollowUp(formData = {}, options = {}) {
   const interviews = (f.screens || 0) + (f.technical || 0) + (f.final || 0)
   if (note && interviews === 0 &&
       /interview|recruiter (call|screen)|phone screen|final round|offer/i.test(note) &&
-      !/no (interview|call)|never|nobody|ghost/i.test(note)) {
+      // Round43: "waiting for interview calls, none yet" par bhi jhootha
+      // conflict aata tha — intezaar/chahat/none-yet interview story nahi.
+      !/no (interview|call)|never|nobody|ghost|waiting|want|hope|none yet|not yet|haven'?t|didn'?t|did not|without|zero/i.test(note)) {
     return step('comment_vs_funnel',
       'Quick check: your note talks about interviews, but your numbers show 0 calls or interviews. Which is true?',
       'This helps us find the right reason.',
@@ -116,7 +126,11 @@ export function detectConflictFollowUp(formData = {}, options = {}) {
   // needed, yet the biggest problem picked is visa/sponsorship.
   const visa = String(fd.visa || '')
   const sponsor = String(fd.sponsor || '')
-  if (/visa|sponsorship/i.test(selected) &&
+  // Round43: final-round option ke value mein bhi "visa" shabd hai
+  // ("...struggle with salary, visa, or behavioral questions") — substring
+  // se citizen candidate ko jhootha "you picked visa" conflict aata tha.
+  // Sirf asal visa option hi ye conflict hai.
+  if (/^visa or sponsorship problem$/i.test(selected.trim()) &&
       /citizen|green card|gc-ead/i.test(visa) && /^no$/i.test(sponsor.trim())) {
     return step('visa_vs_frustration',
       'Quick check: you said you are a US citizen or Green Card holder and need no sponsorship, but you picked visa as your biggest problem. Which is true?',

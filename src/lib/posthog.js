@@ -14,6 +14,32 @@ const POSTHOG_KEY =
     : ''
 const POSTHOG_HOST = import.meta.env.VITE_POSTHOG_HOST || 'https://us.i.posthog.com'
 
+// Round19 defense-in-depth: koi bhi caller galti se PII prop bhej de to
+// PostHog tak nahi pahunchega (Round18 ke baad bhi 3 direct callers email/
+// userId/naam bhej rahe the). Email identity sirf identify() se jaati hai.
+const PII_PROP_KEYS = new Set(['email','userId','candidateName','name','phone','resumeFilename','filename','linkedin','linkedinUrl','sessionId','visitorId']) // Round24: sessionId unauth analytics-write key hai, visitorId pehchaan — PostHog nahi
+const URL_PROP_KEYS = ['$current_url','$pathname','$referrer','$session_entry_url','$initial_referrer','$initial_current_url']
+export function sanitizePosthogEvent(event) {
+  try {
+    for (const bag of [event?.properties, event?.properties?.$set, event?.properties?.$set_once]) {
+      if (!bag || typeof bag !== 'object') continue
+      for (const k of Object.keys(bag)) {
+        if (PII_PROP_KEYS.has(k)) { delete bag[k]; continue }
+        if (!URL_PROP_KEYS.includes(k) && typeof bag[k] === 'string' && /[^\s@]+@[^\s@]+\.[^\s@]+/.test(bag[k])) delete bag[k] // URL keys strip hoti hain, delete nahi
+        // Round25: generic string prop mein /report/<id> ya LinkedIn slug
+        // aaye to bhi PostHog nahi — sirf URL keys hi strip hote the.
+        else if (!URL_PROP_KEYS.includes(k) && typeof bag[k] === 'string') {
+          bag[k] = bag[k].replace(/\/report\/[^/?#\s]+/g, '/report/:id')
+            .replace(/(linkedin\.com\/in\/)[^/?#\s]+/gi, '$1:redacted')
+        }
+      }
+      for (const k of URL_PROP_KEYS) {
+        if (typeof bag[k] === 'string') bag[k] = bag[k].replace(/\/report\/[^/?#]+/g, '/report/:id').split(/[?#]/)[0] // Round25 hash bhi strip (token-class hash leak)
+      }
+    }
+  } catch (_e) { /* analytics kabhi flow na tode */ }
+  return event
+}
 let posthog = null
 let loadPromise = null
 const queue = []
@@ -31,7 +57,13 @@ function loadPosthog() {
           person_profiles: 'identified_only',
           capture_pageview: true,
           capture_pageleave: true,
-          session_recording: { maskAllInputs: false },
+          // Round18 gambheer PII: maskAllInputs:false tha — session replay
+          // mein candidate ke email/phone/answers/report text third-party
+          // (PostHog) ja raha tha. Ab inputs + saara text masked, autocapture
+          // band (element text capture), pageview URL se report-id/query strip.
+          autocapture: false,
+          session_recording: { maskAllInputs: true, maskTextSelector: '*', blockSelector: 'input, textarea, select' },
+          before_send: (event) => sanitizePosthogEvent(event),
         })
         const pending = queue.splice(0, queue.length)
         for (const run of pending) {
@@ -78,15 +110,15 @@ if (typeof window !== 'undefined' && POSTHOG_KEY) {
 
 export function trackEvent(eventName, props = {}) {
   if (!eventName) return
-  enqueue((ph) => ph.capture(eventName, props))
+  enqueue((ph) => ph.capture(eventName, sanitizePosthogEvent({ properties: { ...props } }).properties))
 }
 
 export function identifyCandidate(email, traits = {}) {
   const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : ''
   if (!cleanEmail || !cleanEmail.includes('@')) return
+  // Round18: naam/phone PostHog traits mein nahi jayenge (PII minimization);
+  // sirf email identity + targetRole (funnel analysis ke liye kaafi).
   const cleanTraits = { email: cleanEmail }
-  if (traits.name) cleanTraits.name = String(traits.name).trim()
-  if (traits.phone) cleanTraits.phone = String(traits.phone).trim()
-  if (traits.targetRole) cleanTraits.targetRole = String(traits.targetRole).trim()
+  if (traits.targetRole) cleanTraits.targetRole = String(traits.targetRole).trim().slice(0, 80)
   enqueue((ph) => ph.identify(cleanEmail, cleanTraits))
 }

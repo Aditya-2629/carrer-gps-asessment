@@ -32,6 +32,50 @@ export const VALID_FORM_KEYS = new Set([
   'searchDuration', 'prepLevel', 'SwitchReason',
 ])
 
+// Round20: report + form (name/email/phone/LinkedIn) + token device par
+// bina expiry pade rehte the — shared device par agla insaan pichhle
+// candidate ka report khol sakta tha (Round19 ne sirf resume file fix
+// kiya tha). 7 din baad device-PII saaf; server report OTP se wapas milta
+// hai. Legacy data (timestamp nahi) ko ek grace stamp milta hai taaki
+// beech-flow candidate ka data deploy par na ude.
+export const DEVICE_PII_TTL_MS = 7 * 24 * 60 * 60 * 1000
+export const SAVED_AT_KEY = 'career_gps_saved_at'
+export function isDevicePiiExpired(savedAt, now = Date.now()) {
+  const t = Number(savedAt)
+  return Number.isFinite(t) && t > 0 && now - t > DEVICE_PII_TTL_MS
+}
+function touchSavedAt() {
+  try {
+    localStorage.setItem(SAVED_AT_KEY, String(Date.now()))
+    sessionStorage.setItem(SAVED_AT_KEY, String(Date.now()))
+  } catch (_e) {}
+}
+const DEVICE_PII_KEYS = [
+  STORAGE_KEYS.REPORT_DATA, STORAGE_KEYS.USER_ID, STORAGE_KEYS.EMAIL,
+  STORAGE_KEYS.FORM_DATA, STORAGE_KEYS.IS_VERIFIED,
+  'crafture_session_token', 'craftureFullReport', 'career_gps_user_id',
+  // Round23: ye session keys purge se bahar the — canonicalResume +
+  // poora LinkedIn profile + resume filename shared-device tab-restore
+  // par agle insaan ko mil sakte the.
+  'craftureResumeReport', 'craftureLinkedinScrape', 'cgps_resume_file_in_session',
+]
+function clearDevicePii() {
+  for (const k of DEVICE_PII_KEYS) {
+    try { localStorage.removeItem(k) } catch (_e) {}
+    try { sessionStorage.removeItem(k) } catch (_e) {}
+  }
+  try { localStorage.removeItem(SAVED_AT_KEY) } catch (_e) {}
+  try { sessionStorage.removeItem(SAVED_AT_KEY) } catch (_e) {}
+  // Round23: userId-keyed recovery keys (key naam mein hi userId hai).
+  for (const store of [localStorage, sessionStorage]) {
+    try {
+      for (const k of Object.keys(store)) {
+        if (k.startsWith('craftureReportJob:') || k.startsWith('craftureAnswersSaved:')) store.removeItem(k)
+      }
+    } catch (_e) {}
+  }
+}
+
 export function sanitizeFormData(data) {
   if (!data || typeof data !== 'object') return {}
   const clean = {}
@@ -53,6 +97,17 @@ function loadInitialState() {
       isVerified: false,
     }
   }
+
+  try {
+    const savedAt = localStorage.getItem(SAVED_AT_KEY) || sessionStorage.getItem(SAVED_AT_KEY)
+    if (isDevicePiiExpired(savedAt)) {
+      clearDevicePii()
+      return { reportData: null, userId: null, email: '', formData: {}, isVerified: false }
+    }
+    if (!savedAt && (localStorage.getItem(STORAGE_KEYS.REPORT_DATA) || localStorage.getItem(STORAGE_KEYS.FORM_DATA))) {
+      touchSavedAt() // legacy grace stamp (Round20)
+    }
+  } catch (_e) {}
 
   let reportData = null
   let userId = null
@@ -94,6 +149,7 @@ function persistFormData(data) {
     const clean = sanitizeFormData(data)
     sessionStorage.setItem(STORAGE_KEYS.FORM_DATA, JSON.stringify(clean))
     localStorage.setItem(STORAGE_KEYS.FORM_DATA, JSON.stringify(clean))
+    touchSavedAt() // Round20 device-PII expiry clock
   } catch (e) {
     console.warn('[Store] Failed to persist formData:', e)
   }
@@ -148,7 +204,7 @@ const useAppStore = create((set) => ({
   setUserId: (userId) => {
     try {
       if (typeof window !== 'undefined') {
-        if (userId) {
+        if (typeof userId === 'string' && userId) { // Round80 array userId verified fake nahi
           sessionStorage.setItem(STORAGE_KEYS.USER_ID, userId)
           sessionStorage.setItem(STORAGE_KEYS.IS_VERIFIED, 'true')
           localStorage.setItem(STORAGE_KEYS.USER_ID, userId)
@@ -161,7 +217,7 @@ const useAppStore = create((set) => ({
         }
       }
     } catch (e) {}
-    set({ userId, isVerified: Boolean(userId) })
+    set({ userId: typeof userId === 'string' ? userId : null, isVerified: typeof userId === 'string' && Boolean(userId) }) // Round80
   },
 
   // Assessment
@@ -236,6 +292,7 @@ const useAppStore = create((set) => ({
           sessionStorage.setItem(STORAGE_KEYS.REPORT_DATA, JSON.stringify(reportData))
           sessionStorage.setItem('craftureFullReport', JSON.stringify(reportData))
           localStorage.setItem(STORAGE_KEYS.REPORT_DATA, JSON.stringify(reportData))
+          touchSavedAt() // Round20
         } else {
           sessionStorage.removeItem(STORAGE_KEYS.REPORT_DATA)
           sessionStorage.removeItem('craftureFullReport')
@@ -312,6 +369,7 @@ const useAppStore = create((set) => ({
           sessionStorage.setItem(STORAGE_KEYS.REPORT_DATA, JSON.stringify(reportData))
           sessionStorage.setItem('craftureFullReport', JSON.stringify(reportData))
           localStorage.setItem(STORAGE_KEYS.REPORT_DATA, JSON.stringify(reportData))
+          touchSavedAt() // Round20
         }
       } catch (e) {
         console.warn('[Store] Failed to persist updated bullet rewrite:', e)

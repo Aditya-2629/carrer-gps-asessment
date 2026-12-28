@@ -15,18 +15,45 @@ const CHUNK_ERROR_RE =
 
 export function isChunkLoadError(error) {
   if (!error) return false
-  const text = `${error.name || ''} ${error.message || error || ''}`
+  // Round74: ['Loading chunk failed'] array coercion se reload trigger
+  // fake — sirf asal string message ya Error object hi.
+  const name = typeof error?.name === 'string' ? error.name : ''
+  const msg = typeof error === 'string' ? error : typeof error?.message === 'string' ? error.message : ''
+  const text = `${name} ${msg}`
   return CHUNK_ERROR_RE.test(text)
 }
 
-export function reloadForStaleChunk() {
+// Round43: (a) future timestamp (clock skew/tamper) par
+// Date.now()-last hamesha cooldown se chhota rehta tha — stale chunk
+// kabhi reload hi nahi hota tha, candidate raw error par atka.
+// (b) sessionStorage unavailable par har reload ke baad guard reset —
+// infinite reload loop. window.name reload ke paar zinda rehta hai
+// (same tab), URL badle bina wahi fallback marker hai.
+const WINDOW_MARKER = 'cgps_chunk_reload_at:'
+function lastReloadAt() {
   try {
-    const last = Number(sessionStorage.getItem(RELOAD_KEY) || 0)
-    if (Date.now() - last < RELOAD_COOLDOWN_MS) return false
-    sessionStorage.setItem(RELOAD_KEY, String(Date.now()))
-  } catch (_e) {
-    // sessionStorage unavailable: still reload once via location.
-  }
+    const v = Number(sessionStorage.getItem(RELOAD_KEY) || 0)
+    if (Number.isFinite(v) && v > 0) return v
+  } catch (_e) { /* fall through to window.name */ }
+  try {
+    const m = String(window.name || '').match(/cgps_chunk_reload_at:(\d+)/)
+    if (m) return Number(m[1])
+  } catch (_e) { /* no marker available */ }
+  return 0
+}
+function markReload(now) {
+  try { sessionStorage.setItem(RELOAD_KEY, String(now)) } catch (_e) { /* window.name below */ }
+  try {
+    window.name = `${String(window.name || '').replace(/cgps_chunk_reload_at:\d+/, '')}${WINDOW_MARKER}${now}`
+  } catch (_e) { /* best effort */ }
+}
+
+export function reloadForStaleChunk() {
+  const now = Date.now()
+  const last = lastReloadAt()
+  // Sirf asal recent reload roko; future/garbage timestamp stale hai.
+  if (last > 0 && last <= now && now - last < RELOAD_COOLDOWN_MS) return false
+  markReload(now)
   window.location.reload()
   return true
 }

@@ -5,6 +5,7 @@ if (typeof globalThis !== 'undefined' && !globalThis.Buffer) {
 }
 import useAppStore, { showToast } from '../store/useAppStore'
 import { getFriendlyErrorMessage } from './errorMessages'
+import { isPublicHttpsImageUrl } from './publicHttpsImageUrl.js'
 // NOTE (bundle, 25 Dec): @react-pdf/renderer, CareerReportPdf and the teaser
 // redactor are dynamically imported inside downloadFullVisualReport() below,
 // on download click only. Static imports here dragged the ~1.2 MB pdf-vendor
@@ -18,18 +19,53 @@ import { getFriendlyErrorMessage } from './errorMessages'
 
 let isCurrentlyGenerating = false
 
-async function resolveSafeImageDataUri(url, size = 96) {
+// Round50: candidateName object/true/array ho to PDF naam
+// "Career_GPS_Report_object_Object.pdf"/"true"/"Asha,Rao" banta tha.
+export function safeReportFileName(candidateName) {
+  const safeName = (typeof candidateName === 'string' ? candidateName : '')
+    .trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_-]/g, '')
+  return `Career_GPS_Report_${safeName || 'Candidate'}.pdf`
+}
+
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024 // Round33: avatar/logo 2MB se bada kabhi legit nahi
+export async function resolveSafeImageDataUri(url, size = 96) {
   if (!url || typeof url !== 'string') return null
-  if (/^data:image\/(png|jpeg|jpg);base64,/i.test(url)) return url
-  if (!/^https?:\/\//i.test(url)) return null
+  // Round33: data-URI unbounded tha — report/config mein ghusa 50MB
+  // base64 seedha PDF render memory mein jaata tha.
+  if (/^data:image\/(png|jpeg|jpg);base64,/i.test(url)) return url.length <= MAX_IMAGE_BYTES * 1.4 ? url : null
+  if (!isPublicHttpsImageUrl(url)) return null
   try {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 2500)
-    const res = await fetch(url, { mode: 'cors', signal: controller.signal })
+    const res = await fetch(url, { mode: 'cors', signal: controller.signal, referrerPolicy: 'no-referrer' })
+    if (!res.ok) { clearTimeout(timer); return null }
+    // Round33: pehle timer headers par clear + res.blob() unbounded —
+    // slow/huge body candidate ke phone par memory/time khaata tha.
+    // Ab poora download 2.5s budget + 2MB cap ke andar, stream se.
+    const declared = Number(res.headers.get('content-length') || 0)
+    if (declared > MAX_IMAGE_BYTES) { clearTimeout(timer); try { await res.body?.cancel() } catch {} return null }
+    let blob
+    if (res.body?.getReader) {
+      const reader = res.body.getReader()
+      const chunks = []
+      let total = 0
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        total += value.byteLength
+        if (total > MAX_IMAGE_BYTES) { clearTimeout(timer); try { await reader.cancel() } catch {} return null }
+        chunks.push(value)
+      }
+      blob = new Blob(chunks, { type: res.headers.get('content-type') || 'image/png' })
+    } else {
+      blob = await res.blob()
+      if (blob.size > MAX_IMAGE_BYTES) { clearTimeout(timer); return null }
+    }
     clearTimeout(timer)
-    if (!res.ok) return null
-    const blob = await res.blob()
     const bitmap = await createImageBitmap(blob)
+    // Round33: chhoti file, vishaal dimensions (decompression bomb)
+    // canvas/PDF ko phula sakta tha — avatar/logo ke liye 4096 cap.
+    if (bitmap.width > 4096 || bitmap.height > 4096) { bitmap.close?.(); return null }
     const canvas = document.createElement('canvas')
     canvas.width = size
     canvas.height = size
@@ -38,7 +74,7 @@ async function resolveSafeImageDataUri(url, size = 96) {
     ctx.drawImage(bitmap, 0, 0, size, size)
     return canvas.toDataURL('image/png')
   } catch (assetErr) {
-    console.warn('[PDF] Skipping unreachable/CORS-blocked image asset:', url, assetErr?.message || assetErr)
+    console.warn('[PDF] Skipping unreachable/CORS-blocked image asset:', assetErr?.message || 'fetch failed')
     return null
   }
 }
@@ -76,18 +112,14 @@ export async function downloadFullVisualReport(
       } catch (_e) {}
     }
 
-    const safeName = String(candidateName || 'Candidate')
-      .trim()
-      .replace(/\s+/g, '_')
-      .replace(/[^a-zA-Z0-9_-]/g, '')
-    const fileName = `Career_GPS_Report_${safeName || 'Candidate'}.pdf`
+    const fileName = safeReportFileName(candidateName)
 
     // Single-pass redaction: if already server-redacted (__teaserRedacted === true), use as-is;
     // otherwise if isTeaserLocked is true, redact ONCE here.
     let baseReportData = reportData
     // Defense-in-depth (27 Dec): even if the caller forgets isTeaserLocked,
     // it will redact from the report's own teaser flags — no teaser PDF leak.
-    const flagsLocked = Boolean(reportData?.teaserModeEnabled && !reportData?.reportUnlocked)
+    const flagsLocked = reportData?.teaserModeEnabled === true && reportData?.reportUnlocked !== true // Round79 array unlock PDF leak nahi
     if (reportData?.__teaserRedacted !== true && (isTeaserLocked || flagsLocked)) {
       const { redactReportForTeaser } = await import('../../backend/utils/teaserRedactor.js')
       baseReportData = redactReportForTeaser(reportData, { teaserModeEnabled: true, reportUnlocked: false })
@@ -166,7 +198,7 @@ export async function downloadFullVisualReport(
     console.error('[downloadFullReport] PDF generation failed:', err)
     const errMsg = String(err?.message || '')
     const isLocalPdfOrChunk =
-      Boolean(err?.isLocalPdfError) ||
+      err?.isLocalPdfError === true || // Round80
       /failed to fetch|dynamically imported module|loading chunk|pdf|asset|react-pdf/i.test(errMsg)
     const friendly = isLocalPdfOrChunk
       ? (errMsg || 'Failed to generate Career GPS PDF.')

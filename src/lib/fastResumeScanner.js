@@ -8,7 +8,7 @@
  * - Word (.docx) files: zero-dependency ZIP reader using native DecompressionStream('deflate-raw')
  */
 
-import { normalizeLinkedInUrl } from './linkedinUrlUtils.js'
+import { normalizeLinkedInUrl, extractLinkedInUrl } from './linkedinUrlUtils.js'
 
 /**
  * Strict international, US, and Indian phone number extractor.
@@ -72,6 +72,11 @@ export function extractCleanPhoneNumber(text) {
 /**
  * Decompresses raw deflate stream using native browser DecompressionStream.
  */
+// Round34: zip-bomb class — 60KB DOCX ke andar 60MB document.xml
+// node se proven (RSS 337MB), candidate phone freeze. Asal resume XML
+// kuch MB se zyada nahi hota; cap par truncate (shuru ka hissa scan
+// hota hai, backend parse phir bhi poora chalta hai — graceful).
+const MAX_DECOMPRESSED_CHARS = 4 * 1024 * 1024
 async function decompressDeflateRaw(compressedData) {
   if (typeof DecompressionStream === 'undefined') {
     return ''
@@ -79,9 +84,23 @@ async function decompressDeflateRaw(compressedData) {
   const ds = new DecompressionStream('deflate-raw')
   const writer = ds.writable.getWriter()
   writer.write(compressedData)
-  writer.close()
-  const res = new Response(ds.readable)
-  return await res.text()
+  writer.close().catch(() => {})
+  const reader = ds.readable.getReader()
+  const decoder = new TextDecoder('utf-8')
+  let out = ''
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      out += decoder.decode(value, { stream: true })
+      if (out.length >= MAX_DECOMPRESSED_CHARS) {
+        out = out.slice(0, MAX_DECOMPRESSED_CHARS)
+        await reader.cancel().catch(() => {})
+        break
+      }
+    }
+  } catch (_e) { /* truncated/corrupt stream — jo mila wahi scan */ }
+  return out
 }
 
 /**
@@ -128,6 +147,8 @@ export async function extractDocxFastInfo(arrayBuffer) {
         const localNameLen = view.getUint16(localHeaderOffset + 26, true)
         const localExtraLen = view.getUint16(localHeaderOffset + 28, true)
         const dataOffset = localHeaderOffset + 30 + localNameLen + localExtraLen
+        if (targetFiles.length >= 16) { cur += 46 + nameLen + extraLen + commentLen; continue } // Round34: header/footer naam wali hazaaron entries cap
+        if (localHeaderOffset + 30 > bytes.length || dataOffset > bytes.length) { cur += 46 + nameLen + extraLen + commentLen; continue } // Round34: jhootha offset bounds-check
         targetFiles.push({
           name,
           method,
@@ -143,7 +164,7 @@ export async function extractDocxFastInfo(arrayBuffer) {
       targetFiles.map(async (file) => {
         try {
           if (file.method === 0) {
-            return new TextDecoder('utf-8').decode(file.data)
+            return new TextDecoder('utf-8').decode(file.data.subarray(0, MAX_DECOMPRESSED_CHARS)) // Round34: stored entry bhi cap
           } else if (file.method === 8) {
             return await decompressDeflateRaw(file.data)
           }
@@ -180,12 +201,11 @@ export async function extractDocxFastInfo(arrayBuffer) {
       .replace(/&quot;/g, '"')
       .replace(/&apos;/g, "'")
 
-    // 3. Fallback scan on normalized text
+    // 3. Fallback scan on normalized text — Round42 token boundary:
+    // evil.example/linkedin.com/in/boss resume text mein ho to boss ka
+    // profile candidate ka nahi banega.
     if (!linkedin) {
-      const plainMatch = normalizedText.match(/(?:https?:\/\/)?(?:www\.)?linkedin\.com\/in\/[a-zA-Z0-9_%-]+/i)
-      if (plainMatch?.[0]) {
-        linkedin = normalizeLinkedInUrl(plainMatch[0])
-      }
+      linkedin = extractLinkedInUrl(normalizedText)
     }
 
     if (!phone) {
@@ -209,11 +229,10 @@ export function extractPdfFastInfo(text) {
   try {
     // 1. Check clickable links in PDF stream
     const pdfUriMatch = text.match(/\/URI\s*\(([^)]*linkedin\.com\/in\/[^)]*)\)/i)
-    const plainMatch = text.match(/(?:https?:\/\/)?(?:www\.)?linkedin\.com\/in\/[a-zA-Z0-9_%-]+/i)
-    const rawLi = pdfUriMatch?.[1] || plainMatch?.[0] || ''
-    if (rawLi) {
-      linkedin = normalizeLinkedInUrl(rawLi)
-    }
+    // Round42: URI strict normalize (evil host reject), plain text token
+    // boundary extract — substring se dusre ka profile nahi.
+    linkedin = pdfUriMatch?.[1] ? normalizeLinkedInUrl(pdfUriMatch[1]) : ''
+    if (!linkedin) linkedin = extractLinkedInUrl(text)
 
     // 2. Check tel: links in PDF annotations
     const pdfTelMatch = text.match(/\/URI\s*\(\s*tel:([^)]+)\)/i)
@@ -238,6 +257,7 @@ export async function fastScanResumeFile(file) {
   if (!file) return { linkedin: '', phone: '' }
 
   try {
+    if (file.size > 10 * 1024 * 1024) return { linkedin: '', phone: '' } // Round34: arrayBuffer se pehle size cap
     const isDocx = file.name.toLowerCase().endsWith('.docx') || file.type.includes('word') || file.type.includes('officedocument')
     const buf = await file.arrayBuffer()
 

@@ -55,25 +55,36 @@ export const PHASES = [
 const STAGE_TO_PHASE = { application: 1, screening: 2, technical: 3, final: 4, offer: 4 }
 
 export function resolveReportPhase(reportData) {
-  const stage = String(
-    reportData?.primary_bottleneck?.stage ||
+  // Round50: stage ['screening'] String() se asal stage ban ke fake
+  // Phase 2 deta tha — sirf asal string stage.
+  const stageRaw = reportData?.primary_bottleneck?.stage ||
     reportData?.diagnosis?.bottleneck?.stage ||
     reportData?.dynamic_diagnosis?.bottleneck?.stage || ''
-  ).toLowerCase()
+  const stage = (typeof stageRaw === 'string' ? stageRaw : '').toLowerCase()
   let id = STAGE_TO_PHASE[stage] || null
   let source = id ? 'diagnosis' : null
   if (!id) {
-    const explicit = Number(reportData?.phase?.id ?? reportData?.bottleneckStageId ?? reportData?.funnel_stages?.bottleneckStageId)
-    if (explicit >= 1 && explicit <= 4) { id = explicit; source = 'phase' }
+    // Round46: phase.id 2.5 par PHASES[1.5] undefined -> report/PDF crash;
+    // true->[1]/[3] fake phase. Sirf asal integer 1-4 (numeric string chalegi).
+    const explicitRaw = reportData?.phase?.id ?? reportData?.bottleneckStageId ?? reportData?.funnel_stages?.bottleneckStageId
+    const explicit = (typeof explicitRaw === 'number' || typeof explicitRaw === 'string')
+      ? Number(explicitRaw) : NaN
+    if (Number.isInteger(explicit) && explicit >= 1 && explicit <= 4) { id = explicit; source = 'phase' }
   }
   if (!id) {
     // Funnel shape only (no benchmark thresholds): latest stage reached
     // with zero conversion past it.
     const f = reportData?.funnel_stages || {}
     const a = reportData?.user_answers || reportData?.answers || {}
-    const screens = Number(f.recruiterScreens ?? a.recruiterScreens ?? 0)
-    const techs = Number(f.technicalRounds ?? a.technicalRounds ?? 0)
-    const finals = Number(f.finalRounds ?? a.finalRounds ?? 0)
+    // Round46: [5]/true funnel count fake phase bana raha tha.
+    const count = (v) => {
+      const n = typeof v === 'number' ? v
+        : typeof v === 'string' ? Number(v.replace(/,/g, '')) : NaN
+      return Number.isFinite(n) && n > 0 ? n : 0
+    }
+    const screens = count(f.recruiterScreens ?? a.recruiterScreens)
+    const techs = count(f.technicalRounds ?? a.technicalRounds)
+    const finals = count(f.finalRounds ?? a.finalRounds)
     id = finals > 0 ? 4 : techs > 0 ? 3 : screens > 0 ? 2 : 1
     source = 'funnel'
   }
@@ -84,6 +95,11 @@ export function resolveReportPhase(reportData) {
 /** Full vs teaser: explicit redaction wins; absence of one flag never
  *  turns a full report into a "preview" (critic veto 5). */
 export function resolveReportUnlocked(reportData) {
+  // Round74: unlocked:['true'] array flag absence-default se full
+  // report unlock fake — garbage flag par fail-closed teaser honest.
+  if (reportData && typeof reportData === 'object' &&
+    ((reportData.reportUnlocked != null && typeof reportData.reportUnlocked !== 'boolean') ||
+     (reportData.unlocked != null && typeof reportData.unlocked !== 'boolean'))) return false
   if (reportData?.__teaserRedacted) return false
   if (reportData?.reportUnlocked === true || reportData?.unlocked === true) return true
   if (reportData?.reportUnlocked === false || reportData?.isTeaser === true) return false
@@ -92,7 +108,7 @@ export function resolveReportUnlocked(reportData) {
 }
 
 const JOINED = [
-  [/\bhands-?on\b/gi, 'hands-on'], [/supplychain/gi, 'supply chain'], [/demandforecast/gi, 'demand forecast'],
+  [/\bhandson\b/g, 'hands-on'], [/\bhands-on\b/gi, 'hands-on'], [/supplychain/gi, 'supply chain'], [/demandforecast/gi, 'demand forecast'],
   [/analysthours/gi, 'analyst hours'], [/dataquality/gi, 'data quality'], [/selfservice/gi, 'self-service'],
   [/starschema/gi, 'star schema'], [/datagovernance/gi, 'data governance'], [/effortsaving/gi, 'effort-saving'],
   [/defectrate/gi, 'defect-rate'], [/reworkreduction/gi, 'rework-reduction'], [/outcomefirst/gi, 'outcome-first'],
@@ -104,20 +120,29 @@ const JOINED = [
   [/not_provided/gi, 'not provided'], [/not_assessed/gi, 'not assessed'],
 ]
 export function repairJoinedWords(text) {
-  let out = String(text ?? '').replace(/[\u2010-\u2015]/g, '-').replace(/\*\s*([^*]+?)\s*\*/g, '$1').replace(/\*/g, '')
-  for (const [re, rep] of JOINED) out = out.replace(re, rep)
-  // camelCase internal tokens never render to the candidate
+  // Round50: object/true/array text "[object Object]"/"true" report/PDF mein.
+  let out = typeof text === 'string' ? text : ''.replace(/[\u2010-\u2015]/g, '-').replace(/\*\s*([^*]+?)\s*\*/g, '$1').replace(/\*/g, '')
+  // Round38 mirror of backend candidateText: camel split first so
+  // dataDrivenDashboards does not become "data-drivenDashboards";
+  // capitalized Handson (surname) is not repaired.
   out = out.replace(/\b[a-z]+(?:[A-Z][a-z]+){2,}\b/g, (m) => m.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase())
+  for (const [re, rep] of JOINED) out = out.replace(re, rep)
   return out
 }
 
 export function ensureOpenToWork(headline) {
-  let h = repairJoinedWords(String(headline ?? '')).replace(/\s+/g, ' ').trim()
-  if (!h) return h
-  if (!/open to work/i.test(h)) h = `${h} | Open to Work`
+  // Round46: "Not Open to Work" locked phrase jaisa pass ho jaata tha aur
+  // "Open to Workshops" mein bhi phrase mil jaata tha (word boundary nahi thi).
+  // Negation hatao, phir asal phrase word-boundary se check karo.
+  let h = repairJoinedWords(typeof headline === 'string' ? headline : '').replace(/\s+/g, ' ').trim()
+    .replace(/\b(?:not|never|no longer)\s+#?open[\s-]*to[\s-]*work\b/gi, '')
+    .replace(/\b(?:not|never|no longer)\s+open for work\b/gi, '')
+    .replace(/\s*\|\s*(?=\|)/g, '').replace(/^[\s|]+|[\s|]+$/g, '').trim()
+  if (!h) return 'Open to Work'
+  if (!/\bopen to work\b/i.test(h)) h = `${h} | Open to Work`
   if (h.length > 220) {
     h = h.slice(0, 220).replace(/\s+\S*$/, '').trim()
-    if (!/open to work/i.test(h)) h = `${h.slice(0, 204).replace(/\s+\S*$/, '')} | Open to Work`
+    if (!/\bopen to work\b/i.test(h)) h = `${h.slice(0, 204).replace(/\s+\S*$/, '')} | Open to Work`
   }
   return h
 }
@@ -135,7 +160,7 @@ export function resolveTopPriorities(reportData) {
   const raw = candidates.find((arr) => Array.isArray(arr) && arr.length > 0) || []
   // Dedupe BEFORE the top-3 slice: slicing first let a duplicate inside the
   // first 3 render as two identical cards and pushed a real 3rd action out.
-  const honestRaw = raw.filter(Boolean).filter((i)=>{const t=typeof i==='string'?i:`${i?.title||''} ${i?.action||''} ${i?.whatToDo||''}`; return !/quantify (top|your|experience)|exact percentages or dollar|saved \$|dollar figures|find or estimate/i.test(t)})
+  const honestRaw = raw.filter(Boolean).filter((i)=>{const t=typeof i==='string'?i:[i?.title,i?.action,i?.whatToDo].filter((v)=>typeof v==='string').join(' '); return !/quantify (top|your|experience)|exact percentages or dollar|saved \$|dollar figures|find or estimate/i.test(t)})
   return dedupeActions(honestRaw, [], (i) => (typeof i === 'string' ? i : i?.title || i?.name || i?.headline))
     .slice(0, 3)
     .map((item, idx) => {
@@ -151,11 +176,13 @@ export function resolveTopPriorities(reportData) {
           impact: idx === 0 ? 'Highest Impact' : 'High Impact',
         }
       }
-      const title = item.title || item.name || item.headline || 'Strategic Priority'
-      const action = typeof item.action === 'string'
-        ? item.action
-        : (item.action?.description || item.action?.text || item.whatToDo || item.recommendation || '')
-      const reason = item.reason || item.why || item.whyItMatters || item.diagnosis || 'High-impact priority from your career assessment.'
+      // Round50: object title/action/reason React mein [object Object]/crash.
+      const str50 = (v) => (typeof v === 'string' && v.trim() ? v : '')
+      const title = str50(item.title) || str50(item.name) || str50(item.headline) || 'Strategic Priority'
+      const action = str50(item.action) || str50(item.action?.description) || str50(item.action?.text)
+        || str50(item.whatToDo) || str50(item.recommendation)
+      const reason = str50(item.reason) || str50(item.why) || str50(item.whyItMatters) || str50(item.diagnosis)
+        || 'High-impact priority from your career assessment.'
       return {
         ...item,
         priority: item.priority || idx + 1,

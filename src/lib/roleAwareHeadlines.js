@@ -13,28 +13,38 @@ const DOMAINS = [
     focus: 'Healthcare Operations & Patient Outcomes', broad: 'Healthcare Delivery & Compliance' },
   { key: 'hr', re: /human resources|\bhr\b|recruit|talent|people operations/i,
     focus: 'Talent Acquisition & People Operations', broad: 'Hiring, Onboarding & Employee Experience' },
-  { key: 'finance', re: /financ|account|fp&a|audit|tax|treasury|banking/i,
+  { key: 'finance', re: /financ|accounting|accountant|fp&a|audit|tax|treasury|banking/i,
     focus: 'Financial Planning, Reporting & Controls', broad: 'Finance Operations & Analysis' },
-  { key: 'sales', re: /sales|business development|account executive|revenue/i,
+  { key: 'sales', re: /sales(?!force)|business development|account executive|account manager|revenue/i,
     focus: 'Pipeline Growth & Client Relationships', broad: 'Revenue Growth & Account Management' },
   { key: 'marketing', re: /marketing|brand|growth|seo|content|social media/i,
     focus: 'Campaign Strategy & Audience Growth', broad: 'Brand, Content & Demand Generation' },
   { key: 'data', re: /data|analytics|business intelligence|\bbi\b|machine learning|scientist/i,
     focus: 'Analytics, Reporting & Data Quality', broad: 'Data-Driven Decision Support' },
-  { key: 'software', re: /software|developer|backend|frontend|full.?stack|\bsde\b|devops|cloud engineer|web developer/i,
+  { key: 'software', re: /software|developer|backend|frontend|full.?stack|\bsde\b|devops|cloud engineer|web developer|salesforce/i,
     focus: 'Software Development & System Design', broad: 'Building Reliable, Scalable Products' },
   { key: 'operations', re: /operations|supply chain|logistics|procurement|program manager|project manager/i,
     focus: 'Process Improvement & Delivery', broad: 'Operations & Cross-Functional Delivery' },
 ]
 
+// Round49: object/true role "[object Object]"/"true" headline banta tha,
+// skills string par crash. Sirf asal string hi role/skill hai.
+const str49 = (v) => (typeof v === 'string' ? v : '')
+
 export function domainForRole(targetRole) {
-  const role = String(targetRole || '')
+  const role = str49(targetRole)
   return DOMAINS.find((d) => d.re.test(role)) || null
 }
 
-export function buildFallbackHeadlines({ targetRole, skills = [] } = {}) {
-  const role = String(targetRole || '').trim() || 'Professional'
-  const cleanSkills = [...new Set((skills || []).map((s) => String(s || '').trim()).filter(Boolean))]
+export function buildFallbackHeadlines(input = {}) {
+  const { targetRole, skills = [] } = input && typeof input === 'object' ? input : {}
+  const role = (str49(targetRole).replace(/[|\r\n]+/g, ' ').trim() || 'Professional').slice(0, 80)
+  // Round39: SQL/sql duplicate, skill mein '|' fake headline segment
+  // ("Python | Open to Work | CEO") — pipe par kaato, case-dedupe.
+  const seen = new Set()
+  const cleanSkills = (Array.isArray(skills) ? skills : [])
+    .map((s) => str49(s).split('|')[0].replace(/[\r\n]+/g, ' ').trim().slice(0, 48))
+    .filter((s) => s && !seen.has(s.toLowerCase()) && seen.add(s.toLowerCase()))
   const top = cleanSkills.slice(0, 6).join(', ')
   const specialized = cleanSkills.slice(0, 4).join(', ')
   const domain = domainForRole(role)

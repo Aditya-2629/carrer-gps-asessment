@@ -14,11 +14,9 @@ export function __analyticsSuppressedForTest() { return Date.now() < _analyticsS
 
 export function trackFunnelEvent(eventName, props = {}) {
   if (typeof window === 'undefined' || !eventName) return
-  trackEvent(eventName, {
-    sessionId: getVisitorSessionId(),
-    visitorId: getVisitorId(),
-    ...props,
-  })
+  // Round24: sessionId/visitorId PostHog nahi — sessionId se unauth
+  // analytics draft overwrite ho sakta tha, visitorId pehchaan jodta tha.
+  trackEvent(eventName, { ...props })
 }
 
 export function getVisitorId() {
@@ -26,7 +24,7 @@ export function getVisitorId() {
   try {
     let id = localStorage.getItem(VISITOR_ID_KEY)
     if (!id) {
-      id = `vid_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+      id = `vid_${crypto.randomUUID()}` // Round11: Math.random+timestamp guessable tha
       localStorage.setItem(VISITOR_ID_KEY, id)
     }
     return id
@@ -44,7 +42,7 @@ export function getAttribution() {
     const utmSource = (params.get('utm_source') || '').trim().slice(0, 100)
     const utmMedium = (params.get('utm_medium') || '').trim().slice(0, 100)
     const utmCampaign = (params.get('utm_campaign') || '').trim().slice(0, 128)
-    const referrer = (document.referrer || '').trim().slice(0, 256)
+    const referrer = (document.referrer || '').trim().split(/[?#]/)[0].replace(/\/report\/[^/]+/g, '/report/:id').slice(0, 256) // Round24 query/hash/report-id strip
 
     const rawStored = sessionStorage.getItem(ATTRIBUTION_KEY)
     const stored = rawStored ? JSON.parse(rawStored) : null
@@ -59,6 +57,7 @@ export function getAttribution() {
       sessionStorage.setItem(ATTRIBUTION_KEY, JSON.stringify(next))
       return next
     }
+    if (stored?.referrer) stored.referrer = String(stored.referrer).split(/[?#]/)[0].replace(/\/report\/[^/]+/g, '/report/:id') // Round24 purana stored bhi saaf
     return stored
   } catch {
     return { source: 'direct', medium: '', campaign: '', referrer: '' }
@@ -70,12 +69,12 @@ export function getVisitorSessionId() {
   try {
     let id = sessionStorage.getItem('crafture_visitor_session_id')
     if (!id) {
-      id = `vs_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+      id = `vs_${crypto.randomUUID()}` // Round11: analytics session overwrite guess band
       sessionStorage.setItem('crafture_visitor_session_id', id)
     }
     return id
   } catch {
-    return `vs_${Date.now()}`
+    return `vs_${crypto.randomUUID()}`
   }
 }
 
@@ -104,7 +103,7 @@ export function trackAnalytics({ currentPhase, currentStep, currentStepName, cur
       currentStepName: currentStepName || undefined,
       currentStepLabel: currentStepLabel || undefined,
       device: getClientDevice(),
-      referrer: attribution.referrer || document.referrer || '',
+      referrer: attribution.referrer || (document.referrer || '').split(/[?#]/)[0].replace(/\/report\/[^/]+/g, '/report/:id'), // Round24
       attribution,
       userId: userId || undefined,
       abandonedDraft: abandonedDraft || undefined,
@@ -127,7 +126,7 @@ export function trackAnalytics({ currentPhase, currentStep, currentStepName, cur
     }
     if (abandonedDraft?.resumeFilename && !_sentFunnelEvents.has('step1_resume_uploaded')) {
       _sentFunnelEvents.add('step1_resume_uploaded')
-      trackFunnelEvent('step1_resume_uploaded', { filename: abandonedDraft.resumeFilename })
+      trackFunnelEvent('step1_resume_uploaded') // Round18 resume filename (aksar naam hota hai) PostHog nahi jayega
     }
     if (abandonedDraft?.linkedin && !_sentFunnelEvents.has('step2_linkedin_entered')) {
       _sentFunnelEvents.add('step2_linkedin_entered')
@@ -139,7 +138,7 @@ export function trackAnalytics({ currentPhase, currentStep, currentStepName, cur
     }
     if ((phaseLower === 'report' || stepLower === 'report') && !_sentFunnelEvents.has('report_viewed')) {
       _sentFunnelEvents.add('report_viewed')
-      trackFunnelEvent('report_viewed', { userId })
+      trackFunnelEvent('report_viewed') // Round18 userId = report-id oracle, PostHog nahi jayega
     }
     const body = JSON.stringify(payload)
     const url = `${API_BASE}/analytics/track`
@@ -147,9 +146,16 @@ export function trackAnalytics({ currentPhase, currentStep, currentStepName, cur
     // sendBeacon failure ka pata nahi deta, isiliye fetch path use karo
     // taaki circuit breaker failure dekh sake. keepalive tab-close par
     // bhi bhej deta hai. Kabhi await nahi hota — flow block nahi.
+    // Round12: session token ho to bhejo — backend userId binding +
+    // completed sirf verified token par maanta hai (stats poisoning band).
+    let sessionToken = ''
+    try { sessionToken = localStorage.getItem('crafture_session_token') || '' } catch (_e) {}
     fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}),
+      },
       body,
       keepalive: true,
     }).then((res) => {

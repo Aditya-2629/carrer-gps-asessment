@@ -396,60 +396,54 @@ export const ALL_LOCATIONS = [
 ]
 
 // Search algorithm with ranked results
+// Round40: substring keyword match "austin texas" par Remote pehle
+// (a**us**tin), "india" par Indianapolis/Indiana, "Washington DC"
+// par Seattle pehle deta tha. Ab token/word-boundary match + score:
+// exact > label-start > state-code token > label token > keyword phrase.
+// Non-string query crash karta tha; limit -1/NaN/1e9 bhi band.
 export function searchLocations(query, limit = 10) {
-  if (!query || !query.trim()) {
-    return POPULAR_HUBS
+  const limRaw = typeof limit === 'number' ? limit : typeof limit === 'string' && /^\d+$/.test(limit.trim()) ? Number(limit.trim()) : NaN // Round47: limit true=1/[2]=2 fake
+  const lim = Number.isFinite(limRaw) ? Math.min(50, Math.max(0, Math.floor(limRaw))) : 10
+  if (lim === 0) return []
+  const raw = typeof query === 'string' || typeof query === 'number' ? String(query) : ''
+  const q = raw.trim().toLowerCase().replace(/[,]/g, ' ').replace(/\s+/g, ' ')
+  if (!q) return POPULAR_HUBS.slice(0, lim)
+  // Desh ka naam US city suggestion nahi banta ("india" -> Indianapolis)
+  if (['india','pakistan','bangladesh','nepal','sri lanka','china','canada','mexico','brazil','nigeria','philippines','vietnam','korea','japan','germany','france','spain','italy','australia','london','dubai','singapore'].includes(q)) return []
+  const tokens = q.split(' ').filter(Boolean)
+  const phraseIn = (hay) => {
+    const h = ` ${String(hay || '').toLowerCase().replace(/[,]/g, ' ').replace(/\s+/g, ' ')} `
+    return h.includes(` ${q} `)
   }
-
-  const q = query.trim().toLowerCase()
-  const exactMatches = []
-  const startsWithMatches = []
-  const containsMatches = []
-  const keywordMatches = []
-
+  const scored = []
   const seenIds = new Set()
-
   for (const loc of ALL_LOCATIONS) {
     if (seenIds.has(loc.id)) continue
-
-    const labelLower = loc.label.toLowerCase()
-    const valueLower = loc.value.toLowerCase()
-
-    // 1. Exact match
-    if (labelLower === q || valueLower === q || (loc.state && loc.state.toLowerCase() === q)) {
-      exactMatches.push(loc)
-      seenIds.add(loc.id)
-      continue
+    seenIds.add(loc.id)
+    const label = loc.label.toLowerCase()
+    const value = loc.value.toLowerCase()
+    let score = 0
+    if (label === q || value === q) score = 100
+    else if (q.length >= 3 && (label.startsWith(q) || value.startsWith(q))) score = 80
+    if (loc.state && tokens.includes(loc.state.toLowerCase())) score = Math.max(score, 75)
+    if (q.length >= 3 && (phraseIn(label) || phraseIn(value))) score = Math.max(score, 70)
+    // Har token label/value mein poora shabd ho to majboot match
+    const labelWords = new Set(`${label} ${value}`.replace(/[^a-z0-9 ]/g, ' ').split(/\s+/))
+    if (tokens.length > 1 && tokens.every((t) => labelWords.has(t))) score = Math.max(score, 72)
+    else if (tokens.length === 1 && tokens.some((t) => t.length >= 3 && labelWords.has(t))) score = Math.max(score, 55)
+    if (Array.isArray(loc.keywords)) {
+      for (const k of loc.keywords) {
+        const kw = String(k).toLowerCase()
+        // Keyword poora phrase/shabd match kare, substring nahi:
+        // 'us' Austin mein, 'in' India mein nahi chalega.
+        if (kw === q || (q.length >= 3 && phraseIn(kw)) || (kw.length >= 3 && ` ${q} `.includes(` ${kw} `))) {
+          score = Math.max(score, kw === q ? 65 : 50)
+          break
+        }
+      }
     }
-
-    // 2. Starts with query
-    if (labelLower.startsWith(q) || valueLower.startsWith(q)) {
-      startsWithMatches.push(loc)
-      seenIds.add(loc.id)
-      continue
-    }
-
-    // 3. Contains as a word or substring in label/value
-    if (labelLower.includes(q) || valueLower.includes(q)) {
-      containsMatches.push(loc)
-      seenIds.add(loc.id)
-      continue
-    }
-
-    // 4. Keyword / Alias match (e.g. 'dmv' -> DC, 'silicon valley' -> SF Bay Area)
-    if (loc.keywords && loc.keywords.some((k) => k.includes(q) || q.includes(k))) {
-      keywordMatches.push(loc)
-      seenIds.add(loc.id)
-      continue
-    }
+    if (score > 0) scored.push({ loc, score })
   }
-
-  const combined = [
-    ...exactMatches,
-    ...startsWithMatches,
-    ...containsMatches,
-    ...keywordMatches,
-  ]
-
-  return combined.slice(0, limit)
+  scored.sort((a, b) => b.score - a.score)
+  return scored.slice(0, lim).map((s) => s.loc)
 }

@@ -461,9 +461,33 @@ export const SEMANTIC_REGISTRY = {
 }
 
 export function buildSemanticAssessmentPayload(formData = {}) {
+  // Round51: formData null crash; visa/phone object, linkedin true
+  // rawAnswer mein passthrough backend tak — sirf asal answer shape.
+  const fd = formData && typeof formData === 'object' && !Array.isArray(formData) ? formData : {}
+  const cleanAnswer51 = (v, stepName) => {
+    if (typeof v === 'string') return v
+    if (typeof v === 'number' && Number.isFinite(v)) return v
+    if (Array.isArray(v)) {
+      // Multi-select hi array hai; scalar field par array fake answer hai.
+      if (!['searchMethods', 'alreadyTried'].includes(stepName)) return null
+      const items = v.filter((x) => typeof x === 'string')
+      return items.length ? items : null
+    }
+    if (v && typeof v === 'object') {
+      // Composite field hi object hai (visa/outreach/funnel/resume);
+      // phone/linkedin par object garbage hai.
+      if (!['visa', 'outreach', 'funnel90d', 'resume', 'location', 'experience'].includes(stepName)) return null
+      const out = {}
+      for (const [k, val] of Object.entries(v)) {
+        if (typeof val === 'string' || (typeof val === 'number' && Number.isFinite(val))) out[k] = val
+      }
+      return Object.keys(out).length ? out : null
+    }
+    return null
+  }
   const profile = {}
   STEPS.forEach((step) => {
-    const rawVal = formData[step.name]
+    const rawVal = fd[step.name]
     const semantics = SEMANTIC_REGISTRY[step.name] || {}
 
     if (rawVal instanceof File) {
@@ -483,7 +507,7 @@ export function buildSemanticAssessmentPayload(formData = {}) {
         field: step.name,
         semanticKey: semantics.semanticKey || step.name,
         answerType: semantics.answerType || 'text',
-        rawAnswer: rawVal !== undefined ? rawVal : null,
+        rawAnswer: rawVal !== undefined ? cleanAnswer51(rawVal, step.name) : null,
       }
     }
   })

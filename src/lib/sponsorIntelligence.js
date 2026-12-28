@@ -23,17 +23,40 @@ export const VERIFIED_SPONSOR_REGISTRY = new Map([
   ['uber', { name: 'Uber Technologies', tier: 'Tier-1 Sponsor', approvals: '600+' }],
 ])
 
+// Round41: substring matching jhootha "verified sponsor" bana raha tha —
+// MoneyGram/Honeywell -> EY (mon-ey/hon-ey), Metallurgy -> Meta,
+// Applebee's -> Apple, "!!!" / "A" -> PwC (empty/single-letter reverse
+// includes), "Go" -> Google, "Micro" -> Microsoft, non-string crash.
+// Ab sirf poora token / token-sequence match: alias company ke tokens
+// mein contiguous hona chahiye. Reverse-prefix kabhi nahi.
+const LEGAL_SUFFIXES = new Set(['inc','llc','llp','ltd','corp','corporation','company','co','plc','gmbh','pvt','private','limited','lp','sarl','bv','nv'])
+const EXTRA_ALIASES = {
+  pwc: [['pricewaterhouse'], ['pricewaterhousecoopers']],
+  ey: [['ernst', 'young'], ['ernst', 'and', 'young']],
+  jpmorgan: [['jp', 'morgan'], ['jpmorgan', 'chase']],
+  amazon: [['aws']],
+}
+function companyTokens(value) {
+  if (typeof value !== 'string') return []
+  return value.toLowerCase().replace(/&/g, ' and ').split(/[^a-z0-9]+/).filter(Boolean)
+    .filter((t, i, arr) => !(LEGAL_SUFFIXES.has(t) && i === arr.length - 1))
+}
+function containsSequence(tokens, seq) {
+  if (!seq.length || seq.length > tokens.length) return false
+  return tokens.some((_, i) => seq.every((t, j) => tokens[i + j] === t))
+}
 export function getCompanySponsorStatus(companyName = '') {
-  if (!companyName) return { isVerified: false, tier: 'Unverified / Direct Inquiry Needed', approvals: '0' }
-  const clean = companyName.toLowerCase().replace(/[^a-z0-9]/g, '')
+  const tokens = companyTokens(companyName)
+  if (!tokens.length) return { isVerified: false, tier: 'Unverified / Direct Inquiry Needed', approvals: '0' }
   for (const [key, data] of VERIFIED_SPONSOR_REGISTRY.entries()) {
-    const cleanKey = key.replace(/[^a-z0-9]/g, '')
-    const rawName = data.name ? data.name.replace(/\(.*?\)/g, '') : ''
-    const cleanName = rawName.toLowerCase().replace(/[^a-z0-9]/g, '')
-    if (
-      (cleanKey && (clean.includes(cleanKey) || cleanKey.includes(clean))) ||
-      (cleanName && (clean.includes(cleanName) || cleanName.includes(clean)))
-    ) {
+    const aliases = [companyTokens(key), ...(EXTRA_ALIASES[key] || [])]
+    // Display name ke hisse bhi alias: "Amazon / AWS" -> amazon, aws;
+    // "Ernst & Young (EY)" -> ernst and young, ey. Slash/paren alag alias.
+    for (const part of String(data.name || '').split(/[/()]/)) {
+      const t = companyTokens(part)
+      if (t.length) aliases.push(t)
+    }
+    if (aliases.some((seq) => containsSequence(tokens, seq))) {
       return { isVerified: true, ...data }
     }
   }

@@ -2,129 +2,58 @@
  * Role-specific LinkedIn search titles targeting Hiring Managers (3 clean, clickable searches)
  * and YOE-aware Open to Work title generator.
  */
+// Round40: word-boundary role matching. Substring checks sent HTML
+// Developer -> Head of AI (ht**ml**), Latest -> QA (la**test**),
+// Mobile -> BI (mo**bi**le), Retail/Email/Domain -> AI, Squad -> QA.
+const hasWord = (lower, phrase) =>
+  new RegExp(`(?<![a-z0-9])${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`).test(lower)
+const hasAny = (lower, phrases) => phrases.some((p) => hasWord(lower, p))
+
 export function getHiringManagerSearches(targetRole = '') {
-  const role = String(targetRole || '').trim()
+  // Round47: object/true role "object Object Manager"/"true Manager" candidate ko jaata tha.
+  const role = typeof targetRole === 'string' ? targetRole.trim() : ''
   const lower = role.toLowerCase()
 
-  // 0. Supply Chain / Logistics / Procurement (before the generic analyst branch)
-  if (
-    lower.includes('supply chain') ||
-    lower.includes('logistics') ||
-    lower.includes('procurement') ||
-    lower.includes('inventory')
-  ) {
+  if (hasAny(lower, ['supply chain', 'logistics', 'procurement', 'inventory'])) {
     return ['Supply Chain Manager', 'Head of Supply Chain', 'Director of Operations']
   }
-
-  // 1. AI / Data Analyst / BI
+  if (hasAny(lower, ['security', 'cyber', 'cybersecurity', 'infosec'])) {
+    return ['Director of Security', 'Security Manager', 'Head of Information Security']
+  }
   if (
-    lower.includes('ai analyst') ||
-    lower.includes('data analyst') ||
-    lower.includes('bi analyst') ||
-    lower.includes('bi developer') ||
-    lower.includes('business intelligence') ||
-    (lower.includes('analytics') && !lower.includes('business systems')) ||
-    (lower.includes('analyst') && !lower.includes('business') && !lower.includes('qa') && !lower.includes('test') && !lower.includes('security'))
+    hasAny(lower, ['ai analyst', 'data analyst', 'bi analyst', 'bi developer', 'business intelligence']) ||
+    (hasWord(lower, 'analytics') && !hasWord(lower, 'business systems')) ||
+    (hasWord(lower, 'analyst') && !hasAny(lower, ['business', 'qa', 'test', 'testing', 'security']))
   ) {
     return ['Analytics Manager', 'Head of Data', 'Director of Analytics']
   }
-
-  // 2. AI / ML / GenAI Engineer (check before general software/engineer)
-  if (
-    lower.includes('genai') ||
-    lower.includes('generative ai') ||
-    lower.includes('machine learning') ||
-    lower.includes('ml ') ||
-    lower.endsWith('ml') ||
-    lower.includes('ai ') ||
-    lower.includes('ai engineer') ||
-    lower.includes('deep learning') ||
-    lower.includes('llm') ||
-    lower.includes('nlp') ||
-    lower.includes('computer vision')
-  ) {
+  if (hasAny(lower, ['genai', 'generative ai', 'machine learning', 'ml', 'ai', 'deep learning', 'llm', 'nlp', 'computer vision'])) {
     return ['Head of AI', 'Machine Learning Manager', 'Director of AI']
   }
-
-  // 3. Data Engineer
-  if (lower.includes('data engineer') || lower.includes('data platform') || lower.includes('big data') || lower.includes('etl developer')) {
+  if (hasAny(lower, ['data engineer', 'data platform', 'big data', 'etl developer'])) {
     return ['Data Engineering Manager', 'Head of Data Platform', 'Director of Data Engineering']
   }
-
-  // 4. DevOps / Cloud / Security
-  if (
-    lower.includes('devops') ||
-    lower.includes('cloud') ||
-    lower.includes('sre') ||
-    lower.includes('site reliability') ||
-    lower.includes('infrastructure') ||
-    lower.includes('platform engineer') ||
-    lower.includes('security') ||
-    lower.includes('cyber') ||
-    lower.includes('infosec')
-  ) {
-    return ['DevOps Manager', 'Head of Cloud Infrastructure', 'Director of Security']
+  if (hasAny(lower, ['devops', 'cloud', 'sre', 'site reliability', 'infrastructure', 'platform engineer'])) {
+    return ['DevOps Manager', 'Head of Cloud Infrastructure', 'Director of Engineering']
   }
-
-  // 5. QA / SDET
-  if (
-    lower.includes('qa') ||
-    lower.includes('sdet') ||
-    lower.includes('quality') ||
-    lower.includes('test') ||
-    lower.includes('testing') ||
-    lower.includes('automation engineer')
-  ) {
+  if (hasAny(lower, ['qa', 'sdet', 'quality assurance', 'test', 'testing', 'automation engineer'])) {
     return ['QA Manager', 'Director of Quality Engineering', 'Engineering Manager']
   }
-
-  // 6. Product / Project Manager
-  if (
-    lower.includes('product manager') ||
-    lower.includes('project manager') ||
-    lower.includes('program manager') ||
-    lower.includes('scrum') ||
-    lower.includes('product owner') ||
-    lower.includes('pmo')
-  ) {
+  if (hasAny(lower, ['product manager', 'project manager', 'program manager', 'scrum', 'product owner', 'pmo'])) {
     return ['Director of Product', 'VP of Product', 'Head of Product']
   }
-
-  // 7. Business Analyst / ERP
-  if (
-    lower.includes('business analyst') ||
-    lower.includes('erp') ||
-    lower.includes('business systems') ||
-    lower.includes('sap') ||
-    lower.includes('salesforce')
-  ) {
+  if (hasAny(lower, ['business analyst', 'erp', 'business systems', 'sap', 'salesforce'])) {
     return ['Business Systems Manager', 'ERP Manager', 'IT Director']
   }
-
-  // 8. Software / Full Stack / Backend / Frontend Engineer
-  if (
-    lower.includes('software') ||
-    lower.includes('full stack') ||
-    lower.includes('fullstack') ||
-    lower.includes('backend') ||
-    lower.includes('back-end') ||
-    lower.includes('frontend') ||
-    lower.includes('front-end') ||
-    lower.includes('web') ||
-    lower.includes('developer') ||
-    lower.includes('engineer') ||
-    lower.includes('architect') ||
-    lower.includes('mobile') ||
-    lower.includes('ios') ||
-    lower.includes('android') ||
-    lower.includes('programmer') ||
-    lower.includes('coder')
-  ) {
+  if (hasAny(lower, ['software', 'full stack', 'fullstack', 'backend', 'back-end', 'frontend', 'front-end', 'web', 'developer', 'engineer', 'architect', 'mobile', 'ios', 'android', 'programmer', 'coder'])) {
     return ['Engineering Manager', 'Director of Engineering', 'VP of Engineering']
   }
-
-  // 9. Dynamic fallback for any other role
   const cleanRoleName = role.replace(/[^a-zA-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim() || 'Role'
+  // Round40: "Retail Manager Manager" nahi — manager ke upar head/director.
+  if (/\bmanager$/i.test(cleanRoleName)) {
+    const base = cleanRoleName.replace(/\s+manager$/i, '')
+    return [`Senior ${cleanRoleName}`, `Head of ${base}`, `Director of ${base}`]
+  }
   return [`${cleanRoleName} Manager`, `Head of ${cleanRoleName}`, `Director of ${cleanRoleName}`]
 }
 
@@ -148,7 +77,8 @@ export function buildHiringManagerBooleanQuery(targetRole = '', titleVariants = 
   const seen = new Set()
   const titles = []
   for (const raw of rawTitles) {
-    const title = String(raw?.title || raw?.text || raw || '').trim().replace(/\s+/g, ' ')
+    const rawTitle = typeof raw === 'string' ? raw : typeof raw?.title === 'string' ? raw.title : typeof raw?.text === 'string' ? raw.text : '' // Round47: {x:1}/true variant "[object Object]"/"true" Boolean mein
+    const title = rawTitle.trim().replace(/\s+/g, ' ')
     if (!title) continue
     const key = title.toLowerCase()
     if (seen.has(key)) continue
@@ -157,16 +87,19 @@ export function buildHiringManagerBooleanQuery(targetRole = '', titleVariants = 
     if (titles.length >= 3) break
   }
   if (titles.length === 0) titles.push(...getHiringManagerSearches(targetRole))
-  // A variant that is already a Boolean fragment is used as-is (parenthesised);
-  // a plain title is quoted so LinkedIn matches the exact phrase.
+  // Round40: variant hamesha plain title hai. Pehle OR/AND/NOT wala
+  // variant as-is Boolean ban jaata tha — ek title poori query ka
+  // matlab badal sakta tha (NOT recruiter). Operator/quote/paren
+  // hata ke exact phrase quote karo.
   const titlePart = titles
-    .map((title) => (/\b(?:OR|AND|NOT)\b/.test(title) ? `(${title})` : `"${title.replace(/"/g, '')}"`))
+    .map((title) => `"${title.replace(/["()]/g, ' ').replace(/\b(?:OR|AND|NOT)\b/gi, ' ').replace(/\s+/g, ' ').trim()}"`)
+    .filter((t) => t.length > 2)
     .join(' OR ')
   return `(${titlePart}) AND ("hiring manager" OR recruiter OR "talent acquisition")`
 }
 
 export function linkedInPeopleSearchUrl(booleanQuery = '') {
-  return `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(String(booleanQuery || '').trim())}`
+  return `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(typeof booleanQuery === 'string' ? booleanQuery.trim() : '')}` // Round47: object query %5Bobject%20Object%5D link
 }
 
 /**
@@ -175,13 +108,25 @@ export function linkedInPeopleSearchUrl(booleanQuery = '') {
  * and never outputs Lead/Staff/Principal for 3-5 yrs.
  */
 export function deriveOpenToWorkTitlesByYoe(targetRole = '', yoeInput = 3) {
-  const roleStr = String(targetRole || 'Software Engineer').trim()
-  const cleanBase = roleStr
-    .replace(/^(?:Senior|Sr\.?|Lead|Staff|Principal|Junior|Jr\.?|Associate|Mid-Level|Executive|Head of|VP of)\s+/i, '')
-    .replace(/\s+(?:I|II|III|IV|Lead|Specialist)$/i, '')
-    .trim() || 'Software Engineer'
+  const roleStr = (typeof targetRole === 'string' && targetRole.trim() ? targetRole : 'Software Engineer').trim() // Round47: [object Object] titles
+  // Round40: "Senior Senior X" par Junior Senior X banta tha (ek hi
+  // strip), "Data Specialist" -> "Data", "Squad Lead" -> "Squad".
+  // Seniority baar-baar hatao; suffix sirf 3+ shabd wale title se.
+  let cleanBase = roleStr
+  for (let i = 0; i < 4; i += 1) {
+    const next = cleanBase.replace(/^(?:Senior|Sr\.?|Lead|Staff|Principal|Junior|Jr\.?|Associate|Mid-Level|Executive|Head of|VP of)\s+/i, '')
+    if (next === cleanBase) break
+    cleanBase = next
+  }
+  if (cleanBase.split(/\s+/).length >= 3) {
+    cleanBase = cleanBase.replace(/\s+(?:I|II|III|IV|Lead|Specialist)$/i, '')
+  }
+  cleanBase = cleanBase.trim() || 'Software Engineer'
 
-  const yoe = Math.max(0, Number(yoeInput) || 0)
+  // Round40: "3-5" / "5+" string Number() se NaN -> 0 -> Junior titles
+  // 5 saal wale ko. Pehla number lo, 0-50 band.
+  const yoeMatch = (typeof yoeInput === 'number' || typeof yoeInput === 'string' ? String(yoeInput) : '').match(/\d+(?:\.\d+)?/) // Round47: [10] Lead titles jhooth
+  const yoe = Math.min(50, Math.max(0, yoeMatch ? Number(yoeMatch[0]) : 0))
   const lower = cleanBase.toLowerCase()
 
   // Pick a close role variant & domain name
@@ -191,7 +136,7 @@ export function deriveOpenToWorkTitlesByYoe(targetRole = '', yoeInput = 3) {
   if (lower.includes('ai analyst')) {
     closeVariant = 'Data & AI Analyst'
     domain = 'Analytics'
-  } else if (lower.includes('data analyst') || lower.includes('bi')) {
+  } else if (hasWord(lower, 'data analyst') || hasWord(lower, 'bi') || hasWord(lower, 'business intelligence')) {
     closeVariant = 'Business Intelligence Analyst'
     domain = 'Data & Analytics'
   } else if (lower.includes('data engineer')) {
@@ -200,7 +145,7 @@ export function deriveOpenToWorkTitlesByYoe(targetRole = '', yoeInput = 3) {
   } else if (lower.includes('data scientist')) {
     closeVariant = 'Applied Data Scientist'
     domain = 'Data Science'
-  } else if (lower.includes('ai') || lower.includes('ml') || lower.includes('machine learning')) {
+  } else if (hasAny(lower, ['ai', 'ml', 'machine learning', 'genai'])) {
     closeVariant = 'Applied AI Engineer'
     domain = 'AI & Machine Learning'
   } else if (lower.includes('full stack') || lower.includes('fullstack')) {
@@ -218,7 +163,7 @@ export function deriveOpenToWorkTitlesByYoe(targetRole = '', yoeInput = 3) {
   } else if (lower.includes('devops') || lower.includes('cloud') || lower.includes('sre')) {
     closeVariant = 'Site Reliability Engineer'
     domain = 'Cloud Infrastructure'
-  } else if (lower.includes('qa') || lower.includes('sdet')) {
+  } else if (hasAny(lower, ['qa', 'sdet'])) {
     closeVariant = 'Quality Automation Engineer'
     domain = 'Quality Engineering'
   } else if (lower.includes('product manager')) {
@@ -227,6 +172,12 @@ export function deriveOpenToWorkTitlesByYoe(targetRole = '', yoeInput = 3) {
   } else if (lower.includes('business analyst')) {
     closeVariant = 'Business Systems Analyst'
     domain = 'Business Systems'
+  } else if (/\bspecialist$/i.test(cleanBase)) {
+    closeVariant = cleanBase.replace(/specialist$/i, 'Analyst')
+    domain = cleanBase.replace(/\s+specialist$/i, '')
+  } else if (/\bmanager$/i.test(cleanBase)) {
+    closeVariant = `Assistant ${cleanBase}`
+    domain = cleanBase.replace(/\s+manager$/i, '')
   } else {
     closeVariant = `${cleanBase} Specialist`
     domain = cleanBase
@@ -243,12 +194,14 @@ export function deriveOpenToWorkTitlesByYoe(targetRole = '', yoeInput = 3) {
   }
 
   if (yoe <= 5) {
+    const specialistTitle = /\b(manager|specialist)$/i.test(cleanBase) ? closeVariant : `${cleanBase} Specialist`
+    const appliedTitle = /\bmanager$/i.test(cleanBase) ? `Deputy ${cleanBase}` : `Applied ${cleanBase}`
     return Array.from(new Set([
       cleanBase,
       `${cleanBase} II`,
-      `${cleanBase} Specialist`,
+      specialistTitle,
       closeVariant,
-      `Applied ${cleanBase}`,
+      appliedTitle,
     ])).slice(0, 5)
   }
 

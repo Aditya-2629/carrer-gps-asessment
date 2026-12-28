@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { CheckCircle, Warning, XCircle, Target, DownloadSimple, LockKey } from '@phosphor-icons/react'
 import TeaserLockBlock from '../TeaserLockBlock'
+import { safeHref } from '../../lib/safeHref'
 import { decodeHtmlEntities } from '../../../backend/agents/assessment/assessmentAgent'
 import useAppStore, { showToast } from '../../store/useAppStore'
 import { getFriendlyErrorMessage } from '../../lib/errorMessages'
@@ -625,7 +626,7 @@ export default function ResumeKeywordAlignment({
                       }
                       const el = document.getElementById('next-action')
                       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-                      else if (bookingUrl) window.open(bookingUrl, '_blank', 'noopener,noreferrer')
+                      else if (bookingUrl && safeHref(bookingUrl) !== '#') window.open(safeHref(bookingUrl), '_blank', 'noopener,noreferrer')
                     }}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--surface-card)] border border-[var(--border-default)] hover:border-[var(--primary)] text-[var(--text-primary)] text-xs font-semibold shadow-2xs transition-colors duration-150 cursor-pointer"
                   >
