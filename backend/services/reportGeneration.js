@@ -55,6 +55,7 @@ import {
 import { recomputeWeaveGate } from '../agents/resume/bulletEngine/jdWeaveFallback.js'
 import { applyUnlockedQualityFixes } from '../utils/unlockedQualityFixes.js'
 import { buildShippedReport } from '../utils/canonicalShippedSchema.js'
+import { createPipelineRetryBudget } from '../utils/pipelineRetryBudget.js'
 import { computeDensityFromTexts } from '../agents/resume/bulletEngine/metricNumber.js'
 import { shipGateDisposition } from '../agents/resume/validation/guardHardening.js'
 import { profileHashOf } from '../utils/profileHash.js'
@@ -1552,6 +1553,9 @@ export async function generateReportBundle(params = {}, options = {}) {
     : ''
   const detectedDomain = effectiveSpecialization || specVerdict.specialization || (targetRole || 'General')
 
+  // Sprint 5F: ONE shared pipeline-wide retry budget across writer, quality lanes, and action plan.
+  const pipelineRetryBudget = options.pipelineRetryBudget || createPipelineRetryBudget({ max: 3 })
+
   // Stage 1 (TeamC 28 Dec): writer lane pehle shuru — LinkedIn scrape
   // uske parallel chal raha hai, writer scrape ka wait nahi karta.
   const writerLanePromise = laneDone(params, 'full_rewrite', 'resume', 'Your resume pointers are rewritten…', runCheckpointed('full_rewrite', async () => {
@@ -1571,6 +1575,7 @@ export async function generateReportBundle(params = {}, options = {}) {
           jdSampleSize: freshKeywordAlignment?.jdSampleSize || freshKeywordAlignment?.sampleSize || 0,
           workAuthorization: answers?.workAuthorization || resumeJson?.workAuthorization || null,
           model: 'openai/gpt-oss-120b',
+          pipelineRetryBudget,
           llmGenerate: params.writerGenerateFn || options.writerGenerateFn || null,
         })
         if (!rw) {
@@ -1756,6 +1761,7 @@ export async function generateReportBundle(params = {}, options = {}) {
         roleBenchmark: triage?.roleBenchmark || funnelStages?.roleBenchmark,
         options: { ...options,
           diagnosis: diag,
+          pipelineRetryBudget,
           generateFn: params.actionPlanGenerateFn || options.actionPlanGenerateFn || undefined },
       }).catch((planErr) => {
         console.warn('[ReportGen] Dynamic action plan generation error:', planErr.message)

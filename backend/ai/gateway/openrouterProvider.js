@@ -34,6 +34,10 @@ export class OpenRouterProvider {
     signal = null,
     timeoutMs = 60000,
     requestId = null,
+    lane = null,
+    purpose = null,
+    isRetry = null,
+    retryAttempt = 0,
     allowPaidFallback = false,
   } = {}) {
     // Defense-in-depth: gateway bypass karke direct provider call aaye to
@@ -202,14 +206,20 @@ export class OpenRouterProvider {
         }
 
         recordLiveCostCall({
-          lane: requestId || 'openrouter',
+          lane: lane || requestId || 'openrouter',
+          purpose: purpose || lane || requestId || 'openrouter',
+          durationMs: latencyMs,
           model: data?.model || targetModel,
           provider: 'openrouter',
           isFree: String(data?.model || targetModel).endsWith(':free'),
+          inTokens: data.usage?.prompt_tokens ?? null,
+          outTokens: data.usage?.completion_tokens ?? null,
           inputTokens: data.usage?.prompt_tokens ?? null,
           outputTokens: data.usage?.completion_tokens ?? null,
           maxTokens,
           costUsd: exactCost,
+          isRetry: typeof isRetry === 'boolean' ? isRetry : retryAttempt > 0,
+          retryAttempt: Number.isFinite(retryAttempt) ? retryAttempt : 0,
           generationId: data?.id || requestId || null,
           reservationId: costReservation?.reservationId || null,
         })

@@ -20,6 +20,7 @@ import { computeAdminTriage } from '../validation/adminTriage.js'
 import { buildBulletEnginePlan, evaluateRewrittenBullets } from '../bulletEngine/index.js'
 import { runBulletCriticLoop } from '../bulletEngine/criticLoop.js'
 import { buildShippedResume } from '../../../utils/canonicalShippedSchema.js'
+import { createPipelineRetryBudget } from '../../../utils/pipelineRetryBudget.js'
 import { planDensityMetrics as planSuggestedMetrics } from '../bulletEngine/metricDensity.js'
 import { computeDensityFromTexts } from '../bulletEngine/metricNumber.js'
 import { applyJdWeaveFallback, stripNoSenseWeaves, stripDomainHijackWeaves, recomputeWeaveGate, applyWeaveTopUpAfterRollback, attemptTargetedNaturalReweave, stripTackedWeaveClause } from '../bulletEngine/jdWeaveFallback.js'
@@ -893,11 +894,11 @@ RULES:
 3. Metrics are mandatory where code selected them: brief.metricPlan.selected lists the strongest metric-weak bullets and a defensible suggested size for each. Add at most ONE added metric per bullet: that metric (or a same-size scope/frequency/time equivalent) inside each selected rewritten bullet only; do not add metrics to non-selected bullets merely because a number could fit, declare it in addedMetrics, and fill metricBasis, metricVerify, metricInterviewQuestion and metricDefend. Prefer scope/frequency/time over percentages; a suggested result percentage prefers the 8-35% band — never a tiny under-3% result and never round padding (exactly 50% or 100/1000-style sizes), and every percentage names the object it moved; never exceed brief.metricPlan.suggestedResultSlots new percentage results resume-wide and never stack a suggested metric on an already result-quantified bullet. On non-selected unquantified bullets add a suggested metric only where brief.metricFit says a number naturally fits, with the same declaration fields. Where no number fits, write a qualitative outcome. Project/IC bullets never gain enterprise $M, TB-scale, or million-user claims; never invent dollar impact; a before-after baseline on a candidate percent follows the BASELINE RULE below and is declared in suggestedBaseline with baselineBasis. ${BASELINE_WRITER_RULE}
 4. Tense per role (brief.roles): current role present tense, ended roles and projects past tense, every verb including secondary and irregular verbs. Never mix within a role.
 5. Strong, specific writing: bullet structure is result/scope in the first clause, then the tool or named system, then scope/audience — outcome-first, 18-30 words, varied openers, never a duty opener ("Responsible for", "Tasked with", "Worked on", "Helped with" — open with the action verb), no buzzwords ("leveraging", "utilizing", "spearheaded", "robust"), no bracket placeholders, and no repeated tail phrasing across bullets: each bullet carries new proof, never end two bullets with the same clause. Summary is ONE system only (rule 20 is final, 27 Dec 2026): role/domain, at least two bullet-proven tools and one real result metric from the bullets must all land in the first two sentences, 40-75 words (aim 55-65, top/breadth facts covered, current work present tense with no past-tense mix in a sentence), but sentence ORDER follows the candidate's voice (rule 16) — strongest result first or role/domain first, never the same template opener for every candidate. Name "${targetRole}" at most once, correct years grammar ("1 year", never "1 years")${verifiedYoe ? `, use "${verifiedYoe}" exactly if years are stated` : ''}; no generic filler ("proven stack", "results-driven", "passionate", "dated bullets below") and no suggested metric number in the summary; keep verified headline figures with qualifiers, never claim Expert/Mastery beyond the evidence.${brief.summaryVoice?.voice === 'first-person' ? ' EXCEPTION (27 Dec variant, rule 16 is final): the summary voice is first-person, so the summary does not need to open with the target role — the first sentence will open in the candidate voice with the strongest proven result, and role/domain will come by the second sentence; the "opens with target role" point above does not apply in this case.' : ''}
-6. Certifications, achievements, languages, links, education and project names/dates are preserved by code from the original resume — do not return them. categorizedSkills must contain ALL brief.skillManifest.count manifest skills, each name echoed verbatim exactly once under its manifest category (count your entries before answering; set categorizedSkillsCount and skillsChecksum from the manifest), with parenthetical details, even when no bullet proves it yet — claimed skills stay in the skills wall for recruiter/ATS search and their missing proof is a preparation-document verify item, never a reason to drop them; a missing (not candidate-claimed) skill enters categorizedSkills only if it genuinely appears in a bullet. Category names are named domain/tool groups (e.g. Healthcare Domain, Data Platforms & Pipelines, Software Development, HR Operations) — never a dump label like "Additional Skills"/"Other Skills"; proven skills first inside each group, wall count unchanged.
-7. Coverage: return one entry for EVERY bulletId given, using the exact bulletId, plus any isNewAdded suggestions under rule 2 (with section and exact company). Whenever addedMetrics/addedKeywords is non-empty, rewritten contains the full updated text.
-8. Bullet engine brief (brief.bulletEngine): follow each bullet's method — duty bullets stay scope-only with no invented outcome, integrate each assigned skill naturally inside its assigned bullet's existing action/outcome phrasing (never append meta-labels like "added as a skill" or trailing tacked phrases), secondary-note/prep-doc skills never enter main-role bullets, contributed/supported ownership never becomes led.
-9. Universal recruiter WHY rules (proven market patterns, universal only, no quotas): headline = target title + proven high-demand tools (search words); summary = verified years + domain + bullet-proven stack + one strength cluster, with a learning/personal-project tail ONLY where true; bullets strongest-first inside a role, recent role heaviest proof and older lighter by relevance (never pad/trim to a bullet or skills count, never Senior/years inflation, never a named-client requirement); every percentage names the object it moved and scale numbers name their unit; contributed/partnered/helped stays honest, never upgraded to sole ownership; "(Personal Project)" only where true; skills wall categorized and dense, keeping every candidate-claimed skill (rule 6) — bullet proof gates only the headline and summary, which may name only bullet-proven tools/skills, never a claimed-but-unproven one; proof-first order summary/experience/projects/skills/education, no original section dropped.
-10. Declare-or-wall-only + ownership + bolding: every skill/tool in a rewritten bullet that was not in its original bullet must be declared in that bullet's addedKeywords (max 1 new skill per bullet, anchor bullet only) — an undeclared skill woven silently is removed by code and parked wall-only + prep-verify, so declare it or leave it in categorizedSkills only. Ownership verb never rises above the original bullet (contributed/supported/collaborated/partnered/helped never becomes solo decomposed/delivered/led/owned/sole owner — code restores the original level or reverts the bullet; proven keywords from the original bullet, including parenthetical expansions like MERN stack (MongoDB, Express.js, React, Node.js) and full names like Azure Kubernetes Service (AKS), must survive verbatim or code reinserts/reverts; data findings like "categories accounted for variance" are not ownership). Bolding perfect-or-off: ** spans only around a tool, scale number, % result or named system a recruiter scans for, max 2 spans per bullet — never verbs/filler/whole clauses; if in doubt, no bolding at all. No X placeholders in clean bullets (candidate-only facts belong in prep verify). Links stay verbatim and clickable.
+6. Preserved sections (certs, achievements, languages, links, education, project names/dates) are handled by code — omit them. categorizedSkills keeps ALL brief.skillManifest.count skills verbatim under named domain/tool groups (never "Additional/Other Skills"), proven first, wall count unchanged. Copy categorizedSkillsCount and skillsChecksum from brief.skillManifest.
+7. Coverage: return one entry for EVERY bulletId given (exact bulletId), plus any rule-2 isNewAdded. Whenever addedMetrics/addedKeywords is non-empty, rewritten contains the full updated text.
+8. Bullet engine brief (brief.bulletEngine): follow each bullet's method — duty bullets stay scope-only, integrate assigned skills naturally inside existing action/outcome phrasing (zero meta-labels or tacked tails), secondary-note/prep-doc skills stay out of main-role bullets.
+9. Universal recruiter WHY rules (no quotas): headline = target title + proven high-demand tools; summary = verified years + domain + bullet-proven stack + one strength cluster; bullets strongest-first, recent role heaviest proof (never Senior/years inflation); every % names the object it moved; contributed/partnered/helped stays honest (never upgraded to sole ownership); skills wall keeps every candidate-claimed skill (rule 6) while headline/summary name only bullet-proven skills; proof-first order summary/experience/projects/skills/education.
+10. Declare-or-wall-only + bolding: declare every newly woven skill in addedKeywords (max 1/bullet, anchor bullet only) and preserve original tool names verbatim. Ownership verb never rises above the original bullet. Bolding: ** only around a tool, scale number, % result, or named system (max 2 spans/bullet; if in doubt, none). No X placeholders in clean bullets.
 11. humanRecruiterDiagnosis: 4-6 findings specific to this candidate, citing exact numbers/dates/companies from recruiterSignals and the resume; never flag degree-overlapping gaps or intern/CPT/OPT roles as red flags, only the unexplained signals code computed. Also infer specialization/vertical only from paid-experience evidence phrases, else null.
 ${WRITER_RULES_26DEC}${CONFIDENCE_RULES_26DEC}${HUMAN_VOICE_RULE_26DEC}${CLAUDE_RULES_26DEC}
 16. ${buildSummaryVoiceInstruction(brief.summaryVoice, { jdKeywords: (brief.skillsToProve || []).map((e) => e.skill || e).filter(Boolean) })}
@@ -974,6 +975,7 @@ export async function runFullResumeRewritePass({
   signal = null,
   // Injectable for offline tests (stub/mock). Production uses the gateway.
   llmGenerate = null,
+  pipelineRetryBudget = null,
   diagnosisGuidance = null,
   criticTimeoutMs = 60000,
   summaryVariant = null,
@@ -2217,7 +2219,8 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     // Sprint 1 (Decision #1): ONE global retry budget across ALL lanes
     // (code_checks fixRound + critic fixRound + qualityLanes writerRetryFn +
     // runBulletCriticLoop). Total writer retries can NEVER exceed 3.
-    const globalRetryBudget = { used: 0, max: 3 }
+    // Sprint 5F: ONE shared pipeline-wide retry budget across writer, quality lanes, and fallback retries.
+    const globalRetryBudget = pipelineRetryBudget || createPipelineRetryBudget({ max: 3 })
     const lockedClaimableYears = typeof verifiedYoe === 'string'
       ? (Number.parseFloat((verifiedYoe.match(/(\d+(?:\.\d+)?)/) || [])[1]) || null)
       : (Number.isFinite(verifiedYoe) ? verifiedYoe : null)
@@ -2977,6 +2980,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       const lane = await runQualityLanes(structured, {
         llmGenerate, domainLabel: detectedDomain || '',
         includePrepProse: false, maxWriterCalls: laneMaxWriterCalls,
+        pipelineRetryBudget: globalRetryBudget,
         writerRetryFn: async ({ resume: retryResume, instructions }) => {
           return runWriterRetryPass({
             resume: retryResume,
@@ -4324,6 +4328,9 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       weavePlan: bulletEnginePlan.weavePlan,
     })
 
+    const finalBulletsShipped = shippedResume.bullets
+    const finalSummaryShipped = shippedResume.summary
+
     return {
       provider: res?.provider || 'openrouter',
       model: res?.actualModel || model,
@@ -4334,10 +4341,10 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       tokens: res?.tokens || null,
       usage: res?.usage || res?.tokens || null,
       shippedResume,
-      rewrittenSummary: cleanRewrittenSummary,
-      shippedSummary: cleanRewrittenSummary,
+      rewrittenSummary: finalSummaryShipped,
+      shippedSummary: finalSummaryShipped,
       shippedSummarySource: shippedSummarySourceOf(
-        shipGateRepair.summarySource || 'rewrite', cleanRewrittenSummary, origSummaryText),
+        shipGateRepair.summarySource || 'rewrite', finalSummaryShipped, origSummaryText),
       summarySource: shipGateRepair.summarySource || 'rewrite',
       summaryAdminFlags: shipGateRepair.summaryAdminFlags || [],
       inferredSpecialization,
@@ -4347,12 +4354,12 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       categorizedSkills: finalSkillsWall,
       headline: finalHeadline,
       humanRecruiterDiagnosis: enrichDiagnosisWithWorkAuth(humanRecruiterDiagnosis, workAuthorization || canonicalResume?.workAuthorization || canonicalResume?.candidate?.workAuthorization || null),
-      dynamicWhatToTrim: buildDynamicWhatToTrim(canonicalResume, bullets),
+      dynamicWhatToTrim: buildDynamicWhatToTrim(canonicalResume, finalBulletsShipped),
       certifications: Array.isArray(canonicalResume?.certifications) ? canonicalResume.certifications : [],
       achievements: Array.isArray(canonicalResume?.achievements) ? canonicalResume.achievements : [],
       languages: Array.isArray(canonicalResume?.languages) ? canonicalResume.languages : [],
       links: Array.isArray(canonicalResume?.links) ? canonicalResume.links : [],
-      bullets,
+      bullets: finalBulletsShipped,
       emptyRewritesFilled: finalEmptyGuard.filledCount,
       emptyRewritesRemoved: finalEmptyGuard.removedCount,
       skillsWriterAudit,

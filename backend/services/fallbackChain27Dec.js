@@ -98,7 +98,7 @@ export const FALLBACK_CHAIN = [
  *   actualModel:string|null, attemptRole:string|null}>}
  *   response null = teeno attempt fail, caller template lagaye.
  */
-export async function runFallbackChain({ lane, generate, request, validate, primaryModel } = {}) {
+export async function runFallbackChain({ lane, generate, request, validate, primaryModel, pipelineRetryBudget = null } = {}) {
   // Round55: primaryModel ['evil/model'] paid lane tak, text ['ok']
   // usable fake, actualModel array trace/admin tak — sirf asal string.
   if (typeof lane !== 'string' || !lane) lane = 'unknown'
@@ -119,6 +119,13 @@ export async function runFallbackChain({ lane, generate, request, validate, prim
 
   for (let i = 0; i < chain.length; i++) {
     const attempt = chain[i]
+    // Sprint 5F: attempt 0 is the primary call; retries (i > 0) share the ONE pipelineRetryBudget.
+    if (i > 0 && pipelineRetryBudget && typeof pipelineRetryBudget.consume === 'function') {
+      if (!pipelineRetryBudget.consume(lane, `fallback_${attempt.role}`)) {
+        trace.push({ role: attempt.role, model: attempt.model, status: 'skipped_budget_exhausted', attemptIndex: i })
+        break
+      }
+    }
     const repairBrief = repairFaults?.length
       ? buildRepairBrief({ lane, faults: repairFaults, previousOutput: repairPreviousOutput }) : null
     const reqRaw = typeof request === 'function' ? request(attempt, i, repairBrief) : request
@@ -133,6 +140,9 @@ export async function runFallbackChain({ lane, generate, request, validate, prim
     try {
       const response = await generate({
         ...req,
+        lane,
+        isRetry: i > 0,
+        retryAttempt: i,
         model: attempt.model,
         preferredProvider: 'openrouter',
         // The chain runs from here; the gateway's inner fallback stays off,

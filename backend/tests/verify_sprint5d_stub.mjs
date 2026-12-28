@@ -176,5 +176,42 @@ await test('(e) dynamicActionPlanAgent maxTokens <= 2800', () => {
   assert.ok(Number(m[1]) <= 2800, `expected maxTokens <= 2800, got ${m[1]}`)
 })
 
+// (f) Sprint 5E: all 6 live dangling tails (incl. lowercase connectors & ellipses) stripped + no fullResumeRewrite bypass
+await test('(f) Sprint 5E strips all 6 dangling ", using X." tails (incl. ellipses & lowercase connectors) and closes fullResumeRewrite bypass', async () => {
+  const { buildShippedReport } = await import('../utils/canonicalShippedSchema.js')
+  const { hasTackedWeaveClause } = await import('../agents/resume/bulletEngine/jdWeaveFallback.js')
+  const tails = [
+    { kw: 'KPI Reporting', tail: ', using KPI Reporting.' },
+    { kw: 'HIPAA', tail: ', using HIPAA and PHI.' },
+    { kw: 'Recurring Reporting', tail: ', using Recurring Reporting at COREWELL...' },
+    { kw: 'Clinical Data', tail: ', using Clinical Data.' },
+    { kw: 'Supply Chain', tail: ', using Supply Chain.' },
+    { kw: 'FastAPI', tail: ', using FastAPI.' },
+  ]
+  const rawBullets = tails.map((t, i) => ({
+    bulletId: `exp_001_b0${i + 1}`,
+    section: 'experience',
+    original: `Delivered operational reporting workflow batch ${i + 1} across regional teams.`,
+    rewritten: `Delivered operational reporting workflow batch ${i + 1} across regional teams${t.tail}`,
+    addedKeywords: [t.kw],
+  }))
+  const report = buildShippedReport({
+    reportUnlocked: true,
+    rewriteQualityGate: { bulletEngine: { weavePlan: { weaveGate: { target: 6 }, skillAssignments: [] } } },
+    resume_agent: { allBulletRewrites: rawBullets },
+  }, { bullets: rawBullets })
+  for (let i = 0; i < tails.length; i++) {
+    const shipped = report.bullets[i].text
+    assert.equal(hasTackedWeaveClause(shipped, report.bullets[i].originalText), false, `tail leaked: "${shipped}"`)
+    assert.ok(!/,\s*using\s+/i.test(shipped), `dangling ", using" survived: "${shipped}"`)
+  }
+  assert.equal(report.weaves.wovenTotal, 0, 'stripped dangling tails must count 0 woven')
+
+  const frr = read('backend/agents/resume/synthesis/fullResumeRewrite.js')
+  assert.ok(frr.includes('const finalBulletsShipped = shippedResume.bullets'), 'fullResumeRewrite must return shippedResume.bullets')
+  assert.ok(frr.includes('bullets: finalBulletsShipped'), 'fullResumeRewrite return object must use finalBulletsShipped')
+  assert.ok(frr.includes('rewrittenSummary: finalSummaryShipped'), 'fullResumeRewrite must return shippedResume.summary')
+})
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed (STUB / LOCAL ONLY — 0 paid API calls)`)
 process.exit(failed > 0 ? 1 : 0)

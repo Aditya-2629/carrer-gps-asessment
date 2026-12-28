@@ -1390,25 +1390,31 @@ export function composeBlockReasons(loop, finalGate) {
 export async function runQualityLanes(resume, {
   llmGenerate = null, writerRetryFn = null, domainLabel = '', maxWriterCalls = 3,
   originalBullets = null, keywords = [], includePrepProse = true,
-  originalSummary = '', claimableYears = null,
+  originalSummary = '', claimableYears = null, pipelineRetryBudget = null,
 } = {}) {
   // Verify11: the deterministic rebuild needs the candidate's own
   // summary to know its declared must-cover facts; without it the
   // code summary shipped thin and blocked on its own coverage.
   const declaredSummary = originalSummary || resume.originalSummary || ''
   // The call count is the real count (mock/live both); the estimate is labelled separately.
-  // Sprint 4: enforce ONE hard cap (LANE_LLM_MAX_CALLS = 4) across ALL internal
-  // qualityLanes LLM calls (criticTense + summaryBestOf2 + reader + summaryFix loops).
+  // Sprint 5F: when a shared pipelineRetryBudget is provided, consume from IT
+  // instead of a separate hidden 4-call pool. Otherwise fall back to LANE_LLM_MAX_CALLS.
   const callCounts = {}
-  const laneLlmBudget = { used: 0, max: LANE_LLM_MAX_CALLS }
+  const laneLlmBudget = pipelineRetryBudget || { used: 0, max: LANE_LLM_MAX_CALLS }
   const baseGenerate = gen(llmGenerate)
   const countingGenerate = async (params) => {
     const purpose = params?.purpose || 'unknown'
-    if (laneLlmBudget.used >= laneLlmBudget.max) {
+    if (pipelineRetryBudget && typeof pipelineRetryBudget.consume === 'function') {
+      if (!pipelineRetryBudget.consume('quality_lanes', purpose)) {
+        callCounts[`${purpose}:capped`] = (callCounts[`${purpose}:capped`] || 0) + 1
+        return { text: '', content: '', capped: true, reason: 'pipeline_retry_budget_exhausted' }
+      }
+    } else if (laneLlmBudget.used >= laneLlmBudget.max) {
       callCounts[`${purpose}:capped`] = (callCounts[`${purpose}:capped`] || 0) + 1
       return { text: '', content: '', capped: true, reason: 'lane_llm_budget_exhausted' }
+    } else {
+      laneLlmBudget.used += 1
     }
-    laneLlmBudget.used += 1
     callCounts[purpose] = (callCounts[purpose] || 0) + 1
     return baseGenerate(params)
   }

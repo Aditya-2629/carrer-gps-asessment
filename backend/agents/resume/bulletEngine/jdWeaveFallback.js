@@ -1156,7 +1156,7 @@ const TACKED_CLAUSE_PATTERNS = [
   /\bdemonstrating\s+[^.;]{1,50}\s+(skill|expertise|proficiency)\b/i,
   /\bhighlighting\s+[^.;]{1,50}\s+(skill|expertise)\b/i,
 ]
-const DANGLING_TAIL_RE = /,\s*(using|leveraging|via|with)\s+([A-Z][^.;,]{1,40})\.?\s*$/
+const DANGLING_TAIL_RE = /,\s*(using|leveraging|via|with)\s+([A-Z][^.;,]{1,80})(?:\.{1,3})?\s*$/
 export function hasTackedWeaveClause(text = '', original = '') {
   const s = String(text || '')
   if (TACKED_CLAUSE_PATTERNS.some((re) => re.test(s))) return true

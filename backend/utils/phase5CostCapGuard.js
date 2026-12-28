@@ -150,11 +150,15 @@ export function createPhase5Ledger({
     model = 'unknown',
     provider = 'openrouter',
     isFree = null,
+    durationMs = 0,
     inputTokens = null,
     outputTokens = null,
+    inTokens = null,
+    outTokens = null,
     maxTokens = 4096,
     costUsd = null,
     fallbackReason = null,
+    isRetry = null,
     retryAttempt = 0,
     generationId = null,
     reservationId = null,
@@ -162,6 +166,11 @@ export function createPhase5Ledger({
     if (reservationId) inFlightReservations.delete(reservationId)
     const exactModel = String(model || 'unknown')
     const resolvedIsFree = typeof isFree === 'boolean' ? isFree : exactModel.endsWith(':free')
+    const resolvedInTokens = Number.isFinite(inputTokens) ? inputTokens : (Number.isFinite(inTokens) ? inTokens : null)
+    const resolvedOutTokens = Number.isFinite(outputTokens) ? outputTokens : (Number.isFinite(outTokens) ? outTokens : null)
+    const resolvedRetryAttempt = Number.isFinite(retryAttempt) ? retryAttempt : 0
+    const resolvedIsRetry = typeof isRetry === 'boolean' ? isRetry : resolvedRetryAttempt > 0
+    const resolvedDurationMs = Number.isFinite(durationMs) && durationMs >= 0 ? Math.round(durationMs) : 0
     let resolvedCostUsd = null
     let costEstimated = false
     let costSource = 'openrouter_actual'
@@ -173,29 +182,70 @@ export function createPhase5Ledger({
       resolvedCostUsd = Number(costUsd)
       costSource = 'openrouter_actual'
     } else {
-      resolvedCostUsd = estimateFallbackCostUsd({ model: exactModel, inputTokens, outputTokens, maxTokens })
+      resolvedCostUsd = estimateFallbackCostUsd({ model: exactModel, inputTokens: resolvedInTokens, outputTokens: resolvedOutTokens, maxTokens })
       costEstimated = true
       costSource = 'conservative_fallback_estimate'
     }
 
+    const resolvedLane = String(lane || purpose || 'unknown')
+    const resolvedPurpose = String(purpose || lane || 'unknown')
     const entry = {
       timestamp,
-      lane: String(purpose || lane || 'unknown'),
+      lane: resolvedLane,
+      purpose: resolvedPurpose,
+      durationMs: resolvedDurationMs,
       model: exactModel,
       provider: String(provider || 'openrouter'),
       isFree: resolvedIsFree,
-      inputTokens: Number.isFinite(inputTokens) ? inputTokens : null,
-      outputTokens: Number.isFinite(outputTokens) ? outputTokens : null,
+      inputTokens: resolvedInTokens,
+      outputTokens: resolvedOutTokens,
+      inTokens: resolvedInTokens,
+      outTokens: resolvedOutTokens,
       costUsd: resolvedCostUsd,
       costInr: Number((resolvedCostUsd * fx).toFixed(4)),
       costEstimated,
       costSource,
       fallbackReason: fallbackReason ? String(fallbackReason) : null,
-      retryAttempt: Number.isFinite(retryAttempt) ? retryAttempt : 0,
+      isRetry: resolvedIsRetry,
+      retryAttempt: resolvedRetryAttempt,
       generationId: generationId ? String(generationId) : null,
     }
     entries.push(entry)
     return entry
+  }
+
+  /**
+   * Sprint 5F: Per-lane time & cost aggregator.
+   */
+  const getPerLaneSummary = () => {
+    const map = new Map()
+    let totalInr = 0
+    for (const e of entries) {
+      const key = e.lane || e.purpose || 'unknown'
+      if (!map.has(key)) {
+        map.set(key, { lane: key, calls: 0, retries: 0, totalTimeMs: 0, totalTokens: 0, costInr: 0 })
+      }
+      const row = map.get(key)
+      row.calls += 1
+      if (e.isRetry) row.retries += 1
+      row.totalTimeMs += e.durationMs || 0
+      row.totalTokens += (e.inTokens || 0) + (e.outTokens || 0)
+      row.costInr += e.costInr || 0
+      totalInr += e.costInr || 0
+    }
+    return [...map.values()].map((r) => ({
+      ...r,
+      costInr: Number(r.costInr.toFixed(4)),
+      pctOfSpend: totalInr > 0 ? Number(((r.costInr / totalInr) * 100).toFixed(1)) : 0,
+    }))
+  }
+
+  const formatPerLaneTable = () => {
+    const rows = getPerLaneSummary()
+    const header = 'lane | calls | retries | totalTimeMs | totalTokens | costInr | % of spend'
+    const sep = '---|---|---|---|---|---|---'
+    const body = rows.map((r) => `${r.lane} | ${r.calls} | ${r.retries} | ${r.totalTimeMs} | ${r.totalTokens} | ${r.costInr.toFixed(4)} | ${r.pctOfSpend.toFixed(1)}%`)
+    return [header, sep, ...body].join('\n')
   }
 
   /**
@@ -242,6 +292,8 @@ export function createPhase5Ledger({
     reserveCost,
     releaseReservation,
     recordCall,
+    getPerLaneSummary,
+    formatPerLaneTable,
     getReconciliationSummary,
     getInFlightCount: () => inFlightReservations.size,
     getEntries: () => [...entries],
