@@ -312,6 +312,19 @@ export default function AnalysisLoader() {
   // bilkul nahi), phir hi full start. Poll error counter + getReport
   // fallback + SSE reconnect — ek rasta band ho to dusra report layega.
   useEffect(() => {
+    // Preview link (?userId=...) loading screen par aa jaye to report
+    // par bhejo — yahan job start/resume kabhi nahi, paid regen risk.
+    const previewUid = (() => {
+      try {
+        const v = new URLSearchParams(window.location.search).get('userId') || ''
+        return /^[A-Za-z0-9_-]{8,64}$/.test(v) ? v : null
+      } catch (_e) { return null }
+    })()
+    if (previewUid) {
+      navigateReplace(`/report?userId=${encodeURIComponent(previewUid)}`)
+      setPhase(PHASES.REPORT)
+      return
+    }
     if (!userId || window.location.search.includes('preview=true') || window.location.search.includes('mock=true')) return
 
     // Completed report already in store (Back/forward, re-OTP with same

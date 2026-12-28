@@ -825,12 +825,23 @@ function ReportDashboardContent({ sharedReportId = null }) {
     window.location.search.includes('mock=true') ||
     window.location.pathname.toLowerCase() === '/report-preview'
   )
+  // Admin preview link (/report?userId=...): READ-ONLY. Report store
+  // mein na mile to bhi AnalysisLoader kabhi nahi khulega — loader
+  // auto start/resume job karta hai, matlab preview dekhne par paid
+  // regeneration ka risk (28 Dec check). Sirf GET recovery chalegi;
+  // na mile to Case 3 (No Assessment), generation kabhi nahi.
+  const previewUserId = (() => {
+    try {
+      const v = new URLSearchParams(window.location.search).get('userId') || ''
+      return /^[A-Za-z0-9_-]{8,64}$/.test(v) ? v : null
+    } catch (_e) { return null }
+  })()
 
   // Recovery race fix: report store mein nahi hai aur userId/email hai
   // to pehle frame se recovering — warna Case 2 loader recovery ke
   // beech mein POST karke duplicate generation trigger kar deta tha.
   const [isRecovering, setIsRecovering] = useState(
-    Boolean(sharedReportId) || (!storeReportData && Boolean(userId || email))
+    Boolean(sharedReportId) || (!storeReportData && Boolean(previewUserId || userId || email))
   )
   const [sharedReportError, setSharedReportError] = useState(false)
   // Pehla render report data se deterministic: async teaser-config
@@ -952,13 +963,13 @@ function ReportDashboardContent({ sharedReportId = null }) {
   useEffect(() => {
     if (sharedReportId || storeReportData || isMockPreview) { setIsRecovering(false); return }
     if (hasAttemptedRecovery.current) return
-    if (!userId && !email) { setIsRecovering(false); return }
+    if (!previewUserId && !userId && !email) { setIsRecovering(false); return }
 
     hasAttemptedRecovery.current = true
     let isMounted = true
     setIsRecovering(true)
 
-    api.getReport({ userId, email })
+    api.getReport(previewUserId ? { userId: previewUserId } : { userId, email })
       .then((report) => {
         if (isMounted && report) {
           setReportData(report)
@@ -972,7 +983,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
       })
 
     return () => { isMounted = false }
-  }, [storeReportData, userId, email, isMockPreview, setReportData])
+  }, [storeReportData, userId, email, previewUserId, isMockPreview, setReportData])
 
   // Auto-refetch full unredacted report when unlocked but cached storeReportData still contains teaser redactions
   const hasRefetchedUnlockedRef = useRef(false)
@@ -1100,7 +1111,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
   const hasAssessmentData = Boolean(formData && Object.keys(formData).length > 0)
   // Shared route / shared error par loader kabhi nahi: galat /report/:id
   // logged-in candidate ko regeneration path par dhakel deta tha.
-  if (!sharedReportId && !sharedReportError && !storeReportData && !isMockPreview && userId && (hasAssessmentData || hasResumeData || email)) {
+  if (!sharedReportId && !sharedReportError && !storeReportData && !isMockPreview && !previewUserId && userId && (hasAssessmentData || hasResumeData || email)) {
     return <AnalysisLoader />
   }
 
