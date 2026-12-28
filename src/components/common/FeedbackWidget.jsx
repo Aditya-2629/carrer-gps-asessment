@@ -208,7 +208,7 @@ export default function FeedbackWidget({ appName = 'Career GPS', version = '1.0.
         type="button"
         onClick={() => setOpen(true)}
         aria-label="Send feedback or report a bug"
-        data-floating="feedback" className="fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom))] left-3 right-auto sm:left-auto sm:bottom-5 sm:right-5 z-[9990] inline-flex min-h-[40px] sm:min-h-0 items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--surface-card)]/95 px-2.5 py-2 sm:px-3.5 sm:py-2.5 text-xs font-semibold text-[var(--text-primary)] shadow-lg backdrop-blur-md transition-all hover:-translate-y-0.5 hover:border-[var(--primary)] hover:shadow-xl active:scale-95 cursor-pointer"
+        data-floating="feedback" className="fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom))] left-3 right-auto sm:left-auto sm:bottom-5 sm:right-5 z-[9990] inline-flex min-h-[36px] sm:min-h-0 items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--surface-card)]/95 px-2.5 py-2 sm:px-3.5 sm:py-2.5 text-xs font-semibold text-[var(--text-primary)] shadow-lg backdrop-blur-md transition-all hover:-translate-y-0.5 hover:border-[var(--primary)] hover:shadow-xl active:scale-95 cursor-pointer"
       >
         <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--primary-light)] text-[var(--primary)]">
           <MessageSquarePlus className="h-3.5 w-3.5" />

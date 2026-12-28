@@ -7,7 +7,33 @@ import { useEffect, useRef, useState } from 'react'
  * and browsers without WebM alpha (iPhone Safari — no black box).
  * Clips are lazy-imported data-URI modules (connector cannot push binary);
  * each mood downloads only when its screen/section is near.
+ *
+ * iPhone black box (28 Dec): modern iOS Safari now answers canPlayType
+ * 'video/webm; codecs="vp9"' with a non-empty string (VP9 playback exists),
+ * but WebKit still does not composite the WebM alpha channel — the
+ * transparent area renders as a solid black box and the poster is hidden
+ * once the video plays. canPlayType alone is therefore NOT proof of alpha
+ * support. Apple WebKit (every iOS browser + macOS Safari) always takes
+ * the poster path: the fallback pose is an animated transparent WebP, so
+ * the mascot still moves on iPhone, just without the black box. A runtime
+ * corner-pixel check on the first playing frame is the safety net for any
+ * other browser that claims VP9 but drops alpha.
  */
+export function webmAlphaSupported() {
+  if (typeof document === 'undefined' || typeof navigator === 'undefined') return false
+  const probe = document.createElement('video')
+  if (probe.canPlayType('video/webm; codecs="vp9"') === '') return false
+  const ua = navigator.userAgent || ''
+  // iPhone/iPad/iPod (any browser there is WebKit) + iPadOS desktop-UA.
+  const isIOS =
+    /iP(hone|ad|od)/.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  // macOS Safari (and every iOS browser) reports an Apple vendor;
+  // Chrome/Edge report Google, Firefox reports empty — both composite
+  // WebM alpha correctly and keep the video.
+  const isAppleWebKit = (navigator.vendor || '').startsWith('Apple')
+  return !isIOS && !isAppleWebKit
+}
 export const POSE_TO_MOOD = {
   wave: 'wave',
   happy: 'happy',
@@ -92,16 +118,52 @@ export default function MascotReaction({
   useEffect(() => {
     setVideoPlaying(false)
     setVideoFailed(false)
+    alphaCheckedRef.current = false
   }, [file])
   const hasLoadedRef = useRef(false)
+  const alphaCheckedRef = useRef(false)
+
+  // Safety net: if a browser plays the VP9 clip but drops its alpha, the
+  // transparent corners arrive as opaque black. The mascot never touches
+  // the frame corners (verified on every clip/poster), so four opaque
+  // near-black corners = black box — fall back to the transparent poster.
+  const checkVideoAlpha = () => {
+    const v = videoRef.current
+    if (!v || alphaCheckedRef.current || v.videoWidth === 0) return
+    alphaCheckedRef.current = true
+    try {
+      const canvas = document.createElement('canvas')
+      canvas.width = 48
+      canvas.height = 48
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })
+      if (!ctx) return
+      ctx.drawImage(v, 0, 0, 48, 48)
+      const corners = [[1, 1], [46, 1], [1, 46], [46, 46]]
+      const blackBox = corners.every(([x, y]) => {
+        const d = ctx.getImageData(x, y, 1, 1).data
+        return d[3] === 255 && d[0] < 16 && d[1] < 16 && d[2] < 16
+      })
+      if (blackBox) {
+        setVideoPlaying(false)
+        setVideoFailed(true)
+      }
+    } catch {
+      // Canvas read blocked — keep the video rather than guess.
+    }
+  }
+
+  const scheduleAlphaCheck = () => {
+    const v = videoRef.current
+    if (!v || alphaCheckedRef.current) return
+    if ('requestVideoFrameCallback' in v) v.requestVideoFrameCallback(() => checkVideoAlpha())
+    else window.setTimeout(checkVideoAlpha, 150)
+  }
 
   useEffect(() => {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const conn = navigator.connection
     const slow = conn && (conn.saveData || /(^|-)2g$/.test(conn.effectiveType || ''))
-    const probe = document.createElement('video')
-    const webmOk = probe.canPlayType('video/webm; codecs="vp9"') !== ''
-    if (reduced || !webmOk) setPosterOnly(true)
+    if (reduced || !webmAlphaSupported()) setPosterOnly(true)
     else if (slow && !eager) setTapToPlay(true)
   }, [eager])
 
@@ -183,10 +245,10 @@ export default function MascotReaction({
           playsInline
           preload="none"
           src={asset.video}
-          onPlaying={() => setVideoPlaying(true)}
+          onPlaying={() => { setVideoPlaying(true); scheduleAlphaCheck() }}
           onError={() => { setVideoPlaying(false); setVideoFailed(true) }}
           aria-hidden="true"
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', filter: blazerFilter(mood) }}
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', background: 'transparent', filter: blazerFilter(mood) }}
         />
       )}
       {tapToPlay && !started && !posterOnly && (

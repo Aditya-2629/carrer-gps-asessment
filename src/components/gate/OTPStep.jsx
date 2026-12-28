@@ -79,8 +79,10 @@ export default function OTPStep() {
       // generation nahi. Answers badle hon to purana report saaf.
       if (!keepCompletedReport) setReportData(null)
       setTimeout(() => {
-        setPhase(PHASES.LOADING)
+        // Push /loading once; loader replaces it with /report, so Back
+        // from the report lands on the assessment, never /loading.
         navigateTo('/loading')
+        setPhase(PHASES.LOADING)
       }, 720)
     },
     onError: (err) => {

@@ -1,4 +1,4 @@
-import { useState, useEffect, lazy, Suspense } from 'react'
+import { useState, useEffect, useLayoutEffect, lazy, Suspense } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import useAppStore, { PHASES } from './store/useAppStore'
 import GatePhase from './components/gate/GatePhase'
@@ -6,6 +6,7 @@ import { GlobalToast } from './components/common/Toast'
 // Bundle (25 Dec, round 2): floating feedback widget loads after first paint.
 const FeedbackWidget = lazy(() => import('./components/common/FeedbackWidget'))
 import { trackAnalytics } from './lib/analytics'
+import { isLoadingPath } from './lib/navigation'
 
 // Bundle (25 Dec): landing first paint is GatePhase only. Assessment,
 // analysis loader (gsap/confetti mascot) and report load on phase entry.
@@ -30,12 +31,23 @@ export default function App() {
 
   useEffect(() => {
     const handleLocationChange = () => {
+      const st = useAppStore.getState()
+      // Stray /loading entry (old session, Forward button, tab-hash
+      // replace on a loading URL): a finished report must never sit
+      // under a /loading URL (28 Dec live: Back -> URL /loading,
+      // content report ka). Replace that entry with /report in place,
+      // so Back skips /loading entirely and no generation restarts.
+      if (isLoadingPath(window.location.pathname) && (st.phase === PHASES.REPORT || st.reportData)) {
+        window.history.replaceState(null, '', '/report')
+        if (st.phase !== PHASES.REPORT) st.setPhase(PHASES.REPORT)
+        setPathname('/report')
+        return
+      }
       setPathname(window.location.pathname)
       // Back/forward sync: /report replaces /loading in history, so Back
       // lands on '/'. Phase must follow the URL or the report re-renders
       // on '/' (dead Back button). Report data stays in the store, so
       // Forward to /report shows the same report, no regeneration.
-      const st = useAppStore.getState()
       if (window.location.pathname === '/' && (st.phase === PHASES.REPORT || st.phase === PHASES.LOADING)) {
         st.setCurrentStep(0, -1)
         st.setPhase(PHASES.ASSESSMENT)
@@ -44,6 +56,17 @@ export default function App() {
 
     window.addEventListener('popstate', handleLocationChange)
     return () => window.removeEventListener('popstate', handleLocationChange)
+  }, [])
+
+  // Same guard on first paint (refresh/restore directly on /loading
+  // with a completed report in the store): fix the URL before paint.
+  useLayoutEffect(() => {
+    const st = useAppStore.getState()
+    if (isLoadingPath(window.location.pathname) && (st.phase === PHASES.REPORT || st.reportData)) {
+      window.history.replaceState(null, '', '/report')
+      if (st.phase !== PHASES.REPORT) st.setPhase(PHASES.REPORT)
+      setPathname('/report')
+    }
   }, [])
 
   // Send initial landing visitor heartbeat & keepalive every 90s
@@ -96,7 +119,7 @@ export default function App() {
   }
 
   // Public Loading Route
-  const isLoadingRoute = ['/loading', '/analysis-loading'].includes(pathname.toLowerCase())
+  const isLoadingRoute = isLoadingPath(pathname)
   if (isLoadingRoute) {
     return (
       <>

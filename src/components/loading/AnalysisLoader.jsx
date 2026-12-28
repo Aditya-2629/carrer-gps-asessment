@@ -228,11 +228,12 @@ export default function AnalysisLoader() {
       })
     }
     setTimeout(() => {
+      // Replace /loading in history FIRST: Back from /report must not
+      // return here and restart generation, and the report must never
+      // render under a /loading URL (28 Dec live symptom).
+      navigateReplace('/report')
       setReportData(normalized)
       setPhase(PHASES.REPORT)
-      // Replace /loading in history: Back from /report must not return
-      // here and restart generation.
-      navigateReplace('/report')
     }, reduceMotion ? 60 : 700)
   }
 
@@ -317,8 +318,8 @@ export default function AnalysisLoader() {
     // answers, tab restore): never auto-start a new generation — go
     // straight to the existing report. Zero paid calls on this path.
     if (useAppStore.getState().reportData) {
-      setPhase(PHASES.REPORT)
       navigateReplace('/report')
+      setPhase(PHASES.REPORT)
       return
     }
 
@@ -380,8 +381,8 @@ export default function AnalysisLoader() {
           // Persisted job gaya (TTL/ownership) — purana id saaf, fresh begin.
           // Lekin completed report store mein ho to fresh generation kabhi nahi.
           if (useAppStore.getState().reportData) {
-            setPhase(PHASES.REPORT)
             navigateReplace('/report')
+            setPhase(PHASES.REPORT)
             return
           }
           clearPersistedReportJobId(userId)
