@@ -16,6 +16,9 @@ import {
   buildThoughtLeadershipUserPrompt,
   safeExtractString,
 } from './linkedinSynthesis.prompt.js'
+// Round63: ['8']/['10']/true Number()/String() se asal score/YOE/role fake
+const n63=(v)=>typeof v==='number'&&Number.isFinite(v)?v:typeof v==='string'&&/^-?\d+(?:\.\d+)?$/.test(v.trim())?Number(v.trim()):null
+const s63=(v)=>typeof v==='string'?v:''
 
 /**
  * Extracts and sanitizes verified skills from resume context.
@@ -30,7 +33,7 @@ function extractVerifiedSkills(resumeContext = {}) {
     []
 
   return (Array.isArray(rawSkills) ? rawSkills : [])
-    .map((s) => (typeof s === 'string' ? s.trim() : s?.name || s?.skill || ''))
+    .map((s) => (typeof s === 'string' ? s.trim() : s63(s?.name) || s63(s?.skill)))
     .filter((s) => s.length >= 2)
 }
 
@@ -64,7 +67,8 @@ export function buildDeterministicThoughtLeadership(
   projects = [],
   isGhost = false
 ) {
-  const role = String(targetRole || 'your target role').trim()
+  const role = s63(targetRole).trim() || 'your target role'
+  isGhost = isGhost === true
   const isFinance = /finance|financial|accountant|accounting|audit|tax|cpa|banking/i.test(role)
   const isHealth = /nurse|nursing|health|clinical|medical|hospital|patient/i.test(role)
   const isSales = /sales|account executive|b2b|marketing|revenue|bizdev/i.test(role)
@@ -72,8 +76,9 @@ export function buildDeterministicThoughtLeadership(
   const isDevops = /devops|cloud|sre|infrastructure/i.test(role)
   const isSWE = !isFinance && !isHealth && !isSales && !isData && !isDevops
 
-  const skills = Array.isArray(coreSkills) && coreSkills.length > 0
-    ? coreSkills
+  const cleanSkills = Array.isArray(coreSkills) ? coreSkills.filter((s) => typeof s === 'string' && s.trim()) : []
+  const skills = cleanSkills.length > 0
+    ? cleanSkills
     : ['core domain methodology', 'key execution metrics']
 
   const skill1 = skills[0] || 'core domain methodology'
@@ -85,7 +90,7 @@ export function buildDeterministicThoughtLeadership(
   const topProj = Array.isArray(projects) && projects.length > 0 ? projects[0] : null
   const projName = typeof topProj === 'string'
     ? topProj
-    : (topProj?.name || topProj?.title || `${skill1} Scalability Pipeline`)
+    : (s63(topProj?.name) || s63(topProj?.title) || `${skill1} Scalability Pipeline`)
 
   let templates = []
 
@@ -274,14 +279,14 @@ function mergeWithDefaults(llmOutput, fallback) {
     substanceVsFluffScore: Number.isFinite(audit.substanceVsFluffScore)
       ? Math.max(0, Math.min(100, Math.round(audit.substanceVsFluffScore)))
       : fallback.thoughtLeadershipAudit.substanceVsFluffScore,
-    verdict: audit.verdict || fallback.thoughtLeadershipAudit.verdict,
+    verdict: s63(audit.verdict) || fallback.thoughtLeadershipAudit.verdict,
     identifiedThemes: Array.isArray(audit.identifiedThemes) && audit.identifiedThemes.length > 0
-      ? audit.identifiedThemes
+      ? audit.identifiedThemes.filter((x) => typeof x === 'string')
       : fallback.thoughtLeadershipAudit.identifiedThemes,
     missingDomainThemes: Array.isArray(audit.missingDomainThemes) && audit.missingDomainThemes.length > 0
-      ? audit.missingDomainThemes
+      ? audit.missingDomainThemes.filter((x) => typeof x === 'string')
       : fallback.thoughtLeadershipAudit.missingDomainThemes,
-    critique: audit.critique || fallback.thoughtLeadershipAudit.critique,
+    critique: s63(audit.critique) || fallback.thoughtLeadershipAudit.critique,
   }
 
   // Ensure exactly 3 actionable post templates
@@ -290,16 +295,16 @@ function mergeWithDefaults(llmOutput, fallback) {
     mergedTemplates = llmOutput.actionablePostTemplates.slice(0, 3).map((t, idx) => {
       const fb = fallback.actionablePostTemplates[idx] || fallback.actionablePostTemplates[0]
       return {
-        format: t.format || fb.format,
-        title: t.title || t.topic || t.format || fb.format,
-        topic: t.topic || t.title || t.format || fb.format,
-        hook: t.hook || fb.hook,
-        bodyOutline: t.bodyOutline || fb.bodyOutline,
-        callToAction: t.callToAction || fb.callToAction,
+        format: s63(t?.format) || fb.format,
+        title: s63(t?.title) || s63(t?.topic) || s63(t?.format) || fb.format,
+        topic: s63(t?.topic) || s63(t?.title) || s63(t?.format) || fb.format,
+        hook: s63(t?.hook) || fb.hook,
+        bodyOutline: s63(t?.bodyOutline) || fb.bodyOutline,
+        callToAction: s63(t?.callToAction) || fb.callToAction,
         targetHashtags: Array.isArray(t.targetHashtags) && t.targetHashtags.length > 0
-          ? t.targetHashtags
+          ? t.targetHashtags.filter((x) => typeof x === 'string')
           : fb.targetHashtags,
-        recommendedMedia: t.recommendedMedia || fb.recommendedMedia,
+        recommendedMedia: s63(t?.recommendedMedia) || fb.recommendedMedia,
       }
     })
     // Pad to 3 if LLM returned fewer
@@ -314,9 +319,9 @@ function mergeWithDefaults(llmOutput, fallback) {
     mergedCalendar = llmOutput.thirtyDayCalendar.slice(0, 4).map((c, idx) => {
       const fb = fallback.thirtyDayCalendar[idx] || fallback.thirtyDayCalendar[0]
       return {
-        week: c.week || idx + 1,
-        theme: c.theme || fb.theme,
-        goal: c.goal || fb.goal,
+        week: n63(c?.week) ?? idx + 1,
+        theme: s63(c?.theme) || fb.theme,
+        goal: s63(c?.goal) || fb.goal,
       }
     })
   }
@@ -324,9 +329,9 @@ function mergeWithDefaults(llmOutput, fallback) {
   // Networking strategy
   const net = llmOutput.networkingAndCommentStrategy || {}
   const mergedNetworking = {
-    targetAccountsToEngage: net.targetAccountsToEngage || fallback.networkingAndCommentStrategy.targetAccountsToEngage,
-    commentFormula: net.commentFormula || fallback.networkingAndCommentStrategy.commentFormula,
-    weeklyCommentGoal: Number(net.weeklyCommentGoal || fallback.networkingAndCommentStrategy.weeklyCommentGoal),
+    targetAccountsToEngage: (Array.isArray(net.targetAccountsToEngage) ? net.targetAccountsToEngage.filter((x) => typeof x === 'string') : null) || fallback.networkingAndCommentStrategy.targetAccountsToEngage,
+    commentFormula: s63(net.commentFormula) || fallback.networkingAndCommentStrategy.commentFormula,
+    weeklyCommentGoal: n63(net.weeklyCommentGoal) ?? n63(fallback.networkingAndCommentStrategy.weeklyCommentGoal) ?? 0,
   }
 
   return {
@@ -368,7 +373,7 @@ export async function evaluateThoughtLeadershipAndSocialSeo({
       verdict: 'Posts data is not available — activity/thought leadership was not assessed.',
       thoughtLeadershipAudit: null, actionablePostTemplates: [], thirtyDayCalendar: [] }
   }
-  const isGhost = Boolean(activitySignals?.isGhostProfile || activitySignals?.postsAnalyzedCount === 0)
+  const isGhost = activitySignals?.isGhostProfile === true || activitySignals?.postsAnalyzedCount === 0 // Round80
   if (isGhost || options?.runLlm === false) {
     return { ...buildDeterministicThoughtLeadership(targetRole, coreSkills, projects, isGhost), status: 'assessed', isFallback: true, degraded: true, fallbackNote: 'Basic suggestions (deterministic fallback) — LLM synthesis was not available.' }
   }
@@ -432,13 +437,13 @@ export async function evaluateThoughtLeadershipAndSocialSeo({
     if (!parsed) {
       console.warn('[ThoughtLeadershipEvaluator] LLM returned empty/unparseable JSON, using deterministic fallback (labelled)')
       return { ...fallback, isFallback: true, degraded: true, fallbackNote: 'Basic suggestions (deterministic fallback) — LLM synthesis was not available.',
-        llmMeta: { provider: response?.provider || 'openrouter', actualModel: response?.actualModel || null, fallbackTriggered: Boolean(response?.fallbackTriggered), fallbackTrace: response?.fallbackTrace || [], usage: response?.usage || response?.tokens || null } }
+        llmMeta: { provider: response?.provider || 'openrouter', actualModel: response?.actualModel || null, fallbackTriggered: response?.fallbackTriggered === true, fallbackTrace: response?.fallbackTrace || [], usage: response?.usage || response?.tokens || null } }
     }
 
     if (response?.fallbackTriggered) console.warn('[ThoughtLeadershipEvaluator] fallback (OpenRouter-internal):', JSON.stringify(response.fallbackTrace))
     return { ...mergeWithDefaults(parsed, fallback), isFallback: false,
-      degraded: Boolean(response?.fallbackTriggered),
-      llmMeta: { provider: response?.provider || 'openrouter', actualModel: response?.actualModel || null, fallbackTriggered: Boolean(response?.fallbackTriggered), fallbackTrace: response?.fallbackTrace || [], usage: response?.usage || response?.tokens || null } }
+      degraded: response?.fallbackTriggered === true,
+      llmMeta: { provider: response?.provider || 'openrouter', actualModel: response?.actualModel || null, fallbackTriggered: response?.fallbackTriggered === true, fallbackTrace: response?.fallbackTrace || [], usage: response?.usage || response?.tokens || null } }
   } catch (err) {
     console.warn('[ThoughtLeadershipEvaluator] LLM synthesis failed, using deterministic fallback (labelled):', err.message)
     return { ...fallback, isFallback: true, degraded: true, fallbackNote: 'Basic suggestions (deterministic fallback) — LLM synthesis was not available.', fallbackReason: err.message }

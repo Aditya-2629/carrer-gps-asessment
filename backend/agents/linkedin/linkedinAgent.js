@@ -360,7 +360,7 @@ export function analyzeLinkedInProfile(rawProfile, resumeContext = {}, activityS
     version: LINKEDIN_AGENT_VERSION,
     computedAt: new Date().toISOString(),
     dataAvailable: true,
-    inferredFromResume: Boolean(profile.inferredFromResume),
+    inferredFromResume: profile.inferredFromResume === true, // Round80
     signals,
     score: scorecard.score,
     grade: scorecard.grade,
@@ -611,7 +611,7 @@ export async function evaluateLinkedIn({
           thoughtLeadership: thoughtLeadership || null,
           activitySignals: activitySignals || null } }
       : {}),
-    inferredFromResume: Boolean(normalized.inferredFromResume),
+    inferredFromResume: normalized.inferredFromResume === true,
     activitySignals: candidateActivitySignals,
     networkingRecommendation,
     thoughtLeadership: candidateThoughtLeadership,

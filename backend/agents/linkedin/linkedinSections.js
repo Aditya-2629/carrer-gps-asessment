@@ -9,7 +9,8 @@
  */
 
 const arr = (v) => (Array.isArray(v) ? v : [])
-const str = (v) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim())
+// Round64: array/object garbage String() se asal metric/skill fake na kare (asal number saal jaisa chale)
+const str = (v) => (typeof v === 'string' ? v.trim() : typeof v === 'number' && Number.isFinite(v) ? String(v) : '')
 const norm = (v) => str(v).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 const normKey = (v) => norm(v).replace(/\s+/g, '')
 

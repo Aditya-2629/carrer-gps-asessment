@@ -15,6 +15,7 @@
  * NO LLM calls. Fully deterministic.
  */
 
+const s72=(v)=>typeof v==='string'?v:'' // Round72 array text asal fake/crash nahi
 export const EVIDENCE_ANALYZER_VERSION = '1.0'
 
 /**
@@ -91,20 +92,22 @@ function buildEvidenceLookup(canonicalResume) {
  * @returns {{ evidenceLocated: boolean, reason: string | null }}
  */
 function validateObservationEvidence(observation, lookup) {
-  if (!observation.itemId && !observation.bulletId) {
+  if (!observation || typeof observation !== 'object' || Array.isArray(observation)) return { evidenceLocated: false, reason: 'invalid_observation' } // Round72 null/array obs crash/fake nahi
+  if ((observation.itemId && !s72(observation.itemId)) || (observation.bulletId && !s72(observation.bulletId))) return { evidenceLocated: false, reason: 'invalid_observation_id' } // Round72 array id global-grounded fake nahi
+  if (!s72(observation.itemId) && !s72(observation.bulletId)) {
     // Global observation — no specific evidence required
     return { evidenceLocated: true, reason: 'global_observation' }
   }
 
-  if (observation.itemId && !lookup.itemIds.has(observation.itemId)) {
+  if (s72(observation.itemId) && !lookup.itemIds.has(s72(observation.itemId))) {
     return {
       evidenceLocated: false,
       reason: `itemId "${observation.itemId}" not found in canonical resume`,
     }
   }
 
-  if (observation.bulletId && observation.bulletId !== observation.itemId) {
-    if (!lookup.bulletIds.has(observation.bulletId)) {
+  if (s72(observation.bulletId) && s72(observation.bulletId) !== s72(observation.itemId)) {
+    if (!lookup.bulletIds.has(s72(observation.bulletId))) {
       return {
         evidenceLocated: false,
         reason: `bulletId "${observation.bulletId}" not found in canonical resume`,
@@ -186,7 +189,7 @@ export function filterGroundedObservations(verifiedObservations) {
     if (!output || typeof output !== 'object') continue
     filtered[name] = {
       ...output,
-      observations: (output.observations || []).filter((o) => o && o.evidenceLocated !== false),
+      observations: (Array.isArray(output.observations) ? output.observations : []).filter((o) => o && o.evidenceLocated === true), // Round72 array evidenceLocated grounded fake nahi
     }
   }
   return filtered

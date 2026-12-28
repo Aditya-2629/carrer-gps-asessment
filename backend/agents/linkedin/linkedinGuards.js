@@ -31,7 +31,7 @@ export const LINKEDIN_LLM_ROUTING = {
   fallbackModels: LINKEDIN_OPENROUTER_MODELS.slice(1),
 }
 const arr = (v) => (Array.isArray(v) ? v : [])
-const str = (v) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim())
+const str = (v) => (typeof v === 'string' ? v.trim() : (typeof v === 'number' && Number.isFinite(v) ? String(v) : '')) // Round66: array skill/headline String() se asal LinkedIn proof fake nahi
 // Round-7 normalization: NBSP/tab/double-space, ZWSP, combining
 // marks, fullwidth and Cyrillic-lookalike variants from lexicon
 // cannot escape. Matching for marks strip; paste-copy in output
@@ -39,7 +39,7 @@ const str = (v) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v
 // diacritics in name stay, removal regex combining marks flexible match does).
 const CYRILLIC_LOOKALIKE = { 'а':'a','е':'e','о':'o','р':'p','с':'c','х':'x','у':'y','і':'i','ј':'j','ѕ':'s','һ':'h','ԁ':'d','к':'k','м':'m','н':'h','т':'t','в':'b','А':'A','В':'B','Е':'E','К':'K','М':'M','Н':'H','О':'O','Р':'P','С':'C','Т':'T','Х':'X','І':'I','Ј':'J','Ѕ':'S' }
 export function normalizeGuardText(text, { stripMarks = true } = {}) {
-  let out = String(text || '').normalize('NFKC')
+  let out = str(text).normalize('NFKC') // Round66
     .replace(/[\u200b-\u200d\ufeff\u00ad]/g, '')
     .replace(/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\t]/g, ' ')
     .replace(/[аеорсхуіјѕһԁкмнтвАВЕКМНОРСТХІЈЅ]/g, (ch) => CYRILLIC_LOOKALIKE[ch] || ch)
@@ -96,6 +96,10 @@ const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const _normTextCache = new Map()
 const normalizedCached = (text) => {
   const raw = String(text || '')
+  // Round22 byte cap: count cap 25 tha par key poora resume/profile text
+  // ho sakta tha — 25 bade text chhote heap par tens of MB. Bada text
+  // cache nahi, seedha normalize (result wahi).
+  if (raw.length > 32768) return normalizeGuardText(raw)
   if (_normTextCache.has(raw)) return _normTextCache.get(raw)
   const n = normalizeGuardText(raw)
   if (_normTextCache.size > 24) _normTextCache.clear()
@@ -3858,7 +3862,7 @@ export function jdTitlesWithSource(resumeContext = {}, targetRole = '') {
   const target = cleanJdTitle(targetRole)
   const yoe = verifiedYoe({}, resumeContext)
   const bucketExp = ka.jdBucketExperience || resumeContext?.jdBucketExperience || null
-  const isSibling = Boolean(ka.jdBucketIsSibling || resumeContext?.jdBucketIsSibling)
+  const isSibling = ka.jdBucketIsSibling === true || resumeContext?.jdBucketIsSibling === true // Round80
   // Round-5: YOE authority is. targetRole client-controlled is — 'Senior
   // Data Analyst' target from likhne 1yr-type Senior JD titles not will
   // get; held from title also level will not increase; bucket default

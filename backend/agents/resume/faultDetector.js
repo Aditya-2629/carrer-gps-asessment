@@ -66,15 +66,16 @@ import { metricAttachmentIssues, bulletStrengthScore, roleWeightSanity,
 // labelled (critic v9/E break).
 const PLACEHOLDER_BRACKET_RE =
   /\[[^\]]*(?:\bX\b|Intern\/Part-time|ERP name|disclosable|dataset size|adopted:|runtime:)[^\]]*\]/gi
+const s66 = (v) => (typeof v === 'string' ? v : (typeof v === 'number' && Number.isFinite(v) ? String(v) : '')) // Round66: array role/date/text asal candidate fact fake nahi
 export const stripCandidatePlaceholders = (s) =>
-  String(s || '').replace(PLACEHOLDER_BRACKET_RE, ' ')
+  s66(s).replace(PLACEHOLDER_BRACKET_RE, ' ')
     .replace(/\s+/g, ' ').trim()
 
 const textOf = (v) => {
   if (!v) return ''
   if (typeof v === 'string') return stripCandidatePlaceholders(v)
   if (typeof v === 'object') {
-    return stripCandidatePlaceholders(v.text || v.name || '')
+    return stripCandidatePlaceholders(Array.isArray(v) ? '' : (v.text || v.name || ''))
   }
   return stripCandidatePlaceholders(v)
 }
@@ -93,8 +94,7 @@ export function normalizeResumeForFaults(resume = {}) {
       e.employmentType || e.roleType || e.jobType || e.type || ''),
     company: stripCandidatePlaceholders(e.company || ''),
     location: stripCandidatePlaceholders(e.location || ''),
-    dates: String(e.dates || e.duration ||
-      [e.startDate, e.endDate].filter(Boolean).join(' - ') || ''),
+    dates: s66(e.dates) || s66(e.duration) || [s66(e.startDate), s66(e.endDate)].filter(Boolean).join(' - '),
     bullets: (Array.isArray(e.bullets) ? e.bullets : [])
       .map(textOf).filter(Boolean),
   }))
@@ -102,9 +102,7 @@ export function normalizeResumeForFaults(resume = {}) {
     .map((e) => ({
       degree: stripCandidatePlaceholders(e.degree || e.title || ''),
       school: stripCandidatePlaceholders(e.school || e.institution || ''),
-      dates: String(e.dates || e.duration ||
-        [e.startDate, e.endDate].filter(Boolean).join(' - ') ||
-        (e.year ? String(e.year) : '')),
+      dates: s66(e.dates) || s66(e.duration) || [s66(e.startDate), s66(e.endDate)].filter(Boolean).join(' - ') || s66(e.year),
     }))
   const projects = (Array.isArray(r.projects) ? r.projects : [])
     .map((p) => ({
@@ -137,7 +135,7 @@ const MONTHS = {
 }
 
 function parseMonthYear(s, nowIdx) {
-  const t = String(s || '').trim().toLowerCase()
+  const t = s66(s).trim().toLowerCase()
   if (!t) return null
   if (/^(present|current|now|till date|to date|ongoing)$/.test(t)) {
     return nowIdx
@@ -154,7 +152,7 @@ function parseMonthYear(s, nowIdx) {
 }
 
 export function parseDateRange(dates, nowIdx) {
-  const parts = String(dates || '')
+  const parts = s66(dates)
     .split(/\s*(?:-|–|—|\bto\b)\s*/i).filter(Boolean)
   if (!parts.length) return null
   const start = parseMonthYear(parts[0], nowIdx)

@@ -67,8 +67,9 @@ function articleFix(t) {
 
 /** Remove every mention of one skill; returns repaired text. */
 export function removeSkillMention(text, skill) {
-  const forms = [skill, SKILL_ALIASES[String(skill).toLowerCase()]].filter(Boolean)
-  let t = String(text || '')
+  const sk64 = typeof skill === 'string' ? skill : ''
+  const forms = [sk64, SKILL_ALIASES[sk64.toLowerCase()]].filter(Boolean)
+  let t = typeof text === 'string' ? text : '' // Round64 array skill/text fake nahi
   for (const form of forms) {
     const sk = skillPattern(form)
     // Appendage clause carrying only the undeclared claim, no digit:
@@ -119,12 +120,14 @@ const LED_OPENER_RE = /^(led|lead|leads|leading|owned|own|owns|spearheaded|direc
 const LED_MID_RE = /\b(and|then)\s+(led|owned|spearheaded|directed|headed)\b/gi
 
 export function calibrateOwnershipText(text, { originalOwnership = 'unknown', isCurrentRole = false } = {}) {
+  text = typeof text === 'string' ? text : '' // Round73 array bullet passthrough/coercion se asal ownership claim nahi
+  originalOwnership = typeof originalOwnership === 'string' ? originalOwnership : 'unknown'
   const origRank = OWNERSHIP_RANK[originalOwnership] ?? 0
   if (origRank >= OWNERSHIP_RANK.led) return { text, changed: false }
   const rw = detectOwnership(text).ownership
   if (OWNERSHIP_RANK[rw] <= origRank) return { text, changed: false }
   const supported = originalOwnership === 'supported'
-  const present = Boolean(isCurrentRole)
+  const present = isCurrentRole === true // Round79 array isCurrent present-tense fake nahi
   // supported proof -> Supported/Support; contributed or unknown
   // (weak proof) -> Contributed to/Contribute to. Never a cut.
   const openerVerb = supported ? (present ? 'Support' : 'Supported')
@@ -171,8 +174,8 @@ const DELIVERABLE_OBJECT_RE =
 const PEOPLE_OBJECT_RE = /^(?:the\s+|a\s+|an\s+)?(?:team|manager|managers|stakeholders?|users?|clients?|leadership|engineers?|analysts?|department|business)\b/i
 
 export function upgradeDeliveryVerb(text, { original = '', isCurrentRole = false } = {}) {
-  const t = String(text || '')
-  const orig = String(original || '')
+  const t = typeof text === 'string' ? text : '' // Round73 array text/original coercion se asal verb upgrade nahi
+  const orig = typeof original === 'string' ? original : ''
   if (!t || !orig || t.startsWith('**')) return { text: t, changed: false }
   const openerOf = (s) => (String(s).trim().match(/^([A-Za-z]+(?:\s+on)?)\b/i)?.[1] || '').toLowerCase()
   const rwOpener = openerOf(t)
@@ -229,7 +232,7 @@ const BOLD_FILLER = new Set(('led lead owned built build delivered deliver respo
  * changed apart from ** markers: losing spans keep their words.
  */
 export function boldingCapStats(text) {
-  const t = String(text || '')
+  const t = typeof text === 'string' ? text : '' // Round64 array bolding fake nahi
   const spans = [...t.matchAll(/\*\*([^*]+)\*\*/g)].map((m) => m[1])
   const plainLength = t.replace(/\*\*/g, '').length
   const boldChars = spans.reduce((n, span) => n + span.length, 0)
@@ -251,7 +254,7 @@ function boldSpanPriority(span) {
 }
 
 export function calibrateBolding(text) {
-  let t = String(text || '')
+  let t = typeof text === 'string' ? text : '' // Round64
   if (!t.includes('**')) return { text: t, changed: false }
   const markers = (t.match(/\*\*/g) || []).length
   if (markers % 2 === 1) {
@@ -300,7 +303,7 @@ export function calibrateBolding(text) {
 }
 
 export function stripCleanPlaceholders(text) {
-  let t = String(text || '')
+  let t = typeof text === 'string' ? text : '' // Round64
   const before = t
   t = t.replace(/\s*\[[^\]]*\bX\b[^\]]*\]/g, '')
     .replace(/\b(?:by|about|around|covering|of)\s+\$?X%?(?=[\s,.;]|$)/gi, '')
@@ -332,9 +335,11 @@ export function calibrateBulletClaims(bullets = [], {
 
   const out = (Array.isArray(bullets) ? bullets : []).map((b) => {
     if (!b || typeof b !== 'object') return b
-    let text = foldUnicode(String(b.rewritten || b.rewrittenText || '')).trim()
-    if (!text) return b
-    const original = String(b.original || '')
+    // Round77: array rewritten/original String() coercion se asal bullet fake tha.
+    const s77=(v)=>typeof v==='string'?v:''
+    let text = foldUnicode(s77(b.rewritten) || s77(b.rewrittenText)).trim()
+    if (!text) return { ...b, rewritten: '', rewrittenText: '', text: '' }
+    const original = s77(b.original)
     const classified = original ? classifyBullet(original, { knownSkills }) : null
     const bulletChanges = []
 
@@ -380,7 +385,7 @@ export function calibrateBulletClaims(bullets = [], {
     if (original && classified) {
       const cal = calibrateOwnershipText(text, {
         originalOwnership: classified.ownership,
-        isCurrentRole: Boolean(b.isCurrentRole && b.section !== 'projects'),
+        isCurrentRole: b.isCurrentRole === true && b.section !== 'projects', // Round79
       })
       if (cal.changed && calibrationKeepsCore(text, cal.text, b, classified)) {
         bulletChanges.push({ type: 'ownership_calibrated',
@@ -397,7 +402,7 @@ export function calibrateBulletClaims(bullets = [], {
         !bulletChanges.some((c) => c.type === 'ownership_calibrated')) {
       const up = upgradeDeliveryVerb(text, {
         original,
-        isCurrentRole: Boolean(b.isCurrentRole && b.section !== 'projects'),
+        isCurrentRole: b.isCurrentRole === true && b.section !== 'projects', // Round79
       })
       if (up.changed && calibrationKeepsCore(text, up.text, b, classified)) {
         bulletChanges.push({ type: 'delivery_verb_upgraded', from: up.from, to: up.to })

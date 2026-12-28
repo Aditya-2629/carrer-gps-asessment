@@ -46,7 +46,9 @@ const PASSIVE_PATTERNS = [
  */
 function analyzeBullet(text, itemId, bulletId) {
   const observations = []
-  if (!text || text.length < 10) return observations
+  // Round71: 10+ item array bullet text.length pass karke toLowerCase
+  // crash karta tha — sirf asal string bullet analyze ho.
+  if (typeof text !== 'string' || text.length < 10) return observations
 
   const lower = text.toLowerCase()
 
@@ -135,7 +137,7 @@ export function analyzeContent(resumeFacts, signals, canonicalResume) {
   const responsibilityCount = (resumeFacts?.summary?.responsibilityCount ?? 0)
 
   for (const exp of experienceItems) {
-    if (!Array.isArray(exp.bullets)) continue
+    if (!exp || typeof exp !== 'object' || !Array.isArray(exp.bullets)) continue
     for (const bullet of exp.bullets) {
       if (!bullet.text) continue
       const bulletObs = analyzeBullet(bullet.text, exp.id, bullet.id)
@@ -146,7 +148,7 @@ export function analyzeContent(resumeFacts, signals, canonicalResume) {
   // 2. Analyze project bullets
   const projectItems = Array.isArray(canonicalResume.projects) ? canonicalResume.projects : []
   for (const proj of projectItems) {
-    if (!Array.isArray(proj.bullets)) continue
+    if (!proj || typeof proj !== 'object' || !Array.isArray(proj.bullets)) continue
     for (const bullet of proj.bullets) {
       if (!bullet.text) continue
       const bulletObs = analyzeBullet(bullet.text, proj.id, bullet.id)

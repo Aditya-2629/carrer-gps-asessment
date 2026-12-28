@@ -160,6 +160,8 @@ const REGULATED_SKILL_RE = /\b(hipaa|gdpr|sox|pci[-\s]?dss|ferpa)\b/i
 const REGULATED_ANCHORS = ['patient', 'clinical', 'healthcare', 'health care', 'claims', 'payer', 'ehr', 'emr', 'medicaid', 'medicare', 'privacy', 'data protection', 'personal data', 'phi', 'financial reporting', 'internal controls']
 
 export function anchorScore(skill, bulletText) {
+  // Round64: array skill/bullet asal anchor score fake na kare
+  if (typeof skill !== 'string' || typeof bulletText !== 'string' || !skill.trim()) return { score: 0, blocked: true, reasons: ['skill/bullet text missing'] }
   const text = foldUnicode(bulletText)
   if (isNonUseForSkill(skill, text)) {
     return { score: 0, blocked: true, reasons: ['skill named only in licence/invoice or migration-away context'] }

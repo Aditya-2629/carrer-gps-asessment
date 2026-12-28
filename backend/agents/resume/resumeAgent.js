@@ -558,7 +558,8 @@ export class ResumeAgent {
       }
 
       // ── Prompt Capture (test/dev mode) ───────────────────────────────────────
-      const isTestMode = process.env.NODE_ENV !== 'production' || process.env.RESUME_AGENT_TEST_MODE === 'true'
+      // Round22: NODE_ENV unset par full prompt (resume PII kai copy) RAM mein capture hota tha — sirf explicit dev/test ya flag.
+      const isTestMode = ['development', 'test'].includes(process.env.NODE_ENV) || process.env.RESUME_AGENT_TEST_MODE === 'true'
       let promptCapture = null
       if (isTestMode) {
         const sysMsg = messages.find((m) => m.role === 'system')?.content || ''

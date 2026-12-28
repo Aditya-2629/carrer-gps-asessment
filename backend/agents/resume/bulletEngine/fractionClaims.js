@@ -65,8 +65,9 @@ function claimLabel(num, den) {
  * value is the result magnitude in percent (down-to remaining-share
  * phrasing returns the complement).
  */
+// Round65: array text/basis String() se asal fraction/metric-basis fake — string-only.
 export function fractionClaimsIn(text = '') {
-  const clean = String(text || '')
+  const clean = typeof text === 'string' ? text : ''
   if (!clean) return []
   const claims = []
   const spans = []
@@ -116,7 +117,7 @@ export function fractionClaimsIn(text = '') {
  * claim of the same family (down-to complement included) by callers.
  */
 export function parseFractionDeclaration(metric = '') {
-  const bare = String(metric || '').trim().toLowerCase()
+  const bare = (typeof metric === 'string' ? metric : '').trim().toLowerCase()
     .replace(/^(?:by\s+)?(?:about\s+|around\s+|roughly\s+|nearly\s+|almost\s+|approximately\s+|approx\.?\s+)?/, '')
     .replace(/\s+(?:fewer|less|lower|more|higher|faster|quicker|reduction|drop|decrease|increase)$/, '')
     .trim()
@@ -148,7 +149,7 @@ const FILLER_WORDS = new Set([
   'placeholder', 'filler', 'test', 'testing', 'dummy', 'blah', 'abc',
 ])
 export function isQualityMetricBasis(basis = '') {
-  const text = String(basis || '').trim()
+  const text = typeof basis === 'string' ? basis.trim() : ''
   if (text.length < 20) return false
   const words = text.toLowerCase().match(/[a-z][a-z'-]*/g) || []
   if (words.length < 4) return false

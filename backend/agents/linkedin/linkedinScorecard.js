@@ -20,14 +20,19 @@ const GRADE_BANDS = [
 ]
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
+// Round61: ['25']/true Number()/String() se asal skills/featured/connections/substance score fake
+const n61=(v)=>typeof v==='number'&&Number.isFinite(v)?v:typeof v==='string'&&/^-?\d+(?:\.\d+)?$/.test(v.trim())?Number(v.trim()):null
+const s61=(v)=>typeof v==='string'?v:''
+const o72=(v,fb={})=>(v&&typeof v==='object'&&!Array.isArray(v))?v:(Array.isArray(v)?fb:{}) // Round72 array section score fake nahi
 const gradeFor = (score) => GRADE_BANDS.find((b) => score >= b.min) || GRADE_BANDS[GRADE_BANDS.length - 1]
 const round = (v) => Math.round(v)
 
 export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, targetRole = '', activitySignals = null) {
-  const headline = signals?.headline || {}
-  const about = signals?.about || {}
-  const visibility = signals?.visibility || {}
-  const completeness = signals?.completeness || {}
+  const headline = o72(signals?.headline,{isMissing:true})
+  const about = o72(signals?.about,{isMissing:true})
+  const visibility = o72(signals?.visibility)
+  const completeness = o72(signals?.completeness)
+  targetRole = s61(targetRole)
 
   const penalties = { branding: 0, visibility: 0, completeness: 0, consistency: 0, activity: 0 }
   const issues = []
@@ -355,15 +360,15 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
         effectiveActivity.recencyTier === 'Regular' ? 25 :
         effectiveActivity.recencyTier === 'Occasional' ? 15 : 5
 
-      const substanceScore = Number(effectiveActivity.substance?.substanceScore ?? 50)
+      const substanceScore = n61(effectiveActivity.substance?.substanceScore) ?? 50
       const substancePts = Math.round(substanceScore * 0.35)
 
-      const domainScore = Number(effectiveActivity.domainAlignment?.domainKeywordOverlapScore ?? 50)
+      const domainScore = n61(effectiveActivity.domainAlignment?.domainKeywordOverlapScore) ?? 50
       const domainPts = Math.round(domainScore * 0.20)
 
       const hasNetworking = Boolean(
         effectiveActivity.networking?.hasActiveDiscussions ||
-        (effectiveActivity.networking?.outboundCommentsCount || 0) > 0
+        (n61(effectiveActivity.networking?.outboundCommentsCount) || 0) > 0
       )
       const networkingPts = hasNetworking ? 10 : 0
 
@@ -382,7 +387,7 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
         )
       }
 
-      if ((effectiveActivity.substance?.fluffIndicatorCount || 0) >= 2) {
+      if ((n61(effectiveActivity.substance?.fluffIndicatorCount) || 0) >= 2) {
         activityScore = Math.max(25, activityScore - 25)
         penalties.activity += 25
         addIssue(
@@ -395,7 +400,7 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
         )
       }
 
-      const domainOverlap = effectiveActivity.domainAlignment?.domainKeywordOverlapScore ?? 100
+      const domainOverlap = n61(effectiveActivity.domainAlignment?.domainKeywordOverlapScore) ?? 100
       if (domainOverlap < 30) {
         activityScore = Math.max(20, activityScore - 25)
         penalties.activity += 25
@@ -514,14 +519,14 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     {
       id: 'li_experience',
       label: 'Detailed Experience Descriptions',
-      status: completeness.expWithDescription >= 2 ? 'pass' : completeness.expWithDescription >= 1 ? 'warn' : 'fail',
+      status: (n61(completeness.expWithDescription) ?? 0) >= 2 ? 'pass' : (n61(completeness.expWithDescription) ?? 0) >= 1 ? 'warn' : 'fail',
       detail: `${completeness.expWithDescription} of ${completeness.experienceCount} roles have detailed descriptions`,
       category: 'completeness',
     },
     {
       id: 'li_skills',
       label: 'Skills Bank Coverage',
-      status: completeness.skillsCount >= 20 ? 'pass' : completeness.skillsCount >= 10 ? 'warn' : 'fail',
+      status: (n61(completeness.skillsCount) ?? 0) >= 20 ? 'pass' : (n61(completeness.skillsCount) ?? 0) >= 10 ? 'warn' : 'fail',
       detail: `${completeness.skillsCount} skills listed on LinkedIn`,
       category: 'completeness',
     },
@@ -562,14 +567,14 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
   ]
 
   // ── 6. Shraddha Playbook Section-by-Section /10 Audit ────────────────────
-  const hlText = String(headline.text || '').trim()
+  const hlText = s61(headline.text).trim()
   const hlLength = hlText.length
   const hlWords = hlText ? hlText.split(/\s+/).filter(Boolean) : []
   const hlWordCount = hlWords.length
   const isStudentOrFresher = /(student|intern|aspiring|fresher|graduate|looking for|seeking opportunities)/i.test(hlText)
   const isTitleOnly = hlWordCount <= 3
   const isBuzzwordHeavy = /(passionate|enthusiastic|hard-working|detail-oriented|dynamic|synergy|guru|ninja|motivated)/i.test(hlText)
-  const hlHasMetrics = Boolean(headline.hasMetrics || /\d/.test(hlText))
+  const hlHasMetrics = headline.hasMetrics === true || /\d/.test(hlText) // Round80
 
   let headlineScore10 = 7
   let headlineStatus = 'warn'
@@ -594,13 +599,13 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
   }
 
   // About Section /10
-  const abText = String(about.text || '').trim()
+  const abText = s61(about.text).trim()
   const abLength = abText.length
   const emojiMatches = abText.match(/(?:[\u2700-\u27bf]|(?:\ud83c[\udde6-\uddff]){2}|[\ud800-\udbff][\udc00-\udfff]|[\u0023-\u0039]\ufe0f?\u20e3|\u3299|\u3297|\u303d|\u3030|\u24c2|\ud83c[\udd70-\udd71]|\ud83c[\udd7e-\udd7f]|\ud83c\udd8e|\ud83c[\udd91-\udd9a]|\ud83c[\udde6-\uddff]|[\ud83d\ud83e][\ud000-\udfff])/g) || []
   const emojiCount = emojiMatches.length
   const abParagraphCount = about.paragraphCount || (abText ? abText.split(/\n\s*\n/).filter((p) => p.trim().length > 0).length : 0)
   const hasLineBreaks = abText.includes('\n')
-  const abHasMetrics = Boolean(about.hasMetrics || /\d/.test(abText))
+  const abHasMetrics = about.hasMetrics === true || /\d/.test(abText)
   const hasCta = /(connect|reach out|email|message|expand|collaborate|in touch)/i.test(abText)
 
   let aboutScore10 = 7
@@ -656,16 +661,11 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
 
   // Featured Section /10 — whether an item has a real file/link/media or only a
   // title also counts. Title-only featured is not proof.
-  const featuredItems = signals?.featured?.items || []
+  const featuredItems = Array.isArray(signals?.featured?.items) ? signals.featured.items : []
   const featuredMedia = featuredMediaSummary({
     url: signals?.featured?.profileUrl || visibility.profileUrl || '',
     featured: featuredItems,
-    featuredCount: Number(
-      signals?.featured?.count ??
-      signals?.completeness?.featuredCount ??
-      completeness?.featuredCount ??
-      featuredItems.length
-    ),
+    featuredCount: n61(signals?.featured?.count) ?? n61(signals?.completeness?.featuredCount) ?? n61(completeness?.featuredCount) ?? (Array.isArray(featuredItems) ? featuredItems.length : 0),
   })
   const featuredCount = featuredMedia.count
 
@@ -710,7 +710,7 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
   }
 
   // Skills Bank /10
-  const skillsCount = Number(completeness.skillsCount || signals?.completeness?.skillsCount || 0)
+  const skillsCount = n61(completeness.skillsCount) ?? n61(signals?.completeness?.skillsCount) ?? 0
   let skillsScore10 = 6
   let skillsStatus = 'warn'
   let skillsHurting = null
@@ -730,15 +730,15 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
   }
 
   // Activity & Networking /10
-  const connCount = visibility.connectionsCount !== null && visibility.connectionsCount !== undefined
-    ? (typeof visibility.connectionsCount === 'number' ? visibility.connectionsCount : parseInt(String(visibility.connectionsCount).replace(/\D/g, '') || '0', 10))
-    : null
+  const connCount = typeof visibility.connectionsCount === 'string' && /\d/.test(visibility.connectionsCount)
+    ? parseInt(visibility.connectionsCount.replace(/\D/g, '') || '0', 10)
+    : n61(visibility.connectionsCount)
   const isConnUnder500 = visibility.connectionBracket === '<200' || visibility.connectionBracket === '200-500' || visibility.connectionBracket === '200-499' || (connCount !== null && connCount < 500)
-  const isGhost = Boolean(effectiveActivity?.isGhostProfile || (effectiveActivity?.postsAnalyzedCount === 0 && hasActivitySignals))
+  const isGhost = effectiveActivity?.isGhostProfile === true || (effectiveActivity?.postsAnalyzedCount === 0 && hasActivitySignals)
   const isDormant = isGhost || (effectiveActivity?.recencyTier === 'Dormant')
-  const cadence = Number(effectiveActivity?.weeklyPostingCadence ?? 0)
-  const commentCount = Number(effectiveActivity?.networking?.outboundCommentsCount ?? 0)
-  const hasGenericComments = Boolean(effectiveActivity?.networking?.genericCommentsCount > 0)
+  const cadence = n61(effectiveActivity?.weeklyPostingCadence) ?? 0
+  const commentCount = n61(effectiveActivity?.networking?.outboundCommentsCount) ?? 0
+  const hasGenericComments = Boolean((n61(effectiveActivity?.networking?.genericCommentsCount) ?? 0) > 0)
 
   let activityScore10 = 7
   let activityStatus = 'warn'
@@ -836,7 +836,7 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
   if (skillsCount < 6) coreGaps.push('thin skills bank')
   if (visibility.recommendationsKnown !== false && visibility.recommendationsCount === 0) coreGaps.push('recommendations 0')
   if (connCount !== null && connCount < 200) coreGaps.push('connections under 200')
-  if (!completeness.hasEducation && !(completeness.educationCount > 0)) coreGaps.push('education empty')
+  if (!completeness.hasEducation && !((n61(completeness.educationCount) ?? 0) > 0)) coreGaps.push('education empty')
   if (completeness.projectsKnown !== false && completeness.projectsCount === 0) coreGaps.push('projects empty')
   if (!completeness.hasExperiences) coreGaps.push('experience empty')
   // RERATE2: timeline_drift from role omission is completeness, not a

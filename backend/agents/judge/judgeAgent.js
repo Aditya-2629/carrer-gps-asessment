@@ -225,11 +225,11 @@ export function judgeBulletRewrite({
   evidenceStatus = 'GROUNDED_QUALITATIVE',
   domain = '',
 } = {}) {
-  const rw = String(rewrite || '').trim()
-  const orig = String(originalText || '').trim()
+  const rw = (typeof rewrite === 'string' ? rewrite : '').trim() // Round76: array rewrite score fake nahi
+  const orig = (typeof originalText === 'string' ? originalText : '').trim()
   const flags = []
 
-  const cleanRole = (targetRole || '').toLowerCase()
+  const cleanRole = (typeof targetRole === 'string' ? targetRole : '').toLowerCase() // Round76: array role crash nahi
   const cleanDomain = domain || (
     /nurse|clinical|patient|hospital|medical|healthcare/i.test(cleanRole) ? 'healthcare' :
     /finance|financial|fp&a|accounting|audit|budget/i.test(cleanRole) ? 'finance' :
@@ -299,7 +299,7 @@ export function judgeBulletRewrite({
 
   // 5. Domain & Role Relevance (0–15)
   let relevance = 14
-  if (targetRole && !rw.toLowerCase().includes(targetRole.toLowerCase().split(/\s+/)[0])) {
+  if (cleanRole && !rw.toLowerCase().includes(cleanRole.split(/\s+/)[0])) {
     relevance = 13
   }
 

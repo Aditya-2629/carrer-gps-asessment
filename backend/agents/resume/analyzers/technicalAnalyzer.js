@@ -22,6 +22,7 @@
  * NO LLM calls. Fully deterministic.
  */
 
+const s72=(v)=>typeof v==='string'?v:'' // Round72 array text asal fake/crash nahi
 export const TECHNICAL_ANALYZER_VERSION = '1.0'
 
 // Technical domain keyword mappings
@@ -45,8 +46,8 @@ const TECH_DOMAINS = {
  * @returns {string[]}
  */
 function detectTechDomains(text) {
-  if (!text) return []
-  const lower = text.toLowerCase()
+  if (!s72(text)) return []
+  const lower = s72(text).toLowerCase()
   return Object.entries(TECH_DOMAINS)
     .filter(([, keywords]) => keywords.some((kw) => lower.includes(kw)))
     .map(([domain]) => domain)
@@ -59,26 +60,23 @@ function collectAllText(canonicalResume) {
   const blocks = []
 
   // Summary
-  const summaryText =
-    (typeof canonicalResume.summary === 'string'
-      ? canonicalResume.summary
-      : canonicalResume.summary?.text) || ''
+  const summaryText = s72(canonicalResume.summary) || s72(canonicalResume.summary?.text)
   if (summaryText) blocks.push({ itemId: 'summary_001', bulletId: 'summary_001', text: summaryText })
 
   // Experience
-  for (const exp of (canonicalResume.experience || [])) {
-    const header = [exp.role, exp.company].filter(Boolean).join(' ')
-    if (header) blocks.push({ itemId: exp.id, bulletId: `${exp.id}_header`, text: header })
-    for (const b of (exp.bullets || [])) {
-      if (b.text) blocks.push({ itemId: exp.id, bulletId: b.id, text: b.text })
+  for (const exp of (Array.isArray(canonicalResume.experience) ? canonicalResume.experience : [])) {
+    const header = [s72(exp?.role), s72(exp?.company)].filter(Boolean).join(' ')
+    if (header) blocks.push({ itemId: s72(exp.id), bulletId: `${s72(exp.id)}_header`, text: header })
+    for (const b of (Array.isArray(exp?.bullets) ? exp.bullets : [])) {
+      if (s72(b?.text)) blocks.push({ itemId: s72(exp.id), bulletId: s72(b.id), text: s72(b.text) })
     }
   }
 
   // Projects
-  for (const proj of (canonicalResume.projects || [])) {
-    if (proj.title) blocks.push({ itemId: proj.id, bulletId: `${proj.id}_header`, text: proj.title })
-    for (const b of (proj.bullets || [])) {
-      if (b.text) blocks.push({ itemId: proj.id, bulletId: b.id, text: b.text })
+  for (const proj of (Array.isArray(canonicalResume.projects) ? canonicalResume.projects : [])) {
+    if (s72(proj?.title)) blocks.push({ itemId: s72(proj.id), bulletId: `${s72(proj.id)}_header`, text: s72(proj.title) })
+    for (const b of (Array.isArray(proj?.bullets) ? proj.bullets : [])) {
+      if (s72(b?.text)) blocks.push({ itemId: s72(proj.id), bulletId: s72(b.id), text: s72(b.text) })
     }
   }
 

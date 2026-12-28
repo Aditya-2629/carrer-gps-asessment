@@ -17,7 +17,8 @@ import { detectVerbTense } from './validation/rewriteGuards.js'
 // splits skills and breaks category-colon detection.
 const HTML_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
 export function decodeHtmlEntities(str) {
-  if (!str || typeof str !== 'string') return str || ''
+  // Round78: array passthrough se downstream .replace crash/fake tha — string hi.
+  if (!str || typeof str !== 'string') return ''
   return str.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, body) => {
     if (body[0] === '#') {
       const code = body[1] === 'x' || body[1] === 'X' ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10)
@@ -32,21 +33,22 @@ export function decodeHtmlEntities(str) {
 // a footer for link harvesting, never content: glued onto the last cert /
 // education line it invented fake entries. Strip it wherever it appears.
 export function stripExtractedDocumentLinks(str) {
-  if (!str || typeof str !== 'string') return str || ''
+  if (!str || typeof str !== 'string') return '' // Round78
   // No whitespace collapsing here: 3+ space gutters are two-column layout
   // signal for the line splitter downstream.
   return str.replace(/\[Extracted\s+Document\s+Links:[^\]]*\]/gi, '').trim()
 }
 
 export function cleanFieldText(str) {
-  return stripExtractedDocumentLinks(decodeHtmlEntities(String(str || ''))).trim()
+  // Round78: array String() coercion se asal field fake tha.
+  return typeof str === 'string' ? stripExtractedDocumentLinks(decodeHtmlEntities(str)).trim() : ''
 }
 
 // Trailing location glued onto a role/degree ("HEALTHCARE DATA ANALYST
 // United States", "... Analyst India", "Analyst, Dallas, TX"). Only strip
 // when a real title remains in front.
 export function stripTrailingLocation(text) {
-  if (!text || typeof text !== 'string') return text || ''
+  if (!text || typeof text !== 'string') return '' // Round78
   let out = text.trim()
   const patterns = [
     /\s*[,|]\s*[A-Z][A-Za-z.'-]+(?:\s+[A-Z][A-Za-z.'-]+){0,2},\s*[A-Z]{2}$/,
@@ -63,7 +65,7 @@ export function stripTrailingLocation(text) {
 // Graduation year = LAST year in a range ("Dec 2022 - Aug 2024" -> 2024),
 // never the start year.
 export function graduationYearOf(dates) {
-  const years = String(dates || '').match(/\b(?:19|20)\d{2}\b/g)
+  const years = (typeof dates === 'string' ? dates : '').match(/\b(?:19|20)\d{2}\b/g) // Round78: array saal fake nahi
   return years && years.length ? years[years.length - 1] : ''
 }
 
@@ -178,7 +180,7 @@ export function extractRoleFromSummary(summaryText) {
  * Never defaults to 'Software Engineer' or cancels Data roles due to collaboration mentions.
  */
 export function inferRoleFromKeywordFrequency(resumeText = '') {
-  if (!resumeText) return 'Professional'
+  if (!resumeText || typeof resumeText !== 'string') return 'Professional' // Round78: array crash nahi
   const text = resumeText.toLowerCase()
 
   const domains = [
@@ -256,7 +258,7 @@ export const DATE_RANGE_REGEX = new RegExp(
  *  the timeline analyzer understands (Jan'20, 01-2020, 2020/01, 2020-22,
  *  Till Date, Since Jan 2020). */
 export function canonicalizeDateRange(dates = '') {
-  let d = String(dates || '').trim()
+  let d = (typeof dates === 'string' ? dates : '').trim() // Round78: array date fake nahi
   if (!d) return d
   const since = d.match(/^since\s+(.+)$/i)
   if (since) d = `${since[1].trim()} - Present`

@@ -12,16 +12,26 @@
 
 import { answerText } from '../../utils/assessmentFormatting.js'
 
-export function cleanTargetRoleTitle(prefix, baseRole) {
-  if (!baseRole && !prefix) return 'Professional'
-  if (!baseRole) return String(prefix).trim()
-  if (!prefix) {
-    return String(baseRole)
+// Round60: ['80']/true Number()/String() se asal funnel count/phase fake
+// ban jaata tha — sirf asal number, saaf numeric string, asal string gine.
+const n60 = (v) => (typeof v === 'number' && Number.isFinite(v) ? v
+  : typeof v === 'string' && /^-?\d+(?:\.\d+)?$/.test(v.trim()) ? Number(v.trim()) : null)
+const s60 = (v) => (typeof v === 'string' ? v : '')
+
+
+export function cleanTargetRoleTitle(prefixIn, baseIn) {
+  // Round49: object/true role "[object Object]"/"true" title banta tha.
+  const prefix = typeof prefixIn === 'string' ? prefixIn : ''
+  const baseRole = typeof baseIn === 'string' ? baseIn : ''
+  if (!baseRole.trim() && !prefix.trim()) return 'Professional'
+  if (!baseRole.trim()) return prefix.trim()
+  if (!prefix.trim()) {
+    return baseRole
       .replace(/^((?:senior|lead|principal|staff|junior|mid-level)\s+)(?:\1)+/i, '$1')
       .trim()
   }
-  const clean = String(baseRole).replace(/^((?:senior|lead|principal|staff|junior|mid-level)\s+)+/i, '').trim()
-  return `${String(prefix).trim()} ${clean}`.trim()
+  const clean = baseRole.replace(/^((?:senior|lead|principal|staff|junior|mid-level)\s+)+/i, '').trim()
+  return `${prefix.trim()} ${clean}`.trim()
 }
 
 export function classifyConsistencyTier({ summary = {}, discrepancies = [], timelineMismatches = [], titleDrift = [] } = {}) {
@@ -76,22 +86,30 @@ export function classifyConsistencyTier({ summary = {}, discrepancies = [], time
 // Shared range-safe numeric parser that prevents concatenating range digits (e.g. "30–60" -> 45, never 3060)
 export function parseRangeOrNumber(val, fallback = 0) {
   if (val === null || val === undefined) return fallback
-  if (typeof val === 'number') return isNaN(val) ? fallback : val
-  const str = String(val).trim()
+  if (typeof val === 'number') return Number.isFinite(val) && val >= 0 ? val : fallback
+  // Round45: boolean/array/object fake number banta tha ([5]->5),
+  // "1,200" -> 1 (comma par ruk jaata tha, candidate ke 1200 applications
+  // funnel mein 1), "-5" -> 5. Sirf asal string, comma hata ke.
+  if (typeof val !== 'string') return fallback
+  const str = val.trim().replace(/,/g, '')
+  if (/^-/.test(str)) return fallback
   // Handle range strings like "30–60", "10-25", "0–5" by taking the midpoint, NEVER concatenating digits!
-  const rangeMatch = str.match(/(\d+)\s*[–—-]\s*(\d+)/)
+  // Round45: decimal range "2.5-3.5" integer-match se 4 banta tha.
+  const rangeMatch = str.match(/(\d+(?:\.\d+)?)\s*[–—-]\s*(\d+(?:\.\d+)?)/)
   if (rangeMatch) {
-    const low = parseInt(rangeMatch[1], 10)
-    const high = parseInt(rangeMatch[2], 10)
-    return Math.round((low + high) / 2)
+    const low = Number(rangeMatch[1])
+    const high = Number(rangeMatch[2])
+    return Math.round(((low + high) / 2) * 10) / 10
   }
+  if (/^\d+(?:\.\d+)?e\d+$/i.test(str)) return Number(str) // Round45 "1e3" -> 1 tha
   const singleMatch = str.match(/(\d+(?:\.\d+)?)/)
   return singleMatch ? Number(singleMatch[1]) : fallback
 }
 
 // Decode HTML entities (handles &amp;, &Amp;, &lt;, &gt;, &quot;, &#39;, &apos;)
 export function decodeHtmlEntities(str) {
-  if (!str || typeof str !== 'string') return str
+  // Round74: array passthrough — caller .trim() par crash/fake answer.
+  if (!str || typeof str !== 'string') return ''
   return str
     .replace(/&(?:amp|Amp);?/gi, '&')
     .replace(/&lt;/gi, '<')
@@ -119,9 +137,10 @@ export function extractQuantMetric(val, fallbackNum = 0, defaultPeriod = 'month'
     return { rawNum: fallbackNum, period: defaultPeriod, perWeek: Math.round(fallbackNum / 4.33), perMonth: fallbackNum, label: `${fallbackNum}` }
   }
   if (typeof val === 'number') {
+    if (!Number.isFinite(val) || val < 0) return { rawNum: fallbackNum, period: defaultPeriod, perWeek: Math.round(fallbackNum / 4.33), perMonth: fallbackNum, label: `${fallbackNum}` }
     return { rawNum: val, period: defaultPeriod, perWeek: defaultPeriod === 'week' ? val : Math.round(val / 4.33), perMonth: defaultPeriod === 'month' ? val : Math.round(val * 4.33), label: `${val} / ${defaultPeriod}` }
   }
-  if (typeof val === 'object') {
+  if (val && typeof val === 'object' && !Array.isArray(val)) {
     if (val.is_na || val.isNA || val.raw === 'N/A' || val.rawAnswer === 'N/A') {
       return { rawNum: 0, period: val.period || val.selectedPeriod || defaultPeriod, perWeek: 0, perMonth: 0, label: '0' }
     }
@@ -132,8 +151,8 @@ export function extractQuantMetric(val, fallbackNum = 0, defaultPeriod = 'month'
       : val.selectedPeriod === 'week' || val.selectedPeriod === 'month'
       ? val.selectedPeriod
       : defaultPeriod
-    const perWeek = val.per_week != null ? Number(val.per_week) : val.normalizedPerWeek != null ? Number(val.normalizedPerWeek) : (period === 'week' ? num : Math.round((num / 4.33) * 10) / 10)
-    const perMonth = val.per_month != null ? Number(val.per_month) : val.normalizedPerMonth != null ? Number(val.normalizedPerMonth) : (period === 'month' ? num : Math.round(num * 4.33))
+    const perWeek = n60(val.per_week) ?? n60(val.normalizedPerWeek) ?? (period === 'week' ? num : Math.round((num / 4.33) * 10) / 10)
+    const perMonth = n60(val.per_month) ?? n60(val.normalizedPerMonth) ?? (period === 'month' ? num : Math.round(num * 4.33))
     return {
       rawNum: isNaN(num) ? fallbackNum : num,
       period,
@@ -464,10 +483,10 @@ export function detectHiringPhase({ answers = {}, resumeAgent = null, linkedinAg
   // Questionnaire gives applications90d (band estimate); derive the
   // 30-day pace from it when apps30d/appsWeek are absent, otherwise a
   // 4,000-application candidate read as 0 apps/month -> Phase 6.
-  const apps90dRaw = Number(ans.funnel90d?.applications90d ?? ans.applications90d ?? 0)
-  const apps90d = Number.isFinite(apps90dRaw) && apps90dRaw > 0 ? apps90dRaw : 0
+  const apps90dRaw = n60(ans.funnel90d?.applications90d ?? ans.applications90d) ?? 0
+  const apps90d = apps90dRaw > 0 ? apps90dRaw : 0
   const apps30d = extractQuantMetric(ans.apps30d ?? (ans.appsWeek ? ans.appsWeek * 4.33 : (apps90d ? Math.round(apps90d / 3) : null)), 0, 'month').rawNum
-  const clean = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0 }
+  const clean = (v) => { const n = n60(v); return n != null && n > 0 ? n : 0 }
   const recruiterScreens = clean(ans.recruiterScreens ?? ans.funnel90d?.recruiterScreens ?? ans.humanScreen ?? ans.funnel90d?.screens ?? ans.screens ?? ans.interviews ?? 0)
   const assessments = clean(ans.funnel90d?.assessments ?? ans.assessments ?? ans.oas ?? ans.oa ?? 0)
   const aiInterviews = clean(ans.funnel90d?.aiInterviews ?? ans.aiInterviews ?? 0)
@@ -477,19 +496,19 @@ export function detectHiringPhase({ answers = {}, resumeAgent = null, linkedinAg
   // comment above; recruiter-only made 40 assessments read as Phase 6.
   const totalScreens = recruiterScreens + assessments + aiInterviews
   const screens90d = totalScreens
-  const screens30d = Math.max(Math.round(screens90d / 3), Number(ans.screens30d || 0))
+  const screens30d = Math.max(Math.round(screens90d / 3), clean(ans.screens30d))
 
   const techs90d = clean(ans.funnel90d?.technicalRounds ?? ans.funnel90d?.technicals ?? ans.funnel90d?.techs ?? ans.technicalRounds ?? ans.technical ?? 0)
-  const techs30d = Math.max(Math.round(techs90d / 3), Number(ans.technicalRounds30d ?? ans.techs30d ?? 0))
+  const techs30d = Math.max(Math.round(techs90d / 3), clean(ans.technicalRounds30d ?? ans.techs30d))
 
   const finals90d = clean(ans.funnel90d?.finalRounds ?? ans.funnel90d?.finals ?? ans.finalRounds ?? ans.finals ?? 0)
-  const finals30d = Math.max(Math.round(finals90d / 3), Number(ans.finalRounds30d ?? ans.finals30d ?? 0))
+  const finals30d = Math.max(Math.round(finals90d / 3), clean(ans.finalRounds30d ?? ans.finals30d))
 
   const offers90d = clean(ans.funnel90d?.offers ?? ans.offers ?? 0)
-  const joiningStatus = String(ans.funnel90d?.joiningStatus || ans.joiningStatus || '').trim()
+  const joiningStatus = (s60(ans.funnel90d?.joiningStatus) || s60(ans.joiningStatus)).trim()
 
   const resumeScore = resumeAgent?.dashboard?.score ?? 68
-  const dropOffStage = String(ans.DropOffStage || '').toLowerCase()
+  const dropOffStage = s60(ans.DropOffStage).toLowerCase()
   const phaseMatch = dropOffStage.match(/phase\s*(\d)/i)
   const selfReportedPhase = phaseMatch ? Number(phaseMatch[1]) : null
 
@@ -619,8 +638,9 @@ export function synthesizeRootCauseAndActions({
   const parseNum = (v) => {
     if (v == null) return 0
     if (typeof v === 'number') return v
-    if (typeof v === 'object') return Number(v.raw || v.value || 0)
-    const m = String(v).match(/\d+/)
+    if (v && typeof v === 'object' && !Array.isArray(v)) return n60(v.raw) ?? n60(v.value) ?? 0
+    if (typeof v !== 'string') return 0
+    const m = v.match(/\d+/)
     return m ? Number(m[0]) : 0
   }
 
@@ -1154,7 +1174,7 @@ export function evaluateAssessmentPersona({
 
   const rawApps = extractQuantMetric(ans.apps30d ?? ans.appsWeek, 30, 'month')
   const rawOutreach = extractQuantMetric(ans.outreach, 5, 'week')
-  const rawScreens = Number(ans.funnel90d?.screens ?? ans.interviews ?? ans.humanScreen ?? 0)
+  const rawScreens = n60(ans.funnel90d?.screens ?? ans.interviews ?? ans.humanScreen) ?? 0
 
   // Seniority & Trajectory Level-Specific Directives for Downstream LLM Agents
   let seniorityDirective = ''
@@ -1334,7 +1354,7 @@ export function resolveMarketparameter(user = {}, canonicalResume = {}) {
         }
       })
     }
-    const isCurrent = /present|current/i.test(dateStr) || Boolean(exp.isCurrent)
+    const isCurrent = /present|current/i.test(dateStr) || exp.isCurrent === true // Round80
     if (isCurrent) {
       hasCurrentRole = true
       latestYear = currentYear
@@ -1347,15 +1367,14 @@ export function resolveMarketparameter(user = {}, canonicalResume = {}) {
     ? (latestYear - earliestYear + 1)
     : 0
 
-  const parsedYoe = Number(
-    canonicalResume?.candidate?.yearsOfExperience ||
-    user?.resume_agent?.canonicalResume?.candidate?.yearsOfExperience ||
-    user?.resume_agent?.candidateSnapshot?.yearsOfExperience ||
-    user?.resume_json?.years_of_experience ||
-    user?.yearsOfExperience ||
-    user?.yoe ||
-    0
-  )
+  const parsedYoe = n60(
+    canonicalResume?.candidate?.yearsOfExperience ??
+    user?.resume_agent?.canonicalResume?.candidate?.yearsOfExperience ??
+    user?.resume_agent?.candidateSnapshot?.yearsOfExperience ??
+    user?.resume_json?.years_of_experience ??
+    user?.yearsOfExperience ??
+    user?.yoe
+  ) ?? 0
 
   const answeredYoe = parseRangeOrNumber(
     user?.answers?.experience ||

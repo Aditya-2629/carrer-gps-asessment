@@ -27,7 +27,9 @@
  * headline/about rollback + admin flag. On critic fail/parse-fail,
  * old copy + degraded flag — not silent 0%.
  */
-const norm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9+#% ]+/g, ' ').replace(/\s+/g, ' ').trim()
+// Round69: array/object String() coercion se asal fake/crash nahi
+const s69=(v)=>typeof v==='string'?v:(typeof v==='number'&&Number.isFinite(v)?String(v):'')
+const norm = (t) => s69(t).toLowerCase().replace(/[^a-z0-9+#% ]+/g, ' ').replace(/\s+/g, ' ').trim()
 
 // Generic/hollow phrases — could apply to any candidate.
 export const LINKEDIN_GENERIC_PHRASES = [
@@ -56,7 +58,7 @@ function touches(text, ctx = {}) {
     const k = norm(c)
     if (k.length >= 3 && n.includes(` ${k} `)) hit.companies.push(c)
   }
-  hit.metric = /\d+\s*(%|x\b|k\b|m\b|hours?|days?|regions?|users?|teams?|departments?)/i.test(String(text || ''))
+  hit.metric = /\d+\s*(%|x\b|k\b|m\b|hours?|days?|regions?|users?|teams?|departments?)/i.test(s69(text))
   const role = norm(ctx.targetRole)
   hit.role = role.length >= 3 && n.includes(` ${role} `) || (role.length >= 3 && n.trim().startsWith(role))
   hit.count = hit.skills.length + hit.companies.length + (hit.metric ? 1 : 0)
@@ -76,7 +78,7 @@ function genericPhrasesIn(text) {
 export function checkLinkedInCopy({ headlines = [], aboutText = '' } = {}, ctx = {}) {
   const flags = []
   const headlineChecks = (headlines || []).map((h, i) => {
-    const text = String(h?.headline || h?.text || h || '').trim()
+    const text = s69(h?.headline || h?.text || h).trim()
     const t = touches(text, ctx)
     const phrases = genericPhrasesIn(text)
     const local = []
@@ -90,7 +92,7 @@ export function checkLinkedInCopy({ headlines = [], aboutText = '' } = {}, ctx =
     return { index: i, text, touches: t, phrases, flags: local }
   })
 
-  const about = String(aboutText || '').trim()
+  const about = s69(aboutText).trim()
   const at = touches(about, ctx)
   const aPhrases = genericPhrasesIn(about)
   const aboutFlags = []
@@ -130,7 +132,7 @@ export function buildLinkedInCriticMessages({ headlines = [], aboutText = '', ch
     `Proven skills (only these may be named): ${(ctx.provenSkills || []).join(', ')}`,
     `Companies (only these may be named): ${(ctx.companies || []).join(', ')}`,
     `Headlines: ${JSON.stringify((headlines || []).map((h) => String(h?.headline || h?.text || h || '')))}`,
-    `About: ${String(aboutText || '').slice(0, 2600)}`,
+    `About: ${s69(aboutText).slice(0, 2600)}`,
     `Flagged issues (fix exactly these, nothing else): ${JSON.stringify((check?.flags || []).map((f) => ({ type: f.type, field: f.field, index: f.index, phrase: f.phrase, fix: f.fix })))}`,
   ].join('\n')
   return [{ role: 'system', content: system }, { role: 'user', content: user }]
@@ -147,7 +149,7 @@ function parseJson(text) {
  * If the copy is strong, calls 0%. If a fix drops quality, rollback + flag.
  */
 export async function applyLinkedInCritic({ headlines = [], aboutRewrite = {} } = {}, ctx = {}, deps = {}) {
-  const aboutText = aboutRewrite?.fullText || ''
+  const aboutText = s69(aboutRewrite?.fullText)
   const before = checkLinkedInCopy({ headlines, aboutText }, ctx)
   const base = {
     headlines, aboutRewrite,

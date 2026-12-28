@@ -2,8 +2,10 @@ import { normalizeLinkedInProfile } from './linkedinNormalizer.js'
 import { classifyTitleDriftWithJev, classifyTitleDriftSync } from './jevDiscrepancyClassifier.js'
 import { checkDateConsistency, isTitleVariant } from './linkedinSections.js'
 
+// Round64: array company/degree asal match fake na kare
+const s64 = (v) => (typeof v === 'string' ? v : '')
 function normalizeName(str) {
-  const val = typeof str === 'string' ? str : (str?.name || str?.text || String(str || ''))
+  const val = typeof str === 'string' ? str : s64(str?.name || str?.text)
   return val
     .toLowerCase()
     .replace(/[^\w\s]/g, '')
@@ -66,7 +68,7 @@ function levenshtein(a, b) {
 }
 
 export function cleanCompanyEntityName(name = '') {
-  return String(name || '')
+  return s64(name)
     .toLowerCase()
     .replace(/\b(private\s+limited|pvt\.?\s*ltd\.?|ltd\.?|llc|inc\.?|incorporated|corp\.?|corporation|technologies|services|solutions|group|holdings)\b/gi, '')
     .replace(/[^a-z0-9]/g, '')
@@ -74,7 +76,7 @@ export function cleanCompanyEntityName(name = '') {
 }
 
 export function normalizeDegreeTitle(deg = '') {
-  let clean = String(deg || '').toLowerCase()
+  let clean = s64(deg).toLowerCase()
   clean = clean.replace(/\bb\.?\s*tech\b|\bbachelor\s+of\s+technology\b/gi, 'bachelor of technology')
   clean = clean.replace(/\bb\.?\s*e\b|\bbachelor\s+of\s+engineering\b/gi, 'bachelor of engineering')
   clean = clean.replace(/\bm\.?\s*s\b|\bmaster\s+of\s+science\b/gi, 'master of science')
@@ -87,7 +89,7 @@ export function normalizeDegreeTitle(deg = '') {
 export function getCompanySegments(comp) {
   if (!comp) return []
   const norm = normalizeName(comp)
-  const parts = String(comp)
+  const parts = s64(comp)
     .split(/[/|\\—–-]/)
     .map(normalizeName)
     .filter(Boolean)
@@ -96,7 +98,7 @@ export function getCompanySegments(comp) {
 
 function getAcronym(str) {
   if (!str) return []
-  const clean = String(str).toLowerCase().replace(/['’]/g, '')
+  const clean = s64(str).toLowerCase().replace(/['’]/g, '')
   const words = clean.split(/[^a-z0-9]+/).filter(Boolean)
   if (words.length === 0) return []
 
@@ -150,7 +152,7 @@ export function matchCompany(rComp, lComp) {
   const lNorm = normalizeName(lComp)
   if (!rNorm || !lNorm) return null
 
-  const hasVendorClientSeparator = /[/|\\—–]/.test(String(rComp)) || /[/|\\—–]/.test(String(lComp)) || String(rComp).includes(' - ') || String(lComp).includes(' - ')
+  const hasVendorClientSeparator = /[/|\\—–]/.test(s64(rComp)) || /[/|\\—–]/.test(s64(lComp)) || s64(rComp).includes(' - ') || s64(lComp).includes(' - ')
   const rSegs = getCompanySegments(rComp)
   const lSegs = getCompanySegments(lComp)
   const isMultiSegment = hasVendorClientSeparator || rSegs.length > 1 || lSegs.length > 1
@@ -419,12 +421,10 @@ export function analyzeCrossAgentDiscrepancies(rawOrNormalizedProfile = {}, resu
     .filter(Boolean)
 
   // ── 0. Visual & Trust Presence Audit ─────────────────────────────────────
-  const hasPhoto = Boolean(profile.hasPicture && profile.pictureUrl)
-  const hasBanner = Boolean(profile.hasBanner && profile.bannerUrl)
-  const hasCustomUrl = Boolean(
-    profile.hasCustomUrl ??
-    (profile.url && /linkedin\.com\/in\/[a-zA-Z0-9_-]{3,35}\/?$/i.test(profile.url) && !/-\d{6,}/.test(profile.url))
-  )
+  const hasPhoto = profile.hasPicture === true && typeof profile.pictureUrl === 'string' && Boolean(profile.pictureUrl) // Round80
+  const hasBanner = profile.hasBanner === true && typeof profile.bannerUrl === 'string' && Boolean(profile.bannerUrl)
+  const hasCustomUrl = profile.hasCustomUrl === true ||
+    (typeof profile.url === 'string' && /linkedin\.com\/in\/[a-zA-Z0-9_-]{3,35}\/?$/i.test(profile.url) && !/-\d{6,}/.test(profile.url)) // Round80 array hasCustomUrl fake nahi
   const visualIssues = []
 
 

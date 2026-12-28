@@ -48,7 +48,11 @@ export function deriveOpenToWorkTitles(targetRole, resumeContext = {}) {
  */
 export function ensureOpenToWork(headline, maxChars = 220) {
   const OTW = 'Open to Work'
-  let text = repairJoinedWords(String(headline || '')).replace(/\s+/g, ' ').trim()
+  // Round77: comment ne whitespace .replace chain nigal liya tha — chain wapas, asal headline salamat.
+  let text = repairJoinedWords(typeof headline === 'string' ? headline : '').replace(/\s+/g, ' ').trim()
+    // Round46: "Not Open to Work" locked phrase jaisa pass ho jaata tha.
+    .replace(/\b(?:not|never|no longer)\s+#?open[\s-]*to[\s-]*work\b/gi, '')
+    .replace(/\b(?:not|never|no longer)\s+open for work\b/gi, '')
     .replace(/#?\bopen[\s-]*to[\s-]*work\b/gi, OTW)
     .replace(/\bopen for work\b/gi, OTW)
     .replace(/[\s|•·\-–—]+$/, '').trim()
@@ -90,10 +94,13 @@ export function ensureOpenToWork(headline, maxChars = 220) {
 
 /** ensureOpenToWork on every item of the headline list (string or object shape). */
 export function ensureOpenToWorkInHeadlines(headlines) {
+  // Round50: true/array/null item spread se garbage headline object banta tha.
   return (Array.isArray(headlines) ? headlines : []).map((h) =>
     typeof h === 'string'
       ? ensureOpenToWork(h)
-      : { ...h, headline: ensureOpenToWork(h?.headline || h?.text || '') })
+      : h && typeof h === 'object' && !Array.isArray(h)
+        ? { ...h, headline: ensureOpenToWork(h.headline || h.text || '') }
+        : { headline: ensureOpenToWork('') })
 }
 
 const FALLBACK_NOTE = 'Basic suggestions (deterministic fallback) — LLM synthesis was not available, so this copy is a proof-only basic version.'
@@ -857,7 +864,7 @@ export async function runLinkedInSynthesis(
         })
         llmMeta.push({ task: taskName, provider: response?.provider || 'openrouter',
           requestedModel: effectiveModel, actualModel: response?.actualModel || null,
-          fallbackTriggered: Boolean(response?.fallbackTriggered), fallbackTrace: response?.fallbackTrace || [],
+          fallbackTriggered: response?.fallbackTriggered === true, // Round80 fallbackTrace: response?.fallbackTrace || [],
           usage: response?.usage || response?.tokens || null })
         if (response?.fallbackTriggered) console.warn(`[LinkedInSynthesis] ${taskName} fallback (OpenRouter-internal):`, JSON.stringify(response.fallbackTrace))
         let parsed = tryParseJson(response?.text)

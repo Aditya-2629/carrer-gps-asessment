@@ -187,9 +187,12 @@ export const ROLE_ARCHETYPES = {
  * @returns {typeof ROLE_ARCHETYPES[keyof typeof ROLE_ARCHETYPES]}
  */
 export function classifyRoleArchetype(targetRole = '', resumeSkills = []) {
-  const roleStr = String(targetRole || '').toLowerCase().trim()
+  // Round57: role ['Data Analyst'] String() se asal archetype, skill
+  // {name:['SQL','Python']} 'sql,python' fake — sirf asal string.
+  const roleStr = (typeof targetRole === 'string' ? targetRole : '').toLowerCase().trim()
   const skillStr = Array.isArray(resumeSkills)
-    ? resumeSkills.map((s) => (typeof s === 'string' ? s : s?.name || s?.skill || '')).join(' ').toLowerCase()
+    ? resumeSkills.map((s) => (typeof s === 'string' ? s
+      : (typeof s?.name === 'string' ? s.name : (typeof s?.skill === 'string' ? s.skill : '')))).join(' ').toLowerCase()
     : ''
   const combined = `${roleStr} ${skillStr}`
 
@@ -258,7 +261,8 @@ export function classifyRoleArchetype(targetRole = '', resumeSkills = []) {
  * Returns role-specific tactical levers for a given archetype key or target role.
  */
 export function getTacticalLevers(archetypeKeyOrRole = '') {
-  const archetype = ROLE_ARCHETYPES[archetypeKeyOrRole] || classifyRoleArchetype(archetypeKeyOrRole)
+  const archetype = (typeof archetypeKeyOrRole === 'string' && Object.hasOwn(ROLE_ARCHETYPES, archetypeKeyOrRole)
+    ? ROLE_ARCHETYPES[archetypeKeyOrRole] : null) || classifyRoleArchetype(archetypeKeyOrRole)
   return archetype
 }
 

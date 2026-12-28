@@ -57,15 +57,19 @@ const BASIC_FILLER = ['xlookup', 'pivot tables', 'matplotlib', 'seaborn', 'looku
 // Management, BRD) in the summary is a search word — the proof is a candidate
 // prep example; the pipeline will not delete it.
 const TOOL_LIKE = new Set(['snowflake','databricks','aws','azure','gcp','langchain','langgraph','kubernetes','docker','kafka','spark','pyspark','airflow','dbt','bigquery','redshift','tableau','power bi','looker','salesforce','sap','oracle','workday','epic','cerner','graphql','mongodb','postgresql','redis','flask','django','fastapi','react','angular','vue','node.js','spring boot','tensorflow','pytorch'])
-const isToolLike = (name) => TOOL_LIKE.has(String(name).toLowerCase())
+// Round70: array bullet String() coercion se asal percent-without-baseline
+// hit + array tool naam se tool-like fake banta tha. Sirf asal string.
+const s70 = (v) => (typeof v === 'string' ? v : '')
+const isToolLike = (name) => TOOL_LIKE.has(s70(name).toLowerCase())
 const DELTA_PCT_RE = /\d+(?:\.\d+)?\s*%/g
 const LEVEL_PCT_RE = /\d+(?:\.\d+)?\s*%\+?\s*(?:\w+\s+)?(accuracy|score|scores|uptime|coverage|pass rate|lighthouse)/i
 const ANCHOR_RE = /\bfrom\s+[\d$][\d,.]*\s*[kmb%]?\s+(?:down\s+|up\s+)?to\s+[\d$]|\bbaseline\b|\bvs\.?\b|\bcompared\b|\bover\s+(?:\d+|two|three|four|six)\s+(?:weeks?|months?|quarters?)\b|\bbefore\b[^.]{0,40}\bafter\b/i
 
 export function percentWithoutBaseline(bullets) {
   const hits = []
-  for (const b of bullets) {
-    const pcts = [...String(b).matchAll(DELTA_PCT_RE)]
+  for (const b of Array.isArray(bullets) ? bullets : []) {
+    if (typeof b !== 'string') continue
+    const pcts = [...b.matchAll(DELTA_PCT_RE)]
     if (!pcts.length || LEVEL_PCT_RE.test(b) || ANCHOR_RE.test(b)) continue
     // It is a delta % (cut/improved/by X%) and there is no anchor.
     if (/\b(?:by|cut|reduced|improved|increased|lowered|raised|dropped|grew|fell|down|up)\b[^.]{0,30}\d+(?:\.\d+)?\s*%|\d+(?:\.\d+)?\s*%\s*(?:improvement|reduction|increase|decrease)/i.test(b)) {

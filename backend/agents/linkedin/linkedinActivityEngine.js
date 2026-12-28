@@ -9,6 +9,13 @@
  */
 
 // Common seniority prefixes stripped from target roles to extract core domain tokens
+
+// Round60: ['80']/true Number()/String() se asal engagement count/post text fake
+// ban jaata tha — sirf asal number, saaf numeric string, asal string gine.
+const n60 = (v) => (typeof v === 'number' && Number.isFinite(v) ? v
+  : typeof v === 'string' && /^-?\d+(?:\.\d+)?$/.test(v.trim()) ? Number(v.trim()) : null)
+const s60 = (v) => (typeof v === 'string' ? v : '')
+
 const SENIORITY_PREFIX_REGEX = /\b(senior|sr\.?|lead|staff|principal|junior|jr\.?|mid-level|mid|entry-level|associate|director|head of|vp|chief)\b/gi
 
 // Generic platitudes and fluff patterns that degrade professional substance
@@ -45,7 +52,7 @@ export function parseTimestampSafely(rawDate) {
     return rawDate < 1e11 ? Math.round(rawDate * 1000) : Math.round(rawDate)
   }
 
-  if (typeof rawDate === 'object') {
+  if (rawDate && typeof rawDate === 'object' && !Array.isArray(rawDate)) {
     if (rawDate instanceof Date && !isNaN(rawDate.getTime())) {
       return rawDate.getTime()
     }
@@ -118,8 +125,8 @@ export function extractLinkedInActivitySignals(activityData, targetRole = '', co
   const rawComments = hasData && Array.isArray(activityData.comments) ? activityData.comments : []
 
   // Filter valid post objects
-  const posts = rawPosts.filter((p) => p && typeof p === 'object')
-  const comments = rawComments.filter((c) => c && typeof c === 'object')
+  const posts = rawPosts.filter((p) => p && typeof p === 'object' && !Array.isArray(p))
+  const comments = rawComments.filter((c) => c && typeof c === 'object' && !Array.isArray(c))
   const postsAnalyzedCount = posts.length
 
   // 1. Recency & Velocity Metrics
@@ -136,7 +143,8 @@ export function extractLinkedInActivitySignals(activityData, targetRole = '', co
   let daysSinceLastPost = null
   let recencyTier = postsDataAvailable ? 'Dormant' : 'Not Assessed'
   let weeklyPostingCadence = 0
-  let isGhostProfile = postsDataAvailable && (postsAnalyzedCount === 0 || Boolean(activityData?.isGhostProfile))
+  // Round78: array isGhostProfile Boolean() se ghost fake tha — ===true hi.
+  let isGhostProfile = postsDataAvailable && (postsAnalyzedCount === 0 || activityData?.isGhostProfile === true)
 
   if (validTimestamps.length > 0) {
     const newestTs = Math.max(...validTimestamps)
@@ -168,7 +176,7 @@ export function extractLinkedInActivitySignals(activityData, targetRole = '', co
     // Posts exist but timestamps were missing or unparseable
     recencyTier = 'Occasional'
     weeklyPostingCadence = Math.min(postsAnalyzedCount, 1.0)
-    isGhostProfile = Boolean(activityData?.isGhostProfile)
+    isGhostProfile = activityData?.isGhostProfile === true // Round78
   }
 
   // Cadence Health
@@ -207,19 +215,10 @@ export function extractLinkedInActivitySignals(activityData, targetRole = '', co
   const allPostTexts = []
 
   for (const p of posts) {
-    const likes = Math.max(0, Number(p.likesCount || p.numLikes || p.likes || 0) || 0)
-    const comms = Math.max(
-      0,
-      Number(
-        p.commentsCount ||
-          p.numComments ||
-          (Array.isArray(p.comments) ? p.comments.length : 0)
-      ) || 0
-    )
-    const shares = Math.max(
-      0,
-      Number(p.repostsCount || p.sharesCount || p.numShares || p.shares || 0) || 0
-    )
+    const likes = Math.max(0, n60(p.likesCount ?? p.numLikes ?? p.likes) ?? 0)
+    const comms = Math.max(0,
+      n60(p.commentsCount ?? p.numComments) ?? (Array.isArray(p.comments) ? p.comments.length : 0))
+    const shares = Math.max(0, n60(p.repostsCount ?? p.sharesCount ?? p.numShares ?? p.shares) ?? 0)
 
     totalLikes += likes
     totalComments += comms
@@ -250,9 +249,7 @@ export function extractLinkedInActivitySignals(activityData, targetRole = '', co
     }
 
     // Post content text
-    const text = String(
-      p.text || p.content || p.commentary || p.postContent || p.description || ''
-    ).trim()
+    const text = (s60(p.text) || s60(p.content) || s60(p.commentary) || s60(p.postContent) || s60(p.description)).trim()
     if (text) {
       allPostTexts.push(text)
     }
@@ -287,7 +284,7 @@ export function extractLinkedInActivitySignals(activityData, targetRole = '', co
   // 4. Target Role Domain Alignment
   const roleStr = typeof targetRole === 'string'
     ? targetRole
-    : (targetRole?.title || targetRole?.targetRole || targetRole?.role || '')
+    : (targetRole && !Array.isArray(targetRole) ? (s60(targetRole.title) || s60(targetRole.targetRole) || s60(targetRole.role)) : '')
 
   // Strip seniority prefixes and extract role keywords
   const cleanedRole = roleStr.replace(SENIORITY_PREFIX_REGEX, ' ').trim()
@@ -305,7 +302,7 @@ export function extractLinkedInActivitySignals(activityData, targetRole = '', co
     : []
 
   // Aggregate searchable corpus: all post text + all comments text
-  const commentTexts = comments.map((c) => String(c.text || c.content || c.comment || '').trim())
+  const commentTexts = comments.map((c) => (s60(c.text) || s60(c.content) || s60(c.comment)).trim())
   const fullSearchCorpus = [...allPostTexts, ...commentTexts].join('\n\n')
 
   // Target tokens to test: unique combination of role tokens and core skills (lowercased)
@@ -356,7 +353,7 @@ export function extractLinkedInActivitySignals(activityData, targetRole = '', co
   const GENERIC_COMMENT_PATTERN = /^(congrats|congratulations!?|interested!?|cfbr|great|kudos|following|agree|well deserved!?|all the best!?|nice|awesome|good luck!?)$/i
 
   for (const c of comments) {
-    const cText = String(c.text || c.content || c.comment || '').trim()
+    const cText = (s60(c.text) || s60(c.content) || s60(c.comment)).trim()
     totalCommentLength += cText.length
     if (cText.length >= 60) {
       substantiveDiscussionsCount++

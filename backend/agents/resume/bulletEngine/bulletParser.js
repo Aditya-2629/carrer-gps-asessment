@@ -92,13 +92,16 @@ const SKILL_CANONICAL = {
   mongo: 'mongodb', excel: 'msexcel', 'ms excel': 'msexcel',
   'microsoft excel': 'msexcel', 'etl/elt': 'etl',
 }
+// Round65: ['SQL'] String() se asal skill key/proof fake — string-only.
+const s65 = (v) => (typeof v === 'string' ? v : '')
 export function canonicalSkillKey(skill = '') {
-  const k = String(skill || '').toLowerCase().trim().replace(/\s+/g, ' ')
+  const k = s65(skill).toLowerCase().trim().replace(/\s+/g, ' ')
   const canon = SKILL_CANONICAL[k] || k
   return canon.replace(/[\s-]+/g, '')
 }
 export function sameSkill(a, b) {
-  return canonicalSkillKey(a) === canonicalSkillKey(b)
+  const ka = canonicalSkillKey(a)
+  return ka !== '' && ka === canonicalSkillKey(b)
 }
 
 const WEAK_OPENERS = [
@@ -152,7 +155,7 @@ const SKILL_VERB_FORM_PATTERNS = [
   { skill: 'llm apis', re: /\brag\s+pipeline\b|\bembeddings?\b[^.;]{0,30}\bvector\b/i },
 ]
 export function skillProvenByVerbForm(skill, text) {
-  const low = String(skill || '').toLowerCase().trim()
+  const low = s65(skill).toLowerCase().trim()
   const hit = SKILL_VERB_FORM_PATTERNS.find((p) => p.skill === low)
   if (hit) return hit.re.test(foldUnicode(text))
   // Generic: "<Object> <verb-noun>" skill ("Requirements Gathering",
@@ -168,16 +171,16 @@ export function skillProvenByVerbForm(skill, text) {
 }
 
 export function provenSkillsInBullet(text, knownSkills = []) {
-  const clean = foldUnicode(text)
+  const clean = foldUnicode(s65(text))
   const found = []
   const seen = new Set()
-  const candidates = [...ALL_SKILL_VOCAB, ...(knownSkills || [])]
+  const candidates = [...ALL_SKILL_VOCAB, ...(Array.isArray(knownSkills) ? knownSkills : [])]
   for (const skill of candidates) {
-    const name = String(skill || '').trim()
+    const name = s65(skill).trim()
     // Single-letter skills (C, R) only when explicitly known — the
     // word-boundary matcher demands the uppercase standalone form, so
     // "C++" never proves "C" and a stray letter never proves "R".
-    if (!name || (name.length < 2 && !(knownSkills || []).some((k) => String(k).trim() === name))) continue
+    if (!name || (name.length < 2 && !(Array.isArray(knownSkills) ? knownSkills : []).some((k) => s65(k).trim() === name))) continue
     const key = name.toLowerCase()
     if (seen.has(key)) continue
     let inText = ALL_SKILL_VOCAB.includes(name)
@@ -190,7 +193,7 @@ export function provenSkillsInBullet(text, knownSkills = []) {
     // Verb-form proof only for skills the caller actually tracks
     // (Skills section / target list): expanding the whole vocab by verb
     // form would create retention obligations for phrases never written.
-    if (!inText && (knownSkills || []).some((k) => String(k).trim().toLowerCase() === key) &&
+    if (!inText && (Array.isArray(knownSkills) ? knownSkills : []).some((k) => s65(k).trim().toLowerCase() === key) &&
         skillProvenByVerbForm(name, clean)) inText = true
     if (!inText) continue
     // Licence/invoice/migration-away mention is not proof of use.
@@ -208,7 +211,7 @@ export function provenSkillsInBullet(text, knownSkills = []) {
 }
 
 export function detectOwnership(text) {
-  const clean = stripBulletMarker(text)
+  const clean = stripBulletMarker(s65(text))
   // Order matters: "contributed to a team led by..." is contributed, and
   // "co-led" is contributed, never solo led.
   if (/\bco-led\b/i.test(clean)) return { ownership: 'contributed', evidence: 'co-led' }
@@ -250,7 +253,7 @@ export function detectOwnership(text) {
 export function classifyBullet(text, opts = {}) {
   // Hyphen/bullet marker is list formatting, not part of the verb:
   // "- Built…" must classify exactly like "Built…".
-  const clean = stripBulletMarker(text)
+  const clean = stripBulletMarker(s65(text))
   const openerWord = clean.match(/^([A-Za-z][A-Za-z'-]*)/)?.[1] || ''
   const tenseInfo = detectVerbTense(openerWord)
   const weakOpener = WEAK_OPENERS.find((w) => clean.toLowerCase().startsWith(w)) || null
@@ -324,7 +327,7 @@ export function classifyBullet(text, opts = {}) {
     section: opts.section || null,
     company: opts.company || null,
     roleTitle: opts.roleTitle || null,
-    isCurrentRole: Boolean(opts.isCurrentRole),
+    isCurrentRole: opts.isCurrentRole === true, // Round79 array isCurrent present-tense fake nahi
     text: clean,
     actionVerb,
     tools: provenSkills,
@@ -361,26 +364,26 @@ export function classifyResumeBullets({
   skillsSection = [],
   summaryText = '',
 } = {}) {
-  const summaryClaimed = [...(summarySkills || [])]
-  if (summaryText) {
+  const summaryClaimed = [...(Array.isArray(summarySkills) ? summarySkills : [])].filter((x) => typeof x === 'string')
+  if (typeof summaryText === 'string' && summaryText) {
     for (const s of provenSkillsInBullet(summaryText, knownSkills)) {
-      if (!summaryClaimed.some((x) => x.toLowerCase() === s.toLowerCase())) summaryClaimed.push(s)
+      if (!summaryClaimed.some((x) => s65(x).toLowerCase() === s.toLowerCase())) summaryClaimed.push(s)
     }
   }
   // Skills-section/summary names are known candidates for proven
   // detection too ("Postgres" bullet proves skills-section PostgreSQL
   // via alias) — otherwise claimedOnly keeps a proven skill.
-  const allKnown = [...(knownSkills || []), ...(skillsSection || []), ...summaryClaimed]
-  const classified = (bulletItems || []).map((b) => classifyBullet(b.text || b.original || '', {
-    bulletId: b.bulletId, section: b.section, company: b.company,
-    roleTitle: b.roleTitle, isCurrentRole: b.isCurrentRole,
+  const allKnown = [...(Array.isArray(knownSkills) ? knownSkills : []), ...(Array.isArray(skillsSection) ? skillsSection : []), ...summaryClaimed]
+  const classified = (Array.isArray(bulletItems) ? bulletItems : []).map((b) => classifyBullet(s65(b?.text) || s65(b?.original) || '', {
+    bulletId: b?.bulletId, section: b?.section, company: b?.company,
+    roleTitle: b?.roleTitle, isCurrentRole: b?.isCurrentRole,
     knownSkills: allKnown, summarySkills: summaryClaimed, skillsSection,
   }))
   const provenAnywhere = new Set(
     classified.flatMap((c) => c.provenSkills.map((s) => canonicalSkillKey(s)))
   )
-  const claimedPool = [...new Set([...summaryClaimed, ...(skillsSection || [])]
-    .map((s) => String(s || '').trim()).filter(Boolean))]
+  const claimedPool = [...new Set([...summaryClaimed, ...(Array.isArray(skillsSection) ? skillsSection : [])]
+    .map((s) => s65(s).trim()).filter(Boolean))]
   const claimedOnlySkills = claimedPool.filter((s) => {
     if (provenAnywhere.has(canonicalSkillKey(s))) return false
     // Parenthetical Skills-section entry ("Python (Pandas, NumPy...)",

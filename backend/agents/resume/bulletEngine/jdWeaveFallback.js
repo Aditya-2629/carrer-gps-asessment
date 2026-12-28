@@ -57,7 +57,9 @@ const CLAUSE_BY_SKILL = new Map(Object.entries({
   'stakeholder management': ', including stakeholder management across the reporting cycle',
 }))
 
+const s73 = (v) => (typeof v === 'string' ? v : '') // Round73 array skill/bullet coercion se asal JD weave nahi
 const presentIn = (skill, text) => {
+  if (!s73(skill) || !s73(text)) return false
   const esc = String(skill).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     .replace(/\s+/g, '[\\s\\-_/]+')
   return new RegExp(`(?<![A-Za-z0-9])${esc}(?![A-Za-z0-9])`, 'i')
@@ -74,26 +76,26 @@ const presentIn = (skill, text) => {
  * Input bullets are not mutated; a copy of the woven bullet is made.
  */
 export function applyJdWeaveFallback(bullets = [], weavePlan = {}, { maxWeaves = 3 } = {}) {
-  const list = (Array.isArray(bullets) ? bullets : []).map((b) => ({ ...b }))
-  const byId = new Map(list.map((b) => [String(b.bulletId), b]))
+  const list = (Array.isArray(bullets) ? bullets : []).filter((b) => b && typeof b === 'object' && !Array.isArray(b)).map((b) => ({ ...b }))
+  const byId = new Map(list.filter((b) => s73(b.bulletId)).map((b) => [b.bulletId, b]))
   const woven = []
   const skipped = []
   const alreadyWovenMissing = new Set()
   for (const b of list) {
-    for (const kw of b.wovenMissingSkills || []) alreadyWovenMissing.add(String(kw).toLowerCase())
+    for (const kw of Array.isArray(b.wovenMissingSkills) ? b.wovenMissingSkills : []) if (s73(kw)) alreadyWovenMissing.add(kw.toLowerCase())
   }
   // If the writer already wove some missing skills, the fallback fills
   // only the remaining space; total woven-missing cap 3 (no stuffing).
   let budget = Math.max(0, maxWeaves - alreadyWovenMissing.size)
   const wovenSkillKeys = new Set(alreadyWovenMissing)
   const usedBullets = new Set(list
-    .filter((b) => (b.wovenMissingSkills || []).length > 0)
-    .map((b) => String(b.bulletId)))
+    .filter((b) => (Array.isArray(b.wovenMissingSkills) ? b.wovenMissingSkills : []).some((k) => s73(k)))
+    .map((b) => s73(b.bulletId)))
 
   for (const plan of weavePlan?.plans || []) {
-    const skill = String(plan?.skill || '').trim()
+    const skill = s73(plan?.skill).trim()
     if (!skill) continue
-    if (plan.lane !== 'weave_anchor' || !plan.anchorBulletId) {
+    if (plan.lane !== 'weave_anchor' || !s73(plan.anchorBulletId)) {
       if (plan.lane === 'prep_doc_only' || plan.lane === 'secondary_note') {
         skipped.push({ skill, reason: plan.lane })
       }
@@ -105,21 +107,21 @@ export function applyJdWeaveFallback(bullets = [], weavePlan = {}, { maxWeaves =
     if (SKILLS_ROW_LABELS.has(skill.toLowerCase())) {
       skipped.push({ skill, reason: 'skills_row_label_wall_satisfies' }); continue
     }
-    const bullet = byId.get(String(plan.anchorBulletId))
+    const bullet = byId.get(plan.anchorBulletId)
     if (!bullet || bullet.isNewAdded) {
       skipped.push({ skill, reason: 'anchor_bullet_missing_or_new' }); continue
     }
     // Code fallback only on a paid-experience bullet: a missing-skill claim on a project bullet
     // is the weakest proof; if the writer does it that is a different matter,
     // code itself does not push a claim into a project.
-    if (/^projects?$/i.test(String(bullet.section || ''))) {
+    if (/^projects?$/i.test(s73(bullet.section))) {
       skipped.push({ skill, reason: 'project_anchor_code_fallback_skips' }); continue
     }
-    if (usedBullets.has(String(bullet.bulletId))) {
+    if (usedBullets.has(s73(bullet.bulletId))) {
       skipped.push({ skill, reason: 'anchor_bullet_already_carries_new_skill' }); continue
     }
-    const original = String(bullet.original || '')
-    const rewritten = String(bullet.rewritten || '')
+    const original = s73(bullet.original)
+    const rewritten = s73(bullet.rewritten)
     if (!rewritten || presentIn(skill, rewritten) || presentIn(skill, original)) {
       skipped.push({ skill, reason: 'already_present' }); continue
     }
@@ -137,12 +139,12 @@ export function applyJdWeaveFallback(bullets = [], weavePlan = {}, { maxWeaves =
     bullet.rewritten = `${base}${clause}.`
     if (bullet.rewrittenText) bullet.rewrittenText = bullet.rewritten
     if (bullet.text) bullet.text = bullet.rewritten
-    bullet.addedKeywords = [...new Set([...(bullet.addedKeywords || []), skill])]
-    bullet.wovenMissingSkills = [...new Set([...(bullet.wovenMissingSkills || []), skill])]
+    bullet.addedKeywords = [...new Set([...(Array.isArray(bullet.addedKeywords) ? bullet.addedKeywords.filter((k) => s73(k)) : []), skill])]
+    bullet.wovenMissingSkills = [...new Set([...(Array.isArray(bullet.wovenMissingSkills) ? bullet.wovenMissingSkills.filter((k) => s73(k)) : []), skill])]
     bullet.keywordStatus = 'suggested_unverified'
     bullet.needsConfirmation = true
     bullet.weaveSource = 'code_fallback_anchored'
-    usedBullets.add(String(bullet.bulletId))
+    usedBullets.add(s73(bullet.bulletId))
     wovenSkillKeys.add(skill.toLowerCase())
     budget -= 1
     woven.push({

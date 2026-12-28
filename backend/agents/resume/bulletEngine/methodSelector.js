@@ -23,9 +23,9 @@ const TEMPLATES = {
 }
 
 export function selectMethod(classified = {}) {
-  const hasMetric = Boolean(classified.result?.hasMetric)
-  const hasResult = Boolean(classified.result?.hasResult)
-  const hasProblem = Boolean(classified.problem?.hasProblem)
+  const hasMetric = classified.result?.hasMetric === true // Round79 array hasMetric XYZ fake nahi
+  const hasResult = classified.result?.hasResult === true
+  const hasProblem = classified.problem?.hasProblem === true
   const scopeCount = classified.scope?.signals?.length || 0
   const isDuty = classified.type === 'duty'
 
@@ -68,7 +68,8 @@ export function selectMethod(classified = {}) {
 }
 
 export function selectMethods(classifiedList = []) {
-  return (classifiedList || []).map(selectMethod)
+  // Round78: object par .map crash tha — array hi.
+  return (Array.isArray(classifiedList) ? classifiedList : []).map(selectMethod)
 }
 
 export default { selectMethod, selectMethods, METHODS }

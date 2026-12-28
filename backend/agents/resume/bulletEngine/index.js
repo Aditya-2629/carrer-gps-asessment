@@ -54,7 +54,8 @@ function bulletItemsFromCanonical(canonicalResume = {}) {
   const exps = canonicalResume?.experiences || canonicalResume?.experience || []
   exps.forEach((exp, eIdx) => {
     const dates = exp?.dates || `${exp?.startDate || ''} - ${exp?.endDate || ''}`
-    const isCurrent = Boolean(exp?.isCurrent || /\b(?:present|currently|current|now|till\s+date|to\s+date|till\s+now|ongoing)\b/i.test(dates))
+    // Round80: array isCurrent Boolean() se current fake tha — ===true hi.
+    const isCurrent = exp?.isCurrent === true || Boolean( /\b(?:present|currently|current|now|till\s+date|to\s+date|till\s+now|ongoing)\b/i.test(dates))
     ;(exp?.bullets || []).forEach((b, bIdx) => {
       const text = typeof b === 'string' ? b : b?.text || b?.original || ''
       if (!text.trim()) return

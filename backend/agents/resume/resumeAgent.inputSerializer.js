@@ -27,6 +27,8 @@ export function computeHash(data) {
  * @param {string} [options.targetRole] - Target role override if specified
  * @returns {string} Human-readable serialized resume text
  */
+const s75 = (v) => (typeof v === 'string' ? v : '') // Round75: array role/name .trim crash tha
+
 export function serializeResumeForLLM(canonicalResume, options = {}) {
   if (!canonicalResume || typeof canonicalResume !== 'object') {
     return ''
@@ -36,20 +38,20 @@ export function serializeResumeForLLM(canonicalResume, options = {}) {
 
   // 1. Target Role
   const effectiveRole =
-    options.targetRole ||
-    canonicalResume.candidate?.targetRole ||
+    s75(options.targetRole) ||
+    s75(canonicalResume.candidate?.targetRole) ||
     'Senior Technical Professional'
   sections.push(`TARGET ROLE\n${effectiveRole.trim()}`)
 
   // 2. Candidate Information
-  const candidateName = (canonicalResume.candidate?.name || '').trim()
+  const candidateName = s75(canonicalResume.candidate?.name).trim()
   if (candidateName) {
     sections.push(`CANDIDATE\n${candidateName}`)
   }
 
   // 3. Experience Level (infer from experience items / summary if present, without fabricating)
   let expLevel = ''
-  const summaryText = (canonicalResume.summary?.text || '').trim()
+  const summaryText = s75(canonicalResume.summary?.text).trim()
   const yearsMatch = summaryText.match(/(\d+[\+]?\s*(?:years|yrs))/i)
   if (canonicalResume.years_of_experience) {
     expLevel = canonicalResume.years_of_experience
@@ -79,16 +81,16 @@ export function serializeResumeForLLM(canonicalResume, options = {}) {
       const headerLines = [`[${exp.id}]`]
 
       // Preserve role, company, location, dates as available in canonical data
-      if (exp.role) headerLines.push(`Role: ${exp.role.trim()}`)
-      if (exp.company) headerLines.push(`Company: ${exp.company.trim()}`)
-      if (exp.location) headerLines.push(`Location: ${exp.location.trim()}`)
-      const dates = [exp.startDate, exp.endDate].filter(Boolean).join(' - ') || exp.dates || ''
+      if (s75(exp.role)) headerLines.push(`Role: ${exp.role.trim()}`)
+      if (s75(exp.company)) headerLines.push(`Company: ${exp.company.trim()}`)
+      if (s75(exp.location)) headerLines.push(`Location: ${exp.location.trim()}`)
+      const dates = [exp.startDate, exp.endDate].filter((v) => typeof v === 'string' && v).join(' - ') || s75(exp.dates)
       if (dates) headerLines.push(`Dates: ${dates.trim()}`)
 
       const bulletLines = []
       if (Array.isArray(exp.bullets)) {
         for (const b of exp.bullets) {
-          if (!b || !b.text) continue
+          if (!b || !s75(b.text)) continue
           const bId = b.id || `${exp.id}_b01`
           bulletLines.push(`[${bId}]\n${b.text.trim()}`)
         }
@@ -108,7 +110,7 @@ export function serializeResumeForLLM(canonicalResume, options = {}) {
 
     for (const proj of canonicalResume.projects) {
       if (!proj) continue
-      const projHeader = [`[${proj.id}]`, proj.title ? proj.title.trim() : 'Project']
+      const projHeader = [`[${proj.id}]`, s75(proj.title) ? proj.title.trim() : 'Project']
       const tech = proj.techStack || proj.technologies
       if (tech) {
         projHeader.push(`Technologies: ${String(Array.isArray(tech) ? tech.join(', ') : tech).trim()}`)

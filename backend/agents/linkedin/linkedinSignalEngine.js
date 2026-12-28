@@ -24,11 +24,14 @@ export function extractLinkedInSignals(rawOrNormalizedProfile = {}, resumeContex
     ? rawOrNormalizedProfile
     : normalizeLinkedInProfile(rawOrNormalizedProfile)
 
-  const headline = profile.headline || ''
-  const about = profile.about || ''
-  const experiences = profile.experiences || []
-  const education = profile.education || []
-  const skills = profile.skills || []
+  // Round65: pre-normalized profile mein array headline/about/connections
+  // asal signal fake — string/array/number type hi asal hai.
+  const s65 = (v) => (typeof v === 'string' ? v : '')
+  const headline = s65(profile.headline)
+  const about = s65(profile.about)
+  const experiences = Array.isArray(profile.experiences) ? profile.experiences : []
+  const education = Array.isArray(profile.education) ? profile.education : []
+  const skills = Array.isArray(profile.skills) ? profile.skills : []
 
   const connections = profile.connectionsCount
   const recommendations = profile.recommendationsCount
@@ -59,7 +62,7 @@ export function extractLinkedInSignals(rawOrNormalizedProfile = {}, resumeContex
   const targetRole = (
     typeof rawTargetRole === 'string'
       ? rawTargetRole
-      : (rawTargetRole?.title || rawTargetRole?.value || rawTargetRole?.label || rawTargetRole?.name || rawTargetRole?.targetRole || String(rawTargetRole || ''))
+      : s65(rawTargetRole?.title || rawTargetRole?.value || rawTargetRole?.label || rawTargetRole?.name || rawTargetRole?.targetRole)
   ).trim()
 
   let targetRoleKeywordsMatched = 0
@@ -88,11 +91,11 @@ export function extractLinkedInSignals(rawOrNormalizedProfile = {}, resumeContex
 
   // ── 3. Social Proof Brackets ──────────────────────────────────────────────
   let connectionBracket = 'unknown'
-  const rawConnStr = String(connections || '').replace(/[^0-9]/g, '')
+  const rawConnStr = (typeof connections === 'number' || typeof connections === 'string' ? String(connections) : '').replace(/[^0-9]/g, '')
   const parsedConnections = rawConnStr ? parseInt(rawConnStr, 10) : null
 
   if (parsedConnections !== null && !isNaN(parsedConnections)) {
-    if (parsedConnections >= 500 || String(connections).includes('500+')) {
+    if (parsedConnections >= 500 || (typeof connections === 'string' && connections.includes('500+'))) {
       connectionBracket = '500+'
     } else if (parsedConnections >= 200) {
       connectionBracket = '200-500'
@@ -103,7 +106,7 @@ export function extractLinkedInSignals(rawOrNormalizedProfile = {}, resumeContex
 
   // ── 4. Completeness & Experience Signals ──────────────────────────────────
   const expWithDescription = experiences.filter(
-    (e) => e.description && e.description.length > 60
+    (e) => typeof e?.description === 'string' && e.description.length > 60
   ).length
 
   return {
@@ -161,13 +164,13 @@ export function extractLinkedInSignals(rawOrNormalizedProfile = {}, resumeContex
         : (Array.isArray(profile.projects) ? profile.projects.length : 0),
       certificationsCount: typeof profile.certificationsCount === 'number' ? profile.certificationsCount
         : (Array.isArray(profile.certifications) ? profile.certifications.length : 0),
-      hasContactEmail: profile.contactKnown === false ? null : Boolean(profile.contactEmail),
+      hasContactEmail: profile.contactKnown === false ? null : (typeof profile.contactEmail === 'string' && profile.contactEmail.trim() !== ''), // Round79 array email fake nahi
       hasBanner: profile.bannerKnown === false ? null
-        : Boolean(profile.hasBanner && profile.bannerUrl),
+        : profile.hasBanner === true && typeof profile.bannerUrl === 'string' && profile.bannerUrl.trim() !== '', // Round79
       featuredKnown: profile.featuredKnown !== false,
       projectsKnown: profile.projectsKnown !== false,
       certificationsKnown: profile.certificationsKnown !== false,
-      hasPicture: Boolean(profile.hasPicture && profile.pictureUrl),
+      hasPicture: profile.hasPicture === true && typeof profile.pictureUrl === 'string' && profile.pictureUrl.trim() !== '', // Round79 array photo fake nahi
     },
     raw: {
       experiences,

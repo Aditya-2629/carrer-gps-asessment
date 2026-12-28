@@ -20,7 +20,8 @@
 // in production — it is a dev-only harness, and the guard stays.
 import { normalizeResumeForFaults, parseDateRange } from './faultDetector.js'
 
-const txt = (b) => (typeof b === 'string' ? b : (b?.text || ''))
+const s66 = (v) => (typeof v === 'string' ? v : '') // Round66: array title/company/years fake nahi
+const txt = (b) => (typeof b === 'string' ? b : s66(b?.text))
 const hasNumber = (s) => /\d/.test(s)
 const OUTCOME_RE = /\d+(?:\.\d+)?\s*%|\$[\d,.]+[kmb]?|\b(?:saving|saved|freeing|cut|reduced|improved|increased|lowered|raised)\b[^.]{0,40}\b(?:hours?|days?|weeks?|%)/i
 
@@ -41,9 +42,9 @@ export const DOMAIN_EVIDENCE = {
   operations: ['operations', 'process improvement', 'workflow', 'sla', 'vendor', 'stakeholder'],
 }
 
-const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const escapeRe = (s) => s66(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const termCount = (text, term) =>
-  (String(text).match(new RegExp(`(?<![A-Za-z])${escapeRe(term)}(?![A-Za-z])`, 'gi')) || []).length
+  (s66(text).match(new RegExp(`(?<![A-Za-z])${escapeRe(term)}(?![A-Za-z])`, 'gi')) || []).length
 
 function unionMonths(intervals) {
   const sorted = intervals.filter(Boolean).sort((a, b) => a.start - b.start)
@@ -60,7 +61,7 @@ const overlap = (a, b) => Math.max(0, Math.min(a.end, b.end) - Math.max(a.start,
 
 export const BANDS = ['fresher', 'early', 'mid', 'senior']
 export function bandForMonths(totalMonths, roleCount) {
-  if (!roleCount || totalMonths < 12) return 'fresher'
+  if (typeof totalMonths !== 'number' || !Number.isFinite(totalMonths) || typeof roleCount !== 'number' || !roleCount || totalMonths < 12) return 'fresher' // Round66: ['36'] months se mid band fake nahi
   if (totalMonths < 36) return 'early'
   if (totalMonths < 72) return 'mid'
   return 'senior'
@@ -99,7 +100,7 @@ export function projectBulletBudget(band) {
 }
 
 function yearsClaimIn(text) {
-  const s = String(text || '')
+  const s = s66(text)
   const m = s.match(/\b(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)\b[^.]{0,40}?\b(?:experience|exp)\b/i) ||
     s.match(/\b(\d+(?:\.\d+)?)\s*\+\s*(?:years?|yrs?)\b/i)
   if (!m) return null

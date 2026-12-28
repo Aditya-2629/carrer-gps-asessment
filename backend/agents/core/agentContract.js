@@ -21,20 +21,23 @@
  * @param {Object} [def.retryPolicy] - { maxAttempts, budgetUsd }
  * @param {boolean} [def.usesLlm]    - false for pure-deterministic agents
  */
+// Round71: array id/name/version/purpose regex-coercion se asal
+// contract ban jaata tha, envelope status array passthrough tha.
+const s71 = (v) => (typeof v === 'string' ? v : '')
 export function defineAgent(def) {
   const required = ['id', 'name', 'version', 'purpose']
   for (const key of required) {
-    if (!def[key]) throw new Error(`Agent contract missing required field: ${key}`)
+    if (!s71(def?.[key])) throw new Error(`Agent contract missing required field: ${key}`)
   }
   if (!/^[a-z][a-z0-9-]*$/.test(def.id)) {
     throw new Error(`Agent id must be kebab-case, got "${def.id}"`)
   }
 
   return Object.freeze({
-    usesLlm: true,
-    retryPolicy: { maxAttempts: 2, budgetUsd: 0.05 },
-    persona: def.name,
-    ...def,
+    persona: s71(def.persona) || def.name,
+    id: def.id, name: def.name, version: def.version, purpose: def.purpose,
+    usesLlm: def.usesLlm !== false,
+    retryPolicy: (def.retryPolicy && typeof def.retryPolicy === 'object' && !Array.isArray(def.retryPolicy)) ? def.retryPolicy : { maxAttempts: 2, budgetUsd: 0.05 },
   })
 }
 
@@ -77,8 +80,8 @@ export const AGENT_REGISTRY = { resume: RESUME_AGENT, linkedin: LINKEDIN_AGENT, 
  */
 export function makeEnvelope(contract, { success, status = 'SUCCESS', result = null, error = null, telemetry = {} }) {
   return {
-    success,
-    status,
+    success: success === true,
+    status: s71(status) || 'SUCCESS',
     agent: contract.id,
     agentName: contract.name,
     agentVersion: contract.version,

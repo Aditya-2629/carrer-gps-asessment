@@ -33,12 +33,13 @@ export function extractImageUrl(val) {
  */
 export function sanitizeText(val) {
   if (val === null || val === undefined) return ''
+  // Round65: ['Asha Rao']/['Data Analyst'] array-join se asal naam/headline
+  // fake, object field array par crash — string/number hi asal hai.
   let str = ''
-  if (Array.isArray(val)) {
-    str = val.map(sanitizeText).filter(Boolean).join(' ')
-  } else if (typeof val === 'object') {
-    str = val.url || val.parsed?.text || val.linkedinText || val.text || val.summary || val.description || val.name || ''
-  } else {
+  if (typeof val === 'object' && !Array.isArray(val)) {
+    const cand = val.url || val.parsed?.text || val.linkedinText || val.text || val.summary || val.description || val.name || ''
+    str = typeof cand === 'string' ? cand : (typeof cand === 'number' ? String(cand) : '')
+  } else if (typeof val === 'string' || typeof val === 'number') {
     str = String(val)
   }
   // Strip basic HTML tags
@@ -64,7 +65,7 @@ export function sanitizeText(val) {
  */
 export function parseCount(val) {
   if (typeof val === 'number' && !Number.isNaN(val)) return Math.max(0, Math.round(val))
-  if (Array.isArray(val)) return val.length
+  // Round65: ['500'] length se connections=1 fake — array count nahi hai.
   if (typeof val === 'string') {
     const clean = val.replace(/,/g, '').trim()
     const match = clean.match(/(\d+)/)
@@ -121,7 +122,7 @@ function normalizeExperience(exp) {
     description,
     location,
     ...(media ? { media } : {}),
-    isCurrent: Boolean(exp.isCurrent || exp.current === true || /present|current/i.test(dates)),
+    isCurrent: exp.isCurrent === true || exp.current === true || /present|current/i.test(dates), // Round80
   }
 }
 
@@ -489,7 +490,7 @@ export function normalizeLinkedInProfile(rawProfile = {}) {
     isValid,
     ...inferredMarkers(rawProfile),
     inferredFromResume: isInferredProfile(rawProfile),
-    apifyQuotaFallback: Boolean(rawProfile.apifyQuotaFallback),
+    apifyQuotaFallback: rawProfile.apifyQuotaFallback === true, // Round79 array fallback fake nahi
     profileSource: rawProfile.profileSource || rawProfile.source || (isInferredProfile(rawProfile) ? 'resume_inferred' : 'scraped'),
     evidence: profileEvidence({ about, experiences, skills, topSkills, education, projects, featured, certifications, connectionsCount, recommendationsCount }),
   }

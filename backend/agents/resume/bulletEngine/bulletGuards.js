@@ -101,8 +101,10 @@ export function checkBulletEngine({
       continue
     }
     const id = b.bulletId || null
-    const rewritten = foldUnicode(String(b.rewritten || b.rewrittenText || '')).trim()
-    const original = String(b.original || '')
+    // Round75: array rewritten/original String() coercion se asal bullet fake tha.
+    const s75 = (v) => (typeof v === 'string' ? v : '')
+    const rewritten = foldUnicode(s75(b.rewritten) || s75(b.rewrittenText)).trim()
+    const original = s75(b.original)
     if (!rewritten) {
       push('empty_bullet', 'error', id, 'Rewritten bullet is empty.', 'Return the full rewritten bullet text.')
       continue

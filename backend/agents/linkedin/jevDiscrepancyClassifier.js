@@ -12,6 +12,13 @@
 import { isTitleVariant, titleCoreAndLevel } from './linkedinSections.js'
 
 export const JEV_DISCREPANCY_CACHE = new Map()
+// Round12: cache unbounded tha (candidate/JD tokens se hamesha badhta).
+// Cap 2000 oldest-first; seed entries shuru mein hain, woh sabse pehle
+// evict honge par woh deterministic rules se dobara ban jaate hain.
+const _setCapped = (k, v) => {
+  if (!JEV_DISCREPANCY_CACHE.has(k) && JEV_DISCREPANCY_CACHE.size >= 2000) JEV_DISCREPANCY_CACHE.delete(JEV_DISCREPANCY_CACHE.keys().next().value)
+  JEV_DISCREPANCY_CACHE.set(k, v)
+}
 
 // Pre-seed common equivalent and severe mismatch pairs into O(1) cache
 const SEED_DISCREPANCY_DECISIONS = [
@@ -58,8 +65,8 @@ for (const item of SEED_DISCREPANCY_DECISIONS) {
     confidence: item.confidence,
     explanation: item.explanation
   }
-  JEV_DISCREPANCY_CACHE.set(key1, entry)
-  JEV_DISCREPANCY_CACHE.set(key2, entry)
+  _setCapped(key1, entry)
+  _setCapped(key2, entry)
 }
 
 let _gatewayInstance = null
@@ -78,8 +85,9 @@ async function getLlmGateway() {
  * Synchronous fast-path check using JEV_DISCREPANCY_CACHE and token overlap fallback.
  */
 export function classifyTitleDriftSync(resumeTitle = '', linkedinTitle = '') {
-  const normR = String(resumeTitle || '').trim().toLowerCase()
-  const normL = String(linkedinTitle || '').trim().toLowerCase()
+  // Round65: ['Senior Data Analyst'] dono taraf String() se IDENTICAL fake — string-only.
+  const normR = (typeof resumeTitle === 'string' ? resumeTitle : '').trim().toLowerCase()
+  const normL = (typeof linkedinTitle === 'string' ? linkedinTitle : '').trim().toLowerCase()
 
   if (!normR || !normL) return { choice: 'IDENTICAL_OR_EQUIVALENT', isDiscrepancy: false, confidence: 1.0 }
   if (normR === normL) return { choice: 'IDENTICAL_OR_EQUIVALENT', isDiscrepancy: false, confidence: 1.0 }
@@ -106,7 +114,7 @@ export function classifyTitleDriftSync(resumeTitle = '', linkedinTitle = '') {
         explanation: 'Same core title, different seniority level' }
     : { choice: 'SEVERE_ROLE_MISMATCH', isDiscrepancy: true, confidence: 0.8,
         explanation: 'Different role noun/core — claims a different job' }
-  JEV_DISCREPANCY_CACHE.set(cacheKey, result)
+  _setCapped(cacheKey, result)
   return result
 }
 
@@ -119,8 +127,9 @@ export function classifyTitleDriftSync(resumeTitle = '', linkedinTitle = '') {
  * @returns {Promise<{ choice: string, isDiscrepancy: boolean, confidence: number, explanation: string }>}
  */
 export async function classifyTitleDriftWithJev(resumeTitle = '', linkedinTitle = '', options = {}) {
-  const normR = String(resumeTitle || '').trim().toLowerCase()
-  const normL = String(linkedinTitle || '').trim().toLowerCase()
+  // Round65: ['Senior Data Analyst'] dono taraf String() se IDENTICAL fake — string-only.
+  const normR = (typeof resumeTitle === 'string' ? resumeTitle : '').trim().toLowerCase()
+  const normL = (typeof linkedinTitle === 'string' ? linkedinTitle : '').trim().toLowerCase()
 
   if (!normR || !normL) return { choice: 'IDENTICAL_OR_EQUIVALENT', isDiscrepancy: false, confidence: 1.0 }
   if (normR === normL) return { choice: 'IDENTICAL_OR_EQUIVALENT', isDiscrepancy: false, confidence: 1.0 }
@@ -186,7 +195,7 @@ export async function classifyTitleDriftWithJev(resumeTitle = '', linkedinTitle 
             confidence: typeof ans.confidence === 'number' ? ans.confidence : 0.95,
             explanation: `Jev classified career progression as ${choice}`
           }
-          JEV_DISCREPANCY_CACHE.set(cacheKey, result)
+          _setCapped(cacheKey, result)
           return result
         }
       }
@@ -244,13 +253,13 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
       explanation: parsed.explanation || '',
       provider: response?.provider || 'openrouter',
       actualModel: response?.actualModel || null,
-      fallbackTriggered: Boolean(response?.fallbackTriggered),
+      fallbackTriggered: response?.fallbackTriggered === true, // Round80
       fallbackTrace: response?.fallbackTrace || [],
       usage: response?.usage || response?.tokens || null,
     }
     if (result.fallbackTriggered) console.warn('[JevDiscrepancy] fallback (OpenRouter-internal):', JSON.stringify(result.fallbackTrace))
 
-    JEV_DISCREPANCY_CACHE.set(cacheKey, result)
+    _setCapped(cacheKey, result)
     return result
   } catch (_err) {
     // Deterministic fallback: flag only if neither title contains words of the other
@@ -262,7 +271,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
       confidence: 0.75,
       explanation: 'Deterministic token overlap fallback'
     }
-    JEV_DISCREPANCY_CACHE.set(cacheKey, result)
+    _setCapped(cacheKey, result)
     return result
   }
 }
