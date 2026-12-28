@@ -15,6 +15,7 @@ import { computeBulletDensity, computeOriginalBulletDensity }
   from '../agents/resume/bulletEngine/metricNumber.js'
 import { resolveShippedRewriteText } from './emptyRewriteGuard.js'
 import { declaredMetricGate } from './pointerRetention.js'
+import { hasTackedWeaveClause } from '../agents/resume/bulletEngine/jdWeaveFallback.js'
 
 const str = (v) => (typeof v === 'string' ? v.trim() : '')
 const arr = (v) => (Array.isArray(v) ? v : [])
@@ -90,7 +91,13 @@ export function computeShippedWeaveCounts(bullets = [], weavePlan = null) {
   )
   for (const b of arr(bullets)) {
     if (!b || typeof b !== 'object') continue
-    const text = resolveShippedRewriteText(b).toLowerCase()
+    const origRaw = str(typeof b.original === 'string' ? b.original : (typeof b.originalText === 'string' ? b.originalText : ''))
+    const rwRaw = str(resolveShippedRewriteText(b))
+    // Sprint 5B shipped-truth invariant: NEVER count a skill as woven on a
+    // verbatim-unchanged bullet or one carrying a tacked/meta clause.
+    if (!rwRaw || rwRaw.replace(/\s+/g, ' ').toLowerCase() === origRaw.replace(/\s+/g, ' ').toLowerCase()) continue
+    if (hasTackedWeaveClause(rwRaw, origRaw)) continue
+    const text = rwRaw.toLowerCase()
     const keywords = arr(b.addedKeywords).filter((k) => typeof k === 'string' && k.trim())
     for (const kw of keywords) {
       const normKw = kw.trim().toLowerCase()

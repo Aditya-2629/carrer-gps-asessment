@@ -3160,7 +3160,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
               maxTokens: 350,
               signal,
               messages: [
-                { role: 'system', content: 'Integrate the SINGLE assigned skill naturally inside this exact resume bullet\'s existing action or outcome phrasing. NEVER append meta-labels (like "added as a skill" or "anchor skill") or tacked clauses ("including X as part of this work", "showcasing X expertise", "demonstrating X skill"). Preserve every fact, number, and qualifier. Return ONLY JSON: {"rewritten":"..."}' },
+                { role: 'system', content: 'Integrate the SINGLE assigned skill naturally inside this exact resume bullet\'s existing action or outcome sentence. Preserve every fact, number, and qualifier, and end cleanly with zero trailing labels, semicolons, or meta-text. Return ONLY JSON: {"rewritten":"..."}' },
                 { role: 'user', content: `SKILL_TO_WEAVE: ${skill}\nORIGINAL: ${original}\nCURRENT: ${current}` },
               ],
             })

@@ -521,6 +521,7 @@ export function validateActionPlanOutput(res, ctx = {}) {
       'github', 'apollo', 'e-verify', 'everify', 'uscis', 'h1bdata',
       'h1bgrader', 'linkedin', 'notion', 'loom', 'excel', 'powerpoint',
       'zoom', 'slack', 'calendly', 'chatgpt', 'postman', 'kaggle',
+      'inmail', 'inmails', 'easyapply', 'salesnavigator', 'opentowork', 'open to work',
     ]
     const STANDARD_DOMAIN_ACRONYMS = new Set([
       'sql', 'kpi', 'kpis', 'ats', 'mape', 'rmse', 'mae', 'sla', 'slas',
@@ -820,7 +821,13 @@ CANDIDATE-SPECIFIC REQUIREMENTS:
 6. milestonePathway: 30, 60, and 90-day connected milestones. Each milestone MUST have a "goal" + an "actions" array of at least 3 specific problem-calibrated bullet points (20-35 words each) tied directly to the candidate's bottleneck phase and funnel math, plus a clear "successSignal" KPI.
 Respond in STRICT JSON format matching the schema provided.`
 
-  const userPrompt = `CANDIDATE DIAGNOSTIC CONTEXT:
+  const triedList = (Array.isArray(answers.alreadyTried) ? answers.alreadyTried : (answers.alreadyTried ? [answers.alreadyTried] : []))
+    .map((x) => answerText(x)).filter(Boolean)
+  const userPrompt = `${triedList.length ? `ALREADY_TRIED_DO_NOT_REPEAT (MANDATORY — attempt #1 fails if any step repeats these):
+${triedList.map((t) => `- ${t}`).join('\n')}
+Prescribe DIFFERENT concrete next steps that go one level deeper instead of repeating any item above.
+
+` : ''}CANDIDATE DIAGNOSTIC CONTEXT:
 Target Role: ${targetRole}
 Recent Company Context: ${presentCompany || 'Not provided — do not invent a company name'}
 90-Day Funnel Phase: ${funnelDiagnosis.phase} (${funnelDiagnosis.phaseName})

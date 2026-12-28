@@ -946,15 +946,16 @@ export function recomputeWeaveGate(bullets = [], weavePlan = {}, priorGate = nul
       // Sprint 4 honest counter invariant: a skill counts as WOVEN only if
       // rewrittenText !== originalText, skill phrase is literally in
       // rewrittenText, AND bullet has zero tacked/meta weave clauses (Sprint 5).
-      const origNorm = s73(b.original || b.originalText).trim().replace(/\s+/g, ' ').toLowerCase()
+      const origRaw = s73(b.original || b.originalText).trim()
+      const origNorm = origRaw.replace(/\s+/g, ' ').toLowerCase()
       const rwRaw = s73(resolveShippedRewriteText(b)).trim()
       const rwNorm = rwRaw.replace(/\s+/g, ' ').toLowerCase()
-      if (!rwNorm || rwNorm === origNorm || !presentIn(skill, rwNorm) || hasTackedWeaveClause(rwRaw)) {
+      if (!rwNorm || rwNorm === origNorm || !presentIn(skill, rwNorm) || hasTackedWeaveClause(rwRaw, origRaw)) {
         if (!alreadyPresentInOriginal.some((x) => x.skill.toLowerCase() === key)) {
           alreadyPresentInOriginal.push({
             skill,
             bulletId: b.bulletId || null,
-            reason: hasTackedWeaveClause(rwRaw)
+            reason: hasTackedWeaveClause(rwRaw, origRaw)
               ? 'rejected_tacked_or_meta_clause'
               : (!rwNorm || rwNorm === origNorm ? 'unchanged_bullet_not_woven' : 'absent_in_rewritten_text'),
           })
@@ -1148,14 +1149,23 @@ export function applyWeaveTopUpAfterRollback(bullets = [], weavePlan = {},
  */
 const TACKED_CLAUSE_PATTERNS = [
   /\bincluding\s+[^.;,]{1,80}\s+as\s+part\s+of\s+this\s+work\b/i,
-  /\badd(s|ed|ing)?\s+as\s+(an?\s+)?(anchor\s+|target\s+|core\s+|key\s+)?skill\b/i,
+  /\badd(s|ed|ing)?\s+as\s+(an?\s+)?(skill\s+anchor|anchor(\s+skill)?|target(\s+skill)?|core(\s+skill)?|key(\s+skill)?|skill)\b/i,
+  /;\s*[A-Z][^.;]{2,50}\s+add(s|ed|ing)?\s+as\b/i,
   /\bshowcasing\s+[^.;]{1,50}\s+expertise\b/i,
   /\bdemonstrating\s+[^.;]{1,50}\s+(skill|expertise|proficiency)\b/i,
   /\bhighlighting\s+[^.;]{1,50}\s+(skill|expertise)\b/i,
 ]
-export function hasTackedWeaveClause(text = '') {
+export function hasTackedWeaveClause(text = '', original = '') {
   const s = String(text || '')
-  return TACKED_CLAUSE_PATTERNS.some((re) => re.test(s))
+  if (TACKED_CLAUSE_PATTERNS.some((re) => re.test(s))) return true
+  // Sprint 5B: reject dangling trailing ", using <Phrase>." when absent from original
+  const tailUsing = s.match(/,\s*using\s+([^.;,]{2,60})\.?\s*$/i)
+  if (tailUsing) {
+    const phrase = tailUsing[1].trim().toLowerCase()
+    const origLow = String(original || '').toLowerCase()
+    if (!origLow || !origLow.includes(phrase)) return true
+  }
+  return false
 }
 export const TACKED_CLAUSE_BAN_RE = new RegExp(
   TACKED_CLAUSE_PATTERNS.map((r) => r.source).join('|'),
@@ -1225,7 +1235,7 @@ export async function attemptTargetedNaturalReweave({
       skipped.push({ skill, bulletId: b.bulletId, reason: 'reweave_missing_skill_or_unchanged' })
       continue
     }
-    if (TACKED_CLAUSE_BAN_RE.test(candidate)) {
+    if (hasTackedWeaveClause(candidate, original)) {
       skipped.push({ skill, bulletId: b.bulletId, reason: 'reweave_rejected_tacked_clause' })
       continue
     }
