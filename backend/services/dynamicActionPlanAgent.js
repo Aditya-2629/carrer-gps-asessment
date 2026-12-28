@@ -522,6 +522,7 @@ export function validateActionPlanOutput(res, ctx = {}) {
       'h1bgrader', 'linkedin', 'notion', 'loom', 'excel', 'powerpoint',
       'zoom', 'slack', 'calendly', 'chatgpt', 'postman', 'kaggle',
       'inmail', 'inmails', 'easyapply', 'salesnavigator', 'opentowork', 'open to work',
+      'hiringcafe', 'unitedstates', 'united states', 'textexpander',
     ]
     const STANDARD_DOMAIN_ACRONYMS = new Set([
       'sql', 'kpi', 'kpis', 'ats', 'mape', 'rmse', 'mae', 'sla', 'slas',
@@ -551,13 +552,15 @@ export function validateActionPlanOutput(res, ctx = {}) {
         location: 'plan text',
         expected: `Remove every ${toolTokens[0]} reference; name only verified/JD-missing skills given. Touch nothing else.` })
     }
-    // Sprint 5 fix: only flag major companies when framed as CANDIDATE
-    // EMPLOYMENT ("at Google", "your experience at Oracle", "former Meta"),
-    // NOT when cited as public job boards / target companies / learning sources.
+    // Sprint 5D fix: strip multi-word vendor product/tool names BEFORE checking
+    // candidate employment claims, so "Oracle SCM Cloud" / "Microsoft Fabric" /
+    // "Google Sheets" never falsely trigger false_employment!
+    const PRODUCT_TOOL_PHRASES_RE = /\b(?:oracle\s+(?:scm|erp|hcm|cloud|sql|database|bi|analytics|fusion|netsuite|apex|pl\/sql)|microsoft\s+(?:fabric|excel|power\s*bi|sql\s+server|azure|teams|office|word|outlook|sharepoint|dynamics|copilot|365)|google\s+(?:cloud|sheets|analytics|docs|drive|workspace|bigquery|looker|colab|ads|search)|amazon\s+(?:web\s+services|s3|rds|ec2|redshift|athena|glue|sagemaker)|ibm\s+(?:cognos|db2|watson|cloud|spss)|salesforce\s+(?:crm|marketing|service|data|cloud)|meta\s+(?:ads|business|pixel)|adobe\s+(?:analytics|experience|creative|photoshop|xd))\b/gi
+    const employmentScanText = valuesText.replace(PRODUCT_TOOL_PHRASES_RE, ' [product_tool] ')
     const COMPANIES = ['google', 'microsoft', 'amazon', 'apple', 'meta', 'netflix', 'uber', 'adobe', 'oracle', 'ibm', 'intel', 'nvidia', 'deloitte', 'accenture', 'infosys', 'wipro', 'cognizant', 'capgemini', 'salesforce', 'servicenow', 'workday', 'paypal', 'mckinsey']
     const company = COMPANIES.find((c) => {
-      const claimRe = new RegExp(`\\b(?:worked\\s+at|experience\\s+at|role\\s+at|time\\s+at|tenure\\s+at|employed\\s+at|former|previous|your)\\s+(?:\\w+\\s+){0,2}${c}\\b|\\byour\\s+${c}\\s+(?:role|experience|team|tenure|work)\\b`, 'i')
-      return claimRe.test(valuesText)
+      const claimRe = new RegExp(`\\b(?:worked\\s+at|employed\\s+(?:at|by)|experience\\s+at|(?:previous|former|past)\\s+(?:role|job|position)\\s+at|role\\s+at|time\\s+at|tenure\\s+at)\\s+${c}\\b|\\b(?:former|previous)\\s+${c}\\s+(?:employee|engineer|analyst|manager|developer|lead|consultant)\\b|\\byour\\s+${c}\\s+(?:role|experience|team|tenure|work|job)\\b`, 'i')
+      return claimRe.test(employmentScanText)
         && !String(ctx.presentCompany || '').toLowerCase().includes(c)
         && !roleText.includes(c)
     })
@@ -999,8 +1002,8 @@ OUTPUT JSON SCHEMA:
       ],
       responseFormat: { type: 'json_object' },
       temperature: attempt.role === 'primary' ? 0.5 : 0.2,
-      maxTokens: 3600,
-      // Keep output concise so JSON never truncates mid-response on attempt #1.
+      maxTokens: 2800,
+      // Keep output concise so JSON never truncates and retries stay lean.
       // timed out at 6395ms x3 under the old 15s budget).
       timeoutMs: options.timeoutMs || 60000,
     }),

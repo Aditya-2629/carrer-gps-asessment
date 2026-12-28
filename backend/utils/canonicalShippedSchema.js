@@ -15,7 +15,18 @@ import { computeBulletDensity, computeOriginalBulletDensity }
   from '../agents/resume/bulletEngine/metricNumber.js'
 import { resolveShippedRewriteText } from './emptyRewriteGuard.js'
 import { declaredMetricGate } from './pointerRetention.js'
-import { hasTackedWeaveClause } from '../agents/resume/bulletEngine/jdWeaveFallback.js'
+import { hasTackedWeaveClause, stripTackedWeaveClause } from '../agents/resume/bulletEngine/jdWeaveFallback.js'
+import { repairSubjectVerbAgreement, repairBrokenParticipleModifiers, repairTermEchoes, repairPercentSpacing } from '../agents/resume/validation/rewriteGuards.js'
+
+function sanitizeFinalShippedText(rawText, originalText = '') {
+  let t = String(rawText || '')
+  t = stripTackedWeaveClause(t, originalText).text
+  t = repairSubjectVerbAgreement(t).text
+  t = repairBrokenParticipleModifiers(t).text
+  t = repairTermEchoes(t).text
+  t = repairPercentSpacing(t).text
+  return t.trim()
+}
 
 const str = (v) => (typeof v === 'string' ? v.trim() : '')
 const arr = (v) => (Array.isArray(v) ? v : [])
@@ -177,20 +188,22 @@ export function buildShippedResume({
 } = {}) {
   const cleanBullets = arr(bullets).map((b) => {
     const origRaw = typeof b.original === 'string' ? b.original : (typeof b.originalText === 'string' ? b.originalText : '')
-    const rw = resolveShippedRewriteText(b)
+    const rawRw = resolveShippedRewriteText(b)
+    // Sprint 5D ZERO-BYPASS final sanitization right before weave counting & deepFreeze.
+    const rw = sanitizeFinalShippedText(rawRw, origRaw)
     return {
       ...b,
       schemaVersion: 'shipped-v1',
       original: origRaw,
       originalText: origRaw,
-      // Sprint 5C canonical invariant: .text ALWAYS holds the shipped rewritten text
-      // (never stale original when a rewrite shipped).
+      // Sprint 5C/5D canonical invariant: .text ALWAYS holds the sanitized shipped text
       text: rw,
       rewritten: rw,
       rewrittenText: rw,
       readyToUseRewrite: rw,
     }
   })
+  const cleanSummary = sanitizeFinalShippedText(summary, '')
   const { experience, projects } = groupBulletsBySection(cleanBullets)
   const skillsWall = categorizedSkills && typeof categorizedSkills === 'object' && !Array.isArray(categorizedSkills)
     ? Object.fromEntries(Object.entries(categorizedSkills).map(([k, v]) => [k, arr(v).slice()]))
@@ -202,7 +215,7 @@ export function buildShippedResume({
 
   return Object.freeze({
     schemaVersion: 'shipped-v1',
-    summary: str(summary),
+    summary: str(cleanSummary),
     summarySource: str(summarySource) || 'rewrite',
     headline: str(headline),
     experience,

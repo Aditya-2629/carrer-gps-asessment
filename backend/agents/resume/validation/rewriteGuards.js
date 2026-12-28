@@ -2838,7 +2838,7 @@ const PLURAL_SV_VERBS = [
   'generates', 'maintains', 'handles', 'creates', 'tracks', 'prevents',
   'cuts', 'builds', 'runs', 'serves', 'helps', 'ensures', 'allows',
 ]
-const PLURAL_SV_NOUNS = 'actions|processes|workflows|pipelines|dashboards|models|systems|tools|checks|steps|rules|metrics|reports|queries|scripts|services|tasks|items|teams|users|features|changes|updates|controls|tests|jobs|records|alerts|events|signals|issues|errors|bugs|gaps|skills|bullets|metrics'
+const PLURAL_SV_NOUNS = 'actions|decisions|findings|insights|outcomes|results|strategies|initiatives|improvements|optimizations|recommendations|analyses|solutions|designs|architectures|evaluations|assessments|observations|patterns|trends|factors|drivers|indicators|benchmarks|targets|goals|processes|workflows|pipelines|dashboards|models|systems|tools|checks|steps|rules|metrics|reports|queries|scripts|services|tasks|items|teams|users|features|changes|updates|controls|tests|jobs|records|alerts|events|signals|issues|errors|bugs|gaps|skills|bullets'
 const PLURAL_SV_RE = new RegExp(`\\b(${PLURAL_SV_NOUNS})(\\s+that)?\\s+(${PLURAL_SV_VERBS.join('|')})\\b`, 'gi')
 function singularToBaseVerb(v) {
   const low = v.toLowerCase()
@@ -2861,4 +2861,19 @@ export function repairSubjectVerbAgreement(text = '') {
   return { text: out, fixes }
 }
 
-export default { detectVerbTense, checkBulletTense, buildRewriteBrief, checkRewrite, buildAdminFlags, wordBoundaryIncludes, isNonUseSkillContext, extractNumberTokens, stripInventedSeniority, repairBrokenParticipleModifiers, repairTermEchoes, repairSubjectVerbAgreement }
+/**
+ * Sprint 5D: insert missing space after "%" before a word (e.g. "35%and" -> "35% and"),
+ * without breaking URL percent-encoding (%20) or multiplier notation (35%x).
+ */
+export function repairPercentSpacing(text = '') {
+  let out = String(text || '')
+  const fixes = []
+  out = out.replace(/(\d%)([a-wyzA-WYZ][a-zA-Z]*)/g, (match, pct, word) => {
+    const fixed = `${pct} ${word}`
+    fixes.push({ from: match, to: fixed })
+    return fixed
+  })
+  return { text: out, fixes }
+}
+
+export default { detectVerbTense, checkBulletTense, buildRewriteBrief, checkRewrite, buildAdminFlags, wordBoundaryIncludes, isNonUseSkillContext, extractNumberTokens, stripInventedSeniority, repairBrokenParticipleModifiers, repairTermEchoes, repairSubjectVerbAgreement, repairPercentSpacing }

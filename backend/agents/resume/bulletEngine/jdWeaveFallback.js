@@ -1147,10 +1147,11 @@ export function applyWeaveTopUpAfterRollback(bullets = [], weavePlan = {},
  *  - Returned bullet must differ from original, literally contain the skill,
  *    and stay non-empty.
  */
+const SEMI_APPEND_PATTERN = /;\s*[A-Z][^.;]{1,60}\s+(?:add(?:s|ed|ing)?|refin(?:es?|ed|ing)|ensur(?:es?|ed|ing)|support(?:s|ed|ing)?|enhanc(?:es?|ed|ing)|driv(?:es?|en|ing)|provid(?:es?|ed|ing)|enabl(?:es?|ed|ing)|strengthen(?:s|ed|ing)?|deliver(?:s|ed|ing)?|integrat(?:es?|ed|ing))\b/
 const TACKED_CLAUSE_PATTERNS = [
   /\bincluding\s+[^.;,]{1,80}\s+as\s+part\s+of\s+this\s+work\b/i,
   /\badd(s|ed|ing)?\s+as\s+(an?\s+)?(skill\s+anchor|anchor(\s+skill)?|target(\s+skill)?|core(\s+skill)?|key(\s+skill)?|skill)\b/i,
-  /;\s*[A-Z][^.;]{1,60}\s+(?:adds?|refines?|ensures?|supports?|enhances?|drives?|provides?|enables?|strengthens?|delivers?|integrates?)\b/,
+  SEMI_APPEND_PATTERN,
   /\bshowcasing\s+[^.;]{1,50}\s+expertise\b/i,
   /\bdemonstrating\s+[^.;]{1,50}\s+(skill|expertise|proficiency)\b/i,
   /\bhighlighting\s+[^.;]{1,50}\s+(skill|expertise)\b/i,
@@ -1168,27 +1169,33 @@ export function hasTackedWeaveClause(text = '', original = '') {
   return false
 }
 /**
- * Sprint 5C: deterministically strip structural semicolon-append or
- * dangling-tail weave clauses if a retry still leaves them in shipped text.
+ * Sprint 5D: deterministically strip structural semicolon-append (including
+ * past-tense "added as a skill anchor") and dangling-tail weave clauses.
+ * Loops up to 3 passes so stacked tails are completely removed.
  */
 export function stripTackedWeaveClause(text = '', original = '') {
   let out = String(text || '')
   let stripped = false
-  // 1. Strip semicolon-introduced meta/filler clause
-  const semiRe = /;\s*[A-Z][^.;]{1,60}\s+(?:adds?|refines?|ensures?|supports?|enhances?|drives?|provides?|enables?|strengthens?|delivers?|integrates?)\b[^.]*/g
-  if (semiRe.test(out)) {
-    out = out.replace(semiRe, '')
-    stripped = true
-  }
-  // 2. Strip trailing ", using|leveraging|via|with <Skill>." when absent from original
-  const tailMatch = out.match(DANGLING_TAIL_RE)
-  if (tailMatch) {
-    const phrase = tailMatch[2].trim().toLowerCase()
-    const origLow = String(original || '').toLowerCase()
-    if (!origLow || !origLow.includes(phrase)) {
-      out = out.slice(0, tailMatch.index)
+  const semiStripRe = /;\s*[A-Z][^.;]{1,60}\s+(?:add(?:s|ed|ing)?|refin(?:es?|ed|ing)|ensur(?:es?|ed|ing)|support(?:s|ed|ing)?|enhanc(?:es?|ed|ing)|driv(?:es?|en|ing)|provid(?:es?|ed|ing)|enabl(?:es?|ed|ing)|strengthen(?:s|ed|ing)?|deliver(?:s|ed|ing)?|integrat(?:es?|ed|ing))\b[^.]*/g
+  const origLow = String(original || '').toLowerCase()
+  for (let pass = 0; pass < 3; pass++) {
+    let changed = false
+    if (semiStripRe.test(out)) {
+      semiStripRe.lastIndex = 0
+      out = out.replace(semiStripRe, '')
       stripped = true
+      changed = true
     }
+    const tailMatch = out.match(DANGLING_TAIL_RE)
+    if (tailMatch) {
+      const phrase = tailMatch[2].trim().toLowerCase()
+      if (!origLow || !origLow.includes(phrase)) {
+        out = out.slice(0, tailMatch.index)
+        stripped = true
+        changed = true
+      }
+    }
+    if (!changed) break
   }
   if (stripped) {
     out = out.replace(/[;,\s]+$/, '').trim()
