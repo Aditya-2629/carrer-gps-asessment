@@ -410,6 +410,16 @@ export default function ResumeBulletAudit({
       (typeof b.impactScore === 'number' && b.impactScore >= 75)
   ).length
   const backendSummary = resumeAgent?.dashboard?.helpingSummary || reportData?.resume_agent?.dashboard?.helpingSummary || bulletData?.resume_agent?.dashboard?.helpingSummary || bulletData?.dashboard?.helpingSummary || null
+  const isVerifiedNewAdded = (b) => {
+    if (b?.isNewAdded === true) return true
+    if (!Array.isArray(b?.addedKeywords) || b.addedKeywords.length === 0) return false
+    const shippedText = String(b.proposedRewrite || b.rewritten || b.text || '').toLowerCase()
+    if (!shippedText) return false
+    return b.addedKeywords.some((kw) => {
+      const label = String(typeof kw === 'string' ? kw : (kw?.keyword || kw?.name || '')).trim().toLowerCase()
+      return Boolean(label && shippedText.includes(label))
+    })
+  }
   const canonicalMetrics = useMemo(() => {
     let helping = 0
     let hurting = 0
@@ -419,7 +429,7 @@ export default function ResumeBulletAudit({
     for (const b of bullets) {
       if (b.verdict === 'helping') helping += 1
       else hurting += 1
-      if (b.isNewAdded) newAdded += 1
+      if (isVerifiedNewAdded(b)) newAdded += 1
       const txt = String(b.proposedRewrite || b.rewritten || b.original || '').trim()
       if (txt) {
         wordSum += txt.split(/\s+/).filter(Boolean).length
@@ -454,7 +464,7 @@ export default function ResumeBulletAudit({
   const filteredBullets = useMemo(() => {
     if (filterVerdict === 'HURTING') return bullets.filter((b) => b.verdict === 'hurting')
     if (filterVerdict === 'HELPING') return bullets.filter((b) => b.verdict === 'helping')
-    if (filterVerdict === 'NEW_ADDED') return bullets.filter((b) => b.isNewAdded)
+    if (filterVerdict === 'NEW_ADDED') return bullets.filter((b) => isVerifiedNewAdded(b))
     return bullets
   }, [bullets, filterVerdict])
 
@@ -626,7 +636,7 @@ export default function ResumeBulletAudit({
                     <span className={`w-1.5 h-1.5 rounded-full ${isHelping ? 'bg-emerald-600' : 'bg-rose-600'}`} />
                     <span>{isHelping ? 'Helping' : 'Hurting'}</span>
                   </span>
-                  {item.isNewAdded && (
+                  {isVerifiedNewAdded(item) && (
                     <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30">
                       NEW ADDED
                     </span>

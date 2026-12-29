@@ -133,9 +133,12 @@ export default function ResumeKeywordAlignment({
   const criticalMissing = filteredCritical.length >= 6 ? filteredCritical : uniqueMissing.slice(0, 15)
 
   const verifiedCount = matchedCount || cleanMatched.length
-  const calculatedTotal = totalTargetKeywords > 0 ? totalTargetKeywords : (cleanMatched.length + uniqueMissing.length || 1)
-  const baseMatchPercent = Math.min(100, Math.round((verifiedCount / calculatedTotal) * 100))
-  const currentMatchRate = propMatchRate != null ? propMatchRate : (matchPercent > 0 ? matchPercent : baseMatchPercent)
+  const calculatedTotal = totalTargetKeywords > 0 ? totalTargetKeywords : (cleanMatched.length + uniqueMissing.length || 0)
+  const baseMatchPercent = calculatedTotal > 0 ? Math.min(100, Math.round((verifiedCount / calculatedTotal) * 100)) : 0
+  // Single honest math: whenever total > 0, parenthesized % MUST equal Math.round((matched / total) * 100)
+  const currentMatchRate = calculatedTotal > 0
+    ? baseMatchPercent
+    : (propMatchRate != null ? propMatchRate : (matchPercent > 0 ? matchPercent : 0))
 
   const projectedCount = Math.min(calculatedTotal, verifiedCount + selectedSkills.size)
   const projectedPercent = Math.min(100, Math.round((projectedCount / calculatedTotal) * 100))

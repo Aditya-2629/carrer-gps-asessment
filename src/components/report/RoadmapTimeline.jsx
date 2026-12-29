@@ -182,7 +182,7 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId: _currentP
                             {stepsList.map((step, sIdx) => (
                               <li key={sIdx} className="text-xs text-[var(--text-secondary)] flex items-start gap-2 leading-relaxed font-normal">
                                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0 mt-1.5" />
-                                <span>{step}</span>
+                                <span>{String(step || '').replace(/\b0\s*Step(?:\s+Tool\s*[\u2014\u2013-]?\s*)?/gi, '').replace(/\s{2,}/g, ' ').trim()}</span>
                               </li>
                             ))}
                           </ul>
