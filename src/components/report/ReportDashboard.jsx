@@ -877,6 +877,18 @@ function ReportDashboardContent({ sharedReportId = null }) {
     setUnlockModalState({ open: true, contextLabel })
   }
   const hasAttemptedRecovery = useRef(false)
+  const isMountedRef = useRef(true)
+  const recoveryTimerRef = useRef(null)
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+      if (recoveryTimerRef.current) {
+        clearTimeout(recoveryTimerRef.current)
+        recoveryTimerRef.current = null
+      }
+    }
+  }, [])
 
   // Public Shareable Report Hydration (/report/:id)
   useEffect(() => {
@@ -985,13 +997,18 @@ function ReportDashboardContent({ sharedReportId = null }) {
     if (!previewUserId && !userId && !email) { setIsRecovering(false); return }
 
     hasAttemptedRecovery.current = true
-    let isMounted = true
     setIsRecovering(true)
     setRecoveryError(false)
 
-    let timeoutId = null
+    // Phase 6B fix: use component-level isMountedRef & recoveryTimerRef so React
+    // StrictMode / dependency re-runs NEVER flip isMounted=false or cancel the
+    // 15s timeout while an in-flight api.getReport() is still pending.
+    if (recoveryTimerRef.current) clearTimeout(recoveryTimerRef.current)
     const timeoutPromise = new Promise((_, reject) => {
-      timeoutId = setTimeout(() => reject(new Error('RECOVERY_TIMEOUT_15S')), 15000)
+      recoveryTimerRef.current = setTimeout(() => {
+        recoveryTimerRef.current = null
+        reject(new Error('RECOVERY_TIMEOUT_15S'))
+      }, 15000)
     })
 
     Promise.race([
@@ -999,8 +1016,9 @@ function ReportDashboardContent({ sharedReportId = null }) {
       timeoutPromise,
     ])
       .then((report) => {
-        if (isMounted && !report && previewUserId) setPreviewFailed(true)
-        if (isMounted && report) {
+        if (!isMountedRef.current) return
+        if (!report && previewUserId) setPreviewFailed(true)
+        if (report) {
           setReportData(report)
           // Server report hi unlock sach hai (admin fully-unlocked =
           // reportUnlocked true) — stale teaserConfig lock nahi rakhega.
@@ -1009,20 +1027,18 @@ function ReportDashboardContent({ sharedReportId = null }) {
       })
       .catch((err) => {
         console.warn('[ReportDashboard] Failed to fetch persisted report:', err)
-        if (isMounted) {
+        if (isMountedRef.current) {
           setRecoveryError(true)
           if (previewUserId) setPreviewFailed(true)
         }
       })
       .finally(() => {
-        if (timeoutId) clearTimeout(timeoutId)
-        if (isMounted) setIsRecovering(false)
+        if (recoveryTimerRef.current) {
+          clearTimeout(recoveryTimerRef.current)
+          recoveryTimerRef.current = null
+        }
+        if (isMountedRef.current) setIsRecovering(false)
       })
-
-    return () => {
-      isMounted = false
-      if (timeoutId) clearTimeout(timeoutId)
-    }
   }, [storeReportData, userId, email, previewUserId, isMockPreview, setReportData, recoveryRetryKey])
 
   // Auto-refetch full unredacted report when unlocked but cached storeReportData still contains teaser redactions

@@ -473,8 +473,12 @@ app.get('/health', async (req, res) => {
     }
     void healthTransitionRecorder.observe(report)
     const httpStatus = report.checks.database.status === 'ok' ? 200 : 503
+    const commitSha = process.env.RENDER_GIT_COMMIT || process.env.GIT_SHA || process.env.VERCEL_GIT_COMMIT_SHA || null
+    const buildTime = process.env.BUILD_TIME || null
     return res.status(httpStatus).json({
       ...report,
+      commitSha,
+      buildTime,
       message: report.ok
         ? 'Career GPS API is running smoothly.'
         : `There is a problem: ${report.dikkat.join(', ')} — details are in checks.`,
@@ -487,7 +491,12 @@ app.get('/health', async (req, res) => {
 
 // Liveness: whether the process is alive, only that (for host restart).
 app.get('/health/live', (req, res) => {
-  res.status(200).json({ status: 'UP', uptimeSeconds: Math.round(process.uptime()) })
+  res.status(200).json({
+    status: 'UP',
+    uptimeSeconds: Math.round(process.uptime()),
+    commitSha: process.env.RENDER_GIT_COMMIT || process.env.GIT_SHA || process.env.VERCEL_GIT_COMMIT_SHA || null,
+    buildTime: process.env.BUILD_TIME || null,
+  })
 })
 
 // ─── Global Error Handler ─────────────────────────────────────────────────────
