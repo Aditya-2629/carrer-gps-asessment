@@ -1001,7 +1001,7 @@ export default function CraftureLivingCopilot({
   return (
     <div
       data-floating="mascot"
-      className={`fixed ${isAssessment ? 'bottom-[calc(0.75rem+env(safe-area-inset-bottom))] right-3 sm:bottom-6 sm:right-6' : 'bottom-[calc(0.75rem+env(safe-area-inset-bottom))] right-3 sm:bottom-20 sm:right-6'} z-40 pointer-events-none select-none print:hidden flex flex-col items-end max-w-[calc(100vw-1.5rem)]`}
+      className={`hidden lg:flex fixed ${isAssessment ? 'bottom-6 right-6' : 'bottom-20 right-6'} z-40 pointer-events-none select-none print:hidden flex-col items-end max-w-[calc(100vw-1.5rem)]`}
       aria-label="Crafture Living Copilot Companion"
     >
       {/* ─── Studio-Grade Forest Green Mascot (Locked 148px desktop / mobile 76px (390px overlap fix)) ─── */}

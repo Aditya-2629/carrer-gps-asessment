@@ -213,8 +213,8 @@ export default function FeedbackWidget({ appName = 'Career GPS', version = '1.0.
         <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--primary-light)] text-[var(--primary)]">
           <MessageSquarePlus className="h-3.5 w-3.5" />
         </span>
-        {/* Phone par icon-only: label wala pill report text dhakta tha */}
-        <span className="hidden sm:inline">Feedback</span>
+        {/* Below 1024px icon-only compact pill so report text is never covered */}
+        <span className="hidden lg:inline">Feedback</span>
       </button>
 
       {/* Feedback Modal */}
