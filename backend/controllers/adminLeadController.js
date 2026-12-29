@@ -438,16 +438,21 @@ export function calculateLeadMetrics(user) {
     // user yoe/location win, current != target, phoneSkipped = no phone.
     ...(() => {
       const id = resolveCanonicalIdentity({ answers, user, resumeJson: rj, report: r })
+      const phoneSkipped = Boolean(id.phoneSkipped)
+      const phone = phoneSkipped ? null : (id.phone || null)
+      const phoneStatus = phoneSkipped ? 'skipped' : (phone ? 'provided' : 'missing')
       return {
-        phone: id.phone,
-        phoneSkipped: id.phoneSkipped,
+        phone,
+        phoneSkipped,
+        phoneStatus,
+        ...(phoneSkipped ? { whatsappUrl: null } : {}),
         currentRole: id.currentRole,
         targetGoal: id.targetGoal,
         location: id.location,
         jobTitle: id.currentRole || '',
         yoe: id.yearsOfExperience != null ? `${id.yearsOfExperience} yrs` : null,
         yearsOfExperience: id.yearsOfExperience,
-        canonicalIdentity: id,
+        canonicalIdentity: { ...id, phone, phoneSkipped, phoneStatus },
       }
     })(),
     targetRole,
@@ -1198,6 +1203,8 @@ export async function getCandidateDossier(req, res) {
       name: mergedAns.name || leadInfo.candidateName || null,
       email: user.email || mergedAns.email || null,
       phone: leadInfo.phoneSkipped ? null : (mergedAns.phone || leadInfo.phone || null),
+      phoneSkipped: Boolean(leadInfo.phoneSkipped),
+      phoneStatus: leadInfo.phoneStatus,
       targetRole: mergedAns.targetRole || leadInfo.targetRole || null,
       experience: leadInfo.yearsOfExperience ?? mergedAns.experience ?? mergedAns.yearsOfExperience ?? null,
       location: leadInfo.location || mergedAns.location || null,
@@ -1244,6 +1251,8 @@ export async function getCandidateDossier(req, res) {
         fullName: ans.name || leadInfo.candidateName || null,
         email: user.email || null,
         phone: leadInfo.phoneSkipped ? null : (ans.phone || leadInfo.phone || null),
+      phoneSkipped: Boolean(leadInfo.phoneSkipped),
+      phoneStatus: leadInfo.phoneStatus,
         targetRole: ans.targetRole || null,
         experience: ans.experience || null,
         location: ans.location || null,
@@ -1287,6 +1296,8 @@ export async function getCandidateDossier(req, res) {
       fullName: ans.name || leadInfo.candidateName || null,
       email: user.email || null,
       phone: leadInfo.phoneSkipped ? null : (ans.phone || leadInfo.phone || null),
+      phoneSkipped: Boolean(leadInfo.phoneSkipped),
+      phoneStatus: leadInfo.phoneStatus,
       targetRole: ans.targetRole || null,
       experience: ans.experience || null,
       location: ans.location || null,
@@ -1326,10 +1337,26 @@ export async function getCandidateDossier(req, res) {
       null
     const v2 = { ...buildV2Dossier(user), attempts: dossierAttempts.attempts, attemptsMeta: dossierAttempts.attemptsMeta }
 
+    const hasUpdatedResumePdf = Boolean(
+      updatedResumeJson ||
+      user.aiReport?.shippedResume ||
+      user.aiReport?.resume_agent?.canonicalResume
+    )
+    const resolvedPdfUrl =
+      user.aiReport?.updatedResumePdfUrl ||
+      user.aiReport?.pdfUrl ||
+      (hasUpdatedResumePdf ? `/api/admin/users/${user._id}/report` : null)
+
     return res.status(200).json({
       success: true,
       lead: leadWithCost,
       candidate: leadWithCost,
+      phone: leadInfo.phoneSkipped ? null : (leadInfo.phone || null),
+      phoneSkipped: Boolean(leadInfo.phoneSkipped),
+      phoneStatus: leadInfo.phoneStatus,
+      ...(leadInfo.phoneSkipped ? { whatsappUrl: null } : {}),
+      updatedResumePdfUrl: resolvedPdfUrl,
+      pdfUrl: resolvedPdfUrl,
       triage: triagePayload,
       questionnaireAnswers,
       questionnaireInputs,
@@ -1875,6 +1902,9 @@ export async function deliverFullReport(req, res) {
       emailSent,
       emailId,
       emailError,
+      phone: phoneSkipped ? null : (rawPhoneStr || null),
+      phoneSkipped,
+      phoneStatus: phoneSkipped ? 'skipped' : (rawPhoneStr ? 'provided' : 'missing'),
       whatsappUrl,
     })
   } catch (err) {

@@ -101,4 +101,24 @@ assert.ok(idxTotal !== -1 && idxSingle !== -1 && idxTotal < idxSingle, 'adminLea
 assert.ok(adminSrc.includes('spanMs'), 'adminLeadController dossier telemetry must use full attempt spanMs when larger than partial sub-step')
 console.log('PASS (4): Admin latencyMs prefers full generation total latency over partial sub-step')
 
+// (5) phoneSkipped end-to-end (form -> calculateLeadMetrics -> dossier) + updatedResumePdfUrl/pdfUrl
+const stepRendererSrc = fs.readFileSync(path.join(root, 'src/components/assessment/StepRenderer.jsx'), 'utf8')
+assert.ok(stepRendererSrc.includes("setFormData('phoneSkipped', true)"), 'StepRenderer must set phoneSkipped=true on Skip')
+assert.ok(stepRendererSrc.includes("setFormData('phoneSkipped', false)"), 'StepRenderer must set phoneSkipped=false when valid phone entered')
+const { calculateLeadMetrics } = await import('../controllers/adminLeadController.js')
+const skippedLead = calculateLeadMetrics({
+  _id: 'lead_phone_skip_test',
+  email: 'skip@example.com',
+  answers: { name: 'Skip User', phone: '', phoneSkipped: true, targetRole: 'Data Analyst' },
+  resumeJson: { candidate: { name: 'Skip User', phone: '555-999-0000' }, contact: { phone: '555-999-0000' } },
+  aiReport: { career_health_score: 70 },
+})
+assert.equal(skippedLead.phoneSkipped, true, 'lead.phoneSkipped must be true')
+assert.equal(skippedLead.phoneStatus, 'skipped', 'lead.phoneStatus must be skipped')
+assert.equal(skippedLead.phone, null, 'lead.phone must be null (never fallback to resumeJson.phone)')
+assert.equal(skippedLead.whatsappUrl, null, 'lead.whatsappUrl must be null when phoneSkipped=true')
+assert.ok(adminSrc.includes('updatedResumePdfUrl: resolvedPdfUrl'), 'adminLeadController must expose updatedResumePdfUrl')
+assert.ok(adminSrc.includes('pdfUrl: resolvedPdfUrl'), 'adminLeadController must expose pdfUrl')
+console.log('PASS (5): phoneSkipped/phoneStatus/phone=null/whatsappUrl=null & updatedResumePdfUrl/pdfUrl verified')
+
 console.log('=== ALL PHASE 6V CHECKS PASSED (Rs 0 paid calls) ===')

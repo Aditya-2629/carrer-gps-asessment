@@ -275,6 +275,7 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast, st
         triggerError('Please enter a valid phone number with country code, or tap Skip.')
         return false
       }
+      setFormData('phoneSkipped', false)
     }
 
     if (step.name === 'linkedin' || (step.type === 'input' && step.inputType === 'url')) {
@@ -571,8 +572,8 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast, st
               // auto-detected WhatsApp number in the submitted answers.
               // Skipping clears an invalid number; a valid one is kept.
               if (step.type === 'phone') {
-                const digits = String(formData.phone || '').replace(/\D/g, '')
-                if (digits.length < 10 || digits.length > 15) setFormData('phone', '')
+                setFormData('phone', '')
+                setFormData('phoneSkipped', true)
               }
               onNext()
             }}
