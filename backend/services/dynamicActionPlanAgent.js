@@ -691,9 +691,60 @@ export function stripActionPlanPromptLeaks(value) {
   return value
 }
 
+const _VOWEL_SOUND_ACRONYM_RE = /\b(a)\s+((?:ERP|ETL|API|APIs|ATS|AI|AWS|LLM|ML|NLP|MBA|CRM|HTML|HTTP|SQL(?=\s)|SAP(?=\s))|[A-Z]{2,}(?=\b))/g
+const _MASS_APPLY_RE = /\b(?:\d{2,3}\s*[\u2013\u2014-]\s*\d{2,3}\s*apps?\s*\/\s*day|~?\s*4,?000\s+total(?:\s+apps|\s+applications)?)\b/gi
+const _US_LOCATION_RE = /\b(united states|u\.s\.a?\.|usa|remote\s*\(?us\)?|new york|california|texas|chicago|seattle|austin|boston|dallas|atlanta|san francisco|san jose|denver|miami|arizona|ohio|illinois|florida|virginia|georgia|north carolina|new jersey|washington|massachusetts|pennsylvania|michigan|minnesota|colorado|maryland)\b/i
+const _LINKEDIN_TASK_RE = /\b(linkedin|boolean\s+search|inmail|connection\s+request|linkedin\s+dm|dm\s+outreach)\b/i
+
+export function sanitizeActionPlanQuality(value, { linkedinOff = false, targetLocation = '' } = {}) {
+  const isNonUs = Boolean(String(targetLocation || '').trim()) && !_US_LOCATION_RE.test(String(targetLocation))
+  const cleanStr = (str) => {
+    let s = stripActionPlanPromptLeaks(str)
+    s = s.replace(/\s*\[Company\]\s*/gi, ' the target company ')
+    s = s.replace(_MASS_APPLY_RE, '10–15 targeted applications/day')
+    if (isNonUs) {
+      s = s.replace(/\bMyVisaJobs\b/gi, 'local employer sponsorship listings')
+    }
+    // Fix indefinite article grammar for vowel-sound acronyms (e.g. "a ERP" -> "an ERP")
+    s = s.replace(/\b(a)\s+(ERP|ETL|API|APIs|ATS|AI|AWS|LLM|ML|NLP|MBA|HTML|HTTP|HRIS|OKR|ROI|SLA|SSO|UI|UX|SQL)\b/gi, (_m, aWord, next) => {
+      const upper = next.toUpperCase()
+      const needsAn = /^(ERP|ETL|API|APIS|ATS|AI|AWS|LLM|ML|NLP|MBA|HTML|HTTP|HRIS|SQL|SLA|SSO)$/.test(upper)
+      if (!needsAn) return `${aWord} ${next}`
+      return `${aWord[0] === 'A' ? 'An' : 'an'} ${next}`
+    })
+    return s.replace(/\s{2,}/g, ' ').trim()
+  }
+  const walk = (v) => {
+    if (typeof v === 'string') return cleanStr(v)
+    if (Array.isArray(v)) {
+      const mapped = v.map(walk)
+      return linkedinOff
+        ? mapped.filter((item) => {
+            if (typeof item === 'string') return !_LINKEDIN_TASK_RE.test(item)
+            if (item && typeof item === 'object') {
+              const txt = `${item.title || ''} ${item.action || ''} ${item.whatToDo || ''}`
+              return !_LINKEDIN_TASK_RE.test(txt)
+            }
+            return true
+          })
+        : mapped
+    }
+    if (v && typeof v === 'object') {
+      const out = {}
+      for (const [k, val] of Object.entries(v)) out[k] = walk(val)
+      return out
+    }
+    return v
+  }
+  return walk(value)
+}
+
 export function attachShippedPlanValidation(plan = {}, ctx = {}) {
-  const safePlan = stripActionPlanPromptLeaks(
-    sanitizePlanInMail(plan, { linkedinDataAvailable: Boolean(ctx.linkedinDataAvailable) })
+  const linkedinOff = ctx.linkedinOff === true || ctx.linkedinDataAvailable === false
+  const targetLocation = String(ctx.targetLocation || ctx.answers?.location || '').trim()
+  const safePlan = sanitizeActionPlanQuality(
+    sanitizePlanInMail(plan, { linkedinDataAvailable: Boolean(ctx.linkedinDataAvailable) }),
+    { linkedinOff, targetLocation },
   )
   const validation = shippedPlanValidation(safePlan, ctx)
   safePlan.shippedValidation = { ok: validation.ok, faults: validation.faults }

@@ -1607,7 +1607,9 @@ function ReportDashboardContent({ sharedReportId = null }) {
           <ReportBottomNav
             activeTab={activeTab}
             onTabChange={handleTabChange}
-            tabs={COCKPIT_TABS}
+            tabs={Boolean(reportData?.linkedinSectionOmitted === true || reportData?.linkedin_agent?.linkedinSectionOmitted === true)
+              ? COCKPIT_TABS.filter((t) => t.id !== 'linkedin')
+              : COCKPIT_TABS}
             onBookCall={handleBookCall}
           />
         </div>

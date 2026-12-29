@@ -14,11 +14,11 @@
  * a minimal locked payload — never the unredacted report, never a
  * frozen API.
  */
-import { Worker } from 'node:worker_threads'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { stampCanonicalNumbers } from './unlockedQualityFixes.js'
+import { redactReportForTeaser } from './teaserRedactor.js'
 
 const WORKER_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'redactReportWorker.js')
 const TIMEOUT_MS = Math.min(60_000, Math.max(5_000, Number(process.env.REDACT_TIMEOUT_MS) || 20_000))
@@ -149,68 +149,29 @@ async function redactReportOnce(report, options = {}) {
     return hit
   }
 
-  const slotOk = await acquireWorkerSlot()
-  if (!slotOk) {
-    console.error('[Redact] queue full/wait timeout — fail-closed minimal locked report')
-    return minimalLockedReport(report)
-  }
   const safeReport = cloneJsonSafe(report)
   const safeOptions = cloneJsonSafe(options)
   const startedAt = Date.now()
-  let result
+  let redacted
   try {
-  result = await new Promise((resolve) => {
-    let settled = false
-    let worker
-    try {
-      worker = new Worker(WORKER_PATH, {
-        workerData: { report: safeReport, options: safeOptions },
-        resourceLimits: { maxOldGenerationSizeMb: 256 },
-      })
-    } catch (err) {
-      resolve({ ok: false, error: err?.message || String(err) })
-      return
+    // Phase 6M: fast in-process redaction after cloneJsonSafe (0 extra V8 isolate RAM,
+    // eliminates Render Free 20s worker timeouts & 505MB RSS spikes during PDF renders).
+    redacted = redactReportForTeaser(safeReport, safeOptions || {})
+    // Always preserve canonical score /100 across teaser & unlocked reads.
+    if (safeReport?.canonicalNumbers && (!redacted.canonicalNumbers || typeof redacted.canonicalNumbers !== 'object')) {
+      redacted.canonicalNumbers = safeReport.canonicalNumbers
     }
-    const timer = setTimeout(() => {
-      if (settled) return
-      settled = true
-      worker.terminate().catch(() => {})
-      resolve({ ok: false, error: `redaction timeout ${TIMEOUT_MS}ms` })
-    }, TIMEOUT_MS)
-    timer.unref?.()
-    worker.once('message', (msg) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      worker.terminate().catch(() => {})
-      resolve(msg || { ok: false, error: 'empty worker reply' })
-    })
-    worker.once('error', (err) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      resolve({ ok: false, error: err?.message || String(err) })
-    })
-    worker.once('exit', (code) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      resolve({ ok: false, error: `redaction worker exited code=${code}` })
-    })
-  })
-  } finally { releaseWorkerSlot() }
-
-  const tookMs = Date.now() - startedAt
-  if (!result.ok) {
-    console.error(`[Redact] worker failed after ${tookMs}ms: ${result.error} — fail-closed minimal locked report`)
-    return minimalLockedReport(report)
+  } catch (err) {
+    console.error(`[Redact] in-process redaction failed after ${Date.now() - startedAt}ms: ${err?.message || err} — fail-closed minimal locked report`)
+    return minimalLockedReport(safeReport)
   }
-  if (tookMs > 3000) console.warn(`[Redact] slow redaction ${tookMs}ms (worker thread, API unaffected)`)
+  const tookMs = Date.now() - startedAt
+  if (tookMs > 500) console.warn(`[Redact] slow in-process redaction ${tookMs}ms`)
   if (key) {
-    cache.set(key, result.report)
+    cache.set(key, redacted)
     while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value)
   }
-  return result.report
+  return redacted
 }
 
 export const __redactCacheForTest = cache

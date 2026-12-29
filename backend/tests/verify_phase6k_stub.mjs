@@ -65,7 +65,7 @@ assert.ok(alcSrc.includes('triage: triagePayload'), 'Missing triage in dossier r
 const funnelSrc = fs.readFileSync(new URL('../../src/components/ui/FunnelGridInput.jsx', import.meta.url), 'utf8')
 assert.ok(funnelSrc.includes('99999'), 'FunnelGridInput must accept 280')
 const mascotSrc = fs.readFileSync(new URL('../../src/components/report/CraftureLivingCopilot.jsx', import.meta.url), 'utf8')
-assert.ok(mascotSrc.includes('bottom-36 right-6'), 'Missing mascot bottom-36 spacing')
+assert.ok(/bottom-\[4\.85rem\] right-6/.test(mascotSrc), 'Missing mascot bottom-[4.85rem] alignment')
 const routesSrc = fs.readFileSync(new URL('../routes/assessmentRoutes.js', import.meta.url), 'utf8')
 assert.ok(routesSrc.includes('download-resume-docx'), 'Missing DOCX download route')
 

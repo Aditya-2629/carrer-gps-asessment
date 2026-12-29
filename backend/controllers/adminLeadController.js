@@ -428,7 +428,11 @@ export function calculateLeadMetrics(user) {
     candidateName,
     firstName,
     email: user.email,
-    phone: displayTextOf(user.answers?.phone || candidate.phone),
+    phone: (user.answers?.phoneSkipped === true || (Object.prototype.hasOwnProperty.call(user.answers || {}, 'phone') && !String(user.answers?.phone || '').trim()))
+      ? ''
+      : displayTextOf(user.answers?.phone || candidate.phone),
+    currentRole: displayTextOf(candidate.currentRole || candidate.role || resumeJson.experiences?.[0]?.role || resumeJson.experience?.[0]?.role || '') || null,
+    targetGoal: displayTextOf(user.answers?.targetRole || user.targetRole || r.target_role || '') || null,
     jobTitle: displayTextOf(user.answers?.currentRole || rj.experiences?.[0]?.role),
     yoe: (() => {
       const dedupeUnits = (s) => String(s || '').replace(/\b(yrs?|years?)\s+\1\b/gi, '$1').replace(/\s+/g, ' ').trim()
