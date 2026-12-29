@@ -187,6 +187,12 @@ export function buildShippedResume({
   yearsOfExp = null,
   weavePlan = null,
 } = {}) {
+  const globalEntityParts = [
+    str(summary),
+    str(headline),
+    ...arr(bullets).map((b) => `${str(b?.company)} ${str(b?.location)} ${str(b?.city)} ${str(b?.state)} ${str(b?.country)} ${str(b?.projectName)} ${str(b?.projectTitle)} ${str(b?.roleTitle)} ${str(b?.role)} ${str(b?.education)} ${str(b?.institution)}`),
+  ]
+  const globalEntityCorpus = globalEntityParts.filter(Boolean).join(' ')
   const revertedBullets = []
   const traceTelemetry = []
   const cleanBullets = arr(bullets).map((b) => {
@@ -197,8 +203,8 @@ export function buildShippedResume({
       ...arr(b.addedMetrics),
       ...(typeof b.suggestedBaseline === 'string' && b.suggestedBaseline.trim() ? [b.suggestedBaseline] : []),
     ].filter((x) => typeof x === 'string' && x.trim())
-    // Sprint 5J canonical order:
-    //   1. trace  ->  2. revert (never hard-block)  ->  3. sanitizeFinalShippedText (Option A)
+    // Sprint 5J/5K canonical order:
+    //   1. trace (with dynamic entityCorpus)  ->  2. revert (never hard-block)  ->  3. sanitizeFinalShippedText (Option A)
     //   ->  4. groupBulletsBySection  ->  5. computeShippedWeaveCounts  ->  6. deepFreeze()
     const trace = evaluateBulletTraceability({
       bulletId: b.bulletId || null,
@@ -207,6 +213,7 @@ export function buildShippedResume({
       addedKeywords: assignedSkills,
       addedMetrics: declaredMetrics,
       roleCorpus: `${str(b.roleTitle)} ${str(b.company)} ${str(b.projectName)}`,
+      entityCorpus: globalEntityCorpus,
       sourceIds: arr(b.sourceIds).length ? arr(b.sourceIds) : (b.bulletId ? [String(b.bulletId)] : []),
     })
     traceTelemetry.push({
@@ -218,6 +225,8 @@ export function buildShippedResume({
       maxRun: trace.maxRun,
       minAnchors: TRACE_MIN_ANCHORS,
       maxUnmatchedRun: TRACE_MAX_UNMATCHED_RUN,
+      ignoredEntityTokens: trace.ignoredEntityTokens || [],
+      extraAtoms: trace.extraAtoms,
     })
     let chosenRw = rawRw
     if (trace.reverted && origRaw) {

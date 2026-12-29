@@ -121,6 +121,7 @@ export function evaluateBulletTraceability({
   addedKeywords = [],
   addedMetrics = [],
   roleCorpus = '',
+  entityCorpus = '',
   sourceIds = null,
   minAnchors = TRACE_MIN_ANCHORS,
   maxUnmatchedRun = TRACE_MAX_UNMATCHED_RUN,
@@ -144,6 +145,7 @@ export function evaluateBulletTraceability({
       maxRun: 0,
       minAnchors,
       maxUnmatchedRun,
+      ignoredEntityTokens: [],
       extraAtoms: { numbers: [], tools: [], titles: [], ownershipUpgrade: false },
       missingAtoms: { numbers: [] },
     }
@@ -152,6 +154,16 @@ export function evaluateBulletTraceability({
   const origAtoms = extractClaimAtoms(orig)
   const roleAtoms = extractClaimAtoms(roleCorpus)
   const rwAtoms = extractClaimAtoms(rw)
+
+  // Sprint 5K: dynamically build resume-entity corpus (company, location, project, role, education, header)
+  // — zero hardcoded company or city blocklists!
+  const entityTokenSet = new Set(
+    String(entityCorpus || '')
+      .toLowerCase()
+      .split(/[^a-z0-9+#./-]+/)
+      .filter((t) => t.length >= 2)
+  )
+  const ignoredEntityTokens = [...rwAtoms.tools].filter((t) => entityTokenSet.has(t))
 
   const allowedNums = new Set([...origAtoms.numbers, ...roleAtoms.numbers])
   for (const m of (Array.isArray(addedMetrics) ? addedMetrics : [])) {
@@ -166,9 +178,13 @@ export function evaluateBulletTraceability({
       allowedTools.add(t)
     }
   }
-  // Ignore common words that appear in lowercase in original text
+  // Ignore common words in lowercase original text OR dynamic resume entity corpus tokens
   const origCorpusLow = `${orig} ${roleCorpus} ${(addedKeywords || []).join(' ')}`.toLowerCase()
-  const extraTools = [...rwAtoms.tools].filter((t) => !allowedTools.has(t) && !new RegExp(`\\b${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(origCorpusLow))
+  const extraTools = [...rwAtoms.tools].filter((t) =>
+    !allowedTools.has(t)
+    && !entityTokenSet.has(t)
+    && !new RegExp(`\\b${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(origCorpusLow)
+  )
 
   const allowedTitles = new Set([...origAtoms.titles, ...roleAtoms.titles])
   const extraTitles = [...rwAtoms.titles].filter((t) => !allowedTitles.has(t))
@@ -195,26 +211,26 @@ export function evaluateBulletTraceability({
   const missingAtoms = { numbers: missingNumbers }
 
   if (extraNumbers.length > 0) {
-    return { ok: false, reverted: true, rule: 'extra_number_atom', reason: `Unsupported number(s): ${extraNumbers.join(', ')}`, bulletId, sourceIds: resolvedSourceIds, anchors, maxRun, minAnchors, maxUnmatchedRun, extraAtoms, missingAtoms }
+    return { ok: false, reverted: true, rule: 'extra_number_atom', reason: `Unsupported number(s): ${extraNumbers.join(', ')}`, bulletId, sourceIds: resolvedSourceIds, anchors, maxRun, minAnchors, maxUnmatchedRun, ignoredEntityTokens, extraAtoms, missingAtoms }
   }
   if (extraTitles.length > 0) {
-    return { ok: false, reverted: true, rule: 'extra_title_atom', reason: `Unsupported title/seniority: ${extraTitles.join(', ')}`, bulletId, sourceIds: resolvedSourceIds, anchors, maxRun, minAnchors, maxUnmatchedRun, extraAtoms, missingAtoms }
+    return { ok: false, reverted: true, rule: 'extra_title_atom', reason: `Unsupported title/seniority: ${extraTitles.join(', ')}`, bulletId, sourceIds: resolvedSourceIds, anchors, maxRun, minAnchors, maxUnmatchedRun, ignoredEntityTokens, extraAtoms, missingAtoms }
   }
   if (ownershipUpgrade) {
-    return { ok: false, reverted: true, rule: 'ownership_upgrade_atom', reason: `Assist-only bullet upgraded to strong ownership (${rwAtoms.ownership.strong.join(', ')})`, bulletId, sourceIds: resolvedSourceIds, anchors, maxRun, minAnchors, maxUnmatchedRun, extraAtoms, missingAtoms }
+    return { ok: false, reverted: true, rule: 'ownership_upgrade_atom', reason: `Assist-only bullet upgraded to strong ownership (${rwAtoms.ownership.strong.join(', ')})`, bulletId, sourceIds: resolvedSourceIds, anchors, maxRun, minAnchors, maxUnmatchedRun, ignoredEntityTokens, extraAtoms, missingAtoms }
   }
   if (extraTools.length > 0) {
-    return { ok: false, reverted: true, rule: 'extra_tool_atom', reason: `Unsupported tool/tech token(s): ${extraTools.join(', ')}`, bulletId, sourceIds: resolvedSourceIds, anchors, maxRun, minAnchors, maxUnmatchedRun, extraAtoms, missingAtoms }
+    return { ok: false, reverted: true, rule: 'extra_tool_atom', reason: `Unsupported tool/tech token(s): ${extraTools.join(', ')}`, bulletId, sourceIds: resolvedSourceIds, anchors, maxRun, minAnchors, maxUnmatchedRun, ignoredEntityTokens, extraAtoms, missingAtoms }
   }
 
   // Distinguish legitimate heavy paraphrasing (matching claim atoms + sufficient anchors)
   // from unanchored hallucinated rewrite.
   const hasMatchingClaimAtoms = origAtoms.numbers.size > 0 && missingNumbers.length === 0
   if (anchors < minAnchors && !hasMatchingClaimAtoms) {
-    return { ok: false, reverted: true, rule: 'weak_traceability_anchors', reason: `anchors=${anchors} < ${minAnchors} and no matching claim atoms`, bulletId, sourceIds: resolvedSourceIds, anchors, maxRun, minAnchors, maxUnmatchedRun, extraAtoms, missingAtoms }
+    return { ok: false, reverted: true, rule: 'weak_traceability_anchors', reason: `anchors=${anchors} < ${minAnchors} and no matching claim atoms`, bulletId, sourceIds: resolvedSourceIds, anchors, maxRun, minAnchors, maxUnmatchedRun, ignoredEntityTokens, extraAtoms, missingAtoms }
   }
   if (maxRun >= maxUnmatchedRun && anchors < minAnchors && !hasMatchingClaimAtoms) {
-    return { ok: false, reverted: true, rule: 'weak_traceability_run', reason: `maxRun=${maxRun} >= ${maxUnmatchedRun} with anchors=${anchors} < ${minAnchors}`, bulletId, sourceIds: resolvedSourceIds, anchors, maxRun, minAnchors, maxUnmatchedRun, extraAtoms, missingAtoms }
+    return { ok: false, reverted: true, rule: 'weak_traceability_run', reason: `maxRun=${maxRun} >= ${maxUnmatchedRun} with anchors=${anchors} < ${minAnchors}`, bulletId, sourceIds: resolvedSourceIds, anchors, maxRun, minAnchors, maxUnmatchedRun, ignoredEntityTokens, extraAtoms, missingAtoms }
   }
 
   return {
@@ -228,6 +244,7 @@ export function evaluateBulletTraceability({
     maxRun,
     minAnchors,
     maxUnmatchedRun,
+    ignoredEntityTokens,
     extraAtoms,
     missingAtoms,
   }

@@ -23,7 +23,7 @@ import { buildShippedResume } from '../../../utils/canonicalShippedSchema.js'
 import { createPipelineRetryBudget } from '../../../utils/pipelineRetryBudget.js'
 import { planDensityMetrics as planSuggestedMetrics } from '../bulletEngine/metricDensity.js'
 import { computeDensityFromTexts } from '../bulletEngine/metricNumber.js'
-import { applyJdWeaveFallback, stripNoSenseWeaves, stripDomainHijackWeaves, recomputeWeaveGate, applyWeaveTopUpAfterRollback, attemptTargetedNaturalReweave, stripTackedWeaveClause } from '../bulletEngine/jdWeaveFallback.js'
+import { applyJdWeaveFallback, stripNoSenseWeaves, stripDomainHijackWeaves, recomputeWeaveGate, applyWeaveTopUpAfterRollback, attemptTargetedNaturalReweave, stripTackedWeaveClause, checkWeave, shouldTriggerBatchedReweave } from '../bulletEngine/jdWeaveFallback.js'
 import { stripMarkdownLeak, stripMarkdownFromBullets } from '../../../utils/markdownGuard.js'
 import { calibrateBulletClaims } from '../bulletEngine/claimCalibration.js'
 import { applyKeywordOwnershipGuard } from '../bulletEngine/keywordOwnershipGuard.js'
@@ -3147,10 +3147,42 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       liveBulletCriticLoop = { status: 'degraded', degraded: true, error: String(bclErr?.message || bclErr), rewriteCalls: 0, attemptsByBulletId: {}, remainingIssues: [], adminFlags: [] }
       console.error('[FullResumeRewrite] bullet critic loop degraded:', bclErr?.message || bclErr)
     }
-    // Sprint 4B Task 1B: targeted natural re-weave for proof-backed
-    // assigned skills skipped by writer or lost during repair/rollback,
-    // strictly bounded by globalRetryBudget (Decision #1 + #2).
-    if (globalRetryBudget.used < globalRetryBudget.max && (bulletEnginePlan?.weavePlan?.skillAssignments?.length || 0) > 0) {
+    // Sprint 5K (P1): live checkWeave verification + piggyback-first shouldTriggerBatchedReweave gate.
+    const weaveWiring = {
+      checkedCount: 0,
+      passedCount: 0,
+      failedReasons: [],
+      batchedReweaveTriggered: false,
+      batchedReweaveSkippedReason: null,
+    }
+    for (const b of bullets) {
+      const kws = [...new Set([...(Array.isArray(b.addedKeywords) ? b.addedKeywords : []), ...(Array.isArray(b.wovenMissingSkills) ? b.wovenMissingSkills : [])].filter((k) => typeof k === 'string' && k.trim()))]
+      if (!kws.length) continue
+      const orig = String(b.original || b.originalText || '')
+      const cur = String(b.rewritten || resolveShippedRewriteText(b) || '')
+      for (const sk of kws) {
+        weaveWiring.checkedCount += 1
+        const cw = checkWeave(orig, cur, sk)
+        if (cw.ok) weaveWiring.passedCount += 1
+        else weaveWiring.failedReasons.push(`${b.bulletId || 'bullet'}:${sk}:${cw.reason}`)
+      }
+    }
+    const eligibleWeaveCount = Array.isArray(bulletEnginePlan?.weavePlan?.skillAssignments)
+      ? bulletEnginePlan.weavePlan.skillAssignments.length
+      : 0
+    const allowBatchedReweave = shouldTriggerBatchedReweave({
+      okCount: weaveWiring.passedCount,
+      eligibleCount: eligibleWeaveCount,
+      pipelineRetryBudget: globalRetryBudget,
+    })
+    if (!allowBatchedReweave) {
+      weaveWiring.batchedReweaveSkippedReason = eligibleWeaveCount === 0
+        ? 'zero_eligible_skills'
+        : weaveWiring.passedCount >= Math.min(2, eligibleWeaveCount)
+          ? 'target_met_on_first_pass'
+          : 'pipeline_retry_budget_exhausted'
+    } else {
+      weaveWiring.batchedReweaveTriggered = true
       try {
         const reweaveRes = await attemptTargetedNaturalReweave({
           bullets,
@@ -3166,14 +3198,20 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
               maxTokens: 350,
               signal,
               messages: [
-                { role: 'system', content: 'Integrate the SINGLE assigned skill naturally inside this exact resume bullet\'s existing action or outcome sentence. Preserve every fact, number, and qualifier, and end cleanly with zero trailing labels, semicolons, or meta-text. Return ONLY JSON: {"rewritten":"..."}' },
+                { role: 'system', content: 'Integrate the SINGLE assigned skill MID-SENTENCE inside this exact resume bullet with at least 2 original words after the skill (never terminal ", using X.", never trailing comma-lists, never semicolon appends, zero new claims). Return ONLY JSON: {"rewritten":"..."}' },
                 { role: 'user', content: `SKILL_TO_WEAVE: ${skill}\nORIGINAL: ${original}\nCURRENT: ${current}` },
               ],
             })
             const raw = String(res?.text || res?.content || '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim()
             let parsed = null
             try { parsed = JSON.parse(raw) } catch { parsed = ResumeAgentValidator.cleanAndParse(raw) }
-            return typeof parsed?.rewritten === 'string' ? parsed.rewritten.trim() : null
+            const cand = typeof parsed?.rewritten === 'string' ? parsed.rewritten.trim() : null
+            if (!cand) return null
+            const recheck = checkWeave(original, cand, skill)
+            weaveWiring.checkedCount += 1
+            if (recheck.ok) { weaveWiring.passedCount += 1; return cand }
+            weaveWiring.failedReasons.push(`reweave:${skill}:${recheck.reason}`)
+            return null
           },
         })
         if (reweaveRes.attempts > 0) {
@@ -3189,6 +3227,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           }
         }
       } catch (rwErr) {
+        weaveWiring.batchedReweaveSkippedReason = `reweave_error:${String(rwErr?.message || rwErr).slice(0, 80)}`
         console.warn('[FullResumeRewrite] targeted natural re-weave skipped:', rwErr?.message || rwErr)
       }
     }
@@ -4271,6 +4310,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       presentationGuards,
       shipGateRepair,
       globalRetryBudget: { ...globalRetryBudget },
+      weaveWiring,
       postSummaryWallMutations,
       qualityLanes,
       guardHardening,

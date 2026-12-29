@@ -445,9 +445,45 @@ export function computeShipGate({ diagnosisStatus = null, codeErrors = [],
   if (qualityLanes?.rollback?.rollbackAll) {
     reasons.push('quality_lanes_rolled_back')
   }
-  return shipGateDisposition(reasons, { repairAttempted, fallbackAttempted })
+  const disp = shipGateDisposition(reasons, { repairAttempted, fallbackAttempted })
+  const shipGateAudit = classifyShipGateAudit(reasons)
+  return {
+    ...disp,
+    // Sprint 5K: only catastrophic faults hard-block the whole resume;
+    // single-bullet / soft summary faults downgrade to revert or warn.
+    blocked: shipGateAudit.hardBlocked,
+    hardBlocked: shipGateAudit.hardBlocked,
+    shipGateAudit,
+  }
+}
+
+export function classifyShipGateAudit(reasons = [], { totalOriginalBullets = null, schemaCorrupted = false } = {}) {
+  const CATASTROPHIC_RE = /(empty_resume|zero_original_bullets|corrupted_schema|cross_candidate|pii_leak|unfilled_placeholder|unfilled_x)/i
+  const SOFT_SUMMARY_RE = /(summary_coverage|summary_top_fact|summary_word|soft_summary|across_cap|generic_bullet|readability|tone|style)/i
+  const blockingRules = []
+  const downgradedToRevert = []
+  const downgradedToWarn = []
+  if (schemaCorrupted) blockingRules.push('corrupted_schema')
+  if (totalOriginalBullets === 0) blockingRules.push('zero_original_bullets')
+  for (const r of (Array.isArray(reasons) ? reasons : [])) {
+    const label = String(r || '').trim()
+    if (!label) continue
+    if (CATASTROPHIC_RE.test(label)) {
+      if (!blockingRules.includes(label)) blockingRules.push(label)
+    } else if (SOFT_SUMMARY_RE.test(label)) {
+      if (!downgradedToWarn.includes(label)) downgradedToWarn.push(label)
+    } else {
+      if (!downgradedToRevert.includes(label)) downgradedToRevert.push(label)
+    }
+  }
+  return {
+    hardBlocked: blockingRules.length > 0,
+    blockingRules,
+    downgradedToRevert,
+    downgradedToWarn,
+  }
 }
 
 export default { dedupeSkillsWall, repairGuardErrors, computeShipGate,
   faultClassKey, classifyShipGateReason, classifyFaultType,
-  shipGateDisposition, resolveShipGateRepairFirst }
+  shipGateDisposition, resolveShipGateRepairFirst, classifyShipGateAudit }
