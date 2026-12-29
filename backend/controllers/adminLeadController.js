@@ -430,7 +430,15 @@ export function calculateLeadMetrics(user) {
     email: user.email,
     phone: displayTextOf(user.answers?.phone || candidate.phone),
     jobTitle: displayTextOf(user.answers?.currentRole || rj.experiences?.[0]?.role),
-    yoe: displayTextOf(rj.totalExperienceYears ? `${displayTextOf(rj.totalExperienceYears)} yrs` : r.experience_years ? `${displayTextOf(r.experience_years)} yrs` : rj.years_of_experience || user.answers?.experience) || null,
+    yoe: (() => {
+      const dedupeUnits = (s) => String(s || '').replace(/\b(yrs?|years?)\s+\1\b/gi, '$1').replace(/\s+/g, ' ').trim()
+      const fmtYoe = (v) => {
+        const clean = dedupeUnits(displayTextOf(v))
+        if (!clean) return ''
+        return /\b(?:yrs?|years?)\b/i.test(clean) ? clean : `${clean} yrs`
+      }
+      return fmtYoe(rj.totalExperienceYears) || fmtYoe(r.experience_years) || dedupeUnits(displayTextOf(rj.years_of_experience || user.answers?.experience)) || null
+    })(),
     targetRole,
     atsScore: overallScore,
     overallScore,
@@ -478,6 +486,18 @@ export function calculateLeadMetrics(user) {
     personalizedPitch,
     whatsappPitch,
     createdAt: user.createdAt,
+    // Phase 6C: expose canonical run telemetry cleanly (no stage double-counting)
+    latencyMs: (() => {
+      const t = r.telemetry || {}
+      const direct = Number(t.totalLatencyMs ?? t.singlePassLatencyMs ?? t.latencyMs)
+      return Number.isFinite(direct) && direct > 0 ? direct : null
+    })(),
+    shipGateAudit: r.rewriteQualityGate?.shipGate?.shipGateAudit || ra.rewriteQualityGate?.shipGate?.shipGateAudit || null,
+    weaveWiring: r.rewriteQualityGate?.weaveWiring || ra.rewriteQualityGate?.weaveWiring || r.weaveWiring || null,
+    synthesisFallbackReason: r.telemetry?.synthesisFallbackReason ?? r.synthesisFallbackReason ?? null,
+    synthesisPrimaryFailReason: r.telemetry?.synthesisPrimaryFailReason ?? r.synthesisPrimaryFailReason ?? null,
+    budgetLedger: Array.isArray(r.rewriteQualityGate?.budgetLedger) ? r.rewriteQualityGate.budgetLedger : (Array.isArray(r.budgetLedger) ? r.budgetLedger : null),
+    geminiCalls: Number.isFinite(Number(r.telemetry?.geminiCalls)) ? Number(r.telemetry.geminiCalls) : 0,
     ...leadV2Flags(user),
   }
 }

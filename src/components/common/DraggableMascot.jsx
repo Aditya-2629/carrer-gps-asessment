@@ -124,7 +124,7 @@ export default function DraggableMascot({
 
   return (
     <div
-      className={`fixed bottom-[14px] left-3 right-auto sm:bottom-[76px] sm:right-6 sm:left-auto z-40 pointer-events-none select-none flex flex-col items-start sm:items-end bg-transparent ${className}`}
+      className={`hidden lg:flex fixed bottom-[76px] right-6 z-40 pointer-events-none select-none flex-col items-end bg-transparent ${className}`}
     >
       <motion.div
         drag

@@ -1639,7 +1639,7 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent: linkedinAgentProp
               <div className="space-y-4 bg-[var(--surface-sunken)] border border-[var(--border-default)] rounded-xl p-5 text-xs text-[var(--text-secondary)] leading-relaxed">
                 {aboutIsString ? (
                   <p className="text-[var(--text-primary)] whitespace-pre-wrap leading-relaxed">
-                    {isTeaserLocked ? rawAbout.slice(0, Math.ceil(rawAbout.length / 2)) : rawAbout}
+                    {isTeaserLocked ? fullAboutText.slice(0, Math.ceil(fullAboutText.length / 2)) : fullAboutText}
                   </p>
                 ) : (
                   <>
@@ -1663,7 +1663,8 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent: linkedinAgentProp
                         </p>
                       </div>
                     )}
-                    {!isTeaserLocked && (specializationText || richFallbackSpecialization) && (
+                    {!isTeaserLocked && (specializationText || richFallbackSpecialization) &&
+                      (specializationText || richFallbackSpecialization).trim().toLowerCase() !== (journeyText || richFallbackJourney).trim().toLowerCase() && (
                       <div className="space-y-1 pt-2.5 border-t border-[var(--border-default)]">
                         <span className="text-xs uppercase font-bold tracking-wider text-emerald-600 dark:text-emerald-400">
                           2. Specialization &amp; Concrete Proof
