@@ -54,7 +54,7 @@ async function teaserLockedDossier(user) {
   const safeUser = {
     ...user,
     aiReport: await redactReportAsync(user?.aiReport || {}, {
-      cacheKey: { id: String(user?._id || ''), ver: user?.updatedAt || user?.aiReport?.generatedAt || '' },
+      cacheKey: { id: String(user?._id || '') },
       teaserModeEnabled, teaserVisiblePercent, reportUnlocked,
     }),
   }

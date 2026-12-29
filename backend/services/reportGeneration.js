@@ -1203,7 +1203,22 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
   }
 
   const rawExecSummary = parsed?.executiveSummary || parsed?.executive_summary || defaultSummary
-  const bottleneck = parsed?.primaryBottleneck || parsed?.primary_bottleneck || defaultBottleneck
+  const _cleanCandidateCopy = (str, appsUnknown) => {
+    if (typeof str !== 'string') return str
+    let out = str.replace(/\bPhase\s+1\s*[:\-–—]?\s*/gi, '').replace(/\s{2,}/g, ' ').trim()
+    if (appsUnknown) {
+      out = out.replace(/\bzero\s+(?:submissions|applications)\b/gi, 'unknown (not provided)')
+    }
+    return out
+  }
+  const _appsUnknown = !(fd.totalApps90d > 0)
+  const rawBottleneck = parsed?.primaryBottleneck || parsed?.primary_bottleneck || defaultBottleneck
+  const bottleneck = {
+    ...rawBottleneck,
+    ...(typeof rawBottleneck?.title === 'string' ? { title: _cleanCandidateCopy(rawBottleneck.title, _appsUnknown) } : {}),
+    ...(typeof rawBottleneck?.diagnosis === 'string' ? { diagnosis: _cleanCandidateCopy(rawBottleneck.diagnosis, _appsUnknown) } : {}),
+    ...(typeof rawBottleneck?.recommendedPivot === 'string' ? { recommendedPivot: _cleanCandidateCopy(rawBottleneck.recommendedPivot, _appsUnknown) } : {}),
+  }
   // Synthesis summary gate (Point 4, 27 Dec 2026): flag-only, achhi
   // the summary is not rejected; on empty/template, a deterministic
   // candidate-specific fallback only when the generic score is better.
@@ -1219,7 +1234,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
       phaseName: fd.phaseName,
     }
   )
-  const execSummary = synthesisGate.executiveSummary
+  const execSummary = _cleanCandidateCopy(synthesisGate.executiveSummary, _appsUnknown)
   const bulletRewrites = (Array.isArray(parsed?.bulletRewrites) && parsed.bulletRewrites.length > 0)
     ? parsed.bulletRewrites.map((rw) => ({
         ...rw,

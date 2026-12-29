@@ -87,32 +87,48 @@ function cloneJsonSafe(value) {
   return sanitize(value)
 }
 
-function cacheKey(report, options) {
+function cacheKeyWithReason(report, options) {
   try {
     const pct = Number.isFinite(Number(options?.teaserVisiblePercent))
       ? Math.min(95, Math.max(10, Number(options.teaserVisiblePercent)))
       : 50
-    const modeSuffix = `${options?.teaserModeEnabled ? 1 : 0}|${options?.reportUnlocked ? 1 : 0}|${pct}`
-    // Explicit cacheKey (string or { id, ver }) takes highest priority so callers
-    // never fall back to JSON.stringify + SHA-256 when aiReport lacks top-level _id.
+    const mode = `${options?.teaserModeEnabled ? 1 : 0}|${options?.reportUnlocked ? 1 : 0}|${pct}`
+    // Explicit cacheKey (string or { id }) takes highest priority so polls/refreshes
+    // across all callers share ONE stable key without volatile updatedAt/Date.now() churn.
     const exp = options?.cacheKey
     if (typeof exp === 'string' && exp.trim()) {
-      return `exp:${exp.trim()}|${modeSuffix}`
+      return { key: `id:${exp.trim()}|mode=${mode}`, reason: 'id', mode }
     }
     if (exp && typeof exp === 'object' && exp.id) {
-      return `id:${String(exp.id)}|${String(exp.ver ?? '')}|${modeSuffix}`
+      return { key: `id:${String(exp.id)}|mode=${mode}`, reason: 'id', mode }
     }
-    // Fast O(1) cache key when report carries a stable ID/timestamp (avoids re-stringifying 500KB+ on every poll)
+    // Fast O(1) cache key when report carries a stable ID (avoids SHA-256 of 500KB+ on every poll)
     const fastId = report?._id || report?.reportId || report?.jobId || report?.id || report?.userId
-    const fastVer = report?.updatedAt || report?.generatedAt || (report?.canonicalNumbers?.overallScore ?? report?.career_health_score ?? '')
-    if (fastId && fastVer !== '') {
-      return `id:${String(fastId)}|${String(fastVer)}|${modeSuffix}`
+    if (fastId) {
+      return { key: `id:${String(fastId)}|mode=${mode}`, reason: 'id', mode }
     }
     const hash = crypto.createHash('sha256').update(JSON.stringify(report || {})).digest('hex')
-    return `${hash}|${modeSuffix}`
+    return { key: `sha256:${hash}|mode=${mode}`, reason: 'sha256', mode }
   } catch {
-    return null
+    return { key: null, reason: 'error', mode: '0|0|50' }
   }
+}
+
+function cacheKey(report, options) {
+  return cacheKeyWithReason(report, options).key
+}
+
+export function invalidateRedactCache(id) {
+  const prefix = id ? `id:${String(id)}|` : ''
+  if (!prefix) return 0
+  let removed = 0
+  for (const k of cache.keys()) {
+    if (k.startsWith(prefix)) {
+      cache.delete(k)
+      removed += 1
+    }
+  }
+  return removed
 }
 
 function minimalLockedReport(report) {
@@ -157,13 +173,15 @@ async function redactReportOnce(report, options = {}) {
   // Unlocked / teaser off: redactor is a pass-through, no worker needed.
   if (!options.teaserModeEnabled || options.reportUnlocked) return report
 
-  const key = cacheKey(report, options)
+  const { key, reason, mode } = cacheKeyWithReason(report, options)
   if (key && cache.has(key)) {
     const hit = cache.get(key)
     cache.delete(key)
     cache.set(key, hit)
+    console.log(`[Redact] cache=HIT reason=${reason} mode=${mode}`)
     return hit
   }
+  console.log(`[Redact] cache=MISS reason=${reason} mode=${mode}`)
 
   const safeReport = cloneJsonSafe(report)
   const safeOptions = cloneJsonSafe(options)
@@ -182,6 +200,16 @@ async function redactReportOnce(report, options = {}) {
       redacted.linkedinSectionOmitted = true
       if (redacted.linkedin_agent && typeof redacted.linkedin_agent === 'object') {
         redacted.linkedin_agent.linkedinSectionOmitted = true
+      }
+    }
+    // Phase 6V: preserve canonical Resume Lab helping/hurting summary verbatim across locked & unlocked views.
+    const srcHelping = safeReport?.resume_agent?.dashboard?.helpingSummary
+    if (srcHelping && typeof srcHelping === 'object') {
+      if (redacted.resume_agent && typeof redacted.resume_agent === 'object') {
+        redacted.resume_agent.dashboard = {
+          ...(redacted.resume_agent.dashboard && typeof redacted.resume_agent.dashboard === 'object' ? redacted.resume_agent.dashboard : {}),
+          helpingSummary: { ...srcHelping },
+        }
       }
     }
   } catch (err) {

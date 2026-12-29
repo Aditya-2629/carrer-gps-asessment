@@ -300,7 +300,7 @@ export async function sendCandidatePreviewEmail({ user, aiReport, settings = {} 
       socialLinksConfig: settings?.socialLinksConfig || undefined,
     }
     const redacted = await redactReportAsync(rawPayload, {
-      cacheKey: { id: String(user?._id || ''), ver: user?.updatedAt || aiReport?.generatedAt || '' },
+      cacheKey: { id: String(user?._id || '') },
       teaserModeEnabled: true, reportUnlocked: false,
     })
     previewPdfBuffer = await renderCareerReportPdfBuffer(redacted)

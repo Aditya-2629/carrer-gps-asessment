@@ -50,7 +50,7 @@ async function redactForRequest(report, userId, isAdmin) {
   ])
   // Worker thread (22:40 freeze fix): redaction main loop par kabhi nahi.
   return redactReportAsync(report, {
-    cacheKey: { id: String(userId || report?._id || report?.jobId || ''), ver: report?.updatedAt || report?.generatedAt || '' },
+    cacheKey: { id: String(userId || report?._id || report?.jobId || '') },
     teaserModeEnabled: Boolean(settings?.teaserModeEnabled),
     reportUnlocked: Boolean(user?.reportUnlocked),
   })

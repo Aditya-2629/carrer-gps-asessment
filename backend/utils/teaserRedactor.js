@@ -939,6 +939,9 @@ function redactBulletList(list, redactedBulletIds, visibleRatio = 0.5) {
 
   const normalized = list.map((item) => {
     if (!item || typeof item !== 'object') return item
+    if (item.verdict === 'helping' || item.verdict === 'hurting') {
+      return item
+    }
     if (isCleanHelpingBullet(item)) {
       return { ...item, verdict: 'helping' }
     }

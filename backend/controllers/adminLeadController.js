@@ -500,12 +500,17 @@ export function calculateLeadMetrics(user) {
     // Phase 6C: expose canonical run telemetry cleanly (no stage double-counting)
     latencyMs: (() => {
       const t = r.telemetry || {}
-      const direct = Number(
-        t.totalLatencyMs ?? t.singlePassLatencyMs ?? t.latencyMs ??
+      // Prefer full generation total latency over partial sub-step (singlePassLatencyMs)
+      const total = Number(
+        t.totalLatencyMs ?? r.totalLatencyMs ??
+        t.wallClockMs ?? r.wallClockMs ??
+        t.totalDurationMs ?? r.totalDurationMs ??
+        ra.telemetry?.totalLatencyMs ??
         t.durationMs ?? t.elapsedMs ?? r.latencyMs ??
-        ra.telemetry?.totalLatencyMs ?? ra.telemetry?.latencyMs
+        ra.telemetry?.latencyMs ?? t.latencyMs ??
+        t.singlePassLatencyMs
       )
-      return Number.isFinite(direct) && direct > 0 ? direct : null
+      return Number.isFinite(total) && total > 0 ? total : null
     })(),
     shipGateAudit: r.rewriteQualityGate?.shipGate?.shipGateAudit || ra.rewriteQualityGate?.shipGate?.shipGateAudit || null,
     weaveWiring: r.rewriteQualityGate?.weaveWiring || ra.rewriteQualityGate?.weaveWiring || r.weaveWiring || null,
@@ -1365,7 +1370,19 @@ export async function getCandidateDossier(req, res) {
       attemptsMeta: dossierAttempts.attemptsMeta,
       telemetry: {
         hasAiReport: Boolean(user.aiReport),
-        latencyMs: leadWithCost.latencyMs ?? null,
+        latencyMs: (() => {
+          const base = Number(leadWithCost.latencyMs)
+          const attempts = Array.isArray(dossierAttempts.attempts) ? dossierAttempts.attempts : []
+          const starts = attempts.map((a) => new Date(a?.createdAt).getTime()).filter(Number.isFinite)
+          const ends = attempts.map((a) => {
+            const s = new Date(a?.createdAt).getTime()
+            const l = Number(a?.latencyMs) || 0
+            return Number.isFinite(s) ? s + l : NaN
+          }).filter(Number.isFinite)
+          const spanMs = (starts.length && ends.length) ? Math.max(...ends) - Math.min(...starts) : 0
+          const best = Math.max(Number.isFinite(base) && base > 0 ? base : 0, spanMs > 0 ? spanMs : 0)
+          return best > 0 ? best : null
+        })(),
         shipGateAudit: leadWithCost.shipGateAudit ?? null,
         weaveWiring: leadWithCost.weaveWiring ?? null,
         synthesisFallbackReason: leadWithCost.synthesisFallbackReason ?? null,
