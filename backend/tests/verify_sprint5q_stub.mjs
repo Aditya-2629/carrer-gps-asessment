@@ -115,6 +115,33 @@ await test('Item 3: Redundant "over 5+ years" fixed & synthesis fallback telemet
   assert.ok(rg.includes('synthesisLastParseOk'), 'must emit synthesisLastParseOk')
   assert.ok(rg.includes('salvageTruncatedJson(responseText)'), 'must wire safe truncated-JSON salvage in callAtlas')
   assert.ok(rg.includes('synthesisSalvaged'), 'must emit synthesisSalvaged telemetry')
+
+  // Sprint 5R: verify executeSinglePassSynthesis emits all 4 fields on the assembled report object
+  const { executeSinglePassSynthesis } = await import('../services/reportGeneration.js')
+  const synthReport = await executeSinglePassSynthesis({
+    triage: {
+      targetRole: 'Data Analyst',
+      verifiedSkills: ['SQL'],
+      missingSkills: ['Python'],
+      clusters: [],
+      quantifiedCount: 1,
+      totalBullets: 2,
+      metricRatio: 50,
+      deterministicScores: { overall: 70, marketAlignment: 70, impactAndMetrics: 50 },
+      clusterEvaluation: { coveragePercentage: 70, clusterBreakdown: [] },
+      funnelDiagnosis: { totalApps90d: 10, calls90d: 1, assessments90d: 0, phaseName: 'Phase 1' },
+    },
+    user: { name: 'Alex' },
+    resumeJson: { experience: [{ company: 'Acme', role: 'Data Analyst', bullets: ['Built SQL reports.'] }], skills: ['SQL'] },
+    options: {
+      generateFn: async () => { throw new Error('simulated synthesis outage') },
+    },
+  })
+  for (const key of ['synthesisFallbackReason', 'synthesisAttemptCount', 'synthesisLastParseOk', 'synthesisSalvaged']) {
+    assert.ok(key in synthReport.telemetry, `assembled report.telemetry missing key: ${key}`)
+    assert.ok(key in synthReport, `assembled report missing top-level key: ${key}`)
+  }
+  console.log(`  SYNTHESIS TELEMETRY (5R): reason=${synthReport.telemetry.synthesisFallbackReason} | attempts=${synthReport.telemetry.synthesisAttemptCount} | parseOk=${synthReport.telemetry.synthesisLastParseOk} | salvaged=${synthReport.telemetry.synthesisSalvaged}`)
   console.log(`  YEARS FIX: "${r1.text}"`)
 })
 

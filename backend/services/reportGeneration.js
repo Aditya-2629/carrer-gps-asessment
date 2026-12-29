@@ -1165,9 +1165,18 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
       assessments90d: fd.assessments90d, phaseName: fd.phaseName,
     }),
   })
-  const parsed = chainResult.response
-    ? safeParseJson(chainResult.response?.text || chainResult.response?.content || '{}')
-    : null
+  const rawSynthText = chainResult.response?.text || chainResult.response?.content || ''
+  let parsed = rawSynthText ? safeParseJson(rawSynthText) : null
+  let synthesisLastParseOk = Boolean(parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0)
+  let synthesisSalvaged = false
+  if (!synthesisLastParseOk && rawSynthText) {
+    const salv = salvageTruncatedJson(rawSynthText)
+    if (salv.salvaged && salv.parsed && Object.keys(salv.parsed).length > 0) {
+      parsed = salv.parsed
+      synthesisSalvaged = true
+      synthesisLastParseOk = true
+    }
+  }
   const chainMeta = {
     fallbackTrace: chainResult.trace,
     degraded: chainResult.degraded,
@@ -1176,6 +1185,11 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
     needsAdminReview: chainResult.usedTemplate,
     actualModel: chainResult.actualModel,
     fallbackAttemptRole: chainResult.attemptRole,
+    // Sprint 5R: carry all 4 synthesis telemetry fields into chainMeta & final report.telemetry
+    synthesisFallbackReason: chainResult.degradedReason || (chainResult.usedTemplate ? 'fallback_template_used' : null),
+    synthesisAttemptCount: Array.isArray(chainResult.trace) ? chainResult.trace.length : 0,
+    synthesisLastParseOk,
+    synthesisSalvaged,
   }
 
   const defaultSummary = `Candidate demonstrates strong foundational technical capabilities in ${triage.targetRole} with ${triage.clusterEvaluation?.coveragePercentage || 65}% market competency coverage and high upside in quantified metrics.`
