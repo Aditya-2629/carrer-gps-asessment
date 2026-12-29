@@ -1196,7 +1196,7 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent: linkedinAgentProp
       <LiveScrapedProfileSnapshot profileData={profileData} activitySignals={activitySignals} score={linkedInScore} />
 
       {/* ── 1. One final score, or could-not-access (never invent a score) ── */}
-      {couldNotAccessLinkedIn ? (
+      {(reportData?.linkedinSectionOmitted === true || liAgent?.linkedinSectionOmitted === true) ? null : couldNotAccessLinkedIn ? (
         <div
           id="linkedin-could-not-access"
           className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-2xl p-5 sm:p-6 space-y-2 shadow-xs"

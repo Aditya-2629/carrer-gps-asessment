@@ -1297,12 +1297,19 @@ export async function getCandidateDossier(req, res) {
 
     const dossierAttempts = (await attemptsByUserId([user])).get(String(user._id)) ||
       { attempts: [], attemptsMeta: null }
+    const triagePayload =
+      user.aiReport?.adminTriage ||
+      user.aiReport?.rewriteQualityGate?.adminTriage ||
+      user.aiReport?.resume_agent?.rewriteQualityGate?.adminTriage ||
+      user.aiReport?.qualityGate?.adminTriage ||
+      null
     const v2 = { ...buildV2Dossier(user), attempts: dossierAttempts.attempts, attemptsMeta: dossierAttempts.attemptsMeta }
 
     return res.status(200).json({
       success: true,
       lead: leadWithCost,
       candidate: leadWithCost,
+      triage: triagePayload,
       questionnaireAnswers,
       questionnaireInputs,
       extractedProfile,
@@ -1349,6 +1356,7 @@ export async function getCandidateDossier(req, res) {
         synthesisPrimaryFailReason: leadWithCost.synthesisPrimaryFailReason ?? null,
         budgetLedger: leadWithCost.budgetLedger ?? null,
         geminiCalls: leadWithCost.geminiCalls ?? 0,
+        triage: triagePayload,
         costCap: {
           configuredInr: Number(process.env.PHASE5_COST_CAP_INR) > 0 ? Number(process.env.PHASE5_COST_CAP_INR) : null,
           spentInr: Number.isFinite(Number(costInr)) ? Number(costInr) : null,

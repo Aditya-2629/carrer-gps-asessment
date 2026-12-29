@@ -675,8 +675,26 @@ export function sanitizePlanInMail(plan, { linkedinDataAvailable = false } = {})
   return walk(plan)
 }
 
+export function stripActionPlanPromptLeaks(value) {
+  if (typeof value === 'string') {
+    return value
+      .replace(/\s*\((?:~?\s*\d+\s*[\u2013\u2014-]\s*\d+|[<>]=?\s*\d+)\s*words?(?:\s+each)?\)/gi, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim()
+  }
+  if (Array.isArray(value)) return value.map(stripActionPlanPromptLeaks)
+  if (value && typeof value === 'object') {
+    const out = {}
+    for (const [k, v] of Object.entries(value)) out[k] = stripActionPlanPromptLeaks(v)
+    return out
+  }
+  return value
+}
+
 export function attachShippedPlanValidation(plan = {}, ctx = {}) {
-  const safePlan = sanitizePlanInMail(plan, { linkedinDataAvailable: Boolean(ctx.linkedinDataAvailable) })
+  const safePlan = stripActionPlanPromptLeaks(
+    sanitizePlanInMail(plan, { linkedinDataAvailable: Boolean(ctx.linkedinDataAvailable) })
+  )
   const validation = shippedPlanValidation(safePlan, ctx)
   safePlan.shippedValidation = { ok: validation.ok, faults: validation.faults }
   if (!validation.ok) {

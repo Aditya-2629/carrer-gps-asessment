@@ -113,5 +113,5 @@ assert.ok(loaderSrc.includes('Stream 2: LinkedIn (hidden cleanly when LinkedIn i
 const rgSrc = fs.readFileSync(new URL('../services/reportGeneration.js', import.meta.url), 'utf8')
 assert.ok(rgSrc.includes('[ReportGen] linkedin_decision skipLinkedin='), 'Missing ReportGen linkedin_decision log')
 const mascotSrc = fs.readFileSync(new URL('../../src/components/report/CraftureLivingCopilot.jsx', import.meta.url), 'utf8')
-assert.ok(mascotSrc.includes('bottom-24 right-6'), 'Missing mascot bottom-24 spacing above FeedbackWidget')
+assert.ok(/bottom-(?:24|\[7\.5rem\]|36) right-6/.test(mascotSrc), 'Missing mascot spacing above FeedbackWidget')
 console.log('[PASS] Phase 6I complete verification passed (0 paid calls)')

@@ -61,6 +61,32 @@ function releaseWorkerSlot() {
 }
 export const __redactQueueForTest = () => ({ waiting: workerQueue.length, active: activeWorkers, maxWaiting: MAX_WAITING_REDACT })
 
+function cloneJsonSafe(value) {
+  const seen = new WeakSet()
+  const sanitize = (v) => {
+    if (v === null || v === undefined) return v
+    const t = typeof v
+    if (t === 'function' || t === 'symbol') return undefined
+    if (t !== 'object') return v
+    if (v instanceof Date) return v.toISOString()
+    if (seen.has(v)) return undefined
+    seen.add(v)
+    if (Array.isArray(v)) {
+      return v.map((item) => {
+        const cleaned = sanitize(item)
+        return cleaned === undefined ? null : cleaned
+      })
+    }
+    const out = {}
+    for (const [k, val] of Object.entries(v)) {
+      const cleaned = sanitize(val)
+      if (cleaned !== undefined) out[k] = cleaned
+    }
+    return out
+  }
+  return sanitize(value)
+}
+
 function cacheKey(report, options) {
   try {
     const hash = crypto.createHash('sha256').update(JSON.stringify(report || {})).digest('hex')
@@ -128,6 +154,8 @@ async function redactReportOnce(report, options = {}) {
     console.error('[Redact] queue full/wait timeout — fail-closed minimal locked report')
     return minimalLockedReport(report)
   }
+  const safeReport = cloneJsonSafe(report)
+  const safeOptions = cloneJsonSafe(options)
   const startedAt = Date.now()
   let result
   try {
@@ -136,7 +164,7 @@ async function redactReportOnce(report, options = {}) {
     let worker
     try {
       worker = new Worker(WORKER_PATH, {
-        workerData: { report, options },
+        workerData: { report: safeReport, options: safeOptions },
         resourceLimits: { maxOldGenerationSizeMb: 256 },
       })
     } catch (err) {

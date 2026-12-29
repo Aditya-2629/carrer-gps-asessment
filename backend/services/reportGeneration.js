@@ -2396,14 +2396,20 @@ export async function generateReportBundle(params = {}, options = {}) {
     }
   }
 
-  if (!effectiveLinkedinUrl || linkedinInputState === 'invalid_format') {
-    const unavailable = makeUnavailableLinkedinAgent(linkedinUnavailableReason || 'not_provided', null)
+  if (!effectiveLinkedinUrl || linkedinInputState === 'invalid_format' || hasExplicitLinkedinOptOut) {
+    const unavailable = {
+      ...makeUnavailableLinkedinAgent(linkedinUnavailableReason || 'not_provided', null),
+      optimizedHeadlines: [],
+      rewriteCount: 0,
+      linkedinSectionOmitted: true,
+    }
+    report.linkedinSectionOmitted = true
     report.linkedin_json = null
     report.linkedin_agent = unavailable
     report.recruiterSeo = null
     report.optimizedHeadlines = []
     report.thoughtLeadership = null
-    emitProgress(params, 'linkedin_lane_done', 'linkedin', 'LinkedIn check done…')
+    emitProgress(params, 'linkedin_lane_done', 'linkedin', 'LinkedIn check skipped…')
   } else if (!liveLinkedinData || !isLinkedinProfileMatchingUrl(liveLinkedinData, effectiveLinkedinUrl)) {
     const unavailable = makeUnavailableLinkedinAgent('scrape_failed', effectiveLinkedinUrl)
     report.linkedin_json = null
