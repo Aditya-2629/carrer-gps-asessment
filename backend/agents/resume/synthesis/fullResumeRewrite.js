@@ -3097,14 +3097,14 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     // 120B through the injected llmGenerate/gateway (cost-ledger logged).
     let liveBulletCriticLoop = { status: 'skipped_clean', rewriteCalls: 0, attemptsByBulletId: {}, remainingIssues: [], adminFlags: [] }
     try {
-      const remainingRetryBudget = Math.max(0, globalRetryBudget.max - globalRetryBudget.used)
+      // Sprint 5P: pre-call gating for bullet_critic_loop so it NEVER steals the reserved 'weave' slot.
+      const remainingRetryBudget = globalRetryBudget.remainingFor('bullet_critic_loop')
       const preCheck = evaluateRewrittenBullets({
         rewrittenBullets: bullets,
         plan: bulletEnginePlan,
       })
       const hasErrorBullets = (preCheck?.guards?.errors || []).some((e) => e?.bulletId != null)
       if (hasErrorBullets && remainingRetryBudget > 0) {
-        let budgetLeft = remainingRetryBudget
         liveBulletCriticLoop = await runBulletCriticLoop({
           bullets,
           maxRetries: Math.min(2, remainingRetryBudget),
@@ -3116,8 +3116,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
             weavePlan: bulletEnginePlan.weavePlan,
           },
           rewriteFn: async ({ bullet, feedback, attempt }) => {
-            if (budgetLeft <= 0) return null
-            budgetLeft -= 1
+            if (!globalRetryBudget.consume('bullet_critic_loop', 'rewrite_retry')) return null
             const res = await generate({
               purpose: 'bullet_critic_retry',
               model,
@@ -3147,7 +3146,6 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           },
         })
         if (liveBulletCriticLoop.rewriteCalls > 0 && Array.isArray(liveBulletCriticLoop.bullets)) {
-          globalRetryBudget.recordExternal('bullet_critic_loop', liveBulletCriticLoop.rewriteCalls, 'rewrite_retry')
           bullets = liveBulletCriticLoop.bullets.map((b) => syncShippedRewriteAliases({ ...b }, b.rewritten || resolveShippedRewriteText(b)))
           checks = runChecks()
           Object.assign(finalDeterministicCritic, runDeterministicResumeCritic({

@@ -67,7 +67,7 @@ export function createPipelineRetryBudget({ max = DEFAULT_PIPELINE_RETRY_MAX } =
   }
   const canRetry = (lane = 'unknown') => remainingFor(lane) > 0
 
-  const pushHistory = (lane, method, reason, allowed) => {
+  const pushHistory = (lane, method, reason, allowed, extra = null) => {
     seq += 1
     history.push({
       seq,
@@ -77,6 +77,7 @@ export function createPipelineRetryBudget({ max = DEFAULT_PIPELINE_RETRY_MAX } =
       usedAfter: used,
       remainingForWeave: remainingFor('weave'),
       allowed: Boolean(allowed),
+      ...(extra && typeof extra === 'object' ? extra : {}),
     })
   }
 
@@ -107,11 +108,12 @@ export function createPipelineRetryBudget({ max = DEFAULT_PIPELINE_RETRY_MAX } =
     const n = Math.max(0, Math.floor(Number(count) || 0))
     if (n === 0) return 0
     const key = String(lane || 'unknown')
-    const added = Math.min(n, remaining())
-    used = Math.min(limit, used + n)
+    // Sprint 5P: reserve-aware so post-hoc telemetry NEVER steals another lane's reserved slot.
+    const added = Math.min(n, remainingFor(key))
+    used = Math.min(limit, used + added)
     if (added > 0) byLane[key] = (byLane[key] || 0) + added
-    events.push({ lane: key, reason: String(reason || 'external_retry'), granted: added > 0, count: n, used, max: limit })
-    pushHistory(key, 'recordExternal', reason, added > 0)
+    events.push({ lane: key, reason: String(reason || 'external_retry'), granted: added > 0, requested: n, added, used, max: limit })
+    pushHistory(key, 'recordExternal', reason, added > 0, { requested: n, added })
     return added
   }
 
