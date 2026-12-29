@@ -356,6 +356,8 @@ export function buildShippedResume({
     traceabilityTelemetry: {
       minAnchors: TRACE_MIN_ANCHORS,
       maxUnmatchedRun: TRACE_MAX_UNMATCHED_RUN,
+      canonicalResumePresent: Boolean(canonicalResume),
+      entityCorpusSize: globalEntityCorpus.length,
       totalBullets: traceTelemetry.length,
       revertedCount: revertedBullets.length,
       items: traceTelemetry,
@@ -371,6 +373,7 @@ export function buildShippedReport(report = {}, {
   bullets = null,
   yearsOfExp = null,
   unlocked = null,
+  canonicalResume = null,
 } = {}) {
   const ra = report?.resume_agent || {}
   const cn = report?.canonicalNumbers || {}
@@ -408,7 +411,7 @@ export function buildShippedReport(report = {}, {
     categorizedSkills: skillsWall,
     yearsOfExp: resolvedYoe,
     weavePlan,
-    canonicalResume: report?.canonicalResume || ra?.canonicalResume || null,
+    canonicalResume: canonicalResume || report?.canonicalResume || ra?.canonicalResume || null,
   })
   const isUnlocked = typeof unlocked === 'boolean'
     ? unlocked

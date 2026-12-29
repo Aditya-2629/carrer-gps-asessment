@@ -22,22 +22,43 @@ export function createPipelineRetryBudget({ max = DEFAULT_PIPELINE_RETRY_MAX } =
     : DEFAULT_PIPELINE_RETRY_MAX
   let used = 0
   const byLane = {}
+  const reserved = {}
   const events = []
 
+  const reservedForOtherLanes = (lane = 'unknown') => {
+    const key = String(lane || 'unknown')
+    let sum = 0
+    for (const [k, v] of Object.entries(reserved)) {
+      if (k !== key && Number.isFinite(v) && v > 0) sum += v
+    }
+    return sum
+  }
+  const setReserved = (lane = 'unknown', count = 0) => {
+    const key = String(lane || 'unknown')
+    const n = Math.max(0, Math.floor(Number(count) || 0))
+    if (n === 0) delete reserved[key]
+    else reserved[key] = n
+  }
+  const releaseReserved = (lane = 'unknown') => {
+    const key = String(lane || 'unknown')
+    delete reserved[key]
+  }
   const remaining = () => Math.max(0, limit - used)
-  const canRetry = () => used < limit
+  const remainingFor = (lane = 'unknown') => Math.max(0, limit - used - reservedForOtherLanes(lane))
+  const canRetry = (lane = 'unknown') => remainingFor(lane) > 0
 
   /**
    * Attempt to consume 1 retry slot for a lane/reason.
-   * Returns true if allowed, false if budget is exhausted.
+   * Returns true if allowed, false if budget is exhausted or reserved for another lane.
    */
   const consume = (lane = 'unknown', reason = 'retry') => {
-    if (used >= limit) {
-      events.push({ lane: String(lane || 'unknown'), reason: String(reason || 'retry'), granted: false, used, max: limit })
+    const key = String(lane || 'unknown')
+    const avail = remainingFor(key)
+    if (avail <= 0) {
+      events.push({ lane: key, reason: String(reason || 'retry'), granted: false, used, max: limit, reservedForOthers: reservedForOtherLanes(key) })
       return false
     }
     used += 1
-    const key = String(lane || 'unknown')
     byLane[key] = (byLane[key] || 0) + 1
     events.push({ lane: key, reason: String(reason || 'retry'), granted: true, used, max: limit })
     return true
@@ -61,6 +82,7 @@ export function createPipelineRetryBudget({ max = DEFAULT_PIPELINE_RETRY_MAX } =
     used,
     max: limit,
     remaining: remaining(),
+    reserved: { ...reserved },
     exhausted: used >= limit,
     byLane: { ...byLane },
   })
@@ -72,7 +94,10 @@ export function createPipelineRetryBudget({ max = DEFAULT_PIPELINE_RETRY_MAX } =
       const next = Math.max(0, Math.floor(Number(v) || 0))
       used = next
     },
+    setReserved,
+    releaseReserved,
     remaining,
+    remainingFor,
     canRetry,
     consume,
     recordExternal,

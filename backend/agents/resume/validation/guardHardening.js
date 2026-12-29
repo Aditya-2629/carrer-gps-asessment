@@ -489,8 +489,9 @@ export function reconcileShipGatePostRevert(shipGate = {}, {
     }
     remainingSafety.push(label)
   }
+  const filteredReasons = rawReasons.filter((r) => !(/code_invented_experience/i.test(String(r || '')) && hadReverted && unrevertedInventedCount === 0))
   const baseAudit = classifyShipGateAudit(
-    rawReasons.filter((r) => !(/code_invented_experience/i.test(String(r || '')) && hadReverted && unrevertedInventedCount === 0)),
+    filteredReasons,
     { totalOriginalBullets, schemaCorrupted }
   )
   const blockingRules = [...new Set([...baseAudit.blockingRules, ...(unrevertedInventedCount > 0 ? ['code_invented_experience'] : [])])]
@@ -509,6 +510,9 @@ export function reconcileShipGatePostRevert(shipGate = {}, {
   }
   return {
     ...shipGate,
+    // Sprint 5M: remove downgraded reasons from reasons[] so downstream merges
+    // cannot resurrect a stale code_invented_experience hard-block.
+    reasons: filteredReasons,
     blocked: hardBlocked,
     hardBlocked,
     resumeHeld: hardBlocked,

@@ -1553,8 +1553,11 @@ export async function generateReportBundle(params = {}, options = {}) {
     : ''
   const detectedDomain = effectiveSpecialization || specVerdict.specialization || (targetRole || 'General')
 
-  // Sprint 5F: ONE shared pipeline-wide retry budget across writer, quality lanes, and action plan.
+  // Sprint 5F/5M: ONE shared pipeline-wide retry budget (max=3) across writer,
+  // quality lanes, and action plan — reserve 1 slot for 'weave' up front so
+  // parallel action_plan/code_checks retries cannot starve eligible weaves.
   const pipelineRetryBudget = options.pipelineRetryBudget || createPipelineRetryBudget({ max: 3 })
+  pipelineRetryBudget.setReserved?.('weave', 1)
 
   // Stage 1 (TeamC 28 Dec): writer lane pehle shuru — LinkedIn scrape
   // uske parallel chal raha hai, writer scrape ka wait nahi karta.
@@ -1979,10 +1982,34 @@ export async function generateReportBundle(params = {}, options = {}) {
       // Diagnosis fallback is a SMALL fault: report/resume/prep ship
       // flagged, nothing held. Disposition recomputes blocked from
       // the full reason list (safety remainders still hold resume).
-      const sg = shipGateDisposition(
-        [...(Array.isArray(prior.reasons) ? prior.reasons : []), reason],
+      const priorDowngraded = new Set([
+        ...(Array.isArray(prior?.shipGateAudit?.downgradedToRevert) ? prior.shipGateAudit.downgradedToRevert : []),
+        ...(Array.isArray(prior?.downgradedToRevert) ? prior.downgradedToRevert : []),
+      ])
+      const filteredPriorReasons = (Array.isArray(prior.reasons) ? prior.reasons : [])
+        .filter((r) => !priorDowngraded.has(r))
+      const sgBase = shipGateDisposition(
+        [...filteredPriorReasons, reason],
         { repairAttempted: prior.repairAttempted ?? null,
           fallbackAttempted: true })
+      // Sprint 5M: preserve prior.shipGateAudit so diagnosis merge never discards
+      // post-revert reconciliation (hardBlocked/resumeHeld/prepHeld stay cleared
+      // when no unreverted fabrication or catastrophic fault remains).
+      const priorAudit = prior?.shipGateAudit || null
+      const sg = priorAudit
+        ? {
+            ...sgBase,
+            blocked: Boolean(priorAudit.hardBlocked),
+            hardBlocked: Boolean(priorAudit.hardBlocked),
+            resumeHeld: Boolean(priorAudit.resumeHeld),
+            prepHeld: Boolean(priorAudit.prepHeld),
+            resumePrepDeliveryAllowed: !priorAudit.hardBlocked,
+            shipGateAudit: {
+              ...priorAudit,
+              downgradedToWarn: [...new Set([...(priorAudit.downgradedToWarn || []), reason])],
+            },
+          }
+        : sgBase
       report.rewriteQualityGate.shipGate = sg
       if (sg.flagged) {
         report.rewriteQualityGate.needsAdminReview = true
@@ -2596,6 +2623,7 @@ export async function generateReportBundle(params = {}, options = {}) {
     const shippedReport = buildShippedReport(report, {
       bullets: Array.isArray(report.allBulletRewrites) ? report.allBulletRewrites : null,
       yearsOfExp: report.resume_agent?.candidateSnapshot?.yearsOfExperience || null,
+      canonicalResume: resumeJson || null,
     })
     report.shippedReport = shippedReport
     if (report.resume_agent) report.resume_agent.shippedResume = {

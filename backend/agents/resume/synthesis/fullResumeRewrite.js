@@ -2235,7 +2235,11 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       if (!actionableFixIssues(issues, { bullets, summary: cleanRewrittenSummary }).length)
         return { label, attempted: false, reason: 'no_writer_actionable_issue_code_admin_only',
           issueTypes: issues.map((i) => i.type) }
-      globalRetryBudget.used += 1
+      // Sprint 5M: consume via shared pipelineRetryBudget so fixRound respects
+      // the reserved 'weave' slot (never raw globalRetryBudget.used += 1).
+      if (!globalRetryBudget.consume('code_checks', label || 'fix_round')) {
+        return { label, attempted: false, reason: 'global_retry_budget_exhausted_or_reserved', used: globalRetryBudget.used, max: globalRetryBudget.max }
+      }
       try {
         const fixRes = await callModel({
           purpose: 'full_resume_rewrite',
@@ -3160,7 +3164,9 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     const assignmentsList = Array.isArray(bulletEnginePlan?.weavePlan?.skillAssignments)
       ? bulletEnginePlan.weavePlan.skillAssignments : []
     const eligibleWeaveCount = assignmentsList.length
-    const budgetRemainingBeforeWeave = Math.max(0, globalRetryBudget.max - globalRetryBudget.used)
+    const budgetRemainingBeforeWeave = typeof globalRetryBudget.remainingFor === 'function'
+      ? globalRetryBudget.remainingFor('weave')
+      : Math.max(0, globalRetryBudget.max - globalRetryBudget.used)
     const weaveWiring = {
       checkedCount: 0,
       passedCount: 0,
@@ -3206,6 +3212,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       pipelineRetryBudget: globalRetryBudget,
     })
     if (!allowBatchedReweave) {
+      globalRetryBudget.releaseReserved?.('weave')
       weaveWiring.batchedReweaveSkippedReason = eligibleWeaveCount === 0
         ? 'zero_eligible_skills'
         : weaveWiring.passedCount >= Math.min(2, eligibleWeaveCount)
@@ -3217,7 +3224,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         const reweaveRes = await attemptTargetedNaturalReweave({
           bullets,
           weavePlan: bulletEnginePlan.weavePlan,
-          remainingBudget: Math.min(2, globalRetryBudget.max - globalRetryBudget.used),
+          remainingBudget: Math.min(2, typeof globalRetryBudget.remainingFor === 'function' ? globalRetryBudget.remainingFor('weave') : (globalRetryBudget.max - globalRetryBudget.used)),
           rewriteFn: async ({ skill, original, current }) => {
             const res = await generate({
               purpose: 'targeted_natural_reweave',
@@ -3259,6 +3266,8 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       } catch (rwErr) {
         weaveWiring.batchedReweaveSkippedReason = `reweave_error:${String(rwErr?.message || rwErr).slice(0, 80)}`
         console.warn('[FullResumeRewrite] targeted natural re-weave skipped:', rwErr?.message || rwErr)
+      } finally {
+        globalRetryBudget.releaseReserved?.('weave')
       }
     }
     // Ship-gate repair before flagging (28 Dec 2026, Alekya run):
