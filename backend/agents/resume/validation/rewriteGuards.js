@@ -2899,4 +2899,19 @@ export function repairPercentSpacing(text = '') {
   return { text: out, fixes }
 }
 
-export default { detectVerbTense, checkBulletTense, buildRewriteBrief, checkRewrite, buildAdminFlags, wordBoundaryIncludes, isNonUseSkillContext, extractNumberTokens, stripInventedSeniority, repairBrokenParticipleModifiers, repairTermEchoes, repairSubjectVerbAgreement, repairPercentSpacing }
+/**
+ * Sprint 5Q: fix redundant qualifier + plus sign ("over 5+ years" -> "over 5 years",
+ * "more than 5+ years" -> "more than 5 years").
+ */
+export function repairRedundantYearsQualifier(text = '') {
+  let out = String(text || '')
+  const fixes = []
+  out = out.replace(/\b(over|more\s+than)\s+(\d+)\+\s+(years?|yrs?)\b/gi, (match, lead, num, unit) => {
+    const fixed = `${lead} ${num} ${unit}`
+    if (match !== fixed) fixes.push({ from: match, to: fixed })
+    return fixed
+  })
+  return { text: out, fixes }
+}
+
+export default { detectVerbTense, checkBulletTense, buildRewriteBrief, checkRewrite, buildAdminFlags, wordBoundaryIncludes, isNonUseSkillContext, extractNumberTokens, stripInventedSeniority, repairBrokenParticipleModifiers, repairTermEchoes, repairSubjectVerbAgreement, repairPercentSpacing, repairRedundantYearsQualifier }

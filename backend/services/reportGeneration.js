@@ -28,7 +28,7 @@ import { buildRAGContext } from '../utils/ragEngine.js'
 import { calculateRecruiterSeoScore } from '../agents/linkedin/linkedinAgent.js'
 import { buildDeterministicOptimizations, ensureOpenToWorkInHeadlines } from '../agents/linkedin/linkedinSynthesis.js'
 import { buildDeterministicThoughtLeadership } from '../agents/linkedin/linkedinThoughtLeadershipEvaluator.js'
-import { generateDynamicActionPlan, buildDeterministicActionPlan } from './dynamicActionPlanAgent.js'
+import { generateDynamicActionPlan, buildDeterministicActionPlan, salvageTruncatedJson } from './dynamicActionPlanAgent.js'
 import { runFallbackChain } from './fallbackChain27Dec.js'
 import { applySynthesisSummaryGate, stampShippedSummary, checkSynthesisSummary } from './synthesisSummaryGate27Dec.js'
 import { sanitizeReportObject, synthesizeWhyItWorks } from '../utils/humanizeReportCopy.js'
@@ -844,7 +844,18 @@ export async function callAtlas(promptText, extraInstructions = '', userAnswers 
   const fallbackTriggered = chainResult.degraded
 
   const durationMs = Date.now() - startTime
-  const normalized = normalizeAtlasShapes(parseAtlasJson(responseText), userAnswers)
+  let parsedAtlas = parseAtlasJson(responseText)
+  let synthesisLastParseOk = Boolean(parsedAtlas && typeof parsedAtlas === 'object' && Object.keys(parsedAtlas).length > 0)
+  let synthesisSalvaged = false
+  if (!synthesisLastParseOk && responseText) {
+    const salv = salvageTruncatedJson(responseText)
+    if (salv.salvaged && salv.parsed && Object.keys(salv.parsed).length > 0) {
+      parsedAtlas = salv.parsed
+      synthesisSalvaged = true
+      synthesisLastParseOk = true
+    }
+  }
+  const normalized = normalizeAtlasShapes(parsedAtlas, userAnswers)
   const telemetry = {
     durationMs, modelUsed, fallbackTriggered,
     fallbackTrace: chainResult.trace,
@@ -852,6 +863,11 @@ export async function callAtlas(promptText, extraInstructions = '', userAnswers 
     degradedReason: chainResult.degradedReason,
     adminFlags: chainResult.adminFlags,
     usedTemplate: chainResult.usedTemplate,
+    // Sprint 5Q: explicit synthesis failure/fallback telemetry
+    synthesisFallbackReason: chainResult.degradedReason || (chainResult.usedTemplate ? 'fallback_template_used' : null),
+    synthesisAttemptCount: Array.isArray(chainResult.trace) ? chainResult.trace.length : 0,
+    synthesisLastParseOk,
+    synthesisSalvaged,
   }
   normalized._telemetry = telemetry
   normalized.telemetry = telemetry

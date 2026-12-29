@@ -4422,6 +4422,18 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         unrevertedInventedCount: 0,
         totalOriginalBullets: bulletItems.length,
       })
+      // Sprint 5Q: sync adminTriage strictly with post-revert shipGate (zero divergence)
+      if (qualityGate.adminTriage && !qualityGate.shipGate.resumeHeld) {
+        qualityGate.adminTriage = {
+          ...qualityGate.adminTriage,
+          priority: qualityGate.adminTriage.priority === 'urgent' ? 'review' : qualityGate.adminTriage.priority,
+          resumeHeld: false,
+          prepHeld: false,
+          safetyFaultCount: 0,
+          downgradedToRevertCount: Array.isArray(qualityGate.shipGate.shipGateAudit?.downgradedToRevert)
+            ? qualityGate.shipGate.shipGateAudit.downgradedToRevert.length : 0,
+        }
+      }
     }
 
     const finalBulletsShipped = shippedResume.bullets

@@ -57,6 +57,7 @@ export function computeAdminTriage({
   degraded = false,
   linkedinTruthIssueCount = 0,
   diagnosisStatus = null,
+  shipGate = null,
 } = {}) {
   const reasons = []
   const add = (kind, count, severity, weight) => {
@@ -124,21 +125,44 @@ export function computeAdminTriage({
       ? 'review'
       : 'routine'
   const score = reasons.reduce((n, r) => n + r.weight, 0)
+  const rawSafetyCount = codeSplit.safety + detSplit.safety + guardSplit.safety + identitySafety
+  // Sprint 5Q: align adminTriage strictly with canonical post-revert shipGate.
+  // Downgraded-to-revert items stay review/audit notes — NEVER resumeHeld/prepHeld/safetyFaultCount.
+  const hasPostRevertGate = shipGate && typeof shipGate === 'object'
+  const gateResumeHeld = hasPostRevertGate
+    ? Boolean(shipGate.resumeHeld ?? shipGate.hardBlocked ?? shipGate.shipGateAudit?.hardBlocked)
+    : null
+  const gatePrepHeld = hasPostRevertGate
+    ? Boolean(shipGate.prepHeld ?? gateResumeHeld)
+    : null
+  const gateSafetyList = hasPostRevertGate && Array.isArray(shipGate.shipGateAudit?.safetyReasons)
+    ? shipGate.shipGateAudit.safetyReasons
+    : (hasPostRevertGate && Array.isArray(shipGate.safetyReasons) ? shipGate.safetyReasons : null)
+  const alignedSafetyCount = hasPostRevertGate
+    ? (gateResumeHeld ? Math.max(gateSafetyList ? gateSafetyList.length : rawSafetyCount, gateSafetyList?.length || 0) : 0)
+    : rawSafetyCount
+  const alignedResumeHeld = hasPostRevertGate ? gateResumeHeld : (priority === 'urgent')
+  const alignedPrepHeld = hasPostRevertGate ? gatePrepHeld : (priority === 'urgent')
+  const alignedPriority = (hasPostRevertGate && !gateResumeHeld && priority === 'urgent')
+    ? 'review'
+    : priority
+  const downgradedCount = hasPostRevertGate && Array.isArray(shipGate.shipGateAudit?.downgradedToRevert)
+    ? shipGate.shipGateAudit.downgradedToRevert.length : 0
   return {
-    priority,
+    priority: alignedPriority,
     score,
     reasons,
     routineFlagCount: routineFlags.length,
     nonRoutineFlagCount: nonRoutineFlags.length,
-    needsAdminReview: priority !== 'routine',
+    needsAdminReview: alignedPriority !== 'routine',
     adminSendChecklistRequired: flags.length > 0,
     // Disposition mirror: report never held; resume/prep held only
     // on a safety remainder. needsAdminReview alone holds nothing.
     reportShips: true,
-    resumeHeld: priority === 'urgent',
-    prepHeld: priority === 'urgent',
-    safetyFaultCount: codeSplit.safety + detSplit.safety
-      + guardSplit.safety + identitySafety,
+    resumeHeld: alignedResumeHeld,
+    prepHeld: alignedPrepHeld,
+    safetyFaultCount: alignedSafetyCount,
+    downgradedToRevertCount: downgradedCount,
     smallFaultCount: codeSplit.small + detSplit.small + guardSplit.small,
     criticStatus,
   }

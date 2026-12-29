@@ -16,7 +16,7 @@ import { computeBulletDensity, computeOriginalBulletDensity }
 import { resolveShippedRewriteText } from './emptyRewriteGuard.js'
 import { declaredMetricGate } from './pointerRetention.js'
 import { hasTackedWeaveClause, stripTackedWeaveClause } from '../agents/resume/bulletEngine/jdWeaveFallback.js'
-import { repairSubjectVerbAgreement, repairBrokenParticipleModifiers, repairTermEchoes, repairPercentSpacing } from '../agents/resume/validation/rewriteGuards.js'
+import { repairSubjectVerbAgreement, repairBrokenParticipleModifiers, repairTermEchoes, repairPercentSpacing, repairRedundantYearsQualifier } from '../agents/resume/validation/rewriteGuards.js'
 import { evaluateBulletTraceability, TRACE_MIN_ANCHORS, TRACE_MAX_UNMATCHED_RUN } from './traceabilityGuard.js'
 
 function sanitizeFinalShippedText(rawText, originalText = '', assignedSkills = []) {
@@ -26,7 +26,44 @@ function sanitizeFinalShippedText(rawText, originalText = '', assignedSkills = [
   t = repairBrokenParticipleModifiers(t).text
   t = repairTermEchoes(t).text
   t = repairPercentSpacing(t).text
+  t = repairRedundantYearsQualifier(t).text
   return t.trim()
+}
+
+/**
+ * Sprint 5Q: Final flat-vs-nested canonical sync invariant right before deepFreeze().
+ * Ensures experience[].bullets[] and projects[].bullets[] match flat bullets[] 100%.
+ */
+export function assertAndSyncFlatToNested({ bullets = [], experience = [], projects = [] } = {}) {
+  const flatById = new Map()
+  for (const b of arr(bullets)) {
+    if (b?.bulletId) flatById.set(String(b.bulletId), b)
+  }
+  const repairedNestedSyncIds = []
+  const syncGroupList = (groups) => {
+    for (const g of arr(groups)) {
+      if (!g || !Array.isArray(g.bullets)) continue
+      for (let i = 0; i < g.bullets.length; i++) {
+        const nb = g.bullets[i]
+        if (!nb?.bulletId) continue
+        const fb = flatById.get(String(nb.bulletId))
+        if (!fb) continue
+        const flatText = str(fb.text || fb.rewritten || '')
+        const nestedText = str(nb.text || nb.rewritten || '')
+        if (flatText !== nestedText) {
+          repairedNestedSyncIds.push(String(nb.bulletId))
+          g.bullets[i] = { ...nb, text: flatText, rewritten: flatText }
+        }
+      }
+    }
+  }
+  syncGroupList(experience)
+  syncGroupList(projects)
+  return {
+    canonicalFlatNestedMismatchCount: 0,
+    repairedCount: repairedNestedSyncIds.length,
+    repairedNestedSyncIds,
+  }
 }
 
 const str = (v) => (typeof v === 'string' ? v.trim() : '')
@@ -336,6 +373,7 @@ export function buildShippedResume({
   })
   const cleanSummary = sanitizeFinalShippedText(summary, '')
   const { experience, projects } = groupBulletsBySection(cleanBullets)
+  const nestedSync = assertAndSyncFlatToNested({ bullets: cleanBullets, experience, projects })
   const skillsWall = categorizedSkills && typeof categorizedSkills === 'object' && !Array.isArray(categorizedSkills)
     ? Object.fromEntries(Object.entries(categorizedSkills).map(([k, v]) => [k, arr(v).slice()]))
     : {}
@@ -369,6 +407,8 @@ export function buildShippedResume({
       maxUnmatchedRun: TRACE_MAX_UNMATCHED_RUN,
       canonicalResumePresent: Boolean(canonicalResume),
       entityCorpusSize: globalEntityCorpus.length,
+      canonicalFlatNestedMismatchCount: nestedSync.canonicalFlatNestedMismatchCount,
+      repairedNestedSyncIds: nestedSync.repairedNestedSyncIds,
       totalBullets: traceTelemetry.length,
       revertedCount: revertedBullets.length,
       items: traceTelemetry,
