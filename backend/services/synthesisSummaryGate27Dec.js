@@ -115,9 +115,10 @@ export function checkSynthesisSummary(input = {}, ctxIn = {}) {
     if (INTERNAL_ID.test(text)) flags.push({ type: 'internal_id_leak', field, severity: 'review', fix: 'Remove the internal ID; say it with the company/project name.' })
   }
 
-  // Swap test: a role name alone is not specific (it is also in the template
-  // default). At least 2 candidate-specific touches are needed.
-  if (summary && summaryTouches.length < 2) {
+  // Swap test: a role name alone is not specific. If combined summary + bottleneck
+  // touches >= 2, accept cleanly without failing attempt #1 solely on summary wording.
+  const combinedTouches = summaryTouches.length + bottleneckTouches.length
+  if (summary && summaryTouches.length < 2 && combinedTouches < 2) {
     flags.push({ type: 'summary_generic_swap', severity: 'review', touches: summaryTouches.length, fix: 'The summary could fit any candidate; add at least 2 real details (skill/company/funnel number).' })
   }
   // Combined specificity guard: if summary already carries >= 2 real candidate

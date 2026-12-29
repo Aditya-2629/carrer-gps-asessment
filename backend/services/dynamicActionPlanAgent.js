@@ -811,7 +811,10 @@ export function sanitizePlanInMail(plan, { linkedinDataAvailable = false } = {})
 export function stripActionPlanPromptLeaks(value) {
   if (typeof value === 'string') {
     return value
-      .replace(/\s*\((?:~?\s*\d+\s*[\u2013\u2014-]\s*\d+|[<>]=?\s*\d+)\s*words?(?:\s+each)?\)/gi, '')
+      .replace(/\s*\((?:~?\s*\d+\s*[\u2013\u2014-]\s*\d+|[<>]=?\s*\d+|\d+)\s*words?(?:\s+each)?\)/gi, '')
+      .replace(/\b0\s+Step\s+Tool\s*[\u2014\u2013-]\s*/gi, '')
+      .replace(/\s*\[E\d{1,2}\]/g, '')
+      .replace(/\bE\d{1,2}\b\s*[:\-–—]?\s*/g, '')
       .replace(/\s{2,}/g, ' ')
       .trim()
   }

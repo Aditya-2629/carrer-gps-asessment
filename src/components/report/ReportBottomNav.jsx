@@ -175,7 +175,7 @@ export default function ReportBottomNav({
           >
             <div className="min-w-0 pl-1">
               <div className="text-[10px] font-mono text-emerald-100">
-                Completed All 4 Sections
+                Completed All {tabList.length} Sections
               </div>
               <div className="text-xs sm:text-sm font-semibold text-white truncate flex items-center gap-1.5 mt-0.5">
                 <span className="font-mono">01</span>

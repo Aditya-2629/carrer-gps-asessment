@@ -22,8 +22,8 @@ import { redactReportForTeaser } from './teaserRedactor.js'
 
 const WORKER_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'redactReportWorker.js')
 const TIMEOUT_MS = Math.min(60_000, Math.max(5_000, Number(process.env.REDACT_TIMEOUT_MS) || 20_000))
-const CACHE_MAX = 24
-const cache = new Map() // key -> redacted report (insertion-ordered LRU)
+const CACHE_MAX = 8
+const cache = new Map() // key -> redacted report (insertion-ordered LRU, bounded <= 8 to release RAM cleanly)
 // Round3 root fix (28 Dec): 21 timeouts pre-deploy. Single big redact
 // ~284ms local, 21 concurrent workers on 1 CPU = ~12.5s EACH (44x
 // thrash) -> Render slower CPU + generation load crossed 20s timeout,
@@ -94,8 +94,8 @@ function cacheKey(report, options) {
       : 50
     const modeSuffix = `${options?.teaserModeEnabled ? 1 : 0}|${options?.reportUnlocked ? 1 : 0}|${pct}`
     // Fast O(1) cache key when report carries a stable ID/timestamp (avoids re-stringifying 500KB+ on every poll)
-    const fastId = report?._id || report?.reportId || report?.jobId || report?.id
-    const fastVer = report?.updatedAt || report?.generatedAt || report?.canonicalNumbers?.overallScore || ''
+    const fastId = report?._id || report?.reportId || report?.jobId || report?.id || report?.userId
+    const fastVer = report?.updatedAt || report?.generatedAt || (report?.canonicalNumbers?.overallScore ?? report?.career_health_score ?? '')
     if (fastId && fastVer !== '') {
       return `id:${String(fastId)}|${String(fastVer)}|${modeSuffix}`
     }
@@ -164,9 +164,16 @@ async function redactReportOnce(report, options = {}) {
     // Phase 6M: fast in-process redaction after cloneJsonSafe (0 extra V8 isolate RAM,
     // eliminates Render Free 20s worker timeouts & 505MB RSS spikes during PDF renders).
     redacted = redactReportForTeaser(safeReport, safeOptions || {})
-    // Always preserve canonical score /100 across teaser & unlocked reads.
+    // Always preserve canonical score /100 and LinkedIn opt-out flags across teaser & unlocked reads.
     if (safeReport?.canonicalNumbers && (!redacted.canonicalNumbers || typeof redacted.canonicalNumbers !== 'object')) {
       redacted.canonicalNumbers = safeReport.canonicalNumbers
+    }
+    if (safeReport?.skipLinkedin === true) redacted.skipLinkedin = true
+    if (safeReport?.linkedinSectionOmitted === true) {
+      redacted.linkedinSectionOmitted = true
+      if (redacted.linkedin_agent && typeof redacted.linkedin_agent === 'object') {
+        redacted.linkedin_agent.linkedinSectionOmitted = true
+      }
     }
   } catch (err) {
     console.error(`[Redact] in-process redaction failed after ${Date.now() - startedAt}ms: ${err?.message || err} — fail-closed minimal locked report`)
