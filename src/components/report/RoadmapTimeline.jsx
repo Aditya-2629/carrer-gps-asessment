@@ -37,18 +37,21 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId: _currentP
       })
     : rawSevenDayPlan
 
-  const rawAiMilestones =
-    (Array.isArray(reportData?.milestonePathway) && reportData.milestonePathway.length >= 3)
+  const _baseMilestones =
+    (Array.isArray(reportData?.milestonePathway) && reportData.milestonePathway.length > 0)
       ? reportData.milestonePathway
-      : (Array.isArray(reportData?.milestone_pathway) && reportData.milestone_pathway.length >= 3)
+      : (Array.isArray(reportData?.milestone_pathway) && reportData.milestone_pathway.length > 0)
       ? reportData.milestone_pathway
-      : (Array.isArray(reportData?.strategicRoadmap) && reportData.strategicRoadmap.length >= 3)
+      : (Array.isArray(reportData?.strategicRoadmap) && reportData.strategicRoadmap.length > 0)
       ? reportData.strategicRoadmap
-      : (Array.isArray(reportData?.action_plan?.milestonePathway) && reportData.action_plan.milestonePathway.length >= 3)
+      : (Array.isArray(reportData?.action_plan?.milestonePathway) && reportData.action_plan.milestonePathway.length > 0)
       ? reportData.action_plan.milestonePathway
-      : (Array.isArray(roadmapData) && roadmapData.length >= 3)
+      : (Array.isArray(roadmapData) && roadmapData.length > 0)
       ? roadmapData
       : []
+  const rawAiMilestones = skipLinkedin
+    ? _baseMilestones.filter((m) => !_liTaskRe.test(`${m?.title || ''} ${m?.goal || ''} ${m?.plan || ''}`))
+    : _baseMilestones
 
   // Full plan hamesha ek saath: Days 1-7 aur 30/60/90, koi
   // show-more button nahi (28 Dec directive).

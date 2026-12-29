@@ -2500,15 +2500,16 @@ export async function generateReportBundle(params = {}, options = {}) {
     ? null
     : (ka.marketMatchPct ?? ka.coreAlignmentPct ?? ka.matchPercent ?? triage?.deterministicScores?.marketAlignment ?? null)
   if (!marketDataPending && provenCount + missingTargetCount > 0) {
-    const rawPct = Math.round((provenCount / Math.max(1, provenCount + missingTargetCount)) * 100)
-    const skillsOnlyPenalty = skillsOnlyCount > 5 ? Math.min(15, (skillsOnlyCount - 5) * 2) : 0
-    computedMarketMatchPct = Math.max(5, rawPct - skillsOnlyPenalty)
-    if (missingTargetCount > 0) {
-      computedMarketMatchPct = Math.min(95, computedMarketMatchPct)
-    }
+    const canonicalTotal = provenCount + missingTargetCount
+    computedMarketMatchPct = Math.max(5, Math.min(missingTargetCount > 0 ? 95 : 100, Math.round((provenCount / canonicalTotal) * 100)))
   }
   if (ka && typeof ka === 'object') {
+    ka.matched = provenCount
+    ka.total = provenCount + missingTargetCount
+    ka.pct = computedMarketMatchPct
+    ka.matchPercent = computedMarketMatchPct
     ka.marketMatchPct = computedMarketMatchPct
+    ka.matchRate = computedMarketMatchPct
   }
 
   const resumeScoreRaw = report.resume_agent?.dashboard?.score ?? triage?.deterministicScores?.overall ?? null
@@ -2826,7 +2827,9 @@ export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, fun
     .replace(/\s*\(E\d{1,2}(?:\s*[,/]\s*E\d{1,2})*\)/gi, '')
     .replace(/\bE\d{1,2}\b\s*[:\-–—]\s*/g, '')
     .replace(/\bPhase\s+1\s*[:\-–—]?\s*/gi, '')
-    .replace(funnelUnknown ? /\b(?:submitted\s+)?zero\s+(?:applications|submissions)\b/gi : /$^/, 'unmeasured / not provided applications')
+    .replace(funnelUnknown ? /\b0\s+applications?\s+in\s+the\s+(?:last|past)\s+90\s+days\b/gi : /$^/, 'applications not provided (unmeasured)')
+    .replace(funnelUnknown ? /\b0\s+apps?\s+in\s+the\s+(?:last|past)\s+90\s+days\b/gi : /$^/, 'applications not provided (unmeasured)')
+    .replace(funnelUnknown ? /\b(?:submitted\s+)?zero\s+(?:applications|submissions)\b/gi : /$^/, 'applications not provided (unmeasured)')
     .replace(funnelUnknown ? /\b0(?:\.0+)?%\s*(?:callback|call|screen|conversion)(?:\s+rate)?\b/gi : /$^/, 'unmeasured (not provided)')
     .replace(funnelUnknown ? /\b4,?000\+?\s*(?:apps?|applications|total(?:\s+apps?)?)\b/gi : /$^/, 'a focused, targeted application batch')
     .replace(/\s{2,}/g, ' ')
@@ -2861,8 +2864,26 @@ export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, fun
     }
     return val
   }
+  const _MILESTONE_KEYS = new Set(['milestonePathway', 'milestone_pathway', 'strategicRoadmap', 'roadmap'])
+  const _DEFAULT_HORIZONS = [
+    { period: '30 Days', goal: 'Lock resume proof and direct-application quality', actions: ['Refine your top resume bullets with verified numbers and clear outcomes.', 'Apply directly on target company career portals using role-matched resume proof.', 'Track every application and recruiter reply in one simple sheet.'], deliverable: 'Aligned master resume and clean application tracker', successSignal: 'Steady direct recruiter responses from target roles' },
+    { period: '60 Days', goal: 'Strengthen technical screen conversion', actions: ['Prepare concise 90-second project stories grounded in verified work.', 'Review recurring role skill gaps and close them with real practice.', 'Adjust application focus based on which roles generate screens.'], deliverable: 'Verified project story bank and focused target list', successSignal: 'Consistent progression from screening calls to technical rounds' },
+    { period: '90 Days', goal: 'Convert target interview loops into offers', actions: ['Prioritize high-match roles showing strong screening momentum.', 'Run structured mock walkthroughs of your strongest project metrics.', 'Evaluate interview feedback and tighten weak answers after each loop.'], deliverable: 'Repeatable interview loop playbook', successSignal: 'Active final rounds and qualified offer conversations' },
+  ]
   for (const k of _FINAL_TEXT_ROOT_KEYS) {
-    if (report[k] !== undefined) report[k] = walk(report[k], k, _FINAL_PLAN_ARRAY_KEYS.has(k))
+    if (report[k] !== undefined) {
+      report[k] = walk(report[k], k, _FINAL_PLAN_ARRAY_KEYS.has(k))
+      if (liOff && _MILESTONE_KEYS.has(k) && Array.isArray(report[k]) && report[k].length < 3) {
+        const existingPeriods = new Set(report[k].map((m) => String(m?.period || m?.horizon || m?.timeframe || '').toLowerCase()))
+        for (const def of _DEFAULT_HORIZONS) {
+          if (report[k].length >= 3) break
+          const dayNum = def.period.match(/\d+/)?.[0]
+          if (![...existingPeriods].some((p) => p.includes(dayNum))) {
+            report[k].push({ ...def })
+          }
+        }
+      }
+    }
   }
   return report
 }

@@ -538,12 +538,13 @@ export default function PrimaryBottleneck({ reportData, onNavigateSection, isTea
                     const allSteps = (Array.isArray(rawSteps) && rawSteps.length > 0 ? rawSteps : [action.whatToDo]).filter(Boolean)
                     const stepsList = allSteps.slice(0, 3)
                     const extraSteps = allSteps.slice(3)
+                    if (stepsList.length === 0) return null
 
                     return (
                       <div className="p-3 rounded-lg bg-[var(--surface-sunken)] border border-[var(--border-subtle)] space-y-2">
                         <div className="flex items-center justify-between text-[10px] font-mono text-[var(--text-muted)]">
                           <span>Action Steps:</span>
-                          <span className="text-emerald-700 dark:text-emerald-400 font-semibold">{stepsList.length} Step{stepsList.length > 1 ? 's' : ''}</span>
+                          <span className="text-emerald-700 dark:text-emerald-400 font-semibold">{stepsList.length} Step{stepsList.length === 1 ? '' : 's'}</span>
                         </div>
                         <ul className="space-y-1.5 list-none pl-0">
                           {stepsList.map((step, sIdx) => (
