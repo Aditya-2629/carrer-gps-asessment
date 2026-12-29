@@ -407,6 +407,7 @@ export default function ResumeBulletAudit({
       (typeof b.score === 'number' && b.score >= 75) ||
       (typeof b.impactScore === 'number' && b.impactScore >= 75)
   ).length
+  const backendSummary = resumeAgent?.dashboard?.helpingSummary || reportData?.resume_agent?.dashboard?.helpingSummary || null
   const canonicalMetrics = useMemo(() => {
     let helping = 0
     let hurting = 0
@@ -423,14 +424,27 @@ export default function ResumeBulletAudit({
         wordCounted += 1
       }
     }
+    const localAvg = wordCounted > 0 ? Math.round((wordSum / wordCounted) * 10) / 10 : null
+    // Single source of truth: prefer backend dashboard.helpingSummary when present
+    if (backendSummary && typeof backendSummary.helpingCount === 'number' && typeof backendSummary.hurtingCount === 'number') {
+      return {
+        total: backendSummary.totalBullets ?? bullets.length,
+        helpingCount: backendSummary.helpingCount,
+        hurtingCount: backendSummary.hurtingCount,
+        newAddedCount: newAdded,
+        avgWordCount: typeof backendSummary.avgWordCount === 'number' && backendSummary.avgWordCount > 0
+          ? backendSummary.avgWordCount
+          : localAvg,
+      }
+    }
     return {
       total: bullets.length,
       helpingCount: helping,
       hurtingCount: hurting,
       newAddedCount: newAdded,
-      avgWordCount: wordCounted > 0 ? Math.round((wordSum / wordCounted) * 10) / 10 : null,
+      avgWordCount: localAvg,
     }
-  }, [bullets])
+  }, [bullets, backendSummary])
   const helpingCount = canonicalMetrics.helpingCount
   const hurtingCount = canonicalMetrics.hurtingCount
   const newAddedCount = canonicalMetrics.newAddedCount

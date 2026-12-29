@@ -93,6 +93,15 @@ function cacheKey(report, options) {
       ? Math.min(95, Math.max(10, Number(options.teaserVisiblePercent)))
       : 50
     const modeSuffix = `${options?.teaserModeEnabled ? 1 : 0}|${options?.reportUnlocked ? 1 : 0}|${pct}`
+    // Explicit cacheKey (string or { id, ver }) takes highest priority so callers
+    // never fall back to JSON.stringify + SHA-256 when aiReport lacks top-level _id.
+    const exp = options?.cacheKey
+    if (typeof exp === 'string' && exp.trim()) {
+      return `exp:${exp.trim()}|${modeSuffix}`
+    }
+    if (exp && typeof exp === 'object' && exp.id) {
+      return `id:${String(exp.id)}|${String(exp.ver ?? '')}|${modeSuffix}`
+    }
     // Fast O(1) cache key when report carries a stable ID/timestamp (avoids re-stringifying 500KB+ on every poll)
     const fastId = report?._id || report?.reportId || report?.jobId || report?.id || report?.userId
     const fastVer = report?.updatedAt || report?.generatedAt || (report?.canonicalNumbers?.overallScore ?? report?.career_health_score ?? '')

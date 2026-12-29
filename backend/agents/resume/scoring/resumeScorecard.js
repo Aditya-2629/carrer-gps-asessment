@@ -892,7 +892,13 @@ export function computeScorecard({
   const helpingCount = bulletAudit.filter((b) => b.verdict === 'helping').length
   const hurtingCount = bulletAudit.filter((b) => b.verdict === 'hurting').length
   const totalBullets = bulletAudit.length
-  const helpingSummary = { helpingCount, hurtingCount, totalBullets }
+  const _auditWordCounts = bulletAudit
+    .map((b) => String(b?.rewritten || b?.original || b?.text || '').trim().split(/\s+/).filter(Boolean).length)
+    .filter((n) => n > 0)
+  const canonicalAvgWordCount = len?.avg > 0
+    ? len.avg
+    : (_auditWordCounts.length > 0 ? Math.round((_auditWordCounts.reduce((a, b) => a + b, 0) / _auditWordCounts.length) * 10) / 10 : 0)
+  const helpingSummary = { helpingCount, hurtingCount, totalBullets, avgWordCount: canonicalAvgWordCount }
 
   // YOE & 1-page overflow check (<8 YOE should fit on 1 page)
   const rawYoe = canonicalResume?.candidate?.totalExperienceYears ?? precomputedSignals?.timeline?.totalExperienceYears
@@ -1354,12 +1360,14 @@ function factLines(key, ctx) {
         `Fabrication/assumption warnings: ${fabricationWarnings}`,
         `Skill evidence issues: ${categoryPenalties.credibility > 0 ? 'yes' : 'none'}`,
       ]
-    case 'brevity':
+    case 'brevity': {
+      const shownAvg = len?.avg > 0 ? len.avg : canonicalAvgWordCount
       return [
-        `Average bullet length: ${len.avg} words`,
+        `Average bullet length: ${shownAvg} words`,
         cutList?.length > 0 ? `${cutList.length} filler item(s) on cut-list` : 'Zero fluff items on cut-list',
         len.over35 > 0 ? `${len.over35} bullets over 35 words` : 'All bullets within length',
       ]
+    }
     case 'us_market_alignment':
       return [
         usObs.length === 0 ? 'No non-US conventions detected' : `${usObs.length} non-US convention signal(s) detected`,

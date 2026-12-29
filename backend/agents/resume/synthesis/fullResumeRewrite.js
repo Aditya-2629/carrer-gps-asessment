@@ -2115,7 +2115,19 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     const uniqueWovenCount = new Set(
       bullets.flatMap((b) => (Array.isArray(b.addedKeywords) ? b.addedKeywords.map((k) => String(k).toLowerCase()) : []))
     ).size
-    console.log(`[FullResumeRewrite] skillsToProve=${effectiveSkillsToProve.length} missingMarket=${effectiveMissing.length} wovenTotal=${uniqueWovenCount}`)
+    const wovenBeforeGuards = uniqueWovenCount
+    const wovenAfterGuards = new Set(
+      bullets.flatMap((b) => {
+        const text = String(b.rewritten || b.text || '')
+        const orig = String(b.original || '')
+        if (!text || text === orig) return []
+        const lowText = text.toLowerCase()
+        return (Array.isArray(b.addedKeywords) ? b.addedKeywords : [])
+          .filter((k) => k && lowText.includes(String(k).toLowerCase()))
+          .map((k) => String(k).toLowerCase())
+      })
+    ).size
+    console.log(`[FullResumeRewrite] skillsToProve=${effectiveSkillsToProve.length} missingMarket=${effectiveMissing.length} wovenBeforeGuards=${wovenBeforeGuards} wovenAfterGuards=${wovenAfterGuards} wovenTotal=${wovenAfterGuards}`)
 
     const hasUnexplainedEmploymentGaps = Array.isArray(recruiterSignals?.unexplainedEmploymentGaps) && recruiterSignals.unexplainedEmploymentGaps.length > 0
     let humanRecruiterDiagnosis = Array.isArray(parsed.humanRecruiterDiagnosis)

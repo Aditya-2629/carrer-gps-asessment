@@ -136,7 +136,13 @@ export default function FunnelGridInput({ value, onChange, error }) {
 
   const handleNumericChange = (key, rawVal) => {
     if (rawVal === 'not_sure') {
-      const updated = { ...funnelData, [key]: null, [`${key}NotSure`]: true }
+      const updated = {
+        ...funnelData,
+        [key]: null,
+        [`${key}NotSure`]: true,
+        ...(key === 'recruiterScreens' ? { screens: null } : {}),
+        ...(key === 'finalRounds' ? { finals: null } : {}),
+      }
       setFunnelData(updated)
       onChange(updated)
       return
@@ -145,14 +151,15 @@ export default function FunnelGridInput({ value, onChange, error }) {
     const updated = {
       ...funnelData,
       [key]: num,
+      [`${key}NotSure`]: false,
       // Phase 6R item 4: typing 280 is the answer by itself — record
       // it as exact and clear any quick-select band/estimate flag.
       ...(key === 'applications90d'
         ? { applications90dExact: num, applications90dBand: null, applications90dIsEstimate: false }
         : {}),
-      // Keep backward-compatible keys aligned
-      screens: key === 'recruiterScreens' ? num : (funnelData.recruiterScreens ?? 0),
-      finals: key === 'finalRounds' ? num : (funnelData.finalRounds ?? 0),
+      // Keep backward-compatible keys aligned (null stays null — never coerce unknown to 0)
+      screens: key === 'recruiterScreens' ? num : (funnelData.recruiterScreens ?? null),
+      finals: key === 'finalRounds' ? num : (funnelData.finalRounds ?? null),
     }
     setFunnelData(updated)
     onChange(updated)

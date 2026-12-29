@@ -51,7 +51,13 @@ async function teaserLockedDossier(user) {
   const teaserVisiblePercent = Number(settings?.teaserVisiblePercent ?? 50)
   const reportUnlocked = Boolean(user?.reportUnlocked)
   if (!teaserModeEnabled || reportUnlocked) return extractCandidateDossier(user)
-  const safeUser = { ...user, aiReport: await redactReportAsync(user?.aiReport || {}, { teaserModeEnabled, teaserVisiblePercent, reportUnlocked }) }
+  const safeUser = {
+    ...user,
+    aiReport: await redactReportAsync(user?.aiReport || {}, {
+      cacheKey: { id: String(user?._id || ''), ver: user?.updatedAt || user?.aiReport?.generatedAt || '' },
+      teaserModeEnabled, teaserVisiblePercent, reportUnlocked,
+    }),
+  }
   const dossier = extractCandidateDossier(safeUser)
   dossier.teaserLocked = true
   // Locked bullet items stay out of the dossier (recommendation = rewrite leak)

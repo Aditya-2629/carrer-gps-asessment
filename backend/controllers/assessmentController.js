@@ -799,6 +799,7 @@ export const generateReport = async (req, res) => {
         linkedinActivitySignals: user?.linkedinActivitySignals || aiReport?.linkedin_activity_signals || null,
       }
       const responsePayload = await redactReportAsync(rawPayload, {
+        cacheKey: { id: String(user?._id || userId), ver: user?.updatedAt || aiReport?.generatedAt || '' },
         teaserModeEnabled: settings ? Boolean(settings.teaserModeEnabled) : true, // fail-closed
         teaserVisiblePercent: Number(settings?.teaserVisiblePercent ?? 50),
         reportUnlocked: Boolean(user?.reportUnlocked),
@@ -892,6 +893,7 @@ export const generateReportStream = async (req, res) => {
       linkedinActivityData: user?.linkedinActivityData || aiReport?.linkedin_activity_data || null,
       linkedinActivitySignals: user?.linkedinActivitySignals || aiReport?.linkedin_activity_signals || null,
     }, {
+      cacheKey: { id: String(user?._id || userId), ver: user?.updatedAt || aiReport?.generatedAt || '' },
       teaserModeEnabled: settings ? Boolean(settings.teaserModeEnabled) : true, // fail-closed
       teaserVisiblePercent: Number(settings?.teaserVisiblePercent ?? 50),
       reportUnlocked: streamReset.preserved, // coupon-preserved unlock only, warna locked
@@ -1224,7 +1226,10 @@ export const getReport = async (req, res) => {
     // (admin mein the, candidate mein gayab). Locked par kabhi nahi.
     const readableReport = stampCanonicalNumbers((!teaserModeEnabled || reportUnlocked)
       ? syncRewritesForCandidateRead(user.aiReport) : user.aiReport)
-    const safeReport = await redactReportAsync(readableReport, { teaserModeEnabled, teaserVisiblePercent, reportUnlocked })
+    const safeReport = await redactReportAsync(readableReport, {
+      cacheKey: { id: String(user._id), ver: user.updatedAt || readableReport?.generatedAt || '' },
+      teaserModeEnabled, teaserVisiblePercent, reportUnlocked,
+    })
     return res.status(200).json({
       ...safeReport,
       teaserModeEnabled,
@@ -1366,6 +1371,7 @@ export const getPublicReportById = async (req, res) => {
     const readableAssessment = stampCanonicalNumbers((!teaserSettings.teaserModeEnabled || reportUnlocked)
       ? syncRewritesForCandidateRead(assessment) : assessment) // Round81
     const safeAssessment = await redactReportAsync(readableAssessment, {
+      cacheKey: { id: String(user?._id || id), ver: user?.updatedAt || readableAssessment?.generatedAt || '' },
       teaserModeEnabled: teaserSettings.teaserModeEnabled,
       teaserVisiblePercent: teaserSettings.teaserVisiblePercent,
       reportUnlocked,
@@ -1435,6 +1441,7 @@ export const getPublicReportPdfById = async (req, res) => {
     )
 
     const safeAssessment = await redactReportAsync(assessment, {
+      cacheKey: { id: String(user._id || id), ver: user.updatedAt || assessment?.generatedAt || '' },
       teaserModeEnabled,
       teaserVisiblePercent,
       reportUnlocked,

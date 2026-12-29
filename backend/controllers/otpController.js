@@ -219,7 +219,10 @@ export const verifyOtp = async (req, res) => {
     const teaserVisiblePercent = Number(settings?.teaserVisiblePercent ?? 50)
     const reportUnlocked = Boolean(user.reportUnlocked)
     const safeReport = user.aiReport
-      ? await redactReportAsync(user.aiReport, { teaserModeEnabled, teaserVisiblePercent, reportUnlocked })
+      ? await redactReportAsync(user.aiReport, {
+          cacheKey: { id: String(user._id), ver: user.updatedAt || user.aiReport?.generatedAt || '' },
+          teaserModeEnabled, teaserVisiblePercent, reportUnlocked,
+        })
       : null
 
     return res.status(200).json({

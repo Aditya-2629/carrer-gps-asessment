@@ -299,7 +299,10 @@ export async function sendCandidatePreviewEmail({ user, aiReport, settings = {} 
       whatsappCtaNumber: settings?.whatsappCtaNumber || '',
       socialLinksConfig: settings?.socialLinksConfig || undefined,
     }
-    const redacted = await redactReportAsync(rawPayload, { teaserModeEnabled: true, reportUnlocked: false })
+    const redacted = await redactReportAsync(rawPayload, {
+      cacheKey: { id: String(user?._id || ''), ver: user?.updatedAt || aiReport?.generatedAt || '' },
+      teaserModeEnabled: true, reportUnlocked: false,
+    })
     previewPdfBuffer = await renderCareerReportPdfBuffer(redacted)
   } catch (pdfErr) {
     console.warn('[Email] Preview PDF render skipped:', pdfErr.message)
