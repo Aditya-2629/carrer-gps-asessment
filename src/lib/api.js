@@ -271,52 +271,71 @@ export const api = {
 
       const allAnswers = { ...cleanFormData }
 
-      // Retrieve pre-scraped LinkedIn profile from formData, sessionStorage, or in-flight promise
+      // Retrieve pre-scraped LinkedIn profile ONLY when a real /in/<slug> URL is present.
+      // Never leak stale sessionStorage/in-flight LinkedIn data when LinkedIn was cleared/OFF.
       const extractSlug = (u) => {
-        const m = String(u || '').toLowerCase().match(/linkedin\.com\/in\/([^/?#]+)/i)
-        return m ? m[1].replace(/\/+$/, '') : ''
+        const s = String(u || '').trim()
+        if (!s || /^(n\/?a|none|null|undefined|-)$/i.test(s)) return ''
+        const m = s.toLowerCase().match(/linkedin\.com\/in\/([^/?#\s]+)/i)
+        return m && m[1] ? m[1].replace(/\/+$/, '') : ''
       }
       const targetLinkedinSlug = extractSlug(cleanFormData.linkedin)
+      let preScrapedLinkedin = null
 
-      let preScrapedLinkedin = cleanFormData.linkedinData || null
-      if (!preScrapedLinkedin && typeof sessionStorage !== 'undefined') {
-        try {
-          const cached = sessionStorage.getItem('craftureLinkedinScrape')
-          if (cached) preScrapedLinkedin = JSON.parse(cached)
-        } catch (_e) {}
-      }
-
-      // Guard against stale cross-candidate LinkedIn profile cache (e.g. swapniljadhav05 vs semwal)
-      if (preScrapedLinkedin && targetLinkedinSlug) {
-        const scrapedSlug = extractSlug(preScrapedLinkedin.url || preScrapedLinkedin.profileUrl || preScrapedLinkedin.linkedinUrl) ||
-          String(preScrapedLinkedin.publicIdentifier || '').toLowerCase().trim()
-        if (scrapedSlug && scrapedSlug !== targetLinkedinSlug) {
-          preScrapedLinkedin = null
-          if (typeof sessionStorage !== 'undefined') {
-            sessionStorage.removeItem('craftureLinkedinScrape')
-          }
+      if (!targetLinkedinSlug) {
+        allAnswers.linkedin = ''
+        allAnswers.linkedinUrl = ''
+        allAnswers.skipLinkedin = true
+        delete allAnswers.linkedinData
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.removeItem('craftureLinkedinScrape')
         }
-      }
+        if (typeof window !== 'undefined') {
+          window.__linkedinScrapeInProgress = null
+          window.__linkedinScrapePromise = null
+        }
+      } else {
+        allAnswers.skipLinkedin = false
+        preScrapedLinkedin = cleanFormData.linkedinData || null
+        if (!preScrapedLinkedin && typeof sessionStorage !== 'undefined') {
+          try {
+            const cached = sessionStorage.getItem('craftureLinkedinScrape')
+            if (cached) preScrapedLinkedin = JSON.parse(cached)
+          } catch (_e) {}
+        }
 
-      if (!preScrapedLinkedin && typeof window !== 'undefined' && window.__linkedinScrapePromise) {
-        try {
-          const awaited = await Promise.race([
-            window.__linkedinScrapePromise,
-            new Promise((r) => setTimeout(() => r(null), 6000)),
-          ])
-          if (awaited) {
-            const awaitedSlug = extractSlug(awaited.url || awaited.profileUrl || awaited.linkedinUrl) ||
-              String(awaited.publicIdentifier || '').toLowerCase().trim()
-            if (!targetLinkedinSlug || !awaitedSlug || awaitedSlug === targetLinkedinSlug) {
-              preScrapedLinkedin = awaited
+        // Guard against stale cross-candidate LinkedIn profile cache
+        if (preScrapedLinkedin) {
+          const scrapedSlug = extractSlug(preScrapedLinkedin.url || preScrapedLinkedin.profileUrl || preScrapedLinkedin.linkedinUrl) ||
+            String(preScrapedLinkedin.publicIdentifier || '').toLowerCase().trim()
+          if (scrapedSlug && scrapedSlug !== targetLinkedinSlug) {
+            preScrapedLinkedin = null
+            if (typeof sessionStorage !== 'undefined') {
+              sessionStorage.removeItem('craftureLinkedinScrape')
             }
           }
-        } catch (_e) {}
-      }
-      if (preScrapedLinkedin) {
-        allAnswers.linkedinData = preScrapedLinkedin
-      } else {
-        delete allAnswers.linkedinData
+        }
+
+        if (!preScrapedLinkedin && typeof window !== 'undefined' && window.__linkedinScrapePromise) {
+          try {
+            const awaited = await Promise.race([
+              window.__linkedinScrapePromise,
+              new Promise((r) => setTimeout(() => r(null), 6000)),
+            ])
+            if (awaited) {
+              const awaitedSlug = extractSlug(awaited.url || awaited.profileUrl || awaited.linkedinUrl) ||
+                String(awaited.publicIdentifier || '').toLowerCase().trim()
+              if (!awaitedSlug || awaitedSlug === targetLinkedinSlug) {
+                preScrapedLinkedin = awaited
+              }
+            }
+          } catch (_e) {}
+        }
+        if (preScrapedLinkedin) {
+          allAnswers.linkedinData = preScrapedLinkedin
+        } else {
+          delete allAnswers.linkedinData
+        }
       }
 
       let resumeFile = null

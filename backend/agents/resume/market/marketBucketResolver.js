@@ -394,9 +394,9 @@ export function mapYearsToBucket(years) {
     else return '3-5'
   }
   if (typeof years !== 'number' || !Number.isFinite(years)) return '3-5'
-  if (years <= 2) return '0-2'
-  if (years <= 5) return '3-5'
-  if (years <= 8) return '6-8'
+  if (years < 3) return '0-2'
+  if (years < 6) return '3-5'
+  if (years < 9) return '6-8'
   return '8+'
 }
 

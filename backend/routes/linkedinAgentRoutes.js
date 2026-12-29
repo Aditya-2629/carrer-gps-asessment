@@ -53,7 +53,10 @@ router.post('/scrape', async (req, res) => {
   const skipLinkedin = req.body?.skipLinkedin === true || req.body?.skipLinkedin === 'true'
   const rawUrl = req.body?.url ?? req.body?.linkedinUrl ?? ''
   const url = typeof rawUrl === 'string' ? rawUrl.trim() : ''
-  if (skipLinkedin || !url) {
+  const isSentinelOff = /^(n\/?a|none|null|undefined|-)$/i.test(url)
+  const slugMatch = url.match(/linkedin\.com\/in\/([^/?#\s]+)/i)
+  const hasRealSlug = Boolean(slugMatch && slugMatch[1])
+  if (skipLinkedin || !url || isSentinelOff || !hasRealSlug) {
     console.log('[LinkedInAgentRoute] linkedin_skipped reason=off')
     return res.status(200).json({
       success: true,
@@ -318,8 +321,11 @@ router.post('/evaluate', userSessionGuard, upload.single('resume'), sanitizeMult
     const targetRole = String(req.body?.targetRole || req.body?.role || '').slice(0, 80)
     const targetJobDescription = String(req.body?.targetJobDescription || req.body?.targetJd || req.body?.jd || '').slice(0, 30000)
     const skipLinkedin = req.body?.skipLinkedin === true || req.body?.skipLinkedin === 'true'
-    const linkedinUrl = skipLinkedin ? '' : String(req.body?.linkedinUrl || '').trim().slice(0, 300)
-    if (skipLinkedin || !linkedinUrl) {
+    const rawEvalLi = skipLinkedin ? '' : String(req.body?.linkedinUrl || '').trim().slice(0, 300)
+    const evalLiSentinelOff = /^(n\/?a|none|null|undefined|-)$/i.test(rawEvalLi)
+    const evalSlugMatch = rawEvalLi.match(/linkedin\.com\/in\/([^/?#\s]+)/i)
+    const linkedinUrl = (skipLinkedin || !rawEvalLi || evalLiSentinelOff || !evalSlugMatch?.[1]) ? '' : rawEvalLi
+    if (!linkedinUrl) {
       console.log('[LinkedInAgentRoute] linkedin_skipped reason=off')
     }
     const resumeText = String(req.body?.resumeText || '').slice(0, 150000)

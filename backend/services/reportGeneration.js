@@ -1353,13 +1353,19 @@ export async function generateReportBundle(params = {}, options = {}) {
   // NEVER resurrect a LinkedIn URL from the resume PDF when the candidate explicitly
   // cleared / omitted LinkedIn in the questionnaire (assessmentController marks
   // linkedin_agent.unavailableReason = 'not_provided' and sets linkedinUrl = null).
+  const _isOffSentinel = (v) => /^(n\/?a|none|null|undefined|-)$/i.test(String(v || '').trim())
+  const _hasRealLiSlug = (v) => {
+    const m = String(v || '').trim().match(/linkedin\.com\/in\/([^/?#\s]+)/i)
+    return Boolean(m && m[1])
+  }
   const hasExplicitLinkedinOptOut =
     params.skipLinkedin === true ||
     answers.skipLinkedin === true ||
-    (Object.prototype.hasOwnProperty.call(answers, 'linkedin') && !String(answers.linkedin || '').trim()) ||
-    (Object.prototype.hasOwnProperty.call(answers, 'linkedinUrl') && !String(answers.linkedinUrl || '').trim()) ||
+    answers.skipLinkedin === 'true' ||
+    (Object.prototype.hasOwnProperty.call(answers, 'linkedin') && (!String(answers.linkedin || '').trim() || _isOffSentinel(answers.linkedin))) ||
+    (Object.prototype.hasOwnProperty.call(answers, 'linkedinUrl') && (!String(answers.linkedinUrl || '').trim() || _isOffSentinel(answers.linkedinUrl))) ||
     (user?.linkedinUrl === null && (user?.linkedin_agent?.unavailableReason === 'not_provided' || user?.linkedinAgent?.unavailableReason === 'not_provided'))
-  const submittedLinkedinInput = String(
+  const _rawSubmitted = String(
     params.linkedinUrl ||
     answers.linkedin ||
     answers.linkedinUrl ||
@@ -1367,6 +1373,7 @@ export async function generateReportBundle(params = {}, options = {}) {
     user?.linkedinUrl ||
     ''
   ).trim()
+  const submittedLinkedinInput = (!_isOffSentinel(_rawSubmitted) && _hasRealLiSlug(_rawSubmitted)) ? _rawSubmitted : ''
   const resumeLinkedinCandidates = [
     resumeJson?.contact?.linkedin,
     resumeJson?.candidate?.contact?.linkedin,
@@ -1379,10 +1386,12 @@ export async function generateReportBundle(params = {}, options = {}) {
   const resumeLinkedinUrl = (!submittedLinkedinInput && !hasExplicitLinkedinOptOut)
     ? (resumeLinkedinCandidates
         .map((c) => (typeof c === 'string' ? (normalizeLinkedInUrl(c) || extractLinkedInUrl(c)) : ''))
-        .find(Boolean) || '')
+        .find((u) => u && _hasRealLiSlug(u)) || '')
     : ''
   const rawLinkedinInput = hasExplicitLinkedinOptOut ? '' : (submittedLinkedinInput || resumeLinkedinUrl)
   const effectiveLinkedinUrl = rawLinkedinInput ? (normalizeLinkedInUrl(rawLinkedinInput) || rawLinkedinInput) : ''
+  const _linkedinSource = hasExplicitLinkedinOptOut ? 'off' : submittedLinkedinInput ? 'form' : resumeLinkedinUrl ? 'resume' : 'none'
+  console.log(`[ReportGen] linkedin_decision skipLinkedin=${hasExplicitLinkedinOptOut} hasUrl=${Boolean(effectiveLinkedinUrl)} source=${_linkedinSource}`)
 
   let liveLinkedinData = null
   let liveLinkedinPosts = null
