@@ -42,7 +42,11 @@ assert.ok(!fgSrc.includes('funnelData.recruiterScreens ?? 0'), 'recruiterScreens
 assert.ok(!fgSrc.includes('funnelData.finalRounds ?? 0'), 'finalRounds must NOT coerce ?? 0')
 assert.ok(fgSrc.includes('funnelData.recruiterScreens ?? null'), 'recruiterScreens must stay null')
 assert.ok(fgSrc.includes('funnelData.finalRounds ?? null'), 'finalRounds must stay null')
-console.log('[PASS] (b) FunnelGridInput keeps unknown stages null (no ?? 0 coercion)')
+const rgSrc = fs.readFileSync(new URL('../services/reportGeneration.js', import.meta.url), 'utf8')
+assert.ok(rgSrc.includes('const _optFunnel ='), 'reportGeneration must preserve null unknown funnel values')
+const apSrc = fs.readFileSync(new URL('../services/dynamicActionPlanAgent.js', import.meta.url), 'utf8')
+assert.ok(apSrc.includes('const _toNullableNum =') && apSrc.includes(": 'unknown'"), 'dynamicActionPlanAgent must preserve null and unknown callbackRate')
+console.log('[PASS] (b) Frontend + backend keep unknown funnel stages null (0 invented 0% conversion)')
 
 // (c) resumeScorecard single source of truth & ResumeBulletAudit reads backend helpingSummary
 const scSrc = fs.readFileSync(new URL('../agents/resume/scoring/resumeScorecard.js', import.meta.url), 'utf8')

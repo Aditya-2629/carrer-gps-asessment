@@ -1021,12 +1021,19 @@ export async function generateDynamicActionPlan({
   const startTime = Date.now()
   const variationSeed = options.variationSeed || Date.now()
   const presentCompany = options.presentCompany || resumeJson?.experience?.[0]?.company || resumeJson?.experiences?.[0]?.company || ''
-  const apps30d = Number(answers.applicationsLast30Days || Math.round((funnelStages.applications90d || 0) / 3) || 0)
-  const apps90d = Number(funnelStages.applications90d || apps30d * 3 || 0)
-  const screens = Number(funnelStages.recruiterScreens || funnelStages.screens || answers.recruiterScreens || 0)
-  const techs = Number(funnelStages.technicalRounds || 0)
-  const offers = Number(funnelStages.offers || 0)
-  const callbackRate = apps90d > 0 ? ((screens / apps90d) * 100).toFixed(1) : '0.0'
+  const _toNullableNum = (v) => {
+    if (v === null || v === undefined || v === '' || v === 'not_sure') return null
+    const n = Number(v)
+    return Number.isFinite(n) && n >= 0 ? n : null
+  }
+  const apps30d = _toNullableNum(answers.applicationsLast30Days) ?? (_toNullableNum(funnelStages.applications90d) != null ? Math.round(_toNullableNum(funnelStages.applications90d) / 3) : null)
+  const apps90d = _toNullableNum(funnelStages.applications90d) ?? (apps30d != null ? apps30d * 3 : null)
+  const screens = _toNullableNum(funnelStages.recruiterScreens ?? funnelStages.screens ?? answers.recruiterScreens)
+  const techs = _toNullableNum(funnelStages.technicalRounds)
+  const offers = _toNullableNum(funnelStages.offers)
+  const callbackRate = (apps90d != null && apps90d > 0 && screens != null)
+    ? ((screens / apps90d) * 100).toFixed(1)
+    : 'unknown'
   const bottleneckPhase = bottleneck.phaseId || (screens === 0 || Number(callbackRate) < 5 ? 2 : 3)
   const missingSkillsList = (Array.isArray(missingSkills) && missingSkills.length > 0 ? missingSkills : (Array.isArray(options.missingSkills) ? options.missingSkills : []))
     .map((s) => (typeof s === 'string' ? s : s?.skill || s?.name || ''))

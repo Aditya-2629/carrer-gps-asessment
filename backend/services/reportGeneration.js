@@ -443,23 +443,24 @@ export function deriveFunnelFromAnswers(answers = {}, resumeJson = null) {
     : (legacyApps30d > 0 ? legacyApps30d * 3 : 0)
   const totalAppsMonthly = Math.round(totalApps90d / 3)
 
-  const recruiterScreens = parseRangeOrNumber(
-    answers.recruiterScreens ?? f90.recruiterScreens ?? answers.humanScreen ?? f90.screens ?? answers.screens ?? 0
+  const _optFunnel = (v) => (v === null || v === undefined || v === '' || v === 'not_sure') ? null : parseRangeOrNumber(v)
+  const recruiterScreens = _optFunnel(
+    answers.recruiterScreens ?? f90.recruiterScreens ?? answers.humanScreen ?? f90.screens ?? answers.screens
   )
-  const assessments = parseRangeOrNumber(
-    answers.assessments ?? f90.assessments ?? answers.oas ?? 0
+  const assessments = _optFunnel(
+    answers.assessments ?? f90.assessments ?? answers.oas
   )
-  const aiInterviews = parseRangeOrNumber(
-    answers.aiInterviews ?? f90.aiInterviews ?? 0
+  const aiInterviews = _optFunnel(
+    answers.aiInterviews ?? f90.aiInterviews
   )
-  const technicalRounds = parseRangeOrNumber(
-    answers.technicalRounds ?? f90.technicalRounds ?? f90.technicals ?? answers.technical ?? 0
+  const technicalRounds = _optFunnel(
+    answers.technicalRounds ?? f90.technicalRounds ?? f90.technicals ?? answers.technical
   )
-  const finalRounds = parseRangeOrNumber(
-    answers.finalRounds ?? f90.finalRounds ?? f90.finals ?? answers.finals ?? 0
+  const finalRounds = _optFunnel(
+    answers.finalRounds ?? f90.finalRounds ?? f90.finals ?? answers.finals
   )
-  const offers = parseRangeOrNumber(
-    answers.offers ?? f90.offers ?? 0
+  const offers = _optFunnel(
+    answers.offers ?? f90.offers
   )
   const outreach = parseRangeOrNumber(
     answers.outreach ?? answers.recruiter_outreach_count ?? answers.coldEmails ?? 0
