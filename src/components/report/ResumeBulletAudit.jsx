@@ -407,9 +407,33 @@ export default function ResumeBulletAudit({
       (typeof b.score === 'number' && b.score >= 75) ||
       (typeof b.impactScore === 'number' && b.impactScore >= 75)
   ).length
-  const helpingCount = bullets.filter((b) => b.verdict === 'helping').length
-  const hurtingCount = bullets.filter((b) => b.verdict === 'hurting').length
-  const newAddedCount = bullets.filter((b) => b.isNewAdded).length
+  const canonicalMetrics = useMemo(() => {
+    let helping = 0
+    let hurting = 0
+    let newAdded = 0
+    let wordSum = 0
+    let wordCounted = 0
+    for (const b of bullets) {
+      if (b.verdict === 'helping') helping += 1
+      else hurting += 1
+      if (b.isNewAdded) newAdded += 1
+      const txt = String(b.proposedRewrite || b.rewritten || b.original || '').trim()
+      if (txt) {
+        wordSum += txt.split(/\s+/).filter(Boolean).length
+        wordCounted += 1
+      }
+    }
+    return {
+      total: bullets.length,
+      helpingCount: helping,
+      hurtingCount: hurting,
+      newAddedCount: newAdded,
+      avgWordCount: wordCounted > 0 ? Math.round((wordSum / wordCounted) * 10) / 10 : null,
+    }
+  }, [bullets])
+  const helpingCount = canonicalMetrics.helpingCount
+  const hurtingCount = canonicalMetrics.hurtingCount
+  const newAddedCount = canonicalMetrics.newAddedCount
 
   const filteredBullets = useMemo(() => {
     if (filterVerdict === 'HURTING') return bullets.filter((b) => b.verdict === 'hurting')

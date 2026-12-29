@@ -5105,6 +5105,13 @@ export function redactReportForTeaser(reportData, { teaserModeEnabled = true, re
   restoreTeaserLinkedinIdentity(scrubbed, linkedinIdentitySnap)
   restoreTeaserResumeProof(scrubbed, resumeProofSnap)
   if (canonicalNumbersSnap) scrubbed.canonicalNumbers = canonicalNumbersSnap
+  if (cloned.skipLinkedin === true) scrubbed.skipLinkedin = true
+  if (cloned.linkedinSectionOmitted === true) {
+    scrubbed.linkedinSectionOmitted = true
+    if (scrubbed.linkedin_agent && typeof scrubbed.linkedin_agent === 'object') {
+      scrubbed.linkedin_agent.linkedinSectionOmitted = true
+    }
+  }
   scrubbed.__teaserRedacted = true
   return scrubbed
 }

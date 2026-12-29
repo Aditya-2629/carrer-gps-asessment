@@ -701,7 +701,19 @@ export async function runSummaryCriticRewriteLoop(resume, version,
       const out = await gen(llmGenerate)({ model: QUALITY_MODEL,
         purpose: 'summary_critic_rewrite', messages, temperature: 0.1,
         maxTokens: 1200, responseFormat: 'json_object' })
-      parsed = parseJson(out?.text || out?.content || '')
+      const rawText = String(out?.text || out?.content || '')
+      parsed = parseJson(rawText)
+      if (!parsed && rawText) {
+        const cleaned = rawText
+          .replace(/^```(?:json)?\s*/i, '')
+          .replace(/\s*```$/i, '')
+          .trim()
+        const start = cleaned.indexOf('{')
+        const end = cleaned.lastIndexOf('}')
+        if (start >= 0 && end > start) {
+          parsed = parseJson(cleaned.slice(start, end + 1))
+        }
+      }
     } catch (err) {
       callError = String(err?.message || err || 'llm_call_failed')
     }

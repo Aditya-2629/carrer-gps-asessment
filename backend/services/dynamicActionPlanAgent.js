@@ -815,6 +815,7 @@ export function stripActionPlanPromptLeaks(value) {
       .replace(/\b0\s+Step\s+Tool\s*[\u2014\u2013-]\s*/gi, '')
       .replace(/\s*\[E\d{1,2}\]/g, '')
       .replace(/\bE\d{1,2}\b\s*[:\-–—]?\s*/g, '')
+      .replace(/\bPhase\s+1\s*[:\-–—]\s*/gi, '')
       .replace(/\s{2,}/g, ' ')
       .trim()
   }

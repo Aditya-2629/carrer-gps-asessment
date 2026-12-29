@@ -1807,7 +1807,12 @@ export async function deliverFullReport(req, res) {
     const pdfAttached = Boolean(unlockMailRes.pdfAttached)
 
     // 4. Construct pre-filled WhatsApp delivery URL preserving international country codes
-    const rawPhoneStr = user.answers?.phoneSkipped === true ? '' : String(user.answers?.phone || user.resumeJson?.candidate?.phone || '').trim()
+    const phoneSkipped = Boolean(
+      user.answers?.phoneSkipped === true ||
+      user.aiReport?.user_answers?.phoneSkipped === true ||
+      user.aiReport?.canonicalIdentity?.phoneSkipped === true
+    )
+    const rawPhoneStr = phoneSkipped ? '' : String(user.answers?.phone || user.resumeJson?.candidate?.phone || '').trim()
     const locHint = String(user.answers?.location || user.resumeJson?.candidate?.location || '')
     let waDigits = rawPhoneStr.replace(/\D/g, '')
     if (rawPhoneStr.startsWith('00')) {
@@ -1824,9 +1829,11 @@ export async function deliverFullReport(req, res) {
       }
     }
     const whatsappMessage = `Hi ${candidateName}, your full Crafture Career GPS Report is now unlocked! View it here: ${reportUrl}`
-    const whatsappUrl = waDigits
-      ? `https://wa.me/${waDigits}?text=${encodeURIComponent(whatsappMessage)}`
-      : `https://wa.me/?text=${encodeURIComponent(whatsappMessage)}`
+    const whatsappUrl = phoneSkipped
+      ? null
+      : waDigits
+        ? `https://wa.me/${waDigits}?text=${encodeURIComponent(whatsappMessage)}`
+        : `https://wa.me/?text=${encodeURIComponent(whatsappMessage)}`
 
     adminCacheInvalidate('leads:'); adminCacheInvalidate('leads-stats')
     return res.status(200).json({

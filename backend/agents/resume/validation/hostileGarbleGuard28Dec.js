@@ -105,18 +105,35 @@ export function repairHostileGarbleBullets(bullets = []) {
       const dropped = extractNumberTokens(original)
         .filter((x) => !shippedKeys.has(x.key))
       if (dropped.length) {
-        shipped = original
-        repairs.push('dropped_number_reverted_to_original')
-        next = {
-          ...next, addedMetrics: [], addedKeywords: [],
-          suggestedBaseline: '', baselineBasis: '',
-          metricStatus: undefined, emptyRewriteFilled: undefined,
+        const droppedUnique = [...new Set(dropped.map((x) => x.raw))]
+        const wovenList = Array.isArray(next.addedKeywords) ? next.addedKeywords.filter(Boolean) : []
+        const candidateWithNums = `${shipped.replace(/[.!?]+$/, '').trim()} (${droppedUnique.join(', ')}).`
+        const candidateWords = candidateWithNums.split(/\s+/).filter(Boolean).length
+        // Phase 6S: if the rewrite carries woven keywords and stays within the
+        // word ceiling (<= 45 words), preserve the dropped original number(s)
+        // inline instead of discarding the entire rewritten bullet & weave.
+        if (wovenList.length > 0 && candidateWords <= 45) {
+          shipped = candidateWithNums
+          repairs.push('dropped_number_preserved_inline')
+          flags.push({
+            bulletId: b.bulletId || null,
+            kind: 'dropped_number_preserved_inline',
+            action: `Writer dropped original number(s) ${droppedUnique.join(', ')}; restored inline to preserve verified woven keyword(s) ${wovenList.join(', ')}.`,
+          })
+        } else {
+          shipped = original
+          repairs.push('dropped_number_reverted_to_original')
+          next = {
+            ...next, addedMetrics: [], addedKeywords: [],
+            suggestedBaseline: '', baselineBasis: '',
+            metricStatus: undefined, emptyRewriteFilled: undefined,
+          }
+          flags.push({
+            bulletId: b.bulletId || null,
+            kind: 'dropped_number_reverted_to_original',
+            action: `Writer dropped original number(s) ${droppedUnique.join(', ')}; shipped bullet reverted to the candidate's original text and suggested declarations cleared. Admin: rewrite this bullet by hand if you want the upgrade back; the report was not blocked.`,
+          })
         }
-        flags.push({
-          bulletId: b.bulletId || null,
-          kind: 'dropped_number_reverted_to_original',
-          action: `Writer dropped original number(s) ${[...new Set(dropped.map((x) => x.raw))].join(', ')}; shipped bullet reverted to the candidate's original text and suggested declarations cleared. Admin: rewrite this bullet by hand if you want the upgrade back; the report was not blocked.`,
-        })
       }
     }
     // Undeclared new numbers (code-inserted suggested metric whose
@@ -200,5 +217,26 @@ export function repairHostileGarbleBullets(bullets = []) {
     }
     return syncShippedRewriteAliases(next, shipped)
   })
-  return { bullets: list, flags }
+  const wovenSet = new Set()
+  const addedSet = new Set()
+  for (const b of list) {
+    if (!b || typeof b !== 'object' || b.locked) continue
+    if (Array.isArray(b.addedKeywords)) {
+      for (const kw of b.addedKeywords) {
+        if (typeof kw === 'string' && kw.trim()) wovenSet.add(kw.trim().toLowerCase())
+      }
+    }
+    if (Array.isArray(b.wovenMissingSkills)) {
+      for (const kw of b.wovenMissingSkills) {
+        if (typeof kw === 'string' && kw.trim()) wovenSet.add(kw.trim().toLowerCase())
+      }
+    }
+    if (b.isNewAdded) addedSet.add(String(b.bulletId || b.original || Math.random()))
+  }
+  return {
+    bullets: list,
+    flags,
+    skillsWovenCount: wovenSet.size,
+    skillsAddedCount: addedSet.size,
+  }
 }

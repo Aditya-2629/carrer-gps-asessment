@@ -221,10 +221,17 @@ export default function ReportHero({ reportData, user }) {
 
             <div className="space-y-1">
               <div className="text-xs font-bold text-[var(--text-primary)]">
-                {overall == null ? 'Partial score' : overallShown >= 80 ? 'Strong' : overallShown >= 60 ? 'Getting there' : 'Needs work first'}
+                {(() => {
+                  const isUnlocked = reportData?.reportUnlocked === true || reportData?.unlocked === true
+                  const pct = overallMax > 0 ? Math.round((overallShown / overallMax) * 100) : overallShown
+                  if (overall == null && !isUnlocked) return 'Score (based on assessed sections)'
+                  return pct >= 80 ? 'Strong' : pct >= 60 ? 'Getting there' : 'Needs work first'
+                })()}
               </div>
               <p className="text-[11px] text-[var(--text-muted)] max-w-[150px] leading-snug">
-                {overall == null ? 'Some parts were not assessed, so this is not a full score yet.' : 'The fixes below show exactly what to change first.'}
+                {overall == null
+                  ? 'Scored across your assessed sections with no hidden weights.'
+                  : 'The fixes below show exactly what to change first.'}
               </p>
             </div>
           </div>

@@ -354,11 +354,20 @@ export function dedupeSkillChips(list) {
  * numbers hi sach hain. Band choice estimate hai — exact jhooth nahi,
  * applicationsIsEstimate saath chalega taaki har surface "About" bole. */
 const funnelCount = (v) => {
+  if (v === null || v === undefined || v === '') return null
+  if (typeof v === 'string') {
+    const t = v.trim().toLowerCase()
+    if (!t || t === 'unknown' || t === "i don't know" || t === 'i do not know' || t === 'not sure' || t === 'n/a') {
+      return null
+    }
+    if (/^\d[\d,]*$/.test(t)) return Math.max(0, Math.round(Number(t.replace(/,/g, ''))))
+    return null
+  }
   if (typeof v === 'number' && Number.isFinite(v)) return Math.max(0, Math.round(v))
-  if (typeof v === 'string' && /^\d[\d,]*$/.test(v.trim())) return Math.max(0, Math.round(Number(v.replace(/,/g, ''))))
   return null
 }
-const firstCount = (...vals) => { for (const v of vals) { const n = funnelCount(v); if (n != null) return n } return 0 }
+// Phase 6S item 7: unknown / "I do not know" funnel stages MUST stay null, NEVER coerce to 0.
+const firstCount = (...vals) => { for (const v of vals) { const n = funnelCount(v); if (n != null) return n } return null }
 export function resolveReportFunnel(reportData, formData = null) {
   const answers = reportData?.user_answers || reportData?.answers || formData || {}
   const f90 = (answers.funnel90d && typeof answers.funnel90d === 'object') ? answers.funnel90d : {}
@@ -532,5 +541,53 @@ export function resolveCanonicalIdentity(reportData) {
       rj.totalExperienceYears, reportData?.experience_years),
     phone: phoneSkipped ? '' : (first(ua.phone, ci.phone, cand.phone) || ''),
     phoneSkipped,
+  }
+}
+
+/** Phase 6S item 4: ONE canonical bullet metrics computation derived from
+ * the active bullet array so checklist, X-Ray, and Brevity average words
+ * can never disagree. */
+export function computeCanonicalBulletMetrics(bullets = []) {
+  const list = Array.isArray(bullets) ? bullets : []
+  let total = 0
+  let helpingCount = 0
+  let hurtingCount = 0
+  let newAddedCount = 0
+  let wordSum = 0
+  let wordMeasured = 0
+
+  for (const b of list) {
+    if (!b || typeof b !== 'object') continue
+    total += 1
+    if (b.isNewAdded) newAddedCount += 1
+    const v = String(b.verdict || b.status || '').toLowerCase().trim()
+    const isHelping = v === 'helping' || v === 'pass' || v === 'strong'
+    if (isHelping) helpingCount += 1
+    else hurtingCount += 1
+
+    const text =
+      (typeof b.proposedRewrite === 'string' && b.proposedRewrite.trim()) ||
+      (typeof b.rewrittenText === 'string' && b.rewrittenText.trim()) ||
+      (typeof b.rewritten === 'string' && b.rewritten.trim()) ||
+      (typeof b.rewrite === 'string' && b.rewrite.trim()) ||
+      (typeof b.original === 'string' && b.original.trim()) ||
+      (typeof b.originalText === 'string' && b.originalText.trim()) ||
+      (typeof b.text === 'string' && b.text.trim()) ||
+      ''
+    if (text) {
+      const wc = text.split(/\s+/).filter(Boolean).length
+      if (wc > 0) {
+        wordSum += wc
+        wordMeasured += 1
+      }
+    }
+  }
+
+  return {
+    total,
+    helpingCount,
+    hurtingCount,
+    newAddedCount,
+    avgWordCount: wordMeasured > 0 ? Math.round((wordSum / wordMeasured) * 10) / 10 : null,
   }
 }
