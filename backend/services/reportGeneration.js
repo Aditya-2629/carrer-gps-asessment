@@ -1558,6 +1558,7 @@ export async function generateReportBundle(params = {}, options = {}) {
   // parallel action_plan/code_checks retries cannot starve eligible weaves.
   const pipelineRetryBudget = options.pipelineRetryBudget || createPipelineRetryBudget({ max: 3 })
   pipelineRetryBudget.setReserved?.('weave', 1)
+  pipelineRetryBudget.setLaneMax?.('action_plan', 1)
 
   // Stage 1 (TeamC 28 Dec): writer lane pehle shuru — LinkedIn scrape
   // uske parallel chal raha hai, writer scrape ka wait nahi karta.

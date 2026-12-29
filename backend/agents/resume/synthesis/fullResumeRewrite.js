@@ -2987,7 +2987,9 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       // When eligibleWeaveCount === 0, all remaining slots are released normally.
       const preLaneEligibleWeaves = Array.isArray(bulletEnginePlan?.weavePlan?.skillAssignments)
         ? bulletEnginePlan.weavePlan.skillAssignments.length : 0
-      const rawRemainingBudget = Math.max(0, globalRetryBudget.max - globalRetryBudget.used)
+      const rawRemainingBudget = typeof globalRetryBudget.remainingFor === 'function'
+        ? globalRetryBudget.remainingFor('quality_lanes')
+        : Math.max(0, globalRetryBudget.max - globalRetryBudget.used)
       const laneMaxWriterCalls = preLaneEligibleWeaves > 0 && rawRemainingBudget > 1
         ? rawRemainingBudget - 1
         : rawRemainingBudget
@@ -4353,6 +4355,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       presentationGuards,
       shipGateRepair,
       globalRetryBudget: { ...globalRetryBudget },
+      budgetLedger: typeof globalRetryBudget.getHistory === 'function' ? globalRetryBudget.getHistory() : [],
       weaveWiring,
       postSummaryWallMutations,
       qualityLanes,
