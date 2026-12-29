@@ -178,6 +178,74 @@ export function computeShippedDensity(bullets = []) {
 /**
  * Build canonical shippedResume strictly from the final post-gate state.
  */
+function flattenMetaValue(val) {
+  if (!val) return ''
+  if (typeof val === 'string') return val.trim()
+  if (Array.isArray(val)) return val.map(flattenMetaValue).filter(Boolean).join(' ')
+  if (typeof val === 'object') {
+    return ['label', 'name', 'title', 'city', 'state', 'country', 'region', 'text', 'value']
+      .map((k) => (typeof val[k] === 'string' ? val[k].trim() : ''))
+      .filter(Boolean)
+      .join(' ')
+  }
+  return ''
+}
+
+function buildDynamicEntityCorpus({
+  summary = '',
+  headline = '',
+  bullets = [],
+  canonicalResume = null,
+} = {}) {
+  const parts = [str(summary), str(headline)]
+  const cr = canonicalResume && typeof canonicalResume === 'object' ? canonicalResume : null
+  if (cr) {
+    for (const k of ['summary', 'headline', 'title', 'location', 'city', 'state', 'country', 'header', 'contact']) {
+      const v = flattenMetaValue(cr[k])
+      if (v) parts.push(v)
+    }
+    if (cr.candidate && typeof cr.candidate === 'object') {
+      for (const k of ['headline', 'title', 'location', 'city', 'state', 'country', 'name']) {
+        const v = flattenMetaValue(cr.candidate[k])
+        if (v) parts.push(v)
+      }
+    }
+    for (const exp of [...arr(cr.experiences), ...arr(cr.experience)]) {
+      if (!exp || typeof exp !== 'object') continue
+      for (const k of ['company', 'companyName', 'employer', 'organization', 'org', 'client', 'agency', 'vendor', 'workplace', 'location', 'city', 'state', 'country', 'title', 'role', 'roleTitle', 'jobTitle']) {
+        const v = flattenMetaValue(exp[k])
+        if (v) parts.push(v)
+      }
+    }
+    for (const proj of arr(cr.projects)) {
+      if (!proj || typeof proj !== 'object') continue
+      for (const k of ['name', 'title', 'projectName', 'projectTitle', 'client', 'organization', 'company', 'location']) {
+        const v = flattenMetaValue(proj[k])
+        if (v) parts.push(v)
+      }
+    }
+    for (const edu of arr(cr.education)) {
+      if (!edu || typeof edu !== 'object') continue
+      for (const k of ['school', 'institution', 'university', 'college', 'location', 'city', 'state', 'country']) {
+        const v = flattenMetaValue(edu[k])
+        if (v) parts.push(v)
+      }
+    }
+  }
+  for (const b of arr(bullets)) {
+    if (!b || typeof b !== 'object') continue
+    for (const k of ['company', 'companyName', 'employer', 'organization', 'org', 'client', 'agency', 'vendor', 'workplace', 'location', 'city', 'state', 'country', 'projectName', 'projectTitle', 'roleTitle', 'role', 'jobTitle', 'education', 'school', 'institution', 'university']) {
+      const v = flattenMetaValue(b[k])
+      if (v) parts.push(v)
+    }
+    const orig = typeof b.original === 'string' ? b.original : (typeof b.originalText === 'string' ? b.originalText : '')
+    // Capture capitalized multi-word entity phrases from original bullet text of the same role
+    const multiCap = orig.match(/\b[A-Z][a-zA-Z0-9&'.-]*(?:\s+[A-Z][a-zA-Z0-9&'.-]*)+/g)
+    if (multiCap) parts.push(multiCap.join(' '))
+  }
+  return parts.filter(Boolean).join(' ')
+}
+
 export function buildShippedResume({
   summary = '',
   summarySource = 'rewrite',
@@ -186,13 +254,9 @@ export function buildShippedResume({
   categorizedSkills = null,
   yearsOfExp = null,
   weavePlan = null,
+  canonicalResume = null,
 } = {}) {
-  const globalEntityParts = [
-    str(summary),
-    str(headline),
-    ...arr(bullets).map((b) => `${str(b?.company)} ${str(b?.location)} ${str(b?.city)} ${str(b?.state)} ${str(b?.country)} ${str(b?.projectName)} ${str(b?.projectTitle)} ${str(b?.roleTitle)} ${str(b?.role)} ${str(b?.education)} ${str(b?.institution)}`),
-  ]
-  const globalEntityCorpus = globalEntityParts.filter(Boolean).join(' ')
+  const globalEntityCorpus = buildDynamicEntityCorpus({ summary, headline, bullets, canonicalResume })
   const revertedBullets = []
   const traceTelemetry = []
   const cleanBullets = arr(bullets).map((b) => {
@@ -344,6 +408,7 @@ export function buildShippedReport(report = {}, {
     categorizedSkills: skillsWall,
     yearsOfExp: resolvedYoe,
     weavePlan,
+    canonicalResume: report?.canonicalResume || ra?.canonicalResume || null,
   })
   const isUnlocked = typeof unlocked === 'boolean'
     ? unlocked

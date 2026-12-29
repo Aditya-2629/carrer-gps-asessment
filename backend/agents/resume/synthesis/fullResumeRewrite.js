@@ -13,7 +13,7 @@ import { repairJoinedWords, honestFocusNote } from '../../../utils/candidateText
 import { ResumeAgentValidator } from '../resumeAgent.validator.js'
 import { keywordMatchesText } from '../market/keywordAlignment.js'
 import { buildRewriteBrief, checkRewrite, buildAdminFlags, repairBulletTense, stripInventedSeniority, repairBrokenParticipleModifiers, repairTermEchoes, repairSubjectVerbAgreement } from '../validation/rewriteGuards.js'
-import { dedupeSkillsWall, repairGuardErrors, computeShipGate } from '../validation/guardHardening.js'
+import { dedupeSkillsWall, repairGuardErrors, computeShipGate, reconcileShipGatePostRevert } from '../validation/guardHardening.js'
 import { repairBulletSafety } from '../validation/bulletSafetyRepair.js'
 import { runRewriteCritic, buildFixRetryMessages, runDeterministicResumeCritic, redistributeMetricStacking, sanitizeMetricDeclarations, isJunkMetricDeclaration, revalidateCriticIssuesAgainstShipped, actionableFixIssues, buildSummaryRepairBrief, resolveSummaryRepair, validateSummaryRepair } from '../validation/rewriteCritic.js'
 import { computeAdminTriage } from '../validation/adminTriage.js'
@@ -2978,7 +2978,15 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         summaryVoice: brief.summaryVoice?.voice || null,
       })
       const laneClaimableYears = lockedClaimableYears
-      const laneMaxWriterCalls = Math.max(0, globalRetryBudget.max - globalRetryBudget.used)
+      // Sprint 5L: when eligible proof-backed weave skills exist, reserve 1 retry
+      // slot from the shared max=3 budget so summary polish cannot starve weave.
+      // When eligibleWeaveCount === 0, all remaining slots are released normally.
+      const preLaneEligibleWeaves = Array.isArray(bulletEnginePlan?.weavePlan?.skillAssignments)
+        ? bulletEnginePlan.weavePlan.skillAssignments.length : 0
+      const rawRemainingBudget = Math.max(0, globalRetryBudget.max - globalRetryBudget.used)
+      const laneMaxWriterCalls = preLaneEligibleWeaves > 0 && rawRemainingBudget > 1
+        ? rawRemainingBudget - 1
+        : rawRemainingBudget
       const lane = await runQualityLanes(structured, {
         llmGenerate, domainLabel: detectedDomain || '',
         includePrepProse: false, maxWriterCalls: laneMaxWriterCalls,
@@ -3147,13 +3155,35 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       liveBulletCriticLoop = { status: 'degraded', degraded: true, error: String(bclErr?.message || bclErr), rewriteCalls: 0, attemptsByBulletId: {}, remainingIssues: [], adminFlags: [] }
       console.error('[FullResumeRewrite] bullet critic loop degraded:', bclErr?.message || bclErr)
     }
-    // Sprint 5K (P1): live checkWeave verification + piggyback-first shouldTriggerBatchedReweave gate.
+    // Sprint 5K/5L (P1): live checkWeave verification on EVERY code-selected eligible pair
+    // + piggyback-first shouldTriggerBatchedReweave gate.
+    const assignmentsList = Array.isArray(bulletEnginePlan?.weavePlan?.skillAssignments)
+      ? bulletEnginePlan.weavePlan.skillAssignments : []
+    const eligibleWeaveCount = assignmentsList.length
+    const budgetRemainingBeforeWeave = Math.max(0, globalRetryBudget.max - globalRetryBudget.used)
     const weaveWiring = {
       checkedCount: 0,
       passedCount: 0,
+      eligibleWeaveCount,
+      budgetRemainingBeforeWeave,
       failedReasons: [],
       batchedReweaveTriggered: false,
       batchedReweaveSkippedReason: null,
+    }
+    const evaluatedPairs = new Set()
+    const bulletById = new Map(bullets.map((b) => [String(b.bulletId || ''), b]))
+    for (const a of assignmentsList) {
+      const b = bulletById.get(String(a?.bulletId || ''))
+      const sk = String(a?.skill || '').trim()
+      if (!b || !sk) continue
+      const key = `${b.bulletId}|${sk.toLowerCase()}`
+      evaluatedPairs.add(key)
+      weaveWiring.checkedCount += 1
+      const orig = String(b.original || b.originalText || '')
+      const cur = String(b.rewritten || resolveShippedRewriteText(b) || '')
+      const cw = checkWeave(orig, cur, sk)
+      if (cw.ok) weaveWiring.passedCount += 1
+      else weaveWiring.failedReasons.push(`${b.bulletId || 'bullet'}:${sk}:${cw.reason}`)
     }
     for (const b of bullets) {
       const kws = [...new Set([...(Array.isArray(b.addedKeywords) ? b.addedKeywords : []), ...(Array.isArray(b.wovenMissingSkills) ? b.wovenMissingSkills : [])].filter((k) => typeof k === 'string' && k.trim()))]
@@ -3161,15 +3191,15 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       const orig = String(b.original || b.originalText || '')
       const cur = String(b.rewritten || resolveShippedRewriteText(b) || '')
       for (const sk of kws) {
+        const key = `${b.bulletId}|${sk.toLowerCase()}`
+        if (evaluatedPairs.has(key)) continue
+        evaluatedPairs.add(key)
         weaveWiring.checkedCount += 1
         const cw = checkWeave(orig, cur, sk)
         if (cw.ok) weaveWiring.passedCount += 1
         else weaveWiring.failedReasons.push(`${b.bulletId || 'bullet'}:${sk}:${cw.reason}`)
       }
     }
-    const eligibleWeaveCount = Array.isArray(bulletEnginePlan?.weavePlan?.skillAssignments)
-      ? bulletEnginePlan.weavePlan.skillAssignments.length
-      : 0
     const allowBatchedReweave = shouldTriggerBatchedReweave({
       okCount: weaveWiring.passedCount,
       eligibleCount: eligibleWeaveCount,
@@ -4368,7 +4398,17 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
       categorizedSkills: finalSkillsWall,
       yearsOfExp: verifiedYoe || null,
       weavePlan: bulletEnginePlan.weavePlan,
+      canonicalResume,
     })
+    // Sprint 5L: reconcile stale code_invented_experience post-revert so a reverted
+    // bullet can NEVER leave hardBlocked/resumeHeld/prepHeld stuck true!
+    if (qualityGate?.shipGate) {
+      qualityGate.shipGate = reconcileShipGatePostRevert(qualityGate.shipGate, {
+        revertedBullets: shippedResume.revertedBullets,
+        unrevertedInventedCount: 0,
+        totalOriginalBullets: bulletItems.length,
+      })
+    }
 
     const finalBulletsShipped = shippedResume.bullets
     const finalSummaryShipped = shippedResume.summary

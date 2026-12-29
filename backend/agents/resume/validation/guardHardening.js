@@ -449,10 +449,72 @@ export function computeShipGate({ diagnosisStatus = null, codeErrors = [],
   const shipGateAudit = classifyShipGateAudit(reasons)
   return {
     ...disp,
-    // Sprint 5K: only catastrophic faults hard-block the whole resume;
+    // Sprint 5K/5L: only catastrophic faults hard-block the whole resume;
     // single-bullet / soft summary faults downgrade to revert or warn.
     blocked: shipGateAudit.hardBlocked,
     hardBlocked: shipGateAudit.hardBlocked,
+    resumeHeld: shipGateAudit.hardBlocked,
+    prepHeld: shipGateAudit.hardBlocked,
+    resumePrepDeliveryAllowed: !shipGateAudit.hardBlocked,
+    shipGateAudit: {
+      ...shipGateAudit,
+      resumeHeld: shipGateAudit.hardBlocked,
+      prepHeld: shipGateAudit.hardBlocked,
+      safetyReasons: Array.isArray(disp?.safetyReasons) ? disp.safetyReasons : [],
+      unrevertedInventedCount: 0,
+    },
+  }
+}
+
+export function reconcileShipGatePostRevert(shipGate = {}, {
+  revertedBullets = [],
+  unrevertedInventedCount = 0,
+  totalOriginalBullets = null,
+  schemaCorrupted = false,
+} = {}) {
+  const rawSafety = Array.isArray(shipGate?.safetyReasons) ? [...shipGate.safetyReasons] : []
+  const rawReasons = Array.isArray(shipGate?.reasons) ? [...shipGate.reasons] : rawSafety
+  const hadReverted = Array.isArray(revertedBullets) && revertedBullets.length > 0
+  const downgradedToRevert = Array.isArray(shipGate?.shipGateAudit?.downgradedToRevert)
+    ? [...shipGate.shipGateAudit.downgradedToRevert] : []
+  const downgradedToWarn = Array.isArray(shipGate?.shipGateAudit?.downgradedToWarn)
+    ? [...shipGate.shipGateAudit.downgradedToWarn] : []
+  const remainingSafety = []
+  for (const r of rawSafety) {
+    const label = String(r || '').trim()
+    if (!label) continue
+    if (/code_invented_experience/i.test(label) && hadReverted && unrevertedInventedCount === 0) {
+      if (!downgradedToRevert.includes(label)) downgradedToRevert.push(label)
+      continue
+    }
+    remainingSafety.push(label)
+  }
+  const baseAudit = classifyShipGateAudit(
+    rawReasons.filter((r) => !(/code_invented_experience/i.test(String(r || '')) && hadReverted && unrevertedInventedCount === 0)),
+    { totalOriginalBullets, schemaCorrupted }
+  )
+  const blockingRules = [...new Set([...baseAudit.blockingRules, ...(unrevertedInventedCount > 0 ? ['code_invented_experience'] : [])])]
+  const hardBlocked = blockingRules.length > 0
+  const allDowngradedRevert = [...new Set([...downgradedToRevert, ...baseAudit.downgradedToRevert])]
+  const allDowngradedWarn = [...new Set([...downgradedToWarn, ...baseAudit.downgradedToWarn])]
+  const shipGateAudit = {
+    hardBlocked,
+    resumeHeld: hardBlocked,
+    prepHeld: hardBlocked,
+    safetyReasons: remainingSafety,
+    blockingRules,
+    downgradedToRevert: allDowngradedRevert,
+    downgradedToWarn: allDowngradedWarn,
+    unrevertedInventedCount,
+  }
+  return {
+    ...shipGate,
+    blocked: hardBlocked,
+    hardBlocked,
+    resumeHeld: hardBlocked,
+    prepHeld: hardBlocked,
+    resumePrepDeliveryAllowed: !hardBlocked,
+    safetyReasons: remainingSafety,
     shipGateAudit,
   }
 }
@@ -486,4 +548,5 @@ export function classifyShipGateAudit(reasons = [], { totalOriginalBullets = nul
 
 export default { dedupeSkillsWall, repairGuardErrors, computeShipGate,
   faultClassKey, classifyShipGateReason, classifyFaultType,
-  shipGateDisposition, resolveShipGateRepairFirst, classifyShipGateAudit }
+  shipGateDisposition, resolveShipGateRepairFirst, classifyShipGateAudit,
+  reconcileShipGatePostRevert }

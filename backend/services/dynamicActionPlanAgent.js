@@ -979,9 +979,15 @@ OUTPUT JSON SCHEMA:
   // and the template last of all. Test stand-in seam (0 paid):
   // options.generateFn runs all three attempts; production
   // undefined = llmGateway. If the stand-in fails, no paid call goes.
-  const generate = typeof options.generateFn === 'function'
+  const rawGenerate = typeof options.generateFn === 'function'
     ? options.generateFn
     : (req) => llmGateway.generate(req)
+  let lastRawResponse = null
+  const generate = async (req) => {
+    const res = await rawGenerate(req)
+    if (res && (res.text || res.content)) lastRawResponse = res
+    return res
+  }
   const chainResult = await runFallbackChain({
     lane: 'action_plan',
     generate,
@@ -1022,12 +1028,13 @@ OUTPUT JSON SCHEMA:
     fallbackAttemptRole: chainResult.attemptRole,
   }
 
-  const finishReason = response?.finishReason || response?.rawResponse?.choices?.[0]?.finish_reason || null
-  const costUsd = Number(response?.tokens?.cost ?? response?.usage?.cost ?? 0)
+  const effectiveResponse = response || lastRawResponse
+  const finishReason = effectiveResponse?.finishReason || effectiveResponse?.rawResponse?.choices?.[0]?.finish_reason || null
+  const costUsd = Number(effectiveResponse?.tokens?.cost ?? effectiveResponse?.usage?.cost ?? 0)
   const costInr = Number((Math.max(0, costUsd) * 94).toFixed(4))
 
-  if (response) {
-    const rawText = response?.text || response?.content || '{}'
+  if (effectiveResponse) {
+    const rawText = effectiveResponse?.text || effectiveResponse?.content || '{}'
     const salvageRes = salvageTruncatedJson(rawText)
     const parsed = salvageRes.parsed
 
