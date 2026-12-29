@@ -22,7 +22,7 @@ function envInt(name, fallback, min = 1) {
 
 export class ReportJobQueue {
   constructor({
-    concurrency = envInt('REPORT_JOB_CONCURRENCY', 4),
+    concurrency = envInt('REPORT_JOB_CONCURRENCY', 1),
     maxWaiting = envInt('REPORT_JOB_QUEUE_DEPTH', 100),
     // Rough per-job wall time used ONLY for the Retry-After estimate.
     estJobSeconds = envInt('REPORT_JOB_EST_SECONDS', 90),
@@ -31,7 +31,7 @@ export class ReportJobQueue {
     // Round45: NaN concurrency par pump kabhi chalta hi nahi tha
     // (running.size < NaN = false) — candidate hamesha waiting mein.
     const sane = (v, fb, min) => (Number.isFinite(v) && v >= min ? Math.floor(v) : fb)
-    this.concurrency = sane(concurrency, 4, 1)
+    this.concurrency = sane(concurrency, 1, 1)
     this.maxWaiting = sane(maxWaiting, 100, 0)
     this.estJobSeconds = sane(estJobSeconds, 90, 1)
     this.onPosition = onPosition

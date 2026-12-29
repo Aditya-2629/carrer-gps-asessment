@@ -511,7 +511,8 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
     }
 
     const genStartedAt = Date.now()
-    console.log(`[ReportJob] stage=generation start job=${jobId}`)
+    const memStart = process.memoryUsage()
+    console.log(`[ReportJob] stage=generation start job=${jobId} rssMB=${Math.round(memStart.rss / 1048576)} heapMB=${Math.round(memStart.heapUsed / 1048576)}`)
     const { aiReport } = await generateReportBundle({
       userId,
       runId: jobId,
@@ -534,7 +535,8 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
     })
 
     generatedReport = aiReport
-    console.log(`[ReportJob] stage=generation end job=${jobId} ms=${Date.now() - genStartedAt}`)
+    const memEnd = process.memoryUsage()
+    console.log(`[ReportJob] stage=generation end job=${jobId} ms=${Date.now() - genStartedAt} rssMB=${Math.round(memEnd.rss / 1048576)} heapMB=${Math.round(memEnd.heapUsed / 1048576)}`)
     // Single terminal event WITH the payload — clients close on
     // report_ready, so it must never arrive before the report is
     // attached. Done save ke TURANT baad emit; side effects (cost
@@ -647,26 +649,71 @@ export const runJobInBackground = processJob
 // haarna wala worker bina paid call wapas jata hai. Poll path watching
 // candidate ko, sweep tab-band candidate ko heal karta hai. Dono job par
 // stored profile use karte hain; checkpoint finished lanes free rakhta hai.
-function maybeResumeOrphan(job) {
+const _orphanRequeueGuard = (globalThis.__orphanRequeueGuard ||= new Map()) // jobId -> { lastAt, count }
+
+async function maybeResumeOrphan(job) {
   if (!job || (job.status !== 'queued' && job.status !== 'running')) return false
   if (isLeaseLive(job)) return false // live worker chala raha hai
-  if (reportJobQueue.positionOf(String(job._id)) !== -1) return false
-  if (running.has(String(job._id))) return false
-  if ((job.attempts || 0) >= JOB_MAX_ATTEMPTS) {
-    const errMsg = `Report could not be completed after ${job.attempts || JOB_MAX_ATTEMPTS} attempts. Please retry.`
-    console.warn(`[ReportJob] orphan job ${job._id} reached max attempts (${job.attempts}/${JOB_MAX_ATTEMPTS}) — marking failed`)
-    ReportJob.updateOne(
+  const jid = String(job._id)
+  if (reportJobQueue.positionOf(jid) !== -1) return false
+  if (running.has(jid)) return false
+
+  // Per-job backoff guard: never re-queue the same orphan every 4s poll tick.
+  const now = Date.now()
+  const memState = _orphanRequeueGuard.get(jid) || { lastAt: 0, count: 0 }
+  if (now - memState.lastAt < 15_000) return false
+
+  const dbAttempts = Math.max(Number(job.attempts || 0), Number(job.orphanRequeueCount || 0), memState.count)
+  if (dbAttempts >= JOB_MAX_ATTEMPTS) {
+    const errMsg = `Job exceeded retry limit (${dbAttempts}/${JOB_MAX_ATTEMPTS}) after server restart. Please retry.`
+    console.warn(`[ReportJob] orphan job ${jid} reached max attempts (${dbAttempts}/${JOB_MAX_ATTEMPTS}) — marking failed`)
+    await ReportJob.updateOne(
       { _id: job._id, status: { $in: ['queued', 'running'] } },
       {
         $set: { status: 'failed', workerId: null, leaseExpiresAt: null, error: errMsg },
         $unset: { activeKey: '' },
       },
     ).catch(() => {})
-    bus.emit(String(job._id), { at: new Date().toISOString(), stage: 'job_failed', message: errMsg, agent: 'all' })
+    _orphanRequeueGuard.delete(jid)
+    bus.emit(jid, { at: new Date().toISOString(), stage: 'job_failed', message: errMsg, agent: 'all' })
     return false
   }
-  const resumed = resumeOrphanJob(String(job._id), String(job.userId), job.semanticProfile, job.sessionId)
-  if (resumed) console.log(`[ReportJob] orphan job ${job._id} re-queued after restart (attempt=${(job.attempts || 0) + 1}/${JOB_MAX_ATTEMPTS})`)
+
+  // Atomically claim & increment orphanRequeueCount in Mongo before re-queueing.
+  const updated = await ReportJob.findOneAndUpdate(
+    {
+      _id: job._id,
+      status: { $in: ['queued', 'running'] },
+      $or: [
+        { leaseExpiresAt: { $exists: false } },
+        { leaseExpiresAt: null },
+        { leaseExpiresAt: { $lte: new Date(now) } },
+      ],
+    },
+    {
+      $inc: { orphanRequeueCount: 1 },
+      $set: { status: 'queued', workerId: null, leaseExpiresAt: null },
+    },
+    { new: true },
+  ).catch(() => null)
+
+  if (!updated) return false
+  const nextAttempt = Math.max(Number(updated.attempts || 0), Number(updated.orphanRequeueCount || 0))
+  _orphanRequeueGuard.set(jid, { lastAt: now, count: nextAttempt })
+
+  if (nextAttempt > JOB_MAX_ATTEMPTS) {
+    const errMsg = `Job exceeded retry limit (${JOB_MAX_ATTEMPTS}/${JOB_MAX_ATTEMPTS}) after server restart. Please retry.`
+    await ReportJob.updateOne(
+      { _id: job._id },
+      { $set: { status: 'failed', workerId: null, leaseExpiresAt: null, error: errMsg }, $unset: { activeKey: '' } },
+    ).catch(() => {})
+    _orphanRequeueGuard.delete(jid)
+    bus.emit(jid, { at: new Date().toISOString(), stage: 'job_failed', message: errMsg, agent: 'all' })
+    return false
+  }
+
+  const resumed = resumeOrphanJob(jid, String(job.userId), job.semanticProfile, job.sessionId)
+  if (resumed) console.log(`[ReportJob] orphan job ${jid} re-queued after restart (attempt=${nextAttempt}/${JOB_MAX_ATTEMPTS})`)
   return resumed
 }
 
@@ -689,8 +736,8 @@ async function sweepOrphanJobs() {
       .select('_id status userId sessionId leaseExpiresAt').lean()
     for (const stub of stale) {
       const job = await ReportJob.findById(stub._id)
-        .select('_id status userId semanticProfile sessionId leaseExpiresAt').lean().catch(() => null)
-      if (job) maybeResumeOrphan(job)
+        .select('_id status userId semanticProfile sessionId leaseExpiresAt attempts orphanRequeueCount').lean().catch(() => null)
+      if (job) await maybeResumeOrphan(job)
       await new Promise((r) => setImmediate(r)) // event loop ko saans
     }
   } catch (_e) { /* next sweep retries */ }
@@ -747,8 +794,8 @@ router.get('/:id', pollJobLimiter, async (req, res) => {
 
     if ((job.status === 'queued' || job.status === 'running') && !isLeaseLive(job)
         && reportJobQueue.positionOf(String(job._id)) === -1 && !running.has(String(job._id))) {
-      const full = await ReportJob.findById(req.params.id).select('status userId semanticProfile sessionId leaseExpiresAt').lean().catch(() => null)
-      if (full) maybeResumeOrphan(full)
+      const full = await ReportJob.findById(req.params.id).select('status userId semanticProfile sessionId leaseExpiresAt attempts orphanRequeueCount').lean().catch(() => null)
+      if (full) await maybeResumeOrphan(full)
     }
     delete job.leaseExpiresAt
     // Round12: job.error + job_failed event message internal err.message

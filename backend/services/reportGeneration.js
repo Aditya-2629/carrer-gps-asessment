@@ -1383,14 +1383,15 @@ export async function generateReportBundle(params = {}, options = {}) {
       ? resumeJson.links.map((l) => (typeof l === 'string' ? l : l?.url || l?.href || ''))
       : []),
   ]
-  const resumeLinkedinUrl = (!submittedLinkedinInput && !hasExplicitLinkedinOptOut)
-    ? (resumeLinkedinCandidates
-        .map((c) => (typeof c === 'string' ? (normalizeLinkedInUrl(c) || extractLinkedInUrl(c)) : ''))
-        .find((u) => u && _hasRealLiSlug(u)) || '')
-    : ''
-  const rawLinkedinInput = hasExplicitLinkedinOptOut ? '' : (submittedLinkedinInput || resumeLinkedinUrl)
+  // Rule (Phase 6L): NEVER scrape or bridge a LinkedIn URL solely from the parsed resume PDF.
+  // Only run LinkedIn scraping when the user explicitly submitted a valid /in/<slug> URL
+  // in the form (source === 'form') AND skipLinkedin !== true.
+  const rawLinkedinInput = hasExplicitLinkedinOptOut ? '' : submittedLinkedinInput
   const effectiveLinkedinUrl = rawLinkedinInput ? (normalizeLinkedInUrl(rawLinkedinInput) || rawLinkedinInput) : ''
-  const _linkedinSource = hasExplicitLinkedinOptOut ? 'off' : submittedLinkedinInput ? 'form' : resumeLinkedinUrl ? 'resume' : 'none'
+  const _linkedinSource = hasExplicitLinkedinOptOut ? 'off' : submittedLinkedinInput ? 'form' : 'none'
+  if (!effectiveLinkedinUrl) {
+    console.log('[ReportGen] linkedin_skipped reason=off_or_no_form_url')
+  }
   console.log(`[ReportGen] linkedin_decision skipLinkedin=${hasExplicitLinkedinOptOut} hasUrl=${Boolean(effectiveLinkedinUrl)} source=${_linkedinSource}`)
 
   let liveLinkedinData = null
