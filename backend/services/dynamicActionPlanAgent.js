@@ -989,7 +989,7 @@ Respond in STRICT JSON format matching the schema provided.`
 
   const triedList = (Array.isArray(answers.alreadyTried) ? answers.alreadyTried : (answers.alreadyTried ? [answers.alreadyTried] : []))
     .map((x) => answerText(x)).filter(Boolean)
-  const userPrompt = `HARD OUTPUT CONSTRAINTS (attempt #1 MUST pass these):\n- Do NOT invent callback percentages, interview rates, or outcome counts absent from the context below.\n- Do NOT repeat any tactic listed in ALREADY_TRIED_DO_NOT_REPEAT — prescribe different, deeper next steps instead.\n${triedList.length ? `ALREADY_TRIED_DO_NOT_REPEAT (MANDATORY — attempt #1 fails if any step repeats these):
+  const userPrompt = `HARD OUTPUT CONSTRAINTS (attempt #1 MUST pass these):\n- Do NOT invent callback percentages, interview rates, or outcome counts absent from the context below.\n- NEVER name tools, CRMs, or platforms outside the Verified Technical Skills or Missing JD Skills lists below (do NOT suggest HubSpot, Salesforce, or other unverified tools absent from the lists).\n- NEVER prescribe mass-application volume (e.g. 50-60 apps/day or 380+/wk).\n- Do NOT repeat any tactic listed in ALREADY_TRIED_DO_NOT_REPEAT — prescribe different, deeper next steps instead.\n${triedList.length ? `ALREADY_TRIED_DO_NOT_REPEAT (MANDATORY — attempt #1 fails if any step repeats these):
 ${triedList.map((t) => `- ${t}`).join('\n')}
 Prescribe DIFFERENT concrete next steps that go one level deeper instead of repeating any item above.
 

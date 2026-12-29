@@ -89,11 +89,18 @@ function cloneJsonSafe(value) {
 
 function cacheKey(report, options) {
   try {
-    const hash = crypto.createHash('sha256').update(JSON.stringify(report || {})).digest('hex')
     const pct = Number.isFinite(Number(options?.teaserVisiblePercent))
       ? Math.min(95, Math.max(10, Number(options.teaserVisiblePercent)))
       : 50
-    return `${hash}|${options?.teaserModeEnabled ? 1 : 0}|${options?.reportUnlocked ? 1 : 0}|${pct}`
+    const modeSuffix = `${options?.teaserModeEnabled ? 1 : 0}|${options?.reportUnlocked ? 1 : 0}|${pct}`
+    // Fast O(1) cache key when report carries a stable ID/timestamp (avoids re-stringifying 500KB+ on every poll)
+    const fastId = report?._id || report?.reportId || report?.jobId || report?.id
+    const fastVer = report?.updatedAt || report?.generatedAt || report?.canonicalNumbers?.overallScore || ''
+    if (fastId && fastVer !== '') {
+      return `id:${String(fastId)}|${String(fastVer)}|${modeSuffix}`
+    }
+    const hash = crypto.createHash('sha256').update(JSON.stringify(report || {})).digest('hex')
+    return `${hash}|${modeSuffix}`
   } catch {
     return null
   }

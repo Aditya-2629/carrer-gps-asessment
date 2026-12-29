@@ -17,7 +17,7 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId: _currentP
     reportData?.resume_agent?.candidateSnapshot?.targetRole ||
     reportData?.resume_json?.target_role ||
     reportData?.user_answers?.targetRole ||
-    'Software Engineer'
+    'Target Role'
 
   const sevenDayPlan =
     (Array.isArray(reportData?.sevenDayQuickPlan) && reportData.sevenDayQuickPlan.length > 0)

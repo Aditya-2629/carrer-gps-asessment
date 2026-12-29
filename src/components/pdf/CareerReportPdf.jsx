@@ -514,7 +514,7 @@ export default function CareerReportPdf({ reportData = {} }) {
     reportData?.target_role ||
     reportData?.resume_json?.target_role ||
     reportData?.user_answers?.targetRole,
-    'Software Engineer'
+    'Target Role'
   )
 
   const reportDate = new Date().toLocaleDateString('en-US', {

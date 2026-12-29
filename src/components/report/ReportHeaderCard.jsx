@@ -42,7 +42,7 @@ export default function ReportHeaderCard({ candidateData }) {
           </div>
           <div className="space-y-1">
             <h4 className="text-sm font-semibold text-[var(--text-primary)]" style={{ fontFamily: 'var(--font-head)' }}>
-              {name || 'Candidate'} — {targetRole || 'Software Engineer'}
+              {name || 'Candidate'} — {targetRole || 'Target Role'}
             </h4>
             <p className="text-xs text-[var(--text-muted)] leading-relaxed">
               Diagnostic assessment based on submitted resume, role specialization criteria, and pipeline conversion benchmarks.

@@ -120,7 +120,10 @@ export function checkSynthesisSummary(input = {}, ctxIn = {}) {
   if (summary && summaryTouches.length < 2) {
     flags.push({ type: 'summary_generic_swap', severity: 'review', touches: summaryTouches.length, fix: 'The summary could fit any candidate; add at least 2 real details (skill/company/funnel number).' })
   }
-  if ((diagnosis || pivot) && bottleneckTouches.length < 1) {
+  // Combined specificity guard: if summary already carries >= 2 real candidate
+  // details (e.g. summaryTouches=9), do NOT throw away the whole synthesis and
+  // force a 3x retry + template fallback solely because bottleneck had 0 touches.
+  if ((diagnosis || pivot) && bottleneckTouches.length < 1 && summaryTouches.length < 2) {
     flags.push({ type: 'bottleneck_generic_swap', severity: 'review', touches: 0, fix: 'The bottleneck is not tied to the cause of the candidate; tie it with a real funnel/skill number.' })
   }
   if (diagnosis && pivot && norm(diagnosis) === norm(pivot)) {
