@@ -351,8 +351,13 @@ export const saveAnswers = async (req, res) => {
     // galat profile scrape class). Ab wahi strict normalizer jo scrape
     // lane use karta hai: explicit field = poora URL valid ho, baaki
     // answers = token-boundary extraction. Store canonical URL hi hoga.
+    // Phase 6R item 1: explicit skipLinkedin wins over every URL
+    // token anywhere in answers — a cleared LinkedIn never resurrects
+    // from resume/other-field text.
+    const explicitSkipLinkedin = answers.skipLinkedin === true || answers.skipLinkedin === 'true' ||
+      semanticProfile?.skipLinkedin === true || semanticProfile?.answers?.skipLinkedin === true
     let extractedLinkedinUrl = null
-    const explicitUrlCandidates = [answers.linkedin, answers.linkedinUrl, answers['linkedin-url']]
+    const explicitUrlCandidates = explicitSkipLinkedin ? [] : [answers.linkedin, answers.linkedinUrl, answers['linkedin-url']]
     for (const candidate of explicitUrlCandidates) {
       const normalized = typeof candidate === 'string' ? normalizeLinkedInUrl(candidate) : ''
       if (normalized) {
@@ -360,7 +365,7 @@ export const saveAnswers = async (req, res) => {
         break
       }
     }
-    if (!extractedLinkedinUrl) {
+    if (!extractedLinkedinUrl && !explicitSkipLinkedin) {
       for (const [, val] of Object.entries(answers)) {
         const extracted = typeof val === 'string' ? extractLinkedInUrl(val) : ''
         if (extracted) {
@@ -378,6 +383,29 @@ export const saveAnswers = async (req, res) => {
     if (extractedLinkedinUrl && user.answers && typeof user.answers === 'object') {
       user.answers.linkedin = extractedLinkedinUrl
       user.answers.linkedinUrl = extractedLinkedinUrl
+    }
+    // Persist the opt-out itself (was dropped by VALID_FORM_KEYS):
+    // no submitted URL = skip, so generation/report hide LinkedIn.
+    const skipLinkedin = explicitSkipLinkedin || !extractedLinkedinUrl
+    if (user.answers && typeof user.answers === 'object') {
+      user.answers.skipLinkedin = skipLinkedin
+      if (skipLinkedin) {
+        user.answers.linkedin = ''
+        user.answers.linkedinUrl = ''
+      }
+    }
+    if (user.semanticProfile && typeof user.semanticProfile === 'object') {
+      user.semanticProfile = {
+        ...user.semanticProfile,
+        skipLinkedin,
+        linkedinUrl: skipLinkedin ? '' : extractedLinkedinUrl,
+        answers: {
+          ...(user.semanticProfile.answers && typeof user.semanticProfile.answers === 'object' ? user.semanticProfile.answers : {}),
+          linkedin: skipLinkedin ? '' : extractedLinkedinUrl,
+          linkedinUrl: skipLinkedin ? '' : extractedLinkedinUrl,
+          skipLinkedin,
+        },
+      }
     }
 
     const previousSlug =
@@ -722,7 +750,10 @@ export const generateReport = async (req, res) => {
       // Stored user.linkedinUrl bhi valid source hai (saveAnswers ne
       // wahi canonical URL rakha tha). Pehle sirf answers dekhe jaate
       // the; answers mein key na ho to stored URL wipe ho jaata tha.
-      const submittedLiUrl = normalizeLinkedInUrl(String(
+      const skipLinkedin = req.body?.skipLinkedin === true || req.body?.skipLinkedin === 'true' ||
+        semanticProfile?.skipLinkedin === true || semanticProfile?.answers?.skipLinkedin === true ||
+        existingUser?.answers?.skipLinkedin === true
+      const submittedLiUrl = skipLinkedin ? '' : normalizeLinkedInUrl(String(
         req.body?.linkedinUrl ??
         req.body?.linkedin ??
         existingUser?.answers?.linkedin ??
@@ -756,7 +787,7 @@ export const generateReport = async (req, res) => {
       ).catch(() => {})
 
       // Phase 4: Single-Pass High-Speed Report Generation (<8s target)
-      const { user, aiReport } = await generateReportBundle({ userId, semanticProfile, runId: reportRunId })
+      const { user, aiReport } = await generateReportBundle({ userId, semanticProfile, skipLinkedin, linkedinUrl: submittedLiUrl, runId: reportRunId })
       await costTracker.reconcileCandidateCosts({ userId, sessionId }).catch(() => {})
       const totalElapsed = Date.now() - reportStartTime
       console.log(`[AssessmentController] Report successfully finalized and saved to MongoDB in ${totalElapsed}ms.`)

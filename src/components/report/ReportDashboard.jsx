@@ -1243,6 +1243,20 @@ function ReportDashboardContent({ sharedReportId = null }) {
     else if (isMockPreview) reportData.linkedin_agent = MOCK_REPORT.linkedin_agent
   }
 
+  // Phase 6R item 1: LinkedIn OFF = no LinkedIn tab (sticky + bottom),
+  // no LinkedIn section (even via #linkedin hash), denominator /75.
+  const linkedinOmitted = Boolean(
+    reportData.linkedinSectionOmitted === true ||
+    reportData.linkedin_agent?.linkedinSectionOmitted === true ||
+    reportData.skipLinkedin === true ||
+    reportData.user_answers?.skipLinkedin === true ||
+    reportData.user_answers?.skipLinkedin === 'true' ||
+    (reportData.linkedin_agent?.dataAvailable === false &&
+      reportData.linkedin_agent?.unavailableReason === 'not_provided')
+  )
+  const visibleTabs = linkedinOmitted ? COCKPIT_TABS.filter((t) => t.id !== 'linkedin') : COCKPIT_TABS
+  const effectiveActiveTab = linkedinOmitted && activeTab === 'linkedin' ? 'overview' : activeTab
+
   // Dynamic client-side backfill if assessment metrics or bottlenecks are missing or stuck on Phase 1 fallback
   if (!reportData.primary_bottleneck || !reportData.phase?.shortName || reportData.phase?.name === 'Resume → Screening Call') {
     try {
@@ -1326,7 +1340,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
 
     if (targetId === 'resume-ai' || targetId === 'resume') {
       handleTabChange('resume')
-    } else if (targetId === 'linkedin-ai' || targetId === 'linkedin') {
+    } else if ((targetId === 'linkedin-ai' || targetId === 'linkedin') && !linkedinOmitted) {
       handleTabChange('linkedin')
     } else {
       handleTabChange('overview')
@@ -1446,7 +1460,8 @@ function ReportDashboardContent({ sharedReportId = null }) {
 
       {/* ─── Sticky Story Navigation Bar ─── */}
       <StickyReportNav
-        activeTab={activeTab}
+        activeTab={effectiveActiveTab}
+        tabs={visibleTabs}
         onTabChange={handleTabChange}
         candidateName={candidateName}
         targetRole={targetRole}
@@ -1485,7 +1500,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
         {/* Screen View (100% Full-Width Editorial Layout) */}
         <div className="print:hidden space-y-10 w-full">
           <AnimatePresence mode="wait">
-            {activeTab === 'overview' && (
+            {effectiveActiveTab === 'overview' && (
               <motion.div
                 key="overview"
                 initial={{ opacity: 0, y: 8 }}
@@ -1551,7 +1566,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
               </motion.div>
             )}
 
-            {activeTab === 'resume' && (
+            {effectiveActiveTab === 'resume' && (
               <motion.div
                 key="resume"
                 initial={{ opacity: 0, y: 8 }}
@@ -1570,7 +1585,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
               </motion.div>
             )}
 
-            {activeTab === 'linkedin' && (
+            {effectiveActiveTab === 'linkedin' && !linkedinOmitted && (
               <motion.div
                 key="linkedin"
                 initial={{ opacity: 0, y: 8 }}
@@ -1605,11 +1620,9 @@ function ReportDashboardContent({ sharedReportId = null }) {
 
           {/* Interactive Bottom Section Navigation Controls */}
           <ReportBottomNav
-            activeTab={activeTab}
+            activeTab={effectiveActiveTab}
             onTabChange={handleTabChange}
-            tabs={Boolean(reportData?.linkedinSectionOmitted === true || reportData?.linkedin_agent?.linkedinSectionOmitted === true)
-              ? COCKPIT_TABS.filter((t) => t.id !== 'linkedin')
-              : COCKPIT_TABS}
+            tabs={visibleTabs}
             onBookCall={handleBookCall}
           />
         </div>
@@ -1627,7 +1640,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
 
       {/* ─── Living Copilot 1+3 Combo: Transparent Floating 3D Mascot + Scroll-Along Thinking Cloud ─── */}
       <CraftureLivingCopilot
-        activeTab={activeTab}
+        activeTab={effectiveActiveTab}
         isUnlockModalOpen={unlockModalState.open}
         isReportUnlocked={!isTeaserLocked}
       />

@@ -218,7 +218,10 @@ export default function CraftureLivingCopilot({
       const h = window.innerHeight || 640
       const mascotW = w < 640 ? 120 : 160
       const mascotH = w < 640 ? 120 : 160
-      const bottomOffset = isAssessment ? 70 : 90
+      // Phase 6R item 4: same anchor questionnaire + report.
+      // bottom 79px => mascot bottom edge y=546 in a 625px viewport
+      // (target y544-548), above the Feedback pill.
+      const bottomOffset = 79
       const rightOffset = w < 640 ? 16 : 28
 
       const maxUp = -(h - bottomOffset - mascotH)
@@ -1023,7 +1026,7 @@ export default function CraftureLivingCopilot({
   return (
     <div
       data-floating="mascot"
-      className={`hidden lg:flex fixed bottom-[4.85rem] right-6 z-40 pointer-events-none select-none print:hidden flex-col items-end max-w-[calc(100vw-1.5rem)]`}
+      className={`hidden lg:flex fixed bottom-[79px] right-6 z-40 pointer-events-none select-none print:hidden flex-col items-end max-w-[calc(100vw-1.5rem)]`}
       aria-label="Crafture Living Copilot Companion"
     >
       {/* ─── Studio-Grade Forest Green Mascot (Locked 148px desktop / mobile 76px (390px overlap fix)) ─── */}

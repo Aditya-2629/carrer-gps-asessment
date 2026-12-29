@@ -27,7 +27,7 @@ import pdfCtaBanner from '../../assets/images/pdf-cta-banner.jpg'
 import { buildHiringManagerBooleanQuery } from '../../lib/hiringManagerQuery'
 import { safeHref } from '../../lib/safeHref' // Round26: PDF Link src scheme guard (web Round12, PDF bacha tha)
 import { isPublicHttpsImageUrl } from '../../lib/publicHttpsImageUrl.js' // Round29 PDF image http/private-host guard
-import { getCareerHealthAxes, resolveFourPillars, resolveTopPriorities, resolveReportPhase, resolveReportUnlocked, repairJoinedWords, ensureOpenToWork, resolveOverallDisplay, resolveReportFunnel, resolveBulletRewrites } from '../../lib/reportMetrics'
+import { getCareerHealthAxes, resolveFourPillars, resolveTopPriorities, resolveReportPhase, resolveReportUnlocked, repairJoinedWords, ensureOpenToWork, resolveOverallDisplay, resolveReportFunnel, resolveBulletRewrites, resolveCanonicalIdentity } from '../../lib/reportMetrics'
 
 // Disable automatic hyphenation across the entire document to avoid awkward "En-gineer" splits
 Font.registerHyphenationCallback((word) => [word])
@@ -500,22 +500,17 @@ const styles = StyleSheet.create({
 
 export default function CareerReportPdf({ reportData = {} }) {
   // Candidate & Target Role Identification
-  const candidateName = safeStr(
-    reportData?.resume_json?.candidate?.name ||
-    reportData?.resume_agent?.candidateSnapshot?.name ||
-    reportData?.resume_json?.candidate_name ||
-    reportData?.user_answers?.name,
-    'Candidate'
-  )
-
-  const targetRole = safeStr(
-    reportData?.resume_agent?.candidateSnapshot?.targetRole ||
-    reportData?.targetRole ||
-    reportData?.target_role ||
-    reportData?.resume_json?.target_role ||
-    reportData?.user_answers?.targetRole,
-    'Target Role'
-  )
+  // Phase 6R item 2: PDF reads the same canonical identity as web —
+  // user-entered target/location/yoe win, current role stays separate.
+  const identity = resolveCanonicalIdentity(reportData)
+  const candidateName = safeStr(identity.name || reportData?.resume_json?.candidate_name, 'Candidate')
+  const targetRole = safeStr(identity.targetGoal, 'Target Role')
+  const identityLine = [
+    identity.currentRole && identity.currentRole !== identity.targetGoal
+      ? `Current: ${identity.currentRole}` : '',
+    identity.yearsOfExperience != null ? `${identity.yearsOfExperience} yrs experience` : '',
+    identity.location || '',
+  ].filter(Boolean).join(' • ')
 
   const reportDate = new Date().toLocaleDateString('en-US', {
     month: 'short',
@@ -915,7 +910,7 @@ export default function CareerReportPdf({ reportData = {} }) {
 
           {/* Target Role & Meta */}
           <Text style={{ fontSize: 7.8, color: '#475569', lineHeight: 1.28, marginTop: 2, marginBottom: 6 }}>
-            {targetRole} • {reportDate}
+            {targetRole}{identityLine ? ` • ${identityLine}` : ''} • {reportDate}
           </Text>
 
           {/* 1-Line Diagnostic Summary */}

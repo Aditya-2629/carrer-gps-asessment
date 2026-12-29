@@ -21,15 +21,41 @@ function pillarFrom(sbEntry, fallback100) {
   const pts = num(sbEntry.points)
   if (pts != null) return clamp25(pts)
   const s = num(sbEntry.score)
-  if (s != null) return s <= 25 ? clamp25(s) : to25(s)
+  if (s != null) {
+    // Phase 6R single scale (backend pillarFrom mirror): declared
+    // maxScore wins; a low /100 score is never read as /25 points.
+    const max = num(sbEntry.maxScore) ?? num(sbEntry.maxPoints) ?? num(sbEntry.max)
+    if (max === 25) return clamp25(s)
+    if (max === 100) return to25(s)
+    const pct = num(sbEntry.percentage)
+    if (pct != null && Math.abs(pct - s) <= 1 && Math.abs(pct - s * 4) > 1) return to25(s)
+    return s <= 25 ? clamp25(s) : to25(s)
+  }
   return to25(num(fallback100))
 }
 
+
+/** Phase 6R item 1: LinkedIn OFF/omitted — pillar excluded from the
+ * denominator (partial /75, never /100 with a stale LinkedIn score). */
+export function isLinkedinOmitted(reportData) {
+  return Boolean(
+    reportData?.linkedinSectionOmitted === true ||
+    reportData?.linkedin_agent?.linkedinSectionOmitted === true ||
+    reportData?.skipLinkedin === true ||
+    reportData?.user_answers?.skipLinkedin === true ||
+    reportData?.user_answers?.skipLinkedin === 'true' ||
+    reportData?.answers?.skipLinkedin === true ||
+    (reportData?.linkedin_agent?.dataAvailable === false &&
+      reportData?.linkedin_agent?.unavailableReason === 'not_provided')
+  )
+}
+
 export function resolveFourPillars(reportData) {
+  const linkedinOmitted = isLinkedinOmitted(reportData)
   const cnPillars = reportData?.canonicalNumbers?.pillars
   if (cnPillars && typeof cnPillars === 'object') {
-    const parts = [cnPillars.resume25, cnPillars.linkedin25, cnPillars.outbound25, cnPillars.interview25]
-      .map((v) => (typeof v === 'number' && Number.isFinite(v) ? v : null))
+    const parts = [cnPillars.resume25, linkedinOmitted ? null : cnPillars.linkedin25, cnPillars.outbound25, cnPillars.interview25]
+      .map((v) => (typeof v === 'number' && Number.isFinite(v) ? clamp25(v) : null))
     const measured = parts.filter((v) => v != null)
     const partialScore = measured.reduce((a, b) => a + b, 0)
     return {
@@ -46,7 +72,8 @@ export function resolveFourPillars(reportData) {
   const resume25 = pillarFrom(sb.resume, reportData?.resume_agent?.dashboard?.score)
   // LinkedIn pillar derives from the ONE LinkedIn score; not assessed = null, never 0 or a default.
   let linkedin25 = pillarFrom(sb.linkedin, liAssessed ? liScore : null)
-  if (liAssessed) linkedin25 = to25(liScore)
+  if (linkedinOmitted) linkedin25 = null
+  else if (liAssessed) linkedin25 = to25(liScore)
   else if (reportData?.linkedin_agent && reportData.linkedin_agent.dataAvailable === false) linkedin25 = null
   const outbound25 = pillarFrom(sb.outbound || sb.outreach, reportData?.scores?.outreach?.score)
   const interview25 = pillarFrom(sb.interview || sb.interviews, reportData?.scores?.interview?.score)
@@ -76,7 +103,19 @@ export function resolveOverallDisplay(reportData) {
   // 28 Dec canonical stamp pehle — header/body/resume ek hi number,
   // locked (teaser) aur unlocked dono mein wahi.
   const cn = reportData?.canonicalNumbers
+  if (isLinkedinOmitted(reportData)) {
+    const pillars = resolveFourPillars(reportData)
+    if (pillars.measuredCount > 0 && pillars.partialMax > 0) {
+      return { score: pillars.partialScore, max: pillars.partialMax, isPartial: true, measuredCount: pillars.measuredCount }
+    }
+    return null
+  }
   if (cn && typeof cn === 'object') {
+    // Phase 6R: displayed pillars must sum to the displayed overall.
+    const fromPillars = resolveFourPillars(reportData)
+    if (fromPillars.overallScore != null) {
+      return { score: fromPillars.overallScore, max: 100, isPartial: false, measuredCount: 4 }
+    }
     if (typeof cn.overallScore === 'number') {
       return { score: cn.overallScore, max: 100, isPartial: false, measuredCount: cn.measuredPillars ?? 4 }
     }
@@ -287,7 +326,7 @@ export function getCareerHealthAxes(reportData) {
     { key: 'impact', subject: 'Resume proof', label: 'Resume proof (numbers in bullets)', current: num(grades.impact?.score) ?? num(raw.impactAndMetrics) ?? (reportData?.resume_agent?.dashboard?.quantification?.totalBullets>0 ? Math.round(reportData.resume_agent.dashboard.quantification.quantifiedBullets/reportData.resume_agent.dashboard.quantification.totalBullets*100) : null), desc: 'How many bullets show a measurable result' },
     { key: 'ats', subject: 'Readability', label: 'Resume readability for software', current: num(grades.ats_readability?.score) ?? num(raw.atsCompatibility) ?? pct(pillars.resume25), desc: 'Layout and headings a parser can read' },
     { key: 'market', subject: 'Keyword match', label: 'Job keyword match', current: num(ka.marketMatchPct) ?? num(ka.matchPercent) ?? num(raw.marketAlignment) ?? ((ka.matchedInExperience?.length||0)+(ka.missingFromResume?.length||0)>0 ? Math.round(ka.matchedInExperience.length/((ka.matchedInExperience.length)+(ka.missingFromResume.length))*100) : null), desc: 'Skills real job posts ask for, proven in your bullets' },
-    { key: 'positioning', subject: 'LinkedIn', label: 'LinkedIn visibility', current: resolveLinkedInIdentity(reportData, null).score, desc: 'The one LinkedIn score, same as the LinkedIn section' },
+    { key: 'positioning', subject: 'LinkedIn', label: 'LinkedIn visibility', current: isLinkedinOmitted(reportData) ? null : resolveLinkedInIdentity(reportData, null).score, desc: 'The one LinkedIn score, same as the LinkedIn section' },
     { key: 'outbound', subject: 'Applications', label: 'Applications & referrals', current: pct(pillars.outbound25), desc: 'Same value as the Applications part of your overall score' },
     { key: 'interview', subject: 'Interviews', label: 'Interview conversion', current: pct(pillars.interview25), desc: 'Same value as the Interviews part of your overall score' },
   ]
@@ -457,4 +496,41 @@ export function resolveBulletRewrites(reportData) {
     out.push(stamp({ ...b, original: orig }, b))
   }
   return out
+}
+
+/** Phase 6R item 2 — ONE identity on web/PDF: questionnaire-entered
+ * yoe/location/current-vs-target beat resume inference; the two
+ * roles never fall back into each other; phoneSkipped = no phone. */
+export function resolveCanonicalIdentity(reportData) {
+  const ua = reportData?.user_answers || reportData?.answers || reportData?.formData || {}
+  const ci = reportData?.canonicalIdentity || {}
+  const cs = reportData?.resume_agent?.candidateSnapshot || {}
+  const rj = reportData?.resume_json || {}
+  const cand = rj.candidate || {}
+  const txt = (v) => (typeof v === 'string' && v.trim() ? v.trim() : '')
+  const first = (...vals) => { for (const v of vals) { const t = txt(v); if (t) return t } return null }
+  const years = (v) => {
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 60) return v
+    if (typeof v === 'string') {
+      const m = v.trim().match(/^(\d+(?:\.\d+)?)\s*(?:\+?\s*(?:yrs?|years?))?$/i)
+      if (m) return Number(m[1])
+    }
+    return null
+  }
+  const firstYears = (...vals) => { for (const v of vals) { const n = years(v); if (n != null) return n } return null }
+  const phoneSkipped = ua.phoneSkipped === true || ci.phoneSkipped === true ||
+    (Object.prototype.hasOwnProperty.call(ua, 'phone') && !txt(ua.phone))
+  return {
+    name: first(ua.name, ua.fullName, ci.name, cand.name, cs.name),
+    currentRole: first(ua.currentRole, ci.currentRole, cand.currentRole, cand.role,
+      rj.experiences?.[0]?.role, rj.experience?.[0]?.role, cs.currentRole),
+    targetGoal: first(ua.targetRole, ua.targetGoal, ci.targetGoal, reportData?.target_role,
+      reportData?.targetRole, cs.targetRole, cand.targetRole, rj.target_role),
+    location: first(ua.location, ci.location, cs.location, cand.location, rj.contact?.location, rj.location),
+    yearsOfExperience: firstYears(ua.yoe, ua.experienceYears, ua.yearsOfExperience, ua.experience,
+      ci.yearsOfExperience, cs.yearsOfExperience, cs.yearsExperience,
+      rj.totalExperienceYears, reportData?.experience_years),
+    phone: phoneSkipped ? '' : (first(ua.phone, ci.phone, cand.phone) || ''),
+    phoneSkipped,
+  }
 }

@@ -62,5 +62,5 @@ for (const rel of ['../../src/components/report/ReportHeaderCard.jsx', '../../sr
 const funnelSrc = fs.readFileSync(new URL('../../src/components/ui/FunnelGridInput.jsx', import.meta.url), 'utf8')
 assert.ok(funnelSrc.includes('99999'), 'FunnelGridInput must accept typed 280')
 const mascotSrc = fs.readFileSync(new URL('../../src/components/report/CraftureLivingCopilot.jsx', import.meta.url), 'utf8')
-assert.ok(mascotSrc.includes('fixed bottom-[4.85rem] right-6'), 'Mascot must sit at identical bottom-[4.85rem] on both surfaces')
+assert.ok(mascotSrc.includes('fixed bottom-[79px] right-6'), 'Mascot must sit at identical bottom-[79px] (y=546 at 625px viewport, Phase6R) on both surfaces')
 console.log('[PASS] Phase 6Q complete verification passed (0 paid calls)')

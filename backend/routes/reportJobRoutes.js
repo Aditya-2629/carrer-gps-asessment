@@ -174,14 +174,20 @@ router.post('/', createJobLimiter, async (req, res) => {
       parsedProfile?.linkedinUrl ??
       parsedProfile?.answers?.linkedin ??
       parsedProfile?.answers?.linkedinUrl ??
+      // Semantic-profile shape: linkedin: { rawAnswer: '<url>' | '' }
+      (typeof parsedProfile?.linkedin === 'string' ? parsedProfile.linkedin : parsedProfile?.linkedin?.rawAnswer) ??
       ''
     ).trim()
+    const _hasSemanticLinkedinAnswer = Boolean(parsedProfile && typeof parsedProfile === 'object' &&
+      parsedProfile.linkedin && typeof parsedProfile.linkedin === 'object' &&
+      Object.prototype.hasOwnProperty.call(parsedProfile.linkedin, 'rawAnswer'))
     const _explicitSkipLi =
       req.body?.skipLinkedin === true ||
       req.body?.skipLinkedin === 'true' ||
       parsedProfile?.skipLinkedin === true ||
       parsedProfile?.answers?.skipLinkedin === true ||
       parsedProfile?.answers?.skipLinkedin === 'true' ||
+      (_reqLiUrl === '' && _hasSemanticLinkedinAnswer) ||
       (_reqLiUrl === '' && (parsedProfile?.answers && (Object.prototype.hasOwnProperty.call(parsedProfile.answers, 'linkedin') || Object.prototype.hasOwnProperty.call(parsedProfile.answers, 'linkedinUrl')))) ||
       (_reqLiUrl !== '' && (_liOffSentinel(_reqLiUrl) || !_hasLiSlug(_reqLiUrl)))
     if (_explicitSkipLi) {
@@ -518,7 +524,10 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
       runId: jobId,
       jobId,
       semanticProfile,
-      skipLinkedin: Boolean(semanticProfile?.skipLinkedin === true || semanticProfile?.answers?.skipLinkedin === true || semanticProfile?.answers?.skipLinkedin === 'true'),
+      skipLinkedin: Boolean(semanticProfile?.skipLinkedin === true || semanticProfile?.answers?.skipLinkedin === true || semanticProfile?.answers?.skipLinkedin === 'true' ||
+        (semanticProfile?.linkedin && typeof semanticProfile.linkedin === 'object' &&
+          Object.prototype.hasOwnProperty.call(semanticProfile.linkedin, 'rawAnswer') &&
+          !String(semanticProfile.linkedin.rawAnswer || '').trim().match(/linkedin\.com\/in\/([^/?#\s]+)/i)?.[1])),
       targetJobDescription: semanticProfile?.targetJobDescription || '',
       marketData: resolvedMarketData || null,
       onProgress: ({ stage, message, agent }) => pushEvent(job, stage, message, agent || null),

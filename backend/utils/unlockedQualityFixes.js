@@ -25,6 +25,7 @@ import {
   ensureNonEmptyRewrites, resolveShippedRewriteText,
   syncShippedRewriteAliases,
 } from './emptyRewriteGuard.js'
+import { stampCanonicalIdentity } from './canonicalIdentity.js'
 import { computeBulletDensity, computeOriginalBulletDensity }
   from '../agents/resume/bulletEngine/metricNumber.js'
 
@@ -116,7 +117,18 @@ function pillarFrom(sbEntry, fallback100) {
   const pts = num(sbEntry.points)
   if (pts != null) return clamp25(pts)
   const s = num(sbEntry.score)
-  if (s != null) return s <= 25 ? clamp25(s) : to25(s)
+  if (s != null) {
+    // Phase 6R single scale: score_breakdown score is /25 (maxScore
+    // 25), four_pillars score is /100 (points /25). A bare <=25 used
+    // to be read as /25 even when it was a low /100 (20/100 -> 20/25
+    // instead of 5/25) once points were stripped. Declared scale wins.
+    const max = num(sbEntry.maxScore) ?? num(sbEntry.maxPoints) ?? num(sbEntry.max)
+    if (max === 25) return clamp25(s)
+    if (max === 100) return to25(s)
+    const pct = num(sbEntry.percentage)
+    if (pct != null && Math.abs(pct - s) <= 1 && Math.abs(pct - s * 4) > 1) return to25(s)
+    return s <= 25 ? clamp25(s) : to25(s)
+  }
   return to25(num(fallback100))
 }
 
@@ -216,14 +228,30 @@ export function isQuantifiedOriginal(bullet) {
  * (verify11 one-source; locked teaser wahi stamp preserve karta hai,
  * isliye locked/unlocked phir bhi ek rahte hain).
  */
+export function isLinkedinOmitted(report) {
+  return Boolean(
+    report?.linkedinSectionOmitted === true ||
+    report?.linkedin_agent?.linkedinSectionOmitted === true ||
+    report?.skipLinkedin === true ||
+    report?.user_answers?.skipLinkedin === true ||
+    report?.user_answers?.skipLinkedin === 'true' ||
+    report?.answers?.skipLinkedin === true ||
+    (report?.linkedin_agent?.dataAvailable === false &&
+      report?.linkedin_agent?.unavailableReason === 'not_provided')
+  )
+}
+
 export function computeCanonicalNumbers(report) {
+  const linkedinOmitted = isLinkedinOmitted(report)
   const sb = report?.score_breakdown || report?.gps_scores?.four_pillars || report?.four_pillars || {}
   const resumeScore = num(report?.resume_agent?.dashboard?.score)
-  const linkedinScore = report?.linkedin_agent?.dataAvailable === false
+  // Phase 6R item 1: omitted LinkedIn never enters the denominator.
+  const linkedinScore = linkedinOmitted || report?.linkedin_agent?.dataAvailable === false
     ? null : num(report?.linkedin_agent?.score)
   const resume25 = pillarFrom(sb.resume, resumeScore)
   let linkedin25 = pillarFrom(sb.linkedin, linkedinScore)
-  if (linkedinScore != null) linkedin25 = to25(linkedinScore)
+  if (linkedinOmitted) linkedin25 = null
+  else if (linkedinScore != null) linkedin25 = to25(linkedinScore)
   else if (report?.linkedin_agent?.dataAvailable === false) linkedin25 = null
   const outbound25 = pillarFrom(sb.outbound || sb.outreach, report?.scores?.outreach?.score)
   const interview25 = pillarFrom(sb.interview || sb.interviews, report?.scores?.interview?.score)
@@ -283,11 +311,24 @@ export function computeCanonicalNumbers(report) {
   // Stored stamp may predate funnel/bullets fields: fill those from
   // the recompute, never drop them.
   const stored = report?.canonicalNumbers
-  if (overallScore == null && stored && typeof stored === 'object' &&
+  if (!linkedinOmitted && overallScore == null && stored && typeof stored === 'object' &&
       !Array.isArray(stored) && num(stored.overallScore) != null) {
+    // Phase 6R: a stored stamp whose pillars don't sum to its
+    // overall (mixed scale) is repaired to the pillar sum — the
+    // pillars are what every surface displays.
+    const sp = stored.pillars && typeof stored.pillars === 'object' ? stored.pillars : null
+    const spVals = sp ? [sp.resume25, sp.linkedin25, sp.outbound25, sp.interview25]
+      .map((v) => (num(v) == null ? null : clamp25(v))) : []
+    const spMeasured = spVals.filter((v) => v != null)
+    const repaired = spMeasured.length === 4
+      ? { pillars: { resume25: spVals[0], linkedin25: spVals[1], outbound25: spVals[2], interview25: spVals[3] },
+          overallScore: spMeasured.reduce((a, b) => a + b, 0),
+          partialScore: spMeasured.reduce((a, b) => a + b, 0), partialMax: 100, measuredPillars: 4 }
+      : {}
     return {
       ...computed,
       ...stored,
+      ...repaired,
       funnel: stored.funnel && typeof stored.funnel === 'object'
         ? stored.funnel : computed.funnel,
       // Shipped bullets in hand beat a stored stamp: old stamps
@@ -744,7 +785,10 @@ export function stampCanonicalNumbers(report) {
     }
   }
   mirrorDensityConsumers(out, canonical)
-  return out
+  // Phase 6R item 2: identity parity on every candidate/admin read —
+  // old reports get the same canonical identity the generator stamps,
+  // so unlock never changes yoe/location/current-vs-target/phone.
+  return stampCanonicalIdentity(out, {})
 }
 
 /**

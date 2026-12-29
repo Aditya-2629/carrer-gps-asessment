@@ -9,7 +9,8 @@ export const VALID_FORM_KEYS = new Set([
   'applications90d', 'recruiterScreens', 'assessments', 'aiInterviews', 'technicalRounds', 'finalRounds', 'offers', 'joiningStatus',
   'interviews', 'humanScreen', 'DropOffStage', 'biggestChallenge', 'biggestProblem', 'alreadyTried', 'frustration',
   'helpNeed', 'visa', 'location', 'experience', 'profileStage',
-  'name', 'email', 'phone', 'linkedin', 'linkedinUrl', 'linkedin-url', 'linkedinData',
+  'name', 'email', 'phone', 'linkedin', 'linkedinUrl', 'linkedin-url', 'linkedinData', 'skipLinkedin',
+  'applications90dBand', 'applications90dExact', 'applications90dIsEstimate',
   'searchDuration', 'prepLevel', 'SwitchReason',
 ])
 

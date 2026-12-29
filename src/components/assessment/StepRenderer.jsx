@@ -97,6 +97,7 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast, st
         setFormData('offers', value.offers ?? null)
         setFormData('joiningStatus', value.joiningStatus || null)
         setFormData('applications90d', value.applications90d ?? null)
+        setFormData('applications90dExact', value.applications90dExact ?? null)
         setFormData('applications90dBand', value.applications90dBand ?? null)
         setFormData('applications90dIsEstimate', value.applications90dIsEstimate === true) // Round80
       } else if (step.name === 'apps30d') {
@@ -310,8 +311,20 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast, st
     }
     if (!validate()) return
 
+    // Phase 6R item 1: cleared LinkedIn = explicit skip; stale scrape
+    // data/cache/promise from an earlier entry must not survive.
+    if (step.name === 'linkedin' && !(typeof formData.linkedin === 'string' && formData.linkedin.trim())) {
+      useAppStore.getState().setFormData('skipLinkedin', true)
+      useAppStore.getState().setFormData('linkedinData', null)
+      if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem('craftureLinkedinScrape')
+      if (typeof window !== 'undefined') {
+        window.__linkedinScrapeInProgress = null
+        window.__linkedinScrapePromise = null
+      }
+    }
     // Step background scrape trigger: non-blocking LinkedIn scrape
     if (step.name === 'linkedin' && typeof formData.linkedin === 'string' && formData.linkedin.trim()) {
+      useAppStore.getState().setFormData('skipLinkedin', false)
       const url = normalizeLinkedInUrl(formData.linkedin.trim()) || formData.linkedin.trim()
       const currentSlug = url.toLowerCase().match(/linkedin\.com\/in\/([^/?#]+)/)?.[1] || ''
       const cachedUrl = formData.linkedinData?.url || formData.linkedinData?.profileUrl || ''

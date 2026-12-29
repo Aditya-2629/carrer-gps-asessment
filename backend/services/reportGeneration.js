@@ -54,6 +54,7 @@ import {
 } from '../utils/emptyRewriteGuard.js'
 import { recomputeWeaveGate } from '../agents/resume/bulletEngine/jdWeaveFallback.js'
 import { applyUnlockedQualityFixes } from '../utils/unlockedQualityFixes.js'
+import { stampCanonicalIdentity, parseYears } from '../utils/canonicalIdentity.js'
 import { buildShippedReport } from '../utils/canonicalShippedSchema.js'
 import { createPipelineRetryBudget } from '../utils/pipelineRetryBudget.js'
 import { computeDensityFromTexts } from '../agents/resume/bulletEngine/metricNumber.js'
@@ -468,13 +469,10 @@ export function deriveFunnelFromAnswers(answers = {}, resumeJson = null) {
   const totalScreens = recruiterScreens
 
   const rj = resumeJson || answers?.resumeJson || answers?.canonicalResume || {}
-  const resolvedExpYears = Number(
-    rj?.totalExperienceYears ??
-    rj?.candidate?.totalExperienceYears ??
-    answers.experienceYears ??
-    answers.yoe ??
-    3
-  )
+  // Phase 6R: candidate-typed yoe beats resume-parsed years.
+  const resolvedExpYears = parseYears(answers.yoe) ?? parseYears(answers.experienceYears)
+    ?? parseYears(answers.yearsOfExperience) ?? parseYears(answers.experience)
+    ?? Number(rj?.totalExperienceYears ?? rj?.candidate?.totalExperienceYears ?? 3)
   const experienceYears = isNaN(resolvedExpYears) ? 3 : resolvedExpYears
 
   // Ek hi entered funnel har jagah: pehle sirf recruiterScreens
@@ -945,14 +943,10 @@ export function performLocalPreTriage(params = {}) {
   const atsCompatibility = Math.min(100, Math.round((verifiedSkills.length >= 4 ? 85 : (verifiedSkills.length > 5 ? 85 : 60))))
   const overallScore = Math.round((marketCoverage * 0.40) + (impactScore * 0.35) + (atsCompatibility * 0.25))
 
-  const experienceYears = Number(
-    resumeJson.totalExperienceYears ||
-    resumeJson.experienceYears ||
-    resumeJson.years_of_experience ||
-    answers.experienceYears ||
-    user?.experienceLevel ||
-    3
-  )
+  const experienceYears = parseYears(answers.yoe) ?? parseYears(answers.experienceYears)
+    ?? parseYears(answers.yearsOfExperience) ?? parseYears(answers.experience)
+    ?? Number(resumeJson.totalExperienceYears || resumeJson.experienceYears
+      || resumeJson.years_of_experience || user?.experienceLevel || 3)
 
   const funnelDiagnosis = derive90dFunnelFromAnswers(answers, overallScore)
   const roleBenchmark = getRoleTechBenchmark90d(targetRole, experienceYears)
@@ -1327,7 +1321,7 @@ export async function generateReportBundle(params = {}, options = {}) {
 
   // Resolve Market Profile & Live Market Data
   const targetJobDescription = params.targetJobDescription || answers?.targetJobDescription || ''
-  const experienceYears = resumeJson?.totalExperienceYears ?? resumeJson?.candidate?.totalExperienceYears ?? null
+  const experienceYears = parseYears(answers.yoe) ?? parseYears(answers.experienceYears) ?? parseYears(answers.yearsOfExperience) ?? parseYears(answers.experience) ?? resumeJson?.totalExperienceYears ?? resumeJson?.candidate?.totalExperienceYears ?? null
   const bucketRes = resolveMarketBucket({
     targetRole,
     targetJobDescription,
@@ -1360,6 +1354,8 @@ export async function generateReportBundle(params = {}, options = {}) {
   }
   const hasExplicitLinkedinOptOut =
     params.skipLinkedin === true ||
+    params.semanticProfile?.skipLinkedin === true ||
+    params.semanticProfile?.answers?.skipLinkedin === true ||
     answers.skipLinkedin === true ||
     answers.skipLinkedin === 'true' ||
     (Object.prototype.hasOwnProperty.call(answers, 'linkedin') && (!String(answers.linkedin || '').trim() || _isOffSentinel(answers.linkedin))) ||
@@ -1743,7 +1739,7 @@ export async function generateReportBundle(params = {}, options = {}) {
   ).then(async (laneLinkedinAgent) => {
     const matchedSituations = matchCandidateSituations({
       targetRole,
-      experienceYears: resumeJson?.totalExperienceYears ?? resumeJson?.candidate?.totalExperienceYears ?? answers.experienceYears ?? 3,
+      experienceYears: parseYears(answers.yoe) ?? parseYears(answers.experienceYears) ?? resumeJson?.totalExperienceYears ?? resumeJson?.candidate?.totalExperienceYears ?? 3,
       answers,
       funnelDiagnosis: triage?.funnelDiagnosis || {},
       roleBenchmark: triage?.roleBenchmark || {},
@@ -1876,7 +1872,7 @@ export async function generateReportBundle(params = {}, options = {}) {
   if (!report.matched_situations) {
     report.matched_situations = matchCandidateSituations({
       targetRole,
-      experienceYears: resumeJson?.totalExperienceYears ?? resumeJson?.candidate?.totalExperienceYears ?? answers.experienceYears ?? 3,
+      experienceYears: parseYears(answers.yoe) ?? parseYears(answers.experienceYears) ?? resumeJson?.totalExperienceYears ?? resumeJson?.candidate?.totalExperienceYears ?? 3,
       answers,
       funnelDiagnosis: report.funnel_diagnosis || triage?.funnelDiagnosis || {},
       roleBenchmark: triage?.roleBenchmark || {},
@@ -2405,6 +2401,7 @@ export async function generateReportBundle(params = {}, options = {}) {
       linkedinSectionOmitted: true,
     }
     report.linkedinSectionOmitted = true
+    report.skipLinkedin = true
     report.linkedin_json = null
     report.linkedin_agent = unavailable
     report.recruiterSeo = null
@@ -2618,6 +2615,10 @@ export async function generateReportBundle(params = {}, options = {}) {
   // guards. Teaser iske baad lagega, numbers locked/unlocked ek rahenge.
   try {
     applyUnlockedQualityFixes(report, { canonicalResume: resumeJson, answers })
+    // Phase 6R item 2: canonical identity (user yoe/location/current
+    // vs target/phoneSkipped) stamped once, before shippedReport —
+    // teaser, unlocked, PDF and admin all read this same truth.
+    Object.assign(report, stampCanonicalIdentity(report, { answers, resumeJson, user }))
   } catch (uqErr) {
     console.warn('[ReportGen] unlocked quality fixes warning:', uqErr.message)
   }

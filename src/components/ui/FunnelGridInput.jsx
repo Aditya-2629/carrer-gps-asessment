@@ -99,6 +99,7 @@ export default function FunnelGridInput({ value, onChange, error }) {
   // No fake defaults: untouched = null (not answered), never 1000 / 0 / 'No Offer Yet'.
   const [funnelData, setFunnelData] = useState({
     applications90d: currentObj.applications90d ?? null,
+    applications90dExact: currentObj.applications90dExact ?? null,
     applications90dBand: currentObj.applications90dBand ?? null,
     applications90dIsEstimate: currentObj.applications90dIsEstimate ?? false,
     recruiterScreens: currentObj.recruiterScreens ?? currentObj.screens ?? null,
@@ -125,6 +126,7 @@ export default function FunnelGridInput({ value, onChange, error }) {
     const updated = {
       ...funnelData,
       applications90dBand: band.id,
+      applications90dExact: null,
       applications90d: band.midpoint,
       applications90dIsEstimate: band.id !== '0' && band.id !== 'not_sure',
     }
@@ -143,6 +145,11 @@ export default function FunnelGridInput({ value, onChange, error }) {
     const updated = {
       ...funnelData,
       [key]: num,
+      // Phase 6R item 4: typing 280 is the answer by itself — record
+      // it as exact and clear any quick-select band/estimate flag.
+      ...(key === 'applications90d'
+        ? { applications90dExact: num, applications90dBand: null, applications90dIsEstimate: false }
+        : {}),
       // Keep backward-compatible keys aligned
       screens: key === 'recruiterScreens' ? num : (funnelData.recruiterScreens ?? 0),
       finals: key === 'finalRounds' ? num : (funnelData.finalRounds ?? 0),

@@ -22,9 +22,9 @@ function getViewportConstraints(isMobile, sizePx) {
     }
   }
 
-  // Desktop anchored at bottom: 76px, right: 24px
+  // Desktop anchored at bottom: 79px (y=546 at 625 viewport), right: 24px
   return {
-    top: Math.min(-40, -(h - 76 - box)),
+    top: Math.min(-40, -(h - 79 - box)),
     bottom: 10,
     left: Math.min(-40, -(w - 24 - box)),
     right: 10,
@@ -36,7 +36,7 @@ function getViewportConstraints(isMobile, sizePx) {
  *
  * Reusable floating draggable wrapper around CraftureAnimatedMascot.
  * - Mobile (< 640px): bottom: 14px, left: 12px, size: 76px
- * - Desktop (>= 640px): bottom: 76px, right: 24px, size: 140px
+ * - Desktop (>= 640px): bottom: 79px, right: 24px, size: 140px
  * Persists { x, y, mode } in localStorage ('cgps_mascot_pos'), clamps on
  * drag/resize/orientationchange, and prevents click when dragged > 5px.
  */
@@ -124,7 +124,7 @@ export default function DraggableMascot({
 
   return (
     <div
-      className={`hidden lg:flex fixed bottom-[76px] right-6 z-40 pointer-events-none select-none flex-col items-end bg-transparent ${className}`}
+      className={`hidden lg:flex fixed bottom-[79px] right-6 z-40 pointer-events-none select-none flex-col items-end bg-transparent ${className}`}
     >
       <motion.div
         drag

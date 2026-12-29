@@ -33,6 +33,7 @@ import { buildAdminUpdatedResume } from '../utils/adminUpdatedResume.js'
 import { adminCacheGet, adminCacheSet, adminCacheInvalidate, adminCacheGetStale } from '../utils/adminCache.js'
 import { cascadeDeleteCandidateData } from '../utils/candidateDeletion.js' // Round20 poora PII cascade
 import { canonicalOverallScore, CANONICAL_SCORE_SELECT } from '../utils/unlockedQualityFixes.js'
+import { resolveCanonicalIdentity } from '../utils/canonicalIdentity.js'
 
 /** Attempts (exact timestamps) for a set of raw user docs, keyed by id.
  *  One ReportJob query for the page; AgentRun fallback only for users
@@ -242,8 +243,10 @@ function costDetailFields(agg, id) {
 // The dossier endpoint loads the full doc separately; that is untouched.
 const LEAD_USER_SELECT = [
   'email', 'isVerified', 'createdAt', 'updatedAt', 'resumeName', 'linkedinUrl',
-  'answers.name', 'answers.phone', 'answers.targetRole', 'answers.currentRole',
+  'answers.name', 'answers.phone', 'answers.phoneSkipped', 'answers.targetRole', 'answers.currentRole',
+  'answers.location', 'answers.yoe', 'answers.experienceYears', 'answers.yearsOfExperience',
   'answers.experience', 'answers.leadPipeline', 'answers.callBooked',
+  'aiReport.canonicalIdentity', 'aiReport.target_role', 'aiReport.user_answers.phoneSkipped',
   'reportUnlocked', 'unlockedAt', 'deliveredAt', 'callBooked', 'callBookedAt', 'accessGrant',
   'pipelineStage', 'adminNotes', 'followUpDate',
   'totalCostUsd', 'totalCostInr', 'costBreakdown',
@@ -280,7 +283,8 @@ const LEAD_USER_SELECT = [
   // selecting its sub-paths (isFallback/diagnosis_status) again made
   // MongoDB throw "Path collision" -> the leads list always 500.
   'aiReport.dynamic_diagnosis.status', 'aiReport.linkedin_agent.truthIssues',
-  'resumeJson.target_role', 'resumeJson.name', 'resumeJson.candidate', 'resumeJson.totalExperienceYears', 'resumeJson.years_of_experience',
+  'resumeJson.target_role', 'resumeJson.name', 'resumeJson.candidate', 'resumeJson.location', 'resumeJson.contact',
+  'resumeJson.experiences', 'resumeJson.experience', 'resumeJson.totalExperienceYears', 'resumeJson.years_of_experience',
 ].join(' ')
 
 // ─── Helper: Calculate Intent Score & Lead Metadata ─────────────────────────
@@ -430,21 +434,21 @@ export function calculateLeadMetrics(user) {
     candidateName,
     firstName,
     email: user.email,
-    phone: (user.answers?.phoneSkipped === true || (Object.prototype.hasOwnProperty.call(user.answers || {}, 'phone') && !String(user.answers?.phone || '').trim()))
-      ? ''
-      : displayTextOf(user.answers?.phone || candidate.phone),
-    currentRole: displayTextOf(candidate.currentRole || candidate.role || rj.experiences?.[0]?.role || rj.experience?.[0]?.role || '') || null,
-    targetGoal: displayTextOf(user.answers?.targetRole || user.targetRole || r.target_role || '') || null,
-    location: displayTextOf(user.answers?.location || candidate.location || rj.location || '') || null,
-    jobTitle: displayTextOf(user.answers?.currentRole || rj.experiences?.[0]?.role),
-    yoe: (() => {
-      const dedupeUnits = (s) => String(s || '').replace(/\b(yrs?|years?)\s+\1\b/gi, '$1').replace(/\s+/g, ' ').trim()
-      const fmtYoe = (v) => {
-        const clean = dedupeUnits(displayTextOf(v))
-        if (!clean) return ''
-        return /\b(?:yrs?|years?)\b/i.test(clean) ? clean : `${clean} yrs`
+    // Phase 6R item 2: same canonical identity as candidate/PDF —
+    // user yoe/location win, current != target, phoneSkipped = no phone.
+    ...(() => {
+      const id = resolveCanonicalIdentity({ answers, user, resumeJson: rj, report: r })
+      return {
+        phone: id.phone,
+        phoneSkipped: id.phoneSkipped,
+        currentRole: id.currentRole,
+        targetGoal: id.targetGoal,
+        location: id.location,
+        jobTitle: id.currentRole || '',
+        yoe: id.yearsOfExperience != null ? `${id.yearsOfExperience} yrs` : null,
+        yearsOfExperience: id.yearsOfExperience,
+        canonicalIdentity: id,
       }
-      return fmtYoe(user.answers?.experience) || fmtYoe(user.answers?.yoe) || fmtYoe(rj.totalExperienceYears) || fmtYoe(r.experience_years) || dedupeUnits(displayTextOf(rj.years_of_experience)) || null
     })(),
     targetRole,
     atsScore: overallScore,
@@ -1188,10 +1192,10 @@ export async function getCandidateDossier(req, res) {
     const questionnaireInputs = {
       name: mergedAns.name || leadInfo.candidateName || null,
       email: user.email || mergedAns.email || null,
-      phone: mergedAns.phone || leadInfo.phone || null,
+      phone: leadInfo.phoneSkipped ? null : (mergedAns.phone || leadInfo.phone || null),
       targetRole: mergedAns.targetRole || leadInfo.targetRole || null,
-      experience: mergedAns.experience || mergedAns.yearsOfExperience || null,
-      location: mergedAns.location || null,
+      experience: leadInfo.yearsOfExperience ?? mergedAns.experience ?? mergedAns.yearsOfExperience ?? null,
+      location: leadInfo.location || mergedAns.location || null,
       visaStatus: mergedAns.visa || mergedAns.visaStatus || mergedAns.workAuthorization || null,
       linkedinUrl: user.linkedinUrl || mergedAns.linkedin || mergedAns.linkedinUrl || mergedAns['linkedin-url'] || null,
       jdMatchPct: mergedAns.targetedMatchPct ?? mergedAns.jdMatchPct ?? null,
@@ -1217,10 +1221,10 @@ export async function getCandidateDossier(req, res) {
     const sem = user.semanticProfile || aiReport.semanticProfile || {}
     const expList = Array.isArray(rj.experiences) ? rj.experiences : (Array.isArray(rj.experience) ? rj.experience : [])
     const extractedProfile = {
-      location: rj.contact?.location || rj.candidate?.contact?.location || rj.location || mergedAns.location || null,
-      totalExperienceYears: rj.totalExperienceYears ?? sem.totalExperienceYears ?? null,
+      location: leadInfo.location || mergedAns.location || rj.contact?.location || rj.candidate?.contact?.location || rj.location || null,
+      totalExperienceYears: leadInfo.yearsOfExperience ?? rj.totalExperienceYears ?? sem.totalExperienceYears ?? null,
       inferredSpecialization: aiReport.effectiveSpecialization || aiReport.inferredSpecialization || rj.inferredSpecialization || null,
-      currentTitle: expList[0]?.role || expList[0]?.title || rj.targetRole || rj.target_role || null,
+      currentTitle: leadInfo.currentRole || expList[0]?.role || expList[0]?.title || null, // never the target role
       companies: expList.map((e) => e?.company || e?.employer).filter(Boolean),
       education: Array.isArray(rj.education) ? rj.education : [],
       topSkills: Array.isArray(rj.top_skills) && rj.top_skills.length > 0
@@ -1234,7 +1238,7 @@ export async function getCandidateDossier(req, res) {
       setupAndProfile: {
         fullName: ans.name || leadInfo.candidateName || null,
         email: user.email || null,
-        phone: ans.phone || leadInfo.phone || null,
+        phone: leadInfo.phoneSkipped ? null : (ans.phone || leadInfo.phone || null),
         targetRole: ans.targetRole || null,
         experience: ans.experience || null,
         location: ans.location || null,
@@ -1266,6 +1270,7 @@ export async function getCandidateDossier(req, res) {
       },
       rawAnswers: {
         ...ans,
+        ...(leadInfo.phoneSkipped ? { phone: '' } : {}),
         leadPipeline: undefined,
         callBooked: undefined,
         linkedinData: undefined,
@@ -1276,7 +1281,7 @@ export async function getCandidateDossier(req, res) {
       // waise ke waise, flat keys saath mein (koi data invent nahi).
       fullName: ans.name || leadInfo.candidateName || null,
       email: user.email || null,
-      phone: ans.phone || leadInfo.phone || null,
+      phone: leadInfo.phoneSkipped ? null : (ans.phone || leadInfo.phone || null),
       targetRole: ans.targetRole || null,
       experience: ans.experience || null,
       location: ans.location || null,
@@ -1802,7 +1807,7 @@ export async function deliverFullReport(req, res) {
     const pdfAttached = Boolean(unlockMailRes.pdfAttached)
 
     // 4. Construct pre-filled WhatsApp delivery URL preserving international country codes
-    const rawPhoneStr = String(user.answers?.phone || user.resumeJson?.candidate?.phone || '').trim()
+    const rawPhoneStr = user.answers?.phoneSkipped === true ? '' : String(user.answers?.phone || user.resumeJson?.candidate?.phone || '').trim()
     const locHint = String(user.answers?.location || user.resumeJson?.candidate?.location || '')
     let waDigits = rawPhoneStr.replace(/\D/g, '')
     if (rawPhoneStr.startsWith('00')) {

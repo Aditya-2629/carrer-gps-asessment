@@ -16,6 +16,7 @@ export default function StickyReportNav({
   isTeaserLocked = false,
   pdfExtras = {},
   shareReportId = '',
+  tabs: tabsProp = null,
 }) {
   const [isDownloading, setIsDownloading] = useState(false)
   const [shareCopied, setShareCopied] = useState(false)
@@ -62,7 +63,7 @@ export default function StickyReportNav({
     }
   }
 
-  const tabs = COCKPIT_TABS || [
+  const tabs = (Array.isArray(tabsProp) && tabsProp.length ? tabsProp : COCKPIT_TABS) || [
     { id: 'overview', label: 'Overview & Action Plan', icon: '01' },
     { id: 'resume', label: 'Resume Lab', icon: '02' },
     { id: 'linkedin', label: 'LinkedIn Studio', icon: '03' },

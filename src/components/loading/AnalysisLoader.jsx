@@ -181,12 +181,22 @@ export default function AnalysisLoader() {
     return () => clearInterval(timer)
   }, [])
 
+  // Phase 6R item 1: LinkedIn cleared/OFF = no LinkedIn node, card,
+  // stepper step, beam, insight or live message anywhere in loader.
+  const skipLinkedin = formData?.skipLinkedin === true || formData?.skipLinkedin === 'true' ||
+    !String(formData?.linkedin || formData?.linkedinUrl || '').trim().match(/linkedin\.com\/in\/([^/?#\s]+)/i)?.[1]
+  const visibleAgentNodes = skipLinkedin ? AGENT_NODES.filter((n) => n.id !== 'linkedin') : AGENT_NODES
+  const visibleInsights = skipLinkedin
+    ? CAREER_INSIGHTS.filter((i) => !/linkedin/i.test(`${i.stat} ${i.text}`))
+    : CAREER_INSIGHTS
+
   useEffect(() => {
     const timer = setInterval(() => {
-      setInsightIndex((i) => (i + 1) % CAREER_INSIGHTS.length)
+      setInsightIndex((i) => (i + 1) % visibleInsights.length)
     }, 6500)
     return () => clearInterval(timer)
-  }, [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [skipLinkedin])
 
   useEffect(() => {
     const rTimer = setInterval(() => {
@@ -201,7 +211,7 @@ export default function AnalysisLoader() {
     }
   }, [])
 
-  const currentInsight = CAREER_INSIGHTS[insightIndex]
+  const currentInsight = visibleInsights[insightIndex % visibleInsights.length]
 
   const handleReport = (report) => {
     if (!report || redirectedRef.current) return
@@ -243,7 +253,7 @@ export default function AnalysisLoader() {
     const agent = event.agent
     const message = event.message || ''
 
-    if (message) {
+    if (message && !(skipLinkedin && (String(agent || '').toLowerCase() === 'linkedin' || /linkedin/i.test(message)))) {
       setLiveMessages((m) => {
         const entry = {
           text: message,
@@ -620,16 +630,21 @@ export default function AnalysisLoader() {
         ? 'reading'
         : 'laptop'
 
-  const doneCount = AGENT_NODES.filter((n) => agentStates[n.id] === 'done').length
-  const trackPct = isCompleteMorph ? 100 : doneCount === 3 ? 100 : doneCount === 2 ? 72 : doneCount === 1 ? 40 : 14
+  const doneCount = visibleAgentNodes.filter((n) => agentStates[n.id] === 'done').length
+  const trackPct = isCompleteMorph || doneCount === visibleAgentNodes.length
+    ? 100
+    : doneCount === 0 ? 14 : Math.round((doneCount / visibleAgentNodes.length) * 100)
 
   const isResumeDone = agentStates.resume === 'done' || isCompleteMorph
   const isLinkedinDone = agentStates.linkedin === 'done' || isCompleteMorph
   const resumeProgress = isResumeDone ? 100 : agentStates.resume === 'working' ? Math.min(90, displayProgress) : 5
   const linkedinProgress = isLinkedinDone ? 100 : agentStates.linkedin === 'working' ? Math.min(90, displayProgress) : 5
 
-  const latestMsg = liveMessages[liveMessages.length - 1]
-  const activeNode = AGENT_NODES.find((n) => agentStates[n.id] === 'working') || AGENT_NODES[AGENT_NODES.length - 1]
+  const visibleLiveMessages = skipLinkedin
+    ? liveMessages.filter((m) => m.agent !== 'linkedin' && !/linkedin/i.test(m.text))
+    : liveMessages
+  const latestMsg = visibleLiveMessages[visibleLiveMessages.length - 1]
+  const activeNode = visibleAgentNodes.find((n) => agentStates[n.id] === 'working') || visibleAgentNodes[visibleAgentNodes.length - 1]
   const activeStageSubtext = isCompleteMorph
     ? 'Your report is ready.'
     : stageProgress.text || activeNode.hint
@@ -692,7 +707,7 @@ export default function AnalysisLoader() {
             </motion.div>
 
             {/* Stream 2: LinkedIn (hidden cleanly when LinkedIn is cleared/OFF) */}
-            {Boolean(String(formData?.linkedin || '').trim().match(/linkedin\.com\/in\/([^/?#\s]+)/i)?.[1]) && (
+            {!skipLinkedin && (
             <motion.div
               ref={linkedinNodeRef}
               initial={{ opacity: 0, x: 12 }}
@@ -809,6 +824,7 @@ export default function AnalysisLoader() {
             gradientStartColor="#15803D"
             gradientStopColor="#22C55E"
           />
+          {!skipLinkedin && (
           <AnimatedBeam
             containerRef={hubContainerRef}
             fromRef={linkedinNodeRef}
@@ -819,6 +835,7 @@ export default function AnalysisLoader() {
             gradientStartColor="#0A66C2"
             gradientStopColor="#22C55E"
           />
+          )}
           <AnimatedBeam
             containerRef={hubContainerRef}
             fromRef={marketNodeRef}
@@ -858,7 +875,7 @@ export default function AnalysisLoader() {
         </p>
 
         {/* Live-check cards: resume 90+ checks, LinkedIn 40+ checks */}
-        <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4 text-left">
+        <div className={`w-full grid grid-cols-1 ${skipLinkedin ? '' : 'sm:grid-cols-2'} gap-3 mb-4 text-left`}>
           {/* Card 1: Resume Agent */}
           <div className="bg-white/90 dark:bg-[#0B1711]/90 border border-slate-200 dark:border-[#163323] rounded-2xl p-3.5 shadow-xs flex flex-col justify-between">
             <div>
@@ -921,7 +938,8 @@ export default function AnalysisLoader() {
             </div>
           </div>
 
-          {/* Card 2: LinkedIn Agent */}
+          {/* Card 2: LinkedIn Agent (hidden when LinkedIn is OFF) */}
+          {!skipLinkedin && (
           <div className="bg-white/90 dark:bg-[#0B1711]/90 border border-slate-200 dark:border-[#163323] rounded-2xl p-3.5 shadow-xs flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between gap-2 mb-2">
@@ -982,9 +1000,10 @@ export default function AnalysisLoader() {
               </div>
             </div>
           </div>
+          )}
         </div>
 
-        {/* 2. Connected 3-Stage Pipeline Stepper */}
+        {/* 2. Connected Pipeline Stepper (2 stages when LinkedIn OFF) */}
         <div className="w-full bg-white dark:bg-[#0B1711] border border-slate-200 dark:border-[#163323] rounded-2xl p-4 sm:p-5 shadow-xs mb-4">
           <div className="relative flex items-start justify-between">
             {/* Background track */}
@@ -997,7 +1016,7 @@ export default function AnalysisLoader() {
               />
             </div>
 
-            {AGENT_NODES.map((node, idx) => {
+            {visibleAgentNodes.map((node, idx) => {
               const state = isCompleteMorph ? 'done' : agentStates[node.id]
               const isDone = state === 'done'
               const isWorking = state === 'working'
@@ -1053,7 +1072,7 @@ export default function AnalysisLoader() {
           <AnimatePresence mode="wait">
             {latestMsg ? (
               <motion.div
-                key={`evt-${liveMessages.length}-${latestMsg.stage}`}
+                key={`evt-${visibleLiveMessages.length}-${latestMsg.stage}`}
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}

@@ -35,6 +35,126 @@ function safeParseJson(rawContent) {
   return null
 }
 
+// Phase 6R item 3 (29 Dec 2026): post-LLM unverified SaaS/CRM guard.
+// Phase 6Q banned HubSpot/Salesforce in the prompt only; a prompt is not
+// enforcement. Single-capital brands (Salesforce, Zoho, Jira) also slipped
+// the camelCase tool-token critic below. This catalog is checked
+// deterministically after the LLM: (1) validateActionPlanOutput raises a
+// precise grounding fault so the bounded repair chain can rewrite the
+// step, and (2) attachShippedPlanValidation strips any survivor from the
+// shipped plan, so an unverified brand never reaches the candidate even
+// when every repair attempt repeats it. A brand is allowed only when it
+// is in verified / JD-missing / skills-only lists, or is the candidate's
+// present company or named in the target role (e.g. Salesforce Admin).
+// Ambiguous common words (Monday, Linear, Front, Drift, bare Outreach)
+// are deliberately absent — only unambiguous brand forms are listed.
+const SAAS_CRM_CATALOG = [
+  ['HubSpot', 'HubSpot'], ['Salesforce', 'Salesforce'], ['Zoho', 'Zoho'],
+  ['Pipedrive', 'Pipedrive'], ['Zendesk', 'Zendesk'],
+  ['Freshsales', 'Freshsales'], ['Freshdesk', 'Freshdesk'],
+  ['Freshworks', 'Freshworks'], ['Monday.com', 'Monday\\.com'],
+  ['Asana', 'Asana'], ['ClickUp', 'ClickUp'], ['Jira', 'Jira'],
+  ['Confluence', 'Confluence'], ['ServiceNow', 'ServiceNow'],
+  ['Workday', 'Workday'], ['NetSuite', 'NetSuite'],
+  ['Dynamics 365', '(?:Microsoft\\s+)?Dynamics(?:\\s+365)?'],
+  ['Marketo', 'Marketo'], ['Pardot', 'Pardot'], ['Salesloft', 'Salesloft'],
+  ['Outreach.io', 'Outreach\\.io'], ['Apollo.io', 'Apollo\\.io'],
+  ['ActiveCampaign', 'ActiveCampaign'], ['Mailchimp', 'Mailchimp'],
+  ['Klaviyo', 'Klaviyo'], ['Braze', 'Braze'], ['Iterable', 'Iterable'],
+  ['Gainsight', 'Gainsight'], ['ChurnZero', 'ChurnZero'],
+  ['Gong', 'Gong(?:\\.io)?'], ['Intercom', 'Intercom'],
+  ['Help Scout', 'Help\\s+Scout'], ['Airtable', 'Airtable'],
+  ['Smartsheet', 'Smartsheet'], ['Wrike', 'Wrike'], ['Trello', 'Trello'],
+  ['Basecamp', 'Basecamp'], ['Copper CRM', 'Copper\\s+CRM'],
+  ['Insightly', 'Insightly'], ['Keap', 'Keap'],
+  ['Constant Contact', 'Constant\\s+Contact'], ['SugarCRM', 'SugarCRM'],
+  ['SuiteCRM', 'SuiteCRM'], ['Odoo', 'Odoo'], ['Bitrix24', 'Bitrix24'],
+].map(([name, pattern]) => ({
+  name,
+  key: name.toLowerCase().replace(/[^a-z0-9]/g, ''),
+  re: new RegExp(`\\b(?:${pattern})(?:\\s+(?:CRM|platform|software|suite|tool|dashboard|workspace|account))?(?:'s|’s)?(?![A-Za-z0-9])`, 'gi'),
+}))
+const SAAS_CRM_NAMES_LOWER = new Set(SAAS_CRM_CATALOG.map((t) => t.name.toLowerCase()))
+
+function saasCrmAllowedKeys(ctx = {}) {
+  const lists = [ctx.verifiedSkills, ctx.missingSkills, ctx.missingCoreSkills,
+    ctx.missingSupportingSkills, ctx.skillsOnlyUnverified]
+  const keys = []
+  for (const list of lists) {
+    for (const item of (Array.isArray(list) ? list : [])) {
+      const label = typeof item === 'string' ? item : (item?.name || item?.skill || item?.keyword || '')
+      const key = String(label).toLowerCase().replace(/[^a-z0-9]/g, '')
+      if (key) keys.push(key)
+    }
+  }
+  for (const extra of [ctx.presentCompany, ctx.targetRole]) {
+    const key = String(extra || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+    if (key) keys.push(key)
+  }
+  return keys
+}
+
+function unverifiedSaasCrmTools(ctx = {}) {
+  const allowed = saasCrmAllowedKeys(ctx)
+  return SAAS_CRM_CATALOG.filter((tool) => !allowed.some(
+    (k) => k.includes(tool.key) || (k.length >= 5 && tool.key.includes(k))))
+}
+
+/** Names of catalog SaaS/CRM brands present in value but not verified/JD-missing. */
+export function findUnverifiedSaasCrmTools(value, ctx = {}) {
+  const texts = []
+  const walk = (v) => {
+    if (typeof v === 'string') texts.push(v)
+    else if (Array.isArray(v)) v.forEach(walk)
+    else if (v && typeof v === 'object') Object.values(v).forEach(walk)
+  }
+  walk(value)
+  const joined = texts.join('\n')
+  return unverifiedSaasCrmTools(ctx)
+    .filter((tool) => { tool.re.lastIndex = 0; return tool.re.test(joined) })
+    .map((tool) => tool.name)
+}
+
+const SAAS_CRM_SKIP_KEYS = new Set(['adminFlags', 'shippedValidation', 'telemetry', 'fallbackTrace'])
+
+/**
+ * Deterministic last line: replace every unverified SaaS/CRM brand in the
+ * shipped plan with a neutral phrase. Audit/meta fields are untouched so
+ * the admin flag can still name what was removed.
+ */
+export function stripUnverifiedSaasCrmTools(value, ctx = {}) {
+  const tools = unverifiedSaasCrmTools(ctx)
+  const removed = []
+  const cleanStr = (str) => {
+    let s = str
+    for (const tool of tools) {
+      tool.re.lastIndex = 0
+      if (!tool.re.test(s)) continue
+      if (!removed.includes(tool.name)) removed.push(tool.name)
+      tool.re.lastIndex = 0
+      s = s.replace(tool.re, (match, offset, whole) => {
+        const before = whole.slice(0, offset)
+        const sentenceStart = !before.trim() || /[.!?]\s*$/.test(before)
+        const base = sentenceStart ? 'Your current tools' : 'your current tools'
+        return /('s|’s)$/.test(match) ? `${base}'` : base
+      })
+    }
+    return s.replace(/\s{2,}/g, ' ').trim()
+  }
+  const walk = (v, key = '') => {
+    if (typeof v === 'string') return SAAS_CRM_SKIP_KEYS.has(key) ? v : cleanStr(v)
+    if (Array.isArray(v)) return v.map((item) => walk(item, key))
+    if (v && typeof v === 'object') {
+      if (SAAS_CRM_SKIP_KEYS.has(key)) return v
+      const out = {}
+      for (const [k, val] of Object.entries(v)) out[k] = walk(val, k)
+      return out
+    }
+    return v
+  }
+  return { value: walk(value), removed }
+}
+
 const ARCHETYPE_HIRING_TITLES = {
   DATA_ANALYTICS: ['Head of Data', 'Director of Analytics', 'Analytics Engineering Manager', 'VP of Analytics'],
   SOFTWARE_ENG: ['Engineering Manager', 'Director of Engineering', 'VP of Engineering', 'Head of Software'],
@@ -405,6 +525,17 @@ export function validateActionPlanOutput(res, ctx = {}) {
     .map((x) => String(typeof x === 'string' ? x : (x?.name || x?.skill || '')).toLowerCase())
     .filter(Boolean)
   const planText = JSON.stringify(parsed)
+  // Phase 6R item 3: named SaaS/CRM brands outside verified/JD-missing
+  // skills are a grounding fault with a precise repair brief, not a
+  // prompt-only hope. attachShippedPlanValidation strips survivors.
+  const unverifiedSaas = findUnverifiedSaasCrmTools(parsed, ctx)
+  if (unverifiedSaas.length) {
+    groundingFaults.push({
+      fault: `plan names unverified SaaS/CRM tool(s) in neither verified nor JD-missing skills: ${unverifiedSaas.join(', ')}`,
+      location: 'plan text',
+      expected: `Remove every ${unverifiedSaas.join(' / ')} reference; name only the verified or JD-missing skills given, or say "your current tools". Touch nothing else.`,
+    })
+  }
   const AI_ML_TERMS = ['pytorch', 'tensorflow', 'mlflow', 'inference latency',
     'model evaluation', 'feature engineering', 'rag pipeline', 'vector database',
     'ai/ml benchmark', 'machine learning benchmark']
@@ -544,6 +675,8 @@ export function validateActionPlanOutput(res, ctx = {}) {
     const toolTokens = [...new Set([...valuesText.matchAll(/\b[A-Za-z][A-Za-z0-9+#._-]*\b/g)]
       .map((m) => m[0])
       .filter((t) => (/[a-z][A-Z]/.test(t) || /^[A-Z]{4,}$/.test(t))
+        // Catalog SaaS/CRM brands already fault precisely above (6R item 3).
+        && !SAAS_CRM_NAMES_LOWER.has(t.toLowerCase())
         && !STANDARD_DOMAIN_ACRONYMS.has(t.toLowerCase())
         && !isGenericArtifactToken(t)
         && !knownText.includes(t.toLowerCase())))]
@@ -821,10 +954,21 @@ export function attachShippedPlanValidation(plan = {}, ctx = {}) {
   const linkedinOff = ctx.linkedinOff === true || ctx.linkedinDataAvailable === false
   const targetLocation = String(ctx.targetLocation || ctx.answers?.location || '').trim()
   const phoneSkipped = ctx.phoneSkipped === true || ctx.answers?.phoneSkipped === true
-  const safePlan = sanitizeActionPlanQuality(
+  const sanitized = sanitizeActionPlanQuality(
     sanitizePlanInMail(plan, { linkedinDataAvailable: Boolean(ctx.linkedinDataAvailable) }),
     { linkedinOff, targetLocation, phoneSkipped },
   )
+  // Phase 6R item 3: deterministic strip of unverified SaaS/CRM brands
+  // that survived the repair chain — shipped text is clean even when the
+  // LLM repeats the brand on every attempt. Removal is admin-flagged,
+  // never silent.
+  const { value: safePlan, removed: strippedSaas } = stripUnverifiedSaasCrmTools(sanitized, ctx)
+  if (strippedSaas.length) {
+    safePlan.adminFlags = [...(safePlan.adminFlags || []), {
+      kind: 'action_plan_unverified_saas_crm_stripped', severity: 'review',
+      lane: 'action_plan', reason: 'unverified_saas_crm_brand_in_shipped_plan',
+      action: `Stripped unverified SaaS/CRM brand(s) ${strippedSaas.join(', ')} from the shipped action plan (in neither verified nor JD-missing skills); replaced with "your current tools".` }]
+  }
   const validation = shippedPlanValidation(safePlan, ctx)
   safePlan.shippedValidation = { ok: validation.ok, faults: validation.faults }
   if (!validation.ok) {
@@ -1158,7 +1302,7 @@ OUTPUT JSON SCHEMA:
     }),
     validate: (res) => validateActionPlanOutput(res, {
       targetRole, answers, verifiedSkills, missingSkills: missingSkillsList,
-      presentCompany,
+      skillsOnlyUnverified: skillsOnlyList, presentCompany,
       expectedSearchQuery: hiringManagerSearchQuery,
       alreadyTried: answers.alreadyTried || [],
       linkedinDataAvailable: Object.keys(linkedinAudit || {}).length > 0
@@ -1291,7 +1435,7 @@ OUTPUT JSON SCHEMA:
           telemetry,
           ...chainMeta,
           ...fillMeta,
-        }, { missingSkills: missingSkillsList, targetRole, presentCompany, alreadyTried: answers.alreadyTried || [] }), { targetRole, answers, verifiedSkills, missingSkills: missingSkillsList, presentCompany, alreadyTried: answers.alreadyTried || [], linkedinDataAvailable: Object.keys(linkedinAudit || {}).length > 0 || Object.keys(linkedinSignals || {}).length > 0 })
+        }, { missingSkills: missingSkillsList, targetRole, presentCompany, alreadyTried: answers.alreadyTried || [] }), { targetRole, answers, verifiedSkills, missingSkills: missingSkillsList, skillsOnlyUnverified: skillsOnlyList, presentCompany, alreadyTried: answers.alreadyTried || [], linkedinDataAvailable: Object.keys(linkedinAudit || {}).length > 0 || Object.keys(linkedinSignals || {}).length > 0 })
       }
     }
   }
@@ -1341,7 +1485,7 @@ OUTPUT JSON SCHEMA:
     isDynamic: false,
     telemetry: fallbackTelemetry,
     ...chainMeta,
-  }, { missingSkills: missingSkillsList, targetRole, presentCompany, alreadyTried: answers.alreadyTried || [] }), { targetRole, answers, verifiedSkills, missingSkills: missingSkillsList, presentCompany, alreadyTried: answers.alreadyTried || [], linkedinDataAvailable: Object.keys(linkedinAudit || {}).length > 0 || Object.keys(linkedinSignals || {}).length > 0 })
+  }, { missingSkills: missingSkillsList, targetRole, presentCompany, alreadyTried: answers.alreadyTried || [] }), { targetRole, answers, verifiedSkills, missingSkills: missingSkillsList, skillsOnlyUnverified: skillsOnlyList, presentCompany, alreadyTried: answers.alreadyTried || [], linkedinDataAvailable: Object.keys(linkedinAudit || {}).length > 0 || Object.keys(linkedinSignals || {}).length > 0 })
 }
 
 /**
@@ -1496,4 +1640,6 @@ export default {
   shippedPlanValidation,
   attachShippedPlanValidation,
   sanitizePlanInMail,
+  findUnverifiedSaasCrmTools,
+  stripUnverifiedSaasCrmTools,
 }

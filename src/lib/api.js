@@ -13,10 +13,30 @@ import {
 // Ek canonical profile dono paths mein (start + resume): pehle resume
 // path sanitize nahi karta tha, File wala profile alag hash banata tha
 // aur self-heal duplicate paid job bana sakta tha (22:40 audit).
+export function linkedinSkipState(formData = {}) {
+  const raw = String(formData?.linkedin || formData?.linkedinUrl || '').trim()
+  const slug = raw.toLowerCase().match(/linkedin\.com\/in\/([^/?#\s]+)/i)?.[1] || ''
+  const skipLinkedin = formData?.skipLinkedin === true || formData?.skipLinkedin === 'true' || !slug
+  return { skipLinkedin, linkedinUrl: skipLinkedin ? '' : raw }
+}
+
 export async function buildCanonicalSemanticProfile(formData) {
   const cleanFormData = sanitizeFormData(formData || {})
   const { buildSemanticAssessmentPayload } = await import('./assessmentSteps.js')
-  return { cleanFormData, semanticProfile: buildSemanticAssessmentPayload(cleanFormData) }
+  const semanticProfile = buildSemanticAssessmentPayload(cleanFormData)
+  // Phase 6R item 1: skipLinkedin end-to-end. The semantic profile is
+  // what survives refresh/orphan-retry, so the opt-out must live here,
+  // not only in the save-answers payload.
+  const { skipLinkedin, linkedinUrl } = linkedinSkipState(cleanFormData)
+  semanticProfile.skipLinkedin = skipLinkedin
+  semanticProfile.linkedinUrl = linkedinUrl
+  semanticProfile.answers = {
+    ...(semanticProfile.answers && typeof semanticProfile.answers === 'object' ? semanticProfile.answers : {}),
+    linkedin: linkedinUrl,
+    linkedinUrl,
+    skipLinkedin,
+  }
+  return { cleanFormData, semanticProfile }
 }
 
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -403,6 +423,8 @@ export const api = {
         userId,
         sessionId: getVisitorSessionId(),
         semanticProfile,
+        skipLinkedin: semanticProfile.skipLinkedin === true,
+        linkedinUrl: semanticProfile.linkedinUrl || '',
         precomputedResumeAgent: resumeAnalysis?.analysis || null,
         precomputedResumeJson: resumeAnalysis?.canonicalResume || null,
         linkedinData: preScrapedLinkedin || null,
@@ -429,6 +451,8 @@ export const api = {
       userId,
       sessionId: getVisitorSessionId(),
       semanticProfile,
+      skipLinkedin: semanticProfile.skipLinkedin === true,
+      linkedinUrl: semanticProfile.linkedinUrl || '',
     }, { timeout: 30000 }))
     if (!res.data?.jobId) throw new Error('Failed to resume report job.')
     persistReportJobId(userId, res.data.jobId)
@@ -452,8 +476,7 @@ export const api = {
   generateReport: async ({ userId, formData }) => {
     try {
       // 1. Build Layer-2 AI Semantic Assessment Profile
-      const { buildSemanticAssessmentPayload } = await import('./assessmentSteps.js')
-      const semanticProfile = buildSemanticAssessmentPayload(formData)
+      const { semanticProfile } = await buildCanonicalSemanticProfile(formData)
 
       // 2. Build multipart/form-data to support Multer resume upload
       const allAnswers = { ...formData }
@@ -506,7 +529,12 @@ export const api = {
       })
 
       // 3. Generate report from Gemini with semantic profile
-      const res = await client.post('/assessment/generate-report', { userId, semanticProfile })
+      const res = await client.post('/assessment/generate-report', {
+        userId,
+        semanticProfile,
+        skipLinkedin: semanticProfile.skipLinkedin === true,
+        linkedinUrl: semanticProfile.linkedinUrl || '',
+      })
       return normalizeReportData(res.data)
     } catch (err) {
       throw new Error(err.response?.data?.message || 'Failed to generate AI report.')

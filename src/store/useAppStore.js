@@ -27,8 +27,8 @@ export const VALID_FORM_KEYS = new Set([
   'searchMethods', 'searchStyle', 'externalHelp', 'outreach', 'referralsMonth', 'funnel90d',
   'applications90d', 'recruiterScreens', 'assessments', 'aiInterviews', 'technicalRounds', 'finalRounds', 'offers', 'joiningStatus',
   'interviews', 'humanScreen', 'DropOffStage', 'biggestChallenge', 'biggestProblem', 'alreadyTried', 'frustration',
-  'helpNeed', 'visa', 'location', 'experience', 'profileStage', 'sponsor', 'jobType', 'workingNow', 'applications90dBand', 'applications90dIsEstimate',
-  'name', 'email', 'phone', 'linkedin', 'linkedinData',
+  'helpNeed', 'visa', 'location', 'experience', 'profileStage', 'sponsor', 'jobType', 'workingNow', 'applications90dBand', 'applications90dExact', 'applications90dIsEstimate',
+  'name', 'email', 'phone', 'linkedin', 'linkedinUrl', 'linkedinData', 'skipLinkedin',
   'searchDuration', 'prepLevel', 'SwitchReason',
 ])
 

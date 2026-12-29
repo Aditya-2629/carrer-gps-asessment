@@ -50,7 +50,13 @@ const FUNNEL_STAGES = ['recruiterScreens', 'assessments', 'aiInterviews', 'techn
 export function validateFunnelStep(value) {
   const v = value || {}
   const band = APPLICATION_BANDS.find((b) => b.id === v.applications90dBand)
-  const exact = v.applications90dExact
+  // Phase 6R item 4: a typed number (e.g. 280) alone is a complete
+  // answer — never force a quick-select chip after direct input.
+  // Typed exact wins over any stale band; a persisted direct
+  // applications90d with no band is the same typed answer.
+  const exact = (v.applications90dExact !== undefined && v.applications90dExact !== null && v.applications90dExact !== '')
+    ? v.applications90dExact
+    : (!band ? v.applications90d : undefined)
   if (!band && (exact === undefined || exact === null || exact === '')) {
     return {
       ok: false,
@@ -59,7 +65,7 @@ export function validateFunnelStep(value) {
     }
   }
   const out = { warnings: [] }
-  if (band) {
+  if (band && (exact === undefined || exact === null || exact === '')) {
     out.applications90dBand = band.id
     out.applications90d = band.midpoint // null when not_sure
     out.applications90dIsEstimate = band.id !== '0' && band.id !== 'not_sure'
@@ -73,6 +79,8 @@ export function validateFunnelStep(value) {
       return { ok: false, error: 'The applications number must be between 0 and 99,999. Picking a range will be easier.' }
     }
     out.applications90d = Math.round(n)
+    out.applications90dExact = Math.round(n)
+    out.applications90dBand = null
     out.applications90dIsEstimate = false
   }
   for (const stage of FUNNEL_STAGES) {

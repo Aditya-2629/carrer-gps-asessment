@@ -16,6 +16,7 @@ import {
 } from '@phosphor-icons/react'
 import { trackEvent } from '../../lib/posthog'
 import { safeHref } from '../../lib/safeHref.js'
+import { resolveCanonicalIdentity, resolveReportPhase, resolveTopPriorities } from '../../lib/reportMetrics.js'
 import { isPublicHttpsImageUrl } from '../../lib/publicHttpsImageUrl.js' // Round29 logo img intranet guard
 import strategySessionImg from '../../assets/images/career-gps-strategy-session.webp'
 import { decodeHtmlEntities } from '../../../backend/agents/assessment/assessmentAgent'
@@ -41,14 +42,12 @@ export default function FinalNextAction({
   healthScore = null,
   healthScoreMax = 100,
 }) {
-  const rawTargetRole =
-    reportData?.assessment_agent?.candidateProfile?.targetRole ||
-    reportData?.user_answers?.targetRole ||
-    reportData?.formData?.targetRole ||
-    reportData?.resume_agent?.candidateSnapshot?.targetRole ||
-    reportData?.resume_json?.target_role ||
-    'Target Role'
-  const targetRole = decodeHtmlEntities(rawTargetRole)
+  // Phase 6R item 2: canonical identity — user target wins, current
+  // role shown separately, never swapped.
+  const identity = resolveCanonicalIdentity(reportData)
+  const targetRole = decodeHtmlEntities(identity.targetGoal || 'Target Role')
+  const currentRole = identity.currentRole && identity.currentRole !== identity.targetGoal
+    ? decodeHtmlEntities(identity.currentRole) : null
 
   const rawVisa =
     reportData?.user_answers?.visaStatus ||
@@ -57,11 +56,7 @@ export default function FinalNextAction({
     null
   const visaStatus = rawVisa ? decodeHtmlEntities(rawVisa) : null
 
-  const candidateName =
-    reportData?.resume_agent?.candidateSnapshot?.name ||
-    reportData?.user_answers?.fullName ||
-    reportData?.user_answers?.name ||
-    'Candidate'
+  const candidateName = identity.name || 'Candidate'
 
   const bottleneckTitle = String(
     reportData?.primary_bottleneck?.title ||
@@ -69,18 +64,18 @@ export default function FinalNextAction({
     ''
   )
   const parsedBottleneckPhase = bottleneckTitle.match(/Phase\s*(\d+)/i)?.[1]
-  const phaseId = Number(
+  const rawPhaseId = Number(
     reportData?.phase?.id ??
     reportData?.current_phase_id ??
-    reportData?.primary_bottleneck?.id ??
     reportData?.funnel_stages?.bottleneckStageId ??
-    1
+    NaN
   )
+  const phaseId = (Number.isInteger(rawPhaseId) && rawPhaseId >= 1 && rawPhaseId <= 4)
+    ? rawPhaseId : resolveReportPhase(reportData).id
   const currentPhase = reportData?.phase || reportData?.career_journey?.current_phase || {}
   const phaseShort =
     (phaseId === 3 ? 'Technical Rounds' :
      phaseId === 4 ? 'Final Loops' :
-     phaseId === 5 ? 'Offer Closing' :
      phaseId === 2 ? 'Recruiter Screens' :
      phaseId === 1 ? 'Pre-Screen Applications' : null) ||
     reportData?.funnel_stages?.stateMachine?.shortName ||
@@ -88,9 +83,30 @@ export default function FinalNextAction({
     currentPhase.name ||
     'Positioning'
 
-  const summaryCopy = phaseId >= 3
-    ? `Work directly with an experienced tech mentor to practice interview answers, explain your system design choices, and clear technical rounds.`
-    : `Work directly with an experienced tech recruiter to fine-tune your ${targetRole} resume, rewrite your key bullets, and build your step-by-step game plan.`
+  // Dynamic defense: copy follows THIS candidate's bottleneck and
+  // priorities. Tech/system-design/sponsorship claims only with
+  // evidence — a supply-chain candidate never sees them.
+  const isTechRole = /\b(software|developer|engineer|data|devops|sre|qa|frontend|backend|full.?stack|machine learning|ai)\b/i
+    .test(`${targetRole} ${currentRole || ''}`)
+  const needsSponsorship = /opt|cpt|h-?1b|f-?1|sponsor/i.test(visaStatus || '')
+  const bottleneckWhy = safeText(
+    reportData?.primary_bottleneck?.whyItMatters || reportData?.primaryBottleneck?.whyItMatters, '')
+  const summaryCopy = bottleneckWhy
+    ? `Your main blocker: ${bottleneckWhy} Fix it live with a coach who has your full report in front of them.`
+    : phaseId >= 3
+      ? `Work directly with an experienced mentor to practice your ${targetRole} interview answers${isTechRole ? ', explain your system design choices,' : ''} and clear the next rounds.`
+      : `Work directly with an experienced recruiter to fine-tune your ${targetRole} resume, rewrite your key bullets, and build your step-by-step game plan.`
+  const dynamicPriorities = resolveTopPriorities(reportData)
+    .map((p) => safeText(p.title)).filter(Boolean).slice(0, 3)
+  const checklist = dynamicPriorities.length >= 2
+    ? dynamicPriorities.map((t) => ({ title: 'Your priority:', body: t }))
+    : [
+        { title: 'Direct Referral Engine:', body: 'Write to hiring managers directly, so your resume does not get lost in the pile.' },
+        { title: 'Recruiter Gatekeeper Defense:', body: `Eliminate screening friction around leveling and framing${needsSponsorship ? ' and sponsorship' : ''} before your calls.` },
+        { title: 'Offer Conversion Mastery:', body: isTechRole
+            ? 'Rehearse system design defense, behavioral STAR stories, and salary negotiation.'
+            : 'Rehearse your strongest work stories and salary negotiation before the final round.' },
+      ]
 
   return (
     <section id="next-action" className="pt-2 pb-0 print:pt-1 print:pb-0 break-inside-avoid page-break-inside-avoid">
@@ -131,6 +147,12 @@ export default function FinalNextAction({
                 <Briefcase size={13} className="text-[var(--primary)]" />
                 Target: {targetRole}
               </span>
+              {currentRole && (
+                <span className="px-2.5 py-1 rounded-lg bg-[var(--surface-sunken)] border border-[var(--border-default)] flex items-center gap-1.5">
+                  <Briefcase size={13} className="text-[var(--primary)]" />
+                  Current: {currentRole}
+                </span>
+              )}
               {visaStatus && (
                 <span className="px-2.5 py-1 rounded-lg bg-[var(--surface-sunken)] border border-[var(--border-default)] flex items-center gap-1.5">
                   <ShieldCheck size={13} className="text-amber-500" />
@@ -139,26 +161,16 @@ export default function FinalNextAction({
               )}
             </div>
 
-            {/* Compact 3-Item Checklist Pillars */}
+            {/* Compact 3-Item Checklist — dynamic priorities first */}
             <div className="space-y-2 py-1">
-              <div className="flex items-start gap-2 text-xs text-[var(--text-secondary)]">
-                <CheckCircle size={15} weight="fill" className="text-emerald-500 shrink-0 mt-0.5" />
-                <span>
-                  <strong className="text-[var(--text-primary)] font-semibold">Direct Referral Engine:</strong> Write to hiring managers directly, so your resume does not get lost in the pile.
-                </span>
-              </div>
-              <div className="flex items-start gap-2 text-xs text-[var(--text-secondary)]">
-                <CheckCircle size={15} weight="fill" className="text-emerald-500 shrink-0 mt-0.5" />
-                <span>
-                  <strong className="text-[var(--text-primary)] font-semibold">Recruiter Gatekeeper Defense:</strong> Eliminate screening friction around leveling, framing, and sponsorship before your calls.
-                </span>
-              </div>
-              <div className="flex items-start gap-2 text-xs text-[var(--text-secondary)]">
-                <CheckCircle size={15} weight="fill" className="text-emerald-500 shrink-0 mt-0.5" />
-                <span>
-                  <strong className="text-[var(--text-primary)] font-semibold">Offer Conversion Mastery:</strong> Rehearse system design defense, behavioral STAR stories, and salary negotiation.
-                </span>
-              </div>
+              {checklist.map((item, i) => (
+                <div key={i} className="flex items-start gap-2 text-xs text-[var(--text-secondary)]">
+                  <CheckCircle size={15} weight="fill" className="text-emerald-500 shrink-0 mt-0.5" />
+                  <span>
+                    <strong className="text-[var(--text-primary)] font-semibold">{item.title}</strong> {item.body}
+                  </span>
+                </div>
+              ))}
             </div>
 
             {/* Action Buttons */}

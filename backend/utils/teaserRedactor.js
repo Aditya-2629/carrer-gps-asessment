@@ -8,6 +8,7 @@
 
 import { foldScript41, hasDevImperative41, ordinalNumber41 } from './scriptFold.js'
 import { isPublicHttpsImageUrl } from './publicHttpsImageUrl.js'
+import { stampCanonicalIdentity } from './canonicalIdentity.js'
 
 const LOCKED_REASON = 'Locked — Book Free 1:1 Call to Unlock'
 
@@ -4153,8 +4154,7 @@ const liNormalizedSlug = (val) => {
 // restore hoga; rewrites / required-fix / tail skills locked rahenge.
 function snapshotTeaserResumeProof(report, visibleRatio = 0.5) {
   if (!report || typeof report !== 'object') return null
-  const ra = liProfileObject(report.resume_agent) || liProfileObject(report.resumeAgent)
-  if (!ra) return null
+  const ra = liProfileObject(report.resume_agent) || liProfileObject(report.resumeAgent) || {}
   const text = (v, max = 1200) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : '')
   const snap = {}
   const cs = liProfileObject(ra.candidateSnapshot) || {}
@@ -4162,8 +4162,24 @@ function snapshotTeaserResumeProof(report, visibleRatio = 0.5) {
   for (const k of ['name', 'currentRole', 'targetRole', 'location']) {
     const v = text(cs[k], 200); if (v) candidateSnapshot[k] = v
   }
-  if (typeof cs.yearsExperience === 'number' && Number.isFinite(cs.yearsExperience)) {
+  // Phase 6R: user-entered yoe/location/current-vs-target win over
+  // resume-inferred snapshot values, locked teaser included — the
+  // identity must not change at unlock.
+  const stamped = stampCanonicalIdentity(report, {})
+  const identity = stamped.canonicalIdentity
+  if (identity) {
+    if (identity.name) candidateSnapshot.name = identity.name
+    if (identity.currentRole) candidateSnapshot.currentRole = identity.currentRole
+    if (identity.targetGoal) candidateSnapshot.targetRole = identity.targetGoal
+    if (identity.location) candidateSnapshot.location = identity.location
+    if (identity.yearsOfExperience != null) {
+      candidateSnapshot.yearsExperience = identity.yearsOfExperience
+      candidateSnapshot.yearsOfExperience = identity.yearsOfExperience
+    }
+    snap.canonicalIdentity = identity
+  } else if (typeof cs.yearsExperience === 'number' && Number.isFinite(cs.yearsExperience)) {
     candidateSnapshot.yearsExperience = cs.yearsExperience
+    candidateSnapshot.yearsOfExperience = cs.yearsExperience
   }
   if (Object.keys(candidateSnapshot).length) snap.candidateSnapshot = candidateSnapshot
   const summaryOf = (o) => {
@@ -4224,11 +4240,29 @@ function snapshotTeaserResumeProof(report, visibleRatio = 0.5) {
     }
   }
   snap.keywordAlignment = kaOf(ra.dashboard?.keywordAlignment) || kaOf(ra.keywordAlignment)
-  return (snap.candidateSnapshot || snap.currentSummary || snap.sectionAudit || snap.keywordAlignment)
+  return (snap.candidateSnapshot || snap.canonicalIdentity || snap.currentSummary || snap.sectionAudit || snap.keywordAlignment)
     ? snap : null
 }
 function restoreTeaserResumeProof(scrubbed, snap) {
   if (!snap || !scrubbed || typeof scrubbed !== 'object') return
+  if (snap.canonicalIdentity) {
+    const id = snap.canonicalIdentity
+    scrubbed.canonicalIdentity = id
+    if (id.targetGoal) { scrubbed.target_role = id.targetGoal; scrubbed.targetRole = id.targetGoal }
+    if (id.yearsOfExperience != null) scrubbed.experience_years = id.yearsOfExperience
+    if (!scrubbed.user_answers || typeof scrubbed.user_answers !== 'object' ||
+        Array.isArray(scrubbed.user_answers)) scrubbed.user_answers = {}
+    const ua = scrubbed.user_answers
+    if (id.currentRole) ua.currentRole = id.currentRole
+    if (id.targetGoal) ua.targetRole = id.targetGoal
+    if (id.location) ua.location = id.location
+    if (id.yearsOfExperience != null) { ua.yoe = id.yearsOfExperience; ua.experienceYears = id.yearsOfExperience }
+    ua.phone = id.phone || ''
+    ua.phoneSkipped = id.phoneSkipped === true
+    for (const k of ['currentRole', 'targetRole', 'location', 'yoe', 'experienceYears', 'phone', 'phoneSkipped']) {
+      delete ua[`${k}Locked`]
+    }
+  }
   for (const key of ['resume_agent', 'resumeAgent']) {
     const ra = scrubbed[key]
     if (!ra || typeof ra !== 'object' || Array.isArray(ra)) continue
