@@ -85,7 +85,7 @@ export function extractLinkedInSignals(rawOrNormalizedProfile = {}, resumeContex
   const aboutLength = about.length
   const isAboutMissing = aboutLength === 0
   const isAboutThin = !isAboutMissing && aboutLength < 600
-  const isAboutOptimal = aboutLength >= 1400 && aboutLength <= 1800
+  const isAboutOptimal = aboutLength >= 1000 && aboutLength <= 1800
   const hasAboutMetrics = /\d/.test(about)
   const aboutParagraphs = about ? about.split(/\n\s*\n/).filter((p) => p.trim().length > 0).length : 0
 

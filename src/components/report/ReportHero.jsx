@@ -25,7 +25,7 @@ export default function ReportHero({ reportData, user }) {
   // Same helper as the header pill — header/body can never diverge.
   const overallDisplay = useMemo(() => resolveOverallDisplay(reportData), [reportData])
   const overall = overallDisplay && !overallDisplay.isPartial ? overallDisplay.score : null
-  const overallShown = overallDisplay?.score ?? 0
+  const overallShown = Math.round(overallDisplay?.score ?? 0)
   const overallMax = overallDisplay?.max ?? 0
   const axisVal = (k) => health.axes.find((a) => a.key === k)?.current ?? null
   const impactScore = axisVal('impact')
@@ -47,10 +47,12 @@ export default function ReportHero({ reportData, user }) {
     user?.name ||
     ''
 
-  // Dynamic Ring Stroke Color
+  // Dynamic Ring Stroke Color — ring and text both use canonical rounded integer
+  const RING_CIRC = 2 * Math.PI * 45
+  const ringPct = overallMax > 0 ? Math.max(0, Math.min(100, (overallShown / overallMax) * 100)) : 0
   const ringColor =
     overallShown >= 80 ? 'text-emerald-500' : overallShown >= 60 ? 'text-[#15803D]' : 'text-amber-500'
-  const strokeDashoffset = 283 - (283 * (overallMax ? (overallShown / overallMax) * 100 : 0)) / 100
+  const strokeDashoffset = RING_CIRC - (RING_CIRC * ringPct) / 100
 
   // Telemetry Strip Items
   const telemetryMetrics = [
@@ -199,7 +201,7 @@ export default function ReportHero({ reportData, user }) {
                   r="45"
                   className={`${ringColor} stroke-current transition-all duration-700 ease-out`}
                   strokeWidth="8"
-                  strokeDasharray="283"
+                  strokeDasharray={RING_CIRC}
                   strokeDashoffset={strokeDashoffset}
                   strokeLinecap="round"
                   fill="transparent"

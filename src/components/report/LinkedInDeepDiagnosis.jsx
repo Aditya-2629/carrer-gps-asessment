@@ -1593,7 +1593,7 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent: linkedinAgentProp
           {rawAbout && (
             <div
               id="linkedin-about"
-              data-mascot-cue="Story-driven 3-paragraph About section: hook decision-makers in ~1,000 characters."
+              data-mascot-cue="Story-driven 3-paragraph About section: hook decision-makers in 1,000–1,800 characters."
               data-mascot-chip="Story Narrative"
               data-mascot-emotion="speaking"
               className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] text-[var(--text-primary)] p-5 sm:p-6 space-y-4 shadow-xs"
@@ -1605,7 +1605,7 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent: linkedinAgentProp
                       Story-Driven About Section Rewrite
                     </h4>
                     <span className="text-xs font-mono px-2 py-0.5 rounded-md bg-[var(--surface-sunken)] text-[var(--text-secondary)] border border-[var(--border-default)] font-medium tabular-nums">
-                      {aboutWordCount} words · {aboutCharCount} chars (target: ~1,000)
+                      {aboutWordCount} words · {aboutCharCount} chars (target: 1,000–1,800)
                     </span>
                   </div>
                   <p className="text-xs text-[var(--text-secondary)]">

@@ -22,7 +22,8 @@ export default function CareerHealthBreakdown({
   // invented 50 default kabhi nahi.
   const overallDisplay = resolveOverallDisplay(reportData)
   const rawHealth = healthScore ?? overallDisplay?.score ?? null
-  const resolvedHealthScore = rawHealth == null ? null : Math.min(100, Math.max(0, Number(rawHealth)))
+  const resolvedHealthScore = rawHealth == null ? null : Math.min(100, Math.max(0, Math.round(Number(rawHealth))))
+  const GAUGE_CIRC = 2 * Math.PI * 42
 
   const resolvedScoreLabel =
     scoreLabel ||
@@ -126,8 +127,8 @@ export default function CareerHealthBreakdown({
                 r="42"
                 stroke="var(--primary)"
                 strokeWidth="10"
-                strokeDasharray="264"
-                strokeDashoffset={264 - (264 * (resolvedHealthScore || 0)) / 100}
+                strokeDasharray={GAUGE_CIRC}
+                strokeDashoffset={GAUGE_CIRC - (GAUGE_CIRC * (resolvedHealthScore || 0)) / 100}
                 strokeLinecap="round"
                 fill="transparent"
                 style={{ transition: 'stroke-dashoffset 1.5s ease-in-out' }}

@@ -18,6 +18,7 @@ function getScoreLabel(score) {
 }
 
 export default function HeroScore({ score, scoreLabel }) {
+  const canonicalScore = Math.max(0, Math.min(100, Math.round(Number(score) || 0)))
   const [displayed, setDisplayed] = useState(0)
   const [animated, setAnimated] = useState(false)
   const ref = useRef(null)
@@ -30,17 +31,17 @@ export default function HeroScore({ score, scoreLabel }) {
       const step = () => {
         start += 1
         setDisplayed(start)
-        if (start < score) requestAnimationFrame(step)
+        if (start < canonicalScore) requestAnimationFrame(step)
       }
-      requestAnimationFrame(step)
+      if (canonicalScore > 0) requestAnimationFrame(step)
     }, 600)
     return () => clearTimeout(timer)
-  }, [score])
+  }, [canonicalScore])
 
   const offset = animated
-    ? CIRCUMFERENCE - (score / 100) * CIRCUMFERENCE
+    ? CIRCUMFERENCE - (canonicalScore / 100) * CIRCUMFERENCE
     : CIRCUMFERENCE
-  const color = getScoreColor(score)
+  const color = getScoreColor(canonicalScore)
 
   return (
     <div
@@ -48,7 +49,7 @@ export default function HeroScore({ score, scoreLabel }) {
       ref={ref}
     >
       {/* SVG Ring */}
-      <div className="relative shrink-0" aria-label={`Score indicator: ${score} out of 100`}>
+      <div className="relative shrink-0" aria-label={`Score indicator: ${canonicalScore} out of 100`}>
         <svg width="140" height="140" viewBox="0 0 128 128" role="img" aria-label="Circular score chart">
           {/* Track */}
           <circle
@@ -79,7 +80,7 @@ export default function HeroScore({ score, scoreLabel }) {
             className="text-4xl font-bold tabular-nums"
             style={{ fontFamily: 'var(--font-head)', color }}
           >
-            <CountUp to={score} duration={1.2} />
+            <CountUp to={canonicalScore} duration={1.2} />
           </span>
           <span className="text-xs" style={{ color: 'rgba(255,255,255,0.4)' }}>/ 100</span>
         </div>
@@ -91,7 +92,7 @@ export default function HeroScore({ score, scoreLabel }) {
           className="inline-block px-3 py-1 rounded-full text-xs font-medium mb-3"
           style={{ background: `${color}18`, border: `1px solid ${color}40`, color }}
         >
-          {scoreLabel || getScoreLabel(score)}
+          {scoreLabel || getScoreLabel(canonicalScore)}
         </div>
         <h2
           className="text-2xl font-bold mb-2"

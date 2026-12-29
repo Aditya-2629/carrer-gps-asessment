@@ -251,7 +251,7 @@ Write like you are explaining to a 12-year-old friend. Use short, direct sentenc
 
 Optimize this candidate's LinkedIn presence focusing on 3 concrete deliverables:
 1. Role-First Headlines: exactly 2 options (1 Recommended + 1 Alternative). One rule: max 220 chars; target title + proven skills within the first 120 chars. A metric only when there is proof. The exact phrase "Open to Work" is required in EVERY headline (last segment: "| Open to Work") — hiring managers use this same phrase in Boolean search. Not the hashtag #OpenToWork or "open for work"; write the exact "Open to Work", and keep it within 220 chars (if space falls short, cut a middle skill segment; never cut "Open to Work").
-2. 3-Paragraph Storytelling About Section: Concise, high-converting 3-paragraph narrative targeting 1400–1800 characters total (2600 hard cap), proof-first: strongest proven result in the first line in high-agency First-Person ("I") voice using the 3-Paragraph Framework (Professional Journey -> Specialization & Proof -> Education, Direction & Networking). Zero emojis, zero hashtags, zero bullet dumps, zero section headings.
+2. 3-Paragraph Storytelling About Section: Concise, high-converting 3-paragraph narrative targeting 1000–1800 characters total (2600 hard cap), proof-first: strongest proven result in the first line in high-agency First-Person ("I") voice using the 3-Paragraph Framework (Professional Journey -> Specialization & Proof -> Education, Direction & Networking). Zero emojis, zero hashtags, zero bullet dumps, zero section headings.
 3. Top 3 Pinned Skills & Recruiter Red Flags. Ground all claims 100% in verified resume facts (ZERO-HALLUCINATION GUARDRAIL: zero hallucination).
 
 STRICT ROLE DOMAIN SPECIALIZATION (CRITICAL):
@@ -280,8 +280,8 @@ HEADLINE DELIVERABLES (ROLE-FIRST LINKEDIN RECRUITER BOOLEAN SEO / STRICTLY <= 2
 - Deliver exactly 2: 1. "Recommended" (target title first) 2. "Alternative" (on another real held/JD title only when there is one; otherwise a skills/metric variation on the target title itself). Never an invented adjacent title.
 - In "whyItWorks", explain the exact target roles matched, the primary Boolean search terms captured, and why recruiter search algorithms rank this profile high for hiring managers.
 
-ABOUT SECTION ARCHITECTURE (PROOF-FIRST / 1400-1800 CHARS, 2600 HARD CAP):
-- LINKEDIN CHARACTER BUDGET & TARGET: Target 1400–1800 characters, 2600 hard cap. Proof-first: first line strongest proven result/metric, then proven skills/projects. Never invented padding — if proof is less, keep it short.
+ABOUT SECTION ARCHITECTURE (PROOF-FIRST / 1000-1800 CHARS, 2600 HARD CAP):
+- LINKEDIN CHARACTER BUDGET & TARGET: Target 1000–1800 characters, 2600 hard cap. Proof-first: first line strongest proven result/metric, then proven skills/projects. Never invented padding — if proof is less, keep it short.
 - VOICE REQUIREMENT: Strict FIRST-PERSON ("I", "my") practitioner voice. Speak as an authentic, confident, approachable builder.
 - EXACT 3-PARAGRAPH STORYTELLING STRUCTURE:
   1. PARAGRAPH 1 — Professional Journey & Credibility Hook (280–380 characters):
@@ -326,7 +326,7 @@ REQUIRED JSON SCHEMA (RETURN ONLY VALID JSON):
     "professionalJourney": "Paragraph 1 narrative covering career journey, verified YOE, core expertise, and key metric milestone (280-380 chars, first-person)",
     "specializationAndProof": "Paragraph 2 narrative covering specialization, problems solved, verified tools/stack, and concrete project outcomes (340-440 chars)",
     "directionAndNetworking": "Paragraph 3 narrative weaving verified education/certifications if present, professional interests, and a natural peer-to-peer networking invite (250-350 chars)",
-    "fullText": "Complete copy-paste ready 3-paragraph About section joining paragraphs 1-3 with clean double line breaks (1400-1800 chars target, 2600 hard cap, ZERO emojis, ZERO bullets, ZERO hashtags)",
+    "fullText": "Complete copy-paste ready 3-paragraph About section joining paragraphs 1-3 with clean double line breaks (1000-1800 chars target, 2600 hard cap, ZERO emojis, ZERO bullets, ZERO hashtags)",
     "keywordsUsed": ["Keyword 1", "Keyword 2", "Keyword 3", "Keyword 4", "Keyword 5"]
   },
   "top3PinnedSkills": ["Skill 1", "Skill 2", "Skill 3"],

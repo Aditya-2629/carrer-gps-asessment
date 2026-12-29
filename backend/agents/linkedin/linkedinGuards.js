@@ -13,7 +13,7 @@ import { foldScript41 } from '../../utils/scriptFold.js'
 import { BENIGN_TITLE_PREFIX_RE, isBenignDescriptorPhrase, isExTitlePhrase, isKnownToolPhrase, isPersonalTaglinePhrase, PERSONAL_TAGLINE_SUFFIX, isTitleCasePhrase, isStructuralTitleSuspect, singularTitleToken, expandSkillNames } from './linkedinSections.js'
 export const HEADLINE_MAX_CHARS = 220
 export const HEADLINE_FRONTLOAD_CHARS = 120
-export const ABOUT_TARGET_MIN = 1400
+export const ABOUT_TARGET_MIN = 1000
 export const ABOUT_TARGET_MAX = 1800
 export const ABOUT_HARD_CAP = 2600
 export const SKILLS_BANK_MAX = 25

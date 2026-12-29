@@ -876,7 +876,7 @@ export function buildSectionsChecklist(profile = {}, resumeContext = {}) {
       !about ? 'missing' : (aboutOk ? 'ok' : 'weak'),
       about ? 1 : 0,
       about ? `${about.length} chars${aboutRepetitive ? ', keyword repetition is high' : aboutGeneric ? ', it is generic filler — write specific proof, tools and results; one metric claim is not enough' : strongMetric(about) ? ', it has a strong metric/proof' : ', it has no strong metric/proof (a year or number alone is not enough)'}` : 'Your About section is empty',
-      'Proof-first About: target 1400-1800 characters, with your strongest proven result in the first line.'),
+      'Proof-first About: target 1000-1800 characters, with your strongest proven result in the first line.'),
     item('experience', 'Experience',
       !experiences.length ? 'missing' : (expOk ? 'ok' : 'weak'),
       experiences.length,

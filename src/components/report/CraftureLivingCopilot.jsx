@@ -170,6 +170,7 @@ export default function CraftureLivingCopilot({
     bulletFilter,
     setMode,
     openChat,
+    closeChat,
     setActiveSection,
     triggerGuide,
     setEmotion,
@@ -206,6 +207,7 @@ export default function CraftureLivingCopilot({
     return { x: 0, y: 0 }
   })
   const isDraggingRef = useRef(false)
+  const didDragMoveRef = useRef(false)
   const [isDragging, setIsDragging] = useState(false)
   const [dragConstraints, setDragConstraints] = useState({ top: -500, bottom: 10, left: -800, right: 10 })
 
@@ -956,6 +958,10 @@ export default function CraftureLivingCopilot({
   }, [])
 
   const handleLaunchChat = () => {
+    if (isChatOpen) {
+      closeChat()
+      return
+    }
     const prompt =
       activeThought?.text || storeInsight?.chatPrompt || 'How can I fix my primary career bottleneck?'
     triggerGuide({
@@ -967,12 +973,21 @@ export default function CraftureLivingCopilot({
     openChat(prompt)
   }
 
-  // Tactile Clicks: Single-click (open cloud or toggle mode), Double-click (celebrate)
+  // Tactile Clicks: Single-click toggles Atlas chat drawer, Double-click celebrates
   const clickTimeoutRef = useRef(null)
+
+  useEffect(() => {
+    return () => {
+      if (clickTimeoutRef.current) clearTimeout(clickTimeoutRef.current)
+    }
+  }, [])
 
   const handleMascotClick = (e) => {
     e.stopPropagation()
-    if (isCelebratingRef.current || isDraggingRef.current || isDragging) return
+    if (isCelebratingRef.current || didDragMoveRef.current) {
+      didDragMoveRef.current = false
+      return
+    }
 
     if (clickTimeoutRef.current) {
       clearTimeout(clickTimeoutRef.current)
@@ -983,19 +998,26 @@ export default function CraftureLivingCopilot({
 
     clickTimeoutRef.current = setTimeout(() => {
       clickTimeoutRef.current = null
-      // Direct click/tap opens Atlas Chatbot
+      // Direct click/tap toggles Atlas Chatbot drawer
       handleLaunchChat()
-    }, 240)
+    }, 220)
   }
 
   const handleMascotDoubleClick = (e) => {
     e.stopPropagation()
-    if (isDraggingRef.current || isDragging) return
+    if (didDragMoveRef.current) return
     if (clickTimeoutRef.current) {
       clearTimeout(clickTimeoutRef.current)
       clickTimeoutRef.current = null
     }
     triggerSiuuu('Milestone unlocked: copilot energized!')
+  }
+
+  const handleMascotKeyDown = (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      handleLaunchChat()
+    }
   }
 
   return (
@@ -1013,23 +1035,29 @@ export default function CraftureLivingCopilot({
         whileDrag={{ scale: 1.06 }}
         onDragStart={() => {
           isDraggingRef.current = true
+          didDragMoveRef.current = false
           setIsDragging(true)
         }}
         onDragEnd={(_e, info) => {
-          const newX = (mascotPos?.x || 0) + info.offset.x
-          const newY = (mascotPos?.y || 0) + info.offset.y
-          const clamped = {
-            x: Math.max(dragConstraints.left, Math.min(dragConstraints.right, newX)),
-            y: Math.max(dragConstraints.top, Math.min(dragConstraints.bottom, newY)),
+          const movedPx = Math.hypot(info?.offset?.x || 0, info?.offset?.y || 0)
+          if (movedPx > 8) {
+            didDragMoveRef.current = true
+            const newX = (mascotPos?.x || 0) + info.offset.x
+            const newY = (mascotPos?.y || 0) + info.offset.y
+            const clamped = {
+              x: Math.max(dragConstraints.left, Math.min(dragConstraints.right, newX)),
+              y: Math.max(dragConstraints.top, Math.min(dragConstraints.bottom, newY)),
+            }
+            setMascotPos(clamped)
+            try {
+              localStorage.setItem('cgps_mascot_pos', JSON.stringify(clamped))
+            } catch (_e) {}
           }
-          setMascotPos(clamped)
-          try {
-            localStorage.setItem('cgps_mascot_pos', JSON.stringify(clamped))
-          } catch (_e) {}
           setTimeout(() => {
             isDraggingRef.current = false
             setIsDragging(false)
-          }, 100)
+            didDragMoveRef.current = false
+          }, 120)
         }}
         animate={{ x: mascotPos?.x || 0, y: mascotPos?.y || 0 }}
         className="relative pointer-events-auto flex flex-col items-center origin-bottom-right cursor-grab active:cursor-grabbing touch-none"
@@ -1037,8 +1065,12 @@ export default function CraftureLivingCopilot({
         {/* Mascot Click Area & Locked Stage */}
         <div
           ref={mascotContainerRef}
+          role="button"
+          tabIndex={0}
+          aria-label={isChatOpen ? 'Close Atlas chat' : 'Open Atlas chat'}
           onClick={handleMascotClick}
           onDoubleClick={handleMascotDoubleClick}
+          onKeyDown={handleMascotKeyDown}
           onMouseEnter={() => setIsStageHovered(true)}
           onMouseLeave={() => setIsStageHovered(false)}
           className={`relative flex items-center justify-center select-none group/mascot ${

@@ -649,14 +649,14 @@ export function computeLinkedInScorecard(signals = {}, crossAnalysis = null, tar
     aboutScore10 = 4
     aboutStatus = 'fail'
     aboutHurting = 'The About section repeats keywords too much — it has length but no proof or story. Write real results and work; do not repeat keywords.'
-  } else if (abLength >= 1400 && abLength <= 1800 && abHasMetrics && emojiCount <= 2) {
+  } else if (abLength >= 1000 && abLength <= 1800 && abHasMetrics && emojiCount <= 2) {
     aboutScore10 = 10
     aboutStatus = 'pass'
     aboutHurting = null
   } else {
     aboutScore10 = 8
     aboutStatus = 'pass'
-    aboutHurting = 'Keep the About section proof-first: 1400-1800 characters target, 2600 hard cap. Strongest proven result in the first line.'
+    aboutHurting = 'Keep the About section proof-first: 1000-1800 characters target, 2600 hard cap. Strongest proven result in the first line.'
   }
 
   // Featured Section /10 — whether an item has a real file/link/media or only a

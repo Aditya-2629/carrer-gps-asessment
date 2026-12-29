@@ -9,10 +9,11 @@ import { Compass, FileText, LinkedinLogo, CaretRight } from '@phosphor-icons/rea
  */
 
 function MiniRing({ score, grade }) {
+  const canonicalScore = Math.max(0, Math.min(100, Math.round(Number(score) || 0)))
   const R = 26
   const CIRC = 2 * Math.PI * R
-  const pct = Math.max(0, Math.min(100, score)) / 100
-  const color = score >= 85 ? '#10b981' : score >= 70 ? '#0d9488' : score >= 55 ? '#d97706' : score >= 40 ? '#ea580c' : '#dc2626'
+  const pct = canonicalScore / 100
+  const color = canonicalScore >= 85 ? '#10b981' : canonicalScore >= 70 ? '#0d9488' : canonicalScore >= 55 ? '#d97706' : canonicalScore >= 40 ? '#ea580c' : '#dc2626'
   return (
     <div className="relative w-16 h-16 shrink-0">
       <svg viewBox="0 0 64 64" className="w-16 h-16 -rotate-90">
@@ -31,7 +32,7 @@ function MiniRing({ score, grade }) {
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-sm font-semibold text-[var(--text-primary)] tabular-nums leading-none">{score}</span>
+        <span className="text-sm font-semibold text-[var(--text-primary)] tabular-nums leading-none">{canonicalScore}</span>
         <span className="text-[9px] font-medium mt-0.5" style={{ color }}>{grade}</span>
       </div>
     </div>

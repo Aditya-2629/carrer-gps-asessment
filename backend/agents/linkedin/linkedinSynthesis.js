@@ -477,7 +477,7 @@ export function buildDeterministicOptimizations(
     }
   }
 
-  // About proof-first: 1400-1800 target, 2600 hard cap. Only proven bullets/skills.
+  // About proof-first: 1000-1800 target, 2600 hard cap. Only proven bullets/skills.
   const proofBullets = allBullets.slice(0, 6)
   // Current/held title is separate, target title is separate. We will never call the target the current job
   // (for a fresher, "I work as a Data Analyst" is a lie).
@@ -516,7 +516,7 @@ export function buildDeterministicOptimizations(
     fullText = fullText.slice(0, ABOUT_HARD_CAP).replace(/\s+\S*$/, '')
     const parts = fullText.split('\n\n'); professionalJourney = parts[0] || ''; specializationAndProof = parts[1] || ''; directionAndNetworking = parts.slice(2).join('\n\n')
   }
-  const aboutInsufficientProof = fullText.length < 1400
+  const aboutInsufficientProof = fullText.length < 1000
   const keywordsUsed = effectiveSkills.slice(0, 8)
   const hook = professionalJourney
   const audienceAndProblem = ''
@@ -823,7 +823,7 @@ export function buildDeterministicOptimizations(
       directionAndNetworking: vAbout.directionAndNetworking || '',
       fullText: validated.aboutText,
       charCount: validated.aboutText.length,
-      targetChars: '1400-1800', hardCap: ABOUT_HARD_CAP,
+      targetChars: '1000-1800', hardCap: ABOUT_HARD_CAP,
       insufficientProof: aboutInsufficientProof,
       mode: aboutMode,
       keywordsUsed: vAbout.keywordsUsed || keywordsUsed,
@@ -1328,7 +1328,7 @@ export async function runLinkedInSynthesis(
     headlines = paddedFinalHeadlines.headlines
     aboutRewrite = { ...aboutRewrite, ...(validatedFinal.about || {}),
       fullText: validatedFinal.aboutText, charCount: validatedFinal.aboutText.length,
-      targetChars: '1400-1800', hardCap: ABOUT_HARD_CAP,
+      targetChars: '1000-1800', hardCap: ABOUT_HARD_CAP,
       hook: validatedFinal.about?.professionalJourney || aboutRewrite.hook,
       approachAndSkills: validatedFinal.about?.specializationAndProof || aboutRewrite.approachAndSkills,
       closingCta: validatedFinal.about?.directionAndNetworking || aboutRewrite.closingCta,

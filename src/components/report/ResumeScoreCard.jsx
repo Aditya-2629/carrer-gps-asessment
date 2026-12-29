@@ -36,9 +36,10 @@ const CHECK_STYLE = {
 }
 
 function ScoreRing({ score, grade, gradeLabel, light }) {
+  const canonicalScore = Math.max(0, Math.min(100, Math.round(Number(score) || 0)))
   const R = 56
   const CIRC = 2 * Math.PI * R
-  const pct = Math.max(0, Math.min(100, score)) / 100
+  const pct = canonicalScore / 100
   const color = (GRADE_COLORS[grade] || GRADE_COLORS.C).ring
 
   return (
@@ -60,7 +61,7 @@ function ScoreRing({ score, grade, gradeLabel, light }) {
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
         <CountUp
-          to={score}
+          to={canonicalScore}
           duration={1.2}
           className={`text-4xl font-semibold tabular-nums leading-none ${light ? 'text-[var(--text-primary)]' : 'text-white'}`}
         />
@@ -107,11 +108,13 @@ export default function ResumeScoreCard({
   const { score: rawScore, grade, gradeLabel, checks, summary } = dashboard
   const missingKwCount = dashboard?.keywordAlignment?.missingMarketSkillsRanked?.length ?? dashboard?.keywordAlignment?.missingFromResume?.length ?? 0
   const hurtingBulletsCount = dashboard?.helpingSummary?.hurtingCount ?? summary?.fix ?? 0
-  const score = (missingKwCount >= 10 && hurtingBulletsCount >= 10)
-    ? Math.min(rawScore, 69)
-    : missingKwCount >= 10
-    ? Math.min(rawScore, 74)
-    : rawScore
+  const score = Math.max(0, Math.min(100, Math.round(
+    (missingKwCount >= 10 && hurtingBulletsCount >= 10)
+      ? Math.min(rawScore, 69)
+      : missingKwCount >= 10
+      ? Math.min(rawScore, 74)
+      : rawScore
+  )))
   const isLinkedInScore = scoreWord?.toLowerCase().includes('linkedin')
   const seenLabels = new Set()
   const entries = Object.entries(grades || {}).filter(([, g]) => {
