@@ -125,7 +125,7 @@ export const STAGE_PROGRESS = {
   job_started: { percent: 10, text: 'Starting your report…' },
   resumed: { percent: 10, text: 'Your report is continuing from where it stopped.' },
   preparing: { percent: 15, text: 'Getting your report ready…' },
-  market_benchmarking: { percent: 20, text: 'Comparing your resume with 100 real job posts…' },
+  market_benchmarking: { percent: 20, text: 'Comparing your resume with up to 100 real job posts…' },
   agents_running: { percent: 25, text: 'Reading your resume and checking real job posts…' },
   resume_parsing: { percent: 30, text: 'Reading your resume…' },
   linkedin_auditing: { percent: 35, text: 'Checking your LinkedIn profile…' },

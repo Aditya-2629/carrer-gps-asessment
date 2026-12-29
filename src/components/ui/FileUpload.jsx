@@ -111,7 +111,7 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
             error: null,
             data: result,
           })
-          showToast('✓ Resume uploaded.\nWe check your numbers and compare your resume with 100 real job posts.', 'success')
+          showToast('✓ Resume uploaded.\nWe check your numbers and compare your resume with up to 100 real job posts.', 'success')
 
           const isCustomLocked = useAppStore.getState().customTargetRoleLocked === true // Round80
           const detectedLinkedin = normalizeLinkedInUrl(

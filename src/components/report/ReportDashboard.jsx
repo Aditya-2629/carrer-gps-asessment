@@ -854,6 +854,8 @@ function ReportDashboardContent({ sharedReportId = null }) {
   )
   const [sharedReportError, setSharedReportError] = useState(false)
   const [previewFailed, setPreviewFailed] = useState(false)
+  const [recoveryError, setRecoveryError] = useState(false)
+  const [recoveryRetryKey, setRecoveryRetryKey] = useState(0)
   // Pehla render report data se deterministic: async teaser-config
   // fetch ke baad lock flip hota tha to 7-day block pehle dikh ke
   // phir gayab/clip ho jata tha (back/forward par alag-alag).
@@ -884,8 +886,10 @@ function ReportDashboardContent({ sharedReportId = null }) {
 
     setIsRecovering(true)
     setSharedReportError(false)
+    const abortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null
+    const timer = setTimeout(() => { try { abortCtrl?.abort() } catch (_e) {} }, 15000)
 
-    fetch(`${apiBase}/report/${encodeURIComponent(sharedReportId)}`)
+    fetch(`${apiBase}/report/${encodeURIComponent(sharedReportId)}`, abortCtrl ? { signal: abortCtrl.signal } : undefined)
       .then(async (r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`)
         return r.json()
@@ -915,6 +919,7 @@ function ReportDashboardContent({ sharedReportId = null }) {
         if (isMounted) setSharedReportError(true)
       })
       .finally(() => {
+        clearTimeout(timer)
         if (isMounted) setIsRecovering(false)
       })
 
@@ -982,8 +987,17 @@ function ReportDashboardContent({ sharedReportId = null }) {
     hasAttemptedRecovery.current = true
     let isMounted = true
     setIsRecovering(true)
+    setRecoveryError(false)
 
-    api.getReport(previewUserId ? { userId: previewUserId, previewToken } : { userId, email })
+    let timeoutId = null
+    const timeoutPromise = new Promise((_, reject) => {
+      timeoutId = setTimeout(() => reject(new Error('RECOVERY_TIMEOUT_15S')), 15000)
+    })
+
+    Promise.race([
+      api.getReport(previewUserId ? { userId: previewUserId, previewToken } : { userId, email }),
+      timeoutPromise,
+    ])
       .then((report) => {
         if (isMounted && !report && previewUserId) setPreviewFailed(true)
         if (isMounted && report) {
@@ -995,14 +1009,21 @@ function ReportDashboardContent({ sharedReportId = null }) {
       })
       .catch((err) => {
         console.warn('[ReportDashboard] Failed to fetch persisted report:', err)
-        if (isMounted && previewUserId) setPreviewFailed(true)
+        if (isMounted) {
+          setRecoveryError(true)
+          if (previewUserId) setPreviewFailed(true)
+        }
       })
       .finally(() => {
+        if (timeoutId) clearTimeout(timeoutId)
         if (isMounted) setIsRecovering(false)
       })
 
-    return () => { isMounted = false }
-  }, [storeReportData, userId, email, previewUserId, isMockPreview, setReportData])
+    return () => {
+      isMounted = false
+      if (timeoutId) clearTimeout(timeoutId)
+    }
+  }, [storeReportData, userId, email, previewUserId, isMockPreview, setReportData, recoveryRetryKey])
 
   // Auto-refetch full unredacted report when unlocked but cached storeReportData still contains teaser redactions
   const hasRefetchedUnlockedRef = useRef(false)
@@ -1125,12 +1146,33 @@ function ReportDashboardContent({ sharedReportId = null }) {
     )
   }
 
+  // Phase 6A: Bounded recovery error with Retry (never spin forever or trigger duplicate regeneration)
+  if (recoveryError && !storeReportData && !isMockPreview) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center px-4 bg-[var(--surface-base)] text-[var(--text-primary)]">
+        <div className="max-w-md w-full p-8 rounded-2xl bg-[var(--surface-card)] border border-[var(--border-default)] shadow-xl text-center space-y-4">
+          <h2 className="text-xl font-bold font-['Poppins']">We couldn't load your report just now</h2>
+          <p className="text-sm text-[var(--text-tertiary)]">
+            The request took longer than expected. Please retry — your saved assessment is safe.
+          </p>
+          <button
+            type="button"
+            onClick={() => { hasAttemptedRecovery.current = false; setRecoveryError(false); setRecoveryRetryKey((k) => k + 1) }}
+            className="px-5 py-2.5 rounded-xl bg-[var(--primary)] text-white font-semibold text-sm hover:opacity-90 transition cursor-pointer"
+          >
+            Retry Loading Report
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   // Case 2: Assessment completed + verified, but report generation pending
   const hasResumeData = Boolean(storeResumeAnalysis?.data || storeResumeAnalysis?.status === 'completed')
   const hasAssessmentData = Boolean(formData && Object.keys(formData).length > 0)
   // Shared route / shared error par loader kabhi nahi: galat /report/:id
   // logged-in candidate ko regeneration path par dhakel deta tha.
-  if (!sharedReportId && !sharedReportError && !storeReportData && !isMockPreview && !previewUserId && userId && (hasAssessmentData || hasResumeData || email)) {
+  if (!sharedReportId && !sharedReportError && !recoveryError && !storeReportData && !isMockPreview && !previewUserId && userId && (hasAssessmentData || hasResumeData || email)) {
     return <AnalysisLoader />
   }
 

@@ -122,7 +122,12 @@ export function buildStraightTalkVerdict({
     (targetedRaw !== '' && !Number.isNaN(Number(targetedRaw)) && Number(targetedRaw) < 50)
 
   const visa = str48(ans.visa) || str48(ans.visaStatus)
-  const linkedinScore = Math.max(0, Math.min(100, toNum(li.score ?? sc.linkedinScore ?? sc.linkedin, 100)))
+  const liUnavailable = li.dataAvailable === false
+    || /not[_\s-]?assessed|could[_\s-]?not[_\s-]?access|unavailable/i.test(String(li.status || li.accessStatus || ''))
+  const rawLiScore = liUnavailable ? null : toNum(li.score ?? sc.linkedinScore ?? sc.linkedin, null)
+  const linkedinScore = rawLiScore != null && Number.isFinite(rawLiScore)
+    ? Math.max(0, Math.min(100, rawLiScore))
+    : null
   const isFeaturedEmpty = Boolean(li.featuredEmpty || li.missingFeatured || (Array.isArray(li.featured) && li.featured.length === 0))
   const connectionsRaw = li.connectionsCount !== undefined && li.connectionsCount !== null
     ? toNum(li.connectionsCount, null)
@@ -214,7 +219,7 @@ export function buildStraightTalkVerdict({
   }
 
   // 7. linkedin_trust_gap (High when Resume vs LinkedIn contradictions exist, else Medium)
-  if (discrepancyList.length > 0 || linkedinScore < 75 || isFeaturedEmpty || (connectionsCount !== null && connectionsCount < 300)) {
+  if (discrepancyList.length > 0 || (linkedinScore != null && linkedinScore < 75) || isFeaturedEmpty || (connectionsCount !== null && connectionsCount < 300)) {
     const gapParts = []
     if (discrepancyList.length > 0) {
       const firstDisc = discrepancyList[0]
@@ -230,7 +235,9 @@ export function buildStraightTalkVerdict({
       id: 'linkedin_trust_gap',
       severity: discrepancyList.length > 0 ? 'high' : 'medium',
       title: discrepancyList.length > 0 ? 'Resume vs LinkedIn Positioning Contradiction' : 'LinkedIn Profile Creates Recruiter Doubt',
-      proofPill: discrepancyList.length > 0 ? `${discrepancyList.length} mismatch${discrepancyList.length > 1 ? 'es' : ''} · LinkedIn ${linkedinScore}/100` : `LinkedIn: ${linkedinScore}/100`,
+      proofPill: discrepancyList.length > 0
+        ? `${discrepancyList.length} mismatch${discrepancyList.length > 1 ? 'es' : ''}${linkedinScore != null ? ` · LinkedIn ${linkedinScore}/100` : ''}`
+        : (linkedinScore != null ? `LinkedIn: ${linkedinScore}/100` : 'LinkedIn: Not Assessed'),
       explanation: `Recruiters check LinkedIn before calling you back, and ${gapText} lowers trust right when they are deciding whether to reach out.`,
       nextAction: `Match your LinkedIn headline, titles, and dates to your resume, add work samples to Featured, and grow your network.`,
     })

@@ -151,7 +151,7 @@ function extractReportMeta(user, aiReport, settings = {}) {
     user.answers?.targetRole ||
     'your target role', 120) || 'your target role'
   const canonicalScore = canonicalOverallScore(aiReport || {})
-  const scoreVal = canonicalScore != null ? Math.round(canonicalScore) : 72
+  const scoreVal = canonicalScore != null ? Math.round(canonicalScore) : null
   const bottleneckHeadline = oneLine(
     aiReport?.primary_bottleneck?.headline ||
     aiReport?.primary_bottleneck?.title ||
@@ -163,7 +163,7 @@ function extractReportMeta(user, aiReport, settings = {}) {
     ? rawBooking
     : 'https://superprofile.bio/bookings/crafture?sessionId=678f9349e36a40199ee74cbe'
   const cleanWa = s59(settings?.whatsappCtaNumber).replace(/\D/g, '')
-  const waMsg = `Hi Crafture team, I'm ${candidateName} targeting ${targetRole} (Career Health Score: ${scoreVal}/100) and would like to unlock my complete Career GPS Report.`
+  const waMsg = `Hi Crafture team, I'm ${candidateName} targeting ${targetRole}${scoreVal != null ? ` (Career Health Score: ${scoreVal}/100)` : ''} and would like to unlock my complete Career GPS Report.`
   const whatsappUrl = cleanWa
     ? `https://wa.me/${cleanWa}?text=${encodeURIComponent(waMsg)}`
     : `https://wa.me/?text=${encodeURIComponent(waMsg)}`

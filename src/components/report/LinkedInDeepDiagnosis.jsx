@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react'
 import { getApiBaseUrl } from '../../lib/apiBase.js'
 import { safeHref } from '../../lib/safeHref.js'
+import { formatAboutAuditText } from '../../lib/formatAuditText.js'
 import { isPublicHttpsImageUrl } from '../../lib/publicHttpsImageUrl.js' // Round29 avatar img intranet guard
 import TeaserLockBlock from '../TeaserLockBlock'
 import { buildFallbackHeadlines } from '../../lib/roleAwareHeadlines'
@@ -69,13 +70,13 @@ export function cleanTargetRoleTitle(prefix, baseRole) {
   return `${String(prefix).trim()} ${clean}`.trim()
 }
 
-// Defensive helper to prevent React runtime crash from rendering raw objects
+// Defensive helper to prevent React runtime crash or raw JSON rendering
 const safeText = (val) => {
   if (!val) return ''
-  if (typeof val === 'string') return val
+  if (typeof val === 'string') return formatAboutAuditText(val)
   if (typeof val === 'number') return String(val)
   if (typeof val === 'object') {
-    return (
+    return formatAboutAuditText(
       val.text ||
       val.content ||
       val.fullText ||
@@ -85,7 +86,7 @@ const safeText = (val) => {
       val.title ||
       val.name ||
       val.skill ||
-      ''
+      val
     )
   }
   return String(val)
@@ -1090,14 +1091,16 @@ export default function LinkedInDeepDiagnosis({ linkedinAgent: linkedinAgentProp
     fallbackFullText = richFallbackAbout
   }
 
-  const fullAboutText = (aboutIsString && initialWords >= 40)
-    ? rawAbout
-    : (fallbackFullText || [
-        journeyText || richFallbackJourney,
-        legacyAudienceText,
-        specializationText || richFallbackSpecialization,
-        networkingText || richFallbackNetworking,
-      ].filter(Boolean).join('\n\n'))
+  const fullAboutText = formatAboutAuditText(
+    (aboutIsString && initialWords >= 40)
+      ? rawAbout
+      : (fallbackFullText || [
+          journeyText || richFallbackJourney,
+          legacyAudienceText,
+          specializationText || richFallbackSpecialization,
+          networkingText || richFallbackNetworking,
+        ].filter(Boolean).join('\n\n'))
+  )
 
   const aboutWordCount = fullAboutText.trim()
     ? fullAboutText.trim().split(/\s+/).filter(Boolean).length
