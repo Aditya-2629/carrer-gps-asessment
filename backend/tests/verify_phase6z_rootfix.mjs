@@ -56,6 +56,14 @@ const jobShape = {
   ],
 }
 
+const deepFreeze = (obj) => {
+  if (!obj || typeof obj !== 'object' || Object.isFrozen(obj)) return obj
+  Object.freeze(obj)
+  for (const k of Object.keys(obj)) deepFreeze(obj[k])
+  return obj
+}
+deepFreeze(jobShape.shippedReport)
+
 const clean = sanitizeFinalCandidateReport(jobShape, { skipLinkedin: true, funnelUnknown: true })
 
 // (1) tag & skillOrChannel LinkedIn Boolean SEO stripped across ALL 4 copies

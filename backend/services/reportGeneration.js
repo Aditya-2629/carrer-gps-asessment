@@ -2916,13 +2916,20 @@ export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, fun
     }
   }
   if (report.shippedReport?.plan && typeof report.shippedReport.plan === 'object') {
-    const cleanedPlan = walk(report.shippedReport.plan, 'plan', false)
+    const cleanedPlan = walk({ ...report.shippedReport.plan }, 'plan', false)
     delete cleanedPlan.fallbackTrace
     delete cleanedPlan.shippedValidation
     for (const mk of _MILESTONE_KEYS) {
       if (Array.isArray(cleanedPlan[mk])) cleanedPlan[mk] = backfillAndSortMilestones(cleanedPlan[mk])
     }
-    report.shippedReport.plan = cleanedPlan
+    const nextShipped = Object.isFrozen(report.shippedReport)
+      ? { ...report.shippedReport, plan: cleanedPlan }
+      : Object.assign(report.shippedReport, { plan: cleanedPlan })
+    const desc = Object.getOwnPropertyDescriptor(report, 'shippedReport')
+    if (Object.isFrozen(report) || (desc && desc.writable === false)) {
+      return { ...report, shippedReport: nextShipped }
+    }
+    report.shippedReport = nextShipped
   }
   return report
 }
