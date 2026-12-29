@@ -30,17 +30,33 @@ const jobShape = {
     diagnosis: '0 recruiter calls in , across an inactive window.',
   },
   priorityActions: [
-    { title: 'Quantify top SQL bullets', goal: 'Add verified numbers' },
-    { title: 'quantify top sql bullets', goal: 'Duplicate should be removed' },
-    { title: 'Tighten direct portal targeting', goal: 'Apply on company portals' },
+    { title: 'Submit 5 targeted job applications using easy-apply or one-click methods' },
+    { title: 'Quantify top SQL bullets', goal: 'Add verified numbers', steps: ['Step 1', 'Step 2', 'Step 3'] },
+    { title: 'Launch 5 Targeted Easy-Apply Submissions', steps: ['Step 1', 'Step 2'] },
+    { title: 'Send 15 Personalized Hiring-Manager DMs', steps: ['Step 1', 'Step 2'] },
   ],
+  commentResponse: 'You said you don’t know. The data shows you have not submitted any applications in the past 90 days.',
+  sectionGuidance: { overview: { commentResponse: 'The data shows you have not submitted any applications in the past 90 days.' } },
+  dynamic_diagnosis: {
+    diagnosis: { commentResponse: 'The data shows you have not submitted any applications in the past 90 days.' },
+    sectionGuidance: { overview: { commentResponse: 'The data shows you have not submitted any applications in the past 90 days.' } },
+  },
+  primary_bottleneck: { commentResponse: 'The data shows you have not submitted any applications in the past 90 days.' },
   sevenDayQuickPlan: [{ day: 'Day 1', title: 'Audit bullets', steps: ['Tighten metrics.'] }, { ...day2Leaked }, { ...day4Script }],
   action_plan: {
     priorityActions: [
-    { title: 'Quantify top SQL bullets', goal: 'Add verified numbers' },
-    { title: 'quantify top sql bullets', goal: 'Duplicate should be removed' },
-    { title: 'Tighten direct portal targeting', goal: 'Apply on company portals' },
+    { title: 'Submit 5 targeted job applications using easy-apply or one-click methods' },
+    { title: 'Quantify top SQL bullets', goal: 'Add verified numbers', steps: ['Step 1', 'Step 2', 'Step 3'] },
+    { title: 'Launch 5 Targeted Easy-Apply Submissions', steps: ['Step 1', 'Step 2'] },
+    { title: 'Send 15 Personalized Hiring-Manager DMs', steps: ['Step 1', 'Step 2'] },
   ],
+  commentResponse: 'You said you don’t know. The data shows you have not submitted any applications in the past 90 days.',
+  sectionGuidance: { overview: { commentResponse: 'The data shows you have not submitted any applications in the past 90 days.' } },
+  dynamic_diagnosis: {
+    diagnosis: { commentResponse: 'The data shows you have not submitted any applications in the past 90 days.' },
+    sectionGuidance: { overview: { commentResponse: 'The data shows you have not submitted any applications in the past 90 days.' } },
+  },
+  primary_bottleneck: { commentResponse: 'The data shows you have not submitted any applications in the past 90 days.' },
   sevenDayQuickPlan: [{ day: 'Day 1', title: 'Audit bullets', steps: ['Tighten metrics.'] }, { ...day2Leaked }, { ...day4Script }],
     milestonePathway: [
       { period: '60 Days', horizon: 'Days 31-60', goal: 'Convert apps into calls.' },
@@ -49,19 +65,35 @@ const jobShape = {
   },
   dynamic_action_plan: {
     priorityActions: [
-    { title: 'Quantify top SQL bullets', goal: 'Add verified numbers' },
-    { title: 'quantify top sql bullets', goal: 'Duplicate should be removed' },
-    { title: 'Tighten direct portal targeting', goal: 'Apply on company portals' },
+    { title: 'Submit 5 targeted job applications using easy-apply or one-click methods' },
+    { title: 'Quantify top SQL bullets', goal: 'Add verified numbers', steps: ['Step 1', 'Step 2', 'Step 3'] },
+    { title: 'Launch 5 Targeted Easy-Apply Submissions', steps: ['Step 1', 'Step 2'] },
+    { title: 'Send 15 Personalized Hiring-Manager DMs', steps: ['Step 1', 'Step 2'] },
   ],
+  commentResponse: 'You said you don’t know. The data shows you have not submitted any applications in the past 90 days.',
+  sectionGuidance: { overview: { commentResponse: 'The data shows you have not submitted any applications in the past 90 days.' } },
+  dynamic_diagnosis: {
+    diagnosis: { commentResponse: 'The data shows you have not submitted any applications in the past 90 days.' },
+    sectionGuidance: { overview: { commentResponse: 'The data shows you have not submitted any applications in the past 90 days.' } },
+  },
+  primary_bottleneck: { commentResponse: 'The data shows you have not submitted any applications in the past 90 days.' },
   sevenDayQuickPlan: [{ day: 'Day 1', title: 'Audit bullets', steps: ['Tighten metrics.'] }, { ...day2Leaked }, { ...day4Script }],
   },
   shippedReport: {
     plan: {
       priorityActions: [
-    { title: 'Quantify top SQL bullets', goal: 'Add verified numbers' },
-    { title: 'quantify top sql bullets', goal: 'Duplicate should be removed' },
-    { title: 'Tighten direct portal targeting', goal: 'Apply on company portals' },
+    { title: 'Submit 5 targeted job applications using easy-apply or one-click methods' },
+    { title: 'Quantify top SQL bullets', goal: 'Add verified numbers', steps: ['Step 1', 'Step 2', 'Step 3'] },
+    { title: 'Launch 5 Targeted Easy-Apply Submissions', steps: ['Step 1', 'Step 2'] },
+    { title: 'Send 15 Personalized Hiring-Manager DMs', steps: ['Step 1', 'Step 2'] },
   ],
+  commentResponse: 'You said you don’t know. The data shows you have not submitted any applications in the past 90 days.',
+  sectionGuidance: { overview: { commentResponse: 'The data shows you have not submitted any applications in the past 90 days.' } },
+  dynamic_diagnosis: {
+    diagnosis: { commentResponse: 'The data shows you have not submitted any applications in the past 90 days.' },
+    sectionGuidance: { overview: { commentResponse: 'The data shows you have not submitted any applications in the past 90 days.' } },
+  },
+  primary_bottleneck: { commentResponse: 'The data shows you have not submitted any applications in the past 90 days.' },
   sevenDayQuickPlan: [{ day: 'Day 1', title: 'Audit bullets', steps: ['Tighten metrics.'] }, { ...day2Leaked }, { ...day4Script }],
       fallbackTrace: [{ error: 'debug only' }],
       shippedValidation: { ok: false, faults: [] },
@@ -187,9 +219,32 @@ const planDayNums = clean.shippedReport.plan.sevenDayQuickPlan.map((d) => d.day)
 assert.deepEqual(planDayNums, ['Day 1', 'Day 2'], `expected shippedReport.plan contiguous ['Day 1', 'Day 2'], got ${JSON.stringify(planDayNums)}`)
 console.log('PASS (7): sevenDayQuickPlan re-indexed contiguously [Day 1, Day 2] with zero Day 2 gap')
 
-// (8) Duplicate priorityActions removed
-assert.equal(clean.priorityActions.length, 2, `expected 2 unique priorityActions, got ${clean.priorityActions.length}`)
-console.log('PASS (8): Duplicate priorityActions deduplicated cleanly')
+// (8) Duplicate priorityActions (incl. firstTest overlapping easy-apply) deduped & DM filtered when skipLinkedin=true
+assert.equal(clean.priorityActions.length, 2, `expected 2 unique non-DM priorityActions, got ${clean.priorityActions.length}: ${JSON.stringify(clean.priorityActions.map((p) => p.title))}`)
+assert.ok(clean.priorityActions.every((p) => Array.isArray(p.steps) && p.steps.length > 0), 'must keep structured item with steps > 0 over stepsLen: null firstTest')
+assert.ok(!clean.priorityActions.some((p) => /Hiring-Manager DMs/i.test(p.title)), 'must filter Hiring-Manager DM item when skipLinkedin=true')
+console.log('PASS (8): Overlapping firstTest deduped (kept steps > 0) & Hiring-Manager DMs filtered')
+
+// (10) All 6 commentResponse paths + evidence + primaryCause.statement + executiveSummary neutralized
+const allPaths = [
+  clean.commentResponse,
+  clean.sectionGuidance?.overview?.commentResponse,
+  clean.dynamic_diagnosis?.diagnosis?.commentResponse,
+  clean.dynamic_diagnosis?.sectionGuidance?.overview?.commentResponse,
+  clean.primary_bottleneck?.commentResponse,
+  clean.primaryBottleneck?.commentResponse,
+  clean.primaryBottleneck?.evidence,
+  clean.primaryBottleneck?.primaryCause?.statement,
+  clean.executiveSummary,
+]
+for (const val of allPaths) {
+  if (typeof val === 'string') {
+    assert.ok(!/not submitted any applications/i.test(val), `leaked "not submitted any applications": ${val}`)
+    assert.ok(!/not submitting any job applications/i.test(val), `leaked "not submitting any job applications": ${val}`)
+    assert.ok(!/zero recruiter calls so far/i.test(val), `leaked "zero recruiter calls so far": ${val}`)
+  }
+}
+console.log('PASS (10): All 6 commentResponse paths + evidence + primaryCause.statement + executiveSummary neutralized')
 
 // (9) dynamicDiagnosis prompt with all-null funnel includes NOT PROVIDED and zero "0 applications" coercion
 const diagMsgs = buildDiagnosisMessages({

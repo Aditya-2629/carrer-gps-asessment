@@ -2809,7 +2809,7 @@ export async function generateReportBundle(params = {}, options = {}) {
   }
 }
 
-const _FINAL_LINKEDIN_TASK_RE = /\b(linkedin|boolean(?:\s+(?:search|string|seo|query|operator|filter|title))?|inmail|connection\s+request|linkedin\s+dm|dm\s+outreach|seo[\s-]+profile|profile\s+seo|sales\s+navigator)\b/i
+const _FINAL_LINKEDIN_TASK_RE = /\b(linkedin|boolean(?:\s+(?:search|string|seo|query|operator|filter|title))?|inmail|connection\s+request|linkedin\s+dm|dm\s+outreach|hiring[\s\u2011-]+manager\s+dms?|personalized\s+hiring[\s\u2011-]+manager\s+dms?|seo[\s-]+profile|profile\s+seo|sales\s+navigator)\b/i
 const _FINAL_PLAN_ARRAY_KEYS = new Set([
   'sevenDayQuickPlan', 'seven_day_quick_plan', 'priorityActions', 'priority_actions',
   'milestonePathway', 'milestone_pathway', 'strategicRoadmap', 'roadmap',
@@ -2817,7 +2817,8 @@ const _FINAL_PLAN_ARRAY_KEYS = new Set([
 ])
 const _FINAL_TEXT_ROOT_KEYS = [
   'executiveSummary', 'executive_summary', 'primaryBottleneck', 'primary_bottleneck',
-  'diagnosis', 'dynamicDiagnosis', 'recruiterVerdict', 'action_plan', 'dynamic_action_plan',
+  'diagnosis', 'dynamicDiagnosis', 'dynamic_diagnosis', 'commentResponse', 'sectionGuidance',
+  'recruiterVerdict', 'action_plan', 'dynamic_action_plan',
   'sevenDayQuickPlan', 'seven_day_quick_plan', 'priorityActions', 'priority_actions',
   'milestonePathway', 'milestone_pathway', 'strategicRoadmap', 'roadmap',
   'week1', 'days', 'dailyPlan',
@@ -2836,7 +2837,10 @@ export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, fun
     .replace(/\bE\d{1,2}\b\s*[:\-–—]\s*/g, '')
     .replace(/\bPhase\s+1\s*[:\-–—]?\s*/gi, '')
     .replace(funnelUnknown ? /\b0\s+recruiter\s+calls\s+in\s*,\s*/gi : /$^/, 'unmeasured recruiter calls — ')
-    .replace(funnelUnknown ? /\bhave\s+not\s+submitted\s+any\s+applications\b/gi : /$^/, 'have not provided 90-day application counts (unmeasured)')
+    .replace(funnelUnknown ? /\bhave\s+not\s+submitted\s+any(?:\s+job)?\s+applications\b/gi : /$^/, 'have not provided 90-day application counts (unmeasured)')
+    .replace(funnelUnknown ? /\bnot\s+submitting\s+any(?:\s+job)?\s+applications\b/gi : /$^/, 'not reporting 90-day application volume (unmeasured)')
+    .replace(funnelUnknown ? /\bno\s+submitted\s+applications\b/gi : /$^/, 'no reported application counts (unmeasured)')
+    .replace(funnelUnknown ? /\bzero\s+recruiter\s+calls\s+so\s+far\b/gi : /$^/, 'unmeasured recruiter call volume so far')
     .replace(funnelUnknown ? /\bmade\s+no\s+applications(?:\s+in\s+the\s+(?:last|past)\s+90\s+days)?\b/gi : /$^/, 'have not provided 90-day application counts (unmeasured)')
     .replace(funnelUnknown ? /\b0\s+applications?\s+in\s+the\s+(?:last|past)\s+90\s+days\b/gi : /$^/, 'applications not provided (unmeasured)')
     .replace(funnelUnknown ? /\b0\s+apps?\s+in\s+the\s+(?:last|past)\s+90\s+days\b/gi : /$^/, 'applications not provided (unmeasured)')
@@ -2873,16 +2877,37 @@ export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, fun
         out = out.filter((item) => !_FINAL_LINKEDIN_TASK_RE.test(itemText(item)))
       }
       if ((key === 'sevenDayQuickPlan' || key === 'seven_day_quick_plan' || key === 'days') && out.length > 0 && out.every((d) => d && typeof d === 'object')) {
-        out = out.map((d, idx) => ({ ...d, day: `Day ${idx + 1}` }))
+        out = out.map((d, idx) => ({ ...d, day: typeof d.day === 'number' ? idx + 1 : `Day ${idx + 1}` }))
       }
       if ((key === 'priorityActions' || key === 'priority_actions') && out.length > 1) {
-        const seen = new Set()
-        out = out.filter((item) => {
-          const normKey = String(item?.title || item?.goal || item?.action || item || '').toLowerCase().trim()
-          if (!normKey || seen.has(normKey)) return false
-          seen.add(normKey)
-          return true
-        })
+        const tokenize = (s) => new Set(
+          String(s || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/)
+            .filter((w) => w.length >= 4 && !/^(with|from|that|this|your|into|using|more|top|the|and|for)$/.test(w))
+        )
+        const isEasyApplyIntent = (s) => /\b(easy[\s\u2011-]*apply|one[\s\u2011-]*click|submissions?|targeted\s+.*applications?)\b/i.test(String(s || ''))
+        const kept = []
+        for (const item of out) {
+          const title = String(item?.title || item?.goal || item?.action || item || '').trim()
+          if (!title) continue
+          const normTitle = title.toLowerCase()
+          const toks = tokenize(title)
+          const stepsLen = Array.isArray(item?.steps) ? item.steps.length : 0
+          const dupIdx = kept.findIndex((k) => {
+            const kTitle = String(k?.title || k?.goal || k?.action || k || '').trim()
+            if (kTitle.toLowerCase() === normTitle) return true
+            if (isEasyApplyIntent(title) && isEasyApplyIntent(kTitle)) return true
+            const kToks = tokenize(kTitle)
+            const shared = [...toks].filter((t) => kToks.has(t)).length
+            return shared >= 3
+          })
+          if (dupIdx === -1) {
+            kept.push(item)
+          } else {
+            const prevStepsLen = Array.isArray(kept[dupIdx]?.steps) ? kept[dupIdx].steps.length : 0
+            if (stepsLen > prevStepsLen) kept[dupIdx] = item
+          }
+        }
+        out = kept
       }
       return out
     }
