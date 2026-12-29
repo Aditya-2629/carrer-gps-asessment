@@ -692,10 +692,58 @@ export function stripActionPlanPromptLeaks(value) {
 }
 
 const _VOWEL_SOUND_ACRONYM_RE = /\b(a)\s+((?:ERP|ETL|API|APIs|ATS|AI|AWS|LLM|ML|NLP|MBA|CRM|HTML|HTTP|SQL(?=\s)|SAP(?=\s))|[A-Z]{2,}(?=\b))/g
-const _MASS_APPLY_RE = /\b(?:\d{2,3}\s*[\u2013\u2014-]\s*\d{2,3}\s*(?:apps?)?\s*\/\s*day|\d{2,4}\+\s*\/\s*(?:wk|week)|~?\s*4,?000\s+total(?:\s+apps|\s+applications)?)\b/gi
+const _MASS_APPLY_RE = /\b(?:\d{2,3}\s*[\u2013\u2014-]\s*\d{2,3}\s*(?:apps?)?\s*\/\s*day|\d{2,4}\+\s*\/\s*(?:wk|week)|\d{3,}\+?\s*(?:weekly\s+apps?|apps?\s*\/\s*wk)|~?\s*4,?000\s+total(?:\s+apps|\s+applications)?)\b/gi
 const _US_LOCATION_RE = /\b(united states|u\.s\.a?\.|usa|remote\s*\(?us\)?|new york|california|texas|chicago|seattle|austin|boston|dallas|atlanta|san francisco|san jose|denver|miami|arizona|ohio|illinois|florida|virginia|georgia|north carolina|new jersey|washington|massachusetts|pennsylvania|michigan|minnesota|colorado|maryland)\b/i
 const _LINKEDIN_TASK_RE = /\b(linkedin|boolean\s+search|inmail|connection\s+request|linkedin\s+dm|dm\s+outreach|seo[\s-]+profile|profile\s+seo)\b/i
 const _PHONE_COPY_RE = /\byour\s+phone\s+rings\b/gi
+
+/** Alias-aware key extraction (e.g. "Bills of Materials (BOMs)" -> ["bills of materials", "bom"]). */
+export function skillAliasKeys(raw) {
+  const s = String(raw || '').trim()
+  if (!s) return []
+  const keys = new Set()
+  const norm = (x) => x.toLowerCase().replace(/[^a-z0-9+#/\s]/g, ' ').replace(/\s+/g, ' ').trim()
+  const base = norm(s.replace(/\([^)]*\)/g, ' '))
+  if (base) {
+    keys.add(base)
+    if (base.endsWith('s') && base.length > 3) keys.add(base.slice(0, -1))
+  }
+  for (const m of s.matchAll(/\(([^)]+)\)/g)) {
+    const inside = norm(m[1])
+    if (inside) {
+      keys.add(inside)
+      if (inside.endsWith('s') && inside.length > 2) keys.add(inside.slice(0, -1))
+    }
+  }
+  return [...keys]
+}
+
+/** Removes any skill from missingSkills whose alias/acronym already appears in addedSkills. */
+export function dedupeMissingAgainstAdded(missingSkills = [], addedSkills = []) {
+  const addedKeys = new Set()
+  for (const a of (Array.isArray(addedSkills) ? addedSkills : [])) {
+    const label = typeof a === 'string' ? a : (a?.skill || a?.name || a?.keyword || '')
+    for (const k of skillAliasKeys(label)) addedKeys.add(k)
+  }
+  return (Array.isArray(missingSkills) ? missingSkills : []).filter((m) => {
+    const label = typeof m === 'string' ? m : (m?.skill || m?.name || m?.keyword || '')
+    const keys = skillAliasKeys(label)
+    return !keys.some((k) => addedKeys.has(k))
+  })
+}
+
+/** Detects redundant "applying <Skill>" phrasing when a core stem already appears nearby. */
+export function hasRedundantApplyingWeave(text = '') {
+  const m = String(text || '').match(/\bapplying\s+([A-Z][A-Za-z0-9/+& -]{2,40})/g)
+  if (!m) return false
+  for (const hit of m) {
+    const phrase = hit.replace(/^applying\s+/i, '').trim()
+    const rest = String(text || '').replace(hit, ' ').toLowerCase()
+    const stems = phrase.toLowerCase().split(/[\s/+&-]+/).filter((w) => w.length >= 5)
+    if (stems.some((st) => rest.includes(st.slice(0, Math.min(st.length, 6))))) return true
+  }
+  return false
+}
 
 export function sanitizeActionPlanQuality(value, { linkedinOff = false, targetLocation = '', phoneSkipped = false } = {}) {
   const isNonUs = Boolean(String(targetLocation || '').trim()) && !_US_LOCATION_RE.test(String(targetLocation))
@@ -704,11 +752,14 @@ export function sanitizeActionPlanQuality(value, { linkedinOff = false, targetLo
     s = s.replace(/\bE11\b\s*[:\-–—]?\s*/g, '')
     s = s.replace(/\bUse\s+\d+(?:\s*[\u2013\u2014-]\s*\d+)?\s+words?\b\.?/gi, '')
     s = s.replace(/\bPhase\s+NaN\b/gi, 'your current stage')
+    s = s.replace(/\bworkauthorization\b/gi, 'work authorization')
+    s = s.replace(/\bhighdemand\b/gi, 'high-demand')
     s = s.replace(/\s*\[Company\]\s*/gi, ' the target company ')
-    s = s.replace(_MASS_APPLY_RE, '10–15 targeted applications/day')
+    s = s.replace(_MASS_APPLY_RE, '70–100 targeted apps/wk')
     if (isNonUs) {
       s = s.replace(/\bMyVisaJobs\b/gi, 'local employer sponsorship listings')
       s = s.replace(/\bH-?1B\b/gi, 'local work sponsorship')
+      s = s.replace(/\bAuthorized to work in the U\.?S\.?\b/gi, 'Eligible to work locally')
     }
     if (phoneSkipped) {
       s = s.replace(_PHONE_COPY_RE, 'recruiter replies arrive')
@@ -722,24 +773,43 @@ export function sanitizeActionPlanQuality(value, { linkedinOff = false, targetLo
     })
     return s.replace(/\s{2,}/g, ' ').trim()
   }
-  const walk = (v) => {
+  const walk = (v, key = '') => {
     if (typeof v === 'string') return cleanStr(v)
     if (Array.isArray(v)) {
-      const mapped = v.map(walk)
-      return linkedinOff
-        ? mapped.filter((item) => {
-            if (typeof item === 'string') return !_LINKEDIN_TASK_RE.test(item)
-            if (item && typeof item === 'object') {
-              const txt = `${item.title || ''} ${item.action || ''} ${item.whatToDo || ''}`
-              return !_LINKEDIN_TASK_RE.test(txt)
-            }
-            return true
+      let mapped = v.map((item) => walk(item))
+      if (linkedinOff) {
+        mapped = mapped.filter((item) => {
+          if (typeof item === 'string') return !_LINKEDIN_TASK_RE.test(item)
+          if (item && typeof item === 'object') {
+            const txt = `${item.title || ''} ${item.action || ''} ${item.whatToDo || ''}`
+            return !_LINKEDIN_TASK_RE.test(txt)
+          }
+          return true
+        })
+      }
+      // Guarantee sevenDayQuickPlan starts with Day 1 (never render Day 2 first)
+      if (key === 'sevenDayQuickPlan' && mapped.length > 0 && mapped.every((d) => d && typeof d === 'object')) {
+        const dayNum = (d) => {
+          const m = String(d.day || d.title || '').match(/\d+/)
+          return m ? Number(m[0]) : 99
+        }
+        mapped = [...mapped].sort((a, b) => dayNum(a) - dayNum(b))
+        if (dayNum(mapped[0]) !== 1) {
+          mapped.unshift({
+            day: 'Day 1',
+            title: 'Lock target roles and align your top bullets',
+            action: 'Shortlist 10–15 role-aligned openings and verify your strongest proof bullets match each job description.',
+            steps: ['Pick 10–15 role-aligned openings', 'Match top 3 bullets to required skills', 'Prepare one clean proof summary'],
+            deliverable: 'Targeted shortlist with aligned resume draft',
+            metricTarget: '10–15 tailored applications queued',
           })
-        : mapped
+        }
+      }
+      return mapped
     }
     if (v && typeof v === 'object') {
       const out = {}
-      for (const [k, val] of Object.entries(v)) out[k] = walk(val)
+      for (const [k, val] of Object.entries(v)) out[k] = walk(val, k)
       return out
     }
     return v

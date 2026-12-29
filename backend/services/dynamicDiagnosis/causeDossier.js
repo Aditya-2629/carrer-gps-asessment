@@ -88,15 +88,29 @@ export function redactPiiText(text, known = '') {
     : (Array.isArray(known?.names) ? known.names.filter((x) => typeof x === 'string') : [])
   const companies = typeof known === 'string' ? []
     : (Array.isArray(known?.companies) ? known.companies.filter((x) => typeof x === 'string') : [])
+  const knownLocations = typeof known === 'string' ? new Set()
+    : new Set(
+        (Array.isArray(known?.locations) ? known.locations : [])
+          .flatMap((l) => String(l || '').split(/[\s,/\-|]+/))
+          .map((w) => w.trim().toLowerCase())
+          .filter((w) => w.length >= 2)
+      )
   const GENERIC_COMPANY_WORDS = new Set([
     'corp', 'corporation', 'inc', 'ltd', 'llc', 'technologies', 'technology',
     'solutions', 'systems', 'labs', 'group', 'company', 'software', 'services',
     'global', 'india', 'usa', 'private', 'limited', 'platforms', 'networks',
+    // Major city/region tokens must NEVER be redacted to [company] when trailing an employer name
+    'ahmedabad', 'pune', 'bengaluru', 'bangalore', 'mumbai', 'delhi', 'hyderabad',
+    'chennai', 'kolkata', 'noida', 'gurgaon', 'gurugram', 'jaipur', 'surat', 'indore',
+    'austin', 'dallas', 'houston', 'chicago', 'seattle', 'boston', 'atlanta', 'miami',
+    'denver', 'phoenix', 'portland', 'london', 'toronto', 'vancouver', 'dubai', 'singapore',
+    'remote', 'hybrid', 'onsite', 'gujarat', 'maharashtra', 'karnataka', 'texas', 'california',
   ])
   for (const company of companies) {
     out = redactKnownTerm(out, company, '[company]')
-    for (const part of String(company).split(/[\s-]+/)) {
-      if (part.length >= 3 && !GENERIC_COMPANY_WORDS.has(part.toLowerCase())) {
+    for (const part of String(company).split(/[\s,()-]+/)) {
+      const low = part.toLowerCase()
+      if (part.length >= 3 && !GENERIC_COMPANY_WORDS.has(low) && !knownLocations.has(low)) {
         out = out.replace(
           new RegExp(`(?<![A-Za-zÀ-ÿ])${accentVariantPattern(part)}(?![A-Za-zÀ-ÿ])`, 'gi'),
           '[company]'

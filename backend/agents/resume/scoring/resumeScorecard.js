@@ -1776,9 +1776,13 @@ export function buildBulletAudit({ analysis, canonicalResume, bulletSignalsList,
         const lacksOutcome = Boolean(sig && !sig.hasQuantifier && !sig.hasQualitativeOutcome)
         const isOrigStrongQuantified = isTrueQuantified(b.text) && !hasWeakOpener && sig?.tenseIssue !== 'gerund_opening' && sig?.tenseIssue !== 'wrong_tense' && !sig?.isToolDumpCandidate
 
-        if (isOrigStrongQuantified && !issue) {
+        if (isOrigStrongQuantified && !issue && /\d/.test(String(b.text || ''))) {
           status = 'pass'
           reason = 'Clear, quantified accomplishment with verified impact'
+          rewrite = null
+        } else if (isOrigStrongQuantified && !issue) {
+          status = 'warn'
+          reason = 'Strong action bullet, but lacks a measurable number or scale metric'
           rewrite = null
         } else if (issue) {
           status = issue.severity === 'low' ? 'warn' : 'fix'

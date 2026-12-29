@@ -448,8 +448,8 @@ const PLAYBOOK_SPRINT_STEPS_BY_PHASE = {
       "day": "Day 7",
       "focus": "Funnel Velocity & Callback Calibration",
       "tasks": "Review 7-day callback rates across company portals vs job boards; double down on highest-converting role titles and domain keywords.",
-      "deliverable": "Weekly funnel dashboard: maintain 50-60 apps/day pace (~4,000+ / 90d) to break 36-call Phase 1 gate.",
-      "target": "380+ Weekly Apps; >= 5 Calls"
+      "deliverable": "Weekly funnel dashboard: maintain 10-15 targeted apps/day pace (~70-100/wk) focused on role-aligned companies.",
+      "target": "70-100 Targeted Apps; >= 5 Calls"
     }
   ],
   "Phase 2": [
