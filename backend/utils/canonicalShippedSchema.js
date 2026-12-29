@@ -17,6 +17,7 @@ import { resolveShippedRewriteText } from './emptyRewriteGuard.js'
 import { declaredMetricGate } from './pointerRetention.js'
 import { hasTackedWeaveClause, stripTackedWeaveClause } from '../agents/resume/bulletEngine/jdWeaveFallback.js'
 import { repairSubjectVerbAgreement, repairBrokenParticipleModifiers, repairTermEchoes, repairPercentSpacing } from '../agents/resume/validation/rewriteGuards.js'
+import { evaluateBulletTraceability, TRACE_MIN_ANCHORS, TRACE_MAX_UNMATCHED_RUN } from './traceabilityGuard.js'
 
 function sanitizeFinalShippedText(rawText, originalText = '', assignedSkills = []) {
   let t = String(rawText || '')
@@ -186,18 +187,63 @@ export function buildShippedResume({
   yearsOfExp = null,
   weavePlan = null,
 } = {}) {
+  const revertedBullets = []
+  const traceTelemetry = []
   const cleanBullets = arr(bullets).map((b) => {
     const origRaw = typeof b.original === 'string' ? b.original : (typeof b.originalText === 'string' ? b.originalText : '')
     const rawRw = resolveShippedRewriteText(b)
     const assignedSkills = [...arr(b.addedKeywords), ...arr(b.wovenMissingSkills)].filter((k) => typeof k === 'string' && k.trim())
-    // Sprint 5D/5I ZERO-BYPASS final sanitization right before weave counting & deepFreeze.
-    const rw = sanitizeFinalShippedText(rawRw, origRaw, assignedSkills)
+    const declaredMetrics = [
+      ...arr(b.addedMetrics),
+      ...(typeof b.suggestedBaseline === 'string' && b.suggestedBaseline.trim() ? [b.suggestedBaseline] : []),
+    ].filter((x) => typeof x === 'string' && x.trim())
+    // Sprint 5J canonical order:
+    //   1. trace  ->  2. revert (never hard-block)  ->  3. sanitizeFinalShippedText (Option A)
+    //   ->  4. groupBulletsBySection  ->  5. computeShippedWeaveCounts  ->  6. deepFreeze()
+    const trace = evaluateBulletTraceability({
+      bulletId: b.bulletId || null,
+      originalText: origRaw,
+      rewrittenText: rawRw,
+      addedKeywords: assignedSkills,
+      addedMetrics: declaredMetrics,
+      roleCorpus: `${str(b.roleTitle)} ${str(b.company)} ${str(b.projectName)}`,
+      sourceIds: arr(b.sourceIds).length ? arr(b.sourceIds) : (b.bulletId ? [String(b.bulletId)] : []),
+    })
+    traceTelemetry.push({
+      bulletId: trace.bulletId,
+      ok: trace.ok,
+      reverted: trace.reverted,
+      rule: trace.rule,
+      anchors: trace.anchors,
+      maxRun: trace.maxRun,
+      minAnchors: TRACE_MIN_ANCHORS,
+      maxUnmatchedRun: TRACE_MAX_UNMATCHED_RUN,
+    })
+    let chosenRw = rawRw
+    if (trace.reverted && origRaw) {
+      chosenRw = origRaw
+      revertedBullets.push({
+        bulletId: trace.bulletId,
+        rule: trace.rule,
+        reason: trace.reason,
+        anchors: trace.anchors,
+        maxRun: trace.maxRun,
+        extraAtoms: trace.extraAtoms,
+        missingAtoms: trace.missingAtoms,
+        sourceIds: trace.sourceIds,
+      })
+    }
+    // Step 3: ZERO-BYPASS Option A final sanitization right before grouping/counting/deepFreeze.
+    const rw = sanitizeFinalShippedText(chosenRw, origRaw, assignedSkills)
     return {
       ...b,
       schemaVersion: 'shipped-v1',
+      sourceIds: trace.sourceIds,
       original: origRaw,
       originalText: origRaw,
-      // Sprint 5C/5D canonical invariant: .text ALWAYS holds the sanitized shipped text
+      revertedByTraceability: trace.reverted,
+      revertRule: trace.reverted ? trace.rule : null,
+      // Sprint 5C/5D/5J canonical invariant: .text ALWAYS holds the sanitized shipped text
       text: rw,
       rewritten: rw,
       rewrittenText: rw,
@@ -233,6 +279,14 @@ export function buildShippedResume({
       source: 'shipped_bullets',
     },
     weaves,
+    revertedBullets,
+    traceabilityTelemetry: {
+      minAnchors: TRACE_MIN_ANCHORS,
+      maxUnmatchedRun: TRACE_MAX_UNMATCHED_RUN,
+      totalBullets: traceTelemetry.length,
+      revertedCount: revertedBullets.length,
+      items: traceTelemetry,
+    },
   })
 }
 
@@ -299,6 +353,8 @@ export function buildShippedReport(report = {}, {
     yearsOfExp: shippedResume.yearsOfExp,
     metrics: shippedResume.metrics,
     weaves: shippedResume.weaves,
+    revertedBullets: shippedResume.revertedBullets,
+    traceabilityTelemetry: shippedResume.traceabilityTelemetry,
     score: {
       overallScore: typeof cn.overallScore === 'number' ? cn.overallScore : null,
       partialScore: typeof cn.partialScore === 'number' ? cn.partialScore : null,

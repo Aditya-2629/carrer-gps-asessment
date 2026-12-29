@@ -234,7 +234,7 @@ await test('(g) Sprint 5G strips newly appended tails reusing words inside origi
     {
       bulletId: 'proj_001_b01', section: 'projects', projectName: 'API Platform',
       original: 'Built APIs in Python, using FastAPI.',
-      rewritten: 'Built REST APIs in Python, using FastAPI.',
+      rewritten: 'Built backend APIs in Python, using FastAPI.',
       addedKeywords: [],
     },
   ]
@@ -248,7 +248,7 @@ await test('(g) Sprint 5G strips newly appended tails reusing words inside origi
   assert.equal(report.bullets[0].text, 'Built dashboards for compliance.')
   assert.equal(report.bullets[1].text, 'Reviewed governance checklists across teams.')
   // Case 3: original already ended with exact tail -> preserved verbatim
-  assert.equal(report.bullets[2].text, 'Built REST APIs in Python, using FastAPI.')
+  assert.equal(report.bullets[2].text, 'Built backend APIs in Python, using FastAPI.')
 
   // Direct 3-surface audit across bullets[], experience[].bullets[], projects[].bullets[]
   const surfaces = [
@@ -291,8 +291,8 @@ await test('(h) Sprint 5H strips comma-list dangling tails & preserves verbatim 
     },
     {
       bulletId: 'proj_001_b02', section: 'projects', projectName: 'Claims Hub',
-      original: 'Built operational reporting dashboards for leadership teams.',
-      rewritten: 'Built operational reporting dashboards, using SQL, reducing manual effort by 30%.',
+      original: 'Built operational reporting dashboards in SQL for leadership teams.',
+      rewritten: 'Built operational reporting dashboards, using SQL, reducing manual effort.',
       addedKeywords: [],
     },
   ]
@@ -308,7 +308,7 @@ await test('(h) Sprint 5H strips comma-list dangling tails & preserves verbatim 
   // Verbatim original comma-list ending MUST be preserved
   assert.equal(report.bullets[2].text, 'Engineered automated claim validation pipeline, using SQL, Python and Airflow.')
   // Mid-sentence ", using SQL, reducing ..." outcome clause MUST NOT be chopped
-  assert.equal(report.bullets[3].text, 'Built operational reporting dashboards, using SQL, reducing manual effort by 30%.')
+  assert.equal(report.bullets[3].text, 'Built operational reporting dashboards, using SQL, reducing manual effort.')
 
   const surfaces = [
     ['shippedReport.bullets[]', report.bullets],

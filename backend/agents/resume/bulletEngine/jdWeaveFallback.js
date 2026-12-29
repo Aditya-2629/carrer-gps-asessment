@@ -23,6 +23,7 @@
  */
 import { skillSense } from './anchorScore.js'
 import { applyInventedOutcomeGuard } from './bulletGuards.js'
+import { extractClaimAtoms } from '../../../utils/traceabilityGuard.js'
 import { WEAVE_TARGET } from './weavePlanner.js'
 import {
   shippedRewriteAliasesOf, resolveShippedRewriteText,
@@ -1252,6 +1253,78 @@ export const TACKED_CLAUSE_BAN_RE = new RegExp(
   TACKED_CLAUSE_PATTERNS.map((r) => r.source).join('|'),
   'i'
 )
+
+/**
+ * Sprint 5J (P1) — Deterministic mid-sentence weave validator.
+ * Verifies:
+ *  - skill is literally present in candidateText
+ *  - NOT terminal: >= 2 original words follow the skill
+ *  - passes Option A sanitizer (!hasTackedWeaveClause)
+ *  - introduces zero new claim atoms (numbers, titles, ownership upgrade)
+ */
+export function checkWeave(originalText = '', candidateText = '', skill = '') {
+  const orig = String(originalText || '').trim()
+  const cand = String(candidateText || '').trim()
+  const sk = String(skill || '').trim()
+  if (!orig || !cand || !sk) {
+    return { ok: false, reason: 'missing_input', trailingOriginalWords: 0, skill: sk }
+  }
+  if (orig.toLowerCase().replace(/\s+/g, ' ') === cand.toLowerCase().replace(/\s+/g, ' ')) {
+    return { ok: false, reason: 'unchanged_bullet', trailingOriginalWords: 0, skill: sk }
+  }
+  const esc = sk.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const skillRe = new RegExp(`(?<![A-Za-z0-9])${esc}(?![A-Za-z0-9])`, 'i')
+  if (skillRe.test(orig)) {
+    return { ok: false, reason: 'skill_already_in_original', trailingOriginalWords: 0, skill: sk }
+  }
+  const match = cand.match(skillRe)
+  if (!match) {
+    return { ok: false, reason: 'skill_absent_in_candidate', trailingOriginalWords: 0, skill: sk }
+  }
+  if (hasTackedWeaveClause(cand, orig, [sk])) {
+    return { ok: false, reason: 'failed_option_a_tacked_check', trailingOriginalWords: 0, skill: sk }
+  }
+  const afterSkill = cand.slice(match.index + match[0].length)
+  const origWordSet = new Set(
+    orig.toLowerCase().split(/\s+/).map((w) => w.replace(/[^a-z0-9]/g, '')).filter((w) => w.length >= 2)
+  )
+  const trailingOriginalWords = afterSkill
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.replace(/[^a-z0-9]/g, ''))
+    .filter((w) => w.length >= 2 && origWordSet.has(w)).length
+  if (trailingOriginalWords < 2) {
+    return { ok: false, reason: 'terminal_placement_under_2_trailing_original_words', trailingOriginalWords, skill: sk }
+  }
+  const origAtoms = extractClaimAtoms(orig)
+  const candAtoms = extractClaimAtoms(cand)
+  const extraNums = [...candAtoms.numbers].filter((n) => !origAtoms.numbers.has(n))
+  const extraTitles = [...candAtoms.titles].filter((t) => !origAtoms.titles.has(t))
+  const ownershipUpgrade = origAtoms.ownership.isAssistOnly && candAtoms.ownership.isStrong
+  if (extraNums.length || extraTitles.length || ownershipUpgrade) {
+    return {
+      ok: false,
+      reason: `new_claim_atom:${extraNums.length ? 'number' : extraTitles.length ? 'title' : 'ownership'}`,
+      trailingOriginalWords,
+      skill: sk,
+    }
+  }
+  return { ok: true, reason: 'mid_sentence_valid', trailingOriginalWords, skill: sk }
+}
+
+/**
+ * Sprint 5J (P1) — Piggyback-first reweave gate.
+ * Fire at most 1 batched reweave call ONLY if okCount < min(2, eligibleCount)
+ * AND pipelineRetryBudget still has remaining capacity.
+ */
+export function shouldTriggerBatchedReweave({ okCount = 0, eligibleCount = 0, pipelineRetryBudget = null } = {}) {
+  const target = Math.min(2, Math.max(0, Number(eligibleCount) || 0))
+  if (target === 0 || Number(okCount) >= target) return false
+  if (pipelineRetryBudget && typeof pipelineRetryBudget.canRetry === 'function') {
+    return pipelineRetryBudget.canRetry()
+  }
+  return true
+}
 export async function attemptTargetedNaturalReweave({
   bullets = [],
   weavePlan = {},

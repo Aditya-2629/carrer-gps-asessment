@@ -995,6 +995,7 @@ OUTPUT JSON SCHEMA:
         { role: 'user', content: userPrompt },
       ],
       responseFormat: { type: 'json_object' },
+      reasoning: { effort: 'low' },
       temperature: attempt.role === 'primary' ? 0.5 : 0.2,
       maxTokens: 2800,
       // Keep output concise so JSON never truncates and retries stay lean.
@@ -1021,104 +1022,122 @@ OUTPUT JSON SCHEMA:
     fallbackAttemptRole: chainResult.attemptRole,
   }
 
+  const finishReason = response?.finishReason || response?.rawResponse?.choices?.[0]?.finish_reason || null
+  const costUsd = Number(response?.tokens?.cost ?? response?.usage?.cost ?? 0)
+  const costInr = Number((Math.max(0, costUsd) * 94).toFixed(4))
+
   if (response) {
     const rawText = response?.text || response?.content || '{}'
-    const parsed = safeParseJson(rawText)
+    const salvageRes = salvageTruncatedJson(rawText)
+    const parsed = salvageRes.parsed
 
-    if (
-      parsed &&
-      Array.isArray(parsed.sevenDayQuickPlan) &&
-      parsed.sevenDayQuickPlan.length >= 5 &&
-      Array.isArray(parsed.milestonePathway) &&
-      parsed.milestonePathway.length >= 3
-    ) {
-      console.log(`[DynamicActionPlanAgent] ✔ Generated dynamic AI action plan in ${Date.now() - startTime}ms`)
-      const normalizedPriorityActions = normalizeThreeStepPriorityActions(
-        parsed.priorityActions,
-        fallback.priorityActions || fallback.top_actions || []
-      )
-      const normalizedMilestones = normalizeThreeActionMilestones(
-        parsed.milestonePathway,
-        fallback.milestonePathway || fallback.strategicRoadmap || []
-      )
-      const normalizedSevenDayPlan = normalizeSevenDayQuickPlan(
-        parsed.sevenDayQuickPlan,
-        fallback.sevenDayQuickPlan || []
-      )
+    if (parsed && typeof parsed === 'object') {
+      const itemCheck = validateAndSalvagePlanItems(parsed, {
+        presentCompany,
+        targetRole,
+        linkedinDataAvailable: Object.keys(linkedinAudit || {}).length > 0
+          || Object.keys(linkedinSignals || {}).length > 0,
+      })
+      const salvagedParsed = itemCheck.parsed
+      const hasEnoughSurviving = itemCheck.keptItemCount >= 2
 
-      // Questionnaire must visibly drive the plan: if the LLM plan
-      // never touches the candidate's own stated problem, Day 1 gets
-      // the deterministic stated-problem step (code repair, 0 paid)
-      // and the fill is admin-flagged below, never silent.
-      const statedProblem = answerText(answers.frustration)
-        || (answers.biggestChallenge && answers.biggestChallenge !== 'Other'
-          ? answerText(answers.biggestChallenge) : '')
-      let statedProblemFilled = false
-      if (statedProblem && normalizedSevenDayPlan[0]?.steps?.length) {
-        const distinctive = [...new Set(statedProblem.toLowerCase()
-          .split(/[^a-z0-9+#]+/).filter((w) => w.length >= 6))]
-        const planLower = JSON.stringify(parsed).toLowerCase()
-        const touched = distinctive.filter((w) => planLower.includes(w)).length
-        if (distinctive.length >= 2 && touched < 2) {
-          normalizedSevenDayPlan[0].steps = [
-            normalizedSevenDayPlan[0].steps[0],
-            `Start with the problem you wrote yourself: "${statedProblem.slice(0, 220)}" — today, write down the last three times it happened and what each one had in common.`,
-            ...normalizedSevenDayPlan[0].steps.slice(2),
-          ]
-          statedProblemFilled = true
+      if (hasEnoughSurviving) {
+        console.log(`[DynamicActionPlanAgent] ✔ Generated dynamic AI action plan in ${Date.now() - startTime}ms (salvaged=${salvageRes.salvaged}, kept=${itemCheck.keptItemCount}/${itemCheck.rawItemCount})`)
+        const normalizedPriorityActions = normalizeThreeStepPriorityActions(
+          salvagedParsed.priorityActions,
+          fallback.priorityActions || fallback.top_actions || []
+        )
+        const normalizedMilestones = normalizeThreeActionMilestones(
+          salvagedParsed.milestonePathway,
+          fallback.milestonePathway || fallback.strategicRoadmap || []
+        )
+        const normalizedSevenDayPlan = normalizeSevenDayQuickPlan(
+          salvagedParsed.sevenDayQuickPlan,
+          fallback.sevenDayQuickPlan || []
+        )
+
+        const statedProblem = answerText(answers.frustration)
+          || (answers.biggestChallenge && answers.biggestChallenge !== 'Other'
+            ? answerText(answers.biggestChallenge) : '')
+        let statedProblemFilled = false
+        if (statedProblem && normalizedSevenDayPlan[0]?.steps?.length) {
+          const distinctive = [...new Set(statedProblem.toLowerCase()
+            .split(/[^a-z0-9+#]+/).filter((w) => w.length >= 6))]
+          const planLower = JSON.stringify(salvagedParsed).toLowerCase()
+          const touched = distinctive.filter((w) => planLower.includes(w)).length
+          if (distinctive.length >= 2 && touched < 2) {
+            normalizedSevenDayPlan[0].steps = [
+              normalizedSevenDayPlan[0].steps[0],
+              `Start with the problem you wrote yourself: "${statedProblem.slice(0, 220)}" — today, write down the last three times it happened and what each one had in common.`,
+              ...normalizedSevenDayPlan[0].steps.slice(2),
+            ]
+            statedProblemFilled = true
+          }
         }
+
+        const resolvedQuery = fallback.hiringManagerSearchQuery || fallback.booleanSearchString || hiringManagerSearchQuery
+        const deterministicFilledFields = []
+        if (!Array.isArray(salvagedParsed.priorityActions) || salvagedParsed.priorityActions.length < 3
+            || salvagedParsed.priorityActions.slice(0, 3).some((a) => !Array.isArray(a?.steps) || a.steps.filter(Boolean).length < 1)) {
+          deterministicFilledFields.push('priorityActions')
+        }
+        if (!salvagedParsed.recruiterVerdict && !salvagedParsed.sixSecondRecruiterVerdict) deterministicFilledFields.push('recruiterVerdict')
+        if (!salvagedParsed.coldOutreachScript) deterministicFilledFields.push('coldOutreachScript')
+        if (Array.isArray(salvagedParsed.sevenDayQuickPlan) && salvagedParsed.sevenDayQuickPlan.length < 7) deterministicFilledFields.push('sevenDayQuickPlan')
+        if (Array.isArray(salvagedParsed.milestonePathway) && salvagedParsed.milestonePathway.length < 3) deterministicFilledFields.push('milestonePathway')
+        if (statedProblemFilled) deterministicFilledFields.push('statedProblemDay1Step')
+        const fillMeta = deterministicFilledFields.length
+          ? { deterministicFilledFields,
+              adminFlags: [...(chainMeta.adminFlags || []),
+                { kind: 'action_plan_deterministic_fill', severity: 'review', lane: 'action_plan',
+                  reason: 'small_fault_deterministic_fill',
+                  action: `Action plan accepted via item-level salvage; field(s) ${deterministicFilledFields.join(', ')} deterministic-filled from candidate facts.` }] }
+          : {}
+
+        const telemetry = {
+          attempt: Math.max(1, (chainResult.trace || []).length),
+          finishReason,
+          parseOk: salvageRes.parseOk,
+          salvaged: salvageRes.salvaged,
+          rawItemCount: itemCheck.rawItemCount,
+          keptItemCount: itemCheck.keptItemCount,
+          droppedReasons: itemCheck.droppedReasons,
+          softRepaired: itemCheck.softRepaired,
+          deterministicFills: deterministicFilledFields.length,
+          repairCallUsed: (chainResult.trace || []).length > 1,
+          templateFallbackUsed: false,
+          fallbackReason: null,
+          latencyMs: Date.now() - startTime,
+          costInr,
+        }
+
+        return attachShippedPlanValidation(finalizeOverviewPlan({
+          recruiterVerdict: salvagedParsed.recruiterVerdict || salvagedParsed.sixSecondRecruiterVerdict || fallback.recruiterVerdict,
+          sixSecondRecruiterVerdict: salvagedParsed.sixSecondRecruiterVerdict || salvagedParsed.recruiterVerdict || fallback.sixSecondRecruiterVerdict,
+          hiringManagerSearches: fallback.hiringManagerSearches || hiringManagerSearches,
+          hiringManagerSearchQuery: resolvedQuery,
+          booleanSearchString: resolvedQuery,
+          coldOutreachScript: salvagedParsed.coldOutreachScript || fallback.coldOutreachScript,
+          priorityActions: normalizedPriorityActions,
+          top_actions: normalizedPriorityActions,
+          unquantifiedBulletsCount: fallback.unquantifiedBulletsCount,
+          totalBulletsCount: fallback.totalBulletsCount,
+          quantifiedBulletsCount: fallback.quantifiedBulletsCount,
+          quantifiedPct: fallback.quantifiedPct,
+          densityPct: fallback.densityPct,
+          bulletDensity: fallback.bulletDensity,
+          missingSkillsPriority: fallback.missingSkillsPriority,
+          sevenDayQuickPlan: normalizedSevenDayPlan,
+          milestonePathway: normalizedMilestones,
+          strategicRoadmap: normalizedMilestones,
+          roadmap: normalizedMilestones,
+          matchedSituations: fallback.matchedSituations || [],
+          isDynamic: true,
+          telemetry,
+          ...chainMeta,
+          ...fillMeta,
+        }, { missingSkills: missingSkillsList, targetRole, presentCompany, alreadyTried: answers.alreadyTried || [] }), { targetRole, answers, verifiedSkills, missingSkills: missingSkillsList, presentCompany, alreadyTried: answers.alreadyTried || [], linkedinDataAvailable: Object.keys(linkedinAudit || {}).length > 0 || Object.keys(linkedinSignals || {}).length > 0 })
       }
-
-      // Lane D 28 Dec: search query is code ground truth; an LLM-
-      // rewritten Boolean/title (hijack) never ships.
-      const resolvedQuery = fallback.hiringManagerSearchQuery || fallback.booleanSearchString || hiringManagerSearchQuery
-
-      // Lane B: shape gate accepts on days+milestones so a good plan is
-      // never template-wasted over a small fault; fields the model
-      // omitted are deterministic-filled per-field by normalize* above.
-      // That fill must not be silent — name each filled field for admin.
-      const deterministicFilledFields = []
-      if (!Array.isArray(parsed.priorityActions) || parsed.priorityActions.length < 3
-          || parsed.priorityActions.slice(0, 3).some((a) => !Array.isArray(a?.steps) || a.steps.filter(Boolean).length < 1)) {
-        deterministicFilledFields.push('priorityActions')
-      }
-      if (!parsed.recruiterVerdict && !parsed.sixSecondRecruiterVerdict) deterministicFilledFields.push('recruiterVerdict')
-      if (!parsed.coldOutreachScript) deterministicFilledFields.push('coldOutreachScript')
-      if (Array.isArray(parsed.sevenDayQuickPlan) && parsed.sevenDayQuickPlan.length < 7) deterministicFilledFields.push('sevenDayQuickPlan')
-      if (statedProblemFilled) deterministicFilledFields.push('statedProblemDay1Step')
-      const fillMeta = deterministicFilledFields.length
-        ? { deterministicFilledFields,
-            adminFlags: [...(chainMeta.adminFlags || []),
-              { kind: 'action_plan_deterministic_fill', severity: 'review', lane: 'action_plan',
-                reason: 'small_fault_deterministic_fill',
-                action: `Action plan accepted on days+milestones; model omitted/thin field(s) ${deterministicFilledFields.join(', ')} were deterministic-filled from candidate facts, not LLM-written. Admin to look.` }] }
-        : {}
-
-      return attachShippedPlanValidation(finalizeOverviewPlan({
-        recruiterVerdict: parsed.recruiterVerdict || parsed.sixSecondRecruiterVerdict || fallback.recruiterVerdict,
-        sixSecondRecruiterVerdict: parsed.sixSecondRecruiterVerdict || parsed.recruiterVerdict || fallback.sixSecondRecruiterVerdict,
-        hiringManagerSearches: fallback.hiringManagerSearches || hiringManagerSearches,
-        hiringManagerSearchQuery: resolvedQuery,
-        booleanSearchString: resolvedQuery,
-        coldOutreachScript: parsed.coldOutreachScript || fallback.coldOutreachScript,
-        priorityActions: normalizedPriorityActions,
-        top_actions: normalizedPriorityActions,
-        unquantifiedBulletsCount: fallback.unquantifiedBulletsCount,
-        totalBulletsCount: fallback.totalBulletsCount,
-        quantifiedBulletsCount: fallback.quantifiedBulletsCount,
-        quantifiedPct: fallback.quantifiedPct,
-        densityPct: fallback.densityPct,
-        bulletDensity: fallback.bulletDensity,
-        missingSkillsPriority: fallback.missingSkillsPriority,
-        sevenDayQuickPlan: normalizedSevenDayPlan,
-        milestonePathway: normalizedMilestones,
-        strategicRoadmap: normalizedMilestones,
-        roadmap: normalizedMilestones,
-        matchedSituations: fallback.matchedSituations || [],
-        isDynamic: true,
-        ...chainMeta,
-        ...fillMeta,
-      }, { missingSkills: missingSkillsList, targetRole, presentCompany, alreadyTried: answers.alreadyTried || [] }), { targetRole, answers, verifiedSkills, missingSkills: missingSkillsList, presentCompany, alreadyTried: answers.alreadyTried || [], linkedinDataAvailable: Object.keys(linkedinAudit || {}).length > 0 || Object.keys(linkedinSignals || {}).length > 0 })
     }
   }
 
@@ -1138,6 +1157,23 @@ OUTPUT JSON SCHEMA:
     2
   )
 
+  const fallbackTelemetry = {
+    attempt: Math.max(1, (chainResult.trace || []).length),
+    finishReason,
+    parseOk: false,
+    salvaged: false,
+    rawItemCount: 0,
+    keptItemCount: 0,
+    droppedReasons: [],
+    softRepaired: 0,
+    deterministicFills: 3,
+    repairCallUsed: (chainResult.trace || []).length > 1,
+    templateFallbackUsed: true,
+    fallbackReason: chainResult.degradedReason || 'insufficient_valid_items',
+    latencyMs: Date.now() - startTime,
+    costInr,
+  }
+
   return attachShippedPlanValidation(finalizeOverviewPlan({
     ...fallback,
     priorityActions: normalizedFallbackPriority,
@@ -1148,14 +1184,160 @@ OUTPUT JSON SCHEMA:
     sevenDayQuickPlan: normalizedFallbackSevenDay,
     matchedSituations: fallback.matchedSituations || [],
     isDynamic: false,
+    telemetry: fallbackTelemetry,
     ...chainMeta,
   }, { missingSkills: missingSkillsList, targetRole, presentCompany, alreadyTried: answers.alreadyTried || [] }), { targetRole, answers, verifiedSkills, missingSkills: missingSkillsList, presentCompany, alreadyTried: answers.alreadyTried || [], linkedinDataAvailable: Object.keys(linkedinAudit || {}).length > 0 || Object.keys(linkedinSignals || {}).length > 0 })
+}
+
+/**
+ * Sprint 5J (P2) — Deterministic truncated JSON salvage.
+ * Tries strict JSON.parse first; on truncation extracts complete top-level
+ * string fields and complete balanced `{...}` object entries from plan arrays.
+ * Never invents fields.
+ */
+export function salvageTruncatedJson(rawText = '') {
+  const s = String(rawText || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim()
+  if (!s) return { parsed: null, parseOk: false, salvaged: false }
+  try {
+    const obj = JSON.parse(s)
+    if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+      return { parsed: obj, parseOk: true, salvaged: false }
+    }
+  } catch { /* fall through to salvage */ }
+
+  const extractStringField = (key) => {
+    const m = s.match(new RegExp(`"${key}"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"`))
+    if (!m) return null
+    try { return JSON.parse(`"${m[1]}"`) } catch { return m[1] }
+  }
+  const extractCompleteObjectsFromArray = (key) => {
+    const startMatch = s.match(new RegExp(`"${key}"\\s*:\\s*\\[`))
+    if (!startMatch) return []
+    const items = []
+    let i = startMatch.index + startMatch[0].length
+    while (i < s.length) {
+      while (i < s.length && /[\s,]/.test(s[i])) i += 1
+      if (i >= s.length || s[i] === ']') break
+      if (s[i] !== '{') break
+      let depth = 0
+      let inStr = false
+      let esc = false
+      const objStart = i
+      let closed = false
+      for (; i < s.length; i++) {
+        const ch = s[i]
+        if (esc) { esc = false; continue }
+        if (ch === '\\') { esc = true; continue }
+        if (ch === '"') { inStr = !inStr; continue }
+        if (inStr) continue
+        if (ch === '{') depth += 1
+        else if (ch === '}') {
+          depth -= 1
+          if (depth === 0) { closed = true; i += 1; break }
+        }
+      }
+      if (!closed) break
+      const slice = s.slice(objStart, i)
+      try {
+        const item = JSON.parse(slice)
+        if (item && typeof item === 'object' && !Array.isArray(item)) items.push(item)
+      } catch { /* skip broken item */ }
+    }
+    return items
+  }
+
+  const out = {}
+  for (const k of ['recruiterVerdict', 'sixSecondRecruiterVerdict', 'hiringManagerSearchQuery', 'booleanSearchString', 'coldOutreachScript']) {
+    const v = extractStringField(k)
+    if (v) out[k] = v
+  }
+  for (const k of ['priorityActions', 'sevenDayQuickPlan', 'milestonePathway']) {
+    const arr = extractCompleteObjectsFromArray(k)
+    if (arr.length > 0) out[k] = arr
+  }
+  const hasAny = Object.keys(out).length > 0
+  return { parsed: hasAny ? out : null, parseOk: false, salvaged: hasAny }
+}
+
+const SALVAGE_PRODUCT_TOOL_RE = /\b(?:oracle\s+(?:scm|erp|hcm|cloud|sql|database|bi|analytics|fusion|netsuite|apex|pl\/sql)|microsoft\s+(?:fabric|excel|power\s*bi|sql\s+server|azure|teams|office|word|outlook|sharepoint|dynamics|copilot|365)|google\s+(?:cloud|sheets|analytics|docs|drive|workspace|bigquery|looker|colab|ads|search)|amazon\s+(?:web\s+services|s3|rds|ec2|redshift|athena|glue|sagemaker)|ibm\s+(?:cognos|db2|watson|cloud|spss)|salesforce\s+(?:crm|marketing|service|data|cloud)|meta\s+(?:ads|business|pixel)|adobe\s+(?:analytics|experience|creative|photoshop|xd))\b/gi
+const SALVAGE_COMPANIES = ['google', 'microsoft', 'amazon', 'apple', 'meta', 'netflix', 'uber', 'adobe', 'oracle', 'ibm', 'intel', 'nvidia', 'deloitte', 'accenture', 'infosys', 'wipro', 'cognizant', 'capgemini', 'salesforce', 'servicenow', 'workday', 'paypal', 'mckinsey']
+
+function isFutureTargetText(txt = '') {
+  return /\b(?:apply\s+to|send|reach\s+out|submit|target|aim\s+for|complete|log|practice|draft|schedule|message|connect\s+with)\b[^.]{0,40}\b\d+\s+(?:roles?|applications?|jobs?|messages?|dms?|outreach|companies?|referrals?|follow-?ups?|bullets?|mocks?|minutes?|hours?|days?)\b(?:\s*(?:per|a|\/)\s*(?:day|week|month))?/i.test(txt)
+}
+
+/**
+ * Sprint 5J (P2) — Item-level partial validation.
+ * Drops ONLY items with hard safety faults; repairs soft formatting issues locally.
+ * Forward-looking future targets ("apply to 15 roles/week") are 100% legal.
+ */
+export function validateAndSalvagePlanItems(parsed = {}, ctx = {}) {
+  const presentLow = String(ctx.presentCompany || '').toLowerCase()
+  const roleLow = String(ctx.targetRole || '').toLowerCase()
+  const linkedinOk = Boolean(ctx.linkedinDataAvailable)
+  const droppedReasons = []
+  let rawItemCount = 0
+  let keptItemCount = 0
+  let softRepaired = 0
+
+  const checkItemHardFault = (item, section, idx) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return `${section}[${idx}]:broken_schema`
+    const txt = JSON.stringify(item)
+    const cleanScan = txt.replace(SALVAGE_PRODUCT_TOOL_RE, ' [product_tool] ')
+    for (const c of SALVAGE_COMPANIES) {
+      if (presentLow.includes(c) || roleLow.includes(c)) continue
+      const re = new RegExp(`\\b(?:worked\\s+at|employed\\s+(?:at|by)|experience\\s+at|(?:previous|former|past)\\s+(?:role|job|position)\\s+at|role\\s+at|time\\s+at|tenure\\s+at)\\s+${c}\\b|\\byour\\s+${c}\\s+(?:role|experience|team|tenure|work|job)\\b`, 'i')
+      if (re.test(cleanScan)) return `${section}[${idx}]:false_employment:${c}`
+    }
+    if (!linkedinOk && /\binmails?\b/i.test(txt)) return `${section}[${idx}]:unbacked_inmail`
+    // Reject fabricated past-tense outcome metrics ONLY (never future targets like "apply to 15 roles/week")
+    const pastFabRe = /\b(?:you\s+(?:already\s+)?(?:landed|received|got|earned|generated|increased)|guaranteed)\s+(?:\$\d|\d+\s*%|\d+\s+(?:interviews?|offers?|callbacks?))\b/i
+    if (pastFabRe.test(txt) && !isFutureTargetText(txt)) return `${section}[${idx}]:fabricated_past_metric`
+    return null
+  }
+
+  const softRepairItem = (item) => {
+    const copy = { ...item }
+    for (const key of ['title', 'action', 'goal', 'whyItMatters', 'whatToDo', 'deliverable', 'metricTarget', 'successSignal']) {
+      if (typeof copy[key] === 'string') {
+        const cleaned = copy[key].replace(/\s+/g, ' ').trim()
+        if (cleaned !== copy[key]) { copy[key] = cleaned; softRepaired += 1 }
+      }
+    }
+    return copy
+  }
+
+  const filterList = (list, section) => {
+    if (!Array.isArray(list)) return []
+    const kept = []
+    list.forEach((item, idx) => {
+      rawItemCount += 1
+      const fault = checkItemHardFault(item, section, idx)
+      if (fault) {
+        droppedReasons.push(fault)
+      } else {
+        kept.push(softRepairItem(item))
+        keptItemCount += 1
+      }
+    })
+    return kept
+  }
+
+  const out = {
+    ...parsed,
+    priorityActions: filterList(parsed.priorityActions, 'priorityActions'),
+    sevenDayQuickPlan: filterList(parsed.sevenDayQuickPlan, 'sevenDayQuickPlan'),
+    milestonePathway: filterList(parsed.milestonePathway, 'milestonePathway'),
+  }
+  return { parsed: out, rawItemCount, keptItemCount, droppedReasons, softRepaired }
 }
 
 export default {
   generateDynamicActionPlan,
   buildDeterministicActionPlan,
   validateActionPlanOutput,
+  salvageTruncatedJson,
+  validateAndSalvagePlanItems,
   shippedPlanValidation,
   attachShippedPlanValidation,
   sanitizePlanInMail,
