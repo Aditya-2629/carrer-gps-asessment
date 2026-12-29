@@ -151,7 +151,9 @@ export const api = {
       const form = new FormData()
       form.append('resume', file)
       const res = await client.post('/resume-agent/parse-deterministic', form, {
-        headers: { 'Content-Type': 'multipart/form-data' },
+        // Explicit timeout prevents silent 60s hangs; let browser attach multipart boundary
+        timeout: 30000,
+        headers: { 'Content-Type': undefined },
         onUploadProgress: (progressEvent) => {
           if (typeof onProgress === 'function' && progressEvent.total) {
             const rawPercent = Math.min(100, Math.round((progressEvent.loaded * 100) / progressEvent.total))
@@ -160,12 +162,16 @@ export const api = {
           }
         },
       })
-      return res.data
+      let data = res.data
+      if (typeof data === 'string') {
+        try { data = JSON.parse(data) } catch (_e) {}
+      }
+      return data
     } catch (err) {
       const msg = err.response?.data?.message || err.response?.data?.error || err.message || 'Failed to extract resume data.'
       const apiErr = new Error(msg)
-      apiErr.code = err.response?.data?.code || 'UPLOAD_FAILED'
-      apiErr.status = err.response?.status || 500
+      apiErr.code = err.response?.data?.code || err.code || 'UPLOAD_FAILED'
+      apiErr.status = err.response?.status || 0
       apiErr.response = err.response
       throw apiErr
     }

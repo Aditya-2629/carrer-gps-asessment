@@ -84,27 +84,32 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
         startParsingTimer()
       }, 300)
 
+      const uploadStartMs = Date.now()
       try {
-        const result = await api.parseResumeDeterministic(file, { onProgress })
+        const rawResult = await api.parseResumeDeterministic(file, { onProgress })
+        const result = typeof rawResult === 'string'
+          ? (() => { try { return JSON.parse(rawResult) } catch { return null } })()
+          : rawResult
         clearTimeout(safetyKickTimeout)
         if (progressTimerRef.current) {
           clearInterval(progressTimerRef.current)
           progressTimerRef.current = null
         }
 
-        // Display brief 100% Forest Green completion before advancing state
-        setUploadProgress(100)
-        if (!hasConfettiFiredRef.current) {
-          hasConfettiFiredRef.current = true
-          confettiRef.current?.fire({
-            particleCount: 65,
-            spread: 70,
-            origin: { y: 0.6 },
-          })
-        }
-        await new Promise((resolve) => setTimeout(resolve, 550))
-
-        if (result && (result.canonicalResume || result.analysis)) {
+        // Accept valid 200 OK payload IMMEDIATELY (never block on confetti or optional fields)
+        if (result && (result.canonicalResume || result.analysis || result.success === true)) {
+          setUploadProgress(100)
+          try {
+            if (!hasConfettiFiredRef.current) {
+              hasConfettiFiredRef.current = true
+              confettiRef.current?.fire({
+                particleCount: 65,
+                spread: 70,
+                origin: { y: 0.6 },
+              })
+            }
+          } catch (_cErr) {}
+          await new Promise((resolve) => setTimeout(resolve, 350))
           setResumeAnalysis({
             status: 'completed',
             filename: file.name,
@@ -223,16 +228,22 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
           throw new Error('Analysis returned incomplete payload.')
         }
       } catch (err) {
+        clearTimeout(safetyKickTimeout)
         if (progressTimerRef.current) {
           clearInterval(progressTimerRef.current)
           progressTimerRef.current = null
         }
         setUploadProgress(0)
         if (err.name === 'CanceledError' || err.name === 'AbortError') return
-        console.warn('[FileUpload] Background resume analysis warning:', err.message)
-        const status = Number(err.response?.status || 0)
+        const status = Number(err.response?.status || err.status || 0)
         const isTransient = status >= 500 || status === 429 || !err.response || err.code === 'ECONNABORTED' || err.code === 'ERR_NETWORK'
         const resolvedCode = err.response?.data?.code || (isTransient ? 'TRANSIENT_SERVER_ERROR' : 'NOT_A_RESUME')
+        console.warn('[FileUpload] upload_error', {
+          step: 'parse_deterministic',
+          httpStatus: status,
+          ms: Date.now() - uploadStartMs,
+          errCode: resolvedCode,
+        })
         const friendlyMsg = isTransient
           ? 'Our server took too long to process this upload. Your file looks fine — please wait a second and try again.'
           : (err.response?.data?.message || err.message || getFriendlyErrorMessage(err, 'Background analysis failed.'))
