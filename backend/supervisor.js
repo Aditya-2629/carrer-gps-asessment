@@ -37,9 +37,12 @@ const keepAliveOn = !['0', 'false', 'no', 'off'].includes(
   String(process.env.KEEP_ALIVE || 'on').trim().toLowerCase(),
 )
 
+const maxOldSpaceMb = Number(process.env.NODE_MAX_OLD_SPACE_MB) || 384
+const workerWarnRssMb = Number(process.env.WORKER_WARN_RSS_MB) || 340
+
 cluster.setupPrimary({
   exec: path.join(here, 'server.js'),
-  execArgv: ['--dns-result-order=ipv4first'],
+  execArgv: ['--dns-result-order=ipv4first', `--max-old-space-size=${maxOldSpaceMb}`],
 })
 
 let worker = null
@@ -53,7 +56,13 @@ function forkWorker() {
   lastHeartbeatAt = Date.now()
   worker = cluster.fork()
   worker.on('message', (msg) => {
-    if (msg && msg.type === 'heartbeat') lastHeartbeatAt = Date.now()
+    if (msg && msg.type === 'heartbeat') {
+      lastHeartbeatAt = Date.now()
+      const rssMb = Number(msg.rssMb)
+      if (Number.isFinite(rssMb) && rssMb >= workerWarnRssMb) {
+        console.warn(`[Supervisor] Worker memory high rss=${rssMb}MB heap=${msg.heapMb ?? '?'}MB (limit=${maxOldSpaceMb}MB)`)
+      }
+    }
   })
   worker.on('exit', (code, signal) => {
     console.error(`[Supervisor] Worker exited code=${code} signal=${signal} restarts=${restartCount}`)

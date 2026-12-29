@@ -259,12 +259,33 @@ const ANCHOR_GROUPS = [
 // licence/invoice-admin mention ("processed Tableau licence invoices"
 // anchoring Power BI) is the opposite of evidence (critic, 22 Dec 2026).
 const NON_USE_NEAR_RE = /\b(licen[cs]es?|invoices?|renewals?|vendor\s+contracts?|purchase\s+orders?)\b/i
+const _anchorScoreCache = new Map()
+const _anchorHitByTextCache = new Map()
+const _ANCHOR_SCORE_CACHE_MAX = 2500
+const _ANCHOR_TEXT_CACHE_MAX = 250
+
+function _getTermHitCacheForText(text) {
+  let m = _anchorHitByTextCache.get(text)
+  if (!m) {
+    if (_anchorHitByTextCache.size >= _ANCHOR_TEXT_CACHE_MAX) {
+      _anchorHitByTextCache.delete(_anchorHitByTextCache.keys().next().value)
+    }
+    m = new Map()
+    _anchorHitByTextCache.set(text, m)
+  }
+  return m
+}
+
 function usableAnchorHit(text, term) {
+  const cache = _getTermHitCacheForText(text)
+  if (cache.has(term)) return cache.get(term)
   // Plural anchor work counts: "built dashboards/charts" anchors a BI
   // skill exactly like "built dashboard/chart" (word-boundary match
   // alone missed every plural and blocked honest weaves).
   const variants = /s$/i.test(term) ? [term] : [term, `${term}s`]
-  return variants.some((v) => usableAnchorHitExact(text, v))
+  const res = variants.some((v) => usableAnchorHitExact(text, v))
+  cache.set(term, res)
+  return res
 }
 function usableAnchorHitExact(text, term) {
   if (!wordBoundaryIncludes(text, term)) return false
@@ -330,6 +351,18 @@ const REGULATED_ANCHORS = ['patient', 'clinical', 'healthcare', 'health care', '
 export function anchorScore(skill, bulletText) {
   // Round64: array skill/bullet asal anchor score fake na kare
   if (typeof skill !== 'string' || typeof bulletText !== 'string' || !skill.trim()) return { score: 0, blocked: true, reasons: ['skill/bullet text missing'] }
+  const cacheKey = `${skill}\0${bulletText}`
+  const cached = _anchorScoreCache.get(cacheKey)
+  if (cached) return cached
+  const result = _computeAnchorScoreUncached(skill, bulletText)
+  if (_anchorScoreCache.size >= _ANCHOR_SCORE_CACHE_MAX) {
+    _anchorScoreCache.delete(_anchorScoreCache.keys().next().value)
+  }
+  _anchorScoreCache.set(cacheKey, result)
+  return result
+}
+
+function _computeAnchorScoreUncached(skill, bulletText) {
   const text = foldUnicode(bulletText)
   if (isNonUseForSkill(skill, text)) {
     return { score: 0, blocked: true, reasons: ['skill named only in licence/invoice or migration-away context'] }

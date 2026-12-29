@@ -720,19 +720,38 @@ const escapeRe = (t) => s69(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
  * Single-letter skills additionally need their uppercase standalone form
  * (or an explicit "R programming" / "C language" context) in the text.
  */
+const _wbRegexCache = new Map()
+const _wbHayCache = new Map()
+const _WB_CACHE_MAX = 4000
+
+function _cachedSet(map, key, val) {
+  if (map.size >= _WB_CACHE_MAX) map.delete(map.keys().next().value)
+  map.set(key, val)
+  return val
+}
+
 export function wordBoundaryIncludes(text, phrase) {
   const rawText = foldUnicode(text)
   const rawPhrase = foldUnicode(phrase).trim()
   if (!rawText || !rawPhrase) return false
   if (/^[A-Za-z]$/.test(rawPhrase)) {
     const upper = rawPhrase.toUpperCase()
-    if (new RegExp(`(^|[\\s(,/:])${upper}(?=[\\s,)./]|$)`).test(rawText)) return true
-    return new RegExp(`\\b${upper}\\s+(?:programming|language|code|scripts?|development)\\b`, 'i').test(rawText)
+    const keyA = `1A:${upper}`
+    let reA = _wbRegexCache.get(keyA)
+    if (!reA) reA = _cachedSet(_wbRegexCache, keyA, new RegExp(`(^|[\\s(,/:])${upper}(?=[\\s,)./]|$)`))
+    if (reA.test(rawText)) return true
+    const keyB = `1B:${upper}`
+    let reB = _wbRegexCache.get(keyB)
+    if (!reB) reB = _cachedSet(_wbRegexCache, keyB, new RegExp(`\\b${upper}\\s+(?:programming|language|code|scripts?|development)\\b`, 'i'))
+    return reB.test(rawText)
   }
   const norm = normText(rawPhrase)
   if (!norm) return false
-  const hay = ` ${normText(rawText)} `
-  return new RegExp(`(^|[^a-z0-9+#])${escapeRe(norm)}(?=$|[^a-z0-9+#])`).test(hay)
+  let hay = _wbHayCache.get(rawText)
+  if (hay === undefined) hay = _cachedSet(_wbHayCache, rawText, ` ${normText(rawText)} `)
+  let re = _wbRegexCache.get(norm)
+  if (!re) re = _cachedSet(_wbRegexCache, norm, new RegExp(`(^|[^a-z0-9+#])${escapeRe(norm)}(?=$|[^a-z0-9+#])`))
+  return re.test(hay)
 }
 
 // Contexts where naming a tool is NOT evidence of using it: licence /
@@ -1301,9 +1320,26 @@ export function scoreAnchorEvidence({ skill, groups = [], hit } = {}) {
   return { score, reasons: [...new Set(reasons)].slice(0, 3) }
 }
 
+const _rgAnchorScoreCache = new Map()
+const _rgAnchorHitCache = new Map()
+const _RG_ANCHOR_CACHE_MAX = 2500
+const _RG_HIT_TEXT_MAX = 250
+
 export function anchorScore(skill, bulletText) {
   const skillLow = normText(skill)
   if (!skillLow) return { score: 0, reasons: [] }
+  const cacheKey = `${skillLow}\0${bulletText}`
+  const cached = _rgAnchorScoreCache.get(cacheKey)
+  if (cached) return cached
+  const result = _computeRgAnchorScore(skill, skillLow, bulletText)
+  if (_rgAnchorScoreCache.size >= _RG_ANCHOR_CACHE_MAX) {
+    _rgAnchorScoreCache.delete(_rgAnchorScoreCache.keys().next().value)
+  }
+  _rgAnchorScoreCache.set(cacheKey, result)
+  return result
+}
+
+function _computeRgAnchorScore(skill, skillLow, bulletText) {
   if (isNonUseSkillContext(skill, bulletText)) {
     return {
       score: 0, blocked: true,
@@ -1334,18 +1370,34 @@ export function anchorScore(skill, bulletText) {
   }
   // False leadership anchors mirror anchorScore.js (critic D):
   // "analysis led to ..." / "leading indicators" are not leadership.
+  let hitMap = _rgAnchorHitCache.get(bulletText)
+  if (!hitMap) {
+    if (_rgAnchorHitCache.size >= _RG_HIT_TEXT_MAX) {
+      _rgAnchorHitCache.delete(_rgAnchorHitCache.keys().next().value)
+    }
+    hitMap = new Map()
+    _rgAnchorHitCache.set(bulletText, hitMap)
+  }
   const anchorHit = (g) => {
+    if (hitMap.has(g)) return hitMap.get(g)
     // Plural anchor work counts, gate mirror (anchorScore.js
     // usableAnchorHit): "A/B tests" anchors Statistics.
     const variants = /s$/i.test(g) ? [g] : [g, `${g}s`]
-    if (!variants.some((v) => wordBoundaryIncludes(bulletText, v))) return false
-    if (g !== 'led' && g !== 'leading') return true
-    const low = foldUnicode(bulletText).toLowerCase()
-    return [...low.matchAll(new RegExp(`\\b${g}\\b`, 'g'))].some((m) => {
-      const after = low.slice(m.index + g.length, m.index + g.length + 24)
-      return g === 'led' ? !/^\s+to\b/.test(after)
-        : !/^\s+(?:indicators?|causes?|edge)\b/.test(after)
-    })
+    let res = false
+    if (variants.some((v) => wordBoundaryIncludes(bulletText, v))) {
+      if (g !== 'led' && g !== 'leading') {
+        res = true
+      } else {
+        const low = foldUnicode(bulletText).toLowerCase()
+        res = [...low.matchAll(new RegExp(`\\b${g}\\b`, 'g'))].some((m) => {
+          const after = low.slice(m.index + g.length, m.index + g.length + 24)
+          return g === 'led' ? !/^\s+to\b/.test(after)
+            : !/^\s+(?:indicators?|causes?|edge)\b/.test(after)
+        })
+      }
+    }
+    hitMap.set(g, res)
+    return res
   }
   // One shared evidence model with bulletEngine/anchorScore.js
   // (scoreAnchorEvidence above): a single shared token or a single

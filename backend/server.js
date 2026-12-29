@@ -43,8 +43,18 @@ const PORT = process.env.PORT || 5000
 // Watchdog heartbeat (supervisor.js): if the event loop spins, this
 // interval stops firing and the supervisor restarts the worker.
 if (typeof process.send === 'function') {
-  setInterval(() => { try { process.send({ type: 'heartbeat' }) } catch {} }, 5000).unref?.()
-  try { process.send({ type: 'heartbeat' }) } catch {}
+  const sendHeartbeat = () => {
+    try {
+      const m = process.memoryUsage()
+      process.send({
+        type: 'heartbeat',
+        rssMb: Math.round(m.rss / 1048576),
+        heapMb: Math.round(m.heapUsed / 1048576),
+      })
+    } catch {}
+  }
+  setInterval(sendHeartbeat, 5000).unref?.()
+  sendHeartbeat()
 }
 
 // Listen-first readiness (27 Dec 2026 freeze/502): the port opens before
@@ -236,13 +246,18 @@ export const rateLimitHandler = (message) => (req, res) => {
   })
 }
 
+const isExemptAdminOrHealth = (req) => {
+  const p = String(req.originalUrl || req.path || '')
+  return p.startsWith('/health') || p.startsWith('/api/admin')
+}
+
 // AI Evaluation & Heavy Job Limiter (15 req / 15 min per IP)
 const aiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 15,
   standardHeaders: true,
   legacyHeaders: false,
-  skip: (req) => req.method === 'GET',
+  skip: (req) => req.method === 'GET' || isExemptAdminOrHealth(req),
   handler: rateLimitHandler('Many people are using Career GPS right now. Your place is safe — please wait for the countdown and try again.'),
 })
 
@@ -678,7 +693,16 @@ const startServer = async () => {
       ]).finally(() => process.exit(1))
     }
     process.on('uncaughtException', (err) => crashExit('uncaughtException', err))
-    process.on('unhandledRejection', (err) => crashExit('unhandledRejection', err))
+    // Do NOT crash the entire live server on a single unhandled promise rejection
+    // (e.g., transient LLM/network timeout or background fire-and-forget error).
+    // Log + record cleanly so active users and Admin stay alive without 502/503 restarts.
+    process.on('unhandledRejection', (err) => {
+      console.error('[Server] unhandledRejection (contained, not exiting):', err?.stack || err)
+      void recordError({
+        step: 'other', code: 'UNHANDLED_REJECTION',
+        message: `unhandledRejection: ${err?.message || String(err)}`,
+      }).catch(() => {})
+    })
   } catch (error) {
     console.error('Failed to initialize connection or start server:', error)
     // Capture: if a startup step AFTER connect fails, the DB is up and the

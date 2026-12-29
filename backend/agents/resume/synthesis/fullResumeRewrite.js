@@ -609,10 +609,21 @@ function computeRecruiterSignals({
 
 // Team1 wire-up (24 Dec 2026): derive planner opts from candidate data —
 // on a bare call, the jdLabels/originalBullets/summary rules did not fire.
+function safeJsonStringify(obj) {
+  const seen = new WeakSet()
+  return JSON.stringify(obj, (_k, v) => {
+    if (v && typeof v === 'object') {
+      if (seen.has(v)) return undefined
+      seen.add(v)
+    }
+    return v
+  }) || ''
+}
+
 function buildPlannerOpts({ canonicalResume = {}, jdLabels = [], summary = '', skills = [], education = [], originalBullets = [], verifiedYoe = '', targetRole = '' } = {}) {
   const years = parseFloat(String(verifiedYoe || '').match(/[\d.]+/)?.[0] || '0') || null
   const level = years === null ? 'mid' : years < 2 ? 'entry' : years >= 6 ? 'senior' : 'mid'
-  const text = JSON.stringify(canonicalResume).toLowerCase()
+  const text = safeJsonStringify(canonicalResume).toLowerCase()
   const employerScale = /\b(enterprise|multi-site|multi-state|national|fortune)\b/.test(text) ? 'enterprise'
     : /\b(clinic|single team)\b/.test(text) ? 'clinic' : null
   const roleFamily = /business analyst/i.test(targetRole) ? 'business_analyst'
@@ -999,6 +1010,8 @@ export async function runFullResumeRewritePass({
     ...evidenceSkillNames,
   ])]
 
+  const _promptBuildStart = Date.now()
+  console.log(`[FullResumeRewrite] stage=prompt_build start bullets=${Array.isArray(canonicalResume?.experiences) ? canonicalResume.experiences.reduce((n, e) => n + (Array.isArray(e?.bullets) ? e.bullets.length : 0), 0) : 0}`)
   const { bulletItems, messages, recruiterSignals, brief, bulletEnginePlan, skillManifest } = buildFullResumeRewritePrompt({
     canonicalResume,
     targetRole,
@@ -1015,6 +1028,8 @@ export async function runFullResumeRewritePass({
     summaryVariant,
     sectionOrderVariant,
   })
+  console.log(`[FullResumeRewrite] stage=prompt_build end ms=${Date.now() - _promptBuildStart} bullets=${bulletItems.length}`)
+  await new Promise((r) => setImmediate(r))
   const allTargetKeywords = [
     ...effectiveSkillsToProve,
     ...effectiveMissing,

@@ -620,8 +620,21 @@ function maybeResumeOrphan(job) {
   if (isLeaseLive(job)) return false // live worker chala raha hai
   if (reportJobQueue.positionOf(String(job._id)) !== -1) return false
   if (running.has(String(job._id))) return false
+  if ((job.attempts || 0) >= JOB_MAX_ATTEMPTS) {
+    const errMsg = `Report could not be completed after ${job.attempts || JOB_MAX_ATTEMPTS} attempts. Please retry.`
+    console.warn(`[ReportJob] orphan job ${job._id} reached max attempts (${job.attempts}/${JOB_MAX_ATTEMPTS}) — marking failed`)
+    ReportJob.updateOne(
+      { _id: job._id, status: { $in: ['queued', 'running'] } },
+      {
+        $set: { status: 'failed', workerId: null, leaseExpiresAt: null, error: errMsg },
+        $unset: { activeKey: '' },
+      },
+    ).catch(() => {})
+    bus.emit(String(job._id), { at: new Date().toISOString(), stage: 'job_failed', message: errMsg, agent: 'all' })
+    return false
+  }
   const resumed = resumeOrphanJob(String(job._id), String(job.userId), job.semanticProfile, job.sessionId)
-  if (resumed) console.log(`[ReportJob] orphan job ${job._id} re-queued after restart`)
+  if (resumed) console.log(`[ReportJob] orphan job ${job._id} re-queued after restart (attempt=${(job.attempts || 0) + 1}/${JOB_MAX_ATTEMPTS})`)
   return resumed
 }
 

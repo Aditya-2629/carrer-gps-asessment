@@ -30,7 +30,7 @@ function envInt(name, fallback, min = 1) {
 export const WORKER_ID = `${process.pid}-${crypto.randomBytes(4).toString('hex')}`
 export const JOB_LEASE_MS = envInt('REPORT_JOB_LEASE_MS', 60_000, 10_000)
 export const JOB_HEARTBEAT_MS = Math.max(5_000, Math.floor(JOB_LEASE_MS / 3))
-export const JOB_MAX_ATTEMPTS = envInt('REPORT_JOB_MAX_ATTEMPTS', 6)
+export const JOB_MAX_ATTEMPTS = envInt('REPORT_JOB_MAX_ATTEMPTS', 3)
 export const JOB_MAX_AGE_MS = envInt('REPORT_JOB_MAX_AGE_MS', 24 * 3600e3, 3600e3)
 
 export function isLeaseLive(job, now = Date.now()) {

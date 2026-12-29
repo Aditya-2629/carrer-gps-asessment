@@ -65,7 +65,7 @@ export class SmartKeyPool {
     this.keys = Array.from(new Set(rawKeys.filter(Boolean)))
     if (this.keys.length > 0) {
       console.log(`[SmartKeyPool:${this.serviceName}] Initialized with ${this.keys.length} key(s). Active key ends with ...${this.keys[0].slice(-4)}`)
-    } else {
+    } else if (!/gemini/i.test(String(this.serviceName || ''))) {
       console.warn(`[SmartKeyPool:${this.serviceName}] Warning: No keys configured in environment!`)
     }
   }

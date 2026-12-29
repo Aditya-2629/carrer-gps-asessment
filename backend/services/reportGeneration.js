@@ -1350,9 +1350,23 @@ export async function generateReportBundle(params = {}, options = {}) {
   })
 
   // Resolve LinkedIn data & concurrent scraping strictly scoped to THIS run's submitted URL.
-  // Questionnaire/stored URL na mile to resume ke apne contact/links
-  // se URL lo (candidate ke resume mein diya link usi ka hai) —
-  // pehle resume-found URL report lane tak pahunchta hi nahi tha.
+  // NEVER resurrect a LinkedIn URL from the resume PDF when the candidate explicitly
+  // cleared / omitted LinkedIn in the questionnaire (assessmentController marks
+  // linkedin_agent.unavailableReason = 'not_provided' and sets linkedinUrl = null).
+  const hasExplicitLinkedinOptOut =
+    params.skipLinkedin === true ||
+    answers.skipLinkedin === true ||
+    (Object.prototype.hasOwnProperty.call(answers, 'linkedin') && !String(answers.linkedin || '').trim()) ||
+    (Object.prototype.hasOwnProperty.call(answers, 'linkedinUrl') && !String(answers.linkedinUrl || '').trim()) ||
+    (user?.linkedinUrl === null && (user?.linkedin_agent?.unavailableReason === 'not_provided' || user?.linkedinAgent?.unavailableReason === 'not_provided'))
+  const submittedLinkedinInput = String(
+    params.linkedinUrl ||
+    answers.linkedin ||
+    answers.linkedinUrl ||
+    answers['linkedin-url'] ||
+    user?.linkedinUrl ||
+    ''
+  ).trim()
   const resumeLinkedinCandidates = [
     resumeJson?.contact?.linkedin,
     resumeJson?.candidate?.contact?.linkedin,
@@ -1362,19 +1376,13 @@ export async function generateReportBundle(params = {}, options = {}) {
       ? resumeJson.links.map((l) => (typeof l === 'string' ? l : l?.url || l?.href || ''))
       : []),
   ]
-  const resumeLinkedinUrl = resumeLinkedinCandidates
-    .map((c) => (typeof c === 'string' ? (normalizeLinkedInUrl(c) || extractLinkedInUrl(c)) : ''))
-    .find(Boolean) || ''
-  const rawLinkedinInput = String(
-    params.linkedinUrl ||
-    answers.linkedin ||
-    answers.linkedinUrl ||
-    answers['linkedin-url'] ||
-    user?.linkedinUrl ||
-    resumeLinkedinUrl ||
-    ''
-  ).trim()
-  const effectiveLinkedinUrl = normalizeLinkedInUrl(rawLinkedinInput) || rawLinkedinInput
+  const resumeLinkedinUrl = (!submittedLinkedinInput && !hasExplicitLinkedinOptOut)
+    ? (resumeLinkedinCandidates
+        .map((c) => (typeof c === 'string' ? (normalizeLinkedInUrl(c) || extractLinkedInUrl(c)) : ''))
+        .find(Boolean) || '')
+    : ''
+  const rawLinkedinInput = hasExplicitLinkedinOptOut ? '' : (submittedLinkedinInput || resumeLinkedinUrl)
+  const effectiveLinkedinUrl = rawLinkedinInput ? (normalizeLinkedInUrl(rawLinkedinInput) || rawLinkedinInput) : ''
 
   let liveLinkedinData = null
   let liveLinkedinPosts = null
@@ -1386,6 +1394,10 @@ export async function generateReportBundle(params = {}, options = {}) {
   // (sabse lambi, ~67s) scrape ka wait nahi karegi; synthesis/action/
   // linkedin-lane scrape resolve hote hi shuru honge. Slug check same.
   const linkedinResolvePromise = (async () => {
+  if (!effectiveLinkedinUrl) {
+    console.log(`[ReportGen] stage=linkedin_skipped reason=${hasExplicitLinkedinOptOut ? 'off' : 'not_provided'}`)
+    return
+  }
   if (effectiveLinkedinUrl) {
     const precomputedCandidate = params.liveLinkedinData || params.linkedinData || params.precomputedLinkedinData || null
     const storedCandidate = user?.linkedinData || null
@@ -1597,6 +1609,8 @@ export async function generateReportBundle(params = {}, options = {}) {
 
   // Stage 1 (TeamC 28 Dec): writer lane pehle shuru — LinkedIn scrape
   // uske parallel chal raha hai, writer scrape ka wait nahi karta.
+  // Yield once before entering synchronous prompt assembly so /health stays responsive.
+  await new Promise((r) => setImmediate(r))
   const writerLanePromise = laneDone(params, 'full_rewrite', 'resume', 'Your resume pointers are rewritten…', runCheckpointed('full_rewrite', async () => {
       try {
         // Rewrite pass includes its own quality gate (code checks + critic
