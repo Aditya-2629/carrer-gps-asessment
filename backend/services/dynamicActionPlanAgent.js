@@ -692,18 +692,26 @@ export function stripActionPlanPromptLeaks(value) {
 }
 
 const _VOWEL_SOUND_ACRONYM_RE = /\b(a)\s+((?:ERP|ETL|API|APIs|ATS|AI|AWS|LLM|ML|NLP|MBA|CRM|HTML|HTTP|SQL(?=\s)|SAP(?=\s))|[A-Z]{2,}(?=\b))/g
-const _MASS_APPLY_RE = /\b(?:\d{2,3}\s*[\u2013\u2014-]\s*\d{2,3}\s*apps?\s*\/\s*day|~?\s*4,?000\s+total(?:\s+apps|\s+applications)?)\b/gi
+const _MASS_APPLY_RE = /\b(?:\d{2,3}\s*[\u2013\u2014-]\s*\d{2,3}\s*(?:apps?)?\s*\/\s*day|\d{2,4}\+\s*\/\s*(?:wk|week)|~?\s*4,?000\s+total(?:\s+apps|\s+applications)?)\b/gi
 const _US_LOCATION_RE = /\b(united states|u\.s\.a?\.|usa|remote\s*\(?us\)?|new york|california|texas|chicago|seattle|austin|boston|dallas|atlanta|san francisco|san jose|denver|miami|arizona|ohio|illinois|florida|virginia|georgia|north carolina|new jersey|washington|massachusetts|pennsylvania|michigan|minnesota|colorado|maryland)\b/i
-const _LINKEDIN_TASK_RE = /\b(linkedin|boolean\s+search|inmail|connection\s+request|linkedin\s+dm|dm\s+outreach)\b/i
+const _LINKEDIN_TASK_RE = /\b(linkedin|boolean\s+search|inmail|connection\s+request|linkedin\s+dm|dm\s+outreach|seo[\s-]+profile|profile\s+seo)\b/i
+const _PHONE_COPY_RE = /\byour\s+phone\s+rings\b/gi
 
-export function sanitizeActionPlanQuality(value, { linkedinOff = false, targetLocation = '' } = {}) {
+export function sanitizeActionPlanQuality(value, { linkedinOff = false, targetLocation = '', phoneSkipped = false } = {}) {
   const isNonUs = Boolean(String(targetLocation || '').trim()) && !_US_LOCATION_RE.test(String(targetLocation))
   const cleanStr = (str) => {
     let s = stripActionPlanPromptLeaks(str)
+    s = s.replace(/\bE11\b\s*[:\-–—]?\s*/g, '')
+    s = s.replace(/\bUse\s+\d+(?:\s*[\u2013\u2014-]\s*\d+)?\s+words?\b\.?/gi, '')
+    s = s.replace(/\bPhase\s+NaN\b/gi, 'your current stage')
     s = s.replace(/\s*\[Company\]\s*/gi, ' the target company ')
     s = s.replace(_MASS_APPLY_RE, '10–15 targeted applications/day')
     if (isNonUs) {
       s = s.replace(/\bMyVisaJobs\b/gi, 'local employer sponsorship listings')
+      s = s.replace(/\bH-?1B\b/gi, 'local work sponsorship')
+    }
+    if (phoneSkipped) {
+      s = s.replace(_PHONE_COPY_RE, 'recruiter replies arrive')
     }
     // Fix indefinite article grammar for vowel-sound acronyms (e.g. "a ERP" -> "an ERP")
     s = s.replace(/\b(a)\s+(ERP|ETL|API|APIs|ATS|AI|AWS|LLM|ML|NLP|MBA|HTML|HTTP|HRIS|OKR|ROI|SLA|SSO|UI|UX|SQL)\b/gi, (_m, aWord, next) => {
@@ -742,9 +750,10 @@ export function sanitizeActionPlanQuality(value, { linkedinOff = false, targetLo
 export function attachShippedPlanValidation(plan = {}, ctx = {}) {
   const linkedinOff = ctx.linkedinOff === true || ctx.linkedinDataAvailable === false
   const targetLocation = String(ctx.targetLocation || ctx.answers?.location || '').trim()
+  const phoneSkipped = ctx.phoneSkipped === true || ctx.answers?.phoneSkipped === true
   const safePlan = sanitizeActionPlanQuality(
     sanitizePlanInMail(plan, { linkedinDataAvailable: Boolean(ctx.linkedinDataAvailable) }),
-    { linkedinOff, targetLocation },
+    { linkedinOff, targetLocation, phoneSkipped },
   )
   const validation = shippedPlanValidation(safePlan, ctx)
   safePlan.shippedValidation = { ok: validation.ok, faults: validation.faults }

@@ -309,10 +309,12 @@ export function calculateLeadMetrics(user) {
 
   const firstName = candidateName.trim().split(/\s+/)[0] || 'there'
 
+  // Explicit user-entered targetRole ALWAYS beats parsed resume fallback
   const targetRole =
+    asStr(answers.targetRole) ||
+    asStr(user.targetRole) ||
     asStr(rj.target_role) ||
     asStr(asObj(ra.candidateSnapshot).targetRole) ||
-    asStr(answers.targetRole) ||
     'Software Professional'
 
   // Lane C (admin 75 vs candidate 69): lead list/dossier/pitch/CSV
@@ -431,8 +433,9 @@ export function calculateLeadMetrics(user) {
     phone: (user.answers?.phoneSkipped === true || (Object.prototype.hasOwnProperty.call(user.answers || {}, 'phone') && !String(user.answers?.phone || '').trim()))
       ? ''
       : displayTextOf(user.answers?.phone || candidate.phone),
-    currentRole: displayTextOf(candidate.currentRole || candidate.role || resumeJson.experiences?.[0]?.role || resumeJson.experience?.[0]?.role || '') || null,
+    currentRole: displayTextOf(candidate.currentRole || candidate.role || rj.experiences?.[0]?.role || rj.experience?.[0]?.role || '') || null,
     targetGoal: displayTextOf(user.answers?.targetRole || user.targetRole || r.target_role || '') || null,
+    location: displayTextOf(user.answers?.location || candidate.location || rj.location || '') || null,
     jobTitle: displayTextOf(user.answers?.currentRole || rj.experiences?.[0]?.role),
     yoe: (() => {
       const dedupeUnits = (s) => String(s || '').replace(/\b(yrs?|years?)\s+\1\b/gi, '$1').replace(/\s+/g, ' ').trim()
@@ -441,7 +444,7 @@ export function calculateLeadMetrics(user) {
         if (!clean) return ''
         return /\b(?:yrs?|years?)\b/i.test(clean) ? clean : `${clean} yrs`
       }
-      return fmtYoe(rj.totalExperienceYears) || fmtYoe(r.experience_years) || dedupeUnits(displayTextOf(rj.years_of_experience || user.answers?.experience)) || null
+      return fmtYoe(user.answers?.experience) || fmtYoe(user.answers?.yoe) || fmtYoe(rj.totalExperienceYears) || fmtYoe(r.experience_years) || dedupeUnits(displayTextOf(rj.years_of_experience)) || null
     })(),
     targetRole,
     atsScore: overallScore,
@@ -493,7 +496,11 @@ export function calculateLeadMetrics(user) {
     // Phase 6C: expose canonical run telemetry cleanly (no stage double-counting)
     latencyMs: (() => {
       const t = r.telemetry || {}
-      const direct = Number(t.totalLatencyMs ?? t.singlePassLatencyMs ?? t.latencyMs)
+      const direct = Number(
+        t.totalLatencyMs ?? t.singlePassLatencyMs ?? t.latencyMs ??
+        t.durationMs ?? t.elapsedMs ?? r.latencyMs ??
+        ra.telemetry?.totalLatencyMs ?? ra.telemetry?.latencyMs
+      )
       return Number.isFinite(direct) && direct > 0 ? direct : null
     })(),
     shipGateAudit: r.rewriteQualityGate?.shipGate?.shipGateAudit || ra.rewriteQualityGate?.shipGate?.shipGateAudit || null,
