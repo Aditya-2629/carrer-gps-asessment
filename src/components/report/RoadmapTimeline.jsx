@@ -32,7 +32,7 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId: _currentP
   const sevenDayPlan = skipLinkedin
     ? rawSevenDayPlan.filter((d) => {
         if (!d || typeof d !== 'object') return !_liTaskRe.test(String(d || ''))
-        const txt = `${d.day || ''} ${d.title || ''} ${d.focus || ''} ${d.tasks || ''} ${d.action || ''} ${d.deliverable || ''} ${(Array.isArray(d.steps) ? d.steps.join(' ') : '')}`
+        const txt = `${d.day || ''} ${d.title || ''} ${d.tag || ''} ${d.skillOrChannel || ''} ${d.focus || ''} ${d.tasks || ''} ${d.action || ''} ${d.deliverable || ''} ${(Array.isArray(d.steps) ? d.steps.join(' ') : '')}`
         return !_liTaskRe.test(txt)
       })
     : rawSevenDayPlan
@@ -49,9 +49,17 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId: _currentP
       : (Array.isArray(roadmapData) && roadmapData.length > 0)
       ? roadmapData
       : []
-  const rawAiMilestones = skipLinkedin
+  const _filteredMilestones = skipLinkedin
     ? _baseMilestones.filter((m) => !_liTaskRe.test(`${m?.title || ''} ${m?.goal || ''} ${m?.plan || ''}`))
     : _baseMilestones
+  const _horizonNum = (m) => {
+    const p = String(m?.period || '').match(/\d+/)
+    if (p) return parseInt(p[0], 10)
+    const h = String(m?.horizon || '').match(/(\d+)\s*$/)
+    if (h) return parseInt(h[1], 10)
+    return 999
+  }
+  const rawAiMilestones = [..._filteredMilestones].sort((a, b) => _horizonNum(a) - _horizonNum(b))
 
   // Full plan hamesha ek saath: Days 1-7 aur 30/60/90, koi
   // show-more button nahi (28 Dec directive).

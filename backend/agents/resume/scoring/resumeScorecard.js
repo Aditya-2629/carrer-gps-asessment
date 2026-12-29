@@ -1312,18 +1312,25 @@ export function computeScorecard({
     helpingSummary,
     keywordAlignment: (() => {
       const canonicalTotal = provenCount + missingTargetCount
-      const canonicalPct = canonicalTotal > 0
+      const allResumeKeywordsPct = canonicalTotal > 0
         ? Math.max(5, Math.min(missingTargetCount > 0 ? 95 : 100, Math.round((provenCount / canonicalTotal) * 100)))
         : (missingTargetCount > 0 ? Math.min(keywordAlignment?.score ?? marketMatchPct, marketMatchPct) : (keywordAlignment?.score ?? marketMatchPct))
+      const hasTargetRatio = keywordAlignment?.matchedCount != null && Number(keywordAlignment?.totalTargetKeywords) > 0
+      const targetMatched = hasTargetRatio ? Number(keywordAlignment.matchedCount) : provenCount
+      const targetTotal = hasTargetRatio ? Number(keywordAlignment.totalTargetKeywords) : canonicalTotal
+      const targetPct = hasTargetRatio
+        ? Math.max(5, Math.min(100, Math.round((targetMatched / targetTotal) * 100)))
+        : allResumeKeywordsPct
       return {
         ...keywordAlignment,
-        matched: provenCount,
-        total: canonicalTotal,
-        pct: canonicalPct,
-        score: canonicalPct,
-        matchPercent: canonicalPct,
-        marketMatchPct: canonicalPct,
-        matchRate: canonicalPct,
+        matched: targetMatched,
+        total: targetTotal,
+        pct: targetPct,
+        score: targetPct,
+        matchPercent: targetPct,
+        marketMatchPct: targetPct,
+        matchRate: targetPct,
+        allResumeKeywordsPct,
         missingMarketSkillsRanked: keywordAlignment?.missingMarketSkillsRanked || [], // Full uncapped list
       }
     })(),

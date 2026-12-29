@@ -48,8 +48,8 @@ console.log('PASS (3): All 3 horizons (30/60/90) populated cleanly when skipLink
 
 // (4) "Job keyword match" == "Target Keyword Match" == 55% for 17/31
 const rgSrc = fs.readFileSync(path.join(root, 'backend/services/reportGeneration.js'), 'utf8')
-assert.ok(rgSrc.includes('ka.matched = provenCount'), 'reportGeneration must stamp canonical ka.matched')
-assert.ok(rgSrc.includes('ka.total = provenCount + missingTargetCount'), 'reportGeneration must stamp canonical ka.total')
+assert.ok(rgSrc.includes('ka.matched = hasTargetRatio ? Number(ka.matchedCount) : provenCount'), 'reportGeneration must stamp canonical ka.matched')
+assert.ok(rgSrc.includes('ka.total = hasTargetRatio ? Number(ka.totalTargetKeywords) : (provenCount + missingTargetCount)'), 'reportGeneration must stamp canonical ka.total')
 assert.ok(rgSrc.includes('ka.pct = computedMarketMatchPct'), 'reportGeneration must stamp canonical ka.pct')
 assert.ok(rgSrc.includes('ka.matchPercent = computedMarketMatchPct'), 'reportGeneration must sync ka.matchPercent to canonical pct')
 const sc = computeScorecard({

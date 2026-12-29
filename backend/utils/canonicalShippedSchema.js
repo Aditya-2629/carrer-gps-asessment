@@ -119,15 +119,19 @@ function groupBulletsBySection(bullets = []) {
     const text = resolveShippedRewriteText(b)
     const section = str(b.section || 'experience').toLowerCase()
     const orig = typeof b.original === 'string' ? b.original : (typeof b.originalText === 'string' ? b.originalText : '')
+    const addedKeywords = arr(b.addedKeywords).filter((x) => typeof x === 'string' && x.trim())
+    const textLower = String(text || '').toLowerCase()
+    const verifiedInTextKeywords = addedKeywords.filter((k) => textLower.includes(k.trim().toLowerCase()))
     const entry = {
       bulletId: b.bulletId || null,
       original: orig,
       originalText: orig,
       text,
       rewritten: text,
-      isNewAdded: Boolean(b.isNewAdded),
+      woven: verifiedInTextKeywords.length > 0,
+      isNewAdded: Boolean(b.isNewAdded) || verifiedInTextKeywords.length > 0,
       addedMetrics: arr(b.addedMetrics).filter((x) => typeof x === 'string' && x.trim()),
-      addedKeywords: arr(b.addedKeywords).filter((x) => typeof x === 'string' && x.trim()),
+      addedKeywords,
       metricStatus: b.metricStatus || 'none',
       needsConfirmation: Boolean(b.needsConfirmation),
       suggestedBaseline: str(b.suggestedBaseline) || null,
@@ -386,6 +390,9 @@ export function buildShippedResume({
     }
     // Step 3: ZERO-BYPASS Option A final sanitization right before grouping/counting/deepFreeze.
     const rw = sanitizeFinalShippedText(chosenRw, origRaw, assignedSkills)
+    const rwLower = String(rw || '').toLowerCase()
+    const verifiedInTextKeywords = assignedSkills.filter((k) => rwLower.includes(k.trim().toLowerCase()))
+    const isWovenInShipped = verifiedInTextKeywords.length > 0
     return {
       ...b,
       schemaVersion: 'shipped-v1',
@@ -394,6 +401,8 @@ export function buildShippedResume({
       originalText: origRaw,
       revertedByTraceability: trace.reverted,
       revertRule: trace.reverted ? trace.rule : null,
+      woven: isWovenInShipped,
+      isNewAdded: Boolean(b.isNewAdded) || isWovenInShipped,
       // Sprint 5C/5D/5J canonical invariant: .text ALWAYS holds the sanitized shipped text
       text: rw,
       rewritten: rw,

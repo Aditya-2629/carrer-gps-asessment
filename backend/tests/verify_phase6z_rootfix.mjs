@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict'
+import { sanitizeFinalCandidateReport } from '../services/reportGeneration.js'
+import { sanitizeActionPlanQuality, stripActionPlanPromptLeaks } from '../services/dynamicActionPlanAgent.js'
+import { buildShippedResume } from '../utils/canonicalShippedSchema.js'
+import { computeScorecard } from '../agents/resume/scoring/resumeScorecard.js'
+
+console.log('=== Phase 6Z Root-Cause Verification (job 6b3439d5 shape) ===')
+
+// Reproduce exact job 6b3439d5 shape
+const day2Leaked = {
+  day: 'Day 2',
+  title: 'Run targeted search',
+  tag: 'LinkedIn Boolean SEO & Recruiter Discovery',
+  skillOrChannel: 'LinkedIn Boolean SEO & Recruiter Discovery',
+  steps: ['Filter titles.'],
+}
+const day4Script = {
+  day: 'Day 4',
+  title: 'Follow up with teams',
+  steps: ['Send the 50-word DM using the coldOutreachScript, customizing the metric.'],
+}
+const jobShape = {
+  skipLinkedin: true,
+  linkedinSectionOmitted: true,
+  executiveSummary: 'You have 5+ years in SAP. Your resume shows 0 recruiter calls in , so adding numbers helps.',
+  primaryBottleneck: {
+    title: 'Application stage',
+    commentResponse: 'You said you do not know. The data shows you have made no applications in the past 90 days, so no calls came in.',
+    diagnosis: '0 recruiter calls in , across an inactive window.',
+  },
+  sevenDayQuickPlan: [{ day: 'Day 1', title: 'Audit bullets', steps: ['Tighten metrics.'] }, { ...day2Leaked }, { ...day4Script }],
+  action_plan: {
+    sevenDayQuickPlan: [{ day: 'Day 1', title: 'Audit bullets', steps: ['Tighten metrics.'] }, { ...day2Leaked }, { ...day4Script }],
+    milestonePathway: [
+      { period: '60 Days', horizon: 'Days 31-60', goal: 'Convert apps into calls.' },
+      { period: '90 Days', horizon: 'Days 61-90', goal: 'Secure written offer.' },
+    ],
+  },
+  dynamic_action_plan: {
+    sevenDayQuickPlan: [{ day: 'Day 1', title: 'Audit bullets', steps: ['Tighten metrics.'] }, { ...day2Leaked }, { ...day4Script }],
+  },
+  shippedReport: {
+    plan: {
+      sevenDayQuickPlan: [{ day: 'Day 1', title: 'Audit bullets', steps: ['Tighten metrics.'] }, { ...day2Leaked }, { ...day4Script }],
+      fallbackTrace: [{ error: 'debug only' }],
+      shippedValidation: { ok: false, faults: [] },
+      milestonePathway: [
+        { period: '60 Days', horizon: 'Days 31-60', goal: 'Convert apps into calls.' },
+        { period: '90 Days', horizon: 'Days 61-90', goal: 'Secure written offer.' },
+      ],
+    },
+  },
+  milestonePathway: [
+    { period: '60 Days', horizon: 'Days 31-60', goal: 'Convert apps into calls.' },
+    { period: '90 Days', horizon: 'Days 61-90', goal: 'Secure written offer.' },
+  ],
+}
+
+const clean = sanitizeFinalCandidateReport(jobShape, { skipLinkedin: true, funnelUnknown: true })
+
+// (1) tag & skillOrChannel LinkedIn Boolean SEO stripped across ALL 4 copies
+for (const [label, arr] of [
+  ['aiReport.sevenDayQuickPlan', clean.sevenDayQuickPlan],
+  ['action_plan.sevenDayQuickPlan', clean.action_plan.sevenDayQuickPlan],
+  ['dynamic_action_plan.sevenDayQuickPlan', clean.dynamic_action_plan.sevenDayQuickPlan],
+  ['shippedReport.plan.sevenDayQuickPlan', clean.shippedReport.plan.sevenDayQuickPlan],
+]) {
+  assert.ok(!/LinkedIn Boolean SEO|Recruiter Discovery/i.test(JSON.stringify(arr)), `${label} must strip Day 2 tag/skillOrChannel`)
+}
+const planFiltered = sanitizeActionPlanQuality({ sevenDayQuickPlan: [day2Leaked] }, { linkedinOff: true })
+assert.equal(planFiltered.sevenDayQuickPlan.length, 0, 'sanitizeActionPlanQuality must drop tag/skillOrChannel LinkedIn item')
+console.log('PASS (1): tag & skillOrChannel LinkedIn Boolean SEO stripped across all 4 copies')
+
+// (2) Zero "coldOutreachScript" in any candidate-facing step/text + debug keys removed from shippedReport.plan
+const cleanJson = JSON.stringify(clean)
+assert.ok(!/coldOutreachScript/.test(cleanJson), 'zero coldOutreachScript allowed in candidate-facing JSON')
+assert.ok(!/coldOutreachScript/.test(stripActionPlanPromptLeaks('Use the coldOutreachScript now.')))
+assert.equal(clean.shippedReport.plan.fallbackTrace, undefined, 'fallbackTrace must be stripped from shippedReport.plan')
+assert.equal(clean.shippedReport.plan.shippedValidation, undefined, 'shippedValidation must be stripped from shippedReport.plan')
+console.log('PASS (2): Zero coldOutreachScript & debug traces stripped from shippedReport.plan')
+
+// (3) milestonePathway strictly sorted [30, 60, 90]
+const periods = clean.milestonePathway.map((m) => parseInt(String(m.period).match(/\d+/)[0], 10))
+assert.deepEqual(periods, [30, 60, 90], `expected [30, 60, 90], got ${JSON.stringify(periods)}`)
+const apPeriods = clean.action_plan.milestonePathway.map((m) => parseInt(String(m.period).match(/\d+/)[0], 10))
+assert.deepEqual(apPeriods, [30, 60, 90], `expected action_plan [30, 60, 90], got ${JSON.stringify(apPeriods)}`)
+console.log('PASS (3): milestonePathway strictly sorted [30, 60, 90]')
+
+// (4) bullet.woven === true when addedKeywords literally exist in bullet.text
+const shipped = buildShippedResume({
+  bullets: [
+    {
+      bulletId: 'experience_0_b0',
+      section: 'experience',
+      company: 'Acme',
+      original: 'Translated business needs into ERP design sessions.',
+      rewritten: 'Led Requirements Gathering sessions translating business needs into ERP design.',
+      addedKeywords: ['Requirements Gathering'],
+      woven: false,
+    },
+    {
+      bulletId: 'experience_0_b1',
+      section: 'experience',
+      company: 'Acme',
+      original: 'Built reports.',
+      rewritten: 'Built weekly KPI reports for stakeholders.',
+      addedKeywords: ['Snowflake'],
+      woven: false,
+    },
+  ],
+})
+const b0 = shipped.bullets.find((b) => b.bulletId === 'experience_0_b0')
+const b1 = shipped.bullets.find((b) => b.bulletId === 'experience_0_b1')
+assert.equal(b0.woven, true, 'bullet with Requirements Gathering present in text must have woven=true')
+assert.equal(b0.isNewAdded, true, 'bullet with verified in-text addedKeyword must have isNewAdded=true')
+assert.equal(b1.woven, false, 'bullet missing addedKeyword in text must remain woven=false')
+console.log('PASS (4): bullet.woven synced to verified in-text addedKeywords')
+
+// (5) All-7-null funnel produces zero "made no applications", zero "0 recruiter calls in ,", zero "in ,"
+assert.ok(!/made no applications/i.test(cleanJson), 'must not emit "made no applications"')
+assert.ok(!/0 recruiter calls in ,/i.test(cleanJson), 'must not emit "0 recruiter calls in ,"')
+assert.ok(!/\bin\s*,/i.test(cleanJson), 'must not emit dangling "in ,"')
+console.log('PASS (5): Zero "made no applications", zero "0 recruiter calls in ,", zero "in ,"')
+
+// (6) keywordAlignment.pct === 55 for matchedCount=17, totalTargetKeywords=31 (separate from allResumeKeywordsPct=77)
+const sc = computeScorecard({
+  analysis: { issues: [], strengths: [] },
+  canonicalResume: {
+    candidate: { name: 'A', email: 'a@b.com', phone: '555-010-2030', location: 'Austin, TX' },
+    summary: 'ERP Consultant.',
+    experiences: [{ company: 'Acme', title: 'Consultant', dates: '2022 - Present', bullets: ['Delivered SAP rollout.'] }],
+    skills: ['SAP'],
+  },
+  keywordAlignment: {
+    matchedCount: 17,
+    totalTargetKeywords: 31,
+    matchedInExperience: Array.from({ length: 33 }, (_, i) => `k${i}`),
+    missingFromResume: Array.from({ length: 10 }, (_, i) => `m${i}`),
+    skillsOnlyUnverified: [],
+  },
+  precomputedSignals: { quantification: { totalBullets: 1, quantifiedBullets: 0, density: 0 }, contactMerge: {}, bulletSignals: [] },
+  validation: { warnings: [] },
+  targetRole: 'ERP Supply Chain Consultant',
+  pageCount: 1,
+})
+assert.equal(sc.keywordAlignment.pct, 55, 'pct must be 55 (17/31)')
+assert.equal(sc.keywordAlignment.matchPercent, 55, 'matchPercent must be 55')
+assert.equal(sc.keywordAlignment.marketMatchPct, 55, 'marketMatchPct must be 55')
+assert.equal(sc.keywordAlignment.matched, 17, 'matched must be 17')
+assert.equal(sc.keywordAlignment.total, 31, 'total must be 31')
+assert.equal(sc.keywordAlignment.allResumeKeywordsPct, 77, 'allResumeKeywordsPct must remain separate at 77 (33/43)')
+console.log('PASS (6): keywordAlignment.pct=55 (17/31) separate from allResumeKeywordsPct=77 (33/43)')
+
+console.log('=== ALL PHASE 6Z CHECKS PASSED (Rs 0 paid calls) ===')

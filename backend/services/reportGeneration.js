@@ -2500,12 +2500,19 @@ export async function generateReportBundle(params = {}, options = {}) {
     ? null
     : (ka.marketMatchPct ?? ka.coreAlignmentPct ?? ka.matchPercent ?? triage?.deterministicScores?.marketAlignment ?? null)
   if (!marketDataPending && provenCount + missingTargetCount > 0) {
-    const canonicalTotal = provenCount + missingTargetCount
-    computedMarketMatchPct = Math.max(5, Math.min(missingTargetCount > 0 ? 95 : 100, Math.round((provenCount / canonicalTotal) * 100)))
+    const allTotal = provenCount + missingTargetCount
+    const allResumePct = Math.max(5, Math.min(missingTargetCount > 0 ? 95 : 100, Math.round((provenCount / allTotal) * 100)))
+    if (ka && typeof ka === 'object') ka.allResumeKeywordsPct = allResumePct
+    if (ka?.matchedCount != null && Number(ka?.totalTargetKeywords) > 0) {
+      computedMarketMatchPct = Math.max(5, Math.min(100, Math.round((Number(ka.matchedCount) / Number(ka.totalTargetKeywords)) * 100)))
+    } else {
+      computedMarketMatchPct = allResumePct
+    }
   }
   if (ka && typeof ka === 'object') {
-    ka.matched = provenCount
-    ka.total = provenCount + missingTargetCount
+    const hasTargetRatio = ka.matchedCount != null && Number(ka.totalTargetKeywords) > 0
+    ka.matched = hasTargetRatio ? Number(ka.matchedCount) : provenCount
+    ka.total = hasTargetRatio ? Number(ka.totalTargetKeywords) : (provenCount + missingTargetCount)
     ka.pct = computedMarketMatchPct
     ka.matchPercent = computedMarketMatchPct
     ka.marketMatchPct = computedMarketMatchPct
@@ -2810,7 +2817,7 @@ const _FINAL_PLAN_ARRAY_KEYS = new Set([
 ])
 const _FINAL_TEXT_ROOT_KEYS = [
   'executiveSummary', 'executive_summary', 'primaryBottleneck', 'primary_bottleneck',
-  'diagnosis', 'dynamicDiagnosis', 'recruiterVerdict', 'action_plan',
+  'diagnosis', 'dynamicDiagnosis', 'recruiterVerdict', 'action_plan', 'dynamic_action_plan',
   'sevenDayQuickPlan', 'seven_day_quick_plan', 'priorityActions', 'priority_actions',
   'milestonePathway', 'milestone_pathway', 'strategicRoadmap', 'roadmap',
   'week1', 'days', 'dailyPlan',
@@ -2821,29 +2828,40 @@ export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, fun
   const liOff = Boolean(skipLinkedin || report.skipLinkedin === true || report.linkedinSectionOmitted === true)
   const cleanStr = (s) => String(s)
     .replace(/\[object\s+Object\]/gi, '')
+    .replace(/\bcoldOutreachScript\b/g, 'cold outreach message')
     .replace(/\b0\s*Step(?:\s+Tool\s*[\u2014\u2013-]?\s*)?/gi, '')
     .replace(/\b(\d+)(Step\b)/gi, '$1 $2')
     .replace(/\s*\[E\d{1,2}(?:\s*[,/]\s*E\d{1,2})*\]/gi, '')
     .replace(/\s*\(E\d{1,2}(?:\s*[,/]\s*E\d{1,2})*\)/gi, '')
     .replace(/\bE\d{1,2}\b\s*[:\-–—]\s*/g, '')
     .replace(/\bPhase\s+1\s*[:\-–—]?\s*/gi, '')
+    .replace(funnelUnknown ? /\b0\s+recruiter\s+calls\s+in\s*,\s*/gi : /$^/, 'unmeasured recruiter calls — ')
+    .replace(funnelUnknown ? /\bmade\s+no\s+applications(?:\s+in\s+the\s+(?:last|past)\s+90\s+days)?\b/gi : /$^/, 'have not provided 90-day application counts (unmeasured)')
     .replace(funnelUnknown ? /\b0\s+applications?\s+in\s+the\s+(?:last|past)\s+90\s+days\b/gi : /$^/, 'applications not provided (unmeasured)')
     .replace(funnelUnknown ? /\b0\s+apps?\s+in\s+the\s+(?:last|past)\s+90\s+days\b/gi : /$^/, 'applications not provided (unmeasured)')
     .replace(funnelUnknown ? /\b(?:submitted\s+)?zero\s+(?:applications|submissions)\b/gi : /$^/, 'applications not provided (unmeasured)')
     .replace(funnelUnknown ? /\b0(?:\.0+)?%\s*(?:callback|call|screen|conversion)(?:\s+rate)?\b/gi : /$^/, 'unmeasured (not provided)')
     .replace(funnelUnknown ? /\b4,?000\+?\s*(?:apps?|applications|total(?:\s+apps?)?)\b/gi : /$^/, 'a focused, targeted application batch')
+    .replace(/\bin\s*,\s*/gi, ' ')
     .replace(/\s{2,}/g, ' ')
     .trim()
   const itemText = (item) => {
     if (typeof item === 'string') return item
     if (!item || typeof item !== 'object') return ''
     return [
-      item.day, item.title, item.focus, item.tasks, item.action, item.whatToDo,
-      item.whyItMatters, item.deliverable, item.metricTarget, item.successSignal,
-      item.goal, item.plan, item.executionPlan,
+      item.day, item.title, item.tag, item.skillOrChannel, item.focus, item.tasks,
+      item.action, item.whatToDo, item.whyItMatters, item.deliverable,
+      item.metricTarget, item.successSignal, item.goal, item.plan, item.executionPlan,
       ...(Array.isArray(item.steps) ? item.steps : []),
       ...(Array.isArray(item.actions) ? item.actions : []),
     ].filter((v) => typeof v === 'string').join(' ')
+  }
+  const horizonNum = (m) => {
+    const p = String(m?.period || '').match(/\d+/)
+    if (p) return parseInt(p[0], 10)
+    const h = String(m?.horizon || '').match(/(\d+)\s*$/)
+    if (h) return parseInt(h[1], 10)
+    return 999
   }
   const walk = (val, key = '', inPlanArray = false) => {
     if (typeof val === 'string') return cleanStr(val)
@@ -2870,20 +2888,41 @@ export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, fun
     { period: '60 Days', goal: 'Strengthen technical screen conversion', actions: ['Prepare concise 90-second project stories grounded in verified work.', 'Review recurring role skill gaps and close them with real practice.', 'Adjust application focus based on which roles generate screens.'], deliverable: 'Verified project story bank and focused target list', successSignal: 'Consistent progression from screening calls to technical rounds' },
     { period: '90 Days', goal: 'Convert target interview loops into offers', actions: ['Prioritize high-match roles showing strong screening momentum.', 'Run structured mock walkthroughs of your strongest project metrics.', 'Evaluate interview feedback and tighten weak answers after each loop.'], deliverable: 'Repeatable interview loop playbook', successSignal: 'Active final rounds and qualified offer conversations' },
   ]
-  for (const k of _FINAL_TEXT_ROOT_KEYS) {
-    if (report[k] !== undefined) {
-      report[k] = walk(report[k], k, _FINAL_PLAN_ARRAY_KEYS.has(k))
-      if (liOff && _MILESTONE_KEYS.has(k) && Array.isArray(report[k]) && report[k].length < 3) {
-        const existingPeriods = new Set(report[k].map((m) => String(m?.period || m?.horizon || m?.timeframe || '').toLowerCase()))
-        for (const def of _DEFAULT_HORIZONS) {
-          if (report[k].length >= 3) break
-          const dayNum = def.period.match(/\d+/)?.[0]
-          if (![...existingPeriods].some((p) => p.includes(dayNum))) {
-            report[k].push({ ...def })
-          }
+  const backfillAndSortMilestones = (arr) => {
+    if (!Array.isArray(arr)) return arr
+    const list = [...arr]
+    if (liOff && list.length < 3) {
+      const existingPeriods = new Set(list.map((m) => String(m?.period || m?.horizon || m?.timeframe || '').toLowerCase()))
+      for (const def of _DEFAULT_HORIZONS) {
+        if (list.length >= 3) break
+        const dayNum = def.period.match(/\d+/)?.[0]
+        if (![...existingPeriods].some((p) => p.includes(dayNum))) {
+          list.push({ ...def })
         }
       }
     }
+    return list.sort((a, b) => horizonNum(a) - horizonNum(b))
+  }
+  for (const k of _FINAL_TEXT_ROOT_KEYS) {
+    if (report[k] !== undefined) {
+      report[k] = walk(report[k], k, _FINAL_PLAN_ARRAY_KEYS.has(k))
+      if (_MILESTONE_KEYS.has(k)) {
+        report[k] = backfillAndSortMilestones(report[k])
+      } else if ((k === 'action_plan' || k === 'dynamic_action_plan') && report[k] && typeof report[k] === 'object') {
+        for (const mk of _MILESTONE_KEYS) {
+          if (Array.isArray(report[k][mk])) report[k][mk] = backfillAndSortMilestones(report[k][mk])
+        }
+      }
+    }
+  }
+  if (report.shippedReport?.plan && typeof report.shippedReport.plan === 'object') {
+    const cleanedPlan = walk(report.shippedReport.plan, 'plan', false)
+    delete cleanedPlan.fallbackTrace
+    delete cleanedPlan.shippedValidation
+    for (const mk of _MILESTONE_KEYS) {
+      if (Array.isArray(cleanedPlan[mk])) cleanedPlan[mk] = backfillAndSortMilestones(cleanedPlan[mk])
+    }
+    report.shippedReport.plan = cleanedPlan
   }
   return report
 }
