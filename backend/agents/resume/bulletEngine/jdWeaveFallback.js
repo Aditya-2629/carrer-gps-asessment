@@ -1148,6 +1148,7 @@ export function applyWeaveTopUpAfterRollback(bullets = [], weavePlan = {},
  *    and stay non-empty.
  */
 const SEMI_APPEND_PATTERN = /;\s*[A-Z][^.;]{1,60}\s+(?:add(?:s|ed|ing)?|refin(?:es?|ed|ing)|ensur(?:es?|ed|ing)|support(?:s|ed|ing)?|enhanc(?:es?|ed|ing)|driv(?:es?|en|ing)|provid(?:es?|ed|ing)|enabl(?:es?|ed|ing)|strengthen(?:s|ed|ing)?|deliver(?:s|ed|ing)?|integrat(?:es?|ed|ing))\b/
+const SEMI_PASSIVE_FILLER_RE = /\b(?:(?:were|was|are|is|been)\s+(?:documented|embedded|added|integrated|applied|used|leveraged|utilized|incorporated|introduced|included|aligned|adopted)|guides?\s+stakeholder\b|to\s+(?:guide|ensure|support|enhance|drive|align|enable|improve|strengthen)\s+(?:implementation|alignment|stakeholder|decisions|collaboration|outcomes)\b)/i
 const TACKED_CLAUSE_PATTERNS = [
   /\bincluding\s+[^.;,]{1,80}\s+as\s+part\s+of\s+this\s+work\b/i,
   /\badd(s|ed|ing)?\s+as\s+(an?\s+)?(skill\s+anchor|anchor(\s+skill)?|target(\s+skill)?|core(\s+skill)?|key(\s+skill)?|skill)\b/i,
@@ -1165,6 +1166,26 @@ function matchLastDanglingTail(s = '') {
   if (TAIL_OUTCOME_CLAUSE_RE.test(m[2])) return null
   return m
 }
+function matchTrailingSemicolonClause(s = '', original = '', assignedSkills = []) {
+  const text = String(s || '')
+  const semiIdx = text.lastIndexOf(';')
+  if (semiIdx < 0) return null
+  const clause = text.slice(semiIdx)
+  const body = clause.slice(1).trim()
+  if (!body || !/^[A-Z]/.test(body)) return null
+  // Option A: preserve verbatim if originalText already ended with this exact semicolon clause
+  if (original && originalEndsWithTail(original, [clause])) return null
+  const matchesKnown = SEMI_APPEND_PATTERN.test(clause) || SEMI_PASSIVE_FILLER_RE.test(body)
+  const bodyLow = body.toLowerCase()
+  const matchesAssignedSkill = Array.isArray(assignedSkills) && assignedSkills.some((sk) => {
+    const k = String(sk || '').trim().toLowerCase()
+    return k.length >= 2 && bodyLow.includes(k)
+  })
+  if (matchesKnown || matchesAssignedSkill) {
+    return { index: semiIdx, clause }
+  }
+  return null
+}
 function normalizeTailCompare(s = '') {
   return String(s || '')
     .toLowerCase()
@@ -1179,29 +1200,37 @@ function originalEndsWithTail(original = '', tailMatch = null) {
   if (!normOrig || !normTail) return false
   return normOrig.endsWith(normTail)
 }
-export function hasTackedWeaveClause(text = '', original = '') {
+export function hasTackedWeaveClause(text = '', original = '', assignedSkills = []) {
   const s = String(text || '')
-  if (TACKED_CLAUSE_PATTERNS.some((re) => re.test(s))) return true
+  if (TACKED_CLAUSE_PATTERNS.some((re) => re.test(s))) {
+    // Allow if the only match is a verbatim preserved semicolon ending from original
+    const semiOnly = TACKED_CLAUSE_PATTERNS.every((re) => re === SEMI_APPEND_PATTERN || !re.test(s))
+    if (semiOnly && original) {
+      const semiIdx = s.lastIndexOf(';')
+      if (semiIdx >= 0 && originalEndsWithTail(original, [s.slice(semiIdx)])) return false
+    }
+    return true
+  }
+  if (matchTrailingSemicolonClause(s, original, assignedSkills)) return true
   const tailMatch = matchLastDanglingTail(s)
   if (tailMatch && !originalEndsWithTail(original, tailMatch)) return true
   return false
 }
 /**
- * Sprint 5D/5G/5H (Option A): deterministically strip structural semicolon-append
- * (including past-tense "added as a skill anchor") and ANY newly appended
- * dangling tail including comma-separated lists (strip unless originalText
- * already ended with that exact tail, normalized case/whitespace/punctuation).
+ * Sprint 5D/5G/5H/5I (Option A): deterministically strip structural
+ * semicolon-append (incl. passive/filler & assigned-skill variants) and ANY
+ * newly appended dangling tail including comma-separated lists (strip unless
+ * originalText already ended with that exact tail, normalized).
  * Loops up to 3 passes.
  */
-export function stripTackedWeaveClause(text = '', original = '') {
+export function stripTackedWeaveClause(text = '', original = '', assignedSkills = []) {
   let out = String(text || '')
   let stripped = false
-  const semiStripRe = /;\s*[A-Z][^.;]{1,60}\s+(?:add(?:s|ed|ing)?|refin(?:es?|ed|ing)|ensur(?:es?|ed|ing)|support(?:s|ed|ing)?|enhanc(?:es?|ed|ing)|driv(?:es?|en|ing)|provid(?:es?|ed|ing)|enabl(?:es?|ed|ing)|strengthen(?:s|ed|ing)?|deliver(?:s|ed|ing)?|integrat(?:es?|ed|ing))\b[^.]*/g
   for (let pass = 0; pass < 3; pass++) {
     let changed = false
-    if (semiStripRe.test(out)) {
-      semiStripRe.lastIndex = 0
-      out = out.replace(semiStripRe, '')
+    const semiHit = matchTrailingSemicolonClause(out, original, assignedSkills)
+    if (semiHit) {
+      out = out.slice(0, semiHit.index)
       stripped = true
       changed = true
     }

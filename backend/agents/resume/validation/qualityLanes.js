@@ -553,7 +553,7 @@ export function applySummaryCriticFix(version, parsed, resume, opts = {}) {
 // code-validated, and a still-invalid rewrite goes round again with
 // ITS exact faults (bounded). Deterministic repair / code summary
 // runs only after this loop fails validation — never before it.
-export const SUMMARY_CRITIC_LOOP_MAX_ROUNDS = 3
+export const SUMMARY_CRITIC_LOOP_MAX_ROUNDS = 2
 
 export function summaryCriticFaults(resume, version,
   { years = null, voice = null, extraFaults = [] } = {}) {
@@ -654,7 +654,7 @@ export function buildSummaryCriticRewriteMessages(resume, version,
 export async function runSummaryCriticRewriteLoop(resume, version,
   { llmGenerate = null, years = null, voice = null, domainLabel = '',
     maxRounds = SUMMARY_CRITIC_LOOP_MAX_ROUNDS, extraFaults = [],
-    validateCandidate = null } = {}) {
+    validateCandidate = null, pipelineRetryBudget = null } = {}) {
   const rounds = []
   let current = version?.issues ? version
     : scoreSummaryVersion(version?.summary || version || '', resume,
@@ -666,14 +666,33 @@ export async function runSummaryCriticRewriteLoop(resume, version,
       deterministicFallbackAllowed: false }
   let estCostPaise = 0
   let previousFailure = ''
+  let previousFaultKey = ''
+  // Sprint 5I: hard cap summary_repair at max 2 rounds (never runaway 6-call loops).
   const boundedRounds = Math.max(1,
-    Math.min(5, Number(maxRounds) || SUMMARY_CRITIC_LOOP_MAX_ROUNDS))
+    Math.min(2, Number(maxRounds) || SUMMARY_CRITIC_LOOP_MAX_ROUNDS))
   for (let round = 1; round <= boundedRounds; round++) {
+    // Charge every summary_repair call to the shared pipelineRetryBudget when provided.
+    if (pipelineRetryBudget && typeof pipelineRetryBudget.consume === 'function') {
+      if (!pipelineRetryBudget.consume('summary_repair', `round_${round}`)) {
+        return { accepted: false, version: current, rounds,
+          criticCalls: rounds.length, estCostPaise, initialIssues,
+          reason: 'pipeline_retry_budget_exhausted',
+          deterministicFallbackAllowed: true }
+      }
+    }
     const { messages, faults } = buildSummaryCriticRewriteMessages(
       resume, current, { years, voice, domainLabel, round,
         maxRounds: boundedRounds,
         extraFaults,
         previousFailure })
+    const currentFaultKey = [...(faults || [])].map((f) => String(f || '').trim().toLowerCase()).sort().join('|')
+    if (round > 1 && previousFaultKey && currentFaultKey === previousFaultKey) {
+      return { accepted: false, version: current, rounds,
+        criticCalls: rounds.length, estCostPaise, initialIssues,
+        reason: 'repeating_fault_halted',
+        deterministicFallbackAllowed: true }
+    }
+    previousFaultKey = currentFaultKey
     const est = estimateLaneCostPaise(messages, 1200)
     estCostPaise = +(estCostPaise + est.estPaise).toFixed(2)
     let parsed = null

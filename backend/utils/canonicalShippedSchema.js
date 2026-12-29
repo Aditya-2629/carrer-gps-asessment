@@ -18,9 +18,9 @@ import { declaredMetricGate } from './pointerRetention.js'
 import { hasTackedWeaveClause, stripTackedWeaveClause } from '../agents/resume/bulletEngine/jdWeaveFallback.js'
 import { repairSubjectVerbAgreement, repairBrokenParticipleModifiers, repairTermEchoes, repairPercentSpacing } from '../agents/resume/validation/rewriteGuards.js'
 
-function sanitizeFinalShippedText(rawText, originalText = '') {
+function sanitizeFinalShippedText(rawText, originalText = '', assignedSkills = []) {
   let t = String(rawText || '')
-  t = stripTackedWeaveClause(t, originalText).text
+  t = stripTackedWeaveClause(t, originalText, assignedSkills).text
   t = repairSubjectVerbAgreement(t).text
   t = repairBrokenParticipleModifiers(t).text
   t = repairTermEchoes(t).text
@@ -189,8 +189,9 @@ export function buildShippedResume({
   const cleanBullets = arr(bullets).map((b) => {
     const origRaw = typeof b.original === 'string' ? b.original : (typeof b.originalText === 'string' ? b.originalText : '')
     const rawRw = resolveShippedRewriteText(b)
-    // Sprint 5D ZERO-BYPASS final sanitization right before weave counting & deepFreeze.
-    const rw = sanitizeFinalShippedText(rawRw, origRaw)
+    const assignedSkills = [...arr(b.addedKeywords), ...arr(b.wovenMissingSkills)].filter((k) => typeof k === 'string' && k.trim())
+    // Sprint 5D/5I ZERO-BYPASS final sanitization right before weave counting & deepFreeze.
+    const rw = sanitizeFinalShippedText(rawRw, origRaw, assignedSkills)
     return {
       ...b,
       schemaVersion: 'shipped-v1',

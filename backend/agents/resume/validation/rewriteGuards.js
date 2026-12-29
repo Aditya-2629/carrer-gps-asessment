@@ -2397,6 +2397,26 @@ export function checkRewrite({
         }
       }
     }
+    // Sprint 5I: collect literal number tokens from canonical original resume fields
+    // (headline, company/role titles, projects, skills, certs, achievements) so terms
+    // like "Fortune 500" or standards present in the original resume are NEVER flagged
+    // as invented summary metrics — while truly invented figures (e.g. "$2M revenue") stay blocked.
+    const origCanonicalCorpus = [
+      canonicalResume?.headline || canonicalResume?.candidate?.headline || '',
+      canonicalResume?.summary?.text || canonicalResume?.summary || '',
+      ...((canonicalResume?.experiences || canonicalResume?.experience || [])
+        .map((e) => `${e?.company || ''} ${e?.role || e?.title || ''} ${e?.description || ''} ${Array.isArray(e?.bullets) ? e.bullets.join(' ') : ''}`)),
+      ...((canonicalResume?.projects || [])
+        .map((p) => `${p?.name || p?.title || ''} ${p?.description || ''} ${Array.isArray(p?.bullets) ? p.bullets.join(' ') : ''}`)),
+      ...((Array.isArray(canonicalResume?.skills) ? canonicalResume.skills : [])
+        .map((s) => (typeof s === 'string' ? s : s?.name || ''))),
+      ...((Array.isArray(canonicalResume?.certifications) ? canonicalResume.certifications : [])
+        .map((c) => (typeof c === 'string' ? c : c?.name || ''))),
+      ...((Array.isArray(canonicalResume?.achievements) ? canonicalResume.achievements : [])
+        .map((a) => (typeof a === 'string' ? a : a?.text || a?.title || ''))),
+    ].join(' ')
+    const origCanonicalKeys = new Set(extractNumberTokens(origCanonicalCorpus).map((t) => t.key))
+    const origCanonicalRawDigits = origCanonicalCorpus
     for (const tok of extractNumberTokens(summaryText)) {
       if (/years?|yrs?/.test(tok.unit)) continue // YOE handled above
       // "3+ years" tokenizes with the unit separated by '+'; the verified
@@ -2408,7 +2428,10 @@ export function checkRewrite({
           // summary metric. Escape the dot; left lookaround stops
           // "2.5" matching inside "12.5 years".
           new RegExp(`(?<![\\d.])${String(tok.value).replace(/\./g, '\\.')}\\+?\\s*(?:years?|yrs?)\\b`, 'i').test(summaryText)) continue
+      const literalInOriginal = Boolean(tok.raw && /^\d+$/.test(String(tok.raw).trim()) &&
+        new RegExp(`(?<!\\d)${String(tok.raw).trim()}(?!\\d)`).test(origCanonicalRawDigits))
       if (!origSummaryKeys.has(tok.key) && !origBulletKeys.has(tok.key) &&
+          !origCanonicalKeys.has(tok.key) && !literalInOriginal &&
           !declaredShippedKeys.has(tok.key)) {
         push('summary_invented_metric', 'error', null,
           `Summary metric "${tok.raw}" appears in neither the original summary, any original bullet, nor a declared suggested baseline/metric shipped in a bullet.`,

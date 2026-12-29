@@ -2333,6 +2333,8 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
                   reasoning: { effort: 'low' }, signal }),
                 voice: brief.summaryVoice?.voice || null,
                 domainLabel: detectedDomain || '',
+                maxRounds: 2,
+                pipelineRetryBudget: globalRetryBudget,
                 extraFaults: candidateFaults,
                 validateCandidate: shippedFaultsOf })
             loopEvidence = { attempted: true, accepted: loop.accepted,

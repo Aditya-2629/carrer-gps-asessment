@@ -841,7 +841,7 @@ Respond in STRICT JSON format matching the schema provided.`
 
   const triedList = (Array.isArray(answers.alreadyTried) ? answers.alreadyTried : (answers.alreadyTried ? [answers.alreadyTried] : []))
     .map((x) => answerText(x)).filter(Boolean)
-  const userPrompt = `${triedList.length ? `ALREADY_TRIED_DO_NOT_REPEAT (MANDATORY — attempt #1 fails if any step repeats these):
+  const userPrompt = `HARD OUTPUT CONSTRAINTS (attempt #1 MUST pass these):\n- Do NOT invent callback percentages, interview rates, or outcome counts absent from the context below.\n- Do NOT repeat any tactic listed in ALREADY_TRIED_DO_NOT_REPEAT — prescribe different, deeper next steps instead.\n${triedList.length ? `ALREADY_TRIED_DO_NOT_REPEAT (MANDATORY — attempt #1 fails if any step repeats these):
 ${triedList.map((t) => `- ${t}`).join('\n')}
 Prescribe DIFFERENT concrete next steps that go one level deeper instead of repeating any item above.
 
