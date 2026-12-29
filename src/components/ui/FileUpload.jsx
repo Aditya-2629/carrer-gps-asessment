@@ -142,25 +142,9 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
 
           const bulkUpdates = {}
           if (detectedLinkedin) {
+            // Prefill only — NEVER auto-scrape LinkedIn during Step 1 upload.
+            // Candidate must explicitly reach & confirm the LinkedIn step before any Apify call runs.
             bulkUpdates.linkedin = detectedLinkedin
-            if (typeof window !== 'undefined') {
-              if (window.__linkedinScrapeInProgress !== detectedLinkedin && !window.__linkedinScrapePromise) {
-                window.__linkedinScrapeInProgress = detectedLinkedin
-                window.__linkedinScrapePromise = api.scrapeLinkedInProfile(detectedLinkedin).then((res) => {
-                  window.__linkedinScrapeInProgress = null
-                  if (res?.profile) {
-                    useAppStore.getState().setFormData('linkedinData', res.profile)
-                    try {
-                      sessionStorage.setItem('craftureLinkedinScrape', JSON.stringify(res.profile))
-                    } catch (_e) {}
-                  }
-                  return res?.profile || null
-                }).catch(() => {
-                  window.__linkedinScrapeInProgress = null
-                  return null
-                })
-              }
-            }
           } else {
             bulkUpdates.linkedin = ''
             bulkUpdates.linkedinData = null
@@ -246,26 +230,33 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
         setUploadProgress(0)
         if (err.name === 'CanceledError' || err.name === 'AbortError') return
         console.warn('[FileUpload] Background resume analysis warning:', err.message)
-        const friendlyMsg = err.response?.data?.message || err.message || getFriendlyErrorMessage(err, 'Background analysis failed.')
+        const status = Number(err.response?.status || 0)
+        const isTransient = status >= 500 || status === 429 || !err.response || err.code === 'ECONNABORTED' || err.code === 'ERR_NETWORK'
+        const resolvedCode = err.response?.data?.code || (isTransient ? 'TRANSIENT_SERVER_ERROR' : 'NOT_A_RESUME')
+        const friendlyMsg = isTransient
+          ? 'Our server took too long to process this upload. Your file looks fine — please wait a second and try again.'
+          : (err.response?.data?.message || err.message || getFriendlyErrorMessage(err, 'Background analysis failed.'))
         setFileError(friendlyMsg)
         setResumeAnalysis({
           status: 'error',
           filename: file.name,
           error: friendlyMsg,
-          code: err.code || err.response?.data?.code || 'NOT_A_RESUME',
+          code: resolvedCode,
           data: null,
         })
-        // Clear any auto-populated data from this invalid file
-        useAppStore.getState().setBulkFormData({
-          name: '',
-          fullName: '',
-          email: '',
-          location: '',
-          linkedin: '',
-          linkedinData: null,
-          targetRole: '',
-          phone: '',
-        })
+        // Only clear auto-populated data on genuine invalid-document errors (never on transient 502/network errors)
+        if (!isTransient) {
+          useAppStore.getState().setBulkFormData({
+            name: '',
+            fullName: '',
+            email: '',
+            location: '',
+            linkedin: '',
+            linkedinData: null,
+            targetRole: '',
+            phone: '',
+          })
+        }
         showToast(friendlyMsg, 'error')
       }
     },
@@ -321,26 +312,9 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
       try {
         const fastInfo = await fastScanResumeFile(file)
         if (fastInfo.linkedin) {
+          // Prefill only — do NOT trigger Apify scrape until candidate confirms LinkedIn step.
           fastLinkedIn = fastInfo.linkedin
           useAppStore.getState().setFormData('linkedin', fastLinkedIn)
-          if (typeof window !== 'undefined') {
-            if (window.__linkedinScrapeInProgress !== fastLinkedIn && !window.__linkedinScrapePromise) {
-              window.__linkedinScrapeInProgress = fastLinkedIn
-              window.__linkedinScrapePromise = api.scrapeLinkedInProfile(fastLinkedIn).then((res) => {
-                window.__linkedinScrapeInProgress = null
-                if (res?.profile) {
-                  useAppStore.getState().setFormData('linkedinData', res.profile)
-                  try {
-                    sessionStorage.setItem('craftureLinkedinScrape', JSON.stringify(res.profile))
-                  } catch (_e) {}
-                }
-                return res?.profile || null
-              }).catch(() => {
-                window.__linkedinScrapeInProgress = null
-                return null
-              })
-            }
-          }
         }
         if (fastInfo.phone) {
           fastPhone = fastInfo.phone
@@ -609,7 +583,11 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
           <WarningCircle size={18} weight="fill" className="shrink-0 text-red-500 mt-0.5" />
           <div className="flex-1">
             <p className="font-semibold text-red-700 dark:text-red-300">
-              {resumeAnalysis?.code === 'SCANNED_OR_EMPTY_FILE' ? 'Scanned or Empty Document' : 'Invalid Resume Document'}
+              {resumeAnalysis?.code === 'SCANNED_OR_EMPTY_FILE'
+                ? 'Scanned or Empty Document'
+                : resumeAnalysis?.code === 'TRANSIENT_SERVER_ERROR'
+                ? 'Temporary Upload Issue — Please Retry'
+                : 'Invalid Resume Document'}
             </p>
             <p className="mt-0.5 text-red-600 dark:text-red-400">
               {fileError || resumeAnalysis?.error || error}

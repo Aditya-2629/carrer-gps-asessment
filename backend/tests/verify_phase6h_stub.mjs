@@ -15,7 +15,7 @@ assert.ok(raRouteSrc.includes("router.post('/parse-deterministic', safeResumeUpl
 const raCtrlSrc = fs.readFileSync(new URL('../controllers/resumeAgentController.js', import.meta.url), 'utf8')
 assert.ok(raCtrlSrc.includes('[ResumeParse] start bytes='), 'Missing ResumeParse start log')
 assert.ok(raCtrlSrc.includes('[ResumeParse] end status=200 ms='), 'Missing ResumeParse end log')
-assert.ok(raCtrlSrc.includes('prefetch_timeout'), 'Missing 3s prefetch timeout guard')
+assert.ok(raCtrlSrc.includes('setImmediate(() => {') && raCtrlSrc.includes('ensurePriorityMarketBucket'), 'Missing non-blocking post-response prefetch')
 
 // 2. Runtime HTTP test on /scrape with empty, null, whitespace, skipLinkedin=true (0 Apify calls)
 const app = express()

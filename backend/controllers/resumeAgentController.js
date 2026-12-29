@@ -56,37 +56,39 @@ export async function parseResumeDeterministic(req, res) {
       canonicalCtx.canonicalResume?.totalExperienceYears ||
       null
 
-    // Fire priority Fast-Sprint non-blocking at T = 0s (bounded 3s so parse never stalls into 502)
-    let marketPrefetch = { bucketKey: null, started: false, ready: false, totalJds: 0 }
-    if (extractedRole) {
-      try {
-        const prefetchRes = await Promise.race([
-          ensurePriorityMarketBucket({
-            roleTitle: extractedRole,
-            experienceYears: extractedExp,
-            canonicalResume: canonicalCtx.canonicalResume,
-            source: 'prefetch', // Round9: parse-deterministic pre-OTP unauth hai
-          }),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('prefetch_timeout')), 3000)),
-        ])
-        marketPrefetch = {
-          bucketKey: prefetchRes.bucketKey,
-          started: prefetchRes.started,
-          ready: prefetchRes.ready,
-          totalJds: prefetchRes.totalJds,
-        }
-      } catch (pErr) {
-        console.warn('[parseResumeDeterministic] Priority prefetch non-fatal error:', pErr.message)
-      }
-    }
-
-    console.log(`[ResumeParse] end status=200 ms=${Date.now() - parseStartedAt} bytes=${fileBytes} hasRole=${Boolean(extractedRole)}`)
-    return res.status(200).json({
+    const hasCanonical = Boolean(canonicalCtx.canonicalResume && typeof canonicalCtx.canonicalResume === 'object')
+    const payload = {
       success: true,
       canonicalResume: canonicalCtx.canonicalResume,
       targetRole: canonicalCtx.targetRole,
-      marketPrefetch,
+      marketPrefetch: { bucketKey: null, started: Boolean(extractedRole), ready: false, totalJds: 0 },
+    }
+    const respBytes = Buffer.byteLength(JSON.stringify(payload), 'utf8')
+    res.once('finish', () => {
+      console.log(`[ResumeParse] finish status=${res.statusCode} ms=${Date.now() - parseStartedAt} bytes=${fileBytes} respBytes=${respBytes} hasRole=${Boolean(extractedRole)} hasCanonical=${hasCanonical} aborted=${Boolean(req.aborted)} writableEnded=${Boolean(res.writableEnded)}`)
     })
+    res.once('close', () => {
+      if (!res.writableEnded) {
+        console.warn(`[ResumeParse] close_early ms=${Date.now() - parseStartedAt} bytes=${fileBytes} respBytes=${respBytes} aborted=${Boolean(req.aborted)} writableEnded=${Boolean(res.writableEnded)}`)
+      }
+    })
+    console.log(`[ResumeParse] end status=200 ms=${Date.now() - parseStartedAt} bytes=${fileBytes} respBytes=${respBytes} hasRole=${Boolean(extractedRole)} hasCanonical=${hasCanonical} aborted=${Boolean(req.aborted)} writableEnded=${Boolean(res.writableEnded)}`)
+    res.status(200).json(payload)
+
+    // Fire priority Fast-Sprint strictly AFTER response is sent (never stalls upload into 502)
+    if (extractedRole) {
+      setImmediate(() => {
+        ensurePriorityMarketBucket({
+          roleTitle: extractedRole,
+          experienceYears: extractedExp,
+          canonicalResume: canonicalCtx.canonicalResume,
+          source: 'prefetch', // Round9: parse-deterministic pre-OTP unauth hai
+        }).catch((pErr) => {
+          console.warn('[parseResumeDeterministic] Background prefetch non-fatal error:', pErr.message)
+        })
+      })
+    }
+    return
   } catch (err) {
     if (err.statusCode === 422 || ['NOT_A_RESUME', 'SCANNED_OR_EMPTY_FILE', 'OLD_DOC_FORMAT', 'NOT_A_DOCUMENT'].includes(err.code)) {
       console.warn(`[ResumeParse] error status=422 ms=${Date.now() - parseStartedAt} bytes=${fileBytes} code=${err.code || 'NOT_A_RESUME'}`)
