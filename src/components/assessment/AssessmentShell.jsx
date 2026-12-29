@@ -8,6 +8,7 @@ import StepRenderer from './StepRenderer'
 // Bundle (25 Dec, round 2): copilot companion (gsap + mascot poses) is an
 // overlay guide, not first paint — load it after the assessment shell.
 const CraftureLivingCopilot = lazy(() => import('../report/CraftureLivingCopilot'))
+const ReportChatbot = lazy(() => import('../report/ReportChatbot'))
 import brandLogo from '../../assets/images/crafture-logo.jpg'
 import { api } from '../../lib/api'
 import { trackAnalytics } from '../../lib/analytics'
@@ -254,8 +255,11 @@ export default function AssessmentShell() {
         </div>
       </main>
 
-      {/* 3D Living Copilot Companion (Assessment Guidance Mode) */}
-      <Suspense fallback={null}><CraftureLivingCopilot context="assessment" currentStep={currentStep} step={step} /></Suspense>
+      {/* 3D Living Copilot Companion (Assessment Guidance Mode) + Chat Drawer */}
+      <Suspense fallback={null}>
+        <CraftureLivingCopilot context="assessment" currentStep={currentStep} step={step} />
+        <ReportChatbot hideLauncher={true} />
+      </Suspense>
     </div>
   )
 }

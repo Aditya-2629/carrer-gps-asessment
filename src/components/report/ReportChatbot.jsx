@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react'
+import { createPortal } from 'react-dom'
 import { getApiBaseUrl } from '../../lib/apiBase.js'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
@@ -601,7 +602,7 @@ export default function ReportChatbot({ hideLauncher = false }) {
     return `Hey **${firstName}**! I'm **Atlas, your career coach at Crafture**. We reviewed your **${targetRole}** profile (**${overallLabel}**), ${companyClause}, and found where you are getting stuck: **${bottleneckTitle}**.\n\nAsk me anything! I can rewrite your resume bullets, practice interview questions, or help you get more recruiter calls. What should we tackle first?`
   }, [firstName, targetRole, overallLabel, latestCompany, bottleneckTitle])
 
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(() => Boolean(isChatOpen))
   const [isExpanded, setIsExpanded] = useState(false)
 
   // Synchronize open state with global Living Copilot store
@@ -967,21 +968,26 @@ export default function ReportChatbot({ hideLauncher = false }) {
         </button>
       )}
 
-      {/* Expandable Executive Workspace Drawer */}
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.85, y: 20 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.85, y: 20 }}
-            transition={{ type: 'spring', stiffness: 350, damping: 28 }}
-            className={`fixed bottom-3 sm:bottom-6 right-3 sm:right-6 z-50 bg-[var(--surface-card)] border border-[var(--border-default)] rounded-xl shadow-2xl overflow-hidden flex flex-col transition-colors duration-150 ease-in-out origin-bottom-right ${
-              isExpanded
-                ? 'w-[calc(100vw-1.5rem)] sm:w-[680px]'
-                : 'w-[calc(100vw-1.5rem)] sm:w-[440px]'
-            }`}
-            style={{ height: 'min(680px, 85dvh)' }}
-          >
+      {/* Expandable Executive Workspace Drawer (portaled to body so overflow/stacking contexts never clip it) */}
+      {typeof document !== 'undefined' && createPortal(
+        <AnimatePresence>
+          {open && (
+            <motion.div
+              role="dialog"
+              aria-modal="false"
+              aria-label="Atlas Career Coach chat"
+              data-floating="atlas-chat"
+              initial={{ opacity: 0, scale: 0.96, y: 16 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 16 }}
+              transition={{ duration: 0.18, ease: 'easeOut' }}
+              className={`fixed bottom-3 sm:bottom-20 right-3 sm:right-6 z-[9992] print:hidden bg-[var(--surface-card)] border border-[var(--border-default)] rounded-xl shadow-2xl overflow-hidden flex flex-col origin-bottom-right ${
+                isExpanded
+                  ? 'w-[calc(100vw-1.5rem)] sm:w-[680px]'
+                  : 'w-[calc(100vw-1.5rem)] sm:w-[440px]'
+              }`}
+              style={{ height: 'min(640px, calc(85dvh - 3rem))' }}
+            >
           {/* Header */}
           <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border-default)] bg-[var(--surface-card)]">
             <div className="flex items-center gap-3">
@@ -1177,9 +1183,11 @@ export default function ReportChatbot({ hideLauncher = false }) {
               <PaperPlaneRight size={16} weight="fill" />
             </button>
           </div>
-        </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>,
+        document.body
       )}
-    </AnimatePresence>
     </>
   )
 }
