@@ -714,19 +714,30 @@ export function resolveMarketBucket({
   }
 
   const rawUserAnswer = userAnswerYoe ?? experienceYears ?? experienceLevel ?? ''
+  const rawUserStr = String(rawUserAnswer ?? '').trim()
+  const hasExplicitUserYoe = rawUserStr !== '' && !/^(n\/?a|none|null|undefined|unknown|-)$/i.test(rawUserStr)
   const jdReq = extractJdExperienceRequirement(targetJobDescription)
 
   let resolvedYears
-  if (explicitResumeYears != null && explicitResumeYears > 0) {
+  // Precedence rule: explicit user-entered YOE ALWAYS beats parsed resume fallback.
+  // Parsed resume dates are used ONLY when the user field is empty/unset.
+  if (hasExplicitUserYoe) {
+    const numMatch = rawUserStr.match(/^\d+(?:\.\d+)?$/)
+    if (typeof rawUserAnswer === 'number' && Number.isFinite(rawUserAnswer)) {
+      resolvedYears = rawUserAnswer
+    } else if (numMatch) {
+      resolvedYears = parseFloat(numMatch[0])
+    } else {
+      resolvedYears = mapYearsToBucket(rawUserStr)
+    }
+    yearsSource = 'user_answer'; yearsIsEstimate = false
+    yearsLabel = 'explicit user-entered experience'
+  } else if (explicitResumeYears != null && explicitResumeYears > 0) {
     resolvedYears = explicitResumeYears
-  } else if (rawUserAnswer) {
-    resolvedYears = typeof rawUserAnswer === 'number' ? rawUserAnswer : mapYearsToBucket(rawUserAnswer)
-    yearsSource = yearsSource || 'user_answer'; yearsIsEstimate = true
-    yearsLabel = yearsLabel || 'estimate: user answer (dates not found)'
   } else if (jdReq.minYears != null) {
     resolvedYears = jdReq.minYears
     yearsSource = 'jd_requirement'; yearsIsEstimate = true
-    yearsLabel = 'estimate: JD requirement (resume dates not found)'
+    yearsLabel = 'estimate: JD requirement (user YOE & resume dates not found)'
   } else {
     resolvedYears = 4 // mid-level fallback
     yearsSource = 'mid_level_default'; yearsIsEstimate = true

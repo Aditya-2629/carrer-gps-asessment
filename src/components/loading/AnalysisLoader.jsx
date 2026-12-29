@@ -691,7 +691,8 @@ export default function AnalysisLoader() {
               </div>
             </motion.div>
 
-            {/* Stream 2: LinkedIn */}
+            {/* Stream 2: LinkedIn (hidden cleanly when LinkedIn is cleared/OFF) */}
+            {Boolean(String(formData?.linkedin || '').trim().match(/linkedin\.com\/in\/([^/?#\s]+)/i)?.[1]) && (
             <motion.div
               ref={linkedinNodeRef}
               initial={{ opacity: 0, x: 12 }}
@@ -713,6 +714,7 @@ export default function AnalysisLoader() {
                 </div>
               </div>
             </motion.div>
+            )}
           </div>
 
           {/* Center Hub: Crafture Mascot Target Node */}

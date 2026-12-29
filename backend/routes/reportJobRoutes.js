@@ -166,6 +166,37 @@ router.post('/', createJobLimiter, async (req, res) => {
     if (parsedProfile != null && (typeof parsedProfile !== 'object' || Array.isArray(parsedProfile)
         || JSON.stringify(parsedProfile).length > 200000)) parsedProfile = null
 
+    // Persist explicit LinkedIn opt-out on ReportJob.semanticProfile so orphan retries honor it.
+    const _liOffSentinel = (v) => /^(n\/?a|none|null|undefined|-)$/i.test(String(v || '').trim())
+    const _hasLiSlug = (v) => Boolean(String(v || '').trim().match(/linkedin\.com\/in\/([^/?#\s]+)/i)?.[1])
+    const _reqLiUrl = String(
+      req.body?.linkedinUrl ??
+      parsedProfile?.linkedinUrl ??
+      parsedProfile?.answers?.linkedin ??
+      parsedProfile?.answers?.linkedinUrl ??
+      ''
+    ).trim()
+    const _explicitSkipLi =
+      req.body?.skipLinkedin === true ||
+      req.body?.skipLinkedin === 'true' ||
+      parsedProfile?.skipLinkedin === true ||
+      parsedProfile?.answers?.skipLinkedin === true ||
+      parsedProfile?.answers?.skipLinkedin === 'true' ||
+      (_reqLiUrl === '' && (parsedProfile?.answers && (Object.prototype.hasOwnProperty.call(parsedProfile.answers, 'linkedin') || Object.prototype.hasOwnProperty.call(parsedProfile.answers, 'linkedinUrl')))) ||
+      (_reqLiUrl !== '' && (_liOffSentinel(_reqLiUrl) || !_hasLiSlug(_reqLiUrl)))
+    if (_explicitSkipLi) {
+      parsedProfile = {
+        ...(parsedProfile && typeof parsedProfile === 'object' ? parsedProfile : {}),
+        skipLinkedin: true,
+        linkedinUrl: '',
+      }
+      if (parsedProfile.answers && typeof parsedProfile.answers === 'object') {
+        parsedProfile.answers.skipLinkedin = true
+        parsedProfile.answers.linkedin = ''
+        parsedProfile.answers.linkedinUrl = ''
+      }
+    }
+
     // Idempotency (25 Dec 2026 race fix): reserve SYNCHRONOUSLY before any
     // await, so concurrent duplicate POSTs cannot both pass the check.
     // DB backstop: ReportJob.activeKey unique sparse index (11000 below).
@@ -486,6 +517,7 @@ async function processJob(jobId, userId, semanticProfile, options = {}) {
       runId: jobId,
       jobId,
       semanticProfile,
+      skipLinkedin: Boolean(semanticProfile?.skipLinkedin === true || semanticProfile?.answers?.skipLinkedin === true || semanticProfile?.answers?.skipLinkedin === 'true'),
       targetJobDescription: semanticProfile?.targetJobDescription || '',
       marketData: resolvedMarketData || null,
       onProgress: ({ stage, message, agent }) => pushEvent(job, stage, message, agent || null),

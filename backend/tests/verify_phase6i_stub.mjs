@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import express from 'express'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { buildFullResumeRewritePrompt } from '../agents/resume/synthesis/fullResumeRewrite.js'
-import { mapYearsToBucket } from '../agents/resume/market/marketBucketResolver.js'
+import { mapYearsToBucket, resolveMarketBucket } from '../agents/resume/market/marketBucketResolver.js'
 import { JOB_MAX_ATTEMPTS } from '../utils/reportJobResume.js'
 import linkedinAgentRoutes from '../routes/linkedinAgentRoutes.js'
 
@@ -90,9 +90,26 @@ try {
   server.close()
 }
 
-// 5. Static assertions for frontend skipLinkedin + reportGen decision log + mascot spacing
+// 5. Dynamic user-entered YOE precedence over parsed resume dates
+const resumeWith8Yrs = {
+  experiences: [{ company: 'Old Corp', role: 'Analyst', startDate: 'Jan 2018', endDate: 'Jan 2026', bullets: ['Built SQL reports'] }],
+}
+const rUser35 = resolveMarketBucket({ targetRole: 'Supply Chain Analyst', canonicalResume: resumeWith8Yrs, userAnswerYoe: '3.5' })
+assert.equal(rUser35.experienceBucket, '3-5', `Expected user YOE 3.5 -> 3-5, got ${rUser35.experienceBucket}`)
+const rUser56 = resolveMarketBucket({ targetRole: 'Supply Chain Analyst', canonicalResume: resumeWith8Yrs, userAnswerYoe: '5.6' })
+assert.equal(rUser56.experienceBucket, '3-5', `Expected user YOE 5.6 -> 3-5, got ${rUser56.experienceBucket}`)
+const rUser60 = resolveMarketBucket({ targetRole: 'Supply Chain Analyst', canonicalResume: resumeWith8Yrs, userAnswerYoe: '6.0' })
+assert.equal(rUser60.experienceBucket, '6-8', `Expected user YOE 6.0 -> 6-8, got ${rUser60.experienceBucket}`)
+console.log('[PASS] User-entered YOE always beats parsed resume dates (3.5->3-5, 5.6->3-5, 6.0->6-8)')
+
+// 6. Static assertions for frontend skipLinkedin + reportJob persist + AnalysisLoader hide + reportGen decision log + mascot spacing
 const apiSrc = fs.readFileSync(new URL('../../src/lib/api.js', import.meta.url), 'utf8')
 assert.ok(apiSrc.includes('allAnswers.skipLinkedin = true'), 'Missing frontend skipLinkedin=true')
+const rjSrc = fs.readFileSync(new URL('../routes/reportJobRoutes.js', import.meta.url), 'utf8')
+assert.ok(rjSrc.includes('skipLinkedin: true'), 'Missing ReportJob skipLinkedin persistence')
+assert.ok(rjSrc.includes('skipLinkedin: Boolean(semanticProfile?.skipLinkedin'), 'Missing skipLinkedin pass-through to generateReportBundle')
+const loaderSrc = fs.readFileSync(new URL('../../src/components/loading/AnalysisLoader.jsx', import.meta.url), 'utf8')
+assert.ok(loaderSrc.includes('Stream 2: LinkedIn (hidden cleanly when LinkedIn is cleared/OFF)'), 'Missing AnalysisLoader LinkedIn-OFF hide')
 const rgSrc = fs.readFileSync(new URL('../services/reportGeneration.js', import.meta.url), 'utf8')
 assert.ok(rgSrc.includes('[ReportGen] linkedin_decision skipLinkedin='), 'Missing ReportGen linkedin_decision log')
 const mascotSrc = fs.readFileSync(new URL('../../src/components/report/CraftureLivingCopilot.jsx', import.meta.url), 'utf8')
