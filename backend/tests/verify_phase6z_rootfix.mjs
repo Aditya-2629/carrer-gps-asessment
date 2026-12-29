@@ -3,6 +3,7 @@ import { sanitizeFinalCandidateReport } from '../services/reportGeneration.js'
 import { sanitizeActionPlanQuality, stripActionPlanPromptLeaks } from '../services/dynamicActionPlanAgent.js'
 import { buildShippedResume } from '../utils/canonicalShippedSchema.js'
 import { computeScorecard } from '../agents/resume/scoring/resumeScorecard.js'
+import { buildDiagnosisMessages } from '../services/dynamicDiagnosis/diagnosisPrompt.js'
 
 console.log('=== Phase 6Z Root-Cause Verification (job 6b3439d5 shape) ===')
 
@@ -28,20 +29,40 @@ const jobShape = {
     commentResponse: 'You said you do not know. The data shows you have made no applications in the past 90 days, so no calls came in.',
     diagnosis: '0 recruiter calls in , across an inactive window.',
   },
+  priorityActions: [
+    { title: 'Quantify top SQL bullets', goal: 'Add verified numbers' },
+    { title: 'quantify top sql bullets', goal: 'Duplicate should be removed' },
+    { title: 'Tighten direct portal targeting', goal: 'Apply on company portals' },
+  ],
   sevenDayQuickPlan: [{ day: 'Day 1', title: 'Audit bullets', steps: ['Tighten metrics.'] }, { ...day2Leaked }, { ...day4Script }],
   action_plan: {
-    sevenDayQuickPlan: [{ day: 'Day 1', title: 'Audit bullets', steps: ['Tighten metrics.'] }, { ...day2Leaked }, { ...day4Script }],
+    priorityActions: [
+    { title: 'Quantify top SQL bullets', goal: 'Add verified numbers' },
+    { title: 'quantify top sql bullets', goal: 'Duplicate should be removed' },
+    { title: 'Tighten direct portal targeting', goal: 'Apply on company portals' },
+  ],
+  sevenDayQuickPlan: [{ day: 'Day 1', title: 'Audit bullets', steps: ['Tighten metrics.'] }, { ...day2Leaked }, { ...day4Script }],
     milestonePathway: [
       { period: '60 Days', horizon: 'Days 31-60', goal: 'Convert apps into calls.' },
       { period: '90 Days', horizon: 'Days 61-90', goal: 'Secure written offer.' },
     ],
   },
   dynamic_action_plan: {
-    sevenDayQuickPlan: [{ day: 'Day 1', title: 'Audit bullets', steps: ['Tighten metrics.'] }, { ...day2Leaked }, { ...day4Script }],
+    priorityActions: [
+    { title: 'Quantify top SQL bullets', goal: 'Add verified numbers' },
+    { title: 'quantify top sql bullets', goal: 'Duplicate should be removed' },
+    { title: 'Tighten direct portal targeting', goal: 'Apply on company portals' },
+  ],
+  sevenDayQuickPlan: [{ day: 'Day 1', title: 'Audit bullets', steps: ['Tighten metrics.'] }, { ...day2Leaked }, { ...day4Script }],
   },
   shippedReport: {
     plan: {
-      sevenDayQuickPlan: [{ day: 'Day 1', title: 'Audit bullets', steps: ['Tighten metrics.'] }, { ...day2Leaked }, { ...day4Script }],
+      priorityActions: [
+    { title: 'Quantify top SQL bullets', goal: 'Add verified numbers' },
+    { title: 'quantify top sql bullets', goal: 'Duplicate should be removed' },
+    { title: 'Tighten direct portal targeting', goal: 'Apply on company portals' },
+  ],
+  sevenDayQuickPlan: [{ day: 'Day 1', title: 'Audit bullets', steps: ['Tighten metrics.'] }, { ...day2Leaked }, { ...day4Script }],
       fallbackTrace: [{ error: 'debug only' }],
       shippedValidation: { ok: false, faults: [] },
       milestonePathway: [
@@ -158,5 +179,26 @@ assert.equal(sc.keywordAlignment.matched, 17, 'matched must be 17')
 assert.equal(sc.keywordAlignment.total, 31, 'total must be 31')
 assert.equal(sc.keywordAlignment.allResumeKeywordsPct, 77, 'allResumeKeywordsPct must remain separate at 77 (33/43)')
 console.log('PASS (6): keywordAlignment.pct=55 (17/31) separate from allResumeKeywordsPct=77 (33/43)')
+
+// (7) Contiguous sevenDayQuickPlan day numbers ([1, 2, ...], zero Day 2 gap) after LinkedIn removal
+const dayNums = clean.sevenDayQuickPlan.map((d) => d.day)
+assert.deepEqual(dayNums, ['Day 1', 'Day 2'], `expected contiguous ['Day 1', 'Day 2'], got ${JSON.stringify(dayNums)}`)
+const planDayNums = clean.shippedReport.plan.sevenDayQuickPlan.map((d) => d.day)
+assert.deepEqual(planDayNums, ['Day 1', 'Day 2'], `expected shippedReport.plan contiguous ['Day 1', 'Day 2'], got ${JSON.stringify(planDayNums)}`)
+console.log('PASS (7): sevenDayQuickPlan re-indexed contiguously [Day 1, Day 2] with zero Day 2 gap')
+
+// (8) Duplicate priorityActions removed
+assert.equal(clean.priorityActions.length, 2, `expected 2 unique priorityActions, got ${clean.priorityActions.length}`)
+console.log('PASS (8): Duplicate priorityActions deduplicated cleanly')
+
+// (9) dynamicDiagnosis prompt with all-null funnel includes NOT PROVIDED and zero "0 applications" coercion
+const diagMsgs = buildDiagnosisMessages({
+  dossier: { funnel: { applications90d: null, recruiterScreens90d: null, technicalRounds90d: null, finalRounds90d: null, offers90d: null } },
+})
+const userMsg = diagMsgs.find((m) => m.role === 'user')?.content || ''
+assert.ok(userMsg.includes('Applications: NOT PROVIDED'), 'diagnosisPrompt must include Applications: NOT PROVIDED when funnel unknown')
+assert.ok(userMsg.includes("do NOT claim 'no applications'"), 'diagnosisPrompt must forbid claiming no applications')
+assert.ok(!/Applications:\s*0\b/i.test(userMsg), 'diagnosisPrompt must never coerce null applications to 0')
+console.log('PASS (9): dynamicDiagnosis prompt emits Applications: NOT PROVIDED with zero 0-coercion')
 
 console.log('=== ALL PHASE 6Z CHECKS PASSED (Rs 0 paid calls) ===')

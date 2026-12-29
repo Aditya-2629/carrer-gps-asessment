@@ -70,7 +70,13 @@ Return ONLY valid JSON with exactly this shape:
 }`
 
   const systemPrecise = system + PRECISION.diagnosis
+  const appsUnknown = dossier?.funnel?.applications90d == null || dossier?.funnel?.applications90d === 'not_sure'
   const userParts = [
+    ...(appsUnknown ? [
+      'UNKNOWN FUNNEL GUARD (MANDATORY):',
+      "Applications: NOT PROVIDED (do NOT claim 'no applications', 'not submitted any applications', or '0 applications')",
+      '',
+    ] : []),
     'CAUSE DOSSIER (the only candidate facts you may use):',
     JSON.stringify(dossier, null, 2),
     '',

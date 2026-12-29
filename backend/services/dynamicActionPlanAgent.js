@@ -947,23 +947,24 @@ export function sanitizeActionPlanQuality(value, { linkedinOff = false, targetLo
           return true
         })
       }
-      // Guarantee sevenDayQuickPlan starts with Day 1 (never render Day 2 first)
+      // Deduplicate priorityActions by normalized title/goal
+      if ((key === 'priorityActions' || key === 'priority_actions') && mapped.length > 1) {
+        const seenPa = new Set()
+        mapped = mapped.filter((item) => {
+          const normKey = String(item?.title || item?.goal || item?.whatToDo || item || '').toLowerCase().trim()
+          if (!normKey || seenPa.has(normKey)) return false
+          seenPa.add(normKey)
+          return true
+        })
+      }
+      // Guarantee sevenDayQuickPlan starts with Day 1 and stays contiguous (no Day 2 gap after LinkedIn strip)
       if (key === 'sevenDayQuickPlan' && mapped.length > 0 && mapped.every((d) => d && typeof d === 'object')) {
         const dayNum = (d) => {
           const m = String(d.day || d.title || '').match(/\d+/)
           return m ? Number(m[0]) : 99
         }
         mapped = [...mapped].sort((a, b) => dayNum(a) - dayNum(b))
-        if (dayNum(mapped[0]) !== 1) {
-          mapped.unshift({
-            day: 'Day 1',
-            title: 'Lock target roles and align your top bullets',
-            action: 'Shortlist 10–15 role-aligned openings and verify your strongest proof bullets match each job description.',
-            steps: ['Pick 10–15 role-aligned openings', 'Match top 3 bullets to required skills', 'Prepare one clean proof summary'],
-            deliverable: 'Targeted shortlist with aligned resume draft',
-            metricTarget: '10–15 tailored applications queued',
-          })
-        }
+        mapped = mapped.map((d, idx) => ({ ...d, day: `Day ${idx + 1}` }))
       }
       return mapped
     }
