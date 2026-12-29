@@ -2727,6 +2727,24 @@ export async function generateReportBundle(params = {}, options = {}) {
     console.warn('[ReportGen] canonical shippedReport stamp warning:', srErr.message)
   }
 
+  // Phase 6W final ship gate: recursive safe candidate copy sanitization
+  const _ua = report.user_answers || {}
+  const _f90 = (_ua.funnel90d && typeof _ua.funnel90d === 'object') ? _ua.funnel90d : {}
+  const _allFunnelVals = [
+    _f90.applications90d ?? _ua.applications90d,
+    _f90.recruiterScreens ?? _ua.recruiterScreens,
+    _f90.assessments ?? _ua.assessments,
+    _f90.aiInterviews ?? _ua.aiInterviews,
+    _f90.technicalRounds ?? _ua.technicalRounds,
+    _f90.finalRounds ?? _ua.finalRounds,
+    _f90.offers ?? _ua.offers,
+  ]
+  const _isFunnelUnknown = _allFunnelVals.every((v) => v === null || v === undefined || v === '' || v === 'not_sure' || /^i\s+do\s+not\s+know$/i.test(String(v).trim()))
+  sanitizeFinalCandidateReport(report, {
+    skipLinkedin: report.skipLinkedin === true || report.linkedinSectionOmitted === true,
+    funnelUnknown: _isFunnelUnknown,
+  })
+
   // Save to user if available (trim redundant duplicate mirror keys on persisted aiReport)
   if (user) {
     const {
@@ -2781,6 +2799,72 @@ export async function generateReportBundle(params = {}, options = {}) {
     data: report,
     report,
   }
+}
+
+const _FINAL_LINKEDIN_TASK_RE = /\b(linkedin|boolean(?:\s+(?:search|string|seo|query|operator|filter|title))?|inmail|connection\s+request|linkedin\s+dm|dm\s+outreach|seo[\s-]+profile|profile\s+seo|sales\s+navigator)\b/i
+const _FINAL_PLAN_ARRAY_KEYS = new Set([
+  'sevenDayQuickPlan', 'seven_day_quick_plan', 'priorityActions', 'priority_actions',
+  'milestonePathway', 'milestone_pathway', 'strategicRoadmap', 'roadmap',
+  'week1', 'days', 'dailyPlan',
+])
+const _FINAL_TEXT_ROOT_KEYS = [
+  'executiveSummary', 'executive_summary', 'primaryBottleneck', 'primary_bottleneck',
+  'diagnosis', 'dynamicDiagnosis', 'recruiterVerdict', 'action_plan',
+  'sevenDayQuickPlan', 'seven_day_quick_plan', 'priorityActions', 'priority_actions',
+  'milestonePathway', 'milestone_pathway', 'strategicRoadmap', 'roadmap',
+  'week1', 'days', 'dailyPlan',
+]
+
+export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, funnelUnknown = false } = {}) {
+  if (!report || typeof report !== 'object') return report
+  const liOff = Boolean(skipLinkedin || report.skipLinkedin === true || report.linkedinSectionOmitted === true)
+  const cleanStr = (s) => String(s)
+    .replace(/\[object\s+Object\]/gi, '')
+    .replace(/\b0\s*Step(?:\s+Tool\s*[\u2014\u2013-]?\s*)?/gi, '')
+    .replace(/\b(\d+)(Step\b)/gi, '$1 $2')
+    .replace(/\s*\[E\d{1,2}(?:\s*[,/]\s*E\d{1,2})*\]/gi, '')
+    .replace(/\s*\(E\d{1,2}(?:\s*[,/]\s*E\d{1,2})*\)/gi, '')
+    .replace(/\bE\d{1,2}\b\s*[:\-–—]\s*/g, '')
+    .replace(/\bPhase\s+1\s*[:\-–—]?\s*/gi, '')
+    .replace(funnelUnknown ? /\b(?:submitted\s+)?zero\s+(?:applications|submissions)\b/gi : /$^/, 'unmeasured / not provided applications')
+    .replace(funnelUnknown ? /\b0(?:\.0+)?%\s*(?:callback|call|screen|conversion)(?:\s+rate)?\b/gi : /$^/, 'unmeasured (not provided)')
+    .replace(funnelUnknown ? /\b4,?000\+?\s*(?:apps?|applications|total(?:\s+apps?)?)\b/gi : /$^/, 'a focused, targeted application batch')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+  const itemText = (item) => {
+    if (typeof item === 'string') return item
+    if (!item || typeof item !== 'object') return ''
+    return [
+      item.day, item.title, item.focus, item.tasks, item.action, item.whatToDo,
+      item.whyItMatters, item.deliverable, item.metricTarget, item.successSignal,
+      item.goal, item.plan, item.executionPlan,
+      ...(Array.isArray(item.steps) ? item.steps : []),
+      ...(Array.isArray(item.actions) ? item.actions : []),
+    ].filter((v) => typeof v === 'string').join(' ')
+  }
+  const walk = (val, key = '', inPlanArray = false) => {
+    if (typeof val === 'string') return cleanStr(val)
+    if (Array.isArray(val)) {
+      const isPlanArr = inPlanArray || _FINAL_PLAN_ARRAY_KEYS.has(key)
+      let out = val.map((item) => walk(item, key, isPlanArr))
+      if (liOff && isPlanArr) {
+        out = out.filter((item) => !_FINAL_LINKEDIN_TASK_RE.test(itemText(item)))
+      }
+      return out
+    }
+    if (val && typeof val === 'object') {
+      const out = {}
+      for (const [k, v] of Object.entries(val)) {
+        out[k] = walk(v, k, inPlanArray || _FINAL_PLAN_ARRAY_KEYS.has(k))
+      }
+      return out
+    }
+    return val
+  }
+  for (const k of _FINAL_TEXT_ROOT_KEYS) {
+    if (report[k] !== undefined) report[k] = walk(report[k], k, _FINAL_PLAN_ARRAY_KEYS.has(k))
+  }
+  return report
 }
 
 export default {

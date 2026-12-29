@@ -19,7 +19,9 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId: _currentP
     reportData?.user_answers?.targetRole ||
     'Target Role'
 
-  const sevenDayPlan =
+  const skipLinkedin = reportData?.skipLinkedin === true || reportData?.linkedinSectionOmitted === true
+  const _liTaskRe = /\b(linkedin|boolean(?:\s+(?:search|string|seo|query|operator|filter|title))?|inmail|connection\s+request|seo[\s-]+profile|profile\s+seo|sales\s+navigator)\b/i
+  const rawSevenDayPlan =
     (Array.isArray(reportData?.sevenDayQuickPlan) && reportData.sevenDayQuickPlan.length > 0)
       ? reportData.sevenDayQuickPlan
       : (Array.isArray(reportData?.seven_day_quick_plan) && reportData.seven_day_quick_plan.length > 0)
@@ -27,6 +29,13 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId: _currentP
       : (Array.isArray(reportData?.action_plan?.sevenDayQuickPlan) && reportData.action_plan.sevenDayQuickPlan.length > 0)
       ? reportData.action_plan.sevenDayQuickPlan
       : []
+  const sevenDayPlan = skipLinkedin
+    ? rawSevenDayPlan.filter((d) => {
+        if (!d || typeof d !== 'object') return !_liTaskRe.test(String(d || ''))
+        const txt = `${d.day || ''} ${d.title || ''} ${d.focus || ''} ${d.tasks || ''} ${d.action || ''} ${d.deliverable || ''} ${(Array.isArray(d.steps) ? d.steps.join(' ') : '')}`
+        return !_liTaskRe.test(txt)
+      })
+    : rawSevenDayPlan
 
   const rawAiMilestones =
     (Array.isArray(reportData?.milestonePathway) && reportData.milestonePathway.length >= 3)

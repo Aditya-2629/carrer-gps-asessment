@@ -1310,13 +1310,23 @@ export function computeScorecard({
     cutList,
     nearMissKeywords,
     helpingSummary,
-    keywordAlignment: {
-      ...keywordAlignment,
-      score: missingTargetCount > 0 ? Math.min(keywordAlignment?.score ?? marketMatchPct, marketMatchPct) : (keywordAlignment?.score ?? marketMatchPct),
-      marketMatchPct,
-      matchRate: marketMatchPct,
-      missingMarketSkillsRanked: keywordAlignment?.missingMarketSkillsRanked || [], // Full uncapped list
-    },
+    keywordAlignment: (() => {
+      const canonicalTotal = provenCount + missingTargetCount
+      const canonicalPct = canonicalTotal > 0
+        ? Math.max(5, Math.min(missingTargetCount > 0 ? 95 : 100, Math.round((provenCount / canonicalTotal) * 100)))
+        : (missingTargetCount > 0 ? Math.min(keywordAlignment?.score ?? marketMatchPct, marketMatchPct) : (keywordAlignment?.score ?? marketMatchPct))
+      return {
+        ...keywordAlignment,
+        matched: provenCount,
+        total: canonicalTotal,
+        pct: canonicalPct,
+        score: canonicalPct,
+        matchPercent: canonicalPct,
+        marketMatchPct: canonicalPct,
+        matchRate: canonicalPct,
+        missingMarketSkillsRanked: keywordAlignment?.missingMarketSkillsRanked || [], // Full uncapped list
+      }
+    })(),
     summary: {
       fix: bulletAudit.filter((b) => b.status === 'fix').length,
       warn: bulletAudit.filter((b) => b.status === 'warn').length,

@@ -820,7 +820,9 @@ export function stripActionPlanPromptLeaks(value) {
   if (typeof value === 'string') {
     return value
       .replace(/\s*\((?:~?\s*\d+\s*[\u2013\u2014-]\s*\d+|[<>]=?\s*\d+|\d+)\s*words?(?:\s+each)?\)/gi, '')
-      .replace(/\b0\s+Step\s+Tool\s*[\u2014\u2013-]\s*/gi, '')
+      .replace(/\[object\s+Object\]/gi, '')
+      .replace(/\b0\s*Step(?:\s+Tool\s*[\u2014\u2013-]?\s*)?/gi, '')
+      .replace(/\b(\d+)(Step\b)/gi, '$1 $2')
       .replace(/\s*\[E\d{1,2}(?:\s*[,/]\s*E\d{1,2})*\]/gi, '')
       .replace(/\s*\(E\d{1,2}(?:\s*[,/]\s*E\d{1,2})*\)/gi, '')
       .replace(/\bE\d{1,2}\b\s*[:\-–—]?\s*/g, '')
@@ -938,7 +940,7 @@ export function sanitizeActionPlanQuality(value, { linkedinOff = false, targetLo
           if (item && typeof item === 'object') {
             const stepsTxt = Array.isArray(item.steps) ? item.steps.join(' ') : ''
             const actionsTxt = Array.isArray(item.actions) ? item.actions.join(' ') : ''
-            const txt = `${item.title || ''} ${item.action || ''} ${item.whatToDo || ''} ${item.whyItMatters || ''} ${item.deliverable || ''} ${item.metricTarget || ''} ${item.successSignal || ''} ${item.goal || ''} ${item.plan || ''} ${stepsTxt} ${actionsTxt}`
+            const txt = `${item.title || ''} ${item.focus || ''} ${item.tasks || ''} ${item.action || ''} ${item.whatToDo || ''} ${item.whyItMatters || ''} ${item.deliverable || ''} ${item.metricTarget || ''} ${item.successSignal || ''} ${item.goal || ''} ${item.plan || ''} ${item.executionPlan || ''} ${stepsTxt} ${actionsTxt}`
             return !_LINKEDIN_TASK_RE.test(txt)
           }
           return true

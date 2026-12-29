@@ -104,11 +104,11 @@ const PLAYBOOK_SITUATIONS = [
   {
     "id": "SIT-10",
     "area": "Q3-Q4: Match %",
-    "trigger": "Spray-and-pray (< 40% role match) across 4,000+ apps",
+    "trigger": "Spray-and-pray (< 40% role match) across high application volume",
     "phase": "Phase 1",
     "diagnosis": "You hit 4,500+ applications in 90 days, yet got under 20 recruiter calls.",
     "rootCause": "Applying to 30% match roles (e.g., Senior Java roles as a Python Data Analyst) burns your daily quota on zero-probability requisitions.",
-    "actionableFix": "Use strict role cluster filters (exact title, YOE <= yours + 2) and apply JDC tailoring across company portals so 75%+ of your 4,000+ apps match your core stack.",
+    "actionableFix": "Use strict role cluster filters (exact title, YOE <= yours + 2) and apply JDC tailoring across company portals so 75%+ of your applications match your core stack.",
     "exampleScript": "Search filter: 'Data Analyst' OR 'BI Analyst' NOT ('Senior Manager' OR 'Principal' OR 'Director') across company career portals, Dice, and LinkedIn.",
     "exitKpi": "Role Match >= 75%; Call Rate >= 1.2%"
   },
@@ -172,7 +172,7 @@ const PLAYBOOK_SITUATIONS = [
     "area": "Q7: Outreach",
     "trigger": "0-5 outreach messages/week (Zero referrals)",
     "phase": "Phase 1",
-    "diagnosis": "You submit 4,000+ apps silently into the ATS black hole and never message a single human.",
+    "diagnosis": "Submitting applications silently into the ATS without messaging a human leaves conversion purely to automated filters.",
     "rootCause": "ATS-only applicants convert at ~0.7%-1.0%; referred or recruiter-messaged candidates convert at 4%-8%.",
     "actionableFix": "Send 15 tailored 50-word DMs/emails per week to Hiring Managers + Senior Engineers at target companies right after applying.",
     "exampleScript": "DM template: 'Hi [Name], applied for [Role] (#ID). Shipped [1 specific metric/stack] at [Prev Co]. Would love 10 mins or a quick referral if aligned!'",
@@ -192,7 +192,7 @@ const PLAYBOOK_SITUATIONS = [
   {
     "id": "SIT-18",
     "area": "Q8-Q9: Phase 1",
-    "trigger": "Phase 1 Stuck: 4,000+ Apps but Calls < 36 in 90 days",
+    "trigger": "Low recruiter call conversion (< 36 calls in 90 days)",
     "phase": "Phase 1",
     "diagnosis": "Your applications go in every day, yet your phone barely rings (under 3 calls/week).",
     "rootCause": "Combination of high Easy Apply (>55%), ATS keyword gaps (<75 score), or weak LinkedIn headline visibility.",
