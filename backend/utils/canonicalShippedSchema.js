@@ -19,6 +19,36 @@ import { hasTackedWeaveClause, stripTackedWeaveClause } from '../agents/resume/b
 import { repairSubjectVerbAgreement, repairBrokenParticipleModifiers, repairTermEchoes, repairPercentSpacing, repairRedundantYearsQualifier } from '../agents/resume/validation/rewriteGuards.js'
 import { evaluateBulletTraceability, TRACE_MIN_ANCHORS, TRACE_MAX_UNMATCHED_RUN } from './traceabilityGuard.js'
 
+/**
+ * Sprint 5S: Zero-cost deterministic summary truncation safety net.
+ * Trims broken/incomplete trailing sentence (trailing conjunction/preposition/
+ * article/auxiliary, dangling participle, or abrupt unfinished fragment) when
+ * preceding sentences are complete. Falls back cleanly to fallbackSummary if given.
+ */
+const TRUNCATED_TAIL_END_RE = /(?:\b(?:and|or|but|with|for|of|to|in|on|at|by|from|into|via|as|that|which|who|the|a|an|is|are|was|were|be|been|being|has|have|had|will|can|may|such|using|leveraging|delivering|driving|building|leading|supporting|improving|reducing|increasing)\s*[.,;:]*$|\band\s+(?:lifted|drove|cut|built|led|improved|reduced|increased|delivered)\s+[a-z]+\.?$)/i
+export function repairTruncatedSummary(summary = '', fallbackSummary = '') {
+  const s = String(summary || '').trim()
+  if (!s) return { text: s, summaryTruncationRepaired: false }
+  const sentences = s.match(/[^.!?]+[.!?]*/g)?.map((x) => x.trim()).filter(Boolean) || []
+  if (sentences.length === 0) return { text: s, summaryTruncationRepaired: false }
+  const last = sentences[sentences.length - 1]
+  const missingEndPunct = !/[.!?]$/.test(last)
+  const isTruncatedTail = TRUNCATED_TAIL_END_RE.test(last) || (missingEndPunct && last.split(/\s+/).length <= 8)
+  if (!isTruncatedTail) {
+    return { text: s, summaryTruncationRepaired: false }
+  }
+  const kept = sentences.slice(0, -1).join(' ').trim()
+  const keptWords = kept.split(/\s+/).filter(Boolean).length
+  if (kept && keptWords >= 8) {
+    const fixed = /[.!?]$/.test(kept) ? kept : `${kept}.`
+    return { text: fixed, summaryTruncationRepaired: true }
+  }
+  if (fallbackSummary && String(fallbackSummary).trim()) {
+    return { text: String(fallbackSummary).trim(), summaryTruncationRepaired: true }
+  }
+  return { text: s, summaryTruncationRepaired: false }
+}
+
 function sanitizeFinalShippedText(rawText, originalText = '', assignedSkills = []) {
   let t = String(rawText || '')
   t = stripTackedWeaveClause(t, originalText, assignedSkills).text
@@ -371,7 +401,9 @@ export function buildShippedResume({
       readyToUseRewrite: rw,
     }
   })
-  const cleanSummary = sanitizeFinalShippedText(summary, '')
+  const rawSanitizedSummary = sanitizeFinalShippedText(summary, '')
+  const summaryTruncRes = repairTruncatedSummary(rawSanitizedSummary, '')
+  const cleanSummary = summaryTruncRes.text
   const { experience, projects } = groupBulletsBySection(cleanBullets)
   const nestedSync = assertAndSyncFlatToNested({ bullets: cleanBullets, experience, projects })
   const skillsWall = categorizedSkills && typeof categorizedSkills === 'object' && !Array.isArray(categorizedSkills)
@@ -386,6 +418,7 @@ export function buildShippedResume({
     schemaVersion: 'shipped-v1',
     summary: str(cleanSummary),
     summarySource: str(summarySource) || 'rewrite',
+    summaryTruncationRepaired: summaryTruncRes.summaryTruncationRepaired,
     headline: str(headline),
     experience,
     projects,
@@ -407,6 +440,7 @@ export function buildShippedResume({
       maxUnmatchedRun: TRACE_MAX_UNMATCHED_RUN,
       canonicalResumePresent: Boolean(canonicalResume),
       entityCorpusSize: globalEntityCorpus.length,
+      summaryTruncationRepaired: summaryTruncRes.summaryTruncationRepaired,
       canonicalFlatNestedMismatchCount: nestedSync.canonicalFlatNestedMismatchCount,
       repairedNestedSyncIds: nestedSync.repairedNestedSyncIds,
       totalBullets: traceTelemetry.length,

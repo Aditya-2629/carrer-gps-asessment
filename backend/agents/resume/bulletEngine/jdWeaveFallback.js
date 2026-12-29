@@ -1159,13 +1159,19 @@ const TACKED_CLAUSE_PATTERNS = [
   /\bhighlighting\s+[^.;]{1,50}\s+(skill|expertise)\b/i,
 ]
 const DANGLING_TAIL_RE = /,\s*(using|leveraging|via|with)\s+([A-Z](?:(?!,\s*(?:using|leveraging|via|with)\s+[A-Z])[^.;]){1,120})(?:\.{1,3})?\s*$/
+const TERMINAL_GERUND_TAIL_RE = /,\s*(delivering|embedding|applying|incorporating|leveraging|using|via|with|enabling|ensuring|supporting)\s+([A-Za-z][^.;]{1,80})(?:\.{1,3})?\s*$/i
+const TERMINAL_AND_GERUND_RE = /\s+\band\s+(embedding|incorporating|applying|leveraging|using)\s+([A-Za-z][^.;]{1,80})(?:\.{1,3})?\s*$/i
 const TAIL_OUTCOME_CLAUSE_RE = /,\s*(?:improving|reducing|increasing|enabling|ensuring|driving|delivering|achieving|cutting|saving|boosting|supporting|resulting|leading|accelerating|streamlining|eliminating|lowering|raising|expanding|scaling|generating)\b/i
 function matchLastDanglingTail(s = '') {
-  const m = String(s || '').match(DANGLING_TAIL_RE)
-  if (!m) return null
-  // Guard against chopping normal mid-sentence clauses followed by a participial outcome clause.
-  if (TAIL_OUTCOME_CLAUSE_RE.test(m[2])) return null
-  return m
+  const str = String(s || '')
+  const m = str.match(DANGLING_TAIL_RE)
+  if (m && !TAIL_OUTCOME_CLAUSE_RE.test(m[2])) return m
+  // Sprint 5S: catch lowercase/gerund terminal tacked clauses (", delivering X.", "and embedding X.")
+  const g = str.match(TERMINAL_GERUND_TAIL_RE)
+  if (g && !TAIL_OUTCOME_CLAUSE_RE.test(g[2])) return g
+  const ag = str.match(TERMINAL_AND_GERUND_RE)
+  if (ag) return ag
+  return null
 }
 function matchTrailingSemicolonClause(s = '', original = '', assignedSkills = []) {
   const text = String(s || '')
@@ -1262,6 +1268,21 @@ export const TACKED_CLAUSE_BAN_RE = new RegExp(
  *  - passes Option A sanitizer (!hasTackedWeaveClause)
  *  - introduces zero new claim atoms (numbers, titles, ownership upgrade)
  */
+function buildNormalizedSkillRegex(skill = '') {
+  const tokens = String(skill || '')
+    .trim()
+    .split(/[\s/\-_]+/)
+    .map((t) => t.replace(/[^A-Za-z0-9+#.]/g, ''))
+    .filter(Boolean)
+  if (!tokens.length) return null
+  const pattern = tokens.map((t, i) => {
+    const esc = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    // Allow optional plural 's' on the final word token (e.g. "dashboard" / "dashboards")
+    const isLastWord = i === tokens.length - 1 && /^[A-Za-z]{4,}$/.test(t) && !/s$/i.test(t)
+    return isLastWord ? `${esc}s?` : esc
+  }).join('[\\s/\\-_,]+')
+  return new RegExp(`(?<![A-Za-z0-9])${pattern}(?![A-Za-z0-9])`, 'i')
+}
 export function checkWeave(originalText = '', candidateText = '', skill = '') {
   const orig = String(originalText || '').trim()
   const cand = String(candidateText || '').trim()
@@ -1272,8 +1293,10 @@ export function checkWeave(originalText = '', candidateText = '', skill = '') {
   if (orig.toLowerCase().replace(/\s+/g, ' ') === cand.toLowerCase().replace(/\s+/g, ' ')) {
     return { ok: false, reason: 'unchanged_bullet', trailingOriginalWords: 0, skill: sk }
   }
-  const esc = sk.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const skillRe = new RegExp(`(?<![A-Za-z0-9])${esc}(?![A-Za-z0-9])`, 'i')
+  const skillRe = buildNormalizedSkillRegex(sk)
+  if (!skillRe) {
+    return { ok: false, reason: 'missing_input', trailingOriginalWords: 0, skill: sk }
+  }
   if (skillRe.test(orig)) {
     return { ok: false, reason: 'skill_already_in_original', trailingOriginalWords: 0, skill: sk }
   }

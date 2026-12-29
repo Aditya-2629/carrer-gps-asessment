@@ -1177,6 +1177,10 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
       synthesisLastParseOk = true
     }
   }
+  const primaryAttempt = Array.isArray(chainResult.trace) ? chainResult.trace[0] : null
+  const synthesisPrimaryFailReason = primaryAttempt && primaryAttempt.status !== 'success'
+    ? String(primaryAttempt.error || primaryAttempt.reason || primaryAttempt.status || 'primary_failed')
+    : null
   const chainMeta = {
     fallbackTrace: chainResult.trace,
     degraded: chainResult.degraded,
@@ -1185,8 +1189,9 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
     needsAdminReview: chainResult.usedTemplate,
     actualModel: chainResult.actualModel,
     fallbackAttemptRole: chainResult.attemptRole,
-    // Sprint 5R: carry all 4 synthesis telemetry fields into chainMeta & final report.telemetry
+    // Sprint 5R/5S: carry all synthesis telemetry fields into chainMeta & final report.telemetry
     synthesisFallbackReason: chainResult.degradedReason || (chainResult.usedTemplate ? 'fallback_template_used' : null),
+    synthesisPrimaryFailReason,
     synthesisAttemptCount: Array.isArray(chainResult.trace) ? chainResult.trace.length : 0,
     synthesisLastParseOk,
     synthesisSalvaged,
