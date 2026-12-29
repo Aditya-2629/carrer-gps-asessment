@@ -65,6 +65,8 @@ export default function ResumeBulletAudit({
   bulletData,
   bulletAudit,
   canonicalResume: passedCanonicalResume = null,
+  resumeAgent = null,
+  reportData = null,
   issues = [],
   variant = 'light',
   isTeaserLocked = false,
@@ -407,7 +409,7 @@ export default function ResumeBulletAudit({
       (typeof b.score === 'number' && b.score >= 75) ||
       (typeof b.impactScore === 'number' && b.impactScore >= 75)
   ).length
-  const backendSummary = resumeAgent?.dashboard?.helpingSummary || reportData?.resume_agent?.dashboard?.helpingSummary || null
+  const backendSummary = resumeAgent?.dashboard?.helpingSummary || reportData?.resume_agent?.dashboard?.helpingSummary || bulletData?.resume_agent?.dashboard?.helpingSummary || bulletData?.dashboard?.helpingSummary || null
   const canonicalMetrics = useMemo(() => {
     let helping = 0
     let hurting = 0

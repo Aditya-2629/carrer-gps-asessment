@@ -1177,6 +1177,8 @@ export default function ResumeDeepDiagnosis({ resumeAgent: propResumeAgent, repo
         <ResumeBulletAudit
           bulletAudit={resolvedBullets}
           bulletData={reportData}
+          resumeAgent={resumeAgent}
+          reportData={reportData}
           canonicalResume={resumeAgent?.canonicalResume || reportData?.resume_agent?.canonicalResume}
           issues={issues}
           variant={variant}

@@ -667,7 +667,15 @@ export function validateActionPlanOutput(res, ctx = {}) {
       'html', 'xml', 'jwt', 'oidc', 'crud', 'acid', 'olap', 'oltp', 'kpi',
       'stem', 'uscis', 'cpt', 'opt', 'ead', 'h1b', 'faq', 'cta', 'dm',
     ])
-    const isGenericArtifactToken = (tok) => /\.(csv|xlsx|pdf|docx|md|txt)$/i.test(tok)
+    const _DATE_OR_TEMPLATE_RE = /^(?:YYYY|YY|MMMM|MMM|MM|DD|HH|YYYYMMDD|MMDDYYYY|DDMMYYYY|MMDD|DDMM|HHMM|TBD|TBA|N\/A)$/i
+    const _TRACKER_HEADER_PARTS_RE = /^(?:resume|version|follow|followup|up|sent|date|applied|apply|application|company|name|job|title|role|link|url|status|update|updated|contact|email|phone|notes|note|next|step|response|reply|stage|round|offer|salary|comp|referral|manager|hiring|recruiter|cover|letter|tracker|sheet|tab|row|col|column|log|id|num|count|type|source|portal|city|location|week|day|month|year|time|target|priority|owner|action|result|outcome|feedback|prep|study|draft|file|doc|folder|template|metric|rate|score|match|gap|skill|list|batch|goal|plan|sprint|phase|tier|level|mode|check|done|flag|open|closed|pending|heard|booked|passed|failed|first|last|full|subject|line|channel|method|outcome|review|test|screen|call|final|tech|interview|days|since|until|reply|replied|reach|outreach|warm|cold|direct|portal|board|save|saved|track|tracked|stage|edit|edited|copy|tailored|submitted|submit|verified|missing|core|proof|bullet|bullets|summary|header|keyword|keywords)+$/i
+    const isGenericArtifactToken = (tok) => {
+      if (/\.(csv|xlsx|pdf|docx|md|txt)$/i.test(tok)) return true
+      if (_DATE_OR_TEMPLATE_RE.test(tok)) return true
+      // Allow compound camelCase/PascalCase spreadsheet/tracker column headers (e.g. ResumeVersion, FollowUpSent, AppliedDate)
+      if (/[a-z][A-Z]/.test(tok) && _TRACKER_HEADER_PARTS_RE.test(tok.toLowerCase())) return true
+      return false
+    }
     const knownText = [...knownSkills, roleText,
       String(ctx.presentCompany || '').toLowerCase(),
       'linkedin easy apply star ats jd boolean recruiter hiring manager',
@@ -813,7 +821,8 @@ export function stripActionPlanPromptLeaks(value) {
     return value
       .replace(/\s*\((?:~?\s*\d+\s*[\u2013\u2014-]\s*\d+|[<>]=?\s*\d+|\d+)\s*words?(?:\s+each)?\)/gi, '')
       .replace(/\b0\s+Step\s+Tool\s*[\u2014\u2013-]\s*/gi, '')
-      .replace(/\s*\[E\d{1,2}\]/g, '')
+      .replace(/\s*\[E\d{1,2}(?:\s*[,/]\s*E\d{1,2})*\]/gi, '')
+      .replace(/\s*\(E\d{1,2}(?:\s*[,/]\s*E\d{1,2})*\)/gi, '')
       .replace(/\bE\d{1,2}\b\s*[:\-–—]?\s*/g, '')
       .replace(/\bPhase\s+1\s*[:\-–—]\s*/gi, '')
       .replace(/\s{2,}/g, ' ')
@@ -831,8 +840,9 @@ export function stripActionPlanPromptLeaks(value) {
 const _VOWEL_SOUND_ACRONYM_RE = /\b(a)\s+((?:ERP|ETL|API|APIs|ATS|AI|AWS|LLM|ML|NLP|MBA|CRM|HTML|HTTP|SQL(?=\s)|SAP(?=\s))|[A-Z]{2,}(?=\b))/g
 const _MASS_APPLY_RE = /\b(?:\d{2,3}\s*[\u2013\u2014-]\s*\d{2,3}\s*(?:apps?)?\s*\/\s*day|\d{2,4}\+\s*\/\s*(?:wk|week)|\d{3,}\+?\s*(?:weekly\s+apps?|apps?\s*\/\s*wk)|~?\s*4,?000\s+total(?:\s+apps|\s+applications)?)\b/gi
 const _US_LOCATION_RE = /\b(united states|u\.s\.a?\.|usa|remote\s*\(?us\)?|new york|california|texas|chicago|seattle|austin|boston|dallas|atlanta|san francisco|san jose|denver|miami|arizona|ohio|illinois|florida|virginia|georgia|north carolina|new jersey|washington|massachusetts|pennsylvania|michigan|minnesota|colorado|maryland)\b/i
-const _LINKEDIN_TASK_RE = /\b(linkedin|boolean\s+search|inmail|connection\s+request|linkedin\s+dm|dm\s+outreach|seo[\s-]+profile|profile\s+seo)\b/i
+const _LINKEDIN_TASK_RE = /\b(linkedin|boolean(?:\s+(?:search|string|query|operator|filter|title))?|inmail|connection\s+request|linkedin\s+dm|dm\s+outreach|seo[\s-]+profile|profile\s+seo|sales\s+navigator)\b/i
 const _PHONE_COPY_RE = /\byour\s+phone\s+rings\b/gi
+const _INVENTED_DOLLAR_RE = /\$\s?\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?/g
 
 /** Alias-aware key extraction (e.g. "Bills of Materials (BOMs)" -> ["bills of materials", "bom"]). */
 export function skillAliasKeys(raw) {
@@ -882,8 +892,9 @@ export function hasRedundantApplyingWeave(text = '') {
   return false
 }
 
-export function sanitizeActionPlanQuality(value, { linkedinOff = false, targetLocation = '', phoneSkipped = false } = {}) {
+export function sanitizeActionPlanQuality(value, { linkedinOff = false, targetLocation = '', phoneSkipped = false, stripInventedDollars = false, allowedDollars = null } = {}) {
   const isNonUs = Boolean(String(targetLocation || '').trim()) && !_US_LOCATION_RE.test(String(targetLocation))
+  const allowedDollarSet = allowedDollars instanceof Set ? allowedDollars : null
   const cleanStr = (str) => {
     let s = stripActionPlanPromptLeaks(str)
     s = s.replace(/\bE11\b\s*[:\-–—]?\s*/g, '')
@@ -893,6 +904,13 @@ export function sanitizeActionPlanQuality(value, { linkedinOff = false, targetLo
     s = s.replace(/\bhighdemand\b/gi, 'high-demand')
     s = s.replace(/\s*\[Company\]\s*/gi, ' the target company ')
     s = s.replace(_MASS_APPLY_RE, '70–100 targeted apps/wk')
+    if (stripInventedDollars) {
+      s = s.replace(_INVENTED_DOLLAR_RE, (m) => {
+        const norm = m.replace(/\s+/g, '')
+        if (allowedDollarSet && allowedDollarSet.has(norm)) return m
+        return 'verified dollar impact'
+      })
+    }
     if (isNonUs) {
       s = s.replace(/\bMyVisaJobs\b/gi, 'local employer sponsorship listings')
       s = s.replace(/\bH-?1B\b/gi, 'local work sponsorship')
@@ -918,7 +936,9 @@ export function sanitizeActionPlanQuality(value, { linkedinOff = false, targetLo
         mapped = mapped.filter((item) => {
           if (typeof item === 'string') return !_LINKEDIN_TASK_RE.test(item)
           if (item && typeof item === 'object') {
-            const txt = `${item.title || ''} ${item.action || ''} ${item.whatToDo || ''}`
+            const stepsTxt = Array.isArray(item.steps) ? item.steps.join(' ') : ''
+            const actionsTxt = Array.isArray(item.actions) ? item.actions.join(' ') : ''
+            const txt = `${item.title || ''} ${item.action || ''} ${item.whatToDo || ''} ${item.whyItMatters || ''} ${item.deliverable || ''} ${item.metricTarget || ''} ${item.successSignal || ''} ${item.goal || ''} ${item.plan || ''} ${stepsTxt} ${actionsTxt}`
             return !_LINKEDIN_TASK_RE.test(txt)
           }
           return true
@@ -955,12 +975,12 @@ export function sanitizeActionPlanQuality(value, { linkedinOff = false, targetLo
 }
 
 export function attachShippedPlanValidation(plan = {}, ctx = {}) {
-  const linkedinOff = ctx.linkedinOff === true || ctx.linkedinDataAvailable === false
+  const linkedinOff = ctx.skipLinkedin === true || ctx.linkedinOff === true || ctx.linkedinDataAvailable === false
   const targetLocation = String(ctx.targetLocation || ctx.answers?.location || '').trim()
   const phoneSkipped = ctx.phoneSkipped === true || ctx.answers?.phoneSkipped === true
   const sanitized = sanitizeActionPlanQuality(
-    sanitizePlanInMail(plan, { linkedinDataAvailable: Boolean(ctx.linkedinDataAvailable) }),
-    { linkedinOff, targetLocation, phoneSkipped },
+    sanitizePlanInMail(plan, { linkedinDataAvailable: !linkedinOff && Boolean(ctx.linkedinDataAvailable) }),
+    { linkedinOff, targetLocation, phoneSkipped, stripInventedDollars: true, allowedDollars: ctx.allowedDollars || null },
   )
   // Phase 6R item 3: deterministic strip of unverified SaaS/CRM brands
   // that survived the repair chain — shipped text is clean even when the
@@ -1153,18 +1173,18 @@ Target Role: ${targetRole}
 Recent Company Context: ${presentCompany || 'Not provided — do not invent a company name'}
 90-Day Funnel Phase: ${funnelDiagnosis.phase} (${funnelDiagnosis.phaseName})
 Phase Trigger: ${funnelDiagnosis.triggerReason} | Target: ${funnelDiagnosis.targetGoal}
-90-Day Funnel Rates: Call Rate: ${funnelDiagnosis.callRatePct}% | Screen->Tech: ${funnelDiagnosis.screenToTechPct}% | Tech->Final: ${funnelDiagnosis.techToFinalPct}%
+90-Day Funnel Rates: Call Rate: ${apps90d != null && apps90d > 0 && screens != null ? `${funnelDiagnosis.callRatePct}%` : 'not provided (unknown)'} | Screen->Tech: ${screens != null && techs != null && screens > 0 ? `${funnelDiagnosis.screenToTechPct}%` : 'not provided (unknown)'} | Tech->Final: ${techs != null && techs > 0 && funnelDiagnosis.finalRounds90d != null ? `${funnelDiagnosis.techToFinalPct}%` : 'not provided (unknown)'}
 Application Volume & Mix (90 Days):
-- Total Applications (90d): ${funnelDiagnosis.totalApps90d} (30-day volume: ${apps30d})
-- Easy Apply: ${funnelDiagnosis.easyApplyCount90d} (${funnelDiagnosis.easyApplyPct}%)
-- Long / Direct ATS Apply: ${funnelDiagnosis.longDirectApps90d} (${funnelDiagnosis.longApplyPct}%)
-- Easy Apply Trap Status: ${funnelDiagnosis.easyApplyTrap ? 'ACTIVE (mostly Easy Apply - shift to direct company portals)' : 'Healthy application mix'}
+- Total Applications (90d): ${apps90d != null ? `${funnelDiagnosis.totalApps90d} (30-day volume: ${apps30d})` : 'not provided (unknown — do NOT state "zero applications" or 0%)'}
+- Easy Apply: ${apps90d != null ? `${funnelDiagnosis.easyApplyCount90d} (${funnelDiagnosis.easyApplyPct}%)` : 'not provided (unknown)'}
+- Long / Direct ATS Apply: ${apps90d != null ? `${funnelDiagnosis.longDirectApps90d} (${funnelDiagnosis.longApplyPct}%)` : 'not provided (unknown)'}
+- Easy Apply Trap Status: ${apps90d != null ? (funnelDiagnosis.easyApplyTrap ? 'ACTIVE (mostly Easy Apply - shift to direct company portals)' : 'Healthy application mix') : 'not provided (unknown)'}
 Funnel Stage Counts:
-- Recruiter Screens: ${funnelDiagnosis.calls90d}
-- Assessments / AI Interviews: ${(funnelDiagnosis.assessments90d || 0) + (funnelDiagnosis.aiInterviews90d || 0)}
-- Technical Rounds: ${funnelDiagnosis.techRounds90d}
-- Final Rounds: ${funnelDiagnosis.finalRounds90d}
-- Written Offers: ${funnelDiagnosis.offers90d}
+- Recruiter Screens: ${screens != null ? funnelDiagnosis.calls90d : 'not provided (unknown)'}
+- Assessments / AI Interviews: ${funnelDiagnosis.assessments90d != null || funnelDiagnosis.aiInterviews90d != null ? (funnelDiagnosis.assessments90d || 0) + (funnelDiagnosis.aiInterviews90d || 0) : 'not provided (unknown)'}
+- Technical Rounds: ${techs != null ? funnelDiagnosis.techRounds90d : 'not provided (unknown)'}
+- Final Rounds: ${funnelDiagnosis.finalRounds90d != null ? funnelDiagnosis.finalRounds90d : 'not provided (unknown)'}
+- Written Offers: ${offers != null ? funnelDiagnosis.offers90d : 'not provided (unknown)'}
 - Offer & Joining Status: ${answers?.funnel90d?.joiningStatus || answers?.joiningStatus || 'No Offer Yet'}
 - Diagnostic Experience Lens (${getDiagnosticLensForProfile(funnelDiagnosis.phaseNumber, resumeJson?.totalExperienceYears ?? answers.experienceYears ?? 0).experienceLens.label}): ${getDiagnosticLensForProfile(funnelDiagnosis.phaseNumber, resumeJson?.totalExperienceYears ?? answers.experienceYears ?? 0).experienceLens.focus}
 Candidate Search Habits & Pain Points:

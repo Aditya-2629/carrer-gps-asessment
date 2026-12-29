@@ -892,6 +892,7 @@ export function computeScorecard({
   const helpingCount = bulletAudit.filter((b) => b.verdict === 'helping').length
   const hurtingCount = bulletAudit.filter((b) => b.verdict === 'hurting').length
   const totalBullets = bulletAudit.length
+  const len = bulletLengthStats(canonicalResume)
   const _auditWordCounts = bulletAudit
     .map((b) => String(b?.rewritten || b?.original || b?.text || '').trim().split(/\s+/).filter(Boolean).length)
     .filter((n) => n > 0)
@@ -985,7 +986,6 @@ export function computeScorecard({
   )
 
   // Brevity: bullet length stats + brevity issues + page count + cutList penalty + overflow for <8 YOE
-  const len = bulletLengthStats(canonicalResume)
   let brevity = 100 - categoryPenalties.brevity
   if (len.avg > 38) brevity -= Math.min((len.avg - 38) * 1.5, 20)
   if (len.over35 > 0) brevity -= Math.min(len.over35 * 1.5, 8)
@@ -1361,7 +1361,7 @@ function factLines(key, ctx) {
         `Skill evidence issues: ${categoryPenalties.credibility > 0 ? 'yes' : 'none'}`,
       ]
     case 'brevity': {
-      const shownAvg = len?.avg > 0 ? len.avg : canonicalAvgWordCount
+      const shownAvg = len?.avg > 0 ? len.avg : (helpingSummary?.avgWordCount ?? 0)
       return [
         `Average bullet length: ${shownAvg} words`,
         cutList?.length > 0 ? `${cutList.length} filler item(s) on cut-list` : 'Zero fluff items on cut-list',

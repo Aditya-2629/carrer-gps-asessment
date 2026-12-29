@@ -208,11 +208,13 @@ export function buildAdminUpdatedResume({ canonical = {}, original = {}, rewrite
   const links = Array.isArray(base.links) ? base.links : Array.isArray(original.links) ? original.links : []
   const contact = (base.contact && typeof base.contact === 'object' && !Array.isArray(base.contact)) ? base.contact : (base.candidate?.contact && typeof base.candidate.contact === 'object' ? base.candidate.contact : {})
   const pick58 = (...vs) => vs.find((v) => typeof v === 'string' && v) || ''
+  const phoneSkipped = candidate.phoneSkipped === true || base.phoneSkipped === true || contact.phoneSkipped === true || base.candidate?.phoneSkipped === true
   const header = {
     name: pick58(candidate.name, base.name, base.candidate?.name),
     targetRole: pick58(candidate.targetRole, base.targetRole, base.target_role),
     email: pick58(candidate.email, contact.email),
-    phone: pick58(candidate.phone, contact.phone),
+    phone: phoneSkipped ? '' : pick58(candidate.phone, contact.phone),
+    phoneSkipped,
     location: pick58(candidate.location, contact.location, base.location),
     linkedin: pick58(candidate.linkedin, contact.linkedin, links.find((l) => /linkedin/i.test(str58(l?.label) || str58(l?.url)))?.url),
     github: pick58(candidate.github, contact.github, links.find((l) => /github/i.test(str58(l?.label) || str58(l?.url)))?.url),

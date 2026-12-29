@@ -62,7 +62,7 @@ export async function generateAtsResumeDocx({
 
   // 2. Contact Line (Phone | Email | Location | LinkedIn | GitHub)
   const contactParts = [
-    cleanText(contact.phone),
+    contact.phoneSkipped === true ? '' : cleanText(contact.phone),
     cleanText(contact.email),
     cleanText(contact.location),
     ...[contact.linkedin || contact.linkedinUrl, contact.github, contact.portfolio || contact.website]

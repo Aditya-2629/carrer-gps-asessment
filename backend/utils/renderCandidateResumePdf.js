@@ -60,8 +60,9 @@ export function resumeToExportedText(r) {
   // Round81: exported/gate text carries the FULL fixed header order
   // (github/portfolio were missing) and only sections with content
   // (fresher with no experience got an empty WORK EXPERIENCE heading).
+  const hidePhone = c.phoneSkipped === true || src.phoneSkipped === true
   const lines = [s77(src.name), s77(src.headline),
-    [c.location, c.phone, c.email, c.linkedin, c.github, c.portfolio || c.website].map(s77).filter(Boolean).join('  |  ')]
+    [c.location, hidePhone ? '' : c.phone, c.email, c.linkedin, c.github, c.portfolio || c.website].map(s77).filter(Boolean).join('  |  ')]
   if (s77(src.summary)) lines.push('', 'PROFESSIONAL SUMMARY', s77(src.summary))
   if (a77(src.roles).length) lines.push('', 'WORK EXPERIENCE')
   for (const role of a77(src.roles)) {

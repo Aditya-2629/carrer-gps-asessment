@@ -1073,7 +1073,7 @@ LinkedIn SEO Score: ${recruiterSeo ? `${recruiterSeo.seoScore}/100 (${recruiterS
 - Current Phase: ${fd.phase || 'Phase 1'} (${fd.phaseName || 'Resume to Recruiter Calls'})
 - Trigger: ${fd.trigger || 'Resume and profile not generating enough screening calls and assessments'}
 - Goal: ${fd.target || 'Get more recruiter calls and assessments from your applications.'}
-- 90-Day Metrics: ${fd.totalApps90d || 0} Apps (${fd.easyApplyPct || 0}% Easy Apply, ${fd.longApplyPct || 0}% Long/Direct ATS), ${fd.calls90d || 0} Calls, ${fd.assessments90d || 0} Assessments, ${fd.techRounds90d || 0} Tech Rounds, ${fd.finalRounds90d || 0} Final Loops
+- 90-Day Metrics: ${fd.totalApps90d != null && fd.totalApps90d > 0 ? `${fd.totalApps90d} Apps (${fd.easyApplyPct ?? 'unknown'}% Easy Apply, ${fd.longApplyPct ?? 'unknown'}% Long/Direct ATS)` : 'not provided (unknown — do NOT state "zero applications" or 0%)'}, ${fd.calls90d ?? 'not provided (unknown)'} Calls, ${fd.assessments90d ?? 'not provided (unknown)'} Assessments, ${fd.techRounds90d ?? 'not provided (unknown)'} Tech Rounds, ${fd.finalRounds90d ?? 'not provided (unknown)'} Final Loops
 - Easy Apply Trap: ${fd.easyApplyTrap ? 'ACTIVE (mostly Easy Apply - recommend shifting to Long/Direct ATS)' : 'NO'}
 - STRICT RULE: NEVER quote internal threshold numbers (like 35/36, 13/16, 4/5, 4,000 apps, or 60% Easy Apply rule) to the candidate. Only give practical, plain-English steps.
 
