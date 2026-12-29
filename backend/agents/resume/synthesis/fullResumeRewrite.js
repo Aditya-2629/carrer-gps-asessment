@@ -3007,7 +3007,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
         originalSummary: origSummaryText,
         claimableYears: laneClaimableYears,
       })
-      globalRetryBudget.used += (lane.writerCalls || 0)
+      globalRetryBudget.recordExternal('quality_lanes', lane.writerCalls || 0, 'writer_retry')
       // Fallback (standing rule 03:23): if gate fails increase, the whole
       // lane rolls back — the old bullets/summary/wall will ship.
       const coverageOf = (summary) => measureSummaryCoverage({
@@ -3145,7 +3145,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           },
         })
         if (liveBulletCriticLoop.rewriteCalls > 0 && Array.isArray(liveBulletCriticLoop.bullets)) {
-          globalRetryBudget.used += liveBulletCriticLoop.rewriteCalls
+          globalRetryBudget.recordExternal('bullet_critic_loop', liveBulletCriticLoop.rewriteCalls, 'rewrite_retry')
           bullets = liveBulletCriticLoop.bullets.map((b) => syncShippedRewriteAliases({ ...b }, b.rewritten || resolveShippedRewriteText(b)))
           checks = runChecks()
           Object.assign(finalDeterministicCritic, runDeterministicResumeCritic({
@@ -3214,10 +3214,12 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
     if (!allowBatchedReweave) {
       globalRetryBudget.releaseReserved?.('weave')
       weaveWiring.batchedReweaveSkippedReason = eligibleWeaveCount === 0
-        ? 'zero_eligible_skills'
+        ? 'zero_proof'
         : weaveWiring.passedCount >= Math.min(2, eligibleWeaveCount)
-          ? 'target_met_on_first_pass'
-          : 'pipeline_retry_budget_exhausted'
+          ? 'already_met_threshold'
+          : budgetRemainingBeforeWeave >= 1
+            ? 'no_eligible_pairs'
+            : 'pipeline_retry_budget_exhausted'
     } else {
       weaveWiring.batchedReweaveTriggered = true
       try {
@@ -3252,7 +3254,7 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           },
         })
         if (reweaveRes.attempts > 0) {
-          globalRetryBudget.used += reweaveRes.attempts
+          globalRetryBudget.recordExternal('weave', reweaveRes.attempts, 'batched_reweave')
           if (reweaveRes.rewoven.length > 0) {
             bullets = reweaveRes.bullets.map((b) => syncShippedRewriteAliases({ ...b }, b.rewritten || resolveShippedRewriteText(b)))
             checks = runChecks()
@@ -3358,14 +3360,16 @@ Return ONLY valid JSON: { "bullets": [{ "bulletId": "string", "rewritten": "stri
           initialIssues: scored.issues || [], extraFaults,
           summary: cleanRewrittenSummary,
           deterministicFallbackAllowed: true }
-      const remBudget = Math.max(0, globalRetryBudget.max - globalRetryBudget.used)
+      const remBudget = typeof globalRetryBudget.remainingFor === 'function'
+        ? globalRetryBudget.remainingFor('summary_critic_loop')
+        : Math.max(0, globalRetryBudget.max - globalRetryBudget.used)
       const loop = await runSummaryCriticRewriteLoop(structured,
         { key: 'shipped-summary', ...scored },
         { llmGenerate: generate, voice: brief.summaryVoice?.voice || null,
           domainLabel: detectedDomain || '', extraFaults,
           maxRounds: Math.min(1, remBudget),
+          pipelineRetryBudget: globalRetryBudget,
           validateCandidate: (candidate) => shippedSummaryFaults(candidate) })
-      globalRetryBudget.used += (loop.criticCalls || 0)
       return { attempted: true, accepted: loop.accepted, stage,
         reason: loop.reason, rounds: loop.rounds,
         criticCalls: loop.criticCalls, estCostPaise: loop.estCostPaise,

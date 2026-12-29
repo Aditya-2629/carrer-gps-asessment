@@ -1320,8 +1320,13 @@ export function checkWeave(originalText = '', candidateText = '', skill = '') {
 export function shouldTriggerBatchedReweave({ okCount = 0, eligibleCount = 0, pipelineRetryBudget = null } = {}) {
   const target = Math.min(2, Math.max(0, Number(eligibleCount) || 0))
   if (target === 0 || Number(okCount) >= target) return false
-  if (pipelineRetryBudget && typeof pipelineRetryBudget.canRetry === 'function') {
-    return pipelineRetryBudget.canRetry()
+  if (pipelineRetryBudget) {
+    if (typeof pipelineRetryBudget.remainingFor === 'function') {
+      return pipelineRetryBudget.remainingFor('weave') > 0
+    }
+    if (typeof pipelineRetryBudget.canRetry === 'function') {
+      return pipelineRetryBudget.canRetry('weave')
+    }
   }
   return true
 }

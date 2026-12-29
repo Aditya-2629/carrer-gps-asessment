@@ -191,59 +191,70 @@ function flattenMetaValue(val) {
   return ''
 }
 
+/**
+ * Sprint 5N: Strict entity-only metadata corpus.
+ * Explicitly EXCLUDES rawText, metadata.rawTextPreview, summary.text,
+ * bullets[] bodies, description, techStack, and skills[] so a fabricated tool
+ * present only in skills[]/rawText still strictly triggers extra_tool_atom.
+ */
 function buildDynamicEntityCorpus({
-  summary = '',
   headline = '',
   bullets = [],
   canonicalResume = null,
 } = {}) {
-  const parts = [str(summary), str(headline)]
+  const tokenSet = new Set()
+  const addText = (val) => {
+    const t = flattenMetaValue(val)
+    if (!t) return
+    for (const tok of t.split(/\s+/)) {
+      const cleaned = tok.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9+#./-]+$/g, '').trim()
+      if (cleaned.length >= 2) tokenSet.add(cleaned)
+    }
+  }
+  addText(headline)
   const cr = canonicalResume && typeof canonicalResume === 'object' ? canonicalResume : null
   if (cr) {
-    for (const k of ['summary', 'headline', 'title', 'location', 'city', 'state', 'country', 'header', 'contact']) {
-      const v = flattenMetaValue(cr[k])
-      if (v) parts.push(v)
-    }
     if (cr.candidate && typeof cr.candidate === 'object') {
-      for (const k of ['headline', 'title', 'location', 'city', 'state', 'country', 'name']) {
-        const v = flattenMetaValue(cr.candidate[k])
-        if (v) parts.push(v)
+      for (const k of ['name', 'headline', 'targetRole', 'presentRole', 'presentCompany']) {
+        addText(cr.candidate[k])
       }
+      if (cr.candidate.contact && typeof cr.candidate.contact === 'object') {
+        addText(cr.candidate.contact.location)
+      }
+    }
+    if (cr.timeline?.currentRole && typeof cr.timeline.currentRole === 'object') {
+      addText(cr.timeline.currentRole.role)
+      addText(cr.timeline.currentRole.company)
     }
     for (const exp of [...arr(cr.experiences), ...arr(cr.experience)]) {
       if (!exp || typeof exp !== 'object') continue
-      for (const k of ['company', 'companyName', 'employer', 'organization', 'org', 'client', 'agency', 'vendor', 'workplace', 'location', 'city', 'state', 'country', 'title', 'role', 'roleTitle', 'jobTitle']) {
-        const v = flattenMetaValue(exp[k])
-        if (v) parts.push(v)
+      for (const k of ['company', 'companyName', 'employer', 'organization', 'client', 'location', 'city', 'state', 'country', 'role', 'roleTitle', 'jobTitle']) {
+        addText(exp[k])
       }
     }
     for (const proj of arr(cr.projects)) {
       if (!proj || typeof proj !== 'object') continue
-      for (const k of ['name', 'title', 'projectName', 'projectTitle', 'client', 'organization', 'company', 'location']) {
-        const v = flattenMetaValue(proj[k])
-        if (v) parts.push(v)
+      for (const k of ['title', 'name', 'projectName', 'projectTitle', 'client', 'organization']) {
+        addText(proj[k])
       }
     }
     for (const edu of arr(cr.education)) {
       if (!edu || typeof edu !== 'object') continue
-      for (const k of ['school', 'institution', 'university', 'college', 'location', 'city', 'state', 'country']) {
-        const v = flattenMetaValue(edu[k])
-        if (v) parts.push(v)
+      for (const k of ['institution', 'school', 'university', 'college', 'location', 'city', 'state', 'country', 'degree']) {
+        addText(edu[k])
       }
+    }
+    for (const cert of arr(cr.certifications)) {
+      if (cert && typeof cert === 'object') addText(cert.issuer)
     }
   }
   for (const b of arr(bullets)) {
     if (!b || typeof b !== 'object') continue
-    for (const k of ['company', 'companyName', 'employer', 'organization', 'org', 'client', 'agency', 'vendor', 'workplace', 'location', 'city', 'state', 'country', 'projectName', 'projectTitle', 'roleTitle', 'role', 'jobTitle', 'education', 'school', 'institution', 'university']) {
-      const v = flattenMetaValue(b[k])
-      if (v) parts.push(v)
+    for (const k of ['company', 'companyName', 'employer', 'organization', 'client', 'location', 'city', 'state', 'country', 'projectName', 'projectTitle', 'roleTitle', 'role', 'jobTitle', 'school', 'institution', 'university']) {
+      addText(b[k])
     }
-    const orig = typeof b.original === 'string' ? b.original : (typeof b.originalText === 'string' ? b.originalText : '')
-    // Capture capitalized multi-word entity phrases from original bullet text of the same role
-    const multiCap = orig.match(/\b[A-Z][a-zA-Z0-9&'.-]*(?:\s+[A-Z][a-zA-Z0-9&'.-]*)+/g)
-    if (multiCap) parts.push(multiCap.join(' '))
   }
-  return parts.filter(Boolean).join(' ')
+  return [...tokenSet].join(' ')
 }
 
 export function buildShippedResume({
