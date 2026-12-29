@@ -17,17 +17,24 @@ import { getGlobalSettings } from '../models/AppSettings.js'
  * Automatically triggers Priority Fast-Sprint Market Scraping non-blocking if bucket has < 8 JDs.
  */
 export async function parseResumeDeterministic(req, res) {
+  const parseStartedAt = Date.now()
+  const fileBytes = Number(req.file?.size ?? req.file?.buffer?.length ?? 0)
+  const textLen = typeof req.body?.resumeText === 'string' ? req.body.resumeText.length : 0
+  console.log(`[ResumeParse] start bytes=${fileBytes} hasFile=${Boolean(req.file)} textLen=${textLen}`)
+
   // Round14: unauth parse lane sirf per-IP aiLimiter (15/15min) ke peeche
   // thi — distributed IPs se ek saath sainkadon PDF/DOCX parse 1-CPU
   // Render saturate kar sakte the (generation queue bhi usi CPU par).
   // Global concurrent 4 + per-IP concurrent 2/hourly 60, honest countdown.
   const parseGlobal = acquirePaidLane('parse-global', 'all', { maxPerHour: 100000, maxConcurrent: 4 })
   if (!parseGlobal.allowed) {
+    console.warn(`[ResumeParse] end status=429 ms=${Date.now() - parseStartedAt} reason=parse_global_limit`)
     return paidLane429(res, parseGlobal, 'Many resumes are being read right now. Your file is safe — please wait for the countdown and try again.')
   }
   const parseIp = acquirePaidLane('parse-ip', req.ip || 'unknown', { maxPerHour: 60, maxConcurrent: 2 })
   if (!parseIp.allowed) {
     parseGlobal.release()
+    console.warn(`[ResumeParse] end status=429 ms=${Date.now() - parseStartedAt} reason=parse_ip_limit`)
     return paidLane429(res, parseIp, 'Many resumes are being read right now. Your file is safe — please wait for the countdown and try again.')
   }
   try {
@@ -49,16 +56,19 @@ export async function parseResumeDeterministic(req, res) {
       canonicalCtx.canonicalResume?.totalExperienceYears ||
       null
 
-    // Fire priority Fast-Sprint non-blocking at T = 0s
+    // Fire priority Fast-Sprint non-blocking at T = 0s (bounded 3s so parse never stalls into 502)
     let marketPrefetch = { bucketKey: null, started: false, ready: false, totalJds: 0 }
     if (extractedRole) {
       try {
-        const prefetchRes = await ensurePriorityMarketBucket({
-          roleTitle: extractedRole,
-          experienceYears: extractedExp,
-          canonicalResume: canonicalCtx.canonicalResume,
-          source: 'prefetch', // Round9: parse-deterministic pre-OTP unauth hai
-        })
+        const prefetchRes = await Promise.race([
+          ensurePriorityMarketBucket({
+            roleTitle: extractedRole,
+            experienceYears: extractedExp,
+            canonicalResume: canonicalCtx.canonicalResume,
+            source: 'prefetch', // Round9: parse-deterministic pre-OTP unauth hai
+          }),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('prefetch_timeout')), 3000)),
+        ])
         marketPrefetch = {
           bucketKey: prefetchRes.bucketKey,
           started: prefetchRes.started,
@@ -70,6 +80,7 @@ export async function parseResumeDeterministic(req, res) {
       }
     }
 
+    console.log(`[ResumeParse] end status=200 ms=${Date.now() - parseStartedAt} bytes=${fileBytes} hasRole=${Boolean(extractedRole)}`)
     return res.status(200).json({
       success: true,
       canonicalResume: canonicalCtx.canonicalResume,
@@ -78,6 +89,7 @@ export async function parseResumeDeterministic(req, res) {
     })
   } catch (err) {
     if (err.statusCode === 422 || ['NOT_A_RESUME', 'SCANNED_OR_EMPTY_FILE', 'OLD_DOC_FORMAT', 'NOT_A_DOCUMENT'].includes(err.code)) {
+      console.warn(`[ResumeParse] error status=422 ms=${Date.now() - parseStartedAt} bytes=${fileBytes} code=${err.code || 'NOT_A_RESUME'}`)
       return res.status(422).json({
         success: false,
         code: err.code || 'NOT_A_RESUME',
@@ -85,7 +97,7 @@ export async function parseResumeDeterministic(req, res) {
         error: err.message,
       })
     }
-    console.error('[parseResumeDeterministic] error:', err?.message || err)
+    console.error(`[ResumeParse] error status=500 ms=${Date.now() - parseStartedAt} bytes=${fileBytes} code=${err?.code || 'ERR'} msg=${err?.message || err}`)
     return res.status(500).json({ success: false, error: 'Could not read this resume. Please try again.', message: 'Could not read this resume. Please try again.' }) // Round9 leak band
   } finally {
     parseGlobal.release()

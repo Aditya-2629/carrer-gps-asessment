@@ -108,7 +108,22 @@ router.get('/market-context', marketContextLimiter, async (req, res) => {
  * Extracts canonical resume JSON deterministically without triggering LLM synthesis.
  * Safe for pre-OTP file dropzone preview (0 LLM calls).
  */
-router.post('/parse-deterministic', upload.single('resume'), sanitizeMultipartBody, parseResumeDeterministic)
+function safeResumeUpload(req, res, next) {
+  upload.single('resume')(req, res, (err) => {
+    if (!err) return next()
+    const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400
+    console.warn(`[ResumeParse] upload error status=${status} code=${err.code || 'MULTER_ERR'} msg=${err.message}`)
+    return res.status(status).json({
+      success: false,
+      code: err.code || 'UPLOAD_ERROR',
+      message: err.code === 'LIMIT_FILE_SIZE'
+        ? 'Resume file is too large. Please upload a PDF/DOCX under 5MB.'
+        : (err.message || 'Invalid resume upload.'),
+    })
+  })
+}
+
+router.post('/parse-deterministic', safeResumeUpload, sanitizeMultipartBody, parseResumeDeterministic)
 
 /**
  * POST /api/resume-agent/evaluate

@@ -50,13 +50,17 @@ const upload = multer({
  * and returns { success: true, profile } (or { success: false, profile: null } on non-fatal error).
  */
 router.post('/scrape', async (req, res) => {
-  const url = typeof (req.body?.url || req.body?.linkedinUrl) === 'string' ? (req.body?.url || req.body?.linkedinUrl).trim() : ''
-  if (!url) {
+  const skipLinkedin = req.body?.skipLinkedin === true || req.body?.skipLinkedin === 'true'
+  const rawUrl = req.body?.url ?? req.body?.linkedinUrl ?? ''
+  const url = typeof rawUrl === 'string' ? rawUrl.trim() : ''
+  if (skipLinkedin || !url) {
+    console.log('[LinkedInAgentRoute] linkedin_skipped reason=off')
     return res.status(200).json({
-      success: false,
+      success: true,
+      skipped: true,
+      reason: 'off',
       profile: null,
       posts: null,
-      error: 'Missing or empty LinkedIn profile URL.',
     })
   }
 
@@ -313,7 +317,11 @@ router.post('/evaluate', userSessionGuard, upload.single('resume'), sanitizeMult
     // Round10 paid-burn caps: unbounded text seedha LLM prompt mein jaata tha.
     const targetRole = String(req.body?.targetRole || req.body?.role || '').slice(0, 80)
     const targetJobDescription = String(req.body?.targetJobDescription || req.body?.targetJd || req.body?.jd || '').slice(0, 30000)
-    const linkedinUrl = String(req.body?.linkedinUrl || '').trim().slice(0, 300)
+    const skipLinkedin = req.body?.skipLinkedin === true || req.body?.skipLinkedin === 'true'
+    const linkedinUrl = skipLinkedin ? '' : String(req.body?.linkedinUrl || '').trim().slice(0, 300)
+    if (skipLinkedin || !linkedinUrl) {
+      console.log('[LinkedInAgentRoute] linkedin_skipped reason=off')
+    }
     const resumeText = String(req.body?.resumeText || '').slice(0, 150000)
     const runLlm = req.body?.runLlm !== false && req.body?.runLlm !== 'false'
 
