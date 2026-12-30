@@ -2841,7 +2841,12 @@ export async function generateReportBundle(params = {}, options = {}) {
   stageLog('assembly', 'end', globalStart)
 
   const totalTime = Date.now() - globalStart
+  const geminiCalls = Number.isFinite(Number(report?.telemetry?.geminiCalls)) ? Number(report.telemetry.geminiCalls) : 0
+  if (report?.telemetry && typeof report.telemetry === 'object') {
+    report.telemetry.geminiCalls = geminiCalls
+  }
   console.log(`[ReportGeneration] ✔ Single-Pass Report Generation completed in ${totalTime}ms (Target: <8000ms achieved: ${totalTime < 8000})`)
+  console.log(`[ReportGeneration] geminiCalls=${geminiCalls} (model=openai/gpt-oss-120b)`)
 
   return {
     success: true,

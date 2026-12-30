@@ -17,8 +17,95 @@ import {
   buildCheapActorInput,
   normalizeScrapedJd,
 } from './cheapActorInput.js'
+import { deduplicateJds } from '../../agents/resume/market/llmJdSkillAnalyzer.js'
 
 export { cheapChargeCapUsd, buildCheapActorInput, normalizeScrapedJd }
+
+/**
+ * Normalizes company name from string or object ({ name, title, label })
+ * so "[object Object]" can never leak into stored JDs.
+ */
+export function normalizeCompanyString(rawCompany, fallback = 'Enterprise Employer') {
+  if (!rawCompany) return fallback
+  if (typeof rawCompany === 'string') {
+    const t = rawCompany.trim()
+    return (t && t !== '[object Object]') ? t : fallback
+  }
+  if (typeof rawCompany === 'object') {
+    const val = rawCompany.name || rawCompany.title || rawCompany.label || rawCompany.companyName || ''
+    const t = String(val || fallback).trim()
+    return (t && t !== '[object Object]') ? t : fallback
+  }
+  const s = String(rawCompany).trim()
+  return (s && s !== '[object Object]') ? s : fallback
+}
+
+/**
+ * Explicit maxTotalChargeUsd for non-cheap actors (including Indeed fallback).
+ */
+export function indeedChargeCapUsd(maxItems = 35) {
+  const n = Math.min(200, Math.max(1, Math.floor(Number(maxItems) || 35)))
+  return Math.max(0.05, Math.ceil((0.05 + n * 0.005) * 10000) / 10000)
+}
+
+export function actorChargeCapUsd(actorId = '', maxItems = 35) {
+  const id = String(actorId || '').toLowerCase()
+  if (id.includes('cheap')) return cheapChargeCapUsd(maxItems)
+  if (id.includes('indeed')) return indeedChargeCapUsd(maxItems)
+  const n = Math.min(200, Math.max(1, Math.floor(Number(maxItems) || 35)))
+  return Math.max(0.05, Math.ceil((0.05 + n * 0.005) * 10000) / 10000)
+}
+
+// Per-day Apify spend hard-stop ledger (reset automatically on UTC day rollover)
+let _dailySpendDay = new Date().toISOString().slice(0, 10)
+let _dailySpendUsd = 0
+
+function _rollDailySpendIfNeeded() {
+  const today = new Date().toISOString().slice(0, 10)
+  if (today !== _dailySpendDay) {
+    _dailySpendDay = today
+    _dailySpendUsd = 0
+  }
+}
+
+export function getDailyApifySpendUsd() {
+  _rollDailySpendIfNeeded()
+  return _dailySpendUsd
+}
+
+export function recordDailyApifySpendUsd(amountUsd) {
+  _rollDailySpendIfNeeded()
+  const n = Number(amountUsd)
+  if (Number.isFinite(n) && n > 0) _dailySpendUsd += n
+  return _dailySpendUsd
+}
+
+export function resetDailyApifySpendForTest() {
+  _dailySpendDay = new Date().toISOString().slice(0, 10)
+  _dailySpendUsd = 0
+}
+
+export function isDailyApifyBudgetExceeded() {
+  _rollDailySpendIfNeeded()
+  const raw = process.env.APIFY_DAILY_BUDGET_USD
+  if (raw === undefined || raw === null || String(raw).trim() === '') return false
+  const limit = Number(raw)
+  if (!Number.isFinite(limit) || limit <= 0) return false
+  return _dailySpendUsd >= limit
+}
+
+/**
+ * Paid fallback policy (Bug 3):
+ * - Primary 0 results => NEVER auto-fire paid Indeed fallback (hard error/alarm).
+ * - Primary > 0 && < target => fallback allowed if daily budget permits.
+ */
+export function shouldAllowPaidFallback({ primaryCount = 0, targetCount = 8 } = {}) {
+  const primary = Number(primaryCount) || 0
+  const target = Number(targetCount) || 8
+  if (primary <= 0) return false
+  if (isDailyApifyBudgetExceeded()) return false
+  return primary < target
+}
 
 export const DEFAULT_APIFY_JOB_ACTOR = CHEAP_APIFY_JOB_ACTOR
 export const FALLBACK_APIFY_JOB_ACTOR = 'misceres/indeed-scraper'
@@ -405,6 +492,7 @@ export function buildActorInputFor(actorId = DEFAULT_APIFY_JOB_ACTOR, params = {
       country: 'US',
       location: resolvedLocation,
       maxItems: totalItems,
+      maxTotalChargeUsd: indeedChargeCapUsd(totalItems),
     }
   }
   return buildApifyJdScraperInput(resolvedRole, {
@@ -426,6 +514,10 @@ export async function runApifyActorScrape(actorId, inputPayload, timeoutMs = 600
     return []
   }
 
+  if (isDailyApifyBudgetExceeded()) {
+    throw new Error(`[Apify JdScraper] Daily Apify spend hard-stop reached (spent=$${getDailyApifySpendUsd().toFixed(4)}, limit=$${process.env.APIFY_DAILY_BUDGET_USD}). Blocking actor "${actorId}".`)
+  }
+
   const startTime = Date.now()
   const timeoutSecs = Math.max(30, Math.round(timeoutMs / 1000))
   const isCheap = String(actorId || '').toLowerCase().includes('cheap')
@@ -445,13 +537,13 @@ export async function runApifyActorScrape(actorId, inputPayload, timeoutMs = 600
     })
 
     let currentInput = { ...inputPayload }
-    if (isCheap && !(Number(currentInput.maxTotalChargeUsd) > 0)) {
-      currentInput.maxTotalChargeUsd = cheapChargeCapUsd(requestedItems)
+    if (!(Number(currentInput.maxTotalChargeUsd) > 0)) {
+      currentInput.maxTotalChargeUsd = actorChargeCapUsd(actorId, requestedItems)
     }
     const callOptions = {
       waitSecs: timeoutSecs,
       maxItems: isCheap ? requestedItems : datasetLimitForInput(currentInput),
-      ...(isCheap ? { maxTotalChargeUsd: currentInput.maxTotalChargeUsd } : {}),
+      maxTotalChargeUsd: currentInput.maxTotalChargeUsd,
     }
 
     let run
@@ -491,6 +583,15 @@ export async function runApifyActorScrape(actorId, inputPayload, timeoutMs = 600
       // call() returns usageTotalUsd=0; re-read the run endpoint until
       // the real charge settles (null = unknown, never a fake $0).
       const settled = await settleApifyRunCost(client, run)
+      if (Number(settled?.costUsd) > 0) recordDailyApifySpendUsd(settled.costUsd)
+      console.log('[Apify CostLedger]', JSON.stringify({
+        actor: actorId,
+        itemsRetrieved: items.length,
+        itemsDeduped: null,
+        itemsSaved: null,
+        costUsd: settled?.costUsd ?? null,
+        bucket: options?.bucket || null,
+      }))
       costTracker.trackApify({
         stage: actorId.includes('indeed') ? 'INDEED_FALLBACK_SCRAPE' : 'APIFY_ACTOR_SCRAPE',
         itemsScraped: items.length,
@@ -701,23 +802,29 @@ export async function fetchMarketJdCandidates(searchSpec, options = {}) {
     || searchSpec.query
     || 'Software Engineer'
   const resolvedSpecialization = options.specialization || searchSpec.specialization || 'general'
-  const resolvedLocation = (Array.isArray(options.locations) && options.locations[0]) || 'United States'
+  const resolvedExperienceBucket = options.experienceBucket || searchSpec.experienceBucket || '3-5'
+  const resolvedLocations = Array.isArray(options.locations) && options.locations.length > 0
+    ? options.locations
+    : ['United States']
+  const bucketLabel = options.bucketKey || searchSpec.bucketKey || `${resolvedRole}::${resolvedExperienceBucket}`
   const isHarvestApi = warnIfUnknownActor(actorId, 'fetchMarketJdCandidates').schema === 'harvest'
 
-  const actorInput = isHarvestApi
-    ? buildHarvestActorInput({
-        role: resolvedRole,
-        specialization: resolvedSpecialization,
-        location: resolvedLocation,
-        maxItems: targetCandidates,
-      })
-    : buildApifyJdScraperInput(resolvedRole, {
-        specialization: resolvedSpecialization,
-        titles: options.titles,
-        locations: options.locations || ['United States', 'Remote', 'New York, NY', 'San Francisco, CA'],
-        rows: targetCandidates,
-        actorInput: options.actorInput,
-      })
+  if (isDailyApifyBudgetExceeded()) {
+    throw new Error(`[Apify JdScraper] Daily Apify spend hard-stop reached (spent=$${getDailyApifySpendUsd().toFixed(4)}, limit=$${process.env.APIFY_DAILY_BUDGET_USD}). Blocking bucket "${bucketLabel}".`)
+  }
+
+  const actorInput = buildActorInputFor(actorId, {
+    role: resolvedRole,
+    specialization: resolvedSpecialization,
+    titles: options.titles,
+    locations: resolvedLocations,
+    maxItems: targetCandidates,
+    experienceBucket: resolvedExperienceBucket,
+    actorInput: options.actorInput,
+  })
+  if (!(Number(actorInput.maxTotalChargeUsd) > 0)) {
+    actorInput.maxTotalChargeUsd = actorChargeCapUsd(actorId, targetCandidates)
+  }
 
   return await apifyKeyPool.executeWithRetry(async (activeToken) => {
     // Set 300s (5-minute) timeout so LinkedIn scraper has time to paginate and retrieve 100 items without dropping
@@ -727,16 +834,18 @@ export async function fetchMarketJdCandidates(searchSpec, options = {}) {
       timeoutSecs,
       maxRetries: 3,
     })
-    console.log(`[Apify JdScraper] Starting Actor run "${actorId}" for query: "${resolvedRole}" (Target: ${targetCandidates} JDs, Timeout: ${timeoutSecs}s)...`)
+    console.log(`[Apify JdScraper] Starting Actor run "${actorId}" for query: "${resolvedRole}" (Target: ${targetCandidates} JDs, Timeout: ${timeoutSecs}s, Cap: $${actorInput.maxTotalChargeUsd})...`)
 
     let currentInput = { ...actorInput }
     let run
     const waitSecs = isHarvestApi ? 45 : timeoutSecs
+    const callOptions = {
+      waitSecs,
+      maxItems: targetCandidates,
+      maxTotalChargeUsd: currentInput.maxTotalChargeUsd,
+    }
     try {
-      run = await client.actor(actorId).call(currentInput, {
-        waitSecs,
-        maxItems: targetCandidates,
-      })
+      run = await client.actor(actorId).call(currentInput, callOptions)
     } catch (callErr) {
       if (/residential|proxy/i.test(callErr.message) && currentInput?.proxy?.apifyProxyGroups) {
         console.warn(`[Apify JdScraper] Residential proxy rejected (${callErr.message}). Retrying with default Apify proxy...`)
@@ -747,6 +856,7 @@ export async function fetchMarketJdCandidates(searchSpec, options = {}) {
         run = await client.actor(actorId).call(currentInput, {
           waitSecs: timeoutSecs,
           maxItems: targetCandidates,
+          maxTotalChargeUsd: currentInput.maxTotalChargeUsd,
         })
       } else {
         throw callErr
@@ -762,43 +872,94 @@ export async function fetchMarketJdCandidates(searchSpec, options = {}) {
       clean: true,
     })
 
-    // Normalize HarvestAPI & legacy schema to canonical candidate JD schema
+    const primaryRawCount = Array.isArray(items) ? items.length : 0
+
+    // Normalize HarvestAPI, cheap_scraper, & legacy schema to canonical candidate JD schema
     let candidates = (items || []).map((item) => ({
-      title: item.title || item.jobTitle || resolvedRole,
-      company: item.company?.name || item.companyName || item.company || 'Enterprise Employer',
+      sourceJobId: String(item.id || item.jobId || item.jk || '').trim() || undefined,
+      title: item.title || item.jobTitle || item.positionName || resolvedRole,
+      company: normalizeCompanyString(item.company?.name || item.companyName || item.company),
       location: typeof item.location === 'object' ? (item.location?.name || item.location?.city || item.location?.label || 'United States') : (item.location || 'United States'),
-      description: item.descriptionText || item.description || item.text || item.body || '',
+      description: item.descriptionText || item.description || item.jobDescription || item.text || item.body || '',
       url: item.linkedinUrl || item.url || item.link || '',
     })).filter((j) => j.description && j.description.length >= 100)
+
+    const primaryAfterDescCount = candidates.length
+    candidates = deduplicateJds(candidates)
+    const primaryAfterDedupeCount = candidates.length
+
+    if (primaryRawCount >= 10 && primaryAfterDedupeCount <= Math.max(2, Math.floor(primaryRawCount * 0.25))) {
+      console.error(`[Apify JdScraper] ALARM: Extreme dedupe drop on "${actorId}" (${bucketLabel}): retrieved=${primaryRawCount} -> descValid=${primaryAfterDescCount} -> afterDedupe=${primaryAfterDedupeCount}`)
+    } else {
+      console.log(`[Apify JdScraper] Funnel "${actorId}" (${bucketLabel}): retrieved=${primaryRawCount} -> afterDedupe=${primaryAfterDedupeCount}`)
+    }
 
     // Strict Domain Relevance & False-Positive Disqualification Guard
     candidates = filterJdsByDomainRelevance(candidates, resolvedRole, resolvedSpecialization)
 
-    // Failsafe secondary actor fallback if primary actor returns < 8 descriptions
-    if (candidates.length < 8) {
-      console.warn(`[Apify JdScraper] Primary scrape returned low sample (${items?.length || 0}). Trying secondary fallback (misceres/indeed-scraper)...`)
+    // Settle & log PRIMARY actor cost immediately (even if it fails/errors later)
+    let primaryCostUsd = null
+    try {
+      const settled = await settleApifyRunCost(client, run)
+      primaryCostUsd = settled?.costUsd ?? null
+      if (Number(primaryCostUsd) > 0) recordDailyApifySpendUsd(primaryCostUsd)
+      console.log('[Apify CostLedger]', JSON.stringify({
+        actor: actorId,
+        itemsRetrieved: primaryRawCount,
+        itemsDeduped: primaryAfterDedupeCount,
+        itemsSaved: candidates.length,
+        costUsd: primaryCostUsd,
+        bucket: bucketLabel,
+      }))
+      costTracker.trackApify({
+        stage: 'FULL_BUCKET_JD_SCRAPE',
+        itemsScraped: candidates.length,
+        durationMs: Date.now() - startTime,
+        costUsd: primaryCostUsd,
+      })
+    } catch (_) {}
+
+    // Bug 3: Primary 0 results => HARD ERROR/ALARM. NEVER auto-fire paid Indeed fallback!
+    if (candidates.length === 0) {
+      const msg = `[Apify JdScraper] Primary actor "${actorId}" returned 0 valid JDs (retrieved=${primaryRawCount}, afterDedupe=${primaryAfterDedupeCount}) for "${bucketLabel}" — refusing paid Indeed fallback.`
+      console.error(msg)
+      throw new Error(msg)
+    }
+
+    // Fallback ONLY allowed when primary returned valid-but-thin results (> 0 && < 8) AND daily budget allows
+    if (shouldAllowPaidFallback({ primaryCount: candidates.length, targetCount: 8 })) {
+      console.warn(`[Apify JdScraper] Primary scrape returned thin sample (${candidates.length} > 0, < 8). Trying capped secondary fallback (misceres/indeed-scraper)...`)
       try {
         const indeedPosition = resolvedSpecialization && resolvedSpecialization !== 'general' && !resolvedRole.toLowerCase().includes(resolvedSpecialization.toLowerCase())
           ? `${resolvedSpecialization} ${resolvedRole}`
           : resolvedRole
+        const fallbackCap = indeedChargeCapUsd(targetCandidates)
         const fallbackItems = await runApifyActorScrape('misceres/indeed-scraper', {
           position: indeedPosition,
           country: 'US',
           location: 'United States',
           maxItems: targetCandidates,
-        }, Math.min(45000, timeoutMs))
+          maxTotalChargeUsd: fallbackCap,
+        }, Math.min(45000, timeoutMs), { bucket: bucketLabel })
 
-        const fallbackCandidates = (fallbackItems || []).map((item) => ({
+        const fallbackRawCount = Array.isArray(fallbackItems) ? fallbackItems.length : 0
+        const mappedFallback = (fallbackItems || []).map((item) => ({
+          sourceJobId: String(item.id || item.jobId || item.jk || '').trim() || undefined,
           title: item.positionName || item.title || resolvedRole,
-          company: item.company?.name || item.companyName || item.company || 'Enterprise Employer',
+          company: normalizeCompanyString(item.company?.name || item.companyName || item.company),
           location: typeof item.location === 'object' ? (item.location?.name || item.location?.city || item.location?.label || 'United States') : (item.location || 'United States'),
           description: item.descriptionText || item.description || item.jobDescription || item.text || item.body || '',
           url: item.linkedinUrl || item.url || item.link || '',
         })).filter((j) => j.description && j.description.length >= 100)
+        const fallbackDeduped = deduplicateJds(mappedFallback)
+        if (fallbackRawCount >= 10 && fallbackDeduped.length <= Math.max(2, Math.floor(fallbackRawCount * 0.25))) {
+          console.error(`[Apify JdScraper] ALARM: Extreme dedupe drop on Indeed fallback (${bucketLabel}): retrieved=${fallbackRawCount} -> afterDedupe=${fallbackDeduped.length}`)
+        }
+        console.log(`[Apify JdScraper] Fallback funnel (${bucketLabel}): retrieved=${fallbackRawCount} -> afterDedupe=${fallbackDeduped.length}`)
 
-        if (fallbackCandidates.length >= 8) {
-          console.log(`[Apify JdScraper] Secondary fallback succeeded with ${fallbackCandidates.length} candidate items.`)
-          candidates = fallbackCandidates
+        if (fallbackDeduped.length >= 8) {
+          console.log(`[Apify JdScraper] Secondary fallback succeeded with ${fallbackDeduped.length} candidate items.`)
+          candidates = fallbackDeduped
         }
       } catch (fbErr) {
         console.warn(`[Apify JdScraper] Secondary fallback also failed: ${fbErr.message}`)
@@ -806,17 +967,7 @@ export async function fetchMarketJdCandidates(searchSpec, options = {}) {
     }
 
     const durationMs = Date.now() - startTime
-    console.log(`[Apify JdScraper] Run finished in ${durationMs}ms. Retrieved ${candidates.length} candidate items.`)
-
-    try {
-      const settled = await settleApifyRunCost(client, run)
-      costTracker.trackApify({
-        stage: 'FULL_BUCKET_JD_SCRAPE',
-        itemsScraped: candidates.length,
-        durationMs,
-        costUsd: settled.costUsd,
-      })
-    } catch (_) {}
+    console.log(`[Apify JdScraper] Run finished in ${durationMs}ms. Funnel saved=${candidates.length} candidate items (bucket="${bucketLabel}").`)
 
     return {
       candidates,
@@ -824,6 +975,12 @@ export async function fetchMarketJdCandidates(searchSpec, options = {}) {
       actorId,
       runId: run.id,
       durationMs,
+      costUsd: primaryCostUsd,
+      funnel: {
+        retrieved: primaryRawCount,
+        afterDedupe: primaryAfterDedupeCount,
+        saved: candidates.length,
+      },
     }
   }, { maxAttempts: maxRetries })
 }

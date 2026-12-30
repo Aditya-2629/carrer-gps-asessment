@@ -16,8 +16,10 @@ import ReportJob from '../../models/ReportJob.js'
 import { inFlightFastCatch } from '../../agents/resume/market/marketJdRetriever.js'
 import { runDetachedBackgroundScrape, executeBucketRefresh, JD_TARGET_COUNT } from './marketJdJobs.js'
 import { runSelfLearningRollup } from '../../agents/resume/market/marketLearning.js'
+import { isDailyApifyBudgetExceeded, getDailyApifySpendUsd } from '../../integrations/apify/apifyJdScraper.js'
 
 export { JD_TARGET_COUNT }
+export const MAX_CONSECUTIVE_FAILURES = 3
 
 /**
  * Sprint 3: deterministic enrichment eligibility check.
@@ -43,8 +45,50 @@ let tickRunning = false // Round15 sync tick mutex (neeche)
 let lastEnrichmentFinishedAt = null
 let lastRunAt = null
 let currentBucket = null
-let schedulerStatus = 'idle' // 'idle' | 'enriching' | 'deferred_traffic_active' | 'cooling_down'
+let schedulerStatus = 'idle' // 'idle' | 'enriching' | 'deferred_traffic_active' | 'cooling_down' | 'circuit_open' | 'budget_paused'
 let deferredReason = null
+let consecutiveFailures = 0
+let circuitBroken = false
+
+export function getSchedulerCircuitState() {
+  return { consecutiveFailures, circuitBroken, status: schedulerStatus }
+}
+
+export function resetSchedulerStateForTest() {
+  isEnriching = false
+  tickRunning = false
+  lastEnrichmentFinishedAt = null
+  lastRunAt = null
+  currentBucket = null
+  schedulerStatus = 'idle'
+  deferredReason = null
+  consecutiveFailures = 0
+  circuitBroken = false
+}
+
+export function isMarketAutoSchedulerEnabled() {
+  // Bug 4: Default OFF — ONLY enable when explicitly opted in!
+  return process.env.ENABLE_MARKET_AUTO_SCHEDULER === 'true'
+}
+
+export function recordSchedulerOutcome({ bucketKey, prevCount = 0, result = null, error = null } = {}) {
+  const newCount = Number(result?.jobCount ?? result?.totalJobs ?? 0) || 0
+  const ok = !error && Boolean(result?.success) && (newCount > prevCount || Number(result?.addedCount || 0) > 0)
+  if (ok) {
+    consecutiveFailures = 0
+    console.log(`[MarketAutoScheduler] Successfully completed ${bucketKey} (jobCount: ${prevCount} -> ${newCount}). Cooldown started (10m).`)
+    return { ok: true, circuitBroken: false, consecutiveFailures }
+  }
+  consecutiveFailures += 1
+  const reason = error?.message || result?.error || result?.reason || `success=${Boolean(result?.success)} jobCount=${prevCount}->${newCount}`
+  console.error(`[MarketAutoScheduler] FAILED ${bucketKey} (${consecutiveFailures}/${MAX_CONSECUTIVE_FAILURES}): ${reason}`)
+  if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+    circuitBroken = true
+    schedulerStatus = 'circuit_open'
+    console.error(`[MarketAutoScheduler] ALARM: Circuit breaker OPEN after ${consecutiveFailures} consecutive failures — pausing scheduler.`)
+  }
+  return { ok: false, circuitBroken, consecutiveFailures }
+}
 
 /**
  * Traffic & Load Guard: Checks whether the system is truly idle.
@@ -161,6 +205,18 @@ export async function checkAndScheduleStaleBuckets() {
 }
 
 async function checkAndScheduleStaleBucketsInner() {
+  if (circuitBroken) {
+    schedulerStatus = 'circuit_open'
+    console.warn(`[MarketAutoScheduler] Circuit breaker OPEN (${consecutiveFailures} consecutive failures). Skipping tick.`)
+    return
+  }
+
+  if (isDailyApifyBudgetExceeded()) {
+    schedulerStatus = 'budget_paused'
+    console.warn(`[MarketAutoScheduler] ALARM: Daily Apify spend hard-stop reached (spent=$${getDailyApifySpendUsd().toFixed(4)}, limit=$${process.env.APIFY_DAILY_BUDGET_USD}). Skipping tick.`)
+    return
+  }
+
   if (isEnriching) {
     console.log(`[MarketAutoScheduler] Already enriching bucket "${currentBucket}". Skipping tick.`)
     return
@@ -237,25 +293,27 @@ async function checkAndScheduleStaleBucketsInner() {
 
     console.log(`[MarketAutoScheduler] Starting isolated ${isEnrichmentTask ? '35->100 JD enrichment' : 'monthly refresh'} for bucket: "${targetBucket.bucketKey}"`)
 
+    const prevCount = Number(targetBucket.jobCount) || 0
     try {
+      let res = null
       if (isEnrichmentTask) {
-        const res = await runDetachedBackgroundScrape(targetBucket.bucketKey)
+        res = await runDetachedBackgroundScrape(targetBucket.bucketKey)
         const reachedTarget = Boolean(res?.success && (Number(res?.jobCount) || 0) >= JD_TARGET_COUNT)
         await JobMarketBucket.updateOne(
           { bucketKey: targetBucket.bucketKey },
           { $set: { needsFullEnrichment: !reachedTarget } }
         ).catch(() => {})
       } else {
-        await executeBucketRefresh(targetBucket.bucketKey, { source: 'auto_scheduler' })
+        res = await executeBucketRefresh(targetBucket.bucketKey, { source: 'auto_scheduler' })
       }
-      console.log(`[MarketAutoScheduler] Successfully completed ${targetBucket.bucketKey}. Cooldown started (10m).`)
+      recordSchedulerOutcome({ bucketKey: targetBucket.bucketKey, prevCount, result: res })
     } catch (bucketErr) {
-      console.error(`[MarketAutoScheduler] Error processing ${targetBucket.bucketKey}:`, bucketErr.message)
+      recordSchedulerOutcome({ bucketKey: targetBucket.bucketKey, prevCount, error: bucketErr })
     } finally {
       isEnriching = false
       currentBucket = null
       lastEnrichmentFinishedAt = new Date()
-      schedulerStatus = 'cooling_down'
+      if (!circuitBroken) schedulerStatus = 'cooling_down'
     }
   } catch (error) {
     console.error('[MarketAutoScheduler] Error in scheduler tick:', error.message)
@@ -269,11 +327,9 @@ async function checkAndScheduleStaleBucketsInner() {
  * Initializes the background scheduler on server startup.
  */
 export function initMarketAutoScheduler() {
-  const isEnabled =
-    process.env.ENABLE_MARKET_AUTO_SCHEDULER === 'true' ||
-    (process.env.NODE_ENV === 'production' && process.env.ENABLE_MARKET_AUTO_SCHEDULER !== 'false')
+  const isEnabled = isMarketAutoSchedulerEnabled()
   if (!isEnabled) {
-    console.log('[MarketAutoScheduler] Disabled in local/dev (set ENABLE_MARKET_AUTO_SCHEDULER=true to enable).')
+    console.log('[MarketAutoScheduler] Disabled (default OFF — set ENABLE_MARKET_AUTO_SCHEDULER=true to enable).')
     return
   }
 

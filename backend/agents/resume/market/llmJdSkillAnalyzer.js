@@ -86,14 +86,50 @@ export function parseLlmJson(rawOutput) {
 export const BATCH_SIZE = 10
 export const MICRO_BATCH_SIZE = 5
 
-/** URL canonical form: scheme/www/query/fragment hatao, taaki tracking
- * param wala variant duplicate na bane (TeamF 28 Dec). */
+/** URL canonical form: scheme/www/fragment hatao, tracking params hatao,
+ * par known job-id query params (jk, currentJobId, gh_jid, jobId, id)
+ * preserve karo taaki 83 Indeed viewjob?jk=... 1 mein collapse na hon. */
+const PRESERVED_JOB_ID_PARAMS = ['jk', 'currentjobid', 'gh_jid', 'jobid', 'id']
+
 export function normalizeJdUrl(rawUrl) {
-  let u = String(rawUrl || '').trim().toLowerCase()
+  let u = String(rawUrl || '').trim()
   if (!u) return ''
-  u = u.replace(/^https?:\/\//, '').replace(/^www\./, '')
-  u = u.split(/[?#]/)[0].replace(/\/+$/, '')
-  return u
+  try {
+    const withScheme = /^https?:\/\//i.test(u) ? u : `https://${u}`
+    const parsed = new URL(withScheme)
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '')
+    const path = parsed.pathname.toLowerCase().replace(/\/+$/, '')
+    const kept = []
+    for (const [k, v] of parsed.searchParams.entries()) {
+      const kl = String(k || '').toLowerCase()
+      if (PRESERVED_JOB_ID_PARAMS.includes(kl) && String(v || '').trim()) {
+        kept.push([kl, String(v).trim().toLowerCase()])
+      }
+    }
+    kept.sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]))
+    const qs = kept.length > 0
+      ? `?${kept.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')}`
+      : ''
+    return `${host}${path}${qs}`
+  } catch {
+    let fallback = u.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '')
+    const hashIdx = fallback.indexOf('#')
+    if (hashIdx !== -1) fallback = fallback.slice(0, hashIdx)
+    const qIdx = fallback.indexOf('?')
+    if (qIdx === -1) return fallback.replace(/\/+$/, '')
+    const base = fallback.slice(0, qIdx).replace(/\/+$/, '')
+    const rawParams = fallback.slice(qIdx + 1).split('&').filter(Boolean)
+    const kept = []
+    for (const pair of rawParams) {
+      const eq = pair.indexOf('=')
+      if (eq === -1) continue
+      const k = pair.slice(0, eq).trim().toLowerCase()
+      const v = pair.slice(eq + 1).trim().toLowerCase()
+      if (PRESERVED_JOB_ID_PARAMS.includes(k) && v) kept.push(`${k}=${v}`)
+    }
+    kept.sort()
+    return kept.length > 0 ? `${base}?${kept.join('&')}` : base
+  }
 }
 
 /**
@@ -121,11 +157,15 @@ export function deduplicateJds(jds = []) {
     const cleanUrl = rawUrl ? normalizeJdUrl(rawUrl) : ''
     const linkedinJobId = cleanUrl.match(/linkedin\.com\/jobs\/view\/(?:[^/?#]*-)?(\d{6,})/)?.[1] || ''
 
-    const sourceJobId = job.sourceJobId || job.id || job.jobId || ''
+    const sourceJobId = job.sourceJobId || job.id || job.jobId || job.jk || ''
     const cleanId = sourceJobId ? String(sourceJobId).trim().toLowerCase() : ''
 
     const title = String(job.title || job.jobTitle || '').toLowerCase().replace(/\s+/g, ' ').trim()
-    const company = String(job.company || job.companyName || '').toLowerCase().replace(/\s+/g, ' ').trim()
+    const rawCompany = job.company && typeof job.company === 'object'
+      ? (job.company.name || job.company.title || job.company.label || job.company.companyName || '')
+      : (job.company || job.companyName || '')
+    const companyStr = String(rawCompany || '').toLowerCase().replace(/\s+/g, ' ').trim()
+    const company = companyStr === '[object object]' ? '' : companyStr
     const location = String(typeof job.location === 'object' ? (job.location?.name || job.location?.city || '') : (job.location || ''))
       .toLowerCase().replace(/\s+/g, ' ').trim()
     const companyKey = company.replace(/\b(inc|llc|corp|corporation|ltd|co)\b\.?/gi, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()

@@ -33,7 +33,7 @@ import { buildAdminUpdatedResume } from '../utils/adminUpdatedResume.js'
 import { adminCacheGet, adminCacheSet, adminCacheInvalidate, adminCacheGetStale } from '../utils/adminCache.js'
 import { cascadeDeleteCandidateData } from '../utils/candidateDeletion.js' // Round20 poora PII cascade
 import { canonicalOverallScore, CANONICAL_SCORE_SELECT } from '../utils/unlockedQualityFixes.js'
-import { resolveCanonicalIdentity } from '../utils/canonicalIdentity.js'
+import { resolveCanonicalIdentity, isFunnelUnknown } from '../utils/canonicalIdentity.js'
 
 /** Attempts (exact timestamps) for a set of raw user docs, keyed by id.
  *  One ReportJob query for the page; AgentRun fallback only for users
@@ -1198,6 +1198,8 @@ export async function getCandidateDossier(req, res) {
     const f90 = (ans.funnel90d && typeof ans.funnel90d === 'object') ? ans.funnel90d : {}
     const mergedAns = { ...rAns, ...ans }
     const mergedF90 = { ...f90, ...fs }
+    const dossierFunnelUnknown = isFunnelUnknown(mergedAns)
+    const nullIfUnknown = (v) => (dossierFunnelUnknown ? null : (v ?? null))
 
     const questionnaireInputs = {
       name: mergedAns.name || leadInfo.candidateName || null,
@@ -1215,13 +1217,13 @@ export async function getCandidateDossier(req, res) {
       externalHelp: mergedAns.externalHelp ?? null,
       weeklyOutreach: mergedAns.outreach ?? mergedAns.outreachPerWeek ?? mergedAns.weeklyOutreach ?? null,
       monthlyReferrals: mergedAns.referralsMonth ?? mergedAns.referralsPerMonth ?? mergedAns.monthlyReferrals ?? null,
-      applications90d: mergedF90.applications90d ?? mergedAns.applications90d ?? mergedAns.apps30d ?? null,
-      screens90d: mergedF90.recruiterScreens ?? mergedF90.screens ?? mergedF90.screens90d ?? mergedAns.recruiterScreens ?? mergedAns.screens90d ?? null,
-      assessments90d: mergedF90.assessments ?? mergedF90.assessments90d ?? mergedAns.assessments ?? mergedAns.assessments90d ?? null,
-      aiScreens90d: mergedF90.aiInterviews ?? mergedF90.aiScreens90d ?? mergedAns.aiInterviews ?? mergedAns.aiScreens90d ?? null,
-      liveTechnicals90d: mergedF90.technicalRounds ?? mergedF90.technicals ?? mergedF90.liveTechnicals90d ?? mergedAns.technicalRounds ?? null,
-      finalRounds90d: mergedF90.finalRounds ?? mergedF90.finals ?? mergedF90.finalRounds90d ?? mergedAns.finalRounds ?? null,
-      offers90d: mergedF90.offers ?? mergedF90.offers90d ?? mergedAns.offers ?? null,
+      applications90d: nullIfUnknown(mergedF90.applications90d ?? mergedAns.applications90d ?? mergedAns.apps30d),
+      screens90d: nullIfUnknown(mergedF90.recruiterScreens ?? mergedF90.screens ?? mergedF90.screens90d ?? mergedAns.recruiterScreens ?? mergedAns.screens90d),
+      assessments90d: nullIfUnknown(mergedF90.assessments ?? mergedF90.assessments90d ?? mergedAns.assessments ?? mergedAns.assessments90d),
+      aiScreens90d: nullIfUnknown(mergedF90.aiInterviews ?? mergedF90.aiScreens90d ?? mergedAns.aiInterviews ?? mergedAns.aiScreens90d),
+      liveTechnicals90d: nullIfUnknown(mergedF90.technicalRounds ?? mergedF90.technicals ?? mergedF90.liveTechnicals90d ?? mergedAns.technicalRounds),
+      finalRounds90d: nullIfUnknown(mergedF90.finalRounds ?? mergedF90.finals ?? mergedF90.finalRounds90d ?? mergedAns.finalRounds),
+      offers90d: nullIfUnknown(mergedF90.offers ?? mergedF90.offers90d ?? mergedAns.offers),
       offerStatus: mergedF90.joiningStatus ?? mergedAns.offerStatus ?? null,
       biggestChallenge: mergedAns.biggestChallenge ?? null,
       alreadyTried: Array.isArray(mergedAns.alreadyTried) ? mergedAns.alreadyTried : (mergedAns.alreadyTried ? [mergedAns.alreadyTried] : []),
@@ -1267,13 +1269,13 @@ export async function getCandidateDossier(req, res) {
         referralsPerMonth: ans.referralsMonth || null,
       },
       funnel90d: {
-        applications90d: f90.applications90d ?? ans.applications90d ?? ans.apps30d ?? null,
-        recruiterScreens: f90.recruiterScreens ?? f90.screens ?? ans.recruiterScreens ?? null,
-        assessments: f90.assessments ?? ans.assessments ?? null,
-        aiInterviews: f90.aiInterviews ?? ans.aiInterviews ?? null,
-        technicalRounds: f90.technicalRounds ?? f90.technicals ?? ans.technicalRounds ?? null,
-        finalRounds: f90.finalRounds ?? f90.finals ?? ans.finalRounds ?? null,
-        offers: f90.offers ?? ans.offers ?? null,
+        applications90d: nullIfUnknown(f90.applications90d ?? ans.applications90d ?? ans.apps30d),
+        recruiterScreens: nullIfUnknown(f90.recruiterScreens ?? f90.screens ?? ans.recruiterScreens),
+        assessments: nullIfUnknown(f90.assessments ?? ans.assessments),
+        aiInterviews: nullIfUnknown(f90.aiInterviews ?? ans.aiInterviews),
+        technicalRounds: nullIfUnknown(f90.technicalRounds ?? f90.technicals ?? ans.technicalRounds),
+        finalRounds: nullIfUnknown(f90.finalRounds ?? f90.finals ?? ans.finalRounds),
+        offers: nullIfUnknown(f90.offers ?? ans.offers),
         joiningStatus: f90.joiningStatus || null,
       },
       challengesAndHistory: {
@@ -1312,13 +1314,13 @@ export async function getCandidateDossier(req, res) {
       externalHelp: ans.externalHelp ?? null,
       weeklyOutreach: ans.outreach ?? null,
       monthlyReferrals: ans.referralsMonth ?? null,
-      applications90d: f90.applications90d ?? ans.applications90d ?? ans.apps30d ?? null,
-      recruiterScreens: f90.recruiterScreens ?? f90.screens ?? ans.recruiterScreens ?? null,
-      assessments: f90.assessments ?? ans.assessments ?? null,
-      aiInterviews: f90.aiInterviews ?? ans.aiInterviews ?? null,
-      technicalRounds: f90.technicalRounds ?? f90.technicals ?? ans.technicalRounds ?? null,
-      finalRounds: f90.finalRounds ?? f90.finals ?? ans.finalRounds ?? null,
-      offers: f90.offers ?? ans.offers ?? null,
+      applications90d: nullIfUnknown(f90.applications90d ?? ans.applications90d ?? ans.apps30d),
+      recruiterScreens: nullIfUnknown(f90.recruiterScreens ?? f90.screens ?? ans.recruiterScreens),
+      assessments: nullIfUnknown(f90.assessments ?? ans.assessments),
+      aiInterviews: nullIfUnknown(f90.aiInterviews ?? ans.aiInterviews),
+      technicalRounds: nullIfUnknown(f90.technicalRounds ?? f90.technicals ?? ans.technicalRounds),
+      finalRounds: nullIfUnknown(f90.finalRounds ?? f90.finals ?? ans.finalRounds),
+      offers: nullIfUnknown(f90.offers ?? ans.offers),
       offerStatus: f90.joiningStatus ?? ans.offerStatus ?? null,
       biggestChallenge: ans.biggestChallenge ?? null,
       alreadyTried: ans.alreadyTried || [],

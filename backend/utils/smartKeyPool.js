@@ -206,11 +206,14 @@ export class SmartKeyPool {
       } catch (err) {
         lastError = err
 
+        const errMsg = String(err?.message || err || '')
+        const isHardUsageLimit = /monthly usage hard limit exceeded|hard limit exceeded/i.test(errMsg)
         const isProviderHttpError =
+          isHardUsageLimit ||
           err.statusCode === 401 ||
           err.statusCode === 403 ||
           err.statusCode === 429 ||
-          /rate limit|quota exceeded|quota|invalid token|unauthorized|forbidden|cooldown|credit limit|exhausted|insufficient balance|free users are limited|limited to \d+ runs/i.test(err?.message || '')
+          /rate limit|quota exceeded|quota|invalid token|unauthorized|forbidden|cooldown|credit limit|exhausted|insufficient balance|free users are limited|limited to \d+ runs/i.test(errMsg)
 
         if (!isProviderHttpError) {
           // Local Mongoose validation error or JS syntax error — rethrow immediately!
@@ -218,7 +221,27 @@ export class SmartKeyPool {
           throw err
         }
 
-        // Safeguard single-key setups:
+        // Immediate lockout on Monthly usage hard limit exceeded — NEVER retry after 3s!
+        if (isHardUsageLimit) {
+          const lockoutMs = 24 * 60 * 60 * 1000
+          this.cooldowns.set(currentKey, Date.now() + lockoutMs)
+          const rr = keyPools[this.poolKey]
+          if (rr) rr.recordFailure(currentKey, err.statusCode || 403, 'Monthly usage hard limit exceeded')
+          const oldIdx = this.keys.indexOf(currentKey)
+          if (oldIdx !== -1 && this.keys.length > 1) {
+            this.keys.splice(oldIdx, 1)
+            this.keys.push(currentKey)
+          }
+          const keySuffix = currentKey.length > 4 ? currentKey.slice(-4) : currentKey
+          console.error(`[SmartKeyPool:${this.serviceName}] HARD LOCKOUT key (...${keySuffix}) — Monthly usage hard limit exceeded. Immediate lockout (24h), 0 retries.`)
+          if (this.keys.length <= 1) {
+            lastError = err
+            break
+          }
+          continue
+        }
+
+        // Safeguard single-key setups (non-hard-limit transient provider errors only):
         if (this.keys.length <= 1) {
           console.warn(`[SmartKeyPool:${this.serviceName}] Single key encountered provider error (${err.message || err}). Retrying once after 3s backoff instead of setting 20-minute lockout.`)
           const backoff = options.backoffMs !== undefined ? options.backoffMs : 3000
