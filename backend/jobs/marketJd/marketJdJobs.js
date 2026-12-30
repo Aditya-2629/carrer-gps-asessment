@@ -17,6 +17,9 @@ import {
   buildSearchSpecification,
   buildApifyJdScraperInput,
   buildHarvestActorInput,
+  buildActorInputFor,
+  normalizeScrapedJd,
+  createRetryBudget,
   filterJdsBySeniority,
   filterJdsByDomainRelevance,
   runApifyActorScrape,
@@ -367,65 +370,54 @@ export async function fetchFastCatchJds({
   const fastCatchCount = Math.max(10, parseInt(targetCount || 15, 10))
   console.log(`[MarketJdJobs] Starting Real Fast-Catch scrape for role: "${targetRoleTitle}" (Bucket: ${expBucket}, Specialization: ${resolvedSpecialization}, Target: ${fastCatchCount} JDs, Timeout: ${timeoutMs}ms)...`)
 
-  // Attempt 1: Fast API-based actor (harvestapi/linkedin-job-search)
+  // Attempt 1: Default actor (cheap_scraper/linkedin-job-scraper; rollback via APIFY_JOB_ACTOR_ID)
   const actorId = process.env.APIFY_JOB_ACTOR_ID || DEFAULT_APIFY_JOB_ACTOR
-  const isHarvestApi = actorId.includes('harvestapi')
-
+  const retryBudget = createRetryBudget(fastCatchCount)
   const searchRoleTitle = targetRoleTitle
-  const actorInput = isHarvestApi
-    ? buildHarvestActorInput({
-        role: searchRoleTitle,
-        specialization: resolvedSpecialization,
-        location: 'United States',
-        maxItems: fastCatchCount,
-        experienceBucket: expBucket,
-      })
-    : buildApifyJdScraperInput(`${searchRoleTitle} ${resolvedSpecialization !== 'general' ? resolvedSpecialization : ''}`.trim(), {
-        locations: ['United States', 'Remote', 'New York, NY', 'San Francisco, CA'],
-        rows: fastCatchCount,
-        maxJobs: fastCatchCount,
-      })
+  const actorInput = buildActorInputFor(actorId, {
+    role: searchRoleTitle,
+    specialization: resolvedSpecialization,
+    location: 'United States',
+    locations: ['United States'],
+    maxItems: fastCatchCount,
+    experienceBucket: expBucket,
+  })
 
   let primaryItems = []
   let primaryError = null
   try {
-    primaryItems = await runApifyActorScrape(actorId, actorInput, Math.min(timeoutMs, 120000))
+    primaryItems = await runApifyActorScrape(actorId, actorInput, Math.min(timeoutMs, 120000), { retryBudget })
   } catch (primErr) {
     primaryError = primErr
-    console.warn(`[MarketJdJobs] Primary scrape attempt encountered error: ${primErr.message}`)
+    // Treat full budget as spent on error — zero re-spend
+    retryBudget.reserved = retryBudget.maxItems
+    console.warn(`[MarketJdJobs] Primary scrape attempt encountered error (budget marked spent): ${primErr.message}`)
   }
 
   // Task 2: Log [FastCatch] bucket=<key> query="<role>" items=<count> error=<msg> clearly on every Apify run
   console.log(`[FastCatch] bucket=${bucketKey || 'unknown'} query="${searchRoleTitle}" items=${primaryItems?.length || 0} error=${primaryError?.message || 'none'}`)
 
-  // Broader query retry if initial LinkedIn query returned < 5 JDs
-  if ((primaryItems?.length || 0) < 5) {
+  // Broader query retry ONLY if initial query returned < 5 JDs AND no primary error spent the budget
+  if (!primaryError && (primaryItems?.length || 0) < 5 && (retryBudget.maxItems - retryBudget.reserved) > 0) {
     const broaderRole = getBroaderRoleQuery(searchRoleTitle)
     console.warn(`[MarketJdJobs] Initial scrape returned low items (${primaryItems?.length || 0} < 5). Retrying once with broader query: "${broaderRole}"...`)
 
-    const broaderActorInput = isHarvestApi
-      ? {
-          jobTitles: [broaderRole, broaderRole.includes(' ') ? broaderRole.split(' ').slice(0, 2).join(' ') : broaderRole],
-          locations: ['United States', 'Remote'],
-          // Round 4: harvest maxItems per title x location hai —
-          // fastCatchCount seedha = 2x2=4 guna charge-risk tha.
-          maxItems: Math.max(1, Math.ceil(fastCatchCount / 4)),
-          postedLimit: 'month',
-          sortBy: 'relevance',
-        }
-      : buildApifyJdScraperInput(broaderRole, {
-          locations: ['United States', 'Remote', 'New York, NY', 'San Francisco, CA'],
-          rows: fastCatchCount,
-          maxJobs: fastCatchCount,
-        })
+    const broaderActorInput = buildActorInputFor(actorId, {
+      role: broaderRole,
+      specialization: resolvedSpecialization,
+      locations: ['United States', 'Remote'],
+      maxItems: Math.max(1, retryBudget.maxItems - retryBudget.reserved),
+      experienceBucket: expBucket,
+    })
 
     let broaderItems = []
     let broaderError = null
     try {
-      broaderItems = await runApifyActorScrape(actorId, broaderActorInput, Math.min(timeoutMs, 120000))
+      broaderItems = await runApifyActorScrape(actorId, broaderActorInput, Math.min(timeoutMs, 120000), { retryBudget })
     } catch (broadErr) {
       broaderError = broadErr
-      console.warn(`[MarketJdJobs] Broader retry attempt encountered error: ${broadErr.message}`)
+      retryBudget.reserved = retryBudget.maxItems
+      console.warn(`[MarketJdJobs] Broader retry attempt encountered error (budget marked spent): ${broadErr.message}`)
     }
 
     console.log(`[FastCatch] bucket=${bucketKey || 'unknown'} query="${broaderRole}" items=${broaderItems?.length || 0} error=${broaderError?.message || 'none'}`)
@@ -442,14 +434,10 @@ export async function fetchFastCatchJds({
     }
   }
 
-  // Filter valid text descriptions (at least 100 chars)
-  const rawJds = (primaryItems || []).map((item) => ({
-    title: item.title || item.jobTitle || targetRoleTitle,
-    company: normalizeCompanyString(item.company?.name || item.companyName || item.company),
-    location: typeof item.location === 'object' ? (item.location?.name || item.location?.city || item.location?.label || 'United States') : (item.location || 'United States'),
-    description: item.descriptionText || item.description || item.text || item.body || '',
-    url: item.linkedinUrl || item.url || item.link || '',
-  })).filter((j) => (j.description || '').length >= 100)
+  // Filter valid text descriptions (at least 100 chars) using null-safe canonical normalizer
+  const rawJds = (primaryItems || [])
+    .map((item) => normalizeScrapedJd(item, targetRoleTitle))
+    .filter((j) => (j.description || '').length >= 100)
 
   // Seniority post-scrape filter & domain relevance guard
   let validJds = filterJdsByDomainRelevance(filterJdsBySeniority(rawJds, expBucket), roleKey, resolvedSpecialization)

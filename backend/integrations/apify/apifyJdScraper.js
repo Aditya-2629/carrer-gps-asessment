@@ -11,8 +11,16 @@ import { ApifyClient } from 'apify-client'
 import { apifyKeyPool } from '../../utils/smartKeyPool.js'
 import { costTracker } from '../../utils/costTracker.js'
 import { settleApifyRunCost } from '../../utils/apifyRunCost.js'
+import {
+  CHEAP_APIFY_JOB_ACTOR,
+  cheapChargeCapUsd,
+  buildCheapActorInput,
+  normalizeScrapedJd,
+} from './cheapActorInput.js'
 
-export const DEFAULT_APIFY_JOB_ACTOR = 'harvestapi/linkedin-job-search'
+export { cheapChargeCapUsd, buildCheapActorInput, normalizeScrapedJd }
+
+export const DEFAULT_APIFY_JOB_ACTOR = CHEAP_APIFY_JOB_ACTOR
 export const FALLBACK_APIFY_JOB_ACTOR = 'misceres/indeed-scraper'
 export const DEFAULT_MAX_CANDIDATES = 100 // Scaled to 100 JDs
 export const DEFAULT_TIMEOUT_MS = 300000  // 5 minutes for 100 items
@@ -327,9 +335,91 @@ export function buildApifyJdScraperInput(targetRole = 'Software Engineer', optio
 }
 
 /**
+ * Retry budget helpers — ALWAYS reserve BEFORE invoking the actor call so
+ * a timeout/throw/empty dataset read cannot hide a billed run and re-spend.
+ */
+export function createRetryBudget(maxItems = 35) {
+  const cap = Number.isFinite(Number(maxItems)) && Number(maxItems) > 0 ? Math.floor(Number(maxItems)) : 35
+  return { maxItems: cap, reserved: 0, spent: 0 }
+}
+
+export function reserveRetryBudget(budget, amount) {
+  if (!budget || typeof budget !== 'object') return false
+  const n = Number(amount)
+  if (!Number.isFinite(n) || n <= 0) return false
+  const remaining = budget.maxItems - budget.reserved
+  if (n > remaining) return false
+  budget.reserved += n
+  return true
+}
+
+/**
+ * Attempt to salvage partial dataset items after an actor error.
+ * Returns null (NOT []) when dataset is missing or listItems fails so
+ * callers treat the full reserved budget as spent and never re-spend.
+ */
+export async function collectPartialAndAbort(client, run, limit = 100) {
+  if (!client || !run || !run.defaultDatasetId) return null
+  try {
+    const res = await client.dataset(run.defaultDatasetId).listItems({ limit, clean: true })
+    return Array.isArray(res?.items) ? res.items : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Actor-correct input builder for every scrape path.
+ */
+export function buildActorInputFor(actorId = DEFAULT_APIFY_JOB_ACTOR, params = {}) {
+  const id = String(actorId || DEFAULT_APIFY_JOB_ACTOR).toLowerCase()
+  const resolvedRole = params.role || params.title || params.query || 'Software Engineer'
+  const resolvedLocation = params.location || (Array.isArray(params.locations) && params.locations[0]) || 'United States'
+  const totalItems = Number.isFinite(Number(params.maxItems ?? params.rows)) && Number(params.maxItems ?? params.rows) > 0
+    ? Math.floor(Number(params.maxItems ?? params.rows))
+    : 35
+
+  if (id.includes('cheap')) {
+    return buildCheapActorInput({
+      role: resolvedRole,
+      specialization: params.specialization || 'general',
+      locations: Array.isArray(params.locations) && params.locations.length > 0 ? params.locations : [resolvedLocation],
+      maxItems: totalItems,
+      experienceBucket: params.experienceBucket || '3-5',
+      publishedAt: params.publishedAt || 'r2592000',
+    })
+  }
+  const { schema } = warnIfUnknownActor(actorId, 'buildActorInputFor')
+  if (schema === 'harvest') {
+    return buildHarvestActorInput({
+      role: resolvedRole,
+      specialization: params.specialization || 'general',
+      location: resolvedLocation,
+      maxItems: totalItems,
+      experienceBucket: params.experienceBucket || '3-5',
+    })
+  }
+  if (schema === 'indeed') {
+    return {
+      position: resolvedRole,
+      country: 'US',
+      location: resolvedLocation,
+      maxItems: totalItems,
+    }
+  }
+  return buildApifyJdScraperInput(resolvedRole, {
+    specialization: params.specialization || 'general',
+    titles: params.titles,
+    locations: Array.isArray(params.locations) && params.locations.length > 0 ? params.locations : [resolvedLocation],
+    rows: totalItems,
+    actorInput: params.actorInput,
+  })
+}
+
+/**
  * Generic runner for any Apify job scraping actor with proxy fallback and dataset retrieval.
  */
-export async function runApifyActorScrape(actorId, inputPayload, timeoutMs = 60000) {
+export async function runApifyActorScrape(actorId, inputPayload, timeoutMs = 60000, options = {}) {
   warnIfUnknownActor(actorId, 'runApifyActorScrape')
   if (apifyKeyPool.getKeyCount() === 0) {
     console.warn(`[Apify JdScraper] No Apify tokens configured in environment for "${actorId}".`)
@@ -338,6 +428,14 @@ export async function runApifyActorScrape(actorId, inputPayload, timeoutMs = 600
 
   const startTime = Date.now()
   const timeoutSecs = Math.max(30, Math.round(timeoutMs / 1000))
+  const isCheap = String(actorId || '').toLowerCase().includes('cheap')
+  const requestedItems = Number(inputPayload?.maxItems || inputPayload?.rows || 35) || 35
+  const budget = options?.retryBudget || null
+
+  // Reserve budget BEFORE the call (throw/timeout/empty dataset must NOT release reservation)
+  if (budget && !reserveRetryBudget(budget, requestedItems)) {
+    throw new Error(`[Apify JdScraper] Retry budget exhausted before call to "${actorId}" (requested=${requestedItems}, remaining=${budget.maxItems - budget.reserved}).`)
+  }
 
   return await apifyKeyPool.executeWithRetry(async (activeToken) => {
     const client = new ApifyClient({
@@ -347,12 +445,18 @@ export async function runApifyActorScrape(actorId, inputPayload, timeoutMs = 600
     })
 
     let currentInput = { ...inputPayload }
+    if (isCheap && !(Number(currentInput.maxTotalChargeUsd) > 0)) {
+      currentInput.maxTotalChargeUsd = cheapChargeCapUsd(requestedItems)
+    }
+    const callOptions = {
+      waitSecs: timeoutSecs,
+      maxItems: isCheap ? requestedItems : datasetLimitForInput(currentInput),
+      ...(isCheap ? { maxTotalChargeUsd: currentInput.maxTotalChargeUsd } : {}),
+    }
+
     let run
     try {
-      run = await client.actor(actorId).call(currentInput, {
-        waitSecs: timeoutSecs,
-        maxItems: datasetLimitForInput(currentInput),
-      })
+      run = await client.actor(actorId).call(currentInput, callOptions)
     } catch (callErr) {
       if (/residential|proxy/i.test(callErr.message) && currentInput?.proxy?.apifyProxyGroups) {
         console.warn(`[Apify JdScraper] Residential proxy rejected on "${actorId}" (${callErr.message}). Retrying with default Apify proxy...`)
@@ -360,26 +464,28 @@ export async function runApifyActorScrape(actorId, inputPayload, timeoutMs = 600
           ...currentInput,
           proxy: { useApifyProxy: true },
         }
-        run = await client.actor(actorId).call(currentInput, {
-          waitSecs: timeoutSecs,
-          maxItems: datasetLimitForInput(currentInput),
-        })
+        run = await client.actor(actorId).call(currentInput, callOptions)
       } else {
         throw callErr
       }
     }
 
+    const limit = datasetLimitForInput(currentInput)
     if (!run || !run.defaultDatasetId) {
-      return []
+      const partial = await collectPartialAndAbort(client, run, limit)
+      if (partial === null) {
+        throw new Error(`[Apify JdScraper] Run for "${actorId}" returned no readable dataset — treating reserved budget as spent.`)
+      }
+      return partial
     }
 
-    const { items } = await client.dataset(run.defaultDatasetId).listItems({
-      limit: datasetLimitForInput(currentInput),
-      clean: true,
-    })
+    const items = await collectPartialAndAbort(client, run, limit)
+    if (items === null) {
+      throw new Error(`[Apify JdScraper] Dataset read failed for "${actorId}" — treating reserved budget as spent.`)
+    }
 
     const durationMs = Date.now() - startTime
-    console.log(`[Apify JdScraper] Actor "${actorId}" finished in ${durationMs}ms. Retrieved ${items?.length || 0} candidate items.`)
+    console.log(`[Apify JdScraper] Actor "${actorId}" finished in ${durationMs}ms. Retrieved ${items.length} candidate items.`)
 
     try {
       // call() returns usageTotalUsd=0; re-read the run endpoint until
@@ -387,14 +493,14 @@ export async function runApifyActorScrape(actorId, inputPayload, timeoutMs = 600
       const settled = await settleApifyRunCost(client, run)
       costTracker.trackApify({
         stage: actorId.includes('indeed') ? 'INDEED_FALLBACK_SCRAPE' : 'APIFY_ACTOR_SCRAPE',
-        itemsScraped: items?.length || 0,
+        itemsScraped: items.length,
         durationMs,
         costUsd: settled.costUsd,
       })
     } catch (_) {}
 
-    return items || []
-  }, { maxAttempts: 2 })
+    return items
+  }, { maxAttempts: isCheap ? 1 : 2 })
 }
 
 /**
