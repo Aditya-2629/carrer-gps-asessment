@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { sanitizeFinalCandidateReport } from '../services/reportGeneration.js'
+import { sanitizeFinalCandidateReport, deriveFunnelFromAnswers } from '../services/reportGeneration.js'
 import { sanitizeActionPlanQuality, stripActionPlanPromptLeaks } from '../services/dynamicActionPlanAgent.js'
 import { buildShippedResume } from '../utils/canonicalShippedSchema.js'
 import { computeScorecard } from '../agents/resume/scoring/resumeScorecard.js'
@@ -287,5 +287,80 @@ assert.ok(userMsg.includes("submitted no applications"), 'diagnosisPrompt must f
 const directSrc = fs.readFileSync(path.join(root6z, 'backend/services/dynamicDiagnosis/dynamicDiagnosisDirect.js'), 'utf8')
 assert.ok(directSrc.includes('_firstOverlapsStructured'), 'dynamicDiagnosisDirect must skip prepending overlapping firstTest over structured card')
 console.log('PASS (11): All 7 paths neutralized & firstTest overlap guard wired in dynamicDiagnosisDirect')
+
+// (12) Phase 6Z-5 checks (verified from job 6b34bc59e62a42ff45ac2f60)
+assert.ok(rtSrc.includes('Days 1 to {visibleDays.length'), 'RoadmapTimeline must use dynamic Days 1 to N heading')
+const pdfSrc = fs.readFileSync(path.join(root6z, 'src/components/pdf/CareerReportPdf.jsx'), 'utf8')
+assert.ok(pdfSrc.includes('DAYS 1 TO {sevenDayTasks.length}'), 'CareerReportPdf must use dynamic DAYS 1 TO N heading')
+assert.ok(directSrc.includes('_allDedupedStructured') && directSrc.includes('_firstIsUnstructured'), 'dynamicDiagnosisDirect must preserve 3 structured cards over unstructured firstTest')
+
+const nullFunnel = deriveFunnelFromAnswers({
+  funnel90d: { applications90d: null, applications90dBand: 'not_sure', recruiterScreens: null, technicalRounds: null, offers: null },
+})
+assert.equal(nullFunnel.applications90d, null, 'deriveFunnelFromAnswers must keep applications90d=null when not_sure')
+assert.equal(nullFunnel.easyApplyPct, null, 'deriveFunnelFromAnswers must keep easyApplyPct=null when not_sure')
+assert.equal(nullFunnel.callbackRate, null, 'deriveFunnelFromAnswers must keep callbackRate=null when not_sure')
+
+const fcsSrc = fs.readFileSync(path.join(root6z, 'src/components/report/FunnelAndConversionSection.jsx'), 'utf8')
+assert.ok(fcsSrc.includes('Application volume not provided'), 'FunnelAndConversionSection must guard null applications with neutral label')
+assert.ok(userMsg.includes('0% Easy Apply') && userMsg.includes('Easy Apply share'), 'diagnosisPrompt must forbid 0% Easy Apply / Easy Apply share when unknown')
+
+const easyApplyDirty = {
+  primaryBottleneck: { diagnosis: 'In the past 90 days the candidate had a 0% Easy Apply share.' },
+  dynamic_diagnosis: {
+    diagnosis: { bottleneck: { summary: 'With 0% Easy Apply share, no calls came in.' } },
+    evidenceScore: { pillars: { funnel: { checks: [{ basis: 'Insufficient sample (need >=30 applications reported; have 0).' }] } } },
+  },
+}
+const easyApplyClean = sanitizeFinalCandidateReport(easyApplyDirty, { skipLinkedin: true, funnelUnknown: true })
+assert.ok(!/0%\s+Easy\s+Apply\s+share/i.test(JSON.stringify(easyApplyClean)), 'must neutralize 0% Easy Apply share across all root paths')
+assert.ok(!/;\s*have\s+0\b/i.test(JSON.stringify(easyApplyClean)), 'must neutralize "; have 0" in evidenceScore basis')
+
+const frozenOverlapReport = deepFreeze({
+  shippedReport: {
+    bullets: [
+      { bulletId: 'experience_1_b2', woven: true, isNewAdded: true, verdict: 'hurting', addedKeywords: ['Demand Forecasting'] },
+    ],
+  },
+  resume_agent: {
+    dashboard: {
+      keywordAlignment: {
+        missingFromResume: ['Demand Forecasting', 'Netsuite'],
+        missingMarketRanked: ['Demand Forecasting', 'BOMs'],
+        skillsOnlyUnverified: ['Demand Forecasting', 'Purchasing'],
+      },
+    },
+    keywordAlignment: {
+      missingFromResume: ['Demand Forecasting', 'Netsuite'],
+      missingMarketRanked: ['Demand Forecasting', 'BOMs'],
+      skillsOnlyUnverified: ['Demand Forecasting', 'Purchasing'],
+    },
+  },
+})
+const overlapFixed = sanitizeFinalCandidateReport(frozenOverlapReport, { skipLinkedin: true, funnelUnknown: true })
+assert.equal(overlapFixed.shippedReport.bullets[0].verdict, 'improved', 'woven+newAdded bullet must not retain stale hurting verdict')
+assert.deepEqual(overlapFixed.resume_agent.dashboard.keywordAlignment.missingFromResume, ['Netsuite'], 'woven skill must be removed from missingFromResume')
+assert.deepEqual(overlapFixed.resume_agent.dashboard.keywordAlignment.missingMarketRanked, ['BOMs'], 'woven skill must be removed from missingMarketRanked')
+assert.deepEqual(overlapFixed.resume_agent.dashboard.keywordAlignment.skillsOnlyUnverified, ['Purchasing'], 'woven skill must be removed from skillsOnlyUnverified')
+
+const scPhoneSkipped = computeScorecard({
+  analysis: { issues: [], strengths: [] },
+  canonicalResume: {
+    candidate: { name: 'A', email: 'a@b.com', phone: '', phoneSkipped: true, location: 'Austin, TX' },
+    summary: 'ERP Consultant.',
+    experiences: [{ company: 'Acme', title: 'Consultant', dates: '2022 - Present', bullets: ['Delivered SAP rollout.'] }],
+    skills: ['SAP'],
+  },
+  userAnswers: { phoneSkipped: true, email: 'a@b.com' },
+  precomputedSignals: { quantification: { totalBullets: 1, quantifiedBullets: 0, density: 0 }, contactMerge: { emailDetected: true, phoneDetected: false }, bulletSignals: [] },
+  validation: { warnings: [] },
+  targetRole: 'ERP Supply Chain Consultant',
+  pageCount: 1,
+})
+assert.ok(
+  !/Missing direct email or phone number/i.test(String(scPhoneSkipped.sectionAudit?.headerAndContact?.whatsHurting || '')),
+  'phoneSkipped=true with hasEmail=true must NOT emit missing direct email or phone penalty',
+)
+console.log('PASS (12): Dynamic 6-day headings, structured Top 3 guard, null funnel_stages, 0% Easy Apply neutralized, woven verdict+overlap cleaned, phoneSkipped header unpenalized')
 
 console.log('=== ALL PHASE 6Z CHECKS PASSED (Rs 0 paid calls) ===')

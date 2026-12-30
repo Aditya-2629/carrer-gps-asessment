@@ -526,14 +526,18 @@ export function deriveFunnelFromAnswers(answers = {}, resumeJson = null) {
   const targetCallbackRate = Math.min(25, Math.max(5, Math.ceil((funnelDiagnosis.rates?.appToScreenRate || 0) * 1.35)))
   const targetScreenToTech = Math.min(85, Math.max(40, Math.ceil((funnelDiagnosis.rates?.screenToTechRate || 0) * 1.25)))
 
+  const appsNotSure = f90.applications90dBand === 'not_sure' || answers.applications90dBand === 'not_sure' || f90.applications90d === 'not_sure' || answers.applications90d === 'not_sure'
+  const appsProvided = !appsNotSure && (explicitApps90d > 0 || legacyApps30d > 0)
   return {
     applications90dIsEstimate: Boolean(answers.applications90dIsEstimate || f90.applications90dIsEstimate
       || (explicitApps90d <= 0 && legacyApps30d > 0)),
-    applications90dProvided: explicitApps90d > 0 || legacyApps30d > 0,
-    applications_count: totalApps90d,
-    applications30d: totalAppsMonthly,
-    applications90d: totalApps90d,
-    totalAppsMonthly,
+    applications90dProvided: appsProvided,
+    applications_count: appsProvided ? totalApps90d : null,
+    applications30d: appsProvided ? totalAppsMonthly : null,
+    applications90d: appsProvided ? totalApps90d : null,
+    totalAppsMonthly: appsProvided ? totalAppsMonthly : null,
+    easyApplyPct: appsProvided ? (funnelDiagnosis.easyApplyPct ?? null) : null,
+    callbackRate: (appsProvided && recruiterScreens != null) ? (funnelDiagnosis.rates?.appToScreenRate ?? null) : null,
     recruiter_calls_count: recruiterScreens,
     recruiterScreens,
     assessments,
@@ -574,9 +578,9 @@ export function deriveFunnelFromAnswers(answers = {}, resumeJson = null) {
     diagnosis_message: funnelDiagnosis.bottleneckSummary,
     funnelDiagnosis,
     roleBenchmark,
-    easyApplyPct: funnelDiagnosis.easyApplyPct,
-    longApplyPct: funnelDiagnosis.longApplyPct,
-    easyApplyTrap: funnelDiagnosis.easyApplyTrap,
+    easyApplyPct: appsProvided ? (funnelDiagnosis.easyApplyPct ?? null) : null,
+    longApplyPct: appsProvided ? (funnelDiagnosis.longApplyPct ?? null) : null,
+    easyApplyTrap: appsProvided ? funnelDiagnosis.easyApplyTrap : false,
     phase90d: funnelDiagnosis.phase,
   }
 }
@@ -2837,6 +2841,9 @@ export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, fun
     .replace(/\bE\d{1,2}\b\s*[:\-–—]\s*/g, '')
     .replace(/\bPhase\s+1\s*[:\-–—]?\s*/gi, '')
     .replace(funnelUnknown ? /\b0\s+recruiter\s+calls\s+in\s*,\s*/gi : /$^/, 'unmeasured recruiter calls — ')
+    .replace(funnelUnknown ? /\b(?:and\s+)?had\s+a\s+0%\s+easy[\s\u2011-]+apply\s+share\b/gi : /$^/, 'with Easy Apply share not provided (unmeasured)')
+    .replace(funnelUnknown ? /\b0%\s+easy[\s\u2011-]+apply\s+(?:share|usage)\b/gi : /$^/, 'Easy Apply share not provided (unmeasured)')
+    .replace(funnelUnknown ? /;\s*have\s+0\b/gi : /$^/, '; none provided (unmeasured)')
     .replace(funnelUnknown ? /\bsubmitted\s+no\s+applications\b/gi : /$^/, 'have not provided 90-day application counts (unmeasured)')
     .replace(funnelUnknown ? /\bused\s+no\s+easy\s+apply\s+jobs\b/gi : /$^/, 'have not provided Easy Apply usage (unmeasured)')
     .replace(funnelUnknown ? /\bwithout\s+any\s+applications\b/gi : /$^/, 'without reported application data')
@@ -2956,21 +2963,75 @@ export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, fun
       }
     }
   }
-  if (report.shippedReport?.plan && typeof report.shippedReport.plan === 'object') {
-    const cleanedPlan = walk({ ...report.shippedReport.plan }, 'plan', false)
-    delete cleanedPlan.fallbackTrace
-    delete cleanedPlan.shippedValidation
-    for (const mk of _MILESTONE_KEYS) {
-      if (Array.isArray(cleanedPlan[mk])) cleanedPlan[mk] = backfillAndSortMilestones(cleanedPlan[mk])
+  // Phase 6Z-5: DeepFreeze-safe woven bullet verdict sync & missing-skills overlap removal
+  let nextShippedForReturn = report.shippedReport
+  const srBase = report.shippedReport
+  if (srBase && typeof srBase === 'object') {
+    const wovenKwSet = new Set()
+    const nextBullets = Array.isArray(srBase.bullets)
+      ? srBase.bullets.map((b) => {
+          if (!b || typeof b !== 'object') return b
+          const isWoven = b.woven === true || b.isNewAdded === true
+          if (isWoven && Array.isArray(b.addedKeywords)) {
+            for (const k of b.addedKeywords) {
+              const label = String(typeof k === 'string' ? k : (k?.keyword || k?.name || '')).trim().toLowerCase()
+              if (label) wovenKwSet.add(label)
+            }
+          }
+          if (isWoven && b.verdict === 'hurting' && !b.postWeaveError) {
+            return { ...b, verdict: 'improved' }
+          }
+          return b
+        })
+      : srBase.bullets
+    let nextPlan = srBase.plan
+    if (srBase.plan && typeof srBase.plan === 'object') {
+      const cleanedPlan = walk({ ...srBase.plan }, 'plan', false)
+      delete cleanedPlan.fallbackTrace
+      delete cleanedPlan.shippedValidation
+      for (const mk of _MILESTONE_KEYS) {
+        if (Array.isArray(cleanedPlan[mk])) cleanedPlan[mk] = backfillAndSortMilestones(cleanedPlan[mk])
+      }
+      nextPlan = cleanedPlan
     }
-    const nextShipped = Object.isFrozen(report.shippedReport)
-      ? { ...report.shippedReport, plan: cleanedPlan }
-      : Object.assign(report.shippedReport, { plan: cleanedPlan })
+    if (wovenKwSet.size > 0) {
+      const dropWoven = (arr) => Array.isArray(arr)
+        ? arr.filter((k) => {
+            const label = String(typeof k === 'string' ? k : (k?.keyword || k?.name || '')).trim().toLowerCase()
+            return !label || !wovenKwSet.has(label)
+          })
+        : arr
+      const stripKaOverlap = (ka) => {
+        if (!ka || typeof ka !== 'object') return ka
+        return {
+          ...ka,
+          missingFromResume: dropWoven(ka.missingFromResume),
+          missingMarketRanked: dropWoven(ka.missingMarketRanked),
+          missingMarketSkillsRanked: dropWoven(ka.missingMarketSkillsRanked),
+          skillsOnlyUnverified: dropWoven(ka.skillsOnlyUnverified),
+        }
+      }
+      if (report.resume_agent && typeof report.resume_agent === 'object') {
+        const raCopy = Object.isFrozen(report.resume_agent) ? { ...report.resume_agent } : report.resume_agent
+        if (raCopy.keywordAlignment) raCopy.keywordAlignment = stripKaOverlap(raCopy.keywordAlignment)
+        if (raCopy.dashboard && typeof raCopy.dashboard === 'object') {
+          const dashCopy = Object.isFrozen(raCopy.dashboard) ? { ...raCopy.dashboard } : raCopy.dashboard
+          if (dashCopy.keywordAlignment) dashCopy.keywordAlignment = stripKaOverlap(dashCopy.keywordAlignment)
+          raCopy.dashboard = dashCopy
+        }
+        if (Object.isFrozen(report.resume_agent)) report = { ...report, resume_agent: raCopy }
+      }
+    }
+    nextShippedForReturn = {
+      ...srBase,
+      ...(Array.isArray(nextBullets) ? { bullets: nextBullets } : {}),
+      ...(nextPlan !== undefined ? { plan: nextPlan } : {}),
+    }
     const desc = Object.getOwnPropertyDescriptor(report, 'shippedReport')
     if (Object.isFrozen(report) || (desc && desc.writable === false)) {
-      return { ...report, shippedReport: nextShipped }
+      return { ...report, shippedReport: nextShippedForReturn }
     }
-    report.shippedReport = nextShipped
+    report.shippedReport = nextShippedForReturn
   }
   return report
 }

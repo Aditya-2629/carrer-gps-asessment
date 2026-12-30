@@ -1451,7 +1451,7 @@ export default function CareerReportPdf({ reportData = {} }) {
         {sevenDayTasks.length > 0 ? (<>
         <View style={styles.sectionTitleRow} minPresenceAhead={60} wrap={false}>
           <Text style={styles.sectionTitle}>Your 7-Day Plan</Text>
-          <Text style={styles.sectionTag}>DAYS 1 TO 7</Text>
+          <Text style={styles.sectionTag}>DAYS 1 TO {sevenDayTasks.length}</Text>
         </View>
 
         {/* 7-Day Quick-Win Plan */}

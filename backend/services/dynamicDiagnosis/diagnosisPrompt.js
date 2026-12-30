@@ -74,7 +74,7 @@ Return ONLY valid JSON with exactly this shape:
   const userParts = [
     ...(appsUnknown ? [
       'UNKNOWN FUNNEL GUARD (MANDATORY):',
-      "Applications: NOT PROVIDED (do NOT write 'submitted no applications', 'no applications', 'not submitted any applications', or '0 applications')",
+      "Applications: NOT PROVIDED (do NOT write 'submitted no applications', 'no applications', 'not submitted any applications', '0 applications', '0% Easy Apply', or 'Easy Apply share')",
       '',
     ] : []),
     'CAUSE DOSSIER (the only candidate facts you may use):',

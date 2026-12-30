@@ -220,7 +220,9 @@ export default function FunnelAndConversionSection({
                   <WarningCircle size={14} weight="fill" /> 1. Where You&apos;re Stuck
                 </span>
                 <p className="text-xs font-semibold text-[var(--text-primary)] leading-relaxed">
-                  {leakTitle} - {screens} screens from {totalApps90d.toLocaleString()} applications ({screenRate}%)
+                  {(totalApps90d == null || totalApps90d <= 0 || storeReport?.user_answers?.funnel90d?.applications90dBand === 'not_sure')
+                    ? `${leakTitle} - Application volume not provided`
+                    : `${leakTitle} - ${screens ?? 0} screens from ${totalApps90d.toLocaleString()} applications (${screenRate ?? 0}%)`}
                 </p>
               </div>
               <div className="p-3.5 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 space-y-1">

@@ -1119,10 +1119,18 @@ export function computeScorecard({
 
   const hasNonUsPersonal = Boolean(flags.photoPresent || flags.maritalStatusPresent || flags.dobPresent || flags.fullAddressPresent)
 
+  const phoneSkipped = Boolean(
+    effectiveAnswers?.phoneSkipped === true ||
+    canonicalResume?.candidate?.phoneSkipped === true ||
+    canonicalResume?.contact?.phoneSkipped === true ||
+    canonicalResume?.candidate?.contact?.phoneSkipped === true
+  )
+  const missingContact = !hasEmail || (!hasPhone && !phoneSkipped)
+
   // 1. Header & Contact Parsing (/10)
   let headerScore = 10
   if (contactMerge.isContactMerged) headerScore -= 3
-  if (!hasEmail || !hasPhone) headerScore -= 4
+  if (missingContact) headerScore -= 4
   if (!hasLinkedin) headerScore -= 2
   if (hasNonUsPersonal) headerScore -= 3
   const headerScore10 = clamp(headerScore, 1, 10)
@@ -1131,7 +1139,7 @@ export function computeScorecard({
     ? null
     : contactMerge.isContactMerged
     ? 'Extracted contact details merged into summary text, creating ATS parsing hazards for phone and LinkedIn links.'
-    : (!hasEmail || !hasPhone)
+    : missingContact
     ? 'Missing direct email or phone number in contact header, preventing recruiter outreach.'
     : !hasLinkedin
     ? 'No LinkedIn profile URL detected in contact header, missing instant recruiter verification.'
