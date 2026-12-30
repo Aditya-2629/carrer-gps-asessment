@@ -402,14 +402,205 @@ export function repairBannedWords(text = '') {
 }
 
 /**
- * Enforce strictly <= 3 sentences/lines in the shipped summary.
+ * Remove consecutive/repeated 6-word duplicate phrases inside a single bullet.
  */
-export function enforceSummaryThreeLines(summary = '') {
+export function repairDuplicatePhrases(text = '', minWords = 6) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean)
+  if (words.length < minWords * 2) return { text: String(text || '').trim(), repaired: false }
+  const seen = new Set()
+  const out = []
+  let i = 0
+  let repaired = false
+  while (i < words.length) {
+    if (i + minWords <= words.length) {
+      const gram = words.slice(i, i + minWords).map((w) => w.toLowerCase().replace(/[^a-z0-9]/g, '')).join(' ')
+      if (gram && seen.has(gram)) {
+        i += minWords
+        repaired = true
+        continue
+      }
+      if (gram) seen.add(gram)
+    }
+    out.push(words[i])
+    i += 1
+  }
+  const finalText = out.join(' ').replace(/\s+([.,;:])/g, '$1').replace(/([,;:])\s*([.,;:])/g, '$2').trim()
+  return { text: finalText, repaired }
+}
+
+function extractProtectedNumbers(text = '') {
+  const matches = String(text || '').match(/\$\s*\d+(?:[.,]\d+)?(?:\s*[kmb])?|\b\d+(?:[.,]\d+)?%|\b\d+(?:,\d{3})+\b|\b\d+(?:\.\d+)?\b/gi) || []
+  return [...new Set(matches.map((m) => m.replace(/\s+/g, '').toLowerCase()))]
+}
+
+function extractProtectedAcronyms(text = '') {
+  const matches = String(text || '').match(/\b[A-Z][A-Z0-9]{1,7}\b/g) || []
+  const skip = new Set(['THE', 'AND', 'FOR', 'WITH', 'USA', 'KPI', 'OKR', 'ROI'])
+  return [...new Set(matches.filter((m) => !skip.has(m)))]
+}
+
+/**
+ * Anchored-only weave check: verifies the skill has an actual lexical/token anchor
+ * in the original bullet work (prevents unanchored skill_no_sense weaves).
+ * Zero candidate-specific terms.
+ */
+export function isWeaveAnchoredInOriginal(skill = '', originalText = '') {
+  const s = String(skill || '').trim().toLowerCase()
+  const orig = String(originalText || '').trim().toLowerCase()
+  if (!s || !orig) return false
+  if (orig.includes(s)) return true
+  const tokens = s.replace(/[^a-z0-9]+/g, ' ').split(/\s+/).filter((t) => t.length >= 3 && !_GATE_STOPWORDS.has(t))
+  if (tokens.length === 0) return false
+  return tokens.some((tok) => {
+    const stem = tok.length >= 5 ? tok.slice(0, 5) : tok
+    return orig.includes(stem)
+  })
+}
+
+/**
+ * Repair Loop: B-FIRST (deterministic trim + stuffing + banned + dupes),
+ * with HARD PRESERVATION GUARD verifying (a) numbers, (b) original tools, (c) woven skill.
+ * FALLBACK A: if trimming drops ANY protected atom OR still fails the hard gate,
+ * rollback to cleaned original text AND emit a clear adminFlag.
+ */
+export function trimBulletWithPreservationGuard(rawText = '', originalText = '', {
+  assignedSkills = [],
+  bulletId = 'unknown',
+  isCurrentRole = false,
+  maxWords = 32,
+} = {}) {
+  const orig = String(originalText || '').trim()
+  const raw = String(rawText || '').trim()
+  const rawLower = raw.toLowerCase()
+
+  const protectedNums = extractProtectedNumbers(raw)
+  const protectedTools = extractProtectedAcronyms(orig).filter((t) => raw.toUpperCase().includes(t))
+  const protectedWoven = arr(assignedSkills).filter((sk) => sk && rawLower.includes(String(sk).toLowerCase()))
+
+  // B FIRST: deterministic cleanup & trim
+  const spaced = repairWeaveBoundarySpacing(raw, orig)
+  const leaked = scanAndStripInternalLeaks(spaced)
+  const duped = repairDuplicatePhrases(leaked.text, 6)
+  const banned = repairBannedWords(duped.text)
+  const tensed = restoreLeadingPastTense(banned.text, orig, { isCurrentRole })
+  const stuffed = repairKeywordStuffing(tensed, orig, 2)
+  const trimmed = condenseVerboseBullet(stuffed.text, maxWords)
+
+  // Check preservation of all 3 protected atom classes
+  const trimmedLower = trimmed.toLowerCase()
+  const trimmedCompact = trimmedLower.replace(/\s+/g, '')
+  const droppedNums = protectedNums.filter((n) => !trimmedCompact.includes(n))
+  const droppedTools = protectedTools.filter((t) => !trimmed.toUpperCase().includes(t))
+  const droppedWoven = protectedWoven.filter((sk) => !trimmedLower.includes(String(sk).toLowerCase()))
+  const droppedAtoms = [
+    ...droppedNums.map((x) => `number:${x}`),
+    ...droppedTools.map((x) => `tool:${x}`),
+    ...droppedWoven.map((x) => `woven:${x}`),
+  ]
+
+  const postGate = evaluateShippedHardGate([{ bulletId, text: trimmed, original: orig }], '')
+  if (droppedAtoms.length === 0 && !postGate.blocked) {
+    return { text: trimmed, mode: 'trimmed_B', rolledBack: false, adminFlag: null, droppedAtoms: [] }
+  }
+
+  // FALLBACK A: rollback to cleaned original text + explicit adminFlag
+  const fallbackBase = orig || trimmed
+  const cleanOrig = condenseVerboseBullet(
+    repairKeywordStuffing(
+      repairBannedWords(
+        repairDuplicatePhrases(
+          scanAndStripInternalLeaks(fallbackBase).text,
+          6
+        ).text
+      ).text,
+      fallbackBase,
+      2
+    ).text,
+    maxWords
+  )
+  return {
+    text: cleanOrig,
+    mode: 'rollback_A',
+    rolledBack: true,
+    droppedAtoms,
+    adminFlag: {
+      bulletId,
+      rule: 'trim_guard_rollback',
+      reason: droppedAtoms.length > 0
+        ? `Deterministic trim dropped protected atom(s): ${droppedAtoms.join(', ')}`
+        : `Post-trim hard gate failed: ${postGate.hardFails.map((f) => f.rule).join(', ')}`,
+    },
+  }
+}
+
+/**
+ * Dynamic density-aware suggested metric cap (no baselines, no dollars).
+ * - Number-dense (>=70%): 0-1 suggested metric
+ * - Number-sparse (<25%): up to 6 total / 4 per role
+ * - Middle (25-69%): proportional within 6 total / 4 per role
+ */
+export function computeDynamicMetricCap(bullets = []) {
+  const list = arr(bullets).filter((b) => str(b?.original || b?.originalText || b?.text))
+  const total = list.length
+  const quantified = list.filter((b) => extractProtectedNumbers(str(b?.original || b?.originalText || b?.text)).length > 0).length
+  const density = total > 0 ? quantified / total : 0
+  if (density >= 0.7) {
+    return { tier: 'dense', density: Number(density.toFixed(3)), maxSuggestedTotal: 1, maxPerRole: 1 }
+  }
+  if (density < 0.25) {
+    return { tier: 'sparse', density: Number(density.toFixed(3)), maxSuggestedTotal: 6, maxPerRole: 4 }
+  }
+  const scaled = Math.max(1, Math.min(6, Math.round((1 - density) * 8)))
+  return { tier: 'middle', density: Number(density.toFixed(3)), maxSuggestedTotal: scaled, maxPerRole: Math.min(4, scaled) }
+}
+
+/**
+ * Roles ended more than 7 years ago receive ZERO suggested metrics.
+ */
+export function isRoleEligibleForSuggestedMetric(dateRange = '', nowYear = new Date().getFullYear()) {
+  const s = String(dateRange || '').trim()
+  if (!s) return true
+  if (/\b(?:present|current|now)\b/i.test(s)) return true
+  const years = s.match(/\b(?:19|20)\d{2}\b/g)
+  if (!years || years.length === 0) return true
+  const endYear = Number(years[years.length - 1])
+  if (!Number.isFinite(endYear)) return true
+  return (nowYear - endYear) <= 7
+}
+
+/**
+ * Detects whether side projects appear unrelated to primary experience domain (hijack guard).
+ */
+export function detectSideProjectDomainHijack(experiences = [], projects = []) {
+  const expText = arr(experiences).map((e) => `${str(e?.roleTitle || e?.role)} ${arr(e?.bullets).map((b) => str(b?.text || b)).join(' ')}`).join(' ').toLowerCase()
+  const projText = arr(projects).map((p) => `${str(p?.title || p?.name)} ${arr(p?.bullets).map((b) => str(b?.text || b)).join(' ')}`).join(' ').toLowerCase()
+  if (!expText || !projText) return { hijackRisk: false, overlapRatio: 1 }
+  const expTokens = new Set(expText.replace(/[^a-z0-9]+/g, ' ').split(/\s+/).filter((t) => t.length >= 4 && !_GATE_STOPWORDS.has(t)))
+  const projTokens = [...new Set(projText.replace(/[^a-z0-9]+/g, ' ').split(/\s+/).filter((t) => t.length >= 4 && !_GATE_STOPWORDS.has(t)))]
+  if (projTokens.length === 0) return { hijackRisk: false, overlapRatio: 1 }
+  const shared = projTokens.filter((t) => expTokens.has(t)).length
+  const overlapRatio = Number((shared / projTokens.length).toFixed(2))
+  return { hijackRisk: overlapRatio < 0.15, overlapRatio }
+}
+
+/**
+ * Enforce strictly <= 3 sentences/lines AND <= 60 words in the shipped summary.
+ */
+export function enforceSummaryThreeLines(summary = '', maxWords = 60) {
   const s = String(summary || '').replace(/\s+/g, ' ').trim()
   if (!s) return ''
   const sentences = s.match(/[^.!?]+[.!?]*/g)?.map((x) => x.trim()).filter(Boolean) || []
-  if (sentences.length <= 3) return s
-  return sentences.slice(0, 3).join(' ').trim()
+  let out = sentences.slice(0, 3).join(' ').trim()
+  const words = out.split(/\s+/).filter(Boolean)
+  if (words.length > maxWords) {
+    // Prefer dropping 3rd sentence before word-slicing
+    if (sentences.length >= 3 && sentences.slice(0, 2).join(' ').split(/\s+/).length <= maxWords) {
+      out = sentences.slice(0, 2).join(' ').trim()
+    } else {
+      out = condenseVerboseBullet(out, maxWords)
+    }
+  }
+  return out
 }
 
 /**
@@ -707,6 +898,16 @@ export function buildShippedResume({
   const globalEntityCorpus = buildDynamicEntityCorpus({ summary, headline, bullets, canonicalResume })
   const revertedBullets = []
   const traceTelemetry = []
+  const trimAdminFlags = []
+  const weaveTelemetry = {
+    checkedCount: 0,
+    eligibleCount: 0,
+    wovenCount: 0,
+    appliedCount: 0,
+    wovenSkills: [],
+    unanchoredBlocked: [],
+  }
+  const dynamicMetricCap = computeDynamicMetricCap(bullets)
   const cleanBullets = arr(bullets).map((b) => {
     const origRaw = typeof b.original === 'string' ? b.original : (typeof b.originalText === 'string' ? b.originalText : '')
     const rawRw = resolveShippedRewriteText(b)
@@ -754,18 +955,37 @@ export function buildShippedResume({
         sourceIds: trace.sourceIds,
       })
     }
-    // Step 3: ZERO-BYPASS Option A + Hard Cap 32w + Keyword Stuffing + Banned Words + Tense Lock + Internal Leak Strip
-    const rawSanitizedRw = sanitizeFinalShippedText(chosenRw, origRaw, assignedSkills)
+    // Step 3 (LIVE): B-first preservation guard + fallback A rollback + adminFlag
+    const preSanitizedRw = sanitizeFinalShippedText(chosenRw, origRaw, assignedSkills)
     const isCurrentRole = Boolean(b.isCurrentRole || /\b(?:present|current|now)\b/i.test(str(b.dateRange || b.dates || '')))
-    const spacedRw = repairWeaveBoundarySpacing(rawSanitizedRw, origRaw)
-    const leakRes = scanAndStripInternalLeaks(spacedRw)
-    const bannedRes = repairBannedWords(leakRes.text)
-    const tenseRw = restoreLeadingPastTense(bannedRes.text, origRaw, { isCurrentRole })
-    const stuffRes = repairKeywordStuffing(tenseRw, origRaw, 2)
-    const rw = condenseVerboseBullet(stuffRes.text, 32)
+    const suggestedMetricEligible = isRoleEligibleForSuggestedMetric(str(b.dateRange || b.dates || ''))
+    const guardRes = trimBulletWithPreservationGuard(preSanitizedRw, origRaw, {
+      assignedSkills,
+      bulletId: str(b.bulletId || b.id) || 'unknown',
+      isCurrentRole,
+      maxWords: 32,
+    })
+    if (guardRes.adminFlag) trimAdminFlags.push(guardRes.adminFlag)
+    const rw = guardRes.text
     const rwLower = String(rw || '').toLowerCase()
-    const verifiedInTextKeywords = assignedSkills.filter((k) => rwLower.includes(k.trim().toLowerCase()))
+    const anchoredSkills = []
+    for (const sk of assignedSkills) {
+      weaveTelemetry.checkedCount += 1
+      const anchored = isWeaveAnchoredInOriginal(sk, origRaw)
+      if (anchored) {
+        weaveTelemetry.eligibleCount += 1
+        anchoredSkills.push(sk)
+      } else {
+        weaveTelemetry.unanchoredBlocked.push({ bulletId: str(b.bulletId || b.id) || 'unknown', skill: sk })
+      }
+    }
+    const verifiedInTextKeywords = anchoredSkills.filter((k) => rwLower.includes(k.trim().toLowerCase()))
     const isWovenInShipped = verifiedInTextKeywords.length > 0
+    if (isWovenInShipped) {
+      weaveTelemetry.wovenCount += 1
+      weaveTelemetry.appliedCount += verifiedInTextKeywords.length
+      weaveTelemetry.wovenSkills.push(...verifiedInTextKeywords)
+    }
     return {
       ...b,
       schemaVersion: 'shipped-v1',
@@ -774,6 +994,8 @@ export function buildShippedResume({
       originalText: origRaw,
       revertedByTraceability: trace.reverted,
       revertRule: trace.reverted ? trace.rule : null,
+      trimMode: guardRes.mode,
+      suggestedMetricEligible,
       woven: isWovenInShipped,
       isNewAdded: Boolean(b.isNewAdded) || isWovenInShipped,
       // Sprint 5C/5D/5J canonical invariant: .text ALWAYS holds the sanitized shipped text
@@ -789,6 +1011,7 @@ export function buildShippedResume({
   const summaryTruncRes = repairTruncatedSummary(summaryBannedRes.text, '')
   const cleanSummary = enforceSummaryThreeLines(summaryTruncRes.text)
   const { experience, projects } = groupBulletsBySection(cleanBullets)
+  const domainHijack = detectSideProjectDomainHijack(experience, projects)
   const nestedSync = assertAndSyncFlatToNested({ bullets: cleanBullets, experience, projects })
   const shipGate = evaluateShippedHardGate(cleanBullets, cleanSummary)
   const skillsWall = categorizedSkills && typeof categorizedSkills === 'object' && !Array.isArray(categorizedSkills)
@@ -812,6 +1035,10 @@ export function buildShippedResume({
     skillsWall,
     skillsWallCount,
     density,
+    dynamicMetricCap,
+    domainHijack,
+    weaveTelemetry,
+    trimAdminFlags,
     yearsOfExp: str(yearsOfExp) || null,
     metrics: {
       declared: metricGate.declared + (metricGate.dropped || 0),

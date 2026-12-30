@@ -296,6 +296,58 @@ export async function sendOtpEmail(email, otp) {
 }
 
 /**
+ * Verifies a generated PDF buffer is genuinely non-empty, starts with %PDF-,
+ * and matches expectedPdfBytes (when provided from [PdfRender]).
+ */
+export function verifyPdfBufferReal(pdfBuffer, expectedPdfBytes = null) {
+  if (!Buffer.isBuffer(pdfBuffer) || pdfBuffer.length < 500) {
+    return { ok: false, reason: 'pdf_empty', bytes: pdfBuffer?.length || 0 }
+  }
+  if (pdfBuffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
+    return { ok: false, reason: 'pdf_invalid_header', bytes: pdfBuffer.length }
+  }
+  if (expectedPdfBytes != null && Number.isFinite(Number(expectedPdfBytes)) && pdfBuffer.length !== Number(expectedPdfBytes)) {
+    return { ok: false, reason: 'pdf_size_mismatch', bytes: pdfBuffer.length, expectedBytes: Number(expectedPdfBytes) }
+  }
+  return { ok: true, reason: null, bytes: pdfBuffer.length }
+}
+
+/**
+ * Background-PDF-gated preview email builder (HARD CONDITION):
+ * refuses to emit a sendable email unless pdfStatus === 'ready' AND
+ * pdfBuffer passes verifyPdfBufferReal().
+ */
+export function buildPreviewEmailWithPdfGate({
+  user,
+  aiReport,
+  settings = {},
+  pdfStatus = 'pending',
+  pdfBuffer = null,
+  expectedPdfBytes = null,
+} = {}) {
+  if (pdfStatus !== 'ready') {
+    return { sendAllowed: false, pdfStatus, reason: pdfStatus === 'failed' ? 'pdf_failed' : 'pdf_not_ready', email: null }
+  }
+  const check = verifyPdfBufferReal(pdfBuffer, expectedPdfBytes)
+  if (!check.ok) {
+    return { sendAllowed: false, pdfStatus: 'failed', reason: check.reason, bytes: check.bytes, email: null }
+  }
+  const email = buildPreviewEmailContent({
+    user,
+    aiReport,
+    settings,
+    hasPdfAttachment: true,
+  })
+  return {
+    sendAllowed: true,
+    pdfStatus: 'ready',
+    reason: null,
+    bytes: check.bytes,
+    email,
+  }
+}
+
+/**
  * Pure builder for Initial Submission Preview Email (exported for unit verification).
  */
 export function buildPreviewEmailContent({ user, aiReport, settings = {}, mascotAtt = null, logoAtt = null, hasPdfAttachment = true }) {
@@ -380,6 +432,8 @@ export async function sendCandidatePreviewEmail({ user, aiReport, settings = {} 
   const preMeta = extractReportMeta(user, aiReport, settings)
 
   let previewPdfBuffer = null
+  let pdfStatus = 'pending'
+  let expectedPdfBytes = null
   try {
     const { renderCareerReportPdfBuffer } = await import('./renderCareerReportPdf.js')
     const rawPayload = {
@@ -398,33 +452,46 @@ export async function sendCandidatePreviewEmail({ user, aiReport, settings = {} 
       teaserModeEnabled: true, reportUnlocked: false,
     })
     previewPdfBuffer = await renderCareerReportPdfBuffer(redacted)
+    if (previewPdfBuffer) {
+      expectedPdfBytes = previewPdfBuffer.length
+      pdfStatus = 'ready'
+    } else {
+      pdfStatus = 'failed'
+    }
   } catch (pdfErr) {
+    pdfStatus = 'failed'
     console.warn('[Email] Preview PDF render skipped:', pdfErr.message)
   }
 
-  const { subject, html, text, meta } = buildPreviewEmailContent({
+  // HARD GATE: Preview Email strictly refuses to send unless pdfStatus === 'ready'
+  // AND verifyPdfBufferReal passes (non-empty, %PDF- header, exact byte match).
+  const gate = buildPreviewEmailWithPdfGate({
     user,
     aiReport,
     settings,
-    mascotAtt,
-    logoAtt,
-    hasPdfAttachment: Boolean(previewPdfBuffer),
+    pdfStatus,
+    pdfBuffer: previewPdfBuffer,
+    expectedPdfBytes,
   })
+  if (!gate.sendAllowed) {
+    console.warn(`[Email] Preview email held by PDF gate (pdfStatus=${gate.pdfStatus}, reason=${gate.reason}, bytes=${gate.bytes ?? 0})`)
+    return { ok: false, sent: false, pdfStatus: gate.pdfStatus, reason: gate.reason, bytes: gate.bytes ?? 0 }
+  }
+  const { subject, html, text, meta } = gate.email
 
   const attachments = []
   if (mascotAtt) attachments.push(mascotAtt)
   if (logoAtt) attachments.push(logoAtt)
-  if (previewPdfBuffer) {
-    attachments.push({ filename: `Career_GPS_Preview_${meta.safeName}.pdf`, content: previewPdfBuffer })
-  }
+  attachments.push({ filename: `Career_GPS_Preview_${meta.safeName}.pdf`, content: previewPdfBuffer })
 
-  return sendResendEmail({
+  const sendRes = await sendResendEmail({
     to: user.email,
     subject,
     html,
     text,
     attachments,
   })
+  return { ...sendRes, pdfStatus: 'ready', pdfBytes: gate.bytes }
 }
 
 /**

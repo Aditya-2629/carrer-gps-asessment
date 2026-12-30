@@ -1887,11 +1887,24 @@ export async function generateReportBundle(params = {}, options = {}) {
         return null
       })))
     })
-  const [report, dynamicActionPlan, freshFullRewrite] = await Promise.all([
+  // Parallel fault-isolated execution of independent post-parse lanes (0 extra LLM calls)
+  const [synthSettled, actionSettled, writerSettled] = await Promise.allSettled([
     synthesisPromise,
     actionPlanPromise,
     writerLanePromise,
   ])
+  if (synthSettled.status === 'rejected') {
+    throw synthSettled.reason
+  }
+  const report = synthSettled.value
+  const dynamicActionPlan = actionSettled.status === 'fulfilled' ? actionSettled.value : null
+  if (actionSettled.status === 'rejected') {
+    console.warn('[ReportGen] actionPlanPromise rejected (isolated):', actionSettled.reason?.message || actionSettled.reason)
+  }
+  const freshFullRewrite = writerSettled.status === 'fulfilled' ? writerSettled.value : null
+  if (writerSettled.status === 'rejected') {
+    console.warn('[ReportGen] writerLanePromise rejected (isolated):', writerSettled.reason?.message || writerSettled.reason)
+  }
 
   if (dynamicActionPlan?.sevenDayQuickPlan) {
     report.sevenDayQuickPlan = dynamicActionPlan.sevenDayQuickPlan
@@ -3147,9 +3160,14 @@ export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, fun
   if (srBase && typeof srBase === 'object') {
     const wovenKwSet = new Set()
     const wovenBulletMap = new Map()
+    const shippedTextById = new Map()
     const nextBullets = Array.isArray(srBase.bullets)
       ? srBase.bullets.map((b) => {
           if (!b || typeof b !== 'object') return b
+          const bid = b.bulletId || b.id
+          const finalTxt = typeof b.text === 'string' && b.text.trim() ? b.text.trim()
+            : (typeof b.rewritten === 'string' && b.rewritten.trim() ? b.rewritten.trim() : '')
+          if (bid && finalTxt) shippedTextById.set(String(bid), finalTxt)
           const isWoven = b.woven === true || b.isNewAdded === true
           let nextB = b
           if (isWoven && Array.isArray(b.addedKeywords)) {
@@ -3205,22 +3223,31 @@ export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, fun
             if (!b || typeof b !== 'object') return b
             const id = b.bulletId || b.id
             const synced = id ? wovenBulletMap.get(String(id)) : null
-            if (!synced) return b
-            return {
-              ...b,
-              woven: synced.woven,
-              isNewAdded: synced.isNewAdded,
-              verdict: (b.verdict === 'hurting' && !b.postWeaveError) ? synced.verdict : b.verdict,
+            const shippedTxt = id ? shippedTextById.get(String(id)) : null
+            if (!synced && !shippedTxt) return b
+            const next = { ...b }
+            if (shippedTxt) {
+              next.text = shippedTxt
+              next.rewritten = shippedTxt
+              next.rewrittenText = shippedTxt
+              next.readyToUseRewrite = shippedTxt
             }
+            if (synced) {
+              next.woven = synced.woven
+              next.isNewAdded = synced.isNewAdded
+              next.verdict = (b.verdict === 'hurting' && !b.postWeaveError) ? synced.verdict : b.verdict
+            }
+            return next
           })
         : arr
       const raCopy = { ...report.resume_agent }
       if (wovenKwSet.size > 0 && raCopy.keywordAlignment) raCopy.keywordAlignment = stripKaOverlap(raCopy.keywordAlignment)
-      if (wovenBulletMap.size > 0 && Array.isArray(raCopy.bulletRewrites)) raCopy.bulletRewrites = syncBulletArr(raCopy.bulletRewrites)
+      if ((wovenBulletMap.size > 0 || shippedTextById.size > 0) && Array.isArray(raCopy.bulletRewrites)) raCopy.bulletRewrites = syncBulletArr(raCopy.bulletRewrites)
+      if ((wovenBulletMap.size > 0 || shippedTextById.size > 0) && Array.isArray(raCopy.allBulletRewrites)) raCopy.allBulletRewrites = syncBulletArr(raCopy.allBulletRewrites)
       if (raCopy.dashboard && typeof raCopy.dashboard === 'object') {
         const dashCopy = { ...raCopy.dashboard }
         if (wovenKwSet.size > 0 && dashCopy.keywordAlignment) dashCopy.keywordAlignment = stripKaOverlap(dashCopy.keywordAlignment)
-        if (wovenBulletMap.size > 0 && Array.isArray(dashCopy.bulletAudit)) dashCopy.bulletAudit = syncBulletArr(dashCopy.bulletAudit)
+        if ((wovenBulletMap.size > 0 || shippedTextById.size > 0) && Array.isArray(dashCopy.bulletAudit)) dashCopy.bulletAudit = syncBulletArr(dashCopy.bulletAudit)
         raCopy.dashboard = dashCopy
       }
       if (raCopy.rewriteQualityGate && typeof raCopy.rewriteQualityGate === 'object') {

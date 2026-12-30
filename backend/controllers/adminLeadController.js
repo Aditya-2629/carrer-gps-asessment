@@ -1164,16 +1164,43 @@ export async function getCandidateDossier(req, res) {
     const savedBd = user.costBreakdown || {}
     const aggBd = breakdownMap.get(String(user._id)) || {}
     const costBreakdown = Object.keys(aggBd).length > 0 ? aggBd : normalizeStageBreakdown(savedBd)
+    const apifyCostUsd = Math.max(0, Number((costUsd - openrouterCostUsd).toFixed(5)))
+    const apifyCostInr = Math.max(0, Number((apifyCostUsd * fx.rate).toFixed(2)))
+    const costDetail = costDetailFields(costAgg, user._id)
+    const llmInvocations = Number(
+      Object.entries(costBreakdown || {})
+        .filter(([k]) => k !== 'apify')
+        .reduce((sum, [, v]) => sum + (Number(v?.calls) || 0), 0)
+    )
+    // Single source of truth for LLM cost (OpenRouter only — Apify ALWAYS separate)
+    const costLedger = {
+      costUsd: openrouterCostUsd,
+      costInr: openrouterCostInr,
+      invocations: llmInvocations,
+      geminiCalls: Number(leadInfo.geminiCalls ?? 0),
+      model: aiReport?.telemetry?.actualModel || 'openai/gpt-oss-120b',
+      rateInrPerUsd: fx.rate,
+      apifyCostUsd,
+      apifyCostInr,
+      combinedTotalUsd: costUsd,
+      combinedTotalInr: costInr,
+      source: 'openrouter_llm_ledger',
+    }
     const leadWithCost = {
       ...leadInfo,
-      costUsd,
-      aiCostUsd: costUsd,
+      costUsd: openrouterCostUsd,
+      aiCostUsd: openrouterCostUsd,
       openrouterCostUsd,
-      costInr,
-      aiCostInr: costInr,
+      costInr: openrouterCostInr,
+      aiCostInr: openrouterCostInr,
       openrouterCostInr,
+      apifyCostUsd,
+      apifyCostInr,
+      combinedTotalUsd: costUsd,
+      combinedTotalInr: costInr,
+      costLedger,
       costBreakdown,
-      ...costDetailFields(costAgg, user._id),
+      ...costDetail,
     }
 
     // Repeat-candidate score history matching same normalized email or last-10-digit phone
@@ -1376,14 +1403,19 @@ export async function getCandidateDossier(req, res) {
       questionnaireAnswers,
       questionnaireInputs,
       extractedProfile,
-      costUsd,
-      aiCostUsd: costUsd,
+      costUsd: openrouterCostUsd,
+      aiCostUsd: openrouterCostUsd,
       openrouterCostUsd,
-      costInr,
-      aiCostInr: costInr,
+      costInr: openrouterCostInr,
+      aiCostInr: openrouterCostInr,
       openrouterCostInr,
+      apifyCostUsd,
+      apifyCostInr,
+      combinedTotalUsd: costUsd,
+      combinedTotalInr: costInr,
+      costLedger,
       costBreakdown,
-      ...costDetailFields(costAgg, user._id),
+      ...costDetail,
       scoreHistory,
       phases,
       resumeProfile,

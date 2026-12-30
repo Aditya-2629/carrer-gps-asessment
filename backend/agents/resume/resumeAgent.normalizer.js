@@ -430,6 +430,80 @@ export function assessDeterministicParse(canonical = {}, rawText = '') {
   }
 }
 
+/**
+ * General boundary repair for glued header/date/contact tokens produced by PDF/DOCX extractors
+ * (e.g. "AnalystAug 2025" -> "Analyst Aug 2025", "a@b.com|linkedin.com/in/x" -> "a@b.com | linkedin.com/in/x").
+ * Zero candidate-specific terms.
+ */
+export function splitGluedHeaderBoundaries(line = '') {
+  let s = String(line || '').trim()
+  if (!s) return ''
+  // Skip bare label-only "LinkedIn" tokens without a URL
+  if (/^linkedin\s*:?\s*$/i.test(s)) return ''
+  // Separate glued lowercase->Month Year boundary (e.g. "AnalystAug 2025", "ConsultantSep 2025")
+  s = s.replace(/([a-z])((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\s+(?:19|20)\d{2})\b/g, '$1 $2')
+  // Separate glued pipe delimiters around email/URLs (e.g. "a@b.com|linkedin.com/in/x")
+  s = s.replace(/([^\s|])\|([^\s|])/g, '$1 | $2')
+  // Strip trailing label-only "| LinkedIn" with no URL
+  s = s.replace(/\s*\|\s*linkedin\s*:?\s*$/i, '')
+  return s.replace(/\s{2,}/g, ' ').trim()
+}
+
+/**
+ * Splits structured prose blocks (labelled sections like Challenge/Responsibilities/Outcome/Environment
+ * OR paragraphs exceeding maxWords) into concise individual bullet lines BEFORE rewrite & gating.
+ */
+export function splitStructuredProseIntoBullets(rawText = '', maxWords = 32) {
+  const input = String(rawText || '').replace(/\s+/g, ' ').trim()
+  if (!input) return []
+  const labelRe = /(?:^|\s)(?:business\s+challenge|challenge|problem(?:\s+statement)?|objective|context|responsibilities|approach|solution|actions?|business\s+outcome|outcome|results?|impact|environment|tech(?:nologies)?(?:\s*stack)?)\s*:\s*/gi
+  const segments = []
+  if (labelRe.test(input)) {
+    labelRe.lastIndex = 0
+    const parts = input.split(labelRe).map((p) => p.replace(/^[,;:\s]+|[,;:\s]+$/g, '').trim()).filter((p) => p.length >= 12)
+    segments.push(...parts)
+  } else {
+    segments.push(input)
+  }
+  const out = []
+  for (const seg of segments) {
+    const wc = seg.split(/\s+/).filter(Boolean).length
+    if (wc <= maxWords) {
+      out.push(seg)
+      continue
+    }
+    const sentences = seg.match(/[^.!?]+[.!?]*/g)?.map((x) => x.trim()).filter(Boolean) || [seg]
+    if (sentences.length > 1) {
+      for (const sent of sentences) {
+        if (sent.length >= 12) out.push(sent)
+      }
+    } else {
+      // Single long sentence without periods: split on semicolons cleanly
+      const semis = seg.split(/;\s+/).map((x) => x.trim()).filter((x) => x.length >= 12)
+      out.push(...(semis.length > 1 ? semis : [seg]))
+    }
+  }
+  return out.filter(Boolean)
+}
+
+/**
+ * Deduplicate exact and near-duplicate certification entries while preserving every unique cert.
+ */
+export function dedupeCertifications(certs = []) {
+  if (!Array.isArray(certs)) return []
+  const seen = new Set()
+  const out = []
+  for (const c of certs) {
+    const label = typeof c === 'string' ? c : (c?.name || c?.title || '')
+    const key = String(label || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+    if (!key) continue
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(c)
+  }
+  return out
+}
+
 export class ResumeNormalizer {
   /**
    * Asynchronous normalization pipeline (27 Dec 2026): deterministic parser
@@ -2478,39 +2552,49 @@ export class ResumeNormalizer {
         }
       } else if (currentProj && currentProj.bullets.length === 0) {
         // Detect if line is a continuation of the project title/tech stack rather than a real bullet
+        const isLabelledProse = /\b(?:business\s+challenge|challenge|responsibilities|business\s+outcome|outcome|results?|environment)\s*:/i.test(line)
         const isLikelyTitleContinuation =
           !isBullet &&
+          !isLabelledProse &&
           !/^(?:developed|engineered|architected|built|designed|implemented|led|managed|created|spearheaded|optimized|automated|collaborated|authored|analyzed|delivered|reduced|improved|answered|trained|combined|mentored|saved|ran|migrated|added|rebuilt)\b/i.test(line) &&
           line.length < 60 &&
           !line.endsWith('.')
 
         if (isLikelyTitleContinuation) {
-          currentProj.title = `${currentProj.title} ${line}`.trim()
+          currentProj.title = `${currentProj.title} ${splitGluedHeaderBoundaries(line)}`.trim()
         } else {
-          // First description line under project
-          const bulletId = `${currentProj.id}_b${String(bulletCounter).padStart(2, '0')}`
-          currentProj.bullets.push({
-            id: bulletId,
-            text: line,
-            source: { page: 1 },
-          })
-          bulletCounter++
+          // Split multi-sentence or labelled project prose into individual bullets BEFORE rewrite & gating
+          const splitLines = splitStructuredProseIntoBullets(line, 32)
+          for (const sl of splitLines) {
+            const bulletId = `${currentProj.id}_b${String(bulletCounter).padStart(2, '0')}`
+            currentProj.bullets.push({
+              id: bulletId,
+              text: sl,
+              source: { page: 1 },
+            })
+            bulletCounter++
+          }
         }
       } else if (currentProj && currentProj.bullets.length > 0) {
         const lastBullet = currentProj.bullets[currentProj.bullets.length - 1]
+        const isLabelledProse = /\b(?:business\s+challenge|challenge|responsibilities|business\s+outcome|outcome|results?|environment)\s*:/i.test(line)
         const startsLower = /^[a-z]/.test(line)
         const prevIncomplete = !/[.!?:;]$/.test(lastBullet.text.trim())
+        const combinedWordCount = `${lastBullet.text} ${line}`.split(/\s+/).filter(Boolean).length
 
-        if (startsLower || prevIncomplete || line.length > 100) {
+        if (!isLabelledProse && (startsLower || prevIncomplete) && combinedWordCount <= 32) {
           lastBullet.text = `${lastBullet.text} ${line}`.trim()
         } else {
-          const bulletId = `${currentProj.id}_b${String(bulletCounter).padStart(2, '0')}`
-          currentProj.bullets.push({
-            id: bulletId,
-            text: line,
-            source: { page: 1 },
-          })
-          bulletCounter++
+          const splitLines = splitStructuredProseIntoBullets(line, 32)
+          for (const sl of splitLines) {
+            const bulletId = `${currentProj.id}_b${String(bulletCounter).padStart(2, '0')}`
+            currentProj.bullets.push({
+              id: bulletId,
+              text: sl,
+              source: { page: 1 },
+            })
+            bulletCounter++
+          }
         }
       } else {
         const projId = `proj_${String(projCounter).padStart(3, '0')}`

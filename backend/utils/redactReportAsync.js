@@ -62,25 +62,44 @@ function releaseWorkerSlot() {
 export const __redactQueueForTest = () => ({ waiting: workerQueue.length, active: activeWorkers, maxWaiting: MAX_WAITING_REDACT })
 
 function cloneJsonSafe(value) {
+  if (value === null || value === undefined || typeof value !== 'object') {
+    return (typeof value === 'function' || typeof value === 'symbol') ? undefined : value
+  }
   const seen = new WeakSet()
   const sanitize = (v) => {
     if (v === null || v === undefined) return v
     const t = typeof v
-    if (t === 'function' || t === 'symbol') return undefined
-    if (t !== 'object') return v
+    if (t !== 'object') return (t === 'function' || t === 'symbol') ? undefined : v
     if (v instanceof Date) return v.toISOString()
     if (seen.has(v)) return undefined
     seen.add(v)
     if (Array.isArray(v)) {
-      return v.map((item) => {
-        const cleaned = sanitize(item)
-        return cleaned === undefined ? null : cleaned
-      })
+      const len = v.length
+      let changed = false
+      const out = new Array(len)
+      for (let i = 0; i < len; i++) {
+        const orig = v[i]
+        if (orig === null || orig === undefined || (typeof orig !== 'object' && typeof orig !== 'function' && typeof orig !== 'symbol')) {
+          out[i] = orig
+        } else {
+          const cleaned = sanitize(orig)
+          out[i] = cleaned === undefined ? null : cleaned
+          changed = true
+        }
+      }
+      return changed ? out : v.slice()
     }
+    const keys = Object.keys(v)
     const out = {}
-    for (const [k, val] of Object.entries(v)) {
-      const cleaned = sanitize(val)
-      if (cleaned !== undefined) out[k] = cleaned
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i]
+      const val = v[k]
+      if (val === null || val === undefined || (typeof val !== 'object' && typeof val !== 'function' && typeof val !== 'symbol')) {
+        out[k] = val
+      } else {
+        const cleaned = sanitize(val)
+        if (cleaned !== undefined) out[k] = cleaned
+      }
     }
     return out
   }
