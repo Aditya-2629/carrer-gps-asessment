@@ -1003,7 +1003,7 @@ export const chatResume = async (req, res) => {
 
     const candidateName = r.candidateName || user.name || resumeData.candidate_name || 'Candidate'
     const firstName = candidateName.trim().split(/\s+/)[0]
-    const targetRole = r.target_role || ans.targetRole || resumeData.target_role || 'Software Engineer'
+    const targetRole = r.target_role || ans.targetRole || resumeData.target_role || 'your target role'
     const overallScore = canonicalOverallScore(r) ?? 'not available in report' // Team1: no invented 79; Lane C canonical
 
     const experiences = resumeData.experiences || resumeData.experience || []

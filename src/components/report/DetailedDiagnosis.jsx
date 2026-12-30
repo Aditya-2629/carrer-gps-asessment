@@ -42,7 +42,7 @@ function extractStarStories(canonicalResume, targetRole, skillsList, resumeJson)
   const candidates = []
 
   for (const exp of experiences) {
-    const role = exp.role || exp.title || exp.position || targetRole || 'Software Engineer'
+    const role = exp.role || exp.title || exp.position || targetRole || 'your target role'
     const company = exp.company || exp.companyName || 'Enterprise Systems'
     const bullets = Array.isArray(exp.bullets)
       ? exp.bullets
@@ -361,7 +361,7 @@ export default function DetailedDiagnosis({ reportData, initialTab = 'resume' })
   const targetRole =
     reportData?.resume_agent?.candidateSnapshot?.targetRole ||
     reportData?.user_answers?.targetRole ||
-    'Software Engineer'
+    'your target role'
   const expList = reportData?.resume_agent?.canonicalResume?.experience || []
   const currentCompany = expList[0]?.company || 'Enterprise Systems'
   const pastCompany = expList[1]?.company || (expList[0]?.company ? 'prior engineering engagements' : 'High-Growth Tech')
@@ -829,7 +829,7 @@ export default function DetailedDiagnosis({ reportData, initialTab = 'resume' })
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <a
-                    href={`https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent((reportData?.resume_agent?.candidateSnapshot?.targetRole || 'Software Engineer') + ' ' + (skillsList[0] || ''))}`}
+                    href={`https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent((reportData?.user_answers?.targetRole || reportData?.resume_agent?.candidateSnapshot?.targetRole || 'your target role') + ' ' + (skillsList[0] || ''))}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="p-3.5 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] hover:border-blue-500 hover:text-blue-500 transition-all flex items-center justify-between group no-underline"
@@ -844,7 +844,7 @@ export default function DetailedDiagnosis({ reportData, initialTab = 'resume' })
                   </a>
 
                   <a
-                    href={`https://www.dice.com/jobs?q=${encodeURIComponent(reportData?.resume_agent?.candidateSnapshot?.targetRole || 'Software Engineer')}`}
+                    href={`https://www.dice.com/jobs?q=${encodeURIComponent(reportData?.user_answers?.targetRole || reportData?.resume_agent?.candidateSnapshot?.targetRole || 'your target role')}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="p-3.5 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] hover:border-emerald-500 hover:text-emerald-500 transition-all flex items-center justify-between group no-underline"
@@ -859,7 +859,7 @@ export default function DetailedDiagnosis({ reportData, initialTab = 'resume' })
                   </a>
 
                   <a
-                    href={`https://wellfound.com/jobs?role=${encodeURIComponent(reportData?.resume_agent?.candidateSnapshot?.targetRole || 'Software Engineer')}`}
+                    href={`https://wellfound.com/jobs?role=${encodeURIComponent(reportData?.user_answers?.targetRole || reportData?.resume_agent?.candidateSnapshot?.targetRole || 'your target role')}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="p-3.5 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-default)] hover:border-emerald-500 hover:text-emerald-600 transition-all flex items-center justify-between group no-underline"

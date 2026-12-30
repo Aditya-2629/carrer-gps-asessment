@@ -819,7 +819,7 @@ function resolveCandidateAnchors(ctx = {}) {
  */
 function interpolateCandidateTokens(text, ctx = {}) {
   if (!text || typeof text !== 'string') return '';
-  const role = s59(ctx.targetRole) || 'Software Engineer';
+  const role = s59(ctx.targetRole) || 'your target role';
   // Lane C grounding: unknown stays unknown. Invented defaults
   // (Docker/AWS missing, Python/React verified, 12 calls, 1800
   // apps, 3-5 YOE) leaked into plans for candidates who never
@@ -1114,7 +1114,7 @@ function matchCandidateSituations({
  * Builds 3 concrete, non-generic steps (20-35 words each) for each day of the 7-day sprint.
  */
 function buildThreeStepsForDay(phaseKey, dayIdx, domain, yoeTier, isVisa, highEasyApply, ctx = {}) {
-  const role = s59(ctx.targetRole) || 'Software Engineer';
+  const role = s59(ctx.targetRole) || 'your target role';
   const cleanRole = role.replace(/[^a-zA-Z0-9 ]/g, ' ').trim();
   const topTool = domain.primaryTools[0] || 'Core Stack';
   const secondTool = domain.primaryTools[1] || 'Cloud Architecture';
@@ -1347,7 +1347,7 @@ function buildDynamicPriorityActions({
   yoeTier = '3-5',
   isVisa = false,
   highEasyApply = false,
-  targetRole = 'Software Engineer',
+  targetRole = 'your target role',
   missingSkills = [],
   verifiedSkills = [],
   ctx = {}
@@ -1513,7 +1513,7 @@ function buildDynamicPriorityActions({
     ];
   } else {
     // Phase 4 (and Offer-to-Joining dynamic override when offer/delay is present)
-    const cleanRole = (s59(targetRole) || 'Software Engineer').replace(/[^a-zA-Z0-9 ]/g, ' ').trim();
+    const cleanRole = (s59(targetRole) || 'your target role').replace(/[^a-zA-Z0-9 ]/g, ' ').trim();
     const joinStatus = (s59(ctx.answers?.funnel90d?.joiningStatus) || s59(ctx.answers?.joiningStatus)).toLowerCase();
     const offerCount = n59(ctx.funnelDiagnosis?.offers90d ?? ctx.answers?.funnel90d?.offers ?? ctx.answers?.offers ?? 0);
 
@@ -1671,7 +1671,7 @@ function buildDynamicPriorityActions({
  * Builds 3 concrete, non-generic actions (20-35 words each) for each 30-60-90 milestone.
  */
 function buildThreeMilestoneActions(period, phaseKey, domain, yoeTier, isVisa, ctx = {}) {
-  const role = s59(ctx.targetRole) || 'Software Engineer';
+  const role = s59(ctx.targetRole) || 'your target role';
   const cleanRole = role.replace(/[^a-zA-Z0-9 ]/g, ' ').trim();
   const topTool = domain.primaryTools[0] || 'Core Stack';
   const secondTool = domain.primaryTools[1] || 'Cloud Architecture';
@@ -1772,7 +1772,7 @@ function buildThreeMilestoneActions(period, phaseKey, domain, yoeTier, isVisa, c
  * @returns {Object} Deterministic dynamic action plan
  */
 function buildDynamicPlaybookPlan({
-  targetRole = 'Software Engineer',
+  targetRole = 'your target role',
   experienceYears = 0,
   answers = {},
   funnelDiagnosis = {},

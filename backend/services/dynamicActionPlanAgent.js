@@ -298,7 +298,7 @@ function normalizeSevenDayQuickPlan(days = [], fallbackDays = [], stepsPerCard =
 }
 
 export function buildDeterministicActionPlan({
-  targetRole = 'Software Engineer',
+  targetRole = 'your target role',
   verifiedSkills = [],
   missingSkills = [],
   missingCoreSkills = null,
@@ -316,7 +316,7 @@ export function buildDeterministicActionPlan({
 } = {}) {
   // Round58: array role/company crash/fake, null answers/options crash,
   // nested-array skill name .trim crash tha — entry par string/object-only.
-  if (typeof targetRole !== 'string' || !targetRole.trim()) targetRole = 'Software Engineer'
+  if (typeof targetRole !== 'string' || !targetRole.trim()) targetRole = 'your target role'
   if (!answers || typeof answers !== 'object' || Array.isArray(answers)) answers = {}
   if (!options || typeof options !== 'object' || Array.isArray(options)) options = {}
   if (!resumeJson || typeof resumeJson !== 'object' || Array.isArray(resumeJson)) resumeJson = {}
@@ -1010,7 +1010,7 @@ export function attachShippedPlanValidation(plan = {}, ctx = {}) {
 }
 
 export async function generateDynamicActionPlan({
-  targetRole = 'Software Engineer',
+  targetRole = 'your target role',
   answers = {},
   resumeJson = {},
   verifiedSkills = [],

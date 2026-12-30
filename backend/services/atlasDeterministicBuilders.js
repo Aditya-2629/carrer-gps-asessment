@@ -74,7 +74,7 @@ export function build7DayRapidTriageSprint(
   topSkills = 'TypeScript, Node.js, Cloud APIs'
 ) {
   const phaseId = extractPhaseId(detectedPhase)
-  const role = typeof targetRole === 'string' && targetRole.trim() ? targetRole.trim() : 'Software Engineer'
+  const role = typeof targetRole === 'string' && targetRole.trim() ? targetRole.trim() : 'your target role'
   const skillsStr = normalizeSkillsString(topSkills)
   const archetype = classifyRoleArchetype(role, topSkills)
 
@@ -431,7 +431,7 @@ export function build30_60_90MilestonePathway(
   coreSkills = 'TypeScript, Node.js, Cloud APIs'
 ) {
   const pId = phaseNum(phaseId)
-  const role = typeof targetRole === 'string' && targetRole.trim() ? targetRole.trim() : 'Software Engineer'
+  const role = typeof targetRole === 'string' && targetRole.trim() ? targetRole.trim() : 'your target role'
   const skillsStr = normalizeSkillsString(coreSkills)
   const archetype = classifyRoleArchetype(role, coreSkills)
 
@@ -583,7 +583,7 @@ export function buildStandard4WeekRoadmap(
   targetRole = 'Senior Software Engineer',
   coreSkills = 'TypeScript, Node.js, Cloud APIs'
 ) {
-  const role = typeof targetRole === 'string' && targetRole.trim() ? targetRole.trim() : 'Software Engineer'
+  const role = typeof targetRole === 'string' && targetRole.trim() ? targetRole.trim() : 'your target role'
   const skillsStr = normalizeSkillsString(coreSkills)
   const archetype = classifyRoleArchetype(role, coreSkills)
 

@@ -233,7 +233,7 @@ export function repairWeaveBoundarySpacing(text = '', original = '') {
   })
 }
 
-const _METRIC_TOKEN_RE = /(?:\$\s*\d+(?:[.,]\d+)?(?:\s*[kmb])?|\b\d+(?:\.\d+)?\s*(?:%|percent|x|k|m|b|hrs?|hours?|days?|weeks?|months?|years?|yrs?|sites?|hubs?|plants?|teams?|users?|clients?|dollars?)\b|\b\d+(?:,\d{3})+\b)/i
+const _METRIC_TOKEN_RE = /(?:\$\s*\d+(?:[.,]\d+)?(?:\s*[kmb])?|\b\d+(?:\.\d+)?\s*(?:%|percent|x|k|m|b|hrs?|hours?|days?|weeks?|months?|years?|yrs?)\b|\b\d+(?:,\d{3})+\b|\bacross\s+\d+\s+[a-z]+\b)/i
 
 /**
  * Cleanly condense bullets exceeding maxWords (HARD CAP 32 words).
@@ -288,7 +288,7 @@ export function condenseVerboseBullet(text = '', maxWords = 32) {
   }
 
   // 2. Metric-preserving lead action + outcome clause extraction (drops middle list filler)
-  const outcomeMatch = clean.match(/\b((?:across\s+\d+\s+[a-z]+\s+)?(?:to\s+(?:reduce|lower|improve|increase|save|cut|boost|drive|deliver|achieve|accelerate|eliminate)|(?:reducing|lowering|improving|increasing|saving|cutting|boosting|driving|delivering|achieving|accelerating|eliminating))\b[^.;]*?\d+(?:[.,]\d+)?(?:\s*(?:%|percent|x|k|m|b|hrs?|hours?|days?|weeks?|months?|years?|yrs?|sites?|hubs?|plants?|teams?|users?|clients?|dollars?))?[^,.;]*?)(?=\s+(?:while(?:\s+also)?|by\s+also|and\s+also|whereas|including)\b|[,.;]|$)/i)
+  const outcomeMatch = clean.match(/\b((?:across\s+\d+\s+[a-z]+\s+)?(?:to\s+(?:reduce|lower|improve|increase|save|cut|boost|drive|deliver|achieve|accelerate|eliminate)|(?:reducing|lowering|improving|increasing|saving|cutting|boosting|driving|delivering|achieving|accelerating|eliminating))\b[^.;]*?\d+(?:[.,]\d+)?(?:\s*(?:%|percent|x|k|m|b|[a-z]+))?[^,.;]*?)(?=\s+(?:while(?:\s+also)?|by\s+also|and\s+also|whereas|including)\b|[,.;]|$)/i)
   if (outcomeMatch && outcomeMatch[1]) {
     const outcomeClause = outcomeMatch[1].replace(/[,;:\s]+$/, '').trim()
     const outcomeWords = outcomeClause.split(/\s+/).filter(Boolean)

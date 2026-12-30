@@ -381,7 +381,7 @@ export function resolveBottleneckStateMachine({
   finalRounds = 0,
   offers = 0,
   atsScore = 70,
-  targetRole = 'Software Engineer',
+  targetRole = 'your target role',
   experienceYears = 3,
 } = {}) {
   const effectiveScreens = Number(totalScreens || screens || 0)
@@ -519,7 +519,7 @@ export function deriveFunnelFromAnswers(answers = {}, resumeJson = null) {
     finalRounds,
     offers,
     atsScore: answers.atsScore ?? null,
-    targetRole: answers.targetRole || 'Software Engineer',
+    targetRole: answers.targetRole || 'your target role',
     experienceYears,
   })
 

@@ -59,7 +59,7 @@ const HEADLINE_FORMULA_LABELS = {
 }
 
 export function cleanTargetRoleTitle(prefix, baseRole) {
-  if (!baseRole && !prefix) return 'Software Engineer'
+  if (!baseRole && !prefix) return 'your target role'
   if (!baseRole) return String(prefix).trim()
   if (!prefix) {
     return String(baseRole)
