@@ -20,6 +20,10 @@ function cleanText(str) {
     .replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'")
     .replace(/\[ADD:[^\]]*\]/gi, '') // Strip unresolved placeholders
+    .replace(/\((?:E[1-9])\)|\[(?:E[1-9])\]|\bE[1-9]:\s*/gi, ' ')
+    .replace(/\[object Object\]/gi, ' ')
+    .replace(/\b(?:undefined|NaN)\b/g, ' ')
+    .replace(/\s+([.,;:])/g, '$1')
     .replace(/\s{2,}/g, ' ')
     .trim()
 }
@@ -47,7 +51,7 @@ export async function generateAtsResumeDocx({
   children.push(
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { after: 60 },
+      spacing: { after: 40 },
       children: [
         new TextRun({
           text: cleanText(candidateName).toUpperCase(),
@@ -59,16 +63,34 @@ export async function generateAtsResumeDocx({
       ],
     })
   )
+  if (cleanText(targetRole)) {
+    children.push(
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { after: 50 },
+        children: [
+          new TextRun({
+            text: cleanText(targetRole),
+            size: 21, // 10.5pt
+            font: 'Calibri',
+            color: '334155',
+          }),
+        ],
+      })
+    )
+  }
 
   // 2. Contact Line (Phone | Email | Location | LinkedIn | GitHub)
+  const hideLinkedin = contact.skipLinkedin === true || contact.linkedinSectionOmitted === true
   const contactParts = [
     contact.phoneSkipped === true ? '' : cleanText(contact.phone),
     cleanText(contact.email),
     cleanText(contact.location),
-    ...[contact.linkedin || contact.linkedinUrl, contact.github, contact.portfolio || contact.website]
+    ...[hideLinkedin ? '' : (contact.linkedin || contact.linkedinUrl), contact.github, contact.portfolio || contact.website]
       .map((u) => cleanText(u))
       .filter((u) => u && !/^(?:linkedin|github|gitlab|portfolio|website|profile|link)$/i.test(u) &&
-        !/linkedin\.com\/in\/(?:linkedin|profile|user|username|name)\/?$/i.test(u)),
+        !/linkedin\.com\/in\/(?:linkedin|profile|user|username|name)\/?$/i.test(u) &&
+        !(hideLinkedin && /linkedin/i.test(u))),
   ].filter(Boolean)
 
   if (contactParts.length > 0) {
