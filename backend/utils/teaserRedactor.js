@@ -1221,7 +1221,7 @@ function redactKeywordAlignment(ka, ctx = null) {
   const rawMissing = Array.isArray(ka.missingMarketSkillsRanked) && ka.missingMarketSkillsRanked.length > 0
     ? ka.missingMarketSkillsRanked
     : (Array.isArray(ka.missingFromResume) ? ka.missingFromResume : [])
-  const filteredCritical = rawMissing.filter((i) => (typeof i === 'object' && ((i.percentage && i.percentage >= 10) || i.priority === 'HIGH')))
+  const filteredCritical = rawMissing.filter((i) => (Boolean(i && typeof i === 'object') && ((i.percentage && i.percentage >= 10) || i.priority === 'HIGH')))
   const baseCritical = Array.isArray(ka.criticalMissing) && ka.criticalMissing.length >= 6
     ? ka.criticalMissing
     : (filteredCritical.length >= 6 ? filteredCritical : rawMissing.slice(0, 15))

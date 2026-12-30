@@ -576,7 +576,26 @@ export function deriveFunnelFromAnswers(answers = {}, resumeJson = null) {
     biggest_leak_stage: funnelDiagnosis.biggest_leak_stage,
     leak_title: funnelDiagnosis.title,
     diagnosis_message: funnelDiagnosis.bottleneckSummary,
-    funnelDiagnosis,
+    funnelDiagnosis: appsProvided ? funnelDiagnosis : {
+      ...funnelDiagnosis,
+      totalApps90d: null,
+      easyApplyCount90d: null,
+      longDirectApps90d: null,
+      easyApplyPct: null,
+      longApplyPct: null,
+      calls90d: null,
+      callRatePct: null,
+      appToScreeningPct: null,
+      screenToTechPct: null,
+      techToFinalPct: null,
+      finalToOfferPct: null,
+      stageRates: Array.isArray(funnelDiagnosis?.stageRates)
+        ? funnelDiagnosis.stageRates.map((sr) => ({ ...sr, numerator: null, denominator: null, pct: null }))
+        : [],
+      rates: funnelDiagnosis?.rates && typeof funnelDiagnosis.rates === 'object'
+        ? Object.fromEntries(Object.keys(funnelDiagnosis.rates).map((k) => [k, null]))
+        : {},
+    },
     roleBenchmark,
     easyApplyPct: appsProvided ? (funnelDiagnosis.easyApplyPct ?? null) : null,
     longApplyPct: appsProvided ? (funnelDiagnosis.longApplyPct ?? null) : null,
@@ -973,7 +992,26 @@ export function performLocalPreTriage(params = {}) {
     clusters: clusterResult.clusters,
     rawClusters: clusterResult.clusters,
     bulletPoints: allBullets.slice(0, 8),
-    funnelDiagnosis,
+    funnelDiagnosis: appsProvided ? funnelDiagnosis : {
+      ...funnelDiagnosis,
+      totalApps90d: null,
+      easyApplyCount90d: null,
+      longDirectApps90d: null,
+      easyApplyPct: null,
+      longApplyPct: null,
+      calls90d: null,
+      callRatePct: null,
+      appToScreeningPct: null,
+      screenToTechPct: null,
+      techToFinalPct: null,
+      finalToOfferPct: null,
+      stageRates: Array.isArray(funnelDiagnosis?.stageRates)
+        ? funnelDiagnosis.stageRates.map((sr) => ({ ...sr, numerator: null, denominator: null, pct: null }))
+        : [],
+      rates: funnelDiagnosis?.rates && typeof funnelDiagnosis.rates === 'object'
+        ? Object.fromEntries(Object.keys(funnelDiagnosis.rates).map((k) => [k, null]))
+        : {},
+    },
     roleBenchmark,
     deterministicScores: {
       overall: overallScore,
@@ -2963,15 +3001,67 @@ export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, fun
       }
     }
   }
-  // Phase 6Z-5: DeepFreeze-safe woven bullet verdict sync & missing-skills overlap removal
+  // Phase 6Z-6: null out nested funnel_stages.funnelDiagnosis zeros when funnelUnknown
+  if (funnelUnknown && report.funnel_stages && typeof report.funnel_stages === 'object') {
+    const fsCopy = Object.isFrozen(report.funnel_stages) ? { ...report.funnel_stages } : report.funnel_stages
+    if (fsCopy.funnelDiagnosis && typeof fsCopy.funnelDiagnosis === 'object') {
+      const fd = fsCopy.funnelDiagnosis
+      fsCopy.funnelDiagnosis = {
+        ...fd,
+        totalApps90d: null,
+        easyApplyCount90d: null,
+        longDirectApps90d: null,
+        easyApplyPct: null,
+        longApplyPct: null,
+        calls90d: null,
+        callRatePct: null,
+        appToScreeningPct: null,
+        screenToTechPct: null,
+        techToFinalPct: null,
+        finalToOfferPct: null,
+        stageRates: Array.isArray(fd.stageRates)
+          ? fd.stageRates.map((sr) => ({ ...sr, numerator: null, denominator: null, pct: null }))
+          : [],
+        rates: fd.rates && typeof fd.rates === 'object'
+          ? Object.fromEntries(Object.keys(fd.rates).map((k) => [k, null]))
+          : {},
+      }
+    }
+    if (Object.isFrozen(report)) {
+      report = { ...report, funnel_stages: fsCopy }
+    } else {
+      report.funnel_stages = fsCopy
+    }
+  }
+  // Phase 6Z-5/6Z-6: DeepFreeze-safe woven bullet verdict sync across shippedReport, bulletAudit & bulletRewrites,
+  // missing-skills overlap removal, and phoneSkipped scrub inside qualityLanes warns.
+  const isPhoneSkipped = Boolean(
+    report.user_answers?.phoneSkipped === true ||
+    report.canonicalIdentity?.phoneSkipped === true ||
+    report.resume_agent?.canonicalResume?.candidate?.phoneSkipped === true
+  )
+  const rawPhoneDigits = isPhoneSkipped
+    ? String(
+        report.resume_agent?.canonicalResume?.candidate?.phone ||
+        report.resume_agent?.canonicalResume?.contact?.phone ||
+        report.user_answers?.phone || ''
+      ).replace(/\D/g, '')
+    : ''
+  const phoneLast7 = rawPhoneDigits.length >= 7 ? rawPhoneDigits.slice(-7) : ''
+  const scrubPhoneFromDetail = (txt) => {
+    if (!phoneLast7 || typeof txt !== 'string') return txt
+    return txt.replace(/(\+?\d[\d\s\-()]{6,}\d)/g, (m) => (m.replace(/\D/g, '').includes(phoneLast7) ? '[phone omitted]' : m))
+  }
   let nextShippedForReturn = report.shippedReport
   const srBase = report.shippedReport
   if (srBase && typeof srBase === 'object') {
     const wovenKwSet = new Set()
+    const wovenBulletMap = new Map()
     const nextBullets = Array.isArray(srBase.bullets)
       ? srBase.bullets.map((b) => {
           if (!b || typeof b !== 'object') return b
           const isWoven = b.woven === true || b.isNewAdded === true
+          let nextB = b
           if (isWoven && Array.isArray(b.addedKeywords)) {
             for (const k of b.addedKeywords) {
               const label = String(typeof k === 'string' ? k : (k?.keyword || k?.name || '')).trim().toLowerCase()
@@ -2979,9 +3069,18 @@ export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, fun
             }
           }
           if (isWoven && b.verdict === 'hurting' && !b.postWeaveError) {
-            return { ...b, verdict: 'improved' }
+            nextB = { ...b, verdict: 'improved' }
           }
-          return b
+          const bId = nextB.bulletId || nextB.id
+          if (isWoven && bId) {
+            wovenBulletMap.set(String(bId), {
+              woven: Boolean(nextB.woven || isWoven),
+              isNewAdded: Boolean(nextB.isNewAdded || isWoven),
+              verdict: nextB.verdict,
+              status: nextB.status,
+            })
+          }
+          return nextB
         })
       : srBase.bullets
     let nextPlan = srBase.plan
@@ -2994,7 +3093,7 @@ export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, fun
       }
       nextPlan = cleanedPlan
     }
-    if (wovenKwSet.size > 0) {
+    if (report.resume_agent && typeof report.resume_agent === 'object') {
       const dropWoven = (arr) => Array.isArray(arr)
         ? arr.filter((k) => {
             const label = String(typeof k === 'string' ? k : (k?.keyword || k?.name || '')).trim().toLowerCase()
@@ -3011,15 +3110,52 @@ export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, fun
           skillsOnlyUnverified: dropWoven(ka.skillsOnlyUnverified),
         }
       }
-      if (report.resume_agent && typeof report.resume_agent === 'object') {
-        const raCopy = Object.isFrozen(report.resume_agent) ? { ...report.resume_agent } : report.resume_agent
-        if (raCopy.keywordAlignment) raCopy.keywordAlignment = stripKaOverlap(raCopy.keywordAlignment)
-        if (raCopy.dashboard && typeof raCopy.dashboard === 'object') {
-          const dashCopy = Object.isFrozen(raCopy.dashboard) ? { ...raCopy.dashboard } : raCopy.dashboard
-          if (dashCopy.keywordAlignment) dashCopy.keywordAlignment = stripKaOverlap(dashCopy.keywordAlignment)
-          raCopy.dashboard = dashCopy
+      const syncBulletArr = (arr) => Array.isArray(arr)
+        ? arr.map((b) => {
+            if (!b || typeof b !== 'object') return b
+            const id = b.bulletId || b.id
+            const synced = id ? wovenBulletMap.get(String(id)) : null
+            if (!synced) return b
+            return {
+              ...b,
+              woven: synced.woven,
+              isNewAdded: synced.isNewAdded,
+              verdict: (b.verdict === 'hurting' && !b.postWeaveError) ? synced.verdict : b.verdict,
+            }
+          })
+        : arr
+      const raCopy = { ...report.resume_agent }
+      if (wovenKwSet.size > 0 && raCopy.keywordAlignment) raCopy.keywordAlignment = stripKaOverlap(raCopy.keywordAlignment)
+      if (wovenBulletMap.size > 0 && Array.isArray(raCopy.bulletRewrites)) raCopy.bulletRewrites = syncBulletArr(raCopy.bulletRewrites)
+      if (raCopy.dashboard && typeof raCopy.dashboard === 'object') {
+        const dashCopy = { ...raCopy.dashboard }
+        if (wovenKwSet.size > 0 && dashCopy.keywordAlignment) dashCopy.keywordAlignment = stripKaOverlap(dashCopy.keywordAlignment)
+        if (wovenBulletMap.size > 0 && Array.isArray(dashCopy.bulletAudit)) dashCopy.bulletAudit = syncBulletArr(dashCopy.bulletAudit)
+        raCopy.dashboard = dashCopy
+      }
+      if (phoneLast7 && raCopy.rewriteQualityGate?.qualityLanes?.stages && typeof raCopy.rewriteQualityGate.qualityLanes.stages === 'object') {
+        const nextStages = {}
+        for (const [stKey, stVal] of Object.entries(raCopy.rewriteQualityGate.qualityLanes.stages)) {
+          if (stVal && typeof stVal === 'object' && Array.isArray(stVal.warns)) {
+            nextStages[stKey] = {
+              ...stVal,
+              warns: stVal.warns.map((w) => (w && typeof w === 'object' && typeof w.detail === 'string')
+                ? { ...w, detail: scrubPhoneFromDetail(w.detail) }
+                : w),
+            }
+          } else {
+            nextStages[stKey] = stVal
+          }
         }
-        if (Object.isFrozen(report.resume_agent)) report = { ...report, resume_agent: raCopy }
+        raCopy.rewriteQualityGate = {
+          ...raCopy.rewriteQualityGate,
+          qualityLanes: { ...raCopy.rewriteQualityGate.qualityLanes, stages: nextStages },
+        }
+      }
+      if (Object.isFrozen(report.resume_agent) || Object.isFrozen(report)) {
+        report = { ...report, resume_agent: raCopy }
+      } else {
+        report.resume_agent = raCopy
       }
     }
     nextShippedForReturn = {

@@ -569,7 +569,7 @@ export default function CareerReportPdf({ reportData = {} }) {
       ? 'Resume is clearing ATS filters, but conversation drops before live technical rounds.'
       : 'Recruiters scan resumes in under 10 seconds. Missing target keywords and unquantified achievements cause automated ATS drop-off.',
     evidence: isPhase2Healthy
-      ? `Technical pass rate is ${techPassRate}% despite healthy ${screenRate}% screening callback rate.`
+      ? (totalApps90d > 0 ? `Technical pass rate is ${techPassRate}% despite healthy ${screenRate}% screening callback rate.` : 'Funnel volume not provided — focus on verified proof and conversion.')
       : 'Your own funnel numbers above show where applications stop converting.',
   }
 
@@ -1305,7 +1305,7 @@ export default function CareerReportPdf({ reportData = {} }) {
               90-Day Pipeline: {appsLabel} Applications Sent
             </Text>
             <Text style={{ fontSize: 7.8, color: '#64748B' }}>
-              Screen Callback: <Text style={{ fontFamily: 'Helvetica-Bold', color: '#0F172A' }}>{screenRate}%</Text>
+              Screen Callback: <Text style={{ fontFamily: 'Helvetica-Bold', color: '#0F172A' }}>{totalApps90d > 0 ? `${screenRate}%` : '—'}</Text>
             </Text>
           </View>
 
@@ -1322,7 +1322,7 @@ export default function CareerReportPdf({ reportData = {} }) {
               <View style={styles.kpiTile}>
                 <Text style={styles.kpiTileLabel}>Screens</Text>
                 <Text style={styles.kpiTileVal}>{formatNum(screens)}</Text>
-                <Text style={styles.kpiTileSub}>{screenRate}% callback</Text>
+                <Text style={styles.kpiTileSub}>{totalApps90d > 0 ? `${screenRate}% callback` : 'Not provided'}</Text>
               </View>
             </View>
             <View style={styles.col4}>
@@ -1358,7 +1358,7 @@ export default function CareerReportPdf({ reportData = {} }) {
               {/* Stage 2: Screens */}
               <View style={{ flex: 1, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 5, padding: 6, alignItems: 'center' }}>
                 <Text style={{ fontSize: 7.8, fontFamily: 'Helvetica-Bold', color: '#B45309', textTransform: 'uppercase' }}>
-                  {screenRate}% Callback
+                  {totalApps90d > 0 ? `${screenRate}% Callback` : 'Not provided'}
                 </Text>
                 <Text style={{ fontSize: 8.5, fontFamily: 'Helvetica-Bold', color: '#0F172A', marginTop: 1 }}>
                   {formatNum(screens)}

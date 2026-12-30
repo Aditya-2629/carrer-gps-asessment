@@ -363,4 +363,54 @@ assert.ok(
 )
 console.log('PASS (12): Dynamic 6-day headings, structured Top 3 guard, null funnel_stages, 0% Easy Apply neutralized, woven verdict+overlap cleaned, phoneSkipped header unpenalized')
 
+// (13) Phase 6Z-6 checks (verified from job 6b34c05064a0bb4156d681c2)
+const trSrc = fs.readFileSync(path.join(root6z, 'backend/utils/teaserRedactor.js'), 'utf8')
+assert.ok(trSrc.includes("Boolean(i && typeof i === 'object') && ((i.percentage"), 'teaserRedactor must guard null item before reading i.percentage')
+
+const frozen6z6 = deepFreeze({
+  user_answers: { phoneSkipped: true, phone: '555-867-5309' },
+  funnel_stages: {
+    funnelDiagnosis: {
+      totalApps90d: 0, easyApplyCount90d: 0, longDirectApps90d: 0, easyApplyPct: 0, longApplyPct: 0,
+      calls90d: 0, callRatePct: 0, appToScreeningPct: 0, screenToTechPct: 0, techToFinalPct: 0, finalToOfferPct: 0,
+      stageRates: [{ id: 's1', numerator: 0, denominator: 0, pct: 0 }],
+      rates: { appToScreenRate: 0, callRate: 0 },
+    },
+  },
+  shippedReport: {
+    bullets: [
+      { bulletId: 'experience_2_b4', woven: true, isNewAdded: true, verdict: 'hurting', addedKeywords: ['Bills of Materials (BOMs)'] },
+    ],
+  },
+  resume_agent: {
+    canonicalResume: { candidate: { phoneSkipped: true, phone: '555-867-5309' } },
+    dashboard: {
+      bulletAudit: [{ bulletId: 'experience_2_b4', woven: false, isNewAdded: true, verdict: 'hurting' }],
+    },
+    bulletRewrites: [{ bulletId: 'experience_2_b4', woven: false, isNewAdded: true, verdict: 'hurting' }],
+    rewriteQualityGate: {
+      qualityLanes: {
+        stages: {
+          final: { warns: [{ detail: 'Header line contains 555-867-5309 near summary.' }] },
+        },
+      },
+    },
+  },
+})
+const fixed6z6 = sanitizeFinalCandidateReport(frozen6z6, { skipLinkedin: true, funnelUnknown: true })
+assert.equal(fixed6z6.shippedReport.bullets[0].verdict, 'improved', 'shippedReport bullet verdict must update to improved')
+assert.equal(fixed6z6.resume_agent.dashboard.bulletAudit[0].woven, true, 'bulletAudit must sync woven=true')
+assert.equal(fixed6z6.resume_agent.dashboard.bulletAudit[0].verdict, 'improved', 'bulletAudit must sync verdict=improved')
+assert.equal(fixed6z6.resume_agent.bulletRewrites[0].woven, true, 'bulletRewrites must sync woven=true')
+assert.equal(fixed6z6.resume_agent.bulletRewrites[0].verdict, 'improved', 'bulletRewrites must sync verdict=improved')
+assert.equal(fixed6z6.funnel_stages.funnelDiagnosis.totalApps90d, null, 'nested funnelDiagnosis.totalApps90d must be null')
+assert.equal(fixed6z6.funnel_stages.funnelDiagnosis.easyApplyPct, null, 'nested funnelDiagnosis.easyApplyPct must be null')
+assert.equal(fixed6z6.funnel_stages.funnelDiagnosis.stageRates[0].pct, null, 'nested stageRates[0].pct must be null')
+assert.equal(fixed6z6.funnel_stages.funnelDiagnosis.rates.appToScreenRate, null, 'nested rates.appToScreenRate must be null')
+assert.ok(!fixed6z6.resume_agent.rewriteQualityGate.qualityLanes.stages.final.warns[0].detail.includes('867-5309'), 'phoneSkipped must scrub digits from qualityLanes warns')
+assert.ok(fixed6z6.resume_agent.rewriteQualityGate.qualityLanes.stages.final.warns[0].detail.includes('[phone omitted]'), 'scrubbed phone must be replaced with [phone omitted]')
+assert.ok(fcsSrc.includes('isFunnelUnknown'), 'FunnelAndConversionSection must guard unknown funnel values')
+assert.ok(pdfSrc.includes("totalApps90d > 0 ? `${screenRate}% Callback` : 'Not provided'"), 'CareerReportPdf must guard unknown screenRate')
+console.log('PASS (13): teaserRedactor null-safe, bulletAudit/bulletRewrites synced, nested funnelDiagnosis nulled, qualityLanes phone scrubbed')
+
 console.log('=== ALL PHASE 6Z CHECKS PASSED (Rs 0 paid calls) ===')

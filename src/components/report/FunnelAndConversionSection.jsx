@@ -51,11 +51,12 @@ export default function FunnelAndConversionSection({
   const offers = funnel.offers
   const joiningStatus = String(f90.joiningStatus || answers.joiningStatus || 'No Offer Yet')
 
-  const targetAppsLabel = `${funnel.applicationsIsEstimate ? 'About ' : ''}${totalApps90d.toLocaleString()} sent / 90d`
-  const targetCallsLabel = `${screens} recruiter calls`
-  const targetTechLabel = `${technicalRounds} tech rounds`
-  const targetFinalLabel = `${finalRounds} final loops`
-  const screenRate = totalApps90d > 0 ? ((screens / totalApps90d) * 100).toFixed(1) : '0.0'
+  const isFunnelUnknown = totalApps90d == null || totalApps90d <= 0 || f90.applications90dBand === 'not_sure'
+  const targetAppsLabel = isFunnelUnknown ? 'Not provided' : `${funnel.applicationsIsEstimate ? 'About ' : ''}${totalApps90d.toLocaleString()} sent / 90d`
+  const targetCallsLabel = isFunnelUnknown ? 'Not provided' : `${screens} recruiter calls`
+  const targetTechLabel = isFunnelUnknown ? 'Not provided' : `${technicalRounds} tech rounds`
+  const targetFinalLabel = isFunnelUnknown ? 'Not provided' : `${finalRounds} final loops`
+  const screenRate = !isFunnelUnknown && totalApps90d > 0 && screens != null ? ((screens / totalApps90d) * 100).toFixed(1) : null
   const screenToTechRate = screens > 0 ? ((technicalRounds / screens) * 100).toFixed(0) : '0'
   const techToFinalRate = technicalRounds > 0 ? ((finalRounds / technicalRounds) * 100).toFixed(0) : '0'
   const finalToOfferRate = finalRounds > 0 ? ((offers / finalRounds) * 100).toFixed(0) : '0'
@@ -251,7 +252,7 @@ export default function FunnelAndConversionSection({
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-[var(--text-primary)]">90-Day Recruiter Screening Calls</span>
               <div className="flex items-center gap-1.5 font-mono tabular-nums">
-                <span className={`font-semibold ${screenRateColor}`}>{screens} calls ({screenRate}%)</span>
+                <span className={`font-semibold ${screenRateColor}`}>{isFunnelUnknown ? 'Not provided' : `${screens} calls (${screenRate}%)`}</span>
               </div>
             </div>
             <div className="relative w-full h-2 rounded-full bg-slate-200 dark:bg-[#102118] overflow-hidden">
@@ -263,9 +264,9 @@ export default function FunnelAndConversionSection({
               />
             </div>
             <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)]">
-              <span>{screens} calls + {assessments + aiInterviews} assessments</span>
+              <span>{isFunnelUnknown ? 'Not provided' : `${screens} calls + ${assessments + aiInterviews} assessments`}</span>
               <span className="font-medium tabular-nums text-[var(--text-secondary)]">
-                {screenRate}% callback rate
+                {screenRate == null ? '—' : `${screenRate}% callback rate`}
               </span>
             </div>
           </div>
@@ -302,7 +303,7 @@ export default function FunnelAndConversionSection({
             </span>
             <div className="flex items-baseline justify-between gap-2 mt-1">
               <span className="text-xl font-semibold font-mono tabular-nums text-[var(--text-primary)]">
-                {totalApps90d.toLocaleString()}
+                {isFunnelUnknown ? '—' : totalApps90d.toLocaleString()}
               </span>
               <span className="text-[11px] text-[var(--text-muted)] font-mono">Total sent (90d)</span>
             </div>
@@ -314,9 +315,9 @@ export default function FunnelAndConversionSection({
             </span>
             <div className="flex items-baseline justify-between gap-2 mt-1">
               <span className={`text-xl font-semibold font-mono tabular-nums ${screenRateColor}`}>
-                {screens}
+                {isFunnelUnknown ? '—' : screens}
               </span>
-              <span className="text-[11px] text-[var(--text-muted)] font-mono">{screenRate}% callback rate</span>
+              <span className="text-[11px] text-[var(--text-muted)] font-mono">{screenRate == null ? 'Not provided' : `${screenRate}% callback rate`}</span>
             </div>
           </div>
 
