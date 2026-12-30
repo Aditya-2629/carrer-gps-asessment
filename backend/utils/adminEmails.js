@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import nodemailer from 'nodemailer'
 import { redactReportAsync } from './redactReportAsync.js'
 import { canonicalOverallScore } from './unlockedQualityFixes.js'
+import { isFunnelUnknown, resolveCanonicalIdentity } from './canonicalIdentity.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ASSETS_DIR = path.resolve(__dirname, '../assets')
@@ -145,17 +146,36 @@ function extractReportMeta(user, aiReport, settings = {}) {
     (typeof user.email==='string'?user.email.split('@')[0]:'') ||
     'Candidate', 120) || 'Candidate'
   const safeName = String(candidateName).replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_').slice(0, 60) || 'Candidate' // Round14: 100k-char naam = header-too-large crash class
+  const identity = resolveCanonicalIdentity({
+    answers: user.answers || {},
+    user,
+    resumeJson: user.resumeJson || aiReport?.resume_json || {},
+    report: aiReport || {},
+  })
+  // Target Goal strictly (never substitute Current Role silently)
   const targetRole = oneLine(
-    user.resumeJson?.target_role ||
-    aiReport?.resume_agent?.candidateSnapshot?.targetRole ||
     user.answers?.targetRole ||
+    user.answers?.targetGoal ||
+    aiReport?.user_answers?.targetRole ||
+    aiReport?.canonicalIdentity?.targetGoal ||
+    identity.targetGoal ||
     'your target role', 120) || 'your target role'
-  const canonicalScore = canonicalOverallScore(aiReport || {})
-  const scoreVal = canonicalScore != null ? Math.round(canonicalScore) : null
-  const bottleneckHeadline = oneLine(
+  const rawCanonical = canonicalOverallScore(aiReport || {})
+  const scoreVal = (typeof rawCanonical === 'number' && Number.isFinite(rawCanonical))
+    ? Math.round(rawCanonical)
+    : null
+  const mergedAnswers = { ...(aiReport?.user_answers || {}), ...(user.answers || {}) }
+  const funnelUnknown = isFunnelUnknown(mergedAnswers)
+  const rawBottleneck = oneLine(
     aiReport?.primary_bottleneck?.headline ||
     aiReport?.primary_bottleneck?.title ||
-    'Phase 2 Screening Conversion', 200)
+    aiReport?.primaryBottleneck?.headline ||
+    aiReport?.primaryBottleneck?.title ||
+    '', 200)
+  const hasUnverifiedFunnelClaim = /insufficient recruiter calls|no recruiter callbacks|no applications|zero recruiter calls|screening conversion/i.test(rawBottleneck)
+  const bottleneckHeadline = (funnelUnknown || hasUnverifiedFunnelClaim || !rawBottleneck)
+    ? "Application funnel metrics not provided — we'll map this together during your strategy call."
+    : rawBottleneck
   // Round25: bookingUrl href mein raw jaata tha — javascript:/quote-break
   // setting se inbox HTML injection. Sirf http(s), warna default.
   const rawBooking = s59(settings?.callBookingUrl).trim()
@@ -276,14 +296,82 @@ export async function sendOtpEmail(email, otp) {
 }
 
 /**
+ * Pure builder for Initial Submission Preview Email (exported for unit verification).
+ */
+export function buildPreviewEmailContent({ user, aiReport, settings = {}, mascotAtt = null, logoAtt = null }) {
+  const meta = extractReportMeta(user, aiReport, settings)
+  const hasScore = typeof meta.scoreVal === 'number' && Number.isFinite(meta.scoreVal)
+  const scoreHtml = hasScore
+    ? `<div style="font-size:12px;font-weight:700;color:#15803D;text-transform:uppercase;">Career Health Score</div>
+            <div style="font-size:22px;font-weight:800;color:#0F172A;margin-top:2px;">${meta.scoreVal}/100</div>`
+    : ''
+  const html = buildForestGreenShell({
+    badge: 'CAREER GPS • EXECUTIVE PREVIEW READY',
+    title: `Your Career GPS Preview Is Ready, ${escHtml(meta.candidateName)}`,
+    hasMascot: Boolean(mascotAtt),
+    hasLogo: Boolean(logoAtt),
+    bodyHtml: `
+      <p style="margin:0 0 12px;font-size:15px;line-height:1.55;color:#0F172A;">
+        We have completed your multi-agent diagnostic for <strong>${escHtml(meta.targetRole)}</strong>.
+      </p>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:14px 0 18px;background-color:#F0FDF4;border:1px solid #BBF7D0;border-radius:10px;">
+        <tr>
+          <td style="padding:14px 16px;">
+            ${scoreHtml}
+            <div style="font-size:13px;color:#334155;${hasScore ? 'margin-top:6px;' : ''}"><strong>Primary Bottleneck:</strong> ${escHtml(meta.bottleneckHeadline)}</div>
+          </td>
+        </tr>
+      </table>
+      <p style="margin:0 0 18px;font-size:14px;line-height:1.6;color:#334155;">
+        Your <strong>Preview Report PDF</strong> is attached to this email. Your full proof-backed ATS resume bullet rewrites, 30/60/90-day execution roadmap, and updated ATS resume and prep document are prepared and shared by our team after your free 1:1 strategy call.
+      </p>
+      <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:8px 0 16px;">
+        <tr>
+          <td style="padding-right:10px;padding-bottom:8px;">
+            <a href="${escHtml(meta.bookingUrl)}" style="display:inline-block;background-color:#15803D;color:#FFFFFF;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px;">Book Free 1-on-1 Strategy Call -&gt;</a>
+          </td>
+          <td style="padding-bottom:8px;">
+            <a href="${escHtml(meta.whatsappUrl)}" style="display:inline-block;background-color:#0F172A;color:#FFFFFF;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px;">Connect on WhatsApp</a>
+          </td>
+        </tr>
+      </table>
+      <p style="margin:0;font-size:13px;color:#475569;">
+        Preview online anytime: <a href="${escHtml(meta.reportUrl)}" style="color:#15803D;font-weight:600;">${meta.reportUrl}</a>
+      </p>
+    `,
+    footerNote: 'Reply directly to this email if you need help scheduling your session — Crafture Career GPS Team.',
+  })
+
+  const text = [
+    `Hi ${meta.candidateName},`,
+    '',
+    `Your Career GPS Executive Preview for ${meta.targetRole} is ready!`,
+    ...(hasScore ? [`Career Health Score: ${meta.scoreVal}/100`] : []),
+    `Primary Bottleneck: ${meta.bottleneckHeadline}`,
+    '',
+    'Your Preview Report PDF is attached. Your full proof-backed ATS resume bullet rewrites, 30/60/90-day roadmap, and updated ATS resume and prep document are prepared and shared by our team after your free 1:1 strategy call.',
+    '',
+    `Book Free 1-on-1 Strategy Call -> ${meta.bookingUrl}`,
+    `Connect on WhatsApp -> ${meta.whatsappUrl}`,
+    `Preview Link -> ${meta.reportUrl}`,
+  ].join('\n')
+
+  const subject = hasScore
+    ? `Your Career GPS Preview (${meta.scoreVal}/100) — ${meta.targetRole}`
+    : `Your Career GPS Preview — ${meta.targetRole}`
+
+  return { subject, html, text, meta }
+}
+
+/**
  * A) Initial Submission Preview Email (when teaserModeEnabled && !reportUnlocked)
  * Attaches ONLY the Teaser-Redacted Preview PDF. NEVER attaches .docx or unredacted PDF.
  */
 export async function sendCandidatePreviewEmail({ user, aiReport, settings = {} }) {
   if (!user?.email) return { ok: false, error: 'Missing candidate email' }
-  const meta = extractReportMeta(user, aiReport, settings)
   const mascotAtt = getMascotCidAttachment('clipboard')
   const logoAtt = getCraftureLogoCidAttachment()
+  const { subject, html, text, meta } = buildPreviewEmailContent({ user, aiReport, settings, mascotAtt, logoAtt })
 
   let previewPdfBuffer = null
   try {
@@ -308,58 +396,6 @@ export async function sendCandidatePreviewEmail({ user, aiReport, settings = {} 
     console.warn('[Email] Preview PDF render skipped:', pdfErr.message)
   }
 
-  const html = buildForestGreenShell({
-    badge: 'CAREER GPS • EXECUTIVE PREVIEW READY',
-    title: `Your Career GPS Preview Is Ready, ${escHtml(meta.candidateName)}`,
-    hasMascot: Boolean(mascotAtt),
-    hasLogo: Boolean(logoAtt),
-    bodyHtml: `
-      <p style="margin:0 0 12px;font-size:15px;line-height:1.55;color:#0F172A;">
-        We have completed your multi-agent diagnostic for <strong>${escHtml(meta.targetRole)}</strong>.
-      </p>
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:14px 0 18px;background-color:#F0FDF4;border:1px solid #BBF7D0;border-radius:10px;">
-        <tr>
-          <td style="padding:14px 16px;">
-            <div style="font-size:12px;font-weight:700;color:#15803D;text-transform:uppercase;">Career Health Score</div>
-            <div style="font-size:22px;font-weight:800;color:#0F172A;margin-top:2px;">${meta.scoreVal}/100</div>
-            <div style="font-size:13px;color:#334155;margin-top:6px;"><strong>Primary Bottleneck:</strong> ${escHtml(meta.bottleneckHeadline)}</div>
-          </td>
-        </tr>
-      </table>
-      <p style="margin:0 0 18px;font-size:14px;line-height:1.6;color:#334155;">
-        Your <strong>Preview Report PDF</strong> is attached to this email. Your full STAR Method bullet rewrites, 30/60/90-day execution roadmap, and updated ATS <code>.docx</code> resume unlock during your free 1:1 strategy call.
-      </p>
-      <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:8px 0 16px;">
-        <tr>
-          <td style="padding-right:10px;padding-bottom:8px;">
-            <a href="${escHtml(meta.bookingUrl)}" style="display:inline-block;background-color:#15803D;color:#FFFFFF;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px;">Book Free 1-on-1 Strategy Call -&gt;</a>
-          </td>
-          <td style="padding-bottom:8px;">
-            <a href="${escHtml(meta.whatsappUrl)}" style="display:inline-block;background-color:#0F172A;color:#FFFFFF;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px;">Connect on WhatsApp</a>
-          </td>
-        </tr>
-      </table>
-      <p style="margin:0;font-size:13px;color:#475569;">
-        Preview online anytime: <a href="${escHtml(meta.reportUrl)}" style="color:#15803D;font-weight:600;">${meta.reportUrl}</a>
-      </p>
-    `,
-    footerNote: 'Reply directly to this email if you need help scheduling your session — Crafture Career GPS Team.',
-  })
-
-  const text = [
-    `Hi ${meta.candidateName},`,
-    '',
-    `Your Career GPS Executive Preview for ${meta.targetRole} is ready!`,
-    `Career Health Score: ${meta.scoreVal}/100`,
-    `Primary Bottleneck: ${meta.bottleneckHeadline}`,
-    '',
-    'Your Preview Report PDF is attached. Full bullet rewrites, 30/60/90-day roadmap, and your updated ATS .docx resume unlock on your free 1:1 strategy call.',
-    '',
-    `Book Free 1-on-1 Strategy Call -> ${meta.bookingUrl}`,
-    `Connect on WhatsApp -> ${meta.whatsappUrl}`,
-    `Preview Link -> ${meta.reportUrl}`,
-  ].join('\n')
-
   const attachments = []
   if (mascotAtt) attachments.push(mascotAtt)
   if (logoAtt) attachments.push(logoAtt)
@@ -369,7 +405,7 @@ export async function sendCandidatePreviewEmail({ user, aiReport, settings = {} 
 
   return sendResendEmail({
     to: user.email,
-    subject: `Your Career GPS Preview (${meta.scoreVal}/100) — ${meta.targetRole}`,
+    subject,
     html,
     text,
     attachments,
