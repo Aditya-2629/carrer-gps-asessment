@@ -5,6 +5,7 @@ import {
   buildShippedReport,
   evaluateShippedHardGate,
   findStuffedKeywords,
+  findBannedWords,
 } from '../utils/canonicalShippedSchema.js'
 import { computeShipGate } from '../agents/resume/validation/guardHardening.js'
 import { sanitizeFinalCandidateReport } from '../services/reportGeneration.js'
@@ -76,6 +77,7 @@ const fixtures = [
       { bulletId: 'exp_0_b0', section: 'experience', roleTitle: 'Backend Engineer', company: 'SynthTech', dateRange: '2021 - 2023', isCurrentRole: false, original: VERBOSE_74W, rewritten: VERBOSE_74W },
       { bulletId: 'exp_0_b1', section: 'experience', roleTitle: 'Backend Engineer', company: 'SynthTech', dateRange: '2021 - 2023', isCurrentRole: false, original: 'Built REST APIs cutting response time by 18%.', rewritten: 'Build REST APIs cutting response time by 18%.' },
       { bulletId: 'exp_1_b0', section: 'experience', roleTitle: 'Backend Engineer', company: 'CloudLab', dateRange: '2023 - Present', isCurrentRole: true, original: 'Managed data pipelines for quality, reporting, and governance.', rewritten: 'Manage data pipelines for data quality, data reporting, and data governance.' },
+      { bulletId: 'exp_1_b1', section: 'experience', roleTitle: 'Backend Engineer', company: 'CloudLab', dateRange: '2023 - Present', isCurrentRole: true, original: 'Spearheaded SQL workflows to create synergies and cut latency by 15%.', rewritten: 'Spearheaded seamless SQL workflows leveraging synergies to utilize indexing in order to cut latency by 15%.' },
     ],
     skillsWall: { Backend: ['Node.js', 'PostgreSQL'], Cloud: ['Docker'] },
     expectMetric: '22%',
@@ -174,13 +176,16 @@ const summaryRows = []
 
 for (const fx of fixtures) {
   const shipped = buildShippedResume({
-    summary: `${fx.targetRole} with ${fx.yearsOfExp} experience driving measurable operational outcomes.`,
+    summary: `Results-driven ${fx.targetRole} with ${fx.yearsOfExp} experience. Delivered 22% faster execution across teams. Passionate about world-class excellence. Fourth extra sentence that must be trimmed.`,
     bullets: fx.bullets,
     categorizedSkills: fx.skillsWall,
     yearsOfExp: fx.yearsOfExp,
   })
   const hardGate = evaluateShippedHardGate(shipped.bullets, shipped.summary)
   assert.equal(hardGate.blocked, false, `[${fx.key}] hardGate blocked unexpectedly: ${JSON.stringify(hardGate.hardFails)}`)
+  assert.equal(findBannedWords(shipped.summary).length, 0, `[${fx.key}] banned word leaked in summary: ${shipped.summary}`)
+  const sumSents = shipped.summary.match(/[^.!?]+[.!?]*/g)?.map((x) => x.trim()).filter(Boolean) || []
+  assert.ok(sumSents.length <= 3, `[${fx.key}] summary > 3 sentences (${sumSents.length}): ${shipped.summary}`)
 
   // Bullet invariants
   for (const b of shipped.bullets) {
@@ -190,6 +195,7 @@ for (const fx of fixtures) {
     const close = (b.text.match(/\)/g) || []).length
     assert.equal(open, close, `[${fx.key}] unbalanced parens in ${b.bulletId}: ${b.text}`)
     assert.equal(findStuffedKeywords(b.text, 3).length, 0, `[${fx.key}] keyword stuffing in ${b.bulletId}: ${b.text}`)
+    assert.equal(findBannedWords(b.text).length, 0, `[${fx.key}] banned word leaked in ${b.bulletId}: ${b.text}`)
     assert.ok(!/\(E[1-9]\)|\[object Object\]|\bundefined\b|\bNaN\b/i.test(b.text), `[${fx.key}] internal leak in ${b.bulletId}: ${b.text}`)
   }
 

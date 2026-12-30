@@ -347,8 +347,73 @@ export function condenseVerboseBullet(text = '', maxWords = 32) {
   return finalize(clean)
 }
 
+export const BANNED_WORDS_LIST = [
+  'seamless', 'leveraging', 'spearheaded', 'synergy', 'synergies',
+  'dynamic', 'impactful', 'cutting-edge', 'results-driven', 'detail-oriented',
+  'team player', 'go-getter', 'utilize', 'in order to', 'responsible for',
+  'tasked with', 'various', 'numerous', 'multiple', 'excellence',
+  'world-class', 'best-in-class', 'passionate about',
+]
+
+const _BANNED_WORD_RE = new RegExp(
+  `\\b(?:${BANNED_WORDS_LIST.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\b`,
+  'gi'
+)
+
+const _BANNED_SWAPS = [
+  [/\bin order to\b/gi, 'to'],
+  [/\butilize\b/gi, 'use'],
+  [/\bspearheaded\b/gi, (m) => (m[0] === 'S' ? 'Led' : 'led')],
+  [/\bleveraging\b/gi, 'using'],
+  [/\bresponsible for\b/gi, (m) => (m[0] === 'R' ? 'Managed' : 'managed')],
+  [/\btasked with\b/gi, (m) => (m[0] === 'T' ? 'Executed' : 'executed')],
+  [/\bpassionate about\b/gi, 'focused on'],
+  [/\b(?:seamless|dynamic|impactful|cutting-edge|results-driven|detail-oriented|world-class|best-in-class|various|numerous|multiple)\b\s*/gi, ''],
+  [/\b(?:team player|go-getter|synergy|synergies|excellence)\b/gi, ''],
+]
+
+export function findBannedWords(text = '') {
+  const s = String(text || '')
+  if (!s) return []
+  const matches = s.match(_BANNED_WORD_RE) || []
+  return [...new Set(matches.map((m) => m.toLowerCase()))]
+}
+
+export function repairBannedWords(text = '') {
+  const before = String(text || '').trim()
+  if (!before) return { text: before, repaired: false, found: [] }
+  const found = findBannedWords(before)
+  if (found.length === 0) return { text: before, repaired: false, found: [] }
+  let t = before
+  for (const [re, rep] of _BANNED_SWAPS) {
+    t = t.replace(re, rep)
+  }
+  t = t
+    .replace(/\s+([.,;:])/g, '$1')
+    .replace(/([,;:])\s*([.,;:])/g, '$2')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[,;:\s]+/, '')
+    .trim()
+  if (t && /^[a-z]/.test(t) && /^[A-Z]/.test(before)) {
+    t = t[0].toUpperCase() + t.slice(1)
+  }
+  if (t && !/[.!?]$/.test(t) && /[.!?]$/.test(before)) t += '.'
+  return { text: t, repaired: t !== before, found }
+}
+
 /**
- * Blocking hard ship gate evaluated on FINAL shipped bullets.
+ * Enforce strictly <= 3 sentences/lines in the shipped summary.
+ */
+export function enforceSummaryThreeLines(summary = '') {
+  const s = String(summary || '').replace(/\s+/g, ' ').trim()
+  if (!s) return ''
+  const sentences = s.match(/[^.!?]+[.!?]*/g)?.map((x) => x.trim()).filter(Boolean) || []
+  if (sentences.length <= 3) return s
+  return sentences.slice(0, 3).join(' ').trim()
+}
+
+/**
+ * Blocking hard ship gate evaluated on FINAL shipped bullets & summary.
  * shipGate.blocked is NEVER false when hardFails.length > 0.
  */
 export function evaluateShippedHardGate(cleanBullets = [], cleanSummary = '') {
@@ -361,9 +426,16 @@ export function evaluateShippedHardGate(cleanBullets = [], cleanSummary = '') {
     if (wc > 32) {
       hardFails.push({ rule: 'verbose_bullet', bulletId: id, detail: `${wc} words > 32 hard cap` })
     }
+    if ((text.match(/\(/g) || []).length > (text.match(/\)/g) || []).length) {
+      hardFails.push({ rule: 'unclosed_paren', bulletId: id, detail: 'Unclosed parenthesis in shipped bullet' })
+    }
     const stuffed = findStuffedKeywords(text, 3)
     if (stuffed.length > 0) {
       hardFails.push({ rule: 'keyword_stuffing', bulletId: id, detail: stuffed.map(([w, n]) => `${w}x${n}`).join(', ') })
+    }
+    const banned = findBannedWords(text)
+    if (banned.length > 0) {
+      hardFails.push({ rule: 'banned_word', bulletId: id, detail: banned.join(', ') })
     }
     if (_INTERNAL_LEAK_RE.test(text)) {
       hardFails.push({ rule: 'internal_leak', bulletId: id, detail: 'Internal token/code leaked in shipped text' })
@@ -373,7 +445,16 @@ export function evaluateShippedHardGate(cleanBullets = [], cleanSummary = '') {
       hardFails.push({ rule: 'dangling_tail', bulletId: id, detail: 'Newly appended dangling weave tail present' })
     }
   }
-  if (_INTERNAL_LEAK_RE.test(String(cleanSummary || ''))) {
+  const sumStr = String(cleanSummary || '')
+  const sumBanned = findBannedWords(sumStr)
+  if (sumBanned.length > 0) {
+    hardFails.push({ rule: 'banned_word', bulletId: 'summary', detail: sumBanned.join(', ') })
+  }
+  const sumSentences = sumStr.match(/[^.!?]+[.!?]*/g)?.map((x) => x.trim()).filter(Boolean) || []
+  if (sumSentences.length > 3) {
+    hardFails.push({ rule: 'summary_over_3_lines', bulletId: 'summary', detail: `${sumSentences.length} sentences > 3` })
+  }
+  if (_INTERNAL_LEAK_RE.test(sumStr)) {
     hardFails.push({ rule: 'internal_leak', bulletId: 'summary', detail: 'Internal token/code leaked in summary' })
   }
   _INTERNAL_LEAK_RE.lastIndex = 0
@@ -673,12 +754,13 @@ export function buildShippedResume({
         sourceIds: trace.sourceIds,
       })
     }
-    // Step 3: ZERO-BYPASS Option A + Hard Cap 32w + Keyword Stuffing + Tense Lock + Internal Leak Strip
+    // Step 3: ZERO-BYPASS Option A + Hard Cap 32w + Keyword Stuffing + Banned Words + Tense Lock + Internal Leak Strip
     const rawSanitizedRw = sanitizeFinalShippedText(chosenRw, origRaw, assignedSkills)
     const isCurrentRole = Boolean(b.isCurrentRole || /\b(?:present|current|now)\b/i.test(str(b.dateRange || b.dates || '')))
     const spacedRw = repairWeaveBoundarySpacing(rawSanitizedRw, origRaw)
     const leakRes = scanAndStripInternalLeaks(spacedRw)
-    const tenseRw = restoreLeadingPastTense(leakRes.text, origRaw, { isCurrentRole })
+    const bannedRes = repairBannedWords(leakRes.text)
+    const tenseRw = restoreLeadingPastTense(bannedRes.text, origRaw, { isCurrentRole })
     const stuffRes = repairKeywordStuffing(tenseRw, origRaw, 2)
     const rw = condenseVerboseBullet(stuffRes.text, 32)
     const rwLower = String(rw || '').toLowerCase()
@@ -703,8 +785,9 @@ export function buildShippedResume({
   })
   const rawSanitizedSummary = sanitizeFinalShippedText(summary, '')
   const summaryLeakRes = scanAndStripInternalLeaks(rawSanitizedSummary)
-  const summaryTruncRes = repairTruncatedSummary(summaryLeakRes.text, '')
-  const cleanSummary = summaryTruncRes.text
+  const summaryBannedRes = repairBannedWords(summaryLeakRes.text)
+  const summaryTruncRes = repairTruncatedSummary(summaryBannedRes.text, '')
+  const cleanSummary = enforceSummaryThreeLines(summaryTruncRes.text)
   const { experience, projects } = groupBulletsBySection(cleanBullets)
   const nestedSync = assertAndSyncFlatToNested({ bullets: cleanBullets, experience, projects })
   const shipGate = evaluateShippedHardGate(cleanBullets, cleanSummary)

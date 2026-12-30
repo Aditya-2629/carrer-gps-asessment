@@ -2015,6 +2015,13 @@ export function checkRewrite({
     }
     const wordCount = rewritten.split(/\s+/).length
     if (wordCount > 32) push('verbose_bullet', 'error', id, `Bullet is ${wordCount} words (hard cap 32).`, 'Condense to 12-28 words without dropping verified numbers.')
+    const _bannedHit = String(rewritten || '').match(/\b(?:seamless|leveraging|spearheaded|synergy|synergies|dynamic|impactful|cutting-edge|results-driven|detail-oriented|team player|go-getter|utilize|in order to|responsible for|tasked with|various|numerous|multiple|excellence|world-class|best-in-class|passionate about)\b/i)
+    if (_bannedHit) {
+      push('banned_word', 'error', id, `Banned buzzword/filler "${_bannedHit[0]}" found.`, 'Replace with direct action verb and concrete scope/result.')
+    }
+    if ((String(rewritten || '').match(/\(/g) || []).length > (String(rewritten || '').match(/\)/g) || []).length) {
+      push('unclosed_paren', 'error', id, 'Unclosed parenthesis "(" in bullet.', 'Balance or remove the incomplete parenthetical.')
+    }
     {
       const counts = new Map()
       for (const w of rwNorm.split(/\s+/)) if (w.length >= 3) counts.set(w, (counts.get(w) || 0) + 1)
