@@ -447,19 +447,22 @@ export function computeShipGate({ diagnosisStatus = null, codeErrors = [],
   }
   const disp = shipGateDisposition(reasons, { repairAttempted, fallbackAttempted })
   const shipGateAudit = classifyShipGateAudit(reasons)
+  const hasUnresolvedCodeErrors = Array.isArray(codeErrors) && codeErrors.length > 0
+  // Step 4: True blocking shipGate — NEVER emit blocked=false when unresolved codeErrors remain
+  // (including verbose_bullet > 32w, keyword_stuffing, or tense errors after repair).
+  const isBlocked = Boolean(shipGateAudit.hardBlocked || hasUnresolvedCodeErrors)
   return {
     ...disp,
-    // Sprint 5K/5L: only catastrophic faults hard-block the whole resume;
-    // single-bullet / soft summary faults downgrade to revert or warn.
-    blocked: shipGateAudit.hardBlocked,
-    hardBlocked: shipGateAudit.hardBlocked,
-    resumeHeld: shipGateAudit.hardBlocked,
-    prepHeld: shipGateAudit.hardBlocked,
-    resumePrepDeliveryAllowed: !shipGateAudit.hardBlocked,
+    blocked: isBlocked,
+    hardBlocked: Boolean(shipGateAudit.hardBlocked),
+    unresolvedCodeErrorCount: hasUnresolvedCodeErrors ? codeErrors.length : 0,
+    resumeHeld: isBlocked,
+    prepHeld: isBlocked,
+    resumePrepDeliveryAllowed: !isBlocked,
     shipGateAudit: {
       ...shipGateAudit,
-      resumeHeld: shipGateAudit.hardBlocked,
-      prepHeld: shipGateAudit.hardBlocked,
+      resumeHeld: isBlocked,
+      prepHeld: isBlocked,
       safetyReasons: Array.isArray(disp?.safetyReasons) ? disp.safetyReasons : [],
       unrevertedInventedCount: 0,
     },

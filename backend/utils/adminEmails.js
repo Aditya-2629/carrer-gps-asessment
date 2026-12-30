@@ -298,13 +298,19 @@ export async function sendOtpEmail(email, otp) {
 /**
  * Pure builder for Initial Submission Preview Email (exported for unit verification).
  */
-export function buildPreviewEmailContent({ user, aiReport, settings = {}, mascotAtt = null, logoAtt = null }) {
+export function buildPreviewEmailContent({ user, aiReport, settings = {}, mascotAtt = null, logoAtt = null, hasPdfAttachment = true }) {
   const meta = extractReportMeta(user, aiReport, settings)
   const hasScore = typeof meta.scoreVal === 'number' && Number.isFinite(meta.scoreVal)
   const scoreHtml = hasScore
     ? `<div style="font-size:12px;font-weight:700;color:#15803D;text-transform:uppercase;">Career Health Score</div>
             <div style="font-size:22px;font-weight:800;color:#0F172A;margin-top:2px;">${meta.scoreVal}/100</div>`
     : ''
+  const pdfAttachHtml = hasPdfAttachment
+    ? 'Your <strong>Preview Report PDF</strong> is attached to this email. '
+    : 'You can view your executive preview online anytime using the link below. '
+  const pdfAttachText = hasPdfAttachment
+    ? 'Your Preview Report PDF is attached. '
+    : 'You can view your executive preview online anytime using the link below. '
   const html = buildForestGreenShell({
     badge: 'CAREER GPS • EXECUTIVE PREVIEW READY',
     title: `Your Career GPS Preview Is Ready, ${escHtml(meta.candidateName)}`,
@@ -323,7 +329,7 @@ export function buildPreviewEmailContent({ user, aiReport, settings = {}, mascot
         </tr>
       </table>
       <p style="margin:0 0 18px;font-size:14px;line-height:1.6;color:#334155;">
-        Your <strong>Preview Report PDF</strong> is attached to this email. Your full proof-backed ATS resume bullet rewrites, 30/60/90-day execution roadmap, and updated ATS resume and prep document are prepared and shared by our team after your free 1:1 strategy call.
+        ${pdfAttachHtml}Your full proof-backed ATS resume bullet rewrites, 30/60/90-day execution roadmap, and updated ATS resume and prep document are prepared and shared by our team after your free 1:1 strategy call.
       </p>
       <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:8px 0 16px;">
         <tr>
@@ -349,7 +355,7 @@ export function buildPreviewEmailContent({ user, aiReport, settings = {}, mascot
     ...(hasScore ? [`Career Health Score: ${meta.scoreVal}/100`] : []),
     `Primary Bottleneck: ${meta.bottleneckHeadline}`,
     '',
-    'Your Preview Report PDF is attached. Your full proof-backed ATS resume bullet rewrites, 30/60/90-day roadmap, and updated ATS resume and prep document are prepared and shared by our team after your free 1:1 strategy call.',
+    `${pdfAttachText}Your full proof-backed ATS resume bullet rewrites, 30/60/90-day roadmap, and updated ATS resume and prep document are prepared and shared by our team after your free 1:1 strategy call.`,
     '',
     `Book Free 1-on-1 Strategy Call -> ${meta.bookingUrl}`,
     `Connect on WhatsApp -> ${meta.whatsappUrl}`,
@@ -371,7 +377,7 @@ export async function sendCandidatePreviewEmail({ user, aiReport, settings = {} 
   if (!user?.email) return { ok: false, error: 'Missing candidate email' }
   const mascotAtt = getMascotCidAttachment('clipboard')
   const logoAtt = getCraftureLogoCidAttachment()
-  const { subject, html, text, meta } = buildPreviewEmailContent({ user, aiReport, settings, mascotAtt, logoAtt })
+  const preMeta = extractReportMeta(user, aiReport, settings)
 
   let previewPdfBuffer = null
   try {
@@ -381,9 +387,9 @@ export async function sendCandidatePreviewEmail({ user, aiReport, settings = {} 
       user_answers: aiReport?.user_answers || user.answers || undefined,
       resume_json: aiReport?.resume_json || user.resumeJson || undefined,
       linkedinActivityData: user.linkedinActivityData || aiReport?.linkedin_activity_data || undefined,
-      candidateName: meta.candidateName,
-      targetRole: meta.targetRole,
-      callBookingUrl: meta.bookingUrl,
+      candidateName: preMeta.candidateName,
+      targetRole: preMeta.targetRole,
+      callBookingUrl: preMeta.bookingUrl,
       whatsappCtaNumber: settings?.whatsappCtaNumber || '',
       socialLinksConfig: settings?.socialLinksConfig || undefined,
     }
@@ -395,6 +401,15 @@ export async function sendCandidatePreviewEmail({ user, aiReport, settings = {} 
   } catch (pdfErr) {
     console.warn('[Email] Preview PDF render skipped:', pdfErr.message)
   }
+
+  const { subject, html, text, meta } = buildPreviewEmailContent({
+    user,
+    aiReport,
+    settings,
+    mascotAtt,
+    logoAtt,
+    hasPdfAttachment: Boolean(previewPdfBuffer),
+  })
 
   const attachments = []
   if (mascotAtt) attachments.push(mascotAtt)

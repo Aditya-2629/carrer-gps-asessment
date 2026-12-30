@@ -292,7 +292,14 @@ const LEAD_USER_SELECT = [
 const asObj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {})
 const asStr = (v) => (typeof v === 'string' && v.trim() ? v : null)
 
-export function calculateLeadMetrics(user) {
+export const UNKNOWN_FUNNEL_BOTTLENECK_MSG = "Application funnel metrics not provided — we'll map this together during your strategy call."
+
+export function resolveAdminBottleneckText(mergedAns = {}, ...sources) {
+  if (isFunnelUnknown(mergedAns)) return UNKNOWN_FUNNEL_BOTTLENECK_MSG
+  return bottleneckTextOf(...sources) || null
+}
+
+function calculateLeadMetrics(user) {
   user = asObj(user)
   const r = asObj(user.aiReport)
   const ra = asObj(r.resume_agent)
@@ -462,9 +469,15 @@ export function calculateLeadMetrics(user) {
     linkedinScore,
     /* String only: r.phase may be {id,shortName,name,stage,source} — an
      * object here crashed dossier tabs (React #31) and blanked Candidates. */
-    bottleneckPhase: bottleneckTextOf(r.primary_bottleneck?.phase, r.primaryBottleneck?.phase, r.primary_bottleneck, r.primaryBottleneck, r.bottleneck_phase, r.detectedPhase, r.phase, r.funnel_phase_90d) || null,
+    bottleneckPhase: resolveAdminBottleneckText(
+      { ...(r.user_answers || {}), ...answers },
+      r.primary_bottleneck?.phase, r.primaryBottleneck?.phase, r.primary_bottleneck, r.primaryBottleneck, r.bottleneck_phase, r.detectedPhase, r.phase, r.funnel_phase_90d
+    ),
     atsMatchPct: atsMatchPctOf(ra.keywordAlignment || r.keyword_alignment || r.keywordAlignment || {}),
-    detectedPhase: bottleneckTextOf(r.detectedPhase, r.phase, r.funnel_phase_90d, r.primary_bottleneck?.phase, r.primary_bottleneck) || null,
+    detectedPhase: resolveAdminBottleneckText(
+      { ...(r.user_answers || {}), ...answers },
+      r.detectedPhase, r.phase, r.funnel_phase_90d, r.primary_bottleneck?.phase, r.primary_bottleneck
+    ),
     effectiveSpecialization: displayTextOf(r.effectiveSpecialization || r.inferredSpecialization) || null,
     // PERF: never the scraped LinkedIn blob in a list response
     // (strip it even for full-doc callers like updateLeadStage).
@@ -1244,8 +1257,8 @@ export async function getCandidateDossier(req, res) {
       topSkills: Array.isArray(rj.top_skills) && rj.top_skills.length > 0
         ? rj.top_skills
         : (Array.isArray(rj.flatSkills) ? rj.flatSkills.slice(0, 15) : []),
-      detectedPhase: bottleneckTextOf(aiReport.detectedPhase, aiReport.phase, aiReport.funnel_phase_90d, aiReport.primary_bottleneck?.phase, aiReport.primary_bottleneck) || null,
-      primaryBottleneck: bottleneckTextOf(aiReport.primary_bottleneck, aiReport.primaryBottleneck) || null,
+      detectedPhase: resolveAdminBottleneckText(mergedAns, aiReport.detectedPhase, aiReport.phase, aiReport.funnel_phase_90d, aiReport.primary_bottleneck?.phase, aiReport.primary_bottleneck),
+      primaryBottleneck: resolveAdminBottleneckText(mergedAns, aiReport.primary_bottleneck, aiReport.primaryBottleneck),
       targetFitVerdict: aiReport.targetFitVerdict || null,
     }
     const questionnaireAnswers = {

@@ -317,16 +317,32 @@ export function resolveTopPriorities(reportData) {
 
 
 export function getCareerHealthAxes(reportData) {
-  const pillars = resolveFourPillars(reportData)
-  const grades = reportData?.resume_agent?.dashboard?.grades || {}
-  const raw = (typeof reportData?.career_health_score === 'object' && reportData.career_health_score) || reportData?.heroScore || {}
-  const ka = reportData?.keywordAlignment || reportData?.keyword_alignment || reportData?.resume_agent?.keywordAlignment || reportData?.resume_agent?.dashboard?.keywordAlignment || {}
+  const safeReport = reportData && typeof reportData === 'object' ? reportData : {}
+  const pillars = resolveFourPillars(safeReport)
+  const grades = safeReport?.resume_agent?.dashboard?.grades && typeof safeReport.resume_agent.dashboard.grades === 'object'
+    ? safeReport.resume_agent.dashboard.grades
+    : {}
+  const raw = (typeof safeReport?.career_health_score === 'object' && safeReport.career_health_score)
+    || (typeof safeReport?.heroScore === 'object' && safeReport.heroScore)
+    || {}
+  const ka = (safeReport?.keywordAlignment && typeof safeReport.keywordAlignment === 'object' ? safeReport.keywordAlignment : null)
+    || (safeReport?.keyword_alignment && typeof safeReport.keyword_alignment === 'object' ? safeReport.keyword_alignment : null)
+    || (safeReport?.resume_agent?.keywordAlignment && typeof safeReport.resume_agent.keywordAlignment === 'object' ? safeReport.resume_agent.keywordAlignment : null)
+    || (safeReport?.resume_agent?.dashboard?.keywordAlignment && typeof safeReport.resume_agent.dashboard.keywordAlignment === 'object' ? safeReport.resume_agent.dashboard.keywordAlignment : null)
+    || {}
+  const quant = safeReport?.resume_agent?.dashboard?.quantification && typeof safeReport.resume_agent.dashboard.quantification === 'object'
+    ? safeReport.resume_agent.dashboard.quantification
+    : {}
+  const matchedExp = Array.isArray(ka.matchedInExperience) ? ka.matchedInExperience : []
+  const missingResume = Array.isArray(ka.missingFromResume) ? ka.missingFromResume : []
+  const kaTotal = matchedExp.length + missingResume.length
   const pct = (v25) => (v25 == null ? null : Math.round((v25 / 25) * 100))
+  const liScore = isLinkedinOmitted(safeReport) ? null : resolveLinkedInIdentity(safeReport, null)?.score ?? null
   const defs = [
-    { key: 'impact', subject: 'Resume proof', label: 'Resume proof (numbers in bullets)', current: num(grades.impact?.score) ?? num(raw.impactAndMetrics) ?? (reportData?.resume_agent?.dashboard?.quantification?.totalBullets>0 ? Math.round(reportData.resume_agent.dashboard.quantification.quantifiedBullets/reportData.resume_agent.dashboard.quantification.totalBullets*100) : null), desc: 'How many bullets show a measurable result' },
+    { key: 'impact', subject: 'Resume proof', label: 'Resume proof (numbers in bullets)', current: num(grades.impact?.score) ?? num(raw.impactAndMetrics) ?? (num(quant.totalBullets) > 0 ? Math.round((num(quant.quantifiedBullets) ?? 0) / quant.totalBullets * 100) : null), desc: 'How many bullets show a measurable result' },
     { key: 'ats', subject: 'Readability', label: 'Resume readability for software', current: num(grades.ats_readability?.score) ?? num(raw.atsCompatibility) ?? pct(pillars.resume25), desc: 'Layout and headings a parser can read' },
-    { key: 'market', subject: 'Keyword match', label: 'Job keyword match', current: num(ka.marketMatchPct) ?? num(ka.matchPercent) ?? num(raw.marketAlignment) ?? ((ka.matchedInExperience?.length||0)+(ka.missingFromResume?.length||0)>0 ? Math.round(ka.matchedInExperience.length/((ka.matchedInExperience.length)+(ka.missingFromResume.length))*100) : null), desc: 'Skills real job posts ask for, proven in your bullets' },
-    { key: 'positioning', subject: 'LinkedIn', label: 'LinkedIn visibility', current: isLinkedinOmitted(reportData) ? null : resolveLinkedInIdentity(reportData, null).score, desc: 'The one LinkedIn score, same as the LinkedIn section' },
+    { key: 'market', subject: 'Keyword match', label: 'Job keyword match', current: num(ka.marketMatchPct) ?? num(ka.matchPercent) ?? num(raw.marketAlignment) ?? (kaTotal > 0 ? Math.round((matchedExp.length / kaTotal) * 100) : null), desc: 'Skills real job posts ask for, proven in your bullets' },
+    { key: 'positioning', subject: 'LinkedIn', label: 'LinkedIn visibility', current: liScore, desc: 'The one LinkedIn score, same as the LinkedIn section' },
     { key: 'outbound', subject: 'Applications', label: 'Applications & referrals', current: pct(pillars.outbound25), desc: 'Same value as the Applications part of your overall score' },
     { key: 'interview', subject: 'Interviews', label: 'Interview conversion', current: pct(pillars.interview25), desc: 'Same value as the Interviews part of your overall score' },
   ]
