@@ -118,13 +118,94 @@ const _PROTECTED_COMPOUND_WORDS = new Set([
   'within', 'without', 'throughout', 'understand', 'withstanding', 'otherwise', 'nevertheless',
 ])
 
+const _GATE_STOPWORDS = new Set([
+  'the', 'and', 'for', 'with', 'from', 'into', 'that', 'this', 'over', 'across', 'using',
+  'have', 'has', 'had', 'were', 'was', 'are', 'been', 'will', 'can', 'per', 'all', 'via',
+  'than', 'then', 'when', 'where', 'which', 'who', 'not', 'but', 'our', 'their', 'its',
+  'within', 'without', 'through', 'between', 'after', 'before', 'during', 'under', 'above',
+  'more', 'most', 'also', 'both', 'each', 'such', 'only', 'into', 'onto', 'upon', 'about',
+])
+const _INTERNAL_LEAK_RE = /(?:\((?:E[1-9])\)|\[(?:E[1-9])\]|\bE[1-9]:\s*|\[object Object\]|```(?:json|markdown|md)?\b|\b(?:undefined|NaN)\b)/gi
+const _DANGLING_TAIL_WORDS = new Set([
+  'and', 'or', 'but', 'with', 'for', 'of', 'to', 'in', 'on', 'at', 'by', 'from',
+  'into', 'via', 'as', 'the', 'a', 'an', 'is', 'are', 'was', 'were', 'be', 'such',
+  'using', 'leveraging', 'delivering',
+])
+
 /**
- * Restore past-tense leading verb when rewrite erroneously downgrades it (e.g. Built -> Build).
+ * Strip internal leaks (E1-E9 tags, [object Object], markdown fences, bare undefined/NaN)
+ * and normalize whitespace.
  */
-export function restoreLeadingPastTense(rewritten = '', original = '') {
+export function scanAndStripInternalLeaks(text = '') {
+  const before = String(text || '')
+  let t = before.replace(_INTERNAL_LEAK_RE, ' ')
+  t = t.replace(/\bnull\b(?!\s+(?:value|pointer|check|safety|handling|byte))/gi, ' ')
+  t = t.replace(/\s+([.,;:])/g, '$1').replace(/\s{2,}/g, ' ').trim()
+  return { text: t, stripped: t !== before.trim() }
+}
+
+/**
+ * Detect non-stopword tokens repeated >= minCount times in a single bullet.
+ */
+export function findStuffedKeywords(text = '', minCount = 3) {
+  const tokens = String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(/\s+/).filter(Boolean)
+  const counts = new Map()
+  for (const tok of tokens) {
+    if (tok.length < 3 || _GATE_STOPWORDS.has(tok) || /^\d+$/.test(tok)) continue
+    counts.set(tok, (counts.get(tok) || 0) + 1)
+  }
+  return [...counts.entries()].filter(([, n]) => n >= minCount)
+}
+
+/**
+ * Enforce maxCount (default 2) repetitions of any non-stopword keyword per bullet.
+ * Removes redundant 3rd+ occurrences cleanly; falls back to original if original is clean.
+ */
+export function repairKeywordStuffing(text = '', original = '', maxCount = 2) {
+  const input = String(text || '').trim()
+  if (!input) return { text: input, repaired: false, stuffedTokens: [] }
+  const initialStuffed = findStuffedKeywords(input, maxCount + 1)
+  if (initialStuffed.length === 0) return { text: input, repaired: false, stuffedTokens: [] }
+
+  // Remove redundant 3rd+ occurrences of stuffed tokens in-place (keeping grammar clean)
+  const seen = new Map()
+  const stuffedSet = new Set(initialStuffed.map(([w]) => w))
+  const words = input.split(/\s+/)
+  const kept = []
+  for (const w of words) {
+    const clean = w.toLowerCase().replace(/[^a-z0-9]/g, '')
+    if (stuffedSet.has(clean)) {
+      const c = (seen.get(clean) || 0) + 1
+      seen.set(clean, c)
+      if (c > maxCount) continue
+    }
+    kept.push(w)
+  }
+  let repaired = kept.join(' ').replace(/\s+([.,;:])/g, '$1').replace(/([,;:])\s*([.,;:])/g, '$2').replace(/\s{2,}/g, ' ').trim()
+  if (repaired && !/[.!?]$/.test(repaired)) repaired += '.'
+
+  // If still stuffed or too short, prefer original when original is cleaner
+  if (findStuffedKeywords(repaired, maxCount + 1).length > 0 || repaired.split(/\s+/).length < 6) {
+    const origTrim = String(original || '').trim()
+    if (origTrim && findStuffedKeywords(origTrim, maxCount + 1).length === 0) {
+      repaired = origTrim
+    }
+  }
+  return {
+    text: repaired,
+    repaired: repaired !== input,
+    stuffedTokens: initialStuffed.map(([w, n]) => `${w}x${n}`),
+  }
+}
+
+/**
+ * Restore past-tense leading verb when rewrite erroneously downgrades it (e.g. Built -> Build)
+ * for past roles. Current roles preserve present tense.
+ */
+export function restoreLeadingPastTense(rewritten = '', original = '', { isCurrentRole = false } = {}) {
   const rw = String(rewritten || '').trim()
   const orig = String(original || '').trim()
-  if (!rw || !orig) return rw
+  if (!rw || !orig || isCurrentRole) return rw
   const origLead = orig.match(/^([A-Za-z]+)/)?.[1] || ''
   const rwLead = rw.match(/^([A-Za-z]+)/)?.[1] || ''
   if (!origLead || !rwLead) return rw
@@ -152,40 +233,137 @@ export function repairWeaveBoundarySpacing(text = '', original = '') {
   })
 }
 
+const _METRIC_TOKEN_RE = /(?:\$\s*\d+(?:[.,]\d+)?(?:\s*[kmb])?|\b\d+(?:\.\d+)?\s*(?:%|percent|x|k|m|b|hrs?|hours?|days?|weeks?|months?|years?|yrs?|sites?|hubs?|plants?|teams?|users?|clients?|dollars?)\b|\b\d+(?:,\d{3})+\b)/i
+
 /**
- * Cleanly condense bullets exceeding maxWords (default 45) at sentence/clause boundaries
- * without mid-clause truncation.
+ * Cleanly condense bullets exceeding maxWords (HARD CAP 32 words).
+ * Prioritizes preserving the numeric/outcome metric clause joined to a clean
+ * leading action clause, never cutting mid-list with a dangling fragment.
  */
-export function condenseVerboseBullet(text = '', maxWords = 45) {
+export function condenseVerboseBullet(text = '', maxWords = 32) {
   const clean = String(text || '').replace(/\s+/g, ' ').trim()
   if (!clean) return clean
   const words = clean.split(' ')
   if (words.length <= maxWords) return clean
-  // Prefer complete sentence boundary within maxWords
+
+  const finalize = (s) => {
+    const tokens = String(s || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean)
+    const clipped = tokens.length > maxWords ? tokens.slice(0, maxWords) : tokens
+    while (clipped.length > 6 && _DANGLING_TAIL_WORDS.has(clipped[clipped.length - 1].toLowerCase().replace(/[^a-z]/g, ''))) {
+      clipped.pop()
+    }
+    return clipped.join(' ').replace(/[,;:\s]+$/, '') + '.'
+  }
+
+  // 1. Prefer complete sentence boundary within maxWords (keep metric-bearing sentences first)
   const sentences = clean.split(/(?<=[.!?])\s+/).filter(Boolean)
   if (sentences.length > 1) {
+    const withMetric = sentences.filter((s) => _METRIC_TOKEN_RE.test(s))
+    const ordered = withMetric.length > 0 ? withMetric : sentences
     let acc = ''
-    for (const s of sentences) {
+    for (const s of ordered) {
       const next = acc ? `${acc} ${s}` : s
       if (next.split(' ').length <= maxWords) acc = next
-      else break
+      else if (!acc) break
     }
-    if (acc && acc.split(' ').length >= 10) return acc
+    if (acc && acc.split(' ').length >= 8) return finalize(acc)
   }
-  // Otherwise prefer clean clause boundary (;, or ,)
-  const clauses = clean.split(/(?<=[;,])\s+/).filter(Boolean)
-  if (clauses.length > 1) {
-    let acc = ''
-    for (const c of clauses) {
-      const next = acc ? `${acc} ${c}` : c
+
+  // 2. Metric-preserving lead action + outcome clause extraction (drops middle list filler)
+  const outcomeMatch = clean.match(/\b((?:across\s+\d+\s+[a-z]+\s+)?(?:to\s+(?:reduce|lower|improve|increase|save|cut|boost|drive|deliver|achieve|accelerate|eliminate)|(?:reducing|lowering|improving|increasing|saving|cutting|boosting|driving|delivering|achieving|accelerating|eliminating))\b[^.;]*?\d+(?:[.,]\d+)?(?:\s*(?:%|percent|x|k|m|b|hrs?|hours?|days?|weeks?|months?|years?|yrs?|sites?|hubs?|plants?|teams?|users?|clients?|dollars?))?[^,.;]*?)(?=\s+(?:while(?:\s+also)?|by\s+also|and\s+also|whereas|including)\b|[,.;]|$)/i)
+  if (outcomeMatch && outcomeMatch[1]) {
+    const outcomeClause = outcomeMatch[1].replace(/[,;:\s]+$/, '').trim()
+    const outcomeWords = outcomeClause.split(/\s+/).filter(Boolean)
+    const beforeOutcome = clean.slice(0, outcomeMatch.index).trim()
+
+    // Pick a clean leading action phrase (cut before a verbose list opener like "spanning"/"including"/"covering")
+    let leadClause = beforeOutcome.split(/\s+\b(?:spanning|including|covering|encompassing|involving)\b\s+/i)[0] || beforeOutcome
+    // Never keep a trailing comma-list fragment
+    if (leadClause.includes(',')) {
+      leadClause = leadClause.split(',')[0].trim()
+    }
+    leadClause = leadClause.replace(/[,;:\s]+$/, '').trim()
+
+    const maxLeadWords = maxWords - outcomeWords.length
+    if (leadClause && maxLeadWords >= 4 && outcomeWords.length > 0 && outcomeWords.length < maxWords) {
+      const leadWords = leadClause.split(/\s+/).filter(Boolean)
+      const trimmedLead = leadWords.length > maxLeadWords ? leadWords.slice(0, maxLeadWords) : leadWords
+      while (trimmedLead.length > 4 && _DANGLING_TAIL_WORDS.has(trimmedLead[trimmedLead.length - 1].toLowerCase().replace(/[^a-z]/g, ''))) {
+        trimmedLead.pop()
+      }
+      const joined = `${trimmedLead.join(' ')} ${outcomeClause}`.replace(/\s{2,}/g, ' ').trim()
+      if (joined.split(' ').length <= maxWords && _METRIC_TOKEN_RE.test(joined)) {
+        return finalize(joined)
+      }
+    }
+  }
+
+  // 3. Clause-boundary fallback: avoid ending mid-list on a dangling fragment like "..., vendor."
+  const rawClauses = clean.split(/,\s+|;\s+/).map((c) => c.trim()).filter(Boolean)
+  if (rawClauses.length > 1) {
+    const first = rawClauses[0]
+    const metricClause = rawClauses.slice(1).find((c) => _METRIC_TOKEN_RE.test(c))
+    if (metricClause) {
+      const combined = `${first}, ${metricClause}`
+      if (combined.split(' ').length <= maxWords) return finalize(combined)
+    }
+    let acc = first
+    for (let i = 1; i < rawClauses.length; i++) {
+      const c = rawClauses[i]
+      // Skip short bare noun list items when approaching cap
+      if (c.split(/\s+/).length <= 2 && !_METRIC_TOKEN_RE.test(c)) break
+      const next = `${acc}, ${c}`
       if (next.split(' ').length <= maxWords) acc = next
       else break
     }
-    if (acc && acc.split(' ').length >= 10) {
-      return acc.replace(/[,;:\s]+$/, '') + '.'
+    // Strip trailing short comma-list fragment if any
+    const accParts = acc.split(/,\s+/)
+    while (accParts.length > 1 && accParts[accParts.length - 1].split(/\s+/).length <= 2 && !_METRIC_TOKEN_RE.test(accParts[accParts.length - 1])) {
+      accParts.pop()
+    }
+    const cleanAcc = accParts.join(', ')
+    if (cleanAcc && cleanAcc.split(' ').length >= 6) return finalize(cleanAcc)
+  }
+
+  // 4. Hard-cap fallback: trim to maxWords and drop any dangling trailing word
+  return finalize(clean)
+}
+
+/**
+ * Blocking hard ship gate evaluated on FINAL shipped bullets.
+ * shipGate.blocked is NEVER false when hardFails.length > 0.
+ */
+export function evaluateShippedHardGate(cleanBullets = [], cleanSummary = '') {
+  const hardFails = []
+  for (const b of arr(cleanBullets)) {
+    const id = str(b?.bulletId) || 'unknown'
+    const text = str(b?.text || b?.rewritten)
+    const orig = str(b?.original || b?.originalText)
+    const wc = text ? text.split(/\s+/).filter(Boolean).length : 0
+    if (wc > 32) {
+      hardFails.push({ rule: 'verbose_bullet', bulletId: id, detail: `${wc} words > 32 hard cap` })
+    }
+    const stuffed = findStuffedKeywords(text, 3)
+    if (stuffed.length > 0) {
+      hardFails.push({ rule: 'keyword_stuffing', bulletId: id, detail: stuffed.map(([w, n]) => `${w}x${n}`).join(', ') })
+    }
+    if (_INTERNAL_LEAK_RE.test(text)) {
+      hardFails.push({ rule: 'internal_leak', bulletId: id, detail: 'Internal token/code leaked in shipped text' })
+    }
+    _INTERNAL_LEAK_RE.lastIndex = 0
+    if (hasTackedWeaveClause(text, orig)) {
+      hardFails.push({ rule: 'dangling_tail', bulletId: id, detail: 'Newly appended dangling weave tail present' })
     }
   }
-  return clean
+  if (_INTERNAL_LEAK_RE.test(String(cleanSummary || ''))) {
+    hardFails.push({ rule: 'internal_leak', bulletId: 'summary', detail: 'Internal token/code leaked in summary' })
+  }
+  _INTERNAL_LEAK_RE.lastIndex = 0
+  return {
+    blocked: hardFails.length > 0,
+    hardFailCount: hardFails.length,
+    hardFails,
+  }
 }
 
 function deepFreeze(value) {
@@ -477,12 +655,14 @@ export function buildShippedResume({
         sourceIds: trace.sourceIds,
       })
     }
-    // Step 3: ZERO-BYPASS Option A final sanitization right before grouping/counting/deepFreeze.
+    // Step 3: ZERO-BYPASS Option A + Hard Cap 32w + Keyword Stuffing + Tense Lock + Internal Leak Strip
     const rawSanitizedRw = sanitizeFinalShippedText(chosenRw, origRaw, assignedSkills)
-    const rw = condenseVerboseBullet(
-      restoreLeadingPastTense(repairWeaveBoundarySpacing(rawSanitizedRw, origRaw), origRaw),
-      45,
-    )
+    const isCurrentRole = Boolean(b.isCurrentRole || /\b(?:present|current|now)\b/i.test(str(b.dateRange || b.dates || '')))
+    const spacedRw = repairWeaveBoundarySpacing(rawSanitizedRw, origRaw)
+    const leakRes = scanAndStripInternalLeaks(spacedRw)
+    const tenseRw = restoreLeadingPastTense(leakRes.text, origRaw, { isCurrentRole })
+    const stuffRes = repairKeywordStuffing(tenseRw, origRaw, 2)
+    const rw = condenseVerboseBullet(stuffRes.text, 32)
     const rwLower = String(rw || '').toLowerCase()
     const verifiedInTextKeywords = assignedSkills.filter((k) => rwLower.includes(k.trim().toLowerCase()))
     const isWovenInShipped = verifiedInTextKeywords.length > 0
@@ -504,10 +684,12 @@ export function buildShippedResume({
     }
   })
   const rawSanitizedSummary = sanitizeFinalShippedText(summary, '')
-  const summaryTruncRes = repairTruncatedSummary(rawSanitizedSummary, '')
+  const summaryLeakRes = scanAndStripInternalLeaks(rawSanitizedSummary)
+  const summaryTruncRes = repairTruncatedSummary(summaryLeakRes.text, '')
   const cleanSummary = summaryTruncRes.text
   const { experience, projects } = groupBulletsBySection(cleanBullets)
   const nestedSync = assertAndSyncFlatToNested({ bullets: cleanBullets, experience, projects })
+  const shipGate = evaluateShippedHardGate(cleanBullets, cleanSummary)
   const skillsWall = categorizedSkills && typeof categorizedSkills === 'object' && !Array.isArray(categorizedSkills)
     ? Object.fromEntries(Object.entries(categorizedSkills).map(([k, v]) => [k, arr(v).slice()]))
     : {}
@@ -518,6 +700,7 @@ export function buildShippedResume({
 
   return Object.freeze({
     schemaVersion: 'shipped-v1',
+    shipGate,
     summary: str(cleanSummary),
     summarySource: str(summarySource) || 'rewrite',
     summaryTruncationRepaired: summaryTruncRes.summaryTruncationRepaired,
@@ -606,6 +789,7 @@ export function buildShippedReport(report = {}, {
 
   return deepFreeze({
     schemaVersion: 'shipped-v1',
+    shipGate: shippedResume.shipGate,
     summary: shippedResume.summary,
     summarySource: shippedResume.summarySource,
     experience: shippedResume.experience,

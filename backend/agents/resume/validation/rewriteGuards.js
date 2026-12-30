@@ -2014,15 +2014,15 @@ export function checkRewrite({
         issue.fix)
     }
     const wordCount = rewritten.split(/\s+/).length
-    if (wordCount > 45) push('verbose_bullet', 'review', id, `Bullet is ${wordCount} words.`, 'Tighten to roughly 18-30 words without dropping verified numbers.')
+    if (wordCount > 32) push('verbose_bullet', 'error', id, `Bullet is ${wordCount} words (hard cap 32).`, 'Condense to 12-28 words without dropping verified numbers.')
     {
       const counts = new Map()
-      for (const w of rwNorm.split(/\s+/)) if (w.length >= 2) counts.set(w, (counts.get(w) || 0) + 1)
-      const stuffed = [...counts.entries()].find(([w, n]) => n >= 4 && !STOPWORDS.has(w) && !normText(original).includes(`${w} ${w}`))
+      for (const w of rwNorm.split(/\s+/)) if (w.length >= 3) counts.set(w, (counts.get(w) || 0) + 1)
+      const stuffed = [...counts.entries()].find(([w, n]) => n >= 3 && !STOPWORDS.has(w) && !normText(original).includes(`${w} ${w}`))
       if (stuffed) {
-        push('keyword_stuffing', 'review', id,
-          `"${stuffed[0]}" repeats ${stuffed[1]} times in one bullet.`,
-          'Say it once, naturally; repetition reads as ATS stuffing to a human reviewer.')
+        push('keyword_stuffing', 'error', id,
+          `"${stuffed[0]}" repeats ${stuffed[1]} times in one bullet (max 2).`,
+          'Say it at most twice, naturally; repetition reads as ATS stuffing to a human reviewer.')
       }
     }
     for (const phrase of GENERIC_PHRASES) {

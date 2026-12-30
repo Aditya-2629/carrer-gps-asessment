@@ -3110,11 +3110,19 @@ export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, fun
     }
     return out
   }
-  // Phase 6Z-7: replace LinkedIn references inside resourceTool when skipLinkedin=true (deepFreeze-safe)
+  // Phase 6Z-7 / Step 2: replace LinkedIn references inside resourceTool & tool when skipLinkedin=true (deepFreeze-safe)
   const scrubLinkedinResourceTool = (arr) => (liOff && Array.isArray(arr))
-    ? arr.map((item) => (item && typeof item === 'object' && typeof item.resourceTool === 'string' && /linkedin/i.test(item.resourceTool))
-        ? { ...item, resourceTool: 'Direct Email & Company Portal' }
-        : item)
+    ? arr.map((item) => {
+        if (!item || typeof item !== 'object') return item
+        const hasRes = typeof item.resourceTool === 'string' && /linkedin/i.test(item.resourceTool)
+        const hasTool = typeof item.tool === 'string' && /linkedin/i.test(item.tool)
+        if (!hasRes && !hasTool) return item
+        return {
+          ...item,
+          ...(hasRes ? { resourceTool: 'Direct Email & Company Portal' } : {}),
+          ...(hasTool ? { tool: 'Direct Email & Company Portal' } : {}),
+        }
+      })
     : arr
   const assignReportField = (key, val) => {
     if (Object.isFrozen(report)) report = { ...report, [key]: val }
