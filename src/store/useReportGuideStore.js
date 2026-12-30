@@ -395,10 +395,10 @@ export const useReportGuideStore = create((set, get) => ({
         ...SECTION_INSIGHTS['linkedin-scorecard'],
         problem: linkedinScore != null
           ? `Profile score at ${linkedinScore}/100: recruiter search discoverability can be improved.`
-          : 'LinkedIn profile not assessed — no score invented.',
+          : 'LinkedIn review skipped — no score invented.',
         thought: linkedinScore != null
           ? `LinkedIn profile scored at ${linkedinScore}/100. Let's optimize your inbound recruiter rank.`
-          : 'Add a public LinkedIn URL to get an honest profile score.',
+          : 'LinkedIn review was not included for this report.',
       },
       'linkedin-headlines': {
         ...SECTION_INSIGHTS['linkedin-headlines'],

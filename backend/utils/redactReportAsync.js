@@ -221,15 +221,38 @@ async function redactReportOnce(report, options = {}) {
         redacted.linkedin_agent.linkedinSectionOmitted = true
       }
     }
-    // Phase 6V: preserve canonical Resume Lab helping/hurting summary verbatim across locked & unlocked views.
-    const srcHelping = safeReport?.resume_agent?.dashboard?.helpingSummary
-    if (srcHelping && typeof srcHelping === 'object') {
-      if (redacted.resume_agent && typeof redacted.resume_agent === 'object') {
-        redacted.resume_agent.dashboard = {
-          ...(redacted.resume_agent.dashboard && typeof redacted.resume_agent.dashboard === 'object' ? redacted.resume_agent.dashboard : {}),
-          helpingSummary: { ...srcHelping },
-        }
+    // Phase 6V + 120d215 parity sweep: preserve canonical Resume Lab helpingSummary,
+    // numeric dashboard.summary (checksPassed/checksTotal/helping/hurting/xrayTotal),
+    // and numeric keywordAlignment.{matched,total,pct,matchPercent,marketMatchPct}
+    // verbatim across locked & unlocked views (ZERO rewritten text leaked).
+    const srcDash = safeReport?.resume_agent?.dashboard || {}
+    const srcHelping = srcDash.helpingSummary
+    const srcSummary = srcDash.summary
+    const srcKa = srcDash.keywordAlignment || safeReport?.resume_agent?.keywordAlignment || safeReport?.keywordAlignment || null
+    if (redacted.resume_agent && typeof redacted.resume_agent === 'object') {
+      const nextDash = {
+        ...(redacted.resume_agent.dashboard && typeof redacted.resume_agent.dashboard === 'object' ? redacted.resume_agent.dashboard : {}),
       }
+      if (srcHelping && typeof srcHelping === 'object') {
+        nextDash.helpingSummary = { ...srcHelping }
+      }
+      if (srcSummary && typeof srcSummary === 'object') {
+        const safeSummary = {}
+        for (const k of ['fix', 'warn', 'pass', 'checksPassed', 'checksTotal', 'strengths', 'issues', 'helping', 'hurting', 'xrayTotal', 'cutListCount', 'nearMissCount']) {
+          if (typeof srcSummary[k] === 'number' && Number.isFinite(srcSummary[k])) safeSummary[k] = srcSummary[k]
+        }
+        if (Object.keys(safeSummary).length > 0) nextDash.summary = safeSummary
+      }
+      if (srcKa && typeof srcKa === 'object') {
+        const kaTarget = (nextDash.keywordAlignment && typeof nextDash.keywordAlignment === 'object')
+          ? { ...nextDash.keywordAlignment }
+          : {}
+        for (const k of ['matched', 'total', 'pct', 'matchPercent', 'marketMatchPct', 'matchedCount']) {
+          if (typeof srcKa[k] === 'number' && Number.isFinite(srcKa[k])) kaTarget[k] = srcKa[k]
+        }
+        if (Object.keys(kaTarget).length > 0) nextDash.keywordAlignment = kaTarget
+      }
+      redacted.resume_agent.dashboard = nextDash
     }
     // Phase 6Z-8: preserve masked shippedReport teaser proof counts with ZERO full rewritten text leaked
     const srcShippedBullets = Array.isArray(safeReport?.shippedReport?.bullets) ? safeReport.shippedReport.bullets : null

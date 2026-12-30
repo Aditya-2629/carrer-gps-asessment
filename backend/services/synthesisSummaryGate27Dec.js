@@ -147,18 +147,23 @@ export function checkSynthesisSummary(input = {}, ctxIn = {}) {
 export function buildCandidateSpecificSummary(ctxIn = {}) {
   const ctx = (ctxIn && typeof ctxIn === 'object' && !Array.isArray(ctxIn) ? ctxIn : {})
   const role = strOnly(ctx.targetRole).trim() || 'your target role'
-  const skills = arrOnly(ctx.verifiedSkills).filter((s) => typeof s === 'string' && s.trim()).slice(0, 3)
+  // Cap to max 2 naturally woven proven skills (never dump a raw 3+ comma keyword list)
+  const skills = arrOnly(ctx.verifiedSkills).filter((s) => typeof s === 'string' && s.trim()).slice(0, 2)
   const company = arrOnly(ctx.companies).find((s) => typeof s === 'string' && s.trim())
   const parts = []
-  parts.push(skills.length
-    ? `For ${role}, your strongest proven skills are ${skills.join(', ')}${company ? `, shown in your work at ${company}` : ''}.`
-    : `For ${role}, your resume needs clearer proof of the skills recruiters search for.`)
+  if (skills.length >= 2) {
+    parts.push(`${role} experience backed by ${skills[0]} and ${skills[1]}${company ? ` at ${company}` : ''}.`)
+  } else if (skills.length === 1) {
+    parts.push(`${role} experience backed by ${skills[0]}${company ? ` at ${company}` : ''}.`)
+  } else {
+    parts.push(`For ${role}, your resume needs clearer proof of the skills recruiters search for.`)
+  }
   if (numOnly(ctx.totalApps90d) !== null && ctx.totalApps90d > 0) {
     parts.push(`In the last 90 days you sent ${Math.round(ctx.totalApps90d)} applications and got ${Math.round(numOnly(ctx.calls90d) || 0)} recruiter calls, so the first fix is getting more screens, not more applications.`)
   } else if (numOnly(ctx.metricRatio) !== null) {
     parts.push(`Only ${Math.round(ctx.metricRatio)}% of your bullets carry a number, so adding results to the strongest bullets is the fastest lift.`)
   }
-  return parts.join(' ')
+  return parts.slice(0, 3).join(' ')
 }
 
 /**

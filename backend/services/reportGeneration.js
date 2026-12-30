@@ -3186,16 +3186,25 @@ export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, fun
           const finalTxt = typeof b.text === 'string' && b.text.trim() ? b.text.trim()
             : (typeof b.rewritten === 'string' && b.rewritten.trim() ? b.rewritten.trim() : '')
           if (bid && finalTxt) shippedTextById.set(String(bid), finalTxt)
-          const isWoven = b.woven === true || b.isNewAdded === true
+          const finalLower = finalTxt.toLowerCase()
+          const verifiedAdded = Array.isArray(b.addedKeywords)
+            ? b.addedKeywords.filter((k) => {
+                const label = String(typeof k === 'string' ? k : (k?.keyword || k?.name || '')).trim().toLowerCase()
+                return Boolean(label && finalLower && finalLower.includes(label))
+              })
+            : []
+          const isWoven = verifiedAdded.length > 0
           let nextB = b
-          if (isWoven && Array.isArray(b.addedKeywords)) {
-            for (const k of b.addedKeywords) {
+          if (isWoven) {
+            for (const k of verifiedAdded) {
               const label = String(typeof k === 'string' ? k : (k?.keyword || k?.name || '')).trim().toLowerCase()
               if (label) wovenKwSet.add(label)
             }
+          } else if (b.woven === true) {
+            nextB = { ...b, woven: false }
           }
-          if (isWoven && b.verdict === 'hurting' && !b.postWeaveError) {
-            nextB = { ...b, verdict: 'improved' }
+          if (isWoven && nextB.verdict === 'hurting' && !nextB.postWeaveError) {
+            nextB = { ...nextB, verdict: 'improved' }
           }
           const bId = nextB.bulletId || nextB.id
           if (isWoven && bId) {
