@@ -167,12 +167,14 @@ export const api = {
   // POST /api/resume-agent/parse-deterministic (0 LLM calls, deterministic extraction)
   parseResumeDeterministic: async (file, options = {}) => {
     const onProgress = typeof options === 'function' ? options : options?.onProgress
+    const timeoutMs = 35000
+    const startedAt = Date.now()
     try {
       const form = new FormData()
       form.append('resume', file)
       const res = await client.post('/resume-agent/parse-deterministic', form, {
-        // Explicit timeout prevents silent 60s hangs; let browser attach multipart boundary
-        timeout: 30000,
+        // Explicit >=30s timeout handles Render cold starts; let browser attach multipart boundary
+        timeout: timeoutMs,
         headers: { 'Content-Type': undefined },
         onUploadProgress: (progressEvent) => {
           if (typeof onProgress === 'function' && progressEvent.total) {
@@ -183,15 +185,21 @@ export const api = {
         },
       })
       let data = res.data
+      const respBytes = typeof data === 'string' ? data.length : (JSON.stringify(data || {}).length)
       if (typeof data === 'string') {
         try { data = JSON.parse(data) } catch (_e) {}
       }
+      console.info('[ResumeParse] outcome', { status: res.status, timeoutMs, elapsedMs: Date.now() - startedAt, respBytes, state: 'parsed' })
       return data
     } catch (err) {
+      const status = Number(err.response?.status || err.status || 0)
+      const isTimeout = err.code === 'ECONNABORTED' || /timeout/i.test(String(err.message || ''))
+      const state = isTimeout ? 'error_timeout' : (!err.response || err.code === 'ERR_NETWORK' ? 'error_network' : (status >= 400 && status < 500 ? 'error_invalid' : 'error_timeout'))
+      console.warn('[ResumeParse] outcome', { status, timeoutMs, elapsedMs: Date.now() - startedAt, respBytes: 0, state })
       const msg = err.response?.data?.message || err.response?.data?.error || err.message || 'Failed to extract resume data.'
       const apiErr = new Error(msg)
-      apiErr.code = err.response?.data?.code || err.code || 'UPLOAD_FAILED'
-      apiErr.status = err.response?.status || 0
+      apiErr.code = err.response?.data?.code || (isTimeout ? 'TIMEOUT' : (!err.response || err.code === 'ERR_NETWORK' ? 'NETWORK_ERROR' : (err.code || 'UPLOAD_FAILED')))
+      apiErr.status = status
       apiErr.response = err.response
       throw apiErr
     }

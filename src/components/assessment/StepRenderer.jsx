@@ -51,7 +51,7 @@ export default function StepRenderer({ step, onNext, onBack, isFirst, isLast, st
     ((resumeAnalysis?.status === 'completed' &&
       Boolean(resumeAnalysis?.data?.canonicalResume || resumeAnalysis?.data?.analysis))
       || cachedResumeReady)
-  const isNextDisabled = isResumeStep && !isResumeReady
+  const isNextDisabled = isResumeStep && (!isResumeReady || resumeAnalysis?.status === 'error' || Boolean(error))
 
   // One subtle pulse/shine when the upload completes, so the user notices
   // Next is now active. Only on the transition into "completed", not on

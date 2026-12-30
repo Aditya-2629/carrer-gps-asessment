@@ -85,147 +85,17 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
       }, 300)
 
       const uploadStartMs = Date.now()
+      let result = null
       try {
         const rawResult = await api.parseResumeDeterministic(file, { onProgress })
-        const result = typeof rawResult === 'string'
+        result = typeof rawResult === 'string'
           ? (() => { try { return JSON.parse(rawResult) } catch { return null } })()
           : rawResult
-        clearTimeout(safetyKickTimeout)
-        if (progressTimerRef.current) {
-          clearInterval(progressTimerRef.current)
-          progressTimerRef.current = null
-        }
-
-        // Accept valid 200 OK payload IMMEDIATELY (never block on confetti or optional fields)
-        if (result && (result.canonicalResume || result.analysis || result.success === true)) {
-          setUploadProgress(100)
-          try {
-            if (!hasConfettiFiredRef.current) {
-              hasConfettiFiredRef.current = true
-              confettiRef.current?.fire({
-                particleCount: 65,
-                spread: 70,
-                origin: { y: 0.6 },
-              })
-            }
-          } catch (_cErr) {}
-          await new Promise((resolve) => setTimeout(resolve, 350))
-          setResumeAnalysis({
-            status: 'completed',
-            filename: file.name,
-            error: null,
-            data: result,
-          })
-          showToast('✓ Resume uploaded.\nWe check your numbers and compare your resume with up to 100 real job posts.', 'success')
-
-          const isCustomLocked = useAppStore.getState().customTargetRoleLocked === true // Round80
-          const detectedLinkedin = normalizeLinkedInUrl(
-            result.canonicalResume?.candidate?.linkedin ||
-            result.canonicalResume?.linkedin ||
-            result.analysis?.candidateSnapshot?.linkedinUrl ||
-            fastLinkedIn ||
-            ''
-          )
-          const detectedName =
-            result.canonicalResume?.candidate?.name ||
-            result.analysis?.candidateSnapshot?.name ||
-            ''
-          const detectedEmail =
-            result.canonicalResume?.candidate?.email ||
-            result.canonicalResume?.candidate?.contact?.email ||
-            result.canonicalResume?.email ||
-            result.analysis?.candidateSnapshot?.email ||
-            ''
-          // Automatically infer target role from the candidate's last (most recent) experience role
-          const mostRecentRole =
-            result.canonicalResume?.experiences?.[0]?.role ||
-            result.canonicalResume?.experience?.[0]?.role ||
-            result.analysis?.candidateSnapshot?.presentRole ||
-            result.analysis?.candidateSnapshot?.targetRole ||
-            result.canonicalResume?.candidate?.targetRole ||
-            ''
-
-          const bulkUpdates = {}
-          if (detectedLinkedin) {
-            // Prefill only — NEVER auto-scrape LinkedIn during Step 1 upload.
-            // Candidate must explicitly reach & confirm the LinkedIn step before any Apify call runs.
-            bulkUpdates.linkedin = detectedLinkedin
-          } else {
-            bulkUpdates.linkedin = ''
-            bulkUpdates.linkedinData = null
-          }
-          // Always overwrite identity fields from THIS resume — empty
-          // bhi likho, warna pichhle candidate ka name/email/role reh
-          // jata tha jab naye resume mein woh field na mile.
-          bulkUpdates.name = detectedName || ''
-          bulkUpdates.fullName = detectedName || ''
-          bulkUpdates.email = detectedEmail || ''
-          if (!isCustomLocked || !formData.targetRole) {
-            bulkUpdates.targetRole = mostRecentRole || ''
-          }
-
-          const rawPhone =
-            result.canonicalResume?.candidate?.phone ||
-            result.canonicalResume?.candidate?.contact?.phone ||
-            result.canonicalResume?.phone ||
-            result.analysis?.candidateSnapshot?.phone ||
-            ''
-          const cleanDigits = String(rawPhone).replace(/\D/g, '')
-          // Only set phone if it contains 10-15 valid digits and is not 'N/A' or a date range
-          if (
-            rawPhone &&
-            rawPhone !== 'N/A' &&
-            cleanDigits.length >= 10 &&
-            cleanDigits.length <= 15 &&
-            !/^(?:19|20)\d{2}\s*[-–—]\s*(?:19|20)\d{2}$/.test(rawPhone.trim())
-          ) {
-            bulkUpdates.phone = rawPhone
-          } else if (fastPhone) {
-            bulkUpdates.phone = fastPhone
-          } else {
-            bulkUpdates.phone = ''
-          }
-
-          const detectedLocation =
-            result.canonicalResume?.candidate?.location ||
-            result.canonicalResume?.location ||
-            result.analysis?.candidateSnapshot?.location ||
-            ''
-          bulkUpdates.location = detectedLocation || ''
-
-          if (Object.keys(bulkUpdates).length > 0) {
-            useAppStore.getState().setBulkFormData(bulkUpdates)
-          }
-
-          trackAnalytics({
-            currentPhase: 'assessment',
-            currentStep: '1',
-            abandonedDraft: {
-              resumeFilename: file.name,
-              name: detectedName || '',
-              email: detectedEmail || '',
-              phone: bulkUpdates.phone || '',
-              linkedin: detectedLinkedin || '',
-              targetRole: bulkUpdates.targetRole || mostRecentRole || '',
-            },
-          })
-
-          try {
-            sessionStorage.setItem(
-              'craftureResumeReport',
-              JSON.stringify({
-                analysis: result.analysis,
-                meta: {
-                  filename: file.name,
-                  analyzedAt: new Date().toISOString(),
-                  marketContext: result.marketContext || null,
-                  canonicalResume: result.canonicalResume || null,
-                },
-              })
-            )
-          } catch (_e) {}
-        } else {
-          throw new Error('Analysis returned incomplete payload.')
+        if (!result || !(result.canonicalResume || result.analysis || result.success === true)) {
+          const incompleteErr = new Error('Analysis returned incomplete payload.')
+          incompleteErr.code = 'TRANSIENT_SERVER_ERROR'
+          incompleteErr.status = 502
+          throw incompleteErr
         }
       } catch (err) {
         clearTimeout(safetyKickTimeout)
@@ -236,26 +106,36 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
         setUploadProgress(0)
         if (err.name === 'CanceledError' || err.name === 'AbortError') return
         const status = Number(err.response?.status || err.status || 0)
-        const isTransient = status >= 500 || status === 429 || !err.response || err.code === 'ECONNABORTED' || err.code === 'ERR_NETWORK'
-        const resolvedCode = err.response?.data?.code || (isTransient ? 'TRANSIENT_SERVER_ERROR' : 'NOT_A_RESUME')
-        console.warn('[FileUpload] upload_error', {
+        const isTimeout = err.code === 'TIMEOUT' || err.code === 'ECONNABORTED' || /timeout/i.test(String(err.message || ''))
+        const isNetwork = err.code === 'NETWORK_ERROR' || err.code === 'ERR_NETWORK' || (!err.response && !status && !isTimeout)
+        const isTransient = isTimeout || isNetwork || status >= 500 || status === 429
+        const resolvedCode = err.response?.data?.code || (isTimeout ? 'TIMEOUT' : isNetwork ? 'NETWORK_ERROR' : isTransient ? 'TRANSIENT_SERVER_ERROR' : 'NOT_A_RESUME')
+        const uploadState = isTimeout ? 'error_timeout' : isNetwork ? 'error_network' : isTransient ? 'error_timeout' : 'error_invalid'
+        console.warn('[FileUpload] upload_outcome', {
           step: 'parse_deterministic',
-          httpStatus: status,
-          ms: Date.now() - uploadStartMs,
+          status,
+          timeoutMs: 35000,
+          elapsedMs: Date.now() - uploadStartMs,
+          respBytes: 0,
+          state: uploadState,
           errCode: resolvedCode,
         })
-        const friendlyMsg = isTransient
-          ? 'Our server took too long to process this upload. Your file looks fine — please wait a second and try again.'
-          : (err.response?.data?.message || err.message || getFriendlyErrorMessage(err, 'Background analysis failed.'))
+        const friendlyMsg = isTimeout
+          ? 'The server took longer than 35 seconds to read this file. Your file looks fine — please retry in a moment.'
+          : isNetwork
+          ? 'Connection interrupted while uploading. Please check your internet and retry.'
+          : isTransient
+          ? 'Our server is briefly busy. Your file looks fine — please wait a second and try again.'
+          : (err.response?.data?.message || err.message || getFriendlyErrorMessage(err, 'Could not read this resume file.'))
         setFileError(friendlyMsg)
         setResumeAnalysis({
           status: 'error',
+          uploadState,
           filename: file.name,
           error: friendlyMsg,
           code: resolvedCode,
           data: null,
         })
-        // Only clear auto-populated data on genuine invalid-document errors (never on transient 502/network errors)
         if (!isTransient) {
           useAppStore.getState().setBulkFormData({
             name: '',
@@ -269,6 +149,148 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
           })
         }
         showToast(friendlyMsg, 'error')
+        return
+      }
+
+      // HTTP 200 valid payload — commit parsed state ONCE (never revert to error if post-processing throws!)
+      clearTimeout(safetyKickTimeout)
+      if (progressTimerRef.current) {
+        clearInterval(progressTimerRef.current)
+        progressTimerRef.current = null
+      }
+      setFileError('')
+      setUploadProgress(100)
+      setResumeAnalysis({
+        status: 'completed',
+        uploadState: 'parsed',
+        filename: file.name,
+        error: null,
+        code: null,
+        data: result,
+      })
+      console.info('[FileUpload] upload_outcome', {
+        step: 'parse_deterministic',
+        status: 200,
+        timeoutMs: 35000,
+        elapsedMs: Date.now() - uploadStartMs,
+        state: 'parsed',
+      })
+
+      try {
+        if (!hasConfettiFiredRef.current) {
+          hasConfettiFiredRef.current = true
+          confettiRef.current?.fire({
+            particleCount: 65,
+            spread: 70,
+            origin: { y: 0.6 },
+          })
+        }
+      } catch (_cErr) {}
+
+      showToast('✓ Resume uploaded.\nWe check your numbers and compare your resume with up to 100 real job posts.', 'success')
+
+      // Isolated post-200 hydration — a minor field-format quirk can NEVER trigger an upload error banner
+      try {
+        const isCustomLocked = useAppStore.getState().customTargetRoleLocked === true
+        const detectedLinkedin = normalizeLinkedInUrl(
+          result.canonicalResume?.candidate?.linkedin ||
+          result.canonicalResume?.linkedin ||
+          result.analysis?.candidateSnapshot?.linkedinUrl ||
+          fastLinkedIn ||
+          ''
+        )
+        const detectedName =
+          result.canonicalResume?.candidate?.name ||
+          result.analysis?.candidateSnapshot?.name ||
+          ''
+        const detectedEmail =
+          result.canonicalResume?.candidate?.email ||
+          result.canonicalResume?.candidate?.contact?.email ||
+          result.canonicalResume?.email ||
+          result.analysis?.candidateSnapshot?.email ||
+          ''
+        const mostRecentRole =
+          result.canonicalResume?.experiences?.[0]?.role ||
+          result.canonicalResume?.experience?.[0]?.role ||
+          result.analysis?.candidateSnapshot?.presentRole ||
+          result.analysis?.candidateSnapshot?.targetRole ||
+          result.canonicalResume?.candidate?.targetRole ||
+          ''
+
+        const bulkUpdates = {}
+        if (detectedLinkedin) {
+          bulkUpdates.linkedin = detectedLinkedin
+        } else {
+          bulkUpdates.linkedin = ''
+          bulkUpdates.linkedinData = null
+        }
+        bulkUpdates.name = typeof detectedName === 'string' ? detectedName : ''
+        bulkUpdates.fullName = typeof detectedName === 'string' ? detectedName : ''
+        bulkUpdates.email = typeof detectedEmail === 'string' ? detectedEmail : ''
+        if (!isCustomLocked || !formData.targetRole) {
+          bulkUpdates.targetRole = typeof mostRecentRole === 'string' ? mostRecentRole : ''
+        }
+
+        const rawPhone =
+          result.canonicalResume?.candidate?.phone ||
+          result.canonicalResume?.candidate?.contact?.phone ||
+          result.canonicalResume?.phone ||
+          result.analysis?.candidateSnapshot?.phone ||
+          ''
+        const safePhoneStr = typeof rawPhone === 'string' ? rawPhone.trim() : String(rawPhone ?? '').trim()
+        const cleanDigits = safePhoneStr.replace(/\D/g, '')
+        if (
+          safePhoneStr &&
+          safePhoneStr !== 'N/A' &&
+          cleanDigits.length >= 10 &&
+          cleanDigits.length <= 15 &&
+          !/^(?:19|20)\d{2}\s*[-–—]\s*(?:19|20)\d{2}$/.test(safePhoneStr)
+        ) {
+          bulkUpdates.phone = safePhoneStr
+        } else if (fastPhone) {
+          bulkUpdates.phone = fastPhone
+        } else {
+          bulkUpdates.phone = ''
+        }
+
+        const detectedLocation =
+          result.canonicalResume?.candidate?.location ||
+          result.canonicalResume?.location ||
+          result.analysis?.candidateSnapshot?.location ||
+          ''
+        bulkUpdates.location = typeof detectedLocation === 'string' ? detectedLocation : ''
+
+        if (Object.keys(bulkUpdates).length > 0) {
+          useAppStore.getState().setBulkFormData(bulkUpdates)
+        }
+
+        trackAnalytics({
+          currentPhase: 'assessment',
+          currentStep: '1',
+          abandonedDraft: {
+            resumeFilename: file.name,
+            name: bulkUpdates.name,
+            email: bulkUpdates.email,
+            phone: bulkUpdates.phone,
+            linkedin: detectedLinkedin || '',
+            targetRole: bulkUpdates.targetRole || '',
+          },
+        })
+
+        sessionStorage.setItem(
+          'craftureResumeReport',
+          JSON.stringify({
+            analysis: result.analysis,
+            meta: {
+              filename: file.name,
+              analyzedAt: new Date().toISOString(),
+              marketContext: result.marketContext || null,
+              canonicalResume: result.canonicalResume || null,
+            },
+          })
+        )
+      } catch (hydrateErr) {
+        console.warn('[FileUpload] non-fatal post-200 hydration warning:', hydrateErr?.message || hydrateErr)
       }
     },
     [formData, setResumeAnalysis]
@@ -533,7 +555,15 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
                   <span className="font-semibold text-slate-900 dark:text-[#F0FDF4]">{fileName}</span>
                 </p>
                 <p className="text-xs mt-1 text-[var(--text-muted)] dark:text-[#94B4A2]">
-                  {isError ? 'Invalid document · Click or drop to replace' : `${(fileSize / 1024 / 1024).toFixed(2)} MB · Click or drop to replace`}
+                  {isError
+                    ? (resumeAnalysis?.code === 'TIMEOUT' || resumeAnalysis?.code === 'TRANSIENT_SERVER_ERROR'
+                        ? 'Server busy · Click or drop to retry'
+                        : resumeAnalysis?.code === 'NETWORK_ERROR'
+                        ? 'Connection interrupted · Click or drop to retry'
+                        : resumeAnalysis?.code === 'SCANNED_OR_EMPTY_FILE'
+                        ? 'No readable text found · Click or drop to replace'
+                        : 'Invalid document · Click or drop to replace')
+                    : `${(fileSize / 1024 / 1024).toFixed(2)} MB · Click or drop to replace`}
                 </p>
               </div>
             </motion.div>
@@ -596,6 +626,10 @@ export default function FileUpload({ value, onChange, error, step, onNext }) {
             <p className="font-semibold text-red-700 dark:text-red-300">
               {resumeAnalysis?.code === 'SCANNED_OR_EMPTY_FILE'
                 ? 'Scanned or Empty Document'
+                : resumeAnalysis?.code === 'TIMEOUT'
+                ? 'Upload Timed Out — Please Retry'
+                : resumeAnalysis?.code === 'NETWORK_ERROR'
+                ? 'Connection Interrupted — Please Retry'
                 : resumeAnalysis?.code === 'TRANSIENT_SERVER_ERROR'
                 ? 'Temporary Upload Issue — Please Retry'
                 : 'Invalid Resume Document'}
