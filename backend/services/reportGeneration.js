@@ -2992,6 +2992,7 @@ export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, fun
     }
     return list.sort((a, b) => horizonNum(a) - horizonNum(b))
   }
+  if (Object.isFrozen(report)) report = { ...report }
   for (const k of _FINAL_TEXT_ROOT_KEYS) {
     if (report[k] !== undefined) {
       report[k] = walk(report[k], k, _FINAL_PLAN_ARRAY_KEYS.has(k))
@@ -3050,10 +3051,64 @@ export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, fun
         report.user_answers?.phone || ''
       ).replace(/\D/g, '')
     : ''
-  const phoneLast7 = rawPhoneDigits.length >= 7 ? rawPhoneDigits.slice(-7) : ''
+  const phoneTail = rawPhoneDigits.length >= 10
+    ? rawPhoneDigits.slice(-10)
+    : (rawPhoneDigits.length >= 7 ? rawPhoneDigits.slice(-7) : '')
+  const phoneSepRe = phoneTail ? new RegExp(phoneTail.split('').join('[\\s\\-().+]*'), 'g') : null
   const scrubPhoneFromDetail = (txt) => {
-    if (!phoneLast7 || typeof txt !== 'string') return txt
-    return txt.replace(/(\+?\d[\d\s\-()]{6,}\d)/g, (m) => (m.replace(/\D/g, '').includes(phoneLast7) ? '[phone omitted]' : m))
+    if (!phoneSepRe || typeof txt !== 'string') return txt
+    return txt.replace(phoneSepRe, '[phone omitted]')
+  }
+  const scrubObjectObjectFlags = (arr) => Array.isArray(arr)
+    ? arr.map((f) => (f && typeof f === 'object' && typeof f.action === 'string' && f.action.includes('[object Object]'))
+        ? { ...f, action: f.action.replace(/\[object\s+Object\]/gi, '').replace(/\s{2,}/g, ' ').trim() }
+        : f)
+    : arr
+  const scrubQualityGateNode = (qg) => {
+    if (!qg || typeof qg !== 'object') return qg
+    const out = { ...qg }
+    if (Array.isArray(out.adminFlags)) out.adminFlags = scrubObjectObjectFlags(out.adminFlags)
+    if (phoneSepRe && out.qualityLanes?.stages && typeof out.qualityLanes.stages === 'object') {
+      const nextStages = {}
+      for (const [stKey, stVal] of Object.entries(out.qualityLanes.stages)) {
+        if (stVal && typeof stVal === 'object' && Array.isArray(stVal.warns)) {
+          nextStages[stKey] = {
+            ...stVal,
+            warns: stVal.warns.map((w) => (w && typeof w === 'object' && typeof w.detail === 'string')
+              ? { ...w, detail: scrubPhoneFromDetail(w.detail) }
+              : w),
+          }
+        } else {
+          nextStages[stKey] = stVal
+        }
+      }
+      out.qualityLanes = { ...out.qualityLanes, stages: nextStages }
+    }
+    return out
+  }
+  // Phase 6Z-7: replace LinkedIn references inside resourceTool when skipLinkedin=true (deepFreeze-safe)
+  const scrubLinkedinResourceTool = (arr) => (liOff && Array.isArray(arr))
+    ? arr.map((item) => (item && typeof item === 'object' && typeof item.resourceTool === 'string' && /linkedin/i.test(item.resourceTool))
+        ? { ...item, resourceTool: 'Direct Email & Company Portal' }
+        : item)
+    : arr
+  const assignReportField = (key, val) => {
+    if (Object.isFrozen(report)) report = { ...report, [key]: val }
+    else report[key] = val
+  }
+  if (liOff) {
+    if (Array.isArray(report.priorityActions)) assignReportField('priorityActions', scrubLinkedinResourceTool(report.priorityActions))
+    if (Array.isArray(report.top_actions)) assignReportField('top_actions', scrubLinkedinResourceTool(report.top_actions))
+    if (report.action_plan && typeof report.action_plan === 'object' && Array.isArray(report.action_plan.priorityActions)) {
+      assignReportField('action_plan', { ...report.action_plan, priorityActions: scrubLinkedinResourceTool(report.action_plan.priorityActions) })
+    }
+    if (report.dynamic_action_plan && typeof report.dynamic_action_plan === 'object' && Array.isArray(report.dynamic_action_plan.priorityActions)) {
+      assignReportField('dynamic_action_plan', { ...report.dynamic_action_plan, priorityActions: scrubLinkedinResourceTool(report.dynamic_action_plan.priorityActions) })
+    }
+  }
+  // Clean top-level rewriteQualityGate (phoneSkipped warns + [object Object] adminFlags)
+  if (report.rewriteQualityGate && typeof report.rewriteQualityGate === 'object') {
+    assignReportField('rewriteQualityGate', scrubQualityGateNode(report.rewriteQualityGate))
   }
   let nextShippedForReturn = report.shippedReport
   const srBase = report.shippedReport
@@ -3136,24 +3191,11 @@ export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, fun
         if (wovenBulletMap.size > 0 && Array.isArray(dashCopy.bulletAudit)) dashCopy.bulletAudit = syncBulletArr(dashCopy.bulletAudit)
         raCopy.dashboard = dashCopy
       }
-      if (phoneLast7 && raCopy.rewriteQualityGate?.qualityLanes?.stages && typeof raCopy.rewriteQualityGate.qualityLanes.stages === 'object') {
-        const nextStages = {}
-        for (const [stKey, stVal] of Object.entries(raCopy.rewriteQualityGate.qualityLanes.stages)) {
-          if (stVal && typeof stVal === 'object' && Array.isArray(stVal.warns)) {
-            nextStages[stKey] = {
-              ...stVal,
-              warns: stVal.warns.map((w) => (w && typeof w === 'object' && typeof w.detail === 'string')
-                ? { ...w, detail: scrubPhoneFromDetail(w.detail) }
-                : w),
-            }
-          } else {
-            nextStages[stKey] = stVal
-          }
-        }
-        raCopy.rewriteQualityGate = {
-          ...raCopy.rewriteQualityGate,
-          qualityLanes: { ...raCopy.rewriteQualityGate.qualityLanes, stages: nextStages },
-        }
+      if (raCopy.rewriteQualityGate && typeof raCopy.rewriteQualityGate === 'object') {
+        raCopy.rewriteQualityGate = scrubQualityGateNode(raCopy.rewriteQualityGate)
+      }
+      if (Array.isArray(raCopy.rewriteAdminFlags)) {
+        raCopy.rewriteAdminFlags = scrubObjectObjectFlags(raCopy.rewriteAdminFlags)
       }
       if (Object.isFrozen(report.resume_agent) || Object.isFrozen(report)) {
         report = { ...report, resume_agent: raCopy }

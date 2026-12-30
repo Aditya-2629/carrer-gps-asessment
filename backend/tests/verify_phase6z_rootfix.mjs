@@ -430,4 +430,48 @@ assert.equal(triageResult.funnelDiagnosis.easyApplyPct, null, 'performLocalPreTr
 assert.equal(triageResult.funnelDiagnosis.callRatePct, null, 'performLocalPreTriage must null callRatePct when not_sure')
 console.log('PASS (14): performLocalPreTriage executes cleanly with applications90dBand=not_sure (zero ReferenceError)')
 
+// (15) Phase 6Z-7: LinkedIn resourceTool scrub, separator-agnostic phoneSkipped scrub, & [object Object] adminFlags cleanup
+const frozen6z7 = deepFreeze({
+  skipLinkedin: true,
+  user_answers: { phoneSkipped: true, phone: '(555) 867-5309' },
+  priorityActions: [{ title: 'Launch Daily Outreach Sprint', resourceTool: 'LinkedIn Messaging', steps: ['Send email', 'Follow up'] }],
+  top_actions: [{ title: 'Launch Daily Outreach Sprint', resourceTool: 'LinkedIn Messaging', steps: ['Send email', 'Follow up'] }],
+  action_plan: {
+    priorityActions: [{ title: 'Launch Daily Outreach Sprint', resourceTool: 'LinkedIn Messaging', steps: ['Send email', 'Follow up'] }],
+  },
+  shippedReport: { bullets: [] },
+  rewriteQualityGate: {
+    adminFlags: [{ action: 'Checklist warning: [object Object] remains.' }],
+    qualityLanes: {
+      stages: {
+        preGate: { warns: [{ detail: 'Detected contact digits +1 (555) 867.5309 inside header.' }] },
+      },
+    },
+  },
+  resume_agent: {
+    canonicalResume: { candidate: { phoneSkipped: true, phone: '5558675309' } },
+    rewriteAdminFlags: [{ action: 'Gate remainder: [object Object]' }],
+    rewriteQualityGate: {
+      adminFlags: [{ action: 'Remainder [object Object] found.' }],
+      qualityLanes: {
+        stages: {
+          final: { warns: [{ detail: 'Raw text has 555 - 867 - 5309 near summary.' }] },
+        },
+      },
+    },
+  },
+})
+const fixed6z7 = sanitizeFinalCandidateReport(frozen6z7, { skipLinkedin: true, funnelUnknown: true })
+assert.equal(fixed6z7.priorityActions[0].resourceTool, 'Direct Email & Company Portal', 'priorityActions.resourceTool must replace LinkedIn Messaging')
+assert.equal(fixed6z7.top_actions[0].resourceTool, 'Direct Email & Company Portal', 'top_actions.resourceTool must replace LinkedIn Messaging')
+assert.equal(fixed6z7.action_plan.priorityActions[0].resourceTool, 'Direct Email & Company Portal', 'action_plan.priorityActions.resourceTool must replace LinkedIn Messaging')
+assert.ok(!/867|5309/.test(fixed6z7.rewriteQualityGate.qualityLanes.stages.preGate.warns[0].detail), 'top-level qualityLanes must scrub separator-formatted phone')
+assert.ok(fixed6z7.rewriteQualityGate.qualityLanes.stages.preGate.warns[0].detail.includes('[phone omitted]'))
+assert.ok(!/867|5309/.test(fixed6z7.resume_agent.rewriteQualityGate.qualityLanes.stages.final.warns[0].detail), 'resume_agent qualityLanes must scrub separator-formatted phone')
+assert.ok(fixed6z7.resume_agent.rewriteQualityGate.qualityLanes.stages.final.warns[0].detail.includes('[phone omitted]'))
+assert.ok(!/\[object Object\]/i.test(JSON.stringify(fixed6z7.rewriteQualityGate.adminFlags)), 'top-level adminFlags must strip [object Object]')
+assert.ok(!/\[object Object\]/i.test(JSON.stringify(fixed6z7.resume_agent.rewriteQualityGate.adminFlags)), 'resume_agent adminFlags must strip [object Object]')
+assert.ok(!/\[object Object\]/i.test(JSON.stringify(fixed6z7.resume_agent.rewriteAdminFlags)), 'rewriteAdminFlags must strip [object Object]')
+console.log('PASS (15): LinkedIn resourceTool replaced, separator-agnostic phone scrubbed, [object Object] cleaned from adminFlags')
+
 console.log('=== ALL PHASE 6Z CHECKS PASSED (Rs 0 paid calls) ===')
