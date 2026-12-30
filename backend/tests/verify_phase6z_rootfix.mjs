@@ -218,18 +218,18 @@ assert.equal(sc.keywordAlignment.total, 31, 'total must be 31')
 assert.equal(sc.keywordAlignment.allResumeKeywordsPct, 77, 'allResumeKeywordsPct must remain separate at 77 (33/43)')
 console.log('PASS (6): keywordAlignment.pct=55 (17/31) separate from allResumeKeywordsPct=77 (33/43)')
 
-// (7) Strictly numeric sevenDayQuickPlan[].day [1, 2, ...] even when input has "Day 1".."Day 6"
+// (7) Strictly numeric sevenDayQuickPlan[].day [1..7] (backfilled cleanly when skipLinkedin=true)
 const dayNums = clean.sevenDayQuickPlan.map((d) => d.day)
-assert.deepEqual(dayNums, [1, 2], `expected numeric [1, 2], got ${JSON.stringify(dayNums)}`)
+assert.deepEqual(dayNums, [1, 2, 3, 4, 5, 6, 7], `expected backfilled numeric [1..7], got ${JSON.stringify(dayNums)}`)
 const planDayNums = clean.shippedReport.plan.sevenDayQuickPlan.map((d) => d.day)
-assert.deepEqual(planDayNums, [1, 2], `expected shippedReport.plan numeric [1, 2], got ${JSON.stringify(planDayNums)}`)
+assert.deepEqual(planDayNums, [1, 2, 3, 4, 5, 6, 7], `expected shippedReport.plan numeric [1..7], got ${JSON.stringify(planDayNums)}`)
 const sixDayClean = sanitizeFinalCandidateReport({
   sevenDayQuickPlan: ['Day 1', 'Day 2', 'Day 3', 'Day 4', 'Day 5', 'Day 6'].map((day, i) => ({ day, title: `Task ${i + 1}`, steps: ['Do task'] })),
 }, { skipLinkedin: true, funnelUnknown: true })
-assert.deepEqual(sixDayClean.sevenDayQuickPlan.map((d) => d.day), [1, 2, 3, 4, 5, 6], '6 string Day items must normalize to numeric [1..6]')
+assert.deepEqual(sixDayClean.sevenDayQuickPlan.map((d) => d.day), [1, 2, 3, 4, 5, 6, 7], '6 string Day items must backfill & normalize to numeric [1..7]')
 const rtSrc = fs.readFileSync(path.join(root6z, 'src/components/report/RoadmapTimeline.jsx'), 'utf8')
 assert.ok(rtSrc.includes("replace(/\\D+/g, '')"), 'RoadmapTimeline must strip non-digits from day before prefixing DAY 0')
-console.log('PASS (7): sevenDayQuickPlan[].day strictly numeric [1..6] & RoadmapTimeline guards DAY 0Day N')
+console.log('PASS (7): sevenDayQuickPlan[].day strictly numeric [1..7] & RoadmapTimeline guards DAY 0Day N')
 
 // (8) Duplicate priorityActions (incl. firstTest overlapping easy-apply) deduped & DM filtered when skipLinkedin=true
 assert.equal(clean.priorityActions.length, 2, `expected 2 unique non-DM priorityActions, got ${clean.priorityActions.length}: ${JSON.stringify(clean.priorityActions.map((p) => p.title))}`)

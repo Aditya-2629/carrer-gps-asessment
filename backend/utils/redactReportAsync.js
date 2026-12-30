@@ -212,6 +212,25 @@ async function redactReportOnce(report, options = {}) {
         }
       }
     }
+    // Phase 6Z-8: preserve masked shippedReport teaser proof counts with ZERO full rewritten text leaked
+    const srcShippedBullets = Array.isArray(safeReport?.shippedReport?.bullets) ? safeReport.shippedReport.bullets : null
+    if (srcShippedBullets && srcShippedBullets.length > 0) {
+      const maskedBullets = srcShippedBullets.map((b, idx) => ({
+        id: String(b?.bulletId || b?.id || `b_${idx}`),
+        verdict: b?.verdict === 'helping' ? 'helping' : (b?.verdict === 'improved' ? 'improved' : 'hurting'),
+        locked: true,
+        lockedReason: 'Unlock to view full rewrite',
+      }))
+      redacted.shippedReport = {
+        ...(redacted.shippedReport && typeof redacted.shippedReport === 'object' ? redacted.shippedReport : {}),
+        bullets: maskedBullets,
+        teaserMeta: {
+          shippedBulletsTotal: maskedBullets.length,
+          lockedBulletCount: maskedBullets.length,
+          unlockedFullTextBulletCount: 0,
+        },
+      }
+    }
   } catch (err) {
     console.error(`[Redact] in-process redaction failed after ${Date.now() - startedAt}ms: ${err?.message || err} — fail-closed minimal locked report`)
     return minimalLockedReport(safeReport)

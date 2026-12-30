@@ -1352,6 +1352,7 @@ export function computeScorecard({
       issues: issues.length,
       helping: helpingCount,
       hurting: hurtingCount,
+      xrayTotal: bulletAudit.length,
       cutListCount: cutList.length,
       nearMissCount: nearMissKeywords.length,
     },

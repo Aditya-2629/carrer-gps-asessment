@@ -54,7 +54,7 @@ import {
 } from '../utils/emptyRewriteGuard.js'
 import { recomputeWeaveGate } from '../agents/resume/bulletEngine/jdWeaveFallback.js'
 import { applyUnlockedQualityFixes } from '../utils/unlockedQualityFixes.js'
-import { stampCanonicalIdentity, parseYears } from '../utils/canonicalIdentity.js'
+import { stampCanonicalIdentity, parseYears, isFunnelUnknown } from '../utils/canonicalIdentity.js'
 import { buildShippedReport } from '../utils/canonicalShippedSchema.js'
 import { createPipelineRetryBudget } from '../utils/pipelineRetryBudget.js'
 import { computeDensityFromTexts } from '../agents/resume/bulletEngine/metricNumber.js'
@@ -526,7 +526,7 @@ export function deriveFunnelFromAnswers(answers = {}, resumeJson = null) {
   const targetCallbackRate = Math.min(25, Math.max(5, Math.ceil((funnelDiagnosis.rates?.appToScreenRate || 0) * 1.35)))
   const targetScreenToTech = Math.min(85, Math.max(40, Math.ceil((funnelDiagnosis.rates?.screenToTechRate || 0) * 1.25)))
 
-  const appsNotSure = f90.applications90dBand === 'not_sure' || answers.applications90dBand === 'not_sure' || f90.applications90d === 'not_sure' || answers.applications90d === 'not_sure'
+  const appsNotSure = isFunnelUnknown(answers)
   const appsProvided = !appsNotSure && (explicitApps90d > 0 || legacyApps30d > 0)
   return {
     applications90dIsEstimate: Boolean(answers.applications90dIsEstimate || f90.applications90dIsEstimate
@@ -974,8 +974,7 @@ export function performLocalPreTriage(params = {}) {
 
   const funnelDiagnosis = derive90dFunnelFromAnswers(answers, overallScore)
   const roleBenchmark = getRoleTechBenchmark90d(targetRole, experienceYears)
-  const _f90Triage = (answers.funnel90d && typeof answers.funnel90d === 'object') ? answers.funnel90d : {}
-  const _appsNotSureTriage = _f90Triage.applications90dBand === 'not_sure' || answers.applications90dBand === 'not_sure' || _f90Triage.applications90d === 'not_sure' || answers.applications90d === 'not_sure'
+  const _appsNotSureTriage = isFunnelUnknown(answers)
   const appsProvided = !_appsNotSureTriage && Number(funnelDiagnosis?.totalApps90d) > 0
 
   return {
@@ -2928,6 +2927,26 @@ export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, fun
         out = out.filter((item) => !_FINAL_LINKEDIN_TASK_RE.test(itemText(item)))
       }
       if ((key === 'sevenDayQuickPlan' || key === 'seven_day_quick_plan' || key === 'days') && out.length > 0 && out.every((d) => d && typeof d === 'object')) {
+        if (liOff && out.length < 7) {
+          const _DEFAULT_NON_LI_DAYS = [
+            { title: 'Role-Aligned Bullet Refresh', action: 'Tighten your top 3 bullets with verified numbers and role keywords.', steps: ['Pick your top 3 bullets', 'Verify every number from your real work', 'Remove filler phrases'], deliverable: 'Updated master resume draft', metricTarget: '3 bullets upgraded' },
+            { title: 'Direct Company Portal Shortlist', action: 'Build a focused list of target openings directly on company career portals.', steps: ['Pick 10 target companies', 'Save direct portal links', 'Verify role-title alignment'], deliverable: '10-company portal list', metricTarget: '10 direct roles saved' },
+            { title: 'Focused Direct Applications', action: 'Submit tailored applications directly through company career sites.', steps: ['Check autofill accuracy', 'Match resume summary to role', 'Log each submission'], deliverable: 'Application tracker updated', metricTarget: '5 direct apps logged' },
+            { title: 'Project Proof Story Bank', action: 'Draft short 90-second stories for your strongest completed projects.', steps: ['Pick 3 verified projects', 'Write problem, action, and outcome', 'Practice aloud once'], deliverable: '3 concise project stories', metricTarget: '3 stories ready' },
+            { title: 'Direct Email Follow-Up', action: 'Send concise follow-up emails on open applications where contacts are available.', steps: ['Draft a 3-line email', 'Cite one verified result', 'Track reply status'], deliverable: 'Follow-up log updated', metricTarget: '3 concise emails sent' },
+            { title: 'Self-Recorded Screen Practice', action: 'Record a 5-minute walkthrough of your experience and review pacing.', steps: ['Record your intro', 'Check clarity and filler words', 'Tighten weak answers'], deliverable: 'Polished screening pitch', metricTarget: '1 full mock recorded' },
+            { title: 'Weekly Pipeline Review', action: 'Review responses, skill gaps, and refine next week targets.', steps: ['Check callback notes', 'Flag recurring skill gaps', 'Plan next 5 priority roles'], deliverable: 'Next-week priority list', metricTarget: '1 weekly review complete' },
+          ]
+          const seenTitles = new Set(out.map((d) => String(d?.title || '').toLowerCase().trim()).filter(Boolean))
+          for (const def of _DEFAULT_NON_LI_DAYS) {
+            if (out.length >= 7) break
+            const norm = def.title.toLowerCase().trim()
+            if (!seenTitles.has(norm)) {
+              seenTitles.add(norm)
+              out.push({ ...def })
+            }
+          }
+        }
         out = out.map((d, idx) => ({ ...d, day: idx + 1 }))
       }
       if ((key === 'priorityActions' || key === 'priority_actions') && out.length > 1) {

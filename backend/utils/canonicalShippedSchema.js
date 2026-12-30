@@ -99,6 +99,95 @@ export function assertAndSyncFlatToNested({ bullets = [], experience = [], proje
 const str = (v) => (typeof v === 'string' ? v.trim() : '')
 const arr = (v) => (Array.isArray(v) ? v : [])
 
+const _BASE_TO_PAST = {
+  build: 'Built', lead: 'Led', run: 'Ran', make: 'Made', write: 'Wrote', drive: 'Drove',
+  send: 'Sent', take: 'Took', hold: 'Held', find: 'Found', keep: 'Kept', bring: 'Brought',
+  begin: 'Began', sell: 'Sold', buy: 'Bought', grow: 'Grew', give: 'Gave', meet: 'Met',
+  spend: 'Spent', teach: 'Taught', think: 'Thought', manage: 'Managed', create: 'Created',
+  reduce: 'Reduced', automate: 'Automated', develop: 'Developed', deliver: 'Delivered',
+  design: 'Designed', implement: 'Implemented', improve: 'Improved', optimize: 'Optimized',
+  launch: 'Launched', execute: 'Executed', coordinate: 'Coordinated', streamline: 'Streamlined',
+  deploy: 'Deployed', analyze: 'Analyzed', architect: 'Architected', configure: 'Configured',
+  migrate: 'Migrated', integrate: 'Integrated', establish: 'Established', produce: 'Produced',
+}
+const _PROTECTED_COMPOUND_WORDS = new Set([
+  'netsuite', 'powerbi', 'github', 'postgresql', 'fastapi', 'javascript', 'typescript',
+  'devops', 'linkedin', 'youtube', 'salesforce', 'hubspot', 'workday', 'servicenow',
+  'bigquery', 'sharepoint', 'quickbooks', 'mysql', 'mongodb', 'airflow', 'snowflake',
+  'databricks', 'elasticsearch', 'kubernetes', 'terraform', 'cloudflare', 'graphql',
+  'within', 'without', 'throughout', 'understand', 'withstanding', 'otherwise', 'nevertheless',
+])
+
+/**
+ * Restore past-tense leading verb when rewrite erroneously downgrades it (e.g. Built -> Build).
+ */
+export function restoreLeadingPastTense(rewritten = '', original = '') {
+  const rw = String(rewritten || '').trim()
+  const orig = String(original || '').trim()
+  if (!rw || !orig) return rw
+  const origLead = orig.match(/^([A-Za-z]+)/)?.[1] || ''
+  const rwLead = rw.match(/^([A-Za-z]+)/)?.[1] || ''
+  if (!origLead || !rwLead) return rw
+  const expectedPast = _BASE_TO_PAST[rwLead.toLowerCase()]
+  if (!expectedPast) return rw
+  if (origLead.toLowerCase() === expectedPast.toLowerCase() && rwLead.toLowerCase() !== expectedPast.toLowerCase()) {
+    return expectedPast + rw.slice(rwLead.length)
+  }
+  return rw
+}
+
+/**
+ * Separate accidentally merged lowercase preposition/word joins (e.g. implementationwith -> implementation with)
+ * while leaving brand/camelCase words (NetSuite, PowerBI, etc.) and original tokens untouched.
+ */
+export function repairWeaveBoundarySpacing(text = '', original = '') {
+  const origLower = String(original || '').toLowerCase()
+  return String(text || '').replace(/\b([a-z]{6,})(with|from|into|using|across|through|stock)\b/gi, (full, left, right) => {
+    const low = full.toLowerCase()
+    // Preserve camelCase brands (e.g. NetSuite, PowerBI) & protected words & original verbatim tokens
+    if (/[a-z][A-Z]/.test(full)) return full
+    if (_PROTECTED_COMPOUND_WORDS.has(low)) return full
+    if (origLower && origLower.includes(low)) return full
+    return `${left} ${right}`
+  })
+}
+
+/**
+ * Cleanly condense bullets exceeding maxWords (default 45) at sentence/clause boundaries
+ * without mid-clause truncation.
+ */
+export function condenseVerboseBullet(text = '', maxWords = 45) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim()
+  if (!clean) return clean
+  const words = clean.split(' ')
+  if (words.length <= maxWords) return clean
+  // Prefer complete sentence boundary within maxWords
+  const sentences = clean.split(/(?<=[.!?])\s+/).filter(Boolean)
+  if (sentences.length > 1) {
+    let acc = ''
+    for (const s of sentences) {
+      const next = acc ? `${acc} ${s}` : s
+      if (next.split(' ').length <= maxWords) acc = next
+      else break
+    }
+    if (acc && acc.split(' ').length >= 10) return acc
+  }
+  // Otherwise prefer clean clause boundary (;, or ,)
+  const clauses = clean.split(/(?<=[;,])\s+/).filter(Boolean)
+  if (clauses.length > 1) {
+    let acc = ''
+    for (const c of clauses) {
+      const next = acc ? `${acc} ${c}` : c
+      if (next.split(' ').length <= maxWords) acc = next
+      else break
+    }
+    if (acc && acc.split(' ').length >= 10) {
+      return acc.replace(/[,;:\s]+$/, '') + '.'
+    }
+  }
+  return clean
+}
+
 function deepFreeze(value) {
   if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value
   Object.freeze(value)
@@ -389,7 +478,11 @@ export function buildShippedResume({
       })
     }
     // Step 3: ZERO-BYPASS Option A final sanitization right before grouping/counting/deepFreeze.
-    const rw = sanitizeFinalShippedText(chosenRw, origRaw, assignedSkills)
+    const rawSanitizedRw = sanitizeFinalShippedText(chosenRw, origRaw, assignedSkills)
+    const rw = condenseVerboseBullet(
+      restoreLeadingPastTense(repairWeaveBoundarySpacing(rawSanitizedRw, origRaw), origRaw),
+      45,
+    )
     const rwLower = String(rw || '').toLowerCase()
     const verifiedInTextKeywords = assignedSkills.filter((k) => rwLower.includes(k.trim().toLowerCase()))
     const isWovenInShipped = verifiedInTextKeywords.length > 0

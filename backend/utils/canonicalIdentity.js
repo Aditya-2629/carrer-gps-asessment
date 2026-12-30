@@ -33,6 +33,30 @@ const firstYears = (...vals) => {
   return null
 }
 
+/**
+ * Single canonical unknown-funnel predicate used by deriveFunnelFromAnswers,
+ * performLocalPreTriage, dynamic_diagnosis, and sanitizeFinalCandidateReport.
+ */
+export function isFunnelUnknown(answers = {}) {
+  const ans = obj(answers)
+  const f90 = obj(ans.funnel90d)
+  const isUnknownVal = (v) => v === null || v === undefined || v === '' || v === 'not_sure' || /^i\s+do\s+not\s+know$/i.test(String(v).trim())
+  if (f90.applications90dBand === 'not_sure' || ans.applications90dBand === 'not_sure' ||
+      f90.applications90d === 'not_sure' || ans.applications90d === 'not_sure') {
+    return true
+  }
+  const fields = [
+    f90.applications90d ?? ans.applications90d ?? ans.totalApps90d,
+    f90.recruiterScreens ?? ans.recruiterScreens ?? f90.screens ?? ans.screens,
+    f90.assessments ?? ans.assessments,
+    f90.aiInterviews ?? ans.aiInterviews,
+    f90.technicalRounds ?? ans.technicalRounds,
+    f90.finalRounds ?? ans.finalRounds,
+    f90.offers ?? ans.offers,
+  ]
+  return fields.every(isUnknownVal)
+}
+
 export function resolveCanonicalIdentity({ answers = {}, user = null, resumeJson = {}, report = {} } = {}) {
   const ans = obj(answers)
   const rAns = obj(report.user_answers || report.answers)
