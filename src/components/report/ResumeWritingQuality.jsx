@@ -530,25 +530,39 @@ export default function ResumeWritingQuality({ reportData, resumeAgent }) {
                 >
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-mono font-bold text-amber-700 dark:text-amber-400">
-                      {repeat.phrase}
+                      {typeof repeat?.phrase === 'string' ? repeat.phrase : ''}
                     </span>
                     <span className="text-[10px] text-[var(--text-muted)] font-mono">
-                      Used {repeat.count} times
+                      Used {typeof repeat?.count === 'number' ? repeat.count : 0} times
                     </span>
                   </div>
                   <div className="space-y-1 pt-0.5">
                     <span className="text-[10px] text-[var(--text-muted)] block">
-                      Rotate with STAR alternatives:
+                      Rotate with strong action alternatives:
                     </span>
                     <div className="flex flex-wrap gap-1">
-                      {(repeat.alternatives || []).map((alt, aIdx) => (
-                        <span
-                          key={aIdx}
-                          className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 font-medium"
-                        >
-                          {alt}
-                        </span>
-                      ))}
+                      {(() => {
+                        const rawAlts = Array.isArray(repeat?.alternatives) ? repeat.alternatives : []
+                        const strAlts = rawAlts.filter((a) => typeof a === 'string' && a.trim())
+                        const lockedCount = rawAlts.filter((a) => a && typeof a === 'object' && a.locked).length
+                        return (
+                          <>
+                            {strAlts.map((alt, aIdx) => (
+                              <span
+                                key={aIdx}
+                                className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 font-medium"
+                              >
+                                {alt}
+                              </span>
+                            ))}
+                            {lockedCount > 0 && (
+                              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800/60 text-[var(--text-muted)] border border-[var(--border-subtle)] font-medium">
+                                +{lockedCount} locked
+                              </span>
+                            )}
+                          </>
+                        )
+                      })()}
                     </div>
                   </div>
                 </div>

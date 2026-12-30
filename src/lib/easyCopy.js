@@ -205,7 +205,7 @@ export const EASY_COPY = {
   },
   loading: {
     title: "We are making your report",
-    helper: "This takes about 1 minute. Please keep this page open.",
+    helper: "Usually takes 60–90 seconds. Please keep this page open.",
     steps: [
       { title: "1. Reading your resume", helper: "We check 90+ things in your resume." },
       { title: "2. Checking LinkedIn and real job posts", helper: "We compare your resume with up to 100 real job posts for your type of job." },

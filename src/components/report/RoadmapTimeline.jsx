@@ -4,12 +4,21 @@ import { dedupeActions } from '../../lib/actionDedupe'
 
 const DEFAULT_DAY_TAGS = [
   'ATS Keywords',
-  'STAR Metrics',
+  'Metric Proof',
   'Formatting',
   'LinkedIn SEO',
   'Outbound Sourcing',
   'Portal Sprint',
   'Funnel Calibration',
+]
+const DEFAULT_DAY_TAGS_NO_LINKEDIN = [
+  'ATS Keywords',
+  'Metric Proof',
+  'Formatting',
+  'Direct ATS Apply',
+  'Email Outreach',
+  'Portal Sprint',
+  'Interview Prep',
 ]
 
 export default function RoadmapTimeline({ roadmapData, currentPhaseId: _currentPhaseId, onNavigateSection: _onNavigateSection, reportData, isTeaserLocked = false }) {
@@ -154,7 +163,9 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId: _currentP
               )
             }
             const dayNum = String(item.day ?? idx + 1).replace(/\D+/g, '') || String(idx + 1)
-            const dayTag = item.tag || item.skillOrChannel || DEFAULT_DAY_TAGS[idx] || 'Sprint Execution'
+            const fallbackTags = skipLinkedin ? DEFAULT_DAY_TAGS_NO_LINKEDIN : DEFAULT_DAY_TAGS
+            const rawTag = item.tag || item.skillOrChannel || fallbackTags[idx] || 'Sprint Execution'
+            const dayTag = (skipLinkedin && /linkedin/i.test(String(rawTag))) ? (fallbackTags[idx] || 'Direct ATS Apply') : rawTag
             const isFullWidthDay = idx === 6
 
             return (

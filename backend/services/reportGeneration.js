@@ -3155,6 +3155,24 @@ export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, fun
   if (report.rewriteQualityGate && typeof report.rewriteQualityGate === 'object') {
     assignReportField('rewriteQualityGate', scrubQualityGateNode(report.rewriteQualityGate))
   }
+  // B4: When funnel is unknown, never leave coerced zeros inside canonicalNumbers.funnel
+  const _effectiveFunnelUnknown = Boolean(funnelUnknown || isFunnelUnknown(report?.user_answers || report?.answers || {}))
+  if (_effectiveFunnelUnknown && report.canonicalNumbers && typeof report.canonicalNumbers === 'object' && report.canonicalNumbers.funnel && typeof report.canonicalNumbers.funnel === 'object') {
+    const f = report.canonicalNumbers.funnel
+    assignReportField('canonicalNumbers', {
+      ...report.canonicalNumbers,
+      funnel: {
+        ...f,
+        applications90d: null,
+        recruiterScreens: null,
+        assessments: null,
+        aiInterviews: null,
+        technicalRounds: null,
+        finalRounds: null,
+        offers: null,
+      },
+    })
+  }
   let nextShippedForReturn = report.shippedReport
   const srBase = report.shippedReport
   if (srBase && typeof srBase === 'object') {
