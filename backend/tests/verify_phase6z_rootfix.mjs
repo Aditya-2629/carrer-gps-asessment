@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { sanitizeFinalCandidateReport, deriveFunnelFromAnswers } from '../services/reportGeneration.js'
+import { sanitizeFinalCandidateReport, deriveFunnelFromAnswers, performLocalPreTriage } from '../services/reportGeneration.js'
 import { sanitizeActionPlanQuality, stripActionPlanPromptLeaks } from '../services/dynamicActionPlanAgent.js'
 import { buildShippedResume } from '../utils/canonicalShippedSchema.js'
 import { computeScorecard } from '../agents/resume/scoring/resumeScorecard.js'
@@ -412,5 +412,22 @@ assert.ok(fixed6z6.resume_agent.rewriteQualityGate.qualityLanes.stages.final.war
 assert.ok(fcsSrc.includes('isFunnelUnknown'), 'FunnelAndConversionSection must guard unknown funnel values')
 assert.ok(pdfSrc.includes("totalApps90d > 0 ? `${screenRate}% Callback` : 'Not provided'"), 'CareerReportPdf must guard unknown screenRate')
 console.log('PASS (13): teaserRedactor null-safe, bulletAudit/bulletRewrites synced, nested funnelDiagnosis nulled, qualityLanes phone scrubbed')
+
+// (14) Phase 6Z-6HF: execute performLocalPreTriage directly with applications90dBand='not_sure' (no appsProvided ReferenceError)
+const triageResult = performLocalPreTriage({
+  resumeJson: {
+    candidate: { name: 'Test User', email: 'a@b.com', location: 'Austin, TX' },
+    experiences: [{ company: 'Acme', title: 'Analyst', dates: '2022 - Present', bullets: ['Built SQL KPI reports saving 5 hrs/wk.'] }],
+    skills: ['SQL', 'Excel'],
+  },
+  answers: {
+    targetRole: 'Data Analyst',
+    funnel90d: { applications90d: null, applications90dBand: 'not_sure', recruiterScreens: null, technicalRounds: null, offers: null },
+  },
+})
+assert.equal(triageResult.funnelDiagnosis.totalApps90d, null, 'performLocalPreTriage must null totalApps90d when not_sure')
+assert.equal(triageResult.funnelDiagnosis.easyApplyPct, null, 'performLocalPreTriage must null easyApplyPct when not_sure')
+assert.equal(triageResult.funnelDiagnosis.callRatePct, null, 'performLocalPreTriage must null callRatePct when not_sure')
+console.log('PASS (14): performLocalPreTriage executes cleanly with applications90dBand=not_sure (zero ReferenceError)')
 
 console.log('=== ALL PHASE 6Z CHECKS PASSED (Rs 0 paid calls) ===')

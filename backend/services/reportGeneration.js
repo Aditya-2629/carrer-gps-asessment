@@ -974,6 +974,9 @@ export function performLocalPreTriage(params = {}) {
 
   const funnelDiagnosis = derive90dFunnelFromAnswers(answers, overallScore)
   const roleBenchmark = getRoleTechBenchmark90d(targetRole, experienceYears)
+  const _f90Triage = (answers.funnel90d && typeof answers.funnel90d === 'object') ? answers.funnel90d : {}
+  const _appsNotSureTriage = _f90Triage.applications90dBand === 'not_sure' || answers.applications90dBand === 'not_sure' || _f90Triage.applications90d === 'not_sure' || answers.applications90d === 'not_sure'
+  const appsProvided = !_appsNotSureTriage && Number(funnelDiagnosis?.totalApps90d) > 0
 
   return {
     targetRole,
