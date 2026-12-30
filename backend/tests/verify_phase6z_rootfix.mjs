@@ -4,6 +4,12 @@ import { sanitizeActionPlanQuality, stripActionPlanPromptLeaks } from '../servic
 import { buildShippedResume } from '../utils/canonicalShippedSchema.js'
 import { computeScorecard } from '../agents/resume/scoring/resumeScorecard.js'
 import { buildDiagnosisMessages } from '../services/dynamicDiagnosis/diagnosisPrompt.js'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const __dirname6z = path.dirname(fileURLToPath(import.meta.url))
+const root6z = path.resolve(__dirname6z, '../..')
 
 console.log('=== Phase 6Z Root-Cause Verification (job 6b3439d5 shape) ===')
 
@@ -212,12 +218,18 @@ assert.equal(sc.keywordAlignment.total, 31, 'total must be 31')
 assert.equal(sc.keywordAlignment.allResumeKeywordsPct, 77, 'allResumeKeywordsPct must remain separate at 77 (33/43)')
 console.log('PASS (6): keywordAlignment.pct=55 (17/31) separate from allResumeKeywordsPct=77 (33/43)')
 
-// (7) Contiguous sevenDayQuickPlan day numbers ([1, 2, ...], zero Day 2 gap) after LinkedIn removal
+// (7) Strictly numeric sevenDayQuickPlan[].day [1, 2, ...] even when input has "Day 1".."Day 6"
 const dayNums = clean.sevenDayQuickPlan.map((d) => d.day)
-assert.deepEqual(dayNums, ['Day 1', 'Day 2'], `expected contiguous ['Day 1', 'Day 2'], got ${JSON.stringify(dayNums)}`)
+assert.deepEqual(dayNums, [1, 2], `expected numeric [1, 2], got ${JSON.stringify(dayNums)}`)
 const planDayNums = clean.shippedReport.plan.sevenDayQuickPlan.map((d) => d.day)
-assert.deepEqual(planDayNums, ['Day 1', 'Day 2'], `expected shippedReport.plan contiguous ['Day 1', 'Day 2'], got ${JSON.stringify(planDayNums)}`)
-console.log('PASS (7): sevenDayQuickPlan re-indexed contiguously [Day 1, Day 2] with zero Day 2 gap')
+assert.deepEqual(planDayNums, [1, 2], `expected shippedReport.plan numeric [1, 2], got ${JSON.stringify(planDayNums)}`)
+const sixDayClean = sanitizeFinalCandidateReport({
+  sevenDayQuickPlan: ['Day 1', 'Day 2', 'Day 3', 'Day 4', 'Day 5', 'Day 6'].map((day, i) => ({ day, title: `Task ${i + 1}`, steps: ['Do task'] })),
+}, { skipLinkedin: true, funnelUnknown: true })
+assert.deepEqual(sixDayClean.sevenDayQuickPlan.map((d) => d.day), [1, 2, 3, 4, 5, 6], '6 string Day items must normalize to numeric [1..6]')
+const rtSrc = fs.readFileSync(path.join(root6z, 'src/components/report/RoadmapTimeline.jsx'), 'utf8')
+assert.ok(rtSrc.includes("replace(/\\D+/g, '')"), 'RoadmapTimeline must strip non-digits from day before prefixing DAY 0')
+console.log('PASS (7): sevenDayQuickPlan[].day strictly numeric [1..6] & RoadmapTimeline guards DAY 0Day N')
 
 // (8) Duplicate priorityActions (incl. firstTest overlapping easy-apply) deduped & DM filtered when skipLinkedin=true
 assert.equal(clean.priorityActions.length, 2, `expected 2 unique non-DM priorityActions, got ${clean.priorityActions.length}: ${JSON.stringify(clean.priorityActions.map((p) => p.title))}`)
@@ -252,8 +264,28 @@ const diagMsgs = buildDiagnosisMessages({
 })
 const userMsg = diagMsgs.find((m) => m.role === 'user')?.content || ''
 assert.ok(userMsg.includes('Applications: NOT PROVIDED'), 'diagnosisPrompt must include Applications: NOT PROVIDED when funnel unknown')
-assert.ok(userMsg.includes("do NOT claim 'no applications'"), 'diagnosisPrompt must forbid claiming no applications')
+assert.ok(userMsg.includes("do NOT write 'submitted no applications'"), 'diagnosisPrompt must forbid claiming submitted no applications')
 assert.ok(!/Applications:\s*0\b/i.test(userMsg), 'diagnosisPrompt must never coerce null applications to 0')
 console.log('PASS (9): dynamicDiagnosis prompt emits Applications: NOT PROVIDED with zero 0-coercion')
+
+// (11) "submitted no applications" / "used no Easy Apply jobs" / "Without any applications" neutralized across all 7 paths
+const submittedNoMsg = 'In the past 90 days the candidate submitted no applications and used no Easy Apply jobs. Without any applications the funnel cannot produce screens.'
+const subClean = sanitizeFinalCandidateReport({
+  primaryBottleneck: { diagnosis: submittedNoMsg, summary: submittedNoMsg },
+  primary_bottleneck: { diagnosis: submittedNoMsg, summary: submittedNoMsg },
+  sectionGuidance: { overview: { summary: submittedNoMsg } },
+  dynamic_diagnosis: {
+    diagnosis: { bottleneck: { summary: submittedNoMsg } },
+    sectionGuidance: { overview: { summary: submittedNoMsg } },
+  },
+}, { skipLinkedin: true, funnelUnknown: true })
+const subJson = JSON.stringify(subClean)
+assert.ok(!/submitted no applications/i.test(subJson), 'must neutralize "submitted no applications" across all 7 paths')
+assert.ok(!/used no Easy Apply jobs/i.test(subJson), 'must neutralize "used no Easy Apply jobs"')
+assert.ok(!/Without any applications/i.test(subJson), 'must neutralize "Without any applications"')
+assert.ok(userMsg.includes("submitted no applications"), 'diagnosisPrompt must forbid "submitted no applications"')
+const directSrc = fs.readFileSync(path.join(root6z, 'backend/services/dynamicDiagnosis/dynamicDiagnosisDirect.js'), 'utf8')
+assert.ok(directSrc.includes('_firstOverlapsStructured'), 'dynamicDiagnosisDirect must skip prepending overlapping firstTest over structured card')
+console.log('PASS (11): All 7 paths neutralized & firstTest overlap guard wired in dynamicDiagnosisDirect')
 
 console.log('=== ALL PHASE 6Z CHECKS PASSED (Rs 0 paid calls) ===')

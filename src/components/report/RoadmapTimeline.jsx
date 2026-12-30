@@ -153,7 +153,7 @@ export default function RoadmapTimeline({ roadmapData, currentPhaseId: _currentP
                 </div>
               )
             }
-            const dayNum = item.day || idx + 1
+            const dayNum = String(item.day ?? idx + 1).replace(/\D+/g, '') || String(idx + 1)
             const dayTag = item.tag || item.skillOrChannel || DEFAULT_DAY_TAGS[idx] || 'Sprint Execution'
             const isFullWidthDay = idx === 6
 

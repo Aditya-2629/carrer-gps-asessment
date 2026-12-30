@@ -2837,6 +2837,9 @@ export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, fun
     .replace(/\bE\d{1,2}\b\s*[:\-–—]\s*/g, '')
     .replace(/\bPhase\s+1\s*[:\-–—]?\s*/gi, '')
     .replace(funnelUnknown ? /\b0\s+recruiter\s+calls\s+in\s*,\s*/gi : /$^/, 'unmeasured recruiter calls — ')
+    .replace(funnelUnknown ? /\bsubmitted\s+no\s+applications\b/gi : /$^/, 'have not provided 90-day application counts (unmeasured)')
+    .replace(funnelUnknown ? /\bused\s+no\s+easy\s+apply\s+jobs\b/gi : /$^/, 'have not provided Easy Apply usage (unmeasured)')
+    .replace(funnelUnknown ? /\bwithout\s+any\s+applications\b/gi : /$^/, 'without reported application data')
     .replace(funnelUnknown ? /\bhave\s+not\s+submitted\s+any(?:\s+job)?\s+applications\b/gi : /$^/, 'have not provided 90-day application counts (unmeasured)')
     .replace(funnelUnknown ? /\bnot\s+submitting\s+any(?:\s+job)?\s+applications\b/gi : /$^/, 'not reporting 90-day application volume (unmeasured)')
     .replace(funnelUnknown ? /\bno\s+submitted\s+applications\b/gi : /$^/, 'no reported application counts (unmeasured)')
@@ -2877,7 +2880,7 @@ export function sanitizeFinalCandidateReport(report, { skipLinkedin = false, fun
         out = out.filter((item) => !_FINAL_LINKEDIN_TASK_RE.test(itemText(item)))
       }
       if ((key === 'sevenDayQuickPlan' || key === 'seven_day_quick_plan' || key === 'days') && out.length > 0 && out.every((d) => d && typeof d === 'object')) {
-        out = out.map((d, idx) => ({ ...d, day: typeof d.day === 'number' ? idx + 1 : `Day ${idx + 1}` }))
+        out = out.map((d, idx) => ({ ...d, day: idx + 1 }))
       }
       if ((key === 'priorityActions' || key === 'priority_actions') && out.length > 1) {
         const tokenize = (s) => new Set(

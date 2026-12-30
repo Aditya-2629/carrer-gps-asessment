@@ -565,7 +565,12 @@ export function applyDynamicDiagnosisToReport(report, result) {
       report.sectionGuidance.sevenDayFocus = { ...report.sectionGuidance.sevenDayFocus,
         action: clash.firstAction.title }
   }
-  const allActions = [clash.firstAction, ...deduped]
+  const _appIntentRe = /\b(applications?|easy[\s\u2011-]*apply|one[\s\u2011-]*click|submi(?:t|ssions?)|launch\s+\d+\s+targeted)\b/i
+  const _firstActionTitle = String(clash.firstAction?.title || '')
+  const _firstOverlapsStructured = _appIntentRe.test(_firstActionTitle) && deduped.some(
+    (a) => Array.isArray(a?.steps) && a.steps.length > 0 && _appIntentRe.test(String(a?.title || a?.action || '')),
+  )
+  const allActions = _firstOverlapsStructured ? deduped : [clash.firstAction, ...deduped]
   report.priorityActions = allActions.slice(0, 3)
   // RERATE2: merge pre-existing laterActions; recomputing from the 3
   // priority actions alone emptied the later list (89/100).
