@@ -56,7 +56,7 @@ const crashShape = {
 const health = getCareerHealthAxes(crashShape)
 assert.ok(Array.isArray(health.axes) && health.axes.length === 6, 'getCareerHealthAxes must return 6 axes safely')
 const marketAxis = health.axes.find((a) => a.key === 'market')
-assert.equal(marketAxis?.current, 0, `Expected market axis=0 (0/3) without throwing, got ${marketAxis?.current}`)
+assert.equal(marketAxis?.current, null, `Expected market axis=null (honest, never fake 0%) when matchedInExperience is undefined, got ${marketAxis?.current}`)
 const liAxis = health.axes.find((a) => a.key === 'positioning')
 assert.equal(liAxis?.current, null, 'LinkedIn axis must be null when skipLinkedin=true')
 console.log(`PASS (1a): getCareerHealthAxes safe on undefined matchedInExperience + all-IDK + skipLinkedin (market=${marketAxis.current}, linkedin=${liAxis.current})`)

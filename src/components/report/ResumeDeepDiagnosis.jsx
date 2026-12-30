@@ -805,7 +805,7 @@ export default function ResumeDeepDiagnosis({ resumeAgent: propResumeAgent, repo
           <ResumeKeywordAlignment
             keywordAlignment={dashboard?.keywordAlignment || resumeAgent.keywordAlignment}
             variant={variant}
-            currentMatchRate={dashboard?.keywordAlignment?.pct ?? dashboard?.keywordAlignment?.marketMatchPct ?? resumeAgent?.keywordAlignment?.pct ?? resumeAgent?.keywordAlignment?.matchPercent}
+            currentMatchRate={[dashboard?.keywordAlignment?.pct, dashboard?.keywordAlignment?.marketMatchPct, dashboard?.keywordAlignment?.matchPercent, resumeAgent?.keywordAlignment?.pct, resumeAgent?.keywordAlignment?.matchPercent].find((v) => typeof v === 'number' && Number.isFinite(v)) ?? undefined}
             onRebuildResume={handleDownloadDocx}
             reportData={reportData}
             onToast={(msg) => setToastMsg(msg)}

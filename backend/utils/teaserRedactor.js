@@ -4237,6 +4237,10 @@ function snapshotTeaserResumeProof(report, visibleRatio = 0.5) {
     return {
       ...(typeof ka.matchPercent === 'number' && Number.isFinite(ka.matchPercent)
         ? { matchPercent: ka.matchPercent } : {}),
+      ...(typeof ka.pct === 'number' && Number.isFinite(ka.pct)
+        ? { pct: ka.pct } : {}),
+      ...(typeof ka.marketMatchPct === 'number' && Number.isFinite(ka.marketMatchPct)
+        ? { marketMatchPct: ka.marketMatchPct } : {}),
       visibleMissing: names.slice(0, visibleCount),
       lockedMissingCount: names.length - visibleCount,
       totalMissing: names.length,
@@ -4302,6 +4306,14 @@ function restoreTeaserResumeProof(scrubbed, snap) {
       if (snap.keywordAlignment.matchPercent !== undefined) {
         ka.matchPercent = snap.keywordAlignment.matchPercent
         delete ka.matchPercentLocked
+      }
+      if (snap.keywordAlignment.pct !== undefined) {
+        ka.pct = snap.keywordAlignment.pct
+        delete ka.pctLocked
+      }
+      if (snap.keywordAlignment.marketMatchPct !== undefined) {
+        ka.marketMatchPct = snap.keywordAlignment.marketMatchPct
+        delete ka.marketMatchPctLocked
       }
       ka.missingMarketSkillsRanked = [
         ...snap.keywordAlignment.visibleMissing,

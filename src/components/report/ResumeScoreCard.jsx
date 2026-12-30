@@ -153,7 +153,7 @@ export default function ResumeScoreCard({
               const chipBorder = light ? c.borderLight : c.borderDark
               const gradeText = light ? c.textLight : c.text
               return (
-                <div key={key} className={`${chipBg} ${chipBorder} border rounded-lg px-3 py-2 print:break-inside-avoid`} title={g.facts?.join('\n')}>
+                <div key={key} className={`${chipBg} ${chipBorder} border rounded-lg px-3 py-2 print:break-inside-avoid`} title={Array.isArray(g.facts) ? g.facts.filter((f) => typeof f === 'string').join('\n') : ''}>
                   <div className="flex items-center justify-between">
                     <span className={`text-xs font-mono tracking-normal truncate ${light ? 'text-[var(--text-secondary)]' : 'text-gray-200'}`}>{g.label}</span>
                     <span className={`text-sm font-semibold tabular-nums ${gradeText}`}>{g.grade}</span>

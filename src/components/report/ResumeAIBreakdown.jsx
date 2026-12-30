@@ -172,7 +172,7 @@ export default function ResumeAIBreakdown({ resumeJsonData }) {
             <span>Extracted Technical Skills</span>
           </div>
           <div className="flex flex-wrap gap-2">
-            {(resume.top_skills || []).map((skill, i) => (
+            {(resume.top_skills || []).filter((s) => typeof s === 'string' && s.trim()).map((skill, i) => (
               <span
                 key={i}
                 className="px-2.5 py-1 rounded-md text-xs font-mono font-medium bg-[var(--emerald-bg)] text-[var(--emerald)] border border-emerald-500/20"
@@ -191,7 +191,7 @@ export default function ResumeAIBreakdown({ resumeJsonData }) {
           </div>
           {missingKeywords.length > 0 ? (
             <div className="flex flex-wrap gap-2">
-              {missingKeywords.map((kw, i) => (
+              {missingKeywords.filter((k) => typeof k === 'string' && k.trim()).map((kw, i) => (
                 <span
                   key={i}
                   className="px-2.5 py-1 rounded-md text-xs font-mono font-medium bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"

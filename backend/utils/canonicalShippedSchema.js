@@ -241,18 +241,36 @@ const _METRIC_TOKEN_RE = /(?:\$\s*\d+(?:[.,]\d+)?(?:\s*[kmb])?|\b\d+(?:\.\d+)?\s
  * leading action clause, never cutting mid-list with a dangling fragment.
  */
 export function condenseVerboseBullet(text = '', maxWords = 32) {
-  const clean = String(text || '').replace(/\s+/g, ' ').trim()
+  let clean = String(text || '').replace(/\s+/g, ' ').trim()
   if (!clean) return clean
+  // Step 5: Never ship an unclosed trailing parenthetical (e.g. "(about 50 % before.")
+  const openCount = (clean.match(/\(/g) || []).length
+  const closeCount = (clean.match(/\)/g) || []).length
+  if (openCount > closeCount) {
+    clean = clean.replace(/\s*\([^)]*$/, '').replace(/[,;:\s]+$/, '').trim()
+    if (clean && !/[.!?]$/.test(clean)) clean += '.'
+  }
   const words = clean.split(' ')
   if (words.length <= maxWords) return clean
 
   const finalize = (s) => {
-    const tokens = String(s || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean)
+    let strVal = String(s || '').replace(/\s+/g, ' ').trim()
+    const oc = (strVal.match(/\(/g) || []).length
+    const cc = (strVal.match(/\)/g) || []).length
+    if (oc > cc) {
+      strVal = strVal.replace(/\s*\([^)]*$/, '').replace(/[,;:\s]+$/, '').trim()
+    }
+    const tokens = strVal.split(' ').filter(Boolean)
     const clipped = tokens.length > maxWords ? tokens.slice(0, maxWords) : tokens
     while (clipped.length > 6 && _DANGLING_TAIL_WORDS.has(clipped[clipped.length - 1].toLowerCase().replace(/[^a-z]/g, ''))) {
       clipped.pop()
     }
-    return clipped.join(' ').replace(/[,;:\s]+$/, '') + '.'
+    let out = clipped.join(' ').replace(/[,;:\s]+$/, '')
+    // Final balance guard after word slicing
+    if ((out.match(/\(/g) || []).length > (out.match(/\)/g) || []).length) {
+      out = out.replace(/\s*\([^)]*$/, '').replace(/[,;:\s]+$/, '').trim()
+    }
+    return out + '.'
   }
 
   // 1. Prefer complete sentence boundary within maxWords (keep metric-bearing sentences first)

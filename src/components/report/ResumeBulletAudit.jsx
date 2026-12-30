@@ -816,9 +816,9 @@ export default function ResumeBulletAudit({
 
                             {/* Highlighted AFTER Bullet + What We Added Callout */}
                             {(() => {
-                              const metrics = Array.isArray(item.addedMetrics) ? item.addedMetrics.filter(Boolean) : []
-                              const keywords = Array.isArray(item.addedKeywords) ? item.addedKeywords.filter(Boolean) : []
-                              const focus = item.focusNote || item.whyItWorks || ''
+                              const metrics = Array.isArray(item.addedMetrics) ? item.addedMetrics.filter((x) => typeof x === 'string' && x.trim()) : []
+                              const keywords = Array.isArray(item.addedKeywords) ? item.addedKeywords.filter((x) => typeof x === 'string' && x.trim()) : []
+                              const focus = typeof item.focusNote === 'string' ? item.focusNote : (typeof item.whyItWorks === 'string' ? item.whyItWorks : '')
                               if (metrics.length === 0 && keywords.length === 0 && !focus) return null
 
                               const tokens = [
